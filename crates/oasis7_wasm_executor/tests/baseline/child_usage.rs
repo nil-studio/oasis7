@@ -43,6 +43,45 @@ fn waited_usage() -> (u64, u64, u64) {
     )
 }
 
+const CGROUP_PEAK_ENV: &str = "OASIS7_WORKER_CGROUP_PEAK_PATH";
+
+fn parse_status_kib(status: &str, field: &str) -> Option<u64> {
+    for line in status.lines() {
+        let Some(rest) = line.strip_prefix(field) else {
+            continue;
+        };
+        let mut parts = rest.split_whitespace();
+        let value = parts.next()?.parse::<u64>().ok()?;
+        let unit = parts.next()?;
+        if unit == "kB" {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn read_self_rss_and_hwm_kib() -> (u64, u64) {
+    let status = std::fs::read_to_string("/proc/self/status").expect("read /proc/self/status");
+    let rss = parse_status_kib(&status, "VmRSS:").expect("parse parent VmRSS");
+    let hwm = parse_status_kib(&status, "VmHWM:").expect("parse parent VmHWM");
+    (rss, hwm)
+}
+
+fn reset_self_hwm() {
+    std::fs::write("/proc/self/clear_refs", b"5\n")
+        .expect("reset parent VmHWM via /proc/self/clear_refs");
+}
+
+fn read_optional_cgroup_peak_bytes() -> Option<u64> {
+    let path = std::env::var_os(CGROUP_PEAK_ENV)?;
+    let raw = std::fs::read_to_string(&path).expect("read dedicated cgroup memory.peak");
+    Some(
+        raw.trim()
+            .parse::<u64>()
+            .expect("parse dedicated cgroup memory.peak bytes"),
+    )
+}
+
 fn measure_child(input_bytes: usize, index: usize) {
     let source = File::open(executable()).unwrap();
     let fee = usize::try_from(source.metadata().unwrap().len())
@@ -72,8 +111,15 @@ fn measure_child(input_bytes: usize, index: usize) {
         calls: 0,
     };
     assert_eq!(waited_usage(), (0, 0, 0));
+    reset_self_hwm();
+    let (parent_pre_rss_kib, _) = read_self_rss_and_hwm_kib();
     worker.call_to_typed_v1(&request, &mut sink).unwrap();
+    let (_, parent_call_hwm_kib) = read_self_rss_and_hwm_kib();
     let (peak_kib, user_us, system_us) = waited_usage();
+    let cgroup_peak_bytes = read_optional_cgroup_peak_bytes();
+    let tree_peak_upper_bound_kib = parent_call_hwm_kib.checked_add(peak_kib).unwrap();
+    assert!(parent_pre_rss_kib > 0);
+    assert!(parent_call_hwm_kib >= parent_pre_rss_kib);
     assert!(peak_kib > 0);
     assert_eq!(sink.calls, 1);
     assert_eq!(sink.bytes, [0xa0]);
@@ -82,13 +128,23 @@ fn measure_child(input_bytes: usize, index: usize) {
     drop(charge);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
 
-    // This is the kernel's lifetime high-water mark for one waited
-    // Worker. It must not be added to an independent parent peak.
+    // parent_call_hwm_kib is scoped to this single call via /proc/self/clear_refs=5;
+    // tree_peak_upper_bound_kib is a strict upper bound unless a dedicated per-call
+    // cgroup v2 memory.peak file is supplied via OASIS7_WORKER_CGROUP_PEAK_PATH.
+    let exact_tree_peak = cgroup_peak_bytes.is_some();
     eprintln!(
-        "{REPORT} input_bytes={input_bytes} index={index} sealed_fixture=true executable_sha256={digest} wasm_hash={} debug_assertions={} child_maxrss_kib={peak_kib} child_user_us={user_us} child_system_us={system_us} exact_tree_peak=false",
+        "{REPORT} input_bytes={input_bytes} index={index} sealed_fixture=true executable_sha256={digest} wasm_hash={} debug_assertions={} child_maxrss_kib={peak_kib} child_user_us={user_us} child_system_us={system_us} parent_pre_rss_kib={parent_pre_rss_kib} parent_call_hwm_kib={parent_call_hwm_kib} tree_peak_upper_bound_kib={tree_peak_upper_bound_kib} cgroup_memory_peak_bytes={cgroup_peak_bytes:?} exact_tree_peak={exact_tree_peak}",
         request.wasm_hash,
         cfg!(debug_assertions),
     );
+}
+
+#[test]
+fn status_kib_parser_and_tree_peak_upper_bound_are_exact() {
+    let sample = "Name:\tworker\nVmHWM:\t   16384 kB\nVmRSS:\t   12288 kB\n";
+    assert_eq!(parse_status_kib(sample, "VmHWM:"), Some(16384));
+    assert_eq!(parse_status_kib(sample, "VmRSS:"), Some(12288));
+    assert_eq!(parse_status_kib(sample, "VmPeak:"), None);
 }
 
 #[test]

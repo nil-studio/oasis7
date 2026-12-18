@@ -544,6 +544,7 @@ mod baseline {
         any(target_env = "gnu", target_env = "musl")
     ))]
     mod child_usage;
+    mod pure_ipc;
     mod transport;
     use super::*;
     use std::{
