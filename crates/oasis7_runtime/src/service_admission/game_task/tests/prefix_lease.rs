@@ -359,7 +359,8 @@ fn task_fenced_cognition_commit_fails_closed_when_lease_expired() {
     let signed = sign_read_request("cognition", cognition, &private).unwrap();
     let error = world
         .commit_authenticated_cognition_disposition_staged(signed, &[])
-        .unwrap_err();
+        .err()
+        .expect("expired task lease must fail closed");
     assert!(
         error.contains("cognition_task_fenced") || error.contains("expired"),
         "{error}"
