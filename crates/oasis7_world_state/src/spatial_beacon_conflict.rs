@@ -637,114 +637,96 @@ impl WorldState {
             .contains_key(CONFLICT_LOGISTICS_STATE_KEY)
     }
     pub fn site_ambient_wear_factor_bps(&self, site_id: &str, now: WorldTime) -> u32 {
-        if !self.has_spatial_beacon_registry() {
-            return 10_000;
-        }
-        let Ok(registry) = self.spatial_beacon_registry() else {
+        let Some(b) = self
+            .has_spatial_beacon_registry()
+            .then(|| self.spatial_beacon_registry().ok())
+            .flatten()
+            .and_then(|r| r.site_environments.get(site_id).cloned())
+        else {
             return 10_000;
         };
-        let Some(binding) = registry.site_environments.get(site_id) else {
-            return 10_000;
-        };
-        let m = binding.material.ambient_decay_multiplier_m();
-        let crisis_wear_bps = self.active_chunk_wear_multiplier_bps(binding.chunk_coord, now);
-        m.saturating_mul(crisis_wear_bps).max(10_000)
+        b.material
+            .ambient_decay_multiplier_m()
+            .saturating_mul(self.active_chunk_wear_multiplier_bps(b.chunk_coord, now))
+            .max(10_000)
     }
     pub fn ledger_spatial_chunk(&self, ledger: &MaterialLedgerId) -> Option<ChunkCoord> {
-        let registry = self.spatial_beacon_registry().ok()?;
+        let reg = self.spatial_beacon_registry().ok()?;
         match ledger {
-            MaterialLedgerId::Site(site_id) => registry
-                .site_environments
-                .get(site_id)
-                .map(|b| b.chunk_coord),
-            MaterialLedgerId::Factory(factory_id) => self
+            MaterialLedgerId::Site(s) => reg.site_environments.get(s).map(|b| b.chunk_coord),
+            MaterialLedgerId::Factory(f) => self
                 .factories
-                .get(factory_id)
-                .and_then(|f| registry.site_environments.get(&f.site_id))
+                .get(f)
+                .and_then(|x| reg.site_environments.get(&x.site_id))
                 .map(|b| b.chunk_coord),
-            MaterialLedgerId::Agent(agent_id) => {
-                if let Some(auth) = self
+            MaterialLedgerId::Agent(a) => {
+                if let Some(au) = self
                     .agent_location_authorities
-                    .get(agent_id)
-                    .filter(|a| a.active && a.effective_at <= self.time)
-                    && let Some(env) = registry
+                    .get(a)
+                    .filter(|x| x.active && x.effective_at <= self.time)
+                    && let Some(env) = reg
                         .site_environments
                         .values()
-                        .find(|b| b.location_id == auth.location_id)
+                        .find(|b| b.location_id == au.location_id)
                 {
                     return Some(env.chunk_coord);
                 }
-                self.agents
-                    .get(agent_id)
-                    .map(|cell| chunk_from_geo_pos(cell.state.pos))
+                self.agents.get(a).map(|c| chunk_from_geo_pos(c.state.pos))
             }
             MaterialLedgerId::World => None,
         }
     }
     pub fn effective_transit_loss_bps_per_km_for_transfer(
         &self,
-        base_loss_bps_per_km: i64,
-        from_ledger: &MaterialLedgerId,
-        to_ledger: &MaterialLedgerId,
-        route_ids: &[String],
+        base_bps: i64,
+        from: &MaterialLedgerId,
+        to: &MaterialLedgerId,
+        routes: &[String],
         now: WorldTime,
     ) -> i64 {
-        let base = base_loss_bps_per_km.max(0);
-        if !self.has_spatial_beacon_registry() {
-            return base;
-        }
-        let Ok(registry) = self.spatial_beacon_registry() else {
+        let base = base_bps.max(0);
+        let Some(reg) = self
+            .has_spatial_beacon_registry()
+            .then(|| self.spatial_beacon_registry().ok())
+            .flatten()
+        else {
             return base;
         };
-        if registry.spatial_crises_v2.is_empty() {
+        if reg.spatial_crises_v2.is_empty() {
             return base;
         }
-        let mut endpoint_chunks = Vec::with_capacity(2);
-        for ledger in [from_ledger, to_ledger] {
-            if let Some(chunk) = self.ledger_spatial_chunk(ledger)
-                && !endpoint_chunks.contains(&chunk)
-            {
-                endpoint_chunks.push(chunk);
+        let chunks: Vec<_> = [from, to]
+            .into_iter()
+            .filter_map(|l| self.ledger_spatial_chunk(l))
+            .collect();
+        let (mut mult, mut sur) = (10_000u64, 0u64);
+        for c in reg.spatial_crises_v2.values() {
+            let eff = c.effective_modifier_at_tick(now);
+            let hit = eff != CrisisRuleModifier::identity()
+                && match &c.anchor {
+                    SpatialCrisisAnchor::LogisticsEdge(e) => routes.iter().any(|r| r == e),
+                    SpatialCrisisAnchor::Chunk(ch) => chunks.contains(ch),
+                };
+            if hit {
+                mult = mult.max(u64::from(eff.route_loss_multiplier_bps));
+                sur = sur.saturating_add(u64::from(eff.route_loss_surcharge_bps_per_km));
             }
         }
-        let mut mult_bps = 10_000u64;
-        let mut surcharge_per_km = 0u64;
-        for crisis in registry.spatial_crises_v2.values() {
-            let eff = crisis.effective_modifier_at_tick(now);
-            if eff == CrisisRuleModifier::identity() {
-                continue;
-            }
-            let touches = match &crisis.anchor {
-                SpatialCrisisAnchor::LogisticsEdge(edge_id) => {
-                    route_ids.iter().any(|rid| rid == edge_id)
-                }
-                SpatialCrisisAnchor::Chunk(chunk) => endpoint_chunks.contains(chunk),
-            };
-            if touches {
-                mult_bps = mult_bps.max(u64::from(eff.route_loss_multiplier_bps));
-                surcharge_per_km =
-                    surcharge_per_km.saturating_add(u64::from(eff.route_loss_surcharge_bps_per_km));
-            }
-        }
-        let scaled = ((base as i128)
-            .saturating_mul(mult_bps as i128)
+        ((((base as i128)
+            .saturating_mul(mult as i128)
             .saturating_add(9_999))
-            / 10_000;
-        scaled
-            .saturating_add(surcharge_per_km as i128)
-            .clamp(0, 10_000) as i64
+            / 10_000)
+            .saturating_add(sur as i128))
+        .clamp(0, 10_000) as i64
     }
     pub fn scale_site_mining_output_amount(
         &self,
         site_id: &str,
         recipe_id: &str,
         kind: &str,
-        nominal_amount: i64,
+        nominal: i64,
     ) -> i64 {
-        if nominal_amount <= 0 || !self.has_spatial_beacon_registry() {
-            return nominal_amount;
-        }
-        let known_ore = matches!(
+        let ore = matches!(
             kind,
             "iron_ore"
                 | "copper_ore"
@@ -753,108 +735,99 @@ impl WorldState {
                 | "water_ice_fuel"
                 | "resin_precursor"
         );
-        if !known_ore && !recipe_id.contains("miner.extract_") {
-            return nominal_amount;
+        if nominal <= 0
+            || !self.has_spatial_beacon_registry()
+            || (!ore && !recipe_id.contains("miner.extract_"))
+        {
+            return nominal;
         }
-        let Ok(registry) = self.spatial_beacon_registry() else {
-            return nominal_amount;
+        let Some(b) = self
+            .spatial_beacon_registry()
+            .ok()
+            .and_then(|r| r.site_environments.get(site_id).cloned())
+        else {
+            return nominal;
         };
-        let Some(binding) = registry.site_environments.get(site_id) else {
-            return nominal_amount;
-        };
-        let yield_bps = ore_yield_bps_for_fragment_material(
-            binding.material,
-            if known_ore { kind } else { recipe_id },
-        );
-        ((nominal_amount as i128).saturating_mul(yield_bps as i128) / 10_000) as i64
+        let y = ore_yield_bps_for_fragment_material(b.material, if ore { kind } else { recipe_id });
+        ((nominal as i128).saturating_mul(y as i128) / 10_000) as i64
     }
     pub fn plan_site_power_plant_settlement_with_spatial_crises(
         &self,
         factory_id: &str,
-        event_previous_durability_ppm: i64,
-        event_next_durability_ppm: i64,
+        prev_ppm: i64,
+        next_ppm: i64,
         reason: &str,
         now: WorldTime,
     ) -> crate::state::PowerPlantTickSettlementOutcome {
-        let Some(factory) = self.factories.get(factory_id) else {
-            return crate::state::PowerPlantTickSettlementOutcome::NotPowerPlant;
+        use crate::state::{
+            PowerPlantTickSettlementOutcome as Out,
+            plan_power_plant_periodic_settlement_from_parts as plan,
         };
-        let owner_elec = self
+        let Some(f) = self.factories.get(factory_id) else {
+            return Out::NotPowerPlant;
+        };
+        let elec = self
             .agents
-            .get(&factory.builder_agent_id)
+            .get(&f.builder_agent_id)
             .map(|c| c.state.resources.get(ResourceKind::Electricity));
-        let fuel_avail =
-            oasis7_agent_api::world_quote::power_plant_generation_profile_for_spec(&factory.spec)
-                .and_then(|p| p.fuel_input_per_tick)
-                .map(|f| ledger_material_balance(self, &factory.input_ledger, &f.kind))
-                .unwrap_or(0);
-        let base = crate::state::plan_power_plant_periodic_settlement_from_parts(
-            factory,
-            factory.durability_ppm,
-            event_previous_durability_ppm,
-            event_next_durability_ppm,
-            reason,
-            owner_elec,
-            fuel_avail,
-        );
-        let crate::state::PowerPlantTickSettlementOutcome::Credited(mut credit) = base else {
-            return base;
+        let fuel = oasis7_agent_api::world_quote::power_plant_generation_profile_for_spec(&f.spec)
+            .and_then(|p| p.fuel_input_per_tick)
+            .map_or(0, |x| {
+                ledger_material_balance(self, &f.input_ledger, &x.kind)
+            });
+        let Out::Credited(mut c) =
+            plan(f, f.durability_ppm, prev_ppm, next_ppm, reason, elec, fuel)
+        else {
+            return plan(f, f.durability_ppm, prev_ppm, next_ppm, reason, elec, fuel);
         };
-        let attenuated = self.effective_power_output_with_spatial_crises(
-            &factory.site_id,
-            credit.electricity_credited,
+        let att = self.effective_power_output_with_spatial_crises(
+            &f.site_id,
+            c.electricity_credited,
             now,
         );
         let Ok(after) = oasis7_agent_api::world_resource::checked_resource_add_v1(
             ResourceKind::Electricity,
-            credit.electricity_before,
-            attenuated,
+            c.electricity_before,
+            att,
         ) else {
-            return crate::state::PowerPlantTickSettlementOutcome::StalledElectricityOverflow {
-                owner_agent_id: credit.owner_agent_id,
-                electricity_before: credit.electricity_before,
-                attempted_credit: attenuated,
+            return Out::StalledElectricityOverflow {
+                owner_agent_id: c.owner_agent_id,
+                electricity_before: c.electricity_before,
+                attempted_credit: att,
             };
         };
-        credit.electricity_credited = attenuated;
-        credit.electricity_after = after;
-        crate::state::PowerPlantTickSettlementOutcome::Credited(credit)
+        (c.electricity_credited, c.electricity_after) = (att, after);
+        Out::Credited(c)
     }
     pub fn active_mounted_logistics_drone_slot_ids(
         &self,
-        participant_agent_id: &str,
-        checkpoint_site_id: &str,
+        agent_id: &str,
+        cp_site_id: &str,
     ) -> Vec<String> {
-        let Some(bytes) = self.module_states.get(CAPABILITY_BACKPRESSURE_MODULE_KEY) else {
-            return Vec::new();
-        };
-        if bytes.is_empty() {
-            return Vec::new();
-        }
-        let Ok(cap_reg) = serde_json::from_slice::<CompatCapabilityRegistryView>(bytes)
-            .or_else(|_| serde_cbor::from_slice::<CompatCapabilityRegistryView>(bytes))
+        let Some(b) = self
+            .module_states
+            .get(CAPABILITY_BACKPRESSURE_MODULE_KEY)
+            .filter(|b| !b.is_empty())
         else {
             return Vec::new();
         };
-        cap_reg
-            .mounted_slots
+        let Ok(reg) = serde_json::from_slice::<CompatCapabilityRegistryView>(b)
+            .or_else(|_| serde_cbor::from_slice::<CompatCapabilityRegistryView>(b))
+        else {
+            return Vec::new();
+        };
+        reg.mounted_slots
             .iter()
-            .filter(|(_, slot)| {
-                slot.matches_checkpoint_logistics_drone(
-                    self,
-                    participant_agent_id,
-                    checkpoint_site_id,
-                )
-            })
-            .map(|(slot_id, _)| slot_id.clone())
+            .filter(|(_, s)| s.matches_checkpoint_logistics_drone(self, agent_id, cp_site_id))
+            .map(|(id, _)| id.clone())
             .collect()
     }
     pub fn count_active_mounted_logistics_drone_units(
         &self,
-        participant_agent_id: &str,
-        checkpoint_site_id: &str,
+        agent_id: &str,
+        cp_site_id: &str,
     ) -> u32 {
-        self.active_mounted_logistics_drone_slot_ids(participant_agent_id, checkpoint_site_id)
+        self.active_mounted_logistics_drone_slot_ids(agent_id, cp_site_id)
             .len() as u32
     }
 }
@@ -863,8 +836,8 @@ impl WorldState {
 mod tests;
 
 pub fn settle_governed_conflict_bytes_for_due_war(
-    conflict_bytes: &[u8],
-    progress_bytes: Option<&[u8]>,
+    cb: &[u8],
+    pb: Option<&[u8]>,
     war_id: &str,
     declared_at: WorldTime,
     now: WorldTime,
@@ -876,14 +849,12 @@ pub fn settle_governed_conflict_bytes_for_due_war(
     )>,
     WorldError,
 > {
-    if conflict_bytes.is_empty() {
+    if cb.is_empty() {
         return Ok(None);
     }
     let mut tmp = WorldState::default();
-    tmp.module_states.insert(
-        CONFLICT_LOGISTICS_STATE_KEY.to_string(),
-        conflict_bytes.to_vec(),
-    );
+    tmp.module_states
+        .insert(CONFLICT_LOGISTICS_STATE_KEY.into(), cb.to_vec());
     if !tmp
         .active_conflict_settlement_profile()
         .is_checkpoint_logistics_v1()
@@ -894,25 +865,24 @@ pub fn settle_governed_conflict_bytes_for_due_war(
     let Some(inst) = reg.instances.get(war_id) else {
         return Ok(None);
     };
-    let has_pending = inst
+    let pending = inst
         .checkpoints
         .values()
         .any(|p| p.attacker_delivered_units > 0 || p.defender_delivered_units > 0);
-    let last_settled = progress_bytes
-        .and_then(|b| serde_json::from_slice::<BTreeMap<String, WorldTime>>(b).ok())
+    let last = pb
+        .and_then(|b| {
+            serde_json::from_slice::<std::collections::BTreeMap<String, WorldTime>>(b).ok()
+        })
         .and_then(|m| m.get(war_id).copied())
         .unwrap_or(declared_at);
-    if has_pending || last_settled < now {
+    if pending || last < now {
         let _ = tmp.record_checkpoint_control_window(war_id)?;
     }
-    let (resolution, encoded) = tmp.conclude_governed_conflict_instance(war_id)?;
-    let concluded = tmp
+    let (res, enc) = tmp.conclude_governed_conflict_instance(war_id)?;
+    let done = tmp
         .conflict_logistics_registry()?
         .instances
-        .get(war_id)
-        .cloned()
-        .ok_or_else(|| WorldError::ResourceBalanceInvalid {
-            reason: format!("concluded governed conflict `{war_id}` missing"),
-        })?;
-    Ok(Some((resolution, concluded, encoded)))
+        .remove(war_id)
+        .ok_or_else(|| invalid_state("missing governed conflict"))?;
+    Ok(Some((res, done, enc)))
 }

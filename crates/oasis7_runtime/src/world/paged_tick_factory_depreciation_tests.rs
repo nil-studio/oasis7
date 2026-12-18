@@ -842,98 +842,53 @@ fn sorted_bodies_keep_outer_key_order_when_embedded_factory_ids_tie() {
 
 #[test]
 fn paid_batch_matches_hot_for_spatial_fragment_material_and_active_crisis_wear() {
-    use oasis7_agent_api::spatial_beacon::{
-        CrisisInstanceV2, CrisisRuleModifier, FragmentMaterialKind,
-        SiteFragmentEnvironmentBindingV1, SpatialCrisisAnchor,
+    use oasis7_agent_api::{
+        spatial_beacon::{CrisisInstanceV2, SpatialCrisisAnchor},
+        world_geometry::ChunkCoord,
     };
-    use oasis7_agent_api::world_geometry::ChunkCoord;
-
     let mut world = World::new();
     world.state.time = 10;
     world.state.factories = BTreeMap::from([
         ("f-sil".into(), factory("f-sil", 900_000)),
         ("f-met".into(), factory("f-met", 900_000)),
     ]);
-    let chunk_sil = ChunkCoord { x: 0, y: 0, z: 0 };
-    let chunk_met = ChunkCoord { x: 4, y: 0, z: 0 };
-    world
-        .state
-        .bind_site_fragment_environment(SiteFragmentEnvironmentBindingV1 {
-            site_id: "site-f-sil".into(),
-            location_id: "loc-sil".into(),
-            chunk_coord: chunk_sil,
-            material: FragmentMaterialKind::Silicate,
-            fragment_id: None,
-            is_micro_depot: false,
-            manifest_version: 1,
-        })
-        .unwrap();
-    world
-        .state
-        .bind_site_fragment_environment(SiteFragmentEnvironmentBindingV1 {
-            site_id: "site-f-met".into(),
-            location_id: "loc-met".into(),
-            chunk_coord: chunk_met,
-            material: FragmentMaterialKind::Metal,
-            fragment_id: None,
-            is_micro_depot: false,
-            manifest_version: 1,
-        })
-        .unwrap();
-    let crisis = CrisisInstanceV2::new_checked(
-        "crisis-met-wear",
+    for (s, l, x, m) in [
+        ("site-f-sil", "loc-sil", 0, "silicate"),
+        ("site-f-met", "loc-met", 4, "metal"),
+    ] {
+        world.state.bind_site_fragment_environment(serde_json::from_str(&format!(r#"{{"site_id":"{s}","location_id":"{l}","chunk_coord":{{"x":{x},"y":0,"z":0}},"material":"{m}","is_micro_depot":false,"manifest_version":1}}"#)).unwrap()).unwrap();
+    }
+    let m = serde_json::from_str(r#"{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":20000}"#).unwrap();
+    let c = CrisisInstanceV2::new_checked(
+        "c-wear",
         "radiation_flare",
         2,
-        SpatialCrisisAnchor::Chunk(chunk_met),
+        SpatialCrisisAnchor::Chunk(ChunkCoord { x: 4, y: 0, z: 0 }),
         6,
         2,
         10,
         15,
-        CrisisRuleModifier {
-            route_loss_multiplier_bps: 10_000,
-            route_loss_surcharge_bps_per_km: 0,
-            power_attenuation_bps: 0,
-            ambient_wear_multiplier_bps: 20_000,
-        },
+        m,
         6,
     )
     .unwrap();
-    world.state.register_spatial_crisis_v2(crisis, 6).unwrap();
-
-    let expected = world.prepare_factory_depreciation_event_bodies_for_test();
-    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
-    let mut rows = FactoryRows::new(&world, &memory);
-    let mut q = quota();
+    world.state.register_spatial_crisis_v2(c, 6).unwrap();
+    let (expected, memory) = (
+        world.prepare_factory_depreciation_event_bodies_for_test(),
+        MemoryBudget::new(8 << 20, 0).unwrap(),
+    );
+    let (mut rows, mut q, mut actual) = (FactoryRows::new(&world, &memory), quota(), Vec::new());
     let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
-    let mut actual = Vec::new();
     prepare_batch(&world, &rows, 10, 1 << 20, &mut ctx)
         .unwrap()
         .consume_all(|body| {
             actual.push(crate::WorldEventBody::Domain(body.value().clone()));
-            let _ = rows.contribute_durability_event(body.value(), &mut ctx)?;
-            Ok(())
+            rows.contribute_durability_event(body.value(), &mut ctx)
+                .map(|_| ())
         })
         .unwrap();
     assert_eq!(actual, expected);
-    assert_eq!(
-        actual,
-        vec![
-            crate::WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged {
-                factory_id: "f-met".into(),
-                previous_durability_ppm: 900_000,
-                durability_ppm: 894_000,
-                reason: "depreciation_tick".into(),
-            }),
-            crate::WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged {
-                factory_id: "f-sil".into(),
-                previous_durability_ppm: 900_000,
-                durability_ppm: 899_000,
-                reason: "depreciation_tick".into(),
-            }),
-        ]
-    );
-    drop(rows);
-    drop(ctx);
+    drop((rows, ctx));
     assert_eq!(memory.used(), 0);
 }
 

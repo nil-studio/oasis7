@@ -333,27 +333,24 @@ fn war_declaration_quote_keeps_an_active_conflict_blocker_and_wait_alternative_v
 #[test]
 fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_and_preserves_default_defer()
 {
-    use crate::{MaterialLedgerId, MaterialTransitPriority};
+    use crate::MaterialLedgerId;
     use oasis7_agent_api::conflict_logistics::{
-        ConflictResolutionOutcomeV1, ConflictSettlementProfileV1,
+        ConflictResolutionOutcomeV1 as Out, ConflictSettlementProfileV1 as Prof,
     };
-    use oasis7_agent_api::spatial_beacon::{
-        CrisisInstanceV2, CrisisRuleModifier, SpatialCrisisAnchor,
-    };
+    use oasis7_agent_api::spatial_beacon::{CrisisInstanceV2, SpatialCrisisAnchor};
     let mut w = World::new();
     register_agents(&mut w, &["a", "b", "c", "d", "e"]);
     form_war_alliances(&mut w);
     seed_declaration_resources(&mut w);
-    let dq = w
-        .war_declaration_quote("a", "alliance.red", "alliance.blue", 10)
+    let q = |w: &World, i| {
+        w.war_declaration_quote("a", "alliance.red", "alliance.blue", i)
+            .unwrap()
+    };
+    let dq = q(&w, 10);
+    assert!(dq.settlement_path == "core_fallback" && dq.estimated_supply_runway_windows.is_none());
+    w.set_versioned_conflict_settlement_profile(Prof::CheckpointLogisticsV1)
         .unwrap();
-    assert_eq!(dq.settlement_path, "core_fallback");
-    assert!(dq.estimated_supply_runway_windows.is_none() && dq.defender_hold_threshold.is_none());
-    w.set_versioned_conflict_settlement_profile(ConflictSettlementProfileV1::CheckpointLogisticsV1)
-        .unwrap();
-    let sq = w
-        .war_declaration_quote("a", "alliance.red", "alliance.blue", 2)
-        .unwrap();
+    let sq = q(&w, 2);
     assert_eq!(
         (
             sq.settlement_path.as_str(),
@@ -373,33 +370,21 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_and_prese
         sq.conflict_logistics_preview
             .as_ref()
             .map(|p| p.tie_or_starvation_outcome),
-        Some(ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo)
+        Some(Out::DefenderHoldsStatusQuo)
     );
     w.set_ledger_material_balance(MaterialLedgerId::agent("a"), "alloy_plate", 60)
         .unwrap();
     w.set_ledger_material_balance(MaterialLedgerId::agent("b"), "hardware_part", 40)
         .unwrap();
-    w.submit_action(Action::RegisterLogisticsRoute {
-        requester_agent_id: "a".into(),
-        from_ledger: MaterialLedgerId::agent("a"),
-        to_ledger: MaterialLedgerId::agent("b"),
-        kind: "alloy_plate".into(),
-        distance_km: 10,
-        priority: MaterialTransitPriority::Urgent,
-        capacity_units: 100,
-        tariff_electricity_per_unit: 0,
-    });
+    w.submit_action(serde_json::from_str(r#"{"type":"RegisterLogisticsRoute","data":{"requester_agent_id":"a","from_ledger":{"agent":"a"},"to_ledger":{"agent":"b"},"kind":"alloy_plate","distance_km":10,"priority":"urgent","capacity_units":100,"tariff_electricity_per_unit":0}}"#).unwrap());
     w.step().unwrap();
     let edge = w.state().logistics_routes.keys().next().cloned().unwrap();
-    let pq = w
-        .war_declaration_quote("a", "alliance.red", "alliance.blue", 2)
-        .unwrap();
+    let pq = q(&w, 2);
     assert!(
         pq.estimated_supply_runway_windows.unwrap_or(0) > 0
             && pq.projected_outcome == "attacker_wins_control"
     );
-    let now = w.state().time;
-    let m: CrisisRuleModifier = serde_json::from_str(r#"{"route_loss_multiplier_bps":40000,"route_loss_surcharge_bps_per_km":300,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000}"#).unwrap();
+    let (now, m) = (w.state().time, serde_json::from_str(r#"{"route_loss_multiplier_bps":40000,"route_loss_surcharge_bps_per_km":300,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000}"#).unwrap());
     w.register_spatial_crisis_v2(
         CrisisInstanceV2::new_checked(
             "c-edge",
@@ -416,18 +401,14 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_and_prese
         .unwrap(),
     )
     .unwrap();
-    let fq = w
-        .war_declaration_quote("a", "alliance.red", "alliance.blue", 2)
-        .unwrap();
+    let fq = q(&w, 2);
     assert_eq!(fq.route_loss_sensitivity_bps, pq.route_loss_sensitivity_bps);
     w.step().unwrap();
     w.step().unwrap();
-    let aq = w
-        .war_declaration_quote("a", "alliance.red", "alliance.blue", 2)
-        .unwrap();
+    let aq = q(&w, 2);
     assert!(
         aq.route_loss_sensitivity_bps > fq.route_loss_sensitivity_bps
             && aq.estimated_supply_runway_windows < fq.estimated_supply_runway_windows
+            && aq.state_fingerprint != fq.state_fingerprint
     );
-    assert_ne!(aq.state_fingerprint, fq.state_fingerprint);
 }

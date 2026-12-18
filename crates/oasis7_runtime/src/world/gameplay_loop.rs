@@ -245,32 +245,27 @@ impl World {
                 defender_score,
                 summary,
                 participant_outcomes,
-            } => {
-                if self.is_governed_conflict_war(&war_id) {
-                    return None;
-                }
-                Some(DomainEvent::WarConcluded {
-                    loser_alliance_id: loser_alliance_id.unwrap_or_else(|| {
-                        self.state
-                            .wars
-                            .get(war_id.as_str())
-                            .map(|war| {
-                                if war.aggressor_alliance_id == winner_alliance_id {
-                                    war.defender_alliance_id.clone()
-                                } else {
-                                    war.aggressor_alliance_id.clone()
-                                }
-                            })
-                            .unwrap_or_default()
-                    }),
-                    war_id,
-                    winner_alliance_id,
-                    aggressor_score,
-                    defender_score,
-                    summary,
-                    participant_outcomes,
-                })
-            }
+            } => Some(DomainEvent::WarConcluded {
+                loser_alliance_id: loser_alliance_id.unwrap_or_else(|| {
+                    self.state
+                        .wars
+                        .get(war_id.as_str())
+                        .map(|war| {
+                            if war.aggressor_alliance_id == winner_alliance_id {
+                                war.defender_alliance_id.clone()
+                            } else {
+                                war.aggressor_alliance_id.clone()
+                            }
+                        })
+                        .unwrap_or_default()
+                }),
+                war_id,
+                winner_alliance_id,
+                aggressor_score,
+                defender_score,
+                summary,
+                participant_outcomes,
+            }),
             GameplayLifecycleDirective::MetaGrant {
                 operator_agent_id,
                 target_agent_id,

@@ -287,7 +287,7 @@ impl World {
                 "loss_resource_and_reputation".to_string(),
             )
         };
-        let base_fingerprint = quote_fingerprint(
+        let mut state_fingerprint = quote_fingerprint(
             self.state.time,
             actor_id,
             aggressor_alliance_id,
@@ -302,84 +302,64 @@ impl World {
             &active_wars,
             &pending_conflicts,
         );
-        let logistics_ext = self.state.project_conflict_logistics_quote_extension(
+        let ext = self.state.project_conflict_logistics_quote_extension(
             aggressor_alliance_id,
             defender_alliance_id,
             intensity,
             self.state.time,
         );
-        let (
-            settlement_path,
-            likely_winner_before_action,
-            projected_outcome,
-            recommended_war_action,
-            why_this_war_is_worth_or_risky,
-            state_fingerprint,
-        ) = if let Some(ext) = &logistics_ext {
-            let logistics_wins = ext.estimated_supply_runway_windows > 0
-                && ext.estimated_supply_runway_windows
-                    >= ext.defender_estimated_supply_runway_windows;
-            let rec = if active_blocker.is_none()
+        let mut settlement_path = "core_fallback".to_string();
+        let mut likely_winner_before_action = if aggressor_wins {
+            aggressor_alliance_id
+        } else {
+            defender_alliance_id
+        }
+        .to_string();
+        let mut projected_outcome = if aggressor_wins {
+            "aggressor_wins"
+        } else {
+            "defender_wins"
+        }
+        .to_string();
+        let mut recommended_war_action = recommended_war_action;
+        let mut why_this_war_is_worth_or_risky = why_this_war_is_worth_or_risky;
+        if let Some(e) = &ext {
+            let (rw, drw, sens, th, upk) = (
+                e.estimated_supply_runway_windows,
+                e.defender_estimated_supply_runway_windows,
+                e.route_loss_sensitivity_bps,
+                e.defender_hold_threshold,
+                e.required_offensive_upkeep_per_window,
+            );
+            let wins = rw > 0 && rw >= drw;
+            settlement_path = "checkpoint_logistics_v1".into();
+            likely_winner_before_action = if wins {
+                aggressor_alliance_id
+            } else {
+                defender_alliance_id
+            }
+            .into();
+            projected_outcome = if wins {
+                "attacker_wins_control"
+            } else {
+                "defender_holds_status_quo"
+            }
+            .into();
+            if active_blocker.is_none()
                 && pending_conflicts.is_empty()
                 && mobilization_affordable
-                && !logistics_wins
+                && !wins
             {
-                "stage_checkpoint_supply".to_string()
-            } else {
-                recommended_war_action
-            };
-            let why = format!(
-                "{why_this_war_is_worth_or_risky} [checkpoint_logistics_v1: runway_windows={} defender_runway_windows={} route_loss_sensitivity_bps={} defender_hold_threshold={}]",
-                ext.estimated_supply_runway_windows,
-                ext.defender_estimated_supply_runway_windows,
-                ext.route_loss_sensitivity_bps,
-                ext.defender_hold_threshold,
+                recommended_war_action = "stage_checkpoint_supply".into();
+            }
+            why_this_war_is_worth_or_risky = format!(
+                "{why_this_war_is_worth_or_risky} [checkpoint_logistics_v1: runway_windows={rw} defender_runway_windows={drw} route_loss_sensitivity_bps={sens} defender_hold_threshold={th}]"
             );
-            let fp = sha256_hex(
-                format!(
-                    "{base_fingerprint}|checkpoint_logistics_v1:{}:{}:{}:{}:{}",
-                    ext.estimated_supply_runway_windows,
-                    ext.defender_estimated_supply_runway_windows,
-                    ext.route_loss_sensitivity_bps,
-                    ext.defender_hold_threshold,
-                    ext.required_offensive_upkeep_per_window,
-                )
-                .as_bytes(),
+            state_fingerprint = sha256_hex(
+                format!("{state_fingerprint}|checkpoint_logistics_v1:{rw}:{drw}:{sens}:{th}:{upk}")
+                    .as_bytes(),
             );
-            (
-                "checkpoint_logistics_v1".to_string(),
-                if logistics_wins {
-                    aggressor_alliance_id.to_string()
-                } else {
-                    defender_alliance_id.to_string()
-                },
-                if logistics_wins {
-                    "attacker_wins_control".to_string()
-                } else {
-                    "defender_holds_status_quo".to_string()
-                },
-                rec,
-                why,
-                fp,
-            )
-        } else {
-            (
-                "core_fallback".to_string(),
-                if aggressor_wins {
-                    aggressor_alliance_id.to_string()
-                } else {
-                    defender_alliance_id.to_string()
-                },
-                if aggressor_wins {
-                    "aggressor_wins".to_string()
-                } else {
-                    "defender_wins".to_string()
-                },
-                recommended_war_action,
-                why_this_war_is_worth_or_risky,
-                base_fingerprint,
-            )
-        };
+        }
 
         Ok(WarDeclarationQuote {
             actor_alliance_id: aggressor_alliance_id.to_string(),
@@ -415,17 +395,11 @@ impl World {
             mobilization_affordable,
             quoted_at_tick: self.state.time,
             state_fingerprint,
-            estimated_supply_runway_windows: logistics_ext
-                .as_ref()
-                .map(|e| e.estimated_supply_runway_windows),
-            defender_estimated_supply_runway_windows: logistics_ext
-                .as_ref()
-                .map(|e| e.defender_estimated_supply_runway_windows),
-            route_loss_sensitivity_bps: logistics_ext
-                .as_ref()
-                .map(|e| e.route_loss_sensitivity_bps),
-            defender_hold_threshold: logistics_ext.as_ref().map(|e| e.defender_hold_threshold),
-            conflict_logistics_preview: logistics_ext,
+            estimated_supply_runway_windows: ext.as_ref().map(|e| e.estimated_supply_runway_windows),
+            defender_estimated_supply_runway_windows: ext.as_ref().map(|e| e.defender_estimated_supply_runway_windows),
+            route_loss_sensitivity_bps: ext.as_ref().map(|e| e.route_loss_sensitivity_bps),
+            defender_hold_threshold: ext.as_ref().map(|e| e.defender_hold_threshold),
+            conflict_logistics_preview: ext,
         })
     }
 }

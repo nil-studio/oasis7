@@ -443,71 +443,63 @@ fn splitmix64(mut x: u64) -> u64 {
 
 // dark: #9840
 pub const fn fragment_material_kind_for_material(
-    material: MaterialKind,
+    m: MaterialKind,
 ) -> oasis7_agent_api::spatial_beacon::FragmentMaterialKind {
-    use oasis7_agent_api::spatial_beacon::FragmentMaterialKind;
-    match material {
-        MaterialKind::Silicate => FragmentMaterialKind::Silicate,
-        MaterialKind::Metal => FragmentMaterialKind::Metal,
-        MaterialKind::Ice => FragmentMaterialKind::Ice,
-        MaterialKind::Carbon => FragmentMaterialKind::Carbon,
-        MaterialKind::Composite => FragmentMaterialKind::Composite,
+    use oasis7_agent_api::spatial_beacon::FragmentMaterialKind as F;
+    match m {
+        MaterialKind::Silicate => F::Silicate,
+        MaterialKind::Metal => F::Metal,
+        MaterialKind::Ice => F::Ice,
+        MaterialKind::Carbon => F::Carbon,
+        MaterialKind::Composite => F::Composite,
     }
 }
-
 // dark: #9840
 pub const fn material_kind_for_fragment_material(
-    kind: oasis7_agent_api::spatial_beacon::FragmentMaterialKind,
+    k: oasis7_agent_api::spatial_beacon::FragmentMaterialKind,
 ) -> MaterialKind {
-    use oasis7_agent_api::spatial_beacon::FragmentMaterialKind;
-    match kind {
-        FragmentMaterialKind::Silicate => MaterialKind::Silicate,
-        FragmentMaterialKind::Metal => MaterialKind::Metal,
-        FragmentMaterialKind::Ice => MaterialKind::Ice,
-        FragmentMaterialKind::Carbon => MaterialKind::Carbon,
-        FragmentMaterialKind::Composite => MaterialKind::Composite,
+    use oasis7_agent_api::spatial_beacon::FragmentMaterialKind as F;
+    match k {
+        F::Silicate => MaterialKind::Silicate,
+        F::Metal => MaterialKind::Metal,
+        F::Ice => MaterialKind::Ice,
+        F::Carbon => MaterialKind::Carbon,
+        F::Composite => MaterialKind::Composite,
     }
 }
-
 // dark: #9840
 pub fn fragment_industrial_profile_for_material(
-    material: MaterialKind,
+    m: MaterialKind,
 ) -> oasis7_agent_api::spatial_beacon::FragmentMaterialIndustrialProfileV1 {
     oasis7_agent_api::spatial_beacon::fragment_material_industrial_profile(
-        fragment_material_kind_for_material(material),
+        fragment_material_kind_for_material(m),
     )
 }
-
 // dark: #9840
-pub fn material_ore_yield_bps(material: MaterialKind, kind_or_recipe: &str) -> u32 {
+pub fn material_ore_yield_bps(m: MaterialKind, kind_or_recipe: &str) -> u32 {
     oasis7_agent_api::spatial_beacon::ore_yield_bps_for_fragment_material(
-        fragment_material_kind_for_material(material),
+        fragment_material_kind_for_material(m),
         kind_or_recipe,
     )
 }
-
 // dark: #9840
-pub const fn material_ambient_decay_multiplier_m(material: MaterialKind) -> u32 {
-    fragment_material_kind_for_material(material).ambient_decay_multiplier_m()
+pub const fn material_ambient_decay_multiplier_m(m: MaterialKind) -> u32 {
+    fragment_material_kind_for_material(m).ambient_decay_multiplier_m()
 }
-
 // dark: #9840
-pub const fn material_periodic_ambient_decay_ppm(material: MaterialKind) -> i64 {
-    fragment_material_kind_for_material(material).periodic_ambient_decay_ppm()
+pub const fn material_periodic_ambient_decay_ppm(m: MaterialKind) -> i64 {
+    fragment_material_kind_for_material(m).periodic_ambient_decay_ppm()
 }
-
 // dark: #9840
-pub fn scale_miner_output_for_material(
-    material: MaterialKind,
-    kind_or_recipe: &str,
-    nominal_amount: i64,
-) -> i64 {
-    if nominal_amount <= 0 {
-        return 0;
+pub fn scale_miner_output_for_material(m: MaterialKind, kind_or_recipe: &str, nominal: i64) -> i64 {
+    let y = if nominal > 0 {
+        material_ore_yield_bps(m, kind_or_recipe)
+    } else {
+        0
+    };
+    if y == 0 {
+        0
+    } else {
+        ((nominal as i128).saturating_mul(y as i128) / 10_000).max(1) as i64
     }
-    let yield_bps = material_ore_yield_bps(material, kind_or_recipe);
-    if yield_bps == 0 {
-        return 0;
-    }
-    ((nominal_amount as i128).saturating_mul(yield_bps as i128) / 10_000).max(1) as i64
 }

@@ -1,20 +1,15 @@
-//! Runtime adapter wiring for M4 spatial hazard forecast (`CrisisInstanceV2`),
-//! fragment material yield & radiation decay `M`, site/`micro_depot` escrow beacons,
-//! and versioned `ConflictCheckpointSupplyPool` physical settlement (`#9840`).
+//! Runtime adapter for `#9840` spatial hazards, site escrow beacons, and checkpoint logistics.
 // dark: #9840
 use super::World;
-use super::economy::factory_depreciation::{self, FactoryDepreciation};
 use super::war_settlement::{self, WarSpoils};
 use crate::{
-    ActionEnvelope, CausedBy, DomainEvent, FactoryState, MaterialLedgerId, MaterialTransitPriority,
-    RejectReason, WarParticipantOutcome, WarState, WorldError, WorldEvent, WorldEventBody,
-    WorldTime,
+    ActionEnvelope, CausedBy, DomainEvent, MaterialLedgerId, MaterialTransitPriority, RejectReason,
+    WarParticipantOutcome, WarState, WorldError, WorldEvent, WorldEventBody, WorldTime,
 };
 use oasis7_agent_api::conflict_logistics::*;
 use oasis7_agent_api::spatial_beacon::*;
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_wasm_abi::{MaterialStack, ModuleStateUpdate};
-use oasis7_world_state::state::PowerPlantTickSettlementOutcome;
 use oasis7_world_state::state::colocated_handoff::{
     LedgerSpatialEndpoint, resolve_ledger_spatial_endpoint,
 };
@@ -37,15 +32,6 @@ pub(in crate::world) fn world_error_to_reject_reason(err: WorldError) -> RejectR
         },
     }
 }
-pub(in crate::world) fn prepare_site_factory_depreciation<'a>(
-    world: &World,
-    factory: &'a FactoryState,
-    now: WorldTime,
-    active_jobs: impl FnOnce() -> i64,
-) -> Option<FactoryDepreciation<'a>> {
-    factory_depreciation::for_factory_in_state(&world.state, factory, now, active_jobs)
-}
-
 pub(in crate::world) fn build_governed_war_concluded_event<E>(
     war: &WarState,
     res: ConflictResolutionOutcomeV1,
@@ -54,21 +40,22 @@ pub(in crate::world) fn build_governed_war_concluded_event<E>(
     mut stock_of: impl FnMut(&str) -> Result<(i64, i64), E>,
 ) -> Result<DomainEvent, E> {
     let score = i64::from(inst.required_hold_windows_h.max(1)) * 10;
-    let (win_id, lose_id, tag, agg_s, def_s) = match res {
-        ConflictResolutionOutcomeV1::AttackerWinsControl => (
+    let att_wins = matches!(res, ConflictResolutionOutcomeV1::AttackerWinsControl);
+    let (win_id, lose_id) = if att_wins {
+        (
             war.aggressor_alliance_id.clone(),
             war.defender_alliance_id.clone(),
-            "attacker_wins_control",
-            score,
-            0,
-        ),
-        ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo => (
+        )
+    } else {
+        (
             war.defender_alliance_id.clone(),
             war.aggressor_alliance_id.clone(),
-            "defender_holds_status_quo",
-            0,
-            score,
-        ),
+        )
+    };
+    let (tag, agg_s, def_s) = if att_wins {
+        ("attacker_wins_control", score, 0)
+    } else {
+        ("defender_holds_status_quo", 0, score)
     };
     let mut filter_sorted = |aid: &str| -> Result<Vec<String>, E> {
         let mut v: Vec<String> = members_of(aid)?
@@ -119,35 +106,6 @@ pub(in crate::world) fn build_governed_war_concluded_event<E>(
 }
 
 impl World {
-    pub(in crate::world) fn prepare_site_factory_depreciation_event_bodies(
-        &self,
-    ) -> Vec<WorldEventBody> {
-        let now = self.state.time;
-        let mut factories: Vec<_> = self.state.factories.values().cloned().collect();
-        factories.sort_by(|a, b| a.factory_id.cmp(&b.factory_id));
-        let mut active_jobs = BTreeMap::<String, i64>::new();
-        for job in self.state.pending_recipe_jobs.values() {
-            *active_jobs.entry(job.factory_id.clone()).or_default() += 1;
-        }
-        self.add_manufacturing_factory_workload(&mut active_jobs, now);
-        factories
-            .into_iter()
-            .filter_map(|f| {
-                let c = prepare_site_factory_depreciation(self, &f, now, || {
-                    active_jobs.get(f.factory_id.as_str()).copied().unwrap_or(0)
-                })?;
-                Some(WorldEventBody::Domain(
-                    DomainEvent::FactoryDurabilityChanged {
-                        factory_id: c.factory_id.to_owned(),
-                        previous_durability_ppm: c.previous_durability_ppm,
-                        durability_ppm: c.durability_ppm,
-                        reason: c.reason.to_owned(),
-                    },
-                ))
-            })
-            .collect()
-    }
-
     fn append_reg(
         &mut self,
         key: &str,
@@ -158,23 +116,21 @@ impl World {
         if self.state.module_states.get(key) == Some(&state) {
             return Ok(());
         }
-        self.append_event(
-            WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
-                module_id: key.into(),
-                trace_id,
-                state,
-            }),
-            cause,
-        )?;
-        Ok(())
+        let upd = ModuleStateUpdate {
+            module_id: key.into(),
+            trace_id,
+            state,
+        };
+        self.append_event(WorldEventBody::ModuleStateUpdated(upd), cause)
+            .map(|_| ())
     }
 
     pub fn bind_site_fragment_environment(
         &mut self,
         binding: SiteFragmentEnvironmentBindingV1,
     ) -> Result<(), WorldError> {
-        let (mut s, id) = (self.state.clone(), binding.site_id.clone());
-        let enc = s.bind_site_fragment_environment(binding)?;
+        let id = binding.site_id.clone();
+        let enc = self.state.clone().bind_site_fragment_environment(binding)?;
         self.append_reg(
             M4_SPATIAL_BEACON_STATE_KEY,
             format!("bind-site-fragment-env-{id}-{}", self.state.time),
@@ -221,31 +177,6 @@ impl World {
         )
     }
 
-    pub fn visible_spatial_crises_for_agent(
-        &self,
-        agent: &str,
-        rad: i32,
-    ) -> Vec<SpatialCrisisForecastProjectionV1> {
-        self.state
-            .project_visible_spatial_crises_for_agent(agent, self.state.time, rad)
-    }
-
-    pub fn readable_site_beacons_for_agent(
-        &self,
-        agent: &str,
-        rad: i32,
-    ) -> Vec<ReadableSiteBeaconProjectionV1> {
-        self.state
-            .project_readable_site_beacons_for_agent(agent, self.state.time, rad)
-    }
-
-    pub fn site_beacon_fulfilled_receipts_for_party(
-        &self,
-        agent: &str,
-    ) -> Vec<SiteBeaconFulfilledReceiptV1> {
-        self.state.site_beacon_fulfilled_receipts_for_party(agent)
-    }
-
     pub fn evaluate_site_mining_recipe_output(
         &self,
         site: &str,
@@ -264,21 +195,20 @@ impl World {
             .collect()
     }
 
-    pub fn plan_power_plant_settlement_with_spatial_crises(
-        &self,
-        fid: &str,
-        prev: i64,
-        next: i64,
-        reason: &str,
-    ) -> PowerPlantTickSettlementOutcome {
-        self.state
-            .plan_site_power_plant_settlement_with_spatial_crises(
-                fid,
-                prev,
-                next,
+    fn reject_beacon_hot(
+        &mut self,
+        aid: u64,
+        reason: RejectReason,
+        cause: Option<CausedBy>,
+    ) -> Result<bool, WorldError> {
+        self.append_event(
+            WorldEventBody::Domain(DomainEvent::ActionRejected {
+                action_id: aid,
                 reason,
-                self.state.time,
-            )
+            }),
+            cause,
+        )?;
+        Ok(true)
     }
 
     pub(crate) fn apply_site_beacon_body_action(
@@ -294,26 +224,20 @@ impl World {
             Some(CausedBy::Action(envelope.id)),
         );
         if !self.state.agents.contains_key(&actor_id) {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id: aid,
-                    reason: RejectReason::AgentNotFound { agent_id: actor_id },
-                }),
+            return self.reject_beacon_hot(
+                aid,
+                RejectReason::AgentNotFound { agent_id: actor_id },
                 cause,
-            )?;
-            return Ok(true);
+            );
         }
         let cmd = match parsed {
             Ok(c) => c,
             Err(n) => {
-                self.append_event(
-                    WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id: aid,
-                        reason: RejectReason::RuleDenied { notes: vec![n] },
-                    }),
+                return self.reject_beacon_hot(
+                    aid,
+                    RejectReason::RuleDenied { notes: vec![n] },
                     cause,
-                )?;
-                return Ok(true);
+                );
             }
         };
         match self
@@ -325,26 +249,15 @@ impl World {
                 for ev in evs {
                     self.append_event(WorldEventBody::Domain(ev), cause.clone())?;
                 }
-                self.append_event(
-                    WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
-                        module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
-                        trace_id: format!("action-{aid}-site-escrow-beacon"),
-                        state,
-                    }),
-                    cause,
-                )?;
+                let upd = ModuleStateUpdate {
+                    module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
+                    trace_id: format!("action-{aid}-site-escrow-beacon"),
+                    state,
+                };
+                self.append_event(WorldEventBody::ModuleStateUpdated(upd), cause)?;
                 Ok(true)
             }
-            Err(e) => {
-                self.append_event(
-                    WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id: aid,
-                        reason: world_error_to_reject_reason(e),
-                    }),
-                    cause,
-                )?;
-                Ok(true)
-            }
+            Err(e) => self.reject_beacon_hot(aid, world_error_to_reject_reason(e), cause),
         }
     }
 
@@ -402,19 +315,12 @@ impl World {
         )
     }
 
-    pub fn active_conflict_settlement_profile(&self) -> ConflictSettlementProfileV1 {
-        self.state.active_conflict_settlement_profile()
-    }
-
     pub(in crate::world) fn is_governed_conflict_war(&self, war_id: &str) -> bool {
-        self.state.has_conflict_logistics_registry()
-            && self
-                .state
-                .active_conflict_settlement_profile()
+        let s = &self.state;
+        s.has_conflict_logistics_registry()
+            && s.active_conflict_settlement_profile()
                 .is_checkpoint_logistics_v1()
-            && self
-                .state
-                .conflict_logistics_registry()
+            && s.conflict_logistics_registry()
                 .is_ok_and(|r| r.instances.contains_key(war_id))
     }
 
@@ -468,10 +374,11 @@ impl World {
             .and_then(|b| serde_json::from_slice(b).ok())
             .unwrap_or_default();
         m.insert(cid.into(), tick);
+        let enc = serde_json::to_vec(&m).unwrap_or_default();
         self.append_reg(
             CONFLICT_WINDOW_PROGRESS_STATE_KEY,
             format!("conflict-window-tick-{cid}-{tick}"),
-            serde_json::to_vec(&m).unwrap_or_default(),
+            enc,
             None,
         )
     }
@@ -544,70 +451,62 @@ impl World {
             .get(cp_id)
             .ok_or_else(|| inv("unregistered checkpoint"))?
             .window_index;
-        let mut legs = Vec::new();
+        let mk_ev = |delivery_receipt_id: String,
+                     payload: CheckpointSupplyPayloadV1,
+                     sup: Option<String>| {
+            CheckpointSupplyDeliveryEvidenceV1 {
+                delivery_receipt_id,
+                world_branch_id: inst.world_branch_id.clone(),
+                delivering_participant_id: agent.into(),
+                side,
+                payload,
+                upstream_commercial_supplier_id: sup,
+            }
+        };
+        let mut caller_evs = Vec::new();
         for (tag, k, q) in [
             ("alloy", "alloy_plate", alloy),
             ("parts", "hardware_part", parts),
         ] {
             if q > 0 {
-                legs.push((
-                    tag,
-                    CheckpointSupplyPayloadV1::SettledMaterialArrival {
-                        material_kind: k.into(),
-                        amount: q as u64,
-                        destination_checkpoint_id: cp_id.into(),
-                        in_transit_unarrived: false,
-                        remote_undelivered_stock: false,
-                    },
-                ));
+                let p = CheckpointSupplyPayloadV1::SettledMaterialArrival {
+                    material_kind: k.into(),
+                    amount: q as u64,
+                    destination_checkpoint_id: cp_id.into(),
+                    in_transit_unarrived: false,
+                    remote_undelivered_stock: false,
+                };
+                caller_evs.push(mk_ev(format!("{rcpt_id}:{tag}"), p, supplier.clone()));
             }
         }
         if elec > 0 {
-            legs.push((
-                "elec",
-                CheckpointSupplyPayloadV1::SettledCheckpointElectricity {
-                    destination_checkpoint_id: cp_id.into(),
-                    electricity_units: elec as u64,
-                    settled: true,
-                },
-            ));
+            let p = CheckpointSupplyPayloadV1::SettledCheckpointElectricity {
+                destination_checkpoint_id: cp_id.into(),
+                electricity_units: elec as u64,
+                settled: true,
+            };
+            caller_evs.push(mk_ev(format!("{rcpt_id}:elec"), p, supplier.clone()));
         }
-        let caller_evs: Vec<_> = legs
-            .into_iter()
-            .map(|(tag, payload)| CheckpointSupplyDeliveryEvidenceV1 {
-                delivery_receipt_id: format!("{rcpt_id}:{tag}"),
-                world_branch_id: inst.world_branch_id.clone(),
-                delivering_participant_id: agent.into(),
-                side,
-                payload,
-                upstream_commercial_supplier_id: supplier.clone(),
-            })
-            .collect();
         let drone_evs: Vec<_> = self
             .state
             .active_mounted_logistics_drone_slot_ids(agent, cp_id)
             .into_iter()
-            .map(|slot_id| CheckpointSupplyDeliveryEvidenceV1 {
-                delivery_receipt_id: format!(
-                    "mounted-drone:{cid}:{cp_id}:w{win_idx}:slot:{slot_id}"
-                ),
-                world_branch_id: inst.world_branch_id.clone(),
-                delivering_participant_id: agent.into(),
-                side,
-                payload: CheckpointSupplyPayloadV1::MountedLogisticsDroneCapacity {
-                    slot_id,
+            .map(|slot_id| {
+                let p = CheckpointSupplyPayloadV1::MountedLogisticsDroneCapacity {
+                    slot_id: slot_id.clone(),
                     host_checkpoint_id: cp_id.into(),
                     active_mounted: true,
                     service_units: 1,
-                },
-                upstream_commercial_supplier_id: None,
+                };
+                mk_ev(
+                    format!("mounted-drone:{cid}:{cp_id}:w{win_idx}:slot:{slot_id}"),
+                    p,
+                    None,
+                )
             })
             .filter(|ev| {
-                !inst
-                    .consumed_delivery_digests
-                    .contains(&pack_delivery_digest_words(
-                        &ev.canonical_delivery_digest(cp_id),
-                    ))
+                let w = pack_delivery_digest_words(&ev.canonical_delivery_digest(cp_id));
+                !inst.consumed_delivery_digests.contains(&w)
             })
             .collect();
         let (evs, digest, consumed) = if !caller_evs.is_empty() {
@@ -615,37 +514,28 @@ impl World {
                 .iter()
                 .map(|e| e.canonical_delivery_digest(cp_id))
                 .collect();
+            let seen = &inst.consumed_delivery_digests;
             let fs: Vec<_> = ds
                 .iter()
-                .map(|d| {
-                    inst.consumed_delivery_digests
-                        .contains(&pack_delivery_digest_words(d))
-                })
+                .map(|d| seen.contains(&pack_delivery_digest_words(d)))
                 .collect();
             let (any_c, all_c) = (fs.iter().any(|&c| c), fs.iter().all(|&c| c));
             if any_c && !all_c {
                 return Err(inv("partial leg receipt conflict"));
             }
-            let mut v = caller_evs;
             if !all_c {
-                v.extend(drone_evs);
+                caller_evs.extend(drone_evs);
             }
-            (v, ds[0], all_c)
+            (caller_evs, ds[0], all_c)
         } else if !drone_evs.is_empty() {
             let d0 = drone_evs[0].canonical_delivery_digest(cp_id);
             (drone_evs, d0, false)
         } else {
-            let z = CheckpointSupplyDeliveryEvidenceV1 {
-                delivery_receipt_id: format!("{rcpt_id}:zero"),
-                world_branch_id: inst.world_branch_id.clone(),
-                delivering_participant_id: agent.into(),
-                side,
-                payload: CheckpointSupplyPayloadV1::NominalMemberOrRemoteStock {
-                    nominal_member_count: 0,
-                    remote_stock_units: 0,
-                },
-                upstream_commercial_supplier_id: supplier,
+            let p = CheckpointSupplyPayloadV1::NominalMemberOrRemoteStock {
+                nominal_member_count: 0,
+                remote_stock_units: 0,
             };
+            let z = mk_ev(format!("{rcpt_id}:zero"), p, supplier);
             let d0 = z.canonical_delivery_digest(cp_id);
             (vec![z], d0, true)
         };
@@ -756,15 +646,11 @@ impl World {
                 break;
             };
             handled = true;
-            let cb = self
-                .state
-                .module_states
+            let ms = &self.state.module_states;
+            let cb = ms
                 .get(CONFLICT_LOGISTICS_STATE_KEY)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-            let pb = self
-                .state
-                .module_states
+                .map_or(&[][..], Vec::as_slice);
+            let pb = ms
                 .get(CONFLICT_WINDOW_PROGRESS_STATE_KEY)
                 .map(Vec::as_slice);
             let (res, inst, enc) = oasis7_world_state::settle_governed_conflict_bytes_for_due_war(

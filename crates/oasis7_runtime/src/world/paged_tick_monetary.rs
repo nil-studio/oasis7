@@ -387,17 +387,18 @@ impl StarterRows<'_> {
     }
     // dark: #9840
     pub(in super::super) fn overlay_candidate_state(&self, state: &mut crate::WorldState) {
-        if let Some(supply) = &self.supply {
-            state.main_token_supply = supply.clone();
+        if let Some(s) = &self.supply {
+            state.main_token_supply = s.clone();
         }
-        for (k, v) in &self.accounts {
-            state.main_token_balances.insert(k.clone(), v.value.clone());
-        }
-        for (k, v) in &self.monetary.transfers {
-            state.main_token_transfer_nonces.insert(k.clone(), *v);
-        }
+        state.main_token_balances.extend(
+            self.accounts
+                .iter()
+                .map(|(k, v)| (k.clone(), v.value.clone())),
+        );
+        state
+            .main_token_transfer_nonces
+            .extend(self.monetary.transfers.iter().map(|(k, v)| (k.clone(), *v)));
     }
-
     // dark: #9840
     pub(in super::super) fn apply_recorded_main_token_transfer<C: FnMut() -> bool>(
         &mut self,
@@ -407,34 +408,32 @@ impl StarterRows<'_> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<()> {
         let DomainEvent::MainTokenTransferred {
-            from_account_id,
-            to_account_id,
+            from_account_id: f,
+            to_account_id: t,
             amount,
             nonce,
-            asset_id,
-            memo,
+            asset_id: a,
+            memo: m,
         } = event
         else {
             return Err(invalid());
         };
-        let envelope = ActionEnvelope {
+        let action = Action::TransferMainToken {
+            from_account_id: f.clone(),
+            to_account_id: t.clone(),
+            amount: *amount,
+            nonce: *nonce,
+            asset_id: a.clone(),
+            memo: m.clone(),
+        };
+        let env = ActionEnvelope {
             id: 0,
-            action: Action::TransferMainToken {
-                from_account_id: from_account_id.clone(),
-                to_account_id: to_account_id.clone(),
-                amount: *amount,
-                nonce: *nonce,
-                asset_id: asset_id.clone(),
-                memo: memo.clone(),
-            },
+            action,
             governance_authorization: None,
             committed_recipe_origin: None,
         };
-        let (_ev, changes) = self.decide_money(&envelope, None, now, maximum, ctx)?;
-        let Some((delta, _fee)) = changes else {
-            return Err(invalid());
-        };
-        self.install_money(delta, maximum, ctx)
+        let (_, changes) = self.decide_money(&env, None, now, maximum, ctx)?;
+        self.install_money(changes.ok_or_else(invalid)?.0, maximum, ctx)
     }
 }
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>

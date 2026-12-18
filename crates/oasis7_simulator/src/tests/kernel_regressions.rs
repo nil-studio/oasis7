@@ -1092,63 +1092,43 @@ fn kernel_classify_owner_handoff_mode_distinguishes_colocated_and_cross_location
 
 #[test]
 fn kernel_location_fragment_material_yield_and_radiation_decay_table_differentiates_five_kinds() {
-    let mut kernel = WorldKernel::new();
-    let specs = [
-        ("frag-silicate", MaterialKind::Silicate, 0),
-        ("frag-metal", MaterialKind::Metal, 100_000),
-        ("frag-ice", MaterialKind::Ice, 200_000),
-        ("frag-carbon", MaterialKind::Carbon, 300_000),
-        ("frag-composite", MaterialKind::Composite, 400_000),
-    ];
-    for (loc_id, material, x) in specs {
-        kernel.submit_action(Action::RegisterLocation {
-            location_id: loc_id.to_string(),
-            name: loc_id.to_string(),
+    let mut k = WorldKernel::new();
+    for (id, material, x) in [
+        ("f-sil", MaterialKind::Silicate, 0),
+        ("f-met", MaterialKind::Metal, 100_000),
+        ("f-ice", MaterialKind::Ice, 200_000),
+        ("f-car", MaterialKind::Carbon, 300_000),
+        ("f-cmp", MaterialKind::Composite, 400_000),
+    ] {
+        let profile = LocationProfile {
+            material,
+            radius_cm: 250,
+            radiation_emission_per_tick: 0,
+        };
+        k.submit_action(Action::RegisterLocation {
+            location_id: id.into(),
+            name: id.into(),
             pos: pos(x, 0),
-            profile: LocationProfile {
-                material,
-                radius_cm: 250,
-                radiation_emission_per_tick: 0,
-            },
+            profile,
         });
     }
-    kernel.step_until_empty();
-
-    let silicate = kernel
-        .location_fragment_industrial_profile("frag-silicate")
-        .expect("silicate profile");
-    let metal = kernel
-        .location_fragment_industrial_profile("frag-metal")
-        .expect("metal profile");
-    let ice = kernel
-        .location_fragment_industrial_profile("frag-ice")
-        .expect("ice profile");
-    let carbon = kernel
-        .location_fragment_industrial_profile("frag-carbon")
-        .expect("carbon profile");
-    let composite = kernel
-        .location_fragment_industrial_profile("frag-composite")
-        .expect("composite profile");
-
-    assert_eq!(silicate.ambient_decay_multiplier_m, 1);
-    assert!(metal.ambient_decay_multiplier_m > 1);
-    assert!(metal.ore_yield_bps_by_kind["iron_ore"] > silicate.ore_yield_bps_by_kind["iron_ore"]);
+    k.step_until_empty();
+    let [sil, met, ice, car, cmp] = ["f-sil", "f-met", "f-ice", "f-car", "f-cmp"]
+        .map(|id| k.location_fragment_industrial_profile(id).unwrap());
+    assert!(sil.ambient_decay_multiplier_m == 1 && met.ambient_decay_multiplier_m > 1);
+    assert!(met.ore_yield_bps_by_kind["iron_ore"] > sil.ore_yield_bps_by_kind["iron_ore"]);
+    assert!(met.ore_yield_bps_by_kind["copper_ore"] > sil.ore_yield_bps_by_kind["copper_ore"]);
+    assert!(car.ore_yield_bps_by_kind["carbon_fuel"] > ice.ore_yield_bps_by_kind["carbon_fuel"]);
+    assert!(ice.ore_yield_bps_by_kind["carbon_fuel"] > met.ore_yield_bps_by_kind["carbon_fuel"]);
     assert!(
-        metal.ore_yield_bps_by_kind["copper_ore"] > silicate.ore_yield_bps_by_kind["copper_ore"]
-    );
-    assert!(carbon.ore_yield_bps_by_kind["carbon_fuel"] > ice.ore_yield_bps_by_kind["carbon_fuel"]);
-    assert!(ice.ore_yield_bps_by_kind["carbon_fuel"] > metal.ore_yield_bps_by_kind["carbon_fuel"]);
-    assert!(
-        composite.ore_yield_bps_by_kind["resin_precursor"]
-            > silicate.ore_yield_bps_by_kind["resin_precursor"]
+        cmp.ore_yield_bps_by_kind["resin_precursor"] > sil.ore_yield_bps_by_kind["resin_precursor"]
     );
     assert_eq!(
-        kernel.location_periodic_ambient_decay_ppm("frag-silicate"),
-        Some(1_000)
-    );
-    assert_eq!(
-        kernel.location_periodic_ambient_decay_ppm("frag-metal"),
-        Some(3_000)
+        (
+            k.location_periodic_ambient_decay_ppm("f-sil"),
+            k.location_periodic_ambient_decay_ppm("f-met")
+        ),
+        (Some(1_000), Some(3_000))
     );
     assert!(
         crate::scale_miner_output_for_material(MaterialKind::Metal, "iron_ore", 10)

@@ -288,10 +288,13 @@ fn emergency_power_is_bound_to_the_completion_world_even_after_restore() {
 
 #[test]
 fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war() {
-    use oasis7_agent_api::conflict_logistics::ConflictSettlementProfileV1;
-    use oasis7_agent_api::spatial_beacon::*;
-    use oasis7_agent_api::world_action::GeoPos;
-    use oasis7_agent_api::world_geometry::ChunkCoord;
+    use oasis7_agent_api::{
+        conflict_logistics::ConflictSettlementProfileV1, spatial_beacon::*, world_action::GeoPos,
+        world_geometry::ChunkCoord,
+    };
+    fn j<T: serde::de::DeserializeOwned>(s: &str) -> T {
+        serde_json::from_str(s).unwrap()
+    }
     let mut w = World::new();
     for id in ["maker", "taker", "def"] {
         w.submit_action(Action::RegisterAgent {
@@ -300,62 +303,65 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
         });
     }
     w.step_with_modules(&mut NoModule).unwrap();
-    w.set_location_anchor(
-        serde_json::from_str(
-            r#"{"location_id":"loc-depot","active":true,"authority_revision":1,"effective_at":0}"#,
-        )
-        .unwrap(),
-    )
+    w.set_location_anchor(j(
+        r#"{"location_id":"loc-depot","active":true,"authority_revision":1,"effective_at":0}"#,
+    ))
     .unwrap();
     for id in ["maker", "taker", "def"] {
         w.set_agent_resource_balance(id, ResourceKind::Electricity, 200)
             .unwrap();
         w.set_agent_resource_balance(id, ResourceKind::Data, 100)
             .unwrap();
-        w.set_agent_location_authority(serde_json::from_value(serde_json::json!({"agent_id":id,"location_id":"loc-depot","active":true,"authority_revision":1,"effective_at":0})).unwrap()).unwrap();
+        w.set_agent_location_authority(j(&format!(r#"{{"agent_id":"{id}","location_id":"loc-depot","active":true,"authority_revision":1,"effective_at":0}}"#))).unwrap();
     }
-    w.set_factory_site_authority(serde_json::from_str(r#"{"site_id":"site-depot","location_id":"loc-depot","owner_agent_id":"maker","authorized_agent_ids":[],"chunk_ready":true,"active":true,"authority_revision":1,"registered_at":0}"#).unwrap()).unwrap();
-    w.bind_site_fragment_environment(serde_json::from_str(r#"{"site_id":"site-depot","location_id":"loc-depot","chunk_coord":{"x":0,"y":0,"z":0},"material":"metal","is_micro_depot":true,"manifest_version":1}"#).unwrap()).unwrap();
-    let depot = MaterialLedgerId::site("site-depot");
+    w.set_factory_site_authority(j(r#"{"site_id":"site-depot","location_id":"loc-depot","owner_agent_id":"maker","authorized_agent_ids":[],"chunk_ready":true,"active":true,"authority_revision":1,"registered_at":0}"#)).unwrap();
+    w.bind_site_fragment_environment(j(r#"{"site_id":"site-depot","location_id":"loc-depot","chunk_coord":{"x":0,"y":0,"z":0},"material":"metal","is_micro_depot":true,"manifest_version":1}"#)).unwrap();
+    let (depot, now) = (MaterialLedgerId::site("site-depot"), w.state.time);
     w.set_ledger_material_balance(depot.clone(), "hardware_part", 20)
         .unwrap();
-    let now = w.state.time;
-    let anchor = SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 });
-    w.register_spatial_crisis_v2(
-        CrisisInstanceV2::new_checked(
-            "c-paid",
-            "solar_storm",
-            2,
-            anchor,
-            now,
-            1,
-            now + 1,
-            now + 4,
-            CrisisRuleModifier::default(),
-            now,
-        )
-        .unwrap(),
+    let c = CrisisInstanceV2::new_checked(
+        "c-paid",
+        "solar_storm",
+        2,
+        SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 }),
+        now,
+        1,
+        now + 1,
+        now + 4,
+        CrisisRuleModifier::default(),
+        now,
     )
     .unwrap();
+    w.register_spatial_crisis_v2(c).unwrap();
     for (req, bid, qty, exp) in [("rp1", "b-fill", 4, now + 5), ("rp2", "b-exp", 3, now + 2)] {
-        let cmd: SiteBeaconCommandV1 = serde_json::from_value(serde_json::json!({"type":"post_site_beacon","request_id":req,"beacon_id":bid,"site_id":"site-depot","maker_material_ledger":{"site":"site-depot"},"side":"sell_material","material_kind":"hardware_part","qty":qty,"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"expires_at_tick":exp})).unwrap();
+        let cmd: SiteBeaconCommandV1 = j(&format!(
+            r#"{{"type":"post_site_beacon","request_id":"{req}","beacon_id":"{bid}","site_id":"site-depot","maker_material_ledger":{{"site":"site-depot"}},"side":"sell_material","material_kind":"hardware_part","qty":{qty},"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"expires_at_tick":{exp}}}"#
+        ));
         w.submit_action(encode_site_beacon_body_action("maker", &cmd));
     }
     compare(w.clone(), |hot, _| {
         assert_eq!(hot.ledger_material_balance(&depot, "hardware_part"), 13);
         assert_eq!(
-            hot.state.spatial_beacon_registry().unwrap().crises["c-paid"].status,
-            SpatialCrisisStatus::Active
+            hot.state
+                .spatial_beacon_registry()
+                .unwrap()
+                .spatial_crises_v2["c-paid"]
+                .status,
+            SpatialCrisisStatusV2::Active
         );
     });
     w.step_with_modules(&mut NoModule).unwrap();
     for (actor, req) in [("taker", "rf1"), ("def", "rf-stale")] {
-        let cmd: SiteBeaconCommandV1 = serde_json::from_value(serde_json::json!({"type":"fulfill_site_beacon","request_id":req,"site_id":"site-depot","beacon_id":"b-fill","taker_material_ledger":{"agent":actor},"expected_revision":1,"fill_qty":4})).unwrap();
+        let cmd: SiteBeaconCommandV1 = j(&format!(
+            r#"{{"type":"fulfill_site_beacon","request_id":"{req}","site_id":"site-depot","beacon_id":"b-fill","taker_material_ledger":{{"agent":"{actor}"}},"expected_revision":1,"fill_qty":4}}"#
+        ));
         w.submit_action(encode_site_beacon_body_action(actor, &cmd));
     }
     compare(w.clone(), |hot, _| {
         assert_eq!(
-            hot.site_beacon_fulfilled_receipts_for_party("taker").len(),
+            hot.state
+                .site_beacon_fulfilled_receipts_for_party("taker")
+                .len(),
             1
         );
         assert_eq!(
@@ -367,27 +373,10 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
         );
     });
     w.step_with_modules(&mut NoModule).unwrap();
-    w.submit_action(Action::FormAlliance {
-        proposer_agent_id: "maker".into(),
-        alliance_id: "agg".into(),
-        members: vec!["maker".into(), "taker".into()],
-        charter: "a".into(),
-    });
-    w.submit_action(Action::FormAlliance {
-        proposer_agent_id: "def".into(),
-        alliance_id: "def-all".into(),
-        members: vec!["def".into()],
-        charter: "d".into(),
-    });
+    w.submit_action(j(r#"{"type":"FormAlliance","data":{"proposer_agent_id":"maker","alliance_id":"agg","members":["maker","taker"],"charter":"a"}}"#));
+    w.submit_action(j(r#"{"type":"FormAlliance","data":{"proposer_agent_id":"def","alliance_id":"def-all","members":["def"],"charter":"d"}}"#));
     w.step_with_modules(&mut NoModule).unwrap();
-    w.submit_action(Action::DeclareWar {
-        initiator_agent_id: "maker".into(),
-        war_id: "war-gov-paid".into(),
-        aggressor_alliance_id: "agg".into(),
-        defender_alliance_id: "def-all".into(),
-        objective: "cp".into(),
-        intensity: 1,
-    });
+    w.submit_action(j(r#"{"type":"DeclareWar","data":{"initiator_agent_id":"maker","war_id":"war-gov-paid","aggressor_alliance_id":"agg","defender_alliance_id":"def-all","objective":"cp","intensity":1}}"#));
     w.step_with_modules(&mut NoModule).unwrap();
     w.set_versioned_conflict_settlement_profile(ConflictSettlementProfileV1::CheckpointLogisticsV1)
         .unwrap();
