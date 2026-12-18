@@ -390,11 +390,10 @@ default_screenshot_log_path="$out_dir/default-entry.screenshot.log"
 auto_screenshot_log_path="$out_dir/auto-entry.screenshot.log"
 summary_json_path="$out_dir/summary.json"
 summary_md_path="$out_dir/summary.md"
-hosted_account_store_path="$out_dir/hosted-account-store.json"
 launcher_env_defaults=()
 while IFS= read -r env_default; do
   launcher_env_defaults+=("$env_default")
-done < <(oasis7_hosted_login_gate_env_defaults "$hosted_account_store_path")
+done < <(oasis7_hosted_login_gate_env_defaults)
 launcher_env_defaults+=(
   "OASIS7_HOSTED_TEST_LOGIN_ENABLED=1"
   "OASIS7_HOSTED_PLAYER_SESSION_LEDGER_PATH=$out_dir/hosted-player-sessions.json"
