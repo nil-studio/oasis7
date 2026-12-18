@@ -75,7 +75,7 @@
 
 <a id="sc31-shared-review-baselines"></a>
 > **本节要求卡共同属性、复核基线与 `e90829da` 负向定位链：**
-> - **共同要求属性与上位承诺**：`REQ-SC31-001`～`009` 性质均为`已采纳目标`，上位承诺均为根 `SC-31`；各卡目标能力在当前默认/内置模块与正式入口均尚未实现，原卡全部适用 required/full 运行及玩家验收仍须交付。
+> - **共同要求属性与上位承诺**：`REQ-SC31-001`～`009` 性质均为`已采纳目标`，上位承诺均为根 `SC-31`；各卡目标能力在当前默认/内置模块与正式入口均尚未实现，原卡全部适用 required/full 运行及玩家验收仍须交付。九张要求卡的核对日期与基线均统一为 `2026-11-06` 设计 `B-4c80` / `2026-10-17` 实现 `B-e908`（静态审读环境，未执行验收）。
 > - **共同设计接收与静态源码基线**：`B-4c80` 设计接收口径（`2026-11-06`）基于 `4c80cd131adb1b3a37323a42bad847c2d7836ce2` 接收目标技术条款与独立验证方法（待相应 owner 随 PR 采纳，原实现判断、历史源码证据及核对日期保留，无新运行或实玩证明；`009` 亦按此口径独立复核既有 CR 专业设计、持续服务依赖与验收手册）；`B-e908` 静态审读基线（`2026-10-17`）固定源码生产链与专业权威 `e90829da59bb8a064820d4e4ce3688018a351fb8`（复用 `6463975` Runtime 生产树 `250/250` 同 blob 并补核 WorldService/内置模块，仅静态审读环境，未运行业务测试、正式入口或真人验收，不覆盖未提供的线上自定义 artifact）。
 > - **共同实现负审读与定位代码链**：`REQ-SC31-001`～`008` 当前仍为 per-action/job，无工业 root/revision/segment 与独立 delivery/terminal finality；现有通用 Task/recipe 报价、生产、物理物流及去重均保留且不作为各卡目标合同的直接已实现子集。共同审读链：[authority-root](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/doc/world-runtime/prd.md#L398-L409)、[private-goal](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7_agent_api/src/game/goal.rs#L1-L60)、[task-snapshot](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_private_task_context.rs#L187-L245)、[task-quote](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_private_recipe_quote.rs#L5-L78)、[task-quote-schema](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7_client_api/src/world_service/task_recipe_quote.rs#L14-L89)、[native-recipe-command](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/event_processing/action_to_event_economy.rs#L435-L584)、[recipe-write](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/state/industry_transition/recipe_lifecycle.rs#L325-L577)、[logistics-write](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/state/industry_transition/material_transit.rs#L151-L271)、[economic-write](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/economic_contract_publication.rs#L41-L319)。
 
@@ -107,7 +107,6 @@ Trace ID: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f
 - 系统设计依据：[唯一目标与分层数量](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-authority)、[同切点预览及正常量子例](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-preview)明确目标 producer、原用途/current authority、T/累计承诺/C/P/D/X/F/R、原资源成本/容量和 `next_recheck`；未知保持具体来源边界，目标 claim 不成为第二物理余额。
 - 系统设计验证方法：[DG-M01](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m01)：固定同候选原生配方与真实输入用途，分别验证低于/等于/高于一个 quantum、完整资源费用来源、同 cut 与 preview 前后无效果。
 - 实现与验证依据：独立 goal authority、六数量层及 goal-specific 占用/机会成本/`next_recheck` 尚未实现（见[共同 `B-e908` 链（authority-root/private-goal/task-snapshot/task-quote-schema）](#sc31-shared-review-baselines)）。
-- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-10-17 实现 `B-e908`（静态审读环境，未执行验收）。
 - 剩余范围：独立目标 producer、分层投影、原 quote/容量与正式来源接线及适用验收仍须交付。
 
 - 适用条件：玩家在 demand goal 提交前比较一个有 `goal_authority_ref` 的目标。
@@ -126,7 +125,6 @@ Trace ID: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060
 - 系统设计依据：[目标支持矩阵](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-profile)与[fresh 接受](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-commit)定义普通输入交付的 full/reduced、准备/调运、hold、stop/defer 和显式补产；有限 G/U 维持原 2 iron 不可拆分政策，不将未声明能力写成当前可选。
 - 系统设计验证方法：[DG-M02](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m02)：分别检查普通与 finite G/U 支持集、显式 full/reduced、同目标/异目标资源争用、原接受和无副作用拒绝。
 - 实现与验证依据：goal-scoped full/reduced/hold/stop/defer/supplemental 支持矩阵与选择尚未实现：[module-recipe-command](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/economy.rs#L129-L370)、[m4-plan-output](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs#L126-L150) 及[共同 `B-e908` 链（native-recipe-command/task-quote）](#sc31-shared-review-baselines)。
-- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-10-17 实现 `B-e908`（静态审读环境，未执行验收）。
 - 剩余范围：目标能力发布、生产/物流与 goal allocation 同根接受、各入口支持集及适用验收仍须交付。
 
 - 适用条件：目标报价存在可继续、受限或不可用的候选路径。
@@ -145,7 +143,6 @@ Trace ID: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0
 - 系统设计依据：[唯一 matching](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-matching)规定原物理/终端 writer 与目标量共同提交、匹配边界、partial/未匹配/loss、跨目标 receipt 归属及单次键；production 不减少需求，delivery 与 terminal 不相加，普通输入 profile 不发奖励、不启用 terminal。
 - 系统设计验证方法：[DG-M03](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m03)：核原生产后 F/R 不变、真实 matching 后单次变化、错误目标/receipt、重复跨 goal 使用及正式声明 terminal 的独立对照。
 - 实现与验证依据：将 receipt 绑定 goal/profile 并只由 matching delivery/terminal 更新 fulfilled/reward 尚未实现（见[共同 `B-e908` 链（authority-root/recipe-write/logistics-write/economic-write）](#sc31-shared-review-baselines)）。
-- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-10-17 实现 `B-e908`（静态审读环境，未执行验收）。
 - 剩余范围：原 writer/匹配 adapter 共同事务、唯一归属索引、持久化及适用验收仍须交付；其他 profile 的 terminal/奖励由原 authority 单独声明。
 
 - 适用条件：目标链路产生 production receipt、delivery receipt 或 terminal settlement。
@@ -164,7 +161,6 @@ Trace ID: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3
 - 系统设计依据：[满足/变化后处置](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-disposition)与[正常盈余例](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-preview)覆盖全 writer 下一 sink gate、admission fence、五类旧工作、合法 surplus 的原账本/容量及当前安全路径；停止不抹除既有 sink 或伪造免费处置。
 - 系统设计验证方法：[DG-M04](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m04)：AC004 独立核所有实际写入口的旧计划停止和五 bucket 保留；AC005 独立核 G2 产 3 / G4 产 6 的 surplus、容量漂移以及无销售/销毁/奖励。
 - 实现与验证依据：goal matched 驱动的旧 schedule/retry 截止和 surplus 独立处置尚未实现：[recipe-producer](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/economy.rs#L373-L433)、[m5-directive-consumer](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/gameplay_loop.rs#L28-L73) 及[共同 `B-e908` 链（authority-root/recipe-write）](#sc31-shared-review-baselines)。
-- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-10-17 实现 `B-e908`（静态审读环境，未执行验收）。
 - 剩余范围：全 writer gate、旧工作索引/处置、surplus 正式读面及适用验收仍须交付；未支持的返工/改道/终端动作不由本设计新增。
 
 - 适用条件：目标已由匹配结算满足，或合法 batch 产出超过 remaining。
@@ -183,7 +179,6 @@ Trace ID: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d
 - 系统设计依据：[显式补产](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-supplement)固定当前 shortage/C、同 parent 单 child、quantity-only revision 与因果新 root 的界限，保留 baseline/actual/loss/F；stop/defer 保留缺口且不创建补产。
 - 系统设计验证方法：[DG-M05](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m05)：用真实 G4 reduced3 后分别补 1 或停止、同 parent 多 key 并发及至少三轮显式 revision/恢复；核旧结果不复制，pending 不冒充损失。
 - 实现与验证依据：matching shortage 驱动 parent-linked supplemental 并保留 baseline/actual/loss/fulfilled 尚未实现（见[共同 `B-e908` 链（authority-root/private-goal/recipe-write/task-snapshot）](#sc31-shared-review-baselines)）。
-- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-10-17 实现 `B-e908`（静态审读环境，未执行验收）。
 - 剩余范围：补产接受/CAS 与原工业 root/revision 接线、正式选择及 required/full 验收仍须交付。
 
 - 适用条件：matching settlement 只满足部分目标，或玩家主动选择停止/延期。
@@ -202,7 +197,6 @@ Trace ID: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf
 - 系统设计依据：[fresh 提交](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-commit)、[事务与恢复](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-recovery)逐边界重验目标、用途、库存、合法单位、产率、输出/物流/适用 terminal 容量；本 profile 采用 requote/原子拒绝，不新增隐式 pending 队列。
 - 系统设计验证方法：[DG-M06](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m06)：逐项漂移和 first-sink/arrival 竞态，核原世界/义务保留、无新 effect，目标恢复只 fresh 比较。
 - 实现与验证依据：goal/target/quantum/yield/terminal capacity 的专业报价承诺与重验尚未实现（见[共同 `B-e908` 链（authority-root/task-quote/task-quote-schema/native-recipe-command）](#sc31-shared-review-baselines)）。
-- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-10-17 实现 `B-e908`（静态审读环境，未执行验收）。
 - 剩余范围：fresh source/authority 接入、所有执行边界的原子拒绝及适用验收仍须交付。
 
 - 适用条件：报价或承诺后目标、库存、batch quantum、产率或 terminal capacity 发生变化。
@@ -221,7 +215,6 @@ Trace ID: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd
 - 系统设计依据：[matching 单次键](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-matching)与[完整 generation 恢复](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-recovery)覆盖原 intent、source 归属、parent/child、处置、索引、journal/outbox；`commit_unknown` 查询原结果，replay 不调用业务或重复费用/结算。
 - 系统设计验证方法：[DG-M07](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m07)：prepare/commit/响应/outbox 故障点、snapshot 加非空 journal、同/异 key、乱序及受支持 linked compensation；对账原账、目标量、closure 和 world root。
 - 实现与验证依据：同一工业 goal root/revision 的生产/交付/需求减少/surplus/reward/capacity-release 账本尚未实现：[restore](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/persistence.rs#L732-L766) 及[共同 `B-e908` 链（authority-root/recipe-write/logistics-write）](#sc31-shared-review-baselines)。
-- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-10-17 实现 `B-e908`（静态审读环境，未执行验收）。
 - 剩余范围：共同事务/索引/schema/persistence/replay 实现及全部并发/恢复/补偿验收仍须交付。
 
 - 适用条件：同一 submit、delivery、恢复处置或其事件发生重复、乱序、重连、恢复或 replay。
@@ -240,7 +233,6 @@ Trace ID: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3
 - 系统设计依据：[正式消费者](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-consumers)与[共享预算](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-budget)将 World Service scoped source、Viewer E10、pure API 和 Agent 同源语义/当前读权/原请求恢复具体连接；实现时须发布真实 capability，不由 DTO 或静态图代签。
 - 系统设计验证方法：[DG-M08](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m08)：同 candidate/goal/cut 的真实三入口请求与世界结果、权限切换、limit/limit+1 和嵌套共享预算。
 - 实现与验证依据：同一专业 demand-goal 状态/六数量层/动作/blocker/recheck 的三入口权威投影尚未实现：[api-projection](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/world_service/projection.rs#L10-L140)、[viewer-projection](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L291-L375) 及[共同 `B-e908` 链（authority-root/private-goal/task-snapshot/task-quote-schema）](#sc31-shared-review-baselines)。
-- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-10-17 实现 `B-e908`（静态审读环境，未执行验收）。
 - 剩余范围：正式 World Service/API reference/Agent skill/Viewer 接线、资源量测、全适用 parity 和玩家验收仍须交付。
 
 - 适用条件：同一 demand goal 从 Viewer、pure API 或 Agent 读面查看、推荐或恢复。
@@ -259,7 +251,6 @@ Trace ID: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2
 - 系统设计依据：[发现、承诺与物理接收分层](../../world-runtime/runtime/cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-001)和[里程碑、争议与恢复](../../world-runtime/runtime/cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-002)承接来源/新鲜度、报价/合同、路线/到达、目的地接收、ownership/escrow 与失败恢复；关联持续运输 family 明确实物/责任/本地程序、完整调用预算、原件和全 World G1 提交未知隔离（不新增经济/争议政策，不把原运输/tariff 当完整商业结算）。
 - 系统设计验证方法：[CR-VERIFY-001](../../testing/manual/cross-region-settlement-system-acceptance.manual.md#cr-verify-001)～[004](../../testing/manual/cross-region-settlement-system-acceptance.manual.md#cr-verify-004)分别核分层、原子去重、争议恢复和统一读面，并联用 [CSF-01](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-01-domain-results)、[CSF-03](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-03-review)、[CSF-05](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-05-budgets)、[CSF-06](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-06-recovery-read)。
 - 实现与验证依据：商业合同连接 arrival→storage acceptance→ownership/escrow milestone 的权威记录与消费者尚未实现（实际 transit 完成只更新物理收货、损耗与 tariff，economic contract 为 `AtomicExchange`，`Service` 明确拒绝）：[authority-commercial](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/doc/world-runtime/runtime/cross-region-delivery-and-escrow-settlement.design.md#L72-L83)、[economic-service-guard](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/economic_contract_publication.rs#L504-L512) 及[共同 `B-e908` 链（logistics-write/economic-write）](#sc31-shared-review-baselines)。
-- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-10-17 实现 `B-e908`（静态审读环境，未执行验收）。
 - 剩余范围：商业合同连接 arrival→storage acceptance→ownership/escrow milestone 的权威记录与消费者及全适用 full-tier 验收仍须交付。
 
 - 适用条件：玩家查看跨区供给/需求并从报价或合同进入物理交付、目的地存储和 ownership/escrow 结算。
