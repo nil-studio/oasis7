@@ -1,0 +1,143 @@
+//! Protect a caller-specified minimum for later work on this same context.
+//! The host owns the policy and the eventual consumer of the reservation.
+use super::{ControlPageContext, ControlPageError, Result, ValueTreeError};
+use oasis7_proto::memory_budget::OrdinaryReservation;
+use std::cell::RefCell;
+
+/// Aggregate lower bounds, never credit. IO and control operations are
+/// checked at admission and cannot be consumed through this view.
+#[derive(Debug)]
+pub struct ControlBudgetFloor {
+    pub visits: u64,
+    pub work_bytes: u64,
+    pub ordinary_bytes: usize,
+    pub nodes: u64,
+    pub read_bytes: u64,
+    pub write_bytes: u64,
+    pub operations: u64,
+}
+
+/// Only a shared borrow escapes to the callback. No context, pool handle,
+/// recovery allocation, IO, operation counter or work reset is exposed.
+pub struct RestrictedControlWork<'s, 'io, C> {
+    context: RefCell<&'s mut ControlPageContext<'io, C>>,
+    floor: ControlBudgetFloor,
+}
+
+fn enough(left: u64, cost: u64, floor: u64, name: &'static str) -> Result<()> {
+    if left.checked_sub(cost).is_none_or(|after| after < floor) {
+        return Err(ValueTreeError::ResourceLimited(name).into());
+    }
+    Ok(())
+}
+
+impl ControlBudgetFloor {
+    fn check_work<C>(
+        &self,
+        ctx: &ControlPageContext<'_, C>,
+        visits: u64,
+        bytes: u64,
+    ) -> Result<()> {
+        let work = ctx.work.as_ref().ok_or(ControlPageError::Poisoned)?;
+        enough(
+            work.visits_remaining,
+            visits,
+            self.visits,
+            "protected visits",
+        )?;
+        enough(
+            work.bytes_remaining,
+            bytes,
+            self.work_bytes,
+            "protected work bytes",
+        )
+    }
+
+    fn admit<C>(&self, ctx: &ControlPageContext<'_, C>) -> Result<OrdinaryReservation> {
+        self.check_work(ctx, 0, 0)?;
+        enough(ctx.io.nodes_remaining, 0, self.nodes, "protected IO nodes")?;
+        enough(
+            ctx.io.read_bytes_remaining,
+            0,
+            self.read_bytes,
+            "protected IO reads",
+        )?;
+        enough(
+            ctx.io.write_bytes_remaining,
+            0,
+            self.write_bytes,
+            "protected IO writes",
+        )?;
+        enough(ctx.operations, 0, self.operations, "protected operations")?;
+        Ok(ctx.memory.reserve_ordinary(self.ordinary_bytes)?)
+    }
+}
+
+impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
+    /// Run once inside the continuing cancellation and poison boundary.
+    /// Transfer the same ordinary reservation only after final admission.
+    /// Its owner must hand off the charge intact or split it for consumers.
+    /// Releasing and reacquiring from a shared pool cannot guarantee capacity.
+    pub fn with_protected_budget<T, E: From<ControlPageError>>(
+        &mut self,
+        floor: ControlBudgetFloor,
+        run: impl FnOnce(&RestrictedControlWork<'_, 'io, C>) -> std::result::Result<T, E>,
+    ) -> std::result::Result<(T, OrdinaryReservation), E> {
+        self.contribute(|ctx| {
+            let held = floor.admit(ctx)?;
+            let view = RestrictedControlWork {
+                context: RefCell::new(ctx),
+                floor,
+            };
+            Ok((run(&view)?, held))
+        })
+    }
+}
+
+impl<C: FnMut() -> bool> RestrictedControlWork<'_, '_, C> {
+    /// Tighten a nested encoder's structural limits without granting it
+    /// any of the parent's visits or bytes. The caller must still charge
+    /// actual work on this view, including the real nesting depth.
+    pub fn restrict_cbor_structure(
+        &self,
+        mut local: super::CanonicalCborWorkV1,
+    ) -> Result<super::CanonicalCborWorkV1> {
+        self.context.borrow_mut().run(|ctx| {
+            let parent = ctx.work.as_ref().ok_or(ControlPageError::Poisoned)?;
+            local.max_depth = local.max_depth.min(parent.max_depth);
+            local.max_map_keys = local.max_map_keys.min(parent.max_map_keys);
+            local.max_key_bytes = local.max_key_bytes.min(parent.max_key_bytes);
+            Ok(local)
+        })
+    }
+
+    pub fn check(&self) -> Result<()> {
+        self.context.borrow_mut().run(|_| Ok(()))
+    }
+
+    /// Check both dimensions before touching either. All debits occur on
+    /// the original work counter and remain spent on failure or unwind.
+    pub fn charge_work(&self, visits: u64, bytes: u64) -> Result<()> {
+        self.charge_work_at_depth(visits, bytes, 0)
+    }
+
+    /// A nested consumer must report its actual depth, even for a zero-cost
+    /// visit. The original page owns the depth limit and both work counters.
+    pub fn charge_work_at_depth(&self, visits: u64, bytes: u64, depth: usize) -> Result<()> {
+        self.context.borrow_mut().run(|ctx| {
+            self.floor.check_work(ctx, visits, bytes)?;
+            let work = ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
+            ControlPageContext::<C>::debit_work(work, visits, bytes, depth)
+        })
+    }
+
+    pub fn reserve_ordinary(&self, bytes: usize) -> Result<OrdinaryReservation> {
+        self.context
+            .borrow_mut()
+            .run(|ctx| Ok(ctx.memory.reserve_ordinary(bytes)?))
+    }
+}
+
+#[cfg(test)]
+#[path = "control_page_protected_tests.rs"]
+mod tests;
