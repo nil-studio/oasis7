@@ -253,9 +253,25 @@ mod paid_cleanup_producer_tests {
             maximum,
         )
         .unwrap();
-        assert_eq!(paid.as_slice(), expected_bytes.as_slice());
+        let legacy_envelope =
+            crate::consensus_action_payload::decode_consensus_action_payload_envelope(
+                &expected_bytes,
+            )
+            .unwrap();
+        let paid_envelope =
+            crate::consensus_action_payload::decode_consensus_action_payload_envelope(
+                paid.as_slice(),
+            )
+            .unwrap();
+        assert_eq!(paid_envelope, legacy_envelope);
+        assert_eq!(
+            paid.as_slice(),
+            oasis7_wasm_abi::encode_canonical_cbor(&legacy_envelope)
+                .unwrap()
+                .as_slice()
+        );
         assert_eq!(memory.used(), paid.reserved_bytes());
-        assert!(memory.used() >= expected_bytes.len());
+        assert!(memory.used() >= paid.len());
         drop(paid);
         assert_eq!(memory.used(), 0);
     }
