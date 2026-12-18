@@ -12,7 +12,7 @@ sha2 = "0.11"
 
 # Keep the synchronous Core WASM contract and diagnostics; see
 # doc/world-runtime/wasm/wasm-executor.design.md for feature boundaries.
-wasmtime = { version = "48.0.11", optional = true, default-features = false, features = [
+wasmtime = { version = "48.0.12", optional = true, default-features = false, features = [
     "std",
     "runtime",
     "cranelift",
@@ -39,7 +39,7 @@ rustix = { version = "1.1.6", optional = true, default-features = false, feature
 regex = { version = "1", optional = true }
 
 [dev-dependencies]
-# Match wasmtime 48.0.11's wasm-tools 0.254 generation so wat does not pull a second wasm-encoder/wasmparser tree.
+# Match wasmtime 48.0.12's wasm-tools 0.254 generation so wat does not pull a second wasm-encoder/wasmparser tree.
 wat = ">=1.254.2, <1.255.0"
 
 [package.metadata.ci]

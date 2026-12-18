@@ -45,7 +45,7 @@ class _NativeCacheArchive:
         if cls._BIN_CACHE is not None and cls._BIN_CACHE.is_file():
             return cls._BIN_CACHE
         repo_root = Path(__file__).resolve().parent.parent
-        for ver in ('1.3.0', '1.2.0', '1.1.0'):
+        for ver in ('1.4.0', '1.3.0'):
             cand = Path(f'/opt/oasis7-ci/{ver}/bin/oasis7-ci')
             if cand.is_file():
                 cls._BIN_CACHE = cand
@@ -57,7 +57,7 @@ class _NativeCacheArchive:
                 return cand
         manifest = repo_root / 'tools' / 'oasis7-ci' / 'Cargo.toml'
         subprocess.run(
-            ['cargo', 'build', '--manifest-path', str(manifest), '--locked', '--offline'],
+            ['cargo', 'build', '--manifest-path', str(manifest), '--target-dir', str(repo_root / 'tools' / 'oasis7-ci' / 'target'), '--locked', '--offline'],
             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
         cls._BIN_CACHE = repo_root / 'tools' / 'oasis7-ci' / 'target' / 'debug' / 'oasis7-ci'
