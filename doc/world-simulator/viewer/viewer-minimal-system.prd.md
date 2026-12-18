@@ -13,7 +13,7 @@
 ## 2. User Experience & Functionality
 
 ### In Scope
-- A CLI binary `oasis7_viewer_demo` in `crates/oasis7_chain_runtime`, using the explicit `legacy-viewer-host` feature.
+- The native `oasis7_viewer_demo` CLI in `crates/oasis7_chain_runtime` generates offline archives with default features or `--no-default-features`. Only the playback server in this workflow needs `legacy-viewer-host`.
 - Deterministic demo script that produces at least one event.
 - Output directory containing `snapshot.json` and `journal.json` for `oasis7_viewer_server`.
 - Simple CLI flags: scenario selection and output directory.
