@@ -105,7 +105,6 @@ impl NativeBuiltinRecipeQuote {
         self.validate_plan_selection_with_work_v1(agent, factory, recipe, plan, work)
     }
 
-    // dark: #9837
     /// Validates a native recipe quote against either the 11 starter built-in
     /// recipes or the progression mining extraction recipes.
     pub fn validate_builtin_or_progression_selection(
@@ -124,7 +123,6 @@ impl NativeBuiltinRecipeQuote {
         )
     }
 
-    // dark: #9837
     pub fn validate_paced_builtin_or_progression_selection(
         &self,
         agent: &str,
@@ -146,7 +144,6 @@ impl NativeBuiltinRecipeQuote {
         }
     }
 
-    // dark: #9837
     pub fn validate_paced_builtin_or_progression_selection_with_work_v1<E>(
         &self,
         agent: &str,
