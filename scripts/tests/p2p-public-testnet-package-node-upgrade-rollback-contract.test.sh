@@ -353,6 +353,91 @@ with case.assertRaisesRegex(SystemExit, "persisted prepared package hash mismatc
     readback()
 runtime.write_bytes(payload)
 assert readback() == (expected_receipt(request, digest), digest)
+
+# load_and_verify_record must hash the prepared runtime once per verification
+# pass instead of re-reading it immediately after staged_tree_check.
+digest_calls = []
+original_digest_file = digest_file
+
+
+def counting_digest_file(path):
+    digest_calls.append(Path(path).resolve(strict=False))
+    return original_digest_file(path)
+
+
+with patch.dict(globals(), digest_file=counting_digest_file):
+    assert readback() == (expected_receipt(request, digest), digest)
+assert digest_calls.count(runtime.resolve(strict=False)) == 1, digest_calls
+
+# verify_file_digests must reject concurrent same-content inode replacement.
+first_checked = Event()
+allow_second = Event()
+
+
+def racing_digest_file(path):
+    result = original_digest_file(path)
+    if Path(path) == package:
+        first_checked.set()
+        assert allow_second.wait(5)
+    return result
+
+
+with patch.dict(globals(), digest_file=racing_digest_file):
+    from threading import Thread
+
+    def swap_runtime():
+        assert first_checked.wait(5)
+        replacement = record / "replacement-runtime"
+        replacement.write_bytes(payload)
+        replacement.replace(runtime)
+        allow_second.set()
+
+    swapper = Thread(target=swap_runtime)
+    swapper.start()
+    matched = verify_file_digests(
+        profile,
+        [
+            (package, request["inputs"]["package_deb_sha256"]),
+            (runtime, request["inputs"]["runtime_sha256"]),
+        ],
+    )
+    swapper.join(timeout=5)
+    assert not matched
+
+# run_local_native_checks must preserve original failure ordering and join all workers.
+second_done = Event()
+
+
+def fail_first():
+    assert second_done.wait(5)
+    fail("first-check-failed")
+
+
+def fail_second():
+    second_done.set()
+    fail("second-check-failed")
+
+
+with case.assertRaisesRegex(SystemExit, "first-check-failed"):
+    run_local_native_checks(profile, [fail_first, fail_second])
+assert second_done.is_set()
+
+# promoted_metadata with prepared_files must match full hashing without re-reading runtime.
+promo_request = dict(request)
+promo_request["parameters"] = {
+    "package_version": "2",
+    "commit": "b",
+    "run_id": "r2",
+    "artifact_ref": "ref2",
+}
+prepared_dir = record / "prepared" / "oasis7-linux-x64"
+prepared_files = {}
+assert tree_digest(prepared_dir, file_digests=prepared_files) == request["inputs"]["prepared_bundle_sha256"]
+expected_promoted = promoted_metadata(promo_request, prepared_dir, root)
+digest_calls.clear()
+with patch.dict(globals(), digest_file=counting_digest_file):
+    assert promoted_metadata(promo_request, prepared_dir, root, prepared_files=prepared_files) == expected_promoted
+assert runtime.resolve(strict=False) not in digest_calls
 PY
 
 # Static contract: durability, descriptor/schema, and regular-current metadata.
