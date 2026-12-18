@@ -264,6 +264,10 @@ mod tests {
         .unwrap();
         let records = corpus["records"].as_array().unwrap();
         assert_eq!(records.len(), 19);
+        // Exercise competing identities before the same-key race below.
+        for free in [MAX_ENTRY_INPUT_BYTES, 2 << 20] {
+            check_competing_fills(records, free);
+        }
         let cache = Mutex::new(Cache::default());
         let pool = cache.lock().unwrap().memory.clone();
         for (index, row) in records.iter().enumerate() {
@@ -292,6 +296,50 @@ mod tests {
             );
             assert!(validate_with(&cache, "wrong-key", &value).is_err());
         }
+        drop(cache);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn check_competing_fills(records: &[serde_json::Value], free: usize) {
+        let cache = Mutex::new(Cache::default());
+        let pool = cache.lock().unwrap().memory.clone();
+        let baseline = pool.used();
+        let pressure = pool
+            .reserve(MEMO_BYTES - baseline - free, MemoryClass::Ordinary)
+            .unwrap();
+        let validate = |row: &serde_json::Value| {
+            let key = row["key"].as_str().unwrap();
+            let value = serde_json::from_str(row["result"].as_str().unwrap()).unwrap();
+            let expected = validate_result_record_uncached(key, &value).unwrap();
+            assert_eq!(validate_with(&cache, key, &value).unwrap(), expected);
+        };
+        let gate = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for offset in 0..4 {
+                let gate = &gate;
+                scope.spawn(move || {
+                    gate.wait();
+                    records.iter().skip(offset).step_by(4).for_each(validate);
+                });
+            }
+        });
+        drop(pressure);
+        {
+            let state = cache.lock().unwrap();
+            if free == MAX_ENTRY_INPUT_BYTES {
+                assert!(state.entries.is_empty());
+            }
+            // Scheduling decides which fills win. Only live entries may hold bytes.
+            let live: usize = state
+                .entries
+                .iter()
+                .map(|entry| entry._identity.bytes() + entry.result.reserved_bytes())
+                .sum();
+            assert_eq!(pool.used(), baseline + live);
+        }
+        records.iter().for_each(validate);
+        assert_eq!(cache.lock().unwrap().entries.len(), records.len());
         drop(cache);
         assert_eq!(pool.used(), 0);
     }
