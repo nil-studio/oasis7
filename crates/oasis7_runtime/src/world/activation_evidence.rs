@@ -8,7 +8,8 @@ use crate::{GovernanceEvent, GovernanceFinalityCertificate, ProposalStatus};
 use oasis7_wasm_abi::{
     ModuleArtifactIdentity,
     rule_plan::{
-        RuleHashV1, RulePlanV1, RuleWireBoundsV1, rule_plan_encoding_matches_v1, rule_plan_hash_v1,
+        ExecutionVersionSpecV1, RuleHashV1, RulePlanV1, RuleWireBoundsV1,
+        resolve_execution_version_spec_v1, rule_plan_encoding_matches_v1, rule_plan_hash_v1,
     },
 };
 #[cfg(test)]
@@ -47,15 +48,31 @@ pub(super) struct Limits {
     pub plan: RuleWireBoundsV1,
 }
 
-// The execution version defines one exact location independently of the
-// candidate bytes. Only the test fixture has a mapping today. No implicit
-// field name or fallback exists for generic or historical Manifests.
+// Governed versions resolve their unique carrier rule from the closed
+// ExecutionVersionSpecV1 registry; test fixtures may supply an explicit reader.
+#[derive(Clone, Copy)]
 pub(super) struct PlanReader {
     execution_version: &'static str,
     field: &'static str,
 }
 
 impl PlanReader {
+    // dark: #9415
+    pub(super) fn from_spec(spec: &'static ExecutionVersionSpecV1) -> Option<Self> {
+        use oasis7_wasm_abi::rule_plan::{RULE_PLAN_PHASE_PRE_FIFO_V1, RulePlanCarrierKindV1};
+        match spec.carrier {
+            RulePlanCarrierKindV1::ContentAddressedRefV1
+                if spec.phase == RULE_PLAN_PHASE_PRE_FIFO_V1 =>
+            {
+                Some(Self {
+                    execution_version: spec.version_id,
+                    field: spec.manifest_field,
+                })
+            }
+            _ => None,
+        }
+    }
+
     // Both manifests have already passed metered hashing. Inspect a single
     // top-level entry without cloning, serializing or walking nested values.
     fn reference<C: FnMut() -> bool>(
@@ -111,7 +128,7 @@ pub(super) struct Evidence<'a> {
     /// World immediately before application, after proposal approval.
     pub before: &'a World,
     pub governance_receipt: &'a [u8],
-    /// Immediate post-application World retaining both publication events.
+    /// Immediate post-application World retaining publication events.
     pub after: &'a World,
     pub plan: Option<&'a [u8]>,
 }
@@ -128,12 +145,45 @@ pub(super) struct Candidate {
     pub plan_hash: RuleHashV1,
 }
 
+// dark: #9415
+#[derive(Debug)]
+pub(super) struct GovernedCandidate {
+    pub spec: &'static ExecutionVersionSpecV1,
+    pub candidate: Candidate,
+}
+
+// dark: #9415
+#[allow(dead_code)]
+pub(super) fn inspect_governed<C: FnMut() -> bool>(
+    input: Evidence<'_>,
+    limits: Limits,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<GovernedCandidate> {
+    inspect_with_resolver(input, limits, ctx, |version| {
+        let spec = resolve_execution_version_spec_v1(version)?;
+        Some((spec, PlanReader::from_spec(spec)?))
+    })
+    .map(|(spec, candidate)| GovernedCandidate { spec, candidate })
+}
+
 pub(super) fn inspect<C: FnMut() -> bool>(
     reader: &'static PlanReader,
     input: Evidence<'_>,
-    mut limits: Limits,
+    limits: Limits,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<Candidate> {
+    inspect_with_resolver(input, limits, ctx, |version| {
+        (version == reader.execution_version).then_some(((), *reader))
+    })
+    .map(|(_, candidate)| candidate)
+}
+
+fn inspect_with_resolver<T, C: FnMut() -> bool>(
+    input: Evidence<'_>,
+    mut limits: Limits,
+    ctx: &mut ControlPageContext<'_, C>,
+    resolve: impl FnOnce(&str) -> Option<(T, PlanReader)>,
+) -> Result<(T, Candidate)> {
     ctx.contribute(|ctx| {
         let body = input.plan.ok_or(Invalid("no version-specific rule plan"))?;
         let core = core::decode(input.core_bytes, limits.core_bytes, ctx)?;
@@ -142,23 +192,29 @@ pub(super) fn inspect<C: FnMut() -> bool>(
         {
             return Err(Invalid("activation scope or digest mismatch"));
         }
+        let (tag, reader) =
+            resolve(&core.to_execution_version).ok_or(Invalid("unsupported plan reader"))?;
         if !id(reader.field)
             || reader.field == "module_changes"
             || reader.execution_version != core.to_execution_version
         {
             return Err(Invalid("unsupported plan reader"));
         }
-        let (approved_hash, commitment) =
-            governance::check(&core, &input, reader, &mut limits, ctx)?;
+        let (approved_hash, commitment, module_changes) =
+            governance::check(&core, &input, &reader, &mut limits, ctx)?;
         commitment.check(body, limits.plan.max_bytes, ctx)?;
-        let (plan, plan_hash) = material::check(&core, &input, body, &mut limits, ctx)?;
-        Ok(Candidate {
-            core,
-            activation_id: input.activation_id,
-            approved_hash,
-            plan,
-            plan_hash,
-        })
+        let (plan, plan_hash) =
+            material::check(&core, &input, body, &module_changes, &mut limits, ctx)?;
+        Ok((
+            tag,
+            Candidate {
+                core,
+                activation_id: input.activation_id,
+                approved_hash,
+                plan,
+                plan_hash,
+            },
+        ))
     })
 }
 
