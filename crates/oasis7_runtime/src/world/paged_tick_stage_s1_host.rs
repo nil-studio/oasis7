@@ -558,7 +558,7 @@ mod fenced_leader_epoch_tests {
         )
         .unwrap();
 
-        let local_wal = dir.join("local-wal");
+        let local_wal = dir.join("local").join("wal");
         let mut local_writer = AnchoredWriter::create_genesis(
             &local_wal,
             scope,
@@ -579,7 +579,7 @@ mod fenced_leader_epoch_tests {
             None
         );
 
-        let fenced_wal = dir.join("fenced-wal");
+        let fenced_wal = fenced_lease_dir.join("wal");
         let mut fenced_writer = AnchoredWriter::create_genesis(
             &fenced_wal,
             scope,
