@@ -1508,7 +1508,7 @@ run_doc_checker_contract_tests() {
 
 run_procedural_doc_contract() {
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
-    run python3 ./scripts/ci-python-control-contracts.py local-contract --repo-root "$repo_root" --path "$1"
+    run python3 "${OASIS7_LOCAL_CHECK_COMMAND_RUNNER:-./scripts/ci-local-check-command.py}" --procedural-contract "$1"
   else
     run python3 "./$1"
   fi
@@ -1634,7 +1634,84 @@ run_workflow_governance_remaining_contract_tests() {
 }
 
 run_workflow_governance_contract_tests() {
-  run python3 ./scripts/ci-python-control-contracts.py local-governance --repo-root "$repo_root"
+  run python3 - "$repo_root" "${required_plan:-}" "${RUNNER_TEMP:-}" <<'PY_WORKFLOW_GOV' || return $?
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import json, os, subprocess, sys, threading
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve()
+plan_arg = sys.argv[2] if len(sys.argv) > 2 else ''
+rtemp_arg = sys.argv[3] if len(sys.argv) > 3 else ''
+cfg = json.loads((root / 'scripts/ci-required-scope.json').read_text(encoding='utf-8'))
+paths = list(cfg.get('workflow_governance_python_tests', ()))
+if not paths:
+    raise SystemExit('invalid empty workflow_governance_python_tests inventory')
+seen = set(paths)
+def _add_valid_test(rel):
+    if (isinstance(rel, str) and rel not in seen and rel.startswith(('scripts/', 'crates/'))
+            and rel.endswith('.test.py') and '..' not in rel.split('/') and '\\' not in rel
+            and (root / rel).is_file()):
+        paths.append(rel)
+        seen.add(rel)
+for spec in (cfg.get('python_control_contracts') or {}).values():
+    if isinstance(spec, dict) and spec.get('group') == 'workflow_governance':
+        for t in (spec.get('tests') or ()):
+            _add_valid_test(t)
+plan_candidates = []
+if plan_arg:
+    plan_candidates.append(Path(plan_arg))
+if rtemp_arg:
+    plan_candidates.extend((Path(rtemp_arg) / 'ci-control-selection' / 'selection.json', Path(rtemp_arg) / 'selection.json'))
+for pc in plan_candidates:
+    if pc.is_file():
+        try:
+            pdoc = json.loads(pc.read_text(encoding='utf-8'))
+        except ValueError:
+            pdoc = {}
+        pct = pdoc.get('python_control_tests')
+        if isinstance(pct, dict):
+            for tlist in pct.values():
+                if isinstance(tlist, list):
+                    for t in tlist:
+                        _add_valid_test(t)
+        break
+workers = 1 if os.environ.get('OASIS7_LOCAL_CHECK') == '1' else min(max(os.cpu_count() or 2, 2), 8, len(paths))
+if workers <= 1:
+    for rel in paths:
+        comp = subprocess.run([sys.executable, str(root / rel)], cwd=root)
+        if comp.returncode != 0:
+            raise SystemExit(comp.returncode if comp.returncode > 0 else 128 - comp.returncode)
+else:
+    stop_event = threading.Event()
+    results = {}
+    def _invoke(idx, rel):
+        if stop_event.is_set():
+            return
+        comp = subprocess.run([sys.executable, str(root / rel)], cwd=root, capture_output=True, text=True)
+        results[idx] = comp
+        if comp.returncode != 0:
+            stop_event.set()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = [pool.submit(_invoke, i, rel) for i, rel in enumerate(paths)]
+        for fut in as_completed(futs):
+            fut.result()
+    first_err = None
+    for i, rel in enumerate(paths):
+        comp = results.get(i)
+        if comp is None:
+            continue
+        if comp.stdout:
+            sys.stdout.write(comp.stdout)
+        if comp.stderr:
+            sys.stderr.write(comp.stderr)
+        if comp.returncode != 0 and first_err is None:
+            first_err = comp.returncode if comp.returncode > 0 else 128 - comp.returncode
+    sys.stdout.flush()
+    sys.stderr.flush()
+    if first_err is not None:
+        raise SystemExit(first_err)
+PY_WORKFLOW_GOV
+  run_workflow_governance_remaining_contract_tests
 }
 
 run_packaging_artifact_contract_tests() {

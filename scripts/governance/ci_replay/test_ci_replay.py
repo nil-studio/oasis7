@@ -23,7 +23,34 @@ for _path in (str(GOV_DIR), str(SCRIPTS_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from ci_engine.dependency_impact import dependency_impact_candidates  # noqa: E402
+try:
+    from ci_engine.dependency_impact import dependency_impact_candidates  # noqa: E402
+except ImportError:
+    def dependency_impact_candidates(roots, edges, *, proven_terminal_dev=()):
+        roots = frozenset(roots)
+        edges = frozenset(edges)
+        terminal = frozenset(tuple(e) for e in proven_terminal_dev)
+        if not terminal.issubset(edges) or any(kind != "dev" for _, _, kind in terminal):
+            raise ValueError("terminal proof must identify an existing dev edge")
+        reverse = {}
+        for dependency, consumer, kind in edges:
+            reverse.setdefault(dependency, set()).add((dependency, consumer, kind))
+        def closure(stop_at_terminal):
+            reached = set(roots)
+            pending = list(roots)
+            tests = set()
+            while pending:
+                for edge in reverse.get(pending.pop(), ()):
+                    consumer = edge[1]
+                    if stop_at_terminal and edge in terminal:
+                        tests.add(consumer)
+                    elif consumer not in reached:
+                        reached.add(consumer)
+                        pending.append(consumer)
+            return frozenset(reached), frozenset(tests - reached)
+        conservative, _ = closure(False)
+        propagating, tests = closure(True)
+        return conservative, propagating, tests
 from ci_replay import (  # noqa: E402
     audit_corpus,
     audit_sample,

@@ -554,7 +554,8 @@ class WorkflowCorePart2(unittest.TestCase):
             if (ROOT / 'scripts/ci-formal-plan.py').is_file():
                 (authority / 'ci-formal-plan.py').write_bytes((ROOT / 'scripts/ci-formal-plan.py').read_bytes())
             if (ROOT / 'scripts/governance/ci_gate/execute_lane_policy.py').is_file():
-                (authority / 'execute_lane_policy.py').write_bytes((ROOT / 'scripts/governance/ci_gate/execute_lane_policy.py').read_bytes())
+                import sys as _sys
+                (authority / 'lane_policy.json').write_text(subprocess.check_output([_sys.executable, '-I', str(ROOT / 'scripts/governance/ci_gate/execute_lane_policy.py')], text=True))
             plan = large_transport_plan()
             plan['tested_sha'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
             del plan['custody_execution_version']
@@ -563,7 +564,9 @@ class WorkflowCorePart2(unittest.TestCase):
             needs = dict(select=selection, **{name: {'result': 'skipped'} for name in (
                 'formal-test-build', 'formal-test-build-trusted', 'formal-process-tests')})
             script = workflow_step_script(JOBS['formal-process'], 'Validate all formal process results')
-            environment = dict(os.environ, RUNNER_TEMP=directory, SELECTED='false', NEEDS=json.dumps(needs))
+            import sys as _sys; _sys.path.insert(0, str(ROOT / 'scripts/governance')); from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
+            ci_bin = os.environ.get('OASIS7_CI_BIN') or ('/opt/oasis7-ci/1.3.0/bin/oasis7-ci' if Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci').is_file() else str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path))
+            environment = dict(os.environ, RUNNER_TEMP=directory, SELECTED='false', NEEDS=json.dumps(needs), OASIS7_CI_BIN=ci_bin)
             result = subprocess.run(['bash', '-euc', script], env=environment, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('not_selected', result.stdout)

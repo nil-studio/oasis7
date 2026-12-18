@@ -16,7 +16,7 @@
 
 | 文件 | 在构建、产物、缓存与镜像加速中的职责 | 对应本地单测 |
 | --- | --- | --- |
-| `scripts/ci-workspace-cache.py`、`scripts/ci-cache-archive.py` | 计算 `ordinary-workspace-v1` 等缓存身份、守卫 `main` 可信写权限并打包归档 | `scripts/tests/ci-workspace-cache.test.py`、`scripts/tests/ci-cache-policy.test.py` |
+| `scripts/ci-workspace-cache.py`、`tools/oasis7-ci/src/cache_archive.rs` | 计算 `ordinary-workspace-v1` 等缓存身份、守卫 `main` 可信写权限并打包归档 | `scripts/tests/ci-workspace-cache.test.py`、`scripts/tests/ci-cache-policy.test.py` |
 | `scripts/ci-cache-maintenance.py` | 守卫 20 GB 仓库缓存容量上限，在容量压力下分级回收已停用历史依赖环境 | `scripts/tests/ci-cache-maintenance.test.py` |
 | `scripts/ci-image-cache.py` | 定义 `rust-cache.yml` 各容器组件编译上下文的精确预热命令集合 | `scripts/tests/ci-image-cache.test.py` |
 | `scripts/ci-test-artifacts.py` | 构建普通/Formal 测试产物、暂存 `ordinary` ELF 符号剥离、按需门控 `BuiltinTestArtifact`、并发打包分片产物及 `cache_restore()` 增量 mtime 刷新 | `scripts/tests/ci-formal-process.test.py`（历史 `ci-builtin-test-resources.test.py` 已随 `#7446` 清理） |
@@ -95,7 +95,7 @@ TMPDIR=/dev/shm RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/tests/ci-formal-proc
 
 # 3. 工作流契约、控制面回归与切片边界检查
 TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py
-python3 scripts/ci-python-control-contracts.py local-governance
+python3 scripts/ci-tests.sh local-governance
 ./scripts/check-pr-boundaries.sh --slice Chore --allowed-crates none
 python3 scripts/check-local.py --profile quick --base-ref origin/main
 git diff --check

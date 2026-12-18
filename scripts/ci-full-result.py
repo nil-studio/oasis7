@@ -73,6 +73,7 @@ OPTIONAL_POLICY_FILES_BEFORE_TREE = (
     "scripts/ci-required-result.py",
     "scripts/ci-python-control-contracts.py",
     "scripts/run-ci-authority-python.py",
+    "scripts/governance/ci_gate/trusted_baseline_contracts.py",
 )
 ROOT = Path(__file__).resolve().parent.parent
 
