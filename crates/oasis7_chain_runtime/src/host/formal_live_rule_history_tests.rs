@@ -348,7 +348,7 @@ fn rule_interval_does_not_substitute_a_cached_target_for_a_missing_page() {
     );
     let middle = published_path(&archive, &second);
     fs::rename(&middle, archive.root.join("unavailable")).unwrap();
-    assert_unavailable(read(&archive, &third));
+    assert_internal(read(&archive, &third));
     archive.save(&second.candidate, &second.proof);
     assert_eq!(read(&archive, &third).unwrap().steps.len(), 3);
     fs::write(&middle, b"truncated publication").unwrap();

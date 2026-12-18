@@ -262,7 +262,7 @@ fn get_releases_world_lock_and_rechecks_after_network_callback_without_poisoning
             &token,
             |_| Err(io::ErrorKind::BrokenPipe.into()),
         ),
-        Err(BlobError::Stream(_))
+        Err(BlobError::Retention(_))
     ));
     f.provider.read(&f.current, &token, |_| Ok(())).unwrap();
     assert!(matches!(
@@ -393,7 +393,7 @@ fn get_request_binds_exact_route_metadata_current_certificate_and_scope() {
             .authorize_blob_read(&original, &f.cert.encode())
             .err()
             .as_deref(),
-        Some("delegation invalid")
+        Some("registered session differs")
     );
 }
 

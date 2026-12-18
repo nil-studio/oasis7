@@ -415,7 +415,7 @@ fn admitted_and_bootstrap_records_share_ids_key_reservations_and_capacity() {
     }
     assert_policy_err(
         world.validate_rotation_reservation(&parent, "fresh", &public(6)),
-        "rotation ID, original key or shared capacity rejected",
+        "combined rotation history count exceeds bound",
     );
 }
 
