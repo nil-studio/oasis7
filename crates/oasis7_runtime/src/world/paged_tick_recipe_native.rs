@@ -157,6 +157,8 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
     fn output_container_capacity(
         &mut self,
         factory_id: &str,
+        _site_id: &str,
+        _recipe_id: &str,
         _produce: &[MaterialStack],
         _byproducts: &[MaterialStack],
     ) -> Result<std::result::Result<(), Box<oasis7_agent_api::world_action::OutputContainerFull>>>

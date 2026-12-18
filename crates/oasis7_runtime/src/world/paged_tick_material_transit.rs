@@ -23,7 +23,7 @@ use crate::world::{
 };
 use crate::{
     ActionEnvelope, ActionId, CausedBy, DomainEvent, MaterialLedgerId, MaterialTransitJobState,
-    MaterialTransitPriority, RejectReason, WorldError, WorldState,
+    MaterialTransitPriority, RejectReason, WorldError, WorldState, WorldTime,
 };
 use oasis7_agent_api::world_resource::ResourceKind;
 use oasis7_formal_protocol::{
@@ -113,7 +113,10 @@ impl<'a> TransitRows<'a> {
         }
     }
 
-    fn qualify<C: FnMut() -> bool>(&self, ctx: &mut ControlPageContext<'_, C>) -> Result<()> {
+    pub(super) fn qualify<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
         ctx.qualify_owned_control_allocations()?;
         ctx.charge_work(1, size_of::<Self>() as u64)?;
         if self

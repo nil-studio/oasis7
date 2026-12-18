@@ -482,6 +482,7 @@ fn paid_tick_starter_claim_then_site_beacon_post_in_same_fifo_matches_hot() {
 #[test]
 fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     use super::super::super::super::build_factory::tests::with_frame;
+    use crate::MaterialStack;
     use oasis7_agent_api::spatial_beacon::{
         M4_SPATIAL_BEACON_STATE_KEY, SiteBeaconPostedReceiptV1,
     };
@@ -524,7 +525,6 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     w.state
         .module_states
         .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), reg.encode_bytes());
-    w.state.pending_actions.clear();
     w.submit_action(Action::ScheduleRecipe {
         requester_agent_id: builder_id.into(),
         factory_id: factory_id.into(),

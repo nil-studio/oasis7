@@ -91,7 +91,7 @@ where
                             );
                             if let PowerPlantTickSettlementOutcome::Credited(mut credit) = outcome
                                 && let Some(spatial) =
-                                    super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
+                                    super::super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
                                         &world.state,
                                         true,
                                         maximum,

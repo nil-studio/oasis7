@@ -112,6 +112,8 @@ pub(super) trait RecipeRead<'a>: RecipePathSource<'a> {
     fn output_container_capacity(
         &mut self,
         factory_id: &str,
+        site_id: &str,
+        recipe_id: &str,
         produce: &[MaterialStack],
         byproducts: &[MaterialStack],
     ) -> Result<Result<(), Box<OutputContainerFull>>, Self::Error>;
@@ -328,7 +330,6 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
     if plan.produce.is_empty() {
         return Ok(Err(EmptyProduction));
     }
-    let mut scaled_produce = Vec::with_capacity(plan.produce.len());
     let mut has_positive_produce = false;
     for (label, stacks) in [("produce", &plan.produce), ("byproduct", &plan.byproducts)] {
         for stack in stacks {
@@ -339,13 +340,7 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
                     &stack.kind,
                     stack.amount,
                 )?;
-                if scaled > 0 {
-                    has_positive_produce = true;
-                    scaled_produce.push(MaterialStack {
-                        kind: stack.kind.clone(),
-                        amount: scaled,
-                    });
-                }
+                has_positive_produce |= scaled > 0;
                 scaled
             } else {
                 stack.amount
@@ -417,9 +412,13 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
             }));
         }
     }
-    if let Err(full) =
-        read.output_container_capacity(request.factory, &scaled_produce, &plan.byproducts)?
-    {
+    if let Err(full) = read.output_container_capacity(
+        request.factory,
+        factory.site_id,
+        request.recipe,
+        &plan.produce,
+        &plan.byproducts,
+    )? {
         return Ok(Err(OutputContainer(full)));
     }
     Ok(Ok(RecipeGate {
@@ -736,13 +735,23 @@ impl<'a> RecipeRead<'a> for Hot<'a> {
     fn output_container_capacity(
         &mut self,
         factory_id: &str,
+        site_id: &str,
+        recipe_id: &str,
         produce: &[MaterialStack],
         byproducts: &[MaterialStack],
     ) -> Result<Result<(), Box<OutputContainerFull>>, Self::Error> {
+        if !self.0.state.has_factory_output_container_spec(factory_id) {
+            return Ok(Ok(()));
+        }
+        let scaled = self.0.state.has_spatial_beacon_registry().then(|| {
+            self.0
+                .evaluate_site_mining_recipe_output(site_id, recipe_id, produce)
+        });
+        let eff = scaled.as_deref().unwrap_or(produce);
         Ok(self
             .0
             .state
-            .check_factory_output_container_capacity(factory_id, produce, byproducts))
+            .check_factory_output_container_capacity(factory_id, eff, byproducts))
     }
 }
 
