@@ -4,6 +4,15 @@ use super::*;
 use crate::GovernanceValidatorAdmissionStatus as Status;
 use crate::{DomainEvent, GovernanceEvent, RejectReason, WorldEventBody};
 use ed25519_dalek::{Signer, SigningKey};
+fn assert_policy_err<T>(result: Result<T, WorldError>, expected: &str) {
+    let Err(WorldError::GovernancePolicyInvalid { reason }) = result else {
+        panic!("expected GovernancePolicyInvalid containing {expected:?}");
+    };
+    assert!(
+        reason.contains(expected),
+        "expected {expected:?} in {reason:?}"
+    );
+}
 fn key(n: u8) -> SigningKey {
     SigningKey::from_bytes(&[n; 32])
 }
@@ -170,7 +179,10 @@ fn bootstrap_projection_keeps_origin_identity_and_activates_continuous_generatio
         .state
         .governance_bootstrap_finality_key_rotations
         .insert("second".into(), invalid);
-    assert!(effective(&world, 2).is_err());
+    assert_policy_err(
+        effective(&world, 2),
+        "bootstrap rotation history generation, key or boundary discontinuity",
+    );
 }
 #[test]
 fn revocation_new_application_and_same_key_admission_never_restore_bootstrap_rotation() {
@@ -227,9 +239,18 @@ fn changed_raw_registry_and_invalid_key_proof_fail_closed_in_projection_and_rest
         .unwrap()
         .validator_stakes
         .insert("peer".into(), 21);
-    assert!(effective(&changed, 1).is_err());
-    assert!(changed.capture_finality_key_rotation_parent().is_err());
-    assert!(World::from_snapshot(changed.snapshot(), changed.journal.clone()).is_err());
+    assert_policy_err(
+        effective(&changed, 1),
+        "bootstrap rotation original source or identity mismatch",
+    );
+    assert_policy_err(
+        changed.capture_finality_key_rotation_parent(),
+        "bootstrap rotation original source or identity mismatch",
+    );
+    assert_policy_err(
+        World::from_snapshot(changed.snapshot(), changed.journal.clone()),
+        "bootstrap rotation original source or identity mismatch",
+    );
     let record = world
         .state
         .governance_bootstrap_finality_key_rotations
@@ -241,42 +262,42 @@ fn changed_raw_registry_and_invalid_key_proof_fail_closed_in_projection_and_rest
         unreachable!()
     };
     new_key_proof.signature_hex = "00".repeat(64);
-    assert!(effective(&world, 1).is_err());
-    assert!(World::from_snapshot(world.snapshot(), world.journal.clone()).is_err());
+    assert_policy_err(
+        effective(&world, 1),
+        "bootstrap rotation key proof rejected",
+    );
+    assert_policy_err(
+        World::from_snapshot(world.snapshot(), world.journal.clone()),
+        "bootstrap rotation key proof rejected",
+    );
 }
 #[test]
 fn shared_reservations_reject_raw_keys_history_keys_ids_and_same_batch_reuse() {
     let mut world = world();
     let parent = world.capture_finality_key_rotation_parent().unwrap();
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "fresh", &public(1))
-            .is_err()
+    assert_policy_err(
+        world.validate_rotation_reservation(&parent, "fresh", &public(1)),
+        "rotation ID, original key or shared capacity rejected",
     );
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "fresh", &public(9))
-            .is_err()
+    assert_policy_err(
+        world.validate_rotation_reservation(&parent, "fresh", &public(9)),
+        "rotation ID, original key or shared capacity rejected",
     );
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "fresh", &public(2))
-            .is_ok()
-    );
+    world
+        .validate_rotation_reservation(&parent, "fresh", &public(2))
+        .expect("fresh key reservation");
     let first = record(&world, "first", 0, 1, 2, 118);
     world
         .state
         .governance_bootstrap_finality_key_rotations
         .insert("first".into(), first);
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "first", &public(3))
-            .is_err()
+    assert_policy_err(
+        world.validate_rotation_reservation(&parent, "first", &public(3)),
+        "rotation ID, original key or shared capacity rejected",
     );
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "fresh", &public(2))
-            .is_err()
+    assert_policy_err(
+        world.validate_rotation_reservation(&parent, "fresh", &public(2)),
+        "rotation cannot reuse bootstrap historical finality key",
     );
 }
 #[test]
@@ -284,12 +305,11 @@ fn rejected_bootstrap_event_has_no_nonce_or_registry_publication_without_qualifi
     let mut world = world();
     let first = record(&world, "first", 0, 1, 2, 118);
     let before = world.snapshot();
-    assert!(
-        world
-            .apply_governance_event(&GovernanceEvent::BootstrapFinalityKeyRotated {
-                authorization: first.authorized_action,
-            })
-            .is_err()
+    assert_policy_err(
+        world.apply_governance_event(&GovernanceEvent::BootstrapFinalityKeyRotated {
+            authorization: first.authorized_action,
+        }),
+        "governance publication requires qualified execution",
     );
     assert_eq!(world.snapshot(), before);
 }
@@ -348,30 +368,25 @@ fn admitted_and_bootstrap_records_share_ids_key_reservations_and_capacity() {
         .state
         .governance_finality_key_rotations
         .insert("admitted".into(), admitted.clone());
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "admitted", &public(6))
-            .is_err()
+    assert_policy_err(
+        world.validate_rotation_reservation(&parent, "admitted", &public(6)),
+        "rotation ID, original key or shared capacity rejected",
     );
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "fresh", &public(4))
-            .is_err()
+    assert_policy_err(
+        world.validate_rotation_reservation(&parent, "fresh", &public(4)),
+        "rotation ID, original key or shared capacity rejected",
     );
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "fresh", &public(5))
-            .is_err()
+    assert_policy_err(
+        world.validate_rotation_reservation(&parent, "fresh", &public(5)),
+        "rotation cannot reuse admitted historical finality key",
     );
     world
         .state
         .governance_bootstrap_finality_key_rotations
         .insert("bootstrap".into(), bootstrap.clone());
-    assert!(
-        world
-            .validate_retained_rotation_namespace(&world.state.governance_validator_admissions)
-            .is_ok()
-    );
+    world
+        .validate_retained_rotation_namespace(&world.state.governance_validator_admissions)
+        .expect("disjoint admitted and bootstrap rotation namespaces");
     let mut reused = bootstrap.clone();
     let Action::RotateGovernanceBootstrapFinalityKeyV1 { body, .. } =
         reused.authorized_action.action.as_mut()
@@ -383,10 +398,9 @@ fn admitted_and_bootstrap_records_share_ids_key_reservations_and_capacity() {
         .state
         .governance_bootstrap_finality_key_rotations
         .insert("bootstrap".into(), reused);
-    assert!(
-        world
-            .validate_retained_rotation_namespace(&world.state.governance_validator_admissions)
-            .is_err()
+    assert_policy_err(
+        world.validate_retained_rotation_namespace(&world.state.governance_validator_admissions),
+        "retained bootstrap rotation reuses a rotation ID or key",
     );
     world
         .state
@@ -399,10 +413,9 @@ fn admitted_and_bootstrap_records_share_ids_key_reservations_and_capacity() {
             .governance_bootstrap_finality_key_rotations
             .insert(format!("reserved-{i}"), bootstrap.clone());
     }
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "fresh", &public(6))
-            .is_err()
+    assert_policy_err(
+        world.validate_rotation_reservation(&parent, "fresh", &public(6)),
+        "combined rotation history count exceeds bound",
     );
 }
 
@@ -432,10 +445,9 @@ fn later_admission_origins_do_not_retroactively_reserve_earlier_rotation_keys() 
         public(2)
     );
     let parent = world.capture_finality_key_rotation_parent().unwrap();
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "fresh", &public(2))
-            .is_err()
+    assert_policy_err(
+        world.validate_rotation_reservation(&parent, "fresh", &public(2)),
+        "rotation ID, original key or shared capacity rejected",
     );
 
     // After revocation, a different node may lawfully use that original key
@@ -458,10 +470,9 @@ fn later_admission_origins_do_not_retroactively_reserve_earlier_rotation_keys() 
     assert_eq!(registry.signer_bindings["later-node"], public(2));
     world.state.time = 240;
     let parent = world.capture_finality_key_rotation_parent().unwrap();
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "fresh", &public(2))
-            .is_err()
+    assert_policy_err(
+        world.validate_rotation_reservation(&parent, "fresh", &public(2)),
+        "rotation ID, original key or shared capacity rejected",
     );
     assert_eq!(
         world
@@ -548,10 +559,9 @@ fn later_admission_can_rotate_its_original_without_invalidating_earlier_bootstra
     let parent = world.capture_finality_key_rotation_parent().unwrap();
     // Origin K1 stays forbidden to fresh rotation even after its own successor
     // K2 activates; retained history accepts the lawful original chronology.
-    assert!(
-        world
-            .validate_rotation_reservation(&parent, "fresh", &public(2))
-            .is_err()
+    assert_policy_err(
+        world.validate_rotation_reservation(&parent, "fresh", &public(2)),
+        "rotation ID, original key or shared capacity rejected",
     );
 }
 
