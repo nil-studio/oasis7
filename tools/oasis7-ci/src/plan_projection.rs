@@ -427,6 +427,13 @@ pub fn build_selection_projection(
     let mut eff_dyn_part_ver: Option<i64> = None;
     let mut eff_univ_v2_ver: Option<i64> = None;
     let mut ordinary_partitions: Vec<String> = Vec::new();
+    // Narrow test-policy migrations do not satisfy the consumer's sharded v1
+    // migration contract. Keep the existing required-tier artifact owner.
+    let single_package_policy_migration = effective_scope == "targeted"
+        && eff_test_policy_changed
+        && policy_stays_req
+        && proj.ordinary_required_tier_lock_version == Some(1)
+        && selected_ord_set.len() == 1;
 
     if ord_selected_in_groups {
         if use_art_v2 {
@@ -465,7 +472,7 @@ pub fn build_selection_projection(
             } else {
                 ordinary_partitions = full_parts;
             }
-        } else {
+        } else if !single_package_policy_migration {
             eff_art_part_ver = Some(1);
             if proj.ordinary_artifact_delivery_version.is_some() {
                 eff_art_deliv_ver = Some(1);
@@ -827,6 +834,13 @@ pub fn build_selection_projection(
     };
     let art_partitions = if eff_art_part_ver.is_some() {
         ordinary_partitions.clone()
+    } else if ord_selected_in_groups {
+        // Unversioned v1 keeps the available artifact families but schedules
+        // one owner to build and test the entire selected package inventory.
+        LEGACY_V1_ARTIFACT_PARTITIONS
+            .iter()
+            .map(|&part| part.to_string())
+            .collect()
     } else {
         Vec::new()
     };
