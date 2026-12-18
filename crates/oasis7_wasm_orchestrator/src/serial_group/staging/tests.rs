@@ -522,11 +522,39 @@ fn empty_sources_still_require_the_complete_site_projection() {
             max: 10,
         },
     ];
+    let zero_mem_limits = oasis7_wasm_abi::ModuleLimits {
+        max_mem_bytes: 0,
+        max_gas: 10,
+        max_call_rate: 4,
+        max_output_bytes: 176,
+        max_effects: 0,
+        max_emits: 1,
+    };
     let terminals = [0, 1].map(|index| TerminalSpec {
         descriptor: &group.sinks[index].adapter,
         columns: &[TerminalColumn { min: 0, max: 10 }],
     });
-    for case in 0..=8 {
+    let inverted_terminals = [
+        TerminalSpec {
+            descriptor: &group.sinks[0].adapter,
+            columns: &[TerminalColumn { min: 11, max: 10 }],
+        },
+        TerminalSpec {
+            descriptor: &group.sinks[1].adapter,
+            columns: &[TerminalColumn { min: 0, max: 10 }],
+        },
+    ];
+    let narrow_terminals = [
+        TerminalSpec {
+            descriptor: &group.sinks[0].adapter,
+            columns: &[TerminalColumn { min: 1, max: 10 }],
+        },
+        TerminalSpec {
+            descriptor: &group.sinks[1].adapter,
+            columns: &[TerminalColumn { min: 0, max: 10 }],
+        },
+    ];
+    for case in 0..=12 {
         let mut sites = [site(&group), site(&group)];
         sites[1].node = &group.nodes[1];
         match case {
@@ -537,7 +565,8 @@ fn empty_sources_still_require_the_complete_site_projection() {
             4 => sites[0].effective = &tighter,
             5 => sites[0].outputs = &[(0, 11)],
             7 => sites[1].journal_height += 1,
-            6 | 8 => {}
+            9 => sites[0].module_limits = &zero_mem_limits,
+            6 | 8 | 10 | 11 | 12 => {}
             _ => unreachable!(),
         }
         let mut source = Source(false, Vec::new());
@@ -552,16 +581,21 @@ fn empty_sources_still_require_the_complete_site_projection() {
             visits: 0,
         };
         let mut sink = PrivateSink::default();
+        let active_terminals = match case {
+            10 => &inverted_terminals,
+            11 => &narrow_terminals,
+            _ => &terminals,
+        };
         let host = SerialStage {
             binding: BINDING,
             sites: if case == 6 { &[] } else { &sites },
             source: &mut source,
             runner: &mut runner,
-            terminals: &terminals,
+            terminals: active_terminals,
             limits: TerminalGroupLimits {
                 max_rows: 2,
                 max_terminals: 2,
-                max_columns: 2,
+                max_columns: if case == 12 { 1 } else { 2 },
                 live_bytes: 128,
             },
             sink: &mut sink,
@@ -583,6 +617,10 @@ fn empty_sources_still_require_the_complete_site_projection() {
             result.unwrap();
             assert!(source.0);
             assert_eq!(budget.releases, 1);
+        } else if case == 12 {
+            assert_eq!(result, Err(PortError::Limit));
+            assert!(!source.0);
+            assert_eq!(budget.releases, 0);
         } else {
             assert_eq!(result, Err(PortError::InvalidData));
             assert!(!source.0);

@@ -3,10 +3,11 @@
 
 use super::{prepare_serial, run_batches};
 use crate::{
-    BatchRange, CancellationPort, CompiledCandidate, ConsumerSchedule, ExecutionBinding,
-    FrozenRows, LogicalBudgetPort, PortError, ReservedTerminalGroup, SerialCallSite,
-    SerialDataflow, SerialGroupInputs, SinkPort, SourcePort, TerminalGroupLimits, TerminalSpec,
-    rule_plan::{RuleGroupV1, RuleNodeV1, RuleSinkV1},
+    BatchRange, BorrowedCandidate, CancellationPort, CompiledCandidate, ConsumerSchedule,
+    ExecutionBinding, FrozenRows, LogicalBudgetPort, PortError, ReservedTerminalGroup,
+    SerialCallSite, SerialDataflow, SerialGroupInputs, SinkPort, SourcePort, TerminalGroupLimits,
+    TerminalSpec,
+    rule_plan::{RuleGroupV1, RuleInputRefV1, RuleNodeV1, RuleSinkV1},
 };
 use std::borrow::Borrow;
 
@@ -135,6 +136,46 @@ impl CompiledCandidate {
     }
 }
 
+impl BorrowedCandidate<'_> {
+    /// Walk the canonical group order on a single host-owned ledger for an
+    /// already-owned `RulePlanV1` compiled via `compile_reserved_borrowed_candidate`.
+    pub fn stage_serial_plan<B: LogicalBudgetPort>(
+        &self,
+        initial: &ExecutionBinding,
+        host: &mut dyn SerialPlanHost<B, impl Borrow<FrozenRows>>,
+        budget: &mut B,
+        cancellation: &mut dyn CancellationPort,
+    ) -> Result<(), PortError> {
+        stage_plan(
+            &self.plan().groups,
+            self.schedules(),
+            initial,
+            host,
+            budget,
+            cancellation,
+        )
+    }
+
+    /// Stage one group on a single host-owned ledger after validating all call
+    /// sites and terminal column projections prior to freezing the source.
+    pub fn stage_serial_group<B: LogicalBudgetPort>(
+        &self,
+        index: usize,
+        inputs: SerialGroupInputs<'_>,
+        host: SerialStage<'_, B, impl Borrow<FrozenRows>>,
+        budget: &mut B,
+        cancellation: &mut dyn CancellationPort,
+    ) -> Result<(), PortError> {
+        let group = self
+            .plan()
+            .groups
+            .get(index)
+            .ok_or(PortError::InvalidData)?;
+        let schedule = self.schedules().get(index).ok_or(PortError::InvalidData)?;
+        stage_group(group, schedule, inputs, host, budget, cancellation)
+    }
+}
+
 fn stage_plan<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
     groups: &[RuleGroupV1],
     schedules: &[ConsumerSchedule],
@@ -214,6 +255,67 @@ fn check_sites<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
     Ok(())
 }
 
+fn check_terminals<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
+    group: &RuleGroupV1,
+    inputs: &SerialGroupInputs<'_>,
+    host: &SerialStage<'_, B, R>,
+    cancellation: &mut dyn CancellationPort,
+) -> Result<(), PortError> {
+    if host.terminals.len() != group.sinks.len() {
+        return Err(PortError::InvalidData);
+    }
+    if host.terminals.len() > host.limits.max_terminals {
+        return Err(PortError::Limit);
+    }
+    let mut total_columns = 0usize;
+    for (spec, sink) in host.terminals.iter().zip(&group.sinks) {
+        cancellation.check()?;
+        if spec.descriptor != &sink.adapter || spec.columns.len() != sink.inputs.len() {
+            return Err(PortError::InvalidData);
+        }
+        total_columns = total_columns
+            .checked_add(spec.columns.len())
+            .filter(|count| *count <= host.limits.max_columns)
+            .ok_or(PortError::Limit)?;
+        for (col, reference) in spec.columns.iter().zip(&sink.inputs) {
+            cancellation.check()?;
+            if col.min > col.max {
+                return Err(PortError::InvalidData);
+            }
+            let slot = match *reference {
+                RuleInputRefV1::Source(column) => {
+                    let idx = usize::try_from(column).map_err(|_| PortError::Limit)?;
+                    if idx >= inputs.preparation.columns {
+                        return Err(PortError::InvalidData);
+                    }
+                    idx
+                }
+                RuleInputRefV1::EarlierNode { node, column } => {
+                    let node_idx = usize::try_from(node).map_err(|_| PortError::Limit)?;
+                    let col_idx = usize::try_from(column).map_err(|_| PortError::Limit)?;
+                    let prefix = host.sites.get(..node_idx).ok_or(PortError::InvalidData)?;
+                    let target = host.sites.get(node_idx).ok_or(PortError::InvalidData)?;
+                    if col_idx >= target.outputs.len() {
+                        return Err(PortError::InvalidData);
+                    }
+                    let mut offset = inputs.preparation.columns;
+                    for earlier in prefix {
+                        offset = offset
+                            .checked_add(earlier.outputs.len())
+                            .ok_or(PortError::Limit)?;
+                    }
+                    offset.checked_add(col_idx).ok_or(PortError::Limit)?
+                }
+            };
+            let producer = inputs.specs.get(slot).ok_or(PortError::InvalidData)?;
+            if producer.min > producer.max || col.min > producer.min || producer.max > col.max {
+                return Err(PortError::InvalidData);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn stage_group<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
     group: &RuleGroupV1,
     schedule: &ConsumerSchedule,
@@ -223,19 +325,8 @@ fn stage_group<B: LogicalBudgetPort, R: Borrow<FrozenRows>>(
     cancellation: &mut dyn CancellationPort,
 ) -> Result<(), PortError> {
     cancellation.check()?;
-    if host.terminals.len() != group.sinks.len() {
-        return Err(PortError::InvalidData);
-    }
-    if host.terminals.len() > host.limits.max_terminals {
-        return Err(PortError::Limit);
-    }
-    for (spec, sink) in host.terminals.iter().zip(&group.sinks) {
-        cancellation.check()?;
-        if spec.descriptor != &sink.adapter || spec.columns.len() != sink.inputs.len() {
-            return Err(PortError::InvalidData);
-        }
-    }
     check_sites(group, schedule, &inputs, &host, cancellation)?;
+    check_terminals(group, &inputs, &host, cancellation)?;
     let (layout, prepared) = prepare_serial(
         group,
         schedule,
