@@ -424,7 +424,11 @@ fn runtime_minimal_social_fact_and_edge_quotes_enforce_auth_and_remain_non_mutat
         adjudicate_quote.blacklist_or_dispute_risk,
         "adjudication_settlement"
     );
-    assert!(adjudicate_quote.why_this_action_matters.contains("stake pool"));
+    assert!(
+        adjudicate_quote
+            .why_this_action_matters
+            .contains("stake pool")
+    );
     assert_eq!(
         server
             .handle_adjudicate_social_fact_quote(adjudicate_req.clone())
@@ -433,12 +437,11 @@ fn runtime_minimal_social_fact_and_edge_quotes_enforce_auth_and_remain_non_mutat
     );
     assert_eq!(server.world.state(), &state_before);
 
-    let request_json = serde_json::to_value(
-        crate::viewer::ViewerRequest::QuoteAdjudicateSocialFact {
+    let request_json =
+        serde_json::to_value(crate::viewer::ViewerRequest::QuoteAdjudicateSocialFact {
             request: adjudicate_req,
-        },
-    )
-    .expect("adjudication quote request serializes");
+        })
+        .expect("adjudication quote request serializes");
     let reparsed: crate::viewer::ViewerRequest =
         serde_json::from_value(request_json.clone()).expect("adjudication quote request parses");
     assert_eq!(
@@ -519,7 +522,11 @@ fn runtime_minimal_social_fact_and_edge_quotes_enforce_auth_and_remain_non_mutat
     assert_eq!(publish_quote.schema_id, publish_req.schema_id);
     assert_eq!(publish_quote.subject_id.as_deref(), Some(agent_id.as_str()));
     assert_eq!(publish_quote.object_id.as_deref(), Some(agent_id.as_str()));
-    assert!(publish_quote.claim_summary.contains("evidence-backed delivery"));
+    assert!(
+        publish_quote
+            .claim_summary
+            .contains("evidence-backed delivery")
+    );
     assert_eq!(publish_quote.confidence_ppm, Some(875_000));
     assert_eq!(publish_quote.stake_at_risk, 0);
     assert_eq!(publish_quote.ttl_ticks, Some(12));
@@ -710,7 +717,11 @@ fn runtime_two_bases_revoke_and_known_candidate_social_quotes_remain_non_mutatin
         mismatch_err.target_agent_id.as_deref(),
         Some(subject_agent_id.as_str())
     );
-    assert!(mismatch_err.message.contains("can only be revoked by publisher"));
+    assert!(
+        mismatch_err
+            .message
+            .contains("can only be revoked by publisher")
+    );
 
     // 3. Known candidate without capacity evidence defers first contact deterministically.
     let contact_req = signed_social_contact_quote_request_for_candidate(
@@ -754,23 +765,23 @@ fn runtime_minimal_social_contact_quotes_enforce_auth_closed_classes_and_defer_g
     for (variant, expected_json) in [
         (
             crate::viewer::FirstContactClass::TradeOrService,
-            ""trade_or_service"",
+            r#""trade_or_service""#,
         ),
         (
             crate::viewer::FirstContactClass::MutualAid,
-            ""mutual_aid"",
+            r#""mutual_aid""#,
         ),
         (
             crate::viewer::FirstContactClass::InformationExchange,
-            ""information_exchange"",
+            r#""information_exchange""#,
         ),
         (
             crate::viewer::FirstContactClass::DeferContact,
-            ""defer_contact"",
+            r#""defer_contact""#,
         ),
         (
             crate::viewer::FirstContactClass::OrganizationEscalation,
-            ""organization_escalation"",
+            r#""organization_escalation""#,
         ),
     ] {
         assert_eq!(
@@ -779,7 +790,7 @@ fn runtime_minimal_social_contact_quotes_enforce_auth_closed_classes_and_defer_g
         );
     }
     let class_err =
-        serde_json::from_str::<crate::viewer::FirstContactClass>(""unbounded_diplomacy"")
+        serde_json::from_str::<crate::viewer::FirstContactClass>(r#""unbounded_diplomacy""#)
             .expect_err("unbounded first-contact class must fail closed");
     assert!(
         class_err.to_string().contains("unknown variant"),
