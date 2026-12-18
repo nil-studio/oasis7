@@ -288,7 +288,7 @@ fn emergency_power_is_bound_to_the_completion_world_even_after_restore() {
 
 #[test]
 fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war() {
-    use oasis7_agent_api::{spatial_beacon::*, world_action::GeoPos, world_geometry::ChunkCoord};
+    use oasis7_agent_api::{spatial_beacon::*, world_action::GeoPos};
     fn j<T: serde::de::DeserializeOwned>(s: &str) -> T {
         serde_json::from_str(s).unwrap()
     }
@@ -316,23 +316,7 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
     let (depot, now) = (MaterialLedgerId::site("site-depot"), w.state.time);
     w.set_ledger_material_balance(depot.clone(), "hardware_part", 20)
         .unwrap();
-    let anc = SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 });
-    w.register_spatial_crisis_v2(
-        CrisisInstanceV2::new_checked(
-            "c-paid",
-            "storm",
-            2,
-            anc,
-            now,
-            1,
-            now + 1,
-            now + 4,
-            Default::default(),
-            now,
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    w.register_spatial_crisis_v2(j(&format!(r#"{{"crisis_id":"c-paid","kind":"storm","severity":2,"anchor":{{"anchor_kind":"chunk","target":{{"x":0,"y":0,"z":0}}}},"forecast_tick":{now},"min_lead_ticks":1,"active_from_tick":{},"active_until_tick":{},"modifier":{{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000}},"status":"forecast"}}"#, now + 1, now + 4))).unwrap();
     for (req, bid, qty, exp) in [("rp1", "b-fill", 4, now + 5), ("rp2", "b-exp", 3, now + 2)] {
         let cmd: SiteBeaconCommandV1 = j(&format!(
             r#"{{"type":"post_site_beacon","request_id":"{req}","beacon_id":"{bid}","site_id":"site-depot","maker_material_ledger":{{"site":"site-depot"}},"side":"sell_material","material_kind":"hardware_part","qty":{qty},"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"expires_at_tick":{exp}}}"#
@@ -534,40 +518,28 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     });
 
     use super::super::super::super::spatial_beacon::BudgetedSpatialPhysics as Phys;
-    with_frame(w.clone(), no_stop, |f, mem| {
-        let b = mem.used();
-        assert!(
-            f.contribute(|ctx| Phys::decode_from_state(&f.base.state, false, 256, ctx))
-                .is_err()
+    let mut big = w.clone();
+    big.bind_site_fragment_environment(serde_json::from_str(&format!(r#"{{"site_id":"{}","location_id":"lb","chunk_coord":{{"x":1,"y":0,"z":0}},"material":"ice","is_micro_depot":false,"manifest_version":1}}"#, "s".repeat(20_000))).unwrap()).unwrap();
+    for (src, cap, limit_polls) in [
+        (w.clone(), 256, usize::MAX),
+        (w, MAX, 8),
+        (big, 16_384, usize::MAX),
+    ] {
+        let polls = Cell::new(0usize);
+        with_frame(
+            src,
+            || {
+                polls.set(polls.get() + 1);
+                polls.get() > limit_polls
+            },
+            |f, mem| {
+                let b = mem.used();
+                assert!(
+                    f.contribute(|ctx| Phys::decode_from_state(&f.base.state, false, cap, ctx))
+                        .is_err()
+                );
+                assert_eq!(mem.used(), b);
+            },
         );
-        assert_eq!(mem.used(), b);
-    });
-    let polls = Cell::new(0usize);
-    with_frame(
-        w.clone(),
-        || {
-            polls.set(polls.get() + 1);
-            polls.get() > 8
-        },
-        |f, mem| {
-            let b = mem.used();
-            assert!(
-                f.contribute(|ctx| Phys::decode_from_state(&f.base.state, false, MAX, ctx))
-                    .is_err()
-            );
-            assert_eq!(mem.used(), b);
-        },
-    );
-    w.bind_site_fragment_environment(serde_json::from_str(&format!(
-        r#"{{"site_id":"{}","location_id":"loc-big","chunk_coord":{{"x":1,"y":0,"z":0}},"material":"ice","is_micro_depot":false,"manifest_version":1}}"#,
-        "s".repeat(20_000)
-    )).unwrap()).unwrap();
-    with_frame(w, no_stop, |f, mem| {
-        let b = mem.used();
-        assert!(
-            f.contribute(|ctx| Phys::decode_from_state(&f.base.state, false, 16_384, ctx))
-                .is_err()
-        );
-        assert_eq!(mem.used(), b);
-    });
+    }
 }

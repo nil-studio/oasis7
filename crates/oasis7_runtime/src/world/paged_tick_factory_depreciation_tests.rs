@@ -842,10 +842,6 @@ fn sorted_bodies_keep_outer_key_order_when_embedded_factory_ids_tie() {
 
 #[test]
 fn paid_batch_matches_hot_for_spatial_fragment_material_and_active_crisis_wear() {
-    use oasis7_agent_api::{
-        spatial_beacon::{CrisisInstanceV2, SpatialCrisisAnchor},
-        world_geometry::ChunkCoord,
-    };
     let mut world = World::new();
     world.state.time = 10;
     world.state.factories = BTreeMap::from([
@@ -858,20 +854,7 @@ fn paid_batch_matches_hot_for_spatial_fragment_material_and_active_crisis_wear()
     ] {
         world.state.bind_site_fragment_environment(serde_json::from_str(&format!(r#"{{"site_id":"{s}","location_id":"{l}","chunk_coord":{{"x":{x},"y":0,"z":0}},"material":"{m}","is_micro_depot":false,"manifest_version":1}}"#)).unwrap()).unwrap();
     }
-    let m = serde_json::from_str(r#"{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":20000}"#).unwrap();
-    let c = CrisisInstanceV2::new_checked(
-        "c-wear",
-        "radiation_flare",
-        2,
-        SpatialCrisisAnchor::Chunk(ChunkCoord { x: 4, y: 0, z: 0 }),
-        6,
-        2,
-        10,
-        15,
-        m,
-        6,
-    )
-    .unwrap();
+    let c = serde_json::from_str(r#"{"crisis_id":"c-wear","kind":"flare","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":4,"y":0,"z":0}},"forecast_tick":6,"min_lead_ticks":2,"active_from_tick":10,"active_until_tick":15,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":20000},"status":"forecast"}"#).unwrap();
     world.state.register_spatial_crisis_v2(c, 6).unwrap();
     let (expected, memory) = (
         world.prepare_factory_depreciation_event_bodies_for_test(),
