@@ -676,7 +676,7 @@ mod tests {
             BftVotePhaseV3::Precommit,
             commitment.active_validator_set_hash.clone(),
             commitment.schedule_policy_hash.clone(),
-            BftVoteValueV3::Block(block_id),
+            BftVoteValueV3::Block { block_id },
             "val-1".into(),
             &signing_key,
         )
