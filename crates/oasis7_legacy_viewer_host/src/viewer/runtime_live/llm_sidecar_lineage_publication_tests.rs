@@ -53,8 +53,9 @@ fn lineage_confirmed_idle_outcome_poll_does_not_create_an_unpublishable_dispatch
                 .unwrap()
                 .is_none()
         );
-        assert!(
-            owner.ensure_lineage_published().is_ok(),
+        assert_eq!(
+            owner.ensure_lineage_published(),
+            Ok(()),
             "an empty outcome poll cannot fence the next original dispatch after a successful ACK"
         );
         assert!(owner.take_queued_publications().is_empty());
@@ -82,8 +83,9 @@ fn lineage_confirmed_unchanged_wake_observation_stays_published_but_real_change_
         .unwrap();
     for _ in 0..3 {
         owner.sync_runtime_wakes(&world).unwrap();
-        assert!(
-            owner.ensure_lineage_published().is_ok(),
+        assert_eq!(
+            owner.ensure_lineage_published(),
+            Ok(()),
             "reobserving the identical authenticated wake mirror cannot renew a dirty ticket after ACK"
         );
         assert!(owner.take_queued_publications().is_empty());
@@ -93,15 +95,21 @@ fn lineage_confirmed_unchanged_wake_observation_stays_published_but_real_change_
         .provider_session_ids
         .insert("agent-b".into(), "new-session".into());
     owner.persist_provider_lineage().unwrap();
-    assert!(owner.ensure_lineage_published().is_err());
+    assert_eq!(
+        owner.ensure_lineage_published().err().as_deref(),
+        Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced")
+    );
     for publication in owner.take_queued_publications() {
         publication.execute().unwrap();
     }
-    assert!(owner.ensure_lineage_published().is_err());
+    assert_eq!(
+        owner.ensure_lineage_published().err().as_deref(),
+        Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced")
+    );
     owner
         .confirm_lineage_publication(owner.publication_ticket())
         .unwrap();
-    assert!(owner.ensure_lineage_published().is_ok());
+    assert_eq!(owner.ensure_lineage_published(), Ok(()));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -148,7 +156,13 @@ fn lineage_wake_sync_checkpoint_failure_retries_original_before_new_projection()
     owner.provider_service_projection = Some(projection);
     owner.provider_service_required = true;
     for _ in 0..2 {
-        assert!(owner.sync_runtime_wakes(&world).is_err());
+        let wake_err = owner
+            .sync_runtime_wakes(&world)
+            .expect_err("directory at lineage checkpoint path must fail wake sync");
+        assert!(
+            wake_err.contains("provider lineage checkpoint commit failed"),
+            "unexpected wake sync error: {wake_err}"
+        );
         assert!(owner.hosted_wake_checkpoint_pending);
         assert_eq!(owner.pending_runtime_wakes.get(&wake.wake_id), Some(&wake));
         assert!(owner.runner.is_none());
@@ -212,9 +226,10 @@ fn lineage_publication_late_generation_cannot_replace_newer_scope() {
         final_bytes == newer,
         "late old-generation rename must not overwrite the newer scope"
     );
+    let stale_err = result.expect_err("stale publisher must report fenced rather than successful");
     assert!(
-        result.is_err(),
-        "stale publisher must report fenced rather than successful"
+        stale_err.contains("lineage publication superseded; original checkpoint retained"),
+        "unexpected stale publisher error: {stale_err}"
     );
     assert!(
         retained_old.as_deref() == Some(old_bytes.as_slice()),
@@ -240,16 +255,27 @@ fn lineage_owned_publication_failure_retries_original_before_dispatch_confirmati
     let sidecar = sidecar(path.clone(), "original-scope");
     let captured = DeferredPublications::begin(&sidecar).unwrap();
     sidecar.persist_provider_lineage().unwrap();
-    assert!(
-        sidecar.ensure_lineage_published().is_err(),
+    assert_eq!(
+        sidecar.ensure_lineage_published().err().as_deref(),
+        Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced"),
         "captured is not durable confirmation"
     );
     let batch = captured.finish();
     let ticket = sidecar.publication_ticket();
     let batch = batch.lock().unwrap();
     assert_eq!(batch.len(), 1);
-    assert!(batch[0].execute().is_err());
-    assert!(sidecar.ensure_lineage_published().is_err());
+    let blocked_err = batch[0]
+        .execute()
+        .expect_err("file parent must fail checkpoint directory creation");
+    assert!(
+        blocked_err.contains("checkpoint parent is not a directory")
+            || blocked_err.contains("provider lineage checkpoint directory creation failed"),
+        "unexpected blocked parent error: {blocked_err}"
+    );
+    assert_eq!(
+        sidecar.ensure_lineage_published().err().as_deref(),
+        Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced")
+    );
     std::fs::remove_file(&blocked_parent).unwrap();
     std::fs::create_dir(&blocked_parent).unwrap();
     batch[0].execute().unwrap();
@@ -260,12 +286,13 @@ fn lineage_owned_publication_failure_retries_original_before_dispatch_confirmati
         original["provider_session_ids"]["agent-a"],
         "session-original-scope"
     );
-    assert!(
-        sidecar.ensure_lineage_published().is_err(),
+    assert_eq!(
+        sidecar.ensure_lineage_published().err().as_deref(),
+        Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced"),
         "publication receipt still needs matching owner ticket commit"
     );
     sidecar.confirm_lineage_publication(ticket).unwrap();
-    assert!(sidecar.ensure_lineage_published().is_ok());
+    assert_eq!(sidecar.ensure_lineage_published(), Ok(()));
     batch[0].execute().unwrap();
     assert!(
         std::fs::read(&path).unwrap() == bytes,
@@ -301,15 +328,28 @@ fn lineage_old_ack_cannot_clear_newer_unpublished_batch() {
     let second = second.finish();
     let new_ticket = owner.publication_ticket();
     assert!(new_ticket > old_ticket);
-    assert!(owner.confirm_lineage_publication(old_ticket).is_err());
-    assert!(
-        owner.ensure_lineage_published().is_err(),
+    assert_eq!(
+        owner
+            .confirm_lineage_publication(old_ticket)
+            .err()
+            .as_deref(),
+        Some("lineage publication completion ticket changed")
+    );
+    assert_eq!(
+        owner.ensure_lineage_published().err().as_deref(),
+        Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced"),
         "late old ACK cannot open dispatch of unconfirmed newer original"
     );
     second.lock().unwrap()[0].execute().unwrap();
-    assert!(owner.confirm_lineage_publication(old_ticket).is_err());
+    assert_eq!(
+        owner
+            .confirm_lineage_publication(old_ticket)
+            .err()
+            .as_deref(),
+        Some("lineage publication completion ticket changed")
+    );
     owner.confirm_lineage_publication(new_ticket).unwrap();
-    assert!(owner.ensure_lineage_published().is_ok());
+    assert_eq!(owner.ensure_lineage_published(), Ok(()));
     let bytes = std::fs::read(&path).unwrap();
     let current: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(current["provider_session_ids"]["agent-a"], "new-session");
@@ -377,8 +417,17 @@ fn lineage_chain_event_during_real_publication_keeps_new_dirty_ticket() {
     );
     let new_ticket = owner.publication_ticket();
     assert!(new_ticket > old_ticket);
-    assert!(owner.confirm_lineage_publication(old_ticket).is_err());
-    assert!(owner.ensure_lineage_published().is_err());
+    assert_eq!(
+        owner
+            .confirm_lineage_publication(old_ticket)
+            .err()
+            .as_deref(),
+        Some("lineage publication completion ticket changed")
+    );
+    assert_eq!(
+        owner.ensure_lineage_published().err().as_deref(),
+        Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced")
+    );
     assert_eq!(
         owner.pending_provider_world_events.len(),
         1,
@@ -386,7 +435,13 @@ fn lineage_chain_event_during_real_publication_keeps_new_dirty_ticket() {
     );
     drop(release);
     worker.join().unwrap().unwrap();
-    assert!(owner.confirm_lineage_publication(old_ticket).is_err());
+    assert_eq!(
+        owner
+            .confirm_lineage_publication(old_ticket)
+            .err()
+            .as_deref(),
+        Some("lineage publication completion ticket changed")
+    );
     let newer = owner.take_queued_publications();
     assert_eq!(newer.len(), 1);
     newer[0].execute().unwrap();
@@ -400,7 +455,7 @@ fn lineage_chain_event_during_real_publication_keeps_new_dirty_ticket() {
         1
     );
     owner.confirm_lineage_publication(new_ticket).unwrap();
-    assert!(owner.ensure_lineage_published().is_ok());
+    assert_eq!(owner.ensure_lineage_published(), Ok(()));
     ViewerRuntimeLiveServer::test_clear_lineage_publication_gate(&path);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -421,7 +476,10 @@ fn lineage_publication_overflow_retains_first_original_and_never_false_acks() {
         owner.persist_provider_lineage().unwrap();
     }
     let ticket = owner.publication_ticket();
-    assert!(owner.persist_provider_lineage().is_err());
+    assert_eq!(
+        owner.persist_provider_lineage().err().as_deref(),
+        Some("lineage publication batch capacity exhausted; original batch retained")
+    );
     let failed_id = owner
         .publication
         .failed_original
@@ -431,7 +489,10 @@ fn lineage_publication_overflow_retains_first_original_and_never_false_acks() {
         .unwrap()
         .unique_id;
     for _ in 0..100 {
-        assert!(owner.persist_provider_lineage().is_err());
+        assert_eq!(
+            owner.persist_provider_lineage().err().as_deref(),
+            Some("lineage capture failed; originals retained for recovery")
+        );
     }
     assert_eq!(owner.take_queued_publications().len(), 32);
     assert_eq!(
@@ -452,8 +513,14 @@ fn lineage_publication_overflow_retains_first_original_and_never_false_acks() {
             .unique_id,
         failed_id
     );
-    assert!(owner.confirm_lineage_publication(ticket).is_err());
-    assert!(owner.ensure_lineage_published().is_err());
+    assert_eq!(
+        owner.confirm_lineage_publication(ticket).err().as_deref(),
+        Some("lineage capture failed; original batch retained")
+    );
+    assert_eq!(
+        owner.ensure_lineage_published().err().as_deref(),
+        Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced")
+    );
 }
 
 #[test]
@@ -470,21 +537,33 @@ fn lineage_deferred_rename_directory_failure_retries_exact_original_after_repair
     let batch = owner.take_queued_publications();
     assert_eq!(batch.len(), 1);
     std::fs::create_dir(&path).unwrap();
-    assert!(batch[0].execute().is_err());
+    let rename_err = batch[0]
+        .execute()
+        .expect_err("directory at target path must fail rename");
+    assert!(
+        rename_err.contains("lineage publication rename failed"),
+        "unexpected directory rename error: {rename_err}"
+    );
     assert!(
         !batch[0].permanently_blocked(),
         "rename to directory is proven unpublished, not an ambiguous publication"
     );
     let temporary = batch[0].temporary.get().unwrap().clone();
     let original = std::fs::read(&temporary).unwrap();
-    assert!(owner.ensure_lineage_published().is_err());
+    assert_eq!(
+        owner.ensure_lineage_published().err().as_deref(),
+        Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced")
+    );
     assert_eq!(owner.publication_ticket(), ticket);
     std::fs::remove_dir(&path).unwrap();
     batch[0].execute().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), original);
-    assert!(owner.ensure_lineage_published().is_err());
+    assert_eq!(
+        owner.ensure_lineage_published().err().as_deref(),
+        Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced")
+    );
     owner.confirm_lineage_publication(ticket).unwrap();
-    assert!(owner.ensure_lineage_published().is_ok());
+    assert_eq!(owner.ensure_lineage_published(), Ok(()));
     batch[0].execute().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
@@ -502,20 +581,24 @@ fn lineage_owned_bare_relative_path_publishes_and_confirms_exact_retry() {
         let batch = owner.take_queued_publications();
         assert_eq!(batch.len(), 1);
         let expected = serde_json::to_vec_pretty(&batch[0].checkpoint).unwrap();
-        assert!(owner.ensure_lineage_published().is_err());
+        assert_eq!(
+            owner.ensure_lineage_published().err().as_deref(),
+            Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced")
+        );
         batch[0].execute().unwrap();
         assert!(!batch[0].permanently_blocked());
         assert_eq!(std::fs::read(&path).unwrap(), expected);
         assert_eq!(owner.publication_ticket(), ticket);
-        assert!(
-            owner.ensure_lineage_published().is_err(),
+        assert_eq!(
+            owner.ensure_lineage_published().err().as_deref(),
+            Some("original Agent checkpoint publication remains unconfirmed; dispatch fenced"),
             "I/O alone cannot acknowledge owner ticket"
         );
         // Retry the exact same owned publication before and after its matching ACK.
         batch[0].execute().unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), expected);
         owner.confirm_lineage_publication(ticket).unwrap();
-        assert!(owner.ensure_lineage_published().is_ok());
+        assert_eq!(owner.ensure_lineage_published(), Ok(()));
         batch[0].execute().unwrap();
         assert!(!batch[0].permanently_blocked());
         assert_eq!(std::fs::read(&path).unwrap(), expected);
