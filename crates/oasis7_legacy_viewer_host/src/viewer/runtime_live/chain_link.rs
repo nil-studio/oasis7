@@ -25,6 +25,8 @@ pub(super) struct PublishedRecoveryProjection {
     version: ProjectionVersion,
     continuation: EventCursor,
     logical_tick: u64,
+    // Local equality check only. Never substitute this for a signed service root.
+    installed_snapshot_hash: Option<String>,
     pub(super) displaced: Option<VerifiedWorldView>,
 }
 
@@ -45,6 +47,7 @@ impl ViewerRuntimeLiveServer {
             continuation: view.continuation().clone(),
             logical_tick: view.logical_tick(),
             displaced: None,
+            installed_snapshot_hash: None,
         });
         self.verified_world_view = Some(view);
     }
@@ -53,6 +56,9 @@ impl ViewerRuntimeLiveServer {
     /// published evidence aside only if this observation displaces it.
     pub(super) fn replace_working_service_view(&mut self, view: VerifiedWorldView) {
         if let Some(published) = &mut self.published_recovery_projection {
+            // A provider readback can share the cursor but have different content.
+            // Only publication binds a specific view to a materialized snapshot.
+            published.installed_snapshot_hash = None;
             if published.matches(&view) {
                 published.displaced = None;
             } else if self
@@ -190,6 +196,9 @@ impl ViewerRuntimeLiveServer {
             );
         }
         let pending_batch = self.register_authoritative_batch(mapped_events.as_slice())?;
+        if let Some(published) = &mut self.published_recovery_projection {
+            published.installed_snapshot_hash = Some(pending_batch.state_root.clone());
+        }
         let mut responses = Vec::new();
         if session.explicitly_subscribed_to(ViewerStream::Events) {
             for event in &mapped_events {

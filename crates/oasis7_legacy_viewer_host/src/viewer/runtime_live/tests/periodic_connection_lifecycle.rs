@@ -743,6 +743,83 @@ fn verified_fixture_assertion(
 }
 
 #[test]
+fn repeated_snapshot_reuses_only_an_unchanged_published_service_batch() {
+    let fixture = LiveFixture::new(false);
+    let prime = || {
+        ViewerRuntimeLiveServer::prime_chain_linked_runtime_for_snapshot_minimized_lock(
+            &fixture.shared,
+            "request_snapshot",
+        )
+        .unwrap()
+    };
+    let (height, batches, tick) = {
+        let server = fixture.shared.lock().unwrap();
+        assert!(server.can_reuse_published_snapshot().unwrap());
+        (
+            server.last_chain_committed_height,
+            server.authoritative_batches.len(),
+            server.world.state().time,
+        )
+    };
+    assert!(!prime());
+    {
+        let mut server = fixture.shared.lock().unwrap();
+        assert_eq!(server.authoritative_batches.len(), batches);
+        assert!(server.can_reuse_published_snapshot().unwrap());
+        // Same height and tick, different snapshot. Rehydrate the authenticated
+        // version rather than accepting the locally modified state.
+        let mut state = server.world.state().clone();
+        state.reputation_scores.insert("mirror-only".into(), 100);
+        server.world = oasis7_runtime_host::world::new_with_state(state);
+        assert_eq!(server.world.state().time, tick);
+        assert!(!server.can_reuse_published_snapshot().unwrap());
+    }
+    assert!(prime());
+    let server = fixture.shared.lock().unwrap();
+    assert_eq!(server.last_chain_committed_height, height);
+    assert!(
+        !server
+            .world
+            .state()
+            .reputation_scores
+            .contains_key("mirror-only")
+    );
+    assert_eq!(server.authoritative_batches.len(), batches + 1);
+    assert!(server.can_reuse_published_snapshot().unwrap());
+}
+
+#[test]
+fn snapshot_reuse_rejects_rotated_reader_and_even_same_cursor_provider_replacement() {
+    let fixture = LiveFixture::new(false);
+    let mut server = fixture.shared.lock().unwrap();
+    let old = server
+        .config
+        .world_service
+        .as_ref()
+        .unwrap()
+        .read_private_key_hex
+        .clone();
+    server
+        .config
+        .world_service
+        .as_mut()
+        .unwrap()
+        .read_private_key_hex = test_signer(8).1;
+    assert!(!server.can_reuse_published_snapshot().unwrap());
+    server
+        .config
+        .world_service
+        .as_mut()
+        .unwrap()
+        .read_private_key_hex = old;
+    assert!(server.can_reuse_published_snapshot().unwrap());
+    let same = server.verified_world_view.as_ref().unwrap().clone();
+    server.replace_working_service_view(same);
+    assert!(server.published_verified_service_view().is_some());
+    assert!(!server.can_reuse_published_snapshot().unwrap());
+}
+
+#[test]
 fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advances() {
     let fixture = LiveFixture::new(false);
     let mut first = RuntimeLiveSession::new();
