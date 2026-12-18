@@ -9,19 +9,23 @@ pub(super) fn schedule_recipe_disabled_reason(
     agent_id: &str,
     action_id: &str,
 ) -> Option<String> {
-    let RuntimeAction::ScheduleRecipe {
-        factory_id,
-        recipe_id,
-        plan,
-        ..
-    } = build_runtime_action_from_gameplay_request(&GameplayActionRequest {
+    let req = GameplayActionRequest {
         action_id: action_id.to_string(),
         target_agent_id: agent_id.to_string(),
         actor_agent_id: None,
         player_id: String::new(),
         public_key: None,
         auth: None,
-    })
+    };
+    let RuntimeAction::ScheduleRecipe {
+        factory_id,
+        recipe_id,
+        plan,
+        ..
+    } = crate::viewer::gameplay_actions::build_runtime_action_from_gameplay_request_with_state(
+        state, &req,
+    )
+    .or_else(|_| build_runtime_action_from_gameplay_request(&req))
     .ok()?
     else {
         return None;
@@ -47,17 +51,29 @@ pub(super) fn schedule_recipe_disabled_reason(
             factory_id, expected_input_ledger
         ));
     }
+    if factory.durability_ppm <= 0 {
+        return Some(
+            oasis7_agent_api::world_quote::factory_durability_exhausted_note(factory_id.as_str()),
+        );
+    }
+    let effective_slots = if factory.durability_ppm
+        < oasis7_agent_api::world_quote::FACTORY_DURABILITY_CRITICAL_FLOOR_PPM
+    {
+        factory.spec.recipe_slots.min(1)
+    } else {
+        factory.spec.recipe_slots
+    };
     let active_jobs = state
         .pending_recipe_jobs
         .values()
         .filter(|job| job.factory_id == *factory_id)
         .count();
-    if active_jobs >= usize::from(factory.spec.recipe_slots)
-        || usize::from(factory.production.active_jobs) >= usize::from(factory.spec.recipe_slots)
+    if active_jobs >= usize::from(effective_slots)
+        || usize::from(factory.production.active_jobs) >= usize::from(effective_slots)
     {
         return Some(format!(
             "factory {} has no free execution slot; wait for a committed recipe completion (active_jobs={} recipe_slots={})",
-            factory_id, active_jobs, factory.spec.recipe_slots
+            factory_id, active_jobs, effective_slots
         ));
     }
     if !state.agents.contains_key(agent_id) {
@@ -106,8 +122,16 @@ pub(super) fn schedule_recipe_disabled_reason(
     for stack in &consume {
         let available = ledger_material_balance(state, &consume_ledger, stack.kind.as_str());
         if available < stack.amount {
+            let hint = colocated_smelter_handoff_hint(
+                state,
+                agent_id,
+                Some(factory.site_id.as_str()),
+                stack.kind.as_str(),
+                stack.amount.saturating_sub(available),
+            )
+            .unwrap_or_default();
             return Some(format!(
-                "insufficient {} in {} ledger: need {}, have {}; replenish {} before scheduling this run",
+                "insufficient {} in {} ledger: need {}, have {}; replenish {} before scheduling this run{hint}",
                 stack.kind, consume_ledger, stack.amount, available, stack.kind
             ));
         }
@@ -148,6 +172,9 @@ pub(super) fn factory_build_disabled_reason(
     else {
         return None;
     };
+    if let Some(blocker) = state.progression_factory_build_blocker(spec.factory_id.as_str()) {
+        return Some(blocker);
+    }
     if state.retired_factory_ids.contains(spec.factory_id.as_str()) {
         return Some(format!(
             "factory {} identity is retired; choose a new factory identity instead of rebuilding",
@@ -231,13 +258,67 @@ pub(super) fn factory_build_disabled_reason(
     for (kind, requested) in required {
         let available = material_balance(builder_materials, kind.as_str());
         if available < requested {
+            let hint = colocated_smelter_handoff_hint(
+                state,
+                agent_id,
+                Some(site_id.as_str()),
+                kind.as_str(),
+                requested.saturating_sub(available),
+            )
+            .unwrap_or_default();
             return Some(format!(
-                "insufficient builder material in {}: {} need {}, have {}; replenish {} before building {}",
+                "insufficient builder material in {}: {} need {}, have {}; replenish {} before building {}{hint}",
                 builder_ledger_id, kind, requested, available, kind, spec.factory_id
             ));
         }
     }
     None
+}
+
+fn colocated_smelter_handoff_hint(
+    state: &WorldState,
+    agent_id: &str,
+    target_site_id: Option<&str>,
+    kind: &str,
+    deficit: i64,
+) -> Option<String> {
+    if deficit <= 0 || target_site_id == Some("site-smelter") {
+        return None;
+    }
+    let smelter_site = state.factory_site_authorities.get("site-smelter")?;
+    if !smelter_site.active || !smelter_site.chunk_ready || smelter_site.authority_revision == 0 {
+        return None;
+    }
+    let authorized = smelter_site.owner_agent_id == agent_id
+        || smelter_site
+            .authorized_agent_ids
+            .iter()
+            .any(|id| id == agent_id);
+    if !authorized {
+        return None;
+    }
+    let target_location = match target_site_id {
+        Some(site_id) => state
+            .factory_site_authorities
+            .get(site_id)?
+            .location_id
+            .as_str(),
+        None => state
+            .agent_location_authorities
+            .get(agent_id)?
+            .location_id
+            .as_str(),
+    };
+    if target_location != smelter_site.location_id {
+        return None;
+    }
+    let smelter_available =
+        ledger_material_balance(state, &MaterialLedgerId::site("site-smelter"), kind);
+    (smelter_available > 0).then(|| {
+        format!(
+            "; co-located site:site-smelter holds {smelter_available} {kind} ready for zero-distance direct_colocated handoff (need +{deficit}, distance_km=0, 0 loss, 0 ETA, transit-slot exempt)"
+        )
+    })
 }
 
 fn material_balance(materials: &BTreeMap<String, i64>, kind: &str) -> i64 {

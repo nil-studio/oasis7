@@ -17,6 +17,7 @@ members = [
     "crates/oasis7_world_projection",
     "crates/oasis7_world_service",
     "crates/oasis7_transport_storage",
+    # oasis7_local_server owns both Viewer profiles. The legacy host below remains a library.
     "crates/oasis7_chain_runtime",
     "crates/oasis7_legacy_viewer_host",
     "crates/oasis7_executable_image",
@@ -95,7 +96,7 @@ sha2 = "0.11"
 subtle = { version = "2.6.1", default-features = false, features = ["const-generics", "std"] }
 # Native-only tracing floor aligned with tracing-subscriber/tracing-log (#8828).
 tracing = { version = "0.1", features = ["log"] }
-wasm-encoder = "0.258"
+wasm-encoder = "0.264"
 wasmparser = "0.258"
 
 [profile.packaging]

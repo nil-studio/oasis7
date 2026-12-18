@@ -13,7 +13,6 @@ use oasis7_runtime::{
     EffectIntent, EffectOrigin, incremental_field_member::*, incremental_runtime_effect_records::*,
 };
 use std::collections::{BTreeMap, VecDeque};
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical};
@@ -143,11 +142,16 @@ fn lookup<M: MerkleNodeReader>(
 }
 #[test]
 fn original_effect_collections_and_json_nodes_have_independent_literal_wire() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_original_effect_collections_and_json_nodes(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn original_effect_collections_and_json_nodes_have_independent_literal_wire_zstd() {
+    exercise_original_effect_collections_and_json_nodes(&[PageCompression::Zstd]);
+}
+
+fn exercise_original_effect_collections_and_json_nodes(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();

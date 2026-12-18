@@ -46,7 +46,7 @@
 
 native 与 Web 的 loader 应把本次读回的成功/失败明确返回给调用者，由按钮 handler 在同一分支决定草稿和状态：成功才同时替换 draft、发布 Success；失败保留原 draft、发布 Failed，并保留修复后再试的入口。默认回退是 loader 原有合法结果，不把 NotFound、空值或缺 key 统一升级为错误。Reload 不写回配置、不触发 provider 请求，错误文本继续遵守 secret 保护。
 
-在基准 `5e930face77dd284bbba6186fd997e7e63fa9164`，`crates/oasis7_client_launcher/src/llm_settings.rs` 与 `llm_settings_web.rs` 的 Reload handler 均在调用 loader 后无条件赋值 Success，而 loader 失败分支先赋值 Failed；只测 loader 返回错误无法证明最终界面正确。目标验证在两个表面分别执行按钮路径，覆盖格式错误、存储 I/O 错误、原草稿保留、修复后成功，以及既有默认回退。文档不声明这些回归已运行。
+在基准 `5e930face77dd284bbba6186fd997e7e63fa9164`，已下线 `crates/oasis7_client_launcher/src/llm_settings.rs` 与 `llm_settings_web.rs` 的 Reload handler 均在调用 loader 后无条件赋值 Success，而 loader 失败分支先赋值 Failed；只测 loader 返回错误无法证明最终界面正确。目标验证在两个表面分别执行按钮路径，覆盖格式错误、存储 I/O 错误、原草稿保留、修复后成功，以及既有默认回退。文档不声明这些回归已运行。
 
 ### 转账追踪的原子切换
 

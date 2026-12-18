@@ -12,6 +12,21 @@ use serde_json::json;
 #[path = "world_service_scheduler.rs"]
 mod scheduler;
 
+// Only the immutable record validation can be cached. Recheck both bindings
+// against the caller's current or staged state on every read.
+pub(super) fn validate_receipt(
+    world: &World,
+    registry: &crate::capability_authorization::CapabilityRevocationState,
+    key: &str,
+    record: &serde_json::Value,
+    deny: impl Fn(String) -> WorldError,
+) -> Result<(), WorldError> {
+    let typed = crate::service_admission::correlation::validate_result_record(key, record)
+        .map_err(&deny)?;
+    super::participant::validate_service_receipt(registry, &typed)?;
+    crate::service_admission::starter::validate_result(world, &typed).map_err(deny)
+}
+
 pub(super) fn apply_service_authorization_event(
     world: &mut World,
     event: &crate::CapabilityAuthorizationEvent,
@@ -64,12 +79,7 @@ pub(super) fn apply_service_authorization_event(
             world.capability_revocation_state = projection;
         }
         Event::WorldServiceIntentRecorded { key, record } => {
-            crate::service_admission::correlation::validate_result(key, record).map_err(deny)?;
-            super::participant::validate_service_receipt(
-                &world.capability_revocation_state,
-                record,
-            )?;
-            crate::service_admission::starter::validate_result(world, record).map_err(deny)?;
+            validate_receipt(world, &world.capability_revocation_state, key, record, deny)?;
             if world
                 .capability_revocation_state
                 .world_service_results

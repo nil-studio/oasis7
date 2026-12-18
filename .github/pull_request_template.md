@@ -33,11 +33,3 @@
 <!-- 仅新增或实质修改跨层要求时按[追踪规范](https://github.com/nil-studio/oasis7/blob/main/doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md)填写；不涉及则删除本节。 -->
 - Trace refs, requirement declaration and applicable design links:
 - Scope covered by this PR, validation and remaining work:
-
-## Reward Review Intake
-
-<!-- 仅申请早期贡献奖励评审时保留并填 yes（Reward Account 必填）；不申请时删除本节。 -->
-- Request reward review:
-- Reward Account:
-- Evidence / context link:
-- Notes:

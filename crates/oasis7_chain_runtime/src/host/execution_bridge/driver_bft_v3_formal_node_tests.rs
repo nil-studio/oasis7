@@ -376,6 +376,110 @@ fn wire3_formal_read_actual_node_tcp_provider_cold_object_restart_continues() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn wire3_actual_driver_refunds_validation_scratch_before_same_parent_retry() {
+    use oasis7_node::NodeConsensusAction;
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+
+    thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let h = qualified_handoff_v3_with_count_and_setup(1, |_| {});
+            let root = Scratch::new();
+            let actual = driver(&h, root.path(), &cas(root.path()));
+            let binding = signer_binding(&actual);
+            let schedule = binding.initial_schedule();
+            let mut driver = actual.lock().unwrap();
+            assert!(driver.configure_bft_v3_execution(&binding).unwrap().is_none());
+            let before = driver
+                .world()
+                .execution_state_identity()
+                .unwrap()
+                .state_root_hash;
+            let actions = [NodeConsensusAction::from_payload(
+                9001,
+                "wire3-world-private",
+                payload("node-wire3-first-agent"),
+            )
+            .unwrap()];
+            let size = serde_cbor::to_vec(&actions.as_slice()).unwrap().len();
+            let pool = MemoryBudget::new(size, 0).unwrap();
+            let blocker = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+            assert_eq!(
+                driver
+                    .validate_local_proposal(schedule, &actions, &pool)
+                    .unwrap_err(),
+                "Node proposal validation scratch budget exhausted"
+            );
+            assert_eq!(pool.used(), 1);
+            let expected = driver.current_bft_v3_execution_context(schedule).unwrap();
+            assert_eq!(
+                driver
+                    .build_paid_local(&expected, &actions, &pool)
+                    .err()
+                    .unwrap(),
+                "Node candidate output budget exhausted"
+            );
+            assert_eq!(pool.used(), 1);
+            drop(blocker);
+
+            // Keep the encoded length fixed so rejection happens after reservation.
+            let mut invalid = actions.clone();
+            let hash = &mut invalid[0].payload_hash;
+            let replacement = if hash.starts_with('0') { "1" } else { "0" };
+            hash.replace_range(..1, replacement);
+            assert_eq!(
+                driver
+                    .validate_local_proposal(schedule, &invalid, &pool)
+                    .unwrap_err(),
+                "Node immutable parent-policy admission rejected"
+            );
+            assert_eq!(pool.used(), 0);
+            driver
+                .validate_local_proposal(schedule, &actions, &pool)
+                .unwrap();
+            assert_eq!(pool.used(), 0);
+            assert!(driver.build_paid_local(&expected, &invalid, &pool).is_err());
+            assert_eq!(pool.used(), 0);
+            let output = driver.build_paid_local(&expected, &actions, &pool).unwrap();
+            assert_eq!(pool.used(), size);
+            assert!(output.uses_budget(&pool));
+            assert_eq!(output.reserved_bytes(), output.actions_cbor.capacity());
+            use oasis7_consensus::formal_bft_payload_v3::ValidatedBftPrivatePayloadV3;
+            let bound = || output.public_value.validate_binding().unwrap();
+            ValidatedBftPrivatePayloadV3::verify_originals(bound(), &output.actions_cbor, &actions)
+                .unwrap();
+            assert!(
+                ValidatedBftPrivatePayloadV3::verify_originals(
+                    bound(),
+                    &output.actions_cbor,
+                    &invalid
+                )
+                .is_err()
+            );
+            assert_eq!(pool.used(), size);
+            assert!(pool.reserve(1, MemoryClass::Ordinary).is_err());
+            driver
+                .validate_bound_local_batch(schedule, &output)
+                .unwrap();
+            assert_eq!(pool.used(), size);
+            drop(output);
+            assert_eq!(pool.used(), 0);
+            assert_eq!(
+                driver
+                    .world()
+                    .execution_state_identity()
+                    .unwrap()
+                    .state_root_hash,
+                before
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
 fn node_case() {
     let h = qualified_handoff_v3_with_count_and_setup(1, |_| {});
     let root = Scratch::new();

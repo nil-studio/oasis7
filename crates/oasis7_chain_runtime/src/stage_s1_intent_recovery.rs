@@ -9,7 +9,7 @@ use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_runtime::stage_s1::{
     anchored_writer::{AnchorRecoveryWork, AnchoredWriter, WalFence, WalScope},
     archived_originals::check_stage_s1_original_root_transition,
-    dedup_table::{DedupSlot64, DedupTable},
+    dedup_table::{DedupSlot64, DedupTable, PreparedDedupBatch},
     host_contract::HostAdmissionError,
 };
 use oasis7_world_state::control_page_cbor::{
@@ -56,7 +56,9 @@ impl RecoveredIntentLedger {
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, HostAdmissionError> {
-        Self::recover_with_originals(directory, genesis, work, fence, limits, ctx, |_, _| Ok(()))
+        Self::recover_with_originals(directory, genesis, work, fence, limits, ctx, |_, _, _| {
+            Ok(())
+        })
     }
 
     /// Rebuild the Runtime candidate from the same original frames as the writer.
@@ -69,7 +71,11 @@ impl RecoveredIntentLedger {
         fence: WalFence<'_>,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
-        mut replay: impl FnMut(&StageS1OriginalRecord, &mut ControlPageContext<'_, C>) -> io::Result<()>,
+        mut replay: impl FnMut(
+            super::StreamParent<'_>,
+            &StageS1OriginalRecord,
+            &mut ControlPageContext<'_, C>,
+        ) -> io::Result<()>,
     ) -> Result<Self, HostAdmissionError> {
         ctx.contribute(|ctx| -> Result<Self, PreflightError> {
             let mut final_roots = ctx.root_digest(genesis.roots)?;
@@ -79,9 +85,16 @@ impl RecoveredIntentLedger {
             )?;
             let scope = WalScope::new(&genesis.roots.world_id, genesis.genesis_ref)
                 .map_err(PreflightError::Io)?;
-            let mut watermarks = prepare_intent_watermarks(ctx)?;
+            let mut watermarks = super::BoundStreams {
+                binding: super::DedupCheckpointBinding {
+                    scope,
+                    tick: 0,
+                    ledger: genesis.ledger,
+                },
+                table: prepare_intent_watermarks(ctx)?,
+            };
             let memory = ctx.memory_budget().clone();
-            let mut replayed = (0, genesis.ledger);
+
             let (writer, final_ledger) = AnchoredWriter::recover_genesis_paid_linked(
                 directory,
                 scope,
@@ -90,6 +103,12 @@ impl RecoveredIntentLedger {
                 work,
                 fence,
                 |world, parent_ledger, frame| {
+                    ctx.charge_work(4, 96).map_err(io::Error::other)?;
+                    if Some(frame.tick) != watermarks.binding.tick.checked_add(1)
+                        || parent_ledger != watermarks.binding.ledger
+                    {
+                        return Err(invalid("Stage S1 recovered watermark parent"));
+                    }
                     let original = ctx
                         .decode_stage_s1_original_record(
                             &frame.payload,
@@ -111,24 +130,38 @@ impl RecoveredIntentLedger {
                         final_roots,
                         genesis.roots,
                     )?;
-                    replay(&original, ctx)?;
-                    apply_intent_watermarks(&mut watermarks, world, metadata.operations, ctx)?;
-                    replayed = (frame.tick, metadata.ledger);
+                    // Check every stream before replay can touch even the private
+                    // Runtime candidate. A failed replay drops the whole loan.
+                    let next = plan_intent_watermarks(
+                        &mut watermarks.table,
+                        world,
+                        metadata.operations,
+                        ctx,
+                    )?;
+                    replay(
+                        super::StreamParent {
+                            binding: watermarks.binding,
+                            table: next.parent_table(),
+                        },
+                        &original,
+                        ctx,
+                    )?;
+                    next.install();
+                    watermarks.binding.tick = frame.tick;
+                    watermarks.binding.ledger = metadata.ledger;
                     Ok(metadata.ledger)
                 },
             )
             .map_err(PreflightError::Io)?;
-            if replayed != (writer.last_tick(), final_ledger) {
+            if (watermarks.binding.tick, watermarks.binding.ledger)
+                != (writer.last_tick(), final_ledger)
+            {
                 return Err(PreflightError::Io(invalid(
                     "Stage S1 recovered ledger endpoint",
                 )));
             }
             Ok(Self {
-                owner: StageS1IntentOwner {
-                    writer,
-                    watermarks,
-                    watermark_tick: replayed.0,
-                },
+                owner: StageS1IntentOwner { writer, watermarks },
                 final_ledger,
                 final_roots,
             })
@@ -148,12 +181,12 @@ impl RecoveredIntentLedger {
     }
 }
 
-fn apply_intent_watermarks<C: FnMut() -> bool>(
-    table: &mut DedupTable,
+fn plan_intent_watermarks<'a, C: FnMut() -> bool>(
+    table: &'a mut DedupTable,
     world: [u8; 16],
     operations: &[StageS1OriginalOperation],
     ctx: &mut ControlPageContext<'_, C>,
-) -> io::Result<()> {
+) -> io::Result<PreparedDedupBatch<'a>> {
     let memory = ctx.memory_budget().clone();
     let reserved = operations.len() * size_of::<DedupSlot64>();
     let _fee = memory
@@ -197,12 +230,9 @@ fn apply_intent_watermarks<C: FnMut() -> bool>(
             receipt_hash: receipt.receipt_hash,
         });
     }
-    table
-        .prepare_publish_batch(&slots, &memory, &mut |visits, bytes| {
-            ctx.charge_work(visits, bytes).map_err(io::Error::other)
-        })?
-        .install();
-    Ok(())
+    table.prepare_publish_batch(&slots, &memory, &mut |visits, bytes| {
+        ctx.charge_work(visits, bytes).map_err(io::Error::other)
+    })
 }
 
 fn invalid(reason: &'static str) -> io::Error {

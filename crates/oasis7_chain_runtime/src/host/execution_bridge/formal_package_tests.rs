@@ -3,6 +3,9 @@ use super::*;
 mod checkpoint_attempt_tests;
 #[path = "formal_frozen_snapshot_tests.rs"]
 mod frozen_snapshot_tests;
+#[cfg(target_os = "linux")]
+#[path = "formal_native_worker_handoff_tests.rs"]
+mod native_worker_handoff_tests;
 use crate::formal_read_fixtures as fixtures;
 #[path = "formal_wasm_fixture.rs"]
 pub(crate) mod wasm_fixture;

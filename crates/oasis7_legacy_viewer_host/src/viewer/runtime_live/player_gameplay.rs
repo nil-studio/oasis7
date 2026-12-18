@@ -3,15 +3,19 @@ use super::super::auth::{
     verify_product_validation_quote_auth_proof, verify_refine_quote_auth_proof,
 };
 use super::super::gameplay_actions::{
-    ACTION_BUILD_ASSEMBLER_MK1, ACTION_BUILD_SMELTER_MK1, ACTION_CLAIM_FIRST_AGENT,
+    ACTION_BUILD_ASSEMBLER_MK1, ACTION_BUILD_MINER_MK1, ACTION_BUILD_RADIATION_POWER_MK1,
+    ACTION_BUILD_SMELTER_MK1, ACTION_BUILD_THERMAL_POWER_MK1, ACTION_CLAIM_FIRST_AGENT,
     ACTION_CLAIM_STARTER_OC, ACTION_RELEASE_AGENT_CLAIM, ACTION_SCHEDULE_ASSEMBLER_CONTROL_CHIP,
     ACTION_SCHEDULE_ASSEMBLER_FACTORY_CORE, ACTION_SCHEDULE_ASSEMBLER_GEAR,
     ACTION_SCHEDULE_ASSEMBLER_LOGISTICS_DRONE, ACTION_SCHEDULE_ASSEMBLER_MODULE_RACK,
     ACTION_SCHEDULE_ASSEMBLER_MOTOR_MK1, ACTION_SCHEDULE_ASSEMBLER_SENSOR_PACK,
-    ACTION_SCHEDULE_SMELTER_ALLOY_PLATE, ACTION_SCHEDULE_SMELTER_COPPER_WIRE,
-    ACTION_SCHEDULE_SMELTER_IRON_INGOT, ACTION_SCHEDULE_SMELTER_POLYMER_RESIN,
-    FACTORY_ASSEMBLER_MK1, FACTORY_SMELTER_MK1, FIRST_AGENT_CLAIM_TARGET_AGENT_ID,
-    build_runtime_action_from_gameplay_request, gameplay_action_requires_actor_agent,
+    ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL, ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE,
+    ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE, ACTION_SCHEDULE_SMELTER_ALLOY_PLATE,
+    ACTION_SCHEDULE_SMELTER_COPPER_WIRE, ACTION_SCHEDULE_SMELTER_IRON_INGOT,
+    ACTION_SCHEDULE_SMELTER_POLYMER_RESIN, FACTORY_ASSEMBLER_MK1, FACTORY_MINER_MK1,
+    FACTORY_RADIATION_POWER_MK1, FACTORY_SMELTER_MK1, FACTORY_THERMAL_POWER_MK1,
+    FIRST_AGENT_CLAIM_TARGET_AGENT_ID, build_runtime_action_from_gameplay_request,
+    build_runtime_action_from_gameplay_request_with_state, gameplay_action_requires_actor_agent,
 };
 use super::super::protocol::{
     CollectDataPreflight, GameplayActionAck, GameplayActionError, GameplayActionRequest,
@@ -183,6 +187,7 @@ pub(super) fn extend_available_actions(
                 ACTION_BUILD_SMELTER_MK1,
             ),
         });
+        extend_progression_mining_power_actions(state, agent_id, actions);
         return;
     }
 
@@ -199,6 +204,7 @@ pub(super) fn extend_available_actions(
             )
             .or_else(|| factory_build_disabled_reason(state, agent_id, ACTION_BUILD_ASSEMBLER_MK1)),
         });
+        extend_progression_mining_power_actions(state, agent_id, actions);
         return;
     }
 
@@ -290,6 +296,68 @@ pub(super) fn extend_available_actions(
                 }),
         },
     ]);
+    extend_progression_mining_power_actions(state, agent_id, actions);
+}
+
+fn extend_progression_mining_power_actions(
+    state: &WorldState,
+    agent_id: &str,
+    actions: &mut Vec<PlayerGameplayAction>,
+) {
+    if !state.starter_first_product_settled() {
+        return;
+    }
+    for (factory_id, action_id, label) in [
+        (
+            FACTORY_RADIATION_POWER_MK1,
+            ACTION_BUILD_RADIATION_POWER_MK1,
+            "Queue Radiation Power Plant MK1 construction",
+        ),
+        (
+            FACTORY_MINER_MK1,
+            ACTION_BUILD_MINER_MK1,
+            "Queue Miner MK1 construction",
+        ),
+        (
+            FACTORY_THERMAL_POWER_MK1,
+            ACTION_BUILD_THERMAL_POWER_MK1,
+            "Queue Carbon Thermal Power Plant MK1 construction",
+        ),
+    ] {
+        if !state.factories.contains_key(factory_id) {
+            actions.push(PlayerGameplayAction {
+                action_id: action_id.to_string(),
+                label: label.to_string(),
+                protocol_action: GAMEPLAY_ACTION_PROTOCOL.to_string(),
+                target_agent_id: Some(agent_id.to_string()),
+                disabled_reason: factory_build_disabled_reason(state, agent_id, action_id),
+            });
+        }
+    }
+    if state.factories.contains_key(FACTORY_MINER_MK1) {
+        for (action_id, label) in [
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_IRON_ORE,
+                "Queue Miner MK1 iron ore extraction",
+            ),
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_COPPER_ORE,
+                "Queue Miner MK1 copper ore extraction",
+            ),
+            (
+                ACTION_SCHEDULE_MINER_EXTRACT_CARBON_FUEL,
+                "Queue Miner MK1 carbon fuel extraction",
+            ),
+        ] {
+            actions.push(PlayerGameplayAction {
+                action_id: action_id.to_string(),
+                label: label.to_string(),
+                protocol_action: GAMEPLAY_ACTION_PROTOCOL.to_string(),
+                target_agent_id: Some(agent_id.to_string()),
+                disabled_reason: schedule_recipe_disabled_reason(state, agent_id, action_id),
+            });
+        }
+    }
 }
 
 impl ViewerRuntimeLiveServer {
@@ -308,7 +376,7 @@ impl ViewerRuntimeLiveServer {
                 action_id: Some("quote_validate_product".to_string()),
                 target_agent_id: None,
             })?;
-        if self.config.world_service.is_some() {
+        if self.config.uses_world_service() {
             // The remote view does not supply the execution quote port. A
             // canonical binding alone cannot authorize a local simulation.
             return Err(GameplayActionError {
@@ -510,7 +578,7 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         request: GameplayActionRequest,
     ) -> Result<GameplayActionAck, GameplayActionError> {
-        if self.config.world_service.is_none() {
+        if !self.config.uses_world_service() {
             self.ensure_gameplay_ready_for_action(
                 "gameplay_action",
                 Some(request.action_id.as_str()),
@@ -524,7 +592,7 @@ impl ViewerRuntimeLiveServer {
             })?;
         }
         let verified = self.verify_gameplay_action_auth(&request)?;
-        if self.config.world_service.is_some() {
+        if self.config.uses_world_service() {
             self.session_policy
                 .validate_known_session_key(&verified.player_id, &verified.public_key)
                 .map_err(|message| GameplayActionError {
@@ -766,77 +834,9 @@ impl ViewerRuntimeLiveServer {
             });
         }
 
-        let chain_status_bind = self
-            .config
-            .chain_status_bind
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty());
-        if let Some(chain_status_bind) = chain_status_bind {
-            let chain_submit_bind = self
-                .config
-                .chain_submit_bind
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .unwrap_or(chain_status_bind)
-                .to_string();
-            let _ = build_runtime_action_from_gameplay_request(&request)?;
-            let submitted = chain_link::submit_chain_linked_gameplay_action(
-                chain_submit_bind.as_str(),
-                &request,
-            )?;
-            let submitted_action_id = submitted
-                .action_id
-                .expect("chain gameplay submit must include action_id after ok=true validation");
-            self.runtime_action_players
-                .insert(submitted_action_id, verified.player_id.clone());
-            if is_first_agent_claim {
-                self.bind_first_agent_claim_player(
-                    request.target_agent_id.as_str(),
-                    verified.player_id.as_str(),
-                    public_key.as_deref(),
-                    &request,
-                )?;
-            }
-            self.set_verified_player_gameplay_feedback_for_action(&verified, Some(submitted_action_id), PlayerGameplayRecentFeedback {
-                request_auth_nonce: None,
-                action: format!("gameplay_action:{}", request.action_id),
-                stage: "submitted".to_string(),
-                effect: format!(
-                    "submitted gameplay action {} for {} to chain submit endpoint {} as consensus action {}",
-                    request.action_id, request.target_agent_id, chain_submit_bind, submitted_action_id
-                ),
-                intent_summary: Some(format!(
-                    "submit gameplay action {} for {}",
-                    request.action_id, request.target_agent_id
-                )),
-                target_agent_id: Some(request.target_agent_id.clone()),
-                reason: None,
-                hint: Some(
-                    "wait for committed world sync to observe the gameplay action outcome"
-                        .to_string(),
-                ),
-                delta_logical_time: 0,
-                delta_event_seq: 0,
-            });
-
-            return Ok(GameplayActionAck {
-                submission_status: None,
-                action_id: request.action_id,
-                target_agent_id: request.target_agent_id,
-                player_id: verified.player_id,
-                runtime_action_id: submitted_action_id,
-                consensus_action_payload_hash: submitted.consensus_action_payload_hash,
-                accepted_at_tick,
-                message: Some(
-                    "submitted to chain runtime; wait for committed world sync to observe the gameplay action"
-                        .to_string(),
-                ),
-            });
-        }
-
-        let runtime_action = build_runtime_action_from_gameplay_request(&request)?;
+        let runtime_action =
+            build_runtime_action_from_gameplay_request_with_state(self.world.state(), &request)
+                .or_else(|_| build_runtime_action_from_gameplay_request(&request))?;
         let runtime_action_id = self.world.submit_action(runtime_action);
         self.runtime_action_players
             .insert(runtime_action_id, verified.player_id.clone());

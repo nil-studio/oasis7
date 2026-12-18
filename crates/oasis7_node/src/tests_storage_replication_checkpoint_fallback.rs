@@ -3,11 +3,11 @@ use std::sync::{Arc, Mutex};
 
 use oasis7_proto::distributed_checkpoint_lineage::CheckpointLineageHeadV1;
 
-use super::*;
 use super::storage_replication_first_ready_checkpoint_tests::{
-    checkpoint_bundle, committed_decision, BootstrapBeforeIncrementalHook,
-    FirstReadyHeadCheckpointNetwork, CheckpointProbeNonceGuard, lock_checkpoint_probe_nonce,
+    BootstrapBeforeIncrementalHook, CheckpointProbeNonceGuard, FirstReadyHeadCheckpointNetwork,
+    checkpoint_bundle, committed_decision, lock_checkpoint_probe_nonce,
 };
+use super::*;
 
 #[derive(Clone)]
 struct FetchHeadOnlyCheckpointNetwork {
@@ -193,8 +193,8 @@ fn fresh_observer_bootstraps_authenticated_checkpoint_before_height_one_executio
         execution_block_hash: peer_head_execution_block_hash.clone(),
         execution_state_root: peer_head_execution_state_root.clone(),
     };
-    let lineage_envelope = super::storage_replication_live_retained_boundary_tests::
-        attach_production_lineage_envelope(
+    let lineage_envelope =
+        super::storage_replication_live_retained_boundary_tests::attach_production_lineage_envelope(
             &mut replication_a,
             world_id,
             checkpoint_height,
@@ -308,8 +308,7 @@ fn fresh_observer_bootstraps_authenticated_checkpoint_before_height_one_executio
 }
 
 #[test]
-fn fresh_observer_checkpoint_candidate_discovery_from_fetch_head_only_without_cached_peer_head()
-{
+fn fresh_observer_checkpoint_candidate_discovery_from_fetch_head_only_without_cached_peer_head() {
     let _nonce_lock = lock_checkpoint_probe_nonce();
     let _probe_nonce = CheckpointProbeNonceGuard::install();
     let world_id = "world-fetch-head-only-retained-checkpoint-784";
@@ -488,311 +487,160 @@ fn fresh_observer_checkpoint_candidate_discovery_from_fetch_head_only_without_ca
 #[test]
 fn fresh_observer_fetch_head_lower_checkpoint_without_lineage_fails_closed() {
     let _nonce_lock = lock_checkpoint_probe_nonce();
-    let _probe_nonce = CheckpointProbeNonceGuard::install();
-    let world_id = "world-fetch-head-only-lower-checkpoint-without-lineage";
-    let dir_a = temp_dir("fetch-head-only-lower-without-lineage-a");
-    let dir_b = temp_dir("fetch-head-only-lower-without-lineage-b");
-    let (_, public_key_a) = deterministic_keypair_hex(196);
-    let (_, public_key_b) = deterministic_keypair_hex(197);
-    let advertised_height = 784;
-    let checkpoint_height = 768;
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 196)],
-    );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 196)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b.clone()])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 197)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_require_execution_on_commit(true)
-        .with_replication(replication_config_b.clone());
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("source replication runtime");
-    replication_a
-        .build_local_commit_message(
-            "node-a",
-            world_id,
-            7_784,
-            &committed_decision(1),
-            Some("peer-execution-block-1"),
-            Some("peer-execution-state-1"),
+    for (label, seed_a, seed_b, initial_network_cursor) in [
+        ("without-lineage", 196_u8, 197_u8, 1_u64),
+        ("network-cursor", 200_u8, 201_u8, 64_u64),
+    ] {
+        let _probe_nonce = CheckpointProbeNonceGuard::install();
+        let world_id = format!("world-fetch-head-only-lower-checkpoint-{label}");
+        let dir_a = temp_dir(&format!("fetch-head-only-lower-{label}-a"));
+        let dir_b = temp_dir(&format!("fetch-head-only-lower-{label}-b"));
+        let (_, public_key_a) = deterministic_keypair_hex(seed_a);
+        let (_, public_key_b) = deterministic_keypair_hex(seed_b);
+        let advertised_height = 784;
+        let checkpoint_height = 768;
+        let pos_config = signed_pos_config_with_signer_seeds(
+            vec![PosValidator {
+                validator_id: "node-a".to_string(),
+                stake: 100,
+            }],
+            &[("node-a", seed_a)],
+        );
+        let replication_config_a = signed_replication_config(dir_a.clone(), seed_a)
+            .with_remote_writer_allowlist(vec![public_key_b.clone()])
+            .expect("allowlist a")
+            .with_fetch_requester_allowlist(vec![public_key_b.clone()])
+            .expect("fetch allowlist a");
+        let replication_config_b = signed_replication_config(dir_b.clone(), seed_b)
+            .with_remote_writer_allowlist(vec![public_key_a.clone()])
+            .expect("allowlist b")
+            .with_fetch_requester_allowlist(vec![public_key_a.clone()])
+            .expect("fetch allowlist b");
+        let config_a = NodeConfig::new("node-a", world_id.as_str(), NodeRole::Sequencer)
+            .expect("config a")
+            .with_pos_config(pos_config.clone())
+            .expect("pos config a")
+            .with_replication(replication_config_a.clone());
+        let config_b = NodeConfig::new("node-b", world_id.as_str(), NodeRole::Observer)
+            .expect("config b")
+            .with_pos_config(pos_config)
+            .expect("pos config b")
+            .with_require_execution_on_commit(true)
+            .with_replication(replication_config_b.clone());
+        let mut replication_a =
+            ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
+                .expect("source replication runtime");
+        replication_a
+            .build_local_commit_message(
+                "node-a",
+                world_id.as_str(),
+                7_784,
+                &committed_decision(1),
+                Some("peer-execution-block-1"),
+                Some("peer-execution-state-1"),
+            )
+            .expect("build height-one commit")
+            .expect("height-one commit");
+        replication_a
+            .build_local_commit_message_with_checkpoint(
+                "node-a",
+                world_id.as_str(),
+                7_784,
+                &committed_decision(checkpoint_height),
+                Some("execution-block-768"),
+                Some("execution-state-768"),
+                Some(checkpoint_bundle(
+                    checkpoint_height,
+                    "execution-block-768",
+                    "execution-state-768",
+                )),
+            )
+            .expect("build retained checkpoint without lineage")
+            .expect("retained checkpoint without lineage");
+
+        let network: Arc<
+            dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+        > = Arc::new(FetchHeadOnlyCheckpointNetwork {
+            inner: Arc::new(TestInMemoryNetwork::default()),
+            advertised_head: super::replication::FetchHeadResponse {
+                found: true,
+                head: Some(super::replication::ReplicationHeadSummary {
+                    world_id: world_id.clone(),
+                    height: advertised_height,
+                    block_hash: format!("block-{advertised_height}"),
+                    state_root: format!("execution-state-{advertised_height}"),
+                    timestamp_ms: 7_784,
+                }),
+            },
+        });
+        register_replication_fetch_handlers(
+            &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
+            &replication_config_a,
+            world_id.as_str(),
+            &config_a.network_policy,
         )
-        .expect("build height-one commit")
-        .expect("height-one commit");
-    replication_a
-        .build_local_commit_message_with_checkpoint(
-            "node-a",
-            world_id,
-            7_784,
-            &committed_decision(checkpoint_height),
-            Some("execution-block-768"),
-            Some("execution-state-768"),
-            Some(checkpoint_bundle(
-                checkpoint_height,
-                "execution-block-768",
-                "execution-state-768",
-            )),
+        .expect("register checkpoint provider");
+        let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network));
+        let endpoint_b = ReplicationNetworkEndpoint::new(
+            &handle_b,
+            world_id.as_str(),
+            true,
+            &config_b.network_policy,
         )
-        .expect("build retained checkpoint without lineage")
-        .expect("retained checkpoint without lineage");
+        .expect("fresh observer endpoint");
+        let mut replication_b =
+            ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
+                .expect("fresh observer replication runtime");
+        let mut engine_b = PosNodeEngine::new(&config_b).expect("fresh observer engine");
+        engine_b.network_committed_height = initial_network_cursor;
+        assert!(engine_b.peer_heads.is_empty());
+        let mut execution_hook = BootstrapBeforeIncrementalHook {
+            installed: Vec::new(),
+            incremental_commits: Vec::new(),
+            rollback_heights: Vec::new(),
+        };
 
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(FetchHeadOnlyCheckpointNetwork {
-        inner: Arc::new(TestInMemoryNetwork::default()),
-        advertised_head: super::replication::FetchHeadResponse {
-            found: true,
-            head: Some(super::replication::ReplicationHeadSummary {
-                world_id: world_id.to_string(),
-                height: advertised_height,
-                block_hash: format!("block-{advertised_height}"),
-                state_root: format!("execution-state-{advertised_height}"),
-                timestamp_ms: 7_784,
-            }),
-        },
-    });
-    register_replication_fetch_handlers(
-        &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
-        &replication_config_a,
-        world_id,
-        &config_a.network_policy,
-    )
-    .expect("register checkpoint provider");
-    let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let endpoint_b =
-        ReplicationNetworkEndpoint::new(&handle_b, world_id, true, &config_b.network_policy)
-            .expect("fresh observer endpoint");
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("fresh observer replication runtime");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("fresh observer engine");
-    engine_b.network_committed_height = 1;
-    assert!(engine_b.peer_heads.is_empty());
-    let mut execution_hook = BootstrapBeforeIncrementalHook {
-        installed: Vec::new(),
-        incremental_commits: Vec::new(),
-        rollback_heights: Vec::new(),
-    };
-
-    let result = engine_b.sync_missing_replication_commits(
-        &endpoint_b,
-        "node-b",
-        world_id,
-        Some(&mut replication_b),
-        Some(&mut execution_hook),
-    );
-    let error = result.expect_err(
-        "a lower FetchHead candidate without C-to-H lineage must remain fail-closed",
-    );
-    assert!(
-        error.to_string().contains("execution hash validation failed"),
-        "height-one mismatch must remain the terminal failure: {error}"
-    );
-    assert!(
-        execution_hook.installed.is_empty(),
-        "no lower checkpoint may install without lineage: {:?}",
-        execution_hook.installed
-    );
-    assert_eq!(engine_b.committed_height, 0);
-    assert_eq!(engine_b.replication_persisted_height, 0);
-    assert_eq!(engine_b.last_execution_height, 0);
-    assert!(
-        replication_b
-            .load_commit_message_by_height(world_id, checkpoint_height)
-            .expect("inspect observer checkpoint persistence")
-            .is_none(),
-        "a rejected lower checkpoint must not be persisted"
-    );
-    assert!(
-        !dir_b
-            .join("checkpoint-verification")
-            .join(format!("{checkpoint_height}.json"))
-            .exists(),
-        "a rejected lower checkpoint must not emit a verification receipt"
-    );
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
-}
-
-#[test]
-fn fresh_observer_fetch_head_lower_checkpoint_without_lineage_fails_closed_with_network_cursor()
-{
-    let _nonce_lock = lock_checkpoint_probe_nonce();
-    let _probe_nonce = CheckpointProbeNonceGuard::install();
-    let world_id = "world-fetch-head-only-lower-checkpoint-network-cursor";
-    let dir_a = temp_dir("fetch-head-only-lower-network-cursor-a");
-    let dir_b = temp_dir("fetch-head-only-lower-network-cursor-b");
-    let (_, public_key_a) = deterministic_keypair_hex(200);
-    let (_, public_key_b) = deterministic_keypair_hex(201);
-    let advertised_height = 784;
-    let checkpoint_height = 768;
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 200)],
-    );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 200)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b.clone()])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 201)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_require_execution_on_commit(true)
-        .with_replication(replication_config_b.clone());
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("source replication runtime");
-    replication_a
-        .build_local_commit_message(
-            "node-a",
-            world_id,
-            7_784,
-            &committed_decision(1),
-            Some("peer-execution-block-1"),
-            Some("peer-execution-state-1"),
-        )
-        .expect("build height-one commit")
-        .expect("height-one commit");
-    replication_a
-        .build_local_commit_message_with_checkpoint(
-            "node-a",
-            world_id,
-            7_784,
-            &committed_decision(checkpoint_height),
-            Some("execution-block-768"),
-            Some("execution-state-768"),
-            Some(checkpoint_bundle(
-                checkpoint_height,
-                "execution-block-768",
-                "execution-state-768",
-            )),
-        )
-        .expect("build retained checkpoint without lineage")
-        .expect("retained checkpoint without lineage");
-
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(FetchHeadOnlyCheckpointNetwork {
-        inner: Arc::new(TestInMemoryNetwork::default()),
-        advertised_head: super::replication::FetchHeadResponse {
-            found: true,
-            head: Some(super::replication::ReplicationHeadSummary {
-                world_id: world_id.to_string(),
-                height: advertised_height,
-                block_hash: format!("block-{advertised_height}"),
-                state_root: format!("execution-state-{advertised_height}"),
-                timestamp_ms: 7_784,
-            }),
-        },
-    });
-    register_replication_fetch_handlers(
-        &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
-        &replication_config_a,
-        world_id,
-        &config_a.network_policy,
-    )
-    .expect("register checkpoint provider");
-    let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let endpoint_b =
-        ReplicationNetworkEndpoint::new(&handle_b, world_id, true, &config_b.network_policy)
-            .expect("fresh observer endpoint");
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("fresh observer replication runtime");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("fresh observer engine");
-    // Keep local execution clean while modelling a previously observed network cursor above one.
-    engine_b.network_committed_height = 64;
-    assert_eq!(engine_b.committed_height, 0);
-    assert_eq!(engine_b.replication_persisted_height, 0);
-    assert_eq!(engine_b.last_execution_height, 0);
-    assert!(engine_b.peer_heads.is_empty());
-    let mut execution_hook = BootstrapBeforeIncrementalHook {
-        installed: Vec::new(),
-        incremental_commits: Vec::new(),
-        rollback_heights: Vec::new(),
-    };
-
-    let result = engine_b.sync_missing_replication_commits(
-        &endpoint_b,
-        "node-b",
-        world_id,
-        Some(&mut replication_b),
-        Some(&mut execution_hook),
-    );
-    assert!(
-        result.is_err(),
-        "a lower FetchHead candidate without C-to-H lineage must remain fail-closed above cursor one: result={result:?} installed={:?} committed={} persisted={} executed={}",
-        execution_hook.installed,
-        engine_b.committed_height,
-        engine_b.replication_persisted_height,
-        engine_b.last_execution_height
-    );
-    let error = result.expect_err(
-        "a lower FetchHead candidate without C-to-H lineage must remain fail-closed above cursor one",
-    );
-    assert!(
-        error.to_string().contains("execution hash validation failed"),
-        "height-one mismatch must remain the terminal failure: {error}"
-    );
-    assert!(
-        execution_hook.installed.is_empty(),
-        "no lower checkpoint may install without lineage: {:?}",
-        execution_hook.installed
-    );
-    assert_eq!(engine_b.committed_height, 0);
-    assert_eq!(engine_b.replication_persisted_height, 0);
-    assert_eq!(engine_b.last_execution_height, 0);
-    assert_eq!(engine_b.network_committed_height, 64);
-    assert!(
-        replication_b
-            .load_commit_message_by_height(world_id, checkpoint_height)
-            .expect("inspect observer checkpoint persistence")
-            .is_none(),
-        "a rejected lower checkpoint must not be persisted"
-    );
-    assert!(
-        !dir_b
-            .join("checkpoint-verification")
-            .join(format!("{checkpoint_height}.json"))
-            .exists(),
-        "a rejected lower checkpoint must not emit a verification receipt"
-    );
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
+        let error = engine_b
+            .sync_missing_replication_commits(
+                &endpoint_b,
+                "node-b",
+                world_id.as_str(),
+                Some(&mut replication_b),
+                Some(&mut execution_hook),
+            )
+            .expect_err("a lower FetchHead candidate without C-to-H lineage must fail closed");
+        assert!(
+            error
+                .to_string()
+                .contains("execution hash validation failed"),
+            "height-one mismatch must remain the terminal failure ({label}): {error}"
+        );
+        assert!(
+            execution_hook.installed.is_empty(),
+            "no lower checkpoint may install without lineage ({label}): {:?}",
+            execution_hook.installed
+        );
+        assert_eq!(engine_b.committed_height, 0);
+        assert_eq!(engine_b.replication_persisted_height, 0);
+        assert_eq!(engine_b.last_execution_height, 0);
+        assert_eq!(engine_b.network_committed_height, initial_network_cursor);
+        assert!(
+            replication_b
+                .load_commit_message_by_height(world_id.as_str(), checkpoint_height)
+                .expect("inspect observer checkpoint persistence")
+                .is_none(),
+            "a rejected lower checkpoint must not be persisted ({label})"
+        );
+        assert!(
+            !dir_b
+                .join("checkpoint-verification")
+                .join(format!("{checkpoint_height}.json"))
+                .exists(),
+            "a rejected lower checkpoint must not emit a verification receipt ({label})"
+        );
+        let _ = fs::remove_dir_all(&dir_a);
+        let _ = fs::remove_dir_all(&dir_b);
+    }
 }
 
 #[test]
@@ -1050,8 +898,8 @@ struct FreshObserverWithoutCheckpointFixture {
     engine_b: PosNodeEngine,
 }
 
-fn fresh_observer_without_authenticated_checkpoint_fixture() ->
-    FreshObserverWithoutCheckpointFixture {
+fn fresh_observer_without_authenticated_checkpoint_fixture() -> FreshObserverWithoutCheckpointFixture
+{
     let world_id = "world-fresh-observer-no-authenticated-checkpoint".to_string();
     let dir_a = temp_dir("fresh-observer-no-authenticated-checkpoint-a");
     let dir_b = temp_dir("fresh-observer-no-authenticated-checkpoint-b");
@@ -1114,9 +962,13 @@ fn fresh_observer_without_authenticated_checkpoint_fixture() ->
     )
     .expect("register authenticated provider without checkpoint");
     let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let endpoint_b =
-        ReplicationNetworkEndpoint::new(&handle_b, world_id.as_str(), true, &config_b.network_policy)
-            .expect("fresh observer endpoint");
+    let endpoint_b = ReplicationNetworkEndpoint::new(
+        &handle_b,
+        world_id.as_str(),
+        true,
+        &config_b.network_policy,
+    )
+    .expect("fresh observer endpoint");
     let replication_b =
         ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
             .expect("fresh observer replication runtime");

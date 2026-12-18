@@ -39,23 +39,26 @@ pub fn decode_consensus_action_payload_envelope_with<
     payload_cbor: &[u8],
     ops: &mut O,
 ) -> ConsensusPayloadDecodeResultV1<O::Envelope, O::RuntimeAction, O::Error> {
-    // Recognized null metadata cannot silently downgrade to a legacy action.
-    if ops
-        .decode_value(payload_cbor)?
-        .ok()
-        .is_some_and(|value| match value.borrow() {
+    // Keep only the downgrade decision. Drop the probe tree before typed decoding.
+    let recognized_origin = match ops.decode_value(payload_cbor)? {
+        Ok(value) => match value.borrow() {
             serde_cbor::Value::Map(map) => {
-                map.get(&serde_cbor::Value::Text(
+                let origin = map.get(&serde_cbor::Value::Text(
                     "gameplay_submission_origin".to_string(),
-                )) == Some(&serde_cbor::Value::Null)
+                ));
+                if origin == Some(&serde_cbor::Value::Null) {
+                    return Ok(Err(
+                        "gameplay submission origin must not be null".to_string()
+                    ));
+                }
+                origin.is_some()
+                    || map.get(&serde_cbor::Value::Text("version".to_string()))
+                        == Some(&serde_cbor::Value::Integer(2))
             }
             _ => false,
-        })
-    {
-        return Ok(Err(
-            "gameplay submission origin must not be null".to_string()
-        ));
-    }
+        },
+        Err(_) => false,
+    };
     match ops.decode_envelope(payload_cbor)? {
         Ok(owner) => {
             let envelope = owner.borrow();
@@ -100,18 +103,6 @@ pub fn decode_consensus_action_payload_envelope_with<
             Ok(Ok(DecodedConsensusPayloadV1::Envelope(owner)))
         }
         Err(envelope_err) => {
-            let recognized_origin =
-                ops.decode_value(payload_cbor)?
-                    .ok()
-                    .is_some_and(|value| match value.borrow() {
-                        serde_cbor::Value::Map(map) => {
-                            map.contains_key(&serde_cbor::Value::Text(
-                                "gameplay_submission_origin".to_string(),
-                            )) || map.get(&serde_cbor::Value::Text("version".to_string()))
-                                == Some(&serde_cbor::Value::Integer(2))
-                        }
-                        _ => false,
-                    });
             if recognized_origin {
                 return Ok(Err(format!(
                     "invalid gameplay submission origin envelope: {envelope_err}"
@@ -222,7 +213,7 @@ mod tests {
             DecodedConsensusPayloadV1::LegacyRuntime(decoded) => assert_eq!(decoded, action()),
             DecodedConsensusPayloadV1::Envelope(_) => panic!("legacy action changed"),
         }
-        assert_eq!(codec.calls, ["value", "envelope", "value", "runtime"]);
+        assert_eq!(codec.calls, ["value", "envelope", "runtime"]);
     }
 
     #[test]
@@ -448,6 +439,8 @@ mod tests {
             assert!(!codec.calls.contains(&"runtime"), "{name}");
             if name == "explicit_null_origin" {
                 assert_eq!(codec.calls, ["value"]);
+            } else {
+                assert_eq!(codec.calls, ["value", "envelope"], "{name}");
             }
         }
     }

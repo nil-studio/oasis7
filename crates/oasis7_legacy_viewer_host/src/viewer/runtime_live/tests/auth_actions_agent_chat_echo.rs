@@ -1,13 +1,11 @@
 use super::*;
 use oasis7_simulator::WorldEventKind;
 
-#[test]
-fn runtime_agent_chat_echo_env_enqueues_agent_spoke_virtual_event() {
-    let _guard = lock_test_llm_env();
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::set_var(RUNTIME_AGENT_CHAT_ECHO_ENV, "1");
-    }
+fn submit_signed_echo_chat(
+    signer_seed: u8,
+    intent_tick: u64,
+    message: &str,
+) -> (ViewerRuntimeLiveServer, String, Vec<WorldEvent>) {
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
@@ -22,23 +20,24 @@ fn runtime_agent_chat_echo_env_enqueues_agent_spoke_virtual_event() {
         .cloned()
         .expect("seed agent");
     seed_agent_chat_oc(&mut server, agent_id.as_str());
-    let (public_key, private_key) = test_signer(31);
+    let (public_key, private_key) = test_signer(signer_seed);
+    let seq = u64::from(signer_seed);
     let request = signed_agent_chat_request(
         crate::viewer::AgentChatRequest {
             agent_id: agent_id.clone(),
             player_id: Some("player-a".to_string()),
             public_key: None,
             auth: None,
-            message: "hello runtime echo".to_string(),
-            intent_tick: Some(9),
-            intent_seq: Some(31),
+            message: message.to_string(),
+            intent_tick: Some(intent_tick),
+            intent_seq: Some(seq),
             world_id: None,
             reorg_epoch: None,
             authority_scope: None,
             replaces_intent_id: None,
             canonical_authority: None,
         },
-        31,
+        seq,
         public_key.as_str(),
         private_key.as_str(),
     );
@@ -46,7 +45,7 @@ fn runtime_agent_chat_echo_env_enqueues_agent_spoke_virtual_event() {
         &mut server,
         "player-a",
         Some(agent_id.as_str()),
-        30,
+        seq - 1,
         public_key.as_str(),
         private_key.as_str(),
     );
@@ -57,171 +56,93 @@ fn runtime_agent_chat_echo_env_enqueues_agent_spoke_virtual_event() {
 
     let ack = server.handle_agent_chat(request).expect("chat accepted");
     assert_eq!(ack.agent_id, agent_id);
-    let feedback = server
-        .scoped_feedback_for_player(Some("player-a"))
-        .expect("agent-chat feedback recorded");
-    assert_eq!(feedback.action, "agent_chat");
-    assert_eq!(feedback.stage, "accepted");
-    assert_eq!(feedback.target_agent_id.as_deref(), Some(agent_id.as_str()));
-    assert!(
-        feedback
-            .intent_summary
-            .as_deref()
-            .is_some_and(|summary| summary.contains(agent_id.as_str()))
-    );
-
     let events: Vec<_> = server.pending_virtual_events.drain(..).collect();
-    assert!(events.iter().any(|event| matches!(
-        &event.kind,
-        oasis7_simulator::WorldEventKind::AgentSpoke { agent_id: event_agent_id, message, .. }
-            if event_agent_id == &agent_id && message == "[local-mock-receipt] 已收到消息；当前本地 mock provider 不生成真实 Agent 回复：hello runtime echo"
-    )));
+    (server, agent_id, events)
 }
 
 #[test]
-fn runtime_agent_chat_echo_env_accepts_chat_without_llm_runner_config() {
-    let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    clear_runtime_provider_env();
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::set_var(RUNTIME_AGENT_CHAT_ECHO_ENV, "1");
-    }
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_MODEL);
-    }
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_BASE_URL);
-    }
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_API_KEY);
-    }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    seed_agent_chat_oc(&mut server, agent_id.as_str());
-    let (public_key, private_key) = test_signer(33);
-    let request = signed_agent_chat_request(
-        crate::viewer::AgentChatRequest {
-            agent_id: agent_id.clone(),
-            player_id: Some("player-a".to_string()),
-            public_key: None,
-            auth: None,
-            message: "hello runtime echo without llm config".to_string(),
-            intent_tick: Some(11),
-            intent_seq: Some(33),
-            world_id: None,
-            reorg_epoch: None,
-            authority_scope: None,
-            replaces_intent_id: None,
-            canonical_authority: None,
-        },
-        33,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    let register_ack = register_runtime_session(
-        &mut server,
-        "player-a",
-        Some(agent_id.as_str()),
-        32,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    assert_eq!(
-        register_ack.status,
-        AuthoritativeRecoveryStatus::SessionRegistered
-    );
-
-    let ack = server.handle_agent_chat(request).expect("chat accepted");
-    assert_eq!(ack.agent_id, agent_id);
-
-    let events: Vec<_> = server.pending_virtual_events.drain(..).collect();
-    assert!(events.iter().any(|event| matches!(
-        &event.kind,
-        oasis7_simulator::WorldEventKind::AgentSpoke { agent_id: event_agent_id, message, .. }
-            if event_agent_id == &agent_id && message == "[local-mock-receipt] 已收到消息；当前本地 mock provider 不生成真实 Agent 回复：hello runtime echo without llm config"
-    )));
-}
-
-#[test]
-fn runtime_agent_chat_echo_removed_old_brand_env_is_ignored() {
-    let _guard = lock_test_llm_env();
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::set_var(
-            removed_old_brand_runtime_live_env("RUNTIME_AGENT_CHAT_ECHO"),
-            "1",
+fn runtime_agent_chat_echo_env_handles_configured_unconfigured_and_removed_brand_modes() {
+    let has_echo_event = |events: &[WorldEvent], agent_id: &str, msg: &str| {
+        let expected = format!(
+            "[local-mock-receipt] 已收到消息；当前本地 mock provider 不生成真实 Agent 回复：{msg}"
         );
+        events.iter().any(|event| {
+            matches!(
+                &event.kind,
+                oasis7_simulator::WorldEventKind::AgentSpoke {
+                    agent_id: event_agent_id,
+                    message,
+                    ..
+                } if event_agent_id == agent_id && message == &expected
+            )
+        })
+    };
+
+    // 1. Canonical RUNTIME_AGENT_CHAT_ECHO_ENV with LLM env records feedback + virtual echo event.
+    {
+        let _guard = lock_test_llm_env();
+        // SAFETY: Controlled process-env mutation under ProcessEnvGuard.
+        unsafe {
+            oasis7_hosted_access::process_env::set_var(RUNTIME_AGENT_CHAT_ECHO_ENV, "1");
+        }
+        let (server, agent_id, events) = submit_signed_echo_chat(31, 9, "hello runtime echo");
+        let feedback = server
+            .scoped_feedback_for_player(Some("player-a"))
+            .expect("agent-chat feedback recorded");
+        assert_eq!(feedback.action, "agent_chat");
+        assert_eq!(feedback.stage, "accepted");
+        assert_eq!(feedback.target_agent_id.as_deref(), Some(agent_id.as_str()));
+        assert!(
+            feedback
+                .intent_summary
+                .as_deref()
+                .is_some_and(|summary| summary.contains(agent_id.as_str()))
+        );
+        assert!(has_echo_event(
+            &events,
+            agent_id.as_str(),
+            "hello runtime echo"
+        ));
     }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    seed_agent_chat_oc(&mut server, agent_id.as_str());
-    let (public_key, private_key) = test_signer(32);
-    let request = signed_agent_chat_request(
-        crate::viewer::AgentChatRequest {
-            agent_id: agent_id.clone(),
-            player_id: Some("player-a".to_string()),
-            public_key: None,
-            auth: None,
-            message: "hello removed old brand runtime echo".to_string(),
-            intent_tick: Some(10),
-            intent_seq: Some(32),
-            world_id: None,
-            reorg_epoch: None,
-            authority_scope: None,
-            replaces_intent_id: None,
-            canonical_authority: None,
-        },
-        32,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    let register_ack = register_runtime_session(
-        &mut server,
-        "player-a",
-        Some(agent_id.as_str()),
-        31,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    assert_eq!(
-        register_ack.status,
-        AuthoritativeRecoveryStatus::SessionRegistered
-    );
 
-    let ack = server.handle_agent_chat(request).expect("chat accepted");
-    assert_eq!(ack.agent_id, agent_id);
+    // 2. Canonical RUNTIME_AGENT_CHAT_ECHO_ENV without LLM runner config still emits mock receipt.
+    {
+        let _guard = runtime_provider_env_lock().lock().expect("env lock");
+        clear_runtime_provider_env();
+        // SAFETY: Controlled process-env mutation under runtime_provider_env_lock.
+        unsafe {
+            oasis7_hosted_access::process_env::set_var(RUNTIME_AGENT_CHAT_ECHO_ENV, "1");
+            oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_MODEL);
+            oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_BASE_URL);
+            oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_API_KEY);
+        }
+        let (_, agent_id, events) =
+            submit_signed_echo_chat(33, 11, "hello runtime echo without llm config");
+        assert!(has_echo_event(
+            &events,
+            agent_id.as_str(),
+            "hello runtime echo without llm config"
+        ));
+    }
 
-    let events: Vec<_> = server.pending_virtual_events.drain(..).collect();
-    assert!(!events.iter().any(|event| matches!(
-        &event.kind,
-        oasis7_simulator::WorldEventKind::AgentSpoke { agent_id: event_agent_id, message, .. }
-            if event_agent_id == &agent_id && message == "[local-mock-receipt] 已收到消息；当前本地 mock provider 不生成真实 Agent 回复：hello removed old brand runtime echo"
-    )));
+    // 3. Removed legacy brand env variable is ignored.
+    {
+        let _guard = lock_test_llm_env();
+        // SAFETY: Controlled process-env mutation under ProcessEnvGuard.
+        unsafe {
+            oasis7_hosted_access::process_env::set_var(
+                removed_old_brand_runtime_live_env("RUNTIME_AGENT_CHAT_ECHO"),
+                "1",
+            );
+        }
+        let (_, agent_id, events) =
+            submit_signed_echo_chat(32, 10, "hello removed old brand runtime echo");
+        assert!(!has_echo_event(
+            &events,
+            agent_id.as_str(),
+            "hello removed old brand runtime echo"
+        ));
+    }
 }
 
 #[test]

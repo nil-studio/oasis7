@@ -13,7 +13,7 @@ use crate::{
 };
 use oasis7_formal_protocol::{
     controlled_authority::formal::bounded_context::FormalBoundedWorkV1,
-    incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1, ExecutionParent},
+    incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1, ExecutionParent, RootSetV1},
     incremental_state::{StateNamespaceV1, StateScanBudget},
     incremental_value::{ValueReadContext, ValueTreeError},
 };
@@ -37,6 +37,7 @@ use oasis7_world_state::control_page_cbor::ControlPageError;
 use serde_json::json;
 use std::cell::Cell;
 
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 #[derive(Clone, Copy)]
 enum Case {
     Valid,
@@ -122,41 +123,150 @@ fn native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics() {
     // The ProofLedger binding is outside these Current graphs. Keep one
     // faithfully built and qualified graph per distinct pair of raw fields.
     run_graph(
+        &[Case::Valid, Case::ExplicitNull],
+        Some(Case::ExplicitNull),
+        false,
+    );
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn native_persisted_authority_rejects_stale_cancelled_foreign_and_wrong_parent_bindings() {
+    run_graph(
         &[
-            Case::Valid,
-            Case::ExplicitNull,
             Case::Stale,
             Case::Cancelled,
             Case::ForeignPool,
             Case::WrongSignedParent,
         ],
         Some(Case::ExplicitNull),
+        false,
     );
 }
 
+fn with_shared_valid_wake_genesis<R>(
+    f: impl FnOnce(&MemoryBudget, &Pages, &World, &RootSetV1) -> R,
+) -> R {
+    static SHARED: std::sync::OnceLock<std::sync::Mutex<(MemoryBudget, Pages, World, RootSetV1)>> =
+        std::sync::OnceLock::new();
+    let guard = SHARED
+        .get_or_init(|| {
+            let graph = world(Case::Valid);
+            let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+            let shared_pages = pages(&memory);
+            let roots = genesis(&graph.cognition, &shared_pages);
+            std::sync::Mutex::new((memory, shared_pages, graph, roots))
+        })
+        .lock()
+        .expect("lock shared valid persisted-wake genesis");
+    f(&guard.0, &guard.1, &guard.2, &guard.3)
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn native_persisted_authority_validates_whole_proof_ledger_bindings() {
+    with_shared_valid_wake_genesis(|memory, pages, graph, genesis_roots| {
+        let (parent, _) = signed_binding_for_state(
+            memory,
+            genesis_roots.state.clone(),
+            CognitionEnvelopeRefV1::new(&graph.cognition).unwrap(),
+        );
+        let roots = &parent.roots;
+        let family = qualify_cognition_current_state_v1(
+            roots,
+            &mut WorldFieldReadContextV1 {
+                root: &roots.state[0],
+                state: pages,
+                values: ValueReadContext {
+                    source: pages,
+                    memory,
+                    class: MemoryClass::Ordinary,
+                    io: &mut quota(),
+                },
+                key_work: &mut keys(),
+                semantic_bytes: 4096,
+                record_bytes: 128 << 10,
+                take_state_error: || None,
+                cancelled: || false,
+            },
+            &mut StateScanBudget {
+                nodes_remaining: 100_000,
+                read_bytes_remaining: 64 << 20,
+                leaves_remaining: 1000,
+            },
+            &mut read_work(),
+            &mut 1000,
+        )
+        .unwrap();
+        run_whole_proof_ledger_cases(graph, &parent, &family, pages, Case::Valid);
+    });
+}
+
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn native_persisted_authority_duplicate_and_malformed_binding_diagnostics() {
     run_graph(
         &[Case::Duplicate, Case::MalformedBinding],
         Some(Case::MalformedBinding),
+        false,
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn native_persisted_authority_positional_scheduler_original() {
-    run_graph(&[Case::Positional], None);
+    run_graph(&[Case::Positional], None, false);
 }
 
 #[test]
 fn native_persisted_authority_in_flight_only_original() {
-    run_graph(&[Case::InFlightOnly], None);
+    run_graph(&[Case::InFlightOnly], None, true);
 }
 
-fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
+fn run_graph(cases: &[Case], alternate_binding: Option<Case>, include_whole_ledger: bool) {
+    if !matches!(
+        cases[0],
+        Case::Duplicate | Case::MalformedBinding | Case::Positional | Case::InFlightOnly
+    ) {
+        with_shared_valid_wake_genesis(|memory, pages, valid_graph, roots| {
+            let mut graph = valid_graph.clone();
+            set_binding(&mut graph, cases[0]);
+            run_graph_with_state(
+                &graph,
+                memory,
+                pages,
+                roots.state.clone(),
+                cases,
+                alternate_binding,
+                include_whole_ledger,
+            );
+        });
+        return;
+    }
     let graph = world(cases[0]);
     let memory = MemoryBudget::new(128 << 20, 0).unwrap();
     let pages = pages(&memory);
     let state = genesis(&graph.cognition, &pages).state;
+    run_graph_with_state(
+        &graph,
+        &memory,
+        &pages,
+        state,
+        cases,
+        alternate_binding,
+        include_whole_ledger,
+    );
+}
+
+fn run_graph_with_state(
+    graph: &World,
+    memory: &MemoryBudget,
+    pages: &Pages,
+    state: [oasis7_formal_protocol::incremental_state::StateRootV1; 6],
+    cases: &[Case],
+    alternate_binding: Option<Case>,
+    include_whole_ledger: bool,
+) {
     let sign = |world: &World, pool: &MemoryBudget| {
         signed_binding_for_state(
             pool,
@@ -164,11 +274,11 @@ fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
             CognitionEnvelopeRefV1::new(&world.cognition).unwrap(),
         )
     };
-    let (parent, binding) = sign(&graph, &memory);
+    let (parent, binding) = sign(graph, memory);
     let alternate = alternate_binding.map(|case| {
         let mut sibling = graph.clone();
         set_binding(&mut sibling, case);
-        let (sibling_parent, sibling_binding) = sign(&sibling, &memory);
+        let (sibling_parent, sibling_binding) = sign(&sibling, memory);
         assert_eq!(sibling_parent.roots, parent.roots);
         assert_ne!(sibling_parent.commit, parent.commit);
         (sibling, sibling_parent, sibling_binding)
@@ -188,10 +298,10 @@ fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
         roots,
         &mut WorldFieldReadContextV1 {
             root: &roots.state[0],
-            state: &pages,
+            state: pages,
             values: ValueReadContext {
-                source: &pages,
-                memory: &memory,
+                source: pages,
+                memory,
                 class: MemoryClass::Ordinary,
                 io: &mut quota(),
             },
@@ -235,8 +345,8 @@ fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
         let mut tx = ExecutionTransaction::begin(
             parent.clone(),
             [70 + case as u8; 32],
-            &pages,
-            &memory,
+            pages,
+            memory,
             limits(),
         )
         .unwrap();
@@ -252,8 +362,8 @@ fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
             &mut WorldFieldOverlayContextV1 {
                 transaction: &mut tx,
                 values: ValueReadContext {
-                    source: &pages,
-                    memory: &memory,
+                    source: pages,
+                    memory,
                     class: MemoryClass::Ordinary,
                     io: &mut io,
                 },
@@ -271,7 +381,7 @@ fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
         let mut control_io = quota();
         let original = {
             let mut ctx =
-                ControlPageContext::new(&memory, &mut control_io, work(), 4096, || false).unwrap();
+                ControlPageContext::new(memory, &mut control_io, work(), 4096, || false).unwrap();
             read_typed_originals(&raw, &mut ctx).unwrap().unwrap()
         };
         if matches!(case, Case::Stale) {
@@ -283,7 +393,7 @@ fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
         }
         let guard = tx.guard();
         let polls = Cell::new(0);
-        let mut ctx = ControlPageContext::new(&memory, &mut control_io, work(), 4096, || {
+        let mut ctx = ControlPageContext::new(memory, &mut control_io, work(), 4096, || {
             polls.set(polls.get() + 1);
             matches!(case, Case::Cancelled) && polls.get() > 12
         })
@@ -296,12 +406,7 @@ fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
                 assert!(expected.is_none());
                 ready.validate_current(&tx, &live).unwrap();
                 assert!(std::ptr::eq(ready.runtime_binding, binding));
-                assert!(
-                    binding
-                        .binding_for_parent(&live, &memory)
-                        .unwrap()
-                        .is_none()
-                );
+                assert!(binding.binding_for_parent(&live, memory).unwrap().is_none());
                 let order = ready
                     .original
                     .scheduler()
@@ -372,8 +477,8 @@ fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
             ));
         }
     }
-    if matches!(cases[0], Case::Valid | Case::InFlightOnly) {
-        run_whole_proof_ledger_cases(&graph, &parent, &family, &pages, cases[0]);
+    if include_whole_ledger {
+        run_whole_proof_ledger_cases(graph, &parent, &family, pages, cases[0]);
     }
 }
 

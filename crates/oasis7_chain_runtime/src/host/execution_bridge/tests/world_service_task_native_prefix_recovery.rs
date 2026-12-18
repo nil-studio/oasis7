@@ -1,8 +1,9 @@
 //! A received prefix may remain unknown until the real worker publishes it.
 use super::*;
 use oasis7_agent_harness::{
-    ModelProvider, ModelProviderError, ModelProviderRequest, ModelProviderResponse,
-    NativeTaskRunConfig, NativeTaskRunner, NativeTaskStopReason, SdkNativeTaskHost,
+    ModelProvider, ModelProviderError, ModelProviderRequest, ModelProviderResponse, NativeTaskHost,
+    NativeTaskPreparation, NativeTaskRecovery, NativeTaskRunConfig, NativeTaskRunner,
+    NativeTaskStopReason, SdkNativeTaskHost,
 };
 use oasis7_game_client::{
     device_client::{Client, OperationDisposition},
@@ -174,6 +175,13 @@ fn native_prefix_pending_stops_without_resubmit_then_recovers_exact_committed_or
             ..NativeTaskRunConfig::default()
         };
         let operation = config.operation_id(0);
+        assert_eq!(host.initialize_run(&config).unwrap(), 0);
+        // A vacant operation may infer from a lock-free snapshot. Establish
+        // the unresolved SDK write first, with the real commit gate held.
+        assert!(matches!(
+            host.prepare_observed(&operation).unwrap(),
+            NativeTaskPreparation::Blocked(NativeTaskRecovery::Pending)
+        ));
         let first = NativeTaskRunner::new(host.clone(), Box::new(NoInference), config.clone())
             .unwrap()
             .run();

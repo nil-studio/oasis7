@@ -449,10 +449,23 @@ mod intent_session_recheck {
             &MemoryBudget,
         ),
     ) {
+        with_parent_height(world, 0, cancelled, run)
+    }
+
+    fn with_parent_height<'cancel, C: FnMut() -> bool + 'cancel>(
+        world: &World,
+        height: u64,
+        cancelled: C,
+        run: impl FnOnce(
+            &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+            &MemoryBudget,
+        ),
+    ) {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let pages = pages(&memory);
         let mut roots =
             RootSetV1::empty(world.chain_resource_manifest.world_id.clone(), [9; 32]).unwrap();
+        roots.height = height;
         roots.simulation_tick = world.state.time;
         let owner = bootstrap_with_roots(world.clone(), &pages, &roots);
         let mut io = quota();
@@ -473,10 +486,28 @@ mod intent_session_recheck {
         );
     }
 
-    fn with_writer(
+    pub(super) fn with_writer(
         world: &World,
         accepted_parent_original: Option<&[u8]>,
         run: impl FnOnce(&QualifiedIntentAppend<'_>),
+    ) {
+        with_append(
+            world,
+            accepted_parent_original.map(|bytes| (bytes, *blake3::hash(bytes).as_bytes())),
+            |writer, lock| {
+                let append = writer
+                    .qualify_intent_append(WalFence::Local(lock), |_, _| Ok(()))
+                    .unwrap();
+                run(&append);
+                0
+            },
+        )
+    }
+
+    pub(super) fn with_append(
+        world: &World,
+        accepted_parent_original: Option<(&[u8], [u8; 32])>,
+        run: impl FnOnce(&mut AnchoredWriter, &LocalFlockSequencer) -> u64,
     ) {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let directory = std::env::temp_dir().join(format!(
@@ -493,7 +524,7 @@ mod intent_session_recheck {
             AnchoredWriter::create_genesis(&directory.join("wal"), scope, [2; 32], fence())
                 .unwrap();
         let tick = u64::from(accepted_parent_original.is_some());
-        if let Some(original) = accepted_parent_original {
+        if let Some((original, ledger)) = accepted_parent_original {
             // This physical fixture supplies the real writer's tick, not
             // semantic provenance for the separately prepared native owner.
             writer
@@ -503,19 +534,14 @@ mod intent_session_recheck {
                         tick: 1,
                         payload: original.to_vec(),
                     },
-                    *blake3::hash(original).as_bytes(),
+                    ledger,
                     fence(),
                 )
                 .unwrap();
         }
-        {
-            let append = writer
-                .qualify_intent_append(fence(), |_, _| Ok(()))
-                .unwrap();
-            assert_eq!(append.tip().tick(), tick);
-            run(&append);
-        }
         assert_eq!(writer.last_tick(), tick);
+        let added = run(&mut writer, &lock);
+        assert_eq!(writer.last_tick(), tick + added);
         drop(writer);
         drop(lock);
         std::fs::remove_dir_all(directory).unwrap();
@@ -714,4 +740,306 @@ mod intent_session_recheck {
             );
         });
     }
+
+    fn batch_wire(
+        world: &World,
+        wrong_player: bool,
+        cert: &SessionDelegationCert,
+        seq: u64,
+        expiry: u64,
+        missing: bool,
+    ) -> Vec<u8> {
+        use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
+        let mut env = IntentEnvelope::decode(&signed_intent(cert, 90)).unwrap();
+        let member = world
+            .capability_revocation_state
+            .participants
+            .bindings
+            .values()
+            .next()
+            .unwrap();
+        if expiry > 0 {
+            env.action.target_agent_id = member.agent_id.clone();
+            env.action.player_id = member.owner_binding.clone();
+            if wrong_player {
+                env.action.player_id.push('x');
+            }
+        }
+        env.client_seq = seq;
+        env.max_tick_expiry = expiry;
+        if missing {
+            env.blob_refs
+                .push(BlobRef {
+                    cid: [11; 32],
+                    byte_len: 9,
+                    kind: BlobKind::Blueprint,
+                })
+                .unwrap();
+        }
+        env.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
+        env.encode().unwrap()
+    }
+
+    #[test]
+    fn batch_authenticates_expired_and_live_originals_after_the_same_registration() {
+        use oasis7_cas::{LocalCasStore, verified_retention::VerifiedAssetScope};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let world = base();
+        let cert = certificate(&world, 72, 0);
+        let register = cert.encode();
+        let revoked = revoke(&cert);
+        let first = batch_wire(&world, false, &cert, 1, 0, true);
+        with_writer(&world, None, |writer| {
+            for case in [
+                "live",
+                "expired",
+                "gap",
+                "repeat",
+                "signature",
+                "missing",
+                "revoked",
+                "wrong scope",
+                "wrong player",
+                "low memory",
+                "limit",
+                "trailing",
+            ] {
+                let dir = std::env::temp_dir().join(format!(
+                    "o7-batch-admission-{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::Relaxed)
+                ));
+                with_unchanged_live_owner(
+                    &world,
+                    || false,
+                    |frame, memory| {
+                        let mut id = cert.world_id;
+                        if case == "wrong scope" {
+                            id[0] ^= 1;
+                        }
+                        let scope =
+                            VerifiedAssetScope::create_new(LocalCasStore::new(&dir), memory, id)
+                                .unwrap();
+                        if case == "expired" {
+                            scope.require_recovery();
+                        }
+                        let seq = match case {
+                            "gap" => 3,
+                            "repeat" => 1,
+                            _ => 2,
+                        };
+                        let mut second = batch_wire(
+                            &world,
+                            case == "wrong player",
+                            &cert,
+                            seq,
+                            u64::from(case != "expired"),
+                            case == "missing" || case == "expired",
+                        );
+                        if case == "signature" {
+                            *second.last_mut().unwrap() ^= 1;
+                        }
+                        if case == "trailing" {
+                            second.push(0);
+                        }
+                        let auth = [
+                            SessionAuthorityOriginal::Register(&register),
+                            SessionAuthorityOriginal::Revoke(&revoked),
+                        ];
+                        let auth = &auth[..1 + usize::from(case == "revoked")];
+                        let mut wires = vec![first.as_slice(), second.as_slice()];
+                        if case == "limit" {
+                            wires.resize(128, &second);
+                        }
+                        let result = frame.admit_stage_s1_batch(
+                            writer,
+                            auth,
+                            &wires,
+                            &scope,
+                            if case == "low memory" { 16384 } else { LIMIT },
+                        );
+                        if matches!(case, "live" | "expired") {
+                            let batch = result.unwrap();
+                            assert!(
+                                matches!(batch.source,super::BatchSource::Live{parent,..} if parent == *writer.tip())
+                            );
+                            assert_eq!(batch.ordered.len(), 2);
+                            for (index, row) in batch.ordered.iter().enumerate() {
+                                assert_eq!(row.ordinal as usize, index + 1);
+                                assert_eq!(row.envelope.client_seq, index as u64 + 1);
+                                assert_eq!(row.intent.signed_bytes, wires[index]);
+                                assert_eq!(row.starting_spend, 0);
+                            }
+                            assert_eq!(
+                                batch.lease.as_ref().map(|l| l.references()),
+                                (case == "live").then_some(&BlobRefList::default())
+                            );
+                            frame.record_stage_s1_build(&batch, None, LIMIT).unwrap();
+                            if case == "expired" {
+                                frame.record_stage_s1_build(&batch, None, LIMIT).unwrap();
+                                let ops = frame.stage_s1_business_operations(&batch).unwrap();
+                                assert_eq!(ops.len(), 2);
+                                assert!(ops.iter().all(|op| op.spend == 0
+                                    && op.event_start == 1
+                                    && op.event_end == 1));
+                                assert_eq!(ops[1].ordinal, 2);
+                                let joined = frame.stage_s1_batch_operations(&batch).unwrap();
+                                assert_eq!(joined.len(), 3);
+                                assert_eq!(joined[0].ordinal, 0);
+                                assert_eq!((joined[0].event_start, joined[0].event_end), (0, 1));
+                                assert!(matches!(joined[0].kind, StageS1OriginalKind::Register));
+                                assert_eq!(joined[1].original, wires[0]);
+                                assert_eq!(joined[2].original, wires[1]);
+                            }
+                            drop(batch);
+                            assert!(
+                                frame
+                                    .admit_stage_s1_batch(writer, &[], &wires, &scope, LIMIT)
+                                    .is_err()
+                            );
+                        } else {
+                            assert!(result.is_err(), "{case}");
+                        }
+                        assert_aborted(frame);
+                    },
+                );
+                std::fs::remove_dir_all(dir).unwrap();
+            }
+        });
+    }
+
+    #[test]
+    fn native_business_uses_exact_start_receipt_and_stages_only_the_actual_quota() {
+        use super::super::super::rule_frame::TickRulePrefix;
+        use crate::world::capability_authorization_command_stage::RawCommandWorker;
+        use crate::world::stage_s1_paid_gameplay::{
+            factory_action,
+            tests::{funded_smelter, verified},
+        };
+        use oasis7_cas::{LocalCasStore, verified_retention::VerifiedAssetScope};
+        use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+        use std::{path::Path, sync::atomic::AtomicBool};
+        let (mut world, original) = funded_smelter();
+        let wire = original.encode().unwrap();
+        let intent = verified(&world, &original, &wire);
+        let expected = Box::new(world.clone())
+            .prepare_stage_s1_paid_gameplay(
+                &intent,
+                &original.action.player_id,
+                factory_action(&original).unwrap(),
+                2,
+            )
+            .unwrap();
+        let register = world
+            .capability_revocation_state
+            .session_delegations
+            .row(original.actor_id)
+            .unwrap()
+            .certificate_bytes
+            .clone();
+        let id = world.submit_action(factory_action(&original).unwrap());
+        let directory =
+            std::env::temp_dir().join(format!("o7-batch-actual-debit-{}", std::process::id()));
+        with_writer(&world, Some(&register), |writer| {
+            with_parent_height(
+                &world,
+                1,
+                || false,
+                |frame, memory| {
+                    let scope = VerifiedAssetScope::create_new(
+                        LocalCasStore::new(&directory),
+                        memory,
+                        original.world_id,
+                    )
+                    .unwrap();
+                    let batch = frame
+                        .admit_stage_s1_batch(writer, &[], &[&wire], &scope, LIMIT)
+                        .unwrap();
+                    let front = frame.next_governance_front(LIMIT, LIMIT).unwrap().unwrap();
+                    assert_eq!(front.original.id, id);
+                    let cancelled = AtomicBool::new(false);
+                    let mut worker = RawCommandWorker {
+                        executable: WorkerExecutableV1::FixturePath(Path::new(
+                            "no-build-rule-module",
+                        )),
+                        limits: WorkerLimitsV1 {
+                            address_space_bytes: LIMIT as u64,
+                            max_request_bytes: LIMIT as u64,
+                            max_output_bytes: LIMIT as u64,
+                            wall_time_ms: 1000,
+                        },
+                        cancelled: &cancelled,
+                        maximum_owned: LIMIT,
+                    };
+                    let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+                    let settled = frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &world.state.resources,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            LIMIT,
+                        )
+                        .unwrap_or_else(|_| panic!("build rule"));
+                    let (result, _) = frame
+                        .publish_factory_build(&front, settled, LIMIT)
+                        .unwrap()
+                        .unwrap();
+                    frame
+                        .record_stage_s1_build(&batch, Some((id, &result)), LIMIT)
+                        .unwrap();
+                    let ops = frame.stage_s1_business_operations(&batch).unwrap();
+                    assert_eq!(ops.len(), 1);
+                    let op = &ops[0];
+                    assert_eq!(op.spend, expected.spend());
+                    assert_eq!(op.original, wire);
+                    assert_eq!(op.event_start, 0);
+                    assert_eq!(op.event_end, result.index + 1);
+                    let StageS1OriginalReceipt::Intent(actual) = &op.receipt else {
+                        panic!("intent receipt")
+                    };
+                    assert_eq!(actual, expected.receipt());
+                    assert_eq!(
+                        frame
+                            .with_stage_s1_session_authority(2, original.actor_id, |r| Ok(r
+                                .unwrap()
+                                .cumulative_quota_spend))
+                            .unwrap(),
+                        expected.spend()
+                    );
+                    assert!(
+                        frame
+                            .prepare_stage_s1_session_write(2, LIMIT)
+                            .unwrap()
+                            .is_some()
+                    );
+                    assert_eq!(
+                        frame
+                            .prepare_stage_s1_authorization_root(2, LIMIT)
+                            .unwrap()
+                            .as_str(),
+                        expected.world().capability_authorization_root()
+                    );
+                    assert!(
+                        frame
+                            .record_stage_s1_build(&batch, Some((id, &result)), LIMIT)
+                            .is_err()
+                    );
+                    assert_aborted(frame);
+                },
+            );
+        });
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }
+
+#[cfg(unix)]
+#[path = "paged_tick_stage_s1_queue_tests.rs"]
+mod queue_tests;
+
+#[cfg(unix)]
+#[path = "paged_tick_stage_s1_authority_batch_tests.rs"]
+mod authority_batch_tests;

@@ -130,6 +130,7 @@ impl<R> PagedActionWorld<R> {
             let registry = ctx
                 .prepare_stage_s1_session_install(
                     SessionAuthorityPrefix {
+                        spends: &[],
                         registry: &base.capability_revocation_state.session_delegations,
                         earlier: &steps,
                         world: wire,

@@ -29,13 +29,13 @@ It should not be assessed as:
 The main changes since the previous benchmark are that Oasis7 now has concrete external verifier lanes:
 
 - `WorldHeadProofV1` proof artifacts exist for committed world-head evidence.
-- `oasis7_world_head_proof_verify` can validate sampled proof artifacts outside the node process.
-- `WorldStateReceiptProofV1` now defines a bounded resource/query/receipt proof contract anchored to a verified `WorldHeadProofV1`, and `oasis7_world_head_proof_verify --state-receipt-proof` validates its head-proof hash, state/receipt root, leaf hash, ordered proof path, and claim boundary outside the node process.
+- `oasis7_head_proof_verify` can validate sampled proof artifacts outside the node process.
+- `WorldStateReceiptProofV1` now defines a bounded resource/query/receipt proof contract anchored to a verified `WorldHeadProofV1`, and `oasis7_head_proof_verify --state-receipt-proof` validates its head-proof hash, state/receipt root, leaf hash, ordered proof path, and claim boundary outside the node process.
 - `WorldFinalityProofV1` now defines a bounded validator-set finality, stake-threshold, committed-head binding, and fork/reorg/misbehavior evidence contract anchored to verified `WorldHeadProofV1` windows.
-- `oasis7_world_head_proof_verify --finality-proof` validates the bounded finality proof contract outside the node process.
+- `oasis7_head_proof_verify --finality-proof` validates the bounded finality proof contract outside the node process.
 - `network-tier-external-verifier-light-client-lite.sh` emits operator evidence and binds it to manifest/genesis/bootstrap/RPC/sample-window context.
 - `external_verifier_light_client_lite_ready` is validated by readiness tooling as an optional non-promotional lane.
-- `oasis7_world_head_proof_verify --proof-window` validates contiguous `WorldHeadProofV1` windows with trusted-anchor, height, prev-hash, world-id, observed-head, timestamp, and basic quorum fail-closed checks.
+- `oasis7_head_proof_verify --proof-window` validates contiguous `WorldHeadProofV1` windows with trusted-anchor, height, prev-hash, world-id, observed-head, timestamp, and basic quorum fail-closed checks.
 - `network-tier-light-client-continuity-window.sh` emits optional `light_client_continuity_window_ready` evidence and readiness tooling validates it as non-promotional `ignored_lanes` evidence.
 - `state_resource_receipt_proof_ready` is validated by readiness tooling as an optional non-promotional `ignored_lanes` evidence lane when present.
 - `validator_finality_proof_ready` is validated by readiness tooling as an optional non-promotional `ignored_lanes` evidence lane when present.
@@ -52,7 +52,7 @@ Residual risk remains explicit: the governed-bootstrap manifest still records `s
 | --- | --- | --- | --- |
 | World-state substrate framing | P2P is no longer treated as the whole milestone; current target is the chain-backed large-world state substrate. | GitHub Issue / GitHub Project, `testing-manual.md` S9A | `stronger_than_transport_only` |
 | Head proof artifact | `WorldHeadProofV1` binds committed head / execution context / optional checkpoint closure. | `crates/oasis7_proto`, chain proof template | `present` |
-| External verifier | Independent binary + operator wrappers validate sampled proof contract/hash/world/height/observed head, contiguous proof-window continuity, bounded state/resource/receipt proof contract evidence, and bounded validator-set finality/fork-misbehavior evidence. | `crates/oasis7_proto/src/bin/oasis7_world_head_proof_verify.rs`, `scripts/network-tier-external-verifier-light-client-lite.sh`, `scripts/network-tier-light-client-continuity-window.sh`, `scripts/network-tier-validator-finality-proof.sh` | `present_continuous_light_client_lite_plus_bounded_state_receipt_finality` |
+| External verifier | Independent binary + operator wrappers validate sampled proof contract/hash/world/height/observed head, contiguous proof-window continuity, bounded state/resource/receipt proof contract evidence, and bounded validator-set finality/fork-misbehavior evidence. | `crates/oasis7_protocol_tools/src/bin/oasis7_head_proof_verify.rs`, `scripts/network-tier-external-verifier-light-client-lite.sh`, `scripts/network-tier-light-client-continuity-window.sh`, `scripts/network-tier-validator-finality-proof.sh` | `present_continuous_light_client_lite_plus_bounded_state_receipt_finality` |
 | Readiness gate integration | Proof lanes are validated but optional and non-promotional. | `scripts/network-tier-public-testnet-readiness.sh`, readiness lane templates | `present_non_promotional` |
 | Formal public testnet | Current 11-lane TSV is complete and all-pass; readiness script allows controlled `ready_for_live_candidate` claims. | formal network-tier runbook/project, `doc/testing/evidence/public-testnet-current-required-lanes-2026-07-03.tsv` | `ready_for_live_candidate_controlled` |
 | Release train / live network closure | 11-lane live-candidate evidence is present, and the release-train drill wrapper now proves positive readiness plus fail-closed freshness/fork-like/readiness/promotion-gate negatives in a reproducible local gate smoke. Public launch, live rollback incident evidence, validator admission, and mainnet release train remain separately gated. | `scripts/public-testnet-release-train-drill.sh`, formal network-tier runbook/project, lane evidence history | `drill_behavior_present_live_launch_gap` |
@@ -128,7 +128,7 @@ Forbidden:
 <a id="recommended-execution-order"></a>
 ## 历史角色回报与执行建议来源
 
-当次角色回报与执行顺序见 [Task #1842 历史记录](https://github.com/eng-cc/oasis7/issues/1842#issuecomment-6162414656)。本文研究方法、固定窗口结论和 gap 矩阵继续保留；不将旧 all-pass 改写为当前 readiness。实际对外判断须重取同候选公开入口、runtime、hosted/API/Viewer 与 readiness evidence，optional proof lanes 不作为 promotion gates。
+当次角色回报与执行顺序见 [Task #1842 历史记录](https://github.com/nil-studio/oasis7/issues/1842#issuecomment-6162414656)。本文研究方法、固定窗口结论和 gap 矩阵继续保留；不将旧 all-pass 改写为当前 readiness。实际对外判断须重取同候选公开入口、runtime、hosted/API/Viewer 与 readiness evidence，optional proof lanes 不作为 promotion gates。
 
 ## External References
 

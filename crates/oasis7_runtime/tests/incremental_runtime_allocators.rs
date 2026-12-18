@@ -11,7 +11,6 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use oasis7_runtime::{BodyMutationContext, RuntimeAllocatorV1, RuntimeSequenceV1, World};
 use std::sync::atomic::AtomicBool;
-#[allow(dead_code)]
 #[path = "support/incremental_agent_event.rs"]
 mod support;
 use support::{Directory, logical, physical};

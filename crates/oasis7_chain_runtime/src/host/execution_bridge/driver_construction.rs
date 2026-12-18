@@ -1,8 +1,7 @@
 use super::{NodeRuntimeExecutionDriver, StorageProfileConfig};
 
 impl NodeRuntimeExecutionDriver {
-    // Only called in non-test host or test_tier_full builds (#6151).
-    #[allow(dead_code)]
+    #[cfg(any(not(test), feature = "test_tier_full"))]
     pub(crate) fn set_controlled_capture_enabled(&mut self, enabled: bool) -> Result<(), String> {
         if enabled && !cfg!(unix) {
             return Err("durable history capture is unsupported on this platform".into());
@@ -47,8 +46,7 @@ impl NodeRuntimeExecutionDriver {
 }
 
 impl NodeRuntimeExecutionDriver {
-    // Only called in non-test host or test_tier_full builds (#6151).
-    #[allow(dead_code)]
+    #[cfg(any(not(test), feature = "test_tier_full"))]
     pub(crate) fn new_with_participant_control(
         state_path: std::path::PathBuf,
         world_dir: std::path::PathBuf,

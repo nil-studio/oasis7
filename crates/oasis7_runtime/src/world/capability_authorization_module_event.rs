@@ -102,6 +102,12 @@ enum Domain {
     CollectData(u64),
     FactoryService(u64),
     FactoryBuild(u64),
+    RecipeValidation,
+    TransitCompletion,
+    EpochTail,
+    RecipeTail,
+    ContractTail,
+    RuleTail,
     FactoryBuilt,
     FactoryDepreciation,
     EconomicContract(u64),
@@ -114,6 +120,7 @@ enum Domain {
     ProfileGovernance(u64),
     Review(u64),
     Market(u64),
+    WorldRuleResult(u64),
     RecipeStart(u64),
     Production(u64),
     ClaimAcquisition(u64),
@@ -150,6 +157,7 @@ impl Domain {
             | Self::ProfileGovernance(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
+            | Self::WorldRuleResult(action_id)
             | Self::Production(action_id)
             | Self::RecipeStart(action_id)
             | Self::Restricted(action_id)
@@ -161,6 +169,12 @@ impl Domain {
             Self::Ordinary
             | Self::Charge
             | Self::OrganizationActivityClose
+            | Self::RecipeValidation
+            | Self::EpochTail
+            | Self::TransitCompletion
+            | Self::RecipeTail
+            | Self::ContractTail
+            | Self::RuleTail
             | Self::FactoryBuilt
             | Self::FactoryDepreciation
             | Self::SafeTerminal
@@ -240,6 +254,46 @@ impl Domain {
                 WorldEventBody::Domain(crate::DomainEvent::FactoryBuildStarted { job_id, .. })
                     if *job_id == id
             ),
+            Self::RecipeValidation => matches!(
+                body,
+                WorldEventBody::ProductValidationDeliveryCursorUpdated(_)
+                    | WorldEventBody::Domain(
+                        crate::DomainEvent::ProductValidationAttemptStarted { .. }
+                            | crate::DomainEvent::ProductValidationRecorded { .. }
+                            | crate::DomainEvent::ProductValidated { .. }
+                            | crate::DomainEvent::ActionRejected { .. }
+                    )
+            ),
+            Self::RecipeTail => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::FactoryProductionBlocked { .. }
+                        | crate::DomainEvent::RecipeCompleted { .. }
+                )
+            ),
+            Self::ContractTail => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::EconomicContractExpired { .. })
+            ),
+            Self::RuleTail => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::WorldRuleCommitted { action_id: 0, .. })
+            ),
+            Self::EpochTail => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::RestrictedStarterClaimGrantExpired { .. }
+                        | crate::DomainEvent::AgentClaimUpkeepSettled { .. }
+                        | crate::DomainEvent::AgentClaimEnteredGrace { .. }
+                        | crate::DomainEvent::AgentClaimIdleWarning { .. }
+                        | crate::DomainEvent::AgentClaimReleased { .. }
+                        | crate::DomainEvent::AgentClaimReclaimed { .. }
+                )
+            ),
+            Self::TransitCompletion => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::MaterialTransitCompleted { .. })
+            ),
             Self::FactoryBuilt => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::FactoryBuilt { .. })
@@ -265,6 +319,9 @@ impl Domain {
                     | crate::DomainEvent::FactoryProductionResumed { job_id: action_id, .. }
                 ) if *action_id == id
             ),
+            Self::WorldRuleResult(id) => {
+                matches!(body,WorldEventBody::Domain(crate::DomainEvent::WorldRuleCommitted{action_id,..}|crate::DomainEvent::ActionRejected{action_id,..}) if *action_id==id)
+            }
             Self::RecipeStart(id) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })

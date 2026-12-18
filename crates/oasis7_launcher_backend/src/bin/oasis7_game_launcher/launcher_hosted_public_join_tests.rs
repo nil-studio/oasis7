@@ -2,63 +2,24 @@ use std::path::Path;
 
 use super::{
     BUILTIN_LLM_DECISION_SOURCE, CliOptions, DEFAULT_INTERACTIVE_LLM_TIMEOUT_MS, DEFAULT_SCENARIO,
-    LLM_TIMEOUT_MS_ENV, build_oasis7_viewer_live_command, parse_options,
+    LLM_TIMEOUT_MS_ENV, build_viewer_profile_command, parse_options,
 };
 
 #[test]
-fn build_viewer_live_command_keeps_explicit_chain_status_bind_for_hosted_public_join() {
-    if !crate::hosted_test_env::with_issuer(None) {
-        return;
-    }
-    let options = parse_options(
-        [
-            "--deployment-mode",
-            "hosted_public_join",
-            "--chain-execution-world-dir",
-            "output/test-observer-root",
-            "--chain-status-bind",
-            "39.104.204.172:6631",
-            "--chain-link-policy",
-            "enforcing",
-        ]
-        .into_iter(),
-    )
-    .expect("hosted public join should parse");
-    assert!(!options.chain_enabled);
-    assert!(options.chain_status_bind_explicit);
-
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
-    let args: Vec<String> = command
-        .get_args()
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect();
-
-    assert!(args.contains(&"--deployment-mode".to_string()));
-    assert!(args.contains(&"hosted_public_join".to_string()));
-    assert!(args.contains(&"--chain-status-bind".to_string()));
-    assert!(args.contains(&"39.104.204.172:6631".to_string()));
-    assert!(args.contains(&"--chain-link-policy".to_string()));
-    assert!(args.contains(&"enforcing".to_string()));
-}
-
-#[test]
-fn build_viewer_live_command_omits_chain_status_bind_when_hosted_chain_is_disabled() {
+fn build_viewer_live_command_omits_node_arguments_for_hosted_public_join() {
     if !crate::hosted_test_env::with_issuer(None) {
         return;
     }
     let options = parse_options(["--deployment-mode", "hosted_public_join"].into_iter())
         .expect("hosted public join should parse");
-    assert!(!options.chain_enabled);
-    assert!(!options.chain_status_bind_explicit);
 
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
 
     assert!(!args.contains(&"--chain-status-bind".to_string()));
-    assert!(!args.contains(&"--chain-link-policy".to_string()));
 }
 
 #[test]
@@ -69,7 +30,7 @@ fn build_viewer_live_command_derives_trusted_registration_issuer_key() {
     let options = parse_options(["--deployment-mode", "hosted_public_join"].into_iter())
         .expect("hosted public join should parse");
 
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let private_key_env = command
         .get_envs()
         .find(|(name, _)| {
@@ -111,17 +72,14 @@ fn build_viewer_live_command_wires_llm_timeout_default_into_spawn_path() {
     }
     let mut options = CliOptions::default();
     options.agent_decision_source = BUILTIN_LLM_DECISION_SOURCE.to_string();
-    let command = build_oasis7_viewer_live_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
 
     assert!(args.contains(&"--llm".to_string()));
-    assert!(args.contains(&"--chain-status-bind".to_string()));
-    assert!(args.contains(&options.chain_status_bind));
-    assert!(args.contains(&"--chain-link-policy".to_string()));
-    assert!(args.contains(&options.chain_link_policy));
+    assert!(!args.iter().any(|arg| arg == "--chain-status-bind"));
     assert!(!args.iter().any(|arg| arg.is_empty()));
     assert!(!args.iter().any(|arg| arg == DEFAULT_SCENARIO));
     let timeout_env = command

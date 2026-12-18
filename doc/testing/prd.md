@@ -150,7 +150,7 @@ required/full、稳定 check context、changed-path 剪裁、launcher Web 构建
 
 ### L4 工具链合同（SC-12/13、AC-20/21）
 
-本节规定 L4 工具链的目标行为和验收范围。引入本合同的文档修复不表示旧 `run-playability-l4b-agent.sh` 的 build/session 编排、评分预填或 scaffold 输出已修复；这些实现与执行义务来自 [#4438](https://github.com/eng-cc/oasis7/issues/4438)，已由 [PR #4641](https://github.com/eng-cc/oasis7/pull/4641) 承接为现行文档合同；按[关闭决定](https://github.com/eng-cc/oasis7/issues/4438#issuecomment-6127544475)，原 Issue 已停止独立跟踪，关闭不表示驱动修复或行为验收完成。后续实现仍须逐项落实下列合同并保留对应执行证据，不恢复原 Issue 必须持续开放的安排。系统承接见 [testing design](design.md)，各项验证见[总手册 L4-C01..06](../../testing-manual.md#l4-toolchain-validation)。
+本节规定 L4 工具链的目标行为和验收范围。引入本合同的文档修复不表示旧 `run-playability-l4b-agent.sh` 的 build/session 编排、评分预填或 scaffold 输出已修复；这些实现与执行义务来自 [#4438](https://github.com/nil-studio/oasis7/issues/4438)，已由 [PR #4641](https://github.com/nil-studio/oasis7/pull/4641) 承接为现行文档合同；按[关闭决定](https://github.com/nil-studio/oasis7/issues/4438#issuecomment-6127544475)，原 Issue 已停止独立跟踪，关闭不表示驱动修复或行为验收完成。后续实现仍须逐项落实下列合同并保留对应执行证据，不恢复原 Issue 必须持续开放的安排。系统承接见 [testing design](design.md)，各项验证见[总手册 L4-C01..06](../../testing-manual.md#l4-toolchain-validation)。
 
 <a id="l4-build-driver"></a>
 #### L4 构建与驱动
@@ -275,7 +275,7 @@ The receiver includes the GWSC `MIG-01` specimen with structurally valid declare
   - AC-11: runtime shard 划分必须按关键路径持续重平衡；`oasis7 --lib --bins` 等中重量级套件不应长期挤占最重 shard。
   - AC-12: `doc/testing/**` 仍可读历史专题的首行标题必须统一使用 `oasis7` / `oasis7 Runtime` 品牌；旧品牌标题仅允许保留在正文历史上下文与证据原文中。
   - AC-13: `token-genesis-allocation-audit-checklist` 专题文档与执行模板落盘，保留 `TASK-TESTING-062` 为原始专题来源，明确创世参数审计项、阻断条件、证据字段与 verdict 口径。
-  - AC-14: `required-gate` 必须在命中 `crates/oasis7_client_launcher/**`、`crates/oasis7_launcher_ui/**`、`crates/oasis7_proto/**`、`crates/oasis7_wasm_abi/**` 或 `crates/oasis7/**` 的 launcher shared runtime 改动时按需执行 launcher Web `trunk build`，避免仅在 release `build-web-dist` 才暴露 wasm 编译错误。
+  - AC-14: 旧桌面/Web 启动器前端（`oasis7_client_launcher` / `oasis7_launcher_ui` 及原单体聚合包）的 Web `trunk build` 已随 `#7326/#7419` 下线退役为 `launcher_web` 兼容空桩（见 `scripts/ci-tests.sh` 与 `scripts/ci-required-scope.json`）；现行 `required-gate` 在命中 `crates/oasis7_launcher_backend/**`、`crates/oasis7_proto/**` 或 `crates/oasis7_wasm_abi/**` 等启动器共享边界改动时执行 `oasis7_launcher_backend` 的 `--no-default-features --all-targets --locked` 及 `oasis7_game_launcher` / `oasis7_web_launcher` 编译门禁，避免仅在发布打包阶段才暴露启动器编译与共享边界回归。
   - AC-14A: 仓库必须提供轻量 Web/UI automation smoke，允许 `qa_engineer` 在不启动完整 runtime 栈的前提下，用 fixture 页面复用真 `agent-browser` 验证 `viewer-software-safe-step-regression.sh` 的最小浏览器链路与 summary/state 产物契约；该 smoke 只用于 tooling 预检，不替代正式 S6 证据。
   - AC-14B: 仓库必须维护 Playwright 实跑测试系列入口，记录 `PWT-###` 用例矩阵、真实本地栈/真实 provider/真实 UI 输入的覆盖边界、mock 禁用规则、证据产物要求和新增用例规则；首个用例为 `PWT-001 Real Agent Chat`，后续玩家操作流程必须从该入口扩展。
   - [AC-14C：真实前端与可控时序浏览器回归](#browser-functional-regression)：在现有 JS-required、JS-browser 与真实闭环之间，明确受控依赖的浏览器功能证据和适用边界。

@@ -7,13 +7,13 @@
 
 <a id="ci-manual-section-2"></a>
 ### 应用主链（world + runtime + simulator + viewer 协议）
-- 历史聚合 crate：`crates/oasis7`（2026-02-18 基线已拆解为各独立分包，现行本地命令不再使用 `cargo test -p oasis7`）
+- 历史聚合 crate：`crates/oasis7`（2026-02-18 基线已拆解为各独立分包，现行本地命令统一按拆包或 `./scripts/ci-tests.sh required --group oasis7_required` 执行）
 - 主要测试分布：
   - 运行时：`crates/oasis7_runtime/src/tests/*.rs`；状态/快照纯值与稀疏投影归 `crates/oasis7_world_state`，服务 DTO/具体 codec/证明适配归 `crates/oasis7_world_projection`。required Rust 测试必须实际执行两个新包的 lib harness，Runtime 的恢复、rollback、retention 与 Service 的 public/owner/delegate/撤权回归继续保留。
   - 模拟器：`crates/oasis7_simulator`（原 `crates/oasis7/src/simulator/tests/*.rs` 历史基线已拆出）
   - LLM 行为：`crates/oasis7_runtime_host/src/agent_execution/llm_agent/tests_followups_actions.rs`（原 `crates/oasis7/src/simulator/llm_agent/tests_followups_actions.rs` 历史路径已迁出）
-  - Viewer live 服务：`crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs`（内置 `#[cfg(test)]`）
-  - 端到端集成：按实际拆包（`oasis7_runtime`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）由 `scripts/ci-tests.sh` / `plan-rust-required-scope.py` 选择执行（原 `crates/oasis7/tests/*.rs` 仅为历史基线说明）。
+  - Viewer live 服务：`crates/oasis7_chain_runtime/src/bin/oasis7_local_server/application.rs`（内置 `#[cfg(test)]`）
+  - 端到端集成：按实际拆包（`oasis7_runtime`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）由 `scripts/ci-tests.sh` 与原生规划器 `oasis7-ci plan`（`tools/oasis7-ci` / `third_party/oasis7-ci`）选择执行（原 `crates/oasis7/tests/*.rs` 仅为历史基线说明）。
 
 <a id="ci-manual-section-3"></a>
 ### Pixel World Bridge（Bevy + wasm）
@@ -77,18 +77,19 @@
 <a id="ci-manual-section-8"></a>
 ### 当前计划与执行命令
 
-workflow 将可信 BASE 的 planner、scope、结果汇总器和 Formal 库存放在同一 authority 目录。下面的变量代表这次已固定的输入；`CI_AUTHORITY` 不能指向候选自行修改的策略目录。
+workflow 从可信 BASE（`policy_sha`）提取 `third_party/oasis7-ci`、`ci/policy.toml`、`scripts/governance`、`scripts/ci-required-scope.json` 与 `scripts/ci-formal-process-suites.json` 至隔离 `CI_AUTHORITY` 目录（经 `scripts/governance/ci_launcher/oasis7_ci_launcher.py` 解析预置或离线引导的 `OASIS7_CI_BIN`，并由 `scripts/governance/ci_replay/live_shadow_plan.py` 组装绑定 `pr-fast`、`BASE_SHA`、`SOURCE_SHA`、`TESTED_SHA` 的 `PLAN_REQUEST_TOML`）；`CI_AUTHORITY` 不能指向候选自行修改的策略目录。
 
 ```bash
-python3 "$CI_AUTHORITY/plan-rust-required-scope.py" \
-  --profile pr-fast --base-ref "$BASE_SHA" --head-ref "$SOURCE_SHA" \
-  --test-ref "$TESTED_SHA" --policy-ref "$BASE_SHA" \
-  --formal-config "$CI_AUTHORITY/ci-formal-process-suites.json" --output "$PLAN_PATH"
+"$OASIS7_CI_BIN" plan \
+  --input "$PLAN_REQUEST_TOML" \
+  --output-selection "$PLAN_PATH"
 ./scripts/ci-tests.sh required --group oasis7_required --plan "$PLAN_PATH"
 ```
 
 
 可信 `fast_test_inventory_version=1` 启用时，native 构建与 strict Clippy 共同消费 `ordinary_fast_targets`。最低 case 必须存在且非 ignored，但目标内所有非 ignored 用例都执行；便携 WASM 范围保持。`required-args --phase native-commands` 输出实际命令列表。完整 profile 保留原库存，并以 `ordinary_full_fast_targets` 追加快速目标的精确无默认 feature 组合；不同 feature 的同名 harness 独立打包和执行。
+
+受信 `ci-required-scope.json` 中的 `independent_bin_runtime_callers` 规则覆盖从 Cargo 包之外直接调用运行时的脚本。该规则在 Rust 规划请求中携带受信的 ordinary native 和 WASM 包清单，由既有包能力配置保留 Host Docker 测试与夹具。仅改脚本和同时改 Rust 的情况都保留这份覆盖，无关路径仍按原定向规则选择。
 
 本地入口（增量物理 fixture 适用于 native Unix，canonical PR runner 为 Linux）：
 
@@ -135,15 +136,15 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
   - `cargo test -p oasis7_distfs --lib --bin oasis7_durability_endpoint -- --test-threads=1`
   - `npm --prefix crates/oasis7_viewer run test:feedback-contract`
   - `npm --prefix crates/oasis7_viewer run test:ui`
-  - 用途：显式本地诊断 baseline，不由普通 `pre-commit` 自动执行；不包含 `cargo test -p oasis7 --tests --features test_tier_required`，但包含 repo-owned Viewer Web contract + Solid 组件锚点回归。
+  - 用途：显式本地诊断 baseline，不由普通 `pre-commit` 自动执行；不包含 `oasis7_required_packages` 核心拆包测试组（`./scripts/ci-tests.sh required --group oasis7_required`），但包含 repo-owned Viewer Web contract + Solid 组件锚点回归。
   - 范围：该入口不调用 `rust_baseline`，因此不运行 Rust 文件体量检查或 fmt；需要这些检查时另行显式运行 `./scripts/ci-tests.sh required --group rust_baseline`（也会执行该组的其他检查）。
 - `required`：
   - `./scripts/doc-governance-check.sh`
   - `./scripts/check-script-executable-bits.sh`
   - `./scripts/check-rust-file-size.sh`
   - `cargo fmt --check`
-  - `cargo test -p oasis7 --tests --features test_tier_required`
-    - 这是该 package 的必要 feature 入口；hosted ordinary 实际按计划选择 package，并保留全部适用非 ignored 测试。runtime builtin wasm 扩展用例保留在 full，命中必要风险或分级迁移时仍在 PR 加测；标签本身不证明轻量。
+  - `./scripts/ci-tests.sh required --group oasis7_required`（对 `scripts/ci-required-scope.json` 中的 `oasis7_required_packages` 执行 `--tests --features test_tier_required`）
+    - 这是核心拆包集合的必要 feature 入口；hosted ordinary 实际按计划选择受影响 package，并保留全部适用非 ignored 测试。runtime builtin wasm 扩展用例保留在 full，命中必要风险或分级迁移时仍在 PR 加测；标签本身不证明轻量。
   - `cargo test -p oasis7_consensus --lib`
   - `cargo test -p oasis7_distfs --lib --bin oasis7_durability_endpoint -- --test-threads=1`
     - 具名 `tests/incremental_industry_jobs.rs` 迁入后，driver 追加默认 features 的 `cargo test -p oasis7_distfs --test incremental_industry_jobs -- --test-threads=1` 及该目标的严格 Clippy；同一可信计划的精确快速库存未选择行业目标时，两者都不追加，以保持既有快速路径覆盖。无精确库存、策略变化、full 或独立本地组仍执行；行业目标及 support 的直接或混合变化必须保留行业覆盖。行业选测不由 library Clippy 的转交 owner 决定，执行时仍归 DistFS，非法计划和 helper 失败必须传播。Formal 独立产物继续只构建 library。新目标必须先由可信 BASE 的 planner 证明真实执行根与完整模块门控。
@@ -151,7 +152,7 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
   - `npm --prefix crates/oasis7_viewer run test:ui`
   - `npm --prefix crates/oasis7_viewer run build:software-safe`
   - 变更 `oasis7_game_client` 时，`workspace_support` 运行独立包的全部 targets strict Clippy 和库测试，并沿 Cargo 依赖图保留主应用消费者。CLI 可用 `cargo run -p oasis7_game_client --bin oasis7_game_client -- --help` 单独验证。
-  - 变更 `oasis7_agent_api` 或 `oasis7_agent_harness` 时，planner 选择 `workspace_support` 内实际受影响的 package profiles：API wire-contract 集成测试、Harness 单元测试及对应 strict Clippy；Cargo 依赖图仍保留 `oasis7` 消费者组。Launcher 代码变更保留 native profile 与 `launcher_web`。支持包清单位于 `plan-rust-required-scope.py`；驱动以 `--support-plan-file` 读取 trusted selector 的完整 JSON 文件，旧 `--support-plan` JSON 参数继续兼容。文件路径一直传到解析器，不将完整 JSON 插入 shell 源码、环境或后续进程参数。
+  - 变更 `oasis7_agent_api` 或 `oasis7_agent_harness` 时，planner 选择 `workspace_support` 内实际受影响的 package profiles：API wire-contract 集成测试、Harness 单元测试及对应 strict Clippy；Cargo 依赖图仍保留 `oasis7` 消费者组。Launcher 代码变更保留 native profile 与 `launcher_web`。支持包清单位于 `scripts/ci-required-scope.json` 的 `package_capabilities`（由原生 `oasis7-ci` 规划器在 `tools/oasis7-ci/src/plan_projection.rs` 物化 `workspace_support_execution_contract`）；驱动以 `--support-plan-file` 读取 trusted selector 的完整 JSON 文件，旧 `--support-plan` JSON 参数继续兼容。文件路径一直传到解析器，不将完整 JSON 插入 shell 源码、环境或后续进程参数。
   - support profile 计划版本为 1；空、未知、重复 profile 或未知版本拒绝，保守 full scope 展开完整库存。旧 trusted planner 没有 profile 版本字段时仍执行完整支持包库存，不提前缩测；控制/manifest/lockfile/影响不确定及非包规则保守扩大，已确认的未登记路径明确失败。每个 profile 的命令成功后才输出完成标记，失败仍由 `required-gate` 聚合。直接本地 `required --group workspace_support` 不传计划时保留原完整入口。
   - planner 始终声明 `baseline`：这是 required-gate 的普适治理/契约入口，不等同于每个 Rust、Node、provider 或 P2P 套件都对所有路径执行。baseline 保留受影响文档、反向引用及必要全局不变量；`--full-corpus` 历史报告按需显式运行。规则、范围选择或解析器改变时运行全部适用治理回归，并核对完整适用文档集合。
   - 触达场景定义、场景 integration test 或场景 PRD 时，planner 追加 `scenario_regression`，运行窄命令：`env -u RUSTC_WRAPPER cargo test -p oasis7_simulator --test oasis7_init_demo --features test_tier_full oasis7_init_demo_runs_`；不追加 test-harness 参数，保证 `CI_VERBOSE=1` 的 Cargo verbosity 仍由 wrapper 正确处理。
@@ -160,15 +161,15 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
   - 调用 `run_full_required_superset`、`rust_baseline` 及 full 扩展，另加 `formal_process`；`full-standard` 保留普通与扩展部分。
   - 已补齐 `oasis7` / consensus / distfs / node / net 的组级 Clippy（net 默认启用 libp2p）、默认 snapshot 回归，以及依赖本轮实际构建的 `viewer-auth-browser-security-smoke.mjs`；workspace-support 的原检查保留。
   - hosted 完整覆盖由全部配置组、平台矩阵和 full 扩展共同提供，不能仅凭本地函数名或单个 `full` 命令通过推断跨平台完整结果。
-  - 历史基线命令曾写为 `cargo test -p oasis7 -p oasis7_chain_runtime --tests --features test_tier_full,wasmtime,viewer_live_integration`；主包拆解后现行全量执行不再直接指向 `cargo test -p oasis7`，而由 `./scripts/ci-tests.sh full` 按实际拆包库存（`oasis7_runtime`、`oasis7_world_state`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）调度执行（不改变既有 CI 路由）。
+  - 主包拆解后现行全量执行由 `./scripts/ci-tests.sh full` 按 `oasis7_required_packages` 实际拆包库存（`oasis7_runtime`、`oasis7_world_state`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）附加 `--tests --features test_tier_full,wasmtime,viewer_live_integration` 调度执行（不改变既有 CI 路由）。
   - `cargo test -p oasis7_node --lib`
   - `cargo test -p oasis7_net --lib`（默认启用 `libp2p` 和 `self_tests`）；vendor 和 WASM 检查保留各自入口。
   - `./scripts/llm-baseline-fixture-smoke.sh`
   - `run_workspace_support_full_feature_tests` 按实际 manifest 对适用 support 包执行 required/full/wasmtime/viewer 等完整 feature 并集和 `--all-targets`，与原 profile 共同保留首次 PR 之后的周期覆盖。
   - 构建真实生产 `oasis7_chain_runtime` / `oasis7_game_launcher`：Chain 所属包启用 `wasmtime`，Launcher 使用 `oasis7_launcher_backend` 的默认 features，两者均不含 test-tier feature。`scripts/hosted-local-mock-production-guard.py` 按所属包核对 Cargo artifact 清单中的 manifest、bin target、非 test harness 与各自的 feature 要求，再分别启动并核对 Hosted local-mock funding 参数被生产 guard 精确拒绝；不以其他启动错误代替拒绝结果。
-  - `cargo test -p oasis7 --features test_tier_required,wasmtime --lib --bins`：启用跨 crate 测试夹具，保持未启用 `test_tier_full` 时的严格 Wasmtime 默认预算。驱动按相同 features 构建 Viewer，并通过 `PRE2_VIEWER_BINARY` 传入 Cargo 返回的真实路径；不依赖预先存在的 executable。
+  - 对 `oasis7_required_packages` 执行 `--features test_tier_required,wasmtime --lib --bins`：启用跨 crate 测试夹具，保持未启用 `test_tier_full` 时的严格 Wasmtime 默认预算。驱动按相同 features 构建 Viewer，并通过 `PRE2_VIEWER_BINARY` 传入 Cargo 返回的真实路径；不依赖预先存在的 executable。
   - `run_full_required_superset` 显式调用当前 scoped-required capability；重叠 support shard 只保留一次。仍以实际命令为准，不能据函数名推断每个 required 子检查都覆盖。
-  - 独立 `full-support` tier 仍运行 `cargo test -p oasis7 --features wasmtime --lib --bins`；`full` 和 `full-standard` 使用上述 `test_tier_required,wasmtime` 命令及对应 Viewer artifact。
+  - 独立 `full-support` tier 仍对 `oasis7_required_packages` 运行 `--features wasmtime --lib --bins`；`full` 和 `full-standard` 使用上述 `test_tier_required,wasmtime` 参数及对应 Viewer artifact。
 
 `./scripts/ci-tests.sh` 不设默认 tier；省略参数会打印 usage 并失败，避免误把升级专用的 `full` 当成本地默认。
 
@@ -204,7 +205,7 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
 - fleet-health 的 Linux/Windows/macOS 原生分片执行 `env -u RUSTC_WRAPPER cargo test --locked -p oasis7_hosted_access`，覆盖永久 OS 锁、双 stale 回收者、崩溃释放与 nonce 原件并发消费；仅适用于受信本地文件系统，不证明网络共享盘或多机互斥。该包的修改选中 fleet-health。
 - fleet-health 的 macOS 分片执行 `TMPDIR=/private/tmp python3 scripts/ci-local-signer-tests.py --require-darwin`，native descriptor 必须真实成功且整个 suite 不得 skip。 Docker/Linux packaging 仍只跑 Python。macOS 还须在已准备固定 Rust 工具链后，由安装器构建器生成私有临时夹具，并真正执行唯一的 Rust installer boundary importer；零执行不算通过。测试目录与 local-file-signing runbook 选择 packaging/fleet；四个 Python 生产入口另选 workspace_support；未知生产模块继续 full。
 - CI 控制改动的 PR 仍由可信 base selector 选择全部适用组。候选 selector 的精确路由仅在合入后成为可信规则，required-gate 的组集合与失败判定保留。
-- 本地合同验证：`bash scripts/tests/plan-wasm-determinism-scope.test.sh`、`bash scripts/tests/ensure-wasm-bindgen-cli.test.sh`、`python3 scripts/tests/ci-local-signer-tests.test.py`、`python3 scripts/tests/plan-rust-required-scope.test.py`、`python3 scripts/tests/ci-required-result.test.py`、`python3 scripts/tests/ci-workflow.test.py`；前三项接入 workflow_governance。
+- 本地合同验证：`bash scripts/tests/plan-wasm-determinism-scope.test.sh`、`bash scripts/tests/ensure-wasm-bindgen-cli.test.sh`、`python3 scripts/tests/ci-local-signer-tests.test.py`、`cargo test --manifest-path tools/oasis7-ci/Cargo.toml --locked`、`python3 scripts/governance/ci_gate/test_ci_gate.py`、`python3 scripts/tests/ci-workflow.test.py`；前三项接入 workflow_governance。
 - net 的 libp2p/Python/WASM 检查、Viewer auth smoke 与 performance visual build 均通过 `ci-tests.sh --group` 执行一次；YAML 负责工具、浏览器和依赖准备。stable 安装使用 minimal 并显式安装 rustfmt/clippy，nightly、rust-src 与 WASM targets 保留。
 
 <a id="ci-formal-process-validation"></a>
@@ -217,7 +218,7 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
 - `./scripts/ci-tests.sh required`：普通检查，不隐式启动独立重型链路。
 - `./scripts/ci-tests.sh required --group formal_process`：准备产物后顺序执行全部真实进程分片；兼容入口 `./scripts/formal-live-local-tests.sh "$PWD"` 调用相同清单和运行器。
 - `./scripts/ci-tests.sh full`：full-standard 加重型验收。本地 `full-standard` 执行普通与扩展检查；hosted periodic/manual full 分别启动全部普通组、`full-extended` 与共享 Formal 产物矩阵，不重复调用整套普通入口。
-- 合同回归：`python3 scripts/tests/ci-formal-process.test.py`、`python3 scripts/tests/plan-rust-required-scope.test.py`、`python3 scripts/tests/ci-required-result.test.py`、`python3 scripts/tests/ci-workflow.test.py`。使用 Python 3.11+；覆盖精确零匹配、清单遗漏/重复、旧基线扩大、选中后失败/取消/跳过、绝对期限和真实小型 libtest。
+- 合同回归：`python3 scripts/tests/ci-formal-process.test.py`、`cargo test --manifest-path tools/oasis7-ci/Cargo.toml --locked`、`python3 scripts/governance/ci_gate/test_ci_gate.py`、`python3 scripts/tests/ci-workflow.test.py`。使用 Rust 工具链与 Python 3.11+；覆盖精确零匹配、清单遗漏/重复、旧基线扩大、选中后失败/取消/跳过、绝对期限和真实小型 libtest。
 - hosted 验证检查构建与各消费 job 位于不同 Linux runner：下载同 tested SHA 的消费者 tar.gz、核对 manifest 与所选执行闭包、无本地 target 前置时运行全部真实用例。不得在分片调用 Cargo。普通组与正式矩阵分别依赖各自 producer，正式矩阵不等待普通构建；互斥正式 producer 恰有一个成功且另一个跳过，任一必选分片失败则固定汇总失败。
 - Formal build/pack/run 使用同一可信 `--formal-config`、计划与 source；失败任务重跑可复用实际成功 select/producer 的先前 attempt，产物按真实 producer attempt 核验，不要求三步都发生在当前 attempt。BASE 最低 case/ignored filter/batch/script 与候选新增项取并集，manifest 绑定 authority 摘要。删除候选条目不能消除旧预期 case，缺 case、身份变化、计划外物理 shard 或 authority 不符必须失败；普通测试的语义退役仍按既有评审处理。
 - 分路构建回归用真实微型 Cargo workspace 完成 `formal-debug`、`formal-endpoint`、`merge-formal`、完整分包和下载后执行，核对 debug opt0 保留断言/溢出检查，旧 opt2 Formal 组件与完整 bundle 在删除或改变执行版本标记后仍被拒绝，storage 专项独立保持 opt2、endpoint release opt3。缺目标、重复身份、角色互换、跨 run/source/计划/authority、未来 attempt、篡改文件和部分 bundle 直接 pack/run 必须失败；同 run 较早成功 attempt 可复用。工作流枚举两个组件与两合并入口的成功/失败/取消/跳过组合，合并失败不能继续分包。
@@ -248,7 +249,7 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
 - hosted 功能：读取后续自然发生且已授权的 Release `build-web-dist`，确认工具验证后原有 Web 构建、source/BUILDINFO 与发布检查正常。不要为本节人为触发发布；未发生的发布保持待观察。
 - 真实跨 tag 缓存：关联 main `full-regression` 的实际归档保存记录和两个不同 tag 的 reader，记录 run/job URL、event/ref、请求/匹配 key、工具/安装器身份、路径及 cache version 兼容条件、恢复和摘要验证结果。同 tag rerun、仅配置相同或只有 cache-hit 输出均不足以确认 main seed 复用。
 - 冷暖量测：区分实际下载、跨 run 恢复、本地已有和恢复异常后下载；分别记录恢复、下载、验证安装、总准备及 writer 保存成本。日志只有 step 级时间时保持该粒度。附 runner image/OS/arch、source、Trunk 版本/摘要、helper 指纹、样本窗口与数量；失败和取消单列，排队和整个 Release 耗时另报。样本不足时报告原始观察，不预写提速百分比。
-- apt 本地合同：`python3 scripts/tests/ci-apt-install.test.py`、`python3 scripts/tests/ci-workflow.test.py`、`python3 scripts/tests/plan-rust-required-scope.test.py`。假命令与临时进程 fixture 验证正常、瞬态/永久/未知错误、重试耗尽、总预算、挂起或忽略终止信号、父进程先退出、取消与受控进程清理；不得在真实 apt/dpkg 上故障注入。接线测试核对全部原包列表、lsof 已有时短路、600 秒 helper 参数、11 分钟步骤兜底，以及失败后不运行依赖测试。
+- apt 本地合同：`python3 scripts/tests/ci-apt-install.test.py`、`python3 scripts/tests/ci-workflow.test.py`、`cargo test --manifest-path tools/oasis7-ci/Cargo.toml --locked`。假命令与临时进程 fixture 验证正常、瞬态/永久/未知错误、重试耗尽、总预算、挂起或忽略终止信号、父进程先退出、取消与受控进程清理；不得在真实 apt/dpkg 上故障注入。接线测试核对全部原包列表、lsof 已有时短路、600 秒 helper 参数、11 分钟步骤兜底，以及失败后不运行依赖测试。
 - apt hosted 验收：在新提交实际运行中分别检查 update/install 阶段耗时、尝试次数、退出/清理结果与原测试结果；记录 source SHA 和 run/job 链接。600 秒仅为 Rust/native cache 本次参数，可据后续样本调整，不代表全局 SLO 或已经 hosted 验收。强制终止后的包状态不明确时应失败并使用新 runner；helper 失败保持沿原 job/required 汇总传播。
 
 Trunk 的本地合同测试只证明其实际范围；main 合入、hosted 构建、跨 tag 恢复与性能收益分别核实，不为 Trunk 新增通用 required check、预热工作流或验收回执。

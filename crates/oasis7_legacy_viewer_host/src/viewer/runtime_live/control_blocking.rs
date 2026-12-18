@@ -254,10 +254,6 @@ impl ViewerRuntimeLiveServer {
     ) -> WorldSnapshot {
         let mut runtime_snapshot = self.world.snapshot();
         super::snapshot_privacy::omit_private_canonical_chat(&mut runtime_snapshot);
-        let runtime_state = &runtime_snapshot.state;
-        let runtime_journal_len = runtime_snapshot.journal_len;
-        let next_event_id = runtime_snapshot.last_event_id.saturating_add(1).max(1);
-        let next_action_id = runtime_snapshot.next_action_id.max(1);
         // The shared Agent service executor refreshes provider metadata outside
         // the Viewer mutex. Snapshots only project its cached check state.
         if self.config.world_service.is_none() {
@@ -271,6 +267,20 @@ impl ViewerRuntimeLiveServer {
         let snapshot_player_id = current_player_id
             .map(str::trim)
             .filter(|player_id| !player_id.is_empty());
+        // A displaced publication may serve public content only. Without a
+        // matching source, preserve the existing compatibility snapshot and
+        // let recovery refuse its acknowledgement.
+        let published = self.published_snapshot_state(
+            &mut runtime_snapshot,
+            snapshot_player_id.is_none() && owner_view.is_none(),
+        );
+        let (runtime_state, recovery) = match published {
+            Some((state, local)) => (state, local.clone()),
+            None => (
+                &runtime_snapshot.state,
+                super::chain_link::LocalRecoveryMetadata::capture(&runtime_snapshot),
+            ),
+        };
         let canonical_chat = owner_view
             .and_then(|view| view.projection().canonical_agent_chat.as_ref())
             .or_else(|| {
@@ -617,9 +627,7 @@ impl ViewerRuntimeLiveServer {
                 .get(agent_id)
                 .map(String::as_str)
                 == Some(player_id)
-            && self
-                .world
-                .state()
+            && runtime_state
                 .starter_oc_claims
                 .get(agent_id)
                 .is_some_and(|claim| claim.player_id == player_id)
@@ -666,11 +674,8 @@ impl ViewerRuntimeLiveServer {
             model.agents.is_empty(),
             model.locations.is_empty(),
         );
-        let chain_resource_manifest = runtime_snapshot.chain_resource_manifest.clone();
-        let latest_chain_resource_delta = runtime_snapshot
-            .latest_chain_resource_delta
-            .clone()
-            .unwrap_or_default();
+        let next_event_id = recovery.next_event_id();
+        let next_action_id = recovery.next_action_id();
         WorldSnapshot {
             version: SNAPSHOT_VERSION,
             chunk_generation_schema_version: CHUNK_GENERATION_SCHEMA_VERSION,
@@ -679,14 +684,14 @@ impl ViewerRuntimeLiveServer {
             model: projection_kernel.into_model(),
             runtime_snapshot: Some(runtime_snapshot),
             player_gameplay: Some(player_gameplay),
-            chain_resource_manifest,
-            latest_chain_resource_delta,
+            chain_resource_manifest: recovery.manifest,
+            latest_chain_resource_delta: recovery.delta.unwrap_or_default(),
             chunk_runtime: ChunkRuntimeConfig::default(),
             intel_ttl_ticks: 0,
             next_event_id,
             next_action_id,
             pending_actions: Vec::new(),
-            journal_len: runtime_journal_len,
+            journal_len: recovery.journal_len,
         }
     }
 

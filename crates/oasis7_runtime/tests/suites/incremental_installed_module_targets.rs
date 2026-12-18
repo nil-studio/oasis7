@@ -19,7 +19,6 @@ use std::{
     cell::Cell,
     io::{self, Write},
 };
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};
@@ -96,8 +95,17 @@ impl Write for CancelOutput<'_> {
 }
 #[test]
 fn original_installed_targets_reopen_with_distinct_variants_and_utf8() {
+    original_installed_targets_reopen_with_distinct_variants_and_utf8_case(PageCompression::Raw);
+}
+#[test]
+fn original_installed_targets_reopen_with_distinct_variants_and_utf8_zstd() {
+    original_installed_targets_reopen_with_distinct_variants_and_utf8_case(PageCompression::Zstd);
+}
+fn original_installed_targets_reopen_with_distinct_variants_and_utf8_case(
+    compression: PageCompression,
+) {
     use InstalledModuleTargetReadV1 as Read;
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    {
         let dir = Directory::new();
         let path = dir.0.join("pages");
         let roots = {

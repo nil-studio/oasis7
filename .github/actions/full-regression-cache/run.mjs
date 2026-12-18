@@ -65,7 +65,7 @@ async function save(role, state) {
   const report = helper('admit', role, ['--key', metadata.actualKey], admissionEnvironment, 130_000);
   const effective = report.effective_repository_budget_bytes;
   const admitted = report.save === true && Number.isSafeInteger(effective) &&
-    effective > 0 && effective <= 20_000_000_000;
+    effective > 0 && effective <= 30_000_000_000;
   return saveFullCache(sdk, role, metadata, state, {
     allowed: admitted,
     key: metadata.actualKey,

@@ -57,6 +57,7 @@ pub(super) fn verify_historical_result<H: ClientWorldProfile>(
     if &current_retained.request != original {
         return Err("current-root result differs from complete original request".into());
     }
+    drop(current_retained);
     verify_result_proof::<H>(
         &publication.current_result,
         &page.requested_correlation,
@@ -67,9 +68,7 @@ pub(super) fn verify_historical_result<H: ClientWorldProfile>(
         current_record,
         false,
     )?;
-    if publication.current_result.outcome != proof.outcome {
-        return Err("current-root result differs from original immutable outcome".into());
-    }
+    require_same_retained_outcome(&publication.current_result.outcome, &proof.outcome)?;
     let historical = VerifiedHistoricalCutInclusionV2::verify(
         current.read_anchor(),
         &publication.current_index_root,
@@ -83,10 +82,6 @@ pub(super) fn verify_historical_result<H: ClientWorldProfile>(
         &publication.original_request,
         reader,
     )?;
-    let retained = decode_canonical_result_leaf::<H>(&proof.outcome)?;
-    if &retained.request != original {
-        return Err("historical result differs from complete original request".into());
-    }
     verify_result_proof::<H>(
         proof,
         &page.requested_correlation,
@@ -109,4 +104,16 @@ pub(super) fn verify_historical_result<H: ClientWorldProfile>(
         commit,
         proof: proof.clone(),
     })
+}
+
+// The current leaf has already been decoded and checked against the complete request.
+// Full equality includes the retained CBOR, so the original proof needs no second decode.
+pub(super) fn require_same_retained_outcome(
+    current: &FormalBusinessOutcomeLeafV1,
+    original: &FormalBusinessOutcomeLeafV1,
+) -> Result<(), String> {
+    if current != original {
+        return Err("current-root result differs from original immutable outcome".into());
+    }
+    Ok(())
 }

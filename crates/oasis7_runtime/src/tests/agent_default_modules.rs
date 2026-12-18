@@ -15,20 +15,44 @@ fn scenario_module_sandbox() -> WasmExecutor {
 }
 
 fn setup_world_with_default_modules() -> (World, WasmExecutor) {
-    let mut world = World::new();
-    world
-        .install_m1_agent_default_modules("bootstrap")
-        .expect("install default modules");
-
+    static BOOTSTRAPPED_DEFAULT_WORLD: std::sync::OnceLock<std::sync::Mutex<World>> =
+        std::sync::OnceLock::new();
+    let world = BOOTSTRAPPED_DEFAULT_WORLD
+        .get_or_init(|| {
+            let mut world = World::new();
+            world
+                .install_m1_agent_default_modules("bootstrap")
+                .expect("install default modules");
+            std::sync::Mutex::new(world)
+        })
+        .lock()
+        .expect("lock bootstrapped default-modules world")
+        .clone();
     (world, default_module_sandbox())
 }
 
 fn setup_world_with_scenario_modules(config: M1ScenarioBootstrapConfig) -> (World, WasmExecutor) {
-    let mut world = World::new();
-    world
-        .install_m1_scenario_bootstrap_modules("bootstrap", config)
-        .expect("install scenario bootstrap modules");
-
+    static BOOTSTRAPPED_DEFAULT_SCENARIO_WORLD: std::sync::OnceLock<std::sync::Mutex<World>> =
+        std::sync::OnceLock::new();
+    let world = if config.install_default_module_package {
+        BOOTSTRAPPED_DEFAULT_SCENARIO_WORLD
+            .get_or_init(|| {
+                let mut world = World::new();
+                world
+                    .install_m1_scenario_bootstrap_modules("bootstrap", config)
+                    .expect("install scenario bootstrap modules");
+                std::sync::Mutex::new(world)
+            })
+            .lock()
+            .expect("lock bootstrapped scenario-modules world")
+            .clone()
+    } else {
+        let mut world = World::new();
+        world
+            .install_m1_scenario_bootstrap_modules("bootstrap", config)
+            .expect("install scenario bootstrap modules");
+        world
+    };
     (world, scenario_module_sandbox())
 }
 

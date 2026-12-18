@@ -240,6 +240,206 @@ elif [[ "$(readlink "$drift_node/current")" != "$drift_node/releases/drift" ]]; 
   failures=1
 fi
 
+# Exercise the same embedded helper used by the shell, without invoking its CLI.
+python3 - "$ROOT_DIR/scripts/p2p-public-testnet-package-node-upgrade.sh" "$TMP_DIR" <<'PY'
+from contextlib import redirect_stdout
+from pathlib import Path
+from threading import Event
+from unittest.mock import patch
+import io
+import sys
+import unittest
+
+source = Path(sys.argv[1]).read_text().split("operation_transaction_tool() {", 1)[1]
+helper = source.split("<<'PY'\n", 1)[1].split("\nmain()\nPY", 1)[0]
+exec(compile(helper, sys.argv[1], "exec"))
+case = unittest.TestCase()
+profile = "local_native_package_v1"
+root = Path(sys.argv[2]).resolve() / "native"
+prior = root / "releases" / "old"
+(prior / "bin").mkdir(parents=True)
+old = prior / "bin" / "oasis7_chain_runtime"
+old.write_bytes(b"old")
+old.chmod(0o700)
+(prior / "BUILDINFO").write_text(f"platform=local-native\ncommit=a\npackage_version=1\nrun_id=r\nruntime_sha256={digest_file(old)}\n")
+(root / "current").symlink_to(prior)
+
+record = root / "package-upgrade-operations" / "op"
+temp = record.with_name(".stage")
+record.parent.mkdir(mode=0o700)
+temp.mkdir(mode=0o700)
+artifacts = temp / "artifacts"
+artifacts.mkdir()
+prepared = temp / "prepared" / "oasis7-linux-x64"
+(prepared / "bin").mkdir(parents=True)
+runtime = prepared / "bin" / "oasis7_chain_runtime"
+package = artifacts / "package.deb"
+payload = b"new" * 400000
+runtime.write_bytes(payload)
+package.write_bytes(payload)
+(prepared / "BUILDINFO").write_text("info")
+(artifacts / "ops-tools.tar.gz").write_text("info")
+(artifacts / "ops-tools.manifest").write_text("manifest")
+request = {
+    "schema_version": "oasis7.package_upgrade_operation_request.v2",
+    "profile": profile, "operation_record_digest": "a" * 64,
+    "operation_id": "op", "action_id": "stage", "action": "package.stage",
+    "target": {"node_root": str(root)},
+    "parameters": {"commit": "b", "package_version": "2"},
+    "lifecycle_owner": {"incarnation": "i", "generation": 1, "config_digest": "c" * 64, "instance_action_id": "start"},
+    "prior_runtime": validate_operation_current(root, profile)["prior_runtime"],
+    "preimage": live_preimage(root, allow_empty_config=True, profile=profile),
+    "inputs": {
+        "package_deb_sha256": digest_file(package),
+        "ops_tools_tar_sha256": digest_file(artifacts / "ops-tools.tar.gz"),
+        "ops_tools_manifest_sha256": digest_file(artifacts / "ops-tools.manifest"),
+        "buildinfo_sha256": digest_file(prepared / "BUILDINFO"),
+        "runtime_sha256": digest_file(runtime),
+        "prepared_bundle_sha256": tree_digest(prepared),
+    },
+}
+digest = digest_bytes(canonical(request))
+# Both inputs are broken. The original package failure must still win.
+package.write_bytes(b"bad")
+runtime.unlink()
+runtime.symlink_to(old)
+with case.assertRaisesRegex(SystemExit, "staged package hash changed"):
+    persist_stage(temp, record, request, digest)
+package.write_bytes(payload)
+with case.assertRaisesRegex(SystemExit, "non-regular file"):
+    persist_stage(temp, record, request, digest)
+assert not record.exists() and not (temp / "receipt.json").exists()
+runtime.unlink()
+runtime.write_bytes(payload)
+
+# Finish the worker read, then replace the executable with an identical copy
+# before consuming the result. A digest alone cannot detect that replacement.
+scanned = Event()
+original_tree_digest = tree_digest
+
+
+def signal_scan(*args, **kwargs):
+    result = original_tree_digest(*args, **kwargs)
+    scanned.set()
+    return result
+
+
+with patch.dict(globals(), tree_digest=signal_scan):
+    with staged_tree_check(profile, prepared) as finish:
+        assert scanned.wait(5)
+        replacement = temp / "replacement"
+        replacement.write_bytes(payload)
+        replacement.replace(runtime)
+        with case.assertRaisesRegex(SystemExit, "prepared package changed"):
+            finish()
+
+with redirect_stdout(io.TextIOWrapper(io.BytesIO())):
+    persist_stage(temp, record, request, digest)
+
+
+def readback():
+    return load_and_verify_record(record, root, "op", "stage", request["operation_record_digest"])
+
+
+assert readback() == (expected_receipt(request, digest), digest)
+package = record / package.relative_to(temp)
+runtime = record / runtime.relative_to(temp)
+package.write_bytes(b"bad")
+runtime.write_bytes(b"bad")
+with case.assertRaisesRegex(SystemExit, "persisted stage input artifact hash mismatch"):
+    readback()
+package.write_bytes(payload)
+with case.assertRaisesRegex(SystemExit, "persisted prepared package hash mismatch"):
+    readback()
+runtime.write_bytes(payload)
+assert readback() == (expected_receipt(request, digest), digest)
+
+# load_and_verify_record must hash the prepared runtime once per verification
+# pass instead of re-reading it immediately after staged_tree_check.
+digest_calls = []
+original_digest_file = digest_file
+
+
+def counting_digest_file(path):
+    digest_calls.append(Path(path).resolve(strict=False))
+    return original_digest_file(path)
+
+
+with patch.dict(globals(), digest_file=counting_digest_file):
+    assert readback() == (expected_receipt(request, digest), digest)
+assert digest_calls.count(runtime.resolve(strict=False)) == 1, digest_calls
+
+# verify_file_digests must reject concurrent same-content inode replacement.
+runtime_hashed = Event()
+runtime_swapped = Event()
+
+
+def racing_digest_file(path):
+    result = original_digest_file(path)
+    if Path(path) == runtime:
+        runtime_hashed.set()
+        assert runtime_swapped.wait(5)
+    return result
+
+
+with patch.dict(globals(), digest_file=racing_digest_file):
+    from threading import Thread
+
+    def swap_runtime():
+        assert runtime_hashed.wait(5)
+        replacement = record / "replacement-runtime"
+        replacement.write_bytes(payload)
+        replacement.replace(runtime)
+        runtime_swapped.set()
+
+    swapper = Thread(target=swap_runtime)
+    swapper.start()
+    matched = verify_file_digests(
+        profile,
+        [
+            (package, request["inputs"]["package_deb_sha256"]),
+            (runtime, request["inputs"]["runtime_sha256"]),
+        ],
+    )
+    swapper.join(timeout=5)
+    assert not matched
+
+# run_local_native_checks must preserve original failure ordering and join all workers.
+second_done = Event()
+
+
+def fail_first():
+    assert second_done.wait(5)
+    fail("first-check-failed")
+
+
+def fail_second():
+    second_done.set()
+    fail("second-check-failed")
+
+
+with case.assertRaisesRegex(SystemExit, "first-check-failed"):
+    run_local_native_checks(profile, [fail_first, fail_second])
+assert second_done.is_set()
+
+# promoted_metadata with prepared_files must match full hashing without re-reading runtime.
+promo_request = dict(request)
+promo_request["parameters"] = {
+    "package_version": "2",
+    "commit": "b",
+    "run_id": "r2",
+    "artifact_ref": "ref2",
+}
+prepared_dir = record / "prepared" / "oasis7-linux-x64"
+prepared_files = {}
+assert tree_digest(prepared_dir, file_digests=prepared_files) == request["inputs"]["prepared_bundle_sha256"]
+expected_promoted = promoted_metadata(promo_request, prepared_dir, root)
+digest_calls.clear()
+with patch.dict(globals(), digest_file=counting_digest_file):
+    assert promoted_metadata(promo_request, prepared_dir, root, prepared_files=prepared_files) == expected_promoted
+assert runtime.resolve(strict=False) not in digest_calls
+PY
+
 # Static contract: durability, descriptor/schema, and regular-current metadata.
 set +e
 python3 - "$ROOT_DIR/scripts/p2p-public-testnet-package-node-upgrade.sh" <<'PY'

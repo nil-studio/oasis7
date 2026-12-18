@@ -24,7 +24,6 @@ use oasis7_runtime::{
 };
 use std::io;
 
-#[allow(dead_code)]
 #[path = "../support/incremental_factory_record_closure_fixture.rs"]
 mod fixture;
 
@@ -453,11 +452,16 @@ fn assert_binding_rejected(
 
 #[test]
 fn factory_record_root_binding_and_child_closure_survive_cold_reopen() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_factory_record_root_binding_and_child_closure(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn factory_record_root_binding_and_child_closure_survive_cold_reopen_zstd() {
+    exercise_factory_record_root_binding_and_child_closure(&[PageCompression::Zstd]);
+}
+
+fn exercise_factory_record_root_binding_and_child_closure(compressions: &[PageCompression]) {
     for &compression in compressions {
         let source = fixture::source();
         let source_dir = fixture::Directory::new("source");
@@ -602,11 +606,16 @@ fn factory_record_root_binding_and_child_closure_survive_cold_reopen() {
 
 #[test]
 fn rejects_legacy_flat_factory_members() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_rejects_legacy_flat_factory_members(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn rejects_legacy_flat_factory_members_zstd() {
+    exercise_rejects_legacy_flat_factory_members(&[PageCompression::Zstd]);
+}
+
+fn exercise_rejects_legacy_flat_factory_members(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = fixture::Directory::new("legacy-flat-factory");
         let path = directory.0.join("pages");
@@ -714,7 +723,17 @@ fn rejects_legacy_flat_factory_members() {
 
 #[test]
 fn qualified_factory_create_receiver_and_typed_transfer_preserve_cold_child() {
-    fixture::qualified_factory_create_receiver_and_typed_transfer_preserve_cold_child();
+    fixture::qualified_factory_create_receiver_and_typed_transfer_preserve_cold_child(&[
+        PageCompression::Raw,
+    ]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn qualified_factory_create_receiver_and_typed_transfer_preserve_cold_child_zstd() {
+    fixture::qualified_factory_create_receiver_and_typed_transfer_preserve_cold_child(&[
+        PageCompression::Zstd,
+    ]);
 }
 
 #[test]
@@ -867,5 +886,14 @@ fn foreign_pool_inner_state_pages_poison_a_successful_typed_prefix() {
 
 #[test]
 fn scalar_receiver_cost_does_not_follow_unchanged_text_and_vector_size() {
-    fixture::scalar_receiver_cost_does_not_follow_unchanged_text_and_vector_size();
+    fixture::scalar_receiver_cost_does_not_follow_unchanged_text_and_vector_size(&[
+        PageCompression::Raw,
+    ]);
+}
+
+#[test]
+fn scalar_receiver_cost_does_not_follow_unchanged_text_and_vector_size_zstd() {
+    fixture::scalar_receiver_cost_does_not_follow_unchanged_text_and_vector_size(&[
+        PageCompression::Zstd,
+    ]);
 }

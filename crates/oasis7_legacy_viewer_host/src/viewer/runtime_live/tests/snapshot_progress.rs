@@ -66,8 +66,8 @@ fn runtime_provider_compat_snapshot_exposes_agent_execution_debug_contexts() {
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -161,28 +161,40 @@ fn runtime_provider_compat_snapshot_exposes_agent_execution_debug_contexts() {
 
 #[test]
 fn runtime_provider_compat_snapshot_tracks_alias_fallback_reason() {
-    assert_runtime_provider_alias_snapshot(Duration::ZERO);
+    assert_runtime_canonical_provider_snapshot("agent_direct_connect", Duration::ZERO);
 }
 
 #[test]
 fn runtime_provider_alias_snapshot_survives_delayed_initialization() {
     // Model CI scheduling/runtime setup taking longer than the fixture's
     // former two-second lifetime without relaxing provider readiness.
-    assert_runtime_provider_alias_snapshot(Duration::from_millis(2100));
+    assert_runtime_canonical_provider_snapshot(
+        "provider_loopback_http",
+        Duration::from_millis(2100),
+    );
 }
 
-fn assert_runtime_provider_alias_snapshot(initialization_delay: Duration) {
+fn assert_runtime_canonical_provider_snapshot(retired: &str, initialization_delay: Duration) {
     let _guard = runtime_provider_env_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     clear_runtime_provider_env();
+    // Keep both required snapshot cases. A retired alias must fail before a
+    // probe, and correcting it must leave no alias fallback in the snapshot.
+    // SAFETY: the provider environment lock is held through cleanup.
+    unsafe {
+        oasis7_hosted_access::process_env::set_var(VIEWER_AGENT_DECISION_SOURCE_ENV, retired);
+    }
+    let invalid = super::control_plane::runtime_provider_settings_from_env();
+    clear_runtime_provider_env();
+    assert!(invalid.unwrap_err().contains(retired));
     let (base_url, serve) = spawn_runtime_provider_probe_server();
     thread::sleep(initialization_delay);
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "agent_direct_connect",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -216,11 +228,8 @@ fn assert_runtime_provider_alias_snapshot(initialization_delay: Duration) {
         .agent_execution_debug_contexts
         .get(agent_id.as_str())
         .expect("debug context in snapshot");
-    assert_eq!(context.compatibility_status.as_deref(), Some("degraded"));
-    assert_eq!(
-        context.fallback_reason.as_deref(),
-        Some("provider_mode_alias:agent_direct_connect")
-    );
+    assert_eq!(context.compatibility_status.as_deref(), Some("ready"));
+    assert_eq!(context.fallback_reason, None);
     assert_eq!(
         context.provider_check_status.as_deref(),
         Some("ready"),
@@ -426,8 +435,8 @@ fn compat_snapshot_surfaces_agent_override_causality_from_runtime_events() {
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         oasis7_hosted_access::process_env::set_var(
-            VIEWER_AGENT_PROVIDER_MODE_ENV,
-            "provider_loopback_http",
+            VIEWER_AGENT_DECISION_SOURCE_ENV,
+            "provider_backed",
         );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
@@ -1059,25 +1068,31 @@ fn compat_snapshot_blocks_first_session_when_chain_sync_is_unavailable() {
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
     )
     .expect("runtime server");
-    server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
-        request_auth_nonce: None,
-        action: "chain_sync".to_string(),
-        stage: "blocked".to_string(),
-        effect: "committed runtime sync failed before the viewer could observe new world state"
-            .to_string(),
-        intent_summary: None,
-        target_agent_id: None,
-        reason: Some(
-            "execution world is not ready; missing persistence file(s): snapshot.json, journal.json"
-                .to_string(),
-        ),
-        hint: Some(
-            "wait for the execution world persistence files to appear, or restart/repair the chain runtime bootstrap before refreshing gameplay"
-                .to_string(),
-        ),
-        delta_logical_time: 0,
-        delta_event_seq: 0,
+    let unavailable = super::mock_http::spawn_runtime_live_mock_http_server_until_drop(|request| {
+        assert_eq!(request.path, crate::world_service::VIEW_PATH);
+        super::mock_http::MockHttpResponse {
+            status_code: 503,
+            body: "{}".into(),
+        }
     });
+    server.config.world_service = Some(super::mock_http::test_world_service_config(
+        unavailable.base_url(),
+        &server.config.world_id,
+    ));
+    let mut session = RuntimeLiveSession::new();
+    let mut output = Vec::new();
+    let error = server
+        .handle_request(ViewerRequest::RequestSnapshot, &mut session, &mut output)
+        .expect_err("an unavailable authenticated view must block the first snapshot");
+    assert!(server.verified_world_view.is_none());
+    assert!(!session.initial_snapshot_sent);
+    assert!(!session.chain_runtime_authoritatively_primed);
+    assert!(
+        serde_json::Deserializer::from_slice(&output)
+            .into_iter::<ViewerResponse>()
+            .all(|response| !matches!(response.unwrap(), ViewerResponse::Snapshot { .. }))
+    );
+    server.record_chain_sync_failure(&error);
 
     let snapshot = server.compat_snapshot(None);
     let gameplay = snapshot
@@ -1095,13 +1110,13 @@ fn compat_snapshot_blocks_first_session_when_chain_sync_is_unavailable() {
     assert_eq!(gameplay.goal_id, "first_session_loop.recover_runtime_sync");
     assert_eq!(
         gameplay.blocker_kind.as_deref(),
-        Some("execution_world_not_ready")
+        Some("runtime_sync_unavailable")
     );
     assert!(
         gameplay
             .blocker_detail
             .as_deref()
-            .is_some_and(|detail| detail.contains("execution world is not ready"))
+            .is_some_and(|detail| !detail.is_empty())
     );
     let pause = gameplay
         .available_actions

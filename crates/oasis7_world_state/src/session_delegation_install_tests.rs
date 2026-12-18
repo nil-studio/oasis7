@@ -21,6 +21,7 @@ fn paid_install<C: FnMut() -> bool>(
         let step = ctx
             .prepare_stage_s1_authority_step(
                 SessionAuthorityPrefix {
+                    spends: &[],
                     registry,
                     earlier: &prior,
                     world: WORLD,
@@ -35,6 +36,7 @@ fn paid_install<C: FnMut() -> bool>(
     let prior: Vec<_> = steps.iter().collect();
     ctx.prepare_stage_s1_session_install(
         SessionAuthorityPrefix {
+            spends: &[],
             registry,
             earlier: &prior,
             world: WORLD,
@@ -302,4 +304,71 @@ fn install_uses_exact_candidate_backing_and_never_prepares_repeated_only_updates
         .is_none()
     );
     assert_eq!(pool.used(), baseline);
+}
+
+#[test]
+fn ordered_business_debits_install_without_new_authority_and_reject_stale_balances() {
+    let cert = certificate(0);
+    let mut registry = SessionDelegationRegistry::default();
+    registry.register(WORLD, &cert.encode(), 1).unwrap();
+    registry.spend(cert.actor_id, 0, 0, 3).unwrap();
+    let retained = registry.clone();
+    let pool = MemoryBudget::new(LIMIT, 0).unwrap();
+    let charge = |before, amount| SessionQuotaSpend {
+        actor: cert.actor_id,
+        epoch: 0,
+        before,
+        amount,
+    };
+    for invalid in [
+        charge(3, 1),
+        charge(10, 11),
+        charge(10, u64::MAX),
+        SessionQuotaSpend {
+            epoch: 1,
+            ..charge(10, 1)
+        },
+    ] {
+        let mut quota = io();
+        let mut ctx =
+            ControlPageContext::new(&pool, &mut quota, work(), 1 << 18, || false).unwrap();
+        let prefix = SessionAuthorityPrefix {
+            registry: &registry,
+            earlier: &[],
+            spends: &[charge(3, 7), invalid],
+            world: WORLD,
+            host_tick: TICK,
+        };
+        assert!(ctx.prepare_stage_s1_session_install(prefix, LIMIT).is_err());
+        assert!(ctx.is_poisoned());
+        assert_eq!(registry, retained);
+    }
+    let mut quota = io();
+    let mut ctx = ControlPageContext::new(&pool, &mut quota, work(), 1 << 18, || false).unwrap();
+    let spends = [charge(3, 7), charge(10, 10)];
+    let prefix = || SessionAuthorityPrefix {
+        registry: &registry,
+        earlier: &[],
+        spends: &spends,
+        world: WORLD,
+        host_tick: TICK,
+    };
+    assert_eq!(
+        ctx.read_stage_s1_session_authority(prefix(), cert.actor_id)
+            .unwrap()
+            .unwrap()
+            .cumulative_quota_spend,
+        20
+    );
+    let prepared = ctx
+        .prepare_stage_s1_session_install(prefix(), LIMIT)
+        .unwrap()
+        .unwrap();
+    assert_eq!(registry, retained);
+    let ready = prepared.bind(&mut registry, &mut ctx).unwrap();
+    let _allocations = ready.install();
+    let mut native = retained;
+    native.spend(cert.actor_id, 0, 3, 10).unwrap();
+    native.spend(cert.actor_id, 0, 10, 20).unwrap();
+    assert_eq!(registry, native);
 }

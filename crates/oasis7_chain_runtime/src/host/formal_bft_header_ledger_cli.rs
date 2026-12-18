@@ -223,8 +223,14 @@ fn archive_from_paths(config_path: &Path, archive_path: &Path) -> Result<Archive
             source,
             false,
         )?;
+        // Preserve the previous independent scratch and output ceilings in one pool.
+        let output_pool = oasis7_proto::memory_budget::MemoryBudget::new(
+            2 * PRIVATE_HEADER_PREFIX_MAX_BYTES_V3,
+            0,
+        )?;
         let (reference, original) = ledger.export_committed_prefix(
             &archive,
+            &output_pool,
             &options.source,
             config.exact_height,
             &config.exact_header_id,

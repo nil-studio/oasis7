@@ -252,11 +252,8 @@ fn selected_debit(
     meter: &mut Meter<'_>,
 ) -> Result<(MaterialLedgerId, i64, Option<MemoryReservation>)> {
     let org = fields.organization_id;
-    meter.lookup(read.world.alliances.len(), org.len())?;
     let alliance = read
-        .world
-        .alliances
-        .get(org)
+        .latest_alliance(org, meter)?
         .ok_or_else(|| invalid("organization_missing"))?;
     let registered = read
         .registration(org, meter)?

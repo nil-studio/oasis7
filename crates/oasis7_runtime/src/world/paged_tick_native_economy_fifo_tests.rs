@@ -34,6 +34,9 @@ fn artifact(emit: ModuleEmit) -> Vec<u8> {
 {writes} i32.const 16 i32.const {}))"#,raw.len()).into_bytes()
 }
 fn install(world: &mut World, bytes: &[u8], paid: bool) {
+    install_named(world, bytes, paid, "industrial")
+}
+fn install_named(world: &mut World, bytes: &[u8], paid: bool, module: &str) {
     let hash = crate::util::sha256_hex(bytes);
     if paid {
         world
@@ -43,7 +46,7 @@ fn install(world: &mut World, bytes: &[u8], paid: bool) {
     }
     world.register_module_artifact(hash.clone(), bytes).unwrap();
     let manifest = ModuleManifest {
-        module_id: "industrial".into(),
+        module_id: module.into(),
         name: "fixture".into(),
         version: "1".into(),
         kind: ModuleKind::Reducer,
@@ -69,7 +72,7 @@ fn install(world: &mut World, bytes: &[u8], paid: bool) {
         .active
         .insert(manifest.module_id.clone(), manifest.version.clone());
     world.module_registry.records.insert(
-        ModuleRegistry::record_key("industrial", "1"),
+        ModuleRegistry::record_key(module, "1"),
         ModuleRecord {
             manifest,
             registered_at: 0,
@@ -77,10 +80,7 @@ fn install(world: &mut World, bytes: &[u8], paid: bool) {
             audit_event_id: None,
         },
     );
-    world
-        .state
-        .module_states
-        .insert("industrial".into(), vec![3]);
+    world.state.module_states.insert(module.into(), vec![3]);
 }
 
 fn compare_call(
@@ -292,5 +292,100 @@ fn factory_trial_only_publishes_on_final_admission() {
                 );
             },
         );
+    }
+}
+
+#[test]
+fn sealed_due_product_attempt_is_checkpointed_before_module_and_matches_hot_through_delivery() {
+    let (file, len) = binary();
+    let budget = MemoryBudget::new(len + 4096, 0).unwrap();
+    let installed = install_worker(file, len, &budget);
+    for valid in [true, false] {
+        let (mut source, _, _, [_, start, _]) = recipe_fifo_source();
+        let job = source.submit_action(start);
+        source.step_with_modules(&mut NoModule).unwrap();
+        assert!(source.state.pending_recipe_jobs.contains_key(&job));
+        let emit = ModuleEmit {
+            kind: "economy.product_validation".into(),
+            payload: if valid {
+                serde_json::to_value(ProductValidationDecision::accepted(
+                    "refined",
+                    4,
+                    true,
+                    vec![],
+                ))
+                .unwrap()
+            } else {
+                serde_json::Value::Null
+            },
+        };
+        install_named(
+            &mut source,
+            &artifact(emit),
+            false,
+            "fixture.product.refined",
+        );
+        let mut hot = source.clone();
+        let begin = hot.journal.events.len();
+        let mut sandbox = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
+        hot.step_with_modules(&mut sandbox).unwrap();
+        let events = &hot.journal.events[begin..];
+        let terminal=events.iter().position(|e|matches!(&e.body,
+            WorldEventBody::Domain(DomainEvent::RecipeCompleted{job_id,..})if *job_id==job
+        )||matches!(&e.body,WorldEventBody::Domain(DomainEvent::FactoryProductionBlocked{action_id,..})if *action_id==job)).unwrap();
+        let events = &events[..terminal];
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ProductValidationRecorded{receipt})if receipt.job_id==job&&receipt.decision.accepted==valid)));
+        let mut prefix = source.clone();
+        prefix.state.time = events[0].time;
+        for e in events {
+            prefix
+                .append_event(e.body.clone(), e.caused_by.clone())
+                .unwrap();
+        }
+        let root = prefix.current_state_root_hash().unwrap();
+        fixture::with_budget(source, no_stop, 640 << 20, |phase, worker| {
+            let mut raw = RawCommandWorker {
+                executable: WorkerExecutableV1::SealedFd(&installed.file),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: 512 << 20,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 10000,
+                },
+                cancelled: worker.cancelled,
+                maximum_owned: MAX,
+            };
+            let mut drained = phase
+                .drain_native_fifo(&mut raw, MAX)
+                .unwrap_or_else(|_| panic!("prologue"));
+            let frame = &mut drained.frame;
+            let queue = frame.due_recipes(MAX).unwrap();
+            let mut called = false;
+            let result = frame
+                .validate_due_output(&queue[0], 0, &mut raw, MAX, |frame| {
+                    assert_eq!(frame.products.history.attempts[&job].0.len(), 1);
+                    assert!(frame.products.history.receipts.is_empty());
+                    called = true;
+                    Ok(())
+                })
+                .unwrap_or_else(|_| panic!("validation"));
+            assert!(called);
+            assert_eq!(result.is_none(), valid);
+            let retried = frame
+                .validate_due_output(&queue[0], 0, &mut raw, MAX, |_| {
+                    panic!("unexpected repeat checkpoint")
+                })
+                .unwrap_or_else(|_| panic!("retry"));
+            assert_eq!(retried.as_deref(), result.as_deref());
+            let stage = frame.commands.stage.as_ref().unwrap();
+            assert_eq!(stage.private_event_count(), events.len());
+            for (index, event) in events.iter().enumerate() {
+                let actual = stage
+                    .clone_private_tick_event(frame.control, index, MAX)
+                    .unwrap();
+                assert_eq!(actual.value(), event);
+            }
+            assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
+        });
     }
 }

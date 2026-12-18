@@ -56,12 +56,73 @@ fn unchanged_scheduler() -> World {
 
 #[test]
 fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
-    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
-    let pages = pages(&memory);
-    let mixed = mixed_world(false);
-    let unchanged = unchanged_scheduler();
-    let mixed_roots = genesis(&mixed.cognition, &pages);
-    let unchanged_roots = genesis(&unchanged.cognition, &pages);
+    run_paid_expiry_cases(&[(60, 2, 2, true), (61, 2, 1, true)]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn paid_expiry_pair_rejects_forged_clock_and_stale_journal_guards() {
+    run_paid_expiry_cases(&[(64, 2, 2, true), (65, 2, 2, true), (66, 2, 2, true)]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn paid_expiry_pair_handles_pending_noop_and_saturated_tick_bounds() {
+    run_paid_expiry_cases(&[(62, 1, 0, true), (67, u64::MAX, 2, true)]);
+}
+
+#[test]
+fn paid_expiry_pair_updates_continuations_only_when_scheduler_is_unchanged() {
+    run_paid_expiry_cases(&[(63, 2, 1, false)]);
+}
+
+fn shared_mixed_expiry_genesis() -> (
+    MemoryBudget,
+    crate::world::paged_actions::tests::Pages,
+    World,
+    RootSetV1,
+) {
+    static SHARED: std::sync::OnceLock<
+        std::sync::Mutex<(
+            MemoryBudget,
+            crate::world::paged_actions::tests::Pages,
+            World,
+            RootSetV1,
+        )>,
+    > = std::sync::OnceLock::new();
+    let guard = SHARED
+        .get_or_init(|| {
+            let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+            let shared_pages = pages(&memory);
+            let world = mixed_world(false);
+            let roots = genesis(&world.cognition, &shared_pages);
+            std::sync::Mutex::new((memory, shared_pages, world, roots))
+        })
+        .lock()
+        .expect("lock shared mixed expiry genesis");
+    (
+        guard.0.clone(),
+        guard.1.clone(),
+        guard.2.clone(),
+        guard.3.clone(),
+    )
+}
+
+fn run_paid_expiry_cases(cases: &[(u8, u64, usize, bool)]) {
+    let need_mixed = cases.iter().any(|&(_, _, _, wake_changes)| wake_changes);
+    let need_unchanged = cases.iter().any(|&(_, _, _, wake_changes)| !wake_changes);
+    let (memory, pages, mixed, mixed_roots) = if need_mixed {
+        let (memory, shared_pages, world, roots) = shared_mixed_expiry_genesis();
+        (memory, shared_pages, Some(world), Some(roots))
+    } else {
+        let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+        let local_pages = pages(&memory);
+        (memory, local_pages, None, None)
+    };
+    let unchanged = need_unchanged.then(unchanged_scheduler);
+    let unchanged_roots = unchanged
+        .as_ref()
+        .map(|world| genesis(&world.cognition, &pages));
 
     // RootSets with different authentic prior clocks still need independent
     // Current qualifications, even when their actual raw field trees match.
@@ -101,26 +162,50 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
             .unwrap();
         (expected, roots, io, read_keys, family)
     };
-    let mixed_due = qualify(&mixed, mixed_roots.clone(), 2);
-    let mixed_pending = qualify(&mixed, mixed_roots.clone(), 1);
-    let mixed_saturated = qualify(&mixed, mixed_roots, u64::MAX);
-    let unchanged_due = qualify(&unchanged, unchanged_roots, 2);
+    let mixed_due = cases
+        .iter()
+        .any(|&(_, tick, _, wake_changes)| wake_changes && tick != 1 && tick != u64::MAX)
+        .then(|| {
+            qualify(
+                mixed.as_ref().unwrap(),
+                mixed_roots.as_ref().unwrap().clone(),
+                2,
+            )
+        });
+    let mixed_pending = cases
+        .iter()
+        .any(|&(_, tick, _, wake_changes)| wake_changes && tick == 1)
+        .then(|| {
+            qualify(
+                mixed.as_ref().unwrap(),
+                mixed_roots.as_ref().unwrap().clone(),
+                1,
+            )
+        });
+    let mixed_saturated = cases
+        .iter()
+        .any(|&(_, tick, _, wake_changes)| wake_changes && tick == u64::MAX)
+        .then(|| {
+            qualify(
+                mixed.as_ref().unwrap(),
+                mixed_roots.as_ref().unwrap().clone(),
+                u64::MAX,
+            )
+        });
+    let unchanged_due = need_unchanged.then(|| {
+        qualify(
+            unchanged.as_ref().unwrap(),
+            unchanged_roots.as_ref().unwrap().clone(),
+            2,
+        )
+    });
 
-    for (case, tick, capacity, wake_changes) in [
-        (60, 2, 2, true),
-        (61, 2, 1, true),
-        (62, 1, 0, true),
-        (63, 2, 1, false),
-        (64, 2, 2, true),
-        (65, 2, 2, true),
-        (66, 2, 2, true),
-        (67, u64::MAX, 2, true),
-    ] {
+    for &(case, tick, capacity, wake_changes) in cases {
         let (base, qualified) = match (wake_changes, tick) {
-            (true, 1) => (&mixed, &mixed_pending),
-            (true, u64::MAX) => (&mixed, &mixed_saturated),
-            (true, _) => (&mixed, &mixed_due),
-            (false, _) => (&unchanged, &unchanged_due),
+            (true, 1) => (mixed.as_ref().unwrap(), mixed_pending.as_ref().unwrap()),
+            (true, u64::MAX) => (mixed.as_ref().unwrap(), mixed_saturated.as_ref().unwrap()),
+            (true, _) => (mixed.as_ref().unwrap(), mixed_due.as_ref().unwrap()),
+            (false, _) => (unchanged.as_ref().unwrap(), unchanged_due.as_ref().unwrap()),
         };
         let (expected, roots, io, read_keys, family) = qualified;
         // Keep each independent overlay at the same remaining allowances as

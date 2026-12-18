@@ -175,9 +175,16 @@ def plan(root, base_ref, timeout, result):
         with tempfile.TemporaryDirectory(prefix='oasis7-local-plan-') as directory:
             temp = Path(directory)
             blobs = {}
-            for name in ('plan-rust-required-scope.py', 'ci-required-scope.json', 'ci-formal-process-suites.json'):
+            for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
                 blobs[name] = git(root, 'show', f'{base}:scripts/{name}')
                 (temp / name).write_bytes(blobs[name])
+            has_legacy_planner = subprocess.run(
+                ['git', '-C', str(root), 'cat-file', '-e', f'{base}:scripts/plan-rust-required-scope.py'],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=git_environment(),
+            ).returncode == 0
+            if has_legacy_planner:
+                blobs['plan-rust-required-scope.py'] = git(root, 'show', f'{base}:scripts/plan-rust-required-scope.py')
+                (temp / 'plan-rust-required-scope.py').write_bytes(blobs['plan-rust-required-scope.py'])
             if subprocess.run(
                 ['git', '-C', str(root), 'cat-file', '-e', f'{base}:scripts/run-ci-authority-python.py'],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -220,19 +227,62 @@ def plan(root, base_ref, timeout, result):
                 for name, data in sorted(blobs.items())
                 if name.startswith('ci_engine/') or name == 'run-ci-authority-python.py'
             }
-            result['planner'].update(
-                sha256=hashlib.sha256(blobs['plan-rust-required-scope.py']).hexdigest(),
-                config_sha256={name: hashlib.sha256(data).hexdigest() for name, data in blobs.items() if name.endswith('.json')},
-                **({'engine_sha256': extra_hashes} if extra_hashes else {}))
-            launcher = temp / 'run-ci-authority-python.py'
-            if launcher.is_file():
-                argv = [sys.executable, '-P', str(launcher), str(temp / 'plan-rust-required-scope.py')]
+            if has_legacy_planner:
+                result['planner'].update(
+                    sha256=hashlib.sha256(blobs['plan-rust-required-scope.py']).hexdigest(),
+                    config_sha256={name: hashlib.sha256(data).hexdigest() for name, data in blobs.items() if name.endswith('.json')},
+                    **({'engine_sha256': extra_hashes} if extra_hashes else {}))
+                launcher = temp / 'run-ci-authority-python.py'
+                if launcher.is_file():
+                    argv = [sys.executable, '-P', str(launcher), str(temp / 'plan-rust-required-scope.py')]
+                else:
+                    argv = [sys.executable, str(temp / 'plan-rust-required-scope.py')]
+                argv += ['--base-ref', base, '--head-ref', before[0], '--policy-ref', base,
+                         '--profile', 'pr-fast', '--config', str(temp / 'ci-required-scope.json'),
+                         '--formal-config', str(temp / 'ci-formal-process-suites.json')]
+                planned = run_planner(argv, root, timeout, result)
             else:
-                argv = [sys.executable, str(temp / 'plan-rust-required-scope.py')]
-            argv += ['--base-ref', base, '--head-ref', before[0], '--policy-ref', base,
-                     '--profile', 'pr-fast', '--config', str(temp / 'ci-required-scope.json'),
-                     '--formal-config', str(temp / 'ci-formal-process-suites.json')]
-            planned = run_planner(argv, root, timeout, result)
+                import importlib.util
+                input_spec = importlib.util.spec_from_file_location(
+                    '_ci_local_input', Path(__file__).with_name('ci-local-input.py'))
+                inputs_mod = importlib.util.module_from_spec(input_spec)
+                input_spec.loader.exec_module(inputs_mod)
+                rust_authority = inputs_mod.extract_rust_planner_authority(root, base, temp)
+                if not rust_authority or rust_authority[0] is None:
+                    raise Blocked('trusted baseline has no active planner authority')
+                rust_auth_dir, rust_blobs, _ = rust_authority
+                driver = temp / 'run-native-plan-stdout.py'
+                driver.write_text(
+                    "import json, subprocess, sys\n"
+                    "from pathlib import Path\n"
+                    "auth, repo_s, base, head, scope_p, formal_p, out_p = sys.argv[1:8]\n"
+                    "sys.path.insert(0, str(Path(auth) / 'scripts/governance'))\n"
+                    "from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary\n"
+                    "from ci_replay.live_shadow_plan import build_live_plan_request_toml\n"
+                    "res = resolve_or_bootstrap_binary(Path(auth) / 'third_party' / 'oasis7-ci', max_bootstrap_seconds=90.0)\n"
+                    "diff = subprocess.run(['git', 'diff', '--name-only', '--no-renames', base, head], cwd=repo_s, capture_output=True, text=True, check=True)\n"
+                    "changed_files = [line.strip() for line in diff.stdout.splitlines() if line.strip()]\n"
+                    "req = Path(out_p).with_name('plan_request.toml')\n"
+                    "req.write_text(build_live_plan_request_toml(Path(repo_s), policy_ref=base, changed_files=changed_files, profile='pr-fast', base_ref=base, head_ref=head, tested_ref=head), encoding='utf-8')\n"
+                    "p = subprocess.run([str(res.binary_path), 'plan', '--input', str(req), '--output-selection', out_p], cwd=repo_s, capture_output=True, text=True)\n"
+                    "if p.returncode != 0:\n"
+                    "    sys.stderr.write(p.stderr or p.stdout)\n"
+                    "    raise SystemExit(p.returncode)\n"
+                    "sys.stdout.write(Path(out_p).read_text(encoding='utf-8'))\n",
+                    encoding='utf-8',
+                )
+                result['planner'].update(
+                    sha256=hashlib.sha256(b''.join(rust_blobs[k] for k in sorted(rust_blobs))).hexdigest(),
+                    config_sha256={name: hashlib.sha256(data).hexdigest() for name, data in blobs.items() if name.endswith('.json')},
+                )
+                argv = [
+                    sys.executable, '-I', str(driver),
+                    str(rust_auth_dir), str(root), base, before[0],
+                    str(temp / 'ci-required-scope.json'),
+                    str(temp / 'ci-formal-process-suites.json'),
+                    str(temp / 'native-selection.json'),
+                ]
+                planned = run_planner(argv, root, timeout, result)
             if not isinstance(planned, dict):
                 raise Failed('trusted planner returned a non-object plan')
             groups, reasons = planned.get('groups'), planned.get('reasons')

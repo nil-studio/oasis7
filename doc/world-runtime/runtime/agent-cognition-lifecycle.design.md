@@ -35,7 +35,7 @@ The existing synchronous runner can remain as a compatibility adapter during mig
 
 Current source distinguishes that simulator compatibility lane from native runtime-live: `llm_sidecar_runner.rs:211–229` constructs `AsyncAgentRunner` for both Builtin and ProviderBacked; `async_agent_runner.rs:258–277,360–383,806–819` executes decisions on workers and polls without waiting while kernel action application stays synchronous and authoritative. Native ordinary Wait uses current-context Harness proposal validation, Runtime admission and projection/readback, then Runtime wake selection/resume and Harness reconciliation (`llm_sidecar_async.rs:490–529`, `llm_sidecar_cognition_wait.rs:419–592`, `llm_sidecar_cognition.rs:339–442,757`); WaitTicks retains a local timer. Source wiring and bounded mock fixtures do not prove complete durable scheduler/journal, remote restart/reconnect/rebind/reorg, browser service or full nonblocking acceptance. The logical-tick helper is narrower than a World commit; `run_one_turn` intentionally waits for tests/CLI. This note qualifies current lanes without changing the target records, algorithms or P0/P1 evidence gates below.
 
-## 1.1 Canonical owner goal transport
+### 1.1 Canonical owner goal transport
 
 Chain-linked `AgentChatRequest` uses the registered WorldService payload rather than mutating a Viewer projection. The original player proof signs the complete existing world/reorg/scope/replacement envelope and the optional `canonical_authority` branch/Agent-identity-generation extension. Legacy absence is omitted from request and signing bytes. Canonical admission requires the currently journaled Agent identity owner binding and unique matching `starter_oc_claims.public_key`; Hosted registration, economic allowance and provider signer delegation do not install or replace this owner authority.
 
@@ -421,7 +421,7 @@ envelope_idempotency_key =
 
 The provider adapter receives provider_invocation_key unchanged. A session key may be useful for provider conversation routing, but it is not a cognition idempotency key and must not be used alone. Prompt text, memory summary, goal prose, token counts and latency can be stored as bounded artifacts referenced by digest; they cannot change the host action identity after the request is captured.
 
-### 3.1.1 Session/Turn mapping seam
+#### 3.1.1 Session/Turn mapping seam
 
 Harness exclusively allocates and owns agent_session_id, agent_turn_id and decision_request_id.
 Runtime validates exact equality with agent subject, world binding and request_digest, then persists
@@ -665,7 +665,7 @@ response artifact, receipt, idempotency record or commit projection is missing/m
 only from `WorldCommitRecordV1`; if the record is ambiguous, enter recovery_pending and expose the
 structured fault. Do not issue an unrecorded provider call or re-run a world effect.
 
-### 5.2.1 Hosted worker loss after dispatch
+#### 5.2.1 Hosted worker loss after dispatch
 
 Trace refs: O7-REQ-4a8be58c-bcda-4efe-b199-1cf9bd9b3330；本条细化同一恢复要求的本地执行器丢失边界，不宣称完整 AC-EXT-008 验收。
 
@@ -943,7 +943,7 @@ configured retention window and all readers have migrated.
 The implementation review must record immutable fixture input, schema/version, request/envelope digests, journal head, provider call count, recovery disposition, event/receipt/state roots and compatibility adapter status. Until those artifacts exist, this design remains target/partial rather than proven.
 
 Executable targets are fixed as follows: docs use `./scripts/doc-governance-check.sh`; P0.1 uses
-`env -u RUSTC_WRAPPER cargo test -p oasis7 --lib agent_cognition_identity`; P0.2 uses
+`env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --lib agent_cognition_identity`; P0.2 uses
 `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib agent_cognition_mvcc`; P0.3 uses
 `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib agent_cognition_recovery`; integration uses
 `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib agent_cognition_scheduler_backpressure` for the

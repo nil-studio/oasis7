@@ -7,7 +7,7 @@
 - 配对产品设计：[玩家可读的世界舞台产品设计](player-readable-world-stage.design.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-10-17
+- Last reviewed：2026-12-17
 - 专业域权威：[语义定位](../../world-simulator/viewer/viewer-pixel-world-semantic-positioning.prd.md)、[Fragment LOD](../../world-simulator/viewer/viewer-pixel-world-fragment-lod.prd.md)、[玩家可读渲染](../../world-simulator/viewer/viewer-pixel-world-player-readable-rendering.prd.md)、[大世界可视化系统设计](../../world-simulator/viewer/external-agent-world-view.design.md)。
 
 本文定义玩家观察世界时应读懂什么、怎样保持上下文与因果，以及哪些能力必须分别验收。具体DTO、空间算法、渲染管线、平台依赖、容量数值及测试工具属于专业文档；本文不是当前发布报告。
@@ -142,6 +142,11 @@ World/Region/Node分别突出热区/主干流、区域关系、配方/库存细�
 
 五项要求沿用原Trace ID，细化不重复发号。设计状态仅指目标合同覆盖；实现/独立评审/运行结果分别记录，未核实不能解释为已实现或必然未实现。
 
+<a id="stage-shared-baseline"></a>
+> **本节共同审读基线 `B-bb27` 与 Web 子集默认依据（`W-web-subset`）：**
+> - **`B-bb27`（2026-10-17）**：`REQ-AGENT-STAGE-001`～`005` 五卡核对日期与基线均统一为 `2026-10-17` 实现基线 `bb27f5c033674419d24575872bd64e8a0c44a4d0`（静态与局部测试环境，卡内不再重复单列），待完整验收；局部测试不代签完整产品验收。
+> - **`W-web-subset`**：`002`～`005` 标注“同 `W-web-subset`”者均指对应 Web 子集切片已实现、待完整测试，详细子范围与交付 PR（`#4825` / `#4834`）统一见[历史切片交付摘要](#stage-implementation-status)。
+
 <a id="req-agent-stage-001"></a>
 ### REQ-AGENT-STAGE-001：世界舞台必须先呈现目的与因果
 
@@ -151,8 +156,7 @@ Trace ID: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616
 - 系统设计状态：已覆盖
 - 系统设计依据：[共享舞台与主体边界](../../world-simulator/viewer/external-agent-world-view.design.md#view-scene)承接目标架构、原操作和显示分层，专业渲染及质量条款共同细化；不代表实现通过。
 - 实现状态：已实现待验证
-- 实现与验证依据：本轮主体绑定隔离已实现，待完整测试；焦点、推荐对象、原回执及显式空主体分离。实现与局部测试见 [PR #4825](https://github.com/nil-studio/oasis7/pull/4825) 和[本轮摘要](#stage-implementation-status)。
-- 核对日期与基线：2026-10-17；实现基线 `bb27f5c033674419d24575872bd64e8a0c44a4d0`；局部测试不代签完整验收。
+- 实现与验证依据：主体绑定隔离已实现（焦点、推荐对象、原回执及显式空主体分离），见 [PR #4825](https://github.com/nil-studio/oasis7/pull/4825) 和[本轮摘要](#stage-implementation-status)。
 - 剩余范围：同候选端到端因果/理解、双主体延迟结果及正式独立试玩。
 - 验收：[AC-AGENT-STAGE-001](#ac-agent-stage-001)。
 
@@ -174,8 +178,7 @@ Trace ID: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3
 - 系统设计状态：已覆盖
 - 系统设计依据：[观察到生效的权威重验](../../world-simulator/viewer/external-agent-world-view.design.md#view-admission)承接只读/预览/高后果生效和安全控制，查询/适配保留来源与竞态语义。
 - 实现状态：部分实现
-- 实现与验证依据：本轮适用 Web 子集已实现，待完整测试；范围、实现 PR、局部测试及未实现边界见[本轮摘要](#stage-implementation-status)。
-- 核对日期与基线：2026-10-17；实现基线 `bb27f5c033674419d24575872bd64e8a0c44a4d0`；局部测试不代签完整验收。
+- 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)。
 - 剩余范围：真实Context/fence/控制版本接线、原结果恢复、权限/提交竞态与客户端验收。
 - 验收：[AC-AGENT-STAGE-002](#ac-agent-stage-002)。
 
@@ -197,8 +200,7 @@ Trace ID: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf
 - 系统设计状态：已覆盖
 - 系统设计依据：[空间查询与探索](../../world-simulator/viewer/external-agent-world-view.design.md#view-query)组合适配/partial/容量合同；Fragment LOD仅承接背景细节，不替代完整探索。
 - 实现状态：部分实现
-- 实现与验证依据：本轮适用 Web 子集已实现，待完整测试；范围、实现 PR、局部测试及未实现边界见[本轮摘要](#stage-implementation-status)。
-- 核对日期与基线：2026-10-17；实现基线 `bb27f5c033674419d24575872bd64e8a0c44a4d0`；局部测试不代签完整验收。
+- 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)。
 - 剩余范围：授权空间投影、分页/聚合、可靠交互、密集质量与真实浏览器证据。
 - 验收：[AC-AGENT-STAGE-003](#ac-agent-stage-003)。
 
@@ -221,8 +223,7 @@ Trace ID: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a
 - 系统设计状态：已覆盖
 - 系统设计依据：[原生容器与支持边界](../../world-simulator/viewer/external-agent-world-view.design.md#view-native)组合共享Viewer和恢复合同；目标平台表不是当前支持声明。
 - 实现状态：部分实现
-- 实现与验证依据：本轮适用 Web 子集已实现，待完整测试；范围、实现 PR、局部测试及未实现边界见[本轮摘要](#stage-implementation-status)。
-- 核对日期与基线：2026-10-17；实现基线 `bb27f5c033674419d24575872bd64e8a0c44a4d0`；局部测试不代签完整验收。
+- 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)。
 - 剩余范围：实际WebView依赖/最低版本锁定、OS/架构发行资产、安全/恢复与质量验证。
 - 验收：[AC-AGENT-STAGE-004](#ac-agent-stage-004)。
 
@@ -245,8 +246,7 @@ Trace ID: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096
 - 系统设计状态：已覆盖
 - 系统设计依据：[合法高层指导](../../world-simulator/viewer/external-agent-world-view.design.md#view-guidance)组合主体固定、服务器重验和原操作恢复，不建立地图直接行动。
 - 实现状态：部分实现
-- 实现与验证依据：本轮适用 Web 子集已实现，待完整测试；范围、实现 PR、局部测试及未实现边界见[本轮摘要](#stage-implementation-status)。
-- 核对日期与基线：2026-10-17；实现基线 `bb27f5c033674419d24575872bd64e8a0c44a4d0`；局部测试不代签完整验收。
+- 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)。
 - 剩余范围：服务器接线、原操作幂等恢复、无权/转让/主体切换负例与真实世界结果。
 - 验收：[AC-AGENT-STAGE-005](#ac-agent-stage-005)。
 
@@ -275,7 +275,7 @@ Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096
 
 上述切片的局部测试、WebGL/WASM 构建和桌面/窄屏本地无 LLM 浏览器检查结果见对应 PR，均不代签完整产品验收。合入当时因缺私有测试世界和 GameClient 设备配置，正式独立试玩记录为 `blocked/not run`（用户已明确要求保留缺口并推进合入），该未验证欠项在取得真实独立试玩证据前继续保留。完整 REQ 的状态仍按各卡实际范围判断，不将未实现范围写成仅待测试。
 
-## 5.1 叶级 owner、authority、evidence 与 test tier 追踪
+### 5.1 叶级 owner、authority、evidence 与 test tier 追踪
 
 | REQ / AC关系 | 专业owner与边界 | 专业权威 | 验证证据与 test tier |
 | --- | --- | --- | --- |
@@ -285,7 +285,7 @@ Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096
 | [REQ-AGENT-STAGE-004](#req-agent-stage-004) / [AC-AGENT-STAGE-004](#ac-agent-stage-004) | Viewer/Launcher容器发行；QA逐平台。 | [Native](../../world-simulator/viewer/external-agent-world-view.design.md#view-native) | PW-RECOVERY/PLATFORM；test_tier_full，不相互代签。 |
 | [REQ-AGENT-STAGE-005](#req-agent-stage-005) / [AC-AGENT-STAGE-005](#ac-agent-stage-005) | Agent/Runtime指导权限结果；Viewer不另写世界。 | [指导](../../world-simulator/viewer/external-agent-world-view.design.md#view-guidance) | PW-IDENTITY/FRESHNESS；权限 test_tier_required，真实结果 test_tier_full。 |
 
-## 5.2 组合验收
+### 5.2 组合验收
 
 - RW-1：不读诊断即可识别世界、目标、相关对象/路线、blocker、下一步。
 - RW-2：空间关系可读，派生/抽象位置不冒充精度、资源事实或能力。
@@ -300,7 +300,7 @@ Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096
 - RW-11：Web和受支持原生各自交互，不由浏览器跳转或截图代签。
 - RW-12：观察衔接合法间接指导和原回执，不直接操控世界。
 
-### 5.2.1 验收权威与证据边界
+#### 5.2.1 验收权威与证据边界
 
 场景、指标、视口、密度、输入和平台组合见[专项验证手册](../../testing/manual/pixel-world-visualization-validation.manual.md)。普通CI先覆盖确定性合同，不强制每个文档PR跑付费模型/GPU/真人。真实玩法、S6、L5、发行和公开声明各按原authority；缺证据标未验证，不降低标准制造通过。
 

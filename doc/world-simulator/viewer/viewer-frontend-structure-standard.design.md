@@ -3,26 +3,28 @@
 - 对应需求文档: `doc/world-simulator/viewer/viewer-frontend-structure-standard.prd.md`
 - 结构债务 task 与验证记录：GitHub task issue evidence。
 
-## 2. 上游约束与相关角色
-
-### 2.1 需求承接与分配表
-
-| 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
-| --- | --- | --- | --- | --- |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#结构分层) | 按 app/pages/widgets/features/entities/shared 分工，import 从组合层指向复用层；目录按需要渐进引入。 | [本地条款](viewer-frontend-structure-standard.design.md#分层模型) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#拆分触发条件) | 生产 1200 / 测试 1600 行软阈值；触发后拆分、缩小或记录 owner/reason/nextTrigger 豁免；跨层与副作用混杂亦触发。 | [本地条款](viewer-frontend-structure-standard.design.md#split-trigger-contract) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#可接受拆分模式) | facade 只组装导出、compat wrapper、factory 与初始化委托，不接纳新业务职责。 | [本地条款](viewer-frontend-structure-standard.design.md#facade-策略) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#html-jsx-js-职责) | HTML shell、Solid JSX 展示和 JS helper/service 按职责分离；props 以 display inputs/callbacks 为界。 | [本地条款](viewer-frontend-structure-standard.design.md#组件策略) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#可接受拆分模式) | transport/auth/storage/runtime/metrics 归 owning service，浏览器 globals 和 storage keys 集中维护。 | [本地条款](viewer-frontend-structure-standard.design.md#state-service-策略) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#html-jsx-js-职责) | 抽取 helper/component 后保留行为断言；stable selector/DOM anchor 更名同步测试和 manual。 | [本地条款](viewer-frontend-structure-standard.design.md#test-策略) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#接口-数据) | 手写 source、canonical generated bundle、dist-only compat alias 与 runtime 分离。 | [本地条款](viewer-frontend-structure-standard.design.md#canonical-and-generated-artifacts) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [Build Truth 复制合同](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | 交付使用 canonical HTML/bundle 与 finalize 生成的 dist aliases，不消费 checkout root compat copies。 | [本地条款](viewer-frontend-structure-standard.design.md#dist-copy-contract) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-
 审计轮次: 1
 
 ## 1. 目标与边界
 
 让已有分层、facade、测试和生成资产义务可独立评审；只整理工程合同，不改变 UI、协议、WASM ABI、Hosted auth 或发布准入。
+
+## 2. 上游约束与相关角色
+
+### 2.1 需求承接与分配表
+
+> **本表共用外部依赖与产品适用性边界：** ① **外部 owner / dependency：** `Viewer engineering；涉及行为时由 QA 按影响面选择验证`；② **产品边界：** 各行均为纯前端代码结构或生成资产维护机制，不免除另有产品合同的 UI、模式与体验验收。
+
+| 上游 requirement / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（#anchor） |
+| --- | --- | --- |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#结构分层) | 按 app/pages/widgets/features/entities/shared 分工，import 从组合层指向复用层；目录按需渐进引入（产品 N/A; reason: 前端源码分层机制; scope: 目录与依赖方向合同）。 | [分层模型](#分层模型) |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#拆分触发条件) | 生产 1200 / 测试 1600 行软阈值与职责混杂触发拆分或记录 owner/reason/nextTrigger 豁免（产品 N/A; reason: 源码规模治理机制; scope: 拆分触发与豁免合同）。 | [拆分触发](#split-trigger-contract) |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#可接受拆分模式) | facade 只组装导出、compat wrapper、factory 与初始化委托，不接纳新业务职责（产品 N/A; reason: 模块门面维护机制; scope: facade 职责边界合同）。 | [Facade 策略](#facade-策略) |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#html-jsx-js-职责) | HTML shell、Solid JSX 展示和 JS helper/service 分离；props 以 display inputs/callbacks 为界（产品 N/A; reason: 组件代码分层机制; scope: 组件职责边界合同）。 | [组件策略](#组件策略) |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#可接受拆分模式) | transport/auth/storage/runtime/metrics 归 owning service，浏览器 globals 和 storage keys 集中维护（产品 N/A; reason: 服务模块封装机制; scope: 状态与服务边界合同）。 | [State/Service 策略](#state-service-策略) |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#html-jsx-js-职责) | 抽取 helper/component 后保留行为断言；stable selector/DOM anchor 更名同步测试和 manual（产品 N/A; reason: 前端测试维护机制; scope: 抽取测试保持合同）。 | [Test 策略](#test-策略) |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#接口-数据) | 手写 source、canonical generated bundle、dist-only compat alias 与 runtime 分离（产品 N/A; reason: 构建产物分层机制; scope: 源码与生成资产分离合同）。 | [Generated Artifact](#canonical-and-generated-artifacts) |
+| [Build Truth 复制合同](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | 交付使用 canonical HTML/bundle 与 finalize 生成的 dist aliases，不消费 checkout root compat copies（产品 N/A; reason: 交付复制脚本机制; scope: dist 复制输入合同）。 | [Dist Copy](#dist-copy-contract) |
 
 <a id="设计概览"></a>
 ## 3. 设计结构与概览
@@ -143,13 +145,15 @@ software_safe_src/
 
 ### 11.1 验证映射表
 
-| 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source or ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
-| --- | --- | --- | --- | --- | --- |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#结构分层) | [本地条款](viewer-frontend-structure-standard.design.md#分层模型) | 按 app/pages/widgets/features/entities/shared 分工，import 从组合层指向复用层；目录按需要渐进引入。 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)；人工审查 touched imports、公用 API 与责任归属；按抽取边界选 narrow test，不能用行数审计证明语义分层。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#拆分触发条件) | [本地条款](viewer-frontend-structure-standard.design.md#split-trigger-contract) | 生产 1200 / 测试 1600 行软阈值；触发后拆分、缩小或记录 owner/reason/nextTrigger 豁免；跨层与副作用混杂亦触发。 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)；运行 test:frontend-structure 并核对 registry/cap，人工逐项核对非行数触发条件。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#可接受拆分模式) | [本地条款](viewer-frontend-structure-standard.design.md#facade-策略) | facade 只组装导出、compat wrapper、factory 与初始化委托，不接纳新业务职责。 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)；核对公开导出及调用者，抽取后运行相应 test:ui/narrow tests；接口保持与职责分离须分别审查。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#html-jsx-js-职责) | [本地条款](viewer-frontend-structure-standard.design.md#组件策略) | HTML shell、Solid JSX 展示和 JS helper/service 按职责分离；props 以 display inputs/callbacks 为界。 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)；人工核对组件 props、markup 与 domain derivation，选择对应 component/entry 测试。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#可接受拆分模式) | [本地条款](viewer-frontend-structure-standard.design.md#state-service-策略) | transport/auth/storage/runtime/metrics 归 owning service，浏览器 globals 和 storage keys 集中维护。 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)；审读 owning module 与 factory 注入边界，选择实际受影响 service 测试；不改变 auth 业务语义。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#html-jsx-js-职责) | [本地条款](viewer-frontend-structure-standard.design.md#test-策略) | 抽取 helper/component 后保留行为断言；stable selector/DOM anchor 更名同步测试和 manual。 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)；逐一比较旧/新断言、DOM anchor 消费者及所选测试；可见 UI 改动另触发浏览器层。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
-| [配对 PRD](viewer-frontend-structure-standard.prd.md#接口-数据) | [本地条款](viewer-frontend-structure-standard.design.md#canonical-and-generated-artifacts) | 手写 source、canonical generated bundle、dist-only compat alias 与 runtime 分离。 | 运行 [alias fixture](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs)，核对 HTML 相等、JS import、claim 字段/route 及 root alias 不存在；结构审计仅在 dist 存在时检查生成 runtime。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
-| [Build Truth 复制合同](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | [本地条款](viewer-frontend-structure-standard.design.md#dist-copy-contract) | 交付使用 canonical HTML/bundle 与 finalize 生成的 dist aliases，不消费 checkout root compat copies。 | 运行 [copy fixture](../../../scripts/tests/copy-viewer-web-dist.test.sh)，检查 canonical/compat/CSS、可选 WASM manifest 与 archive；不以 fixture 代表实部署。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
+> **本表共用验证选择、evidence target 与未证明范围：** ① `V-S6` 表示按 `[S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)` 对 touched files 开展人工结构审查并选定对应 narrow tests；② **evidence target：** `同候选 diff、所选命令/结果与未执行项分别记录`；③ **未证明范围：** `静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布`。
+
+| 上游 requirement / professional acceptance（path#fragment） | 本设计条款（#anchor） | 独立义务与失败边界 | 准确验证方法、test/manual source 或 ID |
+| --- | --- | --- | --- |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#结构分层) | [分层模型](#分层模型) | 核对 touched imports 方向、public API 与层级职责（行数审计不证语义分层） | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)（同表首 `V-S6`） |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#拆分触发条件) | [拆分触发](#split-trigger-contract) | 核对 1200/1600 行阈值、registry/cap 与非行数混杂触发项 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)（同表首 `V-S6`；运行 `test:frontend-structure`） |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#可接受拆分模式) | [Facade 策略](#facade-策略) | 核对公开导出保持与 facade 无新增业务实现 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)（同表首 `V-S6`；运行对应 `test:ui`/narrow tests） |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#html-jsx-js-职责) | [组件策略](#组件策略) | 核对组件 props、markup 与 domain derivation 分离 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)（同表首 `V-S6`） |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#可接受拆分模式) | [State/Service 策略](#state-service-策略) | 核对 owning service、globals/keys 集中与 factory 注入边界 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)（同表首 `V-S6`） |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#html-jsx-js-职责) | [Test 策略](#test-策略) | 比较抽取前后行为断言与 DOM anchor 消费者同步 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)（同表首 `V-S6`） |
+| [配对 PRD](viewer-frontend-structure-standard.prd.md#接口-数据) | [Generated Artifact](#canonical-and-generated-artifacts) | 核对 HTML/JS alias、claim 字段及 root alias 不存在 | [alias fixture](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs) |
+| [Build Truth 复制合同](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | [Dist Copy](#dist-copy-contract) | 核对复制产物保留 canonical/compat/CSS 与 manifest/archive | [copy fixture](../../../scripts/tests/copy-viewer-web-dist.test.sh) |

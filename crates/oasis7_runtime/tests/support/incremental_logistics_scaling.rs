@@ -40,12 +40,9 @@ impl<R: ValueNodeReader> ValueNodeReader for Counted<'_, R> {
         Ok(page)
     }
 }
-pub(super) fn fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+pub(super) fn fixed_scalar_receiver_cost_excludes_unchanged_text_and_vectors(
+    compressions: &[PageCompression],
+) {
     for &compression in compressions {
         let mut observed = Vec::new();
         for (text_bytes, tags) in [(8_000, 4), (420_000, 64)] {

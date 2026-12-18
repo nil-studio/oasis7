@@ -11,15 +11,23 @@ use oasis7_world_incremental::{
     incremental_field_member::*, incremental_field_read::*, incremental_world_id_sets::*,
 };
 use oasis7_world_state::WorldState;
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};
 #[test]
 fn original_set_ids_and_empty_field_presence_survive_cold_reads() {
+    exercise_world_id_sets_cold_reads(&[PageCompression::Raw]);
+}
+
+#[test]
+fn original_set_ids_and_empty_field_presence_survive_cold_reads_zstd() {
+    exercise_world_id_sets_cold_reads(&[PageCompression::Zstd]);
+}
+
+fn exercise_world_id_sets_cold_reads(compressions: &[PageCompression]) {
     use WorldIdSetFieldV1 as Field;
     use WorldIdSetKeyRefV1 as Key;
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    for &compression in compressions {
         let dir = Directory::new();
         let path = dir.0.join("pages");
         let producer = MemoryBudget::new(32 << 20, 1 << 20).unwrap();

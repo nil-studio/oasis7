@@ -43,6 +43,11 @@ impl<'a, 'world, C: CurrentWorld> NativeDataSockets<'a, 'world, C> {
     }
 
     #[cfg(test)]
+    pub(crate) fn table_balance(&self) -> (usize, usize) {
+        self.syntax.table_balance()
+    }
+
+    #[cfg(test)]
     pub(crate) fn serve(&self, socket: TcpStream) -> Result<()> {
         self.admit(socket)?.serve()
     }

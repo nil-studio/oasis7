@@ -31,15 +31,15 @@
   1. Flow-LTPR-001: `收集 bug / PR / 长时样本 / 内容贡献 -> 填写证据字段 -> 按评分表打分 -> 输出建议档位`
   2. Flow-LTPR-002: `对外准备奖励说明 -> 用禁语清单复核 -> 删除任何 P2E / login reward 表述 -> 再交 producer 审核`
   3. Flow-LTPR-003: `producer 审核奖励建议档位 -> 决定是否批准与真实金额 -> 普通 merged PR 默认不超过 150 OC；若超过则必须写明 exceptional case 理由 -> 若批准则进入后续链上/多签执行`
-  4. Flow-LTPR-004: `贡献者提交 GitHub PR -> 如需进入奖励审核则填写可选 reward intake block -> liveops 从 PR 中读取 Reward Account / evidence link -> 再进入评分模板`
-  5. Flow-LTPR-005: `liveops 运行导入脚本 -> 脚本输出 ready/deferred/no_reward_review_requested 与 ledger-ready 字段 -> 再决定是否进入 reward ledger`
+  4. Flow-LTPR-004: `贡献者提交 GitHub PR -> 如需进入奖励审核则按操作包 §3.1 附上显式 opt-in Reward Review Intake 区块 -> liveops 从 PR 描述读取 Reward Account / evidence link -> 再进入评分模板`
+  5. Flow-LTPR-005: `liveops 按统一四态规则核验 PR 描述（原自动导入脚本已于 #7446 退役） -> 判定 ready/deferred/no_reward_review_requested/invalid_intake 并提取 ledger-ready 字段 -> 再决定是否进入 reward ledger`
 - Functional Specification Matrix:
 | 功能点 | 字段定义 | 动作行为 | 状态转换 | 计算规则 | 权限逻辑 |
 | --- | --- | --- | --- | --- | --- |
 | 贡献评分 | `reward_account`、`contribution_type`、`base_score`、`quality_modifier`、`duplicate_flag` | 按模板打分 | `captured -> scored -> reviewed` | `Reward Account` 仅作执行字段；重复低价值反馈降权 | `liveops_community` 记录，producer 审核 |
 | 证据字段 | `proof_link`、`build_id`、`repro_steps`、`duration_sample`、`reviewer` | 填充证据并核验完整性 | `missing -> complete` | 缺关键证据不得进入奖励建议池 | `liveops_community` 维护 |
-| GitHub PR Intake | `reward_review_request`、`reward_account`、`evidence_link`、`notes` | 在 PR 模板中按需保留 reward intake block | `deleted -> submitted -> imported` | 不申请 reward review 的作者应删除整个区块；不得在该区块使用 raw `public_key` 作为名称 | PR 作者填写，`liveops_community` 导入 |
-| PR Intake Import Script | `import_status`、`validation_error`、`missing_fields`、`ledger_row` | 解析 PR body 并输出 ledger-ready 结构化结果 | `parsed -> ready/deferred/no_reward_review_requested/invalid_intake` | `Request reward review` 必须显式为 `yes`；`Reward Account` 缺失时返回 `deferred`，未请求或 intake 无效时不建 row | `liveops_community` 执行 |
+| GitHub PR Intake | `reward_review_request`、`reward_account`、`evidence_link`、`notes` | 在 PR 描述中按操作包 §3.1 显式附上 opt-in `Reward Review Intake` 区块 | `omitted -> submitted -> imported` | 默认 PR 模板不预置该区块；未附带即视为不申请；不得在该区块使用 raw `public_key` 作为名称 | PR 作者按需附带，`liveops_community` 核验导入 |
+| PR Intake Status Triage | `import_status`、`validation_error`、`missing_fields`、`ledger_row` | 核验 PR body 并归类为四态结果（原自动导入脚本已于 `#7446` 退役） | `checked -> ready/deferred/no_reward_review_requested/invalid_intake` | `Request reward review` 必须显式为 `yes`；`Reward Account` 缺失时记 `deferred`，未请求或 intake 无效时不建 row | `liveops_community` 执行 |
 | 奖励建议档位 | `eligible-small`、`eligible-medium`、`eligible-large`、`no-token-recommendation` | 根据总分给出建议档位 | `scored -> recommended` | 只给档位，不给固定 token 数额 | `producer_system_designer` 决定是否批准 |
 | 禁语清单 | `forbidden_phrase`、`safe_phrase` | 审核对外 copy | `draft -> safe/block` | 命中禁语即阻断 | `liveops_community` 起草，producer 审核 |
 - Acceptance Criteria:
@@ -49,8 +49,8 @@
   - AC-4: 对外模板不得出现 `play-to-earn`、`login reward`、`time played = token`、`come play to earn`、`airdrop for players`。
   - AC-5: 奖励建议档位只允许使用 `eligible-small / eligible-medium / eligible-large / no-token-recommendation`，不得公开固定 token 数额或固定 token/point 比率。
   - AC-5A: 若贡献来源是普通 merged PR，producer 审批的默认真实发放 ceiling 为 `150 OC`；任何 `>150 OC` 的 row 都必须在 approval note 中写明 exceptional case 理由，且不得把 `1500 OC` 重新表述成常规 MR 档位。
-  - AC-6: 若 GitHub PR 被视作贡献证据入口，默认 PR 模板必须提供可选 reward intake block，字段至少包含 `Reward Account`，不得把 raw `public key` 当作 claimant 名称字段。
-  - AC-7: 仓库必须提供可执行导入脚本，至少支持 `--body-file` 离线解析，并能输出 `ready / deferred / no_reward_review_requested / invalid_intake` 四类状态。
+  - AC-6: 若 GitHub PR 被视作贡献证据入口，操作包（`readme-limited-preview-contributor-reward-pack.md` §3.1）必须提供可直接复制附带的显式 opt-in `Reward Review Intake` 区块（默认 `.github/pull_request_template.md` 不预置该块以保持常规研发 PR 精简），字段至少包含 `Reward Account`，不得把 raw `public key` 当作 claimant 名称字段。
+  - AC-7: PR 来源贡献审核必须统一执行 `ready / deferred / no_reward_review_requested / invalid_intake` 四态判定规则（原自动导入脚本已于 `#7446` 退役，现由 `liveops_community` 按同一四态合同人工核验）。
 - Non-Goals:
   - 本专题不决定具体 token 发放数量。
   - 不替代 `qa_engineer` 的创世配置审计职责。
@@ -67,13 +67,13 @@
   - `doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md`
   - `doc/testing/governance/token-genesis-allocation-audit-checklist.prd.md`
   - `doc/readme/governance/readme-limited-preview-invite-pack-2026-03-22.md`
-  - `scripts/readme-reward-pr-intake-import.py`
+  - 原 `scripts/readme-reward-pr-intake-import.py`（已退役）
 - Edge Cases & Error Handling:
   - 多人重复提交同一 bug：只给首个高质量提交 full 分，后续重复只保留低分或不计分。
   - 只有情绪反馈、没有证据：记录但不进入 token 建议池。
   - PR 未合并但价值高：可给 `eligible-small` 或 `eligible-medium` 建议，但必须说明状态。
-  - PR 作者删除了 reward intake block：视为该 PR 未申请 reward review；若后续要进入奖励审核，必须补齐 `Reward Account` 或由 liveops 补录后标记来源。
-  - PR 作者保留 intake block 但 `Request reward review` 不是显式 `yes`：导入脚本应返回 `invalid_intake`，不得默认为已申请。
+  - PR 未附带 reward intake 申请块（默认 PR 模板已移除该可选块）：视为该 PR 未申请 reward review；若贡献者主动申请或后续进入奖励审核，须在 PR 描述显式补齐 `Reward Account` 或由 liveops 补录后标记来源。
+  - PR 附带 intake 申请块但 `Request reward review` 不是显式 `yes`：视为 `invalid_intake`（原自动导入脚本已于 `#7446` 退役，现由 liveops 人工核验 PR 描述），不得默认为已申请。
   - 若贡献者只提供 raw `public key` 派生材料，进入奖励模板前必须先收口为 `Reward Account`，不得把 raw `public key` 直接当作领取名称展示。
   - 普通 merged PR 即使证据完整、价值较高，也不得默认滑到 `1500 OC` 这一层；若 producer 认为必须高于 `150 OC`，必须把安全关键、release-blocking 或其他 exceptional 理由写进审批备注。
   - 对外问“玩多久能拿多少 token”：必须明确回答“没有固定时长换算，不按在线时长发放”。
@@ -107,8 +107,8 @@
 | DEC-LTPR-002 | 只输出奖励建议档位，不公开固定 token 数额 | 直接公布每种贡献对应多少 token | 先控制承诺，再决定实际分发。 |
 | DEC-LTPR-003 | 模板不依赖 invite-only | 把奖励资格绑定到 invite-only 名单 | 用户已经确认不做 product-level invite-only，模板必须与此一致。 |
 | DEC-LTPR-004 | reward intake 与执行层统一只要求 `Reward Account` | 在 PR intake 里继续保留一套独立 claimant 字段 | 这条链路的目标是可执行收款；名称层已有 `Contributor / Public Handle / GitHub` 可追溯，额外 claimant 字段会增加填写负担。 |
-| DEC-LTPR-005 | GitHub PR 如要直接进入奖励审核，使用可选 reward intake block 收集 `Reward Account` | 继续要求 liveops 在评论/私聊里二次追问账户字段，或在 PR 模板里直接索要 raw `public_key` | PR 已是公开贡献面；把 reward intake 做成可选结构化区块，既方便导入台账，也能保持模板最小必填面。 |
-| DEC-LTPR-006 | 用仓库脚本解析 PR intake block 并输出结构化导入状态 | 继续靠 liveops 人工抄 PR body、口头判断 `ready/deferred/no_reward_review_requested` | 脚本化导入能把重复劳动和判定歧义收掉，同时把必填 contract 收口到单一 `Reward Account`。 |
+| DEC-LTPR-005 | GitHub PR 如要直接进入奖励审核，由作者按操作包 §3.1 显式附上 opt-in `Reward Review Intake` 区块收集 `Reward Account`（默认 PR 模板不预置） | 在每个常规工程 PR 默认模板预置奖励申请块，或要求在评论/私聊二次追问、直接索要 raw `public_key` | 显式 opt-in 既保留结构化收款字段，又避免对日常非申领研发 PR 造成模板噪声。 |
+| DEC-LTPR-006 | 保留 `ready / deferred / no_reward_review_requested / invalid_intake` 固定四态判定合同，原低频导入脚本于 `#7446` 退役后由 liveops 按同合同核验 | 无状态枚举的口头随意判断，或继续维护零调用专用解析脚本 | 统一状态枚举足以消除判定歧义，同时减少仓库低频治理脚本维护负担。 |
 | DEC-LTPR-007 | 普通 merged PR 的默认真实发放 ceiling 收紧到 `150 OC`，`1500 OC` 只保留给极少数 exceptional case | 继续让单个 merged PR 在没有 exceptional note 时也能默认落到 `1500 OC` | 当前总量口径改为 `10B` 后，普通 MR 的激励应继续保持保守，不应把 `1500 OC` 变成常规 merged PR 预期。 |
 
 <a id="7-执行模板执行版"></a>

@@ -1,6 +1,6 @@
 # oasis7 Runtime：可兑现节点资产与电力兑换闭环（二期审计与签名加固，发布说明）
 
-本发布说明按既有 [Task #2655 保留决定](https://github.com/eng-cc/oasis7/issues/2655#issuecomment-5088835783)继续保留 AHA provenance、接口和兼容边界；原 AHA 执行 Task 未唯一核实，不把后续整理 Task 当成原实现者。回归和工作区格式化观察仅属于原发布窗口，不表示今日运行入口、PASS 或待办。
+本发布说明按既有 [Task #2655 保留决定](https://github.com/nil-studio/oasis7/issues/2655#issuecomment-5088835783)继续保留 AHA provenance、接口和兼容边界；原 AHA 执行 Task 未唯一核实，不把后续整理 Task 当成原实现者。回归和工作区格式化观察仅属于原发布窗口，不表示今日运行入口、PASS 或待办。
 
 审计轮次: 5
 ## 发布范围
@@ -9,10 +9,10 @@
   - 当前追踪：GitHub Issue / GitHub Project
   - 本文件仅保留历史 AHA 发布 provenance，不是现行 operator runbook。
 - 代码主线：
-  - `crates/oasis7_runtime/src/reward_asset.rs`
+  - `crates/oasis7_world_state/src/reward_asset.rs`
   - `crates/oasis7_runtime/src/world/resources.rs`
   - `crates/oasis7_runtime/src/tests/reward_asset.rs`
-  - `crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs`
+  - [退役前的 Viewer 源码快照](https://github.com/nil-studio/oasis7/blob/8de6475fed1191477bca915498318fad945b1ce6/crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs)
 
 ## 交付摘要
 - AHA-2：结算签名语义升级为 `mintsig:v1:<sha256>`，并提供 `World::verify_reward_mint_record_signature` 校验接口。
@@ -38,11 +38,11 @@
 
 ## 回归验证
 - 资产闭环与签名/审计：
-  - `env -u RUSTC_WRAPPER cargo test -p oasis7 reward_asset_ -- --nocapture`
+  - `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime reward_asset_ -- --nocapture`
 - reward runtime 参数与报表单测：
   - `env -u RUSTC_WRAPPER cargo test -p oasis7_viewer_runtime --bin oasis7_viewer_live -- --nocapture`
 - 编译检查：
-  - `env -u RUSTC_WRAPPER cargo check -p oasis7`
+  - `env -u RUSTC_WRAPPER cargo check -p oasis7_runtime`
 
 ## 已知事项
 - `mintsig:v1` 仍为可重算摘要语义，不等同于真实私钥签名；后续可平滑升级到硬签名方案（如 `mintsig:v2`）。

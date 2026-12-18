@@ -220,7 +220,7 @@ class Updater:
             for name in manifest["components"]:
                 if not (root / self.c["components"][name]["relative_path"]).exists():
                     raise ValueError("missing component payload")
-            for name in ("oasis7_chain_runtime", "oasis7_game_launcher", "oasis7_viewer_live", "oasis7_game_client"):
+            for name in ("oasis7_chain_runtime", "oasis7_game_launcher", "oasis7_local_server", "oasis7_game_client"):
                 binary = root / "bin" / name
                 if not binary.is_file() or not os.access(binary, os.X_OK):
                     raise ValueError("missing executable runtime component")

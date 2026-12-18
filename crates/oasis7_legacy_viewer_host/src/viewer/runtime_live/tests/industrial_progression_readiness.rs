@@ -576,46 +576,33 @@ fn runtime_gameplay_allows_recipe_when_current_site_authority_revision_changes()
 }
 
 #[test]
-fn runtime_gameplay_keeps_recipe_schedule_enabled_when_site_is_deactivated() {
+fn runtime_gameplay_keeps_recipe_schedule_enabled_when_site_is_deactivated_or_revoked() {
     let _guard = lock_test_llm_env();
-    let (mut server, _agent_id) = ready_smelter_for_schedule_site_parity(75);
-    let mut site_authority = server
-        .world
-        .state()
-        .factory_site_authorities
-        .get("site-smelter")
-        .expect("smelter site authority")
-        .clone();
-    site_authority.authority_revision = site_authority.authority_revision.saturating_add(1);
-    site_authority.active = false;
-    server
-        .world
-        .set_factory_site_authority(site_authority)
-        .expect("deactivate smelter site authority");
-
-    assert_smelter_schedule_enabled(&mut server, "recipe schedule after site deactivation");
-}
-
-#[test]
-fn runtime_gameplay_keeps_recipe_schedule_enabled_when_site_access_is_revoked() {
-    let _guard = lock_test_llm_env();
-    let (mut server, _agent_id) = ready_smelter_for_schedule_site_parity(76);
-    let mut site_authority = server
-        .world
-        .state()
-        .factory_site_authorities
-        .get("site-smelter")
-        .expect("smelter site authority")
-        .clone();
-    site_authority.authority_revision = site_authority.authority_revision.saturating_add(1);
-    site_authority.owner_agent_id = "revoked-site-owner".to_string();
-    site_authority.authorized_agent_ids.clear();
-    server
-        .world
-        .set_factory_site_authority(site_authority)
-        .expect("revoke smelter site access");
-
-    assert_smelter_schedule_enabled(&mut server, "recipe schedule after site access revocation");
+    for (seed, deactivate_only, label) in [
+        (75, true, "recipe schedule after site deactivation"),
+        (76, false, "recipe schedule after site access revocation"),
+    ] {
+        let (mut server, _agent_id) = ready_smelter_for_schedule_site_parity(seed);
+        let mut site_authority = server
+            .world
+            .state()
+            .factory_site_authorities
+            .get("site-smelter")
+            .expect("smelter site authority")
+            .clone();
+        site_authority.authority_revision = site_authority.authority_revision.saturating_add(1);
+        if deactivate_only {
+            site_authority.active = false;
+        } else {
+            site_authority.owner_agent_id = "revoked-site-owner".to_string();
+            site_authority.authorized_agent_ids.clear();
+        }
+        server
+            .world
+            .set_factory_site_authority(site_authority)
+            .expect("update smelter site authority");
+        assert_smelter_schedule_enabled(&mut server, label);
+    }
 }
 
 #[test]
@@ -855,48 +842,54 @@ fn runtime_gameplay_action_unlocks_first_expansion_tradeoff_after_scale_out() {
 }
 
 #[test]
-fn runtime_gameplay_actions_allow_assembler_build_from_authoritative_builder_ledger() {
+fn runtime_gameplay_actions_gate_assembler_build_on_complete_authoritative_builder_ledger() {
     let _guard = lock_test_llm_env();
-    let (mut server, agent_id, public_key, private_key) =
-        setup_runtime_industrial_gameplay_session(35);
-    build_first_smelter_via_gameplay_action(
-        &mut server,
-        agent_id.as_str(),
-        public_key.as_str(),
-        private_key.as_str(),
-        35,
-    );
-    settle_one_smelter_iron_ingot_job(
-        &mut server,
-        agent_id.as_str(),
-        public_key.as_str(),
-        private_key.as_str(),
-        36,
-    );
-    let agent_ledger = crate::runtime::MaterialLedgerId::agent(agent_id.as_str());
-    server
-        .world
-        .set_ledger_material_balance(agent_ledger.clone(), "iron_ingot", 10)
-        .expect("seed agent iron ingot");
-    server
-        .world
-        .set_ledger_material_balance(agent_ledger.clone(), "copper_wire", 8)
-        .expect("seed agent copper wire");
-    server
-        .world
-        .set_ledger_material_balance(agent_ledger, "structural_frame", 8)
-        .expect("seed agent structural frame");
-
-    let gameplay = expect_player_gameplay(
-        &mut server,
-        "player gameplay after seeding assembler build materials on agent ledger",
-    );
-    let assembler_action = gameplay
-        .available_actions
-        .iter()
-        .find(|action| action.action_id == "build_factory_assembler_mk1")
-        .expect("assembler build action");
-    assert_eq!(assembler_action.disabled_reason, None);
+    for (seed, structural_frames, expect_enabled) in [(35, 8, true), (36, 0, false)] {
+        let (mut server, agent_id, public_key, private_key) =
+            setup_runtime_industrial_gameplay_session(seed);
+        build_first_smelter_via_gameplay_action(
+            &mut server,
+            agent_id.as_str(),
+            public_key.as_str(),
+            private_key.as_str(),
+            seed as u64,
+        );
+        settle_one_smelter_iron_ingot_job(
+            &mut server,
+            agent_id.as_str(),
+            public_key.as_str(),
+            private_key.as_str(),
+            (seed + 1) as u64,
+        );
+        let agent_ledger = crate::runtime::MaterialLedgerId::agent(agent_id.as_str());
+        for (material, amount) in [
+            ("iron_ingot", 10),
+            ("copper_wire", 8),
+            ("structural_frame", structural_frames),
+        ] {
+            server
+                .world
+                .set_ledger_material_balance(agent_ledger.clone(), material, amount)
+                .expect("seed builder ledger material");
+        }
+        let gameplay = expect_player_gameplay(&mut server, "assembler builder ledger check");
+        let assembler_action = gameplay
+            .available_actions
+            .iter()
+            .find(|action| action.action_id == "build_factory_assembler_mk1")
+            .expect("assembler build action");
+        if expect_enabled {
+            assert_eq!(assembler_action.disabled_reason, None);
+        } else {
+            let reason = assembler_action
+                .disabled_reason
+                .as_deref()
+                .expect("split ledger cost should keep assembler action disabled");
+            assert!(reason.contains("insufficient builder material"));
+            assert!(reason.contains("structural_frame"));
+            assert!(reason.contains("replenish"));
+        }
+    }
 }
 
 #[test]
@@ -1070,57 +1063,6 @@ fn runtime_gameplay_actions_disable_factory_build_when_site_authority_is_inactiv
     assert!(
         disabled_reason.contains(agent_id.as_str()) || disabled_reason.contains("site-smelter")
     );
-}
-
-#[test]
-fn runtime_gameplay_actions_keep_assembler_build_disabled_when_cost_is_split_across_ledgers() {
-    let _guard = lock_test_llm_env();
-    let (mut server, agent_id, public_key, private_key) =
-        setup_runtime_industrial_gameplay_session(36);
-    build_first_smelter_via_gameplay_action(
-        &mut server,
-        agent_id.as_str(),
-        public_key.as_str(),
-        private_key.as_str(),
-        36,
-    );
-    settle_one_smelter_iron_ingot_job(
-        &mut server,
-        agent_id.as_str(),
-        public_key.as_str(),
-        private_key.as_str(),
-        37,
-    );
-    let agent_ledger = crate::runtime::MaterialLedgerId::agent(agent_id.as_str());
-    server
-        .world
-        .set_ledger_material_balance(agent_ledger.clone(), "structural_frame", 0)
-        .expect("keep structural frames outside the authoritative builder ledger");
-    server
-        .world
-        .set_ledger_material_balance(agent_ledger.clone(), "iron_ingot", 10)
-        .expect("seed agent iron ingot");
-    server
-        .world
-        .set_ledger_material_balance(agent_ledger, "copper_wire", 8)
-        .expect("seed agent copper wire");
-
-    let gameplay = expect_player_gameplay(
-        &mut server,
-        "player gameplay with split assembler build materials across ledgers",
-    );
-    let assembler_action = gameplay
-        .available_actions
-        .iter()
-        .find(|action| action.action_id == "build_factory_assembler_mk1")
-        .expect("assembler build action");
-    let disabled_reason = assembler_action
-        .disabled_reason
-        .as_deref()
-        .expect("split ledger cost should keep assembler action disabled");
-    assert!(disabled_reason.contains("insufficient builder material"));
-    assert!(disabled_reason.contains("structural_frame"));
-    assert!(disabled_reason.contains("replenish"));
 }
 
 #[test]

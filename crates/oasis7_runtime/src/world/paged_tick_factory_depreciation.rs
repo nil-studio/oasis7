@@ -930,13 +930,27 @@ where
         route: FactoryDepreciationRoute<'_, '_>,
         maximum: usize,
     ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, EventRouteFailure> {
-        let mut frame = Self::begin(owner, control)?;
+        Self::begin(owner, control)?.depreciate_before_fifo(route, maximum)
+    }
+
+    fn depreciate_before_fifo(
+        self,
+        route: FactoryDepreciationRoute<'_, '_>,
+        maximum: usize,
+    ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, EventRouteFailure> {
+        let mut frame = self;
+        let control = frame.control;
+        let start = frame
+            .commands
+            .stage
+            .as_ref()
+            .map_or(0, |s| s.private_event_count());
         let batch = frame.prepare_factory_depreciation_batch(maximum)?;
         batch.consume_all(|body| frame.publish_depreciation(body, maximum))?;
 
         let with_modules = matches!(&route, FactoryDepreciationRoute::WithModules(_));
         if let FactoryDepreciationRoute::WithModules(worker) = route {
-            // The Frame was just created; its journal had no private entries.
+            // Authority entries, if present, precede depreciation and are not its inputs.
             // Freeze the end now so subscriber output cannot become another
             // prologue input. The same Stage shadows successive routes.
             let end = frame
@@ -950,7 +964,7 @@ where
                 super::agents::pay_lookup(reducer_rows.len(), key, ctx)?;
                 Ok(reducer_rows.get(key).map(Vec::as_slice))
             };
-            for index in 0..end {
+            for index in start..end {
                 frame.run_private_post_event(
                     index,
                     None,
@@ -992,9 +1006,13 @@ where
             stage.append_indexed_factory_depreciation(
                 control,
                 NativeFactoryDepreciationEvent(event),
-                |body| {
-                    self.contribute_factory_depreciation_fields(body, maximum)
-                        .map(|_| ())
+                |stage, body| {
+                    self.contribute_factory_depreciation_fields_with_stage(
+                        Some(stage),
+                        body,
+                        maximum,
+                    )
+                    .map(|_| ())
                 },
             )
         })();
@@ -1027,47 +1045,34 @@ where
             prepare_batch(world, &self.factories, self.clock.time(), maximum, ctx)
         })
     }
-
-    /// Update private candidate fields from an admitted depreciation body.
-    /// The enclosing private prologue owns event admission and routing.
-    pub(super) fn contribute_factory_depreciation_fields(
-        &mut self,
-        body: &crate::DomainEvent,
-        maximum: usize,
-    ) -> Result<bool, PagedActionError> {
-        let world = self.agents.projection_base();
-        let factories = &self.factories;
-        let materials = &mut self.materials;
-        let (materials, durability) = self.control.with_io(move |tx, _, _, ctx| {
-            tx.contribute(move |_| {
-                ctx.contribute(move |ctx| {
-                    ctx.charge_work(1, 0)?;
-                    if !factories.projection_base_matches(&world.state)
-                        || !materials.projection_base_matches(&world.state)
-                    {
-                        return Err(PagedActionError::Invalid("tick factory candidate source"));
-                    }
-                    // A missing Factory still normalizes materials. Prepare both
-                    // before the control contribution's last cancellation poll.
-                    let materials =
-                        materials.prepare_factory_depreciation_body(body, maximum, ctx)?;
-                    let durability = factories.prepare_durability_event(body, ctx)?;
-                    Ok((materials, durability))
-                })
-            })
-        })?;
-        let changed = durability.is_some();
-        if let Some(durability) = durability {
-            durability.apply(&mut self.factories);
-        }
-        materials.apply();
-        Ok(changed)
-    }
 }
 
+#[path = "paged_tick_factory_depreciation_power.rs"]
+mod depreciation_power;
+
 #[path = "paged_tick_native_build_fifo.rs"]
-mod native_build_fifo;
+pub(super) mod native_build_fifo;
 
 #[cfg(test)]
 #[path = "paged_tick_factory_depreciation_tests.rs"]
 mod tests;
+
+pub(super) fn order_identity_conflict<C: FnMut() -> bool>(
+    factories: &FactoryRows<'_>,
+    owner: &str,
+    player: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<bool, PagedActionError> {
+    let world = factories.base;
+    let mut meter = PaidIndustrialMeter {
+        world,
+        factories,
+        ctx,
+    };
+    world
+        .industrial_owner_identity_conflicts_with_meter(owner, player, &mut meter)
+        .map_err(|e| match e {
+            IndustrialMeterError::Fatal(e) => e,
+            IndustrialMeterError::Codec => invalid(),
+        })
+}

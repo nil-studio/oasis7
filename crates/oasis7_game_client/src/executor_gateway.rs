@@ -1,5 +1,7 @@
 //! Trusted local transport adapter. No owner authority or raw-key API.
-use crate::identity_client::{IdentityClient, IdentityClientConfig};
+use crate::identity_client::{
+    DEFAULT_COOLDOWN_SECS, IdentityClient, IdentityClientConfig, IdentityHttpError,
+};
 use crate::{WorldServiceClientConfig, WorldServiceClientError as Error};
 use ed25519_dalek::SigningKey;
 use oasis7_agent_api::game::{GameTaskFenceV1, GameTaskStatusV1};
@@ -11,6 +13,7 @@ use oasis7_client_storage::identity_store::ExecutorControlStore;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 #[cfg(test)]
 #[path = "executor_gateway_tests.rs"]
@@ -562,11 +565,7 @@ impl ExecutorGatewayContext {
                 "/entry-executor/control",
                 &serde_json::to_value(original).map_err(assurance)?,
             )
-            .map_err(|_| {
-                Error::Transport(
-                    "executor gateway outcome unknown; retain original operation".into(),
-                )
-            })?;
+            .map_err(map_identity_gateway_error)?;
         if let Some(error) = reply.get("upstream_read_error") {
             if let Some(code) = fixed_read_drift(path, error)
                 .filter(|_| reply.get("world_response").is_none_or(Value::is_null))
@@ -604,6 +603,32 @@ impl ExecutorGatewayContext {
             &self.trusted_service_key,
         )
         .map_err(assurance)
+    }
+}
+
+fn map_identity_gateway_error(error: IdentityHttpError) -> Error {
+    match error {
+        IdentityHttpError::HttpStatus {
+            status: 429,
+            retry_after,
+            ..
+        } => Error::Cooldown {
+            status: 429,
+            retry_after: retry_after.unwrap_or_else(|| Duration::from_secs(DEFAULT_COOLDOWN_SECS)),
+        },
+        IdentityHttpError::HttpStatus {
+            status: status @ (400 | 401 | 403 | 409),
+            error_code,
+            ..
+        } => Error::Rejected {
+            status,
+            message: error_code,
+        },
+        IdentityHttpError::HttpStatus { .. }
+        | IdentityHttpError::Transport(_)
+        | IdentityHttpError::Other(_) => {
+            Error::Transport("executor gateway outcome unknown; retain original operation".into())
+        }
     }
 }
 

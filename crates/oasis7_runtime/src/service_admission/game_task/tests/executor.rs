@@ -5,6 +5,7 @@ use oasis7_agent_api::game::{
     TaskContextIdentityV1,
 };
 
+#[cfg(feature = "test_tier_full")]
 #[path = "prefix_lease.rs"]
 mod prefix_lease;
 
@@ -158,6 +159,7 @@ fn task_provider_prefix_result(
         rejected: rejected.map(str::to_owned),
     }
 }
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_task_executor_staged_conflict_goal_change_and_revocation_are_fenced() {
     let (mut world, owner, delegate, initial) = boot();
@@ -231,6 +233,7 @@ fn game_task_executor_staged_conflict_goal_change_and_revocation_are_fenced() {
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn validated_history_selects_only_one_accepted_task_provider_prefix() {
     let (mut world, owner, delegate, initial) = boot();
@@ -316,6 +319,7 @@ fn validated_history_selects_only_one_accepted_task_provider_prefix() {
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_task_executor_invalid_history_tail_and_weak_or_foreign_bind_fail_closed() {
     let (mut world, owner, delegate, initial) = boot();
@@ -364,6 +368,7 @@ fn game_task_executor_invalid_history_tail_and_weak_or_foreign_bind_fail_closed(
     assert!(verify_executor_control(&proof).is_err());
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_task_executor_core_commit_rejects_unfenced_and_uncaptured_actions_without_mutation() {
     let (mut world, owner, delegate, initial) = boot();
@@ -454,9 +459,11 @@ fn game_task_executor_core_commit_rejects_unfenced_and_uncaptured_actions_withou
     assert_eq!(world.snapshot(), before);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[path = "legacy_retirement.rs"]
 mod legacy_retirement;
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn game_executor_cold_revision_chain_accepts_next_control() {
     let (mut world, owner) = fixture_with_formal_history(true);
@@ -530,8 +537,13 @@ fn game_executor_cold_revision_chain_accepts_next_control() {
     );
 }
 
-#[test]
-fn native_task_authority_needs_real_executor_but_no_provider_context() {
+fn native_prefix_fixture() -> (
+    World,
+    String,
+    TaskContextIdentityV1,
+    CanonicalIntentResultV1,
+    crate::RuntimeCognitionCommitRequestV1,
+) {
     let (mut world, owner, delegate, initial) = boot();
     assert!(world.capability_invocation_contexts().is_empty());
     let before = world.snapshot();
@@ -579,17 +591,7 @@ fn native_task_authority_needs_real_executor_but_no_provider_context() {
         provider_invocation_commitment: format!("blake3:{}", "33".repeat(32)),
         valid_until_tick: DecimalU64(authority.valid_until_tick),
     };
-    let mut prefix_world = world.clone();
-    prefix_world
-        .record_world_service_result(task_provider_prefix_result(
-            &world,
-            &context,
-            &delegate,
-            "native-prefix",
-            4,
-            None,
-        ))
-        .unwrap();
+    let prefix = task_provider_prefix_result(&world, &context, &delegate, "native-prefix", 4, None);
     let mut intent =
         oasis7_client_api::world_service::task_context::task_cognition_intent_from_public_context(
             &context,
@@ -603,9 +605,47 @@ fn native_task_authority_needs_real_executor_but_no_provider_context() {
         )
         .unwrap();
     intent.request.capability_snapshot_hash = format!("blake3:{}", "99".repeat(32));
+    (world, owner, context, prefix, intent.request)
+}
+
+#[test]
+fn staged_native_prefix_checks_authority_and_skips_rejected_results() {
+    let (world, _, context, mut prefix, request) = native_prefix_fixture();
+    let authority = world
+        .canonical_native_task_authority(&context.fence)
+        .unwrap();
+    let validate = |result: &CanonicalIntentResultV1| {
+        validate_task_commit_context(
+            &world,
+            &request,
+            &context.fence,
+            &authority.signer_delegation.delegate_public_key,
+            std::slice::from_ref(result),
+        )
+        .unwrap_err()
+    };
+    assert_eq!(
+        validate(&prefix),
+        "native task action authority root changed"
+    );
+    prefix.rejected = Some("rejected".into());
+    assert_eq!(
+        validate(&prefix),
+        "task action has no matching canonical context"
+    );
+}
+
+#[test]
+fn native_task_authority_needs_real_executor_but_no_provider_context() {
+    let (mut world, owner, context, prefix, request) = native_prefix_fixture();
+    let current = current_control(&world, "agent").unwrap().unwrap();
+    let fence = context.fence.clone();
+    let authority = world.canonical_native_task_authority(&fence).unwrap();
+    let mut prefix_world = world.clone();
+    prefix_world.record_world_service_result(prefix).unwrap();
     let error = validate_task_commit_context(
         &prefix_world,
-        &intent.request,
+        &request,
         &fence,
         &authority.signer_delegation.delegate_public_key,
         &[],
@@ -685,6 +725,7 @@ fn native_task_authority_needs_real_executor_but_no_provider_context() {
     assert!(world.canonical_native_task_authority(&fence).is_err());
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn native_task_authority_accepts_consistent_finality_with_unrelated_provider() {
     let (mut world, owner, delegate, initial) = boot_with_fixture(fixture_with_initial_finality(
@@ -712,5 +753,6 @@ fn native_task_authority_accepts_consistent_finality_with_unrelated_provider() {
     world.canonical_native_task_authority(&fence).unwrap();
 }
 
+#[cfg(feature = "test_tier_full")]
 #[path = "terminal_v2.rs"]
 mod terminal_v2;

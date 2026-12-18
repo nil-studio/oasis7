@@ -41,7 +41,7 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
   - PRD-WORLD_SIMULATOR-037: As a 玩家 / 制作人, I want a provider-backed Local Provider path whose current contract tuple is `agent_decision_source=provider_backed + agent_provider_backend=provider_local_bridge + agent_provider_contract=worldsim_provider_v1 + agent_provider_transport=loopback_http`, so that I can try external agent-driven gameplay through localhost without deploying remote services or weakening runtime authority.
 - Critical User Flows:
   1. Flow-OC-LOCAL-001（首次安装与发现）:
-     `用户安装并启动 Local Provider 本地服务 -> launcher 探测 localhost provider -> 显示版本/状态 -> 用户选择 provider-backed Local Provider（compat alias 可显示为 agent_direct_connect/Local Provider(Local HTTP)）`。
+     `用户安装并启动 Local Provider 本地服务 -> launcher 探测 localhost provider -> 显示版本/状态 -> 用户选择 provider-backed Local Provider`。
   2. Flow-OC-LOCAL-002（玩家绑定与启动）:
      `选择 provider -> 核验玩家身份与目标 Agent 的取得/委托权限 -> 绑定 player_id / agent_id -> 启动游戏 -> runtime 为目标 agent 使用 Local ProviderAdapter`。绑定不会创建免费的游戏 Agent 或扩大授权；NPC profile 是测试配置，不能代替真实玩家绑定验收。
   3. Flow-OC-LOCAL-003（决策闭环）:
@@ -54,7 +54,7 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
 | 功能点 | 字段定义 | 按钮/动作行为 | 状态转换 | 排序/计算规则 | 权限逻辑 |
 | --- | --- | --- | --- | --- | --- |
 | Provider 发现 | `provider_id/version/capabilities/health` | launcher 自动探测或手动刷新本机 provider | `offline -> discovered -> ready` | 仅探测 allowlist 端口/路径；info 中的 `capabilities` 是 provider 元数据，不是 Runtime subject-bound capability catalog | 仅本机回环地址 |
-| Provider 选择 | `agent_decision_source=provider_backed`、`agent_provider_backend=provider_local_bridge`、`agent_provider_contract=worldsim_provider_v1`、`agent_provider_transport=loopback_http`、`compat_aliases=[agent_direct_connect,provider_loopback_http]` | 用户在设置中心选择本地 Local Provider | `builtin_llm -> provider_backed` | UI/文档使用结构化 provider 维度；旧接入方式/实现名只保留兼容说明 | 仅本地用户可配 |
+| Provider 选择 | `agent_decision_source=provider_backed`、`agent_provider_backend=provider_local_bridge`、`agent_provider_contract=worldsim_provider_v1`、`agent_provider_transport=loopback_http` | 用户在设置中心选择本地 Local Provider | `builtin_llm -> provider_backed` | UI/文档使用结构化 provider 维度 | 仅本地用户可配 |
 | 决策请求 | `POST /v1/world-simulator/decision-context` + `ContinuousAgentRequestContextV1` outer（inner `DecisionRequest`） | runtime 对目标 agent 发起一次带 cognition identity 与 Runtime capability context 的决策请求 | `observed -> requesting -> responded` | 每 tick 每 agent 至多一请求；target route 不接受 bare DTO | 仅本地 runtime 发起 |
 | 结构化决策 | inner `decision/module_command?/provider_error?/diagnostics/trace_payload/memory_write_intents` | provider 可返回 `wait/wait_ticks/act/query/module_command/module_command_response`；outer wrapper 保留 variant | `responded -> validated -> executed/rejected` | candidate 必须先过 schema、capability 与 Runtime validation | Runtime 权威裁定 |
 | 状态反馈 | `POST /v1/world-simulator/feedback-context` + target `FeedbackEnvelopeV1` | runtime 把执行结果按 session/turn/request/receipt correlation 回写 provider | `executed/rejected -> feedback_sent` | 顺序跟随 candidate_action_id/feedback_seq | 仅对应会话可写 |
@@ -93,11 +93,10 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
   - `Viewer`：负责展示 trace、provider 状态、最近错误与最近动作摘要。
   - `Runtime/Kernel`：继续负责动作校验、执行、事件与状态演化。
 - Integration Points:
-  - `crates/oasis7/src/simulator/agent.rs`
-  - `crates/oasis7/src/simulator/memory.rs`
+  - `crates/oasis7_runtime_host/src/agent.rs`
+  - `crates/oasis7_agent_harness/src/memory.rs`
   - `crates/oasis7_proto/src/viewer.rs`
-  - `crates/oasis7_client_launcher/src/*`
-  - `crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/gui_agent_api.rs`
+  - `crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/gui_agent_api.rs`（现行 `oasis7_launcher_backend` 控制面与本地探测入口；旧 `oasis7_client_launcher` 已在 `#7326/#7419` 退役）
 - Local HTTP Endpoints:
   - `GET /v1/provider/info`
     - 返回 `provider_id/name/version/protocol_version/capabilities/supported_action_sets`。
@@ -123,7 +122,6 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
     - `agent_provider_backend`：target loopback 默认使用 `provider_local_bridge`；required mock lane 可使用 `provider_local_mock`。
     - `agent_provider_contract`：当前固定为 `worldsim_provider_v1`
     - `agent_provider_transport`：当前固定为 `loopback_http`
-    - `agent_provider_mode`：仅兼容读取 `agent_direct_connect` / `provider_loopback_http`
     - `agent_provider_url`
     - `agent_provider_auth_token`（可选；若配置则仅本地保存）
     - `provider_auto_discover`
@@ -131,7 +129,7 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
     - `agent_provider_profile`
   - profile 约定：首期 `P0` / parity / experimental 试点默认使用 `oasis7_p0_low_freq_npc`；旧别名 `legacy_p0_low_freq_npc` 已移除。若 provider 不识别当前默认 profile，必须返回结构化 `unsupported_agent_profile`，禁止静默改用通用玩法。
   - 发现逻辑：优先读取显式配置；若未配置且开启 auto-discover，则探测默认地址。
-  - 产品主链路：`oasis7_client_launcher -> oasis7_game_launcher -> oasis7_viewer_live` 现已透传 `agent_decision_source + agent_provider_* + agent_execution_lane`，并通过子进程环境把 Local Provider 设置送入 runtime live sidecar；`agent_provider_mode/agent_provider_*` 仅保留兼容透传。
+  - 产品主链路：`oasis7_game_launcher` 将 `agent_decision_source + agent_provider_* + agent_execution_lane` 传给 `oasis7_local_server` 的 Viewer 入口，并通过子进程环境配置 runtime live sidecar。
 - DecisionRequest Shape（当前 Rust inner DTO；target endpoint 必须由 outer wrapper 携带）:
   - 顶层字段固定为 `observation/provider_config_ref?/agent_profile?/fixture_id?/replay_id?/
     capability_catalog?/capability_invocation_context?/timeout_budget_ms`；不得使用旧 HTTP
@@ -192,7 +190,7 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
   - 不向 provider 暴露私钥、完整 auth proof 或内部存储路径。
   - `agent_provider_auth_token` 如启用，只存本地配置，不回显在 viewer / logs。
 - 若 Local Provider 玩法链路沿用产品默认 `oasis7_game_launcher` 启动栈并拉起 `oasis7_chain_runtime`，则所选 chain profile 下的 node private key 必须按高敏资产处理：禁止提交到仓库、回显到诊断日志/截图/issue，并要求操作者优先使用临时 profile 或明确的资产归属 profile。
-  - 用户必须显式切到 provider-backed Local Provider 组合（兼容 alias 可继续接受 `agent_direct_connect/provider_loopback_http`），默认仍使用内置 provider。
+  - 用户必须显式切到 provider-backed Local Provider 组合，默认仍使用内置 provider。
 
 ## 5. Risks & Roadmap
 - Phased Rollout:

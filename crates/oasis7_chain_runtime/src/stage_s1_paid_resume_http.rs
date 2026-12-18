@@ -1,4 +1,4 @@
-//! Opt-in shared TLS data listener. H1 adds intent and resume to authorized CAS reads and
+//! Opt-in shared TLS data listener. H1 adds session controls, intent and resume to authorized CAS reads and
 //! uploads. H2 serves CAS only. No default bind or background World copy.
 use super::*;
 use ed25519_dalek::SigningKey;
@@ -10,7 +10,7 @@ use oasis7_world_service::{
     orthogonal_auth::WorldAuthority,
     orthogonal_blob::{BlobError, BlobProvider, CurrentWorld, TransferPool},
     orthogonal_blob_data_http::{
-        AuthorizedIntent, BlobDataHttp, NativeControl, NativeDataListener, NativeTlsProfile,
+        BlobDataHttp, NativeControl, NativeDataListener, NativeTlsProfile,
     },
     orthogonal_blob_read_http::NativeResumeReply,
 };
@@ -18,11 +18,23 @@ use std::{cell::RefCell, time::Duration};
 
 // dark: #8601
 pub(in super::super) struct ResumeOwner<'host, 'lock>(
-    RefCell<&'host mut PaidGameplayHost<'lock>>,
+    RefCell<SessionHost<'host, 'lock>>,
     BlobProvider,
 );
 
 impl<'host, 'lock> ResumeOwner<'host, 'lock> {
+    // Observe the live paged writer only between completed test requests.
+    #[cfg(test)]
+    pub(super) fn paged_writer_cut<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Option<super::crash_tests::indexed::WriterCut> {
+        match &mut *self.0.borrow_mut() {
+            SessionHost::Paged(host, _) => Some(super::crash_tests::indexed::writer_cut(host, ctx)),
+            SessionHost::Hot(_) => None,
+        }
+    }
+
     // dark: #8601
     pub(in super::super) fn recover<C: FnMut() -> bool>(
         host: &'host mut PaidGameplayHost<'lock>,
@@ -30,22 +42,34 @@ impl<'host, 'lock> ResumeOwner<'host, 'lock> {
         proof: Recovery<impl IntoIterator<Item = BlobDescriptor>>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, HostAdmissionError> {
-        if !host.roots.uses_budget(ctx.memory_budget()) {
+        Self::recover_for(SessionHost::Hot(host), store, proof, ctx)
+    }
+    // dark: #8601
+    pub(in super::super) fn recover_paged<C: FnMut() -> bool>(
+        host: &'host mut super::super::factory_runtime::FactoryHost<'lock>,
+        profile: &'host dyn Fn() -> oasis7_runtime::stage_s1_batch::FactoryProfile<'host>,
+        store: LocalCasStore,
+        proof: Recovery<impl IntoIterator<Item = BlobDescriptor>>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, HostAdmissionError> {
+        Self::recover_for(SessionHost::Paged(host, profile), store, proof, ctx)
+    }
+    fn recover_for<C: FnMut() -> bool>(
+        host: SessionHost<'host, 'lock>,
+        store: LocalCasStore,
+        proof: Recovery<impl IntoIterator<Item = BlobDescriptor>>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, HostAdmissionError> {
+        if !host.uses_budget(ctx.memory_budget()) {
             return Err(HostAdmissionError::RecoveryRequired);
         }
-        let tick = host.owner.writer.last_tick();
-        let world = host
-            .world
-            .as_deref()
-            .ok_or(HostAdmissionError::RecoveryRequired)?;
-        let identity = WorldAuthority::at_host_tick(world, tick)
-            .map_err(persistence)?
-            .identity()
-            .clone();
+        let current = host.authority()?;
+        let tick = current.tick();
+        let identity = current.identity().clone();
         // The recovery owner supplies the full durable asset closure.
         // Never relabel an older closure with the latest Host checkpoint.
         if proof.checkpoint.commit_tick != tick
-            || proof.checkpoint.root_digest != ctx.root_digest(&host.roots).map_err(persistence)?
+            || proof.checkpoint.root_digest != ctx.root_digest(host.roots()).map_err(persistence)?
         {
             return Err(HostAdmissionError::RecoveryRequired);
         }
@@ -70,9 +94,7 @@ impl CurrentWorld for ResumeOwner<'_, '_> {
             .0
             .try_borrow()
             .map_err(|_| BlobError::AdmissionExpired)?;
-        let world = host.world.as_deref().ok_or(BlobError::AdmissionExpired)?;
-        let current = WorldAuthority::at_host_tick(world, host.owner.writer.last_tick())
-            .map_err(BlobError::Stream)?;
+        let current = host.authority().map_err(|_| BlobError::AdmissionExpired)?;
         read(&current)
     }
 }
@@ -122,7 +144,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         })
     }
 
-    /// Enables authenticated CAS reads, presign and uploads alongside Native intent submission and resume.
+    /// Enables CAS, intent and resume. Only the paged writer accepts session writes.
     // dark: #8601
     pub(in super::super) fn listen_with_gameplay_and_cas<'s>(
         &'s self,
@@ -138,7 +160,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
 
     fn submit<C: FnMut() -> bool>(
         &self,
-        request: AuthorizedIntent<'_>,
+        request: NativeControl<'_>,
         body: &mut [u8],
         work: &mut AnchorRecoveryWork,
         limits: StageS1OriginalLimits,
@@ -147,8 +169,16 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         use oasis7_client_api::orthogonal_response::{
             ControlKind, ControlResult, ExpectedResponse, MAX_RESPONSE_BYTES, sign_response,
         };
+        let (kind, original) = match &request {
+            NativeControl::Authority(raw) => return self.read_session(raw, None, body, ctx),
+            NativeControl::View(raw, cert) => return self.read_session(raw, Some(cert), body, ctx),
+            NativeControl::Resume(original) => return self.sign(original, body, work, limits, ctx),
+            NativeControl::Intent(intent) => (ControlKind::Intent, intent.original()),
+            NativeControl::Register(bytes, _) => (ControlKind::Register, *bytes),
+            NativeControl::Revoke(bytes, _) => (ControlKind::Revoke, *bytes),
+        };
         let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
-        if !host.roots.uses_budget(ctx.memory_budget()) || body.len() != MAX_RESPONSE_BYTES {
+        if !host.uses_budget(ctx.memory_budget()) || body.len() != MAX_RESPONSE_BYTES {
             return Err(503);
         }
         // Prepay the fixed receipt, canonical signing and strict self-check
@@ -159,37 +189,58 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             .map_err(|_| 429_u16)?;
         ctx.charge_work(65536, (4 * MAX_RESPONSE_BYTES) as u64)
             .map_err(|_| 503_u16)?;
-        let world = host.world.as_deref().ok_or(503_u16)?;
-        let authority = WorldAuthority::at_host_tick(world, host.owner.writer.last_tick())
-            .map_err(|_| 503_u16)?;
+        let authority = host.authority().map_err(|_| 503_u16)?;
         let expected = ExpectedResponse::new(
-            ControlKind::Intent,
+            kind,
             authority.identity().clone(),
             hex::encode(self.service.verifying_key().to_bytes()),
-            request.original(),
+            original,
         )
         .map_err(|_| 503_u16)?;
-        let receipt = host
-            .submit_with_durability_probe(
-                PaidSubmission::Native(&request),
-                work,
-                limits,
-                ctx,
-                #[cfg(test)]
-                |_, _| {},
-            )
-            .map_err(intent_status)?;
-        let height = host.owner.writer.last_tick();
-        if height != host.owner.watermark_tick
-            || height != host.roots.height
-            || host.world.is_none()
-        {
-            return Err(503);
+        // Session writes are enabled only for the opt-in indexed owner.
+        // No transport claim can replace the current writer's signature check.
+        let result = match (&mut *host, request) {
+            (SessionHost::Hot(h), NativeControl::Intent(intent)) => h
+                .submit_with_durability_probe(
+                    PaidSubmission::Native(&intent),
+                    work,
+                    limits,
+                    ctx,
+                    #[cfg(test)]
+                    |_, _| {},
+                )
+                .map(ControlResult::Intent),
+            (SessionHost::Paged(h, profile), NativeControl::Intent(intent)) => h
+                .submit_native(&intent, profile(), work, limits, ctx)
+                .map(ControlResult::Intent),
+            (SessionHost::Paged(h, profile), NativeControl::Register(bytes, scope)) => h
+                .submit_authority(
+                    SessionAuthorityOriginal::Register(bytes),
+                    scope,
+                    profile(),
+                    work,
+                    limits,
+                    ctx,
+                )
+                .map(ControlResult::Register),
+            (SessionHost::Paged(h, profile), NativeControl::Revoke(bytes, scope)) => h
+                .submit_authority(
+                    SessionAuthorityOriginal::Revoke(bytes),
+                    scope,
+                    profile(),
+                    work,
+                    limits,
+                    ctx,
+                )
+                .map(ControlResult::Revoke),
+            _ => return Err(404),
         }
+        .map_err(write_status)?;
+        let height = host.authority().map_err(|_| 503_u16)?.tick();
         let signed = sign_response(
             &expected,
             height,
-            ControlResult::Intent(receipt),
+            result,
             &hex::encode(self.service.to_bytes()),
         )
         .map_err(|_| 503_u16)?;
@@ -203,6 +254,108 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         Ok(used)
     }
 
+    // One exclusive borrow covers transport authentication, the qualified
+    // WAL tip, the retained projection and the signature. No network I/O.
+    fn read_session<C: FnMut() -> bool>(
+        &self,
+        raw: &[u8],
+        certificate: Option<&[u8]>,
+        body: &mut [u8],
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<usize, u16> {
+        use oasis7_agent_api::world_action::ResourceKind;
+        use oasis7_client_api::{
+            orthogonal_control::SessionView,
+            orthogonal_response::MAX_RESPONSE_BYTES,
+            world_service::{VIEW_PATH, request_digest, sign_service_response},
+        };
+        let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
+        if !host.uses_budget(ctx.memory_budget()) || body.len() != MAX_RESPONSE_BYTES {
+            return Err(503);
+        }
+        if !matches!(&*host, SessionHost::Paged(..)) {
+            return Err(404);
+        }
+        // Closed 4 KiB queries, fixed-width session row, two counters,
+        // bounded identifiers and signature images share this reservation.
+        let _scratch = ctx
+            .memory_budget()
+            .reserve_ordinary(4 * MAX_RESPONSE_BYTES)
+            .map_err(|_| 429_u16)?;
+        ctx.charge_work(65536, (4 * MAX_RESPONSE_BYTES) as u64)
+            .map_err(|_| 503_u16)?;
+        let authority = host.authority().map_err(|_| 503_u16)?;
+        let mut output = io::Cursor::new(body);
+        if let Some(cert) = certificate {
+            let (request, session) = authority
+                .authorize_session_view(raw, cert)
+                .map_err(|_| 403_u16)?;
+            let world = authority.identity().clone();
+            let SessionHost::Paged(h, _) = &mut *host else {
+                return Err(404);
+            };
+            let parent = h
+                .owner
+                .qualify_intent_parent(WalFence::Local(h.fence), ctx)
+                .map_err(write_status)?;
+            let loan = h
+                .runtime
+                .lend_stage_s1_session_authority(&parent.append, request.actor_pubkey, ctx)
+                .map_err(|_| 503_u16)?;
+            if loan.view() != Some(&session) {
+                return Err(403);
+            }
+            let (clock, resources) = loan
+                .owner_resources(&request.agent_id, ctx)
+                .map_err(write_status)?;
+            let balance = |kind| {
+                oasis7_client_api::world_service::resource_basis::ResourceDecimalI64V1(
+                    resources.get(kind),
+                )
+            };
+            let payload = SessionView {
+                request,
+                world,
+                commit_tick: loan.tip().tick().into(),
+                simulation_tick: clock.into(),
+                root_digest: loan.parent_root_digest(),
+                electricity: balance(ResourceKind::Electricity),
+                data: balance(ResourceKind::Data),
+            };
+            let digest = request_digest(VIEW_PATH, &raw).map_err(|_| 503_u16)?;
+            let signed = sign_service_response(
+                VIEW_PATH,
+                digest,
+                payload,
+                &hex::encode(self.service.to_bytes()),
+            )
+            .map_err(|_| 503_u16)?;
+            serde_json::to_writer(&mut output, &signed).map_err(|_| 503_u16)?;
+        } else {
+            let reply = authority
+                .authority_response(
+                    raw,
+                    &hex::encode(self.service.verifying_key().to_bytes()),
+                    &hex::encode(self.service.to_bytes()),
+                )
+                .map_err(|_| 403_u16)?;
+            let SessionHost::Paged(h, _) = &mut *host else {
+                return Err(404);
+            };
+            let parent = h
+                .owner
+                .qualify_intent_parent(WalFence::Local(h.fence), ctx)
+                .map_err(write_status)?;
+            if parent.append.tip().tick() != reply.payload.current_tick.get()
+                || parent.append.tip().world() != reply.payload.world_wire_id
+            {
+                return Err(503);
+            }
+            serde_json::to_writer(&mut output, &reply).map_err(|_| 503_u16)?;
+        }
+        Ok(output.position() as usize)
+    }
+
     fn sign<C: FnMut() -> bool>(
         &self,
         original: &oasis7_world_service::orthogonal_auth::AuthorizedResume<'_>,
@@ -212,7 +365,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<usize, u16> {
         let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
-        if !host.roots.uses_budget(ctx.memory_budget()) {
+        if !host.uses_budget(ctx.memory_budget()) {
             return Err(503);
         }
         host.write_signed_resume(
@@ -258,14 +411,12 @@ impl GameplayListener<'_, '_, '_, '_> {
                 _ => 503,
             })?
             .ok_or(429_u16)?;
-        socket.serve_with_controls(|control, body| match control {
-            NativeControl::Resume(original) => self.http.sign(original, body, work, limits, ctx),
-            NativeControl::Intent(intent) => self.http.submit(intent, body, work, limits, ctx),
-        })
+        socket
+            .serve_with_controls(|control, body| self.http.submit(control, body, work, limits, ctx))
     }
 }
 
-fn intent_status(error: HostAdmissionError) -> u16 {
+fn write_status(error: HostAdmissionError) -> u16 {
     use oasis7_cas::verified_retention::RetentionError;
     match error {
         HostAdmissionError::Unauthorized(_) => 403,

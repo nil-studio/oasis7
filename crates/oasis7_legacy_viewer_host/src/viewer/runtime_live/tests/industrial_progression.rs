@@ -1017,49 +1017,53 @@ fn runtime_gameplay_action_keeps_primary_goal_when_secondary_factory_blocks() {
 }
 
 #[test]
-fn legacy_operator_observer_rejects_gameplay_model_initialization() {
-    let _guard = lock_test_llm_env();
-    let execution_world_dir = runtime_live_temp_dir("chain_gameplay_submit");
-    crate::runtime::World::new_production_hardened()
-        .save_to_dir(execution_world_dir.as_path())
-        .expect("persist initial execution world");
+fn service_gameplay_rejection_does_not_initialize_local_model() {
+    use crate::world_service::{SUBMIT_PATH, WorldServicePayloadV1, authority};
+    use oasis7_client_api::world_service::{
+        IntentOutcome, IntentResponse, SubmitIntentRequest, WORLD_SERVICE_CONTRACT_VERSION,
+        WorldServiceErrorKind,
+    };
 
-    let chain_status = TestChainStatusServer::start(execution_world_dir.clone());
-    let chain_submit = TestChainStatusServer::start(execution_world_dir.clone());
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm)
-            .with_chain_status_bind(chain_status.addr.clone())
-            .with_chain_execution_world_dir(execution_world_dir.clone())
-            .with_chain_submit_bind(chain_submit.addr.clone())
-            .with_chain_poll_interval(Duration::from_millis(50)),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    let (public_key, private_key) = test_signer(41);
-    let register_ack = register_runtime_session(
-        &mut server,
-        "player-a",
-        Some(agent_id.as_str()),
-        40,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    assert_eq!(
-        register_ack.status,
-        AuthoritativeRecoveryStatus::SessionRegistered
-    );
-    server
-        .world
-        .save_to_dir(execution_world_dir.as_path())
-        .expect("persist viewer baseline execution world");
+    let _guard = lock_test_llm_env();
+    let (mut server, agent_id, public_key, private_key) =
+        setup_runtime_industrial_gameplay_session(41);
+    let service = super::mock_http::spawn_runtime_live_mock_http_server_until_drop(|request| {
+        assert_eq!(request.path, SUBMIT_PATH);
+        let original: SubmitIntentRequest<WorldServicePayloadV1> =
+            serde_json::from_slice(&request.body).unwrap();
+        let WorldServicePayloadV1::GameplayJson(signed_action) = &original.signed_payload else {
+            panic!("expected original gameplay payload");
+        };
+        let action: crate::viewer::GameplayActionRequest =
+            serde_json::from_slice(signed_action).unwrap();
+        assert_eq!(action.action_id, "build_factory_smelter_mk1");
+        crate::viewer::verify_gameplay_action_auth_proof(&action, action.auth.as_ref().unwrap())
+            .expect("the service receives the original Viewer signature");
+        let response = authority::sign_service_response(
+            SUBMIT_PATH,
+            authority::request_digest(SUBMIT_PATH, &original).unwrap(),
+            IntentResponse::<serde_json::Value> {
+                terminal_recovery_authority: None,
+                formal_profile: None,
+                execution_evidence_scope: None,
+                contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+                correlation: original.correlation,
+                outcome: IntentOutcome::Rejected {
+                    reason: WorldServiceErrorKind::Unauthorized,
+                },
+            },
+            &test_signer(9).1,
+        )
+        .unwrap();
+        super::mock_http::MockHttpResponse {
+            status_code: 200,
+            body: serde_json::to_string(&response).unwrap(),
+        }
+    });
+    server.config.world_service = Some(super::mock_http::test_world_service_config(
+        service.base_url(),
+        &server.config.world_id,
+    ));
 
     let submit_request = signed_gameplay_action_request(
         crate::viewer::GameplayActionRequest {
@@ -1074,8 +1078,7 @@ fn legacy_operator_observer_rejects_gameplay_model_initialization() {
         public_key.as_str(),
         private_key.as_str(),
     );
-    // A directory-backed operator observer supplies no authenticated Agent
-    // service context. A valid signed request cannot open a legacy model lane.
+    // A service rejection may not cause local model or execution fallback.
     let before_world = serde_json::to_value(server.world.snapshot()).unwrap();
     let before_events = server.world.journal().events.clone();
     let before_provider = server.test_canonical_provider_summary();
@@ -1083,19 +1086,8 @@ fn legacy_operator_observer_rejects_gameplay_model_initialization() {
     let before_height = server.last_chain_committed_height;
     let error = server
         .handle_gameplay_action(submit_request)
-        .expect_err("operator observer must refuse gameplay model initialization");
-    assert_eq!(error.code, "llm_init_failed");
-    assert_eq!(
-        error.message,
-        format!(
-            "canonical Agent observation unavailable (action_id=build_factory_smelter_mk1, target_agent_id={agent_id})"
-        )
-    );
-    assert_eq!(
-        error.action_id.as_deref(),
-        Some("build_factory_smelter_mk1")
-    );
-    assert_eq!(error.target_agent_id.as_deref(), Some(agent_id.as_str()));
+        .expect_err("authenticated service rejected the original gameplay request");
+    assert_eq!(error.code, "world_service_intent_rejected");
     assert_eq!(
         serde_json::to_value(server.world.snapshot()).unwrap(),
         before_world
@@ -1108,6 +1100,74 @@ fn legacy_operator_observer_rejects_gameplay_model_initialization() {
     );
     assert_eq!(server.last_chain_committed_height, before_height);
     assert!(!server.world.has_factory("factory.smelter.mk1"));
-    assert!(chain_status.submitted_gameplay_requests().is_empty());
-    assert!(chain_submit.submitted_gameplay_requests().is_empty());
+    assert!(server.pending_world_service_gameplay.is_empty());
+}
+
+#[test]
+fn runtime_starter_causal_delta_surfaces_colocated_handoff_guidance_and_quote() {
+    let _guard = lock_test_llm_env();
+    let (mut server, agent_id, public_key, private_key) =
+        setup_runtime_industrial_gameplay_session(67);
+    let smelter = crate::runtime::MaterialLedgerId::site("site-smelter");
+    let builder = crate::runtime::MaterialLedgerId::agent(agent_id.as_str());
+    server
+        .world
+        .set_ledger_material_balance(builder.clone(), "iron_ingot", 6)
+        .expect("seed causal builder delta");
+    build_first_smelter_via_gameplay_action(
+        &mut server,
+        agent_id.as_str(),
+        public_key.as_str(),
+        private_key.as_str(),
+        67,
+    );
+    let smelter_run = crate::viewer::gameplay_actions::build_runtime_action_from_gameplay_request(
+        &crate::viewer::GameplayActionRequest {
+            action_id: crate::viewer::ACTION_SCHEDULE_SMELTER_IRON_INGOT.to_string(),
+            target_agent_id: agent_id.clone(),
+            actor_agent_id: None,
+            player_id: "player-industrial-67".to_string(),
+            public_key: None,
+            auth: None,
+        },
+    )
+    .expect("build smelter iron_ingot action");
+    server.world.submit_action(smelter_run);
+    let completed_before = server.world.state().industry_progress.completed_recipe_jobs;
+    for _ in 0..14 {
+        server.world.step().expect("advance smelter run");
+        if server.world.state().industry_progress.completed_recipe_jobs > completed_before {
+            break;
+        }
+    }
+    let gameplay = expect_player_gameplay(&mut server, "causal colocated handoff guidance");
+    let assembler_action = gameplay
+        .available_actions
+        .iter()
+        .find(|item| item.action_id == crate::viewer::ACTION_BUILD_ASSEMBLER_MK1)
+        .expect("assembler build action");
+    let reason = assembler_action
+        .disabled_reason
+        .as_deref()
+        .expect("causal builder delta disables assembler build until handoff");
+    assert!(
+        reason.contains("direct_colocated handoff"),
+        "reason={reason}"
+    );
+    assert!(reason.contains("need +4"), "reason={reason}");
+
+    let quote = server
+        .world
+        .logistics_transfer_quote(
+            agent_id.as_str(),
+            &smelter,
+            &builder,
+            "iron_ingot",
+            4,
+            0,
+            None,
+        )
+        .expect("colocated quote");
+    assert!(quote.submission_feasible);
+    assert_eq!(quote.recommendation, "submit_direct_colocated_handoff");
 }

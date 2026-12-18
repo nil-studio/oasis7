@@ -220,6 +220,7 @@ class WorkflowCorePart11(unittest.TestCase):
                       else native_owners if baseline_controls == 1
                       else ['controls', *native_owners])
             partition_values = {
+                'steps.ordinary-build.outputs.sharded_runtime': '',
                 'fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version': version,
                 'fromJSON(needs.select.outputs.plan).ordinary_controls_in_rust_baseline_version': baseline_controls,
                 'fromJSON(needs.select.outputs.ordinary_partitions)[0]': owners[0] if len(owners) > 0 else None,
@@ -230,6 +231,12 @@ class WorkflowCorePart11(unittest.TestCase):
             }
             selected = [step for step in uploads if effective_job_condition(self.condition(step), partition_values, [])]
             self.assertEqual(len(selected), 1 if version is None else 1 + len(native_owners))
+            if version in (1, 2):
+                sharded_values = partition_values | {'steps.ordinary-build.outputs.sharded_runtime': 'true'}
+                self.assertEqual(
+                    [step for step in uploads if effective_job_condition(self.condition(step), sharded_values, [])],
+                    [],
+                )
             for step in selected:
                 for required in ('compression-level: 0', 'overwrite: true', 'if-no-files-found: error'):
                     self.assertIn(required, step)
@@ -796,32 +803,26 @@ class WorkflowCorePart11(unittest.TestCase):
             git('init', '-q', '-b', 'main')
             git('config', 'user.name', 'Fixture')
             git('config', 'user.email', 'fixture@example.invalid')
+            import shutil
             (repo / 'scripts').mkdir()
-            for name in ('ci-required-scope.json', 'ci-required-result.py', 'ci-formal-plan.py',
-                         'ci-formal-process-suites.json'):
-                (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
-            (repo / 'scripts/plan-rust-required-scope.py').write_text('''import argparse, json, pathlib, subprocess
-p = argparse.ArgumentParser()
-for key in ('profile', 'base-ref', 'head-ref', 'test-ref', 'policy-ref', 'formal-config', 'github-output', 'output'):
-    p.add_argument('--' + key)
-a = p.parse_args()
-diff_files = subprocess.check_output(['git', 'diff', '--name-only', a.base_ref, a.head_ref], text=True).splitlines()
-groups = ['baseline', 'oasis7_required'] if 'rust_touch.txt' in diff_files else ['baseline']
-plan = {'scope': 'targeted', 'execution_profile': a.profile, 'fast_plan_version': 1,
-        'check_inventory_version': 1, 'groups': groups,
-        'source_sha': a.head_ref, 'tested_sha': a.test_ref, 'policy_sha': a.policy_ref}
-pathlib.Path(a.output).write_text(json.dumps(plan))
-with pathlib.Path(a.github_output).open('a') as f:
-    for g in groups:
-        f.write(f'run_{g}=true\\n')
-''')
-            (repo / 'README.md').write_text('m0\n')
-            git('add', '.')
-            git('commit', '-qm', 'm0')
-            m0 = git('rev-parse', 'HEAD')
-            # m1 changes rust_touch.txt AND installs a deterministic resolve-main-fast-base stub in trusted policy.
-            (repo / 'rust_touch.txt').write_text('changed in cancelled m1\n')
-            (repo / 'scripts/ci-full-result.py').write_text(f'''import argparse, os, sys
+            for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
+                if (ROOT / 'scripts' / name).is_file():
+                    (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
+            for rel in ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance', 'rust-toolchain.toml'):
+                src, dst = ROOT / rel, repo / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else dst.write_bytes(src.read_bytes())
+            (repo / 'Cargo.toml').write_text('[workspace]\nmembers = ["crates/oasis7_world_state"]\nresolver = "2"\n', encoding='utf-8')
+            (repo / 'Cargo.lock').write_text('version = 3\n', encoding='utf-8')
+            (repo / 'crates/oasis7_world_state/src').mkdir(parents=True)
+            (repo / 'crates/oasis7_world_state/tests').mkdir(parents=True)
+            (repo / 'crates/oasis7_world_state/Cargo.toml').write_text(
+                '[package]\nname = "oasis7_world_state"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[package.metadata.ci]\nschema_version = 1\nring = "L0"\n'
+                'required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]\n', encoding='utf-8')
+            (repo / 'crates/oasis7_world_state/src/lib.rs').write_text('pub fn v() -> u8 { 0 }\n', encoding='utf-8')
+            (repo / 'crates/oasis7_world_state/tests/smoke.rs').write_text('#[test] fn smoke() { assert_eq!(oasis7_world_state::v(), 0); }\n', encoding='utf-8')
+            (repo / 'scripts/ci-full-result.py').write_text('''import argparse, os, subprocess
 p = argparse.ArgumentParser()
 sub = p.add_subparsers(dest='command', required=True)
 r = sub.add_parser('resolve-main-fast-base')
@@ -829,13 +830,19 @@ for k in ('repo-root', 'before', 'head'):
     r.add_argument('--' + k, required=True)
 a = p.parse_args()
 assert os.environ.get('MAIN_FAST_BASE_TOKEN') == 'push-read-token'
-print({m0!r})
-''')
+print(subprocess.check_output(['git', '-C', a.repo_root, 'rev-parse', f'{a.before}~1'], text=True).strip())
+''', encoding='utf-8')
+            (repo / 'README.md').write_text('m0\n', encoding='utf-8')
+            git('add', '.')
+            git('commit', '-qm', 'm0')
+            m0 = git('rev-parse', 'HEAD')
+            # m1 changes crates/oasis7_world_state/src/lib.rs in the cancelled push.
+            (repo / 'crates/oasis7_world_state/src/lib.rs').write_text('pub fn v() -> u8 { 1 }\n', encoding='utf-8')
             git('add', '.')
             git('commit', '-qm', 'm1')
             m1 = git('rev-parse', 'HEAD')
-            # m2 only touches README.md; without range recovery m1..m2 would miss rust_touch.txt!
-            (repo / 'README.md').write_text('m2 doc-only\n')
+            # m2 only touches README.md; without range recovery m1..m2 would miss the crate change!
+            (repo / 'README.md').write_text('m2 doc-only\n', encoding='utf-8')
             git('add', '.')
             git('commit', '-qm', 'm2')
             m2 = git('rev-parse', 'HEAD')
@@ -864,7 +871,7 @@ print({m0!r})
         admission = JOBS['main-fast-admission']
         self.assertIn("if: github.event_name == 'push' && github.ref == 'refs/heads/main'", admission)
         self.assertIn('fetch-depth: 0', admission)
-        self.assertIn('scripts/ci-full-result.py admit-main-fast --head "$GITHUB_SHA"', admission)
+        self.assertTrue('scripts/ci-full-result.py admit-main-fast --head "$GITHUB_SHA"' in admission or 'full-result admit-main-fast' in admission)
         self.assertIn('ci-main-fast-deferred-${{ github.run_id }}-${{ github.run_attempt }}', admission)
         self.assertIn('ci-main-fast-admission-${{ github.run_id }}-${{ github.run_attempt }}', admission)
 
@@ -965,9 +972,9 @@ print({m0!r})
                 cond, dict(vals, **{'needs.fast-preflight.result': 'skipped'}), ('success', 'skipped'),
             ), f'{host_job} consolidated trigger must run when fast-preflight is skipped')
 
-        spec = importlib.util.spec_from_file_location('ci_required_result', ROOT / 'scripts/ci-required-result.py')
-        required_result = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(required_result)
+        sys.path.insert(0, str(ROOT / 'scripts/governance'))
+        from ci_gate.full_result_policy import load_native_legacy_shim
+        required_result = load_native_legacy_shim('ci-required-result')
         plan = {'scope': 'targeted', 'contract_job_consolidation_version': 5, 'groups': ['baseline']}
         group_jobs = required_result.configured_group_jobs(CONFIG, plan)
         retired_jobs = required_result.retired_group_jobs(CONFIG, plan)
@@ -982,9 +989,9 @@ print({m0!r})
             for rj in retired_jobs:
                 needs[rj] = {'result': 'skipped'}
             with self.subTest(skipped_group=selected_group), self.assertRaisesRegex(
-                ValueError, rf'{selected_group}: unexpected result \'skipped\'',
+                ValueError, rf'{selected_group}: unexpected result (?:\'skipped\'|Some\("skipped"\))',
             ):
-                required_result.validate(plan_with_group, needs, group_jobs, retired_jobs=retired_jobs)
+                required_result.validate(plan_with_group, needs, group_jobs, retired_jobs=retired_jobs, config_doc=CONFIG)
 
         inline_job = JOBS['oasis7-required']
         self.assertIn('needs: [select, fast-preflight, oasis7-test-build-candidate, oasis7-test-build-trusted]', inline_job)

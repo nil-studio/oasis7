@@ -1,4 +1,95 @@
 impl PosNodeEngine {
+    fn refresh_pending_votes(&mut self, now_ms: i64) -> Result<PosDecision, NodeError> {
+        let proposal = self.pending.as_mut().ok_or_else(|| NodeError::Consensus {
+            reason: "missing pending proposal".into(),
+        })?;
+        if proposal.status == PosConsensusStatus::Pending {
+            if proposal.height > self.committed_height.saturating_add(1) {
+                return self.idle_pending_decision();
+            }
+            oasis7_consensus::node_pos::advance_proposal_votes(
+                &self.validators,
+                self.total_stake,
+                self.required_stake,
+                self.local_validator_id.as_str(),
+                self.auto_attest_all_validators,
+                proposal,
+                now_ms,
+            )
+            .map_err(node_pos_error)?;
+        }
+        Ok(oasis7_consensus::node_pos::decision_after_tick_votes(
+            proposal,
+            self.required_stake,
+            self.total_stake,
+        ))
+    }
+
+    /// Dark admission for synchronous, borrowed local commit inspection only.
+    /// #8337 tracks admission. The fee covers the copied Action batch, not metadata or a retaining hook.
+    #[allow(dead_code)]
+    fn inspect_paid_local_actions<T>(
+        &self,
+        node_id: &str,
+        world_id: &str,
+        decision_time: i64,
+        inspect: impl FnOnce(&NodeExecutionCommitContext) -> Result<T, String>,
+    ) -> Result<Option<T>, NodeError> {
+        let proposal = self
+            .pending
+            .as_ref()
+            .filter(|proposal| {
+                proposal.status == PosConsensusStatus::Committed && proposal.proposer_id == node_id
+            })
+            .ok_or_else(|| NodeError::Consensus {
+                reason: "local committed proposal required for action inspection".into(),
+            })?;
+        let bytes =
+            crate::consensus_support::proposal_action_copy_layout(&proposal.committed_actions)
+                .ok_or_else(|| NodeError::Consensus {
+                    reason: "PoS action copy layout overflow".into(),
+                })?;
+        let Ok(_fee) = self
+            .action_merge_memory
+            .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+        else {
+            return Ok(None);
+        };
+        let mut decision = oasis7_consensus::node_pos::decision_after_tick_votes(
+            proposal,
+            self.required_stake,
+            self.total_stake,
+        );
+        Self::with_local_commit_context(&mut decision, node_id, world_id, decision_time, inspect)
+            .map(Some)
+            .map_err(|reason| NodeError::Execution { reason })
+    }
+
+    fn with_local_commit_context<T>(
+        decision: &mut PosDecision,
+        node_id: &str,
+        world_id: &str,
+        decision_time: i64,
+        inspect: impl FnOnce(&NodeExecutionCommitContext) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let context = NodeExecutionCommitContext {
+            world_id: world_id.into(),
+            node_id: node_id.into(),
+            proposer_id: decision.proposer_id.clone(),
+            height: decision.height,
+            slot: decision.slot,
+            epoch: decision.epoch,
+            node_block_hash: decision.block_hash.clone(),
+            action_root: decision.action_root.clone(),
+            committed_actions: std::mem::take(&mut decision.committed_actions),
+            committed_at_unix_ms: decision_time,
+        };
+        // Restore the original batch before propagating either callback outcome.
+        let result = inspect(&context);
+        decision.committed_actions = context.committed_actions;
+        result
+    }
+
     #[cfg(test)]
     #[expect(
         clippy::too_many_arguments,
@@ -91,7 +182,7 @@ impl PosNodeEngine {
         let resuming_local = continuation.is_some();
         let observed_tick = self.observe_wall_clock_tick(now_ms)?;
         let current_slot = observed_tick.slot;
-        let decision = if let Some(saved) = continuation.as_ref() {
+        let mut decision = if let Some(saved) = continuation {
             self.restore_guarded_local_decision(saved, node_id, world_id)?
         } else {
             if let Some(endpoint) = gossip.as_ref() {
@@ -233,7 +324,7 @@ impl PosNodeEngine {
             let recovered_from_skipped_slots = self.align_next_slot_to_wall_clock(current_slot)?;
             let consensus_participation_safe = self.consensus_participation_safe();
 
-            let mut decision = if self.pending.is_some() {
+            if self.pending.is_some() {
                 self.advance_pending_attestations(now_ms)?
             } else if hold_for_replication_probe
                 || !consensus_participation_safe
@@ -250,13 +341,7 @@ impl PosNodeEngine {
                 self.propose_next_head(node_id, world_id, now_ms)?
             } else {
                 self.idle_pending_decision()?
-            };
-
-            if matches!(decision.status, PosConsensusStatus::Pending) && self.pending.is_some() {
-                decision = self.advance_pending_attestations(now_ms)?;
             }
-
-            decision
         };
         let consensus_participation_safe = self.consensus_participation_safe();
         if resuming_local || !consensus_participation_safe {
@@ -317,21 +402,15 @@ impl PosNodeEngine {
             {
                 return Ok(decision_time);
             }
-            let context = NodeExecutionCommitContext {
-                world_id: world_id.into(),
-                node_id: node_id.into(),
-                proposer_id: decision.proposer_id.clone(),
-                height: decision.height,
-                slot: decision.slot,
-                epoch: decision.epoch,
-                node_block_hash: decision.block_hash.clone(),
-                action_root: decision.action_root.clone(),
-                committed_actions: decision.committed_actions.clone(),
-                committed_at_unix_ms: decision_time,
-            };
-            hook.retained_local_commit_time(&context)
-                .map(|retained| retained.unwrap_or(decision_time))
-                .map_err(|reason| NodeError::Execution { reason })
+            Self::with_local_commit_context(
+                &mut decision,
+                node_id,
+                world_id,
+                decision_time,
+                |context| hook.retained_local_commit_time(context),
+            )
+            .map(|retained| retained.unwrap_or(decision_time))
+            .map_err(|reason| NodeError::Execution { reason })
         })?;
         let previous_execution_height = self.last_execution_height;
         let previous_execution_block_hash = self.last_execution_block_hash.clone();
@@ -400,29 +479,29 @@ impl PosNodeEngine {
                 if let Some(hook) = hook
                     && hook.guarded_local_execution()
                 {
-                    let context = NodeExecutionCommitContext {
-                        world_id: world_id.into(),
-                        node_id: node_id.into(),
-                        proposer_id: decision.proposer_id.clone(),
-                        height: decision.height,
-                        slot: decision.slot,
-                        epoch: decision.epoch,
-                        node_block_hash: decision.block_hash.clone(),
-                        action_root: decision.action_root.clone(),
-                        committed_actions: decision.committed_actions.clone(),
-                        committed_at_unix_ms: decision_time,
-                    };
-                    hook.complete_local_continuation(&context)
-                        .map_err(|reason| NodeError::Execution { reason })?;
+                    Self::with_local_commit_context(
+                        &mut decision,
+                        node_id,
+                        world_id,
+                        decision_time,
+                        |context| hook.complete_local_continuation(context),
+                    )
+                    .map_err(|reason| NodeError::Execution { reason })?;
                 }
                 Ok(())
             })?;
         }
         if let Some(endpoint) = consensus_network.as_ref() {
-            self.broadcast_local_commit_network(endpoint, node_id, world_id, now_ms, &decision)?;
+            self.broadcast_local_commit_network(
+                endpoint,
+                node_id,
+                world_id,
+                now_ms,
+                &mut decision,
+            )?;
         }
         if let Some(endpoint) = gossip.as_ref() {
-            self.broadcast_local_commit(endpoint, node_id, world_id, now_ms, &decision)?;
+            self.broadcast_local_commit(endpoint, node_id, world_id, now_ms, &mut decision)?;
         }
         self.rebroadcast_replicated_commit_head(
             consensus_network.as_deref(),

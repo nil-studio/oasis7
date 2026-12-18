@@ -1,5 +1,6 @@
 //! Proven journal ranges and privately verified continuation cursors.
 use super::*;
+use oasis7_client_api::formal_projection::ProjectionRangeMetadata;
 
 /// Formal Changes are computed from a complete already-authorized projection.
 /// The global retention floor and high-watermark make an empty batch and sparse
@@ -22,7 +23,10 @@ pub fn build_formal_changes_page(
     target_view
         .validate(&target_request)
         .map_err(|error| error.to_string())?;
-    let metadata = projection_metadata(&target_view.view)?;
+    let metadata = ProjectionRangeMetadata::from_optional_commit_header(
+        target_view.view.formal_commit_header.as_ref(),
+    )
+    .map_err(str::to_owned)?;
     let expected_stream_id = authority::request_digest(
         "formal-events-v1",
         &(&target_request.world, &target_request.scope_id),
@@ -142,27 +146,6 @@ pub fn build_formal_changes_page(
         return Err("formal Changes response exceeds its byte limit".into());
     }
     Ok(page)
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ProjectionRangeMetadata {
-    event_id_era: u64,
-    journal_retention_floor: u64,
-    journal_high_watermark: u64,
-}
-
-fn projection_metadata(
-    projection: &WorldServiceProjection,
-) -> Result<ProjectionRangeMetadata, String> {
-    let header = projection
-        .formal_commit_header
-        .as_ref()
-        .ok_or("formal Changes projection lacks retention metadata")?;
-    Ok(ProjectionRangeMetadata {
-        event_id_era: header.event_id_era,
-        journal_retention_floor: header.journal_retention_floor,
-        journal_high_watermark: header.journal_high_watermark,
-    })
 }
 
 pub type FormalBusinessChangesCursorV1 =

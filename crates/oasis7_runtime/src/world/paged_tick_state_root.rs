@@ -163,14 +163,38 @@ fn pay_material_replay<C: FnMut() -> bool>(
     for id in replay.completed_routes {
         pay_lookup(base.completed_logistics_route_ids.len(), id, 4, ctx)?;
     }
+    if !edits.paths.is_empty() {
+        pay_string_map(&base.completed_logistics_paths, &edits.paths, ctx)?;
+    }
+    let settled = edits.settlements.len();
     for (retained, changes) in [
+        (
+            if settled > 0 {
+                base.settled_logistics_transit_ids.len()
+            } else {
+                0
+            },
+            settled,
+        ),
+        (
+            if settled > 0 {
+                base.logistics_settlement_receipts.len()
+            } else {
+                0
+            },
+            settled,
+        ),
         (
             base.direct_material_transfer_receipts.len(),
             replay.direct_receipts.len(),
         ),
         (
             base.pending_material_transits.len(),
-            replay.pending_transits.len(),
+            replay
+                .pending_transits
+                .len()
+                .checked_add(settled)
+                .ok_or(PagedActionError::Invalid("transit root work"))?,
         ),
     ] {
         let count = retained
@@ -209,6 +233,7 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) meta_progress: &'a super::gameplay_meta::MetaProgressRows<'base>,
     pub(super) alliances: &'a super::alliance_rows::AllianceRows<'base>,
     pub(super) alliance_history: &'a super::gameplay_alliance::MembershipHistory<'base>,
+    pub(super) organization: &'a super::organization::OrganizationRows<'base>,
     pub(super) factories: &'a FactoryRows<'base>,
     pub(super) pending_builds: &'a super::build_factory::PendingBuildRows<'base>,
     pub(super) modules: &'a ModuleRows<'base>,
@@ -216,7 +241,13 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) maximum_projection: usize,
 }
 
-pub(super) fn prefix_state_root<R, W, C>(
+#[derive(Clone, Copy)]
+enum Digest {
+    Configured,
+    State,
+}
+fn prefix_digest<R, W, C>(
+    digest: Digest,
     world: &World,
     stage: &TrustedCommandStage<'_>,
     rows: TickRootRows<'_, '_>,
@@ -247,6 +278,7 @@ where
         meta_progress,
         alliances,
         alliance_history,
+        organization,
         factories,
         pending_builds,
         modules,
@@ -316,6 +348,20 @@ where
                 let crises = crises.project(&world.state, maximum_projection, ctx)?;
                 let gameplay_votes =
                     gameplay_votes.project(&world.state, maximum_projection, ctx)?;
+                let rule_debits =
+                    organization.project_debits(&factories.recipes, maximum_projection, ctx)?;
+                if !rule_debits.enabled.is_empty()
+                    && let Some(rows) = &contracts
+                {
+                    for settlement in rows.fields().organization_settlements {
+                        pay_lookup(
+                            rule_debits.enabled.len(),
+                            settlement.organization_id,
+                            2,
+                            ctx,
+                        )?;
+                    }
+                }
                 let pending_recipes = factories.recipes.project_pending(&world.state, ctx)?;
                 let recipe_fields = factories.recipes.project_fields(&world.state, ctx)?;
                 let gameplay_proposals =
@@ -494,6 +540,7 @@ where
                 let validation = World::admit_state_rotation_validation(&world.state, ctx, 2, 1)
                     .map_err(stage_error)?;
                 let mut projection = WorldStateProjection::borrowed(validation.state())
+                    .with_tick_rule_debits(&rule_debits)
                     .with_command_overlay(CommandStateOverlay {
                         module_states: fields.module_states,
                         resources: treasury,
@@ -583,6 +630,14 @@ where
                 if let Some(proposals) = &gameplay_proposals {
                     projection = projection.with_tick_gameplay_proposals(proposals.fields());
                 }
+                if !products.history.attempts.is_empty() || !products.history.receipts.is_empty() {
+                    products.pay_history(&world.state, ctx)?;
+                    projection = projection.with_tick_validation_history(&products.history);
+                }
+                if products.cursor != world.state.product_validation_delivery_cursor {
+                    projection =
+                        projection.with_product_validation_delivery_cursor(&products.cursor);
+                }
                 if let Some(product) = products.latest(&world.state, ctx)? {
                     projection = projection.with_tick_product_validation(product);
                 }
@@ -595,13 +650,44 @@ where
                 if let Some(membership) = &organization_membership {
                     projection = projection.with_tick_organization_membership(membership);
                 }
-                let manifest = governance.manifest(ctx)?;
-                let result = super::super::super::fields::hash_projection_with_configuration(
-                    manifest,
-                    &world.policies,
-                    &projection,
-                    ctx,
-                );
+                #[cfg(test)]
+                EXPECTED_PREFIX.with(|expected| {
+                    if let Some(expected) = expected.take() {
+                        let actual = serde_json::to_vec(&projection).unwrap();
+                        if actual != expected {
+                            let at = actual
+                                .iter()
+                                .zip(&expected)
+                                .take_while(|(a, b)| a == b)
+                                .count();
+                            let context = |bytes: &[u8]| {
+                                String::from_utf8_lossy(
+                                    &bytes[at.saturating_sub(96)..bytes.len().min(at + 96)],
+                                )
+                                .into_owned()
+                            };
+                            panic!(
+                                "prefix mismatch at {at}: actual {:?} expected {:?}",
+                                context(&actual),
+                                context(&expected)
+                            );
+                        }
+                    }
+                });
+                let result = match digest {
+                    Digest::State => {
+                        super::super::super::fields::hash_projection_value(&projection, ctx)
+                    }
+                    Digest::Configured => {
+                        let manifest = governance.manifest(ctx)?;
+                        super::super::super::fields::hash_projection_with_configuration(
+                            manifest,
+                            &world.policies,
+                            &projection,
+                            ctx,
+                        )
+                    }
+                };
                 validation.finish(result).map_err(stage_error)
             })
         })
@@ -618,14 +704,27 @@ where
         &mut self,
         maximum: usize,
     ) -> Result<ReservedValue<String>, PagedActionError> {
-        self.contribute(|ctx| self.organization.require_canonical_prefix(ctx))?;
+        self.project_digest(maximum, Digest::Configured)
+    }
+    pub(super) fn prefix_state_digest(
+        &mut self,
+        maximum: usize,
+    ) -> Result<ReservedValue<String>, PagedActionError> {
+        self.project_digest(maximum, Digest::State)
+    }
+    fn project_digest(
+        &mut self,
+        maximum: usize,
+        digest: Digest,
+    ) -> Result<ReservedValue<String>, PagedActionError> {
         self.ensure_tick_journal_stage()?;
         let stage = self
             .commands
             .stage
             .as_ref()
             .expect("admitted state root Stage");
-        prefix_state_root(
+        prefix_digest(
+            digest,
             self.base,
             stage,
             TickRootRows {
@@ -647,6 +746,7 @@ where
                 meta_progress: &self.meta_progress,
                 alliances: &self.alliances,
                 alliance_history: &self.alliance_history,
+                organization: &self.organization,
                 factories: &self.factories,
                 pending_builds: &self.pending_builds,
                 modules: &self.modules,
@@ -662,3 +762,8 @@ where
 #[cfg(test)]
 #[path = "paged_tick_state_root_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+std::thread_local! {
+    pub(super) static EXPECTED_PREFIX: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+}

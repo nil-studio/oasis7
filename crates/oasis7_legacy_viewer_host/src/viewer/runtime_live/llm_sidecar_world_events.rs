@@ -75,30 +75,16 @@ impl RuntimeLlmSidecar {
             return;
         };
 
-        #[cfg(not(target_arch = "wasm32"))]
         let provider_runner = self.runner.as_ref().is_some_and(|runner| {
             matches!(
                 runner,
                 RuntimeDecisionRunner::Builtin(_) | RuntimeDecisionRunner::ProviderBacked(_)
             )
         });
-        #[cfg(target_arch = "wasm32")]
-        let provider_runner = self
-            .runner
-            .as_ref()
-            .is_some_and(|runner| matches!(runner, RuntimeDecisionRunner::ProviderBacked(_)));
         // A missing runner is a startup phase, not proof that the event has no
         // owner.  Keep it durable and flush after runner registration.
         if provider_runner || self.runner.is_none() {
             self.enqueue_provider_world_event(requester_agent_id, mapped_event, runtime_binding);
-        }
-        #[cfg(target_arch = "wasm32")]
-        if !provider_runner {
-            if let Some(RuntimeDecisionRunner::Builtin(runner)) = self.runner.as_mut() {
-                if let Some(agent) = runner.get_mut(requester_agent_id.as_str()) {
-                    agent.behavior.on_event(&mapped_event);
-                }
-            }
         }
     }
 
@@ -129,26 +115,12 @@ impl RuntimeLlmSidecar {
         event: WorldEvent,
     ) -> Result<(), String> {
         match self.runner.as_mut() {
-            #[cfg(not(target_arch = "wasm32"))]
             Some(
                 RuntimeDecisionRunner::Builtin(runner)
                 | RuntimeDecisionRunner::ProviderBacked(runner),
             ) => runner
                 .notify_world_event(agent_id, event)
                 .map_err(|error| error.to_string()),
-            #[cfg(target_arch = "wasm32")]
-            Some(RuntimeDecisionRunner::ProviderBacked(runner)) => runner
-                .get_mut(agent_id)
-                .map(|agent| agent.behavior.on_event(&event))
-                .ok_or_else(|| format!("provider actor unavailable: {agent_id}")),
-            #[cfg(target_arch = "wasm32")]
-            Some(RuntimeDecisionRunner::Builtin(runner)) => {
-                let Some(agent) = runner.get_mut(agent_id) else {
-                    return Err(format!("builtin actor unavailable: {agent_id}"));
-                };
-                agent.behavior.on_event(&event);
-                Ok(())
-            }
             None => Err("provider runner not initialized".to_string()),
         }
     }

@@ -99,3 +99,24 @@ fn cached_identity_cannot_hide_changed_signature_key_or_receipt() {
     assert!(validate_result_record(&key, &changed).is_err());
     assert!(validate_result_record(&key, &value).is_ok());
 }
+
+#[test]
+fn hot_results_keep_the_validated_receipt_independent_of_the_reader() {
+    use crate::service_admission::retained_queries::hot_results;
+
+    let (key, value) = fixture("hot-result-owner");
+    let original: CanonicalIntentResultV1 = serde_json::from_value(value.clone()).unwrap();
+    let mut world = crate::World::new_with_state(crate::WorldState::default());
+    world.record_world_service_result(original.clone()).unwrap();
+
+    let mut first = hot_results(&world).unwrap();
+    assert_eq!(first[&key], original);
+    first.get_mut(&key).unwrap().receipt = serde_json::json!({"reader": true});
+    let second = hot_results(&world).unwrap();
+    assert_ne!(first[&key], second[&key]);
+    assert_eq!(second[&key], original);
+    assert_eq!(
+        world.capability_revocation_state().world_service_results[&key],
+        value
+    );
+}

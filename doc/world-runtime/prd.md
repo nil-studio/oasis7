@@ -19,7 +19,7 @@
 runtime 接受 [P2P 合同](../p2p/prd.md#p2p-authority-profiles) 已合法激活的 `controlled_single_authority`（Stage S1）或 `bft`（Stage S2）下的有序批次输入（`OrderedBatch`），复用同一确定性状态机、receipt 与 replay，不因底层定序器在本地单机 `flock`、云端单主单调 `leader_epoch` 租约与远期 M5 BFT 共识集群之间切换而分叉运行时内核或客户端协议。单权威正确性信任包含单一受信运营方崩溃恢复模型（Fail-Stop / Crash-Recovery）；BFT 继续要求每个活动验证者独立重执行和完整法定人数证书。`ExecutionReceipt` 不自行授予提交权，兼容 tick/threshold certificate 不得改名取得正式权威。
 
 执行候选与最终提交严格分离：
-- **Stage S1（受控单权威交付态，对应[顶层工作包 2–4](../core/prd.md#当前阶段收口优先级stage-closure-backlog)）**：单写者通过本地排他 `flock`（同 inode guard）或云端协调层 `32 B` 单调 `leader_epoch` 租约（硬拒绝 `StaleEpoch` 旧写者）取得唯一追加权；健康路径下当 Tick 批次追加写入顺序命令日志 `CommandWal`（现行帧魔数 `O7W1`）并完成 Group Commit `fdatasync` 且通过安全发布守卫即构成确定性提交生效点，随后对外发布 `CommandReceipt` 与裁剪投影。锁释放异常或发布状态不明时，已同步的 tick 仍保留、不得回滚，亦不得向外部返回成功确认或在同一实例盲重试（须按未知/恢复路径处理，参见 `crates/oasis7_runtime/src/stage_s1/lock_release_tests.rs`）。后台异步 `CheckpointWorker` 基于 `O(1)` 只读 `SnapshotView` 将状态切面与 `DedupTable` 拆块写入内容寻址存储（`oasis7_cas`）并原子切换 `LATEST_CHECKPOINT`，不将 HSM、独立硬件时钟或单行巨型事务信封设为 Stage S1 准入条件。
+- **Stage S1（受控单权威交付态，对应[顶层工作包 2–4](../core/prd.md#当前阶段收口优先级stage-closure-backlog)）**：单写者通过本地排他 `flock`（同 inode guard）或云端协调层 `32 B` 单调 `leader_epoch` 租约（硬拒绝 `StaleEpoch` 旧写者）取得唯一追加权；健康路径下当 Tick 批次追加写入顺序命令日志 `CommandWal`（现行帧魔数 `O7W1`）并完成 Group Commit `fdatasync` 且通过安全发布守卫即构成确定性提交生效点，随后对外发布 `CommandReceipt` 与裁剪投影。锁释放异常或发布状态不明时，已同步的 tick 仍保留、不得回滚，亦不得向外部返回成功确认或在同一实例盲重试（须按未知/恢复路径处理，参见 `crates/oasis7_local_wal/src/stage_s1/lock_release_tests.rs`）。后台异步 `CheckpointWorker` 基于 `O(1)` 只读 `SnapshotView` 将状态切面与 `DedupTable` 拆块写入内容寻址存储（`oasis7_cas`）并原子切换 `LATEST_CHECKPOINT`，不将 HSM、独立硬件时钟或单行巨型事务信封设为 Stage S1 准入条件。
 - **Stage S2（M5 多验证人 BFT 交接态，对应工作包 5）**：定序层切换为独立 `BftConsensusSequencer` 与远程硬件签名哨兵 `oasis7-kms`，在法定人数区块证书与状态根校验全部成立后推进提交。当前局部 prepared publication 仅证明子路径无中间态，不代替完整 `CommandWal` 提交闭环或跨故障域演练。
 
 结果未知时保留同一请求身份：断连/超时无法证明未提交，显示“提交状态未知、待核对”，服务端温数据幂等表 `DedupTable` 按 `(actor_id, session_epoch, client_seq)` 协助防重复执行，但表槽水位本身不替代完整原请求与原回执证明；仅满足完整守卫条件且经证明为未完成 `fdatasync`、从未对外签发回执的 EOF 尾部残帧可在冷启动校验时安全截断，任意非尾部损坏或已确认区异常必须故障拒绝（完整守卫见[设计文档](design.md#des-runtime-wal-cow-recovery-v2)），耐久退休清单与目录同步不是可选步骤。已知未生效 pending 在恢复后按有效权限、资源、manifest 重审；外部行为只沿既有提交后派发/幂等边界执行，replay 不重新调用 LLM 或重发副作用。
@@ -326,7 +326,7 @@ Replay 使用同一 reducer 和 typed buffer，但只能应用 canonical event�
 
 目标路径必须验证逻辑主键与当前 artifact/schema/activation binding，再把 target 与 binding digest 固定进 staged command、event、receipt、snapshot 和 replay input。升级必须产生按 execution height 可回放的 version-lineage record；restore/replay 使用历史 binding，不以当前 artifact 覆盖历史。任何不一致在 first effect 前拒绝，禁止 fallback 到另一个同 `module_id` 实例。
 
-具体入口解析、单实例兼容与双实例拒绝/隔离验证由 [实例命令设计](design.md#module-instance-command-design) 承接；实现与验收继续在 [#3555](https://github.com/eng-cc/oasis7/issues/3555) 独立跟进。文档补齐保留本能力的 `partial` 状态，不把原子发布、历史局部测试或汇总 Issue 关闭视为实例隔离已经完成。
+具体入口解析、单实例兼容与双实例拒绝/隔离验证由 [实例命令设计](design.md#module-instance-command-design) 承接；实现与验收继续在 [#3555](https://github.com/nil-studio/oasis7/issues/3555) 独立跟进。文档补齐保留本能力的 `partial` 状态，不把原子发布、历史局部测试或汇总 Issue 关闭视为实例隔离已经完成。
 
 ### 单一内部 execution pipeline
 
@@ -656,7 +656,7 @@ Site registration、location anchor、Agent location assignment、ownership/acce
   - AC-29: `libp2p_replication_network` 必须仅对 `fetch-commit` 请求中的 missing-handler/unsupported-protocol `ErrUnsupported` 签名、`ErrNotFound`、`request failed: Timeout` 与连接缺口类错误触发短时 peer cooldown，并通过定向回归证明立即重试会被抑制、窗口过后可恢复请求、非 `fetch-commit` 协议与通用业务错误（包括泛化业务态 `ErrUnsupported`）不受影响。
   - AC-30: `libp2p_net` 必须同时对 peer-record/discovery 路径中的 `get_local_peer_record`、`get_cached_peer_record`、`get_cached_discovery_peers` 触发 peer-scoped、protocol-scoped 短时冷却，并对 `RefreshPeerDiscovery` 内的 `get_providers` 查询与本地 peer-record/provider republish 触发短窗 budget gate；定向回归需证明同一 peer 在窗口内不会被立刻重复请求、窗口过后可恢复请求、断连会清理对应 peer 冷却、cached-peer-record 在单次请求链中的 fallback proxy 仍可继续尝试、且 discovery query 在已有同类查询在飞或 cooldown 未到期时不会重复启动。
   - AC-31: storage challenge gate 对近期已验证成功的 `content_hash` 必须提供短窗口 success cache，只允许在缓存过期、命中新 hash、或本地 blob 缺失时重新发起 `fetch-blob` 网络探测；定向回归需证明连续两次 gate 调用不会对同一已验证 blob 重复发网请求，同时缓存过期后仍会恢复真实探测。
-  - AC-31: chain-linked `gameplay_action` 必须通过 `oasis7_chain_runtime` 的 `/v1/chain/gameplay/submit` 进入 consensus queue；提交路径必须复用 viewer auth proof、拒绝 nonce replay、返回 consensus `action_id` 作为提交回执，并证明 viewer 本地 state/cache 在提交时不会立即变更，只会在 committed execution-state sync 后观察到新工厂/配方结果。
+  - AC-39: chain-linked `gameplay_action` 必须通过 `oasis7_chain_runtime` 的 `/v1/chain/gameplay/submit` 进入 consensus queue；提交路径必须复用 viewer auth proof、拒绝 nonce replay、返回 consensus `action_id` 作为提交回执，并证明 viewer 本地 state/cache 在提交时不会立即变更，只会在 committed execution-state sync 后观察到新工厂/配方结果。
   - AC-32: gap-sync `fetch-commit` 路径必须仅在高层校验接受 commit 后建立短时、本地、payload-scoped success cache；定向回归需证明相同 payload 的立即重复成功请求不会再次发网、窗口过后会恢复真实请求、且校验失败或 `found=false` 响应不会进入 success cache。
   - AC-33: `/v1/chain/status` 必须新增稳定的 `observability` 摘要契约，至少暴露 `status/summary`、`connected_peer_count`、`active/candidate/suspect/blocked` peer 计数、`known_peer_heads`、`network_height_lag`、`recent_replication_error_count`、`storage_degraded`、`reward_runtime_degraded` 与结构化 `alerts[{severity,code,summary}]`；repo-owned 报告脚本与 launcher/control-plane 必须直接消费该契约而不是各自重算，并能补充最近 traffic window 摘要。
   - AC-34: `tools/wasm_build_suite`、`oasis7_wasm_executor` 与 `oasis7_wasm_router` 必须形成统一的 bounded timing 指标面，至少覆盖 canonical build、cache hit/miss、executor call 与 router prepare/match 四段热点；正式候选归因不得只依赖 ignored perf probe 的 `eprintln!`。
@@ -784,7 +784,7 @@ Site registration、location anchor、Agent location assignment、ownership/acce
 | [PRD-WORLD_RUNTIME-041](#prd-world-runtime-041) | [数值安全专业合同](runtime/runtime-numeric-safety.prd.md) | `test_tier_required` + 受影响边界回归 | [数值设计验证映射](runtime/runtime-numeric-safety.design.md#numeric-safety-validation)：需求与实现回链、checked failure/rollover/clamp；`cargo test -p oasis7_net --lib duration_millis_to_i64_saturating` 定位现有 clock 边界测试；文档修补不代表本轮执行或全域数值审计完成 | world、consensus、node、replication、membership 与 net clock 的既有数值合同 |
 | PRD-WORLD_RUNTIME-043 | task_bb59399112634bdb994530662adfdc4b | `test_tier_required` + `test_tier_full` | schema round-trip、相同 intent 不同 root、fan-in/fan-out parent linkage、wrong/missing-root fail-closed、terminal-late、retry/recovery/replay idempotency、snapshot+journal state-root equivalence | 工业 action/event schema、apply paths、persistence/replay 与 Viewer/API projection |
 | PRD-WORLD_RUNTIME-044 | task_35b6789c87be4eaca9d39182663728c9 | `test_tier_required`（current，AC-42；AC-44 partial evidence） | `cargo test -p oasis7_runtime --lib execution_transaction_regressions -- --nocapture`；覆盖普通 tick、真实 module state write 后的后续失败、committed-context tick 的失败不发布，以及成功 snapshot/journal replay 等价；只证明公开 tick staged publication boundary，不代表 AC-44 的所有 world-effect 入口已统一 | 当前 Kernel/Institution 分类与公开 tick staged publication boundary |
-| PRD-WORLD_RUNTIME-045 | task_35b6789c87be4eaca9d39182663728c9 | `test_tier_full`（target，AC-42/43/44/45/46） | 计划中的 canonical fixture `tests/fixtures/world_runtime/institution-migration-v1/` 与目标入口 `cargo test -p oasis7 institution_migration_v1 -- --nocapture`；该 fixture、runner 与 `report.schema.json` 在目标实现落地前不存在，不得作为 current/proven 证据；完成后须产出 manifest/input-root、execution receipt、snapshot/replay/recovery、legacy-conformance 与 outbox crash/conflict reports，并验证同 root/receipt、双实例隔离、失败零扣费、accepted exactly-once debit/effect/receipt、same-key 去重、different-payload `effect_id_conflict`、restart/replay 不重复外部效果 | 目标 Kernel/Institution migration、统一 transaction、module instance、economy 与 external-effect recovery |
+| PRD-WORLD_RUNTIME-045 | task_35b6789c87be4eaca9d39182663728c9 | `test_tier_full`（target，AC-42/43/44/45/46） | 计划中的 canonical fixture `tests/fixtures/world_runtime/institution-migration-v1/` 与 `oasis7_runtime` 目标测试过滤器 `institution_migration_v1`；该 fixture、runner 与 `report.schema.json` 在目标实现落地前不存在，不得作为 current/proven 证据；完成后须产出 manifest/input-root、execution receipt、snapshot/replay/recovery、legacy-conformance 与 outbox crash/conflict reports，并验证同 root/receipt、双实例隔离、失败零扣费、accepted exactly-once debit/effect/receipt、same-key 去重、different-payload `effect_id_conflict`、restart/replay 不重复外部效果 | 目标 Kernel/Institution migration、统一 transaction、module instance、economy 与 external-effect recovery |
 - Decision Log:
 | 决策ID | 选定方案 | 备选方案（否决） | 依据 |
 | --- | --- | --- | --- |
@@ -836,7 +836,7 @@ Site registration、location anchor、Agent location assignment、ownership/acce
 
 ### 合法退休、实例升级与共享内容的可恢复性
 
-以下补齐 [#4417](https://github.com/eng-cc/oasis7/issues/4417) 的独立验收边界，是应满足的合同；既有局部原子发布、普通 round-trip 或文档通过不等于这些实现已完成。存储、兼容与测试设计见[模块生命周期分册](module/module-lifecycle.md#module-retirement-and-shared-content)。
+以下补齐 [#4417](https://github.com/nil-studio/oasis7/issues/4417) 的独立验收边界，是应满足的合同；既有局部原子发布、普通 round-trip 或文档通过不等于这些实现已完成。存储、兼容与测试设计见[模块生命周期分册](module/module-lifecycle.md#module-retirement-and-shared-content)。
 
 - **合法退休仍可读**：通过真实安装形成 registry 的 inactive artifact，在没有任何 active instance 或 legacy active 引用时合法销毁，必须保留历史 registry、实例身份和原有审计，并使销毁后的 `snapshot/from_snapshot`、`save/load` 与 canonical CAS restart 得到一致可读结果。退休模块不能恢复执行；其他模块正常。不能删历史 registry、把所有缺 bytes 都视为退休，或等重启失败后才承认该已提交状态不完整。
 - **退休与损坏分开**：当前可执行集合、历史 registry 与可恢复的工件闭包是三种信息。只有受支持持久格式中可验证的退休事实，才允许对应历史记录缺少当前执行 bytes；active 引用或未退休记录缺 bytes 仍拒绝。保留中的历史 checkpoint/replay 所需 bytes 继续由既有保留合同管理，不能随当前 artifact 销毁一起误删。
@@ -854,13 +854,13 @@ Site registration、location anchor、Agent location assignment、ownership/acce
 <a id="gameplay-mode-identity-contract"></a>
 ### Gameplay mode 的统一判等
 
-补齐 [#4497](https://github.com/eng-cc/oasis7/issues/4497) 所承接的 mode 边界：manifest 原文及其 hash 保持不变，所有 mode 校验、active-slot 冲突检查、readiness 查询与恢复后投影使用同一派生 key `mode.trim()`；不额外做大小写或其他字符归一化。manifest 声明的空 key 拒绝，单 manifest 中派生 key 重复拒绝；查询保留现有空输入行为，不由此新增错误返回。同 kind 的 `sandbox` 与 ` sandbox ` 占用同一槽，不得双重激活，也不得出现激活成功却查询不到的覆盖。
+补齐 [#4497](https://github.com/nil-studio/oasis7/issues/4497) 所承接的 mode 边界：manifest 原文及其 hash 保持不变，所有 mode 校验、active-slot 冲突检查、readiness 查询与恢复后投影使用同一派生 key `mode.trim()`；不额外做大小写或其他字符归一化。manifest 声明的空 key 拒绝，单 manifest 中派生 key 重复拒绝；查询保留现有空输入行为，不由此新增错误返回。同 kind 的 `sandbox` 与 ` sandbox ` 占用同一槽，不得双重激活，也不得出现激活成功却查询不到的覆盖。
 
 这是现行合同的一致性目标，不声称当前所有消费者已经统一。register/activate/deactivate/upgrade 及 snapshot/replay 后以相同输入判定；旧合法原文字节可读，恢复不得静默改写 manifest、覆盖冲突或任选一个 active record。测试分别覆盖单条带空白的合法声明、单 manifest 重复、跨 manifest 同槽冲突、不同 kind 合法覆盖和恢复后的相同 readiness；设计接线见[派生 mode key](module/module-lifecycle.md#gameplay-mode-key-design)。
 
 ## 基础设施专业接受与事实边界
 
-本文保留所有既有 PRD-ID、SC、AC、专题/实现历史及 current/legacy/target 条款。本节承接产品基础设施结果，属于目标专业合同；文档采纳不改变 §工业执行矩阵的当前字段、不使 §ExecutionTransaction 的整体 partial 能力成为 proven，也不替代已执行证据。产品根 SC-8/9 与本文旧 SC-8/9 使用各自 path#fragment 身份，不能混用编号。批准阅读基线为 eng-cc/oasis7 的 f9d5a552d9af04c1b1398262808198a58e560230；后续相关输入须独立重审。
+本文保留所有既有 PRD-ID、SC、AC、专题/实现历史及 current/legacy/target 条款。本节承接产品基础设施结果，属于目标专业合同；文档采纳不改变 §工业执行矩阵的当前字段、不使 §ExecutionTransaction 的整体 partial 能力成为 proven，也不替代已执行证据。产品根 SC-8/9 与本文旧 SC-8/9 使用各自 path#fragment 身份，不能混用编号。批准阅读基线为 nil-studio/oasis7 的 f9d5a552d9af04c1b1398262808198a58e560230；后续相关输入须独立重审。
 
 <a id="runtime-deterministic-acceptance"></a>
 ### 确定性与原子拒绝的专业接受

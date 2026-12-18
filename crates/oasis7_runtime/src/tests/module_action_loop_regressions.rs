@@ -558,13 +558,17 @@ fn module_release_freeze_blocks_new_submit_and_old_approved_apply() {
     );
 }
 
-#[test]
-fn module_release_shadow_rejects_existing_product_profile_even_when_payload_matches() {
+fn assert_module_release_shadow_rejects_existing_profile(
+    wasm_seed: &[u8],
+    module_id: &str,
+    profile_changes: ModuleProfileChanges,
+    expected_denied_note: &str,
+) {
     let mut world = World::new();
     register_agent(&mut world, "publisher-1");
     register_agent(&mut world, "operator-1");
 
-    let wasm_bytes = b"module-release-existing-product-profile".to_vec();
+    let wasm_bytes = wasm_seed.to_vec();
     let wasm_hash = util::sha256_hex(&wasm_bytes);
     world.submit_action(Action::DeployModuleArtifact {
         publisher_agent_id: "publisher-1".to_string(),
@@ -573,12 +577,11 @@ fn module_release_shadow_rejects_existing_product_profile_even_when_payload_matc
     });
     world.step().expect("deploy module artifact");
 
-    let module_id = "m.loop.release.product.existing";
     let first_request_id = submit_release_request(
         &mut world,
         "publisher-1",
         base_manifest(module_id, "0.1.0", &wasm_hash),
-        product_only_profile_changes("product.non_overwrite"),
+        profile_changes.clone(),
     );
     shadow_approve_and_apply_request(&mut world, "operator-1", first_request_id);
 
@@ -586,7 +589,7 @@ fn module_release_shadow_rejects_existing_product_profile_even_when_payload_matc
         &mut world,
         "publisher-1",
         base_manifest(module_id, "0.1.0", &wasm_hash),
-        product_only_profile_changes("product.non_overwrite"),
+        profile_changes,
     );
     let action_id = world.submit_action(Action::ModuleReleaseShadow {
         operator_agent_id: "operator-1".to_string(),
@@ -594,99 +597,33 @@ fn module_release_shadow_rejects_existing_product_profile_even_when_payload_matc
     });
     world
         .step()
-        .expect("shadow module release request with existing product profile");
-    assert_rule_denied_note_for_action(
-        &world,
-        action_id,
+        .expect("shadow module release request with existing profile");
+    assert_rule_denied_note_for_action(&world, action_id, expected_denied_note);
+}
+
+#[test]
+fn module_release_shadow_rejects_existing_product_and_factory_profiles_even_when_payload_matches() {
+    assert_module_release_shadow_rejects_existing_profile(
+        b"module-release-existing-product-profile",
+        "m.loop.release.product.existing",
+        product_only_profile_changes("product.non_overwrite"),
         "product profile_id already exists in state product.non_overwrite",
+    );
+    assert_module_release_shadow_rejects_existing_profile(
+        b"module-release-existing-factory-profile",
+        "m.loop.release.factory.existing",
+        factory_only_profile_changes("factory.non_overwrite"),
+        "factory profile_id already exists in state factory.non_overwrite",
     );
 }
 
 #[test]
 fn module_release_shadow_rejects_existing_recipe_profile_even_when_payload_matches() {
-    let mut world = World::new();
-    register_agent(&mut world, "publisher-1");
-    register_agent(&mut world, "operator-1");
-
-    let wasm_bytes = b"module-release-existing-recipe-profile".to_vec();
-    let wasm_hash = util::sha256_hex(&wasm_bytes);
-    world.submit_action(Action::DeployModuleArtifact {
-        publisher_agent_id: "publisher-1".to_string(),
-        wasm_hash: wasm_hash.clone(),
-        wasm_bytes,
-    });
-    world.step().expect("deploy module artifact");
-
-    let module_id = "m.loop.release.recipe.existing";
-    let first_request_id = submit_release_request(
-        &mut world,
-        "publisher-1",
-        base_manifest(module_id, "0.1.0", &wasm_hash),
+    assert_module_release_shadow_rejects_existing_profile(
+        b"module-release-existing-recipe-profile",
+        "m.loop.release.recipe.existing",
         recipe_only_profile_changes("recipe.non_overwrite"),
-    );
-    shadow_approve_and_apply_request(&mut world, "operator-1", first_request_id);
-
-    let second_request_id = submit_release_request(
-        &mut world,
-        "publisher-1",
-        base_manifest(module_id, "0.1.0", &wasm_hash),
-        recipe_only_profile_changes("recipe.non_overwrite"),
-    );
-    let action_id = world.submit_action(Action::ModuleReleaseShadow {
-        operator_agent_id: "operator-1".to_string(),
-        request_id: second_request_id,
-    });
-    world
-        .step()
-        .expect("shadow module release request with existing recipe profile");
-    assert_rule_denied_note_for_action(
-        &world,
-        action_id,
         "recipe profile_id already exists in state recipe.non_overwrite",
-    );
-}
-
-#[test]
-fn module_release_shadow_rejects_existing_factory_profile_even_when_payload_matches() {
-    let mut world = World::new();
-    register_agent(&mut world, "publisher-1");
-    register_agent(&mut world, "operator-1");
-
-    let wasm_bytes = b"module-release-existing-factory-profile".to_vec();
-    let wasm_hash = util::sha256_hex(&wasm_bytes);
-    world.submit_action(Action::DeployModuleArtifact {
-        publisher_agent_id: "publisher-1".to_string(),
-        wasm_hash: wasm_hash.clone(),
-        wasm_bytes,
-    });
-    world.step().expect("deploy module artifact");
-
-    let module_id = "m.loop.release.factory.existing";
-    let first_request_id = submit_release_request(
-        &mut world,
-        "publisher-1",
-        base_manifest(module_id, "0.1.0", &wasm_hash),
-        factory_only_profile_changes("factory.non_overwrite"),
-    );
-    shadow_approve_and_apply_request(&mut world, "operator-1", first_request_id);
-
-    let second_request_id = submit_release_request(
-        &mut world,
-        "publisher-1",
-        base_manifest(module_id, "0.1.0", &wasm_hash),
-        factory_only_profile_changes("factory.non_overwrite"),
-    );
-    let action_id = world.submit_action(Action::ModuleReleaseShadow {
-        operator_agent_id: "operator-1".to_string(),
-        request_id: second_request_id,
-    });
-    world
-        .step()
-        .expect("shadow module release request with existing factory profile");
-    assert_rule_denied_note_for_action(
-        &world,
-        action_id,
-        "factory profile_id already exists in state factory.non_overwrite",
     );
 }
 

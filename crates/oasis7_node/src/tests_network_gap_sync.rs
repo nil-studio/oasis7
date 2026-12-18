@@ -179,7 +179,7 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
             .unwrap_or(super::replication::FetchCommitResponse {
                 found: false,
                 message: None,
-            lineage_envelope: None,
+                lineage_envelope: None,
             });
         serde_json::to_vec(&response).map_err(|err| WorldError::DistributedValidationFailed {
             reason: format!("encode peer-directed fetch commit response failed: {err}"),
@@ -274,7 +274,8 @@ fn successor_probe_at_genesis_syncs_height_one_before_local_proposal() {
 }
 
 #[test]
-fn runtime_network_replication_gap_sync_fetch_commit_success_cache_reuses_validated_response() {
+fn runtime_network_replication_gap_sync_fetch_commit_success_cache_reuses_and_expires_validated_response()
+ {
     let dir_remote = temp_dir("gap-sync-fetch-commit-success-cache-remote");
     let dir_local = temp_dir("gap-sync-fetch-commit-success-cache-local");
     let world_id = "world-gap-sync-fetch-commit-success-cache";
@@ -292,7 +293,7 @@ fn runtime_network_replication_gap_sync_fetch_commit_success_cache_reuses_valida
         Arc::clone(&network),
     );
     let mut endpoint = endpoint;
-    endpoint.set_fetch_commit_success_cache_after_for_testing(Duration::from_millis(250));
+    endpoint.set_fetch_commit_success_cache_after_for_testing(Duration::from_millis(40));
     let expected_hash = message.record.content_hash.clone();
     let expected_blob = message.payload.clone();
     network
@@ -351,268 +352,166 @@ fn runtime_network_replication_gap_sync_fetch_commit_success_cache_reuses_valida
     assert_eq!(*request_count.lock().expect("lock request count"), 1);
     assert_eq!(*blob_count.lock().expect("lock blob count"), 2);
 
-    let _ = fs::remove_dir_all(&dir_remote);
-    let _ = fs::remove_dir_all(&dir_local);
-}
-
-#[test]
-fn successor_probe_cooldown_suppresses_same_height_not_found_retry() {
-    let dir_remote = temp_dir("successor-probe-cooldown-remote");
-    let dir_local = temp_dir("successor-probe-cooldown-local");
-    let world_id = "world-successor-probe-cooldown";
-    let request_count = Arc::new(Mutex::new(0usize));
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    let (mut engine, mut replication, endpoint, message) = build_fetch_commit_success_cache_fixture(
-        world_id,
-        dir_remote.as_path(),
-        dir_local.as_path(),
-        124,
-        125,
-        Arc::clone(&network),
-    );
-    let expected_hash = message.record.content_hash.clone();
-    let expected_blob = message.payload.clone();
-    network
-        .register_handler(
-            super::replication::REPLICATION_FETCH_COMMIT_PROTOCOL,
-            Box::new({
-                let request_count = Arc::clone(&request_count);
-                let message = message.clone();
-                move |payload| {
-                    *request_count.lock().expect("lock request count") += 1;
-                    let request =
-                        serde_json::from_slice::<super::replication::FetchCommitRequest>(payload)
-                            .map_err(|err| WorldError::DistributedValidationFailed {
-                            reason: format!("decode fetch commit request failed: {err}"),
-                        })?;
-                    let response = if request.height == 1 {
-                        super::replication::FetchCommitResponse {
-                            found: true,
-                            message: Some(message.clone()),
-                            lineage_envelope: None,
-                        }
-                    } else {
-                        super::replication::FetchCommitResponse {
-                            found: false,
-                            message: None,
-                        lineage_envelope: None,
-                        }
-                    };
-                    serde_json::to_vec(&response).map_err(|err| {
-                        WorldError::DistributedValidationFailed {
-                            reason: format!("encode fetch commit response failed: {err}"),
-                        }
-                    })
-                }
-            }),
-        )
-        .expect("register fetch commit handler");
-    network
-        .register_handler(
-            super::replication::REPLICATION_FETCH_BLOB_PROTOCOL,
-            Box::new(move |payload| {
-                let request =
-                    serde_json::from_slice::<super::replication::FetchBlobRequest>(payload)
-                        .map_err(|err| WorldError::DistributedValidationFailed {
-                            reason: format!("decode fetch blob request failed: {err}"),
-                        })?;
-                serde_json::to_vec(&test_fetch_blob_response(
-                    request.content_hash == expected_hash,
-                    (request.content_hash == expected_hash).then(|| expected_blob.clone()),
-                ))
-                .map_err(|err| WorldError::DistributedValidationFailed {
-                    reason: format!("encode fetch blob response failed: {err}"),
-                })
-            }),
-        )
-        .expect("register fetch blob handler");
-
-    let synced = engine
+    thread::sleep(Duration::from_millis(80));
+    let post_expiry = engine
         .sync_replication_height_once(&endpoint, "node-b", world_id, &mut replication, 1)
-        .expect("sync height 1");
-    let GapSyncHeightOutcome::Synced { payload, .. } = synced else {
-        panic!("expected synced outcome for height 1");
-    };
-    engine
-        .record_synced_replication_height(1, payload.block_hash, payload.committed_at_ms)
-        .expect("record synced height 1");
-    *request_count.lock().expect("lock request count") = 0;
-
-    let first = engine
-        .maybe_hold_proposal_for_replication_successor_probe(
-            &endpoint,
-            "node-b",
-            world_id,
-            1_000,
-            Some(&mut replication),
-            None,
-        )
-        .expect("first successor probe");
-    assert!(
-        !first,
-        "not-found successor probe should not hold proposals"
-    );
-    assert_eq!(*request_count.lock().expect("lock request count"), 1);
-
-    let second = engine
-        .maybe_hold_proposal_for_replication_successor_probe(
-            &endpoint,
-            "node-b",
-            world_id,
-            1_200,
-            Some(&mut replication),
-            None,
-        )
-        .expect("second successor probe");
-    assert!(!second, "cooldown skip should keep proposal hold disabled");
-    assert_eq!(
-        *request_count.lock().expect("lock request count"),
-        1,
-        "same successor height should not be re-probed inside cooldown"
-    );
-
-    let third = engine
-        .maybe_hold_proposal_for_replication_successor_probe(
-            &endpoint,
-            "node-b",
-            world_id,
-            2_100,
-            Some(&mut replication),
-            None,
-        )
-        .expect("third successor probe");
-    assert!(
-        !third,
-        "not-found after cooldown should still keep proposal hold disabled"
-    );
+        .expect("post-expiry sync");
+    assert!(matches!(post_expiry, GapSyncHeightOutcome::Synced { .. }));
     assert_eq!(*request_count.lock().expect("lock request count"), 2);
+    assert_eq!(*blob_count.lock().expect("lock blob count"), 3);
 
     let _ = fs::remove_dir_all(&dir_remote);
     let _ = fs::remove_dir_all(&dir_local);
 }
 
 #[test]
-fn successor_probe_cooldown_preserves_waitable_hold_decision() {
-    let dir_remote = temp_dir("successor-probe-cooldown-hold-remote");
-    let dir_local = temp_dir("successor-probe-cooldown-hold-local");
-    let world_id = "world-successor-probe-cooldown-hold";
-    let request_count = Arc::new(Mutex::new(0usize));
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    let (mut engine, mut replication, endpoint, message) = build_fetch_commit_success_cache_fixture(
-        world_id,
-        dir_remote.as_path(),
-        dir_local.as_path(),
-        124,
-        125,
-        Arc::clone(&network),
-    );
-    let expected_hash = message.record.content_hash.clone();
-    let expected_blob = message.payload.clone();
-    network
-        .register_handler(
-            super::replication::REPLICATION_FETCH_COMMIT_PROTOCOL,
-            Box::new({
-                let request_count = Arc::clone(&request_count);
-                let message = message.clone();
-                move |payload| {
-                    *request_count.lock().expect("lock request count") += 1;
-                    let request =
-                        serde_json::from_slice::<super::replication::FetchCommitRequest>(payload)
+fn successor_probe_cooldown_suppresses_retry_and_preserves_hold_decision() {
+    for (label, world_id, waitable_connection_gap) in [
+        (
+            "successor-probe-cooldown",
+            "world-successor-probe-cooldown",
+            false,
+        ),
+        (
+            "successor-probe-cooldown-hold",
+            "world-successor-probe-cooldown-hold",
+            true,
+        ),
+    ] {
+        let dir_remote = temp_dir(&format!("{label}-remote"));
+        let dir_local = temp_dir(&format!("{label}-local"));
+        let request_count = Arc::new(Mutex::new(0usize));
+        let network: Arc<
+            dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+        > = Arc::new(TestInMemoryNetwork::default());
+        let (mut engine, mut replication, endpoint, message) =
+            build_fetch_commit_success_cache_fixture(
+                world_id,
+                dir_remote.as_path(),
+                dir_local.as_path(),
+                124,
+                125,
+                Arc::clone(&network),
+            );
+        let expected_hash = message.record.content_hash.clone();
+        let expected_blob = message.payload.clone();
+        network
+            .register_handler(
+                super::replication::REPLICATION_FETCH_COMMIT_PROTOCOL,
+                Box::new({
+                    let request_count = Arc::clone(&request_count);
+                    let message = message.clone();
+                    move |payload| {
+                        *request_count.lock().expect("lock request count") += 1;
+                        let request =
+                            serde_json::from_slice::<super::replication::FetchCommitRequest>(
+                                payload,
+                            )
                             .map_err(|err| WorldError::DistributedValidationFailed {
                                 reason: format!("decode fetch commit request failed: {err}"),
                             })?;
-                    let response = if request.height == 1 {
-                        super::replication::FetchCommitResponse {
-                            found: true,
-                            message: Some(message.clone()),
-                            lineage_envelope: None,
-                        }
-                    } else {
-                        Err(WorldError::NetworkProtocolUnavailable {
-                            protocol: "libp2p-replication no connected peers for protocol /aw/node/replication/fetch-commit/1.0.0".to_string(),
-                        })?
-                    };
-                    serde_json::to_vec(&response).map_err(|err| {
-                        WorldError::DistributedValidationFailed {
-                            reason: format!("encode fetch commit response failed: {err}"),
-                        }
+                        let response = if request.height == 1 {
+                            super::replication::FetchCommitResponse {
+                                found: true,
+                                message: Some(message.clone()),
+                                lineage_envelope: None,
+                            }
+                        } else if waitable_connection_gap {
+                            return Err(WorldError::NetworkProtocolUnavailable {
+                                protocol: "libp2p-replication no connected peers for protocol /aw/node/replication/fetch-commit/1.0.0".to_string(),
+                            });
+                        } else {
+                            super::replication::FetchCommitResponse {
+                                found: false,
+                                message: None,
+                                lineage_envelope: None,
+                            }
+                        };
+                        serde_json::to_vec(&response).map_err(|err| {
+                            WorldError::DistributedValidationFailed {
+                                reason: format!("encode fetch commit response failed: {err}"),
+                            }
+                        })
+                    }
+                }),
+            )
+            .expect("register fetch commit handler");
+        network
+            .register_handler(
+                super::replication::REPLICATION_FETCH_BLOB_PROTOCOL,
+                Box::new(move |payload| {
+                    let request =
+                        serde_json::from_slice::<super::replication::FetchBlobRequest>(payload)
+                            .map_err(|err| WorldError::DistributedValidationFailed {
+                                reason: format!("decode fetch blob request failed: {err}"),
+                            })?;
+                    serde_json::to_vec(&test_fetch_blob_response(
+                        request.content_hash == expected_hash,
+                        (request.content_hash == expected_hash).then(|| expected_blob.clone()),
+                    ))
+                    .map_err(|err| WorldError::DistributedValidationFailed {
+                        reason: format!("encode fetch blob response failed: {err}"),
                     })
-                }
-            }),
-        )
-        .expect("register fetch commit handler");
-    network
-        .register_handler(
-            super::replication::REPLICATION_FETCH_BLOB_PROTOCOL,
-            Box::new(move |payload| {
-                let request =
-                    serde_json::from_slice::<super::replication::FetchBlobRequest>(payload)
-                        .map_err(|err| WorldError::DistributedValidationFailed {
-                            reason: format!("decode fetch blob request failed: {err}"),
-                        })?;
-                serde_json::to_vec(&test_fetch_blob_response(
-                    request.content_hash == expected_hash,
-                    (request.content_hash == expected_hash).then(|| expected_blob.clone()),
-                ))
-                .map_err(|err| WorldError::DistributedValidationFailed {
-                    reason: format!("encode fetch blob response failed: {err}"),
-                })
-            }),
-        )
-        .expect("register fetch blob handler");
+                }),
+            )
+            .expect("register fetch blob handler");
 
-    let synced = engine
-        .sync_replication_height_once(&endpoint, "node-b", world_id, &mut replication, 1)
-        .expect("sync height 1");
-    let GapSyncHeightOutcome::Synced { payload, .. } = synced else {
-        panic!("expected synced outcome for height 1");
-    };
-    engine
-        .record_synced_replication_height(1, payload.block_hash, payload.committed_at_ms)
-        .expect("record synced height 1");
-    *request_count.lock().expect("lock request count") = 0;
+        let synced = engine
+            .sync_replication_height_once(&endpoint, "node-b", world_id, &mut replication, 1)
+            .expect("sync height 1");
+        let GapSyncHeightOutcome::Synced { payload, .. } = synced else {
+            panic!("expected synced outcome for height 1");
+        };
+        engine
+            .record_synced_replication_height(1, payload.block_hash, payload.committed_at_ms)
+            .expect("record synced height 1");
+        *request_count.lock().expect("lock request count") = 0;
 
-    let first = engine
-        .maybe_hold_proposal_for_replication_successor_probe(
-            &endpoint,
-            "node-b",
-            world_id,
-            1_000,
-            Some(&mut replication),
-            None,
-        )
-        .expect("first successor probe");
-    assert!(first, "waitable connection-gap should hold proposals");
-    assert_eq!(*request_count.lock().expect("lock request count"), 1);
+        let first = engine
+            .maybe_hold_proposal_for_replication_successor_probe(
+                &endpoint,
+                "node-b",
+                world_id,
+                1_000,
+                Some(&mut replication),
+                None,
+            )
+            .expect("first successor probe");
+        assert_eq!(first, waitable_connection_gap);
+        assert_eq!(*request_count.lock().expect("lock request count"), 1);
 
-    let second = engine
-        .maybe_hold_proposal_for_replication_successor_probe(
-            &endpoint,
-            "node-b",
-            world_id,
-            1_200,
-            Some(&mut replication),
-            None,
-        )
-        .expect("second successor probe");
-    assert!(
-        second,
-        "cooldown skip should preserve previous hold decision for waitable gaps"
-    );
-    assert_eq!(
-        *request_count.lock().expect("lock request count"),
-        1,
-        "same successor height should not be re-probed inside cooldown"
-    );
+        let second = engine
+            .maybe_hold_proposal_for_replication_successor_probe(
+                &endpoint,
+                "node-b",
+                world_id,
+                1_200,
+                Some(&mut replication),
+                None,
+            )
+            .expect("second successor probe");
+        assert_eq!(second, waitable_connection_gap);
+        assert_eq!(*request_count.lock().expect("lock request count"), 1);
 
-    let _ = fs::remove_dir_all(&dir_remote);
-    let _ = fs::remove_dir_all(&dir_local);
+        if !waitable_connection_gap {
+            let third = engine
+                .maybe_hold_proposal_for_replication_successor_probe(
+                    &endpoint,
+                    "node-b",
+                    world_id,
+                    2_100,
+                    Some(&mut replication),
+                    None,
+                )
+                .expect("third successor probe");
+            assert!(!third);
+            assert_eq!(*request_count.lock().expect("lock request count"), 2);
+        }
+
+        let _ = fs::remove_dir_all(&dir_remote);
+        let _ = fs::remove_dir_all(&dir_local);
+    }
 }
-
 #[test]
 fn runtime_network_replication_gap_sync_fetch_commit_success_cache_skips_invalid_commit() {
     let dir_remote = temp_dir("gap-sync-fetch-commit-invalid-cache-remote");
@@ -710,85 +609,6 @@ fn runtime_network_replication_gap_sync_fetch_commit_success_cache_skips_invalid
 }
 
 #[test]
-fn runtime_network_replication_gap_sync_fetch_commit_success_cache_expires() {
-    let dir_remote = temp_dir("gap-sync-fetch-commit-cache-expiry-remote");
-    let dir_local = temp_dir("gap-sync-fetch-commit-cache-expiry-local");
-    let world_id = "world-gap-sync-fetch-commit-cache-expiry";
-    let request_count = Arc::new(Mutex::new(0usize));
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    let (engine, mut replication, endpoint, message) = build_fetch_commit_success_cache_fixture(
-        world_id,
-        dir_remote.as_path(),
-        dir_local.as_path(),
-        124,
-        125,
-        Arc::clone(&network),
-    );
-    let mut endpoint = endpoint;
-    endpoint.set_fetch_commit_success_cache_after_for_testing(Duration::from_millis(250));
-    let expected_hash = message.record.content_hash.clone();
-    let expected_blob = message.payload.clone();
-    network
-        .register_handler(
-            super::replication::REPLICATION_FETCH_COMMIT_PROTOCOL,
-            Box::new({
-                let request_count = Arc::clone(&request_count);
-                let message = message.clone();
-                move |_payload| {
-                    *request_count.lock().expect("lock request count") += 1;
-                    serde_json::to_vec(&super::replication::FetchCommitResponse {
-                        found: true,
-                        message: Some(message.clone()),
-                        lineage_envelope: None,
-                    })
-                    .map_err(|err| WorldError::DistributedValidationFailed {
-                        reason: format!("encode fetch commit response failed: {err}"),
-                    })
-                }
-            }),
-        )
-        .expect("register fetch commit handler");
-    network
-        .register_handler(
-            super::replication::REPLICATION_FETCH_BLOB_PROTOCOL,
-            Box::new(move |payload| {
-                let request =
-                    serde_json::from_slice::<super::replication::FetchBlobRequest>(payload)
-                        .map_err(|err| WorldError::DistributedValidationFailed {
-                            reason: format!("decode fetch blob request failed: {err}"),
-                        })?;
-                serde_json::to_vec(&test_fetch_blob_response(
-                    request.content_hash == expected_hash,
-                    (request.content_hash == expected_hash).then(|| expected_blob.clone()),
-                ))
-                .map_err(|err| WorldError::DistributedValidationFailed {
-                    reason: format!("encode fetch blob response failed: {err}"),
-                })
-            }),
-        )
-        .expect("register fetch blob handler");
-
-    engine
-        .sync_replication_height_once(&endpoint, "node-b", world_id, &mut replication, 1)
-        .expect("first sync");
-    engine
-        .sync_replication_height_once(&endpoint, "node-b", world_id, &mut replication, 1)
-        .expect("second sync");
-    assert_eq!(*request_count.lock().expect("lock request count"), 1);
-
-    thread::sleep(Duration::from_millis(300));
-    engine
-        .sync_replication_height_once(&endpoint, "node-b", world_id, &mut replication, 1)
-        .expect("post-expiry sync");
-    assert_eq!(*request_count.lock().expect("lock request count"), 2);
-
-    let _ = fs::remove_dir_all(&dir_remote);
-    let _ = fs::remove_dir_all(&dir_local);
-}
-
-#[test]
 fn runtime_network_replication_gap_sync_fetch_commit_cache_still_enforces_lane_access() {
     let dir_local = temp_dir("gap-sync-fetch-commit-cache-policy-local");
     let world_id = "world-gap-sync-fetch-commit-cache-policy";
@@ -809,28 +629,25 @@ fn runtime_network_replication_gap_sync_fetch_commit_cache_still_enforces_lane_a
     let request = signed_fetch_commit_request_for_test(world_id, 7, 126);
     endpoint.remember_validated_fetch_commit_success(
         &request,
-        &super::replication::FetchCommitResponse {
-            found: true,
-            message: Some(super::replication::GossipReplicationMessage {
-                version: 1,
+        &super::replication::GossipReplicationMessage {
+            version: 1,
+            world_id: world_id.to_string(),
+            node_id: "node-a".to_string(),
+            record: oasis7_distfs::FileReplicationRecord {
                 world_id: world_id.to_string(),
-                node_id: "node-a".to_string(),
-                record: oasis7_distfs::FileReplicationRecord {
-                    world_id: world_id.to_string(),
-                    writer_id: "writer-a".to_string(),
-                    writer_epoch: 1,
-                    sequence: 1,
-                    path: "consensus/commits/00000000000000000007.json".to_string(),
-                    content_hash: "hash-7".to_string(),
-                    size_bytes: 7,
-                    updated_at_ms: 7,
-                },
-                payload: b"payload".to_vec(),
-                public_key_hex: None,
-                signature_hex: None,
-            }),
-            lineage_envelope: None,
+                writer_id: "writer-a".to_string(),
+                writer_epoch: 1,
+                sequence: 1,
+                path: "consensus/commits/00000000000000000007.json".to_string(),
+                content_hash: "hash-7".to_string(),
+                size_bytes: 7,
+                updated_at_ms: 7,
+            },
+            payload: b"payload".to_vec(),
+            public_key_hex: None,
+            signature_hex: None,
         },
+        None,
     );
 
     let result = endpoint.request_fetch_commit_for_gap_sync(&request);
@@ -876,7 +693,7 @@ fn gap_sync_fetch_commit_retries_after_not_found_response() {
                         super::replication::FetchCommitResponse {
                             found: false,
                             message: None,
-                        lineage_envelope: None,
+                            lineage_envelope: None,
                         }
                     } else {
                         super::replication::FetchCommitResponse {
@@ -913,133 +730,76 @@ fn gap_sync_fetch_commit_retries_after_not_found_response() {
 }
 
 #[test]
-fn gap_sync_fetch_commit_tries_connected_peers_after_generic_not_found() {
-    let dir_remote = temp_dir("gap-sync-fetch-commit-peer-route-remote");
-    let dir_local = temp_dir("gap-sync-fetch-commit-peer-route-local");
-    let world_id = "world-gap-sync-fetch-commit-peer-route";
-    let generic_attempts = Arc::new(Mutex::new(0usize));
-    let provider_attempts = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
-    let peer_responses = Arc::new(Mutex::new(HashMap::new()));
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(PeerDirectedFetchCommitTestNetwork {
-        generic_response: super::replication::FetchCommitResponse {
-            found: false,
-            message: None,
-        lineage_envelope: None,
-        },
-        generic_unsupported: false,
-        peer_responses: Arc::clone(&peer_responses),
-        connected_peer_ids: vec!["peer-a".to_string(), "peer-b".to_string()],
-        generic_attempts: Arc::clone(&generic_attempts),
-        provider_attempts: Arc::clone(&provider_attempts),
-    });
-    let (_, _, endpoint, message) = build_fetch_commit_success_cache_fixture(
-        world_id,
-        dir_remote.as_path(),
-        dir_local.as_path(),
-        142,
-        143,
-        Arc::clone(&network),
-    );
-    peer_responses.lock().expect("lock peer responses").insert(
-        "peer-b".to_string(),
-        super::replication::FetchCommitResponse {
-            found: true,
-            message: Some(message),
-            lineage_envelope: None,
-        },
-    );
-    let request = signed_fetch_commit_request_for_test(world_id, 1, 143);
+fn gap_sync_fetch_commit_tries_connected_peers_after_generic_not_found_or_unsupported() {
+    for (label, world_id, seed_a, seed_b, generic_unsupported) in [
+        (
+            "gap-sync-fetch-commit-peer-route",
+            "world-gap-sync-fetch-commit-peer-route",
+            142_u8,
+            143_u8,
+            false,
+        ),
+        (
+            "gap-sync-fetch-commit-peer-route-unsupported",
+            "world-gap-sync-fetch-commit-peer-route-unsupported",
+            144_u8,
+            145_u8,
+            true,
+        ),
+    ] {
+        let dir_remote = temp_dir(&format!("{label}-remote"));
+        let dir_local = temp_dir(&format!("{label}-local"));
+        let generic_attempts = Arc::new(Mutex::new(0usize));
+        let provider_attempts = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
+        let peer_responses = Arc::new(Mutex::new(HashMap::new()));
+        let network: Arc<
+            dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+        > = Arc::new(PeerDirectedFetchCommitTestNetwork {
+            generic_response: super::replication::FetchCommitResponse {
+                found: false,
+                message: None,
+                lineage_envelope: None,
+            },
+            generic_unsupported,
+            peer_responses: Arc::clone(&peer_responses),
+            connected_peer_ids: vec!["peer-a".to_string(), "peer-b".to_string()],
+            generic_attempts: Arc::clone(&generic_attempts),
+            provider_attempts: Arc::clone(&provider_attempts),
+        });
+        let (_, _, endpoint, message) = build_fetch_commit_success_cache_fixture(
+            world_id,
+            dir_remote.as_path(),
+            dir_local.as_path(),
+            seed_a,
+            seed_b,
+            Arc::clone(&network),
+        );
+        peer_responses.lock().expect("lock peer responses").insert(
+            "peer-b".to_string(),
+            super::replication::FetchCommitResponse {
+                found: true,
+                message: Some(message),
+                lineage_envelope: None,
+            },
+        );
+        let request = signed_fetch_commit_request_for_test(world_id, 1, seed_b);
 
-    let response = endpoint
-        .request_fetch_commit_for_gap_sync(&request)
-        .expect("peer-directed gap-sync fetch commit response");
-    assert!(
-        response.response.found,
-        "expected connected peer fallback to return found=true"
-    );
-    assert_eq!(
-        *generic_attempts.lock().expect("lock generic attempts"),
-        1,
-        "expected one generic attempt before peer-directed fallback"
-    );
-    assert_eq!(
-        provider_attempts
-            .lock()
-            .expect("lock provider attempts")
-            .as_slice(),
-        &[vec!["peer-a".to_string()], vec!["peer-b".to_string()],],
-        "expected gap sync to try each connected peer until one returned the commit"
-    );
+        let response = endpoint
+            .request_fetch_commit_for_gap_sync(&request)
+            .expect("peer-directed gap-sync fetch commit response");
+        assert!(response.response.found);
+        assert_eq!(*generic_attempts.lock().expect("lock generic attempts"), 1);
+        assert_eq!(
+            provider_attempts
+                .lock()
+                .expect("lock provider attempts")
+                .as_slice(),
+            &[vec!["peer-a".to_string()], vec!["peer-b".to_string()]],
+        );
 
-    let _ = fs::remove_dir_all(&dir_remote);
-    let _ = fs::remove_dir_all(&dir_local);
-}
-
-#[test]
-fn gap_sync_fetch_commit_tries_connected_peers_after_generic_unsupported() {
-    let dir_remote = temp_dir("gap-sync-fetch-commit-peer-route-unsupported-remote");
-    let dir_local = temp_dir("gap-sync-fetch-commit-peer-route-unsupported-local");
-    let world_id = "world-gap-sync-fetch-commit-peer-route-unsupported";
-    let generic_attempts = Arc::new(Mutex::new(0usize));
-    let provider_attempts = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
-    let peer_responses = Arc::new(Mutex::new(HashMap::new()));
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(PeerDirectedFetchCommitTestNetwork {
-        generic_response: super::replication::FetchCommitResponse {
-            found: false,
-            message: None,
-        lineage_envelope: None,
-        },
-        generic_unsupported: true,
-        peer_responses: Arc::clone(&peer_responses),
-        connected_peer_ids: vec!["peer-a".to_string(), "peer-b".to_string()],
-        generic_attempts: Arc::clone(&generic_attempts),
-        provider_attempts: Arc::clone(&provider_attempts),
-    });
-    let (_, _, endpoint, message) = build_fetch_commit_success_cache_fixture(
-        world_id,
-        dir_remote.as_path(),
-        dir_local.as_path(),
-        144,
-        145,
-        Arc::clone(&network),
-    );
-    peer_responses.lock().expect("lock peer responses").insert(
-        "peer-b".to_string(),
-        super::replication::FetchCommitResponse {
-            found: true,
-            message: Some(message),
-            lineage_envelope: None,
-        },
-    );
-    let request = signed_fetch_commit_request_for_test(world_id, 1, 145);
-
-    let response = endpoint
-        .request_fetch_commit_for_gap_sync(&request)
-        .expect("peer-directed gap-sync fetch commit response");
-    assert!(
-        response.response.found,
-        "expected connected peer fallback to recover from generic unsupported"
-    );
-    assert_eq!(
-        *generic_attempts.lock().expect("lock generic attempts"),
-        1,
-        "expected one generic attempt before peer-directed fallback"
-    );
-    assert_eq!(
-        provider_attempts
-            .lock()
-            .expect("lock provider attempts")
-            .as_slice(),
-        &[vec!["peer-a".to_string()], vec!["peer-b".to_string()],],
-        "expected gap sync to keep trying connected peers after generic unsupported"
-    );
-
-    let _ = fs::remove_dir_all(&dir_remote);
-    let _ = fs::remove_dir_all(&dir_local);
+        let _ = fs::remove_dir_all(&dir_remote);
+        let _ = fs::remove_dir_all(&dir_local);
+    }
 }
 
 #[path = "tests_network_gap_sync_replication_fetch.rs"]

@@ -4,6 +4,23 @@ use oasis7_hosted_access::process_env::set_var as set_env;
 #[path = "auth_actions_agent_chat_echo.rs"]
 mod echo_tests;
 
+fn new_minimal_llm_server_with_agent() -> (ViewerRuntimeLiveServer, String) {
+    let server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    )
+    .expect("runtime server");
+    let agent_id = server
+        .world
+        .state()
+        .agents
+        .keys()
+        .next()
+        .cloned()
+        .expect("seed agent");
+    (server, agent_id)
+}
+
 #[test]
 fn runtime_agent_chat_provider_mode_reports_feedback_failure() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
@@ -32,19 +49,7 @@ fn runtime_agent_chat_provider_mode_reports_feedback_failure() {
     unsafe {
         set_env(VIEWER_AGENT_PROVIDER_PROFILE_ENV, "oasis7_p0_low_freq_npc");
     }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
+    let (mut server, agent_id) = new_minimal_llm_server_with_agent();
     seed_agent_chat_oc(&mut server, agent_id.as_str());
     let (public_key, private_key) = test_signer(35);
     let register_ack = register_runtime_session(
@@ -134,7 +139,7 @@ fn runtime_agent_chat_provider_mode_accepts_feedback_without_echo_receipt() {
     });
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
-        set_env(VIEWER_AGENT_PROVIDER_MODE_ENV, "provider_loopback_http");
+        set_env(VIEWER_AGENT_DECISION_SOURCE_ENV, "provider_backed");
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
@@ -299,7 +304,7 @@ fn runtime_agent_chat_provider_mode_surfaces_async_reply_failure_after_ack() {
     });
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
-        set_env(VIEWER_AGENT_PROVIDER_MODE_ENV, "provider_loopback_http");
+        set_env(VIEWER_AGENT_DECISION_SOURCE_ENV, "provider_backed");
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
@@ -313,19 +318,7 @@ fn runtime_agent_chat_provider_mode_surfaces_async_reply_failure_after_ack() {
     unsafe {
         set_env(RUNTIME_AGENT_CHAT_ECHO_ENV, "0");
     }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
+    let (mut server, agent_id) = new_minimal_llm_server_with_agent();
     seed_agent_chat_oc(&mut server, agent_id.as_str());
     let (public_key, private_key) = test_signer(55);
     let register_ack = register_runtime_session(
@@ -379,19 +372,7 @@ fn runtime_agent_chat_provider_mode_surfaces_async_reply_failure_after_ack() {
 #[test]
 fn runtime_agent_chat_rejects_unbound_agent_after_session_registration() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
+    let (mut server, agent_id) = new_minimal_llm_server_with_agent();
     seed_agent_chat_oc(&mut server, agent_id.as_str());
     let (public_key, private_key) = test_signer(39);
     let register_ack = register_runtime_session(
@@ -519,19 +500,7 @@ fn runtime_agent_chat_provider_mode_persists_rejection_without_agent_chat_capabi
     unsafe {
         set_env(RUNTIME_AGENT_CHAT_ECHO_ENV, "0");
     }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
+    let (mut server, agent_id) = new_minimal_llm_server_with_agent();
     seed_agent_chat_oc(&mut server, agent_id.as_str());
     let (public_key, private_key) = test_signer(36);
     let request = signed_agent_chat_request(
@@ -590,19 +559,7 @@ fn runtime_agent_chat_provider_mode_persists_rejection_without_agent_chat_capabi
 #[test]
 fn runtime_agent_chat_replay_returns_idempotent_ack() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
+    let (mut server, agent_id) = new_minimal_llm_server_with_agent();
     seed_agent_chat_oc(&mut server, agent_id.as_str());
     let (public_key, private_key) = test_signer(21);
     let request = signed_agent_chat_request(
@@ -677,25 +634,13 @@ fn runtime_agent_chat_replay_returns_idempotent_ack() {
 }
 
 #[test]
-fn runtime_agent_chat_acceptance_publishes_durable_primary_intent_handoff() {
+fn runtime_agent_chat_acceptance_publishes_and_reprioritizes_durable_primary_intent() {
     let _guard = lock_test_llm_env();
     // SAFETY: This test holds the runtime LLM env lock while mutating process env.
     unsafe {
         set_env(RUNTIME_AGENT_CHAT_ECHO_ENV, "1");
     }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
+    let (mut server, agent_id) = new_minimal_llm_server_with_agent();
     seed_agent_chat_oc(&mut server, agent_id.as_str());
     let (public_key, private_key) = test_signer(92);
     let register_ack = register_runtime_session(
@@ -711,26 +656,27 @@ fn runtime_agent_chat_acceptance_publishes_durable_primary_intent_handoff() {
         AuthoritativeRecoveryStatus::SessionRegistered
     );
 
+    let first_request = signed_agent_chat_request(
+        crate::viewer::AgentChatRequest {
+            agent_id: agent_id.clone(),
+            player_id: Some("player-a".to_string()),
+            public_key: None,
+            auth: None,
+            message: "Prioritize the iron line before expanding.".to_string(),
+            intent_tick: Some(92),
+            intent_seq: Some(92),
+            world_id: None,
+            reorg_epoch: None,
+            authority_scope: None,
+            replaces_intent_id: None,
+            canonical_authority: None,
+        },
+        92,
+        public_key.as_str(),
+        private_key.as_str(),
+    );
     let ack = server
-        .handle_agent_chat(signed_agent_chat_request(
-            crate::viewer::AgentChatRequest {
-                agent_id: agent_id.clone(),
-                player_id: Some("player-a".to_string()),
-                public_key: None,
-                auth: None,
-                message: "Prioritize the iron line before expanding.".to_string(),
-                intent_tick: Some(92),
-                intent_seq: Some(92),
-                world_id: None,
-                reorg_epoch: None,
-                authority_scope: None,
-                replaces_intent_id: None,
-                canonical_authority: None,
-            },
-            92,
-            public_key.as_str(),
-            private_key.as_str(),
-        ))
+        .handle_agent_chat(first_request.clone())
         .expect("accepted player instruction");
     assert!(!ack.idempotent_replay);
 
@@ -823,126 +769,48 @@ fn runtime_agent_chat_acceptance_publishes_durable_primary_intent_handoff() {
         contract.pointer("/primary_intent/event_seq"),
         Some(&serde_json::json!(canonical_intent.event_seq.to_string()))
     );
-}
 
-#[test]
-fn runtime_agent_chat_reprioritizes_the_durable_primary_intent() {
-    let _guard = lock_test_llm_env();
-    // SAFETY: This test holds the runtime LLM env lock while mutating process env.
-    unsafe {
-        set_env(RUNTIME_AGENT_CHAT_ECHO_ENV, "1");
-    }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    seed_agent_chat_oc(&mut server, agent_id.as_str());
-    let (public_key, private_key) = test_signer(93);
-    let register_ack = register_runtime_session(
-        &mut server,
-        "player-a",
-        Some(agent_id.as_str()),
-        91,
+    // Reprioritize on the same live server and verify durable supersession replay.
+    let second_request = signed_agent_chat_request(
+        crate::viewer::AgentChatRequest {
+            canonical_authority: None,
+            agent_id: agent_id.clone(),
+            player_id: Some("player-a".to_string()),
+            public_key: None,
+            auth: None,
+            message: "Stabilize power before expanding the iron line.".to_string(),
+            intent_tick: Some(93),
+            intent_seq: Some(93),
+            world_id: None,
+            reorg_epoch: None,
+            authority_scope: None,
+            replaces_intent_id: Some(canonical_intent.intent_id.clone()),
+        },
+        93,
         public_key.as_str(),
         private_key.as_str(),
     );
-    assert_eq!(
-        register_ack.status,
-        AuthoritativeRecoveryStatus::SessionRegistered
-    );
-
-    let mut first_request = None;
-    for (nonce, message) in [
-        (92, "Prioritize the iron line before expanding."),
-        (93, "Stabilize power before expanding the iron line."),
-    ] {
-        let replaces_intent_id = server
-            .world
-            .state()
-            .agents
-            .get(agent_id.as_str())
-            .and_then(|cell| cell.intent.as_ref())
-            .map(|intent| intent.intent_id.clone());
-        let request = signed_agent_chat_request(
-            crate::viewer::AgentChatRequest {
-                canonical_authority: None,
-                agent_id: agent_id.clone(),
-                player_id: Some("player-a".to_string()),
-                public_key: None,
-                auth: None,
-                message: message.to_string(),
-                intent_tick: Some(nonce),
-                intent_seq: Some(nonce),
-                world_id: None,
-                reorg_epoch: None,
-                authority_scope: None,
-                replaces_intent_id,
-            },
-            nonce,
-            public_key.as_str(),
-            private_key.as_str(),
-        );
-        if nonce == 92 {
-            first_request = Some(request.clone());
-        }
-        server
-            .handle_agent_chat(request)
-            .expect("accepted player instruction");
-    }
+    server
+        .handle_agent_chat(second_request)
+        .expect("accepted reprioritized player instruction");
 
     let replacement_replay = server
-        .handle_agent_chat(first_request.expect("retain first chat request"))
+        .handle_agent_chat(first_request)
         .expect("replay of superseded intent should return its durable disposition");
     assert_eq!(replacement_replay.status.as_deref(), Some("superseded"));
     assert!(replacement_replay.idempotent_replay);
-    assert_eq!(
-        replacement_replay.replaced_by.as_deref(),
-        server.world.state().agents[agent_id.as_str()]
-            .intent
-            .as_ref()
-            .map(|intent| intent.intent_id.as_str())
-    );
-
-    let gameplay = server
-        .compat_snapshot(Some("player-a"))
-        .player_gameplay
-        .expect("bound player gameplay snapshot");
-    let contract = serde_json::to_value(gameplay).expect("serialize gameplay snapshot");
-    assert_eq!(
-        contract
-            .pointer("/primary_intent/status")
-            .and_then(serde_json::Value::as_str),
-        Some("accepted")
-    );
-    assert_eq!(
-        contract
-            .pointer("/primary_intent/message")
-            .and_then(serde_json::Value::as_str),
-        Some("Agent guidance accepted; the Agent will evaluate its next world action.")
-    );
-    assert_eq!(
-        contract
-            .pointer("/primary_intent/resume_required")
-            .and_then(serde_json::Value::as_bool),
-        Some(false)
-    );
-
-    let canonical_intent = server.world.state().agents[agent_id.as_str()]
+    let reprioritized_intent = server.world.state().agents[agent_id.as_str()]
         .intent
         .as_ref()
         .expect("reprioritized chat must replace canonical intent");
-    assert_eq!(canonical_intent.status, "accepted");
+    assert_ne!(reprioritized_intent.intent_id, canonical_intent.intent_id);
     assert_eq!(
-        canonical_intent.summary,
+        replacement_replay.replaced_by.as_deref(),
+        Some(reprioritized_intent.intent_id.as_str())
+    );
+    assert_eq!(reprioritized_intent.status, "accepted");
+    assert_eq!(
+        reprioritized_intent.summary,
         "Agent guidance accepted; the Agent will evaluate its next world action."
     );
 }
@@ -950,19 +818,7 @@ fn runtime_agent_chat_reprioritizes_the_durable_primary_intent() {
 #[test]
 fn runtime_intent_projection_distinguishes_missing_intent_from_lost_control() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
+    let (mut server, agent_id) = new_minimal_llm_server_with_agent();
 
     server
         .llm_sidecar
@@ -1017,27 +873,28 @@ fn runtime_intent_projection_distinguishes_missing_intent_from_lost_control() {
 }
 
 #[test]
-fn runtime_agent_chat_requires_starter_oc_balance() {
+fn runtime_agent_chat_requires_starter_oc_claim_then_allows_zero_balance_after_claim() {
     let _guard = lock_test_llm_env();
     // SAFETY: This test holds the runtime LLM env lock while mutating process env.
     unsafe {
         set_env(RUNTIME_AGENT_CHAT_ECHO_ENV, "1");
     }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
+    let (mut server, agent_id) = new_minimal_llm_server_with_agent();
     let (public_key, private_key) = test_signer(37);
-    let request = signed_agent_chat_request(
+    let register_ack = register_runtime_session(
+        &mut server,
+        "player-a",
+        Some(agent_id.as_str()),
+        36,
+        public_key.as_str(),
+        private_key.as_str(),
+    );
+    assert_eq!(
+        register_ack.status,
+        AuthoritativeRecoveryStatus::SessionRegistered
+    );
+
+    let pre_claim_request = signed_agent_chat_request(
         crate::viewer::AgentChatRequest {
             agent_id: agent_id.clone(),
             player_id: Some("player-a".to_string()),
@@ -1056,62 +913,15 @@ fn runtime_agent_chat_requires_starter_oc_balance() {
         public_key.as_str(),
         private_key.as_str(),
     );
-    let register_ack = register_runtime_session(
-        &mut server,
-        "player-a",
-        Some(agent_id.as_str()),
-        36,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    assert_eq!(
-        register_ack.status,
-        AuthoritativeRecoveryStatus::SessionRegistered
-    );
-
     let err = server
-        .handle_agent_chat(request)
+        .handle_agent_chat(pre_claim_request)
         .expect_err("starter OC should be required before agent chat");
     assert_eq!(err.code, "starter_oc_required");
     assert_eq!(
         server.llm_sidecar.player_auth_last_nonce.get("player-a"),
         Some(&36)
     );
-}
 
-#[test]
-fn runtime_agent_chat_allows_zero_balance_after_starter_oc_claim() {
-    let _guard = lock_test_llm_env();
-    // SAFETY: This test holds the runtime LLM env lock while mutating process env.
-    unsafe {
-        set_env(RUNTIME_AGENT_CHAT_ECHO_ENV, "1");
-    }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    let (public_key, private_key) = test_signer(39);
-    let register_ack = register_runtime_session(
-        &mut server,
-        "player-a",
-        Some(agent_id.as_str()),
-        38,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    assert_eq!(
-        register_ack.status,
-        AuthoritativeRecoveryStatus::SessionRegistered
-    );
     let starter_oc_request = signed_gameplay_action_request(
         crate::viewer::GameplayActionRequest {
             action_id: crate::viewer::ACTION_CLAIM_STARTER_OC.to_string(),

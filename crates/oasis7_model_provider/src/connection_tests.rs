@@ -180,9 +180,15 @@ fn two_phase_probe_is_idempotent_and_cannot_skip_repeat_or_finish_early() {
             .unwrap(),
         ProbeStart::Pending
     ));
-    assert!(op.reserve_phase(1, 100).is_err());
+    assert_eq!(
+        op.reserve_phase(1, 100).err(),
+        Some(ConnectionError::Conflict)
+    );
     let one = op.reserve_phase(0, 100).unwrap();
-    assert!(op.reserve_phase(0, 100).is_err());
+    assert_eq!(
+        op.reserve_phase(0, 100).err(),
+        Some(ConnectionError::Conflict)
+    );
     assert_eq!(one.finish(Some(1), true), Err(ConnectionError::Invalid));
     one.before_send().unwrap();
     assert_eq!(one.before_send(), Err(ConnectionError::AlreadySent));
@@ -192,12 +198,15 @@ fn two_phase_probe_is_idempotent_and_cannot_skip_repeat_or_finish_early() {
         one.finish(Some(0), true),
         Err(ConnectionError::AlreadyFinished)
     );
-    assert!(one.with_key(|_| ()).is_err());
+    assert_eq!(one.with_key(|_| ()), Err(ConnectionError::Unavailable));
     assert_eq!(
         f.manager.snapshot(&f.principal, &c.id).unwrap().state,
         ConnectionState::Checking
     );
-    assert!(op.reserve_phase(0, 100).is_err());
+    assert_eq!(
+        op.reserve_phase(0, 100).err(),
+        Some(ConnectionError::Conflict)
+    );
     let two = op.reserve_phase(1, 100).unwrap();
     two.before_send().unwrap();
     two.finish(None, true).unwrap();
@@ -207,7 +216,10 @@ fn two_phase_probe_is_idempotent_and_cannot_skip_repeat_or_finish_early() {
             .unwrap(),
         ProbeStart::Ready
     ));
-    assert!(op.reserve_phase(1, 100).is_err());
+    assert_eq!(
+        op.reserve_phase(1, 100).err(),
+        Some(ConnectionError::Conflict)
+    );
     let snapshot = f.manager.snapshot(&f.principal, &c.id).unwrap();
     assert_eq!(snapshot.state, ConnectionState::Ready);
     assert_eq!(snapshot.budget.calls, 2);
@@ -221,8 +233,11 @@ fn failure_and_unsent_local_failure_do_not_become_ready_or_refund_budget() {
     let op = f.begin(&c, "failed");
     let permit = op.reserve_phase(0, 100).unwrap();
     permit.finish(None, false).unwrap();
-    assert!(permit.before_send().is_err());
-    assert!(op.reserve_phase(1, 100).is_err());
+    assert_eq!(permit.before_send(), Err(ConnectionError::AlreadySent));
+    assert_eq!(
+        op.reserve_phase(1, 100).err(),
+        Some(ConnectionError::Conflict)
+    );
     assert!(matches!(
         f.manager
             .begin_probe(&f.principal, &c.id, 1, "failed")
@@ -332,10 +347,11 @@ fn known_usage_refunds_only_its_ticket_and_overrun_blocks_further_runs() {
     let blocked = f.manager.snapshot(&f.principal, &c.id).unwrap();
     assert_eq!(blocked.state, ConnectionState::Blocked);
     assert_eq!(blocked.run_state, RunState::Stopped);
-    assert!(
+    assert_eq!(
         f.manager
             .reserve_run(&f.principal, &c.id, blocked.version, blocked.generation, 10)
-            .is_err()
+            .err(),
+        Some(ConnectionError::Conflict)
     );
 }
 #[test]
@@ -352,10 +368,11 @@ fn stop_cas_receipt_and_new_activation_permanently_reject_old_generation() {
         .stop_operation(&f.principal, &c.id, c.version, "stop-once")
         .unwrap();
     assert_eq!(stopped.run_state, RunState::Stopped);
-    assert!(
+    assert_eq!(
         f.manager
             .activate(&f.principal, &c.id, c.version, target())
-            .is_err()
+            .err(),
+        Some(ConnectionError::Conflict)
     );
     let active = f
         .manager
@@ -367,20 +384,22 @@ fn stop_cas_receipt_and_new_activation_permanently_reject_old_generation() {
         .unwrap();
     assert_eq!(duplicate.generation, active.generation);
     assert_eq!(duplicate.run_state, RunState::Active);
-    assert!(
+    assert_eq!(
         f.manager
             .stop_operation(&f.principal, &c.id, active.version, "stop-once")
-            .is_err()
+            .err(),
+        Some(ConnectionError::Conflict)
     );
-    assert!(old.with_key(|_| ()).is_err());
-    assert!(old.finish(Some(1), true).is_err());
+    assert_eq!(old.with_key(|_| ()), Err(ConnectionError::Unavailable));
+    assert_eq!(old.finish(Some(1), true), Err(ConnectionError::Unavailable));
     let state = f.manager.snapshot(&f.principal, &c.id).unwrap();
     assert_eq!(state.budget.in_flight, 0);
     assert_eq!(state.budget.tokens, 120);
-    assert!(
+    assert_eq!(
         f.manager
             .reserve_run(&f.principal, &c.id, active.version, c.generation, 10)
-            .is_err()
+            .err(),
+        Some(ConnectionError::Conflict)
     );
     let current = f
         .manager
@@ -450,10 +469,9 @@ fn sliding_absolute_expiry_clock_rollback_and_session_revocation_destroy_keys() 
     f.clock.0.store(1300, Ordering::SeqCst);
     f.manager.sweep().unwrap();
     f.clock.0.store(1001, Ordering::SeqCst);
-    assert!(
-        f.manager
-            .renew(&f.principal, &c.id, renewed.version)
-            .is_err()
+    assert_eq!(
+        f.manager.renew(&f.principal, &c.id, renewed.version).err(),
+        Some(ConnectionError::Unavailable)
     );
     assert!(f.manager.lock().unwrap().connections[&c.id].key.is_none());
     let next = f.create();
@@ -465,7 +483,10 @@ fn sliding_absolute_expiry_clock_rollback_and_session_revocation_destroy_keys() 
             .is_none()
     );
     f.live.store(true, Ordering::SeqCst);
-    assert!(f.manager.renew(&f.principal, &next.id, 1).is_err());
+    assert_eq!(
+        f.manager.renew(&f.principal, &next.id, 1).err(),
+        Some(ConnectionError::Unavailable)
+    );
 }
 #[test]
 fn logout_revokes_unsent_and_sent_permits_without_resurrecting_keys() {
@@ -477,8 +498,8 @@ fn logout_revokes_unsent_and_sent_permits_without_resurrecting_keys() {
         .unwrap();
     p.before_send().unwrap();
     f.manager.logout(&f.principal).unwrap();
-    assert!(p.with_key(|_| ()).is_err());
-    assert!(p.finish(Some(0), true).is_err());
+    assert_eq!(p.with_key(|_| ()), Err(ConnectionError::Unavailable));
+    assert_eq!(p.finish(Some(0), true), Err(ConnectionError::Unavailable));
     assert!(f.manager.lock().unwrap().connections[&c.id].key.is_none());
     let next = f.create();
     assert_eq!(
@@ -489,25 +510,27 @@ fn logout_revokes_unsent_and_sent_permits_without_resurrecting_keys() {
 #[test]
 fn credentials_require_consent_and_limits_are_finite() {
     let f = Fixture::new(limits());
-    assert!(
+    assert_eq!(
         f.manager
             .create(
                 &f.principal,
                 preset(),
                 Zeroizing::new(b"canary".to_vec()),
-                false
+                false,
             )
-            .is_err()
+            .err(),
+        Some(ConnectionError::Invalid)
     );
-    assert!(
+    assert_eq!(
         f.manager
             .create(
                 &f.principal,
                 preset(),
                 Zeroizing::new(b"bad\nkey".to_vec()),
-                true
+                true,
             )
-            .is_err()
+            .err(),
+        Some(ConnectionError::Invalid)
     );
     let mut l = limits();
     l.max_calls = u64::MAX;
@@ -515,12 +538,12 @@ fn credentials_require_consent_and_limits_are_finite() {
     l = limits();
     l.max_concurrent = 9;
     assert!(!l.valid());
-    assert!(
-        serde_json::from_value::<Limits>(
-            serde_json::json!({"max_calls":1,"arbitrary_budget":true})
-        )
-        .is_err()
-    );
+    let limits_err = serde_json::from_value::<Limits>(
+        serde_json::json!({"max_calls":1,"arbitrary_budget":true}),
+    )
+    .expect_err("unknown Limits field must fail")
+    .to_string();
+    assert!(limits_err.contains("unknown field"), "{limits_err}");
 }
 
 #[test]
@@ -538,7 +561,10 @@ fn renewing_or_stopping_between_probe_phases_terminalizes_old_operation() {
         } else {
             f.manager.stop(&f.principal, &c.id, 1).unwrap()
         };
-        assert!(op.reserve_phase(1, 10).is_err());
+        assert_eq!(
+            op.reserve_phase(1, 10).err(),
+            Some(ConnectionError::Conflict)
+        );
         assert!(matches!(
             f.manager
                 .begin_probe(&f.principal, &c.id, current.version, "retired")
@@ -666,27 +692,31 @@ fn lease_renewal_preserves_active_epoch_but_stop_never_revives_it() {
         .stop(&f.principal, &active.id, renewed.version)
         .unwrap();
     assert_eq!(stopped.active_version, None);
-    assert!(next.finish(Some(1), true).is_err());
-    assert!(
+    assert_eq!(
+        next.finish(Some(1), true),
+        Err(ConnectionError::Unavailable)
+    );
+    assert_eq!(
         f.manager
-            .check_execution(&f.principal, &active.id, active.version, active.generation)
-            .is_err()
+            .check_execution(&f.principal, &active.id, active.version, active.generation),
+        Err(ConnectionError::Conflict)
     );
     let restarted = f
         .manager
         .activate(&f.principal, &active.id, stopped.version, target())
         .unwrap();
     assert_ne!(restarted.generation, active.generation);
-    assert!(
+    assert_eq!(
         f.manager
             .reserve_run(
                 &f.principal,
                 &active.id,
                 active.version,
                 active.generation,
-                20
+                20,
             )
-            .is_err()
+            .err(),
+        Some(ConnectionError::Conflict)
     );
     f.manager
         .check_execution(
@@ -709,10 +739,10 @@ fn tool_execution_rechecks_authority_and_lease_without_reserving_a_call() {
     );
     f.binding.store(true, Ordering::SeqCst);
     f.clock.0.store(1100, Ordering::SeqCst);
-    assert!(
+    assert_eq!(
         f.manager
-            .check_execution(&f.principal, &active.id, active.version, active.generation)
-            .is_err()
+            .check_execution(&f.principal, &active.id, active.version, active.generation),
+        Err(ConnectionError::Unavailable)
     );
     let snapshot = f.manager.snapshot(&f.principal, &active.id).unwrap();
     assert_eq!(snapshot.active_version, None);

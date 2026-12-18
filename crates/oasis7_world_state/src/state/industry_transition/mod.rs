@@ -2,6 +2,8 @@ use super::*;
 use serde::Serialize;
 use serde::ser::{SerializeMap, SerializeStruct};
 
+// dark: #9836
+pub mod batch_durability;
 pub mod factory_build_completion;
 pub mod factory_build_start;
 mod factory_lifecycle;
@@ -11,6 +13,7 @@ mod logistics_topology;
 pub mod material_replay;
 mod material_transfer;
 mod material_transit;
+pub use material_transit::settle_material_path;
 mod recipe_lifecycle;
 pub mod recipe_start;
 
@@ -210,10 +213,9 @@ impl PreparedIndustryEvent {
                 .count();
             reserved > 0
                 && (matches!(event, DomainEvent::FactoryRecycled { .. })
-                    || state
-                        .factories
-                        .get(id)
-                        .is_none_or(|f| jobs + reserved >= f.spec.recipe_slots as usize))
+                    || state.factories.get(id).is_none_or(|_| {
+                        jobs + reserved >= state.effective_factory_concurrent_job_slots(id) as usize
+                    }))
         }) {
             return Err(invalid("factory_capacity_reserved_by_agent_order"));
         }

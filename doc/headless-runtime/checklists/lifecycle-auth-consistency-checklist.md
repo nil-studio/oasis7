@@ -1,9 +1,8 @@
 # Headless-Runtime 生命周期与鉴权一致性检查清单
 
-审计轮次: 4
 
 ## 目的
-- 为 `TASK-NONVIEWER-002` 提供 headless-runtime 生命周期与鉴权协议的一致性检查清单。
+- 提供 headless-runtime 生命周期与鉴权协议的一致性检查清单。
 - 统一启动、鉴权、运行、归档与拒绝路径的最小验收标准。
 
 ## 使用说明

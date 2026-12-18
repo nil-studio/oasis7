@@ -31,7 +31,7 @@ SCHEMA_VERSION = 1
 
 SKIP_DOC_DIR_PARTS = frozenset({"archive", "evidence", "node_modules", "target", "third_party", "vendor", ".git"})
 ACTIVE_ROOT_DOCS = frozenset({"README.md", "README.en.md", "AGENTS.md", "human.md", "testing-manual.md"})
-ACTIVE_DOC_PREFIXES = ("doc/", ".agents/", "skills/")
+ACTIVE_DOC_PREFIXES = ("doc/", ".agents/", "skills/", "site/")
 DOC_PATCH_PATHSPECS = (
     *sorted(ACTIVE_ROOT_DOCS),
     *(f":(glob){prefix}**/*.md" for prefix in ACTIVE_DOC_PREFIXES),
@@ -52,21 +52,40 @@ EXPLICIT_PATH_TOKEN_RE = re.compile(
     r")(?::\d+(?:-\d+)?)?(?:#[A-Za-z0-9_.-]+)?$"
 )
 HISTORICAL_PATH_PREFIX_RE = re.compile(
+    r"(?:"
     r"(?:已退役|已删除|已下线|已拆解|历史|前身|(?<![\w])原|(?<![依仍照])旧)"
-    r"(?:的)?(?:脚本|路径|入口|文件|目录|工作流|包|测试|薄包装|兼容壳|受跟踪)?"
-    r"(?:调用)?[ \t:：（(]*$"
-    r"|\b(?:legacy|retired|removed|superseded|deleted|older)"
-    r"(?:[ \t]+(?:script|path|entry(?: point)?|file|directory|workflow|package))?[ \t:：]*$",
+    r"(?:的)?(?:职责切片|脚本|路径|入口|文件|目录|工作流(?:包装器)?|包|测试|薄包装|兼容壳|受跟踪|egui)?"
+    r"(?:调用)?[ \t:：（(]*"
+    r"|已(?:按|随|由)[ \t]*[`#0-9]+[ \t]*(?:下线并删除|退役并删除|下线|退役|移除|删除)[ \t]*"
+    r"|(?:禁止向|严禁向|不再向(?:源码根目录)?|物理将)[ \t]*"
+    r"|(?:计划中的|规划中的|尚未落仓的)[ \t:：]*"
+    r")$"
+    r"|\b(?:legacy|retired|removed|superseded|deleted|older|future|planned|proposed|unimplemented)"
+    r"(?:[ \t]+(?:script|path|entry(?: point)?|file|directory|workflow|package|fixture))?[ \t:：]*$",
     re.I,
 )
 HISTORICAL_PATH_SUFFIX_RE = re.compile(
-    r"^[ \t]*(?:[（(，,][ \t]*)?(?:已(?:随|由|按)[ \t]*[`#0-9]+[ \t]*(?:退役|移除|删除|下线)"
-    r"|已(?:退役|移除|删除|下线|拆解)|历史路径已迁出|的旧调用|对应单测已随[ \t]*[`#0-9]+[ \t]*移除"
-    r"|历史聚合|历史兼容伞包|兼容伞包退役"
+    r"^(?:[ \t]*(?:（[^）]*）|\([^)]*\)))?[ \t]*(?:"
+    r"(?:[（(，,][ \t]*)?(?:已(?:随|由|按)[ \t]*[`#0-9]+[ \t]*(?:退役|移除|删除|下线)"
+    r"|已(?:于|在)[ \t]*[`#0-9]+(?:[（(][^）)]*[）)])?[ \t]*从"
+    r"|已从(?:根[ \t]*)?"
+    r"|已(?:退役|移除|删除|下线|拆解)"
+    r"|均已(?:退役|移除|删除|下线)"
+    r"|原有源码与测试已"
+    r"|移出[ \t]*Git[ \t]*跟踪"
+    r"|历史路径已迁出|的旧调用|对应单测已随[ \t]*[`#0-9]+[ \t]*移除"
+    r"|历史聚合|历史兼容伞包|(?:兼容)?伞包退役"
     r"|[0-9]{4}-[0-9]{2}-[0-9]{2}[ \t]+基线已拆解"
     r"|(?:manual[ \t]+)?workflow[ \t]+(?:was|is|has been)[ \t]+(?:retired|removed|superseded|deleted)\b"
-    r"|(?:(?:was|is|has been)[ \t]+)?(?:retired|removed|superseded|deleted)\b)",
+    r"|(?:(?:was|is|has been)[ \t]+)?(?:retired|removed|superseded|deleted)\b)"
+    r"|\|[ \t]*(?:\*\*)?(?:Retired|Removed|Deleted|Superseded|已退役|已删除|已下线)\b)",
     re.I,
+)
+CHAINED_PREFIX_LIST_RE = re.compile(
+    r"(?:`[^`\n]+`(?:[ \t]*(?:（[^）\n]*）|\([^)\n]*\)))?[ \t]*(?:、|与)[ \t]*)+$"
+)
+CHAINED_SUFFIX_LIST_RE = re.compile(
+    r"^(?:[ \t]*(?:（[^）\n]*）|\([^)\n]*\))?[ \t]*(?:、|与)[ \t]*`[^`\n]+`)+"
 )
 CARGO_PKG_RE = re.compile(r"\bcargo\s+(?:test|check|build|run|clippy|bench)\b[^\n`]*?\s(?:-p|--package)\s+([A-Za-z0-9_-]+)")
 PLACEHOLDER_CHARS = frozenset("*?[]{}<>$")
@@ -104,7 +123,7 @@ def is_active_doc_path(rel_path: str) -> bool:
     norm = rel_path.replace("\\", "/").removeprefix("./")
     if not norm.endswith(".md"):
         return False
-    if norm.startswith("doc/devlog/"):
+    if norm.startswith("doc/devlog/") or "/doc/devlog/" in norm:
         return False
     parts = Path(norm).parts
     if any(part in SKIP_DOC_DIR_PARTS for part in parts):
@@ -177,14 +196,51 @@ def _is_build_output_subpath(rel_candidate: str, tracked_dirs: set[str], repo_ro
     return False
 
 
-def _path_exists_in_repo(rel_candidate: str, repo_root: Path, tracked_paths: set[str], tracked_dirs: set[str]) -> bool:
+def _path_exists_in_repo(
+    rel_candidate: str,
+    repo_root: Path,
+    tracked_paths: set[str],
+    tracked_dirs: set[str],
+    *,
+    allow_filesystem_fallback: bool = True,
+) -> bool:
     norm = posixpath.normpath(rel_candidate).removeprefix("./")
     if norm in tracked_paths or norm in tracked_dirs:
         return True
     if _is_build_output_subpath(norm, tracked_dirs, repo_root):
         return True
+    if not allow_filesystem_fallback:
+        return False
     target = repo_root / norm
     return target.exists()
+
+
+def _resolve_local_owner_root(rel_doc: str) -> str | None:
+    norm = rel_doc.replace("\\", "/").removeprefix("./")
+    parts = norm.split("/")
+    if len(parts) >= 4 and parts[0] == ".agents" and parts[1] == "skills":
+        return f".agents/skills/{parts[2]}"
+    if len(parts) >= 3 and parts[0] in ("skills", "crates", "tools"):
+        return f"{parts[0]}/{parts[1]}"
+    return None
+
+
+def _is_historical_or_planned_context(line: str, start: int, end: int) -> bool:
+    before = line[:start]
+    if HISTORICAL_PATH_PREFIX_RE.search(before):
+        return True
+    m_chain_pre = CHAINED_PREFIX_LIST_RE.search(before)
+    if m_chain_pre and HISTORICAL_PATH_PREFIX_RE.search(before[: m_chain_pre.start()]):
+        return True
+
+    after = line[end:]
+    if HISTORICAL_PATH_SUFFIX_RE.match(after):
+        return True
+    m_chain_suf = CHAINED_SUFFIX_LIST_RE.match(after)
+    if m_chain_suf and HISTORICAL_PATH_SUFFIX_RE.match(after[m_chain_suf.end() :]):
+        return True
+
+    return False
 
 
 def _build_tracked_dirs(tracked_paths: set[str]) -> set[str]:
@@ -209,7 +265,9 @@ def _scan_line_for_doc_findings(
     seen: set[tuple[str, int, str, str]],
     findings: list[dict[str, object]],
     deleted_paths: set[str] | None,
+    allow_filesystem_fallback: bool = True,
 ) -> None:
+    owner_root = _resolve_local_owner_root(rel_doc)
     spans = [(line, 0, len(line))] if in_fence else [
         (match.group("code").strip(), match.start(), match.end())
         for match in INLINE_CODE_RE.finditer(line)
@@ -221,18 +279,55 @@ def _scan_line_for_doc_findings(
         if deleted_paths is None:
             token = token.rstrip(".,;:)")
         m_path = EXPLICIT_PATH_TOKEN_RE.match(token)
-        if m_path and not (
-            HISTORICAL_PATH_PREFIX_RE.search(line[:start])
-            or HISTORICAL_PATH_SUFFIX_RE.match(line[end:])
-        ):
+        if m_path and not _is_historical_or_planned_context(line, start, end):
             candidate = m_path.group("path").rstrip("/")
+            local_candidate = (
+                f"{owner_root}/{candidate}"
+                if owner_root and candidate.startswith("scripts/")
+                else None
+            )
             if deleted_paths is None:
-                missing = not _is_placeholder_token(candidate) and not _path_exists_in_repo(
-                    candidate, repo_root, tracked_paths, tracked_dirs
+                exists_root = _path_exists_in_repo(
+                    candidate,
+                    repo_root,
+                    tracked_paths,
+                    tracked_dirs,
+                    allow_filesystem_fallback=allow_filesystem_fallback,
                 )
+                exists_local = bool(
+                    local_candidate
+                    and _path_exists_in_repo(
+                        local_candidate,
+                        repo_root,
+                        tracked_paths,
+                        tracked_dirs,
+                        allow_filesystem_fallback=allow_filesystem_fallback,
+                    )
+                )
+                missing = not _is_placeholder_token(candidate) and not (exists_root or exists_local)
                 rule_id = "DOC_MISSING_REPO_PATH"
             else:
-                missing = candidate in deleted_paths
+                local_still_exists = bool(
+                    local_candidate
+                    and _path_exists_in_repo(
+                        local_candidate,
+                        repo_root,
+                        tracked_paths,
+                        tracked_dirs,
+                        allow_filesystem_fallback=allow_filesystem_fallback,
+                    )
+                )
+                missing = (candidate in deleted_paths and not local_still_exists) or (
+                    bool(local_candidate)
+                    and local_candidate in deleted_paths
+                    and not _path_exists_in_repo(
+                        candidate,
+                        repo_root,
+                        tracked_paths,
+                        tracked_dirs,
+                        allow_filesystem_fallback=allow_filesystem_fallback,
+                    )
+                )
                 rule_id = "DOC_DELETED_REPO_PATH_REFERENCED"
             if missing:
                 key = (rel_doc, lineno, rule_id, candidate)
@@ -278,6 +373,7 @@ def check_explicit_doc_paths(
 ) -> list[dict[str, object]]:
     """Deterministically verify unambiguous backtick repo paths and `-p <pkg>` references."""
     repo_root = repo_root.resolve()
+    allow_fs_fallback = doc_text_reader is None
     if tracked_paths is None:
         tracked_paths = collect_tracked_paths(repo_root)
     if workspace_packages is None:
@@ -332,6 +428,7 @@ def check_explicit_doc_paths(
                 seen,
                 findings,
                 deleted_paths,
+                allow_filesystem_fallback=allow_fs_fallback,
             )
     return findings
 
@@ -454,7 +551,7 @@ def check_diff_added_doc_paths(
         )
         deleted_paths = {
             path for path in removed.split("\0")
-            if EXPLICIT_PATH_TOKEN_RE.fullmatch(path)
+            if path and (EXPLICIT_PATH_TOKEN_RE.fullmatch(path) or "/scripts/" in path)
         }
         if deleted_paths:
             # Git reports file deletions, so infer directories that also disappeared.

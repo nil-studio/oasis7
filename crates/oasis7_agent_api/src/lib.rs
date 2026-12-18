@@ -9,12 +9,20 @@
 //! proof of a durable world readback.
 
 mod cognition;
+// dark: #9840
+pub mod conflict_logistics;
+// dark: #9838
+pub mod dilemma_projection;
 pub mod game;
 pub mod identity;
 mod provider;
 mod runtime;
 #[cfg(feature = "schema")]
 pub mod schema;
+// dark: #9840
+pub mod spatial_beacon;
+// dark: #9838
+pub mod standing_policy;
 
 pub use cognition::{
     BudgetContractV1, CognitionError, ContinuationBudgetV1, ContinuationProposalV1,
@@ -30,7 +38,8 @@ pub use provider::{
     ProviderDiagnostics, ProviderErrorEnvelope, ProviderExecutionMode, ProviderInteractionTarget,
     ProviderMissionContext, ProviderModuleCommand, ProviderNavigationNode, ProviderNearbyEntity,
     ProviderObservation, ProviderRecentEvent, ProviderSelfState, ProviderTokenUsage,
-    ProviderTraceEnvelope, ProviderTranscriptEntry,
+    ProviderTraceEnvelope, ProviderTranscriptEntry, provider_action_schema_version_default_v1,
+    provider_observation_schema_version_default_v1,
 };
 pub use runtime::{
     CognitionLeaseConsumptionViewV1, CognitionLeaseStatusV1, RuntimeReceiptLineageV1,

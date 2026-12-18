@@ -1,5 +1,9 @@
 use super::*;
 
+pub(super) use oasis7_client_api::auth_field_support::{
+    normalize_public_key_field, normalize_required_field,
+};
+
 pub(super) fn parse_http_target(request_bytes: &[u8]) -> Result<String, String> {
     let request = std::str::from_utf8(request_bytes)
         .map_err(|_| "invalid HTTP request: non UTF-8 payload".to_string())?;
@@ -40,14 +44,7 @@ pub(super) fn parse_query_params(target: &str) -> BTreeMap<String, String> {
 }
 
 pub(super) fn parse_transfer_lifecycle_status(raw: &str) -> Option<TransferLifecycleStatus> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "accepted" => Some(TransferLifecycleStatus::Accepted),
-        "pending" => Some(TransferLifecycleStatus::Pending),
-        "confirmed" => Some(TransferLifecycleStatus::Confirmed),
-        "failed" => Some(TransferLifecycleStatus::Failed),
-        "timeout" => Some(TransferLifecycleStatus::Timeout),
-        _ => None,
-    }
+    TransferLifecycleStatus::parse_str(raw)
 }
 
 fn percent_decode(raw: &str) -> String {
@@ -87,35 +84,8 @@ fn hex_value(raw: u8) -> Option<u8> {
     }
 }
 
-pub(super) fn normalize_required_field(raw: &str, label: &str) -> Result<String, String> {
-    let value = raw.trim();
-    if value.is_empty() {
-        return Err(format!("{label} is empty"));
-    }
-    Ok(value.to_string())
-}
-
-pub(super) fn normalize_public_key_field(raw: &str, label: &str) -> Result<String, String> {
-    let normalized = normalize_required_field(raw, label)?;
-    let bytes = decode_hex_array::<32>(normalized.as_str(), label)?;
-    Ok(hex::encode(bytes))
-}
-
 pub(super) fn normalize_signature_field(raw: &str, label: &str) -> Result<String, String> {
     normalize_required_field(raw, label)
-}
-
-fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], String> {
-    let bytes = hex::decode(raw).map_err(|err| format!("decode {label} failed: {err}"))?;
-    if bytes.len() != N {
-        return Err(format!(
-            "{label} length mismatch: expected {N} bytes, got {}",
-            bytes.len()
-        ));
-    }
-    let mut fixed = [0_u8; N];
-    fixed.copy_from_slice(bytes.as_slice());
-    Ok(fixed)
 }
 
 pub(super) fn normalize_account_id(raw: &str, field: &str) -> Result<String, String> {
@@ -152,11 +122,10 @@ pub(super) fn build_transfer_submit_action_payload(
     request: &ChainTransferSubmitRequest,
 ) -> Result<Vec<u8>, String> {
     let action = build_transfer_submit_action(request);
-    let envelope = ConsensusActionPayloadEnvelope::from_runtime_action_with_auth(
+    super::super::runtime_submission::encode_token(
         action,
-        ConsensusActionAuthEnvelope::MainTokenAction(build_transfer_submit_auth_proof(request)),
-    );
-    encode_consensus_action_payload(&envelope)
+        build_transfer_submit_auth_proof(request),
+    )
 }
 
 pub(super) fn build_transfer_submit_action(request: &ChainTransferSubmitRequest) -> Action {
@@ -230,4 +199,33 @@ pub(super) fn lock_transfer_tracker() -> std::sync::MutexGuard<'static, Transfer
 pub(super) fn with_transfer_tracker<T>(f: impl FnOnce(&mut TransferTracker) -> T) -> T {
     let mut tracker = lock_transfer_tracker();
     f(&mut tracker)
+}
+
+#[test]
+fn transfer_submission_keeps_signed_memo_in_paid_catalog() {
+    use oasis7_runtime::main_token_account_id_from_node_public_key;
+    use oasis7_world_service::consensus_action_payload::sign_main_token_runtime_action_auth;
+
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    let public = hex::encode(key.verifying_key().to_bytes());
+    let recipient = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    let mut request: ChainTransferSubmitRequest = serde_json::from_value(serde_json::json!({
+        "from_account_id": main_token_account_id_from_node_public_key(&public),
+        "to_account_id": main_token_account_id_from_node_public_key(&hex::encode(recipient.verifying_key().to_bytes())),
+        "amount": 7, "nonce": 2, "memo": "transfer fixture",
+        "public_key": public, "signature": ""
+    })).unwrap();
+    request.signature = sign_main_token_runtime_action_auth(
+        &build_transfer_submit_action(&request),
+        &request.from_account_id,
+        &request.public_key,
+        &hex::encode(key.to_bytes()),
+    )
+    .unwrap()
+    .signature
+    .unwrap();
+    let bytes = build_transfer_submit_action_payload(&request).unwrap();
+    request.memo = Some("changed".into());
+    assert!(verify_transfer_submit_request_auth(&request).is_err());
+    super::super::runtime_submission::check_canonical_submission(&bytes, true);
 }

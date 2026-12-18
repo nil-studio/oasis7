@@ -103,7 +103,10 @@ fn signed_two_chunk_get() {
         Fixture::new(),
         HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
     );
-    let data = (0..=262144).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+    static TWO_CHUNK_DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let data = TWO_CHUNK_DATA
+        .get_or_init(|| (0..=262144).map(|i| (i % 251) as u8).collect())
+        .clone();
     f.store.put_bytes(&data).unwrap();
     assert!(matches!(
         f.provider.presign(&f.current, f.authorize(&data)).unwrap(),

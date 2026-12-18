@@ -65,7 +65,7 @@ completion ACK 保留本次 `request_id`；无事件的 EOF/空 journal 按既�
 <a id="viewer-client-request-lifecycle"></a>
 ### 客户端请求、等待和迟到结果
 
-本节承接 [#3425](https://github.com/eng-cc/oasis7/issues/3425) R1–R6 的客户端边界；
+本节承接 [#3425](https://github.com/nil-studio/oasis7/issues/3425) R1–R6 的客户端边界；
 服务器的 PromptControl identity、去重、隐藏和应用 scope 仍由下文定义。
 
 - 每次用户意图绑定原目标、玩家/会话/连接上下文、请求身份与等待阶段。签名/注册中尚未发送
@@ -95,7 +95,7 @@ ACK/error 仍能完成；只加双击锁、延长超时或执行全套绿色测�
 <a id="prompt-control-authority-contract"></a>
 ### PromptControl authority contract
 
-- `prompt_control_result_v1` 是增强 PromptControl 结果合同的协商 capability；通过 `HelloV2` 选择，不改变全局 Viewer protocol version。只有实现完整合同并显式协商后，请求才属于 W3 证据；旧客户端继续走可兼容的 legacy 行为，但不能据此声称 W3 结果。
+- `prompt_control_result_v1` 是增强 PromptControl 结果合同的协商 capability；通过 `HelloV2` 选择，不改变全局 Viewer protocol version。只有实现完整合同并显式协商后，请求才属于 W3 证据；未协商的客户端仍可使用旧版只读预览。Apply 与 Rollback 必须先协商该能力。Write 回执为 `no_change` 时保留当前 primary intent，只有显式产生变更的操作可以更新它。
 - 既有 serialized runtime authority 是唯一应用来源。客户端本地发送、accepted/queued、ack 到达、重连和本地 snapshot 都不等于 runtime 已应用。产品承诺与四个目标验收项见 [`Agent 对话与 Prompt 控制`](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md) 的 AC-PROMPT-004、007、009、011；本合同只规定系统边界与可观察结果。
 - 配对设计中的状态图与证据示例见 [`viewer 控制面设计`](viewer-control-plane-split-live-playback.design.md)。本节以下六个锚点是本专业 authority 的可消费合同。
 
@@ -212,7 +212,7 @@ operation_digest = h_v1(
 <a id="player-action-feedback-targets"></a>
 ## 玩家动作反馈与预检目标
 
-本节承接 [#2116](https://github.com/eng-cc/oasis7/issues/2116) 中 #2277、#2481 的有效要求。源码审读基线为 `fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e`（2026-10-12）：请求拒绝仍写入共享反馈，兼容提交接口仍折叠 builder 错误码；CollectData 预检与 world-service 提交使用不同的资格依据。以下是本次修复必须满足的合同；实现与实际验证分别记录，不由历史 PR 合入或旧测试存在推导验收完成。
+本节承接 [#2116](https://github.com/nil-studio/oasis7/issues/2116) 中 #2277、#2481 的有效要求。源码审读基线为 `fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e`（2026-10-12）：请求拒绝仍写入共享反馈，兼容提交接口仍折叠 builder 错误码；CollectData 预检与 world-service 提交使用不同的资格依据。以下是本次修复必须满足的合同；实现与实际验证分别记录，不由历史 PR 合入或旧测试存在推导验收完成。
 
 产品结果由[玩家可读表面与反馈连续性](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)拥有；技术设计与逐项验证见[动作反馈设计](viewer-control-plane-split-live-playback.design.md#gameplay-feedback-isolation)。优先处理反馈正确性与错误可诊断性；权限一致性的实际可达状态按当前 world-service 路径验证。
 
@@ -253,4 +253,4 @@ operation_digest = h_v1(
 
 ## 追溯
 
-当前实现入口包括 `crates/oasis7_proto/src/viewer.rs`、`crates/oasis7_chain_runtime/src/server.rs`、`crates/oasis7_chain_runtime/src/viewer/{protocol.rs,live_controls.rs,runtime_live.rs}`，以及受版本管理的手写源码 `crates/oasis7_viewer/viewer.html`、`crates/oasis7_viewer/software_safe_src/{legacy_core.js,legacy_core_control_gate.test.js}`；生成的浏览器 canonical 入口位于构建输出目录 `crates/oasis7_viewer/dist/viewer.js`（或配置的输出根，兼容别名为同目录 `software_safe.js`，不纳入源码根目录跟踪；验收仍针对实际浏览器交付物）。操作入口见 `viewer-manual.manual.md`。
+当前实现入口包括 `crates/oasis7_proto/src/viewer.rs`、`crates/oasis7_legacy_viewer_host/src/server.rs`、`crates/oasis7_legacy_viewer_host/src/viewer/{protocol.rs,live_controls.rs,runtime_live.rs}`，以及受版本管理的手写源码 `crates/oasis7_viewer/viewer.html`、`crates/oasis7_viewer/software_safe_src/{legacy_core.js,legacy_core_control_gate.test.js}`；生成的浏览器 canonical 入口位于构建输出目录 `crates/oasis7_viewer/dist/viewer.js`（或配置的输出根，兼容别名为同目录 `software_safe.js`，不纳入源码根目录跟踪；验收仍针对实际浏览器交付物）。操作入口见 `viewer-manual.manual.md`。

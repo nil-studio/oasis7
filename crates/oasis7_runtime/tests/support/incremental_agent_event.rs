@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use oasis7_agent_api::world_action::{BodyKernelView, GeoPos};
 use oasis7_distfs::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget, PageStoreError,
@@ -414,7 +415,6 @@ impl Write for HashOutput {
         Ok(())
     }
 }
-#[allow(dead_code)]
 pub fn exercise_large_originals(sizes: &[usize]) {
     for &length in sizes {
         let directory = Directory::new();

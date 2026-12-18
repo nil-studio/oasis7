@@ -53,13 +53,32 @@ fn stalled_h2_upload_expires_without_capacity_denial_or_staging_leak() {
     mixed_upload(UploadCase::Stall);
 }
 
+#[test]
+fn h2_window_errors_after_verified_upload_prefix_return_only_the_control_frame() {
+    for stream in [0, 1] {
+        for (increment, reason) in [(0, 1), (0x7fff_ffff, 3)] {
+            mixed_upload(UploadCase::Window {
+                stream,
+                increment,
+                reason,
+            });
+        }
+    }
+}
+
 enum TailAction {
+    Window { stream: u8, increment: u32 },
     Disconnect,
     Invalid(u8),
     Stall,
 }
 
 enum UploadCase {
+    Window {
+        stream: u8,
+        increment: u32,
+        reason: u8,
+    },
     Stall,
     Small,
     TwoChunks,
@@ -97,6 +116,7 @@ fn mixed_upload(case: UploadCase) {
     assert!(NativeDataSockets::prepare(&http, &profile, "bad:port").is_err());
     let address = listener.local_addr().unwrap();
     let sockets = NativeDataListener::new(listener, &http, &profile, "localhost").unwrap();
+    let idle = http.returned_header_peaks();
     let baseline = f.budget.used();
     std::thread::scope(|scope| {
         let mut held = Vec::new();
@@ -122,10 +142,11 @@ fn mixed_upload(case: UploadCase) {
         assert!(owner.accept().unwrap().is_none());
         assert_eq!(ninth.read(&mut [0; 1]).unwrap(), 0);
         assert_eq!(http.active_headers(), 8);
+        static TWO_CHUNK_DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
         let data = if two_chunks {
-            (0..=262144)
-                .map(|index| (index % 251) as u8)
-                .collect::<Vec<_>>()
+            TWO_CHUNK_DATA
+                .get_or_init(|| (0..=262144).map(|index| (index % 251) as u8).collect())
+                .clone()
         } else {
             b"abc".to_vec()
         };
@@ -192,7 +213,10 @@ fn mixed_upload(case: UploadCase) {
         let (client, socket, task) = held.remove(0);
         if matches!(
             case,
-            UploadCase::Disconnect | UploadCase::InvalidTail | UploadCase::Stall
+            UploadCase::Disconnect
+                | UploadCase::InvalidTail
+                | UploadCase::Stall
+                | UploadCase::Window { .. }
         ) {
             if stall {
                 // The other sockets have the same timeout. Release them now
@@ -205,7 +229,12 @@ fn mixed_upload(case: UploadCase) {
             assert!(staged_uploads(&f).is_empty());
             let (&last, prefix) = body.split_last().unwrap();
             let invalid = matches!(case, UploadCase::InvalidTail);
-            let tail = if stall {
+            let tail = if let UploadCase::Window {
+                stream, increment, ..
+            } = case
+            {
+                TailAction::Window { stream, increment }
+            } else if stall {
                 TailAction::Stall
             } else if invalid {
                 TailAction::Invalid(last ^ 1)
@@ -213,15 +242,29 @@ fn mixed_upload(case: UploadCase) {
                 TailAction::Disconnect
             };
             let reply = send_upload(client, socket, wire, prefix, Some((&f, tail)));
-            assert!(reply.is_empty());
             let outcome = task.join().unwrap();
-            if stall {
-                assert_eq!(outcome, Err(408));
-            } else if invalid {
-                // ChunkRejected maps to an internal transport error.
-                assert_eq!(outcome, Err(503));
+            if let UploadCase::Window { stream, reason, .. } = case {
+                assert_eq!(outcome, Err(400));
+                // A connection error ends admission with GOAWAY. A stream
+                // error resets stream 1. Neither permits a storage receipt.
+                if stream == 0 {
+                    assert_eq!(
+                        reply,
+                        [0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, reason]
+                    );
+                } else {
+                    assert_eq!(reply, [0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, reason]);
+                }
             } else {
-                assert!(matches!(outcome, Err(400 | 503)));
+                assert!(reply.is_empty());
+                if stall {
+                    assert_eq!(outcome, Err(408));
+                } else if invalid {
+                    // ChunkRejected maps to an internal transport error.
+                    assert_eq!(outcome, Err(503));
+                } else {
+                    assert!(matches!(outcome, Err(400 | 503)));
+                }
             }
             assert!(staged_uploads(&f).is_empty());
             assert!(!f.store.has(&hex::encode(req.cid)).unwrap());
@@ -277,6 +320,17 @@ fn mixed_upload(case: UploadCase) {
         );
     });
     assert_eq!(http.active_headers(), 0);
+    {
+        let peaks = http.returned_header_peaks();
+        for (index, peak) in peaks.iter().copied().enumerate() {
+            assert!(peak > idle[index], "slot {index} never held TLS backing");
+            assert!(
+                peak <= 24 * 1024,
+                "header slot {index} reached {peak} bytes"
+            );
+        }
+        eprintln!("mixed TLS header peak admitted bytes {peaks:?}");
+    }
     assert_eq!(f.budget.used(), baseline);
 }
 
@@ -371,6 +425,11 @@ fn send_upload(
     let (storage, tail) = after_prefix.expect("missing upload body");
     assert_eq!(staged_uploads(storage), [262144]);
     match tail {
+        TailAction::Window { stream, increment } => {
+            let mut update = [0, 0, 4, 8, 0, 0, 0, 0, stream, 0, 0, 0, 0];
+            update[9..].copy_from_slice(&increment.to_be_bytes());
+            return send(client, socket, &update);
+        }
         TailAction::Invalid(byte) => {
             // Send a complete one-byte DATA frame with END_STREAM. Keep the
             // connection open so the server has to reject the body on its own.
@@ -601,5 +660,118 @@ fn tls_intent_preserves_expired_original_and_prefunds_before_dispatch() {
         }
         assert_eq!(http.active_headers(), 0);
         assert_eq!(f.budget.used(), baseline);
+    }
+}
+
+#[test]
+fn tls_session_writes_lend_only_exact_originals_without_extra_credentials() {
+    use crate::orthogonal_blob_data_http::NativeControl;
+    use oasis7_client_api::orthogonal_response::ControlKind;
+    use oasis7_proto::orthogonal_intent::SessionRevocation;
+
+    let f = Storage::with_extra(
+        Fixture::new(),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(10));
+    let (profile, _) = verified_ring_pair_for(b"http/1.1");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let endpoint = NativeDataListener::new(listener, &http, &profile, "localhost").unwrap();
+    let cert = f.current.fixture.lock().unwrap().cert.clone();
+    let delegation = cert.encode();
+    let revoke = SessionRevocation {
+        world_id: cert.world_id,
+        actor_id: cert.actor_id,
+        revoked_epoch: cert.session_epoch,
+        revocation_nonce: 1,
+        // Shape belongs to this adapter. The Host verifies the signature.
+        signature: [0; 64],
+    }
+    .encode();
+    let baseline = f.budget.used();
+
+    for (kind, original) in [
+        (ControlKind::Register, delegation.as_slice()),
+        (ControlKind::Revoke, revoke.as_slice()),
+    ] {
+        let length = format!("Content-Length: {}\r\n", original.len());
+        let mut extra_byte = original.to_vec();
+        extra_byte.push(0);
+        let mut malformed = original.to_vec();
+        malformed[0] ^= 1;
+        for (declared, extras, bytes, status) in [
+            (length.as_str(), "", original, 200),
+            ("", "", original, 411),
+            ("Content-Length: 4097\r\n", "", &[][..], 413),
+            (length.as_str(), "Content-Length: 1\r\n", original, 400),
+            (
+                length.as_str(),
+                "Transfer-Encoding: chunked\r\n",
+                original,
+                400,
+            ),
+            (
+                length.as_str(),
+                "X-Oasis7-Session-Certificate: 00\r\n",
+                original,
+                400,
+            ),
+            (
+                length.as_str(),
+                "X-Oasis7-Signed-Request: 00\r\n",
+                original,
+                400,
+            ),
+            (
+                length.as_str(),
+                "X-Oasis7-Upload-Token: 00\r\n",
+                original,
+                400,
+            ),
+            (length.as_str(), "", extra_byte.as_slice(), 400),
+            (length.as_str(), "", malformed.as_slice(), 400),
+        ] {
+            let path = kind.path();
+            let mut request = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\n{declared}{extras}\r\n").into_bytes();
+            request.extend_from_slice(bytes);
+            let (mut client, mut socket) = handshake(addr, b"http/1.1");
+            let admitted = endpoint.accept().unwrap().unwrap();
+            let mut calls = 0;
+            let reply = std::thread::scope(|scope| {
+                let task = scope.spawn(move || {
+                    client.complete_io(&mut socket).unwrap();
+                    send(client, socket, &request)
+                });
+                admitted
+                    .serve_with_controls(|request, body| {
+                        calls += 1;
+                        let (actual_kind, raw, scope) = match request {
+                            NativeControl::Register(raw, scope) => {
+                                (ControlKind::Register, raw, scope)
+                            }
+                            NativeControl::Revoke(raw, scope) => (ControlKind::Revoke, raw, scope),
+                            _ => panic!("expected a session write"),
+                        };
+                        assert_eq!(status, 200);
+                        assert_eq!(actual_kind, kind);
+                        assert_eq!(raw, original);
+                        assert!(std::ptr::eq(scope, f.provider.intent_scope()));
+                        body[..2].copy_from_slice(b"{}");
+                        Ok(2)
+                    })
+                    .unwrap();
+                task.join().unwrap()
+            });
+            assert!(
+                reply.starts_with(format!("HTTP/1.1 {status} ").as_bytes()),
+                "{path}: {}",
+                String::from_utf8_lossy(&reply)
+            );
+            assert_eq!(calls, usize::from(status == 200));
+            assert_eq!(http.active_headers(), 0);
+            assert_eq!(f.budget.used(), baseline);
+        }
     }
 }

@@ -88,13 +88,13 @@
 | `ecs-packages.yml` | `workflow_dispatch` | ECS 预览包构建、冷启动 smoke 与 OSS 发布（经 `ecs-preview-release.py` 核验全量回执） | **止血加固（Fix & Circuit-Break）** | 维持受控手动触发，联动 `rust-full.yml` 恢复上游全量资格校验稳定闭环 |
 | `release-packages.yml` | `push[tags]`, `workflow_dispatch` | 正式版多门禁校验与跨平台安装包组装（调用 `ci-full-result.py verify`） | **止血加固 + 容器化（`#7554` 已完成）** | 已完成 `release_gate_runtime_sync` 容器化并移除裸机回退（`#7554`）；继续对齐 `rust-full.yml` 全量回执验证，保障发版标签一次跑通 |
 | `testnet-packages.yml` | `workflow_dispatch` | 测试网多平台打包管线（调用 `ci-full-result.py verify --allow-candidate-source`） | **止血加固（Fix & Circuit-Break）** | 收敛重型 Thin LTO 内存占用与跨平台组装稳定性，保持候选源全量资格校验 |
-| `rust-cache.yml` | `schedule`, `workflow_dispatch` | 可信 `main` 原生依赖、组件镜像与浏览器下载归档缓存预热 writer | **条件收窄 + 容器化（已完成 `#8044` PR 1/3–3/3 / `#6170`）** | 维持仅 `main` 可写与 20 GB 预算准入；已完成同 `SHA` 幂等收敛并退役 `worker-build-cache` 与裸机 `shared-native-cache`（`#8044` / `#6170`），剩余缓存作业已 100% 容器化 |
+| `rust-cache.yml` | `schedule`, `workflow_dispatch` | 可信 `main` 原生依赖、组件镜像与浏览器下载归档缓存预热 writer | **条件收窄 + 容器化（已完成 `#8044` PR 1/3–3/3 / `#6170`）** | 维持仅 `main` 可写与 30 GB 预算准入；已完成同 `SHA` 幂等收敛并退役 `worker-build-cache` 与裸机 `shared-native-cache`（`#8044` / `#6170`），剩余缓存作业已 100% 容器化 |
 | `hosted-login-linux-build.yml` | `workflow_dispatch` | Hosted Login Linux 包按需构建与发布依赖预热 | **保留守卫（Keep，按需手动）** | 维持纯手动零日常陪跑，随 Hosted 发行需求维护 |
 | `storage-acceptance.yml` | `workflow_dispatch` | 存储容量与全节点长场景专项验收 | **保留守卫（Keep，已退役 `#8066 PR 1/2`）** | 维持纯手动专项入口，不挂载日常 PR；已按 `#8066 PR 1/2` 退役 `attempt-release-reference` 对照节点 |
 | `daily-github-release.yml` | `workflow_dispatch` | 按需日期标签 GitHub Release 创建 | **保留守卫（Keep，按需手动）** | 维持纯手动发版辅助入口 |
 | `pages.yml` | `workflow_dispatch` | 静态站点手动部署 | **保留守卫（Keep，按需手动）** | 维持纯手动部署入口 |
 | `pr-fast-preview.yml` | `pull_request[main]`（标签门控） | 历史策略迁移只读性能预览（累计 176 次运行全跳过、`0` 失败） | **已退役删除（Retired & Deleted，#8043）** | 已按 `#8043` 下线并删除 `.github/workflows/pr-fast-preview.yml`、`rust.yml::pr-governance-preview` 预览节点及专属预览脚本与单测（`ci-fast-preview.py`、`ci-governance-preview.py` 及其单测） |
-| `ecs-build-metrics.yml` | `workflow_dispatch` | 一次性 ECS 原生编译并发对比度量（历史 `0` 次运行） | **已退役删除（Retired & Deleted，#8043）** | 已下线工作流包装器、`scripts/ci-ecs-build-metrics.py`、`scripts/tests/ci-ecs-build-metrics.test.py` 及对应合约引用 |
+| `ecs-build-metrics.yml` | `workflow_dispatch` | 一次性 ECS 原生编译并发对比度量（历史 `0` 次运行） | **已退役删除（Retired & Deleted，#8043）** | 已下线工作流包装器、已退役 `scripts/ci-ecs-build-metrics.py`、已退役 `scripts/tests/ci-ecs-build-metrics.test.py` 及对应合约引用 |
 | `codeql-rust-model-diagnostic.yml` | `workflow_dispatch` | CodeQL Rust 公共模型专项性能探针工作流（历史 `0` 次运行） | **退役清退（Retire & Delete，已完成 / `#8043`）** | 已按 `#8043` 下线并删除 `.github/workflows/codeql-rust-model-diagnostic.yml` 工作流入口；仍受 `codeql-rust-extraction-and-coverage.md` 约束的本地 `scripts/security/codeql-rust-model-diagnostic.py` CLI 诊断脚本按其技术合同独立保留 |
 | `_reusable-rust-ordinary-builds.yml`<br>`_reusable-rust-formal-debug-builds.yml`<br>`_reusable-package-native.yml`<br>`_reusable-package-web-dist.yml` | `workflow_call` | 由 `rust.yml`、`rust-full.yml` 及各 `*-packages.yml` 复用的构建与打包子工作流 | **保留守卫（随调用方演进）** | 仅响应受控 caller 调用，不独立触发；仅当全部上游 caller 解绑后才允许连带清理 |
 
@@ -115,7 +115,7 @@
 
 1. 区分候选单 PR 可直改项与 `policy_sha` 硬约束项：
    - **单 PR 原子演进**：目标改动仅涉及 `EVOLVING_POLICY_TESTS`（如 `ci-workflow.test.py`、`ci-workflow-core-part*.test.py`、`plan-rust-required-scope.test.py` 等演进套件）中的常规拓扑、镜像或投影断言，且未破坏 `FIXED_TESTS` 红线与旧版 `required-gate` 校验时，直接在单个 `[Slice: Chore]` PR 内同步完成实现与测试更新，**禁止机械拆出过渡微 PR**。
-   - **跨版本兼容首片（`PR-A -> PR-B`）**：若待删减/迁移的 Job 或逻辑组被当前 `origin/main` 的 `scripts/ci-required-result.py`、`scripts/ci-full-result.py`、`scripts/ci-python-control-contracts.py`（`FIXED_TESTS`）或非演进契约硬性要求存在，必须先提交 `PR-A` 在受信验证器中引入**受控激活的兼容能力（如新 `<capability>_version` 分支或显式退役映射读取逻辑）**。
+   - **跨版本兼容首片（`PR-A -> PR-B`）**：若待删减/迁移的 Job 或逻辑组被当前 `origin/main` 的 `tools/oasis7-ci/src/verify_gate.rs`、`scripts/ci-full-result.py`、`scripts/ci-tests.sh`（`FIXED_TESTS`）或非演进契约硬性要求存在，必须先提交 `PR-A` 在受信验证器中引入**受控激活的兼容能力（如新 `<capability>_version` 分支或显式退役映射读取逻辑）**。
 2. **严守激活门控与 fail-closed 边界**：
    - `PR-A` **不得提前放宽现行门禁**：在可信策略尚未启用新版本号或退役标记前，旧节点的执行与成功要求保持 100% 强制；候选分支不得在 PR 中自授退役豁免。
    - `PR-B` 在可信策略配置中正式启用该版本/退役映射并同步下线或跳过目标节点，同时补齐旧/新双态正例与“未激活却跳过/未知缺失/执行失败仍阻断”的负例；混合版本窗口结束后及时清理不再使用的过渡兼容分支。
@@ -150,9 +150,9 @@
 ### CI 节点变更全链路消费者核查清单
 - [ ] **1. 验证义务去向与未结任务核查**：已检索关联开放 Issue 与技术合同，逐项确认原用例/平台/features 覆盖去向（宿主归并 / `main` 定时手动承接 / 经批准随对象退役），保留仍有效的离线本地诊断 CLI。
 - [ ] **2. 工作流拓扑与跨文件引用**：已排查 `.github/workflows/*.yml` 中的 `needs:`、Job/Step `if:`、`uses: ./.github/workflows/_reusable-*`、artifact 上传/下载名及并发组引用。
-- [ ] **3. 选测与受控路径配置**：已核对 `scripts/ci-required-scope.json`（`groups`、`group_jobs`、`rules`、`scoped_control_paths`、`python_control_contracts`、`workflow_governance_python_tests`）、`scripts/plan-rust-required-scope.py` 及 `scripts/ci-contract-jobs.py --check`。
-- [ ] **4. 门禁汇总与全量健康/回执校验器**：已核对 `scripts/ci-required-result.py`、`scripts/ci-full-result.py`（含 `verify`、`health`、`admit-*`）中的工作流文件名/ID、`definition_digest` 输入清单与必需状态集合，确认旧 `policy_sha` 首跑不会死锁且未激活状态保持 fail-closed。
-- [ ] **5. 受信基线测试分层**：已核对 `scripts/ci-python-control-contracts.py` 的 `FIXED_TESTS` 与 `EVOLVING_POLICY_TESTS`（完成本地 `local-governance` 或跨版本 `FIXED_TESTS` 校验）。
+- [ ] **3. 选测与受控路径配置**：已核对 `scripts/ci-required-scope.json`（`groups`、`group_jobs`、`rules`、`scoped_control_paths`、`python_control_contracts`、`workflow_governance_python_tests`）、`tools/oasis7-ci/src/plan_projection.rs` 及 `scripts/ci-contract-jobs.py --check`。
+- [ ] **4. 门禁汇总与全量健康/回执校验器**：已核对 `tools/oasis7-ci/src/verify_gate.rs`、`scripts/ci-full-result.py`（含 `verify`、`health`、`admit-*`）中的工作流文件名/ID、`definition_digest` 输入清单与必需状态集合，确认旧 `policy_sha` 首跑不会死锁且未激活状态保持 fail-closed。
+- [ ] **5. 受信基线测试分层**：已核对 `scripts/ci-tests.sh` 的 `FIXED_TESTS` 与 `EVOLVING_POLICY_TESTS`（完成本地 `local-governance` 或跨版本 `FIXED_TESTS` 校验）。
 - [ ] **6. 安全规划与全树路径门禁**：已运行 `python3 scripts/check-ci-scope-paths.py` 与 `python3 scripts/security/codeql-plan.test.py`，确认全树零未知路径且未残留悬空引用。
 - [ ] **7. 下游打包、发布与缓存链路**：已核对 `ecs-packages.yml`（`scripts/ecs-preview-release.py`）、`release-packages.yml`、`testnet-packages.yml`、`hosted-login-linux-build.yml` 与 `rust-cache.yml` 的产物/回执/缓存族依赖。
 - [ ] **8. 仓库分支保护与运营变量**：已实时核对目标检查是否属于 GitHub 分支保护 Required Status Checks、Rulesets 或依赖特定 Repository Variables / Environments。

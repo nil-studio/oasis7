@@ -1,6 +1,8 @@
 //! Signed, read-only native recipe selection bound to one captured private task.
 use super::private_goal::verify_owner_signature_strict;
-use super::task_context::{TaskContextGetV1, TaskPublicContextV1, verify_get};
+use super::task_context::{
+    TaskContextGetV1, TaskPublicContextV1, task_fenced_base_binding_compatible, verify_get,
+};
 use super::{CommitRef, SignedReadRequest};
 use oasis7_agent_api::game::TaskContextIdentityV1;
 use oasis7_agent_api::{
@@ -72,8 +74,13 @@ impl TaskRecipeQuoteV1 {
         if self.schema_revision != 1
             || self.context != request.context_proof.request.context
             || self.read_commit != self.current_public_context.read_commit
-            || self.current_public_context.captured_base_binding != request.expected_base_binding
-            || self.quote.quoted_at_tick != request.expected_base_binding.base_tick
+            || !task_fenced_base_binding_compatible(
+                &request.expected_base_binding,
+                &self.current_public_context.captured_base_binding,
+                self.context.valid_until_tick.0,
+            )
+            || self.quote.quoted_at_tick
+                != self.current_public_context.captured_base_binding.base_tick
         {
             return Err("task recipe quote binding mismatch".into());
         }

@@ -64,9 +64,9 @@
 
 | 对象/能力 | 当前状态（历史基线） | 目标状态 | 差距/假设 | 证据或 owner |
 | --- | --- | --- | --- | --- |
-| 首页 | 静态 CN/EN HTML、共享 CSS/JS、场景切换与示例日志 | 角色优先、同一案例四步、清楚分流 | 需要内容重排与真实访客验证 | [固定首页源码](https://github.com/eng-cc/oasis7/blob/116c2e6d4f4891c316b305764a1f755a3005d3ae/site/index.html) |
+| 首页 | 静态 CN/EN HTML、共享 CSS/JS、场景切换与示例日志 | 角色优先、同一案例四步、清楚分流 | 需要内容重排与真实访客验证 | [固定首页源码](https://github.com/nil-studio/oasis7/blob/116c2e6d4f4891c316b305764a1f755a3005d3ae/site/index.html) |
 | 记录/日志 | 首页链接 Release/文档；本专题独立内容链未核实 | 静态列表/详情、三条精选、纠正与 RSS | 需要可公开首篇内容，不用占位成功填充 | liveops_community |
-| 下载 | HTML 静态回退与 JS 最新 Release 刷新并存 | 速览和版本/资产一致处理 | 不能只凭静态旧日期判断运行显示过期 | [固定 app.js](https://github.com/eng-cc/oasis7/blob/116c2e6d4f4891c316b305764a1f755a3005d3ae/site/assets/app.js) |
+| 下载 | HTML 静态回退与 JS 最新 Release 刷新并存 | 速览和版本/资产一致处理 | 不能只凭静态旧日期判断运行显示过期 | [固定 app.js](https://github.com/nil-studio/oasis7/blob/116c2e6d4f4891c316b305764a1f755a3005d3ae/site/assets/app.js) |
 | 小说 | 中文阅读器与版本资料导航已存在 | 导读优先，语言/失败遵守现有合同 | 本文不宣布 reader 恢复缺陷已修复 | [reader 设计](../design.md#story-reader-design) |
 | 视觉证据 | 既有生成式概念板 | 后续按路由/状态取得真实浏览器证据 | 图稿不证明实现或页面覆盖 | 视觉/QA |
 

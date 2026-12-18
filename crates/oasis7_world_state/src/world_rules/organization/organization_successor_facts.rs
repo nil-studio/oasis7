@@ -284,8 +284,7 @@ pub(super) fn in_alliance(
     candidate: &str,
     meter: &mut Meter<'_>,
 ) -> Result<bool> {
-    meter.lookup(facts.read.world.alliances.len(), organization_id.len())?;
-    let Some(alliance) = facts.read.world.alliances.get(organization_id) else {
+    let Some(alliance) = facts.read.latest_alliance(organization_id, meter)? else {
         return Ok(false);
     };
     for member in &alliance.members {

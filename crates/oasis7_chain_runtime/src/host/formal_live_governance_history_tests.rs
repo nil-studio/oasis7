@@ -9,6 +9,9 @@ use oasis7_runtime::{Action, GovernanceValidatorAdmissionStatus};
 use serde::Serialize;
 use std::{fs, os::unix::fs::PermissionsExt, sync::Arc};
 
+#[path = "formal_live_rule_history_tests.rs"]
+mod rules;
+
 struct EmptyNodes;
 impl BusinessIndexNodeReader for EmptyNodes {
     fn read_node(&self, _: &str) -> Result<Option<Vec<u8>>, String> {

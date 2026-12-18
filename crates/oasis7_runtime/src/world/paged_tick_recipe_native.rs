@@ -1,4 +1,5 @@
 //! Native ScheduleRecipe admission against the same rows used by paid replay.
+use super::super::module_read_view::paid_module_record_key;
 use super::*;
 use crate::world::{
     event_processing::action_to_event_economy::action_to_event_economy_support::governance_tax_bps_for_material_quotes,
@@ -6,7 +7,7 @@ use crate::world::{
     recipe_schedule_admission::{RecipeFactory, RecipeRead},
 };
 use crate::{IndustryStage, RecipeProfileV1};
-use oasis7_wasm_abi::ModuleRegistry;
+use oasis7_wasm_abi::FactoryProfileV1;
 
 impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, C> {
     fn actor_exists(&mut self, id: &str) -> Result<bool> {
@@ -18,7 +19,12 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
             let row = read.factory();
             RecipeFactory {
                 builder: &row.builder_agent_id,
-                slots: row.spec.recipe_slots,
+                slots: self
+                    .factories
+                    .base
+                    .state
+                    .effective_factory_concurrent_job_slots_for_base(id, row.spec.recipe_slots),
+                durability_ppm: read.durability_ppm(),
                 tags: &row.spec.tags,
                 input: &row.input_ledger,
                 output: &row.output_ledger,
@@ -26,43 +32,31 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
         }))
     }
 
+    fn factory_profile(&mut self, id: &str) -> Result<Option<&'rows FactoryProfileV1>> {
+        let profiles = &self.factories.base.state.factory_profiles;
+        pay_lookup(profiles.len(), id, self.ctx)?;
+        let changes = &self.transit.industry.factories;
+        if !changes.is_empty() {
+            pay_lookup(changes.len(), id, self.ctx)?;
+        }
+        Ok(changes
+            .get(id)
+            .map(|row| &*row.0)
+            .or_else(|| profiles.get(id)))
+    }
+
     fn pending_jobs(&mut self, id: &str) -> Result<usize> {
         self.pending_factory_jobs(id)
     }
 
     fn validator(&mut self, kind: &str) -> Result<Option<(&'rows str, &'rows str)>> {
-        let world = self.factories.base;
-        let registry = &world.module_registry;
-        // Fund the native selector's builtin lookup and complete fallback
-        // scan before calling its single shared selection rule.
-        pay_lookup(registry.active.len(), kind, self.ctx)?;
-        for module in registry.active.keys() {
-            self.ctx
-                .charge_work(1, module.len().saturating_add(kind.len()) as u64)?;
-        }
-        let Some(module) = world.resolve_product_module_for_stack_ref(kind) else {
+        let Some((module, version)) = self.modules.product_validator(kind, self.ctx)? else {
             return Ok(None);
         };
-        pay_lookup(registry.active.len(), module, self.ctx)?;
-        let version = registry
-            .active
-            .get(module)
-            .expect("native active validator selector");
-        let bytes = module
-            .len()
-            .checked_add(version.len())
-            .and_then(|len| len.checked_add(1))
-            .ok_or_else(invalid)?;
-        self.ctx.charge_work(1, bytes as u64)?;
-        let _fee = self
-            .ctx
-            .memory_budget()
-            .reserve(bytes, MemoryClass::Ordinary)?;
-        let key = ModuleRegistry::record_key(module, version);
-        pay_lookup(registry.records.len(), &key, self.ctx)?;
-        let Some(record) = registry.records.get(&key) else {
+        let key = paid_module_record_key(module, version, self.maximum, self.ctx)?;
+        let Some(record) = self.modules.record(key.as_str(), self.ctx)? else {
             let (reason, fee) = paid_diagnostic::prepare(
-                format_args!("module record missing {key}"),
+                format_args!("module record missing {}", key.as_str()),
                 size_of::<WorldError>(),
                 self.maximum,
                 "tick recipe active validator",
@@ -114,8 +108,13 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
     }
 
     fn electricity(&mut self, actor: &str) -> Result<i64> {
-        self.agents
-            .industry_electricity(self.stock, actor, self.ctx)
+        let value = self
+            .agents
+            .industry_electricity(self.stock, actor, self.ctx)?;
+        Ok(match self.preview {
+            Some((requester, minimum)) if requester == actor => value.max(minimum),
+            _ => value,
+        })
     }
 
     fn market_loss_bps(&mut self, kind: &str) -> Result<i64> {
@@ -143,6 +142,32 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
             .or_else(|| profiles.get(id))
             .map(|profile| (profile.product_id.as_str(), profile.unlock_stage.as_str())))
     }
+
+    fn output_container_capacity(
+        &mut self,
+        factory_id: &str,
+        _produce: &[MaterialStack],
+        _byproducts: &[MaterialStack],
+    ) -> Result<std::result::Result<(), Box<oasis7_agent_api::world_action::OutputContainerFull>>>
+    {
+        let state = &self.factories.base.state;
+        if state
+            .module_states
+            .contains_key(oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
+        {
+            pay_lookup(
+                state.module_states.len(),
+                oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY,
+                self.ctx,
+            )?;
+            if state.has_factory_output_container_spec(factory_id) {
+                return Err(PagedActionError::Unsupported(
+                    "configured output container admission requires hot admission",
+                ));
+            }
+        }
+        Ok(Ok(()))
+    }
 }
 
 use crate::world::event_processing::action_to_event_economy::action_to_event_economy_support::resolve_recipe_bottleneck_tags;
@@ -157,7 +182,7 @@ use oasis7_world_state::{
     state::RecipePathError,
 };
 
-fn reject<C: FnMut() -> bool>(
+pub(super) fn reject<C: FnMut() -> bool>(
     id: ActionId,
     note: impl std::fmt::Display,
     maximum: usize,
@@ -327,7 +352,8 @@ fn assembly<C: FnMut() -> bool>(
     let fee = reserve_assembly::<MaterialStack, i64, _>(count, text, maximum, ctx)?;
     let rows = oasis7_world_state::state::apply_domain_event_industry_helpers::recipe_consume_with_product_lookup(
         &request.plan.consume,
-        &request.plan.produce,product,
+        &request.plan.produce,
+        product,
     );
     Ok((rows, fee))
 }
@@ -362,20 +388,15 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
     front: &'a ActionEnvelope,
     request: RecipeRequest<'a>,
     now: WorldTime,
+    from_module_resolution: bool,
     maximum: usize,
     read: &mut Replay<'a, '_, '_, '_, C>,
 ) -> Result<OwnedTickDomainEvent> {
     let world = read.factories.base;
-    if let Some(rules) = &world.state.world_rules {
-        for order in rules.agent_orders.values() {
-            read.ctx.charge_work(
-                1,
-                request.factory.len().saturating_add(order.factory_id.len()) as u64,
-            )?;
-        }
-        let reserved =
-            crate::world_rules::manufacturing_reserved_slots(&world.state, request.factory)
-                as usize;
+    {
+        let reserved = read
+            .organization
+            .reserved_slots(request.factory, read.ctx)?;
         if reserved > 0 {
             let jobs = read.pending_factory_jobs(request.factory)?;
             if RecipeRead::factory(read, request.factory)?
@@ -395,6 +416,15 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
         Err(reason) => return gate_rejection(front.id, request, reason, maximum, read.ctx),
     };
     let plan = request.plan;
+    let is_emergency_power = matches!(front.action, crate::Action::ScheduleEssentialRecipe { .. });
+    let (power_required, duration_ticks) = recipe_schedule_admission::effective_execution_terms(
+        request,
+        &gate,
+        recipe_schedule_admission::RecipeScheduleOrigin {
+            is_emergency_power,
+            from_module_resolution,
+        },
+    );
     let (consume, _consume_fee) = assembly(world, read.transit, request, maximum, read.ctx)?;
     let bindings = match recipe_schedule_admission::logistics::bindings(
         request,
@@ -414,16 +444,20 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
         Err(RecipePathError::Capacity) => return Err(invalid()),
     }
     if let Err(reason) =
-        recipe_schedule_admission::resources(gate.factory, &consume, plan.power_required, read)?
+        recipe_schedule_admission::resources(gate.factory, &consume, power_required, read)?
     {
         return resource_rejection(front.id, reason, maximum, read.ctx);
     }
     let quotes = recipe_schedule_admission::market_quotes(gate.factory, &consume, read)?;
     let (tags, _tags_fee) = tags(gate.profile, &consume, maximum, read.ctx)?;
-    let duration_ticks = plan.duration_ticks.max(1);
     Ok(read.ctx.construct_tick_domain_event_body(
         DomainEventParts::RecipeStarted {
-            emergency_power_obligation: None,
+            emergency_power_obligation: match &front.action {
+                crate::Action::ScheduleEssentialRecipe { obligation_id, .. } => {
+                    Some(obligation_id.as_str())
+                }
+                _ => None,
+            },
             committed_recipe_origin: &front.committed_recipe_origin,
             job_id: front.id,
             requester_agent_id: request.actor,
@@ -433,7 +467,7 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
             consume: &consume,
             produce: &plan.produce,
             byproducts: &plan.byproducts,
-            power_required: plan.power_required,
+            power_required,
             power_owner_agent_id: Some(gate.factory.builder),
             duration_ticks,
             consume_ledger: gate.factory.input,

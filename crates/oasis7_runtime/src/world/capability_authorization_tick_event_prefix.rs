@@ -73,3 +73,26 @@ impl TrustedCommandStage<'_> {
         })
     }
 }
+
+impl TrustedCommandStage<'_> {
+    /// Lend all new originals, including those beyond the retained journal window.
+    /// The caller cannot bring its own event collection into a paid batch.
+    pub(in crate::world) fn private_batch_events<R, W, C>(
+        &self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    ) -> Result<&[crate::WorldEvent], PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        io.with_io(|tx,_,_,ctx|tx.contribute(|_|ctx.contribute(|ctx|{
+            ctx.charge_work(4,0)?;
+            if !matches!(self.control,CommandControl::Indexed(actual) if std::ptr::addr_eq(actual,io as &dyn CommandEffectBackend))
+                ||!self.indexed_allocations.as_ref().is_some_and(|fee|fee.uses_budget(ctx.memory_budget()))
+                ||(!self.events.is_empty()&&!self.indexed_event_fee.as_ref().is_some_and(|fee|fee.uses_budget(ctx.memory_budget())))
+            {return Err(PagedActionError::Invalid("private original batch source"))}
+            Ok(self.events.as_slice())
+        })))
+    }
+}

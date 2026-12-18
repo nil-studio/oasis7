@@ -189,7 +189,6 @@ enum TraceApplyResult {
     NotRun,
     StaleToken,
     ReadError,
-    MissingView,
     CursorRejected,
     BindingError,
     ApplyError,
@@ -204,7 +203,6 @@ impl TraceApplyResult {
             Self::NotRun => "not_run",
             Self::StaleToken => "stale_token",
             Self::ReadError => "read_error",
-            Self::MissingView => "missing_view",
             Self::CursorRejected => "cursor_rejected",
             Self::BindingError => "binding_error",
             Self::ApplyError => "apply_error",
@@ -316,8 +314,7 @@ impl PeriodicIoTrace {
         self.returned = outcome
             .as_ref()
             .ok()
-            .and_then(|prepared| prepared.verified_view.as_ref())
-            .map(TraceCursor::from_view);
+            .map(|prepared| TraceCursor::from_view(&prepared.verified_view));
         self.worker_completed_at = Some(Instant::now());
     }
 
@@ -565,13 +562,7 @@ impl Drop for SessionPoll {
 }
 
 fn same_config(left: &WorldServiceClientConfig, right: &WorldServiceClientConfig) -> bool {
-    left.endpoint == right.endpoint
-        && left.trusted_service_public_key == right.trusted_service_public_key
-        && left.expected_world == right.expected_world
-        && left.scope_id == right.scope_id
-        && left.read_private_key_hex == right.read_private_key_hex
-        && left.timeout == right.timeout
-        && left.max_response_bytes == right.max_response_bytes
+    left == right
 }
 
 impl Token {
@@ -639,14 +630,10 @@ impl SessionPoll {
             let _catchup_phase = super::stream_budget_diagnostics::phase(31);
             let mut server = lock_shared_server(shared)?;
             let current = server
-                .verified_world_view
-                .as_ref()
+                .published_verified_service_view()
                 .map(|view| (view.version().clone(), view.continuation().clone()));
             let source = server
-                .config
-                .world_service
-                .as_ref()
-                .and_then(|config| config.read_authority().ok())
+                .configured_service_reader()
                 .map(|reader| reader.cache_partition_key().to_owned());
             if source.is_some()
                 && source == session.last_world_service_snapshot_source
@@ -704,15 +691,7 @@ impl SessionPoll {
                             ));
                         }
                     };
-                    let Some(next) = prepared.verified_view.as_ref() else {
-                        if let Some(trace) = trace.as_mut() {
-                            trace.apply_result = TraceApplyResult::MissingView;
-                        }
-                        self.trace = trace;
-                        return Err(ViewerRuntimeLiveServerError::Init(
-                            "periodic service read lacks verified view".into(),
-                        ));
-                    };
+                    let next = &prepared.verified_view;
                     let baseline = completion.token.baseline.continuation();
                     let cursor = next.continuation();
                     if cursor.stream_id != baseline.stream_id

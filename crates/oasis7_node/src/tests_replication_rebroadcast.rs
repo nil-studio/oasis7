@@ -23,6 +23,7 @@ fn replicated_commit_head_network_rebroadcast_is_independent_from_local_commit_b
     let mut replication =
         ReplicationRuntime::new(config.replication.as_ref().expect("replication"), "node-a")
             .expect("replication runtime");
+    let action = NodeConsensusAction::from_payload(1, "player-a", vec![1]).unwrap();
     let replicated_decision = PosDecision {
         height: 3,
         slot: 3,
@@ -30,8 +31,8 @@ fn replicated_commit_head_network_rebroadcast_is_independent_from_local_commit_b
         proposer_id: "node-a".to_string(),
         status: PosConsensusStatus::Committed,
         block_hash: "replicated-block-3".to_string(),
-        action_root: empty_action_root(),
-        committed_actions: Vec::new(),
+        action_root: compute_consensus_action_root(std::slice::from_ref(&action)).unwrap(),
+        committed_actions: vec![action.clone()],
         approved_stake: 100,
         rejected_stake: 0,
         required_stake: 67,
@@ -61,14 +62,32 @@ fn replicated_commit_head_network_rebroadcast_is_independent_from_local_commit_b
     let handle = NodeReplicationNetworkHandle::new(network.clone());
     let endpoint = ConsensusNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
         .expect("consensus endpoint");
-    let local_decision = PosDecision {
-        block_hash: "replicated-block-3".to_string(),
-        ..replicated_decision.clone()
-    };
-
+    let mut local_decision = replicated_decision;
+    let batch = local_decision.committed_actions.as_ptr();
+    let child = local_decision.committed_actions[0].payload_cbor.as_ptr();
+    let error = engine
+        .with_local_commit_message("node-a", world_id, 5_000, &mut local_decision, |message| {
+            assert_eq!(message.actions.as_ptr(), batch);
+            assert_eq!(message.actions[0].payload_cbor.as_ptr(), child);
+            Err(NodeError::Gossip {
+                reason: "injected publish failure".into(),
+            })
+        })
+        .unwrap_err();
+    assert!(matches!(error, NodeError::Gossip { reason } if reason == "injected publish failure"));
+    assert_eq!(local_decision.committed_actions.as_ptr(), batch);
+    assert_eq!(
+        local_decision.committed_actions[0].payload_cbor.as_ptr(),
+        child
+    );
     engine
-        .broadcast_local_commit_network(&endpoint, "node-a", world_id, 5_000, &local_decision)
+        .broadcast_local_commit_network(&endpoint, "node-a", world_id, 5_000, &mut local_decision)
         .expect("broadcast local commit");
+    assert_eq!(local_decision.committed_actions.as_ptr(), batch);
+    assert_eq!(
+        local_decision.committed_actions[0].payload_cbor.as_ptr(),
+        child
+    );
     engine
         .broadcast_replicated_commit_head_network(
             &endpoint,
@@ -90,7 +109,12 @@ fn replicated_commit_head_network_rebroadcast_is_independent_from_local_commit_b
     let commits = payloads
         .iter()
         .filter_map(|payload| serde_json::from_slice::<GossipCommitMessage>(payload).ok())
-        .map(|commit| (commit.block_hash, commit.committed_at_ms))
+        .map(|commit| {
+            if commit.committed_at_ms == 5_000 {
+                assert_eq!(commit.actions, std::slice::from_ref(&action));
+            }
+            (commit.block_hash, commit.committed_at_ms)
+        })
         .collect::<Vec<_>>();
 
     assert_eq!(
@@ -294,13 +318,13 @@ fn replicated_commit_head_network_rebroadcast_rejects_same_height_conflict() {
     let handle = NodeReplicationNetworkHandle::new(network.clone());
     let endpoint = ConsensusNetworkEndpoint::new(&handle, world_id, false, &config.network_policy)
         .expect("consensus endpoint");
-    let local_decision = PosDecision {
+    let mut local_decision = PosDecision {
         block_hash: "local-conflict-block-3".to_string(),
         ..replicated_decision.clone()
     };
 
     engine
-        .broadcast_local_commit_network(&endpoint, "node-a", world_id, 5_200, &local_decision)
+        .broadcast_local_commit_network(&endpoint, "node-a", world_id, 5_200, &mut local_decision)
         .expect("broadcast local commit");
     let err = engine
         .broadcast_replicated_commit_head_network(
@@ -330,7 +354,11 @@ fn replicated_commit_head_network_rebroadcast_rejects_same_height_conflict() {
         .get(commit_topic.as_str())
         .cloned()
         .unwrap_or_default();
-    assert_eq!(payloads.len(), 1, "conflicting replicated head must not publish");
+    assert_eq!(
+        payloads.len(),
+        1,
+        "conflicting replicated head must not publish"
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -487,13 +515,13 @@ fn replicated_commit_head_gossip_rebroadcast_is_independent_from_local_commit_br
     let endpoint_a =
         GossipEndpoint::bind(&gossip_config(addr_a, vec![addr_b])).expect("endpoint a");
     let endpoint_b = GossipEndpoint::bind(&gossip_config(addr_b, Vec::new())).expect("endpoint b");
-    let local_decision = PosDecision {
+    let mut local_decision = PosDecision {
         block_hash: "replicated-gossip-block-3".to_string(),
         ..replicated_decision.clone()
     };
 
     engine
-        .broadcast_local_commit(&endpoint_a, "node-a", world_id, 5_100, &local_decision)
+        .broadcast_local_commit(&endpoint_a, "node-a", world_id, 5_100, &mut local_decision)
         .expect("broadcast local commit");
     engine
         .broadcast_replicated_commit_head_gossip(

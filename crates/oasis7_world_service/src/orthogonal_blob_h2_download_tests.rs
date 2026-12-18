@@ -249,14 +249,21 @@ fn sixteen_zero_window_downloads_return_header_slots_before_data() {
             assert_eq!(f.budget.used(), baseline + n * 512 * 1024);
             held.push((socket, client, task));
         }
-        let guards: Vec<_> = (0..8).map(|_| http.admit_native().unwrap()).collect();
-        assert!(matches!(http.admit_native(), Err(429)));
-        for (socket, client, task) in held {
-            drop((socket, client));
-            assert!(task.join().unwrap().is_err());
+        with_full_hpack(owner, || {
             assert_eq!(http.active_headers(), 8);
+            assert_eq!(f.budget.used(), baseline + 8 * 1024 * 1024);
+            assert!(f.budget.reserve_ordinary(1).is_err());
+            assert!(matches!(http.admit_native(), Err(429)));
+            for (socket, client, task) in held {
+                drop((socket, client));
+                assert!(task.join().unwrap().is_err());
+                assert_eq!(http.active_headers(), 8);
+            }
+            assert_eq!(f.budget.used(), baseline);
+        });
+        for peak in http.returned_header_peaks() {
+            assert!(peak <= 24 * 1024);
         }
-        drop(guards);
     });
     assert_eq!(http.active_headers(), 0);
     assert_eq!(f.budget.used(), baseline);

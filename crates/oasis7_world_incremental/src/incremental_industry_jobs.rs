@@ -137,8 +137,6 @@ mod closure;
 mod family;
 #[path = "incremental_industry_jobs_key_read.rs"]
 mod key_read;
-#[path = "incremental_industry_jobs_tree.rs"]
-mod tree;
 pub use family::{
     IndustryFamilyQualificationV1, IndustryFamilyReadContextV1, qualify_industry_family_v1,
 };

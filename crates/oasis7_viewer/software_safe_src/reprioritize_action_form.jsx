@@ -6,27 +6,39 @@ export function ReprioritizeActionForm(props) {
   const [open, setOpen] = createSignal(false);
   const [draft, setDraft] = createSignal("");
   const [localError, setLocalError] = createSignal("");
-  const [submitted, setSubmitted] = createSignal(false);
+  const [submission, setSubmission] = createSignal(null);
   let textarea;
   let errorNode;
   const feedback = () => {
     props.observeState();
     return core.snapshotSemanticFeedback(core.state.lastPromptFeedback);
   };
-  const inFlight = () => submitted() && ["registering", "signing", "sent"].includes(String(feedback()?.stage || ""));
+  const matchingFeedback = () => {
+    const pending = submission();
+    const current = feedback();
+    return pending && current?.id === pending.id && current.action === "prompt_apply"
+      && current.agentId === pending.agentId ? current : null;
+  };
+  const inFlight = () => ["queued", "registering", "authorizing", "signing", "sent"]
+    .includes(matchingFeedback()?.stage);
   const cancel = () => {
     setDraft("");
     setLocalError("");
-    setSubmitted(false);
+    setSubmission(null);
     setOpen(false);
   };
   createEffect(() => {
-    const current = feedback();
-    if (!submitted() || !current) return;
-    if (current.stage === "apply_ack") {
+    const current = matchingFeedback();
+    if (!current) return;
+    const pending = submission();
+    const receipt = current.response;
+    const enhancedApplied = current.stage === "applied" && current.ok === true
+      && pending.requestId != null && receipt?.request_id === pending.requestId
+      && pending.authorityEpoch != null && receipt?.authority_epoch === pending.authorityEpoch
+      && receipt.status === "applied" && receipt.operation === "apply" && receipt.preview === false;
+    if (enhancedApplied) {
       cancel();
-      core.sendGameplayAction({ protocol_action: "request_snapshot", action_id: "request_snapshot" });
-    } else if (current.stage === "error") {
+    } else if (["error", "stale", "rejected", "blocked"].includes(current.stage)) {
       setLocalError(current.reason || current.effect || props.tr(props.locale, "目标替换失败，请检查后重试。", "Goal replacement failed; review the error and retry."));
       queueMicrotask(() => errorNode?.focus());
     }
@@ -54,7 +66,14 @@ export function ReprioritizeActionForm(props) {
       queueMicrotask(() => errorNode?.focus());
       return;
     }
-    setSubmitted(true);
+    if (result?.feedback?.id != null) {
+      setSubmission({
+        id: result.feedback.id,
+        agentId,
+        requestId: result.feedback.requestId,
+        authorityEpoch: core.state.viewerProtocol?.authorityEpoch,
+      });
+    }
   };
   return <div class="toolbar" data-testid="viewer-reprioritize-action">
     <Show when={!open()} fallback={

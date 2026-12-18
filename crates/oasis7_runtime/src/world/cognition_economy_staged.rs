@@ -1,4 +1,4 @@
-//! Dormant root-staged cognition balance projection for #6143.
+//! Test-only root-staged cognition balance projection contract harness.
 //!
 //! Only a caller with a genuinely durable Stage 2 confirmation may install
 //! this delta. Existing shipping cognition mutations retain their original
@@ -13,20 +13,12 @@ use crate::WorldError;
 /// Prepare the original explicit bootstrap balance without cloning World.
 /// The authoritative typed economy validates the account and resource before
 /// the JSON projection is staged for a single confirmed root installation.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "pending original durable monetary owner cutover")
-)]
 pub(super) struct StagedCognitionResourceBalance<'a> {
     pub account_id: &'a str,
     pub resource: &'a str,
     pub available: u64,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the non-live staged balance component is awaiting its root cutover")
-)]
 pub(super) struct CognitionResourceBalanceDelta {
     projection: serde_json::Value,
 }

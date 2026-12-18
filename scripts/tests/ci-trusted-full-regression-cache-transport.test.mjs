@@ -300,15 +300,18 @@ test('save requires the original step phase, miss, success and measured reposito
     return 22;
   };
   const state = {phase:'post', success:true, cacheHit:false};
-  const admission = {allowed:true, key:trunk.actualKey, repositoryBudgetBytes:20_000_000_000, uploadBoundBytes:8_000_000};
+  const admission = {allowed:true, key:trunk.actualKey, repositoryBudgetBytes:30_000_000_000, uploadBoundBytes:8_000_000};
   assert.equal(await saveFullCache({saveCache}, 'trunk', trunk, state, admission), true);
   for (const change of [{phase:'before-full'}, {cacheHit:true}, {success:false}]) {
     assert.equal(await saveFullCache({saveCache}, 'trunk', trunk, {...state,...change}, admission), false);
   }
-  for (const change of [{allowed:false}, {key:'wrong'}, {uploadBoundBytes:0}, {repositoryBudgetBytes:1}]) {
+  for (const change of [{allowed:false}, {key:'wrong'}, {uploadBoundBytes:0}, {repositoryBudgetBytes:1}, {repositoryBudgetBytes:20_000_000_000, uploadBoundBytes:20_000_000_001}, {uploadBoundBytes:30_000_000_001}]) {
     assert.equal(await saveFullCache({saveCache}, 'trunk', trunk, state, {...admission,...change}), false);
   }
   assert.equal(saves,1);
+  assert.equal(await saveFullCache({saveCache}, 'trunk', trunk, state,
+    {...admission, repositoryBudgetBytes:20_000_000_000}), true);
+  assert.equal(saves,2);
 });
 
 test('bindgen and sentinel keep their original in-job save gates', async () => {
@@ -325,7 +328,7 @@ test('bindgen and sentinel keep their original in-job save gates', async () => {
   const sdk = {saveCache: async (paths,key) => { saves.push({paths,key}); return 5; }};
   const state = {phase:'before-full', success:true, cacheHit:false, prepareOutcome:'success'};
   const admission = metadata => ({
-    allowed:true, key:metadata.actualKey, repositoryBudgetBytes:20_000_000_000, uploadBoundBytes:1,
+    allowed:true, key:metadata.actualKey, repositoryBudgetBytes:30_000_000_000, uploadBoundBytes:1,
   });
   for (const change of [{phase:'post'}, {cacheHit:true}, {prepareOutcome:'failure'}]) {
     assert.equal(await saveFullCache(sdk, 'wasm-bindgen', bindgen, {...state,...change}, admission(bindgen)), false);

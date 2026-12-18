@@ -56,11 +56,11 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
     validate(record, partition);
   } catch (error) { db.close(); throw error; }
   let closed = false, busy = false;
-  async function operation(work) {
+  async function operation(work, beforeSend) {
     if (closed || busy) fail("session closed or busy");
     busy = true;
     const check = () => { if (closed) fail("session closed; originals retained"); };
-    const budget = createBrowserControlOperation(endpoint, timeout, { check }), bridge = new protocol.OrthogonalSession(partition);
+    const budget = createBrowserControlOperation(endpoint, timeout, { check, beforeSend }), bridge = new protocol.OrthogonalSession(partition);
     const wait = (start, cleanup) => budget.bounded(start, cleanup);
     const read = async () => {
       const value = validate(await wait(() => db.get(storageKey)), partition);
@@ -94,7 +94,7 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
         || decimal(value.cumulative_quota_spend) > decimal(info.quota)) fail("session authority mismatch");
       return info;
     };
-    try { return await work({ bridge, wait, read, update, signer, authority, active, metadata, call: budget.call, remaining: budget.remaining, lifecycle: { deadline: budget.deadline, check } }); }
+    try { return await work({ bridge, wait, read, update, signer, authority, active, metadata, call: budget.call, remaining: budget.remaining, lifecycle: { deadline: budget.deadline, check, beforeSend } }); }
     finally { bridge.free(); busy = false; }
   }
   async function finishPending(ctx, before) {
@@ -110,9 +110,15 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
     return ctx.update(before, stored => ({ ...stored, pending: null, lastTick: result.current_tick,
       current: pending.kind === "delegate" ? { key: pending.key, certificate: pending.certificate } : null }));
   }
-  async function recoverWith(ctx) {
+  async function recoverWith(ctx, existingOnly = false) {
     let before = await ctx.read();
-    before = await finishPending(ctx, before);
+    if (existingOnly) {
+      // Continue is narrower than SDK recovery. Never finish a pending
+      // registration/revocation, initialize an Outbox, or synthesize an action.
+      if (before.pending || !before.current || !before.outboxInitialized) fail("existing session required");
+      const existing = await ctx.wait(() => openBrowserOrthogonalOutbox(partition), p => p.close());
+      existing.close();
+    } else before = await finishPending(ctx, before);
     const payload = await ctx.authority(before);
     if (!before.current) {
       before = await ctx.update(before, stored => ({ ...stored, lastTick: payload.current_tick }));
@@ -123,10 +129,14 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
     const session = await ctx.signer(current.key);
     if (session.publicKeyHex !== ctx.metadata(current.certificate).sessionKey) fail("session key mismatch");
     before = await ctx.update(before, stored => ({ ...stored, lastTick: payload.current_tick }));
-    let createNew = false, outbox;
-    try { outbox = await ctx.wait(() => openBrowserOrthogonalOutbox(partition), p => p.close()); }
-    catch (error) { if (before.outboxInitialized) throw error; createNew = true; }
-    finally { outbox?.close(); }
+    let createNew = false;
+    if (!before.outboxInitialized) {
+      if (existingOnly) fail("existing outbox required");
+      try {
+        const outbox = await ctx.wait(() => openBrowserOrthogonalOutbox(partition), p => p.close());
+        outbox.close();
+      } catch { createNew = true; }
+    }
     const recovery = await ctx.wait(() => executeBrowserIntent({ endpoint, timeoutMs: ctx.remaining(), partitionJson: partition,
       certificate: current.certificate, createNew }, master, session, ctx.lifecycle));
     if (!before.outboxInitialized) before = await ctx.update(before, stored => ({ ...stored, outboxInitialized: true }));
@@ -160,6 +170,10 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
         const recovered = await recoverWith(ctx);
         return { registered: true, epoch: String(ctx.metadata(recovered.current.certificate).epoch), recovery: recovered.recovery };
       });
+    },
+    continueExisting(beforeSend) {
+      if (typeof beforeSend !== "function") fail("account guard required");
+      return operation(async ctx => (await recoverWith(ctx, true)).recovery, beforeSend);
     },
     recover() { return operation(async ctx => {
       const result = await recoverWith(ctx);

@@ -21,7 +21,7 @@ use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamError as WorkError, CanonicalCborWorkV1,
     CapabilityCanonicalWorkV1,
 };
-use std::cell::{RefCell, RefMut};
+use std::cell::RefCell;
 
 #[derive(Debug)]
 enum QualificationError {
@@ -72,9 +72,39 @@ impl CanonicalCborAllocator for Work<'_> {
     }
 }
 
-impl CapabilityCanonicalWorkV1 for Work<'_> {
+// The stream mirrors each step and emitted byte through charge_work and
+// additionally bills the allocator for key comparisons and index copies.
+// Keep its local limits separate so callbacks can debit the continuing meter.
+struct StreamLoan<'a, 'w> {
+    source: &'a Work<'w>,
+    limits: CanonicalCborWorkV1,
+}
+
+impl std::ops::Deref for StreamLoan<'_, '_> {
+    type Target = CanonicalCborWorkV1;
+    fn deref(&self) -> &Self::Target {
+        &self.limits
+    }
+}
+
+impl std::ops::DerefMut for StreamLoan<'_, '_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.limits
+    }
+}
+
+impl Drop for StreamLoan<'_, '_> {
+    fn drop(&mut self) {
+        // Never refund allocator-only charges or double-bill mirrored work.
+        let mut remaining = self.source.counters.borrow_mut();
+        remaining.visits_remaining = remaining.visits_remaining.min(self.limits.visits_remaining);
+        remaining.bytes_remaining = remaining.bytes_remaining.min(self.limits.bytes_remaining);
+    }
+}
+
+impl<'w> CapabilityCanonicalWorkV1 for Work<'w> {
     type Loan<'a>
-        = RefMut<'a, CanonicalCborWorkV1>
+        = StreamLoan<'a, 'w>
     where
         Self: 'a;
 
@@ -83,7 +113,17 @@ impl CapabilityCanonicalWorkV1 for Work<'_> {
     }
 
     fn loan_canonical_work(&self) -> Self::Loan<'_> {
-        RefMut::map(self.counters.borrow_mut(), |counter| &mut **counter)
+        let current = self.counters.borrow();
+        StreamLoan {
+            source: self,
+            limits: CanonicalCborWorkV1 {
+                visits_remaining: current.visits_remaining,
+                bytes_remaining: current.bytes_remaining,
+                max_depth: current.max_depth,
+                max_map_keys: current.max_map_keys,
+                max_key_bytes: current.max_key_bytes,
+            },
+        }
     }
 }
 
@@ -186,6 +226,14 @@ fn admit_policy(
     Ok((source.reserve(bytes)?, refusal))
 }
 
+#[path = "node_runtime_paid_original.rs"]
+mod paid_original;
+#[cfg(not(target_arch = "wasm32"))]
+pub use paid_original::signed_agent::{SignedAgentRefusal, verify_signed_agent_fields_v1};
+
+#[path = "node_runtime_cleanup_qualification.rs"]
+mod cleanup_qualification;
+
 // Dark #8337: keep the existing candidate separate from proof qualification.
 #[path = "node_runtime_paid_pending_owner.rs"]
 mod paid_pending_owner;
@@ -193,6 +241,23 @@ mod paid_pending_owner;
 use paid_pending_owner::PaidPendingOwnerV1;
 
 impl NodeRuntime {
+    /// Exercise the actual proof and policy checks without queue admission.
+    #[cfg(feature = "test-hooks")]
+    pub fn check_paid_main_token_for_test(
+        &self,
+        raw: &ReservedValue<Vec<u8>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<(), &'static str> {
+        self.qualify_paid_main_token_v1(raw, work, cancelled)
+            .map_err(|error| match error {
+                QualificationError::Decode(_) => "decode",
+                QualificationError::Work(_) => "work",
+                QualificationError::Proof(_) => "proof",
+                QualificationError::Policy(_) => "policy",
+            })
+    }
+
     /// The actual raw owner remains live during strict decoding and both
     /// verification phases. This private seam is a prerequisite to cutover,
     /// not a replacement for stateful profile admission or queue ownership.
@@ -218,81 +283,6 @@ impl NodeRuntime {
             )));
         };
         self.qualify_typed_main_token_v1(action, proof, work, cancelled)
-    }
-
-    /// Prepare a retained local wire record after strict proof qualification.
-    /// The original remains paid until the destination has its own reservation.
-    /// This is not queue acceptance: stateful admission and queue ownership
-    /// transfer must still be performed by the actual producer/consumer.
-    fn prepare_paid_main_token_original_v1(
-        &self,
-        action_id: u64,
-        raw: &ReservedValue<Vec<u8>>,
-        work: &mut CanonicalCborWorkV1,
-        cancelled: &mut dyn FnMut() -> bool,
-    ) -> Result<ReservedValue<crate::NodeConsensusAction>, QualificationError> {
-        let player = self.config.player_id.as_str();
-        if action_id == 0
-            || action_id == crate::REPLICATED_EXECUTION_INPUT_ACTION_ID
-            || player.trim().is_empty()
-            || player != player.trim()
-            || player == crate::REPLICATED_EXECUTION_INPUT_SUBMITTER
-        {
-            return Err(QualificationError::Work(WorkError::Invalid(
-                "local player action identity",
-            )));
-        }
-        self.qualify_paid_main_token_v1(raw, work, cancelled)?;
-        let source = Work {
-            memory: &self.memory_budget,
-            counters: RefCell::new(work),
-            cancelled: RefCell::new(cancelled),
-        };
-        let admit = || -> Result<ReservedValue<crate::NodeConsensusAction>, WorkError> {
-            // Charge the two linear byte traversals (copy and original hash)
-            // before invoking the existing fixed identity constructor.
-            for part in raw.as_slice().chunks(8192) {
-                charge(&source, add(part.len(), 1)?, mul(part.len(), 2)?)?;
-            }
-            charge(&source, add(player.len(), 1)?, mul(player.len(), 4)?)?;
-            let retained = add(
-                std::mem::size_of::<ReservedValue<crate::NodeConsensusAction>>(),
-                add(add(raw.len(), player.len())?, 64)?,
-            )?;
-            // The existing constructor consumes a String then builds its own
-            // trimmed String. Its fixed hash output is part of retained.
-            let _scratch = source.reserve(add(player.len(), 256)?)?;
-            let fee = source.reserve(retained)?;
-            let mut payload = Vec::new();
-            payload
-                .try_reserve_exact(raw.len())
-                .map_err(|_| WorkError::ResourceLimited("Node original payload allocation"))?;
-            if payload.capacity() != raw.len() {
-                return Err(WorkError::ResourceLimited("Node original payload capacity"));
-            }
-            payload.extend_from_slice(raw.as_slice());
-            let mut submitter = String::new();
-            submitter
-                .try_reserve_exact(player.len())
-                .map_err(|_| WorkError::ResourceLimited("Node original player allocation"))?;
-            if submitter.capacity() != player.len() {
-                return Err(WorkError::ResourceLimited("Node original player capacity"));
-            }
-            submitter.push_str(player);
-            let action = crate::NodeConsensusAction::from_payload(action_id, submitter, payload)
-                .map_err(|_| WorkError::Invalid("Node original identity"))?;
-            if action.payload_cbor.capacity() != raw.len()
-                || action.submitter_player_id.capacity() != player.len()
-                || action.payload_hash.capacity() != 64
-            {
-                return Err(WorkError::ResourceLimited(
-                    "Node original retained capacity",
-                ));
-            }
-            source.charge_work(0, 0)?;
-            Ok(fee.retain(action))
-        };
-        admit().map_err(QualificationError::Work)
     }
 
     fn qualify_typed_main_token_v1(
@@ -390,6 +380,53 @@ mod tests {
         let value = bytes.to_vec();
         assert_eq!(value.capacity(), bytes.len());
         fee.retain(value)
+    }
+
+    #[test]
+    fn direct_scheduler_decodes_but_cannot_qualify_as_main_token() {
+        use oasis7_client_api::{
+            action_seed::ActionSeedDecode, consensus_action_wire::NativeCatalogEnvelopeV1,
+            legacy_world_service::WorldServicePayloadV1, world_service::SubmitIntentRequest,
+        };
+        let mut request = SubmitIntentRequest::<WorldServicePayloadV1>::minimal_seed_fixture();
+        request.signed_payload =
+            WorldServicePayloadV1::Scheduler(ActionSeedDecode::minimal_seed_fixture());
+        let envelope = NativeCatalogEnvelopeV1 {
+            version: 1,
+            gameplay_submission_origin: None,
+            auth: None,
+            body: ConsensusActionPayloadBody::WorldServiceIntent { request },
+        };
+        let bytes = encode_canonical_cbor(&envelope).unwrap();
+        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(fixture().1, pool.clone());
+        let original = raw(&bytes, &pool);
+        let mut work = allowance();
+        assert!(matches!(
+            runtime.qualify_paid_main_token_v1(&original, &mut work, &mut || false),
+            Err(QualificationError::Work(WorkError::Invalid(
+                "Main Token runtime body required"
+            )))
+        ));
+        assert!(work.bytes_remaining < allowance().bytes_remaining);
+        assert_eq!(pool.used(), original.reserved_bytes());
+
+        // Exhaust the same decode one byte before the body classification.
+        let mut short = allowance();
+        short.bytes_remaining -= work.bytes_remaining + 1;
+        assert!(matches!(
+            runtime.qualify_paid_main_token_v1(&original, &mut short, &mut || false),
+            Err(QualificationError::Decode(DecodeError::Work))
+        ));
+        assert_eq!(pool.used(), original.reserved_bytes());
+        assert!(matches!(
+            runtime.qualify_paid_main_token_v1(&original, &mut allowance(), &mut || true),
+            Err(QualificationError::Decode(DecodeError::Cancelled))
+        ));
+        assert_eq!(pool.used(), original.reserved_bytes());
+        assert_eq!(original.as_slice(), bytes.as_slice());
+        drop(original);
+        assert_eq!(pool.used(), 0);
     }
 
     #[test]
@@ -788,17 +825,18 @@ mod tests {
         assert!(full > logical_limit);
         let first = queue.originals().next().unwrap().payload_cbor.as_ptr();
 
-        // Same-pool proposal copy can coexist with the full retained window.
-        let copy_bytes = crate::consensus_support::proposal_action_copy_layout_from_iter(
-            queue.originals().take(1),
-        )
-        .unwrap();
-        let copy_fee = pool.reserve(copy_bytes, MemoryClass::Ordinary).unwrap();
-        let copy = vec![queue.originals().next().unwrap().clone()];
-        assert_eq!(pool.used(), full + copy_bytes);
-        assert_ne!(copy[0].payload_cbor.as_ptr(), first);
-        drop(copy);
-        drop(copy_fee);
+        // Exercise the live V3 prefix counter and paid copier on the actual
+        // retained iterator, without staging a second uncharged action list.
+        let selected =
+            crate::node_bft_v3_runtime::assert_retained_window_selection(queue.originals(), &pool);
+        let proposal_fee = selected.reserved_bytes();
+        assert_eq!(pool.used(), full + proposal_fee);
+        drop(selected);
+        assert_eq!(
+            queue.originals().next().unwrap().payload_cbor.as_ptr(),
+            first
+        );
+        assert_eq!(pool.used(), full);
 
         let mut duplicate = Some(make(1));
         assert!(
@@ -837,7 +875,35 @@ mod tests {
         let original_fee = original.reserved_bytes();
         drop(original);
         assert_eq!(pool.used(), full - original_fee);
+
+        // Feed the actual paid V3 prefix to the retirement predicate. This
+        // simulates completion only and does not confer consensus authority.
+        let selected =
+            crate::node_bft_v3_runtime::assert_retained_window_selection(queue.originals(), &pool);
+        let survivor = queue.originals().nth(2).unwrap().payload_cbor.as_ptr();
+        let before = pool.used();
+        let mut short = allowance();
+        short.bytes_remaining = 0;
+        assert!(matches!(
+            queue.retire_completed(selected.as_slice(), &mut short, &mut || false),
+            Err(WorkError::ResourceLimited(_))
+        ));
+        assert_eq!(pool.used(), before);
+        assert_eq!(queue.len(), count - 1);
+        queue
+            .retire_completed(selected.as_slice(), &mut allowance(), &mut || false)
+            .unwrap();
+        assert_eq!(queue.len(), count - 3);
+        assert_eq!(queue.payload_bytes(), logical_limit - 3 * payload_len);
+        assert_eq!(
+            queue.originals().next().unwrap().payload_cbor.as_ptr(),
+            survivor
+        );
+        assert_eq!(pool.used(), before - 2 * original_fee);
         drop(queue);
+        assert_eq!(pool.used(), selected.reserved_bytes());
+        assert_eq!((selected[0].action_id, selected[1].action_id), (2, 3));
+        drop(selected);
         assert_eq!(pool.used(), 0);
     }
 
@@ -934,6 +1000,39 @@ mod tests {
     }
 
     #[test]
+    fn prepared_original_reserves_one_submitter_and_refunds_fixed_scratch() {
+        let (bytes, mut config) = fixture();
+        // Make final ownership exceed the transient proof-validation peak.
+        config.player_id = "p".repeat(1 << 20);
+        let retained = std::mem::size_of::<ReservedValue<crate::NodeConsensusAction>>()
+            + bytes.len()
+            + config.player_id.len()
+            + 64;
+        let pool = MemoryBudget::new(bytes.len() + retained + 256, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let input = raw(&bytes, &pool);
+        let blocker = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+        assert!(matches!(
+            runtime.prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false),
+            Err(QualificationError::Work(WorkError::ResourceLimited(
+                "Node Main Token memory"
+            )))
+        ));
+        assert_eq!(pool.used(), input.reserved_bytes() + 1);
+        drop(blocker);
+        let action = runtime
+            .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false)
+            .unwrap();
+        assert_eq!(action.reserved_bytes(), retained);
+        assert_eq!(action.submitter_player_id, runtime.config.player_id);
+        assert_eq!(pool.used(), input.reserved_bytes() + retained);
+        drop(action);
+        assert_eq!(pool.used(), input.reserved_bytes());
+        drop(input);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
     fn prepared_original_keeps_both_owners_and_existing_wire_identity() {
         let (bytes, config) = fixture();
         let expected =
@@ -1020,5 +1119,60 @@ mod tests {
             drop(result);
             assert_eq!(pool.used(), input.reserved_bytes());
         }
+    }
+
+    #[test]
+    fn local_main_token_pending_cancellation_refunds_the_prepared_copy() {
+        use super::paid_pending_owner::{LocalOriginal, LocalRefusal};
+        let (bytes, config) = fixture();
+        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let input = raw(&bytes, &pool);
+        let mut pending = PaidPendingOwnerV1::new(&pool, 1, 16 << 20).unwrap();
+        let baseline = pool.used();
+        let mut calls = 0;
+        drop(
+            runtime
+                .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || {
+                    calls += 1;
+                    false
+                })
+                .unwrap(),
+        );
+        let mut seen = 0;
+        let mut work = allowance();
+        assert!(matches!(
+            pending.admit_local_original(
+                &runtime,
+                LocalOriginal::MainToken,
+                7,
+                &input,
+                &mut work,
+                &mut || {
+                    seen += 1;
+                    seen > calls
+                }
+            ),
+            Err(LocalRefusal::Pending(WorkError::Cancelled))
+        ));
+        assert_eq!(pending.len(), 0);
+        assert_eq!(pool.used(), baseline);
+        assert!(
+            pending
+                .admit_local_original(
+                    &runtime,
+                    LocalOriginal::MainToken,
+                    7,
+                    &input,
+                    &mut work,
+                    &mut || false
+                )
+                .unwrap()
+        );
+        assert_eq!(
+            pending.pop().unwrap().payload_cbor.as_slice(),
+            input.as_slice()
+        );
+        assert_eq!(pool.used(), baseline);
     }
 }

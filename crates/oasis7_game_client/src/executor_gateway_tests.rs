@@ -236,10 +236,10 @@ fn fixture(endpoint: String) -> (Directory, IdentityClientConfig, PathBuf, GameT
         environment_id: "private".into(),
         audience: "https://identity.invalid".into(),
         state_directory: root.0.join("identity"),
+        connect_proxy: None,
         test_loopback: true,
     };
-    IdentityClient::initialize(&identity, PASSWORD).unwrap();
-    let store = IdentityStore::open(&identity.state_directory, PASSWORD).unwrap();
+    let store = IdentityStore::create(&identity.state_directory, PASSWORD).unwrap();
     let scope = blake3::hash(
         serde_json::to_string(&(
             &identity.endpoint,
@@ -260,12 +260,56 @@ fn fixture(endpoint: String) -> (Directory, IdentityClientConfig, PathBuf, GameT
             &json!({"account_id":"account","cookie":"__Host-oasis7_sid=synthetic"}),
         )
         .unwrap();
+    static EXECUTOR_TEMPLATE: std::sync::OnceLock<(Vec<u8>, Vec<u8>, String)> =
+        std::sync::OnceLock::new();
+    let (verifier, envelope, public) = EXECUTOR_TEMPLATE
+        .get_or_init(|| {
+            let mut seed_rnd = [0u8; 16];
+            getrandom::fill(&mut seed_rnd).unwrap();
+            let seed_dir = Directory(
+                std::env::temp_dir()
+                    .canonicalize()
+                    .unwrap()
+                    .join(format!("executor-gateway-seed-{}", hex::encode(seed_rnd))),
+            );
+            std::fs::create_dir(&seed_dir.0).unwrap();
+            let seed_vault = seed_dir.0.join("executor");
+            let executor = ExecutorControlStore::create(&seed_vault, PASSWORD).unwrap();
+            let public = hex::encode(
+                SigningKey::from_bytes(executor.executor_seed())
+                    .verifying_key()
+                    .to_bytes(),
+            );
+            let dir = oasis7_client_storage::private_storage::open_root(&seed_vault).unwrap();
+            let verifier =
+                oasis7_client_storage::private_storage::read_private(&dir, ".key-verifier-v1", 256)
+                    .unwrap();
+            let envelope = oasis7_client_storage::private_storage::read_private(
+                &dir,
+                "executor-control.encrypted-v1",
+                4096,
+            )
+            .unwrap();
+            (verifier, envelope, public)
+        })
+        .clone();
     let vault = root.0.join("executor");
-    let executor = ExecutorControlStore::create(&vault, PASSWORD).unwrap();
-    let public = hex::encode(
-        SigningKey::from_bytes(executor.executor_seed())
-            .verifying_key()
-            .to_bytes(),
+    let vault_dir = oasis7_client_storage::private_storage::open_root(&vault).unwrap();
+    assert!(
+        oasis7_client_storage::private_storage::publish_immutable(
+            &vault_dir,
+            ".key-verifier-v1",
+            &verifier,
+        )
+        .unwrap()
+    );
+    assert!(
+        oasis7_client_storage::private_storage::publish_immutable(
+            &vault_dir,
+            "executor-control.encrypted-v1",
+            &envelope,
+        )
+        .unwrap()
     );
     let fence = GameTaskFenceV1 {
         world_id: "world".into(),
@@ -376,7 +420,7 @@ fn native_client_uses_real_gateway_without_exposing_seed_and_rejects_wrong_domai
         let mut original = None;
         let mut nonces = std::collections::BTreeSet::new();
         let mut calls = 0;
-        for _ in 0..6 {
+        for _ in 0..4 {
             let (mut socket, _) = listener.accept().unwrap();
             let (path, body) = read_http(&mut socket);
             let reply = if path.ends_with("/session") {
@@ -797,7 +841,7 @@ fn review_native_submit_never_posts_after_slow_auth_expires_tool_deadline() {
             socket.set_nonblocking(false).unwrap();
             let (path, body) = read_http(&mut socket);
             let reply = if path.ends_with("/session") {
-                if auth.fetch_add(1, Ordering::SeqCst) == 1 {
+                if auth.fetch_add(1, Ordering::SeqCst) == 0 {
                     server_clock.advance(Duration::from_millis(800));
                 }
                 json!({"api_version":2,"ok":true,"account":{"account_id":"account"}})
@@ -855,12 +899,12 @@ fn review_native_submit_never_posts_after_slow_auth_expires_tool_deadline() {
     crate::fresh_submit_timing::take_output();
     let timing = crate::fresh_submit_timing::test_scope();
     crate::fresh_submit_timing::arm();
-    let result = client.submit_and_poll_until(&request, deadline);
+    let result = client.submit_new_and_poll_until(&request, deadline);
     stop.store(true, Ordering::SeqCst);
     server.join().unwrap();
     assert_eq!(
         sessions.load(Ordering::SeqCst),
-        2,
+        1,
         "fixture did not reach submit auth phase: {result:?}"
     );
     assert_eq!(
@@ -868,10 +912,10 @@ fn review_native_submit_never_posts_after_slow_auth_expires_tool_deadline() {
         0,
         "new Submit POST started after auth crossed the tool deadline"
     );
-    assert_eq!(lookups.load(Ordering::SeqCst), 1, "no late recovery lookup");
+    assert_eq!(lookups.load(Ordering::SeqCst), 0, "no late recovery lookup");
     assert_eq!(
         capabilities.load(Ordering::SeqCst),
-        1,
+        0,
         "no late capabilities request"
     );
     assert!(result.is_err());
@@ -1023,4 +1067,117 @@ fn trusted_first_gateway_send_posts_submit_before_any_recovery_lookup() {
             "submit_call_return"
         ]
     );
+}
+
+#[test]
+fn gateway_maps_429_to_cooldown_and_400_403_409_to_rejected() {
+    let http_err = |status, code: &str, retry_after| IdentityHttpError::HttpStatus {
+        status,
+        error_code: code.into(),
+        retry_after,
+        message: format!("{code}; retain original operation"),
+    };
+    assert!(matches!(
+        map_identity_gateway_error(http_err(429, "rate_limited", Some(Duration::from_secs(7)))),
+        Error::Cooldown { status: 429, retry_after } if retry_after == Duration::from_secs(7)
+    ));
+    assert!(matches!(
+        map_identity_gateway_error(http_err(429, "rate_limited", None)),
+        Error::Cooldown { status: 429, retry_after } if retry_after == Duration::from_secs(DEFAULT_COOLDOWN_SECS)
+    ));
+    for (status, code) in [
+        (400u16, "identity_outcome_unknown"),
+        (403, "authentication_failed"),
+        (409, "identity_conflict"),
+    ] {
+        assert!(matches!(
+            map_identity_gateway_error(http_err(status, code, None)),
+            Error::Rejected { status: s, message } if s == status && message == code
+        ));
+    }
+    assert!(matches!(
+        map_identity_gateway_error(http_err(502, "identity_outcome_unknown", None)),
+        Error::Transport(_)
+    ));
+    assert!(matches!(
+        map_identity_gateway_error(IdentityHttpError::Transport("timeout".into())),
+        Error::Transport(_)
+    ));
+
+    // End-to-end loopback check: 429 Retry-After -> Cooldown, 409 -> Rejected.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (_root, identity, vault, fence) =
+        fixture(format!("http://{}", listener.local_addr().unwrap()));
+    let context = ExecutorGatewayContext::open(
+        identity,
+        "login".into(),
+        vault,
+        PASSWORD,
+        fence,
+        service_key(),
+        65536,
+    )
+    .unwrap();
+    let describe = context
+        .sign_read(
+            DESCRIBE_PATH,
+            DescribeWorldRequest {
+                contract_version: 1,
+                expected_world: context.world(),
+                trust_config_ref: service_key(),
+            },
+        )
+        .unwrap();
+    let server = thread::spawn(move || {
+        let mut posts = 0usize;
+        for _ in 0..4 {
+            let (mut socket, _) = listener.accept().unwrap();
+            let (path, _body) = read_http(&mut socket);
+            let (status, extra, reply) = if path.ends_with("/session") {
+                (
+                    "200 OK",
+                    "",
+                    json!({"api_version":2,"ok":true,"account":{"account_id":"account"}}),
+                )
+            } else if path.ends_with("/capabilities") {
+                (
+                    "200 OK",
+                    "",
+                    json!({"api_version":2,"ok":true,"csrf_token":"c".repeat(64)}),
+                )
+            } else {
+                posts += 1;
+                if posts == 1 {
+                    (
+                        "429 Too Many Requests",
+                        "Retry-After: 5\r\n",
+                        json!({"api_version":2,"ok":false,"error_code":"rate_limited"}),
+                    )
+                } else {
+                    (
+                        "409 Conflict",
+                        "",
+                        json!({"api_version":2,"ok":false,"error_code":"idempotency_conflict"}),
+                    )
+                }
+            };
+            let bytes = serde_json::to_vec(&reply).unwrap();
+            write!(
+                socket,
+                "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            )
+            .unwrap();
+            socket.write_all(&bytes).unwrap();
+        }
+    });
+    assert!(matches!(
+        context.response_bytes(DESCRIBE_PATH, &describe, 65536).unwrap_err(),
+        Error::Cooldown { status: 429, retry_after } if retry_after == Duration::from_secs(5)
+    ));
+    assert!(matches!(
+        context.response_bytes(DESCRIBE_PATH, &describe, 65536).unwrap_err(),
+        Error::Rejected { status: 409, message } if message == "identity_conflict"
+    ));
+    server.join().unwrap();
 }

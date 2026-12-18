@@ -80,7 +80,7 @@ impl DistributedNetwork<WorldError> for BestEffortOnlyNetwork {
 }
 
 struct BlockingProviderDht {
-    entered: Mutex<mpsc::Sender<()>>,
+    entered: Mutex<mpsc::Sender<(String, String, String)>>,
     release: Mutex<mpsc::Receiver<()>>,
     fail_best_effort: bool,
 }
@@ -88,11 +88,15 @@ struct BlockingProviderDht {
 impl proto_dht::DistributedDht<WorldError> for BlockingProviderDht {
     fn publish_provider(
         &self,
-        _world_id: &str,
-        _content_hash: &str,
-        _provider_id: &str,
+        world_id: &str,
+        content_hash: &str,
+        provider_id: &str,
     ) -> Result<(), WorldError> {
-        let _ = self.entered.lock().expect("lock entered").send(());
+        let _ = self.entered.lock().expect("lock entered").send((
+            world_id.to_string(),
+            content_hash.to_string(),
+            provider_id.to_string(),
+        ));
         let _ = self
             .release
             .lock()
@@ -103,11 +107,15 @@ impl proto_dht::DistributedDht<WorldError> for BlockingProviderDht {
 
     fn publish_provider_best_effort(
         &self,
-        _world_id: &str,
-        _content_hash: &str,
-        _provider_id: &str,
+        world_id: &str,
+        content_hash: &str,
+        provider_id: &str,
     ) -> Result<(), WorldError> {
-        let _ = self.entered.lock().expect("lock entered").send(());
+        let _ = self.entered.lock().expect("lock entered").send((
+            world_id.to_string(),
+            content_hash.to_string(),
+            provider_id.to_string(),
+        ));
         if self.fail_best_effort {
             Err(WorldError::NetworkProtocolUnavailable {
                 protocol: "controlled provider publication failure".to_string(),
@@ -303,10 +311,18 @@ fn cacheable_fetch_commit_success_response_drops_payload_allocation() {
         lineage_envelope: None,
     };
 
-    let cached = cacheable_fetch_commit_success_response(&response).expect("cached response");
+    let original = response.message.as_ref().expect("original message");
+    let pointer = original.payload.as_ptr();
+    let cached =
+        cacheable_fetch_commit_success_response(original, response.lineage_envelope.as_ref());
+    let mut expected = response.clone();
+    expected.message.as_mut().unwrap().payload = Vec::new();
+    assert_eq!(cached, expected);
     let payload = &cached.message.expect("cached message").payload;
     assert!(payload.is_empty());
     assert_eq!(payload.capacity(), 0);
+    assert_eq!(original.payload.as_ptr(), pointer);
+    assert_eq!(original.payload, b"replicated-commit-payload");
 }
 
 #[test]
@@ -329,9 +345,17 @@ fn best_effort_provider_publish_does_not_block_on_slow_dht() {
 
     endpoint.publish_local_content_provider_best_effort("world-provider", "hash-1");
 
-    entered_rx
+    let published = entered_rx
         .recv_timeout(Duration::from_millis(250))
         .expect("best-effort provider publish should start promptly");
+    assert_eq!(
+        published,
+        (
+            "world-provider".to_string(),
+            "hash-1".to_string(),
+            "storage-provider".to_string(),
+        )
+    );
     drop(release_tx);
 }
 

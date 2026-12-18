@@ -28,7 +28,7 @@ description: 为 nil-studio/oasis7 构建、修改或刷新项目开发指挥看
 
 1. 读取[项目入口地图](references/project-map.md)，确认目标为 `nil-studio/oasis7`。本地从 Git 根目录和工作树识别仓库；远程固定本轮已解析的提交，记录版本与查询时间。
 2. 读取当前 `AGENTS.md`、开发流程和根 `README.md`，再用 `rg` 定位相关产品、专业域或测试条款，避免全仓全文加载。
-3. 先读[项目状态](../../doc/engineering/command-center/README.md)的核验范围和[架构索引](../../doc/engineering/command-center/architecture/README.md)，再从 `doc/core/prd.md` 的“当前阶段交付目标与全局 P0”核对近期目标，从产品入口核对长期方向；摘要不是权威，不用历史里程碑替代当前路线图。
+3. 先读[项目状态](../../doc/engineering/command-center/README.md)的核验时间窗（注意该页为带日期的历史派生快照，非实时 `main` 状态）和[架构索引](../../doc/engineering/command-center/architecture/README.md)，再从 `doc/core/prd.md` 的“当前阶段交付目标与全局 P0”核对近期目标，从产品入口核对长期方向；摘要不是权威，不用历史里程碑替代当前路线图。
 4. 按事项主责和显式后继关系核对规范；不能只按修改时间、审计轮次、文件名或模型记忆排序。遇到冲突说明来源及影响，不阻塞无关工作。
 5. 从 Git、PR、实际 CI 和评审核实工程交付（检查详情在 GitHub 核对）；按需关联 Issue/Project，不要求只有 PR 的工作补建 Issue。分页不完整、离线或权限不足时保留可用结果并说明范围。
 6. 将上传旧稿、历史 `.pm` 与当前规范区分。旧 `world-rule.md`、`agent_world_*` 命名通过当前导航找接收条款；不恢复退役任务账本。游戏世界实体与开发会话分别识别。

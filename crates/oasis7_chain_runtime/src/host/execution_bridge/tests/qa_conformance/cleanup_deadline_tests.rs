@@ -23,8 +23,10 @@ fn cleanup_deadline_process_probe() {
         let _deadline = CleanupDeadline::with_budget("cleanup_probe", Duration::from_millis(100));
         match mode.as_str() {
             "join" => {
-                let worker = thread::spawn(|| loop {
-                    thread::park();
+                let worker = thread::spawn(|| {
+                    loop {
+                        thread::park();
+                    }
                 });
                 worker.join().unwrap();
             }
@@ -138,8 +140,13 @@ fn blocked_stderr_cannot_prevent_cleanup_exit() {
 
 #[test]
 fn completed_cleanup_cancels_and_joins_its_watchdog() {
-    let deadline = CleanupDeadline::with_budget("completed_probe", Duration::from_secs(1));
+    let started = std::time::Instant::now();
+    let deadline = CleanupDeadline::with_budget("completed_probe", Duration::from_millis(100));
     deadline.complete();
     // A forgotten cancellation would terminate this process after its deadline.
-    thread::sleep(Duration::from_millis(1100));
+    thread::sleep(Duration::from_millis(180));
+    assert!(
+        started.elapsed() >= Duration::from_millis(150),
+        "process must remain alive past the cancelled 100ms cleanup budget"
+    );
 }

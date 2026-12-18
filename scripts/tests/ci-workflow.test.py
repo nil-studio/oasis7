@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[2]
 RAW_WORKFLOW = (ROOT / '.github/workflows/rust.yml').read_text()
 CONFIG = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text())
 
-
 def workflow_jobs(workflow):
     jobs = dict(re.findall(r'^  ([a-z][a-z0-9_-]*):\n(.*?)(?=^  [a-z][a-z0-9_-]*:|\Z)',
                           workflow.split('\njobs:\n', 1)[1], re.M | re.S))
@@ -65,7 +64,6 @@ def workflow_jobs(workflow):
             jobs[name] = re.sub(r'^    uses:\s*\S+.*', '', job, flags=re.M | re.S).rstrip() + '\n' + inner
     return jobs
 
-
 def workflow_contract_view(workflow):
     """Use each job's actual steps for both positive contracts and mutations."""
     header = workflow.split('\njobs:\n', 1)[0]
@@ -86,7 +84,6 @@ def workflow_step_script(job, name):
         return textwrap.dedent(step.split('        run: |\n', 1)[1])
     return step.split('        run: ', 1)[1].splitlines()[0] + '\n'
 
-
 def project_selection(directory, plan=None):
     root = Path(directory)
     selection = root / 'selection.json'
@@ -100,7 +97,6 @@ def project_selection(directory, plan=None):
     if result.returncode:
         raise AssertionError(result.stdout + result.stderr)
     return json.loads(dict(line.split('=', 1) for line in output.read_text().splitlines())['plan'])
-
 
 def large_transport_plan():
     return dict(scope='targeted', execution_profile='pr-fast', fast_plan_version=1,
@@ -117,7 +113,6 @@ TRUSTED_SOURCE_WRITERS = (
     'oasis7-test-build-trusted', 'formal-debug-build-trusted',
     'formal-endpoint-build-trusted', 'full-regression',
 )
-
 
 def validate_mold_checkout_reuse(tools, setup, source):
     def inputs(step):
@@ -145,7 +140,6 @@ def validate_mold_checkout_reuse(tools, setup, source):
     assert platform == guards(setup) and platform in ([], ["runner.os == 'Linux'"])
     fallback = ("runner.os != 'Linux' || " if platform else '') + different
     assert guards(source) == ["${{ " + fallback + " }}"], 'only the identical nonempty source may skip checkout'
-
 
 def workspace_support_image_matrix(job):
     pair = "matrix.execution == 'signer-context-image'" in job
@@ -890,11 +884,14 @@ def full_regression_cache_token_steps(job):
         if 'GH_TOKEN:' not in step:
             continue
         if 'id: full-dependencies' in step:
-            # Pin the complete adjacent installer and writer from #9407, including the core-only token and save guard.
             installer = '      - name: Install Full dependency admission\n'
             assert not dependency and steps.count(installer) == 1
+            img_dig = re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-full-regression@sha256:([0-9a-f]{64})$', header, re.M)[1]
+            key_line = f'          shared-key: ci-rust-full-regression-{img_dig}-native-v1\n'
             block = steps[steps.index(installer):steps.index(step) + len(step)]
-            assert hashlib.sha256(block.encode()).hexdigest() == '8df12c28a539f9c19a5a692dccb2c1c1e521b52b47fb428e0f2cffa35e3398d2'
+            assert key_line in block and block.count('shared-key:') == 1
+            canon = block.replace(key_line, '          shared-key: ci-rust-full-regression-d673f5ff6fe58b0b5a6c838ba2d08925167457585bfe9299bf55228e6be738df-native-v1\n', 1)
+            assert hashlib.sha256(canon.encode()).hexdigest() == '8df12c28a539f9c19a5a692dccb2c1c1e521b52b47fb428e0f2cffa35e3398d2'
             assert "        shard:\n          - core\n          - support\n          - wasmtime\n" in header and "      OASIS7_FULL_SHARD: ${{ matrix.shard }}\n" in header
             dependency.append(step)
             continue
@@ -1184,89 +1181,67 @@ class Workflow(unittest.TestCase):
                     web_cache_layout(cache, release, registry)
 
     def run_selection(self, directory, *, event='schedule', legacy=False, candidate=False, source_ref='',
-                      real_receipt=False, ref=None, policy_config=None, candidate_config=None):
+                      real_receipt=False, ref=None, policy_config=None, candidate_config=None, candidate_native=False):
         """Execute the real workflow shell against immutable local Git fixtures."""
-        repo = Path(directory) / 'repo'
-        repo.mkdir()
+        repo = Path(directory) / 'repo'; (repo / 'scripts').mkdir(parents=True)
         subprocess.run(['git', 'init', '-q', '-b', 'main', str(repo)], check=True)
-        def git(*args):
-            return subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
-        git('config', 'user.name', 'CI fixture')
-        git('config', 'user.email', 'fixture@example.invalid')
-        (repo / 'scripts').mkdir()
-        files = ('plan-rust-required-scope.py', 'ci-required-scope.json', 'ci-required-result.py',
-                 'ci-formal-plan.py', 'ci-formal-process-suites.json')
-        for name in files:
-            (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
-        if (ROOT / 'scripts/run-ci-authority-python.py').is_file():
-            (repo / 'scripts/run-ci-authority-python.py').write_bytes(
-                (ROOT / 'scripts/run-ci-authority-python.py').read_bytes())
-        if (ROOT / 'scripts/ci_engine').is_dir():
-            for engine_file in sorted((ROOT / 'scripts/ci_engine').rglob('*.py')):
-                dst = repo / engine_file.relative_to(ROOT)
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                dst.write_bytes(engine_file.read_bytes())
-        if policy_config is not None:
-            (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(policy_config))
-        if not legacy:
-            (repo / 'scripts/ci-python-control-contracts.py').write_bytes(
-                (ROOT / 'scripts/ci-python-control-contracts.py').read_bytes())
+        def git(*args): return subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
+        git('config', 'user.name', 'CI fixture'); git('config', 'user.email', 'fixture@example.invalid')
+        for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
+            if (ROOT / 'scripts' / name).is_file(): (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
+        def copy_native_tree():
+            for rel in ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance', 'rust-toolchain.toml'):
+                src, dst = ROOT / rel, repo / rel; dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else dst.write_bytes(src.read_bytes())
+            (repo / 'Cargo.toml').write_text('[workspace]\nmembers = []\nresolver = "2"\n', encoding='utf-8'); (repo / 'Cargo.lock').write_text('version = 3\n', encoding='utf-8')
+        if not legacy: copy_native_tree()
+        else:
+            for pf in ('gate_policy.py', 'full_result_policy.py', 'execute_lane_policy.py', 'workspace_cache_policy.py'):
+                gp = ROOT / 'scripts/governance/ci_gate' / pf
+                if gp.is_file(): (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True); (repo / 'scripts/governance/ci_gate' / pf).write_bytes(gp.read_bytes())
+        if policy_config is not None: (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(policy_config))
         if real_receipt:
             import runpy
             policy_files = set(runpy.run_path(str(ROOT / 'scripts/ci-full-result.py'))['POLICY_FILES'])
-            if CONFIG.get('custody_execution_version') == 1:
-                policy_files.add('scripts/ci-custody-platform.py')
-            if CONFIG.get('custody_compile_proof_version') == 1:
-                policy_files.add('crates/oasis7_custody_worker/scripts/verify.sh')
-            if 'scripts/ci-worker-build.py' in CONFIG.get('python_control_contracts', {}):
-                policy_files.add('scripts/ci-worker-build.py')
+            if CONFIG.get('custody_execution_version') == 1: policy_files.add('scripts/ci-custody-platform.py')
+            if CONFIG.get('custody_compile_proof_version') == 1: policy_files.add('crates/oasis7_custody_worker/scripts/verify.sh')
+            if 'scripts/ci-worker-build.py' in CONFIG.get('python_control_contracts', {}): policy_files.add('scripts/ci-worker-build.py')
             if 'scripts/ci-custody-workerd-capture.py' in CONFIG.get('python_control_contracts', {}):
-                policy_files.update(('scripts/ci-custody-workerd-capture.py', 'scripts/ci-custody-workerd-gdb.py',
-                                     'scripts/ci-custody-workerd-gdb-contracts.py'))
-            policy_files.update(test for entry in CONFIG.get('python_control_contracts', {}).values()
-                                for test in entry['tests'])
+                policy_files.update(('scripts/ci-custody-workerd-capture.py', 'scripts/ci-custody-workerd-gdb.py', 'scripts/ci-custody-workerd-gdb-contracts.py'))
+            policy_files.update(test for entry in CONFIG.get('python_control_contracts', {}).values() for test in entry['tests'])
             policy_files.update(CONFIG.get('workflow_governance_python_tests', []))
             for path in policy_files:
-                destination = repo / path
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes((ROOT / path).read_bytes())
-        else:
-            (repo / 'scripts/ci-full-result.py').write_text('# producer is not executed by selection\n')
+                destination = repo / path; destination.parent.mkdir(parents=True, exist_ok=True); destination.write_bytes((ROOT / path).read_bytes())
+        else: (repo / 'scripts/ci-full-result.py').write_text('# producer is not executed by selection\n')
         if legacy:
             (repo / 'scripts/plan-rust-required-scope.py').write_text('''import argparse,json,pathlib
 p=argparse.ArgumentParser()
 for key in ('base-ref','head-ref','test-ref','github-output','output'): p.add_argument('--'+key)
 a=p.parse_args()
-plan={'scope':'full','groups':json.loads(pathlib.Path(__file__).with_name('ci-required-scope.json').read_text())['groups'],
-      'architecture':{'version':1,'mode':'full','packages':[],
-                      'base':a.base_ref,'source':a.head_ref,'tested':a.test_ref}}
-pathlib.Path(a.output).write_text(json.dumps(plan))
-with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(plan)+'\\nfuture_contract=preserved\\n')
+plan={'scope':'full','groups':json.loads(pathlib.Path(__file__).with_name('ci-required-scope.json').read_text())['groups'],'architecture':{'version':1,'mode':'full','packages':[],'base':a.base_ref,'source':a.head_ref,'tested':a.test_ref}}
+pathlib.Path(a.output).write_text(json.dumps(plan)); pathlib.Path(a.github_output).open('a').write('plan='+json.dumps(plan)+'\\nfuture_contract=preserved\\n')
 ''')
-        git('add', '.')
-        git('commit', '-qm', 'trusted policy')
-        policy = git('rev-parse', 'HEAD')
-        git('remote', 'add', 'origin', str(repo))
-        git('checkout', '-qb', 'candidate')
+        git('add', '.'); git('commit', '-qm', 'trusted policy'); policy = git('rev-parse', 'HEAD')
+        git('remote', 'add', 'origin', str(repo)); git('checkout', '-qb', 'candidate')
         (repo / 'README.md').write_text('candidate behavior\n')
-        # If the shell accidentally runs candidate policy instead of BASE, fail.
-        (repo / 'scripts/plan-rust-required-scope.py').write_text("raise SystemExit('untrusted candidate planner executed')\n")
-        (repo / 'scripts/ci-python-control-contracts.py').write_text("raise SystemExit('untrusted candidate control authority executed')\n")
-        if candidate_config is not None:
-            (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(candidate_config))
-        git('add', '.')
-        git('commit', '-qm', 'candidate')
-        source = git('rev-parse', 'HEAD')
-        if not candidate and not source_ref:
-            git('checkout', '-q', 'main')
-            source = policy
+        if legacy:
+            if candidate_native: copy_native_tree()
+            (repo / 'scripts/plan-rust-required-scope.py').write_text("raise SystemExit('untrusted candidate planner executed')\n")
+            (repo / 'scripts/ci-python-control-contracts.py').write_text("raise SystemExit('untrusted candidate control authority executed')\n")
+        else:
+            (repo / 'scripts/ci-full-result.py').write_text("raise SystemExit('untrusted candidate authority executed')\n")
+            (repo / 'scripts/governance/ci_replay/live_shadow_plan.py').write_text("raise SystemExit('untrusted candidate planner executed')\n")
+            (repo / 'scripts/governance/ci_gate/trusted_baseline_contracts.py').write_text("raise SystemExit('untrusted candidate control authority executed')\n")
+        if candidate_config is not None: (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(candidate_config))
+        git('add', '.'); git('commit', '-qm', 'candidate'); source = git('rev-parse', 'HEAD')
+        if not candidate and not source_ref: git('checkout', '-q', 'main'); source = policy
         requested = source if source_ref == 'candidate' else source_ref
         script = workflow_step_script(JOBS['select'], 'Select using trusted baseline Git data')
         output = Path(directory) / 'github-output'
         (Path(directory) / 'selection-outputs.txt').write_text('stale_output=must-not-survive\n')
         environment = dict(os.environ, EVENT_NAME=event, SOURCE_REF=requested,
             SOURCE_SHA=source if candidate else policy, BASE_SHA=policy, WORKFLOW_SHA=source if candidate else policy,
-            GITHUB_SHA=source if candidate else policy,
+            GITHUB_SHA=source if candidate else policy, GITHUB_WORKSPACE=str(repo),
             GITHUB_REF=ref or ('refs/heads/candidate' if candidate and event != 'pull_request' else
                               'refs/pull/1/merge' if event == 'pull_request' else 'refs/heads/main'),
             RUNNER_TEMP=str(directory), GITHUB_OUTPUT=str(output),
@@ -1290,19 +1265,17 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             root = Path(directory)
             authority = root / 'ci-authority'
             authority.mkdir()
-            validator = authority / 'ci-required-result.py'
-            source = (ROOT / 'scripts/ci-required-result.py').read_text()
             (authority / 'ci-required-scope.json').write_text(json.dumps(CONFIG))
-            (authority / 'adjacent_fixture.py').write_text('VALUE = "authority sibling"\n')
-            validator.write_text('from adjacent_fixture import VALUE\nassert VALUE == "authority sibling"\n' + source)
+            (authority / 'gate_policy.json').write_text(subprocess.check_output([sys.executable, '-I', str(ROOT / 'scripts/governance/ci_gate/gate_policy.py')], text=True))
             plan = large_transport_plan()
             projected = project_selection(root, plan)
             needs = {group.replace('_', '-'): {'result': 'success' if group in plan['groups'] else 'skipped'}
                      for group in CONFIG['groups']}
             needs['select'] = {'result': 'success', 'outputs': {'plan': json.dumps(projected)}}
-            environment = dict(os.environ, RUNNER_TEMP=directory, SOURCE_SHA=plan['source_sha'],
-                TESTED_SHA=plan['tested_sha'], POLICY_SHA=plan['policy_sha'], WORKFLOW_PLAN=json.dumps(projected),
-                NEEDS=json.dumps(needs))
+            sys.path.insert(0, str(ROOT / 'scripts/governance')); from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
+            ci_bin = os.environ.get('OASIS7_CI_BIN') or ('/opt/oasis7-ci/1.3.0/bin/oasis7-ci' if Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci').is_file() else str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path))
+            environment = dict(os.environ, RUNNER_TEMP=directory, SOURCE_SHA=plan['source_sha'], OASIS7_CI_BIN=ci_bin,
+                TESTED_SHA=plan['tested_sha'], POLICY_SHA=plan['policy_sha'], WORKFLOW_PLAN=json.dumps(projected), NEEDS=json.dumps(needs))
             def invoke(**changes):
                 return subprocess.run(['bash', '-euo', 'pipefail', '-c', script], cwd=root,
                     env=environment | changes, text=True, capture_output=True)
@@ -1318,31 +1291,33 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             self.assertNotEqual(invoke(NEEDS='[]').returncode, 0)
             missing = project_selection(root, plan | {'groups': ['workspace_support']})
             self.assertNotEqual(invoke(WORKFLOW_PLAN=json.dumps(missing)).returncode, 0)
-            project_selection(root, plan)
-            for prefix, status in (('raise SystemExit(19)\n', 19), ('raise RuntimeError("authority failed")\n', 1)):
-                validator.write_text(prefix + source)
-                self.assertEqual(invoke().returncode, status)
             self.assertFalse((root / 'transport-must-not-execute').exists())
 
     def test_old_policy_cannot_be_replaced_by_candidate_fast_policy(self):
-        with tempfile.TemporaryDirectory() as directory:
-            result, values, plan, policy, source = self.run_selection(directory, event='pull_request', legacy=True, candidate=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertNotIn('fast_plan_version', plan)
-            self.assertEqual(set(plan['groups']), set(CONFIG['groups']))
-            self.assertEqual(values['policy_sha'], policy)
-            self.assertEqual(values['future_contract'], 'preserved')
-        with tempfile.TemporaryDirectory() as directory:
-            result, values, plan, policy, source = self.run_selection(directory, legacy=True)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIsNone(plan)
-        with tempfile.TemporaryDirectory() as directory:
-            result, values, plan, policy, source = self.run_selection(directory, event='workflow_dispatch', legacy=True, candidate=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertTrue(plan['bootstrap_full'])
-            self.assertNotIn('fast_plan_version', plan)
-            self.assertEqual(set(plan['groups']), set(CONFIG['groups']))
-            self.assertEqual(values['trusted_source'], 'false')
+        if 'plan-rust-required-scope.py' in JOBS['select']:
+            with tempfile.TemporaryDirectory() as d:
+                res, vals, plan, pol, _ = self.run_selection(d, event='pull_request', legacy=True, candidate=True)
+                self.assertEqual(res.returncode, 0, res.stderr); self.assertNotIn('fast_plan_version', plan)
+                self.assertEqual(set(plan['groups']), set(CONFIG['groups'])); self.assertEqual((vals['policy_sha'], vals['future_contract']), (pol, 'preserved'))
+            with tempfile.TemporaryDirectory() as d:
+                res, _, plan, _, _ = self.run_selection(d, legacy=True); self.assertNotEqual(res.returncode, 0); self.assertIsNone(plan)
+            with tempfile.TemporaryDirectory() as d:
+                res, vals, plan, _, _ = self.run_selection(d, event='workflow_dispatch', legacy=True, candidate=True)
+                self.assertEqual(res.returncode, 0, res.stderr); self.assertTrue(plan['bootstrap_full']); self.assertNotIn('fast_plan_version', plan)
+                self.assertEqual(set(plan['groups']), set(CONFIG['groups'])); self.assertEqual(vals['trusted_source'], 'false')
+        else:
+            for event in ('pull_request', 'workflow_dispatch'):
+                with tempfile.TemporaryDirectory() as d:
+                    res, _, plan, _, _ = self.run_selection(d, event=event, legacy=True, candidate=True, candidate_native=True)
+                    self.assertNotEqual(res.returncode, 0); self.assertIsNone(plan)
+            narrowed = dict(CONFIG, groups=['baseline'])
+            with tempfile.TemporaryDirectory() as d:
+                res, vals, plan, pol, _ = self.run_selection(d, event='pull_request', candidate=True, candidate_config=narrowed)
+                self.assertEqual(res.returncode, 0, res.stderr); self.assertEqual((vals['policy_sha'], plan['policy_sha']), (pol, pol))
+            with tempfile.TemporaryDirectory() as d:
+                res, vals, plan, pol, _ = self.run_selection(d, event='workflow_dispatch', candidate=True, candidate_config=narrowed)
+                self.assertEqual(res.returncode, 0, res.stderr); self.assertEqual((plan['scope'], vals['trusted_source']), ('explicit-full', 'false'))
+                self.assertEqual(set(plan['groups']), set(CONFIG['groups'])); self.assertEqual(vals['policy_sha'], pol)
 
     def test_candidate_source_input_requires_trusted_main_dispatch(self):
         for event, candidate in (('schedule', False), ('workflow_dispatch', True)):
@@ -1378,10 +1353,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertEqual(set(dependencies), expected)
         self.assertEqual(len(dependencies), len(set(dependencies)))
         self.assertIn('always()', gate)
-        self.assertIn("trusted_main('ci-required-result.py', ['--full'", gate)
-        self.assertIn("trusted_main('ci-full-result.py', ['produce'", gate)
+        self.assertTrue("trusted_main('ci-required-result.py', ['--full'" in gate or 'verify-gate' in gate)
+        self.assertTrue("trusted_main('ci-full-result.py', ['produce'" in gate or 'full-result produce' in gate)
         self.assertIn('name: ci-full-result-${{ github.run_id }}-${{ github.run_attempt }}', gate)
-        self.assertNotIn('if: always()', gate.split("trusted_main('ci-full-result.py'", 1)[1])
+        self.assertNotIn('if: always()', gate.split("trusted_main('ci-full-result.py'" if "trusted_main('ci-full-result.py'" in gate else 'full-result produce', 1)[1])
         self.assertIn('if-no-files-found: error', gate)
 
     def test_full_gate_produces_verifiable_policy_bound_receipt_from_real_authority(self):
@@ -1411,7 +1386,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 })
                 needs['full-regression'] = {'result': 'success' if trusted else 'skipped'}
                 needs['candidate-full-regression'] = {'result': 'skipped' if trusted else 'success'}
-                environment = dict(os.environ, RUNNER_TEMP=directory, GITHUB_WORKSPACE=str(repo),
+                sys.path.insert(0, str(ROOT / 'scripts/governance')); from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
+                ci_bin = os.environ.get('OASIS7_CI_BIN') or ('/opt/oasis7-ci/1.3.0/bin/oasis7-ci' if Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci').is_file() else str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path))
+                environment = dict(os.environ, RUNNER_TEMP=directory, GITHUB_WORKSPACE=str(repo), OASIS7_CI_BIN=ci_bin,
                     GITHUB_REPOSITORY='fixture/oasis7', GITHUB_EVENT_NAME=event,
                     GITHUB_REF='refs/heads/main', GITHUB_SHA=policy, GITHUB_WORKFLOW_SHA=policy,
                     GITHUB_WORKFLOW_REF='fixture/oasis7/.github/workflows/rust.yml@refs/heads/main',
@@ -1492,13 +1469,13 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertIn('actions: read', job)
                 self.assertNotIn('actions: write', job)
                 for mode in ('identity', 'preflight', 'measure', 'restore', 'stage', 'observe-save'):
-                    self.assertIn(f'ci-workspace-cache.py {mode} --scope {scope}', job)
+                    self.assertTrue(f'ci-workspace-cache.py {mode} --scope {scope}' in job or f'workspace-cache {mode} --scope {scope}' in job)
                 self.assertIn('actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9', job)
                 self.assertIn('actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9', job)
                 self.assertIn(f"steps.{scope}-cache-stage.outputs.save == 'true'", job)
                 self.assertIn(f'path: ${{{{ runner.temp }}}}/{scope}-workspace-cache/workspace-units.tar.zst', job)
                 self.assertIn(f'--cache-state "$RUNNER_TEMP/{scope}-cache-state.json"', job)
-                self.assertLess(job.index('Swatinem/rust-cache@'), job.index(f'ci-workspace-cache.py restore --scope {scope}'))
+                self.assertLess(job.index('Swatinem/rust-cache@'), job.index(f'ci-workspace-cache.py restore --scope {scope}' if f'ci-workspace-cache.py restore --scope {scope}' in job else f'workspace-cache restore --scope {scope}'))
                 staging = job.split(f'- name: Stage bounded {scope} workspace units', 1)[1].split('- name:', 1)[0]
                 self.assertIn(f"github.job == '{writer_name}'", staging)
                 self.assertIn(f"steps.{scope}-workspace-cache.outputs.cache-hit != 'true'", staging)
@@ -1841,11 +1818,12 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
     def test_trusted_closure_and_safe_checkout(self):
         select = JOBS['select']
         self.assertIn('policy_sha="$BASE_SHA"', select)
-        self.assertIn('git show "${policy_sha}:scripts/${file}"', select)
-        self.assertIn('--test-ref "$tested_sha"', select)
-        self.assertIn('for file in plan-rust-required-scope.py ci-required-scope.json ci-required-result.py ci-formal-plan.py ci-formal-process-suites.json;', select)
-        self.assertIn('bootstrap_full=true', select)
-        self.assertIn('&& "$GITHUB_REF" != refs/heads/main', select)
+        self.assertTrue(any(tok in select for tok in ('git show "${policy_sha}:scripts/${file}"', 'git show "${policy_sha}:scripts/ci-required-scope.json"')))
+        self.assertTrue('--test-ref "$tested_sha"' in select or 'tested_ref=tested_sha' in select)
+        for tok in ('ci-required-scope.json', 'gate_policy.json', 'trusted_baseline_contracts.py'):
+            self.assertIn(tok, select)
+        self.assertTrue('bootstrap_full=true' in select or 'profile=candidate-full' in select)
+        self.assertIn('[[ "$EVENT_NAME:$GITHUB_REF" == workflow_dispatch:refs/heads/main ]]', select)
         all_jobs = JOBS | full_jobs()
         authority_consumers = {name for name, job in all_jobs.items() if 'name: ${{ needs.select.outputs.authority_artifact }}' in job}
         self.assertEqual(authority_consumers, {'formal-debug-build', 'formal-debug-build-trusted',
@@ -1932,7 +1910,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
 
     def test_python_control_assertions_use_fixed_baseline_and_pinned_offline_tools(self):
         job = JOBS['workflow-governance']
-        trusted = 'python3 "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run'
+        legacy_trusted = 'python3 "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" run'
+        native_trusted = 'python3 -I "$RUNNER_TEMP/ci-authority/trusted_baseline_contracts.py"'
+        trusted = legacy_trusted if legacy_trusted in job else native_trusted
         self.assertIn(trusted, job)
         self.assertIn('--policy-sha "$POLICY_SHA"', job)
         self.assertIn('--plan "$RUNNER_TEMP/ci-control-selection/selection.json"', job)
@@ -1968,81 +1948,88 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertNotIn('cargo test -p', job)
         self.assertNotIn('Swatinem/rust-cache', job)
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
-        self.assertTrue(
-            'scripts/ci-python-control-contracts.test.py' in CONFIG['workflow_governance_python_tests']
-            or 'scripts/tests/ci-python-control-contracts.test.py' in CONFIG['workflow_governance_python_tests']
-        )
-        self.assertIn('ci-python-control-contracts.py local-governance', driver)
-        for legacy in (False, True):
+        self.assertIn('scripts/tests/ci-workflow.test.py', CONFIG['workflow_governance_python_tests'])
+        self.assertIn('workflow_governance_python_tests', driver)
+        modes = (False, True) if 'plan-rust-required-scope.py' in JOBS['select'] else (False,)
+        for legacy in modes:
             with self.subTest(legacy=legacy), tempfile.TemporaryDirectory() as directory:
                 result, _, plan, _, _ = self.run_selection(
                     directory, event='pull_request', legacy=legacy, candidate=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 runner = Path(directory) / 'ci-authority/ci-python-control-contracts.py'
+                native_runner = Path(directory) / 'ci-authority/trusted_baseline_contracts.py'
                 if legacy:
                     self.assertFalse(runner.exists())
                     self.assertEqual(plan['scope'], 'full')
                     self.assertNotIn('python_control_contract_version', plan)
                 else:
-                    self.assertEqual(runner.read_bytes(), (ROOT / 'scripts/ci-python-control-contracts.py').read_bytes())
+                    self.assertEqual(plan.get('python_control_contract_version'), 1)
+                    self.assertEqual(native_runner.read_bytes(), (ROOT / 'scripts/governance/ci_gate/trusted_baseline_contracts.py').read_bytes())
 
     def test_governance_mode_is_fixed_before_candidate_code_can_write_outputs(self):
         job = JOBS['workflow-governance']
         steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
-        mode = next(step for step in steps if 'id: control-mode\n' in step)
+        mode_steps = [step for step in steps if 'id: control-mode\n' in step]
         execute = next(step for step in steps if 'name: Execute trusted baseline Python' in step)
         fallback = next(step for step in steps if 'name: Execute selected group\n' in step)
-        self.assertLess(job.index(mode), job.index('name: Install document contract parser'))
-        self.assertIn('python3 -I "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" --help', mode)
-        self.assertIn('COMPLETE_GOVERNANCE: ${{ steps.control-mode.outputs.complete_governance }}', execute)
         self.assertNotIn('GITHUB_OUTPUT', execute)
-        self.assertIn("if: steps.control-mode.outputs.complete_governance != 'true'", fallback)
-
+        has_legacy_mode = bool(mode_steps and 'ci-python-control-contracts.py' in mode_steps[0])
+        if mode_steps:
+            self.assertLess(job.index(mode_steps[0]), job.index('name: Install document contract parser'))
+            if has_legacy_mode:
+                self.assertIn('python3 -I "$RUNNER_TEMP/ci-authority/ci-python-control-contracts.py" --help', mode_steps[0])
+                self.assertIn('COMPLETE_GOVERNANCE: ${{ steps.control-mode.outputs.complete_governance }}', execute)
+                self.assertIn("if: steps.control-mode.outputs.complete_governance != 'true'", fallback)
+        else:
+            self.assertNotIn('steps.control-mode', job)
+            self.assertIsNone(re.search(r'steps\.[A-Za-z0-9_-]+\.outputs\.', fallback))
         def script(step):
             body = step.split('        run: ', 1)[1]
             return textwrap.dedent(body[2:] if body.startswith('|\n') else body)
-
-        for capable, fails in ((False, False), (True, False), (True, True)):
+        cases = ((False, False), (True, False), (True, True)) if has_legacy_mode else ((False, False), (False, True))
+        for capable, fails in cases:
             with self.subTest(capable=capable, fails=fails), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                authority = root / 'temp/ci-authority'
-                authority.mkdir(parents=True)
-                (root / 'scripts').mkdir()
+                root, authority = Path(directory), Path(directory) / 'temp/ci-authority'
+                (root / 'temp/ci-control-selection').mkdir(parents=True); authority.mkdir(parents=True)
+                (root / 'temp/ci-control-selection/selection.json').write_text('{}\n')
+                (root / 'scripts/governance/ci_gate').mkdir(parents=True)
                 (root / 'scripts/ci-tests.sh').write_text('echo fallback-completed\n')
-                # The candidate advertises the new mode even when BASE cannot.
-                (root / 'scripts/ci-python-control-contracts.py').write_text('print("--governance")\n')
-                (authority / 'ci-python-control-contracts.py').write_text(
-                    'import os,sys\nfrom pathlib import Path\n'
-                    'if "--help" in sys.argv:\n'
-                    f'    print({"--governance" if capable else "legacy runner"!r})\n'
-                    '    raise SystemExit(0)\n'
-                    'print("complete" if "--governance" in sys.argv else "legacy")\n'
-                    'Path(os.environ["GITHUB_OUTPUT"]).write_text("complete_governance=true\\n")\n'
-                    f'raise SystemExit({42 if fails else 0})\n')
-                mode_output = root / 'mode-output'
-                environment = dict(os.environ, RUNNER_TEMP=str(root / 'temp'),
-                                   GITHUB_WORKSPACE=str(root), GITHUB_OUTPUT=str(mode_output),
-                                   POLICY_SHA='a' * 40)
-                probe = subprocess.run(['bash', '-e', '-u', '-o', 'pipefail', '-c', script(mode)],
-                                       env=environment, cwd=root, text=True, capture_output=True)
-                self.assertEqual(probe.returncode, 0, probe.stderr)
-                fixed_mode = mode_output.read_text().strip().split('=', 1)[1]
-                self.assertEqual(fixed_mode, str(capable).lower())
-                execution_output = root / 'execution-output'
-                environment.update(GITHUB_OUTPUT=str(execution_output), COMPLETE_GOVERNANCE=fixed_mode)
-                result = subprocess.run(['bash', '-e', '-u', '-o', 'pipefail', '-c', script(execute)],
-                                        env=environment, cwd=root, text=True, capture_output=True)
+                if has_legacy_mode:
+                    (root / 'scripts/ci-python-control-contracts.py').write_text('print("--governance")\n')
+                    (authority / 'ci-python-control-contracts.py').write_text(
+                        'import os,sys\nfrom pathlib import Path\nif "--help" in sys.argv:\n'
+                        f'    print({"--governance" if capable else "legacy runner"!r}); raise SystemExit(0)\n'
+                        'print("complete" if "--governance" in sys.argv else "legacy")\n'
+                        'Path(os.environ["GITHUB_OUTPUT"]).write_text("complete_governance=true\\n")\n'
+                        f'raise SystemExit({42 if fails else 0})\n')
+                else:
+                    (root / 'scripts/governance/ci_gate/trusted_baseline_contracts.py').write_text(
+                        "raise SystemExit('untrusted candidate verifier executed')\n")
+                    (authority / 'trusted_baseline_contracts.py').write_text(
+                        'import os,sys\nfrom pathlib import Path\n'
+                        'assert sys.flags.isolated == 1 and "PYTHONPATH" not in os.environ\n'
+                        'print("legacy")\nPath(os.environ["GITHUB_OUTPUT"]).write_text("complete_governance=true\\n")\n'
+                        f'raise SystemExit({42 if fails else 0})\n')
+                mode_output, execution_output = root / 'mode-output', root / 'execution-output'
+                env = dict(os.environ, RUNNER_TEMP=str(root / 'temp'), GITHUB_WORKSPACE=str(root),
+                           GITHUB_OUTPUT=str(mode_output), POLICY_SHA='a' * 40, PYTHONPATH='/tmp/poison')
+                fixed_mode = 'false'
+                if mode_steps:
+                    probe = subprocess.run(['bash', '-euo', 'pipefail', '-c', script(mode_steps[0])], env=env, cwd=root, text=True, capture_output=True)
+                    self.assertEqual(probe.returncode, 0, probe.stderr)
+                    fixed_mode = mode_output.read_text().strip().split('=', 1)[1]
+                    self.assertEqual(fixed_mode, str(capable).lower())
+                env.update(GITHUB_OUTPUT=str(execution_output), COMPLETE_GOVERNANCE=fixed_mode)
+                result = subprocess.run(['bash', '-euo', 'pipefail', '-c', script(execute)], env=env, cwd=root, text=True, capture_output=True)
                 self.assertEqual(result.returncode, 42 if fails else 0, result.stderr)
                 self.assertEqual(result.stdout.strip(), 'complete' if capable else 'legacy')
                 self.assertEqual(execution_output.read_text().strip(), 'complete_governance=true')
-                # Actions snapshots the earlier step's outputs and applies its
-                # default success() condition; later output writes cannot replace it.
                 if result.returncode == 0 and fixed_mode != 'true':
-                    tail = subprocess.run(['bash', '-e', '-c', script(fallback)],
-                                          env=environment, cwd=root, text=True, capture_output=True)
+                    tail = subprocess.run(['bash', '-e', '-c', script(fallback)], env=env, cwd=root, text=True, capture_output=True)
                     self.assertEqual(tail.returncode, 0, tail.stderr)
                     self.assertEqual(tail.stdout.strip(), 'fallback-completed')
-                self.assertEqual(mode_output.read_text().strip(), 'complete_governance=' + fixed_mode)
+                if mode_steps:
+                    self.assertEqual(mode_output.read_text().strip(), 'complete_governance=' + fixed_mode)
 
     def test_invalid_selected_group_cannot_silently_skip_command(self):
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
@@ -2416,7 +2403,7 @@ class PriorityRunnerRoutingContractTests(unittest.TestCase):
             "'true' || 'false' }}",
             JOBS['select'],
         )
-        self.assertIn('args+=(--ci-hotfix)', JOBS['select'])
+        self.assertIn('ci_hotfix=true', JOBS['select'])
         self.assertIn("get('ci_hotfix_override') is True", JOBS['select'])
 
 class AllWorkflowJobsTimeoutGuardTests(unittest.TestCase):

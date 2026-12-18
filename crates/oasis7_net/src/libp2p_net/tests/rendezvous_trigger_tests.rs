@@ -100,6 +100,124 @@ fn kad_found_record(upstream: PeerId, key: &str, signed: &SignedPeerRecord) -> k
     })))
 }
 
+struct TriggerCandidateHarness {
+    swarm: libp2p::Swarm<super::super::swarm_behaviour::Behaviour>,
+    cache: PeerRecordCache,
+    observations: super::super::peer_discovery_observations::DiscoveryObservations,
+    known_paths: HashMap<PeerId, Vec<super::super::transport_paths::TransportPath>>,
+    last_dialed_paths: HashMap<PeerId, super::super::transport_paths::DialedTransportPath>,
+    active_paths: HashMap<PeerId, super::super::transport_paths::TransportPath>,
+    failed_path_labels: HashSet<String>,
+    template: PeerRecord,
+}
+
+impl TriggerCandidateHarness {
+    fn from_swarm(
+        swarm: libp2p::Swarm<super::super::swarm_behaviour::Behaviour>,
+        cache: PeerRecordCache,
+        template: PeerRecord,
+    ) -> Self {
+        Self {
+            swarm,
+            cache,
+            observations: super::super::peer_discovery_observations::DiscoveryObservations::default(
+            ),
+            known_paths: HashMap::new(),
+            last_dialed_paths: HashMap::new(),
+            active_paths: HashMap::new(),
+            failed_path_labels: HashSet::new(),
+            template,
+        }
+    }
+
+    fn new(local_key: &Keypair, template: PeerRecord) -> Self {
+        let swarm = super::super::swarm_behaviour::build_swarm(
+            local_key,
+            false,
+            false,
+            Duration::from_secs(3),
+            super::super::wire_bytes::init_shared_wire_byte_counters(),
+        );
+        Self::from_swarm(swarm, PeerRecordCache::default(), template)
+    }
+
+    #[cfg(unix)]
+    fn with_receiver(
+        local_key: &Keypair,
+        template: PeerRecord,
+        receiver: super::super::receiver_floor::SharedPeerRecordReceiver,
+    ) -> Self {
+        let swarm = super::super::swarm_behaviour::build_swarm_with_receiver(
+            local_key,
+            false,
+            false,
+            Duration::from_secs(3),
+            super::super::wire_bytes::init_shared_wire_byte_counters(),
+            receiver.clone(),
+            None,
+        );
+        let cache = PeerRecordCache::with_dial_policy_and_receiver(
+            super::super::peer_record_time::DiscoveryClock::default(),
+            Default::default(),
+            receiver,
+        );
+        Self::from_swarm(swarm, cache, template)
+    }
+
+    fn install_admitted(
+        &mut self,
+        admitted: super::super::peer_record_admission::AdmittedPeerRecord,
+        actual_source: Option<PeerId>,
+        work_unit: super::super::peer_record_admission::PeerRecordAdmissionWorkUnit,
+        ingress: super::super::peer_discovery_observations::DiscoveryIngress,
+        triggers: Option<&super::super::rendezvous_trigger::RendezvousTriggerContext>,
+    ) -> Result<(), super::super::peer_record_candidate::PeerRecordInstallError> {
+        super::super::peer_record_candidate::install_admitted_peer_record_with_rendezvous_triggers(
+            &mut self.swarm,
+            &mut self.cache,
+            &mut self.observations,
+            &mut self.known_paths,
+            &mut self.last_dialed_paths,
+            &self.active_paths,
+            &mut self.failed_path_labels,
+            Some(&self.template),
+            &PeerManagerPolicy::default(),
+            &HashSet::new(),
+            admitted,
+            actual_source,
+            work_unit,
+            ingress,
+            triggers,
+        )
+    }
+
+    fn install_dht(
+        &mut self,
+        admitted: super::super::peer_record_admission::AdmittedPeerRecord,
+        upstream: Option<PeerId>,
+        triggers: Option<&super::super::rendezvous_trigger::RendezvousTriggerContext>,
+        event_errors: &Arc<Mutex<Vec<String>>>,
+    ) -> Result<(), super::super::peer_record_candidate::PeerRecordInstallError> {
+        super::super::peer_record_candidate::install_dht_discovered_peer_record(
+            &mut self.swarm,
+            &mut self.cache,
+            &mut self.observations,
+            &mut self.known_paths,
+            &mut self.last_dialed_paths,
+            &self.active_paths,
+            &mut self.failed_path_labels,
+            Some(&self.template),
+            &PeerManagerPolicy::default(),
+            &HashSet::new(),
+            admitted,
+            upstream,
+            triggers,
+            event_errors,
+            16,
+        )
+    }
+}
+
 #[cfg(unix)]
 fn initialized_receiver(
     local_key: &Keypair,
@@ -258,41 +376,33 @@ fn rendezvous_discovery_keeps_server_to_peer_trigger_association() {
         .as_ref()
         .expect("remote DHT lookup carries rendezvous context")
         .active_evidence(Instant::now());
-    let mut cache = PeerRecordCache::default();
-    let mut observations =
-        super::super::peer_discovery_observations::DiscoveryObservations::default();
-    let mut known_paths = HashMap::new();
-    let mut last_dialed_paths = HashMap::new();
-    let active_paths = HashMap::new();
-    let mut failed_path_labels = HashSet::new();
-
-    super::super::peer_record_candidate::install_admitted_peer_record_with_rendezvous_triggers(
-        &mut swarm,
-        &mut cache,
-        &mut observations,
-        &mut known_paths,
-        &mut last_dialed_paths,
-        &active_paths,
-        &mut failed_path_labels,
-        Some(&template),
-        &PeerManagerPolicy::default(),
-        &HashSet::new(),
-        admitted,
-        Some(dht_upstream),
-        super::super::peer_record_admission::PeerRecordAdmissionWorkUnit::KadDiscoveryPeerRecordResult,
-        super::super::peer_discovery_observations::DiscoveryIngress::Dht {
-            upstream: Some(dht_upstream),
-        },
-        rendezvous_triggers.as_ref(),
-    )
-    .expect("verified DHT record installs");
+    let mut harness =
+        TriggerCandidateHarness::from_swarm(swarm, PeerRecordCache::default(), template);
+    harness
+        .install_admitted(
+            admitted,
+            Some(dht_upstream),
+            super::super::peer_record_admission::PeerRecordAdmissionWorkUnit::KadDiscoveryPeerRecordResult,
+            super::super::peer_discovery_observations::DiscoveryIngress::Dht {
+                upstream: Some(dht_upstream),
+            },
+            rendezvous_triggers.as_ref(),
+        )
+        .expect("verified DHT record installs");
 
     assert_eq!(
-        observations.observed_sources(&signed),
+        harness.observations.observed_sources(&signed),
         vec![crate::dht::PeerDiscoverySource::Dht]
     );
-    assert!(observations.trusted_source_labels(&signed).is_empty());
-    let trigger_servers = observations.rendezvous_trigger_servers(&signed, Instant::now());
+    assert!(
+        harness
+            .observations
+            .trusted_source_labels(&signed)
+            .is_empty()
+    );
+    let trigger_servers = harness
+        .observations
+        .rendezvous_trigger_servers(&signed, Instant::now());
     assert_eq!(
         trigger_servers.len(),
         2,
@@ -303,7 +413,7 @@ fn rendezvous_discovery_keeps_server_to_peer_trigger_association() {
     let diagnostic = super::super::rendezvous_trigger::linked_observation_diagnostic(
         &signed,
         &format!("dht-upstream={dht_upstream}"),
-        &observations,
+        &harness.observations,
         &attempt_trigger_evidence,
     )
     .expect("successful exact live record exposes bounded trigger diagnostics");
@@ -327,24 +437,9 @@ fn rendezvous_discovery_keeps_server_to_peer_trigger_association() {
         super::super::peer_record::decode_peer_record,
     )
     .expect("admit unrelated repeated DHT result");
-    super::super::peer_record_candidate::install_dht_discovered_peer_record(
-        &mut swarm,
-        &mut cache,
-        &mut observations,
-        &mut known_paths,
-        &mut last_dialed_paths,
-        &active_paths,
-        &mut failed_path_labels,
-        Some(&template),
-        &PeerManagerPolicy::default(),
-        &HashSet::new(),
-        admitted,
-        Some(dht_upstream),
-        None,
-        &event_errors,
-        16,
-    )
-    .expect("unrelated exact DHT result still follows normal idempotent path");
+    harness
+        .install_dht(admitted, Some(dht_upstream), None, &event_errors)
+        .expect("unrelated exact DHT result still follows normal idempotent path");
     let after_unrelated_query = event_errors
         .lock()
         .expect("event errors lock")
@@ -407,8 +502,9 @@ fn explicit_failure_clears_shared_trigger_before_parallel_valid_result() {
     };
     let (valid_cache, valid_observations, valid_errors) =
         handle_cached_peer_exchange_response(&local_key, &signed, valid_kind(), proxy, &[]);
-    assert!(
-        valid_cache.get(&target).is_some(),
+    assert_eq!(
+        valid_cache.get(&target),
+        Some(&signed),
         "valid peer record is still installed"
     );
     assert_eq!(
@@ -495,8 +591,9 @@ fn outbound_failure_clears_trigger_before_retrying_next_proxy() {
     );
     let (cache, observations, diagnostics) =
         handle_cached_peer_exchange_response(&local_key, &signed, retried, fallback_proxy, &[]);
-    assert!(
-        cache.get(&target).is_some(),
+    assert_eq!(
+        cache.get(&target),
+        Some(&signed),
         "valid fallback response still installs"
     );
     assert_eq!(
@@ -585,42 +682,15 @@ fn intermediate_invalid_dht_record_clears_trigger_before_later_valid_result() {
         false,
     );
     let local_template = signed_discovery_peer_record(&local_key, Vec::new(), 1).record;
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &local_key,
-        false,
-        false,
-        Duration::from_secs(3),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let mut cache = PeerRecordCache::default();
-    let mut observations =
-        super::super::peer_discovery_observations::DiscoveryObservations::default();
-    let mut known_paths = HashMap::new();
-    let mut last_dialed_paths = HashMap::new();
-    let active_paths = HashMap::new();
-    let mut failed_path_labels = HashSet::new();
+    let mut harness = TriggerCandidateHarness::new(&local_key, local_template);
     let event_errors = Arc::new(Mutex::new(Vec::new()));
-    super::super::peer_record_candidate::install_dht_discovered_peer_record(
-        &mut swarm,
-        &mut cache,
-        &mut observations,
-        &mut known_paths,
-        &mut last_dialed_paths,
-        &active_paths,
-        &mut failed_path_labels,
-        Some(&local_template),
-        &PeerManagerPolicy::default(),
-        &HashSet::new(),
-        admitted,
-        final_upstream,
-        context.as_ref(),
-        &event_errors,
-        16,
-    )
-    .expect("valid later DHT result still installs");
-    assert!(cache.get(&target).is_some());
+    harness
+        .install_dht(admitted, final_upstream, context.as_ref(), &event_errors)
+        .expect("valid later DHT result still installs");
+    assert_eq!(harness.cache.get(&target), Some(&valid));
     assert!(
-        observations
+        harness
+            .observations
             .rendezvous_trigger_servers(&valid, Instant::now())
             .is_empty(),
         "later valid material cannot inherit attribution after explicit failure"
@@ -740,7 +810,7 @@ fn rr_fallback_keeps_dht_miss_trigger_through_remote_record_install() {
     );
     let (cache, observations, diagnostics) =
         handle_cached_peer_exchange_response(&local_key, &signed, request, proxy, &[]);
-    assert!(cache.get(&target).is_some());
+    assert_eq!(cache.get(&target), Some(&signed));
     assert_eq!(
         observations.observed_sources(&signed),
         vec![crate::dht::PeerDiscoverySource::PeerExchange]
@@ -810,7 +880,7 @@ fn wrong_target_and_expired_rr_contexts_do_not_attribute_triggers() {
         proxy,
         &[],
     );
-    assert!(valid_cache.get(&requested_peer).is_some());
+    assert_eq!(valid_cache.get(&requested_peer), Some(&valid_record));
     assert!(expired_context.active_evidence(Instant::now()).is_empty());
     assert!(
         valid_observations
@@ -848,7 +918,7 @@ fn rr_success_links_only_the_current_attempt_evidence() {
         proxy,
         &[],
     );
-    assert!(cache.get(&target).is_some());
+    assert_eq!(cache.get(&target), Some(&signed));
     assert_eq!(
         observations.rendezvous_trigger_servers(&signed, Instant::now()),
         vec![server]
@@ -886,26 +956,7 @@ fn exact_duplicate_remote_record_merges_trigger_without_refreshing_candidate() {
         &target_key,
     )
     .expect("sign V2 record");
-    let mut swarm = super::super::swarm_behaviour::build_swarm_with_receiver(
-        &local_key,
-        false,
-        false,
-        Duration::from_secs(3),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-        receiver.clone(),
-        None,
-    );
-    let mut cache = PeerRecordCache::with_dial_policy_and_receiver(
-        super::super::peer_record_time::DiscoveryClock::default(),
-        Default::default(),
-        receiver,
-    );
-    let mut observations =
-        super::super::peer_discovery_observations::DiscoveryObservations::default();
-    let mut known_paths = HashMap::new();
-    let mut last_dialed_paths = HashMap::new();
-    let active_paths = HashMap::new();
-    let mut failed_path_labels = HashSet::new();
+    let mut harness = TriggerCandidateHarness::with_receiver(&local_key, local_template, receiver);
     let admit = || {
         let payload = to_canonical_cbor(&signed).expect("encode exact signed record");
         super::super::peer_record_admission::AdmittedPeerRecord::admit_and_decode_with(
@@ -919,55 +970,46 @@ fn exact_duplicate_remote_record_merges_trigger_without_refreshing_candidate() {
         .expect("admit exact signed record")
     };
 
-    super::super::peer_record_candidate::install_admitted_peer_record_with_rendezvous_triggers(
-        &mut swarm,
-        &mut cache,
-        &mut observations,
-        &mut known_paths,
-        &mut last_dialed_paths,
-        &active_paths,
-        &mut failed_path_labels,
-        Some(&local_template),
-        &PeerManagerPolicy::default(),
-        &HashSet::new(),
-        admit(),
-        Some(upstream),
-        super::super::peer_record_admission::PeerRecordAdmissionWorkUnit::PeerRecordResponse,
-        super::super::peer_discovery_observations::DiscoveryIngress::PeerExchange { upstream },
-        None,
-    )
-    .expect("first live record installs");
-    let original_candidate = cache.get(&target).cloned().expect("candidate installed");
-    let original_sources = observations.observed_sources(&signed);
+    harness
+        .install_admitted(
+            admit(),
+            Some(upstream),
+            super::super::peer_record_admission::PeerRecordAdmissionWorkUnit::PeerRecordResponse,
+            super::super::peer_discovery_observations::DiscoveryIngress::PeerExchange { upstream },
+            None,
+        )
+        .expect("first live record installs");
+    let original_candidate = harness
+        .cache
+        .get(&target)
+        .cloned()
+        .expect("candidate installed");
+    let original_sources = harness.observations.observed_sources(&signed);
     let server = PeerId::random();
     let context = super::super::rendezvous_trigger::RendezvousTriggerContext::new(
         target,
         server,
         Instant::now(),
     );
-    super::super::peer_record_candidate::install_admitted_peer_record_with_rendezvous_triggers(
-        &mut swarm,
-        &mut cache,
-        &mut observations,
-        &mut known_paths,
-        &mut last_dialed_paths,
-        &active_paths,
-        &mut failed_path_labels,
-        Some(&local_template),
-        &PeerManagerPolicy::default(),
-        &HashSet::new(),
-        admit(),
-        Some(upstream),
-        super::super::peer_record_admission::PeerRecordAdmissionWorkUnit::PeerRecordResponse,
-        super::super::peer_discovery_observations::DiscoveryIngress::PeerExchange { upstream },
-        Some(&context),
-    )
-    .expect("exact remote duplicate is idempotent");
+    harness
+        .install_admitted(
+            admit(),
+            Some(upstream),
+            super::super::peer_record_admission::PeerRecordAdmissionWorkUnit::PeerRecordResponse,
+            super::super::peer_discovery_observations::DiscoveryIngress::PeerExchange { upstream },
+            Some(&context),
+        )
+        .expect("exact remote duplicate is idempotent");
 
-    assert_eq!(cache.get(&target), Some(&original_candidate));
-    assert_eq!(observations.observed_sources(&signed), original_sources);
+    assert_eq!(harness.cache.get(&target), Some(&original_candidate));
     assert_eq!(
-        observations.rendezvous_trigger_servers(&signed, Instant::now()),
+        harness.observations.observed_sources(&signed),
+        original_sources
+    );
+    assert_eq!(
+        harness
+            .observations
+            .rendezvous_trigger_servers(&signed, Instant::now()),
         vec![server],
         "the exact successful remote response may merge its current trigger"
     );
@@ -1030,39 +1072,19 @@ fn local_kad_record_drops_rendezvous_trigger_without_backfilling_observation() {
         .expect("record found");
 
     let template = signed_discovery_peer_record(&local_key, Vec::new(), 1).record;
-    let mut swarm = super::super::swarm_behaviour::build_swarm(
-        &local_key,
-        false,
-        false,
-        Duration::from_secs(3),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-    );
-    let mut cache = PeerRecordCache::default();
-    let mut observations =
-        super::super::peer_discovery_observations::DiscoveryObservations::default();
-    let mut known_paths = HashMap::new();
-    let mut last_dialed_paths = HashMap::new();
-    let active_paths = HashMap::new();
-    let mut failed_path_labels = HashSet::new();
-    super::super::peer_record_candidate::install_admitted_peer_record(
-        &mut swarm,
-        &mut cache,
-        &mut observations,
-        &mut known_paths,
-        &mut last_dialed_paths,
-        &active_paths,
-        &mut failed_path_labels,
-        Some(&template),
-        &PeerManagerPolicy::default(),
-        &HashSet::new(),
-        admitted,
-        None,
-        super::super::peer_record_admission::PeerRecordAdmissionWorkUnit::KadDiscoveryPeerRecordResult,
-        super::super::peer_discovery_observations::DiscoveryIngress::Dht { upstream: None },
-    )
-    .expect("local cache record retains normal candidate handling");
+    let mut harness = TriggerCandidateHarness::new(&local_key, template);
+    harness
+        .install_admitted(
+            admitted,
+            None,
+            super::super::peer_record_admission::PeerRecordAdmissionWorkUnit::KadDiscoveryPeerRecordResult,
+            super::super::peer_discovery_observations::DiscoveryIngress::Dht { upstream: None },
+            None,
+        )
+        .expect("local cache record retains normal candidate handling");
     assert!(
-        observations
+        harness
+            .observations
             .rendezvous_trigger_servers(&signed, Instant::now())
             .is_empty()
     );
@@ -1072,33 +1094,10 @@ fn local_kad_record_drops_rendezvous_trigger_without_backfilling_observation() {
 #[test]
 fn successful_tombstone_consumes_trigger_before_a_later_live_record() {
     use oasis7_proto::distributed_dht::{PeerRecordPublicationStateV2, PeerRecordPublicationV2};
-    use std::os::unix::fs::PermissionsExt;
 
     let local_key = Keypair::generate_ed25519();
     let local_template = signed_discovery_peer_record(&local_key, Vec::new(), 1).record;
-    let physical_temp_dir =
-        std::fs::canonicalize(std::env::temp_dir()).expect("resolve temporary directory");
-    let root = tempfile::tempdir_in(physical_temp_dir).expect("receiver root");
-    let receiver_dir = root.path().join("receiver");
-    std::fs::create_dir(&receiver_dir).expect("create receiver directory");
-    std::fs::set_permissions(&receiver_dir, std::fs::Permissions::from_mode(0o700))
-        .expect("restrict receiver directory");
-    let receiver_config = super::super::config::PeerRecordReceiverConfig {
-        mode: super::super::config::PeerRecordReceiverMode::DurableCompatible,
-        directory: Some(receiver_dir),
-    };
-    super::super::receiver_floor::PeerRecordReceiver::initialize(
-        &receiver_config,
-        &local_key,
-        &local_template,
-    )
-    .expect("initialize durable receiver");
-    let receiver = super::super::receiver_floor::PeerRecordReceiver::open(
-        &receiver_config,
-        &local_key,
-        Some(&local_template),
-    )
-    .expect("open durable receiver");
+    let (_root, receiver) = initialized_receiver(&local_key, &local_template);
 
     let target_key = Keypair::generate_ed25519();
     let target = PeerId::from(target_key.public());
@@ -1134,26 +1133,7 @@ fn successful_tombstone_consumes_trigger_before_a_later_live_record() {
         PeerId::random(),
         Instant::now(),
     );
-    let mut swarm = super::super::swarm_behaviour::build_swarm_with_receiver(
-        &local_key,
-        false,
-        false,
-        Duration::from_secs(3),
-        super::super::wire_bytes::init_shared_wire_byte_counters(),
-        receiver.clone(),
-        None,
-    );
-    let mut cache = PeerRecordCache::with_dial_policy_and_receiver(
-        super::super::peer_record_time::DiscoveryClock::default(),
-        Default::default(),
-        receiver,
-    );
-    let mut observations =
-        super::super::peer_discovery_observations::DiscoveryObservations::default();
-    let mut known_paths = HashMap::new();
-    let mut last_dialed_paths = HashMap::new();
-    let active_paths = HashMap::new();
-    let mut failed_path_labels = HashSet::new();
+    let mut harness = TriggerCandidateHarness::with_receiver(&local_key, local_template, receiver);
 
     for (signed, sequence) in [(&tombstone, 1), (&live, 2)] {
         assert_eq!(signed.publication.as_ref().unwrap().sequence, sequence);
@@ -1167,28 +1147,23 @@ fn successful_tombstone_consumes_trigger_before_a_later_live_record() {
             super::super::peer_record::decode_peer_record,
         )
         .expect("admit signed record");
-        super::super::peer_record_candidate::install_admitted_peer_record_with_rendezvous_triggers(
-            &mut swarm,
-            &mut cache,
-            &mut observations,
-            &mut known_paths,
-            &mut last_dialed_paths,
-            &active_paths,
-            &mut failed_path_labels,
-            Some(&local_template),
-            &PeerManagerPolicy::default(),
-            &HashSet::new(),
-            admitted,
-            Some(upstream),
-            super::super::peer_record_admission::PeerRecordAdmissionWorkUnit::PeerRecordResponse,
-            super::super::peer_discovery_observations::DiscoveryIngress::PeerExchange { upstream },
-            Some(&trigger),
-        )
-        .expect("tombstone and higher live record are both accepted");
+        harness
+            .install_admitted(
+                admitted,
+                Some(upstream),
+                super::super::peer_record_admission::PeerRecordAdmissionWorkUnit::PeerRecordResponse,
+                super::super::peer_discovery_observations::DiscoveryIngress::PeerExchange {
+                    upstream,
+                },
+                Some(&trigger),
+            )
+            .expect("tombstone and higher live record are both accepted");
     }
     assert!(trigger.active_evidence(Instant::now()).is_empty());
+    assert_eq!(harness.cache.get(&target), Some(&live));
     assert!(
-        observations
+        harness
+            .observations
             .rendezvous_trigger_servers(&live, Instant::now())
             .is_empty()
     );

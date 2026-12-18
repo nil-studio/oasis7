@@ -112,7 +112,6 @@ fn signed_cleanup_v2_requires_synchronized_canonical_cutover() {
         decode_consensus_action_payload_envelope, encode_paid_canonical_consensus_payload_v1,
     };
     use oasis7_client_api::world_service::{WorldIdentity, task_cleanup_v2::TaskCleanupSubmitV2};
-    use oasis7_proto::memory_budget::MemoryBudget;
     use oasis7_wasm_abi::{CanonicalCborWorkV1, encode_canonical_cbor};
 
     let (_, original, _) = formal_fixture::fixture();
@@ -141,7 +140,8 @@ fn signed_cleanup_v2_requires_synchronized_canonical_cutover() {
         envelope
     );
 
-    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    use crate::consensus_action_payload::catalog_tests;
+    let memory = catalog_tests::pool();
     let mut work = CanonicalCborWorkV1 {
         visits_remaining: 1_000_000,
         bytes_remaining: 16 << 20,
@@ -157,6 +157,22 @@ fn signed_cleanup_v2_requires_synchronized_canonical_cutover() {
         16 << 20,
     )
     .unwrap();
+    catalog_tests::assert_refunds(&paid, &memory, &work, 16 << 20);
+    let unified = crate::consensus_action_payload::decode_paid_consensus_catalog_v1(
+        &paid,
+        &memory,
+        &mut work,
+        &mut || false,
+        16 << 20,
+    )
+    .unwrap();
+    assert_eq!(unified.value(), &envelope);
+    assert_eq!(
+        memory.used(),
+        paid.reserved_bytes() + unified.reserved_bytes()
+    );
+    drop(unified);
+    assert_eq!(memory.used(), paid.reserved_bytes());
     let canonical = paid.as_slice();
     assert_eq!(
         canonical,

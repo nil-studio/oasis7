@@ -7,7 +7,7 @@ use oasis7_bft_protocol::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::vote_tally::VoteTally;
+use super::VoteTally;
 use super::{BFT_MAX_VALIDATORS_V1, BftProposerPriorityV1, BftValidatorSetV1};
 
 mod proposal;

@@ -383,6 +383,21 @@ fn stable_stage_fixture_uses_site_bound_recipe_materials() {
     });
     world.step().expect("register fixture builder");
     establish_stable_stage_fixture(&mut world, &mut wasm);
+
+    let site_ledger = MaterialLedgerId::site("site-stable-line-fixture");
+    let fixture_factory = world
+        .state()
+        .factories
+        .get("factory.stable-line.fixture")
+        .expect("stable-line fixture factory");
+    assert_eq!(fixture_factory.input_ledger, site_ledger);
+    assert_eq!(fixture_factory.output_ledger, site_ledger);
+    assert_eq!(
+        world.state().industry_progress.stage,
+        IndustryStage::ScaleOut
+    );
+    assert!(world.ledger_material_stacks(&site_ledger).is_empty());
+    assert_eq!(world.material_balance("stable_line_marker"), 1);
 }
 
 #[test]
@@ -803,10 +818,26 @@ fn assert_m4_economy_modules_drive_resource_to_product_chain(mut world: World) {
 }
 
 #[test]
-fn install_m4_economy_bootstrap_modules_injects_layered_profiles() {
+fn install_m4_economy_bootstrap_modules_registers_and_activates() {
     assert_m4_economy_bootstrap_registers_and_activates(bootstrapped_m4_economy_world());
+}
+
+#[test]
+fn install_m4_economy_bootstrap_modules_injects_layered_profiles() {
     assert_m4_economy_bootstrap_injects_layered_profiles(bootstrapped_m4_economy_world());
+}
+
+#[test]
+fn install_m4_economy_bootstrap_modules_is_idempotent() {
     assert_m4_economy_bootstrap_is_idempotent(bootstrapped_m4_economy_world());
+}
+
+#[test]
+fn install_m4_economy_bootstrap_modules_reactivates_registered_version() {
     assert_m4_economy_bootstrap_reactivates_registered_version(bootstrapped_m4_economy_world());
+}
+
+#[test]
+fn install_m4_economy_modules_drive_resource_to_product_chain() {
     assert_m4_economy_modules_drive_resource_to_product_chain(bootstrapped_m4_economy_world());
 }

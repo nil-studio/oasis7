@@ -34,6 +34,8 @@ mod cleanup_v2_catalog;
 use cleanup_v2_catalog::decode_local_consensus_action_payload_envelope;
 #[path = "node_runtime_main_token_policy.rs"]
 mod main_token_policy;
+#[cfg(not(target_arch = "wasm32"))]
+pub use main_token_policy::{SignedAgentRefusal, verify_signed_agent_fields_v1};
 use main_token_policy::{
     enforce_local_controller_signer_policy, validate_local_main_token_action_account_binding,
 };

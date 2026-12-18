@@ -1083,28 +1083,31 @@ fn reject_stale_factory_quote_while_live(
     if canonical_tick() > valid_until_tick {
         return false;
     }
-    let stale_quote = super::production_playtest::retry_same_signed_private_quote_until(
+    let refreshed = super::production_playtest::retry_same_signed_private_quote_until(
         proof,
         deadline,
         |original| client.quote_task_factory(original),
     );
-    assert!(
-        matches!(
-            stale_quote,
-            Err(
-                oasis7_world_service::client::WorldServiceClientError::Rejected {
-                    status: 409,
-                    ..
-                }
-            )
-        ),
-        "the original quote proof must be rejected after a canonical base change"
-    );
-    if canonical_tick() > valid_until_tick {
-        return false;
+    match refreshed {
+        Ok(quote) => {
+            assert!(
+                quote.quote.quoted_at_tick > quoted_base_tick
+                    && quote.quote.quoted_at_tick <= valid_until_tick,
+                "lease-bounded quote after tick advance must reflect advanced canonical tick"
+            );
+            assert!(quote.validate_against(proof).is_ok());
+        }
+        Err(error) if context_expired_conflict(&error, canonical_tick(), valid_until_tick) => {
+            return false;
+        }
+        Err(error) => {
+            panic!(
+                "original quote proof must succeed within active lease after tick advance: {error}"
+            );
+        }
     }
     eprintln!(
-        "TASK_FACTORY_QUOTE_PROBE phase=stale_base_rejected tick_advanced=true lease_live=true"
+        "TASK_FACTORY_QUOTE_PROBE phase=lease_bounded_base_accepted tick_advanced=true lease_live=true"
     );
     true
 }

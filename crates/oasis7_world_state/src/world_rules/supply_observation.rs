@@ -9,17 +9,19 @@ pub fn snapshot_key(region: &str, window: u64) -> String {
         blake3::hash(format!("{}:{region}:{window}", region.len()).as_bytes()).to_hex()
     )
 }
-pub fn validate_location(state: &WorldState, agent: &str, location: &str, now: u64) -> bool {
-    state
-        .agent_location_authorities
-        .get(agent)
-        .is_some_and(|a| {
-            a.active && a.agent_id == agent && a.location_id == location && a.effective_at <= now
-        })
-        && state
-            .location_anchors
-            .get(location)
-            .is_some_and(|a| a.active && a.location_id == location && a.effective_at <= now)
+pub(super) fn validate_location_with(
+    state: &WorldState,
+    agent: &str,
+    location: &str,
+    now: u64,
+    authority: Option<&crate::AgentLocationAuthorityV1>,
+) -> bool {
+    authority.is_some_and(|a| {
+        a.active && a.agent_id == agent && a.location_id == location && a.effective_at <= now
+    }) && state
+        .location_anchors
+        .get(location)
+        .is_some_and(|a| a.active && a.location_id == location && a.effective_at <= now)
 }
 impl PreparedWorldRule {
     pub fn observe_supply(
@@ -27,6 +29,29 @@ impl PreparedWorldRule {
         state: &WorldState,
         region: &str,
         now: u64,
+    ) -> Result<String, WorldError> {
+        self.observe_supply_with(
+            state,
+            region,
+            now,
+            &[],
+            &state.gameplay_policy.blocked_agents,
+            |source| super::minimum_service::source_owner_is_current(state, source),
+            None,
+            || crate::util::hash_json(state),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::world_rules) fn observe_supply_with(
+        &mut self,
+        state: &WorldState,
+        region: &str,
+        now: u64,
+        prior: &[&SupplyRecovery],
+        blocked: &[String],
+        mut current: impl FnMut(&MinimumServiceContractV1) -> bool,
+        power: Option<&BTreeMap<&str, i64>>,
+        root: impl FnOnce() -> Result<String, WorldError>,
     ) -> Result<String, WorldError> {
         if !matches!(
             &self.event,
@@ -80,19 +105,23 @@ impl PreparedWorldRule {
                 .minimum_services
                 .get(&s.obligation_id)
                 .ok_or_else(|| invalid("need_source_unverifiable"))?;
-            if !super::minimum_service::source_owner_is_current(state, source)
-                || !validate_location(state, &s.beneficiary_id, &s.location_id, now)
-                || state.agent_location_authorities[&s.beneficiary_id].effective_at
-                    > s.registered_at
+            let location = latest_location(state, prior, &s.beneficiary_id);
+            if !current(source)
+                || !validate_location_with(state, &s.beneficiary_id, &s.location_id, now, location)
+                || location.is_none_or(|l| l.effective_at > s.registered_at)
                 || state.location_anchors[&s.location_id].effective_at > s.registered_at
-                || state
-                    .gameplay_policy
-                    .blocked_agents
-                    .contains(&s.beneficiary_id)
+                || blocked.contains(&s.beneficiary_id)
             {
                 return Err(invalid("need_source_unverifiable"));
             }
             balances.entry(s.beneficiary_id.clone()).or_insert_with(|| {
+                if let Some(power) = power {
+                    return power
+                        .get(s.beneficiary_id.as_str())
+                        .copied()
+                        .unwrap_or_default()
+                        .max(0);
+                }
                 state
                     .agents
                     .get(&s.beneficiary_id)
@@ -121,7 +150,7 @@ impl PreparedWorldRule {
                 intervals.insert(super::policy::need_key(&s.obligation_id, start), coverage);
             }
         }
-        let root = crate::util::hash_json(state)?;
+        let root = root()?;
         self.rules.emergency_supply.observations.insert(
             key.clone(),
             Observation {
@@ -181,6 +210,40 @@ impl EmergencySupplyStateV1 {
         e: &oasis7_agent_api::world_action::EmergencyEvidenceV1,
         now: u64,
     ) -> Result<(), WorldError> {
+        self.validate_current_sources_with(
+            state,
+            &[],
+            &mut |source| super::minimum_service::source_owner_is_current(state, source),
+            e,
+            now,
+        )
+    }
+    pub(super) fn validate_current_sources_with(
+        &self,
+        state: &WorldState,
+        prior: &[&SupplyRecovery],
+        current: &mut impl FnMut(&MinimumServiceContractV1) -> bool,
+        e: &oasis7_agent_api::world_action::EmergencyEvidenceV1,
+        now: u64,
+    ) -> Result<(), WorldError> {
+        self.validate_sources_at(
+            state,
+            prior,
+            &state.gameplay_policy.blocked_agents,
+            current,
+            e,
+            now,
+        )
+    }
+    pub fn validate_sources_at(
+        &self,
+        state: &WorldState,
+        prior: &[&SupplyRecovery],
+        blocked: &[String],
+        current: &mut impl FnMut(&MinimumServiceContractV1) -> bool,
+        e: &oasis7_agent_api::world_action::EmergencyEvidenceV1,
+        now: u64,
+    ) -> Result<(), WorldError> {
         for id in &e
             .observations
             .last()
@@ -192,14 +255,18 @@ impl EmergencySupplyStateV1 {
                 .get(id)
                 .ok_or_else(|| invalid("need_source_unverifiable"))?;
             if !self.minimum_services.contains_key(id)
-                || self.minimum_services.get(id).is_none_or(|source| {
-                    !super::minimum_service::source_owner_is_current(state, source)
-                })
-                || !validate_location(state, &service.beneficiary_id, &service.location_id, now)
-                || state
-                    .gameplay_policy
-                    .blocked_agents
-                    .contains(&service.beneficiary_id)
+                || self
+                    .minimum_services
+                    .get(id)
+                    .is_none_or(|source| !current(source))
+                || !validate_location_with(
+                    state,
+                    &service.beneficiary_id,
+                    &service.location_id,
+                    now,
+                    latest_location(state, prior, &service.beneficiary_id),
+                )
+                || blocked.contains(&service.beneficiary_id)
             {
                 return Err(invalid("need_source_unverifiable"));
             }
@@ -246,6 +313,41 @@ impl EmergencySupplyStateV1 {
         now: u64,
         quantity: i64,
     ) -> Result<Self, WorldError> {
+        let owner = state
+            .resolved_agent_owner_view_with(
+                actor,
+                &mut |_, _| Ok::<_, std::convert::Infallible>(()),
+            )
+            .expect("infallible hot owner");
+        self.check_consumption_source(state, actor, obligation, now, owner)?;
+        self.prepare_consumption(actor, obligation, recipe, now, quantity)
+    }
+    pub fn check_consumption_source(
+        &self,
+        state: &WorldState,
+        actor: &str,
+        obligation: &str,
+        now: u64,
+        owner: Option<crate::world::ResolvedAgentOwnerView<'_>>,
+    ) -> Result<(), WorldError> {
+        self.check_consumption_at(
+            state,
+            actor,
+            obligation,
+            now,
+            owner,
+            state.agent_location_authorities.get(actor),
+        )
+    }
+    pub fn check_consumption_at(
+        &self,
+        state: &WorldState,
+        actor: &str,
+        obligation: &str,
+        now: u64,
+        owner: Option<crate::world::ResolvedAgentOwnerView<'_>>,
+        location: Option<&crate::AgentLocationAuthorityV1>,
+    ) -> Result<(), WorldError> {
         let source = self
             .minimum_services
             .get(obligation)
@@ -260,7 +362,12 @@ impl EmergencySupplyStateV1 {
                 .registered_at
                 .checked_add(600)
                 .is_none_or(|at| at > now)
-            || !super::minimum_service::source_owner_is_current(state, source)
+            || owner.is_none_or(|owner| {
+                owner.player_id != source.registration.controller_id
+                    || !owner.source_id_matches(&source.owner_source_id)
+                    || source.owner_source_id != source.registration.source_ref
+                    || owner.primary_agent_id != source.operator_agent_id
+            })
             || state
                 .gameplay_policy
                 .blocked_agents
@@ -268,9 +375,9 @@ impl EmergencySupplyStateV1 {
         {
             return Err(invalid("need_source_unverifiable"));
         }
-        if !validate_location(state, actor, &service.location_id, now) {
+        if !validate_location_with(state, actor, &service.location_id, now, location) {
             return Err(invalid("unsupported_resource_path"));
         }
-        self.prepare_consumption(actor, obligation, recipe, now, quantity)
+        Ok(())
     }
 }

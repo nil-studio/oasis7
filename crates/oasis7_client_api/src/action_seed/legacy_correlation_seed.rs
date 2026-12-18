@@ -2,6 +2,15 @@
 // Original declarations remain the sole wire ABI.
 use super::*;
 
+// Source: crates/oasis7_agent_api/src/provider.rs :: ActionCatalogEntry
+decode_struct!(
+    oasis7_agent_api::ActionCatalogEntry,
+    roundtrip_action_catalog_entry {
+        action_ref: ("action_ref", String, required),
+        summary: ("summary", String, required),
+    }
+);
+
 // Source: crates/oasis7_proto/src/viewer.rs :: AgentChatRequest
 decode_struct!(oasis7_proto::viewer::AgentChatRequest, roundtrip_agent_chat_request {
     agent_id: ("agent_id", String, required),
@@ -38,6 +47,23 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: AuthenticatedLookup
+decode_struct!(
+    crate::legacy_world_service::AuthenticatedLookup,
+    roundtrip_authenticated_lookup {
+        request: (
+            "request",
+            crate::world_service::LookupIntentRequest,
+            required
+        ),
+        original: (
+            "original",
+            crate::legacy_world_service::WorldServicePayloadV1,
+            required
+        ),
+    }
+);
+
 // Source: crates/oasis7_agent_api/src/cognition.rs :: BudgetContractV1
 decode_struct!(
     oasis7_agent_api::BudgetContractV1,
@@ -57,6 +83,99 @@ decode_struct!(
         agent_identity_generation: ("agent_identity_generation", u64, required),
     }
 );
+
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: CanonicalIntentResultV1
+decode_struct!(crate::legacy_world_service::CanonicalIntentResultV1, roundtrip_canonical_intent_result_v1 {
+    request: (
+        "request",
+        crate::world_service::SubmitIntentRequest<crate::legacy_world_service::WorldServicePayloadV1>,
+        required
+    ),
+    action_id: ("action_id", u64, required),
+    committed_height: ("committed_height", u64, required),
+    receipt: ("receipt", serde_json::Value, required),
+    rejected: ("rejected", Option<String>, default),
+});
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityAudience
+decode_struct!(oasis7_wasm_abi::CapabilityAudience, roundtrip_capability_audience {
+    world_id: ("world_id", String, required),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    target_kind: ("target_kind", String, required),
+    target_id: ("target_id", Option<String>, default),
+});
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityCatalogEntry
+decode_struct!(oasis7_wasm_abi::CapabilityCatalogEntry, roundtrip_capability_catalog_entry {
+    module_id: ("module_id", String, required),
+    module_version: ("module_version", String, required),
+    namespace: ("namespace", String, required),
+    command: ("command", String, required),
+    schema_version: ("schema_version", u32, required),
+    schema_hash: ("schema_hash", String, required),
+    max_payload_bytes: ("max_payload_bytes", u64, required),
+    eligible_grant_ids: ("eligible_grant_ids", Vec<String>, default),
+});
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityCatalogSnapshot
+decode_struct!(oasis7_wasm_abi::CapabilityCatalogSnapshot, roundtrip_capability_catalog_snapshot {
+    snapshot_id: ("snapshot_id", String, required),
+    world_id: ("world_id", String, required),
+    world_head: ("world_head", u64, required),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    logical_tick: ("logical_tick", u64, required),
+    module_registry_hash: ("module_registry_hash", String, required),
+    policy_hash: ("policy_hash", String, required),
+    revocation_epoch: ("revocation_epoch", u64, required),
+    subject: ("subject", oasis7_wasm_abi::CapabilitySubject, required),
+    presenter: ("presenter", oasis7_wasm_abi::CapabilityPresenter, required),
+    audience: ("audience", oasis7_wasm_abi::CapabilityAudience, required),
+    entries: ("entries", Vec<oasis7_wasm_abi::CapabilityCatalogEntry>, default),
+    valid_until_tick: ("valid_until_tick", u64, required),
+});
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: CapabilityInvocationContext
+decode_struct!(
+    oasis7_agent_api::CapabilityInvocationContext,
+    roundtrip_capability_invocation_context {
+        grant_id: ("grant_id", String, required),
+        subject: ("subject", oasis7_wasm_abi::CapabilitySubject, required),
+        presenter: ("presenter", oasis7_wasm_abi::CapabilityPresenter, required),
+        audience: ("audience", oasis7_wasm_abi::CapabilityAudience, required),
+        catalog_snapshot_id: ("catalog_snapshot_id", String, required),
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        response_nonce: ("response_nonce", String, required),
+    }
+);
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityPresenter
+decode_struct!(oasis7_wasm_abi::CapabilityPresenter, roundtrip_capability_presenter {
+    presenter_id: ("presenter_id", String, required),
+    presenter_kind: ("presenter_kind", String, required),
+    session_id: ("session_id", Option<String>, default),
+    attestation_ref: ("attestation_ref", Option<String>, default),
+});
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilitySubject
+decode_enum!(oasis7_wasm_abi::CapabilitySubject, roundtrip_capability_subject, internal, "kind", "", {
+    "agent" => Agent {
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        generation: ("generation", u64, required),
+    },
+    "module" => Module {
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        instance_id: ("instance_id", String, required),
+    },
+    "system" => System {
+        system_id: ("system_id", String, required),
+        epoch: ("epoch", u64, required),
+    },
+});
 
 // Source: crates/oasis7_client_api/src/world_service_wire.rs :: CognitionCausalProposalV1
 decode_struct!(crate::world_service_wire::CognitionCausalProposalV1, roundtrip_cognition_causal_proposal_v1 {
@@ -252,6 +371,77 @@ decode_enum!(oasis7_agent_api::legacy_scheduler::ContinuationStatusV1, roundtrip
     "invalidated" => Invalidated,
     "expired" => Expired,
     "rejected" => Rejected,
+});
+
+// Source: crates/oasis7_agent_api/src/cognition.rs :: ContinuousAgentRequestContextV1
+decode_struct!(
+    oasis7_agent_api::ContinuousAgentRequestContextV1,
+    roundtrip_continuous_agent_request_context_v1 {
+        base_decision_request: (
+            "base_decision_request",
+            oasis7_agent_api::DecisionRequest,
+            required
+        ),
+        context_discriminator: ("context_discriminator", String, required),
+        context_version: ("context_version", u16, required),
+        protocol_version: ("protocol_version", String, required),
+        agent_session_id: ("agent_session_id", String, required),
+        agent_turn_id: ("agent_turn_id", String, required),
+        decision_request_id: ("decision_request_id", String, required),
+        retry_seq: ("retry_seq", u64, required),
+        transport_attempt: ("transport_attempt", u64, required),
+        agent_subject: ("agent_subject", String, required),
+        runtime_binding: (
+            "runtime_binding",
+            oasis7_agent_api::RuntimeBindingV1,
+            required
+        ),
+        observation_digest: ("observation_digest", oasis7_agent_api::Digest32, required),
+        capability_catalog_digest: (
+            "capability_catalog_digest",
+            oasis7_agent_api::Digest32,
+            required
+        ),
+        capability_invocation_context_digest: (
+            "capability_invocation_context_digest",
+            oasis7_agent_api::Digest32,
+            required
+        ),
+        memory_snapshot_digest: (
+            "memory_snapshot_digest",
+            oasis7_agent_api::Digest32,
+            required
+        ),
+        goal_snapshot_digest: ("goal_snapshot_digest", oasis7_agent_api::Digest32, required),
+        continuation_digest: ("continuation_digest", oasis7_agent_api::Digest32, required),
+        adapter_protocol_version: ("adapter_protocol_version", String, required),
+        budget_contract: (
+            "budget_contract",
+            oasis7_agent_api::BudgetContractV1,
+            required
+        ),
+        request_digest: ("request_digest", oasis7_agent_api::Digest32, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: DecisionRequest
+decode_struct!(oasis7_agent_api::DecisionRequest, roundtrip_decision_request {
+    observation: ("observation", oasis7_agent_api::ObservationEnvelope, required),
+    provider_config_ref: ("provider_config_ref", Option<String>, default),
+    agent_profile: ("agent_profile", Option<String>, default),
+    fixture_id: ("fixture_id", Option<String>, default),
+    replay_id: ("replay_id", Option<String>, default),
+    capability_catalog: (
+        "capability_catalog",
+        Option<oasis7_wasm_abi::CapabilityCatalogSnapshot>,
+        default
+    ),
+    capability_invocation_context: (
+        "capability_invocation_context",
+        Option<oasis7_agent_api::CapabilityInvocationContext>,
+        default
+    ),
+    timeout_budget_ms: ("timeout_budget_ms", u64, required),
 });
 
 // Source: crates/oasis7_agent_api/src/cognition.rs :: Digest32
@@ -491,6 +681,62 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_client_api/src/world_service.rs :: LookupIntentRequest
+decode_struct!(
+    crate::world_service::LookupIntentRequest,
+    roundtrip_lookup_intent_request {
+        contract_version: ("contract_version", u32, required),
+        key: ("key", crate::world_service::RequestKey, required),
+    }
+);
+
+// Source: crates/oasis7_wasm_abi/src/lib.rs :: ModuleCommandCatalogEntry
+decode_struct!(
+    oasis7_wasm_abi::ModuleCommandCatalogEntry,
+    roundtrip_module_command_catalog_entry {
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        namespace: ("namespace", String, required),
+        name: ("name", String, required),
+        schema_version: ("schema_version", u32, required),
+        schema_hash: ("schema_hash", String, required),
+        max_payload_bytes: ("max_payload_bytes", u64, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ObservationEnvelope
+decode_struct!(oasis7_agent_api::ObservationEnvelope, roundtrip_observation_envelope {
+    agent_id: ("agent_id", String, required),
+    world_time: ("world_time", u64, required),
+    mode: (
+        "mode",
+        oasis7_agent_api::ProviderExecutionMode,
+        scalar(oasis7_agent_api::ProviderExecutionMode::HeadlessAgent)
+    ),
+    observation_schema_version: (
+        "observation_schema_version",
+        String,
+        text_default(oasis7_agent_api::provider_observation_schema_version_default_v1())
+    ),
+    action_schema_version: (
+        "action_schema_version",
+        String,
+        text_default(oasis7_agent_api::provider_action_schema_version_default_v1())
+    ),
+    environment_class: ("environment_class", Option<String>, default),
+    fallback_reason: ("fallback_reason", Option<String>, default),
+    observation: ("observation", oasis7_agent_api::ProviderObservation, required),
+    recent_event_summary: ("recent_event_summary", Vec<String>, default),
+    memory_summary: ("memory_summary", Option<String>, default),
+    action_catalog: ("action_catalog", Vec<oasis7_agent_api::ActionCatalogEntry>, default),
+    module_command_catalog: (
+        "module_command_catalog",
+        Vec<oasis7_wasm_abi::ModuleCommandCatalogEntry>,
+        default
+    ),
+    timeout_budget_ms: ("timeout_budget_ms", u64, required),
+});
+
 // Source: crates/oasis7_proto/src/viewer.rs :: PlayerAuthProof
 decode_struct!(
     oasis7_proto::viewer::PlayerAuthProof,
@@ -516,6 +762,86 @@ decode_struct!(
         id: ("id", String, required),
     }
 );
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderExecutionMode
+decode_enum!(oasis7_agent_api::ProviderExecutionMode, roundtrip_provider_execution_mode, external, "", "", {
+    "player_parity" => PlayerParity,
+    "headless_agent" => HeadlessAgent,
+});
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderInteractionTarget
+decode_struct!(
+    oasis7_agent_api::ProviderInteractionTarget,
+    roundtrip_provider_interaction_target {
+        target_ref: ("target_ref", String, required),
+        target_kind: ("target_kind", String, required),
+        interaction_hint: ("interaction_hint", String, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderMissionContext
+decode_struct!(oasis7_agent_api::ProviderMissionContext, roundtrip_provider_mission_context {
+    goal_summary: ("goal_summary", String, required),
+    blocked_reason: ("blocked_reason", Option<String>, default),
+});
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderNavigationNode
+decode_struct!(
+    oasis7_agent_api::ProviderNavigationNode,
+    roundtrip_provider_navigation_node {
+        node_ref: ("node_ref", String, required),
+        relation: ("relation", String, required),
+        relative_hint: ("relative_hint", String, required),
+        traversable: ("traversable", bool, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderNearbyEntity
+decode_struct!(oasis7_agent_api::ProviderNearbyEntity, roundtrip_provider_nearby_entity {
+    entity_ref: ("entity_ref", String, required),
+    kind: ("kind", String, required),
+    relation: ("relation", String, required),
+    relative_hint: ("relative_hint", String, required),
+    interaction_hint: ("interaction_hint", Option<String>, default),
+});
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderObservation
+decode_struct!(oasis7_agent_api::ProviderObservation, roundtrip_provider_observation {
+    self_state: ("self_state", oasis7_agent_api::ProviderSelfState, required),
+    mission_context: ("mission_context", oasis7_agent_api::ProviderMissionContext, required),
+    nearby_entities: ("nearby_entities", Vec<oasis7_agent_api::ProviderNearbyEntity>, default),
+    recent_events: ("recent_events", Vec<oasis7_agent_api::ProviderRecentEvent>, default),
+    local_navigation_graph: (
+        "local_navigation_graph",
+        Vec<oasis7_agent_api::ProviderNavigationNode>,
+        default
+    ),
+    hazard_summary: ("hazard_summary", Vec<String>, default),
+    interaction_targets: (
+        "interaction_targets",
+        Vec<oasis7_agent_api::ProviderInteractionTarget>,
+        default
+    ),
+});
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderRecentEvent
+decode_struct!(
+    oasis7_agent_api::ProviderRecentEvent,
+    roundtrip_provider_recent_event {
+        event_ref: ("event_ref", String, required),
+        kind: ("kind", String, required),
+        summary: ("summary", String, required),
+        age_ticks: ("age_ticks", u64, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderSelfState
+decode_struct!(oasis7_agent_api::ProviderSelfState, roundtrip_provider_self_state {
+    location_ref: ("location_ref", String, required),
+    pose_hint: ("pose_hint", String, required),
+    status_flags: ("status_flags", Vec<String>, default),
+    resource_summary: ("resource_summary", std::collections::BTreeMap<String, i64>, default),
+});
 
 // Source: crates/oasis7_client_api/src/world_service.rs :: RequestCorrelation
 decode_struct!(
@@ -663,6 +989,101 @@ decode_enum!(crate::safe_alternative::SafeAlternativeOperationV1, roundtrip_safe
     },
 });
 
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: SchedulerIntentV1
+decode_struct!(
+    crate::legacy_world_service::SchedulerIntentV1,
+    roundtrip_scheduler_intent_v1 {
+        agent_id: ("agent_id", String, required),
+        request_id: ("request_id", String, required),
+        delegation_generation: ("delegation_generation", u64, required),
+        task_prefix_binding_revision: ("task_prefix_binding_revision", u16, default),
+        captured_base_binding: (
+            "captured_base_binding",
+            oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1,
+            required
+        ),
+        operation: (
+            "operation",
+            crate::legacy_world_service::SchedulerOperationV1,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: SchedulerOperationV1
+decode_enum!(crate::legacy_world_service::SchedulerOperationV1, roundtrip_scheduler_operation_v1, adjacent, "operation", "data", {
+    "task_provider_prefix" => TaskProviderPrefix {
+        context: ("context", oasis7_agent_api::game::TaskContextIdentityV1, required),
+    },
+    "task_provider_failure" => TaskProviderFailure {
+        context: ("context", oasis7_agent_api::game::TaskContextIdentityV1, required),
+        reason: ("reason", String, required),
+    },
+    "provider_prefix" => ProviderPrefix {
+        request: ("request", oasis7_agent_api::ContinuousAgentRequestContextV1, required),
+        context_digest: ("context_digest", String, required),
+    },
+    "provider_failure" => ProviderFailure {
+        request: ("request", oasis7_agent_api::ContinuousAgentRequestContextV1, required),
+        reason: ("reason", String, required),
+    },
+    "reserve_lease" => ReserveLease (oasis7_agent_api::legacy_economy::CognitionLeaseRequestV1),
+    "settle_lease" => SettleLease {
+        lease_id: ("lease_id", String, required),
+        consumed_amount: ("consumed_amount", u64, required),
+    },
+    "release_lease" => ReleaseLease {
+        lease_id: ("lease_id", String, required),
+    },
+    "admit_continuation" => AdmitContinuation (oasis7_agent_api::legacy_scheduler::CognitionContinuationProposalV1),
+    "transition_continuation" => TransitionContinuation {
+        continuation_id: ("continuation_id", String, required),
+        to: ("to", oasis7_agent_api::legacy_scheduler::ContinuationStatusV1, required),
+        logical_tick: ("logical_tick", u64, required),
+    },
+    "consume_continuation_budget" => ConsumeContinuationBudget {
+        continuation_id: ("continuation_id", String, required),
+        budget_spent: ("budget_spent", u64, required),
+        current_context: (
+            "current_context",
+            oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
+            required
+        ),
+    },
+    "resume_wake" => ResumeWake {
+        wake_id: ("wake_id", String, required),
+        proposal: (
+            "proposal",
+            oasis7_agent_api::legacy_scheduler::CognitionContinuationProposalV1,
+            required
+        ),
+        budget_spent: ("budget_spent", u64, required),
+        resume: (
+            "resume",
+            oasis7_agent_api::legacy_scheduler::CognitionContinuationResumeRequestV1,
+            required
+        ),
+        current_context: (
+            "current_context",
+            oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
+            required
+        ),
+    },
+    "handoff_wake" => HandoffWake {
+        wake_id: ("wake_id", String, required),
+        disposition: (
+            "disposition",
+            oasis7_agent_api::legacy_scheduler::CognitionWakeDispositionV1,
+            required
+        ),
+        current_context: (
+            "current_context",
+            oasis7_agent_api::legacy_scheduler::CognitionContextDigestsV1,
+            required
+        ),
+    },
+});
+
 // Source: crates/oasis7_client_api/src/world_service.rs :: SignedReadRequest
 decode_generic_struct!(
     crate::world_service::SignedReadRequest,
@@ -732,3 +1153,31 @@ decode_struct!(
         genesis_digest: ("genesis_digest", String, required),
     }
 );
+
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: WorldServicePayloadV1
+decode_enum!(crate::legacy_world_service::WorldServicePayloadV1, roundtrip_world_service_payload_v1, adjacent, "kind", "payload", {
+    "game_starter_claim" => GameStarterClaim (crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameStarterClaimV1>),
+    "game_participant_register" => GameParticipantRegister {
+        owner: (
+            "owner",
+            crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameParticipantRegisterV1>,
+            required
+        ),
+        admission: (
+            "admission",
+            crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameParticipantAdmissionV1>,
+            required
+        ),
+    },
+    "gameplay_json" => GameplayJson (Vec<u8>),
+    "agent_chat" => AgentChat (oasis7_proto::viewer::AgentChatRequest),
+    "safe_alternative" => SafeAlternative (crate::world_service::SignedReadRequest<crate::safe_alternative::SafeAlternativeCommandV1>),
+    "cognition" => Cognition (crate::world_service::SignedReadRequest<crate::world_service_wire::CognitionIntentV1>),
+    "feedback_ack" => FeedbackAck (crate::world_service::SignedReadRequest<crate::world_service_wire::FeedbackAckIntentV1>),
+    "delegation" => Delegation (crate::world_service::SignedReadRequest<crate::world_service_wire::AgentSignerDelegationChangeV1>),
+    "scheduler" => Scheduler (crate::world_service::SignedReadRequest<crate::legacy_world_service::SchedulerIntentV1>),
+    "game_task_create" => GameTaskCreate (crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameTaskCreateV1>),
+    "game_goal_publish" => GameGoalPublish (crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameGoalPublishV1>),
+    "game_executor_control" => GameExecutorControl (crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameExecutorControlV1>),
+    "game_native_delegation" => GameNativeDelegation (crate::world_service::SignedReadRequest<oasis7_agent_api::game::GameNativeDelegationControlV1>),
+});

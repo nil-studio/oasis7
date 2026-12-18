@@ -24,6 +24,7 @@ pub(super) struct SettledRuleAction<'front> {
     front: &'front FrontData,
     guard: PreparedGuard,
     final_action: Option<OwnedTickEnvelope>,
+    from_module_resolution: bool,
     movement: Option<PreparedActorBody<'front>>,
     rejection: Option<PublishedActionResult>,
 }
@@ -69,6 +70,10 @@ impl PublishedSettledAction<'_> {
 }
 
 impl<'front> SettledRuleAction<'front> {
+    pub(super) fn is_from_module_resolution(&self) -> bool {
+        self.from_module_resolution
+    }
+
     pub(super) fn into_origin(self) -> RuleActionOrigin<'front> {
         RuleActionOrigin {
             front: self.front,
@@ -208,13 +213,61 @@ where
                 let result = self.publish_actor_action(front, prepared, maximum)?;
                 Some((result, settled.into_origin()))
             }
+            // This terminal error belongs after Rule and its fees. Only the
+            // canonical replicated driver may execute a service intent.
+            Action::WorldServiceIntent { .. } => {
+                return self.contribute(|ctx| {
+                    super::governance::reject_ordinary(
+                        crate::world::governance_authorization::GovernanceGateFailure::Ordinary(
+                            crate::world::event_processing::SERVICE_ADMISSION_REQUIRED,
+                        ),
+                        maximum,
+                        ctx,
+                    )
+                });
+            }
+            Action::WorldRule { command, .. }
+                if super::organization_deposit_action::supported(command) =>
+            {
+                if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+                    self.publish_action_outcome(front, accepted, maximum)?;
+                }
+                self.ensure_tick_journal_stage()?;
+                let body = self
+                    .contribute_direct_estate_deposit(
+                        front,
+                        settled.final_action.as_ref(),
+                        &[],
+                        maximum,
+                        |_, _| Ok(true),
+                    )?
+                    .ok_or(PagedActionError::Invalid("missing estate deposit body"))?;
+                let stage = self.commands.stage.as_mut().expect("estate deposit stage");
+                let index = stage.private_event_count();
+                let cause = crate::CausedBy::Action(front.original.id);
+                let meta = oasis7_world_state::control_page_cbor::TickEventMeta {
+                    caused_by: Some(&cause),
+                    ..stage.module_event_metadata()
+                };
+                let event = self.control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| {
+                        ctx.wrap_tick_domain_event(meta, body, maximum)
+                            .map_err(PagedActionError::from)
+                    })
+                })?;
+                let id =
+                    stage.append_indexed_rule_result(self.control, front.original.id, event)?;
+                Some((PublishedActionResult { id, index }, settled.into_origin()))
+            }
             Action::MaintainFactory { .. }
             | Action::RecycleFactory { .. }
             | Action::PauseFactoryProduction { .. } => self
                 .publish_factory_service(front, settled, maximum)?
                 .map(|published| published.into_parts()),
             Action::BuildFactory { .. } => self.publish_factory_build(front, settled, maximum)?,
-            Action::ScheduleRecipe { .. } => self.publish_recipe_start(front, settled, maximum)?,
+            Action::ScheduleRecipe { .. } | Action::ScheduleEssentialRecipe { .. } => {
+                self.publish_recipe_start(front, settled, maximum)?
+            }
             Action::ValidateProduct { .. } => {
                 self.publish_product_validation(front, settled, maximum)?
             }
@@ -571,9 +624,9 @@ where
         maximum: usize,
         economy: Option<OwnedTickEnvelope>,
     ) -> Result<SettledRuleAction<'front>, PagedActionError> {
-        let final_action = self
-            .prepare_final_rule_action(front, outcome, maximum)?
-            .or(economy);
+        let rule_override = self.prepare_final_rule_action(front, outcome, maximum)?;
+        let from_module_resolution = rule_override.is_none() && economy.is_some();
+        let final_action = rule_override.or(economy);
         let guard = self.control.with_io(|tx, _, _, _| tx.guard());
         if outcome.decision().verdict == RuleVerdict::Deny {
             let rejection = self.publish_rule_rejection(
@@ -585,6 +638,7 @@ where
                 front,
                 guard,
                 final_action,
+                from_module_resolution,
                 movement: None,
                 rejection: Some(rejection),
             });
@@ -626,6 +680,7 @@ where
                 front,
                 guard,
                 final_action,
+                from_module_resolution,
                 movement: None,
                 rejection: Some(rejection),
             });
@@ -634,6 +689,7 @@ where
             front,
             guard,
             final_action,
+            from_module_resolution,
             movement,
             rejection: None,
         })

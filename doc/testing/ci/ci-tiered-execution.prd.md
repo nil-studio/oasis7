@@ -29,7 +29,7 @@ Trace ID: O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df
 
 依赖图/Git 输入无法解析时仍保留保守全量，不能将解析失败误报为确定的路径缺口。
 
-规则使用事件基线的可信版本；引入独立目录前先将归属及真实验证入口登记进基线。新增独立脚本优先放入已登记的受管职责子目录（`scripts/security/`、`scripts/governance/`、`scripts/ops/`、`scripts/packaging/`、`scripts/viewer/`），避免在 `scripts/` 根目录平铺引发前置登记 PR；`oasis7_required_packages` 以 `scripts/ci-required-scope.json` 为单一数据源，由执行驱动直接读取。
+规则使用事件基线的可信版本；引入独立目录前先将归属及真实验证入口登记进基线。新增独立脚本优先放入已登记的受管职责子目录（如 `scripts/security/`、`scripts/governance/`、`scripts/tests/`；后续扩展运维、打包或前端专项脚本子目录时先登记进基线），避免在 `scripts/` 根目录平铺引发前置登记 PR；`oasis7_required_packages` 以 `scripts/ci-required-scope.json` 为单一数据源，由执行驱动直接读取。
 
 候选分支自行新增忽略规则不能为自身放行。该要求属于 CI 专业治理，不新增玩家或游戏行为要求。
 
@@ -168,7 +168,7 @@ main push 保留快速组合验证，不因每次合入重复启动完整重回�
 
 | 对象 | 审读基线事实 | 本节承接的目标与证据缺口 |
 | --- | --- | --- |
-| Trunk 安装 | [基线安装器](https://github.com/eng-cc/oasis7/blob/fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e/scripts/install-ci-trunk.sh)已为 Linux x86_64 固定预编译包、校验摘要与版本；[基线 Rust CI](https://github.com/eng-cc/oasis7/blob/fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e/.github/workflows/rust.yml)的相关路径已使用它。[基线 Release Web 构建](https://github.com/eng-cc/oasis7/blob/fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e/.github/workflows/release-packages.yml)仍在 binary 缓存未命中时执行源码安装。 | Release 复用现有经过验证的预编译安装路径；真实安装、构建与失败行为仍需实现后验收。 |
+| Trunk 安装 | [基线安装器](https://github.com/nil-studio/oasis7/blob/fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e/scripts/install-ci-trunk.sh)已为 Linux x86_64 固定预编译包、校验摘要与版本；[基线 Rust CI](https://github.com/nil-studio/oasis7/blob/fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e/.github/workflows/rust.yml)的相关路径已使用它。[基线 Release Web 构建](https://github.com/nil-studio/oasis7/blob/fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e/.github/workflows/release-packages.yml)仍在 binary 缓存未命中时执行源码安装。 | Release 复用现有经过验证的预编译安装路径；真实安装、构建与失败行为仍需实现后验收。 |
 | 工具缓存 | Rust CI 与 Release 使用不同的 Trunk 缓存对象和 key。 | 明确 Release 的可信写入来源、实际 ref/scope 和消费者；当前审读未建立跨 tag 命中及节省时间的实测结论。 |
 | apt 依赖 | Rust run `42052064452` 的 `viewer-performance-report` 在索引更新等待近六小时后取消。 | Rust 与 native cache 消费者通过共享 helper 限制总预算、分类重试并清理受控进程。 |
 

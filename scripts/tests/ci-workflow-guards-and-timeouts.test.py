@@ -115,6 +115,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
         expected_limits = {
             '.github/workflows/_reusable-rust-ordinary-builds.yml': {
                 'oasis7-test-build-candidate': 55,
+                'oasis7-test-build-candidate-workspace': 55,
                 'oasis7-wasm-fixtures-candidate': 10,
                 'ordinary-dependency-warmup': 30,
                 'oasis7-test-build-trusted': 90,
@@ -211,6 +212,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'deploy': 5,
             },
             '.github/workflows/ecs-packages.yml': {
+                'plan': 5,
                 'web': 18,
                 'native': 135,
                 'native-trusted': 135,
@@ -413,12 +415,12 @@ class ReleasePackagingJobTimeoutContractTests(unittest.TestCase):
 class DependabotCoverageGuardTests(unittest.TestCase):
     EXCLUDED_NPM_DIRECTORIES = {
         '/.github/actions/cache-sdk': 'vendored fixed actions/cache 55cc SDK closure; update patch/provenance together',
+        '/tools/oasis7-command-center/ui': 'paused desktop command center prototype UI; excluded from automated npm churn',
     }
     EXCLUDED_CARGO_DIRECTORIES = {
-        **({
-            '/crates/oasis7': 'retired umbrella crate removed from workspace members (#6152); pending physical deletion',
-        } if (ROOT / 'crates/oasis7/Cargo.toml').is_file() else {}),
         '/tools/oasis7-ci': 'zero-dependency standalone pure-std CI foundation workspace (#8985)',
+        '/tools/oasis7-command-center': 'paused desktop command center prototype workspace; excluded from automated Cargo churn',
+        '/tools/action_seed_codegen/tests/fixtures/json_features': 'pinned codegen compatibility fixture; locked to tested feature matrix',
         **({
             '/third_party/oasis7-ci': 'frozen versioned CI foundation source release (#8835)',
         } if (ROOT / 'third_party/oasis7-ci/Cargo.toml').is_file() else {}),
@@ -429,6 +431,7 @@ class DependabotCoverageGuardTests(unittest.TestCase):
         '/tools/wasm_build_suite/templates/minimal_module': 'zero-dependency minimal template',
         '/vendor/if-watch-3.2.2': 'vendored crate patched by root Cargo.toml',
         '/vendor/libp2p-quic-0.15.0': 'vendored crate patched by root Cargo.toml',
+        '/vendor/snow-0.10.0': 'vendored crate patched by root Cargo.toml',
         **({
             '/vendor/rustls-0.23.46': 'archive-pinned Linux WorldService source; update checksum and provenance together',
         } if (ROOT / 'vendor/rustls-0.23.46/Cargo.toml').is_file() else {}),
@@ -572,8 +575,9 @@ class DependabotCoverageGuardTests(unittest.TestCase):
         all_cargo_dirs = self._tracked_manifest_directories(r'Cargo\.toml')
         cargo_patterns = updates.get('cargo', [])
         covered_cargo_roots = {d for d in all_cargo_dirs if self._matches_any(d, cargo_patterns)}
+        excluded_cargo_roots = set(self.EXCLUDED_CARGO_DIRECTORIES) & all_cargo_dirs
         workspace_members = set()
-        for ws_root in covered_cargo_roots:
+        for ws_root in covered_cargo_roots | excluded_cargo_roots:
             workspace_members.update(self._cargo_workspace_member_directories(ws_root))
         standalone_cargo_dirs = all_cargo_dirs - workspace_members
 

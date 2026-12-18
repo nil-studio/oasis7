@@ -57,9 +57,9 @@
   - 在 prompt 约束中增加 `move_agent.to` 不得指向当前位置的显式规则，降低无效移动概率。
 - 已验证（命令）：
   - `env -u RUSTC_WRAPPER cargo test -p oasis7_agent_harness prompt_budget_peak_targets_use_relaxed_reserve_values -- --nocapture`
-  - `env -u RUSTC_WRAPPER cargo test -p oasis7 llm_prompt_profile_uses_relaxed_token_budget_for_stability -- --nocapture`
-  - `env -u RUSTC_WRAPPER cargo test -p oasis7 llm_agent_prompt_contains_execute_until_and_exploration_guidance -- --nocapture`
-  - `env -u RUSTC_WRAPPER cargo check -p oasis7`
+  - `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host llm_prompt_profile_uses_relaxed_token_budget_for_stability -- --nocapture`
+  - `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host llm_agent_prompt_contains_execute_until_and_exploration_guidance -- --nocapture`
+  - `env -u RUSTC_WRAPPER cargo check -p oasis7_runtime_host`
   - `env -u RUSTC_WRAPPER cargo run -p oasis7_provider_tools --bin oasis7_llm_agent_demo -- llm_bootstrap --ticks 30 --report-json .tmp/lmso29_final_30_promptfix/report.json`
 
 ## 回归观察

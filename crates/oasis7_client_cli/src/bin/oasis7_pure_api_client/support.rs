@@ -207,12 +207,12 @@ pub(super) fn build_signed_prompt_apply_request(
     player_id: &str,
     private_key_hex: &str,
     public_key_hex: Option<&str>,
-    expected_version: Option<u64>,
     updated_by: Option<String>,
     system_prompt_override: Option<Option<String>>,
     short_term_goal_override: Option<Option<String>>,
     long_term_goal_override: Option<Option<String>>,
     preview: bool,
+    identity: &super::prompt_write::PromptIdentity,
 ) -> Result<PromptControlApplyRequest, String> {
     let public_key = resolve_public_key_hex(private_key_hex, public_key_hex)?;
     let nonce = next_u64_id();
@@ -221,16 +221,16 @@ pub(super) fn build_signed_prompt_apply_request(
         player_id: player_id.to_string(),
         public_key: Some(public_key.clone()),
         auth: None,
-        strong_auth_grant: None,
-        expected_version,
+        strong_auth_grant: identity.strong_auth_grant.clone(),
+        expected_version: Some(identity.expected_version),
         updated_by,
         system_prompt_override,
         short_term_goal_override,
         long_term_goal_override,
-        request_id: None,
-        session_epoch: None,
-        binding_epoch: None,
-        expected_authority_epoch: None,
+        request_id: Some(identity.request_id.clone()),
+        session_epoch: Some(identity.session_epoch),
+        binding_epoch: Some(identity.binding_epoch),
+        expected_authority_epoch: Some(identity.authority_epoch.clone()),
     };
     let intent = if preview {
         PromptControlAuthIntent::Preview
@@ -256,8 +256,8 @@ pub(super) fn build_signed_prompt_rollback_request(
     private_key_hex: &str,
     public_key_hex: Option<&str>,
     to_version: u64,
-    expected_version: Option<u64>,
     updated_by: Option<String>,
+    identity: &super::prompt_write::PromptIdentity,
 ) -> Result<PromptControlRollbackRequest, String> {
     let public_key = resolve_public_key_hex(private_key_hex, public_key_hex)?;
     let nonce = next_u64_id();
@@ -266,14 +266,14 @@ pub(super) fn build_signed_prompt_rollback_request(
         player_id: player_id.to_string(),
         public_key: Some(public_key.clone()),
         auth: None,
-        strong_auth_grant: None,
+        strong_auth_grant: identity.strong_auth_grant.clone(),
         to_version,
-        expected_version,
+        expected_version: Some(identity.expected_version),
         updated_by,
-        request_id: None,
-        session_epoch: None,
-        binding_epoch: None,
-        expected_authority_epoch: None,
+        request_id: Some(identity.request_id.clone()),
+        session_epoch: Some(identity.session_epoch),
+        binding_epoch: Some(identity.binding_epoch),
+        expected_authority_epoch: Some(identity.authority_epoch.clone()),
     };
     let proof = sign_prompt_control_rollback_auth_proof(
         &request,
@@ -428,4 +428,84 @@ pub(super) fn terminal_recovery(response: &ViewerResponse) -> bool {
 
 pub(super) fn is_terminal_error(response: &ViewerResponse) -> bool {
     matches!(response, ViewerResponse::Error { .. })
+}
+
+pub(super) fn build_signed_transfer_material_quote_request(
+    mut request: TransferMaterialQuoteRequest,
+    private_key_hex: &str,
+) -> Result<TransferMaterialQuoteRequest, String> {
+    let public_key = resolve_public_key_hex(private_key_hex, request.public_key.as_deref())?;
+    request.public_key = Some(public_key.clone());
+    request.auth = None;
+    let proof = sign_transfer_material_quote_auth_proof(
+        &request,
+        next_u64_id(),
+        public_key.as_str(),
+        private_key_hex,
+    )?;
+    request.auth = Some(proof);
+    Ok(request)
+}
+
+pub(super) fn enrich_transfer_material_quote_response(
+    hello_ack: &Value,
+    mut response: Value,
+) -> Result<Value, String> {
+    match response.get("type").and_then(Value::as_str) {
+        Some("transfer_material_quote_preflight") => {
+            if let Some(quote) = response.get_mut("quote").and_then(Value::as_object_mut) {
+                let colocated = quote
+                    .get("path_id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| id.starts_with("direct_colocated:"))
+                    || quote.get("recommendation").and_then(Value::as_str)
+                        == Some("submit_direct_colocated_handoff");
+                let mode = if colocated {
+                    "direct_colocated"
+                } else {
+                    "transit_logistics"
+                };
+                quote.insert("handoff_mode".into(), Value::String(mode.into()));
+                quote.insert("colocated_slot_exempt".into(), Value::Bool(colocated));
+            }
+            Ok(json!({ "hello_ack": hello_ack, "response": response }))
+        }
+        Some("gameplay_action_error") | Some("error") => {
+            Ok(json!({ "hello_ack": hello_ack, "response": response }))
+        }
+        other => Err(format!(
+            "unexpected quote-transfer-material response type: {other:?}"
+        )),
+    }
+}
+
+pub(super) fn build_signed_schedule_recipe_quote_request(
+    mut request: ScheduleRecipeQuoteRequest,
+    private_key_hex: &str,
+) -> Result<ScheduleRecipeQuoteRequest, String> {
+    let public_key = resolve_public_key_hex(private_key_hex, request.public_key.as_deref())?;
+    request.public_key = Some(public_key.clone());
+    request.auth = None;
+    let proof = sign_schedule_recipe_quote_auth_proof(
+        &request,
+        next_u64_id(),
+        public_key.as_str(),
+        private_key_hex,
+    )?;
+    request.auth = Some(proof);
+    Ok(request)
+}
+
+pub(super) fn enrich_schedule_recipe_quote_response(
+    hello_ack: &Value,
+    response: Value,
+) -> Result<Value, String> {
+    match response.get("type").and_then(Value::as_str) {
+        Some("schedule_recipe_quote_preflight") | Some("gameplay_action_error") | Some("error") => {
+            Ok(json!({ "hello_ack": hello_ack, "response": response }))
+        }
+        other => Err(format!(
+            "unexpected quote-schedule-recipe response type: {other:?}"
+        )),
+    }
 }

@@ -67,7 +67,7 @@
 - `doc/testing/manual/README.md`：`manual/` 子树 landing page，按 Web UI 页面闭环、真实 Playwright 流程、formal public-testnet attach 与模型视觉评审分流；具体 manual 保留 operator 真值，不并入下方模块 PRD 三件套长表。
 - `doc/testing/performance/performance-coverage-gap-matrix-2026-06-09.md`：按 surface 汇总现有性能覆盖、当前缺口、建议补测和建议 tier 的速查表。
 - `doc/testing/performance/compile-metrics-v2-warm-check.design.md`：Compile Metrics V2 warm/no-op check 的技术合同、冷/暖隔离、schema/identity、阈值与 rollout；它补充性能矩阵，不承载可变任务状态。
-- [`doc/testing/ci/ci-engine-and-policy-decoupling.design.md`](ci/ci-engine-and-policy-decoupling.design.md)：CI 控制面三层解耦（L1 `scripts/ci_engine/` 零业务标识纯机制引擎、L2 可组合 `package_capabilities` 能力契约、L3 单一策略数据与 `ordinary` / `workspace_support` 双物化执行契约）、`policy_sha` 提取隔离与动态 AST 防耦合门禁设计。
+- [`doc/testing/ci/ci-engine-and-policy-decoupling.design.md`](ci/ci-engine-and-policy-decoupling.design.md)：CI 控制面三层解耦（L1 `tools/oasis7-ci/src/` 零业务标识纯机制引擎、L2 可组合 `package_capabilities` 能力契约、L3 单一策略数据与 `ordinary` / `workspace_support` 双物化执行契约）、`policy_sha` 提取隔离与动态 AST 防耦合门禁设计。
 - [`doc/testing/ci/ci-slimming-and-retirement-governance.md`](ci/ci-slimming-and-retirement-governance.md)：CI 瘦身治理权威规范，定义门禁准入/准出四大原则、四维量化评估与全仓工作流五档处置基线，以及跨受信 `BASE` 五步安全退场 SOP 与消费者核查模板。
 - [`doc/testing/ci/ci-versioned-foundation-package.design.md`](ci/ci-versioned-foundation-package.design.md)：版本化 CI 独立基础包（`oasis7-ci`，采用与根业务 Workspace 物理隔离的独立 Rust Workspace 强类型 CLI 实现）与五层防回退目标架构设计（`#8835`），定义五类控制面分权、`policy_sha` 源码与预烘焙二进制双态发版/回滚准入、前置语言中立双语料历史 PR 回灌（永久精选集材料保全/测试侧格式归一 + 发版前滚动 100-PR）、仅消费静态配置投影的单一拓扑双 Rust 工作流编译、承接 `#8812`/`#8818`/`#8833` 的容器化与逐调用单元证据编译消重、同源缓存配对、按包渐进防降级配置、Tier-2 双池隔离、`R1..R6` 全仓总成本棘轮，以及按子命令“暗落盘默认关闭 -> 回灌+旁路影子验证 -> 独立切流”未验证不启用路线（终态对齐普通 PR `created_at` 全样本 `P95 <= 10m`）。
 - Provider dual-mode 历史 blocker 已收敛到 `doc/world-simulator/llm/provider-agent-dual-mode.prd.md`、`provider-agent-dual-mode-contract.md` 与复签 evidence；当前 task blockers 只从 PR、实际 CI 与评审记录（Issue 按需） 进入。
@@ -102,6 +102,7 @@ Builtin WASM CI 历史收口：早期 m1 independent multi-runner、required-che
 | `doc/testing/ci/ci-test-coverage.prd.md` | [CI 共享设计：独立承接](ci/ci-tiered-execution.design.md#ci-coverage-design) |
 | `doc/testing/ci/ci-testcase-tiering.prd.md` | [CI 共享设计：独立承接](ci/ci-tiered-execution.design.md#ci-case-tier-design) |
 | `doc/testing/ci/ci-tiered-execution.prd.md` | `doc/testing/ci/ci-tiered-execution.design.md` |
+| [CI 分级执行 PRD（共享原生产物与完整分层）](ci/ci-tiered-execution.prd.md#ci-formal-process) | `doc/testing/ci/preview-provider-native-test-artifacts.design.md` |
 | `doc/testing/governance/llm-skip-tick-ratio-metric.prd.md` | `doc/testing/governance/llm-skip-tick-ratio-metric.design.md` |
 | `doc/testing/prd.md`（Durable Playability Evidence Governance） | `testing-manual.md` 的 L4A/L4B/L5 operator steps | 已吸收的 2026-05 playability governance batch：Git history 与 PR 与实际验证记录 |
 | `doc/testing/governance/token-genesis-allocation-audit-checklist.prd.md` | `doc/testing/governance/token-genesis-allocation-audit-checklist.design.md` |

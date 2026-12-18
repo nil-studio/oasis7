@@ -312,12 +312,19 @@ pub(super) fn assert_complete_original_rows(
 
 #[test]
 fn literal_original_keys_profiles_and_payloads_cover_every_agent_column() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
+    literal_original_keys_profiles_and_payloads_cover_every_agent_column_case(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn literal_original_keys_profiles_and_payloads_cover_every_agent_column_zstd() {
+    literal_original_keys_profiles_and_payloads_cover_every_agent_column_case(
+        PageCompression::Zstd,
+    );
+}
+fn literal_original_keys_profiles_and_payloads_cover_every_agent_column_case(
+    compression: PageCompression,
+) {
+    {
         let directory = Directory::new();
         let path = directory.0.join("oracle");
         let roots = {

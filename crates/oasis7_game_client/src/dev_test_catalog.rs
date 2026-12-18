@@ -1,6 +1,4 @@
 //! Trusted operator-only account catalog; never registered as a model tool.
-// Used by hosted-custody targets and unit tests when default features are enabled (#7609).
-#![allow(dead_code)]
 
 use serde::{Deserialize, Serialize};
 use std::os::unix::{
@@ -142,6 +140,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
 }
 
 /// Trusted business lookup, never a model-provided credential path.
+#[cfg(feature = "hosted-custody")]
 pub(crate) fn lookup(directory: &Path, account_ref: &str) -> Result<Account, String> {
     private_directory(directory)?;
     let bytes =
@@ -156,6 +155,7 @@ pub(crate) fn lookup(directory: &Path, account_ref: &str) -> Result<Account, Str
     }
     Ok(account)
 }
+#[cfg(feature = "hosted-custody")]
 impl Account {
     pub(crate) fn verify_current(&self, unlock: &[u8]) -> Result<(), String> {
         let config: crate::identity_client::IdentityClientConfig = serde_json::from_slice(
@@ -179,6 +179,7 @@ impl Account {
 }
 
 /// Called only under the session service's shared control/admission lock.
+#[cfg(feature = "hosted-custody")]
 pub(crate) fn set_disabled(
     directory: &Path,
     account_ref: &str,

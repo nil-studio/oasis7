@@ -27,6 +27,10 @@ pub(in crate::world) mod action_outcome;
 mod actor_dispatch;
 #[path = "paged_tick_agents.rs"]
 mod agents;
+#[path = "paged_tick_industry_output.rs"]
+mod industry_output;
+pub(in crate::world::paged_actions) use agents::ActorBank;
+pub(in crate::world::paged_actions) use industry_output::IndustryBank;
 #[path = "paged_tick_alliance_rows.rs"]
 mod alliance_rows;
 #[path = "paged_tick_body_actions.rs"]
@@ -115,6 +119,7 @@ mod organization_deposit_action;
 pub(in crate::world) mod policy_input;
 #[path = "paged_tick_product_validation.rs"]
 mod product_validation;
+pub(in crate::world) use product_validation::RecipeValidationEvent;
 // dark: #8600
 #[path = "paged_tick_economy.rs"]
 mod economy;
@@ -124,8 +129,17 @@ mod organization;
 mod proposal_prepare;
 #[path = "paged_tick_recipe.rs"]
 mod recipe;
+#[path = "paged_tick_recipe_due.rs"]
+mod recipe_due;
 #[path = "paged_tick_recipe_rows.rs"]
 mod recipe_rows;
+#[path = "paged_tick_recipe_settlement.rs"]
+mod recipe_settlement;
+pub(in crate::world) enum SystemTailEvent {
+    Epoch(claims::roster::EpochEvent),
+    Recipe(recipe_settlement::RecipeTerminalEvent),
+    Contract(economic_contracts::expiry::ContractExpiryEvent),
+}
 #[path = "paged_tick_rule_frame.rs"]
 mod rule_frame;
 #[path = "paged_tick_rule_settlement.rs"]
@@ -135,6 +149,7 @@ mod starter_claims;
 // dark: #8600
 #[path = "paged_tick_safe_binding.rs"]
 mod safe_binding;
+pub(in crate::world) use safe_binding::retained_master_resources;
 #[path = "paged_tick_stage_s1_authority.rs"]
 mod stage_s1_authority;
 #[path = "paged_tick_state_root.rs"]
@@ -180,10 +195,13 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     organization: organization::OrganizationRows<'frame>,
     claims: claims::ClaimRows<'frame>,
     starter_claims: starter_claims::StarterRows<'frame>,
+    stage_s1_batch: Option<stage_s1_authority::BusinessLedger>,
     stage_s1_authority: Option<stage_s1_authority::PreparedSessionPrefix<'frame>>,
     threat: Option<threat_heatmap::PaidThreatHeatmap>,
     stage_s1_session_allocations:
         &'frame super::super::stage_s1_session_owner::SessionAllocationBank,
+    actor_bank: &'frame ActorBank,
+    industry_bank: &'frame IndustryBank,
     stage_s1_parent_roots: &'frame Arc<ReservedValue<RootSetV1>>,
     _fee: MemoryReservation,
 }
@@ -294,10 +312,13 @@ where
             organization,
             claims: claims::ClaimRows::new(&state.world.state, &state.memory),
             starter_claims: starter_claims::StarterRows::new(&state.world.state, &state.memory),
+            stage_s1_batch: None,
             stage_s1_authority: None,
             threat: None,
             stage_s1_session_allocations: &state.stage_s1_session_allocations,
             stage_s1_parent_roots: &state.roots,
+            actor_bank: &state.actor_bank,
+            industry_bank: &state.industry_bank,
             _fee: fee,
         })
     }

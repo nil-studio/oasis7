@@ -1,6 +1,6 @@
 use self::periodic_connection_diagnostic::TraceSink;
+use super::ViewerLiveDecisionMode;
 use super::auth::verify_session_register_auth_proof_for_recovery;
-use super::live::ViewerLiveDecisionMode;
 use super::protocol::{
     AuthoritativeBatchFinality, AuthoritativeChallengeAck, AuthoritativeChallengeCommand,
     AuthoritativeChallengeError, AuthoritativeChallengeResolveRequest,
@@ -19,8 +19,8 @@ use super::protocol::{
 use crate::geometry::GeoPos;
 use crate::runtime::{
     Action as RuntimeAction, DomainEvent as RuntimeDomainEvent, Journal as RuntimeJournal,
-    ReleaseSecurityPolicy, Snapshot as RuntimeSnapshot, World as RuntimeWorld,
-    WorldError as RuntimeWorldError, WorldEventBody as RuntimeWorldEventBody, blake3_hex,
+    Snapshot as RuntimeSnapshot, World as RuntimeWorld, WorldError as RuntimeWorldError,
+    WorldEventBody as RuntimeWorldEventBody, blake3_hex,
 };
 use crate::simulator::{PlayerGameplayRecentFeedback, RunnerMetrics, WorldEvent, WorldSnapshot};
 use oasis7_agent_api::world_action::ResourceKind;
@@ -32,10 +32,13 @@ use oasis7_simulator::{
     SNAPSHOT_VERSION, WorldConfig, WorldModel, WorldScenario,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::io::{BufReader, Read, Write};
+#[cfg(test)]
+use std::io::Read;
+use std::io::{BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 #[cfg(test)]
 use std::path::Path;
+#[cfg(test)]
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -142,7 +145,6 @@ mod snapshot_privacy;
 #[path = "runtime_live/social_quote.rs"]
 mod social_quote;
 mod starter_industrial_outcome;
-mod stream_session;
 mod support;
 #[cfg(test)]
 mod tests;
@@ -160,7 +162,7 @@ use authoritative::{
     RuntimeSettlementRankingGate, RuntimeStableCheckpoint,
 };
 use claim_snapshot::build_player_agent_claim_snapshot;
-pub use config::{ChainLinkPolicy, ViewerRuntimeLiveServerConfig, ViewerRuntimeLiveServerError};
+pub use config::{ViewerRuntimeLiveServerConfig, ViewerRuntimeLiveServerError};
 use constants::*;
 pub use control_plane::runtime_agent_chat_echo_enabled_from_env;
 use control_plane::{RuntimeLlmSidecar, RuntimePlayerBindingPlan};
@@ -202,6 +204,7 @@ pub struct ViewerRuntimeLiveServer {
     control_state: control_state::ControlStatePublisher,
     next_auto_play_step_at: Option<Instant>,
     last_chain_committed_height: u64,
+    published_recovery_projection: Option<chain_link::PublishedRecoveryProjection>,
     verified_world_view: Option<crate::world_service::verified_view::VerifiedWorldView>,
     world_service_query_state: crate::world_service::client::WorldServiceQueryState,
     world_service_clients: world_service_client_cache::ClientCache,
@@ -214,8 +217,6 @@ pub struct ViewerRuntimeLiveServer {
         oasis7_client_api::world_service::RequestCorrelation,
         crate::world_service::wire::WorldServicePayloadV1,
     )>,
-    chain_observer_loader: Arc<Mutex<chain_link::ObserverLoader>>,
-    last_chain_observer_identity: Option<(u64, u64, u64, String)>,
     confirmed_player_gameplay_progress_time: Option<u64>,
     snapshot_config: WorldConfig,
     seed_model: Option<WorldModel>,
@@ -304,10 +305,11 @@ impl ViewerRuntimeLiveServer {
         let (mut world, snapshot_config, seed_model, chunk_runtime) =
             bootstrap_runtime_live_world(&config).map_err(ViewerRuntimeLiveServerError::Init)?;
         let mut recovered_generation = None;
-        if let Some(recovery_dir) = config
-            .generated_world_dir
-            .as_deref()
-            .map(|dir| dir.join("runtime-live-authoritative-recovery"))
+        if !ViewerRuntimeLiveServerConfig::HOSTED_ONLY
+            && let Some(recovery_dir) = config
+                .generated_world_dir
+                .as_deref()
+                .map(|dir| dir.join("runtime-live-authoritative-recovery"))
         {
             std::fs::create_dir_all(&recovery_dir)?;
             let preflight_path = recovery_dir.join(format!(
@@ -324,29 +326,6 @@ impl ViewerRuntimeLiveServer {
                 let generation = serde_json::from_slice::<
                     recovery_receipt::RuntimeAuthoritativeRecoveryGeneration,
                 >(&metadata)
-                .or_else(|generation_error| {
-                    serde_json::from_slice::<AuthoritativeRecoveryAck<u64>>(&metadata)
-                        .map(
-                            |ack| recovery_receipt::RuntimeAuthoritativeRecoveryGeneration {
-                                schema_version: 0,
-                                reorg_epoch: ack.reorg_epoch,
-                                ack,
-                                authoritative_batches: VecDeque::new(),
-                                next_authoritative_batch_id: 1,
-                                authoritative_challenges: VecDeque::new(),
-                                next_authoritative_challenge_id: 1,
-                                stable_checkpoints: VecDeque::new(),
-                                session_policy: RuntimeSessionPolicy::default(),
-                                session_revoke_metadata: Vec::new(),
-                                rollback_readiness: BTreeMap::new(),
-                                consumed_strict_audit_nonces: BTreeSet::new(),
-                                runtime_action_players: BTreeMap::new(),
-                                consumed_rollback_operator_nonces: BTreeSet::new(),
-                                session_side_effects: Default::default(),
-                            },
-                        )
-                        .map_err(|_| generation_error)
-                })
                 .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
                 world = committed.world;
                 if generation.ack.reorg_epoch != generation.reorg_epoch
@@ -372,12 +351,7 @@ impl ViewerRuntimeLiveServer {
             }
         }
         wake_dispatch::ensure_viewer_runtime_binding(&mut world, &config)?;
-        let chain_linked = config.world_service.is_some()
-            || config
-                .chain_status_bind
-                .as_deref()
-                .map(str::trim)
-                .is_some_and(|value| !value.is_empty());
+        let chain_linked = config.uses_world_service();
         if !chain_linked {
             apply_provider_backed_bootstrap_authorities(
                 &mut world,
@@ -408,7 +382,7 @@ impl ViewerRuntimeLiveServer {
             }
             None => RuntimeLlmSidecar::new(config.decision_mode),
         });
-        llm_sidecar.provider_service_required = config.world_service.is_some() || chain_linked;
+        llm_sidecar.provider_service_required = chain_linked;
         llm_sidecar.provider_service_config = config.world_service.clone();
         llm_sidecar.provider_service_lineage_store_explicit =
             config.world_service.is_some() && config.ensure_service_agent_lineage_store().is_ok();
@@ -444,6 +418,7 @@ impl ViewerRuntimeLiveServer {
             initial_world_time,
             next_auto_play_step_at: None,
             last_chain_committed_height: 0,
+            published_recovery_projection: None,
             verified_world_view: None,
             world_service_query_state,
             world_service_clients,
@@ -453,8 +428,6 @@ impl ViewerRuntimeLiveServer {
             prepared_gameplay_lookup: None,
             prepared_world_service_submission: None,
             pending_world_service_gameplay: Vec::new(),
-            chain_observer_loader: Arc::new(Mutex::new(chain_link::ObserverLoader::default())),
-            last_chain_observer_identity: None,
             confirmed_player_gameplay_progress_time: None,
             snapshot_config,
             seed_model,
@@ -583,12 +556,6 @@ impl ViewerRuntimeLiveServer {
         Ok(())
     }
 
-    pub fn run_once(&mut self) -> Result<(), ViewerRuntimeLiveServerError> {
-        let listener = TcpListener::bind(&self.config.bind_addr)?;
-        let (stream, _) = listener.accept()?;
-        self.serve_stream(stream)
-    }
-
     fn hosted_public_join_mode(&self) -> bool {
         self.config.hosted_public_join_mode
     }
@@ -611,13 +578,7 @@ impl ViewerRuntimeLiveServer {
     }
 
     fn chain_link_enabled(&self) -> bool {
-        self.config.world_service.is_some()
-            || self
-                .config
-                .chain_status_bind
-                .as_deref()
-                .map(str::trim)
-                .is_some_and(|value| !value.is_empty())
+        self.config.uses_world_service()
     }
 
     pub(super) fn world_service_client(
@@ -869,15 +830,7 @@ impl ViewerRuntimeLiveServer {
 
             drop(loop_phase);
             let _periodic_phase = stream_budget_diagnostics::phase(7);
-            let (write_fenced, chain_link_enabled, chain_poll_interval, service_mode) = {
-                let server = lock_shared_server(&shared)?;
-                (
-                    server.authoritative_recovery_write_fence.is_some(),
-                    server.chain_link_enabled(),
-                    server.config.chain_poll_interval,
-                    server.config.world_service.is_some(),
-                )
-            };
+            let service_mode = lock_shared_server(&shared)?.config.uses_world_service();
             let mut output = response_outbox::ResponseOutbox::new(limits);
             if service_mode
                 && periodic_io
@@ -888,23 +841,6 @@ impl ViewerRuntimeLiveServer {
                     Level::WARN,
                     "viewer periodic service read deferred",
                     "viewer periodic service read deferred",
-                );
-            }
-            if !write_fenced
-                && !service_mode
-                && chain_link_enabled
-                && session.initial_snapshot_sent
-                && session.should_poll_chain(chain_poll_interval)
-                && let Err(err) = Self::sync_chain_linked_runtime_minimized_lock(
-                    &shared,
-                    &mut session,
-                    &mut output,
-                )
-            {
-                emit_stderr_or_event(
-                    Level::WARN,
-                    format!("viewer runtime live: chain sync skipped: {err:?}").as_str(),
-                    "viewer runtime live chain sync skipped",
                 );
             }
 

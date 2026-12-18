@@ -194,47 +194,50 @@ fn default_8192_links_with_small_delta_match_old_bytes_without_hash_read_registr
             },
         );
     }
+    // The write limit alone does not bound control state node usage. With 192
+    // links per transaction the Full fixture exhausts that budget at offset 384.
+    const SETUP_BATCH: usize = 32;
     let mut roots = RootSetV1::empty("large-authorization-root".into(), [7; 32]).unwrap();
-    for start in (0..link_count).step_by(32) {
-        {
-            let base = parent(roots);
-            let live = base.fence().unwrap();
-            let mut tx = ExecutionTransaction::begin(base, [9; 32], &pages, &memory, limits())
-                .expect("bounded setup transaction");
-            let mut io = quota();
-            let cancel: fn() -> bool = || false;
-            let mut ctx =
-                ControlPageContext::new(&memory, &mut io, work(), 100_000, cancel).unwrap();
-            fill_disk(
-                &mut tx,
-                &pages,
-                &mut ctx,
-                links.iter().skip(start).take(32),
-                start == 0,
-            )
-            .unwrap_or_else(|e| panic!("setup insert {start}: {e:?}"));
-            let guard = tx.guard();
-            let sealed = tx.seal(&guard, &live, 1).unwrap();
-            for node in &sealed.new_nodes {
-                pages
-                    .clone()
-                    .put_node(
-                        *blake3::hash(&node.bytes).as_bytes(),
-                        memory
-                            .reserve(node.bytes.len(), MemoryClass::Ordinary)
-                            .unwrap()
-                            .retain(node.bytes.clone()),
-                    )
-                    .unwrap();
+    {
+        let setup_links: Vec<_> = links.iter().collect();
+        for start in (0..link_count).step_by(SETUP_BATCH) {
+            let end = (start + SETUP_BATCH).min(link_count);
+            {
+                let base = parent(roots);
+                let live = base.fence().unwrap();
+                let mut tx = ExecutionTransaction::begin(base, [9; 32], &pages, &memory, limits())
+                    .expect("bounded setup transaction");
+                let mut io = quota();
+                let cancel: fn() -> bool = || false;
+                let mut ctx =
+                    ControlPageContext::new(&memory, &mut io, work(), 600_000, cancel).unwrap();
+                fill_disk(
+                    &mut tx,
+                    &pages,
+                    &mut ctx,
+                    setup_links[start..end].iter().copied(),
+                    start == 0,
+                )
+                .unwrap_or_else(|e| panic!("setup insert {start}: {e:?}"));
+                let guard = tx.guard();
+                let sealed = tx.seal(&guard, &live, 1).unwrap();
+                for node in &sealed.new_nodes {
+                    pages
+                        .clone()
+                        .put_node(
+                            *blake3::hash(&node.bytes).as_bytes(),
+                            memory
+                                .reserve(node.bytes.len(), MemoryClass::Ordinary)
+                                .unwrap()
+                                .retain(node.bytes.clone()),
+                        )
+                        .unwrap();
+                }
+                roots = sealed.record.after.clone();
             }
-            roots = sealed.record.after.clone();
-        }
-        if (start + 32) % 1024 == 0 {
-            eprintln!(
-                "large-root setup links={} charged={}",
-                start + 32,
-                memory.used()
-            );
+            if end == link_count || end / 1024 > start / 1024 {
+                eprintln!("large-root setup links={end} charged={}", memory.used());
+            }
         }
     }
     let base = parent(roots);

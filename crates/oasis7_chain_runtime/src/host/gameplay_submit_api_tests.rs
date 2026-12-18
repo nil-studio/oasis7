@@ -922,6 +922,10 @@ fn committed_recipe_origin_ack_hash_matches_actual_nonce_bound_payload() {
                         &action.payload_cbor,
                     )
                     .unwrap();
+                super::super::runtime_submission::check_canonical_submission(
+                    &action.payload_cbor,
+                    false,
+                );
                 let origin = envelope
                     .gameplay_submission_origin
                     .expect("verified origin");
@@ -941,4 +945,33 @@ fn committed_recipe_origin_ack_hash_matches_actual_nonce_bound_payload() {
     );
     runtime.lock().unwrap().stop().unwrap();
     let _ = std::fs::remove_dir_all(world_dir);
+}
+
+#[test]
+fn recipe_submission_preserves_origin_in_paid_catalog() {
+    let action = oasis7_runtime::Action::ScheduleRecipe {
+        requester_agent_id: "builder-a".into(),
+        factory_id: "factory.test".into(),
+        recipe_id: "recipe.test".into(),
+        plan: oasis7_wasm_abi::RecipeExecutionPlan::accepted(1, vec![], vec![], vec![], 0, 1),
+        logistics_route_ids: vec![],
+        logistics_path_ids: vec![],
+    };
+    let origin = oasis7_runtime::GameplaySubmissionOrigin {
+        verified_player_id: "browser-player".into(),
+        public_key: "a".repeat(64),
+        auth_nonce: 7,
+        hosted_registration_nonce: None,
+        requester_agent_id: "builder-a".into(),
+        factory_id: "factory.test".into(),
+        recipe_id: "recipe.test".into(),
+    };
+    let bytes = super::build_gameplay_submit_action_payload(action, Some(origin.clone())).unwrap();
+    let envelope =
+        oasis7_world_service::consensus_action_payload::decode_consensus_action_payload_envelope(
+            &bytes,
+        )
+        .unwrap();
+    assert_eq!(envelope.gameplay_submission_origin, Some(origin));
+    super::super::runtime_submission::check_canonical_submission(&bytes, false);
 }

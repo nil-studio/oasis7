@@ -32,7 +32,7 @@
 
 长 PRD、原任务、数值与历史失败不删除；旧 design 已归并退役。进一步删除须先核清全部引用、
 配对、动态/外部分发消费者。原版本见
-[固定 Git 来源](https://github.com/eng-cc/oasis7/blob/2adfc08706f1905c131adc0597a9ae5e99ceb2dd/doc/readme/gap/readme-gap-distributed-prod-hardening-gap12345.prd.md)。
+[固定 Git 来源](https://github.com/nil-studio/oasis7/blob/2adfc08706f1905c131adc0597a9ae5e99ceb2dd/doc/readme/gap/readme-gap-distributed-prod-hardening-gap12345.prd.md)。
 
 ## 目标
 - 收口 Gap 1：将 `oasis7_node` 的 PoS 主循环关键算法与阈值判定下沉到 `oasis7_consensus`，避免双轨共识语义漂移。
@@ -51,7 +51,7 @@
     - 存储挑战门控升级为多样本验证与最小匹配阈值。
     - gap sync 升级为按高度重试与错误上报。
     - UDP gossip 自动发现对端地址并动态加入广播 peers。
-  - `crates/oasis7`
+  - `crates/oasis7_chain_runtime`
     - `oasis7_viewer_live` 的 `triad_distributed` 参数与启动路径支持“最小引导拓扑”。
   - `crates/oasis7_runtime/src/world/persistence.rs`
     - DistFS 恢复失败审计记录落盘。

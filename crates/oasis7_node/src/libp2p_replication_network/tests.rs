@@ -83,7 +83,6 @@ fn libp2p_replication_network_request_falls_back_to_local_handler_when_enabled()
             }),
         )
         .expect("register local handler");
-
     let response = network
         .request("/aw/node/replication/ping", b"hello")
         .expect("local request");
@@ -101,7 +100,6 @@ fn libp2p_replication_network_request_response_between_peers() {
     wait_until("listener bind", listen_deadline, || {
         !listener.listening_addrs().is_empty()
     });
-
     let dial_addr = listening_addr_with_peer_id(&listener);
     listener
         .register_handler(
@@ -113,7 +111,6 @@ fn libp2p_replication_network_request_response_between_peers() {
             }),
         )
         .expect("register listener handler");
-
     let dialer = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
         listen_addrs: vec!["/ip4/127.0.0.1/tcp/0".parse().expect("dialer addr")],
         bootstrap_peers: vec![dial_addr],
@@ -123,7 +120,6 @@ fn libp2p_replication_network_request_response_between_peers() {
     wait_until("dialer connection", connect_deadline, || {
         !dialer.connected_peers().is_empty()
     });
-
     let request_deadline = Instant::now() + Duration::from_secs(10);
     let mut last_result = None;
     while Instant::now() < request_deadline {
@@ -145,62 +141,6 @@ fn libp2p_replication_network_request_response_between_peers() {
 }
 
 #[test]
-fn libp2p_replication_network_redials_bootstrap_peer_until_listener_is_ready() {
-    let reserved_listener =
-        TcpListener::bind("127.0.0.1:0").expect("reserve bootstrap listener port");
-    let bootstrap_port = reserved_listener
-        .local_addr()
-        .expect("reserved bootstrap addr")
-        .port();
-    drop(reserved_listener);
-
-    let bootstrap_addr = format!("/ip4/127.0.0.1/tcp/{bootstrap_port}")
-        .parse()
-        .expect("bootstrap addr");
-    let dialer = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
-        listen_addrs: vec!["/ip4/127.0.0.1/tcp/0".parse().expect("dialer addr")],
-        bootstrap_peers: vec![bootstrap_addr],
-        ..Libp2pReplicationNetworkConfig::default()
-    });
-
-    std::thread::sleep(Duration::from_millis(200));
-
-    let listener = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
-        listen_addrs: vec![
-            format!("/ip4/127.0.0.1/tcp/{bootstrap_port}")
-                .parse()
-                .expect("listener addr"),
-        ],
-        peer_record: Some(test_peer_record("late-listener")),
-        ..Libp2pReplicationNetworkConfig::default()
-    });
-    listener
-        .register_handler(
-            "/aw/node/replication/ping",
-            Box::new(|payload| {
-                let mut out = payload.to_vec();
-                out.extend_from_slice(b"-late");
-                Ok(out)
-            }),
-        )
-        .expect("register listener handler");
-
-    let connect_deadline = Instant::now() + Duration::from_secs(10);
-    wait_until(
-        "dialer reconnects to late listener",
-        connect_deadline,
-        || !dialer.connected_peers().is_empty(),
-    );
-
-    let listener_deadline = Instant::now() + Duration::from_secs(10);
-    wait_until(
-        "late listener sees connected peer",
-        listener_deadline,
-        || !listener.connected_peers().is_empty(),
-    );
-}
-
-#[test]
 fn libp2p_replication_network_request_waits_for_delayed_bootstrap_connection() {
     let reserved_listener =
         TcpListener::bind("127.0.0.1:0").expect("reserve bootstrap listener port");
@@ -209,7 +149,6 @@ fn libp2p_replication_network_request_waits_for_delayed_bootstrap_connection() {
         .expect("reserved bootstrap addr")
         .port();
     drop(reserved_listener);
-
     let bootstrap_addr = format!("/ip4/127.0.0.1/tcp/{bootstrap_port}")
         .parse()
         .expect("bootstrap addr");
@@ -218,7 +157,7 @@ fn libp2p_replication_network_request_waits_for_delayed_bootstrap_connection() {
         bootstrap_peers: vec![bootstrap_addr],
         ..Libp2pReplicationNetworkConfig::default()
     });
-
+    let (done_tx, done_rx) = std::sync::mpsc::sync_channel::<()>(1);
     let listener_thread = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(250));
         let listener = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
@@ -240,66 +179,59 @@ fn libp2p_replication_network_request_waits_for_delayed_bootstrap_connection() {
                 }),
             )
             .expect("register delayed listener handler");
-        std::thread::sleep(Duration::from_secs(3));
+        let listener_deadline = Instant::now() + Duration::from_secs(10);
+        wait_until(
+            "delayed listener sees connected dialer",
+            listener_deadline,
+            || !listener.connected_peers().is_empty(),
+        );
+        assert_eq!(listener.connected_peers().len(), 1);
+        done_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("wait for delayed request completion");
     });
-
     let response = dialer
         .request("/aw/node/replication/ping", b"node")
-        .expect("request should wait for delayed connection");
+        .expect("request should redial and wait for delayed bootstrap connection");
     assert_eq!(response, b"node-delayed".to_vec());
-
+    assert_eq!(dialer.connected_peers().len(), 1);
+    done_tx.send(()).expect("signal delayed listener shutdown");
     listener_thread
         .join()
         .expect("join delayed listener thread");
 }
 
 #[test]
-fn filtered_request_peers_uses_protocol_retry_cooldown_peers_as_last_resort() {
-    let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig::default());
-    let observer_peer = PeerId::random();
-    let sequencer_peer = PeerId::random();
-    network.mark_peer_for_protocol_retry_cooldown(
-        "/aw/node/replication/fetch-commit/1.0.0",
-        observer_peer,
-    );
-
-    let filtered = network.filtered_request_peers(
-        "/aw/node/replication/fetch-commit/1.0.0",
-        vec![observer_peer, sequencer_peer],
-    );
-    assert_eq!(filtered, vec![sequencer_peer]);
-
-    let filtered_only_cooldown = network.filtered_request_peers(
-        "/aw/node/replication/fetch-commit/1.0.0",
-        vec![observer_peer],
-    );
-    assert_eq!(filtered_only_cooldown, vec![observer_peer]);
-}
-
-#[test]
-fn filtered_request_peers_excludes_transport_retry_cooldown_peers_across_protocols() {
-    let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig::default());
-    let observer_peer = PeerId::random();
-    let sequencer_peer = PeerId::random();
-    network.mark_peer_for_transport_retry_cooldown(observer_peer);
-
-    let filtered = network.filtered_request_peers(
-        "/aw/node/replication/fetch-commit/1.0.0",
-        vec![observer_peer, sequencer_peer],
-    );
-    assert_eq!(filtered, vec![sequencer_peer]);
-
-    let cross_protocol_filtered = network.filtered_request_peers(
-        "/aw/node/replication/ping",
-        vec![observer_peer, sequencer_peer],
-    );
-    assert_eq!(cross_protocol_filtered, vec![sequencer_peer]);
-
-    let filtered_only_cooldown = network.filtered_request_peers(
-        "/aw/node/replication/fetch-commit/1.0.0",
-        vec![observer_peer],
-    );
-    assert_eq!(filtered_only_cooldown, vec![observer_peer]);
+fn filtered_request_peers_enforces_protocol_and_transport_cooldowns_with_last_resort_fallback() {
+    let protocol = "/aw/node/replication/fetch-commit/1.0.0";
+    let ping_protocol = "/aw/node/replication/ping";
+    for cross_protocol in [false, true] {
+        let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig::default());
+        let observer_peer = PeerId::random();
+        let sequencer_peer = PeerId::random();
+        if cross_protocol {
+            network.mark_peer_for_transport_retry_cooldown(observer_peer);
+        } else {
+            network.mark_peer_for_protocol_retry_cooldown(protocol, observer_peer);
+        }
+        assert_eq!(
+            network.filtered_request_peers(protocol, vec![observer_peer, sequencer_peer]),
+            vec![sequencer_peer]
+        );
+        let expected_ping = if cross_protocol {
+            vec![sequencer_peer]
+        } else {
+            vec![observer_peer, sequencer_peer]
+        };
+        assert_eq!(
+            network.filtered_request_peers(ping_protocol, vec![observer_peer, sequencer_peer]),
+            expected_ping
+        );
+        assert_eq!(
+            network.filtered_request_peers(protocol, vec![observer_peer]),
+            vec![observer_peer]
+        );
+    }
 }
 
 #[test]
@@ -357,66 +289,47 @@ fn filtered_request_peers_skips_zero_score_peer_when_positive_candidates_exist()
 }
 
 #[test]
-fn filtered_request_peers_retries_protocol_retry_cooldown_peer_after_retry_window() {
-    let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
-        protocol_retry_cooldown_after: Duration::from_secs(60),
-        ..Libp2pReplicationNetworkConfig::default()
-    });
+fn filtered_request_peers_retries_protocol_and_transport_cooldown_peers_after_retry_window() {
     let protocol = "/aw/node/replication/fetch-commit/1.0.0";
-    let cooled_peer = PeerId::random();
-    let healthy_peer = PeerId::random();
-    let candidates = vec![cooled_peer, healthy_peer];
-    network.mark_peer_for_protocol_retry_cooldown(protocol, cooled_peer);
-
-    assert_eq!(
-        network.filtered_request_peers(protocol, candidates.clone()),
-        vec![healthy_peer]
-    );
-
-    // Expire the registered deadline without depending on runner scheduling.
-    *network
-        .protocol_retry_cooldown_peers
-        .lock()
-        .expect("lock protocol cooldowns")
-        .get_mut(protocol)
-        .expect("tracked protocol")
-        .get_mut(&cooled_peer)
-        .expect("tracked peer") = Instant::now();
-
-    assert_eq!(
-        network.filtered_request_peers(protocol, candidates.clone()),
-        candidates
-    );
-}
-
-#[test]
-fn filtered_request_peers_retries_transport_retry_cooldown_peer_after_retry_window() {
-    let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
-        protocol_retry_cooldown_after: Duration::from_secs(60),
-        ..Libp2pReplicationNetworkConfig::default()
-    });
-    let protocol = "/aw/node/replication/fetch-commit/1.0.0";
-    let cooled_peer = PeerId::random();
-    let healthy_peer = PeerId::random();
-    let candidates = vec![cooled_peer, healthy_peer];
-    network.mark_peer_for_transport_retry_cooldown(cooled_peer);
-
-    assert_eq!(
-        network.filtered_request_peers(protocol, candidates.clone()),
-        vec![healthy_peer]
-    );
-
-    *network
-        .transport_retry_cooldown_peers
-        .lock()
-        .expect("lock transport cooldowns")
-        .get_mut(&cooled_peer)
-        .expect("tracked peer") = Instant::now();
-
-    assert_eq!(
-        network.filtered_request_peers(protocol, candidates.clone()),
-        candidates
-    );
+    for transport_scope in [false, true] {
+        let network = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
+            protocol_retry_cooldown_after: Duration::from_secs(60),
+            ..Libp2pReplicationNetworkConfig::default()
+        });
+        let cooled_peer = PeerId::random();
+        let healthy_peer = PeerId::random();
+        let candidates = vec![cooled_peer, healthy_peer];
+        if transport_scope {
+            network.mark_peer_for_transport_retry_cooldown(cooled_peer);
+        } else {
+            network.mark_peer_for_protocol_retry_cooldown(protocol, cooled_peer);
+        }
+        assert_eq!(
+            network.filtered_request_peers(protocol, candidates.clone()),
+            vec![healthy_peer]
+        );
+        if transport_scope {
+            *network
+                .transport_retry_cooldown_peers
+                .lock()
+                .expect("lock transport cooldowns")
+                .get_mut(&cooled_peer)
+                .expect("tracked peer") = Instant::now();
+        } else {
+            *network
+                .protocol_retry_cooldown_peers
+                .lock()
+                .expect("lock protocol cooldowns")
+                .get_mut(protocol)
+                .expect("tracked protocol")
+                .get_mut(&cooled_peer)
+                .expect("tracked peer") = Instant::now();
+        }
+        assert_eq!(
+            network.filtered_request_peers(protocol, candidates.clone()),
+            candidates
+        );
+    }
 }
 
 #[test]
@@ -600,7 +513,7 @@ fn libp2p_replication_network_retries_previously_cooled_down_single_peer_after_r
     let dialer = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
         listen_addrs: vec!["/ip4/127.0.0.1/tcp/0".parse().expect("dialer addr")],
         bootstrap_peers: vec![listening_addr_with_peer_id(&listener)],
-        protocol_retry_cooldown_after: Duration::from_millis(250),
+        protocol_retry_cooldown_after: Duration::from_millis(40),
         ..Libp2pReplicationNetworkConfig::default()
     });
     let connect_deadline = Instant::now() + Duration::from_secs(10);
@@ -621,7 +534,7 @@ fn libp2p_replication_network_retries_previously_cooled_down_single_peer_after_r
         ));
     }
 
-    std::thread::sleep(Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(80));
 
     let recovered = dialer
         .request("/aw/node/replication/ping", b"node")
@@ -1010,7 +923,7 @@ fn libp2p_replication_network_caps_peer_request_by_remaining_budget() {
         .register_handler(
             "/aw/node/replication/slow",
             Box::new(|_payload| {
-                std::thread::sleep(Duration::from_millis(1_500));
+                std::thread::sleep(Duration::from_millis(600));
                 Ok(b"late".to_vec())
             }),
         )

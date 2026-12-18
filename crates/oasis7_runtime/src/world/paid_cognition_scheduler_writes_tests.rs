@@ -86,42 +86,54 @@ pub(in crate::world) fn world(positional: bool) -> World {
 
 #[test]
 fn scheduler_expiry_publishes_exact_native_mixed_bucket_and_legacy_images() {
-    for (case, positional, capacity) in [(44, false, 0), (45, false, 1), (46, true, 1)] {
-        let memory = MemoryBudget::new(128 << 20, 0).unwrap();
-        let pages = pages(&memory);
-        let base = world(positional);
-        let mut expected = base.clone();
-        expected.expire_cognition_continuations_at_tick(2).unwrap();
-        let roots = genesis(&base.cognition, &pages);
-        let mut io = quota();
-        let mut source_keys = keys();
-        let family = qualify_cognition_current_state_v1(
-            &roots,
-            &mut WorldFieldReadContextV1 {
-                root: &roots.state[0],
-                state: &pages,
-                values: ValueReadContext {
-                    source: &pages,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut io,
-                },
-                key_work: &mut source_keys,
-                semantic_bytes: 4096,
-                record_bytes: 128 << 10,
-                take_state_error: || None,
-                cancelled: || false,
+    run_scheduler_expiry_cases(false, &[(44, 0), (45, 1)]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn scheduler_expiry_publishes_positional_legacy_root_replacement_image() {
+    run_scheduler_expiry_cases(true, &[(46, 1)]);
+}
+
+fn run_scheduler_expiry_cases(positional: bool, cases: &[(u8, usize)]) {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let base = world(positional);
+    let mut expected = base.clone();
+    expected.expire_cognition_continuations_at_tick(2).unwrap();
+    let roots = genesis(&base.cognition, &pages);
+    let mut base_io = quota();
+    let mut base_keys = keys();
+    let family = qualify_cognition_current_state_v1(
+        &roots,
+        &mut WorldFieldReadContextV1 {
+            root: &roots.state[0],
+            state: &pages,
+            values: ValueReadContext {
+                source: &pages,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut base_io,
             },
-            &mut StateScanBudget {
-                nodes_remaining: 100_000,
-                read_bytes_remaining: 64 << 20,
-                leaves_remaining: 1000,
-            },
-            &mut read_work(),
-            &mut 1000,
-        )
-        .unwrap();
-        let parent = parent(roots);
+            key_work: &mut base_keys,
+            semantic_bytes: 4096,
+            record_bytes: 128 << 10,
+            take_state_error: || None,
+            cancelled: || false,
+        },
+        &mut StateScanBudget {
+            nodes_remaining: 100_000,
+            read_bytes_remaining: 64 << 20,
+            leaves_remaining: 1000,
+        },
+        &mut read_work(),
+        &mut 1000,
+    )
+    .unwrap();
+    for &(case, capacity) in cases {
+        let mut io = base_io.clone();
+        let mut source_keys = base_keys.clone();
+        let parent = parent(roots.clone());
         let live = parent.fence().unwrap();
         let mut tx = ExecutionTransaction::begin(
             parent,

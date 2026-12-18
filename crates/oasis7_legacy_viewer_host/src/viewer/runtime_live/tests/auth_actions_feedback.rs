@@ -1,7 +1,8 @@
 use super::*;
 
 #[test]
-fn runtime_gameplay_action_dispatch_rejection_emits_error_then_rejected_snapshot() {
+fn runtime_anonymous_gameplay_and_collect_data_rejections_stay_connection_scoped_on_shared_server()
+{
     const ACTION_ID: &str = "build_factory_smelter_mk1";
     const ERROR_MESSAGE: &str = "gameplay_action requires auth proof";
     let _guard = lock_test_llm_env();
@@ -18,6 +19,8 @@ fn runtime_gameplay_action_dispatch_rejection_emits_error_then_rejected_snapshot
         .next()
         .cloned()
         .expect("seed agent");
+
+    // 1. Subscribed session receives GameplayActionError followed by rejected Snapshot.
     let request = crate::viewer::GameplayActionRequest {
         action_id: ACTION_ID.to_string(),
         target_agent_id: agent_id.clone(),
@@ -26,25 +29,22 @@ fn runtime_gameplay_action_dispatch_rejection_emits_error_then_rejected_snapshot
         public_key: None,
         auth: None,
     };
-    let mut session = RuntimeLiveSession::new();
-    session.subscribed.insert(ViewerStream::Snapshot);
+    let mut subscribed = RuntimeLiveSession::new();
+    subscribed.subscribed.insert(ViewerStream::Snapshot);
     let (mut writer, peer) = test_writer_pair();
-
     server
         .handle_request(
-            ViewerRequest::GameplayAction { request },
-            &mut session,
+            ViewerRequest::GameplayAction {
+                request: request.clone(),
+            },
+            &mut subscribed,
             &mut writer,
         )
         .expect("synchronous gameplay rejection should remain a protocol response");
     writer.flush().expect("flush gameplay rejection responses");
 
     let responses = read_available_runtime_live_responses(&peer, Duration::from_millis(200));
-    assert_eq!(
-        responses.len(),
-        2,
-        "snapshot subscribers should receive rejection context immediately after the error"
-    );
+    assert_eq!(responses.len(), 2);
     match &responses[0] {
         ViewerResponse::GameplayActionError { error } => {
             assert_eq!(error.code, "auth_proof_required");
@@ -76,7 +76,7 @@ fn runtime_gameplay_action_dispatch_rejection_emits_error_then_rejected_snapshot
         other => panic!("expected rejection snapshot second, got {other:?}"),
     }
     assert_eq!(
-        session
+        subscribed
             .local_gameplay_feedback
             .lock()
             .expect("session feedback")
@@ -103,61 +103,23 @@ fn runtime_gameplay_action_dispatch_rejection_emits_error_then_rejected_snapshot
     );
     assert!(server.latest_player_gameplay_feedback.is_none());
     assert!(server.scoped_gameplay_feedback.is_empty());
-    let mut other = RuntimeLiveSession::new();
-    assert!(
-        server
-            .compat_snapshot_for_session(&mut other)
-            .player_gameplay
-            .expect("public gameplay")
-            .recent_feedback
-            .is_none()
-    );
-}
+    let mut bystander = RuntimeLiveSession::new();
+    assert!(session_feedback(&mut server, &mut bystander).is_none());
 
-#[test]
-fn runtime_gameplay_action_dispatch_rejection_without_snapshot_subscription_emits_only_error() {
-    const ACTION_ID: &str = "build_factory_smelter_mk1";
-    const ERROR_MESSAGE: &str = "gameplay_action requires auth proof";
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    let request = crate::viewer::GameplayActionRequest {
-        action_id: ACTION_ID.to_string(),
-        target_agent_id: agent_id.clone(),
-        actor_agent_id: None,
-        player_id: "player-a".to_string(),
-        public_key: None,
-        auth: None,
-    };
-    let mut session = RuntimeLiveSession::new();
+    // 2. Unsubscribed session receives only GameplayActionError and retains connection-local feedback.
+    let mut unsubscribed = RuntimeLiveSession::new();
     let (mut writer, peer) = test_writer_pair();
-
     server
         .handle_request(
             ViewerRequest::GameplayAction { request },
-            &mut session,
+            &mut unsubscribed,
             &mut writer,
         )
         .expect("synchronous gameplay rejection should remain a protocol response");
     writer.flush().expect("flush gameplay rejection response");
 
     let responses = read_available_runtime_live_responses(&peer, Duration::from_millis(200));
-    assert_eq!(
-        responses.len(),
-        1,
-        "unsubscribed clients must not receive a snapshot"
-    );
+    assert_eq!(responses.len(), 1);
     match &responses[0] {
         ViewerResponse::GameplayActionError { error } => {
             assert_eq!(error.code, "auth_proof_required");
@@ -167,9 +129,7 @@ fn runtime_gameplay_action_dispatch_rejection_without_snapshot_subscription_emit
         }
         other => panic!("expected only gameplay action error, got {other:?}"),
     }
-    assert!(server.latest_player_gameplay_feedback.is_none());
-    assert!(server.scoped_gameplay_feedback.is_empty());
-    let local = session
+    let local = unsubscribed
         .local_gameplay_feedback
         .lock()
         .expect("session feedback");
@@ -180,6 +140,38 @@ fn runtime_gameplay_action_dispatch_rejection_without_snapshot_subscription_emit
     assert_eq!(feedback.action, "gameplay_action:build_factory_smelter_mk1");
     assert_eq!(feedback.stage, "rejected");
     assert_eq!(feedback.target_agent_id.as_deref(), Some(agent_id.as_str()));
+    drop(local);
+
+    // 3. Anonymous CollectData preflight rejection stays strictly on its own connection.
+    let mut collect_sender = RuntimeLiveSession::new();
+    let mut collect_responses = Vec::new();
+    server
+        .handle_request(
+            ViewerRequest::CollectData {
+                command: crate::viewer::CollectDataCommand::Preflight {
+                    request: crate::viewer::CollectDataRequest {
+                        electricity_cost: 1,
+                        data_amount: 1,
+                        player_id: "unverified-claim".into(),
+                        public_key: None,
+                        auth: None,
+                    },
+                },
+            },
+            &mut collect_sender,
+            &mut collect_responses,
+        )
+        .unwrap();
+    assert!(
+        session_feedback(&mut server, &mut collect_sender)
+            .unwrap()
+            .reason
+            .unwrap()
+            .contains("auth_proof_required")
+    );
+    assert!(session_feedback(&mut server, &mut bystander).is_none());
+    assert!(server.scoped_gameplay_feedback.is_empty());
+    assert!(server.latest_player_gameplay_feedback.is_none());
 }
 
 #[test]
@@ -443,60 +435,30 @@ fn runtime_feedback_isolated_across_players_and_shared_only_between_authorized_s
 }
 
 #[test]
-fn runtime_collect_data_anonymous_rejection_stays_on_its_connection() {
+fn fresh_chat_and_negotiated_prompt_success_replace_only_the_requesting_connections_feedback() {
     let _guard = lock_test_llm_env();
     let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::TwoBases)
             .with_decision_mode(ViewerLiveDecisionMode::Llm),
     )
     .unwrap();
-    let mut sender = RuntimeLiveSession::new();
-    let mut other = RuntimeLiveSession::new();
-    let mut responses = Vec::new();
-    server
-        .handle_request(
-            ViewerRequest::CollectData {
-                command: crate::viewer::CollectDataCommand::Preflight {
-                    request: crate::viewer::CollectDataRequest {
-                        electricity_cost: 1,
-                        data_amount: 1,
-                        player_id: "unverified-claim".into(),
-                        public_key: None,
-                        auth: None,
-                    },
-                },
-            },
-            &mut sender,
-            &mut responses,
-        )
-        .unwrap();
+    let agents: Vec<_> = server.world.state().agents.keys().cloned().collect();
     assert!(
-        session_feedback(&mut server, &mut sender)
-            .unwrap()
-            .reason
-            .unwrap()
-            .contains("auth_proof_required")
+        agents.len() >= 2,
+        "two_bases must seed two independent agents"
     );
-    assert!(session_feedback(&mut server, &mut other).is_none());
-    assert!(server.scoped_gameplay_feedback.is_empty());
-    assert!(server.latest_player_gameplay_feedback.is_none());
-}
-
-#[test]
-fn fresh_legacy_chat_and_prompt_success_replace_only_the_requesting_connections_feedback() {
-    let _guard = lock_test_llm_env();
-    for prompt in [false, true] {
-        let mut server = ViewerRuntimeLiveServer::new(
-            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                .with_decision_mode(ViewerLiveDecisionMode::Llm),
-        )
-        .unwrap();
-        let agent = server.world.state().agents.keys().next().unwrap().clone();
+    for (index, prompt) in [false, true].into_iter().enumerate() {
+        let agent = agents[index].clone();
+        let owner_player = if prompt {
+            "legacy-feedback-owner-prompt"
+        } else {
+            "legacy-feedback-owner-chat"
+        };
         seed_agent_chat_oc(&mut server, &agent);
-        let (public, private) = test_signer(217);
-        register_runtime_session(
+        let (public, private) = test_signer(217 + index as u8);
+        let registration = register_runtime_session(
             &mut server,
-            "legacy-feedback-owner",
+            owner_player,
             Some(&agent),
             1,
             &public,
@@ -508,8 +470,15 @@ fn fresh_legacy_chat_and_prompt_success_replace_only_the_requesting_connections_
                     request: signed_prompt_control_apply_request(
                         crate::viewer::PromptControlApplyRequest {
                             agent_id: agent.clone(),
-                            player_id: "legacy-feedback-owner".into(),
+                            player_id: owner_player.into(),
                             expected_version: Some(0),
+                            request_id: Some("apply-feedback".into()),
+                            session_epoch: registration.session_epoch,
+                            binding_epoch: registration.binding_epoch,
+                            expected_authority_epoch: Some(
+                                server.prompt_control_authority.authority_epoch.clone(),
+                            ),
+                            updated_by: Some(owner_player.into()),
                             system_prompt_override: Some(Some("system guidance".into())),
                             ..Default::default()
                         },
@@ -525,7 +494,7 @@ fn fresh_legacy_chat_and_prompt_success_replace_only_the_requesting_connections_
                 request: signed_agent_chat_request(
                     crate::viewer::AgentChatRequest {
                         agent_id: agent.clone(),
-                        player_id: Some("legacy-feedback-owner".into()),
+                        player_id: Some(owner_player.into()),
                         public_key: None,
                         auth: None,
                         message: "hello runtime feedback".into(),
@@ -544,6 +513,9 @@ fn fresh_legacy_chat_and_prompt_success_replace_only_the_requesting_connections_
             }
         };
         let mut sender = RuntimeLiveSession::new();
+        if prompt {
+            sender.negotiated_protocol = prompt_write_protocol();
+        }
         server.record_session_gameplay_rejection(
             &mut sender,
             &GameplayActionError {
@@ -597,14 +569,14 @@ fn fresh_legacy_chat_and_prompt_success_replace_only_the_requesting_connections_
             "request-local success does not silently expand read scope"
         );
         assert_eq!(
-            server
-                .llm_sidecar
-                .player_auth_last_nonce
-                .get("legacy-feedback-owner"),
+            server.llm_sidecar.player_auth_last_nonce.get(owner_player),
             Some(&2)
         );
         let mut other = RuntimeLiveSession::new();
-        other.current_player_id = Some("legacy-feedback-owner".into());
+        other.current_player_id = Some(owner_player.into());
+        if prompt {
+            other.negotiated_protocol = prompt_write_protocol();
+        }
         assert!(session_feedback(&mut server, &mut other).is_none());
         assert!(server.latest_player_gameplay_feedback.is_none());
 

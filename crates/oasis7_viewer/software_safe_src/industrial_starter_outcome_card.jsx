@@ -1,8 +1,9 @@
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 
 export function IndustrialStarterOutcomeCard(props) {
   const tr = (zh, en) => props.locale() === "zh" ? zh : en;
   const materials = items => items.map(item => `${item.kind} × ${item.amount}`).join(" · ");
+  const signedRate = rate => rate > 0 ? `+${rate}` : String(rate);
   return <Show when={props.profile}>
     <section class="panel-section" aria-label={tr("首条工业线成果", "Starter industrial outcome")}>
       <h3>{tr("首条工业线成果", "Starter industrial outcome")}</h3>
@@ -14,12 +15,21 @@ export function IndustrialStarterOutcomeCard(props) {
           <p>{tr("已结算配方用电需求", "Settled recipe power requirement")}: {settled().powerRequired}</p>
           <p>{tr("接受批次", "Accepted batches")}: {settled().acceptedBatches} · job {settled().jobId} · tick {settled().settledAt}</p>
           <p>{tr("产出归属 Agent", "Output owner Agent")}: {settled().owner}</p>
+          <p>{tr("同址后继调拨：可将 site:site-smelter 首炉铁锭以零距离同址直交（0 损耗、0 步到达、免占在途槽）补齐建造账本与 site:site-assembler 首批齿轮排产差额。", "Co-located continuation: bridge settled site:site-smelter iron ingots via zero-distance direct handoff (0 loss, 0 ticks ETA, transit-slot exempt) into the builder ledger or site:site-assembler for Assembler MK1 and first gear runs.")}</p>
           <p>{tr("首产物里程碑已记录（production_only）。稳定运行与交付仍需分别验证。", "First output milestone recorded (production_only). Stability and delivery require separate verification.")}</p>
         </>}
       </Show>
       <p>{props.profile.candidateAvailable
         ? tr("下一候选：Assembler MK1。具备候选资格，建造仍需满足当前材料、用电与授权条件。", "Next candidate: Assembler MK1. Eligibility is available; construction still requires current materials, power and authority.")
         : tr("Assembler MK1 候选资格尚未满足。", "Assembler MK1 candidate eligibility is not yet available.")}</p>
+      <Show when={props.profile.energyLoop}>
+        {loop => <div data-testid="owner-energy-loop-summary">
+          <p><strong>{tr("工业电力与矿源补给环", "Industrial electricity & mining supply loop")}</strong>: {tr(`owner Electricity 余额 ${loop().ownerElectricityBalance} · 净发电效率 ${signedRate(loop().netElectricityPerTick)}/步（发电 +${loop().grossGenerationPerTick}/步 − 在产配方耗电 ${loop().activeRecipePowerDemandPerTick}/步）`, `owner Electricity ${loop().ownerElectricityBalance} · net rate ${signedRate(loop().netElectricityPerTick)}/tick (generation +${loop().grossGenerationPerTick}/tick − active recipe demand ${loop().activeRecipePowerDemandPerTick}/tick)`)}</p>
+          <p>{tr(`在运电厂 ${loop().activePowerPlantCount} · 缺料停机电厂 ${loop().stalledPowerPlantCount} · 在运矿机 ${loop().activeMinerCount} · ${loop().positiveNetSelfSustaining ? "正净值自持已建立" : "尚未建立正净值自持"}`, `Active plants ${loop().activePowerPlantCount} · stalled plants ${loop().stalledPowerPlantCount} · active miners ${loop().activeMinerCount} · ${loop().positiveNetSelfSustaining ? "positive-net self-sustaining active" : "positive-net self-sustaining not yet active"}`)}</p>
+          <p>{tr("三能源域隔离：电厂产出仅入账工厂归属方 owner Electricity，绝不隐式充入机体可行动时长（Agent 待机电池）或 M1 储能模块。", "Three-domain energy separation: power plant output credits only factory-owner Electricity and never implicitly charges Action runway (Agent idle battery) or M1 storage.")}</p>
+          <Show when={loop().candidates.length > 0}><p><For each={loop().candidates}>{(item, idx) => <>{idx() > 0 ? " · " : ""}{`${item.displayName} (${item.unlocked ? tr("已解锁", "unlocked") : tr("需首产物后解锁", "unlocks after first product")}, ${tr("建厂电耗", "build power")} ${item.constructionElectricityCost}${item.generationPerTick ? `, +${item.generationPerTick}/${tr("步", "tick")}` : ""})`}</>}</For></p></Show>
+        </div>}
+      </Show>
     </section>
   </Show>;
 }

@@ -32,7 +32,7 @@
 <a id="实施顺序建议"></a>
 ## 历史补测排序
 
-当次排序与交付建议见 [历史实施与验收记录](https://github.com/eng-cc/oasis7/issues/4065#issuecomment-6162417589)；这是矩阵权威修订来源，不冒充所有原 perf harness 的实施 Task。持续 tier、报告/阻断、预算和有效比较条件由下表与测试入口持有，不由旧 Rank 产生新排期。
+当次排序与交付建议见 [历史实施与验收记录](https://github.com/nil-studio/oasis7/issues/4065#issuecomment-6162417589)；这是矩阵权威修订来源，不冒充所有原 perf harness 的实施 Task。持续 tier、报告/阻断、预算和有效比较条件由下表与测试入口持有，不由旧 Rank 产生新排期。
 
 <a id="先做哪三项"></a>
 ## 性能验证合同（不表达排期）

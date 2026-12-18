@@ -68,7 +68,7 @@ impl World {
                 let mut preview = self.clone();
                 let request = "native-resource-basis-transfer-preview-v1";
                 preview
-                    .bind_agent_causal_decision(
+                    .bind_agent_causal_decision_preview(
                         request,
                         agent,
                         &action,

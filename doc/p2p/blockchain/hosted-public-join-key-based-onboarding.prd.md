@@ -9,7 +9,7 @@
 | 状态 | P0 账号接入合同已采用：网页推荐 Passkey、邮箱可选、多凭证与账号会话；P0 放量仍须满足 §6.2，P1 原生密钥保持未发布。合同采用不等于全部实现、部署或验收完成 |
 | 文档路径 | `doc/p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md` |
 | 适用范围 | `hosted_public_join` 的玩家注册、登录、登录凭证、恢复与准入衔接 |
-| 历史问题基线 | `eng-cc/oasis7` 的 `main` 快照 `f69c8a666024fa564e52314965025b019fa42d4c`；核对日期 2026-10-13 |
+| 历史问题基线 | `nil-studio/oasis7` 的 `main` 快照 `f69c8a666024fa564e52314965025b019fa42d4c`；核对日期 2026-10-13 |
 | 需求标识 | 本专题使用 `PRD-KEYAUTH-001` 至 `PRD-KEYAUTH-012`，不占用未核验的 `PRD-P2P` 数字编号 |
 | 系统设计承接 | [配套系统设计](hosted-public-join-key-based-onboarding.design.md)；承接已采用的 P0 合同；实现候选和剩余验收边界见其 §18.4 |
 | 交付追溯 | Git、PR、实际 CI 与评审记录承载交付事实；Issue / Project 按需使用，本文不维护执行进度 |
@@ -75,7 +75,7 @@
 
 | 用户 | 主要诉求 | 使用场景与频率 |
 | --- | --- | --- |
-| 首次访问的试玩者 | 不填邮箱、不安装钱包扩展，尽快获得账号并进入开放的世界 | 首次创建一次，后续按需登录 |
+| 首次访问的试玩者 | 先让机器人完成一项任务，再决定是否创建账号 | 首访或重新练习 |
 | 已有邮箱账号的玩家 | 增加更便捷的登录方式，保留原角色、历史归属与资格 | 一次升级，日常使用 |
 | 多设备玩家 | 换电脑或手机后进入同一账号，管理不再使用的会话 | 换设备、设备丢失或安全检查时 |
 | 选择自行管理登录密钥的玩家 | 使用受保护的本地密钥，并能加密备份和导入 | 客户端阶段；首次配置、迁移和恢复时 |
@@ -113,9 +113,26 @@
 
 ### 2.3 页面与交互规则
 
+<a id="trial-first"></a>
+#### 首访 · 第一炉铁
+
+Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264
+
+[玩家入口](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)在本页的具体体验见[系统设计](hosted-public-join-key-based-onboarding.design.md#viewer-trial)。下述要求细化 PRD-KEYAUTH-001、002、009。范围为托管网页，公开发行阶段不变。
+
+1. 新玩家在欢迎页看到「开始试玩」和「已有账号？登录」。第一次点击主按钮就与临时机器人一起做决定。开始教学无需邮箱、设备验证、邀请码、模型配置或付款。已有会话保留正常世界入口。账号服务异常时仍可练习，进入账号页能看到故障。
+2. 进入「第一炉铁」即看到可修改的自然语言目标与主要操作「让 R7 执行」。例如要求省电或多留矿，允许先建炉，或要求到采矿为止。默认使用端侧 AI。打开页面、切换模式或刷新不发起推理。设备没有就绪模型时说明原因，手动路线仍可完成。
+3. 玩家明确提交后，机器人根据当前电量、矿石和设施制定计划，每轮只执行一个合法动作。显示计划、执行来源及资源变化。每步后重新决策，直到完成、主动停下、失败、玩家停止或达到四轮。停止后可修改目标继续，旧计划作废。产物不计入正式世界。
+   - **端侧 AI。** 只用本机已就绪的模型，目标留在设备。不自动下载或切换到云端。
+   - **自带 Key。** 在支持浏览器直连的部署，玩家可主动选择 DeepSeek，填入自己的临时推理 Key 并明确付费执行。提示目标与教学状态发给供应商、费用由玩家承担、最多四次请求、已发请求仍可能计费。不要填写隐私信息。每次委托结束后不保留 Key。
+   - **手动教学。** 无需 Key。模型缺失、连接失败或计划无效时保留进度，可自行操作并查看明确标注的规则提示。
+   - **长期游玩。** 正式世界沿用[自带模型连接](../../product/agents-world-simulation/self-supplied-model-connection.prd.md)。正式连接与教学凭据、付费授权相互独立。
+4. 允许返回、重玩或选择「保存并进入世界」。保存前说明记录只保留在当前浏览器并按登录账号区分。取消认证可以回到刚才的进度；清除站点数据会丢失记录。试玩身份不自动升级为世界角色，正式世界从该账号已有的进度或正常新手路径开始。
+5. 仅在玩家明确选择保存并进入、完成正常通行密钥验证且确认是同一账号后，连续执行本机保存和一次正常入场申请。仍需重新登录时说明账号已创建。存储失败保留结果并提供手动入场。仅登录、刷新页面或另一设备已控制世界时，不自动取得或替换控制权。
+
 #### A. 注册 / 登录入口
 
-在支持环境中，推荐入口为“免邮箱创建账号”，说明文字为“使用通行密钥，通过设备的指纹、面容或 PIN 等方式确认，无需填写邮箱”。并列提供“已有账号？登录”和“使用邮箱”；保留部署已允许的“先看看”。不得自动弹出系统认证窗口。
+玩家选择进入账号页后，在支持环境中，新账号推荐入口为“免邮箱创建账号”，说明文字为“使用通行密钥，通过设备的指纹、面容或 PIN 等方式确认，无需填写邮箱”。并列提供“已有账号？登录”和“使用邮箱”；保留部署已允许的“先看看”。不得自动弹出系统认证窗口。
 
 用户点击免邮箱创建后，主按钮进入进行中状态，避免重复提交。系统确认取消后回到原页；不自动改走邮箱，不自动创建另一个账号，也不将取消显示为系统故障。
 
@@ -325,7 +342,7 @@ Trace ID: O7-REQ-45c9a6e2-d624-4a57-bced-b96b6aa78f69
 
 ## 3. AI System Requirements｜AI 系统要求
 
-本功能不使用大模型进行身份判定、密钥生成、签名验证或恢复审批，因此没有模型能力、推理质量或 token 消耗要求。
+试玩推理与身份系统隔离。模型仅能在教学动作集合内作决定。账号功能不使用大模型进行身份判定、密钥生成、签名验证或恢复审批，因此没有模型能力、推理质量或 token 消耗要求。
 
 AI 助手可以解释操作、展示脱敏状态和指向安全中心，但不得索取用户私钥、备份口令、完整恢复证明或邮箱验证码。登录和恢复必须由确定性服务端校验与用户控制的认证器完成；自然语言“用户同意”不能替代有效的认证证据。
 
@@ -570,12 +587,12 @@ P1 原生密钥仍属后续范围，不能由 P0 采用推断已发布；P0 源�
 | [W2] | FIDO Alliance：Passkeys | 同步与设备绑定凭证的差异、本地生物识别处理 |
 | [W3] | W3C WebAuthn Level 2 | 多凭证与恢复、签名计数及认证验证背景 |
 
-[R1]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_identity.rs#L137-L215
-[R2]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs#L73-L108
-[R3]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md
-[R4]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js#L90-L178
-[R5]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.prd.md
-[R6]: https://github.com/eng-cc/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/skills/prd/SKILL.md
+[R1]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_identity.rs#L137-L215
+[R2]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs#L73-L108
+[R3]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md
+[R4]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js#L90-L178
+[R5]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.prd.md
+[R6]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/skills/prd/SKILL.md
 [W1]: https://www.w3.org/TR/webauthn-3/
 [W2]: https://fidoalliance.org/passkeys-2/
 [W3]: https://www.w3.org/TR/webauthn-2/

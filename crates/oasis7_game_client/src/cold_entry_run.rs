@@ -82,10 +82,19 @@ fn ensure_current_task(
     }
     Ok(())
 }
-pub(super) fn execute(
+pub(crate) fn execute(
     store: &OwnerControlStore,
     immutable: &ImmutablePlan,
     password: &[u8],
+) -> Result<Value, String> {
+    execute_with_starter_override(store, immutable, password, false)
+}
+
+pub(crate) fn execute_with_starter_override(
+    store: &OwnerControlStore,
+    immutable: &ImmutablePlan,
+    password: &[u8],
+    allow_skip_blocked_starter: bool,
 ) -> Result<Value, String> {
     let p = &immutable.plan;
     let mut selected_operations = immutable.operations.clone();
@@ -190,44 +199,48 @@ pub(super) fn execute(
     if !confirmed(store, &ops[3])? {
         start(store, &ops[3])?;
         if matches!(p.starter, Starter::Claim) {
-            let eligibility = client.starter_eligibility(&ops[2], &ops[1])?;
-            match eligibility["eligibility"]["status"].as_str() {
-                Some("claimed") => {
-                    // If a previous attempt signed a claim, reconcile that exact
-                    // original even when the canonical eligibility now says claimed.
-                    if client.owner_operation_status(&ops[2], &ops[3])?.state != "not_started"
-                        && let Some(stop) = owner_result(
-                            client.claim_starter(&ops[2], &ops[1], &ops[3]),
-                            STAGES[3],
-                            &ops[3],
-                        )
-                    {
-                        return Ok(stop);
+            let skip_unstarted = allow_skip_blocked_starter
+                && client.owner_operation_status(&ops[2], &ops[3])?.state == "not_started";
+            if !skip_unstarted {
+                let eligibility = client.starter_eligibility(&ops[2], &ops[1])?;
+                match eligibility["eligibility"]["status"].as_str() {
+                    Some("claimed") => {
+                        // If a previous attempt signed a claim, reconcile that exact
+                        // original even when the canonical eligibility now says claimed.
+                        if client.owner_operation_status(&ops[2], &ops[3])?.state != "not_started"
+                            && let Some(stop) = owner_result(
+                                client.claim_starter(&ops[2], &ops[1], &ops[3]),
+                                STAGES[3],
+                                &ops[3],
+                            )
+                        {
+                            return Ok(stop);
+                        }
                     }
-                }
-                Some("eligible") => {
-                    let result = client.claim_starter(&ops[2], &ops[1], &ops[3]);
-                    if let Some(stop) = owner_result(result, STAGES[3], &ops[3]) {
-                        return Ok(stop);
+                    Some("eligible") => {
+                        let result = client.claim_starter(&ops[2], &ops[1], &ops[3]);
+                        if let Some(stop) = owner_result(result, STAGES[3], &ops[3]) {
+                            return Ok(stop);
+                        }
+                        if client.starter_eligibility(&ops[2], &ops[1])?["eligibility"]["status"]
+                            != "claimed"
+                        {
+                            return Ok(stopped(
+                                STAGES[3],
+                                &ops[3],
+                                "pending",
+                                "read_canonical_starter_eligibility",
+                            ));
+                        }
                     }
-                    if client.starter_eligibility(&ops[2], &ops[1])?["eligibility"]["status"]
-                        != "claimed"
-                    {
+                    _ => {
                         return Ok(stopped(
                             STAGES[3],
                             &ops[3],
-                            "pending",
-                            "read_canonical_starter_eligibility",
+                            "blocked",
+                            "inspect_canonical_starter_eligibility",
                         ));
                     }
-                }
-                _ => {
-                    return Ok(stopped(
-                        STAGES[3],
-                        &ops[3],
-                        "blocked",
-                        "inspect_canonical_starter_eligibility",
-                    ));
                 }
             }
         }
@@ -348,8 +361,6 @@ pub(super) fn execute(
         json!({"stage":"complete","state":"confirmed","executor_config":p.executor_config_directory.join(export_name),"next_action":"explicit_validated_runtime_profile_required","runtime_started":false}),
     )
 }
-// A completed legacy handoff keeps its exact immutable provider bytes. This
-// compatibility read never rewrites a broker artifact or upgrades its mode.
 pub(super) fn publish_executor_config(
     path: &std::path::Path,
     name: &str,
@@ -362,18 +373,6 @@ pub(super) fn publish_executor_config(
     }
     let original = private_storage::read_private(&directory, name, 65536)?;
     if original == bytes {
-        return Ok(());
-    }
-    let mut legacy = config.clone();
-    let object = legacy
-        .as_object_mut()
-        .ok_or("invalid executor configuration")?;
-    if object.remove("authority_mode") != Some(json!("native_executor_v1")) {
-        return Err("invalid executor authority mode".into());
-    }
-    if original
-        == serde_json::to_vec_pretty(&legacy).map_err(|_| "executor config encoding failed")?
-    {
         return Ok(());
     }
     Err("action_required: original exported executor fence or authority mode changed; no automatic replacement".into())

@@ -1,4 +1,5 @@
 mod governance;
+mod industrial_terminal;
 mod tick_alliances;
 mod tick_contracts;
 mod tick_factory_builds;
@@ -6,8 +7,10 @@ mod tick_governance_votes;
 mod tick_material_replay;
 mod tick_modules;
 mod tick_organization_membership;
+pub(crate) use tick_organization_membership::Overlay as RuleOverlay;
 mod tick_recipe;
 mod tick_war;
+mod validation_history;
 use super::body_projection::AgentMapProjection;
 pub use super::body_projection::BodyOverlay;
 use super::formal_retention_projection::{base_field_count, serialize_prefix};
@@ -34,8 +37,9 @@ pub use tick_material_replay::{
 };
 pub use tick_modules::{TickMarket, TickMarketBook, TickModuleStateFields};
 pub use tick_organization_membership::{
-    TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
+    TickActivityContracts, TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
+    TickRuleDebits,
 };
 pub use tick_recipe::TickRecipeFields;
 pub use tick_war::TickWarFields;
@@ -53,7 +57,15 @@ pub(super) struct TickDataFields<'a> {
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct TickRecipes<'a> {
     pending: Option<&'a TickPendingRecipeJobs<'a>>,
+    validation: Option<&'a TickValidationHistory>,
     fields: Option<TickRecipeFields<'a>>,
+}
+
+/// Per-job replacement lists, with every unchanged job borrowed from the owner.
+#[derive(Debug, Default)]
+pub struct TickValidationHistory {
+    pub receipts: BTreeMap<ActionId, TickPaidRow<Vec<ProductValidationReceiptV1>>>,
+    pub attempts: BTreeMap<ActionId, TickPaidRow<Vec<ProductValidationAttemptV1>>>,
 }
 
 mod tick_gameplay_proposals;
@@ -71,6 +83,7 @@ pub struct WorldStateProjection<'a> {
     tick_contract_fields: Option<TickContractFields<'a>>,
     tick_data_permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
     tick_collect_data_nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
+    tick_rule_debits: Option<&'a TickRuleDebits<'a>>,
     tick_organization_membership: Option<&'a TickOrganizationMembership<'a>>,
     tick_gameplay_policy: Option<TickGameplayPolicy<'a>>,
     tick_claim_fields: Option<TickClaimFields<'a>>,
@@ -155,6 +168,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_contract_fields: None,
             tick_data_permissions: None,
             tick_collect_data_nonces: None,
+            tick_rule_debits: None,
             tick_organization_membership: None,
             tick_gameplay_policy: None,
             tick_claim_fields: None,
@@ -387,6 +401,10 @@ impl<'a> WorldStateProjection<'a> {
     }
 
     // dark: #8600
+    pub fn with_tick_rule_debits(mut self, edits: &'a TickRuleDebits<'a>) -> Self {
+        self.tick_rule_debits = (!edits.is_empty()).then_some(edits);
+        self
+    }
     pub fn with_tick_organization_membership(
         mut self,
         membership: &'a TickOrganizationMembership<'a>,
@@ -452,6 +470,11 @@ impl<'a> WorldStateProjection<'a> {
     /// Project the latest alliance insertions, replacements and removals.
     pub fn with_tick_alliances(mut self, rows: TickAllianceRows<'a>) -> Self {
         self.tick_alliances = Some(rows);
+        self
+    }
+
+    pub fn with_tick_validation_history(mut self, history: &'a TickValidationHistory) -> Self {
+        self.tick_recipes.get_or_insert_default().validation = Some(history);
         self
     }
 

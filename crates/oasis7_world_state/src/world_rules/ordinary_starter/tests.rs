@@ -708,3 +708,39 @@ fn ordinary_starter_cannot_publish_an_already_personally_owned_supplier() {
         "ordinary_starter_offer_invalid",
     );
 }
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn retained_claim_projects_first_production_without_a_new_rule_receipt() {
+    let (state, completed) = completion_fixture();
+    let key = ordinary_starter_owner_key(WORLD, "owner-alice").unwrap();
+    let mut hot = state.clone();
+    hot.apply_domain_event(&completed, hot.time).unwrap();
+    hot.route_domain_event(&completed);
+    let rules = hot.world_rules.as_ref().unwrap();
+    let claim = &rules.ordinary_starter.claims[&key];
+    assert_eq!(claim.first_production.as_ref().unwrap().job_id, 500);
+    let power = std::collections::BTreeMap::new();
+    let mut edits = crate::state::TickRuleDebits {
+        recovery: Default::default(),
+        enabled: Default::default(),
+        members: Default::default(),
+        contracts: Default::default(),
+        cases: Default::default(),
+        governance: Default::default(),
+        assets: Default::default(),
+        consumed: Default::default(),
+        intervals: Default::default(),
+        power: &power,
+        receipts: Default::default(),
+        deposits: Default::default(),
+        manifests: Default::default(),
+    };
+    edits.recovery.claims.insert(&key, claim);
+    let projection = WorldStateProjection::borrowed(&state).with_tick_rule_debits(&edits);
+    let projected = serde_json::to_value(projection).unwrap();
+    assert_eq!(
+        projected["world_rules"],
+        serde_json::to_value(rules).unwrap()
+    );
+}

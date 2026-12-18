@@ -17,7 +17,6 @@ serde_json = "1"
 
 [features]
 wasmtime = ["oasis7_world_service/wasmtime"]
-viewer_live_integration = []
 test_tier_full = ["oasis7_legacy_viewer_host/test_tier_full"]
 
 [target.'cfg(unix)'.dependencies]

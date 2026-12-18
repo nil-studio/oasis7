@@ -241,13 +241,12 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_agent_harness native_task::tests
 (
   set -e
   git fetch origin main
-  scope_base="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
-  scope_source="$(git rev-parse --verify 'HEAD^{commit}')"
-  ./scripts/plan-rust-required-scope.sh --base-ref "$scope_base" --head-ref "$scope_source"
+  scope_base="$(git rev-parse --verify 'origin/main^{commit}')"
+  python3 scripts/check-local.py --profile affected --dry-run --base-ref "$scope_base" --format json
 )
 ```
 
-预览只分析已提交 source，不含未提交文件，也不表示测试已经执行。输出为 `groups`、`resources`、`reasons` 与 `scope`（`targeted` 或 `full`）；`full` 是 ordinary required 组全选。CI 从事件 BASE 同时读取 selector、`ci-required-scope.json` 和 result，使用 source 与 `--test-ref` 纳入实际合并组合；候选 checkout 的 `ci-tests.sh` 执行真实测试。普通组为原生 job，fleet-health 使用 Linux/Windows/macOS 矩阵。最终 BASE result 校验同一次 run 的原生 needs。路径选择与迁移由现有 Git fixture 回归验证。
+`--dry-run` 从可信基线提取 `ci/policy.toml`、`scripts/governance` 与冻结发布包 `third_party/oasis7-ci`，经 `scripts/governance/ci_launcher/oasis7_ci_launcher.py` 解析原生 `oasis7-ci plan` 计算受影响集合（`validated=false`，不表示测试已经执行）；仅针对干净已提交 `HEAD` 做兼容预览时也可调用 `python3 scripts/ci-local-check-plan.py --profile affected --dry-run --base-ref "$scope_base" --format json`。计划输出 `groups`、`resources`、`reasons` 与 `scope`（`targeted` 或 `full`）；`full` 是 ordinary required 组全选。CI 从事件 BASE 同步加载 `oasis7-ci`、`scripts/ci-required-scope.json` 与 `oasis7-ci verify-gate`，结合 source 与实际测试合并树物化 `selection.json`；候选 checkout 的 `scripts/ci-tests.sh` 执行真实测试。普通组为原生 job，fleet-health 按平台子契约矩阵调度；最终 `required-gate` 由 BASE `oasis7-ci verify-gate` 校验同一次 run 的原生 needs。路径选择与迁移由 `tools/oasis7-ci/tests/` 契约回归与 Git fixture 验证。
 
 同一 PR 的后续运行会替代同组已有运行；仅重跑当前 HEAD，旧 HEAD 重跑也会竞争。不同 PR 和非 PR run 独立。
 
@@ -278,7 +277,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_agent_harness native_task::tests
 <a id="local-selection-section-10"></a>
 ### L4A synthetic 内部闭环层（Web 为默认）
 - 目标：验证 formal player surface 的真实可用性（加载、交互、状态可见、无 console error），并在此基础上完成 synthetic internal playability review。
-- 默认：agent / QA 在当前 git worktree 内做开发回归时，优先使用 `./scripts/worktree-harness.sh up` 起一套 worktree 隔离 Web 栈；它会为当前 worktree 派生独立端口组、bundle / runtime / artifact 根目录与浏览器 session，并把状态写到 `output/harness/<worktree_id>/state.json`。这一层属于 `L4A synthetic`，可以产出 UI 闭环、subagent review、persona panel 等内部模拟证据。`scripts/run-launcher-stack.sh` 保留为底层 bootstrap，并支持 `--bundle-dir <bundle>` 复用产物入口；当 bundle 缺少 freshness manifest 或已落后于当前工作区源码时，脚本会默认阻断。launcher stack 与 `--with-harness` 预热都走 formal gameplay 的 active LLM path；`--no-llm` 只保留给直接 `oasis7_viewer_live` 观战/调试排障。
+- 默认：agent / QA 在当前 git worktree 内做开发回归时，优先使用 `./scripts/worktree-harness.sh up` 起一套 worktree 隔离 Web 栈；它会为当前 worktree 派生独立端口组、bundle / runtime / artifact 根目录与浏览器 session，并把状态写到 `output/harness/<worktree_id>/state.json`。这一层属于 `L4A synthetic`，可以产出 UI 闭环、subagent review、persona panel 等内部模拟证据。`scripts/run-launcher-stack.sh` 保留为底层 bootstrap，并支持 `--bundle-dir <bundle>` 复用产物入口；当 bundle 缺少 freshness manifest 或已落后于当前工作区源码时，脚本会默认阻断。launcher stack 与 `--with-harness` 预热都走 formal gameplay 的 active LLM path；`--no-llm` 只保留给直接 `oasis7_local_server --profile=viewer` 观战/调试排障。
 - 完整 `L4` scaffold：`./scripts/prepare-playability-l4-review.sh` 只准备当前 worktree 自己的 `output/harness/<worktree_id>/artifacts/playability-l4-<timestamp>/`，包含 `l4-review-packet.md`、`role-review-cards/*.md`、`persona-cards/*.md`、`l4-summary.md`、`commands.sh`、`manifest.json`；生成命令和模板不代表任何层已执行。显式加 `--with-l4a-stack` 才先启动 harness，并在 `evidence/` 下冻结当前 `L4A` state / URL；该启动继承 formal gameplay 的 active LLM provider preflight，缺少 `OASIS7_LLM_MODEL` / 等价 `config.toml` 时会在 harness 启动前 fail-fast。离线 JSON、部分输出及重试规则见 [L4-C06](#l4-toolchain-validation)。
 - 最低完成定义：至少回填 review packet、`producer_system_designer` / `qa_engineer` 角色卡，以及命中的其余角色卡与 persona cards；只跑 harness / S6，不回填这些卡片，不算 `L4A` 完成。
 - 结论边界：这一层可以回答“synthetic 看起来会不会继续玩”，不能直接回答“真人是否真的想继续玩”。

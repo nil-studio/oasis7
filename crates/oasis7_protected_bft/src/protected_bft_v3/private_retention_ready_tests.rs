@@ -3,6 +3,17 @@ use super::*;
 use BftOriginalRetentionTxnSnapshotV1 as Snapshot;
 use serde_cbor::Value;
 
+fn assert_bft_err<T>(result: Result<T, BftSignerErrorV3>, expected: &str) {
+    let Err(err) = result else {
+        panic!("expected BftSignerErrorV3 containing {expected:?}");
+    };
+    assert!(
+        err.0.contains(expected),
+        "expected {expected:?} in {:?}",
+        err.0
+    );
+}
+
 struct Fixture {
     binding: BftSignerBindingV3,
     role: BftPrivateRetentionAttestorV1,
@@ -78,19 +89,19 @@ fn ready_verifies_original_states_separately_from_new_current_lease() {
         signed
     );
     // A current Ready checkpoint cannot be used as another first predecessor.
-    assert!(
+    assert_bft_err(
         BftCurrentRetentionV1::prepare_first(
             f.snapshot.reservation.as_ref().unwrap(),
             &f.snapshot.current.signer.state,
             &hash(90),
             128,
             1024 * 1024 * 1024,
-            2
-        )
-        .is_err()
+            2,
+        ),
+        "first Ready original predecessor or local identity differs",
     );
     f.role.provider_public_key = public(32);
-    assert!(f.verify().is_err());
+    assert_bft_err(f.verify(), "");
 }
 
 #[test]
@@ -146,7 +157,8 @@ fn ready_rejects_changed_fact_choice_predecessor_and_original_signatures() {
     for corrupt in corruptions {
         let mut f = fixture();
         corrupt(&mut f);
-        assert!(f.verify().is_err());
+        let err = f.verify().expect_err("corrupted Ready fixture must fail");
+        assert!(!err.0.is_empty());
     }
     let mut f = fixture();
     f.ready
@@ -158,7 +170,7 @@ fn ready_rejects_changed_fact_choice_predecessor_and_original_signatures() {
         .as_mut()
         .unwrap()
         .root = hash(4);
-    assert!(f.verify().is_err());
+    assert_bft_err(f.verify(), "current Ready ledger/selection/State differs");
 }
 
 fn map(value: &mut Value) -> &mut BTreeMap<Value, Value> {
@@ -174,11 +186,14 @@ fn rejected(value: Value) {
     let bytes = serde_cbor::to_vec(&value).unwrap();
     // Assert semantic rejection separately from map-order canonical rejection.
     if let Ok(decoded) = serde_cbor::from_slice::<codec::Stored>(&bytes) {
-        assert!(decoded.encode().is_err());
+        let err = decoded.encode().expect_err("semantic encode rejection");
+        assert!(!err.0.is_empty());
         let canonical = serde_cbor::to_vec(&decoded).unwrap();
-        assert!(codec::Stored::decode(&canonical).is_err());
+        let err = codec::Stored::decode(&canonical).expect_err("semantic decode rejection");
+        assert!(!err.0.is_empty());
     }
-    assert!(codec::Stored::decode(&bytes).is_err());
+    let err = codec::Stored::decode(&bytes).expect_err("raw decode rejection");
+    assert!(!err.0.is_empty());
 }
 
 #[test]
@@ -227,16 +242,24 @@ fn stored_one_rejects_new_heads_in_all_current_and_original_positions() {
             }
             let signer = legacy.current.current.signer.clone();
             if position == 0 {
-                assert!(codec::Stored::new("codec", signer.clone(), None).is_err());
+                let err = codec::Stored::new("codec", signer.clone(), None)
+                    .expect_err("Stored schema 1 must reject new head");
+                assert!(
+                    err.0.contains("Head2") || err.0.contains("first head shape"),
+                    "unexpected error: {:?}",
+                    err.0
+                );
             }
-            assert!(codec::Stored::new("codec", signer, Some(legacy)).is_err());
+            let err = codec::Stored::new("codec", signer, Some(legacy))
+                .expect_err("Stored schema 1 retention must reject new head");
+            assert!(!err.0.is_empty());
         }
     }
     let mut legacy = retained(&binding());
     legacy.current.reservation.as_mut().unwrap().ledger.map = ready.ledger.map;
-    assert!(
-        codec::Stored::new("codec", legacy.current.current.signer.clone(), Some(legacy)).is_err()
-    );
+    let err = codec::Stored::new("codec", legacy.current.current.signer.clone(), Some(legacy))
+        .expect_err("reservation ledger must require reserved status");
+    assert!(!err.0.is_empty());
 }
 
 #[test]
@@ -276,24 +299,32 @@ fn stored_one_and_head_versions_reject_missing_null_and_unknown_fields() {
         commitment.count = count;
         commitment.sequence = sequence;
         commitment.encoded_bytes = encoded_bytes;
-        assert!(invalid.digest().is_err());
+        assert_bft_err(
+            invalid.digest(),
+            "private retention first head shape or binding differs",
+        );
     }
     for version in [2, 3] {
         let mut value = serde_cbor::value::to_value(&head).unwrap();
         *field(&mut value, "schema_version") = Value::Integer(version);
         *field(&mut value, "selection_commitment") = Value::Null;
-        assert!(
-            serde_cbor::from_slice::<BftPrivateRetentionHeadV1>(
-                &serde_cbor::to_vec(&value).unwrap()
-            )
-            .is_err()
-        );
+        let err = serde_cbor::from_slice::<BftPrivateRetentionHeadV1>(
+            &serde_cbor::to_vec(&value).unwrap(),
+        )
+        .expect_err("null selection_commitment must fail custom deserializer");
+        assert!(!err.to_string().is_empty());
     }
     let mut missing = head;
     missing.selection_commitment = None;
-    assert!(missing.digest().is_err());
+    assert_bft_err(
+        missing.digest(),
+        "private retention first head shape or binding differs",
+    );
     missing.schema_version = 1;
-    assert!(missing.digest().is_err());
+    assert_bft_err(
+        missing.digest(),
+        "private retention first head shape or binding differs",
+    );
 }
 
 fn current(snapshot: &mut Snapshot) -> &mut BftCurrentRetentionV1 {
@@ -402,16 +433,19 @@ fn ready_envelope_preserves_originals_and_exact_retry_across_new_lease() {
         Original::request_digest_from_original_bytes(&substituted.signed_request_bytes);
     substituted.original_lease_generation = 2;
     substituted.original_lease_token_digest = hash(99);
-    assert!(retry(&cold, substituted.clone()).is_err());
-    assert!(
-        cold.lookup_original(&operation.operation_id, &substituted.signed_request_bytes)
-            .is_err()
+    assert_bft_err(
+        retry(&cold, substituted.clone()),
+        "original retry attempts to alter protected result",
+    );
+    assert_bft_err(
+        cold.lookup_original(&operation.operation_id, &substituted.signed_request_bytes),
+        "original operation identity reused with different bytes",
     );
     substituted.operation_id.push('x');
-    assert!(retry(&cold, substituted.clone()).is_err());
-    assert!(
-        cold.prepare_single_atomic_operation(cold.current.clone(), substituted)
-            .is_err()
+    assert_bft_err(retry(&cold, substituted.clone()), "first Ready");
+    assert_bft_err(
+        cold.prepare_single_atomic_operation(cold.current.clone(), substituted),
+        "legacy operation cannot advance current Ready",
     );
     let (mut replacement, state) = BftCurrentRetentionV1::prepare_first(
         before.current.reservation.as_ref().unwrap(),
@@ -500,14 +534,18 @@ fn ready_envelope_rejects_partial_history_records_and_replaced_choices() {
     for corrupt in corruptions {
         let mut wrong = after.clone();
         corrupt(&mut wrong);
-        assert!(wrong.validate().is_err());
+        let err = wrong.validate().expect_err("corrupted Ready envelope");
+        assert!(!err.0.is_empty());
     }
     for prefix in ["first-reserve:", "first-ready:"] {
         let mut missing = after.clone();
         missing
             .original_operations
             .retain(|id, _| !id.starts_with(prefix));
-        assert!(missing.validate().is_err());
+        assert_bft_err(
+            missing.validate(),
+            "current retention original operation absent",
+        );
     }
     let corrupt_records: &[fn(&mut Original)] = &[
         |r| r.signed_request_bytes.push(1),
@@ -531,21 +569,21 @@ fn ready_envelope_rejects_partial_history_records_and_replaced_choices() {
                     .find(|r| r.operation_id.starts_with(prefix))
                     .unwrap(),
             );
-            assert!(wrong.validate().is_err());
+            let err = wrong.validate().expect_err("corrupted original record");
+            assert!(!err.0.is_empty());
         }
     }
     let mut missing = before;
     missing.original_operations.clear();
-    assert!(
-        missing
-            .prepare_first_ready_operation(
-                &f.binding,
-                &f.role,
-                after.current.clone(),
-                f.ready,
-                ready_record(&after).clone()
-            )
-            .is_err()
+    assert_bft_err(
+        missing.prepare_first_ready_operation(
+            &f.binding,
+            &f.role,
+            after.current.clone(),
+            f.ready,
+            ready_record(&after).clone(),
+        ),
+        "current retention original operation absent",
     );
 }
 
@@ -652,7 +690,10 @@ fn stored_two_roundtrips_complete_originals_and_rejects_missing_history_and_down
     map(field(envelope(&mut bad), "current_retention"))
         .insert(Value::Text("unknown".into()), Value::Null);
     rejected(bad);
-    assert!(codec::Stored::new("codec", after.current.current.signer, None).is_err());
+    assert_bft_err(
+        codec::Stored::new("codec", after.current.current.signer, None),
+        "PG original/legacy checkpoint requires Head2",
+    );
     let mut state = serde_cbor::value::to_value(
         codec::Stored::new("codec", initial(&binding()), None).unwrap(),
     )
@@ -745,13 +786,15 @@ fn ready_presign_prices_complete_metadata_and_commits_only_real_signature() {
         record.original_lease_generation,
         before.current.current.signer.lease_generation
     );
-    assert!(
-        prepare_ready(&f, &before, choice, request, 4096)
-            .unwrap()
-            .finish("0".repeat(128))
-            .is_err()
+    let bad_sig = prepare_ready(&f, &before, choice, request, 4096)
+        .unwrap()
+        .finish("0".repeat(128))
+        .expect_err("zeroed signature must fail receipt verification");
+    assert!(!bad_sig.0.is_empty());
+    assert_bft_err(
+        prepare_ready(&f, &after, choice, request, 4096),
+        "first Ready",
     );
-    assert!(prepare_ready(&f, &after, choice, request, 4096).is_err());
 }
 
 #[test]
@@ -761,19 +804,28 @@ fn ready_presign_rejects_missing_wrong_record_and_capacity_before_reply_sizing()
     let request = b"original-ready-request";
     let mut missing = before.clone();
     missing.original_operations.clear();
-    assert!(prepare_ready(&f, &missing, choice, request, 4096).is_err());
+    assert_bft_err(
+        prepare_ready(&f, &missing, choice, request, 4096),
+        "current retention original operation absent",
+    );
     let mut wrong = before.clone();
     let record = wrong.original_operations.values_mut().next().unwrap();
     record.signed_receipt_bytes.push(42);
     record.original_receipt_digest =
         Original::receipt_digest_from_original_bytes(&record.signed_receipt_bytes);
-    assert!(prepare_ready(&f, &wrong, choice, request, 4096).is_err());
+    assert_bft_err(
+        prepare_ready(&f, &wrong, choice, request, 4096),
+        "retention original receipt/record differs",
+    );
     let mut wrong_choice = choice.clone();
     let BftPrivateRetentionSelectionOperationV1::ReadyOriginalLocal {
         expected_revision, ..
     } = &mut wrong_choice;
     *expected_revision += 1;
-    assert!(prepare_ready(&f, &before, &wrong_choice, request, 4096).is_err());
+    assert_bft_err(
+        prepare_ready(&f, &before, &wrong_choice, request, 4096),
+        "first Ready expected operation or original key differs",
+    );
     let mut full = before.clone();
     let template = full.original_operations.values().next().unwrap().clone();
     for i in 0..4095 {
@@ -782,7 +834,10 @@ fn ready_presign_rejects_missing_wrong_record_and_capacity_before_reply_sizing()
         full.original_operations
             .insert(record.operation_id.clone(), record);
     }
-    assert!(prepare_ready(&f, &full, choice, request, 4096).is_err());
+    assert_bft_err(
+        prepare_ready(&f, &full, choice, request, 4096),
+        "new original operation identity or capacity invalid",
+    );
     let mut raw_full = before.clone();
     for i in 0..31 {
         let mut record = template.clone();
@@ -814,8 +869,13 @@ fn ready_presign_rejects_missing_wrong_record_and_capacity_before_reply_sizing()
     raw_full
         .original_operations
         .insert(last.operation_id.clone(), last);
-    assert!(raw_full.validate().is_ok());
-    assert!(prepare_ready(&f, &raw_full, choice, request, 4096).is_err());
+    raw_full
+        .validate()
+        .expect("exact 64 MiB index budget valid");
+    assert_bft_err(
+        prepare_ready(&f, &raw_full, choice, request, 4096),
+        "original operation index total byte limit",
+    );
     let mut spent = before.clone();
     spent.current.current.reserved_response_bytes = BFT_SUCCESSOR_WINDOW_MAX_ARCHIVE_BYTES_V1
         - before
@@ -829,13 +889,24 @@ fn ready_presign_rejects_missing_wrong_record_and_capacity_before_reply_sizing()
             .head
             .retained_material_bytes
             .unwrap();
-    assert!(prepare_ready(&f, &spent, choice, request, 4096).is_err());
-    for reply in [0, u64::MAX] {
-        assert!(prepare_ready(&f, &before, choice, request, reply).is_err());
-    }
-    assert!(prepare_ready(&f, &before, choice, &[0; 2049], 4096).is_err());
+    assert_bft_err(
+        prepare_ready(&f, &spent, choice, request, 4096),
+        "exceeds namespace budget",
+    );
+    assert_bft_err(
+        prepare_ready(&f, &before, choice, request, 0),
+        "first Ready full reply bound differs",
+    );
+    assert_bft_err(
+        prepare_ready(&f, &before, choice, request, u64::MAX),
+        "first Ready full reply bound differs",
+    );
+    assert_bft_err(
+        prepare_ready(&f, &before, choice, &[0; 2049], 4096),
+        "first Ready current lease or original request differs",
+    );
     let signer = &before.current.current.signer;
-    assert!(
+    assert_bft_err(
         BftFirstReadyPreparationV1::prepare(
             &before,
             &f.binding,
@@ -849,7 +920,7 @@ fn ready_presign_rejects_missing_wrong_record_and_capacity_before_reply_sizing()
                 original_request_bytes: request,
             },
             |_, _| panic!("wrong lease must fail before reply sizing"),
-        )
-        .is_err()
+        ),
+        "first Ready current lease or original request differs",
     );
 }

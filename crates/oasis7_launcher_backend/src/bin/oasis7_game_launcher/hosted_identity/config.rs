@@ -1,6 +1,47 @@
 use super::model::{IdentityNamespace, RpConfig};
 use std::{env, path::PathBuf, time::Duration};
 
+/// Refuse retired imports before the identity service can open its destination.
+pub(super) fn reject_legacy_import_settings() -> Result<(), String> {
+    for key in [
+        "OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT",
+        "OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED",
+    ] {
+        if env::var_os(key).is_some() {
+            return Err(format!(
+                "{key} is unsupported because legacy account import was removed"
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn reject_legacy_account_file() -> Result<(), String> {
+    const KEY: &str = "OASIS7_HOSTED_ACCOUNT_STORE_PATH";
+    let configured = match env::var(KEY) {
+        Ok(value) => Some(value),
+        Err(env::VarError::NotPresent) => None,
+        Err(env::VarError::NotUnicode(_)) => return Err(format!("{KEY} is not valid Unicode")),
+    };
+    let (path, source) = match configured
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+    {
+        Some(path) => (PathBuf::from(path), KEY),
+        None => {
+            const DEFAULT_FILE: &str = ".oasis7-hosted-account-store.json";
+            (PathBuf::from(DEFAULT_FILE), DEFAULT_FILE)
+        }
+    };
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err(format!(
+            "identity v2 cannot start with existing or inaccessible legacy account data at {source}"
+        )),
+    }
+}
+
 pub(super) fn runtime_control_timeout() -> Result<Duration, String> {
     match env::var("OASIS7_WORLD_SERVICE_TIMEOUT_MS") {
         Ok(value) => value
@@ -33,6 +74,7 @@ pub(crate) struct IdentityConfig {
 
 impl IdentityConfig {
     pub fn from_env() -> Result<Option<Self>, String> {
+        reject_legacy_import_settings()?;
         if !oasis7_client_api::viewer_auth::hosted_identity_v2_enabled_checked()? {
             const ROLLBACK_BOUNDARY: &str = "identity v2 storage prevents legacy startup; keep identity v2 enabled and close registration instead";
             if let Some(path) =
@@ -53,6 +95,7 @@ impl IdentityConfig {
             }
             return Ok(None);
         }
+        reject_legacy_account_file()?;
         runtime_control_timeout()?;
         fn required(key: &str) -> Result<String, String> {
             env::var(key)
@@ -109,6 +152,29 @@ impl IdentityConfig {
         if epoch == 0 {
             return Err("identity instance epoch must be positive".into());
         }
+        let registration_enabled = env::var("OASIS7_HOSTED_ACCOUNT_REGISTRATION_ENABLED")
+            .ok()
+            .as_deref()
+            == Some("1");
+        let open_parity = match env::var("OASIS7_HOSTED_OPEN_REGISTRATION_MACHINE_ENTRY_PARITY") {
+            Err(env::VarError::NotPresent) => false,
+            Ok(value) if value == "0" => false,
+            Ok(value) if value == "1" => true,
+            _ => {
+                return Err(
+                    "OASIS7_HOSTED_OPEN_REGISTRATION_MACHINE_ENTRY_PARITY must be 0 or 1".into(),
+                );
+            }
+        };
+        let machine_registration_enabled =
+            match env::var("OASIS7_HOSTED_MACHINE_REGISTRATION_ENABLED") {
+                Err(env::VarError::NotPresent) => registration_enabled && open_parity,
+                Ok(value) if value == "0" => false,
+                Ok(value) if value == "1" => true,
+                _ => {
+                    return Err("OASIS7_HOSTED_MACHINE_REGISTRATION_ENABLED must be 0 or 1".into());
+                }
+            };
         Ok(Some(Self {
             namespace: IdentityNamespace {
                 identity_service_id: required("OASIS7_HOSTED_IDENTITY_SERVICE_ID")?,
@@ -130,22 +196,27 @@ impl IdentityConfig {
                 .ok()
                 .as_deref()
                 == Some("1"),
-            registration_enabled: env::var("OASIS7_HOSTED_ACCOUNT_REGISTRATION_ENABLED")
-                .ok()
-                .as_deref()
-                == Some("1"),
-            machine_registration_enabled: match env::var(
-                "OASIS7_HOSTED_MACHINE_REGISTRATION_ENABLED",
-            ) {
-                Err(env::VarError::NotPresent) => false,
-                Ok(value) if value == "0" => false,
-                Ok(value) if value == "1" => true,
-                _ => return Err("OASIS7_HOSTED_MACHINE_REGISTRATION_ENABLED must be 0 or 1".into()),
-            },
+            registration_enabled,
+            machine_registration_enabled,
             session_key,
             world_scope: required("OASIS7_HOSTED_WORLD_IDENTITY_SCOPE")?,
             runtime_live_bind: env::var("OASIS7_HOSTED_RUNTIME_LIVE_BIND").unwrap_or_default(),
         }))
+    }
+
+    /// Returns whether open-registration deployments expose machine entry at
+    /// parity with human registration (both flags active; kill-switch closed).
+    pub(crate) fn open_registration_machine_entry_parity(&self) -> bool {
+        self.registration_enabled && self.machine_registration_enabled
+    }
+
+    /// Enables open-registration machine-entry parity while preserving all
+    /// server rate limits, persistent quotas, admission policy, and the
+    /// `registration_enabled = false` emergency kill-switch.
+    #[cfg(test)]
+    pub(crate) fn enable_open_registration_machine_entry_parity(&mut self) {
+        self.registration_enabled = true;
+        self.machine_registration_enabled = true;
     }
 }
 

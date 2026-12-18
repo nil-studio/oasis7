@@ -1,9 +1,51 @@
 use super::*;
 #[test]
 fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_restore() {
+    industrial_fifo("world", |initial, trace| {
+        assert!(!trace.is_empty());
+        assert!(trace.iter().all(|event| matches!(
+            event,
+            crate::DomainEvent::WorldRuleCommitted {
+                world_binding: Some(binding),
+                ..
+            } if binding == "world"
+        )));
+        let restored: WorldState =
+            serde_json::from_slice(&serde_json::to_vec(&initial).unwrap()).unwrap();
+        assert_eq!(
+            restored
+                .world_rules
+                .as_ref()
+                .unwrap()
+                .industrial_work
+                .roots
+                .len(),
+            1
+        );
+    });
+}
+
+pub(crate) fn industrial_fifo(
+    world: &str,
+    check: impl FnOnce(WorldState, Vec<crate::DomainEvent>),
+) {
+    let bind = |mut e: crate::DomainEvent| {
+        let crate::DomainEvent::WorldRuleCommitted { world_binding, .. } = &mut e else {
+            unreachable!()
+        };
+        *world_binding = Some(world.into());
+        e
+    };
+    let sub_event = |id: &str, op| bind(super::sub_event(id, op));
     use crate::world_rules::industrial_work_admission::{self as admission, tests as producer};
     use oasis7_wasm_abi::*;
     let (mut state, key, mut accept) = producer::root_fixture();
+    state
+        .factories
+        .get_mut("smelter")
+        .unwrap()
+        .spec
+        .maintenance_per_tick = 0;
     let impacts = match &accept {
         IndustrialWorkCommandV1::AcceptRoot { authority, .. } => authority.baseline_impacts.clone(),
         _ => unreachable!(),
@@ -84,19 +126,34 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
         facts.escrow_capacity = facts.quantity;
         facts.expires_at = 100;
         facts.provenance_ref =
-            work::industrial_ref("world", "industrial", "source/v1", material, 1, &material)
-                .unwrap();
-        let event = producer::import(&state, &key, &format!("import-{material}"), facts);
+            work::industrial_ref(world, "industrial", "source/v1", material, 1, &material).unwrap();
+        facts.world_binding = world.into();
+        let id = format!("import-{material}");
+        let hash = admission::industrial_import_manifest(
+            world,
+            "owner",
+            &crate::world_rules::request_key("owner", &id),
+            &facts,
+        )
+        .unwrap();
+        let event = bind(producer::event(
+            &id,
+            IndustrialWorkCommandV1::ImportQualifiedLot {
+                facts: Box::new(facts),
+                certificate: producer::certificate(hash, &key),
+            },
+        ));
         commit(&mut state, event, 1);
     }
     if let IndustrialWorkCommandV1::AcceptRoot { authority, .. } = &mut accept {
+        authority.world_binding = world.into();
         authority.state_digest = crate::util::hash_json(&state).unwrap();
         authority.profile_digest =
             crate::util::hash_json(&state.recipe_profiles["recipe.smelter.iron_ingot"]).unwrap();
         authority.expires_at = 100;
     }
     let manifest = admission::industrial_root_manifest(
-        "world",
+        world,
         "owner",
         &crate::world_rules::request_key("owner", "root"),
         &accept,
@@ -106,7 +163,13 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
     if let IndustrialWorkCommandV1::AcceptRoot { certificate, .. } = &mut accept {
         *certificate = producer::certificate(manifest, &key);
     }
-    commit(&mut state, producer::event("root", accept), 1);
+    commit(&mut state, bind(producer::event("root", accept)), 1);
+    let initial = state.clone();
+    let mut trace = Vec::new();
+    let mut record = |state: &mut WorldState, event: crate::DomainEvent, at| {
+        trace.push(event.clone());
+        commit(state, event, at);
+    };
     let root = state
         .world_rules
         .as_ref()
@@ -142,7 +205,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
             .cloned();
         let a = SubstitutionExecutionAuthorityV1 {
             authority_ref: work::industrial_ref(
-                "world",
+                world,
                 "industrial",
                 "recipe-substitution/v1",
                 &format!("authority-{material}"),
@@ -214,7 +277,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
                 let mut large = a.clone();
                 let id = format!("large-{index}");
                 large.authority_ref = work::industrial_ref(
-                    "world",
+                    world,
                     "industrial",
                     "recipe-substitution/v1",
                     &id,
@@ -224,7 +287,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
                 .unwrap();
                 large.risks = vec!["r".repeat(256); 32];
                 let manifest =
-                    crate::util::hash_json(&("recipe-substitution-authority/v1", "world", &large))
+                    crate::util::hash_json(&("recipe-substitution-authority/v1", world, &large))
                         .unwrap();
                 commit(
                     &mut oversized,
@@ -245,12 +308,12 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
                 authority_refs: vec![],
             };
             let before = serde_json::to_vec(&oversized).unwrap();
-            assert!(preview_substitution(&oversized, "owner", &cap_request, "world", 1).is_err());
+            assert!(preview_substitution(&oversized, "owner", &cap_request, world, 1).is_err());
             assert_eq!(before, serde_json::to_vec(&oversized).unwrap());
         }
         let manifest =
-            crate::util::hash_json(&("recipe-substitution-authority/v1", "world", &a)).unwrap();
-        commit(
+            crate::util::hash_json(&("recipe-substitution-authority/v1", world, &a)).unwrap();
+        record(
             &mut state,
             sub_event(
                 &format!("publish-{material}"),
@@ -267,7 +330,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
             slot_id: material.into(),
             authority_refs: vec![],
         };
-        let preview = preview_substitution(&state, "owner", &request, "world", 1).unwrap();
+        let preview = preview_substitution(&state, "owner", &request, world, 1).unwrap();
         assert_eq!(
             preview.status,
             SubstitutionPreviewStatusV1::Available,
@@ -284,7 +347,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
             .state
             .resources
             .get(ResourceKind::Electricity);
-        commit(
+        record(
             &mut state,
             sub_event(
                 &format!("confirm-{material}"),
@@ -328,7 +391,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
             for kind in 0..5 {
                 let mut changed = state.clone();
                 drift(&mut changed, kind, &lot);
-                let preview = preview_substitution(&changed, "owner", &request, "world", 2);
+                let preview = preview_substitution(&changed, "owner", &request, world, 2);
                 if kind == 0 {
                     assert_ne!(
                         preview.unwrap().candidates[0].candidate_digest,
@@ -415,13 +478,15 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
                     .len(),
                 1
             );
-            assert!(contender
-                .world_rules
-                .as_ref()
-                .unwrap()
-                .substitution
-                .retained_residuals
-                .is_empty());
+            assert!(
+                contender
+                    .world_rules
+                    .as_ref()
+                    .unwrap()
+                    .substitution
+                    .retained_residuals
+                    .is_empty()
+            );
             let mut expired = state.clone();
             expired
                 .world_rules
@@ -479,17 +544,19 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
                 .decision_ref
                 .clone();
             let before = serde_json::to_vec(&fork).unwrap();
-            assert!(PreparedWorldRule::prepare(
-                &fork,
-                &sub_event(
-                    "unauthorized-conversion",
-                    RecipeSubstitutionCommandV1::Convert {
-                        decision_ref: only_ref
-                    }
-                ),
-                2
-            )
-            .is_err());
+            assert!(
+                PreparedWorldRule::prepare(
+                    &fork,
+                    &sub_event(
+                        "unauthorized-conversion",
+                        RecipeSubstitutionCommandV1::Convert {
+                            decision_ref: only_ref
+                        }
+                    ),
+                    2
+                )
+                .is_err()
+            );
             assert_eq!(before, serde_json::to_vec(&fork).unwrap());
         }
         if material == "iron_ore" {
@@ -499,7 +566,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
                     decision_ref: decision.clone(),
                 },
             );
-            commit(&mut state, event.clone(), 2);
+            record(&mut state, event.clone(), 2);
             let conversion = state.world_rules.as_ref().unwrap().substitution.settlements
                 [&decision.id]
                 .conversion_ref
@@ -518,7 +585,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
             assert_ne!(decision_receipt.child_ref, conversion_receipt.child_ref);
             let encoded = serde_json::to_vec(&state).unwrap();
             state = serde_json::from_slice(&encoded).unwrap();
-            commit(&mut state, event, 3);
+            record(&mut state, event, 3);
             assert_eq!(
                 state.world_rules.as_ref().unwrap().substitution.settlements[&decision.id]
                     .conversion_ref,
@@ -539,7 +606,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
                 0
             );
         }
-        commit(
+        record(
             &mut state,
             sub_event(
                 &format!("bind-{material}"),
@@ -554,6 +621,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
         state.world_rules.as_ref().unwrap().industrial_work.roots[&root.root_ref.id].work,
         0
     );
+    check(initial, trace);
     let mut missing = state.clone();
     missing
         .world_rules
@@ -564,7 +632,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
         .clear();
     reject_unchanged(
         &missing,
-        producer::event(
+        bind(producer::event(
             "start-missing-evidence",
             IndustrialWorkCommandV1::StartRoot {
                 root_ref: root.root_ref.clone(),
@@ -572,12 +640,12 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
                 logistics_route_ids: vec![],
                 logistics_path_ids: vec![],
             },
-        ),
+        )),
         3,
     );
     commit(
         &mut state,
-        producer::event(
+        bind(producer::event(
             "start",
             IndustrialWorkCommandV1::StartRoot {
                 root_ref: root.root_ref.clone(),
@@ -585,7 +653,7 @@ fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_r
                 logistics_route_ids: vec![],
                 logistics_path_ids: vec![],
             },
-        ),
+        )),
         3,
     );
     assert!(

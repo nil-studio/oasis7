@@ -16,7 +16,17 @@ mod fixture;
 use fixture::*;
 #[test]
 fn actual_world_inventory_reopens_with_empty_groups_original_ids_and_exact_signed_quantities() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_actual_world_inventory_reopens(&[PageCompression::Raw]);
+}
+
+#[test]
+fn actual_world_inventory_reopens_with_empty_groups_original_ids_and_exact_signed_quantities_zstd()
+{
+    exercise_actual_world_inventory_reopens(&[PageCompression::Zstd]);
+}
+
+fn exercise_actual_world_inventory_reopens(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let producer_memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
@@ -260,6 +270,15 @@ fn empty_fields_and_failure_prefixes_report_only_complete_selected_production() 
 
 #[test]
 fn large_original_ledger_identity_streams_through_actual_world_production() {
+    exercise_large_original_ledger_identity_streams(&[PageCompression::Raw]);
+}
+
+#[test]
+fn large_original_ledger_identity_streams_through_actual_world_production_zstd() {
+    exercise_large_original_ledger_identity_streams(&[PageCompression::Zstd]);
+}
+
+fn exercise_large_original_ledger_identity_streams(compressions: &[PageCompression]) {
     use std::io::Write;
     struct HashOutput {
         hash: blake3::Hasher,
@@ -275,7 +294,7 @@ fn large_original_ledger_identity_streams_through_actual_world_production() {
             Ok(())
         }
     }
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let memory = MemoryBudget::new(96 << 20, 4 << 20).unwrap();

@@ -91,7 +91,7 @@ impl NodeRuntime {
                     });
                 }
                 engine.next_slot = saved.next_slot;
-                engine.restore_guarded_local_decision(
+                engine.validate_and_reserve_guarded_continuation(
                     &saved,
                     &self.config.node_id,
                     &self.config.world_id,
@@ -130,7 +130,7 @@ impl NodeRuntime {
                         });
                     }
                     engine.next_slot = saved.next_slot;
-                    engine.restore_guarded_local_decision(
+                    engine.validate_and_reserve_guarded_continuation(
                         &saved,
                         &self.config.node_id,
                         &self.config.world_id,

@@ -208,11 +208,8 @@ impl PosNodeEngine {
         })?;
         endpoint.remember_validated_fetch_commit_success(
             &request,
-            &FetchCommitResponse {
-                found: true,
-                message: Some(message.clone()),
-                lineage_envelope: fetch_commit.response.lineage_envelope.clone(),
-            },
+            &message,
+            fetch_commit.response.lineage_envelope.as_ref(),
         );
         Ok(GapSyncHeightOutcome::Synced {
             message,
@@ -345,7 +342,7 @@ impl PosNodeEngine {
                 payload.node_id.as_str(),
                 world_id,
                 payload.committed_at_ms,
-                &decision,
+                std::borrow::Cow::Owned(decision),
                 Some(&mut **hook),
                 payload.execution_block_hash.as_deref(),
                 payload.execution_state_root.as_deref(),
@@ -354,7 +351,7 @@ impl PosNodeEngine {
                 payload.node_id.as_str(),
                 world_id,
                 payload.committed_at_ms,
-                &decision,
+                std::borrow::Cow::Owned(decision),
                 None,
                 payload.execution_block_hash.as_deref(),
                 payload.execution_state_root.as_deref(),

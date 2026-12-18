@@ -176,3 +176,60 @@ fn participant_admission_proposed_owner_generation_keeps_the_original_rejection(
     assert_eq!(validate_admission_with_registry(&world, &proposed, &owner, &admission, "main", 0), expected);
     assert!(validate_admission(&world, &owner, &admission, "main", 0).is_ok());
 }
+
+#[test]
+fn cached_service_receipt_rechecks_the_supplied_participant_registry() {
+    use crate::service_admission::{
+        CanonicalIntentResultV1, SubmitIntentRequest, WorldIdentity, WorldServicePayloadV1,
+        correlation::key_digest, derive_correlation,
+    };
+
+    let mut world = fixture();
+    world
+        .install_private_participant_fixture_policy(policy())
+        .unwrap();
+    let unbound = world.capability_revocation_state().clone();
+    let (owner, admission) = request("receipt-account", "receipt-op");
+    let receipt = world
+        .apply_participant_registration(&owner, &admission, "main", 0)
+        .unwrap();
+    let signed_payload = WorldServicePayloadV1::GameParticipantRegister { owner, admission };
+    let correlation = derive_correlation(
+        WorldIdentity {
+            world_id: "world".into(),
+            genesis_digest: "genesis".into(),
+        },
+        &signed_payload,
+    )
+    .unwrap();
+    let key = key_digest(&correlation.key).unwrap();
+    let record = serde_json::to_value(CanonicalIntentResultV1 {
+        request: SubmitIntentRequest {
+            contract_version: 1,
+            correlation,
+            deadline_unix_ms: None,
+            signed_payload,
+        },
+        receipt: serde_json::to_value(receipt).unwrap(),
+        rejected: None,
+        action_id: 1,
+        committed_height: 1,
+    })
+    .unwrap();
+    let validate = |registry| {
+        super::world_service::validate_receipt(
+            &world,
+            registry,
+            &key,
+            &record,
+            super::capability_authorization::deny,
+        )
+    };
+    validate(world.capability_revocation_state()).unwrap();
+    assert!(matches!(
+        validate(&unbound),
+        Err(WorldError::DistributedValidationFailed { reason })
+            if reason == "participant service receipt has no canonical binding"
+    ));
+    validate(world.capability_revocation_state()).unwrap();
+}

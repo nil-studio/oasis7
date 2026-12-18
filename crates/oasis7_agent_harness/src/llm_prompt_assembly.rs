@@ -766,71 +766,50 @@ mod tests {
     }
 
     #[test]
-    fn prompt_budget_truncates_history_before_drop() {
-        let history = "x".repeat(50_000);
-        let input = PromptAssemblyInput {
-            agent_id: "agent-1",
-            base_system_prompt: "base prompt",
-            short_term_goal: "short goal",
-            long_term_goal: "long goal",
-            observation_json: "{\"time\":1}",
-            module_history_json: history.as_str(),
-            conversation_history_json: "[]",
-            memory_digest: Some("obs@T1 ..."),
-            step_context: PromptStepContext {
-                step_index: 0,
-                max_steps: 4,
-                module_calls_used: 0,
-                module_calls_max: 3,
-            },
-            harvest_max_amount_cap: 100,
-            prompt_budget: PromptBudget {
-                context_window_tokens: 8_192,
-                reserved_output_tokens: 256,
-                safety_margin_tokens: 128,
-            },
-        };
-
-        let output = PromptAssembler::assemble(input);
-        let history = output
-            .section_trace
-            .iter()
-            .find(|trace| trace.kind == PromptSectionKind::History)
-            .expect("history trace");
-        assert!(history.included);
-        assert!(history.emitted_tokens < history.estimated_tokens);
-    }
-
-    #[test]
-    fn prompt_budget_keeps_soft_sections_when_budget_is_sufficient() {
-        let history = "x".repeat(3_000);
-        let input = PromptAssemblyInput {
-            agent_id: "agent-1",
-            base_system_prompt: "base prompt",
-            short_term_goal: "short goal",
-            long_term_goal: "long goal",
-            observation_json: "{\"time\":1}",
-            module_history_json: history.as_str(),
-            conversation_history_json: "[]",
-            memory_digest: Some("obs@T1 ..."),
-            step_context: PromptStepContext {
-                step_index: 0,
-                max_steps: 4,
-                module_calls_used: 0,
-                module_calls_max: 3,
-            },
-            harvest_max_amount_cap: 100,
-            prompt_budget: PromptBudget::default(),
-        };
-
-        let output = PromptAssembler::assemble(input);
-        let history = output
-            .section_trace
-            .iter()
-            .find(|trace| trace.kind == PromptSectionKind::History)
-            .expect("history trace");
-        assert!(history.included);
-        assert_eq!(history.emitted_tokens, history.estimated_tokens);
+    fn prompt_budget_truncates_oversized_history_and_retains_soft_sections_within_budget() {
+        for (history_len, prompt_budget, expect_truncated) in [
+            (
+                50_000_usize,
+                PromptBudget {
+                    context_window_tokens: 8_192,
+                    reserved_output_tokens: 256,
+                    safety_margin_tokens: 128,
+                },
+                true,
+            ),
+            (3_000, PromptBudget::default(), false),
+        ] {
+            let history = "x".repeat(history_len);
+            let output = PromptAssembler::assemble(PromptAssemblyInput {
+                agent_id: "agent-1",
+                base_system_prompt: "base prompt",
+                short_term_goal: "short goal",
+                long_term_goal: "long goal",
+                observation_json: "{\"time\":1}",
+                module_history_json: history.as_str(),
+                conversation_history_json: "[]",
+                memory_digest: Some("obs@T1 ..."),
+                step_context: PromptStepContext {
+                    step_index: 0,
+                    max_steps: 4,
+                    module_calls_used: 0,
+                    module_calls_max: 3,
+                },
+                harvest_max_amount_cap: 100,
+                prompt_budget,
+            });
+            let history_trace = output
+                .section_trace
+                .iter()
+                .find(|trace| trace.kind == PromptSectionKind::History)
+                .expect("history trace");
+            assert!(history_trace.included);
+            if expect_truncated {
+                assert!(history_trace.emitted_tokens < history_trace.estimated_tokens);
+            } else {
+                assert_eq!(history_trace.emitted_tokens, history_trace.estimated_tokens);
+            }
+        }
     }
 
     #[test]

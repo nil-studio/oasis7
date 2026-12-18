@@ -6,7 +6,7 @@
 
 源码已支持 Ed25519 的 `rollback_strict_audit_v1` 和 `file_ed25519_v1`：前者签署经过协议校验的 canonical rollback payload，后者签署绑定文件摘要、长度和完整上下文的专用 envelope。文件签名不自动成为交易或发布授权，其他算法及协议用途仍需专门实现。
 
-这些新增能力随 [#4539](https://github.com/eng-cc/oasis7/pull/4539) 合入源码，但本会话原先安装的 `signer-recovery-20261010-7d32b77f` 未因此升级。先核对安装绑定和所选 release 的 `oasis7_local_signer_admin --help`。旧 release 仍只有 M0 rollback 能力；新版命令须通过单独批准的 release 安装后使用。新增命令和恢复合同详见 [密钥管理手册](local-file-key-management.manual.md)。
+这些新增能力随 [#4539](https://github.com/nil-studio/oasis7/pull/4539) 合入源码，但本会话原先安装的 `signer-recovery-20261010-7d32b77f` 未因此升级。先核对安装绑定和所选 release 的 `oasis7_local_signer_admin --help`。旧 release 仍只有 M0 rollback 能力；新版命令须通过单独批准的 release 安装后使用。新增命令和恢复合同详见 [密钥管理手册](local-file-key-management.manual.md)。
 
 安装成功不等于签名已启用。无密钥安装可以完成权限边界验收，但缺少 policy 时 `doctor` 返回 `AUTHORIZATION_DENIED`、`ready: false` 是预期状态。管理员后续按需创建密钥、安装 policy 和 grant、启用 purpose；本手册中的命令不会自动执行。
 

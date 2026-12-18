@@ -613,6 +613,59 @@ fn pos_engine_pending_capacity_reserves_rejected_proposal_actions() {
 }
 
 #[test]
+fn pending_ticks_keep_action_backing_until_terminal_handoff() {
+    let config = NodeConfig::new("node-a", "world-pending-actions", NodeRole::Observer)
+        .unwrap()
+        .with_pos_validators(vec![
+            PosValidator {
+                validator_id: "node-a".into(),
+                stake: 60,
+            },
+            PosValidator {
+                validator_id: "node-b".into(),
+                stake: 40,
+            },
+        ])
+        .unwrap()
+        .with_auto_attest_all_validators(false);
+    let mut engine = PosNodeEngine::new(&config).unwrap();
+    let action =
+        NodeConsensusAction::from_payload(1, config.player_id.clone(), vec![7; 1024]).unwrap();
+    let backing = action.payload_cbor.as_ptr();
+    engine.pending = Some(PendingProposal {
+        height: 1,
+        slot: 0,
+        epoch: 0,
+        opened_at_ms: 1,
+        proposer_id: config.node_id.clone(),
+        block_hash: "pending-block".into(),
+        action_root: compute_consensus_action_root(std::slice::from_ref(&action)).unwrap(),
+        committed_actions: vec![action],
+        attestations: BTreeMap::new(),
+        approved_stake: 0,
+        rejected_stake: 0,
+        status: PosConsensusStatus::Pending,
+    });
+    for now in [2, 3] {
+        let decision = engine.advance_pending_attestations(now).unwrap();
+        assert_eq!(decision.status, PosConsensusStatus::Pending);
+        assert!(decision.committed_actions.is_empty());
+        let proposal = engine.pending.as_ref().unwrap();
+        assert_eq!(proposal.committed_actions[0].payload_cbor.as_ptr(), backing);
+        assert_eq!(proposal.attestations.len(), 1);
+        assert_eq!(decision.approved_stake, 60);
+    }
+    engine.auto_attest_all_validators = true;
+    let decision = engine.advance_pending_attestations(4).unwrap();
+    assert_eq!(decision.status, PosConsensusStatus::Committed);
+    assert_eq!(
+        decision.committed_actions,
+        engine.pending.as_ref().unwrap().committed_actions
+    );
+    assert_ne!(decision.committed_actions[0].payload_cbor.as_ptr(), backing);
+}
+
+#[test]
 fn pos_engine_apply_rejected_decision_surfaces_requeue_overflow_instead_of_dropping() {
     let config = NodeConfig::new(
         "node-requeue-overflow",

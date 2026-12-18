@@ -129,12 +129,20 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
         plan: &crate::state::industry_transition::recipe_start::RecipeStartPlan<'_, R>,
         maximum: usize,
     ) -> Result<oasis7_proto::memory_budget::ReservedValue<crate::state::RecipeJobState>> {
+        self.construct_bound_recipe_start_job(plan, None, maximum)
+    }
+    pub fn construct_bound_recipe_start_job<R>(
+        &mut self,
+        plan: &crate::state::industry_transition::recipe_start::RecipeStartPlan<'_, R>,
+        binding: Option<&str>,
+        maximum: usize,
+    ) -> Result<oasis7_proto::memory_budget::ReservedValue<crate::state::RecipeJobState>> {
         self.run(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             let input = plan.request;
             let no_quotes = Vec::new();
             let parts = DomainEventParts::RecipeStarted {
-                emergency_power_obligation: None,
+                emergency_power_obligation: input.emergency_power_obligation,
                 committed_recipe_origin: input.committed_recipe_origin,
                 job_id: input.job_id,
                 requester_agent_id: input.requester,
@@ -162,9 +170,17 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 },
                 0,
             )?;
-            let bytes = add(size_of::<crate::state::RecipeJobState>(), dynamic)?;
+            if binding.is_some() != input.emergency_power_obligation.is_some() {
+                return Err(ControlPageError::Invalid("recipe power binding"));
+            }
+            let len = binding.map_or(0, str::len);
+            ctx.charge_work(1, len as u64)?;
+            let bytes = add(
+                size_of::<crate::state::RecipeJobState>(),
+                add(dynamic, len)?,
+            )?;
             let fee = reserve(ctx, bytes, maximum)?;
-            Ok(fee.retain(input.pending(plan.payer, None)))
+            Ok(fee.retain(input.pending(plan.payer, binding.map(str::to_owned))))
         })
     }
 }

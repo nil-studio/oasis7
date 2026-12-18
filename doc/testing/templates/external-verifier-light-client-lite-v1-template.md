@@ -31,7 +31,7 @@ historical packets; attach this interpretation when presenting their scope.
   "status": "pass",
   "verifier_mode": "external_light_client_lite",
   "independent_process": true,
-  "implementation_ref": "crates/oasis7_proto/src/bin/oasis7_world_head_proof_verify.rs",
+  "implementation_ref": "crates/oasis7_protocol_tools/src/bin/oasis7_head_proof_verify.rs",
   "command_ref": "./scripts/network-tier-external-verifier-light-client-lite.sh --manifest <manifest> --proof <proof> --proof-ref <ref> --world-id <world> --expect-height <height> --observed-head-hash <hash> --observed-state-root <root> --from-height <height> --sample-started-at <time> --sample-ended-at <time> --out <evidence>",
   "network_tier": {
     "tier": "public_testnet",

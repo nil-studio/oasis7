@@ -1000,13 +1000,16 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
     pub(crate) fn pending_continuation(
         &self,
     ) -> Result<Option<NodeLocalExecutionContinuation>, String> {
+        self.pending_continuation_with_scratch(None)
+    }
+
+    pub(crate) fn pending_continuation_with_scratch(
+        &self,
+        budget: Option<&oasis7_proto::memory_budget::MemoryBudget>,
+    ) -> Result<Option<NodeLocalExecutionContinuation>, String> {
         self.pending
             .as_ref()
-            .map(|pending| {
-                let captured: formal_package::FormalExecutionManifestV1 =
-                    capture::decode_role(&pending.material, ArtifactRole::ExecutionManifest)?;
-                Ok(captured.continuation)
-            })
+            .map(|pending| formal_package::decode_receipt_continuation(&pending.material, budget))
             .transpose()
     }
     pub(crate) fn resume_original(&mut self) -> Result<FormalQualifiedCommitProofV1, String> {

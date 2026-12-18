@@ -1001,12 +1001,22 @@ mod tests {
     }
 
     #[test]
-    fn bounded_lru_cache_zero_capacity_stays_empty() {
-        let mut cache = BoundedLruCache::new(0);
-        cache.insert("a".to_string(), 1u8);
-        assert!(cache.is_empty());
-        assert_eq!(cache.get_cloned("a"), None);
-        assert_eq!(cache.lru_keys().collect::<Vec<_>>(), Vec::<&str>::new());
+    fn bounded_and_module_caches_with_zero_capacity_stay_empty() {
+        let mut lru = BoundedLruCache::new(0);
+        lru.insert("a".to_string(), 1u8);
+        assert!(lru.is_empty());
+        assert_eq!(lru.get_cloned("a"), None);
+        assert_eq!(lru.lru_keys().collect::<Vec<_>>(), Vec::<&str>::new());
+
+        let mut fifo = BoundedFifoCache::new(0);
+        fifo.insert("a".to_string(), 1u8);
+        assert!(fifo.is_empty());
+        assert_eq!(fifo.get_cloned("a"), None);
+
+        let mut modules = ModuleCache::new(0);
+        modules.insert(artifact("a", 1));
+        assert_eq!(modules.len(), 0);
+        assert!(modules.get("a").is_none());
     }
 
     #[test]
@@ -1023,14 +1033,6 @@ mod tests {
     }
 
     #[test]
-    fn bounded_fifo_cache_zero_capacity_stays_empty() {
-        let mut cache = BoundedFifoCache::new(0);
-        cache.insert("a".to_string(), 1u8);
-        assert!(cache.is_empty());
-        assert_eq!(cache.get_cloned("a"), None);
-    }
-
-    #[test]
     fn module_cache_evicts_lru_entry() {
         let mut cache = ModuleCache::new(2);
         cache.insert(artifact("a", 1));
@@ -1041,14 +1043,6 @@ mod tests {
         assert!(cache.get("a").is_some());
         assert!(cache.get("b").is_none());
         assert!(cache.get("c").is_some());
-    }
-
-    #[test]
-    fn module_cache_zero_capacity_stays_empty() {
-        let mut cache = ModuleCache::new(0);
-        cache.insert(artifact("a", 1));
-        assert_eq!(cache.len(), 0);
-        assert!(cache.get("a").is_none());
     }
 
     #[test]
@@ -1182,6 +1176,7 @@ mod tests {
                 let artifact = cache.get(&key).expect("cache hit");
                 bytes_observed = bytes_observed.saturating_add(artifact.bytes.len());
             }
+            assert_eq!(bytes_observed, size * usize::try_from(iterations).unwrap());
             let elapsed = started.elapsed();
             let avg_us = elapsed.as_secs_f64() * 1_000_000.0 / f64::from(iterations);
             let throughput_mib_s = if elapsed.as_secs_f64() == 0.0 {

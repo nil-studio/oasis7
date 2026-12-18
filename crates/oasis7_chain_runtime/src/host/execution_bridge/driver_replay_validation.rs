@@ -3,9 +3,7 @@ use oasis7_node::NodeExecutionCommitContext;
 use super::checkpoint::{execution_bridge_record_path, load_execution_bridge_record};
 use super::driver::NodeRuntimeExecutionDriver;
 use super::external_effect::load_execution_external_effect_materialization;
-use super::{
-    EXECUTION_BRIDGE_RECORD_SCHEMA_V3, ExecutionBridgeRecord, ExecutionCommittedActionAnchor,
-};
+use super::{EXECUTION_BRIDGE_RECORD_SCHEMA_V3, ExecutionBridgeRecord};
 
 impl NodeRuntimeExecutionDriver {
     pub(super) fn recover_retained_local_commit_time(
@@ -31,9 +29,8 @@ impl NodeRuntimeExecutionDriver {
                 "retained local commit requires an exact schema-v3 world/height record".into(),
             );
         }
-        let mut original = context.clone();
-        original.committed_at_unix_ms = record.timestamp_ms;
-        self.validate_equal_height_replay_identity(&record, &original)?;
+        // Recover only the timestamp. Borrow the original batch for every identity check.
+        self.validate_replay_at_commit_time(&record, context, record.timestamp_ms)?;
         Ok(Some(record.timestamp_ms))
     }
 
@@ -41,6 +38,15 @@ impl NodeRuntimeExecutionDriver {
         &self,
         record: &ExecutionBridgeRecord,
         context: &NodeExecutionCommitContext,
+    ) -> Result<(), String> {
+        self.validate_replay_at_commit_time(record, context, context.committed_at_unix_ms)
+    }
+
+    fn validate_replay_at_commit_time(
+        &self,
+        record: &ExecutionBridgeRecord,
+        context: &NodeExecutionCommitContext,
+        committed_at_unix_ms: i64,
     ) -> Result<(), String> {
         if record.schema_version < EXECUTION_BRIDGE_RECORD_SCHEMA_V3 {
             return Ok(());
@@ -91,10 +97,10 @@ impl NodeRuntimeExecutionDriver {
                 context.height, action_root, context.action_root
             ));
         }
-        if record.timestamp_ms != context.committed_at_unix_ms {
+        if record.timestamp_ms != committed_at_unix_ms {
             return Err(format!(
                 "execution driver equal-height V3 committed_at_unix_ms mismatch at height {}: expected={} actual={}",
-                context.height, record.timestamp_ms, context.committed_at_unix_ms
+                context.height, record.timestamp_ms, committed_at_unix_ms
             ));
         }
 
@@ -150,23 +156,36 @@ impl NodeRuntimeExecutionDriver {
                 context.height, context.action_root, external_effect.action_root
             ));
         }
-        if external_effect.committed_at_unix_ms != context.committed_at_unix_ms {
+        if external_effect.committed_at_unix_ms != committed_at_unix_ms {
             return Err(format!(
                 "execution driver equal-height V3 authoritative effect committed_at_unix_ms mismatch at height {}: expected={} actual={}",
-                context.height, context.committed_at_unix_ms, external_effect.committed_at_unix_ms
+                context.height, committed_at_unix_ms, external_effect.committed_at_unix_ms
             ));
         }
-        let mut committed_actions: Vec<_> = context
-            .committed_actions
-            .iter()
-            .map(|action| ExecutionCommittedActionAnchor {
-                action_id: action.action_id,
-                submitter_player_id: action.submitter_player_id.clone(),
-                payload_hash: action.payload_hash.clone(),
-            })
-            .collect();
-        committed_actions.sort_by_key(|left| left.action_id);
-        if external_effect.committed_actions != committed_actions {
+        let actions = &context.committed_actions;
+        let anchors = external_effect.committed_actions.iter().map(|a| {
+            (
+                a.action_id,
+                a.submitter_player_id.as_str(),
+                a.payload_hash.as_str(),
+            )
+        });
+        fn identity(a: &oasis7_node::NodeConsensusAction) -> (u64, &str, &str) {
+            (
+                a.action_id,
+                a.submitter_player_id.as_str(),
+                a.payload_hash.as_str(),
+            )
+        }
+        let matches = if actions.is_sorted_by_key(|a| a.action_id) {
+            actions.iter().map(identity).eq(anchors)
+        } else {
+            // Preserve the writer's stable order for equal IDs without cloning strings.
+            let mut ordered: Vec<_> = actions.iter().collect();
+            ordered.sort_by_key(|a| a.action_id);
+            ordered.into_iter().map(identity).eq(anchors)
+        };
+        if !matches {
             return Err(format!(
                 "execution driver equal-height V3 committed_actions mismatch at height {}",
                 context.height

@@ -84,21 +84,20 @@ Agent 团队资产扩张、容量与转让后的经济义务由玩法模块的[A
 
 本节为 [unified 原需求](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#3-requirements)中的既有消费者承诺登记精确身份；各卡范围由原句来源限定，本节保留原产品范围；正式接线现由[统一设计的四项选择](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-decisions)承接，产品层不重复定义参数或权限。已采用的本地子范围继续沿原边界，设计覆盖、代码接线与实际验收分别判断。
 
+> **本节状态卡共同基线与默认约定：** 四张状态卡均只接收所引原 `R*` 的玩家/Agent/入口结果（原专业约束、条件及排除项保持），对应验收仅取所链原 `AC*` 中与本卡对应的切片（不能用其他 AC 的局部通过代签）；`系统设计状态：已覆盖` 仅代表各卡原范围的设计覆盖（设计验证均沿用 [原 requirement 反向分配与正反例](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-verification-plan)，本次未运行）。四卡核对日期与基线统一为 `2026-11-05` 设计对照 `cca8cda97cf121ebc1e25e96d6b0204a421323ea` / `2026-10-18` 静态源码复核 `d0b1a039c2056c2f13703093862582984c7c3601`（逐文件 Git blob 只读核对，未执行业务测试或现场验收，测试定义不等于通过）。
+
 <a id="canonical-seed-consumer"></a>
 ### 功能状态卡：统一世界种子的跨入口引用
 
 Trace ID: O7-REQ-f8497929-34dc-4193-a435-7dbe60bf0e4c
 
 - 主责范围与成功标准：每个大世界有唯一 canonical world_seed；genesis/manifest/runtime snapshot 有可验证引用，local/public testnet、launcher、Viewer 与 provider 引用同一世界种子或派生证明。
-- 原义接收来源：[原 R1](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r1-统一世界种子)；本卡只接收该段玩家/Agent/入口结果，原专业约束、条件及排除项保持。
-- 对应验收：原 [AC1/AC5](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria) 中与本卡对应的切片，不能用其他 AC 的局部通过代签。
+- 原义接收来源：[原 R1](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r1-统一世界种子)。
+- 对应验收：原 [AC1/AC5](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[固定输入与 checkpoint 绑定](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-seed-binding)；覆盖canonical seed、完整生成上下文及原初始化授权的唯一来源。该结论仅为本卡原范围的设计覆盖，正式实现与实际验收仍按下列状态。
-- 验证方法：[原 requirement 的反向分配与独立正反例](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-verification-plan)；按同一候选、实际消费者和原适用范围分别执行，本次未运行。
+- 系统设计依据：[固定输入与 checkpoint 绑定](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-seed-binding)；覆盖canonical seed、完整生成上下文及原初始化授权的唯一来源。
 - 实现状态：未核实
 - 实现与验证依据：2026-10-18固定源码只读复核：Simulator沿chunk_runtime.world_seed生成manifest；Runtime普通投影仍由world/chain/config hash派生独立seed并标记runtime_agent_chunk_v1。正式初始入口接外部snapshot/journal，校验world/chain/genesis身份，已绑定资源上下文会保留，不能把普通派生路径外推为所有正式工件。 定位：[Simulator账本投影](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_simulator/src/chain_resource.rs#L23-L128)；[Runtime资源派生](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/chain_resource.rs#L21-L103)；[外部初始工件](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_initialization.rs#L49-L82)；[正式初始检查点边界](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_initial.rs#L182-L215)；[外部资源上下文保留](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/persistence.rs#L306-L324)。本次未执行业务测试或现场验收；测试定义不等于通过。
-- 核对日期与基线：2026-11-05（Asia/Shanghai）；本轮设计对照固定 main `cca8cda97cf121ebc1e25e96d6b0204a421323ea`；未运行生成器、世界或业务验收，历史实现证据沿原候选保留。
-- 历史实现核对日期与基线：2026-10-18；需求、设计与源码固定 `d0b1a039c2056c2f13703093862582984c7c3601`；引用文件本地字节已与Git tree blob逐一核对；只读静态审查，实际正式工件及业务执行未验证。
 - 剩余范围：R1 的正式 seed 来源与承载已由专业设计选定；尚缺实际正式初始工件的canonical seed权威来源与launcher、local/public testnet、Viewer、Provider各自引用的同候选对账；已见多种seed机制不是跨入口一致验收。
 
 <a id="formal-generated-world-entry"></a>
@@ -107,15 +106,12 @@ Trace ID: O7-REQ-f8497929-34dc-4193-a435-7dbe60bf0e4c
 Trace ID: O7-REQ-212aa59b-6d97-43a7-8fd7-35d441489281
 
 - 主责范围与成功标准：runtime live 不自造独立资源世界；正式可玩入口不把 runtime 坐标锚点当正式资源地点；starter-safe chunk 提供 starter spawn、nearby resource pocket 与初始可见目标。
-- 原义接收来源：[原 R3](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r3-runtime-live-消费世界生成事实)；本卡只接收该段玩家/Agent/入口结果，原专业约束、条件及排除项保持。
-- 对应验收：原 [AC2](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria) 中与本卡对应的切片，不能用其他 AC 的局部通过代签。
+- 原义接收来源：[原 R3](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r3-runtime-live-消费世界生成事实)。
+- 对应验收：原 [AC2](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[中心 starter、真实地点与失败边界](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#51-world-bootstrap)；覆盖固定几何中心、已提交资源、逻辑 frag 地点与空世界阻塞。该结论仅为本卡原范围的设计覆盖，正式实现与实际验收仍按下列状态。
-- 验证方法：[原 requirement 的反向分配与独立正反例](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-verification-plan)；按同一候选、实际消费者和原适用范围分别执行，本次未运行。
+- 系统设计依据：[中心 starter、真实地点与失败边界](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#51-world-bootstrap)；覆盖固定几何中心、已提交资源、逻辑 frag 地点与空世界阻塞。
 - 实现状态：未核实
 - 实现与验证依据：2026-10-18固定源码只读复核：入口明确区分WorldService、generated sidecar、scenario和本地默认；sidecar真实加载Simulator地点，普通默认仍使用seed-model坐标加固定物料bootstrap。WorldService优先返回空的本地镜像等待权威读取，不经sidecar生成；正式激活只接外部身份绑定工件。sidecar测试定义只覆盖其局部映射。 定位：[入口分流](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/support.rs#L365-L406)；[sidecar加载](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/support.rs#L435-L458)；[本地默认初始化](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/support.rs#L575-L654)；[正式初始检查点边界](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_initial.rs#L182-L215)；[sidecar测试定义](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/tests/snapshot_generated_world.rs#L14-L80)。本次未执行业务测试或现场验收；测试定义不等于通过。
-- 核对日期与基线：2026-11-05（Asia/Shanghai）；本轮设计对照固定 main `cca8cda97cf121ebc1e25e96d6b0204a421323ea`；未运行生成器、世界或业务验收，历史实现证据沿原候选保留。
-- 历史实现核对日期与基线：2026-10-18；需求、设计与源码固定 `d0b1a039c2056c2f13703093862582984c7c3601`；引用文件本地字节已与Git tree blob逐一核对；只读静态审查，实际正式工件及业务执行未验证。
 - 剩余范围：R3 的中心 starter 与失败边界已由专业设计选定；待核正式工件生成者与启用配置、starter-safe地点/附近资源/初始目标及compat锚点标识；本地bootstrap与sidecar有实际接线，但不能代签正式可玩入口。
 
 <a id="first-claim-generated-context"></a>
@@ -124,15 +120,12 @@ Trace ID: O7-REQ-212aa59b-6d97-43a7-8fd7-35d441489281
 Trace ID: O7-REQ-7853375e-94b6-4c6c-8d6b-c486a4277dd4
 
 - 主责范围与成功标准：claim_first_agent 绑定统一大世界 starter-safe spawn；OC/LLM 可为 onboarding grant，世界物料与可采资源来自 starter chunk；生成失败显示明确阻塞错误，不展示空快照或假地点。
-- 原义接收来源：[原 R4](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r4-新用户入口)；本卡只接收该段玩家/Agent/入口结果，原专业约束、条件及排除项保持。
-- 对应验收：原 [AC2/AC3](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria) 中与本卡对应的切片，不能用其他 AC 的局部通过代签。
+- 原义接收来源：[原 R4](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r4-新用户入口)。
+- 对应验收：原 [AC2/AC3](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[原注册/绑定与独立 grant](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-claim-flow)；覆盖正式来源、当前前置重验、原操作恢复与分别成立的注册/领取结果。该结论仅为本卡原范围的设计覆盖，正式实现与实际验收仍按下列状态。
-- 验证方法：[原 requirement 的反向分配与独立正反例](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-verification-plan)；按同一候选、实际消费者和原适用范围分别执行，本次未运行。
+- 系统设计依据：[原注册/绑定与独立 grant](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-claim-flow)；覆盖正式来源、当前前置重验、原操作恢复与分别成立的注册/领取结果。
 - 实现状态：未核实
 - 实现与验证依据：2026-10-18固定源码只读复核：本地/legacy新注册映射从固定本地seed-model取spawn，失败返回starter_spawn_location_missing；已存在未绑定starter可直接绑定而跳过生成。WorldService在该映射之前独立提交并返回，因此此错误不证明正式service的生成失败边界，亦不证明正式world_seed/commit/物料来源绑定。 定位：[本地首次注册映射](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/gameplay_actions.rs#L84-L95)；[固定本地seed模型](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/gameplay_actions.rs#L278-L327)；[WorldService先行分支](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/player_gameplay.rs#L479-L518)；[既有Agent绑定与legacy提交](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/player_gameplay.rs#L686-L765)。本次未执行业务测试或现场验收；测试定义不等于通过。
-- 核对日期与基线：2026-11-05（Asia/Shanghai）；本轮设计对照固定 main `cca8cda97cf121ebc1e25e96d6b0204a421323ea`；未运行生成器、世界或业务验收，历史实现证据沿原候选保留。
-- 历史实现核对日期与基线：2026-10-18；需求、设计与源码固定 `d0b1a039c2056c2f13703093862582984c7c3601`；引用文件本地字节已与Git tree blob逐一核对；只读静态审查，实际正式工件及业务执行未验证。
 - 剩余范围：只接收R4原生成上下文与失败反馈，不改变claim经济合同。需补正式WorldService执行包及其starter生成来源→注册/绑定→资源context的证据，并验证生成失败如何返回且在页面阻塞；现有本地错误传播不覆盖这条正式链，也不推断所有首次绑定都重新生成。
 
 <a id="shared-snapshot-resource-observation"></a>
@@ -141,15 +134,12 @@ Trace ID: O7-REQ-7853375e-94b6-4c6c-8d6b-c486a4277dd4
 Trace ID: O7-REQ-fd8b7e31-afa8-4361-81f0-849c07099dfd
 
 - 主责范围与成功标准：Viewer locations、fragment terrain、资源摘要与 provider observation 来自同一 snapshot，location/resource IDs 一致；可隐藏低层 frag 细节，不把派生锚点误标为正式资源地点。
-- 原义接收来源：[原 R5](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r5-viewer-与-provider-观察一致)；本卡只接收该段玩家/Agent/入口结果，原专业约束、条件及排除项保持。
-- 对应验收：原 [AC4](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria) 中与本卡对应的切片，不能用其他 AC 的局部通过代签。
+- 原义接收来源：[原 R5](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r5-viewer-与-provider-观察一致)。
+- 对应验收：原 [AC4](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[同切点、同身份与受权资源观察](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-observation)；覆盖Viewer/Provider 的共同 provenance、资源身份、当前余额及缺证/失权处理。该结论仅为本卡原范围的设计覆盖，正式实现与实际验收仍按下列状态。
-- 验证方法：[原 requirement 的反向分配与独立正反例](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-verification-plan)；按同一候选、实际消费者和原适用范围分别执行，本次未运行。
+- 系统设计依据：[同切点、同身份与受权资源观察](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-observation)；覆盖Viewer/Provider 的共同 provenance、资源身份、当前余额及缺证/失权处理。
 - 实现状态：未核实
 - 实现与验证依据：2026-10-18固定源码只读复核：Viewer以runtime snapshot复制资源manifest/delta；Provider shadow从Runtime state或canonical service projection重建，共用地点mapper，但shadow资源manifest/delta及chunk_runtime仍为Default；Provider resource_summary实际取Agent self_resources。共享地点ID机制不等于同一snapshot identity或附近fragment remaining摘要。 定位：[Viewer资源投影](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L445-L467)；[Provider shadow输入](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/llm_sidecar_runtime_support.rs#L9-L47)；[地点映射](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/mapping.rs#L40-L83)；[Provider自资源摘要](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/llm_sidecar_provider_observation.rs#L125-L138)。本次未执行业务测试或现场验收；测试定义不等于通过。
-- 核对日期与基线：2026-11-05（Asia/Shanghai）；本轮设计对照固定 main `cca8cda97cf121ebc1e25e96d6b0204a421323ea`；未运行生成器、世界或业务验收，历史实现证据沿原候选保留。
-- 历史实现核对日期与基线：2026-10-18；需求、设计与源码固定 `d0b1a039c2056c2f13703093862582984c7c3601`；引用文件本地字节已与Git tree blob逐一核对；只读静态审查，实际正式工件及业务执行未验证。
 - 剩余范围：只接收R5原观察一致性，不新增权限或DTO模型。待取得同一正式snapshot/record切点下Viewer locations/terrain/资源摘要与Provider真实输出、共同seed/version和location/resource IDs，以及派生锚点不会误标正式资源的证据；自资源摘要和共享mapper不代签组合。
 
 ## 4. 路线图
@@ -189,6 +179,8 @@ SC-1～SC-14 的成功标准原文及独立组合状态见 §5.2；§5.1 保留�
 
 根 SC 保持原汇总语义与 §5.1 六列验收层级；以下摘要不新增产品能力。已由专题拥有的义务复用其唯一 Trace，不为根汇总重复声明。SC-1 的固定场景重现由本根拥有，单独声明一次。叶级设计/实现状态分别见精确要求块；本节的“未核实”针对整个根组合，不覆盖或降级已确认的叶级切片。§5.1 的验证证据列是应取得的方法/证据目标，不是本轮已执行结果。
 
+> **本节状态卡共同基线与默认约定：** `SC-1`～`SC-14` 各卡功能点范围均由本卡成功标准原文与 §5.1 对应行共同限定；凡标 `系统设计状态：未核实` 的卡片（`SC-2`～`SC-14`），其系统设计依据均同 §5.1 组合覆盖约定（叶项已确认条款仅证明子范围，尚不能判定整个根组合覆盖）。未单独标注`核对日期与基线`的卡片默认适用 `2026-10-17` `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9` 静态审读基线（`0ec10379419b0aaedb9d16157b81c92f4e6e3495` 仅作 delta 参考）；标注 `97ceafff`（`2026-10-18`，`97ceafff06d0a76b79eef8e34fc4c49f470ceb05`）或 `8a9d6b78`（`2026-10-17`，`8a9d6b78c6fc94f1676cb29537c7af97665c3d0d`，不含未合并 `#4865`）的卡片按各自完整 tree Git blob 静态核验。全节均为只读静态审读环境，未运行模型、Runtime、浏览器或业务验收，测试源码与历史 CI/QA 报告不代签当前候选 PASS。
+
 <a id="sc-agent-001"></a>
 #### 功能状态卡：SC-1 组合
 
@@ -196,7 +188,7 @@ SC-1～SC-14 的成功标准原文及独立组合状态见 §5.2；§5.1 保留�
 
 Trace ID: O7-REQ-3cf9f857-8083-4527-9648-95e9425a8448
 
-- 功能点：SC-1，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-1。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[场景加载约束](../../world-simulator/scenario/scenario-files.design.md#scenario-loading-design)及[生成来源与固定输入重建](../../world-simulator/scenario/scenario-files.design.md#generated-world-provenance-design)承接初始化与来源重建切片；五列承接及六列验证反链本SC。
 - 初始化切片补充：[分块生成既有义务与验证](../../world-simulator/scenario/chunked-fragment-generation.design.md#chunk-generation-existing-obligations)接收同一有效 seed/config/chunk trigger order 的初始化确定性；只补反链，不改变本卡组合状态或全部权威事件及交互重现的剩余范围。该专题的[回放规范冲突](../../world-simulator/scenario/chunked-fragment-generation.design.md#chunk-replay-conflict-register)仍待裁决，不由本反链消解。
@@ -212,12 +204,12 @@ Trace ID: O7-REQ-3cf9f857-8083-4527-9648-95e9425a8448
 
 Trace refs: O7-REQ-aad7b341-83b1-4402-8ebc-8540db36ccfb（[REQ-EXT-003](external-agent-runtime-play.prd.md#req-ext-003)）; O7-REQ-bd792456-4b98-4891-b5e3-e24b1de4f1a1（[REQ-EXT-004](external-agent-runtime-play.prd.md#req-ext-004)）; O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7（[REQ-EXT-005](external-agent-runtime-play.prd.md#req-ext-005)）
 
-- 功能点：SC-2，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-2。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：部分实现
 - 实现与验证依据：[builtin真实初始化](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/viewer/runtime_live/llm_sidecar_runner.rs#L246-L310)连接 LlmAgentBehavior；[Required请求](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_model_provider/src/openai_payload.rs#L730-L754)→[SDK失败停止](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_model_provider/src/legacy.rs#L280-L324)→[typed turn消费](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/simulator/llm_agent/decision_flow.rs#L346-L373)直接覆盖已接收工具协议/类型化输入子范围。[改写记录](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/simulator/llm_agent/behavior_prompt.rs#L278-L342)→[结果回灌](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/simulator/llm_agent/behavior_loop.rs#L941-L957)→[下一轮last_action](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/simulator/llm_agent/behavior_prompt.rs#L122-L141)保留from/to/reason。[CLI结果生产](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/oasis7_llm_agent_demo_runtime.rs#L179-L247)→[四map统计](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/oasis7_llm_agent_demo_cli.rs#L479-L506)→[报告输出](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/oasis7_llm_agent_demo_runtime.rs#L272-L285)覆盖llm_bootstrap报告子范围，first_action_tick是首次结果而非首次成功。静态实现切片不等于完整玩家因果链或本候选验收通过。
-- 核对日期与基线：2026-10-18；需求、设计与静态源码固定main `97ceafff06d0a76b79eef8e34fc4c49f470ceb05`，引用文件按完整tree Git blob核验；本轮仅只读源码/本地文本审查，未运行模型、Runtime、安装、浏览器或业务验收，未把测试源码/历史CI改称本候选PASS。
+- 核对日期与基线：2026-10-18（`97ceafff`）。
 - 剩余范围：各声明provider及外部Runtime的输入/context revision→决策→同operation/intent/receipt→玩家反馈全链仍未核齐；不以builtin代签。当前输入完整性仍须核清最终请求预算与必需材料保留：llm_prompt_assembly可截断required context，不能以已有预算计数宣称完整；参数正文/schema/parser/Runtime四方一致尚未逐参数闭合。报告未发生动作缺key与可空字段兼容、全部行为验收未执行；改写回执不证明成本预览。
 
 <a id="sc-agent-002-builtin-input-integrity"></a>
@@ -285,12 +277,11 @@ builtin 的决策改写保留 from/to/reason，并在 trace 与下一轮语境�
 
 Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616（[REQ-AGENT-STAGE-001](player-readable-world-stage.prd.md#req-agent-stage-001)）; O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6（[REQ-AGENT-SURFACE-003](player-readable-surface-continuity.prd.md#req-agent-surface-003)）; O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4（[REQ-AGENT-SURFACE-004](player-readable-surface-continuity.prd.md#req-agent-surface-004)）
 
-- 功能点：SC-3，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-3。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：部分实现
 - 实现与验证依据：[会话主体选择](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L194-L220)→[WorldSnapshot/player_gameplay生产](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L345-L455)→[同snapshot玩家摘要](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L332-L380)→[Web host实际消费](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L44-L65)构成当前Web状态子链；[接受等待/世界约束/拒绝读取](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L475-L553)区分反馈语义。此直接子范围不是将HTTP错误码与任意UI拼接。 本轮静态核查，不新增行为验收。
-- 核对日期与基线：2026-10-17；需求/设计/源码固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；最新main `0ec10379419b0aaedb9d16157b81c92f4e6e3495` 仅作delta边界参考，不将旧源码或历史运行改称最新候选通过。
 - 剩余范围：主Web全部核心动作的结构化失败到可执行恢复仍未核齐；formal profile的read authority、每类行动的提交/回读与同玩家scope还需逐项连通，不能由runtime-live子范围宣称正式全动作闭合。
 
 <a id="sc-agent-004"></a>
@@ -300,12 +291,12 @@ Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616（[REQ-AGENT-STAGE-001](
 
 Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264（[REQ-ENTRY-MODE-001](../player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)）；O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270（[REQ-ENTRY-MODE-002](../player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)）；O7-REQ-21f1c7b1-8be0-438e-8f92-d4d1b34be0e6（[REQ-AGENT-PARITY-001](provider-agent-experience-continuity.prd.md#req-agent-parity-001)）
 
-- 功能点：SC-4，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-4。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：未核实
 - 实现与验证依据：[Viewer来源authority](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/viewer/runtime_live/world_view_source.rs#L7-L73)区分local_bound、formal_verified、signed_service_assertion并绑定世界/权限版本；[Provider mode合同](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_agent_api/src/provider.rs#L12-L35)及观察校验限制模式数据。[专业报告输出](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/scripts/provider-parity-p0.sh#L884-L978)独立区分benchmark/parity/release blocked，[部署配置边界](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/config.rs#L10-L22)不把配置视为public support attestation。上述真实消费者各自闭合来源/模式或报告，但未核到Launcher、Viewer、pure API共同消费支持声明及证据窗口，不以模式enum或技术ready推根组合。
-- 核对日期与基线：2026-10-17；需求与静态实现固定main `8a9d6b78c6fc94f1676cb29537c7af97665c3d0d`，引用源码逐文件Git blob与当前完整tree核验；#4865未合并，不使用其候选类型。本轮只读源码/本地产物，未执行模型、Runtime、产品验收或部署；测试源码和历史QA报告不改称本候选PASS。
+- 核对日期与基线：2026-10-17（`8a9d6b78`）。
 - 剩余范围：具体尚未定位支持claim的权威发布记录及Launcher/Viewer/pure API三入口的版本、模式、provider组合和证据窗口reader；专业报告与世界来源校验到产品受限/退化说明的消费链仍未知。尤其pure API当前支持承诺不能由Viewer source标签代签。
 
 <a id="sc-agent-005"></a>
@@ -315,12 +306,12 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264（[REQ-ENTRY-MODE-001](.
 
 Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6（[REQ-AGENT-SURFACE-003](player-readable-surface-continuity.prd.md#req-agent-surface-003)）; O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4（[REQ-AGENT-SURFACE-004](player-readable-surface-continuity.prd.md#req-agent-surface-004)）；O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607（[REQ-DWE-001](../world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)）；O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405（[REQ-DWE-002](../world-infrastructure/deterministic-world-execution.prd.md#req-dwe-002)）；O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6（[REQ-DWE-003](../world-infrastructure/deterministic-world-execution.prd.md#req-dwe-003)）。
 
-- 功能点：SC-5，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-5。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：未核实
 - 实现与验证依据：[批裁决实现](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_simulator/src/kernel/step.rs#L100-L160)在同batch排序envelope，[冲突权威](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_simulator/src/kernel/step.rs#L273-L363)选择winner并产生拒绝原因；[runner消费](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/simulator/runner.rs#L683-L755)把报告按action ID回接ActionResult。此为可调用实现，尚未核到实际场景/配置启用该batch入口；[现有demo生产入口](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/oasis7_llm_agent_demo_runtime.rs#L179-L247)走tick_decide_only与单动作执行，[Runtime队列](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/actions.rs#L9-L54)是独立ActionEnvelope入口，不能直接把两者拼成同一冲突窗口。未以搜索零结果断言无实现。
-- 核对日期与基线：2026-10-18；需求、设计与静态源码固定main `97ceafff06d0a76b79eef8e34fc4c49f470ceb05`，引用文件按完整tree Git blob核验；本轮仅只读源码/本地文本审查，未运行模型、Runtime、安装、浏览器或业务验收，未把测试源码/历史CI改称本候选PASS。
+- 核对日期与基线：2026-10-18（`97ceafff`）。
 - 剩余范围：具体未知是固定场景生产配置→同窗口意图batch的启用及稳定身份、跨入口重复/重试如何保留该身份并只产生一次权威效果、该同一batch/receipt在replay、Viewer与pure API的accepted/rejected及替代原因reader。需将可调用批裁决接到原成功标准的真实producer后再判直接partial；不把普通去重、单槽chat替代或已排序输入确定性代签等价提交顺序。未执行test_tier_full或重放验收。
 
 <a id="sc-agent-006"></a>
@@ -330,12 +321,12 @@ Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6（[REQ-AGENT-SURFACE-003
 
 Trace refs: O7-REQ-aad7b341-83b1-4402-8ebc-8540db36ccfb（[REQ-EXT-003](external-agent-runtime-play.prd.md#req-ext-003)）; O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7（[REQ-AGENT-LEARNING-002](provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-002)）
 
-- 功能点：SC-6，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-6。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：部分实现
 - 实现与验证依据：[当前观测生产](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/viewer/runtime_live/llm_sidecar_cognition.rs#L172-L183)及[上下文封装](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/viewer/runtime_live/llm_sidecar_cognition.rs#L738-L789)把world_time及replan父身份放入provider请求；[Runtime旧基线拒绝](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/cognition_persistence.rs#L468-L481)核对base_tick/world_hash/manifest并记录精确拒绝。[拒绝到重排](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/viewer/runtime_live/control_plane/provider_action.rs#L323-L385)→[有界父请求replan](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/viewer/runtime_live/llm_sidecar_runtime_feedback.rs#L94-L136)→[新观测context生成](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/viewer/runtime_live/llm_sidecar_cognition.rs#L402-L437)构成runtime-live已捕获基线过期时停止原行动、重新观察/决策的直接子链；耗尽返回明确诊断，未把空间对象freshness拼作认知输入证据。
-- 核对日期与基线：2026-10-18；需求、设计与静态源码固定main `97ceafff06d0a76b79eef8e34fc4c49f470ceb05`，引用文件按完整tree Git blob核验；本轮仅只读源码/本地文本审查，未运行模型、Runtime、安装、浏览器或业务验收，未把测试源码/历史CI改称本候选PASS。
+- 核对日期与基线：2026-10-18（`97ceafff`）。
 - 剩余范围：尚未核齐正式玩家表面的同一provider observation新鲜度/不确定性标记、可执行刷新/纠正/重排入口与结果回读，以及陈旧情报但世界base仍一致时的TTL/来源语义。builtin当前输入完整性仍有required context截断边界，不能以stale-base拒绝或物理调用预算代签；各声明provider、认证/情报历史与跨表面组合验收仍未知。本轮未运行模型或业务验收。
 
 Trace refs: O7-REQ-d1ea0352-7f1a-426b-907a-cf41571a1e7f；仅引用 §5.1 已接收的 [builtin 当前输入完整性子范围](#sc-agent-002-builtin-input-integrity)，不另发身份，也不以该子范围代签 SC-6 的正式 surface 与各 provider 组合。
@@ -347,12 +338,12 @@ Trace refs: O7-REQ-d1ea0352-7f1a-426b-907a-cf41571a1e7f；仅引用 §5.1 已接
 
 Trace refs: O7-REQ-bd792456-4b98-4891-b5e3-e24b1de4f1a1（[REQ-EXT-004](external-agent-runtime-play.prd.md#req-ext-004)）; O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7（[REQ-EXT-005](external-agent-runtime-play.prd.md#req-ext-005)）; O7-REQ-7283b901-ea06-49e3-956d-2bad46b6c89d（[REQ-EXT-010](external-agent-runtime-play.prd.md#req-ext-010)）
 
-- 功能点：SC-7，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-7。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：部分实现
 - 实现与验证依据：按原已接收LFO11旧builtin子范围，[内嵌等待解析改写](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/simulator/llm_agent/decision_flow.rs#L504-L576)把execute_until.action的wait/wait_ticks变为最小harvest_radiation并产生回执；[行为层真实消费](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/simulator/llm_agent/behavior_loop.rs#L475-L540)经过guardrail形成可执行Act/持续条件，[CLI行动执行与反馈](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/oasis7_llm_agent_demo_runtime.rs#L179-L247)把结果返还同Agent。[回灌拒绝/改写](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/simulator/llm_agent/behavior_loop.rs#L941-L957)与[下轮上下文](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/simulator/llm_agent/behavior_prompt.rs#L122-L141)构成直接恢复子链，足以认部分实现；这不把demo、本地bridge回退或内嵌等待处理称为正式工业闭环已验收，也不是native durable Wait或provider失败fallback。
-- 核对日期与基线：2026-10-18；需求、设计与静态源码固定main `97ceafff06d0a76b79eef8e34fc4c49f470ceb05`，引用文件按完整tree Git blob核验；本轮仅只读源码/本地文本审查，未运行模型、Runtime、安装、浏览器或业务验收，未把测试源码/历史CI改称本候选PASS。
+- 核对日期与基线：2026-10-18（`97ceafff`）。
 - 剩余范围：仍须在至少一条真实Agent工业任务中连通约束输入→决策→Runtime接受/拒绝→权威效果→同玩家主因果、成本/进展、blocker与下一步；两个外部Runtime的声明组合另取证。完整失败反循环/建厂排产收敛未验证；精炼净收益/电力机会成本、硬件缺口、目标关联及电力runway/下一步可负担性的恢复建议reader未闭合，不能以通用quote或decision_rewrite代签。源码存在不是真实模型策略或端到端PASS。
 
 <a id="sc-agent-007-factory-recovery"></a>
@@ -406,12 +397,11 @@ Trace ID: O7-REQ-a66aa3a6-7e7b-49f7-9cef-51c94c229179
 
 Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf（[REQ-WR-AOS-001](../world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)）；O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287（[REQ-WR-AOS-002](../world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-002)）。
 
-- 功能点：SC-8，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-8。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：部分实现
 - 实现与验证依据：[绑定映射producer](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/mapping.rs#L120-L127)→[当前会话/绑定待同步/其他/未绑定分类](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_agent_claim_display_model.js#L53-L115)→[Agent列表真实badge](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2257-L2285)直接交付SC-8的账号区分子范围；[认领action actor约束](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_agent_claim_display_model.js#L143-L157)要求claimer匹配当前boundAgent。 本轮静态核查，不新增行为验收。
-- 核对日期与基线：2026-10-17；需求/设计/源码固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；最新main `0ec10379419b0aaedb9d16157b81c92f4e6e3495` 仅作delta边界参考，不将旧源码或历史运行改称最新候选通过。
 - 剩余范围：首次认领承诺、持续维护/可维持时间/风险及无法维持后的恢复/释放/重新规划尚需完整权威quote→表面→行动链；受限启动帮助资产/补贴边界未由当前session分类证明。formal链认领归属与Web会话映射不能直接等同。
 
 <a id="sc-agent-009"></a>
@@ -421,12 +411,11 @@ Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf（[REQ-WR-AOS-001](../wo
 
 Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36（[REQ-PROMPT-001](agent-conversation-and-prompt-control.prd.md#req-prompt-001)）; O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293（[REQ-PROMPT-002](agent-conversation-and-prompt-control.prd.md#req-prompt-002)）; O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d（[REQ-PROMPT-003](agent-conversation-and-prompt-control.prd.md#req-prompt-003)）; O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111（[REQ-PROMPT-004](agent-conversation-and-prompt-control.prd.md#req-prompt-004)）; O7-REQ-b6140b6c-ca2c-4734-84ce-7963f9385fff（[REQ-PROMPT-005](agent-conversation-and-prompt-control.prd.md#req-prompt-005)）; O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07（[REQ-PROMPT-006](agent-conversation-and-prompt-control.prd.md#req-prompt-006)）; O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd（[REQ-PROMPT-007](agent-conversation-and-prompt-control.prd.md#req-prompt-007)）; O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159（[REQ-PROMPT-008](agent-conversation-and-prompt-control.prd.md#req-prompt-008)）; O7-REQ-92124092-6021-49e4-8def-33038e20b637（[REQ-PROMPT-009](agent-conversation-and-prompt-control.prd.md#req-prompt-009)）; O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245（[REQ-PROMPT-010](agent-conversation-and-prompt-control.prd.md#req-prompt-010)）; O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c（[REQ-PROMPT-011](agent-conversation-and-prompt-control.prd.md#req-prompt-011)）
 
-- 功能点：SC-9，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-9。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：部分实现
 - 实现与验证依据：[独立聊天、草稿与Prompt操作](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3453-L3636)→[会话/绑定/authority身份](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_prompt_control_module.js#L60-L91)→[权威preview/accepted/applied与scope](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs#L589-L635)→[结果读取及snapshot刷新](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_prompt_control_module.js#L202-L253)构成同Agent/request的直接链；ack明确runtime-instance且persistence/sync none，未把接受当世界效果。 本轮静态核查，不新增行为验收。
-- 核对日期与基线：2026-10-17；需求/设计/源码固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；最新main `0ec10379419b0aaedb9d16157b81c92f4e6e3495` 仅作delta边界参考，不将旧源码或历史运行改称最新候选通过。
 - 剩余范围：默认/effective与clear提交前来源解释、预设全部来源和各适用入口尚未闭合；ProviderBacked能力边界、迟到反馈/切主体和完整输入可达性需逐项核清。当前runtime-instance应用不代表持久目标或跨Runtime协作采纳。
 
 <a id="sc-agent-010"></a>
@@ -436,12 +425,11 @@ Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36（[REQ-PROMPT-001](agent
 
 Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef（[REQ-AGENT-SURFACE-001](player-readable-surface-continuity.prd.md#req-agent-surface-001)）; O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64（[REQ-AGENT-SURFACE-002](player-readable-surface-continuity.prd.md#req-agent-surface-002)）; O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6（[REQ-AGENT-SURFACE-003](player-readable-surface-continuity.prd.md#req-agent-surface-003)）; O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4（[REQ-AGENT-SURFACE-004](player-readable-surface-continuity.prd.md#req-agent-surface-004)）; O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d（[REQ-AGENT-SURFACE-005](player-readable-surface-continuity.prd.md#req-agent-surface-005)）
 
-- 功能点：SC-10，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-10。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：部分实现
 - 实现与验证依据：[snapshot生产](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L345-L455)→[当前玩家摘要](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L332-L380)→[host输入](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L44-L65)；[context loss停止旧会话](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L967-L985)及[获准目标/原回执保留与重试](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L1280-L1301)是SC-10直接恢复子链，未改写权威结果。 本轮静态核查，不新增行为验收。
-- 核对日期与基线：2026-10-17；需求/设计/源码固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；最新main `0ec10379419b0aaedb9d16157b81c92f4e6e3495` 仅作delta边界参考，不将旧源码或历史运行改称最新候选通过。
 - 剩余范围：完整viewport/密度/语言/连接中/恢复失败的四个决策锚点实现仍未核齐；断连unknown原请求lookup、身份scope变化清除和恢复下一步须各入口核查。renderer恢复不代签网络恢复或进展。
 
 <a id="sc-agent-011"></a>
@@ -451,12 +439,12 @@ Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef（[REQ-AGENT-SURFACE-001
 
 Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad（[REQ-AGENT-AUTH-001](agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001)）; O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a（[REQ-AGENT-AUTH-002](agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002)）
 
-- 功能点：SC-11，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-11。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：未核实
 - 实现与验证依据：[native grant来源](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/agent_delegation.rs#L159-L185)绑定starter owner并明确organization_source_unsupported；[exact owner control](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/agent_delegation_controls.rs#L33-L127)重验owner/intent/digest/grant revision；[WorldService签名authority](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/world_service/agent_authority.rs#L7-L65)匹配canonical owner claim与identity。[claim终态](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/agent_claim_terminal_publication.rs#L225-L244)是释放/回收结算，不是团队转让/退休历史组合。未把叶项底座状态自动汇总为根实现，本轮未运行组合验收。
-- 核对日期与基线：2026-10-17；需求与静态实现固定main `8a9d6b78c6fc94f1676cb29537c7af97665c3d0d`，引用源码逐文件Git blob与当前完整tree核验；#4865未合并，不使用其候选类型。本轮只读源码/本地产物，未执行模型、Runtime、产品验收或部署；测试源码和历史QA报告不改称本候选PASS。
+- 核对日期与基线：2026-10-17（`8a9d6b78`）。
 - 剩余范围：尚未核清高自治/有界授权的可读选择及有效后续确认producer如何到达现有grant/override；累计额度和严重后果同入口重验、组织issuer责任链、团队扩张/异议及真实转让/退休历史的共同因果reader仍缺定位。既有签名验证不证明用户已在这些产品入口作出有效确认。
 
 <a id="sc-agent-012"></a>
@@ -466,12 +454,12 @@ Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad（[REQ-AGENT-AUTH-001](a
 
 Trace refs: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c（[REQ-AGENT-LEARNING-001](provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-001)）; O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7（[REQ-AGENT-LEARNING-002](provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-002)）
 
-- 功能点：SC-12，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-12。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：未核实
 - 实现与验证依据：[proof-bearing bootstrap](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/provider_backed_bootstrap.rs#L19-L80)→[当前catalog](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_catalog.rs#L17-L100)和[授权root](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_authorization_state.rs#L71-L115)闭合普通治理授权与审计事实；[wake公平调度](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/cognition_scheduler.rs#L635-L676)仅约束认知wake。[parity报告窄结论](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/scripts/provider-parity-p0.sh#L884-L915)保留not-certified/blocked，非产品学习认证。尚未核到代表性样例中认证状态、有限试点、训练历史、情报安全边界和权威slot使用同一scope/候选的组合绑定。
-- 核对日期与基线：2026-10-17；需求与静态实现固定main `8a9d6b78c6fc94f1676cb29537c7af97665c3d0d`，引用源码逐文件Git blob与当前完整tree核验；#4865未合并，不使用其候选类型。本轮只读源码/本地产物，未执行模型、Runtime、产品验收或部署；测试源码和历史QA报告不改称本候选PASS。
+- 核对日期与基线：2026-10-17（`8a9d6b78`）。
 - 剩余范围：需串起产品认证状态authority→profile可选性/新意图准入→暂停撤销对待决处理→恢复新scope重确认和正常action slot，及训练provenance/成本历史与情报freshness/安全披露的共同reader。根组合不由LEARNING叶项、普通grant、认知配额或QA parity报告自动归并；本轮无真实样例验收。
 
 <a id="sc-agent-013"></a>
@@ -481,12 +469,11 @@ Trace refs: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c（[REQ-AGENT-LEARNING-00
 
 Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616（[REQ-AGENT-STAGE-001](player-readable-world-stage.prd.md#req-agent-stage-001)）; O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3（[REQ-AGENT-STAGE-002](player-readable-world-stage.prd.md#req-agent-stage-002)）; O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf（[REQ-AGENT-STAGE-003](player-readable-world-stage.prd.md#req-agent-stage-003)）; O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a（[REQ-AGENT-STAGE-004](player-readable-world-stage.prd.md#req-agent-stage-004)）; O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096（[REQ-AGENT-STAGE-005](player-readable-world-stage.prd.md#req-agent-stage-005)）
 
-- 功能点：SC-13，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-13。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：部分实现
 - 实现与验证依据：[世界snapshot/summary真实输入](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L44-L65)→[对象、路线、可信位置与只读定位](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_world_view_inspector.jsx#L4-L37)；[renderer及失败后文本恢复](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L1255-L1301)直接交付Web子范围。[交付范围记录](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/product/agents-world-simulation/player-readable-world-stage.prd.md#L263-L277)关联#4825/#4834并明确原生容器未实现；不借产品状态替代上述生产代码。 本轮静态核查，不新增行为验收。
-- 核对日期与基线：2026-10-17；需求/设计/源码固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；最新main `0ec10379419b0aaedb9d16157b81c92f4e6e3495` 仅作delta边界参考，不将旧源码或历史运行改称最新候选通过。
 - 剩余范围：受支持native内嵌容器仍需交付；逐端总览/区域/Fragment下钻、平移缩放、事件选择返回合法指导以及世界效果需核完整。只读路线不授权terrain edit/harvest/build；当前Web子范围不证明长期空间表现或R5跨入口共同身份。
 
 <a id="sc-agent-014"></a>
@@ -498,9 +485,9 @@ Trace refs: O7-REQ-b3e367c3-c72d-4959-b599-613ac652dab8（[REQ-EXT-001](external
 
 Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196（[REQ-EXT-018](external-agent-runtime-play.prd.md#req-ext-018)）；SC-14 同时接收外部 Agent 零额外干预合法自主冷入场与自有/受托关系共存的组合义务。该新增目标尚未交付，不由下列 prepared-world 或历史静态切片代签，根组合状态保持未核实。
 
-- 功能点：SC-14，本卡成功标准原文与 §5.1 对应行共同限定范围。
+- 功能点：SC-14。
 - 系统设计状态：未核实
-- 系统设计依据：已核对 §5.1 专业责任与上列精确叶项/组合关系；叶项已确认的专业条款仅证明其实际子范围，尚不能判定整个根组合的系统设计覆盖。
+- 系统设计依据：同 §5.1 组合约定。
 - 实现状态：未核实
 - 实现与验证依据：[两Runtime声明profile](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/world-simulator/llm/external-agent-runtime-adapter.design.md#L71-L79)分别规定Codex app-server和OpenClaw Gateway，但声明不是可复现运行证据；[已交付Skill范围](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/skills/oasis7-play/SKILL.md#L1-L25)只承诺prepared-world普通签名客户端。真实第一方执行链及[实际预算生产接线](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_agent_harness/src/native_task_sdk.rs#L65-L99)→[持久物理调用预算](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_client_storage/src/native_run_budget.rs#L28-L190)已核，不能替代两个driver。[私有路由分派](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_private_goal.rs#L380-L431)、[共享存储实际schema](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_client_api/src/world_service/client_state.rs#L8-L27)与[实际HTTP读面](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_viewer_runtime/src/game_read_api.rs#L124-L156)正向显示现有任务控制/私有目标/context/原操作读取范围；client_storage迁移未新增正式报告、问答、审批或跨表面协作身份。
 - 核对日期与基线：2026-10-17；状态卡按 A `0901927131b3e7c919fc6b092e77ae8895579989`，静态生产源码固定 main `e27f4d990bc4d481097c003ff75afc582fd8f65d`，22个引用/闭包源逐 Git blob 校验；另比较 `5d503f0ca79bcc68708a32672a48a2786ad51395` 迁移前源码。未运行模型、Runtime、浏览器或行为验收，未把测试源码当本轮PASS。

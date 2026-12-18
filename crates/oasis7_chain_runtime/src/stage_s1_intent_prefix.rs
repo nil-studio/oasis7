@@ -280,6 +280,32 @@ impl<'owner, 'wire, 'run, 'budget, C: FnMut() -> bool>
         if self.ordered.is_empty() || !self.allocation.uses_budget(ctx.memory_budget()) {
             return Err(AssetAdmissionError::Source);
         }
+        let memory = ctx.memory_budget().clone();
+        ctx.contribute(|ctx| -> Result<(), PreflightError> {
+            let parent = self.parent.streams();
+            ctx.charge_work(4, 256)?;
+            if parent.binding.tick.checked_add(1) != Some(self.commit_tick)
+                || parent.binding != self.parent.append.tip().dedup_binding()
+            {
+                return Err(ControlPageError::Invalid("Stage S1 prefix stream parent").into());
+            }
+            parent
+                .table
+                .preflight_sequences(
+                    &self.ordered,
+                    |row| {
+                        (
+                            row.actor_key,
+                            row.original.session_epoch,
+                            row.original.client_seq,
+                        )
+                    },
+                    &memory,
+                    &mut |visits, bytes| ctx.charge_work(visits, bytes).map_err(io::Error::other),
+                )
+                .map_err(PreflightError::Io)
+        })
+        .map_err(|e| AssetAdmissionError::Host(e.into_host()))?;
         let mut union = BlobRefList::default();
         let mut references = 0;
         let mut fresh = false;

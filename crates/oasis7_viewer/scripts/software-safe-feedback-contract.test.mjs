@@ -81,29 +81,27 @@ function buildBoundTaskGame076ScenarioSnapshot(options) {
 }
 
 {
-  const display = core.describeSemanticFeedback({
-    kind: "prompt",
-    stage: "rollback_ack",
-    effect: "prompt rolled back via version=4 → target=2",
-    response: {
-      version: 4,
-      rolled_back_to_version: 2,
-      code: "should_not_surface_for_ack",
-    },
+  const legacy = core.describeSemanticFeedback({
+    kind: "prompt", stage: "rollback_ack",
+    response: { version: 4, rolled_back_to_version: 2, code: "should_not_surface_for_ack" },
   });
+  assert.equal(legacy.code, null);
+  assert.doesNotMatch(legacy.label, /Rollback applied/);
+  const feedback = {
+    kind: "prompt", stage: "applied", ok: true, agentId: "agent-0", requestId: "pc-7",
+    response: {
+      operation: "rollback", status: "applied", preview: false, agent_id: "agent-0", request_id: "pc-7",
+      version: 2, rolled_back_to_version: 0,
+    },
+  };
+  const display = core.describeSemanticFeedback(feedback);
   assert.equal(display.code, null);
-}
-
-{
+  core.state.promptDraft.agentId = "agent-0";
+  core.state.promptDraft.currentVersion = 1;
+  assert.equal(core.describePromptVersionState(feedback).restoredFromVersion, null);
   core.state.promptDraft.currentVersion = 2;
   core.state.promptDraft.rollbackTargetVersion = 1;
-  const versionState = core.describePromptVersionState({
-    stage: "rollback_ack",
-    response: {
-      version: 2,
-      rolled_back_to_version: 0,
-    },
-  });
+  const versionState = core.describePromptVersionState(feedback);
   assert.equal(versionState.currentVersion, 2);
   assert.equal(versionState.restoredFromVersion, 0);
   assert.equal(versionState.nextRollbackTargetVersion, 1);
@@ -252,6 +250,11 @@ function buildBoundTaskGame076ScenarioSnapshot(options) {
     boundAgentId: "agent-0",
     error: null,
   };
+  assert.equal(core.buildAuthSurfaceModel().capabilities.prompt_control.enabled, false);
+  core.state.viewerProtocol = {
+    negotiated: true, version: 2, capabilities: ["prompt_control_result_v1"], authorityEpoch: "contract",
+  };
+  Object.assign(core.state.auth, { sessionEpoch: 1, bindingEpoch: 2, authorityEpoch: "contract" });
   const authSurface = core.buildAuthSurfaceModel();
   assert.equal(authSurface.tiers[1].status, "active_hosted_session");
   assert.equal(authSurface.tiers[2].status, "preview_backend_reauth_available");
@@ -430,7 +433,7 @@ function buildBoundTaskGame076ScenarioSnapshot(options) {
 }
 
 {
-  assert.equal(core.setSoftwareSafeLocale("zh"), "zh");
+  assert.equal(core.setViewerLocale("zh"), "zh");
   assert.equal(core.state.uiLocale, "zh");
   assert.equal(globalThis.document.documentElement.lang, "zh-CN");
 }

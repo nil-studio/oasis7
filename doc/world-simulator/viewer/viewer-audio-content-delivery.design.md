@@ -41,7 +41,7 @@ W3C 的 [Audio Control 说明](https://www.w3.org/WAI/WCAG22/Understanding/audio
 <a id="audio-current-baseline"></a>
 ## 3. 当前状态、目标与差距
 
-固定基线的静态检索覆盖：`crates/oasis7_viewer/software_safe_src`、`crates/pixel_world_bridge/src`、其 Cargo 依赖、`crates/oasis7_viewer/package.json`、`crates/oasis7_client_launcher/src` 和 `site/assets/app.js`；另核这些入口目录中的常见音频扩展名。该范围未定位到本专题的播放器、声音设置、事件映射或音频文件。[pixel_world_bridge/Cargo.toml](../../../crates/pixel_world_bridge/Cargo.toml)使用 `default-features = false`，所列 Bevy features 不含音频；[Viewer package.json](../../../crates/oasis7_viewer/package.json)未声明独立声音包。这不是全仓、第三方依赖、运行进程或已部署站点的无音频证明。
+固定基线的静态检索覆盖：`crates/oasis7_viewer/software_safe_src`、`crates/pixel_world_bridge/src`、其 Cargo 依赖、`crates/oasis7_viewer/package.json`、已下线 `crates/oasis7_client_launcher/src` 和 `site/assets/app.js`；另核这些入口目录中的常见音频扩展名。该范围未定位到本专题的播放器、声音设置、事件映射或音频文件。[pixel_world_bridge/Cargo.toml](../../../crates/pixel_world_bridge/Cargo.toml)使用 `default-features = false`，所列 Bevy features 不含音频；[Viewer package.json](../../../crates/oasis7_viewer/package.json)未声明独立声音包。这不是全仓、第三方依赖、运行进程或已部署站点的无音频证明。
 
 | 对象 | 本基线可核实事实 | 本文目标与剩余交付 |
 | --- | --- | --- |

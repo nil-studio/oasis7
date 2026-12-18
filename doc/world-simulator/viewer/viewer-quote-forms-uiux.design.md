@@ -17,24 +17,26 @@
 
 ### 2.1 需求承接与分配表
 
-| 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
-| --- | --- | --- | --- | --- |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 售电数量/预计收益/剩余电量/下步负担及建议，不等于售电效果 | [R-QUOTE-02](viewer-quote-forms-uiux.design.md#r-quote-02) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | from/to ledger/material/amount/distance/priority/ordered route IDs/auto reroute；quote 不提交转运 | [R-QUOTE-05](viewer-quote-forms-uiux.design.md#r-quote-05) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | chunk x/y/z；replenishment_enabled/count/time uncertainty；不承诺未来必有资源 | [R-QUOTE-06](viewer-quote-forms-uiux.design.md#r-quote-06) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-WR-CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | proposal/option/weight；预览不是投票，提交未开放 | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | proposal/option/weight；预览不是投票，提交未开放 | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001)；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 产品/验证目标、输入条件与结果预估分离，不将请求成功当解锁 | [R-QUOTE-10](viewer-quote-forms-uiux.design.md#r-quote-10) | 对应产品owner；当前runtime/identity权限与发布字段 | 仅承接此表面读写边界，不覆盖该REQ其他入口或全部运行组合 |
+> **本表共用外部依赖与排除边界：** ① **外部 owner / dependency：** `对应产品 owner；当前 runtime/identity 权限与发布字段`；② **明确排除或未覆盖范围：** `仅承接此表面读写边界，不覆盖该 REQ 其他入口或全部运行组合`。
+
+| 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） |
+| --- | --- | --- |
+| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) |
+| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) |
+| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 售电数量/预计收益/剩余电量/下步负担及建议，不等于售电效果 | [R-QUOTE-02](viewer-quote-forms-uiux.design.md#r-quote-02) |
+| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) |
+| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) |
+| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) |
+| [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) |
+| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | from/to ledger/material/amount/distance/priority/ordered route IDs/auto reroute；quote 不提交转运 | [R-QUOTE-05](viewer-quote-forms-uiux.design.md#r-quote-05) |
+| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | chunk x/y/z；replenishment_enabled/count/time uncertainty；不承诺未来必有资源 | [R-QUOTE-06](viewer-quote-forms-uiux.design.md#r-quote-06) |
+| [REQ-WR-CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) |
+| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) |
+| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | proposal/option/weight；预览不是投票，提交未开放 | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) |
+| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | proposal/option/weight；预览不是投票，提交未开放 | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) |
+| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001)；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) |
+| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) |
+| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 产品/验证目标、输入条件与结果预估分离，不将请求成功当解锁 | [R-QUOTE-10](viewer-quote-forms-uiux.design.md#r-quote-10) |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -50,186 +52,163 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 ## 6. 字段、动作与具体表面
 
+> **本节各条款共同边界（适用于下方全部 `R-QUOTE-*` 条款，免逐条重复）：**
+> - **字段/动作/状态来源：** 派生证据 `coverage-catalog.json` 中同 ID 保留精确源码控件、member 表达式、条件与 imperative 证据；这些是静态消费者，不是后端 DTO 全枚举。
+> - **提交/回执边界：** Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
+> - **未绘制组合与 TTL 边界：** 未绘制域组合与未知/迟到/权限细节仍为 `text_spec_only`；源没有通用 TTL / `quote_version` 时不得补造倒计时。
+> - **默认实现分类与具体稿表示：** 下方 `R-QUOTE-01`–`R-QUOTE-10` 在固定源码中的实现分类均为 `conditional_current`，所列主图稿均为 `normal_frame`（仅代表性结果，非全部状态穷举）。
+> - **输入字段必填提示边界：** 各表“业务提示/当前差异”中的必填标注均为业务/视觉提示；视觉必填提示不宣称源码已有 HTML `required` 属性。
+
 <a id="r-quote-01"></a>
 ### R-QUOTE-01 精炼报价与 preflight
 
 - 固定来源：[refine_quote_preflight_card.jsx:1–220](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/refine_quote_preflight_card.jsx#L1-L220)。
-- 实现/条件：`conditional_current`；compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿：[q05-refine_quote_preflight.svg](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight.svg)；`normal_frame`，仅代表性结果。
+- 适用条件：compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交。
+- 具体稿：[q05-refine_quote_preflight.svg](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight.svg)。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
 |---|---|---|---|
-| 精炼量（克） | 必填 · 正安全整数 · g；视觉必填提示不宣称源码已有HTML required | 199 | `q05-refine_quote_preflight.svg#field-0` |
+| 精炼量（克） | 必填 · 正安全整数 · g | 199 | `q05-refine_quote_preflight.svg#field-0` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q05-refine_quote_preflight-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-02"></a>
 ### R-QUOTE-02 售电预估与生存风险
 
 - 固定来源：[power_sale_quote_card.jsx:1–31](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/power_sale_quote_card.jsx#L1-L31)。
-- 实现/条件：`conditional_current`；售电数量/预计收益/剩余电量/下步负担及建议，不等于售电效果。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿：[q03-power_sale_quote.svg](assets/ui-ux/full-function/quotes/q03-power_sale_quote.svg)；`normal_frame`，仅代表性结果。
+- 适用条件：售电数量/预计收益/剩余电量/下步负担及建议，不等于售电效果。
+- 具体稿：[q03-power_sale_quote.svg](assets/ui-ux/full-function/quotes/q03-power_sale_quote.svg)。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
 |---|---|---|---|
-| 买方 Agent | 必填 · 非空 ID；视觉必填提示不宣称源码已有HTML required | 30 | `q03-power_sale_quote.svg#field-0` |
-| 出售电量 | 必填 · 正安全整数 · PU；视觉必填提示不宣称源码已有HTML required | 30 | `q03-power_sale_quote.svg#field-1` |
-| 每单位报价 | 必填 · 非负安全整数；视觉必填提示不宣称源码已有HTML required | 30 | `q03-power_sale_quote.svg#field-2` |
+| 买方 Agent | 必填 · 非空 ID | 30 | `q03-power_sale_quote.svg#field-0` |
+| 出售电量 | 必填 · 正安全整数 · PU | 30 | `q03-power_sale_quote.svg#field-1` |
+| 每单位报价 | 必填 · 非负安全整数 | 30 | `q03-power_sale_quote.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q03-power_sale_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-03"></a>
 ### R-QUOTE-03 电量生存与恢复预估
 
 - 固定来源：[power_survival_quote_card.jsx:1–55](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/power_survival_quote_card.jsx#L1-L55)。
-- 实现/条件：`conditional_current`；当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿：[q02-power_survival_quote.svg](assets/ui-ux/full-function/quotes/q02-power_survival_quote.svg)；`normal_frame`，仅代表性结果。
+- 适用条件：当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常。
+- 具体稿：[q02-power_survival_quote.svg](assets/ui-ux/full-function/quotes/q02-power_survival_quote.svg)。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
 |---|---|---|---|
-| 卖方 Agent | 必填 · 非空 ID；视觉必填提示不宣称源码已有HTML required | 47 | `q02-power_survival_quote.svg#field-0` |
-| 补电量 | 必填 · 正安全整数 · PU；视觉必填提示不宣称源码已有HTML required | 47 | `q02-power_survival_quote.svg#field-1` |
-| 每单位报价 | 必填 · 非负安全整数；视觉必填提示不宣称源码已有HTML required | 47 | `q02-power_survival_quote.svg#field-2` |
+| 卖方 Agent | 必填 · 非空 ID | 47 | `q02-power_survival_quote.svg#field-0` |
+| 补电量 | 必填 · 正安全整数 · PU | 47 | `q02-power_survival_quote.svg#field-1` |
+| 每单位报价 | 必填 · 非负安全整数 | 47 | `q02-power_survival_quote.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q02-power_survival_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-04"></a>
 ### R-QUOTE-04 工厂配方排产预估
 
 - 固定来源：[schedule_recipe_quote_card.jsx:1–27](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_card.jsx#L1-L27)。
-- 实现/条件：`conditional_current`；factory/recipe/batches；输入缺口/电量/前置步骤/风险只读。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿：[q09-schedule_recipe_quote.svg](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote.svg)；`normal_frame`，仅代表性结果。
+- 适用条件：factory/recipe/batches；输入缺口/电量/前置步骤/风险只读。
+- 具体稿：[q09-schedule_recipe_quote.svg](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote.svg)。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
 |---|---|---|---|
-| 工厂 | 必填 · 非空 ID；视觉必填提示不宣称源码已有HTML required | 26 | `q09-schedule_recipe_quote.svg#field-0` |
-| 配方 | 必填 · 非空 ID；视觉必填提示不宣称源码已有HTML required | 26 | `q09-schedule_recipe_quote.svg#field-1` |
-| 批次 | 必填 · 正安全整数；视觉必填提示不宣称源码已有HTML required | 26 | `q09-schedule_recipe_quote.svg#field-2` |
+| 工厂 | 必填 · 非空 ID | 26 | `q09-schedule_recipe_quote.svg#field-0` |
+| 配方 | 必填 · 非空 ID | 26 | `q09-schedule_recipe_quote.svg#field-1` |
+| 批次 | 必填 · 正安全整数 | 26 | `q09-schedule_recipe_quote.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q09-schedule_recipe_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-05"></a>
 ### R-QUOTE-05 物料转运预估与路线取舍
 
 - 固定来源：[transfer_material_quote_card.jsx:1–58](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/transfer_material_quote_card.jsx#L1-L58)。
-- 实现/条件：`conditional_current`；from/to ledger/material/amount/distance/priority/ordered route IDs/auto reroute；quote 不提交转运。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿：[q10-transfer_material_quote.svg](assets/ui-ux/full-function/quotes/q10-transfer_material_quote.svg)；`normal_frame`，仅代表性结果。
+- 适用条件：from/to ledger/material/amount/distance/priority/ordered route IDs/auto reroute；quote 不提交转运。
+- 具体稿：[q10-transfer_material_quote.svg](assets/ui-ux/full-function/quotes/q10-transfer_material_quote.svg)。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
 |---|---|---|---|
-| 来源账本 | 必填 · 非空账本；视觉必填提示不宣称源码已有HTML required | 57 | `q10-transfer_material_quote.svg#field-0` |
-| 目的地账本 | 必填 · 非空账本；视觉必填提示不宣称源码已有HTML required | 57 | `q10-transfer_material_quote.svg#field-1` |
-| 物料 | 必填 · key iron_ingot；视觉必填提示不宣称源码已有HTML required | 57 | `q10-transfer_material_quote.svg#field-2` |
-| 数量 | 必填 · 正安全整数；视觉必填提示不宣称源码已有HTML required | 57 | `q10-transfer_material_quote.svg#field-3` |
-| 距离（公里） | 必填 · 非负安全整数 · km；视觉必填提示不宣称源码已有HTML required | 57 | `q10-transfer_material_quote.svg#field-4` |
-| 优先级（可选） | select · standard / urgent；视觉必填提示不宣称源码已有HTML required | 57 | `q10-transfer_material_quote.svg#field-5` |
-| 路线 ID（可选，按顺序） | textarea · 逗号或换行分隔；视觉必填提示不宣称源码已有HTML required | 57 | `q10-transfer_material_quote.svg#field-6` |
-| 自动改道 | checkbox · 默认 false；视觉必填提示不宣称源码已有HTML required | 57 | `q10-transfer_material_quote.svg#field-7` |
+| 来源账本 | 必填 · 非空账本 | 57 | `q10-transfer_material_quote.svg#field-0` |
+| 目的地账本 | 必填 · 非空账本 | 57 | `q10-transfer_material_quote.svg#field-1` |
+| 物料 | 必填 · key iron_ingot | 57 | `q10-transfer_material_quote.svg#field-2` |
+| 数量 | 必填 · 正安全整数 | 57 | `q10-transfer_material_quote.svg#field-3` |
+| 距离（公里） | 必填 · 非负安全整数 · km | 57 | `q10-transfer_material_quote.svg#field-4` |
+| 优先级（可选） | select · standard / urgent | 57 | `q10-transfer_material_quote.svg#field-5` |
+| 路线 ID（可选，按顺序） | textarea · 逗号或换行分隔 | 57 | `q10-transfer_material_quote.svg#field-6` |
+| 自动改道 | checkbox · 默认 false | 57 | `q10-transfer_material_quote.svg#field-7` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q10-transfer_material_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-06"></a>
 ### R-QUOTE-06 材料区块补充预览
 
 - 固定来源：[fragment_refill_preview_card.jsx:1–71](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/fragment_refill_preview_card.jsx#L1-L71)。
-- 实现/条件：`conditional_current`；chunk x/y/z；replenishment_enabled/count/time uncertainty；不承诺未来必有资源。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿：[q04-fragment_refill_preview.svg](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview.svg)；`normal_frame`，仅代表性结果。
+- 适用条件：chunk x/y/z；replenishment_enabled/count/time uncertainty；不承诺未来必有资源。
+- 具体稿：[q04-fragment_refill_preview.svg](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview.svg)。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
 |---|---|---|---|
-| 区块 X | 必填 · 安全整数；视觉必填提示不宣称源码已有HTML required | 60 | `q04-fragment_refill_preview.svg#field-0` |
-| 区块 Y | 必填 · 安全整数；视觉必填提示不宣称源码已有HTML required | 61 | `q04-fragment_refill_preview.svg#field-1` |
-| 区块 Z | 必填 · 安全整数；视觉必填提示不宣称源码已有HTML required | 62 | `q04-fragment_refill_preview.svg#field-2` |
+| 区块 X | 必填 · 安全整数 | 60 | `q04-fragment_refill_preview.svg#field-0` |
+| 区块 Y | 必填 · 安全整数 | 61 | `q04-fragment_refill_preview.svg#field-1` |
+| 区块 Z | 必填 · 安全整数 | 62 | `q04-fragment_refill_preview.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q04-fragment_refill_preview-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-07"></a>
 ### R-QUOTE-07 战争声明预览
 
 - 固定来源：[war_declaration_quote_card.jsx:1–37](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.jsx#L1-L37)。
-- 实现/条件：`conditional_current`；aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿：[q07-war_declaration_quote.svg](assets/ui-ux/full-function/quotes/q07-war_declaration_quote.svg)；`normal_frame`，仅代表性结果。
+- 适用条件：aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用。
+- 具体稿：[q07-war_declaration_quote.svg](assets/ui-ux/full-function/quotes/q07-war_declaration_quote.svg)。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
 |---|---|---|---|
-| 进攻联盟 | 必填 · 与防守联盟不同；视觉必填提示不宣称源码已有HTML required | 36 | `q07-war_declaration_quote.svg#field-0` |
-| 防守联盟 | 必填 · 非空 ID；视觉必填提示不宣称源码已有HTML required | 36 | `q07-war_declaration_quote.svg#field-1` |
-| 强度 | 必填 · 整数 1–10；视觉必填提示不宣称源码已有HTML required | 36 | `q07-war_declaration_quote.svg#field-2` |
+| 进攻联盟 | 必填 · 与防守联盟不同 | 36 | `q07-war_declaration_quote.svg#field-0` |
+| 防守联盟 | 必填 · 非空 ID | 36 | `q07-war_declaration_quote.svg#field-1` |
+| 强度 | 必填 · 整数 1–10 | 36 | `q07-war_declaration_quote.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q07-war_declaration_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-08"></a>
 ### R-QUOTE-08 治理投票结果预览
 
 - 固定来源：[governance_vote_quote_card.jsx:1–22](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/governance_vote_quote_card.jsx#L1-L22)。
-- 实现/条件：`conditional_current`；proposal/option/weight；预览不是投票，提交未开放。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿：[q08-governance_vote_quote.svg](assets/ui-ux/full-function/quotes/q08-governance_vote_quote.svg)；`normal_frame`，仅代表性结果。
+- 适用条件：proposal/option/weight；预览不是投票，提交未开放。
+- 具体稿：[q08-governance_vote_quote.svg](assets/ui-ux/full-function/quotes/q08-governance_vote_quote.svg)。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
 |---|---|---|---|
-| 提案 ID | 必填 · 非空 ID；视觉必填提示不宣称源码已有HTML required | 21 | `q08-governance_vote_quote.svg#field-0` |
-| 选项 | 必填 · 非空字符串；视觉必填提示不宣称源码已有HTML required | 21 | `q08-governance_vote_quote.svg#field-1` |
-| 票权 | 必填 · 正安全整数；视觉必填提示不宣称源码已有HTML required | 21 | `q08-governance_vote_quote.svg#field-2` |
+| 提案 ID | 必填 · 非空 ID | 21 | `q08-governance_vote_quote.svg#field-0` |
+| 选项 | 必填 · 非空字符串 | 21 | `q08-governance_vote_quote.svg#field-1` |
+| 票权 | 必填 · 正安全整数 | 21 | `q08-governance_vote_quote.svg#field-2` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q08-governance_vote_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-09"></a>
 ### R-QUOTE-09 市场材料决策预估
 
 - 固定来源：[market_quote_decision_card.jsx:1–25](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/market_quote_decision_card.jsx#L1-L25)。
-- 实现/条件：`conditional_current`；material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿：[q06-market_quote_decision.svg](assets/ui-ux/full-function/quotes/q06-market_quote_decision.svg)；`normal_frame`，仅代表性结果。
+- 适用条件：material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权。
+- 具体稿：[q06-market_quote_decision.svg](assets/ui-ux/full-function/quotes/q06-market_quote_decision.svg)。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
 |---|---|---|---|
-| 材料 | 必填 · 非空材料；视觉必填提示不宣称源码已有HTML required | 24 | `q06-market_quote_decision.svg#field-0` |
-| 数量 | 必填 · 正安全整数；视觉必填提示不宣称源码已有HTML required | 24 | `q06-market_quote_decision.svg#field-1` |
+| 材料 | 必填 · 非空材料 | 24 | `q06-market_quote_decision.svg#field-0` |
+| 数量 | 必填 · 正安全整数 | 24 | `q06-market_quote_decision.svg#field-1` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q06-market_quote_decision-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 <a id="r-quote-10"></a>
 ### R-QUOTE-10 产品验证报价
 
 - 固定来源：[product_validation_quote_card.jsx:1–109](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/product_validation_quote_card.jsx#L1-L109)。
-- 实现/条件：`conditional_current`；产品/验证目标、输入条件与结果预估分离，不将请求成功当解锁。
-- 字段/动作/状态：派生证据 `coverage-catalog.json` 中同ID保留精确源码控件、member表达式、条件与imperative证据；这些是静态消费者，不是后端DTO全枚举。
-- 具体稿：[q01-product_validation_quote.svg](assets/ui-ux/full-function/quotes/q01-product_validation_quote.svg)；`normal_frame`，仅代表性结果。
+- 适用条件：产品/验证目标、输入条件与结果预估分离，不将请求成功当解锁。
+- 具体稿：[q01-product_validation_quote.svg](assets/ui-ux/full-function/quotes/q01-product_validation_quote.svg)。
 
 | 当前输入 | 业务提示/当前差异 | 源行 | frame区域 |
 |---|---|---|---|
-| 产品 ID | 必填 · 非空 ID；视觉必填提示不宣称源码已有HTML required | 100 | `q01-product_validation_quote.svg#field-0` |
-| 数量 | 必填 · 正安全整数；视觉必填提示不宣称源码已有HTML required | 101 | `q01-product_validation_quote.svg#field-1` |
+| 产品 ID | 必填 · 非空 ID | 100 | `q01-product_validation_quote.svg#field-0` |
+| 数量 | 必填 · 正安全整数 | 101 | `q01-product_validation_quote.svg#field-1` |
 
 - 状态片段：[empty](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-empty), [pending](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-pending), [error](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-error), [blocked](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-blocked), [stale](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-stale), [unknown](assets/ui-ux/full-function/quotes/q01-product_validation_quote-states.svg#state-unknown)。
-- 提交/回执边界：Quote cards create no receipt and expose no original-receipt recovery action; reuse parent Action Receipt design, never invent another.
-- 未绘制域组合与未知/迟到/权限细节仍为text_spec_only；源没有通用TTL/quote_version时不得补造倒计时。
 
 
 ## 7. 状态、事务与持久化
@@ -254,24 +233,26 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 
 ### 11.1 验证映射表
 
-| 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
-| --- | --- | --- | --- | --- | --- |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | 对照 [refine_quote_preflight_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/refine_quote_preflight_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-01；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | 对照 [refine_quote_preflight_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/refine_quote_preflight_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-01；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-02](viewer-quote-forms-uiux.design.md#r-quote-02) | 售电数量/预计收益/剩余电量/下步负担及建议，不等于售电效果 | 对照 [power_sale_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/power_sale_quote_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-02；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | 对照 [power_survival_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/power_survival_quote_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-03；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | 对照 [power_survival_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/power_survival_quote_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-03；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | 对照 [schedule_recipe_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-04；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | 对照 [schedule_recipe_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-04；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-05](viewer-quote-forms-uiux.design.md#r-quote-05) | from/to ledger/material/amount/distance/priority/ordered route IDs/auto reroute；quote 不提交转运 | 对照 [transfer_material_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/transfer_material_quote_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-05；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-06](viewer-quote-forms-uiux.design.md#r-quote-06) | chunk x/y/z；replenishment_enabled/count/time uncertainty；不承诺未来必有资源 | 对照 [fragment_refill_preview_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/fragment_refill_preview_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-06；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-WR-CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | 对照 [war_declaration_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-07；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | 对照 [war_declaration_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-07；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) | proposal/option/weight；预览不是投票，提交未开放 | 对照 [governance_vote_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/governance_vote_quote_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-08；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) | proposal/option/weight；预览不是投票，提交未开放 | 对照 [governance_vote_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/governance_vote_quote_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-08；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001)；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | 对照 [market_quote_decision_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/market_quote_decision_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-09；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | 对照 [market_quote_decision_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/market_quote_decision_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-09；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-10](viewer-quote-forms-uiux.design.md#r-quote-10) | 产品/验证目标、输入条件与结果预估分离，不将请求成功当解锁 | 对照 [product_validation_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/product_validation_quote_card.test.jsx) 既有组件/状态场景逐项静态审读；后续仅在获准同候选执行。当前未运行，不认定其覆盖全部义务 | [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 的 R-QUOTE-10；实际运行证据待后续 | 不证明部署、动态全部变体、跨入口与世界结果 |
+> **本表共用验证前置、evidence target 与未证明范围：** ① **验证前置：** 各行均对照表列 `.test.jsx` 的既有组件/状态场景逐项静态审读，后续仅在获准同候选执行（当前未运行，不认定其覆盖全部义务）；② **evidence target：** 各行均对应 [字段/动作/条件派生证据](assets/ui-ux/full-function/coverage-catalog.json) 中同名 `R-QUOTE-*` 条目，实际运行证据待后续补齐；③ **未证明范围：** `不证明部署、动态全部变体、跨入口与世界结果`。
+
+| 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID |
+| --- | --- | --- | --- |
+| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [refine_quote_preflight_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/refine_quote_preflight_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [refine_quote_preflight_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/refine_quote_preflight_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-02](viewer-quote-forms-uiux.design.md#r-quote-02) | 售电数量/预计收益/剩余电量/下步负担及建议，不等于售电效果 | [power_sale_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/power_sale_quote_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [power_survival_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/power_survival_quote_card.test.jsx) |
+| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [power_survival_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/power_survival_quote_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [schedule_recipe_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [schedule_recipe_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-05](viewer-quote-forms-uiux.design.md#r-quote-05) | from/to ledger/material/amount/distance/priority/ordered route IDs/auto reroute；quote 不提交转运 | [transfer_material_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/transfer_material_quote_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-06](viewer-quote-forms-uiux.design.md#r-quote-06) | chunk x/y/z；replenishment_enabled/count/time uncertainty；不承诺未来必有资源 | [fragment_refill_preview_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/fragment_refill_preview_card.test.jsx) |
+| [REQ-WR-CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [war_declaration_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.test.jsx) |
+| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [war_declaration_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.test.jsx) |
+| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) | proposal/option/weight；预览不是投票，提交未开放 | [governance_vote_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/governance_vote_quote_card.test.jsx) |
+| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) | proposal/option/weight；预览不是投票，提交未开放 | [governance_vote_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/governance_vote_quote_card.test.jsx) |
+| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001)；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [market_quote_decision_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/market_quote_decision_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [market_quote_decision_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/market_quote_decision_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-10](viewer-quote-forms-uiux.design.md#r-quote-10) | 产品/验证目标、输入条件与结果预估分离，不将请求成功当解锁 | [product_validation_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/product_validation_quote_card.test.jsx) |
 
 ## 12. 决策、长期风险与未决问题
 

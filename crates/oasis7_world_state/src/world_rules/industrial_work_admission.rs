@@ -8,8 +8,12 @@ use std::collections::BTreeMap;
 const MAX_INDUSTRIAL_RECORDS: usize = 4096;
 
 pub fn industrial_owner_binding(state: &WorldState, actor: &str) -> Result<String, WorldError> {
-    let owner = state
-        .resolved_agent_owner(actor)
+    owner_binding_digest(state.resolved_agent_owner(actor))
+}
+pub(super) fn owner_binding_digest(
+    owner: Option<crate::world::industrial_control::ResolvedAgentOwnerV1>,
+) -> Result<String, WorldError> {
+    let owner = owner
         .filter(|o| {
             !o.player_id.is_empty()
                 && !o.source_id.is_empty()
@@ -39,8 +43,25 @@ pub fn industrial_root_manifest(
     command: &IndustrialWorkCommandV1,
     state: &WorldState,
 ) -> Result<String, WorldError> {
+    let IndustrialWorkCommandV1::AcceptRoot { factory_id, .. } = command else {
+        return Err(invalid("industrial_root_command_required"));
+    };
+    let factory = state
+        .factories
+        .get(factory_id)
+        .ok_or_else(|| invalid("industrial_factory_missing"))?;
+    root_manifest(world, actor, key, command, state, factory, None)
+}
+fn root_manifest(
+    world: &str,
+    actor: &str,
+    key: &str,
+    command: &IndustrialWorkCommandV1,
+    state: &WorldState,
+    factory: &impl serde::Serialize,
+    industry: Option<&crate::state::TickIndustryEdits>,
+) -> Result<String, WorldError> {
     let IndustrialWorkCommandV1::AcceptRoot {
-        factory_id,
         recipe_id,
         batches,
         input_baselines,
@@ -50,13 +71,10 @@ pub fn industrial_root_manifest(
     else {
         return Err(invalid("industrial_root_command_required"));
     };
-    let factory = state
-        .factories
-        .get(factory_id)
-        .ok_or_else(|| invalid("industrial_factory_missing"))?;
-    let profile = state
-        .recipe_profiles
-        .get(recipe_id)
+    let profile = industry
+        .and_then(|i| i.recipes.get(recipe_id))
+        .map(|r| &*r.0)
+        .or_else(|| state.recipe_profiles.get(recipe_id))
         .ok_or_else(|| invalid("industrial_recipe_profile_missing"))?;
     let plan = crate::builtin_recipe_plan(recipe_id, *batches)
         .ok_or_else(|| invalid("industrial_recipe_unsupported"))?;
@@ -68,7 +86,7 @@ pub fn industrial_root_manifest(
         factory,
         profile,
         &plan,
-        industrial_effective_consume(state, &plan)?,
+        current_consume(state, &plan, industry)?,
         input_baselines,
         authority,
     ))
@@ -79,30 +97,51 @@ pub fn industrial_ledger_access(
     ledger: &MaterialLedgerId,
     now: WorldTime,
 ) -> Result<(), WorldError> {
+    ledger_access(state, actor, ledger, now, None)
+}
+fn ledger_access(
+    state: &WorldState,
+    actor: &str,
+    ledger: &MaterialLedgerId,
+    now: WorldTime,
+    prefix: Option<&IndustrialPrefix<'_>>,
+) -> Result<(), WorldError> {
+    let latest = prefix.and_then(|p| p.site);
     let allowed = match ledger {
         MaterialLedgerId::Agent(owner) => owner == actor,
-        MaterialLedgerId::Site(site) => state.factory_site_authorities.get(site).is_some_and(|a| {
-            a.active
-                && a.chunk_ready
-                && a.registered_at <= now
-                && (a.owner_agent_id == actor
-                    || a.authorized_agent_ids.iter().any(|id| id == actor))
-        }),
-        MaterialLedgerId::Factory(id) => state.factories.get(id).is_some_and(|f| {
-            f.builder_agent_id == actor
-                && !state.retired_factory_ids.contains(id)
-                && f.durability_ppm > 0
-                && state
-                    .factory_site_authorities
-                    .get(&f.site_id)
-                    .is_some_and(|a| {
-                        a.active
-                            && a.chunk_ready
-                            && a.registered_at <= now
-                            && (a.owner_agent_id == actor
-                                || a.authorized_agent_ids.iter().any(|id| id == actor))
-                    })
-        }),
+        MaterialLedgerId::Site(site) => latest
+            .or_else(|| state.factory_site_authorities.get(site))
+            .is_some_and(|a| {
+                a.active
+                    && a.chunk_ready
+                    && a.registered_at <= now
+                    && (a.owner_agent_id == actor
+                        || a.authorized_agent_ids.iter().any(|id| id == actor))
+            }),
+        MaterialLedgerId::Factory(id) => {
+            let current = match prefix {
+                Some(p) => p
+                    .factory
+                    .as_ref()
+                    .filter(|f| f.id == id.as_str())
+                    .map(|f| (f.factory, f.durability_ppm)),
+                None => state.factories.get(id).map(|f| (f, f.durability_ppm)),
+            };
+            current.is_some_and(|(f, durability)| {
+                f.builder_agent_id == actor
+                    && !state.retired_factory_ids.contains(id)
+                    && durability > 0
+                    && latest
+                        .or_else(|| state.factory_site_authorities.get(&f.site_id))
+                        .is_some_and(|a| {
+                            a.active
+                                && a.chunk_ready
+                                && a.registered_at <= now
+                                && (a.owner_agent_id == actor
+                                    || a.authorized_agent_ids.iter().any(|id| id == actor))
+                        })
+            })
+        }
         MaterialLedgerId::World => false,
     };
     if !allowed {
@@ -113,6 +152,13 @@ pub fn industrial_ledger_access(
 pub fn industrial_effective_consume(
     state: &WorldState,
     plan: &oasis7_wasm_abi::RecipeExecutionPlan,
+) -> Result<Vec<crate::MaterialStack>, WorldError> {
+    current_consume(state, plan, None)
+}
+fn current_consume(
+    state: &WorldState,
+    plan: &oasis7_wasm_abi::RecipeExecutionPlan,
+    industry: Option<&crate::state::TickIndustryEdits>,
 ) -> Result<Vec<crate::MaterialStack>, WorldError> {
     let mut quantities = BTreeMap::<String, i64>::new();
     for stack in &plan.consume {
@@ -128,7 +174,11 @@ pub fn industrial_effective_consume(
         if output.amount <= 0 {
             return Err(invalid("industrial_plan_quantity_invalid"));
         }
-        if let Some(profile) = state.product_profiles.get(&output.kind) {
+        if let Some(profile) = industry
+            .and_then(|i| i.products.get(&output.kind))
+            .map(|r| &*r.0)
+            .or_else(|| state.product_profiles.get(&output.kind))
+        {
             for sink in &profile.maintenance_sink {
                 if sink.amount < 0 {
                     return Err(invalid("industrial_maintenance_invalid"));
@@ -169,6 +219,36 @@ fn material_profile(profile: &oasis7_wasm_abi::SubstitutionProfileRefV1) -> Resu
     }
     Ok(())
 }
+#[derive(Default)]
+pub(super) struct IndustrialPrefix<'a> {
+    pub stage: Option<crate::IndustryStage>,
+    pub industry: Option<&'a crate::state::TickIndustryEdits>,
+    pub site: Option<&'a crate::FactorySiteAuthorityV1>,
+    pub factory: Option<crate::state::TickFactoryFields<'a>>,
+    pub request_digest: Option<&'a std::cell::Cell<bool>>,
+    pub digest: Option<&'a str>,
+    pub lot_count: usize,
+    pub root_count: usize,
+    pub existing: Option<u64>,
+    pub repeated: bool,
+    pub bound: bool,
+    pub same_lot: Option<&'a IndustrialLotV1>,
+    pub same_root: Option<&'a RootOperationV1>,
+}
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum FactoryWire<'a> {
+    Retained(&'a crate::state::FactoryState),
+    Staged(&'a crate::state::TickFactoryFields<'a>),
+}
+pub(super) struct IndustrialRequest<'a> {
+    pub prefix: Option<IndustrialPrefix<'a>>,
+    pub actor: &'a str,
+    pub key: &'a str,
+    pub now: WorldTime,
+    pub world: &'a str,
+    pub binding: String,
+}
 impl PreparedWorldRule {
     pub fn industrial_work_command(
         &mut self,
@@ -183,6 +263,37 @@ impl PreparedWorldRule {
             .filter(|v| !v.is_empty())
             .ok_or_else(|| invalid("industrial_world_binding_missing"))?;
         let binding = industrial_owner_binding(state, actor)?;
+        self.apply_industrial_request(
+            state,
+            IndustrialRequest {
+                prefix: None,
+                actor,
+                key,
+                world,
+                now,
+                binding,
+            },
+            command,
+            |hash, height, certificate| {
+                verify_world_rule_authority(state, hash, height, certificate)
+            },
+        )
+    }
+    pub(super) fn apply_industrial_request(
+        &mut self,
+        state: &WorldState,
+        request: IndustrialRequest<'_>,
+        command: &IndustrialWorkCommandV1,
+        verify: impl FnOnce(&str, u64, &GovernanceFinalityCertificate) -> Result<(), WorldError>,
+    ) -> Result<String, WorldError> {
+        let IndustrialRequest {
+            prefix,
+            actor,
+            key,
+            world,
+            now,
+            binding,
+        } = request;
         match command {
             IndustrialWorkCommandV1::ImportQualifiedLot { facts, certificate } => {
                 if facts.world_binding != world
@@ -195,7 +306,7 @@ impl PreparedWorldRule {
                 {
                     return Err(invalid("industrial_import_authority_invalid"));
                 }
-                industrial_ledger_access(state, actor, &facts.source_ledger, now)?;
+                ledger_access(state, actor, &facts.source_ledger, now, prefix.as_ref())?;
                 material_profile(&facts.material_profile)?;
                 for item in [
                     &facts.material,
@@ -206,25 +317,33 @@ impl PreparedWorldRule {
                 ] {
                     metadata(item)?;
                 }
-                verify_world_rule_authority(
-                    state,
+                verify(
                     &industrial_import_manifest(world, actor, key, facts)?,
                     facts.consensus_height,
                     certificate,
                 )?;
-                if self.rules.industrial_work.lots.len() >= MAX_INDUSTRIAL_RECORDS {
+                if prefix
+                    .as_ref()
+                    .map_or(self.rules.industrial_work.lots.len(), |p| p.lot_count)
+                    >= MAX_INDUSTRIAL_RECORDS
+                {
                     return Err(invalid("industrial_escrow_record_capacity"));
                 }
-                let existing = self
-                    .rules
-                    .industrial_work
-                    .lots
-                    .values()
-                    .filter(|l| {
-                        l.owner_id == actor && l.material == facts.material && l.unit == facts.unit
-                    })
-                    .try_fold(0u64, |sum, l| sum.checked_add(l.remaining))
-                    .ok_or_else(|| invalid("industrial_escrow_quantity_overflow"))?;
+                let existing = if let Some(p) = &prefix {
+                    p.existing
+                } else {
+                    self.rules
+                        .industrial_work
+                        .lots
+                        .values()
+                        .filter(|l| {
+                            l.owner_id == actor
+                                && l.material == facts.material
+                                && l.unit == facts.unit
+                        })
+                        .try_fold(0u64, |sum, l| sum.checked_add(l.remaining))
+                }
+                .ok_or_else(|| invalid("industrial_escrow_quantity_overflow"))?;
                 if existing
                     .checked_add(facts.quantity)
                     .is_none_or(|q| q > facts.escrow_capacity)
@@ -253,6 +372,16 @@ impl PreparedWorldRule {
                     remaining: facts.quantity,
                 };
                 // Core rejects reuse of the same provenance even under a new request key.
+                if let Some(p) = &prefix {
+                    super::industrial_work::validate_lot(&lot, world)?;
+                    if let Some(old) = p.same_lot {
+                        if old != &lot {
+                            return Err(invalid("industrial_lot_identity_conflict"));
+                        }
+                    } else if p.repeated {
+                        return Err(invalid("industrial_provenance_already_imported"));
+                    }
+                }
                 import_lot(&mut self.rules.industrial_work, lot, world)?;
                 self.debit(
                     state,
@@ -282,23 +411,52 @@ impl PreparedWorldRule {
                 authority,
                 certificate,
             } => {
-                let factory = state
-                    .factories
-                    .get(factory_id)
-                    .ok_or_else(|| invalid("industrial_factory_missing"))?;
+                let (factory, wire, durability, paused) = if let Some(p) = &prefix {
+                    let f = p
+                        .factory
+                        .as_ref()
+                        .ok_or_else(|| invalid("industrial_factory_missing"))?;
+                    (
+                        f.factory,
+                        FactoryWire::Staged(f),
+                        f.durability_ppm,
+                        f.paused
+                            || (f.recipe_start.is_none()
+                                && f.followup.blocked.is_none()
+                                && f.followup.resumed_at.is_none()
+                                && f.factory.production.status
+                                    == crate::FactoryProductionStatus::Paused),
+                    )
+                } else {
+                    let f = state
+                        .factories
+                        .get(factory_id)
+                        .ok_or_else(|| invalid("industrial_factory_missing"))?;
+                    (
+                        f,
+                        FactoryWire::Retained(f),
+                        f.durability_ppm,
+                        f.production.status == crate::FactoryProductionStatus::Paused,
+                    )
+                };
                 if factory.builder_agent_id != actor
                     || state.retired_factory_ids.contains(factory_id)
-                    || factory.durability_ppm <= 0
-                    || factory.production.status == crate::FactoryProductionStatus::Paused
+                    || durability <= 0
+                    || paused
                 {
                     return Err(invalid("industrial_factory_unavailable"));
                 }
-                let profile = state
-                    .recipe_profiles
-                    .get(recipe_id)
+                let industry = prefix.as_ref().and_then(|p| p.industry);
+                let profile = industry
+                    .and_then(|i| i.recipes.get(recipe_id))
+                    .map(|r| &*r.0)
+                    .or_else(|| state.recipe_profiles.get(recipe_id))
                     .ok_or_else(|| invalid("industrial_recipe_profile_missing"))?;
                 if !crate::world::recipe_stage_gate_allowed(
-                    state.industry_progress.stage,
+                    prefix
+                        .as_ref()
+                        .and_then(|p| p.stage)
+                        .unwrap_or(state.industry_progress.stage),
                     &profile.stage_gate,
                 ) || !crate::world::recipe_preferred_tags_compatible(
                     &profile.preferred_factory_tags,
@@ -312,7 +470,17 @@ impl PreparedWorldRule {
                     || authority.owner_binding_digest != binding
                     || authority.quoted_at != now
                     || authority.expires_at < now
-                    || authority.state_digest != crate::util::hash_json(state)?
+                    || match &prefix {
+                        Some(p) => {
+                            if p.digest.is_none()
+                                && let Some(request) = p.request_digest
+                            {
+                                request.set(true);
+                            }
+                            p.digest != Some(authority.state_digest.as_str())
+                        }
+                        None => authority.state_digest != crate::util::hash_json(state)?,
+                    }
                     || authority.profile_digest != crate::util::hash_json(profile)?
                     || authority.plan_digest != crate::util::hash_json(&plan)?
                 {
@@ -339,14 +507,16 @@ impl PreparedWorldRule {
                 ] {
                     material_profile(impact)?;
                 }
-                verify_world_rule_authority(
-                    state,
-                    &industrial_root_manifest(world, actor, key, command, state)?,
+                verify(
+                    &root_manifest(world, actor, key, command, state, &wire, industry)?,
                     authority.consensus_height,
                     certificate,
                 )?;
-                let effective_consume = industrial_effective_consume(state, &plan)?;
-                if self.rules.industrial_work.roots.len() >= MAX_INDUSTRIAL_RECORDS
+                let effective_consume = current_consume(state, &plan, industry)?;
+                if prefix
+                    .as_ref()
+                    .map_or(self.rules.industrial_work.roots.len(), |p| p.root_count)
+                    >= MAX_INDUSTRIAL_RECORDS
                     || effective_consume.len() != input_baselines.len()
                 {
                     return Err(invalid("industrial_root_baseline_incomplete"));
@@ -404,7 +574,7 @@ impl PreparedWorldRule {
                     "industrial-root/v1",
                     &format!("root:{}", crate::util::hash_json(&(key, command))?),
                     1,
-                    &(actor, factory, &plan, input_baselines, authority),
+                    &(actor, &wire, &plan, input_baselines, authority),
                 )?;
                 let root = RootOperationV1 {
                     owner_binding_digest: binding,
@@ -423,6 +593,11 @@ impl PreparedWorldRule {
                     first_sink: false,
                     slots,
                 };
+                if let Some(old) = prefix.as_ref().and_then(|p| p.same_root)
+                    && old != &root
+                {
+                    return Err(invalid("industrial_root_identity_conflict"));
+                }
                 accept_root(&mut self.rules.industrial_work, root, world)?;
                 Ok(root_ref.id)
             }
@@ -457,7 +632,7 @@ impl PreparedWorldRule {
                     })
                     .ok_or_else(|| invalid("industrial_release_lot_invalid"))?
                     .clone();
-                industrial_ledger_access(state, actor, &lot.source_ledger, now)?;
+                ledger_access(state, actor, &lot.source_ledger, now, prefix.as_ref())?;
                 let authority = self
                     .rules
                     .industrial_work
@@ -467,20 +642,24 @@ impl PreparedWorldRule {
                 if authority.owner_binding_digest != binding || lot.remaining == 0 {
                     return Err(invalid("industrial_release_unavailable"));
                 }
-                if self.rules.industrial_work.roots.values().any(|root| {
-                    if self
-                        .rules
-                        .industrial_work
-                        .dispositions
-                        .get(&root.root_ref.id)
-                        .is_some_and(|plan| plan.disposition == IndustrialDispositionV1::Terminate)
-                    {
-                        return false;
-                    }
-                    root.slots.values().any(|slot| {
-                        !slot.consumed && slot.parents.iter().any(|p| p.lot_ref == *lot_ref)
+                if prefix.as_ref().is_some_and(|p| p.bound)
+                    || self.rules.industrial_work.roots.values().any(|root| {
+                        if self
+                            .rules
+                            .industrial_work
+                            .dispositions
+                            .get(&root.root_ref.id)
+                            .is_some_and(|plan| {
+                                plan.disposition == IndustrialDispositionV1::Terminate
+                            })
+                        {
+                            return false;
+                        }
+                        root.slots.values().any(|slot| {
+                            !slot.consumed && slot.parents.iter().any(|p| p.lot_ref == *lot_ref)
+                        })
                     })
-                }) {
+                {
                     return Err(invalid("industrial_release_bound_lot"));
                 }
                 let amount = i64::try_from(lot.remaining)

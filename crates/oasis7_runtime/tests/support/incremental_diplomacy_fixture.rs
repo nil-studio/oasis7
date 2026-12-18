@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use super::*;
 pub(super) fn limits() -> MemberRecordLimitsV1 {
     MemberRecordLimitsV1 {

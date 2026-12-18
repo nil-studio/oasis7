@@ -18,7 +18,6 @@ use oasis7_world_state::{
     world_rules::{SupplyLineageV1, WorldRulesStateV1},
 };
 use std::cell::Cell;
-#[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
 use fixture::{Directory, logical, physical};
@@ -156,12 +155,17 @@ impl Reader<'_> {
 }
 #[test]
 fn original_lineage_columns_reopen_as_one_complete_three_signed_value_record() {
+    exercise_original_lineage_columns_reopen(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn original_lineage_columns_reopen_as_one_complete_three_signed_value_record_zstd() {
+    exercise_original_lineage_columns_reopen(&[PageCompression::Zstd]);
+}
+
+fn exercise_original_lineage_columns_reopen(compressions: &[PageCompression]) {
     use WorldRuleLineageValueV1 as V;
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");

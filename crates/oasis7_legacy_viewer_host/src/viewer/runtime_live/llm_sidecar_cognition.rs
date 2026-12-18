@@ -89,8 +89,7 @@ impl RuntimeLlmSidecar {
         kernel: &mut WorldKernel,
         world_id: &str,
     ) -> Result<(), String> {
-        // The wasm runner uses this path instead of the native async poll;
-        // keep durable provider notifications retryable on both lanes.
+        // Retry durable provider notifications before preparing actor requests.
         self.flush_pending_provider_world_events();
         self.hydrate_provider_lineage(world);
         if let Some(error) = self.provider_lineage_recovery_pending.as_deref() {
@@ -100,7 +99,6 @@ impl RuntimeLlmSidecar {
         }
         self.settle_committed_provider_cognition_leases(world)?;
         self.release_binding_changed_provider_leases(world)?;
-        #[cfg(not(target_arch = "wasm32"))]
         if let Err(error) = self.recover_pending_provider_wait(world) {
             tracing::warn!(error, "provider Wait recovery remains pending");
         }
@@ -191,7 +189,6 @@ impl RuntimeLlmSidecar {
                 .cloned();
             if let Some(wake) = runtime_wake.as_ref() {
                 let continuation = self.authority_continuation_for_wake(world, wake)?;
-                #[cfg(not(target_arch = "wasm32"))]
                 self.ensure_runtime_harness_continuation(
                     agent_id.as_str(),
                     &continuation,
@@ -237,7 +234,6 @@ impl RuntimeLlmSidecar {
                             )
                         })?
                     };
-                    #[cfg(not(target_arch = "wasm32"))]
                     if let Some(runner) = self
                         .runner
                         .as_mut()
@@ -581,7 +577,6 @@ impl RuntimeLlmSidecar {
                             }
                         }
                     };
-                    #[cfg(not(target_arch = "wasm32"))]
                     if let Some(runner) = self
                         .runner
                         .as_mut()
@@ -771,7 +766,7 @@ fn build_provider_context(
             observation_schema_version: DEFAULT_PROVIDER_OBSERVATION_SCHEMA_VERSION.to_string(),
             action_schema_version: DEFAULT_PROVIDER_ACTION_SCHEMA_VERSION.to_string(),
             environment_class: Some("runtime_live".to_string()),
-            fallback_reason: settings.fallback_reason.clone(),
+            fallback_reason: None,
             recent_event_summary: provider_observation
                 .recent_events
                 .iter()

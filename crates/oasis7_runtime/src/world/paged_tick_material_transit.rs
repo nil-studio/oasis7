@@ -3,6 +3,7 @@ use super::{
     FrontData, PublishedActionResult, TickFrame,
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
+    factories::FactoryRows,
     materials::{MaterialRows, PreparedTransitMaterials},
     rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
@@ -16,7 +17,7 @@ use crate::world::{
         material_transit_priority_for_profile,
         route_source::{Route, RouteSource},
     },
-    material_transfer_admission::{self, TransferRead, TransferRequest},
+    material_transfer_admission::{self, FactoryLedgerLookup, TransferRead, TransferRequest},
     paged_actions::PagedActionError,
     paid_diagnostic,
 };
@@ -51,6 +52,9 @@ const CAPACITY: &str = "tick material transit capacity or source pool";
 
 #[path = "paged_tick_logistics_route_availability.rs"]
 mod availability;
+#[path = "paged_tick_transit_completion.rs"]
+mod completion;
+pub(in crate::world) use completion::{NativeTransitCompletion, TransitCredit};
 #[path = "paged_tick_industry_governance.rs"]
 mod industry_governance;
 use oasis7_world_state::state::{LogisticsRouteV1, TickIndustryEdits, TickIndustryRow};
@@ -69,6 +73,7 @@ fn retain(fees: &mut Option<MemoryReservation>, mut new: MemoryReservation) {
 }
 
 pub(super) struct TransitRows<'a> {
+    completion: completion::CompletionRows,
     base: &'a WorldState,
     pub(super) industry: TickIndustryEdits,
     industry_nodes: [Option<MemoryReservation>; 5],
@@ -89,6 +94,7 @@ pub(super) struct TransitRows<'a> {
 impl<'a> TransitRows<'a> {
     pub(super) fn new(base: &'a WorldState, pool: &MemoryBudget) -> Self {
         Self {
+            completion: Default::default(),
             base,
             industry: TickIndustryEdits::default(),
             industry_nodes: std::array::from_fn(|_| None),
@@ -111,10 +117,15 @@ impl<'a> TransitRows<'a> {
         ctx.qualify_owned_control_allocations()?;
         ctx.charge_work(1, size_of::<Self>() as u64)?;
         if self
-            .industry_nodes
-            .iter()
-            .flatten()
-            .any(|fee| !fee.uses_budget(ctx.memory_budget()))
+            .completion
+            .fee
+            .as_ref()
+            .is_some_and(|f| !f.uses_budget(ctx.memory_budget()))
+            || self
+                .industry_nodes
+                .iter()
+                .flatten()
+                .any(|fee| !fee.uses_budget(ctx.memory_budget()))
             || !self.pool.same_pool(ctx.memory_budget())
             || [
                 &self.route_nodes,
@@ -214,6 +225,7 @@ impl<'a> TransitRows<'a> {
 struct TransferView<'r, 'w, 'c, 'ctx, C> {
     logistics: &'r TransitRows<'w>,
     materials: &'r MaterialRows<'w>,
+    factories: &'r FactoryRows<'w>,
     actors: &'r AgentRows<'w>,
     stock: Option<&'r BTreeMap<String, CommandAgentResourceUpdate>>,
     ctx: &'c mut ControlPageContext<'ctx, C>,
@@ -241,8 +253,12 @@ impl<C: FnMut() -> bool> TransferView<'_, '_, '_, '_, C> {
     }
 }
 
-impl<C: FnMut() -> bool> TransferRead for TransferView<'_, '_, '_, '_, C> {
+impl<'r, C: FnMut() -> bool> TransferRead<'r> for TransferView<'r, '_, '_, '_, C> {
     type Error = PagedActionError;
+
+    fn base_state(&self) -> &'r WorldState {
+        self.logistics.base
+    }
 
     fn charge(&mut self, visits: u64, bytes: u64) -> Result<()> {
         self.ctx.charge_work(visits, bytes)?;
@@ -259,6 +275,25 @@ impl<C: FnMut() -> bool> TransferRead for TransferView<'_, '_, '_, '_, C> {
 
     fn material(&mut self, ledger: &MaterialLedgerId, kind: &str) -> Result<i64> {
         self.materials.raw_balance(ledger, kind, self.ctx)
+    }
+
+    fn stack_limit(&mut self, kind: &str) -> Result<Option<i64>> {
+        self.logistics.pay_new_material(kind, self.ctx)?;
+        pay_lookup(self.logistics.profile_count(), kind, self.ctx)?;
+        Ok(self
+            .logistics
+            .material_profile(kind)
+            .map(|profile| profile.stack_limit))
+    }
+
+    fn factory_endpoint(&mut self, id: &str) -> Result<FactoryLedgerLookup<'r>> {
+        if self.factories.service_retired(id, self.ctx)? {
+            return Ok(FactoryLedgerLookup::Retired);
+        }
+        Ok(match self.factories.read(id, self.ctx)? {
+            Some(read) => FactoryLedgerLookup::Active(read.factory()),
+            None => FactoryLedgerLookup::Missing,
+        })
     }
 
     fn priority(&mut self, kind: &str) -> Result<MaterialTransitPriority> {
@@ -599,7 +634,10 @@ fn prepare_direct<C: FnMut() -> bool>(
         .actors
         .prepare_build_actor(input.actor, None, now, view.ctx)?;
     let rows = view.logistics;
-    let completed = if let Some(id) = input.route_id {
+    let completed = if let Some(id) = input
+        .route_id
+        .filter(|id| !oasis7_agent_api::world_action::is_colocated_handoff_provenance_tag(id))
+    {
         pay_lookup(rows.completed_routes.len(), id, view.ctx)?;
         if rows.completed_routes.contains(id) {
             None
@@ -1092,6 +1130,7 @@ where
             let mut view = TransferView {
                 logistics: &self.transit,
                 materials: &self.materials,
+                factories: &self.factories,
                 actors: &self.agents,
                 stock,
                 ctx,

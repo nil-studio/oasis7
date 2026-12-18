@@ -17,11 +17,16 @@ fn state_error(e: oasis7_distfs::incremental_page_store::PageStoreError) -> Valu
 }
 #[test]
 fn ordinary_governance_cells_members_and_lifecycles_have_complete_raw_after() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_ordinary_governance_cells_members_and_lifecycles(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn ordinary_governance_cells_members_and_lifecycles_have_complete_raw_after_zstd() {
+    exercise_ordinary_governance_cells_members_and_lifecycles(&[PageCompression::Zstd]);
+}
+
+fn exercise_ordinary_governance_cells_members_and_lifecycles(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();

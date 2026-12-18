@@ -60,6 +60,7 @@ fn prefix<'a, 'b>(
     earlier: &'b [&'b ReservedValue<PaidSessionAuthorityStep<'a>>],
 ) -> SessionAuthorityPrefix<'a, 'b> {
     SessionAuthorityPrefix {
+        spends: &[],
         registry,
         earlier,
         world: WORLD,

@@ -6,7 +6,7 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-09-13
+- Last reviewed：2026-12-17
 - 专业域权威：[`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
 
 本文是长期产品分册，承载玩家通过 Agent 间接推动世界时的能动性、因果可读性、干预与续接承诺。它补充 [`首局与持续游玩`](first-session-and-continuation.prd.md)，但不重复后者拥有的首局引导、首次持续能力与成长承接，也不冻结字段、状态枚举、UI/API、runtime/Agent 实现、测试步骤、任务状态或历史 verdict。
@@ -18,7 +18,7 @@
 - 专业合同委托：[`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md) 继续拥有玩法保证、字段/状态/失败签名与专业验收；[`DES-WR-IA`](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md) 仅承接跨 runtime、Agent、Viewer/API 与 QA 的技术边界和验证映射。上述专业文档不把实现状态、任务或证据迁入本文，也不能替代本文的产品 authority。
 - 历史设计判定 Issue：#3680。
 - 设计适用性理由：本 PRD 已直接承载产品承诺与 REQ/AC；独立 design 不增加新的信息分层、交互状态编排或策略取舍，专业文档只保留其各自的玩法和技术合同。
-- 历史设计判定记录：本次分类见 [Issue #3680 C4 设计判定](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652452993)，本次闭合要求见 [Issue #3680 accepted repair](https://github.com/eng-cc/oasis7/issues/3680#issuecomment-5652870280)。
+- 历史设计判定记录：本次分类见 [Issue #3680 C4 设计判定](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652452993)，本次闭合要求见 [Issue #3680 accepted repair](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652870280)。
 本节的产品体验设计豁免不等于专业系统设计不适用；各要求的技术覆盖与实现证据分别按下列状态摘要核对。
 
 ## 1. 产品承诺
@@ -62,17 +62,26 @@
 
 ### 4.1 验收追踪
 
-| 成功标准 | 专业 owner | 专业域 PRD-ID | 权威文档 | 验证证据 | 测试层级 |
-| --- | --- | --- | --- | --- | --- |
-| IA-1 | gameplay_designer / runtime_engineer / agent_engineer / viewer_engineer | PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md` | 同一意图贯通 Agent、权威校验、世界后果、玩家因果与下一步的组合证据 | test_tier_full |
-| IA-2 | gameplay_designer / viewer_engineer / qa_engineer | PRD-GAME-014 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | Viewer 与 pure API 各自入口的意图、接受、主因果和下一步对账 | test_tier_full |
-| IA-3 | gameplay_designer / runtime_engineer / agent_engineer / qa_engineer | PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 阻塞、替换、改道、fallback、重排及无安全路径时返回决策面的证据 | test_tier_required |
-| IA-4 | gameplay_designer / runtime_engineer / viewer_engineer / qa_engineer | PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 重连或回流后的意图、阻塞、后果与下一步恢复证据 | test_tier_required |
-| IA-5 | gameplay_designer / agent_engineer / viewer_engineer / qa_engineer | PRD-GAME-014 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 记忆来源、当前用途、纠正与结果可读性证据 | test_tier_required |
-| IA-6 | producer_system_designer / gameplay_designer / runtime_engineer / agent_engineer / viewer_engineer / qa_engineer | PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 同候选跨域组合审计；产品文档、局部测试或世界 tick 不得代签 | test_tier_full |
-| IA-7 | gameplay_designer / runtime_engineer / agent_engineer / viewer_engineer / qa_engineer | PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 跨动作 causal-decision receipt、请求/提案接受与权威应用边界、纠正生效与结果的组合证据 | test_tier_required |
+> **表注：** 下表各标准均由 `gameplay_designer` 参与，共同依托 `doc/game/prd.md`（`PRD-GAME-014`），除 `IA-1` 外均含 `qa_engineer` 与 `PRD-TESTING-003`（`doc/testing/prd.md`）。
 
-## 4.2 产品要求与叶子验收
+| 成功标准 | 附加专业 owner | 附加 PRD-ID | 附加权威文档 | 验证证据 | 测试层级 |
+| --- | --- | --- | --- | --- | --- |
+| IA-1 | runtime_engineer / agent_engineer / viewer_engineer | PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 | `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md` | 同一意图贯通 Agent、权威校验、世界后果、玩家因果与下一步的组合证据 | test_tier_full |
+| IA-2 | viewer_engineer | PRD-WORLD_SIMULATOR-001 | `doc/world-simulator/prd.md` | Viewer 与 pure API 各自入口的意图、接受、主因果和下一步对账 | test_tier_full |
+| IA-3 | runtime_engineer / agent_engineer | PRD-WORLD_RUNTIME-001 | `doc/world-runtime/prd.md` | 阻塞、替换、改道、fallback、重排及无安全路径时返回决策面的证据 | test_tier_required |
+| IA-4 | runtime_engineer / viewer_engineer | PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 | `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md` | 重连或回流后的意图、阻塞、后果与下一步恢复证据 | test_tier_required |
+| IA-5 | agent_engineer / viewer_engineer | PRD-WORLD_SIMULATOR-001 | `doc/world-simulator/prd.md` | 记忆来源、当前用途、纠正与结果可读性证据 | test_tier_required |
+| IA-6 | producer_system_designer / runtime_engineer / agent_engineer / viewer_engineer | PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 | `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md` | 同候选跨域组合审计；产品文档、局部测试或世界 tick 不得代签 | test_tier_full |
+| IA-7 | runtime_engineer / agent_engineer / viewer_engineer | PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 | `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md` | 跨动作 causal-decision receipt、请求/提案接受与权威应用边界、纠正生效与结果的组合证据 | test_tier_required |
+
+### 4.2 产品要求与叶子验收
+
+<a id="ia-shared-review-baselines"></a>
+> **本节状态卡共同性质、权威与静态审读基线：**
+> - **共同要求属性与专业权威**：`REQ-WR-IA-001`～`003` 均为 `目标要求`，专业权威均联合 [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md) 与 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md)；对应 `AC-WR-IA-001`～`003` 适用范围均沿用原覆盖条件。验证方法均按设计审读、contract 与 live 分层，实际玩家理解另留观察证据。
+> - **`B-25b3`（`001`～`003` 设计接收核对，2026-11-05）**：固定 `25b3e4d658616e453f2773c34b5b3e56a6729597` 加本次专业条款/方法增量（仅接收目标设计与验证方法，不改变既有实现判断、原源码候选与历史核对日期，未运行或补造通过结果）。
+> - **`B-ef28`（`001`、`002` 实现静态审读，2026-10-15）**：需求、专业设计与静态源码固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`（只读源码和断言，未运行 Rust、正式入口或真人验收；历史样本以原候选/环境为准，其余交付 PR 未逐条核定，[核对任务 #4698](https://github.com/nil-studio/oasis7/issues/4698) 仅记录审查）。
+> - **`B-3c0a`（`003` 实现静态审读，2026-10-17）**：需求、专业设计与静态源码固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`（仅 GitHub 只读源码及 CI 日志审查，未运行 Rust 或正式玩家入口；同 SHA CI 业务 job 为 skipped，不记为测试通过，交付 PR 完整映射未核清）。
 
 <a id="req-wr-ia-001"></a>
 ### REQ-WR-IA-001：间接控制必须区分意图接受与世界生效
@@ -81,19 +90,14 @@ Trace ID: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[indirect-control-agency-execution-and-continuation.design / des-wr-ia-001](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-001)与[领域因果接收](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#agency-domain-causal-reception)共同承接原意图、领域请求和结果的准确关联；[提交前可读性](../../game/gameplay/gameplay-indirect-control-agency-contract.design.md#1-intent-legibility-beforeat-commit)、[因果回执](../../game/gameplay/gameplay-indirect-control-agency-contract.design.md#2-execution-acknowledgement-with-causality)、[打断](../../game/gameplay/gameplay-indirect-control-agency-contract.design.md#agency-interruption-hooks)与[有界后果](../../game/gameplay/gameplay-indirect-control-agency-contract.design.md#4-bounded-consequence-readability)保留原玩家保证。接受、实际推进、领域后果和下一步分别取源，覆盖已采纳领域的目标合同，不把局部实现或解释提升为世界效果。
-- 系统设计验证方法：[领域组合方法](../../testing/manual/agent-runtime-self-playtest.manual.md#agency-domain-composition-validation)的 IA-C01–06：各原领域的正常、拒绝、纠正、错误原件及回流对照；接受/实际效果与七类信息分别核对。设计审读、contract 与 live 分层，实际玩家理解另留观察证据。
-- 设计接收核对：2026-11-05（北京时间）；基线 `25b3e4d658616e453f2773c34b5b3e56a6729597` 加本次专业条款/方法增量。仅接收目标设计及验证方法；下列实现判断、原源码候选和历史核对日期原样保留。
-- 实现与验证依据：已交付 exact intent/digest 重试和 accepted→completed 边界；completion 要求完整 authority tuple、effect intent 与先前已提交匹配 receipt。 实现定位：[代码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/agent_intent.rs#L222-L261)、[代码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/agent_intent_terminal.rs#L289-L381)；断言/历史样本：[证据](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/agent_intent_v2.rs#L615-L711)。本轮只读源码和断言，未运行 Rust、正式入口或真人验收；历史样本仍以其原候选/环境为准。 其余实现交付 PR 与适用运行记录未逐条核定；[核对任务 #4698](https://github.com/eng-cc/oasis7/issues/4698)仅记录审查。
-- 核对日期与基线：2026-10-15；需求、专业设计与静态源码基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；本轮无新运行环境或端到端验收结果。
-- 剩余范围：已核对 canonical intent accepted、exact retry 与 matching committed receipt completion；所有意图类型、领域结算、真实 provider 和各正式入口仍需独立证据。这些仍是当前实现、入口接线与实证缺口；本次设计接收未运行或补造相关通过结果。
-
-- 性质：`目标要求`
+- 系统设计依据：[DES-WR-IA-001](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-001)与[领域因果接收](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#agency-domain-causal-reception)共同承接原意图、领域请求和结果的准确关联；[提交前可读性](../../game/gameplay/gameplay-indirect-control-agency-contract.design.md#1-intent-legibility-beforeat-commit)、[因果回执](../../game/gameplay/gameplay-indirect-control-agency-contract.design.md#2-execution-acknowledgement-with-causality)、[打断](../../game/gameplay/gameplay-indirect-control-agency-contract.design.md#agency-interruption-hooks)与[有界后果](../../game/gameplay/gameplay-indirect-control-agency-contract.design.md#4-bounded-consequence-readability)保留原玩家保证（接受、实际推进、领域后果和下一步分别取源，不把局部实现或解释提升为世界效果）。
+- 系统设计验证方法：[领域组合方法](../../testing/manual/agent-runtime-self-playtest.manual.md#agency-domain-composition-validation) IA-C01–06 核对各原领域正常、拒绝、纠正、错误原件及回流对照与七类信息。
+- 实现与验证依据：已交付 exact intent/digest 重试和 `accepted→completed` 边界（completion 要求完整 authority tuple、effect intent 与先前已提交匹配 receipt）：[agent_intent.rs#L222-L261](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/agent_intent.rs#L222-L261)、[agent_intent_terminal.rs#L289-L381](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/agent_intent_terminal.rs#L289-L381)；测试定义：[agent_intent_v2.rs#L615-L711](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/agent_intent_v2.rs#L615-L711)。
+- 核对日期与基线：2026-11-05 设计 `B-25b3` / 2026-10-15 实现 `B-ef28`（[同本节共同基线](#ia-shared-review-baselines)，静态审读环境，未执行验收）。
+- 剩余范围：已核对 canonical intent accepted、exact retry 与 matching committed receipt completion；所有意图类型、领域结算、真实 provider 和各正式入口接线与实证仍待补齐。
 - 适用条件：玩家通过 Agent 提交目标、行动、step、社交、治理或冲突意图。
 - 要求：产品必须让玩家分别看到意图被接受/拒绝、当前推进或阻塞、权威世界后果和下一步；接受或排队不得被表达为行动已发生或结果已结算。
-- 理由：玩家需要知道自己的行动是否仍有机会改变世界，避免把等待、空结果或界面计数误认成推进。
-- 上位承诺：间接控制下的玩家能动性与续接。
-- 专业权威：[`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)。
+- 理由与上位承诺：让玩家知道行动是否仍有机会改变世界，避免把等待、空结果或界面计数误认成推进（承接间接控制下的玩家能动性与续接）。
 - 验收：[AC-WR-IA-001](#ac-wr-ia-001)。
 
 <a id="req-wr-ia-002"></a>
@@ -103,19 +107,14 @@ Trace ID: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[等待与 fallback](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-003)、[离开与回流](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-006)及[领域因果接收](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#agency-domain-causal-reception)共同规定原等待 trigger 失效后重分类、纠正生效顺序、原结果查询、当前权限及可执行下一决策；无安全路、旧版本缺关联或原件未知均保留准确边界，不由重连恢复旧执行权。
-- 系统设计验证方法：[领域组合方法](../../testing/manual/agent-runtime-self-playtest.manual.md#agency-domain-composition-validation)的 IA-C05/06 联用 IA-C01–04 的原领域切点：等待失效、原件未知、当前失权与跨入口回流逐项验证，核旧责任保留及真实下一步。设计审读、contract 与 live 分层，实际玩家理解另留观察证据。
-- 设计接收核对：2026-11-05（北京时间）；基线 `25b3e4d658616e453f2773c34b5b3e56a6729597` 加本次专业条款/方法增量。仅接收目标设计及验证方法；下列实现判断、原源码候选和历史核对日期原样保留。
-- 实现与验证依据：已交付 pending feedback 的不安全等待说明、enabled action 过滤、修复/改道比较及无可用路径时返回 goal selection 的投影。 实现定位：[代码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot_fallback.rs#L6-L31)、[代码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot_fallback.rs#L42-L76)、[代码](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot_fallback.rs#L123-L182)；断言/历史样本：[证据](https://github.com/eng-cc/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot_fallback.rs#L188-L224)。本轮只读源码和断言，未运行 Rust、正式入口或真人验收；历史样本仍以其原候选/环境为准。 其余实现交付 PR 与适用运行记录未逐条核定；[核对任务 #4698](https://github.com/eng-cc/oasis7/issues/4698)仅记录审查。
-- 核对日期与基线：2026-10-15；需求、专业设计与静态源码基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；本轮无新运行环境或端到端验收结果。
-- 剩余范围：已有失效等待/修复/改道投影及无安全路径返还决策；跨版本恢复、真实可执行领域动作、全部重连入口与当前权限变化仍未闭合。这些仍是当前实现、入口接线与实证缺口；本次设计接收未运行或补造相关通过结果。
-
-- 性质：`目标要求`
+- 系统设计依据：[等待与 fallback](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-003)、[离开与回流](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-006)及[领域因果接收](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#agency-domain-causal-reception)共同规定原等待 trigger 失效后重分类、纠正生效顺序、原结果查询、当前权限及可执行下一决策（无安全路、旧版本缺关联或原件未知均保留准确边界，不由重连恢复旧执行权）。
+- 系统设计验证方法：[领域组合方法](../../testing/manual/agent-runtime-self-playtest.manual.md#agency-domain-composition-validation) IA-C05/06 联用 IA-C01–04 原领域切点逐项核对等待失效、原件未知、当前失权、跨入口回流与旧责任保留。
+- 实现与验证依据：已交付 pending feedback 的不安全等待说明、enabled action 过滤、修复/改道比较及无可用路径时返回 goal selection 的投影：[gameplay_snapshot_fallback.rs#L6-L31](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot_fallback.rs#L6-L31)、[#L42-L76](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot_fallback.rs#L42-L76)、[#L123-L182](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot_fallback.rs#L123-L182)；测试定义：[#L188-L224](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot_fallback.rs#L188-L224)。
+- 核对日期与基线：2026-11-05 设计 `B-25b3` / 2026-10-15 实现 `B-ef28`（[同本节共同基线](#ia-shared-review-baselines)，静态审读环境，未执行验收）。
+- 剩余范围：跨版本恢复、真实可执行领域动作、全部重连入口与当前权限变化仍未闭合。
 - 适用条件：路线不可行、被改道、玩家暂时离开或重新连接。
 - 要求：产品必须保留当前目标、主要阻塞、最近后果和可执行下一步，并允许玩家等待、修复、改道、重新聚焦或安全结束意图；无安全路径时必须返回新的决策面。
-- 理由：持续世界可以自主运行，但不能把玩家降格为无法解释的旁观者。
-- 上位承诺：玩家续接、恢复与可干预性。
-- 专业权威：[`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)。
+- 理由与上位承诺：持续世界可自主运行，但不能把玩家降格为无法解释的旁观者（承接玩家续接、恢复与可干预性）。
 - 验收：[AC-WR-IA-002](#ac-wr-ia-002)。
 
 <a id="req-wr-ia-003"></a>
@@ -125,27 +124,21 @@ Trace ID: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[原七类因果合同](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-007)及[领域因果接收](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#agency-domain-causal-reception)将记忆驱动工业、交流与 Agent 代表的完整合同族、普通及保护治理、区域冲突/防御/恢复接回同一已验证意图—原领域结果关联；原[即时交换读面](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-read)继续有效。理由/证据、stakes/预期、真实替代、纠正切点和实际结果明确各自来源，沿原 authority/窗口/当前 audience 接收，不新增业务 receipt 或索取私有推理。此为已采纳范围的目标设计覆盖，不改变下列实现结论。
-- 系统设计验证方法：[领域组合方法](../../testing/manual/agent-runtime-self-playtest.manual.md#agency-domain-composition-validation)的 IA-C01–04 分别核记忆、完整合同族、普通/保护治理及冲突恢复的七类信息与纠正结果，IA-C05/06 核身份、当前读者和两入口。设计审读、contract 与 live 分层，实际玩家理解另留观察证据。
-- 设计接收核对：2026-11-05（北京时间）；基线 `25b3e4d658616e453f2773c34b5b3e56a6729597` 加本次专业条款/方法增量。仅接收目标设计及验证方法；下列实现判断、原源码候选和历史核对日期原样保留。
-- 实现与验证依据：已交付部分因果receipt生产及owner读面：cognition提交实际调用finish_agent_causal_commit，按同一action的domain event refs生成actual consequence，并保留reason/evidence/stakes/alternative/correction refs；snapshot真实按当前intent关联receipt及私有memory correction。接受纠正与实际效果receipt保持分层。显式supported动作限Move/Factory/Transfer/Recipe，不能外推全部社交/治理/冲突因果链。 [源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L46-L123)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L166-L205)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/cognition_persistence.rs#L1037-L1046)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/agent_delegation.rs#L664-L801)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/player_agency_projection.rs#L101-L194)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L373-L413)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/llm_sidecar_memory_correction.rs#L29-L48)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/tests/agent_memory_correction_control.rs#L898-L965)。本轮只读静态源码与断言，未运行Rust或正式玩家入口；同SHA CI的业务job为skipped，不能记为这些测试通过。实现交付PR到本条的完整映射仍未核清。
-- 核对日期与基线：2026-10-17；需求、专业设计与静态源码基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；仅GitHub只读源码及CI日志审查，未执行本条业务测试、正式入口、跨节点或真人验收。
-- 剩余范围：已确认receipt→owner snapshot与记忆纠正关联的局部生产链；社交/治理/冲突动作尚未进入所读producer显式supported集，须核清各类reason/evidence/stakes/alternative的真实输入、纠正最早生效点和权威结果。真实provider、正式玩家可理解性与跨入口组合验收仍缺。这些仍是当前实现、入口接线与实证缺口；本次设计接收未运行或补造相关通过结果。
-
-- 性质：`目标要求`
+- 系统设计依据：[原七类因果合同](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-007)及[领域因果接收](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#agency-domain-causal-reception)将记忆驱动工业、交流与 Agent 代表完整合同族、普通及保护治理、区域冲突/防御/恢复接回同一已验证意图—原领域结果关联，[即时交换读面](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-read)继续有效（理由/证据、stakes/预期、真实替代、纠正切点和实际结果明确各自来源，不新增业务 receipt 或索取私有推理）。
+- 系统设计验证方法：[领域组合方法](../../testing/manual/agent-runtime-self-playtest.manual.md#agency-domain-composition-validation) IA-C01–04 核四类决策七类信息与纠正结果，IA-C05/06 核身份、当前读者与两入口。
+- 实现与验证依据：已交付局部因果 receipt 生产与 owner 读面（cognition 提交调用 `finish_agent_causal_commit` 按同 action domain event refs 生成 actual consequence 并保留 reason/evidence/stakes/alternative/correction refs，snapshot 按当前 intent 关联 receipt 与私有 memory correction，接受纠正与实际效果分层；显式 supported 动作限 `Move/Factory/Transfer/Recipe`，不外推全部社交/治理/冲突链）：[gameplay_snapshot.rs#L46-L123](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L46-L123)、[#L166-L205](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L166-L205)、[cognition_persistence.rs#L1037-L1046](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/cognition_persistence.rs#L1037-L1046)、[agent_delegation.rs#L664-L801](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/agent_delegation.rs#L664-L801)、[player_agency_projection.rs#L101-L194](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/player_agency_projection.rs#L101-L194)、[control_blocking.rs#L373-L413](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L373-L413)、[llm_sidecar_memory_correction.rs#L29-L48](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/llm_sidecar_memory_correction.rs#L29-L48)；测试定义：[agent_memory_correction_control.rs#L898-L965](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/tests/agent_memory_correction_control.rs#L898-L965)。
+- 核对日期与基线：2026-11-05 设计 `B-25b3` / 2026-10-17 实现 `B-3c0a`（[同本节共同基线](#ia-shared-review-baselines)，静态审读环境，未执行验收）。
+- 剩余范围：社交/治理/冲突动作尚未进入所读 producer 显式 supported 集，须核清各类 reason/evidence/stakes/alternative 真实输入、纠正最早生效点与权威结果，并补齐真实 provider、正式玩家可理解性与跨入口组合验收。
 - 适用条件：记忆驱动、社交、治理或冲突等会改变玩家取舍的 Agent 决策。
 - 要求：产品必须让玩家沿同一因果链理解被接受的意图、Agent 理由/证据、stakes、预期后果、替代方向、打断/纠正点及纠正后的结果；提案接受不得被表达为权威规则已应用。
-- 理由：高层控制仍应让玩家能修正方向并理解代价，而不是只看到自动化结果。
-- 上位承诺：可理解、可干预、可恢复的玩家能动性。
-- 专业权威：[`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)。
+- 理由与上位承诺：高层控制仍应让玩家能修正方向并理解代价，而非只看到自动化结果（承接可理解、可干预、可恢复的玩家能动性）。
 - 验收：[AC-WR-IA-003](#ac-wr-ia-003)。
 
 <a id="ac-wr-ia-001"></a>
 ### AC-WR-IA-001：接受、推进、后果和下一步保持可区分
 
-Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；声明：[REQ-WR-IA-001](#req-wr-ia-001)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；声明：[REQ-WR-IA-001](#req-wr-ia-001)。
 
-- 覆盖要求：REQ-WR-IA-001。
 - 给定：一个玩家提交的目标或 step 意图。
 - 当：请求被接受、排队、处理、产生空结果或被阻塞。
 - 则：正式入口分别表达接受/拒绝、推进/阻塞、可读后果和下一步；等待、空结果、自动调度、界面计数或重新加载不被包装为世界已推进。
@@ -153,9 +146,8 @@ Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；声明：[REQ-WR-IA-00
 <a id="ac-wr-ia-002"></a>
 ### AC-WR-IA-002：阻塞和回流保留有效恢复动作
 
-Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63；声明：[REQ-WR-IA-002](#req-wr-ia-002)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63；声明：[REQ-WR-IA-002](#req-wr-ia-002)。
 
-- 覆盖要求：REQ-WR-IA-002。
 - 给定：玩家离开后路线失效、被替换、改道或当前目标受到阻塞。
 - 当：玩家返回、重连或主动查看当前意图。
 - 则：玩家能看到当前目标、主要阻塞、最近后果和可执行下一步，并能等待、修复、改道、重新聚焦或安全结束；没有安全路径时返回新的决策面。
@@ -163,9 +155,8 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63；声明：[REQ-WR-IA-00
 <a id="ac-wr-ia-003"></a>
 ### AC-WR-IA-003：因果解释和纠正结果可追溯
 
-Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376；声明：[REQ-WR-IA-003](#req-wr-ia-003)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376；声明：[REQ-WR-IA-003](#req-wr-ia-003)。
 
-- 覆盖要求：REQ-WR-IA-003。
 - 给定：一次记忆驱动、社交、治理或冲突决策及其替代方向。
 - 当：玩家查看 Agent 理由、提交纠正或打断，并等待权威结果。
 - 则：同一 causal-decision receipt 能说明意图、理由/证据、stakes、预期后果、替代、最早生效点和纠正结果，并明确请求/提案接受与权威应用的边界。
@@ -184,8 +175,10 @@ Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376；声明：[REQ-WR-IA-00
 
 ## 全量语义追踪
 
+> **表注：** 下表各行除 [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary) 外，均共同联合 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 取证；`验证证据` 均核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
+
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-IA-001](#req-wr-ia-001) / [AC-WR-IA-001](#ac-wr-ia-001) | `producer_system_designer` | [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-IA-002](#req-wr-ia-002) / [AC-WR-IA-002](#ac-wr-ia-002) | `producer_system_designer` | [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-IA-003](#req-wr-ia-003) / [AC-WR-IA-003](#ac-wr-ia-003) | `producer_system_designer` | [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
+| [REQ-WR-IA-001](#req-wr-ia-001) / [AC-WR-IA-001](#ac-wr-ia-001) | `producer_system_designer` | [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-IA-002](#req-wr-ia-002) / [AC-WR-IA-002](#ac-wr-ia-002) | `producer_system_designer` | [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-IA-003](#req-wr-ia-003) / [AC-WR-IA-003](#ac-wr-ia-003) | `producer_system_designer` | [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary) | 同表首追踪要求 | `test_tier_required` |

@@ -81,6 +81,10 @@ pub struct PagedActionWorld<R> {
 }
 struct PagedOwnerState<R> {
     world: Box<World>,
+    batch_authorization: Option<MemoryReservation>,
+    batch_threat: Option<(MemoryReservation, Option<MemoryReservation>)>,
+    actor_bank: commands::authorization::tick::ActorBank,
+    industry_bank: commands::authorization::tick::IndustryBank,
     event_allocations: super::effect_event_stage::EventStageAllocations,
     receipt_allocations: effects::ReceiptAllocations,
     stage_s1_session_allocations: stage_s1_session_owner::SessionAllocationBank,
@@ -184,6 +188,10 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         match result {
             Ok((owner, roots)) => {
                 let mut state = Box::new(PagedOwnerState {
+                    batch_authorization: None,
+                    batch_threat: None,
+                    actor_bank: Default::default(),
+                    industry_bank: Default::default(),
                     world,
                     event_allocations: Default::default(),
                     receipt_allocations: Default::default(),
@@ -497,6 +505,16 @@ mod raw_command_tests;
 #[cfg(all(test, target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"), feature = "wasmtime"))]
 #[path = "paged_command_raw_worker_tests.rs"]
 mod raw_command_worker_tests;
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #9169. Only tests provide a sealed invocation source.
+#[allow(dead_code)]
+#[path = "paid_rule_call_budget.rs"]
+mod rule_call_budget;
 
 #[cfg(test)]
 #[path = "paged_mixed_frame_tests.rs"]

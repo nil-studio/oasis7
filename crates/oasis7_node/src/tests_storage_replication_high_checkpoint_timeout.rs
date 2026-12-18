@@ -125,7 +125,11 @@ impl DistributedDht<WorldError> for TimeoutWorldHeadDht {
         Ok(None)
     }
 
-    fn put_peer_record(&self, _world_id: &str, _record: &SignedPeerRecord) -> Result<(), WorldError> {
+    fn put_peer_record(
+        &self,
+        _world_id: &str,
+        _record: &SignedPeerRecord,
+    ) -> Result<(), WorldError> {
         Ok(())
     }
 
@@ -194,7 +198,11 @@ impl DistributedDht<WorldError> for CheckpointProviderDht {
         Ok(None)
     }
 
-    fn put_peer_record(&self, _world_id: &str, _record: &SignedPeerRecord) -> Result<(), WorldError> {
+    fn put_peer_record(
+        &self,
+        _world_id: &str,
+        _record: &SignedPeerRecord,
+    ) -> Result<(), WorldError> {
         Ok(())
     }
 
@@ -207,7 +215,9 @@ impl DistributedDht<WorldError> for CheckpointProviderDht {
     }
 }
 
-impl oasis7_proto::distributed_net::DistributedNetwork<WorldError> for TimeoutThenCheckpointNetwork {
+impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
+    for TimeoutThenCheckpointNetwork
+{
     fn publish(&self, _topic: &str, _payload: &[u8]) -> Result<(), WorldError> {
         Ok(())
     }
@@ -226,12 +236,10 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError> for TimeoutTh
             });
         }
         if protocol == replication::REPLICATION_FETCH_COMMIT_PROTOCOL {
-            let request =
-                serde_json::from_slice::<replication::FetchCommitRequest>(payload).map_err(
-                    |err| WorldError::DistributedValidationFailed {
-                        reason: format!("decode fetch-commit request failed: {err}"),
-                    },
-                )?;
+            let request = serde_json::from_slice::<replication::FetchCommitRequest>(payload)
+                .map_err(|err| WorldError::DistributedValidationFailed {
+                    reason: format!("decode fetch-commit request failed: {err}"),
+                })?;
             if request.height == self.advertised_height {
                 return Err(WorldError::NetworkProtocolUnavailable {
                     protocol: "request failed: Timeout".to_string(),
@@ -445,7 +453,7 @@ fn committed_decision(height: u64, approved_stake: u64, required_stake: u64) -> 
         height,
         slot: height,
         epoch: 0,
-            proposer_id: "node-a".to_string(),
+        proposer_id: "node-a".to_string(),
         status: PosConsensusStatus::Committed,
         block_hash: format!("block-{height}"),
         action_root: empty_action_root(),
@@ -550,7 +558,10 @@ fn provider_rate_limit_checkpoint_fixture(
         .insert(checkpoint_height, message.clone());
     let mut blobs = network.blobs.lock().expect("lock blobs");
     blobs.insert(message.record.content_hash.clone(), message.payload.clone());
-    blobs.insert(manifest_hash.clone(), checkpoint_bundle.manifest_json.clone());
+    blobs.insert(
+        manifest_hash.clone(),
+        checkpoint_bundle.manifest_json.clone(),
+    );
     for blob in &checkpoint_bundle.blobs {
         blobs.insert(blob.content_hash.clone(), blob.bytes.clone());
     }
@@ -598,7 +609,9 @@ fn high_checkpoint_rate_limited_provider_falls_through_to_next_advertised_provid
     let world_id = "world-gap-sync-provider-rate-limit-failover";
     let mut fixture = provider_rate_limit_checkpoint_fixture(world_id, 246, 247);
     fixture.network.set_rate_limited_providers(&["provider-a"]);
-    let mut install_hook = CheckpointInstallingExecutionHook { installed: Vec::new() };
+    let mut install_hook = CheckpointInstallingExecutionHook {
+        installed: Vec::new(),
+    };
 
     fixture
         .engine
@@ -628,41 +641,6 @@ fn high_checkpoint_rate_limited_provider_falls_through_to_next_advertised_provid
         "structured provider-a rate limit must not prevent trying provider-b: {:?}",
         fixture.network.provider_attempts(),
     );
-    assert_eq!(fixture.engine.last_replication_gap_sync_blocked_height, None);
-    fixture.cleanup();
-}
-
-#[test]
-fn high_checkpoint_stale_dht_provider_falls_through_to_connected_complete_peer() {
-    let _nonce_lock =
-        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-stale-dht-provider-failover";
-    let mut fixture = provider_rate_limit_checkpoint_fixture(world_id, 249, 250);
-    fixture.dht.set_providers(&["provider-a"]);
-    fixture.network.set_not_found_providers(&["provider-a"]);
-    fixture.network.set_connected_peers(&["provider-b"]);
-    let mut install_hook = CheckpointInstallingExecutionHook { installed: Vec::new() };
-
-    fixture
-        .engine
-        .sync_missing_replication_commits(
-            &fixture.endpoint,
-            "node-b",
-            world_id,
-            Some(&mut fixture.replication),
-            Some(&mut install_hook),
-        )
-        .expect("connected provider-b must complete the verified checkpoint closure after stale provider-a returns not-found");
-
-    assert_eq!(install_hook.installed, vec![fixture.checkpoint_height]);
-    assert!(
-        fixture
-            .network
-            .provider_attempts()
-            .contains(&"provider-b".to_string()),
-        "routing must attempt connected provider-b after stale DHT provider-a: {:?}",
-        fixture.network.provider_attempts(),
-    );
     assert_eq!(
         fixture.engine.last_replication_gap_sync_blocked_height,
         None
@@ -671,42 +649,61 @@ fn high_checkpoint_stale_dht_provider_falls_through_to_connected_complete_peer()
 }
 
 #[test]
-fn high_checkpoint_rate_limited_sole_dht_provider_falls_through_to_connected_complete_peer() {
+fn high_checkpoint_stale_or_rate_limited_dht_provider_falls_through_to_connected_complete_peer() {
     let _nonce_lock =
         super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-rate-limited-sole-dht-provider-failover";
-    let mut fixture = provider_rate_limit_checkpoint_fixture(world_id, 250, 251);
-    fixture.dht.set_providers(&["provider-a"]);
-    fixture.network.set_rate_limited_providers(&["provider-a"]);
-    fixture.network.set_connected_peers(&["provider-b"]);
-    let mut install_hook = CheckpointInstallingExecutionHook { installed: Vec::new() };
+    for (world_id, seed_a, seed_b, rate_limited) in [
+        (
+            "world-gap-sync-stale-dht-provider-failover",
+            249,
+            250,
+            false,
+        ),
+        (
+            "world-gap-sync-rate-limited-sole-dht-provider-failover",
+            250,
+            251,
+            true,
+        ),
+    ] {
+        let mut fixture = provider_rate_limit_checkpoint_fixture(world_id, seed_a, seed_b);
+        fixture.dht.set_providers(&["provider-a"]);
+        if rate_limited {
+            fixture.network.set_rate_limited_providers(&["provider-a"]);
+        } else {
+            fixture.network.set_not_found_providers(&["provider-a"]);
+        }
+        fixture.network.set_connected_peers(&["provider-b"]);
+        let mut install_hook = CheckpointInstallingExecutionHook {
+            installed: Vec::new(),
+        };
 
-    fixture
-        .engine
-        .sync_missing_replication_commits(
-            &fixture.endpoint,
-            "node-b",
-            world_id,
-            Some(&mut fixture.replication),
-            Some(&mut install_hook),
-        )
-        .expect("connected provider-b must complete checkpoint closure after sole DHT provider-a is rate-limited");
-
-    assert!(
         fixture
-            .network
-            .provider_attempts()
-            .contains(&"provider-b".to_string()),
-        "structured fetch-blob rate limit from sole advertised provider-a must not prevent connected provider-b fallback: {:?}",
-        fixture.network.provider_attempts(),
-    );
-    assert_eq!(install_hook.installed, vec![fixture.checkpoint_height]);
-    assert_eq!(
-        fixture.engine.last_replication_gap_sync_blocked_height,
-        None,
-        "a healthy connected peer must avoid entering checkpoint rate-limit cooldown",
-    );
-    fixture.cleanup();
+            .engine
+            .sync_missing_replication_commits(
+                &fixture.endpoint,
+                "node-b",
+                world_id,
+                Some(&mut fixture.replication),
+                Some(&mut install_hook),
+            )
+            .expect("connected provider-b must complete checkpoint closure");
+
+        assert_eq!(install_hook.installed, vec![fixture.checkpoint_height]);
+        assert!(
+            fixture
+                .network
+                .provider_attempts()
+                .contains(&"provider-b".to_string()),
+            "routing must attempt connected provider-b: {:?}",
+            fixture.network.provider_attempts(),
+        );
+        assert_eq!(
+            fixture.engine.last_replication_gap_sync_blocked_height,
+            None
+        );
+        fixture.cleanup();
+    }
 }
 
 #[test]
@@ -720,7 +717,9 @@ fn high_checkpoint_rate_limited_sole_dht_and_connected_peer_enters_cooldown() {
         .network
         .set_rate_limited_providers(&["provider-a", "provider-b"]);
     fixture.network.set_connected_peers(&["provider-b"]);
-    let mut install_hook = CheckpointInstallingExecutionHook { installed: Vec::new() };
+    let mut install_hook = CheckpointInstallingExecutionHook {
+        installed: Vec::new(),
+    };
 
     fixture
         .engine
@@ -739,7 +738,10 @@ fn high_checkpoint_rate_limited_sole_dht_and_connected_peer_enters_cooldown() {
         "the sole advertised route and distinct connected fallback must both be attempted",
     );
     assert!(install_hook.installed.is_empty());
-    assert_eq!(fixture.engine.last_replication_gap_sync_blocked_height, Some(1));
+    assert_eq!(
+        fixture.engine.last_replication_gap_sync_blocked_height,
+        Some(1)
+    );
 
     fixture
         .engine
@@ -766,7 +768,9 @@ fn high_checkpoint_without_complete_provider_stays_fail_closed_with_blob_hash() 
         .network
         .set_not_found_providers(&["provider-a", "provider-b"]);
     fixture.network.set_connected_peers(&["provider-b"]);
-    let mut install_hook = CheckpointInstallingExecutionHook { installed: Vec::new() };
+    let mut install_hook = CheckpointInstallingExecutionHook {
+        installed: Vec::new(),
+    };
 
     let err = fixture
         .engine
@@ -791,7 +795,8 @@ fn high_checkpoint_without_complete_provider_stays_fail_closed_with_blob_hash() 
 }
 
 #[test]
-fn high_checkpoint_all_sidecarless_providers_are_attempted_but_authoritative_validation_stays_fail_closed() {
+fn high_checkpoint_all_sidecarless_providers_are_attempted_but_authoritative_validation_stays_fail_closed()
+ {
     let _nonce_lock =
         super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
     let world_id = "world-gap-sync-all-sidecarless-providers-fail-closed";
@@ -807,23 +812,27 @@ fn high_checkpoint_all_sidecarless_providers_are_attempted_but_authoritative_val
         timestamp_ms: 8_000,
         signature: String::new(),
     };
-    let mut install_hook = CheckpointInstallingExecutionHook { installed: Vec::new() };
+    let mut install_hook = CheckpointInstallingExecutionHook {
+        installed: Vec::new(),
+    };
     let mut execution_hook: Option<&mut dyn NodeExecutionHook> = Some(&mut install_hook);
     let mut progress_callback: Option<
         &mut dyn FnMut(NodeConsensusSnapshot) -> Result<(), NodeError>,
     > = None;
 
-    let result = fixture.engine.try_sync_high_replication_checkpoint_boundary(
-        &fixture.endpoint,
-        "node-b",
-        world_id,
-        &mut fixture.replication,
-        fixture.checkpoint_height,
-        0,
-        Some(&expected_head),
-        &mut execution_hook,
-        &mut progress_callback,
-    );
+    let result = fixture
+        .engine
+        .try_sync_high_replication_checkpoint_boundary(
+            &fixture.endpoint,
+            "node-b",
+            world_id,
+            &mut fixture.replication,
+            fixture.checkpoint_height,
+            0,
+            Some(&expected_head),
+            &mut execution_hook,
+            &mut progress_callback,
+        );
 
     assert!(!result.expect("sidecar-less candidate should be rejected"));
     assert_eq!(
@@ -906,8 +915,7 @@ fn high_checkpoint_all_rate_limited_providers_cool_down_then_resume_from_cached_
 
     fixture.network.set_rate_limited_providers(&[]);
     fixture.engine.last_replication_gap_sync_blocked_at_ms = Some(
-        crate::runtime_util::now_unix_ms()
-            - REPLICATION_GAP_SYNC_FETCH_BLOB_RATE_LIMIT_COOLDOWN_MS,
+        crate::runtime_util::now_unix_ms() - REPLICATION_GAP_SYNC_FETCH_BLOB_RATE_LIMIT_COOLDOWN_MS,
     );
     fixture
         .engine
@@ -931,264 +939,148 @@ fn high_checkpoint_all_rate_limited_providers_cool_down_then_resume_from_cached_
         ],
         "resume should reuse the cached manifest instead of fetching it again"
     );
-    assert_eq!(fixture.engine.last_replication_gap_sync_blocked_height, None);
+    assert_eq!(
+        fixture.engine.last_replication_gap_sync_blocked_height,
+        None
+    );
     fixture.cleanup();
 }
 
 #[test]
-fn observer_gap_sync_continues_checkpoint_candidates_after_protocol_omitted_timeout() {
+fn observer_gap_sync_continues_checkpoint_candidates_after_protocol_or_dht_head_timeout() {
     let _nonce_lock =
         super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-timeout-then-checkpoint";
-    let dir_a = temp_dir("gap-sync-timeout-then-checkpoint-a");
-    let dir_b = temp_dir("gap-sync-timeout-then-checkpoint-b");
-    let (_, public_key_a) = deterministic_keypair_hex(252);
-    let (_, public_key_b) = deterministic_keypair_hex(253);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 252)],
-    );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 252)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b.clone()])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 253)
-        .with_remote_writer_allowlist(vec![public_key_a])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a);
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
+    for (label, seed_a, seed_b, timestamp_ms, use_timeout_dht) in [
+        ("protocol-omitted", 252_u8, 253_u8, 7_000_i64, false),
+        ("dht-head-timeout", 254_u8, 255_u8, 7_500_i64, true),
+    ] {
+        let world_id = format!("world-gap-sync-{label}-then-checkpoint");
+        let dir_a = temp_dir(&format!("gap-sync-{label}-then-checkpoint-a"));
+        let dir_b = temp_dir(&format!("gap-sync-{label}-then-checkpoint-b"));
+        let (_, public_key_a) = deterministic_keypair_hex(seed_a);
+        let (_, public_key_b) = deterministic_keypair_hex(seed_b);
+        let pos_config = signed_pos_config_with_signer_seeds(
+            vec![PosValidator {
+                validator_id: "node-a".to_string(),
+                stake: 100,
+            }],
+            &[("node-a", seed_a)],
+        );
+        let replication_config_a = signed_replication_config(dir_a.clone(), seed_a)
+            .with_remote_writer_allowlist(vec![public_key_b.clone()])
+            .expect("allowlist a")
+            .with_fetch_requester_allowlist(vec![public_key_b.clone()])
+            .expect("fetch allowlist a");
+        let replication_config_b = signed_replication_config(dir_b.clone(), seed_b)
+            .with_remote_writer_allowlist(vec![public_key_a])
+            .expect("allowlist b")
+            .with_fetch_requester_allowlist(vec![public_key_b])
+            .expect("fetch allowlist b");
+        let config_a = NodeConfig::new("node-a", world_id.as_str(), NodeRole::Sequencer)
+            .expect("config a")
+            .with_pos_config(pos_config.clone())
+            .expect("pos config a")
+            .with_replication(replication_config_a);
+        let config_b = NodeConfig::new("node-b", world_id.as_str(), NodeRole::Observer)
+            .expect("config b")
+            .with_pos_config(pos_config)
+            .expect("pos config b")
+            .with_replication(replication_config_b.clone());
 
-    let checkpoint_height = REPLICATION_GAP_SYNC_MAX_HEIGHTS_PER_POLL;
-    let advertised_height = checkpoint_height + 2;
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("runtime a");
-    let execution_block_hash = format!("exec-block-{checkpoint_height}");
-    let execution_state_root = format!("exec-state-{checkpoint_height}");
-    let checkpoint_bundle = test_execution_checkpoint_bundle(
-        checkpoint_height,
-        execution_block_hash.as_str(),
-        execution_state_root.as_str(),
-    );
-    let message = replication_a
-        .build_local_commit_message_with_checkpoint(
-            "node-a",
-            world_id,
-            7_000,
-            &committed_decision(checkpoint_height, 100, 67),
-            Some(execution_block_hash.as_str()),
-            Some(execution_state_root.as_str()),
-            Some(checkpoint_bundle.clone()),
+        let checkpoint_height = REPLICATION_GAP_SYNC_MAX_HEIGHTS_PER_POLL;
+        let advertised_height = checkpoint_height + 2;
+        let mut replication_a =
+            ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
+                .expect("runtime a");
+        let execution_block_hash = format!("exec-block-{checkpoint_height}");
+        let execution_state_root = format!("exec-state-{checkpoint_height}");
+        let checkpoint_bundle = test_execution_checkpoint_bundle(
+            checkpoint_height,
+            execution_block_hash.as_str(),
+            execution_state_root.as_str(),
+        );
+        let message = replication_a
+            .build_local_commit_message_with_checkpoint(
+                "node-a",
+                world_id.as_str(),
+                timestamp_ms,
+                &committed_decision(checkpoint_height, 100, 67),
+                Some(execution_block_hash.as_str()),
+                Some(execution_state_root.as_str()),
+                Some(checkpoint_bundle.clone()),
+            )
+            .expect("build checkpoint message")
+            .expect("checkpoint message");
+
+        let network_impl = Arc::new(TimeoutThenCheckpointNetwork {
+            advertised_height,
+            ..Default::default()
+        });
+        network_impl
+            .messages
+            .lock()
+            .expect("lock messages")
+            .insert(checkpoint_height, message.clone());
+        let mut blobs = network_impl.blobs.lock().expect("lock blobs");
+        blobs.insert(message.record.content_hash.clone(), message.payload.clone());
+        blobs.insert(
+            oasis7_distfs::blake3_hex(message.payload.as_slice()),
+            message.payload.clone(),
+        );
+        blobs.insert(
+            oasis7_distfs::blake3_hex(checkpoint_bundle.manifest_json.as_slice()),
+            checkpoint_bundle.manifest_json.clone(),
+        );
+        for blob in &checkpoint_bundle.blobs {
+            blobs.insert(blob.content_hash.clone(), blob.bytes.clone());
+        }
+        drop(blobs);
+
+        let network: Arc<
+            dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+        > = network_impl.clone();
+        let mut handle_b = NodeReplicationNetworkHandle::new(network);
+        if use_timeout_dht {
+            let dht: Arc<dyn DistributedDht<WorldError> + Send + Sync> =
+                Arc::new(TimeoutWorldHeadDht);
+            handle_b = handle_b.with_dht(dht);
+        }
+        let endpoint_b = ReplicationNetworkEndpoint::new(
+            &handle_b,
+            world_id.as_str(),
+            false,
+            &config_b.network_policy,
         )
-        .expect("build checkpoint message")
-        .expect("checkpoint message");
+        .expect("endpoint b");
+        let mut replication_b =
+            ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
+                .expect("runtime b");
+        let mut engine_b = PosNodeEngine::new(&config_b).expect("engine b");
+        engine_b.network_committed_height = advertised_height;
+        let mut install_hook = CheckpointInstallingExecutionHook {
+            installed: Vec::new(),
+        };
 
-    let network_impl = Arc::new(TimeoutThenCheckpointNetwork {
-        advertised_height,
-        ..Default::default()
-    });
-    network_impl
-        .messages
-        .lock()
-        .expect("lock messages")
-        .insert(checkpoint_height, message.clone());
-    let mut blobs = network_impl.blobs.lock().expect("lock blobs");
-    blobs.insert(message.record.content_hash.clone(), message.payload.clone());
-    blobs.insert(
-        oasis7_distfs::blake3_hex(message.payload.as_slice()),
-        message.payload.clone(),
-    );
-    blobs.insert(
-        oasis7_distfs::blake3_hex(checkpoint_bundle.manifest_json.as_slice()),
-        checkpoint_bundle.manifest_json.clone(),
-    );
-    for blob in &checkpoint_bundle.blobs {
-        blobs.insert(blob.content_hash.clone(), blob.bytes.clone());
+        engine_b
+            .sync_missing_replication_commits(
+                &endpoint_b,
+                "node-b",
+                world_id.as_str(),
+                Some(&mut replication_b),
+                Some(&mut install_hook),
+            )
+            .expect("checkpoint candidate fallback after timeout");
+
+        assert_eq!(install_hook.installed, vec![checkpoint_height]);
+        assert_eq!(engine_b.committed_height, checkpoint_height);
+        assert_eq!(engine_b.replication_persisted_height, checkpoint_height);
+        let attempts = network_impl.attempts.lock().expect("lock attempts").clone();
+        assert!(
+            attempts.starts_with(&[advertised_height, checkpoint_height]),
+            "expected advertised height probe before checkpoint candidate ({label}), got {attempts:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir_a);
+        let _ = fs::remove_dir_all(&dir_b);
     }
-    drop(blobs);
-
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = network_impl.clone();
-    let endpoint_b = ReplicationNetworkEndpoint::new(
-        &NodeReplicationNetworkHandle::new(network),
-        world_id,
-        false,
-        &config_b.network_policy,
-    )
-    .expect("endpoint b");
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("runtime b");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("engine b");
-    engine_b.network_committed_height = advertised_height;
-    let mut install_hook = CheckpointInstallingExecutionHook {
-        installed: Vec::new(),
-    };
-
-    engine_b
-        .sync_missing_replication_commits(
-            &endpoint_b,
-            "node-b",
-            world_id,
-            Some(&mut replication_b),
-            Some(&mut install_hook),
-        )
-        .expect("checkpoint candidate fallback after protocol-omitted timeout");
-
-    assert_eq!(install_hook.installed, vec![checkpoint_height]);
-    assert_eq!(engine_b.committed_height, checkpoint_height);
-    assert_eq!(engine_b.replication_persisted_height, checkpoint_height);
-    let attempts = network_impl.attempts.lock().expect("lock attempts").clone();
-    assert!(
-        attempts.starts_with(&[advertised_height, checkpoint_height]),
-        "expected advertised height timeout before checkpoint candidate, got {attempts:?}"
-    );
-
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
-}
-
-#[test]
-fn observer_gap_sync_uses_network_height_when_dht_head_lookup_times_out() {
-    let _nonce_lock =
-        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-dht-timeout-then-checkpoint";
-    let dir_a = temp_dir("gap-sync-dht-timeout-then-checkpoint-a");
-    let dir_b = temp_dir("gap-sync-dht-timeout-then-checkpoint-b");
-    let (_, public_key_a) = deterministic_keypair_hex(254);
-    let (_, public_key_b) = deterministic_keypair_hex(255);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 254)],
-    );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 254)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b.clone()])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 255)
-        .with_remote_writer_allowlist(vec![public_key_a])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a);
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
-
-    let checkpoint_height = REPLICATION_GAP_SYNC_MAX_HEIGHTS_PER_POLL;
-    let advertised_height = checkpoint_height + 2;
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("runtime a");
-    let execution_block_hash = format!("exec-block-{checkpoint_height}");
-    let execution_state_root = format!("exec-state-{checkpoint_height}");
-    let checkpoint_bundle = test_execution_checkpoint_bundle(
-        checkpoint_height,
-        execution_block_hash.as_str(),
-        execution_state_root.as_str(),
-    );
-    let message = replication_a
-        .build_local_commit_message_with_checkpoint(
-            "node-a",
-            world_id,
-            7_500,
-            &committed_decision(checkpoint_height, 100, 67),
-            Some(execution_block_hash.as_str()),
-            Some(execution_state_root.as_str()),
-            Some(checkpoint_bundle.clone()),
-        )
-        .expect("build checkpoint message")
-        .expect("checkpoint message");
-
-    let network_impl = Arc::new(TimeoutThenCheckpointNetwork {
-        advertised_height,
-        ..Default::default()
-    });
-    network_impl
-        .messages
-        .lock()
-        .expect("lock messages")
-        .insert(checkpoint_height, message.clone());
-    let mut blobs = network_impl.blobs.lock().expect("lock blobs");
-    blobs.insert(message.record.content_hash.clone(), message.payload.clone());
-    blobs.insert(
-        oasis7_distfs::blake3_hex(message.payload.as_slice()),
-        message.payload.clone(),
-    );
-    blobs.insert(
-        oasis7_distfs::blake3_hex(checkpoint_bundle.manifest_json.as_slice()),
-        checkpoint_bundle.manifest_json.clone(),
-    );
-    for blob in &checkpoint_bundle.blobs {
-        blobs.insert(blob.content_hash.clone(), blob.bytes.clone());
-    }
-    drop(blobs);
-
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = network_impl.clone();
-    let dht: Arc<dyn DistributedDht<WorldError> + Send + Sync> =
-        Arc::new(TimeoutWorldHeadDht);
-    let endpoint_b = ReplicationNetworkEndpoint::new(
-        &NodeReplicationNetworkHandle::new(network).with_dht(dht),
-        world_id,
-        false,
-        &config_b.network_policy,
-    )
-    .expect("endpoint b");
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("runtime b");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("engine b");
-    engine_b.network_committed_height = advertised_height;
-    let mut install_hook = CheckpointInstallingExecutionHook {
-        installed: Vec::new(),
-    };
-
-    engine_b
-        .sync_missing_replication_commits(
-            &endpoint_b,
-            "node-b",
-            world_id,
-            Some(&mut replication_b),
-            Some(&mut install_hook),
-        )
-        .expect("network-height high checkpoint sync after dht timeout");
-
-    assert_eq!(install_hook.installed, vec![checkpoint_height]);
-    assert_eq!(engine_b.committed_height, checkpoint_height);
-    assert_eq!(engine_b.replication_persisted_height, checkpoint_height);
-    let attempts = network_impl.attempts.lock().expect("lock attempts").clone();
-    assert!(
-        attempts.starts_with(&[advertised_height, checkpoint_height]),
-        "expected network height probe before checkpoint candidate after dht timeout, got {attempts:?}"
-    );
-
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
 }

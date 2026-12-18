@@ -1,4 +1,5 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
+#![allow(dead_code)]
 
 use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
 use oasis7_formal_protocol::{
@@ -358,7 +359,9 @@ pub(crate) fn verify_generic_root_values(
     }
 }
 
-pub(crate) fn qualified_factory_create_receiver_and_typed_transfer_preserve_cold_child() {
+pub(crate) fn qualified_factory_create_receiver_and_typed_transfer_preserve_cold_child(
+    compressions: &[oasis7_distfs::incremental_page_store::PageCompression],
+) {
     use super::{
         assert_literal_child_value, execution_parent, factory_work, limits, logical, physical,
         qualify_factory_roots, read_display_name, transaction_limits, typed,
@@ -381,11 +384,6 @@ pub(crate) fn qualified_factory_create_receiver_and_typed_transfer_preserve_cold
         incremental_field_read::WorldFieldReadContextV1,
     };
 
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
     for &compression in compressions {
         let source = source();
         let large_name = source.factories["outer:large/Δ"].spec.display_name.clone();
@@ -849,7 +847,9 @@ pub(crate) fn qualified_factory_create_receiver_and_typed_transfer_preserve_cold
 
 /// Isolate ordinary scalar acceptance from the deliberately full new-record
 /// scan in the create/transfer scenario. The public provider counts real reads.
-pub(crate) fn scalar_receiver_cost_does_not_follow_unchanged_text_and_vector_size() {
+pub(crate) fn scalar_receiver_cost_does_not_follow_unchanged_text_and_vector_size(
+    compressions: &[oasis7_distfs::incremental_page_store::PageCompression],
+) {
     use super::{
         execution_parent, factory_work, limits, qualify_factory_roots, transaction_limits, typed,
     };
@@ -884,10 +884,7 @@ pub(crate) fn scalar_receiver_cost_does_not_follow_unchanged_text_and_vector_siz
             Ok(page)
         }
     }
-    for compression in [
-        oasis7_distfs::incremental_page_store::PageCompression::Raw,
-        oasis7_distfs::incremental_page_store::PageCompression::Zstd,
-    ] {
+    for &compression in compressions {
         let mut samples = Vec::with_capacity(2);
         for (bytes, tags) in [(8_000, 4), (420_000, 64)] {
             let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();

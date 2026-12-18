@@ -16,6 +16,7 @@ function fixture(input) {
   const child = spawnSync(binary, [], { input: JSON.stringify(input), encoding: "utf8", timeout: 10000, maxBuffer: 131072 });
   assert.equal(child.status, 0, child.stderr); return JSON.parse(child.stdout);
 }
+let account, lookups, submitted;
 let context, page, server, profile, origin, partition, certificate, nextEpoch, active, mode, history, requests, originals, records, resumeEpochs;
 const { chromium } = loadPlaywright(import.meta.url);
 async function boot(createNew = true) {
@@ -68,6 +69,10 @@ async function boot(createNew = true) {
     };
     const db = identity.createBrowserGameDatabase(), config = { endpoint: location.origin, partitionJson: canonical, timeoutMs: 5000 };
     const storeKey = `orthogonal-session:${canonical}`;
+    const ownerScope = JSON.stringify([partition.world.world_id, partition.world.genesis_digest, "player"]);
+    globalThis.persistOwner = () => db.update("canonical-owner:" + ownerScope, () => ({
+      schema: 1, privateKey, scopeKey: ownerScope, publicKeyHex: master.publicKeyHex,
+    }));
     // A completed readonly reload is the committed baseline for exact retries.
     const persisted = await db.get(storeKey);
     if (persisted?.pending) globalThis.sessionCommits.push(Array.from(persisted.pending.original, b => b.toString(16).padStart(2, "0")).join(""));
@@ -81,14 +86,28 @@ async function boot(createNew = true) {
 before(async () => {
   await access(binary); await access(join(wasm, "oasis7_browser_game_client_bg.wasm")); partition = fixture({});
   const names = ["orthogonal_browser_session.js", "orthogonal_browser_control.js", "orthogonal_browser_client.js",
-    "orthogonal_browser_outbox.js", "browser_game_identity.js", "browser_game_protocol.js"];
+    "orthogonal_browser_outbox.js", "browser_game_identity.js", "browser_game_protocol.js",
+    "browser_orthogonal_recovery.js", "viewer_runtime_config_module.js", "viewer_runtime_config_policy.js"];
   const files = new Map(names.map(n => [n, resolve(root, "crates/oasis7_viewer/software_safe_src", n)]));
   for (const n of ["oasis7_browser_game_client.js", "oasis7_browser_game_client_bg.wasm"]) files.set(n, join(wasm, n));
   server = createServer(async (request, response) => {
     try {
       const path = new URL(request.url, "http://localhost").pathname;
       if (!path.startsWith("/v1/")) {
-        if (path === "/") { response.end("<!doctype html><title>Session lifecycle</title>"); return; }
+        if (path === "/") {
+          const config = { deploymentMode: "hosted_public_join", viewerWsEndpoint: "wss://game.example/ws",
+            orthogonalContinue: { world: partition.world, servicePublicKey: partition.service } };
+          response.setHeader("content-type", "text/html");
+          response.end(`<!doctype html><title>Session lifecycle</title><script type="application/json" id="oasis7-viewer-runtime-config">${JSON.stringify(config)}</script>`);
+          return;
+        }
+        if (path === "/api/public/hosted-account/v2/session") {
+          lookups++;
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ api_version: 2, ok: true, authentication: { state: "authenticated" },
+            account: { account_id: mode === "switch" && lookups > 1 ? "other" : account } }));
+          return;
+        }
         const file = files.get(basename(path)); if (!file) { response.writeHead(404).end(); return; }
         response.setHeader("content-type", file.endsWith(".wasm") ? "application/wasm" : "text/javascript"); response.end(await readFile(file)); return;
       }
@@ -96,6 +115,7 @@ before(async () => {
       const chunks = []; for await (const chunk of request) chunks.push(chunk);
       const raw = ["delegate", "revoke", "intent"].includes(kind) ? Buffer.concat(chunks).toString("hex") : request.headers["x-oasis7-signed-request"];
       requests.push(kind);
+      if (kind === "intent") submitted.push(raw);
       if (["delegate", "revoke"].includes(kind)) {
         assert.equal(request.method, "POST"); assert.equal(request.headers["content-type"], "application/octet-stream");
         assert.equal(Number(request.headers["content-length"]), raw.length / 2); assert.equal(request.headers["transfer-encoding"], undefined);
@@ -128,6 +148,7 @@ before(async () => {
   context = await chromium.launchPersistentContext(profile, { ...fullBrowserLaunchOptions(executable), headless: true }); page = await context.newPage();
 });
 beforeEach(async () => {
+  account = "player"; lookups = 0; submitted = [];
   certificate = null; nextEpoch = 0; active = false; mode = "normal"; history = new Map(); requests = []; originals = []; records = new Set(); resumeEpochs = [];
   await page.goto(origin);
   await page.evaluate(async () => {
@@ -352,4 +373,47 @@ test("existing owner and executor identity APIs retain their key scopes and sign
       verified: await crypto.subtle.verify("Ed25519", publicKey, await owner.sign(bytes), bytes) };
   });
   assert.deepEqual(result, { stable: true, separate: true, verified: true }); assert.deepEqual(requests, []);
+});
+
+const continueSaved = () => page.evaluate(async () => {
+  const { continueBrowserOutbox } = await import("/src/browser_orthogonal_recovery.js");
+  return continueBrowserOutbox(new AbortController().signal);
+});
+test("deployed Continue reopens only the pinned account after page reload and reconciles the original", { timeout: 30000 }, async () => {
+  await page.evaluate(async () => { await persistOwner(); await s.session.register(s.register); });
+  mode = "lost-intent";
+  await assert.rejects(page.evaluate(() => s.session.execute(s.action, "1000")));
+  const original = submitted.at(-1);
+  assert.ok(original);
+  await page.goto(origin + "/?endpoint=https://other.example&actor=someone");
+  const before = requests.length;
+  account = "other"; mode = "normal";
+  await assert.rejects(continueSaved(), /identity_missing/);
+  account = "player"; mode = "switch"; lookups = 0;
+  await assert.rejects(continueSaved(), /account changed/);
+  assert.equal(requests.length, before);
+  mode = "digest";
+  await assert.rejects(continueSaved());
+  assert.equal(records.size, 0);
+  mode = "normal";
+  assert.equal(await continueSaved(), "reconciled");
+  assert.deepEqual([...records], [original]);
+  assert.ok(submitted.length >= 2 && submitted.every(raw => raw === original));
+  const count = submitted.length;
+  await page.reload();
+  assert.equal(await continueSaved(), "reconciled");
+  assert.equal(submitted.length, count);
+});
+test("Continue never finishes a pending registration or initializes missing state", { timeout: 15000 }, async () => {
+  await assert.rejects(continueSaved(), /identity_missing/);
+  await page.evaluate(async () => { await persistOwner(); });
+  await assert.rejects(continueSaved(), /existing session required/);
+  assert.deepEqual(requests, []);
+  mode = "lost-delegate";
+  await assert.rejects(page.evaluate(() => s.session.register(s.register)));
+  const before = requests.length;
+  mode = "normal";
+  await assert.rejects(continueSaved(), /existing session required/);
+  assert.equal(requests.length, before);
+  assert.equal(await page.evaluate(async () => (await s.db.get(s.storeKey)).pending.kind), "delegate");
 });

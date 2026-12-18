@@ -1,7 +1,7 @@
 # 外部 Agent Game API 系统设计
 
 - 设计状态：target contract，待实现与独立评审；不是当前能力或发布报告。
-- Canonical repository：`eng-cc/oasis7`；审读基线：`03fb58784a65de9f02a43dfeafc3e882bb04e5f2`（已合入产品 PR #4493）。
+- Canonical repository：`nil-studio/oasis7`；审读基线：`03fb58784a65de9f02a43dfeafc3e882bb04e5f2`（已合入产品 PR #4493）。
 - Owner role：`agent_engineer`；最后审读：2026-10-10；新增合同 revision：`1`。
 - 产品入口：[外部 Runtime 游玩](../../product/agents-world-simulation/external-agent-runtime-play.prd.md)；[玩家与 Runtime 协作](../../product/agents-world-simulation/player-runtime-collaboration.prd.md)。
 - 系统总入口：[LLM / external runtime 系统入口](README.md)；写作规范：[系统设计规范](../../engineering/doc-governance/system-design-writing-standard.design.md)。
@@ -10,7 +10,7 @@
 
 ### 已实施切片：本机签名读取与持久任务控制 bootstrap
 
-`oasis7_viewer_live --game-api-read` 在现有 `--web-bind` 端口启用普通 HTTP GET，同时保留 WebSocket；默认关闭，只允许 loopback IP 绑定。需要既有 `OASIS7_WORLD_SERVICE_*` 配置及 `agent:<id>` scope，后端仅允许 HTTPS 或 loopback IP。入口不读取世界目录，不使用 Viewer 的读私钥替调用者签名；底层 `RemoteWorldServiceClient::read_actor_view` 将设备签名原样转发，核对服务签名、请求关联、scope、commit 与 projection 一致性。服务断连、拒绝或不可信回复不返回本地缓存。
+`oasis7_local_server --profile=viewer --game-api-read` 在现有 `--web-bind` 端口启用普通 HTTP GET，同时保留 WebSocket；默认关闭，只允许 loopback IP 绑定。需要既有 `OASIS7_WORLD_SERVICE_*` 配置及 `agent:<id>` scope，后端仅允许 HTTPS 或 loopback IP。入口不读取世界目录，不使用 Viewer 的读私钥替调用者签名；底层 `RemoteWorldServiceClient::read_actor_view` 将设备签名原样转发，核对服务签名、请求关联、scope、commit 与 projection 一致性。服务断连、拒绝或不可信回复不返回本地缓存。
 
 - `GET /v1/game/info` 公布 `signed_read_bootstrap`、可路由资源、实际读取时检查可用性、`writes_available=false`、`schema_revision`、`openapi_url` 与实际执行的 `limits`。
 - `GET /v1/game/openapi.json` 无需主体证明，发布同版本 OpenAPI 3.1 bootstrap 合同；只列上述 discovery 与三个已实施签名读资源，不把目标 context/action/operation 宣称为可用。合同包含签名 header 的 decoded World Service schema、签名 domain、数值编码差异、错误与重试语义、实际大小/深度/并发限制；路径相对当前服务，不发布配置、公私钥或可信世界信息。
@@ -50,7 +50,7 @@ Game Task 创建复用既有签名 World Service submit/lookup 与 Runtime 共�
 <a id="当前实施候选原生任务执行链"></a>
 ### 已实施切片：原生任务执行链
 
-原生 executor 控制、完整私有 Context 捕获、task-fenced 行动及原结果恢复的交付过程见 [历史实施与验收记录](https://github.com/eng-cc/oasis7/pull/4628#issuecomment-6162407180)；实际模型候选、失败和清理边界见[原生执行证据](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)。本节维护支持范围，不代表部署或完整产品验收。
+原生 executor 控制、完整私有 Context 捕获、task-fenced 行动及原结果恢复的交付过程见 [历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4628#issuecomment-6162407180)；实际模型候选、失败和清理边界见[原生执行证据](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)。本节维护支持范围，不代表部署或完整产品验收。
 
 Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 `/v1/world/submit` 提交 Bind/替换/Stop。Bind 必须指向真实当前 delegation，推进 task revision 与 executor epoch，使任务 Active；Stop 推进 fence、清空 binding 并 Suspended。目标发布推进目标/task revision，保留现有 executor binding。全部控制由既有 canonical receipt 链恢复；新变体启用前执行、验证及恢复节点必须同步升级，旧 binary 不能读取新历史。
 
@@ -86,7 +86,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 内置模型消费使用受信任 launcher BYOK 会话入口：认证 owner、绑定合法 GameClient executor，再由 `oasis7_agent_harness` 通过同一 SDK 执行受权 task/context→模型→严格工具→原操作回读循环。模型连接本身不授予世界权限，缺少受信任绑定时拒绝启动；不再提供 node-process 环境 Key worker 入口。世界时钟、任务/目标权威、executor fence、活动 turn、资源和收据仍归 Runtime。独立控制轮询发现 Stop、目标/epoch 变化、过期或超时后丢弃迟到结果，未知原请求不换身份。预算在物理模型调用前加密持久化预留，重启不清零，同 run 改配置/提高上限拒绝；本地存储不提供硬件防回滚保证。真实模型试玩仍待独立授权与验证，脚本测试不代签。库边界见 [Harness](../../../crates/oasis7_agent_harness/README.md)。Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；O7-REQ-d452396d-291d-41a5-a912-6d615b58c29e。
 
-新 profile 支持观察、工业/能力查询、报价、移动、转运、内置建厂/排产、有界等待世界 tick 与明确放弃，不支持的工具硬拒绝。旧 Provider 的模块、聊天、私有记忆、continuation 和 portable/WASM 消费者仍保留明确旧 profile；不能同时为同一 Agent 执行。显式绑定任务后旧 unfenced prefix/行动由既有 Runtime 围栏拒绝。新 profile 不宣称全部内置能力已迁移；完整消费者迁移、真实模型/首局、性能和部署验收仍由 [#4726](https://github.com/eng-cc/oasis7/issues/4726) 承接。
+新 profile 支持观察、工业/能力查询、报价、移动、转运、内置建厂/排产、有界等待世界 tick 与明确放弃，不支持的工具硬拒绝。旧 Provider 的模块、聊天、私有记忆、continuation 和 portable/WASM 消费者仍保留明确旧 profile；不能同时为同一 Agent 执行。显式绑定任务后旧 unfenced prefix/行动由既有 Runtime 围栏拒绝。新 profile 不宣称全部内置能力已迁移；完整消费者迁移、真实模型/首局、性能和部署验收仍由 [#4726](https://github.com/nil-studio/oasis7/issues/4726) 承接。
 
 <a id="当前实施候选原生物流执行"></a>
 
@@ -96,7 +96,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 `capabilities` 分开描述客户端支持的原生提案、实际模块命令 catalog 和当前 Agent 的 native action/object electricity grants。World Service 授权 Agent 投影返回该 Agent 的委托预算读模型；generic projection 和其他 Agent 的 grants 不进入该字段。revoked、expired、not_yet_valid、exhausted 与 current 是读取时状态，不代替 Runtime 的最终 admission。无 native grant 不表示已获权，signer delegation 也不替代业务预算授权。
 
-`industry` 复用已经授权的公共物料账本、线路、工厂和 transit 投影，每个集合最多显示 128 项，并报告总量与截断、真实读取版本和 tick。它不提供签名转运报价，不能把读取库存等同于预留容量或物料。canonical cognition 可能只创建在途转运；实际成功必须按原行动回执与后续目标账本到账核对。[历史实施与验收记录](https://github.com/eng-cc/oasis7/pull/4634#issuecomment-6162407791) 与[物流证据](../../testing/evidence/native-task-logistics-2026-10-12/README.md)分别承载交付过程和实际试玩候选。配对、完整 Game HTTP 写路由、完整首局及客户端自动 stale-context abort 刷新缺口继续保留；部署暂停。
+`industry` 复用已经授权的公共物料账本、线路、工厂和 transit 投影，每个集合最多显示 128 项，并报告总量与截断、真实读取版本和 tick。它不提供签名转运报价，不能把读取库存等同于预留容量或物料。canonical cognition 可能只创建在途转运；实际成功必须按原行动回执与后续目标账本到账核对。[历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4634#issuecomment-6162407791) 与[物流证据](../../testing/evidence/native-task-logistics-2026-10-12/README.md)分别承载交付过程和实际试玩候选。配对、完整 Game HTTP 写路由、完整首局及客户端自动 stale-context abort 刷新缺口继续保留；部署暂停。
 
 <a id="当前实施候选原生权威配方报价与排产"></a>
 ### 已实施切片：原生权威配方报价与排产
@@ -105,7 +105,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 签名 POST `/v1/world/private-task/recipe-quote` 同时绑定原 Context 读取证明、当前 fence、主体与预期 base。服务在当前 canonical pin 的私有 clone 上复用实际授权和生产准入，返回规范 action、电费扣除预览、有效输入/输出账本、材料、耗时或拒绝原因；交付前再验当前 pin 与授权。报价不步进世界、不预留库存、不扣预算，电费账本预览不表示电池续航变化。
 
-首次 `schedule` 使用已验证报价的 action 和同 pin 公共 context 保存签名原行动，再提交 cognition。已有 Action cache 时先核对工厂/配方/批次并查询原请求，Unknown 不重新报价或替换请求。`industry` 增加有界 pending recipe jobs 观察；`RecipeStarted` 仅证明排产，真实首产物须核对关联的 `RecipeCompleted` 和输出账本变化。[历史实施与验收记录](https://github.com/eng-cc/oasis7/pull/4650#issuecomment-6162408442)；[首轮证据](../../testing/evidence/native-task-production-2026-10-13/README.md)与[有界复测](../../testing/evidence/native-task-production-2026-10-13/bounded-retry/README.md)保留各自候选、预算失败和原结果。这不证明完整 starter chain、稳定生产、交付、两 Runtime parity 或部署；部署暂停。
+首次 `schedule` 使用已验证报价的 action 和同 pin 公共 context 保存签名原行动，再提交 cognition。已有 Action cache 时先核对工厂/配方/批次并查询原请求，Unknown 不重新报价或替换请求。`industry` 增加有界 pending recipe jobs 观察；`RecipeStarted` 仅证明排产，真实首产物须核对关联的 `RecipeCompleted` 和输出账本变化。[历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4650#issuecomment-6162408442)；[首轮证据](../../testing/evidence/native-task-production-2026-10-13/README.md)与[有界复测](../../testing/evidence/native-task-production-2026-10-13/bounded-retry/README.md)保留各自候选、预算失败和原结果。这不证明完整 starter chain、稳定生产、交付、两 Runtime parity 或部署；部署暂停。
 
 <a id="当前实施候选建厂到首批生产"></a>
 ### 已实施切片：建厂到首批生产
@@ -114,7 +114,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 签名 POST `/v1/world/private-task/factory-quote` 绑定主体、原 Context 证明、当前 fence 和预期 base，在 canonical pin 的私有 clone 上复用真实建设准入，返回规范 action、材料账本、耗时、site/location revision、电力义务及拒绝原因；交付前再核对 pin 与授权。报价不预留材料或扣预算。对已验证当前 executor/Context 的对象选择缺少匹配授权，可返回绑定原请求和当前切点的签名只读拒绝；它不授予 action、不终结 Context，也不能由通用403推断。分类、同 batch 工具截断与有界重新决策消费[共享客户端失败合同](agent-game-client-boundary.design.md#des-agc-004)，未知内部错误和真实撤权仍停止。首次提交先保存原签名；已有缓存先核对完整业务选择并恢复原结果，Unknown 不替换请求。
 
-`industry` 增加有界 pending build、建设场地、Agent 位置和建设电力授权观察。新增投影只交付该 Agent 的建设和位置范围，场地不泄露其他主体 owner/allowlist。既有公共 anchor 与工厂电力观察边界沿用原合同。建设开始须关联唯一完成事件，再核对投料到账和真实首产物；[历史实施与验收记录](https://github.com/eng-cc/oasis7/pull/4662#issuecomment-6162409087)；[首轮证据](../../testing/evidence/native-task-starter-chain-2026-10-13/README.md)与[最后有界复测](../../testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/README.md)分别保存 inconclusive 和 targeted 结果，不以合入源冒充实际试玩源。身份注册、配对/token、多工厂完整 starter chain、稳定生产与两 Runtime 完整首局仍未由该切片证明；部署暂停。
+`industry` 增加有界 pending build、建设场地、Agent 位置和建设电力授权观察。新增投影只交付该 Agent 的建设和位置范围，场地不泄露其他主体 owner/allowlist。既有公共 anchor 与工厂电力观察边界沿用原合同。建设开始须关联唯一完成事件，再核对投料到账和真实首产物；[历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4662#issuecomment-6162409087)；[首轮证据](../../testing/evidence/native-task-starter-chain-2026-10-13/README.md)与[最后有界复测](../../testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/README.md)分别保存 inconclusive 和 targeted 结果，不以合入源冒充实际试玩源。身份注册、配对/token、多工厂完整 starter chain、稳定生产与两 Runtime 完整首局仍未由该切片证明；部署暂停。
 
 ## 1. 问题、目标与非目标
 
@@ -177,7 +177,7 @@ Agent owner 负责协议与能力投影；Runtime owner 负责最终裁决、授
                               当前世界权威 Runtime + 持久 journal/checkpoint
 ```
 
-箭头表示调用，不表示上游获得世界写权。`GameApiIngress` 是拟新增的路由组件，首期挂载于现有 `oasis7_viewer_live` 网络服务，并可在不启用 GUI/内置模型/旧 Provider 的情况下运行。渲染页面断开不销毁服务。它不内嵌 node 或共识；服务边界继续沿用当前 chain submit/status 与可信 Runtime adapter，必要的协议扩展须进入 Runtime 端。
+箭头表示调用，不表示上游获得世界写权。`GameApiIngress` 是拟新增的路由组件，首期挂载于现有 `oasis7_local_server --profile=viewer` 网络服务，并可在不启用 GUI/内置模型/旧 Provider 的情况下运行。渲染页面断开不销毁服务。它不内嵌 node 或共识；服务边界继续沿用当前 chain submit/status 与可信 Runtime adapter，必要的协议扩展须进入 Runtime 端。
 
 `oasis7_agent_api` 拥有新 machine-facing DTO 与 schema；`oasis7_client_api` 消费公共标识/投影，禁止反向循环依赖。HTTP router、credential verifier、schema validation、限流和 serialization 位于 native host；World::step 不等待 HTTP 或模型。协作服务共用同一进程及 RuntimePort，不要求 Kafka、Redis 或另一套控制数据库。
 
@@ -245,9 +245,11 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 | `step` / `play` / `pause` | Live 调度控制沿 [live 状态观察](../viewer/viewer-control-plane-split-live-playback.design.md#live-control-state-design)；Step 只由相同 `request_id` 的 `ControlCompletionAck` 收口 | 断连后读取实际调度状态；没有该原协议的可恢复控制结果时保留未知，不能重发 Step 猜结果。控制效果与 Agent/生产结果分别判定 | Step 已匹配 ID；Play/Pause 仅收集响应至超时/EOF，收集结束不表示控制完成。live、playback/debug 与 operator 权限不因 CLI 可发送而合并 |
 | canonical `chat` / `chat-retry` | [专用消费者](../../../crates/oasis7_client_cli/src/bin/oasis7_pure_api_client/canonical_chat.rs)保留原签名、endpoint/world/fence，核 Agent/player/intent tick/sequence/nonce；只有原协议要求的 intent ID 与 accepted event sequence 齐备才收口 | [原件存储](../../../crates/oasis7_client_cli/src/bin/oasis7_pure_api_client/canonical_chat_pending.rs)在发送前持久化，按 canonical chat 原合同精确重送；确认结果后，输出与可选快照仍失败时保留原件及诊断 | 该专用重试不适用于 legacy chat 或其他命令；accepted/blocked intent receipt 不证明后续业务完成 |
 | `gameplay-action` | 原 `GameplayActionRequest` 的 player、actor、action、target、签名 nonce 固定；提交 disposition 与领域结果分别读；[原请求查询](../viewer/viewer-control-plane-split-live-playback.design.md#gameplay-original-result-lookup)沿同一原 payload/correlation | 仅在协商 `gameplay_result_lookup_v1`、当前 socket 读取身份及 authority 成立时发送 `LookupGameplayAction`；查询零业务 submit。unknown/history_unavailable/unavailable/失权保留原件，不换 nonce、不用新报价或当前快照代判未发生 | 服务端 [lookup](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/gameplay_result_lookup.rs)已存在；旧 CLI 尚未协商/包装或持久恢复它，terminal matcher 只按响应类型。CLI 的 actor 当前固定为空，因此不能宣称已支持必须带 actor 的 `claim_agent` / `release_agent_claim` |
-| `prompt-preview/apply/rollback` | 沿 [Prompt request identity](../viewer/viewer-control-plane-split-live-playback.prd.md#prompt-control-request-identity)与 [application scope](../viewer/viewer-control-plane-split-live-playback.prd.md#prompt-control-application-scope)核请求、nonce、authority/session/binding epoch、版本及原操作；preview 与 applied 分开 | enhanced 结果须已协商 `prompt_control_result_v1` 并满足原合同；同 instance 的 same-key retry 只沿原有界 ledger 返回原结果。缓存丢失、instance/epoch 变化或无法关联时只读当前允许状态并说明原结果未知，不新造跨实例 durable replay；新意图须由当前有权主体明确决定 | 旧 CLI 未协商增强能力，构造器未提供其完整可选身份字段，matcher 仅按响应类型；legacy 结果不冒充增强合同或跨入口同步 |
+| `prompt-preview/apply/rollback` | 沿 [Prompt request identity](../viewer/viewer-control-plane-split-live-playback.prd.md#prompt-control-request-identity)与 [application scope](../viewer/viewer-control-plane-split-live-playback.prd.md#prompt-control-application-scope)核请求、nonce、authority/session/binding epoch、版本及原操作；preview 与 applied 分开 | enhanced 结果须已协商 `prompt_control_result_v1` 并满足原合同；同 instance 的 same-key retry 只沿原有界 ledger 返回原结果。缓存丢失、instance/epoch 变化或无法关联时只读当前允许状态并说明原结果未知，不新造跨实例 durable replay；新意图须由当前有权主体明确决定 | CLI 的 preview、apply、rollback 均使用当前 authority 的注册回执文件与显式请求 ID、预期版本。preview 只接受身份匹配、零变更且无应用、持久化或同步作用域的预览回执。未协商时 CLI 拒绝发送，外部调用方仍遵循原只读预览合同。未建立跨进程原件存储或跨实例结果恢复 |
 | `agency-control` | 沿 [typed 协议](../../../crates/oasis7_proto/src/agency_control.rs)保留 request ID、player/Agent/world/reorg、原签名和各 command 的 correction/grant/revision/control/intent 身份；install/revoke 用 [delegation 结果与 profile](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#owner-delegation-result-replay-contract)，其余沿原 Inspect、[纠正](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-007)及[在途控制](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-012) | 返回须归属原 request；Inspect、纠正、delegation 和在途 override/interrupt 分别按既有当前授权与原命令幂等语义核对。未知不编辑原 JSON 或提升权限，原协议不提供回查时保持受阻 | CLI 原样发送 tagged JSON 并核 response frame，未自行管理持久原件或核 echoed request ID；底层既有幂等不因此消失，local/signed-runtime/chain-linked 的可用 command 差异继续保留 |
 | `register-session` / `reconnect-sync` / `rotate-session` / `revoke-session` | 沿 [Recovery 路由及会话主责](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/recovery.rs)核原 command、player/key/Agent、授权及返回的实际会话状态；不只凭 Recovery ACK 的类型完成原请求 | 注册/轮换/撤销是各自受权变更；ReconnectSync 是同步读取，不能因声明 player ID 获得原结果读权。使用各原协议允许的核对路径；不可确认时保留原请求和身份阻塞，不自动再注册、轮换或 force-rebind | 当前 CLI 使用通用 Recovery matcher，没有覆盖所有嵌套 Recovery 命令；signed registration 建立读取身份与 asserted reconnect 清除该身份的边界仍按原结果查询合同 |
+
+CLI 操作时，先用同一个 `--addr` 和签名密钥执行 `register-session --player-id <id> --requested-agent-id <id> --private-key-hex <hex> > session.json`。在 `prompt-apply` 或 `prompt-rollback` 中直接传入 `--session-receipt-file session.json --request-id <id> --expected-version <n>`。Hosted 注册使用 `--registration-grant-file`，每种写入使用对应操作的发行方原始 JSON `--strong-auth-grant-file`。旧 CLI 捕获的注册文件不含 authority epoch，需要重新获取当前回执。同 authority 内重试使用相同请求 ID 和参数；收到失权、authority 变化或无法关联回执时，先核实当前获准读取的状态。
 
 协议中的只读观察、已有 Quote/Preflight、玩家行动、Live/Playback 控制及 operator/governance 恢复按 [全入口预检适用性](../viewer/viewer-control-plane-split-live-playback.design.md#preflight-family-applicability)分类。已有预检才消费其实际条件和来源；预览不预留世界资源，Prompt/SafeAlternative 自身合法控制记录仍沿原合同。`ReevaluateRollbackReadiness` 等运维恢复不能成为玩家缺能力时的后备动作。此映射不要求为每个协议变体新增 CLI flag，也不要求所有行动增加 preflight。
 

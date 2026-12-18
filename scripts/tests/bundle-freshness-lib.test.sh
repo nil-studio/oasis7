@@ -16,10 +16,17 @@ mkdir -p \
   "$tmp_repo/bundle/web-launcher" \
   "$tmp_repo/crates/oasis7_proto/src" \
   "$tmp_repo/crates/oasis7_chain_runtime/src" \
+  "$tmp_repo/crates/oasis7_transitive_dep/src" \
   "$tmp_repo/crates/oasis7_viewer" \
   "$tmp_repo/scripts"
 
-printf '[workspace]\nmembers = []\n' > "$tmp_repo/Cargo.toml"
+cat > "$tmp_repo/Cargo.toml" <<'EOF'
+[workspace]
+members = ["crates/oasis7_chain_runtime", "crates/oasis7_transitive_dep"]
+
+[workspace.dependencies]
+oasis7_transitive_dep = { path = "crates/oasis7_transitive_dep" }
+EOF
 printf '# lock\n' > "$tmp_repo/Cargo.lock"
 mkdir -p "$tmp_repo/bundle/web/browser-game-client" "$tmp_repo/crates/oasis7_browser_game_client/src"
 printf 'export const protocol = true;\n' > "$tmp_repo/bundle/web/browser-game-client/oasis7_browser_game_client.js"
@@ -35,11 +42,28 @@ printf 'console.log("bundle viewer");\n' > "$tmp_repo/bundle/web/viewer.js"
 printf '<!doctype html><script type="module" src="./app.js"></script>\n' > "$tmp_repo/bundle/web-launcher/index.html"
 printf 'console.log("launcher app");\n' > "$tmp_repo/bundle/web-launcher/app.js"
 
-printf '[package]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\n' > "$tmp_repo/crates/oasis7_chain_runtime/Cargo.toml"
+cat > "$tmp_repo/crates/oasis7_chain_runtime/Cargo.toml" <<'EOF'
+[package]
+name = "oasis7_chain_runtime"
+version = "0.1.0"
+
+[dependencies]
+oasis7_transitive_dep.workspace = true
+EOF
 printf 'fn main() {}\n' > "$tmp_repo/crates/oasis7_chain_runtime/src/main.rs"
+cat > "$tmp_repo/crates/oasis7_transitive_dep/Cargo.toml" <<'EOF'
+[package]
+name = "oasis7_transitive_dep"
+version = "0.1.0"
+EOF
+printf 'pub fn helper() {}\n' > "$tmp_repo/crates/oasis7_transitive_dep/src/lib.rs"
+printf 'fn main() {}\n' > "$tmp_repo/crates/oasis7_transitive_dep/build.rs"
 
 required_scope_entries=(
   "crates/oasis7_chain_runtime/Cargo.toml"
+  "crates/oasis7_transitive_dep/Cargo.toml"
+  "crates/oasis7_transitive_dep/src"
+  "crates/oasis7_transitive_dep/build.rs"
   "crates/oasis7_viewer/viewer.html"
   "crates/oasis7_viewer/viewer_first_agent_claim_evidence.html"
   "scripts/copy-viewer-web-dist.sh"
@@ -55,17 +79,40 @@ for entry in "${required_scope_entries[@]}"; do
 done
 
 for retired_root_alias in \
+  "crates/oasis7/Cargo.toml" \
   "crates/oasis7_viewer/viewer.js" \
   "crates/oasis7_viewer/software_safe.html" \
   "crates/oasis7_viewer/software_safe.js" \
   "crates/oasis7_viewer/software_safe_first_agent_claim_evidence.html"; do
   if grep -Fxq "$retired_root_alias" <<<"$source_scope"; then
-    echo "generated compatibility alias must not be a source input: $retired_root_alias" >&2
+    echo "retired or generated compatibility alias must not be a source input: $retired_root_alias" >&2
     exit 1
   fi
 done
 
-for entry in "${required_scope_entries[@]}" "crates/oasis7_chain_runtime/src/main.rs"; do
+# Verify live repository workspace closure covers split runtime/storage crates such as oasis7_runtime_host and oasis7_local_wal.
+live_repo_scope="$(bundle_source_metadata_json "$ROOT_DIR" | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)["sourceScope"]))')"
+for live_required in \
+  "crates/oasis7_runtime_host/Cargo.toml" \
+  "crates/oasis7_runtime_host/src" \
+  "crates/oasis7_agent_harness/src" \
+  "crates/oasis7_local_wal/src"; do
+  if ! grep -Fxq "$live_required" <<<"$live_repo_scope"; then
+    echo "expected live repository bundle scope to include split transitive crate entry $live_required" >&2
+    exit 1
+  fi
+done
+
+for entry in \
+  "crates/oasis7_chain_runtime/Cargo.toml" \
+  "crates/oasis7_transitive_dep/Cargo.toml" \
+  "crates/oasis7_transitive_dep/src/lib.rs" \
+  "crates/oasis7_transitive_dep/build.rs" \
+  "crates/oasis7_viewer/viewer.html" \
+  "crates/oasis7_viewer/viewer_first_agent_claim_evidence.html" \
+  "scripts/copy-viewer-web-dist.sh" \
+  "scripts/viewer-web-dist-contract.sh" \
+  "crates/oasis7_chain_runtime/src/main.rs"; do
   rm -f "$(bundle_manifest_path "$tmp_repo/bundle")"
   bundle_write_manifest "$tmp_repo" "$tmp_repo/bundle"
 

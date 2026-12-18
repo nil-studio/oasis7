@@ -45,7 +45,6 @@ fn provider_wait_fault() -> ProviderWaitFault {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn compensate_provider_wait_admission(
     sidecar: &mut RuntimeLlmSidecar,
     world: &mut RuntimeWorld,
@@ -391,7 +390,6 @@ fn compensate_provider_wait_admission(
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn provider_wait_continuation_identity_matches(
     continuation: &crate::runtime::AgentContinuation,
     agent_id: &str,
@@ -409,7 +407,6 @@ fn provider_wait_continuation_identity_matches(
         && continuation.continuation_proposal_id == proposal_id
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn retry_pending_provider_wait_compensation(
     sidecar: &mut RuntimeLlmSidecar,
     world: &mut RuntimeWorld,
@@ -469,7 +466,6 @@ fn retry_pending_provider_wait_compensation(
 /// The local Viewer timer is deliberately not a fallback: a wait is a durable
 /// continuation only after both authorities accept the exact current
 /// observation/goal/policy/precondition snapshot.
-#[cfg(not(target_arch = "wasm32"))]
 pub(in crate::viewer::runtime_live::control_plane::llm_sidecar) fn admit_provider_wait_continuation(
     sidecar: &mut RuntimeLlmSidecar,
     world: &mut RuntimeWorld,
@@ -725,7 +721,6 @@ pub(in crate::viewer::runtime_live::control_plane::llm_sidecar) fn admit_provide
     Ok(())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl RuntimeLlmSidecar {
     /// Canonical rejection/settlement has already happened. Roll back only the
     /// local disposition indices if their checkpoint cannot be published.
@@ -767,7 +762,6 @@ impl RuntimeLlmSidecar {
         Ok(())
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::viewer::runtime_live) fn provider_wait_recovery_agent(&self) -> Option<String> {
         self.provider_continuation_recovery_pending
             .keys()
@@ -775,7 +769,6 @@ impl RuntimeLlmSidecar {
             .cloned()
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::viewer::runtime_live) fn provider_wait_recovery_requires_attention(
         &self,
     ) -> Option<String> {
@@ -791,7 +784,6 @@ impl RuntimeLlmSidecar {
         (!compatible_sibling_exists).then_some(agent_id)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::viewer::runtime_live) fn has_provider_wait_recovery(
         &self,
         agent_id: &str,
@@ -800,7 +792,6 @@ impl RuntimeLlmSidecar {
             .contains_key(agent_id)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::viewer::runtime_live) fn retry_provider_wait_compensation(
         &mut self,
         world: &mut RuntimeWorld,
@@ -834,7 +825,7 @@ impl RuntimeLlmSidecar {
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

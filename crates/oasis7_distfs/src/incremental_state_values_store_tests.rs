@@ -9,7 +9,16 @@ use oasis7_formal_protocol::{
 
 #[test]
 fn real_six_namespace_values_reopen_and_verify_with_only_recovery_headroom() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    exercise_real_six_namespace_values_reopen_and_verify(&[PageCompression::Raw]);
+}
+
+#[test]
+fn real_six_namespace_values_reopen_and_verify_with_only_recovery_headroom_zstd() {
+    exercise_real_six_namespace_values_reopen_and_verify(&[PageCompression::Zstd]);
+}
+
+fn exercise_real_six_namespace_values_reopen_and_verify(compressions: &[PageCompression]) {
+    for &compression in compressions {
         let dir = Fixture::new();
         let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
         let s = {

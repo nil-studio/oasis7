@@ -139,6 +139,14 @@ impl WorldKernel {
                     });
                 }
             }
+            self.check_recipe_deposit_and_fuel_headroom(
+                owner,
+                factory.location_id.as_str(),
+                plan.deposit_material_input,
+                batches,
+                plan.finished_product_id,
+                finished_product_units,
+            )?;
         }
 
         let electricity_after = available_electricity.saturating_sub(electricity_cost);

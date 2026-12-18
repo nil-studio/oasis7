@@ -119,9 +119,9 @@ P0 memory writes allow only `turn_private | session_private`; the reserved
 authority.
 
 ## 3. 关键接口 / 入口
-- `AgentBehavior`：`crates/oasis7/src/simulator/agent.rs`
-- `AgentDecisionTrace`：`crates/oasis7/src/simulator/agent.rs`
-- `AgentMemory`：`crates/oasis7/src/simulator/memory.rs`
+- `AgentBehavior`：`crates/oasis7_runtime_host/src/agent.rs`
+- `AgentDecisionTrace`：`crates/oasis7_runtime_host/src/agent.rs`
+- `AgentMemory`：`crates/oasis7_agent_harness/src/memory.rs`
 - viewer 诊断协议：`crates/oasis7_proto/src/viewer.rs`
 - runtime-live bridge 消费 `AgentDecisionTrace`；本专题拥有 request/response/feedback/trace/memory 语义，Viewer delivery 与 runtime event/snapshot mapping 分别由 `doc/world-simulator/viewer/viewer-control-plane-split-live-playback.prd.md` 与 `doc/world-simulator/prd.md` 承载。
 - launcher operator HTTP-JSON 机器接口专题：`doc/world-simulator/launcher/game-client-launcher-control-plane-and-machine-interface.prd.md`；该接口不等同于 `DecisionProvider` 或世界内 autonomous Agent。
@@ -257,7 +257,7 @@ retry/reconnect/restore/replay neither double-charge nor create replay credit.
 
 对应 [builtin 默认 prompt PRD](decision-provider-contract.prd.md#builtin-default-system-prompt)。本次保留现有策略，修正 PRD 把短样例误写成 fallback 的说法。
 
-默认值的单一真源为 `crates/oasis7_agent_harness/src/llm_defaults.rs` 中的 `DEFAULT_LLM_SYSTEM_PROMPT`，模型标识还会从 `oasis7_agent_api::DEFAULT_LLM_MODEL` 复用；`crates/oasis7/src/simulator/llm_agent.rs` 只消费上述配置，不再维护重复默认值。默认 prompt 仍须与 PRD 独立文本一致。`LlmAgentConfig::from_env_with` 处理空值 fallback，TOML 读取沿原有效配置优先级，`effective_system_prompt` 再应用 runtime override，`PromptAssembler` 消费最终 `base_system_prompt`。
+默认值的单一真源为 `crates/oasis7_agent_harness/src/llm_defaults.rs` 中的 `DEFAULT_LLM_SYSTEM_PROMPT`，模型标识还会从 `oasis7_agent_api::DEFAULT_LLM_MODEL` 复用；`crates/oasis7_runtime_host/src/agent_execution/llm_agent.rs` 只消费上述配置，不再维护重复默认值。默认 prompt 仍须与 PRD 独立文本一致。`LlmAgentConfig::from_env_with` 处理空值 fallback，TOML 读取沿原有效配置优先级，`effective_system_prompt` 再应用 runtime override，`PromptAssembler` 消费最终 `base_system_prompt`。
 
 检查默认值时分别捕获 env-only、合法 TOML 省略/空白字段且无其他有效配置来源的实际请求；检查覆盖时提供不同的 TOML/env/runtime 文本，并验证当前优先级及清除 runtime override 后回到解析配置。不能只测常量相等而绕开 assembler，也不能用 config.example 中显式短句证明默认值。复用离线 capture fixture 即可，不需要模型凭据或付费请求。这个文档决定不修改 prompt profile、ProviderBacked 配置或 local bridge 的独立 prompt，也不代签输入完整性和最终预算验收。
 
@@ -286,13 +286,13 @@ provider response validator 或诊断 trace 均只能保持 `partial`。
 
 本节由 `agent_engineer` 维护，`runtime_engineer` 审读治理规则消费边界，`qa_engineer` 负责确定性验证。适用范围是 builtin `LlmAgentBehavior` 的 PromptAssembler、行为循环与 Responses adapter；独立 `ProviderBacked` 路径不由本节推定受影响。以下新增规则是待实现、待验证的 target 合同；文档收敛不表示缺陷已修复或实际 QA 已通过。
 
-审读基线为 `eng-cc/oasis7@e01e29064517f4bf375767a19a09802335828249`，日期为 2026-10-12。固定基线只用于解释差距；实际 profile、工具集和源码改变后应重新验证，不能把下表数值提升为永久默认值或模型真实 token 数。
+审读基线为 `nil-studio/oasis7@e01e29064517f4bf375767a19a09802335828249`，日期为 2026-10-12。固定基线只用于解释差距；实际 profile、工具集和源码改变后应重新验证，不能把下表数值提升为永久默认值或模型真实 token 数。
 
 | 对象 | 固定基线事实与证据 | 目标与差距 |
 | --- | --- | --- |
-| 必要输入与有效预算 | [profile](https://github.com/eng-cc/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent.rs#L149-L161) 的 Balanced、Compact 有效文本预算分别为 `4608-896-480=3232`、`4096-768-352=2976`；按同基线估算器，required Tool Protocol 与 OutputSchema 合计 `3464`，尚未计入 Policy、Goals 和 Context。[现有裁剪](https://github.com/eng-cc/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent/prompt_assembly.rs#L412-L448) 会删除 History/Conversation 后继续处理 required Context。 | 以实际配置容纳必要输入；最小输入仍不可容纳则停止，不发出缺少当前反馈的下一次请求。 |
-| 最终发送内容 | [行为循环](https://github.com/eng-cc/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent/behavior_loop.rs#L213-L282) 在 assembler 后追加 Dialogue Constraints、guard 和 repair 文本；[Responses builder](https://github.com/eng-cc/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent/openai_payload.rs#L695-L718) 再加入 tools。 | 预算校验覆盖最终模型可见输入，中间 section 统计不能作为发送许可。 |
-| 治理参数说明 | [builtin 文字模板](https://github.com/eng-cc/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent/prompt_assembly.rs#L266) 与 [tool schema](https://github.com/eng-cc/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent/openai_payload.rs#L145-L154) 的范围不同；[玩法数值 authority](../../game/gameplay/gameplay-war-politics-mvp-baseline.design.md#des-war-politics-002) 已定义合法范围。 | 修复说明消费关系，不重新决定治理合法域。 |
+| 必要输入与有效预算 | [profile](https://github.com/nil-studio/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent.rs#L149-L161) 的 Balanced、Compact 有效文本预算分别为 `4608-896-480=3232`、`4096-768-352=2976`；按同基线估算器，required Tool Protocol 与 OutputSchema 合计 `3464`，尚未计入 Policy、Goals 和 Context。[现有裁剪](https://github.com/nil-studio/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent/prompt_assembly.rs#L412-L448) 会删除 History/Conversation 后继续处理 required Context。 | 以实际配置容纳必要输入；最小输入仍不可容纳则停止，不发出缺少当前反馈的下一次请求。 |
+| 最终发送内容 | [行为循环](https://github.com/nil-studio/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent/behavior_loop.rs#L213-L282) 在 assembler 后追加 Dialogue Constraints、guard 和 repair 文本；[Responses builder](https://github.com/nil-studio/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent/openai_payload.rs#L695-L718) 再加入 tools。 | 预算校验覆盖最终模型可见输入，中间 section 统计不能作为发送许可。 |
+| 治理参数说明 | [builtin 文字模板](https://github.com/nil-studio/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent/prompt_assembly.rs#L266) 与 [tool schema](https://github.com/nil-studio/oasis7/blob/e01e29064517f4bf375767a19a09802335828249/crates/oasis7/src/simulator/llm_agent/openai_payload.rs#L145-L154) 的范围不同；[玩法数值 authority](../../game/gameplay/gameplay-war-politics-mvp-baseline.design.md#des-war-politics-002) 已定义合法范围。 | 修复说明消费关系，不重新决定治理合法域。 |
 
 <a id="des-builtin-input-integrity"></a>
 

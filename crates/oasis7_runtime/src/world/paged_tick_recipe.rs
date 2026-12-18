@@ -44,15 +44,22 @@ impl RecipeStartRejection<'_> {
     }
 }
 
+#[path = "paged_tick_essential.rs"]
+pub(super) mod essential;
 #[path = "paged_tick_recipe_native.rs"]
 mod native;
 
 struct Replay<'rows, 'base, 'work, 'ctx, C> {
+    preview: Option<(&'rows str, i64)>,
+    location: Option<&'rows oasis7_world_state::state::AgentLocationAuthorityV1>,
+    supply: Option<&'rows oasis7_world_state::world_rules::EmergencySupplyStateV1>,
     policy: &'rows crate::GameplayPolicyState,
     factories: &'rows FactoryRows<'base>,
     agents: &'rows AgentRows<'base>,
+    organization: &'rows super::organization::OrganizationRows<'base>,
     materials: &'rows MaterialRows<'base>,
     transit: &'rows TransitRows<'base>,
+    modules: super::module_read_view::ModuleReadView<'rows>,
     stock: Option<StagedIndustryStock<'rows, 'base>>,
     maximum: usize,
     ctx: &'work mut ControlPageContext<'ctx, C>,
@@ -87,6 +94,9 @@ impl<'rows, C: FnMut() -> bool> RecipePathSource<'rows> for Replay<'rows, '_, '_
 
 impl<'rows, C: FnMut() -> bool> RecipeStartSource<'rows> for Replay<'rows, '_, '_, '_, C> {
     fn pending_job(&mut self, id: ActionId) -> Result<bool> {
+        if self.factories.recipes.terminated(id, self.ctx)? {
+            return Ok(false);
+        }
         if self.factories.recipes.pending(id, self.ctx)?.is_some() {
             return Ok(true);
         }
@@ -96,6 +106,9 @@ impl<'rows, C: FnMut() -> bool> RecipeStartSource<'rows> for Replay<'rows, '_, '
     }
 
     fn settled_job(&mut self, id: ActionId) -> Result<bool> {
+        if self.factories.recipes.terminated(id, self.ctx)? {
+            return Ok(true);
+        }
         let rows = &self.factories.base.state.settled_recipe_job_ids;
         pay_id_lookup(rows.len(), self.ctx)?;
         Ok(rows.contains(&id))
@@ -120,7 +133,11 @@ impl<'rows, C: FnMut() -> bool> RecipeStartSource<'rows> for Replay<'rows, '_, '
             let row = read.factory();
             RecipeStartFactory {
                 builder: &row.builder_agent_id,
-                recipe_slots: row.spec.recipe_slots,
+                recipe_slots: self
+                    .factories
+                    .base
+                    .state
+                    .effective_factory_concurrent_job_slots_for_base(id, row.spec.recipe_slots),
                 active_jobs: read.active_jobs(),
                 input_ledger: &row.input_ledger,
                 output_ledger: &row.output_ledger,
@@ -154,6 +171,7 @@ impl<'rows, C: FnMut() -> bool> RecipeStartSource<'rows> for Replay<'rows, '_, '
 }
 
 struct RecipeWrites {
+    debit: Option<essential::Debit>,
     material: PreparedBuildMaterials,
     actor: PreparedIndustryActor,
     rows: PreparedRecipeRows,
@@ -166,6 +184,9 @@ impl RecipeWrites {
         agents: &mut AgentRows<'_>,
         materials: &mut MaterialRows<'_>,
     ) {
+        if let Some(debit) = self.debit {
+            debit.apply(&mut factories.recipes.power);
+        }
         self.material.apply(materials);
         self.actor.activity.apply(agents);
         self.rows.apply(&mut factories.recipes);
@@ -178,12 +199,20 @@ fn prepare_replay<C: FnMut() -> bool>(
     maximum: usize,
     mut view: Replay<'_, '_, '_, '_, C>,
     guard: PreparedGuard,
+    debit: Option<essential::Debit>,
 ) -> Result<Option<RecipeWrites>> {
     let Some(started) = RecipeStart::from_event(event) else {
         return Ok(None);
     };
     view.factories.qualify(view.ctx)?;
-    let plan = match plan_recipe_start(started, now, &mut view) {
+    let planned = if debit.is_some() {
+        oasis7_world_state::state::industry_transition::recipe_start::plan_restricted_recipe_inputs(
+            started, now, &mut view,
+        )
+    } else {
+        plan_recipe_start(started, now, &mut view)
+    };
+    let plan = match planned {
         Ok(plan) => plan,
         Err(RecipeStartError::Source(error)) => return Err(error),
         Err(RecipeStartError::Capacity) => return Err(invalid()),
@@ -214,15 +243,21 @@ fn prepare_replay<C: FnMut() -> bool>(
         guard,
         IndustryPower {
             payer: plan.payer,
-            after: Some(plan.electricity),
+            after: debit.is_none().then_some(plan.electricity),
             now: plan.started_at,
             event,
         },
         maximum,
         view.ctx,
     )?;
-    let rows = view.factories.recipes.prepare(&plan, maximum, view.ctx)?;
+    let rows = view.factories.recipes.prepare(
+        &plan,
+        debit.as_ref().map(|v| v.binding.as_str()),
+        maximum,
+        view.ctx,
+    )?;
     Ok(Some(RecipeWrites {
+        debit,
         material,
         actor,
         rows,
@@ -267,32 +302,71 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<(OwnedTickDomainEvent, Option<RecipeWrites>)>> {
+        self.prepare_recipe_start_with_origin(envelope, stock, false, maximum, admit)
+    }
+
+    fn prepare_recipe_start_with_origin(
+        &self,
+        envelope: &ActionEnvelope,
+        stock: Option<StagedIndustryStock<'_, '_>>,
+        from_module_resolution: bool,
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<RecipeWrites>)>> {
         let now = self.clock.time();
         self.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
                     ctx.qualify_owned_control_allocations()?;
                     ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
-                    let Some(request) =
-                        crate::world::recipe_schedule_admission::RecipeRequest::from_action(
-                            &envelope.action,
-                        )
-                    else {
-                        return Ok(None);
-                    };
                     self.factories.qualify(ctx)?;
                     let mut read = Replay {
+                        location: match &envelope.action {
+                            crate::Action::ScheduleEssentialRecipe {
+                                requester_agent_id, ..
+                            } => self
+                                .organization
+                                .starter_location(requester_agent_id, ctx)?,
+                            _ => None,
+                        },
+                        supply: self.organization.latest_supply(ctx)?,
+                        preview: None,
                         policy: self.latest_gameplay_policy(ctx)?,
                         factories: &self.factories,
                         agents: &self.agents,
+                        organization: &self.organization,
                         materials: &self.materials,
                         transit: &self.transit,
+                        modules: self.modules.view(),
                         stock,
                         maximum,
                         ctx,
                     };
-                    let event = native::event(envelope, request, now, maximum, &mut read)?;
-                    let writes = prepare_replay(event.value(), now, maximum, read, tx.guard())?;
+                    let (event, debit) = if let Some(request) =
+                        crate::world::recipe_schedule_admission::RecipeRequest::from_action(
+                            &envelope.action,
+                        ) {
+                        (
+                            native::event(
+                                envelope,
+                                request,
+                                now,
+                                from_module_resolution,
+                                maximum,
+                                &mut read,
+                            )?,
+                            None,
+                        )
+                    } else if matches!(
+                        envelope.action,
+                        crate::Action::ScheduleEssentialRecipe { .. }
+                    ) {
+                        essential::prepare(envelope, now, maximum, &mut read)?
+                    } else {
+                        return Ok(None);
+                    };
+                    let writes =
+                        prepare_replay(event.value(), now, maximum, read, tx.guard(), debit)?;
                     Ok(admit(&event, ctx)?.then_some((event, writes)))
                 })
             })
@@ -319,8 +393,17 @@ where
                 .indexed_state_root_fields(self.control)?
                 .agent_resources,
         };
-        let Some((event, writes)) =
-            self.prepare_recipe_start(selected, Some(stock), maximum, |_, _| Ok(true))?
+        let from_module_resolution = matches!(
+            front.original.action,
+            crate::Action::ScheduleRecipeWithModule { .. }
+        ) && settled.is_from_module_resolution();
+        let Some((event, writes)) = self.prepare_recipe_start_with_origin(
+            selected,
+            Some(stock),
+            from_module_resolution,
+            maximum,
+            |_, _| Ok(true),
+        )?
         else {
             return Ok(None);
         };
@@ -352,13 +435,10 @@ where
             let id = self.publish_action_outcome(front, outcome, maximum)?;
             return Ok(Some((PublishedActionResult { id, index }, origin)));
         };
-        let Some(stock) = writes.actor.stock.take() else {
-            return self.contribute(|_| {
-                Err(PagedActionError::Invalid(
-                    "ordinary Recipe start requires its stock predecessor",
-                ))
-            });
-        };
+        let stock = writes.actor.stock.take();
+        if stock.is_some() == writes.debit.is_some() {
+            return self.contribute(|_| Err(invalid()));
+        }
         let control = self.control;
         let agents = &mut self.agents;
         let stage = self

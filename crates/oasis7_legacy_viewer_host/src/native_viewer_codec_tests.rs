@@ -356,7 +356,8 @@ fn independent_client_preserves_original_server_snapshot_event_and_error_frames(
         assert_eq!(serde_json::to_value(&decoded).unwrap(), original);
         assert_eq!(
             oasis7_viewer_codec::is_client_agent_spoke_event(&decoded),
-            is_agent_spoke_event(&frame)
+            matches!(&frame, ViewerResponse::Event { event }
+                if matches!(&event.kind, WorldEventKind::AgentSpoke { .. }))
         );
     }
 }

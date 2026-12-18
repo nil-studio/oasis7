@@ -53,7 +53,7 @@
 ## 4. 单 Runner 4 核有界并发 vs 物理挂钟窗口串行红线
 
 1. **Shell 与 Python 契约工作池（`#6295`、`#6321`、`#6606`）**：
-   - `scripts/ci-tests.sh` 的 `run_parallel_contract_commands` 与 `scripts/ci-python-control-contracts.py` 的 `run_contract_batch` 默认取 `min(4, cpu_count)` 有界并发，按耗时降序优先提交重套件（单文件巨型套件补充按 `case.id()` 排序切分的确定性 `--shard INDEX/TOTAL`，如 `scripts/tests/p2p-public-testnet-full-network-clean-room-adapter.test.py --shard 0/4 .. 3/4`）；
+   - `scripts/ci-tests.sh` 的 `run_parallel_contract_commands` 与 `scripts/ci-tests.sh` 的 `run_contract_batch` 默认取 `min(4, cpu_count)` 有界并发，按耗时降序优先提交重套件（单文件巨型套件补充按 `case.id()` 排序切分的确定性 `--shard INDEX/TOTAL`，如 `scripts/tests/p2p-public-testnet-full-network-clean-room-adapter.test.py --shard 0/4 .. 3/4`）；
    - 每个 worker 使用独立临时目录，按任务序号缓冲并加锁原子刷出 `stdout`/`stderr` 防止并发日志交错，任一任务失败立即停领新任务并精确透传首个非零退出码；
    - **本地检查兼容硬约束**：当 `OASIS7_LOCAL_CHECK=1` 时必须强制回退单流串行（`max_jobs=1`），兼容 `check-local.py` 的逐命令证据采集契约，同时提供 `OASIS7_*_JOBS=1` 串行排障开关。
 2. **前端 Vitest 双池分流与受控浏览器非阻塞并发（`#6697` `viewer-js-required` `10m08s -> 7m29s`）**：
@@ -71,11 +71,11 @@
 ## 5. LPT 装箱权重刷新闭环、双层成本隔离与防回退门禁
 
 1. **批量瘦身或拆分后的 LPT 分片成本表刷新与防回退门禁（`#5804`、`#6401`、`#6919`、`#6712`、`#7057`）**：
-   - 完成一批测试分层或拆分后，必须核对静态装箱权重（`scripts/ci-required-scope.json` 的 `ordinary_harness_costs` 与 `scripts/ci-custody-platform.py` 的 `FILE_SECONDS`；自 `#7057` 起 `ci-custody-platform.py::validate_results()` 仅校验非空有序无交集与全集覆盖，刷新 `FILE_SECONDS` 可单文件单 PR 直接完成）；
+   - 完成一批测试分层或拆分后，必须核对静态装箱权重（`scripts/ci-required-scope.json` 的 `ordinary_harness_costs` 与历史脚本 `scripts/ci-custody-platform.py`（已退役）的 `FILE_SECONDS`；自 `#7057` 起校验端仅验证非空有序无交集与全集覆盖，刷新权重表可单文件单 PR 直接完成）；
    - **`required` vs `required-full` 双层成本严格隔离**：仅在 `test_tier_full` 下生效的 `[[test]]` 目标、`#[cfg(...test_tier_full...)]` 模块/函数或双分支大负载耗时**必须**登记在 `variant: "required-full"` 下（仅在二进制启用 `test_tier_full` 时覆盖生效，常规 `pr-fast` 严格忽略），**严禁把全量态分钟级耗时写入 `variant: "required"`** 挤占 `native-0` 预算（由 `plan-rust-required-scope-targeted-plans.test.py` 静态源码门控 + `300s` `pr-fast` 单项上限与 `ci-formal-process-ordinary-delivery.test.py` 全工作区零饥饿/偏斜比 `<=1.20` 回放门禁双重阻断；运行时通过分片日志 `ordinary_partition_telemetry` 监控 `>=2x` 且 `>=30s` 的成本漂移）；
    - 刷新 `ordinary_harness_costs` 时单独提交 1 文件校准 PR：绑定真实标准 4 核 Hosted GHA `evidence`（跨多 run 合并时以同机未改目标如 `--lib` 归一化消除机器差异），**零修改其他顶层键**（保持 `test_policy_changed=false`，走 `ordinary_scope_config_slice_version` 快速切片）；提交前先跑静态分配回放确认最大分片显著下降（若回放变差或改善 `<2%` 则不提交，`#5374` 实证）。
 2. **第三方引擎已知瞬态故障的受控进程内单次重试（`#6667`）**：
-   - 自有代码竞态或超时（如 `.tmp` 原子写竞态 `#6365`）一律修根因，严禁靠重试掩盖；仅对已由 GDB 定位到第三方引擎精确指令位点的外部瞬态崩溃（如 Cloudflare `workerd` `0x573f313` `SIGSEGV`），可在捕获器（`scripts/ci-custody-workerd-capture.py`）内做进程内单次重试避免 ~11m 整 Job 重跑，须同时满足四条红线：
+   - 自有代码竞态或超时（如 `.tmp` 原子写竞态 `#6365`）一律修根因，严禁靠重试掩盖；仅对已由 GDB 定位到第三方引擎精确指令位点的外部瞬态崩溃（如 Cloudflare `workerd` `0x573f313` `SIGSEGV`），可在历史捕获器 `scripts/ci-custody-workerd-capture.py`（已退役）这类包装层内做进程内单次重试避免 ~11m 整 Job 重跑，须同时满足四条红线：
      1. 精确匹配故障 PC 偏移、信号与进程启动先后时序（如识别 `finally { await mf.dispose(); }` 在崩溃退出后顺序拉起并 `SIGKILL` 收尾的第 2 子进程 `post_fault_dispose_only`，继续拒绝并发双进程或未知崩溃）；
      2. 首败报告自身的 `passed` 与 `validate()` 保持严格 `False` / 拒绝不变；
      3. 完整保留并归档首败原件（`workerd-fault-attempt-1`），最多重试 **1 次**，二次失败立即 fail-closed 判红；
@@ -89,16 +89,16 @@
 # 1. Rust 测试分层/瘦身：双层严格 Clippy + 选测策略核验（确认 test_policy_changed 符合预期）
 ./scripts/cargo-dev.sh clippy -p <crate> --lib --tests --features test_tier_required -- -D warnings
 ./scripts/cargo-dev.sh clippy -p <crate> --lib --tests --features test_tier_full -- -D warnings
-python3 scripts/plan-rust-required-scope.py --profile pr-fast --base-ref origin/main --head-ref HEAD
+python3 tools/oasis7-ci/src/plan_projection.rs --profile pr-fast --base-ref origin/main --head-ref HEAD
 
 # 2. Python 契约提速/并行化：核对 test_inventory 用例数与身份零变化 + 本地串行兼容回归
-python3 scripts/ci-python-control-contracts.py local-governance
+python3 scripts/ci-tests.sh local-governance
 python3 scripts/tests/ci-local-check.test.py
 TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py
 
 # 3. 刷新 ordinary_harness_costs 时校验分片成本表契约
 RUST_TC="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
-TMPDIR=/dev/shm python3 scripts/tests/plan-rust-required-scope.test.py -k harness
+TMPDIR=/dev/shm python3 tools/oasis7-ci/tests/cli_contracts.rs -k harness
 TMPDIR=/dev/shm RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/tests/ci-formal-process.test.py TargetedArtifactPartitions
 
 # 4. 切片边界与快速基线检查
@@ -109,5 +109,5 @@ git diff --check
 
 ### 控制面解耦与物化执行契约（`#7344`）
 
-- 分片与分区规则由 `scripts/ci_engine/shard_scheduler.py` 结合 `scripts/ci-required-scope.json` 的 `package_capabilities` 在 `select` 阶段一次计算并物化写入 `selection.json`（`ordinary_execution_contract` 与 `workspace_support_execution_contract`，`version: 1`）。
+- 分片与分区规则由 `tools/oasis7-ci/src/tier2_partition.rs` 结合 `scripts/ci-required-scope.json` 的 `package_capabilities` 在 `select` 阶段一次计算并物化写入 `selection.json`（`ordinary_execution_contract` 与 `workspace_support_execution_contract`，`version: 1`）。
 - 调整工作区包分片、容器准入、重型库别名或 support host 路由时，仅修改 `package_capabilities` 对应 `<pkg>` 条目并通过 `python3 scripts/check-ci-scope-paths.py`（含 57 包同树对齐、L1 AST 零业务标识、候选执行侧零引擎导入与五类端到端路由探针）校验，禁止在 `ci-test-artifacts.py` 或 `ci-tests.sh` 重新引入硬编码包表或 `plan-rust-required-scope.py` 动态导入。

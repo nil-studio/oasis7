@@ -30,7 +30,6 @@ unicode-normalization = "0.1"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 oasis7_distfs = { version = "0.1.0", path = "../oasis7_distfs" }
 oasis7_game_client = { path = "../oasis7_game_client" }
-oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false }
 oasis7_observability = { path = "../oasis7_observability" }
 oasis7_runtime_host = { path = "../oasis7_runtime_host" }
 libc = "0.2"
@@ -55,7 +54,6 @@ test_tier_full = [
 
 [dev-dependencies]
 oasis7_viewer_codec = { path = "../oasis7_viewer_codec", default-features = false }
-oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false, features = ["test-hooks"] }
 url = "2"
 toml = "1.1.6"
 

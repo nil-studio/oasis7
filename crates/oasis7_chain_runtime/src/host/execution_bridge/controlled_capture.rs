@@ -490,7 +490,7 @@ pub(super) fn object<'a>(package: &'a ClosedRecord, reference: &str) -> Result<&
         .map(|o| o.bytes.as_slice())
         .ok_or_else(|| "capture object unavailable".into())
 }
-fn role_bytes<'a>(
+pub(super) fn role_bytes<'a>(
     package: &'a ClosedRecord,
     role: ArtifactRole,
 ) -> Result<std::borrow::Cow<'a, [u8]>, String> {
