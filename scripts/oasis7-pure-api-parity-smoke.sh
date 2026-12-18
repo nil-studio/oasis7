@@ -31,6 +31,7 @@ Options:
   --step-a <count>            Steps to settle the first factory build (default: 2)
   --step-b <count>            Steps to settle the first recipe run (default: 12)
   --step-c <count>            Extra full-tier follow-up steps after milestone (default: 8)
+  --check-prompt-preview      Verify a trusted-local signed preview leaves the Prompt profile unchanged
   --player-id <id>            Player id for reconnect-sync (default: player-api-smoke)
   -h, --help                  Show this help
 
@@ -77,6 +78,7 @@ step_a=2
 step_b=12
 step_c=8
 player_id="player-api-smoke"
+probe_prompt_preview=0
 stack_args=()
 
 while [[ $# -gt 0 ]]; do
@@ -113,6 +115,10 @@ while [[ $# -gt 0 ]]; do
     --step-c)
       step_c="${2:-}"
       shift 2
+      ;;
+    --check-prompt-preview)
+      probe_prompt_preview=1
+      shift
       ;;
     --player-id)
       player_id="${2:-}"
@@ -330,6 +336,38 @@ except ValueError as error:
     raise SystemExit(1)
 PY
 )
+
+check_prompt_preview() {
+  local version preview_path="$out_dir/prompt-preview.json"
+  # Use only the bound Agent's registered snapshot. A missing version is not v0.
+  version=$(python3 - "$registration_path" "$target_agent_id" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    profile = json.load(source)["latest_snapshot"]["model"]["agent_prompt_profiles"][sys.argv[2]]
+version = profile.get("version")
+if type(version) is not int or not 0 <= version < 2**64:
+    raise SystemExit("missing authorized Prompt version")
+print(version)
+PY
+)
+  "$client_bin" --addr "$probe_live_addr" --timeout-ms "$client_timeout_ms" prompt-preview \
+    --agent-id "$target_agent_id" --player-id "$player_id" --private-key-hex "$private_key_hex" \
+    --public-key-hex "$public_key_hex" --session-receipt-file "$registration_path" \
+    --request-id "preview-$run_id" --expected-version "$version" \
+    --short-term-goal "Preview the first smelter build" --with-snapshot >"$preview_path"
+  python3 - "$registration_path" "$preview_path" "$target_agent_id" <<'PY'
+import json, sys
+def profile(path):
+    with open(path, encoding="utf-8") as source:
+        return json.load(source)["latest_snapshot"]["model"]["agent_prompt_profiles"][sys.argv[3]]
+if profile(sys.argv[1]) != profile(sys.argv[2]):
+    raise SystemExit("Prompt profile changed during read-only preview")
+PY
+}
+
+if [[ "$probe_prompt_preview" == 1 ]]; then
+  check_prompt_preview
+fi
 
 "$client_bin" --addr "$probe_live_addr" --timeout-ms "$client_timeout_ms" gameplay-action \
   --action-id build_factory_smelter_mk1 \
