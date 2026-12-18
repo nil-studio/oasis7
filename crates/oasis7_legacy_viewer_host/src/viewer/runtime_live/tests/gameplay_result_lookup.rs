@@ -107,7 +107,9 @@ fn fixture() -> (
     .unwrap();
     server.last_chain_committed_height = view.version().commit.position;
     let snapshot = server.world.snapshot();
-    server.install_published_recovery_view(view, &snapshot);
+    server
+        .install_published_recovery_view(view, &snapshot)
+        .unwrap();
     let mut session = RuntimeLiveSession::new_with_playing(false);
     session.negotiated_protocol.version = 2;
     session

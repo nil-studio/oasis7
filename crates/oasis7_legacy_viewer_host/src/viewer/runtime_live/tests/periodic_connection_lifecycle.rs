@@ -897,7 +897,9 @@ fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advan
         );
         server.last_chain_committed_height = 3;
         let snapshot = server.world.snapshot();
-        server.install_published_recovery_view(view, &snapshot);
+        server
+            .install_published_recovery_view(view, &snapshot)
+            .unwrap();
         time
     };
     // The shared verified view already advanced through another connection.

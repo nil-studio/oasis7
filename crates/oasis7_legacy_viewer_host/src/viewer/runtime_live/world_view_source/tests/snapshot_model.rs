@@ -230,4 +230,25 @@ fn same_cursor_provider_read_cannot_transfer_publication_to_a_new_reader() {
             .is_none()
     );
     assert!(server.initial_snapshot_recovery(None).unwrap().is_none());
+
+    // The ordinary unchanged path tolerates unplayable worlds. A different
+    // reader must still match every field of the original installation.
+    let mismatched = super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
+        committed_height: server.last_chain_committed_height,
+        world: oasis7_runtime_host::world::new_with_state(crate::runtime::WorldState::default()),
+        verified_view: server.verified_world_view.as_ref().unwrap().clone(),
+        service_events: Vec::new(),
+        intent_results: Vec::new(),
+    };
+    let dispatch = server
+        .apply_chain_linked_runtime_update(mismatched, &mut RuntimeLiveSession::new())
+        .unwrap();
+    assert!(!dispatch.advanced && dispatch.responses.is_empty());
+    assert!(server.published_verified_service_view().is_none());
+    assert!(
+        server
+            .initial_snapshot_recovery(Some(&wire))
+            .unwrap()
+            .is_none()
+    );
 }
