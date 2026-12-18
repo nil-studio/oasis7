@@ -413,6 +413,26 @@ class SignedVerifierTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verifier.verify_web_bytes(Path("client.js"), b"old", b"new", {})
 
+    def test_continue_public_pins_are_exact_and_match_original_identity(self):
+        identity = {"service_public_key": "ab" * 32, "world_id": "world", "genesis_hash": "root"}
+        pins = {"servicePublicKey": "ab" * 32, "world": {"world_id": "world", "genesis_digest": "root"}}
+
+        def verify(value, original=identity):
+            runtime = {"deploymentMode": "hosted_public_join", "viewerWsEndpoint": "wss://public.example/ws",
+                       "orthogonalContinue": value}
+            node = b'<script id="oasis7-viewer-runtime-config" type="application/json">' + json.dumps(runtime).encode() + b'</script>'
+            self.verifier.verify_web_bytes(Path("viewer.html"), b"<head></head>", b"<head>" + node + b"</head>", original)
+
+        verify(pins)
+        for bad in (None, {}, dict(pins, servicePublicKey="bc" * 32),
+                    dict(pins, world=dict(pins["world"], world_id="other")),
+                    dict(pins, world=dict(pins["world"], genesis_digest="other")),
+                    dict(pins, endpoint="http://127.0.0.1:5180")):
+            with self.subTest(pins=bad), self.assertRaisesRegex(ValueError, "Continue trust"):
+                verify(bad)
+        with self.assertRaisesRegex(ValueError, "Continue trust"):
+            verify(pins, {})
+
     def test_signature_client_failure_cannot_be_turned_into_health(self):
         with patch.object(self.verifier.subprocess, "run", side_effect=subprocess.CalledProcessError(1, ["client"])), self.assertRaises(subprocess.CalledProcessError):
             self.verifier.signed_sample(Path("/client"), Path("/device"), {})

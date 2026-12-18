@@ -828,7 +828,7 @@ flowchart TB
 <a id="crates-oasis7-retirement-matrix"></a>
 #### 6.5.3 `crates/oasis7` 兼容伞包退役与测试归位矩阵（已完成，Refs #6152）
 
-配合 [`testing-manual.md`](../../testing-manual.md) 的测试分层、`oasis7-ci check-graph`（`scripts/cargo-dev-architecture.json`） 的依赖隔离门禁与 `scripts/plan-rust-required-scope.py` 的变更影响面收敛，`crates/oasis7` 原有源码与测试已按以下职责矩阵完成向合法 owner crate 的迁移，且 `crates/oasis7` 已于 `#7440`（`#6152 PR 9/10`）从根 `Cargo.toml` `workspace.members`、`Cargo.lock` 与 `scripts/ci-required-scope.json` 正式退役移除；严禁在仓库中重新引入对 `oasis7` 伞包的依赖或向已退役的 `crates/oasis7` 新增业务实现与测试：
+配合 [`testing-manual.md`](../../testing-manual.md) 的测试分层、`oasis7-ci check-graph`（`scripts/cargo-dev-architecture.json`） 的依赖隔离门禁与 `tools/oasis7-ci/src/plan_projection.rs` 的变更影响面收敛，`crates/oasis7` 原有源码与测试已按以下职责矩阵完成向合法 owner crate 的迁移，且 `crates/oasis7` 已于 `#7440`（`#6152 PR 9/10`）从根 `Cargo.toml` `workspace.members`、`Cargo.lock` 与 `scripts/ci-required-scope.json` 正式退役移除；严禁在仓库中重新引入对 `oasis7` 伞包的依赖或向已退役的 `crates/oasis7` 新增业务实现与测试：
 
 | 原职责切片（`crates/oasis7`） | 现行宿主 Crate / Tool | 架构层级 | 现状与验收门禁 |
 | --- | --- | --- | --- |

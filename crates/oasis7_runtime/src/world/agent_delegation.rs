@@ -16,6 +16,8 @@ use std::collections::BTreeMap;
 pub(crate) mod controls;
 #[path = "agent_delegation_projection.rs"]
 mod genesis_projection;
+#[path = "standing_policy_runtime.rs"]
+pub(crate) mod standing_policy_runtime;
 pub use controls::{AgentOwnerControlKindV1, AgentOwnerControlV1};
 pub(super) use genesis_projection::visit as visit_iws_delegation_projection;
 
@@ -37,6 +39,8 @@ pub struct AgentDecisionCausalContextV1 {
     pub override_actor: Option<String>,
     #[serde(default)]
     pub owner_control_refs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +69,8 @@ pub struct AgentCausalReceiptV1 {
     pub hard_boundary: Option<String>,
     #[serde(default)]
     pub owner_control_refs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,10 +94,11 @@ struct Ledger {
     spent: BTreeMap<String, u64>,
     #[serde(default)]
     decisions: BTreeMap<String, AgentDelegationDecisionV1>,
+
     #[serde(default)]
     receipts: BTreeMap<String, AgentCausalReceiptV1>,
     #[serde(default)]
-    controls: BTreeMap<String, controls::OwnerControlRecord>,
+    controls: BTreeMap<String, controls::ControlLedgerEntry>,
 }
 
 fn denied(reason: &str) -> WorldError {
@@ -163,7 +170,10 @@ impl World {
         }
     }
 
-    fn save_delegation_ledger(&mut self, ledger: &Ledger) -> Result<(), WorldError> {
+    pub(in crate::world::agent_delegation) fn save_delegation_ledger(
+        &mut self,
+        ledger: &Ledger,
+    ) -> Result<(), WorldError> {
         if self.cognition.is_null() {
             self.cognition = crate::cognition_recovery::default_cognition_persistence_projection();
         }
@@ -389,6 +399,15 @@ impl World {
         decision: AgentDelegationDecisionV1,
         action: &Action,
     ) -> Result<(), WorldError> {
+        self.bind_agent_delegation_decision_with_mode(decision, action, false)
+    }
+
+    fn bind_agent_delegation_decision_with_mode(
+        &mut self,
+        decision: AgentDelegationDecisionV1,
+        action: &Action,
+        preview_only: bool,
+    ) -> Result<(), WorldError> {
         if decision.decision_request_id.trim().is_empty()
             || action.actor_id() != Some(decision.agent_id.as_str())
             || decision.action_digest
@@ -404,18 +423,13 @@ impl World {
         {
             return Err(denied("trusted_quote_required"));
         }
-        self.validate_delegation_decision(&decision, action)?;
-        let mut ledger = self.delegation_ledger()?;
-        if let Some(old) = ledger.decisions.get(&decision.decision_request_id) {
-            if serde_json::to_value(old)? == serde_json::to_value(&decision)? {
-                return Ok(());
+        if let Err(err) = self.validate_delegation_decision(&decision, action) {
+            if !preview_only {
+                self.escalate_standing_policy_on_delegation_denial(&decision, action)?;
             }
-            return Err(denied("decision_idempotency_conflict"));
+            return Err(err);
         }
-        ledger
-            .decisions
-            .insert(decision.decision_request_id.clone(), decision);
-        self.save_delegation_ledger(&ledger)
+        self.admit_and_record_decision_in_ledger(decision, action, preview_only)
     }
 
     fn validate_delegation_decision(
@@ -740,20 +754,26 @@ impl World {
         action: &Action,
         context: AgentDecisionCausalContextV1,
     ) -> Result<(), WorldError> {
-        let result =
-            self.bind_agent_causal_decision_inner(request_id, agent_id, action, context.clone());
+        let result = self.bind_agent_causal_decision_inner(
+            request_id,
+            agent_id,
+            action,
+            context.clone(),
+            false,
+        );
         if let Err(error) = &result {
             self.persist_agent_delegation_denial(agent_id, &context, error)?;
         }
         result
     }
 
-    fn bind_agent_causal_decision_inner(
+    pub(in crate::world::agent_delegation) fn bind_agent_causal_decision_inner(
         &mut self,
         request_id: &str,
         agent_id: &str,
         action: &Action,
         mut context: AgentDecisionCausalContextV1,
+        preview_only: bool,
     ) -> Result<(), WorldError> {
         let ledger = self.delegation_ledger()?;
         let scoped = action_scope(action);
@@ -774,6 +794,17 @@ impl World {
         let had_scoped_grants = !grants.is_empty();
         grants.retain(|grant| !grant.revoked);
         if had_scoped_grants && grants.is_empty() {
+            let action_digest =
+                cognition_digest_v1("oasis7.cognition.action.v1", &serde_json::to_value(action)?);
+            if !preview_only {
+                self.escalate_standing_policy_on_revoked_grant_if_applicable(
+                    request_id,
+                    agent_id,
+                    action,
+                    &action_digest,
+                    &context,
+                )?;
+            }
             return Err(denied("grant_revoked"));
         }
         if grants.len() > 1 {
@@ -786,6 +817,8 @@ impl World {
         let action_digest =
             cognition_digest_v1("oasis7.cognition.action.v1", &serde_json::to_value(action)?);
         self.apply_current_owner_control(&ledger, grant, &mut context)?;
+        context.policy_id =
+            self.resolve_effective_policy_id_for_action(&ledger, agent_id, action, &context)?;
         let decision = AgentDelegationDecisionV1 {
             decision_request_id: request_id.into(),
             agent_id: agent_id.into(),
@@ -801,7 +834,11 @@ impl World {
             quote_valid_until_tick: self.state.time.saturating_add(1),
             context,
         };
-        self.bind_agent_delegation_decision(decision, action)
+        if preview_only {
+            self.bind_agent_delegation_decision_with_mode(decision, action, true)
+        } else {
+            self.bind_agent_delegation_decision(decision, action)
+        }
     }
 
     /// Quote consumers read the exact validated host binding rather than
@@ -832,6 +869,7 @@ impl World {
                 return Err(denied("decision_action_changed"));
             }
             self.validate_delegation_decision(decision, action)?;
+            self.reserve_and_verify_standing_policy_at_commit(request_id, action)?;
             self.cognition["agent_delegation_active_decision"] = json!(request_id);
         } else if ledger
             .grants
@@ -867,6 +905,7 @@ impl World {
             return Err(denied("decision_action_changed"));
         }
         self.validate_delegation_decision(decision, action)?;
+        self.verify_standing_policy_at_commit(&ledger, decision, action)?;
         Ok(())
     }
 
@@ -934,13 +973,22 @@ impl World {
         let controls: Vec<_> = ledger
             .controls
             .values()
+            .filter_map(controls::ControlLedgerEntry::as_owner_control)
             .filter(|r| r.control.agent_id == agent_id)
             .map(|r| (&r.owner_id, &r.control, &r.disposition))
             .collect();
-        crate::service_admission::request_digest(
-            "native-task-authorization/v1",
-            &(agent_id, grants, controls),
-        )
+        let policies = self.standing_policies_for_authority_root(&ledger, agent_id);
+        if policies.is_empty() {
+            crate::service_admission::request_digest(
+                "native-task-authorization/v1",
+                &(agent_id, grants, controls),
+            )
+        } else {
+            crate::service_admission::request_digest(
+                "native-task-authorization/v1",
+                &(agent_id, grants, controls, policies),
+            )
+        }
         .map_err(|_| denied("native_authority_digest_unavailable"))
     }
 
@@ -976,12 +1024,14 @@ impl World {
 
     pub(super) fn finish_agent_causal_commit(
         &self,
+        post_step_world: &Self,
         next: &mut Value,
         marker: &WorldCommitRecordV1,
         action: &Action,
         events: &[crate::WorldEvent],
     ) -> Result<(), WorldError> {
-        let mut ledger = self.delegation_ledger()?;
+        let mut ledger =
+            self.load_committable_ledger_for_finish(next, &marker.decision_request_id)?;
         let decision = ledger.decisions.get(&marker.decision_request_id).cloned();
         let context = decision
             .as_ref()
@@ -1073,10 +1123,23 @@ impl World {
             .as_ref()
             .and_then(|id| self.state.agent_intent_ledger.get(id));
         for control_id in &context.owner_control_refs {
-            if let Some(control) = ledger.controls.get_mut(control_id) {
+            if let Some(control) = ledger
+                .controls
+                .get_mut(control_id)
+                .and_then(controls::ControlLedgerEntry::as_owner_control_mut)
+            {
                 control.consumed_receipt_id = Some(marker.receipt_id.clone());
             }
         }
+        post_step_world.settle_standing_policy_in_causal_commit(
+            &mut ledger,
+            decision.as_ref(),
+            action,
+            &marker.receipt_id,
+            applied,
+            rejection.as_deref(),
+            events,
+        )?;
         let effect_intent_id = intent.and_then(|i| i.effect_intent_id.clone());
         let receipt = AgentCausalReceiptV1 {
             receipt_id: marker.receipt_id.clone(),
@@ -1118,6 +1181,7 @@ impl World {
             override_actor: context.override_actor,
             hard_boundary,
             owner_control_refs: context.owner_control_refs,
+            policy_id: context.policy_id,
         };
         ledger.receipts.insert(marker.receipt_id.clone(), receipt);
         next["agent_delegation"] = serde_json::to_value(ledger)?;

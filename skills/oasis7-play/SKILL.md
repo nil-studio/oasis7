@@ -78,13 +78,14 @@ Acquire a bounded 16-tick write context only when ready to commit an action:
 ```
 
 - Choose one unique `--operation` ID per decision and retain it across transport errors or restarts.
+- `context --operation <unique-stable-id>` returns `prepare_operation_id` (equal to `<unique-stable-id>`), `decision_request_id`, and `action_correlation_identity`. Always pass that exact `<unique-stable-id>` (`prepare_operation_id`) to `--context <id>` in step 4 and recovery commands — **not** `decision_request_id` or `action_correlation_identity`.
 - Under an OS file lock, `context` automatically reconciles the active slot: verified terminal slots are cleared and empty-expired contexts are retired automatically without manual multi-step `context_expired` choreography.
 - If `status` is `replan_required` (goal revision, task fence or authorization root drifted during reasoning), no write turn was opened: refresh `goal-snapshot` and re-decide.
 - If `status` is `recovery_required`, recover the original unsettled operation before starting a new decision.
 
 ### 4. Quote & Act (One Original Action Per Context)
 
-Submit at most one action per acquired `--context`:
+Submit at most one action per acquired `--context <prepare-operation-id>` (the exact `<unique-stable-id>` passed to `context --operation`):
 
 ```sh
 # Movement (signed i64 centimeters)

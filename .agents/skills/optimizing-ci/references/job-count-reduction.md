@@ -16,14 +16,14 @@
 
 | 文件 | 在 Job 缩减中的职责 | 对应本地单测 |
 | --- | --- | --- |
-| `scripts/ci-required-scope.json` | 声明路径规则（`rules`）、受控控制路径（`scoped_control_paths`）、合并宿主映射（`group_jobs`）及各项 `*_version` 能力开关 | `scripts/tests/plan-rust-required-scope.test.py` |
-| `scripts/plan-rust-required-scope.py` | 计算受影响包/组、校验配置 schema、判定候选源码是否支持对应版本能力（`tested_source_supports_capability`），不满足安全条件时 fail-closed 回退 `scope=full` | `scripts/tests/plan-rust-required-scope.test.py` |
+| `scripts/ci-required-scope.json` | 声明路径规则（`rules`）、受控控制路径（`scoped_control_paths`）、合并宿主映射（`group_jobs`）及各项 `*_version` 能力开关 | `tools/oasis7-ci/tests/cli_contracts.rs` |
+| `tools/oasis7-ci/src/plan_projection.rs` | 计算受影响包/组、校验配置 schema、判定候选源码是否支持对应版本能力（`tested_source_supports_capability`），不满足安全条件时 fail-closed 回退 `scope=full` | `tools/oasis7-ci/tests/cli_contracts.rs` |
 | `scripts/ci-contract-jobs.py` | 生成并校验 `.github/workflows/rust.yml` 中的托管合约 job 区块及版本跳过条件（`--write` / `--check`） | `scripts/tests/ci-contract-jobs.test.py` |
 | `.github/workflows/rust.yml` | 定义 `select`、合并宿主 job、条件跳过（`if:`）、产物传递与 `required-gate` / `explicit-full-gate` 依赖图 | `scripts/tests/ci-workflow.test.py`、`scripts/tests/resolve-product-doc-ci-range.test.py` |
-| `scripts/ci-required-result.py` | 在 `required-gate` 中根据 `plan` 与 `*_version` 将逻辑检查组映射到实际必须成功的宿主 job 或直接分片 | `scripts/tests/ci-required-result.test.py` |
+| `tools/oasis7-ci/src/verify_gate.rs` | 在 `required-gate` 中根据 `plan` 与 `*_version` 将逻辑检查组映射到实际必须成功的宿主 job 或直接分片 | `scripts/governance/ci_gate/test_ci_gate.py` |
 | `scripts/ci-full-result.py` | 校验全量门禁收据与工作流定义摘要（`definition_digest`），升级任何 `*_version` 时必须同步允许集合 | `scripts/tests/ci-full-result.test.py` |
 | `scripts/ci-custody-platform.py`（已退役） | 历史 Custody 拆片打包、不可变测试清单导出与零检出完整性验证 | 已随 custody Worker 下线退役，不再作为现行测试入口 |
-| `scripts/ci-python-control-contracts.py` | 在 `workflow-governance` 中总控 `ci-authority` 受信测试：`EVOLVING_POLICY_TESTS` 在 `policy_sha` 侧仅跑 `FIXED_TESTS` 红线子集并在候选侧跑完整新套件；其余契约套件在无全量策略迁移（`boundaries` 含 `ci-required-scope.json` / `ci-python-control-contracts.py`）时跑 `policy_sha` 全集，`FIXED_TESTS` 始终在受信侧强制执行且禁删改签名 | `scripts/tests/ci-python-control-contracts.test.py` |
+| `scripts/ci-tests.sh` | 在 `workflow-governance` 中总控 `ci-authority` 受信测试：`EVOLVING_POLICY_TESTS` 在 `policy_sha` 侧仅跑 `FIXED_TESTS` 红线子集并在候选侧跑完整新套件；其余契约套件在无全量策略迁移（`boundaries` 含 `ci-required-scope.json` / `ci-python-control-contracts.py`）时跑 `policy_sha` 全集，`FIXED_TESTS` 始终在受信侧强制执行且禁删改签名 | `scripts/tests/ci-local-check-plan.test.py` |
 
 ## 3. 四大验证有效的缩减模式
 
@@ -81,15 +81,15 @@ python3 scripts/ci-contract-jobs.py --check
 python3 scripts/tests/ci-contract-jobs.test.py
 
 # 2. 校验门禁结果映射与产品文档范围不变量
-python3 scripts/tests/ci-required-result.test.py
+python3 scripts/governance/ci_gate/test_ci_gate.py
 python3 scripts/tests/ci-full-result.test.py
 python3 scripts/tests/resolve-product-doc-ci-range.test.py RangeTests.test_workflow_wiring_is_baseline_only_and_cannot_override_exports
 
 # 3. 完整工作流图、范围规划回归与跨版本 policy_sha 校验（详见 on-demand-scope-and-preflight.md §4）
 RUST_TC="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
 TMPDIR=/dev/shm python3 scripts/tests/ci-workflow.test.py
-TMPDIR=/dev/shm RUSTUP_TOOLCHAIN="$RUST_TC" python3 scripts/tests/plan-rust-required-scope.test.py
-python3 scripts/ci-python-control-contracts.py local-governance
+TMPDIR=/dev/shm RUSTUP_TOOLCHAIN="$RUST_TC" python3 tools/oasis7-ci/tests/cli_contracts.rs
+python3 scripts/ci-tests.sh local-governance
 
 # 4. 同步修改 doc/testing/ci/*.md 设计文档时执行文档治理与追溯检查（需 markdown-it-py==3.0.0）
 ./scripts/doc-governance-check.sh

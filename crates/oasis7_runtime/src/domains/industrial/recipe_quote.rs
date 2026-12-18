@@ -61,7 +61,7 @@ impl World {
             row.durability_ppm = FACTORY_DURABILITY_MAX_PPM;
         }
         let request_id = "builtin-recipe-read-only-preview";
-        preview_world.bind_agent_causal_decision(
+        preview_world.bind_agent_causal_decision_preview(
             request_id,
             agent,
             &action,
@@ -211,11 +211,7 @@ impl World {
                 ])
             })
             .ok_or_else(|| invalid("unsupported builtin recipe selection"))?;
-        let unlocked_slots = self
-            .state
-            .factories
-            .get(factory)
-            .map_or(0, |row| row.spec.recipe_slots);
+        let unlocked_slots = self.state.effective_factory_concurrent_job_slots(factory);
         let step_summary = evaluate_factory_durability_step(
             pacing.durability_ppm,
             unlocked_slots,
@@ -369,7 +365,7 @@ impl World {
         };
         let mut preview_world = self.clone();
         let request_id = "builtin-recipe-read-only-preview";
-        preview_world.bind_agent_causal_decision(
+        preview_world.bind_agent_causal_decision_preview(
             request_id,
             agent,
             &action,

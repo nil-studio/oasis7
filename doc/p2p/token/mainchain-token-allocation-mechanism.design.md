@@ -85,7 +85,7 @@
 
 ### 11.1 验证映射表
 
-| 上游 requirement / professional acceptance | 本设计条款 | 验证义务 | 验证 source / 方法 | 本次结果与证据边界 | 未覆盖范围 |
+| 上游 requirement / professional acceptance | 本设计条款 | 独立义务与失败边界 | 验证 source / 方法 | 本次结果与证据边界 | 未覆盖范围 |
 | --- | --- | --- | --- | --- | --- |
 | [主配置与边界](mainchain-token-allocation-mechanism.prd.md#tam-config) | [原配置边界与 issuance_split 总和 10000 bps](#tam-config-design) | 原配置边界与 issuance_split 总和 10000 bps | [静态核对定位](../../../crates/oasis7_runtime/src/tests/main_token_governance_tests.rs)；`main_token_policy_update_rejects_out_of_bounds_configuration` 断言 split sum must be 10000 且 scheduled queue 为空；其余配置边界仅静态核对定义，未逐项补证 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
 | [治理更新延迟](mainchain-token-allocation-mechanism.prd.md#tam-policy-delay) | [策略更新按既有两 epoch delay 生效](#tam-delay-design) | 策略更新按既有两 epoch delay 生效 | [静态核对定位](../../../crates/oasis7_runtime/src/tests/main_token_governance_tests.rs)；`main_token_policy_update_is_delayed_and_audited_before_it_affects_issuance` 断 effective_epoch > base，并比较生效前后 rate；恰为2须以常量/调度实现静态核对，测试名不替代断言 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |

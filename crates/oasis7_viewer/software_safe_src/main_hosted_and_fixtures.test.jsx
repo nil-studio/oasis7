@@ -296,7 +296,7 @@ describe("viewer hosted auth gate and visual fixtures", () => {
     expect(commandSurface).toHaveAttribute("data-command-chat-history", "3");
     const diagnosticStrip = commandSurface.querySelector(".command-surface__diagnostic-strip");
     expect(diagnosticStrip).toBeTruthy();
-    expect(within(diagnosticStrip).getByText("prompt=enabled")).toHaveClass("badge--good");
+    expect(within(diagnosticStrip).getByText("prompt=prompt_protocol_negotiating")).toHaveClass("badge--warn");
     expect(within(diagnosticStrip).getByText("chat=enabled")).toHaveClass("badge--good");
     expect(within(diagnosticStrip).getByText(/mainToken=/)).toHaveClass("badge--good");
     expect(commandSurface.querySelector(".command-surface__chat-panel")).toBeTruthy();

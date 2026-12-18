@@ -20,7 +20,11 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
             RecipeFactory {
                 site_id: &row.site_id,
                 builder: &row.builder_agent_id,
-                slots: row.spec.recipe_slots,
+                slots: self
+                    .factories
+                    .base
+                    .state
+                    .effective_factory_concurrent_job_slots_for_base(id, row.spec.recipe_slots),
                 durability_ppm: read.durability_ppm(),
                 tags: &row.spec.tags,
                 input: &row.input_ledger,
@@ -154,6 +158,32 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
         self.ctx
             .charge_work(1, site_id.len().saturating_add(kind.len()) as u64)?;
         Ok(state.scale_site_mining_output_amount(site_id, recipe_id, kind, amount))
+    }
+
+    fn output_container_capacity(
+        &mut self,
+        factory_id: &str,
+        _produce: &[MaterialStack],
+        _byproducts: &[MaterialStack],
+    ) -> Result<std::result::Result<(), Box<oasis7_agent_api::world_action::OutputContainerFull>>>
+    {
+        let state = &self.factories.base.state;
+        if state
+            .module_states
+            .contains_key(oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
+        {
+            pay_lookup(
+                state.module_states.len(),
+                oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY,
+                self.ctx,
+            )?;
+            if state.has_factory_output_container_spec(factory_id) {
+                return Err(PagedActionError::Unsupported(
+                    "configured output container admission requires hot admission",
+                ));
+            }
+        }
+        Ok(Ok(()))
     }
 }
 

@@ -124,7 +124,10 @@ pub(super) enum TransferRejection<'a> {
         requested: i64,
         available: i64,
     },
-    Capacity(usize),
+    Capacity {
+        in_flight: usize,
+        max_in_flight: usize,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -441,6 +444,13 @@ pub(super) fn decide<'a, 's, R: TransferRead<'s>>(
     if input.from == input.to {
         return Ok(Err(Rule("from_ledger and to_ledger cannot be the same")));
     }
+    if WorldState::is_reserved_capability_backpressure_ledger(input.from)
+        || WorldState::is_reserved_capability_backpressure_ledger(input.to)
+    {
+        return Ok(Err(Rule(
+            "internal capability or output-buffer ledger cannot be targeted by TransferMaterial",
+        )));
+    }
     read.charge(1, input.kind.len() as u64)?;
     if input.kind.trim().is_empty() {
         return Ok(Err(Rule("material kind cannot be empty")));
@@ -544,8 +554,33 @@ pub(super) fn decide<'a, 's, R: TransferRead<'s>>(
         BorrowedColocatedHandoffDecision::TransitLogistics => {}
     }
     let pending = read.pending_count()?;
-    if pending >= MATERIAL_TRANSFER_MAX_INFLIGHT {
-        return Ok(Err(Capacity(pending)));
+    let max_in_flight = if read
+        .base_state()
+        .module_states
+        .contains_key(oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
+    {
+        read.charge(
+            4,
+            read.base_state()
+                .module_states
+                .get(oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
+                .map_or(0, |bytes| bytes.len() as u64),
+        )?;
+        read.base_state()
+            .effective_default_material_transit_cap_with_route_matcher(
+                request.actor,
+                input.from,
+                request.legacy_event_route(),
+                |slot_route| path.route_ids().any(|candidate| candidate == slot_route),
+            )
+    } else {
+        MATERIAL_TRANSFER_MAX_INFLIGHT
+    };
+    if pending >= max_in_flight {
+        return Ok(Err(Capacity {
+            in_flight: pending,
+            max_in_flight,
+        }));
     }
     let ready_at =
         now.saturating_add(material_transit_ticks(path.distance_km).max(u64::from(routed)));
@@ -650,9 +685,12 @@ impl From<TransferRejection<'_>> for RejectReason {
                 requested,
                 available,
             },
-            TransferRejection::Capacity(in_flight) => Self::MaterialTransitCapacityExceeded {
+            TransferRejection::Capacity {
                 in_flight,
-                max_in_flight: MATERIAL_TRANSFER_MAX_INFLIGHT,
+                max_in_flight,
+            } => Self::MaterialTransitCapacityExceeded {
+                in_flight,
+                max_in_flight,
             },
         }
     }
@@ -856,9 +894,12 @@ fn paid_rejection<C: FnMut() -> bool>(
             requested,
             available,
         },
-        Capacity(in_flight) => RejectReasonParts::MaterialTransitCapacityExceeded {
+        Capacity {
             in_flight,
-            max_in_flight: MATERIAL_TRANSFER_MAX_INFLIGHT,
+            max_in_flight,
+        } => RejectReasonParts::MaterialTransitCapacityExceeded {
+            in_flight,
+            max_in_flight,
         },
         Rule(note) | Route(PathRejection::Reason(note)) => {
             return paid_rule_rejection(action_id, note, maximum, ctx);

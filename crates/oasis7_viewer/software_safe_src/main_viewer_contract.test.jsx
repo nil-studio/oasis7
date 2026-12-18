@@ -261,7 +261,7 @@ describe("focused viewer UI contracts", () => {
     });
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 
-  it("keeps Hosted Prompt Preview usable when Apply and Rollback lack negotiated results", async () => {
+  it("blocks all Hosted Prompt actions when prompt results are not negotiated", async () => {
     const { core } = await renderViewerApp({
       selection: { kind: "agent", id: "agent-0" },
       setupAfterMount(core) {
@@ -282,11 +282,12 @@ describe("focused viewer UI contracts", () => {
 
     core.togglePromptOverridesVisible();
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Preview Prompt" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Preview Prompt" })).toBeDisabled();
       expect(screen.getByRole("button", { name: "Apply Prompt" })).toBeDisabled();
       expect(screen.getByRole("button", { name: "Rollback Prompt" })).toBeDisabled();
-      expect(screen.getByText(/Apply and Rollback require prompt results/)).toBeInTheDocument();
+      expect(screen.getByText(/Preview, Apply and Rollback require prompt results/)).toBeInTheDocument();
     });
+    expect(core.sendPromptControl("preview")).toMatchObject({ ok: false });
     expect(core.sendPromptControl("apply")).toMatchObject({ ok: false });
     expect(core.sendPromptControl("rollback")).toMatchObject({ ok: false });
   }, HEAVY_UI_TEST_TIMEOUT_MS);

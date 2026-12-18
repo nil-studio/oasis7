@@ -75,6 +75,12 @@ function createSigningIdentityStore({ indexedDB, storage,
   cryptoImpl = globalThis.crypto } = {}, purpose, identityScope) {
   const database = storage ?? createBrowserGameDatabase(indexedDB);
   return {
+    async getExisting(scope) {
+      const scopeKey = identityScope(scope);
+      const existing = await database.get(`${purpose}:${scopeKey}`);
+      if (existing === undefined) gameStorageFail("identity_missing");
+      return validateBrowserSigningKey(existing, scopeKey, purpose, cryptoImpl);
+    },
     async getOrCreate(scope) {
       const scopeKey = identityScope(scope);
       if (!cryptoImpl?.subtle) gameStorageFail("webcrypto_unavailable");

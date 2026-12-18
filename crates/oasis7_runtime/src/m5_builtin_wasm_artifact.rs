@@ -1,6 +1,6 @@
 use super::{
-    ModuleArtifactIdentity, WorldError, builtin_wasm_materializer::builtin_wasm_distfs_root,
-    load_builtin_wasm_with_fetch_fallback,
+    ModuleArtifactIdentity, WorldError,
+    builtin_wasm_materializer::builtin_wasm_module_artifact_bytes_from_manifest,
 };
 
 const M5_BUILTIN_HASH_MANIFEST: &str = include_str!("world/artifacts/m5_builtin_modules.sha256");
@@ -9,69 +9,23 @@ const M5_BUILTIN_IDENTITY_MANIFEST: &str =
 
 #[cfg(all(test, feature = "wasmtime", feature = "test_tier_full"))]
 pub(crate) fn m5_builtin_module_ids_manifest() -> Vec<&'static str> {
-    include_str!("world/artifacts/m5_builtin_module_ids.txt")
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect()
-}
-
-fn hash_value_from_manifest_token(token: &'static str) -> Option<&'static str> {
-    let value = token
-        .split_once('=')
-        .map(|(_, hash)| hash)
-        .unwrap_or(token)
-        .trim();
-    if value.is_empty() { None } else { Some(value) }
-}
-
-fn hash_manifest_for_module(module_id: &str) -> Option<Vec<&'static str>> {
-    for line in M5_BUILTIN_HASH_MANIFEST.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let mut parts = line.split_whitespace();
-        let Some(id) = parts.next() else {
-            continue;
-        };
-        if id == module_id {
-            let hashes: Vec<&'static str> =
-                parts.filter_map(hash_value_from_manifest_token).collect();
-            if !hashes.is_empty() {
-                return Some(hashes);
-            }
-        }
-    }
-    None
+    super::builtin_wasm_materializer::parse_builtin_module_ids_manifest(include_str!(
+        "world/artifacts/m5_builtin_module_ids.txt"
+    ))
 }
 
 #[cfg(test)]
 pub(crate) fn m5_builtin_manifest_hash_tokens(module_id: &str) -> Option<Vec<String>> {
-    hash_manifest_for_module(module_id)
-        .map(|tokens| tokens.into_iter().map(str::to_string).collect())
+    super::builtin_wasm_materializer::builtin_manifest_hash_tokens(
+        M5_BUILTIN_HASH_MANIFEST,
+        module_id,
+    )
 }
 
 pub(crate) fn m5_builtin_wasm_module_artifact_bytes(
     module_id: &str,
 ) -> Result<Vec<u8>, WorldError> {
-    let expected_hashes =
-        hash_manifest_for_module(module_id).ok_or_else(|| WorldError::ModuleChangeInvalid {
-            reason: format!("missing builtin wasm hash manifest entry for module_id={module_id}"),
-        })?;
-    let distfs_root = builtin_wasm_distfs_root();
-    let wasm_bytes =
-        load_builtin_wasm_with_fetch_fallback(module_id, &expected_hashes, &distfs_root).map_err(
-            |error| WorldError::ModuleChangeInvalid {
-                reason: format!(
-                    "failed to materialize builtin wasm artifact module_id={module_id}, hashes=[{}], distfs_root={}, err={error:?}",
-                    expected_hashes.join(","),
-                    distfs_root.display()
-                ),
-            },
-        )?;
-
-    Ok(wasm_bytes)
+    builtin_wasm_module_artifact_bytes_from_manifest(M5_BUILTIN_HASH_MANIFEST, module_id)
 }
 
 pub(crate) fn m5_builtin_module_artifact_identity(

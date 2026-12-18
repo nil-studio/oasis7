@@ -424,3 +424,192 @@ fn connect_proxy_rejects_credentials_paths_and_insecure_targets() {
             .is_none()
     );
 }
+
+#[test]
+fn authenticated_entry_call_caches_session_and_csrf_and_refreshes_once_on_403() {
+    use std::io::{BufRead, BufReader};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let d = directory();
+    let mut c = config(&d);
+    c.endpoint = format!("http://{}", listener.local_addr().unwrap());
+    c.test_loopback = true;
+    seed_empty_identity_vault(&c);
+    let client = IdentityClient::new(c, PASSWORD).unwrap();
+    let session = IdentitySession {
+        account_id: "acct-cache-1".into(),
+        cookie: format!("__Host-oasis7_sid={}", URL_SAFE_NO_PAD.encode([7; 32])),
+    };
+    let _: IdentitySession = client
+        .store
+        .put_original(&client.scope, "login-cache", "login-session", &session)
+        .unwrap();
+
+    let session_hits = Arc::new(AtomicUsize::new(0));
+    let caps_hits = Arc::new(AtomicUsize::new(0));
+    let post_hits = Arc::new(AtomicUsize::new(0));
+    let (s_cnt, c_cnt, p_cnt) = (session_hits.clone(), caps_hits.clone(), post_hits.clone());
+
+    // Expected request sequence:
+    // Call 1 (cold): GET /session, GET /capabilities (csrf_1), POST (csrf_1 -> 200)
+    // Call 2 (warm): POST (csrf_1 -> 200)
+    // Call 3 (stale CSRF): POST (csrf_1 -> 403), GET /session, GET /capabilities (csrf_2), POST (csrf_2 -> 200)
+    // Call 4 (rate-limited): POST (csrf_2 -> 429 Retry-After: 9, no retry)
+    let csrf_1 = "a".repeat(64);
+    let csrf_2 = "b".repeat(64);
+    let server = thread::spawn(move || {
+        for _ in 0..9 {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let path = line.split_whitespace().nth(1).unwrap().to_owned();
+            let mut content_len = 0usize;
+            let mut csrf_header = String::new();
+            loop {
+                let mut h = String::new();
+                reader.read_line(&mut h).unwrap();
+                if h == "\r\n" || h.is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = h.split_once(':') {
+                    if k.eq_ignore_ascii_case("content-length") {
+                        content_len = v.trim().parse().unwrap_or(0);
+                    } else if k.eq_ignore_ascii_case("x-oasis7-csrf") {
+                        csrf_header = v.trim().to_owned();
+                    }
+                }
+            }
+            if content_len > 0 {
+                let mut body = vec![0u8; content_len];
+                reader.read_exact(&mut body).unwrap();
+            }
+            let (status, extra_header, reply) = if path.ends_with("/session") {
+                s_cnt.fetch_add(1, Ordering::SeqCst);
+                (
+                    "200 OK",
+                    "",
+                    json!({"api_version": 2, "ok": true, "account": {"account_id": "acct-cache-1"}}),
+                )
+            } else if path.ends_with("/capabilities") {
+                let n = c_cnt.fetch_add(1, Ordering::SeqCst);
+                let token = if n == 0 { &csrf_1 } else { &csrf_2 };
+                (
+                    "200 OK",
+                    "",
+                    json!({"api_version": 2, "ok": true, "csrf_token": token}),
+                )
+            } else {
+                let n = p_cnt.fetch_add(1, Ordering::SeqCst);
+                match n {
+                    0 | 1 => {
+                        assert_eq!(csrf_header, csrf_1);
+                        (
+                            "200 OK",
+                            "",
+                            json!({"api_version": 2, "ok": true, "call": n}),
+                        )
+                    }
+                    2 => {
+                        assert_eq!(csrf_header, csrf_1);
+                        (
+                            "403 Forbidden",
+                            "",
+                            json!({"api_version": 2, "ok": false, "error_code": "authentication_failed"}),
+                        )
+                    }
+                    3 => {
+                        assert_eq!(csrf_header, csrf_2);
+                        (
+                            "200 OK",
+                            "",
+                            json!({"api_version": 2, "ok": true, "call": 3}),
+                        )
+                    }
+                    4 => {
+                        assert_eq!(csrf_header, csrf_2);
+                        (
+                            "429 Too Many Requests",
+                            "Retry-After: 9\r\n",
+                            json!({"api_version": 2, "ok": false, "error_code": "rate_limited"}),
+                        )
+                    }
+                    other => panic!("unexpected POST #{other}"),
+                }
+            };
+            let bytes = serde_json::to_vec(&reply).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\n{extra_header}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            )
+            .unwrap();
+            stream.write_all(&bytes).unwrap();
+        }
+    });
+
+    // Call 1 + Call 2: only 1 GET /session + 1 GET /capabilities for 2 POSTs.
+    let first = client
+        .authenticated_entry_call("login-cache", "/entry-executor/control", &json!({"n": 1}))
+        .unwrap();
+    assert_eq!(first["call"], 0);
+    let second = client
+        .authenticated_entry_call("login-cache", "/entry-executor/control", &json!({"n": 2}))
+        .unwrap();
+    assert_eq!(second["call"], 1);
+    assert_eq!(session_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(caps_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(post_hits.load(Ordering::SeqCst), 2);
+
+    // Call 3: 403 triggers single cache invalidation + refresh + retry.
+    let third = client
+        .authenticated_entry_call("login-cache", "/entry-executor/control", &json!({"n": 3}))
+        .unwrap();
+    assert_eq!(third["call"], 3);
+    assert_eq!(session_hits.load(Ordering::SeqCst), 2);
+    assert_eq!(caps_hits.load(Ordering::SeqCst), 2);
+    assert_eq!(post_hits.load(Ordering::SeqCst), 4);
+
+    // Call 4: 429 preserves status and Retry-After without retrying.
+    let fourth = client
+        .authenticated_entry_call("login-cache", "/entry-executor/control", &json!({"n": 4}))
+        .unwrap_err();
+    assert!(matches!(
+        fourth,
+        IdentityHttpError::HttpStatus {
+            status: 429,
+            retry_after: Some(d),
+            ..
+        } if d == Duration::from_secs(9)
+    ));
+    server.join().unwrap();
+}
+
+#[test]
+fn discover_entry_reports_actionable_rate_limit_guidance_on_429() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let d = directory();
+    let mut c = config(&d);
+    c.endpoint = format!("http://{}", listener.local_addr().unwrap());
+    c.test_loopback = true;
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = stream.read(&mut buf);
+        stream
+            .write_all(
+                b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 12\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
+            .unwrap();
+    });
+    let err = IdentityClient::discover_entry(&c).unwrap_err();
+    server.join().unwrap();
+    assert!(
+        err.contains("rate limited (HTTP 429)") && err.contains("12s"),
+        "expected actionable 429 guidance, got: {err}"
+    );
+}

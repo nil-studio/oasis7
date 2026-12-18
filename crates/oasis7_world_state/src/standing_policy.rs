@@ -641,6 +641,10 @@ pub struct StandingPolicyReconciliationReportV1 {
     pub committed_progress: u64,
     pub settled_progress: u64,
     pub in_flight_reserved_progress: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authoritative_receipt_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authoritative_disposition: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -649,7 +653,7 @@ pub enum StandingPolicyControlOutcomeV1 {
         policy: Box<StandingPolicyV1>,
         event: Box<StandingPolicyLifecycleEventV1>,
     },
-    Reconciled(StandingPolicyReconciliationReportV1),
+    Reconciled(Box<StandingPolicyReconciliationReportV1>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -898,7 +902,7 @@ pub fn apply_standing_policy_owner_operation(
                 .as_ref()
                 .filter(|req| req.request_id == *request_id)
                 .map(|req| req.disposition.clone());
-            Ok(StandingPolicyControlOutcomeV1::Reconciled(
+            Ok(StandingPolicyControlOutcomeV1::Reconciled(Box::new(
                 StandingPolicyReconciliationReportV1 {
                     policy_id: current.policy_id.clone(),
                     request_id: request_id.clone(),
@@ -907,8 +911,10 @@ pub fn apply_standing_policy_owner_operation(
                     committed_progress: current.committed_progress().unwrap_or(u64::MAX),
                     settled_progress: current.settled_progress,
                     in_flight_reserved_progress: current.in_flight_reserved_progress,
+                    authoritative_receipt_id: None,
+                    authoritative_disposition: None,
                 },
-            ))
+            )))
         }
     }
 }

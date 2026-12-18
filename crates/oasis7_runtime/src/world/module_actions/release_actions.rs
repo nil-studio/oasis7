@@ -10,6 +10,9 @@ impl World {
         {
             return self.apply_site_beacon_body_action(envelope);
         }
+        if self.try_apply_capability_backpressure_body_action(envelope)? {
+            return Ok(true);
+        }
         let action_id = envelope.id;
         match &envelope.action {
             Action::CompileModuleArtifactFromSource {

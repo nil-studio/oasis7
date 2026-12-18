@@ -88,7 +88,7 @@ class EcsCacheTests(unittest.TestCase):
             root = Path(directory)
             files = ('Cargo.toml', 'Cargo.lock', 'crates/leaf/Cargo.toml',
                      'scripts/ci-ecs-cache.py', 'scripts/package-ecs.py', 'scripts/ci-test-artifacts.py',
-                     'scripts/ci-cache-archive.py', '.cargo/config.toml', 'rust-toolchain.toml')
+                     '.cargo/config.toml', 'rust-toolchain.toml')
             operational = (ecs.WORKFLOW, 'scripts/ci-cache-policy.py')
             for name in (*files, *operational, 'crates/leaf/src/lib.rs'):
                 path = root / name

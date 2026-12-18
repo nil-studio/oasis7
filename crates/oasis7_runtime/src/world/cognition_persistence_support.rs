@@ -247,7 +247,15 @@ impl World {
         action: crate::Action,
         response_artifact: RuntimeCognitionResponseArtifactV1,
     ) -> Result<(WorldCommitRecordV1, RuntimeReceiptLineageV1), WorldError> {
-        self.commit_cognition_action_inner(request, action, response_artifact, None, &[])
+        let decision_request_id = request.decision_request_id.clone();
+        let res = self.commit_cognition_action_inner(request, action, response_artifact, None, &[]);
+        if res.is_err() {
+            self.release_standing_policy_reservation_if_unprepared(
+                &decision_request_id,
+                "commit_cognition_rejected",
+            )?;
+        }
+        res
     }
 
     /// Task execution carries public authority separately from private context input.
@@ -259,13 +267,21 @@ impl World {
         task_authority: (&oasis7_agent_api::game::GameTaskFenceV1, &str, u64),
         staged: &[crate::service_admission::CanonicalIntentResultV1],
     ) -> Result<(WorldCommitRecordV1, RuntimeReceiptLineageV1), WorldError> {
-        self.commit_cognition_action_inner(
+        let decision_request_id = request.decision_request_id.clone();
+        let res = self.commit_cognition_action_inner(
             request,
             action,
             response_artifact,
             Some(task_authority),
             staged,
-        )
+        );
+        if res.is_err() {
+            self.release_standing_policy_reservation_if_unprepared(
+                &decision_request_id,
+                "commit_task_cognition_rejected",
+            )?;
+        }
+        res
     }
 
     fn commit_cognition_action_inner(

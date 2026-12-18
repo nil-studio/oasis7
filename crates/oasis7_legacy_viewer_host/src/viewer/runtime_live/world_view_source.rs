@@ -79,6 +79,7 @@ impl ViewerRuntimeLiveServer {
 
 #[cfg(test)]
 pub(super) mod tests {
+    mod snapshot_model;
     use super::*;
     use crate::world_service::{
         client::WorldServiceClientConfig, projection::WorldServiceProjection,
@@ -701,7 +702,7 @@ pub(super) mod tests {
             },
             view: projection,
         };
-        server.install_published_recovery_view(authenticated_fixture_view(
+        let view = authenticated_fixture_view(
             response,
             &request,
             &config,
@@ -710,8 +711,12 @@ pub(super) mod tests {
             } else {
                 ReadEvidencePolicy::Ordinary
             },
-        ));
+        );
         server.config.world_service = Some(config);
+        let snapshot = server.world.snapshot();
+        server
+            .install_published_recovery_view(view, &snapshot)
+            .unwrap();
         server.last_chain_committed_height = position;
         server
     }
@@ -1049,12 +1054,30 @@ pub(super) mod tests {
             fixed_commit: None,
             deadline_unix_ms: None,
         };
-        server.verified_world_view = Some(authenticated_fixture_view(
-            response,
-            &request,
-            config,
-            ReadEvidencePolicy::Ordinary,
-        ));
+        let verified_view =
+            authenticated_fixture_view(response, &request, config, ReadEvidencePolicy::Ordinary);
+        let reread = super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
+            committed_height: server.last_chain_committed_height,
+            world: oasis7_runtime_host::world::new_with_state(
+                verified_view.projection().state.clone(),
+            ),
+            verified_view,
+            service_events: Vec::new(),
+            intent_results: Vec::new(),
+        };
+        let batch = server.next_authoritative_batch_id;
+        let dispatch = server
+            .apply_chain_linked_runtime_update(reread, &mut RuntimeLiveSession::new())
+            .unwrap();
+        assert!(!dispatch.advanced && dispatch.responses.is_empty());
+        assert_eq!(server.next_authoritative_batch_id, batch);
+        let wire = server.compat_snapshot_for_session(&mut RuntimeLiveSession::new());
+        assert!(
+            server
+                .initial_snapshot_recovery(Some(&wire))
+                .unwrap()
+                .is_some()
+        );
         let rebound = server.world_view_source_authority("alice");
         assert!(rebound.current());
         assert_ne!(

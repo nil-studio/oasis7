@@ -14,6 +14,17 @@ export function parseBrowserGameConfig(raw) {
     participantIssuerPublicKey: raw.participantIssuerPublicKey,
     identity: Object.freeze({ service_id: raw.identity.service_id, environment_id: raw.identity.environment_id, instance_epoch: raw.identity.instance_epoch }) });
 }
+function parseOrthogonalContinue(raw, deploymentMode) {
+  if (raw === undefined) return null;
+  const exact = (obj, keys) => obj && Object.keys(obj).length === keys.length && keys.every(key => Object.hasOwn(obj, key));
+  const id = value => typeof value === "string" && value.trim() && value.length <= 512;
+  if (deploymentMode !== "hosted_public_join" || !exact(raw, ["world", "servicePublicKey"])
+    || !exact(raw.world, ["world_id", "genesis_digest"]) || !id(raw.world.world_id) || !id(raw.world.genesis_digest)
+    || typeof raw.servicePublicKey !== "string" || !/^[0-9a-f]{64}$/.test(raw.servicePublicKey)) {
+    throw new Error("invalid browser Continue trust configuration");
+  }
+  return Object.freeze({ world: Object.freeze(raw.world), servicePublicKey: raw.servicePublicKey });
+}
 export function normalizeTrustedWsEndpoint(value) {
   if (typeof value !== "string" || !value) throw new Error("viewer endpoint must be a URL string");
   const url = new URL(value);
@@ -32,6 +43,7 @@ export function parseViewerRuntimeConfig(documentRef) {
     throw new Error("hosted viewer requires a secure WebSocket endpoint");
   }
   return Object.freeze({ deploymentMode: raw.deploymentMode, viewerWsEndpoint, endpointId: viewerWsEndpoint,
+    orthogonalContinue: parseOrthogonalContinue(raw.orthogonalContinue, raw.deploymentMode),
     browserGameClient: parseBrowserGameConfig(raw.browserGameClient) });
 }
 export function resolveViewerEndpoint(config, params) {

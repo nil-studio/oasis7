@@ -497,6 +497,14 @@ fn self_entry_inner(
     let root_dir = private_storage::open_root(&request.state_dir)?;
     atomic_replace_private_json(&root_dir, SELF_STATE_FILE, &self_state)?;
 
+    let mut progress = progress;
+    if let Some(obj) = progress.as_object_mut() {
+        obj.insert(
+            "next_action".into(),
+            Value::String("ready_for_self_dir_gameplay".into()),
+        );
+    }
+
     Ok(SelfEntryOutcome {
         stage,
         state: state_str,
@@ -1031,7 +1039,10 @@ fn discover_trust_pin(
         .send()
         .map_err(|_| "entry discovery unavailable")?;
     if response.status() != reqwest::StatusCode::OK {
-        return Err("entry discovery unavailable".into());
+        return Err(crate::identity_client::discovery_status_error(
+            "entry discovery",
+            &response,
+        ));
     }
     let mut bytes = Vec::new();
     response

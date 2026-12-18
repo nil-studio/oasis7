@@ -49,7 +49,15 @@ from ci_baseline.v0_manifest import (  # noqa: E402
     resolve_v0_control_paths,
     verify_v0_manifest,
 )
-from ci_engine import tokenize_rust_source  # noqa: E402
+try:
+    from ci_engine import tokenize_rust_source  # noqa: E402
+except ImportError:
+    import importlib.util as _ilu
+    _inp_spec = _ilu.spec_from_file_location("_ci_local_input_tok", _SCRIPTS_DIR / "ci-local-input.py")
+    assert _inp_spec is not None and _inp_spec.loader is not None
+    _inp_mod = _ilu.module_from_spec(_inp_spec)
+    _inp_spec.loader.exec_module(_inp_mod)
+    tokenize_rust_source = (lambda s: _inp_mod._BuiltinRustScanner.rust_source_inputs(s, return_tokens=True))
 from ci_launcher.oasis7_ci_launcher import (  # noqa: E402
     DEFAULT_MAX_BOOTSTRAP_SECONDS,
     package_frozen_rust_bundle,

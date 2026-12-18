@@ -494,6 +494,16 @@ impl World {
                 notes: vec!["from_ledger and to_ledger cannot be the same".to_string()],
             });
         }
+        if crate::WorldState::is_reserved_capability_backpressure_ledger(from_ledger)
+            || crate::WorldState::is_reserved_capability_backpressure_ledger(to_ledger)
+        {
+            return Err(RejectReason::RuleDenied {
+                notes: vec![
+                    "internal capability or output-buffer ledger cannot be targeted by TransferMaterial"
+                        .to_string(),
+                ],
+            });
+        }
         if kind.trim().is_empty() {
             return Err(RejectReason::RuleDenied {
                 notes: vec!["material kind cannot be empty".to_string()],
@@ -690,8 +700,20 @@ impl World {
             .get(requester_agent_id)
             .map(|cell| cell.state.resources.get(ResourceKind::Electricity))
             .unwrap_or_default();
+        let effective_route_ids = path_plan
+            .as_ref()
+            .map(|plan| plan.route_ids.as_slice())
+            .unwrap_or(requested_route_ids.as_slice());
+        let effective_inflight_capacity = self
+            .state
+            .effective_default_material_transit_cap_for_routes(
+                requester_agent_id,
+                from_ledger,
+                route_id,
+                effective_route_ids,
+            );
         let capacity_available = if path_bound || effective_distance_km > 0 {
-            inflight_before < MATERIAL_TRANSFER_MAX_INFLIGHT
+            inflight_before < effective_inflight_capacity
         } else {
             true
         };
@@ -760,7 +782,7 @@ impl World {
             effective_priority,
             priority_reason,
             inflight_before,
-            inflight_capacity: MATERIAL_TRANSFER_MAX_INFLIGHT,
+            inflight_capacity: effective_inflight_capacity,
             path_id: colocated_path_id
                 .or_else(|| path_plan.as_ref().and_then(|plan| plan.path_id.clone())),
             route_ids: path_plan
@@ -849,13 +871,58 @@ impl World {
     }
 
     pub(super) fn process_due_material_transits(&mut self) -> Result<Vec<WorldEvent>, WorldError> {
+        let now = self.state.time;
+        let due_jobs_for_wear: Vec<_> = if self
+            .state
+            .module_states
+            .contains_key(oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY)
+        {
+            let mut jobs: Vec<_> = self
+                .state
+                .pending_material_transits
+                .values()
+                .filter(|job| job.ready_at <= now && job.distance_km > 0)
+                .cloned()
+                .collect();
+            jobs.sort_by_key(|job| (job.ready_at, job.priority, job.job_id));
+            jobs
+        } else {
+            Vec::new()
+        };
         let prev_next_event_id = self.next_event_id;
         self.install_staged_industrial(
-            &super::industrial::staged_writes::StagedDueMaterialTransits {
-                now: Some(self.state.time),
-            },
+            &super::industrial::staged_writes::StagedDueMaterialTransits { now: Some(now) },
             None,
         )?;
+        if !due_jobs_for_wear.is_empty() {
+            let mut preview_state = self.state.clone();
+            let mut latest_encoded = None;
+            let mut last_job_id = 0;
+            for job in &due_jobs_for_wear {
+                if self
+                    .state
+                    .settled_logistics_transit_ids
+                    .contains(&job.job_id)
+                    && let Some((_, encoded)) =
+                        preview_state.consume_mounted_drone_service_unit_for_transit(job, now)?
+                {
+                    latest_encoded = Some(encoded);
+                    last_job_id = job.job_id;
+                }
+            }
+            if let Some(state_bytes) = latest_encoded {
+                self.append_event(
+                    WorldEventBody::ModuleStateUpdated(oasis7_wasm_abi::ModuleStateUpdate {
+                        module_id:
+                            oasis7_agent_api::world_action::M4_CAPABILITY_BACKPRESSURE_STATE_KEY
+                                .to_string(),
+                        trace_id: format!("drone-wear:{now}:{last_job_id}"),
+                        state: state_bytes,
+                    }),
+                    None,
+                )?;
+            }
+        }
         let added = self.next_event_id.saturating_sub(prev_next_event_id) as usize;
         let start = self.journal.events.len().saturating_sub(added);
         Ok(self.journal.events[start..].to_vec())
