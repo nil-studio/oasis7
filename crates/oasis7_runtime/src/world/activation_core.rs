@@ -209,18 +209,6 @@ fn evidence_error(
     }
 }
 
-// The caller has already checked the byte bound. Scan the original before
-// serde allocates typed fields. Canonical comparison is still required.
-pub(super) fn decode_original<T: serde::de::DeserializeOwned, C: FnMut() -> bool>(
-    bytes: &[u8],
-    mismatch: &'static str,
-    ctx: &mut ControlPageContext<'_, C>,
-) -> Result<T> {
-    ctx.preflight_definite_cbor(bytes)
-        .map_err(|error| evidence_error(error, mismatch))?;
-    serde_cbor::from_slice(bytes).map_err(|_| Invalid(mismatch))
-}
-
 pub(super) fn require_original<T: Serialize, C: FnMut() -> bool>(
     value: &T,
     original: &[u8],
