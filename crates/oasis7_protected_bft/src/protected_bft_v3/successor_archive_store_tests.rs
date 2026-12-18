@@ -39,11 +39,10 @@ impl Drop for Scratch {
     }
 }
 
-fn assert_archive_err<T: std::fmt::Debug>(
-    result: Result<T, BftSignerErrorV3>,
-    expected_substring: &str,
-) {
-    let err = result.expect_err("expected BftSignerErrorV3");
+fn assert_archive_err<T>(result: Result<T, BftSignerErrorV3>, expected_substring: &str) {
+    let Err(err) = result else {
+        panic!("expected BftSignerErrorV3 containing {expected_substring:?}");
+    };
     assert!(
         err.0.contains(expected_substring),
         "expected {expected_substring:?} in {:?}",
