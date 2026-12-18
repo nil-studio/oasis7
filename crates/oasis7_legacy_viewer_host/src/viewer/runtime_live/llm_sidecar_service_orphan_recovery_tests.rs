@@ -724,6 +724,9 @@ fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runt
     for field in [
         "owner_binding",
         "identity_generation",
+        "agent_turn_id",
+        "decision_request_id",
+        "retry_seq",
         "agent_session_id",
         "request_digest",
         "grant_id",
@@ -738,6 +741,9 @@ fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runt
         match field {
             "owner_binding" => changed.owner_binding.push_str("-other"),
             "identity_generation" => changed.identity_generation += 1,
+            "agent_turn_id" => changed.agent_turn_id.push_str("-other"),
+            "decision_request_id" => changed.decision_request_id.push_str("-other"),
+            "retry_seq" => changed.retry_seq += 1,
             "agent_session_id" => changed.agent_session_id.push_str("-other"),
             "request_digest" => changed.request_digest.push_str("-other"),
             "grant_id" => changed.grant_id.push_str("-other"),
@@ -761,6 +767,19 @@ fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runt
             "accepted changed {field}"
         );
     }
+    // A valid stored context cannot substitute for the actual scheduler signer.
+    let id = sidecar.test_original_orphan_dispatch("agent-a").unwrap();
+    let pending = sidecar.provider_scheduler_pending.get_mut(&id).unwrap();
+    let crate::world_service::wire::WorldServicePayloadV1::Scheduler(signed) = &mut pending.payload
+    else {
+        unreachable!()
+    };
+    signed.request.agent_id.push_str("-other");
+    assert!(
+        sidecar
+            .test_validate_orphan_terminal_identity("agent-a", &proof)
+            .is_err()
+    );
     let _ = std::fs::remove_file(path);
 }
 
