@@ -12,8 +12,6 @@ use crate::identity_client::{
     IDENTITY_PREFIX, IdentityClient, IdentityClientConfig, ParticipantClient,
     ParticipantClientConfig,
 };
-use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
-use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt};
 use oasis7_agent_api::game::{
     DecimalU64, GameTaskFenceV1, GameTaskStatusV1, GoalContentV1, TaskContextAuthorityModeV1,
 };
@@ -26,15 +24,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::BTreeSet,
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
     time::Duration,
 };
-use zeroize::Zeroizing;
 
 #[cfg(test)]
 #[path = "self_entry_guard_tests.rs"]
 mod guard_tests;
+#[path = "self_entry_metadata.rs"]
+mod metadata;
+use metadata::{atomic_replace_private_json, read_private_json};
 #[path = "self_entry_poll.rs"]
 mod poll;
 #[cfg(test)]
@@ -104,6 +104,8 @@ pub struct SelfOwnedState {
     pub executor_vault_directory: PathBuf,
     pub executor_state_directory: PathBuf,
     pub executor_config_directory: PathBuf,
+    #[serde(skip)]
+    connect_proxy: Option<String>,
 }
 
 impl SelfOwnedState {
@@ -115,6 +117,7 @@ impl SelfOwnedState {
             environment_id: self.pin.environment_id.clone(),
             audience: self.pin.audience.clone(),
             state_directory: self.identity_directory.clone(),
+            connect_proxy: self.connect_proxy.clone(),
             #[cfg(test)]
             test_loopback,
         }
@@ -163,7 +166,7 @@ impl SelfOwnedState {
 }
 
 /// CLI usage for self-owned autonomous entry and goal updates.
-pub(crate) const HELP: &str = "oasis7_game_client self-entry --endpoint <https://...> --state-dir <0700-dir> [--display-name <name>] [--starter claim|skip] --goal <text> [--service-public-key <key> | --world-service-public-key <key>]\noasis7_game_client self-goal --state-dir <0700-dir> --goal <text>\noasis7_game_client --self-dir <0700-dir> <command> [options]\nZero-intervention self-owned autonomous mode sealed by local 0600 CSPRNG machine seal (no stdin password, no plan.json). Excluded from human-delegated broker-call.";
+pub(crate) const HELP: &str = "oasis7_game_client self-entry --endpoint <https://...> --state-dir <0700-dir> [--display-name <name>] [--starter claim|skip] --goal <text> [--connect-proxy http://host:port] [--service-public-key <key> | --world-service-public-key <key>]\noasis7_game_client self-goal --state-dir <0700-dir> --goal <text>\noasis7_game_client --self-dir <0700-dir> <command> [options]\nZero-intervention self-owned autonomous mode sealed by local 0600 CSPRNG machine seal (no stdin password, no plan.json). Excluded from human-delegated broker-call.";
 
 /// Request parameters for zero-intervention self-owned autonomous entry.
 #[derive(Debug, Clone)]
@@ -176,6 +179,7 @@ pub struct SelfEntryRequest {
     pub executor_id: Option<String>,
     pub explicit_pin: Option<TrustPinV1>,
     pub expected_service_public_key: Option<String>,
+    pub connect_proxy: Option<String>,
 }
 
 /// Structured result of `self_entry`.
@@ -234,6 +238,7 @@ pub(crate) fn parse_self_entry_args(args: &[String]) -> Result<SelfEntryRequest,
             "--goal",
             "--service-public-key",
             "--world-service-public-key",
+            "--connect-proxy",
         ]
         .contains(&key)
             || opts.insert(key, pair[1].as_str()).is_some()
@@ -293,6 +298,7 @@ pub(crate) fn parse_self_entry_args(args: &[String]) -> Result<SelfEntryRequest,
         executor_id: None,
         explicit_pin: None,
         expected_service_public_key,
+        connect_proxy: opts.get("--connect-proxy").map(|v| (*v).to_owned()),
     })
 }
 
@@ -338,27 +344,51 @@ fn self_entry_inner(
     if let Some(key) = &request.expected_service_public_key {
         validate_ed25519_public_key(key)?;
     }
+    if let Some(proxy) = &request.connect_proxy {
+        crate::identity_client::validate_connect_proxy(&request.endpoint, proxy)?;
+    }
     let seal = machine_seal::load_or_create(&request.state_dir)?;
+    let orchestration_dir = request.state_dir.join("orchestration");
+    // Once the encrypted plan exists, all retries retain its original route.
+    let existing_plan = if orchestration_dir
+        .try_exists()
+        .map_err(|_| "self-entry orchestration path unavailable")?
+    {
+        Some(open_orchestration(
+            &orchestration_dir,
+            seal.as_bytes(),
+            test_loopback,
+        )?)
+    } else {
+        None
+    };
+    let connect_proxy = match &existing_plan {
+        Some((_, immutable)) => {
+            let saved = &immutable.plan.entry.identity.connect_proxy;
+            if request.connect_proxy.is_some() && &request.connect_proxy != saved {
+                return Err("action_required: proxy differs from original self-entry plan".into());
+            }
+            saved.clone()
+        }
+        None => request.connect_proxy,
+    };
     let pin = pin_or_verify_trust_inner(
         &request.state_dir,
         &request.endpoint,
         request.explicit_pin.as_ref(),
         request.expected_service_public_key.as_deref(),
+        connect_proxy.as_deref(),
         audience_override,
         test_loopback,
     )?;
 
-    let orchestration_dir = request.state_dir.join("orchestration");
     let identity_dir = request.state_dir.join("identity");
     let owner_dir = request.state_dir.join("owner");
     let executor_vault_dir = request.state_dir.join("executor");
     let executor_state_dir = request.state_dir.join("operations");
     let executor_config_dir = request.state_dir.join("exports");
 
-    if !orchestration_dir
-        .try_exists()
-        .map_err(|_| "self-entry orchestration path unavailable")?
-    {
+    if existing_plan.is_none() {
         let executor_id = request
             .executor_id
             .unwrap_or_else(|| DEFAULT_SELF_EXECUTOR_ID.to_owned());
@@ -371,6 +401,7 @@ fn self_entry_inner(
                     environment_id: pin.environment_id.clone(),
                     audience: pin.audience.clone(),
                     state_directory: identity_dir.clone(),
+                    connect_proxy: connect_proxy.clone(),
                     #[cfg(test)]
                     test_loopback,
                 },
@@ -397,8 +428,10 @@ fn self_entry_inner(
         cold_entry::initialize(plan, seal.as_bytes())?;
     }
 
-    let (store, immutable) =
-        open_orchestration(&orchestration_dir, seal.as_bytes(), test_loopback)?;
+    let (store, immutable) = match existing_plan {
+        Some(plan) => plan,
+        None => open_orchestration(&orchestration_dir, seal.as_bytes(), test_loopback)?,
+    };
     let _lock = store.lock_workflow()?;
     verify_plan_matches_pin(&immutable.plan, &pin)?;
 
@@ -459,9 +492,18 @@ fn self_entry_inner(
         executor_vault_directory: immutable.plan.executor_vault_directory.clone(),
         executor_state_directory: immutable.plan.executor_state_directory.clone(),
         executor_config_directory: immutable.plan.executor_config_directory.clone(),
+        connect_proxy,
     };
     let root_dir = private_storage::open_root(&request.state_dir)?;
     atomic_replace_private_json(&root_dir, SELF_STATE_FILE, &self_state)?;
+
+    let mut progress = progress;
+    if let Some(obj) = progress.as_object_mut() {
+        obj.insert(
+            "next_action".into(),
+            Value::String("ready_for_self_dir_gameplay".into()),
+        );
+    }
 
     Ok(SelfEntryOutcome {
         stage,
@@ -647,11 +689,23 @@ fn open_locked_self_state(
     verify_live_discovery: bool,
 ) -> Result<(OwnerControlStore, std::fs::File, SelfOwnedState), String> {
     let orchestration_dir = state_dir.join("orchestration");
-    let orchestration = OwnerControlStore::open(&orchestration_dir, seal.as_bytes())?;
+    let (orchestration, immutable) =
+        open_orchestration(&orchestration_dir, seal.as_bytes(), test_loopback)?;
     let lock = orchestration.lock_workflow()?;
-    let state = load_and_verify_state(state_dir, test_loopback, verify_live_discovery)?;
-    if state.orchestration_directory != orchestration_dir {
+    let mut state = load_and_verify_state(state_dir, test_loopback)?;
+    verify_plan_matches_pin(&immutable.plan, &state.pin)?;
+    if state.orchestration_directory != orchestration_dir
+        || state.identity_directory != immutable.plan.entry.identity.state_directory
+    {
         return Err("action_required: self-owned orchestration directory drift".into());
+    }
+    state.connect_proxy = immutable.plan.entry.identity.connect_proxy;
+    if verify_live_discovery {
+        verify_live_discovery_matches_pin(
+            &state.pin,
+            state.connect_proxy.as_deref(),
+            test_loopback,
+        )?;
     }
     Ok((orchestration, lock, state))
 }
@@ -666,24 +720,25 @@ pub fn load_self_owned_state(state_dir: &Path) -> Result<SelfOwnedState, String>
     Ok(state)
 }
 
-fn load_and_verify_state(
-    state_dir: &Path,
-    test_loopback: bool,
-    verify_live_discovery: bool,
-) -> Result<SelfOwnedState, String> {
+fn load_and_verify_state(state_dir: &Path, test_loopback: bool) -> Result<SelfOwnedState, String> {
     let root_dir = private_storage::open_root(state_dir)?;
     let pin: TrustPinV1 = read_private_json(&root_dir, TRUST_PIN_FILE)?;
-    pin.validate(test_loopback)?;
-    if verify_live_discovery {
-        verify_live_discovery_matches_pin(&pin, test_loopback)?;
-    }
     let state: SelfOwnedState = read_private_json(&root_dir, SELF_STATE_FILE)?;
     state.validate_against_pin(&pin, test_loopback)?;
     Ok(state)
 }
 
-fn verify_live_discovery_matches_pin(pin: &TrustPinV1, test_loopback: bool) -> Result<(), String> {
-    let live = discover_trust_pin(&pin.endpoint, Some(&pin.audience), test_loopback)?;
+fn verify_live_discovery_matches_pin(
+    pin: &TrustPinV1,
+    connect_proxy: Option<&str>,
+    test_loopback: bool,
+) -> Result<(), String> {
+    let live = discover_trust_pin(
+        &pin.endpoint,
+        Some(&pin.audience),
+        connect_proxy,
+        test_loopback,
+    )?;
     if live != *pin {
         return Err("action_required: entry discovery drifted from immutable trust pin".into());
     }
@@ -717,7 +772,11 @@ fn ensure_valid_self_session_locked(
             Ok(())
         }
         Err(err) if is_relogin_eligible(&err) => {
-            verify_live_discovery_matches_pin(&state.pin, test_loopback)?;
+            verify_live_discovery_matches_pin(
+                &state.pin,
+                state.connect_proxy.as_deref(),
+                test_loopback,
+            )?;
             let new_login_op = cold_entry::random_operation()?;
             let progress = identity.login(&new_login_op)?;
             if progress.state != "confirmed" {
@@ -852,7 +911,7 @@ pub fn pin_or_verify_trust(
     endpoint: &str,
     explicit_pin: Option<&TrustPinV1>,
 ) -> Result<TrustPinV1, String> {
-    pin_or_verify_trust_inner(state_dir, endpoint, explicit_pin, None, None, false)
+    pin_or_verify_trust_inner(state_dir, endpoint, explicit_pin, None, None, None, false)
 }
 
 #[cfg(test)]
@@ -868,6 +927,7 @@ pub(crate) fn pin_or_verify_trust_with_test_loopback(
         endpoint,
         explicit_pin,
         None,
+        None,
         audience_override,
         test_loopback,
     )
@@ -878,6 +938,7 @@ fn pin_or_verify_trust_inner(
     endpoint: &str,
     explicit_pin: Option<&TrustPinV1>,
     expected_service_public_key: Option<&str>,
+    connect_proxy: Option<&str>,
     audience_override: Option<&str>,
     test_loopback: bool,
 ) -> Result<TrustPinV1, String> {
@@ -903,7 +964,12 @@ fn pin_or_verify_trust_inner(
                     "action_required: explicit trust pin differs from immutable TOFU pin".into(),
                 );
             }
-            let live = discover_trust_pin(&pinned.endpoint, Some(&pinned.audience), test_loopback)?;
+            let live = discover_trust_pin(
+                &pinned.endpoint,
+                Some(&pinned.audience),
+                connect_proxy,
+                test_loopback,
+            )?;
             if live != pinned {
                 return Err(
                     "action_required: entry discovery drifted from immutable trust pin".into(),
@@ -926,7 +992,8 @@ fn pin_or_verify_trust_inner(
                     );
                 }
             }
-            let discovered = discover_trust_pin(endpoint, audience_override, test_loopback)?;
+            let discovered =
+                discover_trust_pin(endpoint, audience_override, connect_proxy, test_loopback)?;
             if let Some(expected_key) = expected_service_public_key
                 && discovered.world_service_public_key != expected_key
             {
@@ -962,22 +1029,20 @@ fn pin_or_verify_trust_inner(
 fn discover_trust_pin(
     endpoint: &str,
     audience_override: Option<&str>,
+    connect_proxy: Option<&str>,
     test_loopback: bool,
 ) -> Result<TrustPinV1, String> {
     validate_endpoint(endpoint, test_loopback)?;
-    let client = reqwest::blocking::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(10))
-        .connect_timeout(Duration::from_secs(3))
-        .build()
-        .map_err(|_| "entry discovery HTTP client unavailable")?;
+    let client = crate::identity_client::hosted_http_client(endpoint, connect_proxy)?;
     let pending = client.get(format!("{endpoint}{IDENTITY_PREFIX}/entry/discovery"));
     let response = crate::request_deadline::bound(pending, Duration::from_secs(10))?
         .send()
         .map_err(|_| "entry discovery unavailable")?;
     if response.status() != reqwest::StatusCode::OK {
-        return Err("entry discovery unavailable".into());
+        return Err(crate::identity_client::discovery_status_error(
+            "entry discovery",
+            &response,
+        ));
     }
     let mut bytes = Vec::new();
     response
@@ -1100,64 +1165,4 @@ fn validate_ed25519_public_key(hex_key: &str) -> Result<(), String> {
         return Err("weak world service public key rejected".into());
     }
     Ok(())
-}
-
-fn read_private_json<T: serde::de::DeserializeOwned>(dir: &Dir, name: &str) -> Result<T, String> {
-    let bytes = Zeroizing::new(private_storage::read_private(
-        dir,
-        name,
-        MAX_SELF_METADATA_BYTES,
-    )?);
-    oasis7_agent_api::game::parse_request(&bytes)
-        .map_err(|_| format!("invalid self-owned metadata file: {name}"))
-}
-
-fn atomic_replace_private_json<T: Serialize>(
-    dir: &Dir,
-    name: &str,
-    value: &T,
-) -> Result<(), String> {
-    private_storage::private_directory(dir)?;
-    let bytes =
-        serde_json::to_vec_pretty(value).map_err(|_| "self-owned metadata encode failed")?;
-    if bytes.len() > MAX_SELF_METADATA_BYTES {
-        return Err("self-owned metadata exceeds size bound".into());
-    }
-    let mut nonce = [0u8; 16];
-    getrandom::fill(&mut nonce).map_err(|_| "self-owned metadata randomness unavailable")?;
-    let temp = format!(".{name}.{}.tmp", hex::encode(nonce));
-    let mut options = OpenOptions::new();
-    options
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .follow(FollowSymlinks::No);
-    let mut file = dir
-        .open_with(&temp, &options)
-        .map_err(|_| "self-owned metadata temporary creation failed")?;
-    let result = (|| -> Result<(), String> {
-        file.write_all(&bytes)
-            .map_err(|_| "self-owned metadata write failed")?;
-        file.sync_all()
-            .map_err(|_| "self-owned metadata sync failed")?;
-        dir.rename(&temp, dir, name)
-            .map_err(|_| "self-owned metadata atomic rename failed")?;
-        sync_directory(dir)
-    })();
-    if result.is_err() {
-        let _ = dir.remove_file(&temp);
-    }
-    result
-}
-
-fn sync_directory(dir: &Dir) -> Result<(), String> {
-    let mut options = OpenOptions::new();
-    options
-        .read(true)
-        .follow(FollowSymlinks::No)
-        .custom_flags(libc::O_DIRECTORY);
-    dir.open_with(".", &options)
-        .map_err(|_| "self-owned directory sync open failed")?
-        .sync_all()
-        .map_err(|_| "self-owned directory sync failed".into())
 }

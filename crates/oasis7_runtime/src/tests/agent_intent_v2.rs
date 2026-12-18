@@ -833,42 +833,32 @@ fn completion_requires_a_nonzero_committed_world_event_reference() {
 }
 
 #[test]
-fn intent_summary_is_bounded_before_it_reaches_persistent_state() {
-    let accepted = canonical_intent(
+fn accepted_intent_rejects_oversized_or_noncanonical_player_visible_summary() {
+    let oversized = canonical_intent(
         "intent-summary-bound-1",
         "accepted",
         &"x".repeat(1024),
         None,
     );
-    let mut state = WorldState::default();
-    state
-        .agents
-        .insert(AGENT_ID.to_string(), legacy_agent_cell());
-    assert!(
-        state
-            .apply_domain_event(&intent_event("AgentIntentAccepted", accepted), 7)
-            .is_err()
-    );
-}
-
-#[test]
-fn accepted_intent_rejects_noncanonical_player_visible_copy() {
-    let mut accepted = canonical_intent(
+    let mut noncanonical = canonical_intent(
         "intent-summary-canonical-1",
         "accepted",
         "Start recipe",
         None,
     );
-    accepted["summary"] = serde_json::json!("raw prompt or provider rationale");
-    let mut state = WorldState::default();
-    state
-        .agents
-        .insert(AGENT_ID.to_string(), legacy_agent_cell());
-    assert!(
+    noncanonical["summary"] = serde_json::json!("raw prompt or provider rationale");
+
+    for accepted in [oversized, noncanonical] {
+        let mut state = WorldState::default();
         state
-            .apply_domain_event(&intent_event("AgentIntentAccepted", accepted), 7)
-            .is_err()
-    );
+            .agents
+            .insert(AGENT_ID.to_string(), legacy_agent_cell());
+        assert!(
+            state
+                .apply_domain_event(&intent_event("AgentIntentAccepted", accepted), 7)
+                .is_err()
+        );
+    }
 }
 
 #[test]

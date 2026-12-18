@@ -563,7 +563,7 @@ runtime, QA, and TPM follow-up.
 
 以下是验证要求与已有入口的对应，不是本次执行结果。源码/测试定义只提供静态核对；实际验收须在同候选、适用 feature/config 与环境下运行，并保留命令、提交、输出、失败样例和未覆盖范围。文档检查通过不证明运行、部署或 release readiness。
 
-| 上游 requirement / acceptance | 本设计条款 | 验证目标 / oracle | 验证方法 / 精确来源 | 证据产物 | 未覆盖边界 / residual risk |
+| 上游 requirement / acceptance | 本设计条款 | 独立义务 / oracle | 验证方法 / 精确来源 | 证据产物 | 未覆盖边界 / residual risk |
 | --- | --- | --- | --- | --- | --- |
 | [REQ-DCS-003](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-003)；Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3 | [身份域隔离](#identity-v2-role-isolation) | 错误域、替换 verifier、复制 verdict 不得生成可准入结果。 | 审读并执行 [signing tool regression](../../../scripts/tests/p2p-public-testnet-identity-v2-signing-tool.test.py) 中 registry-selected verifier、retired/revoked key 与 copied verdict 拒绝用例。 | 对应候选的命令、退出码、断言输出与环境；本次未运行此技术验收。 | 只覆盖 signer/verifier 域边界，不证明全部服务角色或 BFT 隔离。 |
 | [runbook identity-v2 preparation](public-testnet-governed-bootstrap.runbook.md#identity-v2-evidence-preparation-capability-gated) | [offline executable contract](#6-executable-contract-offline-implementation-live-authority-not-provisioned) | 精确字节与 authority pin 一致；验证失败不覆盖已有输出；捕获的 publication failure 尝试恢复，恢复失败保留 backup，不保证崩溃原子性；fixture 不产生 live 证据。 | 执行 [signing tool tests](../../../scripts/tests/p2p-public-testnet-identity-v2-signing-tool.test.py) 的 deterministic prepare、unchanged payload、output alias、publication failure 和 verifier mismatch 断言。 | 对应候选的命令、退出码、断言输出与环境；本次未运行此技术验收。 | 产品适用性：N/A；理由：本行是 operator 文件与 CLI 验证合同，不定义玩家准入；范围：prepare/sign/assemble/verify。真实 provisioning 与 apply 授权未覆盖。 |

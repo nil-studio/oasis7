@@ -82,7 +82,86 @@ struct SegmentAttempt {
     failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
 }
 
+#[derive(Clone, Copy)]
+enum ReplayChecks {
+    AtDispatch,
+    NativeSegment,
+}
+
 impl Source<'_> {
+    fn replay_source(&self) -> Result<Source<'_>, PaidRuleBudgetError> {
+        let executable = match &self.executable {
+            WorkerExecutableV1::SealedFd(file) => WorkerExecutableV1::SealedFd(file),
+            WorkerExecutableV1::NativeBoundSealedFd { file, descriptor } => {
+                WorkerExecutableV1::NativeBoundSealedFd { file, descriptor }
+            }
+            WorkerExecutableV1::FixturePath(_) => return Err(PortError::Refused.into()),
+        };
+        Ok(Source {
+            executable,
+            limits: WorkerLimitsV1 {
+                address_space_bytes: self.limits.address_space_bytes,
+                max_request_bytes: self.limits.max_request_bytes,
+                max_output_bytes: self.limits.max_output_bytes,
+                wall_time_ms: self.limits.wall_time_ms,
+            },
+            cancelled: self.cancelled,
+            max_decode_owned: self.max_decode_owned,
+        })
+    }
+
+    // Check the same descriptor and wire limit as dispatch without borrowing
+    // an allocator or exposing the control page to the executor.
+    fn precheck_native<C: FnMut() -> bool>(
+        &self,
+        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        calls: &[PreparedSerialCall<'_>],
+        expected: &[ExpectedCall],
+    ) -> Result<(), PaidRuleBudgetError> {
+        use oasis7_wasm_executor::bounded_worker::NativeReplayRequestErrorV1 as Error;
+        let source = self.replay_source()?;
+        let worker = BoundedWorkerSandboxV1 {
+            executable: source.executable,
+            limits: source.limits,
+            allocator: &(),
+            cancelled: source.cancelled,
+        };
+        for (call, record) in calls.iter().zip(expected) {
+            let mut first = None;
+            let charge = RefCell::new(|visits, bytes| {
+                if first.is_some() {
+                    return false;
+                }
+                first = budget
+                    .charge_replay_work(self.cancelled, visits, bytes)
+                    .err();
+                first.is_none()
+            });
+            let checked = worker.check_native_replay_request_v1(
+                call.request(),
+                record.delivery.request_sha256,
+                &mut || !charge.borrow_mut()(0, 0),
+                &mut |visits, bytes| charge.borrow_mut()(visits, bytes),
+            );
+            // A denied control charge can also set the stop flag. Preserve
+            // the original error before interpreting the executor verdict.
+            if let Some(error) = first {
+                return Err(error);
+            }
+            match checked {
+                Ok(()) => {}
+                Err(Error::Cancelled) => return Err(PortError::Cancelled.into()),
+                Err(Error::DigestMismatch | Error::Encoding | Error::InvalidDescriptorLength) => {
+                    return Err(PortError::InvalidData.into());
+                }
+                Err(Error::RequestTooLarge | Error::NotNativeBound | Error::WorkRefused) => {
+                    return Err(PortError::Refused.into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     // Consume a concrete pre-admitted sequence. No lazy user callback can
     // claim a shorter length or choose the next request from a worker result.
     fn check_segment<C: FnMut() -> bool>(
@@ -90,6 +169,18 @@ impl Source<'_> {
         budget: &mut PaidRuleBudgetScope<'_, '_, C>,
         calls: std::vec::IntoIter<PreparedSerialCall<'_>>,
         expected: &[ExpectedCall],
+    ) -> SegmentAttempt {
+        self.compare_segment(budget, calls, expected, ReplayChecks::AtDispatch)
+    }
+
+    // NativeSegment only adds an early check. Both modes retain the
+    // per-dispatch check and compare complete measured results afterwards.
+    fn compare_segment<C: FnMut() -> bool>(
+        self,
+        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        calls: std::vec::IntoIter<PreparedSerialCall<'_>>,
+        expected: &[ExpectedCall],
+        checks: ReplayChecks,
     ) -> SegmentAttempt {
         let mut last_index = None;
         let mut delivery_audit = None;
@@ -110,10 +201,8 @@ impl Source<'_> {
                     // Borrow the remaining calls in execution order. Leave
                     // the iterator intact for the actual replay below.
                     for (call, record) in calls.as_slice().iter().zip(expected) {
-                        provisional.charge_replay_record(
-                            self.cancelled,
-                            size_of::<ExpectedCall>() + size_of::<LogicalUsage>(),
-                        )?;
+                        let bytes = (size_of::<ExpectedCall>() + size_of::<LogicalUsage>()) as u64;
+                        provisional.charge_replay_work(self.cancelled, bytes, bytes)?;
                         if !record.is_consistent_with(call) {
                             return Err(PortError::InvalidData.into());
                         }
@@ -127,25 +216,11 @@ impl Source<'_> {
                             .map(|(call, record)| (upper(call), record.logical)),
                     )?;
                 }
+                if matches!(checks, ReplayChecks::NativeSegment) {
+                    self.precheck_native(provisional, calls.as_slice(), expected)?;
+                }
                 for (index, (call, record)) in calls.zip(expected).enumerate() {
-                    let executable = match &self.executable {
-                        WorkerExecutableV1::SealedFd(file) => WorkerExecutableV1::SealedFd(file),
-                        WorkerExecutableV1::NativeBoundSealedFd { file, descriptor } => {
-                            WorkerExecutableV1::NativeBoundSealedFd { file, descriptor }
-                        }
-                        WorkerExecutableV1::FixturePath(_) => return Err(PortError::Refused.into()),
-                    };
-                    let worker = Source {
-                        executable,
-                        limits: WorkerLimitsV1 {
-                            address_space_bytes: self.limits.address_space_bytes,
-                            max_request_bytes: self.limits.max_request_bytes,
-                            max_output_bytes: self.limits.max_output_bytes,
-                            wall_time_ms: self.limits.wall_time_ms,
-                        },
-                        cancelled: self.cancelled,
-                        max_decode_owned: self.max_decode_owned,
-                    };
+                    let worker = self.replay_source()?;
                     last_index = Some(index);
                     // The native digest binds the borrowed descriptor as well as
                     // the call. Keep unbound controls on the original audit path.

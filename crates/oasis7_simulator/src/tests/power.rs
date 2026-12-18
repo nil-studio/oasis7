@@ -497,125 +497,68 @@ fn power_buy_allows_between_colocated_agents() {
 }
 
 #[test]
-fn power_buy_zero_price_uses_dynamic_market_quote() {
-    let mut config = WorldConfig::default();
-    config.power.market_base_price_per_pu = 2;
-    config.power.market_price_min_per_pu = 1;
-    config.power.market_price_max_per_pu = 50;
-    config.power.market_scarcity_price_max_bps = 30_000;
-    config.power.market_price_band_bps = 20_000;
-    let mut kernel = WorldKernel::with_config(config);
+fn power_buy_zero_price_uses_dynamic_market_quote_and_keeps_base_on_equal_supply() {
+    for (base_price, buy_amount, expected_settlement) in [(2_i64, 10_i64, 20_i64), (7, 20, 140)] {
+        let mut config = WorldConfig::default();
+        config.power.market_base_price_per_pu = base_price;
+        config.power.market_price_min_per_pu = 1;
+        config.power.market_price_max_per_pu = 50;
+        config.power.market_scarcity_price_max_bps = 30_000;
+        config.power.market_price_band_bps = 20_000;
+        let mut kernel = WorldKernel::with_config(config);
 
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "hub".to_string(),
-        name: "hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "seller".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "buyer".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.step_until_empty();
-    seed_owner_resource(
-        &mut kernel,
-        ResourceOwner::Agent {
+        kernel.submit_action(Action::RegisterLocation {
+            location_id: "hub".to_string(),
+            name: "hub".to_string(),
+            pos: pos(0, 0),
+            profile: LocationProfile::default(),
+        });
+        kernel.submit_action(Action::RegisterAgent {
             agent_id: "seller".to_string(),
-        },
-        ResourceKind::Electricity,
-        20,
-    );
-
-    kernel.submit_action(Action::BuyPower {
-        buyer: ResourceOwner::Agent {
+            location_id: "hub".to_string(),
+        });
+        kernel.submit_action(Action::RegisterAgent {
             agent_id: "buyer".to_string(),
-        },
-        seller: ResourceOwner::Agent {
-            agent_id: "seller".to_string(),
-        },
-        amount: 10,
-        price_per_pu: 0,
-    });
-    let event = kernel.step().expect("buy power");
-    let WorldEventKind::Power(PowerEvent::PowerTransferred {
-        amount,
-        loss,
-        quoted_price_per_pu,
-        price_per_pu,
-        settlement_amount,
-        ..
-    }) = event.kind
-    else {
-        panic!("expected power transferred event");
-    };
-    assert_eq!(amount, 10);
-    assert_eq!(loss, 0);
-    assert_eq!(quoted_price_per_pu, 2);
-    assert_eq!(price_per_pu, 2);
-    assert_eq!(settlement_amount, 20);
-}
+            location_id: "hub".to_string(),
+        });
+        kernel.step_until_empty();
+        seed_owner_resource(
+            &mut kernel,
+            ResourceOwner::Agent {
+                agent_id: "seller".to_string(),
+            },
+            ResourceKind::Electricity,
+            20,
+        );
 
-#[test]
-fn power_buy_zero_price_equal_supply_keeps_base_price() {
-    let mut config = WorldConfig::default();
-    config.power.market_base_price_per_pu = 7;
-    config.power.market_price_min_per_pu = 1;
-    config.power.market_price_max_per_pu = 50;
-    config.power.market_scarcity_price_max_bps = 30_000;
-    config.power.market_price_band_bps = 20_000;
-    let mut kernel = WorldKernel::with_config(config);
-
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "hub".to_string(),
-        name: "hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "seller".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "buyer".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.step_until_empty();
-    seed_owner_resource(
-        &mut kernel,
-        ResourceOwner::Agent {
-            agent_id: "seller".to_string(),
-        },
-        ResourceKind::Electricity,
-        20,
-    );
-
-    kernel.submit_action(Action::BuyPower {
-        buyer: ResourceOwner::Agent {
-            agent_id: "buyer".to_string(),
-        },
-        seller: ResourceOwner::Agent {
-            agent_id: "seller".to_string(),
-        },
-        amount: 20,
-        price_per_pu: 0,
-    });
-    let event = kernel.step().expect("buy power");
-    let WorldEventKind::Power(PowerEvent::PowerTransferred {
-        quoted_price_per_pu,
-        price_per_pu,
-        settlement_amount,
-        ..
-    }) = event.kind
-    else {
-        panic!("expected power transferred event");
-    };
-    assert_eq!(quoted_price_per_pu, 7);
-    assert_eq!(price_per_pu, 7);
-    assert_eq!(settlement_amount, 140);
+        kernel.submit_action(Action::BuyPower {
+            buyer: ResourceOwner::Agent {
+                agent_id: "buyer".to_string(),
+            },
+            seller: ResourceOwner::Agent {
+                agent_id: "seller".to_string(),
+            },
+            amount: buy_amount,
+            price_per_pu: 0,
+        });
+        let event = kernel.step().expect("buy power");
+        let WorldEventKind::Power(PowerEvent::PowerTransferred {
+            amount,
+            loss,
+            quoted_price_per_pu,
+            price_per_pu,
+            settlement_amount,
+            ..
+        }) = event.kind
+        else {
+            panic!("expected power transferred event");
+        };
+        assert_eq!(amount, buy_amount);
+        assert_eq!(loss, 0);
+        assert_eq!(quoted_price_per_pu, base_price);
+        assert_eq!(price_per_pu, base_price);
+        assert_eq!(settlement_amount, expected_settlement);
+    }
 }
 
 #[test]
@@ -925,181 +868,89 @@ fn cancel_power_order_removes_open_order() {
 }
 
 #[test]
-fn power_order_match_prefers_lower_ask_price() {
-    let mut config = WorldConfig::default();
-    config.power.market_base_price_per_pu = 2;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "hub".to_string(),
-        name: "hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "seller-high".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "seller-low".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "buyer".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.step_until_empty();
-    seed_owner_resource(
-        &mut kernel,
-        ResourceOwner::Agent {
-            agent_id: "seller-high".to_string(),
-        },
-        ResourceKind::Electricity,
-        20,
-    );
-    seed_owner_resource(
-        &mut kernel,
-        ResourceOwner::Agent {
-            agent_id: "seller-low".to_string(),
-        },
-        ResourceKind::Electricity,
-        20,
-    );
-
-    kernel.submit_action(Action::PlacePowerOrder {
-        owner: ResourceOwner::Agent {
-            agent_id: "seller-high".to_string(),
-        },
-        side: PowerOrderSide::Sell,
-        amount: 10,
-        limit_price_per_pu: 4,
-    });
-    let high_ask_event = kernel.step().expect("place high ask");
-    let high_ask_order_id = match high_ask_event.kind {
-        WorldEventKind::PowerOrderPlaced { order_id, .. } => order_id,
-        other => panic!("expected high ask order event, got {other:?}"),
-    };
-
-    kernel.submit_action(Action::PlacePowerOrder {
-        owner: ResourceOwner::Agent {
-            agent_id: "seller-low".to_string(),
-        },
-        side: PowerOrderSide::Sell,
-        amount: 10,
-        limit_price_per_pu: 2,
-    });
-    let low_ask_event = kernel.step().expect("place low ask");
-    let low_ask_order_id = match low_ask_event.kind {
-        WorldEventKind::PowerOrderPlaced { order_id, .. } => order_id,
-        other => panic!("expected low ask order event, got {other:?}"),
-    };
-
-    kernel.submit_action(Action::PlacePowerOrder {
-        owner: ResourceOwner::Agent {
-            agent_id: "buyer".to_string(),
-        },
-        side: PowerOrderSide::Buy,
-        amount: 10,
-        limit_price_per_pu: 5,
-    });
-    let buy_event = kernel.step().expect("place taker buy");
-    match buy_event.kind {
-        WorldEventKind::PowerOrderPlaced { fills, .. } => {
-            assert_eq!(fills.len(), 1);
-            assert_eq!(fills[0].sell_order_id, low_ask_order_id);
+fn power_order_match_enforces_price_time_priority() {
+    for (first_price, second_price, buy_amount, expect_first_matched) in
+        [(4i64, 2i64, 10i64, false), (2i64, 2i64, 5i64, true)]
+    {
+        let mut config = WorldConfig::default();
+        config.power.market_base_price_per_pu = 2;
+        let mut kernel = WorldKernel::with_config(config);
+        kernel.submit_action(Action::RegisterLocation {
+            location_id: "hub".to_string(),
+            name: "hub".to_string(),
+            pos: pos(0, 0),
+            profile: LocationProfile::default(),
+        });
+        for agent_id in ["seller-a", "seller-b", "buyer"] {
+            kernel.submit_action(Action::RegisterAgent {
+                agent_id: agent_id.to_string(),
+                location_id: "hub".to_string(),
+            });
         }
-        other => panic!("expected power order placed event, got {other:?}"),
-    }
-
-    assert!(
-        kernel
-            .model()
-            .power_order_book
-            .open_orders
-            .iter()
-            .any(|entry| entry.order_id == high_ask_order_id)
-    );
-}
-
-#[test]
-fn power_order_match_prefers_earlier_order_at_same_price() {
-    let mut config = WorldConfig::default();
-    config.power.market_base_price_per_pu = 2;
-    let mut kernel = WorldKernel::with_config(config);
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "hub".to_string(),
-        name: "hub".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "seller-a".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "seller-b".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.submit_action(Action::RegisterAgent {
-        agent_id: "buyer".to_string(),
-        location_id: "hub".to_string(),
-    });
-    kernel.step_until_empty();
-    seed_owner_resource(
-        &mut kernel,
-        ResourceOwner::Agent {
-            agent_id: "seller-a".to_string(),
-        },
-        ResourceKind::Electricity,
-        20,
-    );
-    seed_owner_resource(
-        &mut kernel,
-        ResourceOwner::Agent {
-            agent_id: "seller-b".to_string(),
-        },
-        ResourceKind::Electricity,
-        20,
-    );
-
-    kernel.submit_action(Action::PlacePowerOrder {
-        owner: ResourceOwner::Agent {
-            agent_id: "seller-a".to_string(),
-        },
-        side: PowerOrderSide::Sell,
-        amount: 10,
-        limit_price_per_pu: 2,
-    });
-    let first_ask_event = kernel.step().expect("place first ask");
-    let first_ask_order_id = match first_ask_event.kind {
-        WorldEventKind::PowerOrderPlaced { order_id, .. } => order_id,
-        other => panic!("expected first ask order event, got {other:?}"),
-    };
-
-    kernel.submit_action(Action::PlacePowerOrder {
-        owner: ResourceOwner::Agent {
-            agent_id: "seller-b".to_string(),
-        },
-        side: PowerOrderSide::Sell,
-        amount: 10,
-        limit_price_per_pu: 2,
-    });
-    kernel.step().expect("place second ask");
-
-    kernel.submit_action(Action::PlacePowerOrder {
-        owner: ResourceOwner::Agent {
-            agent_id: "buyer".to_string(),
-        },
-        side: PowerOrderSide::Buy,
-        amount: 5,
-        limit_price_per_pu: 5,
-    });
-    let buy_event = kernel.step().expect("place taker buy");
-    match buy_event.kind {
-        WorldEventKind::PowerOrderPlaced { fills, .. } => {
-            assert_eq!(fills.len(), 1);
-            assert_eq!(fills[0].sell_order_id, first_ask_order_id);
+        kernel.step_until_empty();
+        for seller in ["seller-a", "seller-b"] {
+            seed_owner_resource(
+                &mut kernel,
+                ResourceOwner::Agent {
+                    agent_id: seller.to_string(),
+                },
+                ResourceKind::Electricity,
+                20,
+            );
         }
-        other => panic!("expected power order placed event, got {other:?}"),
+
+        let mut ask_ids = Vec::new();
+        for (seller, price) in [("seller-a", first_price), ("seller-b", second_price)] {
+            kernel.submit_action(Action::PlacePowerOrder {
+                owner: ResourceOwner::Agent {
+                    agent_id: seller.to_string(),
+                },
+                side: PowerOrderSide::Sell,
+                amount: 10,
+                limit_price_per_pu: price,
+            });
+            let ev = kernel.step().expect("place ask");
+            let order_id = match ev.kind {
+                WorldEventKind::PowerOrderPlaced { order_id, .. } => order_id,
+                other => panic!("expected ask order event, got {other:?}"),
+            };
+            ask_ids.push(order_id);
+        }
+
+        kernel.submit_action(Action::PlacePowerOrder {
+            owner: ResourceOwner::Agent {
+                agent_id: "buyer".to_string(),
+            },
+            side: PowerOrderSide::Buy,
+            amount: buy_amount,
+            limit_price_per_pu: 5,
+        });
+        let buy_event = kernel.step().expect("place taker buy");
+        let expected_winner = if expect_first_matched {
+            ask_ids[0]
+        } else {
+            ask_ids[1]
+        };
+        match buy_event.kind {
+            WorldEventKind::PowerOrderPlaced { fills, .. } => {
+                assert_eq!(fills.len(), 1);
+                assert_eq!(fills[0].sell_order_id, expected_winner);
+            }
+            other => panic!("expected power order placed event, got {other:?}"),
+        }
+        let resting_id = if expect_first_matched {
+            ask_ids[1]
+        } else {
+            ask_ids[0]
+        };
+        assert!(
+            kernel
+                .model()
+                .power_order_book
+                .open_orders
+                .iter()
+                .any(|entry| entry.order_id == resting_id)
+        );
     }
 }
 
@@ -1188,3 +1039,6 @@ fn power_order_match_sweeps_many_resting_orders_in_priority_order() {
     }
     assert!(kernel.model().power_order_book.open_orders.is_empty());
 }
+
+#[path = "power_thermal_mining.rs"]
+mod power_thermal_mining;

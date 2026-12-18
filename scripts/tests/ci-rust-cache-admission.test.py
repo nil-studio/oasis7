@@ -254,9 +254,9 @@ class AdmissionTests(unittest.TestCase):
             self.api,
         )['allowed'])
         images = {
-            'rust-image-components': 'ci-rust-build-components-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad',
-            'rust-image-net': 'ci-rust-wasm-build-f82ed31030868c2df156d9a6b678e178bf5fd55e2ba4a103402695132413731d',
-            'rust-image-support': 'ci-rust-package-runtime-0ef40b72abb6374efbb3817fe9f4bf6b9a1603c87de17e7b614623f9fabdde19',
+            'rust-image-components': 'ci-rust-build-components-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb',
+            'rust-image-net': 'ci-rust-wasm-build-2eb093d12f816412378099d49263ebf2160f1dadc969601d241486583deb8bac',
+            'rust-image-support': 'ci-rust-package-runtime-24235ad808a0785f0fc881efd0ec241bb461bc23ee2f6c4de87f0fbf6e144e04',
         }
         event = self.root / 'component-image-event.json'
         for family, namespace in images.items():
@@ -371,7 +371,7 @@ class AdmissionTests(unittest.TestCase):
 
     def test_component_image_writer_rejects_a_different_actual_checkout(self):
         family = 'rust-image-components'
-        namespace = 'ci-rust-build-components-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad'
+        namespace = 'ci-rust-build-components-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb'
         environment = self.environment | {'OASIS7_DEPENDENCY_CACHE_FAMILY': family,
             'INPUT_SHARED-KEY': namespace, 'GITHUB_JOB': 'rust-image-component-cache'}
         self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
@@ -1129,7 +1129,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         drifted_ordinary['_reusable-rust-ordinary-builds.yml'] = drifted_ordinary[
             '_reusable-rust-ordinary-builds.yml'
         ].replace(
-            'ci-ordinary-image-676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0',
+            'ci-ordinary-image-098efa0b715c5ff6dcd6ca3f445bba5803954c04b92176264fd833f733383188',
             'ci-ordinary-image-' + 'f' * 64,
         )
         with self.assertRaisesRegex(AssertionError, "writer 'ordinary-image' shared-key"):
@@ -1140,7 +1140,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         drifted_formal['_reusable-rust-formal-debug-builds.yml'] = drifted_formal[
             '_reusable-rust-formal-debug-builds.yml'
         ].replace(
-            'ci-formal-debug-deps-image-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad',
+            'ci-formal-debug-deps-image-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb',
             'ci-formal-debug-deps-image-' + 'd' * 64,
         )
         with self.assertRaisesRegex(AssertionError, "writer 'formal-debug-image' shared-key"):

@@ -1,6 +1,6 @@
 import { Show } from "solid-js";
 
-function shouldShowHostedTestLogin() {
+export function shouldShowHostedTestLogin() {
   const value = String(new URLSearchParams(window.location.search || "").get("hosted_test_login") || "")
     .trim()
     .toLowerCase();

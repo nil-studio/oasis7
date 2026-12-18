@@ -100,19 +100,38 @@ fn world_genesis_source_only_raw_zstd_mirrors_drop_and_recovery_stream_originals
         64,
         2 * oasis7_formal_protocol::incremental_value::VALUE_CHUNK_BYTES + 17,
     ] {
-        run_artifact_physical_case(length);
+        run_artifact_physical_case(length, PageCompression::Raw);
+    }
+}
+
+#[test]
+fn world_genesis_source_only_raw_zstd_mirrors_drop_and_recovery_stream_originals_across_value_chunks_zstd()
+ {
+    for length in [
+        64,
+        2 * oasis7_formal_protocol::incremental_value::VALUE_CHUNK_BYTES + 17,
+    ] {
+        run_artifact_physical_case(length, PageCompression::Zstd);
     }
 }
 
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn world_genesis_source_only_raw_zstd_mirrors_drop_and_recovery_stream_large_originals() {
-    for length in [64, 1 << 20, 32 << 20] {
-        run_artifact_physical_case(length);
+    for length in [1 << 20, 32 << 20] {
+        run_artifact_physical_case(length, PageCompression::Raw);
     }
 }
-fn run_artifact_physical_case(length: usize) {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn world_genesis_source_only_raw_zstd_mirrors_drop_and_recovery_stream_large_originals_zstd() {
+    for length in [1 << 20, 32 << 20] {
+        run_artifact_physical_case(length, PageCompression::Zstd);
+    }
+}
+fn run_artifact_physical_case(length: usize, compression: PageCompression) {
+    {
         let directory = Directory::new();
         let paths = [
             directory.0.join("source"),

@@ -51,6 +51,7 @@ fn governance_authorization_formal_node_hook_uses_qualified_committed_cut() {
         _identity_lease: None,
         writer: backing,
         consumed_terminal: None,
+        terminal_action_budget: None,
         publication_sink: None,
         durable_set_arm: None,
         admission_gate: None,

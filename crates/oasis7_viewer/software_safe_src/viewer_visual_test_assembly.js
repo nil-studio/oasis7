@@ -372,13 +372,6 @@ function setFixtureHostedGate() {
     runtimeStatus: "guest",
     error: "session validation requires hosted login",
   };
-  core.state.hostedLogin.handle = "player@example.com";
-  core.state.hostedLogin.challengeId = "fixture-challenge";
-  core.state.hostedLogin.maskedLoginHint = "p***@example.com";
-  core.state.hostedLogin.deliveryMode = "email";
-  core.state.hostedLogin.accountExists = true;
-  core.state.hostedLogin.error = "Enter the latest verification code to continue.";
-  core.state.hostedLogin.retryAfterSeconds = 18;
 }
 
 function openFixtureDetails(name) {

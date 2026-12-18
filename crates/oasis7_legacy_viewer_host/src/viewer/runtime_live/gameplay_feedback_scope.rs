@@ -688,10 +688,7 @@ impl ViewerRuntimeLiveServer {
             });
         let feedback = local.or(private);
         session.last_world_service_snapshot_source = self
-            .config
-            .world_service
-            .as_ref()
-            .and_then(|config| config.read_authority().ok())
+            .configured_service_reader()
             .map(|reader| reader.cache_partition_key().to_owned());
         session.last_world_service_snapshot = self
             .verified_world_view

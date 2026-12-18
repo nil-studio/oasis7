@@ -48,16 +48,26 @@ pub mod rules;
 pub mod snapshot;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod snapshot_delta;
+// dark: #9840
+#[cfg(not(target_arch = "wasm32"))]
+pub mod spatial_beacon_conflict;
+// dark: #9838
+#[cfg(not(target_arch = "wasm32"))]
+pub mod standing_policy;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod state;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod builtin_factory_catalog {
-    pub use oasis7_agent_api::world_quote::builtin_factory_spec;
+    pub use oasis7_agent_api::world_quote::{
+        builtin_factory_spec, builtin_or_progression_factory_spec, progression_factory_spec,
+    };
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod builtin_recipe_catalog {
-    pub use oasis7_agent_api::world_quote::builtin_recipe_plan;
+    pub use oasis7_agent_api::world_quote::{
+        builtin_or_progression_recipe_plan, builtin_recipe_plan, progression_mining_recipe_plan,
+    };
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cognition_feedback_contract;
@@ -144,6 +154,12 @@ pub use rules::*;
 pub use snapshot::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use snapshot_delta::*;
+// dark: #9840
+#[cfg(not(target_arch = "wasm32"))]
+pub use spatial_beacon_conflict::*;
+// dark: #9838
+#[cfg(not(target_arch = "wasm32"))]
+pub use standing_policy::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use state::*;
 #[cfg(not(target_arch = "wasm32"))]

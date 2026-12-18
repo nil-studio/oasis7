@@ -370,19 +370,36 @@ catalog_actions! {
     OpenEconomicContract { creator_agent_id: string, contract_id: string, counterparty_agent_id: string, settlement_kind: resource, settlement_amount: integer, reputation_stake: integer, expires_at: integer, description: string },
 }
 
-pub(super) fn root<const PLANT_ONLY: bool>(
+fn root<const PLANT_ONLY: bool>(
     f: &mut DecodeFrame<'_, '_>,
     span: CborSpan,
 ) -> DecodeResult<ConsensusActionPayloadEnvelope> {
     let [version, body] = f.fields(span, ["version", "body"], None, 0)?;
-    if f.integer::<u8>(required(version)?, 1)? != 1 {
-        return Err(DecodeError::Invalid);
-    }
+    check_version(f, version)?;
     let (tag, data, d) = f.tag(required(body)?, "adjacent", "type", "data", 1, None)?;
     f.comparisons(1, tag.0.len())?;
     if tag.0 != "simulator_action" {
         return Err(DecodeError::Invalid);
     }
+    read_body::<PLANT_ONLY>(f, data, d)
+}
+
+pub(super) fn check_version(
+    f: &mut DecodeFrame<'_, '_>,
+    version: Option<CborSpan>,
+) -> DecodeResult<()> {
+    if f.integer::<u8>(required(version)?, 1)? != 1 {
+        return Err(DecodeError::Invalid);
+    }
+    Ok(())
+}
+
+// Both roots have validated the v1 envelope and the adjacent simulator tag.
+pub(super) fn read_body<const PLANT_ONLY: bool>(
+    f: &mut DecodeFrame<'_, '_>,
+    data: Option<CborSpan>,
+    d: usize,
+) -> DecodeResult<ConsensusActionPayloadEnvelope> {
     let [action, source] = f.fields(required(data)?, ["action", "submitter"], None, d)?;
     let source = submitter(f, required(source)?, d + 1)?;
     let (tag, data, d) = f.tag(required(action)?, "adjacent", "type", "data", d + 1, None)?;
@@ -581,6 +598,7 @@ fn catalog_roundtrips_actions_without_releasing_the_producer() {
         )
         .unwrap();
         catalog_tests::assert_refunds(&raw, &memory, &work, 1 << 20);
+        let start = work.visits_remaining;
         let unified = crate::consensus_action_payload::decode_paid_consensus_catalog_v1(
             &raw,
             &memory,
@@ -596,11 +614,18 @@ fn catalog_roundtrips_actions_without_releasing_the_producer() {
         );
         drop(unified);
         assert_eq!(memory.used(), raw.reserved_bytes());
+        let midpoint = work.visits_remaining;
         let before = work.bytes_remaining;
         let typed =
             decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, 1 << 20)
                 .unwrap();
         assert_eq!(typed.value(), &envelope);
+        // Two extra field comparisons per envelope key and three extra tags.
+        // No visits for a second walk of the payload.
+        assert_eq!(
+            start - midpoint,
+            midpoint - work.visits_remaining + 2 * 2 + 3
+        );
         assert_eq!(memory.used(), raw.reserved_bytes() + typed.reserved_bytes());
         drop(typed);
         assert_eq!(memory.used(), raw.reserved_bytes());
@@ -617,7 +642,7 @@ fn catalog_roundtrips_actions_without_releasing_the_producer() {
 }
 
 #[test]
-fn catalog_rejects_explicit_null_for_omitted_string() {
+fn catalog_rejects_invalid_envelope_fields_and_explicit_null_for_omitted_string() {
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
     let mut work = CanonicalCborWorkV1 {
         visits_remaining: 1_000_000,
@@ -634,26 +659,46 @@ fn catalog_rejects_explicit_null_for_omitted_string() {
         },
         ActionSubmitter::System,
     );
-    let mut value = serde_json::to_value(envelope).unwrap();
-    value["body"]["data"]["action"]["data"]["target_agent_id"] = serde_json::Value::Null;
-    let bytes = oasis7_wasm_abi::encode_canonical_cbor(&value).unwrap();
-    let raw = memory
-        .reserve(
-            bytes.capacity(),
-            oasis7_proto::memory_budget::MemoryClass::Ordinary,
-        )
-        .unwrap()
-        .retain(bytes);
-    assert!(matches!(
-        super::decode_paid_consensus_catalog_v1(&raw, &memory, &mut work, &mut || false, 1 << 20),
-        Err(DecodeError::Invalid)
-    ));
-    assert_eq!(memory.used(), raw.reserved_bytes());
-    assert!(matches!(
-        decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, 1 << 20),
-        Err(DecodeError::Invalid)
-    ));
-    assert_eq!(memory.used(), raw.reserved_bytes());
-    drop(raw);
-    assert_eq!(memory.used(), 0);
+    let valid = serde_json::to_value(envelope).unwrap();
+    for field in [
+        "version",
+        "auth",
+        "gameplay_submission_origin",
+        "target_agent_id",
+    ] {
+        let mut value = valid.clone();
+        match field {
+            "version" => value[field] = serde_json::json!(2),
+            "target_agent_id" => {
+                value["body"]["data"]["action"]["data"][field] = serde_json::Value::Null
+            }
+            _ => value[field] = serde_json::Value::Null,
+        }
+        let bytes = oasis7_wasm_abi::encode_canonical_cbor(&value).unwrap();
+        let raw = memory
+            .reserve(
+                bytes.capacity(),
+                oasis7_proto::memory_budget::MemoryClass::Ordinary,
+            )
+            .unwrap()
+            .retain(bytes);
+        assert!(matches!(
+            super::decode_paid_consensus_catalog_v1(
+                &raw,
+                &memory,
+                &mut work,
+                &mut || false,
+                1 << 20
+            ),
+            Err(DecodeError::Invalid)
+        ));
+        assert_eq!(memory.used(), raw.reserved_bytes());
+        assert!(matches!(
+            decode_paid_simulator_catalog_v1(&raw, &memory, &mut work, &mut || false, 1 << 20),
+            Err(DecodeError::Invalid)
+        ));
+        assert_eq!(memory.used(), raw.reserved_bytes());
+        drop(raw);
+        assert_eq!(memory.used(), 0);
+    }
 }

@@ -483,7 +483,7 @@ fn runtime_collect_data_anonymous_rejection_stays_on_its_connection() {
 }
 
 #[test]
-fn fresh_legacy_chat_and_prompt_success_replace_only_the_requesting_connections_feedback() {
+fn fresh_chat_and_negotiated_prompt_success_replace_only_the_requesting_connections_feedback() {
     let _guard = lock_test_llm_env();
     for prompt in [false, true] {
         let mut server = ViewerRuntimeLiveServer::new(
@@ -494,7 +494,7 @@ fn fresh_legacy_chat_and_prompt_success_replace_only_the_requesting_connections_
         let agent = server.world.state().agents.keys().next().unwrap().clone();
         seed_agent_chat_oc(&mut server, &agent);
         let (public, private) = test_signer(217);
-        register_runtime_session(
+        let registration = register_runtime_session(
             &mut server,
             "legacy-feedback-owner",
             Some(&agent),
@@ -510,6 +510,13 @@ fn fresh_legacy_chat_and_prompt_success_replace_only_the_requesting_connections_
                             agent_id: agent.clone(),
                             player_id: "legacy-feedback-owner".into(),
                             expected_version: Some(0),
+                            request_id: Some("apply-feedback".into()),
+                            session_epoch: registration.session_epoch,
+                            binding_epoch: registration.binding_epoch,
+                            expected_authority_epoch: Some(
+                                server.prompt_control_authority.authority_epoch.clone(),
+                            ),
+                            updated_by: Some("legacy-feedback-owner".into()),
                             system_prompt_override: Some(Some("system guidance".into())),
                             ..Default::default()
                         },
@@ -544,6 +551,9 @@ fn fresh_legacy_chat_and_prompt_success_replace_only_the_requesting_connections_
             }
         };
         let mut sender = RuntimeLiveSession::new();
+        if prompt {
+            sender.negotiated_protocol = prompt_write_protocol();
+        }
         server.record_session_gameplay_rejection(
             &mut sender,
             &GameplayActionError {
@@ -605,6 +615,9 @@ fn fresh_legacy_chat_and_prompt_success_replace_only_the_requesting_connections_
         );
         let mut other = RuntimeLiveSession::new();
         other.current_player_id = Some("legacy-feedback-owner".into());
+        if prompt {
+            other.negotiated_protocol = prompt_write_protocol();
+        }
         assert!(session_feedback(&mut server, &mut other).is_none());
         assert!(server.latest_player_gameplay_feedback.is_none());
 

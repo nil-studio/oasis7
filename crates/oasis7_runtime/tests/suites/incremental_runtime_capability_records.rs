@@ -238,11 +238,16 @@ macro_rules! read_ctx {
 
 #[test]
 fn capability_records_cold_original_values() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_capability_records_cold_original_values(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn capability_records_cold_original_values_zstd() {
+    exercise_capability_records_cold_original_values(&[PageCompression::Zstd]);
+}
+
+fn exercise_capability_records_cold_original_values(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");

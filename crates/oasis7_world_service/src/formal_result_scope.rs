@@ -67,17 +67,32 @@ mod tests {
         }
     }
 
-    #[test]
-    fn formal_first_agent_receipt_is_readable_only_by_its_original_sender_without_owner_grant() {
-        let request = request("claim_first_agent");
-        let world = oasis7_runtime::World::new();
-        let result = CanonicalIntentResultV1 {
-            request: request.clone(),
+    fn bootstrap_result() -> CanonicalIntentResultV1 {
+        CanonicalIntentResultV1 {
+            request: request("claim_first_agent"),
             action_id: 1,
             committed_height: 1,
             receipt: serde_json::json!({"agent_registered": true}),
             rejected: None,
-        };
+        }
+    }
+
+    #[test]
+    fn formal_receipt_reuse_checks_the_ledger_key_and_preserves_the_full_result() {
+        let result = bootstrap_result();
+        let key = correlation::key_digest(&result.request.correlation.key).unwrap();
+        let stored = serde_json::to_value(&result).unwrap();
+        let checked = correlation::validate_result_record(&key, &stored).unwrap();
+        assert_eq!(checked, result);
+        assert!(correlation::validate_result_record("wrong-key", &stored).is_err());
+        super::super::tests::check_cached_ledger_candidate(result);
+    }
+
+    #[test]
+    fn formal_first_agent_receipt_is_readable_only_by_its_original_sender_without_owner_grant() {
+        let result = bootstrap_result();
+        let request = result.request.clone();
+        let world = oasis7_runtime::World::new();
         let leaf = outcome_leaf(&world, &result, 2).unwrap();
         assert_eq!(leaf.visibility_scope, "public");
         let sender = &request.correlation.key.verified_subject;

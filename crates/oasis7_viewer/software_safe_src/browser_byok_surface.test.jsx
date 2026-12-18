@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
-vi.mock("./model_connection_panel.jsx", () => ({ ModelConnectionPanel: (props) => <p>{props.managementOnly ? "Legacy management only" : "Legacy enabled"}</p> }));
+vi.mock("./model_connection_panel.jsx", () => ({ ModelConnectionPanel: () => <p>Legacy management only</p> }));
 import { BrowserByokSurface } from "./browser_byok_surface.jsx";
 afterEach(cleanup);
 const ownerProps = { protocolLoader: async () => ({}), createOwnerEntry: () => ({ inspect: async () => ({ state: "ready", agentId: "agent", taskId: "task" }) }) };

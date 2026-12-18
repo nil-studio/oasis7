@@ -649,109 +649,111 @@ fn artifact_qualification_rejects_generic_valid_same_name_in_wrong_root_namespac
 
 #[test]
 fn raw_and_zstd_family_qualification_closes_every_runtime_artifact_record() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
+    run_family_qualification(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn raw_and_zstd_family_qualification_closes_every_runtime_artifact_record_zstd() {
+    run_family_qualification(PageCompression::Zstd);
+}
+fn run_family_qualification(compression: PageCompression) {
+    let (manifest, delta, builtin_entries) = rich_sources();
+    let builtin = BuiltinSource(&builtin_entries);
+    let source = RuntimeArtifactResourcesRefV1 {
+        chain_resource_manifest: &manifest,
+        latest_chain_resource_delta: Some(&delta),
+        builtin_release_manifest: &builtin,
     };
-    for &compression in compressions {
-        let (manifest, delta, builtin_entries) = rich_sources();
-        let builtin = BuiltinSource(&builtin_entries);
-        let source = RuntimeArtifactResourcesRefV1 {
-            chain_resource_manifest: &manifest,
-            latest_chain_resource_delta: Some(&delta),
-            builtin_release_manifest: &builtin,
-        };
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let (canonical, _producer_memory) = persist_sources(&path, compression, &source);
-        let memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
-        let store =
-            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
-                .unwrap();
-        let artifact_root = StateRootV1::from_canonical_bytes(&canonical).unwrap();
-        let mut roots = bounded_root_set(artifact_root);
-        install_governance_control_roots(&store, &memory, &mut roots);
-        let proof = qualify(&store, &memory, &roots).expect("complete typed family");
-        assert_eq!(proof.record_counts(), [1, 1, 1]);
-        let digest = roots.digest().unwrap();
-        assert!(proof.uses_budget(&memory));
-        proof
-            .validate_binding(&digest, MemoryClass::Ordinary)
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let (canonical, _producer_memory) = persist_sources(&path, compression, &source);
+    let memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
             .unwrap();
-        assert!(
-            proof
-                .validate_binding(&digest, MemoryClass::Recovery)
-                .is_err()
-        );
-        let other_memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
-        assert!(!proof.uses_budget(&other_memory));
-        let mut other_roots = roots.clone();
-        other_roots
-            .state
-            .iter_mut()
-            .find(|root| root.namespace == StateNamespaceV1::Authorization)
-            .unwrap()
-            .clone_from(&StateRootV1::empty(StateNamespaceV1::Authorization).unwrap());
-        assert!(
-            proof
-                .validate_binding(&other_roots.digest().unwrap(), MemoryClass::Ordinary)
-                .is_err()
-        );
-    }
+    let artifact_root = StateRootV1::from_canonical_bytes(&canonical).unwrap();
+    let mut roots = bounded_root_set(artifact_root);
+    install_governance_control_roots(&store, &memory, &mut roots);
+    let proof = qualify(&store, &memory, &roots).expect("complete typed family");
+    assert_eq!(proof.record_counts(), [1, 1, 1]);
+    let digest = roots.digest().unwrap();
+    assert!(proof.uses_budget(&memory));
+    proof
+        .validate_binding(&digest, MemoryClass::Ordinary)
+        .unwrap();
+    assert!(
+        proof
+            .validate_binding(&digest, MemoryClass::Recovery)
+            .is_err()
+    );
+    let other_memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
+    assert!(!proof.uses_budget(&other_memory));
+    let mut other_roots = roots.clone();
+    other_roots
+        .state
+        .iter_mut()
+        .find(|root| root.namespace == StateNamespaceV1::Authorization)
+        .unwrap()
+        .clone_from(&StateRootV1::empty(StateNamespaceV1::Authorization).unwrap());
+    assert!(
+        proof
+            .validate_binding(&other_roots.digest().unwrap(), MemoryClass::Ordinary)
+            .is_err()
+    );
 }
 
 #[test]
 fn original_genesis_with_absent_optional_values_qualifies_without_forged_cells() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
-    for &compression in compressions {
-        let (mut manifest, mut delta, builtins) = rich_sources();
-        // The original producer encodes .present=false and deliberately does
-        // not emit a .value cell; the family verifier must accept this shape
-        // without weakening required metadata/count/child checks.
-        manifest.genesis_ref = None;
-        manifest.created_at_block_hash = None;
-        for chunk in manifest.generated_chunks.values_mut() {
-            chunk.commit_ref.block_hash = None;
-            chunk.commit_ref.event_id = None;
-            chunk.commit_ref.action_id = None;
-        }
-        manifest.refresh_hashes();
-        delta.action_id = None;
-        delta.event_id = None;
-        delta.commit_block_hash = None;
-        let builtin = BuiltinSource(&builtins);
-        let source = RuntimeArtifactResourcesRefV1 {
-            chain_resource_manifest: &manifest,
-            latest_chain_resource_delta: Some(&delta),
-            builtin_release_manifest: &builtin,
-        };
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let (canonical, _producer_memory) = persist_sources(&path, compression, &source);
-        let memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
-        let store =
-            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
-                .unwrap();
-        let roots = bounded_root_set(StateRootV1::from_canonical_bytes(&canonical).unwrap());
-        let qualified = qualify(&store, &memory, &roots)
-            .expect("genuine GEN optional-absent family must qualify");
-        assert_eq!(qualified.record_counts(), [1, 1, 1]);
-        assert!(qualified.uses_budget(&memory));
-        let identity = roots.digest().unwrap();
-        qualified
-            .validate_binding(&identity, MemoryClass::Ordinary)
-            .unwrap();
-        assert!(
-            qualified
-                .validate_binding(&identity, MemoryClass::Recovery)
-                .is_err()
-        );
+    run_absent_optional_qualification(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn original_genesis_with_absent_optional_values_qualifies_without_forged_cells_zstd() {
+    run_absent_optional_qualification(PageCompression::Zstd);
+}
+fn run_absent_optional_qualification(compression: PageCompression) {
+    let (mut manifest, mut delta, builtins) = rich_sources();
+    // The original producer encodes .present=false and deliberately does
+    // not emit a .value cell; the family verifier must accept this shape
+    // without weakening required metadata/count/child checks.
+    manifest.genesis_ref = None;
+    manifest.created_at_block_hash = None;
+    for chunk in manifest.generated_chunks.values_mut() {
+        chunk.commit_ref.block_hash = None;
+        chunk.commit_ref.event_id = None;
+        chunk.commit_ref.action_id = None;
     }
+    manifest.refresh_hashes();
+    delta.action_id = None;
+    delta.event_id = None;
+    delta.commit_block_hash = None;
+    let builtin = BuiltinSource(&builtins);
+    let source = RuntimeArtifactResourcesRefV1 {
+        chain_resource_manifest: &manifest,
+        latest_chain_resource_delta: Some(&delta),
+        builtin_release_manifest: &builtin,
+    };
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let (canonical, _producer_memory) = persist_sources(&path, compression, &source);
+    let memory = MemoryBudget::new(64 << 20, 16 << 20).unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
+            .unwrap();
+    let roots = bounded_root_set(StateRootV1::from_canonical_bytes(&canonical).unwrap());
+    let qualified =
+        qualify(&store, &memory, &roots).expect("genuine GEN optional-absent family must qualify");
+    assert_eq!(qualified.record_counts(), [1, 1, 1]);
+    assert!(qualified.uses_budget(&memory));
+    let identity = roots.digest().unwrap();
+    qualified
+        .validate_binding(&identity, MemoryClass::Ordinary)
+        .unwrap();
+    assert!(
+        qualified
+            .validate_binding(&identity, MemoryClass::Recovery)
+            .is_err()
+    );
 }
 
 #[test]
@@ -888,71 +890,224 @@ fn full_qualification_rejects_orphan_count_and_wrong_owner_child_binding() {
 
 #[test]
 fn delta_tick_overlay_seals_one_outer_write_and_requalifies_cold_root() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
+    run_delta_tick_overlay(PageCompression::Raw);
+}
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn delta_tick_overlay_seals_one_outer_write_and_requalifies_cold_root_zstd() {
+    run_delta_tick_overlay(PageCompression::Zstd);
+}
+fn run_delta_tick_overlay(compression: PageCompression) {
+    let directory = Directory::new();
+    let path = directory.0.join("pages");
+    let (manifest, delta, builtins) = transition_sources();
+    let initial_tick = delta.tick;
+    let builtin_source = BuiltinSource(&builtins);
+    let source = RuntimeArtifactResourcesRefV1 {
+        chain_resource_manifest: &manifest,
+        latest_chain_resource_delta: Some(&delta),
+        builtin_release_manifest: &builtin_source,
     };
-    for &compression in compressions {
-        let directory = Directory::new();
-        let path = directory.0.join("pages");
-        let (manifest, delta, builtins) = transition_sources();
-        let initial_tick = delta.tick;
-        let builtin_source = BuiltinSource(&builtins);
-        let source = RuntimeArtifactResourcesRefV1 {
-            chain_resource_manifest: &manifest,
-            latest_chain_resource_delta: Some(&delta),
-            builtin_release_manifest: &builtin_source,
-        };
-        let (canonical, memory) = persist_sources(&path, compression, &source);
-        let store =
-            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
-                .unwrap();
-        let artifact_root = StateRootV1::from_canonical_bytes(&canonical).unwrap();
-        let roots = bounded_root_set(artifact_root);
-        let qualified = qualify(&store, &memory, &roots).unwrap();
-        assert_eq!(qualified.record_counts()[1], 1);
-
-        let parent = ExecutionParent {
-            commit: [0x6b; 32],
-            roots: roots.clone(),
-            authority: AuthorityBinding {
-                token: [0x9c; 32],
-                epoch: 4,
-            },
-        };
-        let live = parent.fence().unwrap();
-        let state = store
-            .state_session(physical(), MemoryClass::Ordinary)
+    let (canonical, memory) = persist_sources(&path, compression, &source);
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
             .unwrap();
-        let mut transaction = ExecutionTransaction::begin(
-            parent.clone(),
-            [0x71; 32],
-            &state,
-            &memory,
-            TransactionLimits {
-                max_reads: 16,
-                max_writes: 4,
-                max_facts: 0,
-                max_pending_node_bytes: 2 << 20,
-            },
-        )
+    let artifact_root = StateRootV1::from_canonical_bytes(&canonical).unwrap();
+    let roots = bounded_root_set(artifact_root);
+    let qualified = qualify(&store, &memory, &roots).unwrap();
+    assert_eq!(qualified.record_counts()[1], 1);
+
+    let parent = ExecutionParent {
+        commit: [0x6b; 32],
+        roots: roots.clone(),
+        authority: AuthorityBinding {
+            token: [0x9c; 32],
+            epoch: 4,
+        },
+    };
+    let live = parent.fence().unwrap();
+    let state = store
+        .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
-        let reader = store.value_session(physical());
-        let mut reader_io = logical();
-        let mut key_work = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
-        let mut writer = store.value_session(physical());
-        let mut writer_io = logical();
-        let mut writer_key_work = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
-        let mut write = MemberRecordWriteContext {
-            sink: &mut writer,
+    let mut transaction = ExecutionTransaction::begin(
+        parent.clone(),
+        [0x71; 32],
+        &state,
+        &memory,
+        TransactionLimits {
+            max_reads: 16,
+            max_writes: 4,
+            max_facts: 0,
+            max_pending_node_bytes: 2 << 20,
+        },
+    )
+    .unwrap();
+    let reader = store.value_session(physical());
+    let mut reader_io = logical();
+    let mut key_work = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
+    let mut writer = store.value_session(physical());
+    let mut writer_io = logical();
+    let mut writer_key_work = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
+    let mut write = MemberRecordWriteContext {
+        sink: &mut writer,
+        memory: &memory,
+        io: &mut writer_io,
+        key_work: &mut writer_key_work,
+        limits: MemberRecordLimitsV1 {
+            semantic_bytes: 1 << 20,
+            payload_bytes: 8 << 20,
+            record_bytes: 16 << 20,
+        },
+        cancelled: || false,
+    };
+    let mut work = RuntimeArtifactResourcesWorkV1 {
+        cells_remaining: 4096,
+        max_pending_node_bytes: 2 << 20,
+    };
+    let initial_guard = transaction.guard();
+    let after_tick = initial_tick + 7;
+    let mut context = WorldFieldOverlayContextV1 {
+        transaction: &mut transaction,
+        values: ValueReadContext {
+            source: &reader,
             memory: &memory,
-            io: &mut writer_io,
-            key_work: &mut writer_key_work,
+            class: MemoryClass::Ordinary,
+            io: &mut reader_io,
+        },
+        key_work: &mut key_work,
+        semantic_bytes: 1 << 20,
+        record_bytes: 16 << 20,
+        take_state_error: || state.take_read_error().map(super::typed),
+        cancelled: || false,
+    };
+    assert!(
+        change_runtime_artifact_delta_tick_overlay_v1(
+            RuntimeArtifactDeltaTickChangeV1 {
+                expected: initial_tick,
+                after: after_tick,
+            },
+            &qualified,
+            &mut context,
+            &mut write,
+            &mut work,
+            &initial_guard,
+            &live,
+        )
+        .unwrap()
+    );
+    let second_guard = context.transaction.guard();
+    assert!(
+        !change_runtime_artifact_delta_tick_overlay_v1(
+            RuntimeArtifactDeltaTickChangeV1 {
+                expected: after_tick,
+                after: after_tick,
+            },
+            &qualified,
+            &mut context,
+            &mut write,
+            &mut work,
+            &second_guard,
+            &live,
+        )
+        .unwrap()
+    );
+    let final_guard = transaction.guard();
+    let sealed = transaction.seal(&final_guard, &live, 0).unwrap();
+    assert_eq!(sealed.record.reads.len(), 2);
+    assert_eq!(sealed.record.writes.len(), 1);
+    let expected_outer = WorldFieldKeyV1::new(
+        RuntimeArtifactFieldV1::LatestChainResourceDelta.descriptor(),
+        WorldFieldRecordKindV1::Entry,
+        Some(unit_semantic_digest()),
+    )
+    .unwrap();
+    assert_eq!(
+        sealed.record.writes[0].mutation.key,
+        expected_outer.as_bytes()
+    );
+    assert_eq!(
+        sealed.record.writes[0].namespace,
+        StateNamespaceV1::Artifacts
+    );
+
+    let verifier_state = store
+        .state_session(physical(), MemoryClass::Ordinary)
+        .unwrap();
+    let verified = TransitionVerifier {
+        parent: &parent,
+        operation: [0x71; 32],
+        source: &verifier_state,
+        memory: &memory,
+        class: MemoryClass::Ordinary,
+        max_pending_node_bytes: 2 << 20,
+    }
+    .verify(&sealed.record)
+    .unwrap();
+    assert_eq!(verified.record.after, sealed.record.after);
+    let outer_mutations = verified
+        .record
+        .writes
+        .iter()
+        .filter(|write| write.namespace == StateNamespaceV1::Artifacts)
+        .map(|write| write.mutation.clone())
+        .collect();
+    let delta_charge = memory.reserve(2 << 20, MemoryClass::Ordinary).unwrap();
+    let top_delta = delta_charge.retain(
+        StateDeltaV1::build(
+            parent.roots.state_root(StateNamespaceV1::Artifacts).clone(),
+            outer_mutations,
+            &verifier_state,
+            2 << 20,
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        top_delta.after,
+        *verified
+            .record
+            .after
+            .state_root(StateNamespaceV1::Artifacts)
+    );
+    writer.put_state_pages(&top_delta, &memory).unwrap();
+    let after_roots = verified.record.after.clone();
+    let receiver_state = store
+        .state_session(physical(), MemoryClass::Ordinary)
+        .unwrap();
+    let receiver_values = store.value_session(physical());
+    let mut receiver_io = logical();
+    let mut receiver_key_work = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
+    let mut receiver_context = WorldFieldReadContextV1 {
+        root: after_roots.state_root(StateNamespaceV1::Artifacts),
+        state: &receiver_state,
+        values: ValueReadContext {
+            source: &receiver_values,
+            memory: &memory,
+            class: MemoryClass::Ordinary,
+            io: &mut receiver_io,
+        },
+        key_work: &mut receiver_key_work,
+        semantic_bytes: 1 << 20,
+        record_bytes: 16 << 20,
+        take_state_error: || receiver_state.take_read_error().map(super::typed),
+        cancelled: || false,
+    };
+    let mut receiver_writer = store.value_session(physical());
+    let mut receiver_writer_io = logical();
+    let mut receiver_writer_key_work = SemanticKeyBudget {
+        bytes_remaining: 1 << 20,
+    };
+    let prepared = {
+        let mut receiver_write = MemberRecordWriteContext {
+            sink: &mut receiver_writer,
+            memory: &memory,
+            io: &mut receiver_writer_io,
+            key_work: &mut receiver_writer_key_work,
             limits: MemberRecordLimitsV1 {
                 semantic_bytes: 1 << 20,
                 payload_bytes: 8 << 20,
@@ -960,221 +1115,69 @@ fn delta_tick_overlay_seals_one_outer_write_and_requalifies_cold_root() {
             },
             cancelled: || false,
         };
-        let mut work = RuntimeArtifactResourcesWorkV1 {
-            cells_remaining: 4096,
-            max_pending_node_bytes: 2 << 20,
-        };
-        let initial_guard = transaction.guard();
-        let after_tick = initial_tick + 7;
-        let mut context = WorldFieldOverlayContextV1 {
-            transaction: &mut transaction,
-            values: ValueReadContext {
-                source: &reader,
+        let prepared = verify_runtime_artifact_resources_change_transition_v1(
+            RuntimeArtifactResourcesChangeV1::DeltaTick(RuntimeArtifactDeltaTickChangeV1 {
+                expected: initial_tick,
+                after: after_tick,
+            }),
+            &qualified,
+            &TransitionVerifier {
+                parent: &parent,
+                operation: [0x71; 32],
+                source: &receiver_state,
                 memory: &memory,
                 class: MemoryClass::Ordinary,
-                io: &mut reader_io,
+                max_pending_node_bytes: 2 << 20,
             },
-            key_work: &mut key_work,
-            semantic_bytes: 1 << 20,
-            record_bytes: 16 << 20,
-            take_state_error: || state.take_read_error().map(super::typed),
-            cancelled: || false,
-        };
-        assert!(
-            change_runtime_artifact_delta_tick_overlay_v1(
-                RuntimeArtifactDeltaTickChangeV1 {
-                    expected: initial_tick,
-                    after: after_tick,
-                },
-                &qualified,
-                &mut context,
-                &mut write,
-                &mut work,
-                &initial_guard,
-                &live,
-            )
-            .unwrap()
-        );
-        let second_guard = context.transaction.guard();
-        assert!(
-            !change_runtime_artifact_delta_tick_overlay_v1(
-                RuntimeArtifactDeltaTickChangeV1 {
-                    expected: after_tick,
-                    after: after_tick,
-                },
-                &qualified,
-                &mut context,
-                &mut write,
-                &mut work,
-                &second_guard,
-                &live,
-            )
-            .unwrap()
-        );
-        let final_guard = transaction.guard();
-        let sealed = transaction.seal(&final_guard, &live, 0).unwrap();
-        assert_eq!(sealed.record.reads.len(), 2);
-        assert_eq!(sealed.record.writes.len(), 1);
-        let expected_outer = WorldFieldKeyV1::new(
-            RuntimeArtifactFieldV1::LatestChainResourceDelta.descriptor(),
-            WorldFieldRecordKindV1::Entry,
-            Some(unit_semantic_digest()),
+            &sealed.record,
+            &mut receiver_context,
+            &mut receiver_write,
+            &mut work,
+            &live,
         )
         .unwrap();
-        assert_eq!(
-            sealed.record.writes[0].mutation.key,
-            expected_outer.as_bytes()
-        );
-        assert_eq!(
-            sealed.record.writes[0].namespace,
-            StateNamespaceV1::Artifacts
-        );
+        assert_eq!(prepared.transition().record, sealed.record);
+        prepared
+            .qualification()
+            .validate_binding(&after_roots.digest().unwrap(), MemoryClass::Ordinary)
+            .unwrap();
+        prepared
+    };
+    drop(prepared);
+    drop(receiver_state);
+    drop(state);
+    drop(store);
+    drop(qualified);
 
-        let verifier_state = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        let verified = TransitionVerifier {
-            parent: &parent,
-            operation: [0x71; 32],
-            source: &verifier_state,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            max_pending_node_bytes: 2 << 20,
-        }
-        .verify(&sealed.record)
-        .unwrap();
-        assert_eq!(verified.record.after, sealed.record.after);
-        let outer_mutations = verified
-            .record
-            .writes
-            .iter()
-            .filter(|write| write.namespace == StateNamespaceV1::Artifacts)
-            .map(|write| write.mutation.clone())
-            .collect();
-        let delta_charge = memory.reserve(2 << 20, MemoryClass::Ordinary).unwrap();
-        let top_delta = delta_charge.retain(
-            StateDeltaV1::build(
-                parent.roots.state_root(StateNamespaceV1::Artifacts).clone(),
-                outer_mutations,
-                &verifier_state,
-                2 << 20,
-            )
-            .unwrap(),
-        );
-        assert_eq!(
-            top_delta.after,
-            *verified
-                .record
-                .after
-                .state_root(StateNamespaceV1::Artifacts)
-        );
-        writer.put_state_pages(&top_delta, &memory).unwrap();
-        let after_roots = verified.record.after.clone();
-        let receiver_state = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        let receiver_values = store.value_session(physical());
-        let mut receiver_io = logical();
-        let mut receiver_key_work = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
-        let mut receiver_context = WorldFieldReadContextV1 {
-            root: after_roots.state_root(StateNamespaceV1::Artifacts),
-            state: &receiver_state,
-            values: ValueReadContext {
-                source: &receiver_values,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut receiver_io,
-            },
-            key_work: &mut receiver_key_work,
-            semantic_bytes: 1 << 20,
-            record_bytes: 16 << 20,
-            take_state_error: || receiver_state.take_read_error().map(super::typed),
-            cancelled: || false,
-        };
-        let mut receiver_writer = store.value_session(physical());
-        let mut receiver_writer_io = logical();
-        let mut receiver_writer_key_work = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
-        let prepared = {
-            let mut receiver_write = MemberRecordWriteContext {
-                sink: &mut receiver_writer,
-                memory: &memory,
-                io: &mut receiver_writer_io,
-                key_work: &mut receiver_writer_key_work,
-                limits: MemberRecordLimitsV1 {
-                    semantic_bytes: 1 << 20,
-                    payload_bytes: 8 << 20,
-                    record_bytes: 16 << 20,
-                },
-                cancelled: || false,
-            };
-            let prepared = verify_runtime_artifact_resources_change_transition_v1(
-                RuntimeArtifactResourcesChangeV1::DeltaTick(RuntimeArtifactDeltaTickChangeV1 {
-                    expected: initial_tick,
-                    after: after_tick,
-                }),
-                &qualified,
-                &TransitionVerifier {
-                    parent: &parent,
-                    operation: [0x71; 32],
-                    source: &receiver_state,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    max_pending_node_bytes: 2 << 20,
-                },
-                &sealed.record,
-                &mut receiver_context,
-                &mut receiver_write,
-                &mut work,
-                &live,
-            )
-            .unwrap();
-            assert_eq!(prepared.transition().record, sealed.record);
-            prepared
-                .qualification()
-                .validate_binding(&after_roots.digest().unwrap(), MemoryClass::Ordinary)
-                .unwrap();
-            prepared
-        };
-        drop(prepared);
-        drop(receiver_state);
-        drop(state);
-        drop(store);
-        drop(qualified);
-
-        let cold_memory = MemoryBudget::new(16 << 20, 2 << 20).unwrap();
-        let cold_store = IncrementalPageStore::open(
-            &path,
-            cold_memory.clone(),
-            compression,
-            MemoryClass::Ordinary,
-        )
-        .unwrap();
-        let requalified = qualify(&cold_store, &cold_memory, &after_roots).unwrap();
-        assert_eq!(requalified.record_counts()[1], 1);
-        let delta_root = field_root(
+    let cold_memory = MemoryBudget::new(16 << 20, 2 << 20).unwrap();
+    let cold_store = IncrementalPageStore::open(
+        &path,
+        cold_memory.clone(),
+        compression,
+        MemoryClass::Ordinary,
+    )
+    .unwrap();
+    let requalified = qualify(&cold_store, &cold_memory, &after_roots).unwrap();
+    assert_eq!(requalified.record_counts()[1], 1);
+    let delta_root = field_root(
+        &cold_store,
+        &cold_memory,
+        after_roots.state_root(StateNamespaceV1::Artifacts),
+        RuntimeArtifactFieldV1::LatestChainResourceDelta,
+    )
+    .unwrap();
+    assert_eq!(
+        unsigned_cell(
             &cold_store,
             &cold_memory,
-            after_roots.state_root(StateNamespaceV1::Artifacts),
-            RuntimeArtifactFieldV1::LatestChainResourceDelta,
+            &delta_root,
+            RuntimeArtifactRecordV1::ChainResourceDelta,
+            "tick",
+        ),
+        oasis7_runtime::incremental_runtime_artifact_resources::RuntimeArtifactValueV1::Unsigned(
+            after_tick
         )
-        .unwrap();
-        assert_eq!(
-            unsigned_cell(
-                &cold_store,
-                &cold_memory,
-                &delta_root,
-                RuntimeArtifactRecordV1::ChainResourceDelta,
-                "tick",
-            ),
-            oasis7_runtime::incremental_runtime_artifact_resources::RuntimeArtifactValueV1::Unsigned(
-                after_tick
-            )
-        );
-    }
+    );
 }
 
 #[path = "incremental_runtime_artifact_resources_change_tests.rs"]

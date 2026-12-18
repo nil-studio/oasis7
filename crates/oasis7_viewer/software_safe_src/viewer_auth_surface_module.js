@@ -1,3 +1,4 @@
+import { canRegisterTrustedLocalPrompt, promptProtocolGate } from "./viewer_prompt_control_module.js";
 import { canonicalAgentChatView } from "./viewer_canonical_owner_read_module.js";
 import {
   LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE,
@@ -163,33 +164,15 @@ export function createViewerAuthSurfaceModule({
   }
 
   function promptControlProtocolGate() {
-    const protocol = state.viewerProtocol;
-    if (!protocol || protocol.negotiated == null) {
-      return null;
-    }
-    if (protocol.negotiated === false) {
-      return {
-        code: "prompt_protocol_negotiating",
-        reason: "waiting for runtime hello_v2 prompt-control capability negotiation",
-      };
-    }
-    const capabilities = Array.isArray(protocol.capabilities) ? protocol.capabilities : [];
-    if (!capabilities.includes("prompt_control_result_v1")) {
-      return null;
-    }
-    if (!String(protocol.authorityEpoch || state.auth.authorityEpoch || "").trim()) {
-      return {
-        code: "prompt_authority_epoch_unavailable",
-        reason: "prompt control is waiting for a current runtime authority epoch",
-      };
-    }
-    if (state.auth.registrationStatus !== "registered" || state.auth.sessionEpoch == null) {
+    const gate = promptProtocolGate(state);
+    if (gate) return gate;
+    if (!canRegisterTrustedLocalPrompt(state) && (state.auth.registrationStatus !== "registered" || !Number.isSafeInteger(state.auth.sessionEpoch))) {
       return {
         code: "prompt_session_not_ready",
         reason: "prompt control is waiting for a current registered player session",
       };
     }
-    if (!String(state.auth.boundAgentId || "").trim() || state.auth.bindingEpoch == null) {
+    if (!canRegisterTrustedLocalPrompt(state) && (!String(state.auth.boundAgentId || "").trim() || !Number.isSafeInteger(state.auth.bindingEpoch))) {
       return {
         code: "prompt_binding_not_ready",
         reason: "prompt control is waiting for a current Agent binding recovery ack",

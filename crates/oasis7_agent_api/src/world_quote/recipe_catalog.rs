@@ -179,6 +179,82 @@ pub fn builtin_recipe_plan(recipe_id: &str, accepted_batches: u32) -> Option<Rec
     }
 }
 
+/// Metered pacing parameters freezing `effective_duration_ticks` and
+/// durability-adjusted `power_required` into an immutable [`RecipeExecutionPlan`].
+// dark: #9836
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BuiltinRecipePacingParams {
+    pub throughput_quantum_k: Option<u32>,
+    pub durability_ppm: i64,
+    pub degraded_power_surcharge_bps: u32,
+}
+
+impl Default for BuiltinRecipePacingParams {
+    fn default() -> Self {
+        Self {
+            throughput_quantum_k: None,
+            durability_ppm: super::FACTORY_DURABILITY_MAX_PPM,
+            degraded_power_surcharge_bps: super::DEFAULT_DEGRADED_POWER_SURCHARGE_BPS,
+        }
+    }
+}
+
+// dark: #9836
+/// Metered constructor freezing `effective_duration_ticks = ceil(batches / K)`
+/// (when `throughput_quantum_k` is `Some(K)`) and durability-adjusted
+/// `power_required` into the returned [`RecipeExecutionPlan`].
+pub fn builtin_paced_recipe_plan_with_work_v1<E>(
+    recipe_id: &str,
+    accepted_batches: u32,
+    pacing: BuiltinRecipePacingParams,
+    work: &mut impl FnMut(u64, usize, usize) -> Result<(), E>,
+) -> Result<Option<RecipeExecutionPlan>, E> {
+    let Some(mut plan) = builtin_recipe_plan_with_work_v1(recipe_id, accepted_batches, work)?
+    else {
+        return Ok(None);
+    };
+    if pacing == BuiltinRecipePacingParams::default() {
+        return Ok(Some(plan));
+    }
+    work(2, 0, 0)?;
+    let Some(duration_ticks) = super::canonical_recipe_effective_duration_ticks(
+        recipe_id,
+        accepted_batches,
+        pacing.throughput_quantum_k,
+    ) else {
+        return Ok(None);
+    };
+    let Some(step) = super::evaluate_factory_durability_step(
+        pacing.durability_ppm,
+        1,
+        plan.power_required,
+        pacing.degraded_power_surcharge_bps,
+    ) else {
+        return Ok(None);
+    };
+    plan.duration_ticks = duration_ticks;
+    plan.power_required = step.effective_electricity_cost;
+    Ok(Some(plan))
+}
+
+// dark: #9836
+/// Non-metered wrapper around [`builtin_paced_recipe_plan_with_work_v1`].
+pub fn builtin_paced_recipe_plan(
+    recipe_id: &str,
+    accepted_batches: u32,
+    pacing: BuiltinRecipePacingParams,
+) -> Option<RecipeExecutionPlan> {
+    match builtin_paced_recipe_plan_with_work_v1(
+        recipe_id,
+        accepted_batches,
+        pacing,
+        &mut |_, _, _| Ok::<_, std::convert::Infallible>(()),
+    ) {
+        Ok(value) => value,
+        Err(never) => match never {},
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,5 +386,44 @@ mod tests {
                 "unsupported ID {id:?}"
             );
         }
+    }
+
+    #[test]
+    fn builtin_paced_recipe_plan_freezes_duration_ladder_and_degraded_power() {
+        let default_plan = builtin_paced_recipe_plan(
+            "recipe.smelter.iron_ingot",
+            6,
+            BuiltinRecipePacingParams::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            default_plan,
+            builtin_recipe_plan("recipe.smelter.iron_ingot", 6).unwrap()
+        );
+
+        let paced = builtin_paced_recipe_plan(
+            "recipe.smelter.iron_ingot",
+            6,
+            BuiltinRecipePacingParams {
+                throughput_quantum_k: Some(2),
+                durability_ppm: 499_999,
+                degraded_power_surcharge_bps: 2_500,
+            },
+        )
+        .unwrap();
+        assert_eq!(paced.duration_ticks, 3);
+        // Base 6 * 8 = 48; +25% => 60.
+        assert_eq!(paced.power_required, 60);
+        assert!(
+            builtin_paced_recipe_plan(
+                "recipe.smelter.iron_ingot",
+                6,
+                BuiltinRecipePacingParams {
+                    throughput_quantum_k: Some(0),
+                    ..BuiltinRecipePacingParams::default()
+                },
+            )
+            .is_none()
+        );
     }
 }

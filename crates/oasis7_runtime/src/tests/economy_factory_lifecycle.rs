@@ -223,161 +223,109 @@ mod site_material_authority;
 mod receipts;
 
 #[test]
-fn build_factory_rejects_site_unknown_without_material_or_power_sink() {
-    let mut world = World::new();
-    register_builder(&mut world, "builder-a");
-    world
-        .set_ledger_material_balance(MaterialLedgerId::agent("builder-a"), "steel_plate", 20)
-        .expect("seed builder steel");
-    world
-        .set_ledger_material_balance(MaterialLedgerId::agent("builder-a"), "circuit_board", 4)
-        .expect("seed builder circuits");
-    world
-        .set_agent_resource_balance("builder-a", ResourceKind::Electricity, 10)
-        .expect("seed builder construction power");
-    world.set_resource_balance(ResourceKind::Electricity, 100);
-
-    let spec = factory_spec("factory.site-unknown", 1, 1, 1);
-    let steel_before =
-        world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "steel_plate");
-    let circuits_before =
-        world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "circuit_board");
-    let owner_power_before = world
-        .agent_resource_balance("builder-a", ResourceKind::Electricity)
-        .expect("builder power before unknown site");
-    let world_power_before = world.resource_balance(ResourceKind::Electricity);
-    let journal_start = world.journal().events.len();
-
-    world.submit_action(Action::BuildFactory {
-        builder_agent_id: "builder-a".to_string(),
-        site_id: "site-not-registered".to_string(),
-        spec,
-    });
-    world
-        .step()
-        .expect("unknown site should become a structured rejection");
-
-    assert_eq!(world.pending_factory_builds_len(), 0);
-    assert!(!world.has_factory("factory.site-unknown"));
-    assert_eq!(
-        world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "steel_plate"),
-        steel_before,
-        "site_unknown must not consume construction steel"
-    );
-    assert_eq!(
-        world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "circuit_board"),
-        circuits_before,
-        "site_unknown must not consume construction circuits"
-    );
-    assert_eq!(
-        world
-            .agent_resource_balance("builder-a", ResourceKind::Electricity)
-            .expect("builder power after unknown site"),
-        owner_power_before,
-        "site_unknown must not consume owner-held construction power"
-    );
-    assert_eq!(
-        world.resource_balance(ResourceKind::Electricity),
-        world_power_before,
-        "site_unknown must not fall back to world electricity"
-    );
-    assert!(world.journal().events[journal_start..].iter().any(|event| {
-        matches!(
-            &event.body,
-            WorldEventBody::Domain(DomainEvent::ActionRejected {
-                reason: RejectReason::RuleDenied { notes },
-                ..
-            }) if notes.iter().any(|note| note.contains("site_unknown") || note.contains("site"))
-        )
-    }));
-}
-
-#[test]
-fn build_factory_site_available_start_only_rejects_insufficient_construction_power_atomically() {
+fn build_factory_rejects_unknown_site_or_construction_power_shortage_without_sinks() {
     const CONSTRUCTION_POWER: i64 = 10;
-
-    let mut world = World::new();
-    register_builder(&mut world, "builder-a");
-    world
-        .set_ledger_material_balance(MaterialLedgerId::agent("builder-a"), "steel_plate", 20)
-        .expect("seed builder steel");
-    world
-        .set_ledger_material_balance(MaterialLedgerId::agent("builder-a"), "circuit_board", 4)
-        .expect("seed builder circuits");
-    world
-        .set_agent_resource_balance(
-            "builder-a",
-            ResourceKind::Electricity,
+    for (factory_id, site_id, install_site_auth, owner_power, expect_insufficient_power) in [
+        (
+            "factory.site-unknown",
+            "site-not-registered",
+            false,
+            CONSTRUCTION_POWER,
+            false,
+        ),
+        (
+            "factory.site-power-shortage",
+            "site-1",
+            true,
             CONSTRUCTION_POWER - 1,
-        )
-        .expect("seed insufficient builder construction power");
-    world.set_resource_balance(ResourceKind::Electricity, CONSTRUCTION_POWER + 100);
-
-    let spec = factory_spec("factory.site-power-shortage", 1, 1, 1);
-    install_factory_authority(
-        &mut world,
-        "builder-a",
-        "site-1",
-        spec.factory_id.as_str(),
-        CONSTRUCTION_POWER,
-    );
-    let steel_before =
-        world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "steel_plate");
-    let circuits_before =
-        world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "circuit_board");
-    let owner_power_before = world
-        .agent_resource_balance("builder-a", ResourceKind::Electricity)
-        .expect("builder power before shortage");
-    let world_power_before = world.resource_balance(ResourceKind::Electricity);
-    let journal_start = world.journal().events.len();
-
-    // The explicit authority events above make `site-1` the canonical
-    // site_available/authorized/colocated fixture for this admission test.
-    world.submit_action(Action::BuildFactory {
-        builder_agent_id: "builder-a".to_string(),
-        site_id: "site-1".to_string(),
-        spec,
-    });
-    world
-        .step()
-        .expect("insufficient construction power should reject before sink");
-
-    assert_eq!(world.pending_factory_builds_len(), 0);
-    assert!(!world.has_factory("factory.site-power-shortage"));
-    assert_eq!(
-        world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "steel_plate"),
-        steel_before,
-        "construction power shortage must not consume steel"
-    );
-    assert_eq!(
-        world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "circuit_board"),
-        circuits_before,
-        "construction power shortage must not consume circuits"
-    );
-    assert_eq!(
+            true,
+        ),
+    ] {
+        let mut world = World::new();
+        register_builder(&mut world, "builder-a");
         world
+            .set_ledger_material_balance(MaterialLedgerId::agent("builder-a"), "steel_plate", 20)
+            .expect("seed builder steel");
+        world
+            .set_ledger_material_balance(MaterialLedgerId::agent("builder-a"), "circuit_board", 4)
+            .expect("seed builder circuits");
+        world
+            .set_agent_resource_balance("builder-a", ResourceKind::Electricity, owner_power)
+            .expect("seed builder construction power");
+        world.set_resource_balance(ResourceKind::Electricity, CONSTRUCTION_POWER + 100);
+
+        let spec = factory_spec(factory_id, 1, 1, 1);
+        if install_site_auth {
+            install_factory_authority(
+                &mut world,
+                "builder-a",
+                site_id,
+                spec.factory_id.as_str(),
+                CONSTRUCTION_POWER,
+            );
+        }
+        let steel_before =
+            world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "steel_plate");
+        let circuits_before =
+            world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "circuit_board");
+        let owner_power_before = world
             .agent_resource_balance("builder-a", ResourceKind::Electricity)
-            .expect("builder power after shortage"),
-        owner_power_before,
-        "construction power shortage must not partially debit owner power"
-    );
-    assert_eq!(
-        world.resource_balance(ResourceKind::Electricity),
-        world_power_before,
-        "construction power shortage must not debit world electricity"
-    );
-    assert!(world.journal().events[journal_start..].iter().any(|event| {
-        matches!(
-            &event.body,
-            WorldEventBody::Domain(DomainEvent::ActionRejected {
-                reason: RejectReason::InsufficientResource {
-                    kind: ResourceKind::Electricity,
-                    ..
-                },
-                ..
-            })
-        )
-    }));
+            .expect("builder power before rejection");
+        let world_power_before = world.resource_balance(ResourceKind::Electricity);
+        let journal_start = world.journal().events.len();
+
+        world.submit_action(Action::BuildFactory {
+            builder_agent_id: "builder-a".to_string(),
+            site_id: site_id.to_string(),
+            spec,
+        });
+        world
+            .step()
+            .expect("rejected build should emit domain rejection");
+
+        assert_eq!(world.pending_factory_builds_len(), 0);
+        assert!(!world.has_factory(factory_id));
+        assert_eq!(
+            world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "steel_plate"),
+            steel_before,
+        );
+        assert_eq!(
+            world.ledger_material_balance(&MaterialLedgerId::agent("builder-a"), "circuit_board"),
+            circuits_before,
+        );
+        assert_eq!(
+            world
+                .agent_resource_balance("builder-a", ResourceKind::Electricity)
+                .expect("builder power after rejection"),
+            owner_power_before,
+        );
+        assert_eq!(
+            world.resource_balance(ResourceKind::Electricity),
+            world_power_before,
+        );
+        assert!(world.journal().events[journal_start..].iter().any(|event| {
+            match &event.body {
+                WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => {
+                    if expect_insufficient_power {
+                        matches!(
+                            reason,
+                            RejectReason::InsufficientResource {
+                                kind: ResourceKind::Electricity,
+                                ..
+                            }
+                        )
+                    } else {
+                        matches!(
+                            reason,
+                            RejectReason::RuleDenied { notes }
+                                if notes.iter().any(|n| n.contains("site_unknown") || n.contains("site"))
+                        )
+                    }
+                }
+                _ => false,
+            }
+        }));
+    }
 }
 
 #[test]

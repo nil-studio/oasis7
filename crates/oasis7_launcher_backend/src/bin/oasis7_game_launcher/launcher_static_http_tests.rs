@@ -6,8 +6,8 @@ use std::thread;
 
 use super::super::{content_type_for_path, resolve_static_asset_path};
 use super::super::{
-    missing_execution_world_persistence_files, sanitize_index_html_for_embedded_server,
-    sanitize_relative_request_path, start_static_http_server, stop_static_http_server,
+    sanitize_index_html_for_embedded_server, sanitize_relative_request_path,
+    start_static_http_server, stop_static_http_server,
 };
 use super::{DeploymentMode, make_temp_dir};
 use crate::static_http;
@@ -39,26 +39,6 @@ fn sanitize_index_html_for_embedded_server_keeps_non_index_files_unchanged() {
     let body = b"<script>.well-known/trunk/ws</script>";
     let sanitized = sanitize_index_html_for_embedded_server(Path::new("app.js"), body, None);
     assert_eq!(sanitized, body);
-}
-
-#[test]
-fn missing_execution_world_persistence_files_reports_snapshot_and_journal() {
-    let temp_dir = make_temp_dir("execution_world_missing");
-    let missing = missing_execution_world_persistence_files(temp_dir.as_path());
-    assert_eq!(missing.len(), 2);
-    assert!(missing.iter().any(|path| path.ends_with("snapshot.json")));
-    assert!(missing.iter().any(|path| path.ends_with("journal.json")));
-    let _ = fs::remove_dir_all(temp_dir);
-}
-
-#[test]
-fn missing_execution_world_persistence_files_ignores_ready_world_dir() {
-    let temp_dir = make_temp_dir("execution_world_ready");
-    fs::write(temp_dir.join("snapshot.json"), "{}").expect("write snapshot");
-    fs::write(temp_dir.join("journal.json"), "{}").expect("write journal");
-    let missing = missing_execution_world_persistence_files(temp_dir.as_path());
-    assert!(missing.is_empty());
-    let _ = fs::remove_dir_all(temp_dir);
 }
 
 #[test]
@@ -197,7 +177,7 @@ fn hosted_public_unauthenticated_get_cannot_issue_player_session() {
     stop_static_http_server(&mut server);
 
     assert!(
-        String::from_utf8_lossy(&response).starts_with("HTTP/1.1 405 Method Not Allowed"),
+        String::from_utf8_lossy(&response).starts_with("HTTP/1.1 401 Unauthorized"),
         "public unauthenticated GET issue route must not allocate a session"
     );
     let _ = fs::remove_dir_all(temp_dir);
@@ -437,4 +417,69 @@ fn static_http_index_trusts_web_bridge_not_raw_runtime_endpoint() {
         config.live_bind, "127.0.0.1:49423",
         "session and presence endpoint is unchanged"
     );
+}
+
+#[test]
+fn hosted_without_v2_keeps_static_and_rejects_unconfigured_identity_routes() {
+    use std::sync::{Arc, Mutex};
+
+    let root = make_temp_dir("hosted_without_v2");
+    fs::write(root.join("viewer.js"), b"static asset").unwrap();
+    let config = static_http::StaticHttpRuntimeConfig::new(
+        DeploymentMode::TrustedLocalOnly,
+        "127.0.0.1:0",
+        "127.0.0.1:5011",
+    )
+    .unwrap();
+    let issuer = Arc::new(Mutex::new(
+        crate::hosted_player_session::HostedPlayerSessionIssuer::default(),
+    ));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    for (request, status) in [
+        ("GET /viewer.js", "200 OK"),
+        (
+            "GET /api/public/hosted-account/v2/capabilities",
+            "401 Unauthorized",
+        ),
+        (
+            "POST /api/public/hosted-account/login/start",
+            "401 Unauthorized",
+        ),
+        (
+            "POST /api/public/hosted-account/login/complete",
+            "401 Unauthorized",
+        ),
+        (
+            "POST /api/public/player-session/refresh",
+            "401 Unauthorized",
+        ),
+    ] {
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        write!(
+            client,
+            "{request} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n"
+        )
+        .unwrap();
+        let (server, _) = listener.accept().unwrap();
+        static_http::handle_http_connection(
+            server,
+            &root,
+            &config,
+            false,
+            None,
+            DeploymentMode::HostedPublicJoin,
+            &issuer,
+        )
+        .unwrap();
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {status}")),
+            "{response}"
+        );
+        if status.starts_with("401") {
+            assert!(response.contains("identity_v2_required"));
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
 }

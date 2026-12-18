@@ -110,6 +110,15 @@ impl Record {
         record.validate(origin)?;
         Ok(record)
     }
+    pub(super) fn certificate(&self) -> &FormalBftCertifiedHeaderV3 {
+        &self.certificate
+    }
+    pub(super) fn actions(&self) -> &[u8] {
+        &self.actions_cbor
+    }
+    pub(super) fn matches_entry(&self, entry: &PrivateHeaderEntryV3) -> bool {
+        self.certificate == entry.certificate && self.actions_cbor == entry.actions_cbor
+    }
     pub(super) fn input(&self) -> PrivateHeaderEntryV3 {
         PrivateHeaderEntryV3 {
             certificate: self.certificate.clone(),
@@ -213,9 +222,11 @@ impl Format for HeaderFormat {
 pub(super) type Ledger = GenericLedger<HeaderFormat>;
 
 fn digest(value: &impl Serialize) -> Result<String, String> {
-    Ok(blake3_hex(
-        &serde_cbor::to_vec(value).map_err(|_| "encode private header record".to_string())?,
-    ))
+    // Keep the exact serde_cbor representation without staging the entire record.
+    let mut hash = blake3::Hasher::new();
+    serde_cbor::to_writer(&mut hash, value)
+        .map_err(|_| "encode private header record".to_string())?;
+    Ok(hash.finalize().to_hex().to_string())
 }
 fn validate_hash(value: &str) -> Result<(), String> {
     if value.len() != 64

@@ -108,7 +108,7 @@ impl ViewerRuntimeLiveServer {
         session: &mut RuntimeLiveSession,
         writer: &mut dyn Write,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
-        if self.config.world_service.is_some() {
+        if self.config.uses_world_service() {
             // Periodic authenticated synchronization owns projection progress.
             // Playback emits that projection and never runs local actions.
             return self.emit_background_play_snapshot(session, writer);

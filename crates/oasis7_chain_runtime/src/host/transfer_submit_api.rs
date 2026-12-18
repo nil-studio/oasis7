@@ -7,12 +7,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use oasis7_node::NodeRuntime;
 use oasis7_runtime::Action;
 use oasis7_world_service::consensus_action_payload::{
-    ConsensusActionAuthEnvelope, ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
-    MainTokenActionAuthError, MainTokenActionAuthProof, MainTokenActionAuthScheme,
-    decode_consensus_action_payload, encode_consensus_action_payload,
+    ConsensusActionPayloadBody, MainTokenActionAuthError, MainTokenActionAuthProof,
+    MainTokenActionAuthScheme, decode_consensus_action_payload,
     verify_main_token_runtime_action_auth,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 #[path = "transfer_submit_explorer_p1_api.rs"]
 mod explorer_p1_api;
@@ -23,7 +22,7 @@ pub(super) use self::types::{
     ChainExplorerOverviewResponse, ChainTransferAccountEntry, ChainTransferAccountsResponse,
     ChainTransferHistoryResponse, ChainTransferLatencySummaryStatus, ChainTransferMetricsStatus,
     ChainTransferRecord, ChainTransferStatusResponse, ChainTransferSubmitRequest,
-    ChainTransferSubmitResponse, TransferLifecycleCounters,
+    ChainTransferSubmitResponse, TransferLifecycleCounters, TransferLifecycleStatus,
 };
 
 const TRANSFER_SUBMIT_PATH: &str = "/v1/chain/transfer/submit";
@@ -67,15 +66,6 @@ fn nonnegative_elapsed_ms(later_ms: i64, earlier_ms: i64) -> Option<i64> {
         .filter(|age_ms| *age_ms >= 0)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum TransferLifecycleStatus {
-    Accepted,
-    Pending,
-    Confirmed,
-    Failed,
-    Timeout,
-}
 
 #[derive(Debug, Clone)]
 struct TrackedTransfer {
@@ -786,6 +776,7 @@ fn build_transfer_accounts_response(
         Ok(world) => world,
         Err(err) => {
             return ChainTransferAccountsResponse::error(
+                super::now_unix_ms(),
                 node_id,
                 world_id,
                 TRANSFER_ERROR_INTERNAL,
@@ -833,7 +824,7 @@ fn build_transfer_accounts_response(
     }
 
     accounts.sort_by(|left, right| left.account_id.cmp(&right.account_id));
-    ChainTransferAccountsResponse::success(node_id, world_id, accounts)
+    ChainTransferAccountsResponse::success(super::now_unix_ms(), node_id, world_id, accounts)
 }
 
 fn preflight_validate_transfer_request(

@@ -1,7 +1,28 @@
 use super::*;
 #[test]
 fn certified_producer_to_decision_conversion_binding_and_normal_start_survives_restore() {
-    industrial_fifo("world", |_, _| {});
+    industrial_fifo("world", |initial, trace| {
+        assert!(!trace.is_empty());
+        assert!(trace.iter().all(|event| matches!(
+            event,
+            crate::DomainEvent::WorldRuleCommitted {
+                world_binding: Some(binding),
+                ..
+            } if binding == "world"
+        )));
+        let restored: WorldState =
+            serde_json::from_slice(&serde_json::to_vec(&initial).unwrap()).unwrap();
+        assert_eq!(
+            restored
+                .world_rules
+                .as_ref()
+                .unwrap()
+                .industrial_work
+                .roots
+                .len(),
+            1
+        );
+    });
 }
 
 pub(crate) fn industrial_fifo(

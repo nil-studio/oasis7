@@ -489,3 +489,31 @@ fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
 mod tests;
 #[cfg(test)]
 mod world_event_tests;
+
+/// Host uses these generated field readers inside its paid Bootstrap root.
+/// Decoding the fields does not validate authority or install a grant.
+pub trait BootstrapFieldV1: Sized {
+    fn read_bootstrap_field(
+        frame: &mut DecodeFrame<'_, '_>,
+        span: Span,
+        depth: usize,
+    ) -> FrameResult<Self>;
+}
+
+macro_rules! bootstrap_fields {
+    ($($ty:ty),+ $(,)?) => {$(
+        impl BootstrapFieldV1 for $ty {
+            fn read_bootstrap_field(frame: &mut DecodeFrame<'_, '_>, span: Span, depth: usize) -> FrameResult<Self> {
+                <Self as Decode>::read(frame, span, depth)
+            }
+        }
+    )+};
+}
+
+bootstrap_fields!(
+    crate::capability_authorization::CapabilityAgentIdentity,
+    crate::capability_authorization::CapabilityAuthorityRecord,
+    crate::capability_authorization::CapabilityAuthorityFinalityProof,
+    oasis7_wasm_abi::CapabilityGrantV2,
+    oasis7_agent_api::CapabilityInvocationContext,
+);

@@ -1,5 +1,5 @@
-use super::*;
 use super::prompt_assembly::PromptSectionKind;
+use super::*;
 
 fn seed_known_factory<C: LlmCompletionClient>(
     behavior: &mut LlmAgentBehavior<C>,
@@ -209,83 +209,52 @@ fn cognition_request_context_with_budget(
 }
 
 #[test]
-fn cognition_budget_zero_model_calls_denies_before_provider_and_effects() {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let client = CountingSequenceMockClient::new(
-        vec![r#"{"decision":"move_agent","to":"loc-2"}"#.to_string()],
-        Arc::clone(&calls),
-    );
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let context = cognition_request_context_with_budget(0, 1);
-    AgentBehavior::set_continuous_request_context(&mut behavior, Some(&context));
+fn cognition_budget_enforces_model_tool_and_repair_call_limits() {
+    for (outputs, model_budget, tool_budget, expected_calls) in [
+        (
+            vec![r#"{"decision":"move_agent","to":"loc-2"}"#.to_string()],
+            0_u32,
+            1_u32,
+            0_usize,
+        ),
+        (
+            vec![
+                r#"{"type":"module_call","module":"agent.modules.list","args":{}}"#.to_string(),
+                r#"{"decision":"move_agent","to":"loc-2"}"#.to_string(),
+            ],
+            2,
+            0,
+            1,
+        ),
+        (
+            vec![
+                "not-json".to_string(),
+                r#"{"decision":"move_agent","to":"loc-2"}"#.to_string(),
+            ],
+            1,
+            1,
+            1,
+        ),
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let client = CountingSequenceMockClient::new(outputs, Arc::clone(&calls));
+        let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
+        let context = cognition_request_context_with_budget(model_budget, tool_budget);
+        AgentBehavior::set_continuous_request_context(&mut behavior, Some(&context));
 
-    assert_eq!(behavior.decide(&make_observation()), AgentDecision::Wait);
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
-    let trace = behavior.take_decision_trace().expect("budget trace exists");
-    assert!(
-        trace
-            .llm_error
-            .as_deref()
-            .is_some_and(|error| error.starts_with("budget_exhausted:"))
-    );
-    assert!(trace.llm_effect_intents.is_empty());
-    assert!(trace.llm_effect_receipts.is_empty());
-    assert!(behavior.take_memory_write_intents().is_empty());
-}
-
-#[test]
-fn cognition_budget_zero_tool_calls_denies_module_before_execution() {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let client = CountingSequenceMockClient::new(
-        vec![
-            r#"{"type":"module_call","module":"agent.modules.list","args":{}}"#.to_string(),
-            r#"{"decision":"move_agent","to":"loc-2"}"#.to_string(),
-        ],
-        Arc::clone(&calls),
-    );
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let context = cognition_request_context_with_budget(2, 0);
-    AgentBehavior::set_continuous_request_context(&mut behavior, Some(&context));
-
-    assert_eq!(behavior.decide(&make_observation()), AgentDecision::Wait);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-    let trace = behavior.take_decision_trace().expect("budget trace exists");
-    assert!(
-        trace
-            .llm_error
-            .as_deref()
-            .is_some_and(|error| error.starts_with("budget_exhausted:"))
-    );
-    assert!(trace.llm_effect_intents.is_empty());
-    assert!(trace.llm_effect_receipts.is_empty());
-    assert!(behavior.take_memory_write_intents().is_empty());
-}
-
-#[test]
-fn cognition_budget_counts_repair_calls_before_reentering_provider() {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let client = CountingSequenceMockClient::new(
-        vec![
-            "not-json".to_string(),
-            r#"{"decision":"move_agent","to":"loc-2"}"#.to_string(),
-        ],
-        Arc::clone(&calls),
-    );
-    let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), client);
-    let context = cognition_request_context_with_budget(1, 1);
-    AgentBehavior::set_continuous_request_context(&mut behavior, Some(&context));
-
-    assert_eq!(behavior.decide(&make_observation()), AgentDecision::Wait);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-    let trace = behavior.take_decision_trace().expect("budget trace exists");
-    assert!(
-        trace
-            .llm_error
-            .as_deref()
-            .is_some_and(|error| error.starts_with("budget_exhausted:"))
-    );
-    assert!(trace.llm_effect_intents.is_empty());
-    assert!(trace.llm_effect_receipts.is_empty());
+        assert_eq!(behavior.decide(&make_observation()), AgentDecision::Wait);
+        assert_eq!(calls.load(Ordering::SeqCst), expected_calls);
+        let trace = behavior.take_decision_trace().expect("budget trace exists");
+        assert!(
+            trace
+                .llm_error
+                .as_deref()
+                .is_some_and(|error| error.starts_with("budget_exhausted:"))
+        );
+        assert!(trace.llm_effect_intents.is_empty());
+        assert!(trace.llm_effect_receipts.is_empty());
+        assert!(behavior.take_memory_write_intents().is_empty());
+    }
 }
 
 #[test]

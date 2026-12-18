@@ -349,32 +349,54 @@ fn resource_bootstrap_seeds_stock() {
     assert_eq!(agent.resources.get(ResourceKind::Electricity), 25);
 }
 
+fn assert_scenario_bootstrap_seeds(
+    scenario: WorldScenario,
+    expected_regions: &[&str],
+    expected_agents: &[&str],
+    expect_fragments: bool,
+) {
+    let config = WorldConfig::default();
+    let init = WorldInitConfig::from_scenario(scenario, &config);
+    let (model, report) = build_world_model(&config, &init).expect("scenario init");
+    assert!(model.power_plants.is_empty());
+    for region in expected_regions {
+        assert!(model.locations.contains_key(*region));
+    }
+    for agent in expected_agents {
+        assert!(model.agents.contains_key(*agent));
+    }
+    if expect_fragments {
+        assert!(report.asteroid_fragment_seed.is_some());
+        assert!(!model.locations.is_empty());
+        assert!(!init.asteroid_fragment.bootstrap_chunks.is_empty());
+        for coord in &init.asteroid_fragment.bootstrap_chunks {
+            assert!(model.chunks.get(coord).is_some_and(|state| matches!(
+                state,
+                ChunkState::Generated | ChunkState::Exhausted
+            )));
+            assert!(model.chunk_resource_budgets.contains_key(coord));
+        }
+    }
+}
+
 #[test]
 fn twin_region_bootstrap_seeds_regions() {
-    let config = WorldConfig::default();
-    let init = WorldInitConfig::from_scenario(WorldScenario::TwinRegionBootstrap, &config);
-    let (model, _) = build_world_model(&config, &init).expect("scenario init");
-
-    assert!(model.locations.contains_key("region-0"));
-    assert!(model.locations.contains_key("region-1"));
-    assert!(model.power_plants.is_empty());
-    assert!(model.agents.contains_key("agent-0"));
-    assert!(model.agents.contains_key("agent-1"));
+    assert_scenario_bootstrap_seeds(
+        WorldScenario::TwinRegionBootstrap,
+        &["region-0", "region-1"],
+        &["agent-0", "agent-1"],
+        false,
+    );
 }
 
 #[test]
 fn triad_region_bootstrap_seeds_regions() {
-    let config = WorldConfig::default();
-    let init = WorldInitConfig::from_scenario(WorldScenario::TriadRegionBootstrap, &config);
-    let (model, _) = build_world_model(&config, &init).expect("scenario init");
-
-    assert!(model.locations.contains_key("region-0"));
-    assert!(model.locations.contains_key("region-1"));
-    assert!(model.locations.contains_key("region-2"));
-    assert!(model.power_plants.is_empty());
-    assert!(model.agents.contains_key("agent-0"));
-    assert!(model.agents.contains_key("agent-1"));
-    assert!(model.agents.contains_key("agent-2"));
+    assert_scenario_bootstrap_seeds(
+        WorldScenario::TriadRegionBootstrap,
+        &["region-0", "region-1", "region-2"],
+        &["agent-0", "agent-1", "agent-2"],
+        false,
+    );
 }
 
 #[test]
@@ -398,49 +420,22 @@ fn triad_p2p_bootstrap_seeds_nodes_and_agents() {
 
 #[test]
 fn asteroid_fragment_bootstrap_seeds_fragments_and_resources() {
-    let config = WorldConfig::default();
-    let init = WorldInitConfig::from_scenario(WorldScenario::AsteroidFragmentBootstrap, &config);
-    let (model, report) = build_world_model(&config, &init).expect("scenario init");
-
-    assert!(report.asteroid_fragment_seed.is_some());
-    assert!(!model.locations.is_empty());
-    assert!(model.power_plants.is_empty());
-    assert!(model.agents.contains_key("agent-0"));
-    assert!(!init.asteroid_fragment.bootstrap_chunks.is_empty());
-    for coord in &init.asteroid_fragment.bootstrap_chunks {
-        assert!(
-            model.chunks.get(coord).is_some_and(|state| matches!(
-                state,
-                ChunkState::Generated | ChunkState::Exhausted
-            ))
-        );
-        assert!(model.chunk_resource_budgets.contains_key(coord));
-    }
+    assert_scenario_bootstrap_seeds(
+        WorldScenario::AsteroidFragmentBootstrap,
+        &[],
+        &["agent-0"],
+        true,
+    );
 }
 
 #[test]
 fn asteroid_fragment_twin_region_bootstrap_seeds_fragments_and_regions() {
-    let config = WorldConfig::default();
-    let init =
-        WorldInitConfig::from_scenario(WorldScenario::AsteroidFragmentTwinRegionBootstrap, &config);
-    let (model, report) = build_world_model(&config, &init).expect("scenario init");
-
-    assert!(report.asteroid_fragment_seed.is_some());
-    assert!(model.locations.contains_key("region-0"));
-    assert!(model.locations.contains_key("region-1"));
-    assert!(model.power_plants.is_empty());
-    assert!(model.agents.contains_key("agent-0"));
-    assert!(model.agents.contains_key("agent-1"));
-    assert!(!init.asteroid_fragment.bootstrap_chunks.is_empty());
-    for coord in &init.asteroid_fragment.bootstrap_chunks {
-        assert!(
-            model.chunks.get(coord).is_some_and(|state| matches!(
-                state,
-                ChunkState::Generated | ChunkState::Exhausted
-            ))
-        );
-        assert!(model.chunk_resource_budgets.contains_key(coord));
-    }
+    assert_scenario_bootstrap_seeds(
+        WorldScenario::AsteroidFragmentTwinRegionBootstrap,
+        &["region-0", "region-1"],
+        &["agent-0", "agent-1"],
+        true,
+    );
 }
 
 #[test]
@@ -474,31 +469,12 @@ fn asteroid_fragment_detail_bootstrap_seeds_dense_fragments_for_viewer() {
 
 #[test]
 fn asteroid_fragment_triad_region_bootstrap_seeds_fragments_and_regions() {
-    let config = WorldConfig::default();
-    let init = WorldInitConfig::from_scenario(
+    assert_scenario_bootstrap_seeds(
         WorldScenario::AsteroidFragmentTriadRegionBootstrap,
-        &config,
+        &["region-0", "region-1", "region-2"],
+        &["agent-0", "agent-1", "agent-2"],
+        true,
     );
-    let (model, report) = build_world_model(&config, &init).expect("scenario init");
-
-    assert!(report.asteroid_fragment_seed.is_some());
-    assert!(model.locations.contains_key("region-0"));
-    assert!(model.locations.contains_key("region-1"));
-    assert!(model.locations.contains_key("region-2"));
-    assert!(model.power_plants.is_empty());
-    assert!(model.agents.contains_key("agent-0"));
-    assert!(model.agents.contains_key("agent-1"));
-    assert!(model.agents.contains_key("agent-2"));
-    assert!(!init.asteroid_fragment.bootstrap_chunks.is_empty());
-    for coord in &init.asteroid_fragment.bootstrap_chunks {
-        assert!(
-            model.chunks.get(coord).is_some_and(|state| matches!(
-                state,
-                ChunkState::Generated | ChunkState::Exhausted
-            ))
-        );
-        assert!(model.chunk_resource_budgets.contains_key(coord));
-    }
 }
 
 #[test]

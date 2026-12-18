@@ -292,71 +292,54 @@ fn status_payload_marks_chain_proof_stale_when_cas_blob_is_corrupt() {
 }
 
 #[test]
-fn status_payload_marks_chain_proof_stale_when_proof_hash_mismatches_record() {
-    let dir = temp_dir("chain-proof-hash-mismatch");
-    let (records_dir, _proof_ref) = write_chain_proof_fixture(dir.as_path());
-    let latest_path = records_dir.join("latest.json");
-    let mut latest: serde_json::Value = serde_json::from_slice(
-        fs::read(latest_path.as_path())
-            .expect("read latest record")
-            .as_slice(),
-    )
-    .expect("parse latest record");
-    latest["world_head_proof_hash"] = serde_json::Value::String("wrong-proof-hash".to_string());
-    fs::write(
-        latest_path,
-        serde_json::to_vec_pretty(&latest).expect("serialize mismatched latest record"),
-    )
-    .expect("write mismatched latest record");
+fn status_payload_marks_chain_proof_stale_when_proof_hash_or_binding_mismatches_record() {
+    for (tag, field, wrong_value, expected_error) in [
+        (
+            "chain-proof-hash-mismatch",
+            "world_head_proof_hash",
+            "wrong-proof-hash",
+            "proof hash mismatch",
+        ),
+        (
+            "chain-proof-binding-mismatch",
+            "execution_state_root",
+            "wrong-state-root",
+            "execution state root mismatch",
+        ),
+    ] {
+        let dir = temp_dir(tag);
+        let (records_dir, _proof_ref) = write_chain_proof_fixture(dir.as_path());
+        let latest_path = records_dir.join("latest.json");
+        let mut latest: serde_json::Value = serde_json::from_slice(
+            fs::read(latest_path.as_path())
+                .expect("read latest record")
+                .as_slice(),
+        )
+        .expect("parse latest record");
+        latest[field] = serde_json::Value::String(wrong_value.to_string());
+        fs::write(
+            latest_path,
+            serde_json::to_vec_pretty(&latest).expect("serialize mismatched latest record"),
+        )
+        .expect("write mismatched latest record");
 
-    let payload = build_minimal_status_payload(Some(records_dir.as_path()));
+        let payload = build_minimal_status_payload(Some(records_dir.as_path()));
 
-    assert_eq!(payload.chain_proof.status, "stale_or_invalid");
-    assert!(payload.chain_proof.latest_world_head_proof.is_none());
-    assert!(
-        payload
-            .chain_proof
-            .load_error
-            .as_deref()
-            .unwrap_or_default()
-            .contains("proof hash mismatch")
-    );
+        assert_eq!(payload.chain_proof.status, "stale_or_invalid");
+        assert!(payload.chain_proof.latest_world_head_proof.is_none());
+        assert!(
+            payload
+                .chain_proof
+                .load_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains(expected_error),
+            "expected `{expected_error}` in {:?}",
+            payload.chain_proof.load_error
+        );
 
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn status_payload_marks_chain_proof_stale_when_proof_binding_mismatches_record() {
-    let dir = temp_dir("chain-proof-binding-mismatch");
-    let (records_dir, _proof_ref) = write_chain_proof_fixture(dir.as_path());
-    let latest_path = records_dir.join("latest.json");
-    let mut latest: serde_json::Value = serde_json::from_slice(
-        fs::read(latest_path.as_path())
-            .expect("read latest record")
-            .as_slice(),
-    )
-    .expect("parse latest record");
-    latest["execution_state_root"] = serde_json::Value::String("wrong-state-root".to_string());
-    fs::write(
-        latest_path,
-        serde_json::to_vec_pretty(&latest).expect("serialize mismatched latest record"),
-    )
-    .expect("write mismatched latest record");
-
-    let payload = build_minimal_status_payload(Some(records_dir.as_path()));
-
-    assert_eq!(payload.chain_proof.status, "stale_or_invalid");
-    assert!(payload.chain_proof.latest_world_head_proof.is_none());
-    assert!(
-        payload
-            .chain_proof
-            .load_error
-            .as_deref()
-            .unwrap_or_default()
-            .contains("execution state root mismatch")
-    );
-
-    let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(dir);
+    }
 }
 
 #[test]

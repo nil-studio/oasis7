@@ -187,11 +187,16 @@ fn expected(
 }
 #[test]
 fn material_genesis_root_only_qualification_and_all_column_reads_preserve_originals() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_material_genesis_root_only_qualification(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn material_genesis_root_only_qualification_and_all_column_reads_preserve_originals_zstd() {
+    exercise_material_genesis_root_only_qualification(&[PageCompression::Zstd]);
+}
+
+fn exercise_material_genesis_root_only_qualification(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
@@ -362,11 +367,16 @@ fn material_genesis_root_only_qualification_and_all_column_reads_preserve_origin
 
 #[test]
 fn material_family_cold_roots_qualify_both_namespaces() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_material_family_cold_roots_qualify(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn material_family_cold_roots_qualify_both_namespaces_zstd() {
+    exercise_material_family_cold_roots_qualify(&[PageCompression::Zstd]);
+}
+
+fn exercise_material_family_cold_roots_qualify(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("family-pages");

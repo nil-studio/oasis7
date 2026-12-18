@@ -207,37 +207,42 @@ fn serve_valid_page_then_change_read_deadline(
     world: oasis7_runtime::World,
     trust: InitialActivationTrustV1,
     anchor: VerifiedFormalReadAnchorV1,
+    advance: bool,
 ) -> (String, thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let task = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
-            .unwrap();
-        let mut bytes = Vec::new();
-        let (body_start, body_len) = loop {
-            let mut chunk = [0; 1024];
-            let count = stream.read(&mut chunk).unwrap();
-            assert!(count > 0);
-            bytes.extend_from_slice(&chunk[..count]);
-            if let Some(end) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
-                let head = String::from_utf8_lossy(&bytes[..end]).to_lowercase();
-                let length = head
-                    .lines()
-                    .find_map(|line| line.strip_prefix("content-length:"))
-                    .unwrap()
-                    .trim()
-                    .parse::<usize>()
-                    .unwrap();
-                if bytes.len() >= end + 4 + length {
-                    break (end + 4, length);
+        let receive = || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+                .unwrap();
+            let mut bytes = Vec::new();
+            let (body_start, body_len) = loop {
+                let mut chunk = [0; 1024];
+                let count = stream.read(&mut chunk).unwrap();
+                assert!(count > 0);
+                bytes.extend_from_slice(&chunk[..count]);
+                if let Some(end) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&bytes[..end]).to_lowercase();
+                    let length = head
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .unwrap()
+                        .trim()
+                        .parse::<usize>()
+                        .unwrap();
+                    if bytes.len() >= end + 4 + length {
+                        break (end + 4, length);
+                    }
                 }
-            }
+            };
+            let message: FormalAuthenticatedLookupV1 =
+                serde_json::from_slice(&bytes[body_start..body_start + body_len]).unwrap();
+            authority::verify_read_request(VIEW_PATH, &message.read).unwrap();
+            (stream, message)
         };
-        let message: FormalAuthenticatedLookupV1 =
-            serde_json::from_slice(&bytes[body_start..body_start + body_len]).unwrap();
-        authority::verify_read_request(VIEW_PATH, &message.read).unwrap();
+        let (stream, message) = receive();
         let original_request = SubmitIntentRequest {
             contract_version: WORLD_SERVICE_CONTRACT_VERSION,
             correlation: crate::derive_correlation(
@@ -266,31 +271,60 @@ fn serve_valid_page_then_change_read_deadline(
             .unwrap(),
             FormalBusinessPageVerification::Progress(_)
         ));
+        let send = |mut stream: std::net::TcpStream,
+                    message: &FormalAuthenticatedLookupV1,
+                    page: &FormalBusinessOutcomePageV1<WorldServiceProjection>| {
+            let response_digest = authority::request_digest(LOOKUP_PATH, message).unwrap();
+            let response = authority::sign_service_response(
+                LOOKUP_PATH,
+                response_digest,
+                serde_json::to_value(page).unwrap(),
+                &h(9),
+            )
+            .unwrap();
+            let response = serde_json::to_vec(&response).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                response.len()
+            )
+            .unwrap();
+            stream.write_all(&response).unwrap();
+        };
+        let (stream, message) = if advance {
+            send(stream, &message, &page);
+            let (stream, next) = receive();
+            assert_eq!(
+                serde_json::to_value(&next.lookup).unwrap(),
+                serde_json::to_value(&message.lookup).unwrap()
+            );
+            assert_ne!(
+                next.read.request.formal_anchor,
+                message.read.request.formal_anchor
+            );
+            (stream, next)
+        } else {
+            (stream, message)
+        };
         page.target_request.deadline_unix_ms = Some(55_555);
         page.validate()
             .expect("changing only the read deadline leaves the signed projection valid");
-        let response_digest = authority::request_digest(LOOKUP_PATH, &message).unwrap();
-        let response = authority::sign_service_response(
-            LOOKUP_PATH,
-            response_digest,
-            serde_json::to_value(page).unwrap(),
-            &h(9),
-        )
-        .unwrap();
-        let response = serde_json::to_vec(&response).unwrap();
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            response.len()
-        )
-        .unwrap();
-        stream.write_all(&response).unwrap();
+        send(stream, &message, &page);
     });
     (endpoint, task)
 }
 
 #[test]
 fn lookup_rejects_formal_page_for_a_different_signed_read_without_advancing_cache() {
+    check_lookup_deadline(false);
+}
+
+#[test]
+fn lookup_keeps_the_signed_payload_across_a_verified_progress_page() {
+    check_lookup_deadline(true);
+}
+
+fn check_lookup_deadline(advance: bool) {
     let (world, trust, anchor, _) = actual_world_initial_fixture();
     let scope_world = commit_ref(&anchor, &projection(&world)).world;
     let checkpoint = anchor.checkpoint();
@@ -309,19 +343,20 @@ fn lookup_rejects_formal_page_for_a_different_signed_read_without_advancing_cach
         max_response_bytes: 4 * 1024 * 1024,
     };
     let original = delegation_request(scope_world);
-    let (endpoint, task) = serve_valid_page_then_change_read_deadline(world, trust, anchor);
+    let (endpoint, task) =
+        serve_valid_page_then_change_read_deadline(world, trust, anchor, advance);
     let mut config = config;
     config.endpoint = endpoint;
     let client = RemoteWorldServiceClient::new(config).unwrap();
     let before = client.formal_checkpoint().unwrap();
     let error = client.lookup_formal_original(original).unwrap_err();
-    task.join().unwrap();
     assert!(matches!(
         error,
         WorldServiceClientError::Assurance(message)
             if message == "formal lookup response differs from the signed read request"
     ));
-    assert_eq!(client.formal_checkpoint().unwrap(), before);
+    task.join().unwrap();
+    assert_eq!(client.formal_checkpoint().unwrap() != before, advance);
 }
 
 #[test]

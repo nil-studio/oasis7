@@ -286,6 +286,11 @@ impl World {
             RejectReason::RuleDenied { notes } => {
                 let joined = notes.join(" | ");
                 let lowercase = joined.to_ascii_lowercase();
+                if joined
+                    .contains(oasis7_agent_api::world_action::OUTPUT_CONTAINER_FULL_NOTE_PREFIX)
+                {
+                    return Some(("output_container_full".to_string(), joined));
+                }
                 if lowercase.contains("economy module evaluation failed") {
                     return Some(("module_failure".to_string(), joined));
                 }
@@ -443,6 +448,10 @@ impl World {
                 &envelope,
                 &event_body,
                 followup_context.as_ref(),
+            )?;
+            self.drain_held_outputs_after_domain_event(
+                &event_body,
+                Some(CausedBy::Action(envelope.id)),
             )?;
         }
         let _ = self.process_due_economy_jobs()?;
@@ -639,7 +648,9 @@ impl World {
                     continue;
                 }
                 let mut action_envelope = envelope.clone();
-                let mut post_action_result_event: Option<WorldEvent> = None;
+                let mut from_module_resolution =
+                    matches!(envelope.action, Action::ScheduleRecipeWithModule { .. });
+                let post_action_result_event: Option<WorldEvent>;
                 let module_resolution =
                     match self.resolve_module_backed_economy_action(&envelope, sandbox) {
                         Ok(resolution) => resolution,
@@ -707,6 +718,7 @@ impl World {
                         },
                         Some(CausedBy::Action(envelope.id)),
                     )?;
+                    from_module_resolution = false;
                     action_envelope = ActionEnvelope {
                         governance_authorization: None,
                         committed_recipe_origin: None,
@@ -780,7 +792,10 @@ impl World {
                                         self.factory_production_followup_context(&envelope);
                                     let event_body = match movement_outcome {
                                         Some(outcome) => outcome,
-                                        None => self.action_to_event(&action_envelope)?,
+                                        None => self.action_to_event_with_module_provenance(
+                                            &action_envelope,
+                                            from_module_resolution,
+                                        )?,
                                     };
                                     self.preflight_domain_event(&event_body)?;
                                     self.append_action_accepted_event(&envelope)?;
@@ -810,6 +825,12 @@ impl World {
                                     {
                                         self.route_event_to_modules(&event, sandbox)?;
                                     }
+                                    self.drain_held_outputs_after_domain_event(
+                                        &event_body,
+                                        Some(CausedBy::Action(envelope.id)),
+                                    )?;
+                                } else {
+                                    post_action_result_event = self.journal.events.last().cloned();
                                 }
                             }
                             Err(err) => {

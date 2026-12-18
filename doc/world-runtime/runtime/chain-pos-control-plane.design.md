@@ -58,47 +58,41 @@ validated defaults/CLI → shared genesis/config → integer logical_tick/slot/t
 config/observed_slot/observed_tick/missed accounting 属 snapshot/recovery 输入；off-phase edge 属 tick-local 暂态，不能持久/重放成补块许可。timing 计算不修改历史输入，status 由 immutable snapshot 生成，无推进、续租、观测 evidence。proposal publication 仍走既有 guard/consensus/execution transaction，不另设 timing inner commit。
 restart 读取一致的 persisted snapshot 单调继续；不一致保留诊断 fail closed，不能 reset counters 伪造健康。replay 只消费记录的事件/snapshot/canonical log，不按当前 clock 补历史 proposal/block/event。generation/checkpoint/retention 由 [storage R0–R3](runtime-storage-footprint-governance.design.md#42-replay-contract) 承接，本专题不新增 crash 原子性。capacity/资源仅既有 timing/queue guards，不定义吞吐阈值；observability 只读同名 config/counters。compatible overrides/default parsing 保持当前回归，参数/算法/跨节点配置变化需 runtime/P2P/launcher/QA 联审；残余风险是共享输入漂移、edge sticky 化、status 被当 progression。
 
+> **下方各 `pos-case-*` 分项共同执行边界：** 统一按 [时间状态](#pos-timing-state) 与 [持久只读](#pos-persistence-readonly) 的输入、guards、失败与恢复边界执行，并在相同 `config/now/genesis/snapshot` 下比较；不授予 BFT、manifest、service 或 `W` 权限。
+
 <a id="pos-case-shared-formula"></a>
 #### 共享genesis与整数logical_tick/slot/phase公式跨节点同输入同结果，missed accounting不补历史
-本分项按 [时间状态](#pos-timing-state) 与 [持久只读](#pos-persistence-readonly) 的输入、guards、失败/恢复边界执行；需要在相同 config/now/genesis/snapshot 下比较，不授予 BFT/manifest/service/W 权限。
 
 <a id="pos-case-config-rejection"></a>
 #### duration/ticks正值、phase<tps，explicit非法CLI字段级拒绝；default config权威与透传
 
 产品层 N/A；reason: 本条是默认参数解析、显式非法参数拒绝与launcher无损透传的内部配置一致性验收，不独立设立产品时序或协议权利；scope: 仅duration/ticks/phase合法性、默认配置权威与启动参数透传；不排除共享输入确定性、全部guard、恢复/服务/经济与发布的既有产品义务。仅免新增产品叶分配，不免本条专业验收。
-本分项按 [时间状态](#pos-timing-state) 与 [持久只读](#pos-persistence-readonly) 的输入、guards、失败/恢复边界执行；需要在相同 config/now/genesis/snapshot 下比较，不授予 BFT/manifest/service/W 权限。
 
 <a id="pos-case-phase-guards"></a>
 #### steady phase gate、next_slot条件及全部pending/replication/participation/proposer/signature/execution/finality guard
 
 产品层 N/A；reason: 本条细化runtime内部phase与next_slot检查和既有guard组合，不独立定义产品提交权或新增协议准入；scope: 仅steady phase、next_slot及原pending/replication/participation/proposer/signature/execution/finality guard执行；root DWE/DCS与服务闸门仍全部适用，不放宽任何guard或验收条件。仅免独立产品叶分配，不免本条专业验收。
-本分项按 [时间状态](#pos-timing-state) 与 [持久只读](#pos-persistence-readonly) 的输入、guards、失败/恢复边界执行；需要在相同 config/now/genesis/snapshot 下比较，不授予 BFT/manifest/service/W 权限。
 
 <a id="pos-case-edge-nonsticky"></a>
 #### strict next_slot<current本tick恢复edge，guard blocked即丢弃，next tick无继承
 
 产品层 N/A；reason: 本条规定runtime内部tick-local strict-lag一次性边沿的生命周期，不独立创建产品补块或重试权；scope: 仅strict next_slot<current本tickedge、blocked丢弃及next tick无继承；全部既有guard、root DWE/DCS、恢复与服务约束仍适用。仅免独立产品叶分配，不免本条专业验收。
-本分项按 [时间状态](#pos-timing-state) 与 [持久只读](#pos-persistence-readonly) 的输入、guards、失败/恢复边界执行；需要在相同 config/now/genesis/snapshot 下比较，不授予 BFT/manifest/service/W 权限。
 
 <a id="pos-case-admission-window"></a>
 #### future/stale与target epoch不匹配拒绝，不借jitter放宽
 
 产品层 N/A；reason: 本条执行既有future/stale/target epoch负向输入校验，不独立定义validator资格或产品服务等级；scope: 仅原future/stale窗口与target epoch不匹配拒绝，不能借jitter放宽；root DWE/DCS、共识资格、恢复/服务和完整guard仍适用。仅免独立产品叶分配，不免本条专业验收。
-本分项按 [时间状态](#pos-timing-state) 与 [持久只读](#pos-persistence-readonly) 的输入、guards、失败/恢复边界执行；需要在相同 config/now/genesis/snapshot 下比较，不授予 BFT/manifest/service/W 权限。
 
 <a id="pos-case-readonly-status"></a>
 #### status immutable timing/counters，只读不推进slot/续租/制造evidence；poll≠slot
 
 产品层 N/A；reason: 本条约束runtime immutable诊断读取的无副作用实现，不独立给出产品服务可用性或世界进度承诺；scope: 仅原timing/counters读取不推进slot、不续租、不制造evidence及poll不等于slot；root DWE/DCS、恢复服务闸门与业务权限边界仍适用。仅免独立产品叶分配，不免本条专业验收。
-本分项按 [时间状态](#pos-timing-state) 与 [持久只读](#pos-persistence-readonly) 的输入、guards、失败/恢复边界执行；需要在相同 config/now/genesis/snapshot 下比较，不授予 BFT/manifest/service/W 权限。
 
 <a id="pos-case-restart-monotonic"></a>
 #### persistedconfig/counters一致，restart不倒退重复计；inconsistentfail closed保留诊断
-本分项按 [时间状态](#pos-timing-state) 与 [持久只读](#pos-persistence-readonly) 的输入、guards、失败/恢复边界执行；需要在相同 config/now/genesis/snapshot 下比较，不授予 BFT/manifest/service/W 权限。
 
 <a id="pos-case-replay-recorded"></a>
 #### replay只按snapshot/events/log，不当前wall clock补proposal/block/event
-本分项按 [时间状态](#pos-timing-state) 与 [持久只读](#pos-persistence-readonly) 的输入、guards、失败/恢复边界执行；需要在相同 config/now/genesis/snapshot 下比较，不授予 BFT/manifest/service/W 权限。
 
 ### 2.1 需求承接与分配表
 

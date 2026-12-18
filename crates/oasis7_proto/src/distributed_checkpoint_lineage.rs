@@ -414,12 +414,22 @@ mod tests {
             votes: vec![CheckpointLineageVoteV1 {
                 validator_id: "v".to_string(),
                 signature_scheme: "ed25519".to_string(),
-                signature_evidence_hash: String::new(),
-                signature_hex: String::new(),
+                signature_evidence_hash: "11".repeat(32),
+                signature_hex: "22".repeat(64),
             }],
         };
-        assert!(envelope.validate_contract().is_err());
+        assert_eq!(
+            envelope.validate_contract().unwrap_err(),
+            "checkpoint height must be positive and <= head height: checkpoint=5 head=4"
+        );
+        envelope.checkpoint.height = 0;
+        assert_eq!(
+            envelope.validate_contract().unwrap_err(),
+            "checkpoint height must be positive and <= head height: checkpoint=0 head=4"
+        );
         envelope.checkpoint.height = 3;
-        assert!(envelope.validate_contract().is_ok());
+        envelope
+            .validate_contract()
+            .expect("valid checkpoint height <= head must pass contract check");
     }
 }

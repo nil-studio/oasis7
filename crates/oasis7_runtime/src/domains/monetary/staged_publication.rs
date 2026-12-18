@@ -1,8 +1,8 @@
 //! Sync monetary DomainEvent and ModuleRuntimeCharged publication in the shared staged boundary.
-//! Compatible adapter for #6143 PR 3/4; active-path cutover in `publication.rs` lands in PR 4/4.
 
 use super::{PreparedEventPublication, PreparedEventStateDelta};
-use crate::domains::monetary::MonetaryDomainDelta;
+#[cfg(test)]
+use crate::{domains::monetary::MonetaryDomainDelta, world::transition::StagedRootTransaction};
 use crate::world::{
     agent_claim_economic_publication::PreparedAgentClaimEconomic,
     agent_claim_light_lifecycle_publication::PreparedAgentClaimLightLifecycle,
@@ -16,7 +16,7 @@ use crate::world::{
     power_redemption_publication::PreparedPowerRedemptionEvent,
     starter_oc_claim_publication::PreparedStarterOcClaimed,
     transition::{
-        BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedRootTransaction,
+        BorrowedWorldView, PreparedStagedCommit, RootInstallContext,
         StagedTransition, SubsystemDelta, SynchronousEventTransition, TransitionContext,
         TransitionReject, publish_synchronous_event,
     },
@@ -79,7 +79,7 @@ impl<'a> StagedMonetaryPublication<'a> {
         }
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "composed by #6150 root tick"))]
+    #[cfg(test)]
     pub(crate) fn stage_in_root(&self, root: &mut StagedRootTransaction<'_, MonetaryDomainDelta>) -> Result<WorldEventId, TransitionReject> {
         let (event_id, _consensus, delta) = self.prepare_event(root.view().world(), root.context())?;
         root.stage_delta(MonetaryDomainDelta::from_publication(delta));

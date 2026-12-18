@@ -390,7 +390,14 @@ impl WorldState {
             .filter(|j| j.factory_id == factory_id)
             .count()
             .max(f.production.active_jobs as usize);
-        if jobs + 1 > usize::from(f.spec.recipe_slots) {
+        if jobs + 1
+            > usize::from(
+                self.effective_factory_concurrent_job_slots_for_base(
+                    factory_id,
+                    f.spec.recipe_slots,
+                ),
+            )
+        {
             return Err(invalid("factory_capacity_reserved"));
         }
         let inputs = BTreeMap::from([

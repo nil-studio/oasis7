@@ -292,8 +292,8 @@ class WorkflowCorePart2(unittest.TestCase):
             self.assertIn('save-if: false', rust_cache_steps(job)[0])
             return
         allowed_images = (
-            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad',
-            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0',
+            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb',
+            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:098efa0b715c5ff6dcd6ca3f445bba5803954c04b92176264fd833f733383188',
         )
         image = re.search(r'^      image: (\S+)$', job, re.M)[1]
         self.assertIn(image, allowed_images)
@@ -551,7 +551,11 @@ class WorkflowCorePart2(unittest.TestCase):
             root = Path(directory)
             authority = root / 'ci-authority'
             authority.mkdir()
-            (authority / 'ci-formal-plan.py').write_bytes((ROOT / 'scripts/ci-formal-plan.py').read_bytes())
+            if (ROOT / 'scripts/ci-formal-plan.py').is_file():
+                (authority / 'ci-formal-plan.py').write_bytes((ROOT / 'scripts/ci-formal-plan.py').read_bytes())
+            if (ROOT / 'scripts/governance/ci_gate/execute_lane_policy.py').is_file():
+                import sys as _sys
+                (authority / 'lane_policy.json').write_text(subprocess.check_output([_sys.executable, '-I', str(ROOT / 'scripts/governance/ci_gate/execute_lane_policy.py')], text=True))
             plan = large_transport_plan()
             plan['tested_sha'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
             del plan['custody_execution_version']
@@ -560,7 +564,9 @@ class WorkflowCorePart2(unittest.TestCase):
             needs = dict(select=selection, **{name: {'result': 'skipped'} for name in (
                 'formal-test-build', 'formal-test-build-trusted', 'formal-process-tests')})
             script = workflow_step_script(JOBS['formal-process'], 'Validate all formal process results')
-            environment = dict(os.environ, RUNNER_TEMP=directory, SELECTED='false', NEEDS=json.dumps(needs))
+            import sys as _sys; _sys.path.insert(0, str(ROOT / 'scripts/governance')); from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
+            ci_bin = os.environ.get('OASIS7_CI_BIN') or ('/opt/oasis7-ci/1.3.0/bin/oasis7-ci' if Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci').is_file() else str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path))
+            environment = dict(os.environ, RUNNER_TEMP=directory, SELECTED='false', NEEDS=json.dumps(needs), OASIS7_CI_BIN=ci_bin)
             result = subprocess.run(['bash', '-euc', script], env=environment, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('not_selected', result.stdout)
@@ -747,6 +753,7 @@ class WorkflowCorePart2(unittest.TestCase):
         self.assertIn('save-if: false', ws_cand)
         self.assertNotIn('actions/cache/save', ws_cand)
         self.assertNotIn('ci-workspace-cache.py stage', ws_cand)
+        self.assertNotIn('workspace-cache stage', ws_cand)
         self.assertIn('ordinary-workspace-cache-workspace-report-${{ github.sha }}', ws_cand)
         self.assertIn('ordinary-candidate-runtime-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}', cand)
         self.assertIn('--shard-job-name oasis7-test-build-candidate', ws_cand)

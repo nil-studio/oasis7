@@ -6,7 +6,7 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-11-05
+- Last reviewed：2026-12-17
 - 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
 
 本长期产品分册定义沟通、合同、争端、情境声誉与研究开发归因的产品边界，不定义聊天/Agent UI、合同字段、抵押数值、争端随机算法、证据格式、仲裁规则、声誉分数、身份技术、专利/法律结论、版税比例或当前实现/readiness。
@@ -77,6 +77,11 @@
 
 ### 2.5 可验证的合同、救济与归因要求
 
+<a id="cr-shared-review-baselines"></a>
+> **本节要求卡共同复核基线与审读边界：**
+> - **设计接收基线（`2026-11-05` `ebd9b843` 与 `2026-11-04` 专项补核）：** 固定设计/直接源码输入 `ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81`（含 `001`/`002` 服务设计补核输入 `0a967845ba8e0bb33331a91008d2e7471eec1ece` 及各卡专项输入），仅补充完整目标合同、专业接收与独立验证方法；历史实现证据均按原版本与范围保留，未执行业务、模型、正式入口、跨节点或真人验收。
+> - **历史实现静态审读基线（`2026-10-17` `3c0a31a6`）：** 需求、专业设计与静态源码固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；仅 GitHub 只读静态源码、断言及 CI 日志审读环境，未运行 Rust、业务测试、正式玩家入口、跨节点或真人验收。同 SHA CI 的业务 job 为 skipped，不能记为相关测试通过；实现交付 PR 到各卡的完整映射仍未核清。
+
 <a id="req-wr-cr-001"></a>
 ### REQ-WR-CR-001：绑定合同必须经过授权、接受与权威校验
 
@@ -86,10 +91,9 @@ Trace ID: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f
 - 实现状态：部分实现
 - 系统设计依据：[共同条款](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-terms)、[普通组织与当前 mandate](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-principals-mandates)、[全部必需方接受](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-required-acceptances)、[原授权累计暴露](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-cumulative-exposure)、[完整履约族交接](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-family-handoff)、[一次生效](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-activation)、[全调用预算](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-budget)、[原责任与恢复](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-recovery)及[当前读面](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-read)共同承接个人/组织、直接/长期受托、多方即时交换及供能、维护、运输、共同工作和研发的完整形成。原双边与供能 v1 保留原版本，非空授权交集不能代替完整请求，最后一份接受不自动激活；形成不代签领域交付或贡献。
 - 产品表达与验证方法：[一般形成政策](../../game/gameplay/gameplay-agent-mediated-contract-formation-policy.prd.md#formation-policy-principals)拥有普通签约、玩家选择与授权责任；[CF09–CF17](../../testing/manual/agent-mediated-contract-formation-acceptance.manual.md#cf-09-organization)分别核普通组织、多方接受、累计暴露、各履约族、继受、完整费用/编码、恢复和真实消费者，原 CF01–08 保留。方法与静态算例不表示当前业务通过。
-- 实现与验证依据：已交付原子经济合同的主体接受子义务：Simulator动作映射经生产分发进入Runtime，Accept检查主体、Open状态、指定counterparty及到期条件，并生成EconomicContractAccepted进入publication。明确条款渲染、offered/accepted_pending_validation零效果与玩家授权/权威receipt完整绑定仍未核清。 [源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_policy_contract.rs#L793-L1004)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/economic_contract_publication.rs#L30-L111)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/gameplay_protocol_regressions.rs#L1-L140)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing.rs#L448-L457)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/llm_sidecar_runtime_support.rs#L250-L268)。本轮只读静态源码与断言，未运行Rust或正式玩家入口；同SHA CI的业务job为skipped，不能记为这些测试通过。实现交付PR到本条的完整映射仍未核清。
-- 核对日期与基线：2026-11-05；固定设计/直接源码输入 `ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81`，本轮只补完整目标合同、专业接收与独立方法；历史实现证据按原版本保留，未执行本条业务、模型、正式入口、跨节点或真人验收。
-- 历史实现核对日期与基线：2026-10-17；需求、专业设计与静态源码基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；仅GitHub只读源码及CI日志审查，未执行本条业务测试、正式入口、跨节点或真人验收。
-- 历史设计补核：2026-11-04；输入基线 `5e62da69ddb511f9f10a524accdf0071ecd6b91c`。新增专业设计只覆盖上述即时交换切片；旧 native Open 到期已有声誉后果，不能作为零效果 offered 的实现证据。历史实现与测试定义仍按上方固定版本保留，本轮没有运行业务、正式入口或跨节点验收。
+- 实现与验证依据：已交付原子经济合同的主体接受子义务：Simulator动作映射经生产分发进入Runtime，Accept检查主体、Open状态、指定counterparty及到期条件，并生成EconomicContractAccepted进入publication。明确条款渲染、offered/accepted_pending_validation零效果与玩家授权/权威receipt完整绑定仍未核清。 [源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_policy_contract.rs#L793-L1004)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/economic_contract_publication.rs#L30-L111)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/gameplay_protocol_regressions.rs#L1-L140)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing.rs#L448-L457)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/llm_sidecar_runtime_support.rs#L250-L268)。
+- 核对日期与基线：2026-11-05 `ebd9b843` / 2026-10-17 `3c0a31a6`（[同本节共同基线](#cr-shared-review-baselines)）。
+- 历史设计补核：2026-11-04；输入基线 `5e62da69ddb511f9f10a524accdf0071ecd6b91c`。新增专业设计只覆盖上述即时交换切片；旧 native Open 到期已有声誉后果，不能作为零效果 offered 的实现证据。
 - 服务设计补核：2026-11-04；固定输入 `0a967845ba8e0bb33331a91008d2e7471eec1ece`。新增服务合同只覆盖个人双方、有限 Electricity 检查点与 Data 价款；依赖的资源占用、费用及救济能力仍为目标设计。
 - 剩余范围：当前普通业务附件、免费非绑定协议登记、完整同版接受及当期授权、usage/资源保护、各 family executor、全调用费用和 root 持久恢复仍须实施与同候选验证；正式 Agent/API/Viewer 需接通并取证。原产品实现状态与历史证据保留，社交消息、action ack、局部元数据或文档门禁不证明已形成合同。受治理分类/激活不由本次目标设计代签。
 
@@ -102,7 +106,6 @@ Trace ID: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f
 
 Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；声明：[REQ-WR-CR-001](#req-wr-cr-001)；适用范围沿用本 AC 原覆盖条件。
 
-- 覆盖要求：REQ-WR-CR-001
 - 给定：一份包含授权来源、范围和义务的 Agent-rendered offer，以及一份普通聊天或草稿。
 - 当：玩家查看、接受或重连到这两类沟通结果。
 - 则：普通沟通和 `offered`/`accepted_pending_validation` 只显示非绑定状态且不预留、扣款或改变权限；只有授权、明确接受和权威 receipt 同时成立时才显示 active 义务。
@@ -116,9 +119,8 @@ Trace ID: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d
 - 实现状态：未实现
 - 系统设计依据：[完整服务义务](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-obligations)、[组织/多方责任](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-parties-liability)、[实际领域证据](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-domain-evidence)、[运输与保管](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-transport)、[原范围修复/停止](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-scoped-recovery)、[有限本地程序](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-local-review)、[显式继受](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-succession)、[完整预算](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-resource-budget)、[原件恢复](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-persistence)及[实际读面](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-read)承接组织/多方供能、维护、物料运输和协作服务的净履行、责任、资金和有界救济；旧个人供能 v1 保留其原条款。到期不自动 default，物理已发生与实际付款分别可核，未争议安全义务继续，继受不转走旧债或重复单位。
 - 产品表达与验证方法：[持续服务政策](../../game/gameplay/gameplay-continuing-service-fulfillment-and-remedies-contract.prd.md#continuing-service-policy)唯一拥有履行、归责、取消、有限争端及继受规则；[CSF-01–06](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#service-acceptance-scope)用真实源与独立 oracle 核全部已采纳服务（含组织/多方供能）、相反证据、范围/资金守恒、全生命周期预算、故障恢复及玩家理解。原供能 PS01–08 继续按原范围验证，不能互相代签。
-- 实现与验证依据：持续服务本身尚未实现：新建与结算生产入口均显式拒绝Service；结算及过期事件准备层也拒绝Service（Opened/Accepted准备分支没有该拒绝），过期生命周期仅处理AtomicExchange。已交付的原子交换、通用恢复与幂等基础不属于本条持续服务检查点恢复交付。 [源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_policy_contract.rs#L793-L809)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_policy_contract.rs#L1035-L1051)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/economic_contract_publication.rs#L504-L512)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/gameplay_loop.rs#L292-L315)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/gameplay_protocol_regressions.rs#L104-L140)。本轮只读静态源码与断言，未运行Rust或正式玩家入口；同SHA CI的业务job为skipped，不能记为这些测试通过。实现交付PR到本条的完整映射仍未核清。
-- 核对日期与基线：2026-11-05；固定设计/直接源码输入 `ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81`，本轮只补完整目标合同、专业接收与独立方法；历史实现证据按原版本保留，未执行本条业务、模型、正式入口、跨节点或真人验收。
-- 历史实现核对日期与基线：2026-10-17；需求、专业设计与静态源码基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；仅GitHub只读源码及CI日志审查，未执行本条业务测试、正式入口、跨节点或真人验收。
+- 实现与验证依据：持续服务本身尚未实现：新建与结算生产入口均显式拒绝Service；结算及过期事件准备层也拒绝Service（Opened/Accepted准备分支没有该拒绝），过期生命周期仅处理AtomicExchange。已交付的原子交换、通用恢复与幂等基础不属于本条持续服务检查点恢复交付。 [源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_policy_contract.rs#L793-L809)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_policy_contract.rs#L1035-L1051)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/economic_contract_publication.rs#L504-L512)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/gameplay_loop.rs#L292-L315)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/gameplay_protocol_regressions.rs#L104-L140)。
+- 核对日期与基线：2026-11-05 `ebd9b843` / 2026-10-17 `3c0a31a6`（[同本节共同基线](#cr-shared-review-baselines)）。
 - 服务设计补核：2026-11-04；固定输入 `0a967845ba8e0bb33331a91008d2e7471eec1ece`。新[供能服务政策](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-scope)与专业执行合同定义目标规则和方法；当前 native Service 仍拒绝，未运行持续服务、正式入口、跨节点或真人验收。
 - 剩余范围：完整通用服务、真实 source adapter、受保护 hold 与每个竞争消费者、L2 activation/工作/程序调用、当前本地 panel、完整持久恢复和正式读面均须实际交付；全部业务、跨节点、费用/程序可达性及玩家验证尚未由本轮执行。本条实现状态保持未实现，旧即时交换、通用恢复或已写方法不能代签。
 
@@ -131,7 +133,6 @@ Trace ID: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d
 
 Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；声明：[REQ-WR-CR-002](#req-wr-cr-002)；适用范围沿用本 AC 原覆盖条件。
 
-- 覆盖要求：REQ-WR-CR-002
 - 给定：一个已 active 的持续维护、运输或协作合同在检查点部分完成或 default。
 - 当：玩家重连并选择修复、终止或 dispute/preserve。
 - 则：receipt 区分已完成和未完成范围，只冻结直接相关的新高风险承诺；修复不重放已完成效果，争议不扩大为全面冻结，续期必须重新报价并明确接受。
@@ -148,11 +149,10 @@ Trace ID: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905
 - R&D 产品表达与验证方法：[组织/一般主体](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#rd-charter-general-parties)、[开放参加](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#rd-charter-open-participation)及[变更边界](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#rd-charter-change-boundary)维护玩家选择与旧权利；[RD08–10](../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd08-organizations)核当前组织授权、有限加入/退出/新工作前接受与完整编码容量，原贡献/转让方法保留。静态算例不代签真实工作、付款或玩家理解。
 - 组织/岗位产品表达与验证方法：[托管返还履历政策](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#organization-custody-role-policy-v1)与[履历咨询验收手册](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md)分别说明组织事项/原任期的玩家判断，以及真实来源、当前受众、纠错和正式入口取证；方法不代表咨询已可用。
 - 社会动作产品表达与验证方法：[五动作预览规则](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md#social-preview-contract)与[后果预览验收手册](../../testing/manual/social-action-consequence-preview-acceptance.manual.md)分别说明提交前选择，以及真实来源、风险单位、当前授权、消费者覆盖、恢复和逐入口验证；方法不代表当前五入口已接通。
-- 实现与验证依据：已交付社会事实发布/挑战/裁决/撤销的局部生命周期及提交前只读影响预览，Viewer实际调用kernel quote；这是本条的一部分，不覆盖R&D charter、credential/份额转让或世界机会消费组合。 [源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/social.rs#L17-L86)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/social.rs#L397-L640)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/social_quote.rs#L334-L499)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/tests/social.rs#L55-L103)。本轮只读静态源码与断言，未运行Rust或正式玩家入口；同SHA CI的业务job为skipped，不能记为这些测试通过。实现交付PR到本条的完整映射仍未核清。
-- 核对日期与基线：2026-11-05；固定设计/直接源码输入 `ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81`，本轮只补完整目标合同、专业接收与独立方法；历史实现证据按原版本保留，未执行本条业务、模型、正式入口、跨节点或真人验收。
-- 历史实现核对日期与基线：2026-10-17；需求、专业设计与静态源码基线 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；仅GitHub只读源码及CI日志审查，未执行本条业务测试、正式入口、跨节点或真人验收。
-- 设计补核：2026-11-04；固定输入 `ad2bf1bb9e29d315ea70b64603b57c206da1be0f`。新增合同来源投影仍为目标能力；现有 social facts/edges 与 native `reputation_scores` 是不同来源，旧分数和固定 quote 文案不能证明本 profile 已可用。本轮未运行业务、正式入口、恢复或玩家验收，历史实现证据保留原版本与范围。
-- R&D 设计补核：2026-11-04；固定输入 `c3862d479ba835bddde3539e8e8e97c5cb563166`。补齐事前章程到工业许可消费的有界目标设计；现有组织连续性 charter、调用 provenance 或 module publisher 不能代签研究贡献与收益分配。未运行业务、模型、真实发布或玩家验收；历史实现依据保持原版本与范围。
+- 实现与验证依据：已交付社会事实发布/挑战/裁决/撤销的局部生命周期及提交前只读影响预览，Viewer实际调用kernel quote；这是本条的一部分，不覆盖R&D charter、credential/份额转让或世界机会消费组合。 [源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/social.rs#L17-L86)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/social.rs#L397-L640)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/social_quote.rs#L334-L499)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/tests/social.rs#L55-L103)。
+- 核对日期与基线：2026-11-05 `ebd9b843` / 2026-10-17 `3c0a31a6`（[同本节共同基线](#cr-shared-review-baselines)）。
+- 设计补核：2026-11-04；固定输入 `ad2bf1bb9e29d315ea70b64603b57c206da1be0f`。新增合同来源投影仍为目标能力；现有 social facts/edges 与 native `reputation_scores` 是不同来源，旧分数和固定 quote 文案不能证明本 profile 已可用。
+- R&D 设计补核：2026-11-04；固定输入 `c3862d479ba835bddde3539e8e8e97c5cb563166`。补齐事前章程到工业许可消费的有界目标设计；现有组织连续性 charter、调用 provenance 或 module publisher 不能代签研究贡献与收益分配。
 - 组织/岗位设计适用基线：2026-11-04；固定输入 `803e81524e29a988b40f8f642776a2c3c03ab085`。现有组织登记、接替与窄托管返还分支提供部分来源基础；直接返还所需的合同清单/阶段推进仍会明确拒绝，测试注入处置阶段不能代签正式来源可达。历史任期/受众验证、有界咨询投影及三入口消费仍是目标合同，原 receipt 或当前成员列表不能代签。未执行该咨询的业务、恢复或玩家验收，不提升本条实现状态。
 - 社会预览适用基线：2026-11-04；固定输入 `8035c556ade7eb989491d37e74f890701509bd40`。现有 kernel quote 的固定机会标签、schema 名称推断和事件存在校验不证明实际消费者或声明真实性；Viewer 从 seed 副本构造的社会记录与全量 journal 映射不证明当前权威来源及有界读取，五动作的正式入口仍须分别适配。原发布者裁决不等于独立本地 panel；旧生命周期修复目标继续保留，未因预览文档完成而成为已实现。
 - 剩余范围：所有新来源/当期受众、情境投影、四类真实旧 score 消费者的版本隔离与采用、当前 claim/制造资格及 MW004 真实机会、组织研发/成员变更、归因和工业权利交接仍须实施并取得同候选证据。五动作预览的当前源/消费者和正式 surface 也保持原实现缺口；源存在不证明社会声明为真，派生纠正不能裁定实质责任。目标规则和方法不代签全局 score 已退出、免费公共资格、业务运行或真人通过。
@@ -167,7 +167,6 @@ Trace ID: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905
 
 Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；声明：[REQ-WR-CR-003](#req-wr-cr-003)；适用范围沿用本 AC 原覆盖条件。
 
-- 覆盖要求：REQ-WR-CR-003
 - 给定：玩家准备发布或质疑社会事实、声明关系；主体在特定地点、服务和时间范围内有情境声誉记录，并参与已声明 R&D charter 的工作。
 - 当：玩家在提交社交事实或关系动作前查看后果，或发生控制权/份额转让、声誉到期更新或主体提出复核。
 - 则：预览在提交前只读展示可能受影响的主体、合作/治理/claim 表面及争端/质押风险，足以让玩家决定继续或暂缓；它不确认事实、不处理质押、不授予资格或权力，也不承诺合作、访问、排名、治理权重或奖励。历史 receipt、贡献和 provenance 仍可追溯；新主体不会继承个人 credential 或全球信用，声誉可按情境到期、更新和有界申诉，份额只有经显式合同转移；不产生全局声誉分或不可纠正的永久 blacklist。
@@ -198,13 +197,16 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；声明：[REQ-WR-CR-00
 
 ### 5.1 验收追踪
 
-| 成功标准 | 专业 owner | 专业域 PRD-ID | 权威文档 | 验证证据 | 测试层级 |
+<a id="cr-acceptance-trace-defaults"></a>
+> **表注：** 下表各行均共同由 `producer_system_designer / gameplay_designer / runtime_engineer / qa_engineer` 负责（表内仅列附加角色），并依托 `三域基线`（`doc/game/prd.md`、`doc/world-runtime/prd.md`、`doc/testing/prd.md`，对应 `PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003`）取证。
+
+| 成功标准 | 附加专业 owner | 附加专业域 PRD-ID | 权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
-| CR-1 / CR-2 | producer_system_designer / gameplay_designer / agent_engineer / runtime_engineer / qa_engineer | PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 非绑定沟通、授权/接受、atomic/持续服务、collateral/evidence/remedy，以及控制权变化时冻结新风险、履行/终止/结清或明确同意继受、托管资产/责任/receipt 连续性的组合证据 | test_tier_full |
-| CR-2A | producer_system_designer / gameplay_designer / agent_engineer / runtime_engineer / qa_engineer | PRD-GAME-012 / PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/game/gameplay/gameplay-indirect-control-agency-contract.prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | preview/offer/接受待校验无世界效果、active 后检查点与 receipt、partial/default/terminate/dispute 恢复选择、报价与授权漂移、幂等 retry/reconnect，以及显式继受不重复效果或自动转移责任的组合证据 | test_tier_full |
-| CR-3 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-P2P-003 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | receipt-first、随机无冲突本地 panel、程序性申诉、未争议履行、最小可逆保全、保全范围/原因/下一步和结清/恢复/补救/解除的范围限制证据 | test_tier_full |
-| CR-4 | producer_system_designer / gameplay_designer / agent_engineer / runtime_engineer / qa_engineer | PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-008 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/game/gameplay/gameplay-top-level-design.prd.md`; `doc/world-runtime/prd.md`; `doc/world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md`; `doc/world-simulator/kernel/social-fact-ledger-declarative-reputation.design.md`; `doc/testing/prd.md` | 提交前预览受影响主体、合作/治理/claim 表面与争端/质押风险；预览不授予资格/权重/奖励，亦不构成当前实现或 readiness 声明；分主体/情境声誉、到期/更新/有界申诉、无永久 blacklist 和转让 credential 负例 | test_tier_required |
-| CR-5 | producer_system_designer / gameplay_designer / agent_engineer / runtime_engineer / blockchain_ops_engineer / qa_engineer | PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-P2P-003 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | R&D charter、贡献归因/royalty、永久 Agent provenance、显式 share 转让与现状 claim 分离证据 | test_tier_full |
+| CR-1 / CR-2 | + agent_engineer | 同表注三域 | `三域基线` | 非绑定沟通、授权/接受、atomic/持续服务、collateral/evidence/remedy，以及控制权变化时冻结新风险、履行/终止/结清或明确同意继受、托管资产/责任/receipt 连续性的组合证据 | test_tier_full |
+| CR-2A | + agent_engineer | + PRD-GAME-012 | `三域基线` + `doc/game/gameplay/gameplay-indirect-control-agency-contract.prd.md` | preview/offer/接受待校验无世界效果、active 后检查点与 receipt、partial/default/terminate/dispute 恢复选择、报价与授权漂移、幂等 retry/reconnect，以及显式继受不重复效果或自动转移责任的组合证据 | test_tier_full |
+| CR-3 | + blockchain_ops_engineer | + PRD-P2P-003 | `三域基线` + `doc/p2p/prd.md` | receipt-first、随机无冲突本地 panel、程序性申诉、未争议履行、最小可逆保全、保全范围/原因/下一步和结清/恢复/补救/解除的范围限制证据 | test_tier_full |
+| CR-4 | + agent_engineer | + PRD-WORLD_SIMULATOR-008 | `三域基线` + `doc/game/gameplay/gameplay-top-level-design.prd.md`; `doc/world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md`; `doc/world-simulator/kernel/social-fact-ledger-declarative-reputation.design.md` | 提交前预览受影响主体、合作/治理/claim 表面与争端/质押风险；预览不授予资格/权重/奖励，亦不构成当前实现或 readiness 声明；分主体/情境声誉、到期/更新/有界申诉、无永久 blacklist 和转让 credential 负例 | test_tier_required |
+| CR-5 | + agent_engineer / blockchain_ops_engineer | + PRD-P2P-003 | `三域基线` + `doc/p2p/prd.md` | R&D charter、贡献归因/royalty、永久 Agent provenance、显式 share 转让与现状 claim 分离证据 | test_tier_full |
 
 ## 6. Non-Goals
 
@@ -216,11 +218,14 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；声明：[REQ-WR-CR-00
 
 ## 全量语义追踪
 
+<a id="cr-semantic-trace-defaults"></a>
+> **表注：** 下表各行均由 `producer_system_designer` 主责（标 `同表首`），除表内主锚点外均共同联合 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 取证；`验证证据` 列标 `同表首追踪要求` 的行均核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
+
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-CR-001](#req-wr-cr-001) / [AC-WR-CR-001](#ac-wr-cr-001) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-CR-002](#req-wr-cr-002) / [AC-WR-CR-002](#ac-wr-cr-002) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-CR-003](#req-wr-cr-003) / [AC-WR-CR-003](#ac-wr-cr-003) | `producer_system_designer` | [`gameplay-top-level-design.prd.md`](../../game/gameplay/gameplay-top-level-design.prd.md)、[`social-fact-ledger-declarative-reputation.prd.md`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md)、[`social-fact-ledger-declarative-reputation.design.md`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.design.md)、[`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 提交前 preview 的受影响主体/合作/治理/claim/争端/质押风险与无 entitlement/readiness 承诺；本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
+| [REQ-WR-CR-001](#req-wr-cr-001) / [AC-WR-CR-001](#ac-wr-cr-001) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`合同形成条款`](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-terms) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-CR-002](#req-wr-cr-002) / [AC-WR-CR-002](#ac-wr-cr-002) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`持续服务救济`](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-scoped-recovery) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-CR-003](#req-wr-cr-003) / [AC-WR-CR-003](#ac-wr-cr-003) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`gameplay-top-level-design.prd.md`](../../game/gameplay/gameplay-top-level-design.prd.md)、[`社交事实预览`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md#social-preview-contract)、[`预览设计`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.design.md#social-preview-source) | 提交前 preview 的受影响主体/合作/治理/claim/争端/质押风险与无 entitlement/readiness 承诺；同表首追踪要求 | `test_tier_required` |
 
 ## 未决问题与证据边界
 

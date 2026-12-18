@@ -10,13 +10,25 @@
 
 以单一 Docker canonical 产物及 hash/receipt 对账收敛 builtin Wasm 门禁，按 planner 选中范围执行并保留失败保护。本设计只负责该独立工程门禁及校验/发布写入边界，不替代 `ci-tests required/full`，也不据此宣称产品功能或生产发布已验证。
 
-## 2. 设计结构
+## 2. 上游约束与需求承接
+
+### 2.1 需求承接与分配表
+
+| 上游要求 | 分配内容 | 本设计 | 负责范围 | 限制 |
+| --- | --- | --- | --- | --- |
+| [canonical gate](ci-builtin-wasm-docker-canonical-gate.prd.md#1-executive-summary) | Docker/hash/receipt 与测试层级分工 | [设计结构](#2-设计结构) | Wasm workflow 与汇总器 | 原生保护由实际配置确认；产品层 N/A：理由=本条是工程 CI 产物门禁合同，不拥有玩家产品行为要求；范围=Docker/hash/receipt 与测试层级分工，仍保留产物真实性、发布验证及产品影响消费者的适用义务 |
+| [只读与发布边界](ci-builtin-wasm-docker-canonical-gate.prd.md#4-technical-specifications) | 默认校验和受控写入 | [约束与边界](#4-约束与边界) | 构建与发布脚本 | 本地通过不证明生产发布；产品层 N/A：理由=本条是工程校验与发布写入边界，不拥有玩家产品行为要求；范围=构建与发布脚本的只读/受控写入，仍保留安全、发布验证及产品影响消费者的适用义务 |
+
+<a id="2-设计结构"></a>
+## 3. 设计结构与关键入口
+
+### 3.1 设计结构
 - 流水线分层：独立 hash/receipt-evidence gate 按 planner 选中的 module set、runner 与 target 执行；`ci-tests required/full` 是另一套测试层级，外部 macOS summary 仅补跨宿主产物证据。
 - 门禁策略层：定义通过条件、阻断条件与 required check 保护。
 - 校验执行层：收敛构建、测试、hash/determinism 等自动校验入口。
 - 回归治理层：沉淀失败签名、发布影响与后续演进。
 
-## 3. 关键接口 / 入口
+### 3.2 关键接口 / 入口
 - CI workflow / check 入口
 - 门禁/required check 配置
 - runner/target/产物校验点
@@ -37,15 +49,6 @@
 沿用配对 PRD 的 DEC-WASMHARD-001～003：单 canonical token、独立 `wasm-determinism-gate` 入口，以及 Linux 默认执行、macOS 外部跨宿主产物证据。
 
 主要风险是文档 scope 与实际 planner、required-check 保护或证据范围发生漂移；对应选中任务必须真实成功，保护仍须按实际 GitHub 配置核实，跨宿主结论仍需真实 Docker-capable macOS summary 与 Linux 对账。本次文档校正不证明这些运行与配置验证已经完成。
-
-## 2. 需求与验证关系
-
-### 2.1 需求承接与分配表
-
-| 上游要求 | 分配内容 | 本设计 | 负责范围 | 限制 |
-| --- | --- | --- | --- | --- |
-| [canonical gate](ci-builtin-wasm-docker-canonical-gate.prd.md#1-executive-summary) | Docker/hash/receipt 与测试层级分工 | [设计结构](#2-设计结构) | Wasm workflow 与汇总器 | 原生保护由实际配置确认；产品层 N/A：理由=本条是工程 CI 产物门禁合同，不拥有玩家产品行为要求；范围=Docker/hash/receipt 与测试层级分工，仍保留产物真实性、发布验证及产品影响消费者的适用义务 |
-| [只读与发布边界](ci-builtin-wasm-docker-canonical-gate.prd.md#4-technical-specifications) | 默认校验和受控写入 | [约束与边界](#4-约束与边界) | 构建与发布脚本 | 本地通过不证明生产发布；产品层 N/A：理由=本条是工程校验与发布写入边界，不拥有玩家产品行为要求；范围=构建与发布脚本的只读/受控写入，仍保留安全、发布验证及产品影响消费者的适用义务 |
 
 ## 11. 验证
 

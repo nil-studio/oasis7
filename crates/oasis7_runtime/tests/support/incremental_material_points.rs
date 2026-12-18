@@ -5,11 +5,16 @@ fn state_error(e: impl std::fmt::Display) -> ValueTreeError {
 }
 #[test]
 fn original_point_columns_and_route_options_share_one_transaction_and_receiver() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+    exercise_original_point_columns_and_route_options(&[PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn original_point_columns_and_route_options_share_one_transaction_and_receiver_zstd() {
+    exercise_original_point_columns_and_route_options(&[PageCompression::Zstd]);
+}
+
+fn exercise_original_point_columns_and_route_options(compressions: &[PageCompression]) {
     for &compression in compressions {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();

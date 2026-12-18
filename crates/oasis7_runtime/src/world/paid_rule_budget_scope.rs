@@ -86,15 +86,16 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
 
     // The segment fee already covers the post-delivery comparison. Debit
     // the additional scan separately on the same physical control page.
-    pub(super) fn charge_replay_record(
+    pub(super) fn charge_replay_work(
         &mut self,
         stop: &AtomicBool,
-        bytes: usize,
+        visits: u64,
+        bytes: u64,
     ) -> Result<(), PaidRuleBudgetError> {
         if stop.load(Ordering::Acquire) {
             return Err(PortError::Cancelled.into());
         }
-        self.ctx.charge_work(bytes as u64, bytes as u64)?;
+        self.ctx.charge_work(visits, bytes)?;
         // A successful control callback may still set the independent flag.
         if stop.load(Ordering::Acquire) {
             return Err(PortError::Cancelled.into());

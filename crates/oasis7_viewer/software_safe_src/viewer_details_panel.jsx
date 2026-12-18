@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import * as core from "./legacy_core.js";
+import { BrowserOrthogonalContinue } from "./browser_orthogonal_continue.jsx";
 import { BrowserCanonicalEntry } from "./browser_canonical_entry.jsx";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";
@@ -92,6 +93,9 @@ export function DetailsPanel(props) {
         <Badge class="badge badge--accent">{tr(locale(), "当前命令目标", "Current Command Target")}</Badge>
         <Badge>{selectedLabel()}</Badge>
       </div>
+      <Show when={viewerRuntimeConfig().orthogonalContinue}>
+        <BrowserOrthogonalContinue locale={locale} />
+      </Show>
       <Show when={viewerRuntimeConfig().browserGameClient}>
         <BrowserCanonicalEntry locale={locale} config={() => viewerRuntimeConfig().browserGameClient} legacyOwnerSigner={() => { observeViewerStateRevision(); return core.state.auth.available ? authSigningIdentity(core.state.auth) : null; }} legacyAccountId={() => { observeViewerStateRevision(); return core.state.auth.available ? core.state.auth.hostedAccountId : null; }} />
       </Show>

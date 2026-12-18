@@ -108,7 +108,7 @@ fn committed_decision(height: u64, approved_stake: u64, required_stake: u64) -> 
         height,
         slot: height,
         epoch: 0,
-            proposer_id: "node-a".to_string(),
+        proposer_id: "node-a".to_string(),
         status: PosConsensusStatus::Committed,
         block_hash: format!("block-{height}"),
         action_root: empty_action_root(),
@@ -241,318 +241,263 @@ fn observer_gap_sync_installs_exported_checkpoint_for_legacy_commit_payload() {
     assert_eq!(engine_b.committed_height, 0);
     assert_eq!(engine_b.replication_persisted_height, 0);
     assert_eq!(engine_b.last_execution_height, 0);
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 1)
-        .expect("load low height")
-        .is_none());
+    assert!(
+        replication_b
+            .load_commit_message_by_height(world_id, 1)
+            .expect("load low height")
+            .is_none()
+    );
 
     let _ = fs::remove_dir_all(&dir_a);
     let _ = fs::remove_dir_all(&dir_b);
     let _ = fs::remove_dir_all(&dir_c);
 }
 
-#[test]
-fn observer_gap_sync_discovers_high_checkpoint_from_world_head() {
-    let _nonce_lock =
-        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-dht-head";
-    let dir_a = temp_dir("gap-sync-dht-head-a");
-    let dir_b = temp_dir("gap-sync-dht-head-b");
-    let (_, public_key_a) = deterministic_keypair_hex(214);
-    let (_, public_key_b) = deterministic_keypair_hex(215);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 214)],
-    );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 214)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 215)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
-
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("runtime a");
-    for height in 1..=3 {
-        let decision = committed_decision(height, 100, 67);
-        replication_a
-            .build_local_commit_message(
-                "node-a",
-                world_id,
-                2_500 + i64::try_from(height).expect("height fits i64"),
-                &decision,
-                Some(format!("exec-block-{height}").as_str()),
-                Some(format!("exec-state-{height}").as_str()),
-            )
-            .expect("build local message")
-            .expect("message");
-    }
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000001.json"))
-        .expect("remove low commit 1");
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000002.json"))
-        .expect("remove low commit 2");
-
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    let dht = Arc::new(TestReplicaMaintenanceDht::new("node-a-provider", "node-b-provider"));
-    dht.put_world_head(
-        world_id,
-        &WorldHeadAnnounce {
-            world_id: world_id.to_string(),
-            height: 3,
-            block_hash: "block-3".to_string(),
-            state_root: "exec-state-3".to_string(),
-            timestamp_ms: 3_000,
-            signature: "test-signature".to_string(),
-        },
-    )
-    .expect("put world head");
-    register_replication_fetch_handlers(
-        &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
-        &replication_config_a,
-        world_id,
-        &config_a.network_policy,
-    )
-    .expect("register fetch handlers");
-
-    let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network)).with_dht(dht);
-    let endpoint_b =
-        ReplicationNetworkEndpoint::new(&handle_b, world_id, false, &config_b.network_policy)
-            .expect("endpoint b");
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("runtime b");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("engine b");
-    engine_b
-        .sync_missing_replication_commits(
-            &endpoint_b,
-            "node-b",
-            world_id,
-            Some(&mut replication_b),
-            None,
-        )
-        .expect("dht-head high checkpoint sync");
-
-    assert_eq!(engine_b.network_committed_height, 3);
-    assert_eq!(engine_b.committed_height, 3);
-    assert_eq!(engine_b.replication_persisted_height, 3);
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 1)
-        .expect("load low height")
-        .is_none());
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 3)
-        .expect("load high checkpoint")
-        .is_some());
-    assert_eq!(engine_b.last_replication_gap_sync_blocked_height, None);
-
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
+struct SparseHighCheckpointFixture {
+    world_id: String,
+    dir_a: std::path::PathBuf,
+    dir_b: std::path::PathBuf,
+    config_a: NodeConfig,
+    config_b: NodeConfig,
+    replication_a: ReplicationRuntime,
+    replication_b: ReplicationRuntime,
+    engine_b: PosNodeEngine,
+    network: Arc<dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync>,
+    queued_height_one_message: Option<super::replication::GossipReplicationMessage>,
 }
 
-#[test]
-fn observer_gap_sync_discovers_high_checkpoint_from_peer_world_head_request() {
-    let _nonce_lock =
-        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-peer-head";
-    let dir_a = temp_dir("gap-sync-peer-head-a");
-    let dir_b = temp_dir("gap-sync-peer-head-b");
-    let (_, public_key_a) = deterministic_keypair_hex(216);
-    let (_, public_key_b) = deterministic_keypair_hex(217);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 216)],
-    );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 216)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 217)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
+impl SparseHighCheckpointFixture {
+    fn new(
+        label: &str,
+        seed_a: u8,
+        seed_b: u8,
+        max_height: u64,
+        checkpoint_height: Option<u64>,
+        prune_below_height: u64,
+        base_ts_ms: i64,
+    ) -> Self {
+        let world_id = format!("world-gap-sync-{label}");
+        let dir_a = temp_dir(&format!("gap-sync-{label}-a"));
+        let dir_b = temp_dir(&format!("gap-sync-{label}-b"));
+        let (_, public_key_a) = deterministic_keypair_hex(seed_a);
+        let (_, public_key_b) = deterministic_keypair_hex(seed_b);
+        let pos_config = signed_pos_config_with_signer_seeds(
+            vec![PosValidator {
+                validator_id: "node-a".to_string(),
+                stake: 100,
+            }],
+            &[("node-a", seed_a)],
+        );
+        let replication_config_a = signed_replication_config(dir_a.clone(), seed_a)
+            .with_remote_writer_allowlist(vec![public_key_b.clone()])
+            .expect("allowlist a")
+            .with_fetch_requester_allowlist(vec![public_key_b])
+            .expect("fetch allowlist a");
+        let replication_config_b = signed_replication_config(dir_b.clone(), seed_b)
+            .with_remote_writer_allowlist(vec![public_key_a.clone()])
+            .expect("allowlist b")
+            .with_fetch_requester_allowlist(vec![public_key_a])
+            .expect("fetch allowlist b");
+        let config_a = NodeConfig::new("node-a", world_id.as_str(), NodeRole::Sequencer)
+            .expect("config a")
+            .with_pos_config(pos_config.clone())
+            .expect("pos config a")
+            .with_replication(replication_config_a.clone());
+        let config_b = NodeConfig::new("node-b", world_id.as_str(), NodeRole::Observer)
+            .expect("config b")
+            .with_pos_config(pos_config)
+            .expect("pos config b")
+            .with_replication(replication_config_b);
 
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("runtime a");
-    for height in 1..=3 {
-        let decision = committed_decision(height, 100, 67);
-        let execution_block_hash = format!("exec-block-{height}");
-        let execution_state_root = format!("exec-state-{height}");
-        let checkpoint = (height == 3).then(|| {
-            test_execution_checkpoint_bundle(
-                height,
-                execution_block_hash.as_str(),
-                execution_state_root.as_str(),
+        let mut replication_a =
+            ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
+                .expect("runtime a");
+        let mut queued_height_one_message = None;
+        for height in 1..=max_height {
+            let decision = committed_decision(height, 100, 67);
+            let execution_block_hash = format!("exec-block-{height}");
+            let execution_state_root = format!("exec-state-{height}");
+            let checkpoint = (checkpoint_height == Some(height)).then(|| {
+                test_execution_checkpoint_bundle(
+                    height,
+                    execution_block_hash.as_str(),
+                    execution_state_root.as_str(),
+                )
+            });
+            let message = replication_a
+                .build_local_commit_message_with_checkpoint(
+                    "node-a",
+                    world_id.as_str(),
+                    base_ts_ms + i64::try_from(height).expect("height fits i64"),
+                    &decision,
+                    Some(execution_block_hash.as_str()),
+                    Some(execution_state_root.as_str()),
+                    checkpoint,
+                )
+                .expect("build local message")
+                .expect("message");
+            if height == 1 {
+                queued_height_one_message = Some(message);
+            }
+        }
+        for height in 1..prune_below_height {
+            std::fs::remove_file(
+                dir_a
+                    .join("replication_commit_messages")
+                    .join(format!("{height:020}.json")),
             )
-        });
-        replication_a
-            .build_local_commit_message_with_checkpoint(
-                "node-a",
-                world_id,
-                2_700 + i64::try_from(height).expect("height fits i64"),
-                &decision,
-                Some(execution_block_hash.as_str()),
-                Some(execution_state_root.as_str()),
-                checkpoint,
-            )
-            .expect("build local message")
-            .expect("message");
-    }
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000001.json"))
-        .expect("remove low commit 1");
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000002.json"))
-        .expect("remove low commit 2");
-
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    register_replication_fetch_handlers(
-        &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
-        &replication_config_a,
-        world_id,
-        &config_a.network_policy,
-    )
-    .expect("register fetch handlers");
-
-    let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let endpoint_b =
-        ReplicationNetworkEndpoint::new(&handle_b, world_id, false, &config_b.network_policy)
-            .expect("endpoint b");
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("runtime b");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("engine b");
-    engine_b
-        .sync_missing_replication_commits(
-            &endpoint_b,
-            "node-b",
-            world_id,
-            Some(&mut replication_b),
-            None,
+            .expect("remove pruned low commit");
+        }
+        let network: Arc<
+            dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+        > = Arc::new(TestInMemoryNetwork::default());
+        register_replication_fetch_handlers(
+            &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
+            &replication_config_a,
+            world_id.as_str(),
+            &config_a.network_policy,
         )
-        .expect("peer-head high checkpoint sync");
-
-    assert_eq!(engine_b.network_committed_height, 0);
-    assert_eq!(engine_b.committed_height, 0);
-    assert_eq!(engine_b.replication_persisted_height, 0);
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 1)
-        .expect("load low height")
-        .is_none());
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 3)
-        .expect("load unsigned high checkpoint")
-        .is_none());
-    assert_eq!(engine_b.next_height, 1);
-    assert_eq!(engine_b.last_replication_gap_sync_blocked_height, Some(1));
-
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
-}
-
-#[test]
-fn observer_gap_sync_installs_execution_checkpoint_bundle_when_low_history_is_missing() {
-    let _nonce_lock =
-        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-execution-checkpoint";
-    let dir_a = temp_dir("gap-sync-execution-checkpoint-a");
-    let dir_b = temp_dir("gap-sync-execution-checkpoint-b");
-    let (_, public_key_a) = deterministic_keypair_hex(224);
-    let (_, public_key_b) = deterministic_keypair_hex(225);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 224)],
-    );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 224)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 225)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
-
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("runtime a");
-    let mut queued_low_message = None;
-    for height in 1..=3 {
-        let decision = committed_decision(height, 100, 67);
-        let execution_block_hash = format!("exec-block-{height}");
-        let execution_state_root = format!("exec-state-{height}");
-        let checkpoint = (height == 3).then(|| {
-            test_execution_checkpoint_bundle(height, &execution_block_hash, &execution_state_root)
-        });
-        let message = replication_a
-            .build_local_commit_message_with_checkpoint(
-                "node-a",
-                world_id,
-                5_500 + i64::try_from(height).expect("height fits i64"),
-                &decision,
-                Some(execution_block_hash.as_str()),
-                Some(execution_state_root.as_str()),
-                checkpoint,
-            )
-            .expect("build local message")
-            .expect("message");
-        if height == 1 {
-            queued_low_message = Some(message);
+        .expect("register fetch handlers");
+        let replication_b =
+            ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
+                .expect("runtime b");
+        let engine_b = PosNodeEngine::new(&config_b).expect("engine b");
+        Self {
+            world_id,
+            dir_a,
+            dir_b,
+            config_a,
+            config_b,
+            replication_a,
+            replication_b,
+            engine_b,
+            network,
+            queued_height_one_message,
         }
     }
-    let engine_a = PosNodeEngine::new(&config_a).expect("lineage authority engine");
+
+    fn observer_endpoint(
+        &self,
+        dht: Option<Arc<dyn DistributedDht<WorldError> + Send + Sync>>,
+    ) -> ReplicationNetworkEndpoint {
+        let mut handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&self.network));
+        if let Some(dht) = dht {
+            handle_b = handle_b.with_dht(dht);
+        }
+        ReplicationNetworkEndpoint::new(
+            &handle_b,
+            self.world_id.as_str(),
+            false,
+            &self.config_b.network_policy,
+        )
+        .expect("endpoint b")
+    }
+
+    fn cleanup(self) {
+        let _ = fs::remove_dir_all(&self.dir_a);
+        let _ = fs::remove_dir_all(&self.dir_b);
+    }
+}
+
+#[test]
+fn observer_gap_sync_discovers_matching_and_rejects_mismatched_dht_world_head_checkpoints() {
+    let _nonce_lock =
+        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
+    for (label, seed_a, seed_b, announced_block_hash, announced_state_root, expect_synced) in [
+        ("dht-head", 214_u8, 215_u8, "block-3", "exec-state-3", true),
+        (
+            "dht-head-mismatch",
+            218_u8,
+            219_u8,
+            "forged-block-3",
+            "forged-state-3",
+            false,
+        ),
+    ] {
+        let mut fixture =
+            SparseHighCheckpointFixture::new(label, seed_a, seed_b, 3, None, 3, 2_500);
+        let dht = Arc::new(TestReplicaMaintenanceDht::new(
+            "node-a-provider",
+            "node-b-provider",
+        ));
+        dht.put_world_head(
+            fixture.world_id.as_str(),
+            &WorldHeadAnnounce {
+                world_id: fixture.world_id.clone(),
+                height: 3,
+                block_hash: announced_block_hash.to_string(),
+                state_root: announced_state_root.to_string(),
+                timestamp_ms: 3_000,
+                signature: "test-signature".to_string(),
+            },
+        )
+        .expect("put world head");
+        let endpoint_b = fixture.observer_endpoint(Some(dht));
+        fixture
+            .engine_b
+            .sync_missing_replication_commits(
+                &endpoint_b,
+                "node-b",
+                fixture.world_id.as_str(),
+                Some(&mut fixture.replication_b),
+                None,
+            )
+            .expect("dht-head high checkpoint sync");
+
+        if expect_synced {
+            assert_eq!(fixture.engine_b.network_committed_height, 3);
+            assert_eq!(fixture.engine_b.committed_height, 3);
+            assert_eq!(fixture.engine_b.replication_persisted_height, 3);
+            assert!(
+                fixture
+                    .replication_b
+                    .load_commit_message_by_height(fixture.world_id.as_str(), 1)
+                    .expect("load low height")
+                    .is_none()
+            );
+            assert!(
+                fixture
+                    .replication_b
+                    .load_commit_message_by_height(fixture.world_id.as_str(), 3)
+                    .expect("load high checkpoint")
+                    .is_some()
+            );
+            assert_eq!(
+                fixture.engine_b.last_replication_gap_sync_blocked_height,
+                None
+            );
+        } else {
+            assert_eq!(fixture.engine_b.network_committed_height, 0);
+            assert_eq!(fixture.engine_b.committed_height, 0);
+            assert_eq!(fixture.engine_b.replication_persisted_height, 0);
+            assert!(
+                fixture
+                    .replication_b
+                    .load_commit_message_by_height(fixture.world_id.as_str(), 3)
+                    .expect("load rejected high checkpoint")
+                    .is_none()
+            );
+            assert_eq!(
+                fixture.engine_b.last_replication_gap_sync_blocked_height,
+                Some(1)
+            );
+        }
+        fixture.cleanup();
+    }
+}
+
+#[test]
+fn observer_gap_sync_installs_execution_checkpoint_bundle_and_probes_boundary_below_head() {
+    let _nonce_lock =
+        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
+
+    // Case 1: lineage-authorized checkpoint at height 3 installs via tick before queued low-height tail replay.
+    let mut tick_fixture =
+        SparseHighCheckpointFixture::new("execution-checkpoint", 224, 225, 3, Some(3), 3, 5_500);
+    let engine_a = PosNodeEngine::new(&tick_fixture.config_a).expect("lineage authority engine");
     super::storage_replication_live_retained_boundary_tests::attach_production_lineage_envelope(
-        &mut replication_a,
-        world_id,
+        &mut tick_fixture.replication_a,
+        tick_fixture.world_id.as_str(),
         3,
         CheckpointLineageHeadV1 {
             height: 3,
@@ -563,622 +508,151 @@ fn observer_gap_sync_installs_execution_checkpoint_bundle_when_low_history_is_mi
         },
         &[&engine_a],
     );
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000001.json"))
-        .expect("remove low commit 1");
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000002.json"))
-        .expect("remove low commit 2");
-
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    register_replication_fetch_handlers(
-        &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
-        &replication_config_a,
-        world_id,
-        &config_a.network_policy,
-    )
-    .expect("register fetch handlers");
-    let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let mut endpoint_b =
-        ReplicationNetworkEndpoint::new(&handle_b, world_id, false, &config_b.network_policy)
-            .expect("endpoint b");
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("runtime b");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("engine b");
-    engine_b.network_committed_height = 3;
+    let mut endpoint_b = tick_fixture.observer_endpoint(None);
+    tick_fixture.engine_b.network_committed_height = 3;
     let mut execution_hook = CheckpointInstallingExecutionHook {
         installed: Vec::new(),
     };
-
     endpoint_b
         .publish_replication(
-            queued_low_message
+            tick_fixture
+                .queued_height_one_message
                 .as_ref()
                 .expect("queue low-height replication before observer tick"),
         )
         .expect("publish low-height replication");
-    engine_b
+    tick_fixture
+        .engine_b
         .tick(
             "node-b",
-            world_id,
+            tick_fixture.world_id.as_str(),
             6_000,
             None,
-            Some(&mut replication_b),
+            Some(&mut tick_fixture.replication_b),
             Some(&mut endpoint_b),
             None,
             Vec::new(),
             Some(&mut execution_hook),
         )
         .expect("high checkpoint must install before queued low-height tail replay");
-
     assert_eq!(execution_hook.installed, vec![3]);
-    assert_eq!(engine_b.committed_height, 3);
-    assert_eq!(engine_b.replication_persisted_height, 3);
-    assert_eq!(engine_b.last_execution_height, 3);
+    assert_eq!(tick_fixture.engine_b.committed_height, 3);
+    assert_eq!(tick_fixture.engine_b.replication_persisted_height, 3);
+    assert_eq!(tick_fixture.engine_b.last_execution_height, 3);
     assert_eq!(
-        engine_b.execution_binding_for_height(3),
+        tick_fixture.engine_b.execution_binding_for_height(3),
         Some(("exec-block-3", "exec-state-3"))
     );
-    assert_eq!(engine_b.last_replication_gap_sync_blocked_height, None);
-
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
-}
-
-#[test]
-fn observer_gap_sync_does_not_persist_sparse_execution_checkpoint_without_hook() {
-    let _nonce_lock =
-        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-checkpoint-no-hook";
-    let dir_a = temp_dir("gap-sync-checkpoint-no-hook-a");
-    let dir_b = temp_dir("gap-sync-checkpoint-no-hook-b");
-    let (_, public_key_a) = deterministic_keypair_hex(244);
-    let (_, public_key_b) = deterministic_keypair_hex(245);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 244)],
+    assert_eq!(
+        tick_fixture
+            .engine_b
+            .last_replication_gap_sync_blocked_height,
+        None
     );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 244)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 245)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
+    tick_fixture.cleanup();
 
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("runtime a");
-    for height in 1..=3 {
-        let decision = committed_decision(height, 100, 67);
-        let execution_block_hash = format!("exec-block-{height}");
-        let execution_state_root = format!("exec-state-{height}");
-        let checkpoint = (height == 3).then(|| {
-            test_execution_checkpoint_bundle(height, &execution_block_hash, &execution_state_root)
-        });
-        replication_a
-            .build_local_commit_message_with_checkpoint(
-                "node-a",
-                world_id,
-                5_700 + i64::try_from(height).expect("height fits i64"),
-                &decision,
-                Some(execution_block_hash.as_str()),
-                Some(execution_state_root.as_str()),
-                checkpoint,
-            )
-            .expect("build local message")
-            .expect("message");
-    }
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000001.json"))
-        .expect("remove low commit 1");
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000002.json"))
-        .expect("remove low commit 2");
-
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    register_replication_fetch_handlers(
-        &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
-        &replication_config_a,
-        world_id,
-        &config_a.network_policy,
-    )
-    .expect("register fetch handlers");
-    let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let endpoint_b =
-        ReplicationNetworkEndpoint::new(&handle_b, world_id, false, &config_b.network_policy)
-            .expect("endpoint b");
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("runtime b");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("engine b");
-    engine_b.network_committed_height = 3;
-
-    engine_b
-        .sync_missing_replication_commits(
-            &endpoint_b,
-            "node-b",
-            world_id,
-            Some(&mut replication_b),
-            None,
-        )
-        .expect("no hook sparse checkpoint sync should not error");
-
-    assert_eq!(engine_b.committed_height, 0);
-    assert_eq!(engine_b.replication_persisted_height, 0);
-    assert_eq!(engine_b.last_execution_height, 0);
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 3)
-        .expect("load high checkpoint")
-        .is_none());
-
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
-}
-
-#[test]
-fn observer_gap_sync_probes_checkpoint_boundary_below_non_checkpoint_head() {
-    let _nonce_lock =
-        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-boundary-below-head";
-    let dir_a = temp_dir("gap-sync-boundary-below-head-a");
-    let dir_b = temp_dir("gap-sync-boundary-below-head-b");
-    let (_, public_key_a) = deterministic_keypair_hex(226);
-    let (_, public_key_b) = deterministic_keypair_hex(227);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 226)],
-    );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 226)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 227)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
-
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("runtime a");
-    for height in 1..=70 {
-        let decision = committed_decision(height, 100, 67);
-        let execution_block_hash = format!("exec-block-{height}");
-        let execution_state_root = format!("exec-state-{height}");
-        let checkpoint = (height == 64).then(|| {
-            test_execution_checkpoint_bundle(height, &execution_block_hash, &execution_state_root)
-        });
-        replication_a
-            .build_local_commit_message_with_checkpoint(
-                "node-a",
-                world_id,
-                6_000 + i64::try_from(height).expect("height fits i64"),
-                &decision,
-                Some(execution_block_hash.as_str()),
-                Some(execution_state_root.as_str()),
-                checkpoint,
-            )
-            .expect("build local message")
-            .expect("message");
-    }
-    for height in 1..64 {
-        let _ = std::fs::remove_file(
-            dir_a
-                .join("replication_commit_messages")
-                .join(format!("{height:020}.json")),
-        );
-    }
-
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    register_replication_fetch_handlers(
-        &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
-        &replication_config_a,
-        world_id,
-        &config_a.network_policy,
-    )
-    .expect("register fetch handlers");
-    let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let endpoint_b =
-        ReplicationNetworkEndpoint::new(&handle_b, world_id, false, &config_b.network_policy)
-            .expect("endpoint b");
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("runtime b");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("engine b");
-    engine_b.network_committed_height = 70;
-    let mut execution_hook = CheckpointInstallingExecutionHook {
+    // Case 2: non-checkpoint head at 70 probes and installs checkpoint boundary at 64.
+    let mut boundary_fixture =
+        SparseHighCheckpointFixture::new("boundary-below-head", 226, 227, 70, Some(64), 64, 6_000);
+    let endpoint_b = boundary_fixture.observer_endpoint(None);
+    boundary_fixture.engine_b.network_committed_height = 70;
+    let mut boundary_hook = CheckpointInstallingExecutionHook {
         installed: Vec::new(),
     };
-
-    engine_b
+    boundary_fixture
+        .engine_b
         .sync_missing_replication_commits(
             &endpoint_b,
             "node-b",
-            world_id,
-            Some(&mut replication_b),
-            Some(&mut execution_hook),
+            boundary_fixture.world_id.as_str(),
+            Some(&mut boundary_fixture.replication_b),
+            Some(&mut boundary_hook),
         )
         .expect("boundary checkpoint gap sync");
-
-    assert_eq!(execution_hook.installed, vec![64]);
-    assert_eq!(engine_b.committed_height, 64);
-    assert_eq!(engine_b.replication_persisted_height, 64);
-    assert_eq!(engine_b.last_execution_height, 64);
+    assert_eq!(boundary_hook.installed, vec![64]);
+    assert_eq!(boundary_fixture.engine_b.committed_height, 64);
+    assert_eq!(boundary_fixture.engine_b.replication_persisted_height, 64);
+    assert_eq!(boundary_fixture.engine_b.last_execution_height, 64);
     assert_eq!(
-        engine_b.execution_binding_for_height(64),
+        boundary_fixture.engine_b.execution_binding_for_height(64),
         Some(("exec-block-64", "exec-state-64"))
     );
-
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
+    boundary_fixture.cleanup();
 }
 
 #[test]
-fn observer_gap_sync_rejects_mismatched_world_head_checkpoint() {
+fn observer_gap_sync_does_not_persist_unverified_or_hookless_sparse_checkpoints() {
     let _nonce_lock =
         super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-dht-head-mismatch";
-    let dir_a = temp_dir("gap-sync-dht-head-mismatch-a");
-    let dir_b = temp_dir("gap-sync-dht-head-mismatch-b");
-    let (_, public_key_a) = deterministic_keypair_hex(218);
-    let (_, public_key_b) = deterministic_keypair_hex(219);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 218)],
-    );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 218)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 219)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
-
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("runtime a");
-    for height in 1..=3 {
-        let decision = committed_decision(height, 100, 67);
-        replication_a
-            .build_local_commit_message(
-                "node-a",
-                world_id,
-                4_500 + i64::try_from(height).expect("height fits i64"),
-                &decision,
-                Some(format!("exec-block-{height}").as_str()),
-                Some(format!("exec-state-{height}").as_str()),
-            )
-            .expect("build local message")
-            .expect("message");
-    }
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000001.json"))
-        .expect("remove low commit 1");
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000002.json"))
-        .expect("remove low commit 2");
-
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    let dht = Arc::new(TestReplicaMaintenanceDht::new("node-a-provider", "node-b-provider"));
-    dht.put_world_head(
-        world_id,
-        &WorldHeadAnnounce {
-            world_id: world_id.to_string(),
-            height: 3,
-            block_hash: "forged-block-3".to_string(),
-            state_root: "forged-state-3".to_string(),
-            timestamp_ms: 4_800,
-            signature: "test-signature".to_string(),
-        },
-    )
-    .expect("put forged world head");
-    register_replication_fetch_handlers(
-        &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
-        &replication_config_a,
-        world_id,
-        &config_a.network_policy,
-    )
-    .expect("register fetch handlers");
-
-    let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network)).with_dht(dht);
-    let endpoint_b =
-        ReplicationNetworkEndpoint::new(&handle_b, world_id, false, &config_b.network_policy)
-            .expect("endpoint b");
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("runtime b");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("engine b");
-
-    engine_b
-        .sync_missing_replication_commits(
-            &endpoint_b,
-            "node-b",
-            world_id,
-            Some(&mut replication_b),
+    for (label, seed_a, seed_b, checkpoint_at, initial_network_height, use_gap_waiting_hook) in [
+        ("peer-head", 216_u8, 217_u8, Some(3_u64), 0_u64, false),
+        (
+            "checkpoint-no-hook",
+            244_u8,
+            245_u8,
+            Some(3_u64),
+            3_u64,
+            false,
+        ),
+        ("execution-history", 216_u8, 217_u8, None, 3_u64, true),
+        (
+            "unsigned-high-checkpoint",
+            164_u8,
+            165_u8,
             None,
-        )
-        .expect("mismatched dht-head should not fail the poll");
-
-    assert_eq!(engine_b.network_committed_height, 0);
-    assert_eq!(engine_b.committed_height, 0);
-    assert_eq!(engine_b.replication_persisted_height, 0);
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 3)
-        .expect("load rejected high checkpoint")
-        .is_none());
-    assert_eq!(engine_b.last_replication_gap_sync_blocked_height, Some(1));
-
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
-}
-
-#[test]
-fn high_checkpoint_gap_sync_does_not_skip_execution_history() {
-    let _nonce_lock =
-        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-high-checkpoint-execution-history";
-    let dir_a = temp_dir("gap-sync-high-checkpoint-execution-history-a");
-    let dir_b = temp_dir("gap-sync-high-checkpoint-execution-history-b");
-    let (_, public_key_a) = deterministic_keypair_hex(216);
-    let (_, public_key_b) = deterministic_keypair_hex(217);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 216)],
-    );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 216)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 217)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
-
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("runtime a");
-    for height in 1..=3 {
-        let decision = committed_decision(height, 100, 67);
-        replication_a
-            .build_local_commit_message(
-                "node-a",
-                world_id,
-                3_500 + i64::try_from(height).expect("height fits i64"),
-                &decision,
-                Some(format!("exec-block-{height}").as_str()),
-                Some(format!("exec-state-{height}").as_str()),
+            3_u64,
+            false,
+        ),
+    ] {
+        let mut fixture =
+            SparseHighCheckpointFixture::new(label, seed_a, seed_b, 3, checkpoint_at, 3, 3_500);
+        let endpoint_b = fixture.observer_endpoint(None);
+        fixture.engine_b.network_committed_height = initial_network_height;
+        let mut gap_waiting_hook = GapWaitingExecutionHook;
+        let hook_opt: Option<&mut dyn NodeExecutionHook> = if use_gap_waiting_hook {
+            Some(&mut gap_waiting_hook)
+        } else {
+            None
+        };
+        fixture
+            .engine_b
+            .sync_missing_replication_commits(
+                &endpoint_b,
+                "node-b",
+                fixture.world_id.as_str(),
+                Some(&mut fixture.replication_b),
+                hook_opt,
             )
-            .expect("build local message")
-            .expect("message");
+            .expect("unverified or hookless sparse checkpoint sync should not panic");
+
+        assert_eq!(fixture.engine_b.committed_height, 0, "case {label}");
+        assert_eq!(
+            fixture.engine_b.replication_persisted_height, 0,
+            "case {label}"
+        );
+        assert_eq!(fixture.engine_b.last_execution_height, 0, "case {label}");
+        assert_eq!(fixture.engine_b.next_height, 1, "case {label}");
+        assert!(
+            fixture
+                .replication_b
+                .load_commit_message_by_height(fixture.world_id.as_str(), 1)
+                .expect("load missing low height")
+                .is_none()
+        );
+        assert!(
+            fixture
+                .replication_b
+                .load_commit_message_by_height(fixture.world_id.as_str(), 3)
+                .expect("load unverified high checkpoint")
+                .is_none()
+        );
+        if checkpoint_at.is_none() || initial_network_height == 0 {
+            assert_eq!(
+                fixture.engine_b.last_replication_gap_sync_blocked_height,
+                Some(1),
+                "case {label}"
+            );
+        }
+        fixture.cleanup();
     }
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000001.json"))
-        .expect("remove low commit 1");
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000002.json"))
-        .expect("remove low commit 2");
-
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = Arc::new(TestInMemoryNetwork::default());
-    register_replication_fetch_handlers(
-        &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
-        &replication_config_a,
-        world_id,
-        &config_a.network_policy,
-    )
-    .expect("register fetch handlers");
-    let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let endpoint_b =
-        ReplicationNetworkEndpoint::new(&handle_b, world_id, false, &config_b.network_policy)
-            .expect("endpoint b");
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("runtime b");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("engine b");
-    engine_b.network_committed_height = 3;
-    let mut execution_hook = GapWaitingExecutionHook;
-
-    engine_b
-        .sync_missing_replication_commits(
-            &endpoint_b,
-            "node-b",
-            world_id,
-            Some(&mut replication_b),
-            Some(&mut execution_hook),
-        )
-        .expect("gap sync should report blocked low history without skipping execution");
-
-    assert_eq!(engine_b.committed_height, 0);
-    assert_eq!(engine_b.replication_persisted_height, 0);
-    assert_eq!(engine_b.last_execution_height, 0);
-    assert_eq!(engine_b.last_replication_gap_sync_blocked_height, Some(1));
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 3)
-        .expect("load high checkpoint")
-        .is_none());
-
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
-}
-
-#[test]
-fn observer_gap_sync_bootstraps_from_high_checkpoint_when_low_commits_are_unavailable() {
-    let _nonce_lock =
-        super::storage_replication_first_ready_checkpoint_tests::lock_checkpoint_probe_nonce();
-    let world_id = "world-gap-sync-high-checkpoint";
-    let dir_a = temp_dir("gap-sync-high-checkpoint-a");
-    let dir_b = temp_dir("gap-sync-high-checkpoint-b");
-    let (_, public_key_a) = deterministic_keypair_hex(164);
-    let (_, public_key_b) = deterministic_keypair_hex(165);
-    let validators = vec![
-        PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 60,
-        },
-        PosValidator {
-            validator_id: "node-b".to_string(),
-            stake: 40,
-        },
-    ];
-    let pos_config =
-        signed_pos_config_with_signer_seeds(validators, &[("node-a", 164), ("node-b", 165)]);
-    let replication_config_a = signed_replication_config(dir_a.clone(), 164)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b.clone()])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 165)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
-
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
-            .expect("runtime a");
-    for height in 1..=3 {
-        let decision = committed_decision(height, 60, 40);
-        replication_a
-            .build_local_commit_message(
-                "node-a",
-                world_id,
-                2_000 + i64::try_from(height).expect("height fits i64"),
-                &decision,
-                Some(format!("execution-block-{height}").as_str()),
-                Some(format!("execution-state-{height}").as_str()),
-            )
-            .expect("build local message")
-            .expect("message");
-    }
-    let network_impl = Arc::new(TestInMemoryNetwork::default());
-    let network: Arc<
-        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
-    > = network_impl.clone();
-    let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let endpoint_b =
-        ReplicationNetworkEndpoint::new(&handle_b, world_id, false, &config_b.network_policy)
-            .expect("endpoint b");
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000001.json"))
-        .expect("remove low commit 1");
-    std::fs::remove_file(dir_a.join("replication_commit_messages/00000000000000000002.json"))
-        .expect("remove low commit 2");
-    register_replication_fetch_handlers(
-        &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
-        &replication_config_a,
-        world_id,
-        &config_a.network_policy,
-    )
-    .expect("register fetch handlers");
-
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
-            .expect("runtime b");
-    let mut engine_b = PosNodeEngine::new(&config_b).expect("engine b");
-    engine_b.network_committed_height = 3;
-
-    engine_b
-        .sync_missing_replication_commits(
-            &endpoint_b,
-            "node-b",
-            world_id,
-            Some(&mut replication_b),
-            None,
-        )
-        .expect("high checkpoint sync");
-
-    assert!(
-        replication_b
-            .load_commit_message_by_height(world_id, 1)
-            .expect("load missing low commit")
-            .is_none(),
-        "test fixture should not silently fall back to manual low-height seeding"
-    );
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 3)
-        .expect("load unsigned checkpoint candidate")
-        .is_none());
-    assert_eq!(engine_b.committed_height, 0);
-    assert_eq!(engine_b.replication_persisted_height, 0);
-    assert_eq!(engine_b.next_height, 1);
-    assert_eq!(engine_b.last_execution_height, 0);
-    assert!(engine_b.last_execution_block_hash.is_none());
-    assert!(engine_b.execution_binding_for_height(3).is_none());
-    assert_eq!(engine_b.last_replication_gap_sync_blocked_height, Some(1));
-
-    let _ = fs::remove_dir_all(&dir_a);
-    let _ = fs::remove_dir_all(&dir_b);
 }

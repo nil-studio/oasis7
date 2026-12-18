@@ -44,15 +44,15 @@
   - `crates/oasis7_node/src/libp2p_replication_network.rs`
     - gossipsub + request_response 双通道行为。
     - `request` 与 `register_handler` 的真实实现与错误映射。
-  - `crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs`
+  - [退役前的 Viewer 源码快照](https://github.com/nil-studio/oasis7/blob/8de6475fed1191477bca915498318fad945b1ce6/crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs)
     - 新增跨主机 triad 拓扑模式（单进程单节点角色，三角色静态组网）。
     - 保持现有 `triad`（本机嵌入式）与 `single`（手工）兼容。
   - `crates/oasis7_node/src/types.rs`
   - `crates/oasis7_consensus/src/node_consensus_action.rs`
   - `crates/oasis7_node/src/gossip_udp.rs`
   - `crates/oasis7_node/src/lib.rs`
-  - `crates/oasis7_legacy_viewer_host/src/viewer/live/consensus_bridge.rs`
-    - 新增玩家身份字段与校验链路。
+  - Viewer 的旧内嵌共识桥已退役。现行 `crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/chain_link.rs` 只消费已验证的服务视图。
+    - 玩家身份字段与校验链路由上游节点和服务负责。
   - 覆盖以上变更的 required-tier 测试。
 - Out of scope
   - Web 节点去中心化（wasm32 节点网络实现不在本轮范围）。

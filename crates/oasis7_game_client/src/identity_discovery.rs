@@ -5,13 +5,7 @@ impl IdentityClient {
     /// Non-secret preflight before vault initialization; discovery grants nothing.
     pub fn discover_entry(config: &IdentityClientConfig) -> Result<Value, String> {
         http::validate_config(config)?;
-        let client = reqwest::blocking::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(10))
-            .connect_timeout(Duration::from_secs(3))
-            .build()
-            .map_err(|_| "identity discovery unavailable")?;
+        let client = hosted_http_client(&config.endpoint, config.connect_proxy.as_deref())?;
         let pending = client.get(format!(
             "{}{IDENTITY_PREFIX}/entry/discovery",
             config.endpoint
@@ -20,7 +14,10 @@ impl IdentityClient {
             .send()
             .map_err(|_| "identity discovery unavailable")?;
         if response.status() != reqwest::StatusCode::OK {
-            return Err("identity discovery unavailable".into());
+            return Err(http::discovery_status_error(
+                "identity discovery",
+                &response,
+            ));
         }
         let mut bytes = Vec::new();
         response
@@ -66,6 +63,7 @@ mod tests {
                 environment_id: "test".into(),
                 audience: "https://game.invalid".into(),
                 state_directory: directory.clone(),
+                connect_proxy: None,
                 test_loopback: true,
             };
             let server = thread::spawn(move || {

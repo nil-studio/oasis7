@@ -690,7 +690,7 @@ impl FormalBftHeaderLedgerExecutionV3 {
             .ledger
             .records()
             .filter(|record| record.height() < original.schedule.height())
-            .map(|record| record.input().certificate)
+            .map(|record| record.certificate().clone())
             .collect::<Vec<_>>();
         let planned = planned_publication_bytes(
             &original.schedule,

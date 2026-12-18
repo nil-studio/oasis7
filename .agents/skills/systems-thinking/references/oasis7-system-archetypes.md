@@ -13,7 +13,7 @@
   - 既有 `test_tier_required` / `test_tier_full` 分层契约在测试策略变更路径上未被普通构建严格锁定，且缺少“规划锁 + 产物特性校验 + 日常轻量编译显影 + 全量环有界资源承接”的端到端闭环。
 - **高杠杆机制收口（因跨越 `policy_sha` 混合版本窗口与下游容量前置，按三步闭环落地）**：
   1. **前置承接止血（`#9200`）**：切流前先约束 `Rust Full` 重型包（如 `crates/oasis7_chain_runtime/Cargo.toml` 对应运行路径）在 `scripts/ci-tests.sh` 下的有界并发预算，防止承接流量后发生 Runner OOM；
-  2. **规划、产物与编译显影三点闭环（`#9213`）**：复用既有 `test_tier_required` / `test_tier_full` 契约，在规划层（`scripts/plan-rust-required-scope.py`）写入 `ordinary_required_tier_lock_version` 将普通 `pr-fast` / `main-fast` 构建锁定在 `required` 层级；在产物层（`scripts/ci-test-artifacts.py` 的 `validate_ordinary_required_tier_features`）于普通产物清单生成与加载两端校验非 `required-risk-*` 二进制的 `features` 与 `requested_features`，对混入 `test_tier_full` 的产物执行 Fail-Closed 拒绝（仅测规划结果无法覆盖产物侧泄露拒绝路径）；并在触及 `test_tier_full` 门控变更时由 `rust-baseline` 执行轻量条件 `cargo check` 消除 Full 层代码编译盲区（详见 [CI 分层执行设计](../../../../doc/testing/ci/ci-tiered-execution.design.md)）；
+  2. **规划、产物与编译显影三点闭环（`#9213`）**：复用既有 `test_tier_required` / `test_tier_full` 契约，在规划层（`tools/oasis7-ci/src/plan_projection.rs`）写入 `ordinary_required_tier_lock_version` 将普通 `pr-fast` / `main-fast` 构建锁定在 `required` 层级；在产物层（`scripts/ci-test-artifacts.py` 的 `validate_ordinary_required_tier_features`）于普通产物清单生成与加载两端校验非 `required-risk-*` 二进制的 `features` 与 `requested_features`，对混入 `test_tier_full` 的产物执行 Fail-Closed 拒绝（仅测规划结果无法覆盖产物侧泄露拒绝路径）；并在触及 `test_tier_full` 门控变更时由 `rust-baseline` 执行轻量条件 `cargo check` 消除 Full 层代码编译盲区（详见 [CI 分层执行设计](../../../../doc/testing/ci/ci-tiered-execution.design.md)）；
   3. **清退过渡存量（`#9219`）**：新版本基线生效接管后，立即删除 `#9180` 的单例用例排除常量与 `#8663` 未接线的暗态隔离死代码，回归单一分层事实源。
 - **适用边界**：
   - 仅当两层执行环在资源特征、反馈周期与准入语义上存在真实结构分层时启用层级硬锁；单个普通慢测试若仅因夹具重复初始化拖慢，优先瘦身夹具而非外推新分层。

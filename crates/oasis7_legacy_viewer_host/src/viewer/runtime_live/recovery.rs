@@ -14,32 +14,92 @@ use oasis7_simulator::WorldEventKind;
 mod session_mutations;
 
 impl ViewerRuntimeLiveServer {
+    fn service_rollback_forbidden(command: &AuthoritativeRecoveryCommand) -> bool {
+        matches!(
+            command,
+            AuthoritativeRecoveryCommand::Rollback { .. }
+                | AuthoritativeRecoveryCommand::RollbackV2 { .. }
+                | AuthoritativeRecoveryCommand::ReevaluateRollbackReadiness { .. }
+                | AuthoritativeRecoveryCommand::TransitionRollbackCompensation { .. }
+                | AuthoritativeRecoveryCommand::ResolveRollbackAttribution { .. }
+        )
+    }
+
+    fn service_rollback_error() -> AuthoritativeRecoveryError {
+        recovery_error(
+            "world_service_control_unsupported",
+            "canonical rollback must be authorized by the world service",
+            None,
+            None,
+            None,
+        )
+    }
+
     /// WorldService bindings come from the installed verified canonical owner,
     /// not the optional local LLM sidecar cache. A missing/mismatched source
     /// remains unbound, including key rotation and canonical revocation.
     pub(super) fn canonical_binding_source(
         &self,
     ) -> Option<&crate::world_service::verified_view::VerifiedWorldView> {
-        let config = self.config.world_service.as_ref()?;
-        let view = self.verified_world_view.as_ref()?;
-        let reader = config.read_authority().ok()?;
-        if !view.belongs_to(&reader)
-            || view.version().commit.world != config.expected_world
-            || self.config.world_id != config.expected_world.world_id
-            || view.version().visibility_scope != config.scope_id
-            || view.evidence_policy()
-                != crate::world_service::verified_view::ReadEvidencePolicy::Ordinary
-            || view.execution_evidence_scope().is_some()
-            || view.logical_tick() != self.world.state().time
-        {
-            return None;
-        }
-        Some(view)
+        self.configured_verified_service_view()
+            .filter(|view| view.logical_tick() == self.world.state().time)
+    }
+
+    pub(super) fn configured_verified_service_view(
+        &self,
+    ) -> Option<&crate::world_service::verified_view::VerifiedWorldView> {
+        self.verified_world_view
+            .as_ref()
+            .filter(|view| self.service_view_matches_config(view))
+    }
+
+    pub(super) fn service_view_matches_config(
+        &self,
+        view: &crate::world_service::verified_view::VerifiedWorldView,
+    ) -> bool {
+        let Some(config) = self.config.world_service.as_ref() else {
+            return false;
+        };
+        let Some(reader) = self.configured_service_reader() else {
+            return false;
+        };
+        view.belongs_to(&reader)
+            && config.formal_read_trust.is_some() == view.formal_commit().is_some()
+            && view.version().commit.world == config.expected_world
+            && self.config.world_id == config.expected_world.world_id
+            && view.version().visibility_scope == config.scope_id
+            && view.evidence_policy()
+                == crate::world_service::verified_view::ReadEvidencePolicy::Ordinary
+            && view.execution_evidence_scope().is_none()
+    }
+
+    pub(super) fn published_verified_service_view(
+        &self,
+    ) -> Option<&crate::world_service::verified_view::VerifiedWorldView> {
+        let published = self.published_recovery_projection.as_ref()?;
+        self.configured_verified_service_view().filter(|view| {
+            view.version().commit.position == self.last_chain_committed_height
+                && published.matches(view)
+        })
     }
 
     pub(super) fn canonical_session_agent(&self, player: &str, key: &str) -> Option<String> {
-        let config = self.config.world_service.as_ref()?;
-        let view = self.canonical_binding_source()?;
+        Self::canonical_session_agent_in_view(self.canonical_binding_source()?, player, key)
+    }
+
+    pub(super) fn published_canonical_session_agent(
+        &self,
+        player: &str,
+        key: &str,
+    ) -> Option<String> {
+        Self::canonical_session_agent_in_view(self.published_verified_service_view()?, player, key)
+    }
+
+    fn canonical_session_agent_in_view(
+        view: &crate::world_service::verified_view::VerifiedWorldView,
+        player: &str,
+        key: &str,
+    ) -> Option<String> {
         let state = &view.projection().state;
         let mut candidates = state.agents.keys().filter(|agent| {
             state.resolved_agent_owner(agent).is_some_and(|owner| {
@@ -56,7 +116,7 @@ impl ViewerRuntimeLiveServer {
             && (fence.agent_id != agent
                 || fence.player_id != player
                 || fence.public_key != key
-                || fence.world_id != config.expected_world.world_id
+                || fence.world_id != view.version().commit.world.world_id
                 || fence.reorg_epoch != view.version().commit.binding.reorg_generation
                 || fence.canonical_authority.branch_id != view.version().commit.binding.branch_id)
         {
@@ -74,23 +134,8 @@ impl ViewerRuntimeLiveServer {
         command: AuthoritativeRecoveryCommand,
         negotiated: &crate::viewer::protocol::NegotiatedViewerProtocol,
     ) -> Result<(AuthoritativeRecoveryAck<u64>, bool), AuthoritativeRecoveryError> {
-        if self.config.world_service.is_some()
-            && matches!(
-                &command,
-                AuthoritativeRecoveryCommand::Rollback { .. }
-                    | AuthoritativeRecoveryCommand::RollbackV2 { .. }
-                    | AuthoritativeRecoveryCommand::ReevaluateRollbackReadiness { .. }
-                    | AuthoritativeRecoveryCommand::TransitionRollbackCompensation { .. }
-                    | AuthoritativeRecoveryCommand::ResolveRollbackAttribution { .. }
-            )
-        {
-            return Err(recovery_error(
-                "world_service_control_unsupported",
-                "canonical rollback must be authorized by the world service",
-                None,
-                None,
-                None,
-            ));
+        if self.config.uses_world_service() && Self::service_rollback_forbidden(&command) {
+            return Err(Self::service_rollback_error());
         }
         if matches!(
             command,
@@ -130,6 +175,12 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         command: AuthoritativeRecoveryCommand,
     ) -> Result<(AuthoritativeRecoveryAck<u64>, bool), AuthoritativeRecoveryError> {
+        // Keep the protocol rejection above. This second check at the actual
+        // dispatch site removes local rollback handlers from the hosted binary.
+        if ViewerRuntimeLiveServerConfig::HOSTED_ONLY && Self::service_rollback_forbidden(&command)
+        {
+            return Err(Self::service_rollback_error());
+        }
         match command {
             AuthoritativeRecoveryCommand::ReleaseHostedSession { request } => {
                 self.release_hosted_session(request).map(|ack| (ack, false))
@@ -748,7 +799,7 @@ impl ViewerRuntimeLiveServer {
         }
         let recovery_metadata = serde_json::to_vec(
             &super::recovery_receipt::RuntimeAuthoritativeRecoveryGeneration {
-                schema_version: 1,
+                schema_version: super::recovery_receipt::RECOVERY_SCHEMA,
                 ack: ack.clone(),
                 authoritative_batches: candidate_batches.clone(),
                 next_authoritative_batch_id: self.next_authoritative_batch_id,
@@ -851,7 +902,6 @@ impl ViewerRuntimeLiveServer {
                     request.public_key.clone(),
                 )
             })?;
-        let mutation_snapshot = self.session_mutation_snapshot();
         let session_registration_plan = match self.session_policy.validate_session_registration(
             verified.player_id.as_str(),
             verified.public_key.as_str(),
@@ -903,26 +953,11 @@ impl ViewerRuntimeLiveServer {
                 )
             })?;
 
-        let cursor = self.current_recovery_cursor().map_err(|err| {
-            recovery_error(
-                "cursor_compute_failed",
-                format!("{err:?}"),
-                None,
-                Some(verified.player_id.clone()),
-                Some(verified.public_key.clone()),
-            )
-        })?;
-        if self.config.world_service.is_some() && self.canonical_binding_source().is_none() {
-            return Err(recovery_error(
-                "canonical_owner_not_ready",
-                "verified canonical binding source unavailable",
-                None,
-                Some(verified.player_id.clone()),
-                Some(verified.public_key.clone()),
-            ));
-        }
-        let current_bound_agent_id = if self.config.world_service.is_some() {
-            self.canonical_session_agent(&verified.player_id, &verified.public_key)
+        let (cursor, acknowledged_at_tick) =
+            self.session_recovery_point(&verified.player_id, Some(&verified.public_key))?;
+        let mutation_snapshot = self.session_mutation_snapshot();
+        let current_bound_agent_id = if self.config.uses_world_service() {
+            self.published_canonical_session_agent(&verified.player_id, &verified.public_key)
         } else {
             self.llm_sidecar
                 .bound_agent_for_player(&verified.player_id)
@@ -945,7 +980,7 @@ impl ViewerRuntimeLiveServer {
                 )
                 .map(ToOwned::to_owned)
             });
-        let (bound_agent_id, binding_plan) = if self.config.world_service.is_some() {
+        let (bound_agent_id, binding_plan) = if self.config.uses_world_service() {
             if requested_agent_id
                 .as_ref()
                 .is_some_and(|agent| Some(agent) != current_bound_agent_id.as_ref())
@@ -1080,7 +1115,7 @@ impl ViewerRuntimeLiveServer {
             revoke_reason: None,
             revoked_by: None,
             rollback_receipt: None,
-            acknowledged_at_tick: self.world.state().time,
+            acknowledged_at_tick,
         };
         if let Err(error) = self.persist_current_recovery_generation(&ack) {
             self.restore_session_mutation_snapshot(mutation_snapshot);

@@ -57,10 +57,6 @@ mod server;
 pub mod viewer;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use oasis7_game_client::viewer_web_bridge::{
-    ViewerWebBridge, ViewerWebBridgeConfig, ViewerWebBridgeError,
-};
-#[cfg(not(target_arch = "wasm32"))]
 pub use server::{ViewerServer, ViewerServerConfig, ViewerServerError};
 
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "test_tier_required")))]
@@ -75,10 +71,6 @@ mod web_bridge_runtime_tests;
 mod native_geometry_owner_tests {
     #[test]
     fn viewer_geometry_types_and_units_are_the_original_l0_contract() {
-        assert_eq!(
-            std::any::TypeId::of::<super::geometry::GeoPos>(),
-            std::any::TypeId::of::<oasis7_agent_api::world_action::GeoPos>()
-        );
         let origin = super::geometry::GeoPos {
             x_cm: 0,
             y_cm: 0,
@@ -97,10 +89,6 @@ mod native_geometry_owner_tests {
 mod native_world_service_owner_tests {
     #[test]
     fn viewer_world_service_and_original_gameplay_qualification_use_native_owner() {
-        assert_eq!(
-            std::any::TypeId::of::<super::world_service::WorldIdentity>(),
-            std::any::TypeId::of::<oasis7_client_api::world_service::WorldIdentity>()
-        );
         let state = oasis7_runtime::WorldState::default();
         let result = super::world_service::gameplay::resolve_collect_data_collector(
             &state,

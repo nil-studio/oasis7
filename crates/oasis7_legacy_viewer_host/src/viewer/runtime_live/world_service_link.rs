@@ -639,7 +639,7 @@ fn prepare_world_service_update_with_trace_context(
             deadline_unix_ms: None,
         })
         .map_err(|e| ViewerRuntimeLiveServerError::Init(e.to_string()))?;
-    let events = if let Some(previous) = previous {
+    let events = if let Some(previous) = previous.as_ref() {
         let mut cursor = previous.continuation().clone();
         let baseline_cursor = cursor.clone();
         let mut events = Vec::new();
@@ -807,18 +807,13 @@ fn prepare_world_service_update_with_trace_context(
     } else {
         view.projection().events.clone()
     };
-    let world = oasis7_runtime_host::world::new_with_state(view.projection().state.clone());
-    Ok(PreparedChainLinkedRuntimeUpdate {
-        committed_height: view.version().commit.position,
-        // Legacy observer source fencing does not apply to authenticated
-        // service candidates, which retain their captured transport/CAS token.
-        source: (None, None),
-        source_epoch: 0,
-        world,
-        verified_view: Some(view),
-        service_events: Some(events),
+    Ok(PreparedChainLinkedRuntimeUpdate::service_read(
+        config.read_authority().ok(),
+        previous.as_ref(),
+        view,
+        events,
         intent_results,
-    })
+    ))
 }
 
 #[cfg(any(test, feature = "test_tier_required"))]

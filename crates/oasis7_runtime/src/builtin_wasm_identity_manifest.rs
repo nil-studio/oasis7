@@ -332,24 +332,37 @@ mod source_input_format_tests {
     }
     #[test]
     fn every_published_builtin_set_retains_legacy_binary_identity_reads() {
+        let mut verified_tokens = 0_usize;
         for text in [
             include_str!("world/artifacts/m1_builtin_modules.identity.json"),
             include_str!("world/artifacts/m4_builtin_modules.identity.json"),
             include_str!("world/artifacts/m5_builtin_modules.identity.json"),
         ] {
             let value: serde_json::Value = serde_json::from_str(text).unwrap();
-            for entry in value["modules"].as_array().unwrap() {
-                for token in entry["hash_tokens"].as_array().unwrap() {
-                    module_artifact_identity_from_manifest(
+            let modules = value["modules"].as_array().unwrap();
+            assert!(!modules.is_empty());
+            for entry in modules {
+                let tokens = entry["hash_tokens"].as_array().unwrap();
+                assert!(!tokens.is_empty());
+                for token in tokens {
+                    let expected_hash = parse_hash_token_value(token.as_str().unwrap());
+                    let identity = module_artifact_identity_from_manifest(
                         text,
                         "published legacy",
                         entry["module_id"].as_str().unwrap(),
-                        parse_hash_token_value(token.as_str().unwrap()),
+                        expected_hash,
                     )
                     .unwrap();
+                    assert!(!identity.source_hash.is_empty());
+                    assert!(!identity.build_manifest_hash.is_empty());
+                    assert!(!identity.artifact_signature.is_empty());
+                    assert!(!identity.signer_node_id.is_empty());
+                    assert!(!identity.signature_scheme.is_empty());
+                    verified_tokens += 1;
                 }
             }
         }
+        assert!(verified_tokens >= 3);
     }
     #[test]
     fn explicit_v2_keeps_original_artifact_signature_selection() {

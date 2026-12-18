@@ -154,7 +154,6 @@ impl RuntimeLlmSidecar {
                     "canonical ResumeWake handoff receipt identity mismatch; fenced".into(),
                 );
             }
-            #[cfg(not(target_arch = "wasm32"))]
             {
                 let runner = self
                     .runner

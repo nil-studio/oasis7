@@ -5,6 +5,9 @@ impl World {
         &mut self,
         envelope: &ActionEnvelope,
     ) -> Result<bool, WorldError> {
+        if self.try_apply_capability_backpressure_body_action(envelope)? {
+            return Ok(true);
+        }
         let action_id = envelope.id;
         match &envelope.action {
             Action::CompileModuleArtifactFromSource {

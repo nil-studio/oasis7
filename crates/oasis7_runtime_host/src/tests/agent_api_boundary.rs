@@ -5,73 +5,11 @@
 //! readback authority in their existing Oasis7 owners.
 
 use crate::simulator_tests::{
-    BudgetContractV1, CognitionError, ContinuationBudgetV1, ContinuationProposalV1,
     ContinuousAgentResponseContextV1, DecisionResponse, Digest32, FeedbackEnvelopeV1,
-    GoalSnapshotV1, MemoryContextSnapshotV1, MemoryWriteIntentV1, NormalizedMemoryWriteIntentV1,
-    ProviderExecutionMode, ResponseArtifactIdentityV1, RuntimeBindingV1, WakeConditionV1,
+    MemoryWriteIntentV1, NormalizedMemoryWriteIntentV1,
 };
-use oasis7_runtime::{CognitionLeaseStatusV1, RuntimeReceiptLineageV1};
+use oasis7_runtime::RuntimeReceiptLineageV1;
 use serde_json::json;
-
-#[test]
-fn unaffected_shared_types_are_api_type_identities() {
-    fn same_type<T>(_: Option<T>, _: Option<T>) {}
-
-    same_type(
-        None::<oasis7_agent_api::CapabilityInvocationContext>,
-        None::<oasis7_agent_api::CapabilityInvocationContext>,
-    );
-    same_type(
-        None::<BudgetContractV1>,
-        None::<oasis7_agent_api::BudgetContractV1>,
-    );
-    same_type(
-        None::<ContinuationBudgetV1>,
-        None::<oasis7_agent_api::ContinuationBudgetV1>,
-    );
-    same_type(
-        None::<ContinuationProposalV1>,
-        None::<oasis7_agent_api::ContinuationProposalV1>,
-    );
-    same_type(
-        None::<WakeConditionV1>,
-        None::<oasis7_agent_api::WakeConditionV1>,
-    );
-    same_type(
-        None::<ProviderExecutionMode>,
-        None::<oasis7_agent_api::ProviderExecutionMode>,
-    );
-    let _: CognitionError = oasis7_agent_api::CognitionError::new("code", "message");
-    let _: Digest32 = oasis7_agent_api::Digest32::from("blake3:identity");
-    let _: RuntimeBindingV1 = oasis7_agent_api::RuntimeBindingV1 {
-        world_id: "world".into(),
-        branch_id: "branch".into(),
-        finality_epoch: 1,
-        finality_block_hash: None,
-        finality_status: "pending".into(),
-        base_tick: 0,
-        base_world_hash: Digest32::default(),
-        reorg_epoch: 0,
-        runtime_manifest_hash: Digest32::default(),
-    };
-    let _: GoalSnapshotV1 = oasis7_agent_api::GoalSnapshotV1::empty();
-    let _: MemoryContextSnapshotV1 =
-        oasis7_agent_api::MemoryContextSnapshotV1::empty("turn_private");
-    let _: CognitionLeaseStatusV1 = oasis7_agent_api::CognitionLeaseStatusV1::Reserved;
-    let _: ResponseArtifactIdentityV1 = oasis7_agent_api::ResponseArtifactIdentityV1 {
-        schema_version: 1,
-        context_discriminator: "context".into(),
-        context_version: 1,
-        agent_session_id: "session".into(),
-        agent_turn_id: "turn".into(),
-        decision_request_id: "request".into(),
-        retry_seq: 1,
-        transport_attempt: 1,
-        request_digest: Digest32::default(),
-        response_digest: Digest32::default(),
-        artifact_digest: Digest32::default(),
-    };
-}
 
 #[test]
 fn request_wrapper_round_trip_preserves_wire_bytes_and_request_identities() {
@@ -218,15 +156,6 @@ fn receipt_api_projection_is_lossless_correlation_not_runtime_readback_proof() {
     // the Runtime-owned lineage type, not the portable correlation DTO.
     fn runtime_lineage_only(_: &RuntimeReceiptLineageV1) {}
     runtime_lineage_only(&runtime);
-}
-
-#[test]
-fn typed_provider_decision_alias_keeps_generic_payloads_without_erasure() {
-    let decision: oasis7_agent_api::ProviderDecision<
-        oasis7_simulator::Action,
-        oasis7_simulator::AgentQuery,
-    > = oasis7_agent_api::ProviderDecision::Wait;
-    let _: crate::simulator_tests::ProviderDecision = decision;
 }
 
 #[test]

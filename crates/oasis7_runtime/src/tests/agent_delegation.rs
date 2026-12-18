@@ -10,6 +10,8 @@ use serde_json::json;
 mod dissent;
 #[path = "agent_delegation/factory.rs"]
 mod factory;
+#[path = "agent_delegation/standing_policy.rs"]
+mod standing_policy;
 
 fn fixture() -> World {
     let mut world = World::new();

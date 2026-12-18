@@ -5,6 +5,39 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::{Serialize, de::DeserializeOwned};
 use std::{path::Path, time::Duration};
 
+fn reject_non_sqlite_file(path: &Path) -> Result<(), StoreError> {
+    use std::io::{ErrorKind, Read};
+
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(_) => {
+            return Err(StoreError::Unavailable(
+                "database file inspection failed".into(),
+            ));
+        }
+    };
+    let unrecognized = || StoreError::Rejected("unrecognized_identity_database".into());
+    if !metadata.is_file() {
+        return Err(unrecognized());
+    }
+    if metadata.len() == 0 {
+        return Ok(());
+    }
+    const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
+    let mut header = [0; SQLITE_HEADER.len()];
+    let mut file = std::fs::File::open(path)
+        .map_err(|_| StoreError::Unavailable("database file inspection failed".into()))?;
+    match file.read_exact(&mut header) {
+        Ok(()) if &header == SQLITE_HEADER => Ok(()),
+        Ok(()) => Err(unrecognized()),
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => Err(unrecognized()),
+        Err(_) => Err(StoreError::Unavailable(
+            "database file inspection failed".into(),
+        )),
+    }
+}
+
 #[derive(Debug)]
 pub enum StoreError {
     Conflict,
@@ -189,11 +222,16 @@ impl IdentityStore {
                 "invalid_identity_configuration".into(),
             ));
         }
-        if path.extension().is_some_and(|s| s == "json") {
+        if path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension == "json")
+        {
             return Err(StoreError::Rejected(
                 "sqlite_path_must_not_replace_legacy_json".into(),
             ));
         }
+        reject_non_sqlite_file(path)?;
         ensure_safe_sqlite()?;
         #[cfg(unix)]
         {
@@ -779,8 +817,6 @@ impl IdentityTransaction<'_> {
         .collect()
     }
 }
-#[path = "store/migration.rs"]
-mod migration;
 #[path = "store/tablestore.rs"]
 pub mod tablestore;
 #[cfg(test)]

@@ -2,7 +2,7 @@
 use super::*;
 use oasis7_agent_harness::{
     ModelProvider, ModelProviderError, ModelProviderRequest, ModelProviderResponse,
-    ModelProviderTrace, ModelProviderTurn, ModelProviderUsage, NativeTaskRunConfig,
+    ModelProviderTrace, ModelProviderTurn, ModelProviderUsage, NativeTaskHost, NativeTaskRunConfig,
     NativeTaskRunner, NativeTaskStopReason, SdkNativeTaskHost,
 };
 use oasis7_game_client::{device_client::Client, operation_store::ClientStateKind};
@@ -82,6 +82,16 @@ fn native_read_only_budget_terminates_original_and_releases_turn_before_expiry()
             model_timeout_ms: 10_000,
             ..Default::default()
         };
+        // A fresh read-only turn now uses a lock-free snapshot. Resume a
+        // real committed write context so exhaustion must release its lease.
+        let operation = config.operation_id(0);
+        let seed = SdkNativeTaskHost::new(client.clone());
+        assert_eq!(seed.initialize_run(&config).unwrap(), 0);
+        let prepared = client.prefix(&operation).unwrap();
+        assert!(matches!(
+            client.submit_and_poll(&prepared).unwrap().outcome,
+            oasis7_client_api::world_service::IntentOutcome::Committed { .. }
+        ));
         let calls = Arc::new(AtomicUsize::new(0));
         let run = || {
             NativeTaskRunner::new(
@@ -99,7 +109,6 @@ fn native_read_only_budget_terminates_original_and_releases_turn_before_expiry()
         assert_eq!(report.stop_reason, NativeTaskStopReason::BudgetExhausted);
         assert_eq!(report.model_calls_spent, 1);
         assert_eq!(report.turns_completed, 0);
-        let operation = config.operation_id(0);
         assert!(
             client
                 .cached_intent(ClientStateKind::Action, &operation)
@@ -110,6 +119,7 @@ fn native_read_only_budget_terminates_original_and_releases_turn_before_expiry()
             .cached_intent(ClientStateKind::Prefix, &operation)
             .unwrap()
             .unwrap();
+        assert_eq!(prefix, prepared);
         let oasis7_client_api::world_service_wire::WorldServicePayloadV1::Scheduler(signed) =
             prefix.signed_payload
         else {

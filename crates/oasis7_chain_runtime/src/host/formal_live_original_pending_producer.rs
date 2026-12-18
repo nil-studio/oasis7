@@ -312,6 +312,7 @@ impl OriginalPendingProducerV1 {
         Ok(pin)
     }
 
+    #[cfg(test)]
     pub(super) fn is_frozen(&self) -> bool {
         self.phase == PendingPhase::Frozen
     }

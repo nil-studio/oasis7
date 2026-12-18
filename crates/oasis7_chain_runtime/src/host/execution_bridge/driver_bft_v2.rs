@@ -25,9 +25,6 @@ use oasis7_runtime::{
     World as RuntimeWorld, blake3_hex,
 };
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
-use oasis7_world_service::consensus_action_payload::{
-    ConsensusActionPayloadBody, decode_consensus_action_payload_envelope,
-};
 use serde::Serialize;
 
 #[path = "driver_bft_v2_execution.rs"]
@@ -292,7 +289,7 @@ impl NodeRuntimeExecutionDriver {
         parent
             .attach_bft_governance_parent_v2(requested_schedule)
             .map_err(|error| format!("attach BFT V2 governance admission parent: {error:?}"))?;
-        validate_parent_governance_actions(&parent, &context)?;
+        validate_parent_governance_actions(&parent, &decoded)?;
         validate_set_change_actions_have_registry_v2(&parent, &decoded)?;
         Ok(())
     }
@@ -313,33 +310,34 @@ impl NodeRuntimeExecutionDriver {
             &context.execution,
             expected_parent.as_str(),
         )?;
-        let actions_cbor = serde_cbor::to_vec(&context.actions)
-            .map_err(|error| format!("encode BFT V2 actions: {error}"))?;
-        if actions_cbor.is_empty() || actions_cbor.len() > BFT_MAX_ACTIONS_CBOR_BYTES_V2 {
-            return Err("BFT V2 actions exceed bounded execution input size".into());
-        }
-        let admission_context = make_commit_context(
-            &state.config,
-            context.execution.height,
-            "00".repeat(32),
+        let actions_cbor = encode_bounded_actions(
             &context.actions,
+            BFT_MAX_ACTIONS_CBOR_BYTES_V2,
+            "BFT V2 actions exceed bounded execution input size",
         )?;
-        let decoded = super::decode_closed_runtime_actions(&admission_context)?;
-        validate_validator_transition_action_schedule_v2(&state.cursor_schedule, &decoded)?;
-        let has_set_change_action = has_validator_set_change_action_v2(&decoded);
-        let mut admission_parent = self.execution_world.clone();
-        admission_parent
-            .attach_bft_governance_parent_v2(&state.cursor_schedule)
-            .map_err(|error| format!("attach BFT V2 candidate admission parent: {error:?}"))?;
-        validate_parent_governance_actions(&admission_parent, &admission_context)?;
-        validate_set_change_actions_have_registry_v2(&admission_parent, &decoded)?;
-        let action_root = super::action_root(context.actions.as_slice())?;
-        let (transition, transition_ref) = transition_metadata_for_schedule(
-            &state.cursor_schedule,
-            &context.actions,
-            has_set_change_action,
-            None,
-        )?;
+        let (action_root, transition, transition_ref) = {
+            let admission_context = make_commit_context(
+                &state.config,
+                context.execution.height,
+                "00".repeat(32),
+                context.actions,
+            )?;
+            let decoded = super::decode_closed_runtime_actions(&admission_context)?;
+            validate_validator_transition_action_schedule_v2(&state.cursor_schedule, &decoded)?;
+            let has_set_change_action = has_validator_set_change_action_v2(&decoded);
+            let mut admission_parent = self.execution_world.clone();
+            admission_parent
+                .attach_bft_governance_parent_v2(&state.cursor_schedule)
+                .map_err(|error| format!("attach BFT V2 candidate admission parent: {error:?}"))?;
+            validate_parent_governance_actions(&admission_parent, &decoded)?;
+            validate_set_change_actions_have_registry_v2(&admission_parent, &decoded)?;
+            let (transition, transition_ref) = transition_metadata_for_schedule(
+                &state.cursor_schedule,
+                has_set_change_action,
+                None,
+            )?;
+            (admission_context.action_root, transition, transition_ref)
+        };
         let mut block = BftBlockV2 {
             protocol_version: oasis7_bft_protocol::v2::BFT_PROTOCOL_VERSION_V2,
             scope: context.execution.scope.clone(),
@@ -720,29 +718,112 @@ fn execute_candidate_v2(
 // Preflight needs only the encoded length. Count the actual CBOR bytes, including
 // array headers and variable-width payload integers, without retaining the batch.
 fn check_action_batch_size(actions: &[NodeConsensusAction], limit: usize) -> Result<(), String> {
-    const TOO_LARGE: &str = "BFT V2 action batch exceeds the protocol bound";
-    struct Budget(Option<usize>);
+    measure_action_batch(
+        actions,
+        limit,
+        "BFT V2 action batch exceeds the protocol bound",
+    )
+    .map(|_| ())
+}
 
-    impl std::io::Write for Budget {
+fn measure_action_batch(
+    actions: &[NodeConsensusAction],
+    limit: usize,
+    too_large: &str,
+) -> Result<usize, String> {
+    write_bounded_cbor(
+        &actions,
+        std::io::sink(),
+        limit,
+        too_large,
+        "encode BFT V2 action batch",
+    )
+}
+
+fn write_bounded_cbor(
+    value: &impl serde::Serialize,
+    output: impl std::io::Write,
+    limit: usize,
+    too_large: &str,
+    context: &str,
+) -> Result<usize, String> {
+    struct Budget<W>(Option<usize>, W);
+
+    impl<W: std::io::Write> std::io::Write for Budget<W> {
         fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
             self.0 = self.0.and_then(|left| left.checked_sub(chunk.len()));
-            self.0.ok_or_else(|| std::io::Error::other(TOO_LARGE))?;
+            self.0
+                .ok_or_else(|| std::io::Error::other("CBOR byte limit exceeded"))?;
+            self.1.write_all(chunk)?;
             Ok(chunk.len())
         }
 
         fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
+            self.1.flush()
         }
     }
 
-    let mut budget = Budget(Some(limit));
-    serde_cbor::to_writer(&mut budget, &actions).map_err(|error| {
+    let mut budget = Budget(Some(limit), output);
+    serde_cbor::to_writer(&mut budget, value).map_err(|error| {
         if budget.0.is_none() {
-            TOO_LARGE.to_owned()
+            too_large.to_owned()
         } else {
-            format!("encode BFT V2 action batch: {error}")
+            format!("{context}: {error}")
         }
-    })
+    })?;
+    budget
+        .0
+        .map(|left| limit - left)
+        .ok_or_else(|| too_large.to_owned())
+}
+
+// Keep the original serde representation, including the distinction between
+// byte strings and sequences. A failed write never publishes a partial hash.
+fn cbor_digest(
+    value: &impl serde::Serialize,
+    context: &str,
+    bound: Option<(usize, &str)>,
+) -> Result<String, String> {
+    use std::io::Write;
+    let (limit, message) = bound.unwrap_or((usize::MAX, "CBOR length overflow"));
+    let mut hash = blake3::Hasher::new();
+    {
+        let mut writer = std::io::BufWriter::new(&mut hash);
+        write_bounded_cbor(value, &mut writer, limit, message, context)?;
+        writer
+            .flush()
+            .map_err(|error| format!("{context}: {error}"))?;
+    }
+    Ok(hash.finalize().to_hex().to_string())
+}
+
+// Both passes borrow the same immutable Node records. The second pass writes
+// into a fixed slice and cannot grow the output beyond the measured size.
+fn encode_bounded_actions(
+    actions: &[NodeConsensusAction],
+    limit: usize,
+    too_large: &str,
+) -> Result<Vec<u8>, String> {
+    let size = measure_action_batch(actions, limit, too_large)?;
+    encode_measured_actions(actions, size)
+}
+
+fn encode_measured_actions(
+    actions: &[NodeConsensusAction],
+    size: usize,
+) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(size)
+        .map_err(|_| "reserve BFT action batch")?;
+    bytes.resize(size, 0u8);
+    let mut remaining = bytes.as_mut_slice();
+    serde_cbor::to_writer(&mut remaining, &actions)
+        .map_err(|error| format!("encode bounded BFT action batch: {error}"))?;
+    if !remaining.is_empty() {
+        return Err("BFT action batch encoding length changed".into());
+    }
+    Ok(bytes)
 }
 
 fn decode_actions_v2(bytes: &[u8]) -> Result<Vec<NodeConsensusAction>, String> {
@@ -758,41 +839,15 @@ fn decode_actions_v2(bytes: &[u8]) -> Result<Vec<NodeConsensusAction>, String> {
     Ok(actions)
 }
 
-fn governance_action_digest(actions: &[NodeConsensusAction]) -> Result<String, String> {
-    let mut governance_actions = Vec::new();
-    for action in actions {
-        let envelope = decode_consensus_action_payload_envelope(action.payload_cbor.as_slice())
-            .map_err(|error| format!("decode governance action digest input: {error}"))?;
-        let is_validator_admission = matches!(
-            envelope.body,
-            ConsensusActionPayloadBody::RuntimeAction {
-                action: oasis7_runtime::Action::SubmitGovernanceValidatorAdmission { .. }
-                    | oasis7_runtime::Action::ApproveGovernanceValidatorAdmission { .. }
-                    | oasis7_runtime::Action::ActivateGovernanceValidatorAdmission { .. }
-                    | oasis7_runtime::Action::RevokeGovernanceValidatorAdmission { .. }
-                    | oasis7_runtime::Action::RotateGovernanceValidatorFinalityKeyV1 { .. }
-                    | oasis7_runtime::Action::RotateGovernanceBootstrapFinalityKeyV1 { .. }
-            }
-        );
-        if is_validator_admission {
-            governance_actions.push(action);
-        }
-    }
-    let bytes = serde_cbor::to_vec(&("oasis7.bft.v2.governance-actions", governance_actions))
-        .map_err(|error| format!("encode BFT V2 governance action digest: {error}"))?;
-    Ok(blake3_hex(bytes.as_slice()))
-}
-
 fn validate_parent_governance_actions(
     parent: &RuntimeWorld,
-    context: &NodeExecutionCommitContext,
+    decoded: &[ClosedRuntimeAction],
 ) -> Result<(), String> {
-    let decoded = super::decode_closed_runtime_actions(context)?;
-    let mut nonce_highwater = BTreeMap::<String, u64>::new();
+    let mut nonce_highwater = BTreeMap::<&str, u64>::new();
     for (action, _, authorization) in decoded {
         if let Some(authorization) = authorization {
             let previous = nonce_highwater
-                .entry(authorization.controller_account_id.clone())
+                .entry(authorization.controller_account_id.as_str())
                 .or_insert(0);
             if authorization.nonce <= *previous {
                 return Err(
@@ -801,7 +856,7 @@ fn validate_parent_governance_actions(
             }
             *previous = authorization.nonce;
             parent
-                .verify_governance_action_for_next_commit(&action, &authorization)
+                .verify_governance_action_for_next_commit(action, authorization)
                 .map_err(|error| {
                     format!("BFT V2 parent governance authorization failed: {error:?}")
                 })?;
@@ -810,11 +865,11 @@ fn validate_parent_governance_actions(
     Ok(())
 }
 
-fn make_commit_context(
+fn make_commit_context<'a>(
     config: &NodeBftExecutionConfigV2,
     height: u64,
     node_block_hash: String,
-    actions: &[NodeConsensusAction],
+    actions: impl Into<std::borrow::Cow<'a, [NodeConsensusAction]>>,
 ) -> Result<NodeExecutionCommitContext, String> {
     make_commit_context_for_binding(
         &config.scope,
@@ -826,14 +881,15 @@ fn make_commit_context(
     )
 }
 
-fn make_commit_context_for_binding(
+fn make_commit_context_for_binding<'a>(
     scope: &BftScopeV2,
     authority_epoch: u64,
     tick_authority: &str,
     height: u64,
     node_block_hash: String,
-    actions: &[NodeConsensusAction],
+    actions: impl Into<std::borrow::Cow<'a, [NodeConsensusAction]>>,
 ) -> Result<NodeExecutionCommitContext, String> {
+    let actions = actions.into();
     Ok(NodeExecutionCommitContext {
         world_id: scope.world_id.clone(),
         node_id: tick_authority.to_owned(),
@@ -842,14 +898,14 @@ fn make_commit_context_for_binding(
         slot: height.saturating_sub(1),
         epoch: authority_epoch,
         node_block_hash,
-        action_root: super::action_root(actions)?,
-        committed_actions: actions.to_vec(),
+        action_root: super::action_root(actions.as_ref())?,
+        committed_actions: actions.into_owned(),
         committed_at_unix_ms: 0,
     })
 }
 
 fn execution_input_hash_v2(block: &BftBlockV2) -> Result<String, String> {
-    let bytes = serde_cbor::to_vec(&(
+    let payload = (
         BFT_V2_EXECUTION_HASH_DOMAIN,
         &block.scope,
         block.height,
@@ -860,9 +916,8 @@ fn execution_input_hash_v2(block: &BftBlockV2) -> Result<String, String> {
         &block.manifest_hash,
         &block.actions_cbor,
         &block.action_root,
-    ))
-    .map_err(|error| format!("encode BFT V2 execution input: {error}"))?;
-    Ok(blake3_hex(bytes.as_slice()))
+    );
+    cbor_digest(&payload, "encode BFT V2 execution input", None)
 }
 
 fn execution_block_hash_v2(
@@ -891,9 +946,7 @@ fn execution_block_hash_v2(
         transition,
         transition_ref,
     };
-    let bytes = serde_cbor::to_vec(&payload)
-        .map_err(|error| format!("encode BFT V2 execution hash: {error}"))?;
-    Ok(blake3_hex(bytes.as_slice()))
+    cbor_digest(&payload, "encode BFT V2 execution hash", None)
 }
 
 fn compare_executed_candidate_v2(
@@ -1008,13 +1061,52 @@ fn bft_action_decoders_require_exact_cbor_for_both_versions() {
 }
 
 #[test]
+fn streamed_execution_digest_matches_large_cbor_and_stops_before_overflow() {
+    let payload = (BFT_V2_EXECUTION_HASH_DOMAIN, vec![255u8; 32 * 1024]);
+    let original = serde_cbor::to_vec(&payload).unwrap();
+    let limit = original.len() - 1;
+    let mut prefix = Vec::new();
+    assert_eq!(
+        write_bounded_cbor(&payload, &mut prefix, limit, "limit", "test").unwrap_err(),
+        "limit"
+    );
+    assert!(prefix.len() <= limit);
+    assert!(original.starts_with(&prefix));
+    assert_eq!(
+        cbor_digest(&payload, "test", None).unwrap(),
+        blake3_hex(&original)
+    );
+}
+
+#[test]
 fn bft_v2_preflight_budget_matches_encoded_action_batch_boundaries() {
     let actions: Vec<_> = (1..=24)
         .map(|id| NodeConsensusAction::from_payload(id, "v0", vec![0, 23, 24, 255]).unwrap())
         .collect();
     for count in [0, 1, 23, 24] {
         let batch = &actions[..count];
-        let exact = serde_cbor::to_vec(&batch).unwrap().len();
+        let original = serde_cbor::to_vec(&batch).unwrap();
+        let exact = original.len();
+        let digest = blake3_hex(&original);
+        assert_eq!(cbor_digest(&batch, "test", None).unwrap(), digest);
+        assert_eq!(
+            cbor_digest(&batch, "test", Some((exact, "limit"))).unwrap(),
+            digest
+        );
+        assert_eq!(
+            cbor_digest(&batch, "test", Some((exact - 1, "limit"))).unwrap_err(),
+            "limit"
+        );
+        for limit in [exact, exact + 1] {
+            assert_eq!(
+                encode_bounded_actions(batch, limit, "limit").unwrap(),
+                original
+            );
+        }
+        assert_eq!(
+            encode_bounded_actions(batch, exact - 1, "limit").unwrap_err(),
+            "limit"
+        );
         check_action_batch_size(batch, exact).unwrap();
         check_action_batch_size(batch, exact + 1).unwrap();
         assert_eq!(
@@ -1022,4 +1114,29 @@ fn bft_v2_preflight_budget_matches_encoded_action_batch_boundaries() {
             "BFT V2 action batch exceeds the protocol bound"
         );
     }
+}
+
+#[test]
+fn owned_execution_batch_moves_into_commit_context_without_copying_payloads() {
+    let scope = BftScopeV2 {
+        world_id: "driver-bft-v2-world".into(),
+        chain_id: "driver-bft-v2-chain".into(),
+        genesis_hash: "11".repeat(32),
+    };
+    let actions = vec![NodeConsensusAction::from_payload(1, "v0", vec![0, 24, 255]).unwrap()];
+    let batch = actions.as_ptr();
+    let payload = actions[0].payload_cbor.as_ptr();
+    let root = super::action_root(&actions).unwrap();
+    let context = make_commit_context_for_binding(
+        &scope,
+        1,
+        BFT_V2_EXECUTION_TICK_AUTHORITY,
+        1,
+        "00".repeat(32),
+        actions,
+    )
+    .unwrap();
+    assert_eq!(context.action_root, root);
+    assert_eq!(context.committed_actions.as_ptr(), batch);
+    assert_eq!(context.committed_actions[0].payload_cbor.as_ptr(), payload);
 }

@@ -267,7 +267,7 @@ dot 的架构来源范围、输出能力及回读在原任务内验收后才可�
 
 ### 11.1 验证映射表
 
-| 上游要求 | 本设计条款 | 验证目标 | 验证方法与手册 | 证据记录 | 未覆盖边界 |
+| 上游要求 | 本设计条款 | 独立义务与失败边界 | 验证方法与手册 | 证据记录 | 未覆盖边界 |
 | --- | --- | --- | --- | --- | --- |
 | Trace refs: O7-REQ-fd086a0a-3c00-41ea-b2ac-fe7cf6cbe52a；[REQ-CC-018](command-center.prd.md#REQ-CC-018) | [DES-CC-ARCH-001](#DES-CC-ARCH-001) | 提取 profile、模块覆盖、关系方向/子类型、条件、同版本证据及缺口 | [工程架构验证](command-center.manual.md#cc-architecture-verification)：支持结构/未知格式、非 Rust 与多归属、缺失载体、合法 Service 组合、同名对象；共享父级/规范/数据及条件依赖反例 | 实现 PR 的业务 source、来源清单/coverage、解析规则、预期与实际结果 | 清单/图校验不证明全仓语义关系或运行拓扑完整 |
 | Trace refs: O7-REQ-fd086a0a-3c00-41ea-b2ac-fe7cf6cbe52a；[REQ-CC-018](command-center.prd.md#REQ-CC-018) | [DES-CC-ARCH-002](#DES-CC-ARCH-002) | 规范适用理由、效力、后继与冲突 | [工程架构验证](command-center.manual.md#cc-architecture-verification)：通用/专业/方法区分，草稿/废止/冲突/缺后继及规则单独修改；核对不增加执行权限或门禁 | 实现 PR 的具体条款、版本与判定；对照原主责 | 关联存在不证明规则语义完备或修改通过评审 |

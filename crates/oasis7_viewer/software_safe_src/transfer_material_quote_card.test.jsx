@@ -64,6 +64,39 @@ describe("TransferMaterialQuote", () => {
     expect(cardElement).not.toHaveTextContent("wait_for_transit_capacity");
   });
 
+  it("renders co-located zero-distance direct handoff with slot exemption and stack-limit guidance", () => {
+    const colocatedQuote = {
+      ...quote,
+      from_ledger: "site:site-smelter",
+      to_ledger: "site:site-assembler",
+      requested_amount: 4,
+      sent_amount: 4,
+      distance_km: 0,
+      loss_bps: 0,
+      expected_loss_amount: 0,
+      expected_received_amount: 4,
+      ticks_until_arrival: 0,
+      inflight_before: 2,
+      inflight_capacity: 2,
+      path_id: "direct_colocated:site-assembler",
+      recommendation: "submit_direct_colocated_handoff",
+    };
+    const view = render(() => <TransferMaterialQuoteCard quote={colocatedQuote} locale="en" tr={tr} />);
+    const cardElement = view.getByTestId("transfer-material-quote");
+    expect(cardElement).toHaveAttribute("data-handoff-mode", "direct_colocated");
+    expect(cardElement).toHaveTextContent(/Co-located · slot-exempt/i);
+    expect(cardElement).toHaveTextContent(/Co-located direct handoff \(site-assembler\)/i);
+    expect(cardElement).toHaveTextContent(/2 \/ 2 \(exempt\)/i);
+    expect(cardElement).not.toHaveTextContent("submit_direct_colocated_handoff");
+
+  });
+
+  it("renders target stack-limit guidance in Chinese without exposing raw recommendation keys", () => {
+    const stackQuote = { ...quote, distance_km: 0, path_id: "direct_colocated:site-assembler", submission_feasible: false, recommendation: "reduce_amount_for_target_stack_limit" };
+    const stackView = render(() => <TransferMaterialQuoteCard quote={stackQuote} locale="zh" tr={tr} />);
+    expect(within(stackView.getByTestId("transfer-material-quote")).getByTestId("transfer-material-quote-recommendation")).toHaveTextContent("减少数量以符合目的地账本堆叠上限");
+  });
+
   it("submits the complete logistics form through the controlled request callback", async () => {
     const requestTransferMaterialQuote = vi.fn(() => Promise.resolve({ ok: true }));
     const view = render(() => <TransferMaterialQuotePanel requesterAgentId="agent-0" quote={null} requestState={{ status: "idle" }} requestTransferMaterialQuote={requestTransferMaterialQuote} locale="zh" tr={tr} />);

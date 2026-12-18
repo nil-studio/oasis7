@@ -15,7 +15,7 @@ use super::super::{
     BftPublicProposalV3, BftValidatorSetV2, FormalBftCertifiedHeaderV3,
     VerifiedBftHeaderCertificateV3, verify_commit_certificate_v3,
 };
-use super::vote_tally::VoteTally;
+use super::VoteTally;
 use crate::tendermint_v1::BftTimeoutsV1;
 
 mod proposal;

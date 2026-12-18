@@ -648,10 +648,16 @@ fn exercise(scenario: Scenario) {
         #[derive(Clone, Copy, PartialEq, Eq)]
         enum Replay {
             State,
+            Receipts,
             Successor,
             Original,
         }
-        for case in [Replay::State, Replay::Successor, Replay::Original] {
+        for case in [
+            Replay::State,
+            Replay::Receipts,
+            Replay::Successor,
+            Replay::Original,
+        ] {
             if !pair && case != Replay::Original {
                 continue;
             }
@@ -678,7 +684,11 @@ fn exercise(scenario: Scenario) {
                                 meta.state_root
                             },
                             authorization_root: meta.authorization_root,
-                            receipts_root: meta.receipts_root,
+                            receipts_root: if case == Replay::Receipts {
+                                &replacement
+                            } else {
+                                meta.receipts_root
+                            },
                             operations: meta.operations,
                             events: record.events(),
                             tail: meta.tail,
@@ -724,7 +734,7 @@ fn exercise(scenario: Scenario) {
                 &mut worker,
                 8 << 20,
             );
-            if case == Replay::State {
+            if matches!(case, Replay::State | Replay::Receipts) {
                 assert!(replay.is_err());
                 replay_control.with_io(|_, _, _, ctx| assert!(ctx.is_poisoned()));
                 continue;

@@ -8,10 +8,10 @@
 - 任务与历史执行状态以 PR、实际 CI 与评审记录（Issue 按需） 为准。
 
 ## 适用范围
-- 适用于 `oasis7_viewer_live` + canonical `viewer` Web 页面闭环。
+- 适用于 `oasis7_local_server --profile=viewer` + canonical `viewer` Web 页面闭环。
 - 不适用于 `oasis7_web_launcher` / launcher Web 控制面产品动作；后者默认先走 GUI Agent，再用页面校验状态与字段。
 - 本手册只覆盖当前仍存在的 Web 链路，不再覆盖历史第二 Viewer 或退役视觉专项工具。
-- 若目标是纯本地真实 provider-backed 游戏试玩或复现 `agent_chat`，先启动通用本地 `oasis7_provider_local_bridge` 与 launcher/runtime/game/local-standalone-chain 栈；下方 live server + `run-viewer-web.sh` 步骤只作为 Viewer/debug 闭环。该入口不连接 formal/public testnet；纯本地测试不等同于“本地启动 test 环境”。
+- 若目标是纯本地真实 provider-backed 游戏试玩或复现 `agent_chat`，先由操作者提供已授权的隔离 World Service 与通用本地 `oasis7_provider_local_bridge`，再接入 Viewer。下方 live server + `run-viewer-web.sh` 只用于隔离 debug 闭环。纯本地测试不构成 formal/public testnet 接入证据。
 
 ## 前置条件
 - 已安装并验证当前仓库基线 `agent-browser 0.37.1`（`agent-browser --version`）
@@ -30,39 +30,30 @@
 
 ## 纯本地真实 LLM 游戏测试入口
 
-- 若需本地真实 provider-backed gameplay 栈，启动通用本地 `oasis7_provider_local_bridge`（`127.0.0.1:5841`）配合 `scripts/run-producer-playtest.sh` 或 `scripts/worktree-harness.sh`。
+- 若需本地真实 provider-backed gameplay，先配置 World Service 身份与授权，并独立启动通用本地 `oasis7_provider_local_bridge`（默认 `127.0.0.1:5841`），再用 `scripts/run-producer-playtest.sh` 或 `scripts/worktree-harness.sh` 启动 Viewer。若使用预置 managed world，则提供该世界的 `OASIS7_LOCAL_WORLD_DIR`、`OASIS7_LOCAL_NODE_CONFIG`、`OASIS7_LOCAL_NODE_ID` 和原有私有 Viewer 配置，由 Launcher 管理 `oasis7_local_server --profile=local`。
 - 需要对已经启动的页面做 agent-browser 留证时，优先复用输出的 `GAME_URL`，再执行本手册的采样步骤。
 - 不要把单独的 `run-viewer-web.sh` 当作本地真实 provider-backed gameplay 启动方式；它不负责 provider bridge 或 launcher bootstrap。
 - 若目标是本地启动 test 环境并证明本机入口接入 formal `public_testnet` 大世界，先按对应网络接入 runbook 启动并复核，再用本手册做页面采样。
 
+<a id="w3-devlocal-builtin-llm"></a>
+
 ### W3：DevLocal Builtin LLM 免邮箱启动
 
-W3 的本地验收需要真实 WASM 与 build-suite metadata、DevLocal authority、Builtin LLM
-和 HostedPublicJoin 的 loopback session projection。它不使用 ProviderBacked authority，
-也不连接 formal/public testnet。先确认本 worktree 构建出的 launcher、viewer、chain
-runtime 和 probe 来自同一个 HEAD，并确认真实 artifact 存在：
+W3 使用独立运行的已授权 DevLocal World Service、Builtin LLM、HostedPublicJoin
+loopback test-login，以及实际记录中的 W3 起始资金和授权。验收前由服务操作者确认：
 
-```bash
-ROOT_DIR="$(pwd)"
-LOCAL_PROVIDER_DIR="$ROOT_DIR/.tmp/wasm-build-suite/local-test-provider"
-test -f "$LOCAL_PROVIDER_DIR/module.runtime.local-test-provider.wasm"
-test -f "$LOCAL_PROVIDER_DIR/module.runtime.local-test-provider.metadata.json"
-env -u RUSTC_WRAPPER cargo build --features oasis7_chain_runtime/legacy-viewer-host -p oasis7_launcher_backend -p oasis7_provider_tools -p oasis7_chain_runtime \
-  --bin oasis7_llm_provider_probe \
-  --bin oasis7_game_launcher \
-  --bin oasis7_viewer_live \
-  --bin oasis7_chain_runtime
-```
+- 固定候选 source、World ID、genesis、branch、service public key 和测试 Agent。确认服务在隔离环境已运行，并从真实提交或初始化证据核对已准入的 WASM、build-suite metadata、模块版本及 Provider authority。通用 DevLocal 或 ordinary starter 的初始化结果不自动具备 W3 资金。
+- 从服务私有配置载入 `OASIS7_WORLD_SERVICE_ENDPOINT`、`OASIS7_WORLD_SERVICE_PUBLIC_KEY`、`OASIS7_WORLD_SERVICE_WORLD_ID`、`OASIS7_WORLD_SERVICE_GENESIS_DIGEST`、`OASIS7_WORLD_SERVICE_SCOPE` 和 `OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY`。实际写操作另需当前玩家/Agent 的有效 owner 授权、签名与 scope。先用固定的公钥和世界身份验证真实签名读。公开读 scope 只用于读。
+- 从权威 journal 核对 325 OC 的 `MainTokenGenesisInitialized`，以及 `starter-agent-0` 从 `dev_local_w3_starter_vesting` 即时认领 325 OC 的 `MainTokenVestingClaimed`。记录当前 tick、可用余额、Agent/owner binding/generation、未过期 grant、匹配的 invocation context、cognition allowance 和 world/branch/finality audience。已消费余额不会因重启补足，test-login 或 Prompt strong-auth 不会续期 grant。缺少 W3 预置记录、权限不足或 grant 已过期时报告阻断，由服务操作者按授权流程准备新的隔离验收环境。保留原 snapshot、journal 和签名。
+- 从同一候选构建 Launcher、`oasis7_local_server` 和 LLM probe。先配置可用的 Builtin LLM。强授权公钥、私钥和 approval code 仅从私有测试配置载入，不在命令参数或产物中记录。
 
-为每次运行选择新的输出目录和空闲端口；下面端口只是示例。显式开启 loopback 的免邮箱
-test-login，并将四个 local authority 参数一起传给 `run-launcher-stack.sh`：
+启动 Viewer 时分配新的输出目录和空闲 loopback 端口。下面命令在仓库根目录运行，
+使用前述已经载入的 World Service 和强授权配置：
 
 ```bash
 RUN_ID="w3-local-builtin-$(date +%Y%m%d-%H%M%S)"
-OUTPUT_DIR="$ROOT_DIR/output/w3-real-qa/$RUN_ID"
-mkdir -p "$OUTPUT_DIR"
+OUTPUT_DIR="$PWD/output/w3-real-qa/$RUN_ID"
 export OASIS7_HOSTED_TEST_LOGIN_ENABLED=1
-export OASIS7_LOCAL_TEST_PROVIDER_SESSION_MODE=hosted_public_join
 test -n "${OASIS7_HOSTED_STRONG_AUTH_PUBLIC_KEY:-}"
 test -n "${OASIS7_HOSTED_STRONG_AUTH_PRIVATE_KEY:-}"
 test -n "${OASIS7_HOSTED_STRONG_AUTH_APPROVAL_CODE:-}"
@@ -77,75 +68,38 @@ test -n "${OASIS7_HOSTED_STRONG_AUTH_APPROVAL_CODE:-}"
   --deployment-mode trusted_local_only \
   --allow-trusted-local-playtest \
   --major-world-event-visibility restricted \
-  --chain-enable \
-  --chain-local-standalone-test \
+  --chain-disable \
   --agent-decision-source builtin_llm \
-  --skip-llm-provider-preflight \
-  --local-test-provider-authority "$OUTPUT_DIR/local-test-provider-authority.json" \
-  --local-test-provider-wasm "$LOCAL_PROVIDER_DIR/module.runtime.local-test-provider.wasm" \
-  --local-test-provider-metadata "$LOCAL_PROVIDER_DIR/module.runtime.local-test-provider.metadata.json" \
-  --local-test-provider-agent-id starter-agent-0 \
-  --local-test-provider-owner-binding local-test-owner-0 \
-  --local-test-provider-finality-block-hash "blake3:0000000000000000000000000000000000000000000000000000000000000000" \
-  --local-test-provider-session-mode hosted_public_join \
   --with-llm \
-  --auto-play \
+  --no-auto-play \
   --json-ready
 ```
 
-The launcher defaults its chain storage profile to `dev_local`; direct
-`oasis7_game_launcher` invocations must add `--chain-storage-profile dev_local` explicitly.
-The wrapper creates run-scoped file account/session/replay ledgers and a local issuer key in
-the process environment; do not replace those with values copied into a command, report, or
-task log. Keep `--agent-decision-source builtin_llm`: the local authority opt-in is rejected
-for `provider_backed`. The DevLocal provider command grant has a finite 300-tick lifetime.
-Startup reuses it only when at least 240 ticks remain; otherwise startup issues one fresh
-canonical grant through Runtime admission and atomically persists the new authority/context.
-The prior grant remains immutable. This is a startup-only local lifecycle: HostedPublicJoin
-login, browser refresh, Prompt strong-auth, and periodic timers do not renew it, and it grants
-no clock/time capability.
+在 `session.meta` 核对 `STACK_READY=1`、`WORLD_SERVICE_MODE=external` 和
+`DEPLOYMENT_MODE=trusted_local_only`。使用实际输出的带 `hosted_access` 的 loopback
+Viewer URL。免邮箱 test-login 仍须返回实际 registration grant 并注册、绑定指定 Agent。
+需要验证 PWT-004 时，另用同一有权环境运行
+`./scripts/viewer-prompt-control-regression.sh --headed --full-gameplay --test-login`，
+检查可见 preview/apply/rollback、每个动作对应的强授权反馈和版本收敛。
 
-Check the output `session.meta` for `STACK_READY=1`, then verify the actual chain process and
-the email-free issuer route:
-
-```bash
-CHAIN_STATUS_BIND="127.0.0.1:5399"
-curl -sS "http://$CHAIN_STATUS_BIND/v1/chain/status" | jq '{ok, readiness: .readiness.status, h: .consensus.committed_height, nh: .consensus.network_committed_height, runtime_last_error}'
-curl -sS -X POST "http://127.0.0.1:4289/api/public/hosted-account/test-login" \
-  -H 'Content-Type: application/json' \
-  -d '{"public_key":"4848484848484848484848484848484848484848484848484848484848484848"}' \
-  | jq '{ok, player_id, has_registration_grant: (.registration_grant != null)}'
-```
-
-The chain process smoke is green only when status is `ok=true`, readiness is `ready`, the
-committed height advances to at least 3, and the persisted execution snapshot time matches
-that height. The local authority setup leaves the persisted world at baseline height 2, so
-the first real proposal is height 3; do not synthesize a height-2 record or reset the world
-clock. A fresh DevLocal setup also applies the canonical 325 OC genesis and immediate vesting
-claim for `starter-agent-0` at that baseline without advancing the clock; reuse validates the
-immutable funding journal and does not refill a spent balance. A subsequent restart should
-restore height 3 and advance to height 4. This process
-smoke is separate from the focused Rust driver regression and is required before browser
-claims for ordinary starter completion.
-
-Before browser interaction, read the execution-world snapshot and record only safe structural
-fields: current `state.time`; active local provider module/version; matching identity, owner
-binding, and generation; a matching grant with `state.time < expires_at_tick`; invocation
-context grant identity equality; available cognition allowance; and matching world/branch/
-finality audience. If the grant is expired or below the 240-tick startup margin, discard the
-generated run outputs and start a fresh run-scoped root. Do not edit snapshots, authority JSON,
-signatures, or expiry values.
+记录 Play 前的已验证持久化高度、Runtime `state.time` 和事件序号，再用可见动作推进。
+要求实际已提交高度与 Runtime tick/事件推进相符；重启后用同一 WorldService 身份和
+原持久化根复核恢复到已提交边界，再观察一次真实推进。若专门使用从高度 2 开始的
+W3 测试世界，核对真实高度 3 提交和重启后高度 4 推进。资金和 grant 仍使用原权威记录。
+页面就绪、mock、手工高度、单独 Rust 测试和 blocker 都不能代替该验收。
 
 ## 底层 Viewer Debug 闭环
 
+只在独立调试进程中运行。启动前使用干净的调试环境，不继承 World Service 凭据、managed 路径或正式会话。此入口只用于页面、协议和诊断采样。
+
 ### 1. 启动 live server
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_local_server -- --profile=viewer llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 无 LLM 场景：
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_viewer_live -- llm_bootstrap --allow-debug-scenario --no-llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_local_server -- --profile=viewer llm_bootstrap --allow-debug-scenario --no-llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 ### 2. 启动 Web Viewer
@@ -205,7 +159,7 @@ agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-we
 ```
 - 实时推进 / blocker：
 ```bash
-./scripts/viewer-software-safe-step-regression.sh --headed
+./scripts/viewer-software-safe-step-regression.sh --headed --url "$GAME_URL"
 ```
 - prompt/chat：
 ```bash

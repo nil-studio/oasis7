@@ -112,8 +112,24 @@ impl VerifiedBusinessOutcome {
             receipt: receipt.clone(),
         })
     }
+    pub(crate) fn into_lookup_reply(self) -> IntentOutcome<Value> {
+        lookup_reply(self.commit, self.proof.outcome.outcome)
+    }
+
     pub fn proof(&self) -> &FormalBusinessResultProofV1 {
         &self.proof
+    }
+}
+
+fn lookup_reply(commit: CommitRef, outcome: FormalBusinessOutcomeV1) -> IntentOutcome<Value> {
+    match outcome {
+        FormalBusinessOutcomeV1::Committed { receipt } => IntentOutcome::Committed {
+            commit: Box::new(commit),
+            receipt,
+        },
+        FormalBusinessOutcomeV1::Rejected { .. } => IntentOutcome::Rejected {
+            reason: WorldServiceErrorKind::Conflict,
+        },
     }
 }
 
@@ -442,10 +458,7 @@ pub fn decode_canonical_result_leaf<H: ClientWorldProfile>(
     let result: CanonicalIntentResultV1<H> =
         serde_cbor::from_slice(&bytes).map_err(|e| e.to_string())?;
     let key = authority::request_digest("request-key", &result.request.correlation.key)?;
-    H::validate_canonical_result(
-        &key,
-        &serde_json::to_value(&result).map_err(|e| e.to_string())?,
-    )?;
+    H::validate_retained_result(&key, &result)?;
     let outcome_matches = match (&result.rejected, &leaf.outcome) {
         (Some(_), _) if !result.receipt.is_null() => {
             return Err("formal retained rejection has a success receipt".into());
@@ -497,6 +510,78 @@ mod audience_tests {
                 receipt: serde_json::json!({"opaque_receipt":"private"}),
             },
             canonical_result_cbor_hex: None,
+        }
+    }
+
+    #[test]
+    fn lookup_reply_moves_receipt_and_commit_and_preserves_conflict_mapping() {
+        let commit = CommitRef {
+            world: WorldIdentity {
+                world_id: "world".into(),
+                genesis_digest: "genesis".into(),
+            },
+            position: 7,
+            execution_block_hash: format!("blake3:{}", "2".repeat(64)),
+            state_root_ref: format!("blake3:{}", "3".repeat(64)),
+            binding: ExecutionBinding {
+                provider_world_id: "world".into(),
+                branch_id: "main".into(),
+                finality_ref: "fixture".into(),
+                reorg_generation: 0,
+                governing_manifest_ref: "manifest".into(),
+                authority_generation: 1,
+                permission_generation: 1,
+            },
+        };
+        assert!(matches!(
+            lookup_reply(
+                commit.clone(),
+                FormalBusinessOutcomeV1::Rejected {
+                    reason: "denied".into()
+                }
+            ),
+            IntentOutcome::Rejected {
+                reason: WorldServiceErrorKind::Conflict
+            }
+        ));
+        let hash = commit.execution_block_hash.as_ptr();
+        let receipt = serde_json::json!({"detail":"retained receipt"});
+        let detail = receipt["detail"].as_str().unwrap().as_ptr();
+        let IntentOutcome::Committed { commit, receipt } =
+            lookup_reply(commit, FormalBusinessOutcomeV1::Committed { receipt })
+        else {
+            panic!("expected committed lookup");
+        };
+        assert_eq!(commit.execution_block_hash.as_ptr(), hash);
+        assert_eq!(receipt["detail"].as_str().unwrap().as_ptr(), detail);
+    }
+
+    #[test]
+    fn retained_scheduler_cbor_validation_matches_legacy_json() {
+        type Profile = crate::legacy_profile::LegacyClientProfile;
+        type ResultRecord = CanonicalIntentResultV1<Profile>;
+        let corpus: Value = serde_json::from_str(include_str!(
+            "../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
+        ))
+        .unwrap();
+        let records = corpus["records"].as_array().unwrap();
+        assert_eq!(records.len(), 19);
+        for record in records {
+            let key = record["key"].as_str().unwrap();
+            let original: ResultRecord =
+                serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
+            let mut decoded: ResultRecord =
+                serde_cbor::from_slice(&serde_cbor::to_vec(&original).unwrap()).unwrap();
+            let check = |key: &str, result: &ResultRecord| {
+                let json = serde_json::to_value(result).unwrap();
+                let typed = Profile::validate_retained_result(key, result);
+                assert_eq!(typed, Profile::validate_canonical_result(key, &json));
+                typed
+            };
+            check(key, &decoded).unwrap();
+            check("wrong-key", &decoded).unwrap_err();
+            decoded.committed_height = 0;
+            check(key, &decoded).unwrap_err();
         }
     }
 

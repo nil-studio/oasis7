@@ -14,8 +14,6 @@ config_json="$tmp_dir/provider-config.json"
   --deployment-mode trusted_local_only \
   --allow-trusted-local-playtest \
   --agent-provider-lane local-mock \
-  --provider-bootstrap-authority "$tmp_dir/provider-authority-one.json" \
-  --provider-bootstrap-authority "$tmp_dir/provider authority-two.json" \
   --print-agent-provider-config \
   >"$config_json"
 
@@ -34,9 +32,8 @@ assert payload["agent_provider_contract"] == "worldsim_provider_v1"
 assert payload["agent_provider_transport"] == "loopback_http"
 assert payload["agent_provider_url"] == "http://127.0.0.1:5841"
 assert payload["agent_provider_profile"] == "oasis7_p0_low_freq_npc"
-assert payload["provider_bootstrap_authority_count"] == "2"
 assert payload["major_world_event_visibility"] == "unknown"
-assert payload["chain_link_policy"] == "shadow"
+assert "chain_link_policy" not in payload
 assert payload["agent_chat_echo"] == "0"
 PY
 
@@ -55,7 +52,6 @@ from pathlib import Path
 
 payload = json.loads(Path(sys.argv[1]).read_text())
 assert payload["major_world_event_visibility"] == "restricted"
-assert payload["provider_bootstrap_authority_count"] == "0"
 PY
 
 invalid_error="$tmp_dir/invalid-visibility.stderr"
@@ -85,6 +81,48 @@ payload = json.loads(Path(sys.argv[1]).read_text())
 assert payload["agent_chat_echo"] == "1"
 PY
 
+if ./scripts/run-launcher-stack.sh \
+  --chain-link-policy shadow --print-agent-provider-config \
+  >"$config_json" 2>"$invalid_error"; then
+  echo "retired link policy unexpectedly accepted" >&2
+  exit 1
+fi
+grep -Fq -- "unknown option: --chain-link-policy" "$invalid_error"
+
+for retired_source in agent_direct_connect provider_loopback_http; do
+  if ./scripts/run-launcher-stack.sh \
+    --agent-decision-source "$retired_source" --print-agent-provider-config \
+    >"$config_json" 2>"$invalid_error"; then
+    echo "retired agent decision source unexpectedly accepted: $retired_source" >&2
+    exit 1
+  fi
+  grep -Fq -- "--agent-decision-source must be builtin_llm or provider_backed" "$invalid_error"
+  if OASIS7_AGENT_DECISION_SOURCE="$retired_source" ./scripts/run-launcher-stack.sh \
+    --print-agent-provider-config >"$config_json" 2>"$invalid_error"; then
+    echo "retired agent decision source from the environment unexpectedly accepted: $retired_source" >&2
+    exit 1
+  fi
+  grep -Fq -- "--agent-decision-source must be builtin_llm or provider_backed" "$invalid_error"
+  for provider_config in OASIS7_AGENT_PROVIDER_BACKEND OASIS7_AGENT_PROVIDER_CONTRACT OASIS7_AGENT_PROVIDER_TRANSPORT; do
+    for decision_source in builtin_llm provider_backed; do
+      if env "$provider_config=$retired_source" ./scripts/run-launcher-stack.sh \
+        --agent-decision-source "$decision_source" --print-agent-provider-config \
+        >"$config_json" 2>"$invalid_error"; then
+        echo "retired Provider input accepted: $provider_config=$retired_source with $decision_source" >&2
+        exit 1
+      fi
+      grep -Fq -- "retired Provider selection $retired_source" "$invalid_error"
+    done
+  done
+done
+if ./scripts/run-launcher-stack.sh \
+  --agent-provider-mode provider_backed --print-agent-provider-config \
+  >"$config_json" 2>"$invalid_error"; then
+  echo "retired agent provider mode option unexpectedly accepted" >&2
+  exit 1
+fi
+grep -Fq -- "unknown option: --agent-provider-mode" "$invalid_error"
+
 # The ready-message heredoc runs under set -u.  Keep the copied agent-browser
 # example's command substitution and runtime variables literal until the user
 # pastes the example into their own shell.
@@ -97,3 +135,21 @@ grep -Fq 'agent-browser --session "\$AB_SESSION" --headed open "\$GAME_URL"' \
   "$launcher_example"
 grep -Fq 'agent-browser --session "\$AB_SESSION" wait --load domcontentloaded' \
   "$launcher_example"
+
+# Mirror the no-argument Launcher default without overriding explicit deployments.
+(
+  unset OASIS7_DEPLOYMENT_MODE OASIS7_ALLOW_TRUSTED_LOCAL_PLAYTEST
+  export OASIS7_LOCAL_WORLD_DIR="$tmp_dir/world" OASIS7_LOCAL_NODE_CONFIG="$tmp_dir/node"
+  export OASIS7_LOCAL_NODE_ID=fixture
+  ./scripts/run-launcher-stack.sh --print-agent-provider-config >"$config_json"
+  python3 - "$config_json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as stream:
+    config = json.load(stream)
+assert config['deployment_mode'] == 'trusted_local_only'
+assert config['allow_trusted_local_playtest'] == '1'
+assert config['world_service_mode'] == 'managed'
+PY
+  ./scripts/run-launcher-stack.sh --deployment-mode hosted_public_join --print-agent-provider-config |
+    grep -q '"deployment_mode": "hosted_public_join"'
+)
