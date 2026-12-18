@@ -562,13 +562,7 @@ impl Drop for SessionPoll {
 }
 
 fn same_config(left: &WorldServiceClientConfig, right: &WorldServiceClientConfig) -> bool {
-    left.endpoint == right.endpoint
-        && left.trusted_service_public_key == right.trusted_service_public_key
-        && left.expected_world == right.expected_world
-        && left.scope_id == right.scope_id
-        && left.read_private_key_hex == right.read_private_key_hex
-        && left.timeout == right.timeout
-        && left.max_response_bytes == right.max_response_bytes
+    left == right
 }
 
 impl Token {
@@ -639,10 +633,7 @@ impl SessionPoll {
                 .published_verified_service_view()
                 .map(|view| (view.version().clone(), view.continuation().clone()));
             let source = server
-                .config
-                .world_service
-                .as_ref()
-                .and_then(|config| config.read_authority().ok())
+                .configured_service_reader()
                 .map(|reader| reader.cache_partition_key().to_owned());
             if source.is_some()
                 && source == session.last_world_service_snapshot_source

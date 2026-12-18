@@ -60,10 +60,11 @@ impl ViewerRuntimeLiveServer {
         let Some(config) = self.config.world_service.as_ref() else {
             return false;
         };
-        let Ok(reader) = config.read_authority() else {
+        let Some(reader) = self.configured_service_reader() else {
             return false;
         };
         view.belongs_to(&reader)
+            && config.formal_read_trust.is_some() == view.formal_commit().is_some()
             && view.version().commit.world == config.expected_world
             && self.config.world_id == config.expected_world.world_id
             && view.version().visibility_scope == config.scope_id
