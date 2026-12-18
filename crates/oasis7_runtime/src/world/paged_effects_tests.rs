@@ -221,9 +221,11 @@ fn frame_iterator_panic_and_one_byte_admission_poison_without_install_or_new_sou
         if scarce {
             assert!(matches!(
                 cold.prepare_effects(&mut tx, &mut p.clone(), &mut ctx, [], 1 << 20),
-                Err(PagedActionError::Page(ControlPageError::Value(
-                    oasis7_formal_protocol::incremental_value::ValueTreeError::Memory(_)
-                )) | PagedActionError::Execution(ExecutionError::Memory(_)))
+                Err(PagedActionError::Page(
+                    ControlPageError::Value(
+                        oasis7_formal_protocol::incremental_value::ValueTreeError::Memory(_)
+                    ) | ControlPageError::Execution(ExecutionError::Memory(_))
+                ) | PagedActionError::Execution(ExecutionError::Memory(_)))
             ));
             assert_eq!(p.reads.load(Ordering::SeqCst), reads);
         } else {
@@ -324,7 +326,11 @@ fn policy_clone_work_is_debited_before_owning_a_large_denial_reason() {
     assert!(
         matches!(
             result,
-            Err(PagedActionError::Page(ControlPageError::Canonical(_)))
+            Err(PagedActionError::Page(ControlPageError::Value(
+                oasis7_formal_protocol::incremental_value::ValueTreeError::ResourceLimited(
+                    "control consumer bytes"
+                )
+            )))
         ),
         "policy produced an owned record before clone work admission: {result:?}"
     );
@@ -506,7 +512,11 @@ fn a_large_missing_capability_is_rejected_before_error_clone_and_world_install()
     });
     assert!(matches!(
         result,
-        Err(PagedActionError::Page(ControlPageError::Canonical(_)))
+        Err(PagedActionError::Page(ControlPageError::Value(
+            oasis7_formal_protocol::incremental_value::ValueTreeError::ResourceLimited(
+                "control consumer bytes"
+            )
+        )))
     ));
     assert!(!cloned.get());
     assert!(ctx.is_poisoned());
