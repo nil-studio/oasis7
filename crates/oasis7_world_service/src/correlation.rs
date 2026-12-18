@@ -264,12 +264,17 @@ mod paid_cleanup_producer_tests {
             )
             .unwrap();
         assert_eq!(paid_envelope, legacy_envelope);
-        assert_eq!(
-            paid.as_slice(),
-            oasis7_wasm_abi::encode_canonical_cbor(&legacy_envelope)
-                .unwrap()
-                .as_slice()
-        );
+        let expected_paid =
+            crate::consensus_action_payload::encode_paid_canonical_consensus_payload_v1(
+                &legacy_envelope,
+                &memory,
+                &mut allowance(),
+                &mut || false,
+                maximum,
+            )
+            .unwrap();
+        assert_eq!(paid.as_slice(), expected_paid.as_slice());
+        drop(expected_paid);
         assert_eq!(memory.used(), paid.reserved_bytes());
         assert!(memory.used() >= paid.len());
         drop(paid);
