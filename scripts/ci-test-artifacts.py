@@ -519,10 +519,14 @@ def _resolve_oasis7_ci_bin() -> Path:
     for base in roots:
         manifest = base / 'tools/oasis7-ci/Cargo.toml'
         if manifest.is_file():
-            rc, _, err = _spawn_real_process([cargo_bin, 'build', '--manifest-path', str(manifest), '--locked', '--offline'])
+            target_dir = base / 'tools/oasis7-ci/target'
+            rc, _, err = _spawn_real_process([
+                cargo_bin, 'build', '--manifest-path', str(manifest),
+                '--target-dir', str(target_dir), '--locked', '--offline',
+            ])
             if rc != 0:
                 raise RuntimeError(f'failed to build execute-lane binary: {err.strip()}')
-            built = base / 'tools/oasis7-ci/target/debug/oasis7-ci'
+            built = target_dir / 'debug/oasis7-ci'
             _OASIS7_CI_BIN_CACHE[cache_key] = built
             return built
     raise RuntimeError('unable to resolve native execute-lane binary')
