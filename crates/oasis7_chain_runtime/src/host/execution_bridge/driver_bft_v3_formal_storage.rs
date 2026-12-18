@@ -458,8 +458,8 @@ mod initialization_tests {
         use oasis7_bft_protocol::{
             v2::BftScopeV2,
             v3::{
-                BftBlockHeaderV3, BftHeaderCommitCertificateV3, BftProposalV3, BftVotePhaseV3,
-                BftVoteV3, BftVoteValueV3, actions_cbor_digest_v3,
+                BftBlockHeaderV3, BftHeaderCommitCertificateV3, BftProposalHeaderV3,
+                BftVotePhaseV3, BftVoteV3, BftVoteValueV3, actions_cbor_digest_v3,
             },
         };
         use oasis7_consensus::{
@@ -563,7 +563,7 @@ mod initialization_tests {
         };
         let signing_key = SigningKey::from_bytes(&[7u8; 32]);
         let block_id = header.block_id().unwrap();
-        let proposal = BftProposalV3::sign(
+        let proposal = BftProposalHeaderV3::sign(
             scope.clone(),
             commitment.height,
             0,
