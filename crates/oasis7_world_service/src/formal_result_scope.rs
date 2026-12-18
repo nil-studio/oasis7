@@ -85,6 +85,7 @@ mod tests {
         let checked = correlation::validate_result_record(&key, &stored).unwrap();
         assert_eq!(checked, result);
         assert!(correlation::validate_result_record("wrong-key", &stored).is_err());
+        super::super::tests::check_cached_ledger_candidate(result);
     }
 
     #[test]

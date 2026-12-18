@@ -399,6 +399,41 @@ fn business_result_proof_distinguishes_missing_leaf_from_cas_failure() {
     );
 }
 
+pub(super) fn check_cached_ledger_candidate(result: CanonicalIntentResultV1) {
+    let mut world = World::new();
+    let mut index = MemoryIndex::default();
+    let initial = FormalBusinessResultTreeV1::extend_inner(
+        &world,
+        metadata(1),
+        None,
+        &[],
+        &index,
+        Vec::new(),
+    )
+    .unwrap();
+    index.persist(&initial.delta.node_writes);
+    world.record_world_service_result(result.clone()).unwrap();
+    let extend = |candidate: &CanonicalIntentResultV1| {
+        FormalBusinessResultTreeV1::extend_inner(
+            &world,
+            metadata(2),
+            Some(&initial.tree),
+            std::slice::from_ref(candidate),
+            &index,
+            Vec::new(),
+        )
+    };
+    let root = extend(&result).unwrap().tree.root().unwrap();
+    // Keep the signed request and lookup key unchanged while changing the outcome.
+    let mut changed = result.clone();
+    changed.receipt = serde_json::json!({"agent_registered": false});
+    assert_eq!(
+        extend(&changed).err().as_deref(),
+        Some("formal result candidate differs from the World ledger")
+    );
+    assert_eq!(extend(&result).unwrap().tree.root().unwrap(), root);
+}
+
 #[test]
 fn bft_successor_result_tree_requires_exact_parent_and_actual_world_boundary() {
     let (world, _trust, anchor, _proof) =
