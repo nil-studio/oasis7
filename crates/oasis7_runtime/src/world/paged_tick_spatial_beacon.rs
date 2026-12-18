@@ -445,44 +445,42 @@ where
 
     fn apply_recorded_direct_material_transfer(
         &mut self,
-        event: &DomainEvent,
-        maximum: usize,
+        ev: &DomainEvent,
+        max: usize,
     ) -> Result<()> {
-        use oasis7_world_state::state::industry_transition::material_replay::DirectTransferReplay;
-        let now = self.clock.time();
-        let stock = self
-            .commands
-            .stage
-            .as_ref()
-            .map(|stage| stage.indexed_state_root_fields(self.control))
+        use super::material_transit::{TransferView, prepare_direct};
+        use oasis7_world_state::state::industry_transition::material_replay::DirectTransferReplay as Dir;
+        let (now, st) = (self.clock.time(), self.commands.stage.as_ref());
+        let stock = st
+            .map(|s| s.indexed_state_root_fields(self.control))
             .transpose()?
-            .map(|fields| fields.agent_resources);
-        let writes = self.control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| {
-                ctx.contribute(|ctx| {
-                    self.transit.qualify(ctx)?;
-                    let direct = DirectTransferReplay::from_event(event).ok_or_else(invalid)?;
-                    super::material_transit::prepare_direct(
-                        direct,
-                        now,
-                        maximum,
-                        super::material_transit::TransferView {
-                            logistics: &self.transit,
-                            materials: &self.materials,
-                            factories: &self.factories,
-                            actors: &self.agents,
-                            stock,
-                            ctx,
-                        },
-                    )
-                })
-            })
+            .map(|f| f.agent_resources);
+        let (logistics, materials, factories, actors, ctrl) = (
+            &self.transit,
+            &self.materials,
+            &self.factories,
+            &self.agents,
+            self.control,
+        );
+        let writes = paid_io!(ctrl, |ctx| {
+            logistics.qualify(ctx)?;
+            prepare_direct(
+                Dir::from_event(ev).ok_or_else(invalid)?,
+                now,
+                max,
+                TransferView {
+                    logistics,
+                    materials,
+                    factories,
+                    actors,
+                    stock,
+                    ctx,
+                },
+            )
         })?;
         writes.apply(&mut self.materials, &mut self.agents, &mut self.transit);
         let agents = &mut self.agents;
-        self.control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| agents.route_mailbox_data(event, maximum, ctx))
-        })
+        paid_io!(ctrl, |ctx| agents.route_mailbox_data(ev, max, ctx))
     }
 
     fn apply_and_append_domain(

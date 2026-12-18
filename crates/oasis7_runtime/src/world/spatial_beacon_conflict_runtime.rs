@@ -109,18 +109,15 @@ impl World {
 
     fn reject_beacon_hot(
         &mut self,
-        aid: u64,
+        action_id: u64,
         reason: RejectReason,
         cause: Option<CausedBy>,
     ) -> Result<bool, WorldError> {
         self.append_event(
-            WorldEventBody::Domain(DomainEvent::ActionRejected {
-                action_id: aid,
-                reason,
-            }),
+            WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason }),
             cause,
-        )?;
-        Ok(true)
+        )
+        .map(|_| true)
     }
 
     pub(crate) fn apply_site_beacon_body_action(
@@ -161,12 +158,12 @@ impl World {
                 for ev in evs {
                     self.append_event(WorldEventBody::Domain(ev), cause.clone())?;
                 }
-                let upd = ModuleStateUpdate {
-                    module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
-                    trace_id: format!("action-{aid}-site-escrow-beacon"),
+                self.append_reg(
+                    M4_SPATIAL_BEACON_STATE_KEY,
+                    format!("action-{aid}-site-escrow-beacon"),
                     state,
-                };
-                self.append_event(WorldEventBody::ModuleStateUpdated(upd), cause)?;
+                    cause,
+                )?;
                 Ok(true)
             }
             Err(e) => self.reject_beacon_hot(aid, world_error_to_reject_reason(e), cause),
