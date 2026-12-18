@@ -88,9 +88,7 @@ impl ViewerRuntimeLiveServer {
                 let view = view.clone();
                 let prepared = PreparedChainLinkedRuntimeUpdate {
                     committed_height: view.version().commit.position,
-                    world: oasis7_runtime_host::world::new_with_state(
-                        view.projection().state.clone(),
-                    ),
+                    world: materialize(&view).into(),
                     verified_view: view,
                     // No new cursor, event or intent disposition is observed.
                     service_events: Vec::new(),

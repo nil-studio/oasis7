@@ -180,15 +180,46 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
     };
     let first =
         prepare_world_service_update(config.clone(), None, vec![], Default::default()).unwrap();
-    let first_view = first.verified_view;
+    assert!(first.world.is_some());
+    let first_view = first.verified_view.clone();
     assert!(first_view.formal_commit().is_some());
     assert_eq!(
         first_view.projection().state.time,
         world.snapshot().state.time
     );
+    let mut viewer =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .unwrap();
+    viewer.config.world_id = config.expected_world.world_id.clone();
+    viewer.config.world_service = Some(config.clone());
+    let mut session = RuntimeLiveSession::new();
+    assert!(
+        viewer
+            .apply_chain_linked_runtime_update(first, &mut session)
+            .unwrap()
+            .advanced
+    );
     let second =
-        prepare_world_service_update(config, Some(first_view), vec![], Default::default()).unwrap();
+        prepare_world_service_update(config.clone(), Some(first_view), vec![], Default::default())
+            .unwrap();
     assert!(second.verified_view.formal_commit().is_some());
     assert!(second.service_events.is_empty());
+    assert!(second.world.is_none());
+    assert!(viewer.can_reuse_service_refresh(&second).unwrap());
+    // Transport, world, key and scope remain the same without the proof pin.
+    viewer
+        .config
+        .world_service
+        .as_mut()
+        .unwrap()
+        .formal_read_trust = None;
+    assert!(!viewer.can_reuse_service_refresh(&second).unwrap());
+    viewer.config.world_service = Some(config);
+    let batch = viewer.next_authoritative_batch_id;
+    let dispatch = viewer
+        .apply_chain_linked_runtime_update(second, &mut session)
+        .unwrap();
+    assert!(!dispatch.advanced && dispatch.responses.is_empty());
+    assert_eq!(viewer.next_authoritative_batch_id, batch);
     server.join().unwrap();
 }

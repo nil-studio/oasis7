@@ -4,18 +4,57 @@ use super::authoritative::compute_runtime_snapshot_hash;
 pub(super) use super::world_service_link::PreparedWorldServiceSubmission;
 use super::*;
 use crate::runtime::WorldEvent as RuntimeWorldEvent;
-use crate::world_service::verified_view::VerifiedWorldView;
+use crate::world_service::verified_view::{ReadEvidencePolicy, VerifiedWorldView};
 use oasis7_agent_api::world_resource::{ChainResourceDelta, ChainResourceManifest};
 use oasis7_client_api::world_service::{EventCursor, ProjectionVersion};
 use oasis7_game_client::remote_world_service::ReadAuthorityId;
 
 pub(super) struct PreparedChainLinkedRuntimeUpdate {
     pub(super) committed_height: u64,
-    pub(super) world: RuntimeWorld,
+    // Only an exact authenticated repeat can defer construction. Recheck
+    // its publication under the server lock before using the installed world.
+    pub(super) world: Option<RuntimeWorld>,
     pub(super) verified_view: VerifiedWorldView,
     pub(super) service_events: Vec<RuntimeWorldEvent>,
     pub(super) intent_results:
         Vec<oasis7_client_api::world_service::IntentResponse<serde_json::Value>>,
+}
+
+fn materialize(view: &VerifiedWorldView) -> RuntimeWorld {
+    oasis7_runtime_host::world::new_with_state(view.projection().state.clone())
+}
+
+impl PreparedChainLinkedRuntimeUpdate {
+    pub(super) fn service_read(
+        reader: Option<ReadAuthorityId>,
+        previous: Option<&VerifiedWorldView>,
+        verified_view: VerifiedWorldView,
+        service_events: Vec<RuntimeWorldEvent>,
+        intent_results: Vec<oasis7_client_api::world_service::IntentResponse<serde_json::Value>>,
+    ) -> Self {
+        let world = if service_events.is_empty()
+            && intent_results.is_empty()
+            && let (Some(old), Some(reader)) = (previous, reader)
+            && old.belongs_to(&reader)
+            && verified_view.belongs_to(&reader)
+            && old.version() == verified_view.version()
+            && old.continuation() == verified_view.continuation()
+            && old.logical_tick() == verified_view.logical_tick()
+            && old.projection().state == verified_view.projection().state
+        {
+            None
+        } else {
+            // Keep initial, changed and reconciliation work on the read worker.
+            Some(materialize(&verified_view))
+        };
+        Self {
+            committed_height: verified_view.version().commit.position,
+            world,
+            verified_view,
+            service_events,
+            intent_results,
+        }
+    }
 }
 
 pub(super) struct ChainLinkedRuntimeDispatch {
@@ -113,6 +152,21 @@ impl PublishedRecoveryProjection {
 }
 
 impl ViewerRuntimeLiveServer {
+    /// The configured transport identity omits the formal trust pin.
+    /// Ask the existing validated client for its complete identity in that lane.
+    fn refresh_reader(&self) -> Option<ReadAuthorityId> {
+        let config = self.config.world_service.as_ref()?;
+        if config.formal_read_trust.is_some() {
+            self.world_service_clients
+                .get(Some(config))
+                .ok()??
+                .read_authority()
+                .ok()
+        } else {
+            config.read_authority().ok()
+        }
+    }
+
     /// Install the cursor identity only when publishing the corresponding
     /// Runtime projection. Provider readbacks update the working cache alone.
     pub(super) fn install_published_recovery_view(
@@ -122,10 +176,7 @@ impl ViewerRuntimeLiveServer {
     ) -> Result<String, ViewerRuntimeLiveServerError> {
         let state_root = compute_runtime_snapshot_hash(snapshot)?;
         let reader = self
-            .config
-            .world_service
-            .as_ref()
-            .and_then(|config| config.read_authority().ok())
+            .refresh_reader()
             .filter(|reader| view.belongs_to(reader));
         self.published_recovery_projection = Some(PublishedRecoveryProjection {
             reader,
@@ -166,9 +217,10 @@ impl ViewerRuntimeLiveServer {
     fn verified_rebound_reader(
         &self,
         published: &PublishedRecoveryProjection,
-        prepared: &PreparedChainLinkedRuntimeUpdate,
+        next: &VerifiedWorldView,
+        height: u64,
+        world: &RuntimeWorld,
     ) -> Result<Option<ReadAuthorityId>, ViewerRuntimeLiveServerError> {
-        let next = &prepared.verified_view;
         let previous = published
             .displaced
             .as_ref()
@@ -182,14 +234,14 @@ impl ViewerRuntimeLiveServer {
             || previous.evidence_policy() != next.evidence_policy()
             || previous.execution_evidence_scope().is_some()
             || !published.same_cut(next)
-            || next.version().commit.position != prepared.committed_height
+            || next.version().commit.position != height
             || next.projection().state.time != next.logical_tick()
             || previous.projection().state != next.projection().state
         {
             return Ok(None);
         }
         // Even empty worlds must match the complete local installation.
-        let snapshot = prepared.world.snapshot();
+        let snapshot = world.snapshot();
         if !published.local.matches_runtime(&snapshot)
             || compute_runtime_snapshot_hash(&snapshot)? != published.installed_snapshot_hash
             || compute_runtime_snapshot_hash(&self.world.snapshot())?
@@ -202,6 +254,54 @@ impl ViewerRuntimeLiveServer {
             .world_service
             .as_ref()
             .and_then(|config| config.read_authority().ok()))
+    }
+
+    /// Recheck against the actual installed batch, since a worker's baseline
+    /// may have been displaced while the service read was in flight.
+    pub(super) fn can_reuse_service_refresh(
+        &self,
+        prepared: &PreparedChainLinkedRuntimeUpdate,
+    ) -> Result<bool, ViewerRuntimeLiveServerError> {
+        if prepared.world.is_some()
+            || self.hosted_local_mock_test_lane_active
+            || !self.pending_world_service_gameplay.is_empty()
+            || !prepared.intent_results.is_empty()
+            || !prepared.service_events.is_empty()
+        {
+            return Ok(false);
+        }
+        let (Some(config), Some(current), Some(published)) = (
+            &self.config.world_service,
+            &self.verified_world_view,
+            &self.published_recovery_projection,
+        ) else {
+            return Ok(false);
+        };
+        let next = &prepared.verified_view;
+        if !published.working_is_batch_view
+            || prepared.committed_height != self.last_chain_committed_height
+            || next.version().commit.position != prepared.committed_height
+            || !published.matches(current)
+            || !published.matches(next)
+            || !self
+                .refresh_reader()
+                .is_some_and(|reader| next.belongs_to(&reader))
+            || config.expected_world != next.version().commit.world
+            || config.expected_world.world_id != self.config.world_id
+            || config.scope_id != next.version().visibility_scope
+            || current.evidence_policy() != ReadEvidencePolicy::Ordinary
+            || next.evidence_policy() != ReadEvidencePolicy::Ordinary
+            || current.execution_evidence_scope().is_some()
+            || next.execution_evidence_scope().is_some()
+            || config.formal_read_trust.is_some() != next.formal_commit().is_some()
+            || (next.formal_commit().is_some() && !next.certifies_successor_of(current))
+            || next.projection().state.time != next.logical_tick()
+            || next.projection().state != current.projection().state
+        {
+            return Ok(false);
+        }
+        Ok(compute_runtime_snapshot_hash(&self.world.snapshot())?
+            == published.installed_snapshot_hash)
     }
 
     pub(super) fn apply_chain_linked_runtime_update(
@@ -226,7 +326,19 @@ impl ViewerRuntimeLiveServer {
                 });
             }
         }
-        if self.hosted_local_mock_test_lane_active && prepared.world.state().agents.is_empty() {
+        if self.can_reuse_service_refresh(&prepared)? {
+            self.llm_sidecar
+                .clear_stale_local_test_bindings_for_world(&self.world);
+            self.verified_world_view = Some(prepared.verified_view);
+            return Ok(ChainLinkedRuntimeDispatch {
+                advanced: false,
+                responses: Vec::new(),
+            });
+        }
+        let world = prepared
+            .world
+            .unwrap_or_else(|| materialize(&prepared.verified_view));
+        if self.hosted_local_mock_test_lane_active && world.state().agents.is_empty() {
             return Err(ViewerRuntimeLiveServerError::Init(
                 "Hosted local-mock authoritative chain world requires a Runtime-seeded Agent"
                     .to_string(),
@@ -236,8 +348,12 @@ impl ViewerRuntimeLiveServer {
             && let Some(published) = self.published_recovery_projection.as_ref()
             && !published.same_reader(&prepared.verified_view)
         {
-            if let Some(reader) = self.verified_rebound_reader(published, &prepared)?
-                && let Some(published) = self.published_recovery_projection.as_mut()
+            if let Some(reader) = self.verified_rebound_reader(
+                published,
+                &prepared.verified_view,
+                prepared.committed_height,
+                &world,
+            )? && let Some(published) = self.published_recovery_projection.as_mut()
             {
                 published.reader = Some(reader);
                 published.displaced = None;
@@ -284,11 +400,11 @@ impl ViewerRuntimeLiveServer {
         }
 
         let unchanged = prepared.committed_height == self.last_chain_committed_height
-            && (!chain_linked_runtime_has_playable_state(&prepared.world)
-                || compute_runtime_snapshot_hash(&prepared.world.snapshot())?
+            && (!chain_linked_runtime_has_playable_state(&world)
+                || compute_runtime_snapshot_hash(&world.snapshot())?
                     == compute_runtime_snapshot_hash(&self.world.snapshot())?);
         self.llm_sidecar
-            .clear_stale_local_test_bindings_for_world(&prepared.world);
+            .clear_stale_local_test_bindings_for_world(&world);
 
         if unchanged {
             // A provider readback may have displaced the published source in
@@ -307,9 +423,7 @@ impl ViewerRuntimeLiveServer {
             });
         }
 
-        if prepared.committed_height == 0
-            && !chain_linked_runtime_has_playable_state(&prepared.world)
-        {
+        if prepared.committed_height == 0 && !chain_linked_runtime_has_playable_state(&world) {
             return Ok(ChainLinkedRuntimeDispatch {
                 advanced: false,
                 responses: Vec::new(),
@@ -318,11 +432,11 @@ impl ViewerRuntimeLiveServer {
 
         // Capture the recovery fields from the exact snapshot hashed for
         // this batch. A later provider read may replace the working view.
-        let installed = prepared.world.snapshot();
+        let installed = world.snapshot();
         let state_root =
             self.install_published_recovery_view(prepared.verified_view, &installed)?;
         let runtime_events = prepared.service_events;
-        self.world = prepared.world;
+        self.world = world;
         self.last_chain_committed_height = prepared.committed_height;
         drop(installed);
         // Observing a committed world is not a player-attributable action.
