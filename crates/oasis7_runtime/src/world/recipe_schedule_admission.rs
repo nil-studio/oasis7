@@ -793,15 +793,7 @@ pub(super) fn schedule_hot(
     let effective_produce = if world.state.has_spatial_beacon_registry()
         && plan.produce.iter().any(|s| {
             s.amount > 0
-                && ([
-                    "iron_ore",
-                    "copper_ore",
-                    "silicate_ore",
-                    "carbon_fuel",
-                    "water_ice_fuel",
-                    "resin_precursor",
-                ]
-                .contains(&s.kind.as_str())
+                && (crate::WorldState::is_site_mining_ore_kind(&s.kind)
                     || recipe_id.contains("miner.extract_"))
         }) {
         world.evaluate_site_mining_recipe_output(factory.site_id, recipe_id, &plan.produce)

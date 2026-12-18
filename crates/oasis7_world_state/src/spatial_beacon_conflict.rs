@@ -688,6 +688,17 @@ impl WorldState {
             .saturating_add(sur as i128))
         .clamp(0, 10_000) as i64
     }
+    pub fn is_site_mining_ore_kind(k: &str) -> bool {
+        matches!(
+            k,
+            "iron_ore"
+                | "copper_ore"
+                | "silicate_ore"
+                | "carbon_fuel"
+                | "water_ice_fuel"
+                | "resin_precursor"
+        )
+    }
     pub fn scale_site_mining_output_amount(
         &self,
         site_id: &str,
@@ -695,15 +706,7 @@ impl WorldState {
         kind: &str,
         nominal: i64,
     ) -> i64 {
-        let ore = [
-            "iron_ore",
-            "copper_ore",
-            "silicate_ore",
-            "carbon_fuel",
-            "water_ice_fuel",
-            "resin_precursor",
-        ]
-        .contains(&kind);
+        let ore = Self::is_site_mining_ore_kind(kind);
         if nominal <= 0
             || !self.has_spatial_beacon_registry()
             || (!ore && !recipe_id.contains("miner.extract_"))
@@ -717,8 +720,10 @@ impl WorldState {
         else {
             return nominal;
         };
-        let y = ore_yield_bps_for_fragment_material(b.material, if ore { kind } else { recipe_id });
-        ((nominal as i128).saturating_mul(y as i128) / 10_000) as i64
+        ((nominal as i128)
+            * (ore_yield_bps_for_fragment_material(b.material, if ore { kind } else { recipe_id })
+                as i128)
+            / 10_000) as i64
     }
     pub fn plan_site_power_plant_settlement_with_spatial_crises(
         &self,
