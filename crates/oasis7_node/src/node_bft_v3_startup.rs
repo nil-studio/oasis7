@@ -797,8 +797,8 @@ mod recovery_original_tests {
         use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 
         let h = |n: u8| format!("{n:02x}").repeat(32);
-        let action =
-            crate::NodeConsensusAction::from_payload(1, "alice", vec![1, 2, 3, 4]).unwrap();
+        let payload = serde_cbor::to_vec(&serde_json::json!({ "kind": "ping" })).unwrap();
+        let action = crate::NodeConsensusAction::from_payload(1, "alice", payload).unwrap();
         let actions_cbor = serde_cbor::to_vec(&[&action]).unwrap();
         let commitment = FormalBftExecutionCommitmentV1 {
             domain: "oasis7.formal.bft.execution.v1".into(),
