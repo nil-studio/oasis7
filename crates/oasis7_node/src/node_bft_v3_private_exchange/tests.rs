@@ -105,3 +105,129 @@ fn private_manifest_reply_is_not_package_data_or_unbounded_frame() {
     reply.chunk_hex = Some("00".repeat(65536));
     assert!(wire::encode_frame(&reply).is_err());
 }
+
+#[test]
+fn private_package_paid_validation_retains_actions_after_raw_wire_drop_and_recovers_on_failure() {
+    use super::package::{PaidPackageError, validate_paid};
+    use oasis7_consensus::private_actions_budget_v3::DecodeError;
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+
+    let action = crate::NodeConsensusAction::from_payload(1, "alice", vec![1, 2, 3, 4]).unwrap();
+    let actions_cbor = serde_cbor::to_vec(&[&action]).unwrap();
+    let mut p = package();
+    p.candidate.public_value.execution_commitment.action_root =
+        crate::compute_consensus_action_root(std::slice::from_ref(&action)).unwrap();
+    p.candidate.public_value.header.execution_commitment_hash = p
+        .candidate
+        .public_value
+        .execution_commitment
+        .digest()
+        .unwrap();
+    p.candidate.public_value.header.actions_cbor_digest =
+        actions_cbor_digest_v3(&actions_cbor).unwrap();
+    p.candidate.actions_cbor = actions_cbor.clone();
+
+    let action_fee = std::mem::size_of::<crate::NodeConsensusAction>()
+        + action.submitter_player_id.len()
+        + action.payload_cbor.len()
+        + action.payload_hash.len();
+    let work_limit = 4 * actions_cbor.len();
+
+    // Foreign budget rejected without touching target pool.
+    let foreign = MemoryBudget::new(64 * 1024, 0).unwrap();
+    let pool = MemoryBudget::new(actions_cbor.capacity() + action_fee, 0).unwrap();
+    let foreign_raw = foreign
+        .reserve(actions_cbor.capacity(), MemoryClass::Ordinary)
+        .unwrap()
+        .retain(actions_cbor.clone());
+    assert_eq!(
+        validate_paid(
+            &p.candidate.public_value,
+            &foreign_raw,
+            &p.dependency_nodes,
+            &pool,
+            &mut { work_limit },
+            &mut || false,
+        )
+        .err(),
+        Some(PaidPackageError::Actions(DecodeError::WrongOwner))
+    );
+    assert_eq!(pool.used(), 0);
+    drop(foreign_raw);
+    assert_eq!(foreign.used(), 0);
+
+    // 1-byte pool shortfall rejected cleanly without leaking budget.
+    let tight = MemoryBudget::new(actions_cbor.capacity() + action_fee - 1, 0).unwrap();
+    let tight_raw = tight
+        .reserve(actions_cbor.capacity(), MemoryClass::Ordinary)
+        .unwrap()
+        .retain(actions_cbor.clone());
+    assert_eq!(
+        validate_paid(
+            &p.candidate.public_value,
+            &tight_raw,
+            &p.dependency_nodes,
+            &tight,
+            &mut { work_limit },
+            &mut || false,
+        )
+        .err(),
+        Some(PaidPackageError::Actions(DecodeError::Budget))
+    );
+    assert_eq!(tight.used(), tight_raw.reserved_bytes());
+    drop(tight_raw);
+    assert_eq!(tight.used(), 0);
+
+    // Cancellation refunds decoded actions back to raw wire reservation.
+    let raw = pool
+        .reserve(actions_cbor.capacity(), MemoryClass::Ordinary)
+        .unwrap()
+        .retain(actions_cbor.clone());
+    assert_eq!(
+        validate_paid(
+            &p.candidate.public_value,
+            &raw,
+            &p.dependency_nodes,
+            &pool,
+            &mut { work_limit },
+            &mut || true,
+        )
+        .err(),
+        Some(PaidPackageError::Actions(DecodeError::Cancelled))
+    );
+    assert_eq!(pool.used(), raw.reserved_bytes());
+
+    // Tampered dependency node fails after decode and refunds decoded actions.
+    let bad_deps = vec![(h(99), vec![0xff])];
+    assert!(matches!(
+        validate_paid(
+            &p.candidate.public_value,
+            &raw,
+            &bad_deps,
+            &pool,
+            &mut { work_limit },
+            &mut || false,
+        ),
+        Err(PaidPackageError::Dependency(_))
+    ));
+    assert_eq!(pool.used(), raw.reserved_bytes());
+
+    // Success: dropping raw wire bytes keeps decoded actions covered under MemoryBudget.
+    let paid = validate_paid(
+        &p.candidate.public_value,
+        &raw,
+        &p.dependency_nodes,
+        &pool,
+        &mut { work_limit },
+        &mut || false,
+    )
+    .unwrap();
+    assert!(paid.uses_budget(&pool));
+    assert_eq!(paid.reserved_bytes(), action_fee);
+    assert_eq!(pool.used(), raw.reserved_bytes() + action_fee);
+    drop(raw);
+    assert_eq!(pool.used(), action_fee);
+    assert_eq!(paid.actions(), std::slice::from_ref(&action));
+    drop(paid);
+    assert_eq!(pool.used(), 0);
+}

@@ -97,19 +97,12 @@ fn nodes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<InNode>, D::Error
     }
     d.deserialize_seq(Nodes)
 }
-pub(super) fn validate(p: &NodeBftPrivateCandidatePackageV3) -> Result<(), String> {
-    // Binding owns a clone. Reject malformed public material by reference first.
-    p.candidate.public_value.header.validate()?;
-    p.candidate.public_value.execution_commitment.validate()?;
-    oasis7_consensus::formal_bft_payload_v3::ValidatedBftPrivatePayloadV3::decode(
-        p.candidate.public_value.validate_binding()?,
-        &p.candidate.actions_cbor,
-    )?;
-    if p.dependency_nodes.len() > 4096 || !p.dependency_nodes.windows(2).all(|n| n[0].0 < n[1].0) {
+fn validate_dependency_nodes(nodes: &[(String, Vec<u8>)]) -> Result<(), String> {
+    if nodes.len() > 4096 || !nodes.windows(2).all(|n| n[0].0 < n[1].0) {
         return Err("private dependency count/order".into());
     }
     let mut total = 0usize;
-    for (d, b) in &p.dependency_nodes {
+    for (d, b) in nodes {
         wire::hash(d)?;
         if b.len() > 4 * 1024 * 1024 + 128 || blake3::hash(b).to_hex().as_str() != d {
             return Err("private dependency digest/bytes".into());
@@ -122,6 +115,60 @@ pub(super) fn validate(p: &NodeBftPrivateCandidatePackageV3) -> Result<(), Strin
             .ok_or("private closure byte capacity")?;
     }
     Ok(())
+}
+
+#[allow(dead_code)] // Dark #8337. No production switch until joint admission review.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum PaidPackageError {
+    Binding(String),
+    Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
+    Dependency(String),
+}
+
+/// Dark #8337. Validate a V3 private candidate package under `MemoryBudget`.
+/// Returned `PaidPrivateActions` keeps its own reservation after `raw_actions` drops;
+/// any failure drops decoded actions and refunds their budget before returning.
+#[allow(dead_code)]
+pub(super) fn validate_paid(
+    public_value: &BftHeaderValueV3,
+    raw_actions: &oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
+    dependency_nodes: &[(String, Vec<u8>)],
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    work: &mut usize,
+    cancel: &mut dyn FnMut() -> bool,
+) -> Result<oasis7_consensus::private_actions_budget_v3::PaidPrivateActions, PaidPackageError> {
+    public_value
+        .header
+        .validate()
+        .map_err(PaidPackageError::Binding)?;
+    public_value
+        .execution_commitment
+        .validate()
+        .map_err(PaidPackageError::Binding)?;
+    let bound = public_value
+        .validate_binding()
+        .map_err(PaidPackageError::Binding)?;
+    let paid = oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
+        &bound,
+        raw_actions,
+        memory,
+        work,
+        cancel,
+    )
+    .map_err(PaidPackageError::Actions)?;
+    validate_dependency_nodes(dependency_nodes).map_err(PaidPackageError::Dependency)?;
+    Ok(paid)
+}
+
+pub(super) fn validate(p: &NodeBftPrivateCandidatePackageV3) -> Result<(), String> {
+    // Binding owns a clone. Reject malformed public material by reference first.
+    p.candidate.public_value.header.validate()?;
+    p.candidate.public_value.execution_commitment.validate()?;
+    oasis7_consensus::formal_bft_payload_v3::ValidatedBftPrivatePayloadV3::decode(
+        p.candidate.public_value.validate_binding()?,
+        &p.candidate.actions_cbor,
+    )?;
+    validate_dependency_nodes(&p.dependency_nodes)
 }
 /// Count canonical serialized bytes before any full encoded Vec allocation.
 /// This avoids the geometric `Vec` growth of `serde_cbor::to_vec` coexisting
