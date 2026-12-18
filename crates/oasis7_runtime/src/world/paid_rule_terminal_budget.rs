@@ -24,34 +24,30 @@ struct Active {
 #[must_use]
 pub(in crate::world) struct Ticket<'id>(&'id u8);
 
-pub(in crate::world) struct TerminalBudget<'id, 's, 'a, 'io, C> {
+pub(in crate::world) struct TerminalBudget<'id, 's, 'a, B> {
     owner: &'id u8,
     stop: &'s AtomicBool,
-    scope: &'s mut PaidRuleBudgetScope<'a, 'io, C>,
+    scope: &'s mut PaidRuleBudgetScope<'a, B>,
     active: Option<Active>,
     first: Option<PaidRuleBudgetError>,
 }
 
-impl<'io, C: FnMut() -> bool> PaidRuleBudgetScope<'_, 'io, C> {
+impl<B: PaidControlBacking> PaidRuleBudgetScope<'_, B> {
     // The trusted host must propagate the complete staging result. Drop
     // releases storage on both success and failure and cannot tell us
     // about a failed append, sink or cancellation in the orchestrator.
     pub(in crate::world) fn with_terminal_budget(
         &mut self,
         stop: &AtomicBool,
-        stage: impl FnOnce(&mut TerminalBudget<'_, '_, '_, 'io, C>) -> Result<(), PortError>,
+        stage: impl FnOnce(&mut TerminalBudget<'_, '_, '_, B>) -> Result<(), PortError>,
     ) -> Result<(), PaidRuleBudgetError> {
         self.with_private_segment(stop, 0, |scope| {
             let before = scope.ledger.outstanding();
-            let bytes = size_of::<TerminalBudget<'_, '_, '_, 'io, C>>()
+            let bytes = size_of::<TerminalBudget<'_, '_, '_, B>>()
                 + size_of::<Ticket<'_>>()
                 + size_of::<LogicalUsage>();
             scope.ctx.charge_work(COUNTER_WORK, bytes as u64)?;
-            let _metadata = scope
-                .ctx
-                .memory_budget()
-                .reserve(bytes, MemoryClass::Ordinary)
-                .map_err(ControlPageError::from)?;
+            let _metadata = scope.ctx.reserve_ordinary(bytes)?;
             let owner = 0u8;
             let mut port = TerminalBudget {
                 owner: &owner,
@@ -74,7 +70,7 @@ impl<'io, C: FnMut() -> bool> PaidRuleBudgetScope<'_, 'io, C> {
     }
 }
 
-impl<'io, C: FnMut() -> bool> TerminalBudget<'_, '_, '_, 'io, C> {
+impl<B: PaidControlBacking> TerminalBudget<'_, '_, '_, B> {
     fn check(&self) -> Result<(), PaidRuleBudgetError> {
         if self.first.is_some() {
             return Err(PortError::Refused.into());
@@ -83,6 +79,14 @@ impl<'io, C: FnMut() -> bool> TerminalBudget<'_, '_, '_, 'io, C> {
             return Err(PortError::Cancelled.into());
         }
         Ok(())
+    }
+
+    pub(in crate::world) fn stop_flag(&self) -> &AtomicBool {
+        self.stop
+    }
+
+    pub(in crate::world) fn take_latched_error(&mut self) -> Option<PaidRuleBudgetError> {
+        self.first.take()
     }
 
     fn latch(&mut self, error: PaidRuleBudgetError) -> PortError {
@@ -98,7 +102,7 @@ impl<'io, C: FnMut() -> bool> TerminalBudget<'_, '_, '_, 'io, C> {
     // cannot be used as an invocation or as evidence of actual fuel.
     pub(in crate::world) fn with_call(
         &mut self,
-        invoke: impl FnOnce(&mut PaidRuleBudgetScope<'_, 'io, C>) -> Result<(), PaidRuleBudgetError>,
+        invoke: impl FnOnce(&mut PaidRuleBudgetScope<'_, B>) -> Result<(), PaidRuleBudgetError>,
     ) -> Result<(), PortError> {
         let result = (|| {
             self.check()?;
@@ -134,12 +138,7 @@ impl<'io, C: FnMut() -> bool> TerminalBudget<'_, '_, '_, 'io, C> {
         self.scope.ledger.reserve(upper)?;
         self.scope.ctx.charge_work(1, bytes)?;
         self.check()?;
-        let charge = self
-            .scope
-            .ctx
-            .memory_budget()
-            .reserve(capacity, MemoryClass::Ordinary)
-            .map_err(ControlPageError::from)?;
+        let charge = self.scope.ctx.reserve_ordinary(capacity)?;
         self.active = Some(Active {
             live,
             _charge: charge,
@@ -148,7 +147,7 @@ impl<'io, C: FnMut() -> bool> TerminalBudget<'_, '_, '_, 'io, C> {
     }
 }
 
-impl<'id, C: FnMut() -> bool> LogicalBudgetPort for TerminalBudget<'id, '_, '_, '_, C> {
+impl<'id, B: PaidControlBacking> LogicalBudgetPort for TerminalBudget<'id, '_, '_, B> {
     type Reservation = Ticket<'id>;
 
     fn reserve(&mut self, upper: LogicalUsage) -> Result<Ticket<'id>, PortError> {
