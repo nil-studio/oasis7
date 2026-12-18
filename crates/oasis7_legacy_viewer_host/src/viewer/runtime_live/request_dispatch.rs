@@ -461,22 +461,24 @@ impl ViewerRuntimeLiveServer {
                 self.apply_control_mode(mode, request_id, session, writer)?;
             }
             ViewerRequest::PromptControl { command } => {
+                use crate::viewer::PromptControlCommand;
+                let negotiated =
+                    viewer_protocol_supports_prompt_control_result(&session.negotiated_protocol);
                 let request_auth_nonce = match command.as_ref() {
-                    crate::viewer::PromptControlCommand::Apply { request } => {
+                    PromptControlCommand::Preview { .. } if !negotiated => None,
+                    PromptControlCommand::Preview { request }
+                    | PromptControlCommand::Apply { request } => {
                         request.auth.as_ref().map(|auth| auth.nonce)
                     }
-                    crate::viewer::PromptControlCommand::Rollback { request } => {
+                    PromptControlCommand::Rollback { request } => {
                         request.auth.as_ref().map(|auth| auth.nonce)
                     }
-                    _ => None,
                 };
-                let feedback_request =
-                    viewer_protocol_supports_prompt_control_result(&session.negotiated_protocol)
-                        && matches!(
-                            command.as_ref(),
-                            crate::viewer::PromptControlCommand::Apply { .. }
-                                | crate::viewer::PromptControlCommand::Rollback { .. }
-                        );
+                let feedback_request = negotiated
+                    && matches!(
+                        command.as_ref(),
+                        PromptControlCommand::Apply { .. } | PromptControlCommand::Rollback { .. }
+                    );
                 if feedback_request {
                     let origin =
                         self.gameplay_request_feedback_origin(&ViewerRequest::PromptControl {
