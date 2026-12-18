@@ -289,183 +289,133 @@ fn emergency_power_is_bound_to_the_completion_world_even_after_restore() {
 #[test]
 fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war() {
     use oasis7_agent_api::conflict_logistics::ConflictSettlementProfileV1;
-    use oasis7_agent_api::spatial_beacon::{
-        CrisisInstanceV2, CrisisRuleModifier, EscrowBeaconSide, EscrowSettlementCurrency,
-        FragmentMaterialKind, SiteBeaconCommandV1, SiteFragmentEnvironmentBindingV1,
-        SpatialCrisisAnchor, encode_site_beacon_body_action,
-    };
+    use oasis7_agent_api::spatial_beacon::*;
     use oasis7_agent_api::world_action::{
         AgentLocationAuthorityV1, FactorySiteAuthorityV1, GeoPos, LocationAnchorV1,
     };
     use oasis7_agent_api::world_geometry::ChunkCoord;
 
-    let mut world = World::new();
+    let mut w = World::new();
     for id in ["maker", "taker", "def"] {
-        world.submit_action(Action::RegisterAgent {
+        w.submit_action(Action::RegisterAgent {
             agent_id: id.into(),
             pos: GeoPos::new(0, 0, 0),
         });
     }
-    world.step_with_modules(&mut NoModule).unwrap();
+    w.step_with_modules(&mut NoModule).unwrap();
+    w.set_location_anchor(LocationAnchorV1 {
+        location_id: "loc-depot".into(),
+        active: true,
+        authority_revision: 1,
+        effective_at: 0,
+    })
+    .unwrap();
     for id in ["maker", "taker", "def"] {
-        world
-            .set_agent_resource_balance(id, ResourceKind::Electricity, 200)
+        w.set_agent_resource_balance(id, ResourceKind::Electricity, 200)
             .unwrap();
-        world
-            .set_agent_resource_balance(id, ResourceKind::Data, 100)
+        w.set_agent_resource_balance(id, ResourceKind::Data, 100)
             .unwrap();
-        world
-            .state
-            .apply_domain_event(
-                &DomainEvent::AgentLocationAuthorityUpdated {
-                    authority: AgentLocationAuthorityV1 {
-                        agent_id: id.into(),
-                        location_id: "loc-depot".into(),
-                        active: true,
-                        authority_revision: 1,
-                        effective_at: 0,
-                        source_module_id: None,
-                    },
-                },
-                world.state.time,
-            )
-            .unwrap();
-    }
-    world
-        .state
-        .apply_domain_event(
-            &DomainEvent::LocationAnchorUpdated {
-                anchor: LocationAnchorV1 {
-                    location_id: "loc-depot".into(),
-                    anchor_pos: Some(GeoPos::new(0, 0, 0)),
-                    active: true,
-                    authority_revision: 1,
-                    effective_at: 0,
-                    source_module_id: None,
-                },
-            },
-            world.state.time,
-        )
-        .unwrap();
-    world
-        .state
-        .apply_domain_event(
-            &DomainEvent::FactorySiteAuthorityUpdated {
-                authority: FactorySiteAuthorityV1 {
-                    site_id: "site-depot".into(),
-                    location_id: "loc-depot".into(),
-                    owner_agent_id: "maker".into(),
-                    authorized_agent_ids: vec!["taker".into(), "def".into()],
-                    chunk_ready: true,
-                    active: true,
-                    authority_revision: 1,
-                    registered_at: 0,
-                    source_module_id: None,
-                },
-            },
-            world.state.time,
-        )
-        .unwrap();
-    world
-        .bind_site_fragment_environment(SiteFragmentEnvironmentBindingV1 {
-            site_id: "site-depot".into(),
+        w.set_agent_location_authority(AgentLocationAuthorityV1 {
+            agent_id: id.into(),
             location_id: "loc-depot".into(),
-            chunk_coord: ChunkCoord { x: 0, y: 0, z: 0 },
-            material: FragmentMaterialKind::Metal,
-            fragment_id: None,
-            is_micro_depot: true,
-            manifest_version: 1,
+            active: true,
+            authority_revision: 1,
+            effective_at: 0,
         })
         .unwrap();
+    }
+    w.set_factory_site_authority(FactorySiteAuthorityV1 {
+        site_id: "site-depot".into(),
+        location_id: "loc-depot".into(),
+        owner_agent_id: "maker".into(),
+        authorized_agent_ids: Vec::new(),
+        chunk_ready: true,
+        active: true,
+        authority_revision: 1,
+        registered_at: 0,
+    })
+    .unwrap();
+    w.bind_site_fragment_environment(SiteFragmentEnvironmentBindingV1 {
+        site_id: "site-depot".into(),
+        location_id: "loc-depot".into(),
+        chunk_coord: ChunkCoord { x: 0, y: 0, z: 0 },
+        material: FragmentMaterialKind::Metal,
+        fragment_id: None,
+        is_micro_depot: true,
+        manifest_version: 1,
+    })
+    .unwrap();
     let depot = MaterialLedgerId::site("site-depot");
-    world
-        .set_ledger_material_balance(depot.clone(), "hardware_part", 20)
+    w.set_ledger_material_balance(depot.clone(), "hardware_part", 20)
         .unwrap();
-    let now = world.state.time;
-    world
-        .register_spatial_crisis_v2(
-            CrisisInstanceV2::new_checked(
-                "crisis-paid-tail",
-                "solar_storm",
-                2,
-                SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 }),
-                now,
-                1,
-                now + 1,
-                now + 4,
-                CrisisRuleModifier::default(),
-                now,
-            )
-            .unwrap(),
+    let now = w.state.time;
+    w.register_spatial_crisis_v2(
+        CrisisInstanceV2::new_checked(
+            "crisis-paid-tail",
+            "solar_storm",
+            2,
+            SpatialCrisisAnchor::Chunk(ChunkCoord { x: 0, y: 0, z: 0 }),
+            now,
+            1,
+            now + 1,
+            now + 4,
+            CrisisRuleModifier::default(),
+            now,
         )
-        .unwrap();
-
-    // Step 1: Paid FIFO PostSiteBeacon x2 (one to fulfill, one to expire)
-    world.submit_action(
-        encode_site_beacon_body_action(
+        .unwrap(),
+    )
+    .unwrap();
+    for (req, bid, qty, exp) in [
+        ("req-p1", "b-fill", 4, now + 5),
+        ("req-p2", "b-exp", 3, now + 2),
+    ] {
+        w.submit_action(encode_site_beacon_body_action(
             "maker",
             &SiteBeaconCommandV1::PostSiteBeacon {
-                request_id: "req-post-1".into(),
-                beacon_id: "b-fill".into(),
+                request_id: req.into(),
+                beacon_id: bid.into(),
                 site_id: "site-depot".into(),
                 maker_material_ledger: depot.clone(),
                 side: EscrowBeaconSide::SellMaterial,
                 material_kind: "hardware_part".into(),
-                qty: 4,
+                qty,
                 settlement_currency: EscrowSettlementCurrency::Electricity,
                 unit_price_electricity_or_oc: 5,
-                expires_at_tick: now + 5,
+                expires_at_tick: exp,
             },
-        )
-        .unwrap(),
-    );
-    world.submit_action(
-        encode_site_beacon_body_action(
-            "maker",
-            &SiteBeaconCommandV1::PostSiteBeacon {
-                request_id: "req-post-2".into(),
-                beacon_id: "b-exp".into(),
-                site_id: "site-depot".into(),
-                maker_material_ledger: depot.clone(),
-                side: EscrowBeaconSide::SellMaterial,
-                material_kind: "hardware_part".into(),
-                qty: 3,
-                settlement_currency: EscrowSettlementCurrency::Electricity,
-                unit_price_electricity_or_oc: 5,
-                expires_at_tick: now + 2,
-            },
-        )
-        .unwrap(),
-    );
-    compare(world.clone(), |hot, _| {
+        ));
+    }
+    compare(w.clone(), |hot, _| {
         assert_eq!(hot.ledger_material_balance(&depot, "hardware_part"), 13);
         assert_eq!(
             hot.state.spatial_beacon_registry().unwrap().crises["crisis-paid-tail"].status,
-            oasis7_agent_api::spatial_beacon::SpatialCrisisStatus::Active
+            SpatialCrisisStatus::Active
         );
     });
-    world.step_with_modules(&mut NoModule).unwrap();
-
-    // Step 2: Paid FIFO FulfillSiteBeacon + Paid Tick expire_due_site_beacons at now + 2
-    world.submit_action(
-        encode_site_beacon_body_action(
-            "taker",
+    w.step_with_modules(&mut NoModule).unwrap();
+    for (actor, req, rev, qty) in [("taker", "req-f1", 1, 4), ("def", "req-stale", 1, 4)] {
+        w.submit_action(encode_site_beacon_body_action(
+            actor,
             &SiteBeaconCommandV1::FulfillSiteBeacon {
-                request_id: "req-fill-1".into(),
+                request_id: req.into(),
                 site_id: "site-depot".into(),
                 beacon_id: "b-fill".into(),
-                expected_revision: 1,
-                taker_material_ledger: depot.clone(),
+                taker_material_ledger: MaterialLedgerId::agent(actor),
+                expected_revision: rev,
+                fill_qty: qty,
             },
-        )
-        .unwrap(),
-    );
-    compare(world.clone(), |hot, _| {
+        ));
+    }
+    compare(w.clone(), |hot, _| {
         assert_eq!(
             hot.site_beacon_fulfilled_receipts_for_party("taker").len(),
             1
         );
-        assert_eq!(hot.ledger_material_balance(&depot, "hardware_part"), 20);
+        assert_eq!(hot.ledger_material_balance(&depot, "hardware_part"), 16);
+        assert_eq!(
+            hot.ledger_material_balance(&MaterialLedgerId::agent("taker"), "hardware_part"),
+            4
+        );
         assert!(
             hot.state
                 .spatial_beacon_registry()
@@ -475,59 +425,40 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
                 .is_none_or(Vec::is_empty)
         );
     });
-    world.step_with_modules(&mut NoModule).unwrap();
-
-    // Step 3: Paid Tick governed conflict war settlement (supply-starved aggressor loses despite larger roster)
-    world.submit_action(Action::FormAlliance {
-        proposer_agent_id: "maker".into(),
-        alliance_id: "agg".into(),
-        members: vec!["maker".into(), "taker".into()],
-        charter: "agg".into(),
-    });
-    world.submit_action(Action::FormAlliance {
-        proposer_agent_id: "def".into(),
-        alliance_id: "def-all".into(),
-        members: vec!["def".into()],
-        charter: "def".into(),
-    });
-    world.step_with_modules(&mut NoModule).unwrap();
-    world.submit_action(Action::DeclareWar {
+    w.step_with_modules(&mut NoModule).unwrap();
+    for (p, aid, mem) in [
+        ("maker", "agg", vec!["maker".into(), "taker".into()]),
+        ("def", "def-all", vec!["def".into()]),
+    ] {
+        w.submit_action(Action::FormAlliance {
+            proposer_agent_id: p.into(),
+            alliance_id: aid.into(),
+            members: mem,
+            charter: aid.into(),
+        });
+    }
+    w.step_with_modules(&mut NoModule).unwrap();
+    w.submit_action(Action::DeclareWar {
         initiator_agent_id: "maker".into(),
         war_id: "war-gov-paid".into(),
         aggressor_alliance_id: "agg".into(),
         defender_alliance_id: "def-all".into(),
-        objective: "checkpoint".into(),
+        objective: "cp".into(),
         intensity: 1,
     });
-    world.step_with_modules(&mut NoModule).unwrap();
-    world
-        .set_versioned_conflict_settlement_profile(
-            ConflictSettlementProfileV1::CheckpointLogisticsV1,
-        )
+    w.step_with_modules(&mut NoModule).unwrap();
+    w.set_versioned_conflict_settlement_profile(ConflictSettlementProfileV1::CheckpointLogisticsV1)
         .unwrap();
-    world
-        .open_governed_conflict_for_war(
-            "war-gov-paid",
-            "branch-main",
-            1,
-            &["site-depot".to_string()],
-            10,
-        )
+    w.open_governed_conflict_for_war("war-gov-paid", "branch-main", 1, &["site-depot".into()], 10)
         .unwrap();
-    let due_tick = world.state.wars["war-gov-paid"].declared_at
-        + world.state.wars["war-gov-paid"].max_duration_ticks;
-    world.state.time = due_tick - 1;
-    compare(world, |hot, events| {
+    let due_tick =
+        w.state.wars["war-gov-paid"].declared_at + w.state.wars["war-gov-paid"].max_duration_ticks;
+    w.state.time = due_tick - 1;
+    compare(w, |hot, events| {
         assert!(events.iter().any(|ev| matches!(
             &ev.body,
-            WorldEventBody::Domain(DomainEvent::WarConcluded {
-                war_id,
-                winner_alliance_id,
-                summary,
-                ..
-            }) if war_id == "war-gov-paid"
-                && winner_alliance_id == "def-all"
-                && summary.contains("defender_holds_status_quo")
+            WorldEventBody::Domain(DomainEvent::WarConcluded { war_id, winner_alliance_id, summary, .. })
+                if war_id == "war-gov-paid" && winner_alliance_id == "def-all" && summary.contains("defender_holds_status_quo")
         )));
         assert!(!hot.state.wars["war-gov-paid"].active);
     });
