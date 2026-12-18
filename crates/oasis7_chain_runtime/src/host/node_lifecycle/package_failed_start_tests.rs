@@ -151,6 +151,7 @@ fn package_operation_manager_child_run() {
     let request_path = PathBuf::from(request_path);
     let store_path = PathBuf::from(store_path);
     let operation_id = operation_id.to_string_lossy().into_owned();
+    let _ = io::PACKAGE_TEST_CLOCK.set(Instant::now());
     mark_manager_progress("manager_child_entered");
     let prior_runtime = fs::canonicalize(prior_runtime).expect("canonical prior runtime");
     let loaded = std::env::current_exe()
