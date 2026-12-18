@@ -252,6 +252,7 @@ mod main_token_economy_audit;
 mod major_world_event_projection;
 #[cfg(feature = "test_tier_full")]
 mod market_quote_decision_preview;
+mod mining_power_loop;
 #[cfg(feature = "test_tier_full")]
 mod module_action_loop;
 #[cfg(feature = "test_tier_full")]

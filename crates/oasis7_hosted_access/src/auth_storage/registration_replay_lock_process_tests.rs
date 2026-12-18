@@ -105,16 +105,28 @@ fn transaction_child_drop_cannot_release_the_acquiring_parent() {
     // The spawned process has already forked, dropped the inherited guard in
     // that child and reaped it before acknowledging its own live ownership.
     wait_file(&control.join("acquired"));
-    let still_exclusive = ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err();
-    let transaction_exclusive = ExclusiveDirectoryTransactionLock::try_acquire(&ledger).is_err();
+    let process_err = ExclusiveDirectoryProcessLock::try_acquire(&ledger).err();
+    let transaction_err = ExclusiveDirectoryTransactionLock::try_acquire(&ledger).err();
     fs::write(control.join("finish"), b"go").unwrap();
     assert!(parent.wait().unwrap().success());
     let next = ExclusiveDirectoryTransactionLock::try_acquire(&ledger).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay ledger lock is held by a live process")
+    );
     drop(next);
     assert!(ledger.with_extension("lock.guard").is_file());
     fs::remove_dir_all(root).unwrap();
-    assert!(still_exclusive && transaction_exclusive);
+    assert_eq!(
+        process_err.as_deref(),
+        Some("registration replay ledger lock is held by a live process")
+    );
+    assert_eq!(
+        transaction_err.as_deref(),
+        Some("registration replay ledger lock is held by a live process")
+    );
 }
 
 #[test]
@@ -170,12 +182,22 @@ fn process_exit_releases_kernel_lock_and_recovers_original_target() {
     let a = root.join("a");
     let mut child = spawn_mode(&a, &ledger, true);
     wait_file(&a.join("acquired"));
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay ledger lock is held by a live process")
+    );
     child.kill().unwrap();
     child.wait().unwrap();
     assert!(replay_lock_dir(&ledger).exists());
     let guard = ExclusiveDirectoryProcessLock::try_acquire(&ledger).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay ledger lock is held by a live process")
+    );
     drop(guard);
     assert!(root.join("world.lock.guard").is_file());
     assert!(!replay_lock_dir(&ledger).exists());
@@ -196,11 +218,21 @@ fn unknown_owners_refuse_acquisition_without_mutation() {
         br#"{"pid":4294967295,"token":"unknown"}"#,
     ] {
         fs::write(lock.join("owner.json"), bytes).unwrap();
-        assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+        assert_eq!(
+            ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+                .err()
+                .as_deref(),
+            Some("registration replay ledger lock is held by a live process")
+        );
         assert_eq!(fs::read(lock.join("owner.json")).unwrap(), bytes);
     }
     fs::remove_file(lock.join("owner.json")).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay ledger lock is held by a live process")
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -216,21 +248,47 @@ fn anchor_and_owner_aliases_and_non_private_anchor_are_refused() {
     let target = root.join("target");
     fs::write(&target, b"unchanged").unwrap();
     symlink(&target, &anchor).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    let symlink_anchor_err = ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+        .err()
+        .expect("symlink anchor must fail");
+    assert!(
+        symlink_anchor_err.starts_with("open registration replay kernel lock failed:"),
+        "unexpected symlink anchor error: {symlink_anchor_err}"
+    );
     fs::remove_file(&anchor).unwrap();
     fs::hard_link(&target, &anchor).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay kernel lock identity or private permissions invalid")
+    );
     fs::remove_file(&anchor).unwrap();
     fs::write(&anchor, b"").unwrap();
     fs::set_permissions(&anchor, fs::Permissions::from_mode(0o666)).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay kernel lock identity or private permissions invalid")
+    );
     fs::set_permissions(&anchor, fs::Permissions::from_mode(0o600)).unwrap();
     symlink(&root, replay_lock_dir(&ledger)).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay lock directory is not a real directory")
+    );
     fs::remove_file(replay_lock_dir(&ledger)).unwrap();
     fs::create_dir(replay_lock_dir(&ledger)).unwrap();
     symlink(&target, replay_lock_dir(&ledger).join("owner.json")).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay lock owner is not a regular file")
+    );
     assert_eq!(fs::read(&target).unwrap(), b"unchanged");
     fs::remove_dir_all(root).unwrap();
 }
@@ -242,11 +300,21 @@ fn owner_publication_and_quarantine_failures_never_grant_write_ownership() {
     let ledger = root.join("ledger");
     super::super::registration_replay_kernel_lock::FAIL_NEXT_ANCHOR_SYNC
         .store(true, Ordering::SeqCst);
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("injected kernel lock sync failure")
+    );
     assert!(!replay_lock_dir(&ledger).exists());
     assert!(!ledger.exists());
     FAIL_NEXT_OWNER_WRITE.store(true, Ordering::SeqCst);
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("injected owner persistence failure")
+    );
     assert!(!replay_lock_dir(&ledger).exists());
     assert_eq!(
         fs::read_dir(&root).unwrap().count(),
@@ -264,7 +332,12 @@ fn owner_publication_and_quarantine_failures_never_grant_write_ownership() {
     )
     .unwrap();
     FAIL_NEXT_QUARANTINE_REMOVE.store(true, Ordering::SeqCst);
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("injected quarantine cleanup failure")
+    );
     assert!(!replay_lock_dir(&ledger).exists());
     let quarantine = fs::read_dir(&root)
         .unwrap()
@@ -277,7 +350,12 @@ fn owner_publication_and_quarantine_failures_never_grant_write_ownership() {
         "failed cleanup retains old evidence"
     );
     let guard = ExclusiveDirectoryProcessLock::try_acquire(&ledger).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay ledger lock is held by a live process")
+    );
     drop(guard);
     fs::remove_dir_all(root).unwrap();
 }
@@ -291,8 +369,11 @@ fn ordinary_path_spellings_share_one_write_owner() {
     fs::create_dir(&world).unwrap();
     let guard = ExclusiveDirectoryProcessLock::try_acquire(&world).unwrap();
     for alias in [world.join(""), world.join("."), root.join("other/../world")] {
-        assert!(
-            ExclusiveDirectoryProcessLock::try_acquire(&alias).is_err(),
+        assert_eq!(
+            ExclusiveDirectoryProcessLock::try_acquire(&alias)
+                .err()
+                .as_deref(),
+            Some("registration replay ledger lock is held by a live process"),
             "alias {} must not receive a second guard",
             alias.display()
         );
@@ -312,13 +393,33 @@ fn parent_aliases_share_anchor_and_target_aliases_are_refused() {
     fs::write(&ledger, b"original").unwrap();
     symlink(root.join("data"), root.join("alias")).unwrap();
     let guard = ExclusiveDirectoryProcessLock::try_acquire(&ledger).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&root.join("alias/ledger")).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&root.join("alias/ledger"))
+            .err()
+            .as_deref(),
+        Some("registration replay ledger lock is held by a live process")
+    );
     drop(guard);
     symlink(&ledger, root.join("ledger-symlink")).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&root.join("ledger-symlink")).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&root.join("ledger-symlink"))
+            .err()
+            .as_deref(),
+        Some("registration replay lock target symlink refused")
+    );
     fs::hard_link(&ledger, root.join("ledger-hardlink")).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&root.join("ledger-hardlink")).is_err());
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&root.join("ledger-hardlink"))
+            .err()
+            .as_deref(),
+        Some("registration replay lock target hardlink refused")
+    );
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay lock target hardlink refused")
+    );
     assert_eq!(fs::read(&ledger).unwrap(), b"original");
     fs::remove_dir_all(root).unwrap();
 }
@@ -332,22 +433,67 @@ fn windows_ambiguous_target_spellings_are_refused() {
     let world = root.join("world");
     fs::create_dir(&world).unwrap();
     let guard = ExclusiveDirectoryProcessLock::try_acquire(&world).unwrap();
-    for name in [
-        "world.",
-        "world ",
-        "world:stream",
-        "world./child",
-        "NUL",
-        "NUL.txt",
-        "CON",
-        "conin$",
-        "PRN.log",
-        "AUX",
-        "COM1",
-        "LPT9.txt",
-        "COM¹",
+    for (name, expected) in [
+        (
+            "world.",
+            "registration replay lock ambiguous Windows path refused",
+        ),
+        (
+            "world ",
+            "registration replay lock ambiguous Windows path refused",
+        ),
+        (
+            "world:stream",
+            "registration replay lock ambiguous Windows path refused",
+        ),
+        (
+            "world./child",
+            "registration replay lock ambiguous Windows path refused",
+        ),
+        (
+            "NUL",
+            "registration replay lock Windows device name refused",
+        ),
+        (
+            "NUL.txt",
+            "registration replay lock Windows device name refused",
+        ),
+        (
+            "CON",
+            "registration replay lock Windows device name refused",
+        ),
+        (
+            "conin$",
+            "registration replay lock Windows device name refused",
+        ),
+        (
+            "PRN.log",
+            "registration replay lock Windows device name refused",
+        ),
+        (
+            "AUX",
+            "registration replay lock Windows device name refused",
+        ),
+        (
+            "COM1",
+            "registration replay lock Windows device name refused",
+        ),
+        (
+            "LPT9.txt",
+            "registration replay lock Windows device name refused",
+        ),
+        (
+            "COM¹",
+            "registration replay lock Windows device name refused",
+        ),
     ] {
-        assert!(ExclusiveDirectoryProcessLock::try_acquire(&root.join(name)).is_err());
+        assert_eq!(
+            ExclusiveDirectoryProcessLock::try_acquire(&root.join(name))
+                .err()
+                .as_deref(),
+            Some(expected),
+            "name={name:?}"
+        );
     }
     drop(guard);
     fs::remove_dir_all(root).unwrap();
@@ -362,13 +508,28 @@ fn windows_hardlinked_targets_and_anchors_are_refused() {
     let ledger = root.join("ledger");
     fs::write(&ledger, b"original").unwrap();
     fs::hard_link(&ledger, root.join("alias")).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&root.join("alias")).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay lock requires a single-link non-reparse file")
+    );
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&root.join("alias"))
+            .err()
+            .as_deref(),
+        Some("registration replay lock requires a single-link non-reparse file")
+    );
     fs::remove_file(root.join("alias")).unwrap();
     let guard = ExclusiveDirectoryProcessLock::try_acquire(&ledger).unwrap();
     drop(guard);
     fs::hard_link(root.join("ledger.lock.guard"), root.join("anchor-alias")).unwrap();
-    assert!(ExclusiveDirectoryProcessLock::try_acquire(&ledger).is_err());
+    assert_eq!(
+        ExclusiveDirectoryProcessLock::try_acquire(&ledger)
+            .err()
+            .as_deref(),
+        Some("registration replay lock requires a single-link non-reparse file")
+    );
     assert_eq!(fs::read(&ledger).unwrap(), b"original");
     fs::remove_dir_all(root).unwrap();
 }

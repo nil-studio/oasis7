@@ -1,11 +1,11 @@
 //! Binds display freshness to the verified source actually mapped by Runtime.
 use super::*;
 use crate::viewer::world_view_authority::{SourceAuthority, spatial_state_digest};
-use crate::world_service::verified_view::ReadEvidencePolicy;
+use crate::world_service::verified_view::VerifiedWorldView;
 
 impl ViewerRuntimeLiveServer {
     pub(super) fn world_view_source_authority(&self, audience: &str) -> SourceAuthority {
-        let Some(config) = &self.config.world_service else {
+        if self.config.world_service.is_none() {
             return if self.chain_link_enabled() {
                 SourceAuthority::unknown()
             } else {
@@ -24,28 +24,30 @@ impl ViewerRuntimeLiveServer {
                     })
                     .unwrap_or_else(SourceAuthority::unknown)
             };
-        };
-        let Some(view) = &self.verified_world_view else {
-            return SourceAuthority::unknown();
-        };
-        let Ok(reader) = config.read_authority() else {
-            return SourceAuthority::unknown();
-        };
-        if view.version().commit.world != config.expected_world
-            || self.config.world_id != config.expected_world.world_id
-            || view.version().visibility_scope != config.scope_id
-            || !view.belongs_to(&reader)
-            || view.evidence_policy() != ReadEvidencePolicy::Ordinary
-            || view.execution_evidence_scope().is_some()
-            || view.logical_tick() != self.world.state().time
-        {
-            return SourceAuthority::unknown();
         }
-        let Some(actual_digest) = spatial_state_digest(self.world.state()) else {
-            return SourceAuthority::unknown();
-        };
-        if spatial_state_digest(&view.projection().state).as_ref() != Some(&actual_digest) {
-            return SourceAuthority::unknown();
+        self.published_spatial_source(audience)
+            .map(|(_, authority)| authority)
+            .unwrap_or_else(SourceAuthority::unknown)
+    }
+
+    pub(super) fn published_spatial_source(
+        &self,
+        audience: &str,
+    ) -> Option<(&VerifiedWorldView, SourceAuthority)> {
+        let config = self.config.world_service.as_ref()?;
+        let reader = config.read_authority().ok()?;
+        let view = self
+            .published_verified_service_view()
+            .or_else(|| self.displaced_snapshot_recovery_view())?;
+        let state = &view.projection().state;
+        if state.time != view.logical_tick() || state.time != self.world.state().time {
+            return None;
+        }
+        let digest = spatial_state_digest(state)?;
+        // The mirror still fences an out-of-sync publication. Its state is
+        // never used to construct the spatial reply.
+        if spatial_state_digest(self.world.state()).as_ref() != Some(&digest) {
+            return None;
         }
         let version = view.version();
         let execution = &version.commit.binding;
@@ -66,11 +68,12 @@ impl ViewerRuntimeLiveServer {
             "contract_version":oasis7_client_api::world_service::WORLD_SERVICE_CONTRACT_VERSION,
             "reader_binding":reader.cache_partition_key()
         });
-        SourceAuthority::remote(binding, scope_binding, actual_digest).with_events(
+        let authority = SourceAuthority::remote(binding, scope_binding, digest).with_events(
             &view.projection().events,
             &self.config.world_id,
             self.reorg_epoch,
-        )
+        );
+        Some((view, authority))
     }
 }
 
@@ -79,7 +82,7 @@ pub(super) mod tests {
     use super::*;
     use crate::world_service::{
         client::WorldServiceClientConfig, projection::WorldServiceProjection,
-        verified_view::VerifiedWorldView,
+        verified_view::ReadEvidencePolicy,
     };
     use oasis7_client_api::world_service::*;
 
@@ -816,6 +819,30 @@ pub(super) mod tests {
             server.llm_sidecar.player_auth_last_nonce["unpublished-owner"],
             99
         );
+        let mut spatial_session = RuntimeLiveSession::new();
+        spatial_session.chain_runtime_authoritatively_primed = true;
+        let mut spatial_wire = Vec::new();
+        server
+            .handle_request_with_chain_prime(
+                ViewerRequest::RequestWorldView {
+                    query: serde_json::json!({"request_generation":"signed-cut","page_size":10}),
+                },
+                &mut spatial_session,
+                &mut spatial_wire,
+                None,
+            )
+            .unwrap();
+        let ViewerResponse::WorldView { view } = serde_json::from_slice(&spatial_wire).unwrap()
+        else {
+            panic!("expected a spatial projection");
+        };
+        assert_eq!(
+            view["source_binding"]["version"]["commit"]["position"],
+            "41"
+        );
+        assert_eq!(view["entities"][0]["entity_id"], "a");
+        assert!(spatial_session.last_world_service_snapshot.is_none());
+        assert!(!view.to_string().contains("unpublished-owner"));
         let (version, cursor) = session.last_world_service_snapshot.unwrap();
         assert_eq!(version.commit.position, 41);
         assert_eq!(cursor.sequence, 1);

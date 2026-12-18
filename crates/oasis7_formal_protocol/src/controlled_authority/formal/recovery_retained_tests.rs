@@ -121,7 +121,9 @@ fn consecutive_recovery_retains_original_prepared_record_and_rejects_fake_contex
             &cut,
             &witness
         )
-        .is_err()
+        .unwrap_err()
+        .to_string()
+        .contains("retained recovery original authority must follow verified prior permission")
     );
     let (body, seals) = next_body(&context, &frozen, Some(&record));
     assert!(
@@ -132,7 +134,9 @@ fn consecutive_recovery_retains_original_prepared_record_and_rejects_fake_contex
             [&seals[0], &seals[1]],
             &witness
         )
-        .is_err()
+        .unwrap_err()
+        .to_string()
+        .contains("v1 recovery refuses retained-context extensions")
     );
     let mut changed = body.clone();
     changed
@@ -141,7 +145,10 @@ fn consecutive_recovery_retains_original_prepared_record_and_rejects_fake_contex
         .unwrap()
         .previous_recovery_certificate_digest = h(103);
     assert!(
-        VerifiedRecoveryIntent::verify_retained(changed, &context, [&seals[0], &seals[1]]).is_err()
+        VerifiedRecoveryIntent::verify_retained(changed, &context, [&seals[0], &seals[1]])
+            .unwrap_err()
+            .to_string()
+            .contains("retained recovery exact prior permission commitment/cut")
     );
     let intent3 =
         VerifiedRecoveryIntent::verify_retained(body, &context, [&seals[0], &seals[1]]).unwrap();
@@ -233,5 +240,10 @@ fn consecutive_recovery_replays_frozen_with_new_writer_or_retains_previous_repla
         14,
         15,
     );
-    assert!(verify_formal_qualified(&replaced, &original, Some(&cut), Some(&recovery3)).is_err());
+    assert!(
+        verify_formal_qualified(&replaced, &original, Some(&cut), Some(&recovery3))
+            .unwrap_err()
+            .to_string()
+            .contains("formal completion must preserve exact retained candidate/signature")
+    );
 }

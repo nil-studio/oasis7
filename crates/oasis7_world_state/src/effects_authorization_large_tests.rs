@@ -194,10 +194,9 @@ fn default_8192_links_with_small_delta_match_old_bytes_without_hash_read_registr
             },
         );
     }
-    // Each inserted link writes 3 state keys (node + key/payload ValueRoot anchors)
-    // plus OrderHead and <= 34 AVL spine updates (~611 writes total), staying well
-    // below EXECUTION_MAX_WRITES (1024) while cutting 8192-link setup seals 6x (256 -> 43).
-    const SETUP_BATCH: usize = 192;
+    // The write limit alone does not bound control state node usage. With 192
+    // links per transaction the Full fixture exhausts that budget at offset 384.
+    const SETUP_BATCH: usize = 32;
     let mut roots = RootSetV1::empty("large-authorization-root".into(), [7; 32]).unwrap();
     {
         let setup_links: Vec<_> = links.iter().collect();

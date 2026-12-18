@@ -20,23 +20,20 @@ fn fixture() -> (HostedModelClient, Arc<AtomicBool>) {
     let limits = Limits::default();
     let manager = ConnectionManager::new(
         Arc::new(move |_: &Principal| authority.load(Ordering::SeqCst)),
-        Arc::new(|_: &Principal, _: &BindingTarget| false),
+        Arc::new(|_: &Principal, _: &BindingTarget| true),
         Arc::new(MonotonicClock::default()),
         limits.clone(),
     )
     .unwrap();
     (
         HostedModelClient {
-            management_only: false,
             config: Config {
                 enabled: true,
-                legacy_execution_enabled: true,
                 public_origin: "https://localhost".into(),
                 display_name: "Test executor".into(),
                 location: "Local test".into(),
                 memory_only_controls_confirmed: true,
                 limits,
-                executors: vec![],
                 presets: vec![ProviderPreset {
                     id: "test".into(),
                     provider: ProviderId::DeepSeek,
@@ -48,10 +45,6 @@ fn fixture() -> (HostedModelClient, Arc<AtomicBool>) {
                 }],
             },
             manager,
-            executors: Arc::new(
-                executor::Executors::load(&[], Arc::new(Mutex::new(None))).unwrap(),
-            ),
-            executions: execution::Executions::default(),
         },
         current,
     )
@@ -71,16 +64,16 @@ fn request(
     assert!(reply.cookies.is_empty());
     reply
 }
-fn create(host: &HostedModelClient, p: &Principal) -> Value {
-    let reply = request(
-        host,
-        p,
-        "POST",
-        "/model-connections",
-        json!({"preset_id":"test","raw_key":SECRET,"consent":true}),
-    );
-    assert_eq!(reply.status, 200);
-    reply.body["connection"].clone()
+// Seed existing connection state without reopening the retired HTTP write path.
+fn seed_connection(host: &HostedModelClient, p: &Principal) -> ConnectionSnapshot {
+    host.manager
+        .create(
+            p,
+            host.config.presets[0].clone(),
+            zeroize::Zeroizing::new(SECRET.as_bytes().to_vec()),
+            true,
+        )
+        .unwrap()
 }
 #[test]
 fn disabled_model_receiver_does_not_advertise_a_credential_form() {
@@ -93,38 +86,10 @@ fn disabled_model_receiver_does_not_advertise_a_credential_form() {
     assert!(reply.body.get("trusted_executor").is_none());
 }
 #[test]
-fn revoked_authority_cannot_store_a_key_and_create_rejects_transport_overrides() {
-    let (host, current) = fixture();
-    let p = principal("a", "one");
-    current.store(false, Ordering::SeqCst);
-    assert_eq!(
-        request(
-            &host,
-            &p,
-            "POST",
-            "/model-connections",
-            json!({"preset_id":"test","raw_key":SECRET,"consent":true})
-        )
-        .status,
-        404
-    );
-    current.store(true, Ordering::SeqCst);
-    for field in ["owner", "base_url", "baseURL", "headers"] {
-        let mut body = json!({"preset_id":"test","raw_key":SECRET,"consent":true});
-        body[field] = json!({"injected":SECRET});
-        assert_eq!(
-            request(&host, &p, "POST", "/model-connections", body).status,
-            400
-        );
-    }
-    let list = request(&host, &p, "GET", "/model-connections", Value::Null);
-    assert_eq!(list.body["connections"], json!([]));
-}
-#[test]
 fn connection_ownership_is_opaque_across_account_and_session() {
     let (host, _) = fixture();
     let p = principal("a", "one");
-    let c = create(&host, &p);
+    let c = snapshot(&seed_connection(&host, &p));
     let id = c["id"].as_str().unwrap();
     for other in [principal("b", "two"), principal("a", "two")] {
         // Probe ownership fails before the provider transport can be reached.
@@ -152,7 +117,7 @@ fn executor_unavailable_and_stop_cas_replay_are_distinct_from_forget() {
     let (host, _) = fixture();
     let p = principal("a", "one");
     assert_eq!(host.capabilities()["executor_available"], false);
-    let c = create(&host, &p);
+    let c = snapshot(&seed_connection(&host, &p));
     let path = format!("/model-connections/{}", c["id"].as_str().unwrap());
     let v = c["version"].as_u64().unwrap();
     assert_eq!(
@@ -237,91 +202,11 @@ fn capability_presets_use_the_web_provider_contract_without_acronym_splitting() 
 }
 
 #[test]
-fn operator_device_configuration_is_optional_but_requires_absolute_private_device_reference() {
-    let (mut host, _) = fixture();
-    assert!(host.config.validate().is_ok());
-    host.config.executors.push(config::ExecutorConfig {
-        account_id: "a".into(),
-        device_config_path: "relative-device.json".into(),
-    });
-    assert!(host.config.validate().is_err());
-    host.config.executors[0].device_config_path =
-        std::env::temp_dir().join("missing-byok-sdk-device.json");
-    assert!(host.config.validate().is_ok());
-    // A browser key/account label cannot bootstrap a missing SDK signer/config.
-    assert!(executor::Executors::load(&host.config.executors, Arc::new(Mutex::new(None))).is_err());
-}
-#[test]
-fn activate_accepts_only_target_reference_and_explicit_displayed_limits() {
-    let base = json!({"expected_version":1,"consent":true,"target_ref":{"agent_id":"agent"},"limits":Limits::default()});
-    assert!(serde_json::from_value::<execution::Activate>(base.clone()).is_ok());
-    for field in [
-        "account_id",
-        "owner_binding",
-        "executor_id",
-        "device_config_path",
-        "world_id",
-        "raw_key",
-    ] {
-        let mut body = base.clone();
-        body["target_ref"][field] = json!("injected");
-        assert!(
-            serde_json::from_value::<execution::Activate>(body).is_err(),
-            "{field}"
-        );
-    }
-}
-
-#[test]
-fn explicit_stop_hides_finished_failure_and_late_old_generation() {
-    let (host, _) = fixture();
-    let p = principal("a", "one");
-    let connection = create(&host, &p);
-    let id = connection["id"].as_str().unwrap();
-    let generation = connection["generation"].as_u64().unwrap();
-    let stale = json!({"phase":"finished","reason":"model_failed","model_failure":"output_limit","generation":generation});
-    host.executions.set(id, stale.clone());
-    let path = format!("/model-connections/{id}");
-    let stopped = request(
-        &host,
-        &p,
-        "POST",
-        &format!("{path}/stop"),
-        json!({"expected_version":connection["version"],"operation_id":"stop-after-failure"}),
-    );
-    assert_eq!(stopped.status, 200);
-    assert_eq!(stopped.body["connection"]["execution"]["phase"], "stopped");
-    assert!(stopped.body["connection"]["execution"]["model_failure"].is_null());
-    host.executions.set(id, stale);
-    let read = request(&host, &p, "GET", &path, json!({}));
-    assert_eq!(read.body["connection"]["execution"]["phase"], "stopped");
-    let later = host
-        .manager
-        .stop(
-            &p,
-            id,
-            stopped.body["connection"]["version"].as_u64().unwrap(),
-        )
-        .unwrap();
-    let finished = json!({"phase":"finished","reason":"model_failed","model_failure":"output_limit","generation":later.generation});
-    host.executions.set(id, finished.clone());
-    let replay = request(
-        &host,
-        &p,
-        "POST",
-        &format!("{path}/stop"),
-        json!({"expected_version":connection["version"],"operation_id":"stop-after-failure"}),
-    );
-    assert_eq!(replay.status, 200);
-    assert_eq!(replay.body["connection"]["execution"], finished);
-}
-
-#[test]
 fn management_pages_keep_65_records_and_bind_continuation_to_session_and_cut() {
     let (host, _) = fixture();
     let p = principal("owner", "session");
     for _ in 0..64 {
-        let c = create(&host, &p);
+        let c = snapshot(&seed_connection(&host, &p));
         let reply = request(
             &host,
             &p,
@@ -331,7 +216,7 @@ fn management_pages_keep_65_records_and_bind_continuation_to_session_and_cut() {
         );
         assert_eq!(reply.status, 200);
     }
-    let active = create(&host, &p);
+    let active = snapshot(&seed_connection(&host, &p));
     let first = request(&host, &p, "GET", "/model-connections", Value::Null);
     assert_eq!(first.body["connections"].as_array().unwrap().len(), 64);
     assert_eq!(first.body["page_limit"], 64);
@@ -397,52 +282,21 @@ fn management_pages_keep_65_records_and_bind_continuation_to_session_and_cut() {
 }
 
 #[test]
-fn probe_replay_reports_terminal_failure_without_new_provider_work() {
-    use oasis7_model_provider::connection::ProbeStart;
-    let (host, _) = fixture();
-    let p = principal("owner", "session");
-    let c = create(&host, &p);
-    let id = c["id"].as_str().unwrap();
-    let ProbeStart::Operation(operation) = host.manager.begin_probe(&p, id, 1, "original").unwrap()
-    else {
-        panic!("new operation required")
-    };
-    let permit = operation.reserve_phase(0, 1).unwrap();
-    permit.finish(None, false).unwrap();
-    let before = host.manager.snapshot(&p, id).unwrap();
-    let reply = request(
-        &host,
-        &p,
-        "POST",
-        &format!("/model-connections/{id}/probe"),
-        json!({"expected_version":1,"operation_id":"original","consent":true}),
-    );
-    assert_eq!(reply.status, 200);
-    assert_eq!(reply.body["operation_state"], "failed");
-    assert_eq!(reply.body["connection"]["version"], before.version);
-    assert_eq!(reply.body["connection"]["calls_spent"], before.budget.calls);
-    assert_eq!(
-        host.manager
-            .probe_status(&principal("other", "session"), id, "original"),
-        Err(ConnectionError::Unavailable)
-    );
-}
-
-#[test]
 fn management_capacity_is_distinct_from_model_call_budget() {
     let (host, _) = fixture();
     let p = principal("owner", "session");
     for _ in 0..8 {
-        create(&host, &p);
+        seed_connection(&host, &p);
     }
-    let response = request(
-        &host,
-        &p,
-        "POST",
-        "/model-connections",
-        json!({"preset_id":"test","raw_key":SECRET,"consent":true}),
-    );
-    assert_eq!(response.body["error_code"], "connection_capacity_exceeded");
+    assert!(matches!(
+        host.manager.create(
+            &p,
+            host.config.presets[0].clone(),
+            zeroize::Zeroizing::new(SECRET.as_bytes().to_vec()),
+            true,
+        ),
+        Err(ConnectionError::CapacityExceeded)
+    ));
     let page = request(&host, &p, "GET", "/model-connections", Value::Null);
     assert_eq!(
         page.body["management_limits"]["retained_records_per_process"],
@@ -458,29 +312,10 @@ fn management_capacity_is_distinct_from_model_call_budget() {
 }
 
 #[test]
-fn probe_pre_admission_conflict_is_explicitly_not_started() {
-    let (host, _) = fixture();
-    let p = principal("owner", "session");
-    let c = create(&host, &p);
-    let id = c["id"].as_str().unwrap();
-    host.manager.stop(&p, id, 1).unwrap();
-    let reply = request(
-        &host,
-        &p,
-        "POST",
-        &format!("/model-connections/{id}/probe"),
-        json!({"expected_version":1,"operation_id":"not-admitted","consent":true}),
-    );
-    assert_eq!(reply.body["error_code"], "version_conflict");
-    assert_eq!(reply.body["operation_state"], "not_started");
-    assert_eq!(host.manager.snapshot(&p, id).unwrap().budget.calls, 0);
-}
-
-#[test]
 fn stop_pre_admission_conflict_is_explicitly_not_started() {
     let (host, _) = fixture();
     let p = principal("owner", "session");
-    let c = create(&host, &p);
+    let c = snapshot(&seed_connection(&host, &p));
     let id = c["id"].as_str().unwrap();
     host.manager.stop(&p, id, 1).unwrap();
     let reply = request(
@@ -505,7 +340,7 @@ fn stop_pre_admission_conflict_is_explicitly_not_started() {
 
 #[test]
 fn browser_mode_blocks_creation_for_two_current_sessions_and_retains_management() {
-    let (mut host, current) = fixture();
+    let (host, current) = fixture();
     let mut identity = IdentityService::model_executor_test_fixture();
     let token = "b".repeat(43);
     let digest = |value: &str| {
@@ -551,8 +386,7 @@ fn browser_mode_blocks_creation_for_two_current_sessions_and_retains_management(
     assert_ne!(first.session_id, second.session_id);
     assert!(identity.service.model_session_current(&first));
     assert!(identity.service.model_session_current(&second));
-    let connection = create(&host, &first);
-    host.management_only = true;
+    let connection = snapshot(&seed_connection(&host, &first));
     assert!(current.load(Ordering::SeqCst));
     for actor in [&first, &second] {
         let cap = request(&host, actor, "GET", "/capabilities", Value::Null);
@@ -609,95 +443,175 @@ fn browser_mode_blocks_creation_for_two_current_sessions_and_retains_management(
         .status,
         200
     );
-    let input = serde_json::from_value(json!({"expected_version":1,"consent":true,
-        "target_ref":{"agent_id":"agent"},"limits":host.manager.limits()}))
-    .unwrap();
-    let failure = host
-        .start_execution(&second, "not-a-connection", input)
-        .unwrap_err();
-    assert_eq!(failure.body["error_code"], "legacy_execution_disabled");
+}
+
+fn management_config() -> Value {
+    let (host, _) = fixture();
+    json!({
+        "enabled": true,
+        "public_origin": "https://localhost",
+        "display_name": "Test management",
+        "location": "Local test",
+        "memory_only_controls_confirmed": true,
+        "limits": host.config.limits,
+        "presets": host.config.presets,
+    })
 }
 
 #[test]
-fn browser_startup_uses_management_only_without_loading_legacy_devices() {
-    let (host, _) = fixture();
-    let mut config = json!({"enabled":true,"public_origin":"https://localhost",
-        "display_name":"Test executor","location":"Local test",
-        "memory_only_controls_confirmed":true,"limits":host.config.limits,
-        "presets":host.config.presets,"executors":[{"account_id":"a",
-        "device_config_path":"/browser-mode-must-not-read-this-private-device"}]});
-    let path =
-        std::env::temp_dir().join(format!("browser-management-{}.toml", uuid::Uuid::new_v4()));
-    for (browser, legacy, expected) in [
-        (None, None, "management_only"),
-        (Some("0"), None, "management_only"),
-        (Some("0"), Some(false), "management_only"),
-        (Some("1"), Some(true), "management_only"),
-        (None, Some(true), "device_unavailable"),
-        (Some("0"), Some(true), "device_unavailable"),
-        (Some("invalid"), Some(true), "invalid_browser_flag"),
-        (Some("0"), Some(true), "session_execution"),
+fn retired_config_keys_fail_closed() {
+    let clean = management_config();
+    assert!(
+        serde_json::from_value::<Config>(clean.clone())
+            .unwrap()
+            .validate()
+            .is_ok()
+    );
+    for (name, value) in [
+        ("legacy_execution_enabled", json!(true)),
+        ("legacy_execution_enabled", json!(false)),
+        ("executors", json!([])),
     ] {
-        if let Some(legacy) = legacy {
-            config["legacy_execution_enabled"] = json!(legacy);
-        } else {
-            config
-                .as_object_mut()
-                .unwrap()
-                .remove("legacy_execution_enabled");
-        }
-        if expected == "session_execution" {
-            config["executors"] = json!([]);
-        }
-        std::fs::write(&path, toml::to_string(&config).unwrap()).unwrap();
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-        child.env_remove("OASIS7_BROWSER_BYOK_ENABLED");
-        if let Some(browser) = browser {
-            child.env("OASIS7_BROWSER_BYOK_ENABLED", browser);
-        }
-        let output = child
-            .env("OASIS7_AGENT_CLIENT_CONFIG", &path)
-            .env("OASIS7_TEST_EXPECTED_HOSTED_POLICY", expected)
-            .args([
-                "--ignored",
-                "--exact",
-                "hosted_model_client::tests::browser_management_startup_child",
-                "--nocapture",
-            ])
-            .output()
-            .unwrap();
-        std::fs::remove_file(&path).unwrap();
+        let mut old = clean.clone();
+        old[name] = value;
+        let failure = serde_json::from_value::<Config>(old).err().unwrap();
         assert!(
-            output.status.success(),
-            "startup policy {browser:?}/{legacy:?} expected {expected}: {} {}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+            failure
+                .to_string()
+                .contains(&format!("unknown field `{name}`"))
         );
-        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
     }
 }
 
 #[test]
-#[ignore = "executed by browser_startup_uses_management_only_without_loading_legacy_devices"]
-fn browser_management_startup_child() {
+fn configured_receiver_starts_with_real_identity_and_no_executor() {
+    const CHILD: &str = "OASIS7_TEST_HOSTED_MODEL_MANAGEMENT_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        assert_configured_receiver_starts();
+        return;
+    }
+    let path =
+        std::env::temp_dir().join(format!("hosted-management-{}.toml", uuid::Uuid::new_v4()));
+    std::fs::write(&path, toml::to_string(&management_config()).unwrap()).unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .env_clear()
+        .env(CHILD, "1")
+        .env("OASIS7_AGENT_CLIENT_CONFIG", &path)
+        .args([
+            "--exact",
+            "hosted_model_client::tests::configured_receiver_starts_with_real_identity_and_no_executor",
+        ])
+        .output();
+    std::fs::remove_file(path).unwrap();
+    let output = output.unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("1 passed"), "{stdout}");
+}
+
+fn assert_configured_receiver_starts() {
     let fixture = IdentityService::model_executor_test_fixture();
     let identity = Arc::new(Mutex::new(Some(fixture.service)));
-    let expected = std::env::var("OASIS7_TEST_EXPECTED_HOSTED_POLICY").unwrap();
     let startup = HostedModelClient::from_env(&identity);
-    match expected.as_str() {
-        "device_unavailable" => assert_eq!(
+    if std::env::consts::FAMILY != "unix" {
+        assert_eq!(
             startup.err().as_deref(),
-            Some("configured executor device unavailable")
-        ),
-        "invalid_browser_flag" => assert_eq!(
-            startup.err().as_deref(),
-            Some("OASIS7_BROWSER_BYOK_ENABLED must be 0 or 1")
-        ),
-        _ => {
-            let host = startup.unwrap().unwrap();
-            assert_eq!(host.capabilities()["legacy_execution_policy"], expected);
-            assert_eq!(host.management_only, expected == "management_only");
-            assert!(!host.executors.available(&principal("a", "one")));
-        }
+            Some("session model receiver is not qualified on this platform")
+        );
+        return;
     }
+    let host = startup.unwrap().unwrap();
+    let principal = identity
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .model_principal(
+            &format!(
+                "GET / HTTP/1.1\r\nCookie: __Host-oasis7_sid={}\r\n\r\n",
+                fixture.token
+            ),
+            false,
+        )
+        .unwrap();
+    let cap = request(&host, &principal, "GET", "/capabilities", Value::Null);
+    assert_eq!(cap.body["legacy_execution_policy"], "management_only");
+    assert_eq!(cap.body["executor_available"], false);
+    let denied = request(&host, &principal, "POST", "/model-connections", json!({}));
+    assert_eq!(denied.status, 409);
+    assert_eq!(denied.body["error_code"], "legacy_execution_disabled");
+    let list = request(&host, &principal, "GET", "/model-connections", Value::Null);
+    assert_eq!(list.status, 200);
+    assert_eq!(list.body["connections"], json!([]));
+}
+
+#[test]
+fn existing_active_connection_stays_visible_until_its_owner_stops_it() {
+    use oasis7_model_provider::connection::ProbeStart;
+
+    let (host, _) = fixture();
+    let owner = principal("owner", "session");
+    let seeded = seed_connection(&host, &owner);
+    let id = &seeded.id;
+    let ProbeStart::Operation(probe) = host
+        .manager
+        .begin_probe(&owner, id, seeded.version, "existing-probe")
+        .unwrap()
+    else {
+        panic!("expected new test probe");
+    };
+    for phase in 0..2 {
+        let permit = probe.reserve_phase(phase, 10).unwrap();
+        permit.before_send().unwrap();
+        permit.finish(Some(10), true).unwrap();
+    }
+    let ready = host.manager.snapshot(&owner, id).unwrap();
+    let active = host
+        .manager
+        .activate(
+            &owner,
+            id,
+            ready.version,
+            BindingTarget {
+                full_fence_digest: "fixture-fence".into(),
+                world_id: "world".into(),
+                agent_id: "agent".into(),
+                task_id: "task".into(),
+                goal_revision: 1,
+                executor_id: "executor".into(),
+                executor_epoch: 1,
+            },
+        )
+        .unwrap();
+    let path = format!("/model-connections/{id}");
+    let response = request(&host, &owner, "GET", &path, Value::Null);
+    assert_eq!(response.body["connection"]["run_state"], "running");
+    let list = request(&host, &owner, "GET", "/model-connections", Value::Null);
+    assert_eq!(list.body["connections"][0]["run_state"], "running");
+    for action in ["probe", "activate", "lease"] {
+        let denied = request(
+            &host,
+            &owner,
+            "POST",
+            &format!("{path}/{action}"),
+            json!({}),
+        );
+        assert_eq!(denied.body["error_code"], "legacy_execution_disabled");
+    }
+    let stop = json!({"expected_version":active.version,"operation_id":"stop-existing"});
+    let other = principal("owner", "another-session");
+    assert_eq!(
+        request(&host, &other, "POST", &format!("{path}/stop"), stop.clone()).status,
+        404
+    );
+    let stopped = request(&host, &owner, "POST", &format!("{path}/stop"), stop);
+    assert_eq!(stopped.status, 200);
+    assert_eq!(stopped.body["connection"]["run_state"], "stopped");
+    assert!(
+        host.manager
+            .snapshot(&owner, id)
+            .unwrap()
+            .active_version
+            .is_none()
+    );
 }

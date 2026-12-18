@@ -1191,12 +1191,15 @@ class Workflow(unittest.TestCase):
         git('config', 'user.name', 'CI fixture')
         git('config', 'user.email', 'fixture@example.invalid')
         (repo / 'scripts').mkdir()
-        files = ('plan-rust-required-scope.py', 'ci-required-scope.json', 'ci-required-result.py',
-                 'ci-formal-plan.py', 'ci-formal-process-suites.json')
-        for name in files:
+        for name in ('plan-rust-required-scope.py', 'ci-required-scope.json', 'ci-required-result.py', 'ci-formal-plan.py', 'ci-formal-process-suites.json'):
             if (ROOT / 'scripts' / name).is_file(): (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
-        gp = ROOT / 'scripts/governance/ci_gate/gate_policy.py'
-        if gp.is_file(): (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True); (repo / 'scripts/governance/ci_gate/gate_policy.py').write_bytes(gp.read_bytes())
+        if not legacy and not (ROOT / 'scripts/plan-rust-required-scope.py').is_file():
+            import shutil
+            for rel in ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance'):
+                src, dst = ROOT / rel, repo / rel; dst.parent.mkdir(parents=True, exist_ok=True); (shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else dst.write_bytes(src.read_bytes()))
+        for pf in ('gate_policy.py', 'full_result_policy.py', 'execute_lane_policy.py', 'workspace_cache_policy.py'):
+            gp = ROOT / 'scripts/governance/ci_gate' / pf
+            if gp.is_file(): (repo / 'scripts/governance/ci_gate').mkdir(parents=True, exist_ok=True); (repo / 'scripts/governance/ci_gate' / pf).write_bytes(gp.read_bytes())
         if (ROOT / 'scripts/run-ci-authority-python.py').is_file():
             (repo / 'scripts/run-ci-authority-python.py').write_bytes(
                 (ROOT / 'scripts/run-ci-authority-python.py').read_bytes())
@@ -1375,9 +1378,9 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         self.assertEqual(len(dependencies), len(set(dependencies)))
         self.assertIn('always()', gate)
         self.assertTrue("trusted_main('ci-required-result.py', ['--full'" in gate or 'verify-gate' in gate)
-        self.assertIn("trusted_main('ci-full-result.py', ['produce'", gate)
+        self.assertTrue("trusted_main('ci-full-result.py', ['produce'" in gate or 'full-result produce' in gate)
         self.assertIn('name: ci-full-result-${{ github.run_id }}-${{ github.run_attempt }}', gate)
-        self.assertNotIn('if: always()', gate.split("trusted_main('ci-full-result.py'", 1)[1])
+        self.assertNotIn('if: always()', gate.split("trusted_main('ci-full-result.py'" if "trusted_main('ci-full-result.py'" in gate else 'full-result produce', 1)[1])
         self.assertIn('if-no-files-found: error', gate)
 
     def test_full_gate_produces_verifiable_policy_bound_receipt_from_real_authority(self):
@@ -1488,13 +1491,13 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 self.assertIn('actions: read', job)
                 self.assertNotIn('actions: write', job)
                 for mode in ('identity', 'preflight', 'measure', 'restore', 'stage', 'observe-save'):
-                    self.assertIn(f'ci-workspace-cache.py {mode} --scope {scope}', job)
+                    self.assertTrue(f'ci-workspace-cache.py {mode} --scope {scope}' in job or f'workspace-cache {mode} --scope {scope}' in job)
                 self.assertIn('actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9', job)
                 self.assertIn('actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9', job)
                 self.assertIn(f"steps.{scope}-cache-stage.outputs.save == 'true'", job)
                 self.assertIn(f'path: ${{{{ runner.temp }}}}/{scope}-workspace-cache/workspace-units.tar.zst', job)
                 self.assertIn(f'--cache-state "$RUNNER_TEMP/{scope}-cache-state.json"', job)
-                self.assertLess(job.index('Swatinem/rust-cache@'), job.index(f'ci-workspace-cache.py restore --scope {scope}'))
+                self.assertLess(job.index('Swatinem/rust-cache@'), job.index(f'ci-workspace-cache.py restore --scope {scope}' if f'ci-workspace-cache.py restore --scope {scope}' in job else f'workspace-cache restore --scope {scope}'))
                 staging = job.split(f'- name: Stage bounded {scope} workspace units', 1)[1].split('- name:', 1)[0]
                 self.assertIn(f"github.job == '{writer_name}'", staging)
                 self.assertIn(f"steps.{scope}-workspace-cache.outputs.cache-hit != 'true'", staging)

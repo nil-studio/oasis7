@@ -7,7 +7,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
-- Last reviewed：2026-11-05
+- Last reviewed：2026-12-17
 
 本文是长期产品分册，定义免费基础进入、可选服务、世界内成长、认可和区域互赖之间的产品边界。它不定义支付渠道、定价、账户或 onboarding 实现、具体资格算法、奖励数值、OC 发放/兑换、治理字段或当前 preview 放行结论。
 
@@ -18,13 +18,14 @@
 - 历史设计判定 Issue：#3680。
 - 设计适用性理由：本 PRD 只规定便利服务、独立基线和认可资格的产品边界；独立 design 不会增加不同的玩家操作语义。
 - 历史设计判定记录：历史分类见 [Issue #3680 C4 设计判定](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652452993)，历史闭合要求见 [Issue #3680 accepted repair](https://github.com/nil-studio/oasis7/issues/3680#issuecomment-5652870280)。
+
 ## 1. 产品目标
 
 长期产品目标是让玩家无需购买客户端、账户或基础进入资格即可进入受支持世界路径；付费只能购买可选的 hosting、storage、support 等便利服务，不能购买、租用或跳过世界中的实质权力。早期体验应容易进入，并把愿意继续的玩家引向世界规则与玩法系统中真实、有代价、可审计的成长、认可和区域协作路径；这些世界内语义分别由[`成熟世界成长与区域参与`](../world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)与[`沟通、合同、声誉与 R&D 连续性`](../world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)主责，本分册不复制其规范性条件。
 
 该目标描述产品方向与组合验收要求，不表示当前任何 preview 已免费广泛可用、某项付费服务已上线，或当前版本已通过发行/可玩性门禁；当前入口、可用性和公开 claim 始终以根 `README.md`、对应专业域和同一候选证据为准。
 
-## 1.1 体验决策
+### 1.1 体验决策
 
 玩家可选择免费基础路径或可选便利服务；选择依据是托管、保留与协助成本，而不是世界内权力。服务中断时按 §2.1 判断等待、独立恢复或安全停止，世界内成长和机会继续由其专业权威决定。
 
@@ -81,7 +82,14 @@
 3. 有界协作：由成熟世界与[`沟通、合同、声誉与 R&D 连续性`](../world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)承接独立基线、区域互赖和情境认可；本专题只保留入口与 claim 的组合边界。
 4. 诚实发行：只在当前候选证据支持时，将其中已实现的部分写入公开 claim。
 
-## 4.1 叶级产品要求与验收
+### 4.1 叶级产品要求与验收
+
+<a id="free-entry-shared-baselines"></a>
+> **本节状态卡共同适用条件、设计接收与静态审读基线：**
+> - **共同适用与证据边界**：各条均沿用原有阶段和前置条件；各轮设计核对与固定源码审读均为静态文本审读（测试定义、设计走查、虚构日期手算、历史 round 或其他候选 CI 不代签当前候选运行、安装、模型、Runtime、浏览器、部署或业务/真人验收通过；新政策不追认历史 SLA 或倒填为历史采用，也不将技术停用改写为商业服务已退出）。
+> - **`B-4912`（`FREE-001`、`SERVICE-EXIT-001` 设计核对，2026-11-05）**：固定已合入 `4912e079baca375637fdd4eff36be58edec32c42` 与本次专业设计及验证方法接收。
+> - **`B-d53e`（`FREE-002` 设计核对，2026-11-05）**：固定已合入 `d53e6e745d68c88f59d9aca009cd94451fb6be44` 与本次专业接收（原要求、实际支持、实现状态和历史证据不升格）。
+> - **静态实现审读基线**：`B-bca1`（`FREE-001`，2026-10-18，固定 `main` `bca169a97393da6cb9b8c0a28246a4efc6d813db` 逐 Git blob 与有效行号核验）；`B-e27f`（`FREE-002`，2026-10-17，需求 PR #4842 `0901927131b3e7c919fc6b092e77ae8895579989`，源码固定 `main` `e27f4d990bc4d481097c003ff75afc582fd8f65d` 逐 Git blob 核验）；`B-f4f8`（`SERVICE-EXIT-001`，2026-11-04，固定文档/源码 `f4f8e1bb1be6cb9746ea767af3bdf71204e347e3`，未停止服务、通知用户或处理真实数据）。
 
 <a id="req-entry-free-001"></a>
 ### REQ-ENTRY-FREE-001：便利服务不得购买世界权力
@@ -89,24 +97,20 @@
 Trace ID: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898
 
 - 要求：免费基础进入必须与世界权力分离；hosting、storage 或 support 等可选服务只能改善便利交付，不能购买、租用、跳过或自动恢复资源、权限、治理、合同、Agent 能力或区域控制。
-- 验收：AC-ENTRY-FREE-001
-
-
-- 功能点：[REQ-ENTRY-FREE-001](#req-entry-free-001)；验收 [AC-ENTRY-FREE-001](#ac-entry-free-001)。
-- 适用范围：免费基础进入、可选 hosting/storage/support 的权力隔离及中断恢复；沿用本条原有阶段和前置条件。
+- 验收：[AC-ENTRY-FREE-001](#ac-entry-free-001)
+- 适用范围：免费基础进入、可选 hosting/storage/support 的权力隔离及中断恢复。
 - 系统设计状态：已覆盖
-- 系统设计依据：[具体服务消费者与状态政策](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-profile-policy)分别承接附加 Hosted 入口、独立便利存储副本、反馈支持及已退役额度桥存量义务；[同身份正常接续](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#hosted-independent-continuation)、[原请求材料与恢复](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#hosted-independent-request-recovery)和[独立入口消费](../../world-simulator/llm/external-agent-game-api.design.md#api-independent-entry-continuation)规定原身份、当前授权、正常读写、权威结果及重入链。降级、到期、取消、续费失败和重购/换商只改变便利交付；基础对象不随服务窗口失效，旧责任保留，故障停止不代正常独立路径。
-- 设计验证方法：[Hosted HI01–HI05](../../testing/manual/hosted-passkey-account.manual.md#hosted-independent-continuation-validation)、[API AI01–AI07](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-independent-entry-validation)与[服务 profile EX14/EX17/EX21–EX24](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-service-profile-policy)组合核同身份合法读→写→权威结果→重入、未知原请求只查核、当前权限与服务状态隔离；原有限技术表面方法继续有效。设计条款与静态判据已接收，实际入口执行、真实服务及玩家理解未验证。
-- 本次设计核对：2026-11-05；已合基线 `4912e079baca375637fdd4eff36be58edec32c42` 与本次专业设计及方法接收；具体目标与主要失败/恢复已有承接，不以尚无真实运营事件否定目标设计，也不将新政策倒填为历史采用或实现通过。
+- 系统设计依据：[具体服务消费者与状态政策](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-profile-policy)承接附加 Hosted 入口、独立便利存储副本、反馈支持及已退役额度桥存量义务；[同身份正常接续](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#hosted-independent-continuation)、[原请求材料与恢复](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#hosted-independent-request-recovery)和[独立入口消费](../../world-simulator/llm/external-agent-game-api.design.md#api-independent-entry-continuation)规定原身份、当前授权、正常读写、权威结果及重入链（降级、到期、取消、续费失败和重购/换商只改变便利交付，基础对象不随服务窗口失效，故障停止不代正常独立路径）。
+- 设计验证方法：[Hosted HI01–HI05](../../testing/manual/hosted-passkey-account.manual.md#hosted-independent-continuation-validation)、[API AI01–AI07](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-independent-entry-validation)与[服务 profile EX14/EX17/EX21–EX24](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-service-profile-policy)组合核同身份合法读→写→权威结果→重入、未知原请求只查核、当前权限与服务状态隔离。
 - 实现状态：未核实
-- 实现与验证依据：新追到共享 hosted contract 的实际范围是[deployment合同边界](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_hosted_access/src/lib.rs#L138-L172)和[当前公开路由](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_hosted_access/src/lib.rs#L296-L340)，它表达 deployment、session、action auth 与账户/世界会话路由；[session refresh](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_player_session.rs#L332-L340)及[session slot释放](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_player_session.rs#L853-L875)处理 refresh、token/slot释放，未形成 hosting/storage/support 购买、到期、取消、续费失败或换商迁移消费者。这些已读路径不能直接证明免费/付费隔离，也不能由路径未出现商业字段推定全仓未实现。 本轮为静态实现认定，不记同候选运行 PASS。
-- 核对日期与基线：2026-10-18；需求、设计映射与源码固定 main `bca169a97393da6cb9b8c0a28246a4efc6d813db`；逐 Git blob 与有效行号核验，仅静态文本审读。未运行安装、模型、Runtime、浏览器或业务/测试验收；测试定义、历史记录及其他候选 CI 不代签本候选。系统设计轴及原阶段、前置条件保持不变。
-- 剩余范围：目标设计已接收；实际采用须固定提供者、服务/用户范围、采用条款及既有未结对象，并核对便利状态的真实消费者。仍须逐实际入口核清免费基础身份/原入口、正常世界行动、原请求材料、权威结果与重入历史的实现，并取得同候选证据，核原 P0 Passkey 和可选 native 凭据各自前置；新 issuer、DevLocal、GET-only 或故障安全停止均不代正例。所选 Hosted profile 不接收缺少用户原客户端受保护原件路径的 remote executor 组合；这不缩减任何已接受的旧义务。独立副本、支持及已退役额度桥存量义务各按原专业能力验证；普通 session 操作不证明商业取消，原实现未核实及历史证据保持。
+- 实现与验证依据：共享 hosted contract 的实际范围见[deployment 合同边界](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_hosted_access/src/lib.rs#L138-L172)与[当前公开路由](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_hosted_access/src/lib.rs#L296-L340)（表达 deployment、session、action auth 与账户/世界会话路由）；[session refresh](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_player_session.rs#L332-L340)及[session slot 释放](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_player_session.rs#L853-L875)仅处理 refresh 与 token/slot 释放，未形成 hosting/storage/support 购买、到期、取消、续费失败或换商迁移消费者（不据此推定全仓未实现）。
+- 核对日期与基线：2026-11-05 设计 `B-4912` / 2026-10-18 实现 `B-bca1`（[同本节共同基线](#free-entry-shared-baselines)，静态审读环境，未执行验收）。
+- 剩余范围：实际采用须固定提供者、服务/用户范围、条款及既有未结对象并核对便利状态真实消费者；逐实际入口核清免费基础身份/原入口、正常世界行动、原请求材料、权威结果与重入历史实现并取同候选证据（核 P0 Passkey 与可选 native 凭据各自前置；新 issuer、DevLocal、GET-only 或故障停止不代正例；所选 Hosted profile 不接收缺用户客户端受保护原件路径的 remote executor 组合；独立副本、支持及已退役额度桥存量义务按原专业能力验证）。
 
 <a id="ac-entry-free-001"></a>
 ### AC-ENTRY-FREE-001：服务中断保留独立基线与历史
 
-- 覆盖要求：REQ-ENTRY-FREE-001
+- 覆盖要求：[REQ-ENTRY-FREE-001](#req-entry-free-001)
 - 场景与结果：便利服务不可用、降级、到期、取消或续费失败时，玩家身份、Agent 控制权、已确认世界结果和仍有效义务保持可追溯；玩家仍有不依赖该服务的读取、等待、重新进入、独立行动或安全停止路径，重购/换商不自动扩权。
 - 证据边界：支付、托管、存储、迁移和世界执行由对应专业 authority 验证；产品层不声称服务当前上线或可用。
 
@@ -118,24 +122,20 @@ Trace ID: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e
 - 适用阶段：首次持续能力之后的成熟世界认可/机会组合；首次持续能力之前不承诺世界内认可、资格、奖励、优先级、容量或可使用机会。
 - 要求：在该适用阶段，入口必须消费并显式链接[`成熟世界成长与区域参与`](../world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)和[`沟通、合同、声誉与 R&D 连续性`](../world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)的世界内认可/机会主责；免费基础进入、付费便利、访问或外部参与不得自动变成世界资产、资格、区域优先级、OC、治理权、区域控制或永久全局权力。目标专题定义的失效仍不得抹除历史或封锁独立基线。
 - 早期负边界：首次持续能力之前，从接入、付费便利、在线时长、泛化互动或自我声明推导的认可/机会仅可证明 preview、推荐、当前 blocker 或下一步不产生世界效果，不构成由这些信号授予的早期认可、奖励、资格、优先级、容量或可使用机会；不限制首局玩法合同下取得持续能力所需的世界行动、资源和交付结果。
-- 验收：AC-ENTRY-FREE-002
-
-
-- 功能点：[REQ-ENTRY-FREE-002](#req-entry-free-002)；验收 [AC-ENTRY-FREE-002](#ac-entry-free-002)。
-- 适用范围：成熟世界认可/机会组合与早期入口信号不产生世界效果的负边界；沿用本条原有阶段和前置条件。
+- 验收：[AC-ENTRY-FREE-002](#ac-entry-free-002)
+- 适用范围：成熟世界认可/机会组合与早期入口信号不产生世界效果的负边界。
 - 系统设计状态：已覆盖
-- 系统设计依据：[原成熟阶段](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#recognition-stage)、[预览/待决不造权益](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#opportunity-preview-pending)、[当前资格再校验](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#opportunity-current-revalidation)、[失效/历史/独立路](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#opportunity-recovery)与[全部已采纳来源消费者](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-all-consumers)、[版本化用途采用](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-versioned-adoption)精确接回原MW004/CR003主责。成熟认可不成为普通claim/制造/首局行动的新门槛，免费进入、付费便利或外部参与本身不产生世界资格或永久权力。
-- 设计验证方法：[RO01/03/05/06/08](../../testing/manual/recognition-opportunity-acceptance.manual.md#recognition-opportunity-03)与[REP11/12](../../testing/manual/contextual-reputation-acceptance.manual.md#rep11-consumers)组合原取得/完整覆盖方法，核当前采用、真实使用、失效保史和独立路径；未执行。
-- 本次设计核对：2026-11-05；已合基线 `d53e6e745d68c88f59d9aca009cd94451fb6be44` 与本次专业接收；原要求、实际支持、实现状态和历史证据不升格。
+- 系统设计依据：[原成熟阶段](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#recognition-stage)、[预览/待决不造权益](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#opportunity-preview-pending)、[当前资格再校验](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#opportunity-current-revalidation)、[失效/历史/独立路](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#opportunity-recovery)与[全部已采纳来源消费者](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-all-consumers)、[版本化用途采用](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-versioned-adoption)精确接回 MW004/CR003 主责（成熟认可不成为普通 claim/制造/首局行动新门槛）。
+- 设计验证方法：[RO01/03/05/06/08](../../testing/manual/recognition-opportunity-acceptance.manual.md#recognition-opportunity-03)与[REP11/12](../../testing/manual/contextual-reputation-acceptance.manual.md#rep11-consumers)组合核当前采用、真实使用、失效保史和独立路径。
 - 实现状态：部分实现
-- 实现与验证依据：早期负边界已交付的窄范围是仓库PR参与intake程序：PR/body输入仅生成draft/deferred或拒绝导入，CLI/round scan终点只打印候选ledger/JSON，approval/distribution保持空且没有世界提交/结算调用。该外部参与入口不自动产生奖励或世界资格；历史具体round仍记录pending，仅作该轮佐证。 [import-entry](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-import.py#L67-L114)；[intake](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme_reward_pr_intake_lib.py#L150-L232)；[scan](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L104-L153)；[scan-output](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L204-L361)；[actual-pending](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-distribution-closure-round-2026-04-13.md#L3-L30)。本轮仅固定源码/文档静态审读，未执行业务测试；未取得本卡同候选完整验收证据。实际交付PR映射未逐条核清，不把旧测试定义或历史round当新运行证据。
-- 核对日期与基线：2026-10-17；需求PR #4842 `0901927131b3e7c919fc6b092e77ae8895579989`；源码main `e27f4d990bc4d481097c003ff75afc582fd8f65d`；缓存逐Git blob匹配此固定树。本轮无安装/部署/业务执行，无新产品验收。
-- 剩余范围：原迁移范围的专业设计已接收；仍须逐实际入口实现并核验MW004/CR003真实来源、采用版本、有效范围、期限、当前用途/实际效果、失效历史和独立基线。PR intake无世界提交的切片不代签全部下游；approved贡献奖励也不成为成熟机会。按原RO/REP方法取得跨入口正常、失效与恢复的同候选证据，原部分实现判断保持。
+- 实现与验证依据：早期负边界已交付仓库 PR 参与 intake 切片（PR/body 输入仅生成 draft/deferred 或拒绝导入，CLI/round scan 终点只打印候选 ledger/JSON，approval/distribution 保持空且无世界提交/结算调用）：[import-entry](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-import.py#L67-L114)、[intake](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme_reward_pr_intake_lib.py#L150-L232)、[scan](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L104-L153)、[scan-output](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L204-L361)、[actual-pending](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-distribution-closure-round-2026-04-13.md#L3-L30)（实际交付 PR 映射未逐条核清）。
+- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-17 实现 `B-e27f`（[同本节共同基线](#free-entry-shared-baselines)，静态审读环境，未执行验收）。
+- 剩余范围：逐实际入口实现并核验 MW004/CR003 真实来源、采用版本、有效范围、期限、当前用途/实际效果、失效历史和独立基线，按 RO/REP 方法取得同候选跨入口证据；PR intake 切片不代签全部下游，approved 贡献奖励也不成为成熟机会。
 
 <a id="ac-entry-free-002"></a>
 ### AC-ENTRY-FREE-002：认可到期不会重放为新资格
 
-- 覆盖要求：REQ-ENTRY-FREE-002
+- 覆盖要求：[REQ-ENTRY-FREE-002](#req-entry-free-002)
 - 场景与结果：首次持续能力之后的成熟世界入口组合样例能回链成熟世界 [`REQ-WR-MW-004`](../world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004) / [`AC-WR-MW-004`](../world-rules-core-gameplay/mature-world-progression.prd.md#ac-wr-mw-004) 与情境声誉 [`REQ-WR-CR-003`](../world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) / [`AC-WR-CR-003`](../world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003)；代表性授予、使用、到期、拒绝、暂停或撤销仍能读到来源/范围/时间边界，历史认可、旧 receipt、重复申领或重连重试不会产生第二次分配、隐性优先权或永久权力，失败方仍可走独立路径、补证、替代路线、恢复或复核。
 - 早期边界：首次持续能力之前，从接入、付费或泛化互动信号推导的认可/机会样例只证明 preview、推荐、当前 blocker 或下一步不产生世界效果，不证明由这些信号授予的早期认可、奖励、资格、优先级、容量或可使用机会；首局正常世界行动及其结果不在这项负边界内。
 - 证据边界：资格、评分、分配、OC、治理和反滥用实现由 gameplay/runtime/blockchain/QA authority 定义；产品层不冻结数值或算法。
@@ -149,13 +149,12 @@ Trace ID: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f
 - 适用范围：被决定缩减或结束的具体服务、提供者和受影响候选/用户；关闭一次测试、一个官网或单一节点不自动等于关闭整个 P2P 世界。
 - 要求：在提供该服务前明确其支持和退出能力；实际退出时逐项说明停止新增受理、通知、剩余读取或适用数据交接窗口、玩家可采取的步骤、未结行动和服务义务、资料处置以及剩余联系/复核方式。普通计划退出按已公布条款保留履行窗口；紧急停止说明实际原因和受影响范围，不能静默改写已接受的义务。没有可用导出、迁移、替代访问或退款执行时如实说明缺口并由对应主责处置，不能以结束通知代替实际交付。服务状态与世界身份、控制权、已确认历史及仍有效的世界义务保持 [REQ-ENTRY-FREE-001](#req-entry-free-001) 的分离。
 - 系统设计状态：已覆盖
-- 系统设计依据：[具体服务范围与个体终止](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-profile-policy)、[逐对象通知及退出窗口](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-exit-policy)和[独立副本完整交接](../../readme/governance/player-support-and-service-lifecycle.design.md#support-storage-copy-handoff)承接原退出要求，区分新政策、旧约、正常及紧急停止、读取中断和未结责任；[运营容量与成本](../../readme/governance/player-support-and-service-lifecycle.design.md#support-capacity-cost)对接窗口顺延与持续责任。基础身份、世界历史及原请求不受便利窗口截止支配；导出、账务和数据仍沿原 authority，未具备能力不能宣称已交付。
-- 设计验证方法：[原退出 EX01–EX06](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-service-exit)、[既有表面 EX07–EX13](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-existing-service-surfaces)与[新政策 EX14–EX24](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-service-profile-policy)共同核逐对象时点、个体取消、完整材料集合、原权限、通知/读取失败、紧急停止和未接手责任；新方法使用明确虚构的日期与材料独立核算设计，不记真实通知、交付、退款或退出运行通过。
-- 本次设计核对：2026-11-05；已合基线 `4912e079baca375637fdd4eff36be58edec32c42` 与本次具体目标设计接收；新承诺范围、窗口及方法已经选定，历史采用与实际退出能力分别保持待核，不把技术停用或开发暂停改写为商业服务已退出。
+- 系统设计依据：[具体服务范围与个体终止](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-profile-policy)、[逐对象通知及退出窗口](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-exit-policy)和[独立副本完整交接](../../readme/governance/player-support-and-service-lifecycle.design.md#support-storage-copy-handoff)区分新政策、旧约、正常及紧急停止、读取中断和未结责任；[运营容量与成本](../../readme/governance/player-support-and-service-lifecycle.design.md#support-capacity-cost)对接窗口顺延与持续责任（基础身份、世界历史及原请求不受便利窗口截止支配）。
+- 设计验证方法：[原退出 EX01–EX06](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-service-exit)、[既有表面 EX07–EX13](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-existing-service-surfaces)与[新政策 EX14–EX24](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-service-profile-policy)共同核逐对象时点、个体取消、完整材料集合、原权限、通知/读取失败、紧急停止和未接手责任。
 - 实现状态：未核实
-- 实现与验证依据：本条不声明可选服务已销售或上线，也不把 DevLocal 身份核查工具当作玩家自助导出。尚未取得实际服务清单、退出条款和完整执行证据。
-- 核对日期与基线：2026-11-04；固定文档/源码 `f4f8e1bb1be6cb9746ea767af3bdf71204e347e3`；仅设计审读，未停止服务、通知用户或处理真实数据。
-- 剩余范围：目标方案与验收方法已接收；真实提供者采用、受影响服务/用户、已公布条款和旧义务仍须按实际对象核实，新政策不追认历史 SLA。提供服务前及实际缩减/结束时，须验证通知送达、原权限读取/完整交接、未结责任承接、账务/数据处置、联系可达性、人员和成本，并记录真实执行结果；缺少能力或接手者时原责任不消失。已退役额度桥的原订单/款项责任保持，不授权新开发、付款、退款或迁移；文档设计不证明世界恢复、完整独立运行或正式全服务结束。
+- 实现与验证依据：本条不声明可选服务已销售或上线，也不把 DevLocal 身份核查工具当作玩家自助导出；尚未取得实际服务清单、退出条款和完整执行证据。
+- 核对日期与基线：2026-11-05 设计 `B-4912` / 2026-11-04 实现 `B-f4f8`（[同本节共同基线](#free-entry-shared-baselines)，静态审读环境，未执行验收）。
+- 剩余范围：真实提供者采用、受影响服务/用户、已公布条款和旧义务须按实际对象核实；提供服务前及实际缩减/结束时验证通知送达、原权限读取/完整交接、未结责任承接、账务/数据处置、联系可达性、人员和成本并留证；已退役额度桥原订单/款项责任保持（不授权新开发、付款、退款或迁移）。
 - 验收：[AC-ENTRY-SERVICE-EXIT-001](#ac-entry-service-exit-001)。
 
 <a id="ac-entry-service-exit-001"></a>
@@ -181,16 +180,18 @@ Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f；承接[REQ-ENTRY-SERVI
 
 ### 5.1 验收追踪
 
-| 成功标准 | 专业 owner | 专业域 PRD-ID | 权威文档 | 验证证据 | 测试层级 |
+> **表注：** 下表各行均由 `producer_system_designer` 参与，除 `FE-2` 外均含 `qa_engineer` 与 `PRD-TESTING-003`（`doc/testing/prd.md`）；`FE-2`～`FE-4`、`FE-6`、`FE-7` 共同依托 `doc/game/prd.md`（`PRD-GAME-015`）与 [`mature-world-progression.prd.md`](../world-rules-core-gameplay/mature-world-progression.prd.md)。
+
+| 成功标准 | 附加专业 owner | 专项 PRD-ID | 附加权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
-| FE-1 | producer_system_designer / viewer_engineer / qa_engineer / liveops_community | PRD-WORLD_SIMULATOR-042/043/045 / PRD-TESTING-003 | `README.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 免费基础入口、可选便利服务和当前 claim 的负例/组合审计 | test_tier_required |
-| FE-2 | producer_system_designer / gameplay_designer / runtime_engineer / agent_engineer / viewer_engineer | PRD-GAME-015 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 | `doc/product/world-rules-core-gameplay/first-session-and-continuation.prd.md`; `doc/product/world-rules-core-gameplay/mature-world-progression.prd.md`; `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md` | 首局至成熟世界的世界内能力、渐进深度和非账号 power tree 组合证据；本专题仅消费该结果 | test_tier_required |
-| FE-3 | producer_system_designer / gameplay_designer / blockchain_ops_engineer / qa_engineer | PRD-GAME-015 / PRD-P2P-001 / PRD-TESTING-003 | `doc/product/world-rules-core-gameplay/mature-world-progression.prd.md`; `doc/product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md`; `doc/game/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 有界资格/机会、情境来源与复核、非自动 OC/治理/power 与可审计来源的组合样例；本专题作为入口消费者 | test_tier_required |
-| FE-4 | producer_system_designer / gameplay_designer / agent_engineer / runtime_engineer / qa_engineer | PRD-GAME-015 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003 | `doc/product/world-rules-core-gameplay/mature-world-progression.prd.md`; `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 独立基线、区域互赖优势与非强制依附的 mature-world fresh sample | test_tier_full |
-| FE-5 | producer_system_designer / viewer_engineer / qa_engineer / liveops_community | PRD-WORLD_SIMULATOR-042/043 / PRD-TESTING-003 | `README.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 长期方向、候选证据、支持入口和公开 claim 分离审计 | test_tier_required |
-| FE-6 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | PRD-GAME-015 / PRD-WORLD_RUNTIME-001 / PRD-P2P-001 / PRD-TESTING-003 | `doc/product/world-rules-core-gameplay/mature-world-progression.prd.md`; `doc/product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md`; `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/testing/prd.md` | 认可来源/范围/期限、拒绝/暂停/撤销、不可交易/重放、历史与因果连续性、独立基线与复核路径的组合证据；本专题保留入口组合验收 | test_tier_full |
-| FE-7 | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / viewer_engineer / qa_engineer | PRD-GAME-015 / PRD-WORLD_RUNTIME-001 / PRD-P2P-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `doc/product/world-rules-core-gameplay/mature-world-progression.prd.md`; `doc/product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md`; `doc/product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md`; `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 双申领人容量竞争样例的预览/待决/hold 或排队/receipt 语义、原子单次效果、重试幂等、失败恢复与独立基线证据；本专题保留跨模块组合验收 | test_tier_full |
-| FE-8 | producer_system_designer / runtime_engineer / viewer_engineer / qa_engineer | PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 服务中断/降级/到期/取消下的状态分离、已确认历史连续性、未结算动作处置、独立恢复或安全停止，以及非自动续期/恢复/扩权的组合证据 | test_tier_required |
+| FE-1 | viewer_engineer / liveops_community | PRD-WORLD_SIMULATOR-042/043/045 | `README.md`; `doc/world-simulator/prd.md` | 免费基础入口、可选便利服务和当前 claim 的负例/组合审计 | test_tier_required |
+| FE-2 | gameplay_designer / runtime_engineer / agent_engineer / viewer_engineer | PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 | [`first-session-and-continuation.prd.md`](../world-rules-core-gameplay/first-session-and-continuation.prd.md); `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md` | 首局至成熟世界的世界内能力、渐进深度和非账号 power tree 组合证据；本专题仅消费该结果 | test_tier_required |
+| FE-3 | gameplay_designer / blockchain_ops_engineer | PRD-P2P-001 | [`communication-contracts-reputation-and-rd-continuity.prd.md`](../world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md); `doc/p2p/prd.md` | 有界资格/机会、情境来源与复核、非自动 OC/治理/power 与可审计来源的组合样例；本专题作为入口消费者 | test_tier_required |
+| FE-4 | gameplay_designer / agent_engineer / runtime_engineer | PRD-WORLD_RUNTIME-001 | `doc/world-runtime/prd.md` | 独立基线、区域互赖优势与非强制依附的 mature-world fresh sample | test_tier_full |
+| FE-5 | viewer_engineer / liveops_community | PRD-WORLD_SIMULATOR-042/043 | `README.md`; `doc/world-simulator/prd.md` | 长期方向、候选证据、支持入口和公开 claim 分离审计 | test_tier_required |
+| FE-6 | gameplay_designer / runtime_engineer / blockchain_ops_engineer | PRD-WORLD_RUNTIME-001 / PRD-P2P-001 | [`communication-contracts-reputation-and-rd-continuity.prd.md`](../world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md); `doc/world-runtime/prd.md`; `doc/p2p/prd.md` | 认可来源/范围/期限、拒绝/暂停/撤销、不可交易/重放、历史与因果连续性、独立基线与复核路径组合证据 | test_tier_full |
+| FE-7 | gameplay_designer / runtime_engineer / blockchain_ops_engineer / viewer_engineer | PRD-WORLD_RUNTIME-001 / PRD-P2P-001 / PRD-WORLD_SIMULATOR-001 | [`frontier-expansion-and-world-information-boundaries.prd.md`](../world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md); [`governed-regional-capabilities-and-extensions.prd.md`](../world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md); `doc/world-runtime/prd.md`; `doc/p2p/prd.md`; `doc/world-simulator/prd.md` | 双申领人容量竞争的预览/待决/hold 或排队/receipt 语义、原子单次效果、重试幂等、失败恢复与独立基线证据 | test_tier_full |
+| FE-8 | runtime_engineer / viewer_engineer | PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 | `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md` | 服务中断/降级/到期/取消下的状态分离、已确认历史连续性、未结算动作处置、独立恢复或安全停止及非自动扩权组合证据 | test_tier_required |
 
 ## 6. Non-Goals
 
@@ -205,8 +206,10 @@ Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f；承接[REQ-ENTRY-SERVI
 
 ## 全量语义追踪
 
+> **表注：** `FREE-001` 与 `FREE-002` 除表内主责锚点外，均共同联合 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 取证，所列验证均为待执行方法（导航关系不等于通过证据）。
+
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-ENTRY-FREE-001](#req-entry-free-001) / [AC-ENTRY-FREE-001](#ac-entry-free-001) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 待执行方法：按 AC 对账免费与可选服务的权限/成本，核对取消、失效与恢复不改变世界权力；待取得同候选记录；导航关系不等于通过证据 | `test_tier_required` |
-| [REQ-ENTRY-FREE-002](#req-entry-free-002) / [AC-ENTRY-FREE-002](#ac-entry-free-002) | `producer_system_designer` | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`成熟世界成长与区域参与`](../world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)、[`沟通、合同、声誉与 R&D 连续性`](../world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) | 待执行方法：按 AC-ENTRY-FREE-002 分别核对成熟世界认可授予/到期/撤销、双人容量竞争、重复申领及独立恢复；首次持续能力前另核对入口信号不产生资格/容量/世界效果；待取得同候选主责与入口对照记录，导航关系不等于通过证据 | `test_tier_full` |
-| [REQ-ENTRY-SERVICE-EXIT-001](#req-entry-service-exit-001) / [AC-ENTRY-SERVICE-EXIT-001](#ac-entry-service-exit-001) | `producer_system_designer` / `liveops_community` / 对应服务、数据与 Runtime owner | [持续服务退出](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-exit) | [退出核对方法](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-service-exit)；实际退出能力、义务处置和玩家下一步须按服务验证 | `test_tier_required`；真实服务技术路径沿原专业验收 |
+| [REQ-ENTRY-FREE-001](#req-entry-free-001) / [AC-ENTRY-FREE-001](#ac-entry-free-001) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 按 AC 对账免费与可选服务的权限/成本，核对取消、失效与恢复不改变世界权力（待取得同候选记录） | `test_tier_required` |
+| [REQ-ENTRY-FREE-002](#req-entry-free-002) / [AC-ENTRY-FREE-002](#ac-entry-free-002) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary)、[`MW-004`](../world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)、[`CR-003`](../world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | 按 AC 分别核对成熟世界认可授予/到期/撤销、双人容量竞争、重复申领、独立恢复及早期入口信号零世界效果（待取得对照记录） | `test_tier_full` |
+| [REQ-ENTRY-SERVICE-EXIT-001](#req-entry-service-exit-001) / [AC-ENTRY-SERVICE-EXIT-001](#ac-entry-service-exit-001) | `producer_system_designer` / `liveops_community` / 对应服务、数据与 Runtime owner | [持续服务退出](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-exit) | [退出核对方法](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-service-exit)；实际退出能力、义务处置和玩家下一步按服务验证 | `test_tier_required`；真实服务技术路径沿原专业验收 |

@@ -78,7 +78,7 @@ jobs:
       actions: read
       packages: read
     container: &formal-candidate-container
-      image: &formal-candidate-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde
+      image: &formal-candidate-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb
       options: >-
         --user 1001:1001 --init
         --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
@@ -105,7 +105,7 @@ jobs:
         if: env.FORMAL_CANDIDATE_IMAGE != ''
         run: |
           set -euo pipefail
-          test "$FORMAL_CANDIDATE_IMAGE" = ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde
+          test "$FORMAL_CANDIDATE_IMAGE" = ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb
           test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
           case "$GITHUB_JOB" in
             formal-debug-build|formal-endpoint-build|formal-test-build|formal-process-tests) ;;
@@ -195,7 +195,7 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
           save-if: false
-          shared-key: ci-formal-debug-deps-image-7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde
+          shared-key: ci-formal-debug-deps-image-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
           cache-on-failure: false
@@ -431,7 +431,7 @@ jobs:
       actions: read
       packages: read
     container: &formal-trusted-container
-      image: &formal-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde
+      image: &formal-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb
       options: >-
         --user 1001:1001 --init
         --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
@@ -528,7 +528,7 @@ jobs:
         env:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
-          shared-key: ci-formal-debug-deps-image-7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde
+          shared-key: ci-formal-debug-deps-image-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb
           cache-provider: github
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
@@ -550,7 +550,7 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
           GH_TOKEN: ${{ github.token }}
         with:
-          shared-key: ci-formal-debug-deps-image-7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde
+          shared-key: ci-formal-debug-deps-image-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb
           cache-provider: github
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS

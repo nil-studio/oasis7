@@ -8,8 +8,9 @@ use oasis7_agent_api::world_quote::{
     BatchPreset, BuiltinRecipeDownstreamAffordability, BuiltinRecipePacingParams,
     FACTORY_DURABILITY_MAX_PPM, FactoryDurabilityStepEvaluation,
     STARTER_FOLLOWUP_TRANSFER_RESERVE_ELECTRICITY, STARTER_NEXT_FACTORY_BUILD_COST_ELECTRICITY,
-    builtin_paced_recipe_plan, canonical_recipe_preset_batches,
+    builtin_or_progression_paced_recipe_plan, canonical_recipe_preset_batches,
     canonical_recipe_throughput_quantum_k, evaluate_factory_durability_step,
+    progression_mining_recipe_batch_preset_counts, progression_mining_recipe_throughput_quantum_k,
     resolve_degraded_power_surcharge_bps, resolve_profile_throughput_quantum_k,
 };
 use oasis7_wasm_abi::{FactoryProfileV1, RecipeExecutionPlan, RecipeProfileV1};
@@ -72,7 +73,10 @@ pub fn resolve_world_liquidity_preset_pacing_params(
 ) -> Option<BuiltinRecipePacingParams> {
     let mut pacing = resolve_world_recipe_pacing_params(state, factory_id, recipe_id);
     if pacing.throughput_quantum_k.is_none() {
-        pacing.throughput_quantum_k = Some(canonical_recipe_throughput_quantum_k(recipe_id)?);
+        pacing.throughput_quantum_k = Some(
+            canonical_recipe_throughput_quantum_k(recipe_id)
+                .or_else(|| progression_mining_recipe_throughput_quantum_k(recipe_id))?,
+        );
     }
     Some(pacing)
 }
@@ -103,7 +107,7 @@ pub fn build_world_paced_builtin_recipe_plan(
     accepted_batches: u32,
 ) -> Option<RecipeExecutionPlan> {
     let pacing = resolve_world_recipe_pacing_params(state, factory_id, recipe_id);
-    builtin_paced_recipe_plan(recipe_id, accepted_batches, pacing)
+    builtin_or_progression_paced_recipe_plan(recipe_id, accepted_batches, pacing)
 }
 
 /// Builds the world-authoritative [`RecipeExecutionPlan`] for one canonical [`BatchPreset`],
@@ -114,9 +118,16 @@ pub fn build_world_preset_builtin_recipe_plan(
     recipe_id: &str,
     preset: BatchPreset,
 ) -> Option<RecipeExecutionPlan> {
-    let batches = canonical_recipe_preset_batches(recipe_id, preset)?;
+    let batches = canonical_recipe_preset_batches(recipe_id, preset).or_else(|| {
+        let counts = progression_mining_recipe_batch_preset_counts(recipe_id)?;
+        Some(match preset {
+            BatchPreset::Small => counts[0],
+            BatchPreset::Balanced => counts[1],
+            BatchPreset::FullLoad => counts[2],
+        })
+    })?;
     let pacing = resolve_world_liquidity_preset_pacing_params(state, factory_id, recipe_id)?;
-    builtin_paced_recipe_plan(recipe_id, batches, pacing)
+    builtin_or_progression_paced_recipe_plan(recipe_id, batches, pacing)
 }
 
 /// Resolves the next starter factory (`factory.assembler.mk1`) construction electricity cost

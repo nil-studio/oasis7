@@ -11,10 +11,7 @@ impl HostedModelClient {
         const PAGE_LIMIT: usize = 64;
         let mut connections = self.manager.list(p).map_err(connection_error)?;
         connections.sort_by(|a, b| a.id.cmp(&b.id));
-        let values: Vec<_> = connections
-            .iter()
-            .map(|c| self.execution_snapshot(c))
-            .collect();
+        let values: Vec<_> = connections.iter().map(snapshot).collect();
         // Bind every continuation to the authenticated account, session, and full
         // sanitized read cut. Any concurrent state change requires a fresh read;
         // callers must never splice two different cuts into a complete list.

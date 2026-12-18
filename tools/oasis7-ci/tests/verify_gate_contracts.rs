@@ -109,7 +109,10 @@ fn verify_gate_validates_required_and_full_gates_and_rejects_failures() {
         ])
         .output()
         .unwrap();
-    assert!(!bad_out.status.success(), "expected skipped required job to fail");
+    assert!(
+        !bad_out.status.success(),
+        "expected skipped required job to fail"
+    );
 
     let _ = fs::remove_dir_all(&tmp);
 }

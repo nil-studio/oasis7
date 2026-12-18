@@ -20,7 +20,7 @@
 - `WorldState.main_token_genesis_buckets`
 - `WorldState.main_token_treasury_balances`
 
-## 3.1 TIGR-1 创世参数表（草案）
+### 3.1 TIGR-1 创世参数表（草案）
 - 实现约束：
   - `InitializeMainTokenGenesis` 当前只会把 bucket 分配写入 recipient account 的 `vested_balance`，不会直接初始化 `main_token_treasury_balances`。
   - 因此本表中的 `protocol:*` recipient 全部是 custody account 名称草案，不等于 runtime treasury bucket 名称。
@@ -36,13 +36,13 @@
 | `security_reserve_emergency` | `1000` | `protocol:security-council-reserve` | security council multisig | `0` | `0` | `0` | emergency only | 安全事故与协议防御储备 |
 | `foundation_ops_reserve` | `500` | `protocol:foundation-ops` | ops multisig | `0` | `90` | `730` | monthly or quarterly | 基础设施与运营成本储备 |
 
-## 3.2 控制边界汇总
+### 3.2 控制边界汇总
 - 项目战略控制：`team_long_term_vesting + early_contributor_reward_reserve + security_reserve_emergency + foundation_ops_reserve = 5000 bps`
 - 协议长期储备：`node_service_genesis_custody + staking_genesis_custody = 3500 bps`
 - 生态/治理储备：`ecosystem_governance_reserve = 1500 bps`
 - 创始人个人直持：不单列独立大 bucket；如需个人受益，必须内嵌在 `team_long_term_vesting` 受益人表内并继续受 `500~1000 bps` 目标区间与 `1500 bps` 硬上限约束。
 
-## 3.2A 创世绝对总量冻结（TIGR-9）
+### 3.2A 创世绝对总量冻结（TIGR-9）
 - 当前冻结值：`main_token_config.initial_supply = 10,000,000,000 OC`
 - 对应首年非团队外部释放边界：
   - 目标：`100,000,000~200,000,000 OC`
@@ -59,14 +59,14 @@
 | `foundation_ops_reserve` | `500` | `500,000,000 OC` |
 - 该口径下 `allocated_amount` 全为整数，runtime rounding remainder 为 `0`；执行清单继续沿用 runtime 真值算法，但当前冻结值不会触发补差额分配。
 
-## 3.3 TIGR-4 制作人执行路径决策
+### 3.3 TIGR-4 制作人执行路径决策
 - 当前 limited preview 期间，`early_contributor_reward_reserve` 保持为独立的 reward multisig / producer approval 执行路径，不并入 `ecosystem_pool`。
 - 原因-1：`InitializeMainTokenGenesis` 当前只把分配写入 recipient account `vested_balance`，创世时并不会直接生成 treasury bucket 余额。
 - 原因-2：limited preview 需要更强的低流通与低承诺纪律，独立储备更容易把“贡献奖励”与“生态 grant”分开管理。
 - 原因-3：`TIGR-3` 已把奖励口径固定为 contribution-based review，如果现在并入 `ecosystem_pool`，会放大对外对 grant / reward / airdrop 的语义混淆。
 - 重审条件：至少完成 1~2 轮真实贡献奖励台账、审批记录与复盘，再由新专题决定是否迁移到 fully on-chain 的治理分发路径。
 
-## 3.4 TIGR-5 正式执行清单
+### 3.4 TIGR-5 正式执行清单
 - 目标：把 `TIGR-1` 的逻辑草案收成 pre-mint freeze sheet，明确每个 bucket 的 `recipient_slot_id / controller_slot_id / signer_policy / runtime_target / freeze_status`。
 - runtime 真值：
   - `Action::InitializeMainTokenGenesis` 输入的是 `MainTokenGenesisAllocationPlan`。

@@ -292,8 +292,8 @@ class WorkflowCorePart2(unittest.TestCase):
             self.assertIn('save-if: false', rust_cache_steps(job)[0])
             return
         allowed_images = (
-            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde',
-            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:76a98251fa3f46201acdbc569b640a310ec2a0602377383a59a2c71d3e0488bc',
+            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb',
+            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:098efa0b715c5ff6dcd6ca3f445bba5803954c04b92176264fd833f733383188',
         )
         image = re.search(r'^      image: (\S+)$', job, re.M)[1]
         self.assertIn(image, allowed_images)
@@ -551,7 +551,10 @@ class WorkflowCorePart2(unittest.TestCase):
             root = Path(directory)
             authority = root / 'ci-authority'
             authority.mkdir()
-            (authority / 'ci-formal-plan.py').write_bytes((ROOT / 'scripts/ci-formal-plan.py').read_bytes())
+            if (ROOT / 'scripts/ci-formal-plan.py').is_file():
+                (authority / 'ci-formal-plan.py').write_bytes((ROOT / 'scripts/ci-formal-plan.py').read_bytes())
+            if (ROOT / 'scripts/governance/ci_gate/execute_lane_policy.py').is_file():
+                (authority / 'execute_lane_policy.py').write_bytes((ROOT / 'scripts/governance/ci_gate/execute_lane_policy.py').read_bytes())
             plan = large_transport_plan()
             plan['tested_sha'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
             del plan['custody_execution_version']
@@ -747,6 +750,7 @@ class WorkflowCorePart2(unittest.TestCase):
         self.assertIn('save-if: false', ws_cand)
         self.assertNotIn('actions/cache/save', ws_cand)
         self.assertNotIn('ci-workspace-cache.py stage', ws_cand)
+        self.assertNotIn('workspace-cache stage', ws_cand)
         self.assertIn('ordinary-workspace-cache-workspace-report-${{ github.sha }}', ws_cand)
         self.assertIn('ordinary-candidate-runtime-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}', cand)
         self.assertIn('--shard-job-name oasis7-test-build-candidate', ws_cand)

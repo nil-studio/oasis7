@@ -366,7 +366,7 @@
       "source": "crates/oasis7_game_client/src/dev_test_service_cli.rs",
       "entry": "run",
       "callers": {
-      "crates/oasis7_game_client/src/commands.rs": "ad93322394df23a73f3ef9c5c092bddcc49cba7da70c5590fdf4948f014f9e0f",
+      "crates/oasis7_game_client/src/commands.rs": "3732221ecc5a6d7f5c8d626b198d25a5b2120afae810846cb02894bc56a8e4c8",
         "crates/oasis7_game_client/src/bin/oasis7_game_client.rs": "f0e672b7b81c4b6259ce3c6286ec2345558b9f7c3b5e1c87e4dd26cc2ed87587"
       },
       "tests": [
@@ -2932,7 +2932,7 @@
     {
       "match": [
         "scripts/cargo-dev-architecture*",
-        "scripts/tests/cargo-dev-architecture*.test.py"
+        "scripts/governance/ci_architecture/**"
       ],
       "groups": ["rust_baseline", "cargo_tooling_contracts"],
       "reason": "cargo_architecture_boundaries"
@@ -3317,7 +3317,7 @@
         "scripts/check-standalone-tool-lockfiles*",
         "scripts/tests/check-standalone-tool-lockfiles.test.sh",
         "scripts/check-launcher-p2p-dependency*",
-        "scripts/tests/cargo-dev-architecture*.test.py",
+        "scripts/governance/ci_architecture/test_ci_architecture.py",
         "scripts/tests/cargo-dev-lib*.test.sh",
         "scripts/tests/cargo-dev-sccache*.test.sh",
         "scripts/tests/cargo-dev-worktree-isolation*.test.sh",

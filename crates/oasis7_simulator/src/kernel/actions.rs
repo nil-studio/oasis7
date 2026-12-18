@@ -20,6 +20,7 @@ struct RecipePlan {
     electricity_per_batch: i64,
     hardware_per_batch: i64,
     data_output_per_batch: i64,
+    deposit_material_input: Option<(&'static str, i64)>,
     finished_product_id: &'static str,
     finished_product_units_per_batch: i64,
 }
@@ -27,7 +28,7 @@ struct RecipePlan {
 const LOCATION_ELECTRICITY_POOL_REMOVED_NOTE: &str = "location electricity pool removed";
 const FACTORY_KIND_SMELTER_MK1: &str = "factory.smelter.mk1";
 const FACTORY_KIND_ASSEMBLER_MK1: &str = "factory.assembler.mk1";
-const FACTORY_KIND_RADIATION_POWER_MK1: &str = "factory.power.radiation.mk1";
+const FACTORY_KIND_MINER_MK1: &str = "factory.miner.mk1";
 
 #[derive(Debug, Clone, Copy)]
 struct PreparedPowerTransfer {

@@ -108,7 +108,7 @@ fn validate_archive_aliases(
         .ok_or("invalid compact workspace archive envelope")?;
     if env.len() != 2
         || env.get("version").and_then(JsonValue::as_int) != Some(1)
-        || !env.get("aliases").is_some_and(|v| v.as_object().is_some())
+        || env.get("aliases").is_none_or(|v| v.as_object().is_none())
     {
         return Err("invalid compact workspace archive envelope".to_string());
     }

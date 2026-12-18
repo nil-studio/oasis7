@@ -65,15 +65,13 @@ describe("viewer hosted auth gate and visual fixtures", () => {
         core.state.auth.error = "session_revoked";
         core.state.auth.revokeReason = "qa-kick";
         core.state.auth.revokedBy = "qa";
-        core.state.hostedLogin.handle = "player@example.com";
       },
     });
 
     screen.getByText("Runtime Diagnostics").click();
     fireEvent.click(await screen.findByRole("button", { name: "Have an account? Sign in" }));
     expect(await screen.findByRole("dialog", { name: "Sign In to Play" })).toBeInTheDocument();
-    expect((await screen.findAllByRole("button", { name: "Request Login Code" })).length).toBeGreaterThan(0);
-    expect(screen.getAllByLabelText("Email").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Request Login Code" })).not.toBeInTheDocument();
     expect(screen.getByText("upgrade_after_player_session")).toBeInTheDocument();
     expect(
       screen.getAllByText(
@@ -105,43 +103,24 @@ describe("viewer hosted auth gate and visual fixtures", () => {
     expect(screen.queryByRole("dialog", { name: "Sign In to Play" })).not.toBeInTheDocument();
   });
 
-  it("surfaces hosted login retry-after guidance when OTP resend is throttled", async () => {
+  it.each([401, 404, 503])("reports Identity v2 failure %s without opening legacy email", async status => {
+    globalThis.fetch.mockImplementation(async url => {
+      if (String(url).endsWith("/hosted-account/v2/capabilities")) {
+        return { ok: false, status, json: async () => ({ error_code: "identity_v2_required" }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
     await renderViewerApp({
       autoBindSnapshotAgent: false,
-      setupAfterMount(core) {
-        core.state.hostedAccess = sampleHostedPublicJoinAccess();
-        core.state.hostedLogin.handle = "player@example.com";
-        core.state.hostedLogin.error = "a login code was just sent for this email; retry in 21 seconds (retry in 21s)";
-        core.state.hostedLogin.retryAfterSeconds = 21;
-      },
+      setupAfterMount(core) { core.state.hostedAccess = sampleHostedPublicJoinAccess(); },
     });
 
-    screen.getByText("Runtime Diagnostics").click();
-    expect(
-      (await screen.findAllByText("a login code was just sent for this email; retry in 21 seconds (retry in 21s)")).length,
-    ).toBeGreaterThan(0);
-    expect((await screen.findAllByText("retry_after=21s")).length).toBeGreaterThan(0);
-  });
-
-  it("clears hosted login retry guidance immediately when the player edits the email", async () => {
-    await renderViewerApp({
-      autoBindSnapshotAgent: false,
-      setupAfterMount(core) {
-        core.state.hostedAccess = sampleHostedPublicJoinAccess();
-        core.state.hostedLogin.handle = "player@example.com";
-        core.state.hostedLogin.error = "a login code was just sent for this email; retry in 21 seconds (retry in 21s)";
-        core.state.hostedLogin.retryAfterSeconds = 21;
-      },
-    });
-
-    expect((await screen.findAllByText("retry_after=21s")).length).toBeGreaterThan(0);
-
-    fireEvent.input(document.getElementById("gate-hosted-login-handle"), {
-      target: { value: "next-player@example.com" },
-    });
-
-    expect(screen.queryByText("retry_after=21s")).not.toBeInTheDocument();
-    expect(screen.queryByText(/retry in 21 seconds/i)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Have an account? Sign in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign In to Play" });
+    expect(await within(dialog).findByText(`Identity v2 is unavailable (HTTP ${status})`)).toBeVisible();
+    expect(within(dialog).queryByLabelText("Email")).toBeNull();
+    expect(dialog.querySelector("[data-auth-action='start-login'],[data-auth-action='complete-login']")).toBeNull();
+    expect(globalThis.fetch.mock.calls.some(([url]) => /hosted-account\/login\/(start|complete)/.test(String(url)))).toBe(false);
   });
 
   it("keeps keyboard focus inside the hosted login gate while it is modal", async () => {
@@ -149,7 +128,6 @@ describe("viewer hosted auth gate and visual fixtures", () => {
       autoBindSnapshotAgent: false,
       setupAfterMount(core) {
         core.state.hostedAccess = sampleHostedPublicJoinAccess();
-        core.state.hostedLogin.handle = "player@example.com";
       },
     });
 
@@ -157,11 +135,10 @@ describe("viewer hosted auth gate and visual fixtures", () => {
     expect(within(welcome).getAllByRole("button")).toHaveLength(2);
     fireEvent.click(within(welcome).getByRole("button", { name: "Have an account? Sign in" }));
     const dialog = await screen.findByRole("dialog", { name: "Sign In to Play" });
-    const emailInput = await within(dialog).findByLabelText("Email");
     const backButton = await within(dialog).findByRole("button", { name: "Back" });
 
     await waitFor(() => {
-      expect(document.activeElement).toBe(emailInput);
+      expect(dialog.contains(document.activeElement)).toBe(true);
     });
 
     backButton.focus();
@@ -173,7 +150,7 @@ describe("viewer hosted auth gate and visual fixtures", () => {
     dialog.dispatchEvent(tabEvent);
 
     expect(tabEvent.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(emailInput);
+    expect(document.activeElement).toBe(backButton);
   });
 
   it("marks hosted backend reauth as available once a browser player session is registered", async () => {
@@ -357,7 +334,7 @@ describe("viewer hosted auth gate and visual fixtures", () => {
     )).toBe(true);
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 
-  it("forces a hosted login gate fixture with reserved retry/error guidance", async () => {
+  it("forces a hosted Identity v2 login gate fixture", async () => {
     await renderViewerApp({
       snapshot: null,
       search: `${viewerUrl()}&viewer_visual_fixture=hosted_login_gate`,
@@ -365,10 +342,8 @@ describe("viewer hosted auth gate and visual fixtures", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Sign In to Play" });
     expect(dialog).toHaveAttribute("data-viewer-fixture-state", "hosted_login_gate");
-    expect(await within(dialog).findByDisplayValue("player@example.com")).toBeInTheDocument();
-    expect(within(dialog).getByText("challenge=fixture-challenge")).toBeInTheDocument();
-    expect(within(dialog).getByText("Enter the latest verification code to continue.")).toBeInTheDocument();
-    expect(within(dialog).getByText("retry_after=18s")).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Identity v2 is unavailable/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("Email")).not.toBeInTheDocument();
     expect(screen.queryByText(/wallet/i)).not.toBeInTheDocument();
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 

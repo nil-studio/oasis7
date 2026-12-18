@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from typing import Any
 
 
@@ -98,3 +99,7 @@ WORKSPACE_CACHE_POLICY: dict[str, Any] = {
 
 def dump_workspace_cache_policy_json() -> str:
     return json.dumps(WORKSPACE_CACHE_POLICY, indent=2, sort_keys=True) + "\n"
+
+
+if __name__ == "__main__":
+    sys.stdout.write(dump_workspace_cache_policy_json())

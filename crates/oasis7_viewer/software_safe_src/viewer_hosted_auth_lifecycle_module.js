@@ -2,7 +2,6 @@ export function createViewerHostedAuthLifecycleModule({
   state,
   windowRef = window,
   LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE,
-  HOSTED_ACCOUNT_LOGIN_START_ROUTE,
   HOSTED_STRONG_AUTH_GRANT_ROUTE,
   HOSTED_PLAYER_SESSION_RELEASE_ROUTE,
   isHostedPublicJoinDeploymentMode,
@@ -13,7 +12,6 @@ export function createViewerHostedAuthLifecycleModule({
   getAuthNonceCounter,
   persistLocalTestPlayerSession,
   maybeRecoverLocalTestStarterBindingFromSnapshot,
-  completeHostedAccountLogin,
   ensureHostedAuthSigningKey,
   authCredentials,
   scheduleHostedRuntimeSyncTimeout,
@@ -85,66 +83,6 @@ export function createViewerHostedAuthLifecycleModule({
     return state.auth;
   }
 
-  async function startHostedAccountLogin() {
-    if (!canAutoIssueHostedPlayerSession()) {
-      return { ok: false, reason: "hosted account login is unavailable on this lane" };
-    }
-    const channel = "email";
-    state.hostedLogin.channel = channel;
-    const handle = String(state.hostedLogin.handle || "").trim();
-    if (!handle) {
-      state.hostedLogin.error = "email is required before login can start";
-      render();
-      return { ok: false, reason: state.hostedLogin.error };
-    }
-    state.hostedLogin.startInFlight = true;
-    state.hostedLogin.error = null;
-    state.hostedLogin.retryAfterSeconds = null;
-    render();
-    try {
-      const response = await fetch(HOSTED_ACCOUNT_LOGIN_START_ROUTE, {
-        method: "POST", cache: "no-store",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ channel, handle }),
-      });
-      const payload = await response.json();
-      if (!response.ok || !payload?.ok || !payload?.challenge?.challenge_id) {
-        const retryAfterSeconds = payload?.retry_after_seconds == null ? null : Number(payload.retry_after_seconds);
-        const baseMessage = payload?.error || payload?.error_code || `hosted account login start failed with HTTP ${response.status}`;
-        const message = retryAfterSeconds && Number.isFinite(retryAfterSeconds)
-          ? `${baseMessage} (retry in ${retryAfterSeconds}s)`
-          : baseMessage;
-        const hostedLoginError = new Error(message);
-        hostedLoginError.hostedLoginRetryAfterSeconds = retryAfterSeconds;
-        throw hostedLoginError;
-      }
-      state.hostedLogin.challengeId = String(payload.challenge.challenge_id || "").trim() || null;
-      state.hostedLogin.maskedLoginHint = String(payload.challenge.masked_login_hint || "").trim() || null;
-      state.hostedLogin.deliveryMode = String(payload.challenge.delivery_mode || "").trim() || null;
-      state.hostedLogin.code = "";
-      state.hostedLogin.expiresAtUnixMs = payload?.challenge?.expires_at_unix_ms == null ? null : Number(payload.challenge.expires_at_unix_ms);
-      state.hostedLogin.retryAfterSeconds = null;
-      state.hostedLogin.accountExists = false;
-      state.hostedLogin.startInFlight = false;
-      state.hostedLogin.completeInFlight = false;
-      state.hostedLogin.error = null;
-      render();
-      return { ok: true, challengeId: state.hostedLogin.challengeId };
-    } catch (error) {
-      state.hostedLogin.startInFlight = false;
-      if (error?.hostedLoginRetryAfterSeconds != null) {
-        state.hostedLogin.retryAfterSeconds = Number(error.hostedLoginRetryAfterSeconds);
-      }
-      state.hostedLogin.error = String(error);
-      render();
-      return { ok: false, reason: state.hostedLogin.error };
-    }
-  }
-
-  async function issueHostedPlayerIdentity() {
-    return completeHostedAccountLogin();
-  }
-
   async function ensureHostedPlayerAuthAvailable() {
     if (canAutoIssueLocalTestPlayerSession()) {
       const expectedAuth = state.auth;
@@ -158,19 +96,6 @@ export function createViewerHostedAuthLifecycleModule({
       return localTestPlayerSessionInFlight.promise;
     }
     return state.auth;
-  }
-
-  async function retryHostedPlayerIdentityIssue() {
-    if (!canAutoIssueHostedPlayerSession()) {
-      return { ok: false, reason: "hosted account login is unavailable on this lane" };
-    }
-    const auth = state.hostedLogin.challengeId ? await completeHostedAccountLogin() : await startHostedAccountLogin();
-    render();
-    return {
-      ok: auth?.available === true || auth?.ok === true,
-      playerId: auth?.playerId || null,
-      error: auth?.error || state.hostedLogin.error,
-    };
   }
 
   async function requestHostedStrongAuthGrant(actionId, agentId) {
@@ -256,8 +181,7 @@ export function createViewerHostedAuthLifecycleModule({
 
   return {
     canAutoIssueHostedPlayerSession, isLoopbackHostname, hostnameFromUrl,
-    canAutoIssueLocalTestPlayerSession, issueLocalTestPlayerSession, startHostedAccountLogin,
-    issueHostedPlayerIdentity, ensureHostedPlayerAuthAvailable, retryHostedPlayerIdentityIssue,
+    canAutoIssueLocalTestPlayerSession, issueLocalTestPlayerSession, ensureHostedPlayerAuthAvailable,
     requestHostedStrongAuthGrant, sendReconnectSync, probeHostedRuntimeSession, releaseHostedPlayerSlot,
   };
 }

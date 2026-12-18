@@ -1,12 +1,17 @@
+#!/usr/bin/env python3
+"""Hermetic offline contract tests for native `oasis7-ci check-graph` architecture checks."""
+from __future__ import annotations
+
 import json
+import os
+from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from supplement_policy import dump_architecture_supplement_json
+from supplement_policy import dump_architecture_supplement_json  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RULES_PATH = REPO_ROOT / "scripts/cargo-dev-architecture.json"
@@ -15,64 +20,205 @@ RULES_PATH = REPO_ROOT / "scripts/cargo-dev-architecture.json"
 class NativeArchitectureParityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        subprocess.run(
-            ["cargo", "build", "--locked", "--offline", "--manifest-path", str(REPO_ROOT / "tools/oasis7-ci/Cargo.toml")],
-            check=True,
-        )
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-arch-build-home-") as empty_home:
+            env = dict(os.environ, CARGO_HOME=empty_home)
+            subprocess.run(
+                [
+                    "cargo",
+                    "build",
+                    "--locked",
+                    "--offline",
+                    "--manifest-path",
+                    str(REPO_ROOT / "tools/oasis7-ci/Cargo.toml"),
+                ],
+                env=env,
+                check=True,
+            )
         cls.bin_path = REPO_ROOT / "tools/oasis7-ci/target/debug/oasis7-ci"
 
-    def test_real_repo_feature_inventory_matches_legacy_python_inspector(self) -> None:
-        rust_out = subprocess.check_output(
-            [str(self.bin_path), "check-graph", "--feature-inventory", "--repo-root", str(REPO_ROOT)],
-            text=True,
-        )
-        py_out = subprocess.check_output(
-            ["python3", str(REPO_ROOT / "scripts/cargo-dev-architecture.py"), "--feature-inventory"],
-            cwd=REPO_ROOT,
-            text=True,
-        )
-        self.assertEqual(json.loads(rust_out), json.loads(py_out))
+    def test_real_repo_feature_inventory_works_with_empty_cargo_home_and_covers_feature_policy(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-empty-home-") as empty_home:
+            env = dict(os.environ, CARGO_HOME=empty_home)
+            rust_out = subprocess.check_output(
+                [str(self.bin_path), "check-graph", "--feature-inventory", "--repo-root", str(REPO_ROOT)],
+                env=env,
+                text=True,
+            )
+            rust_out_second = subprocess.check_output(
+                [str(self.bin_path), "check-graph", "--feature-inventory", "--repo-root", str(REPO_ROOT)],
+                env=env,
+                text=True,
+            )
+        self.assertEqual(rust_out, rust_out_second)
+        inv = json.loads(rust_out)
+        rules_doc = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(inv.get("revision"), rules_doc["feature_policy"]["revision"])
+        facts = inv.get("facts")
+        self.assertIsInstance(facts, list)
+        self.assertGreater(len(facts), 50)
+        fact_set = {tuple(item) for item in facts}
+        active_policy_facts = {
+            tuple(entry["fact"])
+            for entry in rules_doc["feature_policy"]["entries"]
+            if entry.get("state") == "active"
+        }
+        self.assertTrue(active_policy_facts.issubset(fact_set))
 
-    def test_real_repo_supplement_and_targeted_profile_graphs_pass(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="oasis7-ci-arch-sup-") as td:
-            sup_path = Path(td) / "supplement.json"
-            sup_path.write_text(dump_architecture_supplement_json(), encoding="utf-8")
-            proc = subprocess.run(
+    def test_hermetic_workspace_architecture_rules_and_supplement_work_offline_with_empty_cargo_home(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-arch-hermetic-") as td:
+            root = Path(td) / "ws"
+            empty_home = Path(td) / "empty-cargo-home"
+            empty_home.mkdir(parents=True)
+            (root / "crates/core_pkg/src").mkdir(parents=True)
+            (root / "crates/app_pkg/src").mkdir(parents=True)
+            (root / "docs").mkdir(parents=True)
+            (root / "scripts").mkdir(parents=True)
+
+            (root / "Cargo.toml").write_text(
+                '[workspace]\nresolver = "2"\nmembers = ["crates/core_pkg", "crates/app_pkg"]\n',
+                encoding="utf-8",
+            )
+            (root / "crates/core_pkg/Cargo.toml").write_text(
+                '[package]\nname = "core_pkg"\nversion = "0.1.0"\nedition = "2021"\n\n[features]\ndefault = []\n',
+                encoding="utf-8",
+            )
+            (root / "crates/core_pkg/src/lib.rs").write_text(
+                "pub const SEED_ANCHOR: u32 = 7;\npub fn compute_fact() -> u32 { 42 }\n",
+                encoding="utf-8",
+            )
+            (root / "crates/app_pkg/Cargo.toml").write_text(
+                '[package]\nname = "app_pkg"\nversion = "0.1.0"\nedition = "2021"\n'
+                '[dependencies]\ncore_pkg = { path = "../core_pkg" }\n',
+                encoding="utf-8",
+            )
+            (root / "crates/app_pkg/src/lib.rs").write_text(
+                "pub fn run() -> u32 { core_pkg::compute_fact() }\n",
+                encoding="utf-8",
+            )
+            (root / "docs/arch.md").write_text(
+                "# Architecture Rules\n\n## Core Boundary\nCore never depends on App.\n",
+                encoding="utf-8",
+            )
+            env = dict(os.environ, CARGO_HOME=str(empty_home))
+            subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=root, env=env, check=True)
+
+            rules = {
+                "revision": 1,
+                "rules": [
+                    {
+                        "key": "core-never-depends-on-app",
+                        "upstream": "docs/arch.md#core-boundary",
+                        "roots": [{"name": "core_pkg", "source": None}],
+                        "forbidden": [{"name": "app_pkg", "source": None}],
+                        "allows": ["pure core domain"],
+                        "exceptions": [],
+                        "declaration_kinds": ["normal", "build", "dev"],
+                        "kinds": ["normal", "build"],
+                        "empty_default": True,
+                        "forbidden_feature_tokens": ["banned_feat"],
+                        "required_profiles": ["core-prod"],
+                        "profiles": [
+                            {
+                                "id": "core-prod",
+                                "target": "host",
+                                "mode": "production",
+                                "default_features": True,
+                                "features": [],
+                            }
+                        ],
+                    }
+                ],
+                "source_rules": [
+                    {
+                        "key": "core-pure-facts",
+                        "level": "error",
+                        "owner": "arch",
+                        "upstream": "docs/arch.md#core-boundary",
+                        "file": "crates/core_pkg/src/lib.rs",
+                        "functions": ["compute_fact"],
+                        "forbidden_paths": [["std", "process", "id"]],
+                    }
+                ],
+            }
+            sup = {
+                "schema_version": 1,
+                "anchor_reference_rules": [
+                    {
+                        "key": "seed-anchor-wired",
+                        "level": "error",
+                        "upstream": "docs/arch.md#core-boundary",
+                        "restricted_identifiers": ["SEED_ANCHOR"],
+                        "allowed_references": [
+                            {
+                                "file": "crates/core_pkg/src/lib.rs",
+                                "function": None,
+                                "fragment": "pub const SEED_ANCHOR: u32 = 7;",
+                            }
+                        ],
+                    }
+                ],
+                "feature_unification_rules": [],
+            }
+            (root / "scripts/rules.json").write_text(json.dumps(rules), encoding="utf-8")
+            (root / "scripts/sup.json").write_text(json.dumps(sup), encoding="utf-8")
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", str(root), "-c", "user.name=T", "-c", "user.email=t@e.invalid", "commit", "-qm", "init"],
+                check=True,
+            )
+
+            ok_proc = subprocess.run(
                 [
                     str(self.bin_path),
                     "check-graph",
                     "--repo-root",
-                    str(REPO_ROOT),
+                    str(root),
                     "--architecture-rules",
-                    str(RULES_PATH),
+                    "scripts/rules.json",
                     "--architecture-supplement",
-                    str(sup_path),
-                    "--graphs-only",
-                    "--profile",
-                    "consensus-host",
+                    "scripts/sup.json",
                     "--json",
                 ],
+                cwd=root,
+                env=env,
                 capture_output=True,
                 text=True,
                 check=False,
             )
-        doc = json.loads(proc.stdout)
-        by_rule = {}
-        for item in doc["results"]:
-            by_rule.setdefault(item.get("rule"), []).append(item)
+            self.assertEqual(ok_proc.returncode, 0, ok_proc.stderr + ok_proc.stdout)
+            ok_doc = json.loads(ok_proc.stdout)
+            self.assertTrue(all(r["status"] == "pass" for r in ok_doc["results"]), ok_doc)
 
-        for key in (
-            "node-network-policy-facts",
-            "trusted-runtime-envelope-seed",
-            "l0-third-party-feature-unification-floor",
-        ):
-            self.assertIn(key, by_rule, f"missing rule {key} in output")
-            for entry in by_rule[key]:
-                self.assertEqual(entry["status"], "pass", entry)
-
-        violations = [r for r in doc["results"] if r.get("status") in ("violation", "inspection_error")]
-        self.assertEqual(violations, [])
-
+            # Introducing reverse edge core_pkg -> app_pkg must fail closed with violation even offline
+            (root / "crates/core_pkg/Cargo.toml").write_text(
+                '[package]\nname = "core_pkg"\nversion = "0.1.0"\nedition = "2021"\n\n[features]\ndefault = []\n'
+                '[dev-dependencies]\napp_pkg = { path = "../app_pkg" }\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=root, env=env, check=True)
+            bad_proc = subprocess.run(
+                [
+                    str(self.bin_path),
+                    "check-graph",
+                    "--repo-root",
+                    str(root),
+                    "--architecture-rules",
+                    "scripts/rules.json",
+                    "--architecture-supplement",
+                    "scripts/sup.json",
+                    "--graphs-only",
+                    "--json",
+                ],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad_proc.returncode, 0)
+            bad_doc = json.loads(bad_proc.stdout)
+            self.assertTrue(any(r.get("status") == "violation" for r in bad_doc["results"]), bad_doc)
 
     def test_supplement_policy_cli_emits_canonical_json(self) -> None:
         emitted = subprocess.check_output(

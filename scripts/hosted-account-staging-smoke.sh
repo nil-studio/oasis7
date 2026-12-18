@@ -9,28 +9,18 @@ usage() {
   cat <<'USAGE'
 Usage: ./scripts/hosted-account-staging-smoke.sh [options]
 
-Run a local-only legacy SMTP account-continuity diagnostic against
-`oasis7_game_launcher`, with the selected local or staging SMTP/store settings.
-Use hosted-passkey-world-runtime-smoke.mjs to verify the v2 account/runtime flow.
+Exercise Identity v2 email login twice against a loopback Launcher, restarting
+it with the same store. Verify the authenticated session and logout each time.
+The check does not join a world. Use hosted-passkey-world-runtime-smoke.mjs
+for registration, world entry and player-slot checks.
 
-This script does not provide a browser session public key or perform runtime
-session registration. It is not hosted-join readiness evidence.
-
-Default (`--mode local`) behavior:
-1. start a local `hosted_public_join` launcher with the standard SMTP
-   hosted-login delivery lane
-2. complete one email login and capture `hosted_account_id/player_id`
-3. release the issued player slot
-4. restart the launcher against the same hosted account store
-5. complete the same login again and assert the same account/player ids
-
-Both local and staging modes expect a real OTP fetch command so
-the smoke can complete `/login/start -> /login/complete`.
+Both modes need configured SMTP delivery, an explicit test mailbox and an
+OTP command printing the six-digit code for the current challenge. Local mode
+creates an isolated v2 store. Staging uses the supplied staging identity settings.
 
 Options:
   --mode <local|staging>         Smoke mode (default: local)
   --login-handle <email>         Login handle for both passes
-                                 (default local: player@example.com)
   --otp-fetch-command <cmd>      Command that prints the latest OTP for the
                                  current challenge from the cloud delivery lane
   --otp-timeout <secs>           Wait timeout for OTP fetch command (default: 90)
@@ -45,11 +35,12 @@ Options:
                                  Defaults: local=file, staging=inherit
   --launcher-bin <path>          Reuse an existing launcher binary
   --local-server-bin <path>       Reuse an existing oasis7_local_server binary
+  --check-model-management       Verify the retired hosted model path without any provider key
   --skip-build                   Do not build launcher before smoke
   -h, --help                     Show this help
 
 Examples:
-  ./scripts/hosted-account-staging-smoke.sh
+  ./scripts/hosted-account-staging-smoke.sh --login-handle qa@example.org --otp-fetch-command ./read-otp.sh
   ./scripts/hosted-account-staging-smoke.sh --mode staging \
     --login-handle qa-staging@example.com \
     --otp-fetch-command 'scripts/read-staging-otp.sh'
@@ -97,25 +88,9 @@ require_tool() {
   }
 }
 
-json_field() {
-  local path=$1
-  local filter=$2
-  jq -r "$filter" "$path"
-}
-
-urlencode() {
-  local value=$1
-  jq -rn --arg value "$value" '$value | @uri'
-}
-
-extract_otp_code() {
-  local raw=${1:-}
-  printf '%s' "$raw" | tr -d '\r' | grep -Eo '[0-9]{6}' | tail -n 1 || true
-}
-
 run_id="hosted-account-smoke-$(date +%Y%m%d-%H%M%S)"
 mode="local"
-login_handle="${OASIS7_HOSTED_ACCOUNT_SMOKE_LOGIN_HANDLE:-player@example.com}"
+login_handle="${OASIS7_HOSTED_ACCOUNT_SMOKE_LOGIN_HANDLE:-}"
 otp_fetch_command="${OASIS7_HOSTED_ACCOUNT_OTP_FETCH_COMMAND:-}"
 otp_timeout_secs=90
 startup_timeout_secs=120
@@ -129,6 +104,7 @@ store_backend=""
 launcher_bin=""
 local_server_bin=""
 skip_build=0
+check_model_management=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -188,6 +164,10 @@ while [[ $# -gt 0 ]]; do
       local_server_bin="${2:-}"
       shift 2
       ;;
+    --check-model-management)
+      check_model_management=1
+      shift
+      ;;
     --skip-build)
       skip_build=1
       shift
@@ -209,11 +189,7 @@ done
   exit 2
 }
 [[ "$viewer_host" == "127.0.0.1" ]] || {
-  echo "error: legacy SMTP diagnostic requires --viewer-host 127.0.0.1" >&2
-  exit 2
-}
-[[ "${OASIS7_HOSTED_IDENTITY_V2_ENABLED:-}" != "1" ]] || {
-  echo "error: use the v2 passkey/world-runtime smoke for an identity v2 deployment" >&2
+  echo "error: Identity v2 smoke requires --viewer-host 127.0.0.1" >&2
   exit 2
 }
 [[ "$otp_timeout_secs" =~ ^[0-9]+$ ]] && [[ "$otp_timeout_secs" -gt 0 ]] || {
@@ -242,23 +218,79 @@ if [[ -z "$store_backend" ]]; then
 fi
 
 require_tool python3
-require_tool jq
-require_tool curl
+[[ -n "$otp_fetch_command" ]] || { echo "error: an OTP fetch command is required" >&2; exit 2; }
+[[ "$mode" != local || "$store_backend" == file ]] || {
+  echo "error: local mode requires an isolated file store" >&2; exit 2
+}
+umask 077
+mkdir -p "$out_root"
+run_dir="$(mktemp -d "$out_root/$run_id.XXXXXXXX")"
+unset OASIS7_HOSTED_ACCOUNT_OTP_FETCH_COMMAND OASIS7_HOSTED_ACCOUNT_SMOKE_LOGIN_HANDLE
+if [[ "$mode" == local ]]; then
+  # Keep one namespace and one set of keys across the restart.
+  random_key() { python3 -c 'import secrets; print(secrets.token_hex(32))'; }
+  export OASIS7_HOSTED_IDENTITY_V2_ENABLED=1 OASIS7_HOSTED_EMAIL_ENABLED=1
+  export OASIS7_HOSTED_ACCOUNT_REGISTRATION_ENABLED=1
+  export OASIS7_HOSTED_IDENTITY_SERVICE_ID=smoke OASIS7_HOSTED_IDENTITY_ENVIRONMENT=local
+  export OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH=1 OASIS7_HOSTED_WORLD_IDENTITY_SCOPE=smoke
+  export OASIS7_HOSTED_WEBAUTHN_RP_ID=smoke.example.org
+  export OASIS7_HOSTED_WEBAUTHN_ORIGINS=https://smoke.example.org
+  export OASIS7_HOSTED_WORLD_ID=live-runtime-minimal
+  export OASIS7_HOSTED_WORLD_ADMISSION_MODE=open_preview
+  export OASIS7_HOSTED_IDENTITY_SESSION_KEY OASIS7_HOSTED_IDENTITY_EMAIL_KEY
+  export OASIS7_HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY
+  OASIS7_HOSTED_IDENTITY_SESSION_KEY="$(random_key)"
+  OASIS7_HOSTED_IDENTITY_EMAIL_KEY="$(random_key)"
+  OASIS7_HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY="$(random_key)"
+  OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY="$(random_key)"
+elif [[ "${OASIS7_HOSTED_IDENTITY_V2_ENABLED:-}" != 1 || "${OASIS7_HOSTED_EMAIL_ENABLED:-}" != 1 ]]; then
+  echo "error: staging requires configured Identity v2 and email delivery" >&2; exit 2
+fi
+if [[ "$check_model_management" == 1 ]]; then
+  OASIS7_AGENT_CLIENT_CONFIG="$(cd "$run_dir" && pwd -P)/model-management.toml"
+  export OASIS7_AGENT_CLIENT_CONFIG
+  python3 - "$OASIS7_AGENT_CLIENT_CONFIG" <<'PY_CONFIG'
+import json
+import os
+import sys
+from pathlib import Path
 
-run_dir="$out_root/$run_id"
-mkdir -p "$run_dir"
+origin = os.environ["OASIS7_HOSTED_WEBAUTHN_ORIGINS"].split(",")[0].strip()
+Path(sys.argv[1]).write_text(f"""enabled = true
+public_origin = {json.dumps(origin, ensure_ascii=False)}
+display_name = "Hosted smoke"
+location = "Loopback"
+memory_only_controls_confirmed = true
 
-summary_json_path="$run_dir/hosted-account-smoke-summary.json"
-summary_md_path="$run_dir/hosted-account-smoke-summary.md"
-launcher_first_log="$run_dir/launcher-first.log"
-launcher_second_log="$run_dir/launcher-second.log"
-login_start_first_path="$run_dir/login-start-first.json"
-login_complete_first_path="$run_dir/login-complete-first.json"
-release_first_path="$run_dir/release-first.json"
-login_start_second_path="$run_dir/login-start-second.json"
-login_complete_second_path="$run_dir/login-complete-second.json"
-release_second_path="$run_dir/release-second.json"
-local_store_path="$run_dir/hosted-account-store.json"
+[limits]
+max_calls = 1
+max_tokens = 1000
+max_input_tokens = 512
+max_output_tokens = 256
+max_concurrent = 1
+lease_ms = 120000
+absolute_ms = 120000
+renew_interval_ms = 30000
+
+[[presets]]
+id = "management-smoke"
+provider = "deepseek"
+protocol = "chat_completions"
+model = "deepseek-chat"
+routes = []
+revision = 1
+
+[presets.limits]
+max_input_bytes = 8192
+max_response_bytes = 2097152
+max_output_tokens = 256
+timeout_ms = 30000
+""", encoding="utf-8")
+PY_CONFIG
+fi
+if [[ "$store_backend" != inherit ]]; then
+  export OASIS7_HOSTED_ACCOUNT_STORE_BACKEND="$store_backend"
+fi
 
 if [[ -z "$launcher_bin" ]]; then
   launcher_bin="$(oasis7_cargo_dev_debug_bin_dir "$repo_root")/oasis7_game_launcher"
@@ -285,7 +317,6 @@ fi
 }
 
 launcher_pid=""
-smoke_header_file=""
 cleanup() {
   local exit_code=$?
   trap - EXIT INT TERM
@@ -293,14 +324,17 @@ cleanup() {
     kill "$launcher_pid" >/dev/null 2>&1 || true
     wait "$launcher_pid" >/dev/null 2>&1 || true
   fi
-  [[ -z "$smoke_header_file" ]] || rm -f -- "$smoke_header_file"
+  if [[ -n "$local_state" ]]; then rm -rf -- "$local_state"; fi
   exit "$exit_code"
 }
+local_state=""
 trap cleanup EXIT INT TERM
-
-smoke_header_file="$(mktemp)"
-smoke_token="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
-printf 'X-Oasis7-Legacy-Account-Smoke: %s\n' "$smoke_token" > "$smoke_header_file"
+if [[ "$mode" == local ]]; then
+  local_state="$(mktemp -d)"
+  export OASIS7_HOSTED_REGISTRATION_REPLAY_LEDGER_PATH="$local_state/replay.json"
+  export OASIS7_HOSTED_PLAYER_SESSION_LEDGER_PATH="$local_state/sessions.json"
+  export OASIS7_HOSTED_IDENTITY_SQLITE_PATH="$local_state/identity.sqlite"
+fi
 
 start_launcher() {
   local log_path=$1
@@ -309,15 +343,7 @@ start_launcher() {
     return 1
   }
 
-  local -a env_cmd=(env)
-  env_cmd+=("OASIS7_LOCAL_SERVER_BIN=$local_server_bin")
-  if [[ "$store_backend" != "inherit" ]]; then
-    env_cmd+=("OASIS7_HOSTED_ACCOUNT_STORE_BACKEND=$store_backend")
-  fi
-  if [[ "$store_backend" == "file" ]]; then
-    env_cmd+=("OASIS7_HOSTED_ACCOUNT_STORE_PATH=$local_store_path")
-  fi
-  OASIS7_HOSTED_LEGACY_ACCOUNT_SMOKE_TOKEN="$smoke_token" "${env_cmd[@]}" \
+  OASIS7_LOCAL_SERVER_BIN="$local_server_bin" \
     "$launcher_bin" \
     --deployment-mode hosted_public_join \
     --viewer-static-dir "$viewer_static_dir" \
@@ -354,238 +380,136 @@ stop_launcher() {
   launcher_pid=""
 }
 
-http_base="http://${viewer_host}:${viewer_port}"
+login_round() {
+  SMOKE_MAILBOX="$login_handle" SMOKE_OTP_COMMAND="$otp_fetch_command" \
+    python3 - "$viewer_port" "$otp_timeout_secs" "$1" "$run_dir" "$check_model_management" <<'PY'
+import http.client
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from http.cookies import SimpleCookie
 
-post_json() {
-  local route=$1
-  local payload=$2
-  local out_path=$3
-  curl -fsS --noproxy '*' -H "@$smoke_header_file" \
-    -H 'content-type: application/json' \
-    -X POST \
-    -d "$payload" \
-    "$http_base$route" >"$out_path"
+port, timeout, attempt, directory, check_management = sys.argv[1:]
+origin = os.environ["OASIS7_HOSTED_WEBAUTHN_ORIGINS"].split(",")[0].strip()
+cookies = SimpleCookie()
+csrf = None
+
+def exchange(path, payload=None, *, status=200, cookie_header=None):
+    # Only send cookies back to this one local launcher. Never follow redirects.
+    connection = http.client.HTTPConnection("127.0.0.1", int(port), timeout=30)
+    headers = {"Origin": origin, "Sec-Fetch-Site": "same-origin"}
+    if cookie_header is not None:
+        headers["Cookie"] = cookie_header
+    elif cookies:
+        headers["Cookie"] = "; ".join(k + "=" + v.value for k, v in cookies.items())
+    if payload is not None:
+        headers.update({"Content-Type": "application/json", "X-Oasis7-CSRF": csrf})
+    try:
+        connection.request("GET" if payload is None else "POST",
+                           path,
+                           None if payload is None else json.dumps(payload), headers)
+        reply = connection.getresponse()
+        if reply.status != status:
+            raise SystemExit(f"{attempt}: {path} returned HTTP {reply.status}; expected {status}")
+        for value in reply.headers.get_all("Set-Cookie", []):
+            cookies.load(value)
+        result = json.load(reply)
+    finally:
+        connection.close()
+    return result
+
+def request(path, payload=None):
+    global csrf
+    result = exchange("/api/public/hosted-account/v2" + path, payload)
+    if result.get("api_version") != 2 or result.get("ok") is not True:
+        raise SystemExit(f"{attempt}: invalid Identity v2 reply for {path}")
+    csrf = result.get("csrf_token", csrf)
+    return result
+
+if not request("/capabilities")["email"]["available"] or not csrf:
+    raise SystemExit("Identity v2 email unavailable")
+mailbox = os.environ["SMOKE_MAILBOX"]
+options = request("/email/login/options", {"email": mailbox})
+challenge = options["otp_id"]
+# Exclude launcher-only configuration from the operator's mailbox reader.
+env = {key: val for key, val in os.environ.items()
+       if not key.startswith(("OASIS7_HOSTED_", "SMOKE_"))
+       and key != "OASIS7_AGENT_CLIENT_CONFIG"}
+env.update(HOSTED_ACCOUNT_LOGIN_HANDLE=mailbox, HOSTED_ACCOUNT_CHALLENGE_ID=challenge,
+           HOSTED_ACCOUNT_LOGIN_ATTEMPT=attempt, HOSTED_ACCOUNT_SMOKE_RUN_DIR=directory)
+deadline = time.monotonic() + int(timeout)
+while time.monotonic() < deadline:
+    try:
+        fetch = subprocess.run(["bash", "-c", os.environ["SMOKE_OTP_COMMAND"]],
+                               env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               timeout=max(0.01, deadline - time.monotonic()), text=True)
+    except subprocess.TimeoutExpired:
+        break
+    if fetch.returncode == 0 and re.fullmatch(r"[0-9]{6}", fetch.stdout.strip()):
+        break
+    time.sleep(1)
+if time.monotonic() >= deadline:
+    raise SystemExit("OTP delivery timed out")
+result = request("/email/login/complete", {"otp_id": challenge, "operation_id": challenge,
+                                           "code": fetch.stdout.strip()})
+identity = result["account"]["account_id"]
+if result["phase"] != "authenticated" or not identity:
+    raise SystemExit("login did not produce an authenticated account")
+session = request("/session")
+if session["authentication"]["state"] != "authenticated" or session["account"]["account_id"] != identity:
+    raise SystemExit("unexpected session identity")
+model_base = "/v1/agent-client"
+if check_management == "1":
+    capability = exchange(f"{model_base}/capabilities")
+    if (capability.get("ok") is not True or capability.get("enabled") is not True
+            or capability.get("authenticated") is not True
+            or capability.get("legacy_execution_policy") != "management_only"
+            or capability.get("executor_available") is not False):
+        raise SystemExit(f"{attempt}: hosted model management capability missing")
+    before = exchange(f"{model_base}/model-connections")
+    denied = exchange(f"{model_base}/model-connections",
+                      {"preset_id": "management-smoke", "consent": True}, status=409)
+    if (denied.get("ok") is not False
+            or denied.get("error_code") != "legacy_execution_disabled"):
+        raise SystemExit(f"{attempt}: hosted model creation did not fail closed")
+    after = exchange(f"{model_base}/model-connections")
+    if before.get("ok") is not True or before.get("connections") != [] or before != after:
+        raise SystemExit(f"{attempt}: rejected creation changed the connection list")
+    retired_session = "__Host-oasis7_sid=" + cookies["__Host-oasis7_sid"].value
+
+request("/logout", {})
+if cookies.get("__Host-oasis7_sid") and cookies["__Host-oasis7_sid"].value:
+    raise SystemExit("logout did not clear the session")
+if check_management == "1":
+    unavailable = exchange(f"{model_base}/capabilities", cookie_header=retired_session)
+    if (unavailable.get("enabled") is not False or unavailable.get("authenticated") is not False
+            or unavailable.get("reason") != "authentication_required"):
+        raise SystemExit(f"{attempt}: logged-out session still has model management capability")
+    denied = exchange(f"{model_base}/model-connections", status=401, cookie_header=retired_session)
+    if denied.get("error_code") != "session_expired":
+        raise SystemExit(f"{attempt}: logged-out session still has model management access")
+print(identity)
+PY
 }
 
-post_query() {
-  local route=$1
-  local query=$2
-  local out_path=$3
-  curl -fsS --noproxy '*' -H "@$smoke_header_file" \
-    -X POST \
-    "$http_base$route?$query" >"$out_path"
-}
-
-resolve_otp_code() {
-  local start_path=$1
-  local attempt_label=$2
-  [[ -n "$otp_fetch_command" ]] || {
-    echo "error: --otp-fetch-command is required; hosted account login no longer exposes inline OTP codes" >&2
-    return 1
-  }
-
-  local challenge_id=""
-  challenge_id=$(json_field "$start_path" '.challenge.challenge_id // empty')
-  [[ -n "$challenge_id" && "$challenge_id" != "null" ]] || {
-    echo "error: login start response is missing challenge_id" >&2
-    return 1
-  }
-
-  local deadline=$(( $(date +%s) + otp_timeout_secs ))
-  while [[ $(date +%s) -lt $deadline ]]; do
-    local fetch_output=""
-    local status=0
-    set +e
-    fetch_output=$(
-      HOSTED_ACCOUNT_LOGIN_HANDLE="$login_handle" \
-      HOSTED_ACCOUNT_CHALLENGE_ID="$challenge_id" \
-      HOSTED_ACCOUNT_LOGIN_ATTEMPT="$attempt_label" \
-      HOSTED_ACCOUNT_SMOKE_RUN_DIR="$run_dir" \
-      bash -lc "$otp_fetch_command" 2>"$run_dir/otp-fetch-${attempt_label}.stderr.log"
-    )
-    status=$?
-    set -e
-    if [[ "$status" == "0" ]]; then
-      local otp=""
-      otp=$(extract_otp_code "$fetch_output")
-      if [[ -n "$otp" ]]; then
-        printf '%s\n' "$otp"
-        return 0
-      fi
-    fi
-    sleep 5
-  done
-
-  echo "error: timed out waiting for OTP from --otp-fetch-command" >&2
-  return 1
-}
-
-run_login_round() {
-  local label=$1
-  local start_path=$2
-  local complete_path=$3
-  local release_path=$4
-
-  post_json \
-    "/api/public/hosted-account/login/start" \
-    "$(jq -cn --arg channel "email" --arg handle "$login_handle" \
-      '{channel: $channel, handle: $handle}')" \
-    "$start_path"
-
-  local start_ok=""
-  start_ok=$(json_field "$start_path" '.ok')
-  [[ "$start_ok" == "true" ]] || {
-    echo "error: login/start failed for $label" >&2
-    cat "$start_path" >&2
-    return 1
-  }
-
-  local otp_code=""
-  otp_code=$(resolve_otp_code "$start_path" "$label")
-
-  local challenge_id=""
-  challenge_id=$(json_field "$start_path" '.challenge.challenge_id // empty')
-  post_json \
-    "/api/public/hosted-account/login/complete" \
-    "$(jq -cn --arg challenge_id "$challenge_id" --arg otp_code "$otp_code" \
-      '{challenge_id: $challenge_id, otp_code: $otp_code}')" \
-    "$complete_path"
-
-  local complete_ok=""
-  complete_ok=$(json_field "$complete_path" '.ok')
-  [[ "$complete_ok" == "true" ]] || {
-    echo "error: login/complete failed for $label" >&2
-    cat "$complete_path" >&2
-    return 1
-  }
-
-  local player_id=""
-  local release_token=""
-  player_id=$(json_field "$complete_path" '.grant.player_id // empty')
-  release_token=$(json_field "$complete_path" '.grant.release_token // empty')
-  [[ -n "$player_id" && "$player_id" != "null" ]] || {
-    echo "error: login/complete did not return grant.player_id for $label" >&2
-    return 1
-  }
-  [[ -n "$release_token" && "$release_token" != "null" ]] || {
-    echo "error: login/complete did not return grant.release_token for $label" >&2
-    return 1
-  }
-
-  post_query \
-    "/api/public/player-session/release" \
-    "player_id=$(urlencode "$player_id")&release_token=$(urlencode "$release_token")" \
-    "$release_path"
-  local release_ok=""
-  release_ok=$(json_field "$release_path" '.ok')
-  [[ "$release_ok" == "true" ]] || {
-    echo "error: player-session/release failed for $label" >&2
-    cat "$release_path" >&2
-    return 1
-  }
-}
-
-start_launcher "$launcher_first_log"
-run_login_round "first" "$login_start_first_path" "$login_complete_first_path" "$release_first_path"
+start_launcher "$run_dir/launcher-first.log"
+first="$(login_round first)"
 stop_launcher
-
-start_launcher "$launcher_second_log"
-run_login_round "second" "$login_start_second_path" "$login_complete_second_path" "$release_second_path"
+# The durable per-address delivery limit is one OTP per minute.
+sleep 61
+start_launcher "$run_dir/launcher-second.log"
+second="$(login_round second)"
 stop_launcher
-
-first_account_id=$(json_field "$login_complete_first_path" '.account.hosted_account_id // empty')
-second_account_id=$(json_field "$login_complete_second_path" '.account.hosted_account_id // empty')
-first_player_id=$(json_field "$login_complete_first_path" '.account.player_id // empty')
-second_player_id=$(json_field "$login_complete_second_path" '.account.player_id // empty')
-first_delivery_mode=$(json_field "$login_start_first_path" '.challenge.delivery_mode // empty')
-second_delivery_mode=$(json_field "$login_start_second_path" '.challenge.delivery_mode // empty')
-
-same_account="false"
-same_player="false"
-if [[ -n "$first_account_id" && "$first_account_id" == "$second_account_id" ]]; then
-  same_account="true"
-fi
-if [[ -n "$first_player_id" && "$first_player_id" == "$second_player_id" ]]; then
-  same_player="true"
-fi
-overall_ok="false"
-if [[ "$same_account" == "true" && "$same_player" == "true" ]]; then
-  overall_ok="true"
-fi
-
-summary_json=$(
-  jq -n \
-    --arg run_id "$run_id" \
-    --arg mode "$mode" \
-    --arg login_handle "$login_handle" \
-    --arg viewer_url "$http_base/" \
-    --arg live_bind "$live_bind" \
-    --arg web_bind "$web_bind" \
-    --arg store_backend "$store_backend" \
-    --arg first_delivery_mode "$first_delivery_mode" \
-    --arg second_delivery_mode "$second_delivery_mode" \
-    --arg first_account_id "$first_account_id" \
-    --arg second_account_id "$second_account_id" \
-    --arg first_player_id "$first_player_id" \
-    --arg second_player_id "$second_player_id" \
-    --arg launcher_first_log "$launcher_first_log" \
-    --arg launcher_second_log "$launcher_second_log" \
-    --argjson ok "$overall_ok" \
-    --argjson same_account "$same_account" \
-    --argjson same_player "$same_player" \
-    '{
-      ok: $ok,
-      run_id: $run_id,
-      mode: $mode,
-      login_handle: $login_handle,
-      viewer_url: $viewer_url,
-      live_bind: $live_bind,
-      web_bind: $web_bind,
-      store_backend_request: $store_backend,
-      first_delivery_mode: $first_delivery_mode,
-      second_delivery_mode: $second_delivery_mode,
-      first_account_id: $first_account_id,
-      second_account_id: $second_account_id,
-      first_player_id: $first_player_id,
-      second_player_id: $second_player_id,
-      continuity: {
-        same_account_id: $same_account,
-        same_player_id: $same_player
-      },
-      artifacts: {
-        launcher_first_log: $launcher_first_log,
-        launcher_second_log: $launcher_second_log
-      }
-    }'
-)
-printf '%s\n' "$summary_json" >"$summary_json_path"
-
-cat >"$summary_md_path" <<EOF
-# Hosted Account Smoke Summary
-
-- run_id: \`$run_id\`
-- mode: \`$mode\`
-- login_handle: \`$login_handle\`
-- requested_store_backend: \`$store_backend\`
-- first_delivery_mode: \`$first_delivery_mode\`
-- second_delivery_mode: \`$second_delivery_mode\`
-- first_account_id: \`$first_account_id\`
-- second_account_id: \`$second_account_id\`
-- first_player_id: \`$first_player_id\`
-- second_player_id: \`$second_player_id\`
-- same_account_id: \`$same_account\`
-- same_player_id: \`$same_player\`
-- overall_ok: \`$overall_ok\`
-- launcher_first_log: \`$launcher_first_log\`
-- launcher_second_log: \`$launcher_second_log\`
-EOF
-
-if [[ "$overall_ok" != "true" ]]; then
-  echo "error: hosted account smoke failed continuity check" >&2
-  cat "$summary_json_path" >&2
+[[ -n "$first" && "$first" == "$second" ]] || {
+  echo "Identity v2 account changed after restart" >&2
   exit 1
-fi
-
-echo "hosted-account-smoke: OK"
-echo "- summary_json: $summary_json_path"
-echo "- summary_md: $summary_md_path"
+}
+if [[ "$check_model_management" == 1 ]]; then
+  echo '{"api_version":2,"ok":true,"same_account":true,"logout":true,"hosted_model_management":true}'
+else
+  echo '{"api_version":2,"ok":true,"same_account":true,"logout":true}'
+fi > "$run_dir/hosted-account-smoke-summary.json"
+echo "Identity v2 email continuity passed. Report in $run_dir"

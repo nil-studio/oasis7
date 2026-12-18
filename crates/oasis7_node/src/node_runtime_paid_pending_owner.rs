@@ -7,6 +7,71 @@ use oasis7_wasm_abi::{
 };
 use std::cell::RefCell;
 
+// Work for both passes is prepaid. Poll inside serialization as Vec<u8>
+// may produce many tiny writes, while a string can arrive in one large write.
+struct ProposalWriter<'a, 'b, W> {
+    source: &'a Work<'b>,
+    inner: W,
+    bytes: usize,
+    refusal: Option<WorkError>,
+}
+impl<W: std::io::Write> std::io::Write for ProposalWriter<'_, '_, W> {
+    fn write(&mut self, mut buf: &[u8]) -> std::io::Result<usize> {
+        let len = buf.len();
+        while !buf.is_empty() {
+            let remaining = 8192 - self.bytes % 8192;
+            if remaining == 8192
+                && let Err(err) = self.source.charge_work(1, 0)
+            {
+                self.refusal = Some(err);
+                return Err(std::io::ErrorKind::Other.into());
+            }
+            let take = remaining.min(buf.len());
+            if self.bytes + take > oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            self.inner.write_all(&buf[..take])?;
+            self.bytes += take;
+            buf = &buf[take..];
+        }
+        Ok(len)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+struct BoundedOutput<'a>(&'a mut Vec<u8>, usize);
+impl std::io::Write for BoundedOutput<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if buf.len() > self.1 - self.0.len() {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        self.0.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+fn proposal_pass<T: serde::Serialize>(
+    source: &Work<'_>,
+    value: &T,
+    inner: impl std::io::Write,
+) -> Result<usize, WorkError> {
+    let mut writer = ProposalWriter {
+        source,
+        inner,
+        bytes: 0,
+        refusal: None,
+    };
+    if serde_cbor::to_writer(&mut writer, value).is_err() {
+        return Err(writer
+            .refusal
+            .unwrap_or(WorkError::Invalid("proposal wire encoding")));
+    }
+    Ok(writer.bytes)
+}
+
 fn charge_comparison(
     source: &Work<'_>,
     left: &crate::NodeConsensusAction,
@@ -265,16 +330,19 @@ impl PaidPendingOwnerV1 {
         }
         // Prepay the bounded count pass, including the first item that
         // might not fit. The existing selector owns the exact CBOR limits.
-        for action in ordered.iter().take(limit) {
-            let fields = add(action.submitter_player_id.len(), action.payload_hash.len())?;
-            charge(&source, 8, add(fields, 128)?)?;
-            for chunk in action.payload_cbor.chunks(8192) {
-                charge(&source, chunk.len(), mul(2, chunk.len())?)?;
-            }
-        }
-        let (count, size) =
-            crate::node_bft_v3_runtime::prefix_layout(ordered.iter().copied(), limit)
-                .map_err(|_| WorkError::Invalid("proposal wire size"))?;
+        let (count, size) = crate::node_bft_v3_runtime::prefix_layout_by(
+            ordered.iter().copied(),
+            limit,
+            |action| {
+                let fields = add(action.submitter_player_id.len(), action.payload_hash.len())?;
+                charge(&source, 8, add(fields, 128)?)?;
+                for chunk in action.payload_cbor.chunks(8192) {
+                    charge(&source, chunk.len(), mul(2, chunk.len())?)?;
+                }
+                proposal_pass(&source, action, std::io::sink())
+            },
+            || WorkError::Invalid("proposal wire size"),
+        )?;
         if count == 0 {
             return Err(WorkError::Invalid("no proposal action fits"));
         }
@@ -285,11 +353,10 @@ impl PaidPendingOwnerV1 {
         let fee = source.reserve(size)?;
         let mut bytes = crate::consensus_support::selection_buffer(size)
             .map_err(|_| WorkError::ResourceLimited("proposal wire allocation"))?;
-        bytes.resize(size, 0u8);
-        let mut out = std::io::Cursor::new(bytes.as_mut_slice());
-        serde_cbor::to_writer(&mut out, &&ordered[..count])
-            .map_err(|_| WorkError::Invalid("proposal wire encoding"))?;
-        if out.position() != size as u64 {
+        // Capacity is reserved exactly. Append directly without a separate
+        // zero-fill pass. Never grow beyond the paid length.
+        let written = proposal_pass(&source, &&ordered[..count], BoundedOutput(&mut bytes, size))?;
+        if written != size {
             return Err(WorkError::Invalid("proposal wire length"));
         }
         source.charge_work(1, 0)?;
@@ -412,11 +479,38 @@ impl super::NodeRuntime {
                 "signed proposal count",
             )));
         }
-        first_id
-            .checked_add((n - 1) as u64)
-            .ok_or(LocalRefusal::Pending(WorkError::Invalid(
-                "signed proposal ID overflow",
-            )))?;
+        // u64::MAX is the bootstrap action. No range may contain it.
+        if first_id == 0 || first_id.checked_add(n as u64).is_none() {
+            return Err(LocalRefusal::Pending(WorkError::Invalid(
+                "signed proposal ID range",
+            )));
+        }
+        // Reject an ineligible tail before allocating the deque or verifying
+        // any signatures. Inputs remain borrowed through encoding.
+        {
+            let source = Work {
+                memory: &self.memory_budget,
+                counters: RefCell::new(work),
+                cancelled: RefCell::new(cancelled),
+            };
+            let mut remaining = self.config.max_pending_consensus_action_queue_bytes;
+            for raw in inputs {
+                charge(&source, 1, 0).map_err(LocalRefusal::Pending)?;
+                if !raw.uses_budget(&self.memory_budget) {
+                    return Err(LocalRefusal::Pending(WorkError::Invalid(
+                        "foreign Node pending input",
+                    )));
+                }
+                if raw.len() > self.config.max_consensus_action_payload_bytes
+                    || raw.len() > remaining
+                {
+                    return Err(LocalRefusal::Pending(WorkError::ResourceLimited(
+                        "signed proposal payload",
+                    )));
+                }
+                remaining -= raw.len();
+            }
+        }
         let mut pending = PaidPendingOwnerV1::new(
             &self.memory_budget,
             n,
@@ -424,18 +518,21 @@ impl super::NodeRuntime {
         )
         .map_err(LocalRefusal::Pending)?;
         for (index, raw) in inputs.iter().enumerate() {
-            if !pending.admit_local_original(
-                self,
-                LocalOriginal::SignedAgent { local_genesis },
-                first_id + index as u64,
-                raw,
-                work,
-                cancelled,
-            )? {
-                return Err(LocalRefusal::Pending(WorkError::Invalid(
-                    "duplicate signed proposal entry",
-                )));
-            }
+            // A fresh queue with checked consecutive IDs cannot contain
+            // duplicates. Arbitrary BFT arrivals still use admit_bft.
+            let id = first_id + index as u64;
+            let entry = self
+                .prepare_paid_signed_agent_original_v1(id, raw, local_genesis, work, cancelled)
+                .map_err(LocalRefusal::SignedAgent)?;
+            let source = Work {
+                memory: &self.memory_budget,
+                counters: RefCell::new(work),
+                cancelled: RefCell::new(cancelled),
+            };
+            charge(&source, 1, 0).map_err(LocalRefusal::Pending)?;
+            pending.try_push(entry).map_err(|_| {
+                LocalRefusal::Pending(WorkError::ResourceLimited("Node pending queue capacity"))
+            })?;
         }
         pending
             .encode_window(n, true, work, cancelled)
@@ -547,6 +644,69 @@ impl super::NodeRuntime {
 mod proposal_tests {
     use super::*;
     use oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3;
+
+    #[test]
+    fn paid_proposal_cancels_inside_both_cbor_passes_and_retries_exactly() {
+        let pool = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut pending = PaidPendingOwnerV1::new(&pool, 1, 1 << 20).unwrap();
+        let action =
+            crate::NodeConsensusAction::from_payload(1, "agent", vec![255; 16384]).unwrap();
+        let expected = serde_cbor::to_vec(&[&action]).unwrap();
+        let fee = pool.reserve(32768, MemoryClass::Ordinary).unwrap();
+        pending.try_push(fee.retain(action)).unwrap();
+        let held = pool.used();
+        let mut work = CanonicalCborWorkV1 {
+            visits_remaining: 10_000_000,
+            bytes_remaining: 1 << 28,
+            max_depth: 64,
+            max_map_keys: 4096,
+            max_key_bytes: 4096,
+        };
+        // Interrupt the actual size pass after a full output block.
+        let mut polls = 0;
+        {
+            let mut cancel = || {
+                polls += 1;
+                polls == 2
+            };
+            let source = Work {
+                memory: &pool,
+                counters: RefCell::new(&mut work),
+                cancelled: RefCell::new(&mut cancel),
+            };
+            assert!(matches!(
+                proposal_pass(
+                    &source,
+                    pending.originals().next().unwrap(),
+                    std::io::sink()
+                ),
+                Err(WorkError::Cancelled)
+            ));
+        }
+        assert_eq!(polls, 2);
+        // Observe the wire reservation to distinguish emission from sizing.
+        let mut writes = 0;
+        assert!(matches!(
+            pending.encode_proposal_window(1, &mut work, &mut || {
+                if pool.used() >= held + expected.len() {
+                    writes += 1;
+                }
+                writes == 2
+            }),
+            Err(WorkError::Cancelled)
+        ));
+        assert_eq!(writes, 2);
+        assert_eq!(pool.used(), held);
+        let wire = pending
+            .encode_proposal_window(1, &mut work, &mut || false)
+            .unwrap();
+        assert_eq!(wire.as_slice(), expected.as_slice());
+        assert_eq!(pool.used(), held + expected.len());
+        drop(wire);
+        drop(pending);
+        assert_eq!(pool.used(), 0);
+    }
+
     #[test]
     fn borrowed_window_orders_without_mutation_and_rejects_duplicate_ids() {
         let pool = MemoryBudget::new(8 << 20, 0).unwrap();

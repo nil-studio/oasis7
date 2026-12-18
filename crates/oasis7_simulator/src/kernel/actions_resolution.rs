@@ -389,9 +389,9 @@ impl WorldKernel {
                 },
             };
         }
-        let is_radiation_power_factory =
-            factory_kind.eq_ignore_ascii_case(FACTORY_KIND_RADIATION_POWER_MK1);
-        if is_radiation_power_factory && self.model.power_plants.contains_key(&factory_id) {
+        let built_power_plant =
+            self.power_plant_for_built_factory(&factory_id, &factory_kind, &location_id, &owner);
+        if built_power_plant.is_some() && self.model.power_plants.contains_key(&factory_id) {
             return WorldEventKind::ActionRejected {
                 reason: RejectReason::FacilityAlreadyExists {
                     facility_id: factory_id,
@@ -461,22 +461,8 @@ impl WorldKernel {
                 kind: factory_kind.clone(),
             },
         );
-        if is_radiation_power_factory {
-            self.model.power_plants.insert(
-                factory_id.clone(),
-                PowerPlant {
-                    id: factory_id.clone(),
-                    location_id: location_id.clone(),
-                    owner: owner.clone(),
-                    capacity_per_tick: self.config.economy.radiation_power_plant_output_per_tick,
-                    current_output: 0,
-                    fuel_cost_per_pu: 0,
-                    maintenance_cost: 0,
-                    status: PlantStatus::Running,
-                    efficiency: 1.0,
-                    degradation: 0.0,
-                },
-            );
+        if let Some(plant) = built_power_plant {
+            self.model.power_plants.insert(factory_id.clone(), plant);
         }
         WorldEventKind::FactoryBuilt {
             owner,
@@ -605,6 +591,18 @@ impl WorldKernel {
             };
         }
 
+        let deposit_debit = match self.check_recipe_deposit_and_fuel_headroom(
+            &owner,
+            factory.location_id.as_str(),
+            plan.deposit_material_input,
+            recipe_scale,
+            plan.finished_product_id,
+            finished_product_units,
+        ) {
+            Ok(debit) => debit,
+            Err(reason) => return WorldEventKind::ActionRejected { reason },
+        };
+
         if let Err(reason) =
             self.remove_from_owner(&owner, ResourceKind::Electricity, electricity_cost)
         {
@@ -617,6 +615,16 @@ impl WorldKernel {
             && let Err(reason) = self.add_to_owner(&owner, ResourceKind::Data, data_output)
         {
             return WorldEventKind::ActionRejected { reason };
+        }
+        if let Some((deposit_kind, required_deposit)) = deposit_debit {
+            let debited =
+                self.try_debit_owner_material(&site_owner, deposit_kind, required_deposit);
+            debug_assert!(debited, "prechecked site vein deposit debit");
+        }
+        if plan.finished_product_id == "carbon_fuel" && finished_product_units > 0 {
+            let credited =
+                self.try_credit_owner_material(&owner, "carbon_fuel", finished_product_units);
+            debug_assert!(credited, "prechecked carbon_fuel credit");
         }
 
         WorldEventKind::RecipeScheduled {

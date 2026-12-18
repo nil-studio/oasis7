@@ -134,6 +134,69 @@ struct VerificationWork<'a> {
     memory: &'a MemoryBudget,
     callbacks: RefCell<&'a mut CanonicalCborWorkV1>,
     codec: RefCell<CanonicalCborWorkV1>,
+    cancelled: RefCell<&'a mut dyn FnMut() -> bool>,
+}
+
+impl<'a> VerificationWork<'a> {
+    fn new(
+        memory: &'a MemoryBudget,
+        work: &'a mut CanonicalCborWorkV1,
+        cancelled: &'a mut dyn FnMut() -> bool,
+    ) -> Self {
+        // The encoder holds its loan while the signing writer charges callbacks.
+        // Partition this fixture's remaining allowance so neither can overspend it.
+        let codec = CanonicalCborWorkV1 {
+            visits_remaining: work.visits_remaining / 2,
+            // Encoded bytes are also charged to callbacks, which additionally
+            // prepay sorting and hashing. Leave most byte work for those passes.
+            bytes_remaining: work.bytes_remaining / 8,
+            ..*work
+        };
+        work.visits_remaining -= codec.visits_remaining;
+        work.bytes_remaining -= codec.bytes_remaining;
+        Self {
+            cancelled: RefCell::new(cancelled),
+            memory,
+            callbacks: RefCell::new(work),
+            codec: RefCell::new(codec),
+        }
+    }
+}
+
+impl Drop for VerificationWork<'_> {
+    fn drop(&mut self) {
+        // Include error and cancellation exits. Consumed work is never refunded.
+        let codec = self.codec.get_mut();
+        let callbacks = self.callbacks.get_mut();
+        callbacks.bytes_remaining += codec.bytes_remaining;
+        callbacks.visits_remaining += codec.visits_remaining;
+    }
+}
+
+// Qualify complete records before returning any part of the batch to Host.
+// This checks identity and receipt association, without granting admission.
+pub(super) fn validate_paid_results(
+    results: &[oasis7_client_api::legacy_world_service::CanonicalIntentResultV1],
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> Result<(), &'static str> {
+    use oasis7_client_api::{
+        legacy_world_service::validate_canonical_result_fields_with_work_v1,
+        world_service::request_digest_with_work_v1,
+    };
+    let source = VerificationWork::new(memory, work, cancelled);
+    for result in results {
+        source
+            .charge_work(0, 0)
+            .map_err(|_| "terminal result key")?;
+        let key =
+            request_digest_with_work_v1("request-key", &result.request.correlation.key, &source)
+                .map_err(|_| "terminal result key")?;
+        validate_canonical_result_fields_with_work_v1(key.as_str(), result, &source)
+            .map_err(|_| "terminal result validation")?;
+    }
+    Ok(())
 }
 
 impl CanonicalCborAllocator for VerificationWork<'_> {
@@ -152,6 +215,9 @@ impl CanonicalCborAllocator for VerificationWork<'_> {
     }
 
     fn charge_work(&self, visits: u64, bytes: u64) -> Result<(), WorkError> {
+        if (self.cancelled.borrow_mut())() {
+            return Err(WorkError::Cancelled);
+        }
         let mut work = self.callbacks.borrow_mut();
         let remaining = work
             .visits_remaining
@@ -222,7 +288,24 @@ pub(super) fn verify_scheduler(
         initial + bytes.reserved_bytes() + result.reserved_bytes()
     );
     assert_eq!(result.value(), &oracle);
-    drop(oracle);
+    let mut invalid = oracle;
+    invalid.committed_height = 0;
+    let live = memory.used();
+    let (before_bytes, before_visits) = (work.bytes_remaining, work.visits_remaining);
+    assert_eq!(
+        validate_paid_results(std::slice::from_ref(&invalid), memory, work, &mut || true),
+        Err("terminal result key")
+    );
+    assert_eq!(work.bytes_remaining, before_bytes);
+    assert_eq!(work.visits_remaining, before_visits);
+    assert_eq!(memory.used(), live);
+    assert_eq!(
+        validate_paid_results(&[invalid], memory, work, &mut || false),
+        Err("terminal result validation")
+    );
+    assert!(work.bytes_remaining < before_bytes);
+    assert!(work.visits_remaining < before_visits);
+    assert_eq!(memory.used(), live);
     drop(bytes);
     assert_eq!(memory.used(), initial + result.reserved_bytes());
     assert_eq!(&result.value().request, request);
@@ -230,22 +313,8 @@ pub(super) fn verify_scheduler(
         panic!("expected scheduler request")
     };
     let baseline = memory.used();
-    // The encoder holds its loan while the signing writer charges callbacks.
-    // Partition this fixture's remaining allowance so neither can overspend it.
-    let codec = CanonicalCborWorkV1 {
-        visits_remaining: work.visits_remaining / 2,
-        // Encoded bytes are also charged to callbacks, which additionally
-        // prepay sorting and hashing. Leave most byte work for those passes.
-        bytes_remaining: work.bytes_remaining / 8,
-        ..*work
-    };
-    work.visits_remaining -= codec.visits_remaining;
-    work.bytes_remaining -= codec.bytes_remaining;
-    let source = VerificationWork {
-        memory,
-        callbacks: RefCell::new(work),
-        codec: RefCell::new(codec),
-    };
+    let mut never = || false;
+    let source = VerificationWork::new(memory, work, &mut never);
     let blocker = memory
         .reserve(maximum - baseline, MemoryClass::Ordinary)
         .unwrap();
@@ -305,11 +374,7 @@ pub(super) fn verify_scheduler(
     assert_eq!(memory.used(), live);
     drop(key);
     assert_eq!(memory.used(), baseline);
-    let codec = source.codec.into_inner();
-    let callbacks = source.callbacks.into_inner();
-    // Return only unused codec work after verification and correlation.
-    callbacks.bytes_remaining += codec.bytes_remaining;
-    callbacks.visits_remaining += codec.visits_remaining;
+    drop(source);
     assert_eq!(memory.used(), baseline);
     drop(result);
     assert_eq!(memory.used(), initial);

@@ -22,9 +22,10 @@ use crate::{
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::{
     BuiltinRecipePacingParams, FactoryDurabilityTier, apply_durability_power_surcharge,
-    builtin_paced_recipe_plan, canonical_recipe_batch_preset_counts,
+    builtin_or_progression_paced_recipe_plan, canonical_recipe_batch_preset_counts,
     canonical_recipe_throughput_quantum_k, effective_batch_duration_ticks,
-    factory_durability_exhausted_note,
+    factory_durability_exhausted_note, progression_mining_recipe_batch_preset_counts,
+    progression_mining_recipe_throughput_quantum_k,
 };
 use oasis7_wasm_abi::{FactoryProfileV1, RecipeExecutionPlan};
 use oasis7_world_state::state::{
@@ -433,14 +434,17 @@ pub(super) fn effective_execution_terms(
     );
     let tier = FactoryDurabilityTier::classify(pacing.durability_ppm);
     let already_canonical_paced_plan = !origin.from_module_resolution && {
-        let world_paced = builtin_paced_recipe_plan(request.recipe, plan.accepted_batches, pacing);
+        let world_paced =
+            builtin_or_progression_paced_recipe_plan(request.recipe, plan.accepted_batches, pacing);
         let preset_paced = canonical_recipe_batch_preset_counts(request.recipe)
+            .or_else(|| progression_mining_recipe_batch_preset_counts(request.recipe))
             .filter(|counts| counts.contains(&plan.accepted_batches))
             .and_then(|_| {
                 let quantum = pacing
                     .throughput_quantum_k
-                    .or_else(|| canonical_recipe_throughput_quantum_k(request.recipe))?;
-                builtin_paced_recipe_plan(
+                    .or_else(|| canonical_recipe_throughput_quantum_k(request.recipe))
+                    .or_else(|| progression_mining_recipe_throughput_quantum_k(request.recipe))?;
+                builtin_or_progression_paced_recipe_plan(
                     request.recipe,
                     plan.accepted_batches,
                     BuiltinRecipePacingParams {
