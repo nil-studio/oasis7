@@ -221,7 +221,7 @@ pub fn validate_task_commit_context(
     fence: &oasis7_agent_api::game::GameTaskFenceV1,
     subject: &str,
     staged: &[CanonicalIntentResultV1],
-) -> Result<(), String> {
+) -> Result<oasis7_agent_api::game::TaskContextIdentityV1, String> {
     fn matching_prefix<'a>(
         result: &'a CanonicalIntentResultV1,
         request: &crate::RuntimeCognitionCommitRequestV1,
@@ -273,7 +273,8 @@ pub fn validate_task_commit_context(
             return Err("native task action authority root changed".into());
         }
     }
-    validate_context_capture_staged(world, context, subject, staged)
+    validate_context_capture_staged(world, context, subject, staged)?;
+    Ok(context.clone())
 }
 
 /// Shared task gate for the core commit path, including legacy no-fence calls.
@@ -282,16 +283,16 @@ pub fn validate_task_cognition_admission(
     request: &crate::RuntimeCognitionCommitRequestV1,
     authority: Option<(&oasis7_agent_api::game::GameTaskFenceV1, &str, u64)>,
     staged: &[CanonicalIntentResultV1],
-) -> Result<(), String> {
+) -> Result<Option<oasis7_agent_api::game::TaskContextIdentityV1>, String> {
     let (fence, subject, generation) = match authority {
         Some((fence, subject, generation)) => (Some(fence), subject, generation),
         None => (None, "", 0),
     };
     validate_cognition_fence_staged(world, &request.agent_id, fence, subject, generation, staged)?;
     if let Some(fence) = fence {
-        validate_task_commit_context(world, request, fence, subject, staged)?;
+        return validate_task_commit_context(world, request, fence, subject, staged).map(Some);
     }
-    Ok(())
+    Ok(None)
 }
 
 pub fn validate_task_failure_context(

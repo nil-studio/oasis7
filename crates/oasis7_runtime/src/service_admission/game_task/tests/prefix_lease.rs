@@ -266,3 +266,220 @@ fn task_prefix_revision_rejects_unknown_and_non_prefix_opt_in() {
         assert_eq!(world.snapshot(), before);
     }
 }
+
+fn prepared_task_cognition_commit() -> (World, String, TaskContextIdentityV1, CognitionIntentV1) {
+    let (mut world, private, intent) = prepared();
+    let signed_prefix = sign_read_request("scheduler", intent.clone(), &private).unwrap();
+    let receipt = world
+        .apply_authenticated_scheduler(signed_prefix.clone())
+        .unwrap();
+    let payload = WorldServicePayloadV1::Scheduler(signed_prefix.clone());
+    world
+        .record_world_service_result(CanonicalIntentResultV1 {
+            request: SubmitIntentRequest {
+                contract_version: 1,
+                correlation: derive_correlation(
+                    WorldIdentity {
+                        world_id: "world".into(),
+                        genesis_digest: "fixture".into(),
+                    },
+                    &payload,
+                )
+                .unwrap(),
+                deadline_unix_ms: None,
+                signed_payload: payload,
+            },
+            action_id: 4,
+            committed_height: 4,
+            receipt,
+            rejected: None,
+        })
+        .unwrap();
+    let SchedulerOperationV1::TaskProviderPrefix { context } = intent.operation else {
+        unreachable!()
+    };
+    let cognition = task_cognition_intent(
+        &world,
+        &context,
+        Action::MoveAgent {
+            agent_id: "agent".into(),
+            to: oasis7_agent_api::world_action::GeoPos::new(1, 0, 0),
+        },
+        &signed_prefix.subject_public_key,
+    )
+    .unwrap();
+    (world, private, context, cognition)
+}
+
+#[test]
+fn task_fenced_cognition_commit_succeeds_across_ticks_within_lease_and_replays() {
+    for elapsed in [1, 5] {
+        let (mut world, private, context, cognition) = prepared_task_cognition_commit();
+        let captured_tick = cognition.request.captured_base_binding.base_tick;
+        assert!(captured_tick + elapsed <= context.valid_until_tick.0);
+        advance_to(&mut world, captured_tick + elapsed);
+        assert_ne!(
+            world.current_cognition_base_binding().unwrap(),
+            cognition.request.captured_base_binding
+        );
+        let signed = sign_read_request("cognition", cognition, &private).unwrap();
+        let first = world
+            .commit_authenticated_cognition_disposition_staged(signed.clone(), &[])
+            .expect("task-fenced MoveAgent within lease window must commit");
+        let crate::cognition_disposition::AuthenticatedCognitionDisposition::Committed(
+            first_receipt,
+        ) = first
+        else {
+            panic!("expected committed disposition for elapsed={elapsed}");
+        };
+        assert_eq!(
+            world.state().agents["agent"].state.pos,
+            oasis7_agent_api::world_action::GeoPos::new(1, 0, 0)
+        );
+        // Exact replay on a subsequent tick must return the original receipt idempotently.
+        advance_to(&mut world, captured_tick + elapsed + 1);
+        let replay = world
+            .commit_authenticated_cognition_disposition_staged(signed, &[])
+            .expect("exact replay of committed task-fenced action must succeed");
+        let crate::cognition_disposition::AuthenticatedCognitionDisposition::Committed(
+            replay_receipt,
+        ) = replay
+        else {
+            panic!("expected committed replay disposition for elapsed={elapsed}");
+        };
+        assert_eq!(replay_receipt, first_receipt);
+    }
+}
+
+#[test]
+fn task_fenced_cognition_commit_fails_closed_when_lease_expired() {
+    let (mut world, private, context, cognition) = prepared_task_cognition_commit();
+    advance_to(&mut world, context.valid_until_tick.0 + 1);
+    let before = world.snapshot();
+    let signed = sign_read_request("cognition", cognition, &private).unwrap();
+    let error = world
+        .commit_authenticated_cognition_disposition_staged(signed, &[])
+        .err()
+        .expect("expired task lease must fail closed");
+    assert!(
+        error.contains("cognition_task_fenced") || error.contains("expired"),
+        "{error}"
+    );
+    assert_eq!(world.snapshot(), before);
+}
+
+#[test]
+fn task_fenced_cognition_commit_fails_closed_on_authority_drift_and_future_tick() {
+    for case in [
+        "reorg_epoch",
+        "branch_id",
+        "finality_epoch",
+        "finality_block_hash",
+        "finality_status_suspended",
+        "finality_status_reorged",
+        "finality_status_verified",
+        "runtime_manifest_hash",
+        "future_tick",
+        "same_tick_world_hash",
+    ] {
+        let (mut world, private, _context, mut cognition) = prepared_task_cognition_commit();
+        let captured_tick = cognition.request.captured_base_binding.base_tick;
+        if case != "same_tick_world_hash" {
+            advance_to(&mut world, captured_tick + 1);
+        }
+        let base = &mut cognition.request.captured_base_binding;
+        match case {
+            "reorg_epoch" => base.reorg_epoch += 1,
+            "branch_id" => base.branch_id = "forked-branch".into(),
+            "finality_epoch" => base.finality_epoch += 1,
+            "finality_block_hash" => {
+                base.finality_block_hash = Some(format!("blake3:{}", "44".repeat(32)));
+            }
+            "finality_status_suspended" => base.finality_status = "suspended".into(),
+            "finality_status_reorged" => base.finality_status = "reorged".into(),
+            "finality_status_verified" => {
+                if base.finality_status == "verified" {
+                    base.finality_status = "pending".into();
+                } else {
+                    base.finality_status = "verified".into();
+                    base.finality_block_hash = Some(format!("blake3:{}", "44".repeat(32)));
+                }
+            }
+            "runtime_manifest_hash" => {
+                base.runtime_manifest_hash = format!("blake3:{}", "55".repeat(32));
+            }
+            "future_tick" => base.base_tick = world.state().time + 1,
+            "same_tick_world_hash" => {
+                base.base_world_hash = format!("blake3:{}", "77".repeat(32));
+            }
+            _ => unreachable!(),
+        }
+        let signed = sign_read_request("cognition", cognition, &private).unwrap();
+        let disposition = world
+            .commit_authenticated_cognition_disposition_staged(signed, &[])
+            .unwrap_or_else(|err| panic!("case {case} returned unexpected error: {err}"));
+        assert!(
+            matches!(
+                disposition,
+                crate::cognition_disposition::AuthenticatedCognitionDisposition::RejectedStale(_)
+            ),
+            "case {case} must fail closed as RejectedStale"
+        );
+        assert_eq!(
+            world.state().agents["agent"].state.pos,
+            oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+            "case {case} must not mutate agent position"
+        );
+    }
+}
+
+#[test]
+fn legacy_non_task_fenced_cognition_still_rejects_on_one_tick_drift() {
+    let (mut world, _, _, _) = boot();
+    let captured = world.current_cognition_base_binding().unwrap();
+    let request = crate::RuntimeCognitionCommitRequestV1 {
+        agent_id: "agent".into(),
+        agent_session_id: "legacy-session".into(),
+        agent_turn_id: "legacy-turn".into(),
+        decision_request_id: "legacy-decision".into(),
+        retry_seq: 1,
+        transport_attempt: 1,
+        captured_base_binding: captured.clone(),
+        capability_snapshot_hash: format!("blake3:{}", "aa".repeat(32)),
+        authority_context_hash: format!("blake3:{}", "bb".repeat(32)),
+        observation_digest: format!("blake3:{}", "cc".repeat(32)),
+        context_digest: format!("blake3:{}", "dd".repeat(32)),
+        request_digest: format!("blake3:{}", "ee".repeat(32)),
+    };
+    let mut artifact = crate::RuntimeCognitionResponseArtifactV1 {
+        schema_version: 1,
+        context_discriminator: crate::RuntimeCognitionResponseArtifactV1::CONTEXT_DISCRIMINATOR
+            .into(),
+        context_version: crate::RuntimeCognitionResponseArtifactV1::CONTEXT_VERSION,
+        agent_session_id: request.agent_session_id.clone(),
+        agent_turn_id: request.agent_turn_id.clone(),
+        decision_request_id: request.decision_request_id.clone(),
+        retry_seq: 1,
+        transport_attempt: 1,
+        request_digest: request.request_digest.clone(),
+        response_digest: format!("blake3:{}", "ff".repeat(32)),
+        artifact_digest: String::new(),
+    };
+    artifact.refresh_artifact_digest();
+    let action = Action::MoveAgent {
+        agent_id: "agent".into(),
+        to: oasis7_agent_api::world_action::GeoPos::new(1, 0, 0),
+    };
+    advance_to(&mut world, captured.base_tick + 1);
+    let error = world
+        .commit_cognition_action(request, action, artifact)
+        .unwrap_err();
+    assert_eq!(
+        error,
+        crate::WorldError::DistributedValidationFailed {
+            reason: crate::CognitionCommitRejectReasonV1::StaleBase
+                .code()
+                .to_string(),
+        }
+    );
+}
