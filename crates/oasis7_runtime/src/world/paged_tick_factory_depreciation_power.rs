@@ -89,17 +89,21 @@ where
                                 current_owner_electricity,
                                 current_fuel_available,
                             );
-                            if world.state.has_spatial_beacon_registry()
-                                && let PowerPlantTickSettlementOutcome::Credited(mut credit) =
-                                    outcome
+                            if let PowerPlantTickSettlementOutcome::Credited(mut credit) = outcome
+                                && let Some(spatial) =
+                                    super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
+                                        &world.state,
+                                        true,
+                                        maximum,
+                                        ctx,
+                                    )?
                             {
-                                let attenuated = world
-                                    .state
-                                    .effective_power_output_with_spatial_crises(
-                                        &read.factory().site_id,
-                                        credit.electricity_credited,
-                                        tick_now,
-                                    );
+                                let attenuated = spatial.attenuate_power(
+                                    &read.factory().site_id,
+                                    credit.electricity_credited,
+                                    tick_now,
+                                    ctx,
+                                )?;
                                 outcome = match oasis7_agent_api::world_resource::checked_resource_add_v1(
                                     ResourceKind::Electricity,
                                     credit.electricity_before,

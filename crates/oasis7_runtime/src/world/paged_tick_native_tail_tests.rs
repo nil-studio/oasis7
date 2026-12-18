@@ -478,3 +478,110 @@ fn paid_tick_starter_claim_then_site_beacon_post_in_same_fifo_matches_hot() {
         )
     });
 }
+
+#[test]
+fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
+    use super::super::super::super::build_factory::tests::with_frame;
+    use oasis7_agent_api::spatial_beacon::{
+        M4_SPATIAL_BEACON_STATE_KEY, SiteBeaconPostedReceiptV1,
+    };
+    use oasis7_wasm_abi::RecipeExecutionPlan;
+    use std::cell::Cell;
+
+    let (mut w, factory_id, builder_id, _) = recipe_fifo_source();
+    w.bind_site_fragment_environment(
+        serde_json::from_str(
+            r#"{"site_id":"input","location_id":"loc-in","chunk_coord":{"x":0,"y":0,"z":0},"material":"metal","is_micro_depot":false,"manifest_version":1}"#,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut reg = w.state.spatial_beacon_registry().unwrap();
+    for i in 0..48 {
+        let req = format!("hist-post-{i:03}-{}", "x".repeat(120));
+        let receipt: SiteBeaconPostedReceiptV1 = serde_json::from_value(serde_json::json!({
+            "receipt_id": format!("rcpt-{i}"),
+            "request_id": req,
+            "beacon_id": format!("b-hist-{i}"),
+            "site_id": "other-site",
+            "location_id": "loc-other",
+            "maker_owner_id": "hist-maker",
+            "maker_material_ledger": { "site": "other-site" },
+            "side": "sell_material",
+            "material_kind": "hardware_part",
+            "posted_qty": 2,
+            "settlement_currency": "electricity",
+            "unit_price_electricity_or_oc": 5,
+            "locked_escrow_balance": 2,
+            "expires_at_tick": 100,
+            "revision": 1,
+            "posted_at_tick": 0
+        }))
+        .unwrap();
+        reg.post_receipts_by_request
+            .insert(receipt.request_id.clone(), receipt);
+    }
+    w.state
+        .module_states
+        .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), reg.encode_bytes());
+    w.state.pending_actions.clear();
+    w.submit_action(Action::ScheduleRecipe {
+        requester_agent_id: builder_id.into(),
+        factory_id: factory_id.into(),
+        recipe_id: "miner.extract_iron_ore".into(),
+        plan: RecipeExecutionPlan::accepted(
+            1,
+            vec![MaterialStack::new("ore", 1)],
+            vec![MaterialStack::new("iron_ore", 100)],
+            Vec::new(),
+            1,
+            2,
+        ),
+        logistics_route_ids: Vec::new(),
+        logistics_path_ids: Vec::new(),
+    });
+
+    compare(w.clone(), |_hot, events| {
+        assert!(events.iter().any(|ev| matches!(
+            &ev.body,
+            crate::WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { produce, .. })
+                if produce == &[MaterialStack::new("iron_ore", 150)]
+        )));
+    });
+
+    with_frame(w.clone(), no_stop, |frame, memory| {
+        let baseline = memory.used();
+        let res = frame.contribute(|ctx| {
+            super::super::super::super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
+                &frame.base.state,
+                false,
+                256,
+                ctx,
+            )
+        });
+        assert!(res.is_err());
+        assert_eq!(memory.used(), baseline);
+    });
+    let polls = Cell::new(0usize);
+    with_frame(
+        w,
+        || {
+            let n = polls.get() + 1;
+            polls.set(n);
+            n > 8
+        },
+        |frame, memory| {
+            let baseline = memory.used();
+            let res = frame.contribute(|ctx| {
+                super::super::super::super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
+                    &frame.base.state,
+                    false,
+                    MAX,
+                    ctx,
+                )
+            });
+            assert!(res.is_err());
+            assert_eq!(memory.used(), baseline);
+        },
+    );
+}

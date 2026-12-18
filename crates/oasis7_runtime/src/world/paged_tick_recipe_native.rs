@@ -151,13 +151,7 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
         kind: &str,
         amount: i64,
     ) -> Result<i64> {
-        let state = &self.factories.base.state;
-        if !state.has_spatial_beacon_registry() {
-            return Ok(amount);
-        }
-        self.ctx
-            .charge_work(1, site_id.len().saturating_add(kind.len()) as u64)?;
-        Ok(state.scale_site_mining_output_amount(site_id, recipe_id, kind, amount))
+        self.scale_mining_amount(site_id, recipe_id, kind, amount)
     }
 
     fn output_container_capacity(
@@ -445,7 +439,11 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
     );
     let mut scaled_produce = None;
     let mut _scaled_produce_fee = None;
-    if world.state.has_spatial_beacon_registry() {
+    if world.state.has_spatial_beacon_registry()
+        && plan.produce.iter().any(|s| {
+            super::super::spatial_beacon::is_mining_scalable(request.recipe, &s.kind, s.amount)
+        })
+    {
         let mut produce_text = 0_usize;
         for stack in &plan.produce {
             read.ctx.charge_work(1, stack.kind.len() as u64)?;
@@ -459,11 +457,19 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
             maximum,
             read.ctx,
         )?);
-        scaled_produce = Some(world.evaluate_site_mining_recipe_output(
-            gate.factory.site_id,
-            request.recipe,
-            &plan.produce,
-        ));
+        let mut rows = Vec::with_capacity(plan.produce.len());
+        for stack in &plan.produce {
+            let scaled = read.scale_mining_amount(
+                gate.factory.site_id,
+                request.recipe,
+                &stack.kind,
+                stack.amount,
+            )?;
+            if scaled > 0 {
+                rows.push(MaterialStack::new(&stack.kind, scaled));
+            }
+        }
+        scaled_produce = Some(rows);
     }
     let effective_produce: &Vec<MaterialStack> = scaled_produce.as_ref().unwrap_or(&plan.produce);
     let (consume, _consume_fee) = assembly(
@@ -528,4 +534,32 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
         },
         maximum,
     )?)
+}
+
+impl<C: FnMut() -> bool> Replay<'_, '_, '_, '_, C> {
+    fn scale_mining_amount(
+        &mut self,
+        site_id: &str,
+        recipe_id: &str,
+        kind: &str,
+        nominal: i64,
+    ) -> Result<i64> {
+        if !super::super::spatial_beacon::is_mining_scalable(recipe_id, kind, nominal) {
+            return Ok(nominal);
+        }
+        if self.spatial_mining.is_none() {
+            self.spatial_mining = Some(
+                super::super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
+                    &self.factories.base.state,
+                    false,
+                    self.maximum,
+                    self.ctx,
+                )?,
+            );
+        }
+        match self.spatial_mining.as_ref().and_then(Option::as_ref) {
+            Some(phys) => phys.scale_mining(site_id, recipe_id, kind, nominal, self.ctx),
+            None => Ok(nominal),
+        }
+    }
 }

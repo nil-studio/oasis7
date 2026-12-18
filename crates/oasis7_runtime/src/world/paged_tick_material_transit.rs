@@ -313,6 +313,24 @@ impl<'r, C: FnMut() -> bool> TransferRead<'r> for TransferView<'r, '_, '_, '_, C
         pay_lookup(self.logistics.profile_count(), kind, self.ctx)?;
         Ok(self.logistics.loss_bps(kind))
     }
+    fn spatial_loss_bps(
+        &mut self,
+        b: i64,
+        f: &MaterialLedgerId,
+        t: &MaterialLedgerId,
+        p: &crate::world::logistics::route_source::BorrowedPathPlan<'_>,
+        now: WorldTime,
+    ) -> Result<i64> {
+        super::spatial_beacon::paid_spatial_transit_loss_bps(
+            self.factories,
+            b,
+            f,
+            t,
+            p,
+            now,
+            self.ctx,
+        )
+    }
 
     fn pending_count(&mut self) -> Result<usize> {
         self.ctx.charge_work(2, (2 * size_of::<usize>()) as u64)?;
@@ -1158,27 +1176,29 @@ where
         maximum: usize,
     ) -> Result<()> {
         let now = self.clock.time();
-        let stock = self
-            .commands
-            .stage
-            .as_ref()
-            .map(|stage| stage.indexed_state_root_fields(self.control))
+        let st = self.commands.stage.as_ref();
+        let stock = st
+            .map(|s| s.indexed_state_root_fields(self.control))
             .transpose()?
-            .map(|fields| fields.agent_resources);
+            .map(|f| f.agent_resources);
         let writes = self.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|_| {
                 ctx.contribute(|ctx| {
                     self.transit.qualify(ctx)?;
-                    let direct = DirectTransferReplay::from_event(event).ok_or_else(invalid)?;
-                    let view = TransferView {
-                        logistics: &self.transit,
-                        materials: &self.materials,
-                        factories: &self.factories,
-                        actors: &self.agents,
-                        stock,
-                        ctx,
-                    };
-                    prepare_direct(direct, now, maximum, view)
+                    let d = DirectTransferReplay::from_event(event).ok_or_else(invalid)?;
+                    prepare_direct(
+                        d,
+                        now,
+                        maximum,
+                        TransferView {
+                            logistics: &self.transit,
+                            materials: &self.materials,
+                            factories: &self.factories,
+                            actors: &self.agents,
+                            stock,
+                            ctx,
+                        },
+                    )
                 })
             })
         })?;

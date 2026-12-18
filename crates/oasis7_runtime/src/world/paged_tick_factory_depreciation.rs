@@ -432,7 +432,7 @@ impl<'a> ActiveJobs<'a> {
 }
 
 struct PaidDepreciationMeter<'jobs, 'keys, 'pool, 'ctx, C> {
-    state: &'jobs WorldState,
+    spatial: Option<&'jobs super::spatial_beacon::BudgetedSpatialPhysics>,
     jobs: &'jobs ActiveJobs<'keys>,
     ctx: &'ctx mut ControlPageContext<'pool, C>,
 }
@@ -449,17 +449,10 @@ impl<C: FnMut() -> bool> FactoryDepreciationMeter for PaidDepreciationMeter<'_, 
     }
 
     fn site_wear_bps(&mut self, site_id: &str, now: u64) -> Result<u32, Self::Error> {
-        if !self.state.has_spatial_beacon_registry() {
-            return Ok(10_000);
+        match self.spatial {
+            Some(phys) => phys.site_wear_bps(site_id, now, self.ctx),
+            None => Ok(10_000),
         }
-        let reg_bytes = self
-            .state
-            .module_states
-            .get(oasis7_agent_api::spatial_beacon::M4_SPATIAL_BEACON_STATE_KEY)
-            .map_or(0, Vec::len);
-        self.ctx
-            .charge_work(1, checked_u64(reg_bytes.saturating_add(site_id.len()))?)?;
-        Ok(self.state.site_ambient_wear_factor_bps(site_id, now))
     }
 }
 
@@ -827,12 +820,18 @@ fn prepare_batch<'a, C: FnMut() -> bool>(
     )?;
     add_manufacturing_workload(world, factories, &mut jobs, maximum_entries, now, ctx)?;
 
+    let spatial = super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
+        &world.state,
+        true,
+        maximum,
+        ctx,
+    )?;
     let mut batch = PreparedFactoryDepreciationBatch::new(ctx)?;
     ctx.charge_work(checked_u64(projected.rows.len().saturating_add(1))?, 0)?;
     for row in &projected.rows {
         let change = {
             let mut meter = PaidDepreciationMeter {
-                state: &world.state,
+                spatial: spatial.as_ref(),
                 jobs: &jobs,
                 ctx,
             };
@@ -858,6 +857,7 @@ fn prepare_batch<'a, C: FnMut() -> bool>(
     }
     // The borrowed projection and workload tree are no longer needed. Their
     // source map and source values remain owned by the World throughout.
+    drop(spatial);
     jobs.prepay_drop(ctx)?;
     drop(jobs);
     ctx.charge_work(

@@ -781,7 +781,19 @@ pub(super) fn schedule_hot(
             from_module_resolution,
         },
     );
-    let effective_produce = if world.state.has_spatial_beacon_registry() {
+    let effective_produce = if world.state.has_spatial_beacon_registry()
+        && plan.produce.iter().any(|s| {
+            s.amount > 0
+                && (matches!(
+                    s.kind.as_str(),
+                    "iron_ore"
+                        | "copper_ore"
+                        | "silicate_ore"
+                        | "carbon_fuel"
+                        | "water_ice_fuel"
+                        | "resin_precursor"
+                ) || recipe_id.contains("miner.extract_"))
+        }) {
         world.evaluate_site_mining_recipe_output(factory.site_id, recipe_id, &plan.produce)
     } else {
         plan.produce.clone()
