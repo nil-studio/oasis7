@@ -23,12 +23,14 @@ mod multivalue;
 pub(super) mod source_activation;
 use source_activation::SourceActivationBindingV1;
 
+use super::super::super::super::super::super::super::super::driver_replicated_input::borrowed_catalog;
+
 #[allow(dead_code)] // Dark #8337. No production switch until joint admission review.
 #[derive(Debug)]
 pub(super) enum PaidStoreError {
     Record(String),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
-    Catalog(crate::execution_bridge::driver_replicated_input::borrowed_catalog::Error),
+    Catalog(borrowed_catalog::Error),
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,13 +185,10 @@ impl Data {
         catalog_work: &mut oasis7_wasm_abi::CanonicalCborWorkV1,
         cancel: &mut dyn FnMut() -> bool,
         maximum: usize,
-    ) -> Result<
-        crate::execution_bridge::driver_replicated_input::borrowed_catalog::OwnedBatch,
-        PaidStoreError,
-    > {
+    ) -> Result<borrowed_catalog::OwnedBatch, PaidStoreError> {
         let paid = self.decode_paid_actions(&raw_actions, memory, decode_work, cancel)?;
         drop(raw_actions);
-        crate::execution_bridge::driver_replicated_input::borrowed_catalog::retain_paid_actions(
+        borrowed_catalog::retain_paid_actions(
             paid.into_reserved(),
             memory,
             catalog_work,
