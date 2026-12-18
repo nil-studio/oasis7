@@ -13,6 +13,8 @@ pub(in crate::viewer::runtime_live) struct ScheduleRecipeBatchPresetView {
     pub action_id: Option<String>,
     pub batches: u32,
     pub effective_duration_ticks: u32,
+    pub finished_product_id: String,
+    pub finished_product_units: i64,
     pub base_electricity_cost: i64,
     pub durability_power_surcharge: i64,
     pub electricity_cost: i64,
@@ -118,10 +120,7 @@ impl ViewerRuntimeLiveServer {
                 code: "schedule_recipe_quote_rejected".to_string(),
                 message: format!(
                     "quote_schedule_recipe rejected: {}",
-                    factory_durability_exhausted_note(
-                        request.factory_id.as_str(),
-                        factory_durability_ppm,
-                    )
+                    factory_durability_exhausted_note(request.factory_id.as_str())
                 ),
                 action_id: Some("quote_schedule_recipe".to_string()),
                 target_agent_id: Some(agent_id.to_string()),
@@ -293,16 +292,25 @@ impl ViewerRuntimeLiveServer {
                 liquidity
                     .presets
                     .into_iter()
-                    .map(|opt| ScheduleRecipeBatchPresetView {
-                        preset: opt.preset,
-                        action_id: crate::viewer::gameplay_actions::schedule_recipe_preset_gameplay_action_id(
-                            base.factory_id.as_str(),
-                            base.recipe_id.as_str(),
-                            opt.preset,
-                        )
-                        .map(str::to_string),
-                        batches: opt.batches,
-                        effective_duration_ticks: opt.effective_duration_ticks,
+                    .map(|opt| {
+                        let (finished_product_id, finished_product_units) =
+                            builtin_recipe_plan(base.recipe_id.as_str(), opt.batches)
+                                .and_then(|p| p.produce.into_iter().find(|s| s.amount > 0))
+                                .map_or_else(
+                                    || (base.finished_product_id.clone(), 0),
+                                    |s| (s.kind, s.amount),
+                                );
+                        ScheduleRecipeBatchPresetView {
+                            preset: opt.preset,
+                            action_id: crate::viewer::gameplay_actions::schedule_recipe_preset_gameplay_action_id(
+                                base.factory_id.as_str(),
+                                base.recipe_id.as_str(),
+                                opt.preset,
+                            ),
+                            batches: opt.batches,
+                            effective_duration_ticks: opt.effective_duration_ticks,
+                            finished_product_id,
+                            finished_product_units,
                         base_electricity_cost: opt.base_electricity_cost,
                         durability_power_surcharge: opt.durability_power_surcharge,
                         electricity_cost: opt.total_electricity_cost,
@@ -313,8 +321,9 @@ impl ViewerRuntimeLiveServer {
                         can_afford_build_and_transfer: opt
                             .downstream_affordability
                             .can_afford_build_and_transfer,
-                        feasible: opt.rejection.is_none(),
-                        blocked_reason: opt.rejection.map(|reason| format!("{reason:?}")),
+                            feasible: opt.rejection.is_none(),
+                            blocked_reason: opt.rejection.map(|reason| format!("{reason:?}")),
+                        }
                     })
                     .collect(),
             ),

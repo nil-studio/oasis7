@@ -732,6 +732,7 @@ fn runtime_schedule_recipe_liquidity_quote_exposes_three_presets_and_durability_
             (
                 p.batches,
                 p.effective_duration_ticks,
+                p.finished_product_units,
                 p.electricity_cost,
                 p.can_afford_build_and_transfer,
             )
@@ -739,7 +740,11 @@ fn runtime_schedule_recipe_liquidity_quote_exposes_three_presets_and_durability_
         .collect();
     assert_eq!(
         tiers,
-        vec![(2, 1, 20, true), (6, 3, 60, true), (12, 6, 120, false)]
+        vec![
+            (2, 1, 6, 20, true),
+            (6, 3, 18, 60, true),
+            (12, 6, 36, 120, false)
+        ]
     );
 
     set_smelter(&mut server, 0);

@@ -52,10 +52,7 @@ pub(super) fn schedule_recipe_disabled_reason(
     }
     if factory.durability_ppm <= 0 {
         return Some(
-            oasis7_agent_api::world_quote::factory_durability_exhausted_note(
-                factory_id.as_str(),
-                factory.durability_ppm,
-            ),
+            oasis7_agent_api::world_quote::factory_durability_exhausted_note(factory_id.as_str()),
         );
     }
     let effective_slots = if factory.durability_ppm
