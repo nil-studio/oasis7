@@ -789,6 +789,43 @@ fn repeated_snapshot_reuses_only_an_unchanged_published_service_batch() {
 }
 
 #[test]
+fn published_snapshot_cannot_skip_pending_gameplay_lookup() {
+    let fixture = LiveFixture::new(false);
+    let mut server = fixture.shared.lock().unwrap();
+    let (public, private) = test_signer(5);
+    let request = signed_gameplay_action_request(
+        crate::viewer::GameplayActionRequest {
+            action_id: crate::viewer::ACTION_CLAIM_FIRST_AGENT.into(),
+            target_agent_id: crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
+            actor_agent_id: None,
+            player_id: "player-service".into(),
+            public_key: None,
+            auth: None,
+        },
+        19,
+        &public,
+        &private,
+    );
+    let payload = crate::world_service::WorldServicePayloadV1::GameplayJson(
+        serde_json::to_vec(&request).unwrap(),
+    );
+    let world = server
+        .config
+        .world_service
+        .as_ref()
+        .unwrap()
+        .expected_world
+        .clone();
+    let correlation = crate::world_service::derive_correlation(world, &payload).unwrap();
+    assert!(server.can_reuse_published_snapshot().unwrap());
+    server
+        .pending_world_service_gameplay
+        .push((correlation, payload));
+    assert!(!server.can_reuse_published_snapshot().unwrap());
+    assert_eq!(server.pending_world_service_gameplay.len(), 1);
+}
+
+#[test]
 fn snapshot_reuse_rejects_rotated_reader_and_even_same_cursor_provider_replacement() {
     let fixture = LiveFixture::new(false);
     let mut server = fixture.shared.lock().unwrap();
