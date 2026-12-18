@@ -24,6 +24,27 @@ impl ViewerRuntimeLiveServer {
         Ok(false)
     }
 
+    /// Reuse only the working view that actually produced the installed batch.
+    /// A matching height and clock alone cannot detect local state changes.
+    pub(in super::super) fn can_reuse_published_snapshot(
+        &self,
+    ) -> Result<bool, ViewerRuntimeLiveServerError> {
+        let Some(expected) = self
+            .published_recovery_projection
+            .as_ref()
+            .and_then(|published| published.installed_snapshot_hash.as_deref())
+        else {
+            return Ok(false);
+        };
+        if !self.pending_world_service_gameplay.is_empty()
+            || self.hosted_local_mock_test_lane_active
+            || self.published_verified_service_view().is_none()
+        {
+            return Ok(false);
+        }
+        Ok(compute_runtime_snapshot_hash(&self.world.snapshot())? == expected)
+    }
+
     /// Prime the first chain-linked projection without holding the shared
     /// Viewer mutex across the authenticated World Service read. HelloV2 and the initial
     /// snapshot request are served by separate client threads; keeping the
@@ -40,6 +61,15 @@ impl ViewerRuntimeLiveServer {
         // synchronously. Controls, recovery and periodic Changes still refresh.
         if request_kind == "request_snapshot" {
             let mut server = lock_shared_server(shared)?;
+            if server.can_reuse_published_snapshot()? {
+                // No new event, cursor or intent disposition. Preserve the usual
+                // stale binding cleanup without cloning and hydrating a world.
+                let server = &mut *server;
+                server
+                    .llm_sidecar
+                    .clear_stale_local_test_bindings_for_world(&server.world);
+                return Ok(false);
+            }
             if let (Some(config), Some(view)) =
                 (&server.config.world_service, &server.verified_world_view)
                 && server.pending_world_service_gameplay.is_empty()
