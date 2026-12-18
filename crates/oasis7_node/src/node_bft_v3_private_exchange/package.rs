@@ -128,7 +128,7 @@ pub(super) enum PaidPackageError {
 /// Dark #8337. Validate a V3 private candidate package under `MemoryBudget`.
 /// Returned `PaidPrivateActions` keeps its own reservation after `raw_actions` drops;
 /// any failure drops decoded actions and refunds their budget before returning.
-#[allow(dead_code)]
+#[allow(dead_code)] // dark: #8337
 pub(super) fn validate_paid(
     public_value: &BftHeaderValueV3,
     raw_actions: &oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
