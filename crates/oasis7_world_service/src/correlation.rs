@@ -258,12 +258,16 @@ mod paid_cleanup_producer_tests {
                 &expected_bytes,
             )
             .unwrap();
-        let paid_envelope =
-            crate::consensus_action_payload::decode_consensus_action_payload_envelope(
-                paid.as_slice(),
-            )
-            .unwrap();
-        assert_eq!(paid_envelope, legacy_envelope);
+        let paid_envelope = crate::consensus_action_payload::decode_paid_consensus_catalog_v1(
+            &paid,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            maximum,
+        )
+        .unwrap();
+        assert_eq!(paid_envelope.value(), &legacy_envelope);
+        drop(paid_envelope);
         let expected_paid =
             crate::consensus_action_payload::encode_paid_canonical_consensus_payload_v1(
                 &legacy_envelope,
