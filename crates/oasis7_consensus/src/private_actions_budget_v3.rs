@@ -1,10 +1,10 @@
 //! Dark V3 decoder. Wire and decoded actions hold independent reservations.
 //! Work counts input bytes in the structural and typed passes, excluding hashing.
 //! The nested payload stays opaque until its consumer decodes it.
-use crate::{
-    formal_bft_payload_v3::decode_private_actions_v3 as decode,
-    node_consensus_action::NodeConsensusAction as Action,
-};
+#[cfg(test)]
+use crate::formal_bft_payload_v3::decode_private_actions_v3 as decode;
+use crate::node_consensus_action::{NodeConsensusAction as Action, compute_consensus_action_root};
+use oasis7_formal_protocol::bft::BoundFormalBftHeaderV3;
 use oasis7_proto::memory_budget::{
     MemoryBudget as Pool, MemoryClass::Ordinary, ReservedValue as Held,
 };
@@ -24,6 +24,8 @@ fn capacity(a: &Vec<Action>) -> usize {
 // Definite, shortest CBOR in serde field order. The shared structural scan never authorizes typed input.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum DecodeError {
+    WrongDigest,
+    WrongRoot,
     Invalid,
     Cancelled,
     WorkLimit,
@@ -157,18 +159,62 @@ fn materialize(mut c: Cursor, count: usize, mut credit: usize) -> R<Vec<Action>>
     Ok(out)
 }
 
-pub(crate) fn receive(
-    raw: &Held<Vec<u8>>,
-    pool: &Pool,
-    work: &mut usize,
-    cancel: &mut dyn FnMut() -> bool,
-) -> R<Held<Vec<Action>>> {
+/// Only the borrowed slice is exposed. The retained vector cannot escape its charge.
+pub(crate) struct PaidPrivateActions(Held<Vec<Action>>);
+
+impl PaidPrivateActions {
+    pub(crate) fn actions(&self) -> &[Action] {
+        &self.0
+    }
+
+    /// Checks the private batch against a bound header. Signature and schedule
+    /// authentication remain the caller's responsibility. Charge the digest
+    /// pass separately from both decode passes. The root streams over actions.
+    pub(crate) fn decode_bound(
+        bound: &BoundFormalBftHeaderV3,
+        raw: &Held<Vec<u8>>,
+        pool: &Pool,
+        work: &mut usize,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> R<Self> {
+        check_wire(raw, pool)?;
+        if cancel() {
+            return Err(DecodeError::Cancelled);
+        }
+        *work = work.checked_sub(raw.len()).ok_or(DecodeError::WorkLimit)?;
+        bound
+            .header()
+            .verify_private_payload(raw)
+            .map_err(|_| DecodeError::WrongDigest)?;
+        let actions = receive(raw, pool, work, cancel)?;
+        let root = compute_consensus_action_root(&actions).map_err(|_| DecodeError::Invalid)?;
+        if cancel() {
+            return Err(DecodeError::Cancelled);
+        }
+        if root != bound.commitment().action_root() {
+            return Err(DecodeError::WrongRoot);
+        }
+        Ok(Self(actions))
+    }
+}
+
+fn check_wire(raw: &Held<Vec<u8>>, pool: &Pool) -> R<()> {
     if !raw.uses_budget(pool) || raw.reserved_bytes() < raw.capacity() {
         return Err(DecodeError::WrongOwner);
     }
     if raw.len() > oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 {
         return Err(DecodeError::Invalid);
     }
+    Ok(())
+}
+
+fn receive(
+    raw: &Held<Vec<u8>>,
+    pool: &Pool,
+    work: &mut usize,
+    cancel: &mut dyn FnMut() -> bool,
+) -> R<Held<Vec<Action>>> {
+    check_wire(raw, pool)?;
     use oasis7_proto::cbor_decode_preflight::{
         CborPreflightErrorV1 as E, CborPreflightWorkV1, preflight_definite_cbor_v1,
     };

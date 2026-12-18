@@ -639,7 +639,7 @@ fn current_proposal_effect_can_be_overtaken_by_authenticated_future_round_votes(
 fn paid_private_actions_follow_signed_proposal() {
     use crate::formal_bft_payload_v3::ValidatedBftPrivatePayloadV3;
     use crate::node_consensus_action::{NodeConsensusAction, compute_consensus_action_root};
-    use crate::private_actions_budget_v3::receive;
+    use crate::private_actions_budget_v3::{DecodeError, PaidPrivateActions};
     use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass::Ordinary};
 
     let (schedule, keys) = setup(&[1, 1, 1]);
@@ -668,11 +668,24 @@ fn paid_private_actions_follow_signed_proposal() {
     let bound = || proposal.block.validate_binding().unwrap();
     ValidatedBftPrivatePayloadV3::verify_originals(bound(), &raw, &originals).unwrap();
     let verify = |wire: &oasis7_proto::memory_budget::ReservedValue<Vec<u8>>| {
-        let paid = receive(wire, &pool, &mut (wire.len() * 2), &mut || false).unwrap();
-        ValidatedBftPrivatePayloadV3::verify_originals(bound(), wire, &paid)?;
-        Ok::<_, String>(paid)
+        PaidPrivateActions::decode_bound(&bound(), wire, &pool, &mut (3 * wire.len()), &mut || {
+            false
+        })
     };
-    // Independently valid bytes for a different batch must release decoded storage on mismatch.
+    // A valid digest with an unrelated action root fails after materialization.
+    let mut wrong = proposal.block.clone();
+    wrong.execution_commitment.action_root = fixtures::h(104);
+    wrong.header.execution_commitment_hash = wrong.execution_commitment.digest().unwrap();
+    let mismatch = PaidPrivateActions::decode_bound(
+        &wrong.validate_binding().unwrap(),
+        &raw,
+        &pool,
+        &mut (3 * raw.len()),
+        &mut || false,
+    );
+    assert_eq!(mismatch.err(), Some(DecodeError::WrongRoot));
+    assert_eq!(pool.used(), raw.capacity());
+    // A different batch fails the digest check before allocation.
     let other =
         serde_cbor::to_vec(&[NodeConsensusAction::from_payload(2, "sender", vec![0]).unwrap()])
             .unwrap();
@@ -680,14 +693,39 @@ fn paid_private_actions_follow_signed_proposal() {
         .reserve(other.capacity(), Ordinary)
         .unwrap()
         .retain(other);
-    assert!(verify(&other).is_err());
+    assert_eq!(verify(&other).err(), Some(DecodeError::WrongDigest));
     drop(other);
     assert_eq!(pool.used(), raw.capacity());
+    let mut work = 3 * raw.len() - 1;
+    assert_eq!(
+        PaidPrivateActions::decode_bound(&bound(), &raw, &pool, &mut work, &mut || false).err(),
+        Some(DecodeError::WorkLimit)
+    );
+    assert_eq!(pool.used(), raw.capacity());
+    let mut visits = 0;
+    let mut work = 3 * raw.len();
+    let paid = PaidPrivateActions::decode_bound(&bound(), &raw, &pool, &mut work, &mut || {
+        visits += 1;
+        false
+    })
+    .unwrap();
+    assert_eq!(work, 0);
+    drop(paid);
+    let mut remaining = visits;
+    let cancelled =
+        PaidPrivateActions::decode_bound(&bound(), &raw, &pool, &mut (3 * raw.len()), &mut || {
+            remaining -= 1;
+            remaining == 0
+        });
+    assert_eq!(cancelled.err(), Some(DecodeError::Cancelled));
+    assert_eq!(pool.used(), raw.capacity());
     let paid = verify(&raw).unwrap();
+    let retained = pool.used() - raw.capacity();
     drop(raw);
-    assert_eq!(pool.used(), paid.reserved_bytes());
+    assert_eq!(pool.used(), retained);
+    assert!(retained >= std::mem::size_of_val(paid.actions()));
     machine.receive_proposal(proposal, true, 1).unwrap();
-    assert_eq!(paid.as_slice(), originals);
+    assert_eq!(paid.actions(), originals);
     drop(paid);
     assert_eq!(pool.used(), 0);
 }

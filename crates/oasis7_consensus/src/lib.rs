@@ -4,7 +4,7 @@ pub mod authority_commit_verifier;
 mod dht;
 mod ed25519_signer_policy;
 pub mod formal_bft_payload_v3;
-#[cfg(test)]
+#[cfg_attr(not(test), allow(dead_code))] // Dark until the caller migration.
 mod private_actions_budget_v3;
 mod lease;
 mod membership;
