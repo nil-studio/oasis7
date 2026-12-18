@@ -351,25 +351,6 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
             })
         }
     }
-    let mut lw = World::new();
-    reg(&mut lw, "a1:0:0,a2:1:0,a3:2:0,a4:3:0,d1:4:0,d2:5:0");
-    assert_eq!(
-        lw.state().active_conflict_settlement_profile(),
-        ConflictSettlementProfileV1::LegacyCoreDefer
-    );
-    form(&mut lw, "a1", "alliance.red", &["a2", "a3", "a4"]);
-    form(&mut lw, "d1", "alliance.blue", &["d2"]);
-    lw.step().unwrap();
-    set_res(&mut lw, "a1", 100, 100);
-    decl_war(&mut lw, "a1:war.legacy:alliance.red:alliance.blue");
-    while lw.state().wars.get("war.legacy").is_none_or(|x| x.active) {
-        lw.step().unwrap();
-    }
-    assert_eq!(
-        lw.state().wars["war.legacy"].winner_alliance_id.as_deref(),
-        Some("alliance.red")
-    );
-
     let mut w = World::new();
     reg(&mut w, "a1:0:0,a2:0:0,a3:0:0,a4:0:0");
     reg(&mut w, "d1:0:0,d2:0:0,vendor-solo:0:0");
@@ -398,9 +379,22 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
     w.step().unwrap();
     fill(&mut w, "a1:rvb:site-v-depot:bv1", (1, 4));
     w.step().unwrap();
+    assert_eq!(
+        w.state().active_conflict_settlement_profile(),
+        ConflictSettlementProfileV1::LegacyCoreDefer
+    );
     form(&mut w, "a1", "alliance.red", &["a2", "a3", "a4"]);
     form(&mut w, "d1", "alliance.blue", &["d2"]);
     w.step().unwrap();
+    decl_war(&mut w, "a1:war.legacy:alliance.red:alliance.blue");
+    while w.state().wars.get("war.legacy").is_none_or(|x| x.active) {
+        w.step().unwrap();
+    }
+    assert_eq!(
+        w.state().wars["war.legacy"].winner_alliance_id.as_deref(),
+        Some("alliance.red")
+    );
+    set_res(&mut w, "a1", 150, 150);
     w.set_versioned_conflict_settlement_profile(ConflictSettlementProfileV1::CheckpointLogisticsV1)
         .unwrap();
     decl_war(&mut w, "a1:war.starved:alliance.red:alliance.blue");
