@@ -7,16 +7,15 @@ use super::{
 use crate::world::capability_authorization_command_stage::module_charge::NativeActorStock;
 use crate::world::paged_actions::PagedActionError;
 use crate::world::spatial_beacon_conflict_runtime::{
-    CONFLICT_WINDOW_PROGRESS_STATE_KEY, world_error_to_reject_reason,
+    CONFLICT_WINDOW_PROGRESS_STATE_KEY, build_governed_war_concluded_event,
+    world_error_to_reject_reason,
 };
-use crate::world::war_settlement::{self, WarSpoils};
+use crate::world::war_settlement;
 use crate::{
-    AgentCell, CausedBy, DomainEvent, MaterialLedgerId, RejectReason, WarParticipantOutcome,
-    WorldEvent, WorldEventBody, agent_state::AgentState,
+    AgentCell, CausedBy, DomainEvent, MaterialLedgerId, RejectReason, WorldEvent, WorldEventBody,
+    agent_state::AgentState,
 };
-use oasis7_agent_api::conflict_logistics::{
-    CONFLICT_LOGISTICS_STATE_KEY, ConflictResolutionOutcomeV1,
-};
+use oasis7_agent_api::conflict_logistics::CONFLICT_LOGISTICS_STATE_KEY;
 use oasis7_agent_api::spatial_beacon::{
     ESCROW_BEACON_ELECTRICITY_CUSTODY_AGENT_ID, M4_SPATIAL_BEACON_STATE_KEY, SiteBeaconCommandV1,
     decode_site_beacon_body_action,
@@ -32,7 +31,6 @@ use oasis7_world_state::control_page_cbor::ControlPageContext;
 use std::collections::BTreeSet;
 
 type Result<T> = std::result::Result<T, PagedActionError>;
-
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("paid Tick spatial beacon / governed conflict")
 }
@@ -42,12 +40,11 @@ fn read_elec<C: FnMut() -> bool>(
     agents: &AgentRows<'_>,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<i64> {
-    if let Some(v) = stage.supply_power(id, ctx)? {
-        Ok(v)
-    } else {
-        agents
+    match stage.supply_power(id, ctx)? {
+        Some(v) => Ok(v),
+        None => agents
             .latest_actor_stock(id, ResourceKind::Electricity, ctx)?
-            .ok_or_else(invalid)
+            .ok_or_else(invalid),
     }
 }
 
@@ -57,9 +54,9 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    fn latest_module_bytes(&self, key: &str) -> Result<Option<Vec<u8>>> {
-        if let Some(stage) = self.commands.stage.as_ref()
-            && let Some(b) = stage
+    fn latest_mod_bytes(&self, key: &str) -> Result<Option<Vec<u8>>> {
+        if let Some(s) = self.commands.stage.as_ref()
+            && let Some(b) = s
                 .indexed_state_root_fields(self.control)?
                 .module_states
                 .get(key)
@@ -69,10 +66,10 @@ where
         Ok(self.base.state.module_states.get(key).cloned())
     }
 
-    fn build_spatial_candidate(&self, extra_agents: &[&str]) -> Result<crate::WorldState> {
+    fn build_spatial_candidate(&self, extra: &[&str]) -> Result<crate::WorldState> {
         let mut cand = self.base.state.clone();
         cand.time = self.clock.time();
-        if let Some(b) = self.latest_module_bytes(M4_SPATIAL_BEACON_STATE_KEY)? {
+        if let Some(b) = self.latest_mod_bytes(M4_SPATIAL_BEACON_STATE_KEY)? {
             cand.module_states
                 .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), b);
         }
@@ -84,7 +81,7 @@ where
             .map(|s| s.indexed_state_root_fields(self.control))
             .transpose()?
             .map(|f| f.agent_resources);
-        let mut ids: BTreeSet<String> = extra_agents.iter().map(|s| (*s).to_string()).collect();
+        let mut ids: BTreeSet<String> = extra.iter().map(|s| (*s).to_string()).collect();
         ids.insert(ESCROW_BEACON_ELECTRICITY_CUSTODY_AGENT_ID.into());
         if let Ok(reg) = cand.spatial_beacon_registry() {
             for slots in reg.site_beacons.values() {
@@ -92,10 +89,10 @@ where
             }
         }
         self.contribute(|ctx| {
-            if let Some((mats, world_mats)) = self.materials.projection(ctx)? {
+            if let Some((mats, wm)) = self.materials.projection(ctx)? {
                 cand.materials = mats.clone();
                 cand.material_ledgers
-                    .insert(MaterialLedgerId::World, world_mats.clone());
+                    .insert(MaterialLedgerId::World, wm.clone());
             }
             for (ledger, edits) in self.materials.organization_material_edits(ctx)? {
                 let row = cand.material_ledgers.entry(ledger.clone()).or_default();
@@ -175,21 +172,23 @@ where
         let (now, control) = (self.clock.time(), self.control);
         match &event {
             DomainEvent::MaterialTransferred { .. } => {
-                self.apply_recorded_direct_material_transfer(&event, maximum)?;
+                self.apply_recorded_direct_material_transfer(&event, maximum)?
             }
             DomainEvent::AgentRegistered { agent_id, pos, .. } => {
                 let (agents, materials) = (&mut self.agents, &mut self.materials);
-                let norm = control.with_io(|tx, _, _, ctx| {
-                    tx.contribute(|_| {
-                        ctx.contribute(|ctx| {
-                            let norm = materials.prepare_normalization(maximum, ctx)?;
-                            agents.contribute_registration(agent_id, *pos, now, maximum, ctx)?;
-                            agents.route_mailbox_data(&event, maximum, ctx)?;
-                            Ok::<_, PagedActionError>(norm)
+                control
+                    .with_io(|tx, _, _, ctx| {
+                        tx.contribute(|_| {
+                            ctx.contribute(|ctx| {
+                                let norm = materials.prepare_normalization(maximum, ctx)?;
+                                agents
+                                    .contribute_registration(agent_id, *pos, now, maximum, ctx)?;
+                                agents.route_mailbox_data(&event, maximum, ctx)?;
+                                Ok::<_, PagedActionError>(norm)
+                            })
                         })
-                    })
-                })?;
-                norm.apply();
+                    })?
+                    .apply();
             }
             DomainEvent::ResourceTransferred {
                 from_agent_id,
@@ -262,17 +261,20 @@ where
                     &mut self.agents,
                     &mut self.materials,
                 );
-                let norm = control.with_io(|tx, _, _, ctx| {
-                    tx.contribute(|_| {
-                        ctx.contribute(|ctx| {
-                            tokens.apply_recorded_main_token_transfer(&event, now, maximum, ctx)?;
-                            let norm = materials.prepare_normalization(maximum, ctx)?;
-                            agents.route_mailbox_data(&event, maximum, ctx)?;
-                            Ok::<_, PagedActionError>(norm)
+                control
+                    .with_io(|tx, _, _, ctx| {
+                        tx.contribute(|_| {
+                            ctx.contribute(|ctx| {
+                                tokens.apply_recorded_main_token_transfer(
+                                    &event, now, maximum, ctx,
+                                )?;
+                                let norm = materials.prepare_normalization(maximum, ctx)?;
+                                agents.route_mailbox_data(&event, maximum, ctx)?;
+                                Ok::<_, PagedActionError>(norm)
+                            })
                         })
-                    })
-                })?;
-                norm.apply();
+                    })?
+                    .apply();
             }
             DomainEvent::ActionRejected { .. } => {
                 let materials = &mut self.materials;
@@ -299,7 +301,7 @@ where
         };
         let (aid, actor_id) = (front.original.id, actor.to_string());
         if !self.contribute(|ctx| self.agents.read(&actor_id, ctx).map(|r| r.is_some()))? {
-            let res = self.apply_and_append_domain(
+            let r = self.apply_and_append_domain(
                 Some(aid),
                 DomainEvent::ActionRejected {
                     action_id: aid,
@@ -307,29 +309,29 @@ where
                 },
                 maximum,
             )?;
-            return Ok(Some((res, settled.into_origin())));
+            return Ok(Some((r, settled.into_origin())));
         }
-        let command: SiteBeaconCommandV1 = match parsed {
-            Ok(cmd) => cmd,
-            Err(note) => {
-                let res = self.apply_and_append_domain(
+        let cmd: SiteBeaconCommandV1 = match parsed {
+            Ok(c) => c,
+            Err(n) => {
+                let r = self.apply_and_append_domain(
                     Some(aid),
                     DomainEvent::ActionRejected {
                         action_id: aid,
-                        reason: RejectReason::RuleDenied { notes: vec![note] },
+                        reason: RejectReason::RuleDenied { notes: vec![n] },
                     },
                     maximum,
                 )?;
-                return Ok(Some((res, settled.into_origin())));
+                return Ok(Some((r, settled.into_origin())));
             }
         };
         let mut cand = self.build_spatial_candidate(&[actor_id.as_str()])?;
-        match cand.execute_site_beacon_command(aid, &actor_id, &command, self.clock.time()) {
-            Ok((_, domain_events, state)) => {
+        match cand.execute_site_beacon_command(aid, &actor_id, &cmd, self.clock.time()) {
+            Ok((_, evs, state)) => {
                 let mut first = None;
-                for ev in domain_events {
-                    let pub_res = self.apply_and_append_domain(Some(aid), ev, maximum)?;
-                    first.get_or_insert(pub_res);
+                for ev in evs {
+                    let p = self.apply_and_append_domain(Some(aid), ev, maximum)?;
+                    first.get_or_insert(p);
                 }
                 let reg_res = self.append_spatial_body(
                     Some(aid),
@@ -342,59 +344,58 @@ where
                 )?;
                 Ok(Some((first.unwrap_or(reg_res), settled.into_origin())))
             }
-            Err(err) => {
-                let res = self.apply_and_append_domain(
+            Err(e) => {
+                let r = self.apply_and_append_domain(
                     Some(aid),
                     DomainEvent::ActionRejected {
                         action_id: aid,
-                        reason: world_error_to_reject_reason(err),
+                        reason: world_error_to_reject_reason(e),
                     },
                     maximum,
                 )?;
-                Ok(Some((res, settled.into_origin())))
+                Ok(Some((r, settled.into_origin())))
             }
         }
     }
 
     pub(super) fn publish_spatial_beacon_tail(&mut self, maximum: usize) -> Result<()> {
         let Some(prev) = self
-            .latest_module_bytes(M4_SPATIAL_BEACON_STATE_KEY)?
+            .latest_mod_bytes(M4_SPATIAL_BEACON_STATE_KEY)?
             .filter(|b| !b.is_empty())
         else {
             return Ok(());
         };
         let now = self.clock.time();
-        let crisis_enc = self
+        let c_enc = self
             .build_spatial_candidate(&[])?
             .advance_spatial_crises_to_tick(now)
             .map_err(|_| invalid())?;
-        if crisis_enc != prev {
+        if c_enc != prev {
             let _ = self.append_spatial_body(
                 None,
                 WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
                     module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
                     trace_id: format!("tick-{now}-spatial-crisis-advance"),
-                    state: crisis_enc,
+                    state: c_enc,
                 }),
                 maximum,
             )?;
         }
-        let base_aid = (1u64 << 60) | now.saturating_mul(256);
-        let (expired, refunds, beacon_enc) = self
+        let (expired, refunds, b_enc) = self
             .build_spatial_candidate(&[])?
-            .expire_due_site_beacons(base_aid, now)
+            .expire_due_site_beacons((1u64 << 60) | now.saturating_mul(256), now)
             .map_err(|_| invalid())?;
         if !expired.is_empty() {
             for ev in refunds {
                 let _ = self.apply_and_append_domain(None, ev, maximum)?;
             }
-            if self.latest_module_bytes(M4_SPATIAL_BEACON_STATE_KEY)? != Some(beacon_enc.clone()) {
+            if self.latest_mod_bytes(M4_SPATIAL_BEACON_STATE_KEY)? != Some(b_enc.clone()) {
                 let _ = self.append_spatial_body(
                     None,
                     WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
                         module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
                         trace_id: format!("tick-{now}-site-beacon-expiry"),
-                        state: beacon_enc,
+                        state: b_enc,
                     }),
                     maximum,
                 )?;
@@ -405,21 +406,21 @@ where
 
     pub(super) fn publish_due_governed_conflict_wars(&mut self, maximum: usize) -> Result<()> {
         if self
-            .latest_module_bytes(CONFLICT_LOGISTICS_STATE_KEY)?
+            .latest_mod_bytes(CONFLICT_LOGISTICS_STATE_KEY)?
             .is_none_or(|b| b.is_empty())
         {
             return Ok(());
         }
         loop {
-            let Some(c_bytes) = self.latest_module_bytes(CONFLICT_LOGISTICS_STATE_KEY)? else {
+            let Some(cb) = self.latest_mod_bytes(CONFLICT_LOGISTICS_STATE_KEY)? else {
                 break;
             };
-            let p_bytes = self.latest_module_bytes(CONFLICT_WINDOW_PROGRESS_STATE_KEY)?;
+            let pb = self.latest_mod_bytes(CONFLICT_WINDOW_PROGRESS_STATE_KEY)?;
             let now = self.clock.time();
             let mut probe = crate::WorldState::default();
             probe
                 .module_states
-                .insert(CONFLICT_LOGISTICS_STATE_KEY.into(), c_bytes.clone());
+                .insert(CONFLICT_LOGISTICS_STATE_KEY.into(), cb.clone());
             if !probe
                 .active_conflict_settlement_profile()
                 .is_checkpoint_logistics_v1()
@@ -450,32 +451,14 @@ where
             };
             let (res, inst, encoded) =
                 oasis7_world_state::settle_governed_conflict_bytes_for_due_war(
-                    &c_bytes,
-                    p_bytes.as_deref(),
+                    &cb,
+                    pb.as_deref(),
                     &war.war_id,
                     war.declared_at,
                     now,
                 )
                 .map_err(|_| invalid())?
                 .ok_or_else(invalid)?;
-            let war_id_str = war.war_id.clone();
-            let score = i64::from(inst.required_hold_windows_h.max(1)) * 10;
-            let (win_id, lose_id, tag, agg_s, def_s) = match res {
-                ConflictResolutionOutcomeV1::AttackerWinsControl => (
-                    war.aggressor_alliance_id.clone(),
-                    war.defender_alliance_id.clone(),
-                    "attacker_wins_control",
-                    score,
-                    0,
-                ),
-                ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo => (
-                    war.defender_alliance_id.clone(),
-                    war.aggressor_alliance_id.clone(),
-                    "defender_holds_status_quo",
-                    0,
-                    score,
-                ),
-            };
             let fields = self
                 .commands
                 .stage
@@ -484,86 +467,48 @@ where
                 .transpose()?;
             let latest_stocks = fields.as_ref().map(|f| f.agent_resources);
             let war_ev = self.contribute(|ctx| {
-                let mut team = |aid: &str, ctx: &mut ControlPageContext<'_, C>| -> Result<Vec<String>> {
-                    let mut v: Vec<String> = self
-                        .alliances
-                        .get(aid, ctx)?
-                        .map(|r| {
-                            r.members
-                                .iter()
-                                .filter(|m| inst.enrolled_participants.contains(*m))
-                                .cloned()
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    v.sort();
-                    Ok(v)
-                };
-                let losers = team(&lose_id, ctx)?;
-                let winners = team(&win_id, ctx)?;
-                let mut outcomes = Vec::with_capacity(losers.len() + winners.len());
-                let mut spoils = WarSpoils::new(war.intensity);
-                for m in losers {
-                    let (el, da) = if let Some(st) = latest_stocks {
-                        pay_lookup(st.len(), &m, ctx)?;
-                        if let Some(r) = st.get(&m) {
-                            (
-                                r.resources.get(ResourceKind::Electricity),
-                                r.resources.get(ResourceKind::Data),
-                            )
-                        } else {
-                            (
-                                self.agents.latest_actor_stock(&m, ResourceKind::Electricity, ctx)?.unwrap_or(0),
-                                self.agents.latest_actor_stock(&m, ResourceKind::Data, ctx)?.unwrap_or(0),
-                            )
+                let cell = std::cell::RefCell::new(ctx);
+                let dom = build_governed_war_concluded_event(
+                    &war,
+                    res,
+                    &inst,
+                    |aid| {
+                        Ok(self
+                            .alliances
+                            .get(aid, *cell.borrow_mut())?
+                            .map(|r| r.members.clone())
+                            .unwrap_or_default())
+                    },
+                    |m| {
+                        let mut c = cell.borrow_mut();
+                        if let Some(st) = latest_stocks {
+                            pay_lookup(st.len(), m, *c)?;
+                            if let Some(r) = st.get(m) {
+                                return Ok((
+                                    r.resources.get(ResourceKind::Electricity),
+                                    r.resources.get(ResourceKind::Data),
+                                ));
+                            }
                         }
-                    } else {
-                        (
-                            self.agents.latest_actor_stock(&m, ResourceKind::Electricity, ctx)?.unwrap_or(0),
-                            self.agents.latest_actor_stock(&m, ResourceKind::Data, ctx)?.unwrap_or(0),
-                        )
-                    };
-                    let [ed, dd, rd] = spoils.record_loss(el, da);
-                    outcomes.push(WarParticipantOutcome {
-                        agent_id: m,
-                        electricity_delta: ed,
-                        data_delta: dd,
-                        reputation_delta: rd,
-                    });
-                }
-                spoils.split(winners.len());
-                for m in winners {
-                    let [ed, dd, rd] = spoils.next_gain();
-                    outcomes.push(WarParticipantOutcome {
-                        agent_id: m,
-                        electricity_delta: ed,
-                        data_delta: dd,
-                        reputation_delta: rd,
-                    });
-                }
-                outcomes.sort_by(|a, b| a.agent_id.cmp(&b.agent_id));
-                let summary = format!(
-                    "checkpoint_logistics_v1: outcome={tag} tenure_transferred={} enrolled_outcomes={}",
-                    inst.tenure_transferred,
-                    outcomes.len()
-                );
-                let dom = DomainEvent::WarConcluded {
-                    war_id: war.war_id,
-                    winner_alliance_id: win_id,
-                    loser_alliance_id: lose_id,
-                    aggressor_score: agg_s,
-                    defender_score: def_s,
-                    summary,
-                    participant_outcomes: outcomes,
-                };
-                Ok(ctx.clone_tick_domain_event_graph(&dom, maximum)?)
+                        Ok((
+                            self.agents
+                                .latest_actor_stock(m, ResourceKind::Electricity, *c)?
+                                .unwrap_or(0),
+                            self.agents
+                                .latest_actor_stock(m, ResourceKind::Data, *c)?
+                                .unwrap_or(0),
+                        ))
+                    },
+                )?;
+                let c = cell.into_inner();
+                Ok(c.clone_tick_domain_event_graph(&dom, maximum)?)
             })?;
-            if encoded != c_bytes {
+            if encoded != cb {
                 let _ = self.append_spatial_body(
                     None,
                     WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
                         module_id: CONFLICT_LOGISTICS_STATE_KEY.into(),
-                        trace_id: format!("conclude-governed-conflict-{}-{now}", war_id_str),
+                        trace_id: format!("conclude-governed-conflict-{}-{now}", war.war_id),
                         state: encoded,
                     }),
                     maximum,
