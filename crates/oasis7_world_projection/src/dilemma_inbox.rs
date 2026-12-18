@@ -1,8 +1,8 @@
 //! Shared deterministic `DilemmaInboxView` read-model builder (`DES-WR-IA-014`, `DES-ADOPT-008`).
 //!
 //! Derives `<= 2` prioritized `DilemmaCardV1` cards from authoritative `WorldState`,
-//! bounded retained domain events, and current owner audience without mutating state
-//! or synthesizing offline yields.
+//! bounded retained domain events, committed causal receipt lineage, and current owner
+//! audience without mutating state or synthesizing offline yields.
 // dark: #9838
 
 use oasis7_agent_api::dilemma_projection::{
@@ -19,11 +19,35 @@ use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
 use oasis7_world_state::{
     DomainEvent, FactoryProductionStatus, MaterialLedgerId, MaterialStack, WorldState,
 };
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Critical factory durability threshold (`20%` = `200_000 ppm`) requiring player decision.
 // dark: #9838
 pub const CRITICAL_FACTORY_DURABILITY_PPM: i64 = 200_000;
+
+/// Committed causal receipt lineage fact used to attribute return-window outputs
+/// and grant spending strictly to the matching policy, intent, or target scope.
+// dark: #9838
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct DilemmaCommittedReceiptV1 {
+    pub receipt_id: String,
+    pub applied: bool,
+    pub policy_id: Option<String>,
+    pub intent_id: Option<String>,
+    pub grant_id: Option<String>,
+    pub target_object_id: Option<String>,
+    pub action_id: u64,
+    pub cost_units: u64,
+    pub domain_event_refs: Vec<u64>,
+    pub owner_control_refs: Vec<String>,
+}
+
+impl DilemmaCommittedReceiptV1 {
+    fn commit_event_seq(&self) -> Option<u64> {
+        self.domain_event_refs.iter().copied().max()
+    }
+}
 
 // dark: #9838
 #[derive(Debug, Clone)]
@@ -46,7 +70,22 @@ pub struct DilemmaInboxProjectionInputV1<'a> {
     pub last_acknowledged_seq: Option<u64>,
     pub standing_policies: &'a [StandingPolicyV1],
     pub delegation_authorizations: &'a [AgentDelegationAuthorizationV1],
+    pub committed_receipts: &'a [DilemmaCommittedReceiptV1],
     pub receipt_refs: &'a [String],
+}
+
+#[derive(Clone, Copy)]
+enum CardLineageScope<'a> {
+    Policy(&'a StandingPolicyV1),
+    GrantIntent {
+        grant_id: &'a str,
+        intent_id: &'a str,
+        object_id: &'a str,
+    },
+    Factory {
+        factory_id: &'a str,
+        intent_id: Option<&'a str>,
+    },
 }
 
 fn resolve_live_owner_id(
@@ -116,45 +155,269 @@ fn authoritative_balances_for_agent(state: &WorldState, agent_id: &str) -> BTree
     balances
 }
 
-fn aggregate_settled_outputs_since_ack(
-    agent_id: &str,
-    retained_domain_events: &[(u64, DomainEvent)],
-    ack_floor: u64,
-) -> Vec<MaterialStack> {
-    let mut totals: BTreeMap<String, i64> = BTreeMap::new();
-    for (seq, event) in retained_domain_events {
-        if *seq <= ack_floor {
-            continue;
+fn ledger_matches_object(ledger: &MaterialLedgerId, object_id: &str) -> bool {
+    match ledger {
+        MaterialLedgerId::Factory(fid) => fid == object_id,
+        MaterialLedgerId::Site(sid) => sid == object_id,
+        _ => ledger.to_string() == object_id,
+    }
+}
+
+fn receipt_matches_card_scope(
+    receipt: &DilemmaCommittedReceiptV1,
+    scope: CardLineageScope<'_>,
+) -> bool {
+    match scope {
+        CardLineageScope::Policy(policy) => {
+            receipt.policy_id.as_deref() == Some(policy.policy_id.as_str())
+                || receipt.owner_control_refs.iter().any(|r| {
+                    r == &policy.policy_id || r == &format!("standing_policy:{}", policy.policy_id)
+                })
         }
-        match event {
-            DomainEvent::RecipeCompleted {
-                requester_agent_id,
-                produce,
-                ..
-            } if requester_agent_id == agent_id => {
-                for stack in produce {
-                    if stack.amount > 0 {
-                        let entry = totals.entry(stack.kind.clone()).or_insert(0);
-                        *entry = entry.saturating_add(stack.amount);
-                    }
-                }
+        CardLineageScope::GrantIntent {
+            grant_id,
+            intent_id,
+            ..
+        } => {
+            if let Some(rid_intent) = receipt.intent_id.as_deref() {
+                rid_intent == intent_id
+                    && receipt
+                        .grant_id
+                        .as_deref()
+                        .is_none_or(|gid| gid == grant_id)
+            } else {
+                receipt.grant_id.as_deref() == Some(grant_id)
             }
-            DomainEvent::MaterialTransitCompleted {
-                requester_agent_id,
-                kind,
-                received_amount,
-                ..
-            } if requester_agent_id == agent_id && *received_amount > 0 => {
-                let entry = totals.entry(kind.clone()).or_insert(0);
-                *entry = entry.saturating_add(*received_amount);
-            }
-            _ => {}
+        }
+        CardLineageScope::Factory {
+            factory_id,
+            intent_id,
+        } => {
+            receipt.target_object_id.as_deref() == Some(factory_id)
+                || (intent_id.is_some()
+                    && receipt.intent_id.as_deref() == intent_id
+                    && receipt.target_object_id.is_none())
         }
     }
-    totals
-        .into_iter()
-        .map(|(kind, amount)| MaterialStack { kind, amount })
-        .collect()
+}
+
+fn domain_event_matches_fallback_scope(
+    agent_id: &str,
+    event: &DomainEvent,
+    scope: CardLineageScope<'_>,
+) -> bool {
+    match (scope, event) {
+        (
+            CardLineageScope::Policy(policy),
+            DomainEvent::RecipeCompleted {
+                requester_agent_id,
+                factory_id,
+                recipe_id,
+                ..
+            },
+        ) => {
+            requester_agent_id == agent_id
+                && factory_id == &policy.target_scope.object_id
+                && policy
+                    .target_scope
+                    .recipe_id
+                    .as_deref()
+                    .is_none_or(|expected| expected == recipe_id)
+        }
+        (
+            CardLineageScope::Policy(policy),
+            DomainEvent::MaterialTransitCompleted {
+                requester_agent_id,
+                from_ledger,
+                to_ledger,
+                ..
+            },
+        ) => {
+            let allows_transfer = policy.target_scope.allowed_action_kinds.is_empty()
+                || policy.target_scope.allowed_action_kinds.iter().any(|kind| {
+                    matches!(
+                        kind.as_str(),
+                        "TransferMaterial" | "transfer_material" | "*"
+                    )
+                });
+            requester_agent_id == agent_id
+                && allows_transfer
+                && (ledger_matches_object(from_ledger, &policy.target_scope.object_id)
+                    || ledger_matches_object(to_ledger, &policy.target_scope.object_id))
+        }
+        (
+            CardLineageScope::GrantIntent { object_id, .. },
+            DomainEvent::RecipeCompleted {
+                requester_agent_id,
+                factory_id,
+                ..
+            },
+        ) => requester_agent_id == agent_id && factory_id == object_id,
+        (
+            CardLineageScope::GrantIntent { object_id, .. },
+            DomainEvent::MaterialTransitCompleted {
+                requester_agent_id,
+                from_ledger,
+                to_ledger,
+                ..
+            },
+        ) => {
+            requester_agent_id == agent_id
+                && (ledger_matches_object(from_ledger, object_id)
+                    || ledger_matches_object(to_ledger, object_id))
+        }
+        (
+            CardLineageScope::Factory { factory_id, .. },
+            DomainEvent::RecipeCompleted {
+                requester_agent_id,
+                factory_id: event_factory_id,
+                ..
+            },
+        ) => requester_agent_id == agent_id && event_factory_id == factory_id,
+        (
+            CardLineageScope::Factory { factory_id, .. },
+            DomainEvent::MaterialTransitCompleted {
+                requester_agent_id,
+                to_ledger,
+                ..
+            },
+        ) => requester_agent_id == agent_id && ledger_matches_object(to_ledger, factory_id),
+        _ => false,
+    }
+}
+
+fn build_scoped_settled_progress_summary(
+    input: &DilemmaInboxProjectionInputV1<'_>,
+    agent_id: &str,
+    window_completeness: DilemmaWindowCompletenessV1,
+    earliest_retained_event_seq: Option<u64>,
+    current_balances: &BTreeMap<String, u64>,
+    scope: CardLineageScope<'_>,
+) -> DilemmaSettledProgressSummaryV1 {
+    let ack_floor = input.last_acknowledged_seq.unwrap_or(0);
+    let scoped_receipts: Vec<&DilemmaCommittedReceiptV1> = input
+        .committed_receipts
+        .iter()
+        .filter(|receipt| receipt_matches_card_scope(receipt, scope))
+        .collect();
+    let applied_action_ids: BTreeSet<u64> = scoped_receipts
+        .iter()
+        .filter(|receipt| receipt.applied)
+        .map(|receipt| receipt.action_id)
+        .collect();
+    let applied_event_seqs: BTreeSet<u64> = scoped_receipts
+        .iter()
+        .filter(|receipt| receipt.applied)
+        .flat_map(|receipt| receipt.domain_event_refs.iter().copied())
+        .collect();
+
+    let mut settled_grant_spent_units = 0_u64;
+    let mut receipt_set = BTreeSet::new();
+    let mut settled_output_stacks = Vec::new();
+
+    if window_completeness == DilemmaWindowCompletenessV1::CompleteSinceAck {
+        for receipt in &scoped_receipts {
+            if receipt
+                .commit_event_seq()
+                .is_some_and(|seq| seq > ack_floor)
+            {
+                receipt_set.insert(receipt.receipt_id.clone());
+                let grant_matches_policy = match scope {
+                    CardLineageScope::Policy(policy) => receipt
+                        .grant_id
+                        .as_deref()
+                        .is_none_or(|gid| gid == policy.bound_grant_id),
+                    CardLineageScope::GrantIntent { grant_id, .. } => receipt
+                        .grant_id
+                        .as_deref()
+                        .is_none_or(|gid| gid == grant_id),
+                    CardLineageScope::Factory { .. } => true,
+                };
+                if receipt.applied && grant_matches_policy {
+                    settled_grant_spent_units =
+                        settled_grant_spent_units.saturating_add(receipt.cost_units);
+                }
+            }
+        }
+
+        let mut totals: BTreeMap<String, i64> = BTreeMap::new();
+        let has_causal_ledger = !input.committed_receipts.is_empty();
+        for (seq, event) in input.retained_domain_events {
+            if *seq <= ack_floor {
+                continue;
+            }
+            let event_job_id = match event {
+                DomainEvent::RecipeCompleted { job_id, .. }
+                | DomainEvent::MaterialTransitCompleted { job_id, .. } => Some(*job_id),
+                _ => None,
+            };
+            let matches_card = if has_causal_ledger {
+                match scope {
+                    CardLineageScope::Policy(_) | CardLineageScope::GrantIntent { .. } => {
+                        applied_event_seqs.contains(seq)
+                            || event_job_id.is_some_and(|jid| applied_action_ids.contains(&jid))
+                    }
+                    CardLineageScope::Factory { .. } => {
+                        applied_event_seqs.contains(seq)
+                            || event_job_id.is_some_and(|jid| applied_action_ids.contains(&jid))
+                            || domain_event_matches_fallback_scope(agent_id, event, scope)
+                    }
+                }
+            } else {
+                domain_event_matches_fallback_scope(agent_id, event, scope)
+            };
+            if !matches_card {
+                continue;
+            }
+            match event {
+                DomainEvent::RecipeCompleted {
+                    requester_agent_id,
+                    job_id,
+                    produce,
+                    ..
+                } if requester_agent_id == agent_id => {
+                    receipt_set.insert(format!("recipe_receipt:{job_id}"));
+                    for stack in produce {
+                        if stack.amount > 0 {
+                            let entry = totals.entry(stack.kind.clone()).or_insert(0);
+                            *entry = entry.saturating_add(stack.amount);
+                        }
+                    }
+                }
+                DomainEvent::MaterialTransitCompleted {
+                    requester_agent_id,
+                    job_id,
+                    kind,
+                    received_amount,
+                    ..
+                } if requester_agent_id == agent_id && *received_amount > 0 => {
+                    receipt_set.insert(format!("transit_receipt:{job_id}"));
+                    let entry = totals.entry(kind.clone()).or_insert(0);
+                    *entry = entry.saturating_add(*received_amount);
+                }
+                _ => {}
+            }
+        }
+        settled_output_stacks = totals
+            .into_iter()
+            .map(|(kind, amount)| MaterialStack { kind, amount })
+            .collect();
+        if receipt_set.is_empty() && !has_causal_ledger {
+            for r in input.receipt_refs {
+                receipt_set.insert(r.clone());
+            }
+        }
+    }
+
+    DilemmaSettledProgressSummaryV1 {
+        window_completeness,
+        last_acknowledged_seq: input.last_acknowledged_seq,
+        earliest_retained_event_seq,
+        settled_output_stacks,
+        settled_grant_spent_units,
+        current_authoritative_balances: current_balances.clone(),
+        receipt_refs: receipt_set.into_iter().collect(),
+    }
 }
 
 fn max_known_event_seq(input: &DilemmaInboxProjectionInputV1<'_>, agent_id: &str) -> u64 {
@@ -182,10 +445,17 @@ fn max_known_event_seq(input: &DilemmaInboxProjectionInputV1<'_>, agent_id: &str
         .get(agent_id)
         .and_then(|cell| cell.intent.as_ref())
         .map_or(0, |intent| intent.event_seq);
+    let from_receipts = input
+        .committed_receipts
+        .iter()
+        .filter_map(DilemmaCommittedReceiptV1::commit_event_seq)
+        .max()
+        .unwrap_or(0);
     from_override
         .max(from_events)
         .max(from_policies)
         .max(from_intent)
+        .max(from_receipts)
 }
 
 fn compute_window_completeness(
@@ -205,9 +475,6 @@ fn compute_window_completeness(
                     DilemmaWindowCompletenessV1::SnapshotFallbackWithGap,
                     Some(earliest),
                 );
-            }
-            None if latest_known > ack => {
-                return (DilemmaWindowCompletenessV1::SnapshotFallbackWithGap, None);
             }
             None => {
                 return (DilemmaWindowCompletenessV1::SnapshotFallbackWithGap, None);
@@ -405,15 +672,6 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
     let (window_completeness, earliest_retained_event_seq) =
         compute_window_completeness(input, agent_id);
     let current_balances = authoritative_balances_for_agent(input.state, agent_id);
-    let settled_output_stacks = match window_completeness {
-        DilemmaWindowCompletenessV1::CompleteSinceAck => aggregate_settled_outputs_since_ack(
-            agent_id,
-            input.retained_domain_events,
-            input.last_acknowledged_seq.unwrap_or(0),
-        ),
-        // Contract red line: never synthesize offline output stacks across a journal gap.
-        DilemmaWindowCompletenessV1::SnapshotFallbackWithGap => Vec::new(),
-    };
 
     let owner_authorizations: Vec<_> = input
         .delegation_authorizations
@@ -421,19 +679,6 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
         .filter(|auth| auth.grant.owner_id == live_owner_id && auth.grant.agent_id == agent_id)
         .cloned()
         .collect();
-    let total_grant_spent: u64 = owner_authorizations
-        .iter()
-        .fold(0_u64, |acc, auth| acc.saturating_add(auth.spent_units));
-
-    let base_progress_summary = DilemmaSettledProgressSummaryV1 {
-        window_completeness,
-        last_acknowledged_seq: input.last_acknowledged_seq,
-        earliest_retained_event_seq,
-        settled_output_stacks,
-        settled_grant_spent_units: total_grant_spent,
-        current_authoritative_balances: current_balances,
-        receipt_refs: input.receipt_refs.to_vec(),
-    };
 
     let mut candidates = Vec::new();
 
@@ -470,13 +715,14 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
             &record,
             &owner_authorizations,
         );
-        let mut policy_progress = base_progress_summary.clone();
-        if let Some(auth) = owner_authorizations
-            .iter()
-            .find(|a| a.grant.grant_id == policy.bound_grant_id)
-        {
-            policy_progress.settled_grant_spent_units = auth.spent_units;
-        }
+        let policy_progress = build_scoped_settled_progress_summary(
+            input,
+            agent_id,
+            window_completeness,
+            earliest_retained_event_seq,
+            &current_balances,
+            CardLineageScope::Policy(policy),
+        );
         let card = DilemmaCardV1 {
             card_id: format!(
                 "dilemma:policy:{}:{}",
@@ -532,10 +778,22 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
                 } else {
                     "delegation_grant_budget_exhausted"
                 };
+                let grant_progress = build_scoped_settled_progress_summary(
+                    input,
+                    agent_id,
+                    window_completeness,
+                    earliest_retained_event_seq,
+                    &current_balances,
+                    CardLineageScope::GrantIntent {
+                        grant_id: &auth.grant.grant_id,
+                        intent_id: &intent.intent_id,
+                        object_id: &auth.grant.object_id,
+                    },
+                );
                 let card = DilemmaCardV1 {
                     card_id: format!("dilemma:grant:{}:{trigger_kind}", auth.grant.grant_id),
                     agent_id: agent_id.to_string(),
-                    settled_progress_summary: base_progress_summary.clone(),
+                    settled_progress_summary: grant_progress,
                     escalation_cause: DilemmaEscalationCauseV1 {
                         priority_class: DilemmaPriorityClassV1::GrantOrControlRisk,
                         trigger_kind: trigger_kind.to_string(),
@@ -609,10 +867,21 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
         } else {
             "factory_production_blocked".to_string()
         };
+        let factory_progress = build_scoped_settled_progress_summary(
+            input,
+            agent_id,
+            window_completeness,
+            earliest_retained_event_seq,
+            &current_balances,
+            CardLineageScope::Factory {
+                factory_id: &factory.factory_id,
+                intent_id: active_intent.map(|i| i.intent_id.as_str()),
+            },
+        );
         let card = DilemmaCardV1 {
             card_id: format!("dilemma:factory:{}:{trigger_kind}", factory.factory_id),
             agent_id: agent_id.to_string(),
-            settled_progress_summary: base_progress_summary.clone(),
+            settled_progress_summary: factory_progress,
             escalation_cause: DilemmaEscalationCauseV1 {
                 priority_class: DilemmaPriorityClassV1::OutputContainerOrDurabilityBlocked,
                 trigger_kind: trigger_kind.clone(),
@@ -668,304 +937,5 @@ pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> Di
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use oasis7_agent_api::standing_policy::{
-        PolicyHardGuardrails, STANDING_POLICY_SCHEMA_VERSION, StandingPolicyRequestDispositionV1,
-        StandingPolicyStopConditionV1, StandingPolicyStopKindV1, StandingPolicySubmittedRequestV1,
-        StandingPolicyTargetScopeV1,
-    };
-    use oasis7_agent_api::world_quote::AgentDelegationGrantV1;
-    use oasis7_world_state::AgentCell;
-    use oasis7_world_state::gameplay_state::StarterOcClaimState;
-
-    fn sample_state_with_owner(agent_id: &str, owner_id: &str) -> WorldState {
-        let mut state = WorldState::default();
-        state
-            .agents
-            .insert(agent_id.to_string(), AgentCell::new(agent_id));
-        state.starter_oc_claims.insert(
-            agent_id.to_string(),
-            StarterOcClaimState {
-                agent_id: agent_id.to_string(),
-                player_id: owner_id.to_string(),
-                public_key: None,
-                amount: 1,
-                claimed_at: 0,
-                source_treasury_bucket_id: None,
-            },
-        );
-        state
-    }
-
-    fn sample_policy(
-        owner_id: &str,
-        agent_id: &str,
-        policy_id: &str,
-        status: StandingPolicyStatusV1,
-    ) -> StandingPolicyV1 {
-        StandingPolicyV1 {
-            schema_version: STANDING_POLICY_SCHEMA_VERSION,
-            world_id: "w1".into(),
-            owner_id: owner_id.into(),
-            agent_id: agent_id.into(),
-            policy_id: policy_id.into(),
-            revision: 2,
-            bound_grant_id: "grant-1".into(),
-            grant_source: format!("starter_claim:{agent_id}:0"),
-            bound_grant_revision: 1,
-            target_scope: StandingPolicyTargetScopeV1 {
-                object_id: "factory-1".into(),
-                allowed_action_kinds: vec!["ScheduleRecipe".into()],
-                recipe_id: Some("recipe.smelter.iron_ingot".into()),
-            },
-            stop_condition: StandingPolicyStopConditionV1 {
-                kind: StandingPolicyStopKindV1::CumulativeOutputUnits,
-                cap: 20,
-                target_material_kind: Some("iron_ingot".into()),
-            },
-            guardrails: PolicyHardGuardrails {
-                electricity_floor: 10,
-                max_batch_per_job: 4,
-                max_transit_loss_bps: 500,
-                min_durability_ppm: 300_000,
-            },
-            status,
-            settled_progress: 4,
-            in_flight_reserved_progress: 0,
-            last_submitted_request: None,
-            created_at_tick: 1,
-            updated_at_tick: 5,
-            last_event_seq: 12,
-        }
-    }
-
-    #[test]
-    fn prior_outcome_unknown_exposes_sole_reconcile_option_and_ranks_first() {
-        let state = sample_state_with_owner("agent-1", "player-a");
-        let mut unknown_policy = sample_policy(
-            "player-a",
-            "agent-1",
-            "policy-unknown",
-            StandingPolicyStatusV1::Escalated(StandingPolicyEscalationRecordV1 {
-                trigger_kind: StandingPolicyEscalationTriggerKindV1::PriorOutcomeUnknown,
-                observed_value: 1,
-                threshold_value: 0,
-                blocking_cut_seq: 20,
-                blocking_request_id: Some("req-99".into()),
-                detail: "Unknown outcome".into(),
-            }),
-        );
-        unknown_policy.last_submitted_request = Some(StandingPolicySubmittedRequestV1 {
-            request_id: "req-99".into(),
-            request_digest: "dig-99".into(),
-            submitted_at_tick: 4,
-            planned_delta: 2,
-            disposition: StandingPolicyRequestDispositionV1::OutcomeUnknown,
-        });
-        let floor_policy = sample_policy(
-            "player-a",
-            "agent-1",
-            "policy-floor",
-            StandingPolicyStatusV1::Escalated(StandingPolicyEscalationRecordV1 {
-                trigger_kind: StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
-                observed_value: 6,
-                threshold_value: 10,
-                blocking_cut_seq: 10,
-                blocking_request_id: None,
-                detail: "Electricity floor breached".into(),
-            }),
-        );
-        let grant_policy = sample_policy(
-            "player-a",
-            "agent-1",
-            "policy-grant",
-            StandingPolicyStatusV1::Escalated(StandingPolicyEscalationRecordV1 {
-                trigger_kind: StandingPolicyEscalationTriggerKindV1::GrantBudgetExhausted,
-                observed_value: 8,
-                threshold_value: 2,
-                blocking_cut_seq: 15,
-                blocking_request_id: None,
-                detail: "Grant budget exhausted".into(),
-            }),
-        );
-        let policies = vec![floor_policy, grant_policy, unknown_policy];
-
-        let view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-            state: &state,
-            retained_domain_events: &[],
-            journal_evicted_count: 0,
-            earliest_retained_event_seq_override: Some(1),
-            latest_known_event_seq_override: Some(20),
-            authoritative_live_owner_id: None,
-            caller_owner_id: Some("player-a"),
-            controlled_agent_id: Some("agent-1"),
-            last_acknowledged_seq: Some(0),
-            standing_policies: &policies,
-            delegation_authorizations: &[],
-            receipt_refs: &[],
-        });
-        assert_eq!(
-            view.window_completeness,
-            DilemmaWindowCompletenessV1::CompleteSinceAck
-        );
-        assert_eq!(view.total_pending_dilemmas, 3);
-        assert_eq!(view.cards.len(), 2);
-        assert_eq!(
-            view.cards[0].escalation_cause.priority_class,
-            DilemmaPriorityClassV1::PriorOutcomeUnknown
-        );
-        assert_eq!(view.cards[0].verified_options.len(), 1);
-        assert_eq!(
-            view.cards[0].verified_options[0].kind,
-            DilemmaOptionKindV1::ReconcileOriginalRequest
-        );
-        assert!(!view.cards[0].verified_options[0].creates_new_request_identity);
-        assert_eq!(
-            view.cards[1].escalation_cause.priority_class,
-            DilemmaPriorityClassV1::GrantOrControlRisk
-        );
-    }
-
-    #[test]
-    fn truncated_or_snapshot_only_journal_marks_gap_without_synthesizing_outputs_and_isolates_owners()
-     {
-        let mut state = sample_state_with_owner("agent-1", "player-a");
-        state.time = 5_000;
-        let policy = sample_policy(
-            "player-a",
-            "agent-1",
-            "policy-floor",
-            StandingPolicyStatusV1::Escalated(StandingPolicyEscalationRecordV1 {
-                trigger_kind: StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
-                observed_value: 3,
-                threshold_value: 10,
-                blocking_cut_seq: 55,
-                blocking_request_id: None,
-                detail: "Floor hit".into(),
-            }),
-        );
-        let retained = vec![(
-            50,
-            DomainEvent::RecipeCompleted {
-                committed_recipe_origin: None,
-                job_id: 7,
-                requester_agent_id: "agent-1".into(),
-                factory_id: "factory-1".into(),
-                recipe_id: "recipe.smelter.iron_ingot".into(),
-                accepted_batches: 2,
-                produce: vec![MaterialStack {
-                    kind: "iron_ingot".into(),
-                    amount: 4,
-                }],
-                byproducts: vec![],
-                output_ledger: MaterialLedgerId::agent("agent-1"),
-                bottleneck_tags: vec![],
-                logistics_route_ids: vec![],
-                logistics_path_ids: vec![],
-            },
-        )];
-        let auth = AgentDelegationAuthorizationV1 {
-            grant: AgentDelegationGrantV1 {
-                grant_id: "grant-1".into(),
-                source_id: "starter_claim:agent-1:0".into(),
-                issuer_id: "player-a".into(),
-                owner_id: "player-a".into(),
-                organization_id: None,
-                agent_id: "agent-1".into(),
-                object_id: "factory-1".into(),
-                action_kinds: vec!["ScheduleRecipe".into()],
-                revision: 1,
-                period_id: "p1".into(),
-                valid_from_tick: 0,
-                valid_until_tick: 10_000,
-                limit_units: 100,
-                resource_kind: "electricity".into(),
-                revoked: false,
-            },
-            cost_units: 0,
-            spent_units: 24,
-            remaining_units: 76,
-        };
-
-        let gap_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-            state: &state,
-            retained_domain_events: &retained,
-            journal_evicted_count: 18,
-            earliest_retained_event_seq_override: None,
-            latest_known_event_seq_override: Some(55),
-            authoritative_live_owner_id: None,
-            caller_owner_id: Some("player-a"),
-            controlled_agent_id: Some("agent-1"),
-            last_acknowledged_seq: Some(10),
-            standing_policies: std::slice::from_ref(&policy),
-            delegation_authorizations: std::slice::from_ref(&auth),
-            receipt_refs: &["rcpt-7".to_string()],
-        });
-        assert_eq!(
-            gap_view.window_completeness,
-            DilemmaWindowCompletenessV1::SnapshotFallbackWithGap
-        );
-        assert_eq!(gap_view.cards.len(), 1);
-        assert!(
-            gap_view.cards[0]
-                .settled_progress_summary
-                .settled_output_stacks
-                .is_empty()
-        );
-
-        // Snapshot restore with empty journal and policy last_event_seq > ack also reports gap.
-        let snapshot_only_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-            state: &state,
-            retained_domain_events: &[],
-            journal_evicted_count: 0,
-            earliest_retained_event_seq_override: None,
-            latest_known_event_seq_override: None,
-            authoritative_live_owner_id: None,
-            caller_owner_id: Some("player-a"),
-            controlled_agent_id: Some("agent-1"),
-            last_acknowledged_seq: Some(0),
-            standing_policies: std::slice::from_ref(&policy),
-            delegation_authorizations: std::slice::from_ref(&auth),
-            receipt_refs: &[],
-        });
-        assert_eq!(
-            snapshot_only_view.window_completeness,
-            DilemmaWindowCompletenessV1::SnapshotFallbackWithGap
-        );
-
-        // Revoked live participant authority (`Some(None)`) or non-owner receives zero cards.
-        let revoked_live_owner_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-            state: &state,
-            retained_domain_events: &retained,
-            journal_evicted_count: 0,
-            earliest_retained_event_seq_override: Some(1),
-            latest_known_event_seq_override: Some(55),
-            authoritative_live_owner_id: Some(None),
-            caller_owner_id: Some("player-a"),
-            controlled_agent_id: Some("agent-1"),
-            last_acknowledged_seq: Some(0),
-            standing_policies: std::slice::from_ref(&policy),
-            delegation_authorizations: std::slice::from_ref(&auth),
-            receipt_refs: &[],
-        });
-        assert!(revoked_live_owner_view.cards.is_empty());
-
-        let other_owner_view = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
-            state: &state,
-            retained_domain_events: &retained,
-            journal_evicted_count: 0,
-            earliest_retained_event_seq_override: Some(1),
-            latest_known_event_seq_override: Some(55),
-            authoritative_live_owner_id: None,
-            caller_owner_id: Some("player-b"),
-            controlled_agent_id: Some("agent-1"),
-            last_acknowledged_seq: Some(0),
-            standing_policies: std::slice::from_ref(&policy),
-            delegation_authorizations: std::slice::from_ref(&auth),
-            receipt_refs: &[],
-        });
-        assert!(other_owner_view.cards.is_empty());
-        assert_eq!(other_owner_view.total_pending_dilemmas, 0);
-    }
-}
+#[path = "dilemma_inbox_tests.rs"]
+mod tests;

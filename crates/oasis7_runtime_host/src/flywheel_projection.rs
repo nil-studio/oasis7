@@ -6,9 +6,26 @@
 use oasis7_agent_api::dilemma_projection::SecondaryMetricKindV1;
 use oasis7_agent_api::standing_policy::{StandingPolicyLifecycleEventV1, StandingPolicyV1};
 use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
-use oasis7_runtime::{DomainEvent, World, WorldEventBody};
+use oasis7_runtime::{AgentCausalReceiptV1, DomainEvent, World, WorldEventBody};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+
+/// Host-extracted committed causal receipt lineage fact for per-card output and
+/// acknowledged-window grant spending attribution.
+// dark: #9838
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct HostCausalReceiptFactV1 {
+    pub receipt_id: String,
+    pub applied: bool,
+    pub policy_id: Option<String>,
+    pub intent_id: Option<String>,
+    pub grant_id: Option<String>,
+    pub target_object_id: Option<String>,
+    pub action_id: u64,
+    pub cost_units: u64,
+    pub domain_event_refs: Vec<u64>,
+    pub owner_control_refs: Vec<String>,
+}
 
 /// Host-extracted authoritative runtime facts for a player's controlled agent,
 /// ready to feed directly into `oasis7_world_projection`'s shared builders.
@@ -20,6 +37,7 @@ pub struct HostAgentFlywheelFactsV1 {
     pub standing_policies: Vec<StandingPolicyV1>,
     pub standing_policy_events: Vec<StandingPolicyLifecycleEventV1>,
     pub delegation_authorizations: Vec<AgentDelegationAuthorizationV1>,
+    pub committed_receipts: Vec<HostCausalReceiptFactV1>,
     pub receipt_refs: Vec<String>,
     pub retained_domain_events: Vec<(u64, DomainEvent)>,
     pub earliest_retained_event_seq: Option<u64>,
@@ -35,6 +53,51 @@ impl HostAgentFlywheelFactsV1 {
         self.live_owner_resolved
             .then_some(self.live_owner_id.as_deref())
     }
+}
+
+fn map_causal_receipt_fact(row: AgentCausalReceiptV1) -> HostCausalReceiptFactV1 {
+    let grant_id = row
+        .authorization
+        .as_ref()
+        .map(|auth| auth.grant.grant_id.clone());
+    let target_object_id = row
+        .authorization
+        .as_ref()
+        .map(|auth| auth.grant.object_id.clone());
+    let cost_units = row.authorization.as_ref().map_or(0, |auth| auth.cost_units);
+    HostCausalReceiptFactV1 {
+        receipt_id: row.receipt_id,
+        applied: row.disposition == "applied",
+        policy_id: row.policy_id,
+        intent_id: row.intent_id,
+        grant_id,
+        target_object_id,
+        action_id: row.action_id,
+        cost_units,
+        domain_event_refs: row.domain_event_refs,
+        owner_control_refs: row.owner_control_refs,
+    }
+}
+
+fn extract_agent_causal_receipts(world: &World, agent_id: &str) -> Vec<HostCausalReceiptFactV1> {
+    if let Ok(rows) = world.agent_causal_receipts(agent_id) {
+        return rows.into_iter().map(map_causal_receipt_fact).collect();
+    }
+    let Some(receipts_obj) = world
+        .cognition()
+        .get("agent_delegation")
+        .and_then(|ledger| ledger.get("receipts"))
+        .and_then(|value| value.as_object())
+    else {
+        return Vec::new();
+    };
+    let mut rows: Vec<AgentCausalReceiptV1> = receipts_obj
+        .values()
+        .filter_map(|entry| serde_json::from_value::<AgentCausalReceiptV1>(entry.clone()).ok())
+        .filter(|row| row.agent_id == agent_id)
+        .collect();
+    rows.sort_by_key(|row| row.action_id);
+    rows.into_iter().map(map_causal_receipt_fact).collect()
 }
 
 // dark: #9838
@@ -53,12 +116,11 @@ pub fn collect_host_agent_flywheel_facts(
     let delegation_authorizations = world
         .agent_delegation_authorizations(agent_id)
         .unwrap_or_default();
+    let committed_receipts = extract_agent_causal_receipts(world, agent_id);
 
     let mut receipt_set = BTreeSet::new();
-    if let Ok(rows) = world.agent_causal_receipts(agent_id) {
-        for row in rows {
-            receipt_set.insert(row.receipt_id);
-        }
+    for row in &committed_receipts {
+        receipt_set.insert(row.receipt_id.clone());
     }
     for receipt in world.state().recipe_completion_receipts.values() {
         if receipt.requester_agent_id == agent_id {
@@ -90,6 +152,7 @@ pub fn collect_host_agent_flywheel_facts(
         standing_policies,
         standing_policy_events,
         delegation_authorizations,
+        committed_receipts,
         receipt_refs,
         retained_domain_events,
         earliest_retained_event_seq,
@@ -150,5 +213,6 @@ mod tests {
         assert!(facts.live_owner_resolved);
         assert_eq!(facts.authoritative_live_owner_override(), Some(None));
         assert!(facts.standing_policies.is_empty());
+        assert!(facts.committed_receipts.is_empty());
     }
 }

@@ -12,7 +12,9 @@ use oasis7_agent_api::standing_policy::{
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
-use oasis7_world_state::{FactoryProductionStatus, MaterialLedgerId, WorldState};
+use oasis7_world_state::{
+    FactoryProductionFailureDispositionV1, FactoryProductionStatus, MaterialLedgerId, WorldState,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -332,6 +334,26 @@ fn build_secondary_metrics(
     ]
 }
 
+fn is_fresh_factory_production_failure_disposition(
+    state: &WorldState,
+    disposition: &FactoryProductionFailureDispositionV1,
+) -> bool {
+    let Some(factory) = state.factories.get(&disposition.factory_id) else {
+        return false;
+    };
+    let production = &factory.production;
+    production.current_job_id.is_none()
+        && production.current_recipe_id.is_none()
+        && production
+            .current_blocker_action_id
+            .is_none_or(|action_id| action_id == disposition.action_id)
+        && production.current_blocker_kind.as_deref() == Some(disposition.blocker_kind.as_str())
+        && production.current_blocker_detail.as_deref() == Some(disposition.blocker_detail.as_str())
+        && !state
+            .pending_recipe_jobs
+            .contains_key(&disposition.action_id)
+}
+
 fn collect_m4_lifecycle_bucket_entries(
     state: &WorldState,
     agent_id: &str,
@@ -527,9 +549,13 @@ fn collect_m4_lifecycle_bucket_entries(
         }
     }
 
-    // 7. BlockedProductionOrLifecycle
+    // 7. BlockedProductionOrLifecycle (filtered by live blocker freshness)
+    let mut fresh_failure_factory_ids = BTreeSet::new();
     for disposition in state.factory_production_failure_dispositions.values() {
-        if disposition.requester_agent_id == agent_id {
+        if disposition.requester_agent_id == agent_id
+            && is_fresh_factory_production_failure_disposition(state, disposition)
+        {
+            fresh_failure_factory_ids.insert(disposition.factory_id.as_str());
             entries.push(M4LifecycleBucketEntryV1 {
                 bucket: M4LifecycleBucketKindV1::BlockedProductionOrLifecycle,
                 entry_id: format!("failure_disposition:{}", disposition.action_id),
@@ -543,6 +569,11 @@ fn collect_m4_lifecycle_bucket_entries(
     }
     for factory in state.factories.values() {
         if factory.builder_agent_id != agent_id {
+            continue;
+        }
+        if fresh_failure_factory_ids.contains(factory.factory_id.as_str())
+            && factory.durability_ppm > 0
+        {
             continue;
         }
         if factory.production.status == FactoryProductionStatus::Blocked
@@ -673,12 +704,17 @@ pub fn build_starter_cognitive_folding_view(
 mod tests {
     use super::*;
     use oasis7_agent_api::dilemma_projection::PipelineFourStateKindV1;
+    use oasis7_agent_api::world_action::GeoPos;
     use oasis7_world_state::gameplay_state::StarterOcClaimState;
     use oasis7_world_state::{
-        AgentCell, FactoryBuildJobState, FactoryModuleSpec, MaterialStack,
+        AgentCell, AgentState, DomainEvent, FactoryBuildJobState, FactoryModuleSpec, MaterialStack,
         MaterialTransferReceiptV1, MaterialTransitJobState, RecipeCompletionReceiptV1,
         RecipeJobState,
     };
+
+    fn sample_cell(agent_id: &str) -> AgentCell {
+        AgentCell::new(AgentState::new(agent_id, GeoPos::new(0, 0, 0)), 0)
+    }
 
     #[test]
     fn starter_folding_foregrounds_materials_and_elevates_consumed_secondary_metrics() {
@@ -694,7 +730,7 @@ mod tests {
                 source_treasury_bucket_id: None,
             },
         );
-        let mut cell = AgentCell::new("agent-1");
+        let mut cell = sample_cell("agent-1");
         cell.state.resources.set(ResourceKind::Electricity, 34);
         cell.state.resources.set(ResourceKind::Data, 0);
         state.agents.insert("agent-1".into(), cell);
@@ -759,7 +795,8 @@ mod tests {
     }
 
     #[test]
-    fn pipeline_summary_projects_real_world_state_entries_across_four_stages() {
+    fn pipeline_summary_projects_real_world_state_entries_and_filters_resumed_failure_dispositions()
+    {
         let mut state = WorldState::default();
         state.starter_oc_claims.insert(
             "agent-1".into(),
@@ -774,25 +811,37 @@ mod tests {
         );
         state
             .agents
-            .insert("agent-1".into(), AgentCell::new("agent-1"));
+            .insert("agent-1".into(), sample_cell("agent-1"));
+        let spec = FactoryModuleSpec {
+            factory_id: "fac-1".into(),
+            display_name: "Smelter".into(),
+            tier: 1,
+            tags: vec![],
+            build_cost: vec![],
+            build_time_ticks: 2,
+            base_power_draw: 1,
+            recipe_slots: 1,
+            throughput_bps: 10_000,
+            maintenance_per_tick: 0,
+        };
+        state
+            .apply_domain_event(
+                &DomainEvent::FactoryBuilt {
+                    job_id: 90,
+                    builder_agent_id: "agent-1".into(),
+                    site_id: "site-1".into(),
+                    spec: spec.clone(),
+                },
+                1,
+            )
+            .unwrap();
         state.pending_factory_builds.insert(
             1,
             FactoryBuildJobState {
                 job_id: 1,
                 builder_agent_id: "agent-1".into(),
                 site_id: "site-1".into(),
-                spec: FactoryModuleSpec {
-                    factory_id: "fac-1".into(),
-                    display_name: "Smelter".into(),
-                    tier: 1,
-                    tags: vec![],
-                    build_cost: vec![],
-                    build_time_ticks: 2,
-                    base_power_draw: 1,
-                    recipe_slots: 1,
-                    throughput_bps: 10_000,
-                    maintenance_per_tick: 0,
-                },
+                spec,
                 consume_ledger: MaterialLedgerId::agent("agent-1"),
                 ready_at: 10,
                 contract_version: 1,
@@ -885,6 +934,26 @@ mod tests {
             },
         );
 
+        // Insert a historical failure disposition while factory has already resumed (`current_blocker_kind == None`).
+        state.factory_production_failure_dispositions.insert(
+            88,
+            FactoryProductionFailureDispositionV1 {
+                action_id: 88,
+                requester_agent_id: "agent-1".into(),
+                factory_id: "fac-1".into(),
+                recipe_id: "recipe.smelter.iron_ingot".into(),
+                blocker_kind: "product_validation_rejected".into(),
+                blocker_detail: "Stale historical validation failure".into(),
+                disposition_kind: "sunk".into(),
+                consumed_inputs: vec![],
+                lost_inputs: vec![],
+                consumed_power: 0,
+                lost_power: 0,
+                next_action: "inspect".into(),
+                next_recheck: None,
+            },
+        );
+
         let view = build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
             state: &state,
             authoritative_live_owner_id: None,
@@ -911,5 +980,12 @@ mod tests {
             .unwrap();
         assert_eq!(output_ready.count, 2);
         assert!(output_ready.entries.iter().all(|e| e.receipt_id.is_some()));
+        let blocked = view
+            .pipeline_summary
+            .stages
+            .iter()
+            .find(|s| s.stage == PipelineFourStateKindV1::BlockedNeedsDecision)
+            .unwrap();
+        assert_eq!(blocked.count, 0);
     }
 }
