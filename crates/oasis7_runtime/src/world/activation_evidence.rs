@@ -161,6 +161,7 @@ pub(in crate::world) enum GovernedTransition {
     NativeV0 {
         core: oasis7_proto::memory_budget::ReservedValue<Core>,
         activation_id: RuleHashV1,
+        // dark: #9175
         #[allow(dead_code)]
         approved_hash: RuleHashV1,
     },
@@ -194,6 +195,22 @@ fn is_known_governed_or_native_version(version: &str) -> bool {
     version == EXECUTION_VERSION_NATIVE_V0 || resolve_execution_version_spec_v1(version).is_some()
 }
 
+fn paid_domain_hash<C: FnMut() -> bool>(
+    domain: &[u8],
+    payload: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<RuleHashV1> {
+    let mut hasher = Sha256::new();
+    ctx.charge_work(1, domain.len() as u64 + 1)?;
+    hasher.update(domain);
+    hasher.update([0]);
+    for chunk in payload.chunks(8192) {
+        ctx.charge_work(1, chunk.len() as u64)?;
+        hasher.update(chunk);
+    }
+    Ok(hasher.finalize().into())
+}
+
 // dark: #9171, #9415
 pub(in crate::world) fn inspect_governed_transition<C: FnMut() -> bool>(
     input: Evidence<'_>,
@@ -203,12 +220,16 @@ pub(in crate::world) fn inspect_governed_transition<C: FnMut() -> bool>(
     ctx.contribute(|ctx| {
         let core = core::decode(input.core_bytes, limits.core_bytes, ctx)?;
         if core.scope != *input.scope
-            || domain_hash(b"oasis7/version-activation/v1", input.core_bytes) != input.activation_id
+            || paid_domain_hash(b"oasis7/version-activation/v1", input.core_bytes, ctx)?
+                != input.activation_id
         {
             return Err(Invalid("activation scope or digest mismatch"));
         }
         if !is_known_governed_or_native_version(&core.from_execution_version) {
             return Err(Invalid("unsupported prior execution version"));
+        }
+        if core.from_execution_version == EXECUTION_VERSION_NATIVE_V0 {
+            ensure_no_governed_plan_carrier(input.before.manifest(), ctx)?;
         }
         if core.to_execution_version == EXECUTION_VERSION_NATIVE_V0 {
             if input.plan.is_some()

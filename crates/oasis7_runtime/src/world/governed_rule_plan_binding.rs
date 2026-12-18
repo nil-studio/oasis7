@@ -428,15 +428,29 @@ impl World {
         if !valid_id(scope.world_id)
             || !valid_id(scope.branch_id)
             || !valid_id(scope.profile_id)
+            || scope.world_id == "unbound"
+            || scope.branch_id == "unbound"
             || request.transitions.len() > request.limits.max_transitions
         {
             return Err(GovernedRuleBindingError::ActivationHistory);
         }
-        if !self.chain_resource_manifest.world_id.is_empty()
-            && self.chain_resource_manifest.world_id != scope.world_id
-        {
-            return Err(GovernedRuleBindingError::ActivationHistory);
-        }
+        let check_world_scope = |world: &World,
+                                 ctx: &mut ControlPageContext<'_, C>|
+         -> Result<(), GovernedRuleBindingError> {
+            ctx.charge_work(2, 64)?;
+            let crm = &world.chain_resource_manifest;
+            if crm.world_id.is_empty()
+                || crm.chain_id.is_empty()
+                || crm.world_id == "unbound"
+                || crm.chain_id == "unbound"
+                || crm.world_id != scope.world_id
+                || crm.chain_id != scope.branch_id
+            {
+                return Err(GovernedRuleBindingError::ActivationHistory);
+            }
+            Ok(())
+        };
+        check_world_scope(self, ctx)?;
 
         ctx.qualify_owned_control_allocations()?;
         let scope_alloc =
@@ -471,6 +485,8 @@ impl World {
                 None,
             ),
             GovernedAnchorOrigin::GovernedActivation(ev) => {
+                check_world_scope(ev.before, ctx)?;
+                check_world_scope(ev.after, ctx)?;
                 if ev.inclusion_height > request.anchor.height
                     || (ev.inclusion_height == request.anchor.height
                         && ev.inclusion_block_hash != request.anchor.block_hash)
@@ -520,7 +536,7 @@ impl World {
             .checked_mul(size_of::<VerifiedStep<'_>>().saturating_add(size_of::<Transition<'_>>()))
             .ok_or(ControlPageError::Invalid("governed history table size"))?;
         ctx.charge_work(1 + count as u64, step_bytes as u64)?;
-        let _steps_fee = ctx
+        let steps_fee = ctx
             .memory_budget()
             .reserve(step_bytes, MemoryClass::Ordinary)?;
         let mut verified_steps = Vec::new();
@@ -528,6 +544,8 @@ impl World {
             .try_reserve_exact(count)
             .map_err(|_| ControlPageError::Invalid("governed history allocation"))?;
         for ev in request.transitions {
+            check_world_scope(ev.before, ctx)?;
+            check_world_scope(ev.after, ctx)?;
             let verified = inspect_governed_transition(
                 Evidence {
                     scope: &activation_scope,
@@ -653,6 +671,7 @@ impl World {
             None
         };
         drop(verified_steps);
+        drop(steps_fee);
 
         match chosen {
             None => {
@@ -750,7 +769,7 @@ impl World {
             .checked_mul(size_of::<RuleHashV1>() + size_of::<CandidateNodeBinding<'_>>())
             .ok_or(ControlPageError::Invalid("governed node binding scratch"))?;
         ctx.charge_work(1 + node_count as u64, binding_scratch as u64)?;
-        let _binding_fee = ctx
+        let binding_fee = ctx
             .memory_budget()
             .reserve(binding_scratch, MemoryClass::Ordinary)?;
         let mut manifest_hashes = Vec::new();
@@ -761,7 +780,7 @@ impl World {
         let core = &governed.candidate.core;
         let view = ModuleReadView::base(self);
         let mut resolved_records = Vec::new();
-        let _records_fee = ctx.memory_budget().reserve(
+        let records_fee = ctx.memory_budget().reserve(
             node_count
                 .checked_mul(size_of::<(&oasis7_wasm_abi::ModuleRecord, usize)>())
                 .ok_or(ControlPageError::Invalid("governed record scratch"))?,
@@ -969,7 +988,9 @@ impl World {
         // so steady-state memory equals exact plan + compiled graph + token header bytes.
         drop(candidate_bindings);
         drop(resolved_records);
+        drop(records_fee);
         drop(manifest_hashes);
+        drop(binding_fee);
         drop(borrowed_compiled);
         drop(governed);
 
