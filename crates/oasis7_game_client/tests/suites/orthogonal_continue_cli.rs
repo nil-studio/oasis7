@@ -1,5 +1,3 @@
-#![cfg(any(unix, windows))]
-
 use serde_json::json;
 use std::{path::PathBuf, process::Command};
 

@@ -104,21 +104,13 @@ impl Fixture {
             &key(8),
         )
     }
-    #[cfg(unix)]
     fn continue_cli(&self) -> Result<(), String> {
-        use std::os::unix::fs::OpenOptionsExt;
-
+        use oasis7_client_storage::private_storage::{open_root, publish_immutable};
+        let key_root = self.root.join("keys");
+        let key_directory = open_root(&key_root).unwrap();
         let private = |name, seed| {
-            let path = self.root.join(name);
-            std::fs::OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .mode(0o600)
-                .open(&path)
-                .unwrap()
-                .write_all(&[seed; 32])
-                .unwrap();
-            path
+            assert!(publish_immutable(&key_directory, name, &[seed; 32]).unwrap());
+            key_root.join(name)
         };
         let path = self.root.join("continue.json");
         let request = json!({
@@ -376,15 +368,12 @@ fn actual_sdk_persists_before_http_ack_does_not_trim_and_recovery_keeps_original
         assert_eq!(first.is_ok(), !lost, "{first:?}");
         assert_eq!(f.pending().len(), 1);
         f.tick.store(200, Ordering::Release);
-        #[cfg(unix)]
         if lost {
             let recovered = f.continue_cli();
             assert!(recovered.is_ok(), "{recovered:?}");
         } else {
             assert!(f.sdk(false, false).is_ok());
         }
-        #[cfg(not(unix))]
-        assert!(f.sdk(false, false).is_ok());
         server.join().unwrap();
         let originals = f.originals.lock().unwrap();
         assert_eq!(originals.len(), 2);
