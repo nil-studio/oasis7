@@ -1,15 +1,11 @@
 use crate::{
     Action, ActionId, CausedBy, DomainEvent, MaterialLedgerId, World, WorldEventBody, WorldTime,
 };
-use oasis7_agent_api::conflict_logistics::{CheckpointWindowStatusV1 as Win, *};
 use oasis7_agent_api::spatial_beacon::*;
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_agent_api::world_geometry::{CHUNK_SIZE_X_CM, ChunkCoord};
 use oasis7_agent_api::world_quote::{FACTORY_KIND_RADIATION_POWER_MK1, progression_factory_spec};
-use oasis7_wasm_abi::{
-    FactoryModuleSpec, ModuleCallFailure, ModuleCallRequest, ModuleManifest, ModuleOutput,
-    ModuleRecord, ModuleRegistry, ModuleSandbox, ModuleStateUpdate,
-};
+use oasis7_wasm_abi::FactoryModuleSpec;
 use oasis7_world_state::state::PowerPlantTickSettlementOutcome as PwrOut;
 use serde::de::DeserializeOwned;
 
@@ -118,33 +114,6 @@ fn xfer(
 fn mine(w: &mut World, a: &str, f: &str, ore: &str, amt: i64) -> ActionId {
     w.submit_action(js(format!(r#"{{"type":"ScheduleRecipe","data":{{"requester_agent_id":"{a}","factory_id":"{f}","recipe_id":"recipe.miner.extract_{ore}","plan":{{"accepted_batches":1,"consume":[],"produce":[{{"kind":"{ore}","amount":{amt}}}],"byproducts":[],"power_required":2,"duration_ticks":1}},"logistics_route_ids":[],"logistics_path_ids":[]}}}}"#)))
 }
-fn form(w: &mut World, p: &str, id: &str, members: &[&str]) {
-    let mj = serde_json::to_string(members).unwrap();
-    w.submit_action(js(format!(r#"{{"type":"FormAlliance","data":{{"proposer_agent_id":"{p}","alliance_id":"{id}","members":{mj},"charter":"{id}"}}}}"#)));
-}
-fn decl_war(w: &mut World, spec: &str) {
-    let (a, wid, agg, def) = p4(spec);
-    w.submit_action(js(format!(r#"{{"type":"DeclareWar","data":{{"initiator_agent_id":"{a}","war_id":"{wid}","aggressor_alliance_id":"{agg}","defender_alliance_id":"{def}","objective":"cp","intensity":1}}}}"#)));
-}
-fn deliv(
-    w: &mut World,
-    spec: &str,
-    (al, hp, el): (i64, i64, i64),
-    sup: Option<&str>,
-) -> Result<oasis7_world_state::CheckpointSupplyIngestOutcomeV1, crate::WorldError> {
-    let v: Vec<&str> = spec.split(':').collect();
-    w.deliver_physical_supply_to_conflict_checkpoint(
-        v[0],
-        "site-cp-1",
-        v[1],
-        v[2],
-        &ag(v[2]),
-        al,
-        hp,
-        el,
-        sup.map(Into::into),
-    )
-}
 fn set_mat(w: &mut World, l: MaterialLedgerId, k: &str, v: i64) {
     w.set_ledger_material_balance(l, k, v).unwrap();
 }
@@ -175,9 +144,6 @@ fn quote(
 ) -> crate::LogisticsTransferQuote {
     w.logistics_transfer_quote("op-met", from, to, "hardware_part", 100, 10, None)
         .unwrap()
-}
-fn adv_win(w: &mut World, wid: &str) -> Win {
-    w.advance_governed_conflict_checkpoint_window(wid).unwrap()["site-cp-1"]
 }
 fn rejected(w: &World, aid: ActionId) -> bool {
     w.journal().events.iter().any(|e| {
@@ -322,176 +288,5 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     assert_eq!(
         replayed.state().spatial_beacon_registry().unwrap(),
         w.state().spatial_beacon_registry().unwrap()
-    );
-}
-
-#[test]
-fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_supplier_isolation_and_m5_guard()
- {
-    struct CompetingSandbox;
-    impl ModuleSandbox for CompetingSandbox {
-        fn call(&mut self, req: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
-            let emits = if req.trace_id.starts_with("tick-") {
-                let p = js(
-                    r#"{"directives":[{"type":"war_conclude","war_id":"war.tied","winner_alliance_id":"alliance.red","loser_alliance_id":"alliance.blue","aggressor_score":999,"defender_score":10,"summary":"override","participant_outcomes":[]}]}"#,
-                );
-                vec![oasis7_wasm_abi::ModuleEmit {
-                    kind: "gameplay.lifecycle.directives".into(),
-                    payload: p,
-                }]
-            } else {
-                Vec::new()
-            };
-            Ok(ModuleOutput {
-                new_state: None,
-                effects: Vec::new(),
-                emits,
-                tick_lifecycle: None,
-                output_bytes: 0,
-            })
-        }
-    }
-    let mut w = World::new();
-    reg(&mut w, "a1:0:0,a2:0:0,a3:0:0,a4:0:0");
-    reg(&mut w, "d1:0:0,d2:0:0,vendor-solo:0:0");
-    site(
-        &mut w,
-        "loc-cp:site-cp-1:metal:d1",
-        (0, 0),
-        "a1,a2,a3,a4,d2,vendor-solo",
-    );
-    site(
-        &mut w,
-        "loc-cp:site-v-depot:metal:vendor-solo",
-        (0, 0),
-        "a1",
-    );
-    site(&mut w, "loc-home:site-red-wh:silicate:a2", (7, 7), "");
-    for id in ["a1", "d1", "vendor-solo"] {
-        set_res(&mut w, id, 150, 150);
-    }
-    let v_dep = st("site-v-depot");
-    set_mat(&mut w, st("site-red-wh"), "alloy_plate", 9_000);
-    set_mat(&mut w, ag("a1"), "logistics_drone", 50);
-    set_mat(&mut w, v_dep.clone(), "hardware_part", 6);
-    let exp1 = w.state().time + 20;
-    post(&mut w, "vendor-solo:rvp:bv1:site-v-depot", (4, 3, exp1));
-    w.step().unwrap();
-    fill(&mut w, "a1:rvb:site-v-depot:bv1", (1, 4));
-    w.step().unwrap();
-    assert_eq!(
-        w.state().active_conflict_settlement_profile(),
-        ConflictSettlementProfileV1::LegacyCoreDefer
-    );
-    form(&mut w, "a1", "alliance.red", &["a2", "a3", "a4"]);
-    form(&mut w, "d1", "alliance.blue", &["d2"]);
-    w.step().unwrap();
-    decl_war(&mut w, "a1:war.legacy:alliance.red:alliance.blue");
-    while w.state().wars.get("war.legacy").is_none_or(|x| x.active) {
-        w.step().unwrap();
-    }
-    assert_eq!(
-        w.state().wars["war.legacy"].winner_alliance_id.as_deref(),
-        Some("alliance.red")
-    );
-    set_res(&mut w, "a1", 150, 150);
-    w.set_versioned_conflict_settlement_profile(ConflictSettlementProfileV1::CheckpointLogisticsV1)
-        .unwrap();
-    decl_war(&mut w, "a1:war.starved:alliance.red:alliance.blue");
-    w.step().unwrap();
-    let inst = w
-        .open_governed_conflict_for_war("war.starved", "branch-main", 2, &["site-cp-1".into()], 15)
-        .unwrap();
-    assert!(inst.is_isolated_non_participant("vendor-solo"));
-    let v_el = el_of(&w, "vendor-solo");
-    deliv(&mut w, "war.starved:rs1:a1", (0, 2, 0), Some("vendor-solo")).unwrap();
-    assert!(deliv(&mut w, "war.starved:rs1:a1", (0, 2, 5), Some("vendor-solo")).is_err());
-    assert_eq!(
-        adv_win(&mut w, "war.starved"),
-        Win::SupplyStarvedStreakBroken
-    );
-    set_mat(&mut w, ag("a1"), "alloy_plate", 20);
-    for r in ["war.starved:rw2:a1", "war.starved:rw3:a1"] {
-        deliv(&mut w, r, (8, 0, 0), None).unwrap();
-        assert_eq!(
-            adv_win(&mut w, "war.starved"),
-            Win::AttackerControlSustained
-        );
-    }
-    while w.state().wars["war.starved"].active {
-        w.step().unwrap();
-    }
-    let cs = &w.state().wars["war.starved"];
-    assert_eq!(
-        (cs.winner_alliance_id.as_deref(), el_of(&w, "vendor-solo")),
-        (Some("alliance.blue"), v_el)
-    );
-    assert!(
-        !cs.participant_outcomes
-            .iter()
-            .any(|o| o.agent_id == "vendor-solo")
-    );
-
-    let bytes =
-        hex::decode("0061736d0100000001040160000003020100070a010672656475636500000a040102000b")
-            .unwrap();
-    let hash = crate::util::sha256_hex(&bytes);
-    w.register_module_artifact(hash.clone(), &bytes).unwrap();
-    let manifest: ModuleManifest = js(format!(
-        r#"{{"module_id":"m5.noop","name":"N","version":"0.1.0","kind":"reducer","role":"gameplay","wasm_hash":"{hash}","interface_version":"wasm-1","abi_contract":{{"abi_version":1,"input_schema":"gameplay.input@1","output_schema":"gameplay.output@1","gameplay":{{"kind":"crisis","game_modes":["sandbox"],"min_players":1}}}},"exports":["reduce"],"subscriptions":[{{"event_kinds":[],"action_kinds":[],"stage":"tick"}}],"required_caps":[],"limits":{{"max_mem_bytes":65536,"max_gas":10000,"max_call_rate":8,"max_output_bytes":1024,"max_effects":0,"max_emits":2}}}}"#
-    ));
-    let rec = ModuleRecord {
-        manifest,
-        registered_at: 0,
-        registered_by: "a1".into(),
-        audit_event_id: None,
-    };
-    w.module_registry
-        .records
-        .insert(ModuleRegistry::record_key("m5.noop", "0.1.0"), rec);
-    w.module_registry
-        .active
-        .insert("m5.noop".into(), "0.1.0".into());
-    let mut sb = CompetingSandbox;
-    let exp2 = w.state().time + 2;
-    post(&mut w, "vendor-solo:rvp2:bv2:site-v-depot", (2, 3, exp2));
-    w.step_with_modules(&mut sb).unwrap();
-    assert_eq!(mat(&w, &v_dep, "hardware_part"), 0);
-    w.step_with_modules(&mut sb).unwrap();
-    assert_eq!(mat(&w, &v_dep, "hardware_part"), 2);
-
-    let drone = br#"{"mounted_slots":{"slot-drone-a1":{"owner_id":"a1","host_target":{"target_kind":"site","site_id":"site-cp-1"},"kind":"logistics_drone","status":{"state":"active"},"remaining_service_units":3},"slot-drone-rem":{"owner_id":"a1","host_target":{"target_kind":"site","site_id":"site-red-wh"},"kind":"logistics_drone","status":{"state":"active"},"remaining_service_units":3}}}"#.to_vec();
-    let seed = ModuleStateUpdate {
-        module_id: "m4.capability_backpressure.v1".into(),
-        trace_id: "seed-drone".into(),
-        state: drone,
-    };
-    w.append_event(WorldEventBody::ModuleStateUpdated(seed), None)
-        .unwrap();
-    set_mat(&mut w, ag("a1"), "alloy_plate", 10);
-    set_mat(&mut w, ag("d1"), "alloy_plate", 10);
-    set_res(&mut w, "a1", 150, 150);
-    decl_war(&mut w, "a1:war.tied:alliance.red:alliance.blue");
-    w.step_with_modules(&mut sb).unwrap();
-    w.open_governed_conflict_for_war("war.tied", "branch-main", 1, &["site-cp-1".into()], 15)
-        .unwrap();
-    deliv(&mut w, "war.tied:rt-a:a1", (6, 0, 2), None).unwrap();
-    assert_eq!(
-        deliv(&mut w, "war.tied:rt-dup:a1", (0, 0, 0), None).unwrap(),
-        oasis7_world_state::CheckpointSupplyIngestOutcomeV1::ZeroEligiblePhysicalUnits
-    );
-    assert_eq!(w.state().conflict_logistics_registry().unwrap().instances["war.tied"].checkpoints["site-cp-1"].attacker_delivered_units, 32);
-    deliv(&mut w, "war.tied:rt-d:d1", (8, 0, 0), None).unwrap();
-    assert_eq!(adv_win(&mut w, "war.tied"), Win::DefenderHeldStreakBroken);
-    while w.state().wars["war.tied"].active {
-        w.step_with_modules(&mut sb).unwrap();
-    }
-    assert_eq!(
-        w.state().wars["war.tied"].winner_alliance_id.as_deref(),
-        Some("alliance.blue")
-    );
-    assert_eq!(
-        w.state().conflict_logistics_registry().unwrap().instances["war.tied"].resolution,
-        Some(ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo)
     );
 }

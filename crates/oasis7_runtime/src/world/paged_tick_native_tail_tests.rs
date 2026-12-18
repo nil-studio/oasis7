@@ -288,10 +288,7 @@ fn emergency_power_is_bound_to_the_completion_world_even_after_restore() {
 
 #[test]
 fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war() {
-    use oasis7_agent_api::{
-        conflict_logistics::ConflictSettlementProfileV1 as Prof, spatial_beacon::*,
-        world_action::GeoPos, world_geometry::ChunkCoord,
-    };
+    use oasis7_agent_api::{spatial_beacon::*, world_action::GeoPos, world_geometry::ChunkCoord};
     fn j<T: serde::de::DeserializeOwned>(s: &str) -> T {
         serde_json::from_str(s).unwrap()
     }
@@ -373,26 +370,6 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
             ),
             (1, 16, 4)
         );
-    });
-    w.step_with_modules(&mut NoModule).unwrap();
-    for s in [
-        r#"{"type":"FormAlliance","data":{"proposer_agent_id":"maker","alliance_id":"agg","members":["maker","taker"],"charter":"a"}}"#,
-        r#"{"type":"FormAlliance","data":{"proposer_agent_id":"def","alliance_id":"def-all","members":["def"],"charter":"d"}}"#,
-    ] {
-        w.submit_action(j(s));
-    }
-    w.step_with_modules(&mut NoModule).unwrap();
-    w.submit_action(j(r#"{"type":"DeclareWar","data":{"initiator_agent_id":"maker","war_id":"war-gov-paid","aggressor_alliance_id":"agg","defender_alliance_id":"def-all","objective":"cp","intensity":1}}"#));
-    w.step_with_modules(&mut NoModule).unwrap();
-    w.set_versioned_conflict_settlement_profile(Prof::CheckpointLogisticsV1)
-        .unwrap();
-    w.open_governed_conflict_for_war("war-gov-paid", "branch-main", 1, &["site-depot".into()], 10)
-        .unwrap();
-    w.state.time = w.state.wars["war-gov-paid"].declared_at
-        + w.state.wars["war-gov-paid"].max_duration_ticks
-        - 1;
-    compare(w, |hot, events| {
-        assert!(events.iter().any(|ev| matches!(&ev.body, WorldEventBody::Domain(DomainEvent::WarConcluded { war_id, winner_alliance_id, summary, .. }) if war_id == "war-gov-paid" && winner_alliance_id == "def-all" && summary.contains("defender_holds_status_quo"))) && !hot.state.wars["war-gov-paid"].active);
     });
 }
 

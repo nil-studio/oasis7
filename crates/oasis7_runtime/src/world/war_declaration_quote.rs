@@ -45,12 +45,6 @@ pub struct WarDeclarationQuote {
     pub quoted_at_tick: u64,
     /// Stable fingerprint of the quote inputs read from the authoritative core state.
     pub state_fingerprint: String,
-    pub estimated_supply_runway_windows: Option<u32>,
-    pub defender_estimated_supply_runway_windows: Option<u32>,
-    pub route_loss_sensitivity_bps: Option<u32>,
-    pub defender_hold_threshold: Option<u64>,
-    pub conflict_logistics_preview:
-        Option<oasis7_agent_api::conflict_logistics::ConflictLogisticsQuoteExtensionV1>,
 }
 
 impl World {
@@ -287,7 +281,7 @@ impl World {
                 "loss_resource_and_reputation".to_string(),
             )
         };
-        let mut state_fingerprint = quote_fingerprint(
+        let state_fingerprint = quote_fingerprint(
             self.state.time,
             actor_id,
             aggressor_alliance_id,
@@ -302,78 +296,28 @@ impl World {
             &active_wars,
             &pending_conflicts,
         );
-        let ext = self.state.project_conflict_logistics_quote_extension(
-            aggressor_alliance_id,
-            defender_alliance_id,
-            intensity,
-            self.state.time,
-        );
-        let mut settlement_path = "core_fallback".to_string();
-        let mut likely_winner_before_action = if aggressor_wins {
-            aggressor_alliance_id
-        } else {
-            defender_alliance_id
-        }
-        .to_string();
-        let mut projected_outcome = if aggressor_wins {
-            "aggressor_wins"
-        } else {
-            "defender_wins"
-        }
-        .to_string();
-        let mut recommended_war_action = recommended_war_action;
-        let mut why_this_war_is_worth_or_risky = why_this_war_is_worth_or_risky;
-        if let Some(e) = &ext {
-            let (rw, drw, sens, th, upk) = (
-                e.estimated_supply_runway_windows,
-                e.defender_estimated_supply_runway_windows,
-                e.route_loss_sensitivity_bps,
-                e.defender_hold_threshold,
-                e.required_offensive_upkeep_per_window,
-            );
-            let wins = rw > 0 && rw >= drw;
-            settlement_path = "checkpoint_logistics_v1".into();
-            likely_winner_before_action = if wins {
-                aggressor_alliance_id
-            } else {
-                defender_alliance_id
-            }
-            .into();
-            projected_outcome = if wins {
-                "attacker_wins_control"
-            } else {
-                "defender_holds_status_quo"
-            }
-            .into();
-            if active_blocker.is_none()
-                && pending_conflicts.is_empty()
-                && mobilization_affordable
-                && !wins
-            {
-                recommended_war_action = "stage_checkpoint_supply".into();
-            }
-            why_this_war_is_worth_or_risky = format!(
-                "{why_this_war_is_worth_or_risky} [checkpoint_logistics_v1: runway_windows={rw} defender_runway_windows={drw} route_loss_sensitivity_bps={sens} defender_hold_threshold={th}]"
-            );
-            state_fingerprint = sha256_hex(
-                format!("{state_fingerprint}|checkpoint_logistics_v1:{rw}:{drw}:{sens}:{th}:{upk}")
-                    .as_bytes(),
-            );
-        }
 
         Ok(WarDeclarationQuote {
             actor_alliance_id: aggressor_alliance_id.to_string(),
             target_alliance_id: defender_alliance_id.to_string(),
             action_kind: "declare_war".to_string(),
             intensity,
-            settlement_path,
+            settlement_path: "core_fallback".to_string(),
             conflict_status,
             minimum_winning_intensity,
             war_duration_ticks,
             aggressor_score_estimate: aggressor_score,
             defender_score_estimate: defender_score,
-            likely_winner_before_action,
-            projected_outcome,
+            likely_winner_before_action: if aggressor_wins {
+                aggressor_alliance_id.to_string()
+            } else {
+                defender_alliance_id.to_string()
+            },
+            projected_outcome: if aggressor_wins {
+                "aggressor_wins".to_string()
+            } else {
+                "defender_wins".to_string()
+            },
             victory_margin_estimate,
             conflict_window_blocked_until,
             reentry_cooldown_or_active_conflict_blocker: active_blocker.unwrap_or_else(|| {
@@ -395,11 +339,6 @@ impl World {
             mobilization_affordable,
             quoted_at_tick: self.state.time,
             state_fingerprint,
-            estimated_supply_runway_windows: ext.as_ref().map(|e| e.estimated_supply_runway_windows),
-            defender_estimated_supply_runway_windows: ext.as_ref().map(|e| e.defender_estimated_supply_runway_windows),
-            route_loss_sensitivity_bps: ext.as_ref().map(|e| e.route_loss_sensitivity_bps),
-            defender_hold_threshold: ext.as_ref().map(|e| e.defender_hold_threshold),
-            conflict_logistics_preview: ext,
         })
     }
 }

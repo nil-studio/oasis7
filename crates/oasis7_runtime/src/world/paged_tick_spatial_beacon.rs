@@ -6,17 +6,10 @@ use super::{
 };
 use crate::world::capability_authorization_command_stage::module_charge::NativeActorStock;
 use crate::world::paged_actions::PagedActionError;
-use crate::world::spatial_beacon_conflict_runtime::{
-    CONFLICT_WINDOW_PROGRESS_STATE_KEY, build_governed_war_concluded_event,
-    world_error_to_reject_reason,
-};
-use crate::world::war_settlement;
+use crate::world::spatial_beacon_conflict_runtime::world_error_to_reject_reason;
 use crate::{
     AgentCell, CausedBy, DomainEvent, MaterialLedgerId, RejectReason, WorldEvent, WorldEventBody,
     WorldTime, agent_state::AgentState,
-};
-use oasis7_agent_api::conflict_logistics::{
-    CONFLICT_LOGISTICS_STATE_KEY, ConflictLogisticsRegistryV1,
 };
 use oasis7_agent_api::spatial_beacon::{
     ESCROW_BEACON_ELECTRICITY_CUSTODY_AGENT_ID, EscrowBeaconSlot, M4_SPATIAL_BEACON_STATE_KEY,
@@ -651,121 +644,6 @@ where
                     max,
                 )?;
             }
-        }
-        Ok(())
-    }
-
-    pub(super) fn publish_due_governed_conflict_wars(&mut self, max: usize) -> Result<()> {
-        if self
-            .latest_mod_bytes(CONFLICT_LOGISTICS_STATE_KEY)?
-            .is_none_or(|b| b.is_empty())
-        {
-            return Ok(());
-        }
-        loop {
-            let Some(cb) = self.latest_mod_bytes(CONFLICT_LOGISTICS_STATE_KEY)? else {
-                break;
-            };
-            let (pb, now) = (
-                self.latest_mod_bytes(CONFLICT_WINDOW_PROGRESS_STATE_KEY)?,
-                self.clock.time(),
-            );
-            let fields = self
-                .commands
-                .stage
-                .as_ref()
-                .map(|s| s.indexed_state_root_fields(self.control))
-                .transpose()?;
-            let stocks = fields.as_ref().map(|f| f.agent_resources);
-            let settled = self.contribute(|ctx| {
-                let m = Meter::new(
-                    cb.len().saturating_add(pb.as_ref().map_or(0, Vec::len)),
-                    16384,
-                    max,
-                    ctx,
-                )?;
-                let Ok(reg) = ConflictLogisticsRegistryV1::decode_bytes(&cb) else {
-                    return Ok(None);
-                };
-                if !reg.active_profile.is_checkpoint_logistics_v1() {
-                    return Ok(None);
-                }
-                let mut chosen: Option<crate::WarState> = None;
-                self.war_declarations
-                    .visit(&self.base.state, m.ctx, |key, war, c| {
-                        c.charge_work(2, 0)?;
-                        if war_settlement::due(war, now)
-                            && !self.wars.is_settled(key, c)?
-                            && reg.instances.contains_key(&war.war_id)
-                            && chosen.as_ref().is_none_or(|p| war.war_id < p.war_id)
-                        {
-                            chosen = Some(war.clone());
-                        }
-                        Ok(false)
-                    })?;
-                let Some(war) = chosen else { return Ok(None) };
-                let (res, inst, enc) =
-                    oasis7_world_state::settle_governed_conflict_bytes_for_due_war(
-                        &cb,
-                        pb.as_deref(),
-                        &war.war_id,
-                        war.declared_at,
-                        now,
-                    )
-                    .map_err(|_| invalid())?
-                    .ok_or_else(invalid)?;
-                let cell = std::cell::RefCell::new(&mut *m.ctx);
-                let dom = build_governed_war_concluded_event::<PagedActionError>(
-                    &war,
-                    res,
-                    &inst,
-                    |aid| {
-                        Ok(self
-                            .alliances
-                            .get(aid, *cell.borrow_mut())?
-                            .map(|r| r.members.clone())
-                            .unwrap_or_default())
-                    },
-                    |id| {
-                        let mut c = cell.borrow_mut();
-                        if let Some(st) = stocks {
-                            pay_lookup(st.len(), id, *c)?;
-                            if let Some(r) = st.get(id) {
-                                return Ok((
-                                    r.resources.get(ResourceKind::Electricity),
-                                    r.resources.get(ResourceKind::Data),
-                                ));
-                            }
-                        }
-                        let el = self
-                            .agents
-                            .latest_actor_stock(id, ResourceKind::Electricity, *c)?
-                            .unwrap_or(0);
-                        let da = self
-                            .agents
-                            .latest_actor_stock(id, ResourceKind::Data, *c)?
-                            .unwrap_or(0);
-                        Ok((el, da))
-                    },
-                )?;
-                let owned = m.ctx.clone_tick_domain_event_graph(&dom, max)?;
-                Ok(Some((war.war_id, enc, owned)))
-            })?;
-            let Some((wid, enc, war_ev)) = settled else {
-                break;
-            };
-            if enc != cb {
-                let _ = self.append_mod(
-                    None,
-                    (
-                        CONFLICT_LOGISTICS_STATE_KEY,
-                        format!("conclude-governed-conflict-{wid}-{now}"),
-                        enc,
-                    ),
-                    max,
-                )?;
-            }
-            self.publish_war_conclusion(war_ev, max)?;
         }
         Ok(())
     }

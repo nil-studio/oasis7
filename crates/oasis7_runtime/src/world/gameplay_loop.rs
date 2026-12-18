@@ -119,7 +119,6 @@ impl World {
 
         let mut emitted = Vec::new();
         self.process_spatial_beacon_tick_lifecycle(&mut emitted)?;
-        let _ = self.try_conclude_due_governed_conflict_wars(&mut emitted)?;
         for module_emit in self.collect_gameplay_tick_emits(journal_start_event_id) {
             let directives = self.parse_gameplay_directives(&module_emit)?;
             for directive in directives {
@@ -486,7 +485,6 @@ impl World {
     }
 
     fn process_war_lifecycle(&mut self, emitted: &mut Vec<WorldEvent>) -> Result<(), WorldError> {
-        let _ = self.try_conclude_due_governed_conflict_wars(emitted)?;
         while let Some(event) = self.prepare_next_due_war_event_at(self.state.time) {
             self.append_gameplay_domain_event(event, emitted)?;
         }

@@ -104,37 +104,6 @@ impl CompatMountedSlotView {
             _ => false,
         }
     }
-    fn matches_checkpoint_logistics_drone(
-        &self,
-        state: &WorldState,
-        participant_agent_id: &str,
-        checkpoint_site_id: &str,
-    ) -> bool {
-        if self.kind != "logistics_drone"
-            || !self.is_active()
-            || self.owner_id != participant_agent_id
-        {
-            return false;
-        }
-        let Some(cp_loc) = state
-            .factory_site_authorities
-            .get(checkpoint_site_id)
-            .filter(|a| a.active)
-            .map(|a| a.location_id.as_str())
-        else {
-            return false;
-        };
-        match self.host_target.get("target_kind").and_then(|v| v.as_str()).unwrap_or_default() {
-            "site" => self.host_target.get("site_id").and_then(|v| v.as_str()) == Some(checkpoint_site_id),
-            "factory" => self.host_target.get("factory_id").and_then(|v| v.as_str()).and_then(|id| state.factories.get(id)).is_some_and(|f| f.site_id == checkpoint_site_id),
-            "agent" => self.host_target.get("agent_id").and_then(|v| v.as_str()) == Some(participant_agent_id)
-                && state.agent_location_authorities.get(participant_agent_id).is_some_and(|a| a.active && a.effective_at <= state.time && a.location_id == cp_loc),
-            "logistics_route" => self.host_target.get("route_id").or_else(|| self.host_target.get("logistics_route_id")).and_then(|v| v.as_str()).and_then(|id| state.logistics_routes.get(id)).is_some_and(|r| {
-                r.available && matches!(resolve_ledger_spatial_endpoint(state, &r.to_ledger), LedgerSpatialEndpoint::Active { location_id, .. } if location_id == cp_loc)
-            }),
-            _ => false,
-        }
-    }
 }
 
 pub(crate) fn invalid_state(reason: impl Into<String>) -> WorldError {
@@ -799,90 +768,7 @@ impl WorldState {
         (c.electricity_credited, c.electricity_after) = (att, after);
         Out::Credited(c)
     }
-    pub fn active_mounted_logistics_drone_slot_ids(
-        &self,
-        agent_id: &str,
-        cp_site_id: &str,
-    ) -> Vec<String> {
-        let Some(b) = self
-            .module_states
-            .get(CAPABILITY_BACKPRESSURE_MODULE_KEY)
-            .filter(|b| !b.is_empty())
-        else {
-            return Vec::new();
-        };
-        let Ok(reg) = serde_json::from_slice::<CompatCapabilityRegistryView>(b)
-            .or_else(|_| serde_cbor::from_slice::<CompatCapabilityRegistryView>(b))
-        else {
-            return Vec::new();
-        };
-        reg.mounted_slots
-            .iter()
-            .filter(|(_, s)| s.matches_checkpoint_logistics_drone(self, agent_id, cp_site_id))
-            .map(|(id, _)| id.clone())
-            .collect()
-    }
-    pub fn count_active_mounted_logistics_drone_units(
-        &self,
-        agent_id: &str,
-        cp_site_id: &str,
-    ) -> u32 {
-        self.active_mounted_logistics_drone_slot_ids(agent_id, cp_site_id)
-            .len() as u32
-    }
 }
 
 #[cfg(test)]
 mod tests;
-
-pub fn settle_governed_conflict_bytes_for_due_war(
-    cb: &[u8],
-    pb: Option<&[u8]>,
-    war_id: &str,
-    declared_at: WorldTime,
-    now: WorldTime,
-) -> Result<
-    Option<(
-        ConflictResolutionOutcomeV1,
-        GovernedConflictInstanceV1,
-        Vec<u8>,
-    )>,
-    WorldError,
-> {
-    if cb.is_empty() {
-        return Ok(None);
-    }
-    let mut tmp = WorldState::default();
-    tmp.module_states
-        .insert(CONFLICT_LOGISTICS_STATE_KEY.into(), cb.to_vec());
-    if !tmp
-        .active_conflict_settlement_profile()
-        .is_checkpoint_logistics_v1()
-    {
-        return Ok(None);
-    }
-    let reg = tmp.conflict_logistics_registry()?;
-    let Some(inst) = reg.instances.get(war_id) else {
-        return Ok(None);
-    };
-    let pending = inst
-        .checkpoints
-        .values()
-        .any(|p| p.attacker_delivered_units > 0 || p.defender_delivered_units > 0);
-    let last = pb
-        .and_then(|b| {
-            serde_json::from_slice::<std::collections::BTreeMap<String, WorldTime>>(b).ok()
-        })
-        .and_then(|m| m.get(war_id).copied())
-        .unwrap_or(declared_at);
-    if pending || last < now {
-        let _ = tmp.record_checkpoint_control_window(war_id)?;
-    }
-    let (res, enc) = tmp.conclude_governed_conflict_instance(war_id)?;
-    let done = tmp
-        .conflict_logistics_registry()?
-        .instances
-        .remove(war_id)
-        .ok_or_else(|| invalid_state("missing governed conflict"))?;
-    Ok(Some((res, done, enc)))
-}
