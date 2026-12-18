@@ -12,7 +12,7 @@ export function createViewerAuthoritativeRecoveryModule({
   resolvePendingSessionRegisterWaiterAfterRuntimeAck, maybeRecoverLocalTestStarterBindingFromSnapshot,
   requestSnapshotSafe, canAutoIssueHostedPlayerSession, isHostedAuthExpired,
   recoveryErrorRequiresExplicitRebind, ensureRegisteredPlayerSession, latestRequestedAgentId,
-  issueHostedPlayerIdentity, rebindAgentIdFromRecoveryError, markPendingSemanticRebind,
+  rebindAgentIdFromRecoveryError, markPendingSemanticRebind,
   retryPendingSessionRegisterWaiterWithForceRebind,
 }) {
   function resetHostedPlayerAuthState(errorMessage = null, revocationMeta = null) {
@@ -144,8 +144,6 @@ export function createViewerAuthoritativeRecoveryModule({
       void releaseHostedPlayerSlot().catch(() => {});
       resetHostedPlayerAuthState(error?.message || code || "hosted player session failed");
       render();
-      await issueHostedPlayerIdentity();
-      if (state.auth.available) await ensureRegisteredPlayerSession(latestRequestedAgentId());
     }
   }
 

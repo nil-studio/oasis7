@@ -7,7 +7,6 @@ export function createViewerHostedTestLoginModule({
   isHostedPublicJoinDeploymentMode,
   persistHostedPlayerSession,
   render,
-  resetHostedLoginChallenge,
   route,
   state,
 }) {
@@ -26,7 +25,6 @@ export function createViewerHostedTestLoginModule({
     ) {
       return { ok: false, reason: "hosted test login is unavailable on this lane" };
     }
-    state.hostedLogin.channel = "test";
     state.hostedLogin.startInFlight = true;
     state.hostedLogin.error = null;
     state.auth.issueInFlight = true;
@@ -88,8 +86,7 @@ export function createViewerHostedTestLoginModule({
         rebindNotice: null,
       });
       persistHostedPlayerSession(state.auth);
-      resetHostedLoginChallenge();
-      state.hostedLogin.channel = "test";
+      state.hostedLogin.startInFlight = false;
       render();
       return state.auth;
     } catch (error) {
