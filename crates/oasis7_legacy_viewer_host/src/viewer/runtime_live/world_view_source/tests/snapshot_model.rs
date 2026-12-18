@@ -235,7 +235,8 @@ fn same_cursor_provider_read_cannot_transfer_publication_to_a_new_reader() {
     // reader must still match every field of the original installation.
     let mismatched = super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
         committed_height: server.last_chain_committed_height,
-        world: oasis7_runtime_host::world::new_with_state(crate::runtime::WorldState::default()),
+        world: oasis7_runtime_host::world::new_with_state(crate::runtime::WorldState::default())
+            .into(),
         verified_view: server.verified_world_view.as_ref().unwrap().clone(),
         service_events: Vec::new(),
         intent_results: Vec::new(),

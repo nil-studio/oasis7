@@ -1,8 +1,6 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod auth;
 #[cfg(not(target_arch = "wasm32"))]
-mod demo;
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use oasis7_runtime_host::gameplay_actions;
 mod protocol;
 #[cfg(not(target_arch = "wasm32"))]
@@ -50,8 +48,6 @@ pub use auth::{
     verify_session_register_auth_proof, verify_social_contact_quote_auth_proof,
     verify_transfer_material_quote_auth_proof, verify_war_declaration_quote_auth_proof,
 };
-#[cfg(not(target_arch = "wasm32"))]
-pub use demo::{ViewerDemoError, ViewerDemoSummary, generate_viewer_demo};
 #[cfg(not(target_arch = "wasm32"))]
 pub use gameplay_actions::build_runtime_action_from_gameplay_request;
 pub use gameplay_actions::{

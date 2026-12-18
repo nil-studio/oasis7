@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use crate::geometry::space_distance_cm;
-use crate::simulator::{WorldKernel, initialize_kernel};
 use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_agent_api::world_geometry::space_distance_cm;
+use oasis7_runtime_host::simulator_archive::kernel_host::{WorldKernel, initialize_kernel};
 use oasis7_simulator::{
     Action, PersistError, ResourceOwner, WorldConfig, WorldInitConfig, WorldInitError,
     WorldInitReport, WorldScenario,
@@ -162,6 +162,23 @@ fn plan_demo_actions(kernel: &WorldKernel) -> Vec<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_demo_round_trips_the_native_archive() {
+        let mut nonce = [0; 16];
+        getrandom::fill(&mut nonce).expect("temporary directory nonce");
+        let dir = std::env::temp_dir().join(format!("viewer-demo-{}", hex::encode(nonce)));
+        std::fs::create_dir(&dir).expect("new demo directory");
+        let summary = generate_viewer_demo(&dir, WorldScenario::TwinRegionBootstrap);
+        let restored = WorldKernel::load_from_dir(&dir);
+        std::fs::remove_dir_all(&dir).expect("clean up demo directory");
+        let summary = summary.expect("generate demo");
+        assert!(summary.events > 0);
+        assert_eq!(
+            restored.expect("load persisted demo").journal().len(),
+            summary.events
+        );
+    }
 
     #[test]
     fn plan_demo_actions_includes_move_for_multi_location_scenario() {
