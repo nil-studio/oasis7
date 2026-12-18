@@ -370,15 +370,15 @@ with patch.dict(globals(), digest_file=counting_digest_file):
 assert digest_calls.count(runtime.resolve(strict=False)) == 1, digest_calls
 
 # verify_file_digests must reject concurrent same-content inode replacement.
-first_checked = Event()
-allow_second = Event()
+runtime_hashed = Event()
+runtime_swapped = Event()
 
 
 def racing_digest_file(path):
     result = original_digest_file(path)
-    if Path(path) == package:
-        first_checked.set()
-        assert allow_second.wait(5)
+    if Path(path) == runtime:
+        runtime_hashed.set()
+        assert runtime_swapped.wait(5)
     return result
 
 
@@ -386,11 +386,11 @@ with patch.dict(globals(), digest_file=racing_digest_file):
     from threading import Thread
 
     def swap_runtime():
-        assert first_checked.wait(5)
+        assert runtime_hashed.wait(5)
         replacement = record / "replacement-runtime"
         replacement.write_bytes(payload)
         replacement.replace(runtime)
-        allow_second.set()
+        runtime_swapped.set()
 
     swapper = Thread(target=swap_runtime)
     swapper.start()
