@@ -278,9 +278,9 @@ fn runtime_fragment_material_decay_and_spatial_crisis_forecast_zero_loss_vs_acti
     let barren_id = world.submit_action(Action::ScheduleRecipe {
         requester_agent_id: "op-met".into(),
         factory_id: "plant-met".into(),
-        recipe_id: "recipe.miner.extract_carbon_fuel".into(),
+        recipe_id: "recipe.miner.extract_water_ice_fuel".into(),
         plan: RecipeExecutionPlan {
-            produce: vec![MaterialStack::new("carbon_fuel", 10)],
+            produce: vec![MaterialStack::new("water_ice_fuel", 2)],
             ..iron_plan
         },
         logistics_route_ids: Vec::new(),
@@ -300,8 +300,8 @@ fn runtime_fragment_material_decay_and_spatial_crisis_forecast_zero_loss_vs_acti
     world.step().unwrap();
     let sil_out = world.state().factories["plant-sil"].output_ledger.clone();
     let met_out = world.state().factories["plant-met"].output_ledger.clone();
-    assert_eq!(world.ledger_material_balance(&sil_out, "iron_ore"), 10);
-    assert_eq!(world.ledger_material_balance(&met_out, "iron_ore"), 18);
+    assert_eq!(world.ledger_material_balance(&sil_out, "iron_ore"), 7);
+    assert_eq!(world.ledger_material_balance(&met_out, "iron_ore"), 15);
     let (dur_sil, dur_met) = (
         world.state().factories["plant-sil"].durability_ppm,
         world.state().factories["plant-met"].durability_ppm,
@@ -751,6 +751,24 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_and_s
         win1["site-cp-1"],
         CheckpointWindowStatusV1::SupplyStarvedStreakBroken
     );
+    seed_mat(&mut world, MaterialLedgerId::agent("a1"), "alloy_plate", 20);
+    for r in ["rcpt-s-w2", "rcpt-s-w3"] {
+        deliver_cp(
+            &mut world,
+            ("war.starved", "site-cp-1", r),
+            "a1",
+            (8, 0, 0),
+            None,
+        )
+        .unwrap();
+        let w = world
+            .advance_governed_conflict_checkpoint_window("war.starved")
+            .unwrap();
+        assert_eq!(
+            w["site-cp-1"],
+            CheckpointWindowStatusV1::AttackerControlSustained
+        );
+    }
     while world.state().wars["war.starved"].active {
         world.step().unwrap();
     }
@@ -786,7 +804,7 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_and_s
             WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
                 module_id: "m4.capability_backpressure.v1".into(),
                 trace_id: "seed-mounted-drone-a1".into(),
-                state: br#"{"mounted_slots":{"slot-drone-a1":{"owner_id":"a1","host_target":{"target_kind":"site","site_id":"site-cp-1"},"kind":"logistics_drone","status":{"state":"active"},"remaining_service_units":3}}}"#.to_vec(),
+                state: br#"{"mounted_slots":{"slot-drone-a1":{"owner_id":"a1","host_target":{"target_kind":"site","site_id":"site-cp-1"},"kind":"logistics_drone","status":{"state":"active"},"remaining_service_units":3},"slot-drone-remote":{"owner_id":"a1","host_target":{"target_kind":"site","site_id":"site-red-warehouse"},"kind":"logistics_drone","status":{"state":"active"},"remaining_service_units":3}}}"#.to_vec(),
             }),
             None,
         )
@@ -869,9 +887,8 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_and_s
 #[test]
 fn runtime_escrow_beacon_expiry_runs_under_module_driven_gameplay_ticks() {
     use oasis7_wasm_abi::{
-        GameplayContract, GameplayModuleKind, ModuleAbiContract, ModuleCallFailure,
-        ModuleCallRequest, ModuleKind, ModuleLimits, ModuleManifest, ModuleOutput, ModuleRecord,
-        ModuleRegistry, ModuleRole, ModuleSandbox, ModuleSubscription, ModuleSubscriptionStage,
+        ModuleCallFailure, ModuleCallRequest, ModuleManifest, ModuleOutput, ModuleRecord,
+        ModuleRegistry, ModuleSandbox,
     };
     struct CompetingWarGameplaySandbox;
     impl ModuleSandbox for CompetingWarGameplaySandbox {
@@ -912,44 +929,13 @@ fn runtime_escrow_beacon_expiry_runs_under_module_driven_gameplay_ticks() {
     world
         .register_module_artifact(hash.clone(), &bytes)
         .unwrap();
-    let manifest = ModuleManifest {
-        module_id: "m5.test.tick.noop".into(),
-        name: "Noop Gameplay Tick".into(),
-        version: "0.1.0".into(),
-        kind: ModuleKind::Reducer,
-        role: ModuleRole::Gameplay,
-        wasm_hash: hash,
-        interface_version: "wasm-1".into(),
-        artifact_identity: None,
-        abi_contract: ModuleAbiContract {
-            abi_version: Some(1),
-            input_schema: Some("gameplay.input@1".into()),
-            output_schema: Some("gameplay.output@1".into()),
-            gameplay: Some(GameplayContract {
-                kind: GameplayModuleKind::Crisis,
-                game_modes: vec!["sandbox".into()],
-                min_players: 1,
-                max_players: None,
-            }),
-            ..Default::default()
-        },
-        exports: vec!["reduce".into()],
-        subscriptions: vec![ModuleSubscription {
-            event_kinds: Vec::new(),
-            action_kinds: Vec::new(),
-            stage: Some(ModuleSubscriptionStage::Tick),
-            filters: None,
-        }],
-        required_caps: Vec::new(),
-        limits: ModuleLimits {
-            max_mem_bytes: 64 * 1024,
-            max_gas: 10_000,
-            max_call_rate: 8,
-            max_output_bytes: 1024,
-            max_effects: 0,
-            max_emits: 2,
-        },
-    };
+    let manifest: ModuleManifest = serde_json::from_value(serde_json::json!({
+        "module_id":"m5.test.tick.noop","name":"Noop","version":"0.1.0","kind":"reducer","role":"gameplay",
+        "wasm_hash":hash,"interface_version":"wasm-1",
+        "abi_contract":{"abi_version":1,"input_schema":"gameplay.input@1","output_schema":"gameplay.output@1","gameplay":{"kind":"crisis","game_modes":["sandbox"],"min_players":1}},
+        "exports":["reduce"],"subscriptions":[{"event_kinds":[],"action_kinds":[],"stage":"tick"}],
+        "required_caps":[],"limits":{"max_mem_bytes":65536,"max_gas":10000,"max_call_rate":8,"max_output_bytes":1024,"max_effects":0,"max_emits":2}
+    })).unwrap();
     world.module_registry.records.insert(
         ModuleRegistry::record_key("m5.test.tick.noop", "0.1.0"),
         ModuleRecord {

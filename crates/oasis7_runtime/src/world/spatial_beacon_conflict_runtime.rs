@@ -21,6 +21,7 @@ use oasis7_world_state::state::colocated_handoff::{
 use std::collections::{BTreeMap, BTreeSet};
 const CONFLICT_CHECKPOINT_ELECTRICITY_CUSTODY_AGENT_ID: &str =
     "__runtime_conflict_checkpoint_custody__";
+const CONFLICT_WINDOW_PROGRESS_STATE_KEY: &str = "m4.conflict_logistics_window_progress.v1";
 fn world_error_to_reject_reason(err: WorldError) -> RejectReason {
     match err {
         WorldError::AgentNotFound { agent_id } => RejectReason::AgentNotFound { agent_id },
@@ -404,7 +405,30 @@ impl World {
             encoded,
             None,
         )?;
+        self.record_conflict_window_settled_tick(war_id, self.state.time)?;
         Ok(instance)
+    }
+    fn conflict_window_settled_ticks(&self) -> BTreeMap<String, WorldTime> {
+        self.state
+            .module_states
+            .get(CONFLICT_WINDOW_PROGRESS_STATE_KEY)
+            .and_then(|b| serde_json::from_slice(b).ok())
+            .unwrap_or_default()
+    }
+    fn record_conflict_window_settled_tick(
+        &mut self,
+        conflict_id: &str,
+        tick: WorldTime,
+    ) -> Result<(), WorldError> {
+        let mut map = self.conflict_window_settled_ticks();
+        map.insert(conflict_id.to_string(), tick);
+        let encoded = serde_json::to_vec(&map).unwrap_or_default();
+        self.append_module_state_registry_bytes(
+            CONFLICT_WINDOW_PROGRESS_STATE_KEY,
+            format!("conflict-window-tick-{conflict_id}-{tick}"),
+            encoded,
+            None,
+        )
     }
     #[expect(
         clippy::too_many_arguments,
@@ -714,6 +738,7 @@ impl World {
             encoded,
             None,
         )?;
+        self.record_conflict_window_settled_tick(conflict_id, self.state.time)?;
         Ok(outcomes)
     }
     pub(in crate::world) fn try_conclude_due_governed_conflict_wars(
@@ -745,8 +770,13 @@ impl World {
                 break;
             };
             handled_any = true;
+            let last_settled = self
+                .conflict_window_settled_ticks()
+                .get(&war.war_id)
+                .copied()
+                .unwrap_or(war.declared_at);
             let mut staged = self.state.clone();
-            if staged
+            let has_pending_deliveries = staged
                 .conflict_logistics_registry()?
                 .instances
                 .get(&war.war_id)
@@ -754,8 +784,8 @@ impl World {
                     inst.checkpoints
                         .values()
                         .any(|p| p.attacker_delivered_units > 0 || p.defender_delivered_units > 0)
-                })
-            {
+                });
+            if has_pending_deliveries || last_settled < now {
                 let _ = staged.record_checkpoint_control_window(&war.war_id)?;
             }
             let (resolution, encoded) = staged.conclude_governed_conflict_instance(&war.war_id)?;

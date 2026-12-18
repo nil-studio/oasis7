@@ -106,31 +106,32 @@ impl CompatMountedSlotView {
     }
     fn matches_checkpoint_logistics_drone(
         &self,
+        state: &WorldState,
         participant_agent_id: &str,
         checkpoint_site_id: &str,
     ) -> bool {
-        if self.kind != "logistics_drone" || !self.is_active() {
+        if self.kind != "logistics_drone"
+            || !self.is_active()
+            || self.owner_id != participant_agent_id
+        {
             return false;
         }
-        if self.owner_id != participant_agent_id {
+        let Some(cp_loc) = state
+            .factory_site_authorities
+            .get(checkpoint_site_id)
+            .filter(|a| a.active)
+            .map(|a| a.location_id.as_str())
+        else {
             return false;
-        }
-        let target_kind = self
-            .host_target
-            .get("target_kind")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
-        match target_kind {
-            "agent" => {
-                self.host_target.get("agent_id").and_then(|v| v.as_str())
-                    == Some(participant_agent_id)
-            }
-            "site" => self
-                .host_target
-                .get("site_id")
-                .and_then(|v| v.as_str())
-                .is_none_or(|sid| sid == checkpoint_site_id),
-            "logistics_route" | "factory" => true,
+        };
+        match self.host_target.get("target_kind").and_then(|v| v.as_str()).unwrap_or_default() {
+            "site" => self.host_target.get("site_id").and_then(|v| v.as_str()) == Some(checkpoint_site_id),
+            "factory" => self.host_target.get("factory_id").and_then(|v| v.as_str()).and_then(|id| state.factories.get(id)).is_some_and(|f| f.site_id == checkpoint_site_id),
+            "agent" => self.host_target.get("agent_id").and_then(|v| v.as_str()) == Some(participant_agent_id)
+                && state.agent_location_authorities.get(participant_agent_id).is_some_and(|a| a.active && a.effective_at <= state.time && a.location_id == cp_loc),
+            "logistics_route" => self.host_target.get("route_id").or_else(|| self.host_target.get("logistics_route_id")).and_then(|v| v.as_str()).and_then(|id| state.logistics_routes.get(id)).is_some_and(|r| {
+                r.available && matches!(resolve_ledger_spatial_endpoint(state, &r.to_ledger), LedgerSpatialEndpoint::Active { location_id, .. } if location_id == cp_loc)
+            }),
             _ => false,
         }
     }
@@ -743,11 +744,16 @@ impl WorldState {
         if nominal_amount <= 0 || !self.has_spatial_beacon_registry() {
             return nominal_amount;
         }
-        let is_mining_output = matches!(
+        let known_ore = matches!(
             kind,
-            "iron_ore" | "copper_ore" | "carbon_fuel" | "resin_precursor"
-        ) || recipe_id.contains("miner.extract_");
-        if !is_mining_output {
+            "iron_ore"
+                | "copper_ore"
+                | "silicate_ore"
+                | "carbon_fuel"
+                | "water_ice_fuel"
+                | "resin_precursor"
+        );
+        if !known_ore && !recipe_id.contains("miner.extract_") {
             return nominal_amount;
         }
         let Ok(registry) = self.spatial_beacon_registry() else {
@@ -756,19 +762,11 @@ impl WorldState {
         let Some(binding) = registry.site_environments.get(site_id) else {
             return nominal_amount;
         };
-        let selector = if matches!(
-            kind,
-            "iron_ore" | "copper_ore" | "carbon_fuel" | "resin_precursor"
-        ) {
-            kind
-        } else {
-            recipe_id
-        };
-        let yield_bps = ore_yield_bps_for_fragment_material(binding.material, selector);
-        if yield_bps == 0 {
-            return 0;
-        }
-        ((nominal_amount as i128).saturating_mul(yield_bps as i128) / 10_000).max(1) as i64
+        let yield_bps = ore_yield_bps_for_fragment_material(
+            binding.material,
+            if known_ore { kind } else { recipe_id },
+        );
+        ((nominal_amount as i128).saturating_mul(yield_bps as i128) / 10_000) as i64
     }
     pub fn plan_site_power_plant_settlement_with_spatial_crises(
         &self,
@@ -842,7 +840,11 @@ impl WorldState {
             .mounted_slots
             .iter()
             .filter(|(_, slot)| {
-                slot.matches_checkpoint_logistics_drone(participant_agent_id, checkpoint_site_id)
+                slot.matches_checkpoint_logistics_drone(
+                    self,
+                    participant_agent_id,
+                    checkpoint_site_id,
+                )
             })
             .map(|(slot_id, _)| slot_id.clone())
             .collect()
