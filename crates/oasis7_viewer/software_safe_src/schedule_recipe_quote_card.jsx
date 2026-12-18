@@ -34,7 +34,7 @@ export function ScheduleRecipeQuoteCard(props) {
     const list = presets();
     if (!list.length) return null;
     if (pickedPreset()) return list.find((item) => item.preset === pickedPreset()) || null;
-    return list.find((item) => Number(item.batches) === Number(quote().batches)) || null;
+    return list.find((item) => !presetBlocked(item) && Number(item.batches) === Number(quote().batches) && Number(item.effective_duration_ticks) === Number(quote().base_duration_ticks) && Number(item.electricity_cost) === Number(quote().electricity_cost)) || null;
   };
   const activeBatches = () => activeOption()?.batches ?? quote().batches;
   const activeDuration = () => activeOption()?.effective_duration_ticks ?? quote().base_duration_ticks;

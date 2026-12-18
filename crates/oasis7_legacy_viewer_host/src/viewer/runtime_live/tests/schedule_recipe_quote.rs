@@ -660,7 +660,7 @@ fn runtime_schedule_recipe_liquidity_quote_exposes_three_presets_and_durability_
         .with_decision_mode(ViewerLiveDecisionMode::Script);
     let mut server = ViewerRuntimeLiveServer::new(cfg).expect("runtime server");
     let agent_id = server.world.state().agents.keys().next().cloned().unwrap();
-    let (pub_k, priv_k) = test_signer(281);
+    let (pub_k, priv_k) = test_signer(181);
     let player = "local-test-player-liquidity-quote";
     register_runtime_session_with_options(
         &mut server,

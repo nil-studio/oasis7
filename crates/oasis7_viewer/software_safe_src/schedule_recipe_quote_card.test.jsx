@@ -96,6 +96,10 @@ describe("ScheduleRecipeQuoteCard", () => {
       { preset: "balanced", batches: 6, effective_duration_ticks: 3, finished_product_id: "iron_ingot", finished_product_units: 18, base_electricity_cost: 48, durability_power_surcharge: 12, electricity_cost: 60, electricity_after: 52, can_afford_next_factory_build: true, can_afford_build_and_transfer: false, feasible: true },
       { preset: "full_load", batches: 12, effective_duration_ticks: 6, finished_product_id: "iron_ingot", finished_product_units: 36, base_electricity_cost: 96, durability_power_surcharge: 24, electricity_cost: 120, electricity_after: null, can_afford_next_factory_build: false, can_afford_build_and_transfer: false, feasible: false, blocked_reason: "insufficient electricity: need 120, have 112" },
     ];
+    const unpacedSixQuote = { ...normalQuote, factory_id: "factory.smelter.mk1", recipe_id: "recipe.smelter.iron_ingot", batches: 6, base_duration_ticks: 1, finished_product_id: "iron_ingot", finished_product_units: 18, electricity_cost: 60, electricity_after: 52, batch_presets: presets };
+    const { unmount } = render(() => <ScheduleRecipeQuoteCard quote={unpacedSixQuote} locale="en" tr={tr} />);
+    expect(within(screen.getByTestId("schedule-recipe-quote")).getByText("1 ticks")).toBeInTheDocument();
+    unmount();
     const oneBatchQuote = { ...normalQuote, factory_id: "factory.smelter.mk1", recipe_id: "recipe.smelter.iron_ingot", batches: 1, base_duration_ticks: 1, finished_product_id: "iron_ingot", finished_product_units: 3, electricity_cost: 10, electricity_after: 102, durability_ppm: 199999, durability_tier: "critical_wear", durability_power_surcharge: 2, unlocked_concurrent_job_slots: 2, effective_concurrent_job_slots: 1, batch_presets: presets };
     render(() => <ScheduleRecipeQuoteCard quote={oneBatchQuote} locale="en" tr={tr} />);
     const card = screen.getByTestId("schedule-recipe-quote");
