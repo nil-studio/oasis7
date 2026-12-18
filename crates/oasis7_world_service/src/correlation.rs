@@ -109,7 +109,7 @@ mod paid_cleanup_producer_tests {
         fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
             self.memory
                 .reserve(bytes, MemoryClass::Ordinary)
-                .map_err(|_| CanonicalCborStreamError::Allocation)
+                .map_err(|_| CanonicalCborStreamError::ResourceLimited("memory pool exhausted"))
         }
     }
 
