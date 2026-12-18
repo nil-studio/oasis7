@@ -21,6 +21,9 @@ mod child;
 ))]
 #[path = "bounded_worker_replay.rs"]
 mod replay;
+#[cfg(feature = "wasmtime")]
+#[path = "bounded_worker_spawned.rs"]
+mod spawned;
 #[cfg(all(
     feature = "wasmtime",
     target_os = "linux",
@@ -35,6 +38,8 @@ pub use child::{worker_main_v1, worker_main_with_native_verifier_v1};
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub use replay::NativeReplayRequestErrorV1;
+#[cfg(feature = "wasmtime")]
+pub use spawned::{SpawnedMeteredWorkerStartV1, SpawnedMeteredWorkerV1};
 #[path = "bounded_worker_native_bound.rs"]
 mod native_bound;
 pub use native_bound::NativeEnvironmentVerifierV1;
