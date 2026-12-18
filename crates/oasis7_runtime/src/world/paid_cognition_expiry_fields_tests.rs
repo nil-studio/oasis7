@@ -76,16 +76,50 @@ fn paid_expiry_pair_updates_continuations_only_when_scheduler_is_unchanged() {
     run_paid_expiry_cases(&[(63, 2, 1, false)]);
 }
 
+fn shared_mixed_expiry_genesis() -> (
+    MemoryBudget,
+    crate::world::paged_actions::tests::Pages,
+    World,
+    RootSetV1,
+) {
+    static SHARED: std::sync::OnceLock<
+        std::sync::Mutex<(
+            MemoryBudget,
+            crate::world::paged_actions::tests::Pages,
+            World,
+            RootSetV1,
+        )>,
+    > = std::sync::OnceLock::new();
+    let guard = SHARED
+        .get_or_init(|| {
+            let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+            let shared_pages = pages(&memory);
+            let world = mixed_world(false);
+            let roots = genesis(&world.cognition, &shared_pages);
+            std::sync::Mutex::new((memory, shared_pages, world, roots))
+        })
+        .lock()
+        .expect("lock shared mixed expiry genesis");
+    (
+        guard.0.clone(),
+        guard.1.clone(),
+        guard.2.clone(),
+        guard.3.clone(),
+    )
+}
+
 fn run_paid_expiry_cases(cases: &[(u8, u64, usize, bool)]) {
-    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
-    let pages = pages(&memory);
     let need_mixed = cases.iter().any(|&(_, _, _, wake_changes)| wake_changes);
     let need_unchanged = cases.iter().any(|&(_, _, _, wake_changes)| !wake_changes);
-    let mixed = need_mixed.then(|| mixed_world(false));
+    let (memory, pages, mixed, mixed_roots) = if need_mixed {
+        let (memory, shared_pages, world, roots) = shared_mixed_expiry_genesis();
+        (memory, shared_pages, Some(world), Some(roots))
+    } else {
+        let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+        let local_pages = pages(&memory);
+        (memory, local_pages, None, None)
+    };
     let unchanged = need_unchanged.then(unchanged_scheduler);
-    let mixed_roots = mixed
-        .as_ref()
-        .map(|world| genesis(&world.cognition, &pages));
     let unchanged_roots = unchanged
         .as_ref()
         .map(|world| genesis(&world.cognition, &pages));

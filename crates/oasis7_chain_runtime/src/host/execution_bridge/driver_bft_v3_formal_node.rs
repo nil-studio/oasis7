@@ -364,7 +364,7 @@ impl FormalBftHeaderNodeDriverV3 {
                 .ledger
                 .record_at(self.cursor_height)
                 .ok_or("Node replay cursor lost its original canonical record")?;
-            let id = record.input().certificate.header.block_id()?;
+            let id = record.certificate().header.block_id()?;
             self.execution.verified_cut(self.cursor_height, &id)?;
             #[cfg(test)]
             hook_trace::Span::complete(stage, None);
@@ -415,8 +415,7 @@ impl FormalBftHeaderNodeDriverV3 {
             .records()
             .filter(|record| record.height() <= self.cursor_height)
         {
-            let entry = record.input();
-            live.replay_next(&entry.certificate, &entry.actions_cbor)?;
+            live.replay_next(record.certificate(), record.actions())?;
             #[cfg(test)]
             {
                 replayed += 1;
@@ -653,10 +652,10 @@ impl NodeExecutionHook for FormalBftHeaderNodeDriverV3 {
         let Some(record) = self.execution.ledger.record_at(height) else {
             return Ok(None);
         };
-        let input = record.input();
+        let certificate = record.certificate();
         let value = BftHeaderValueV3 {
-            header: input.certificate.header,
-            execution_commitment: input.certificate.execution_commitment,
+            header: certificate.header.clone(),
+            execution_commitment: certificate.execution_commitment.clone(),
         };
         if value.block_id()? != header_id {
             return Ok(None);
@@ -701,7 +700,7 @@ impl NodeExecutionHook for FormalBftHeaderNodeDriverV3 {
             .records()
             .filter(|record| record.height() > after)
             .take(max)
-            .map(|record| record.input().certificate)
+            .map(|record| record.certificate().clone())
             .collect())
     }
     fn commit_bft_v3_certificate(
@@ -754,7 +753,7 @@ impl NodeExecutionHook for FormalBftHeaderNodeDriverV3 {
             .ledger
             .records()
             .filter(|record| record.height() < height)
-            .map(|record| record.input().certificate)
+            .map(|record| record.certificate().clone())
             .collect::<Vec<_>>();
         entries.push(certificate.clone());
         let public_prefix = FormalBftCertifiedHeaderPrefixV3 {

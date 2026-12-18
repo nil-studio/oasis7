@@ -393,53 +393,37 @@ fn hosted_prompt_control_strong_auth_grant_rejects_request_mismatch() {
 }
 
 #[test]
-fn agent_chat_auth_verify_rejects_player_mismatch() {
+fn agent_chat_auth_verify_rejects_player_mismatch_and_invalid_signature_prefix() {
     let (public_key, private_key) = test_signer();
-    let request = AgentChatRequest {
-        agent_id: "agent-0".to_string(),
-        message: "hello".to_string(),
-        player_id: Some("player-a".to_string()),
-        public_key: Some(public_key.clone()),
-        auth: None,
-        intent_tick: Some(9),
-        intent_seq: Some(15),
-        world_id: None,
-        reorg_epoch: None,
-        authority_scope: None,
-        replaces_intent_id: None,
-        canonical_authority: None,
-    };
-    let mut proof =
-        sign_agent_chat_auth_proof(&request, 15, public_key.as_str(), private_key.as_str())
-            .expect("sign proof");
-    proof.player_id = "player-b".to_string();
-    let err = verify_agent_chat_auth_proof(&request, &proof).expect_err("player mismatch");
-    assert!(err.contains("player_id"));
-}
-
-#[test]
-fn agent_chat_auth_verify_rejects_invalid_signature_prefix() {
-    let (public_key, private_key) = test_signer();
-    let request = AgentChatRequest {
-        agent_id: "agent-0".to_string(),
-        message: "hello".to_string(),
-        player_id: Some("player-a".to_string()),
-        public_key: Some(public_key.clone()),
-        auth: None,
-        intent_tick: None,
-        intent_seq: Some(16),
-        world_id: None,
-        reorg_epoch: None,
-        authority_scope: None,
-        replaces_intent_id: None,
-        canonical_authority: None,
-    };
-    let mut proof =
-        sign_agent_chat_auth_proof(&request, 16, public_key.as_str(), private_key.as_str())
-            .expect("sign proof");
-    proof.signature = "badprefix:deadbeef".to_string();
-    let err = verify_agent_chat_auth_proof(&request, &proof).expect_err("invalid prefix");
-    assert!(err.contains("awviewauth:v1"));
+    for (seq, intent_tick, tamper_player, expected) in [
+        (15u64, Some(9), true, "player_id"),
+        (16u64, None, false, "awviewauth:v1"),
+    ] {
+        let request = AgentChatRequest {
+            agent_id: "agent-0".to_string(),
+            message: "hello".to_string(),
+            player_id: Some("player-a".to_string()),
+            public_key: Some(public_key.clone()),
+            auth: None,
+            intent_tick,
+            intent_seq: Some(seq),
+            world_id: None,
+            reorg_epoch: None,
+            authority_scope: None,
+            replaces_intent_id: None,
+            canonical_authority: None,
+        };
+        let mut proof =
+            sign_agent_chat_auth_proof(&request, seq, public_key.as_str(), private_key.as_str())
+                .expect("sign proof");
+        if tamper_player {
+            proof.player_id = "player-b".to_string();
+        } else {
+            proof.signature = "badprefix:deadbeef".to_string();
+        }
+        let err = verify_agent_chat_auth_proof(&request, &proof).expect_err("tampered proof");
+        assert!(err.contains(expected), "unexpected error: {err}");
+    }
 }
 
 #[test]

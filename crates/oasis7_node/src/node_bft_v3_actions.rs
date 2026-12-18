@@ -45,20 +45,34 @@ pub(super) fn validate_single_action(action: &NodeConsensusAction) -> Result<(),
     }
     Ok(())
 }
-fn prefix_count<'a>(
+pub(crate) fn prefix_layout<'a>(
     mut actions: impl Iterator<Item = &'a NodeConsensusAction> + Clone,
     engine_limit: usize,
-) -> Result<usize, NodeError> {
+) -> Result<(usize, usize), NodeError> {
+    let (count, size) = prefix_layout_by(actions.clone(), engine_limit, item_bytes, || {
+        error("wire-3 batch size overflow")
+    })?;
+    if count == 0
+        && let Some(first) = actions.next()
+    {
+        validate_single_action(first)?;
+    }
+    Ok((count, size))
+}
+
+// Share array header transitions and the first non-fitting item rule.
+// The paid owner supplies a cancellable size pass.
+pub(crate) fn prefix_layout_by<'a, E>(
+    actions: impl Iterator<Item = &'a NodeConsensusAction>,
+    engine_limit: usize,
+    mut measure: impl FnMut(&NodeConsensusAction) -> Result<usize, E>,
+    overflow: impl Fn() -> E,
+) -> Result<(usize, usize), E> {
     let mut count = 0usize;
     let mut bytes = 0usize;
-    for action in actions
-        .clone()
-        .take(engine_limit.min(BFT_PRIVATE_ACTIONS_MAX_COUNT_V3))
-    {
-        let size = item_bytes(action)?;
-        let total = bytes
-            .checked_add(size)
-            .ok_or_else(|| error("wire-3 batch size overflow"))?;
+    for action in actions.take(engine_limit.min(BFT_PRIVATE_ACTIONS_MAX_COUNT_V3)) {
+        let size = measure(action)?;
+        let total = bytes.checked_add(size).ok_or_else(&overflow)?;
         if total
             .checked_add(array_header(count + 1))
             .is_none_or(|n| n > MAX_BYTES)
@@ -68,12 +82,7 @@ fn prefix_count<'a>(
         bytes = total;
         count += 1;
     }
-    if count == 0
-        && let Some(first) = actions.next()
-    {
-        validate_single_action(first)?;
-    }
-    Ok(count)
+    Ok((count, bytes + array_header(count)))
 }
 #[cfg(test)]
 fn select_prefix(
@@ -81,7 +90,7 @@ fn select_prefix(
     engine_limit: usize,
 ) -> Result<Vec<NodeConsensusAction>, NodeError> {
     actions.sort_by_key(|a| a.action_id);
-    let count = prefix_count(actions.iter(), engine_limit)?;
+    let (count, _) = prefix_layout(actions.iter(), engine_limit)?;
     actions.truncate(count);
     Ok(actions)
 }
@@ -191,7 +200,7 @@ fn select_borrowed_paid_prefix<'a>(
     engine_limit: usize,
     memory: &MemoryBudget,
 ) -> Result<Option<NodeBftPaidProposalV3>, NodeError> {
-    let count = prefix_count(original.clone(), engine_limit)?;
+    let (count, _) = prefix_layout(original.clone(), engine_limit)?;
     clone_paid_prefix(original.take(count), memory)
 }
 

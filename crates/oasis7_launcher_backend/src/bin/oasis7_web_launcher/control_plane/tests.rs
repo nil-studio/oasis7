@@ -222,51 +222,38 @@ fn submit_chain_transfer_requires_strong_auth_for_hosted_public_join() {
 }
 
 #[test]
-fn start_chain_process_rejects_hosted_public_join_local_runtime() {
-    let mut state = ServiceState::new(
-        "launcher".to_string(),
-        "chain".to_string(),
-        LauncherConfig::default(),
-    );
-    let err = start_chain_process(
-        &mut state,
-        LauncherConfig {
-            deployment_mode: "hosted_public_join".to_string(),
-            chain_enabled: true,
-            ..LauncherConfig::default()
-        },
-    )
-    .expect_err("hosted public join should block local chain runtime");
-
-    assert!(err.contains("guest/player session lane"));
-    assert!(state.logs.iter().any(|line| {
-        line.contains("chain runtime start rejected") && line.contains("operator-managed")
-    }));
-}
-
-#[test]
-fn start_chain_process_rejects_invalid_deployment_mode_as_most_restrictive() {
-    let mut state = ServiceState::new(
-        "launcher".to_string(),
-        "chain".to_string(),
-        LauncherConfig::default(),
-    );
-    let err = start_chain_process(
-        &mut state,
-        LauncherConfig {
-            deployment_mode: "hosted-public-join-typo".to_string(),
-            chain_enabled: true,
-            ..LauncherConfig::default()
-        },
-    )
-    .expect_err("invalid deployment mode should still block local chain runtime");
-
-    assert!(err.contains("deployment_mode=hosted-public-join-typo is invalid"));
-    assert!(
-        state.logs.iter().any(|line| {
-            line.contains("chain runtime start rejected") && line.contains("invalid")
-        })
-    );
+fn start_chain_process_rejects_hosted_public_join_and_invalid_deployment_modes() {
+    for (mode, expected_err, expected_log) in [
+        (
+            "hosted_public_join",
+            "guest/player session lane",
+            "operator-managed",
+        ),
+        (
+            "hosted-public-join-typo",
+            "deployment_mode=hosted-public-join-typo is invalid",
+            "invalid",
+        ),
+    ] {
+        let mut state = ServiceState::new(
+            "launcher".to_string(),
+            "chain".to_string(),
+            LauncherConfig::default(),
+        );
+        let err = start_chain_process(
+            &mut state,
+            LauncherConfig {
+                deployment_mode: mode.to_string(),
+                chain_enabled: true,
+                ..LauncherConfig::default()
+            },
+        )
+        .expect_err("restricted or invalid deployment mode must block local chain runtime");
+        assert!(err.contains(expected_err), "{mode}: {err}");
+        assert!(state.logs.iter().any(|line| {
+            line.contains("chain runtime start rejected") && line.contains(expected_log)
+        }));
+    }
 }
 
 #[test]

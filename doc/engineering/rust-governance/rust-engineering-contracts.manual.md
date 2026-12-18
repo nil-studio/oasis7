@@ -48,7 +48,7 @@ cargo tree --offline --locked --package ROOT --target TARGET --edges normal,buil
 <a id="architecture-regressions"></a>
 ## RG-A01 / RG-A02：真实依赖正反例
 
-开发期入口为 `python3 scripts/cargo-dev-architecture.py`（Python 3.11+；按仓库方式先准备 Cargo target）。
+开发期入口为 `oasis7-ci check-graph --architecture-rules scripts/cargo-dev-architecture.json`（按仓库方式先准备 Cargo target）。
 规则来自 `scripts/cargo-dev-architecture.json`，根身份固定为 path package 的名称、版本和 `source=null`。
 工具先用固定工具链的离线、锁定 metadata 归一声明；metadata 的 all-features **只用于身份解析**，
 不作为生产图。随后逐根、逐配置执行显式 kind/target/features 的 `cargo tree`，按可信编译选择执行同配置 `cargo check`；
@@ -65,7 +65,7 @@ Windows/wasm 的条件解析、host build 与 target 分离由真实最小 Cargo
 本机 host 的构建结果不代表其他平台构建。平台支持与实际缺口仍按候选执行记录判断。
 
 `--graphs-only` 和 `--profile ID` 仅供排障：未构建或未选中的必需配置会输出 coverage_gap，不能作为门禁通过方式。
-`python3 scripts/tests/cargo-dev-architecture.test.py` 运行临时真实 workspace 正反例，结束后删除夹具。
+`python3 scripts/governance/ci_architecture/test_ci_architecture.py` 运行临时真实 workspace 正反例，结束后删除夹具。
 现有可信 scope 的 `scripts/cargo-dev*` 已覆盖这些工具/规则路径；具体匹配追加 `rust_baseline` 执行真实图，
 `cargo_tooling_contracts` 执行反例。Cargo/lock/toolchain 继续通过既有共享控制与 Rust baseline 触发，
 required/full 使用既有汇总，旧 Launcher 检查保留。
@@ -216,7 +216,7 @@ Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；依据[真实 DTO 增�
    - 若某期望 `Fresh` 的 crate 生成了两份 `target/debug/.fingerprint/<crate>-*/lib-<crate>.json`，直接对比两份 JSON 中 `deps` 条目的第四项哈希（`d[3]`），沿哈希不等的依赖逐层下钻，即可在秒级定位到触发分裂的叶子第三方 crate 或 `build_script_build`（如 `cc`/`syn`）。
 2. **变更前防回退四步校验。**
    - `bash scripts/check-standalone-tool-lockfiles.sh`：确保根 `Cargo.lock` 与全部独立 workspace 锁文件（含 `tools/action_seed_codegen/tests/fixtures/json_features/Cargo.lock`）处于 locked 一致状态；
-   - `python3 scripts/cargo-dev-architecture.py --graphs-only`：确保全部 native 与 `wasm32-unknown-unknown` 架构图零违规，native-only 下界未渗入 `wasm32` 闭包；
+   - `oasis7-ci check-graph --architecture-rules scripts/cargo-dev-architecture.json --graphs-only`：确保全部 native 与 `wasm32-unknown-unknown` 架构图零违规，native-only 下界未渗入 `wasm32` 闭包；
    - `python3 scripts/check-ci-scope-paths.py`：确保 `reviewed_member_build_scripts`（如 `crates/oasis7_proto/build.rs`）SHA256 锚点未被意外修改；
    - 顺序 `cargo check` 收敛复核：验证 `oasis7_world_state --lib` 之后依次检查 `oasis7_client_api --no-default-features --lib`、`oasis7_launcher_backend`、`oasis7_world_projection --lib` 时，共享 L0–L1 crate 保持 `Fresh`。
 3. **CI 周期回退监控口径。**

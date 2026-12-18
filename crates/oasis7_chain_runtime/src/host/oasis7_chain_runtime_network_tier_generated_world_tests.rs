@@ -76,76 +76,46 @@ fn parse_options_rejects_public_testnet_bundle_without_generated_world_sidecar()
 }
 
 #[test]
-fn parse_options_rejects_network_tier_manifest_when_generated_world_sidecar_drifts() {
+fn parse_options_rejects_network_tier_manifest_on_sidecar_or_provenance_tamper() {
     let runtime_sha256 = current_test_binary_sha256();
-    let (dir, manifest_path) = write_test_network_tier_manifest(runtime_sha256.as_str());
-    fs::write(
-        dir.join("generated-scenario-world").join("snapshot.json"),
-        "{\"model\":{\"locations\":[{\"id\":\"drifted\"}]}}\n",
-    )
-    .expect("drift sidecar snapshot");
-
-    let err = parse_options(
-        [
-            "--network-tier-manifest",
-            manifest_path.to_string_lossy().as_ref(),
-        ]
-        .into_iter(),
-    )
-    .expect_err("parse should fail on generated sidecar drift");
-    assert!(
-        err.contains("generated_world_sidecar drift detected"),
-        "unexpected generated sidecar drift error: {err}"
-    );
-
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn parse_options_rejects_network_tier_manifest_when_generated_world_sidecar_journal_missing() {
-    let runtime_sha256 = current_test_binary_sha256();
-    let (dir, manifest_path) = write_test_network_tier_manifest(runtime_sha256.as_str());
-    fs::remove_file(dir.join("generated-scenario-world").join("journal.json"))
-        .expect("remove sidecar journal");
-
-    let err = parse_options(
-        [
-            "--network-tier-manifest",
-            manifest_path.to_string_lossy().as_ref(),
-        ]
-        .into_iter(),
-    )
-    .expect_err("parse should fail on incomplete generated sidecar");
-    assert!(
-        err.contains("generated_world_sidecar missing journal.json"),
-        "unexpected generated sidecar missing journal error: {err}"
-    );
-
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn parse_options_rejects_network_tier_manifest_when_generation_provenance_drifts() {
-    let runtime_sha256 = current_test_binary_sha256();
-    let (dir, manifest_path) = write_test_network_tier_manifest(runtime_sha256.as_str());
-    fs::write(
-        dir.join("world-generation-provenance.json"),
-        r#"{"scenario_id":"different"}"#,
-    )
-    .expect("drift provenance");
-
-    let err = parse_options(
-        [
-            "--network-tier-manifest",
-            manifest_path.to_string_lossy().as_ref(),
-        ]
-        .into_iter(),
-    )
-    .expect_err("parse should fail on provenance drift");
-    assert!(
-        err.contains("world_generation_provenance drift detected"),
-        "unexpected provenance drift error: {err}"
-    );
-
-    let _ = fs::remove_dir_all(dir);
+    for (mode, expected) in [
+        ("sidecar_drift", "generated_world_sidecar drift detected"),
+        (
+            "missing_journal",
+            "generated_world_sidecar missing journal.json",
+        ),
+        (
+            "provenance_drift",
+            "world_generation_provenance drift detected",
+        ),
+    ] {
+        let (dir, manifest_path) = write_test_network_tier_manifest(runtime_sha256.as_str());
+        match mode {
+            "sidecar_drift" => fs::write(
+                dir.join("generated-scenario-world").join("snapshot.json"),
+                "{\"model\":{\"locations\":[{\"id\":\"drifted\"}]}}\n",
+            )
+            .expect("drift sidecar snapshot"),
+            "missing_journal" => {
+                fs::remove_file(dir.join("generated-scenario-world").join("journal.json"))
+                    .expect("remove sidecar journal")
+            }
+            "provenance_drift" => fs::write(
+                dir.join("world-generation-provenance.json"),
+                r#"{"scenario_id":"different"}"#,
+            )
+            .expect("drift provenance"),
+            _ => unreachable!(),
+        }
+        let err = parse_options(
+            [
+                "--network-tier-manifest",
+                manifest_path.to_string_lossy().as_ref(),
+            ]
+            .into_iter(),
+        )
+        .expect_err("parse should fail on tampered manifest artifacts");
+        assert!(err.contains(expected), "{mode}: unexpected error: {err}");
+        let _ = fs::remove_dir_all(dir);
+    }
 }

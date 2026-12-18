@@ -102,6 +102,78 @@ impl NativeBuiltinRecipeQuote {
         else {
             return Ok(Err("unsupported builtin recipe selection".into()));
         };
+        self.validate_plan_selection_with_work_v1(agent, factory, recipe, plan, work)
+    }
+
+    // dark: #9837
+    /// Validates a native recipe quote against either the 11 starter built-in
+    /// recipes or the progression mining extraction recipes.
+    pub fn validate_builtin_or_progression_selection(
+        &self,
+        agent: &str,
+        factory: &str,
+        recipe: &str,
+        batches: u32,
+    ) -> Result<(), String> {
+        self.validate_paced_builtin_or_progression_selection(
+            agent,
+            factory,
+            recipe,
+            batches,
+            BuiltinRecipePacingParams::default(),
+        )
+    }
+
+    // dark: #9837
+    pub fn validate_paced_builtin_or_progression_selection(
+        &self,
+        agent: &str,
+        factory: &str,
+        recipe: &str,
+        batches: u32,
+        pacing: BuiltinRecipePacingParams,
+    ) -> Result<(), String> {
+        match self.validate_paced_builtin_or_progression_selection_with_work_v1(
+            agent,
+            factory,
+            recipe,
+            batches,
+            pacing,
+            &mut |_, _, _| Ok::<_, std::convert::Infallible>(()),
+        ) {
+            Ok(value) => value,
+            Err(never) => match never {},
+        }
+    }
+
+    // dark: #9837
+    pub fn validate_paced_builtin_or_progression_selection_with_work_v1<E>(
+        &self,
+        agent: &str,
+        factory: &str,
+        recipe: &str,
+        batches: u32,
+        pacing: BuiltinRecipePacingParams,
+        work: &mut impl FnMut(u64, usize, usize) -> Result<(), E>,
+    ) -> Result<Result<(), String>, E> {
+        work(1, 0, std::mem::size_of::<String>() + 128)?;
+        let Some(plan) = super::builtin_or_progression_paced_recipe_plan_with_work_v1(
+            recipe, batches, pacing, work,
+        )?
+        else {
+            return Ok(Err("unsupported builtin recipe selection".into()));
+        };
+        self.validate_plan_selection_with_work_v1(agent, factory, recipe, plan, work)
+    }
+
+    fn validate_plan_selection_with_work_v1<E>(
+        &self,
+        agent: &str,
+        factory: &str,
+        recipe: &str,
+        plan: oasis7_wasm_abi::RecipeExecutionPlan,
+        work: &mut impl FnMut(u64, usize, usize) -> Result<(), E>,
+    ) -> Result<Result<(), String>, E> {
         let mut heap = agent
             .len()
             .saturating_add(factory.len())
@@ -347,6 +419,46 @@ mod paid_selection_tests {
         assert!(
             value
                 .validate_selection("a", "f", "recipe.smelter.iron_ingot", 6)
+                .is_err()
+        );
+    }
+    #[test]
+    fn progression_mining_quote_validates_when_enabled() {
+        let plan = progression_mining_recipe_plan(RECIPE_MINER_EXTRACT_IRON_ORE, 2).unwrap();
+        let mut value = quote();
+        value.action = Action::ScheduleRecipe {
+            requester_agent_id: "a".into(),
+            factory_id: "factory.miner.mk1".into(),
+            recipe_id: RECIPE_MINER_EXTRACT_IRON_ORE.into(),
+            plan: plan.clone(),
+            logistics_route_ids: vec![],
+            logistics_path_ids: vec![],
+        };
+        value.authorization.grant.object_id = "factory.miner.mk1".into();
+        value.authorization.cost_units = 6;
+        value.electricity_before = 12;
+        value.electricity_after = Some(6);
+        value.preview = Some(BuiltinRecipeStartPreview {
+            consume_ledger: MaterialLedgerId::site("site-miner"),
+            output_ledger: MaterialLedgerId::site("site-miner"),
+            consume: plan.consume,
+            produce: plan.produce,
+            byproducts: plan.byproducts,
+            power_required: 6,
+            duration_ticks: 1,
+        });
+        assert_eq!(
+            value.validate_builtin_or_progression_selection(
+                "a",
+                "factory.miner.mk1",
+                RECIPE_MINER_EXTRACT_IRON_ORE,
+                2
+            ),
+            Ok(())
+        );
+        assert!(
+            value
+                .validate_selection("a", "factory.miner.mk1", RECIPE_MINER_EXTRACT_IRON_ORE, 2)
                 .is_err()
         );
     }

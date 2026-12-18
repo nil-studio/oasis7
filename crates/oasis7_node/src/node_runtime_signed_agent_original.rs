@@ -1,4 +1,4 @@
-//! Dark #8337. Direct Scheduler, Cognition and Delegation originals only. No Runtime JSON conversion,
+//! Dark #8337. Direct agent and signed task originals. No Runtime JSON conversion,
 //! queue permit, service authorization or execution decision.
 use super::super::{DecodeError, MemoryReservation};
 use super::{
@@ -60,14 +60,35 @@ pub fn verify_signed_agent_fields_v1(
         WorldServicePayloadV1::Scheduler(s) => &s.request.captured_base_binding.world_id,
         WorldServicePayloadV1::Cognition(s) => &s.request.request.captured_base_binding.world_id,
         WorldServicePayloadV1::Delegation(s) => &s.request.world_id,
+        // The shared correlation derivation also checks the signed genesis
+        // digest, owner (where present), and domain-specific request fields.
+        WorldServicePayloadV1::GameParticipantRegister { owner, .. } => &owner.request.world_id,
+        // Single-owner originals only. The shared verifier selects the
+        // operation-specific signing domain. Ownership state is checked at execution.
+        WorldServicePayloadV1::GameStarterClaim(s) => &s.request.world_id,
+        WorldServicePayloadV1::SafeAlternative(s) => &s.request.world_id,
+        WorldServicePayloadV1::GameTaskCreate(s) => &s.request.world_id,
+        WorldServicePayloadV1::GameGoalPublish(s) => &s.request.world_id,
+        WorldServicePayloadV1::GameExecutorControl(s) => &s.request.fence.world_id,
+        WorldServicePayloadV1::GameNativeDelegation(s) => &s.request.fence.world_id,
         _ => return Err(Error::Unsupported),
     };
     charge(&source, 1, world_id.len()).map_err(Error::Work)?;
     if signed_world.as_str() != world_id {
         return Err(Error::Correlation);
     }
+    verify_correlation(request, world_id, local_genesis, &source)
+}
+
+fn verify_correlation(
+    request: &oasis7_client_api::world_service::SubmitIntentRequest<WorldServicePayloadV1>,
+    world_id: &str,
+    local_genesis: &str,
+    source: &Work<'_>,
+) -> Result<(), SignedAgentRefusal> {
+    use SignedAgentRefusal as Error;
     let size = add(world_id.len(), local_genesis.len()).map_err(Error::Work)?;
-    charge(&source, 2, size).map_err(Error::Work)?;
+    charge(source, 2, size).map_err(Error::Work)?;
     // Bridge the initial allocation until derivation has its own fee.
     let bridge = source.reserve(size).map_err(Error::Work)?;
     let world = WorldIdentity {
@@ -76,10 +97,43 @@ pub fn verify_signed_agent_fields_v1(
     };
     // This verifies the original signed request and Scheduler revision,
     // then validates the entire derived key and payload digest.
-    let derived = derive_correlation_with_work_v1(world, &request.signed_payload, &source)
+    let derived = derive_correlation_with_work_v1(world, &request.signed_payload, source)
         .map_err(Error::Authority)?;
     drop(bridge);
     let expected = derived.correlation();
+    // Correlation authenticates both signatures but intentionally hashes
+    // only the owner request. Bind the renewable grant to that exact business
+    // identity. Runtime still checks issuer, epoch history, branch and policy.
+    if let WorldServicePayloadV1::GameParticipantRegister { owner, admission } =
+        &request.signed_payload
+    {
+        let registration = &owner.request;
+        let grant = &admission.request;
+        for field in [
+            &registration.identity_namespace.service_id,
+            &registration.identity_namespace.environment_id,
+            &registration.account_id,
+            &registration.world_id,
+            &registration.genesis_digest,
+            &registration.owner_public_key,
+            &expected.payload_digest,
+        ] {
+            charge(source, 1, field.len()).map_err(Error::Work)?;
+        }
+        if grant.api_rev != 1
+            || !grant
+                .identity_namespace
+                .same_authority(&registration.identity_namespace)
+            || grant.account_id != registration.account_id
+            || grant.world_id != registration.world_id
+            || grant.genesis_digest != registration.genesis_digest
+            || grant.owner_public_key != registration.owner_public_key
+            || grant.business_digest != expected.payload_digest
+            || grant.valid_from_tick.0 > grant.valid_until_tick.0
+        {
+            return Err(Error::Correlation);
+        }
+    }
     let key = &expected.key;
     for field in [
         &key.world.world_id,
@@ -90,7 +144,7 @@ pub fn verify_signed_agent_fields_v1(
         &key.request_id_or_nonce,
         &expected.payload_digest,
     ] {
-        charge(&source, 1, field.len()).map_err(Error::Work)?;
+        charge(source, 1, field.len()).map_err(Error::Work)?;
     }
     if expected != &request.correlation {
         return Err(Error::Correlation);
@@ -98,6 +152,88 @@ pub fn verify_signed_agent_fields_v1(
     Ok(())
 }
 
+/// Borrow only from a successful canonical service result in this local world.
+/// Never construct from the submitted ACK or from an untrusted peer.
+pub(in super::super) struct FeedbackPublication<'a> {
+    pub(in super::super) cognition: &'a ReservedValue<Vec<u8>>,
+    pub(in super::super) feedback_id: &'a str,
+    pub(in super::super) receipt_id: Option<&'a str>,
+}
+
+impl NodeRuntime {
+    /// Match the retained-history publication key only. Runtime still owns outbox
+    /// sequence, envelope digest, receipt lineage and delegation authorization.
+    /// No standalone ACK may enter the ordinary pending path through this check.
+    pub(in super::super) fn check_paid_feedback_publication_v1(
+        &self,
+        publication: FeedbackPublication<'_>,
+        raw: &ReservedValue<Vec<u8>>,
+        genesis: &str,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<(), SignedAgentRefusal> {
+        use SignedAgentRefusal as Error;
+        let limit = self.config.max_consensus_action_payload_bytes;
+        let memory = &self.memory_budget;
+        let world = &self.config.world_id;
+        let prior =
+            decode_paid_native_catalog_v1(publication.cognition, memory, work, cancelled, limit)
+                .map_err(Error::Decode)?;
+        let ConsensusActionPayloadBody::WorldServiceIntent { request: previous } =
+            &prior.value().body
+        else {
+            return Err(Error::Unsupported);
+        };
+        let WorldServicePayloadV1::Cognition(c) = &previous.signed_payload else {
+            return Err(Error::Unsupported);
+        };
+        verify_signed_agent_fields_v1(previous, world, genesis, memory, work, cancelled)?;
+        let turn = &c.request.request;
+        let typed = decode_paid_native_catalog_v1(raw, memory, work, cancelled, limit)
+            .map_err(Error::Decode)?;
+        let ConsensusActionPayloadBody::WorldServiceIntent { request } = &typed.value().body else {
+            return Err(Error::Unsupported);
+        };
+        let WorldServicePayloadV1::FeedbackAck(signed) = &request.signed_payload else {
+            return Err(Error::Unsupported);
+        };
+        if request.contract_version != WORLD_SERVICE_CONTRACT_VERSION
+            || request.deadline_unix_ms.is_some()
+        {
+            return Err(Error::Unsupported);
+        }
+        let source = Work {
+            memory,
+            counters: RefCell::new(work),
+            cancelled: RefCell::new(cancelled),
+        };
+        verify_correlation(request, world, genesis, &source)?;
+        let ack = &signed.request;
+        for (actual, expected) in [
+            (ack.agent_id.as_str(), turn.agent_id.as_str()),
+            (&ack.agent_session_id, &turn.agent_session_id),
+            (&ack.agent_turn_id, &turn.agent_turn_id),
+            (&ack.decision_request_id, &turn.decision_request_id),
+            (&ack.request_digest, &turn.request_digest),
+            (&ack.feedback_id, publication.feedback_id),
+        ] {
+            charge(&source, 1, actual.len()).map_err(Error::Work)?;
+            if actual != expected {
+                return Err(Error::Correlation);
+            }
+        }
+        charge(
+            &source,
+            1,
+            ack.runtime_receipt_id.as_ref().map_or(0, String::len),
+        )
+        .map_err(Error::Work)?;
+        if ack.runtime_receipt_id.as_deref() != publication.receipt_id {
+            return Err(Error::Correlation);
+        }
+        Ok(())
+    }
+}
 impl NodeRuntime {
     /// The caller must supply the trusted local genesis digest independently
     /// of the wire request. Deadline checks belong to the service owner.
@@ -234,6 +370,57 @@ mod tests {
             assert!(candidate.is_none());
             assert_eq!(pool.used(), held);
         }
+        // The output owns its charge independently of the retained queue.
+        let mut checkpoints = 0;
+        let encoded = pending
+            .encode_proposal_window(19, &mut work, &mut || {
+                checkpoints += 1;
+                false
+            })
+            .unwrap();
+        assert!(encoded.uses_budget(&pool));
+        assert_eq!(encoded.reserved_bytes(), encoded.capacity());
+        assert_eq!(pool.used(), held + encoded.capacity());
+        let decoded =
+            oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3(&encoded).unwrap();
+        assert_eq!(decoded.len(), 19);
+        assert!(pending.originals().eq(decoded.iter()));
+        assert_eq!(
+            encoded.as_slice(),
+            serde_cbor::to_vec(&decoded).unwrap().as_slice()
+        );
+        let size = encoded.len();
+        drop(encoded);
+        let mut seen = 0;
+        assert!(matches!(
+            pending.encode_proposal_window(19, &mut work, &mut || {
+                seen += 1;
+                seen == checkpoints
+            }),
+            Err(WorkError::Cancelled)
+        ));
+        assert_eq!(seen, checkpoints);
+        assert_eq!(pool.used(), held);
+        // Enough room for the pointer array but one byte short for output.
+        let index = 19 * std::mem::size_of::<&crate::NodeConsensusAction>();
+        let pressure = pool
+            .reserve((32 << 20) - held - index - size + 1, MemoryClass::Ordinary)
+            .unwrap();
+        assert!(matches!(
+            pending.encode_proposal_window(19, &mut work, &mut || false),
+            Err(WorkError::ResourceLimited(_))
+        ));
+        drop(pressure);
+        assert_eq!(pool.used(), held);
+        let retry = pending
+            .encode_proposal_window(2, &mut work, &mut || false)
+            .unwrap();
+        assert_eq!(
+            retry.as_slice(),
+            serde_cbor::to_vec(&&decoded[..2]).unwrap().as_slice()
+        );
+        drop(retry);
+        assert_eq!(pool.used(), held);
         for id in 1..=19 {
             let entry = pending.pop().unwrap();
             assert_eq!(entry.action_id, id);
@@ -500,6 +687,132 @@ mod tests {
             correlation,
             signed_payload,
         }
+    }
+
+    #[test]
+    fn paid_feedback_requires_matching_publication_and_recovers_after_late_cancel() {
+        use oasis7_client_api::{
+            legacy_world_service::derive_correlation, world_service::sign_read_request,
+            world_service_wire::FeedbackAckIntentV1,
+        };
+        let pool = MemoryBudget::new(32 << 20, 0).unwrap();
+        let node = runtime(&pool, "world");
+        let baseline = pool.used();
+        {
+            let prior = original(&pool, cognition());
+            let make = |session: &str| {
+                let digest = format!("blake3:{}", "1".repeat(64));
+                let signed_payload = WorldServicePayloadV1::FeedbackAck(
+                    sign_read_request(
+                        "feedback_ack",
+                        FeedbackAckIntentV1 {
+                            agent_id: "agent-a".into(),
+                            agent_session_id: session.into(),
+                            agent_turn_id: "node-turn".into(),
+                            decision_request_id: "node-decision".into(),
+                            request_digest: digest.clone(),
+                            feedback_id: "feedback".into(),
+                            feedback_seq: 1,
+                            original_envelope_digest: digest.clone(),
+                            private_acceptance_digest: digest,
+                            runtime_receipt_id: Some("receipt".into()),
+                            delegation_generation: 1,
+                        },
+                        &"07".repeat(32),
+                    )
+                    .unwrap(),
+                );
+                let correlation = derive_correlation(
+                    WorldIdentity {
+                        world_id: "world".into(),
+                        genesis_digest: "genesis".into(),
+                    },
+                    &signed_payload,
+                )
+                .unwrap();
+                SubmitIntentRequest {
+                    contract_version: 1,
+                    deadline_unix_ms: None,
+                    correlation,
+                    signed_payload,
+                }
+            };
+            let raw = original(&pool, make("node-session"));
+            let retained = pool.used();
+            let check = |input: &ReservedValue<Vec<u8>>,
+                         feedback_id: &str,
+                         receipt_id: Option<&str>,
+                         cancel: &mut dyn FnMut() -> bool| {
+                node.check_paid_feedback_publication_v1(
+                    FeedbackPublication {
+                        cognition: &prior,
+                        feedback_id,
+                        receipt_id,
+                    },
+                    input,
+                    "genesis",
+                    &mut allowance(),
+                    cancel,
+                )
+            };
+            let receipt = Some("receipt");
+            assert!(matches!(
+                node.prepare_paid_signed_agent_original_v1(
+                    1,
+                    &raw,
+                    "genesis",
+                    &mut allowance(),
+                    &mut || false
+                ),
+                Err(SignedAgentRefusal::Unsupported)
+            ));
+            assert!(check(&raw, "other", receipt, &mut || false).is_err());
+            assert!(check(&raw, "feedback", None, &mut || false).is_err());
+            assert!(
+                check(
+                    &original(&pool, make("other")),
+                    "feedback",
+                    receipt,
+                    &mut || false
+                )
+                .is_err()
+            );
+            let mut foreign = make("node-session");
+            foreign.correlation.key.world.world_id = "other".into();
+            assert!(
+                check(&original(&pool, foreign), "feedback", receipt, &mut || {
+                    false
+                })
+                .is_err()
+            );
+            let mut bad = make("node-session");
+            let WorldServicePayloadV1::FeedbackAck(s) = &mut bad.signed_payload else {
+                panic!()
+            };
+            s.signature_hex = "00".repeat(64);
+            assert!(matches!(
+                check(&original(&pool, bad), "feedback", receipt, &mut || false),
+                Err(SignedAgentRefusal::Authority(_))
+            ));
+            let mut count = 0;
+            check(&raw, "feedback", receipt, &mut || {
+                count += 1;
+                false
+            })
+            .unwrap();
+            assert!(count > 1);
+            let mut seen = 0;
+            assert!(
+                check(&raw, "feedback", receipt, &mut || {
+                    seen += 1;
+                    seen == count
+                })
+                .is_err()
+            );
+            assert_eq!(pool.used(), retained);
+            check(&raw, "feedback", receipt, &mut || false).unwrap();
+        }
+        assert_eq!(pool.used(), baseline);
     }
 
     #[test]

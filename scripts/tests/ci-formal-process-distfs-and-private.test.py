@@ -349,7 +349,9 @@ class DistfsClippyHandoff(unittest.TestCase):
             scripts = repo / 'scripts'
             scripts.mkdir(parents=True)
             binary.mkdir()
-            (scripts / 'cargo-dev-architecture.py').write_text('print("architecture fixture")\n')
+            oasis7_stub = binary / 'oasis7-ci'
+            oasis7_stub.write_text('#!/usr/bin/env bash\nexit 0\n')
+            oasis7_stub.chmod(0o755)
             (scripts / 'check-rust-hygiene.py').write_text('print("rust hygiene fixture")\n')
             for name in ('tests/check-rustsec-ignore-baseline.test.sh', 'check-rustsec-ignore-baseline.sh',
                          'ensure-cargo-deny.sh', 'tests/check-rust-file-size.test.sh', 'check-rust-file-size.sh'):
@@ -422,7 +424,7 @@ fi
                     plan_args = [] if mode == 'manual' else ['--plan', str(selection)]
                     result = subprocess.run(['bash', str(HERE / 'ci-tests.sh'), 'required', '--group', group,
                         *plan_args, '--repo-root', str(repo)], text=True, capture_output=True,
-                        env=dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'], SOURCE_SHA=sha,
+                        env=dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'], OASIS7_CI_BIN=str(oasis7_stub), SOURCE_SHA=sha,
                                  CI_VERBOSE='', CARGO_LOG=str(log), FAIL_CLIPPY_PACKAGE=failed,
                                  OASIS7_CI_RUN_PROVIDER_LIVE_GATE='false', OASIS7_CI_RUN_HOSTED_ACCOUNT_SMOKE='false'))
                     commands = [json.loads(line) for line in log.read_text().splitlines()]
@@ -440,7 +442,7 @@ fi
                 log.unlink(missing_ok=True)
                 result = subprocess.run(['bash', str(HERE / 'ci-tests.sh'), 'required', '--group', 'distfs',
                     '--plan', str(selection), '--repo-root', str(repo)], text=True, capture_output=True,
-                    env=dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'], SOURCE_SHA=sha,
+                    env=dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'], OASIS7_CI_BIN=str(oasis7_stub), SOURCE_SHA=sha,
                              CI_VERBOSE='', CARGO_LOG=str(log), FAIL_CLIPPY_PACKAGE=''))
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('execution plan identity mismatch', result.stderr)
@@ -512,7 +514,9 @@ class DistfsNamedIntegrationDriver(unittest.TestCase):
             scripts = repo / 'scripts'
             scripts.mkdir(parents=True)
             binary.mkdir()
-            (scripts / 'cargo-dev-architecture.py').write_text('print("architecture fixture")\n')
+            oasis7_stub = binary / 'oasis7-ci'
+            oasis7_stub.write_text('#!/usr/bin/env bash\nexit 0\n')
+            oasis7_stub.chmod(0o755)
             (scripts / 'check-rust-hygiene.py').write_text('print("rust hygiene fixture")\n')
             for name in ('tests/check-rustsec-ignore-baseline.test.sh', 'check-rustsec-ignore-baseline.sh',
                          'ensure-cargo-deny.sh', 'tests/check-rust-file-size.test.sh', 'check-rust-file-size.sh'):
@@ -638,7 +642,7 @@ run_oasis7_distfs_tests
 ''', 'fixture', str(HERE), str(repo), sys.executable]
                             result = subprocess.run(
                                 command, text=True, capture_output=True,
-                                env=dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'],
+                                env=dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'], OASIS7_CI_BIN=str(oasis7_stub),
                                          SOURCE_SHA=sha, CI_VERBOSE='', CARGO_LOG=str(log),
                                          FAIL_NAMED_COMMAND=failed,
                                          OASIS7_CI_DISTFS_PLAN_FILE=str(env_selection) if environment_plan is not None else '',
@@ -691,7 +695,7 @@ run_oasis7_distfs_tests
                             ['bash', str(HERE / 'ci-tests.sh'), 'required', '--group', 'distfs',
                              *([] if via_env else ['--plan', str(selection)]), '--repo-root', str(repo)],
                             text=True, capture_output=True,
-                            env=dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'],
+                            env=dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'], OASIS7_CI_BIN=str(oasis7_stub),
                                      SOURCE_SHA=sha, CI_VERBOSE='', CARGO_LOG=str(log), FAIL_NAMED_COMMAND='',
                                      OASIS7_CI_DISTFS_PLAN_FILE=str(selection) if via_env else '',
                                      OASIS7_CI_RUN_PROVIDER_LIVE_GATE='false',

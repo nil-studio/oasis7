@@ -1,6 +1,9 @@
 use super::*;
 use crate::control_page_cbor::tests::{Pages, parent};
-use oasis7_formal_protocol::incremental_execution::{RootSetV1, TransactionLimits};
+use oasis7_formal_protocol::{
+    incremental_execution::{ExecutionError, RootSetV1, TransactionLimits},
+    incremental_value::ValueTreeError,
+};
 use std::collections::{BTreeMap, VecDeque};
 fn work() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
@@ -127,7 +130,10 @@ fn wrong_binding(wrong_era: bool, pending_exists: bool) {
     assert!(ctx.is_poisoned());
     assert_eq!(tx.parent_fence().parent_roots, before.digest().unwrap());
     let guard = tx.guard();
-    assert!(tx.seal(&guard, &live, 1).is_err());
+    assert!(matches!(
+        tx.seal(&guard, &live, 1),
+        Err(ExecutionError::Aborted)
+    ));
 }
 #[test]
 fn wrong_inflight_id_without_pending_is_structural() {
@@ -155,16 +161,24 @@ fn identity_string_equality_requires_work_before_comparing_long_inputs() {
     let id = "long-common-prefix".repeat(4096);
     let original = intent(&id, Some(7), 1);
     let result = matches_identity(&original, Some(7), &id, &mut ctx);
-    assert!(result.is_err(), "equal long IDs must not compare for free");
+    assert!(
+        matches!(
+            result,
+            Err(ControlPageError::Value(ValueTreeError::ResourceLimited(
+                "control consumer bytes"
+            )))
+        ),
+        "equal long IDs must not compare for free: {result:?}"
+    );
     assert!(ctx.is_poisoned());
 }
 
 #[test]
 fn all_matching_pending_and_inflight_originals_are_checked() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = Pages::new(&memory);
+    let query = intent("query", Some(7), 1);
     for mode in 0..3 {
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
-        let p = Pages::new(&memory);
-        let query = intent("query", Some(7), 1);
         let pending = if mode == 1 {
             VecDeque::new()
         } else {
@@ -175,7 +189,8 @@ fn all_matching_pending_and_inflight_originals_are_checked() {
         } else {
             BTreeMap::from([(query.identity_key(), query.clone())])
         };
-        let base = parent(roots(&p, &pending, &inflight));
+        let base_roots = roots(&p, &pending, &inflight);
+        let base = parent(base_roots.clone());
         let live = base.fence().unwrap();
         let mut tx = ExecutionTransaction::begin(base, [9; 32], &p, &memory, limits()).unwrap();
         let mut io = quota();
@@ -195,15 +210,18 @@ fn all_matching_pending_and_inflight_originals_are_checked() {
         assert_eq!(&*original, &query);
         assert!(!ctx.is_poisoned());
         let guard = tx.guard();
-        assert!(tx.seal(&guard, &live, 1).is_ok());
+        let sealed = tx.seal(&guard, &live, 1).unwrap();
+        assert!(sealed.record.writes.is_empty());
+        assert_eq!(sealed.record.after.state, base_roots.state);
+        assert_eq!(sealed.record.after.simulation_tick, 1);
     }
 }
 #[test]
 fn differing_bodies_with_one_identity_fail_for_pending_and_inflight() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = Pages::new(&memory);
+    let query = intent("query", Some(7), 1);
     for with_inflight in [false, true] {
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
-        let p = Pages::new(&memory);
-        let query = intent("query", Some(7), 1);
         let pending = VecDeque::from([
             query.clone(),
             intent("neighbor", Some(7), 2),
@@ -237,6 +255,9 @@ fn differing_bodies_with_one_identity_fail_for_pending_and_inflight() {
         ));
         assert!(ctx.is_poisoned());
         let guard = tx.guard();
-        assert!(tx.seal(&guard, &live, 1).is_err());
+        assert!(matches!(
+            tx.seal(&guard, &live, 1),
+            Err(ExecutionError::Aborted)
+        ));
     }
 }

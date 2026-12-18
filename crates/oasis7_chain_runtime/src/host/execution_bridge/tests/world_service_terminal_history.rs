@@ -1,7 +1,7 @@
 //! Signed active task history through the retained Node -> Host -> Runtime boundary.
 use super::super::super::{
-    driver_replicated_input::borrowed_catalog::retain,
-    world_service_execution::{apply_intents, finalize_intents},
+    driver_replicated_input::borrowed_catalog::{CheckedAgents, retain},
+    world_service_execution::{apply_checked_batch, finalize_intents},
 };
 use super::*;
 use oasis7_agent_api::game::*;
@@ -46,6 +46,10 @@ fn attach(world: &mut World, anchor: &VerifiedFormalReadAnchorV1, bytes: &[u8]) 
 
 fn context(height: u64, bytes: Vec<u8>) -> NodeExecutionCommitContext {
     let actions = vec![NodeConsensusAction::from_payload(height, "node-a", bytes).unwrap()];
+    batch_context(height, actions)
+}
+
+fn batch_context(height: u64, actions: Vec<NodeConsensusAction>) -> NodeExecutionCommitContext {
     NodeExecutionCommitContext {
         world_id: "w1".into(),
         node_id: "node-a".into(),
@@ -60,15 +64,251 @@ fn context(height: u64, bytes: Vec<u8>) -> NodeExecutionCommitContext {
     }
 }
 
-fn admit(
-    world: &mut World,
+type TaskIntent = SubmitIntentRequest<WorldServicePayloadV1>;
+
+fn allowance() -> oasis7_wasm_abi::CanonicalCborWorkV1 {
+    oasis7_wasm_abi::CanonicalCborWorkV1 {
+        visits_remaining: 10_000_000,
+        bytes_remaining: 1 << 28,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    }
+}
+
+// Test bridge only. The Node hook assigns a local pending ID. Build the
+// committed fixture with its own ID and the exact dequeued payload bytes.
+fn with_checked_original(
     id: &WorldIdentity,
     height: u64,
-    req: SubmitIntentRequest<WorldServicePayloadV1>,
+    req: TaskIntent,
+    consume: impl FnOnce(&CheckedAgents<'_>, TaskIntent, &oasis7_proto::memory_budget::MemoryBudget),
 ) {
-    let commit = context(height, correlation::encode_consensus_intent(&req).unwrap());
-    let staged = apply_intents(world, &commit, Some(id), [(height, req)]).unwrap();
-    finalize_intents(world, staged).unwrap();
+    use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
+    use oasis7_world_service::consensus_action_payload::encode_paid_direct_intent_v1;
+    let max = 16 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
+    let node = NodeRuntime::new_with_memory_budget(
+        NodeConfig::new("node-a", id.world_id.as_str(), NodeRole::Observer).unwrap(),
+        pool.clone(),
+    );
+    let mut work = allowance();
+    let baseline = pool.used();
+    let raw = encode_paid_direct_intent_v1(&req, &pool, &mut work, &mut || false, max).unwrap();
+    let held = pool.used();
+    assert!(
+        node.pending_signed_agent_for_test(&"cd".repeat(32), &raw, &mut work, &mut || false)
+            .is_err()
+    );
+    assert_eq!(pool.used(), held);
+    let entry = node
+        .pending_signed_agent_for_test(&id.genesis_digest, &raw, &mut work, &mut || false)
+        .unwrap();
+    assert_eq!(entry.payload_cbor.as_slice(), raw.as_slice());
+    drop(raw);
+    entry.validate().unwrap();
+    // Distinct consensus IDs exercise within-block idempotency.
+    let commit = batch_context(
+        height,
+        [height, height + 100]
+            .into_iter()
+            .map(|action_id| {
+                NodeConsensusAction::from_payload(action_id, "node-a", entry.payload_cbor.clone())
+                    .unwrap()
+            })
+            .collect(),
+    );
+    drop(entry);
+    assert_eq!(pool.used(), baseline);
+    let batch = retain(&commit, &pool, &mut work, &mut || false, max).unwrap();
+    let checked = batch
+        .check_agents(id, &pool, &mut work, &mut || false)
+        .unwrap();
+    assert_eq!(checked.intents().len(), 2);
+    let (action, verified) = checked.intents().next().unwrap();
+    assert_eq!(action.action_id, height);
+    assert_eq!(verified, &req);
+    let retained = pool.used();
+    consume(&checked, req, &pool);
+    assert_eq!(pool.used(), retained);
+    drop(checked);
+    assert_eq!(pool.used(), baseline);
+}
+
+fn admit(world: &mut World, id: &WorldIdentity, height: u64, req: TaskIntent) {
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+    with_checked_original(id, height, req, |checked, original, memory| {
+        let held = memory.used();
+        let pair = || vec![original.clone(), original.clone()];
+        let mut different = pair();
+        different[1].deadline_unix_ms = Some(1);
+        assert!(
+            matches!(apply_checked_batch(world,id,checked,different,memory),Err(reason) if reason=="service result original mismatch")
+        );
+        let other = MemoryBudget::new(16 << 20, 0).unwrap();
+        assert!(
+            matches!(apply_checked_batch(world,id,checked,pair(),&other),Err(reason) if reason=="foreign service staging pool")
+        );
+        let slots = 2
+            * (std::mem::size_of::<oasis7_world_service::CanonicalIntentResultV1>()
+                + std::mem::size_of::<Option<u64>>());
+        let pressure = memory
+            .reserve((16 << 20) - held - slots + 1, MemoryClass::Ordinary)
+            .unwrap();
+        assert!(
+            matches!(apply_checked_batch(world,id,checked,pair(),memory),Err(reason) if reason=="service staging budget")
+        );
+        drop(pressure);
+        assert_eq!(memory.used(), held);
+        // Post-allocation failure must release both vectors before retry.
+        let mut wrong = id.clone();
+        wrong.world_id.push_str("-foreign");
+        assert!(
+            matches!(apply_checked_batch(world,&wrong,checked,pair(),memory),Err(reason) if reason=="canonical service correlation/world mismatch")
+        );
+        assert_eq!(memory.used(), held);
+        let staged = apply_checked_batch(world, id, checked, pair(), memory).unwrap();
+        assert_eq!(staged.len(), 1);
+        assert_eq!(memory.used(), held + slots);
+        // Only the destination graph crosses finalization. Refusal and late
+        // cancellation must leave the source and its checked catalog intact.
+        let before = memory.used();
+        let maximum = 16 << 20;
+        assert!(matches!(
+            staged.paid_terminal_copy(&other, &mut allowance(), &mut || false, maximum),
+            Err("foreign terminal result pool")
+        ));
+        let pressure = memory
+            .reserve(maximum - before - slots / 2, MemoryClass::Ordinary)
+            .unwrap();
+        assert!(matches!(
+            staged.paid_terminal_copy(memory, &mut allowance(), &mut || false, maximum),
+            Err("terminal result conversion")
+        ));
+        drop(pressure);
+        assert_eq!(memory.used(), before);
+        let mut polls = 0;
+        let mut work = allowance();
+        let probe = staged
+            .paid_terminal_copy(
+                memory,
+                &mut work,
+                &mut || {
+                    polls += 1;
+                    false
+                },
+                maximum,
+            )
+            .unwrap();
+        assert!(probe.reserved_bytes() > slots / 2);
+        assert_eq!(memory.used(), before + probe.reserved_bytes());
+        assert!(
+            matches!(probe.publish(world.clone(),&other,&mut allowance(),&mut || false,maximum),Err(e) if e=="foreign projection pool")
+        );
+        assert_eq!(other.used(), 0);
+        assert_eq!(memory.used(), before);
+        let mut seen = 0;
+        assert!(matches!(
+            staged.paid_terminal_copy(
+                memory,
+                &mut allowance(),
+                &mut || {
+                    seen += 1;
+                    seen == polls
+                },
+                maximum
+            ),
+            Err("cancelled terminal result batch")
+        ));
+        assert_eq!(seen, polls);
+        assert_eq!(memory.used(), before);
+        let (resident, overlap) = super::super::super::world_service_resident::resident_copies(
+            world,
+            1,
+            &mut allowance(),
+            &mut || false,
+        )
+        .unwrap();
+        if !world
+            .capability_revocation_state()
+            .world_service_results
+            .is_empty()
+        {
+            assert!(resident > 0 && overlap >= resident);
+            let retry = staged
+                .paid_terminal_copy(memory, &mut allowance(), &mut || false, maximum)
+                .unwrap();
+            let mut short = allowance();
+            short.bytes_remaining = 0;
+            let denied = retry.publish(world.clone(), memory, &mut short, &mut || false, maximum);
+            assert!(matches!(denied,Err(e) if e=="resident projection bytes"));
+            assert_eq!(memory.used(), before);
+        }
+        let mut remaining = allowance();
+        let paid = staged
+            .paid_terminal_copy(memory, &mut remaining, &mut || false, maximum)
+            .unwrap();
+        let publication = paid
+            .publish(
+                world.clone(),
+                memory,
+                &mut remaining,
+                &mut || false,
+                maximum,
+            )
+            .unwrap();
+        finalize_intents(world, staged).unwrap();
+        assert!(publication.matches(world));
+        assert!(publication.reserved_bytes() > resident);
+        assert_eq!(memory.used(), held + publication.reserved_bytes());
+        drop(publication);
+        assert_eq!(memory.used(), held);
+    });
+}
+
+fn check_native_revoke(id: &WorldIdentity, owner: &str, fence: &GameTaskFenceV1) {
+    let revoke = GameNativeDelegationControlV1 {
+        api_rev: 1,
+        client_operation_id: "revoke".into(),
+        fence: fence.clone(),
+        operation: GameNativeDelegationOperationV1::Revoke {
+            grant_id: "grant".into(),
+            expected_revision: DecimalU64(1),
+        },
+    };
+    let signed = sign_read_request(GAME_NATIVE_DELEGATION_DOMAIN, revoke, owner).unwrap();
+    let mut original = request(id, WorldServicePayloadV1::GameNativeDelegation(signed));
+    // No grant is installed. Only qualify the original, never execute it.
+    with_checked_original(id, 7, original.clone(), |_, _, _| {});
+    let WorldServicePayloadV1::GameNativeDelegation(signed) = &mut original.signed_payload else {
+        unreachable!()
+    };
+    signed.signature_hex = "00".repeat(64);
+    let max = 16 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
+    let mut work = allowance();
+    let raw = oasis7_world_service::consensus_action_payload::encode_paid_direct_intent_v1(
+        &original,
+        &pool,
+        &mut work,
+        &mut || false,
+        max,
+    )
+    .unwrap();
+    let commit = context(7, raw.as_slice().to_vec());
+    drop(raw);
+    let batch = retain(&commit, &pool, &mut work, &mut || false, max).unwrap();
+    assert!(matches!(
+        batch.check_agents(id, &pool, &mut work, &mut || false),
+        Err(
+            super::super::super::driver_replicated_input::borrowed_catalog::Error::Agent(
+                oasis7_node::SignedAgentRefusal::Authority(
+                    oasis7_client_api::world_service::ServiceAuthorityWorkErrorV1::Protocol(_)
+                )
+            )
+        )
+    ));
+    assert_eq!(pool.used(), 0);
 }
 
 #[test]
@@ -172,6 +412,7 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
     );
     let fence = GameTaskFenceV1::from_control(&current(&world));
     assert_eq!(fence.task_status, GameTaskStatusV1::Active);
+    check_native_revoke(&id, &owner, &fence);
     let active_bytes = codec::snapshot_cbor(&world.snapshot()).unwrap();
     let active = advance_snapshot(&initial_anchor, &active_bytes, None);
     attach(&mut world, &active, &active_bytes);
@@ -202,13 +443,7 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
     };
     let max = 16 << 20;
     let pool = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
-    let mut work = oasis7_wasm_abi::CanonicalCborWorkV1 {
-        visits_remaining: 10_000_000,
-        bytes_remaining: 1 << 28,
-        max_depth: 64,
-        max_map_keys: 4096,
-        max_key_bytes: 4096,
-    };
+    let mut work = allowance();
     let raw = encode_paid_direct_cleanup_v2(&close, &pool, &mut work, &mut || false, max).unwrap();
     let commit = context(7, raw.as_slice().to_vec());
     drop(raw);
@@ -303,4 +538,379 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
     );
     assert_eq!(restored.snapshot(), before);
     assert_eq!(pool.used(), 0);
+}
+
+#[test]
+fn owner_starter_and_alternatives_cross_signed_proposal_and_retained_host() {
+    use oasis7_agent_api::world_action::GeoPos;
+    use oasis7_client_api::safe_alternative::{
+        FineGrainedMoveRequestV1, SafeAlternativeCommandV1, SafeAlternativeOperationV1 as Op,
+    };
+    use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
+    use oasis7_world_service::consensus_action_payload::encode_paid_direct_intent_v1;
+    let id = WorldIdentity {
+        world_id: "w1".into(),
+        genesis_digest: "ab".repeat(32),
+    };
+    let key = hex::encode([7u8; 32]);
+    let claim = GameStarterClaimV1 {
+        api_rev: 1,
+        client_operation_id: "claim".into(),
+        world_id: id.world_id.clone(),
+        genesis_digest: id.genesis_digest.clone(),
+        branch_id: "main".into(),
+        reorg_epoch: DecimalU64(0),
+        agent_id: "agent-a".into(),
+        owner_binding: "owner-a".into(),
+        owner_generation: DecimalU64(1),
+    };
+    let signed = sign_read_request(GAME_STARTER_CLAIM_DOMAIN, claim, &key).unwrap();
+    let mut requests = vec![request(
+        &id,
+        WorldServicePayloadV1::GameStarterClaim(signed),
+    )];
+    let operations = [
+        Op::Propose {
+            request_id: "route".into(),
+            original: FineGrainedMoveRequestV1 {
+                goal: "visit both".into(),
+                waypoints: vec![GeoPos::new(1, 0, 0), GeoPos::new(2, 0, 0)],
+                arrival_tick: None,
+            },
+            valid_until_tick: 100,
+            predecessor_request_id: None,
+        },
+        Op::Reevaluate {
+            request_id: "route".into(),
+            valid_until_tick: 99,
+        },
+        Op::Confirm {
+            request_id: "route".into(),
+            generation: 1,
+            candidate_id: "candidate".into(),
+            candidate_digest: "ab".repeat(32),
+            confirmation_id: "confirm".into(),
+            valid_until_tick: 90,
+        },
+        Op::Execute {
+            request_id: "route".into(),
+            authorization_id: "auth".into(),
+            execution_id: "exec".into(),
+        },
+        Op::Cancel {
+            request_id: "route".into(),
+        },
+        Op::Read {
+            request_id: "route".into(),
+        },
+    ];
+    for (i, operation) in operations.into_iter().enumerate() {
+        let command = SafeAlternativeCommandV1 {
+            api_rev: 1,
+            client_operation_id: format!("op-{i}"),
+            world_id: id.world_id.clone(),
+            genesis_digest: id.genesis_digest.clone(),
+            branch_id: "main".into(),
+            reorg_epoch: 0,
+            agent_id: "agent-a".into(),
+            owner_binding: "owner-a".into(),
+            owner_generation: 1,
+            operation,
+        };
+        let signed = sign_read_request(command.signing_domain(), command, &key).unwrap();
+        requests.push(request(&id, WorldServicePayloadV1::SafeAlternative(signed)));
+    }
+    let max = 16 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
+    let node = NodeRuntime::new_with_memory_budget(
+        NodeConfig::new("node-a", "w1", NodeRole::Observer).unwrap(),
+        pool.clone(),
+    );
+    let baseline = pool.used();
+    let mut work = allowance();
+    let raw: Vec<_> = requests
+        .iter()
+        .map(|req| encode_paid_direct_intent_v1(req, &pool, &mut work, &mut || false, max).unwrap())
+        .collect();
+    let held = pool.used();
+    for original in [&raw[0], &raw[1]] {
+        assert!(
+            node.pending_signed_agent_for_test(&"cd".repeat(32), original, &mut work, &mut || {
+                false
+            })
+            .is_err()
+        );
+        assert_eq!(pool.used(), held);
+    }
+    // Every preflight checkpoint precedes the queue backing reservation.
+    for first in [0, u64::MAX - (raw.len() as u64 - 1)] {
+        assert!(
+            node.signed_proposal_for_test(
+                &id.genesis_digest,
+                first,
+                &raw,
+                &mut allowance(),
+                &mut || panic!("invalid ID range reached admission")
+            )
+            .is_err()
+        );
+    }
+    let mut probes = 0;
+    assert!(
+        node.signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut allowance(), &mut || {
+            assert_eq!(pool.used(), held);
+            probes += 1;
+            probes == raw.len()
+        })
+        .is_err()
+    );
+    assert_eq!(probes, raw.len());
+    {
+        let other = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
+        let foreign = encode_paid_direct_intent_v1(
+            &requests[1],
+            &other,
+            &mut allowance(),
+            &mut || false,
+            max,
+        )
+        .unwrap();
+        let mixed = [
+            encode_paid_direct_intent_v1(&requests[0], &pool, &mut allowance(), &mut || false, max)
+                .unwrap(),
+            foreign,
+        ];
+        let before = pool.used();
+        let mut visits = 0;
+        assert_eq!(
+            node.signed_proposal_for_test(
+                &id.genesis_digest,
+                10,
+                &mixed,
+                &mut allowance(),
+                &mut || {
+                    visits += 1;
+                    assert_eq!(pool.used(), before);
+                    false
+                }
+            )
+            .err(),
+            Some("pending")
+        );
+        assert_eq!(visits, 2);
+        drop(mixed);
+        assert_eq!(other.used(), 0);
+    }
+    {
+        let mut config = NodeConfig::new("node-a", "w1", NodeRole::Observer).unwrap();
+        config.max_pending_consensus_action_queue_bytes =
+            raw.iter().map(|v| v.len()).sum::<usize>() - 1;
+        let limited = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let before = pool.used();
+        let mut visits = 0;
+        assert_eq!(
+            limited
+                .signed_proposal_for_test(
+                    &id.genesis_digest,
+                    10,
+                    &raw,
+                    &mut allowance(),
+                    &mut || {
+                        visits += 1;
+                        assert_eq!(pool.used(), before);
+                        false
+                    }
+                )
+                .err(),
+            Some("pending")
+        );
+        assert_eq!(visits, raw.len());
+    }
+    // Interrupt decoding after queue allocation.
+    let mut one = 0;
+    assert!(
+        node.signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut allowance(), &mut || {
+            one += 1;
+            one == raw.len() + 2
+        })
+        .is_err()
+    );
+    assert_eq!(pool.used(), held);
+    let wire = node
+        .signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut work, &mut || false)
+        .unwrap();
+    let actions =
+        oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3(&wire).unwrap();
+    assert_eq!(actions.len(), requests.len());
+    for (index, (action, bytes)) in actions.iter().zip(&raw).enumerate() {
+        assert_eq!(action.action_id, 10 + index as u64);
+        assert_eq!(action.payload_cbor.as_slice(), bytes.as_slice());
+    }
+    drop(wire);
+    drop(raw);
+    assert_eq!(pool.used(), baseline);
+    let mut commit = batch_context(10, actions);
+    let checked = retain(&commit, &pool, &mut work, &mut || false, max)
+        .unwrap()
+        .check_agents(&id, &pool, &mut work, &mut || false)
+        .unwrap();
+    assert!(checked.intents().map(|(_, req)| req).eq(requests.iter()));
+    drop(checked);
+    assert_eq!(pool.used(), baseline);
+
+    // A valid signature for another operation must not validate a Read.
+    let mut wrong = requests.pop().unwrap();
+    let WorldServicePayloadV1::SafeAlternative(proof) = &mut wrong.signed_payload else {
+        unreachable!()
+    };
+    *proof = sign_read_request("safe_alternative.cancel.v1", proof.request.clone(), &key).unwrap();
+    let bad = encode_paid_direct_intent_v1(&wrong, &pool, &mut work, &mut || false, max).unwrap();
+    assert!(matches!(
+        node.pending_signed_agent_for_test(&id.genesis_digest, &bad, &mut work, &mut || false),
+        Err("signed agent")
+    ));
+    let last = commit.committed_actions.last_mut().unwrap();
+    *last = NodeConsensusAction::from_payload(last.action_id, "node-a", bad.as_slice().to_vec())
+        .unwrap();
+    drop(bad);
+    commit.action_root = compute_consensus_action_root(&commit.committed_actions).unwrap();
+    let batch = retain(&commit, &pool, &mut work, &mut || false, max).unwrap();
+    assert!(matches!(
+        batch.check_agents(&id, &pool, &mut work, &mut || false),
+        Err(
+            super::super::super::driver_replicated_input::borrowed_catalog::Error::Agent(
+                oasis7_node::SignedAgentRefusal::Authority(
+                    oasis7_client_api::world_service::ServiceAuthorityWorkErrorV1::Protocol(_)
+                )
+            )
+        )
+    ));
+    assert_eq!(pool.used(), baseline);
+}
+
+#[test]
+fn participant_grants_bind_both_signed_originals_and_allow_renewal() {
+    use super::super::super::driver_replicated_input::borrowed_catalog::Error;
+    use oasis7_node::{NodeConfig, NodeRole, NodeRuntime, SignedAgentRefusal};
+    use oasis7_world_service::consensus_action_payload::encode_paid_direct_intent_v1;
+    let id = WorldIdentity {
+        world_id: "w1".into(),
+        genesis_digest: "ab".repeat(32),
+    };
+    let key = hex::encode([72; 32]);
+    let issuer = hex::encode([71; 32]);
+    let registration = GameParticipantRegisterV1 {
+        api_rev: 1,
+        client_operation_id: "register".into(),
+        identity_namespace: GameIdentityNamespaceV1 {
+            service_id: "identity".into(),
+            environment_id: "private".into(),
+            instance_epoch: DecimalU64(1),
+        },
+        account_id: "account".into(),
+        world_id: id.world_id.clone(),
+        genesis_digest: id.genesis_digest.clone(),
+        owner_public_key: sign_read_request("fixture", (), &key)
+            .unwrap()
+            .subject_public_key,
+        owner_key_version: DecimalU64(1),
+    };
+    let grant = GameParticipantAdmissionV1 {
+        api_rev: 1,
+        business_digest: oasis7_runtime::service_admission::participant::business_digest(
+            &registration,
+        )
+        .unwrap(),
+        identity_namespace: registration.identity_namespace.clone(),
+        account_id: registration.account_id.clone(),
+        world_id: registration.world_id.clone(),
+        genesis_digest: registration.genesis_digest.clone(),
+        owner_public_key: registration.owner_public_key.clone(),
+        branch_id: "main".into(),
+        reorg_epoch: DecimalU64(0),
+        policy_generation: DecimalU64(1),
+        valid_from_tick: DecimalU64(1),
+        valid_until_tick: DecimalU64(17),
+    };
+    let owner = sign_read_request(GAME_PARTICIPANT_REGISTER_DOMAIN, registration, &key).unwrap();
+    let pair = |proof| {
+        request(
+            &id,
+            WorldServicePayloadV1::GameParticipantRegister {
+                owner: owner.clone(),
+                admission: sign_read_request(GAME_PARTICIPANT_ADMISSION_DOMAIN, proof, &issuer)
+                    .unwrap(),
+            },
+        )
+    };
+    let original = pair(grant.clone());
+    let mut renewed = grant.clone();
+    renewed.identity_namespace.instance_epoch = DecimalU64(2);
+    renewed.valid_from_tick = DecimalU64(12);
+    renewed.valid_until_tick = DecimalU64(28);
+    let fresh = pair(renewed);
+    assert_eq!(original.correlation, fresh.correlation);
+    with_checked_original(&id, 1, original.clone(), |_, _, _| {});
+
+    let max = 16 << 20;
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(max, 0).unwrap();
+    let node = NodeRuntime::new_with_memory_budget(
+        NodeConfig::new("node-a", "w1", NodeRole::Observer).unwrap(),
+        pool.clone(),
+    );
+    let baseline = pool.used();
+    // Re-sign each changed grant so a valid second signature alone cannot pass.
+    for change in 0..10 {
+        let mut changed = grant.clone();
+        match change {
+            0 => changed.business_digest = "ff".repeat(32),
+            1 => changed.account_id.push('x'),
+            2 => changed.identity_namespace.environment_id.push('x'),
+            3 => changed.world_id.push('x'),
+            4 => changed.genesis_digest = "cc".repeat(32),
+            5 => changed.owner_public_key = "aa".repeat(32),
+            6 => changed.valid_from_tick = DecimalU64(18),
+            7 => changed.api_rev = 2,
+            _ => {}
+        }
+        let mut invalid = pair(changed);
+        assert_eq!(invalid.correlation, original.correlation);
+        let WorldServicePayloadV1::GameParticipantRegister { owner, admission } =
+            &mut invalid.signed_payload
+        else {
+            unreachable!()
+        };
+        if change == 8 {
+            owner.signature_hex = "00".repeat(64);
+        }
+        if change == 9 {
+            admission.signature_hex = "00".repeat(64);
+        }
+        let mut work = allowance();
+        let raw =
+            encode_paid_direct_intent_v1(&invalid, &pool, &mut work, &mut || false, max).unwrap();
+        let held = pool.used();
+        assert_eq!(
+            node.pending_signed_agent_for_test(&id.genesis_digest, &raw, &mut work, &mut || false)
+                .err(),
+            Some(if change < 8 {
+                "correlation"
+            } else {
+                "signed agent"
+            })
+        );
+        assert_eq!(pool.used(), held);
+        let commit = context(2, raw.as_slice().to_vec());
+        drop(raw);
+        let batch = retain(&commit, &pool, &mut work, &mut || false, max).unwrap();
+        match batch.check_agents(&id, &pool, &mut work, &mut || false) {
+            Err(Error::Agent(SignedAgentRefusal::Correlation)) if change < 8 => {}
+            Err(Error::Agent(SignedAgentRefusal::Authority(
+                oasis7_client_api::world_service::ServiceAuthorityWorkErrorV1::Protocol(_),
+            ))) if change >= 8 => {}
+            _ => panic!("unexpected registration outcome for change {change}"),
+        }
+        assert_eq!(pool.used(), baseline);
+    }
+    with_checked_original(&id, 2, fresh, |_, _, _| {});
 }

@@ -7,3 +7,8 @@ ARCHITECTURE_SUPPLEMENT: dict[str, Any] = {'schema_version': 1, 'anchor_referenc
 
 def dump_architecture_supplement_json() -> str:
     return json.dumps(ARCHITECTURE_SUPPLEMENT, indent=2, sort_keys=True) + "\n"
+
+
+if __name__ == "__main__":
+    import sys
+    sys.stdout.write(dump_architecture_supplement_json())

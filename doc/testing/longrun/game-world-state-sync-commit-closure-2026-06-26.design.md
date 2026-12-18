@@ -1,78 +1,7 @@
 # oasis7: Game World State Sync and Commit Closure Design
 
-- 对应需求文档: `doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.prd.md`
-- 可变任务状态与历史: PR、实际 CI 与评审记录（Issue 按需）
-
-审计轮次: 1
-
-## 1. 设计定位
-本设计补足 S9A 与 S10 之间的可读桥梁：单节点 runtime 合同只能证明本地执行正确，多节点状态同步/提交闭环必须证明 committed world state 能在 sequencer、storage、validator、observer 之间持续传播、恢复并投影。
-
-## 2. Claim Boundary
-| Claim | 最低证据 | 可以声明 | 不得声明 |
-| --- | --- | --- | --- |
-| `module_required` | runtime required + node/net/libp2p/consensus/distfs + mixed-topology required | 本地合同可集成 | 真实多节点持续稳定 |
-| `module_full` | mixed-topology full + triad longrun + state-sync closure | proxy/triad 下可推进和恢复 | real-env/public-testnet ready |
-| `integration_required` | 真实游戏 seed/world state + S10 或等价多节点 + API/viewer projection | 游戏世界状态链路无明显漂移 | 公开网络 readiness |
-| `release_full` | real-env/public_testnet readiness lane + 同窗口证据 | live candidate 候选信心 | mainnet 或外部市场信心 |
-
-## 3. Test Matrix
-| 层级 | 节点/拓扑 | 覆盖对象 | 关键检查 |
-| --- | --- | --- | --- |
-| Phase 1 | single node | action、execution record、receipt、state hash、replay | same input same result; checkpoint/rollback recovers |
-| Phase 2 | deterministic crates | node/net/consensus/distfs 合同 | libp2p path、consensus/finality、blob/store 基础合同 |
-| Phase 3 | triad/proxy | commit propagation、peer heads、gap sync | committed height 单调、consensus hash 一致、peer heads 新鲜 |
-| Phase 4 | observer/state sync | checkpoint、bundle、blob closure、observer catch-up | missing blob = 0; observer 自动追高 |
-| Phase 5 | five-node game soak | real gameplay data、settlement、storage/observer roles | lag/stall/settlement/distfs gate 通过 |
-| Phase 6 | real-env/release | same-window public_testnet/live candidate | readiness lanes pass; manifest 非 placeholder |
-
-## 4. Evidence Shape
-每次执行至少记录：
-- command 和环境：git sha、world id、node ids、ports、duration、Bash 版本。
-- commit 证据：submitted action、execution record、receipt、state hash、committed height。
-- sync 证据：network height、peer heads、gap sync/state sync 结果、observer catch-up。
-- closure 证据：state-sync bundle、blob closure report、missing blob count。
-- projection 证据：`/v1/chain/status` 与 API/viewer projection 的同窗口样本。
-- evidence packet：`doc/testing/templates/state-sync-closure-evidence-packet-template.md` 作为 `module_full` state-sync closure 汇总模板；不得把该模板文件本身作为 pass evidence。
-- S10 summary contract：`scripts/s10-five-node-game-soak.sh` 在 `summary.json` 输出 `api_viewer_projection`，在 `summary.md` 输出 `API / Viewer Projection Contract`；默认 `status=not_collected`，真实 pass 需同窗口 API/viewer evidence refs。
-- readiness lane binding：`scripts/network-tier-public-testnet-readiness.sh` 要求 `api_viewer_projection_ready` active lane；pass 证据不能是 template/placeholder。
-
-## 5. Failure Routing
-- `consensus_hash_divergence`: runtime/node/consensus 联合排查。
-- `committed_height_not_monotonic`: runtime commit path 与 sequencer 状态排查。
-- `known_peer_heads_zero_samples`: net/node peer-head publication 排查。
-- `http_failure_samples`: node service health、status endpoint、port allocation 和 local process lifecycle 排查。
-- `missing_blob_count > 0`: distfs/store closure 排查。
-- `observer_catch_up_failed`: state-sync/checkpoint/observer bootstrap 排查。
-- readiness lane `partial` / `block`: blockchain ops + QA 收口，不允许 release claim。
-
-## 6. Integration Points
-- `testing-manual.md#s9a链上大世界状态底座自闭环`
-- `doc/testing/longrun/p2p-longrun-soak-and-chaos.prd.md`
-- `doc/testing/longrun/s10-five-node-real-game-soak.prd.md`
-- `scripts/game-world-state-sync-commit-module-required.sh`
-- `doc/testing/templates/state-sync-closure-evidence-packet-template.md`
-- `scripts/p2p-mixed-topology-matrix.sh`
-- `scripts/p2p-longrun-soak.sh`
-- `doc/p2p/blockchain/public-testnet-governed-bootstrap.runbook.md`（runtime signed V2 checkpoint recovery contract）
-- `crates/oasis7_node/src/replication_checkpoint.rs`（checkpoint descriptor、签名 replication message 与 blob closure authority）
-- `crates/oasis7_node/src/node_engine_replication_checkpoint.rs`（network head/checkpoint identity binding 与 provider publication）
-- `scripts/p2p-verify-state-sync-closure.sh`
-- `scripts/s10-five-node-game-soak.sh`
-- `scripts/tests/s10-five-node-game-soak-summary.test.sh`
-- `scripts/network-tier-public-testnet-readiness.sh`
-- `doc/testing/templates/public-testnet-readiness-lanes.example.tsv`
-
-## 7. Design Risks
-- Proxy triad 是可执行近似，不是 dedicated physical network lab。
-- 单次 short soak 可发现明显阻断，但不能替代 release endurance。
-- API/viewer projection 只证明状态可见性，不证明玩法好玩或真实玩家意愿。
-- state-sync closure report 只能证明 blob 引用闭包；observer 自动追高仍需单独证据。
-- 手工复制数据目录、checkpoint 或 seed 被禁止作为 recovery 或 live-candidate readiness 输入；它们只能作为隔离的故障现场证据，不能继续接入正式 world state。
-
----
-
-以下完整验证视图承接目标执行/恢复合同。以上原始 S9A/S10 基线条款与证据边界保留；新增 schema 是目标验收形状，不是已部署协议、自动 validator、运行通过或发行结论。Owner 是 `qa_engineer`；runtime/WASM/P2P/Agent/Viewer 各自保有执行、协议和消费者语义 authority。审读输入为 canonical repository `nil-studio/oasis7` 的专业合同与产品条款；候选实际 source/integration/tree、运行产物与判定由对应 PR 与实际验证记录 绑定，本文不维护动态任务台账。
+- 专业 owner：`qa_engineer`（runtime/WASM/P2P/Agent/Viewer 各自保有执行、协议与消费者语义 authority）；canonical repository：`nil-studio/oasis7`；审计轮次：`1`。
+- 对应需求文档：`doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.prd.md`；可变任务状态与历史：PR、实际 CI 与评审记录（Issue 按需，本文不维护动态任务台账）。
 
 ## 1. 问题、目标与非目标
 
@@ -80,31 +9,48 @@
 
 本文定义 QA target attachment schema 和验证算法、场景及 evidence receiver；它不实现 runtime、最终性、迁移、消费者、schema validator 工具或新 workflow。文档结构、fixture 验证与实现/full proof 分别成立。以下例子与 schema 的 shape pass 永不表示 DC-5 或 SC-9 已通过。
 
+### 1.1 S9A/S10 桥梁定位与审读基线
+
+本设计同时补足 S9A 与 S10 之间的可读桥梁：单节点 runtime 合同只能证明本地执行正确，多节点状态同步/提交闭环必须证明 committed world state 能在 sequencer、storage、validator、observer 之间持续传播、恢复并投影。原始 S9A/S10 基线条款与证据边界全部保留；新增 target attachment schema 是目标验收形状，不是已部署协议、自动 validator、运行通过或发行结论。审读输入为 `nil-studio/oasis7` 的专业合同与产品条款；候选实际 source/integration/tree、运行产物与判定由对应 PR 与实际验证记录绑定。
+
 ## 2. 上游约束与相关角色
 
 产品定义单次效果、版本选择和可读状态；runtime 定义原子提交、lineage、恢复与 replay；WASM 定义目标 execution core/receipt/migration 和计量身份；P2P 定义证明和历史分支；QA 验证组合；Agent/Viewer 负责真实消费者。QA 不签发最终性、替代 gameplay 的 W/window 判定或把本地签名当作外部证明。
 
 ### 2.1 需求承接与分配表
 
+> <a id="gwsc-demand-shared"></a>**本表共用跨域依赖与排除边界：**
+> - **`D-PL`（`DWE-002/003` 与根 `SC-5` pending/lineage 组合）**：外部依赖 `Runtime 原件/decision、P2P 排序/proof 与各真实消费者`；明确排除 `复用原 attachment/schema，不把新增组合方法当作已实现或根 SC-5 实测通过`。
+
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
 | [AC-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#ac-dcs-002) | 合法 checkpoint 加非空事件后缀恢复后，在固定有效条件下保持与不中断对照相同的后续处理、行动时点和结算；至少一条合法新配方完成一次 | [正向续跑判定](#sr2-journal-suffix-recovery) | runtime 拥有恢复与续跑语义；P2P 拥有合法提交证明，QA 验证实际材料 | 至多一次上限不能代替正向完成；局部结果不证明 full 服务闸门 |
 | [runtime 日志恢复合同](../../world-runtime/prd.md#runtime-journal-suffix-recovery) | 合法 finalized C<T 加真实非空 WorldJournal suffix，J1 action 身份与 J2 成功 module tick 分别恢复并按相同后续输入续跑，不重跑历史 WASM 或重复计费 | [正向续跑判定](#sr2-journal-suffix-recovery) | runtime 拥有 allocator、schedule/control、日志与续跑语义；QA 验证同候选对照材料 | 完整快照往返、committed input 重执行不能代签事件后缀恢复；J1/J2 不互代 |
-| [doc/product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#ac-dcs-005](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#ac-dcs-005) | DC-5 同候选 execution/state-sync 附件、服务转换、manifest/head 负例、每 intent 的 receipt 0/1 与消费者 blocker/next-step；可服务结论还须承接恢复后的正向续跑结果 | [doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-semantic-validator](game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-semantic-validator) | runtime/P2P 证明与消费者 readback，QA 组合验证 | schema pass 或零次结算不代表实际 DC-5 pass |
-| [doc/product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003) | linked replacement/withdrawal 竞态、幂等、互斥唯一有效赢家；拒绝/过期仅自身，独立请求可并发 | [doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-qa-negative-matrix](game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-qa-negative-matrix) | runtime 的持久 lineage 与 staged publication，Agent/Viewer 投影 | 现有 Agent chat supersession 不证明通用 lineage |
-| [AC-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-002)；Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405 | exact 原件持久接收、已知无效果/未知/固定 continuation 区分、当前重审与消费者真实处置 | [pending/lineage 组合](#sr2-pending-lineage-combination) | Runtime 原件/decision；P2P 排序/proof；各真实消费者 | 复用原 attachment/schema，不把新增方法当实现或根 SC-5 实测通过 |
-| [AC-DWE-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003)；Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6 | 同域互斥成员的原子 winner/待决 losers、旧终态不变、迟到/独立成员与原关系读取 | [pending/lineage 组合](#sr2-pending-lineage-combination) | Runtime 原件/decision；P2P 排序/proof；各真实消费者 | 复用原 attachment/schema，不把新增方法当实现或根 SC-5 实测通过 |
-| [根 SC-5](../../product/world-infrastructure/prd.md#sc-infra-005)；Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6 | exact 原件持久接收、当前重审、原子互斥与 API/Agent/Viewer 的同候选原关系闭合 | [pending/lineage 组合](#sr2-pending-lineage-combination) | Runtime 原件/decision；P2P 排序/proof；各真实消费者 | 复用原 attachment/schema，不把新增方法当实现或根 SC-5 实测通过 |
-| [doc/product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-004) | 激活证明、完整工件、首次正式区块选版、固定原决定与 pending 区分、跨版本替代和原历史 replay 共同验证 | [激活窗口组合方法](#sr2-activation-combination) | [Runtime 组合接收](../../world-runtime/design.md#runtime-version-design)；WASM 工件与迁移；P2P canonical inclusion；真实消费者 | 既有字段/证明 authority 不变；局部绑定或模板不证明组合运行 |
-| [SC-9](../../product/world-infrastructure/prd.md#sc-infra-009) | SC-9 两类 outage 在四边界成对注入，保持 baseline 与真实 provider/API/Agent/browser 环境义务 | [doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-sc9-eight-cells](game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-sc9-eight-cells) | gameplay W/window authority、runtime 恢复、Agent/Viewer 消费与 QA | generic WASM/schema/fixture 不关闭八个 cell |
-| [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) | successful receipt core 与 detached inclusion、decimal U64/UTF8；仅承接确定性已提交执行的证据身份，专业约束仍由 [WASM execution contract](../../world-runtime/wasm/wasm-interface.md#sr2-execution-contract) 拥有；schedule/migration canonical identity 由下行独立接收 | [doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-attachment](game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-attachment) | WASM 字段与 hash domain、runtime publication；QA shape receiver | 新 schema 不改 current wasm-1 或 legacy JSON receipt hash |
+| [AC-DCS-005](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#ac-dcs-005) | DC-5 同候选 execution/state-sync 附件、服务转换、manifest/head 负例、每 intent 的 receipt 0/1 与消费者 blocker/next-step；可服务结论还须承接恢复后的正向续跑结果 | [DC-5 语义验证器](#sr2-dc5-semantic-validator) | runtime/P2P 证明与消费者 readback，QA 组合验证 | schema pass 或零次结算不代表实际 DC-5 pass |
+| [AC-DWE-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003) | linked replacement/withdrawal 竞态、幂等、互斥唯一有效赢家；拒绝/过期仅自身，独立请求可并发 | [17 项负例矩阵](#sr2-qa-negative-matrix) | runtime 的持久 lineage 与 staged publication，Agent/Viewer 投影 | 现有 Agent chat supersession 不证明通用 lineage |
+| [AC-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-002)；Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405 | exact 原件持久接收、已知无效果/未知/固定 continuation 区分、当前重审与消费者真实处置 | [pending/lineage 组合](#sr2-pending-lineage-combination) | 同表首 [D-PL](#gwsc-demand-shared) | 同表首 [D-PL](#gwsc-demand-shared) |
+| [AC-DWE-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003)；Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6 | 同域互斥成员的原子 winner/待决 losers、旧终态不变、迟到/独立成员与原关系读取 | [pending/lineage 组合](#sr2-pending-lineage-combination) | 同表首 [D-PL](#gwsc-demand-shared) | 同表首 [D-PL](#gwsc-demand-shared) |
+| [根 SC-5](../../product/world-infrastructure/prd.md#sc-infra-005)；Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6 | exact 原件持久接收、当前重审、原子互斥与 API/Agent/Viewer 的同候选原关系闭合 | [pending/lineage 组合](#sr2-pending-lineage-combination) | 同表首 [D-PL](#gwsc-demand-shared) | 同表首 [D-PL](#gwsc-demand-shared) |
+| [AC-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-004) | 激活证明、完整工件、首次正式区块选版、固定原决定与 pending 区分、跨版本替代和原历史 replay 共同验证 | [激活窗口组合方法](#sr2-activation-combination) | [Runtime 组合接收](../../world-runtime/design.md#runtime-version-design)；WASM 工件与迁移；P2P canonical inclusion；真实消费者 | 既有字段/证明 authority 不变；局部绑定或模板不证明组合运行 |
+| [SC-9](../../product/world-infrastructure/prd.md#sc-infra-009) | SC-9 两类 outage 在四边界成对注入，保持 baseline 与真实 provider/API/Agent/browser 环境义务 | [SC-9 八个单元](#sr2-sc9-eight-cells) | gameplay W/window authority、runtime 恢复、Agent/Viewer 消费与 QA | generic WASM/schema/fixture 不关闭八个 cell |
+| [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) | successful receipt core 与 detached inclusion、decimal U64/UTF8；仅承接确定性已提交执行的证据身份，专业约束仍由 [WASM execution contract](../../world-runtime/wasm/wasm-interface.md#sr2-execution-contract) 拥有；schedule/migration canonical identity 由下行独立接收 | [目标附件](#sr2-dc5-attachment) | WASM 字段与 hash domain、runtime publication；QA shape receiver | 新 schema 不改 current wasm-1 或 legacy JSON receipt hash |
 | [REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004) | schedule/migration canonical identity；仅承接版本激活与历史重放所需证据关联，字段与 hash 仍按 [WASM execution contract](../../world-runtime/wasm/wasm-interface.md#sr2-execution-contract)、[计量](../../world-runtime/wasm/wasm-interface.md#sr2-metering-contract)和[迁移](../../world-runtime/wasm/wasm-interface.md#sr2-migration-contract) | [目标附件](#sr2-dc5-attachment) | WASM/runtime 拥有版本、计量及迁移语义，P2P 拥有 canonical inclusion，QA 只接收证据 | 不改变 current wasm-1、legacy receipt hash 或产品版本规则；shape 不代签激活、历史 replay 或迁移成功 |
+
+<a id="2-claim-boundary"></a>
+### 2.2 S9A/S10 Claim Boundary
+
+| Claim | 最低证据 | 可以声明 | 不得声明 |
+| --- | --- | --- | --- |
+| `module_required` | runtime required + node/net/libp2p/consensus/distfs + mixed-topology required | 本地合同可集成 | 真实多节点持续稳定 |
+| `module_full` | mixed-topology full + triad longrun + state-sync closure | proxy/triad 下可推进和恢复 | real-env/public-testnet ready |
+| `integration_required` | 真实游戏 seed/world state + S10 或等价多节点 + API/viewer projection | 游戏世界状态链路无明显漂移 | 公开网络 readiness |
+| `release_full` | real-env/public_testnet readiness lane + 同窗口证据 | live candidate 候选信心 | mainnet 或外部市场信心 |
 
 ## 3. 当前状态、目标状态与差距
 
 | 对象 | 当前基线 | 目标 | 差距与证据限制 |
 | --- | --- | --- | --- |
-| state-sync lane | 原 §3–6 的 scripts、S10 summary、state-sync envelope 与 checkpoint locators | 同候选 execution/state-sync/consumer 实际 readback | 现有 template 和 not_collected 字段不是 pass |
+| state-sync lane | §4.1/§5.1 的 scripts、S10 summary、state-sync envelope 与 checkpoint locators | 同候选 execution/state-sync/consumer 实际 readback | 现有 template 和 not_collected 字段不是 pass |
 | execution/receipt | 当前 EffectReceipt/ModuleRuntimeChargeEvent 与部分 prepared publication | 成功执行 receipt core、完整 lineage/activation/migration 及证明 | 代码局部回归不证明 target 全原子/外部 finality |
 | attachment | 本 schema 实际约束字段、enum、required、附加字段与条件形状 | §6/§11 语义算法和全部适用环境完成 | schema 自身不是语义验证工具或 full 证据 |
 | observability | local bounded status/timing 可支持采样 | 真实状态等级与 proof readback 的关联观察 | wall clock/health 不能选择费用、manifest 或写权限 |
@@ -117,6 +63,22 @@
 
 新文件 [实际 target schema](../schemas/world-execution-state-sync-attachment.schema.json) 属于验收 evidence shape authority；现有 [state-sync envelope](../templates/state-sync-closure-evidence-packet-template.md) 仍是汇总 envelope，本篇仍是 execution lane。它们不能互相替代。schema `$id` 是标识，不要求线上下载，也不是 trust root。专业 field contract 链接 [WASM types](../../world-runtime/wasm/wasm-interface.md#sr2-types)、[execution contract](../../world-runtime/wasm/wasm-interface.md#sr2-execution-contract)、[pending](../../world-runtime/module/module-lifecycle.md#sr2-pending-contract)、[activation](../../world-runtime/module/module-lifecycle.md#sr2-activation-contract)、[external](../../world-runtime/module/module-lifecycle.md#sr2-external-contract) 和 [migration publication](../../world-runtime/module/module-lifecycle.md#sr2-migration-publication)。
 
+### 4.1 S9A/S10 阶段测试矩阵与集成接点
+
+| 层级 | 节点/拓扑 | 覆盖对象 | 关键检查 |
+| --- | --- | --- | --- |
+| Phase 1 | single node | action、execution record、receipt、state hash、replay | same input same result; checkpoint/rollback recovers |
+| Phase 2 | deterministic crates | node/net/consensus/distfs 合同 | libp2p path、consensus/finality、blob/store 基础合同 |
+| Phase 3 | triad/proxy | commit propagation、peer heads、gap sync | committed height 单调、consensus hash 一致、peer heads 新鲜 |
+| Phase 4 | observer/state sync | checkpoint、bundle、blob closure、observer catch-up | missing blob = 0; observer 自动追高 |
+| Phase 5 | five-node game soak | real gameplay data、settlement、storage/observer roles | lag/stall/settlement/distfs gate 通过 |
+| Phase 6 | real-env/release | same-window public_testnet/live candidate | readiness lanes pass; manifest 非 placeholder |
+
+主要集成接点：
+- 手册与上游规格：`testing-manual.md#s9a链上大世界状态底座自闭环`、`doc/testing/longrun/p2p-longrun-soak-and-chaos.prd.md`、`doc/testing/longrun/s10-five-node-real-game-soak.prd.md`、`doc/p2p/blockchain/public-testnet-governed-bootstrap.runbook.md`（runtime signed V2 checkpoint recovery contract）。
+- 源码 authority：`crates/oasis7_node/src/replication_checkpoint.rs`（checkpoint descriptor、签名 replication message 与 blob closure authority）、`crates/oasis7_node/src/node_engine_replication_checkpoint.rs`（network head/checkpoint identity binding 与 provider publication）。
+- 脚本与模板：`scripts/game-world-state-sync-commit-module-required.sh`、`scripts/p2p-mixed-topology-matrix.sh`、`scripts/p2p-longrun-soak.sh`、`scripts/p2p-verify-state-sync-closure.sh`、`scripts/s10-five-node-game-soak.sh`（及 `scripts/tests/s10-five-node-game-soak-summary.test.sh`）、`scripts/network-tier-public-testnet-readiness.sh`、`doc/testing/templates/state-sync-closure-evidence-packet-template.md`、`doc/testing/templates/public-testnet-readiness-lanes.example.tsv`。
+
 ## 5. 关键运行流程
 
 1. 冻结 source commit、integration base commit、实际 tested tree、world/branch 与 canonical start/end 窗口；schema 版本、protocol/execution/test-contract version 明确。候选 tree 不由 source OID 或文件名猜测。
@@ -125,6 +87,27 @@
 4. 将已归档 bytes 的 locator+digest+byte_length 放入附件，先验证 schema，之后执行 §6 语义步骤。缺失/冲突/不可回读时 blocked，不向更旧 green、缓存、另一个 world 或 source 候选回退。
 5. 重试必须使用同 identity/request_hash，读回原 decision/receipt；同 ID 换 payload 或 orphaned proof 拒绝。gate 失效后保留已确认历史；恢复 pending 重新检查当前权限/资源/前置/expiry，不延期限、不继承旧价格/优先级。
 6. 最后由 QA 对实际 layer/env 证据评估本次边界，保留失败签名和 raw artifacts；schema-only 结果只能报 schema shape verified。未知外部证明是 blocked/unverified，不能造 finalized rejection 或成功。
+
+### 5.1 S9A/S10 基础证据包与故障分诊路由
+
+每次执行至少记录：
+- command 和环境：git sha、world id、node ids、ports、duration、Bash 版本。
+- commit 证据：submitted action、execution record、receipt、state hash、committed height。
+- sync 证据：network height、peer heads、gap sync/state sync 结果、observer catch-up。
+- closure 证据：state-sync bundle、blob closure report、missing blob count。
+- projection 证据：`/v1/chain/status` 与 API/viewer projection 的同窗口样本。
+- evidence packet：`doc/testing/templates/state-sync-closure-evidence-packet-template.md` 作为 `module_full` state-sync closure 汇总模板；不得把该模板文件本身作为 pass evidence。
+- S10 summary contract：`scripts/s10-five-node-game-soak.sh` 在 `summary.json` 输出 `api_viewer_projection`，在 `summary.md` 输出 `API / Viewer Projection Contract`；默认 `status=not_collected`，真实 pass 需同窗口 API/viewer evidence refs。
+- readiness lane binding：`scripts/network-tier-public-testnet-readiness.sh` 要求 `api_viewer_projection_ready` active lane；pass 证据不能是 template/placeholder。
+
+故障分诊路由（Failure Routing）：
+- `consensus_hash_divergence`：runtime/node/consensus 联合排查。
+- `committed_height_not_monotonic`：runtime commit path 与 sequencer 状态排查。
+- `known_peer_heads_zero_samples`：net/node peer-head publication 排查。
+- `http_failure_samples`：node service health、status endpoint、port allocation 和 local process lifecycle 排查。
+- `missing_blob_count > 0`：distfs/store closure 排查。
+- `observer_catch_up_failed`：state-sync/checkpoint/observer bootstrap 排查。
+- readiness lane `partial` / `block`：blockchain ops + QA 收口，不允许 release claim。
 
 ## 6. 接口与数据合同
 
@@ -197,18 +180,21 @@ required fixtures 可在隔离环境检 schema/编码与 deterministic failure c
 
 ### 11.1 验证映射表
 
+> <a id="gwsc-val-shared"></a>**本表共用验证分层、evidence target 与未证明范围：**
+> - **`EV-PL` / `UNP-PL`（`PL01–09` 组合行）**：`evidence target` 均为 `同 source/base/tree/world/window 的原 bytes、事务/decision/receipt/proof、消费者原操作关联与正反例，逐独立判据记录`；`未证明范围` 均为 `设计未运行；局部 fixture、单入口或新方法存在不关闭根组合，也不代签 J1/J2、DWE-004 或 BFT`。
+
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
 | [AC-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#ac-dcs-002) | [正向续跑判定](#sr2-journal-suffix-recovery) | 恢复后的处理、行动时点和业务结算与不中断对照一致，合法新配方完成一次；新请求和模块行动两项分别通过 | SR2-RT-03 的 J1/J2 子义务；扩展 [现有恢复测试](../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs)，required deterministic fixture，固定 source/tree/world/manifest、合法 authority/权限/资源、C/T、真实非空 suffix 与相同后续输入；full 服务证明另验 | C snapshot、真实 suffix、两分支在 T 与续跑后的处理/时点/结算比较、两项各自结果 | planned；未提供执行结果；至多一次或零次结果不能代签正向完成，也不代签 full finality/consumer |
 | [runtime 日志恢复合同](../../world-runtime/prd.md#runtime-journal-suffix-recovery) | [正向续跑判定](#sr2-journal-suffix-recovery) | J1 action 身份与 J2 成功 module tick 的非空 suffix 恢复分别成立，不重跑历史 WASM 或重复计费 | SR2-RT-03 的 J1/J2 子义务；扩展 [现有恢复测试](../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs)，required deterministic fixture，固定 source/tree/world/manifest、finalized C<T、原始 WorldJournal suffix 与后续输入 | C snapshot、真实 suffix、不中断/恢复分支在 T 与续跑后的控制状态比较、J1/J2 各自结果、历史调用与计费计数 | planned；未提供执行结果；snapshot roundtrip、committed-input replay 或其中一项通过不能代签另一项 |
-| [doc/product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#ac-dcs-005](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#ac-dcs-005) | [doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-semantic-validator](game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-semantic-validator) | actual same-candidate linked附件与全部service/manifest/head/receipt/consumer边界；可服务结论同时具备正向续跑结果 | DC5-01..05、SR2-RT-03 的 J1/J2 子义务、[scripts/tests/game-world-state-sync-commit-module-required.test.sh](../../../scripts/tests/game-world-state-sync-commit-module-required.test.sh) 与 `scripts/game-world-state-sync-commit-module-required.sh`、`scripts/p2p-verify-state-sync-closure.sh`；full same source/base/tree/window topology+execution+consumer，不以模板替代 | archived attachment+raw proof bytes+readback+same-window consumer、J1/J2 各自续跑结果，实际 candidate 绑定 Issue evidence | schema-only、单节点、blob closure、零次结算无自动catch-up或可服务结论 |
-| [doc/product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003) | [doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-qa-negative-matrix](game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-qa-negative-matrix) | exclusive唯一有效winner、重试/restart不重复、独立intent不取消 | LIN-01..04/RCP-01..02；[crates/oasis7_runtime/src/tests/capability_effect_receipt_raw_publication_transaction_regressions.rs](../../../crates/oasis7_runtime/src/tests/capability_effect_receipt_raw_publication_transaction_regressions.rs) 与 `crates/oasis7_runtime/src/world/effect_publication_transaction_regressions.rs` 是 partial baseline；required fixture + full canonical crash/recovery same tree | request/lineage/decision/receipt/charge/state/journal前后artifact，失败注入位置与实际结果 | current chat ledger/locally signed receipts不证明通用全合同 |
-| [AC-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-002)；Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405 | [pending/lineage 组合](#sr2-pending-lineage-combination) | 原件→持久待决/未知→当前重审/原决定恢复→真实处置与安全下一步分别成立 | PL01–03/07–09；承接 SR2-RT-01/02/03、DC5-04/05 及 [IR01–03/06](../manual/external-agent-runtime-contract-validation.manual.md#api-intent-results)；required 确定性接缝，full 真实 proof/恢复/各消费者另验 | 同 source/base/tree/world/window 的原 bytes、事务/decision/receipt/proof、消费者原操作关联与正反例；逐独立判据记录 | 设计未运行；局部 fixture、单入口或新方法存在不关闭根组合，也不代签 J1/J2、DWE-004 或 BFT |
-| [AC-DWE-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003)；Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6 | [pending/lineage 组合](#sr2-pending-lineage-combination) | 同域原关系→原子唯一效果→待决 losers/旧终态保留→迟到/独立成员与受权原关系分别成立 | PL04–09；承接 LIN-01..04、DC5-04/05 及 [IR02–06](../manual/external-agent-runtime-contract-validation.manual.md#api-intent-results)；required 确定性接缝，full 真实 proof/恢复/各消费者另验 | 同 source/base/tree/world/window 的原 bytes、事务/decision/receipt/proof、消费者原操作关联与正反例；逐独立判据记录 | 设计未运行；局部 fixture、单入口或新方法存在不关闭根组合，也不代签 J1/J2、DWE-004 或 BFT |
-| [根 SC-5](../../product/world-infrastructure/prd.md#sc-infra-005)；Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6 | [pending/lineage 组合](#sr2-pending-lineage-combination) | 原件→持久待决/未知→当前重审→唯一效果/无效果决定→受权原关系分别成立 | PL01–09；承接 SR2-RT-01/02/03、DC5-04/05、LIN-01..04 及 [IR01–06](../manual/external-agent-runtime-contract-validation.manual.md#api-intent-results)；required 确定性接缝与根原层级，full 真实 proof/恢复/各消费者另验 | 同 source/base/tree/world/window 的原 bytes、事务/decision/receipt/proof、消费者原操作关联与正反例；逐独立判据记录 | 设计未运行；局部 fixture、单入口或新方法存在不关闭根组合，也不代签 J1/J2、DWE-004 或 BFT |
-| [doc/product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-004) | [激活窗口组合方法](#sr2-activation-combination) | 激活链/工件、首次正式包含、原决定恢复、linked replacement 与原历史合并判定 | ACT-01/LIN-01..04/MIG-01..03/MET-01 及 SR2-RT-04/05/08；按该节八类子场景独立比较输出/费用/资格与 proof，full 同候选合法 authority、恢复和消费者；[module_lifecycle.rs](../../../crates/oasis7_runtime/tests/suites/module_lifecycle.rs) 仅为局部测试定义 | 精确旧新工件及激活范围、原请求阶段、实际 block/version、state/charge/receipt/winner 和消费者前后原件 | 未执行；局部回归、单 profile 或 shape green 不代签完整 DWE-004 / DE-4 |
-| [SC-9](../../product/world-infrastructure/prd.md#sc-infra-009) | [doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-sc9-eight-cells](game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-sc9-eight-cells) | SC-9八cell、fixedbaseline、两类outage、required/full各自真实环境 | SC9-A/R-SF/TR/BA/TS；[testing-manual.md](../../../testing-manual.md) S6、`scripts/s10-five-node-game-soak.sh`、active-provider pureAPI+Agent parity，同候选固定baseline | 八组paired before/outage/recovery/retry/replay artifacts、desktop+narrow screenshot/console、provider identity fields | provider_local_mock/schema/模板不是activeLLM/realprovider/headed证明 |
-| [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) | [doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-attachment](game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-attachment) | exact successful core/wrapper shape、canonical/hash/U64/UTF8、unknownfailclosed；专业约束仍由 [WASM execution contract](../../world-runtime/wasm/wasm-interface.md#sr2-execution-contract) 拥有；仅验证该产品子义务的证据形状，不以字段完整代签确定性执行 | Draft2020-12 schema self-check/positive/adversarialfixtures；[crates/oasis7_wasm_abi/tests/open_module_commands.rs](../../../crates/oasis7_wasm_abi/tests/open_module_commands.rs) current ABI baseline；required structural，full proof独立 | validator/version/input/schema SHA256/results，真实corebytes/proof另归档 | shape pass不验证内容hash、trust、运行或所有targetfees |
+| [AC-DCS-005](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#ac-dcs-005) | [DC-5 语义验证器](#sr2-dc5-semantic-validator) | actual same-candidate linked附件与全部service/manifest/head/receipt/consumer边界；可服务结论同时具备正向续跑结果 | DC5-01..05、SR2-RT-03 的 J1/J2 子义务、[scripts/tests/game-world-state-sync-commit-module-required.test.sh](../../../scripts/tests/game-world-state-sync-commit-module-required.test.sh) 与 `scripts/game-world-state-sync-commit-module-required.sh`、`scripts/p2p-verify-state-sync-closure.sh`；full same source/base/tree/window topology+execution+consumer，不以模板替代 | archived attachment+raw proof bytes+readback+same-window consumer、J1/J2 各自续跑结果，实际 candidate 绑定 Issue evidence | schema-only、单节点、blob closure、零次结算无自动catch-up或可服务结论 |
+| [AC-DWE-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003) | [17 项负例矩阵](#sr2-qa-negative-matrix) | exclusive唯一有效winner、重试/restart不重复、独立intent不取消 | LIN-01..04/RCP-01..02；[capability_effect_receipt_raw_publication_transaction_regressions.rs](../../../crates/oasis7_runtime/src/tests/capability_effect_receipt_raw_publication_transaction_regressions.rs) 与 `crates/oasis7_runtime/src/world/effect_publication_transaction_regressions.rs` 是 partial baseline；required fixture + full canonical crash/recovery same tree | request/lineage/decision/receipt/charge/state/journal前后artifact，失败注入位置与实际结果 | current chat ledger/locally signed receipts不证明通用全合同 |
+| [AC-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-002)；Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405 | [pending/lineage 组合](#sr2-pending-lineage-combination) | 原件→持久待决/未知→当前重审/原决定恢复→真实处置与安全下一步分别成立 | PL01–03/07–09；承接 SR2-RT-01/02/03、DC5-04/05 及 [IR01–03/06](../manual/external-agent-runtime-contract-validation.manual.md#api-intent-results)；required 确定性接缝，full 真实 proof/恢复/各消费者另验 | 同表首 [EV-PL](#gwsc-val-shared) | 同表首 [UNP-PL](#gwsc-val-shared) |
+| [AC-DWE-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003)；Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6 | [pending/lineage 组合](#sr2-pending-lineage-combination) | 同域原关系→原子唯一效果→待决 losers/旧终态保留→迟到/独立成员与受权原关系分别成立 | PL04–09；承接 LIN-01..04、DC5-04/05 及 [IR02–06](../manual/external-agent-runtime-contract-validation.manual.md#api-intent-results)；required 确定性接缝，full 真实 proof/恢复/各消费者另验 | 同表首 [EV-PL](#gwsc-val-shared) | 同表首 [UNP-PL](#gwsc-val-shared) |
+| [根 SC-5](../../product/world-infrastructure/prd.md#sc-infra-005)；Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6 | [pending/lineage 组合](#sr2-pending-lineage-combination) | 原件→持久待决/未知→当前重审→唯一效果/无效果决定→受权原关系分别成立 | PL01–09；承接 SR2-RT-01/02/03、DC5-04/05、LIN-01..04 及 [IR01–06](../manual/external-agent-runtime-contract-validation.manual.md#api-intent-results)；required 确定性接缝与根原层级，full 真实 proof/恢复/各消费者另验 | 同表首 [EV-PL](#gwsc-val-shared) | 同表首 [UNP-PL](#gwsc-val-shared) |
+| [AC-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-004) | [激活窗口组合方法](#sr2-activation-combination) | 激活链/工件、首次正式包含、原决定恢复、linked replacement 与原历史合并判定 | ACT-01/LIN-01..04/MIG-01..03/MET-01 及 SR2-RT-04/05/08；按该节八类子场景独立比较输出/费用/资格与 proof，full 同候选合法 authority、恢复和消费者；[module_lifecycle.rs](../../../crates/oasis7_runtime/tests/suites/module_lifecycle.rs) 仅为局部测试定义 | 精确旧新工件及激活范围、原请求阶段、实际 block/version、state/charge/receipt/winner 和消费者前后原件 | 未执行；局部回归、单 profile 或 shape green 不代签完整 DWE-004 / DE-4 |
+| [SC-9](../../product/world-infrastructure/prd.md#sc-infra-009) | [SC-9 八个单元](#sr2-sc9-eight-cells) | SC-9八cell、fixedbaseline、两类outage、required/full各自真实环境 | SC9-A/R-SF/TR/BA/TS；[testing-manual.md](../../../testing-manual.md) S6、`scripts/s10-five-node-game-soak.sh`、active-provider pureAPI+Agent parity，同候选固定baseline | 八组paired before/outage/recovery/retry/replay artifacts、desktop+narrow screenshot/console、provider identity fields | provider_local_mock/schema/模板不是activeLLM/realprovider/headed证明 |
+| [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) | [目标附件](#sr2-dc5-attachment) | exact successful core/wrapper shape、canonical/hash/U64/UTF8、unknownfailclosed；专业约束仍由 [WASM execution contract](../../world-runtime/wasm/wasm-interface.md#sr2-execution-contract) 拥有；仅验证该产品子义务的证据形状，不以字段完整代签确定性执行 | Draft2020-12 schema self-check/positive/adversarialfixtures；[open_module_commands.rs](../../../crates/oasis7_wasm_abi/tests/open_module_commands.rs) current ABI baseline；required structural，full proof独立 | validator/version/input/schema SHA256/results，真实corebytes/proof另归档 | shape pass不验证内容hash、trust、运行或所有targetfees |
 | [REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004) | [目标附件](#sr2-dc5-attachment) | schedule/migration canonical identity 的版本及历史证据关联；不接管字段 authority | 沿本设计已有 ACT-01、MIG-01..03、MET-01..02 与 semantic 步骤8/9；[module_lifecycle.rs](../../../crates/oasis7_runtime/tests/suites/module_lifecycle.rs) 仅为 located partial baseline；required 结构与语义负例分别记录，full 仍需同候选实际 activation、migration、历史 replay/proof 与消费者 | 原 manifest/artifact/schedule 与迁移前后 bytes、activation/inclusion、core/wrapper、state/charge/receipt roots；源/树/world/window 与原始 artifact 回读一致 | 未执行；结构通过不能代替语义或 full 证明，已有原子性、equal-version 拒绝及 J1/J2 正向续跑要求不减 |
 
 <a id="sr2-qa-negative-matrix"></a>
@@ -361,4 +347,12 @@ Located baselines（未据此宣称执行）：`crates/oasis7_runtime/src/world/
 
 选择成功execution receipt与no-effectdecision分离，避免DC5的receipt0被committed rejection误计；选择Gitcommit/tree与Hash32分型、U64decimal与UTF8byte guard，防precision/身份碰撞；选择core+detachedwrapper避免循环hash。变更这些字段/domain、artifactretention、proofscheme或消费者version时需对应owner重新审读和新候选证据。
 
-实现/证明缺口由runtime/WASM/P2P各自提供可验证代码与artifact时解除；consumer样本由Agent/Viewer提供真实surface时解除；QA仅在同候选场景完整且proofreadback和适用tier成立后解除组合阻断。原文§7的proxy/endurance/projection/blobclosure/manualcopy风险仍有效；文档采纳、合并或历史run都不自动解除任何实际能力/发行边界。
+实现/证明缺口由runtime/WASM/P2P各自提供可验证代码与artifact时解除；consumer样本由Agent/Viewer提供真实surface时解除；QA仅在同候选场景完整且proofreadback和适用tier成立后解除组合阻断。文档采纳、合并或历史run都不自动解除任何实际能力/发行边界。
+
+### 12.1 S9A/S10 环境与证据风险边界
+
+- Proxy triad 是可执行近似，不是 dedicated physical network lab。
+- 单次 short soak 可发现明显阻断，但不能替代 release endurance。
+- API/viewer projection 只证明状态可见性，不证明玩法好玩或真实玩家意愿。
+- state-sync closure report 只能证明 blob 引用闭包；observer 自动追高仍需单独证据。
+- 手工复制数据目录、checkpoint 或 seed 被禁止作为 recovery 或 live-candidate readiness 输入；它们只能作为隔离的故障现场证据，不能继续接入正式 world state。

@@ -40,14 +40,7 @@ pub(super) fn parse_query_params(target: &str) -> BTreeMap<String, String> {
 }
 
 pub(super) fn parse_transfer_lifecycle_status(raw: &str) -> Option<TransferLifecycleStatus> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "accepted" => Some(TransferLifecycleStatus::Accepted),
-        "pending" => Some(TransferLifecycleStatus::Pending),
-        "confirmed" => Some(TransferLifecycleStatus::Confirmed),
-        "failed" => Some(TransferLifecycleStatus::Failed),
-        "timeout" => Some(TransferLifecycleStatus::Timeout),
-        _ => None,
-    }
+    TransferLifecycleStatus::parse_str(raw)
 }
 
 fn percent_decode(raw: &str) -> String {

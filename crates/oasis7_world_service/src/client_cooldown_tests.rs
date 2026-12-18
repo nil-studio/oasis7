@@ -89,7 +89,7 @@ fn overload_cooldown_survives_recreated_queries_without_replaying_submit_or_bloc
                     serde_json::to_value(submitted.signed_payload).unwrap(),
                     serde_json::to_value(&original_payload).unwrap()
                 );
-                stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 999999\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
             } else {
                 let lookup: AuthenticatedLookup =
                     serde_json::from_slice(&bytes[offset..offset + length]).unwrap();
@@ -139,8 +139,14 @@ fn overload_cooldown_survives_recreated_queries_without_replaying_submit_or_bloc
         key: correlation.key.clone(),
     };
     let start = Instant::now();
+    assert_eq!(
+        WorldServiceQueryState::default()
+            .observe(503, Some("999999"))
+            .expect("clamp oversized Retry-After"),
+        Some(Duration::from_secs(2))
+    );
     assert!(
-        matches!(recreated.lookup(request.clone(),payload.clone()), Err(WorldServiceClientError::Cooldown { status:503, retry_after }) if retry_after > Duration::ZERO && retry_after <= Duration::from_secs(2))
+        matches!(recreated.lookup(request.clone(),payload.clone()), Err(WorldServiceClientError::Cooldown { status:503, retry_after }) if retry_after > Duration::ZERO && retry_after <= Duration::from_secs(1))
     );
     assert!(
         start.elapsed() < Duration::from_millis(250),
@@ -155,7 +161,7 @@ fn overload_cooldown_survives_recreated_queries_without_replaying_submit_or_bloc
             .outcome,
         IntentOutcome::Pending
     ));
-    std::thread::sleep(Duration::from_millis(2100));
+    std::thread::sleep(Duration::from_millis(1050));
     assert!(matches!(
         recreated.lookup(request, payload).unwrap().outcome,
         IntentOutcome::Pending

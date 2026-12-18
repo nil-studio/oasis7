@@ -1,7 +1,8 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createTrialFlow, FirstIronTrial } from "./viewer_first_iron_trial.jsx";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
-import { HostedTestLoginOptIn } from "./viewer_hosted_test_login_view.jsx";
+import { HostedTestLoginOptIn, shouldShowHostedTestLogin } from "./viewer_hosted_test_login_view.jsx";
 import { PasskeyAccountSurface, hostedAccountGateCopy } from "./viewer_passkey_account_surface.jsx";
 import { keepFocusInDialog } from "./viewer_modal_focus.js";
 import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
@@ -28,7 +29,12 @@ function localeCode(locale) {
 }
 
 export function HostedLoginForm(props) {
-  return <PasskeyAccountSurface onAccountState={props.onAccountState} onJoinWorld={(account, options) => core.joinHostedAccountWorld(account, options)} onV2Detected={() => core.disableLegacyHostedSession()}
+  return <PasskeyAccountSurface
+    gateLocale={props.beginHandoff ? localeCode(props.locale) : undefined}
+    beginHandoff={props.beginHandoff}
+    onAccountState={props.onAccountState}
+    onJoinWorld={(account, options) => core.joinHostedAccountWorld(account, options)}
+    onV2Detected={() => core.disableLegacyHostedSession()}
     onSessionInvalidated={() => core.invalidateHostedAccountSession()}
     legacyForm={() => <LegacyHostedLoginForm {...props} />} />;
 }
@@ -135,14 +141,29 @@ function focusableElements(root) {
       "textarea:not([disabled])",
       "[tabindex]:not([tabindex='-1'])",
     ].join(","),
-  )].filter((element) => !element.hasAttribute("aria-hidden") && (!element.closest("details:not([open])") || element.tagName === "SUMMARY"));
+  )].filter((element) => !element.closest("[hidden], [inert]") && !element.hasAttribute("aria-hidden") && (!element.closest("details:not([open])") || element.tagName === "SUMMARY"));
 }
 
 export function HostedLoginGate(props) {
-  const { observeViewerStateRevision } = props;
+  return <Show when={shouldShowHostedLoginGate()}>
+    <TrialAccountDialog observeViewerStateRevision={props.observeViewerStateRevision} />
+  </Show>;
+}
+
+function TrialAccountDialog({ observeViewerStateRevision }) {
+  const flow = createTrialFlow();
+  if (shouldShowHostedTestLogin()) flow.open("account");
+  let prompted = false;
+  createEffect(() => {
+    observeViewerStateRevision();
+    const pending = core.state.hostedLogin.challengeId || core.state.hostedLogin.retryAfterSeconds;
+    if (!prompted && pending && flow.page() === "welcome") flow.open("account");
+    prompted = Boolean(pending);
+  });
+  const t = (zh, en) => tr(uiLocale(), zh, en);
+  const accountPage = () => flow.page() === "account";
   const [accountSignedIn, setAccountSignedIn] = createSignal(false);
   const accountCopy = () => hostedAccountGateCopy(accountSignedIn(), uiLocale());
-  observeViewerStateRevision();
   const locale = () => uiLocale();
   let dialogRef;
   let previousFocus = null;
@@ -163,6 +184,27 @@ export function HostedLoginGate(props) {
       previousFocus.focus();
     }
   });
+
+  createEffect(() => {
+    flow.page();
+    flow.trial();
+    queueMicrotask(() => {
+      if (!dialogRef?.isConnected || dialogRef.contains(document.activeElement) &&
+          document.activeElement !== dialogRef && !document.activeElement.closest("[hidden]")) return;
+      const first = dialogRef.querySelector(".trial-mission .trial-action:not([disabled])") || focusableElements(dialogRef)[0];
+      (first?.hasAttribute("data-trial-back") ? dialogRef : first || dialogRef).focus();
+    });
+  });
+
+  function leaveAccount() {
+    // Keep pending ceremonies mounted, but discard unsubmitted secret/OTP drafts.
+    for (const field of dialogRef.querySelectorAll('input[type="password"],input[autocomplete="one-time-code"],#gate-hosted-login-code')) {
+      field.value = "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (accountSignedIn() || flow.trial()) flow.start();
+    else flow.open("welcome");
+  }
 
   const trapDialogFocus = (event) => {
     if (event.key !== "Tab" || !dialogRef) {
@@ -186,7 +228,6 @@ export function HostedLoginGate(props) {
   };
 
   return (
-    <Show when={shouldShowHostedLoginGate()}>
       <div
         class="auth-gate"
         data-viewer-fixture-state="hosted_login_gate"
@@ -202,25 +243,56 @@ export function HostedLoginGate(props) {
             <div>
               <div class="panel__eyebrow">{tr(locale(), "欢迎来到 Oasis7", "Welcome to Oasis7")}</div>
               <h1 id="hosted-login-gate-title" class="auth-gate__title">
-                {accountCopy().title}
+                {accountPage() ? accountCopy().title : t("第一炉铁", "First iron")}
               </h1>
             </div>
-            <Badge class="badge badge--warn">{accountCopy().badge}</Badge>
+            <Show when={accountPage()}><Badge class="badge badge--warn">{accountCopy().badge}</Badge></Show>
           </div>
-          <div class="feedback-summary">{accountCopy().summary}</div>
-          <HostedLoginForm
-            onAccountState={({ signedIn }) => setAccountSignedIn(signedIn)}
-            locale={locale()}
-            handleId="gate-hosted-login-handle"
-            codeId="gate-hosted-login-code"
-          />
-          <HostedTestLoginOptIn core={core} locale={locale} tr={tr} />
-          <Show when={core.state.auth.rebindNotice || core.state.auth.error}>
-            <EmptyState>{core.state.auth.rebindNotice || core.state.auth.error}</EmptyState>
+          <Show when={flow.page() === "welcome"}>
+            <div class="trial-mission">
+              <p>{t("带机器人 R7 去小行星采矿，炼出第一批铁锭。", "Guide R7 on an asteroid and smelt your first iron ingots.")}</p>
+              <small>{t("免注册 · 优先用本机 AI，也可直接手动玩。", "Use on-device AI or play manually. No sign-up required.")}</small>
+              <button type="button" class="trial-action" onClick={() => flow.start()}>
+                {flow.trial() ? t("继续试玩", "Resume trial") : t("开始试玩", "Start trial")}
+              </button>
+              <button type="button" onClick={() => flow.open("account")}>{t("已有账号？登录", "Have an account? Sign in")}</button>
+            </div>
           </Show>
+          <Show when={flow.page() === "play"}><FirstIronTrial flow={flow} t={t} /></Show>
+          <div hidden={!accountPage()} style={{ display: accountPage() ? "block" : "none" }}>
+            <Show when={!accountSignedIn() && flow.saving()} fallback={<div class="feedback-summary">{accountCopy().summary}</div>}>
+              <p>{t("用通行密钥创建账号或登录，成功后会保存本机记录并申请入场。", "Create an account or sign in with a passkey to save locally and request entry.")}</p>
+            </Show>
+            <Show when={accountSignedIn()}>
+              <Show when={flow.saved()}>{saved =>
+                <p>{t("此账号在本机的教学记录 · ", "Tutorial on this browser · ")}
+                  {saved().route === "near" ? t("近矿", "Near mine") : t("远矿", "Far mine")} · {t("3 铁锭", "3 ingots")}</p>}
+              </Show>
+              <Show when={flow.saveFailed()}><p role="status">{t("未能保存本机记录。可以重试保存或手动进入世界。", "Local save failed. Retry or enter manually.")}</p></Show>
+              <Show when={flow.trial()?.done}>
+                <button type="button" onClick={() => flow.save(flow.accountId())}>{t("保存教学记录到此账号（仅本机）", "Save tutorial to this account locally")}</button>
+              </Show>
+              <button type="button" onClick={leaveAccount}>{t("体验第一炉铁", "Try first iron")}</button>
+            </Show>
+            <HostedLoginForm
+              beginHandoff={flow.beginHandoff}
+              onAccountState={state => { setAccountSignedIn(state.signedIn); flow.accountChanged(state); }}
+              locale={locale()}
+              handleId="gate-hosted-login-handle"
+              codeId="gate-hosted-login-code"
+            />
+            <HostedTestLoginOptIn core={core} locale={locale} tr={tr} />
+            <Show when={core.state.auth.rebindNotice || (core.state.auth.error !== "viewer auth bootstrap is unavailable" && core.state.auth.error)}>
+              <EmptyState>{core.state.auth.rebindNotice || core.state.auth.error}</EmptyState>
+            </Show>
+            <Show when={!accountSignedIn()}>
+              <button type="button" data-trial-back="" onClick={leaveAccount}>
+                {flow.trial() ? t("返回试玩", "Back to trial") : t("返回", "Back")}
+              </button>
+            </Show>
+          </div>
         </div>
       </div>
-    </Show>
   );
 }
 

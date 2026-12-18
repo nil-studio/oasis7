@@ -2932,7 +2932,7 @@
     {
       "match": [
         "scripts/cargo-dev-architecture*",
-        "scripts/tests/cargo-dev-architecture*.test.py"
+        "scripts/governance/ci_architecture/**"
       ],
       "groups": ["rust_baseline", "cargo_tooling_contracts"],
       "reason": "cargo_architecture_boundaries"
@@ -3317,7 +3317,7 @@
         "scripts/check-standalone-tool-lockfiles*",
         "scripts/tests/check-standalone-tool-lockfiles.test.sh",
         "scripts/check-launcher-p2p-dependency*",
-        "scripts/tests/cargo-dev-architecture*.test.py",
+        "scripts/governance/ci_architecture/test_ci_architecture.py",
         "scripts/tests/cargo-dev-lib*.test.sh",
         "scripts/tests/cargo-dev-sccache*.test.sh",
         "scripts/tests/cargo-dev-worktree-isolation*.test.sh",

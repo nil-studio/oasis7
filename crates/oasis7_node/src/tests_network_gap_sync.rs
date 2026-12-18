@@ -293,7 +293,7 @@ fn runtime_network_replication_gap_sync_fetch_commit_success_cache_reuses_and_ex
         Arc::clone(&network),
     );
     let mut endpoint = endpoint;
-    endpoint.set_fetch_commit_success_cache_after_for_testing(Duration::from_millis(250));
+    endpoint.set_fetch_commit_success_cache_after_for_testing(Duration::from_millis(40));
     let expected_hash = message.record.content_hash.clone();
     let expected_blob = message.payload.clone();
     network
@@ -352,7 +352,7 @@ fn runtime_network_replication_gap_sync_fetch_commit_success_cache_reuses_and_ex
     assert_eq!(*request_count.lock().expect("lock request count"), 1);
     assert_eq!(*blob_count.lock().expect("lock blob count"), 2);
 
-    thread::sleep(Duration::from_millis(300));
+    thread::sleep(Duration::from_millis(80));
     let post_expiry = engine
         .sync_replication_height_once(&endpoint, "node-b", world_id, &mut replication, 1)
         .expect("post-expiry sync");

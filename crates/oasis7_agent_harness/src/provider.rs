@@ -3,24 +3,17 @@
 use std::error::Error;
 use std::fmt;
 
+pub use oasis7_agent_api::{
+    COGNITION_LEGACY_RESPONSE_DIGEST_DOMAIN, COGNITION_RESPONSE_DIGEST_DOMAIN,
+    CognitionResponseDigestDisposition, classify_cognition_response_digest,
+    cognition_legacy_response_digest, cognition_response_digest,
+};
 use oasis7_agent_api::{
-    CognitionError, ContinuousAgentRequestContextV1, ContinuousAgentResponseContextV1,
-    FeedbackEnvelopeV1, h_v1,
+    CONTINUOUS_AGENT_CONTEXT_DISCRIMINATOR, CONTINUOUS_AGENT_CONTEXT_VERSION, CognitionError,
+    ContinuousAgentRequestContextV1, ContinuousAgentResponseContextV1, FeedbackEnvelopeV1,
 };
 use serde::Serialize;
 use serde_json::Value;
-
-pub const COGNITION_RESPONSE_DIGEST_DOMAIN: &str = "oasis7.cognition.response.v2";
-pub const COGNITION_LEGACY_RESPONSE_DIGEST_DOMAIN: &str = "oasis7.cognition.response.v1";
-const CONTINUOUS_AGENT_CONTEXT_DISCRIMINATOR: &str = "oasis7.continuous-agent-context";
-const CONTINUOUS_AGENT_CONTEXT_VERSION: u16 = 1;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CognitionResponseDigestDisposition {
-    Current,
-    Legacy,
-    Mismatch,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecisionProviderError {
@@ -50,39 +43,6 @@ impl fmt::Display for DecisionProviderError {
 }
 
 impl Error for DecisionProviderError {}
-
-pub fn cognition_response_digest<A: Serialize, Q: Serialize>(
-    response: &oasis7_agent_api::DecisionResponse<A, Q>,
-) -> oasis7_agent_api::Digest32 {
-    h_v1(
-        COGNITION_RESPONSE_DIGEST_DOMAIN,
-        &(
-            &response.decision,
-            &response.module_command,
-            &response.provider_error,
-            &response.memory_write_intents,
-        ),
-    )
-}
-
-pub fn cognition_legacy_response_digest<A: Serialize, Q: Serialize>(
-    response: &oasis7_agent_api::DecisionResponse<A, Q>,
-) -> oasis7_agent_api::Digest32 {
-    h_v1(COGNITION_LEGACY_RESPONSE_DIGEST_DOMAIN, response)
-}
-
-pub fn classify_cognition_response_digest<A: Serialize, Q: Serialize>(
-    response: &oasis7_agent_api::DecisionResponse<A, Q>,
-    digest: &oasis7_agent_api::Digest32,
-) -> CognitionResponseDigestDisposition {
-    if digest == &cognition_response_digest(response) {
-        CognitionResponseDigestDisposition::Current
-    } else if digest == &cognition_legacy_response_digest(response) {
-        CognitionResponseDigestDisposition::Legacy
-    } else {
-        CognitionResponseDigestDisposition::Mismatch
-    }
-}
 
 pub fn validate_response_artifact_identity<A: Serialize, Q: Serialize>(
     response_context: &ContinuousAgentResponseContextV1<A, Q>,

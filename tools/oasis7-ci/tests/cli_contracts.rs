@@ -1,6 +1,8 @@
 mod arch_check_contracts;
 #[path = "arch_feature_policy_contracts.rs"]
 mod arch_feature_policy_contracts;
+mod cache_archive_contracts;
+mod execute_lane_contracts;
 mod full_result_contracts;
 #[path = "graph_reconcile_contracts.rs"]
 mod graph_reconcile_contracts;
@@ -17,6 +19,7 @@ mod security_regressions;
 #[path = "tier2_health_contracts.rs"]
 mod tier2_health_contracts;
 mod verify_gate_contracts;
+mod workspace_cache_contracts;
 
 use std::fs;
 use std::path::{Path, PathBuf};

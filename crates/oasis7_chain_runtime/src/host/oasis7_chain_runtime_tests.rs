@@ -235,16 +235,50 @@ fn parse_options_rejects_invalid_peer_limit_status_bind_and_unbound_gossip_peer(
 }
 
 #[test]
-fn startup_reconcile_bind_guard_rejects_occupied_status_bind() {
-    let occupied = TcpListener::bind("127.0.0.1:0").expect("reserve status port");
-    let status_addr = occupied.local_addr().expect("status addr").to_string();
-    let mut options =
-        parse_options(["--status-bind", status_addr.as_str()].into_iter()).expect("parse options");
-    options.replication_network_listen_addrs = vec!["/ip4/127.0.0.1/tcp/0".to_string()];
+fn startup_reconcile_bind_guard_rejects_occupied_or_unsupported_binds() {
+    let occupied_status = TcpListener::bind("127.0.0.1:0").expect("reserve status port");
+    let occupied_status_addr = occupied_status
+        .local_addr()
+        .expect("status addr")
+        .to_string();
+    let mut status_opts =
+        parse_options(["--status-bind", occupied_status_addr.as_str()].into_iter())
+            .expect("parse options");
+    status_opts.replication_network_listen_addrs = vec!["/ip4/127.0.0.1/tcp/0".to_string()];
+    assert!(
+        reserve_startup_reconcile_bind_guard(&status_opts)
+            .expect_err("occupied status bind must fail")
+            .contains("startup reconcile preflight failed: status bind")
+    );
 
-    let err = reserve_startup_reconcile_bind_guard(&options)
-        .expect_err("occupied status bind must fail before startup reconcile");
-    assert!(err.contains("startup reconcile preflight failed: status bind"));
+    let occupied_v4 = TcpListener::bind("127.0.0.1:0").expect("reserve replication port");
+    let v4_port = occupied_v4.local_addr().expect("replication addr").port();
+    let mut cases = vec![(
+        format!("/ip4/127.0.0.1/tcp/{v4_port}"),
+        "startup reconcile preflight failed: replication tcp listen",
+    )];
+    let occupied_v6 = TcpListener::bind("[::1]:0").ok();
+    if let Some(ref listener) = occupied_v6 {
+        let v6_port = listener.local_addr().expect("ipv6 replication addr").port();
+        cases.push((
+            format!("/ip6/::1/tcp/{v6_port}"),
+            "startup reconcile preflight failed: replication tcp listen",
+        ));
+    }
+    cases.push((
+        "/dns4/example.test/tcp/30333".to_string(),
+        "unsupported replication listen address",
+    ));
+
+    for (listen_addr, expected) in cases {
+        let status_addr = unused_loopback_tcp_addr();
+        let mut options = parse_options(["--status-bind", status_addr.as_str()].into_iter())
+            .expect("parse options");
+        options.replication_network_listen_addrs = vec![listen_addr];
+        let err = reserve_startup_reconcile_bind_guard(&options)
+            .expect_err("invalid or occupied replication listen must fail");
+        assert!(err.contains(expected), "unexpected error: {err}");
+    }
 }
 
 #[test]
@@ -266,48 +300,6 @@ fn startup_reconcile_bind_guard_rejects_occupied_gossip_bind() {
     let err = reserve_startup_reconcile_bind_guard(&options)
         .expect_err("occupied gossip bind must fail before startup reconcile");
     assert!(err.contains("startup reconcile preflight failed: gossip bind"));
-}
-
-#[test]
-fn startup_reconcile_bind_guard_rejects_occupied_replication_tcp_listen() {
-    let occupied = TcpListener::bind("127.0.0.1:0").expect("reserve replication port");
-    let port = occupied.local_addr().expect("replication addr").port();
-    let status_addr = unused_loopback_tcp_addr();
-    let mut options =
-        parse_options(["--status-bind", status_addr.as_str()].into_iter()).expect("parse options");
-    options.replication_network_listen_addrs = vec![format!("/ip4/127.0.0.1/tcp/{port}")];
-
-    let err = reserve_startup_reconcile_bind_guard(&options)
-        .expect_err("occupied replication listen must fail before startup reconcile");
-    assert!(err.contains("startup reconcile preflight failed: replication tcp listen"));
-}
-
-#[test]
-fn startup_reconcile_bind_guard_rejects_occupied_replication_ipv6_tcp_listen() {
-    let Ok(occupied) = TcpListener::bind("[::1]:0") else {
-        return;
-    };
-    let port = occupied.local_addr().expect("replication addr").port();
-    let status_addr = unused_loopback_tcp_addr();
-    let mut options =
-        parse_options(["--status-bind", status_addr.as_str()].into_iter()).expect("parse options");
-    options.replication_network_listen_addrs = vec![format!("/ip6/::1/tcp/{port}")];
-
-    let err = reserve_startup_reconcile_bind_guard(&options)
-        .expect_err("occupied ipv6 replication listen must fail before startup reconcile");
-    assert!(err.contains("startup reconcile preflight failed: replication tcp listen"));
-}
-
-#[test]
-fn startup_reconcile_bind_guard_rejects_unsupported_replication_listen_addr() {
-    let status_addr = unused_loopback_tcp_addr();
-    let mut options =
-        parse_options(["--status-bind", status_addr.as_str()].into_iter()).expect("parse options");
-    options.replication_network_listen_addrs = vec!["/dns4/example.test/tcp/30333".to_string()];
-
-    let err = reserve_startup_reconcile_bind_guard(&options)
-        .expect_err("unsupported replication listen must fail closed before startup reconcile");
-    assert!(err.contains("unsupported replication listen address"));
 }
 
 #[test]
