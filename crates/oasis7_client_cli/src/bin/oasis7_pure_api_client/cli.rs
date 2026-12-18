@@ -231,6 +231,46 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
                 with_snapshot,
             }
         }
+        "quote-schedule-recipe" => {
+            let (mut factory_id, mut recipe_id, mut batches) = (None, None, None);
+            let (mut player_id, mut priv_hex, mut pub_hex) = (None, None, None);
+            while let Some(flag) = args.peek() {
+                match flag {
+                    "--factory-id" | "--recipe-id" | "--player-id" | "--private-key-hex"
+                    | "--public-key-hex" => {
+                        let f = args.next().expect("peeked flag");
+                        let v = Some(args.value(&f)?);
+                        match f.as_str() {
+                            "--factory-id" => factory_id = v,
+                            "--recipe-id" => recipe_id = v,
+                            "--player-id" => player_id = v,
+                            "--private-key-hex" => priv_hex = v,
+                            _ => pub_hex = v,
+                        }
+                    }
+                    "--batches" => {
+                        args.next();
+                        batches =
+                            Some(args.value("--batches")?.parse::<i64>().map_err(|_| {
+                                "invalid integer value for `--batches`".to_string()
+                            })?);
+                    }
+                    "-h" | "--help" => return Err(usage()),
+                    _ => return Err(format!("unknown quote-schedule-recipe flag `{flag}`")),
+                }
+            }
+            Command::QuoteScheduleRecipe {
+                request: ScheduleRecipeQuoteRequest {
+                    factory_id: required_flag(factory_id, "--factory-id")?,
+                    recipe_id: required_flag(recipe_id, "--recipe-id")?,
+                    batches: required_flag(batches, "--batches")?,
+                    player_id: required_flag(player_id, "--player-id")?,
+                    public_key: pub_hex,
+                    auth: None,
+                },
+                private_key_hex: required_flag(priv_hex, "--private-key-hex")?,
+            }
+        }
         "quote-transfer-material" => {
             let (mut requester, mut from_l, mut to_l, mut kind) = (None, None, None, None);
             let (mut amount, mut distance_km, mut priority) = (None, None, None);

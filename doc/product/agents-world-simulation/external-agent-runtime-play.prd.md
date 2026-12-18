@@ -258,7 +258,7 @@ Trace ID: O7-REQ-d30925fe-d798-4056-9641-062255931a61
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-simulator/llm/external-agent-game-api.design.md#api-auth)与[资源关系隔离](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-relationship-isolation)覆盖连接认证、设备配对、自有/受托共存与撤销隔离。
 - 实现状态：部分实现
-- 实现与验证依据：同[基线 `B-ef28`](#ext-shared-review-baselines) 及 [client.rs#L295](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L295)（原生设备签名、当前 task fence 与完整 context 验证）；剩余 Game API 配对/token、全部费用路由及入口组合未闭合。
+- 实现与验证依据：同[基线 `B-ef28`（`client.rs#L295`）](#ext-shared-review-baselines)（原生设备签名、当前 task fence 与完整 context 验证）；剩余 Game API 配对/token、全部费用路由及入口组合未闭合。
 - 剩余范围：Game API配对/token、全部费用路由、同 Runtime 自有/受托隔离及入口组合。新增共存目标未由上述历史 prepared-world 证据验证。
 
 - 要求：开始任务前必须分别核对稳定参与主体、游戏 Agent 实体与执行实例，以及该资源上的 canonical owner / 有效委托关系。同一 Runtime 可以控制自有 Agent 并接受其他玩家委托，逐 world/Agent/task 隔离权限、目标和预算，不引入互斥 mode；撤销一份委托只失效其授权范围，不改变自有角色或其他独立委托。更换 Runtime、模型或支付路由不获得他人权限或费用资格。接入软件本身不赠送实体、重复 starter 或维护豁免；正常注册/首次绑定不被误当额外经济 ClaimAgent 收费。
@@ -275,7 +275,7 @@ Trace ID: O7-REQ-aad7b341-83b1-4402-8ebc-8540db36ccfb
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-simulator/llm/external-agent-game-api.design.md#api-context)覆盖授权观察、完整目标、合法目录与过期上下文拒绝。
 - 实现状态：部分实现
-- 实现与验证依据：同[基线 `B-ef28`](#ext-shared-review-baselines) 及 [client.rs#L114](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L114)（原生 capabilities、industry 有界观察与完整目标 context）；剩余完整首局 catalog、所有声明能力和失败表面未闭合。
+- 实现与验证依据：同[基线 `B-ef28`（`client.rs#L114`）](#ext-shared-review-baselines)（原生 capabilities、industry 有界观察与完整目标 context）；剩余完整首局 catalog、所有声明能力和失败表面未闭合。
 - 剩余范围：完整首局catalog、所有声明能力和失败表面。
 
 - 要求：Runtime 必须能理解授权视角下的观察、当前目标、可用能力、必要输入和失败含义；声明支持的玩法所需能力必须可经同一权威路径执行。能力或前置条件变化时，接入层必须明确反映限制，不把无法解析或不允许的能力公布成可用。
@@ -291,7 +291,7 @@ Trace ID: O7-REQ-bd792456-4b98-4891-b5e3-e24b1de4f1a1
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-loop)覆盖实际Runtime控制/决策循环、上下文与旧目标失效。
 - 实现状态：部分实现
-- 实现与验证依据：同[基线 `B-ef28`](#ext-shared-review-baselines) 及 [client.rs#L505](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L505)（原生完整 Context 读取及客户端行动/结果接口）；剩余双 Runtime 自主首局、长期会话与工具编排未闭合。
+- 实现与验证依据：同[基线 `B-ef28`（`client.rs#L505`）](#ext-shared-review-baselines)（原生完整 Context 读取及客户端行动/结果接口）；剩余双 Runtime 自主首局、长期会话与工具编排未闭合。
 - 剩余范围：双Runtime自主首局、长期会话与工具编排。
 
 - 要求：在有效授权内，Runtime 必须能够利用其声明保留的规划、会话上下文和工具编排能力自主形成后续决策；接入方式及能力裁剪必须明示，不能要求用户逐动作重新输入任务。世界事实与 Runtime 的计划、推测和私有记忆必须可区分。
@@ -308,7 +308,7 @@ Trace ID: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7
 - 系统设计依据：[原操作与权威反馈](../../world-simulator/llm/external-agent-game-api.design.md#api-result-feedback)、[实际 Runtime 输入接续](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-result-feedback)和[玩家同源投影](../../world-simulator/viewer/external-agent-world-view.design.md#view-runtime-results)共同承接成功/拒绝/失败/待决与恢复未知、原主体和请求关联、序列/持久接收、实际输入交付、同代恢复及有界完整性；原结果已确认、Runtime 已接收、下一决策与新世界成果分别成立，不把 ACK 或模型文字代签后两者。
 - 验证方法：[对应合同验收](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-result-feedback)。
 - 实现状态：部分实现
-- 实现与验证依据：同[基线 `B-ef28`](#ext-shared-review-baselines) 及 [client.rs#L389](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L389)（原签名缓存、lookup/replay 及同回执恢复，含历史两次实际移动）；剩余全部拒绝/失败组合及玩家反馈端到端未闭合。
+- 实现与验证依据：同[基线 `B-ef28`（`client.rs#L389`）](#ext-shared-review-baselines)（原签名缓存、lookup/replay 及同回执恢复，含历史两次实际移动）；剩余全部拒绝/失败组合及玩家反馈端到端未闭合。
 - 核对日期与基线：2026-11-05 `B-cca8` / 2026-10-15 `B-ef28` 及 loopback `4e94163a`（[同本节共同基线](#ext-shared-review-baselines)）。
 - 剩余范围：完整 Game API 反馈投影、两外部 driver 的持久交付与原 run 核对、Viewer/pure_api 实际消费和成功反馈进入后续决策仍须接通并逐组合验收。既有 native/loopback/历史 prepared-world 证据只保留原范围。
 
@@ -325,7 +325,7 @@ Trace ID: O7-REQ-091d6c22-fca5-4284-91dd-2edce9ef440b
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-goal)覆盖目标保存/激活/采纳/用于决策分层及旧版本阻断。
 - 实现状态：部分实现
-- 实现与验证依据：同[基线 `B-ef28`](#ext-shared-review-baselines) 及 [client.rs#L505](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L505)（当前目标关联 Context 读取与验证）；剩余完整 UI 草稿/受理/应用、delivery/adoption 与停止交错未闭合。
+- 实现与验证依据：同[基线 `B-ef28`（`client.rs#L505`）](#ext-shared-review-baselines)（当前目标关联 Context 读取与验证）；剩余完整 UI 草稿/受理/应用、delivery/adoption 与停止交错未闭合。
 - 剩余范围：完整UI草稿/受理/应用、delivery/adoption与停止交错。
 
 - 要求：玩家必须能够对合法绑定的 Agent 调整持续目标或提示词，并区分草稿、已接受、已应用和被阻塞；后续决策必须消费当时有效的目标与委托。停止后续委托不自动取消或抹去已有待决行动。
@@ -360,7 +360,7 @@ Trace ID: O7-REQ-4a8be58c-bcda-4efe-b199-1cf9bd9b3330
 - 系统设计依据：[世界任务恢复](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-recovery)承接协作原子控制、恢复切点、游标缺口和旧 fence 拒绝；[私有上下文恢复](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-private-context-recovery)补齐执行方来源与范围、原 run/操作核对、当前可信基线、重规划及迟到报告隔离。
 - 产品表达与验证方法：[私有上下文恢复体验](external-agent-runtime-play.design.md#private-context-recovery-experience)区分未知、接续、未接续、重规划及世界成果；[专业验证场景](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-private-context-recovery)按实际入口和 Runtime 分别核对。方法存在不表示实际通过。
 - 实现状态：部分实现
-- 实现与验证依据：同[基线 `B-ef28`](#ext-shared-review-baselines) 及 [client.rs#L322](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L322)（持久原 prepare/行动与未知结果只查询原请求）；剩余完整断连/重启、私有记忆丢失提示和旧授权负例未闭合。
+- 实现与验证依据：同[基线 `B-ef28`（`client.rs#L322`）](#ext-shared-review-baselines)（持久原 prepare/行动与未知结果只查询原请求）；剩余完整断连/重启、私有记忆丢失提示和旧授权负例未闭合。
 - 核对日期与基线：2026-11-04 设计补核 `c3862d479ba835bddde3539e8e8e97c5cb563166` / 2026-10-15 `B-ef28`（[同本节共同基线](#ext-shared-review-baselines)）。
 - 状态适用版本：[认知生命周期承接及验证表](../../world-runtime/runtime/agent-cognition-lifecycle.design.md#1-boundary-map)中基于 `9b6a7674458cd0b7a61fcca2fabbe1a5377ab737` 源码审读所记的 `EXT remains partial design/implementation` 不包含本次新增适配设计；当前整体设计状态以本条此次补核为准。其有限 Runtime 依赖、未实跑结论及原 journal/profile 合同继续有效，不能将此处设计状态更新解释为补齐了其实现或运行证据。
 - 剩余范围：实现/验证仍须交付完整断连/重启、实际 driver 的私有上下文报告、玩家告知与可信重规划、双 Agent 隔离及旧授权/迟到结果负例；同候选下分别证明受支持 Runtime 与 Viewer/pure API。长期人格、跨 Runtime 私有记忆迁移不是本条已采纳范围，不以本次设计覆盖扩张承诺。
@@ -397,7 +397,7 @@ Trace ID: O7-REQ-7283b901-ea06-49e3-956d-2bad46b6c89d
 - 系统设计依据：[同一首局组合](../../world-simulator/llm/external-agent-game-api.design.md#api-first-session-composition)具体连接真实 driver/Skill、动态目录、现行 production_only 首产物、真实 blocker 后继续、新目标实际应用、按声明入口离开/回访及断连/进程恢复；它消费原玩法、协作、结果与恢复 authority；两个 Runtime 和适用入口分别取证，不把部署分工或一个局部成功当完整首局。
 - 验证方法：[对应合同验收](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-first-session)。
 - 实现状态：部分实现
-- 实现与验证依据：同[基线 `B-ef28`](#ext-shared-review-baselines) 及 [client.rs#L428](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L428)（原生签名行动提交与原结果查询接口）；剩余 OpenClaw 及 Codex 各自完整首局、工业链与组合恢复未闭合。
+- 实现与验证依据：同[基线 `B-ef28`（`client.rs#L428`）](#ext-shared-review-baselines)（原生签名行动提交与原结果查询接口）；剩余 OpenClaw 及 Codex 各自完整首局、工业链与组合恢复未闭合。
 - 剩余范围：OpenClaw 与 Codex 各自完整首局、工业链、目标应用、真实阻塞/继续及所有适用恢复/表面仍未闭合。历史 prepared-world 真实模型记录及原 cleanup 失败维持原候选与范围，不推导当前端到端完成。
 
 - 要求：OpenClaw 与 Codex 必须分别在声明组合内完成 §2.2 的首局闭环，并提供可追溯的权威结果、目标调整、阻塞与恢复证据。旧 P0 smoke、单次调用、累计动作数量或另一 Runtime 的成功均不能代签。
@@ -413,7 +413,7 @@ Trace ID: O7-REQ-a5bbf6e4-3e71-4d48-9eba-68c50867c95c
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-skill)覆盖可信Skill分发、适用版本、安装和不兼容失败。
 - 实现状态：部分实现
-- 实现与验证依据：同[基线 `B-ef28`](#ext-shared-review-baselines) 及 [client.rs#L46](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L46)（普通签名客户端配置加载和受控连接入口）；剩余两个 Runtime 的公开安装、版本兼容和冷启动接入未闭合。
+- 实现与验证依据：同[基线 `B-ef28`（`client.rs#L46`）](#ext-shared-review-baselines)（普通签名客户端配置加载和受控连接入口）；剩余两个 Runtime 的公开安装、版本兼容和冷启动接入未闭合。
 - 剩余范围：两个Runtime的公开安装、版本兼容和冷启动接入。
 
 - 要求：首批 OpenClaw、Codex 均必须有来源和适用版本可核对的官方 Skill 使用路径，能指导 Runtime 发现受授权游戏 API、完成接入和首个合法游戏动作，并提供版本不兼容、安装/调用失败的修复说明；不能将仓库内部 Bridge、静态假能力或原始脚本维护经验当作用户必要前置。
@@ -430,7 +430,7 @@ Trace ID: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b
 - 系统设计依据：[统一路由与 DTO](../../world-simulator/llm/external-agent-game-api.design.md#api-wire)及[合法能力和首局组合](../../world-simulator/llm/external-agent-game-api.design.md#api-first-session-composition)承接普通 HTTP 客户端的发现、授权读取、动态 schema/catalog、查询、真实调用、原结果与有界增量恢复，要求首局必需能力和实际 parser/admission/consumer 一致，可选包装不改变世界语义。
 - 验证方法：[对应合同验收](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-wire)。
 - 实现状态：部分实现
-- 实现与验证依据：同[基线 `B-ef28`](#ext-shared-review-baselines) 及 [client.rs#L271](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L271)（独立原生签名 HTTP 客户端的 context、行动、lookup 和工业观察）；剩余完整 `/v1/game` 写路由、配对及可恢复增量闭环未闭合。
+- 实现与验证依据：同[基线 `B-ef28`（`client.rs#L271`）](#ext-shared-review-baselines)（独立原生签名 HTTP 客户端的 context、行动、lookup 和工业观察）；剩余完整 `/v1/game` 写路由、配对及可恢复增量闭环未闭合。
 - 剩余范围：完整 /v1/game 写路由、配对、首局所需目录/真实消费者与可恢复增量闭环仍须实现及验证。普通原生客户端、历史 prepared-world 或 CLI 的局部能力不代签完整 Game API，也不表示公开写入已开放。
 
 - 要求：无需特定 Provider Bridge 或内置模型进程，具有有效游戏权限的普通网络客户端必须能够协商版本、读取授权世界观察、查询对象和合法能力、提交意图、区分受理与结算、追读权威 receipt/状态并以可恢复增量方式继续。首局工业链需要的合法行动必须在此通道上可发现且实际可调用；MCP/CLI 包装不得改变业务语义。
@@ -447,7 +447,7 @@ Trace ID: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458
 - 系统设计依据：[当前身份和委托](../../world-simulator/llm/external-agent-game-api.design.md#api-auth)、[context 与活动 turn](../../world-simulator/llm/external-agent-game-api.design.md#api-context)、[稳定原键和唯一效果](../../world-simulator/llm/external-agent-game-api.design.md#api-actions)及[并发/限流/未知提交恢复](../../world-simulator/llm/external-agent-game-api.design.md#api-retry-safety)共同承接本地/远程鉴权、跨主体拒绝、当前额度、结构化失败与原结果恢复。
 - 验证方法：[对应合同验收](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-safety)。
 - 实现状态：部分实现
-- 实现与验证依据：同[基线 `B-ef28`](#ext-shared-review-baselines) 及 [client.rs#L389](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L389)（原请求持久化、同 Context 异动作冲突及签名 context 验证）；剩余完整 Game API token/限流/远程部署与权限竞态验收未闭合。
+- 实现与验证依据：同[基线 `B-ef28`（`client.rs#L389`）](#ext-shared-review-baselines)（原请求持久化、同 Context 异动作冲突及签名 context 验证）；剩余完整 Game API token/限流/远程部署与权限竞态验收未闭合。
 - 剩余范围：完整 Game API token/并发与配额、远程部署、权限变化竞态、未知原结果和当前读权组合仍须实现及验收。已有原生签名/恢复子集不代签全部路由、远程或两个 Runtime。
 
 - 要求：本地与远程 Game API 都必须基于可信身份、明确的游戏 Agent 委托和适用读写范围授予能力；不接受仅凭公开身份/路由字符串、模型密钥或 Skill 内容取得其他主体的权限。延迟、重试、并发、预算/限流、权限变化及未知提交必须有结构化可恢复结果；已结算行动只能被核对，不能通过新连接产生第二次世界效果。
@@ -463,7 +463,7 @@ Trace ID: O7-REQ-68ffc843-8679-4ad9-8cef-10a239a29c73
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-simulator/llm/external-agent-game-api.design.md#api-cutover)覆盖新主路径独立、旧Bridge迁移和历史保留。
 - 实现状态：部分实现
-- 实现与验证依据：同[基线 `B-ef28`](#ext-shared-review-baselines) 及 [client.rs#L428](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L428)（原生 Game 客户端经 World Service 而非旧 Provider callback 提交）；剩余完整 Skill 首局及关闭旧 Bridge 后的独立组合验收未闭合。
+- 实现与验证依据：同[基线 `B-ef28`（`client.rs#L428`）](#ext-shared-review-baselines)（原生 Game 客户端经 World Service 而非旧 Provider callback 提交）；剩余完整 Skill 首局及关闭旧 Bridge 后的独立组合验收未闭合。
 - 剩余范围：完整Skill首局及关闭旧Bridge后的独立组合验收。
 
 - 要求：首期默认体验和代表性首局的实际运行证据必须由 Skill 引导并经独立 Game API 完成；旧 Provider callback、mock/直接模型调用、旧 CLI 兼容名或共享 DTO 存在不能替代。若新路径满足功能与权威前置，可废弃旧 Bridge 的非必要业务/文档/脚本，不把兼容负担强加给新产品；必须保留仍有真实依赖的世界历史、委托与其他主责能力。
