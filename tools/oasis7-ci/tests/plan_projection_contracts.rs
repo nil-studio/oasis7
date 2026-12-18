@@ -5,6 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use oasis7_ci::json_lite::parse_json_strict;
 use oasis7_ci::plan_projection::{
     build_selection_projection, compute_artifact_partitions, supports_universal_v2,
 };
@@ -286,6 +287,54 @@ fn targeted_fast_plan_emits_compact_partitions_and_defers_formal_suites() {
     assert!(
         proj.github_outputs_txt
             .contains("ordinary_partitions=[\"native-0\",\"native-1\"]\n")
+    );
+}
+
+#[test]
+fn single_package_targeted_policy_keeps_one_ordinary_owner() {
+    let source = SYNTHETIC_PROJECTION_TOML
+        .replace(
+            "changed_files = [\"modules/alpha_core/src/lib.rs\"]",
+            "changed_files = [\"modules/delta_heavy/src/tests.rs\"]",
+        )
+        .replace("test_policy_changed = false", "test_policy_changed = true");
+    let req = parse_plan_request(&source).expect("parse targeted test-policy change");
+    let res = execute_plan(&req, None).expect("execute targeted test-policy plan");
+    let projection = build_selection_projection(&req, &res).expect("project ordinary owner");
+    let json = parse_json_strict(&projection.selection_json).expect("parse selection JSON");
+    let plan = json.as_object().unwrap();
+    let contract = plan["ordinary_execution_contract"].as_object().unwrap();
+
+    assert_eq!(projection.scope, "targeted");
+    assert!(
+        projection
+            .groups
+            .iter()
+            .any(|group| group == "oasis7_required")
+    );
+    assert_eq!(plan["test_policy_changed"].as_bool(), Some(true));
+    assert_eq!(
+        plan["ordinary_required_tier_lock_version"].as_int(),
+        Some(1)
+    );
+    assert!(!plan.contains_key("ordinary_artifact_partition_version"));
+    assert!(!plan.contains_key("ordinary_artifact_delivery_version"));
+    assert!(!plan.contains_key("ordinary_clippy_group"));
+    assert_eq!(contract["mode"].as_str(), Some("artifact-v1"));
+    assert_eq!(
+        contract["selected_packages"].to_compact_json(),
+        r#"["delta_heavy"]"#
+    );
+    assert_eq!(contract["partitions"].to_compact_json(), r#"["all"]"#);
+    assert_eq!(
+        contract["artifact_partitions"].to_compact_json(),
+        r#"["controls","runtime","component-libs","integrations-0","integrations-1"]"#
+    );
+    assert!(
+        projection
+            .github_outputs_txt
+            .lines()
+            .any(|line| line == r#"ordinary_partitions=["all"]"#)
     );
 }
 
