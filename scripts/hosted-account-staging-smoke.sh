@@ -27,6 +27,7 @@ Options:
   --startup-timeout <secs>       Wait timeout for launcher HTTP listener (default: 120)
   --out-dir <path>               Artifact root (default: output/playwright/hosted-account)
   --viewer-host 127.0.0.1         Loopback-only viewer HTTP bind
+  --check-browser-continue       Verify Viewer Continue pins before and after login, including default-off
   --viewer-port <port>           Viewer HTTP port (default: 6411)
   --web-bind <host:port>         Viewer WS bind (default: 127.0.0.1:6412)
   --live-bind <host:port>        Runtime live bind (default: 127.0.0.1:6413)
@@ -96,6 +97,7 @@ otp_timeout_secs=90
 startup_timeout_secs=120
 out_root="output/playwright/hosted-account"
 viewer_host="127.0.0.1"
+check_browser_continue=0
 viewer_port="6411"
 web_bind="127.0.0.1:6412"
 live_bind="127.0.0.1:6413"
@@ -135,6 +137,10 @@ while [[ $# -gt 0 ]]; do
     --viewer-host)
       viewer_host="${2:-}"
       shift 2
+      ;;
+    --check-browser-continue)
+      check_browser_continue=1
+      shift
       ;;
     --viewer-port)
       viewer_port="${2:-}"
@@ -382,7 +388,7 @@ stop_launcher() {
 
 login_round() {
   SMOKE_MAILBOX="$login_handle" SMOKE_OTP_COMMAND="$otp_fetch_command" \
-    python3 - "$viewer_port" "$otp_timeout_secs" "$1" "$run_dir" "$check_model_management" <<'PY'
+    python3 - "$viewer_port" "$otp_timeout_secs" "$1" "$run_dir" "$check_model_management" "$check_browser_continue" <<'PY'
 import http.client
 import json
 import os
@@ -392,12 +398,12 @@ import sys
 import time
 from http.cookies import SimpleCookie
 
-port, timeout, attempt, directory, check_management = sys.argv[1:]
+port, timeout, attempt, directory, check_management, check_continue = sys.argv[1:]
 origin = os.environ["OASIS7_HOSTED_WEBAUTHN_ORIGINS"].split(",")[0].strip()
 cookies = SimpleCookie()
 csrf = None
 
-def exchange(path, payload=None, *, status=200, cookie_header=None):
+def exchange(path, payload=None, *, status=200, cookie_header=None, html=False):
     # Only send cookies back to this one local launcher. Never follow redirects.
     connection = http.client.HTTPConnection("127.0.0.1", int(port), timeout=30)
     headers = {"Origin": origin, "Sec-Fetch-Site": "same-origin"}
@@ -416,7 +422,7 @@ def exchange(path, payload=None, *, status=200, cookie_header=None):
             raise SystemExit(f"{attempt}: {path} returned HTTP {reply.status}; expected {status}")
         for value in reply.headers.get_all("Set-Cookie", []):
             cookies.load(value)
-        result = json.load(reply)
+        result = reply.read() if html else json.load(reply)
     finally:
         connection.close()
     return result
@@ -429,6 +435,33 @@ def request(path, payload=None):
     csrf = result.get("csrf_token", csrf)
     return result
 
+def verify_continue():
+    if check_continue != "1":
+        return
+    # Confirm that neither the URL nor an authenticated cookie can select
+    # a different world, signing service or upstream in the injected config.
+    enabled = os.environ.get("OASIS7_BROWSER_ORTHOGONAL_CONTINUE_ENABLED", "0")
+    if enabled not in ("0", "1"):
+        raise SystemExit("invalid Continue opt-in")
+    path = "/viewer.html?orthogonalContinue=" + ("0" if enabled == "1" else "1")
+    html = exchange(path + "&endpoint=https://other.example&world_id=other", html=True)
+    nodes = re.findall(rb'<script id="oasis7-viewer-runtime-config" type="application/json">([^<]*)</script>', html)
+    if len(nodes) != 1:
+        raise SystemExit("expected exactly one Viewer runtime config")
+    config = json.loads(nodes[0])
+    if config.get("deploymentMode") != "hosted_public_join":
+        raise SystemExit("Viewer is not using the hosted deployment")
+    if enabled == "0":
+        if "orthogonalContinue" in config:
+            raise SystemExit("Continue exposed without opt-in")
+        return
+    trust = json.loads(os.environ["OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST"])
+    expected = {"world": trust["world"], "servicePublicKey": trust["service_public_key"]}
+    if (expected["world"]["world_id"] != os.environ["OASIS7_HOSTED_WORLD_ID"]
+            or config.get("orthogonalContinue") != expected):
+        raise SystemExit("Continue deployment pins mismatch")
+
+verify_continue()
 if not request("/capabilities")["email"]["available"] or not csrf:
     raise SystemExit("Identity v2 email unavailable")
 mailbox = os.environ["SMOKE_MAILBOX"]
@@ -461,6 +494,7 @@ if result["phase"] != "authenticated" or not identity:
 session = request("/session")
 if session["authentication"]["state"] != "authenticated" or session["account"]["account_id"] != identity:
     raise SystemExit("unexpected session identity")
+verify_continue()
 model_base = "/v1/agent-client"
 if check_management == "1":
     capability = exchange(f"{model_base}/capabilities")
