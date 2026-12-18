@@ -22,7 +22,7 @@ use super::super::super::super::super::super::driver_replicated_input::borrowed_
 
 #[allow(dead_code)] // dark: #8337
 #[derive(Debug)]
-pub(crate) enum PaidPrivateEntryError {
+pub(super) enum PaidPrivateEntryError {
     Binding(String),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
     Catalog(borrowed_catalog::Error),
@@ -42,7 +42,7 @@ impl PrivateHeaderEntryV3 {
 
     /// Dark #8337. Decode certified private entry actions under `MemoryBudget`.
     #[allow(dead_code)] // dark: #8337
-    pub(crate) fn decode_paid_actions(
+    pub(super) fn decode_paid_actions(
         &self,
         raw_actions: &ReservedValue<Vec<u8>>,
         memory: &MemoryBudget,
@@ -74,7 +74,7 @@ impl PrivateHeaderEntryV3 {
     /// Dark #8337. Bridge a budgeted certified entry into `OwnedBatch`, dropping
     /// `raw_actions` before catalog retention so decoded actions stay covered.
     #[allow(dead_code)] // dark: #8337
-    pub(crate) fn retain_paid_catalog(
+    pub(super) fn retain_paid_catalog(
         &self,
         raw_actions: ReservedValue<Vec<u8>>,
         memory: &MemoryBudget,
