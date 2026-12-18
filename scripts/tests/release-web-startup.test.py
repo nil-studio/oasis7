@@ -334,6 +334,80 @@ RENDERER="$2"
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("status=37", result.stderr)
 
+    def test_email_smoke_requires_explicit_world_service_and_staging_environment(self):
+        smoke = ROOT / "scripts/hosted-account-staging-smoke.sh"
+        args = ["bash", str(smoke), "--skip-build", "--login-handle", "qa@example.invalid",
+                "--otp-fetch-command", "false"]
+        env = {"PATH": os.environ["PATH"], "OASIS7_HOSTED_IDENTITY_V2_ENABLED": "1",
+               "OASIS7_HOSTED_EMAIL_ENABLED": "1", "OASIS7_HOSTED_WORLD_ID": "qa",
+               "OASIS7_HOSTED_WEBAUTHN_ORIGINS": "https://qa.example.invalid",
+               "OASIS7_HOSTED_IDENTITY_ENVIRONMENT": "staging"}
+        staging = ["--mode", "staging"]
+        for extra, overrides, error in [
+            ([], {}, "--world-fixture-bin"),
+            (["--web-bind", "0.0.0.0:1234"], {}, "127.0.0.1"),
+            (["--live-bind", "localhost:1234"], {}, "127.0.0.1"),
+            (staging, {"OASIS7_HOSTED_IDENTITY_ENVIRONMENT": "production"}, "ENVIRONMENT=staging"),
+            (staging, {}, "OASIS7_WORLD_SERVICE_ENDPOINT"),
+            (staging, {"OASIS7_WORLD_SERVICE_" + k: "other" for k in (
+                "ENDPOINT", "PUBLIC_KEY", "WORLD_ID", "GENESIS_DIGEST", "SCOPE", "READ_PRIVATE_KEY"
+            )}, "identities differ"),
+        ]:
+            with self.subTest(args=extra, error=error):
+                result = subprocess.run(args + extra, env={**env, **overrides},
+                                        text=True, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(error, result.stderr)
+
+    def test_email_smoke_uses_owned_signed_fixture_and_cleans_up_on_launcher_exit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            launcher = root / "launcher"
+            fixture = root / "fixture"
+            launcher.write_text("""#!/usr/bin/env bash
+set -eu
+test "$OASIS7_HOSTED_LOGIN_SMTP_PASSWORD" = "mock"
+test "$OASIS7_WORLD_SERVICE_WORLD_ID" = "qa"
+test "$OASIS7_HOSTED_WORLD_ID" = "$OASIS7_WORLD_SERVICE_WORLD_ID"
+test "$OASIS7_WORLD_SERVICE_ENDPOINT" = http://127.0.0.1:1234
+test -z "${OASIS7_LOCAL_WORLD_DIR:-}${OASIS7_WORLD_SERVICE_FORMAL_TRUST_FILE:-}"
+printf '%s' "$OASIS7_RELEASE_WEB_FIXTURE_CONFIG" > "$TMPDIR/started"
+exit 38
+""")
+            fixture.write_text("""#!/usr/bin/env python3
+import json, os, pathlib, sys, time
+assert not os.environ.get("OASIS7_HOSTED_LOGIN_SMTP_PASSWORD")
+assert not os.environ.get("OASIS7_HOSTED_IDENTITY_SESSION_KEY")
+if sys.argv[1] == "--list":
+    print("qa_conformance::release_web_fixture::serve_release_web_fixture: test")
+    sys.exit(0)
+config = pathlib.Path(os.environ["OASIS7_RELEASE_WEB_FIXTURE_CONFIG"])
+data = dict(ENDPOINT="http://127.0.0.1:1234", SCOPE="public", WORLD_ID="qa",
+            GENESIS_DIGEST="mock", PUBLIC_KEY="mock", READ_PRIVATE_KEY="mock")
+config.write_text(json.dumps({"OASIS7_WORLD_SERVICE_"+k:v for k,v in data.items()}))
+while not pathlib.Path(os.environ["OASIS7_RELEASE_WEB_FIXTURE_STOP"]).exists():
+    time.sleep(.05)
+pathlib.Path(os.environ["TMPDIR"], "stopped").touch()
+""")
+            for path in (launcher, fixture):
+                path.chmod(0o700)
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                port = listener.getsockname()[1]
+            result = subprocess.run([
+                "bash", str(ROOT / "scripts/hosted-account-staging-smoke.sh"), "--skip-build",
+                "--login-handle", "qa@example.invalid", "--otp-fetch-command", "false",
+                "--world-fixture-bin", str(fixture), "--launcher-bin", str(launcher),
+                "--local-server-bin", str(launcher), "--out-dir", tmp, "--viewer-port", str(port),
+            ], env={"PATH": os.environ["PATH"], "TMPDIR": tmp, "OASIS7_LOCAL_WORLD_DIR": "ambient",
+                    "OASIS7_WORLD_SERVICE_ENDPOINT": "invalid", "OASIS7_WORLD_SERVICE_FORMAL_TRUST_FILE": "ambient",
+                    "OASIS7_HOSTED_LOGIN_SMTP_PASSWORD": "mock"},
+                capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("launcher exited", result.stderr)
+            self.assertTrue((root / "stopped").exists(), result.stderr)
+            self.assertFalse(Path((root / "started").read_text()).parent.exists())
+
     def test_fixture_early_exit_is_reported(self):
         library = ROOT / "scripts/release-web-fixture-lib.sh"
         result = subprocess.run(["bash", "-c", f"source {library}; (exit 23) & release_web_fixture_pid=$!; sleep .1; release_web_check_startup"], capture_output=True, text=True)
