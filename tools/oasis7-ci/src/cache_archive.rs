@@ -21,6 +21,13 @@ use crate::sha256::Sha256;
 use crate::workspace_cache::to_python_sorted_json;
 use crate::workspace_cache_units::validate_cache_rel_path;
 
+#[path = "cargo_build_observer.rs"]
+pub mod cargo_build_observer;
+#[path = "cargo_target_cache.rs"]
+pub mod cargo_target_cache;
+#[path = "cargo_target_restore.rs"]
+pub mod cargo_target_restore;
+
 pub const DEFAULT_STAGING_BYTES: u64 = 6 * 1024 * 1024 * 1024;
 pub const MANIFEST_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_FILES: usize = 20_000;
@@ -935,7 +942,14 @@ pub fn measure_upload_bound(archive: &Path, root: &Path) -> Result<JsonValue, St
 }
 
 pub fn cmd_cache_archive(args: &[String]) -> i32 {
-    match run_cache_archive(args) {
+    let result = match args.first().map(String::as_str) {
+        Some("target-record") => cargo_target_cache::run_target_record(&args[1..]),
+        Some("target-restore") => cargo_target_restore::run_target_restore(&args[1..]),
+        Some("scan-bin-deps") => cargo_build_observer::run_scan_bin_deps(&args[1..]),
+        Some("parse-build-stream") => cargo_build_observer::run_parse_build_stream(&args[1..]),
+        _ => run_cache_archive(args),
+    };
+    match result {
         Ok(()) => 0,
         Err(msg) => {
             eprintln!("ci-cache-archive: {msg}");
