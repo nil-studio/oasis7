@@ -147,24 +147,3 @@ pub fn build_formal_changes_page(
     }
     Ok(page)
 }
-
-pub type FormalBusinessChangesCursorV1 =
-    oasis7_client_api::world_service::FormalBusinessChangesCursorV1;
-pub use oasis7_game_client::formal_business::{
-    VerifiedFormalChangesCursorV1, VerifiedFormalChangesPageV1,
-};
-pub fn verify_formal_changes_page(
-    verifier: &mut FormalReadVerifier,
-    source: &VerifiedFormalChangesCursorV1,
-    read_authority_digest: &str,
-    page: &FormalBusinessChangesPageV1<WorldServiceProjection>,
-    reader_public_key: &str,
-) -> Result<VerifiedFormalChangesPageV1, String> {
-    oasis7_world_projection::formal_read::verify_changes_page(
-        verifier,
-        source,
-        read_authority_digest,
-        page,
-        reader_public_key,
-    )
-}
