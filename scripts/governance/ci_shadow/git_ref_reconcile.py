@@ -38,6 +38,7 @@ from ci_shadow.shadow_parity import (  # noqa: E402
     _ensure_non_symlink_dir,
     _ensure_regular_non_symlink_file,
     _ensure_repo_rel_file,
+    _extract_validated_split_from,
     _is_safe_rel_path,
     _resolve_cargo_dep_names,
     _toml_quote,
@@ -192,10 +193,12 @@ def extract_trusted_baseline_graph_from_git_ref(
                 or ()
             )
             pkg_lanes = sorted(meta_ci.get("required_lanes") or lanes)
+            pkg_split_from = _extract_validated_split_from(meta_ci, pkg_name)
         else:
             pkg_caps = []
             pkg_forbidden = []
             pkg_lanes = lanes
+            pkg_split_from = None
 
         baseline_lines.extend(
             [
@@ -207,6 +210,8 @@ def extract_trusted_baseline_graph_from_git_ref(
                 f"required_lanes = {_toml_str_list(pkg_lanes)}",
             ]
         )
+        if pkg_split_from is not None:
+            baseline_lines.append(f"split_from = {_toml_quote(pkg_split_from)}")
 
     return {
         "baseline_graph_toml": "\n".join(baseline_lines) + "\n",
