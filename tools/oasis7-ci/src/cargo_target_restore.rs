@@ -701,19 +701,27 @@ fn restore_inner(
             (files.clone(), directories.clone(), 0, 0)
         };
 
-    // Pre-validate dep-info files before mutating target/ when rewriting checkout roots.
+    // Pre-validate dep-info files and reject location-dependent artifacts before mutating target/.
     let mut rewritten_dep_info: BTreeMap<String, String> = BTreeMap::new();
     if rewrite_checkout && old_checkout != root_str {
+        let old_needle = old_checkout.trim_end_matches('/').as_bytes();
         for name in files.keys() {
-            if !name.ends_with(".d") {
-                continue;
-            }
             let src_p = validate_cache_path(&cache_target, name)?;
-            let text = fs::read_to_string(&src_p)
-                .map_err(|e| format!("cannot read dep-info '{name}': {e}"))?;
-            let rewritten =
-                validate_and_rewrite_dep_info(&text, old_checkout, &root_str, cargo_roots)?;
-            rewritten_dep_info.insert(name.clone(), rewritten);
+            if name.ends_with(".d") {
+                let text = fs::read_to_string(&src_p)
+                    .map_err(|e| format!("cannot read dep-info '{name}': {e}"))?;
+                let rewritten =
+                    validate_and_rewrite_dep_info(&text, old_checkout, &root_str, cargo_roots)?;
+                rewritten_dep_info.insert(name.clone(), rewritten);
+            } else if !old_needle.is_empty() {
+                let bytes = fs::read(&src_p)
+                    .map_err(|e| format!("cannot read cache payload '{name}': {e}"))?;
+                if bytes.windows(old_needle.len()).any(|w| w == old_needle) {
+                    return Err(format!(
+                        "cannot relocate cache artifact embedding original checkout path: {name}"
+                    ));
+                }
+            }
         }
     }
 

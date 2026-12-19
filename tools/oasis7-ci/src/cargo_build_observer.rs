@@ -176,20 +176,29 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
             }
             let cur_dir = inline_dirs.last().map(|(_, d)| d.clone());
             let tok = &tokens[i];
-            // 1. env!("CARGO_BIN_EXE_...") / option_env!("CARGO_BIN_EXE_...")
+            // 1. env!("CARGO_BIN_EXE_...") / option_env!("CARGO_BIN_EXE_...") with (), [], or {}
             if tok.kind == TokenKind::Identifier
                 && matches!(tok.normalized_ident(), "env" | "option_env")
                 && tokens.get(i + 1).is_some_and(|t| t.value == "!")
-                && tokens.get(i + 2).is_some_and(|t| t.value == "(")
-                && let Some(arg) = tokens.get(i + 3)
             {
-                if arg.kind == TokenKind::Literal
+                let close_delim = match tokens.get(i + 2).map(|t| t.value.as_str()) {
+                    Some("(") => Some(")"),
+                    Some("[") => Some("]"),
+                    Some("{") => Some("}"),
+                    _ => None,
+                };
+                if let Some(expected_close) = close_delim
+                    && let Some(arg) = tokens.get(i + 3)
+                    && arg.kind == TokenKind::Literal
                     && let Some(s) = unquote_rust_str(&arg.value)
                 {
                     if s.contains("CARGO_BIN_EXE_") {
                         extract_bin_exe_from_str(&s, &mut used, &mut uncertain);
                     }
-                    if tokens.get(i + 4).is_some_and(|t| t.value != ")" && t.value != ",") {
+                    if tokens
+                        .get(i + 4)
+                        .is_some_and(|t| t.value != expected_close && t.value != ",")
+                    {
                         uncertain = true;
                     }
                 } else {
