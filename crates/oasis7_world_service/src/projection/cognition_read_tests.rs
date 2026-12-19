@@ -298,12 +298,16 @@ fn retained_events_preserve_signed_scopes_and_formal_projection_leaves() {
     use oasis7_client_api::world_service::FormalProjectionCommitHeaderV1;
     use oasis7_runtime::{DomainEvent, WorldEvent, WorldEventBody};
 
-    let seed = super::read_contract_tests::populated_world_with_binding("read-world");
+    // Identity publication seals the tick's event IDs. Restore each retained
+    // prefix first, then install the owner through the real publication path.
+    let seed = super::read_contract_tests::bound_world_before_identity("read-world");
+    assert!(seed.tick_consensus_records().is_empty());
     let owner = owner();
     for (ids, high, floor, start) in [
         (vec![], 0, 1, 0),
         (vec![], 72, 73, 0),
         (vec![71, 72], 72, 71, 0),
+        (vec![u64::MAX - 1], u64::MAX - 1, u64::MAX - 1, 0),
         (vec![u64::MAX], u64::MAX, u64::MAX, 0),
         (vec![u64::MAX, 1, 2], 2, 1, 1),
     ] {
@@ -312,7 +316,7 @@ fn retained_events_preserve_signed_scopes_and_formal_projection_leaves() {
             .into_iter()
             .map(|id| WorldEvent {
                 id,
-                time: seed.state().time,
+                time: 0,
                 caused_by: None,
                 body: WorldEventBody::Domain(DomainEvent::AgentRegistered {
                     registration_contract_version: 0,
@@ -326,26 +330,8 @@ fn retained_events_preserve_signed_scopes_and_formal_projection_leaves() {
         checkpoint.journal_commitment = journal.commitment().unwrap();
         checkpoint.event_id_era = 7;
         checkpoint.last_event_id = high;
-        let world = World::from_snapshot(checkpoint, journal).unwrap();
-        let snapshot = world.snapshot();
-        assert_eq!(snapshot.last_event_id, high);
-        assert_eq!(world.event_id_allocator_era(), snapshot.event_id_era);
-        let revocations = world.capability_revocation_state();
-        let header = FormalProjectionCommitHeaderV1 {
-            authority_generation: revocations
-                .authority_records
-                .values()
-                .map(|record| record.governance_epoch)
-                .max()
-                .unwrap_or(0),
-            permission_generation: revocations.epoch,
-            event_id_era: snapshot
-                .event_id_era
-                .saturating_sub(u64::from(high == u64::MAX)),
-            journal_retention_floor: floor,
-            journal_high_watermark: snapshot.last_event_id,
-            governance_membership: Some(world.governance_membership_projection().unwrap()),
-        };
+        let mut world = World::from_snapshot(checkpoint, journal).unwrap();
+        assert_eq!(world.snapshot().last_event_id, high);
         for (agent, reader, audience) in [
             (None, "", ProjectionAudienceV1::public()),
             (
@@ -354,15 +340,51 @@ fn retained_events_preserve_signed_scopes_and_formal_projection_leaves() {
                 ProjectionAudienceV1::agent("7", owner.clone()).unwrap(),
             ),
         ] {
+            let (start, floor) = if agent.is_some() {
+                world
+                    .install_capability_agent_identity("7", "owner", 1)
+                    .unwrap();
+                world.verify_tick_consensus_chain().unwrap();
+                // Installing the identity appends one non-domain event. Only
+                // the MAX checkpoint starts a new era at this publication.
+                if high == u64::MAX {
+                    (1, 1)
+                } else {
+                    (start, floor)
+                }
+            } else {
+                (start, floor)
+            };
+            let snapshot = world.snapshot();
+            assert_eq!(world.event_id_allocator_era(), snapshot.event_id_era);
+            let revocations = world.capability_revocation_state();
+            let header = FormalProjectionCommitHeaderV1 {
+                authority_generation: revocations
+                    .authority_records
+                    .values()
+                    .map(|record| record.governance_epoch)
+                    .max()
+                    .unwrap_or(0),
+                permission_generation: revocations.epoch,
+                event_id_era: snapshot
+                    .event_id_era
+                    .saturating_sub(u64::from(snapshot.last_event_id == u64::MAX)),
+                journal_retention_floor: floor,
+                journal_high_watermark: snapshot.last_event_id,
+                governance_membership: Some(world.governance_membership_projection().unwrap()),
+            };
             // The frozen formatter checks ordinary signatures over all visible
             // retained events. Only the latest era belongs in the formal leaf.
             let mut expected = compare_once(&world, agent, reader).unwrap();
             expected.events = world.journal().events[start..]
                 .iter()
-                .filter(|event| agent.is_some() && event.id != 1)
+                .filter(|event| agent.is_some() && matches!(
+                    &event.body,
+                    WorldEventBody::Domain(DomainEvent::AgentRegistered { agent_id, .. }) if agent_id == "7"
+                ))
                 .cloned()
                 .collect();
-            expected.formal_commit_header = Some(header.clone());
+            expected.formal_commit_header = Some(header);
             let actual = super::from_formal_committed_world(&world, agent, reader).unwrap();
             assert_eq!(
                 projection_leaf(&audience, &actual).unwrap(),
