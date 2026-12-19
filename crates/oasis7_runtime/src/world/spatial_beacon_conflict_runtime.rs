@@ -7,7 +7,6 @@ use crate::{
 };
 use oasis7_agent_api::spatial_beacon::*;
 use oasis7_wasm_abi::{MaterialStack, ModuleStateUpdate};
-
 pub(in crate::world) fn world_error_to_reject_reason(err: WorldError) -> RejectReason {
     match err {
         WorldError::AgentNotFound { agent_id } => RejectReason::AgentNotFound { agent_id },
@@ -16,7 +15,6 @@ pub(in crate::world) fn world_error_to_reject_reason(err: WorldError) -> RejectR
         },
     }
 }
-
 impl World {
     fn append_reg(&mut self, trace_id: String, state: Vec<u8>) -> Result<(), WorldError> {
         if self.state.module_states.get(M4_SPATIAL_BEACON_STATE_KEY) == Some(&state) {
@@ -30,7 +28,6 @@ impl World {
         self.append_event(WorldEventBody::ModuleStateUpdated(upd), None)
             .map(|_| ())
     }
-
     pub fn bind_site_fragment_environment(
         &mut self,
         binding: SiteFragmentEnvironmentBindingV1,
@@ -42,7 +39,6 @@ impl World {
             enc,
         )
     }
-
     pub fn register_mounted_sensor_pack(
         &mut self,
         slot_id: impl Into<String>,
@@ -61,7 +57,6 @@ impl World {
             enc,
         )
     }
-
     pub fn register_spatial_crisis_v2(
         &mut self,
         crisis: CrisisInstanceV2,
@@ -76,7 +71,6 @@ impl World {
             enc,
         )
     }
-
     pub fn evaluate_site_mining_recipe_output(
         &self,
         site: &str,
@@ -94,7 +88,6 @@ impl World {
             .filter(|s| s.amount > 0)
             .collect()
     }
-
     fn reject_beacon_hot(
         &mut self,
         action_id: u64,
@@ -107,40 +100,39 @@ impl World {
         )
         .map(|_| true)
     }
-
     pub(crate) fn apply_site_beacon_body_action(
         &mut self,
         envelope: &ActionEnvelope,
     ) -> Result<bool, WorldError> {
-        let Some((actor, parsed)) = decode_site_beacon_body_action(&envelope.action) else {
+        let crate::Action::BodyAction {
+            agent_id,
+            kind,
+            payload,
+        } = &envelope.action
+        else {
             return Ok(false);
         };
-        let (aid, actor_id, cause) = (
-            envelope.id,
-            actor.to_string(),
-            Some(CausedBy::Action(envelope.id)),
-        );
-        if !self.state.agents.contains_key(&actor_id) {
-            return self.reject_beacon_hot(
-                aid,
-                RejectReason::AgentNotFound { agent_id: actor_id },
-                cause,
-            );
+        if kind != BODY_ACTION_KIND_SITE_ESCROW_BEACON_V1 {
+            return Ok(false);
         }
-        let cmd = match parsed {
+        let (aid, cause) = (envelope.id, Some(CausedBy::Action(envelope.id)));
+        if !self.state.agents.contains_key(agent_id) {
+            let r = RejectReason::AgentNotFound {
+                agent_id: agent_id.clone(),
+            };
+            return self.reject_beacon_hot(aid, r, cause);
+        }
+        let cmd = match <SiteBeaconCommandV1 as serde::Deserialize>::deserialize(payload) {
             Ok(c) => c,
-            Err(n) => {
-                return self.reject_beacon_hot(
-                    aid,
-                    RejectReason::RuleDenied { notes: vec![n] },
-                    cause,
-                );
+            Err(e) => {
+                let notes = vec![format!("invalid SiteBeaconCommandV1 payload: {e}")];
+                return self.reject_beacon_hot(aid, RejectReason::RuleDenied { notes }, cause);
             }
         };
         match self
             .state
             .clone()
-            .execute_site_beacon_command(aid, &actor_id, &cmd, self.state.time)
+            .execute_site_beacon_command(aid, agent_id, &cmd, self.state.time)
         {
             Ok((_, evs, state)) => {
                 for ev in evs {
@@ -157,7 +149,6 @@ impl World {
             Err(e) => self.reject_beacon_hot(aid, world_error_to_reject_reason(e), cause),
         }
     }
-
     pub(in crate::world) fn process_spatial_beacon_tick_lifecycle(
         &mut self,
         emitted: &mut Vec<WorldEvent>,
@@ -186,7 +177,6 @@ impl World {
         Ok(())
     }
 }
-
 #[cfg(test)]
 #[path = "../tests/spatial_beacon_conflict_runtime_tests.rs"]
 mod tests;

@@ -601,7 +601,6 @@ impl WorldState {
     pub fn has_spatial_beacon_registry(&self) -> bool {
         self.module_states.contains_key(M4_SPATIAL_BEACON_STATE_KEY)
     }
-
     pub fn site_ambient_wear_factor_bps(&self, site_id: &str, now: WorldTime) -> u32 {
         let Some(b) = self
             .has_spatial_beacon_registry()
@@ -706,40 +705,59 @@ impl WorldState {
     ) -> crate::state::PowerPlantTickSettlementOutcome {
         use crate::state::{
             PowerPlantTickSettlementOutcome as Out,
-            plan_power_plant_periodic_settlement_with_gross_output_override as plan,
+            plan_power_plant_periodic_settlement_from_parts as plan,
         };
         let Some(f) = self.factories.get(factory_id) else {
-            return Out::NotPowerPlant;
-        };
-        let Some(prof) =
-            oasis7_agent_api::world_quote::power_plant_generation_profile_for_spec(&f.spec)
-        else {
             return Out::NotPowerPlant;
         };
         let elec = self
             .agents
             .get(&f.builder_agent_id)
             .map(|c| c.state.resources.get(ResourceKind::Electricity));
-        let fuel = prof.fuel_input_per_tick.map_or(0, |x| {
-            ledger_material_balance(self, &f.input_ledger, &x.kind)
-        });
-        let att = self.effective_power_output_with_spatial_crises(
-            &f.site_id,
-            prof.gross_output_per_tick,
-            now,
-        );
-        plan(
+        let fuel = oasis7_agent_api::world_quote::power_plant_generation_profile_for_spec(&f.spec)
+            .and_then(|p| p.fuel_input_per_tick)
+            .map_or(0, |x| {
+                ledger_material_balance(self, &f.input_ledger, &x.kind)
+            });
+        let Out::Credited(mut c) = plan(
             f,
             f.durability_ppm,
             prev_ppm,
             next_ppm,
             reason,
-            elec,
+            elec.map(|_| 0),
             fuel,
-            Some(att),
-        )
+        ) else {
+            return plan(f, f.durability_ppm, prev_ppm, next_ppm, reason, elec, fuel);
+        };
+        let (before, att) = (
+            elec.unwrap_or(0),
+            self.effective_power_output_with_spatial_crises(
+                &f.site_id,
+                c.electricity_credited,
+                now,
+            ),
+        );
+        match oasis7_agent_api::world_resource::checked_resource_add_v1(
+            ResourceKind::Electricity,
+            before,
+            att,
+        ) {
+            Ok(after) => {
+                (
+                    c.electricity_before,
+                    c.electricity_credited,
+                    c.electricity_after,
+                ) = (before, att, after);
+                Out::Credited(c)
+            }
+            Err(_) => Out::StalledElectricityOverflow {
+                owner_agent_id: c.owner_agent_id,
+                electricity_before: before,
+                attempted_credit: att,
+            },
+        }
     }
 }
-
 #[cfg(test)]
 mod tests;

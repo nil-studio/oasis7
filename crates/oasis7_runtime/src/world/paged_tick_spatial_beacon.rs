@@ -12,9 +12,10 @@ use crate::{
     WorldTime, agent_state::AgentState,
 };
 use oasis7_agent_api::spatial_beacon::{
-    ESCROW_BEACON_ELECTRICITY_CUSTODY_AGENT_ID, EscrowBeaconSlot, M4_SPATIAL_BEACON_STATE_KEY,
-    SiteBeaconCommandV1 as Cmd, SpatialBeaconRegistryV1, decode_site_beacon_body_action,
-    escrow_beacon_material_custody_ledger, escrow_beacon_oc_custody_account,
+    BODY_ACTION_KIND_SITE_ESCROW_BEACON_V1, ESCROW_BEACON_ELECTRICITY_CUSTODY_AGENT_ID,
+    EscrowBeaconSlot, M4_SPATIAL_BEACON_STATE_KEY, SiteBeaconCommandV1 as Cmd,
+    SpatialBeaconRegistryV1, escrow_beacon_material_custody_ledger,
+    escrow_beacon_oc_custody_account,
 };
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_agent_api::world_resource::{checked_resource_add_v1, checked_resource_remove_v1};
@@ -29,22 +30,28 @@ use oasis7_world_state::{
     util::{JsonHashWorkErrorV1, measure_json_with_work_v1},
 };
 use std::{collections::BTreeSet, mem::size_of};
-
 type Result<T> = std::result::Result<T, PagedActionError>;
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("paid Tick spatial beacon / governed conflict")
 }
-
 macro_rules! paid_io {
     ($ctrl:expr, |$ctx:ident| $body:expr) => {
         $ctrl.with_io(|tx, _, _, ctx| tx.contribute(|_| ctx.contribute(|$ctx| $body)))
     };
 }
-
 struct Meter<'a, 'b, C> {
     fee: MemoryReservation,
     max: usize,
     ctx: &'a mut ControlPageContext<'b, C>,
+}
+fn json_len<T: serde::Serialize, C: FnMut() -> bool>(
+    row: &T,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<usize> {
+    measure_json_with_work_v1(row, &mut |v, b| ctx.charge_work(v, b)).map_err(|e| match e {
+        JsonHashWorkErrorV1::Work(w) => PagedActionError::from(w),
+        _ => invalid(),
+    })
 }
 impl<'a, 'b, C: FnMut() -> bool> Meter<'a, 'b, C> {
     fn new(
@@ -59,8 +66,11 @@ impl<'a, 'b, C: FnMut() -> bool> Meter<'a, 'b, C> {
             .filter(|&n| n <= max)
             .ok_or_else(invalid)?;
         ctx.charge_work(12, bytes as u64)?;
-        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-        Ok(Self { fee, max, ctx })
+        Ok(Self {
+            fee: ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?,
+            max,
+            ctx,
+        })
     }
     fn rem(&self) -> usize {
         self.max.saturating_sub(self.fee.bytes())
@@ -78,12 +88,7 @@ impl<'a, 'b, C: FnMut() -> bool> Meter<'a, 'b, C> {
         self.fee.merge(&mut next).map_err(|_| invalid())
     }
     fn pay<T: serde::Serialize>(&mut self, row: &T) -> Result<()> {
-        let n = measure_json_with_work_v1(row, &mut |v, b| self.ctx.charge_work(v, b)).map_err(
-            |e| match e {
-                JsonHashWorkErrorV1::Work(e) => PagedActionError::from(e),
-                _ => invalid(),
-            },
-        )?;
+        let n = json_len(row, self.ctx)?;
         self.more(
             n.checked_mul(32)
                 .and_then(|v| v.checked_add(1024 + 4 * size_of::<T>()))
@@ -91,7 +96,6 @@ impl<'a, 'b, C: FnMut() -> bool> Meter<'a, 'b, C> {
         )
     }
 }
-
 #[derive(Default)]
 struct BeaconTargets {
     agents: BTreeSet<String>,
@@ -125,31 +129,32 @@ impl BeaconTargets {
         t.oc_accts.insert(actor.into());
         let (sid, bid) = match cmd {
             Cmd::PostSiteBeacon {
-                beacon_id,
-                site_id,
-                maker_material_ledger,
-                material_kind,
+                beacon_id: b,
+                site_id: s,
+                maker_material_ledger: l,
+                material_kind: k,
                 ..
             } => {
-                t.kinds.insert(material_kind.clone());
-                t.oc_accts
-                    .insert(escrow_beacon_oc_custody_account(site_id, beacon_id));
-                t.push_ledger(maker_material_ledger);
-                t.push_ledger(&escrow_beacon_material_custody_ledger(site_id, beacon_id));
-                (site_id, beacon_id)
+                t.kinds.insert(k.clone());
+                t.oc_accts.insert(escrow_beacon_oc_custody_account(s, b));
+                t.push_ledger(l);
+                t.push_ledger(&escrow_beacon_material_custody_ledger(s, b));
+                (s, b)
             }
             Cmd::FulfillSiteBeacon {
-                site_id,
-                beacon_id,
-                taker_material_ledger,
+                site_id: s,
+                beacon_id: b,
+                taker_material_ledger: l,
                 ..
             } => {
-                t.push_ledger(taker_material_ledger);
-                (site_id, beacon_id)
+                t.push_ledger(l);
+                (s, b)
             }
             Cmd::CancelSiteBeacon {
-                site_id, beacon_id, ..
-            } => (site_id, beacon_id),
+                site_id: s,
+                beacon_id: b,
+                ..
+            } => (s, b),
         };
         t.sites.insert(sid.clone());
         if let Some(s) = reg.beacons_by_id.get(bid) {
@@ -177,7 +182,6 @@ impl BeaconTargets {
         self.push_ledger(&s.material_custody_ledger());
     }
 }
-
 fn stage_elec_transfer<'a, C: FnMut() -> bool>(
     (from_id, to_id, kind, amount): (&'a str, &'a str, ResourceKind, i64),
     (now, max): (WorldTime, usize),
@@ -217,22 +221,60 @@ fn stage_elec_transfer<'a, C: FnMut() -> bool>(
         let other_edit = agents
             .actor_stock_override(id, ResourceKind::Data, ctx)?
             .map(|v| (ResourceKind::Data, v));
-        stage.apply_supply_power(
-            NativeActorStock {
-                id,
-                stock,
-                kind: ResourceKind::Electricity,
-                amount: after,
-                other_edit,
-                last_active: now,
-            },
-            max,
-            ctx,
-        )?;
+        let row = NativeActorStock {
+            id,
+            stock,
+            kind: ResourceKind::Electricity,
+            amount: after,
+            other_edit,
+            last_active: now,
+        };
+        stage.apply_supply_power(row, max, ctx)?;
     }
     Ok(edits)
 }
-
+type FundedBatch = (
+    Vec<(DomainEvent, MemoryReservation)>,
+    Vec<u8>,
+    MemoryReservation,
+);
+fn fund_bytes<C: FnMut() -> bool>(
+    bytes: Vec<u8>,
+    max: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(Vec<u8>, MemoryReservation)> {
+    let sb = bytes
+        .len()
+        .checked_add(512)
+        .filter(|&b| b <= max)
+        .ok_or_else(invalid)?;
+    ctx.charge_work(1 + (sb / 256) as u64, sb as u64)?;
+    let sf = ctx.memory_budget().reserve(sb, MemoryClass::Ordinary)?;
+    Ok((bytes, sf))
+}
+fn fund_ev<C: FnMut() -> bool>(
+    ev: DomainEvent,
+    max: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(DomainEvent, MemoryReservation)> {
+    let mut m = Meter::new(0, 1024, max, ctx)?;
+    m.pay(&ev)?;
+    Ok((ev, m.fee))
+}
+fn fund_batch<C: FnMut() -> bool>(
+    evs: Vec<DomainEvent>,
+    state: Vec<u8>,
+    max: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<FundedBatch> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(evs.len()).map_err(|_| invalid())?;
+    for ev in evs {
+        out.push(fund_ev(ev, max, ctx)?);
+    }
+    let (state, sf) = fund_bytes(state, max, ctx)?;
+    Ok((out, state, sf))
+}
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
@@ -255,7 +297,6 @@ where
             .get(M4_SPATIAL_BEACON_STATE_KEY)
             .map(Vec::as_slice))
     }
-
     fn build_spatial_candidate(
         &self,
         action: Option<(&str, &Cmd)>,
@@ -263,13 +304,13 @@ where
     ) -> Result<(crate::WorldState, MemoryReservation)> {
         let now = self.clock.time();
         let mod_bytes = self.latest_mod_bytes()?.unwrap_or_default();
-        let stocks = self
+        let st_res = self
             .commands
             .stage
             .as_ref()
             .map(|s| s.indexed_state_root_fields(self.control))
-            .transpose()?
-            .map(|f| f.agent_resources);
+            .transpose()?;
+        let stocks = st_res.map(|f| f.agent_resources);
         self.contribute(|ctx| {
             let base = &self.base.state;
             let mut m = Meter::new(
@@ -281,7 +322,7 @@ where
             let reg = if mod_bytes.is_empty() {
                 SpatialBeaconRegistryV1::default()
             } else {
-                decode_json_metered::<SpatialBeaconRegistryV1, _>(mod_bytes, m.ctx)?
+                decode_json_metered(mod_bytes, m.ctx)?
             };
             m.ctx
                 .charge_work((reg.beacons_by_id.len() + 1) as u64, mod_bytes.len() as u64)?;
@@ -408,7 +449,6 @@ where
             Ok((cand, m.fee))
         })
     }
-
     fn append_spatial_body(
         &mut self,
         cause: Option<u64>,
@@ -431,7 +471,6 @@ where
         let id = stage.append_indexed_spatial_beacon_event(ctrl, cause, owned)?;
         Ok(PublishedActionResult { id, index })
     }
-
     fn append_mod(
         &mut self,
         cause: Option<u64>,
@@ -446,7 +485,6 @@ where
         };
         self.append_spatial_body(cause, WorldEventBody::ModuleStateUpdated(upd), max)
     }
-
     fn apply_recorded_direct_material_transfer(
         &mut self,
         ev: &DomainEvent,
@@ -454,39 +492,35 @@ where
     ) -> Result<()> {
         use super::material_transit::{TransferView, prepare_direct};
         use oasis7_world_state::state::industry_transition::material_replay::DirectTransferReplay as Dir;
-        let (now, st) = (self.clock.time(), self.commands.stage.as_ref());
-        let stock = st
-            .map(|s| s.indexed_state_root_fields(self.control))
-            .transpose()?
-            .map(|f| f.agent_resources);
-        let (logistics, materials, factories, actors, ctrl) = (
+        let (now, ctrl) = (self.clock.time(), self.control);
+        let st_res = self
+            .commands
+            .stage
+            .as_ref()
+            .map(|s| s.indexed_state_root_fields(ctrl))
+            .transpose()?;
+        let (stock, logistics, materials) = (
+            st_res.map(|f| f.agent_resources),
             &self.transit,
             &self.materials,
-            &self.factories,
-            &self.agents,
-            self.control,
         );
+        let (factories, actors) = (&self.factories, &self.agents);
         let writes = paid_io!(ctrl, |ctx| {
             logistics.qualify(ctx)?;
-            prepare_direct(
-                Dir::from_event(ev).ok_or_else(invalid)?,
-                now,
-                max,
-                TransferView {
-                    logistics,
-                    materials,
-                    factories,
-                    actors,
-                    stock,
-                    ctx,
-                },
-            )
+            let view = TransferView {
+                logistics,
+                materials,
+                factories,
+                actors,
+                stock,
+                ctx,
+            };
+            prepare_direct(Dir::from_event(ev).ok_or_else(invalid)?, now, max, view)
         })?;
         writes.apply(&mut self.materials, &mut self.agents, &mut self.transit);
         let agents = &mut self.agents;
         paid_io!(ctrl, |ctx| agents.route_mailbox_data(ev, max, ctx))
     }
-
     fn apply_and_append_domain(
         &mut self,
         cause: Option<u64>,
@@ -553,24 +587,17 @@ where
         }
         self.append_spatial_body(cause, WorldEventBody::Domain(event), max)
     }
-
-    fn reject_site_beacon<'f>(
+    fn emit_rej<'f>(
         &mut self,
         aid: u64,
-        reason: RejectReason,
+        (ev, fee): (DomainEvent, MemoryReservation),
         s: SettledRuleAction<'f>,
         max: usize,
     ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'f>)>> {
-        let ev = DomainEvent::ActionRejected {
-            action_id: aid,
-            reason,
-        };
-        Ok(Some((
-            self.apply_and_append_domain(Some(aid), ev, max)?,
-            s.into_origin(),
-        )))
+        let res = self.apply_and_append_domain(Some(aid), ev, max)?;
+        drop(fee);
+        Ok(Some((res, s.into_origin())))
     }
-
     pub(super) fn publish_site_beacon_action<'front>(
         &mut self,
         front: &'front FrontData,
@@ -578,34 +605,88 @@ where
         max: usize,
     ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let selected = self.admitted_rule_action(front, &settled)?;
-        let Some((actor, parsed)) = decode_site_beacon_body_action(&selected.action) else {
+        let crate::Action::BodyAction {
+            agent_id,
+            kind,
+            payload,
+        } = &selected.action
+        else {
             return Ok(None);
         };
-        let (aid, actor_id) = (front.original.id, actor.to_string());
-        if !self.contribute(|ctx| self.agents.read(&actor_id, ctx).map(|r| r.is_some()))? {
-            let r = RejectReason::AgentNotFound { agent_id: actor_id };
-            return self.reject_site_beacon(aid, r, settled, max);
+        if kind != BODY_ACTION_KIND_SITE_ESCROW_BEACON_V1 {
+            return Ok(None);
         }
-        let cmd: Cmd = match parsed {
-            Ok(c) => c,
-            Err(n) => {
-                return self.reject_site_beacon(
-                    aid,
-                    RejectReason::RuleDenied { notes: vec![n] },
-                    settled,
-                    max,
-                );
+        let aid = front.original.id;
+        let step1 = self.contribute(|ctx| {
+            if self.agents.read(agent_id, ctx)?.is_none() {
+                let m = Meter::new(agent_id.len(), 512, max, ctx)?;
+                let reason = RejectReason::AgentNotFound {
+                    agent_id: agent_id.clone(),
+                };
+                return Ok(Err((
+                    DomainEvent::ActionRejected {
+                        action_id: aid,
+                        reason,
+                    },
+                    m.fee,
+                )));
             }
+            let n = measure_json_with_work_v1(payload, &mut |v, b| ctx.charge_work(v, b)).map_err(
+                |e| match e {
+                    JsonHashWorkErrorV1::Work(w) => PagedActionError::from(w),
+                    _ => invalid(),
+                },
+            )?;
+            let mut m = Meter::new(n, 4 * size_of::<Cmd>() + 2048, max, ctx)?;
+            match <Cmd as serde::Deserialize>::deserialize(payload) {
+                Ok(c) => Ok(Ok((c, m.fee))),
+                Err(e) => {
+                    let msg = format!("invalid SiteBeaconCommandV1 payload: {e}");
+                    m.more(msg.len() + 256)?;
+                    let reason = RejectReason::RuleDenied { notes: vec![msg] };
+                    Ok(Err((
+                        DomainEvent::ActionRejected {
+                            action_id: aid,
+                            reason,
+                        },
+                        m.fee,
+                    )))
+                }
+            }
+        })?;
+        let (cmd, cmd_fee) = match step1 {
+            Ok(pair) => pair,
+            Err(rej) => return self.emit_rej(aid, rej, settled, max),
         };
-        let (mut cand, _fee) =
-            self.build_spatial_candidate(Some((actor_id.as_str(), &cmd)), max)?;
-        match cand.execute_site_beacon_command(aid, &actor_id, &cmd, self.clock.time()) {
-            Ok((_, evs, state)) => {
-                drop((cand, _fee));
-                let mut first = None;
-                for ev in evs {
-                    let p = self.apply_and_append_domain(Some(aid), ev, max)?;
-                    first.get_or_insert(p);
+        let (mut cand, cand_fee) =
+            self.build_spatial_candidate(Some((agent_id.as_str(), &cmd)), max)?;
+        let exec = self.contribute(|ctx| {
+            let mlen = cand
+                .module_states
+                .get(M4_SPATIAL_BEACON_STATE_KEY)
+                .map_or(0, Vec::len);
+            let _sc = Meter::new(mlen / 8 + 1, mlen + 8192, max, ctx)?;
+            match cand.execute_site_beacon_command(aid, agent_id, &cmd, self.clock.time()) {
+                Ok((_, evs, state)) => Ok(Ok(fund_batch(evs, state, max, ctx)?)),
+                Err(e) => {
+                    let reason = world_error_to_reject_reason(e);
+                    Ok(Err(fund_ev(
+                        DomainEvent::ActionRejected {
+                            action_id: aid,
+                            reason,
+                        },
+                        max,
+                        ctx,
+                    )?))
+                }
+            }
+        })?;
+        drop((cand, cand_fee, cmd, cmd_fee));
+        match exec {
+            Ok((evs, state, sf)) => {
+                for (ev, ef) in evs {
+                    let _ = self.apply_and_append_domain(Some(aid), ev, max)?;
+                    drop(ef);
                 }
                 let reg_res = self.append_mod(
                     Some(aid),
@@ -613,15 +694,12 @@ where
                     state,
                     max,
                 )?;
-                Ok(Some((first.unwrap_or(reg_res), settled.into_origin())))
+                drop(sf);
+                Ok(Some((reg_res, settled.into_origin())))
             }
-            Err(e) => {
-                drop((cand, _fee));
-                self.reject_site_beacon(aid, world_error_to_reject_reason(e), settled, max)
-            }
+            Err(rej) => self.emit_rej(aid, rej, settled, max),
         }
     }
-
     pub(super) fn publish_spatial_beacon_tail(&mut self, max: usize) -> Result<()> {
         let Some(prev) = self.latest_mod_bytes()?.filter(|b| !b.is_empty()) else {
             return Ok(());
@@ -642,37 +720,56 @@ where
                 .values()
                 .any(|s| s.is_active() && now >= s.expires_at_tick);
             let enc = reg.encode_bytes();
-            Ok(((enc.as_slice() != prev).then_some(enc), due))
+            let out = if enc.as_slice() != prev {
+                let (enc, sf) = fund_bytes(enc, max, m.ctx)?;
+                Some((enc, sf))
+            } else {
+                None
+            };
+            Ok((out, due))
         })?;
-        if let Some(c_enc) = c_enc {
+        if let Some((c_enc, cf)) = c_enc {
             let _ = self.append_mod(
                 None,
                 format!("tick-{now}-spatial-crisis-advance"),
                 c_enc,
                 max,
             )?;
+            drop(cf);
         }
         if !has_due {
             return Ok(());
         }
-        let (mut cand, _fee) = self.build_spatial_candidate(None, max)?;
-        let (expired, refunds, b_enc) = cand
-            .expire_due_site_beacons((1u64 << 60) | now.saturating_mul(256), now)
-            .map_err(|_| invalid())?;
-        drop((cand, _fee));
-        if !expired.is_empty() {
-            for ev in refunds {
+        let (mut cand, cand_fee) = self.build_spatial_candidate(None, max)?;
+        let due_out = self.contribute(|ctx| {
+            let mlen = cand
+                .module_states
+                .get(M4_SPATIAL_BEACON_STATE_KEY)
+                .map_or(0, Vec::len);
+            let _sc = Meter::new(mlen / 8 + 1, mlen + 8192, max, ctx)?;
+            let (expired, refunds, b_enc) = cand
+                .expire_due_site_beacons((1u64 << 60) | now.saturating_mul(256), now)
+                .map_err(|_| invalid())?;
+            if expired.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(fund_batch(refunds, b_enc, max, ctx)?))
+        })?;
+        drop((cand, cand_fee));
+        if let Some((refunds, b_enc, bf)) = due_out {
+            for (ev, ef) in refunds {
                 let _ = self.apply_and_append_domain(None, ev, max)?;
+                drop(ef);
             }
             if self.latest_mod_bytes()? != Some(b_enc.as_slice()) {
                 let _ =
                     self.append_mod(None, format!("tick-{now}-site-beacon-expiry"), b_enc, max)?;
             }
+            drop(bf);
         }
         Ok(())
     }
 }
-
 #[path = "paged_tick_spatial_physics.rs"]
 mod spatial_physics;
 pub(super) use spatial_physics::*;

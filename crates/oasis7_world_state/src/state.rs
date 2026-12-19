@@ -98,7 +98,6 @@ pub use self::mining_power_progression::{
     PowerPlantTickSettlementOutcome, default_progression_construction_power_profiles,
     default_progression_factory_profiles, default_progression_mining_recipe_profiles,
     default_progression_vein_material_profiles, plan_power_plant_periodic_settlement_from_parts,
-    plan_power_plant_periodic_settlement_with_gross_output_override,
 };
 pub use self::starter_industrial::{
     IndustryProgressState, STARTER_ASSEMBLER_FACTORY_ID, STARTER_FEASIBILITY_SCRATCH_V1,

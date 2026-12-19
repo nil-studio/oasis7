@@ -18,13 +18,11 @@ use std::{
     marker::PhantomData,
     mem::size_of,
 };
-
 pub(in super::super) fn is_mining_scalable(recipe_id: &str, kind: &str, nominal: i64) -> bool {
     nominal > 0
         && (crate::WorldState::is_site_mining_ore_kind(kind)
             || recipe_id.contains("miner.extract_"))
 }
-
 pub(super) fn decode_json_metered<T: DeserializeOwned, C: FnMut() -> bool>(
     raw: &[u8],
     ctx: &mut ControlPageContext<'_, C>,
@@ -58,27 +56,23 @@ pub(super) fn decode_json_metered<T: DeserializeOwned, C: FnMut() -> bool>(
         None => parsed.map_err(|_| invalid()),
     }
 }
-
 #[derive(serde::Deserialize)]
 pub(in super::super) struct BudgetedSiteEnv {
     pub material: FragmentMaterialKind,
     pub chunk_coord: ChunkCoord,
     pub location_id: String,
 }
-
 pub(in super::super) struct BudgetedSpatialPhysics {
     sites: BTreeMap<String, BudgetedSiteEnv>,
     crises: Vec<CrisisInstanceV2>,
     _fee: MemoryReservation,
 }
-
 struct StreamBudget<'a, 'b, C> {
     fee: MemoryReservation,
     limit: usize,
     ctx: &'a mut ControlPageContext<'b, C>,
     err: Option<PagedActionError>,
 }
-
 impl<C: FnMut() -> bool> StreamBudget<'_, '_, C> {
     fn fail(&mut self, e: PagedActionError) -> &'static str {
         if self.err.is_none() {
@@ -113,7 +107,6 @@ impl<C: FnMut() -> bool> StreamBudget<'_, '_, C> {
         self.fee.merge(&mut next).map_err(|_| self.fail(invalid()))
     }
 }
-
 struct MeteredReader<'m, 'a, 'b, C>(
     &'m [u8],
     &'m RefCell<StreamBudget<'a, 'b, C>>,
@@ -133,7 +126,6 @@ impl<C: FnMut() -> bool> std::io::Read for MeteredReader<'_, '_, '_, C> {
         Ok(n)
     }
 }
-
 #[derive(serde::Deserialize)]
 enum TopField {
     #[serde(rename = "site_environments")]
@@ -143,7 +135,6 @@ enum TopField {
     #[serde(other)]
     Other,
 }
-
 struct MapSeed<'m, 'a, 'b, C, K, V, O, F>(
     &'m RefCell<StreamBudget<'a, 'b, C>>,
     usize,
@@ -178,7 +169,6 @@ where
     fn visit_map<M: MapAccess<'de>>(mut self, mut map: M) -> std::result::Result<O, M::Error> {
         let mut out = O::default();
         loop {
-            // Pre-reserve fixed collection node/slot capacity BEFORE allocating key/value or growing collection.
             self.0
                 .borrow_mut()
                 .reserve_more(self.1)
@@ -193,7 +183,6 @@ where
         Ok(out)
     }
 }
-
 impl BudgetedSpatialPhysics {
     pub(in super::super) fn decode_from_state<C: FnMut() -> bool>(
         state: &crate::WorldState,
@@ -228,14 +217,12 @@ impl BudgetedSpatialPhysics {
             err: None,
         });
         let retained = Cell::new(false);
-
         struct Scope<'a>(&'a Cell<bool>);
         impl Drop for Scope<'_> {
             fn drop(&mut self) {
                 self.0.set(false);
             }
         }
-
         struct Top<'m, 'a, 'b, C>(bool, &'m RefCell<StreamBudget<'a, 'b, C>>, &'m Cell<bool>);
         impl<'de, C: FnMut() -> bool> DeserializeSeed<'de> for Top<'_, '_, '_, C> {
             type Value = (BTreeMap<String, BudgetedSiteEnv>, Vec<CrisisInstanceV2>);
@@ -262,7 +249,6 @@ impl BudgetedSpatialPhysics {
                 while let Some(field) = map.next_key::<TopField>()? {
                     match field {
                         TopField::Sites => {
-                            // Cover up to 256 bytes already buffered in the boundary read chunk.
                             self.1
                                 .borrow_mut()
                                 .reserve_more(512)
@@ -307,7 +293,6 @@ impl BudgetedSpatialPhysics {
                 Ok((sites, crises))
             }
         }
-
         let mut reader = MeteredReader(raw, &budget, &retained);
         let mut de = serde_json::Deserializer::from_reader(&mut reader);
         let parsed = Top(include_crises, &budget, &retained).deserialize(&mut de);
@@ -323,7 +308,6 @@ impl BudgetedSpatialPhysics {
             _fee: inner.fee,
         }))
     }
-
     pub(in super::super) fn scale_mining<C: FnMut() -> bool>(
         &self,
         site_id: &str,
@@ -345,7 +329,6 @@ impl BudgetedSpatialPhysics {
             ore_yield_bps_for_fragment_material(env.material, if ore { kind } else { recipe_id });
         Ok(((nominal as i128).saturating_mul(y as i128) / 10_000) as i64)
     }
-
     pub(in super::super) fn site_wear_bps<C: FnMut() -> bool>(
         &self,
         site_id: &str,
@@ -360,23 +343,21 @@ impl BudgetedSpatialPhysics {
             1 + self.crises.len() as u64,
             (self.crises.len() * size_of::<CrisisInstanceV2>()) as u64,
         )?;
-        let max_bps = self
-            .crises
-            .iter()
-            .filter(|c| matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == env.chunk_coord))
-            .fold(10_000u32, |m, c| {
-                m.max(
+        let mut max_bps = 10_000u32;
+        for c in &self.crises {
+            if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == env.chunk_coord) {
+                max_bps = max_bps.max(
                     c.effective_modifier_at_tick(now)
                         .ambient_wear_multiplier_bps,
-                )
-            });
+                );
+            }
+        }
         Ok(env
             .material
             .ambient_decay_multiplier_m()
             .saturating_mul(max_bps)
             .max(10_000))
     }
-
     pub(in super::super) fn attenuate_power<C: FnMut() -> bool>(
         &self,
         site_id: &str,
@@ -395,24 +376,21 @@ impl BudgetedSpatialPhysics {
             1 + self.crises.len() as u64,
             (self.crises.len() * size_of::<CrisisInstanceV2>()) as u64,
         )?;
-        let att = self
-            .crises
-            .iter()
-            .filter(|c| matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == env.chunk_coord))
-            .fold(0u32, |m, c| {
-                m.max(c.effective_modifier_at_tick(now).power_attenuation_bps)
-            });
+        let mut att = 0u32;
+        for c in &self.crises {
+            if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == env.chunk_coord) {
+                att = att.max(c.effective_modifier_at_tick(now).power_attenuation_bps);
+            }
+        }
         let keep = 10_000u32.saturating_sub(att.min(10_000));
         Ok(((gross as i128).saturating_mul(keep as i128) / 10_000).clamp(0, gross as i128) as i64)
     }
 }
-
 pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
     factories: &super::super::factories::FactoryRows<'_>,
     actors: &super::super::agents::AgentRows<'_>,
     base_bps: i64,
-    from: &MaterialLedgerId,
-    to: &MaterialLedgerId,
+    (from, to): (&MaterialLedgerId, &MaterialLedgerId),
     path: &crate::world::logistics::route_source::BorrowedPathPlan<'_>,
     now: WorldTime,
     ctx: &mut ControlPageContext<'_, C>,
@@ -441,26 +419,27 @@ pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
             },
             MaterialLedgerId::Agent(a) => {
                 pay_lookup(state.agent_location_authorities.len(), a, ctx)?;
-                let by_loc = state
+                let au = state
                     .agent_location_authorities
                     .get(a)
-                    .filter(|x| x.active && x.effective_at <= state.time)
-                    .and_then(|au| {
-                        phys.sites
-                            .values()
-                            .find(|b| b.location_id == au.location_id)
-                            .map(|b| b.chunk_coord)
-                    });
+                    .filter(|x| x.active && x.effective_at <= state.time);
+                let by_loc = au.and_then(|au| {
+                    phys.sites
+                        .values()
+                        .find(|b| b.location_id == au.location_id)
+                        .map(|b| b.chunk_coord)
+                });
                 ctx.charge_work(1 + phys.sites.len() as u64, a.len() as u64)?;
                 match by_loc {
                     Some(ch) => Some(ch),
                     None => actors.read(a, ctx)?.map(|r| {
-                        let pos = r.position();
-                        ChunkCoord {
-                            x: pos.x_cm.div_euclid(CHUNK_SIZE_X_CM) as i32,
-                            y: pos.y_cm.div_euclid(CHUNK_SIZE_Y_CM) as i32,
-                            z: pos.z_cm.div_euclid(CHUNK_SIZE_Z_CM) as i32,
-                        }
+                        let p = r.position();
+                        let (x, y, z) = (
+                            p.x_cm.div_euclid(CHUNK_SIZE_X_CM) as i32,
+                            p.y_cm.div_euclid(CHUNK_SIZE_Y_CM) as i32,
+                            p.z_cm.div_euclid(CHUNK_SIZE_Z_CM) as i32,
+                        );
+                        ChunkCoord { x, y, z }
                     }),
                 }
             }

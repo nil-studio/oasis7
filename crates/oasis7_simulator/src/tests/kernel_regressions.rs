@@ -1094,37 +1094,34 @@ fn kernel_classify_owner_handoff_mode_distinguishes_colocated_and_cross_location
 fn kernel_location_fragment_material_yield_and_radiation_decay_table_differentiates_five_kinds() {
     use MaterialKind::{Carbon, Composite, Ice, Metal, Silicate};
     let mut k = WorldKernel::new();
-    for (id, material, x) in [
-        ("f-sil", Silicate, 0),
-        ("f-met", Metal, 100_000),
-        ("f-ice", Ice, 200_000),
-        ("f-car", Carbon, 300_000),
-        ("f-cmp", Composite, 400_000),
-    ] {
-        let profile = LocationProfile {
-            material,
+    let kinds = [
+        ("f-sil", Silicate),
+        ("f-met", Metal),
+        ("f-ice", Ice),
+        ("f-car", Carbon),
+        ("f-cmp", Composite),
+    ];
+    for (i, (id, m)) in kinds.into_iter().enumerate() {
+        let p = LocationProfile {
+            material: m,
             radius_cm: 250,
             radiation_emission_per_tick: 0,
         };
         k.submit_action(Action::RegisterLocation {
             location_id: id.into(),
             name: id.into(),
-            pos: pos(x, 0),
-            profile,
+            pos: pos(i as i64 * 100_000, 0),
+            profile: p,
         });
     }
     k.step_until_empty();
     let [sil, met, ice, car, cmp] = ["f-sil", "f-met", "f-ice", "f-car", "f-cmp"]
         .map(|id| k.location_fragment_industrial_profile(id).unwrap());
     assert!(sil.ambient_decay_multiplier_m == 1 && met.ambient_decay_multiplier_m > 1);
-    assert!(
-        met.ore_yield_bps_by_kind["iron_ore"] > sil.ore_yield_bps_by_kind["iron_ore"]
-            && met.ore_yield_bps_by_kind["copper_ore"] > sil.ore_yield_bps_by_kind["copper_ore"]
-    );
-    assert!(
-        car.ore_yield_bps_by_kind["carbon_fuel"] > ice.ore_yield_bps_by_kind["carbon_fuel"]
-            && ice.ore_yield_bps_by_kind["carbon_fuel"] > met.ore_yield_bps_by_kind["carbon_fuel"]
-    );
+    assert!(met.ore_yield_bps_by_kind["iron_ore"] > sil.ore_yield_bps_by_kind["iron_ore"]);
+    assert!(met.ore_yield_bps_by_kind["copper_ore"] > sil.ore_yield_bps_by_kind["copper_ore"]);
+    assert!(car.ore_yield_bps_by_kind["carbon_fuel"] > ice.ore_yield_bps_by_kind["carbon_fuel"]);
+    assert!(ice.ore_yield_bps_by_kind["carbon_fuel"] > met.ore_yield_bps_by_kind["carbon_fuel"]);
     assert!(
         cmp.ore_yield_bps_by_kind["resin_precursor"] > sil.ore_yield_bps_by_kind["resin_precursor"]
     );

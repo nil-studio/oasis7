@@ -182,7 +182,6 @@ impl TrustedCommandStage<'_> {
             |_, _| Ok(()),
         )
     }
-
     // dark: #9840
     pub(in crate::world) fn append_indexed_spatial_beacon_event<R, W, C>(
         &mut self,

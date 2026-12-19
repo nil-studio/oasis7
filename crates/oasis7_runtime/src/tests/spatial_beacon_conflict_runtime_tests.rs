@@ -8,7 +8,6 @@ use oasis7_agent_api::world_quote::{FACTORY_KIND_RADIATION_POWER_MK1, progressio
 use oasis7_wasm_abi::FactoryModuleSpec;
 use oasis7_world_state::state::PowerPlantTickSettlementOutcome as PwrOut;
 use serde::de::DeserializeOwned;
-
 fn js<T: DeserializeOwned>(s: impl AsRef<str>) -> T {
     serde_json::from_str(s.as_ref()).unwrap()
 }
@@ -65,12 +64,8 @@ fn build_fac(w: &mut World, b: &str, s: &str, spec: FactoryModuleSpec) {
         .unwrap_or(0);
     w.set_agent_resource_balance(b, ResourceKind::Electricity, prev + 30)
         .unwrap();
-    let (fid, tier, slots, tags) = (
-        &spec.factory_id,
-        spec.tier,
-        spec.recipe_slots,
-        serde_json::to_string(&spec.tags).unwrap(),
-    );
+    let tags = serde_json::to_string(&spec.tags).unwrap();
+    let (fid, tier, slots) = (&spec.factory_id, spec.tier, spec.recipe_slots);
     w.set_factory_construction_power_profile(js(format!(r#"{{"factory_id":"{fid}","factory_kind":"{fid}","electricity_amount":10,"mode":"start_only_sink","authority_revision":1,"active":true}}"#))).unwrap();
     w.upsert_factory_profile(js(format!(
         r#"{{"factory_id":"{fid}","tier":{tier},"recipe_slots":{slots},"tags":{tags}}}"#
@@ -149,12 +144,13 @@ fn rejected(w: &World, aid: ActionId) -> bool {
             )
     })
 }
-
 #[test]
 fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beacon_lifecycle() {
     let mut w = World::new();
-    reg(&mut w, "op-sil:0:0,op-met:2:0,obs-far:12:12,maker:1:1");
-    reg(&mut w, "taker-a:1:1,taker-b:1:1");
+    reg(
+        &mut w,
+        "op-sil:0:0,op-met:2:0,obs-far:12:12,maker:1:1,taker-a:1:1,taker-b:1:1",
+    );
     site(&mut w, "loc-sil:site-sil:silicate:op-sil", (0, 0), "");
     site(&mut w, "loc-met:site-met:metal:op-met", (2, 0), "");
     site(&mut w, "loc-far:site-far:carbon:obs-far", (12, 12), "");
@@ -202,12 +198,7 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         set_mat(&mut qw, st("site-met"), MATERIAL_FRAGMENT_IRON_VEIN, 16);
         qw.state.starter_oc_claims.insert(
             "op-met".into(),
-            StarterOcClaimState {
-                agent_id: "op-met".into(),
-                player_id: "p-met".into(),
-                amount: 1,
-                ..Default::default()
-            },
+            js(r#"{"agent_id":"op-met","player_id":"p-met","amount":1,"claimed_at":0}"#),
         );
         qw.bind_cognition_runtime("w-q", "main", 0, None, "pending", 0)
             .unwrap();
@@ -291,7 +282,6 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         mat(&w, &obs_far, "hardware_part"),
         aq.expected_received_amount
     );
-
     for id in ["maker", "taker-a", "taker-b", "obs-far"] {
         set_res(&mut w, id, 100, 0);
     }
@@ -306,14 +296,14 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     let cas = fill(&mut w, "taker-b:rf-b:site-depot-a:b1", (1, 3));
     w.step().unwrap();
     assert!(rejected(&w, ds) && rejected(&w, rem) && rejected(&w, cas));
-    assert_eq!(
-        (
-            mat(&w, &ag("taker-a"), "hardware_part"),
-            mat(&w, &ag("taker-b"), "hardware_part")
-        ),
-        (5, 0)
+    let (ta, tb) = (
+        mat(&w, &ag("taker-a"), "hardware_part"),
+        mat(&w, &ag("taker-b"), "hardware_part"),
     );
-    assert_eq!((el_of(&w, "maker"), el_of(&w, "taker-a")), (125, 75));
+    assert_eq!(
+        (ta, tb, el_of(&w, "maker"), el_of(&w, "taker-a")),
+        (5, 0, 125, 75)
+    );
     assert_eq!(
         w.state()
             .site_beacon_fulfilled_receipts_for_party("taker-a")

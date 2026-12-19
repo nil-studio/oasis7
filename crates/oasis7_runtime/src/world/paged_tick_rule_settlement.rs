@@ -201,7 +201,7 @@ where
                 if kind
                     == oasis7_agent_api::spatial_beacon::BODY_ACTION_KIND_SITE_ESCROW_BEACON_V1 =>
             {
-                routes = SettledEventRoutes::Handled;
+                routes = SettledEventRoutes::None;
                 self.publish_site_beacon_action(front, settled, maximum)?
             }
             Action::RegisterAgent { .. }
@@ -398,7 +398,10 @@ where
                 ))
             });
         };
-        if matches!(routes, SettledEventRoutes::Handled) {
+        if matches!(
+            routes,
+            SettledEventRoutes::Handled | SettledEventRoutes::None
+        ) {
             production = None;
         }
         Ok(Some(PublishedSettledAction {

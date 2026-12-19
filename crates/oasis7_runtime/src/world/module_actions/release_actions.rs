@@ -5,10 +5,8 @@ impl World {
         &mut self,
         envelope: &ActionEnvelope,
     ) -> Result<bool, WorldError> {
-        if oasis7_agent_api::spatial_beacon::decode_site_beacon_body_action(&envelope.action)
-            .is_some()
-        {
-            return self.apply_site_beacon_body_action(envelope);
+        if self.apply_site_beacon_body_action(envelope)? {
+            return Ok(true);
         }
         if self.try_apply_capability_backpressure_body_action(envelope)? {
             return Ok(true);
