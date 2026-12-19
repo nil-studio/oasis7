@@ -1,59 +1,10 @@
 use super::scheduler_fixture::*;
-use oasis7_proto::memory_budget::ReservedValue;
+#[allow(clippy::duplicate_mod)]
+#[path = "incremental_scaling_and_genesis_harness.rs"]
+mod scaling_harness;
 use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
-use std::{cell::Cell, sync::Arc};
-// Count the complete logical State source, including generic replay. A sparse
-// path is at most257 nodes; each recorded read uses one path, and each write
-// performs at most one lookup plus one replace path (cached ancestors only reduce it).
-struct CountState<'a, 'b> {
-    source: &'a oasis7_distfs::incremental_page_store::StatePageSession<'b>,
-    calls: Cell<u64>,
-}
-impl CountState<'_, '_> {
-    fn take_read_error(&self) -> Option<PageStoreError> {
-        self.source.take_read_error()
-    }
-    fn remaining_io(&self) -> Result<PageIoBudget, PageStoreError> {
-        self.source.remaining_io()
-    }
-}
-impl MerkleNodeReader for CountState<'_, '_> {
-    type Node = oasis7_distfs::incremental_page_store::ChargedMerklePage;
-    fn allocation_budget(&self) -> Option<&MemoryBudget> {
-        self.source.allocation_budget()
-    }
-    fn allocation_class(&self) -> Option<MemoryClass> {
-        self.source.allocation_class()
-    }
-    fn read_node(&self, id: &str, max: usize) -> Result<Option<Self::Node>, String> {
-        self.calls.set(self.calls.get() + 1);
-        self.source.read_node(id, max)
-    }
-}
-struct Forbid<'a, R> {
-    source: &'a R,
-    old: [u8; 32],
-    hits: &'a Cell<u64>,
-    max: &'a Cell<usize>,
-}
-impl<R: ValueNodeReader> ValueNodeReader for Forbid<'_, R> {
-    fn read_node(
-        &self,
-        id: &[u8; 32],
-        max: usize,
-        memory: &MemoryBudget,
-        class: MemoryClass,
-    ) -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
-        self.max.set(self.max.get().max(max));
-        if id == &self.old {
-            self.hits.set(self.hits.get() + 1);
-            return Err(ValueTreeError::Invalid(
-                "unchanged cursor root read forbidden",
-            ));
-        }
-        self.source.read_node(id, max, memory, class)
-    }
-}
+use scaling_harness::{CountState, ForbidValue};
+use std::cell::Cell;
 pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
     let mut observed = None;
     for &length in sizes {
@@ -120,14 +71,7 @@ pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
             .get(cursor.as_bytes(), &recovery)
             .unwrap()
             .unwrap();
-        let parent = ExecutionParent {
-            roots: roots.clone(),
-            commit: [4; 32],
-            authority: AuthorityBinding {
-                token: [5; 32],
-                epoch: 7,
-            },
-        };
+        let parent = scaling_harness::test_parent(roots.clone());
         let live = parent.fence().unwrap();
         let state_backend = store
             .state_session(physical(), MemoryClass::Ordinary)
@@ -139,11 +83,13 @@ pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
         let values = store.value_session(physical());
         let hits = Cell::new(0);
         let max = Cell::new(0);
-        let forbid = Forbid {
+        let forbid = ForbidValue {
             source: &values,
-            old,
+            forbidden_id: old,
+            error: "unchanged cursor root read forbidden",
             hits: &hits,
-            max: &max,
+            calls: None,
+            max_read: Some(&max),
         };
         let mut tx = ExecutionTransaction::begin(
             parent.clone(),
@@ -217,11 +163,13 @@ pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
             calls: Cell::new(0),
         };
         let values2 = store.value_session(physical());
-        let forbid2 = Forbid {
+        let forbid2 = ForbidValue {
             source: &values2,
-            old,
+            forbidden_id: old,
+            error: "unchanged cursor root read forbidden",
             hits: &hits,
-            max: &max,
+            calls: None,
+            max_read: Some(&max),
         };
         let mut rio = logical();
         let mut rkeys = SemanticKeyBudget {

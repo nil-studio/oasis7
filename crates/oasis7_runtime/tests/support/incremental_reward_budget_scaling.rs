@@ -1,6 +1,9 @@
 use super::*;
 use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
-use std::{cell::Cell, sync::Arc};
+#[allow(clippy::duplicate_mod)]
+#[path = "incremental_scaling_and_genesis_harness.rs"]
+mod scaling_harness;
+use std::cell::Cell;
 fn seed_sized(
     store: &IncrementalPageStore,
     memory: &MemoryBudget,
@@ -40,57 +43,15 @@ fn seed_sized(
     .unwrap();
     assert_eq!(work.cells_remaining, 0);
     assert_eq!(rows.len(), 10);
-    let mut roots = RootSetV1::empty("reward-budget-test".into(), [0x38; 32]).unwrap();
-    for ns in [StateNamespaceV1::Business, StateNamespaceV1::Authorization] {
-        let state = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        let mut writes = rows
-            .iter()
-            .filter(|row| row.namespace == ns)
-            .map(|row| StateWriteV1 {
-                key: row.mutation.key.clone(),
-                before: None,
-                after: row.mutation.after,
-            })
-            .collect::<Vec<_>>();
-        writes.sort_by(|a, b| a.key.cmp(&b.key));
-        let delta = memory
-            .reserve(8 << 20, MemoryClass::Ordinary)
-            .unwrap()
-            .retain(
-                StateDeltaV1::build(StateRootV1::empty(ns).unwrap(), writes, &state, 2 << 20)
-                    .unwrap(),
-            );
-        writer.put_state_pages(&delta, memory).unwrap();
-        *roots.state.iter_mut().find(|r| r.namespace == ns).unwrap() = delta.after.clone();
-    }
-    roots
-}
-
-struct Forbid<'a, R> {
-    source: &'a R,
-    id: [u8; 32],
-    hits: &'a Cell<usize>,
-    calls: &'a Cell<usize>,
-}
-impl<R: ValueNodeReader> ValueNodeReader for Forbid<'_, R> {
-    fn read_node(
-        &self,
-        id: &[u8; 32],
-        max: usize,
-        memory: &MemoryBudget,
-        class: MemoryClass,
-    ) -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
-        self.calls.set(self.calls.get() + 1);
-        if id == &self.id {
-            self.hits.set(self.hits.get() + 1);
-            return Err(ValueTreeError::Invalid(
-                "unchanged mint signature was scanned",
-            ));
-        }
-        self.source.read_node(id, max, memory, class)
-    }
+    scaling_harness::commit_namespace_rows(
+        store,
+        memory,
+        physical(),
+        ("reward-budget-test", [0x38; 32]),
+        &rows,
+        &[StateNamespaceV1::Business, StateNamespaceV1::Authorization],
+        2 << 20,
+    )
 }
 fn exercise_unchanged_signature(sizes: &[usize]) {
     let compression = if cfg!(feature = "test_tier_full") {
@@ -183,26 +144,21 @@ fn exercise_unchanged_signature(sizes: &[usize]) {
                 .unwrap();
             (family, id)
         };
-        let parent = ExecutionParent {
-            roots: roots.clone(),
-            commit: [4; 32],
-            authority: AuthorityBinding {
-                token: [5; 32],
-                epoch: 7,
-            },
-        };
+        let parent = scaling_harness::test_parent(roots.clone());
         let live = parent.fence().unwrap();
         let state = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
         let values = store.value_session(physical());
-        let hits = Cell::new(0usize);
+        let hits = Cell::new(0u64);
         let calls = Cell::new(0usize);
-        let source = Forbid {
+        let source = scaling_harness::ForbidValue {
             source: &values,
-            id: forbidden,
+            forbidden_id: forbidden,
+            error: "unchanged mint signature was scanned",
             hits: &hits,
-            calls: &calls,
+            calls: Some(&calls),
+            max_read: None,
         };
         let mut tx = ExecutionTransaction::begin(
             parent.clone(),

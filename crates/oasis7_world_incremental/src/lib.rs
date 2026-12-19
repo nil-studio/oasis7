@@ -172,6 +172,8 @@ mod incremental_record_diff;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_key_read;
 #[cfg(not(target_arch = "wasm32"))]
+mod incremental_record_point_shared;
+#[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_read_and_group_overlay;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_tree;
