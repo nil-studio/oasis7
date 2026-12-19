@@ -703,9 +703,9 @@ fn activation_case(received: bool, positive_ready: bool) {
     let mut denied = reserve_options.clone();
     denied["attestor"]["provider_public_key"] = serde_json::json!("ff".repeat(32));
     write("source.json", &serde_json::to_vec(&denied).unwrap());
-    assert_err_any(
+    assert_err_contains(
         run("--verify-first-private-source-archive"),
-        &["attestor", "signature", "provider", "key", "activation"],
+        "archive verifier independent source pins differ",
     );
     write("node.json", &serde_json::to_vec(&node_value).unwrap());
     let mut wrong_pin = reserve_options.clone();
