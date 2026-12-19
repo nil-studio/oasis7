@@ -1,6 +1,5 @@
 //! Atomic submission-boundary evaluation, commit recheck, and settlement for
 //! `StandingPolicyV1` hard guardrails (`DES-WR-IA-013`).
-// dark: #9838
 
 use super::{
     StandingPolicyLedgerRecord, denied, ledger_material_amount, policy_denied, preview_row_key,
@@ -880,7 +879,7 @@ impl World {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)] // dark: #9838
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::world::agent_delegation) fn settle_standing_policy_in_causal_commit(
         &self,
         ledger: &mut Ledger,
