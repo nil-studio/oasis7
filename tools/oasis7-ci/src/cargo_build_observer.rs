@@ -202,12 +202,19 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
                     uncertain = true;
                 }
             }
-            // Any other string literal referencing CARGO_BIN_EXE_
+            // Any other string literal referencing CARGO_BIN_EXE_ (or unparseable escape)
             else if tok.kind == TokenKind::Literal
-                && let Some(s) = unquote_rust_str(&tok.value)
-                && s.contains("CARGO_BIN_EXE_")
+                && (tok.value.starts_with('"')
+                    || tok.value.starts_with("r\"")
+                    || tok.value.starts_with("r#"))
             {
-                extract_bin_exe_from_str(&s, &mut used, &mut uncertain);
+                if let Some(s) = unquote_rust_str(&tok.value) {
+                    if s.contains("CARGO_BIN_EXE_") {
+                        extract_bin_exe_from_str(&s, &mut used, &mut uncertain);
+                    }
+                } else {
+                    uncertain = true;
+                }
             }
 
             // 2. include!("...") / include!["..."] / include!{"..."}

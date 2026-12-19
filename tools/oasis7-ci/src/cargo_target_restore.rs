@@ -153,6 +153,7 @@ fn compute_input_refresh(
     inputs: &BTreeMap<String, RecordedFile>,
     current: &BTreeMap<String, RecordedFile>,
     owners_val: Option<&JsonValue>,
+    unrelated_members: &BTreeSet<String>,
     report: &mut BTreeMap<String, JsonValue>,
 ) -> Result<(BTreeSet<String>, BTreeSet<String>), String> {
     for name in inputs.keys() {
@@ -222,10 +223,6 @@ fn compute_input_refresh(
         }
     }
 
-    if added.iter().chain(removed.iter()).any(|n| is_config_path(n)) {
-        return Err("Cargo configuration paths changed".to_string());
-    }
-
     let mut old_dirs: BTreeSet<String> = BTreeSet::new();
     old_dirs.insert(".".to_string());
     for name in inputs.keys() {
@@ -240,6 +237,44 @@ fn compute_input_refresh(
             new_dirs.insert(p);
         }
     }
+    let mut new_members: BTreeSet<String> = BTreeSet::new();
+    if !unrelated_members.is_empty()
+        && added
+            .iter()
+            .any(|n| n.rsplit('/').next().unwrap_or(n) == "Cargo.toml")
+    {
+        for name in &added {
+            if unrelated_members.contains(name) {
+                let dir = name
+                    .rsplit_once('/')
+                    .map(|(p, _)| p.to_string())
+                    .unwrap_or_else(|| ".".to_string());
+                let under_owner = owner_roots.iter().any(|owner| {
+                    owner == "."
+                        || dir == *owner
+                        || dir
+                            .strip_prefix(owner.as_str())
+                            .is_some_and(|r| r.starts_with('/'))
+                });
+                if !old_dirs.contains(&dir) && !under_owner {
+                    new_members.insert(dir);
+                }
+            }
+        }
+    }
+    let bad_cfg = added.iter().chain(removed.iter()).any(|n| {
+        let leaf = n.rsplit('/').next().unwrap_or(n);
+        let dir = n
+            .rsplit_once('/')
+            .map(|(p, _)| p.to_string())
+            .unwrap_or_else(|| ".".to_string());
+        (leaf == "Cargo.toml" && !new_members.contains(&dir))
+            || (is_config_path(n) && leaf != "Cargo.toml")
+    });
+    if bad_cfg {
+        return Err("Cargo configuration paths changed".to_string());
+    }
+    owner_roots.extend(new_members);
 
     let mut scopes = BTreeSet::new();
     let mut touch_dirs = BTreeSet::new();
@@ -409,8 +444,8 @@ pub fn run_target_restore(args: &[String]) -> Result<(), String> {
     let mut cache_dir: Option<PathBuf> = None;
     let mut max_bytes = DEFAULT_TARGET_CACHE_MAX_BYTES;
     let mut consume_source = false;
-    let mut rewrite_checkout = false;
     let mut cargo_roots: Vec<String> = Vec::new();
+    let mut unrelated_members: BTreeSet<String> = BTreeSet::new();
 
     let mut i = 0;
     while i < args.len() {
@@ -425,13 +460,15 @@ pub fn run_target_restore(args: &[String]) -> Result<(), String> {
             "--root" => root_dir = Some(PathBuf::from(next_val(&mut i, flag)?)),
             "--cache" => cache_dir = Some(PathBuf::from(next_val(&mut i, flag)?)),
             "--cargo-root" => cargo_roots.push(next_val(&mut i, flag)?),
+            "--unrelated-member" => {
+                unrelated_members.insert(next_val(&mut i, flag)?);
+            }
             "--max-bytes" => {
                 max_bytes = next_val(&mut i, flag)?
                     .parse::<u64>()
                     .map_err(|_| "invalid --max-bytes integer".to_string())?;
             }
             "--consume-source" => consume_source = true,
-            "--rewrite-checkout" => rewrite_checkout = true,
             other => return Err(format!("unknown argument '{other}' for target-restore")),
         }
         i += 1;
@@ -445,8 +482,8 @@ pub fn run_target_restore(args: &[String]) -> Result<(), String> {
         &cache_in,
         max_bytes,
         consume_source,
-        rewrite_checkout,
         &cargo_roots,
+        &unrelated_members,
         &mut report,
     ) {
         Ok(()) => {
@@ -470,8 +507,8 @@ fn restore_inner(
     cache_in: &Path,
     max_bytes: u64,
     consume_source: bool,
-    rewrite_checkout: bool,
     cargo_roots: &[String],
+    unrelated_members: &BTreeSet<String>,
     report: &mut BTreeMap<String, JsonValue>,
 ) -> Result<(), String> {
     let root = root_in
@@ -505,9 +542,7 @@ fn restore_inner(
         .get("target")
         .and_then(JsonValue::as_str)
         .ok_or("cache checkout, target or schema mismatch")?;
-    if schema != CACHE_SCHEMA
-        || (!rewrite_checkout && (old_checkout != root_str || old_target != target_str))
-    {
+    if schema != CACHE_SCHEMA || old_checkout != root_str || old_target != target_str {
         return Err("cache checkout, target or schema mismatch".to_string());
     }
 
@@ -548,6 +583,7 @@ fn restore_inner(
         &inputs,
         &current,
         manifest.get("input_owners"),
+        unrelated_members,
         report,
     )?;
 
@@ -701,26 +737,13 @@ fn restore_inner(
             (files.clone(), directories.clone(), 0, 0)
         };
 
-    // Pre-validate dep-info files and reject location-dependent artifacts before mutating target/.
-    let mut rewritten_dep_info: BTreeMap<String, String> = BTreeMap::new();
-    if rewrite_checkout && old_checkout != root_str {
-        let old_needle = old_checkout.trim_end_matches('/').as_bytes();
+    if !cargo_roots.is_empty() {
         for name in files.keys() {
-            let src_p = validate_cache_path(&cache_target, name)?;
             if name.ends_with(".d") {
+                let src_p = validate_cache_path(&cache_target, name)?;
                 let text = fs::read_to_string(&src_p)
                     .map_err(|e| format!("cannot read dep-info '{name}': {e}"))?;
-                let rewritten =
-                    validate_and_rewrite_dep_info(&text, old_checkout, &root_str, cargo_roots)?;
-                rewritten_dep_info.insert(name.clone(), rewritten);
-            } else if !old_needle.is_empty() {
-                let bytes = fs::read(&src_p)
-                    .map_err(|e| format!("cannot read cache payload '{name}': {e}"))?;
-                if bytes.windows(old_needle.len()).any(|w| w == old_needle) {
-                    return Err(format!(
-                        "cannot relocate cache artifact embedding original checkout path: {name}"
-                    ));
-                }
+                let _ = validate_and_rewrite_dep_info(&text, &root_str, &root_str, cargo_roots)?;
             }
         }
     }
@@ -741,12 +764,6 @@ fn restore_inner(
             consume_source,
             &inodes_src,
         )?;
-        for (rel, content) in &rewritten_dep_info {
-            let dst = validate_cache_path(&target, rel)?;
-            fs::write(&dst, content.as_bytes())
-                .map_err(|e| format!("cannot write rewritten dep-info '{rel}': {e}"))?;
-            set_mtime_ns(&dst, restore_files[rel].mtime_ns)?;
-        }
         Ok(())
     })();
 
@@ -822,12 +839,7 @@ fn restore_inner(
         "raw_bytes".to_string(),
         JsonValue::Int(i64::try_from(total_bytes).unwrap_or(i64::MAX)),
     );
-    if rewrite_checkout {
-        report.insert(
-            "rewritten_dep_info_files".to_string(),
-            JsonValue::Int(rewritten_dep_info.len() as i64),
-        );
-    }
+
     Ok(())
 }
 
@@ -923,7 +935,8 @@ pub fn validate_and_rewrite_dep_info(
         .collect();
 
     for line in folded.lines() {
-        if line.trim().is_empty() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
         let Some(colon_idx) = find_dep_info_colon(line) else {

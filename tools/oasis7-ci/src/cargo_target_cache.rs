@@ -167,11 +167,13 @@ pub fn file_sha256_hex(path: &Path) -> Result<String, String> {
     Ok(hex)
 }
 
+pub type WalkTreeMaps = (BTreeMap<String, FileMeta>, BTreeMap<String, FileMeta>);
+
 pub fn walk_tree(
     root: &Path,
     excluded: &[&str],
     excluded_paths: &BTreeSet<String>,
-) -> Result<(BTreeMap<String, FileMeta>, BTreeMap<String, FileMeta>), String> {
+) -> Result<WalkTreeMaps, String> {
     let root_meta = fs::symlink_metadata(root)
         .map_err(|_| "cache tree must be an existing directory, not a symlink".to_string())?;
     if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
@@ -418,12 +420,13 @@ pub fn copy_cache_tree(
 
 fn match_unit_hash_suffix(file_name: &str, target_name: &str) -> Option<String> {
     for prefix in [format!("lib{target_name}-"), format!("{target_name}-")] {
-        if let Some(rest) = file_name.strip_prefix(&prefix) {
-            if rest.len() >= 16 && is_hex16(&rest[..16]) {
-                let tail = &rest[16..];
-                if tail.is_empty() || tail.starts_with('.') {
-                    return Some(rest[..16].to_string());
-                }
+        if let Some(rest) = file_name.strip_prefix(&prefix)
+            && rest.len() >= 16
+            && is_hex16(&rest[..16])
+        {
+            let tail = &rest[16..];
+            if tail.is_empty() || tail.starts_with('.') {
+                return Some(rest[..16].to_string());
             }
         }
     }
@@ -457,6 +460,7 @@ struct RecordState {
     root: PathBuf,
     target: PathBuf,
     selection: String,
+    excluded_dirs: BTreeSet<String>,
     inputs: BTreeMap<String, RecordedFile>,
     packages: BTreeMap<String, String>,
     input_owners: BTreeMap<String, Vec<String>>,
@@ -466,7 +470,7 @@ struct RecordState {
 }
 
 impl RecordState {
-    fn new(root: &Path, selection: &str) -> Result<Self, String> {
+    fn new(root: &Path, selection: &str, excluded_dirs: BTreeSet<String>) -> Result<Self, String> {
         if selection != "all" && selection != "libraries" {
             return Err(format!("unknown Cargo cache selection: {selection}"));
         }
@@ -477,11 +481,12 @@ impl RecordState {
         let resolved_target = target_raw
             .canonicalize()
             .unwrap_or_else(|_| normalize_abs_path(&target_raw));
-        let inputs = snapshot_inputs(&resolved_root, &BTreeSet::new())?;
+        let inputs = snapshot_inputs(&resolved_root, &excluded_dirs)?;
         Ok(Self {
             root: resolved_root,
             target: resolved_target,
             selection: selection.to_string(),
+            excluded_dirs,
             inputs,
             packages: BTreeMap::new(),
             input_owners: BTreeMap::new(),
@@ -942,6 +947,7 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
     let mut selection = "all".to_string();
     let mut max_bytes = DEFAULT_TARGET_CACHE_MAX_BYTES;
     let mut cargo_roots: Vec<String> = Vec::new();
+    let mut excluded_dirs: BTreeSet<String> = BTreeSet::new();
     let mut measure_only = false;
 
     let mut i = 0;
@@ -959,6 +965,9 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
             "--messages" => messages_path = Some(PathBuf::from(next_val(&mut i, flag)?)),
             "--selection" => selection = next_val(&mut i, flag)?,
             "--cargo-root" => cargo_roots.push(next_val(&mut i, flag)?),
+            "--exclude-dir" => {
+                excluded_dirs.insert(next_val(&mut i, flag)?);
+            }
             "--max-bytes" => {
                 max_bytes = next_val(&mut i, flag)?
                     .parse::<u64>()
@@ -972,7 +981,7 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
     let root = root_dir.ok_or("--root <dir> is required")?;
     let cache = cache_dir.ok_or("--cache <dir> is required")?;
 
-    let mut state = RecordState::new(&root, &selection)?;
+    let mut state = RecordState::new(&root, &selection, excluded_dirs)?;
     let reader: Box<dyn BufRead> = if let Some(mp) = messages_path {
         let f = File::open(&mp).map_err(|e| format!("cannot open messages '{}': {e}", mp.display()))?;
         Box::new(BufReader::new(f))
@@ -989,7 +998,7 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
         state.record_message(&msg)?;
     }
 
-    if snapshot_inputs(&state.root, &BTreeSet::new())? != state.inputs {
+    if snapshot_inputs(&state.root, &state.excluded_dirs)? != state.inputs {
         return Err("source inputs changed during the build".to_string());
     }
     state.finish_unhashed()?;
@@ -1081,7 +1090,8 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
             return Err("future cache timestamp".to_string());
         }
         let fp = validate_cache_path(&state.target, name)?;
-        if name.ends_with(".d")
+        if !cargo_roots.is_empty()
+            && name.ends_with(".d")
             && let Ok(text) = fs::read_to_string(&fp)
         {
             let _ = validate_and_rewrite_dep_info(&text, &root_str, &root_str, &cargo_roots)?;
@@ -1124,7 +1134,7 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
         &inodes_src,
     )?;
 
-    if snapshot_inputs(&state.root, &BTreeSet::new())? != state.inputs {
+    if snapshot_inputs(&state.root, &state.excluded_dirs)? != state.inputs {
         return Err("source inputs changed while staging".to_string());
     }
 

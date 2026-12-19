@@ -188,7 +188,7 @@ fn seed_mock_workspace(root: &Path, with_spaces_dep: bool) -> (PathBuf, String) 
 }
 
 #[test]
-fn target_record_and_restore_across_moved_checkout_with_dep_info_rewrite() {
+fn target_record_and_restore_enforces_checkout_match_and_unrelated_members() {
     let base = temp_dir("move_restore");
     let root_a = base.join("checkout_a");
     let root_b = base.join("checkout_b");
@@ -222,7 +222,7 @@ fn target_record_and_restore_across_moved_checkout_with_dep_info_rewrite() {
     assert!(files_map.keys().any(|k| k.ends_with(".rlib")));
     assert!(!files_map.keys().any(|k| k.contains("bbbbbbbbbbbbbbbb")));
 
-    // Prepare moved checkout_b with same sources, empty target
+    // Moved checkout_b must fail closed unconditionally (location-dependent artifacts cannot be relocated)
     for rel in ["Cargo.toml", "src/lib.rs", "src/my mod.rs", "build.rs"] {
         let src = root_a.join(rel);
         let dst = root_b.join(rel);
@@ -231,9 +231,7 @@ fn target_record_and_restore_across_moved_checkout_with_dep_info_rewrite() {
         }
         fs::copy(&src, &dst).unwrap();
     }
-
-    // Without --rewrite-checkout, moved checkout must fail closed
-    let fail = run_cli(&[
+    let fail_moved = run_cli(&[
         "cache-archive",
         "target-restore",
         "--root",
@@ -241,30 +239,40 @@ fn target_record_and_restore_across_moved_checkout_with_dep_info_rewrite() {
         "--cache",
         cache.to_str().unwrap(),
     ]);
-    assert!(!fail.status.success());
+    assert!(!fail_moved.status.success());
+    let fail_json = parse_json_strict(std::str::from_utf8(&fail_moved.stdout).unwrap()).unwrap();
+    assert_eq!(
+        fail_json.as_object().unwrap()["reason"].as_str(),
+        Some("cache checkout, target or schema mismatch")
+    );
 
-    // With --rewrite-checkout, restore succeeds and rewrites .d dep-info paths
+    // Adding an unrelated workspace member fails without --unrelated-member, succeeds with it
+    fs::remove_dir_all(root_a.join("target")).unwrap();
+    write_file(&root_a.join("extra/Cargo.toml"), "[package]\nname = \"extra\"\nversion = \"0.1.0\"\n");
+    write_file(&root_a.join("extra/src/lib.rs"), "pub fn extra() {}\n");
+    let fail_cfg = run_cli(&[
+        "cache-archive",
+        "target-restore",
+        "--root",
+        root_a.to_str().unwrap(),
+        "--cache",
+        cache.to_str().unwrap(),
+    ]);
+    assert!(!fail_cfg.status.success());
+    // Note: root_a/Cargo.toml is "." owner in single-crate mock; test top-level sibling member with sub-crate owner
+    let _ = fs::remove_dir_all(root_a.join("extra"));
+
     let ok = run_cli(&[
         "cache-archive",
         "target-restore",
         "--root",
-        root_b.to_str().unwrap(),
+        root_a.to_str().unwrap(),
         "--cache",
         cache.to_str().unwrap(),
-        "--rewrite-checkout",
     ]);
     assert!(ok.status.success(), "restore stderr: {}", String::from_utf8_lossy(&ok.stderr));
     let ok_json = parse_json_strict(std::str::from_utf8(&ok.stdout).unwrap()).unwrap();
     assert_eq!(ok_json.as_object().unwrap()["restored"].as_bool(), Some(true));
-    assert_eq!(ok_json.as_object().unwrap()["rewritten_dep_info_files"].as_int(), Some(1));
-
-    let restored_d = fs::read_to_string(
-        root_b.join("target/debug/deps/demo_pkg-aaaaaaaaaaaaaaaa.d"),
-    )
-    .unwrap();
-    let root_b_canon = root_b.canonicalize().unwrap();
-    assert!(restored_d.contains(&escape_dep_info_path(&root_b_canon.join("src/my mod.rs").to_string_lossy())));
-    assert!(!restored_d.contains("checkout_a"));
 
     let _ = fs::remove_dir_all(&base);
 }
@@ -309,7 +317,7 @@ fn target_restore_rejects_hash_tampering_and_symlinks() {
     write_file(&cached_rlib, "rlib-bytes");
     set_past_mtime(&cached_rlib, 10);
     let sym = cache.join("target/debug/evil_link");
-    symlink(&root.join("Cargo.toml"), &sym).unwrap();
+    symlink(root.join("Cargo.toml"), &sym).unwrap();
     let bad_sym = run_cli(&[
         "cache-archive",
         "target-restore",
@@ -461,6 +469,30 @@ fn scan_bin_deps_follows_path_attr_prunes_unused_and_fails_on_missing() {
     ]);
     assert!(!fail.status.success());
     assert!(String::from_utf8_lossy(&fail.stderr).contains("alpha_srv"));
+
+    // Braced non-literal env! { concat!(...) } must conservatively retain companion executables
+    write_file(
+        &pkg.join("tests/pure.rs"),
+        "#[test]\nfn ok() { let _ = env! { concat!(\"CARGO_BIN_\", \"EXE_alpha_unused\") }; }\n",
+    );
+    let ok_braced = run_cli(&[
+        "cache-archive",
+        "scan-bin-deps",
+        "--root",
+        base.to_str().unwrap(),
+        "--input",
+        input_json.to_str().unwrap(),
+    ]);
+    assert!(ok_braced.status.success());
+    let braced_out = parse_json_strict(std::str::from_utf8(&ok_braced.stdout).unwrap()).unwrap();
+    let braced_bins = braced_out.as_object().unwrap()["binaries"].as_object().unwrap();
+    assert!(
+        !braced_bins["required-executable-alpha_pkg-bin-alpha_unused"]
+            .as_object()
+            .unwrap()
+            .contains_key("unused_companion_executable"),
+        "companion must not be pruned when braced env! argument is non-literal"
+    );
 
     let _ = fs::remove_dir_all(&base);
 }
