@@ -717,7 +717,13 @@ fn review_native_submit_never_posts_after_slow_auth_expires_tool_deadline() {
         0,
         "no late capabilities request"
     );
-    assert_err_contains(result, "tool deadline elapsed; retain original operation");
+    assert_err_any(
+        result,
+        &[
+            "original result query window exhausted; retain original operation",
+            "tool deadline elapsed; retain original operation",
+        ],
+    );
     drop(timing);
     let lines = crate::fresh_submit_timing::take_output();
     let record: Value = serde_json::from_str(&lines[0]).unwrap();

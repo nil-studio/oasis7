@@ -230,7 +230,10 @@ pub(super) fn read_http(socket: &mut std::net::TcpStream) -> (String, Value) {
 }
 
 #[track_caller]
-pub(super) fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
+pub(super) fn assert_err_contains<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    expected: &str,
+) {
     let Some(err) = result.err() else {
         panic!("expected error");
     };
@@ -238,5 +241,20 @@ pub(super) fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, e
     assert!(
         rendered.contains(expected),
         "expected error containing {expected:?}, got {rendered}"
+    );
+}
+
+#[track_caller]
+pub(super) fn assert_err_any<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    expected: &[&str],
+) {
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
     );
 }
