@@ -2,8 +2,8 @@
 use oasis7_agent_api::{legacy_economy::*, legacy_scheduler::*};
 use oasis7_client_api::{legacy_world_service::*, world_service::*};
 use oasis7_game_client::{
-    legacy_profile::*,
-    world_service_client::{ClientWorldProfile, WorldServicePort},
+    legacy_profile::LegacyClientProfile,
+    world_service_client::{ClientWorldProfile, RemoteWorldServiceClient, WorldServicePort},
 };
 use serde_json::{Value, json};
 
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 // sides of durable Submit/Lookup. Never execute networking in this codec test.
 #[allow(dead_code)]
 fn submit_lookup(
-    client: &LegacyWorldServiceClient,
+    client: &RemoteWorldServiceClient<LegacyClientProfile>,
     request: SubmitIntentRequest<WorldServicePayloadV1>,
     lookup: LookupIntentRequest,
 ) {
@@ -105,14 +105,17 @@ fn original_runtime_fixture_preserves_all_legacy_operations_and_results() {
         );
         let correlation: RequestCorrelation =
             serde_json::from_value(record["correlation"].clone()).unwrap();
-        assert_eq!(LegacyClientProfile::<oasis7_game_client::read_projection::WorldReadProjectionV1>::derive_correlation(correlation.key.world.clone(), &payload).unwrap(), correlation);
+        assert_eq!(
+            Profile::derive_correlation(correlation.key.world.clone(), &payload).unwrap(),
+            correlation
+        );
         let key = request_digest("request-key", &correlation.key).unwrap();
         assert_eq!(key, record["key"]);
         let result: CanonicalIntentResultV1 =
             serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
         assert_eq!(serde_json::to_string(&result).unwrap(), record["result"]);
         let value = serde_json::to_value(&result).unwrap();
-        LegacyClientProfile::<oasis7_game_client::read_projection::WorldReadProjectionV1>::validate_canonical_result(&key,&value).unwrap();
+        Profile::validate_retained_result(&key, &result).unwrap();
         assert!(validate_canonical_result("wrong-key", &value).is_err());
         let mut invalid = value.clone();
         invalid["committed_height"] = json!(0);

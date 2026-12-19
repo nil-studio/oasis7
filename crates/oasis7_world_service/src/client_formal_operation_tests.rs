@@ -6,7 +6,6 @@ use crate::{
     },
     formal_projection::ProjectionAudienceV1,
     formal_read::{FormalReadHistoryV1, FormalReadStepV1, FormalReadVerifier},
-    formal_result::{FormalBusinessPageVerification, verify_formal_business_outcome_page},
     projection::WorldServiceProjection,
     wire::{
         AgentSignerDelegationChangeV1, FormalAuthenticatedLookupV1, LOOKUP_PATH, VIEW_PATH,
@@ -15,6 +14,9 @@ use crate::{
 };
 use oasis7_client_api::world_service::*;
 use oasis7_formal_protocol::controlled_authority::{formal::*, replicated_protocol::EndpointRole};
+use oasis7_game_client::formal_business::{
+    FormalBusinessPageVerification, verify_formal_business_outcome_page,
+};
 use std::{
     io::{Read, Write},
     net::TcpListener,
@@ -262,7 +264,7 @@ fn serve_valid_page_then_change_read_deadline(
         page.validate().unwrap();
         let mut verifier = FormalReadVerifier::new(&trust, anchor).unwrap();
         assert!(matches!(
-            verify_formal_business_outcome_page(
+            verify_formal_business_outcome_page::<crate::client::ServiceClientProfile>(
                 &mut verifier,
                 &page,
                 &original_request,

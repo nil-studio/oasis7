@@ -309,6 +309,8 @@ Trace refs: O7-REQ-aad7b341-83b1-4402-8ebc-8540db36ccfb；O7-REQ-a27895ed-2ca4-4
 
 `oasis7_game_client::legacy_profile::LegacyClientProfile` 默认使用保留原始签名/commitment 输入的 `WorldReadProjectionV1`，独立客户端无需 Runtime/World Service/Simulator。服务端 `ServiceClientProfile` 只将同一个客户端 profile 的投影参数绑定为旧完整 projection，保留现有宿主消费者；等这些 World 投影消费者迁完后才能删除该别名。Viewer/Provider 的 lease request → ReserveLease → durable signed checkpoint → Submit/Lookup 链路继续复用原签名 payload、nonce 与操作身份。continuation admission、transition、budget、resume 和 terminal/replan handoff 继续使用旧 profile；native task profile 的 unsupported legacy 解码拒绝保持不变。合同独立发布不是新执行能力、全量默认切换或旧 adapter 全部退役。
 
+独立调用方将 `LegacyWorldServiceClient` 替换为 `world_service_client::RemoteWorldServiceClient<LegacyClientProfile>`。自定义 `ClientWorldProfile` 必须实现 `validate_retained_result`，直接核对已解码的原始请求身份和回执，不支持回放时返回错误。已有 JSON 输入仍可使用 `oasis7_client_api::legacy_world_service::validate_canonical_result`。正式结果、分页和保留结果解码统一从 `oasis7_game_client::formal_business` 获取，宿主调用校验函数时显式指定 `ServiceClientProfile`。解码本身不授予读取权限，仍须验证包含证明和读取受众。
+
 每项能力映射至少说明原调用点、公开合同、目标路径、观察/权限范围、验证与保留/退役理由；可变台账放在实现 Issue/PR，长期文档只保留支持边界。纯 DTO 共享、仅跑 mock、仅移文件或仅通过首样例都不满足全量收口。
 
 没有与全部保留能力对应的证据，不把新路径设为全量默认。新旧 profile 可以显式共存，但同一 Agent 不允许两个写入者；不能在运行失败后偷偷转旧通道。外部标准 HTTP 首期目标及两个真实 Runtime 的独立验收继续有效，Rust SDK 的成功不把公共 API 降级成 CLI-only 产品。
