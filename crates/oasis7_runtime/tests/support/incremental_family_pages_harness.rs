@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_macros, unused_imports)]
 use super::{Directory, logical, physical, state_error};
 use oasis7_distfs::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageStoreError,
@@ -18,6 +19,24 @@ use std::{
     path::PathBuf,
     sync::{Arc, atomic::AtomicBool},
 };
+
+pub(super) fn page_store_state_error(
+    e: PageStoreError,
+    missing: &'static str,
+    platform: &'static str,
+) -> ValueTreeError {
+    match e {
+        PageStoreError::Memory(error) => ValueTreeError::Memory(error),
+        PageStoreError::ResourceLimited(reason) => ValueTreeError::ResourceLimited(reason),
+        PageStoreError::Cancelled => ValueTreeError::Cancelled,
+        PageStoreError::Io(error) => ValueTreeError::Io(error),
+        PageStoreError::Missing(_) => {
+            ValueTreeError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, missing))
+        }
+        PageStoreError::Corrupt(reason) => ValueTreeError::Invalid(reason),
+        PageStoreError::UnsupportedPlatform => ValueTreeError::Invalid(platform),
+    }
+}
 
 struct Mirror<'a, A, B> {
     first: &'a mut A,
@@ -127,6 +146,10 @@ pub(super) trait FamilyPagesCase {
     type Pages;
     const LABEL: &'static str;
 
+    fn caller_admission_bytes(&self) -> usize {
+        0
+    }
+
     fn seed(&self, store: &IncrementalPageStore, memory: &MemoryBudget) -> RootSetV1;
 
     fn mark_pages<M, R, E, C>(
@@ -180,10 +203,58 @@ pub(super) trait FamilyPagesCase {
         M: MerkleNodeReader,
         R: ValueNodeReader,
         E: FnMut() -> Option<ValueTreeError>,
-        C: FnMut() -> bool;
+        C: FnMut() -> bool,
+    {
+        let _ = (roots, context);
+        unimplemented!()
+    }
 }
 
-fn transfer_pair<T: FamilyPagesCase>(
+macro_rules! impl_buffered_family_pages_case {
+    (
+        case: $CaseTy:ident,
+        pages: $PagesTy:ty,
+        label: $label:literal,
+        $(caller_admission: $caller_adm:expr,)?
+        max_pages: $max_pages_limit:expr,
+        mark_fn: $mark_fn:path,
+        transfer_fn: $transfer_fn:path,
+        work: |$max_pages:ident| $work_expr:expr,
+        seed: |$store:ident, $prod_mem:ident| $seed_expr:expr,
+        assert_pages: |$a_pages:ident, $a_roots:pat_param| $assert_expr:expr,
+        recover: |$r_roots:ident, $r_ctx:ident| $recover_expr:expr $(,)?
+    ) => {
+        struct $CaseTy;
+        impl pages_harness::FamilyPagesCase for $CaseTy {
+            type Pages = $PagesTy;
+            const LABEL: &'static str = $label;
+            $(fn caller_admission_bytes(&self) -> usize { $caller_adm })?
+            fn seed(&self, $store: &IncrementalPageStore, $prod_mem: &MemoryBudget) -> RootSetV1 { $seed_expr }
+            fn mark_pages<M: MerkleNodeReader, R: ValueNodeReader, E: FnMut() -> Option<ValueTreeError>, C: FnMut() -> bool>(
+                &self, roots: &RootSetV1, context: &mut WorldFieldReadContextV1<'_, M, R, E, C>, zero_limit: bool,
+            ) -> Result<Self::Pages, ValueTreeError> {
+                let $max_pages = if zero_limit { 0 } else { $max_pages_limit };
+                $mark_fn(roots, context, &mut $work_expr)
+            }
+            fn transfer_pages<M: MerkleNodeReader, R: ValueNodeReader, E: FnMut() -> Option<ValueTreeError>, C: FnMut() -> bool, W: ValueNodeWriter>(
+                &self, roots: &RootSetV1, context: &mut WorldFieldReadContextV1<'_, M, R, E, C>, sink: &mut W,
+            ) -> Result<Self::Pages, ValueTreeError> {
+                let $max_pages = $max_pages_limit;
+                $transfer_fn(roots, context, &mut $work_expr, sink)
+            }
+            fn assert_qualified_pages(&self, $a_pages: &Self::Pages, $a_roots: &RootSetV1) { $assert_expr }
+            fn visit_pages<F: FnMut(&[u8; 32]) -> Result<(), ValueTreeError>>(&self, pages: &Self::Pages, visit: F) -> Result<(), ValueTreeError> {
+                pages.visit_pages(visit)
+            }
+            fn verify_cold_recovery<'a, M: MerkleNodeReader, R: ValueNodeReader, E: FnMut() -> Option<ValueTreeError>, C: FnMut() -> bool>(
+                &self, $r_roots: &'a RootSetV1, _memory: &MemoryBudget, $r_ctx: &mut WorldFieldReadContextV1<'a, M, R, E, C>,
+            ) { $recover_expr }
+        }
+    };
+}
+pub(super) use impl_buffered_family_pages_case;
+
+pub(super) fn transfer_pair<T: FamilyPagesCase>(
     case: &T,
     paths: &[PathBuf; 2],
     total_bytes: usize,
@@ -192,6 +263,11 @@ fn transfer_pair<T: FamilyPagesCase>(
 ) -> Option<RootSetV1> {
     let roots = {
         let memory = MemoryBudget::new(total_bytes, 4 << 20).unwrap();
+        let _caller_admission = (case.caller_admission_bytes() > 0).then(|| {
+            memory
+                .reserve(case.caller_admission_bytes(), MemoryClass::Ordinary)
+                .unwrap()
+        });
         // GEN uses a separate larger source pool which is destroyed before
         // the continuous bounded transfer starts.
         let source_path = paths[0].with_extension("source");

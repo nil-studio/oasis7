@@ -29,6 +29,7 @@ mod application_hosted_wait_rejection;
 mod application_hosted_wait_rejection_recovery;
 mod application_hosted_wait_rejection_write_failure;
 mod application_hosted_wait_write_failure;
+mod application_hosted_write_failure_harness;
 mod application_memory_authority;
 mod application_memory_recovery;
 mod application_memory_tamper;
