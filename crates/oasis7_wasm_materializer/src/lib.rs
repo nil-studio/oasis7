@@ -2,7 +2,11 @@
 //! The caller supplies the repository root; module admission remains in the runtime.
 #![cfg(not(target_arch = "wasm32"))]
 
-use std::collections::BTreeMap;
+mod artifact_store;
+pub use artifact_store::{LocalCasWasmArtifactStore, MemoryWasmArtifactStore, WasmArtifactStore};
+#[cfg(test)]
+use artifact_store::{cached_module_hash_for, persist_cached_module_hash};
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
+#[cfg(test)]
 use oasis7_cas::{BlobStore, HashAlgorithm, LocalCasStore};
 use sha2::{Digest, Sha256};
 
@@ -32,7 +37,7 @@ impl From<oasis7_proto::world_error::WorldError> for MaterializeError {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
@@ -59,7 +64,7 @@ const M4_BUILTIN_MODULE_IDS_PATH: &str =
     "crates/oasis7_runtime/src/world/artifacts/m4_builtin_module_ids.txt";
 const M5_BUILTIN_MODULE_IDS_PATH: &str =
     "crates/oasis7_runtime/src/world/artifacts/m5_builtin_module_ids.txt";
-const BUILTIN_MODULE_HASH_INDEX_PATH: &str = "module_hash_index.txt";
+pub(crate) const BUILTIN_MODULE_HASH_INDEX_PATH: &str = "module_hash_index.txt";
 
 fn builtin_wasm_env_key(suffix: &str) -> String {
     format!("{BUILTIN_WASM_ENV_PREFIX}{suffix}")
@@ -83,13 +88,22 @@ pub fn load_builtin_wasm_with_fetch_fallback(
     distfs_root: &Path,
     repo_root: &Path,
 ) -> Result<Vec<u8>, MaterializeError> {
+    let store = LocalCasWasmArtifactStore::new(distfs_root);
+    load_builtin_wasm_with_store(module_id, expected_hashes, &store, repo_root)
+}
+
+pub fn load_builtin_wasm_with_store<S: WasmArtifactStore + ?Sized>(
+    module_id: &str,
+    expected_hashes: &[&str],
+    store: &S,
+    repo_root: &Path,
+) -> Result<Vec<u8>, MaterializeError> {
     if expected_hashes.is_empty() {
         return Err(MaterializeError::ModuleChangeInvalid {
             reason: format!("builtin wasm expected hash list is empty module_id={module_id}"),
         });
     }
 
-    let store = LocalCasStore::new_with_hash_algorithm(distfs_root, HashAlgorithm::Sha256);
     for expected_hash in expected_hashes {
         if let Ok(bytes) = store.get_verified(expected_hash) {
             return Ok(bytes);
@@ -97,7 +111,7 @@ pub fn load_builtin_wasm_with_fetch_fallback(
     }
 
     if let Some(cached_hash) =
-        cached_expected_module_hash_for(module_id, expected_hashes, distfs_root)
+        cached_expected_module_hash_in_store(module_id, expected_hashes, store)
         && let Ok(bytes) = store.get_verified(&cached_hash)
     {
         return Ok(bytes);
@@ -106,17 +120,15 @@ pub fn load_builtin_wasm_with_fetch_fallback(
     if let Some((actual_hash, fetched)) =
         try_fetch_builtin_wasm(module_id, expected_hashes, repo_root)?
     {
-        store.put(&actual_hash, &fetched)?;
-        let _ = persist_cached_module_hash(module_id, &actual_hash, distfs_root);
-        return store
-            .get_verified(&actual_hash)
-            .map_err(MaterializeError::from);
+        store.put_verified(&actual_hash, &fetched)?;
+        let _ = store.record_module_hash(module_id, &actual_hash);
+        return store.get_verified(&actual_hash);
     }
 
     let compiled = match compile_builtin_wasm(module_id, expected_hashes, repo_root) {
         Ok(compiled) => compiled,
         Err(compile_error) => {
-            if let Some(cached_hash) = cached_module_hash_for(module_id, distfs_root)
+            if let Some(cached_hash) = store.cached_module_hash(module_id)
                 && let Ok(bytes) = store.get_verified(&cached_hash)
             {
                 return Ok(bytes);
@@ -125,11 +137,9 @@ pub fn load_builtin_wasm_with_fetch_fallback(
         }
     };
     let actual_hash = sha256_hex(&compiled);
-    store.put(&actual_hash, &compiled)?;
-    let _ = persist_cached_module_hash(module_id, &actual_hash, distfs_root);
-    store
-        .get_verified(&actual_hash)
-        .map_err(MaterializeError::from)
+    store.put_verified(&actual_hash, &compiled)?;
+    let _ = store.record_module_hash(module_id, &actual_hash);
+    store.get_verified(&actual_hash)
 }
 
 fn try_fetch_builtin_wasm(
@@ -502,83 +512,30 @@ fn builtin_module_ids_path_for(module_id: &str, repo_root: &Path) -> Option<Path
     None
 }
 
-fn cached_module_hash_for(module_id: &str, distfs_root: &Path) -> Option<String> {
-    let index = read_module_hash_index(distfs_root);
-    index.get(module_id).cloned()
+fn cached_expected_module_hash_in_store<S: WasmArtifactStore + ?Sized>(
+    module_id: &str,
+    expected_hashes: &[&str],
+    store: &S,
+) -> Option<String> {
+    let cached_hash = store.cached_module_hash(module_id)?;
+    is_expected_hash(expected_hashes, &cached_hash).then_some(cached_hash)
 }
 
+#[cfg(test)]
 fn cached_expected_module_hash_for(
     module_id: &str,
     expected_hashes: &[&str],
     distfs_root: &Path,
 ) -> Option<String> {
-    let cached_hash = cached_module_hash_for(module_id, distfs_root)?;
-    is_expected_hash(expected_hashes, &cached_hash).then_some(cached_hash)
-}
-
-fn persist_cached_module_hash(
-    module_id: &str,
-    hash: &str,
-    distfs_root: &Path,
-) -> Result<(), MaterializeError> {
-    if !is_sha256_hex(hash) {
-        return Ok(());
-    }
-
-    let mut index = read_module_hash_index(distfs_root);
-    index.insert(module_id.to_string(), hash.to_string());
-    write_module_hash_index(distfs_root, &index)
-}
-
-fn read_module_hash_index(distfs_root: &Path) -> BTreeMap<String, String> {
-    let index_path = distfs_root.join(BUILTIN_MODULE_HASH_INDEX_PATH);
-    let Ok(content) = fs::read_to_string(index_path) else {
-        return BTreeMap::new();
-    };
-
-    let mut index = BTreeMap::new();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let mut parts = trimmed.split_whitespace();
-        let Some(module_id) = parts.next() else {
-            continue;
-        };
-        let Some(hash) = parts.next() else {
-            continue;
-        };
-        if module_id.is_empty() || !is_sha256_hex(hash) {
-            continue;
-        }
-        index.insert(module_id.to_string(), hash.to_string());
-    }
-    index
-}
-
-fn write_module_hash_index(
-    distfs_root: &Path,
-    index: &BTreeMap<String, String>,
-) -> Result<(), MaterializeError> {
-    fs::create_dir_all(distfs_root)?;
-    let index_path = distfs_root.join(BUILTIN_MODULE_HASH_INDEX_PATH);
-    let mut content = String::new();
-    for (module_id, hash) in index {
-        content.push_str(module_id);
-        content.push(' ');
-        content.push_str(hash);
-        content.push('\n');
-    }
-    fs::write(index_path, content)?;
-    Ok(())
+    let store = LocalCasWasmArtifactStore::new(distfs_root);
+    cached_expected_module_hash_in_store(module_id, expected_hashes, &store)
 }
 
 fn is_expected_hash(expected_hashes: &[&str], actual_hash: &str) -> bool {
     expected_hashes.contains(&actual_hash)
 }
 
-fn is_sha256_hex(value: &str) -> bool {
+pub(crate) fn is_sha256_hex(value: &str) -> bool {
     value.len() == 64 && value.chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
