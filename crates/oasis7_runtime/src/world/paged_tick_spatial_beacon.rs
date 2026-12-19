@@ -661,14 +661,11 @@ where
                 m.2.charge_work(2, size_of::<EscrowBeaconSlot>() as u64)?;
                 due |= s.is_active() && now >= s.expires_at_tick;
             }
-            m.more(json_len(&reg, m.2)? + 512)?;
+            let enc_len = json_len(&reg, m.2)?;
+            m.more(enc_len + 512)?;
             let enc = reg.encode_bytes();
-            Ok((
-                (enc.as_slice() != prev)
-                    .then(|| fund_bytes(enc, max, m.2))
-                    .transpose()?,
-                due,
-            ))
+            let diff = enc.as_slice() != prev;
+            Ok((diff.then(|| fund_bytes(enc, max, m.2)).transpose()?, due))
         })?;
         if let Some((c_enc, cf)) = c_enc {
             let tr = format!("tick-{now}-spatial-crisis-advance");
@@ -680,10 +677,8 @@ where
         }
         let (mut cand, cand_fee) = self.build_spatial_candidate(None, max)?;
         let due_out = self.contribute(|ctx| {
-            let cur = cand
-                .module_states
-                .remove(M4_SPATIAL_BEACON_STATE_KEY)
-                .unwrap_or_default();
+            let k = M4_SPATIAL_BEACON_STATE_KEY;
+            let cur = cand.module_states.remove(k).unwrap_or_default();
             let mut m = Meter::new(cur.len() / 2 + 1, cur.len() + 8192, max, ctx)?;
             let mut reg = decode_json_metered::<SpatialBeaconRegistryV1, _>(&cur, m.2)?;
             for _ in reg.beacons_by_id.values() {
