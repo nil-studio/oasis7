@@ -1,19 +1,23 @@
-use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerConfig;
-use oasis7_world_service::client::{
-    RemoteWorldServiceClient, WorldServiceAgentSignerConfig, WorldServiceClientConfig,
+use super::CliOptions;
+use oasis7_game_client::read_projection::WorldReadProjectionV1;
+use oasis7_game_client::remote_world_service::{
+    RemoteWorldServiceReader, WorldServiceAgentSignerConfig, WorldServiceClientConfig,
 };
+use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerConfig;
+
+pub(super) type GameReader = RemoteWorldServiceReader<WorldReadProjectionV1>;
 
 pub(super) fn configure(
     mut config: ViewerRuntimeLiveServerConfig,
-    isolated_offline: bool,
+    options: &CliOptions,
     service: Option<WorldServiceClientConfig>,
     agent_signer: Option<WorldServiceAgentSignerConfig>,
-) -> Result<ViewerRuntimeLiveServerConfig, String> {
+) -> Result<(ViewerRuntimeLiveServerConfig, Option<GameReader>), String> {
     if let Some(signer) = &agent_signer {
         if signer.delegation_generation == 0 {
             return Err("Agent delegation generation must be nonzero".into());
         }
-        oasis7_world_service::sign_read_request(
+        oasis7_client_api::world_service::sign_read_request(
             "agent-configuration",
             (),
             &signer.private_key_hex,
@@ -23,24 +27,31 @@ pub(super) fn configure(
         if agent_signer.is_some() {
             return Err("Agent signer requires a world service connection".into());
         }
-        if !isolated_offline {
+        if !options.allow_debug_scenario {
             return Err("formal Viewer requires authenticated world service configuration; isolated offline diagnostics require --allow-debug-scenario".into());
         }
-        return Ok(config);
+        if options.game_api_read {
+            return Err(
+                "--game-api-read requires authenticated World Service configuration".into(),
+            );
+        }
+        return Ok((config, None));
     };
     if config.generated_world_dir.is_some() {
         return Err(
             "world service cannot be combined with a local generated world directory".into(),
         );
     }
-    RemoteWorldServiceClient::new(service.clone())
+    // Validate even without Game API reads. Keep the reader only for that opt-in
+    // listener. The live host builds its own verifier from the same settings.
+    let reader = GameReader::new(service.clone())
         .map_err(|error| format!("invalid world service configuration: {error}"))?;
     // The expected service identity is the only Agent world identity in this lane.
     // Actual remote identity still must authenticate against it on every read.
     config.world_id = service.expected_world.world_id.clone();
     config.world_service = Some(service);
     config.world_service_agent_signer = agent_signer;
-    Ok(config)
+    Ok((config, options.game_api_read.then_some(reader)))
 }
 
 #[cfg(test)]
@@ -48,6 +59,13 @@ mod tests {
     use super::*;
     use oasis7_simulator::WorldScenario;
     use std::time::Duration;
+
+    fn offline() -> CliOptions {
+        CliOptions {
+            allow_debug_scenario: true,
+            ..CliOptions::default()
+        }
+    }
 
     fn service() -> WorldServiceClientConfig {
         let key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
@@ -72,13 +90,14 @@ mod tests {
             private_key_hex: hex::encode([8; 32]),
             delegation_generation: 2,
         };
-        let config = configure(
+        let (config, reader) = configure(
             ViewerRuntimeLiveServerConfig::formal_release_default(),
-            false,
+            &CliOptions::default(),
             Some(service()),
             Some(signer),
         )
         .unwrap();
+        assert!(reader.is_none());
         assert_eq!(config.world_id, "canonical-world");
         assert!(config.generated_world_dir.is_none());
         assert_ne!(
@@ -99,10 +118,73 @@ mod tests {
     }
 
     #[test]
+    fn optional_game_reader_uses_exact_viewer_settings_and_preserves_bridge_restrictions() {
+        use oasis7_game_client::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
+        let options = CliOptions {
+            game_api_read: true,
+            ..CliOptions::default()
+        };
+        let build = |service| {
+            configure(
+                ViewerRuntimeLiveServerConfig::formal_release_default(),
+                &options,
+                Some(service),
+                None,
+            )
+        };
+        let (config, reader) = build(service()).unwrap();
+        let reader = reader.expect("explicitly enabled Game API");
+        assert_eq!(Some(reader.config()), config.world_service.as_ref());
+        assert_eq!(
+            reader.read_authority().unwrap(),
+            service().read_authority().unwrap()
+        );
+        let bridge =
+            |bind: &str| ViewerWebBridge::new(ViewerWebBridgeConfig::new(bind, "127.0.0.1:5023"));
+        assert!(
+            bridge("0.0.0.0:5011")
+                .with_game_read_api(reader.clone())
+                .is_err()
+        );
+        assert!(bridge("127.0.0.1:5011").with_game_read_api(reader).is_ok());
+        let mut public = service();
+        public.scope_id = "public".into();
+        let (_, public_reader) = build(public).unwrap();
+        assert!(
+            bridge("127.0.0.1:5011")
+                .with_game_read_api(public_reader.unwrap())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn game_reader_requires_service_and_invalid_credentials_fail_before_host_start() {
+        let mut options = offline();
+        options.game_api_read = true;
+        let base = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal);
+        assert!(
+            matches!(configure(base.clone(), &options, None, None), Err(error) if error == "--game-api-read requires authenticated World Service configuration")
+        );
+        for enabled in [false, true] {
+            options.game_api_read = enabled;
+            let mut invalid = service();
+            invalid.read_private_key_hex = "invalid".into();
+            assert!(
+                matches!(configure(base.clone(), &options, Some(invalid), None), Err(error) if error.starts_with("invalid world service configuration:"))
+            );
+            let bad_signer = WorldServiceAgentSignerConfig {
+                private_key_hex: "invalid".into(),
+                delegation_generation: 1,
+            };
+            assert!(configure(base.clone(), &options, Some(service()), Some(bad_signer)).is_err());
+        }
+    }
+
+    #[test]
     fn service_rejects_bootstrap_authority_before_reading_the_path() {
-        let config = configure(
+        let (config, _) = configure(
             ViewerRuntimeLiveServerConfig::formal_release_default(),
-            false,
+            &CliOptions::default(),
             Some(service()),
             None,
         )
@@ -145,9 +227,9 @@ mod tests {
         let path = dir.join("provider-authority.json");
         std::fs::write(&path, serde_json::to_vec(&authority).unwrap()).unwrap();
 
-        let config = configure(
+        let (config, _) = configure(
             ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal),
-            true,
+            &offline(),
             None,
             None,
         )
@@ -163,7 +245,7 @@ mod tests {
         assert!(
             configure(
                 ViewerRuntimeLiveServerConfig::formal_release_default(),
-                false,
+                &CliOptions::default(),
                 None,
                 None
             )
@@ -174,7 +256,7 @@ mod tests {
         assert!(
             configure(
                 ViewerRuntimeLiveServerConfig::formal_release_default(),
-                false,
+                &CliOptions::default(),
                 Some(invalid),
                 None
             )
@@ -182,11 +264,11 @@ mod tests {
         );
         let mut local = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal);
         local.generated_world_dir = Some("local-world".into());
-        assert!(configure(local, true, Some(service()), None).is_err());
+        assert!(configure(local, &offline(), Some(service()), None).is_err());
         assert!(
             configure(
                 ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal),
-                true,
+                &offline(),
                 None,
                 None
             )
@@ -195,7 +277,7 @@ mod tests {
         assert!(
             configure(
                 ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal),
-                true,
+                &offline(),
                 None,
                 Some(WorldServiceAgentSignerConfig {
                     private_key_hex: hex::encode([8; 32]),

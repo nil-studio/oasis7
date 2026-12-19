@@ -59,11 +59,9 @@ impl<S: std::fmt::Debug> std::fmt::Debug for WorldServiceProjection<S> {
 }
 
 pub mod codec;
-// dark: #9838
 pub mod dilemma_inbox;
 pub mod formal_read;
 pub mod original_formatter;
-// dark: #9838
 pub mod starter_cognitive_folding;
 
 /// Independent Game Client evidence specialized for the authoritative value schema.

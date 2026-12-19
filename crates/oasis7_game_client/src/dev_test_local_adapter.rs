@@ -90,7 +90,7 @@ pub fn receive(stream: &mut UnixStream, policy: &LocalPolicy) -> Result<Vec<u8>,
     receive_until(stream, policy, std::time::Instant::now() + policy.timeout)
 }
 #[cfg(target_os = "linux")]
-pub(crate) fn receive_until(
+pub fn receive_until(
     stream: &mut UnixStream,
     policy: &LocalPolicy,
     deadline: std::time::Instant,
@@ -159,7 +159,7 @@ pub fn respond(stream: &mut UnixStream, response: &[u8]) -> Result<(), String> {
         .ok_or("invalid local deadline")?;
     respond_until(stream, response, deadline)
 }
-pub(crate) fn respond_until(
+pub fn respond_until(
     stream: &mut UnixStream,
     response: &[u8],
     deadline: std::time::Instant,
@@ -332,7 +332,7 @@ pub fn call_local(
 }
 /// Shared authenticated transport; typed profiles retain their own closed envelopes.
 #[cfg(target_os = "linux")]
-pub(crate) fn call_local_bytes(
+pub fn call_local_bytes(
     path: &Path,
     bytes: &[u8],
     deadline: std::time::Instant,

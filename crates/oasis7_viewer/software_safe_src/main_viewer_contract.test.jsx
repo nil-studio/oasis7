@@ -408,10 +408,8 @@ describe("focused viewer UI contracts", () => {
   it("keeps email-free test login hidden by default and consumes an issuer grant when opted in", async () => {
     const { core } = await renderViewerApp({
       snapshot: null,
-      search: `${viewerUrl()}&hosted_test_login=1`,
+      search: `${viewerUrl()}&hosted_test_login=1&hosted_access=${encodeURIComponent(JSON.stringify({ deployment_mode: "hosted_public_join" }))}`,
       setupAfterMount(core) {
-        core.state.hostedAccess = { deployment_mode: "hosted_public_join", action_matrix: [] };
-        core.state.auth.available = false;
         vi.stubGlobal("fetch", vi.fn(async (route, options) => {
           expect(route).toBe("/api/public/hosted-account/test-login");
           expect(JSON.parse(options.body)).toEqual({
@@ -445,7 +443,9 @@ describe("focused viewer UI contracts", () => {
       expect(core.state.auth.source).toBe("hosted_test_login");
       expect(core.state.auth.playerId).toBe("hosted-player-test-login");
       expect(core.state.auth.registrationGrant).toBeUndefined();
-      expect(window.localStorage.getItem(`oasis7_hosted_player_session:${core.state.wsUrl}`) || "").not.toContain("privateKey");
+      const stored = JSON.parse(window.localStorage.getItem(`oasis7.hosted_qa_session.v1:${core.state.wsUrl}`));
+      expect(stored).toMatchObject({ playerId: core.state.auth.playerId, loginChannel: "test" });
+      expect(stored).not.toHaveProperty("privateKey");
     });
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 

@@ -44,22 +44,6 @@ libc = "0.2"
 default = ["hosted-custody"]
 hosted-custody = ["dep:oasis7_custody_core"]
 
-[[bin]]
-name = "oasis7_dev_test_sessions"
-required-features = ["hosted-custody"]
-
-[[bin]]
-name = "oasis7_dev_test_remote_tools"
-required-features = ["hosted-custody"]
-
-[[bin]]
-name = "oasis7_dev_test_local_tools"
-required-features = ["hosted-custody"]
-
-[[bin]]
-name = "oasis7_dev_test_recovery"
-required-features = ["hosted-custody"]
-
 [lints]
 workspace = true
 

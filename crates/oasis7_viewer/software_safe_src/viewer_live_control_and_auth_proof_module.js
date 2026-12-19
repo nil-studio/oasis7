@@ -1,3 +1,4 @@
+import { currentCanonicalReorgEpoch } from "./viewer_canonical_owner_read_module.js";
 import { quoteDependencyFingerprint } from "./viewer_quote_dependencies.js";
 import { buildAuthEnvelope, signAuthPayload } from "./viewer_auth_crypto.js";
 
@@ -176,8 +177,35 @@ export function createViewerLiveControlAndAuthProofModule({
     }
   }
 
+  const sortJsonKeys = (v) => Array.isArray(v) ? v.map(sortJsonKeys) : (v && typeof v === "object")
+    ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortJsonKeys(v[k])]).filter(([, x]) => x !== undefined && x !== null)) : v;
+
+  async function sendAgencyControl(agentId, command, requestIdOverride = null, opts = null) {
+    const sock = getSocket();
+    if (!sock || sock.readyState !== WebSocket.OPEN) throw new Error("viewer websocket is not connected");
+    await ensureHostedPlayerAuthAvailable();
+    const targetAgentId = String(agentId || state.auth.boundAgentId || "").trim();
+    if (!state.auth.available || !targetAgentId) throw new Error("agency control requires an authenticated bound Agent session");
+    await ensureRegisteredPlayerSession(targetAgentId);
+    const feed = state.worldFeed, worldId = String(feed?.worldId || "").trim(), reorgEpoch = currentCanonicalReorgEpoch(state);
+    if (!["ready", "replay", "empty"].includes(feed?.status) || !worldId || reorgEpoch == null || feed?.stale === true) throw new Error("agency control requires current worldFeed authority");
+    const reqId = String(requestIdOverride || (globalThis.crypto?.randomUUID ? `sp-${globalThis.crypto.randomUUID()}` : `sp-${Date.now()}-${nextRequestId()}`));
+    const nonce = nextAuthNonce(), sortedCommand = sortJsonKeys(command);
+    const signature = await signAuthPayload(new TextEncoder().encode(JSON.stringify({ domain: "oasis7.viewer.agency-control.v1", version: 1, operation_request_id: reqId, player_id: state.auth.playerId, public_key: state.auth.publicKey, agent_id: targetAgentId, world_id: worldId, reorg_epoch: reorgEpoch, nonce, command: sortedCommand })), state.auth);
+    if (getSocket() !== sock || sock.readyState !== WebSocket.OPEN || !["ready", "replay", "empty"].includes(state.worldFeed?.status) || state.worldFeed?.stale === true || currentCanonicalReorgEpoch(state) !== reorgEpoch || String(state.worldFeed?.worldId || "").trim() !== worldId) {
+      throw new Error("world authority changed during agency control signing");
+    }
+    const frame = { type: "agency_control_request", request_id: reqId, player_id: state.auth.playerId, public_key: state.auth.publicKey, agent_id: targetAgentId, world_id: worldId, reorg_epoch: reorgEpoch, command: sortedCommand, auth: { scheme: "ed25519", player_id: state.auth.playerId, public_key: state.auth.publicKey, nonce, signature } };
+    if (!opts?.awaitAck) { sendJson(frame); return { ok: true, frame }; }
+    if (!state.pendingAgencyAcks) state.pendingAgencyAcks = new Map();
+    const ackPromise = new Promise((res) => { const t = setTimeout(() => { state.pendingAgencyAcks?.delete(reqId); res({ status: "error", error: { message: "agency control timed out" } }); }, 10000); t?.unref?.(); state.pendingAgencyAcks.set(reqId, (m) => { clearTimeout(t); res(m); }); });
+    sendJson(frame);
+    const response = await ackPromise;
+    return response?.status === "ok" ? { ok: true, frame, response } : { ok: false, frame, response, reason: String(response?.error?.message || response?.error?.code || "agency control rejected") };
+  }
+
   return {
-    sendControl, runSteps, setMode,
+    sendControl, runSteps, setMode, sendAgencyControl,
     buildAgentChatAuthProof, buildPromptControlAuthProof,
     buildSessionRegisterAuthProof, buildGameplayActionAuthProof, requestRefineQuote,
   };

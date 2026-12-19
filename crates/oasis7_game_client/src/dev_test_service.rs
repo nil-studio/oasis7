@@ -75,7 +75,7 @@ pub struct Response {
 }
 /// Constructed only after trusted adapter authentication; never deserialized.
 pub struct AuthenticatedCaller {
-    pub(crate) caller_id: String,
+    pub caller_id: String,
 }
 pub fn authenticate_token(
     config: &Config,
@@ -406,7 +406,7 @@ pub fn call_service_until(
         .map_err(|_| "invalid_response".into())
 }
 /// Crate-owned typed adapters share the same trusted socket and deadline checks.
-pub(crate) fn call_serialized_until(
+pub fn call_serialized_until(
     socket: &std::path::Path,
     body: &[u8],
     deadline: std::time::Instant,
@@ -489,7 +489,7 @@ pub(crate) fn call_serialized_until(
     serde_json::from_slice(&response).map_err(|_| "invalid_response".into())
 }
 
-pub(crate) fn read_until(
+pub fn read_until(
     stream: &mut std::os::unix::net::UnixStream,
     output: &mut Vec<u8>,
     limit: usize,

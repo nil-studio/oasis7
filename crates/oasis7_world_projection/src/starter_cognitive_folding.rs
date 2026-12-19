@@ -1,6 +1,5 @@
 //! Shared starter progressive cognitive folding, `attention_elevation` evaluation,
 //! and 7-bucket M4 -> 4-state pipeline summary projection (`Viewer §8.5` item 2).
-// dark: #9838
 
 use oasis7_agent_api::dilemma_projection::{
     DilemmaInboxView, FoldedResourceReadoutV1, FourStatePipelineSummaryV1,
@@ -20,7 +19,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-// dark: #9838
 #[derive(Debug, Clone)]
 pub struct StarterCognitiveFoldingInputV1<'a> {
     pub state: &'a WorldState,
@@ -36,19 +34,21 @@ pub struct StarterCognitiveFoldingInputV1<'a> {
     pub requester_transit_job_ids: &'a [u64],
 }
 
-// dark: #9838
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct PlayerFlywheelReadProjectionV1 {
     #[serde(default)]
     pub standing_policies: Vec<StandingPolicyV1>,
     #[serde(default)]
     pub standing_policy_events: Vec<StandingPolicyLifecycleEventV1>,
+    #[serde(default)]
+    pub delegation_authorizations: Vec<AgentDelegationAuthorizationV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_intent_request_digest: Option<String>,
     pub dilemma_inbox: DilemmaInboxView,
     pub starter_cognitive_folding: StarterCognitiveFoldingViewV1,
 }
 
 impl PlayerFlywheelReadProjectionV1 {
-    // dark: #9838
     pub fn inject_into_player_gameplay_json(&self, player_gameplay: &mut Value) {
         let Some(obj) = player_gameplay.as_object_mut() else {
             return;
@@ -61,6 +61,16 @@ impl PlayerFlywheelReadProjectionV1 {
             "standing_policy_events".to_string(),
             json!(self.standing_policy_events),
         );
+        obj.insert(
+            "delegation_authorizations".into(),
+            json!(self.delegation_authorizations),
+        );
+        if let (Some(d), Some(pi)) = (
+            &self.primary_intent_request_digest,
+            obj.get_mut("primary_intent").and_then(Value::as_object_mut),
+        ) {
+            pi.insert("request_digest".into(), json!(d));
+        }
         obj.insert("dilemma_inbox".to_string(), json!(self.dilemma_inbox));
         obj.insert(
             "starter_cognitive_folding".to_string(),
@@ -727,7 +737,6 @@ fn collect_m4_lifecycle_bucket_entries(
     entries
 }
 
-// dark: #9838
 pub fn build_starter_cognitive_folding_view(
     input: &StarterCognitiveFoldingInputV1<'_>,
 ) -> StarterCognitiveFoldingViewV1 {

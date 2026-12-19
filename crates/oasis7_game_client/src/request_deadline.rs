@@ -14,12 +14,12 @@ pub(crate) fn now() -> Instant {
     }
     Instant::now()
 }
-pub(crate) struct Scope {
+pub struct Scope {
     previous: Option<Instant>,
     _thread_bound: PhantomData<Rc<()>>,
 }
 impl Scope {
-    pub(crate) fn enter(deadline: Instant) -> Self {
+    pub fn enter(deadline: Instant) -> Self {
         let previous = CURRENT.with(|current| {
             let previous = current.get();
             current.set(Some(
@@ -38,7 +38,7 @@ impl Drop for Scope {
         CURRENT.with(|current| current.set(self.previous));
     }
 }
-pub(crate) fn remaining() -> Result<Option<Duration>, &'static str> {
+pub fn remaining() -> Result<Option<Duration>, &'static str> {
     CURRENT.with(|current| match current.get() {
         None => Ok(None),
         Some(deadline) => deadline
