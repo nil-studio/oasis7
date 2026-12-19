@@ -229,6 +229,7 @@
 > - **基线 `B-e27f`（2026-10-17）**：需求固定 PR #4844 `5d03f1fcda523b071c2d75f634165af344ca7b6b`、实现固定 `main` `e27f4d990bc4d481097c003ff75afc582fd8f65d` 逐 Git blob 复验（仅当前仓库默认/内置及已审正式路径，不含未提供的线上自定义 artifact）。
 > - **基线 `B-d0b1`（2026-10-18）**：固定 `d0b1a039c2056c2f13703093862582984c7c3601` 逐文件 Git blob 与行号核对（core 拆分与存储合入不作为业务完成证明）。
 > - **基线 `B-4c80`（2026-11-06）**：固定 `4c80cd131adb1b3a37323a42bad847c2d7836ce2` 核对目标设计增量，原实现与历史证据保持不变。
+> - **基线 `B-68fc`（2026-12-19）**：固定可玩性飞轮设计（[#9825](https://github.com/nil-studio/oasis7/pull/9825) `0ac84a5d`、[#9832](https://github.com/nil-studio/oasis7/pull/9832) `ebd251c9`）及已合入 `main` 的四项子单交付（[#9835](https://github.com/nil-studio/oasis7/issues/9835) `3801f568`、[#9836](https://github.com/nil-studio/oasis7/issues/9836) `bfca99aa`、[#9837](https://github.com/nil-studio/oasis7/issues/9837) `ecfcf94e`、[#9839](https://github.com/nil-studio/oasis7/issues/9839) `68fc13ec`），仅同步已落库代码与 CI 确定性回归子范围，不代签在途子单或 L4/L5 体验验收。
 
 <a id="req-first-industrial-001"></a>
 #### REQ-FIRST-INDUSTRIAL-001：推荐前的安全可行性
@@ -256,9 +257,9 @@ Trace ID: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95
 
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / starter-plan-interaction](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction)；[industrial-resource-flow-contract.design / starter-quote-submit-binding](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)。已承接：同一方案的查询/提交、事实漂移/未知结果或成果后继交互。
-- 实现与验证依据：已交付 canonical owner-bound 首产物投影与 milestone→Assembler 候选承接；历史独立 prepared-world 样本有构建、供料、生产和原结果恢复（[实施 PR #4662 的原始样本](https://github.com/nil-studio/oasis7/pull/4662#issuecomment-6162409087)只支持其 prepared-world 范围，不代表当前 main 重跑）。实现定位：[代码][fs-url-1]、[代码][fs-url-2]；断言/历史样本：[证据][fs-url-3]、[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/doc/testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/README.md#L3-L11)。
-- 基线：2026-10-15 [`B-ef28`](#first-session-status-baselines)。
+- 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / starter-plan-interaction](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction)；[industrial-resource-flow-contract.design / starter-quote-submit-binding](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)；[industrial-resource-flow-contract.design / m4-colocated-direct-handoff-and-power-loop](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-colocated-direct-handoff-and-power-loop)。已承接：同一方案的查询/提交、共址零距离 `DirectColocated` 差额账本咬合与采矿发电 `owner Electricity` 隔离结算。
+- 实现与验证依据：在既有 canonical owner-bound 首产物投影与 milestone→Assembler 候选承接（[代码][fs-url-1]、[代码][fs-url-2]、[证据][fs-url-3]、[历史 prepared-world 样本](https://github.com/nil-studio/oasis7/pull/4662#issuecomment-6162409087)、[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/doc/testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/README.md#L3-L11)）基础上，已随 [#9835](https://github.com/nil-studio/oasis7/issues/9835)（[#9928](https://github.com/nil-studio/oasis7/pull/9928) `3801f568`）合入共址零距离 `HandoffMode::DirectColocated` 与 `StarterBootstrapLedgerMode` 差额铁锭因果咬合，并随 [#9837](https://github.com/nil-studio/oasis7/issues/9837)（[#10023](https://github.com/nil-studio/oasis7/pull/10023) `ecfcf94e`）合入首产后 `m4_factory_miner_mk1` + `PowerPlant` 的 `owner Electricity` 再生结算与双入口读面。
+- 基线：2026-12-19 [`B-68fc/B-ef28`](#first-session-status-baselines)。
 - 剩余范围：已核对 canonical 首产物投影与历史 prepared-world 构建/供料/生产样本；需按适用 profile 另核来源精炼、handoff、物流/多输入与 terminal-admission，不能将 produced 写成交付。
 
 - 适用条件：玩家选择一个可行的首局工业目标。
@@ -369,8 +370,8 @@ Trace ID: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3
 - 实现状态：部分实现
 - 系统设计依据：[当前可选持续目标](../../game/gameplay/gameplay-decision-delegation-return.design.md#first-capability-continuation)与[成果、自然停点和回访](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-004)承接原成果、真实分账用途、重复产线、低电后的明确选择与后继扩展；技术stable、首次持续能力、信任、分支和继续意愿分别判定，不增加首产物门槛。
 - 设计验证方法：[IC-CONTINUATION CN01–09](../../game/gameplay/industrial-native-content-delivery.manual.md#ic-first-capability-continuation)给三账/电力独立预期、真实拒绝与合法减量、入口能力差异、未知原结果和回访/真人分项观察；原12批Viewer不能由native小批样例代签。
-- 实现与验证依据：已交付匹配持久 milestone 后的 build_factory_assembler_mk1 候选和明确 next_action/progression_effect；只证明候选承接切片。实现定位：[代码][fs-url-2]；断言/历史样本：[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/tests/industrial_progression.rs#L514-L528)。
-- 基线：[`B-4c80/B-ef28`](#first-session-status-baselines)。
+- 实现与验证依据：在既有持久 milestone 开放 `build_factory_assembler_mk1` 候选（[代码][fs-url-2]、[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/tests/industrial_progression.rs#L514-L528)）基础上，已随 [#9837](https://github.com/nil-studio/oasis7/issues/9837)（[#10023](https://github.com/nil-studio/oasis7/pull/10023) `ecfcf94e`）交付首产后采矿/发电正净值再生环与 `GameplayCapabilityQuery.energy_loop` 双入口投影；常驻策略护栏与回访 `DilemmaInboxView`（[#9838](https://github.com/nil-studio/oasis7/issues/9838)）仍在途。
+- 基线：2026-12-19 [`B-68fc/B-4c80/B-ef28`](#first-session-status-baselines)。
 - 剩余范围：canonical milestone 可开放 Assembler 候选；持续能力、一次动作成功、首局信任和安全停止后的下一决策需分别验收，静态阶段文案不能代签。
 
 - 适用条件：玩家完成代表性首局工业阶段成果或安全结束不可达目标。
@@ -487,9 +488,9 @@ Trace ID: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1
 
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / branch-stage-projection](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#branch-stage-projection)。已承接：分支当前阶段投影或样例回退窗口的一致性。
-- 实现与验证依据：已交付按当前工业阶段和可执行动作过滤的分支解释，snapshot 实际消费该投影；禁用动作不推荐，regional specialist 保留工业路线；local_need 与后续两步仍是静态说明，不能当作当前区域真实需求或可玩结果。[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/branch_commitment.rs#L8-L167)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L139-L160)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/branch_commitment.rs#L200-L265)。
-- 核对日期与基线：2026-10-17（[`B-3c0a`](#first-session-status-baselines)）。
+- 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / branch-stage-projection](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#branch-stage-projection)；[industrial-resource-flow-contract.design / m4-batch-duration-and-durability-thresholds](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-batch-duration-and-durability-thresholds)；[viewer-gameplay-release-experience-overhaul.design / viewer-flywheel-folding-and-dilemma-projection](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-flywheel-folding-and-dilemma-projection)。已承接：分支当前阶段投影一致性，以及配方批次工期阶梯 `D = div_ceil(b, K)`、三档流动性报价与 `durability_ppm` 渐进电耗/槽位台阶。
+- 实现与验证依据：在既有按工业阶段和可执行动作过滤的分支投影（[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/branch_commitment.rs#L8-L167)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L139-L160)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/branch_commitment.rs#L200-L265)）基础上，已随 [#9836](https://github.com/nil-studio/oasis7/issues/9836)（[#9892](https://github.com/nil-studio/oasis7/pull/9892) `c0736472`、[#9913](https://github.com/nil-studio/oasis7/pull/9913) `1159455b`、[#9998](https://github.com/nil-studio/oasis7/pull/9998) `bfca99aa`）在 Runtime、Viewer `ScheduleRecipeQuoteCard` 与 `oasis7_pure_api_client quote-schedule-recipe` 落地 `Small | Balanced | FullLoad` 三档流动性/工期报价及 `500_000 / 200_000 / 0 ppm` 渐进耐久台阶；`local_need` 真实区域需求与同候选 L4/L5 体验仍待后续验收。
+- 核对日期与基线：2026-12-19（[`B-68fc/B-3c0a`](#first-session-status-baselines)）。
 - 剩余范围：Viewer 分支条款与工业阶段投影存在；尚未证明模块/工厂核心/合金选择的真实本地需求、风险及后续两步在正式入口可达。
 
 - 适用条件：当前主目标允许玩家从已形成的工业能力转向本地或区域专业化。
