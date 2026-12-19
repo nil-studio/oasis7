@@ -772,6 +772,82 @@ class FullTenSubcommandShadowParityTests(unittest.TestCase):
             self.assertFalse(enforce_rep["passed"])
             self.assertTrue(enforce_rep["blocking"])
 
+            # Already-baselined split package in policy_ref must preserve split_from in baseline_graph_toml
+            # so subsequent unrelated PRs do not trip baseline_split_from_mutated, while mutating split_from
+            # or declaring invalid/self-referential split_from still fails closed.
+            split_git_repo = Path(tmp_str) / "split_baselined_repo"
+            (split_git_repo / "crates" / "synthetic_parent_pkg").mkdir(parents=True)
+            (split_git_repo / "crates" / "synthetic_split_child_pkg").mkdir(parents=True)
+            (split_git_repo / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/synthetic_parent_pkg", "crates/synthetic_split_child_pkg"]\nresolver = "2"\n',
+                encoding="utf-8",
+            )
+            (split_git_repo / "crates" / "synthetic_parent_pkg" / "Cargo.toml").write_text(
+                '[package]\nname = "synthetic_parent_pkg"\nversion = "0.1.0"\nedition = "2024"\n\n'
+                '[package.metadata.ci]\nschema_version = 1\nring = "L1"\ncapabilities = ["store"]\n'
+                'forbidden_transitive_capabilities = ["browser-dom"]\nrequired_lanes = ["clippy-strict", "unit-tests"]\n',
+                encoding="utf-8",
+            )
+            child_manifest = split_git_repo / "crates" / "synthetic_split_child_pkg" / "Cargo.toml"
+            child_manifest.write_text(
+                '[package]\nname = "synthetic_split_child_pkg"\nversion = "0.1.0"\nedition = "2024"\n\n'
+                '[package.metadata.ci]\nschema_version = 1\nring = "L1"\nsplit_from = "synthetic_parent_pkg"\n'
+                'capabilities = ["store-child"]\nforbidden_transitive_capabilities = ["browser-dom"]\n'
+                'required_lanes = ["clippy-strict", "unit-tests"]\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "init", "-q", "-b", "main", str(split_git_repo)], check=True)
+            subprocess.run(["git", "-C", str(split_git_repo), "config", "user.name", "Fixture"], check=True)
+            subprocess.run(["git", "-C", str(split_git_repo), "config", "user.email", "fixture@example.invalid"], check=True)
+            subprocess.run(["git", "-C", str(split_git_repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(split_git_repo), "commit", "-qm", "baseline split"], check=True)
+
+            extracted_split = extract_trusted_baseline_graph_from_git_ref(split_git_repo, "HEAD")
+            live_split = build_live_shadow_workspace_capabilities(split_git_repo)
+            self.assertIn('split_from = "synthetic_parent_pkg"', extracted_split["baseline_graph_toml"])
+            self.assertIn('split_from = "synthetic_parent_pkg"', live_split["baseline_graph_toml"])
+
+            baselined_ok = run_git_ref_reconcile(
+                split_git_repo,
+                policy_ref="HEAD",
+                mode="enforce",
+                binary_path=binary_path,
+            )
+            self.assertTrue(baselined_ok["passed"], baselined_ok)
+            self.assertFalse(baselined_ok["blocking"])
+            self.assertEqual(baselined_ok["reconcile"]["split_packages"], [])
+
+            child_manifest.write_text(
+                child_manifest.read_text(encoding="utf-8").replace(
+                    'split_from = "synthetic_parent_pkg"',
+                    'split_from = "other_parent_pkg"',
+                ),
+                encoding="utf-8",
+            )
+            mutated_split = run_git_ref_reconcile(
+                split_git_repo,
+                policy_ref="HEAD",
+                mode="enforce",
+                binary_path=binary_path,
+            )
+            self.assertFalse(mutated_split["passed"])
+            self.assertTrue(mutated_split["blocking"])
+            self.assertTrue(
+                any(v.get("kind") == "baseline_split_from_mutated" for v in mutated_split["reconcile"]["violations"]),
+                mutated_split,
+            )
+
+            for bad_sf in ('""', '"synthetic_split_child_pkg"', '42'):
+                child_manifest.write_text(
+                    '[package]\nname = "synthetic_split_child_pkg"\nversion = "0.1.0"\nedition = "2024"\n\n'
+                    f'[package.metadata.ci]\nschema_version = 1\nring = "L1"\nsplit_from = {bad_sf}\n'
+                    'capabilities = ["store-child"]\nforbidden_transitive_capabilities = ["browser-dom"]\n'
+                    'required_lanes = ["clippy-strict", "unit-tests"]\n',
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ShadowParityError, "invalid.*split_from"):
+                    build_live_shadow_workspace_capabilities(split_git_repo)
+
 
 class RealEngineBidirectionalAdmissionDrillTests(unittest.TestCase):
     def test_steps_a_through_d_upgrade_rollback_negative_rejections_and_cli(self) -> None:
