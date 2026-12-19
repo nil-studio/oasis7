@@ -1947,6 +1947,18 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         self.assertNotEqual(res_retained.returncode, 0)
         self.assertIn("retains `// dark: #9836` inside touched crate 'oasis7_proto'", res_retained.stderr)
 
+        # Accepted case/spacing/prose variants (`// Dark: #9836`, `// dark : #9836`, `// dark: retire after #9836`) are also caught
+        for variant_marker in ("// Dark: #9836", "// dark : #9836", "// dark: retire after #9836"):
+            self.write("crates/oasis7_proto/src/lib.rs", f"{variant_marker}\npub fn proto_v1() {{ let _ = 1; }}\n")
+            self.git("add", ".")
+            self.git("commit", "-m", f"test: cutover variant {variant_marker}")
+            res_var = self.run_gate(
+                "--base", base_with_dark, "--head", "HEAD",
+                env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+            )
+            self.assertNotEqual(res_var.returncode, 0, f"expected {variant_marker} to fail Cutover retirement")
+            self.assertIn("[FAIL][DARK-MARKER]", res_var.stderr)
+
         # 3) Cleaning touched crate oasis7_proto passes while emitting advisory WARN for untouched oasis7_simulator
         self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() { let _ = 1; }\n")
         self.git("add", ".")
@@ -2088,6 +2100,26 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         )
         self.assertNotEqual(res_blk.returncode, 0)
         self.assertIn("[FAIL][TRACE-REFS]", res_blk.stderr)
+
+        # Valid Trace IDs wrapped in Markdown bold/italic (**O7-REQ-...** / *O7-REQ-...*) pass in blocking mode
+        bold_trace_body = (
+            "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
+            "- Trace refs: **O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1**, *O7-REQ-95ce5d57-0a42-48eb-9ca2-fd7d6a56ef43*\n"
+        )
+        res_bold_ok = self.run_gate(
+            "--trace-refs-gate-mode", "blocking",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_trace_body},
+        )
+        self.assertEqual(res_bold_ok.returncode, 0, res_bold_ok.stdout + res_bold_ok.stderr)
+
+        # Malformed Trace ID wrapped in Markdown bold (**O7-REQ-BAD**) still fails
+        bold_bad_body = (
+            "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
+            "- Trace refs: **O7-REQ-4c622b94-bad**\n"
+        )
+        res_bold_bad = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_bad_body})
+        self.assertNotEqual(res_bold_bad.returncode, 0)
+        self.assertIn("Malformed Trace ID 'O7-REQ-4c622b94-bad'", res_bold_bad.stderr)
 
 _SECURITY_DIR = str(Path(__file__).resolve().parent)
 if _SECURITY_DIR not in _sys.path:

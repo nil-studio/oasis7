@@ -1472,7 +1472,7 @@ EXAMPLE_TRACE_ID = "O7-REQ-7b97fe34-2be1-4b6c-9e8a-54fb03b52c16"
 VALID_TRACE_RE = re.compile(
     r"^O7-REQ-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 )
-CANDIDATE_TRACE_RE = re.compile(r"\bO7-REQ-[A-Za-z0-9][A-Za-z0-9-]*(?![*<])")
+CANDIDATE_TRACE_RE = re.compile(r"\bO7-REQ-[A-Za-z0-9][A-Za-z0-9-]*")
 ISSUE_NUM_RE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)\b")
 DARK_MARKER_RE = re.compile(r"^//(?![/!])\s*dark\s*:", re.IGNORECASE)
 PLANNED_SLICE_RE = re.compile(r"(?:^|\n)\s*[-*]?\s*Planned-Slice\s*:\s*(?:PR\s*)?(\d+)\s*/\s*(\d+)", re.IGNORECASE)
@@ -1486,7 +1486,13 @@ advisory_count = 0
 # 1) O7-REQ-* syntax & example-ID guard on PR_BODY
 valid_trace_ids = []
 if clean_body.strip():
-    for tok in CANDIDATE_TRACE_RE.findall(clean_body):
+    for m_tr in CANDIDATE_TRACE_RE.finditer(clean_body):
+        tok = m_tr.group(0)
+        next_ch = clean_body[m_tr.end():m_tr.end() + 1]
+        prev_ch = clean_body[m_tr.start() - 1:m_tr.start()] if m_tr.start() > 0 else ""
+        if not VALID_TRACE_RE.fullmatch(tok) and tok != EXAMPLE_TRACE_ID:
+            if next_ch == "<" or (next_ch == "*" and prev_ch != "*"):
+                continue
         if tok == EXAMPLE_TRACE_ID:
             print(
                 f"[FAIL][TRACE-REFS] PR body uses reserved specification example Trace ID '"'"'{tok}'"'"'.",
@@ -1645,9 +1651,9 @@ if slice_type == "Cutover" and clean_body.strip():
             if n not in rel_nums:
                 rel_nums.append(n)
     if rel_nums and not is_intermediate:
-        pat = "//[[:space:]]*dark:[[:space:]]*#(" + "|".join(rel_nums) + ")([^0-9]|$)"
+        rel_set = set(rel_nums)
         grep_proc = subprocess.run(
-            ["git", "grep", "-n", "-E", pat, head_ref, "--", "crates", "tools"],
+            ["git", "grep", "-n", "-i", "-E", "//[[:space:]]*dark[[:space:]]*:", head_ref, "--", "crates", "tools"],
             capture_output=True,
             text=True,
             check=False,
@@ -1662,6 +1668,8 @@ if slice_type == "Cutover" and clean_body.strip():
                 continue
             _, gcomment = split_code_comment(gtxt)
             if not DARK_MARKER_RE.search(gcomment):
+                continue
+            if not rel_set.intersection(ISSUE_NUM_RE.findall(gcomment)):
                 continue
             seg = gpath.split("/")
             owner_crate = seg[1] if len(seg) > 2 else ""
