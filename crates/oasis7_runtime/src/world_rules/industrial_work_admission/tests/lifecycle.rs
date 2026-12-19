@@ -1,10 +1,10 @@
 use super::*;
 
-fn assert_err_contains<T, E: std::fmt::Display>(result: Result<T, E>, expected: &str) {
+fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
     let Err(err) = result else {
         panic!("expected Err containing {expected:?}, got Ok");
     };
-    let msg = err.to_string();
+    let msg = format!("{err:?}");
     assert!(msg.contains(expected), "expected {expected:?} in {msg:?}");
 }
 
