@@ -230,7 +230,9 @@ impl<C: FnMut() -> bool> ProjScan<'_, '_, '_, C> {
         let saved = std::mem::replace(&mut self.1, r.start);
         if self.2 {
             self.obj_at(d, f)?;
-            self.ws()?;
+            if d == 0 {
+                self.ws()?;
+            }
         } else {
             let Some((5, n)) = cbor_head(self.0, &mut self.1) else {
                 return Err(invalid());

@@ -506,23 +506,26 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     pw.state.factories.get_mut(factory_id).unwrap().spec.tags =
         vec!["power".into(), "radiation".into()];
     pw.register_spatial_crisis_v2(j(r#"{"crisis_id":"c-pwr","kind":"flare","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":0,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":0,"active_from_tick":0,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":10000},"status":"active"}"#)).unwrap();
+    let pretty = serde_json::to_vec_pretty(&pw.state.spatial_beacon_registry().unwrap()).unwrap();
+    pw.state
+        .module_states
+        .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), pretty);
     pw.set_agent_resource_balance(builder_id, ResourceKind::Electricity, i64::MAX - 6)
         .unwrap();
     compare(pw, |hot, _| {
         assert_eq!(
             hot.agent_resource_balance(builder_id, ResourceKind::Electricity),
             Ok(i64::MAX)
-        );
+        )
     });
     use super::super::super::super::spatial_beacon::BudgetedSpatialPhysics as Phys;
-    let (mut hc, r0) = (
-        w.clone(),
-        reg.post_receipts_by_request
-            .values()
-            .next()
-            .unwrap()
-            .clone(),
-    );
+    let r0 = reg
+        .post_receipts_by_request
+        .values()
+        .next()
+        .unwrap()
+        .clone();
+    let mut hc = w.clone();
     reg.post_receipts_by_request
         .insert(format!("hb-{}", "y".repeat(32_768)), r0);
     let cb = serde_cbor::to_vec(&reg).unwrap();
