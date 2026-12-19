@@ -157,6 +157,9 @@ fn task_original() -> SubmitIntentRequest<WorldServicePayloadV1> {
         )
         .unwrap(),
     );
+    owner_submit(payload)
+}
+fn owner_submit(payload: WorldServicePayloadV1) -> SubmitIntentRequest<WorldServicePayloadV1> {
     SubmitIntentRequest {
         contract_version: 1,
         correlation: oasis7_client_api::world_service_correlation::derive_correlation(
@@ -216,12 +219,21 @@ fn same_runtime_resources_never_share_owner_outbox_scope() {
 #[test]
 fn exact_canonical_task_receipt_rejects_substituted_resource_revision_or_id() {
     let original = task_original();
-    let legacy = serde_json::from_value(serde_json::to_value(&original).unwrap()).unwrap();
+    let legacy: SubmitIntentRequest<
+        oasis7_client_api::legacy_world_service::WorldServicePayloadV1,
+    > = serde_json::from_value(serde_json::to_value(&original).unwrap()).unwrap();
     let receipt = serde_json::to_value(
         oasis7_client_api::legacy_task_results::create_control(&legacy).unwrap(),
     )
     .unwrap();
     validate_owner_receipt(&original, 1, &receipt).unwrap();
+    let mut other = original.clone();
+    other
+        .correlation
+        .key
+        .request_id_or_nonce
+        .push_str("-changed");
+    assert!(validate_owner_receipt(&other, 1, &receipt).is_err());
     for (field, replacement) in [
         ("task_id", json!("other")),
         ("agent_id", json!("other")),
@@ -657,4 +669,110 @@ fn owner_signed_history_unavailable_blocks_and_preserves_original_without_submit
             .unwrap()
             .is_none()
     );
+}
+
+#[test]
+fn typed_owner_receipts_match_original_signatures_and_reject_substitution() {
+    use oasis7_client_api::legacy_task_results::{executor_receipt, publish_receipt};
+    use oasis7_client_api::legacy_world_service::WorldServicePayloadV1 as RuntimePayload;
+    let secret = hex::encode([21; 32]);
+    let owner = key(21);
+    let control = stopped_task(&owner);
+    let publish = GameGoalPublishV1 {
+        api_rev: 1,
+        world_id: "world".into(),
+        genesis_digest: "genesis".into(),
+        task_id: "task".into(),
+        agent_id: "agent".into(),
+        owner_public_key: owner,
+        owner_binding: "owner".into(),
+        owner_generation: DecimalU64(1),
+        branch_id: "current".into(),
+        reorg_epoch: DecimalU64(2),
+        expected_task_revision: DecimalU64(5),
+        expected_latest_goal_revision: DecimalU64(1),
+        goal_revision: DecimalU64(2),
+        client_operation_id: "publish-next".into(),
+        prepare_operation_id: "prepare-next".into(),
+        goal_ref: "cd".repeat(32),
+    };
+    let bind = GameExecutorControlV1 {
+        api_rev: 1,
+        client_operation_id: "bind".into(),
+        fence: GameTaskFenceV1::from_control(&control),
+        operation: GameExecutorOperationV1::Bind {
+            executor_id: "executor".into(),
+            executor_public_key: key(22),
+            delegation_generation: DecimalU64(2),
+        },
+    };
+    let delegation = AgentSignerDelegationChangeV1 {
+        world_id: "world".into(),
+        branch_id: "current".into(),
+        agent_id: "agent".into(),
+        owner_binding: "owner".into(),
+        agent_identity_generation: 1,
+        generation: 2,
+        delegate_public_key: key(22),
+        revoked: false,
+        nonce: u64::MAX,
+    };
+    for payload in [
+        WorldServicePayloadV1::GameGoalPublish(
+            ws::sign_read_request(GAME_GOAL_PUBLISH_DOMAIN, publish, &secret).unwrap(),
+        ),
+        WorldServicePayloadV1::GameExecutorControl(
+            ws::sign_read_request(GAME_EXECUTOR_CONTROL_DOMAIN, bind, &secret).unwrap(),
+        ),
+        WorldServicePayloadV1::Delegation(
+            ws::sign_read_request("delegation", delegation, &secret).unwrap(),
+        ),
+    ] {
+        let original = owner_submit(payload);
+        // Freeze the removed bridge as a differential oracle for the wire contract.
+        let legacy: SubmitIntentRequest<RuntimePayload> =
+            serde_json::from_value(serde_json::to_value(&original).unwrap()).unwrap();
+        assert_eq!(
+            ws::signing_bytes(SUBMIT_PATH, &original).unwrap(),
+            ws::signing_bytes(SUBMIT_PATH, &legacy).unwrap()
+        );
+        let receipt = match &legacy.signed_payload {
+            RuntimePayload::GameGoalPublish(_) => json!(publish_receipt(&legacy, 9).unwrap()),
+            RuntimePayload::GameExecutorControl(_) => json!(executor_receipt(&legacy).unwrap()),
+            RuntimePayload::Delegation(signed) => json!({"delegation":signed.request}),
+            _ => unreachable!(),
+        };
+        validate_owner_receipt(&original, 9, &receipt).unwrap();
+        let mut wrong = receipt.clone();
+        match &original.signed_payload {
+            WorldServicePayloadV1::GameGoalPublish(_) => {
+                assert!(validate_owner_receipt(&original, 8, &receipt).is_err());
+                assert!(validate_owner_receipt(&original, 0, &receipt).is_err());
+                wrong["goal_reference"]["prepare_operation_id"] = json!("other");
+            }
+            WorldServicePayloadV1::GameExecutorControl(_) => {
+                wrong["executor_binding"]["executor_public_key"] = json!(key(23));
+            }
+            WorldServicePayloadV1::Delegation(_) => wrong["delegation"]["nonce"] = json!(1),
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            validate_owner_receipt(&original, 9, &wrong).unwrap_err(),
+            "owner receipt resource mismatch"
+        );
+        let mut forged = original.signed_payload;
+        match &mut forged {
+            WorldServicePayloadV1::GameGoalPublish(s) => s.signature_hex.clear(),
+            WorldServicePayloadV1::GameExecutorControl(s) => s.signature_hex.clear(),
+            WorldServicePayloadV1::Delegation(s) => s.signature_hex.clear(),
+            _ => unreachable!(),
+        }
+        assert!(
+            oasis7_client_api::world_service_correlation::derive_correlation(
+                original.correlation.key.world,
+                &forged
+            )
+            .is_err()
+        );
+    }
 }

@@ -25,22 +25,9 @@ impl FormalReadProjection for OriginalTaskReadProjectionV1 {
         response: &ReadWorldViewResponse<Self>,
         request: &ReadWorldViewRequest,
     ) -> Result<(), String> {
-        // Retain every existing task read check (owner metadata, task fence,
-        // feedback identities/lineage and scope) before exposing the new DTO.
-        // This mapped JSON value never substitutes for the signed original.
-        let mapped =
-            serde_json::from_value(serde_json::to_value(response).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
-        crate::VerifiedTaskWorldView::new(mapped, request).map_err(|error| match error {
-            crate::WorldServiceClientError::Assurance(message) => message,
-            other => other.to_string(),
-        })?;
-        response.validate(request).map_err(|e| e.to_string())?;
-        response.view.observation().validate_bound_contents(
-            &response.version,
-            response.logical_tick,
-            request,
-        )
+        task_projection::validate_original_task_projection(response, request, |view| {
+            (view.observation(), view.0.canonical_agent_chat())
+        })
     }
 }
 pub type VerifiedOriginalTaskWorldView =

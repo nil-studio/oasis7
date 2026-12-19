@@ -25,7 +25,7 @@ pub struct EntryOwnerProgress {
     pub receipt_ref: Option<String>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct OwnerIntentOriginal {
     participant_operation: String,
     resource_scope: String,
@@ -503,9 +503,7 @@ impl ParticipantClient {
         let saved: OwnerIntentOriginal =
             self.owner
                 .put_original(&self.scope, operation, "owner-intent-index", &original)?;
-        if serde_json::to_value(&saved).map_err(|_| "owner original encoding failed")?
-            != serde_json::to_value(&original).map_err(|_| "owner original encoding failed")?
-        {
+        if saved != original {
             return Err("owner operation content conflict".into());
         }
         Ok(saved)
@@ -539,15 +537,17 @@ impl ParticipantClient {
         };
         // Store all fixed wire originals before even the first lookup. Fresh
         // identity admission is transport authorization, never a new business op.
-        let (lookup, submit): (
-            AuthenticatedLookup,
-            SubmitIntentRequest<WorldServicePayloadV1>,
-        ) = self.owner.put_original(
+        let wire = (lookup, submit);
+        let saved = self.owner.put_original(
             &original.resource_scope,
             operation,
             "owner-wire-original",
-            &(lookup, submit),
+            &wire,
         )?;
+        if saved != wire {
+            return Err("owner operation content conflict".into());
+        }
+        let (lookup, submit) = saved;
         let reply = self.owner_control_call(
             participant,
             login,
@@ -833,9 +833,7 @@ impl ParticipantClient {
             &self.owner_private(),
         )?);
         let original = if let Some(original) = self.stored_intent(participant, operation)? {
-            if serde_json::to_value(&original.payload).map_err(|_| "goal encoding failed")?
-                != serde_json::to_value(&expected).map_err(|_| "goal encoding failed")?
-            {
+            if original.payload != expected {
                 return Err("goal publication operation conflict".into());
             }
             original
@@ -1137,19 +1135,15 @@ fn validate_owner_receipt(
     use oasis7_client_api::legacy_task_results::{
         create_control, executor_receipt, publish_receipt,
     };
-    let legacy: oasis7_client_api::world_service::SubmitIntentRequest<
-        oasis7_client_api::legacy_world_service::WorldServicePayloadV1,
-    > = serde_json::from_value(
-        serde_json::to_value(request).map_err(|_| "owner original encoding failed")?,
-    )
-    .map_err(|_| "unsupported owner original")?;
+    // The original correlation and signed request stay together. Only
+    // the derived receipt has the JSON representation used for comparison.
     let expected = match &request.signed_payload {
-        WorldServicePayloadV1::GameTaskCreate(_) => serde_json::to_value(create_control(&legacy)?),
+        WorldServicePayloadV1::GameTaskCreate(_) => serde_json::to_value(create_control(request)?),
         WorldServicePayloadV1::GameGoalPublish(_) => {
-            serde_json::to_value(publish_receipt(&legacy, height)?)
+            serde_json::to_value(publish_receipt(request, height)?)
         }
         WorldServicePayloadV1::GameExecutorControl(_) => {
-            serde_json::to_value(executor_receipt(&legacy)?)
+            serde_json::to_value(executor_receipt(request)?)
         }
         WorldServicePayloadV1::Delegation(s) => Ok(serde_json::json!({"delegation":s.request})),
         _ => return Err("unsupported owner settlement".into()),
