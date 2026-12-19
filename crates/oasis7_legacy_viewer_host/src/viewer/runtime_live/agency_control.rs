@@ -59,6 +59,9 @@ impl AgencyControlResponse {
 pub(super) enum ParsedAgencyControlFrame {
     NotAgencyControl,
     Request(AgencyControlRequest),
+    StandingPolicyRequest(
+        oasis7_world_state::standing_policy::StandingPolicyAgencyControlRequestV1,
+    ),
     Invalid(AgencyControlResponse),
 }
 
@@ -74,6 +77,29 @@ pub(super) fn parse_agency_control_frame(raw: &str) -> ParsedAgencyControlFrame 
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
+    let op_name = value
+        .get("command")
+        .and_then(|cmd| cmd.get("operation"))
+        .and_then(Value::as_str);
+    if matches!(
+        op_name,
+        Some(
+            "create_standing_policy"
+                | "pause_standing_policy"
+                | "resume_standing_policy"
+                | "revoke_standing_policy"
+                | "reconcile_original_request"
+        )
+    ) {
+        return match serde_json::from_value(value) {
+            Ok(req) => ParsedAgencyControlFrame::StandingPolicyRequest(req),
+            Err(error) => ParsedAgencyControlFrame::Invalid(AgencyControlResponse::error(
+                request_id,
+                "invalid_request",
+                error.to_string(),
+            )),
+        };
+    }
     match serde_json::from_value::<AgencyControlRequest>(value) {
         Ok(request) => ParsedAgencyControlFrame::Request(request),
         Err(error) => ParsedAgencyControlFrame::Invalid(AgencyControlResponse::error(

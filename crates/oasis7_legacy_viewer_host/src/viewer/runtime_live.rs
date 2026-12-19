@@ -92,6 +92,7 @@ mod control_state;
 mod control_utils;
 #[path = "runtime_live/decision_trace.rs"]
 mod decision_trace;
+mod flywheel_snapshot_projection;
 mod fragment_refill_preview;
 mod gameplay_feedback_scope;
 mod gameplay_result_lookup;
@@ -716,6 +717,18 @@ impl ViewerRuntimeLiveServer {
                                 let response = {
                                     let mut server = lock_shared_server(&shared)?;
                                     server.handle_agency_control_request(request)
+                                };
+                                agency_control::write_agency_control_response(
+                                    &mut output,
+                                    &response,
+                                )?;
+                            }
+                            agency_control::ParsedAgencyControlFrame::StandingPolicyRequest(
+                                request,
+                            ) => {
+                                let response = {
+                                    let mut server = lock_shared_server(&shared)?;
+                                    server.handle_standing_policy_control_request(request)
                                 };
                                 agency_control::write_agency_control_response(
                                     &mut output,

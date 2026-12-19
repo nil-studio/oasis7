@@ -3,7 +3,6 @@
 //! Derives `<= 2` prioritized `DilemmaCardV1` cards from authoritative `WorldState`,
 //! bounded retained domain events, committed causal receipt lineage, and current owner
 //! audience without mutating state or synthesizing offline yields.
-// dark: #9838
 
 use oasis7_agent_api::dilemma_projection::{
     DilemmaCardV1, DilemmaEscalationCauseV1, DilemmaInboxView, DilemmaOptionKindV1,
@@ -22,10 +21,8 @@ use oasis7_world_state::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-// dark: #9838
 pub const CRITICAL_FACTORY_DURABILITY_PPM: i64 = 200_000;
 
-// dark: #9838
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct DilemmaCommittedReceiptV1 {
     pub receipt_id: String,
@@ -46,7 +43,6 @@ impl DilemmaCommittedReceiptV1 {
     }
 }
 
-// dark: #9838
 #[derive(Debug, Clone)]
 pub struct DilemmaInboxProjectionInputV1<'a> {
     pub state: &'a WorldState,
@@ -783,7 +779,6 @@ pub(crate) fn active_intent_unreplaced_bound_grants<'a>(
         .collect()
 }
 
-// dark: #9838
 pub fn build_dilemma_inbox_view(input: &DilemmaInboxProjectionInputV1<'_>) -> DilemmaInboxView {
     let (Some(caller_owner_id), Some(agent_id)) =
         (input.caller_owner_id, input.controlled_agent_id)

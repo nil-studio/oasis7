@@ -39,7 +39,7 @@ use self::oasis7_pure_api_client_support::{
     build_signed_schedule_recipe_quote_request, build_signed_session_register_request,
     build_signed_transfer_material_quote_request, command_output,
     enrich_schedule_recipe_quote_response, enrich_transfer_material_quote_response,
-    is_terminal_error, keygen_output, latest_snapshot, maybe_request_snapshot, next_u64_id,
+    is_terminal_error, keygen_output, latest_snapshot_value, maybe_request_snapshot, next_u64_id,
     parse_bool_flag, parse_u64_flag, parse_usize_flag, print_json, required_flag,
     subscribe_for_control, terminal_agent_chat, terminal_control_ack, terminal_gameplay_action,
     terminal_hello, terminal_prompt_control, terminal_recovery, terminal_snapshot,
@@ -104,19 +104,17 @@ fn execute(config: CliConfig) -> Result<(), String> {
             conn.send(&ViewerRequest::RequestSnapshot)?;
             let response =
                 conn.collect_until(timeout, terminal_snapshot, "waiting for snapshot response")?;
-            let latest_snapshot = latest_snapshot(&response).ok_or_else(|| {
+            let latest_snapshot = latest_snapshot_value(&response).ok_or_else(|| {
                 "snapshot response did not include a snapshot payload".to_string()
             })?;
             if player_gameplay_only {
                 print_json(
-                    &serde_json::to_value(latest_snapshot.player_gameplay.clone())
-                        .map_err(|err| format!("serialize player_gameplay failed: {err}"))?,
+                    latest_snapshot
+                        .get("player_gameplay")
+                        .unwrap_or(&Value::Null),
                 )?;
             } else {
-                print_json(
-                    &serde_json::to_value(latest_snapshot)
-                        .map_err(|err| format!("serialize snapshot failed: {err}"))?,
-                )?;
+                print_json(&latest_snapshot)?;
             }
             Ok(())
         }

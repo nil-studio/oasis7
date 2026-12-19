@@ -1,6 +1,5 @@
 //! Shared starter progressive cognitive folding, `attention_elevation` evaluation,
 //! and 7-bucket M4 -> 4-state pipeline summary projection (`Viewer §8.5` item 2).
-// dark: #9838
 
 use oasis7_agent_api::dilemma_projection::{
     DilemmaInboxView, FoldedResourceReadoutV1, FourStatePipelineSummaryV1,
@@ -20,7 +19,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-// dark: #9838
 #[derive(Debug, Clone)]
 pub struct StarterCognitiveFoldingInputV1<'a> {
     pub state: &'a WorldState,
@@ -36,7 +34,6 @@ pub struct StarterCognitiveFoldingInputV1<'a> {
     pub requester_transit_job_ids: &'a [u64],
 }
 
-// dark: #9838
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct PlayerFlywheelReadProjectionV1 {
     #[serde(default)]
@@ -48,7 +45,6 @@ pub struct PlayerFlywheelReadProjectionV1 {
 }
 
 impl PlayerFlywheelReadProjectionV1 {
-    // dark: #9838
     pub fn inject_into_player_gameplay_json(&self, player_gameplay: &mut Value) {
         let Some(obj) = player_gameplay.as_object_mut() else {
             return;
@@ -727,7 +723,6 @@ fn collect_m4_lifecycle_bucket_entries(
     entries
 }
 
-// dark: #9838
 pub fn build_starter_cognitive_folding_view(
     input: &StarterCognitiveFoldingInputV1<'_>,
 ) -> StarterCognitiveFoldingViewV1 {

@@ -702,7 +702,7 @@ const {
 });
 
 const {
-  sendControl, runSteps, setMode,
+  sendControl, runSteps, setMode, sendAgencyControl,
   buildAgentChatAuthProof, buildPromptControlAuthProof,
   buildSessionRegisterAuthProof, buildGameplayActionAuthProof, requestRefineQuote,
 } = createViewerLiveControlAndAuthProofModule({
@@ -1000,7 +1000,7 @@ function installTestApi() {
     select,
     sendAgentChat,
     safeAlternative,
-    sendPromptControl,
+    sendAgencyControl, sendPromptControl,
     setPromptOverridesVisible,
     togglePromptOverridesVisible,
     setStrongAuthApprovalCode,

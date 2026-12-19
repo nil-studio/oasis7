@@ -327,9 +327,22 @@ pub(super) fn keygen_output() -> Result<Value, String> {
     }))
 }
 
+pub(super) fn latest_snapshot_value(responses: &[CollectedResponse]) -> Option<Value> {
+    responses
+        .iter()
+        .rev()
+        .find_map(|item| match &item.response {
+            ViewerResponse::Snapshot { snapshot } => item
+                .raw
+                .get("snapshot")
+                .cloned()
+                .or_else(|| serde_json::to_value(snapshot).ok()),
+            _ => None,
+        })
+}
+
 pub(super) fn command_output(hello_ack: &Value, responses: &[CollectedResponse]) -> Value {
-    let latest_snapshot =
-        latest_snapshot(responses).and_then(|snapshot| serde_json::to_value(snapshot).ok());
+    let latest_snapshot = latest_snapshot_value(responses);
     let player_gameplay = latest_snapshot
         .as_ref()
         .and_then(|snapshot| snapshot.get("player_gameplay").cloned());

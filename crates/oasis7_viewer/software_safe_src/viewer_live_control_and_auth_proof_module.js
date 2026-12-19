@@ -23,7 +23,41 @@ export function createViewerLiveControlAndAuthProofModule({
     const gameplayAction = gameplayActionByProtocolAction(protocolAction);
     const disabledReason = String(gameplayAction?.disabled_reason || gameplayAction?.disabledReason || "").trim();
     if (!disabledReason) return null;
-    return {
+    function sortJsonKeys(val) {
+    if (Array.isArray(val)) return val.map(sortJsonKeys);
+    if (val && typeof val === "object") {
+      return Object.fromEntries(Object.keys(val).sort().map((k) => [k, sortJsonKeys(val[k])]).filter(([, v]) => v !== undefined));
+    }
+    return val;
+  }
+
+  async function sendAgencyControl(agentId, command, requestIdOverride = null) {
+    await ensureHostedPlayerAuthAvailable();
+    const targetAgentId = String(agentId || state.auth.boundAgentId || "").trim();
+    if (!state.auth.available || !targetAgentId) throw new Error("agency control requires an authenticated bound Agent session");
+    await ensureRegisteredPlayerSession(targetAgentId);
+    const reqId = String(requestIdOverride || `sp-${nextRequestId()}`);
+    const nonce = nextAuthNonce();
+    const worldId = String(state.worldId || state.worldFeed?.worldId || "").trim();
+    const reorgEpoch = Number(state.reorgEpoch || 0);
+    const sortedCommand = sortJsonKeys(command);
+    const signingBytes = new TextEncoder().encode(JSON.stringify({
+      domain: "oasis7.viewer.agency-control.v1", version: 1, operation_request_id: reqId,
+      player_id: state.auth.playerId, public_key: state.auth.publicKey, agent_id: targetAgentId,
+      world_id: worldId, reorg_epoch: reorgEpoch, nonce, command: sortedCommand,
+    }));
+    const signature = await signAuthPayload(signingBytes, state.auth);
+    const frame = {
+      type: "agency_control_request", request_id: reqId, player_id: state.auth.playerId,
+      public_key: state.auth.publicKey, agent_id: targetAgentId, world_id: worldId,
+      reorg_epoch: reorgEpoch, command: sortedCommand,
+      auth: { scheme: "ed25519", player_id: state.auth.playerId, public_key: state.auth.publicKey, nonce, signature },
+    };
+    sendJson(frame);
+    return frame;
+  }
+
+  return {
       reason: disabledReason,
       effect: `control blocked by gameplay gate: ${disabledReason}`,
       hint: state.snapshot?.player_gameplay?.next_step_hint || null,
@@ -177,7 +211,7 @@ export function createViewerLiveControlAndAuthProofModule({
   }
 
   return {
-    sendControl, runSteps, setMode,
+    sendControl, runSteps, setMode, sendAgencyControl,
     buildAgentChatAuthProof, buildPromptControlAuthProof,
     buildSessionRegisterAuthProof, buildGameplayActionAuthProof, requestRefineQuote,
   };

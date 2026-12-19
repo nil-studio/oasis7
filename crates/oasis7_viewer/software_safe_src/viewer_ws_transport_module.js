@@ -173,6 +173,7 @@ export function createViewerWsTransportModule({
       case "gameplay_action_error": handleGameplayActionError(message.error); break;
       case "authoritative_recovery_ack": handleAuthoritativeRecoveryAck(message.ack); break;
       case "authoritative_recovery_error": handleAuthoritativeRecoveryError(message.error); break;
+      case "agency_control_response": state.lastAgencyControlResponse = message; if (message.status === "ok") requestSnapshotSafe(); break;
       case "error": reportFatalError(message.message, "viewer"); break;
       default: break;
     }

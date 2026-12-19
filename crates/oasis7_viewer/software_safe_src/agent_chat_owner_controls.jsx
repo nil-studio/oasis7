@@ -1,3 +1,4 @@
+import { StandingPolicyDilemmaSurface } from "./standing_policy_dilemma_surface.jsx";
 import { CanonicalAgentGoal } from "./canonical_agent_goal.jsx";
 import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 
@@ -5,6 +6,7 @@ import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 // signed commands. Ordinary chat never implicitly confirms an alternative.
 export function AgentChatOwnerControls(props) {
   return <>
+    <StandingPolicyDilemmaSurface core={props.core} agentId={props.agentId} locale={props.locale} />
     <SafeAlternativePanel core={props.core} />
     <CanonicalAgentGoal state={props.core.state} agentId={props.agentId} locale={props.locale} />
   </>;

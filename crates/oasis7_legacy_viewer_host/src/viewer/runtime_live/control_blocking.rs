@@ -676,7 +676,7 @@ impl ViewerRuntimeLiveServer {
         );
         let next_event_id = recovery.next_event_id();
         let next_action_id = recovery.next_action_id();
-        WorldSnapshot {
+        let snapshot = WorldSnapshot {
             version: SNAPSHOT_VERSION,
             chunk_generation_schema_version: CHUNK_GENERATION_SCHEMA_VERSION,
             time: runtime_state.time,
@@ -692,7 +692,14 @@ impl ViewerRuntimeLiveServer {
             next_action_id,
             pending_actions: Vec::new(),
             journal_len: recovery.journal_len,
-        }
+        };
+        self.record_snapshot_flywheel_projection(
+            runtime_state,
+            snapshot_player_id,
+            snapshot_bound_agent_id,
+            &snapshot,
+        );
+        snapshot
     }
 
     pub(super) fn ensure_gameplay_ready_for_control(
