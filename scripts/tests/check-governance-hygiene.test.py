@@ -676,6 +676,63 @@ class RustHygieneGitHubIssueTests(unittest.TestCase):
             self.assertIn("RUST_ALLOW_DEAD_CODE_ISSUE_NOT_FOUND", violations[2])
 
 
+    def test_standalone_dark_markers_and_workspace_audit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/demo"]\n', encoding="utf-8")
+            (root / "crates/demo").mkdir(parents=True)
+            (root / "crates/demo/Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+            src = root / "crates/demo/src"
+            src.mkdir(parents=True)
+            (src / "lib.rs").write_text("// dark: #900\npub fn legacy_wired() {}\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            (src / "lib.rs").write_text(
+                "// dark: #900\n"
+                "pub fn legacy_wired() {}\n"
+                "// dark: missing number\n"
+                "pub fn bad_no_num() {}\n"
+                "// dark: #100\n"
+                "pub fn ok_open_dark() {}\n"
+                "// dark: #200\n"
+                "pub fn bad_closed_dark() {}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "head"], cwd=root, check=True)
+            head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            table = {
+                100: ("open", ""),
+                200: ("closed", "issue #200 is closed"),
+                900: ("closed", "issue #900 is closed"),
+            }
+            diff_violations = rust_hygiene.check_allow_dead_code_comments(
+                root,
+                base_sha,
+                head_sha,
+                check_github_issues=True,
+                github_repo="nil-studio/oasis7",
+                issue_fetcher=lambda repo, num, tok: table[num],
+            )
+            self.assertEqual(len(diff_violations), 2, diff_violations)
+            self.assertIn("RUST_DARK_MARKER_MISSING_ISSUE", diff_violations[0])
+            self.assertIn("RUST_DARK_MARKER_ISSUE_CLOSED", diff_violations[1])
+
+            audit_violations = rust_hygiene.check_workspace_dark_markers(
+                root,
+                github_repo="nil-studio/oasis7",
+                issue_fetcher=lambda repo, num, tok: table[num],
+            )
+            self.assertEqual(len(audit_violations), 3, audit_violations)
+            self.assertTrue(any("#900" in v and "RUST_DARK_MARKER_ISSUE_CLOSED" in v for v in audit_violations))
+
+
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     suite = unittest.TestSuite(tests)
     here = Path(__file__).resolve().parent

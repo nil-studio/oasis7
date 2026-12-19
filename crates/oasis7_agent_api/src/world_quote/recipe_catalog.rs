@@ -181,7 +181,6 @@ pub fn builtin_recipe_plan(recipe_id: &str, accepted_batches: u32) -> Option<Rec
 
 /// Metered pacing parameters freezing `effective_duration_ticks` and
 /// durability-adjusted `power_required` into an immutable [`RecipeExecutionPlan`].
-// dark: #9836
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BuiltinRecipePacingParams {
     pub throughput_quantum_k: Option<u32>,
@@ -199,7 +198,6 @@ impl Default for BuiltinRecipePacingParams {
     }
 }
 
-// dark: #9836
 /// Metered constructor freezing `effective_duration_ticks = ceil(batches / K)`
 /// (when `throughput_quantum_k` is `Some(K)`) and durability-adjusted
 /// `power_required` into the returned [`RecipeExecutionPlan`].
@@ -237,7 +235,6 @@ pub fn builtin_paced_recipe_plan_with_work_v1<E>(
     Ok(Some(plan))
 }
 
-// dark: #9836
 /// Non-metered wrapper around [`builtin_paced_recipe_plan_with_work_v1`].
 pub fn builtin_paced_recipe_plan(
     recipe_id: &str,

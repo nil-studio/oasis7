@@ -2,7 +2,6 @@
 //! `OutputContainerSpec` main/byproduct backpressure admission prechecks, and
 //! conservation-verified `ClearByproductToSink` / `BackfillSlagSubgrade`
 //! dual-clearance reducers (`§6.9`, `REQ-WR-PE-001`).
-// dark: #9839
 
 use oasis7_agent_api::world_action::{
     CapabilityBackpressureRegistryV1, CapabilityCommissionedReceiptV1, CapabilityHostTarget,
@@ -1132,7 +1131,6 @@ impl WorldState {
     }
 }
 
-// dark: #9839
 #[path = "capability_backpressure_output.rs"]
 mod output;
 
