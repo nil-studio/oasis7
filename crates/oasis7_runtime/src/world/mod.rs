@@ -235,6 +235,15 @@ mod restricted_claim_grants;
 mod rollback;
 pub use rollback::{rollback_affected_census_digest, rollback_journal_commitment};
 mod movement_plan;
+// dark: #9415, candidate projection awaiting the canonical history reader.
+#[allow(dead_code)]
+mod rule_plan_activation_history;
+// dark: #9171, consumed by the governed rule-plan adapter.
+#[allow(dead_code)]
+mod rule_plan_candidate;
+// dark: #9171, candidate-only compiler adapter until governed activation.
+#[allow(dead_code)]
+mod rule_plan_compile_candidate;
 mod rules;
 mod scheduling;
 mod snapshot;

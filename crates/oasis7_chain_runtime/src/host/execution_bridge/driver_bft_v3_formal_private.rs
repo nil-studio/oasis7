@@ -18,6 +18,16 @@ pub(crate) const PRIVATE_HEADER_PREFIX_MAX_BYTES_V3: usize = 32 * 1024 * 1024;
 const MAX_HEIGHTS: usize = oasis7_formal_protocol::bft::BFT_FORMAL_HEADER_PREFIX_MAX_HEIGHTS_V3;
 const MAX_ACTION_BYTES: usize = oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1;
 
+use super::super::super::super::super::super::driver_replicated_input::borrowed_catalog;
+
+#[allow(dead_code)] // dark: #8337
+#[derive(Debug)]
+pub(super) enum PaidPrivateEntryError {
+    Binding(String),
+    Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
+    Catalog(borrowed_catalog::Error),
+}
+
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PrivateHeaderEntryV3 {
@@ -28,6 +38,61 @@ pub(crate) struct PrivateHeaderEntryV3 {
 impl PrivateHeaderEntryV3 {
     pub(crate) fn validate_binding(&self) -> Result<(), String> {
         self.view().validate_binding()
+    }
+
+    /// Dark #8337. Decode certified private entry actions under `MemoryBudget`.
+    #[allow(dead_code)] // dark: #8337
+    pub(super) fn decode_paid_actions(
+        &self,
+        raw_actions: &ReservedValue<Vec<u8>>,
+        memory: &MemoryBudget,
+        work: &mut usize,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> Result<
+        oasis7_consensus::private_actions_budget_v3::PaidPrivateActions,
+        PaidPrivateEntryError,
+    > {
+        if raw_actions.as_slice() != self.actions_cbor.as_slice() {
+            return Err(PaidPrivateEntryError::Binding(
+                "budgeted entry bytes differ from private header entry".into(),
+            ));
+        }
+        let bound = self
+            .certificate
+            .validate_binding()
+            .map_err(PaidPrivateEntryError::Binding)?;
+        oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
+            &bound,
+            raw_actions,
+            memory,
+            work,
+            cancel,
+        )
+        .map_err(PaidPrivateEntryError::Actions)
+    }
+
+    /// Dark #8337. Bridge a budgeted certified entry into `OwnedBatch`, dropping
+    /// `raw_actions` before catalog retention so decoded actions stay covered.
+    #[allow(dead_code)] // dark: #8337
+    pub(super) fn retain_paid_catalog(
+        &self,
+        raw_actions: ReservedValue<Vec<u8>>,
+        memory: &MemoryBudget,
+        decode_work: &mut usize,
+        catalog_work: &mut CanonicalCborWorkV1,
+        cancel: &mut dyn FnMut() -> bool,
+        maximum: usize,
+    ) -> Result<borrowed_catalog::OwnedBatch, PaidPrivateEntryError> {
+        let paid = self.decode_paid_actions(&raw_actions, memory, decode_work, cancel)?;
+        drop(raw_actions);
+        borrowed_catalog::retain_paid_actions(
+            paid.into_reserved(),
+            memory,
+            catalog_work,
+            cancel,
+            maximum,
+        )
+        .map_err(PaidPrivateEntryError::Catalog)
     }
 
     fn view(&self) -> EntryView<'_> {
@@ -481,5 +546,236 @@ mod tests {
                 .to_string()
                 .contains("count exceeds bound")
         );
+    }
+
+    #[test]
+    fn paid_private_entry_retains_catalog_after_raw_wire_drop_and_recovers() {
+        use oasis7_bft_protocol::{
+            v2::BftScopeV2,
+            v3::{
+                BftBlockHeaderV3, BftHeaderCommitCertificateV3, BftProposalHeaderV3,
+                BftVotePhaseV3, BftVoteV3, BftVoteValueV3, actions_cbor_digest_v3,
+            },
+        };
+        use oasis7_consensus::{
+            node_consensus_action::{NodeConsensusAction, compute_consensus_action_root},
+            private_actions_budget_v3::DecodeError,
+            tendermint_v3::FormalBftExecutionCommitmentV1,
+        };
+        use oasis7_runtime::Action as RuntimeAction;
+        use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
+        use oasis7_world_service::consensus_action_payload::{
+            ConsensusActionPayloadEnvelope, encode_paid_canonical_consensus_payload_v1,
+        };
+
+        let h = |n: u8| format!("{n:02x}").repeat(32);
+        let maximum = 16 << 20;
+        let memory = MemoryBudget::new(maximum, 0).unwrap();
+        let allowance = || CanonicalCborWorkV1 {
+            visits_remaining: 1_000_000,
+            bytes_remaining: 16 << 20,
+            max_depth: 64,
+            max_map_keys: 256,
+            max_key_bytes: 4096,
+        };
+        let envelopes = [
+            ConsensusActionPayloadEnvelope::from_simulator_action(
+                SimulatorAction::RegisterPowerPlant {
+                    facility_id: "plant".into(),
+                    location_id: "site".into(),
+                    owner: oasis7_simulator::ResourceOwner::Location {
+                        location_id: "site".into(),
+                    },
+                    capacity_per_tick: 100,
+                    fuel_cost_per_pu: 1,
+                    maintenance_cost: 2,
+                    efficiency: 0.1,
+                    degradation: -0.0,
+                },
+                ActionSubmitter::System,
+            ),
+            ConsensusActionPayloadEnvelope::from_runtime_action(RuntimeAction::RegisterAgent {
+                agent_id: "runtime".into(),
+                pos: oasis7_agent_api::world_action::GeoPos::new(1, 2, 3),
+            }),
+        ];
+        let actions: Vec<NodeConsensusAction> = {
+            let mut work = allowance();
+            envelopes
+                .iter()
+                .enumerate()
+                .map(|(i, env)| {
+                    let wire = encode_paid_canonical_consensus_payload_v1(
+                        env,
+                        &memory,
+                        &mut work,
+                        &mut || false,
+                        maximum,
+                    )
+                    .unwrap();
+                    NodeConsensusAction::from_payload(1 + i as u64, "transport", wire.to_vec())
+                        .unwrap()
+                })
+                .collect()
+        };
+        assert_eq!(memory.used(), 0);
+        let actions_cbor = serde_cbor::to_vec(&actions).unwrap();
+        let scope = BftScopeV2 {
+            world_id: "formal-private-paid".into(),
+            chain_id: "chain".into(),
+            genesis_hash: h(2),
+        };
+        let commitment = FormalBftExecutionCommitmentV1 {
+            domain: "oasis7.formal.bft.execution.v1".into(),
+            schema_version: 1,
+            profile: "bft".into(),
+            profile_version: 1,
+            activation_digest: h(1),
+            scope: scope.clone(),
+            height: 3,
+            parent_commit_ref: h(3),
+            parent_tick: 2,
+            parent_semantic_state_root: h(4),
+            authority_epoch: 1,
+            active_validator_set_hash: h(5),
+            schedule_policy_hash: h(6),
+            manifest_hash: h(7),
+            post_manifest_hash: h(7),
+            action_root: compute_consensus_action_root(&actions).unwrap(),
+            event_root: h(8),
+            execution_state_root: h(9),
+            state_root: h(10),
+            projection_root: h(11),
+            result_root: h(12),
+            transition: None,
+            transition_ref: None,
+        };
+        let header = BftBlockHeaderV3 {
+            protocol_version: 3,
+            execution_commitment_hash: commitment.digest().unwrap(),
+            actions_cbor_digest: actions_cbor_digest_v3(&actions_cbor).unwrap(),
+        };
+        let block_id = header.block_id().unwrap();
+        let signing_key = ed25519_dalek::SigningKey::from_bytes(&[11u8; 32]);
+        let proposal = BftProposalHeaderV3::sign(
+            scope.clone(),
+            commitment.height,
+            0,
+            commitment.active_validator_set_hash.clone(),
+            commitment.schedule_policy_hash.clone(),
+            "val-1".into(),
+            block_id.clone(),
+            None,
+            &signing_key,
+        )
+        .unwrap();
+        let precommit = BftVoteV3::sign(
+            scope,
+            commitment.height,
+            0,
+            BftVotePhaseV3::Precommit,
+            commitment.active_validator_set_hash.clone(),
+            commitment.schedule_policy_hash.clone(),
+            BftVoteValueV3::Block { block_id },
+            "val-1".into(),
+            &signing_key,
+        )
+        .unwrap();
+        let certificate = FormalBftCertifiedHeaderV3::new(
+            BftHeaderCommitCertificateV3 {
+                proposal,
+                valid_round_evidence: None,
+                precommits: vec![precommit],
+            },
+            header,
+            commitment,
+        )
+        .unwrap();
+        let entry = PrivateHeaderEntryV3 {
+            certificate,
+            actions_cbor: actions_cbor.clone(),
+        };
+
+        let reserve_raw = |pool: &MemoryBudget, bytes: Vec<u8>| {
+            pool.reserve(bytes.capacity(), MemoryClass::Ordinary)
+                .unwrap()
+                .retain(bytes)
+        };
+        let decode_limit = 4 * actions_cbor.len();
+
+        // Mismatched wire buffer is rejected before decode and refunds raw bytes.
+        let mut wrong = actions_cbor.clone();
+        wrong[0] ^= 1;
+        let wrong_raw = reserve_raw(&memory, wrong);
+        assert!(matches!(
+            entry.retain_paid_catalog(
+                wrong_raw,
+                &memory,
+                &mut { decode_limit },
+                &mut allowance(),
+                &mut || false,
+                maximum,
+            ),
+            Err(PaidPrivateEntryError::Binding(_))
+        ));
+        assert_eq!(memory.used(), 0);
+
+        // Foreign pool is rejected without touching target pool.
+        let foreign = MemoryBudget::new(maximum, 0).unwrap();
+        let foreign_raw = reserve_raw(&foreign, actions_cbor.clone());
+        assert!(matches!(
+            entry.retain_paid_catalog(
+                foreign_raw,
+                &memory,
+                &mut { decode_limit },
+                &mut allowance(),
+                &mut || false,
+                maximum,
+            ),
+            Err(PaidPrivateEntryError::Actions(DecodeError::WrongOwner))
+        ));
+        assert_eq!(foreign.used(), 0);
+        assert_eq!(memory.used(), 0);
+
+        // Cancellation refunds raw wire bytes and decoded allocations cleanly.
+        let cancel_raw = reserve_raw(&memory, actions_cbor.clone());
+        assert!(matches!(
+            entry.retain_paid_catalog(
+                cancel_raw,
+                &memory,
+                &mut { decode_limit },
+                &mut allowance(),
+                &mut || true,
+                maximum,
+            ),
+            Err(PaidPrivateEntryError::Actions(DecodeError::Cancelled))
+        ));
+        assert_eq!(memory.used(), 0);
+
+        // Success: raw_actions drops inside retain_paid_catalog while OwnedBatch stays paid.
+        let raw = reserve_raw(&memory, actions_cbor);
+        let raw_bytes = raw.reserved_bytes();
+        let batch = entry
+            .retain_paid_catalog(
+                raw,
+                &memory,
+                &mut { decode_limit },
+                &mut allowance(),
+                &mut || false,
+                maximum,
+            )
+            .unwrap();
+        assert!(batch.uses_budget(&memory));
+        assert!(memory.used() > 0 && memory.used() != raw_bytes);
+        assert_eq!(batch.actions().len(), envelopes.len());
+        let sim: Vec<_> = batch.simulator_actions().collect();
+        assert_eq!(sim.len(), 1);
+        if let SimulatorAction::RegisterPowerPlant { degradation, .. } = sim[0].1 {
+            assert_eq!(degradation.to_bits(), (-0.0_f64).to_bits());
+        } else {
+            panic!("expected RegisterPowerPlant simulator action");
+        }
+        drop(batch);
+        assert_eq!(memory.used(), 0);
     }
 }

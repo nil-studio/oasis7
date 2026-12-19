@@ -46,7 +46,7 @@ testnet readiness verdict, or mainnet-grade finality claim.
     "proof_ref": "",
     "proof_hash": "",
     "claim_boundary": "head_execution_checkpoint_evidence_only_not_light_client_or_mainnet_readiness",
-    "verifier_command": "cargo run -p oasis7_proto --bin oasis7_world_head_proof_verify -- --proof <proof> --proof-ref <ref> --expect-hash <hash> --json",
+    "verifier_command": "cargo run -p oasis7_protocol_tools --bin oasis7_head_proof_verify -- --proof <proof> --proof-ref <ref> --expect-hash <hash> --json",
     "verified_at_unix_ms": 0,
     "does_not_claim": [
       "mainnet-grade finality",
@@ -79,7 +79,7 @@ testnet readiness verdict, or mainnet-grade finality claim.
 - `world_head_proof_v1.proof_hash` must be produced from canonical CBOR with
   the `oasis7.world_head_proof.v1` hash domain.
 - `WorldHeadProofV1::validate_contract()` must pass before this packet may use
-  `proof_complete`; attach the `oasis7_world_head_proof_verify --json` summary
+  `proof_complete`; attach the `oasis7_head_proof_verify --json` summary
   under `external_verifier`.
 - `external_verifier.proof_hash` and `external_verifier.proof_ref` must match
   `world_head_proof_v1.proof_hash` and

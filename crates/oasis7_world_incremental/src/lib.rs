@@ -69,6 +69,8 @@ pub mod incremental_cognition_proof_ledger_selection;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_read;
 #[cfg(not(target_arch = "wasm32"))]
+mod incremental_container_and_closed_scalars;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_delivery_cursor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_diplomacy;
@@ -169,6 +171,8 @@ pub mod incremental_record_columns_read;
 mod incremental_record_diff;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_key_read;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_record_read_and_group_overlay;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_tree;
 #[cfg(not(target_arch = "wasm32"))]

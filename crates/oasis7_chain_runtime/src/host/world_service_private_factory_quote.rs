@@ -17,12 +17,15 @@ pub(super) fn process(
     let task = validate_pinned_task(service, &pinned, fence, &proof.subject_public_key, true)?;
     let pinned = task.pinned;
     let captured = load_captured(service, store, context_proof, &task)?;
-    if pinned
+    let current_base_binding = pinned
         .world
         .current_cognition_base_binding()
-        .map_err(|_| PrivateError::Unavailable)?
-        != proof.request.expected_base_binding
-    {
+        .map_err(|_| PrivateError::Unavailable)?;
+    if !oasis7_client_api::world_service::task_context::task_fenced_base_binding_compatible(
+        &proof.request.expected_base_binding,
+        &current_base_binding,
+        context_proof.request.context.valid_until_tick.0,
+    ) {
         return Err(PrivateError::QuoteBaseDrift);
     }
     if oasis7_runtime::builtin_factory_spec(&proof.request.factory_kind, &proof.request.factory_id)

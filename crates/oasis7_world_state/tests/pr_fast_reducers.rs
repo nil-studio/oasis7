@@ -12,9 +12,7 @@ mod tests {
         }
     }
 
-    mod apply_domain_event_guards {
-        include!("../../oasis7_runtime/src/tests/apply_domain_event_guards.rs");
-    }
+    mod apply_domain_event_guards;
 }
 
 #[path = "session_delegation.rs"]

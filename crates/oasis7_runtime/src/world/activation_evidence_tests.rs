@@ -1098,3 +1098,6 @@ fn activation_certificate_refusal_preserves_the_live_core_charge() {
         }
     });
 }
+
+#[path = "activation_governed_tests.rs"]
+mod governed;

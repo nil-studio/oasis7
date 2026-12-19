@@ -110,6 +110,16 @@ impl MerkleNodeReader for Pages {
             .transpose()
     }
 }
+fn budget(total_mb: usize, recovery_mb: usize) -> MemoryBudget {
+    MemoryBudget::new(total_mb << 20, recovery_mb << 20).unwrap()
+}
+fn zero_io() -> ValueIoBudget {
+    ValueIoBudget {
+        nodes_remaining: 0,
+        read_bytes_remaining: 0,
+        write_bytes_remaining: 0,
+    }
+}
 pub(super) fn io() -> ValueIoBudget {
     ValueIoBudget {
         nodes_remaining: 1_000_000,
@@ -196,7 +206,7 @@ fn read(view: &SnapshotView<Pages>, index: u64, slot: usize) -> Vec<u8> {
 }
 #[test]
 fn stable_pages_preserve_large_originals_order_and_retained_snapshots() {
-    let memory = MemoryBudget::new(64 << 20, 1 << 20).unwrap();
+    let memory = budget(32, 1);
     {
         let pages = Pages::new(&memory);
         let original = effects(65, 3);
@@ -230,17 +240,16 @@ fn stable_pages_preserve_large_originals_order_and_retained_snapshots() {
         let mut quota = io();
         let mut context =
             ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
-        assert!(
-            view(&pages, empty)
-                .read_control_page(ControlFamilyV1::PendingEffects, 0, &mut context)
-                .is_err()
-        );
+        assert!(matches!(
+            view(&pages, empty).read_control_page(ControlFamilyV1::PendingEffects, 0, &mut context),
+            Err(ControlPageError::Invalid("page outside head"))
+        ));
     }
     assert_eq!(memory.used(), 0);
 }
 #[test]
 fn failures_poison_whole_transaction_and_continuous_context() {
-    let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+    let memory = budget(32, 1);
     let pages = Pages::new(&memory);
     for kind in 0..4 {
         let parent = parent(RootSetV1::empty("failure".into(), [9; 32]).unwrap());
@@ -267,27 +276,29 @@ fn failures_poison_whole_transaction_and_continuous_context() {
             },
         )
         .unwrap();
-        assert!(
-            capture_pending_effects(
-                &mut tx,
-                &pages,
-                &mut pages.clone(),
-                &mut context,
-                &effects(33, 128)
-            )
-            .is_err()
-        );
+        let err = capture_pending_effects(
+            &mut tx,
+            &pages,
+            &mut pages.clone(),
+            &mut context,
+            &effects(33, 128),
+        )
+        .expect_err("resource/cancellation limit must abort capture");
+        assert!(matches!(
+            err,
+            ControlPageError::Canonical(_) | ControlPageError::Value(_)
+        ));
         assert!(context.is_poisoned());
-        assert!(
+        assert!(matches!(
             capture_pending_effects(
                 &mut tx,
                 &pages,
                 &mut pages.clone(),
                 &mut context,
-                &effects(1, 1)
-            )
-            .is_err()
-        );
+                &effects(1, 1),
+            ),
+            Err(ControlPageError::Execution(ExecutionError::Aborted))
+        ));
         let guard = tx.guard();
         assert!(matches!(
             tx.seal(&guard, &live, 1),
@@ -297,7 +308,7 @@ fn failures_poison_whole_transaction_and_continuous_context() {
 }
 #[test]
 fn snapshot_binding_pool_and_provisional_output_cannot_forge_completion() {
-    let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+    let memory = budget(32, 1);
     let pages = Pages::new(&memory);
     let root = capture(
         &pages,
@@ -311,20 +322,19 @@ fn snapshot_binding_pool_and_provisional_output_cannot_forge_completion() {
         .read_control_page(ControlFamilyV1::PendingEffects, 0, &mut context)
         .unwrap();
     let next = view(&pages, capture(&pages, root, &effects(1, 101)));
-    assert!(
-        next.stream_control_record(&page, 0, &mut context, &mut Vec::new())
-            .is_err()
-    );
-    let foreign = MemoryBudget::new(8 << 20, 1 << 20).unwrap();
+    assert!(matches!(
+        next.stream_control_record(&page, 0, &mut context, &mut Vec::new()),
+        Err(ControlPageError::Invalid("record snapshot/pool"))
+    ));
+    let foreign = budget(8, 1);
     let before = pages.reads.load(Ordering::SeqCst);
     let mut quota = io();
     let mut foreign_context =
         ControlPageContext::new(&foreign, &mut quota, work(), 100, || false).unwrap();
-    assert!(
-        first
-            .read_control_page(ControlFamilyV1::PendingEffects, 0, &mut foreign_context)
-            .is_err()
-    );
+    assert!(matches!(
+        first.read_control_page(ControlFamilyV1::PendingEffects, 0, &mut foreign_context),
+        Err(ControlPageError::Invalid(_))
+    ));
     assert_eq!(pages.reads.load(Ordering::SeqCst), before);
     struct Fails;
     impl Write for Fails {
@@ -337,11 +347,10 @@ fn snapshot_binding_pool_and_provisional_output_cannot_forge_completion() {
     }
     let mut quota = io();
     let mut context = ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
-    assert!(
-        first
-            .stream_control_record(&page, 0, &mut context, &mut Fails)
-            .is_err()
-    );
+    assert!(matches!(
+        first.stream_control_record(&page, 0, &mut context, &mut Fails),
+        Err(ControlPageError::Value(ValueTreeError::Io(_)))
+    ));
     assert!(context.is_poisoned());
 }
 fn replace_page(pages: &Pages, roots: RootSetV1, bytes: &[u8]) -> RootSetV1 {
@@ -388,7 +397,7 @@ fn envelope(meta: &Metadata, data: &[u8]) -> Vec<u8> {
 }
 #[test]
 fn closed_metadata_and_payload_ranges_are_bound_to_actual_value_and_root() {
-    let memory = MemoryBudget::new(48 << 20, 1 << 20).unwrap();
+    let memory = budget(24, 1);
     let pages = Pages::new(&memory);
     let record = effects(1, 7);
     let raw = oasis7_wasm_abi::encode_canonical_cbor(&record[0]).unwrap();
@@ -504,20 +513,28 @@ fn closed_metadata_and_payload_ranges_are_bound_to_actual_value_and_root() {
         if damage == 8 {
             let page = result.unwrap();
             let mut provisional = Vec::new();
-            assert!(
-                snapshot
-                    .stream_control_record(&page, 0, &mut context, &mut provisional)
-                    .is_err()
-            );
+            assert!(matches!(
+                snapshot.stream_control_record(&page, 0, &mut context, &mut provisional),
+                Err(ControlPageError::Invalid("original bytes hash"))
+            ));
             assert_eq!(provisional, raw);
         } else {
-            assert!(result.is_err(), "accepted damage {damage}");
+            let Err(err) = result else {
+                panic!("accepted damage {damage}");
+            };
+            assert!(matches!(
+                err,
+                ControlPageError::Invalid(_)
+                    | ControlPageError::Canonical(_)
+                    | ControlPageError::Decode(_)
+                    | ControlPageError::Value(_)
+            ));
         }
     }
 }
 #[test]
 fn action_original_uses_existing_abi_and_family_isolated_namespace() {
-    let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+    let memory = budget(32, 1);
     let pages = Pages::new(&memory);
     let root = RootSetV1::empty("actions".into(), [9; 32]).unwrap();
     let parent = parent(root);
@@ -569,7 +586,7 @@ fn action_original_uses_existing_abi_and_family_isolated_namespace() {
 #[test]
 fn cancellation_at_final_success_boundary_still_aborts_the_supplied_transaction() {
     use std::cell::Cell;
-    let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+    let memory = budget(32, 1);
     let pages = Pages::new(&memory);
     let records = effects(1, 5);
     let mut total = 0;
@@ -599,11 +616,15 @@ fn cancellation_at_final_success_boundary_still_aborts_the_supplied_transaction(
             calls.get() >= cutoff
         })
         .unwrap();
-        assert!(
+        let err =
             capture_pending_effects(&mut tx, &pages, &mut pages.clone(), &mut context, &records)
-                .is_err(),
-            "cutoff {cutoff}"
-        );
+                .expect_err(&format!("cutoff {cutoff}"));
+        assert!(matches!(
+            err,
+            ControlPageError::Value(ValueTreeError::Cancelled)
+                | ControlPageError::Canonical(_)
+                | ControlPageError::State(_)
+        ));
         assert!(context.is_poisoned());
         let guard = tx.guard();
         assert!(
@@ -614,7 +635,7 @@ fn cancellation_at_final_success_boundary_still_aborts_the_supplied_transaction(
 }
 #[test]
 fn insufficient_phase_admission_and_panicking_sink_abort_before_publication() {
-    let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+    let memory = budget(32, 1);
     let pages = Pages::new(&memory);
     let base = parent(RootSetV1::empty("admission".into(), [9; 32]).unwrap());
     let live = base.fence().unwrap();
@@ -628,16 +649,16 @@ fn insufficient_phase_admission_and_panicking_sink_abort_before_publication() {
             MemoryClass::Ordinary,
         )
         .unwrap();
-    assert!(
+    assert!(matches!(
         capture_pending_effects(
             &mut tx,
             &pages,
             &mut pages.clone(),
             &mut context,
-            &effects(1, 1)
-        )
-        .is_err()
-    );
+            &effects(1, 1),
+        ),
+        Err(ControlPageError::Value(ValueTreeError::Memory(_)))
+    ));
     assert_eq!(pages.reads.load(Ordering::SeqCst), before);
     assert!(pages.nodes.lock().unwrap().is_empty());
     let guard = tx.guard();
@@ -678,7 +699,7 @@ fn insufficient_phase_admission_and_panicking_sink_abort_before_publication() {
 }
 #[test]
 fn recovery_source_is_zero_io_and_short_or_cancelled_output_has_exact_completion_rules() {
-    let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+    let memory = budget(32, 1);
     let pages = Pages::new(&memory);
     let records = effects(1, 128);
     let roots = capture(
@@ -691,11 +712,14 @@ fn recovery_source_is_zero_io_and_short_or_cancelled_output_has_exact_completion
     let before = pages.reads.load(Ordering::SeqCst);
     let mut quota = io();
     let mut context = ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
-    assert!(
-        view(&recovery, roots.clone())
-            .read_control_page(ControlFamilyV1::PendingEffects, 0, &mut context)
-            .is_err()
-    );
+    assert!(matches!(
+        view(&recovery, roots.clone()).read_control_page(
+            ControlFamilyV1::PendingEffects,
+            0,
+            &mut context,
+        ),
+        Err(ControlPageError::Invalid(_))
+    ));
     assert_eq!(pages.reads.load(Ordering::SeqCst), before);
     struct Output<'a> {
         bytes: Vec<u8>,
@@ -743,7 +767,10 @@ fn recovery_source_is_zero_io_and_short_or_cancelled_output_has_exact_completion
                 oasis7_wasm_abi::encode_canonical_cbor(&records[0]).unwrap()
             );
         } else {
-            assert!(result.is_err());
+            assert!(matches!(
+                result,
+                Err(ControlPageError::Value(_)) | Err(ControlPageError::Invalid(_))
+            ));
             assert!(context.is_poisoned());
         }
     }
@@ -751,7 +778,7 @@ fn recovery_source_is_zero_io_and_short_or_cancelled_output_has_exact_completion
 
 #[test]
 fn capture_never_heals_a_missing_current_page_or_overwrites_a_head_external_page() {
-    let memory = MemoryBudget::new(48 << 20, 1 << 20).unwrap();
+    let memory = budget(24, 1);
     let pages = Pages::new(&memory);
     let records = effects(1, 3);
     let roots = capture(
@@ -792,18 +819,24 @@ fn capture_never_heals_a_missing_current_page_or_overwrites_a_head_external_page
         let mut quota = io();
         let mut context =
             ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
-        let accepted = capture_pending_effects(
-            &mut tx,
-            &pages,
-            &mut pages.clone(),
-            &mut context,
-            &effects(if outside { 33 } else { 1 }, 3),
-        )
-        .is_ok();
+        assert!(matches!(
+            capture_pending_effects(
+                &mut tx,
+                &pages,
+                &mut pages.clone(),
+                &mut context,
+                &effects(if outside { 33 } else { 1 }, 3),
+            ),
+            Err(ControlPageError::Invalid("current page presence/head"))
+        ));
         let guard = tx.guard();
-        results.push((accepted, tx.seal(&guard, &live, 3).is_ok()));
+        assert!(matches!(
+            tx.seal(&guard, &live, 3),
+            Err(ExecutionError::Aborted)
+        ));
+        results.push(outside);
     }
-    assert_eq!(results, [(false, false), (false, false)]);
+    assert_eq!(results, [false, true]);
 }
 
 #[test]
@@ -824,7 +857,7 @@ fn entry_cancellation_and_unwind_are_sticky_for_both_public_read_operations() {
                 .map(|_| ())
         }
     }
-    let memory = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
+    let memory = budget(32, 1);
     let pages = Pages::new(&memory);
     let snapshot = view(
         &pages,
@@ -852,17 +885,23 @@ fn entry_cancellation_and_unwind_are_sticky_for_both_public_read_operations() {
         let first_failed = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             attempt(&snapshot, &page, &mut context, mode)
         })) {
-            Ok(result) => result.is_err(),
+            Ok(result) => matches!(
+                result,
+                Err(ControlPageError::Value(ValueTreeError::Cancelled))
+            ),
             Err(_) => true,
         };
-        let retry_failed = attempt(&snapshot, &page, &mut context, mode).is_err();
+        let retry_failed = matches!(
+            attempt(&snapshot, &page, &mut context, mode),
+            Err(ControlPageError::Poisoned)
+        );
         outcomes.push((first_failed, retry_failed, context.is_poisoned()));
     }
     assert_eq!(outcomes, [(true, true, true); 3]);
 }
 #[test]
 fn capture_state_reads_use_the_same_continuous_node_and_byte_allowance() {
-    let memory = MemoryBudget::new(48 << 20, 1 << 20).unwrap();
+    let memory = budget(24, 1);
     let pages = Pages::new(&memory);
     let records = effects(1, 1);
     let roots = capture(
@@ -927,7 +966,7 @@ fn capture_state_reads_use_the_same_continuous_node_and_byte_allowance() {
 #[test]
 fn an_existing_state_workspace_survives_panic_inside_the_same_work_callback() {
     use std::cell::Cell;
-    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let memory = budget(16, 0);
     let source = Pages::new(&memory);
     let roots = RootSetV1::empty("state-work-unwind".into(), [8; 32]).unwrap();
     let mut io = ValueIoBudget {
@@ -991,12 +1030,8 @@ fn an_existing_state_workspace_survives_panic_inside_the_same_work_callback() {
 fn canonical_hash_data_uses_continuous_paid_work_and_matches_legacy() {
     let value = serde_json::json!({"z": "x".repeat(8192), "aa": [1, -2, 1.25, null]});
     let expected = oasis7_wasm_abi::canonical_hash(&value).unwrap();
-    let memory = MemoryBudget::new(4 << 20, 0).unwrap();
-    let mut io = ValueIoBudget {
-        nodes_remaining: 0,
-        read_bytes_remaining: 0,
-        write_bytes_remaining: 0,
-    };
+    let memory = budget(4, 0);
+    let mut io = zero_io();
     {
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
         let baseline = memory.used();
@@ -1010,7 +1045,10 @@ fn canonical_hash_data_uses_continuous_paid_work_and_matches_legacy() {
     {
         let mut ctx = ControlPageContext::new(&memory, &mut io, low, 1000, || false).unwrap();
         let baseline = memory.used();
-        assert!(ctx.canonical_sha256(&value).is_err());
+        assert!(matches!(
+            ctx.canonical_sha256(&value),
+            Err(ControlPageError::Canonical(_))
+        ));
         assert!(ctx.is_poisoned());
         assert_eq!(memory.used(), baseline);
     }
@@ -1021,7 +1059,11 @@ fn canonical_hash_data_uses_continuous_paid_work_and_matches_legacy() {
             ControlPageContext::new(&memory, &mut io, work(), 1000, || cancelled.get()).unwrap();
         let baseline = memory.used();
         cancelled.set(true);
-        assert!(ctx.canonical_sha256(&value).is_err());
+        assert!(matches!(
+            ctx.canonical_sha256(&value),
+            Err(ControlPageError::Value(ValueTreeError::Cancelled))
+                | Err(ControlPageError::Canonical(_))
+        ));
         assert!(ctx.is_poisoned());
         assert_eq!(memory.used(), baseline);
     }
@@ -1038,12 +1080,8 @@ fn canonical_data_bytes_match_the_old_envelope_without_unpaid_vec_growth() {
         payload: (0..=255).collect(),
     };
     let expected = value.encode_canonical().unwrap();
-    let memory = MemoryBudget::new(4 << 20, 0).unwrap();
-    let mut io = ValueIoBudget {
-        nodes_remaining: 0,
-        read_bytes_remaining: 0,
-        write_bytes_remaining: 0,
-    };
+    let memory = budget(4, 0);
+    let mut io = zero_io();
     {
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
         let baseline = memory.used();
@@ -1056,7 +1094,12 @@ fn canonical_data_bytes_match_the_old_envelope_without_unpaid_vec_growth() {
     {
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
         let baseline = memory.used();
-        assert!(ctx.canonical_bytes(&value, expected.len() - 1).is_err());
+        assert!(matches!(
+            ctx.canonical_bytes(&value, expected.len() - 1),
+            Err(ControlPageError::Value(ValueTreeError::ResourceLimited(
+                "canonical output bound"
+            )))
+        ));
         assert!(ctx.is_poisoned());
         assert_eq!(memory.used(), baseline);
     }
@@ -1079,12 +1122,8 @@ fn raw_cbor_message_keeps_declaration_order_and_paid_failure_boundaries() {
         expected,
         oasis7_wasm_abi::encode_canonical_cbor(&value).unwrap()
     );
-    let memory = MemoryBudget::new(4 << 20, 0).unwrap();
-    let mut io = ValueIoBudget {
-        nodes_remaining: 0,
-        read_bytes_remaining: 0,
-        write_bytes_remaining: 0,
-    };
+    let memory = budget(4, 0);
+    let mut io = zero_io();
     {
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
         let baseline = memory.used();
@@ -1101,10 +1140,13 @@ fn raw_cbor_message_keeps_declaration_order_and_paid_failure_boundaries() {
         }
         let mut ctx = ControlPageContext::new(&memory, &mut io, allowance, 1000, || false).unwrap();
         let baseline = memory.used();
-        assert!(
-            ctx.serde_cbor_bytes(&value, expected.len() - usize::from(!short_work))
-                .is_err()
-        );
+        let err = ctx
+            .serde_cbor_bytes(&value, expected.len() - usize::from(!short_work))
+            .expect_err("short work or output bound must reject");
+        assert!(matches!(
+            err,
+            ControlPageError::Value(_) | ControlPageError::Canonical(_)
+        ));
         assert!(ctx.is_poisoned());
         assert_eq!(memory.used(), baseline);
     }

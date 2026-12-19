@@ -156,7 +156,10 @@ fn actual_upload_existing_import_and_durable_renewal_round_trip() {
     let receipt = f
         .provider
         .read(&f.current, &token, |bytes| {
-            assert!(f.provider.expire(1000).is_err());
+            assert!(matches!(
+                f.provider.expire(1000),
+                Err(BlobError::Retention(RetentionError::Backpressure))
+            ));
             f.store.prune_orphan_blobs().unwrap();
             output.extend_from_slice(bytes);
             Ok(())
@@ -217,8 +220,14 @@ fn invalid_or_incomplete_upload_does_not_poison_but_revocation_stops_each_phase(
         panic!()
     };
     let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
-    assert!(upload.push_chunk(&f.current, &vec![8; 65536], &[]).is_err());
-    assert!(upload.finish(&f.current).is_err());
+    assert!(matches!(
+        upload.push_chunk(&f.current, &vec![8; 65536], &[]),
+        Err(BlobError::Stream(_))
+    ));
+    assert!(matches!(
+        upload.finish(&f.current),
+        Err(BlobError::Stream(_))
+    ));
     assert_eq!(f.budget.used(), INDEX_BYTES);
     f.upload(&data);
     let absent = vec![9; 65536];
@@ -231,8 +240,14 @@ fn invalid_or_incomplete_upload_does_not_poison_but_revocation_stops_each_phase(
     };
     let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
     f.revoke();
-    assert!(upload.push_chunk(&f.current, &absent, &[]).is_err());
-    assert!(upload.finish(&f.current).is_err());
+    assert!(matches!(
+        upload.push_chunk(&f.current, &absent, &[]),
+        Err(BlobError::Authority(_))
+    ));
+    assert!(matches!(
+        upload.finish(&f.current),
+        Err(BlobError::Authority(_))
+    ));
     assert_eq!(f.budget.used(), INDEX_BYTES);
 }
 #[test]
@@ -241,15 +256,14 @@ fn get_releases_world_lock_and_rechecks_after_network_callback_without_poisoning
     let data = vec![11; 65536];
     f.upload(&data);
     let token = f.read_token(&data);
-    assert!(
-        f.provider
-            .read(
-                &f.current,
-                &token,
-                |_| Err(io::ErrorKind::BrokenPipe.into())
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        f.provider.read(
+            &f.current,
+            &token,
+            |_| Err(io::ErrorKind::BrokenPipe.into()),
+        ),
+        Err(BlobError::Retention(_))
+    ));
     f.provider.read(&f.current, &token, |_| Ok(())).unwrap();
     assert!(matches!(
         f.provider.read(&f.current, &token, |_| {
@@ -270,19 +284,22 @@ fn owned_pending_permit_cannot_cross_provider_or_world_and_scope_never_recreates
     else {
         panic!()
     };
-    assert!(other.provider.start_upload(&other.current, permit).is_err());
+    assert!(matches!(
+        other.provider.start_upload(&other.current, permit),
+        Err(BlobError::Retention(RetentionError::Invalid))
+    ));
     let identity = f
         .current
         .with_current(|a| Ok(a.identity().clone()))
         .unwrap();
-    assert!(
+    assert!(matches!(
         BlobProvider::create_new(
             f.store.clone(),
             TransferPool::new(f.budget.clone()),
-            identity
-        )
-        .is_err()
-    );
+            identity,
+        ),
+        Err(BlobError::Retention(_))
+    ));
     let foreign = oasis7_client_api::world_service::WorldIdentity {
         world_id: "foreign".into(),
         genesis_digest: "genesis".into(),
@@ -293,11 +310,10 @@ fn owned_pending_permit_cannot_cross_provider_or_world_and_scope_never_recreates
         foreign,
     )
     .unwrap();
-    assert!(
-        foreign_provider
-            .presign(&f.current, f.authorize(&data))
-            .is_err()
-    );
+    assert!(matches!(
+        foreign_provider.presign(&f.current, f.authorize(&data)),
+        Err(BlobError::Authority(ref msg)) if msg == "storage World differs"
+    ));
     assert_eq!(f.budget.used(), INDEX_BYTES);
 }
 #[test]
@@ -313,39 +329,71 @@ fn get_request_binds_exact_route_metadata_current_certificate_and_scope() {
         byte_len: 100,
     };
     let original = raw(&blob_read_path(&request.cid), &request, 8);
-    assert!(a.authorize_blob_read(&original, &f.cert.encode()).is_ok());
-    for bad in [
-        raw(PRESIGN_PATH, &request, 8),
-        raw(&blob_read_path(&request.cid), &request, 7),
+    assert_eq!(
+        a.authorize_blob_read(&original, &f.cert.encode())
+            .unwrap()
+            .request(),
+        &request
+    );
+    for (bad, expected) in [
+        (raw(PRESIGN_PATH, &request, 8), ""),
+        (
+            raw(&blob_read_path(&request.cid), &request, 7),
+            "blob read subject differs",
+        ),
     ] {
-        assert!(a.authorize_blob_read(&bad, &f.cert.encode()).is_err());
+        let Err(err) = a.authorize_blob_read(&bad, &f.cert.encode()) else {
+            panic!("wrong domain or signer must fail");
+        };
+        assert!(err.contains(expected), "{err}");
     }
     for mutate in 0..5 {
         let mut r = request.clone();
-        match mutate {
-            0 => r.world_wire_id[0] ^= 1,
-            1 => r.actor_pubkey[0] ^= 1,
-            2 => r.session_epoch += 1,
-            3 => r.nonce = 0.into(),
-            _ => r.byte_len = 0,
+        let expected = match mutate {
+            0 => {
+                r.world_wire_id[0] ^= 1;
+                "registered session differs"
+            }
+            1 => {
+                r.actor_pubkey[0] ^= 1;
+                "unregistered actor"
+            }
+            2 => {
+                r.session_epoch += 1;
+                "registered session differs"
+            }
+            3 => {
+                r.nonce = 0.into();
+                "blob read subject differs"
+            }
+            _ => {
+                r.byte_len = 0;
+                "blob read subject differs"
+            }
         };
-        assert!(
+        let Err(err) =
             a.authorize_blob_read(&raw(&blob_read_path(&r.cid), &r, 8), &f.cert.encode())
-                .is_err()
-        );
+        else {
+            panic!("mutated read metadata must fail");
+        };
+        assert_eq!(err, expected);
     }
     let upload_only = Fixture::with_scope(SCOPE_BLOB_UPLOAD);
-    assert!(
+    assert_eq!(
         WorldAuthority::at_host_tick(&upload_only.world, 2)
             .unwrap()
             .authorize_blob_read(&original, &upload_only.cert.encode())
-            .is_err()
+            .err()
+            .as_deref(),
+        Some("registered session differs")
     );
-    assert!(
+    assert_eq!(
         WorldAuthority::at_host_tick(&f.world, 101)
             .unwrap()
             .authorize_blob_read(&original, &f.cert.encode())
-            .is_err()
+            .err()
+            .as_deref(),
+        Some("registered session differs")
     );
 }
 
@@ -365,12 +413,18 @@ fn manifest_unknown_failure_never_acknowledges_and_preserves_recovery_boundary()
     ));
     std::fs::remove_file(&manifest).unwrap();
     std::fs::create_dir(&manifest).unwrap();
-    assert!(upload.finish(&f.current).is_err());
+    assert!(matches!(
+        upload.finish(&f.current),
+        Err(BlobError::Retention(_))
+    ));
     assert!(matches!(
         f.provider.presign(&f.current, f.authorize(&data)),
         Err(BlobError::Retention(RetentionError::RecoveryRequired))
     ));
-    assert!(f.provider.expire(1000).is_err());
+    assert!(matches!(
+        f.provider.expire(1000),
+        Err(BlobError::Retention(RetentionError::RecoveryRequired))
+    ));
     assert_eq!(f.budget.used(), INDEX_BYTES);
     // Publication installed the actual bytes before its TTL manifest failed.
     f.store.prune_orphan_blobs().unwrap();
@@ -431,7 +485,7 @@ fn funded_terminal_ack_keeps_same_phase_at_full_admission_and_refunds() {
             )
             .unwrap();
         assert_eq!(f.budget.used(), limit);
-        assert!(f.budget.reserve_ordinary(1).is_err());
+        assert_eq!(f.budget.reserve_ordinary(1).unwrap_err().requested, 1);
         let called = std::cell::Cell::new(false);
         let outcome = upload.finish_transport_with_funded_ack(
             &f.current,
@@ -445,7 +499,7 @@ fn funded_terminal_ack_keeps_same_phase_at_full_admission_and_refunds() {
                 assert!(body.iter().all(|&byte| byte == 0));
                 body[..3].copy_from_slice(b"ACK");
                 assert_eq!(f.budget.used(), limit);
-                assert!(f.budget.reserve_ordinary(1).is_err());
+                assert_eq!(f.budget.reserve_ordinary(1).unwrap_err().requested, 1);
                 assert!(matches!(
                     f.provider.expire(1000),
                     Err(BlobError::Retention(RetentionError::Backpressure))
@@ -495,7 +549,7 @@ fn funded_terminal_ack_rejects_a_short_body_credit_before_publishing() {
         Err(BlobError::Retention(RetentionError::Backpressure))
     ));
     assert_eq!(f.budget.used(), baseline);
-    assert!(f.store.get(&hex::encode(cid)).is_err());
+    assert!(!f.store.has(&hex::encode(cid)).unwrap());
 }
 
 #[cfg(target_os = "linux")]
@@ -556,7 +610,7 @@ fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
     upload.push_chunk(&f.current, &data, &[]).unwrap();
     f.current.tick.store(500, Ordering::Release);
     let current = Advance(&f.current, std::sync::atomic::AtomicUsize::new(0));
-    let upload_rejected = upload.finish(&current).is_err();
+    let upload_rejected = matches!(upload.finish(&current), Err(BlobError::AdmissionExpired));
     f.provider.expire(1150).unwrap();
     struct Advance<'a>(&'a Current, std::sync::atomic::AtomicUsize);
     impl CurrentWorld for Advance<'_> {
@@ -573,10 +627,10 @@ fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
     let existing = vec![20; 65536];
     f.store.put_bytes(&existing).unwrap();
     let current = Advance(&f.current, std::sync::atomic::AtomicUsize::new(0));
-    let import_rejected = f
-        .provider
-        .presign(&current, f.authorize(&existing))
-        .is_err();
+    let import_rejected = matches!(
+        f.provider.presign(&current, f.authorize(&existing)),
+        Err(BlobError::AdmissionExpired)
+    );
     assert!(
         upload_rejected && import_rejected,
         "expired ACKs: upload_rejected={upload_rejected}, import_rejected={import_rejected}"
