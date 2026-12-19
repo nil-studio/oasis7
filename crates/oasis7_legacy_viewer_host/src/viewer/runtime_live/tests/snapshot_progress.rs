@@ -1,6 +1,33 @@
 use super::snapshot_provider_probe::spawn_runtime_provider_probe_server;
 use super::*;
 
+fn with_shared_fresh_llm_server(run: impl FnOnce(&mut ViewerRuntimeLiveServer)) {
+    static SHARED_FRESH_LLM_SERVER: std::sync::LazyLock<std::sync::Mutex<ViewerRuntimeLiveServer>> =
+        std::sync::LazyLock::new(|| {
+            std::sync::Mutex::new(
+                ViewerRuntimeLiveServer::new(
+                    ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+                        .with_decision_mode(ViewerLiveDecisionMode::Llm),
+                )
+                .expect("shared fresh llm runtime server"),
+            )
+        });
+    struct FeedbackReset<'a>(&'a mut ViewerRuntimeLiveServer);
+    impl Drop for FeedbackReset<'_> {
+        fn drop(&mut self) {
+            self.0.latest_player_gameplay_feedback = None;
+        }
+    }
+
+    let _env_guard = lock_test_llm_env();
+    let mut guard = SHARED_FRESH_LLM_SERVER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.latest_player_gameplay_feedback = None;
+    let reset = FeedbackReset(&mut guard);
+    run(reset.0);
+}
+
 #[test]
 fn accepted_intent_identity_requires_current_canonical_runtime_projection() {
     let from_runtime = super::super::player_agency_projection::canonical_accepted_runtime_intent_id(
@@ -580,14 +607,8 @@ fn compat_snapshot_surfaces_agent_override_causality_from_runtime_events() {
 
 #[test]
 fn compat_snapshot_surfaces_control_feeling_contract_fields_from_gameplay_feedback() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-
-    server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
+    with_shared_fresh_llm_server(|server| {
+        server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
         request_auth_nonce: None,
         action: "gameplay_action:build_factory_smelter_mk1".to_string(),
         stage: "accepted".to_string(),
@@ -603,47 +624,48 @@ fn compat_snapshot_surfaces_control_feeling_contract_fields_from_gameplay_feedba
         delta_event_seq: 0,
     });
 
-    let snapshot = server.compat_snapshot(Some("player-snapshot"));
-    let gameplay = snapshot
-        .player_gameplay
-        .as_ref()
-        .expect("player gameplay snapshot");
-    assert_eq!(gameplay.accepted_intent_id.as_deref(), None);
-    assert_eq!(
-        gameplay.intent_summary.as_deref(),
-        Some("queue gameplay action build_factory_smelter_mk1 for agent-0")
-    );
-    assert_eq!(gameplay.intent_scope.as_deref(), Some("gameplay_action"));
-    assert_eq!(gameplay.intent_target.as_deref(), Some("agent-0"));
-    assert_eq!(
-        gameplay.status_reason.as_deref(),
-        Some("advance 1-2 steps to apply the queued gameplay action")
-    );
-    assert_eq!(gameplay.last_world_change, None);
-    assert_eq!(
-        gameplay.resume_anchor.as_deref(),
-        Some(
-            "Create the first visible world feedback (first_session_loop.create_first_world_feedback)"
-        )
-    );
-    assert_eq!(
-        gameplay.resume_next_step.as_deref(),
-        Some("Request a snapshot, advance 1 step, then inspect the new delta and events.")
-    );
-    assert_eq!(
-        gameplay.response_window_class.as_deref(),
-        Some("waiting_for_committed_progress")
-    );
-    assert_eq!(gameplay.stalled_reason, None);
-    assert_eq!(
-        gameplay.escalation_hint.as_deref(),
-        Some("advance 1-2 steps to apply the queued gameplay action")
-    );
-    assert_eq!(gameplay.fallback_action_id.as_deref(), Some("advance_step"));
-    assert_eq!(
-        gameplay.fallback_action_label.as_deref(),
-        Some("Advance 1 step to create the first world feedback")
-    );
+        let snapshot = server.compat_snapshot(Some("player-snapshot"));
+        let gameplay = snapshot
+            .player_gameplay
+            .as_ref()
+            .expect("player gameplay snapshot");
+        assert_eq!(gameplay.accepted_intent_id.as_deref(), None);
+        assert_eq!(
+            gameplay.intent_summary.as_deref(),
+            Some("queue gameplay action build_factory_smelter_mk1 for agent-0")
+        );
+        assert_eq!(gameplay.intent_scope.as_deref(), Some("gameplay_action"));
+        assert_eq!(gameplay.intent_target.as_deref(), Some("agent-0"));
+        assert_eq!(
+            gameplay.status_reason.as_deref(),
+            Some("advance 1-2 steps to apply the queued gameplay action")
+        );
+        assert_eq!(gameplay.last_world_change, None);
+        assert_eq!(
+            gameplay.resume_anchor.as_deref(),
+            Some(
+                "Create the first visible world feedback (first_session_loop.create_first_world_feedback)"
+            )
+        );
+        assert_eq!(
+            gameplay.resume_next_step.as_deref(),
+            Some("Request a snapshot, advance 1 step, then inspect the new delta and events.")
+        );
+        assert_eq!(
+            gameplay.response_window_class.as_deref(),
+            Some("waiting_for_committed_progress")
+        );
+        assert_eq!(gameplay.stalled_reason, None);
+        assert_eq!(
+            gameplay.escalation_hint.as_deref(),
+            Some("advance 1-2 steps to apply the queued gameplay action")
+        );
+        assert_eq!(gameplay.fallback_action_id.as_deref(), Some("advance_step"));
+        assert_eq!(
+            gameplay.fallback_action_label.as_deref(),
+            Some("Advance 1 step to create the first world feedback")
+        );
+    });
 }
 
 #[test]
@@ -902,111 +924,100 @@ fn compat_snapshot_exposes_slot_1_auto_funding_from_dedicated_pool() {
 
 #[test]
 fn compat_snapshot_promotes_to_post_onboarding_after_control_feedback() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
-        request_auth_nonce: None,
-        action: "step".to_string(),
-        stage: "completed_advanced".to_string(),
-        effect: "world advanced: logicalTime +1, eventSeq +1".to_string(),
-        intent_summary: None,
-        target_agent_id: None,
-        reason: None,
-        hint: None,
-        delta_logical_time: 1,
-        delta_event_seq: 1,
-    });
-    let snapshot = server.compat_snapshot(None);
-    let gameplay = snapshot
-        .player_gameplay
-        .as_ref()
-        .expect("player gameplay snapshot");
-    assert_eq!(
-        gameplay.stage_id,
-        crate::simulator::PlayerGameplayStageId::PostOnboarding
-    );
-    assert!(gameplay.goal_id.starts_with("post_onboarding."));
-    assert_eq!(
-        gameplay
-            .recent_feedback
+    with_shared_fresh_llm_server(|server| {
+        server.latest_player_gameplay_feedback =
+            Some(crate::simulator::PlayerGameplayRecentFeedback {
+                request_auth_nonce: None,
+                action: "step".to_string(),
+                stage: "completed_advanced".to_string(),
+                effect: "world advanced: logicalTime +1, eventSeq +1".to_string(),
+                intent_summary: None,
+                target_agent_id: None,
+                reason: None,
+                hint: None,
+                delta_logical_time: 1,
+                delta_event_seq: 1,
+            });
+        let snapshot = server.compat_snapshot(None);
+        let gameplay = snapshot
+            .player_gameplay
             .as_ref()
-            .expect("recent feedback")
-            .stage,
-        "completed_advanced"
-    );
+            .expect("player gameplay snapshot");
+        assert_eq!(
+            gameplay.stage_id,
+            crate::simulator::PlayerGameplayStageId::PostOnboarding
+        );
+        assert!(gameplay.goal_id.starts_with("post_onboarding."));
+        assert_eq!(
+            gameplay
+                .recent_feedback
+                .as_ref()
+                .expect("recent feedback")
+                .stage,
+            "completed_advanced"
+        );
+    });
 }
 
 #[test]
 fn compat_snapshot_ignores_zero_delta_completed_advanced_for_last_world_change() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
-        request_auth_nonce: None,
-        action: "prompt_control.apply".to_string(),
-        stage: "completed_advanced".to_string(),
-        effect: "applied prompt-control override".to_string(),
-        intent_summary: Some("apply prompt-control override".to_string()),
-        target_agent_id: None,
-        reason: None,
-        hint: None,
-        delta_logical_time: 0,
-        delta_event_seq: 0,
-    });
+    with_shared_fresh_llm_server(|server| {
+        server.latest_player_gameplay_feedback =
+            Some(crate::simulator::PlayerGameplayRecentFeedback {
+                request_auth_nonce: None,
+                action: "prompt_control.apply".to_string(),
+                stage: "completed_advanced".to_string(),
+                effect: "applied prompt-control override".to_string(),
+                intent_summary: Some("apply prompt-control override".to_string()),
+                target_agent_id: None,
+                reason: None,
+                hint: None,
+                delta_logical_time: 0,
+                delta_event_seq: 0,
+            });
 
-    let snapshot = server.compat_snapshot(None);
-    let gameplay = snapshot
-        .player_gameplay
-        .as_ref()
-        .expect("player gameplay snapshot");
-    assert_ne!(
-        gameplay.last_world_change.as_deref(),
-        Some("applied prompt-control override")
-    );
-    assert_eq!(
-        gameplay
-            .recent_feedback
+        let snapshot = server.compat_snapshot(None);
+        let gameplay = snapshot
+            .player_gameplay
             .as_ref()
-            .expect("recent feedback")
-            .stage,
-        "completed_advanced"
-    );
+            .expect("player gameplay snapshot");
+        assert_ne!(
+            gameplay.last_world_change.as_deref(),
+            Some("applied prompt-control override")
+        );
+        assert_eq!(
+            gameplay
+                .recent_feedback
+                .as_ref()
+                .expect("recent feedback")
+                .stage,
+            "completed_advanced"
+        );
+    });
 }
 
 #[test]
 fn compat_snapshot_keeps_first_session_loop_for_fresh_llm_session() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-
-    let snapshot = server.compat_snapshot(None);
-    let gameplay = snapshot
-        .player_gameplay
-        .as_ref()
-        .expect("player gameplay snapshot");
-    assert_eq!(
-        gameplay.stage_id,
-        crate::simulator::PlayerGameplayStageId::FirstSessionLoop
-    );
-    assert_eq!(
-        gameplay.stage_status,
-        crate::simulator::PlayerGameplayStageStatus::Active
-    );
-    assert_eq!(
-        gameplay.goal_id,
-        "first_session_loop.create_first_world_feedback"
-    );
-    assert_eq!(gameplay.blocker_kind, None);
+    with_shared_fresh_llm_server(|server| {
+        let snapshot = server.compat_snapshot(None);
+        let gameplay = snapshot
+            .player_gameplay
+            .as_ref()
+            .expect("player gameplay snapshot");
+        assert_eq!(
+            gameplay.stage_id,
+            crate::simulator::PlayerGameplayStageId::FirstSessionLoop
+        );
+        assert_eq!(
+            gameplay.stage_status,
+            crate::simulator::PlayerGameplayStageStatus::Active
+        );
+        assert_eq!(
+            gameplay.goal_id,
+            "first_session_loop.create_first_world_feedback"
+        );
+        assert_eq!(gameplay.blocker_kind, None);
+    });
 }
 
 #[test]

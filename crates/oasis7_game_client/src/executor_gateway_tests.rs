@@ -10,50 +10,11 @@ use std::{
     thread,
     time::Duration,
 };
-const PASSWORD: &[u8] = b"synthetic executor gateway private unlock";
-fn historical_prefix(fence: GameTaskFenceV1, private: &str) -> WorldServicePayloadV1 {
-    let generation = fence
-        .executor_binding
-        .as_ref()
-        .unwrap()
-        .delegation_generation
-        .0;
-    let request: TaskSchedulerIntentV1 = SchedulerIntentV1 {
-        task_prefix_binding_revision: 0,
-        agent_id: fence.agent_id.clone(),
-        request_id: "old-a-prefix".into(),
-        delegation_generation: generation,
-        captured_base_binding: oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1 {
-            world_id: fence.world_id.clone(),
-            branch_id: fence.branch_id.clone(),
-            finality_epoch: 1,
-            finality_block_hash: None,
-            finality_status: "provisional".into(),
-            base_tick: 0,
-            base_world_hash: format!("blake3:{}", "a".repeat(64)),
-            reorg_epoch: fence.reorg_epoch.0,
-            runtime_manifest_hash: format!("blake3:{}", "b".repeat(64)),
-        },
-        operation: SchedulerOperationV1::TaskProviderPrefix {
-            context: oasis7_agent_api::game::TaskContextIdentityV1 {
-                authority_mode: None,
-                native_authorization_root: None,
-                schema_revision: 1,
-                fence,
-                agent_session_id: "old-a-session".into(),
-                agent_turn_id: "old-a-turn".into(),
-                decision_request_id: "old-a-decision".into(),
-                retry_seq: 1,
-                transport_attempt: 1,
-                request_commitment: format!("blake3:{}", "1".repeat(64)),
-                context_commitment: format!("blake3:{}", "2".repeat(64)),
-                provider_invocation_commitment: format!("blake3:{}", "3".repeat(64)),
-                valid_until_tick: DecimalU64(16),
-            },
-        },
-    };
-    WorldServicePayloadV1::Scheduler(ws::sign_read_request("scheduler", request, private).unwrap())
-}
+
+#[path = "executor_gateway_test_fixture.rs"]
+mod fixture;
+use fixture::*;
+
 #[test]
 fn current_delegate_b_can_only_lookup_a_verified_original_from_old_delegate_a_same_resource() {
     let (_root, identity, vault, mut current) = fixture("https://identity.invalid".into());
@@ -106,9 +67,9 @@ fn current_delegate_b_can_only_lookup_a_verified_original_from_old_delegate_a_sa
         deadline_unix_ms: None,
         signed_payload: original.clone(),
     };
-    assert!(
-        context.operation(SUBMIT_PATH, &submit).is_err(),
-        "current B must never submit old A's original"
+    assert_err_contains(
+        context.operation(SUBMIT_PATH, &submit),
+        "executor intent subject mismatch",
     );
     let old_prepare = ws::sign_read_request(
         TASK_CONTEXT_PREPARE_PATH,
@@ -122,26 +83,22 @@ fn current_delegate_b_can_only_lookup_a_verified_original_from_old_delegate_a_sa
         &old_private,
     )
     .unwrap();
-    assert!(
-        context
-            .operation(TASK_CONTEXT_PREPARE_PATH, &old_prepare)
-            .is_err(),
-        "historical lookup cannot relax private-context signer/fence"
+    assert_err_contains(
+        context.operation(TASK_CONTEXT_PREPARE_PATH, &old_prepare),
+        "executor request subject mismatch",
     );
-    assert!(
-        context
-            .verify_payload_kind(
-                &historical_prefix(old.clone(), &hex::encode([97; 32])),
-                true
-            )
-            .is_err(),
-        "original signer must equal original fence executor"
+    assert_err_contains(
+        context.verify_payload_kind(
+            &historical_prefix(old.clone(), &hex::encode([97; 32])),
+            true,
+        ),
+        "original executor signer or delegation generation differs from original fence",
     );
     let mut invalid = original.clone();
     if let WorldServicePayloadV1::Scheduler(s) = &mut invalid {
         s.signature_hex = "0".repeat(128);
     }
-    assert!(context.verify_payload_kind(&invalid, true).is_err());
+    assert_err_contains(context.verify_payload_kind(&invalid, true), "signature");
     let mut wrong_generation = old.clone();
     wrong_generation
         .executor_binding
@@ -153,9 +110,9 @@ fn current_delegate_b_can_only_lookup_a_verified_original_from_old_delegate_a_sa
         s.request.delegation_generation = 1;
         *s = ws::sign_read_request("scheduler", s.request.clone(), &old_private).unwrap();
     }
-    assert!(
-        context.verify_payload_kind(&bad, true).is_err(),
-        "payload generation must match its original binding"
+    assert_err_contains(
+        context.verify_payload_kind(&bad, true),
+        "original executor signer or delegation generation differs from original fence",
     );
     for field in ["task", "agent", "genesis", "owner_generation"] {
         let mut other = old.clone();
@@ -165,21 +122,17 @@ fn current_delegate_b_can_only_lookup_a_verified_original_from_old_delegate_a_sa
             "genesis" => other.genesis_digest = "different-genesis".into(),
             _ => other.owner_generation.0 += 1,
         };
-        assert!(
-            context
-                .verify_payload_kind(&historical_prefix(other, &old_private), true)
-                .is_err(),
-            "cross-resource {field}"
+        assert_err_contains(
+            context.verify_payload_kind(&historical_prefix(other, &old_private), true),
+            "historical executor original belongs to another resource",
         );
     }
     let owner_private = hex::encode([91; 32]);
     let mut owner = old;
     owner.executor_binding.as_mut().unwrap().executor_public_key = owner.owner_public_key.clone();
-    assert!(
-        context
-            .verify_payload_kind(&historical_prefix(owner, &owner_private), true)
-            .is_err(),
-        "owner must never count as a historical executor"
+    assert_err_contains(
+        context.verify_payload_kind(&historical_prefix(owner, &owner_private), true),
+        "original executor signer or delegation generation differs from original fence",
     );
 }
 #[test]
@@ -213,187 +166,6 @@ fn only_fixed_read_drift_categories_cross_gateway_transport() {
         ),
         None
     );
-}
-struct Directory(PathBuf);
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn fixture(endpoint: String) -> (Directory, IdentityClientConfig, PathBuf, GameTaskFenceV1) {
-    let mut random = [0u8; 16];
-    getrandom::fill(&mut random).unwrap();
-    let root = Directory(
-        std::env::temp_dir()
-            .canonicalize()
-            .unwrap()
-            .join(format!("executor-gateway-{}", hex::encode(random))),
-    );
-    std::fs::create_dir(&root.0).unwrap();
-    let identity = IdentityClientConfig {
-        endpoint,
-        identity_service_id: "identity".into(),
-        environment_id: "private".into(),
-        audience: "https://identity.invalid".into(),
-        state_directory: root.0.join("identity"),
-        connect_proxy: None,
-        test_loopback: true,
-    };
-    let store = IdentityStore::create(&identity.state_directory, PASSWORD).unwrap();
-    let scope = blake3::hash(
-        serde_json::to_string(&(
-            &identity.endpoint,
-            &identity.identity_service_id,
-            &identity.environment_id,
-            &identity.audience,
-        ))
-        .unwrap()
-        .as_bytes(),
-    )
-    .to_hex()
-    .to_string();
-    store
-        .put_original(
-            &scope,
-            "login",
-            "login-session",
-            &json!({"account_id":"account","cookie":"__Host-oasis7_sid=synthetic"}),
-        )
-        .unwrap();
-    static EXECUTOR_TEMPLATE: std::sync::OnceLock<(Vec<u8>, Vec<u8>, String)> =
-        std::sync::OnceLock::new();
-    let (verifier, envelope, public) = EXECUTOR_TEMPLATE
-        .get_or_init(|| {
-            let mut seed_rnd = [0u8; 16];
-            getrandom::fill(&mut seed_rnd).unwrap();
-            let seed_dir = Directory(
-                std::env::temp_dir()
-                    .canonicalize()
-                    .unwrap()
-                    .join(format!("executor-gateway-seed-{}", hex::encode(seed_rnd))),
-            );
-            std::fs::create_dir(&seed_dir.0).unwrap();
-            let seed_vault = seed_dir.0.join("executor");
-            let executor = ExecutorControlStore::create(&seed_vault, PASSWORD).unwrap();
-            let public = hex::encode(
-                SigningKey::from_bytes(executor.executor_seed())
-                    .verifying_key()
-                    .to_bytes(),
-            );
-            let dir = oasis7_client_storage::private_storage::open_root(&seed_vault).unwrap();
-            let verifier =
-                oasis7_client_storage::private_storage::read_private(&dir, ".key-verifier-v1", 256)
-                    .unwrap();
-            let envelope = oasis7_client_storage::private_storage::read_private(
-                &dir,
-                "executor-control.encrypted-v1",
-                4096,
-            )
-            .unwrap();
-            (verifier, envelope, public)
-        })
-        .clone();
-    let vault = root.0.join("executor");
-    let vault_dir = oasis7_client_storage::private_storage::open_root(&vault).unwrap();
-    assert!(
-        oasis7_client_storage::private_storage::publish_immutable(
-            &vault_dir,
-            ".key-verifier-v1",
-            &verifier,
-        )
-        .unwrap()
-    );
-    assert!(
-        oasis7_client_storage::private_storage::publish_immutable(
-            &vault_dir,
-            "executor-control.encrypted-v1",
-            &envelope,
-        )
-        .unwrap()
-    );
-    let fence = GameTaskFenceV1 {
-        world_id: "world".into(),
-        genesis_digest: "genesis".into(),
-        branch_id: "main".into(),
-        reorg_epoch: DecimalU64(0),
-        agent_id: "a".into(),
-        owner_binding: "owner".into(),
-        owner_generation: DecimalU64(1),
-        owner_public_key: service_key(),
-        task_id: "task-a".into(),
-        task_revision: DecimalU64(2),
-        task_status: GameTaskStatusV1::Active,
-        latest_goal_revision: DecimalU64(1),
-        active_goal_revision: DecimalU64(1),
-        active_goal_reference: Some(GameGoalReferenceV1 {
-            goal_revision: DecimalU64(1),
-            goal_ref: "a".repeat(64),
-            prepare_operation_id: "prepare".into(),
-            publish_operation_id: "publish".into(),
-            activation_committed_height: DecimalU64(1),
-        }),
-        executor_epoch: DecimalU64(1),
-        executor_binding: Some(GameExecutorBindingV1 {
-            executor_id: "executor".into(),
-            executor_public_key: public,
-            delegation_generation: DecimalU64(1),
-            executor_epoch: DecimalU64(1),
-        }),
-    };
-    (root, identity, vault, fence)
-}
-fn service_key() -> String {
-    hex::encode(SigningKey::from_bytes(&[91; 32]).verifying_key().to_bytes())
-}
-fn transport_config(context: &ExecutorGatewayContext) -> WorldServiceClientConfig {
-    WorldServiceClientConfig {
-        endpoint: context.identity_origin.clone(),
-        trusted_service_public_key: service_key(),
-        expected_world: context.world(),
-        scope_id: "agent:a".into(),
-        read_private_key_hex: String::new(),
-        timeout: Duration::from_secs(3),
-        max_response_bytes: 65536,
-    }
-}
-fn read_http(socket: &mut std::net::TcpStream) -> (String, Value) {
-    socket
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .unwrap();
-    let mut bytes = Vec::new();
-    loop {
-        let mut chunk = [0u8; 4096];
-        let n = socket.read(&mut chunk).unwrap();
-        assert!(n > 0);
-        bytes.extend_from_slice(&chunk[..n]);
-        assert!(bytes.len() <= 65536);
-        if let Some(end) = bytes.windows(4).position(|b| b == b"\r\n\r\n") {
-            let header = String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase();
-            let length: usize = header
-                .lines()
-                .find_map(|line| line.strip_prefix("content-length:"))
-                .map(|v| v.trim().parse().unwrap())
-                .unwrap_or(0);
-            if bytes.len() >= end + 4 + length {
-                return (
-                    header
-                        .lines()
-                        .next()
-                        .unwrap()
-                        .split_whitespace()
-                        .nth(1)
-                        .unwrap()
-                        .into(),
-                    if length == 0 {
-                        Value::Null
-                    } else {
-                        oasis7_agent_api::game::parse_request(&bytes[end + 4..end + 4 + length])
-                            .unwrap()
-                    },
-                );
-            }
-        }
-    }
 }
 #[test]
 fn native_client_uses_real_gateway_without_exposing_seed_and_rejects_wrong_domain_reply() {
@@ -511,11 +283,13 @@ fn vault_is_resource_bound_and_owner_routes_and_other_task_fences_fail_before_ne
         65536,
     )
     .unwrap();
-    assert!(context.sign_read("game_goal_publish", json!({})).is_err());
-    assert!(
-        context
-            .operation("/v1/world/private-goal/prepare", &json!({}))
-            .is_err()
+    assert_err_contains(
+        context.sign_read("game_goal_publish", json!({})),
+        "executor gateway cannot sign this operation",
+    );
+    assert_err_contains(
+        context.operation("/v1/world/private-goal/prepare", &json!({})),
+        "executor gateway route not allowed",
     );
     let mut other = fence.clone();
     other.agent_id = "delegated-b".into();
@@ -532,12 +306,11 @@ fn vault_is_resource_bound_and_owner_routes_and_other_task_fences_fail_before_ne
         &context.private_key(),
     )
     .unwrap();
-    assert!(
-        context
-            .operation(TASK_CONTEXT_PREPARE_PATH, &proof)
-            .is_err()
+    assert_err_contains(
+        context.operation(TASK_CONTEXT_PREPARE_PATH, &proof),
+        "executor operation belongs to another task fence",
     );
-    assert!(
+    assert_err_contains(
         ExecutorGatewayContext::open(
             identity,
             "login".into(),
@@ -545,13 +318,16 @@ fn vault_is_resource_bound_and_owner_routes_and_other_task_fences_fail_before_ne
             PASSWORD,
             other,
             service_key(),
-            65536
-        )
-        .is_err()
+            65536,
+        ),
+        "executor vault belongs to another task resource",
     );
     let mut exposed = transport_config(&context);
     exposed.read_private_key_hex = "01".repeat(32);
-    assert!(crate::WorldServiceTransport::new_authenticated(exposed, Arc::new(context)).is_err());
+    assert_err_contains(
+        crate::WorldServiceTransport::new_authenticated(exposed, Arc::new(context)),
+        "executor transport differs from pinned resource or exposes a raw read key",
+    );
 }
 
 #[test]
@@ -583,13 +359,17 @@ fn authenticated_device_retains_exact_private_original_after_restart_and_rejects
         Some(oasis7_agent_api::game::TaskContextAuthorityModeV1::NativeExecutorV1)
     );
     explicit["authority_mode"] = json!("fallback");
-    assert!(
-        serde_json::from_value::<crate::device_client::ExecutorDeviceConfig>(explicit).is_err()
+    assert_err_contains(
+        serde_json::from_value::<crate::device_client::ExecutorDeviceConfig>(explicit),
+        "unknown variant",
     );
     let client =
         crate::device_client::Client::from_authenticated_config(config(), PASSWORD).unwrap();
     assert!(client.key_hex.is_empty());
-    assert!(client.sign("game_goal_publish", json!({})).is_err());
+    assert_err_contains(
+        client.sign("game_goal_publish", json!({})),
+        "executor request scope or signing domain rejected",
+    );
     let proof = client
         .sign(
             TASK_CONTEXT_PREPARE_PATH,
@@ -631,7 +411,10 @@ fn authenticated_device_retains_exact_private_original_after_restart_and_rejects
     native.authority_mode =
         Some(oasis7_agent_api::game::TaskContextAuthorityModeV1::NativeExecutorV1);
     let native = crate::device_client::Client::from_authenticated_config(native, PASSWORD).unwrap();
-    assert!(native.original_prepare("original-prepare").is_err());
+    assert_err_contains(
+        native.original_prepare("original-prepare"),
+        "cached preparation scope mismatch",
+    );
     let mut native_request = recovered.request.clone();
     native_request.authority_mode =
         Some(oasis7_agent_api::game::TaskContextAuthorityModeV1::NativeExecutorV1);
@@ -653,7 +436,10 @@ fn authenticated_device_retains_exact_private_original_after_restart_and_rejects
         serde_cbor::to_vec(&native.original_prepare("native-prepare").unwrap()).unwrap(),
         serde_cbor::to_vec(&native_proof).unwrap()
     );
-    assert!(restarted.original_prepare("native-prepare").is_err());
+    assert_err_contains(
+        restarted.original_prepare("native-prepare"),
+        "cached preparation scope mismatch",
+    );
     assert_eq!(
         before,
         serde_json::to_value(restarted.original_prepare("original-prepare").unwrap()).unwrap()
@@ -661,14 +447,20 @@ fn authenticated_device_retains_exact_private_original_after_restart_and_rejects
     drop(native);
     let mut moved = config();
     moved.state_directory = root.0.join("other-operation-state");
-    assert!(crate::device_client::Client::from_authenticated_config(moved, PASSWORD).is_err());
+    assert_err_contains(
+        crate::device_client::Client::from_authenticated_config(moved, PASSWORD),
+        "executor original operation state rejected",
+    );
     drop(restarted);
     std::fs::remove_file(root.0.join("operation-state/.key-verifier-v1")).unwrap();
-    assert!(crate::device_client::Client::from_authenticated_config(config(), PASSWORD).is_err());
+    assert_err_contains(
+        crate::device_client::Client::from_authenticated_config(config(), PASSWORD),
+        "executor original operation state rejected",
+    );
     std::fs::remove_dir_all(root.0.join("operation-state")).unwrap();
-    assert!(
-        crate::device_client::Client::from_authenticated_config(config(), PASSWORD).is_err(),
-        "lost original state must not be silently recreated at the same path"
+    assert_err_contains(
+        crate::device_client::Client::from_authenticated_config(config(), PASSWORD),
+        "executor original operation state rejected",
     );
     assert!(!root.0.join("operation-state").exists());
     std::fs::create_dir(root.0.join("operation-state")).unwrap();
@@ -677,7 +469,10 @@ fn authenticated_device_retains_exact_private_original_after_restart_and_rejects
         std::fs::Permissions::from_mode(0o700),
     )
     .unwrap();
-    assert!(crate::device_client::Client::from_authenticated_config(config(), PASSWORD).is_err());
+    assert_err_contains(
+        crate::device_client::Client::from_authenticated_config(config(), PASSWORD),
+        "executor original operation state rejected",
+    );
     assert!(
         std::fs::read_dir(root.0.join("operation-state"))
             .unwrap()
@@ -745,14 +540,14 @@ fn private_gateway_verifies_original_typed_cbor_not_normalized_json_payload() {
                 .unwrap();
                 let normalized: SignedServiceResponse<Value> =
                     serde_json::from_value(serde_json::to_value(&signed).unwrap()).unwrap();
-                assert!(
+                assert_err_contains(
                     ws::verify_service_response(
                         TASK_CONTEXT_PREPARE_PATH,
                         &signed.request_digest,
                         &normalized,
-                        &service_key()
-                    )
-                    .is_err()
+                        &service_key(),
+                    ),
+                    "signature",
                 );
                 json!({"api_version":2,"ok":true,"world_response":signed})
             };
@@ -918,7 +713,7 @@ fn review_native_submit_never_posts_after_slow_auth_expires_tool_deadline() {
         0,
         "no late capabilities request"
     );
-    assert!(result.is_err());
+    assert_err_contains(result, "tool deadline elapsed; retain original operation");
     drop(timing);
     let lines = crate::fresh_submit_timing::take_output();
     let record: Value = serde_json::from_str(&lines[0]).unwrap();
