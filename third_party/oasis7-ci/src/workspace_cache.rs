@@ -594,10 +594,13 @@ pub fn cmd_workspace_cache(args: &[String]) -> i32 {
 fn run_workspace_cache(args: &[String]) -> Result<(), String> {
     let Some(subcmd) = args.first().map(String::as_str) else {
         return Err(
-            "missing subcommand (expected identity|writer-policy|trusted-writer|dependency-reserve|production-decision|observe-save|bounded-select)"
+            "missing subcommand (expected identity|writer-policy|trusted-writer|dependency-reserve|production-decision|observe-save|bounded-select|plan-maintenance)"
                 .to_string(),
         );
     };
+    if subcmd == "plan-maintenance" {
+        return crate::cache_maintenance::run_plan_maintenance(&args[1..]);
+    }
     let mut policy_path: Option<PathBuf> = None;
     let mut input_path: Option<PathBuf> = None;
     let mut entries_path: Option<PathBuf> = None;
