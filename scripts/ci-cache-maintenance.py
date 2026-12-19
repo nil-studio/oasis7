@@ -666,8 +666,12 @@ def plan_recovery(entries, run_started_at, *, repository_limit_bytes, current_ke
     }
     first_plan = _hydrate_plan(_invoke_plan_maintenance(base_payload)['plan'], entries, is_recovery=True)
     rot = first_plan['rotation']
+    fallback_reclaimed = sum(
+        item['size_in_bytes'] for item in first_plan['delete']
+        if item.get('reason') in ('dormant superseded dependency environment', 'high-watermark retired image pre-eviction')
+    )
     under_pressure = (
-        rot['projected_repository_bytes'] > rot['resident_target_bytes']
+        rot['projected_repository_bytes'] + fallback_reclaimed > rot['resident_target_bytes']
         or any(fam['projected_bytes'] > fam['max_bytes'] for fam in first_plan['families'].values())
     )
     if not under_pressure or not verified_head_sha or is_ancestor is None:
