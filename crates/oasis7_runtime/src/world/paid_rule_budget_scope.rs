@@ -1,15 +1,18 @@
 //! Scoped, private logical accounting over the continuing paid context.
 //! Not a worker invocation, authority, persistent receipt, or public budget port.
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
+use oasis7_wasm_abi::CanonicalCborWorkV1;
 use oasis7_wasm_orchestrator::{LogicalBudgetArithmetic, LogicalUsage, PortError};
-use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
+use oasis7_world_state::control_page_cbor::{
+    ControlBudgetFloor, ControlPageContext, ControlPageError, RestrictedControlWork,
+};
 use std::{
     mem::size_of,
     sync::atomic::{AtomicBool, Ordering},
 };
 
 #[derive(Debug)]
-pub(super) enum PaidRuleBudgetError {
+pub(in crate::world) enum PaidRuleBudgetError {
     Control(ControlPageError),
     Logical(PortError),
 }
@@ -26,17 +29,189 @@ impl From<PortError> for PaidRuleBudgetError {
     }
 }
 
+/// Abstract control-page backing so rule-plan accounting runs identically on a
+/// full `ControlPageContext` or inside `RestrictedControlWork` while a physical
+/// `ControlBudgetFloor` is locked for FIFO, due jobs, and commit preparation.
+pub(in crate::world) trait PaidControlBacking {
+    fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<(), ControlPageError>;
+    fn charge_work_at_depth(
+        &mut self,
+        visits: u64,
+        bytes: u64,
+        depth: usize,
+    ) -> Result<(), ControlPageError>;
+    fn reserve_ordinary(&mut self, bytes: usize) -> Result<MemoryReservation, ControlPageError>;
+    fn restrict_cbor_structure(
+        &mut self,
+        local: CanonicalCborWorkV1,
+    ) -> Result<CanonicalCborWorkV1, ControlPageError>;
+    fn contribute<T, E: From<ControlPageError>>(
+        &mut self,
+        op: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E>;
+}
+
+impl<'io, C: FnMut() -> bool> PaidControlBacking for ControlPageContext<'io, C> {
+    fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<(), ControlPageError> {
+        ControlPageContext::charge_work(self, visits, bytes)
+    }
+
+    fn charge_work_at_depth(
+        &mut self,
+        visits: u64,
+        bytes: u64,
+        depth: usize,
+    ) -> Result<(), ControlPageError> {
+        ControlPageContext::charge_work_at_depth(self, visits, bytes, depth)
+    }
+
+    fn reserve_ordinary(&mut self, bytes: usize) -> Result<MemoryReservation, ControlPageError> {
+        self.memory_budget()
+            .reserve(bytes, MemoryClass::Ordinary)
+            .map_err(ControlPageError::from)
+    }
+
+    fn restrict_cbor_structure(
+        &mut self,
+        local: CanonicalCborWorkV1,
+    ) -> Result<CanonicalCborWorkV1, ControlPageError> {
+        let zero = ControlBudgetFloor {
+            visits: 0,
+            work_bytes: 0,
+            ordinary_bytes: 0,
+            nodes: 0,
+            read_bytes: 0,
+            write_bytes: 0,
+            operations: 0,
+        };
+        self.with_protected_budget(zero, |view| view.restrict_cbor_structure(local))
+            .map(|(restricted, _)| restricted)
+    }
+
+    fn contribute<T, E: From<ControlPageError>>(
+        &mut self,
+        op: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        ControlPageContext::contribute(self, op)
+    }
+}
+
+pub(in crate::world) struct RestrictedControlBacking<'r, 's, 'io, C> {
+    inner: &'r RestrictedControlWork<'s, 'io, C>,
+    poisoned: bool,
+}
+
+impl<'r, 's, 'io, C: FnMut() -> bool> RestrictedControlBacking<'r, 's, 'io, C> {
+    pub(in crate::world) fn new(inner: &'r RestrictedControlWork<'s, 'io, C>) -> Self {
+        Self {
+            inner,
+            poisoned: false,
+        }
+    }
+
+    fn ensure_healthy(&self) -> Result<(), ControlPageError> {
+        if self.poisoned {
+            return Err(ControlPageError::Poisoned);
+        }
+        Ok(())
+    }
+
+    fn poison_underlying(&mut self) {
+        self.poisoned = true;
+        // Poison the continuing ControlPageContext even when `max_depth == usize::MAX`.
+        if self.inner.charge_work_at_depth(0, 0, usize::MAX).is_ok() {
+            let _ = self.inner.charge_work(u64::MAX, 0);
+            let _ = self.inner.charge_work(1, 0);
+        }
+    }
+}
+
+impl<C: FnMut() -> bool> PaidControlBacking for RestrictedControlBacking<'_, '_, '_, C> {
+    fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<(), ControlPageError> {
+        self.ensure_healthy()?;
+        self.inner.charge_work(visits, bytes).inspect_err(|_| {
+            self.poisoned = true;
+        })
+    }
+
+    fn charge_work_at_depth(
+        &mut self,
+        visits: u64,
+        bytes: u64,
+        depth: usize,
+    ) -> Result<(), ControlPageError> {
+        self.ensure_healthy()?;
+        self.inner
+            .charge_work_at_depth(visits, bytes, depth)
+            .inspect_err(|_| {
+                self.poisoned = true;
+            })
+    }
+
+    fn reserve_ordinary(&mut self, bytes: usize) -> Result<MemoryReservation, ControlPageError> {
+        self.ensure_healthy()?;
+        self.inner
+            .reserve_ordinary(bytes)
+            .map(|reservation| reservation.downgrade())
+            .inspect_err(|_| {
+                self.poisoned = true;
+            })
+    }
+
+    fn restrict_cbor_structure(
+        &mut self,
+        local: CanonicalCborWorkV1,
+    ) -> Result<CanonicalCborWorkV1, ControlPageError> {
+        self.ensure_healthy()?;
+        self.inner.restrict_cbor_structure(local).inspect_err(|_| {
+            self.poisoned = true;
+        })
+    }
+
+    fn contribute<T, E: From<ControlPageError>>(
+        &mut self,
+        op: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        struct PoisonGuard<'a, 'r, 's, 'io, C: FnMut() -> bool> {
+            backing: &'a mut RestrictedControlBacking<'r, 's, 'io, C>,
+            armed: bool,
+        }
+        impl<C: FnMut() -> bool> Drop for PoisonGuard<'_, '_, '_, '_, C> {
+            fn drop(&mut self) {
+                if self.armed {
+                    self.backing.poison_underlying();
+                }
+            }
+        }
+
+        self.ensure_healthy()?;
+        if let Err(err) = self.inner.check() {
+            self.poisoned = true;
+            return Err(err.into());
+        }
+        let mut guard = PoisonGuard {
+            backing: self,
+            armed: true,
+        };
+        let value = op(guard.backing)?;
+        guard.backing.inner.check()?;
+        guard.armed = false;
+        Ok(value)
+    }
+}
+
 /// Individually admitted bounds from the host, never execution grants.
 /// They cover logical capacity only. The host still owns the work, memory
 /// and IO protection on the physical control page.
-pub(super) struct LaterBounds {
+#[derive(Clone, Copy, Debug)]
+pub(in crate::world) struct LaterBounds {
     pub fifo: LogicalUsage,
     pub due: LogicalUsage,
     pub commit_preparation: LogicalUsage,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum LaterPhase {
+pub(in crate::world) enum LaterPhase {
     Fifo,
     Due,
     CommitPreparation,
@@ -45,8 +220,8 @@ pub(super) enum LaterPhase {
 /// This owner borrows one context for its entire lifetime, so a caller
 /// cannot settle into a new context after a failure. The arithmetic is
 /// distinct from the actual allocator and work accounting of the host.
-pub(super) struct PaidRuleBudgetScope<'a, 'io, C> {
-    ctx: &'a mut ControlPageContext<'io, C>,
+pub(in crate::world) struct PaidRuleBudgetScope<'a, B> {
+    ctx: &'a mut B,
     ledger: LogicalBudgetArithmetic,
     _metadata: MemoryReservation,
 }
@@ -56,37 +231,75 @@ pub(super) struct PaidRuleBudgetScope<'a, 'io, C> {
 const COUNTER_WORK: u64 = 64;
 const COUNTER_BYTES: usize = 4 * size_of::<LogicalBudgetArithmetic>();
 
-impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
-    pub(super) fn new(
-        ctx: &'a mut ControlPageContext<'io, C>,
+impl<'a, B: PaidControlBacking> PaidRuleBudgetScope<'a, B> {
+    pub(in crate::world) fn new(
+        ctx: &'a mut B,
         limit: LogicalUsage,
+    ) -> Result<Self, PaidRuleBudgetError> {
+        Self::new_with_ledger(ctx, LogicalBudgetArithmetic::new(limit))
+    }
+
+    pub(in crate::world) fn new_with_ledger(
+        ctx: &'a mut B,
+        ledger: LogicalBudgetArithmetic,
     ) -> Result<Self, PaidRuleBudgetError> {
         let metadata = ctx.contribute(|ctx| {
             ctx.charge_work(COUNTER_WORK, size_of::<Self>() as u64)?;
-            Ok::<_, PaidRuleBudgetError>(
-                ctx.memory_budget()
-                    .reserve(size_of::<Self>(), MemoryClass::Ordinary)
-                    .map_err(ControlPageError::from)?,
-            )
+            Ok::<_, PaidRuleBudgetError>(ctx.reserve_ordinary(size_of::<Self>())?)
         })?;
         Ok(Self {
             ctx,
-            ledger: LogicalBudgetArithmetic::new(limit),
+            ledger,
             _metadata: metadata,
         })
     }
 
-    pub(super) fn used(&self) -> LogicalUsage {
+    pub(in crate::world) fn into_ledger(self) -> LogicalBudgetArithmetic {
+        self.ledger
+    }
+
+    pub(in crate::world) fn used(&self) -> LogicalUsage {
         self.ledger.used()
     }
 
-    pub(super) fn reserved_live_peak(&self) -> u64 {
+    pub(in crate::world) fn reserved_live_peak(&self) -> u64 {
         self.ledger.reserved_live_peak()
+    }
+
+    pub(in crate::world) fn restrict_cbor_structure(
+        &mut self,
+        stop: &AtomicBool,
+        local: CanonicalCborWorkV1,
+    ) -> Result<CanonicalCborWorkV1, PaidRuleBudgetError> {
+        if stop.load(Ordering::Acquire) {
+            return Err(PortError::Cancelled.into());
+        }
+        let restricted = self.ctx.restrict_cbor_structure(local)?;
+        if stop.load(Ordering::Acquire) {
+            return Err(PortError::Cancelled.into());
+        }
+        Ok(restricted)
+    }
+
+    pub(in crate::world) fn reserve_host_ordinary(
+        &mut self,
+        stop: &AtomicBool,
+        bytes: usize,
+    ) -> Result<MemoryReservation, PaidRuleBudgetError> {
+        if stop.load(Ordering::Acquire) {
+            return Err(PortError::Cancelled.into());
+        }
+        self.ctx.charge_work(1, bytes as u64)?;
+        let reservation = self.ctx.reserve_ordinary(bytes)?;
+        if stop.load(Ordering::Acquire) {
+            return Err(PortError::Cancelled.into());
+        }
+        Ok(reservation)
     }
 
     // The segment fee already covers the post-delivery comparison. Debit
     // the additional scan separately on the same physical control page.
-    pub(super) fn charge_replay_work(
+    pub(in crate::world) fn charge_replay_work(
         &mut self,
         stop: &AtomicBool,
         visits: u64,
@@ -108,17 +321,14 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
     // Only the next call needs its full upper bound. An exact replay must use
     // the recorded amount for each preceding call, or fail independently.
     // Nothing from this projection is installed or available as credit.
-    pub(super) fn check_replay_capacity(
+    pub(in crate::world) fn check_replay_capacity(
         &mut self,
         stop: &AtomicBool,
         pairs: impl Iterator<Item = (LogicalUsage, LogicalUsage)>,
     ) -> Result<(), PaidRuleBudgetError> {
         self.ctx.contribute(|ctx| {
             ctx.charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
-            let _scratch = ctx
-                .memory_budget()
-                .reserve(COUNTER_BYTES, MemoryClass::Ordinary)
-                .map_err(ControlPageError::from)?;
+            let _scratch = ctx.reserve_ordinary(COUNTER_BYTES)?;
             let mut projected = self.ledger;
             for (upper, recorded) in pairs {
                 ctx.charge_work(2 * COUNTER_WORK, COUNTER_BYTES as u64)?;
@@ -138,11 +348,11 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
 
     // Keep the current limit, prior settlements and peak. Only arithmetic
     // is provisional. The control page and physical work never fork.
-    pub(super) fn with_private_segment(
+    pub(in crate::world) fn with_private_segment(
         &mut self,
         stop: &AtomicBool,
         comparison_bytes: usize,
-        operation: impl FnOnce(&mut PaidRuleBudgetScope<'_, 'io, C>) -> Result<(), PaidRuleBudgetError>,
+        operation: impl FnOnce(&mut PaidRuleBudgetScope<'_, B>) -> Result<(), PaidRuleBudgetError>,
     ) -> Result<(), PaidRuleBudgetError> {
         let current = self.ledger;
         let next = self.ctx.contribute(|ctx| {
@@ -151,10 +361,7 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
             }
             ctx.charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
             ctx.charge_work(comparison_bytes as u64, comparison_bytes as u64)?;
-            let scratch = ctx
-                .memory_budget()
-                .reserve(COUNTER_BYTES + size_of::<Self>(), MemoryClass::Ordinary)
-                .map_err(ControlPageError::from)?;
+            let scratch = ctx.reserve_ordinary(COUNTER_BYTES + size_of::<Self>())?;
             let mut provisional = PaidRuleBudgetScope {
                 ctx,
                 ledger: current,
@@ -177,11 +384,11 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
     /// commit or dispatch external effects. The host must verify actuals.
     /// Preparation can charge work at its real depth, but cannot substitute
     /// a different control page or reset the continuing work counter.
-    pub(super) fn with_protected_tail(
+    pub(in crate::world) fn with_protected_tail(
         &mut self,
         stop: &AtomicBool,
         bounds: LaterBounds,
-        rules: impl FnOnce(&mut PaidRuleBudgetScope<'_, 'io, C>) -> Result<(), PaidRuleBudgetError>,
+        rules: impl FnOnce(&mut PaidRuleBudgetScope<'_, B>) -> Result<(), PaidRuleBudgetError>,
         mut prepare: impl FnMut(
             LaterPhase,
             &mut dyn FnMut(u64, u64, usize) -> Result<(), ControlPageError>,
@@ -190,11 +397,7 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
         self.with_private_segment(stop, 0, |candidate| {
             let bytes = size_of::<LaterBounds>() + size_of::<[(LaterPhase, LogicalUsage); 3]>();
             candidate.ctx.charge_work(COUNTER_WORK, bytes as u64)?;
-            let _scratch = candidate
-                .ctx
-                .memory_budget()
-                .reserve(bytes, MemoryClass::Ordinary)
-                .map_err(ControlPageError::from)?;
+            let _scratch = candidate.ctx.reserve_ordinary(bytes)?;
             let phases = [
                 (LaterPhase::Fifo, bounds.fifo),
                 (LaterPhase::Due, bounds.due),
@@ -236,33 +439,26 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
     ///
     /// No counters are installed until the continuing context's final
     /// cancellation check succeeds. A failed operation poisons that context.
-    pub(super) fn with_reserved(
+    pub(in crate::world) fn with_reserved(
         &mut self,
         upper: LogicalUsage,
-        operation: impl FnOnce(
-            &mut ControlPageContext<'io, C>,
-        ) -> Result<LogicalUsage, PaidRuleBudgetError>,
+        operation: impl FnOnce(&mut B) -> Result<LogicalUsage, PaidRuleBudgetError>,
     ) -> Result<LogicalUsage, PaidRuleBudgetError> {
         self.with_reserved_until(upper, operation, None)
     }
 
     /// Some callers also own a worker cancellation flag. Check it after the
     /// last context callback, while the ledger is still a private copy.
-    pub(super) fn with_reserved_until(
+    pub(in crate::world) fn with_reserved_until(
         &mut self,
         upper: LogicalUsage,
-        operation: impl FnOnce(
-            &mut ControlPageContext<'io, C>,
-        ) -> Result<LogicalUsage, PaidRuleBudgetError>,
+        operation: impl FnOnce(&mut B) -> Result<LogicalUsage, PaidRuleBudgetError>,
         stop: Option<&AtomicBool>,
     ) -> Result<LogicalUsage, PaidRuleBudgetError> {
         let mut next = self.ledger;
         let actual = self.ctx.contribute(|ctx| {
             ctx.charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
-            let _scratch = ctx
-                .memory_budget()
-                .reserve(COUNTER_BYTES, MemoryClass::Ordinary)
-                .map_err(ControlPageError::from)?;
+            let _scratch = ctx.reserve_ordinary(COUNTER_BYTES)?;
             next.reserve(upper)?;
             let actual = operation(ctx)?;
             ctx.charge_work(COUNTER_WORK, 0)?;
@@ -278,7 +474,17 @@ impl<'a, 'io, C: FnMut() -> bool> PaidRuleBudgetScope<'a, 'io, C> {
 }
 
 #[path = "paid_rule_terminal_budget.rs"]
-pub(super) mod terminal;
+pub(in crate::world) mod terminal;
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #9173. Capability-gated runtime rule-plan budget adapter before F5 pre-FIFO wiring.
+#[allow(dead_code)]
+#[path = "paid_rule_runtime_adapter.rs"]
+pub(in crate::world) mod runtime_adapter;
 
 #[cfg(test)]
 mod tests {
@@ -316,10 +522,7 @@ mod tests {
             budget
                 .with_reserved(upper, |ctx| {
                     ctx.charge_work(1, 8)?;
-                    let _actual_allocation = ctx
-                        .memory_budget()
-                        .reserve(128, MemoryClass::Ordinary)
-                        .map_err(ControlPageError::from)?;
+                    let _actual_allocation = ctx.reserve_ordinary(128)?;
                     Ok(actual)
                 })
                 .unwrap(),
