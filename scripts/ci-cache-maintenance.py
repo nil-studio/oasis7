@@ -407,114 +407,119 @@ def compatible_namespace_replacement(entry, replacement):
             and entry['version'] == replacement['version'])
 
 
-def plan_namespace_retirement(entries, cutoff, *, protected_ids=()):
-    replacements = defaultdict(list)
-    owned, protected, deletions = [], [], []
-    for entry in entries:
-        namespace = rust_namespace(entry)
-        if namespace in RETIRED_NAMESPACES:
-            owned.append(entry)
-        elif namespace in RETIRED_NAMESPACES.values() and entry['size_in_bytes'] > 0:
-            # Record every complete replacement identity. The independent
-            # dependency rule may prune within a restore-compatible group;
-            # neither rule chooses an entire environment hash to retire.
-            replacements[namespace].append(entry)
-    missing = set()
-    for entry in owned:
-        replacement = RETIRED_NAMESPACES[rust_namespace(entry)]
-        if entry['id'] in protected_ids or protected_by_activity(entry, cutoff):
-            protected.append(entry['id'])
-        elif not any(compatible_namespace_replacement(entry, successor)
-                     for successor in replacements[replacement]):
-            missing.add(replacement)
-        else:
-            deletions.append(dict(entry, reason='retired Rust cache namespace', replacement_family=replacement))
-    managed_bytes = sum(entry['size_in_bytes'] for entry in owned)
-    return {'managed_bytes': managed_bytes, 'managed_count': len(owned),
-            'protected_ids': sorted(protected), 'missing_replacements': sorted(missing),
-            'replacements': dict(replacements),
-            'projected_bytes': managed_bytes - sum(entry['size_in_bytes'] for entry in deletions),
-            'delete': deletions}
+_SCRIPT_REPO_ROOT = Path(__file__).resolve().parent.parent
+_REAL_SUBPROCESS_RUN = __import__('subprocess').run
+_MAINT_BIN_CACHE = None
 
 
-def plan_redundant_generations(owned, cutoff, reason):
-    """Preserve recovery in each already-allowlisted full prefix/version group."""
-    groups = defaultdict(list)
-    for entry in owned:
-        groups[compatibility(entry)].append(entry)
-    key_counts = Counter(entry['key'] for entry in owned)
-    protected, recoveries, blocked, deletions = set(), [], [], []
-    for (prefix, version), group in sorted(groups.items()):
-        complete = [entry for entry in group if entry['size_in_bytes'] > 0]
-        created = [timestamp(entry['created_at']) for entry in complete]
-        blocked_reason = None
-        if any(key_counts[entry['key']] != 1 for entry in group):
-            blocked_reason = 'ambiguous exact cache key'
-        elif len(created) != len(set(created)):
-            blocked_reason = 'ambiguous generation timestamps'
-        elif not complete:
-            blocked_reason = 'no complete recovery snapshot'
-        if blocked_reason:
-            protected.update(entry['id'] for entry in group)
-            blocked.append({'prefix': prefix, 'version': version, 'reason': blocked_reason})
-            continue
-        # Select within a fully identified restore compatibility/version only.
-        # Creation order never chooses one environment group for elimination.
-        recovery = max(complete, key=lambda entry: timestamp(entry['created_at']))
-        recoveries.append(recovery)
-        for entry in group:
-            if entry['id'] == recovery['id'] or protected_by_activity(entry, cutoff):
-                protected.add(entry['id'])
-            else:
-                deletions.append(dict(entry, reason=reason, recovery_id=recovery['id']))
-    managed_bytes = sum(entry['size_in_bytes'] for entry in owned)
-    return {'managed_bytes': managed_bytes, 'managed_count': len(owned),
-            'keep_per_compatibility': 1, 'protected_ids': sorted(protected),
-            'protected_bytes': sum(entry['size_in_bytes'] for entry in owned if entry['id'] in protected),
-            'recoveries': recoveries, 'recovery_ids': sorted(entry['id'] for entry in recoveries),
-            'blocked_groups': blocked,
-            'projected_bytes': managed_bytes - sum(entry['size_in_bytes'] for entry in deletions),
-            'delete': deletions}
+def _supports_plan_maintenance(cand: Path) -> bool:
+    if not cand.is_file() or not os.access(cand, os.X_OK):
+        return False
+    try:
+        proc = _REAL_SUBPROCESS_RUN(
+            [str(cand), 'workspace-cache', 'plan-maintenance', '--help'],
+            capture_output=True, text=True,
+        )
+        return proc.returncode == 0
+    except OSError:
+        return False
 
 
-def plan_retired_schemas(entries, cutoff):
-    owned = [entry for entry in entries if entry['ref'] == MAIN_REF
-             and any(pattern.fullmatch(entry['key']) for pattern in RETIRED_WORKSPACE_SCHEMAS.values())]
-    return plan_redundant_generations(owned, cutoff, 'older retired workspace schema generation')
+def _resolve_maint_bin() -> Path:
+    global _MAINT_BIN_CACHE
+    env_bin = os.environ.get('OASIS7_CI_BIN', '')
+    if env_bin and _supports_plan_maintenance(Path(env_bin)):
+        return Path(env_bin)
+    if _MAINT_BIN_CACHE is not None and _supports_plan_maintenance(_MAINT_BIN_CACHE):
+        return _MAINT_BIN_CACHE
+    runner_tmp = os.environ.get('RUNNER_TEMP') or __import__('tempfile').gettempdir()
+    temp_target = Path(runner_tmp) / f'oasis7-ci-maint-{os.getuid()}'
+    roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, Path.cwd())))
+    candidates = [
+        Path('/opt/oasis7-ci/1.6.0/bin/oasis7-ci'),
+        Path('/opt/oasis7-ci/1.5.0/bin/oasis7-ci'),
+        temp_target / 'release/oasis7-ci',
+        *(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug')),
+    ]
+    for cand in candidates:
+        if _supports_plan_maintenance(cand):
+            _MAINT_BIN_CACHE = cand
+            return cand
+    build_env = {k: v for k, v in os.environ.items() if k != 'RUSTC_WRAPPER'}
+    for base in roots:
+        for rel in ('third_party/oasis7-ci/Cargo.toml', 'tools/oasis7-ci/Cargo.toml'):
+            manifest = base / rel
+            if manifest.is_file() and (manifest.parent / 'src/cache_maintenance.rs').is_file():
+                proc = _REAL_SUBPROCESS_RUN(
+                    ['cargo', 'build', '--release', '--locked', '--offline',
+                     '--manifest-path', str(manifest), '--target-dir', str(temp_target)],
+                    capture_output=True, text=True, env=build_env,
+                )
+                built = temp_target / 'release/oasis7-ci'
+                if proc.returncode == 0 and _supports_plan_maintenance(built):
+                    _MAINT_BIN_CACHE = built
+                    return built
+    raise MaintenanceError('unable to resolve native oasis7-ci workspace-cache plan-maintenance binary')
 
 
-def plan_dependency_retention(entries, cutoff, *, namespaces=DEPENDENCY_NAMESPACES):
-    # RUST_KEY and the main ref identify the exact action restore boundary:
-    # remove only the final dependency hash, preserving namespace, platform,
-    # architecture, environment hash and cache version in every group.
-    owned = [entry for entry in entries if rust_namespace(entry) in namespaces]
-    return plan_redundant_generations(owned, cutoff, 'older compatible dependency snapshot')
+def _maintenance_policy_payload() -> dict:
+    retired_img = [
+        old for old, new in RETIRED_NAMESPACES.items()
+        if IMAGE_DIGEST_NAMESPACE_SUFFIX.search(old) and IMAGE_DIGEST_NAMESPACE_SUFFIX.search(new)
+    ]
+    return {
+        'main_ref': MAIN_REF,
+        'families': {
+            name: {
+                'max_bytes': int(spec['max_bytes']),
+                'keep_generations': int(spec['keep_generations']),
+            }
+            for name, spec in policy.FAMILIES.items()
+        },
+        'dependency_platforms': {
+            ns: sorted([list(pair) for pair in plats])
+            for ns, plats in DEPENDENCY_PLATFORMS.items()
+            if ns in DEPENDENCY_NAMESPACES
+        },
+        'legacy_dependency_namespaces': sorted(LEGACY_DEPENDENCY_NAMESPACES),
+        'retired_namespaces': dict(RETIRED_NAMESPACES),
+        'retired_image_namespaces': sorted(retired_img),
+        'lineage_workspace_schemas': sorted(LINEAGE_WORKSPACE_SCHEMAS),
+        'dependency_rotation_headroom_bytes': int(policy.DEPENDENCY_ROTATION_HEADROOM_BYTES),
+        'retired_image_pre_eviction_headroom_bytes': int(
+            max(policy.DEPENDENCY_ROTATION_HEADROOM_BYTES, RETIRED_IMAGE_PRE_EVICTION_HEADROOM_BYTES)
+        ),
+        'dormant_dependency_env_grace_seconds': int(DORMANT_DEPENDENCY_ENV_GRACE_SECONDS),
+        'active_run_statuses': sorted(ACTIVE_RUN_STATUSES),
+        'inventory_family_prefixes': [
+            'trunk-archive-', 'wasm-bindgen-', 'node-cache-', 'setup-node-',
+            'cache-trust-sentinel-', 'oasis7-cache-permission-sentinel-',
+        ],
+        'strict_env_match_namespaces': {
+            'ci-shared-native-trusted-v3': 'ci-shared-native-trusted-v4',
+        },
+    }
 
 
-def plan_bootstrap(entries, run_started_at, *, active_runs=None):
-    """Prune enumerated retired formats and compatible dependency redundancy."""
-    validate_inventory(entries)
-    active_runs = validate_active_runs([] if active_runs is None else active_runs)
-    protection_started_at = min([run_started_at, *(run['created_at'] for run in active_runs)], key=timestamp)
-    cutoff = timestamp(protection_started_at)
-    schemas = plan_retired_schemas(entries, cutoff)
-    dependencies = plan_dependency_retention(entries, cutoff, namespaces=LEGACY_DEPENDENCY_NAMESPACES)
-    # Bootstrap has a narrower allowlist than confirmed-save maintenance.
-    # Native Rust namespace retirement remains tied to the post-save path.
-    retired = plan_namespace_retirement([], cutoff)
-    deletions = sorted([*schemas['delete'], *dependencies['delete']],
-                       key=lambda entry: (timestamp(entry['created_at']), entry['id']))
-    totals = {field: schemas[field] + dependencies[field] for field in
-              ('managed_bytes', 'managed_count', 'protected_bytes', 'projected_bytes')}
-    return totals | {
-        'protected_ids': sorted(set(schemas['protected_ids']) | set(dependencies['protected_ids'])),
-        'max_bytes': 0, 'protected_over_budget_bytes': 0,
-        'current_key': None, 'current_keys': [], 'families': {},
-        'unanchored_families': sorted(policy.FAMILIES),
-        'run_created_at': run_started_at, 'protection_started_at': protection_started_at,
-        'active_run_ids': sorted(run['id'] for run in active_runs),
-        'retired_schemas': schemas, 'dependencies': dependencies,
-        'retired_namespaces': retired, 'delete': deletions}
+def _invoke_plan_maintenance(payload: dict) -> dict:
+    validate_inventory(payload.get('entries'))
+    if payload.get('active_runs') is not None:
+        validate_active_runs(payload['active_runs'])
+    if not isinstance(payload.get('run_started_at'), str):
+        raise MaintenanceError('cache/run timestamp is invalid')
+    timestamp(payload['run_started_at'])
+    proc = _REAL_SUBPROCESS_RUN(
+        [str(_resolve_maint_bin()), 'workspace-cache', 'plan-maintenance', '--input', '-'],
+        input=json.dumps(payload),
+        capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        msg = (proc.stderr or proc.stdout or 'workspace-cache plan-maintenance failed').strip()
+        for pfx in ('error: ', 'ci-workspace-cache: '):
+            if msg.startswith(pfx):
+                msg = msg[len(pfx):]
+        raise MaintenanceError(msg)
+    return json.loads(proc.stdout)
 
 
 def current_keys(value):
@@ -531,364 +536,6 @@ def current_keys(value):
             raise MaintenanceError('each workspace family requires one unambiguous current key')
         anchors[name] = key
     return [anchors[name] for name in sorted(anchors)]
-
-
-def plan_family_retention(entries, current_key, cutoff, max_bytes, keep_generations):
-    name = policy.family_for_key(current_key)
-    owned = [entry for entry in entries if managed(entry) and policy.family_for_key(entry['key']) == name]
-    current_matches = [entry for entry in owned if entry['key'] == current_key]
-    if len(current_matches) != 1 or current_matches[0]['size_in_bytes'] == 0:
-        raise MaintenanceError('confirmed current key must identify one complete main cache, including its version')
-    current = current_matches[0]
-    protected = {entry['id'] for entry in owned
-                 if entry['id'] == current['id'] or protected_by_activity(entry, cutoff)}
-    previous = [entry for entry in owned if compatibility(entry) == compatibility(current)
-                and timestamp(entry['created_at']) < timestamp(current['created_at'])
-                and entry['size_in_bytes'] > 0]
-    if previous:
-        protected.add(max(previous, key=lambda entry: (timestamp(entry['created_at']), entry['id']))['id'])
-    retained = [entry for entry in owned if entry['id'] in protected]
-    protected_bytes = sum(entry['size_in_bytes'] for entry in retained)
-    retained_bytes = protected_bytes
-    counts = Counter(compatibility(entry) for entry in retained)
-    deletions = []
-    candidates = sorted((entry for entry in owned if entry['id'] not in protected),
-                        key=lambda entry: (timestamp(entry['last_accessed_at']),
-                                           timestamp(entry['created_at']), entry['id']), reverse=True)
-    for entry in candidates:
-        group = compatibility(entry)
-        if group != compatibility(current):
-            reason = 'superseded workspace compatibility'
-        elif counts[group] >= keep_generations:
-            reason = 'generation limit'
-        elif retained_bytes + entry['size_in_bytes'] > max_bytes:
-            reason = 'workspace family compressed-byte budget'
-        else:
-            retained_bytes += entry['size_in_bytes']
-            counts[group] += 1
-            continue
-        deletions.append(dict(entry, reason=reason, workspace_family=name))
-    return {'managed_bytes': sum(entry['size_in_bytes'] for entry in owned),
-            'managed_count': len(owned), 'max_bytes': max_bytes, 'keep_generations': keep_generations,
-            'current_key': current_key, 'current_id': current['id'],
-            'protected_ids': sorted(protected), 'protected_bytes': protected_bytes,
-            'protected_over_budget_bytes': max(0, protected_bytes - max_bytes),
-            'projected_bytes': retained_bytes, 'delete': deletions}
-
-
-def plan_retention(entries, current_key, run_started_at, *, max_bytes=None,
-                   keep_generations=FORMAL_KEEP_GENERATIONS, active_runs=None):
-    validate_inventory(entries)
-    keys = current_keys(current_key)
-    if type(keep_generations) is not int or keep_generations < 2:
-        raise MaintenanceError('retention must preserve the current cache and a compatible recovery point')
-    if max_bytes is not None and (type(max_bytes) is not int or max_bytes <= 0):
-        raise MaintenanceError('workspace family byte budget is invalid')
-    active_runs = validate_active_runs([] if active_runs is None else active_runs)
-    protection_started_at = min([run_started_at, *(run['created_at'] for run in active_runs)], key=timestamp)
-    cutoff = timestamp(protection_started_at)
-    families = {}
-    for key in keys:
-        name = policy.family_for_key(key)
-        families[name] = plan_family_retention(entries, key, cutoff,
-            policy.FAMILIES[name]['max_bytes'] if max_bytes is None else max_bytes, keep_generations)
-    dependencies = plan_dependency_retention(entries, cutoff)
-    retired = plan_namespace_retirement(entries, cutoff, protected_ids=dependencies['protected_ids'])
-    deletions = [entry for plan in families.values() for entry in plan['delete']]
-    deletions.extend(dependencies['delete'])
-    deletions.extend(retired['delete'])
-    # Oldest first; stop on the first unexpected deletion error.
-    deletions.sort(key=lambda entry: (timestamp(entry['created_at']), entry['id']))
-    totals = {field: sum(plan[field] for plan in families.values()) for field in
-              ('managed_bytes', 'managed_count', 'max_bytes', 'protected_bytes',
-               'protected_over_budget_bytes', 'projected_bytes')}
-    return {**totals, 'keep_generations': keep_generations,
-            'current_key': keys[0] if len(keys) == 1 else None, 'current_keys': keys,
-            'families': families, 'unanchored_families': sorted(set(policy.FAMILIES) - set(families)),
-            'run_created_at': run_started_at, 'protection_started_at': protection_started_at,
-            'active_run_ids': sorted(run['id'] for run in active_runs),
-            'protected_ids': sorted(entry_id for plan in families.values() for entry_id in plan['protected_ids']),
-            'dependencies': dependencies, 'retired_namespaces': retired, 'delete': deletions}
-
-
-def plan_workspace_recovery(entries, keys, cutoff):
-    """Recover within exact compatibility groups unless a confirmed key supersedes one."""
-    owned = [entry for entry in entries if managed(entry)]
-    current = {}
-    for key in keys:
-        matches = [entry for entry in owned if entry['key'] == key]
-        if len(matches) != 1 or matches[0]['size_in_bytes'] == 0:
-            raise MaintenanceError('confirmed current key must identify one complete main cache, including its version')
-        current[policy.family_for_key(key)] = matches[0]
-    groups = defaultdict(list)
-    for entry in owned:
-        groups[compatibility(entry)].append(entry)
-    key_counts = Counter(entry['key'] for entry in owned)
-    protected, recoveries, blocked, deletions, extra = set(), dict(), [], [], []
-    for (prefix, version), group in sorted(groups.items()):
-        complete = [entry for entry in group if entry['size_in_bytes'] > 0]
-        created = [timestamp(entry['created_at']) for entry in complete]
-        reason = None
-        if any(key_counts[entry['key']] != 1 for entry in group):
-            reason = 'ambiguous exact cache key'
-        elif len(created) != len(set(created)):
-            reason = 'ambiguous generation timestamps'
-        elif not complete:
-            reason = 'no complete recovery snapshot'
-        if reason:
-            protected.update(entry['id'] for entry in group)
-            blocked.append({'prefix': prefix, 'version': version, 'reason': reason})
-            continue
-        name = policy.family_for_key(group[0]['key'])
-        explicit = current.get(name)
-        superseded = explicit is not None and compatibility(explicit) != (prefix, version)
-        recovery = explicit if superseded else max(complete, key=lambda entry: timestamp(entry['created_at']))
-        recoveries[recovery['id']] = recovery
-        anchors = {recovery['id']}
-        if explicit is not None:
-            # A successfully rebuilt exact hit can be older than another entry;
-            # keep both it and the newest compatible recovery, never pick a SHA by time.
-            anchors.add(explicit['id'])
-            recoveries[explicit['id']] = explicit
-        protected.update(entry['id'] for entry in group
-                         if entry['id'] in anchors or protected_by_activity(entry, cutoff))
-        retained = sum(entry['size_in_bytes'] > 0 and entry['id'] in protected for entry in group)
-        keep = policy.FAMILIES[name]['keep_generations'] if policy.is_current_key(group[0]['key']) else 1
-        for entry in sorted(group, key=lambda item: (timestamp(item['created_at']), item['id']), reverse=True):
-            if entry['id'] in protected:
-                continue
-            candidate = dict(entry, workspace_family=name, recovery_id=recovery['id'])
-            if superseded:
-                deletions.append(candidate | {'reason': 'superseded workspace compatibility'})
-            elif retained >= keep:
-                deletions.append(candidate | {'reason': 'workspace recovery generation limit'})
-            else:
-                retained += 1
-                extra.append(candidate | {'reason': 'dependency rotation headroom'})
-    return {'managed_bytes': sum(entry['size_in_bytes'] for entry in owned),
-            'managed_count': len(owned), 'protected_ids': sorted(protected),
-            'protected_bytes': sum(entry['size_in_bytes'] for entry in owned if entry['id'] in protected),
-            'recoveries': list(recoveries.values()), 'recovery_ids': sorted(recoveries),
-            'blocked_groups': blocked, 'delete': deletions, 'pressure_candidates': extra}
-
-
-def workspace_lineage_successors(entries, workspaces, keys, head_sha, is_ancestor):
-    """Prove optional storage succession; never extend payload compatibility."""
-    if not head_sha or is_ancestor is None:
-        return {}
-    if not isinstance(head_sha, str) or not re.fullmatch(r'[0-9a-f]{40}', head_sha):
-        raise MaintenanceError('workspace lineage requires the verified immutable main source')
-    explicit_families = {policy.family_for_key(key) for key in keys}
-    groups = defaultdict(list)
-    for entry in entries:
-        if managed(entry):
-            groups[compatibility(entry)].append(entry)
-    eligible = {}
-    for recovery in workspaces['recoveries']:
-        schema = workspace_schema(recovery['key'])
-        source = recovery['key'].rsplit('-', 1)[1]
-        if (schema in LINEAGE_WORKSPACE_SCHEMAS
-                and policy.family_for_key(recovery['key']) not in explicit_families
-                and (source == head_sha or is_ancestor(source, head_sha) is True)):
-            eligible[recovery['id']] = recovery
-    edges = defaultdict(set)
-    for old in eligible.values():
-        old_group = compatibility(old)
-        old_sources = {entry['key'].rsplit('-', 1)[1] for entry in groups[old_group]
-                       if entry['size_in_bytes'] > 0}
-        for new in eligible.values():
-            if (old_group == compatibility(new) or old['version'] != new['version']
-                    or workspace_schema(old['key']) != workspace_schema(new['key'])):
-                continue
-            source = new['key'].rsplit('-', 1)[1]
-            # A late old build may be the newest-created entry in its group.
-            # Verify every complete old source, not just that group's anchor.
-            if all(prior != source and is_ancestor(prior, source) is True for prior in old_sources):
-                edges[old['id']].add(new['id'])
-    terminal = set(eligible) - {identifier for identifier, successors in edges.items() if successors}
-    result = {}
-    for identifier, successors in edges.items():
-        choices = successors & terminal
-        if choices:
-            result[identifier] = eligible[min(choices)]
-    return result
-
-
-def dormant_dependency_env_successors(dependencies):
-    """Map dormant superseded dependency environment recoveries to the newest complete snapshot in the same (namespace, platform, arch, version)."""
-    groups = defaultdict(list)
-    for entry in dependencies['recoveries']:
-        if entry['ref'] != MAIN_REF or entry['size_in_bytes'] <= 0:
-            continue
-        match = RUST_KEY.fullmatch(entry['key'])
-        if match is None or match['family'] not in DEPENDENCY_NAMESPACES:
-            continue
-        groups[(match['family'], match['platform'], match['arch'], entry['version'])].append(entry)
-    result = {}
-    for group in groups.values():
-        if len(group) < 2:
-            continue
-        created = [timestamp(entry['created_at']) for entry in group]
-        if len(created) != len(set(created)):
-            continue
-        successor = max(group, key=lambda entry: timestamp(entry['created_at']))
-        successor_created = timestamp(successor['created_at'])
-        for entry in group:
-            if entry['id'] == successor['id']:
-                continue
-            if (successor_created - timestamp(entry['last_accessed_at'])).total_seconds() >= DORMANT_DEPENDENCY_ENV_GRACE_SECONDS:
-                result[entry['id']] = successor
-    return result
-
-
-def plan_recovery(entries, run_started_at, *, repository_limit_bytes, current_key=None, active_runs=None,
-                  verified_head_sha=None, is_ancestor=None):
-    validate_inventory(entries)
-    if type(repository_limit_bytes) is not int or repository_limit_bytes <= 0:
-        raise MaintenanceError('recovery requires a verified positive repository budget')
-    keys = current_keys(current_key) if current_key else []
-    active_runs = validate_active_runs([] if active_runs is None else active_runs)
-    protection_started_at = min([run_started_at, *(run['created_at'] for run in active_runs)], key=timestamp)
-    cutoff = timestamp(protection_started_at)
-    workspaces = plan_workspace_recovery(entries, keys, cutoff)
-    dependencies = plan_dependency_retention(entries, cutoff)
-    retired = plan_namespace_retirement(entries, cutoff, protected_ids=dependencies['protected_ids'])
-    deletions = [*workspaces['delete'], *dependencies['delete'], *retired['delete']]
-    observed = sum(entry['size_in_bytes'] for entry in entries)
-    projected = observed - sum(entry['size_in_bytes'] for entry in deletions)
-    headroom = policy.DEPENDENCY_ROTATION_HEADROOM_BYTES
-    resident_target = max(0, repository_limit_bytes - headroom)
-    normal_deletions = {entry['id'] for entry in deletions}
-    family_bytes = Counter()
-    for entry in entries:
-        if managed(entry) and entry['id'] not in normal_deletions:
-            family_bytes[policy.family_for_key(entry['key'])] += entry['size_in_bytes']
-    for entry in sorted(workspaces['pressure_candidates'], key=lambda item: (timestamp(item['created_at']), item['id'])):
-        name = entry['workspace_family']
-        family_pressure = family_bytes[name] > policy.FAMILIES[name]['max_bytes']
-        if projected <= resident_target and not family_pressure:
-            continue
-        reason = 'workspace family compressed-byte budget' if family_pressure else 'dependency rotation headroom'
-        deletions.append(entry | {'reason': reason})
-        projected -= entry['size_in_bytes']
-        family_bytes[name] -= entry['size_in_bytes']
-    workspaces['source_lineage'] = []
-    if projected > resident_target or any(family_bytes[name] > spec['max_bytes']
-                                         for name, spec in policy.FAMILIES.items()):
-        successors = workspace_lineage_successors(entries, workspaces, keys, verified_head_sha, is_ancestor)
-        anchors = {entry['id']: entry for entry in workspaces['recoveries']}
-        for identifier in sorted(successors, key=lambda value: (timestamp(anchors[value]['created_at']), value)):
-            old, successor = anchors[identifier], successors[identifier]
-            name = policy.family_for_key(old['key'])
-            if (protected_by_activity(old, cutoff)
-                    or (projected <= resident_target and family_bytes[name] <= policy.FAMILIES[name]['max_bytes'])):
-                continue
-            candidate = dict(old, workspace_family=name, recovery_id=successor['id'],
-                             reason='verified ancestor workspace compatibility')
-            deletions.append(candidate)
-            # Generation pruning within this group must use the permanent
-            # successor too, because its former local anchor is now retired.
-            deletions = [entry | {'recovery_id': successor['id']}
-                         if managed(entry) and compatibility(entry) == compatibility(old) else entry
-                         for entry in deletions]
-            projected -= old['size_in_bytes']
-            family_bytes[name] -= old['size_in_bytes']
-            workspaces['source_lineage'].append(dict(retired_id=identifier, recovery_id=successor['id'],
-                source=old['key'].rsplit('-', 1)[1], successor_source=successor['key'].rsplit('-', 1)[1],
-                verified_head_sha=verified_head_sha))
-    dependencies['environment_lineage'] = []
-    if projected > resident_target:
-        dep_successors = dormant_dependency_env_successors(dependencies)
-        dep_anchors = {entry['id']: entry for entry in dependencies['recoveries']}
-        for identifier in sorted(dep_successors, key=lambda value: (timestamp(dep_anchors[value]['created_at']), value)):
-            old, successor = dep_anchors[identifier], dep_successors[identifier]
-            if protected_by_activity(old, cutoff) or projected <= resident_target:
-                continue
-            deletions.append(dict(old, recovery_id=successor['id'],
-                                  reason='dormant superseded dependency environment'))
-            deletions = [entry | {'recovery_id': successor['id']}
-                         if rust_namespace(entry) in DEPENDENCY_NAMESPACES and compatibility(entry) == compatibility(old)
-                         else entry for entry in deletions]
-            projected -= old['size_in_bytes']
-            dependencies['environment_lineage'].append(dict(
-                retired_id=identifier, recovery_id=successor['id'],
-                namespace=rust_namespace(old)))
-    retired['pre_evicted_ids'] = []
-    image_rotation_target = max(0, repository_limit_bytes - RETIRED_IMAGE_PRE_EVICTION_HEADROOM_BYTES)
-    already_deleting = {entry['id'] for entry in deletions}
-    if projected > image_rotation_target:
-        retired_image_candidates = [
-            entry for entry in entries
-            if rust_namespace(entry) in RETIRED_IMAGE_NAMESPACES
-            and entry['id'] not in already_deleting
-            and entry['id'] not in dependencies['protected_ids']
-            and entry['size_in_bytes'] > 0
-            and not protected_by_activity(entry, cutoff)
-        ]
-        retired_image_candidates.sort(
-            key=lambda item: (timestamp(item['last_accessed_at']), timestamp(item['created_at']), item['id'])
-        )
-        for old in retired_image_candidates:
-            if projected <= image_rotation_target:
-                break
-            replacement = RETIRED_NAMESPACES[rust_namespace(old)]
-            deletions.append(dict(
-                old,
-                reason='high-watermark retired image pre-eviction',
-                superseded_by_family=replacement,
-            ))
-            projected -= old['size_in_bytes']
-            retired['pre_evicted_ids'].append(old['id'])
-    deletions.sort(key=lambda entry: (timestamp(entry['created_at']), entry['id']))
-    deleted_ids = {entry['id'] for entry in deletions}
-    workspaces['protected_ids'] = sorted(set(workspaces['protected_ids']) - deleted_ids)
-    workspaces['protected_bytes'] = sum(entry['size_in_bytes'] for entry in entries
-                                       if entry['id'] in workspaces['protected_ids'])
-    workspaces['recoveries'] = [entry for entry in workspaces['recoveries'] if entry['id'] not in deleted_ids]
-    workspaces['recovery_ids'] = sorted(entry['id'] for entry in workspaces['recoveries'])
-    workspaces['delete'] = [entry for entry in deletions if managed(entry)]
-    workspaces['projected_bytes'] = sum(entry['size_in_bytes'] for entry in entries
-                                       if managed(entry) and entry['id'] not in deleted_ids)
-    dependencies['protected_ids'] = sorted(set(dependencies['protected_ids']) - deleted_ids)
-    dependencies['protected_bytes'] = sum(entry['size_in_bytes'] for entry in entries
-                                          if entry['id'] in dependencies['protected_ids'])
-    dependencies['recoveries'] = [entry for entry in dependencies['recoveries'] if entry['id'] not in deleted_ids]
-    dependencies['recovery_ids'] = sorted(entry['id'] for entry in dependencies['recoveries'])
-    dependencies['delete'] = [entry for entry in deletions if rust_namespace(entry) in DEPENDENCY_NAMESPACES]
-    dependencies['projected_bytes'] = sum(entry['size_in_bytes'] for entry in entries
-                                          if rust_namespace(entry) in DEPENDENCY_NAMESPACES
-                                          and entry['id'] not in deleted_ids)
-    retired['delete'] = [entry for entry in deletions if rust_namespace(entry) in RETIRED_NAMESPACES]
-    retired['projected_bytes'] = sum(entry['size_in_bytes'] for entry in entries
-                                     if rust_namespace(entry) in RETIRED_NAMESPACES
-                                     and entry['id'] not in deleted_ids)
-    families = {}
-    for name, specification in policy.FAMILIES.items():
-        owned = [entry for entry in entries if managed(entry) and policy.family_for_key(entry['key']) == name]
-        protected_bytes = sum(entry['size_in_bytes'] for entry in owned if entry['id'] in workspaces['protected_ids'])
-        families[name] = dict(managed_bytes=sum(entry['size_in_bytes'] for entry in owned),
-            managed_count=len(owned), max_bytes=specification['max_bytes'],
-            protected_bytes=protected_bytes,
-            protected_over_budget_bytes=max(0, protected_bytes - specification['max_bytes']),
-            projected_bytes=sum(entry['size_in_bytes'] for entry in owned if entry['id'] not in deleted_ids))
-    return dict(managed_bytes=workspaces['managed_bytes'], managed_count=workspaces['managed_count'],
-        max_bytes=sum(plan['max_bytes'] for plan in families.values()),
-        protected_ids=workspaces['protected_ids'], protected_bytes=workspaces['protected_bytes'],
-        protected_over_budget_bytes=sum(plan['protected_over_budget_bytes'] for plan in families.values()),
-        projected_bytes=workspaces['projected_bytes'], current_keys=keys,
-        current_key=keys[0] if len(keys) == 1 else None, families=families,
-        unanchored_families=sorted(set(policy.FAMILIES) - {policy.family_for_key(key) for key in keys}),
-        run_created_at=run_started_at, protection_started_at=protection_started_at,
-        active_run_ids=sorted(run['id'] for run in active_runs),
-        workspace_recovery=workspaces, dependencies=dependencies, retired_namespaces=retired, delete=deletions,
-        rotation=dict(effective_repository_budget_bytes=repository_limit_bytes,
-            dependency_headroom_target_bytes=headroom, resident_target_bytes=resident_target,
-            retired_image_pre_eviction_headroom_bytes=RETIRED_IMAGE_PRE_EVICTION_HEADROOM_BYTES,
-            retired_image_target_bytes=image_rotation_target,
-            observed_repository_bytes=observed, projected_repository_bytes=projected,
-            projected_available_repository_bytes=max(0, repository_limit_bytes - projected),
-            projected_headroom_deficit_bytes=max(0, projected + headroom - repository_limit_bytes)))
-
 
 
 def family(key):
@@ -910,14 +557,131 @@ def family(key):
 
 
 def inventory_summary(entries):
-    groups = defaultdict(lambda: {'count': 0, 'bytes': 0})
+    validate_inventory(entries)
+    out = _invoke_plan_maintenance({
+        'mode': 'bootstrap',
+        'policy': _maintenance_policy_payload(),
+        'entries': entries,
+        'run_started_at': '2026-01-01T00:00:00Z',
+        'active_runs': [],
+    })
+    return out['before']
+
+
+def _hydrate_plan(plan: dict, entries: list, *, is_recovery: bool = False) -> dict:
+    by_id = {entry['id']: entry for entry in entries if isinstance(entry, dict) and 'id' in entry}
+    for section in ('retired_schemas', 'dependencies', 'workspace_recovery'):
+        sec = plan.get(section)
+        if isinstance(sec, dict) and 'recoveries' not in sec:
+            sec['recoveries'] = [by_id[i] for i in sec.get('recovery_ids', ()) if i in by_id]
+    if is_recovery and isinstance(plan.get('retired_namespaces'), dict):
+        plan['retired_namespaces'].setdefault('pre_evicted_ids', [])
+    return plan
+
+
+def plan_bootstrap(entries, run_started_at, *, active_runs=None):
+    res = _invoke_plan_maintenance({
+        'mode': 'bootstrap',
+        'policy': _maintenance_policy_payload(),
+        'entries': entries,
+        'run_started_at': run_started_at,
+        'active_runs': [] if active_runs is None else active_runs,
+    })['plan']
+    return _hydrate_plan(res, entries)
+
+
+def plan_retention(entries, current_key, run_started_at, *, max_bytes=None,
+                   keep_generations=FORMAL_KEEP_GENERATIONS, active_runs=None):
+    validate_inventory(entries)
+    keys = current_keys(current_key)
+    if type(keep_generations) is not int or keep_generations < 2:
+        raise MaintenanceError('retention must preserve the current cache and a compatible recovery point')
+    if max_bytes is not None and (type(max_bytes) is not int or max_bytes <= 0):
+        raise MaintenanceError('workspace family byte budget is invalid')
+    payload = {
+        'mode': 'retention',
+        'policy': _maintenance_policy_payload(),
+        'entries': entries,
+        'current_keys': keys,
+        'run_started_at': run_started_at,
+        'keep_generations': keep_generations,
+        'active_runs': [] if active_runs is None else active_runs,
+    }
+    if max_bytes is not None:
+        payload['max_bytes'] = max_bytes
+    return _hydrate_plan(_invoke_plan_maintenance(payload)['plan'], entries)
+
+
+def _collect_lineage_ancestry_pairs(entries, recoveries, keys, head_sha, is_ancestor):
+    if not head_sha or is_ancestor is None:
+        return None
+    if not isinstance(head_sha, str) or not re.fullmatch(r'[0-9a-f]{40}', head_sha):
+        raise MaintenanceError('workspace lineage requires the verified immutable main source')
+    explicit_families = {policy.family_for_key(key) for key in keys}
+    groups = defaultdict(list)
     for entry in entries:
-        group = groups[(family(entry['key']), entry['ref'])]
-        group['count'] += 1
-        group['bytes'] += entry['size_in_bytes']
-    return {'total_count': len(entries), 'total_bytes': sum(entry['size_in_bytes'] for entry in entries),
-            'groups': [{'family': name, 'ref': ref, **values}
-                       for (name, ref), values in sorted(groups.items(), key=lambda item: (-item[1]['bytes'], item[0]))]}
+        if managed(entry):
+            groups[compatibility(entry)].append(entry)
+    eligible = {}
+    pairs = []
+    for recovery in recoveries:
+        schema = workspace_schema(recovery['key'])
+        source = recovery['key'].rsplit('-', 1)[1]
+        if (schema in LINEAGE_WORKSPACE_SCHEMAS
+                and policy.family_for_key(recovery['key']) not in explicit_families
+                and (source == head_sha or is_ancestor(source, head_sha) is True)):
+            eligible[recovery['id']] = recovery
+            if source != head_sha:
+                pairs.append([source, head_sha])
+    for old in eligible.values():
+        old_group = compatibility(old)
+        old_sources = {entry['key'].rsplit('-', 1)[1] for entry in groups[old_group]
+                       if entry['size_in_bytes'] > 0}
+        for new in eligible.values():
+            if (old_group == compatibility(new) or old['version'] != new['version']
+                    or workspace_schema(old['key']) != workspace_schema(new['key'])):
+                continue
+            source = new['key'].rsplit('-', 1)[1]
+            if all(prior != source and is_ancestor(prior, source) is True for prior in old_sources):
+                for prior in sorted(old_sources):
+                    pairs.append([prior, source])
+    return pairs
+
+
+def plan_recovery(entries, run_started_at, *, repository_limit_bytes, current_key=None, active_runs=None,
+                  verified_head_sha=None, is_ancestor=None):
+    validate_inventory(entries)
+    if type(repository_limit_bytes) is not int or repository_limit_bytes <= 0:
+        raise MaintenanceError('recovery requires a verified positive repository budget')
+    keys = current_keys(current_key) if current_key else []
+    runs = validate_active_runs([] if active_runs is None else active_runs)
+    base_payload = {
+        'mode': 'recovery',
+        'policy': _maintenance_policy_payload(),
+        'entries': entries,
+        'run_started_at': run_started_at,
+        'repository_limit_bytes': repository_limit_bytes,
+        'current_keys': keys,
+        'active_runs': runs,
+    }
+    first_plan = _hydrate_plan(_invoke_plan_maintenance(base_payload)['plan'], entries, is_recovery=True)
+    rot = first_plan['rotation']
+    under_pressure = (
+        rot['projected_repository_bytes'] > rot['resident_target_bytes']
+        or any(fam['projected_bytes'] > fam['max_bytes'] for fam in first_plan['families'].values())
+    )
+    if not under_pressure or not verified_head_sha or is_ancestor is None:
+        if under_pressure and verified_head_sha is not None and verified_head_sha != '' and (
+            not isinstance(verified_head_sha, str) or not re.fullmatch(r'[0-9a-f]{40}', verified_head_sha)
+        ) and is_ancestor is not None:
+            raise MaintenanceError('workspace lineage requires the verified immutable main source')
+        return first_plan
+    pairs = _collect_lineage_ancestry_pairs(
+        entries, first_plan['workspace_recovery']['recoveries'], keys, verified_head_sha, is_ancestor
+    )
+    base_payload['verified_head_sha'] = verified_head_sha
+    base_payload['ancestry_pairs'] = pairs or []
+    return _hydrate_plan(_invoke_plan_maintenance(base_payload)['plan'], entries, is_recovery=True)
 
 
 class NoRedirect(HTTPRedirectHandler):
