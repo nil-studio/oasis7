@@ -34,6 +34,7 @@ members = [
     "crates/oasis7_viewer_runtime",
     "crates/oasis7_viewer_codec",
     "crates/oasis7_consensus",
+    "crates/oasis7_consensus_membership",
     "crates/oasis7_local_signer",
     "crates/oasis7_signer_protocol",
     "crates/oasis7_client_storage",
