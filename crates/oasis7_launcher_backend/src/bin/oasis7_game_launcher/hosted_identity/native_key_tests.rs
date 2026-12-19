@@ -395,8 +395,10 @@ fn expired_native_challenge_remains_queryable_during_recovery_window() {
 mod managed_operation_tests;
 
 #[track_caller]
-fn assert_rejected<T: std::fmt::Debug>(result: Result<T, StoreError>, expected_code: &str) {
-    let err = result.expect_err("expected StoreError::Rejected");
+fn assert_rejected<T>(result: Result<T, StoreError>, expected_code: &str) {
+    let Some(err) = result.err() else {
+        panic!("expected StoreError::Rejected({expected_code:?})");
+    };
     match err {
         StoreError::Rejected(code) => assert_eq!(code, expected_code),
         other => panic!("expected StoreError::Rejected({expected_code:?}), got {other:?}"),

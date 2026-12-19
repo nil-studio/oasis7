@@ -231,7 +231,9 @@ pub(super) fn read_http(socket: &mut std::net::TcpStream) -> (String, Value) {
 
 #[track_caller]
 pub(super) fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
-    let err = result.expect_err("expected error");
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
     let rendered = format!("{err:?}");
     assert!(
         rendered.contains(expected),
