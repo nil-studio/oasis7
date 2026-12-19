@@ -1770,5 +1770,67 @@ class OrdinaryRequiredTierLockArtifactTests(unittest.TestCase):
             artifacts.validate_ordinary_required_tier_features(leaked_requested, plan)
 
 
+    def test_resolve_oasis7_ci_bin_rejects_legacy_binaries_without_execute_lane(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy_bin = root / 'oasis7-ci-legacy'
+            legacy_bin.write_text(
+                "#!/usr/bin/env bash\n"
+                "echo \"error: unknown subcommand 'execute-lane'\" >&2\n"
+                "echo \"  oasis7-ci verify-gate (--plan <json>|--plan-file <path>)\" >&2\n"
+                "exit 2\n",
+                encoding='utf-8',
+            )
+            legacy_bin.chmod(0o755)
+            self.assertFalse(artifacts._is_usable_oasis7_ci_bin(legacy_bin))
+
+            capable_bin = root / 'oasis7-ci-capable'
+            capable_bin.write_text(
+                "#!/usr/bin/env bash\n"
+                "echo \"ci-execute-lane: execute-lane requires a subcommand: formal-plan | shards | required-args\" >&2\n"
+                "exit 2\n",
+                encoding='utf-8',
+            )
+            capable_bin.chmod(0o755)
+            self.assertTrue(artifacts._is_usable_oasis7_ci_bin(capable_bin))
+
+            fallback_bin = root / 'oasis7-ci-1.4.0'
+            fallback_bin.write_text('#!/usr/bin/env bash\nexit 0\n', encoding='utf-8')
+            fallback_bin.chmod(0o755)
+
+            probed = []
+            orig_usable = artifacts._is_usable_oasis7_ci_bin
+            orig_fallback = artifacts._resolve_test_bundle_bin
+            orig_env = os.environ.get('OASIS7_CI_BIN')
+            saved_cache = dict(artifacts._OASIS7_CI_BIN_CACHE)
+            try:
+                os.environ['OASIS7_CI_BIN'] = str(legacy_bin)
+                artifacts._OASIS7_CI_BIN_CACHE.clear()
+
+                def record_usable(cand: Path) -> bool:
+                    probed.append(str(cand))
+                    if cand == legacy_bin:
+                        return orig_usable(cand)
+                    return False
+
+                artifacts._is_usable_oasis7_ci_bin = record_usable
+                artifacts._resolve_test_bundle_bin = lambda: fallback_bin
+                resolved = artifacts._resolve_oasis7_ci_bin()
+                self.assertEqual(resolved, fallback_bin)
+                self.assertNotIn('/opt/oasis7-ci/1.2.0/bin/oasis7-ci', probed)
+                self.assertNotIn('/opt/oasis7-ci/1.1.0/bin/oasis7-ci', probed)
+                self.assertIn('/opt/oasis7-ci/1.4.0/bin/oasis7-ci', probed)
+                self.assertIn('/opt/oasis7-ci/1.3.0/bin/oasis7-ci', probed)
+            finally:
+                artifacts._is_usable_oasis7_ci_bin = orig_usable
+                artifacts._resolve_test_bundle_bin = orig_fallback
+                artifacts._OASIS7_CI_BIN_CACHE.clear()
+                artifacts._OASIS7_CI_BIN_CACHE.update(saved_cache)
+                if orig_env is None:
+                    os.environ.pop('OASIS7_CI_BIN', None)
+                else:
+                    os.environ['OASIS7_CI_BIN'] = orig_env
+
+
 if __name__ == '__main__':
     unittest.main()
