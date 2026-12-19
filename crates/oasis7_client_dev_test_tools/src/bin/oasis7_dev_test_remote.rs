@@ -1,9 +1,11 @@
 //! Loopback-only MCP endpoint for a fixed trusted TLS reverse proxy.
 #[cfg(unix)]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    use oasis7_client_dev_test_tools::{
+        dev_test_accounts_remote::handle_http, dev_test_remote_deadline::serve_loopback_mcp,
+    };
     use oasis7_game_client::{
-        dev_test_accounts_remote::handle_http, dev_test_private_config::load_config,
-        dev_test_remote_deadline::serve_loopback_mcp, dev_test_service::call_service_until,
+        dev_test_private_config::load_config, dev_test_service::call_service_until,
     };
     serve_loopback_mcp(
         "oasis7_dev_test_remote",

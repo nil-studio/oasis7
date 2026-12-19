@@ -438,7 +438,7 @@ initialize/ping/discovery/initialized仅认证，不读账号、不单设业务�
 
 ```sh
 env -u RUSTC_WRAPPER cargo test -p oasis7_game_client --lib dev_test_remote_business --locked
-env -u RUSTC_WRAPPER cargo build -p oasis7_game_client --bin oasis7_dev_test_remote_tools --locked
+env -u RUSTC_WRAPPER cargo build -p oasis7_client_dev_test_tools --bin oasis7_dev_test_remote_tools --locked
 python3 crates/oasis7_game_client/tests/fixtures/dev_test_remote_business_tls.py target/debug/oasis7_dev_test_remote_tools
 ```
 

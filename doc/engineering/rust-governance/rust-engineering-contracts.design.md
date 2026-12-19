@@ -136,7 +136,7 @@ flowchart TB
     subgraph L4["L4 · Surface Apps, Viewers, Launchers & Tooling"]
         L4_VIEW["oasis7_viewer_runtime / oasis7_viewer_codec"]
         L4_LNCH["oasis7_launcher_backend"]
-        L4_CLI["oasis7_client_cli / oasis7_ops_tools / oasis7_protocol_tools / oasis7_provider_tools"]
+        L4_CLI["oasis7_client_cli / oasis7_client_dev_test_tools / oasis7_ops_tools / oasis7_protocol_tools / oasis7_provider_tools"]
         L4_TOOL["tools/scenario_test_runner / wasm_build_suite / wasm_module_observe"]
     end
 
@@ -219,7 +219,7 @@ flowchart TB
 | **L1** | **Substrate, Storage, Crypto, WASM & Client Core（底座、存储、加密、沙箱与客户端验证核层）** | `oasis7_cas`、`oasis7_context`、`oasis7_local_signer`、`oasis7_client_storage`、`oasis7_custody_core`、`oasis7_wasm_store`、`oasis7_wasm_executor`、`oasis7_wasm_router`、`oasis7_wasm_materializer`、`oasis7_consensus`、`oasis7_protected_bft`、`oasis7_game_client`、`oasis7_browser_game_client` | 仅可依赖 `L0` 及同层合法底座组件；提供内容寻址、签名/密钥封装、WASM 沙箱与工件拉取、共识内核及独立客户端读模型/验证核心，不反向依赖 `L2` 世界状态或执行引擎。 |
 | **L2** | **Authoritative State, Execution, Simulation & P2P Node（权威状态、执行、仿真与节点层）** | `oasis7_world_state`、`oasis7_world_incremental`、`oasis7_world_projection`、`oasis7_runtime`、`oasis7_simulator`、`oasis7_distfs`、`oasis7_net`、`oasis7_node` | 仅可依赖 `L0`–`L1` 及同层允许边（例如 `world_projection -> world_state`、`world_incremental -> world_state`、`runtime -> world_incremental -> world_state`、`node -> net -> distfs -> world_incremental`）；同层禁止边沿用 `§4.3` 方向矩阵与 [Runtime 实现边界](../../world-runtime/design.md#实现边界与共享值所有权)。 |
 | **L3** | **Service Facades, Runtime Host, Bridges, Workers & Agent Harness（服务门面、运行时宿主、桥接、工作节点与驱动层）** | `oasis7_world_service`、`oasis7_chain_runtime`、`oasis7_runtime_host`（承接原 `runtime_host`、`harness_authority`、`runner`、`feedback` 等宿主实现）、`oasis7_agent_harness`、`oasis7_model_provider`、`oasis7_provider_local_bridge`、`oasis7_dev_test_worker`（历史兼容伞包 `oasis7` 已于 `#7440` / `#6152` 从 `workspace.members` 退役） | 组装受权服务用例、链运行宿主、运行时宿主、模型提供方桥接与 Agent harness；严禁绕过 `L2` 准入门禁直接修改权威状态或伪造恢复凭据。 |
-| **L4** | **Surface Apps, Viewers, Launchers & CLI/Tooling（终端宿主、视图、启动器与工具层）** | `oasis7_viewer_codec`、`oasis7_viewer_runtime`、`oasis7_launcher_backend`、`oasis7_client_cli`、`oasis7_ops_tools`、`oasis7_protocol_tools`、`oasis7_provider_tools`、`tools/scenario_test_runner`、`tools/wasm_build_suite`、`tools/wasm_module_observe` | 进程入口与运维/测试工具；可执行包之间不跨包借用源码，轻量入口（`oasis7_launcher_backend`、`oasis7_protocol_tools`、`oasis7_client_cli` 生产默认）继续遵循 `§4.3` 边界，并已在 `scripts/cargo-dev-architecture.json` 锁定对 `oasis7` 伞包的禁止边。 |
+| **L4** | **Surface Apps, Viewers, Launchers & CLI/Tooling（终端宿主、视图、启动器与工具层）** | `oasis7_viewer_codec`、`oasis7_viewer_runtime`、`oasis7_launcher_backend`、`oasis7_client_cli`、`oasis7_client_dev_test_tools`、`oasis7_ops_tools`、`oasis7_protocol_tools`、`oasis7_provider_tools`、`tools/scenario_test_runner`、`tools/wasm_build_suite`、`tools/wasm_module_observe` | 进程入口与运维/测试工具；可执行包之间不跨包借用源码，轻量入口（`oasis7_launcher_backend`、`oasis7_protocol_tools`、`oasis7_client_cli` 生产默认）继续遵循 `§4.3` 边界，并已在 `scripts/cargo-dev-architecture.json` 锁定对 `oasis7` 伞包的禁止边。 |
 
 ##### Unix 私有文件叶子
 

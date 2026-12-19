@@ -89,6 +89,12 @@ impl Client {
         crate::self_entry::open_self_owned_client(state_dir)
     }
     #[cfg(unix)]
+    pub fn executor_resource_fence(&self) -> Option<&GameTaskFenceV1> {
+        self.gateway
+            .as_deref()
+            .map(crate::executor_gateway::ExecutorGatewayContext::resource_fence)
+    }
+    #[cfg(unix)]
     pub fn from_authenticated_config(
         config: ExecutorDeviceConfig,
         private_unlock: &[u8],

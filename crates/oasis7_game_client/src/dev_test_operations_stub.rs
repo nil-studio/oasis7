@@ -41,16 +41,16 @@ pub struct Original {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Failure {
+pub enum Failure {
     Conflict,
     Unavailable,
 }
 
-pub(crate) fn usage_key(grant_id: &str, caller: &str) -> String {
+pub fn usage_key(grant_id: &str, caller: &str) -> String {
     format!("{grant_id}\0{caller}")
 }
 
-pub(crate) fn execute(
+pub fn execute(
     _c: &crate::device_client::Client,
     _o: &Original,
     _f: bool,

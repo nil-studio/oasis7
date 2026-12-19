@@ -5872,6 +5872,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_client_dev_test_tools"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "blake3",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "hex",
+ "libc",
+ "oasis7_agent_api",
+ "oasis7_client_api",
+ "oasis7_client_storage",
+ "oasis7_custody_core",
+ "oasis7_game_client",
+ "serde",
+ "serde_json",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "oasis7_client_storage"
 version = "0.1.0"
 dependencies = [

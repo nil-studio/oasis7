@@ -999,7 +999,7 @@ class Ownership(unittest.TestCase):
             'oasis7_node', 'oasis7_net', 'oasis7_distfs', 'libp2p',
             'oasis7_chain_runtime', 'oasis7_viewer_runtime', 'oasis7_viewer', 'oasis7_viewer_codec',
             'oasis7_launcher_backend', 'oasis7_client_launcher', 'oasis7_launcher_ui',
-            'oasis7_client_cli', 'oasis7_ops_tools', 'oasis7_protocol_tools', 'oasis7_provider_tools',
+            'oasis7_client_cli', 'oasis7_client_dev_test_tools', 'oasis7_ops_tools', 'oasis7_protocol_tools', 'oasis7_provider_tools',
             'oasis7_newapi_bridge_service', 'oasis7_custody_worker', 'oasis7_dev_test_worker',
             'pixel_world_bridge',
         }

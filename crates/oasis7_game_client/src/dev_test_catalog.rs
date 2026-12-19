@@ -141,7 +141,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
 
 /// Trusted business lookup, never a model-provided credential path.
 #[cfg(feature = "hosted-custody")]
-pub(crate) fn lookup(directory: &Path, account_ref: &str) -> Result<Account, String> {
+pub fn lookup(directory: &Path, account_ref: &str) -> Result<Account, String> {
     private_directory(directory)?;
     let bytes =
         crate::dev_test_private_config::read_private_config(&directory.join("catalog.json"))?;
@@ -157,7 +157,7 @@ pub(crate) fn lookup(directory: &Path, account_ref: &str) -> Result<Account, Str
 }
 #[cfg(feature = "hosted-custody")]
 impl Account {
-    pub(crate) fn verify_current(&self, unlock: &[u8]) -> Result<(), String> {
+    pub fn verify_current(&self, unlock: &[u8]) -> Result<(), String> {
         let config: crate::identity_client::IdentityClientConfig = serde_json::from_slice(
             &crate::dev_test_private_config::read_private_config(Path::new(&self.credential_ref))?,
         )
@@ -180,11 +180,7 @@ impl Account {
 
 /// Called only under the session service's shared control/admission lock.
 #[cfg(feature = "hosted-custody")]
-pub(crate) fn set_disabled(
-    directory: &Path,
-    account_ref: &str,
-    disabled: bool,
-) -> Result<(), String> {
+pub fn set_disabled(directory: &Path, account_ref: &str, disabled: bool) -> Result<(), String> {
     private_directory(directory)?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
