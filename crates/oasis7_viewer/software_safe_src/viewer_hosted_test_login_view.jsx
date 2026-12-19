@@ -1,10 +1,8 @@
 import { Show } from "solid-js";
+import { isHostedTestLoginOptedIn } from "./viewer_hosted_test_login_policy.js";
 
 export function shouldShowHostedTestLogin() {
-  const value = String(new URLSearchParams(window.location.search || "").get("hosted_test_login") || "")
-    .trim()
-    .toLowerCase();
-  return value === "1" || value === "true" || value === "yes" || value === "on";
+  return isHostedTestLoginOptedIn(window.location);
 }
 
 export function HostedTestLoginOptIn(props) {

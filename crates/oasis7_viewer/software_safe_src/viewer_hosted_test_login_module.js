@@ -1,9 +1,10 @@
+import { isHostedTestLoginOptedIn } from "./viewer_hosted_test_login_policy.js";
 import { installSession } from "./viewer_auth_session_module.js";
 export function createViewerHostedTestLoginModule({
   clone,
   fetchImpl,
   generateEphemeralEd25519Keypair,
-  getSearchParams,
+  locationRef = globalThis.location,
   isHostedPublicJoinDeploymentMode,
   persistHostedPlayerSession,
   render,
@@ -13,8 +14,7 @@ export function createViewerHostedTestLoginModule({
   let startInFlightPromise = null;
 
   function isOptedIn() {
-    const value = String(getSearchParams().get("hosted_test_login") || "").trim().toLowerCase();
-    return value === "1" || value === "true" || value === "yes" || value === "on";
+    return isHostedTestLoginOptedIn(locationRef);
   }
 
   async function startOnce() {

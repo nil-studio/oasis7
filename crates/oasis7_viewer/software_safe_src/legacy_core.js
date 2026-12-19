@@ -46,7 +46,6 @@ import {
   HOSTED_PLAYER_SESSION_REFRESH_INTERVAL_MS,
   HOSTED_PLAYER_SESSION_REFRESH_ROUTE,
   HOSTED_PLAYER_SESSION_RELEASE_ROUTE,
-  HOSTED_PLAYER_SESSION_STORAGE_PREFIX,
   HOSTED_STRONG_AUTH_GRANT_ROUTE,
   LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE,
   MAX_DECISION_TRACES,
@@ -370,7 +369,7 @@ const {
   resolveAuthBootstrap,
   resolveViewerAuthState,
 } = createViewerHostedAuthStateModule({
-  hostedPlayerSessionStoragePrefix: HOSTED_PLAYER_SESSION_STORAGE_PREFIX,
+  deploymentMode: () => viewerRuntimeConfig().deploymentMode,
   initialWsUrl,
   viewerAuthBootstrapObject: VIEWER_AUTH_BOOTSTRAP_OBJECT,
   viewerAuthPrivateKey: VIEWER_AUTH_PRIVATE_KEY,
@@ -378,7 +377,7 @@ const {
   viewerPlayerIdKey: VIEWER_PLAYER_ID_KEY,
   windowRef: window,
 });
-const { start: issueHostedTestLogin, waitForStart: waitForHostedTestLogin } = createViewerHostedTestLoginModule({ clone, fetchImpl: (...args) => fetch(...args), generateEphemeralEd25519Keypair, getSearchParams, isHostedPublicJoinDeploymentMode, persistHostedPlayerSession, render, route: HOSTED_ACCOUNT_TEST_LOGIN_ROUTE, state });
+const { start: issueHostedTestLogin, waitForStart: waitForHostedTestLogin } = createViewerHostedTestLoginModule({ clone, fetchImpl: (...args) => fetch(...args), generateEphemeralEd25519Keypair, isHostedPublicJoinDeploymentMode, persistHostedPlayerSession, render, route: HOSTED_ACCOUNT_TEST_LOGIN_ROUTE, state });
 const hostedLoginRegistrationBridge = createViewerHostedLoginRegistrationBridge({ registerPlayerSession: ensureRegisteredPlayerSession, render, state });
 const startHostedTestLogin = hostedLoginRegistrationBridge.wrapLogin(issueHostedTestLogin, "hosted_test_login");
 const hostedWorldAccount = createHostedWorldAccount({ state, generateKeypair: generateEphemeralEd25519Keypair, register: ensureRegisteredPlayerSession, render, clearLegacy: clearHostedPlayerSession, getGameplayScope: () => getGameplayRecoveryScope(state) });
