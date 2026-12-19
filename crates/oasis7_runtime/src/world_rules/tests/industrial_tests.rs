@@ -624,7 +624,7 @@ fn new_root_source_cannot_cancel_or_dispose_original_orders() {
         let before = state.clone();
         assert_err_contains(
             PreparedWorldRule::prepare(&state, &event("owner", "new-root-terminal", command), 12),
-            "refund_original_source_recovery_required",
+            "manufacturing_root_owner_changed",
         );
         assert_eq!(state, before);
     }
