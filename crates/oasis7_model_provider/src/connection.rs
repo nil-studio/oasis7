@@ -1,4 +1,4 @@
-//! Session-owned, memory-only credentials and atomic physical-request admission.
+//! Session management and atomic request accounting without credential custody.
 //! A connection is never a World permission. Callbacks are trusted host boundaries.
 use crate::preset::ProviderPreset;
 use std::{
@@ -58,8 +58,7 @@ struct State {
 }
 struct Connection {
     owner: Principal,
-    key: Option<Zeroizing<Vec<u8>>>,
-    preset: ProviderPreset,
+    preset_id: String,
     version: u64,
     generation: u64,
     active_version: Option<u64>,
@@ -70,6 +69,14 @@ struct Connection {
     renewed: u64,
     probes: HashMap<String, ProbeRecord>,
     stops: HashMap<String, u64>,
+}
+impl Connection {
+    fn is_live(&self) -> bool {
+        !matches!(
+            self.state,
+            ConnectionState::Revoked | ConnectionState::Expired
+        )
+    }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TicketState {
@@ -95,27 +102,10 @@ pub struct RequestPermit {
     ticket: String,
     principal: Principal,
     binding: Option<BindingTarget>,
-    key: Zeroizing<Vec<u8>>,
-    preset: ProviderPreset,
-    tokens: u64,
 }
 impl RequestPermit {
-    pub fn limits(&self) -> &Limits {
-        &self.manager.shared.limits
-    }
-    pub fn reserved_tokens(&self) -> u64 {
-        self.tokens
-    }
-    pub fn preset(&self) -> &ProviderPreset {
-        &self.preset
-    }
     pub fn before_send(&self) -> Result<(), ConnectionError> {
         self.manager.before_send(self)
-    }
-    /// Borrow only for request construction, after rechecking admission.
-    pub fn with_key<R>(&self, f: impl FnOnce(&[u8]) -> R) -> Result<R, ConnectionError> {
-        self.manager.check_permit(self, true)?;
-        Ok(f(&self.key))
     }
     pub fn finish(&self, usage: Option<u64>, probe_verified: bool) -> Result<(), ConnectionError> {
         self.manager.finish(self, usage, probe_verified)
@@ -186,7 +176,6 @@ impl ConnectionManager {
         }
     }
     fn revoke(c: &mut Connection, state: ConnectionState) {
-        c.key.take();
         c.binding = None;
         c.active_version = None;
         c.generation = c.generation.saturating_add(1);
@@ -196,7 +185,7 @@ impl ConnectionManager {
         let now = self.shared.clock.now_ms().max(state.last_now);
         state.last_now = now;
         for c in state.connections.values_mut() {
-            if c.key.is_some() && (now >= c.expires || now >= c.absolute) {
+            if c.is_live() && (now >= c.expires || now >= c.absolute) {
                 Self::revoke(c, ConnectionState::Expired)
             }
         }
@@ -213,7 +202,7 @@ impl ConnectionManager {
             .get_mut(name)
             .filter(|c| c.owner == *p)
             .ok_or(ConnectionError::Unavailable)?;
-        if c.key.is_none() {
+        if !c.is_live() {
             return Err(ConnectionError::Unavailable);
         }
         if version.is_some_and(|v| v != c.version) {
@@ -224,7 +213,7 @@ impl ConnectionManager {
     fn projection(name: &str, c: &Connection, budget: BudgetSnapshot) -> ConnectionSnapshot {
         ConnectionSnapshot {
             id: name.to_owned(),
-            preset_id: c.preset.id.clone(),
+            preset_id: c.preset_id.clone(),
             version: c.version,
             generation: c.generation,
             active_version: c.active_version,
@@ -255,6 +244,9 @@ impl ConnectionManager {
         {
             return Err(ConnectionError::Invalid);
         }
+        // Keep input validation for callers that seed management records.
+        // Neither the record nor a request permit needs a provider key.
+        drop(key);
         let name = id()?;
         let mut state = self.lock()?;
         let now = self.expire(&mut state);
@@ -265,7 +257,7 @@ impl ConnectionManager {
             || state
                 .connections
                 .values()
-                .filter(|c| c.owner == *p && c.key.is_some())
+                .filter(|c| c.owner == *p && c.is_live())
                 .count()
                 >= 8
         {
@@ -273,8 +265,7 @@ impl ConnectionManager {
         }
         let c = Connection {
             owner: p.clone(),
-            key: Some(key),
-            preset,
+            preset_id: preset.id,
             version: 1,
             generation: 0,
             active_version: None,
@@ -466,7 +457,7 @@ impl ConnectionManager {
             }
             return Ok(Self::projection(name, c, budget));
         }
-        if c.key.is_none() {
+        if !c.is_live() {
             return Err(ConnectionError::Unavailable);
         }
         if c.version != version {
@@ -501,7 +492,7 @@ impl ConnectionManager {
         if c.version != version {
             return Err(ConnectionError::Conflict);
         }
-        if c.key.is_some() {
+        if c.is_live() {
             Self::revoke(c, ConnectionState::Revoked)
         }
         Ok(())
@@ -510,7 +501,7 @@ impl ConnectionManager {
         self.authenticate(p)?;
         let mut state = self.lock()?;
         for c in state.connections.values_mut().filter(|c| c.owner == *p) {
-            if c.key.is_some() {
+            if c.is_live() {
                 Self::revoke(c, ConnectionState::Revoked)
             }
         }
@@ -525,7 +516,7 @@ impl ConnectionManager {
             state
                 .connections
                 .values()
-                .filter(|c| c.key.is_some())
+                .filter(|c| c.is_live())
                 .map(|c| c.owner.clone())
                 .collect::<std::collections::HashSet<_>>()
         };
@@ -533,7 +524,7 @@ impl ConnectionManager {
             if !self.shared.sessions.is_current(&p) {
                 let mut state = self.lock()?;
                 for c in state.connections.values_mut().filter(|c| c.owner == p) {
-                    if c.key.is_some() {
+                    if c.is_live() {
                         Self::revoke(c, ConnectionState::Revoked)
                     }
                 }
@@ -664,23 +655,6 @@ impl ConnectionManager {
         }
         Ok(())
     }
-    /// Read non-secret encoding policy only after validating the live run epoch.
-    pub(crate) fn active_preset(
-        &self,
-        p: &Principal,
-        name: &str,
-        version: u64,
-        generation: u64,
-    ) -> Result<ProviderPreset, ConnectionError> {
-        self.check_execution(p, name, version, generation)?;
-        let mut state = self.lock()?;
-        self.expire(&mut state);
-        let c = Self::current(&mut state, p, name, None)?;
-        if c.active_version != Some(version) || c.generation != generation {
-            return Err(ConnectionError::Conflict);
-        }
-        Ok(c.preset.clone())
-    }
     pub fn reserve_run(
         &self,
         p: &Principal,
@@ -753,8 +727,6 @@ impl ConnectionManager {
         if binding.is_some() && c.state != ConnectionState::Ready {
             return Err(ConnectionError::NotReady);
         }
-        let key = Zeroizing::new(c.key.as_ref().ok_or(ConnectionError::Unavailable)?.to_vec());
-        let preset = c.preset.clone();
         let generation = c.generation;
         if let Some((operation, _)) = &probe {
             c.probes
@@ -789,9 +761,6 @@ impl ConnectionManager {
             ticket,
             principal: p.clone(),
             binding,
-            key,
-            preset,
-            tokens,
         })
     }
     fn external_check(&self, permit: &RequestPermit) -> Result<(), ConnectionError> {
@@ -810,7 +779,7 @@ impl ConnectionManager {
     }
     fn ticket_current(state: &State, ticket: &Ticket) -> bool {
         state.connections.get(&ticket.connection).is_some_and(|c| {
-            c.key.is_some()
+            c.is_live()
                 && c.owner == ticket.owner
                 && if ticket.probe.is_some() {
                     c.version == ticket.version
@@ -820,26 +789,6 @@ impl ConnectionManager {
                 && c.generation == ticket.generation
                 && (ticket.probe.is_some() || c.binding == ticket.binding)
         })
-    }
-    fn check_permit(&self, permit: &RequestPermit, sent: bool) -> Result<(), ConnectionError> {
-        self.external_check(permit)?;
-        let mut state = self.lock()?;
-        self.expire(&mut state);
-        let ticket = state
-            .tickets
-            .get(&permit.ticket)
-            .ok_or(ConnectionError::Unavailable)?;
-        if ticket.state
-            != if sent {
-                TicketState::Sent
-            } else {
-                TicketState::Reserved
-            }
-            || !Self::ticket_current(&state, ticket)
-        {
-            return Err(ConnectionError::Unavailable);
-        }
-        Ok(())
     }
     pub fn before_send(&self, permit: &RequestPermit) -> Result<(), ConnectionError> {
         self.external_check(permit)?;
