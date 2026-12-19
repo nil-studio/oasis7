@@ -715,12 +715,14 @@ impl World {
 
         self.add_manufacturing_factory_workload(&mut active_jobs_by_factory, now);
         for factory in factories {
-            let Some(change) = factory_depreciation::for_factory(&factory, now, || {
-                active_jobs_by_factory
-                    .get(factory.factory_id.as_str())
-                    .copied()
-                    .unwrap_or(0)
-            }) else {
+            let Some(change) =
+                factory_depreciation::for_factory_in_state(&self.state, &factory, now, || {
+                    active_jobs_by_factory
+                        .get(factory.factory_id.as_str())
+                        .copied()
+                        .unwrap_or(0)
+                })
+            else {
                 continue;
             };
 

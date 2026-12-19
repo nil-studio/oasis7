@@ -23,7 +23,7 @@ use crate::world::{
 };
 use crate::{
     ActionEnvelope, ActionId, CausedBy, DomainEvent, MaterialLedgerId, MaterialTransitJobState,
-    MaterialTransitPriority, RejectReason, WorldError, WorldState,
+    MaterialTransitPriority, RejectReason, WorldError, WorldState, WorldTime,
 };
 use oasis7_agent_api::world_resource::ResourceKind;
 use oasis7_formal_protocol::{
@@ -113,7 +113,10 @@ impl<'a> TransitRows<'a> {
         }
     }
 
-    fn qualify<C: FnMut() -> bool>(&self, ctx: &mut ControlPageContext<'_, C>) -> Result<()> {
+    pub(super) fn qualify<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
         ctx.qualify_owned_control_allocations()?;
         ctx.charge_work(1, size_of::<Self>() as u64)?;
         if self
@@ -171,7 +174,7 @@ impl<'a> TransitRows<'a> {
             .map(|(k, v)| (k, &*v.0))
             .or_else(|| self.base.logistics_routes.get_key_value(key))
     }
-    fn material_profile(&self, key: &str) -> Option<&crate::MaterialProfileV1> {
+    pub(super) fn material_profile(&self, key: &str) -> Option<&crate::MaterialProfileV1> {
         self.industry
             .materials
             .get(key)
@@ -222,13 +225,14 @@ impl<'a> TransitRows<'a> {
     }
 }
 
-struct TransferView<'r, 'w, 'c, 'ctx, C> {
-    logistics: &'r TransitRows<'w>,
-    materials: &'r MaterialRows<'w>,
-    factories: &'r FactoryRows<'w>,
-    actors: &'r AgentRows<'w>,
-    stock: Option<&'r BTreeMap<String, CommandAgentResourceUpdate>>,
-    ctx: &'c mut ControlPageContext<'ctx, C>,
+pub(super) struct TransferView<'r, 'w, 'c, 'ctx, C> {
+    pub(super) logistics: &'r TransitRows<'w>,
+    pub(super) materials: &'r MaterialRows<'w>,
+    pub(super) factories: &'r FactoryRows<'w>,
+    pub(super) actors: &'r AgentRows<'w>,
+    pub(super) organization: Option<(&'r super::organization::OrganizationRows<'w>, usize)>,
+    pub(super) stock: Option<&'r BTreeMap<String, CommandAgentResourceUpdate>>,
+    pub(super) ctx: &'c mut ControlPageContext<'ctx, C>,
 }
 
 fn staged_stock<'a, C: FnMut() -> bool>(
@@ -312,6 +316,23 @@ impl<'r, C: FnMut() -> bool> TransferRead<'r> for TransferView<'r, '_, '_, '_, C
         self.logistics.pay_new_material(kind, self.ctx)?;
         pay_lookup(self.logistics.profile_count(), kind, self.ctx)?;
         Ok(self.logistics.loss_bps(kind))
+    }
+    fn spatial_loss_bps(
+        &mut self,
+        b: i64,
+        f: &MaterialLedgerId,
+        t: &MaterialLedgerId,
+        p: &crate::world::logistics::route_source::BorrowedPathPlan<'_>,
+        now: WorldTime,
+    ) -> Result<i64> {
+        super::spatial_beacon::paid_spatial_transit_loss_bps(
+            (self.factories, self.actors, self.organization),
+            b,
+            (f, t),
+            p,
+            now,
+            self.ctx,
+        )
     }
 
     fn pending_count(&mut self) -> Result<usize> {
@@ -483,7 +504,7 @@ struct NewRow<T> {
     growth: MapGrowth,
 }
 
-struct TransferWrites {
+pub(super) struct TransferWrites {
     materials: PreparedTransitMaterials,
     actor: Option<PreparedBuildActor>,
     tariff_electricity: Option<i64>,
@@ -508,7 +529,7 @@ impl<'a> NativeTransitTariff<'a> {
 }
 
 impl TransferWrites {
-    fn apply(
+    pub(super) fn apply(
         self,
         materials: &mut MaterialRows<'_>,
         actors: &mut AgentRows<'_>,
@@ -596,7 +617,7 @@ fn replay_error<C: FnMut() -> bool>(
     }
 }
 
-fn prepare_direct<C: FnMut() -> bool>(
+pub(super) fn prepare_direct<C: FnMut() -> bool>(
     input: DirectTransferReplay<'_>,
     now: u64,
     maximum: usize,
@@ -1132,6 +1153,7 @@ where
                 materials: &self.materials,
                 factories: &self.factories,
                 actors: &self.agents,
+                organization: Some((&self.organization, maximum)),
                 stock,
                 ctx,
             };

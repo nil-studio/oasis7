@@ -841,6 +841,41 @@ fn sorted_bodies_keep_outer_key_order_when_embedded_factory_ids_tie() {
 }
 
 #[test]
+fn paid_batch_matches_hot_for_spatial_fragment_material_and_active_crisis_wear() {
+    let mut world = World::new();
+    world.state.time = 10;
+    world.state.factories = BTreeMap::from([
+        ("f-sil".into(), factory("f-sil", 900_000)),
+        ("f-met".into(), factory("f-met", 900_000)),
+    ]);
+    for (s, l, x, m) in [
+        ("site-f-sil", "loc-sil", 0, "silicate"),
+        ("site-f-met", "loc-met", 4, "metal"),
+    ] {
+        world.state.bind_site_fragment_environment(serde_json::from_str(&format!(r#"{{"site_id":"{s}","location_id":"{l}","chunk_coord":{{"x":{x},"y":0,"z":0}},"material":"{m}","is_micro_depot":false,"manifest_version":1}}"#)).unwrap()).unwrap();
+    }
+    let c = serde_json::from_str(r#"{"crisis_id":"c-wear","kind":"flare","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":4,"y":0,"z":0}},"forecast_tick":6,"min_lead_ticks":2,"active_from_tick":10,"active_until_tick":15,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":20000},"status":"forecast"}"#).unwrap();
+    world.state.register_spatial_crisis_v2(c, 6).unwrap();
+    let (expected, memory) = (
+        world.prepare_factory_depreciation_event_bodies_for_test(),
+        MemoryBudget::new(8 << 20, 0).unwrap(),
+    );
+    let (mut rows, mut q, mut actual) = (FactoryRows::new(&world, &memory), quota(), Vec::new());
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
+    prepare_batch(&world, &rows, 10, 1 << 20, &mut ctx)
+        .unwrap()
+        .consume_all(|body| {
+            actual.push(crate::WorldEventBody::Domain(body.value().clone()));
+            rows.contribute_durability_event(body.value(), &mut ctx)
+                .map(|_| ())
+        })
+        .unwrap();
+    assert_eq!(actual, expected);
+    drop((rows, ctx));
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
 fn paged_prologue_power_plant_credits_owner_electricity_and_debits_fuel_matching_hot() {
     use oasis7_agent_api::world_action::ResourceKind;
     use oasis7_agent_api::world_quote::{

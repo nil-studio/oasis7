@@ -32,6 +32,7 @@ where
         maximum: usize,
     ) -> Result<bool, PagedActionError> {
         let world = self.agents.projection_base();
+        let tick_now = self.clock.time();
         let agents = &self.agents;
         let factories = &self.factories;
         let materials = &mut self.materials;
@@ -79,15 +80,34 @@ where
                                 )?,
                                 None => 0,
                             };
-                            let outcome = plan_power_plant_periodic_settlement_from_parts(
+                            let mut outcome = plan_power_plant_periodic_settlement_from_parts(
                                 read.factory(),
                                 read.durability_ppm(),
                                 *previous_durability_ppm,
                                 *durability_ppm,
                                 reason,
-                                current_owner_electricity,
+                                current_owner_electricity.map(|_| 0),
                                 current_fuel_available,
                             );
+                            if let PowerPlantTickSettlementOutcome::Credited(ref mut credit) = outcome {
+                                let before = current_owner_electricity.unwrap_or(0);
+                                let att = match super::super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(&world.state, true, maximum, ctx)? {
+                                    Some(sp) => sp.attenuate_power(&read.factory().site_id, credit.electricity_credited, tick_now, ctx)?,
+                                    None => credit.electricity_credited,
+                                };
+                                match oasis7_agent_api::world_resource::checked_resource_add_v1(ResourceKind::Electricity, before, att) {
+                                    Ok(after) => {
+                                        (credit.electricity_before, credit.electricity_credited, credit.electricity_after) = (before, att, after);
+                                    }
+                                    Err(_) => {
+                                        outcome = PowerPlantTickSettlementOutcome::StalledElectricityOverflow {
+                                            owner_agent_id: credit.owner_agent_id.clone(),
+                                            electricity_before: before,
+                                            attempted_credit: att,
+                                        };
+                                    }
+                                }
+                            }
                             if let PowerPlantTickSettlementOutcome::Credited(credit) = outcome {
                                 if let Some(debit) = &credit.fuel_debit {
                                     fuel_edit = Some(materials.prepare_transit_materials(

@@ -72,6 +72,7 @@ impl<'a> RecipeRequest<'a> {
 
 #[derive(Clone, Copy)]
 pub(super) struct RecipeFactory<'a> {
+    pub(super) site_id: &'a str,
     pub(super) builder: &'a str,
     pub(super) slots: u16,
     pub(super) durability_ppm: i64,
@@ -98,9 +99,21 @@ pub(super) trait RecipeRead<'a>: RecipePathSource<'a> {
     fn market_loss_bps(&mut self, kind: &str) -> Result<i64, Self::Error>;
     fn market_tax_bps(&mut self) -> Result<u16, Self::Error>;
     fn product_stage(&mut self, id: &str) -> Result<Option<(&'a str, &'a str)>, Self::Error>;
+    fn scale_mining_output(
+        &mut self,
+        site_id: &str,
+        recipe_id: &str,
+        kind: &str,
+        amount: i64,
+    ) -> Result<i64, Self::Error> {
+        let _ = (site_id, recipe_id, kind);
+        Ok(amount)
+    }
     fn output_container_capacity(
         &mut self,
         factory_id: &str,
+        site_id: &str,
+        recipe_id: &str,
         produce: &[MaterialStack],
         byproducts: &[MaterialStack],
     ) -> Result<Result<(), Box<OutputContainerFull>>, Self::Error>;
@@ -317,8 +330,24 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
     if plan.produce.is_empty() {
         return Ok(Err(EmptyProduction));
     }
+    let mut has_positive_produce = false;
     for (label, stacks) in [("produce", &plan.produce), ("byproduct", &plan.byproducts)] {
         for stack in stacks {
+            let effective_amount = if label == "produce" {
+                let scaled = read.scale_mining_output(
+                    factory.site_id,
+                    request.recipe,
+                    &stack.kind,
+                    stack.amount,
+                )?;
+                has_positive_produce |= scaled > 0;
+                scaled
+            } else {
+                stack.amount
+            };
+            if effective_amount <= 0 {
+                continue;
+            }
             if let Some((module, digest)) = read.validator(&stack.kind)? {
                 let bytes = stack
                     .kind
@@ -327,17 +356,20 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
                     .saturating_add(digest.len());
                 read.charge(8, (bytes as u64).saturating_mul(8))?;
                 if let Some(limit) = known_product_stack_limit(&stack.kind, module, digest)
-                    && stack.amount > limit
+                    && effective_amount > limit
                 {
                     return Ok(Err(OutputLimit {
                         label,
                         kind: &stack.kind,
-                        amount: stack.amount,
+                        amount: effective_amount,
                         limit,
                     }));
                 }
             }
         }
+    }
+    if !has_positive_produce {
+        return Ok(Err(EmptyProduction));
     }
     let actual = read.stage()?;
     let profile = read.profile(request.recipe)?;
@@ -380,9 +412,13 @@ pub(super) fn gate<'a, R: RecipeRead<'a>>(
             }));
         }
     }
-    if let Err(full) =
-        read.output_container_capacity(request.factory, &plan.produce, &plan.byproducts)?
-    {
+    if let Err(full) = read.output_container_capacity(
+        request.factory,
+        factory.site_id,
+        request.recipe,
+        &plan.produce,
+        &plan.byproducts,
+    )? {
         return Ok(Err(OutputContainer(full)));
     }
     Ok(Ok(RecipeGate {
@@ -614,6 +650,7 @@ impl<'a> RecipeRead<'a> for Hot<'a> {
     }
     fn factory(&mut self, id: &str) -> Result<Option<RecipeFactory<'a>>, Self::Error> {
         Ok(self.0.state.factories.get(id).map(|factory| RecipeFactory {
+            site_id: &factory.site_id,
             builder: &factory.builder_agent_id,
             slots: self.0.state.effective_factory_concurrent_job_slots(id),
             durability_ppm: factory.durability_ppm,
@@ -683,16 +720,38 @@ impl<'a> RecipeRead<'a> for Hot<'a> {
             .product_profile(id)
             .map(|profile| (profile.product_id.as_str(), profile.unlock_stage.as_str())))
     }
-    fn output_container_capacity(
+    fn scale_mining_output(
         &mut self,
-        factory_id: &str,
-        produce: &[MaterialStack],
-        byproducts: &[MaterialStack],
-    ) -> Result<Result<(), Box<OutputContainerFull>>, Self::Error> {
+        site_id: &str,
+        recipe_id: &str,
+        kind: &str,
+        amount: i64,
+    ) -> Result<i64, Self::Error> {
         Ok(self
             .0
             .state
-            .check_factory_output_container_capacity(factory_id, produce, byproducts))
+            .scale_site_mining_output_amount(site_id, recipe_id, kind, amount))
+    }
+    fn output_container_capacity(
+        &mut self,
+        factory_id: &str,
+        site_id: &str,
+        recipe_id: &str,
+        produce: &[MaterialStack],
+        byproducts: &[MaterialStack],
+    ) -> Result<Result<(), Box<OutputContainerFull>>, Self::Error> {
+        if !self.0.state.has_factory_output_container_spec(factory_id) {
+            return Ok(Ok(()));
+        }
+        let scaled = self.0.state.has_spatial_beacon_registry().then(|| {
+            self.0
+                .evaluate_site_mining_recipe_output(site_id, recipe_id, produce)
+        });
+        let eff = scaled.as_deref().unwrap_or(produce);
+        Ok(self
+            .0
+            .state
+            .check_factory_output_container_capacity(factory_id, eff, byproducts))
     }
 }
 
@@ -731,8 +790,18 @@ pub(super) fn schedule_hot(
             from_module_resolution,
         },
     );
+    let effective_produce = if world.state.has_spatial_beacon_registry()
+        && plan.produce.iter().any(|s| {
+            s.amount > 0
+                && (crate::WorldState::is_site_mining_ore_kind(&s.kind)
+                    || recipe_id.contains("miner.extract_"))
+        }) {
+        world.evaluate_site_mining_recipe_output(factory.site_id, recipe_id, &plan.produce)
+    } else {
+        plan.produce.clone()
+    };
     let effective_consume =
-        merge_recipe_consume_with_maintenance_sink(world, &plan.consume, &plan.produce);
+        merge_recipe_consume_with_maintenance_sink(world, &plan.consume, &effective_produce);
     // Both direct and module-backed new submissions are
     // site-bound. Historical RecipeStarted events remain
     // reducer-compatible through their persisted ledgers.
@@ -771,7 +840,7 @@ pub(super) fn schedule_hot(
         recipe_id: recipe_id.to_owned(),
         accepted_batches: plan.accepted_batches,
         consume: effective_consume,
-        produce: plan.produce.clone(),
+        produce: effective_produce,
         byproducts: plan.byproducts.clone(),
         power_required,
         power_owner_agent_id: Some(factory.builder.to_owned()),

@@ -652,7 +652,22 @@ impl World {
         let loss_bps = if effective_distance_km == 0 {
             0
         } else {
-            material_transit_loss_bps_for_kind(self, effective_kind)
+            let base_bps = material_transit_loss_bps_for_kind(self, effective_kind);
+            if self.state.has_spatial_beacon_registry() {
+                let eff_routes = path_plan
+                    .as_ref()
+                    .map(|plan| plan.route_ids.as_slice())
+                    .unwrap_or(requested_route_ids.as_slice());
+                self.state.effective_transit_loss_bps_per_km_for_transfer(
+                    base_bps,
+                    from_ledger,
+                    to_ledger,
+                    eff_routes,
+                    self.state.time,
+                )
+            } else {
+                base_bps
+            }
         };
         let source_and_route_upper = source_amount_before
             .max(0)

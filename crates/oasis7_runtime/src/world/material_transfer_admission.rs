@@ -93,6 +93,14 @@ pub(super) trait TransferRead<'s> {
     fn factory_endpoint(&mut self, id: &str) -> Result<FactoryLedgerLookup<'s>, Self::Error>;
     fn priority(&mut self, kind: &str) -> Result<MaterialTransitPriority, Self::Error>;
     fn loss_bps(&mut self, kind: &str) -> Result<i64, Self::Error>;
+    fn spatial_loss_bps(
+        &mut self,
+        base_bps: i64,
+        from: &MaterialLedgerId,
+        to: &MaterialLedgerId,
+        path: &BorrowedPathPlan<'_>,
+        now: WorldTime,
+    ) -> Result<i64, Self::Error>;
     fn pending_count(&mut self) -> Result<usize, Self::Error>;
 }
 
@@ -494,7 +502,8 @@ pub(super) fn decide<'a, 's, R: TransferRead<'s>>(
         Some(priority) => priority,
         None => read.priority(path.kind)?,
     };
-    let loss_bps = read.loss_bps(path.kind)?;
+    let base_loss_bps = read.loss_bps(path.kind)?;
+    let loss_bps = read.spatial_loss_bps(base_loss_bps, input.from, input.to, &path, now)?;
     let expected_incoming = if path.distance_km == 0 && !routed {
         input.amount
     } else {
@@ -632,6 +641,23 @@ impl<'s> TransferRead<'s> for Hot<'s> {
     }
     fn loss_bps(&mut self, kind: &str) -> Result<i64, Infallible> {
         Ok(material_transit_loss_bps_for_kind(self.0, kind))
+    }
+    fn spatial_loss_bps(
+        &mut self,
+        base_bps: i64,
+        from: &MaterialLedgerId,
+        to: &MaterialLedgerId,
+        path: &BorrowedPathPlan<'_>,
+        now: WorldTime,
+    ) -> Result<i64, Infallible> {
+        if !self.0.state.has_spatial_beacon_registry() {
+            return Ok(base_bps);
+        }
+        let route_ids: Vec<String> = path.route_ids().map(str::to_owned).collect();
+        Ok(self
+            .0
+            .state
+            .effective_transit_loss_bps_per_km_for_transfer(base_bps, from, to, &route_ids, now))
     }
     fn pending_count(&mut self) -> Result<usize, Infallible> {
         Ok(self.0.state.pending_material_transits.len())
