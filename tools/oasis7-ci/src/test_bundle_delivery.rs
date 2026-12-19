@@ -136,8 +136,47 @@ pub fn compute_delivery_layout(
     }
 
     let shared: BTreeSet<String> = ownership.iter().filter(|(_, p)| p.len() > 1).map(|(n, _)| n.clone()).collect();
-    if assignment.version == 1 && !shared.is_empty() {
-        return Err("v1 delivery layout forbids duplicate harness owners".to_string());
+    if assignment.version == 1 {
+        if !shared.is_empty() {
+            return Err("v1 delivery layout forbids duplicate harness owners".to_string());
+        }
+    } else if assignment.universal {
+        if assignment.env_requirements.is_some() {
+            for (bname, assigned) in &ownership {
+                if let Some(allowed) = assignment.env_lanes.get(bname)
+                    && !assigned.is_subset(allowed)
+                {
+                    return Err(format!("ordinary delivery binary '{bname}' violates authorized environment lanes"));
+                }
+            }
+        }
+        let expected_shared: BTreeSet<String> = assignment
+            .split_lanes
+            .iter()
+            .filter(|(_, lanes)| lanes.len() > 1)
+            .map(|(n, _)| n.clone())
+            .collect();
+        if shared != expected_shared {
+            return Err("universal ordinary delivery must share exactly the multi-lane split batch targets".to_string());
+        }
+        for (n, el) in &assignment.split_lanes {
+            if ownership.get(n) != Some(el) {
+                return Err(format!("universal ordinary delivery split binary '{n}' ownership mismatch"));
+            }
+        }
+        if shared.iter().any(|n| !bundle.binaries[n].ordinary) {
+            return Err("universal ordinary delivery shared binary must be an ordinary test target".to_string());
+        }
+    } else if policy.primary_runtime_target.is_some() {
+        let runtime: BTreeSet<String> = included
+            .iter()
+            .filter(|n| policy.matches_primary_runtime(&bundle.binaries[*n]))
+            .cloned()
+            .collect();
+        let owners_set: BTreeSet<String> = assignment.owners.iter().cloned().collect();
+        if runtime.len() != 1 || shared != runtime || shared.iter().any(|n| ownership.get(n) != Some(&owners_set)) {
+            return Err("ordinary delivery may share only the complete required primary runtime across all owners".to_string());
+        }
     }
 
     let unowned: Vec<String> = included.iter().filter(|n| !ownership.contains_key(*n)).cloned().collect();
@@ -151,7 +190,14 @@ pub fn compute_delivery_layout(
                 continue;
             }
             if policy.worker_companion_binary.as_deref() == Some(name.as_str()) {
-                let consumers: BTreeSet<String> = if policy.worker_consumer_packages.is_empty() {
+                let consumers: BTreeSet<String> = if let Some(ref explicit_bins) = policy.worker_consumer_binaries {
+                    assignment
+                        .owners
+                        .iter()
+                        .filter(|o| per_owner_bins[*o].iter().any(|b| explicit_bins.contains(b)))
+                        .cloned()
+                        .collect()
+                } else if policy.worker_consumer_packages.is_empty() {
                     assignment.owners.iter().cloned().collect()
                 } else {
                     assignment
