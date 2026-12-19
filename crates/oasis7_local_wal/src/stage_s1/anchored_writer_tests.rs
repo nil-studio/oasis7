@@ -54,24 +54,26 @@ fn anchored_order_same_fd_single_sync_and_lock() {
     let f = Fixture::new();
     let mut writer = f.writer().unwrap();
     let original = fs::read(segment_path(&f.path(), 1)).unwrap();
-    assert!(LocalFlockSequencer::acquire(&f.path()).is_err());
+    assert_err_contains(
+        LocalFlockSequencer::acquire(&f.path()),
+        "WAL fence identity",
+    );
     assert!(!f.path().join("LOCK").exists() && !f.path().join("BINDING").exists());
     assert_eq!(fs::read(segment_path(&f.path(), 1)).unwrap(), original);
     let foreign = LocalFlockSequencer::acquire(&f.root.join("foreign")).unwrap();
     let mut syncs = 0;
-    assert!(
-        writer
-            .commit_with_io(
-                &frame(1),
-                [2; 32],
-                WalFence::Local(&foreign),
-                |file| {
-                    syncs += 1;
-                    file.sync_data()
-                },
-                &mut |_| Ok(())
-            )
-            .is_err()
+    assert_err_contains(
+        writer.commit_with_io(
+            &frame(1),
+            [2; 32],
+            WalFence::Local(&foreign),
+            |file| {
+                syncs += 1;
+                file.sync_data()
+            },
+            &mut |_| Ok(()),
+        ),
+        "WAL fence directory mismatch",
     );
     assert_eq!(syncs, 0);
     let path = segment_path(&f.path(), 1);
@@ -84,7 +86,7 @@ fn anchored_order_same_fd_single_sync_and_lock() {
             WalFence::Local(&f.lock),
             |file| {
                 assert_eq!(file.metadata()?.ino(), inode);
-                assert!(LocalFlockSequencer::acquire(&f.root).is_err());
+                assert_err_contains(LocalFlockSequencer::acquire(&f.root), "WouldBlock");
                 syncs += 1;
                 file.sync_data()
             },
@@ -104,14 +106,14 @@ fn anchored_order_same_fd_single_sync_and_lock() {
     assert_eq!(syncs, 1);
     assert_eq!(writer.last_tick(), 1);
     assert!(!writer.is_poisoned());
-    assert!(f.writer().is_err());
+    assert_err_contains(f.writer(), "RecoveryRequired: existing anchored profile");
 }
 #[test]
 fn anchored_create_and_append_faults_never_publish_writer_or_ack() {
     for fail in 0..4 {
         let f = Fixture::new();
         let mut stages = Vec::new();
-        assert!(
+        assert_err_contains(
             AnchoredWriter::create_with_io(
                 &f.path(),
                 f.scope,
@@ -124,12 +126,12 @@ fn anchored_create_and_append_faults_never_publish_writer_or_ack() {
                     } else {
                         Ok(())
                     }
-                }
-            )
-            .is_err()
+                },
+            ),
+            "injected namespace failure",
         );
         assert_eq!(stages, (0..=fail).collect::<Vec<_>>());
-        assert!(f.writer().is_err());
+        assert_err_contains(f.writer(), "RecoveryRequired: existing anchored profile");
         assert_eq!(
             fs::metadata(segment_path(&f.path(), 1)).unwrap().len(),
             PREFIX_LEN
@@ -157,14 +159,20 @@ fn anchored_create_and_append_faults_never_publish_writer_or_ack() {
                 }
             },
         );
-        assert!(result.is_err());
+        assert_err_contains(
+            result,
+            if fail == 7 {
+                "sync failed"
+            } else {
+                "body/guard/sync boundary"
+            },
+        );
         assert!(writer.is_poisoned());
         assert_eq!(writer.last_tick(), 0);
         let before = fs::read(segment_path(&f.path(), 1)).unwrap();
-        assert!(
-            writer
-                .commit(&frame(1), [2; 32], WalFence::Local(&f.lock))
-                .is_err()
+        assert_err_contains(
+            writer.commit(&frame(1), [2; 32], WalFence::Local(&f.lock)),
+            "invalid anchored WAL",
         );
         assert_eq!(before, fs::read(segment_path(&f.path(), 1)).unwrap());
     }
@@ -214,7 +222,7 @@ fn anchored_rotation_inventory_precedes_body_and_faults_poison() {
             },
         );
         if fail < 4 {
-            assert!(result.is_err());
+            assert_err_contains(result, "rotation fault");
             assert!(writer.is_poisoned());
             assert_eq!(stages, (0..=fail).collect::<Vec<_>>());
         } else {
@@ -253,11 +261,20 @@ fn anchored_missing_replaced_corrupt_names_and_epoch_are_rejected_before_write()
             }
         }
         let len = writer.file.metadata().unwrap().len();
-        assert!(
-            writer
-                .commit(&frame(1), [2; 32], WalFence::Local(&f.lock))
-                .is_err()
-        );
+        let commit_result = writer.commit(&frame(1), [2; 32], WalFence::Local(&f.lock));
+        if damage == 0 {
+            assert_err_any(commit_result, &["NotFound", "No such file"]);
+        } else {
+            assert_err_any(
+                commit_result,
+                &[
+                    "invalid anchored WAL",
+                    "WAL fence identity",
+                    "symlink",
+                    "regular",
+                ],
+            );
+        }
         assert!(writer.is_poisoned());
         assert_eq!(writer.file.metadata().unwrap().len(), len);
     }
@@ -274,10 +291,9 @@ fn anchored_missing_replaced_corrupt_names_and_epoch_are_rejected_before_write()
         .qualify_intent_tip(WalFence::Fenced(&old, 2), |_, _| Ok(()))
         .unwrap();
     let new = EpochFencedSequencer::acquire(&lease, scope.wire, 11, 20).unwrap();
-    assert!(
-        writer
-            .qualify_intent_tip(WalFence::Fenced(&old, 11), |_, _| Ok(()))
-            .is_err()
+    assert_err_contains(
+        writer.qualify_intent_tip(WalFence::Fenced(&old, 11), |_, _| Ok(())),
+        "StaleEpochRejected",
     );
     let after = writer
         .qualify_intent_tip(WalFence::Fenced(&new, 11), |_, _| Ok(()))
@@ -288,10 +304,9 @@ fn anchored_missing_replaced_corrupt_names_and_epoch_are_rejected_before_write()
     assert_eq!(before.committed_epoch(), after.committed_epoch());
     assert_eq!(before.fence_epoch(), Some(1));
     assert_eq!(after.fence_epoch(), Some(2));
-    assert!(
-        writer
-            .commit(&frame(1), [2; 32], WalFence::Fenced(&old, 11))
-            .is_err()
+    assert_err_contains(
+        writer.commit(&frame(1), [2; 32], WalFence::Fenced(&old, 11)),
+        "StaleEpochRejected",
     );
     assert_eq!(writer.file.metadata().unwrap().len(), PREFIX_LEN);
     writer
@@ -354,21 +369,25 @@ fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
     };
     let inventory = fs::read(f.path().join("INVENTORY")).unwrap();
     let foreign = LocalFlockSequencer::acquire(&f.root.join("foreign")).unwrap();
-    for (index, metadata_ops, fence) in [
-        (4, 64, WalFence::Local(&f.lock)),
-        (1, 2, WalFence::Local(&f.lock)),
-        (1, 64, WalFence::Local(&foreign)),
+    for (index, metadata_ops, fence, expected) in [
+        (4, 64, WalFence::Local(&f.lock), "WAL segment is not sealed"),
+        (1, 2, WalFence::Local(&f.lock), "anchor work exhausted"),
+        (
+            1,
+            64,
+            WalFence::Local(&foreign),
+            "WAL fence directory mismatch",
+        ),
     ] {
-        assert!(
-            writer
-                .open_sealed_segment(
-                    index,
-                    &memory,
-                    &mut work(metadata_ops, 21),
-                    fence,
-                    |_, _| { panic!("refusal must precede original replay") }
-                )
-                .is_err()
+        assert_err_contains(
+            writer.open_sealed_segment(
+                index,
+                &memory,
+                &mut work(metadata_ops, 21),
+                fence,
+                |_, _| panic!("refusal must precede original replay"),
+            ),
+            expected,
         );
         assert!(!writer.is_poisoned());
         assert_eq!(writer.last_tick(), 22);
@@ -418,17 +437,20 @@ fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
         assert_eq!(decoded.checkpoint_tick(), info.last_tick);
         assert_eq!(decoded.archive_manifest_digest(), [3; 32]);
         assert_eq!(decoded.latest_checkpoint_cid(), [4; 32]);
-        assert!(
-            ArchiveInventoryV2::decode(image, WalScope::new("other", "genesis").unwrap()).is_err()
+        assert_err_contains(
+            ArchiveInventoryV2::decode(image, WalScope::new("other", "genesis").unwrap()),
+            "invalid anchored WAL",
         );
         let mut dirty = image;
         dirty[248] = 1;
-        assert!(ArchiveInventoryV2::decode(dirty, f.scope).is_err());
+        assert_err_contains(
+            ArchiveInventoryV2::decode(dirty, f.scope),
+            "invalid anchored WAL",
+        );
         let mut wrong = open_regular(&segment_path(&f.path(), index), false).unwrap();
-        assert!(
-            decoded
-                .verify_first_retained(&mut wrong, &mut work)
-                .is_err()
+        assert_err_contains(
+            decoded.verify_first_retained(&mut wrong, &mut work),
+            "invalid anchored WAL",
         );
         let mut successor = open_regular(&segment_path(&f.path(), index + 1), false).unwrap();
         let mut short = AnchorRecoveryWork {
@@ -436,10 +458,9 @@ fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
             frames: 0,
             bytes: PREFIX_LEN - 1,
         };
-        assert!(
-            decoded
-                .verify_first_retained(&mut successor, &mut short)
-                .is_err()
+        assert_err_contains(
+            decoded.verify_first_retained(&mut successor, &mut short),
+            "anchor work exhausted",
         );
         assert_eq!(successor.stream_position().unwrap(), 0);
         assert_eq!(short.metadata_ops, 2);
@@ -553,24 +574,24 @@ fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
         byte_len: info.byte_len,
         hash: info.byte_digest,
     };
-    assert!(
-        seal_wal_segment_to_cas(&cas, "archive-recheck", original, mutated_after_replay).is_err()
+    assert_err_contains(
+        seal_wal_segment_to_cas(&cas, "archive-recheck", original, mutated_after_replay),
+        "sealed WAL original identity mismatch",
     );
-    assert!(
-        writer
-            .open_sealed_segment(
-                1,
-                &memory,
-                &mut AnchorRecoveryWork {
-                    metadata_ops: 64,
-                    frames: 7,
-                    bytes: 4 * command_wal::SEGMENT_BYTES,
-                },
-                WalFence::Local(&f.lock),
-                |_, _| panic!("corrupt originals cannot reach replay")
-            )
-            .is_err()
-    );
+    let corrupt_err = writer
+        .open_sealed_segment(
+            1,
+            &memory,
+            &mut AnchorRecoveryWork {
+                metadata_ops: 64,
+                frames: 7,
+                bytes: 4 * command_wal::SEGMENT_BYTES,
+            },
+            WalFence::Local(&f.lock),
+            |_, _| panic!("corrupt originals cannot reach replay"),
+        )
+        .expect_err("corrupt sealed segment must fail");
+    assert_eq!(corrupt_err.kind(), io::ErrorKind::InvalidData);
     assert!(writer.is_poisoned());
     assert_eq!(memory.used(), 0);
 }
@@ -656,19 +677,19 @@ fn denied_preparation_and_stale_prepared_frame_leave_the_anchored_file_unchanged
     let memory = MemoryBudget::new(length, 0).unwrap();
     let short = MemoryBudget::new(length - 1, 0).unwrap();
 
-    assert!(
-        PreparedWalFrame::prepare_with_work(1, 1, &original.payload, &short, |_, _| { Ok(()) })
-            .is_err()
+    assert_err_contains(
+        PreparedWalFrame::prepare_with_work(1, 1, &original.payload, &short, |_, _| Ok(())),
+        "MemoryLimitExceeded",
     );
     assert_eq!(short.used(), 0);
-    assert!(
+    assert_err_contains(
         PreparedWalFrame::prepare_with_work(1, 1, &original.payload, &memory, |_, bytes| {
             if bytes > 491 {
                 return Err(io::Error::other("work exhausted"));
             }
             Ok(())
-        })
-        .is_err()
+        }),
+        "work exhausted",
     );
     assert_eq!(memory.used(), 0);
     let canceled =
@@ -685,10 +706,9 @@ fn denied_preparation_and_stale_prepared_frame_leave_the_anchored_file_unchanged
     let stale =
         PreparedWalFrame::prepare_with_work(0, 1, &original.payload, &memory, |_, _| Ok(()))
             .unwrap();
-    assert!(
-        writer
-            .commit_prepared(stale, [2; 32], WalFence::Local(&fixture.lock))
-            .is_err()
+    assert_err_contains(
+        writer.commit_prepared(stale, [2; 32], WalFence::Local(&fixture.lock)),
+        "invalid anchored WAL",
     );
     assert_eq!(memory.used(), 0);
     assert_eq!(writer.last_tick(), 0);
@@ -711,16 +731,15 @@ fn intent_endpoint_prepays_the_actual_local_and_fenced_binding_reads() {
     let local_record = fs::metadata(local.root.join("BINDING")).unwrap().len();
     let local_required = local_record + INVENTORY_LEN as u64 + PREFIX_LEN;
     let mut seen = None;
-    assert!(
-        local_writer
-            .qualify_intent_endpoint(WalFence::Local(&local.lock), |visits, bytes| {
-                seen = Some((visits, bytes));
-                if bytes > local_required - 1 {
-                    return Err(io::Error::other("short endpoint work"));
-                }
-                Ok(())
-            })
-            .is_err()
+    assert_err_contains(
+        local_writer.qualify_intent_endpoint(WalFence::Local(&local.lock), |visits, bytes| {
+            seen = Some((visits, bytes));
+            if bytes > local_required - 1 {
+                return Err(io::Error::other("short endpoint work"));
+            }
+            Ok(())
+        }),
+        "short endpoint work",
     );
     assert_eq!(seen, Some((64, local_required)));
     assert_eq!(
@@ -783,16 +802,15 @@ fn intent_endpoint_prepays_the_actual_local_and_fenced_binding_reads() {
     let record = fs::metadata(root.join("BINDING")).unwrap().len();
     let required = 2 * record + 32 + INVENTORY_LEN as u64 + PREFIX_LEN;
     let mut seen = None;
-    assert!(
-        fenced
-            .qualify_intent_endpoint(WalFence::Fenced(&lease, 3), |visits, bytes| {
-                seen = Some((visits, bytes));
-                if bytes > required - 1 {
-                    return Err(io::Error::other("short endpoint work"));
-                }
-                Ok(())
-            })
-            .is_err()
+    assert_err_contains(
+        fenced.qualify_intent_endpoint(WalFence::Fenced(&lease, 3), |visits, bytes| {
+            seen = Some((visits, bytes));
+            if bytes > required - 1 {
+                return Err(io::Error::other("short endpoint work"));
+            }
+            Ok(())
+        }),
+        "short endpoint work",
     );
     assert_eq!(seen, Some((96, required)));
     assert_eq!(
@@ -870,7 +888,7 @@ fn qualified_append_rechecks_the_original_writer_before_changing_durable_bytes()
 
     let foreign = Fixture::new();
     let _foreign_writer = foreign.writer().unwrap();
-    assert!(
+    assert_err_contains(
         writer
             .qualify_intent_append(WalFence::Local(&fixture.lock), |_, _| Ok(()))
             .unwrap()
@@ -878,9 +896,9 @@ fn qualified_append_rechecks_the_original_writer_before_changing_durable_bytes()
                 prepare(),
                 [2; 32],
                 WalFence::Local(&foreign.lock),
-                |_, _| Ok(())
-            )
-            .is_err()
+                |_, _| Ok(()),
+            ),
+        "WAL fence directory mismatch",
     );
     assert_eq!(memory.used(), 0);
     assert_eq!(writer.last_tick(), 0);
@@ -1049,5 +1067,25 @@ fn qualified_append_prepays_the_actual_segment_rotation() {
     assert_eq!(
         &fs::read(next_path).unwrap()[PREFIX_LEN as usize..],
         &small.encode().unwrap()
+    );
+}
+
+#[track_caller]
+fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
+    let err = result.expect_err("expected error");
+    let rendered = format!("{err:?}");
+    assert!(
+        rendered.contains(expected),
+        "expected error containing {expected:?}, got {rendered}"
+    );
+}
+
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &[&str]) {
+    let err = result.expect_err("expected error");
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
     );
 }

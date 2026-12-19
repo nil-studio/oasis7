@@ -27,17 +27,15 @@ fn checkpoint_seal_preserves_acked_original_and_same_tip_is_idempotent() {
     let active_path = segment_path(&f.path(), 2);
     let original = fs::read(&first_path).unwrap();
     for (tick, ledger) in [(0, [1; 32]), (1, [3; 32]), (2, [2; 32])] {
-        assert!(
-            writer
-                .seal_at_checkpoint(tick, ledger, &mut work(), WalFence::Local(&f.lock))
-                .is_err()
+        assert_err_contains(
+            writer.seal_at_checkpoint(tick, ledger, &mut work(), WalFence::Local(&f.lock)),
+            "checkpoint is not the current durable WAL tip",
         );
     }
     let mut short = AnchorRecoveryWork { bytes: 1, ..work() };
-    assert!(
-        writer
-            .seal_at_checkpoint(1, [2; 32], &mut short, WalFence::Local(&f.lock))
-            .is_err()
+    assert_err_contains(
+        writer.seal_at_checkpoint(1, [2; 32], &mut short, WalFence::Local(&f.lock)),
+        "anchor work exhausted",
     );
     assert!(!active_path.exists());
     assert!(!writer.is_poisoned());
@@ -77,10 +75,9 @@ fn checkpoint_seal_preserves_acked_original_and_same_tip_is_idempotent() {
     writer
         .commit(&frame(2), [3; 32], WalFence::Local(&f.lock))
         .unwrap();
-    assert!(
-        writer
-            .seal_at_checkpoint(1, [2; 32], &mut work(), WalFence::Local(&f.lock))
-            .is_err()
+    assert_err_contains(
+        writer.seal_at_checkpoint(1, [2; 32], &mut work(), WalFence::Local(&f.lock)),
+        "checkpoint is not the current durable WAL tip",
     );
     assert_eq!(writer.last_tick(), 2);
 }
@@ -240,7 +237,10 @@ fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
         .unwrap();
     drop(writer);
     let leaf = OsStr::new("wal");
-    assert!(ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).is_err());
+    assert_err_contains(
+        ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()),
+        "invalid anchored WAL",
+    );
 
     let named = f.path().join("INVENTORY");
     let encoded = selected.encode();
@@ -262,7 +262,10 @@ fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
     );
     std::os::unix::fs::symlink(&f.path(), f.root.join("alias")).unwrap();
     for foreign in [OsStr::new("alias"), OsStr::new("nested/../wal")] {
-        assert!(ArchiveInventoryV2::read_selected(foreign, f.scope, &mut work(), fence()).is_err());
+        assert_err_contains(
+            ArchiveInventoryV2::read_selected(foreign, f.scope, &mut work(), fence()),
+            "invalid anchored WAL",
+        );
     }
     let original = fs::read(&first).unwrap();
     fs::write(
@@ -270,7 +273,14 @@ fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
         &original[..usize::try_from(PREFIX_LEN).unwrap() - 1],
     )
     .unwrap();
-    assert!(ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).is_err());
+    assert_err_any(
+        ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()),
+        &[
+            "UnexpectedEof",
+            "failed to fill whole buffer",
+            "invalid anchored WAL",
+        ],
+    );
     assert!(!retired.exists());
     assert_eq!(fs::read(&named).unwrap(), encoded);
 
@@ -304,12 +314,11 @@ fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
         writer.open_sealed_segment(1, &memory, &mut work(), fence(), |_, _| panic!("retired segment reached the visitor")),
         Err(error) if error.kind() == io::ErrorKind::InvalidInput
     ));
-    assert!(
-        writer
-            .scan_committed(&memory, &mut work(), fence(), |_| panic!(
-                "genesis reader reached archived original"
-            ))
-            .is_err()
+    assert_err_contains(
+        writer.scan_committed(&memory, &mut work(), fence(), |_| {
+            panic!("genesis reader reached archived original")
+        }),
+        "archive checkpoint required",
     );
     assert!(!writer.is_poisoned());
     writer
@@ -329,7 +338,7 @@ fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
         advanced.latest_checkpoint_cid(),
         selected.latest_checkpoint_cid()
     );
-    assert!(
+    assert_err_any(
         AnchoredWriter::recover_selected_archive_paid_linked(
             leaf,
             f.scope,
@@ -338,8 +347,11 @@ fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
             &mut work(),
             fence(),
             |_, _, _| panic!("superseded selected image reached application"),
-        )
-        .is_err()
+        ),
+        &[
+            "committed WAL checkpoint selection changed",
+            "invalid anchored WAL",
+        ],
     );
     let writer = recover(advanced, &[2, 3, 4]);
     assert_eq!(writer.last_tick(), 4);
@@ -428,7 +440,7 @@ fn archive_inventory_sync_and_rename_failures_recover_the_visible_selection() {
                 Ok(())
             }
         });
-        assert!(result.is_err());
+        assert_err_contains(result, "archive namespace interrupted");
         assert!(writer.is_poisoned());
         assert_eq!(fs::read(&retired).unwrap(), old);
         drop(writer);
@@ -438,7 +450,7 @@ fn archive_inventory_sync_and_rename_failures_recover_the_visible_selection() {
         let selected = ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence());
         let mut writer = if failed_phase == 1 {
             assert!(temporary.exists());
-            assert!(selected.is_err());
+            assert_err_contains(selected, "invalid anchored WAL");
             let (mut recovered, ledger) = AnchoredWriter::recover_genesis_paid_linked(
                 &f.path(),
                 f.scope,
@@ -521,7 +533,7 @@ fn checkpoint_heads_stay_provisional_until_the_wal_inventory_is_selected() {
                     Ok(())
                 }
             });
-        assert!(stopped.is_err());
+        assert_err_contains(stopped, "interrupted checkpoint publication");
         assert!(writer.is_poisoned());
         assert_eq!(fs::read(&retained).unwrap(), original);
         drop(writer);
@@ -541,7 +553,7 @@ fn checkpoint_heads_stay_provisional_until_the_wal_inventory_is_selected() {
             )
             .unwrap()
         } else {
-            assert!(selected.is_err());
+            assert_err_contains(selected, "invalid anchored WAL");
             let mut recovered = AnchoredWriter::recover_genesis_paid_linked(
                 &root,
                 f.scope,
@@ -556,11 +568,11 @@ fn checkpoint_heads_stay_provisional_until_the_wal_inventory_is_selected() {
                 },
             )
             .unwrap();
-            assert!(
+            assert_err_contains(
                 recovered
                     .0
-                    .check_archive_checkpoint_heads(&mut work(), fence())
-                    .is_err()
+                    .check_archive_checkpoint_heads(&mut work(), fence()),
+                "invalid anchored WAL",
             );
             recovered
         };
@@ -577,17 +589,15 @@ fn checkpoint_heads_stay_provisional_until_the_wal_inventory_is_selected() {
         assert!(!world.join("ARCHIVE_HEAD.tmp").exists());
         assert!(!world.join("LATEST_CHECKPOINT.tmp").exists());
         assert_eq!(fs::read(&retained).unwrap(), original);
-        assert!(
-            writer
-                .read_retired_archive_original::<()>(archive, 2, &mut work(), fence(), |_, _| {
-                    panic!("a warm original cannot enter retirement preflight")
-                })
-                .is_err()
+        assert_err_contains(
+            writer.read_retired_archive_original::<()>(archive, 2, &mut work(), fence(), |_, _| {
+                panic!("a warm original cannot enter retirement preflight")
+            }),
+            "segment is not retired",
         );
-        assert!(
-            writer
-                .read_retired_archive_original(archive, 1, &mut work(), fence(), |_, _| Ok(()))
-                .is_err()
+        assert_err_contains(
+            writer.read_retired_archive_original(archive, 1, &mut work(), fence(), |_, _| Ok(())),
+            "invalid anchored WAL",
         );
         let copied = writer
             .read_retired_archive_original(archive, 1, &mut work(), fence(), |length, source| {
@@ -612,17 +622,19 @@ fn checkpoint_heads_stay_provisional_until_the_wal_inventory_is_selected() {
         assert_ne!(advanced, archive);
 
         fs::write(world.join("LATEST_CHECKPOINT"), b"foreign checkpoint").unwrap();
-        assert!(
-            writer
-                .check_archive_checkpoint_heads(&mut work(), fence())
-                .is_err()
+        assert_err_contains(
+            writer.check_archive_checkpoint_heads(&mut work(), fence()),
+            "invalid anchored WAL",
         );
-        assert!(
-            writer
-                .read_retired_archive_original::<()>(advanced, 1, &mut work(), fence(), |_, _| {
-                    panic!("a foreign checkpoint head cannot lend an original")
-                })
-                .is_err()
+        assert_err_contains(
+            writer.read_retired_archive_original::<()>(
+                advanced,
+                1,
+                &mut work(),
+                fence(),
+                |_, _| panic!("a foreign checkpoint head cannot lend an original"),
+            ),
+            "invalid anchored WAL",
         );
         assert_eq!(fs::read(&retained).unwrap(), original);
     }
@@ -711,12 +723,16 @@ fn strict_cold_reopen_requires_both_committed_heads_after_real_publish_cuts() {
         let outcome =
             writer.publish_archive_selection(second, &mut work(), fence(), true, &mut |phase| {
                 if Some(phase) == cut {
-                    assert!(LocalFlockSequencer::acquire(&world.0).is_err());
+                    assert_err_contains(LocalFlockSequencer::acquire(&world.0), "WouldBlock");
                     return Err(io::Error::other("injected cold publication cut"));
                 }
                 Ok(())
             });
-        assert_eq!(outcome.is_err(), cut.is_some());
+        if cut.is_some() {
+            assert_err_contains(outcome, "injected cold publication cut");
+        } else {
+            outcome.unwrap();
+        }
         drop(writer);
         drop(lock);
 
@@ -824,7 +840,7 @@ fn strict_cold_reopen_requires_both_committed_heads_after_real_publish_cuts() {
                 &mut work(),
                 fence(),
                 |wire, parent, original| {
-                    assert!(LocalFlockSequencer::acquire(&world.0).is_err());
+                    assert_err_contains(LocalFlockSequencer::acquire(&world.0), "WouldBlock");
                     seen.push(original.tick);
                     replay(wire, parent, original)
                 },
@@ -850,22 +866,21 @@ fn failed_checkpoint_publication_recovers_the_original_tip() {
             .unwrap();
         let first_path = segment_path(&f.path(), 1);
         let original = fs::read(&first_path).unwrap();
-        assert!(
-            writer
-                .seal_checkpoint_with_io(
-                    1,
-                    [2; 32],
-                    &mut work(),
-                    WalFence::Local(&f.lock),
-                    &mut |observed| {
-                        if observed == phase {
-                            Err(io::Error::other("checkpoint publication fault"))
-                        } else {
-                            Ok(())
-                        }
+        assert_err_contains(
+            writer.seal_checkpoint_with_io(
+                1,
+                [2; 32],
+                &mut work(),
+                WalFence::Local(&f.lock),
+                &mut |observed| {
+                    if observed == phase {
+                        Err(io::Error::other("checkpoint publication fault"))
+                    } else {
+                        Ok(())
                     }
-                )
-                .is_err()
+                },
+            ),
+            "checkpoint publication fault",
         );
         assert!(writer.is_poisoned());
         drop(writer);
@@ -896,4 +911,24 @@ fn failed_checkpoint_publication_recovers_the_original_tip() {
         );
         assert_eq!(read_inventory(&f.path(), f.scope).unwrap().active, 2);
     }
+}
+
+#[track_caller]
+fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
+    let err = result.expect_err("expected error");
+    let rendered = format!("{err:?}");
+    assert!(
+        rendered.contains(expected),
+        "expected error containing {expected:?}, got {rendered}"
+    );
+}
+
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &[&str]) {
+    let err = result.expect_err("expected error");
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
 }
