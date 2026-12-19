@@ -337,3 +337,65 @@ fn verified_expected_cas_artifact_needs_no_fetch_or_compiler() {
     assert_eq!(loaded, bytes);
     fs::remove_dir_all(root).expect("remove fixture");
 }
+
+#[test]
+fn memory_wasm_artifact_store_verifies_hits_and_rejects_hash_mismatch() {
+    let store = MemoryWasmArtifactStore::new();
+    let bytes = b"\0asmmemory-verified-artifact";
+    let hash = sha256_hex(bytes);
+
+    let mismatch = store
+        .put_verified(
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            bytes,
+        )
+        .expect_err("wrong digest rejected");
+    assert!(matches!(
+        mismatch,
+        MaterializeError::Store(oasis7_proto::world_error::WorldError::BlobHashMismatch { .. })
+    ));
+
+    assert!(!store.has_blob(&hash).expect("probe missing"));
+    store.put_verified(&hash, bytes).expect("put verified");
+    store
+        .record_module_hash("m9.test.memory", &hash)
+        .expect("record module hash");
+    assert!(store.has_blob(&hash).expect("probe present"));
+    assert_eq!(
+        store.cached_module_hash("m9.test.memory").as_deref(),
+        Some(hash.as_str())
+    );
+
+    let loaded = load_builtin_wasm_with_store(
+        "m9.test.memory",
+        &[hash.as_str()],
+        &store,
+        Path::new("/unused/repo"),
+    )
+    .expect("memory store hit bypasses host IO");
+    assert_eq!(loaded, bytes);
+}
+
+#[test]
+fn memory_wasm_artifact_store_serves_cached_expected_secondary_hash() {
+    let store = MemoryWasmArtifactStore::new();
+    let primary_missing = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let secondary_bytes = b"\0asmsecondary-cached-artifact";
+    let secondary_hash = sha256_hex(secondary_bytes);
+
+    store
+        .put_verified(&secondary_hash, secondary_bytes)
+        .expect("put secondary");
+    store
+        .record_module_hash("m9.test.secondary", &secondary_hash)
+        .expect("record secondary");
+
+    let loaded = load_builtin_wasm_with_store(
+        "m9.test.secondary",
+        &[primary_missing, secondary_hash.as_str()],
+        &store,
+        Path::new("/unused/repo"),
+    )
+    .expect("secondary expected hash served from store");
+    assert_eq!(loaded, secondary_bytes);
+}

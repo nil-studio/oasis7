@@ -2,17 +2,19 @@
 mod config;
 mod http;
 mod management;
+mod preset;
+mod records;
+mod sessions;
 pub(super) use http::handle_request;
+pub(crate) use records::Principal;
 #[cfg(test)]
 mod tests;
 use super::hosted_identity::{IdentityReply, IdentityService};
 use config::Config;
-use oasis7_model_provider::connection::{
-    BindingTarget, ConnectionError, ConnectionManager, ConnectionSnapshot, MonotonicClock,
-    Principal,
-};
+use records::{ConnectionError, ConnectionSnapshot, MonotonicClock, RunState};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sessions::ConnectionManager;
 use std::sync::{Arc, Mutex};
 
 pub(super) const PREFIX: &str = "/v1/agent-client";
@@ -62,7 +64,6 @@ impl HostedModelClient {
         };
         let manager = ConnectionManager::new(
             Arc::new(authority),
-            Arc::new(|_: &Principal, _: &BindingTarget| false),
             Arc::new(MonotonicClock::default()),
             config.limits.clone(),
         )
@@ -178,18 +179,13 @@ struct Operation {
 fn snapshot(connection: &ConnectionSnapshot) -> Value {
     let mut value = serde_json::to_value(connection).unwrap_or(json!({}));
     value["run_generation"] = json!(connection.generation);
-    value["run_state"] = json!(if connection.run_state
-        == oasis7_model_provider::connection::RunState::Active
-    {
+    value["run_state"] = json!(if connection.run_state == RunState::Active {
         "running"
     } else {
         "stopped"
     });
     value["calls_spent"] = json!(connection.budget.calls);
     value["tokens_reserved"] = json!(connection.budget.tokens);
-    if connection.state == oasis7_model_provider::connection::ConnectionState::Draft {
-        value["state"] = json!("checking");
-    }
     value
 }
 pub(super) fn error(status: u16, code: &str) -> IdentityReply {
@@ -204,9 +200,6 @@ fn connection_error(error_code: ConnectionError) -> IdentityReply {
         ConnectionError::Unavailable => error(404, "not_found"),
         ConnectionError::Conflict => error(409, "version_conflict"),
         ConnectionError::BudgetExceeded => error(409, "budget_exhausted"),
-        ConnectionError::CapacityExceeded => error(409, "connection_capacity_exceeded"),
-        ConnectionError::BindingDenied => error(409, "game_executor_unavailable"),
-        ConnectionError::NotReady => error(409, "model_unavailable"),
         _ => error(400, "invalid_request"),
     }
 }

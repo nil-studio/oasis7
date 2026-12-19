@@ -272,9 +272,7 @@ fn current_and_fixed_reads_are_signed_by_existing_node_key_and_formal_proof_path
 #[test]
 fn formal_changes_empty_range_is_qualified_and_substituted_stream_is_rejected() {
     use oasis7_world_service::{
-        formal_read::FormalReadVerifier,
-        formal_result::{VerifiedFormalChangesCursorV1, verify_formal_changes_page},
-        wire::FormalAuthenticatedChangesV1,
+        formal_read::FormalReadVerifier, wire::FormalAuthenticatedChangesV1,
     };
     use oasis7_client_api::world_service::FormalBusinessChangesPageV1;
     let (world, trust, anchor) = fixture_trust();
@@ -299,14 +297,15 @@ fn formal_changes_empty_range_is_qualified_and_substituted_stream_is_rejected() 
     let verified = verifier
         .verify_view(&view, &read.request, &read.subject_public_key)
         .unwrap();
-    let cursor = VerifiedFormalChangesCursorV1::from_verified_view(
-        &verified,
-        &view,
-        &read.request,
-        &read.subject_public_key,
-        "test-authority",
-    )
-    .unwrap();
+    let cursor =
+        oasis7_game_client::formal_business::VerifiedFormalChangesCursorV1::from_verified_view(
+            &verified,
+            &view,
+            &read.request,
+            &read.subject_public_key,
+            "test-authority",
+        )
+        .unwrap();
     let mut request = FormalAuthenticatedChangesV1 {
         schema_version: 1,
         cursor: cursor.cursor().clone(),
@@ -326,16 +325,12 @@ fn formal_changes_empty_range_is_qualified_and_substituted_stream_is_rejected() 
         &hex::encode(signer.verifying_key().to_bytes()),
     )
     .unwrap();
-    let page = verify_formal_changes_page(
+    changes_checks::assert_qualified_empty_range(
         &mut verifier,
         &cursor,
-        "test-authority",
         &signed.payload,
         &request.read.subject_public_key,
-    )
-    .unwrap();
-    assert!(page.changes().is_empty());
-    assert_eq!(page.next_cursor().cursor(), cursor.cursor());
+    );
     request.cursor.stream_id = "substituted-stream".into();
     let reply = service.handle("POST", CHANGES_PATH, &serde_json::to_vec(&request).unwrap());
     assert_eq!(reply.status, 503);
@@ -875,6 +870,8 @@ fn fixed_formal_lookup_selects_exact_publication_and_rejects_identity_or_signatu
     stop_test_node(&node);
 }
 
+#[path = "formal_live_changes_checks.rs"]
+mod changes_checks;
 #[path = "formal_live_read_error_tests.rs"]
 mod read_error_tests;
 

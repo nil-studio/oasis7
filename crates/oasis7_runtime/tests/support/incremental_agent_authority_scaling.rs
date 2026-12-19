@@ -1,64 +1,22 @@
 use super::agent_authority_scale_fixture::*;
-use std::{cell::Cell, sync::Arc};
-struct CountState<'a, R> {
-    source: &'a R,
-    calls: Cell<u64>,
-    bytes: Cell<u64>,
-}
-impl<R: MerkleNodeReader> MerkleNodeReader for CountState<'_, R> {
-    type Node = R::Node;
-    fn allocation_class(&self) -> Option<MemoryClass> {
-        self.source.allocation_class()
-    }
-    fn allocation_budget(&self) -> Option<&MemoryBudget> {
-        self.source.allocation_budget()
-    }
-    fn read_node(&self, id: &str, max: usize) -> Result<Option<Self::Node>, String> {
-        let result = self.source.read_node(id, max)?;
-        if let Some(ref page) = result {
-            self.calls.set(self.calls.get() + 1);
-            self.bytes
-                .set(self.bytes.get() + page.as_ref().len() as u64);
-        }
-        Ok(result)
-    }
-}
-struct CountValue<'a, R> {
-    source: &'a R,
-    calls: Cell<u64>,
-    bytes: Cell<u64>,
-}
-impl<R: ValueNodeReader> ValueNodeReader for CountValue<'_, R> {
-    fn read_node(
-        &self,
-        id: &[u8; 32],
-        max: usize,
-        memory: &MemoryBudget,
-        class: MemoryClass,
-    ) -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
-        let page = self.source.read_node(id, max, memory, class)?;
-        self.calls.set(self.calls.get() + 1);
-        self.bytes.set(self.bytes.get() + page.len() as u64);
-        Ok(page)
-    }
+#[allow(clippy::duplicate_mod)]
+#[path = "incremental_family_pages_harness.rs"]
+mod pages_harness;
+use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
+use std::cell::Cell;
+
+fn physical() -> PageIoBudget {
+    physical_scope()
 }
 
-use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
 fn state_error(e: oasis7_distfs::incremental_page_store::PageStoreError) -> ValueTreeError {
-    use oasis7_distfs::incremental_page_store::PageStoreError as E;
-    match e {
-        E::Memory(error) => ValueTreeError::Memory(error),
-        E::ResourceLimited(reason) => ValueTreeError::ResourceLimited(reason),
-        E::Cancelled => ValueTreeError::Cancelled,
-        E::Io(error) => ValueTreeError::Io(error),
-        E::Missing(_) => ValueTreeError::Io(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "agent authority physical page missing",
-        )),
-        E::Corrupt(reason) => ValueTreeError::Invalid(reason),
-        E::UnsupportedPlatform => ValueTreeError::Invalid("agent authority physical platform"),
-    }
+    pages_harness::page_store_state_error(
+        e,
+        "agent authority physical page missing",
+        "agent authority physical platform",
+    )
 }
+
 pub(crate) fn exercise(compressions: &[PageCompression], text_sizes: [usize; 2]) {
     assert_eq!(text_sizes[0], 8_000);
     assert!(text_sizes[1] > 2 * VALUE_CHUNK_BYTES);
@@ -205,7 +163,7 @@ pub(crate) fn exercise(compressions: &[PageCompression], text_sizes: [usize; 2])
                 id: " outer intent ",
             };
             let guard = overlay.transaction.guard();
-            let proof = change_qualified_agent_authority_cell_v1(
+            let _proof = change_qualified_agent_authority_cell_v1(
                 AgentAuthorityCellChangeV1 {
                     key,
                     cell: AgentAuthorityCellV1::Column(AgentAuthorityColumnV1::Intent(
@@ -224,22 +182,21 @@ pub(crate) fn exercise(compressions: &[PageCompression], text_sizes: [usize; 2])
             )
             .unwrap()
             .unwrap();
-            let _proof = proof;
             let guard = tx.guard();
             let sealed = tx.seal(&guard, &live, 1).unwrap();
             let state2 = store
                 .state_session(physical_scope(), MemoryClass::Ordinary)
                 .unwrap();
-            let counted_state = CountState {
+            let counted_state = pages_harness::CountState {
                 source: &state2,
-                calls: std::cell::Cell::new(0),
-                bytes: std::cell::Cell::new(0),
+                calls: Cell::new(0),
+                bytes: Cell::new(0),
             };
             let values2 = store.value_session(physical_scope());
-            let counted_values = CountValue {
+            let counted_values = pages_harness::CountValue {
                 source: &values2,
-                calls: std::cell::Cell::new(0),
-                bytes: std::cell::Cell::new(0),
+                calls: Cell::new(0),
+                bytes: Cell::new(0),
             };
             let verifier = TransitionVerifier {
                 parent: &parent,
@@ -288,16 +245,6 @@ pub(crate) fn exercise(compressions: &[PageCompression], text_sizes: [usize; 2])
             );
             observed.push((calls, bytes));
         }
-        let [small, large] = observed.as_slice() else {
-            unreachable!()
-        };
-        assert!(
-            large.0 <= small.0 + 64,
-            "receiver scanned unchanged text paths: {observed:?}"
-        );
-        assert!(
-            large.1 <= small.1 + (64 << 10),
-            "receiver read unchanged text: {observed:?}"
-        );
+        pages_harness::assert_page_read_scaling(&observed);
     }
 }

@@ -6138,7 +6138,6 @@ dependencies = [
  "oasis7_custody_core",
  "oasis7_game_client",
  "oasis7_hosted_access",
- "oasis7_model_provider",
  "oasis7_observability",
  "oasis7_proto",
  "openssl",
@@ -6235,8 +6234,6 @@ dependencies = [
  "async-openai",
  "eventsource-stream",
  "futures-util",
- "getrandom 0.4.4",
- "hex",
  "oasis7_agent_api",
  "oasis7_agent_harness",
  "reqwest 0.13.5",
@@ -6244,7 +6241,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "toml 1.1.6+spec-1.1.0",
- "zeroize",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod host {
-    use oasis7_cas::{BlobStore, HashAlgorithm, LocalCasStore};
+    use oasis7_wasm_materializer::{LocalCasWasmArtifactStore, WasmArtifactStore};
     use sha2::{Digest, Sha256};
     use std::env;
     use std::fs;
@@ -119,7 +119,7 @@ mod host {
             )
         })?;
 
-        let store = LocalCasStore::new_with_hash_algorithm(&options.root, HashAlgorithm::Sha256);
+        let store = LocalCasWasmArtifactStore::new(&options.root);
         let mut module_count = 0usize;
         let mut newly_written = 0usize;
 
@@ -149,7 +149,7 @@ mod host {
                 ));
             }
 
-            let existed = store.has(&actual_hash).map_err(|error| {
+            let existed = store.has_blob(&actual_hash).map_err(|error| {
                 format!(
                     "failed to check distfs blob existence hash={} root={}: {error:?}",
                     actual_hash,
@@ -157,7 +157,7 @@ mod host {
                 )
             })?;
 
-            store.put(&actual_hash, &bytes).map_err(|error| {
+            store.put_verified(&actual_hash, &bytes).map_err(|error| {
                 format!(
                     "failed to put distfs blob hash={} module_id={} root={}: {error:?}",
                     actual_hash,
@@ -165,6 +165,7 @@ mod host {
                     options.root.display()
                 )
             })?;
+            let _ = store.record_module_hash(&module_id, &actual_hash);
 
             if !existed {
                 newly_written += 1;

@@ -9,7 +9,7 @@
 
 Launcher 的旧托管路径仅提供按登录会话隔离的状态查询、Stop 和 Forget。新进程禁止创建连接、检查模型、激活和续租，也不加载设备或启动执行线程。Browser BYOK 采用[网页自带模型连接](self-supplied-model-connection.design.md#des-byok-001)的浏览器直连路径。迁移时先停止旧进程并核对未决原件，旧 Key 不导出到浏览器。
 
-原生托管会话的 `SessionModelProvider`、`probe`、`protocol` 和 `transport` 模块已退役。Rust 调用方不能再用请求许可读取 Key 或向供应商发请求。管理记录只保留配置标识、会话与记账状态，初始化时校验后立即清除传入的 Key。过期或撤权后，迟到的回执不能重新启用记录或退还预留预算。旧进程仍须按下文逐个核验。
+原生托管会话的 `SessionModelProvider`、`probe`、`protocol` 和 `transport` 模块已退役。模型库已删除公开的 `connection` 和 `preset` 模块。Launcher 私有管理记录不接受 Key，也没有创建、探测、续租、预留预算或提交供应商回执的 Rust 入口。Stop 和 Forget 保留原预算读数，过期或撤权后重放旧操作不能重新启用记录。旧进程仍须按下文逐个核验。
 
 管理接口复用 hosted identity 的精确 Origin、CSRF、JSON 与数据库撤销校验。未配置时，能力接口报告 `deployment_unavailable`。对于仍在运行的旧版本，已有世界作业继续遵循 Runtime 原结果合同。连接 Stop 和 Forget 都不能撤回已经受理的世界操作。
 

@@ -3,7 +3,7 @@ name = "oasis7_model_provider"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "Hosted connection management and simulator model inference"
+description = "Simulator model inference and native completion adapters"
 
 [dependencies]
 oasis7_agent_api = { path = "../oasis7_agent_api" }
@@ -15,9 +15,6 @@ tokio = { version = "1", features = ["rt", "time"] }
 toml = "1.1.6"
 serde_json.workspace = true
 serde.workspace = true
-getrandom = "0.4"
-hex.workspace = true
-zeroize = "1"
 
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
