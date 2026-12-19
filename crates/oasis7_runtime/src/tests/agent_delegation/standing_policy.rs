@@ -164,13 +164,16 @@ fn stale_act_envelope(world: &World, nonce: &str, action: Action) -> AgentDecisi
 }
 
 fn set_factory_durability(world: &mut World, durability_ppm: i64) {
-    let mut snap = world.snapshot();
-    snap.state
-        .factories
-        .get_mut("factory")
-        .unwrap()
-        .durability_ppm = durability_ppm;
-    *world = World::from_snapshot(snap, world.journal().clone()).unwrap();
+    world
+        .mutate_state_and_refresh_tick_consensus_for_test(|state| {
+            state.factories.get_mut("factory").unwrap().durability_ppm = durability_ppm;
+        })
+        .unwrap();
+    *world = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
+    assert_eq!(
+        world.state().factories["factory"].durability_ppm,
+        durability_ppm
+    );
 }
 
 fn assert_escalated(world: &World, kind: StandingPolicyEscalationTriggerKindV1) {
@@ -237,6 +240,11 @@ fn setup_standing_policy_world(
     world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, electricity)
         .unwrap();
+    // The fixture setters change balances after the last factory tick.
+    // Refresh that tick before installing any grant or exercising owner controls.
+    world
+        .mutate_state_and_refresh_tick_consensus_for_test(|_| {})
+        .unwrap();
     install_smelt_grant(&mut world, grant_limit);
     let key = SigningKey::from_bytes(&[7_u8; 32]);
     let host = TestHost(hex::encode(key.verifying_key().to_bytes()));
@@ -262,6 +270,24 @@ fn setup_standing_policy_world(
         StandingPolicyControlDispositionV1::ExactReplay
     );
     (world, ctx)
+}
+
+#[test]
+fn standing_policy_restore_rejects_durability_changed_after_checkpoint() {
+    let (world, _) = setup_standing_policy_world(100, 100, 20, guardrails(20, 2, 600_000));
+    world.verify_tick_consensus_chain().unwrap();
+    let mut stale = world.snapshot();
+    stale
+        .state
+        .factories
+        .get_mut("factory")
+        .unwrap()
+        .durability_ppm = 450_000;
+    assert!(matches!(
+        World::from_snapshot(stale, world.journal().clone()),
+        Err(WorldError::DistributedValidationFailed { reason })
+            if reason.starts_with("latest state root mismatch")
+    ));
 }
 
 #[test]
