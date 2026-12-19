@@ -72,10 +72,13 @@ struct Connection {
 }
 impl Connection {
     fn is_live(&self) -> bool {
-        !matches!(
-            self.state,
-            ConnectionState::Revoked | ConnectionState::Expired
-        )
+        match self.state {
+            ConnectionState::Draft
+            | ConnectionState::Checking
+            | ConnectionState::Ready
+            | ConnectionState::Blocked => true,
+            ConnectionState::Revoked | ConnectionState::Expired => false,
+        }
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
