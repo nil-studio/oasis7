@@ -142,6 +142,22 @@ pub(crate) fn capture(
     persist(&data_dir, operation_id, &plan)
 }
 
+// A bounded pair of independent reads within one descriptor boundary.
+// Join before propagating either result, retaining the original error order.
+fn read_pair<A, B: Send>(
+    first: impl FnOnce() -> Result<A, String>,
+    second: impl FnOnce() -> Result<B, String> + Send,
+) -> Result<(A, B), String> {
+    std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new()
+            .spawn_scoped(scope, second)
+            .map_err(|error| error.to_string())?;
+        let a = first();
+        let b = worker.join();
+        Ok((a?, b.map_err(|_| "package snapshot worker panicked")??))
+    })
+}
+
 fn inspect_pair(
     config_path: &Path,
     data_dir: &Path,
@@ -161,25 +177,43 @@ fn inspect_pair(
     if !data_dir.is_absolute() {
         return Err("runtime compatibility data directory must be absolute".into());
     }
-    let prior_snapshot = super::preimage::loaded_image_snapshot()?;
-    let prior_runtime_path = prior_snapshot.path.clone();
-    let prior_runtime_sha256 = prior_snapshot.sha256.clone();
-    let candidate_snapshot = super::preimage::file_snapshot(&candidate.runtime_binary)?;
-    let candidate_runtime_path = candidate_snapshot.path.clone();
-    let candidate_runtime_sha256 = candidate_snapshot.sha256.clone();
-    if candidate_runtime_sha256 != candidate.runtime_sha256 {
-        return Err("candidate runtime changed before compatibility descriptor capture".into());
-    }
-    let selected_snapshot = super::preimage::current_runtime_snapshot(request)?;
-    if prior_snapshot.path != selected_snapshot.path
-        || prior_snapshot.device != selected_snapshot.device
-        || prior_snapshot.inode != selected_snapshot.inode
-        || prior_snapshot.sha256 != selected_snapshot.sha256
-    {
+    use super::preimage::{file_snapshot, loaded_image_snapshot, with_current_runtime};
+    let ((prior_snapshot, candidate_snapshot), selected_snapshot) =
+        with_current_runtime(request, || {
+            read_pair(loaded_image_snapshot, || {
+                let snapshot = file_snapshot(&candidate.runtime_binary)?;
+                if snapshot.sha256 != candidate.runtime_sha256 {
+                    return Err(
+                        "candidate runtime changed before compatibility descriptor capture".into(),
+                    );
+                }
+                Ok(snapshot)
+            })
+        })?;
+    if prior_snapshot != selected_snapshot {
         return Err(
             "compatibility stage executable is not the exact currently selected runtime".into(),
         );
     }
+    let prior_runtime_path = prior_snapshot.path.clone();
+    let prior_runtime_sha256 = prior_snapshot.sha256.clone();
+    let candidate_runtime_path = candidate_snapshot.path.clone();
+    let candidate_runtime_sha256 = candidate_snapshot.sha256.clone();
+    let recheck_prior = |message: &str| {
+        read_pair(
+            || {
+                (loaded_image_snapshot()? == prior_snapshot)
+                    .then_some(())
+                    .ok_or_else(|| message.to_owned())
+            },
+            || {
+                (file_snapshot(&prior_runtime_path)? == prior_snapshot)
+                    .then_some(())
+                    .ok_or_else(|| message.to_owned())
+            },
+        )
+        .map(|_| ())
+    };
     let prior_descriptor = run_descriptor(
         "prior",
         &prior_runtime_path,
@@ -188,11 +222,10 @@ fn inspect_pair(
         &prior_runtime_sha256,
         None,
     )?;
-    if super::preimage::loaded_image_snapshot()? != prior_snapshot
-        || super::preimage::file_snapshot(&prior_runtime_path)? != prior_snapshot
-        || super::preimage::current_runtime_snapshot(request)? != selected_snapshot
-    {
-        return Err("selected prior runtime changed while compatibility was being probed".into());
+    let prior_changed = "selected prior runtime changed while compatibility was being probed";
+    let (_, selected) = with_current_runtime(request, || recheck_prior(prior_changed))?;
+    if selected != selected_snapshot {
+        return Err(prior_changed.into());
     }
     let minimum_full_sync_cut = if prior_descriptor["runtime_profile"]
         == super::super::formal_full_sync::PROFILE
@@ -219,12 +252,19 @@ fn inspect_pair(
         &candidate_runtime_sha256,
         minimum_cut_file.as_ref(),
     )?;
-    if super::preimage::file_snapshot(&candidate_runtime_path)? != candidate_snapshot
-        || super::preimage::loaded_image_snapshot()? != prior_snapshot
-        || super::preimage::file_snapshot(&prior_runtime_path)? != prior_snapshot
-        || super::preimage::current_runtime_snapshot(request)? != selected_snapshot
-    {
-        return Err("package runtime path changed while compatibility was being probed".into());
+    let changed = "package runtime path changed while compatibility was being probed";
+    let (_, selected) = with_current_runtime(request, || {
+        read_pair(
+            || {
+                (file_snapshot(&candidate_runtime_path)? == candidate_snapshot)
+                    .then_some(())
+                    .ok_or_else(|| changed.to_owned())
+            },
+            || recheck_prior(changed),
+        )
+    })?;
+    if selected != selected_snapshot {
+        return Err(changed.into());
     }
     if let (Some(cut), Some(file)) = (&minimum_full_sync_cut, &minimum_cut_file)
         && (candidate_descriptor["minimum_full_sync_cut_sha256"] != file.sha256
