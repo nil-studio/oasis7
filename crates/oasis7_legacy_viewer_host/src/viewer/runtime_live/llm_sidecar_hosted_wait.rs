@@ -1,8 +1,11 @@
 //! Original Wait admission and settlement through bounded transport jobs.
 use super::*;
 use crate::viewer::runtime_live::agent_service_io::*;
-use crate::world_service::wire::SchedulerOperationV1;
+use oasis7_client_api::legacy_world_service::{SchedulerOperationV1, WorldServicePayloadV1};
 use oasis7_client_api::world_service::*;
+use oasis7_game_client::{
+    read_projection::WorldReadProjectionV1, world_service_client::ClientWorldProfile,
+};
 #[path = "llm_sidecar_hosted_wait_rejection.rs"]
 mod rejection;
 #[path = "llm_sidecar_hosted_wait_resumed.rs"]
@@ -25,9 +28,10 @@ impl HostedWait {
         &self,
         active: &ProviderContextState,
     ) -> bool {
-        self.decision.cognition.as_ref().is_some_and(|c| {
-            super::service_orphan_recovery::same_provider_context(active, &c.request)
-        })
+        self.decision
+            .cognition
+            .as_ref()
+            .is_some_and(|c| active == &c.request)
     }
 
     fn validate_decision(decision: &async_support::RuntimeLlmDecision) -> Result<(), String> {
@@ -322,15 +326,13 @@ impl RuntimeLlmSidecar {
                 return Err("restored issued Wait signed checkpoint missing".into());
             }
             if let Some(pending) = &pending {
-                let crate::world_service::wire::WorldServicePayloadV1::Scheduler(signed) =
-                    &pending.payload
-                else {
+                let WorldServicePayloadV1::Scheduler(signed) = &pending.payload else {
                     return Err("restored Wait signed operation missing".into());
                 };
-                crate::world_service::verify_read_request("scheduler", signed)?;
+                verify_read_request("scheduler", signed)?;
                 if signed.request.operation
                     != SchedulerOperationV1::AdmitContinuation(wait.runtime.clone())
-                    || crate::world_service::derive_correlation(
+                    || WorldReadProjectionV1::derive_correlation(
                         pending.correlation.key.world.clone(),
                         &pending.payload,
                     )? != pending.correlation

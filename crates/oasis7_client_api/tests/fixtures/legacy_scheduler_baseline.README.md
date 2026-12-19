@@ -13,7 +13,8 @@ optional defaults, budget, resume, terminal/replan handoff, every continuation s
 provider prefix/failure. Native task negative tests remain in client_api's wire tests.
 The external `oasis7_game_client/tests/legacy_profile.rs` integration target checks
 these records using only ordinary API/proto/Game Client dependencies, and compiles
-actual transport Submit/Lookup with the published concrete profile.
+actual transport Submit/Lookup with `RemoteWorldServiceClient<WorldReadProjectionV1>`.
+The test target retains the fixture name for CI selection.
 
 The legacy result receipt remains opaque Runtime output for scheduler operations;
 the pure client validates its signed operation/correlation and committed identity.

@@ -6,19 +6,12 @@ use crate::viewer::runtime_live::{
     },
     agent_service_phase::{HostedServicePhase, original_intent_io, original_response},
 };
+use oasis7_client_api::legacy_world_service::{SchedulerOperationV1, WorldServicePayloadV1};
 use oasis7_client_api::world_service::*;
+use oasis7_game_client::read_projection::WorldReadProjectionV1;
 
 const KNOWN_FAILURE_REASON: &str = "executor_failed_after_dispatch:known_provider_failure";
 const ORPHAN_REASON: &str = "executor_lost_after_dispatch:model_outcome_unknown";
-
-pub(super) fn same_provider_context(
-    active: &cognition_context::ProviderContextState,
-    candidate: &cognition_context::ProviderContextState,
-) -> bool {
-    serde_json::to_value(active).is_ok_and(|original| {
-        serde_json::to_value(candidate).is_ok_and(|retained| original == retained)
-    })
-}
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(in crate::viewer::runtime_live) struct OrphanPhase {
@@ -57,16 +50,16 @@ impl RuntimeLlmSidecar {
                 .provider_held_decisions
                 .get(&agent)
                 .and_then(|d| d.cognition.as_ref())
-                .is_some_and(|c| same_provider_context(&active, &c.request))
+                .is_some_and(|c| active == c.request)
                 || self
                     .provider_completed_decisions
                     .iter()
                     .filter_map(|d| d.cognition.as_ref())
-                    .any(|c| same_provider_context(&active, &c.request))
+                    .any(|c| active == c.request)
                 || self
                     .provider_service_pending
                     .get(&agent)
-                    .is_some_and(|p| same_provider_context(&active, &p.cognition.request))
+                    .is_some_and(|p| active == p.cognition.request)
                 || self
                     .hosted_admission
                     .as_ref()
@@ -117,9 +110,7 @@ impl RuntimeLlmSidecar {
             self.provider_active_turns.get(agent),
             self.provider_contexts.get(agent),
         ] {
-            if serde_json::to_value(context).map_err(|e| e.to_string())?
-                != serde_json::to_value(Some(&recovery.active)).map_err(|e| e.to_string())?
-            {
+            if context != Some(&recovery.active) {
                 return Err("orphan original context mismatch; model_outcome_unknown".into());
             }
         }
@@ -247,7 +238,7 @@ impl RuntimeLlmSidecar {
             .validate(&pending.correlation)
             .map_err(|e| e.to_string())?;
         let original = oasis7_game_client::world_service_client::validate_terminal_prefix_identity::<
-            crate::world_service::client::ServiceClientProfile,
+            WorldReadProjectionV1,
         >(&pending.payload, proof)?;
         let lease = self
             .provider_cognition_leases
@@ -298,7 +289,6 @@ impl RuntimeLlmSidecar {
     }
 
     fn original_orphan_dispatch(&self, agent: &str) -> Result<String, String> {
-        use crate::world_service::wire::{SchedulerOperationV1, WorldServicePayloadV1};
         let context = self.orphan_context(agent)?;
         let request = &context.request_context;
         let config = self
@@ -331,9 +321,7 @@ impl RuntimeLlmSidecar {
                 || (matches!(
                     signed.request.operation,
                     SchedulerOperationV1::ResumeWake { .. }
-                ) && pending.resume_context.as_ref().is_some_and(|saved| {
-                    serde_json::to_value(saved).ok() == serde_json::to_value(&context).ok()
-                }));
+                ) && pending.resume_context.as_ref() == Some(&context));
             if !matches {
                 continue;
             }
@@ -392,7 +380,7 @@ impl RuntimeLlmSidecar {
                 self.prepare_service_scheduler_checkpoint(
                     request,
                     &format!("failure:{}", request.transport_attempt),
-                    crate::world_service::wire::SchedulerOperationV1::ProviderFailure {
+                    SchedulerOperationV1::ProviderFailure {
                         request: crate::runtime_host::feedback::request_context_to_api(request),
                         reason: "cognition_failed".into(),
                     },
@@ -408,7 +396,7 @@ impl RuntimeLlmSidecar {
                 self.prepare_service_scheduler_checkpoint(
                     request,
                     "settle",
-                    crate::world_service::wire::SchedulerOperationV1::SettleLease {
+                    SchedulerOperationV1::SettleLease {
                         lease_id: lease.lease_id.clone(),
                         consumed_amount: 1,
                     },
@@ -675,15 +663,11 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                     phase.stage = "settled_view".into();
                 } else {
                     if phase.stage == "dispatch" {
-                        let crate::world_service::wire::WorldServicePayloadV1::Scheduler(signed) =
-                            &pending.payload
-                        else {
+                        let WorldServicePayloadV1::Scheduler(signed) = &pending.payload else {
                             return Err("orphan dispatch operation mismatch".into());
                         };
                         match &signed.request.operation {
-                            crate::world_service::wire::SchedulerOperationV1::ProviderPrefix {
-                                ..
-                            } => {
+                            SchedulerOperationV1::ProviderPrefix { .. } => {
                                 if receipt
                                     .get("dispatched")
                                     .and_then(serde_json::Value::as_bool)
@@ -696,7 +680,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                                     return Err("orphan original dispatch receipt mismatch".into());
                                 }
                             }
-                            crate::world_service::wire::SchedulerOperationV1::ResumeWake {
+                            SchedulerOperationV1::ResumeWake {
                                 wake_id,
                                 proposal,
                                 resume,

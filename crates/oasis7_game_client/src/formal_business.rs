@@ -558,7 +558,7 @@ mod audience_tests {
 
     #[test]
     fn retained_scheduler_cbor_validation_matches_legacy_json() {
-        type Profile = crate::legacy_profile::LegacyClientProfile;
+        type Profile = crate::read_projection::WorldReadProjectionV1;
         type ResultRecord = CanonicalIntentResultV1<Profile>;
         let corpus: Value = serde_json::from_str(include_str!(
             "../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
@@ -596,12 +596,12 @@ mod audience_tests {
 
     #[test]
     fn retained_scheduler_results_require_the_exact_committed_or_rejected_outcome() {
-        use crate::legacy_profile::LegacyClientProfile;
+        use crate::read_projection::WorldReadProjectionV1;
         let corpus: Value = serde_json::from_str(include_str!(
             "../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
         ))
         .unwrap();
-        let mut result: CanonicalIntentResultV1<LegacyClientProfile> =
+        let mut result: CanonicalIntentResultV1<WorldReadProjectionV1> =
             serde_json::from_str(corpus["records"][0]["result"].as_str().unwrap()).unwrap();
         let mut leaf = outcome();
         leaf.correlation = result.request.correlation.clone();
@@ -613,7 +613,7 @@ mod audience_tests {
         leaf.outcome = FormalBusinessOutcomeV1::Committed {
             receipt: result.receipt.clone(),
         };
-        let decode = decode_canonical_result_leaf::<LegacyClientProfile>;
+        let decode = decode_canonical_result_leaf::<WorldReadProjectionV1>;
         assert_eq!(decode(&leaf).unwrap(), result);
         let mut historical_leaf = leaf.clone();
         historical::require_same_retained_outcome(&leaf, &historical_leaf).unwrap();
