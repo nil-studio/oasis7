@@ -1,5 +1,6 @@
 //! Launcher-owned Viewer over the separately authenticated local World Service.
-use super::{CliOptions, parse_options, parse_socket_addr};
+use super::{CliOptions, parse_options};
+use crate::world_service_bootstrap::loopback;
 use std::{io, sync::mpsc, thread};
 
 pub(super) fn parse(raw: &[String]) -> Result<CliOptions, String> {
@@ -27,24 +28,6 @@ pub(super) fn parse(raw: &[String]) -> Result<CliOptions, String> {
     loopback(web, "--web-bind")?;
     options.launcher_bridge = true;
     Ok(options)
-}
-
-fn loopback(value: &str, label: &str) -> Result<(), String> {
-    let address = parse_socket_addr(value, label)?;
-    if !address.ip().is_loopback() || address.port() == 0 {
-        return Err(format!("{label} requires a loopback IP and a nonzero port"));
-    }
-    Ok(())
-}
-
-pub(super) fn validate_endpoint(endpoint: Option<&str>) -> Result<(), String> {
-    let endpoint =
-        endpoint.ok_or("viewer bridge requires authenticated World Service configuration")?;
-    let address = endpoint
-        .strip_prefix("http://")
-        .or_else(|| endpoint.strip_prefix("https://"))
-        .ok_or("viewer bridge requires a local HTTP or HTTPS origin")?;
-    loopback(address, "World Service origin")
 }
 
 /// The legacy listeners block for the process lifetime. The Launcher owns
@@ -123,25 +106,6 @@ mod tests {
             &["--no-web-bind"],
         ] {
             assert!(options(raw).is_err(), "accepted {raw:?}");
-        }
-    }
-
-    #[test]
-    fn launcher_viewer_requires_exact_loopback_origin() {
-        assert!(validate_endpoint(Some("http://127.0.0.1:8012")).is_ok());
-        assert!(validate_endpoint(Some("https://[::1]:8012")).is_ok());
-        for endpoint in [
-            None,
-            Some("http://127.0.0.1:0"),
-            Some("http://127.0.0.1:8012/a"),
-            Some("http://127.0.0.1:8012@192.0.2.1"),
-            Some("http://192.0.2.1:8012"),
-            Some("http://localhost:8012"),
-        ] {
-            assert!(
-                validate_endpoint(endpoint).is_err(),
-                "accepted {endpoint:?}"
-            );
         }
     }
 
