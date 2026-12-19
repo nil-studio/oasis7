@@ -120,9 +120,9 @@ Trace ID: O7-REQ-ea9640b0-fb39-4fde-9ec1-69e25c448ba5
 Trace ID: O7-REQ-83d8d112-36ea-4481-9fcc-47ee0c0dcbd4
 
 - 主责范围：仅 [SC-7](prd.md#sc-7) 的“没有直接玩家输入时仍按世界规则推进；不冻结 tick 时长或产生第二条时间线”。
-- 系统设计状态：未核实
+- 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：`核对 A`。
+- 系统设计依据：[Runtime 单一权威时间线与空队列推进边界](../../world-runtime/design.md#runtime-authoritative-timeline-continuity)承接 formal successor 父状态/前进高度唯一绑定与空玩家输入下的到期工业任务/周期结算（无人输入的正式网络持续出块调度与暂停时长细化仍待补齐）。
 - 实现与验证依据：formal successor绑定qualified parent snapshot/time与原committed context，旧tick不可重写。 NodeRuntimeExecutionDriver begin/finish→World formal execution→committed-context step。 formal retention开启时要求精确已资格父状态及前进height；普通step不能插入同一formal执行。 直接支持单一权威logical timeline子范围；普通step即使队列空也处理due jobs/cycles，但没有据此证明正式网络无人输入会持续产生committed tick。 证据：[formal_execution_tick.rs:15–91](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/runtime/world/formal_execution_tick.rs#L15-L91)；[step.rs:378–414](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/step.rs#L378-L414)；[step.rs:510–553](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/step.rs#L510-L553)；[driver_formal_tick.rs:1–36](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver_formal_tick.rs#L1-L36)；[driver.rs:615–632](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs#L615-L632)；[driver.rs:747–756](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs#L747-L756)。
 - 基线：`B-3c0a-0ec1`。
 - 剩余范围：无人玩家输入的正式调度持续性、tick时长/暂停语义与实际恢复样本仍未验证；freshDevLocal/bootstrap不代签formal。
@@ -186,10 +186,10 @@ Trace ID: O7-REQ-c549ec3e-5dc6-4e27-9285-4e326b0fc5d3
 Trace ID: O7-REQ-036e47a9-59dd-4ef7-a99b-a942544d723a
 
 - 主责范围：仅 [SC-12](prd.md#sc-12) 的“短命令/复盘和有界离线授权可维持普通成长；较长区域、外交、治理会话是自愿扩展，不要求先掌握全部系统”。
-- 系统设计状态：未核实
-- 实现状态：未核实
-- 系统设计依据：`核对 C`。
-- 实现与验证依据：当前已追到普通 step 按世界 tick 处理到期工业任务、物流及 gameplay cycle（[step.rs:378–411](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/step.rs#L378-L411)），授权执行检查当前 grant 的动作/对象、期限和预算（[agent_delegation.rs:319–383](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/agent_delegation.rs#L319-L383)），且 native Agent 消费当前授权（[native_task_sdk.rs:271–303][rsc-url-8]）。这些证明已有世界推进和有界授权生产基础；仍不能将“无浏览器连接参数”或一般后台调度等同于代表性首局、持续目标、成熟世界中通过短命令/复盘与离线授权维持普通成长。未定位同一适用成长 profile 的离场触发、离线继续执行及回流普通成长消费者组合；不以未运行测试为唯一未知理由。
+- 系统设计状态：部分覆盖
+- 实现状态：部分实现
+- 系统设计依据：[玩法有界常驻方针卡](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-007)与 [Runtime StandingPolicyV1 硬护栏合同](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-013)承接首局与早期工业范围的短命令常驻委托、有效 `CapabilityGrantV2` 离线推进与触界确定性停机（成熟世界区域、外交、治理长会话自愿性仍待对应专题覆盖）。
+- 实现与验证依据：在普通 step 处理到期工业任务/周期（[step.rs:378–411](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/step.rs#L378-L411)）、授权预算核验（[agent_delegation.rs:319–383](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/agent_delegation.rs#L319-L383)）与 native SDK 消费（[native_task_sdk.rs:271–303][rsc-url-8]）基础上，已随 [#9838](https://github.com/nil-studio/oasis7/issues/9838)（[#9885](https://github.com/nil-studio/oasis7/pull/9885) `e6d053c5`、[#9920](https://github.com/nil-studio/oasis7/pull/9920) `8a5cbac1`、[#10094](https://github.com/nil-studio/oasis7/pull/10094) `6c44d05c`）落地工业 `StandingPolicyV1` 提交边界硬护栏与 Viewer/pure API 双入口控制切流；成熟世界多阶段与真人离场回流体验仍未闭合。
 - 基线：`B-97ce`。
 - 剩余范围：仍须核清原 SC-12 三类代表性情境中的短命令/复盘→明确离线授权→独立世界推进→回流成长真实链，以及无需先掌握全部系统、区域/外交/治理长会话自愿性的实际消费者。当前授权/调度不构成这些产品结果的直接部分交付；未证明不存在实现，故不判未实现。原阶段、成功/失败条件及 test_tier_required 不变。
 
@@ -199,9 +199,9 @@ Trace ID: O7-REQ-036e47a9-59dd-4ef7-a99b-a942544d723a
 Trace ID: O7-REQ-890efa7a-b296-4d48-8b11-7199ad4e200e
 
 - 主责范围：仅 [SC-12](prd.md#sc-12) 的“高风险窗口可预期且有界，授权范围与恢复路径可读；不以持续在线换取基本成长、恢复或资格”。
-- 系统设计状态：未核实
+- 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：`核对 C`。
+- 系统设计依据：[玩法回访关键两难收件箱](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-008)与 [Runtime DilemmaInboxView 聚合投影](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-014)承接授权风险/护栏触界停机及离线回流可读恢复选项（全阶段危机窗口预告与跨模式通知链仍待扩展）。
 - 实现与验证依据：直接子义务“授权范围可读”已有原生签名客户端生产链：Runtime 输出对应 Agent 的完整 grant、已用与剩余额度（[agent_delegation.rs:640–662](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/agent_delegation.rs#L640-L662)）；服务校验签名与读取 scope 后构造 committed projection（[world_service_operations.rs:234–312](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_operations.rs#L234-L312)、[committed.rs:17–28](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_world_service/src/projection/committed.rs#L17-L28)），认证投影读取该授权（[projection.rs:50–76](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_world_service/src/projection.rs#L50-L76)）；普通 CLI capabilities 命令实际调用并打印（[commands.rs:54–64](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_game_client/src/commands.rs#L54-L64)），客户端读取签名原始 view，输出授权对象/动作/期间/预算及 revoked、not_yet_valid、expired、exhausted、current 状态，并明确仍须 admission（[device_client.rs:120–176](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_game_client/src/device_client.rs#L120-L176)）。Agent SDK另消费当下有效授权（[native_task_sdk.rs:271–303][rsc-url-8]），但不以SDK过滤代替玩家读面。本 partial 仅对应上述原生入口授权可读子范围，不表示高风险响应或离线资格已闭合。危机有到期生产逻辑（[gameplay_loop.rs:438–501](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/gameplay_loop.rs#L438-L501)），但事件投影只保留生命周期与freshness等字段（[major_world_event.rs:589–664](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/major_world_event.rs#L589-L664)），不能由此推导窗口预告、剩余响应时间和恢复路径可读。
 - 基线：`B-97ce`。
 - 剩余范围：未闭合：高风险窗口可预期且有界的玩家呈现、失效授权后的完整恢复路径，以及不以持续在线换取基本成长/恢复/资格。原生 capabilities 的状态标签不等于完整恢复操作，不能推广为所有 Viewer/profile。仍需同候选、原适用情境的通知/期限/授权变更/离线回流消费者与验证证据；本轮未运行测试，不宣称验收通过。
@@ -212,9 +212,9 @@ Trace ID: O7-REQ-890efa7a-b296-4d48-8b11-7199ad4e200e
 Trace ID: O7-REQ-67149303-7f84-47ad-830f-8d655b6a64c7
 
 - 主责范围：仅 [SC-16](prd.md#sc-16) 与[原跨资源阶段表/条件报价](prd.md#跨资源承诺、失效与重复提交边界) 的“尚未通过所属专业域当前资源/规则校验的请求送达、入队或 pending，不产生资源 hold、sink、设施、生产顺位或持续义务；不把 transport 的 accepted 命名当成领域承诺”。
-- 系统设计状态：未核实
+- 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：同本节共同设计 `核对 A2`（现有分配仅声明 IA-001/首局局部消费，未覆盖全资源/资格/设施入队无 hold/sink/顺位）。
+- 系统设计依据：[Runtime 待决持久化与恢复重审](../../world-runtime/design.md#runtime-pending-design)规定入队、重连与读取不扣资源、不授资格且不推进工业顺位，恢复须从当前权威快照重审（全入口 pre-submit 与跨资源域公平顺序细化仍待扩展）。
 - 实现与验证依据：World submit仅分配action id并入pending ActionEnvelope；领域preflight/事件发布在step执行。 submit_action/submit_recipe_action_with_origin→pending queue→action_to_event→preflight→accepted/event publication。 入队不新增资源权限；enforce_pending_action_limit仍可能改变队列，不称无任何状态变化。 该直接queue路径不写资源hold/sink、设施或已接受领域生产顺位；collect_data服务ack明确received并等待committed outcome。 证据：[actions.rs:9–52](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/actions.rs#L9-L52)；[step.rs:386–405](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/step.rs#L386-L405)；[collect_data.rs:103–110](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/collect_data.rs#L103-L110)。
 - 基线：`B-3c0a-0ec1`。
 - 剩余范围：所有上游pre-submit/资源域、队列公平与设施持续义务仍需逐入口；不能把transport accepted当领域承诺。

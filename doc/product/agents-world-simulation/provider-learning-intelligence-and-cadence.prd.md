@@ -89,8 +89,8 @@ provider profile 的产品基础状态依次为 `证据不足 -> 评估中 -> �
 
 Trace ID: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c
 
-- 系统设计状态：未核实
-- 系统设计依据：尚未核清“准入生命周期、权限/tier 与固定 cadence 公平”的逐项专业设计承接（同本节共同核查边界）。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[Provider 准入分层与固定权威节奏接收边界](../../world-simulator/llm/decision-provider-contract.design.md#des-provider-admission-and-cadence)承接认证 profile 有效范围门控、暂停/撤销阻断新意图及同一权威 cadence/slot 公平约束（具体评测阈值、商业分层字段与正式选择界面仍待细化）。
 - 实现状态：未核实
 - 实现与验证依据：[bootstrap 完整输入与原子安装](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/provider_backed_bootstrap.rs#L19-L80)接受治理 finality、identity、grant、invocation 与 cognition allowance，[catalog 消费者](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_catalog.rs#L17-L100)读取当前 identity 及 verified/有效 grant，[live 撤销](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_authorization.rs#L327-L340)拒绝 revoked/superseded（闭合治理授权链，尚未核到产品认证证据/tier/试点 scope 的 producer 如何生成或限制该输入）；[认知调度](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/cognition_scheduler.rs#L635-L676)限制每 Agent 每 tick wake 而不证明认证恢复后的权威 action slot 公平；[DevLocal 生命周期](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/local_test_provider_grant_lifecycle.rs#L18-L36)明确 startup-only。
 - 核对日期与基线：2026-10-17（[基线 `B-8a9d`](#agent-learning-shared-baseline)）。
@@ -111,8 +111,8 @@ Trace refs: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c；承接[REQ-AGENT-LEARN
 
 Trace ID: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7
 
-- 系统设计状态：未核实
-- 系统设计依据：尚未核清“训练/认证变化、当前能力与历史及待决重确认”的逐项专业设计承接（同本节共同核查边界）。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[能力复核、重训范围与历史连续性接收边界](../../world-simulator/llm/decision-provider-contract.design.md#des-capability-retraining-history)承接复核/重训/失效期间的有效 `CapabilityCatalogSnapshot` 子集约束、重训成功后不自动恢复旧待决请求及已结算 provenance 追加写保留（训练成本数值与认证持久账本 schema 仍待细化）。
 - 实现状态：未核实
 - 实现与验证依据：[授权持久状态字段](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/capability_authorization.rs#L166-L196)与[授权 root](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_authorization_state.rs#L71-L115)保存 grant/revocation/context/nonce/receipt/effect link；[模块 command 成本证据](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/cognition_command.rs#L19-L69)绑定 host quote 及 module/version，非训练成本或认证 provenance；[普通命令幂等执行](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/cognition_command.rs#L74-L145)与 live grant 消费者已存在，但训练完成/失败/到期/重训事件→当前 scope→旧待决重新确认/关联新请求→玩家历史读取仍未核到（不将 QA 复签或 grant verified 当作产品认证）。
 - 核对日期与基线：2026-10-17（[基线 `B-8a9d`](#agent-learning-shared-baseline)）。
