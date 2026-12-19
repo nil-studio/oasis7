@@ -71,6 +71,15 @@ pub fn validate_cognition_staged(
     signed: &SignedReadRequest<CognitionIntentV1>,
     staged: &[super::CanonicalIntentResultV1],
 ) -> Result<(), String> {
+    admit_cognition_staged(world, signed, staged).map(|_| ())
+}
+
+/// A receipt grants readback only. Only fresh admissions enter execution.
+pub(crate) fn admit_cognition_staged(
+    world: &World,
+    signed: &SignedReadRequest<CognitionIntentV1>,
+    staged: &[super::CanonicalIntentResultV1],
+) -> Result<Option<serde_json::Value>, String> {
     verify_read_request("cognition", signed)?;
     let intent = &signed.request;
     if intent.task_fence.is_some() {
@@ -125,21 +134,16 @@ pub fn validate_cognition_staged(
         intent.delegation_generation,
         staged,
     )?;
-    if let Some(fence) = &intent.task_fence {
-        super::game_task::validate_task_commit_context(
-            world,
-            &intent.request,
-            fence,
-            &signed.subject_public_key,
-            staged,
-        )?;
-    }
     validate_agent_signer(
         world,
         &intent.request.agent_id,
         &signed.subject_public_key,
         intent.delegation_generation,
-    )
+    )?;
+    if let Some(fence) = &intent.task_fence {
+        return super::game_task::admit_task_commit(world, signed, fence, staged);
+    }
+    Ok(None)
 }
 
 pub fn validate_agent_signer(

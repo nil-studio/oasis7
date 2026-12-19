@@ -5,7 +5,6 @@ use oasis7_agent_api::game::{
     TaskContextIdentityV1,
 };
 
-#[cfg(feature = "test_tier_full")]
 #[path = "prefix_lease.rs"]
 mod prefix_lease;
 

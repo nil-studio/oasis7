@@ -240,7 +240,11 @@ impl World {
         signed: SignedReadRequest<CognitionIntentV1>,
         staged: &[crate::service_admission::CanonicalIntentResultV1],
     ) -> Result<crate::cognition_disposition::AuthenticatedCognitionDisposition, String> {
-        agent_authority::validate_cognition_staged(self, &signed, staged)?;
+        if let Some(receipt) = agent_authority::admit_cognition_staged(self, &signed, staged)? {
+            return Ok(
+                crate::cognition_disposition::AuthenticatedCognitionDisposition::Committed(receipt),
+            );
+        }
         let subject = signed.subject_public_key;
         let intent = signed.request;
         // The outer service correlation already binds the signed payload. This
