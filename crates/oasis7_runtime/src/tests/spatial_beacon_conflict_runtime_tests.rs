@@ -25,14 +25,10 @@ fn reg(w: &mut World, csv: &str) {
     for row in csv.split(',') {
         let v: Vec<&str> = row.split(':').collect();
         let (cx, cy): (i64, i64) = (v[1].parse().unwrap(), v[2].parse().unwrap());
-        let pos = GeoPos::new(
-            cx * CHUNK_SIZE_X_CM + 1_000,
-            cy * CHUNK_SIZE_X_CM + 1_000,
-            0,
-        );
+        let (px, py) = (cx * CHUNK_SIZE_X_CM + 1_000, cy * CHUNK_SIZE_X_CM + 1_000);
         w.submit_action(Action::RegisterAgent {
             agent_id: v[0].into(),
-            pos,
+            pos: GeoPos::new(px, py, 0),
         });
     }
     w.step().unwrap();
@@ -209,24 +205,17 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         let lq = qw
             .builtin_recipe_liquidity_quote("op-met", "miner-q", RECIPE_MINER_EXTRACT_IRON_ORE)
             .unwrap();
-        assert_eq!(
-            &rq.preview.unwrap().produce,
-            &[MaterialStack::new("iron_ore", 12)]
-        );
-        assert_eq!(
-            lq.presets[0].preview.as_ref().unwrap().produce,
-            [MaterialStack::new("iron_ore", 12)]
-        );
+        let exp = [MaterialStack::new("iron_ore", 12)];
+        assert_eq!(rq.preview.unwrap().produce, exp);
+        assert_eq!(lq.presets[0].preview.as_ref().unwrap().produce, exp);
     }
     let (d_sil, d_met) = (dur_of(&w, "plant-sil"), dur_of(&w, "plant-met"));
     w.step().unwrap();
-    assert_eq!(
-        (
-            d_sil - dur_of(&w, "plant-sil"),
-            d_met - dur_of(&w, "plant-met")
-        ),
-        (2_000, 6_000)
+    let (w_sil, w_met) = (
+        d_sil - dur_of(&w, "plant-sil"),
+        d_met - dur_of(&w, "plant-met"),
     );
+    assert_eq!((w_sil, w_met), (2_000, 6_000));
     w.upsert_material_profile(js(r#"{"kind":"hardware_part","tier":2,"category":"component","stack_limit":500,"transport_loss_class":"low","decay_bps_per_tick":0,"default_priority":"standard"}"#)).unwrap();
     let (site_met, obs_far, depot) = (st("site-met"), ag("obs-far"), st("site-depot-a"));
     set_mat(&mut w, site_met.clone(), "hardware_part", 200);
@@ -301,12 +290,11 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         (ta, tb, el_of(&w, "maker"), el_of(&w, "taker-a")),
         (5, 0, 125, 75)
     );
-    assert_eq!(
-        w.state()
-            .site_beacon_fulfilled_receipts_for_party("taker-a")
-            .len(),
-        1
-    );
+    let fills = w
+        .state()
+        .site_beacon_fulfilled_receipts_for_party("taker-a")
+        .len();
+    assert_eq!(fills, 1);
     while w.state().time < exp {
         w.step().unwrap();
     }
