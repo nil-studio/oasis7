@@ -257,7 +257,7 @@ retry/reconnect/restore/replay neither double-charge nor create replay credit.
 - receipt flow 是 `prompt module-call -> diagnostic intent/receipt -> journal/trace -> later reconciliation`。它保留上下文与兼容默认值，但并未证明 action-result 因果、重放不重调 provider 或恢复不重复外部副作用；这些 T4/T5 proof 必须由 runtime 设计与验证完成。
 
 <a id="des-builtin-default-system-prompt"></a>
-#### 默认配置到实际请求
+### 默认配置到实际请求
 
 对应 [builtin 默认 prompt PRD](decision-provider-contract.prd.md#builtin-default-system-prompt)。本次保留现有策略，修正 PRD 把短样例误写成 fallback 的说法。
 
