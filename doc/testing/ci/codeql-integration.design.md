@@ -409,7 +409,7 @@ GitHub 原生结果检查、告警状态和配置覆盖提示另行读取；job 
 
 ### 9.4 只读健康报告
 
-规划中的 `scripts/security/codeql-health.py` 读取允许的仓库分析和 run 数据，报告最近成功覆盖、失败单元、队列情况、缺失 manifest、耗时与告警趋势。默认只输出本地 JSON/Markdown 或 Actions summary，不写 Issue、不设置 branch protection、不触发重跑。
+原规划的独立本地健康报告脚本已在 `#7478` 未合入即退役；只读覆盖与队列检查统一使用 `scripts/security/codeql-plan.py` 与 GitHub Actions / Code Scanning 状态（含最近成功覆盖、失败单元、队列情况、缺失 manifest、耗时与告警趋势）。默认只输出只读摘要，不写 Issue、不设置 branch protection、不触发重跑。
 
 建议完整 main 覆盖 24 小时内有成功记录；超期标记不健康而不是继续显示旧绿灯。权限不足或 API 不可用标成 unknown，不认定没有告警。
 
