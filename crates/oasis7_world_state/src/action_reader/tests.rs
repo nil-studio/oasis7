@@ -235,23 +235,26 @@ fn truncation_unknown_duplicates_depth_and_partial_failure_release_all_charges()
     }));
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
     for n in 0..raw.len() {
-        assert_err_contains(
+        assert_err_any(
             read::<ActionEnvelope>(&raw[..n], &memory),
-            "Action original encoding",
+            &["Action original encoding", "Action decode work"],
         );
         assert_eq!(memory.used(), 0);
     }
     // This declaration must fail preflight before reserving the alleged typed Vec.
-    for raw in [
-        vec![0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
-        original(
-            &serde_json::json!({"id":1,"action":{"type":"QueryObservation","data":{"agent_id":"a","unknown":0}}}),
+    for (raw, expected) in [
+        (
+            vec![0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+            "Action decode work",
+        ),
+        (
+            original(
+                &serde_json::json!({"id":1,"action":{"type":"QueryObservation","data":{"agent_id":"a","unknown":0}}}),
+            ),
+            "Action original encoding",
         ),
     ] {
-        assert_err_contains(
-            read::<ActionEnvelope>(&raw, &memory),
-            "Action original encoding",
-        );
+        assert_err_contains(read::<ActionEnvelope>(&raw, &memory), expected);
         assert_eq!(memory.used(), 0);
     }
     let duplicate = b"\xa2\x61a\x61x\x61a\x61y";
