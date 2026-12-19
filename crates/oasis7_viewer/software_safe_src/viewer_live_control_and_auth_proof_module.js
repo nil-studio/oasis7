@@ -198,7 +198,7 @@ export function createViewerLiveControlAndAuthProofModule({
     if (!["ready", "replay", "empty"].includes(feed?.status) || !worldId || reorgEpoch == null || feed?.stale === true) {
       throw new Error("agency control requires current worldFeed authority");
     }
-    const reqId = String(requestIdOverride || `sp-${nextRequestId()}`);
+    const reqId = String(requestIdOverride || (globalThis.crypto?.randomUUID ? `sp-${globalThis.crypto.randomUUID()}` : `sp-${Date.now()}-${nextRequestId()}`));
     const nonce = nextAuthNonce();
     const sortedCommand = sortJsonKeys(command);
     const signingBytes = new TextEncoder().encode(JSON.stringify({

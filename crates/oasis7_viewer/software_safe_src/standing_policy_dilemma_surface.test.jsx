@@ -18,7 +18,7 @@ describe("StandingPolicyDilemmaSurface & sendAgencyControl", () => {
     const res = await mod.sendAgencyControl("agent-1", { operation: "reconcile_original_request", policy_id: "pol-1", request_id: "req-7" });
     expect(res.ok).toBe(true);
     expect(sent[0].reorg_epoch).toBe(7);
-    expect(sent[0].world_id).toBe("w-live");
+    expect(sent[0].world_id).toBe("w-live"); expect(sent[0].request_id).not.toBe("sp-9");
   });
 
   it("enforces sole ReconcileOriginalRequest CTA, resolves targeted recovery/clearance, surfaces rejections, and preserves focus", async () => {

@@ -75,6 +75,8 @@ impl ViewerRuntimeLiveServer {
     ) -> AgencyControlResponse {
         let id = req.request_id.clone();
         let ro = req.command.is_read_only();
+        let fenced = self.resolve_authoritative_recovery_write_fence().is_err()
+            || self.authoritative_recovery_write_fence.is_some();
         if self.chain_link_enabled() && !ro {
             return err(
                 id,
@@ -82,10 +84,7 @@ impl ViewerRuntimeLiveServer {
                 "no canonical standing-policy capability",
             );
         }
-        if !ro
-            && (self.resolve_authoritative_recovery_write_fence().is_err()
-                || self.authoritative_recovery_write_fence.is_some())
-        {
+        if !ro && fenced {
             return err(
                 id,
                 "runtime_recovery_fenced",
@@ -141,7 +140,14 @@ impl ViewerRuntimeLiveServer {
         {
             return err(id, "auth_nonce_replay", m);
         }
-        if out.disposition == StandingPolicyControlDispositionV1::Applied {
+        if !self.chain_link_enabled()
+            && !fenced
+            && matches!(
+                out.disposition,
+                StandingPolicyControlDispositionV1::Applied
+                    | StandingPolicyControlDispositionV1::ReadOnlyReconciled
+            )
+        {
             self.world = next;
         }
         AgencyControlResponse::success(id, serde_json::to_value(out).unwrap_or_default())
