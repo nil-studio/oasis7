@@ -1,13 +1,8 @@
-//! Session-scoped model inference plus explicit legacy simulator compatibility.
-//! BYOK credentials have no environment fallback and are never a game authority.
-//! The `legacy` module preserves historical configuration for existing consumers.
+//! Hosted connection management and simulator model inference.
+//! Browser BYOK connects directly from the browser. The management API
+//! does not retain provider credentials or send inference requests.
 pub mod connection;
 pub mod preset;
-pub mod probe;
-pub mod protocol;
-pub mod transport;
-
-pub mod harness_adapter;
 
 /// Legacy simulator compatibility; never used by session-scoped BYOK.
 pub mod legacy;

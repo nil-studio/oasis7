@@ -34,18 +34,11 @@ Original operation IDs, signatures and cached results are recovered before new
 contexts; unknown originals stop progress instead of acquiring replacement IDs.
 World progress and authoritative admission remain with the Runtime.
 
-The built-in model consumer uses the trusted launcher BYOK session boundary,
-not a node-process environment-key worker. The launcher authenticates the owner,
-binds an authorized GameClient executor, and supplies a `SessionModelProvider`
-from [`oasis7_model_provider`](../oasis7_model_provider/README.md). A model
-connection alone does not grant task authority or establish that a worker started.
-Missing trusted executor/session bindings fail closed. Legacy simulator consumers
-retain their existing behavior independently of this native library.
-
-Real-model play through the trusted launcher BYOK entry requires explicit user
-authorization and is not exercised by ordinary CI. Scripted HTTP tests do not
-establish UI startup, paid-provider acceptance, full legacy capability parity,
-or complete goal accomplishment.
+The Launcher has retired hosted model execution. It can still list, stop
+and forget old connections. It no longer supplies a session model provider
+to the runner. Browser BYOK uses a direct browser connection. Model access
+alone grants no task authority. The simulator continues to use its own
+[model provider](../oasis7_model_provider/README.md).
 
 The deterministic fake-host/provider tests and real HTTP conformance fixture
 exercise protocol behavior. Initial shared-client harness routing landed under

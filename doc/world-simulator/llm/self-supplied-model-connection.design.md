@@ -124,7 +124,7 @@ Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d；[上游要求](../../p
 
 #### 历史归属与输入容量
 
-Harness 与 Provider 必须显式约定历史模式，不能由适配器是否保存消息推断。`ModelProviderHistory::CallerSnapshot` 是默认模式：调用者每轮提供完整授权快照，Provider 不再累计另一份对话。`ProviderConversation` 由 Provider 拥有结构化会话历史；SessionModelProvider 使用该模式。这里的“无状态”是供应商请求协议属性，不改变本地 Provider 对必要历史的归属。
+Harness 与 Provider 必须显式约定历史模式，不能由适配器是否保存消息推断。`ModelProviderHistory::CallerSnapshot` 是默认模式：调用者每轮提供完整授权快照，Provider 不再累计另一份对话。`ProviderConversation` 由 Provider 拥有结构化会话历史；已退役的原生托管适配器 `SessionModelProvider` 曾使用该模式。这里的“无状态”是供应商请求协议属性，不改变本地 Provider 对必要历史的归属。
 
 在 `ProviderConversation` 模式，同一 Context 首次决策发送完整当前任务、目标、授权观察和能力；后续决策仅提供继续当前 Context 的小型指示及本轮新增工具结果。工具结果以原 supplier call ID 通道交付一次，不再把累计 transcript 复制进 user prompt。Provider 保留先前 assistant 工具调用、必要推理字段及有序结果；多工具批次中未执行调用也须按原 ID 完成因果链。取得合法的新 Context 后，首轮必须发送完整新上下文，不能用旧 Context 的历史替代当前切点、目标或 fence；换 Context 也不自动清空仍属该模型会话的必要协议历史。
 
