@@ -1,4 +1,7 @@
-use crate::{Action, ActionId, CausedBy, DomainEvent, L, World, WorldEventBody, WorldTime};
+use crate::{
+    Action, ActionId, CausedBy, DomainEvent, MaterialLedgerId as L, World, WorldEventBody,
+    WorldTime,
+};
 use oasis7_agent_api::spatial_beacon::*;
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_agent_api::world_geometry::{CHUNK_SIZE_X_CM, ChunkCoord};
@@ -10,13 +13,8 @@ fn js<T: DeserializeOwned>(s: impl AsRef<str>) -> T {
     serde_json::from_str(s.as_ref()).unwrap()
 }
 fn p4(s: &str) -> (&str, &str, &str, &str) {
-    let mut i = s.split(':');
-    (
-        i.next().unwrap(),
-        i.next().unwrap(),
-        i.next().unwrap(),
-        i.next().unwrap(),
-    )
+    let v: Vec<&str> = s.split(':').collect();
+    (v[0], v[1], v[2], v[3])
 }
 fn reg(w: &mut World, csv: &str) {
     for row in csv.split(',') {
@@ -57,21 +55,16 @@ fn build_fac(w: &mut World, b: &str, s: &str, spec: FactoryModuleSpec) {
         .unwrap_or(0);
     w.set_agent_resource_balance(b, ResourceKind::Electricity, prev + 30)
         .unwrap();
-    let (fid, tier, slots, tags) = (
-        &spec.factory_id,
-        spec.tier,
-        spec.recipe_slots,
-        serde_json::to_string(&spec.tags).unwrap(),
-    );
+    let (fid, tags) = (&spec.factory_id, serde_json::to_string(&spec.tags).unwrap());
     w.set_factory_construction_power_profile(js(format!(r#"{{"factory_id":"{fid}","factory_kind":"{fid}","electricity_amount":10,"mode":"start_only_sink","authority_revision":1,"active":true}}"#))).unwrap();
     w.upsert_factory_profile(js(format!(
-        r#"{{"factory_id":"{fid}","tier":{tier},"recipe_slots":{slots},"tags":{tags}}}"#
+        r#"{{"factory_id":"{fid}","tier":{},"recipe_slots":{},"tags":{tags}}}"#,
+        spec.tier, spec.recipe_slots
     )))
     .unwrap();
-    let (builder_agent_id, site_id) = (b.into(), s.into());
     w.submit_action(Action::BuildFactory {
-        builder_agent_id,
-        site_id,
+        builder_agent_id: b.into(),
+        site_id: s.into(),
         spec,
     });
     for _ in 0..2 {
@@ -124,16 +117,13 @@ fn quote(w: &World, f: &L, t: &L) -> crate::LogisticsTransferQuote {
         .unwrap()
 }
 fn rejected(w: &World, aid: ActionId) -> bool {
-    let is_rej = |b: &WorldEventBody| {
-        matches!(
-            b,
-            WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
-        )
-    };
-    w.journal()
-        .events
-        .iter()
-        .any(|e| e.caused_by == Some(CausedBy::Action(aid)) && is_rej(&e.body))
+    w.journal().events.iter().any(|e| {
+        e.caused_by == Some(CausedBy::Action(aid))
+            && matches!(
+                e.body,
+                WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+            )
+    })
 }
 #[test]
 fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beacon_lifecycle() {
@@ -280,19 +270,21 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     let cas = fill(&mut w, "taker-b:rf-b:site-depot-a:b1", (1, 3));
     w.step().unwrap();
     assert!(rejected(&w, ds) && rejected(&w, rem) && rejected(&w, cas));
-    let (ta, tb) = (
-        mat(&w, &L::agent("taker-a"), "hardware_part"),
-        mat(&w, &L::agent("taker-b"), "hardware_part"),
-    );
     assert_eq!(
-        (ta, tb, el_of(&w, "maker"), el_of(&w, "taker-a")),
+        (
+            mat(&w, &L::agent("taker-a"), "hardware_part"),
+            mat(&w, &L::agent("taker-b"), "hardware_part"),
+            el_of(&w, "maker"),
+            el_of(&w, "taker-a")
+        ),
         (5, 0, 125, 75)
     );
-    let fills = w
-        .state()
-        .site_beacon_fulfilled_receipts_for_party("taker-a")
-        .len();
-    assert_eq!(fills, 1);
+    assert_eq!(
+        w.state()
+            .site_beacon_fulfilled_receipts_for_party("taker-a")
+            .len(),
+        1
+    );
     while w.state().time < exp {
         w.step().unwrap();
     }

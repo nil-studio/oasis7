@@ -310,11 +310,7 @@ where
                 max,
                 ctx,
             )?;
-            let reg = if mod_bytes.is_empty() {
-                SpatialBeaconRegistryV1::default()
-            } else {
-                decode_json_metered(mod_bytes, m.ctx)?
-            };
+            let reg: SpatialBeaconRegistryV1 = decode_json_metered(mod_bytes, m.ctx)?;
             m.ctx
                 .charge_work((reg.beacons_by_id.len() + 1) as u64, mod_bytes.len() as u64)?;
             let mut t = BeaconTargets::from_scope(now, &reg, action);
@@ -683,7 +679,7 @@ where
         }
     }
     pub(super) fn publish_spatial_beacon_tail(&mut self, max: usize) -> Result<()> {
-        let Some(prev) = self.latest_mod_bytes()?.filter(|b| !b.is_empty()) else {
+        let Some(prev) = self.latest_mod_bytes()? else {
             return Ok(());
         };
         let now = self.clock.time();

@@ -472,6 +472,14 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     };
     use std::cell::Cell;
     let (mut w, factory_id, builder_id, _) = recipe_fifo_source();
+    let mut empty_reg = w.clone();
+    empty_reg
+        .state
+        .module_states
+        .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), Vec::new());
+    compare(empty_reg, |hot, _| {
+        assert!(!hot.module_states[M4_SPATIAL_BEACON_STATE_KEY].is_empty())
+    });
     w.bind_site_fragment_environment(j(r#"{"site_id":"input","location_id":"loc-in","chunk_coord":{"x":0,"y":0,"z":0},"material":"metal","is_micro_depot":false,"manifest_version":1}"#)).unwrap();
     let mut reg = w.state.spatial_beacon_registry().unwrap();
     for i in 0..48 {
@@ -540,20 +548,18 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         .state
         .module_states
         .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), mreg.encode_bytes());
-    let epolls = Cell::new(0usize);
-    with_frame(
-        exp_many,
-        || {
-            epolls.set(epolls.get() + 1);
-            epolls.get() > 28
-        },
-        |f, mem| {
-            let b = mem.used();
-            assert!(f.publish_spatial_beacon_tail(MAX).is_err() && mem.used() == b);
-        },
-    );
-    with_frame(big, no_stop, |f, mem| {
-        let b = mem.used();
-        assert!(f.publish_spatial_beacon_tail(256).is_err() && mem.used() == b);
-    });
+    for (src, cap, lim) in [(exp_many, MAX, 28usize), (big, 256, usize::MAX)] {
+        let p = Cell::new(0usize);
+        with_frame(
+            src,
+            || {
+                p.set(p.get() + 1);
+                p.get() > lim
+            },
+            |f, mem| {
+                let b = mem.used();
+                assert!(f.publish_spatial_beacon_tail(cap).is_err() && mem.used() == b);
+            },
+        );
+    }
 }

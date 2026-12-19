@@ -23,10 +23,13 @@ pub(in super::super) fn is_mining_scalable(recipe_id: &str, kind: &str, nominal:
         && (crate::WorldState::is_site_mining_ore_kind(kind)
             || recipe_id.contains("miner.extract_"))
 }
-pub(super) fn decode_json_metered<T: DeserializeOwned, C: FnMut() -> bool>(
+pub(super) fn decode_json_metered<T: DeserializeOwned + Default, C: FnMut() -> bool>(
     raw: &[u8],
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<T> {
+    if raw.is_empty() {
+        return Ok(T::default());
+    }
     for ch in raw.chunks(256) {
         ctx.charge_work(1 + (ch.len() as u64).div_ceil(32), ch.len() as u64)?;
     }
