@@ -40,6 +40,10 @@ pub struct PlayerFlywheelReadProjectionV1 {
     pub standing_policies: Vec<StandingPolicyV1>,
     #[serde(default)]
     pub standing_policy_events: Vec<StandingPolicyLifecycleEventV1>,
+    #[serde(default)]
+    pub delegation_authorizations: Vec<AgentDelegationAuthorizationV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_intent_request_digest: Option<String>,
     pub dilemma_inbox: DilemmaInboxView,
     pub starter_cognitive_folding: StarterCognitiveFoldingViewV1,
 }
@@ -57,6 +61,16 @@ impl PlayerFlywheelReadProjectionV1 {
             "standing_policy_events".to_string(),
             json!(self.standing_policy_events),
         );
+        obj.insert(
+            "delegation_authorizations".into(),
+            json!(self.delegation_authorizations),
+        );
+        if let (Some(d), Some(pi)) = (
+            &self.primary_intent_request_digest,
+            obj.get_mut("primary_intent").and_then(Value::as_object_mut),
+        ) {
+            pi.insert("request_digest".into(), json!(d));
+        }
         obj.insert("dilemma_inbox".to_string(), json!(self.dilemma_inbox));
         obj.insert(
             "starter_cognitive_folding".to_string(),

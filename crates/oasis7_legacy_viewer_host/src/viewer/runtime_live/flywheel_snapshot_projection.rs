@@ -73,34 +73,34 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         req: StandingPolicyAgencyControlRequestV1,
     ) -> AgencyControlResponse {
-        let id = req.request_id.clone();
-        let ro = req.command.is_read_only();
+        let (id, ro) = (req.request_id.clone(), req.command.is_read_only());
         let fenced = self.resolve_authoritative_recovery_write_fence().is_err()
             || self.authoritative_recovery_write_fence.is_some();
         if self.chain_link_enabled() && !ro {
             return err(
                 id,
                 "canonical_agency_control_unavailable",
-                "no canonical standing-policy capability",
+                "no canonical capability",
             );
         }
         if !ro && fenced {
             return err(
                 id,
                 "runtime_recovery_fenced",
-                "standing-policy controls fenced during recovery",
+                "controls fenced during recovery",
             );
         }
         if req.world_id != self.config.world_id || req.reorg_epoch != self.reorg_epoch {
             return err(
                 id,
                 "stale_world_position",
-                "world or reorg epoch is not current",
+                "world or reorg epoch not current",
             );
         }
+        let auth = self.current_owner_authority();
         match self
             .world
-            .signed_standing_policy_control_replay(&req, &self.current_owner_authority())
+            .signed_standing_policy_control_replay(&req, &auth)
         {
             Ok(StandingPolicyReplayMatchV1::ExactReplay(r)) => {
                 return AgencyControlResponse::success(
@@ -109,15 +109,12 @@ impl ViewerRuntimeLiveServer {
                 );
             }
             Ok(StandingPolicyReplayMatchV1::IdentityConflict) => {
-                return err(
-                    id,
-                    "policy_identity_conflict",
-                    "request_id exists with a different command",
-                );
+                return err(id, "policy_identity_conflict", "request_id conflict");
             }
             Ok(StandingPolicyReplayMatchV1::NoMatch) => {}
             Err(e) => return map_policy_error(id, e.stage, &format!("{:?}", e.source)),
         }
+        drop(auth);
         let nonce = req.auth.as_ref().map_or(0, |p| p.nonce);
         if !ro
             && let Err(m) = self
@@ -205,14 +202,33 @@ impl ViewerRuntimeLiveServer {
             });
         let own =
             player_id.is_some() && agent_id.is_some() && f.live_owner_id.as_deref() == player_id;
-        let (standing_policies, standing_policy_events) = if own {
-            (f.standing_policies, f.standing_policy_events)
+        let pi_id = pg
+            .primary_intent
+            .as_ref()
+            .and_then(|pi| pi.intent_id.as_deref());
+        let primary_intent_request_digest = if own {
+            agent_id
+                .and_then(|aid| runtime_state.agents.get(aid))
+                .and_then(|a| a.intent.as_ref())
+                .filter(|i| pi_id == Some(i.intent_id.as_str()))
+                .map(|i| i.request_digest.clone())
         } else {
-            (Vec::new(), Vec::new())
+            None
+        };
+        let (standing_policies, standing_policy_events, delegation_authorizations) = if own {
+            (
+                f.standing_policies,
+                f.standing_policy_events,
+                f.delegation_authorizations,
+            )
+        } else {
+            (Vec::new(), Vec::new(), Vec::new())
         };
         PlayerFlywheelReadProjectionV1 {
             standing_policies,
             standing_policy_events,
+            delegation_authorizations,
+            primary_intent_request_digest,
             dilemma_inbox,
             starter_cognitive_folding,
         }
