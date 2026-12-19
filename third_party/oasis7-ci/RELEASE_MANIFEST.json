@@ -1,7 +1,7 @@
 {
   "carrier_kind": "rust-cli-v1",
-  "ci_version": "1.4.0",
-  "linux_x86_64_bin_sha256": "43a1f0f3c0ae35d55537420db97df31b22fff078366d3b2d6023ba612ae5751d",
+  "ci_version": "1.5.0",
+  "linux_x86_64_bin_sha256": "45a082d3fc93388dfc8ccf9d4805ff310a9da6197fda7f7dc3258bcc68893984",
   "rustc_version": "rustc 1.96.0 (ac68faa20 2026-05-25)",
-  "source_tree_sha256": "7db908913b8e13285911937fb6847869bd12e275a832f06e8abc04e97b314bf0"
+  "source_tree_sha256": "4becc4aa98fe1a92d411d1e1bf5d66d28980d3094de4f19c66219f20f3153714"
 }

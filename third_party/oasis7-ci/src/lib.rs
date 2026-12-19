@@ -7,7 +7,10 @@ mod arch_ordinary_policy;
 pub mod cache_archive;
 pub mod cache_archive_tar;
 pub mod cache_identity;
+pub mod cache_maintenance;
+pub mod cache_maintenance_recovery;
 pub mod compile_dedup;
+pub mod compile_metrics_gate;
 pub mod execute_lane;
 pub mod execute_lane_formal;
 mod execute_lane_partitions;
@@ -96,6 +99,7 @@ where
         "cache-archive" => cache_archive::cmd_cache_archive(&argv[2..]),
         "execute-lane" => execute_lane::cmd_execute_lane(&argv[2..]),
         "test-bundle" => test_bundle::cmd_test_bundle(&argv[2..]),
+        "compile-metrics-gate" => compile_metrics_gate::cmd_compile_metrics_gate(&argv[2..]),
         other => {
             eprintln!("error: unknown subcommand '{other}'\n\n{}", usage_text());
             2
@@ -400,8 +404,9 @@ Usage:
   oasis7-ci plan --input <plan_request.toml> [--output-selection <path>] [--github-output <path>] [--projection-json] [--json]
   oasis7-ci verify-gate (--plan <json>|--plan-file <path>) (--needs <json>|--needs-file <path>) --config <scope.json> --gate-policy <gate_policy.json> [--full ...] [--json]
   oasis7-ci full-result <definition-digest|produce|verify-receipt|periodic-decision|periodic-health|main-fast-rotation> [options]
-  oasis7-ci workspace-cache <identity|writer-policy|trusted-writer|dependency-reserve|production-decision|observe-save|bounded-select> [options]
+  oasis7-ci workspace-cache <identity|writer-policy|trusted-writer|dependency-reserve|production-decision|observe-save|bounded-select|plan-maintenance> [options]
   oasis7-ci cache-archive <validate-manifest|validate-zstd-frame|pack|unpack|upload-bound> [options]
   oasis7-ci execute-lane <formal-plan|shards|required-args> [options]
-  oasis7-ci test-bundle <merge|delivery-layout|pack-delivery|unpack-delivery|filter-entries|run-shard> [options]"
+  oasis7-ci test-bundle <merge|delivery-layout|pack-delivery|unpack-delivery|filter-entries|run-shard> [options]
+  oasis7-ci compile-metrics-gate --comparison <path> [options]"
 }
