@@ -460,17 +460,31 @@ fn custom_signature_limit_and_canonical_only_defaults_match_the_original_contrac
     let old: oasis7_wasm_abi::GameplayContract = serde_cbor::from_slice(&bytes).unwrap();
     assert_eq!(old.min_players, 1);
     assert_ne!(original(&old), bytes);
-    assert!(matches!(
+    let mut limits = work();
+    limits.max_key_bytes = 4096;
+    drop(
         decode_budgeted_cbor_root(
-            &bytes,
+            &original(&old),
             &memory,
-            &mut work(),
+            &mut limits.clone(),
             &mut || false,
             usize::MAX,
             |frame, span| oasis7_wasm_abi::GameplayContract::read_in_frame(frame, span, 0),
-        ),
-        Err(DecodeError::Verify | DecodeError::Invalid)
-    ));
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut limits,
+            &mut || false,
+            usize::MAX,
+            |frame, span| oasis7_wasm_abi::GameplayContract::read_in_frame(frame, span, 0),
+        )
+        .err(),
+        Some(DecodeError::Verify)
+    );
     assert_eq!(memory.used(), 0);
 }
 
