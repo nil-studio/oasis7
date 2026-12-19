@@ -13,6 +13,14 @@ fn schema() -> [u8; 32] {
     *h.finalize().as_bytes()
 }
 
+fn outer_spec() -> harness::MalformedOuterSpec {
+    harness::MalformedOuterSpec {
+        field_name: NAME,
+        outer_name: OUTER,
+        schema_id: schema(),
+    }
+}
+
 fn key(token: &[u8]) -> WorldFieldKeyV1 {
     harness::key(NAME, token)
 }
@@ -46,11 +54,7 @@ pub(super) fn original_child(
         roots,
         physical_scope(),
         logical(),
-        harness::MalformedOuterSpec {
-            field_name: NAME,
-            outer_name: OUTER,
-            schema_id: schema(),
-        },
+        outer_spec(),
     )
 }
 
@@ -118,6 +122,24 @@ fn malformed_raw_and_changed_closures_are_rejected() {
         },
     };
     let live = parent.fence().unwrap();
+    let spec = harness::MalformedCaseSpec {
+        outer_spec: outer_spec(),
+        outer_key: &outer,
+        roots: &roots,
+        physical: physical_scope(),
+        logical: logical(),
+        memo_changed: false,
+        memo_seal: true,
+        limits: TransactionLimits {
+            max_reads: 32,
+            max_writes: 8,
+            max_facts: 4,
+            max_pending_node_bytes: 8 << 20,
+        },
+        label: "governance",
+        parent: &parent,
+        live: &live,
+    };
     for case in 0..11 {
         let bad = match case {
             0 => {
@@ -268,79 +290,41 @@ fn malformed_raw_and_changed_closures_are_rejected() {
                 )
             }
         };
-        let reference = harness::outer_reference(
-            &store,
-            &memory,
-            physical_scope(),
-            logical(),
-            harness::MalformedOuterSpec {
-                field_name: NAME,
-                outer_name: OUTER,
-                schema_id: schema(),
-            },
-            bad,
-        );
-        let bad_roots = harness::changed_roots(
-            &store,
-            &memory,
-            physical_scope(),
-            false,
-            &roots,
-            &outer,
-            reference.value_root,
-        );
-        harness::assert_invalid_raw(raw(&store, &memory, &bad_roots), case);
-        let (state, record) = harness::seal_and_verify_generic(
-            &store,
-            &memory,
-            (physical_scope(), true),
-            (
-                &parent,
-                &live,
-                TransactionLimits {
-                    max_reads: 32,
-                    max_writes: 8,
-                    max_facts: 4,
-                    max_pending_node_bytes: 8 << 20,
+        harness::verify_malformed_case(&store, &memory, bad, case, &spec, raw, |state, record| {
+            let values = store.value_session(physical_scope());
+            let verifier = TransitionVerifier {
+                parent: &parent,
+                operation: [0x93; 32],
+                source: state,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                max_pending_node_bytes: 8 << 20,
+            };
+            accept_governance_transition_v1(
+                &qualification,
+                &verifier,
+                record,
+                &mut WorldFieldReadContextV1 {
+                    root: &record.after.state[0],
+                    state,
+                    values: ValueReadContext {
+                        source: &values,
+                        memory: &memory,
+                        class: MemoryClass::Ordinary,
+                        io: &mut logical(),
+                    },
+                    key_work: &mut SemanticKeyBudget {
+                        bytes_remaining: 16 << 20,
+                    },
+                    semantic_bytes: 4096,
+                    record_bytes: 8192,
+                    take_state_error: || state.take_read_error().map(super::pages::state_error),
+                    cancelled: || false,
                 },
-            ),
-            &outer,
-            reference.value_root,
-        );
-        let values = store.value_session(physical_scope());
-        let verifier = TransitionVerifier {
-            parent: &parent,
-            operation: [0x93; 32],
-            source: &state,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            max_pending_node_bytes: 8 << 20,
-        };
-        let typed = accept_governance_transition_v1(
-            &qualification,
-            &verifier,
-            &record,
-            &mut WorldFieldReadContextV1 {
-                root: &record.after.state[0],
-                state: &state,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut logical(),
-                },
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 16 << 20,
-                },
-                semantic_bytes: 4096,
-                record_bytes: 8192,
-                take_state_error: || state.take_read_error().map(super::pages::state_error),
-                cancelled: || false,
-            },
-            &mut work().scan,
-            &mut 100_000,
-            4096,
-        );
-        harness::assert_invalid_typed(typed, case, "governance");
+                &mut work().scan,
+                &mut 100_000,
+                4096,
+            )
+        });
     }
 }
