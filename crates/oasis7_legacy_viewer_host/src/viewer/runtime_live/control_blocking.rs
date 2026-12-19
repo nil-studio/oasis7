@@ -263,11 +263,13 @@ impl ViewerRuntimeLiveServer {
         // A displaced publication may serve public content only. Without a
         // matching source, preserve the existing compatibility snapshot and
         // let recovery refuse its acknowledgement.
-        let published_state = self.published_snapshot_state(
+        let publication = self.published_snapshot_view(
             &mut runtime_snapshot,
             snapshot_player_id.is_none() && owner_view.is_none(),
         );
-        let runtime_state = published_state.unwrap_or(&runtime_snapshot.state);
+        let runtime_state = publication
+            .map(|view| &view.projection().state)
+            .unwrap_or(&runtime_snapshot.state);
         let canonical_chat = owner_view
             .and_then(|view| view.projection().canonical_agent_chat.as_ref())
             .or_else(|| {
@@ -339,16 +341,20 @@ impl ViewerRuntimeLiveServer {
             // A fallback mirror may still render geometry, but cannot attest
             // a player's intent. A private chat from another cut cannot grant
             // access to an Agent in this publication either.
-            let intent_state = if offline {
-                runtime_state
+            let (intent_state, epoch) = if offline {
+                (runtime_state, self.reorg_epoch)
             } else {
-                let scope = &self.config.world_service.as_ref()?.scope_id;
+                let view = publication?;
+                let scope = &view.version().visibility_scope;
                 if scope.strip_prefix("agent:") != Some(agent_id)
                     || canonical_binding.as_deref() != Some(agent_id)
                 {
                     return None;
                 }
-                published_state?
+                (
+                    &view.projection().state,
+                    view.version().commit.binding.reorg_generation,
+                )
             };
             let Some(runtime_agent) = intent_state.agents.get(agent_id) else {
                 return Some(crate::runtime_host::archive::PlayerGameplayPrimaryIntent {
@@ -382,7 +388,7 @@ impl ViewerRuntimeLiveServer {
                         canonical_player_intent_status(&intent.status).unwrap_or("unavailable");
                     let has_authority_position = intent.world_id.as_deref()
                         == Some(self.config.world_id.as_str())
-                        && intent.reorg_epoch == Some(self.reorg_epoch);
+                        && intent.reorg_epoch == Some(epoch);
                     if !offline && (!has_authority_position || intent.agent_id != agent_id) {
                         return None;
                     }

@@ -16,7 +16,8 @@ fn snapshot_model_borrows_published_state_before_recovery_and_drops_local_bindin
     let published = server.published_verified_service_view().unwrap();
     assert!(std::ptr::eq(
         server
-            .published_snapshot_state(&mut embedded, false)
+            .published_snapshot_view(&mut embedded, false)
+            .map(|view| &view.projection().state)
             .unwrap(),
         &published.projection().state
     ));
@@ -78,12 +79,13 @@ fn displaced_snapshot_state_is_only_available_for_public_rendering() {
     let mut embedded = server.world.snapshot();
     assert!(
         server
-            .published_snapshot_state(&mut embedded, false)
+            .published_snapshot_view(&mut embedded, false)
             .is_none()
     );
     assert!(std::ptr::eq(
         server
-            .published_snapshot_state(&mut embedded, true)
+            .published_snapshot_view(&mut embedded, true)
+            .map(|view| &view.projection().state)
             .unwrap(),
         &server
             .displaced_snapshot_recovery_view()
@@ -109,7 +111,7 @@ fn rejected_snapshot_source_keeps_both_original_mirror_bindings() {
     let before = embedded.state.clone();
     assert!(
         server
-            .published_snapshot_state(&mut embedded, true)
+            .published_snapshot_view(&mut embedded, true)
             .is_none()
     );
     assert!(embedded.state == before);
@@ -196,7 +198,7 @@ fn metadata_drift_refuses_published_render_before_mutating_bindings() {
     let before = runtime.clone();
     assert!(
         server
-            .published_snapshot_state(&mut runtime, false)
+            .published_snapshot_view(&mut runtime, false)
             .is_none()
     );
     assert!(runtime == before);
@@ -352,7 +354,12 @@ fn empty_same_height_candidate_cannot_replace_playable_installation() {
     assert_eq!(server.next_authoritative_batch_id, batch);
 }
 
-fn completed_service_intent(scope: &str, agent: &str, world: &str) -> ViewerRuntimeLiveServer {
+fn completed_service_intent(
+    scope: &str,
+    agent: &str,
+    world: &str,
+    epoch: u64,
+) -> ViewerRuntimeLiveServer {
     let mut server = fixture_owned(1, 1, false, true);
     server
         .session_policy
@@ -361,13 +368,15 @@ fn completed_service_intent(scope: &str, agent: &str, world: &str) -> ViewerRunt
     server.config.world_service.as_mut().unwrap().scope_id = scope.into();
     let view = public_history::edited_view(&server, |reply| {
         reply.version.visibility_scope = scope.into();
+        reply.version.commit.binding.reorg_generation = 7;
+        reply.continuation.commit = reply.version.commit.clone();
         reply.continuation.scope_id = scope.into();
         reply.view.state.agents.get_mut("a").unwrap().intent = Some(
             serde_json::from_value(serde_json::json!({
                 "schema_version": 2, "agent_id": agent, "intent_id": "complete",
                 "kind": "goal", "summary": "Signed goal", "status": "completed",
                 "source": "player", "logical_time": 0, "event_seq": 4, "updated_at": 0,
-                "world_id": world, "reorg_epoch": server.reorg_epoch,
+                "world_id": world, "reorg_epoch": epoch,
                 "effect_intent_id": "effect-intent-v2:test", "receipt_ref": "world-event:3"
             }))
             .unwrap(),
@@ -380,7 +389,8 @@ fn completed_service_intent(scope: &str, agent: &str, world: &str) -> ViewerRunt
 
 #[test]
 fn player_intent_requires_matching_publication_and_never_borrows_mirror_receipts() {
-    let mut server = completed_service_intent("agent:a", "a", "view-world");
+    let mut server = completed_service_intent("agent:a", "a", "view-world", 7);
+    assert_ne!(server.reorg_epoch, 7);
     // Even a matching local hint does not authorize the host-only read model.
     server
         .llm_sidecar
@@ -419,13 +429,14 @@ fn player_intent_requires_matching_publication_and_never_borrows_mirror_receipts
 
 #[test]
 fn service_primary_intent_refuses_cross_audience_agent_and_world() {
-    for (scope, agent, world) in [
-        ("public", "a", "view-world"),
-        ("agent:b", "a", "view-world"),
-        ("agent:a", "b", "view-world"),
-        ("agent:a", "a", "another-world"),
+    for (scope, agent, world, epoch) in [
+        ("public", "a", "view-world", 7),
+        ("agent:b", "a", "view-world", 7),
+        ("agent:a", "b", "view-world", 7),
+        ("agent:a", "a", "another-world", 7),
+        ("agent:a", "a", "view-world", 0),
     ] {
-        let mut server = completed_service_intent(scope, agent, world);
+        let mut server = completed_service_intent(scope, agent, world, epoch);
         assert!(
             server
                 .compat_snapshot(Some("owner"))
