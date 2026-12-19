@@ -37,7 +37,7 @@
 
 Trace ID: O7-REQ-118e8c96-669b-4b11-bbec-a32831803e16
 
-适用范围与成功标准：为自身 Agent 模拟是基础义务，不直接获奖励；代跑离线节点、世界维护、有效存储和合格在线仅按原专业规则进入积分计算。接收[既有专业义务](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-eligibility)。
+适用范围与成功标准：为自身 Agent 模拟是基础义务，不直接获奖励；代跑离线节点、世界维护、有效存储和合格在线仅按原专业规则进入积分计算。接收[既有专业义务][r1]。
 
 - 对应验收：[AC-WR-ECONOMIC-POINTS-ELIGIBILITY](#ac-wr-economic-points-eligibility)。
 - 系统设计状态：未核实
@@ -51,14 +51,14 @@ Trace ID: O7-REQ-118e8c96-669b-4b11-bbec-a32831803e16
 
 Trace refs: O7-REQ-118e8c96-669b-4b11-bbec-a32831803e16；覆盖要求：[REQ-WR-ECONOMIC-POINTS-ELIGIBILITY](#req-wr-economic-points-eligibility)。
 
-在[原专业条件与场景](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-eligibility)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条基础义务与合格额外贡献分离；实际证据至少保留原贡献画像、输入、资格与得分对账，不能推出所有玩家获益、实际采样可信或公开网络安全。
+在[原专业条件与场景][r1]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条基础义务与合格额外贡献分离；实际证据至少保留原贡献画像、输入、资格与得分对账，不能推出所有玩家获益、实际采样可信或公开网络安全。
 
 <a id="req-wr-economic-points-allocation"></a>
 ### REQ-WR-ECONOMIC-POINTS-ALLOCATION：固定双池的确定性且不重复分配
 
 Trace ID: O7-REQ-1bd30efb-22b7-403e-94f6-fe0a2efde4a2
 
-适用范围与成功标准：两个固定 epoch 池分别按原合格正得分分配，独立存储池启用时主池排除存储权重；允许未分配余额，保持守恒、排序、惩罚效果和累计单调。接收[既有专业义务](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-allocation)。
+适用范围与成功标准：两个固定 epoch 池分别按原合格正得分分配，独立存储池启用时主池排除存储权重；允许未分配余额，保持守恒、排序、惩罚效果和累计单调。接收[既有专业义务][r2]。
 
 - 对应验收：[AC-WR-ECONOMIC-POINTS-ALLOCATION](#ac-wr-economic-points-allocation)。
 - 系统设计状态：未核实
@@ -72,14 +72,14 @@ Trace ID: O7-REQ-1bd30efb-22b7-403e-94f6-fe0a2efde4a2
 
 Trace refs: O7-REQ-1bd30efb-22b7-403e-94f6-fe0a2efde4a2；覆盖要求：[REQ-WR-ECONOMIC-POINTS-ALLOCATION](#req-wr-economic-points-allocation)。
 
-在[原专业条件与场景](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-allocation)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条固定双池分配、存储权重排除与守恒单调；实际证据至少保留逐epoch/node得分、两池分配及预算差额，不调整预算/权重/阈值，不证明实际数值平衡。
+在[原专业条件与场景][r2]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条固定双池分配、存储权重排除与守恒单调；实际证据至少保留逐epoch/node得分、两池分配及预算差额，不调整预算/权重/阈值，不证明实际数值平衡。
 
 <a id="req-wr-economic-points-recovery"></a>
 ### REQ-WR-ECONOMIC-POINTS-RECOVERY：epoch结算与恢复不重复入账
 
 Trace ID: O7-REQ-54617172-fa9b-4efe-a058-b327ce348407
 
-适用范围与成功标准：同一 epoch/node 结算幂等；采样或快照写入不直接增加奖励，恢复、重复tick与replay只能复现结果；不可读collector状态须可观测降级，不是资产对账成功。接收[既有专业义务](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-recovery)。
+适用范围与成功标准：同一 epoch/node 结算幂等；采样或快照写入不直接增加奖励，恢复、重复tick与replay只能复现结果；不可读collector状态须可观测降级，不是资产对账成功。接收[既有专业义务][r3]。
 
 - 对应验收：[AC-WR-ECONOMIC-POINTS-RECOVERY](#ac-wr-economic-points-recovery)。
 - 系统设计状态：未核实
@@ -93,14 +93,14 @@ Trace ID: O7-REQ-54617172-fa9b-4efe-a058-b327ce348407
 
 Trace refs: O7-REQ-54617172-fa9b-4efe-a058-b327ce348407；覆盖要求：[REQ-WR-ECONOMIC-POINTS-RECOVERY](#req-wr-economic-points-recovery)。
 
-在[原专业条件与场景](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-recovery)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条同一 epoch/node 结算幂等、恢复/replay 仅复现结果与不可读状态可观测降级；实际证据至少保留恢复前后ledger、settlement及降级记录，runtime closure草案未完整吸收，不证明已结算资产安全恢复或生产custody。
+在[原专业条件与场景][r3]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条同一 epoch/node 结算幂等、恢复/replay 仅复现结果与不可读状态可观测降级；实际证据至少保留恢复前后ledger、settlement及降级记录，runtime closure草案未完整吸收，不证明已结算资产安全恢复或生产custody。
 
 <a id="req-wr-economic-points-asset-gates"></a>
 ### REQ-WR-ECONOMIC-POINTS-ASSET-GATES：积分与独立资产路径保持门禁
 
 Trace ID: O7-REQ-45b12bd9-9d07-4bbf-86bc-2a85af07d5f5
 
-适用范围与成功标准：积分进入PowerCredit与主链Token bridge是两条独立受治理路径，不是自动兑换或同一池；多激励并用仍需独立审查重复奖励。接收[既有专业义务](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-asset-gates)。
+适用范围与成功标准：积分进入PowerCredit与主链Token bridge是两条独立受治理路径，不是自动兑换或同一池；多激励并用仍需独立审查重复奖励。接收[既有专业义务][r4]。
 
 - 对应验收：[AC-WR-ECONOMIC-POINTS-ASSET-GATES](#ac-wr-economic-points-asset-gates)。
 - 系统设计状态：未核实
@@ -114,14 +114,14 @@ Trace ID: O7-REQ-45b12bd9-9d07-4bbf-86bc-2a85af07d5f5
 
 Trace refs: O7-REQ-45b12bd9-9d07-4bbf-86bc-2a85af07d5f5；覆盖要求：[REQ-WR-ECONOMIC-POINTS-ASSET-GATES](#req-wr-economic-points-asset-gates)。
 
-在[原专业条件与场景](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-asset-gates)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条 PowerCredit 与主链 Token bridge 独立受治理路径及重复奖励独立审查；实际证据至少保留每条路径预算/授权/拒绝与独立审查记录，不启用资产，不调整兑换比例或发行分桶，不证明兑付readiness。
+在[原专业条件与场景][r4]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条 PowerCredit 与主链 Token bridge 独立受治理路径及重复奖励独立审查；实际证据至少保留每条路径预算/授权/拒绝与独立审查记录，不启用资产，不调整兑换比例或发行分桶，不证明兑付readiness。
 
 <a id="req-wr-economic-power-ledger"></a>
 ### REQ-WR-ECONOMIC-POWER-LEDGER：贡献形成受限协议资产账本
 
 Trace ID: O7-REQ-c0f136a1-3baf-497e-a0ec-622e745024d0
 
-适用范围与成功标准：PowerCredit保持不可直接转账的受限协议资产；按原积分换算和mint记录形成可追溯余额，不扩展通用交易市场。接收[既有专业义务](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-ledger)。
+适用范围与成功标准：PowerCredit保持不可直接转账的受限协议资产；按原积分换算和mint记录形成可追溯余额，不扩展通用交易市场。接收[既有专业义务][r5]。
 
 - 对应验收：[AC-WR-ECONOMIC-POWER-LEDGER](#ac-wr-economic-power-ledger)。
 - 系统设计状态：未核实
@@ -135,7 +135,7 @@ Trace ID: O7-REQ-c0f136a1-3baf-497e-a0ec-622e745024d0
 
 Trace refs: O7-REQ-c0f136a1-3baf-497e-a0ec-622e745024d0；覆盖要求：[REQ-WR-ECONOMIC-POWER-LEDGER](#req-wr-economic-power-ledger)。
 
-在[原专业条件与场景](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-ledger)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条受限协议资产不可直接转账与积分换算可追溯账本；实际证据至少保留积分/credits换算与mint/balance/record对账，不更改兑换率，不新增转账/市场或当前可兑现承诺。
+在[原专业条件与场景][r5]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条受限协议资产不可直接转账与积分换算可追溯账本；实际证据至少保留积分/credits换算与mint/balance/record对账，不更改兑换率，不新增转账/市场或当前可兑现承诺。
 
 <a id="req-wr-economic-power-redemption"></a>
 ### REQ-WR-ECONOMIC-POWER-REDEMPTION：全部条件成立才燃烧资产并增加目标电力
@@ -163,7 +163,7 @@ Trace refs: O7-REQ-a061488d-5b14-489a-af77-ed3f6f75f1bb；覆盖要求：[REQ-WR
 
 Trace ID: O7-REQ-85c5baeb-e05a-4924-9024-e05f1903bd2a
 
-适用范围与成功标准：v1仅历史可重算摘要；v2与兑换签名依既有治理策略和绑定执行，缺少密钥、绑定或所需策略条件时fail closed。接收[既有专业义务](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-signature)。
+适用范围与成功标准：v1仅历史可重算摘要；v2与兑换签名依既有治理策略和绑定执行，缺少密钥、绑定或所需策略条件时fail closed。接收[既有专业义务][r6]。
 
 - 对应验收：[AC-WR-ECONOMIC-POWER-SIGNATURE](#ac-wr-economic-power-signature)。
 - 系统设计状态：未核实
@@ -177,14 +177,14 @@ Trace ID: O7-REQ-85c5baeb-e05a-4924-9024-e05f1903bd2a
 
 Trace refs: O7-REQ-85c5baeb-e05a-4924-9024-e05f1903bd2a；覆盖要求：[REQ-WR-ECONOMIC-POWER-SIGNATURE](#req-wr-economic-power-signature)。
 
-在[原专业条件与场景](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-signature)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条 v1 摘要边界与 v2/兑换签名缺密钥、绑定或策略时 fail closed；实际证据至少保留版本化载荷、绑定/策略与拒绝结果，不接触密钥，不证明HSM/KMS或跨组织custody。
+在[原专业条件与场景][r6]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条 v1 摘要边界与 v2/兑换签名缺密钥、绑定或策略时 fail closed；实际证据至少保留版本化载荷、绑定/策略与拒绝结果，不接触密钥，不证明HSM/KMS或跨组织custody。
 
 <a id="req-wr-economic-power-audit"></a>
 ### REQ-WR-ECONOMIC-POWER-AUDIT：审计与恢复检测异常而不自动修复
 
 Trace ID: O7-REQ-9804d9d7-2c75-475f-b321-5c4ed36276b5
 
-适用范围与成功标准：mint/burn/balance/record与快照/replay保持一致；invariant report用于检测而非自动修复，旧快照可读取不免除签名策略与报告复核。接收[既有专业义务](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-audit)。
+适用范围与成功标准：mint/burn/balance/record与快照/replay保持一致；invariant report用于检测而非自动修复，旧快照可读取不免除签名策略与报告复核。接收[既有专业义务][r7]。
 
 - 对应验收：[AC-WR-ECONOMIC-POWER-AUDIT](#ac-wr-economic-power-audit)。
 - 系统设计状态：未核实
@@ -198,7 +198,7 @@ Trace ID: O7-REQ-9804d9d7-2c75-475f-b321-5c4ed36276b5
 
 Trace refs: O7-REQ-9804d9d7-2c75-475f-b321-5c4ed36276b5；覆盖要求：[REQ-WR-ECONOMIC-POWER-AUDIT](#req-wr-economic-power-audit)。
 
-在[原专业条件与场景](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-audit)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条账本/快照/replay 一致性、invariant report 只检测不自动修复及旧快照策略复核；实际证据至少保留快照前后状态、invariant report与策略复核，不证明mainnet或生产恢复，不恢复历史viewer flags入口。
+在[原专业条件与场景][r7]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条账本/快照/replay 一致性、invariant report 只检测不自动修复及旧快照策略复核；实际证据至少保留快照前后状态、invariant report与策略复核，不证明mainnet或生产恢复，不恢复历史viewer flags入口。
 
 <a id="req-wr-economic-genesis-allocation"></a>
 ### REQ-WR-ECONOMIC-GENESIS-ALLOCATION：冻结分配可核算到各bucket与recipient
@@ -308,3 +308,10 @@ Trace refs: O7-REQ-e84d3e5c-af7c-4293-8d02-3b466af6dbfa；覆盖要求：[REQ-WR
 [econ-gen-frz]: ../../p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#economic-contract-genesis-freeze
 [econ-gen-rwd]: ../../p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#economic-contract-genesis-reward
 [econ-pow-red]: ../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-redemption
+[r1]: ../../p2p/node/node-contribution-points.prd.md#economic-contract-points-eligibility
+[r2]: ../../p2p/node/node-contribution-points.prd.md#economic-contract-points-allocation
+[r3]: ../../p2p/node/node-contribution-points.prd.md#economic-contract-points-recovery
+[r4]: ../../p2p/node/node-contribution-points.prd.md#economic-contract-points-asset-gates
+[r5]: ../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-ledger
+[r6]: ../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-signature
+[r7]: ../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-audit

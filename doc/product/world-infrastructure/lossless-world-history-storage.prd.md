@@ -11,7 +11,7 @@
 - Owner role：`producer_system_designer`
 - Last reviewed：`2026-12-02`
 - 适用入口：具有历史保留承诺的正式持久世界及其受权读取、恢复、迁移和节点运维；玩家、Agent、Viewer 与 pure API 通过既有世界服务消费结果。
-- 专业域权威：[P2P 权威与持久条件](../../p2p/prd.md#p2p-authority-profiles)、[Runtime 恢复与服务](../../world-runtime/design.md#runtime-recovery-design)、[新格式增量状态与历史](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-scope)、[既有格式的存储效率](../../world-runtime/runtime/formal-world-storage-efficiency.design.md)、[验证规范](../../testing/prd.md)。
+- 专业域权威：[P2P 权威与持久条件](../../p2p/prd.md#p2p-authority-profiles)、[Runtime 恢复与服务](../../world-runtime/design.md#runtime-recovery-design)、[新格式增量状态与历史][r5]、[既有格式的存储效率](../../world-runtime/runtime/formal-world-storage-efficiency.design.md)、[验证规范](../../testing/prd.md)。
 - 初始设计基线：`nil-studio/oasis7@4220622fde069346a828d42572eea61c0073d95e`；其静态审读属于初始文档证据，不能代替后续实现验收。
 - 初始实现审读基线：`nil-studio/oasis7@2676c835cc50f12d7fd16a762eaa21f026ae79d4`；2026-10-17 静态源码审查。下列状态卡区分既有基础与新格式剩余范围；当前实现范围与接受边界见[效果与证据范围](#lws-evidence-scope)，后续 main 前进不自动扩大旧证据。
 
@@ -61,7 +61,7 @@
 <a id="lws-new-format-scope"></a>
 ### 2.1 新格式创建与既有世界维护
 
-新格式创建阶段直接将持续执行所需的当前状态、完整追加历史和恢复检查点分别管理。少量状态变化应只增加相应变化及必要验证材料，已完成历史可以离开常驻工作集；首次接受之后的每个历史位置仍须可核对、恢复，重新提供服务时须继续原工作。[增量状态与历史设计](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-scope)拥有该新格式的技术合同。
+新格式创建阶段直接将持续执行所需的当前状态、完整追加历史和恢复检查点分别管理。少量状态变化应只增加相应变化及必要验证材料，已完成历史可以离开常驻工作集；首次接受之后的每个历史位置仍须可核对、恢复，重新提供服务时须继续原工作。[增量状态与历史设计][r5]拥有该新格式的技术合同。
 
 | 适用范围 | 保留承诺 | 交付与验收边界 |
 | --- | --- | --- |
@@ -123,7 +123,7 @@
 
 以下均为目标要求。九个 Trace ID 仅在各要求处声明；已有上位要求继续使用原身份。系统设计状态只评价本专题的目标条款承接，不代签上位 BFT、部署、全部消费者或发行组合。
 
-注：各状态卡中的「实现与验证依据」记录的是 2026-10-17 既有格式静态审读基线（旧 chain_runtime / distfs 路径）；新格式世界在 Stage S1 统一通过单一权威运行时的增量快照视图、顺序写前日志（WAL）与内容寻址冷归档段兑现 REQ-LWS-001 至 REQ-LWS-009，不再前置依赖旧式分布式库存或旧链宿主。
+注：各状态卡中的「实现与验证依据」记录的是 2026-10-17 既有格式静态审读基线（旧 chain_runtime / distfs 路径）；新格式世界在 Stage S1 统一通过单一权威运行时的增量快照视图、顺序写前日志（WAL）与内容寻址冷归档段兑现 REQ-LWS-001 至 REQ-LWS-009，不再前置依赖旧式分布式库存或旧链宿主。各条 2026-10-28 核对基线均指：新格式需求为 `112a627e889cb0601ed368b2c0be204e39e7554a` 上本文候选（既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4`，除非另有注明）。
 
 <a id="req-lws-001"></a>
 ### REQ-LWS-001：完整历史及依赖可恢复
@@ -133,14 +133,14 @@
 - 适用条件：正式世界已承诺保留的历史，从合法初始锚到当前已确认边界，以及尚未收敛的持久请求。
 - 要求：任何存储优化后，系统必须保留足以恢复、解释和验证该范围全部世界事实与原请求处置的原始内容及依赖；状态、证明、控制安排、未完成工作或历史执行依赖缺失时不得声明完备。
 - 理由：玩家成果、历史责任和继续运行能力具有共同的保留边界，单一最新状态不能代表全部历史。
-- 上位承诺：[SC-3](prd.md#sc-infra-003)、[SC-6](prd.md#sc-infra-006)、[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)。
+- 上位承诺：[SC-3][r1]、[SC-6][r3]、[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)。
 - 专业权威：[完整保留集合](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-001)。
 - 验收：[AC-LWS-001](#ac-lws-001)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[完整性与依赖闭包](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-001)承接保留范围、历史版本、必要内容与缺证拒绝；[新格式历史读取与恢复](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-read-recovery)承接首次接受后的全部历史位置及恢复依赖。
 - 实现状态：部分实现
 - 实现与验证依据：[正式已发布记录](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer_published.rs)及[正式归档读取](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention.rs)有局部实现；初始设计交付只形成目标合同，尚无本要求完整运行证据。
-- 核对日期与基线：2026-10-28；新格式需求为 `112a627e889cb0601ed368b2c0be204e39e7554a` 上本文候选；既有实现依据仍为上述固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的静态持久/归档审读，未执行新格式 AC。
+- 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为上述固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的静态持久/归档审读，未执行新格式 AC。
 - 剩余范围：设计目标已承接；新格式从首次接受起的完整范围依赖清单、长期规模及逐历史位置恢复待实现验证；既有格式的多版本恢复继续按原范围验收。
 
 <a id="req-lws-002"></a>
@@ -151,7 +151,7 @@
 - 适用条件：共享、压缩、打包或重排任何仍被世界合同引用的内容。
 - 要求：系统必须保留该世界已经接受的原始内容及世界、对象、请求、提交、签名与证明身份；后续物理优化须精确读回原字节，不能以语义近似、重新序列化、重签或摘要替换原内容，不能因共享扩大读写权限。新格式创建可以采用新的初始表示与标识；相邻检查点和事务的共同内容必须可共享，少量变化无需反复保存全部累计历史。
 - 理由：节省的是物理重复，使用者原来持有的证据和结果仍然有效。
-- 上位承诺：[SC-3](prd.md#sc-infra-003)、[SC-6](prd.md#sc-infra-006)。
+- 上位承诺：[SC-3][r1]、[SC-6][r3]。
 - 专业权威：[原字节与物理布局](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-002)。
 - 验收：[AC-LWS-002](#ac-lws-002)。
 - 系统设计状态：已覆盖
@@ -169,14 +169,14 @@
 - 适用条件：改变热窗口、检查点密度、节点保存角色或将历史移入归档。
 - 要求：策略变化只能改变保存位置、访问成本和恢复加速程度，必须保持全部承诺历史的合法可读取与可重建性；旧请求、控制链和已确认结果不因离开热窗口变成不存在、失效或可重复执行。新格式必须支持将已完成历史移出常驻执行工作集，同时保留当前授权、去重和未完成工作；近期历史的热访问范围与恢复检查点的数量、密度分别控制和核对。新格式普通提交与保存不得因累计历史变长而无条件展开、扫描或深拷贝全部已提交历史；必要的去重和前驱核对仍可按所查记录有界读取冷历史。
 - 理由：运营者可以交换空间与时间，玩家的历史权益不随本机档位改变。
-- 上位承诺：[SC-2](prd.md#sc-infra-002)、[SC-3](prd.md#sc-infra-003)、[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)。
+- 上位承诺：[SC-2][r4]、[SC-3][r1]、[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)。
 - 专业权威：[冷热分层与完整增量](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-003)。
 - 验收：[AC-LWS-003](#ac-lws-003)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[归档和恢复加速边界](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-003)承接长期索引与历史定位；[新格式工作集](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-runtime-state)和[历史读取与恢复](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-read-recovery)承接当前状态与累计历史分离、独立热策略及检查点之间的恢复。
 - 实现状态：部分实现
 - 实现与验证依据：[正式保留规划](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention_planning.rs)及[归档应用](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention.rs)已覆盖部分结果、nonce、Agent intent 和事件；本 PR 不认定全部历史类别与角色分层已实现。
-- 核对日期与基线：2026-10-28；新格式需求为 `112a627e889cb0601ed368b2c0be204e39e7554a` 上本文候选；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的静态归档审读，无新格式长期或跨角色运行。
+- 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的静态归档审读，无新格式长期或跨角色运行。
 - 剩余范围：设计目标已承接；新格式常驻工作集、独立热策略、全历史类别及检查点之间的恢复待实现和规模验证；所列既有归档实现不代签这些新增范围。
 
 <a id="req-lws-004"></a>
@@ -187,7 +187,7 @@
 - 适用条件：回收正式执行尝试、迁移暂存或已存在等价持久表示的重复材料。
 - 要求：系统仅可回收已证明不再被任何适用恢复、历史验证、正在进行的操作或合法读取依赖的表示；未确认提交、冻结/准备输入、回滚安全材料和未完成迁移必须保持可用。固定数量、文件年龄、TTL 或空间压力不能代替该证明。
 - 理由：正常维护应收敛多余占用，失败过程中应优先保住已确认成果与原请求的恢复路径。
-- 上位承诺：[SC-3](prd.md#sc-infra-003)、[SC-6](prd.md#sc-infra-006)、[SC-7](prd.md#sc-infra-007)。
+- 上位承诺：[SC-3][r1]、[SC-6][r3]、[SC-7][r2]。
 - 专业权威：[保护根与安全回收](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-004)。
 - 验收：[AC-LWS-004](#ac-lws-004)。
 - 系统设计状态：已覆盖
@@ -205,14 +205,14 @@
 - 适用条件：共享数据、减少副本、调整节点角色或迁移持久内容。
 - 要求：优化后必须继续满足合法提交 profile 的独立故障域持久条件和旧写者隔离；共享物理内容不得把独立副本合并成同一失效点，归档、缓存或提供字节的服务不得取得新的提交/投票权。
 - 理由：较小的账面容量不能以更容易丢失已确认效果或产生双权威为代价。
-- 上位承诺：[SC-1](prd.md#sc-infra-001)、[SC-2](prd.md#sc-infra-002)、[REQ-DCS-003](distributed-consensus-and-state-availability.prd.md#req-dcs-003)。
+- 上位承诺：[SC-1](prd.md#sc-infra-001)、[SC-2][r4]、[REQ-DCS-003](distributed-consensus-and-state-availability.prd.md#req-dcs-003)。
 - 专业权威：[故障域与角色](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-005)。
 - 验收：[AC-LWS-005](#ac-lws-005)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[单域优化与独立副本验证](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-005)承接共享范围、独立性与服务资格条件；[新格式保留与回收](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-retention-gc)保持原必要持久域和权威边界。
 - 实现状态：部分实现
 - 实现与验证依据：[正式双端接口](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_distfs/src/controlled_authority/formal/endpoint.rs)提供现有基础；[生命周期记录](../../p2p/blockchain/persistent-world-node-lifecycle.runbook.md#存储与恢复边界)不代表本次优化后真实独立故障域验收。
-- 核对日期与基线：2026-10-28；新格式需求为 `112a627e889cb0601ed368b2c0be204e39e7554a` 上本文候选；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 正式端点的静态审读，未执行新格式真实部署验收。
+- 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 正式端点的静态审读，未执行新格式真实部署验收。
 - 剩余范围：设计目标已承接；新格式单域完全丢失、独立归档取回与旧写者隔离待实现和实际适用环境验证。
 
 <a id="req-lws-006"></a>
@@ -223,7 +223,7 @@
 - 适用条件：新格式世界首次创建后的恢复与维护切换，或将已有正式世界迁移到新物理格式、存储布局或兼容软件。[新格式创建范围](#lws-new-format-scope)不承担旧世界导入或旧程序兼容义务。
 - 要求：新格式世界重开后必须沿原身份核对已确认历史与未完成请求，不能自动重新初始化。实际迁移必须可核对原世界的完整历史和正在进行的操作；切换前保留可用旧表示，结果未知时续查同一迁移。回退只回到能理解全部已确认历史的受支持实现，不能撤销确认结果、重签旧证据、丢弃新历史或另建世界。
 - 理由：容量优化应是原世界的维护，不要求玩家重新获得资产或重做委托。
-- 上位承诺：[SC-3](prd.md#sc-infra-003)、[SC-6](prd.md#sc-infra-006)、[SC-7](prd.md#sc-infra-007)。
+- 上位承诺：[SC-3][r1]、[SC-6][r3]、[SC-7][r2]。
 - 专业权威：[兼容迁移与回退](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-006)。
 - 验收：[AC-LWS-006](#ac-lws-006)。
 - 系统设计状态：已覆盖
@@ -241,14 +241,14 @@
 - 适用条件：经过压缩、归档、回收或迁移后，恢复同一世界并准备继续服务。
 - 要求：在相同合法权威、版本、权限、资源和后续输入条件下，恢复必须延续与不中断分支一致的新请求、任务身份、模块行动时点和结算；历史读取/恢复只消费原已记录模型或外部结果，不重新请求模型、重复收费或重复派发已确认效果。尚未收敛的外部交付沿原幂等身份核对。新格式的执行优化必须保持每次提交的业务与控制状态一致，并区分未提交、已提交和结果未知；提交后的维护失败不撤销已确认结果。
 - 理由：可读旧状态之外，玩家还需要原委托继续执行；“至多一次”不能用全部拒绝来满足。
-- 上位承诺：[SC-7](prd.md#sc-infra-007)、[AC-DCS-002](distributed-consensus-and-state-availability.prd.md#ac-dcs-002)。
+- 上位承诺：[SC-7][r2]、[AC-DCS-002](distributed-consensus-and-state-availability.prd.md#ac-dcs-002)。
 - 专业权威：[恢复与继续运行](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-007)。
 - 验收：[AC-LWS-007](#ac-lws-007)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[恢复路径及后续效果对照](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-007)承接原外部结果与续跑边界；[新格式历史恢复](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-read-recovery)、[提交发布](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-commit-publication)和[执行工作集](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-runtime-state)承接完整变化、未决状态与恢复后继续工作。
 - 实现状态：部分实现
 - 实现与验证依据：[正式恢复](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer_recovery.rs)已有精确候选/快照路径；[非空事件后缀合同](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)仍要求独立控制状态与续跑验证，本次未执行。
-- 核对日期与基线：2026-10-28；新格式需求为 `112a627e889cb0601ed368b2c0be204e39e7554a` 上本文候选；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的静态恢复审读，无新格式业务/模块/外部交付运行。
+- 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的静态恢复审读，无新格式业务/模块/外部交付运行。
 - 剩余范围：设计目标已承接；新格式非空历史控制状态、新请求和模块行动正向对照、未知外部交付核对待实现验证。
 
 <a id="req-lws-008"></a>
@@ -259,14 +259,14 @@
 - 适用条件：写入、读取、归档、迁移或恢复遇到空间、内存、工作量或响应预算限制。
 - 要求：系统必须区分未能开始、仍在进行、已完成但维护失败、结果未知与材料不可验证，保留适用原操作身份、已确认事实和真实下一步；不能把读限额解释为历史缺失，把写限额解释为已知未提交，或通过自动删历史解除限制。新格式的历史范围读取、同步和完整恢复分别受明确的工作量与峰值内存预算约束；较长操作可按已验证进度续做，不能因读取一小段历史而要求一次加载全部累计历史。新格式普通执行、保存与导出同样受预算约束；预算须在分配、解码或扩大并发前生效，覆盖单条大记录与并发叠加。取消或失败应释放不再需要的临时资源，同时保留原操作核对与恢复所需材料。
 - 理由：运营者能处理容量压力，玩家与 Agent 不会因错误反馈重做操作或误用陈旧状态。
-- 上位承诺：[SC-7](prd.md#sc-infra-007)、[REQ-DCS-005](distributed-consensus-and-state-availability.prd.md#req-dcs-005)。
+- 上位承诺：[SC-7][r2]、[REQ-DCS-005](distributed-consensus-and-state-availability.prd.md#req-dcs-005)。
 - 专业权威：[预算、背压与读取边界](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-008)。
 - 验收：[AC-LWS-008](#ac-lws-008)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[容量预留、降级与有界查询](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-008)承接未知保护和可观察结果；[新格式资源预算](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-resource-budgets)和[执行工作集](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-runtime-state)分别约束范围读取、同步、完整恢复与运行态开销。入口呈现复用既有 DCS 语义。
 - 实现状态：部分实现
 - 实现与验证依据：[正式材料读取](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_distfs/src/controlled_authority/formal/endpoint_committed_material.rs)和[保留规划](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention_planning.rs)有局部容量边界；统一写入/迁移/恢复与消费者结果尚未完成，无本条整体运行记录。
-- 核对日期与基线：2026-10-28；新格式需求为 `112a627e889cb0601ed368b2c0be204e39e7554a` 上本文候选；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的局部预算静态审读，无新格式满盘或消费者验证。
+- 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的局部预算静态审读，无新格式满盘或消费者验证。
 - 剩余范围：设计目标已承接；新格式按读取范围及执行工作集划分的预算、满盘/读取受限、续做与消费者反馈待实现验证；现有局部预算不证明新格式已支持相同或更大规模。
 
 <a id="req-lws-009"></a>
@@ -277,14 +277,14 @@
 - 适用条件：选择或宣称任何正式世界存储优化有效。
 - 要求：必须以相同业务历史、工作负载、独立副本范围和配置的证据，同时说明实际存储量、增长、暂态峰值、读取/恢复代价及完备性结果；新格式对照须记录各自格式身份及历史事实的对应关系，不要求旧格式对象标识相同。当前执行工作集、完整历史、范围读取和完整恢复的成本分别核对；缺测量不报节省比例，部分目录缩小或仅最新恢复成功不构成整体通过。新格式须在当前有效状态、每步增量、热窗口和并发数不变时单独扩大累计历史，核对阶段内临时峰值与阶段结束后保留的工作集；当前有效状态及每步增量的增长另行测量。
 - 理由：运营者需要知道实际节省、代价和适用规模，避免容量被转移到未统计的目录或副本。
-- 上位承诺：[SC-2](prd.md#sc-infra-002)、[SC-3](prd.md#sc-infra-003)、[SC-7](prd.md#sc-infra-007)。
-- 专业权威：[度量与组合验证](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-009)。
+- 上位承诺：[SC-2][r4]、[SC-3][r1]、[SC-7][r2]。
+- 专业权威：[度量与组合验证][r8]。
 - 验收：[AC-LWS-009](#ac-lws-009)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[容量、性能与证据范围](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-009)承接全生命周期口径；[新格式验证](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-validation)承接不同初始格式的同业务历史对照、增长、范围读取、执行工作集和恢复成本的独立判定。
 - 实现状态：部分实现
 - 实现与验证依据：[现有存储 metrics](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/storage_metrics.rs)提供部分尺寸与引用信息；[本地物理计量](../../../crates/oasis7_distfs/src/storage_inventory.rs)与[容量操作入口](../../world-runtime/runtime/formal-world-storage-efficiency.manual.md#v-lws-capacity)补充静止树的分域 inode 去重、allocated bytes 和不完整扫描报告；[离线 shadow 打包](../../world-runtime/runtime/formal-world-storage-efficiency.manual.md#v-lws-codec)可构建并精确读回相同对象命名空间的紧凑候选，提供源/目标 allocated 比较；它不激活、不删除源，不证明净释放。完整生命周期、真实独立端点与同业务历史容量收益仍未验证。
-- 核对日期与基线：2026-10-28；新格式需求为 `112a627e889cb0601ed368b2c0be204e39e7554a` 上本文候选；既有实现依据仍为上述 metrics 与物理计量的固定审读范围，无新格式基准执行。
+- 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为上述 metrics 与物理计量的固定审读范围，无新格式基准执行。
 - 剩余范围：设计目标已承接；新格式完整采样、真实独立副本、业务规模矩阵、工作集/范围读取/恢复联合验证及运营者报告待实现验证。
 
 <a id="lws-acceptance"></a>
@@ -397,7 +397,7 @@
 
 既有复制检查点的运行世界证据与新格式世界的验收分开记录；前者不证明数据已迁移，后者不要求旧数据兼容。本专题尚无新格式完整业务与真实独立故障域的组合验收证据。原始命令、source/tested tree、配置、平台、实际结果和未覆盖项保存在实现 PR/验证记录；本地双目录、测试签名者、进程 SIGKILL 或合成执行环境分别只证明其实际范围。原生环境不完整的平台须报告不可用，不能用另一环境替代原工件来完成验收。
 
-容量比较至少覆盖状态变化少但提交多、活跃实体持续增长、长业务与控制历史、大型执行工件、归档边界和适用维护中断等不同数据形态。必须统计完整节点与独立持久端的真实物理范围；同域复用只计一次，独立副本分别计入，缺失数据保留不可用状态。具体计量、规模和阈值分别由[新格式验证](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-validation)与[既有格式验证](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-009)确定。
+容量比较至少覆盖状态变化少但提交多、活跃实体持续增长、长业务与控制历史、大型执行工件、归档边界和适用维护中断等不同数据形态。必须统计完整节点与独立持久端的真实物理范围；同域复用只计一次，独立副本分别计入，缺失数据保留不可用状态。具体计量、规模和阈值分别由[新格式验证](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-validation)与[既有格式验证][r8]确定。
 
 完备性、存储收益、读取/恢复性能、故障域保障和消费者体验分别判定。局部 required 通过不降低上位 `test_tier_full`、真实部署或服务资格要求；终止进程不等于掉电实验，本机端点模拟不等于独立故障域。公开 claim 继续由[根 README](../../../README.md)与发行权威决定。
 
@@ -436,3 +436,10 @@
 | 哪些新旧程序与存储表示组合可安全迁移/回退？ | [REQ-LWS-002](#req-lws-002)、[REQ-LWS-006](#req-lws-006)；runtime/发行专业 owner 与 QA。 | 仅在实际既有世界迁移范围内，开放前完成兼容和中断矩阵；新格式创建不依赖该独立范围。 |
 | 生产容量预留、冷读取和恢复目标怎样设定？ | [REQ-LWS-008](#req-lws-008)、[REQ-LWS-009](#req-lws-009)；ops/runtime/QA。 | 根据实际世界、设备和业务负载确定预算；默认值不构成所有规模 SLO，不通过删历史满足目标。 |
 | 真实独立故障域和归档位置如何获得同窗口证据？ | [REQ-LWS-005](#req-lws-005)；ops/P2P 专业 owner 与 QA。 | 降低本机保存量或切换实际部署前完成独立取回及隔离验证；本机模拟仅作为局部协议证据。 |
+
+[r1]: prd.md#sc-infra-003
+[r2]: prd.md#sc-infra-007
+[r3]: prd.md#sc-infra-006
+[r4]: prd.md#sc-infra-002
+[r5]: ../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-scope
+[r8]: ../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-009
