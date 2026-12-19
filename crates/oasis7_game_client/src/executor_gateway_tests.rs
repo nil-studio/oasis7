@@ -124,7 +124,11 @@ fn current_delegate_b_can_only_lookup_a_verified_original_from_old_delegate_a_sa
         };
         assert_err_contains(
             context.verify_payload_kind(&historical_prefix(other, &old_private), true),
-            "historical executor original belongs to another resource",
+            if field == "agent" {
+                "executor gateway denies owner and unscoped intents"
+            } else {
+                "historical executor original belongs to another resource"
+            },
         );
     }
     let owner_private = hex::encode([91; 32]);

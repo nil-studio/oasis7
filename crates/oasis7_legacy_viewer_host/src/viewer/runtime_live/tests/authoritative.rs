@@ -592,6 +592,9 @@ fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capabil
     assert_eq!(server.authoritative_batches[1].batch_id, second.batch_id);
 
     let (on_call, governance) = configure_rollback_authorities(&mut server);
+    let world_before = server.world.snapshot();
+    let state_before = server.world.state().clone();
+    let journal_before = server.world.journal().clone();
 
     // 2. Protocol v1 without negotiated signed rollback capability fails closed.
     let v2_approval = signed_rollback_envelope(
