@@ -31,6 +31,7 @@ use oasis7_world_state::{
 };
 use std::{collections::BTreeSet, mem::size_of};
 type Result<T> = std::result::Result<T, PagedActionError>;
+type Ctx<'a, C> = ControlPageContext<'a, C>;
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("paid Tick spatial beacon / governed conflict")
 }
@@ -39,14 +40,10 @@ macro_rules! paid_io {
         $ctrl.with_io(|tx, _, _, ctx| tx.contribute(|_| ctx.contribute(|$ctx| $body)))
     };
 }
-struct Meter<'a, 'b, C> {
-    fee: MemoryReservation,
-    max: usize,
-    ctx: &'a mut ControlPageContext<'b, C>,
-}
+struct Meter<'a, 'b, C>(MemoryReservation, usize, &'a mut Ctx<'b, C>);
 fn json_len<T: serde::Serialize, C: FnMut() -> bool>(
     row: &T,
-    ctx: &mut ControlPageContext<'_, C>,
+    ctx: &mut Ctx<'_, C>,
 ) -> Result<usize> {
     measure_json_with_work_v1(row, &mut |v, b| ctx.charge_work(v, b)).map_err(|e| match e {
         JsonHashWorkErrorV1::Work(w) => PagedActionError::from(w),
@@ -54,37 +51,34 @@ fn json_len<T: serde::Serialize, C: FnMut() -> bool>(
     })
 }
 impl<'a, 'b, C: FnMut() -> bool> Meter<'a, 'b, C> {
-    fn new(
-        len: usize,
-        ex: usize,
-        max: usize,
-        ctx: &'a mut ControlPageContext<'b, C>,
-    ) -> Result<Self> {
+    fn new(len: usize, ex: usize, max: usize, ctx: &'a mut Ctx<'b, C>) -> Result<Self> {
         let b = len
             .checked_mul(16)
             .and_then(|n| n.checked_add(ex))
-            .filter(|&n| n <= max)
             .ok_or_else(invalid)?;
+        if b > max {
+            return Err(invalid());
+        }
         ctx.charge_work(12, b as u64)?;
         let fee = ctx.memory_budget().reserve(b, MemoryClass::Ordinary)?;
-        Ok(Self { fee, max, ctx })
+        Ok(Self(fee, max, ctx))
     }
     fn rem(&self) -> usize {
-        self.max.saturating_sub(self.fee.bytes())
+        self.1.saturating_sub(self.0.bytes())
     }
     fn more(&mut self, b: usize) -> Result<()> {
         if b > self.rem() {
             return Err(invalid());
         }
-        self.ctx.charge_work(1 + (b / 256) as u64, b as u64)?;
-        let mut next = self.ctx.memory_budget().reserve(b, MemoryClass::Ordinary)?;
-        self.fee.merge(&mut next).map_err(|_| invalid())
+        self.2.charge_work(1 + (b / 256) as u64, b as u64)?;
+        let mut next = self.2.memory_budget().reserve(b, MemoryClass::Ordinary)?;
+        self.0.merge(&mut next).map_err(|_| invalid())
     }
     fn pay<T: serde::Serialize>(&mut self, row: &T) -> Result<()> {
-        let n = json_len(row, self.ctx)?;
+        let (n, ex) = (json_len(row, self.2)?, 1024 + 4 * size_of::<T>());
         let need = n
             .checked_mul(32)
-            .and_then(|v| v.checked_add(1024 + 4 * size_of::<T>()))
+            .and_then(|v| v.checked_add(ex))
             .ok_or_else(invalid)?;
         self.more(need)
     }
@@ -109,12 +103,10 @@ impl BeaconTargets {
             ..Default::default()
         };
         let Some((actor, cmd)) = action else {
-            for s in reg
-                .beacons_by_id
-                .values()
-                .filter(|s| s.is_active() && now >= s.expires_at_tick)
-            {
-                t.add_slot(s);
+            for s in reg.beacons_by_id.values() {
+                if s.is_active() && now >= s.expires_at_tick {
+                    t.add_slot(s);
+                }
             }
             return t;
         };
@@ -181,19 +173,18 @@ fn stage_elec_transfer<'a, C: FnMut() -> bool>(
     (now, max): (WorldTime, usize),
     stage: &mut TrustedCommandStage<'_>,
     agents: &AgentRows<'_>,
-    ctx: &mut ControlPageContext<'_, C>,
+    ctx: &mut Ctx<'_, C>,
 ) -> Result<Vec<super::agents::PreparedBuildActor>> {
     if kind != ResourceKind::Electricity {
         return Err(invalid());
     }
-    let rd = |id: &str, s: &TrustedCommandStage<'_>, c: &mut ControlPageContext<'_, C>| match s
-        .supply_power(id, c)?
-    {
-        Some(v) => Ok(v),
-        None => agents
-            .latest_actor_stock(id, ResourceKind::Electricity, c)?
-            .ok_or_else(invalid),
-    };
+    let rd =
+        |id: &str, s: &TrustedCommandStage<'_>, c: &mut Ctx<'_, C>| match s.supply_power(id, c)? {
+            Some(v) => Ok(v),
+            None => agents
+                .latest_actor_stock(id, ResourceKind::Electricity, c)?
+                .ok_or_else(invalid),
+        };
     let fb = rd(from_id, stage, ctx)?;
     let targets = if from_id == to_id {
         vec![(from_id, fb)]
@@ -231,7 +222,7 @@ type FundedBatch = (Vec<FundedEv>, Vec<u8>, MemoryReservation);
 fn fund_bytes<C: FnMut() -> bool>(
     b: Vec<u8>,
     max: usize,
-    ctx: &mut ControlPageContext<'_, C>,
+    ctx: &mut Ctx<'_, C>,
 ) -> Result<(Vec<u8>, MemoryReservation)> {
     let sb = b
         .len()
@@ -244,17 +235,17 @@ fn fund_bytes<C: FnMut() -> bool>(
 fn fund_ev<C: FnMut() -> bool>(
     ev: DomainEvent,
     max: usize,
-    ctx: &mut ControlPageContext<'_, C>,
+    ctx: &mut Ctx<'_, C>,
 ) -> Result<FundedEv> {
     let mut m = Meter::new(0, 1024, max, ctx)?;
     m.pay(&ev)?;
-    Ok((ev, m.fee))
+    Ok((ev, m.0))
 }
 fn fund_batch<C: FnMut() -> bool>(
     evs: Vec<DomainEvent>,
     st: Vec<u8>,
     max: usize,
-    ctx: &mut ControlPageContext<'_, C>,
+    ctx: &mut Ctx<'_, C>,
 ) -> Result<FundedBatch> {
     let mut out = Vec::new();
     out.try_reserve_exact(evs.len()).map_err(|_| invalid())?;
@@ -301,13 +292,12 @@ where
         );
         self.contribute(|ctx| {
             let (base, mut m) = (&self.base.state, Meter::new(mod_bytes.len(), ex, max, ctx)?);
-            let reg: SpatialBeaconRegistryV1 = decode_json_metered(mod_bytes, m.ctx)?;
-            m.ctx
-                .charge_work((reg.beacons_by_id.len() + 1) as u64, mod_bytes.len() as u64)?;
+            let reg: SpatialBeaconRegistryV1 = decode_json_metered(mod_bytes, m.2)?;
+            m.2.charge_work((reg.beacons_by_id.len() + 1) as u64, mod_bytes.len() as u64)?;
             let mut t = BeaconTargets::from_scope(now, &reg, action);
-            let debits =
-                self.organization
-                    .project_debits(&self.factories.recipes, m.rem(), m.ctx)?;
+            let debits = self
+                .organization
+                .project_debits(&self.factories.recipes, m.rem(), m.2)?;
             let mut cand = crate::WorldState {
                 time: now,
                 ..Default::default()
@@ -320,12 +310,12 @@ where
                 let MaterialLedgerId::Factory(fid) = l else {
                     continue;
                 };
-                pay_lookup(base.retired_factory_ids.len(), fid, m.ctx)?;
+                pay_lookup(base.retired_factory_ids.len(), fid, m.2)?;
                 if base.retired_factory_ids.contains(fid) {
                     m.more(fid.len() + 128)?;
                     cand.retired_factory_ids.insert(fid.clone());
                 }
-                if let Some(fr) = self.factories.read(fid, m.ctx)? {
+                if let Some(fr) = self.factories.read(fid, m.2)? {
                     let f = fr.factory();
                     m.pay(f)?;
                     t.sites.insert(f.site_id.clone());
@@ -334,8 +324,8 @@ where
             }
             let mut locs = BTreeSet::new();
             for sid in &t.sites {
-                pay_lookup(debits.recovery.sites.len(), sid, m.ctx)?;
-                pay_lookup(base.factory_site_authorities.len(), sid, m.ctx)?;
+                pay_lookup(debits.recovery.sites.len(), sid, m.2)?;
+                pay_lookup(base.factory_site_authorities.len(), sid, m.2)?;
                 let site_au = debits.recovery.sites.get(sid.as_str()).copied();
                 if let Some(a) = site_au.or_else(|| base.factory_site_authorities.get(sid)) {
                     m.pay(a)?;
@@ -344,8 +334,8 @@ where
                 }
             }
             for aid in &t.agents {
-                pay_lookup(debits.recovery.locations.len(), aid, m.ctx)?;
-                pay_lookup(base.agent_location_authorities.len(), aid, m.ctx)?;
+                pay_lookup(debits.recovery.locations.len(), aid, m.2)?;
+                pay_lookup(base.agent_location_authorities.len(), aid, m.2)?;
                 let loc_au = debits.recovery.locations.get(aid.as_str()).copied();
                 if let Some(a) = loc_au.or_else(|| base.agent_location_authorities.get(aid)) {
                     m.pay(a)?;
@@ -355,20 +345,20 @@ where
                 }
             }
             for lid in &locs {
-                pay_lookup(base.location_anchors.len(), lid, m.ctx)?;
+                pay_lookup(base.location_anchors.len(), lid, m.2)?;
                 if let Some(a) = base.location_anchors.get(lid) {
                     m.pay(a)?;
                     cand.location_anchors.insert(lid.clone(), a.clone());
                 }
             }
             for mk in &t.kinds {
-                pay_lookup(base.material_profiles.len(), mk, m.ctx)?;
+                pay_lookup(base.material_profiles.len(), mk, m.2)?;
                 if let Some(p) = self.transit.material_profile(mk) {
                     m.pay(p)?;
                     cand.material_profiles.insert(mk.clone(), p.clone());
                 }
                 for l in &t.ledgers {
-                    let v = self.materials.raw_balance(l, mk, m.ctx)?;
+                    let v = self.materials.raw_balance(l, mk, m.2)?;
                     if v > 0 {
                         m.more(mk.len() + 256)?;
                         cand.material_ledgers
@@ -382,7 +372,7 @@ where
                 }
             }
             for id in &t.agents {
-                if self.agents.read(id, m.ctx)?.is_none() {
+                if self.agents.read(id, m.2)?.is_none() {
                     continue;
                 }
                 m.more(id.len() * 4 + 4 * size_of::<AgentCell>())?;
@@ -390,31 +380,31 @@ where
                 let elec = if let Some(st) = stocks
                     && let Some(r) = st.get(id)
                 {
-                    pay_lookup(st.len(), id, m.ctx)?;
+                    pay_lookup(st.len(), id, m.2)?;
                     Some(r.resources.get(ResourceKind::Electricity))
                 } else {
                     self.agents
-                        .latest_actor_stock(id, ResourceKind::Electricity, m.ctx)?
+                        .latest_actor_stock(id, ResourceKind::Electricity, m.2)?
                 };
                 if let Some(v) = elec {
                     let _ = cell.state.resources.set(ResourceKind::Electricity, v);
                 }
                 cand.agents.insert(id.clone(), cell);
             }
-            let sup = self.starter_claims.supply(m.ctx)?;
+            let sup = self.starter_claims.supply(m.2)?;
             m.pay(sup)?;
             cand.main_token_supply = sup.clone();
             for acct in &t.oc_accts {
-                if let Some(bal) = self.starter_claims.account(acct, m.ctx)? {
+                if let Some(bal) = self.starter_claims.account(acct, m.2)? {
                     m.pay(bal)?;
                     cand.main_token_balances.insert(acct.clone(), bal.clone());
                 }
-                if let Some(n) = self.starter_claims.transfer_nonce(acct, m.ctx)? {
+                if let Some(n) = self.starter_claims.transfer_nonce(acct, m.2)? {
                     m.more(acct.len() * 4 + 128)?;
                     cand.main_token_transfer_nonces.insert(acct.clone(), n);
                 }
             }
-            Ok((cand, m.fee))
+            Ok((cand, m.0))
         })
     }
     fn append_spatial_body(
@@ -605,17 +595,17 @@ where
                 let r = RejectReason::AgentNotFound {
                     agent_id: agent_id.clone(),
                 };
-                return Ok(Err((rej(r), m.fee)));
+                return Ok(Err((rej(r), m.0)));
             }
             let ex = 4 * size_of::<Cmd>() + 2048;
             let mut m = Meter::new(json_len(payload, ctx)?, ex, max, ctx)?;
             match <Cmd as serde::Deserialize>::deserialize(payload) {
-                Ok(c) => Ok(Ok((c, m.fee))),
+                Ok(c) => Ok(Ok((c, m.0))),
                 Err(e) => {
                     let msg = format!("invalid SiteBeaconCommandV1 payload: {e}");
                     m.more(msg.len() + 256)?;
                     let r = RejectReason::RuleDenied { notes: vec![msg] };
-                    Ok(Err((rej(r), m.fee)))
+                    Ok(Err((rej(r), m.0)))
                 }
             }
         })?;
@@ -661,25 +651,24 @@ where
         let now = self.clock.time();
         let (c_enc, has_due) = self.contribute(|ctx| {
             let mut m = Meter::new(prev.len() / 2 + 1, prev.len() + 8192, max, ctx)?;
-            let mut reg = decode_json_metered::<SpatialBeaconRegistryV1, _>(prev, m.ctx)?;
+            let mut reg = decode_json_metered::<SpatialBeaconRegistryV1, _>(prev, m.2)?;
             for c in reg.spatial_crises_v2.values_mut() {
-                m.ctx.charge_work(2, 128)?;
+                m.2.charge_work(2, 128)?;
                 c.status = c.phase_at_tick(now);
             }
             let mut due = false;
             for s in reg.beacons_by_id.values() {
-                m.ctx.charge_work(2, size_of::<EscrowBeaconSlot>() as u64)?;
+                m.2.charge_work(2, size_of::<EscrowBeaconSlot>() as u64)?;
                 due |= s.is_active() && now >= s.expires_at_tick;
             }
-            let enc_len = json_len(&reg, m.ctx)?;
-            m.more(enc_len + 512)?;
+            m.more(json_len(&reg, m.2)? + 512)?;
             let enc = reg.encode_bytes();
-            let out = if enc.as_slice() != prev {
-                Some(fund_bytes(enc, max, m.ctx)?)
-            } else {
-                None
-            };
-            Ok((out, due))
+            Ok((
+                (enc.as_slice() != prev)
+                    .then(|| fund_bytes(enc, max, m.2))
+                    .transpose()?,
+                due,
+            ))
         })?;
         if let Some((c_enc, cf)) = c_enc {
             let tr = format!("tick-{now}-spatial-crisis-advance");
@@ -696,9 +685,9 @@ where
                 .remove(M4_SPATIAL_BEACON_STATE_KEY)
                 .unwrap_or_default();
             let mut m = Meter::new(cur.len() / 2 + 1, cur.len() + 8192, max, ctx)?;
-            let mut reg = decode_json_metered::<SpatialBeaconRegistryV1, _>(&cur, m.ctx)?;
+            let mut reg = decode_json_metered::<SpatialBeaconRegistryV1, _>(&cur, m.2)?;
             for _ in reg.beacons_by_id.values() {
-                m.ctx.charge_work(2, size_of::<EscrowBeaconSlot>() as u64)?;
+                m.2.charge_work(2, size_of::<EscrowBeaconSlot>() as u64)?;
             }
             let base_id = (1u64 << 60) | now.saturating_mul(256);
             let (expired, refunds) = cand
@@ -710,10 +699,10 @@ where
             if expired.is_empty() {
                 return Ok(None);
             }
-            let enc_len = json_len(&reg, m.ctx)?;
+            let enc_len = json_len(&reg, m.2)?;
             m.more(enc_len + 512)?;
             let b_enc = reg.encode_bytes();
-            Ok(Some(fund_batch(refunds, b_enc, max, m.ctx)?))
+            Ok(Some(fund_batch(refunds, b_enc, max, m.2)?))
         })?;
         drop((cand, cand_fee));
         if let Some((refunds, b_enc, bf)) = due_out {
