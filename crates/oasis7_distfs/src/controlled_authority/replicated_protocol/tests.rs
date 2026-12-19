@@ -416,7 +416,9 @@ mod trust_disagreement_tests;
 
 #[track_caller]
 fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
-    let err = result.expect_err("expected error");
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
     let rendered = format!("{err:?}");
     assert!(
         rendered.contains(expected),

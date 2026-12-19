@@ -590,7 +590,8 @@ fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
             WalFence::Local(&f.lock),
             |_, _| panic!("corrupt originals cannot reach replay"),
         )
-        .expect_err("corrupt sealed segment must fail");
+        .err()
+        .expect("corrupt sealed segment must fail");
     assert_eq!(corrupt_err.kind(), io::ErrorKind::InvalidData);
     assert!(writer.is_poisoned());
     assert_eq!(memory.used(), 0);
@@ -1072,7 +1073,9 @@ fn qualified_append_prepays_the_actual_segment_rotation() {
 
 #[track_caller]
 fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
-    let err = result.expect_err("expected error");
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
     let rendered = format!("{err:?}");
     assert!(
         rendered.contains(expected),
@@ -1082,7 +1085,9 @@ fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &s
 
 #[track_caller]
 fn assert_err_any<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &[&str]) {
-    let err = result.expect_err("expected error");
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
     let rendered = format!("{err:?}");
     assert!(
         expected.iter().any(|needle| rendered.contains(needle)),
