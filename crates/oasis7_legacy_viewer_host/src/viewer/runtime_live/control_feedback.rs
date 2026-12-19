@@ -56,7 +56,8 @@ impl ViewerRuntimeLiveServer {
         let reason = match error {
             ViewerRuntimeLiveServerError::Serde(message) => message.clone(),
             ViewerRuntimeLiveServerError::Runtime(err) => format!("{err:?}"),
-            ViewerRuntimeLiveServerError::Init(message) => message.clone(),
+            ViewerRuntimeLiveServerError::Init(message)
+            | ViewerRuntimeLiveServerError::WorldWriterLock(message) => message.clone(),
             ViewerRuntimeLiveServerError::Io(err) => err.to_string(),
         };
         let hint = if reason.contains("execution world is not ready") {

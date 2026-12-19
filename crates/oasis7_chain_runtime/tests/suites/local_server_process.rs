@@ -212,6 +212,12 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
     {
         let (legacy, address) = start_diagnostic(&world);
         let original = diagnostic_hello(&address, &legacy);
+        let (mut second_viewer, _) = start_diagnostic(&world);
+        assert_eq!(
+            wait_exit(&mut second_viewer.0, PROCESS_START_TIMEOUT).code(),
+            Some(75)
+        );
+        assert_eq!(diagnostic_hello(&address, &legacy), original);
         let mut rejected = Running(
             local_command(&world, &key)
                 .stdin(Stdio::null())

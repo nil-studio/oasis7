@@ -463,19 +463,24 @@ mod local_server;
 pub use local_server::run_local_server;
 
 fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
-    run_chain_runtime_mode(options, false)
+    // The standalone node keeps its original diagnostic and exit policy.
+    run_chain_runtime_mode(options, false).map_err(|error| match error {
+        LocalServerError::WorldWriterLock(message) | LocalServerError::Other(message) => message,
+    })
 }
 
-fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), String> {
+fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), LocalServerError> {
     if options.initialize_peer_record_publication {
         let mut initialization_options = options;
         apply_network_tier_manifest_defaults(&mut initialization_options);
-        return initialize_default_peer_record_publication(&initialization_options);
+        return initialize_default_peer_record_publication(&initialization_options)
+            .map_err(Into::into);
     }
     if options.initialize_peer_record_receiver {
         let mut initialization_options = options;
         apply_network_tier_manifest_defaults(&mut initialization_options);
-        return initialize_default_peer_record_receiver(&initialization_options);
+        return initialize_default_peer_record_receiver(&initialization_options)
+            .map_err(Into::into);
     }
     cli::validate_local_participant_options(&options)?;
     if let Some(config_path) = options.formal_live_config.as_deref() {
@@ -484,7 +489,7 @@ fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), String
                 "--formal-live-config cannot be combined with --guarded-initial-config".into(),
             );
         }
-        return startup_execution::run_formal_live(config_path);
+        return startup_execution::run_formal_live(config_path).map_err(Into::into);
     }
     if options.guarded_initial_config.is_some() {
         return controlled_live_runtime::run(dev_cli::GuardedWorldOptions {
@@ -492,7 +497,8 @@ fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), String
                 .guarded_initial_config
                 .clone()
                 .ok_or("guarded configuration missing")?,
-        });
+        })
+        .map_err(Into::into);
     }
     let mut options = options;
     apply_network_tier_manifest_defaults(&mut options);
@@ -513,13 +519,7 @@ fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), String
     let paths = resolve_runtime_paths(&options);
     let _world_writer_lock =
         world_writer_lock::acquire_live_world_writer_lock(paths.execution_world_dir.as_path())
-            .map_err(|error| {
-                if local {
-                    format!("local world writer lock unavailable: {error}")
-                } else {
-                    error
-                }
-            })?;
+            .map_err(LocalServerError::WorldWriterLock)?;
     let keypair = node_keypair_config::ensure_node_keypair_in_config(Path::new(
         options.config_path.as_str(),
     ))?;
@@ -627,7 +627,7 @@ fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), String
         .with_require_peer_execution_hashes(require_execution);
 
     if !options.node_gossip_peers.is_empty() && options.node_gossip_bind.is_none() {
-        return Err("--node-gossip-peer requires --node-gossip-bind".to_string());
+        return Err("--node-gossip-peer requires --node-gossip-bind".into());
     }
     if let Some(bind_addr) = options.node_gossip_bind {
         config = config.with_gossip_optional(bind_addr, options.node_gossip_peers.clone());
@@ -899,7 +899,7 @@ fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), String
             stop_reward_runtime_worker(&mut reward_runtime_worker);
             stop_storage_metrics_worker(&mut storage_metrics_worker);
             stop_runtime(&runtime);
-            return Err(server_err);
+            return Err(server_err.into());
         }
         if let Some(worker) = reward_runtime_worker.as_mut()
             && let Some(worker_err) = poll_worker_error(worker)?
@@ -908,7 +908,7 @@ fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), String
             stop_reward_runtime_worker(&mut reward_runtime_worker);
             stop_storage_metrics_worker(&mut storage_metrics_worker);
             stop_runtime(&runtime);
-            return Err(worker_err);
+            return Err(worker_err.into());
         }
 
         if let Ok(snapshot) = runtime.lock().map(|locked| locked.snapshot()) {
