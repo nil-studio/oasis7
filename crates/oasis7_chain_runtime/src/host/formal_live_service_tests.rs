@@ -325,37 +325,12 @@ fn formal_changes_empty_range_is_qualified_and_substituted_stream_is_rejected() 
         &hex::encode(signer.verifying_key().to_bytes()),
     )
     .unwrap();
-    let before = verifier.anchor_ref().unwrap();
-    let other_reader = hex::encode(fixtures::key(93).verifying_key().to_bytes());
-    let reader_key = request.read.subject_public_key.as_str();
-    for (authority, reader) in [
-        ("another-authority", reader_key),
-        ("test-authority", other_reader.as_str()),
-    ] {
-        let error = oasis7_world_projection::formal_read::verify_changes_page(
-            &mut verifier,
-            &cursor,
-            authority,
-            &signed.payload,
-            reader,
-        )
-        .unwrap_err();
-        assert_eq!(
-            error,
-            "HistoryUnavailable: formal Changes source cursor authority/audience/head mismatch"
-        );
-        assert_eq!(verifier.anchor_ref().unwrap(), before);
-    }
-    let page = oasis7_world_projection::formal_read::verify_changes_page(
+    changes_checks::assert_qualified_empty_range(
         &mut verifier,
         &cursor,
-        "test-authority",
         &signed.payload,
         &request.read.subject_public_key,
-    )
-    .unwrap();
-    assert!(page.changes().is_empty());
-    assert_eq!(page.next_cursor().cursor(), cursor.cursor());
+    );
     request.cursor.stream_id = "substituted-stream".into();
     let reply = service.handle("POST", CHANGES_PATH, &serde_json::to_vec(&request).unwrap());
     assert_eq!(reply.status, 503);
@@ -895,6 +870,8 @@ fn fixed_formal_lookup_selects_exact_publication_and_rejects_identity_or_signatu
     stop_test_node(&node);
 }
 
+#[path = "formal_live_changes_checks.rs"]
+mod changes_checks;
 #[path = "formal_live_read_error_tests.rs"]
 mod read_error_tests;
 
