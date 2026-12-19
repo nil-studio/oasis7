@@ -144,6 +144,14 @@ impl PublishedRecoveryProjection {
         self.same_reader(view) && self.same_cut(view)
     }
 
+    // Ordinary service assertions may reuse a version and cursor. Compare
+    // the public feed inputs before discarding the original publication.
+    fn same_public_history(old: &VerifiedWorldView, next: &VerifiedWorldView) -> bool {
+        old.version().visibility_scope != "public"
+            || (old.projection().events == next.projection().events
+                && old.projection().state.crises == next.projection().state.crises)
+    }
+
     fn same_cut(&self, view: &VerifiedWorldView) -> bool {
         &self.version == view.version()
             && &self.continuation == view.continuation()
@@ -195,12 +203,20 @@ impl ViewerRuntimeLiveServer {
             // A provider readback can share the cursor but have different content.
             // Only publication binds a specific view to a materialized snapshot.
             published.working_is_batch_view = false;
-            if published.matches(&view) {
-                published.displaced = None;
-            } else if self
-                .verified_world_view
+            let original = published
+                .displaced
                 .as_ref()
-                .is_some_and(|old| published.matches(old))
+                .or(self.verified_world_view.as_ref());
+            if published.matches(&view)
+                && original
+                    .is_some_and(|old| PublishedRecoveryProjection::same_public_history(old, &view))
+            {
+                published.displaced = None;
+            } else if published.displaced.is_none()
+                && self
+                    .verified_world_view
+                    .as_ref()
+                    .is_some_and(|old| published.matches(old))
             {
                 published.displaced = self.verified_world_view.take();
             }
@@ -232,6 +248,7 @@ impl ViewerRuntimeLiveServer {
             || !published.same_cut(next)
             || next.version().commit.position != height
             || next.projection().state.time != next.logical_tick()
+            || !PublishedRecoveryProjection::same_public_history(previous, next)
             || previous.projection().state != next.projection().state
         {
             return Ok(None);
@@ -283,6 +300,7 @@ impl ViewerRuntimeLiveServer {
             || current.execution_evidence_scope().is_some()
             || (next.formal_commit().is_some() && !next.certifies_successor_of(current))
             || next.projection().state.time != next.logical_tick()
+            || !PublishedRecoveryProjection::same_public_history(current, next)
             || next.projection().state != current.projection().state
         {
             return Ok(false);
