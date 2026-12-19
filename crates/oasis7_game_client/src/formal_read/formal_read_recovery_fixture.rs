@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Shared recovery lineage and domain-signing helpers for formal read protocol tests.
 use super::*;
 
@@ -40,7 +41,7 @@ pub(super) fn successor(
     next
 }
 
-fn recovery_tail(witness: &RecoveryTailWitnessV1) -> RecoveryTailV1 {
+pub(super) fn recovery_tail(witness: &RecoveryTailWitnessV1) -> RecoveryTailV1 {
     match witness {
         RecoveryTailWitnessV1::Empty => RecoveryTailV1::Empty,
         RecoveryTailWitnessV1::Frozen(frozen) => RecoveryTailV1::Frozen {
@@ -52,7 +53,10 @@ fn recovery_tail(witness: &RecoveryTailWitnessV1) -> RecoveryTailV1 {
     }
 }
 
-fn seal_tail(witness: &RecoveryTailWitnessV1, predecessor: &VerifiedAuthorityV1) -> SealedTailV1 {
+pub(super) fn seal_tail(
+    witness: &RecoveryTailWitnessV1,
+    predecessor: &VerifiedAuthorityV1,
+) -> SealedTailV1 {
     match witness {
         RecoveryTailWitnessV1::Empty => SealedTailV1::empty(),
         RecoveryTailWitnessV1::Frozen(frozen) => SealedTailV1 {
@@ -77,7 +81,7 @@ fn seal_tail(witness: &RecoveryTailWitnessV1, predecessor: &VerifiedAuthorityV1)
     }
 }
 
-fn epoch_seal(
+pub(super) fn epoch_seal(
     predecessor: &VerifiedAuthorityV1,
     cut: &VerifiedFormalCommitV1,
     operation_id: &str,
