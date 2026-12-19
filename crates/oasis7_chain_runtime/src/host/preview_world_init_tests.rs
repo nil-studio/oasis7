@@ -659,8 +659,10 @@ fn stored_receipt_source_schema_and_signature_mismatch_fail_closed() {
         }));
         fs::write(&path, encode(receipt).unwrap()).unwrap();
         let expected = match field {
-            "node_scoped_signature" => "signature",
-            _ => "existing preview receipt does not match exact initializer source and paths",
+            "receipt_schema_hash" => {
+                "existing preview receipt does not match exact requested initialization"
+            }
+            _ => "node-scoped preview receipt signature rejected",
         };
         assert_err_contains(initialize(&o), expected);
         fs::write(&path, &original).unwrap();

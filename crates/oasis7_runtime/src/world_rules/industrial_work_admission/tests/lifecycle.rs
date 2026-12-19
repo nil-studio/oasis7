@@ -245,7 +245,7 @@ fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate()
             ),
             3,
         ),
-        "industrial_termination_already_disposed",
+        "industrial_termination_job_not_pending",
     );
 }
 
