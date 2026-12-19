@@ -1028,32 +1028,37 @@ crate_to_ring_static() {
 
 resolve_crate_manifest_ring_fallback() {
   local crate_name="$1"
-  local ref rel blob meta_out kind val parent_ring
+  local ref rel blob meta_out val parent_ring
   for ref in "${HEAD_REF:-}" "${MERGE_BASE:-}"; do
     [[ -z "$ref" ]] && continue
     for rel in "crates/${crate_name}/Cargo.toml" "tools/${crate_name}/Cargo.toml"; do
       if git cat-file -e "${ref}:${rel}" 2>/dev/null; then
         blob="$(git show "${ref}:${rel}" 2>/dev/null || true)"
         [[ -z "$blob" ]] && continue
-        meta_out="$(printf '%s
-' "$blob" | awk '
+        meta_out="$(printf '%s\n' "$blob" | awk '
+          BEGIN { found_ring = ""; found_parent = "" }
           /^\[package\.metadata\.ci\]/ { in_ci = 1; next }
           /^\[/ { in_ci = 0; next }
           in_ci {
             line = $0
             sub(/#.*/, "", line)
-            if (match(line, /^[[:space:]]*slice_ring[[:space:]]*=[[:space:]]*"L[0-3]"/)) {
+            if (found_ring == "" && match(line, /^[[:space:]]*slice_ring[[:space:]]*=[[:space:]]*"L[0-3]"/)) {
               val = line
               sub(/^.*"L/, "", val)
               sub(/".*$/, "", val)
-              print "ring:" val
-              exit
-            }
-            if (match(line, /^[[:space:]]*split_from[[:space:]]*=[[:space:]]*"[a-z0-9_]+"/)) {
+              found_ring = val
+            } else if (found_parent == "" && match(line, /^[[:space:]]*split_from[[:space:]]*=[[:space:]]*"[a-z0-9_]+"/)) {
               val = line
               sub(/^[^"]*"/, "", val)
               sub(/".*$/, "", val)
-              print "parent:" val
+              found_parent = val
+            }
+          }
+          END {
+            if (found_ring != "") {
+              print "ring:" found_ring
+            } else if (found_parent != "") {
+              print "parent:" found_parent
             }
           }
         ')"
@@ -1460,7 +1465,7 @@ VALID_TRACE_RE = re.compile(
 )
 CANDIDATE_TRACE_RE = re.compile(r"\bO7-REQ-[A-Za-z0-9][A-Za-z0-9-]*(?![*<])")
 ISSUE_NUM_RE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)\b")
-DARK_MARKER_RE = re.compile(r"//\s*dark\b", re.IGNORECASE)
+DARK_MARKER_RE = re.compile(r"^//(?![/!])\s*dark\s*:", re.IGNORECASE)
 PLANNED_SLICE_RE = re.compile(r"(?:^|\n)\s*[-*]?\s*Planned-Slice\s*:\s*(?:PR\s*)?(\d+)\s*/\s*(\d+)", re.IGNORECASE)
 RELATED_ISSUE_LINE_RE = re.compile(r"(?:^|\n)\s*[-*]?\s*Related-Issue\s*:\s*([^\n]+)", re.IGNORECASE)
 TRACE_NA_RE = re.compile(r"Trace[- ]refs[^\n:]*:\s*`?(?:N/A|none)\b", re.IGNORECASE)

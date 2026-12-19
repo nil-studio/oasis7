@@ -1957,6 +1957,12 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         )
         self.assertEqual(res_cleaned.returncode, 0, res_cleaned.stdout + res_cleaned.stderr)
         self.assertIn("[WARN][DARK-MARKER] Untouched crate 'oasis7_simulator'", res_cleaned.stdout)
+        # 4) Ordinary prose / doc comments starting with "Dark" without `// dark:` colon delimiter must pass Bugfix/Cutover
+        self.write("crates/oasis7_proto/src/lib.rs", "/// Dark passive backing\n// Dark mode uses alternate palette.\npub fn proto_v1() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "fix: prose dark comment")
+        res_prose = self.run_gate("--base", base_with_dark, "--head", "HEAD", "--slice", "Bugfix", "--allowed-crates", "oasis7_proto")
+        self.assertEqual(res_prose.returncode, 0, res_prose.stdout + res_prose.stderr)
 
     def test_trace_refs_validation_and_cargo_toml_ring_fallback(self) -> None:
         # 1) Malformed O7-REQ-* or reserved example ID in PR body -> BLOCKED
@@ -1975,6 +1981,16 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         span_fail = self.run_gate("--slice", "Dark", "--allowed-crates", "oasis7_page_store,oasis7_viewer")
         self.assertNotEqual(span_fail.returncode, 0)
         self.assertIn("L0 -> L3", span_fail.stderr)
+        # Explicit slice_ring after split_from must override split_from deterministically regardless of key order
+        self.write(
+            "crates/oasis7_page_store/Cargo.toml",
+            '[package]\nname = "oasis7_page_store"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nsplit_from = "oasis7_distfs"\nslice_ring = "L2"\n',
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: explicit slice_ring after split_from")
+        span_override_ok = self.run_gate("--slice", "Dark", "--allowed-crates", "oasis7_page_store,oasis7_viewer")
+        self.assertEqual(span_override_ok.returncode, 0, span_override_ok.stdout + span_override_ok.stderr)
 
         # Touching only oasis7_page_store (L0) with malformed Trace ID -> BLOCKED
         self.git("checkout", "main")
