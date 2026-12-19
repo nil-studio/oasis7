@@ -4,8 +4,7 @@ use oasis7_proto::viewer as proto;
 use oasis7_simulator::WorldEventKind;
 use oasis7_simulator::{FragmentRefillPreview, WorldTime};
 
-mod event_kind_match;
-pub use event_kind_match::viewer_event_kind_matches;
+pub use oasis7_runtime_host::viewer::viewer_event_kind_matches;
 
 #[cfg(test)]
 mod capability_tests {

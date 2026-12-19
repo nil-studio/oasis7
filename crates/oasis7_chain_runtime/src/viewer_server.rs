@@ -7,15 +7,19 @@ use std::thread;
 
 use tracing::Level;
 
-use crate::viewer::{
-    AgentChatError, AuthoritativeChallengeError, AuthoritativeRecoveryError, ControlCompletionAck,
+use oasis7_client_api::viewer_protocol::{
+    self as protocol, AgentChatError, AuthoritativeChallengeError, AuthoritativeRecoveryError,
     ControlCompletionStatus, PlaybackControl, PromptControlError, VIEWER_PROTOCOL_VERSION,
-    ViewerControlProfile, ViewerEventKind, ViewerRequest, ViewerResponse, ViewerStream,
-    viewer_event_kind_matches,
+    ViewerControlProfile, ViewerEventKind, ViewerRequest, ViewerStream,
 };
 use oasis7_observability::emit_stderr_or_event;
+use oasis7_proto::viewer::ControlCompletionAck;
 use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
 use oasis7_runtime_host::simulator_archive::persist::{WorldJournal, WorldSnapshot};
+use oasis7_runtime_host::viewer::{
+    native_viewer_codec::{self, ViewerResponse},
+    viewer_event_kind_matches, world_view,
+};
 #[cfg(test)]
 use oasis7_simulator::RuntimePerfHealth;
 use oasis7_simulator::{
@@ -251,25 +255,23 @@ impl<'a> ViewerSession<'a> {
                 }
             }
             ViewerRequest::RequestWorldView { query } => {
-                let view = crate::viewer::build_playback_world_view(
-                    snapshot, world_id, 0, "public", query,
-                );
+                let view = world_view::build(snapshot, world_id, 0, "public", query);
                 send_response(writer, &ViewerResponse::WorldView { view })?;
             }
             ViewerRequest::RequestWorldFeed { .. } => {
                 send_response(
                     writer,
                     &ViewerResponse::WorldFeed {
-                        feed: crate::viewer::WorldFeedEnvelope {
-                            schema_version: crate::viewer::WORLD_FEED_SCHEMA_VERSION.to_string(),
+                        feed: protocol::WorldFeedEnvelope {
+                            schema_version: protocol::WORLD_FEED_SCHEMA_VERSION.to_string(),
                             world_id: world_id.to_string(),
                             reorg_epoch: 0,
                             cursor: String::new(),
                             events: Vec::new(),
-                            status: crate::viewer::WorldFeedStatus::Unavailable,
+                            status: protocol::WorldFeedStatus::Unavailable,
                             gap_reason: None,
                             unavailable_reason: Some(
-                                crate::viewer::WorldFeedUnavailableReason::SourceUnavailable,
+                                protocol::WorldFeedUnavailableReason::SourceUnavailable,
                             ),
                             snapshot_reload_required: false,
                         },
@@ -339,7 +341,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message: "gameplay_action is only available in runtime live mode"
                                 .to_string(),
@@ -353,7 +355,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message: "collect_data is only available in runtime live mode"
                                 .to_string(),
@@ -367,7 +369,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message: "quote_refine_compound is only available in runtime live mode"
                                 .to_string(),
@@ -381,7 +383,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message: "quote_schedule_recipe is only available in runtime live mode"
                                 .to_string(),
@@ -395,7 +397,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message:
                                 "quote_validate_product is only available in runtime live mode"
@@ -410,7 +412,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message: "quote_power_survival is only available in runtime live mode"
                                 .to_string(),
@@ -424,7 +426,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message: "quote_power_sale is only available in runtime live mode"
                                 .to_string(),
@@ -438,7 +440,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message:
                                 "quote_declare_social_edge is only available in runtime live mode"
@@ -453,7 +455,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message:
                                 "quote_publish_social_fact is only available in runtime live mode"
@@ -468,7 +470,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message:
                                 "quote_adjudicate_social_fact is only available in runtime live mode"
@@ -483,7 +485,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message:
                                 "quote_revoke_social_fact is only available in runtime live mode"
@@ -498,7 +500,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message: "quote_social_contact is only available in runtime live mode"
                                 .to_string(),
@@ -512,7 +514,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message: "quote_declare_war is only available in runtime live mode"
                                 .to_string(),
@@ -526,7 +528,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message: "quote_governance_vote is only available in runtime live mode"
                                 .to_string(),
@@ -540,7 +542,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message: "preview_fragment_replenishment is only available in runtime live mode"
                                 .to_string(),
@@ -554,7 +556,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message: "market cost preview is only available in runtime live mode"
                                 .to_string(),
@@ -568,7 +570,7 @@ impl<'a> ViewerSession<'a> {
                 send_response(
                     writer,
                     &ViewerResponse::GameplayActionError {
-                        error: crate::viewer::GameplayActionError {
+                        error: protocol::GameplayActionError {
                             code: "unsupported_in_offline_server".to_string(),
                             message:
                                 "quote_transfer_material is only available in runtime live mode"
@@ -754,7 +756,7 @@ fn read_requests(stream: TcpStream, tx: mpsc::Sender<ViewerRequest>) {
                 if trimmed.is_empty() {
                     continue;
                 }
-                match crate::native_viewer_codec::request_from_json(trimmed) {
+                match native_viewer_codec::request_from_json(trimmed) {
                     Ok(request) => {
                         if tx.send(request).is_err() {
                             break;
@@ -774,7 +776,7 @@ fn send_response(
     writer: &mut BufWriter<TcpStream>,
     response: &ViewerResponse,
 ) -> Result<(), ViewerServerError> {
-    crate::native_viewer_codec::write_buffered_response_json(&mut *writer, response)?;
+    native_viewer_codec::write_buffered_response_json(&mut *writer, response)?;
     writer.write_all(b"\n")?;
     writer.flush()?;
     Ok(())
@@ -830,7 +832,7 @@ mod tests {
     fn read_control_completion_ack(
         peer: &TcpStream,
         timeout: Duration,
-    ) -> Option<crate::viewer::ControlCompletionAck> {
+    ) -> Option<ControlCompletionAck<WorldTime>> {
         let stream = peer.try_clone().expect("clone test peer");
         stream
             .set_read_timeout(Some(Duration::from_millis(100)))
@@ -857,11 +859,10 @@ mod tests {
             if trimmed.is_empty() {
                 continue;
             }
-            let Ok(response) = serde_json::from_str::<crate::viewer::ViewerResponse>(trimmed)
-            else {
+            let Ok(response) = serde_json::from_str::<ViewerResponse>(trimmed) else {
                 continue;
             };
-            if let crate::viewer::ViewerResponse::ControlCompletionAck { ack } = response {
+            if let ViewerResponse::ControlCompletionAck { ack } = response {
                 return Some(ack);
             }
         }
@@ -929,7 +930,7 @@ mod tests {
         session
             .handle_request(
                 ViewerRequest::QuoteMarketDecision {
-                    request: crate::viewer::MarketQuoteDecisionRequest {
+                    request: protocol::MarketQuoteDecisionRequest {
                         consume: vec![],
                         player_id: "player".to_string(),
                         public_key: None,
@@ -946,10 +947,9 @@ mod tests {
         BufReader::new(peer)
             .read_line(&mut line)
             .expect("read response");
-        let response: crate::viewer::ViewerResponse =
-            serde_json::from_str(line.trim()).expect("decode response");
+        let response: ViewerResponse = serde_json::from_str(line.trim()).expect("decode response");
         assert!(
-            matches!(response, crate::viewer::ViewerResponse::GameplayActionError { error } if error.code == "unsupported_in_offline_server" && error.action_id.as_deref() == Some("quote_market_decision"))
+            matches!(response, ViewerResponse::GameplayActionError { error } if error.code == "unsupported_in_offline_server" && error.action_id.as_deref() == Some("quote_market_decision"))
         );
     }
 }

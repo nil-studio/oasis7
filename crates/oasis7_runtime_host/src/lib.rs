@@ -40,6 +40,8 @@ pub mod provider_transport_url;
 pub mod runner;
 pub mod simulator_archive;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod viewer;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod world_service_feedback_host;
 
 pub mod agent_execution {

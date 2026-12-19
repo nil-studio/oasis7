@@ -1,5 +1,5 @@
 //! Bounded, source-bound projection of this connection's authorized snapshot.
-use crate::simulator::WorldSnapshot;
+use crate::simulator_archive::persist::WorldSnapshot;
 use crate::viewer::world_view_authority::SourceAuthority;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ mod delta_tests;
 #[path = "world_view_index.rs"]
 mod index;
 #[path = "world_view_projection.rs"]
-pub(super) mod projection;
+pub mod projection;
 use index::Rect;
 use projection::{Prepared, prepare};
 
@@ -291,7 +291,7 @@ fn build_page(
     }
     view
 }
-pub(super) struct SessionProjection {
+pub struct SessionProjection {
     world: String,
     epoch: u64,
     audience: String,
@@ -339,7 +339,7 @@ pub(super) fn build_session_bound(
         false,
     )
 }
-pub(super) fn build_session_evolving(
+pub fn build_session_evolving(
     cache: &mut Option<SessionProjection>,
     snapshot: impl FnOnce() -> WorldSnapshot,
     context: (&str, u64, &str),
@@ -367,7 +367,7 @@ pub(super) fn build_session_evolving(
     )
 }
 
-pub(super) fn build_session_evolving_from(
+pub fn build_session_evolving_from(
     cache: &mut Option<SessionProjection>,
     prepare_cut: impl FnOnce(
         SourceAuthority,
@@ -503,16 +503,16 @@ pub(super) fn build_session_evolving_from(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::simulator::WorldKernel;
+    use crate::simulator_archive::kernel_host::WorldKernel;
     fn snapshot() -> WorldSnapshot {
         let mut snapshot = WorldKernel::new().snapshot();
         snapshot.model.agents.insert(
             "page-a".into(),
-            oasis7_simulator::Agent::new("page-a", "", crate::geometry::GeoPos::new(1, 2, 0)),
+            oasis7_simulator::Agent::new("page-a", "", oasis7_simulator::GeoPos::new(1, 2, 0)),
         );
         snapshot.model.agents.insert(
             "page-b".into(),
-            oasis7_simulator::Agent::new("page-b", "", crate::geometry::GeoPos::new(3, 4, 0)),
+            oasis7_simulator::Agent::new("page-b", "", oasis7_simulator::GeoPos::new(3, 4, 0)),
         );
         snapshot
     }

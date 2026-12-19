@@ -1,6 +1,5 @@
 #![cfg(any(feature = "test_tier_required", feature = "test_tier_full"))]
 
-use oasis7_legacy_viewer_host::{ViewerServer, ViewerServerConfig};
 use std::fs;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::net::{TcpListener, TcpStream};
@@ -9,9 +8,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use oasis7_chain_runtime::viewer_demo::generate_viewer_demo;
-use oasis7_legacy_viewer_host::viewer::{
-    VIEWER_PROTOCOL_VERSION, ViewerControl, ViewerRequest, ViewerResponse, ViewerStream,
+use oasis7_chain_runtime::viewer_server::{ViewerServer, ViewerServerConfig};
+use oasis7_client_api::viewer_protocol::{
+    VIEWER_PROTOCOL_VERSION, ViewerControl, ViewerRequest, ViewerStream,
 };
+use oasis7_runtime_host::viewer::native_viewer_codec::ViewerResponse;
 use oasis7_simulator::WorldScenario;
 
 #[cfg(feature = "test_tier_required")]
@@ -56,6 +57,12 @@ fn offline_server_accepts_client_and_emits_snapshot_and_event() {
     send_request(&mut writer, &ViewerRequest::RequestSnapshot);
     send_request(
         &mut writer,
+        &ViewerRequest::RequestWorldView {
+            query: serde_json::json!({"request_generation":"offline","page_size":16}),
+        },
+    );
+    send_request(
+        &mut writer,
         &ViewerRequest::Control {
             mode: ViewerControl::Step { count: 1 },
             request_id: None,
@@ -66,6 +73,7 @@ fn offline_server_accepts_client_and_emits_snapshot_and_event() {
     let mut line = String::new();
     let mut saw_hello = false;
     let mut saw_snapshot = false;
+    let mut saw_view = false;
     let mut saw_event = false;
     let start = Instant::now();
 
@@ -82,6 +90,20 @@ fn offline_server_accepts_client_and_emits_snapshot_and_event() {
                     match response {
                         ViewerResponse::HelloAck { .. } => saw_hello = true,
                         ViewerResponse::Snapshot { .. } => saw_snapshot = true,
+                        ViewerResponse::WorldView { view } => {
+                            assert_eq!(view["request_generation"], "offline");
+                            assert_eq!(
+                                view["world_id"],
+                                temp_dir.file_name().unwrap().to_str().unwrap()
+                            );
+                            assert!(view["source_binding"].is_null());
+                            assert!(
+                                view["entities"]
+                                    .as_array()
+                                    .is_some_and(|items| !items.is_empty())
+                            );
+                            saw_view = true;
+                        }
                         ViewerResponse::Event { .. } => saw_event = true,
                         _ => {}
                     }
@@ -90,13 +112,14 @@ fn offline_server_accepts_client_and_emits_snapshot_and_event() {
             Err(_) => break,
         }
 
-        if saw_hello && saw_snapshot && saw_event {
+        if saw_hello && saw_snapshot && saw_event && saw_view {
             break;
         }
     }
 
     assert!(saw_hello);
     assert!(saw_snapshot);
+    assert!(saw_view);
     assert!(saw_event);
 
     drop(reader);

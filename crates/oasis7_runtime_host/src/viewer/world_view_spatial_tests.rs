@@ -1,11 +1,8 @@
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::*;
-use crate::{
-    geometry::GeoPos,
-    simulator::{
-        Agent, Factory, Location, ModuleVisualAnchor, ModuleVisualEntity, ResourceOwner,
-        WorldKernel,
-    },
+use crate::simulator_archive::kernel_host::WorldKernel;
+use oasis7_simulator::{
+    Agent, Factory, GeoPos, Location, ModuleVisualAnchor, ModuleVisualEntity, ResourceOwner,
 };
 use std::collections::BTreeSet;
 fn fixture() -> WorldSnapshot {
@@ -33,7 +30,7 @@ fn fixture() -> WorldSnapshot {
         },
     );
     let mut runtime =
-        crate::runtime::World::new_with_state(crate::runtime::WorldState::default()).snapshot();
+        oasis7_runtime::World::new_with_state(oasis7_runtime::WorldState::default()).snapshot();
     runtime.state.module_visual_entities.insert(
         "f".into(),
         ModuleVisualEntity {
@@ -48,10 +45,10 @@ fn fixture() -> WorldSnapshot {
     );
     runtime.state.logistics_routes.insert(
         "r".into(),
-        crate::runtime::LogisticsRouteV1 {
+        oasis7_runtime::LogisticsRouteV1 {
             route_id: "r".into(),
-            from_ledger: crate::runtime::MaterialLedgerId::Agent("a".into()),
-            to_ledger: crate::runtime::MaterialLedgerId::Factory("f".into()),
+            from_ledger: oasis7_runtime::MaterialLedgerId::Agent("a".into()),
+            to_ledger: oasis7_runtime::MaterialLedgerId::Factory("f".into()),
             kind: "road".into(),
             distance_km: 1,
             priority: Default::default(),
@@ -64,8 +61,8 @@ fn fixture() -> WorldSnapshot {
     );
     runtime.state.agents.insert(
         "a".into(),
-        crate::runtime::AgentCell::new(
-            crate::models::AgentState::new("a", GeoPos::new(0, 0, 0)),
+        oasis7_runtime::AgentCell::new(
+            oasis7_runtime::agent_state::AgentState::new("a", GeoPos::new(0, 0, 0)),
             0,
         ),
     );
@@ -150,12 +147,12 @@ fn industrial_levels_count_only_authorized_trusted_members_and_preserve_pins() {
 #[test]
 fn explicit_event_position_stays_historical_and_never_follows_current_entity() {
     let snapshot = fixture();
-    let event = crate::runtime::WorldEvent {
+    let event = oasis7_runtime::WorldEvent {
         id: 9007199254740993,
         time: 0,
         caused_by: None,
-        body: crate::runtime::WorldEventBody::Domain(
-            crate::runtime::DomainEvent::AgentRegistered {
+        body: oasis7_runtime::WorldEventBody::Domain(
+            oasis7_runtime::DomainEvent::AgentRegistered {
                 registration_contract_version: 0,
                 agent_id: "a".into(),
                 pos: GeoPos::new(12, 34, 56),
@@ -244,11 +241,11 @@ fn module_event_anchors_require_typed_absolute_payload_and_visible_visual_identi
     visual.anchor = ModuleVisualAnchor::Absolute {
         pos: GeoPos::new(12, 34, 0),
     };
-    let event = |id, kind: &str, payload| crate::runtime::WorldEvent {
+    let event = |id, kind: &str, payload| oasis7_runtime::WorldEvent {
         id,
         time: 0,
         caused_by: None,
-        body: crate::runtime::WorldEventBody::ModuleEmitted(oasis7_wasm_abi::ModuleEmitEvent {
+        body: oasis7_runtime::WorldEventBody::ModuleEmitted(oasis7_wasm_abi::ModuleEmitEvent {
             module_id: "industry".into(),
             trace_id: "private-trace-not-a-display-field".into(),
             kind: kind.into(),
@@ -493,7 +490,7 @@ fn site_ledger_resolves_distinct_location_identity_and_inactive_site_does_not_pr
     let state = &mut source.runtime_snapshot.as_mut().unwrap().state;
     state.factory_site_authorities.insert(
         "site-S".into(),
-        crate::runtime::FactorySiteAuthorityV1 {
+        oasis7_runtime::FactorySiteAuthorityV1 {
             site_id: "site-S".into(),
             location_id: "l".into(),
             active: true,
@@ -501,7 +498,7 @@ fn site_ledger_resolves_distinct_location_identity_and_inactive_site_does_not_pr
         },
     );
     state.logistics_routes.get_mut("r").unwrap().from_ledger =
-        crate::runtime::MaterialLedgerId::Site("site-S".into());
+        oasis7_runtime::MaterialLedgerId::Site("site-S".into());
     let view = build_with_authority(&source, "w", 0, "public", query(), true);
     assert_eq!(
         view["relations"][0]["from"],
