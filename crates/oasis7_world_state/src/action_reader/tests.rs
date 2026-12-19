@@ -466,7 +466,8 @@ fn custom_signature_limit_and_canonical_only_defaults_match_the_original_contrac
             usize::MAX,
             |frame, span| oasis7_wasm_abi::GameplayContract::read_in_frame(frame, span, 0),
         )
-        .unwrap_err(),
+        .err()
+        .expect("expected invalid gameplay contract"),
         DecodeError::Invalid,
     );
     assert_eq!(memory.used(), 0);
@@ -543,7 +544,10 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
         if panic {
             assert_panic_contains(result, "after paid move");
         } else {
-            assert_eq!(result.unwrap().unwrap_err(), DecodeError::Invalid);
+            assert_eq!(
+                result.unwrap().err().expect("expected invalid"),
+                DecodeError::Invalid
+            );
         }
         assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 3072);
         assert_eq!(memory.used(), 0);
@@ -566,7 +570,9 @@ mod effects_tests;
 
 #[track_caller]
 fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
-    let err = result.expect_err("expected error");
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
     let rendered = format!("{err:?}");
     assert!(
         rendered.contains(expected),
@@ -576,7 +582,9 @@ fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &s
 
 #[track_caller]
 fn assert_err_any<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &[&str]) {
-    let err = result.expect_err("expected error");
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
     let rendered = format!("{err:?}");
     assert!(
         expected.iter().any(|needle| rendered.contains(needle)),

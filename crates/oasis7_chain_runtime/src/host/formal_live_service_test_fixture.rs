@@ -283,7 +283,9 @@ pub(super) fn valid_submit(owner: &SigningKey) -> SubmitIntentRequest<WorldServi
 #[cfg(unix)]
 #[track_caller]
 pub(super) fn assert_err_any<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &[&str]) {
-    let err = result.expect_err("expected error");
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
     let rendered = format!("{err:?}");
     assert!(
         expected.iter().any(|needle| rendered.contains(needle)),
@@ -293,7 +295,9 @@ pub(super) fn assert_err_any<T, E: std::fmt::Debug>(result: Result<T, E>, expect
 
 #[track_caller]
 pub(super) fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
-    let err = result.expect_err("expected error");
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
     let rendered = format!("{err:?}");
     assert!(
         rendered.contains(expected),
