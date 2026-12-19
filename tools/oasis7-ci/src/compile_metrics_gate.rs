@@ -62,6 +62,9 @@ fn is_finite_non_negative_number(value: &JsonValue) -> bool {
 }
 
 fn is_close(a: f64, b: f64) -> bool {
+    if !a.is_finite() || !b.is_finite() {
+        return false;
+    }
     let diff = (a - b).abs();
     diff <= (1e-9 * a.abs().max(b.abs())).max(1e-9)
 }
@@ -1052,6 +1055,26 @@ mod tests {
         assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p.clone(), "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "10".into(), "--summary-out".into(), missing_md]), 2);
         assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p.clone(), "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "2".into()]), 1);
         assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p, "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "-1".into()]), 2);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn is_close_rejects_non_finite_and_overflowing_percent() {
+        assert!(!is_close(f64::INFINITY, 0.0));
+        assert!(!is_close(0.0, f64::INFINITY));
+        assert!(!is_close(f64::NAN, 0.0));
+        assert!(is_close(10.0, 10.0 + 1e-10));
+
+        let dir = std::env::temp_dir().join(format!("ci_cmg_ovf_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("ovf.json");
+        let cur = "a".repeat(40);
+        let base = "b".repeat(40);
+        fs::write(&path, format!(
+            r#"{{"schema_version":2,"current_commit_oid":"{cur}","baseline_commit_oid":"{base}","baseline_ref":"{base}","measurement_identity":{{"package":"demo","binary":null,"check_only":true,"no_default_features":false,"warm_check_enabled":false}},"current":{{"schema_version":2,"commit_oid":"{cur}","package":"demo","binary":null,"check_only":true,"no_default_features":false,"warm_check_enabled":false,"package_count":10,"cargo_check_seconds":1e300,"cargo_build_release_seconds":null,"release_binary_bytes":null,"cargo_check_warm_seconds":null,"wasmtime_present":false,"wasm_executor_present":false}},"baseline":{{"schema_version":2,"commit_oid":"{base}","package":"demo","binary":null,"check_only":true,"no_default_features":false,"warm_check_enabled":false,"package_count":10,"cargo_check_seconds":1e-300,"cargo_build_release_seconds":null,"release_binary_bytes":null,"cargo_check_warm_seconds":null,"wasmtime_present":false,"wasm_executor_present":false}},"metric_rows":[{{"metric":"cargo_check_seconds","baseline":1e-300,"current":1e300,"delta":1e300,"percent":0.0}}]}}"#
+        )).unwrap();
+        let p = path.to_string_lossy().into_owned();
+        assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p, "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "10".into()]), 1);
         let _ = fs::remove_file(&path);
     }
 }
