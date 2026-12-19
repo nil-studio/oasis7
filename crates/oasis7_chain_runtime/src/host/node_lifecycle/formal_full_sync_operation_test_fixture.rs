@@ -44,7 +44,10 @@ pub(super) fn identity(policy: &Policy) -> Identity {
 }
 
 #[track_caller]
-pub(super) fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
+pub(super) fn assert_err_contains<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    expected: &str,
+) {
     let Some(err) = result.err() else {
         panic!("expected error");
     };
@@ -56,7 +59,10 @@ pub(super) fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, e
 }
 
 #[track_caller]
-pub(super) fn assert_err_any<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &[&str]) {
+pub(super) fn assert_err_any<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    expected: &[&str],
+) {
     let Some(err) = result.err() else {
         panic!("expected error");
     };

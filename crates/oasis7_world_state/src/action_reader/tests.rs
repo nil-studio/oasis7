@@ -572,7 +572,7 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
 mod effects_tests;
 
 #[track_caller]
-fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
+fn assert_err_contains<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &str) {
     let Some(err) = result.err() else {
         panic!("expected error");
     };
@@ -584,7 +584,7 @@ fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &s
 }
 
 #[track_caller]
-fn assert_err_any<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &[&str]) {
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
     let Some(err) = result.err() else {
         panic!("expected error");
     };
