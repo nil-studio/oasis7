@@ -40,17 +40,14 @@ pub trait ClientWorldProfile: Clone + std::fmt::Debug {
             oasis7_client_api::world_service::task_context::TaskContextGetV1,
         >,
     ) -> Result<(), String>;
-    fn validate_canonical_result(key: &str, value: &Value) -> Result<(), String>;
-    /// Validate a decoded retained result. Profiles with JSON-only validators keep their codec.
+
+    /// Validate the request identity and receipt of a decoded retained result.
+    /// A profile without replay support must reject it. Inclusion and audience
+    /// checks are separate and remain mandatory for the caller.
     fn validate_retained_result(
         key: &str,
         result: &CanonicalIntentResultV1<Self>,
-    ) -> Result<(), String> {
-        Self::validate_canonical_result(
-            key,
-            &serde_json::to_value(result).map_err(|e| e.to_string())?,
-        )
-    }
+    ) -> Result<(), String>;
 }
 pub type Payload<H> = oasis7_client_api::world_service_wire::WorldServicePayloadV1<
     <H as ClientWorldProfile>::Chat,
