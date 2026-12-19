@@ -156,7 +156,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 <a id="infra-shared-review-baselines"></a>
 > **共同静态基线：**
-> - **`V3` 启动恢复共同证据（`SC-3`/`SC-6`）**：`driver_startup_recovery` 与 V3 record/CAS 恢复实现已存在；回归定义覆盖 metadata 丢失、缓存删除、CAS 缺失、冲突同高 record、stale pointer 及错误 world：[driver.rs][infra-url-1]、[driver_startup_recovery.rs][infra-url-2]、[driver_authoritative_recovery.rs][infra-url-3]（`B-ef28` / `#4695`）。
+> - **`V3` 启动恢复共同证据（`SC-3`/`SC-6`）**：`driver_startup_recovery` 与 V3 record/CAS 恢复实现已存在；回归定义覆盖 metadata 丢失、缓存删除、CAS 缺失、冲突同高 record、stale pointer 及错误 world：[driver.rs][infra-url-2]、[driver_startup_recovery.rs][infra-url-6]、[driver_authoritative_recovery.rs][infra-url-7]（`B-ef28` / `#4695`）。
 > **本节状态卡共同继承边界与静态审读基线：**
 > - **共同范围与判定规则**：`SC-1`～`SC-7` 组合范围均以本节各 SC 原文为准，不能由单项叶子完成代签全部义务；`SC-8`～`SC-10` 仅声明本模块的基础设施独立义务（玩法配方、容量、`W`/window 与消费者体验继续由原文引用的产品/专业 authority 拥有）。各卡的实现与验证均按本卡独立状态及 §5.1 原测试层级判定，本轮均为只读静态源码审读环境，测试/脚本/回归定义及 CI 汇总均不等于执行通过，未取得全部适用验收的实际运行记录，不以设计接收或局部结果代签完整组合。
 > - **默认基线 `B-3c0a`（2026-10-17）与生产模块发布共享证据链**：未单独标注`核对日期与基线`的本节及下节生产模块发布接收状态卡默认固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`（`SC-2` 为 `0ec10379419b0aaedb9d16157b81c92f4e6e3495`，`SC-7` 另含 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5` formal-live 补查；旧历史记录保持原候选/环境，未执行业务/部署验收）。生产模块发布共享链：`R-3c0a-controls` 指 [release_manifest.rs:148–259](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/release_manifest.rs#L148-L259)、[wasm_materializer/lib.rs:78–130](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_wasm_materializer/src/lib.rs#L78-L130)、[release_support.rs:251–435](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L251-L435)、测试定义 [module_action_loop_release_controls_tests.rs:706–1065](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs#L706-L1065) 及历史交付 [#4331](https://github.com/nil-studio/oasis7/pull/4331)；`R-3c0a-submit-api` 指 [module_release_attestation_submit_api.rs:96–171](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api.rs#L96-L171)、测试定义 [module_release_attestation_submit_api_tests.rs:65–270](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api_tests.rs#L65-L270) 及历史交付 [#4820](https://github.com/nil-studio/oasis7/pull/4820)。
@@ -323,7 +323,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 - 系统设计状态：部分覆盖
 - 系统设计依据：[world-runtime 相关承接](../../world-runtime/design.md#runtime-world-scope-design)；runtime-world-scope-design和同Trace承接行覆盖target identity、跨world拒绝及receipt/replay边界；全部消费者scope表达仍须逐项核对。
 - 实现状态：部分实现
-- 实现与验证依据：driver按context/record world_id拒绝跨world恢复；other-world restore回归给出具体负例。 [源码/回归定义][infra-url-2]、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/driver_authoritative_recovery.rs)（[`B-ef28` / `#4695`](#infra-shared-review-baselines)）。
+- 实现与验证依据：driver按context/record world_id拒绝跨world恢复；other-world restore回归给出具体负例。 [源码/回归定义][infra-url-2]、[源码/回归定义][infra-url-7]（[`B-ef28` / `#4695`](#infra-shared-review-baselines)）。
 - 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，仅执行桥恢复入口；全部Agent/Viewer/API提交前global/local区分、缺身份、receipt reuse、replay及可见表达未完整核清。
 
 ### 既有生产模块发布承诺的精确接收
@@ -593,3 +593,5 @@ SC-5/7/8/9/10 的跨读面合同还由 [`Agent 消费`](../../world-simulator/ll
 [infra-url-3]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/module-release-node-attestation-flow.sh
 [infra-url-4]: https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/governance_internal.rs#L420-L580
 [infra-url-5]: https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/native.rs#L68-L69
+[infra-url-6]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver_startup_recovery.rs
+[infra-url-7]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/driver_authoritative_recovery.rs
