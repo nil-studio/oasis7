@@ -759,6 +759,7 @@ fn activation_case(received: bool, positive_ready: bool) {
         &[
             "requires original Local schema9 Data",
             "original private Node metadata is missing",
+            "original private Node metadata changed or regressed",
         ],
     );
     {
@@ -768,6 +769,7 @@ fn activation_case(received: bool, positive_ready: bool) {
             &[
                 "requires schema9",
                 "original private Node metadata is missing",
+                "original private Node metadata changed or regressed",
             ],
         );
     }

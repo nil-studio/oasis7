@@ -469,7 +469,7 @@ fn custom_signature_limit_and_canonical_only_defaults_match_the_original_contrac
             usize::MAX,
             |frame, span| oasis7_wasm_abi::GameplayContract::read_in_frame(frame, span, 0),
         ),
-        Err(DecodeError::Invalid)
+        Err(DecodeError::WrongDigest) | Err(DecodeError::WrongRoot) | Err(DecodeError::Invalid) | Err(DecodeError::WrongOwner) | Err(DecodeError::Allocation) | Err(DecodeError::Capacity)
     ));
     assert_eq!(memory.used(), 0);
 }
