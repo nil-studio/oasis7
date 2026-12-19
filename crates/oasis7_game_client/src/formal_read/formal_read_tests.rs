@@ -29,7 +29,7 @@ mod rebase_tests;
 
 #[path = "formal_read_recovery_fixture.rs"]
 mod recovery_fixture;
-pub(super) use recovery_fixture::*;
+use recovery_fixture::*;
 
 fn assert_err_contains<T, E: std::fmt::Display>(result: Result<T, E>, expected: &str) {
     let Err(err) = result else {

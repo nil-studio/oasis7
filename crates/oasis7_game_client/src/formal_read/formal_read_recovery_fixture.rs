@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Shared recovery lineage and domain-signing helpers for formal read protocol tests.
 use super::*;
 
