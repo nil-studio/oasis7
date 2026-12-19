@@ -19,6 +19,23 @@ mod issuer_key_reuse_tests;
 mod migration_resume_tests;
 #[path = "registry_capacity_tests.rs"]
 mod registry_capacity_tests;
+#[path = "replay_and_resume_tests.rs"]
+mod replay_and_resume_tests;
+
+#[track_caller]
+pub(super) fn assert_err_any<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    expected: &[&str],
+) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
 
 fn key(value: u8) -> SigningKey {
     static KEYS: std::sync::OnceLock<Vec<SigningKey>> = std::sync::OnceLock::new();
@@ -634,19 +651,17 @@ fn v3_provider_lease_rejects_unusable_clock_and_expired_grant() {
         let observation =
             v3_observation_with_profile(&state, nonce, earliest, latest, profile_digest);
         let request = provider_lease_request(&state, &target, nonce + 10, nonce + 20, nonce + 30);
-        assert!(
-            state.prepare_lease(request, &observation, &key(8)).is_err(),
-            "invalid witness interval/profile must not produce a provider lease"
+        assert_err_any(
+            state.prepare_lease(request, &observation, &key(8)),
+            &["full-sync V3", "Conflict", "Rollback"],
         );
     }
 
     let expired_observation = v3_observation(&state, 88, 10_001, 10_001);
     let request = provider_lease_request(&state, &target, 98, 99, 100);
-    assert!(
-        state
-            .prepare_lease(request, &expired_observation, &key(8))
-            .is_err(),
-        "a valid clock interval after the grant expiry cannot produce a lease"
+    assert_err_any(
+        state.prepare_lease(request, &expired_observation, &key(8)),
+        &["full-sync V3", "Conflict", "Rollback"],
     );
 }
 
@@ -665,18 +680,16 @@ fn v3_provider_lease_requires_allowlisted_provider_proof_of_possession() {
     let mut unapproved = provider_lease_request(&state, &target, 103, 104, 105).body;
     unapproved.provider_public_key = public(9);
     let unapproved = SignedFullSyncProviderLeaseRequestV3::sign(unapproved, &key(9)).unwrap();
-    assert!(
-        state
-            .prepare_lease(unapproved, &observation, &key(8))
-            .is_err()
+    assert_err_any(
+        state.prepare_lease(unapproved, &observation, &key(8)),
+        &["full-sync V3", "Conflict", "Rollback"],
     );
 
     let approved_body = provider_lease_request(&state, &target, 106, 107, 108).body;
     let wrong_signer = SignedFullSyncProviderLeaseRequestV3::sign(approved_body, &key(9)).unwrap();
-    assert!(
-        state
-            .prepare_lease(wrong_signer, &observation, &key(8))
-            .is_err()
+    assert_err_any(
+        state.prepare_lease(wrong_signer, &observation, &key(8)),
+        &["full-sync V3", "Conflict", "Rollback"],
     );
 }
 
@@ -761,10 +774,9 @@ fn v3_migration_rejects_wrong_v2_head_and_root_policy() {
         &key(2),
     )
     .unwrap();
-    assert!(
-        state
-            .prepare_migration_v3(v3, policy_migration, &observation)
-            .is_err()
+    assert_err_any(
+        state.prepare_migration_v3(v3, policy_migration, &observation),
+        &["full-sync V3", "migration", "Conflict"],
     );
 }
 
@@ -781,7 +793,10 @@ fn v3_policy_rejects_a_different_activation_trust_for_the_same_world() {
     let signed = SignedFullSyncIssuerPolicyV3::sign(body, &key(9)).unwrap();
 
     assert_eq!(alternate_trust.world, old.body().world);
-    assert!(VerifiedFullSyncIssuerPolicyV3::verify(&signed, &alternate_trust, &old).is_err());
+    assert_err_any(
+        VerifiedFullSyncIssuerPolicyV3::verify(&signed, &alternate_trust, &old),
+        &["full-sync V3", "policy", "trust", "signer"],
+    );
 }
 
 #[test]
@@ -799,7 +814,10 @@ fn v3_policy_rejects_a_different_initial_state_pin_with_the_same_root() {
         alternate_trust.issuer_public_key,
         old.trust().issuer_public_key
     );
-    assert!(VerifiedFullSyncIssuerPolicyV3::verify(&signed, &alternate_trust, &old).is_err());
+    assert_err_any(
+        VerifiedFullSyncIssuerPolicyV3::verify(&signed, &alternate_trust, &old),
+        &["full-sync V3", "policy", "trust", "signer"],
+    );
 }
 
 #[test]
@@ -816,370 +834,20 @@ fn v3_replay_rejects_tampered_receipt_and_record_history() {
 
     let mut bad_receipt = history.clone();
     bad_receipt.v3_entries[0].receipt.signature_hex = "00".into();
-    assert!(
+    assert_err_any(
         VerifiedFullSyncIssuerStateV3::from_witness_observation(
             old.clone(),
             v3.clone(),
             bad_receipt,
             &observation,
-        )
-        .is_err()
+        ),
+        &["full-sync V3", "receipt", "reducer", "witness"],
     );
 
     let mut bad_record = history;
     bad_record.v3_entries[0].record.next_anchor.log_digest = hash(126);
-    assert!(
-        VerifiedFullSyncIssuerStateV3::from_witness_observation(old, v3, bad_record, &observation,)
-            .is_err()
+    assert_err_any(
+        VerifiedFullSyncIssuerStateV3::from_witness_observation(old, v3, bad_record, &observation),
+        &["full-sync V3", "receipt", "reducer", "witness"],
     );
-}
-
-#[test]
-fn v3_management_and_lease_replay_preserve_revoked_historical_lease() {
-    let old = old_policy();
-    let v2 = current_v2_state(&old);
-    let v3 = new_policy(&old);
-    let v2_prefix = v2.records().to_vec();
-    let (migrated, migration_entry) = migrated_state(&old, &v3, &v2, 50);
-    let lease_observation = v3_observation(&migrated, 52, 2_000, 2_100);
-    let target = FullSyncIssuerTargetV2 {
-        node_public_key: public(5),
-        role: FullSyncReadRoleV2::StateSync,
-    };
-    let request = SignedFullSyncProviderLeaseRequestV3::sign(
-        FullSyncProviderLeaseRequestBodyV3 {
-            schema_version: 3,
-            world: world(),
-            authority_epoch: 7,
-            scope_digest: v3.scope_digest().into(),
-            policy_digest: v3.policy_digest().into(),
-            signer_generation: v3.body().signer_generation,
-            provider_public_key: public(6),
-            provider_incarnation: hash(53),
-            lease_id: hash(54),
-            request_id: hash(55),
-            request_nonce: hash(56),
-            expected_head: migrated.anchor().clone(),
-            target: target.clone(),
-            target_generation: 1,
-        },
-        &key(6),
-    )
-    .unwrap();
-    let lease_prepared = migrated
-        .prepare_lease(request.clone(), &lease_observation, &key(8))
-        .unwrap();
-    let lease_record = lease_prepared.record().unwrap().clone();
-    let lease = match &lease_record.event {
-        FullSyncIssuerEventV3::Lease { lease, .. } => lease,
-        _ => panic!("provider request must produce a lease event"),
-    };
-    assert_eq!(lease.body.not_before_unix_ms, 2_100);
-    assert_eq!(lease.body.expires_unix_ms, 10_000);
-    let lease_receipt = SignedFullSyncIssuerReceiptV3::sign(
-        FullSyncIssuerReceiptObservationV3::V3(lease_observation.clone()),
-        &lease_record,
-        &key(4),
-    )
-    .unwrap();
-    let leased = lease_prepared
-        .commit(lease_receipt)
-        .unwrap()
-        .state()
-        .clone();
-
-    let management_observation = v3_observation(&leased, 57, 11_000, 11_050);
-    let revoke = SignedFullSyncIssuerCommandV3::sign(
-        FullSyncIssuerCommandBodyV3 {
-            schema_version: 3,
-            world: world(),
-            authority_epoch: 7,
-            scope_digest: v3.scope_digest().into(),
-            policy_digest: v3.policy_digest().into(),
-            signer_generation: v3.body().signer_generation,
-            target: target.clone(),
-            operation: FullSyncIssuerOperationV3::Revoke,
-            expected_head: leased.anchor().clone(),
-            expected_target_generation: 1,
-            request_id: hash(58),
-            command_nonce: hash(59),
-        },
-        &key(7),
-    )
-    .unwrap();
-    let revoke_prepared = leased
-        .prepare_management(revoke, &management_observation)
-        .unwrap();
-    let revoke_record = revoke_prepared.record().unwrap().clone();
-    let revoke_receipt = SignedFullSyncIssuerReceiptV3::sign(
-        FullSyncIssuerReceiptObservationV3::V3(management_observation),
-        &revoke_record,
-        &key(4),
-    )
-    .unwrap();
-    let revoked = revoke_prepared
-        .commit(revoke_receipt)
-        .unwrap()
-        .state()
-        .clone();
-    assert!(!revoked.target_state(&target).unwrap().active);
-    assert_eq!(
-        revoked.leases().len(),
-        1,
-        "revoke must retain lease evidence"
-    );
-    let post_revoke_request = provider_lease_request(&revoked, &target, 113, 114, 115);
-    let post_revoke_observation = v3_observation(&revoked, 116, 11_000, 11_050);
-    assert!(matches!(
-        revoked.prepare_lease(post_revoke_request, &post_revoke_observation, &key(8)),
-        Err(FormalError::Conflict(_))
-    ));
-
-    let historical_retry = revoked
-        .prepare_lease(request.clone(), &lease_observation, &key(8))
-        .expect("exact old request recovers the original decision before current checks");
-    assert_eq!(historical_retry.record(), None);
-    assert_eq!(historical_retry.existing().unwrap().record, lease_record);
-    let mut conflicting = request.body.clone();
-    conflicting.provider_incarnation = hash(60);
-    let conflicting = SignedFullSyncProviderLeaseRequestV3::sign(conflicting, &key(6)).unwrap();
-    assert!(matches!(
-        revoked.prepare_lease(conflicting, &lease_observation, &key(8)),
-        Err(FormalError::Conflict(_))
-    ));
-
-    let query_observation = v3_observation(&revoked, 61, 11_000, 11_050);
-    let history = FullSyncIssuerHistoryV3 {
-        v2_entries: v2_prefix,
-        v3_entries: revoked.entries().to_vec(),
-    };
-    let replayed = VerifiedFullSyncIssuerStateV3::from_witness_observation(
-        old,
-        v3,
-        history,
-        &query_observation,
-    )
-    .unwrap();
-    assert_eq!(replayed.anchor(), revoked.anchor());
-    assert!(!replayed.target_state(&target).unwrap().active);
-    assert_eq!(replayed.leases().len(), 1);
-    assert_eq!(replayed.entries()[0], migration_entry);
-}
-
-#[test]
-fn v3_migration_resume_distinguishes_v2_noncommit_from_committed_receipt() {
-    let old = old_policy();
-    let v2 = current_v2_state(&old);
-    let v3 = new_policy(&old);
-    let original_observation = v2_observation(&old, v2.anchor(), 70);
-    let migration = SignedFullSyncIssuerMigrationV3::sign(
-        FullSyncIssuerMigrationBodyV3 {
-            schema_version: 3,
-            previous_v2_policy_digest: old.policy_digest().into(),
-            previous_v2_signer_generation: old.body().signer_generation,
-            expected_v2_head: v2.anchor().clone(),
-            new_policy: v3.signed().clone(),
-            request_id: hash(71),
-            manager_nonce: hash(72),
-        },
-        &key(2),
-    )
-    .unwrap();
-    let resume_query = SignedFullSyncIssuerMigrationResumeQueryV3::sign(
-        &v3,
-        original_observation.body.query.clone(),
-        migration.clone(),
-        [73; 32],
-        &key(8),
-    )
-    .unwrap();
-    let not_committed = FullSyncIssuerMigrationResumeBundleV3 {
-        observation: SignedFullSyncIssuerMigrationResumeObservationV3::sign(
-            FullSyncIssuerMigrationResumeObservationBodyV3 {
-                schema_version: 3,
-                query: resume_query.clone(),
-                current_mode_head: FullSyncIssuerWitnessModeHeadV3::V2(v2.anchor().clone()),
-            },
-            &key(4),
-        )
-        .unwrap(),
-        history: FullSyncIssuerHistoryV3 {
-            v2_entries: v2.records().to_vec(),
-            v3_entries: vec![],
-        },
-        original_migration_receipt: None,
-    };
-    match recover_migration_resume_v3(old.clone(), v3.clone(), &resume_query, not_committed)
-        .unwrap()
-    {
-        FullSyncIssuerMigrationResumeResultV3::NotCommittedV2 {
-            current_anchor,
-            migration_head_conflict,
-            ..
-        } => {
-            assert_eq!(current_anchor, *v2.anchor());
-            assert!(!migration_head_conflict);
-        }
-        FullSyncIssuerMigrationResumeResultV3::Committed(_) => {
-            panic!("V2 witness mode must not report a committed migration")
-        }
-        FullSyncIssuerMigrationResumeResultV3::NotCommittedV3MigrationConflict(_) => {
-            panic!("V2 witness mode cannot report a competing V3 migration")
-        }
-    }
-
-    let v2_prefix = v2.records().to_vec();
-    let (v3_state, migration_entry) = migrated_state(&old, &v3, &v2, 74);
-    let committed_observation = match &migration_entry.receipt.body.observation {
-        FullSyncIssuerReceiptObservationV3::Migration(observation) => observation,
-        FullSyncIssuerReceiptObservationV3::V3(_) => panic!("migration receipt must use V2"),
-    };
-    let committed_resume_query = SignedFullSyncIssuerMigrationResumeQueryV3::sign(
-        &v3,
-        committed_observation.body.query.clone(),
-        match &migration_entry.record.event {
-            FullSyncIssuerEventV3::Migration(migration) => migration.as_ref().clone(),
-            _ => panic!("first V3 entry must be the migration"),
-        },
-        [77; 32],
-        &key(8),
-    )
-    .unwrap();
-    let committed = FullSyncIssuerMigrationResumeBundleV3 {
-        observation: SignedFullSyncIssuerMigrationResumeObservationV3::sign(
-            FullSyncIssuerMigrationResumeObservationBodyV3 {
-                schema_version: 3,
-                query: committed_resume_query.clone(),
-                current_mode_head: FullSyncIssuerWitnessModeHeadV3::V3(v3_state.anchor().clone()),
-            },
-            &key(4),
-        )
-        .unwrap(),
-        history: FullSyncIssuerHistoryV3 {
-            v2_entries: v2_prefix,
-            v3_entries: v3_state.entries().to_vec(),
-        },
-        original_migration_receipt: Some(migration_entry.receipt.clone()),
-    };
-    match recover_migration_resume_v3(old, v3, &committed_resume_query, committed).unwrap() {
-        FullSyncIssuerMigrationResumeResultV3::Committed(resume) => {
-            let recovered = &resume.migration_entry;
-            let original_receipt = &resume.original_receipt;
-            let anchor = &resume.anchor;
-            assert_eq!(recovered, &migration_entry);
-            assert_eq!(original_receipt, &migration_entry.receipt);
-            assert_eq!(anchor, &migration_entry.record.next_anchor);
-        }
-        FullSyncIssuerMigrationResumeResultV3::NotCommittedV2 { .. } => {
-            panic!("V3 witness mode must return the committed migration receipt")
-        }
-        FullSyncIssuerMigrationResumeResultV3::NotCommittedV3MigrationConflict(_) => {
-            panic!("the requested migration is committed, not a losing conflict")
-        }
-    }
-}
-
-#[test]
-fn v3_migration_resume_rejects_a_replayed_v2_mode_response() {
-    let old = old_policy();
-    let v2 = current_v2_state(&old);
-    let v3 = new_policy(&old);
-    let original_observation = v2_observation(&old, v2.anchor(), 80);
-    let migration = SignedFullSyncIssuerMigrationV3::sign(
-        FullSyncIssuerMigrationBodyV3 {
-            schema_version: 3,
-            previous_v2_policy_digest: old.policy_digest().into(),
-            previous_v2_signer_generation: old.body().signer_generation,
-            expected_v2_head: v2.anchor().clone(),
-            new_policy: v3.signed().clone(),
-            request_id: hash(81),
-            manager_nonce: hash(82),
-        },
-        &key(2),
-    )
-    .unwrap();
-    let original_query = SignedFullSyncIssuerMigrationResumeQueryV3::sign(
-        &v3,
-        original_observation.body.query.clone(),
-        migration.clone(),
-        [83; 32],
-        &key(8),
-    )
-    .unwrap();
-    let expected_query = SignedFullSyncIssuerMigrationResumeQueryV3::sign(
-        &v3,
-        original_observation.body.query.clone(),
-        migration,
-        [84; 32],
-        &key(8),
-    )
-    .unwrap();
-    let replayed_response = FullSyncIssuerMigrationResumeBundleV3 {
-        observation: SignedFullSyncIssuerMigrationResumeObservationV3::sign(
-            FullSyncIssuerMigrationResumeObservationBodyV3 {
-                schema_version: 3,
-                query: original_query,
-                current_mode_head: FullSyncIssuerWitnessModeHeadV3::V2(v2.anchor().clone()),
-            },
-            &key(4),
-        )
-        .unwrap(),
-        history: FullSyncIssuerHistoryV3 {
-            v2_entries: v2.records().to_vec(),
-            v3_entries: vec![],
-        },
-        original_migration_receipt: None,
-    };
-
-    assert!(recover_migration_resume_v3(old, v3, &expected_query, replayed_response).is_err());
-}
-
-#[test]
-fn v3_migration_resume_rejects_a_replayed_v3_mode_response() {
-    let old = old_policy();
-    let v2 = current_v2_state(&old);
-    let v3 = new_policy(&old);
-    let (v3_state, migration_entry) = migrated_state(&old, &v3, &v2, 85);
-    let original_observation = match &migration_entry.receipt.body.observation {
-        FullSyncIssuerReceiptObservationV3::Migration(observation) => observation,
-        FullSyncIssuerReceiptObservationV3::V3(_) => panic!("migration receipt must use V2"),
-    };
-    let migration = match &migration_entry.record.event {
-        FullSyncIssuerEventV3::Migration(migration) => migration.as_ref().clone(),
-        _ => panic!("first V3 entry must be the migration"),
-    };
-    let original_query = SignedFullSyncIssuerMigrationResumeQueryV3::sign(
-        &v3,
-        original_observation.body.query.clone(),
-        migration.clone(),
-        [86; 32],
-        &key(8),
-    )
-    .unwrap();
-    let expected_query = SignedFullSyncIssuerMigrationResumeQueryV3::sign(
-        &v3,
-        original_observation.body.query.clone(),
-        migration,
-        [87; 32],
-        &key(8),
-    )
-    .unwrap();
-    let replayed_response = FullSyncIssuerMigrationResumeBundleV3 {
-        observation: SignedFullSyncIssuerMigrationResumeObservationV3::sign(
-            FullSyncIssuerMigrationResumeObservationBodyV3 {
-                schema_version: 3,
-                query: original_query,
-                current_mode_head: FullSyncIssuerWitnessModeHeadV3::V3(v3_state.anchor().clone()),
-            },
-            &key(4),
-        )
-        .unwrap(),
-        history: FullSyncIssuerHistoryV3 {
-            v2_entries: v2.records().to_vec(),
-            v3_entries: v3_state.entries().to_vec(),
-        },
-        original_migration_receipt: Some(migration_entry.receipt.clone()),
-    };
-
-    assert!(recover_migration_resume_v3(old, v3, &expected_query, replayed_response).is_err());
 }

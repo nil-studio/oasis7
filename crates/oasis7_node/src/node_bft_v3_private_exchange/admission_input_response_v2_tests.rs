@@ -4,6 +4,53 @@ use super::super::admission_input_request_v2::{
 use super::*;
 use ed25519_dalek::Signer;
 
+const DECODE_ERR: &[&str] = &[
+    "original admission",
+    "admission v2",
+    "private",
+    "noncanonical",
+];
+const LOAD_INPUT_ERR: &[&str] = &[
+    "NotFound",
+    "No such file",
+    "missing",
+    "absent",
+    "admission",
+    "CAS",
+];
+const PUBLISH_STAGE_ERR: &[&str] = &[
+    "original admission",
+    "admission",
+    "deadline",
+    "CAS",
+    "reference",
+];
+const CANDIDATE_ERR: &[&str] = &["exhausted", "admission", "capacity", "private"];
+const RESPONSE_CHARGE_ERR: &[&str] = &[
+    "original response",
+    "protected original",
+    "cold recovery",
+    "uncertain",
+];
+const EXCHANGE_REQ_ERR: &[&str] = &[
+    "original admission",
+    "private",
+    "denied",
+    "NetworkRequestFailed",
+];
+
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
+
 fn fixture(
     operation: AdmissionBatchOperationV2,
     original: &[u8],
@@ -165,10 +212,9 @@ fn malformed_original_binary_response_never_appends_to_staging() {
         let encoded = super::super::wire::encode(&broken).unwrap();
         let mut stage =
             BftAdmissionInputV2StreamStage::new(&manifest.read.reference, Vec::new()).unwrap();
-        assert!(
-            OriginalAdmissionBatchResponseV2::decode_and_stage(&encoded, &first, &mut stage)
-                .is_err(),
-            "invalid mode {mode}"
+        assert_err_any(
+            OriginalAdmissionBatchResponseV2::decode_and_stage(&encoded, &first, &mut stage),
+            DECODE_ERR,
         );
         assert_eq!(stage.next_index(), 0);
     }
@@ -177,12 +223,12 @@ fn malformed_original_binary_response_never_appends_to_staging() {
     bad.parts.iter_mut().for_each(|part| {
         part.bytes = OriginalAdmissionPartBytesV2::new(vec![7]).unwrap();
     });
-    assert!(
+    assert_err_any(
         OriginalAdmissionBatchResponseV2::decode_for(
             &super::super::wire::encode(&bad).unwrap(),
-            &first
-        )
-        .is_err()
+            &first,
+        ),
+        DECODE_ERR,
     );
 }
 
@@ -195,17 +241,23 @@ fn part_visitor_enforces_binary_nonempty_16k_and_canonical_frame() {
         super::super::wire::decode_frame::<OriginalAdmissionPartBytesV2>(&encoded).unwrap(),
         raw
     );
-    assert!(
+    assert_err_any(
         super::super::wire::decode_frame::<OriginalAdmissionPartBytesV2>(
-            &super::super::wire::encode(&vec![1u8, 2, 3]).unwrap()
-        )
-        .is_err()
+            &super::super::wire::encode(&vec![1u8, 2, 3]).unwrap(),
+        ),
+        DECODE_ERR,
     );
-    assert!(OriginalAdmissionPartBytesV2::new(vec![]).is_err());
-    assert!(OriginalAdmissionPartBytesV2::new(vec![1; CHUNK as usize + 1]).is_err());
+    assert_err_any(OriginalAdmissionPartBytesV2::new(vec![]), DECODE_ERR);
+    assert_err_any(
+        OriginalAdmissionPartBytesV2::new(vec![1; CHUNK as usize + 1]),
+        DECODE_ERR,
+    );
     let mut oversize = vec![0x59, 0x40, 0x01];
     oversize.extend(vec![7; CHUNK as usize + 1]);
-    assert!(super::super::wire::decode_frame::<OriginalAdmissionPartBytesV2>(&oversize).is_err());
+    assert_err_any(
+        super::super::wire::decode_frame::<OriginalAdmissionPartBytesV2>(&oversize),
+        DECODE_ERR,
+    );
     let original = vec![0xa5; 4 * CHUNK as usize + 7];
     let (manifest, signer) = fixture(AdmissionBatchOperationV2::Manifest, &original);
     let first = signed_operation(
@@ -219,9 +271,13 @@ fn part_visitor_enforces_binary_nonempty_16k_and_canonical_frame() {
     let bytes = response(&first, &original).encode_for(&first).unwrap();
     let mut malformed = vec![0xa0];
     malformed.extend_from_slice(&bytes);
-    assert!(OriginalAdmissionBatchResponseV2::decode_for(&malformed, &first).is_err());
-    assert!(
-        OriginalAdmissionBatchResponseV2::decode_for(&vec![0xff; 64 * 1024 + 1], &first,).is_err()
+    assert_err_any(
+        OriginalAdmissionBatchResponseV2::decode_for(&malformed, &first),
+        DECODE_ERR,
+    );
+    assert_err_any(
+        OriginalAdmissionBatchResponseV2::decode_for(&vec![0xff; 64 * 1024 + 1], &first),
+        DECODE_ERR,
     );
 }
 
@@ -473,15 +529,14 @@ fn real_original_admission_noise_is_bound_and_charged() {
         authority.clone(),
     )
     .unwrap();
-    assert!(
-        client
-            .request_authenticated_to_peer_with_timeout(
-                PROTOCOL_V2,
-                &unbound_request.encode().unwrap(),
-                server.peer_id(),
-                Duration::from_secs(3),
-            )
-            .is_err()
+    assert_err_any(
+        client.request_authenticated_to_peer_with_timeout(
+            PROTOCOL_V2,
+            &unbound_request.encode().unwrap(),
+            server.peer_id(),
+            Duration::from_secs(3),
+        ),
+        EXCHANGE_REQ_ERR,
     );
     assert_eq!(authority.reads.load(Ordering::SeqCst), 0);
     let answer = client
@@ -505,26 +560,24 @@ fn real_original_admission_noise_is_bound_and_charged() {
     let previous_charge = authority.charges.load(Ordering::SeqCst);
     let mut tampered = request.clone();
     tampered.authorization.signature_hex = "00".repeat(64);
-    assert!(
-        client
-            .request_authenticated_to_peer_with_timeout(
-                PROTOCOL_V2,
-                &tampered.encode().unwrap(),
-                server.peer_id(),
-                Duration::from_secs(3),
-            )
-            .is_err()
+    assert_err_any(
+        client.request_authenticated_to_peer_with_timeout(
+            PROTOCOL_V2,
+            &tampered.encode().unwrap(),
+            server.peer_id(),
+            Duration::from_secs(3),
+        ),
+        EXCHANGE_REQ_ERR,
     );
     authority.generation.store(8, Ordering::SeqCst);
-    assert!(
-        client
-            .request_authenticated_to_peer_with_timeout(
-                PROTOCOL_V2,
-                &request.encode().unwrap(),
-                server.peer_id(),
-                Duration::from_secs(3),
-            )
-            .is_err()
+    assert_err_any(
+        client.request_authenticated_to_peer_with_timeout(
+            PROTOCOL_V2,
+            &request.encode().unwrap(),
+            server.peer_id(),
+            Duration::from_secs(3),
+        ),
+        EXCHANGE_REQ_ERR,
     );
     assert_eq!(authority.reads.load(Ordering::SeqCst), 1);
     assert_eq!(authority.charges.load(Ordering::SeqCst), previous_charge);
@@ -532,15 +585,14 @@ fn real_original_admission_noise_is_bound_and_charged() {
     // material, even when signature, Noise identity and generation match.
     authority.generation.store(7, Ordering::SeqCst);
     authority.deny_charge.store(true, Ordering::SeqCst);
-    assert!(
-        client
-            .request_authenticated_to_peer_with_timeout(
-                PROTOCOL_V2,
-                &request.encode().unwrap(),
-                server.peer_id(),
-                Duration::from_secs(3),
-            )
-            .is_err()
+    assert_err_any(
+        client.request_authenticated_to_peer_with_timeout(
+            PROTOCOL_V2,
+            &request.encode().unwrap(),
+            server.peer_id(),
+            Duration::from_secs(3),
+        ),
+        EXCHANGE_REQ_ERR,
     );
     assert_eq!(authority.charges.load(Ordering::SeqCst), previous_charge);
 
@@ -647,7 +699,10 @@ fn real_original_admission_noise_is_bound_and_charged() {
         use std::io::Write;
 
         let deadline = Instant::now() + Duration::from_secs(10);
-        assert!(archive.load_original_admission_input(&pinned).is_err());
+        assert_err_any(
+            archive.load_original_admission_input(&pinned),
+            LOAD_INPUT_ERR,
+        );
         for malformed in [
             original[..original.len() - 1].to_vec(),
             {
@@ -663,21 +718,37 @@ fn real_original_admission_noise_is_bound_and_charged() {
         ] {
             let mut stage = PrivateStage::new(malformed.len(), deadline).unwrap();
             stage.write_all(&malformed).unwrap();
-            assert!(publish_verified_original_stage(stage, &pinned, &archive, deadline).is_err());
-            assert!(archive.load_original_admission_input(&pinned).is_err());
+            assert_err_any(
+                publish_verified_original_stage(stage, &pinned, &archive, deadline),
+                PUBLISH_STAGE_ERR,
+            );
+            assert_err_any(
+                archive.load_original_admission_input(&pinned),
+                LOAD_INPUT_ERR,
+            );
         }
         let mut wrong = pinned.clone();
         wrong.admission_digest = "ff".repeat(32);
         let mut stage = PrivateStage::new(original.len(), deadline).unwrap();
         stage.write_all(&original).unwrap();
-        assert!(publish_verified_original_stage(stage, &wrong, &archive, deadline).is_err());
-        assert!(archive.load_original_admission_input(&pinned).is_err());
+        assert_err_any(
+            publish_verified_original_stage(stage, &wrong, &archive, deadline),
+            PUBLISH_STAGE_ERR,
+        );
+        assert_err_any(
+            archive.load_original_admission_input(&pinned),
+            LOAD_INPUT_ERR,
+        );
         let mut expired = PrivateStage::new(original.len(), deadline).unwrap();
         expired.write_all(&original).unwrap();
-        assert!(
-            publish_verified_original_stage(expired, &pinned, &archive, Instant::now()).is_err()
+        assert_err_any(
+            publish_verified_original_stage(expired, &pinned, &archive, Instant::now()),
+            PUBLISH_STAGE_ERR,
         );
-        assert!(archive.load_original_admission_input(&pinned).is_err());
+        assert_err_any(
+            archive.load_original_admission_input(&pinned),
+            LOAD_INPUT_ERR,
+        );
     }
     // Candidate admission and the actual Original CAS receiver contend for
     // exactly the same Network pool; denial happens before any peer reads.
@@ -699,7 +770,10 @@ fn real_original_admission_noise_is_bound_and_charged() {
         Some("private receiver shared material admission exhausted")
     );
     assert_eq!(authority.reads.load(Ordering::SeqCst), reads_before);
-    assert!(archive.load_original_admission_input(&pinned).is_err());
+    assert_err_any(
+        archive.load_original_admission_input(&pinned),
+        LOAD_INPUT_ERR,
+    );
     drop(competing);
     assert_eq!(candidate_count.load(Ordering::Acquire), 0);
     let verified_cold =
@@ -714,7 +788,7 @@ fn real_original_admission_noise_is_bound_and_charged() {
         .unwrap();
     assert_eq!(verified_cold.input(), &original_input);
     wait_connected(|| client.transport_memory_usage() == [MATERIAL_ADMISSION_BYTES, 0]);
-    assert!(reserve_candidate(&client, &candidate_count).is_err());
+    assert_err_any(reserve_candidate(&client, &candidate_count), CANDIDATE_ERR);
     assert_eq!(candidate_count.load(Ordering::Acquire), 0);
     drop(verified_cold);
     wait_connected(|| client.transport_memory_usage() == [0, 0]);
@@ -728,7 +802,7 @@ fn real_original_admission_noise_is_bound_and_charged() {
     // Wrong actual peer and wrong grant cannot initiate any part read.
     let mut wrong_peer = request.clone();
     wrong_peer.read.serving_peer_id = libp2p::PeerId::random().to_string();
-    assert!(
+    assert_err_any(
         super::super::admission_input_client_v2::fetch_original_admission_input_v2(
             &client,
             server.peer_id(),
@@ -736,10 +810,10 @@ fn real_original_admission_noise_is_bound_and_charged() {
             &authority.bound,
             |preimage| Ok(hex::encode(subject.sign(preimage).to_bytes())),
             Vec::new(),
-        )
-        .is_err()
+        ),
+        EXCHANGE_REQ_ERR,
     );
-    assert!(
+    assert_err_any(
         super::super::admission_input_client_v2::fetch_original_admission_input_v2_into_cas(
             &client,
             server.peer_id(),
@@ -747,8 +821,8 @@ fn real_original_admission_noise_is_bound_and_charged() {
             &authority.bound,
             |preimage| Ok(hex::encode(subject.sign(preimage).to_bytes())),
             &archive,
-        )
-        .is_err()
+        ),
+        EXCHANGE_REQ_ERR,
     );
     wait_connected(|| client.transport_memory_usage() == [0, 0]);
     assert_eq!(authority.reads.load(Ordering::SeqCst), reads_after_success);
@@ -992,10 +1066,9 @@ fn check_one_protected_original_response_cas_and_uncertain_commit(
         65_540
     );
     lost_commit_reply.store(true, Ordering::SeqCst);
-    assert!(
-        authority
-            .reserve_encoded_response_and_readback(&subject, 80)
-            .is_err()
+    assert_err_any(
+        authority.reserve_encoded_response_and_readback(&subject, 80),
+        RESPONSE_CHARGE_ERR,
     );
     assert_eq!(
         stored
@@ -1007,10 +1080,9 @@ fn check_one_protected_original_response_cas_and_uncertain_commit(
         65_620
     );
     // The uncertain reply must NOT permit a second unbounded debit or release.
-    assert!(
-        authority
-            .reserve_encoded_response_and_readback(&subject, 80)
-            .is_err()
+    assert_err_any(
+        authority.reserve_encoded_response_and_readback(&subject, 80),
+        RESPONSE_CHARGE_ERR,
     );
     assert_eq!(
         stored
