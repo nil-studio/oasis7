@@ -386,9 +386,13 @@ impl BudgetedSpatialPhysics {
         Ok(((gross as i128).saturating_mul(keep as i128) / 10_000).clamp(0, gross as i128) as i64)
     }
 }
+pub(in super::super) type SpatialTransitView<'r, 'w> = (
+    &'r super::super::factories::FactoryRows<'w>,
+    &'r super::super::agents::AgentRows<'w>,
+    Option<(&'r super::super::organization::OrganizationRows<'w>, usize)>,
+);
 pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
-    factories: &super::super::factories::FactoryRows<'_>,
-    actors: &super::super::agents::AgentRows<'_>,
+    (factories, actors, organization): SpatialTransitView<'_, '_>,
     base_bps: i64,
     (from, to): (&MaterialLedgerId, &MaterialLedgerId),
     path: &crate::world::logistics::route_source::BorrowedPathPlan<'_>,
@@ -402,6 +406,15 @@ pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
     if phys.crises.is_empty() {
         return Ok(base);
     }
+    let debits = match organization {
+        Some((org, max))
+            if matches!(from, MaterialLedgerId::Agent(_))
+                || matches!(to, MaterialLedgerId::Agent(_)) =>
+        {
+            Some(org.project_debits(&factories.recipes, max, ctx)?)
+        }
+        _ => None,
+    };
     let mut chunks = [None, None];
     for (slot, ledger) in chunks.iter_mut().zip([from, to]) {
         *slot = match ledger {
@@ -418,11 +431,15 @@ pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
                 None => None,
             },
             MaterialLedgerId::Agent(a) => {
+                if let Some(d) = &debits {
+                    pay_lookup(d.recovery.locations.len(), a, ctx)?;
+                }
                 pay_lookup(state.agent_location_authorities.len(), a, ctx)?;
-                let au = state
-                    .agent_location_authorities
-                    .get(a)
-                    .filter(|x| x.active && x.effective_at <= state.time);
+                let au = debits
+                    .as_ref()
+                    .and_then(|d| d.recovery.locations.get(a.as_str()).copied())
+                    .or_else(|| state.agent_location_authorities.get(a))
+                    .filter(|x| x.active && x.effective_at <= now);
                 let by_loc = au.and_then(|au| {
                     phys.sites
                         .values()

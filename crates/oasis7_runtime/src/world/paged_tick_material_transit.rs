@@ -230,6 +230,7 @@ pub(super) struct TransferView<'r, 'w, 'c, 'ctx, C> {
     pub(super) materials: &'r MaterialRows<'w>,
     pub(super) factories: &'r FactoryRows<'w>,
     pub(super) actors: &'r AgentRows<'w>,
+    pub(super) organization: Option<(&'r super::organization::OrganizationRows<'w>, usize)>,
     pub(super) stock: Option<&'r BTreeMap<String, CommandAgentResourceUpdate>>,
     pub(super) ctx: &'c mut ControlPageContext<'ctx, C>,
 }
@@ -325,8 +326,7 @@ impl<'r, C: FnMut() -> bool> TransferRead<'r> for TransferView<'r, '_, '_, '_, C
         now: WorldTime,
     ) -> Result<i64> {
         super::spatial_beacon::paid_spatial_transit_loss_bps(
-            self.factories,
-            self.actors,
+            (self.factories, self.actors, self.organization),
             b,
             (f, t),
             p,
@@ -1153,6 +1153,7 @@ where
                 materials: &self.materials,
                 factories: &self.factories,
                 actors: &self.agents,
+                organization: Some((&self.organization, maximum)),
                 stock,
                 ctx,
             };

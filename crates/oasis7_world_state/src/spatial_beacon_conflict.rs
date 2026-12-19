@@ -616,6 +616,13 @@ impl WorldState {
             .max(10_000)
     }
     pub fn ledger_spatial_chunk(&self, ledger: &MaterialLedgerId) -> Option<ChunkCoord> {
+        self.ledger_spatial_chunk_at(ledger, self.time)
+    }
+    pub fn ledger_spatial_chunk_at(
+        &self,
+        ledger: &MaterialLedgerId,
+        now: WorldTime,
+    ) -> Option<ChunkCoord> {
         let reg = self.spatial_beacon_registry().ok()?;
         match ledger {
             MaterialLedgerId::Site(s) => reg.site_environments.get(s).map(|b| b.chunk_coord),
@@ -628,7 +635,7 @@ impl WorldState {
                 if let Some(au) = self
                     .agent_location_authorities
                     .get(a)
-                    .filter(|x| x.active && x.effective_at <= self.time)
+                    .filter(|x| x.active && x.effective_at <= now)
                     && let Some(env) = reg
                         .site_environments
                         .values()
@@ -654,7 +661,7 @@ impl WorldState {
         }
         let chunks: Vec<_> = [from, to]
             .into_iter()
-            .filter_map(|l| self.ledger_spatial_chunk(l))
+            .filter_map(|l| self.ledger_spatial_chunk_at(l, now))
             .collect();
         self.effective_transit_loss_bps_with_spatial_crises(base_bps, 1, routes, &chunks, now)
     }

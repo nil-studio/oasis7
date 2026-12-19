@@ -504,7 +504,11 @@ where
             &self.transit,
             &self.materials,
         );
-        let (factories, actors) = (&self.factories, &self.agents);
+        let (factories, actors, organization) = (
+            &self.factories,
+            &self.agents,
+            Some((&self.organization, max)),
+        );
         let writes = paid_io!(ctrl, |ctx| {
             logistics.qualify(ctx)?;
             let view = TransferView {
@@ -512,6 +516,7 @@ where
                 materials,
                 factories,
                 actors,
+                organization,
                 stock,
                 ctx,
             };

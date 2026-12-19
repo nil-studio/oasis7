@@ -177,16 +177,13 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     w.step().unwrap();
     assert!(rejected(&w, barren));
     w.step().unwrap();
-    let (sil_out, met_out) = (
-        w.state().factories["plant-sil"].output_ledger.clone(),
-        w.state().factories["plant-met"].output_ledger.clone(),
-    );
+    let sil_out = w.state().factories["plant-sil"].output_ledger.clone();
+    let met_out = w.state().factories["plant-met"].output_ledger.clone();
     assert_eq!(
         (mat(&w, &sil_out, "iron_ore"), mat(&w, &met_out, "iron_ore")),
         (7, 15)
     );
     {
-        use crate::gameplay_state::StarterOcClaimState;
         use crate::{AgentDelegationGrantV1, MaterialStack};
         use oasis7_agent_api::world_quote::{
             FACTORY_KIND_MINER_MK1, MATERIAL_FRAGMENT_IRON_VEIN, RECIPE_MINER_EXTRACT_IRON_ORE,
