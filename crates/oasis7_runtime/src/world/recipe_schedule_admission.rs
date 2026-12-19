@@ -101,13 +101,12 @@ pub(super) trait RecipeRead<'a>: RecipePathSource<'a> {
     fn product_stage(&mut self, id: &str) -> Result<Option<(&'a str, &'a str)>, Self::Error>;
     fn scale_mining_output(
         &mut self,
-        site_id: &str,
-        recipe_id: &str,
-        kind: &str,
-        amount: i64,
+        _s: &str,
+        _r: &str,
+        _k: &str,
+        a: i64,
     ) -> Result<i64, Self::Error> {
-        let _ = (site_id, recipe_id, kind);
-        Ok(amount)
+        Ok(a)
     }
     fn output_container_capacity(
         &mut self,
@@ -722,15 +721,12 @@ impl<'a> RecipeRead<'a> for Hot<'a> {
     }
     fn scale_mining_output(
         &mut self,
-        site_id: &str,
-        recipe_id: &str,
-        kind: &str,
-        amount: i64,
+        s: &str,
+        r: &str,
+        k: &str,
+        a: i64,
     ) -> Result<i64, Self::Error> {
-        Ok(self
-            .0
-            .state
-            .scale_site_mining_output_amount(site_id, recipe_id, kind, amount))
+        Ok(self.0.state.scale_site_mining_output_amount(s, r, k, a))
     }
     fn output_container_capacity(
         &mut self,

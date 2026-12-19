@@ -313,8 +313,14 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
     w.set_ledger_material_balance(depot.clone(), "hardware_part", 20)
         .unwrap();
     w.register_spatial_crisis_v2(j(&format!(r#"{{"crisis_id":"c-paid","kind":"storm","severity":2,"anchor":{{"anchor_kind":"chunk","target":{{"x":0,"y":0,"z":0}}}},"forecast_tick":{now},"min_lead_ticks":1,"active_from_tick":{},"active_until_tick":{},"modifier":{{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000}},"status":"forecast"}}"#, now + 1, now + 4))).unwrap();
-    w.set_agent_location_authority(j(r#"{"agent_id":"noanc","location_id":"loc-missing","active":true,"authority_revision":1,"effective_at":0}"#)).unwrap();
-    w.set_factory_site_authority(j(r#"{"site_id":"site-noanc","location_id":"loc-missing","owner_agent_id":"noanc","authorized_agent_ids":[],"chunk_ready":true,"active":true,"authority_revision":1,"registered_at":0}"#)).unwrap();
+    let na = r#"{"agent_id":"noanc","location_id":"loc-missing","active":true,"authority_revision":1,"effective_at":0}"#;
+    let ns = r#"{"site_id":"site-noanc","location_id":"loc-missing","owner_agent_id":"noanc","authorized_agent_ids":[],"chunk_ready":true,"active":true,"authority_revision":1,"registered_at":0}"#;
+    w.state
+        .agent_location_authorities
+        .insert("noanc".into(), j(na));
+    w.state
+        .factory_site_authorities
+        .insert("site-noanc".into(), j(ns));
     w.set_ledger_material_balance(MaterialLedgerId::site("site-noanc"), "hardware_part", 5)
         .unwrap();
     for (a, req, bid, s, qty, exp) in [
@@ -343,7 +349,7 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
         .unwrap();
     w.set_ledger_material_balance(MaterialLedgerId::agent("roam"), "hardware_part", 50)
         .unwrap();
-    w.register_spatial_crisis_v2(j(r#"{"crisis_id":"c-mv","kind":"storm","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":3,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":0,"active_from_tick":0,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":20000,"route_loss_surcharge_bps_per_km":150,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000},"status":"active"}"#)).unwrap();
+    w.register_spatial_crisis_v2(j(r#"{"crisis_id":"c-mv","kind":"storm","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":3,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":1,"active_from_tick":1,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":20000,"route_loss_surcharge_bps_per_km":150,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000},"status":"active"}"#)).unwrap();
     let rx = 3 * oasis7_agent_api::world_geometry::CHUNK_SIZE_X_CM + 500;
     w.submit_action(j(&format!(r#"{{"type":"MoveAgent","data":{{"agent_id":"roam","to":{{"x_cm":{rx},"y_cm":0,"z_cm":0}}}}}}"#)));
     w.submit_action(j(r#"{"type":"TransferMaterial","data":{"requester_agent_id":"roam","from_ledger":"agent:roam","to_ledger":"agent:def","kind":"hardware_part","amount":50,"distance_km":10,"route_ids":[],"auto_reroute":false}}"#));
@@ -425,7 +431,7 @@ fn paid_tick_starter_claim_then_site_beacon_post_in_same_fifo_matches_hot() {
     w.state.factory_construction_power_profiles.insert("f0".into(), j(&format!(r#"{{"factory_id":"f0","factory_kind":"{KIND}","electricity_amount":10,"mode":"start_only_sink","authority_revision":1,"active":true}}"#)));
     w.state.factory_site_authorities.insert("site-0".into(), j(r#"{"site_id":"site-0","location_id":"yard","owner_agent_id":"sup","authorized_agent_ids":["sup"],"chunk_ready":true,"active":true,"authority_revision":1,"registered_at":0}"#));
     w.bind_site_fragment_environment(j(r#"{"site_id":"site-0","location_id":"yard","chunk_coord":{"x":5,"y":0,"z":0},"material":"metal","is_micro_depot":true,"manifest_version":1}"#)).unwrap();
-    w.register_spatial_crisis_v2(j(r#"{"crisis_id":"c-clm","kind":"storm","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":5,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":0,"active_from_tick":0,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":200,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000},"status":"active"}"#)).unwrap();
+    w.register_spatial_crisis_v2(j(r#"{"crisis_id":"c-clm","kind":"storm","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":5,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":1,"active_from_tick":1,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":200,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000},"status":"forecast"}"#)).unwrap();
     let (mats, pwr, _) = w.state.ordinary_starter_package().unwrap();
     let mk = mats.keys().next().unwrap().clone();
     w.upsert_material_profile(j(&format!(r#"{{"kind":"{mk}","tier":1,"category":"component","stack_limit":1000,"transport_loss_class":"low","decay_bps_per_tick":0,"default_priority":"standard"}}"#))).unwrap();
@@ -516,7 +522,7 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     });
     pw.state.factories.get_mut(factory_id).unwrap().spec.tags =
         vec!["power".into(), "radiation".into()];
-    pw.register_spatial_crisis_v2(j(r#"{"crisis_id":"c-pwr","kind":"flare","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":0,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":0,"active_from_tick":0,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":10000},"status":"active"}"#)).unwrap();
+    pw.register_spatial_crisis_v2(j(r#"{"crisis_id":"c-pwr","kind":"flare","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":0,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":1,"active_from_tick":1,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":10000},"status":"forecast"}"#)).unwrap();
     let mut pretty =
         serde_json::to_string_pretty(&pw.state.spatial_beacon_registry().unwrap()).unwrap();
     let uesc = |s: &str| s.bytes().map(|b| format!("\\u{b:04x}")).collect::<String>();

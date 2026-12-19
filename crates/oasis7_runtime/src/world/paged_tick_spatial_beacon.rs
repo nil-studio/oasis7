@@ -194,18 +194,15 @@ fn stage_elec_transfer<'a, C: FnMut() -> bool>(
         let other_edit = agents
             .actor_stock_override(id, ResourceKind::Data, ctx)?
             .map(|v| (ResourceKind::Data, v));
-        stage.apply_supply_power(
-            NativeActorStock {
-                id,
-                stock,
-                kind,
-                amount,
-                other_edit,
-                last_active,
-            },
-            max,
-            ctx,
-        )?;
+        let row = NativeActorStock {
+            id,
+            stock,
+            kind,
+            amount,
+            other_edit,
+            last_active,
+        };
+        stage.apply_supply_power(row, max, ctx)?;
     }
     Ok(edits)
 }
@@ -447,31 +444,29 @@ where
     ) -> Result<()> {
         use super::material_transit::{TransferView, prepare_direct};
         use oasis7_world_state::state::industry_transition::material_replay::DirectTransferReplay as Dir;
-        let (now, ctrl) = (self.clock.time(), self.control);
-        let st_res = self
-            .commands
-            .stage
-            .as_ref()
-            .map(|s| s.indexed_state_root_fields(ctrl))
-            .transpose()?;
-        let (stock, org) = (
-            st_res.map(|f| f.agent_resources),
+        let (now, ctrl, organization) = (
+            self.clock.time(),
+            self.control,
             Some((&self.organization, max)),
         );
-        let (tr, ma, fa, ag) = (
+        let stock = match self.commands.stage.as_ref() {
+            Some(s) => Some(s.indexed_state_root_fields(ctrl)?.agent_resources),
+            None => None,
+        };
+        let (logistics, materials, factories, actors) = (
             &self.transit,
             &self.materials,
             &self.factories,
             &self.agents,
         );
         let writes = paid_io!(ctrl, |ctx| {
-            tr.qualify(ctx)?;
+            logistics.qualify(ctx)?;
             let view = TransferView {
-                logistics: tr,
-                materials: ma,
-                factories: fa,
-                actors: ag,
-                organization: org,
+                logistics,
+                materials,
+                factories,
+                actors,
+                organization,
                 stock,
                 ctx,
             };
@@ -504,14 +499,17 @@ where
                 .apply();
             }
             DomainEvent::ResourceTransferred {
-                from_agent_id,
-                to_agent_id,
-                kind,
-                amount,
+                from_agent_id: f,
+                to_agent_id: t,
+                kind: k,
+                amount: a,
             } => {
                 let mut stage = self.commands.stage.take().ok_or_else(invalid)?;
-                let (agents, mats) = (&mut self.agents, &mut self.materials);
-                let args = (from_agent_id.as_str(), to_agent_id.as_str(), *kind, *amount);
+                let (agents, mats, args) = (
+                    &mut self.agents,
+                    &mut self.materials,
+                    (f.as_str(), t.as_str(), *k, *a),
+                );
                 let res = paid_io!(ctrl, |ctx| {
                     let edits = stage_elec_transfer(args, (now, max), &mut stage, agents, ctx)?;
                     let norm = mats.prepare_normalization(max, ctx)?;

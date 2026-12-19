@@ -144,14 +144,8 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
             .map(|profile| (profile.product_id.as_str(), profile.unlock_stage.as_str())))
     }
 
-    fn scale_mining_output(
-        &mut self,
-        site_id: &str,
-        recipe_id: &str,
-        kind: &str,
-        amount: i64,
-    ) -> Result<i64> {
-        self.scale_mining_amount(site_id, recipe_id, kind, amount)
+    fn scale_mining_output(&mut self, s: &str, r: &str, k: &str, a: i64) -> Result<i64> {
+        self.scale_mining_amount(s, r, k, a)
     }
 
     fn output_container_capacity(
@@ -439,41 +433,36 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
             from_module_resolution,
         },
     );
-    let mut scaled_produce = None;
-    let mut _scaled_produce_fee = None;
+    use super::super::spatial_beacon::is_mining_scalable;
+    let (mut scaled_produce, mut _scaled_fee) = (None, None);
     if world.state.has_spatial_beacon_registry()
-        && plan.produce.iter().any(|s| {
-            super::super::spatial_beacon::is_mining_scalable(request.recipe, &s.kind, s.amount)
-        })
+        && plan
+            .produce
+            .iter()
+            .any(|s| is_mining_scalable(request.recipe, &s.kind, s.amount))
     {
-        let mut produce_text = 0_usize;
-        for stack in &plan.produce {
-            read.ctx.charge_work(1, stack.kind.len() as u64)?;
-            produce_text = produce_text
-                .checked_add(stack.kind.len())
-                .ok_or_else(invalid)?;
+        let mut txt = 0usize;
+        for s in &plan.produce {
+            read.ctx.charge_work(1, s.kind.len() as u64)?;
+            txt = txt.checked_add(s.kind.len()).ok_or_else(invalid)?;
         }
-        _scaled_produce_fee = Some(reserve_assembly::<MaterialStack, (), _>(
+        _scaled_fee = Some(reserve_assembly::<MaterialStack, (), _>(
             plan.produce.len(),
-            produce_text,
+            txt,
             maximum,
             read.ctx,
         )?);
         let mut rows = Vec::with_capacity(plan.produce.len());
-        for stack in &plan.produce {
-            let scaled = read.scale_mining_amount(
-                gate.factory.site_id,
-                request.recipe,
-                &stack.kind,
-                stack.amount,
-            )?;
-            if scaled > 0 {
-                rows.push(MaterialStack::new(&stack.kind, scaled));
+        for s in &plan.produce {
+            let v =
+                read.scale_mining_amount(gate.factory.site_id, request.recipe, &s.kind, s.amount)?;
+            if v > 0 {
+                rows.push(MaterialStack::new(&s.kind, v));
             }
         }
         scaled_produce = Some(rows);
     }
-    let effective_produce: &Vec<MaterialStack> = scaled_produce.as_ref().unwrap_or(&plan.produce);
+    let effective_produce = scaled_produce.as_ref().unwrap_or(&plan.produce);
     let (consume, _consume_fee) = assembly(
         world,
         read.transit,
@@ -539,29 +528,22 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
 }
 
 impl<C: FnMut() -> bool> Replay<'_, '_, '_, '_, C> {
-    fn scale_mining_amount(
-        &mut self,
-        site_id: &str,
-        recipe_id: &str,
-        kind: &str,
-        nominal: i64,
-    ) -> Result<i64> {
-        if !super::super::spatial_beacon::is_mining_scalable(recipe_id, kind, nominal) {
-            return Ok(nominal);
+    fn scale_mining_amount(&mut self, s: &str, r: &str, k: &str, nom: i64) -> Result<i64> {
+        use super::super::spatial_beacon::{BudgetedSpatialPhysics as Phys, is_mining_scalable};
+        if !is_mining_scalable(r, k, nom) {
+            return Ok(nom);
         }
         if self.spatial_mining.is_none() {
-            self.spatial_mining = Some(
-                super::super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
-                    &self.factories.base.state,
-                    false,
-                    self.maximum,
-                    self.ctx,
-                )?,
-            );
+            self.spatial_mining = Some(Phys::decode_from_state(
+                &self.factories.base.state,
+                false,
+                self.maximum,
+                self.ctx,
+            )?);
         }
         match self.spatial_mining.as_ref().and_then(Option::as_ref) {
-            Some(phys) => phys.scale_mining(site_id, recipe_id, kind, nominal, self.ctx),
-            None => Ok(nominal),
+            Some(phys) => phys.scale_mining(s, r, k, nom, self.ctx),
+            None => Ok(nom),
         }
     }
 }

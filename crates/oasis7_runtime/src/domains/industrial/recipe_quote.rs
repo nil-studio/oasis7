@@ -105,7 +105,10 @@ impl World {
             preview,
         };
         self.validate_spatially_scaled_recipe_quote(
-            &output, agent, factory, recipe, batches, &plan, None,
+            &output,
+            (agent, factory, recipe, batches),
+            &plan,
+            None,
         )
         .map_err(|_| invalid("native recipe quote inconsistent"))?;
         Ok(output)
@@ -405,10 +408,7 @@ impl World {
         };
         self.validate_spatially_scaled_recipe_quote(
             &output,
-            agent,
-            factory,
-            recipe,
-            batches,
+            (agent, factory, recipe, batches),
             &plan,
             Some(pacing),
         )
@@ -416,49 +416,35 @@ impl World {
         Ok(output)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Quote validator checks canonical action selection alongside site-bound spatial output preview."
-    )]
     fn validate_spatially_scaled_recipe_quote(
         &self,
-        output: &NativeBuiltinRecipeQuote,
-        agent: &str,
-        factory: &str,
-        recipe: &str,
-        batches: u32,
-        nominal_plan: &oasis7_wasm_abi::RecipeExecutionPlan,
+        out: &NativeBuiltinRecipeQuote,
+        (a, f, r, b): (&str, &str, &str, u32),
+        nom: &oasis7_wasm_abi::RecipeExecutionPlan,
         pacing: Option<BuiltinRecipePacingParams>,
     ) -> Result<(), String> {
-        let mut check_target = None;
-        if let Some(ref preview) = output.preview
-            && self.state.has_spatial_beacon_registry()
-            && let Some(fac) = self.state.factories.get(factory)
-        {
-            let expected_produce = self.evaluate_site_mining_recipe_output(
-                &fac.site_id,
-                recipe,
-                &nominal_plan.produce,
-            );
-            if expected_produce != nominal_plan.produce {
-                if preview.produce != expected_produce {
+        let mut norm = None;
+        if let (true, Some(pv), Some(fac)) = (
+            self.state.has_spatial_beacon_registry(),
+            &out.preview,
+            self.state.factories.get(f),
+        ) {
+            let exp = self.evaluate_site_mining_recipe_output(&fac.site_id, r, &nom.produce);
+            if exp != nom.produce {
+                if pv.produce != exp {
                     return Err("spatially scaled recipe preview mismatch".into());
                 }
-                let mut normalized = output.clone();
-                if let Some(ref mut p) = normalized.preview {
-                    p.produce = nominal_plan.produce.clone();
+                let mut c = out.clone();
+                if let Some(p) = &mut c.preview {
+                    p.produce = nom.produce.clone();
                 }
-                check_target = Some(normalized);
+                norm = Some(c);
             }
         }
-        let target = check_target.as_ref().unwrap_or(output);
+        let t = norm.as_ref().unwrap_or(out);
         match pacing {
-            Some(p) => target.validate_paced_builtin_or_progression_selection(
-                agent, factory, recipe, batches, p,
-            ),
-            None => {
-                target.validate_builtin_or_progression_selection(agent, factory, recipe, batches)
-            }
+            Some(p) => t.validate_paced_builtin_or_progression_selection(a, f, r, b, p),
+            None => t.validate_builtin_or_progression_selection(a, f, r, b),
         }
     }
 

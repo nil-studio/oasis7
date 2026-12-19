@@ -385,7 +385,6 @@ impl StarterRows<'_> {
         }
         Ok(())
     }
-    // dark: #9840
     pub(in super::super) fn transfer_nonce<C: FnMut() -> bool>(
         &self,
         key: &str,
@@ -398,7 +397,6 @@ impl StarterRows<'_> {
         pay_lookup(self.base.main_token_transfer_nonces.len(), key, ctx)?;
         Ok(self.base.main_token_transfer_nonces.get(key).copied())
     }
-    // dark: #9840
     pub(in super::super) fn apply_recorded_main_token_transfer<C: FnMut() -> bool>(
         &mut self,
         event: &DomainEvent,

@@ -714,9 +714,10 @@ impl World {
         }
 
         self.add_manufacturing_factory_workload(&mut active_jobs_by_factory, now);
+        let mut wear_sweep = factory_depreciation::HotSpatialWearSweep::new(&self.state);
         for factory in factories {
             let Some(change) =
-                factory_depreciation::for_factory_in_state(&self.state, &factory, now, || {
+                factory_depreciation::for_factory_in_sweep(&mut wear_sweep, &factory, now, || {
                     active_jobs_by_factory
                         .get(factory.factory_id.as_str())
                         .copied()

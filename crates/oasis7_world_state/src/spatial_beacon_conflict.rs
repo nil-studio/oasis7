@@ -611,7 +611,15 @@ impl WorldState {
         let Some(b) = reg.site_environments.get(site_id) else {
             return 10_000;
         };
-        let wear = self.active_chunk_wear_multiplier_bps(b.chunk_coord, now);
+        let mut wear = 10_000u32;
+        for c in reg.spatial_crises_v2.values() {
+            if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == b.chunk_coord) {
+                wear = wear.max(
+                    c.effective_modifier_at_tick(now)
+                        .ambient_wear_multiplier_bps,
+                );
+            }
+        }
         b.material
             .ambient_decay_multiplier_m()
             .saturating_mul(wear)
@@ -664,15 +672,15 @@ impl WorldState {
         self.effective_transit_loss_bps_with_spatial_crises(b, 1, r, &ch, now)
     }
     pub fn is_site_mining_ore_kind(k: &str) -> bool {
-        [
+        let ores = [
             "iron_ore",
             "copper_ore",
             "silicate_ore",
             "carbon_fuel",
             "water_ice_fuel",
             "resin_precursor",
-        ]
-        .contains(&k)
+        ];
+        ores.contains(&k)
     }
     pub fn scale_site_mining_output_amount(
         &self,
@@ -725,13 +733,11 @@ impl WorldState {
         else {
             return plan(f, f.durability_ppm, prev, next, rsn, el, fuel);
         };
-        let (before, att) = (
-            el.unwrap_or(0),
-            self.effective_power_output_with_spatial_crises(
-                &f.site_id,
-                c.electricity_credited,
-                now,
-            ),
+        let before = el.unwrap_or(0);
+        let att = self.effective_power_output_with_spatial_crises(
+            &f.site_id,
+            c.electricity_credited,
+            now,
         );
         match oasis7_agent_api::world_resource::checked_resource_add_v1(
             ResourceKind::Electricity,
@@ -739,11 +745,8 @@ impl WorldState {
             att,
         ) {
             Ok(after) => {
-                (
-                    c.electricity_before,
-                    c.electricity_credited,
-                    c.electricity_after,
-                ) = (before, att, after);
+                (c.electricity_before, c.electricity_credited) = (before, att);
+                c.electricity_after = after;
                 Out::Credited(c)
             }
             Err(_) => Out::StalledElectricityOverflow {

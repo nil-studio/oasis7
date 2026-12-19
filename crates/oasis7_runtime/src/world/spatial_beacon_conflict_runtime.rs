@@ -1,6 +1,3 @@
-//! Runtime adapter for `#9840` (Slice 2a/4): fragment material physics,
-//! spatial hazard forecast (`CrisisInstanceV2`), and site escrow beacons.
-// dark: #9840
 use super::World;
 use crate::{
     ActionEnvelope, CausedBy, DomainEvent, RejectReason, WorldError, WorldEvent, WorldEventBody,
