@@ -4221,6 +4221,9 @@
           "name": "oasis7_consensus_membership"
         },
         {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
           "name": "oasis7_context"
         },
         {
@@ -4453,6 +4456,9 @@
         },
         {
           "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
         },
         {
           "name": "oasis7_context"
@@ -4693,6 +4699,9 @@
         },
         {
           "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
         },
         {
           "name": "oasis7_context"
@@ -5168,6 +5177,9 @@
           "name": "oasis7_consensus_membership"
         },
         {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
           "name": "oasis7_chain_runtime"
         },
         {
@@ -5372,6 +5384,9 @@
         },
         {
           "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
         },
         {
           "name": "wasmtime"
@@ -5761,6 +5776,9 @@
           "name": "oasis7_consensus_membership"
         },
         {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
           "name": "postgres"
         },
         {
@@ -6105,6 +6123,11 @@
         },
         {
           "name": "oasis7_consensus_membership",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_consensus_tendermint",
           "source": null,
           "version": "0.1.0"
         },

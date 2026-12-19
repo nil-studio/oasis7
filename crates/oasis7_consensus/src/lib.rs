@@ -14,10 +14,10 @@ mod pos;
 pub mod private_actions_budget_v3;
 pub mod replicated_execution_input;
 mod sequencer_mainloop;
-pub mod tendermint_v1;
-pub mod tendermint_v2;
 pub mod tendermint_v3;
-mod vote_tally;
+
+use oasis7_consensus_tendermint::vote_tally;
+pub use oasis7_consensus_tendermint::{tendermint_v1, tendermint_v2};
 
 use oasis7_consensus_membership::{ed25519_signer_policy, lease, signature};
 
