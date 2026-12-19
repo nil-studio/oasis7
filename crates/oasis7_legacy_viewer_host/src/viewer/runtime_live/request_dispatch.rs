@@ -325,13 +325,22 @@ impl ViewerRuntimeLiveServer {
                     };
                     send_response(writer, &response)?;
                 }
-                if session.explicitly_subscribed_to(ViewerStream::Metrics) {
-                    session.metrics = runtime_metrics(&self.world);
+                if let Some(response) = runtime_metrics(self, session) {
+                    send_response(writer, &response)?;
+                } else if !wants_recovery && session.explicitly_subscribed_to(ViewerStream::Metrics)
+                {
+                    // Metrics-only requests have no snapshot acknowledgement
+                    // to report an unavailable source. Do not leave them waiting.
                     send_response(
                         writer,
-                        &ViewerResponse::Metrics {
-                            time: Some(self.world.state().time),
-                            metrics: session.metrics.clone(),
+                        &ViewerResponse::AuthoritativeRecoveryError {
+                            error: super::recovery_receipt::recovery_error(
+                                "source_unavailable",
+                                "metrics require a current verified projection",
+                                None,
+                                None,
+                                None,
+                            ),
                         },
                     )?;
                 }

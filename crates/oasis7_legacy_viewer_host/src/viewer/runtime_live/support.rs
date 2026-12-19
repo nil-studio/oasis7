@@ -217,7 +217,6 @@ pub(super) struct RuntimeLiveSession {
     pub(super) next_play_step_at: Option<Instant>,
     pub(super) next_background_snapshot_at: Option<Instant>,
     pub(super) next_chain_poll_at: Option<Instant>,
-    pub(super) metrics: RunnerMetrics,
     pub(super) transient_play_failures: u8,
     pub(super) initial_snapshot_sent: bool,
     // Projection shared by the server is not evidence that this session's
@@ -256,7 +255,6 @@ impl RuntimeLiveSession {
             next_play_step_at: None,
             next_background_snapshot_at: None,
             next_chain_poll_at: None,
-            metrics: RunnerMetrics::default(),
             transient_play_failures: 0,
             initial_snapshot_sent: false,
             last_world_service_snapshot: None,
@@ -365,7 +363,38 @@ pub(super) fn bootstrap_runtime_live_world(
 
 pub(super) use oasis7_runtime_host::bootstrap::*;
 
-pub(super) fn runtime_metrics(world: &RuntimeWorld) -> RunnerMetrics {
+pub(super) fn runtime_metrics(
+    server: &ViewerRuntimeLiveServer,
+    session: &RuntimeLiveSession,
+) -> Option<ViewerResponse> {
+    if !session.explicitly_subscribed_to(ViewerStream::Metrics) {
+        return None;
+    }
+    let metrics = if server.config.uses_world_service()
+        || server.published_recovery_projection.is_some()
+        || server.verified_world_view.is_some()
+    {
+        let (total_ticks, total_agents) = server.published_metric_counts()?;
+        // #4478: neither a filtered history nor a local journal measures
+        // service actions. Keep the existing numeric defaults for unmeasured
+        // fields; a missing publication must never yield a zero-valued frame.
+        RunnerMetrics {
+            total_ticks,
+            total_agents,
+            agents_active: total_agents,
+            runtime_perf: unsupported_runtime_live_perf_snapshot(),
+            ..RunnerMetrics::default()
+        }
+    } else {
+        local_runtime_metrics(&server.world)
+    };
+    Some(ViewerResponse::Metrics {
+        time: Some(metrics.total_ticks),
+        metrics,
+    })
+}
+
+fn local_runtime_metrics(world: &RuntimeWorld) -> RunnerMetrics {
     let total_ticks = world.state().time;
     let total_actions = world.journal().len() as u64;
     let action_rejected = world

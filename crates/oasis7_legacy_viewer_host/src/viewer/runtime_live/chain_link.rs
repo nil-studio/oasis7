@@ -127,6 +127,7 @@ pub(super) struct PublishedRecoveryProjection {
     version: ProjectionVersion,
     continuation: EventCursor,
     logical_tick: u64,
+    agent_count: usize,
     // Local equality check only. Never substitute this for a signed service root.
     installed_snapshot_hash: String,
     working_is_batch_view: bool,
@@ -188,12 +189,34 @@ impl ViewerRuntimeLiveServer {
             version: view.version().clone(),
             continuation: view.continuation().clone(),
             logical_tick: view.logical_tick(),
+            agent_count: view.projection().state.agents.len(),
             displaced: None,
             installed_snapshot_hash: state_root.clone(),
             working_is_batch_view: false,
         });
         self.verified_world_view = Some(view);
         Ok(state_root)
+    }
+
+    /// Metrics are shared across sessions. Publish only aggregate counts
+    /// from the exact authenticated service cut, never its scoped events.
+    pub(super) fn published_metric_counts(&self) -> Option<(u64, usize)> {
+        let published = self.published_recovery_projection.as_ref()?;
+        let view = self.published_verified_service_view()?;
+        let state = &view.projection().state;
+        if published.displaced.is_some()
+            || state.time != view.logical_tick()
+            || state.agents.len() != published.agent_count
+        {
+            return None;
+        }
+        // The disposable installation can veto drift but cannot supply data.
+        let installed = self.world.state();
+        if installed.time != view.logical_tick() || installed.agents.len() != published.agent_count
+        {
+            return None;
+        }
+        Some((view.logical_tick(), published.agent_count))
     }
 
     /// Put a Provider observation in the working cache. Move the previously
@@ -522,12 +545,8 @@ impl ViewerRuntimeLiveServer {
             responses.push(ViewerResponse::Snapshot { snapshot });
         }
 
-        session.metrics = runtime_metrics(&self.world);
-        if session.explicitly_subscribed_to(ViewerStream::Metrics) {
-            responses.push(ViewerResponse::Metrics {
-                time: Some(self.world.state().time),
-                metrics: session.metrics.clone(),
-            });
+        if let Some(response) = runtime_metrics(self, session) {
+            responses.push(response);
         }
 
         Ok(ChainLinkedRuntimeDispatch {

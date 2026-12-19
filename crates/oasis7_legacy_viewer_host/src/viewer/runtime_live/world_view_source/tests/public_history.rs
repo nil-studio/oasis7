@@ -19,7 +19,7 @@ fn missing_public_history_with_verified_nonzero_cursor_is_unavailable() {
     );
 }
 
-fn install_fixture_history(
+pub(super) fn install_fixture_history(
     server: &mut ViewerRuntimeLiveServer,
     ids: &[u64],
     revision: &str,
@@ -112,7 +112,7 @@ fn public_history_requires_publication_even_at_the_same_tick() {
     require_unavailable(&server);
 }
 
-fn edited_view(
+pub(super) fn edited_view(
     server: &ViewerRuntimeLiveServer,
     edit: impl FnOnce(&mut ReadWorldViewResponse<WorldServiceProjection>),
 ) -> VerifiedWorldView {
