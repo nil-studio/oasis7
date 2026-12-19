@@ -951,26 +951,39 @@ fn apply_captured_context_and_publish_replacement(
         },
     )
     .unwrap();
-    let submit = request(
-        world,
-        WorldServicePayloadV1::Cognition(sign_read_request("cognition", action, delegate).unwrap()),
-    );
-    // Fork the same legitimate captured and signed original before the real
-    // driver commit. These execution-seam checks do not simulate HTTP queues.
-    let original_bytes = serde_json::to_vec(&submit).unwrap();
-    let base_tick = match &submit.signed_payload {
-        WorldServicePayloadV1::Cognition(signed) => {
-            signed.request.request.captured_base_binding.base_tick
-        }
-        _ => unreachable!(),
+    let sign = |intent| {
+        request(
+            world,
+            WorldServicePayloadV1::Cognition(
+                sign_read_request("cognition", intent, delegate).unwrap(),
+            ),
+        )
     };
-    for advance_tick in [false, true] {
+    let base_tick = action.request.captured_base_binding.base_tick;
+    let until = prepared.valid_until_tick.0;
+    assert!(base_tick < until);
+    let stale = sign(with_other_finality_epoch(action.clone()));
+    let submit = sign(action);
+    // Run the same signed request at capture, after a tick, at the inclusive
+    // lease boundary and after expiry. Isolate authority drift on a live lease.
+    for (original, tick, rejection) in [
+        (&submit, base_tick, None),
+        (&submit, base_tick + 1, None),
+        (&submit, until, None),
+        (
+            &submit,
+            until + 1,
+            Some("task context expired or exceeds canonical grant expiry"),
+        ),
+        (&stale, base_tick + 1, Some("stale_base")),
+    ] {
+        let original_bytes = serde_json::to_vec(original).unwrap();
         let mut fork = driver.execution_world.clone();
         assert_eq!(fork.state().time, base_tick);
-        if advance_tick {
+        for _ in base_tick..tick {
             fork.step().unwrap();
-            assert!(fork.state().time > base_tick);
         }
+        assert_eq!(fork.state().time, tick);
         let before_state = serde_json::to_value(fork.state()).unwrap();
         let before_pending = serde_json::to_value(fork.snapshot().pending_actions).unwrap();
         let context = NodeExecutionCommitContext {
@@ -989,12 +1002,12 @@ fn apply_captured_context_and_publish_replacement(
             &mut fork,
             &context,
             Some(world),
-            vec![(9, submit.clone())],
+            vec![(9, original.clone())],
         )
         .unwrap();
         super::super::super::super::world_service_execution::finalize_intents(&mut fork, staged)
             .unwrap();
-        let key = correlation::key_digest(&submit.correlation.key).unwrap();
+        let key = correlation::key_digest(&original.correlation.key).unwrap();
         let canonical: CanonicalIntentResultV1 = serde_json::from_value(
             fork.capability_revocation_state().world_service_results[&key].clone(),
         )
@@ -1003,12 +1016,14 @@ fn apply_captured_context_and_publish_replacement(
             serde_json::to_vec(&canonical.request).unwrap(),
             original_bytes
         );
-        if advance_tick {
+        if let Some(expected) = rejection {
             assert!(
                 canonical
                     .rejected
                     .as_deref()
-                    .is_some_and(|reason| reason.contains("stale_base"))
+                    .is_some_and(|reason| reason.contains(expected)),
+                "expected {expected} at tick {tick}, got {:?}",
+                canonical.rejected
             );
             assert!(canonical.receipt.is_null());
             assert_eq!(serde_json::to_value(fork.state()).unwrap(), before_state);
@@ -1029,7 +1044,7 @@ fn apply_captured_context_and_publish_replacement(
             );
         }
     }
-    super::queue::assert_queued_original_across_tick(dir, world, &submit);
+    super::queue::assert_queued_original_across_tick(dir, world, &submit, &stale);
     commit(driver, age + 9, submit.clone());
     assert!(
         game_task_tests::recorded(driver, &submit)

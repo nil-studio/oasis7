@@ -93,14 +93,28 @@ fn copy_fixture(source: &Path, target: &Path) {
 pub(super) fn assert_queued_original_across_tick(
     source: &Path,
     world: &WorldIdentity,
-    original: &SubmitIntentRequest<WorldServicePayloadV1>,
+    live: &SubmitIntentRequest<WorldServicePayloadV1>,
+    stale: &SubmitIntentRequest<WorldServicePayloadV1>,
 ) {
-    let bytes = oasis7_world_service::correlation::encode_consensus_intent(original).unwrap();
-    let original_json = serde_json::to_vec(original).unwrap();
-    let key = correlation::key_digest(&original.correlation.key).unwrap();
-    for mode in 0..3 {
-        let delayed = mode == 1;
-        let inflight = mode == 2;
+    // Exercise both outcomes under each real delay. Track the submitted
+    // original across consensus and restart, including the rejected cases.
+    enum Delivery {
+        Immediate,
+        Delayed,
+        Inflight,
+    }
+    for (original, delivery, reject) in [
+        (live, Delivery::Immediate, false),
+        (live, Delivery::Delayed, false),
+        (live, Delivery::Inflight, false),
+        (stale, Delivery::Delayed, true),
+        (stale, Delivery::Inflight, true),
+    ] {
+        let delayed = matches!(delivery, Delivery::Delayed);
+        let inflight = matches!(delivery, Delivery::Inflight);
+        let bytes = oasis7_world_service::correlation::encode_consensus_intent(original).unwrap();
+        let original_json = serde_json::to_vec(original).unwrap();
+        let key = correlation::key_digest(&original.correlation.key).unwrap();
         let dir = temp_dir(if delayed {
             "native-queue-delayed"
         } else {
@@ -258,7 +272,7 @@ pub(super) fn assert_queued_original_across_tick(
             serde_json::to_vec(&canonical.request).unwrap(),
             original_json
         );
-        if delayed || inflight {
+        if reject {
             assert!(
                 canonical
                     .rejected
