@@ -460,7 +460,7 @@ fn custom_signature_limit_and_canonical_only_defaults_match_the_original_contrac
     let old: oasis7_wasm_abi::GameplayContract = serde_cbor::from_slice(&bytes).unwrap();
     assert_eq!(old.min_players, 1);
     assert_ne!(original(&old), bytes);
-    assert_eq!(
+    assert!(matches!(
         decode_budgeted_cbor_root(
             &bytes,
             &memory,
@@ -468,11 +468,9 @@ fn custom_signature_limit_and_canonical_only_defaults_match_the_original_contrac
             &mut || false,
             usize::MAX,
             |frame, span| oasis7_wasm_abi::GameplayContract::read_in_frame(frame, span, 0),
-        )
-        .err()
-        .expect("expected invalid gameplay contract"),
-        DecodeError::Invalid,
-    );
+        ),
+        Err(DecodeError::Invalid)
+    ));
     assert_eq!(memory.used(), 0);
 }
 
@@ -548,7 +546,7 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
             assert_panic_contains(result, "after paid move");
         } else {
             assert_eq!(
-                result.unwrap().err().expect("expected invalid"),
+                result.unwrap().expect_err("expected invalid"),
                 DecodeError::Invalid
             );
         }
