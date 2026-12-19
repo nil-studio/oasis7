@@ -3,6 +3,7 @@ use std::process;
 use std::thread;
 
 use crate::{MajorWorldEventVisibilityPermission, resolve_trace_session_id};
+use oasis7_chain_runtime::LocalServerError;
 use oasis7_game_client::remote_world_service::{
     WorldServiceAgentSignerConfig, WorldServiceClientConfig,
 };
@@ -106,17 +107,11 @@ pub(crate) fn run_cli(raw_args: &[String], launcher_bridge: bool, command: &str)
 
     if let Err(err) = run_viewer(options) {
         error!(error = %err, "local server Viewer failed");
-        process::exit(
-            if err.starts_with("legacy world writer lock unavailable:") {
-                75
-            } else {
-                1
-            },
-        );
+        process::exit(err.exit_code());
     }
 }
 
-fn run_viewer(options: CliOptions) -> Result<(), String> {
+fn run_viewer(options: CliOptions) -> Result<(), LocalServerError> {
     let trace_session_id = resolve_trace_session_id("oasis7_local_server");
     info!(
         trace_session_id = %trace_session_id,
@@ -177,11 +172,21 @@ fn run_viewer(options: CliOptions) -> Result<(), String> {
         }
         run()
     }
+    .map_err(Into::into)
+}
+
+fn viewer_start_error(error: ViewerRuntimeLiveServerError) -> LocalServerError {
+    match error {
+        ViewerRuntimeLiveServerError::WorldWriterLock(reason) => {
+            LocalServerError::WorldWriterLock(reason)
+        }
+        other => format!("failed to create runtime viewer server: {other:?}").into(),
+    }
 }
 
 fn initialize_viewer_server(
     options: &CliOptions,
-) -> Result<(ViewerRuntimeLiveServer, Option<GameReader>), String> {
+) -> Result<(ViewerRuntimeLiveServer, Option<GameReader>), LocalServerError> {
     let base_config = match options.debug_scenario {
         Some(DebugScenario::SmelterAffordability) => {
             ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
@@ -236,14 +241,7 @@ fn initialize_viewer_server(
         config,
         &options.provider_backed_bootstrap_authority_paths,
     )?;
-    let mut server = ViewerRuntimeLiveServer::new(config).map_err(|err| match err {
-        ViewerRuntimeLiveServerError::Init(message)
-            if message.starts_with("legacy world writer lock unavailable:") =>
-        {
-            message
-        }
-        other => format!("failed to create runtime viewer server: {other:?}"),
-    })?;
+    let mut server = ViewerRuntimeLiveServer::new(config).map_err(viewer_start_error)?;
     // A service connection already excluded seeded scenarios above.
     if ViewerRuntimeLiveServerConfig::HOSTED_ONLY {
         return Ok((server, game_read_client));
@@ -560,6 +558,21 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn writer_exit_code_depends_on_error_kind_only() {
+        let lock = viewer_start_error(ViewerRuntimeLiveServerError::WorldWriterLock("busy".into()));
+        assert_eq!(lock.exit_code(), 75);
+        assert!(lock.to_string().contains("busy"));
+        for message in [
+            "legacy world writer lock unavailable: busy",
+            "local world writer lock unavailable: busy",
+        ] {
+            let init = viewer_start_error(ViewerRuntimeLiveServerError::Init(message.into()));
+            assert_eq!(init.exit_code(), 1);
+            assert_eq!(LocalServerError::from(message.to_owned()).exit_code(), 1);
+        }
     }
 
     #[test]

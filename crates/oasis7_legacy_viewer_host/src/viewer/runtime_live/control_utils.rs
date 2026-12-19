@@ -47,7 +47,8 @@ pub(super) fn runtime_control_error_details(
             format!("runtime state sync failed: {message}"),
             RUNTIME_CONTROL_REQUIRED_HINT.to_string(),
         ),
-        ViewerRuntimeLiveServerError::Init(message) => (
+        ViewerRuntimeLiveServerError::Init(message)
+        | ViewerRuntimeLiveServerError::WorldWriterLock(message) => (
             "runtime_init_failed".to_string(),
             format!("runtime initialization failed: {message}"),
             RUNTIME_CONTROL_REQUIRED_HINT.to_string(),
