@@ -21,6 +21,7 @@ pub type SiteBeaconCommandResultV1 = (SiteBeaconExecutionOutcomeV1, Vec<DomainEv
 pub type SiteBeaconPostedResultV1 = (SiteBeaconPostedReceiptV1, Vec<DomainEvent>, Vec<u8>);
 pub type SiteBeaconFulfilledResultV1 = (SiteBeaconFulfilledReceiptV1, Vec<DomainEvent>, Vec<u8>);
 pub type SiteBeaconReleasedResultV1 = (SiteBeaconReleasedReceiptV1, Vec<DomainEvent>, Vec<u8>);
+pub type ExpiredSiteBeaconStepsV1 = (Vec<SiteBeaconReleasedReceiptV1>, Vec<DomainEvent>);
 pub type ExpiredSiteBeaconsBatchV1 = (Vec<SiteBeaconReleasedReceiptV1>, Vec<DomainEvent>, Vec<u8>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -724,7 +725,7 @@ impl WorldState {
         base_action_id: ActionId,
         now: WorldTime,
         mut before_step: impl FnMut(&EscrowBeaconSlot, usize) -> Result<(), E>,
-    ) -> Result<Result<(Vec<SiteBeaconReleasedReceiptV1>, Vec<DomainEvent>), WorldError>, E> {
+    ) -> Result<Result<ExpiredSiteBeaconStepsV1, WorldError>, E> {
         let is_due = |s: &&EscrowBeaconSlot| s.is_active() && now >= s.expires_at_tick;
         let due_ids: Vec<String> = registry
             .beacons_by_id
