@@ -63,6 +63,8 @@
 | [REQ-WR-GCB-005](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-005)；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5 | 条件目标读面：外部 OC 转让事实, 事项范围内 lock / snapshot, 退出或解除绑定的当前结果, 有效窗口内原计票历史。 | [GCB-005](#t-gov-08-gcb-005) |
 | [REQ-WR-GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 条件目标读面：链上转让规则与链上成本, 世界内资源 / 信用 / 库存 / 合同, 地方 charter 的适用双资格, 工业准入 / 市场 / 紧急保供各自门禁。 | [GR-011](#t-gov-08-gr-011) |
 
+> 卡片默认缩写：`A-CT` = `complete_target`；`A-RO` = `read_boundary_only`；`A-PS` = `partial_subscope`；`D✓/I✗` = 源设计 `已覆盖` / 源实现 `未实现`；`D?/I✗` = 源设计 `未核实` / 源实现 `未实现`；`D?/I?` = 源设计 `未核实` / 源实现 `未核实`；`D~/I~` = 源设计 `部分覆盖` / 源实现 `部分实现`。
+
 ## 3. 当前状态、目标状态与差距
 
 `implemented_in_frozen_source` 只表示固定源码有实际消费者；条件显示不是未实现。`target_only` 只表示已有产品义务的设计目标；未确认专用Viewer入口不证明全仓后端不存在。QA与禁用占位不进入普通玩家当前功能分母。图中的示例数值不是真实世界结果。
@@ -92,10 +94,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-01 / GCB-001
 
 - 唯一上游：[REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b。
-- 状态：源设计 `已覆盖`；源实现 `未实现`。
+- 状态：`D✓/I✗`。
 - 角色/条件：玩家或受权 Agent 声明 intent；分类器确认规范化效果、保护索引和 authority 来源。
 - 字段：类别 policy / treasury / charter；目标对象与规范化效果集合；事项身份 / 修订 / payload digest；授权者、grant 与来源 receipt；目标范围 / 能力范围 / 有效区间；route、保护条款、缺项
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B01-GCB-001.svg)。
 - 动作「记录事项声明」：`target_conditionally_available`；无完整效果声明或来源不得进入普通流程。
 - 状态规范：needs_evidence / rejected_protected / unsupported_route；恢复：查看原分类；补齐原事项证据；不自动拆分复合效果。
@@ -107,10 +109,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-01 / GCB-002
 
 - 唯一上游：[REQ-WR-GCB-002](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002)；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06。
-- 状态：源设计 `已覆盖`；源实现 `未实现`。
+- 状态：`D✓/I✗`。
 - 角色/条件：各独立 producer 分别供审议、延迟、超多数、独立确认、审计、申诉和当前授权；执行者须具本案当前执行权限。
 - 字段：审议与影响说明；延迟 / 复核的权威时间；超多数与独立资格快照；受影响主体独立确认；审计主体与结论；申诉处理 / 当前授权 / 连续记录
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B02-GCB-002.svg)。
 - 动作「执行宪制事项」：`target_conditionally_available`；任一条件缺失均不可执行；ready 也不是生效。
 - 状态规范：confirmation_pending / appeal_hold / needs_policy；恢复：保持原案例和修订；查询各条件 producer；不可由普通票局代签。
@@ -124,7 +126,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 唯一上游：[REQ-WR-GCB-003](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003)；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595。
 - 角色/条件：当前有 ExecuteGovernedMatter 权限的主体；执行器固定 ExecutionSlot，非任意 operator 或普通投票者。
 - 字段：原 matter / approved revision；通过时目标、范围与允许效果；当前授权、保护与前置检查；唯一 ExecutionSlot / payload；已知提交点 / execution receipt；实际效果与后继申诉引用
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B03-GCB-003.svg)。
 - 动作「执行已通过事项」：`target_conditionally_available`；passed 不预留权限；当前授权或范围失效必须拒绝。
 - 状态规范：execution_eligible ≠ effective / outcome_unknown；恢复：查询原执行身份；已提交只重读 receipt；未知不换键重试。
@@ -136,7 +138,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-01 / GCB-004
 
 - 唯一上游：[REQ-WR-GCB-004](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-004)；Trace refs: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd。
-- 状态：源设计 `未核实`；源实现 `未实现`。
+- 状态：`D?/I✗`。
 - 字段：经验证游戏账户；已批准身份 / signer / wallet 绑定摘要；锁定 OC / 有界可撤销委托；控制人聚合资格结果（最小披露）；challenge / review / correction 链；原计票、最终结果与 appeal
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B04-GCB-004.svg)。
 - 动作「申请主体复核」：`contract_blocked`；完整主体聚合与纠错消费者合同未核清。
@@ -149,7 +151,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 唯一上游：[REQ-WR-GCB-005](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-005)；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5。
 - 字段：外部 OC 转让事实；事项范围内 lock / snapshot；退出或解除绑定的当前结果；有效窗口内原计票历史；独立外部模型服务状态；服务消费与历史记录（非治理）
-- 专业动作合同轴：`read_boundary_only`。
+- 轴：`A-RO`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B05-GCB-005.svg)。
 - 动作「查看来源记录」：`target_conditionally_available`；Viewer 不提供链上转账或世界资格兑换。
 - 状态规范：链上 confirmed ≠ 世界 eligible；恢复：分别核对两侧原结果；一侧失败不覆盖另一侧历史。
@@ -171,10 +173,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-02 / GR-001
 
 - 唯一上游：[REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001)；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8。
-- 状态：源设计 `部分覆盖`；源实现 `部分实现`。
+- 状态：`D~/I~`。
 - 角色/条件：设施动作的当前 capability actor；限 micro_depot 合同，不推广全部区域设施。
 - 字段：区域压力与设施对象；报价成本 / 取舍 / 快照；提交与权威设施结果；有限库存 / 服务消耗；维护、耗尽与回收状态；下一次可用恢复或退役选择
-- 专业动作合同轴：`partial_subscope`。
+- 轴：`A-PS`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B07-GR-001.svg)。
 - 动作「查看设施生命周期」：`target_conditionally_available`；micro_depot 仅局部合同；不将报价当预留或顺位。
 - 状态规范：quoted ≠ committed / exhausted；恢复：读取原设施结果；耗尽后按实际支持回收，不泛造区域 CRUD。
@@ -185,10 +187,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-02 / GR-004
 
 - 唯一上游：[REQ-WR-GR-004](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004)；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e。
-- 状态：源设计 `已覆盖`；源实现 `未实现`。
+- 状态：`D✓/I✗`。
 - 角色/条件：提案者提交证据；local/neighbor/global 各自当前 reviewer；激活器重验 required_review_set。
 - 字段：proposal / revision / operation；空间锚定 scope 与前身 charter；设施 / 物流 / 服务能力证据；需求交付 / Agent / 资源 / bond；本地 / 邻区 / 全局 review set；payload 与唯一创建 receipt
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B08-GR-004.svg)。
 - 动作「提交成立或调整」：`target_conditionally_available`；缺证据、异议或 bond 不足时不部分成立。
 - 状态规范：needs_evidence / scope_objection / review_pending；恢复：保留原修订，重新取得相关审查；unknown 先查原操作。
@@ -200,10 +202,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-02 / GR-005
 
 - 唯一上游：[REQ-WR-GR-005](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005)；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb。
-- 状态：源设计 `已覆盖`；源实现 `未实现`。
+- 状态：`D✓/I✗`。
 - 角色/条件：LocalEligibility producer 供双来源结果；本地决策主体必须满足该 matter/scope 的现行政策。
 - 字段：charter / authority revision；事项与地方规则适用 scope；OC / 委托 / 控制人资格来源；持续本地贡献来源与窗口；eligible / ineligible / unknown 原因；基本通行与独立恢复保护
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B09-GR-005.svg)。
 - 动作「查看资格来源」：`target_conditionally_available`；仅声明要求双资格的地方事项适用；不可外推到市场或工业。
 - 状态规范：qualification_incomplete / unknown；恢复：分别补核两侧来源；不把余额、到访或头衔当贡献。
@@ -215,10 +217,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-02 / GR-006
 
 - 唯一上游：[REQ-WR-GR-006](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006)；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c。
-- 状态：源设计 `已覆盖`；源实现 `未实现`。
+- 状态：`D✓/I✗`。
 - 角色/条件：授权阶段裁决者；各资产 owner 执行独立子处置，不由汇总页面代签。
 - 字段：active / observing / suspended / dissolved；触发证据与权威观察窗口；能力收缩、恢复条件与异议；bond 与设施、Agent 处置；tenure / 合同 / 身份保留；每对象 pending / applied / child receipt
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B10-GR-006.svg)。
 - 动作「查看逐项处置」：`target_conditionally_available`；parent 状态不能替代资产子结果；不按短时停机清除。
 - 状态规范：observing / high_impact_suspended；恢复：恢复原 charter 和各子处置；未确认前不再锁 bond。
@@ -230,7 +232,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-02 / GR-007
 
 - 唯一上游：[REQ-WR-GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186。
-- 状态：源设计 `未核实`；源实现 `未实现`。
+- 状态：`D?/I✗`。
 - 字段：地点 / 用途 / 建设权范围；原取得依据与维护续期；到期、闲置、违约或公共必要性；通知、理由、申诉状态；迁移 / 回收 / 补偿适用结果；原资产、身份、合同与通行
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B11-GR-007.svg)。
 - 动作「申请续期或规则化转让」：`contract_blocked`；tenure 专业完整写合同未核清；建设权不是主权。
@@ -246,7 +248,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `部分实现`。
 - 角色/条件：合法治理/筹资 authority 提供 LevyAuthority；结算主体在当前专项范围内执行，付款方不能自发升级服务合同。
 - 字段：service_fee / public_levy 类型；charter 预授权与专项目的；受益范围、征收依据与主体；金额 / 资源 / 上限 / 有效期；专项账目、复核与关闭处置；原 assessment / settlement receipt
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B12-GR-008.svg)。
 - 动作「提交征收结算」：`target_conditionally_available`；缺授权、账目不可核验或评估过期不扣减、不记欠费。
 - 状态规范：authorized 未结算 / settled / outcome_unknown；恢复：按原义务键查结算；正常服务和基本通行不受无效 levy 影响。
@@ -258,10 +260,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-03 / GR-002
 
 - 唯一上游：[REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911。
-- 状态：源设计 `部分覆盖`；源实现 `部分实现`。
+- 状态：`D~/I~`。
 - 角色/条件：当前 owner 与审批角色分别复核完整 payload；只承接已读 player publication 子范围。
 - 字段：release / artifact 精确身份；完整 profile payload 承诺；当前 owner 与审批角色；能力范围与世界前置；发布 / 激活各自结果；权威 publication receipt
-- 专业动作合同轴：`partial_subscope`。
+- 轴：`A-PS`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B13-GR-002.svg)。
 - 动作「发布或激活扩展」：`target_conditionally_available`；构建成功和旧批准不替代当前角色、payload 重验。
 - 状态规范：stale payload / stale authority / committed；恢复：查原 release receipt；不把本地构建状态改为世界生效。
@@ -273,10 +275,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-03 / GR-003
 
 - 唯一上游：[REQ-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965。
-- 状态：源设计 `部分覆盖`；源实现 `部分实现`。
+- 状态：`D~/I~`。
 - 角色/条件：合法 rollback authority；仅停止 exact FROM artifact 新准入，不推导一般撤销/替代。
 - 字段：被移除 FROM artifact tuple；恢复 TO artifact / rollback 来源；新准入冻结 marker 与理由；既有 profile / instance 保留；重叠能力与现行授权；历史 receipt / 失败原状态
-- 专业动作合同轴：`partial_subscope`。
+- 轴：`A-PS`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B14-GR-003.svg)。
 - 动作「查看限制处置」：`target_conditionally_available`；仅精确回滚冻结子范围有合同；一般退出与替代仍未核全。
 - 状态规范：new admission frozen / history retained；恢复：失败保留回滚前事实；旧 receipt 不解冻，不删除既有资产。
@@ -299,7 +301,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-03 / GR-010
 
 - 唯一上游：[REQ-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47。
-- 状态：源设计 `未核实`；源实现 `未实现`。
+- 状态：`D?/I✗`。
 - 字段：能力 / 用途 / 区域；期限与到期开放条件；许可 / 版税 / 收益权依据；维护责任与审计；争议和公共保护边界；范围变更及重新准入
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B16-GR-010.svg)。
 - 动作「申请范围变更」：`contract_blocked`；无精确许可写合同；不得永久封锁公共安全或独立资产。
@@ -311,7 +313,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-03 / SC32-institution
 
 - 唯一上游：[SC32-institution](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-institution)；Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3。
-- 状态：源设计 `未核实`；源实现 `未核实`。
+- 状态：`D?/I?`。
 - 字段：Alliance — Compatibility keep；War — Defer；Governance — Kernel keep；EconomicContract — Compatibility keep；未互斥分类不得新增 native action/state；分类为工程约束，不是玩家管理权限
 - 专业动作合同轴：`non_ui`。
 - 具体表示：无独立frame；`text_spec_only`；字段区域按 `field-1…field-6`，当前未运行。
@@ -324,9 +326,9 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-03 / SC32-pilot
 
 - 唯一上游：[SC32-pilot](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-pilot)；Trace refs: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a。
-- 状态：源设计 `未核实`；源实现 `未核实`。
+- 状态：`D?/I?`。
 - 字段：Alliance 或 EconomicContract 唯一候选；另一制度保持兼容；治理批准 manifest / activation；L0 / L1 不可绕过；旧 snapshot / replay / ABI 连续性；同世界玩家结果与失败恢复
-- 专业动作合同轴：`read_boundary_only`。
+- 轴：`A-RO`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B18-SC32-pilot.svg)。
 - 动作「查看已选试点」：`target_conditionally_available`；选择尚未核定时不显示默认候选；无玩家任意切换。
 - 状态规范：not selected / activation unverified；恢复：保留兼容状态；未知不推断已迁移。
@@ -338,7 +340,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 唯一上游：[SC32-budgetread](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-budgetread)；Trace refs: O7-REQ-96cb1655-2ca3-445f-af2e-9f113e6f3e8e。
 - 字段：Agent / Module / System owner；payer 与绑定来源；能力 scope / 是否计费；quote units 与预算影响；affordable / insufficient / unknown / degraded；Data / Electricity 资源费单列
-- 专业动作合同轴：`read_boundary_only`。
+- 轴：`A-RO`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B19-SC32-budgetread.svg)。
 - 动作「重新读取预算依据」：`target_conditionally_available`；owner / payer 不可推定；unknown 不可按零费用处理。
 - 状态规范：unknown / degraded；恢复：核对原绑定与 grant，不自动转移 payer 或预算。
@@ -351,7 +353,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 唯一上游：[SC32-budgetcommit](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-budgetcommit)；Trace refs: O7-REQ-70e55a1f-7087-41e8-918d-7d1989c0155a。
 - 字段：原操作身份与 grant；执行前预算 / 当前 owner；actual effect 与 debit 关联；authorization receipt / effect completion；preview / stale / deny 无效果分支；已提交 / 未提交 / unknown
-- 专业动作合同轴：`read_boundary_only`。
+- 轴：`A-RO`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B20-SC32-budgetcommit.svg)。
 - 动作「核对原操作结果」：`target_conditionally_available`；unknown 不透支、不发第二次动作；执行队列不等于外部完成。
 - 状态规范：outcome_unknown / effect completion pending；恢复：查询原 receipt 和实际效果；不更换 nonce 制造再扣费。
@@ -363,10 +365,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-03 / SC33-extscope
 
 - 唯一上游：[SC33-extscope](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extscope)；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244。
-- 状态：源设计 `已覆盖`；源实现 `未实现`。
+- 状态：`D✓/I✗`。
 - 角色/条件：profile 声明动作与当前 mitigation authority 同时适用的 owner/scope 主体；不授地方治理权。
 - 字段：industrial_externality / operational_mitigation；recipe / factory profile 与版本；scope、authority 与有效期；容量与已有 obligation；支持的 run / reduce / defer 选择；legacy 未声明分支
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B21-SC33-extscope.svg)。
 - 动作「选择受支持方案」：`target_conditionally_available`；缺 authority / scope 时禁止不可逆动作；legacy 不被强行改造。
 - 状态规范：legacy unchanged / unknown / blocked；恢复：查看当前 profile 和复查点；不把 profile 当区域治理权。
@@ -378,10 +380,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-03 / SC33-extdispose
 
 - 唯一上游：[SC33-extdispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extdispose)；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3。
-- 状态：源设计 `已覆盖`；源实现 `未实现`。
+- 状态：`D✓/I✗`。
 - 角色/条件：原工业/外部性义务的当前合法处置主体；依 profile 支持动作和阶段 sink 边界逐次校验。
 - 字段：原 root / revision / child；WIP / transit / buffer / terminal；production result 与 disposition refs；contained / held_pending_disposition；保留容量、成本与后继义务；quality / custody / W 各自历史
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B22-SC33-extdispose.svg)。
 - 动作「核对联合结果」：`target_conditionally_available`；held 不代表 treatment 完成；无安全路径不伪造产出。
 - 状态规范：held_pending_disposition / blocked；恢复：按原义务继续合法处置；不重置 lineage 或重复释放。
@@ -405,7 +407,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-04 / CR-002
 
 - 唯一上游：[REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
-- 状态：源设计 `未核实`；源实现 `未实现`。
+- 状态：`D?/I✗`。
 - 字段：服务身份 / 原合同；已完成 checkpoint 与结果；未履行范围与责任方；修复或重新履行；终止结清 / 最小争议保全；显式继受与关联 receipt
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B24-CR-002.svg)。
 - 动作「选择受支持恢复」：`contract_blocked`；各选项必须有服务合同支撑；不把续期当重复交付许可。
@@ -420,7 +422,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 唯一上游：[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
 - 角色/条件：受当前事实 scope 与共享资格校验的 actor；这里只设计已有 Simulator 只读预览子范围，不启用完整发布/R&D。
 - 字段：actor / subject / object / action kind；claim summary / confidence / stake risk；受影响关系与 social surfaces；cooperation / dispute / governance relevance；声誉主体、情境与到期 / 申诉；R&D charter 贡献份额 / Agent provenance
-- 专业动作合同轴：`partial_subscope`。
+- 轴：`A-PS`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B25-CR-003.svg)。
 - 动作「查看影响；暂缓发布」：`target_conditionally_available`；Simulator 预览仅局部；完整 R&D 消费及正式写入口未核清。
 - 状态规范：read-only preview / expired / challenged；恢复：预览不裁决、不扣质押；份额转移不转 credential 或一般声誉。
@@ -435,7 +437,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 状态：源设计 `已覆盖`；源实现 `部分实现`。
 - 角色/条件：原 appointment authority 且当前治理通过；首版仅 Disposition/CustodyReturn 或明确合格 successor scope 的完整 held-in-trust 返还。
 - 字段：organization / case / policy / manifest；Inventory → Obligations → CustodyReturn；Claims → BusinessDisposition → Residual；每项 owner / held-in-trust contributor；原义务、占用、已返还与剩余；effect key 与子 receipt
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B26-OC-001.svg)。
 - 动作「处置受支持托管返还」：`target_conditionally_available`；首版仅 canonical estate receipt 的有限返还；未知对象拒绝。
 - 状态规范：AwaitingEvidence / PartiallyApplied；恢复：不把未知 estate 当空；按原 asset lineage 查结果，不重复处分。
@@ -447,10 +449,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-05 / OC-002
 
 - 唯一上游：[REQ-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002)；Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3。
-- 状态：源设计 `已覆盖`；源实现 `未实现`。
+- 状态：`D✓/I✗`。
 - 角色/条件：具权利来源的 reclaim/appeal 申请人；独立救济裁决者判定支持范围，不由申请人自行复权。
 - 字段：Operating / Notified / Protected / Restricted；availability / activity coverage 分列；权威 C 窗口与暂停原因；通知记录与保护期；reclaim / appeal / 独立 stay；裁决支持范围与剩余义务
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B27-OC-002.svg)。
 - 动作「申请 reclaim 或申诉」：`target_conditionally_available`；须有效 typed charter / activation；申诉待决不自动复权。
 - 状态规范：coverage unknown / UnderReview；恢复：查询原 case 与救济；未知时段不补算期限，维护权不升级为处分权。
@@ -462,10 +464,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-05 / OC-003
 
 - 唯一上游：[REQ-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003)；Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268。
-- 状态：源设计 `已覆盖`；源实现 `未实现`。
+- 状态：`D✓/I✗`。
 - 角色/条件：当前任命 authority 与通过当前控制绑定/顺位核验并接受的 successor；重叠旧授权原子终止。
 - 字段：旧 grant / 新候选资格绑定；object / right / action / quantity scope；重叠范围与 stay / quarantine；原请求绑定 grant / scope version；新授权 receipt 与旧授权终止；未确认请求与剩余义务
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B28-OC-003.svg)。
 - 动作「确认有界交接」：`target_conditionally_available`；重叠范围只一个可执行授权；旧 pending 不迁移。
 - 状态规范：proposed ≠ active / expired / result_unknown；恢复：原 case + request 核对；不换 case 或 action 名重复处分。
@@ -477,7 +479,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-06 / CC-001
 
 - 唯一上游：[REQ-WR-CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3。
-- 状态：源设计 `部分覆盖`；源实现 `部分实现`。
+- 状态：`D~/I~`。
 - 字段：charter 与冲突授权；参战主体 / 区域范围；暴露资产与时间窗口；非参与者保护；成本与结果预览来源；当前可用谈判 / 暂缓路径
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B29-CC-001.svg)。
 - 动作「宣战（不可用）」：`contract_blocked`；当前 war quote 不提交宣战；完整授权管理未核清。
@@ -492,7 +494,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 唯一上游：[REQ-WR-CC-002](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002)；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c。
 - 字段：受损对象与损失范围；保留的玩家 / Agent 身份；历史 receipt 与原能力；repair / rebuild / pivot / 撤离；每路径投入、代价与限制；当前可用路径及结果
-- 专业动作合同轴：`read_boundary_only`。
+- 轴：`A-RO`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B30-CC-002.svg)。
 - 动作「比较恢复路径」：`target_conditionally_available`；专用完整恢复写合同未核清；当前 R-GAME-24 仅窄比较。
 - 状态规范：damaged / unavailable / recovery pending；恢复：保留原身份；不免费瞬间复原，不将损失写成账号删除。
@@ -503,10 +505,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-06 / CC-003
 
 - 唯一上游：[REQ-WR-CC-003](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168。
-- 状态：源设计 `已覆盖`；源实现 `未实现`。
+- 状态：`D✓/I✗`。
 - 角色/条件：有权 owner 开项目；contributor 提供 source claim；受权 evaluator 判证据；项目 authority 应用 milestone；独立复核处理申诉。
 - 字段：project / containment / policy / revision；参与资格与 source claim；contribution accepted / waiting_evidence；milestone 决定与 target revision；applied receipt 与实际资源义务；退出 / 到期 / 申诉剩余
-- 专业动作合同轴：`complete_target`。
+- 轴：`A-CT`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B31-CC-003.svg)。
 - 动作「提交受支持贡献」：`target_conditionally_available`；资格、source、授权与 deadline 当前有效；accepted 不等于修复。
 - 状态规范：recovery_blocked / settlement_pending；恢复：按原 intent 查询；已终止项目不隐式复活，不重复认领 source。
@@ -518,7 +520,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-06 / CC-004
 
 - 唯一上游：[REQ-WR-CC-004](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004)；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d。
-- 状态：源设计 `未核实`；源实现 `未实现`。
+- 状态：`D?/I✗`。
 - 字段：contested occupation 的授权范围；持续占有与到期冻结；已成立权利及其 receipt；物理提取与在途物品；受保护目的地入库与安全交割；仍在风险中的权利 / 物品
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B32-CC-004.svg)。
 - 动作「查看分别结算结果」：`contract_blocked`；完整占领及提取写合同未核清；进入或触碰不等于成立。
@@ -531,7 +533,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-06 / CC-005
 
 - 唯一上游：[REQ-WR-CC-005](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-005)；Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339。
-- 状态：源设计 `未核实`；源实现 `未实现`。
+- 状态：`D?/I✗`。
 - 字段：刷新竞争机会与区域资格；生效条件、对象及边界；同一世界时间线；玩家 / Agent 身份与核心能力；可迁移价值 / 历史 receipt / 因果；恢复与申诉路径
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B33-CC-005.svg)。
 - 动作「查看赛季转换」：`contract_blocked`；无完整刷新合同，不提供重置世界按钮。
@@ -544,7 +546,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-07 / FI-001
 
 - 唯一上游：[REQ-WR-FI-001](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-001)；Trace refs: O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636。
-- 状态：源设计 `未核实`；源实现 `未核实`。
+- 状态：`D?/I?`。
 - 字段：相邻区域身份与空间来源；探索前置；物流连通前置；charter 组合准入；同世界时间线 / 经济 / 历史；拒绝原因与可用恢复
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B34-FI-001.svg)。
 - 动作「进入 frontier（不可用）」：`contract_blocked`；当前地图/邻接/侦察实现时点未定；不捏造可进入区域。
@@ -557,7 +559,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-07 / FI-002
 
 - 唯一上游：[REQ-WR-FI-002](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-002)；Trace refs: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2。
-- 状态：源设计 `未核实`；源实现 `未核实`。
+- 状态：`D?/I?`。
 - 字段：地点 / 用途 / 当前持有人；未完成开发里程碑；原期限与剩余范围；受让人当前资格；priority 与独立 tenure 状态；到期 / 撤销 / 争议与 receipt
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B35-FI-002.svg)。
 - 动作「申请机会转让」：`contract_blocked`；完整转让合同未核清；不延长原期限或转移身份声誉。
@@ -570,7 +572,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 条款 T-GOV-07 / FI-003
 
 - 唯一上游：[REQ-WR-FI-003](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-003)；Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e。
-- 状态：源设计 `未核实`；源实现 `未核实`。
+- 状态：`D?/I?`。
 - 字段：公共规则 / 已结算事实；最低安全与通行披露；有界私用 → 公共 baseline；live inventory / routes 的取得依据；每项来源 / 范围 / freshness；不确定性与授权当前状态
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B36-FI-003.svg)。
 - 动作「刷新或选择替代信息」：`contract_blocked`；无授权不展示实时私有值；信息不足不假装完整真值。
@@ -626,7 +628,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 唯一上游：[REQ-WR-GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2。
 - 字段：链上转让规则与链上成本；世界内资源 / 信用 / 库存 / 合同；地方 charter 的适用双资格；工业准入 / 市场 / 紧急保供各自门禁；治理 / tenure / levy 的独立授权；两侧独立 receipt 与失败状态
-- 专业动作合同轴：`read_boundary_only`。
+- 轴：`A-RO`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B40-GR-011.svg)。
 - 动作「查看独立来源」：`target_conditionally_available`；无 Viewer 钱包或赎回表单；不把世界资格施加为链上转让限制。
 - 状态规范：chain confirmed ≠ world qualification；恢复：分别查询原结果；无隐式兑换、赎回或资格授予。

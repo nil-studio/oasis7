@@ -160,7 +160,7 @@ service 来源需单独限定：[world_service/projection.rs](../../../crates/oa
 已交付切片只修权威生产者文案与 Viewer 旧文案兼容，没有 DTO 字段存在性追踪、count/list 协调、gate 三态或资料新鲜度检测；这不是对后继协议的禁止。本地状态与当前 service 投影均保留 `agent_claims`；按当前 claimer 筛选的完整结果为空时，才支持没有 owned claim 的结论。经过默认值补齐的旧 preview DTO 不提供这种证据，Viewer 不使用它来生成“没有经济认领”的新结论。
 
 <a id="des-claim-entry-001"></a>
-### 6.1.1 同世界逐账号注册/绑定的后继目标
+#### 6.1.1 同世界逐账号注册/绑定的后继目标
 
 Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270, O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196。
 

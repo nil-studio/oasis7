@@ -9,12 +9,14 @@
 
 ### 2.1 需求承接与分配表
 
+> 表首默认（`§2.1 col[3]` 外部 owner / dependency）：同表首 `WBT-OWN` = `Viewer engineering；涉及行为时由 QA 按影响面选择验证。`。
+
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [配对 PRD](viewer-web-build-truth.prd.md#41-legacy-core-split-boundary) | 保留 legacy_core 稳定 import/export 与初始化合同，主要实现按职责下沉；AC-1 保持部分完成。 | [本地条款](viewer-web-build-truth.design.md#模块拆分) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD](viewer-web-build-truth.prd.md#42-generated-artifact-single-source-of-truth) | canonical HTML/claim fixture 生成 dist compat；构建输出 `dist/viewer.js` 为唯一 canonical bundle，源码目录不跟踪生成 `viewer.js`，finalize 单写入。 | [本地条款](viewer-web-build-truth.design.md#canonical-to-alias-generation) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | copy 使用源码 canonical HTML 与构建输出 `dist/viewer.js` 及生成的 dist aliases，不能从 compat 反写 canonical 或向源码根目录回写 bundle。 | [本地条款](viewer-web-build-truth.design.md#dist-copy-contract) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | freshness 校验手写源码输入与构建输出 `dist/viewer.js`；stale rebuild 后保留 compat 和 runtime 路径，失败显式报告。 | [本地条款](viewer-web-build-truth.design.md#browser-rebuild-fallback) | Viewer engineering；涉及行为时由 QA 按影响面选择验证。 | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
+| [配对 PRD](viewer-web-build-truth.prd.md#41-legacy-core-split-boundary) | 保留 legacy_core 稳定 import/export 与初始化合同，主要实现按职责下沉；AC-1 保持部分完成。 | [本地条款](viewer-web-build-truth.design.md#模块拆分) | 同表首 `WBT-OWN` | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
+| [配对 PRD](viewer-web-build-truth.prd.md#42-generated-artifact-single-source-of-truth) | canonical HTML/claim fixture 生成 dist compat；构建输出 `dist/viewer.js` 为唯一 canonical bundle，源码目录不跟踪生成 `viewer.js`，finalize 单写入。 | [本地条款](viewer-web-build-truth.design.md#canonical-to-alias-generation) | 同表首 `WBT-OWN` | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
+| [配对 PRD](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | copy 使用源码 canonical HTML 与构建输出 `dist/viewer.js` 及生成的 dist aliases，不能从 compat 反写 canonical 或向源码根目录回写 bundle。 | [本地条款](viewer-web-build-truth.design.md#dist-copy-contract) | 同表首 `WBT-OWN` | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
+| [配对 PRD](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | freshness 校验手写源码输入与构建输出 `dist/viewer.js`；stale rebuild 后保留 compat 和 runtime 路径，失败显式报告。 | [本地条款](viewer-web-build-truth.design.md#browser-rebuild-fallback) | 同表首 `WBT-OWN` | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
 
 ## 1. 目标与边界
 
@@ -75,9 +77,11 @@
 
 ### 11.1 验证映射表
 
+> 表首默认（`§11.1 col[4]` evidence target；`col[5]` 未证明范围）：同表首 `WBT-EV` = `同候选 diff、所选命令/结果与未执行项分别记录。`；同表首 `WBT-GAP` = `静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。`。
+
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source or ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [配对 PRD](viewer-web-build-truth.prd.md#41-legacy-core-split-boundary) | [本地条款](viewer-web-build-truth.design.md#模块拆分) | 保留 legacy_core 稳定 import/export 与初始化合同，主要实现按职责下沉；AC-1 保持部分完成。 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)；人工对照导出/调用者与职责边界，按受影响模块选择 test:ui；alias fixture 不证明 facade 已完成。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
-| [配对 PRD](viewer-web-build-truth.prd.md#42-generated-artifact-single-source-of-truth) | [本地条款](viewer-web-build-truth.design.md#canonical-to-alias-generation) | canonical HTML/claim fixture 生成 dist compat；构建输出 `dist/viewer.js` 为唯一 canonical bundle，源码目录不跟踪生成 `viewer.js`，finalize 单写入。 | 运行 [alias fixture](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs)：HTML 字节相等、JS import、claim route/字段与源码根目录无生成副本。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
-| [配对 PRD](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | [本地条款](viewer-web-build-truth.design.md#dist-copy-contract) | copy 使用源码 canonical HTML 与构建输出 `dist/viewer.js` 及生成的 dist aliases，不能从 compat 反写 canonical 或向源码根目录回写 bundle。 | 运行 [copy fixture](../../../scripts/tests/copy-viewer-web-dist.test.sh)，分别核对源码与 dist 输入及复制结果。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
-| [配对 PRD](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | [本地条款](viewer-web-build-truth.design.md#browser-rebuild-fallback) | freshness 校验手写源码输入与构建输出 `dist/viewer.js`；stale rebuild 后保留 compat 和 runtime 路径，失败显式报告。 | 运行 [freshness fixture](../../../scripts/agent-browser-viewer-dist-freshness-test.sh)：stub npm rebuild、缺 bridge 重建、失败负例及输出 manifest；不是实际 Vite/WASM 构建。 | 同候选 diff、所选命令/结果与未执行项分别记录。 | 静态审读及窄 fixture 不证明完整 UI、真实浏览器、Hosted 登录或发布。 |
+| [配对 PRD](viewer-web-build-truth.prd.md#41-legacy-core-split-boundary) | [本地条款](viewer-web-build-truth.design.md#模块拆分) | 保留 legacy_core 稳定 import/export 与初始化合同，主要实现按职责下沉；AC-1 保持部分完成。 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)；人工对照导出/调用者与职责边界，按受影响模块选择 test:ui；alias fixture 不证明 facade 已完成。 | 同表首 `WBT-EV` | 同表首 `WBT-GAP` |
+| [配对 PRD](viewer-web-build-truth.prd.md#42-generated-artifact-single-source-of-truth) | [本地条款](viewer-web-build-truth.design.md#canonical-to-alias-generation) | canonical HTML/claim fixture 生成 dist compat；构建输出 `dist/viewer.js` 为唯一 canonical bundle，源码目录不跟踪生成 `viewer.js`，finalize 单写入。 | 运行 [alias fixture](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs)：HTML 字节相等、JS import、claim route/字段与源码根目录无生成副本。 | 同表首 `WBT-EV` | 同表首 `WBT-GAP` |
+| [配对 PRD](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | [本地条款](viewer-web-build-truth.design.md#dist-copy-contract) | copy 使用源码 canonical HTML 与构建输出 `dist/viewer.js` 及生成的 dist aliases，不能从 compat 反写 canonical 或向源码根目录回写 bundle。 | 运行 [copy fixture](../../../scripts/tests/copy-viewer-web-dist.test.sh)，分别核对源码与 dist 输入及复制结果。 | 同表首 `WBT-EV` | 同表首 `WBT-GAP` |
+| [配对 PRD](viewer-web-build-truth.prd.md#43-script-and-bundle-contract) | [本地条款](viewer-web-build-truth.design.md#browser-rebuild-fallback) | freshness 校验手写源码输入与构建输出 `dist/viewer.js`；stale rebuild 后保留 compat 和 runtime 路径，失败显式报告。 | 运行 [freshness fixture](../../../scripts/agent-browser-viewer-dist-freshness-test.sh)：stub npm rebuild、缺 bridge 重建、失败负例及输出 manifest；不是实际 Vite/WASM 构建。 | 同表首 `WBT-EV` | 同表首 `WBT-GAP` |

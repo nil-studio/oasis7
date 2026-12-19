@@ -564,7 +564,7 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 | [`REQ-AGENT-AUTH-001`](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad | [DES-WR-IA-013](#des-wr-ia-013) | `StandingPolicyV1` 提交边界联合校验关联 `CapabilityGrantV2` 与四项硬护栏，越界或前序 `unknown` 原子写入 `StandingPolicyEscalated` 且零扣费 | 待实现后扩展 [`agent_delegation.rs`](../../../crates/oasis7_runtime/src/tests/agent_delegation.rs) 与 [`agent_cognition_live_command.rs`](../../../crates/oasis7_runtime/src/tests/agent_cognition_live_command.rs) | 同 [E-SLC](#ia-v) | 同 [U-TGT](#ia-v) |
 | [`REQ-WR-IA-002`](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002) Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-WR-IA-014](#des-wr-ia-014) | Viewer 与 pure API 同源投影 `DilemmaInboxView`，journal 裁剪显式标缺口，`PriorOutcomeUnknown` 唯一暴露原请求核对选项 | 待实现后扩展 [`snapshot_progress.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_progress.rs) 与 [`auth_actions_provider_continuation_restart.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_provider_continuation_restart.rs) | 同 [E-SLC](#ia-v) | 同 [U-TGT](#ia-v) |
 
-### 11.1.1 已有实现的直接回归落点
+#### 11.1.1 已有实现的直接回归落点
 
 这些是验证入口与覆盖边界，不是当前候选的 pass 声明；实际结果仍绑定 PR/CI。
 

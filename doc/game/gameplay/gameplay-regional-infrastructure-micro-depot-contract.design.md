@@ -297,7 +297,7 @@ RegionalInfrastructure {
 ```
 
 <a id="micro-depot-measured-lifecycle"></a>
-### 7.1.1 Measured Supply Contract
+#### 7.1.1 Measured Supply Contract
 
 - `available_units_by_kind[resource_kind]` 是设施内可服务库存；缺失 key 等价于 `0`。每个值和总量都必须是非负整数，且不得超过 runtime 配置的 per-kind / facility capacity。
 - v2 MVP 的 install request 必须且只能声明 canonical `supported_resource_kinds == ["data"]`。空列表、任何非 `data` 值、mixed/duplicate 列表，以及 `Data`、`DATA` 等大小写变体都必须原子拒绝；MVP 不做输入 canonicalization，也不承诺多资源 commissioning。
