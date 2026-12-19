@@ -135,16 +135,26 @@ pub(super) fn write_member<K: SemanticKeyV1 + ?Sized>(
     .unwrap()
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct MalformedOuterSpec {
+    pub(super) field_name: &'static str,
+    pub(super) outer_name: &'static str,
+    pub(super) schema_id: [u8; 32],
+}
+
 pub(super) fn original_child(
     store: &IncrementalPageStore,
     memory: &MemoryBudget,
     roots: &oasis7_formal_protocol::incremental_execution::RootSetV1,
     physical: PageIoBudget,
     logical: ValueIoBudget,
-    field_name: &'static str,
-    outer_name: &str,
-    schema_id: [u8; 32],
+    spec: MalformedOuterSpec,
 ) -> (WorldFieldKeyV1, [u8; 32], StateRootV1) {
+    let MalformedOuterSpec {
+        field_name,
+        outer_name,
+        schema_id,
+    } = spec;
     let state = store
         .state_session(physical.clone(), MemoryClass::Ordinary)
         .unwrap();
@@ -234,11 +244,14 @@ pub(super) fn outer_reference(
     memory: &MemoryBudget,
     physical: PageIoBudget,
     logical: ValueIoBudget,
-    field_name: &'static str,
-    outer_name: &str,
-    schema_id: [u8; 32],
+    spec: MalformedOuterSpec,
     child: StateRootV1,
 ) -> MemberRecordV1 {
+    let MalformedOuterSpec {
+        field_name,
+        outer_name,
+        schema_id,
+    } = spec;
     let reference = RecordRootRefV1::new(
         schema_id,
         *blake3::hash(&semantic(&text(outer_name))).as_bytes(),
@@ -383,11 +396,8 @@ pub(super) fn swapped_leaf_paths(
 pub(super) fn seal_and_verify_generic<'a>(
     store: &'a IncrementalPageStore,
     memory: &MemoryBudget,
-    physical: PageIoBudget,
-    use_read_memo: bool,
-    parent: &ExecutionParent,
-    live: &ExecutionFence,
-    limits: TransactionLimits,
+    (physical, use_read_memo): (PageIoBudget, bool),
+    (parent, live, limits): (&ExecutionParent, &ExecutionFence, TransactionLimits),
     outer: &WorldFieldKeyV1,
     value_root: [u8; 32],
 ) -> (

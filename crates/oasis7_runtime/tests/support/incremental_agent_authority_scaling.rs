@@ -1,4 +1,5 @@
 use super::agent_authority_scale_fixture::*;
+#[allow(clippy::duplicate_mod)]
 #[path = "incremental_family_pages_harness.rs"]
 mod pages_harness;
 use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;

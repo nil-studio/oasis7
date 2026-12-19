@@ -1,4 +1,5 @@
 use super::*;
+#[allow(clippy::duplicate_mod)]
 #[path = "incremental_malformed_harness.rs"]
 mod harness;
 
@@ -42,9 +43,11 @@ pub(super) fn original_child(
         roots,
         physical_scope(),
         logical(),
-        NAME,
-        OUTER,
-        schema(),
+        harness::MalformedOuterSpec {
+            field_name: NAME,
+            outer_name: OUTER,
+            schema_id: schema(),
+        },
     )
 }
 
@@ -204,9 +207,11 @@ pub(super) fn malformed_raw_and_changed_closures_are_rejected() {
             &memory,
             physical_scope(),
             logical(),
-            NAME,
-            OUTER,
-            schema(),
+            harness::MalformedOuterSpec {
+                field_name: NAME,
+                outer_name: OUTER,
+                schema_id: schema(),
+            },
             bad,
         );
         let bad_roots = harness::changed_roots(
@@ -222,11 +227,8 @@ pub(super) fn malformed_raw_and_changed_closures_are_rejected() {
         let (_state, record) = harness::seal_and_verify_generic(
             &store,
             &memory,
-            physical_scope(),
-            false,
-            &parent,
-            &live,
-            tx_limits(),
+            (physical_scope(), false),
+            (&parent, &live, tx_limits()),
             &outer,
             reference.value_root,
         );

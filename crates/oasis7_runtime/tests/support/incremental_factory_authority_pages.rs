@@ -1,4 +1,5 @@
 use super::*;
+#[allow(clippy::duplicate_mod)]
 #[path = "incremental_family_pages_harness.rs"]
 mod pages_harness;
 
