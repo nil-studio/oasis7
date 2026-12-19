@@ -6,7 +6,7 @@
 //! the actual World aliases needed to reconstruct a CommitRef.
 use super::{
     CanonicalIntentResultV1, WorldServicePayloadV1, agent_authority, authority, correlation,
-    formal_read::FormalReadVerifier, projection::WorldServiceProjection,
+    projection::WorldServiceProjection,
 };
 use oasis7_client_api::world_service::*;
 use oasis7_formal_protocol::controlled_authority::formal::{
@@ -913,8 +913,7 @@ fn outcome_agent_id(world: &World, payload: &WorldServicePayloadV1) -> Result<St
 
 #[path = "formal_changes.rs"]
 mod changes;
-pub use changes::*;
-pub use oasis7_client_api::world_service::FormalBusinessChangesCursorV1;
+pub use changes::build_formal_changes_page;
 
 #[cfg(test)]
 #[path = "formal_result_tests.rs"]

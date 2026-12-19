@@ -9,11 +9,6 @@ fn projection_metadata<P: crate::formal_read::FormalReadProjection>(
         .map_err(str::to_owned)
 }
 
-/// The new cursor has a dedicated era field: it is the committed journal ID
-/// era, not a reorg generation or the legacy route's cursor era.
-pub type FormalBusinessChangesCursorV1 =
-    oasis7_client_api::world_service::FormalBusinessChangesCursorV1;
-
 /// Private cursor minted only from a verified full audience projection.
 #[derive(Debug, Clone)]
 pub struct VerifiedFormalChangesCursorV1 {

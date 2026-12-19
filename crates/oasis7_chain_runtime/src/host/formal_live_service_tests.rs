@@ -272,9 +272,7 @@ fn current_and_fixed_reads_are_signed_by_existing_node_key_and_formal_proof_path
 #[test]
 fn formal_changes_empty_range_is_qualified_and_substituted_stream_is_rejected() {
     use oasis7_world_service::{
-        formal_read::FormalReadVerifier,
-        formal_result::{VerifiedFormalChangesCursorV1, verify_formal_changes_page},
-        wire::FormalAuthenticatedChangesV1,
+        formal_read::FormalReadVerifier, wire::FormalAuthenticatedChangesV1,
     };
     use oasis7_client_api::world_service::FormalBusinessChangesPageV1;
     let (world, trust, anchor) = fixture_trust();
@@ -299,14 +297,15 @@ fn formal_changes_empty_range_is_qualified_and_substituted_stream_is_rejected() 
     let verified = verifier
         .verify_view(&view, &read.request, &read.subject_public_key)
         .unwrap();
-    let cursor = VerifiedFormalChangesCursorV1::from_verified_view(
-        &verified,
-        &view,
-        &read.request,
-        &read.subject_public_key,
-        "test-authority",
-    )
-    .unwrap();
+    let cursor =
+        oasis7_game_client::formal_business::VerifiedFormalChangesCursorV1::from_verified_view(
+            &verified,
+            &view,
+            &read.request,
+            &read.subject_public_key,
+            "test-authority",
+        )
+        .unwrap();
     let mut request = FormalAuthenticatedChangesV1 {
         schema_version: 1,
         cursor: cursor.cursor().clone(),
@@ -326,7 +325,28 @@ fn formal_changes_empty_range_is_qualified_and_substituted_stream_is_rejected() 
         &hex::encode(signer.verifying_key().to_bytes()),
     )
     .unwrap();
-    let page = verify_formal_changes_page(
+    let before = verifier.anchor_ref().unwrap();
+    let other_reader = hex::encode(fixtures::key(93).verifying_key().to_bytes());
+    let reader_key = request.read.subject_public_key.as_str();
+    for (authority, reader) in [
+        ("another-authority", reader_key),
+        ("test-authority", other_reader.as_str()),
+    ] {
+        let error = oasis7_world_projection::formal_read::verify_changes_page(
+            &mut verifier,
+            &cursor,
+            authority,
+            &signed.payload,
+            reader,
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            "HistoryUnavailable: formal Changes source cursor authority/audience/head mismatch"
+        );
+        assert_eq!(verifier.anchor_ref().unwrap(), before);
+    }
+    let page = oasis7_world_projection::formal_read::verify_changes_page(
         &mut verifier,
         &cursor,
         "test-authority",
