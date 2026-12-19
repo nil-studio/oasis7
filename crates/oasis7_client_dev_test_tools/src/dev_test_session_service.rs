@@ -63,7 +63,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         let target = std::path::Path::new(&args[1]);
         let _guard = control_lock(target)?;
         let mut config = load_session_config(target)?;
-        crate::dev_test_catalog::set_disabled(
+        oasis7_game_client::dev_test_catalog::set_disabled(
             &config.catalog_directory,
             &args[2],
             args[0] == "--disable-account",
@@ -95,7 +95,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         let request: ToolRequest =
             serde_json::from_slice(&body).map_err(|_| "invalid_tool_request")?;
         drop(request);
-        let result = crate::dev_test_service::call_serialized_until(
+        let result = oasis7_game_client::dev_test_service::call_serialized_until(
             std::path::Path::new(&args[1]),
             &body,
             Instant::now() + Duration::from_secs(30),
@@ -109,7 +109,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
     let config_path = std::path::Path::new(&args[1]);
     let load = || load_session_config(config_path);
     let initial = load()?;
-    crate::runtime_broker::trusted_ancestors(&initial.service.socket)?;
+    oasis7_game_client::runtime_broker::trusted_ancestors(&initial.service.socket)?;
     let parent = initial
         .service
         .socket
@@ -161,7 +161,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         let started = Instant::now();
         let mut deadline = started + Duration::from_millis(config.service.timeout_ms);
         let mut body = Vec::new();
-        if crate::dev_test_service::read_until(
+        if oasis7_game_client::dev_test_service::read_until(
             &mut stream,
             &mut body,
             config.service.max_request_bytes,
@@ -198,7 +198,7 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
             }
             let _active = Active(active);
             let _guard = guard;
-            let _deadline_scope = crate::request_deadline::Scope::enter(deadline);
+            let _deadline_scope = oasis7_game_client::request_deadline::Scope::enter(deadline);
             let result = (|| {
                 if body.len() > current.service.max_request_bytes {
                     return Err("request_too_large".into());
@@ -244,9 +244,10 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
 }
 
 fn load_session_config(path: &std::path::Path) -> Result<ServiceConfig, String> {
-    let mut config: ServiceConfig =
-        serde_json::from_slice(&crate::dev_test_private_config::read_private_config(path)?)
-            .map_err(|_| "invalid_session_configuration")?;
+    let mut config: ServiceConfig = serde_json::from_slice(
+        &oasis7_game_client::dev_test_private_config::read_private_config(path)?,
+    )
+    .map_err(|_| "invalid_session_configuration")?;
     validate_configuration(&config)?;
     for grant in &config.grants {
         config
@@ -268,7 +269,7 @@ fn control_lock_until(
     deadline: std::time::Instant,
 ) -> Result<std::fs::File, String> {
     use std::os::unix::{fs::OpenOptionsExt, io::AsRawFd};
-    crate::dev_test_private_config::read_private_config(path)?;
+    oasis7_game_client::dev_test_private_config::read_private_config(path)?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

@@ -34,7 +34,7 @@ fn error(id: Value) -> Value {
 }
 
 pub fn handle_http(
-    config: &crate::dev_test_service::Config,
+    config: &oasis7_game_client::dev_test_service::Config,
     expected_origin: &str,
     request: HttpRequest<'_>,
     backend: impl FnOnce(&[u8]) -> Result<Value, ()>,
@@ -70,8 +70,8 @@ pub fn handle_http(
             ..request
         },
         |_| {
-            Ok(crate::dev_test_service::Response {
-                profile: crate::dev_test_service::PROFILE.into(),
+            Ok(oasis7_game_client::dev_test_service::Response {
+                profile: oasis7_game_client::dev_test_service::PROFILE.into(),
                 status: "ok".into(),
                 caller_id: None,
                 methods: vec![],
@@ -118,13 +118,13 @@ pub fn call_backend(
     body: &[u8],
     deadline: std::time::Instant,
 ) -> Result<Value, String> {
-    crate::dev_test_service::call_serialized_until(socket, body, deadline)
+    oasis7_game_client::dev_test_service::call_serialized_until(socket, body, deadline)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn config() -> crate::dev_test_service::Config {
+    fn config() -> oasis7_game_client::dev_test_service::Config {
         serde_json::from_value(json!({"profile":"dev-test-accounts-v1","socket":"/unused","usage_directory":"/unused","grant_id":"test","max_request_bytes":65536,"timeout_ms":1000,"max_calls":20,"credentials":[{"caller_id":"fixture","token":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","expires_at_unix":u64::MAX,"revoked":false}]})).unwrap()
     }
     fn call(arguments: Value, backend: impl FnOnce(&[u8]) -> Result<Value, ()>) -> Value {

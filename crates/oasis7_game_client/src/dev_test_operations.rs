@@ -3,7 +3,7 @@ use crate::dev_test_service::Config;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-pub(crate) use oasis7_custody_core::dev_test::usage_key;
+pub use oasis7_custody_core::dev_test::usage_key;
 pub use oasis7_custody_core::dev_test::{Arguments, Call, Original, Scope};
 use oasis7_custody_core::dev_test::{Ledger, valid_id};
 #[derive(Deserialize)]
@@ -169,18 +169,7 @@ pub(crate) fn admit(
 ) -> Result<(Original, bool), &'static str> {
     admit_resolving(config, caller, scope, call, |_| Ok(None))
 }
-pub(crate) fn admit_with_recovery(
-    config: &crate::dev_test_sessions::ServiceConfig,
-    caller: &str,
-    scope: &Scope,
-    call: &Call,
-) -> Result<(Original, bool), &'static str> {
-    admit_resolving(&config.service, caller, scope, call, |reference| {
-        crate::dev_test_recovery::historical_original(config, scope, reference)
-            .map_err(|_| "historical_original_unknown")
-    })
-}
-fn admit_resolving(
+pub fn admit_resolving(
     config: &Config,
     caller: &str,
     scope: &Scope,
@@ -201,7 +190,7 @@ fn admit_resolving(
         )
     })
 }
-pub(crate) fn observe(
+pub fn observe(
     config: &Config,
     caller: &str,
     call: &Call,
@@ -211,7 +200,7 @@ pub(crate) fn observe(
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Failure {
+pub enum Failure {
     Conflict,
     Unavailable,
 }
@@ -376,7 +365,7 @@ fn verify_cached(
     Ok(())
 }
 
-pub(crate) fn execute(
+pub fn execute(
     client: &crate::device_client::Client,
     original: &Original,
     fresh: bool,

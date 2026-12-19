@@ -37,7 +37,7 @@ pub struct ServiceConfig {
     pub recovery_required: bool,
     #[serde(default)]
     pub grant_generation_high_water: BTreeMap<String, u64>,
-    pub service: crate::dev_test_service::Config,
+    pub service: oasis7_game_client::dev_test_service::Config,
     pub catalog_directory: std::path::PathBuf,
     pub grants: Vec<Grant>,
     pub resources: BTreeMap<String, Resource>,
@@ -54,9 +54,11 @@ fn current_client(
     grant: &Grant,
     unlocks: &PrivateUnlocks,
     deadline: std::time::Instant,
-) -> Result<crate::device_client::Client, String> {
-    let account =
-        crate::dev_test_catalog::lookup(&config.catalog_directory, &grant.binding.account_ref)?;
+) -> Result<oasis7_game_client::device_client::Client, String> {
+    let account = oasis7_game_client::dev_test_catalog::lookup(
+        &config.catalog_directory,
+        &grant.binding.account_ref,
+    )?;
     if account.disabled {
         return Err("account_disabled".into());
     }
@@ -79,10 +81,11 @@ fn current_client(
     if resource.account_ref != account.account_ref {
         return Err("resource_account_mismatch".into());
     }
-    let executor_bytes =
-        crate::dev_test_private_config::read_private_config(&resource.executor_config)?;
+    let executor_bytes = oasis7_game_client::dev_test_private_config::read_private_config(
+        &resource.executor_config,
+    )?;
     verify_resource_bytes(&grant.binding, &executor_bytes)?;
-    let device: crate::device_client::ExecutorDeviceConfig =
+    let device: oasis7_game_client::device_client::ExecutorDeviceConfig =
         serde_json::from_slice(&executor_bytes).map_err(|_| "executor_configuration_invalid")?;
     let environment = serde_json::to_string(&(
         &device.identity.identity_service_id,
@@ -96,11 +99,13 @@ fn current_client(
     {
         return Err("resource_scope_mismatch".into());
     }
-    let repeated: crate::device_client::ExecutorDeviceConfig =
+    let repeated: oasis7_game_client::device_client::ExecutorDeviceConfig =
         serde_json::from_slice(&executor_bytes).map_err(|_| "executor_configuration_invalid")?;
-    let identity =
-        crate::identity_client::IdentityClient::new(repeated.identity, unlock.as_slice())
-            .map_err(|_| "native_identity_invalid")?;
+    let identity = oasis7_game_client::identity_client::IdentityClient::new(
+        repeated.identity,
+        unlock.as_slice(),
+    )
+    .map_err(|_| "native_identity_invalid")?;
     if identity
         .current_account(&device.login_operation)
         .map_err(|_| "native_identity_invalid")?
@@ -113,7 +118,7 @@ fn current_client(
         return Err("downstream_deadline_unknown".into());
     }
     // The executor gateway additionally checks current native login and fence.
-    crate::device_client::Client::from_authenticated_config(device, unlock.as_slice())
+    oasis7_game_client::device_client::Client::from_authenticated_config(device, unlock.as_slice())
         .map_err(|_| "native_resource_unavailable".into())
 }
 pub fn handle(
@@ -124,7 +129,9 @@ pub fn handle(
     now: u64,
     deadline: std::time::Instant,
 ) -> Result<serde_json::Value, String> {
-    use crate::dev_test_service::{AUDIENCE, PROFILE, authenticate_token, dispatch_authenticated};
+    use oasis7_game_client::dev_test_service::{
+        AUDIENCE, PROFILE, authenticate_token, dispatch_authenticated,
+    };
     let caller = authenticate_token(&config.service, &request.credential, now)?;
     let is_operation = ["context", "move", "lookup"].contains(&request.method.as_str());
     if is_operation != request.operation.is_some() {
@@ -148,7 +155,7 @@ pub fn handle(
             .iter()
             .filter(|g| g.caller_id == caller.caller_id && g.enabled && now < g.expires_at_unix)
         {
-            let account = crate::dev_test_catalog::lookup(
+            let account = oasis7_game_client::dev_test_catalog::lookup(
                 &config.catalog_directory,
                 &grant.binding.account_ref,
             )?;
@@ -241,7 +248,7 @@ pub fn handle(
     if std::time::Instant::now() >= deadline {
         return Err("downstream_deadline_unknown".into());
     }
-    let _deadline_scope = crate::request_deadline::Scope::enter(deadline);
+    let _deadline_scope = oasis7_game_client::request_deadline::Scope::enter(deadline);
     let client = current_client(config, grant, unlocks, deadline)?;
     if std::time::Instant::now() >= deadline {
         return Err("downstream_deadline_unknown".into());
@@ -293,14 +300,16 @@ pub fn handle(
         );
     }
     if let Some(call) = request.operation {
-        use crate::dev_test_operations::{self as operations, Arguments, Scope};
+        use oasis7_game_client::dev_test_operations::{self as operations, Arguments, Scope};
         authenticate_token(&config.service, &request.credential, now)?;
         if let Arguments::Move { to, .. } = &call.arguments
             && !grant.move_targets.contains(to)
         {
             return Err("move_target_denied".into());
         }
-        let gateway = client.gateway.as_ref().ok_or("native_executor_required")?;
+        let resource_fence = client
+            .executor_resource_fence()
+            .ok_or("native_executor_required")?;
         let scope = Scope {
             account_ref: grant.binding.account_ref.clone(),
             environment: grant.binding.environment.clone(),
@@ -310,14 +319,21 @@ pub fn handle(
             resource: grant.binding.resource.clone(),
             executor: client.public_key.clone(),
             fence_digest: blake3::hash(
-                &serde_json::to_vec(gateway.resource_fence())
-                    .map_err(|_| "invalid_resource_fence")?,
+                &serde_json::to_vec(resource_fence).map_err(|_| "invalid_resource_fence")?,
             )
             .to_hex()
             .to_string(),
         };
-        let (original, fresh) =
-            operations::admit_with_recovery(config, &caller.caller_id, &scope, &call)?;
+        let (original, fresh) = operations::admit_resolving(
+            &config.service,
+            &caller.caller_id,
+            &scope,
+            &call,
+            |reference| {
+                crate::dev_test_recovery::historical_original(config, &scope, reference)
+                    .map_err(|_| "historical_original_unknown")
+            },
+        )?;
         if std::time::Instant::now() >= deadline {
             return Err("downstream_deadline_unknown".into());
         }

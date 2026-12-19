@@ -1,7 +1,7 @@
 //! Linux account-tool adapter: kernel UID selects the principal, never model JSON.
-#[cfg(any(target_os = "linux", test))]
-use crate::dev_test_operations::Call;
 pub use oasis7_custody_core::dev_test::{METHODS, ModelRequest};
+#[cfg(any(target_os = "linux", test))]
+use oasis7_game_client::dev_test_operations::Call;
 #[cfg(any(target_os = "linux", test))]
 use serde_json::Value;
 #[cfg(any(target_os = "linux", test))]
@@ -47,7 +47,7 @@ pub fn serve(
     caller_uid: u32,
     caller_id: &str,
 ) -> Result<(), String> {
-    use crate::dev_test_local_adapter::{self as transport, LocalPolicy};
+    use oasis7_game_client::dev_test_local_adapter::{self as transport, LocalPolicy};
     use std::time::{Duration, Instant};
     let service_uid = unsafe { libc::geteuid() };
     if service_uid == caller_uid {
@@ -60,7 +60,7 @@ pub fn serve(
         stream
             .set_write_timeout(Some(Duration::from_secs(1)))
             .map_err(|_| "local_timeout_failed")?;
-        let body = crate::dev_test_private_config::read_private_config(config_path)?;
+        let body = oasis7_game_client::dev_test_private_config::read_private_config(config_path)?;
         let config: crate::dev_test_sessions::ServiceConfig =
             serde_json::from_slice(&body).map_err(|_| "invalid_private_policy")?;
         config.service.validate()?;
@@ -78,7 +78,11 @@ pub fn serve(
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_err(|_| "clock_unavailable")?
                 .as_secs();
-            crate::dev_test_service::authenticate_local(&config.service, caller_id, now)?;
+            oasis7_game_client::dev_test_service::authenticate_local(
+                &config.service,
+                caller_id,
+                now,
+            )?;
             let credential = config
                 .service
                 .credentials
@@ -92,7 +96,7 @@ pub fn serve(
         })();
         let value = match prepared {
             Ok((bytes, operation, session_ref)) => forwarded_result(
-                crate::dev_test_service::call_serialized_until(
+                oasis7_game_client::dev_test_service::call_serialized_until(
                     &config.service.socket,
                     &bytes,
                     deadline,
@@ -113,7 +117,7 @@ pub fn serve(
 #[cfg(target_os = "linux")]
 pub fn call(socket: &std::path::Path, body: &[u8]) -> Result<Value, String> {
     decode(body)?;
-    let response = crate::dev_test_local_adapter::call_local_bytes(
+    let response = oasis7_game_client::dev_test_local_adapter::call_local_bytes(
         socket,
         body,
         std::time::Instant::now() + std::time::Duration::from_secs(30),
@@ -171,7 +175,7 @@ mod tests {
         assert_eq!(value["request_id"], "lookup-A");
         let context = Call {
             request_id: "context-A".into(),
-            arguments: crate::dev_test_operations::Arguments::Context,
+            arguments: oasis7_game_client::dev_test_operations::Arguments::Context,
         };
         let value = forwarded_result(Err("lost".into()), Some(&context), None);
         assert_eq!(value["original_request_id"], "context-A");
@@ -183,7 +187,7 @@ mod tests {
     fn forwarded_failure_preserves_original_identity_as_unknown() {
         let movement = Call {
             request_id: "move-A".into(),
-            arguments: crate::dev_test_operations::Arguments::Move {
+            arguments: oasis7_game_client::dev_test_operations::Arguments::Move {
                 context_request_id: "context-A".into(),
                 to: [1, 0, 0],
             },

@@ -191,15 +191,15 @@ pub struct HttpRequest<'a> {
     pub body: &'a [u8],
 }
 pub fn handle_http(
-    config: &crate::dev_test_service::Config,
+    config: &oasis7_game_client::dev_test_service::Config,
     expected_origin: &str,
     request: HttpRequest<'_>,
     call_service: impl FnOnce(
-        crate::dev_test_service::Request,
-    ) -> Result<crate::dev_test_service::Response, ()>,
+        oasis7_game_client::dev_test_service::Request,
+    ) -> Result<oasis7_game_client::dev_test_service::Response, ()>,
 ) -> (u16, Option<Value>) {
     let reject = |status| (status, None);
-    let Ok(origin_url) = reqwest::Url::parse(expected_origin) else {
+    let Ok(origin_url) = url::Url::parse(expected_origin) else {
         return reject(500);
     };
     if origin_url.scheme() != "https"
@@ -246,7 +246,7 @@ pub fn handle_http(
     };
     // Authentication precheck does not consume admission. The authoritative
     // service still reauthenticates every valid request before consuming quota.
-    if crate::dev_test_service::authenticate_token(
+    if oasis7_game_client::dev_test_service::authenticate_token(
         config,
         token,
         std::time::SystemTime::now()
@@ -266,9 +266,9 @@ pub fn handle_http(
     }
     // Every accepted protocol request goes through the same authoritative
     // service admission as local callers, including discovery and notifications.
-    let admitted = call_service(crate::dev_test_service::Request {
-        profile: crate::dev_test_service::PROFILE.into(),
-        audience: crate::dev_test_service::AUDIENCE.into(),
+    let admitted = call_service(oasis7_game_client::dev_test_service::Request {
+        profile: oasis7_game_client::dev_test_service::PROFILE.into(),
+        audience: oasis7_game_client::dev_test_service::AUDIENCE.into(),
         credential: token.into(),
         method: "capabilities".into(),
     });
