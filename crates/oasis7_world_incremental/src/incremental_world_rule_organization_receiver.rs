@@ -269,34 +269,16 @@ pub fn accept_organization_transition_v1<
     cells: &mut u64,
     max_payload: u64,
 ) -> Result<ReservedValue<OrganizationFamilyQualificationV1>, WorldFieldOverlayErrorV1> {
-    context.check()?;
-    if !parent.uses_budget(context.values.memory)
-        || !parent.permits_class(context.values.class)
-        || !verifier.memory.same_pool(context.values.memory)
-        || verifier.class != context.values.class
-    {
-        return Err(ValueTreeError::Invalid("organization receiver pool/class").into());
-    }
-    parent.validate_binding(&record.before.digest().map_err(|_| invalid())?)?;
-    let verified = verifier.verify(record);
-    let original = (context.take_state_error)();
-    if (context.cancelled)() {
-        return Err(ValueTreeError::Cancelled.into());
-    }
-    if let Some(error) = original {
-        return Err(error.into());
-    }
-    let verified = verified?;
-    let auth = verified
-        .record
-        .after
-        .state
-        .iter()
-        .find(|root| root.namespace == StateNamespaceV1::Authorization)
-        .ok_or_else(invalid)?;
-    if context.root != auth {
-        return Err(invalid().into());
-    }
+    let verified =
+        crate::incremental_world_rule_receiver_support::verify_world_rule_transition_preamble_v1(
+            parent.uses_budget(context.values.memory) && parent.permits_class(context.values.class),
+            "organization receiver pool/class",
+            invalid,
+            |digest| parent.validate_binding(digest),
+            verifier,
+            record,
+            context,
+        )?;
     let mut counts = parent.record_counts();
     for write in &verified.record.writes {
         *cells = cells.checked_sub(1).ok_or(ValueTreeError::ResourceLimited(

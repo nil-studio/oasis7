@@ -231,6 +231,8 @@ pub mod incremental_world_rule_organization;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_world_rule_parent;
 #[cfg(not(target_arch = "wasm32"))]
+mod incremental_world_rule_receiver_support;
+#[cfg(not(target_arch = "wasm32"))]
 mod incremental_world_rule_record;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_world_rule_shipments;
