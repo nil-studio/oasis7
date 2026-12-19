@@ -27,15 +27,8 @@ describe("StandingPolicyDilemmaSurface & sendAgencyControl", () => {
       ],
       primary_intent: { intent_id: "intent-9", request_digest: "dig-9", status: "blocked" },
       dilemma_inbox: { window_completeness: "snapshot_fallback_with_gap", cards: [
-        { card_id: "c1", escalation_cause: { priority_class: "prior_outcome_unknown", policy_id: "pol-1", blocking_request_id: "req-7", summary: "Unknown commit outcome" }, settled_progress_summary: { settled_output_stacks: [] }, verified_options: [
-          { kind: "reconcile_original_request", label: "Reconcile", action_ref: "standing_policy:reconcile:pol-1:req-7", creates_new_request_identity: false, allowed: true },
-          { kind: "adjust_guardrail_once", label: "Illegal Retry", action_ref: "standing_policy:resume:pol-1", creates_new_request_identity: true, allowed: true },
-        ] },
-        { card_id: "c2", escalation_cause: { priority_class: "grant_or_budget_exhausted", intent_id: "intent-9", target_object_id: "site-smelter", summary: "Move grant exhausted" }, settled_progress_summary: { settled_output_stacks: [] }, verified_options: [
-          { option_id: "renew_grant:grant-move", kind: "renew_or_expand_grant", label: "Renew", action_ref: "agency_control:install_delegation:site-smelter", creates_new_request_identity: true, allowed: true },
-          { kind: "hold_and_keep_settled_output", label: "Hold Factory", action_ref: "gameplay:hold_factory:fac-idle", creates_new_request_identity: false, allowed: true },
-          { kind: "clear_output_or_repair_factory", label: "Clear", action_ref: "gameplay:clear_or_repair:fac-9", creates_new_request_identity: true, allowed: true },
-        ] },
+        { card_id: "c1", escalation_cause: { priority_class: "prior_outcome_unknown", policy_id: "pol-1", blocking_request_id: "req-7", summary: "Unknown commit outcome" }, settled_progress_summary: { settled_output_stacks: [] }, verified_options: [{ kind: "reconcile_original_request", label: "Reconcile", action_ref: "standing_policy:reconcile:pol-1:req-7", creates_new_request_identity: false, allowed: true }, { kind: "adjust_guardrail_once", label: "Illegal Retry", action_ref: "standing_policy:resume:pol-1", creates_new_request_identity: true, allowed: true }] },
+        { card_id: "c2", escalation_cause: { priority_class: "grant_or_budget_exhausted", intent_id: "intent-9", target_object_id: "site-smelter", summary: "Move grant exhausted" }, settled_progress_summary: { settled_output_stacks: [] }, verified_options: [{ option_id: "renew_grant:grant-move", kind: "renew_or_expand_grant", label: "Renew", action_ref: "agency_control:install_delegation:site-smelter", creates_new_request_identity: true, allowed: true }, { kind: "hold_and_keep_settled_output", label: "Hold Factory", action_ref: "gameplay:hold_factory:fac-idle", creates_new_request_identity: false, allowed: true }] },
       ] },
       starter_cognitive_folding: { owner_electricity: 42, foreground_materials: [{ kind: "smelter_slag", label: "Smelter Slag", amount: 3, is_byproduct: true }], secondary_drawer_default_collapsed: false, secondary_metrics: [{ metric_id: "liquid_oc", label: "Liquid OC", current_value: 0, attention_elevation: true, elevation_reason: "Grace period" }], pipeline_summary: { stages: [{ stage: "output_ready", count: 1, entries: [{ bucket: "settled_recipe_output", summary: "2 iron_ingot", receipt_id: "recipe_receipt:4" }] }] } },
     });
@@ -43,8 +36,7 @@ describe("StandingPolicyDilemmaSurface & sendAgencyControl", () => {
     const { container } = render(() => <><StandingPolicyDilemmaSurface core={core} agentId="agent-1" locale="en" /><textarea id="agent-chat-message" /></>);
     const chatInput = container.querySelector("#agent-chat-message"); chatInput.focus();
     expect(container.querySelectorAll("[data-dilemma-card='c1'] [data-dilemma-option]").length).toBe(1);
-    await fireEvent.click(container.querySelector("[data-dilemma-card='c2'] [data-dilemma-option='renew_or_expand_grant']"));
-    await Promise.resolve();
+    await fireEvent.click(container.querySelector("[data-dilemma-card='c2'] [data-dilemma-option='renew_or_expand_grant']")); await Promise.resolve();
     expect(sendAgencyControl).toHaveBeenCalledTimes(2);
     expect(sendAgencyControl.mock.calls[0][1]).toEqual({ operation: "revoke_delegation", grant_id: "grant-move", expected_revision: 3 });
     expect(sendAgencyControl.mock.calls[1][1]).toMatchObject({ operation: "install_delegation", object_id: "site-smelter", action_kinds: ["MoveAgent"] });
