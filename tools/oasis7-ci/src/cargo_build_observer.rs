@@ -24,10 +24,7 @@ fn unquote_rust_str(lit: &str) -> Option<String> {
                     'n' => out.push('\n'),
                     'r' => out.push('\r'),
                     't' => out.push('\t'),
-                    other => {
-                        out.push('\\');
-                        out.push(other);
-                    }
+                    _ => return None,
                 }
             } else {
                 out.push(c);
