@@ -161,6 +161,9 @@ before(async () => {
       if (kind === "resume") resumeEpochs.push(result.payload.result.value.session_epoch);
       if (kind === "delegate" && !history.has(raw)) { certificate = raw; active = true; nextEpoch++; }
       if (kind === "revoke" && !history.has(raw)) active = false;
+      // A socket reset can make Chromium retry the initial POST itself. Keep
+      // the lost-response case above the replay test separate from this 503.
+      if (kind === "intent" && mode === "intent-unavailable") { response.writeHead(503).end(); return; }
       if (kind === "intent" && mode !== "lost-intent") records.add(raw);
       if (kind === "delegate" || kind === "revoke") history.set(raw, result);
       if (mode === `lost-${kind}`) { request.socket.destroy(); return; }
@@ -455,7 +458,7 @@ test("Continue never finishes a pending registration or initializes missing stat
 
 test("Continue retains an original across a running worker, failed lookup and mid-check account switch", { timeout: 30000 }, async () => {
   await page.evaluate(async () => { await persistOwner(); await s.session.register(s.register); });
-  mode = "lost-intent";
+  mode = "intent-unavailable";
   await assert.rejects(page.evaluate(() => s.session.execute(s.action, "1000")));
   assert.equal(submitted.length, 1);
   const [original] = submitted;
