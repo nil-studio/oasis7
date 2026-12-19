@@ -96,8 +96,8 @@ fn mat(w: &World, l: &L, k: &str) -> i64 {
     w.ledger_material_balance(l, k)
 }
 fn el_of(w: &World, id: &str) -> i64 {
-    w.agent_resource_balance(id, ResourceKind::Electricity)
-        .unwrap()
+    let k = ResourceKind::Electricity;
+    w.agent_resource_balance(id, k).unwrap()
 }
 fn dur_of(w: &World, f: &str) -> i64 {
     w.state().factories[f].durability_ppm
@@ -107,25 +107,22 @@ fn vis(w: &World, id: &str) -> Vec<SpatialCrisisForecastProjectionV1> {
         .project_visible_spatial_crises_for_agent(id, w.state().time, 1)
 }
 fn quote(w: &World, f: &L, t: &L) -> crate::LogisticsTransferQuote {
-    w.logistics_transfer_quote("op-met", f, t, "hardware_part", 100, 10, None)
+    let k = "hardware_part";
+    w.logistics_transfer_quote("op-met", f, t, k, 100, 10, None)
         .unwrap()
 }
 fn rejected(w: &World, aid: ActionId) -> bool {
+    use WorldEventBody::Domain as D;
     w.journal().events.iter().any(|e| {
         e.caused_by == Some(CausedBy::Action(aid))
-            && matches!(
-                e.body,
-                WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
-            )
+            && matches!(e.body, D(DomainEvent::ActionRejected { .. }))
     })
 }
 #[test]
 fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beacon_lifecycle() {
     let mut w = World::new();
-    reg(
-        &mut w,
-        "op-sil:0:0,op-met:2:0,obs-far:12:12,maker:1:1,taker-a:1:1,taker-b:1:1",
-    );
+    let roster = "op-sil:0:0,op-met:2:0,obs-far:12:12,maker:1:1,taker-a:1:1,taker-b:1:1";
+    reg(&mut w, roster);
     for r in "loc-sil:site-sil:silicate:op-sil#0#0#;loc-met:site-met:metal:op-met#2#0#;loc-far:site-far:carbon:obs-far#12#12#;loc-d:site-depot-a:silicate:maker#1#1#taker-a,taker-b".split(';') {
         let v: Vec<&str> = r.split('#').collect();
         site(&mut w, v[0], (v[1].parse().unwrap(), v[2].parse().unwrap()), v[3]);
@@ -163,10 +160,9 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         qw.state.starter_oc_claims.insert("op-met".into(), clm);
         qw.bind_cognition_runtime("w-q", "main", 0, None, "pending", 0)
             .unwrap();
-        let g: AgentDelegationGrantV1 = js(
-            r#"{"grant_id":"g-miner","source_id":"starter_claim:op-met:0","issuer_id":"p-met","owner_id":"p-met","agent_id":"op-met","object_id":"miner-q","action_kinds":["ScheduleRecipe"],"revision":1,"period_id":"p0","valid_from_tick":0,"valid_until_tick":1000,"limit_units":500,"resource_kind":"electricity","revoked":false}"#,
-        );
-        qw.install_agent_delegation_grant(g).unwrap();
+        let g = r#"{"grant_id":"g-miner","source_id":"starter_claim:op-met:0","issuer_id":"p-met","owner_id":"p-met","agent_id":"op-met","object_id":"miner-q","action_kinds":["ScheduleRecipe"],"revision":1,"period_id":"p0","valid_from_tick":0,"valid_until_tick":1000,"limit_units":500,"resource_kind":"electricity","revoked":false}"#;
+        qw.install_agent_delegation_grant(js::<AgentDelegationGrantV1>(g))
+            .unwrap();
         let rec = RECIPE_MINER_EXTRACT_IRON_ORE;
         let rq = qw
             .builtin_recipe_quote("op-met", "miner-q", rec, 1)
@@ -187,17 +183,16 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     let depot = L::site("site-depot-a");
     set_mat(&mut w, site_met.clone(), "hardware_part", 200);
     let (now, af) = (w.state().time, w.state().time + 3);
-    let modif: CrisisRuleModifier = js(
-        r#"{"route_loss_multiplier_bps":30000,"route_loss_surcharge_bps_per_km":40,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":20000}"#,
-    );
+    let mj = r#"{"route_loss_multiplier_bps":30000,"route_loss_surcharge_bps_per_km":40,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":20000}"#;
     let anchor = SpatialCrisisAnchor::Chunk(ChunkCoord { x: 2, y: 0, z: 0 });
     let cr =
-        CrisisInstanceV2::new_checked("c-met", "flare", 3, anchor, now, 3, af, af + 4, modif, now)
+        CrisisInstanceV2::new_checked("c-met", "flare", 3, anchor, now, 3, af, af + 4, js(mj), now)
             .unwrap();
     w.register_spatial_crisis_v2(cr).unwrap();
     set_mat(&mut w, obs_far.clone(), "sensor_pack", 5);
     assert_eq!((vis(&w, "op-met").len(), vis(&w, "obs-far").len()), (1, 0));
-    w.register_mounted_sensor_pack("slot-far", "obs-far", Some("site-far".into()))
+    let sf = Some("site-far".into());
+    w.register_mounted_sensor_pack("slot-far", "obs-far", sf)
         .unwrap();
     let ff = &vis(&w, "obs-far")[0];
     let src = CrisisForecastVisibilitySource::MountedSensorPack;
@@ -228,9 +223,9 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     w.step().unwrap();
     let got = mat(&w, &obs_far, "hardware_part");
     assert_eq!(got, aq.expected_received_amount);
+    let el_k = ResourceKind::Electricity;
     for id in ["maker", "taker-a", "taker-b", "obs-far"] {
-        w.set_agent_resource_balance(id, ResourceKind::Electricity, 100)
-            .unwrap();
+        w.set_agent_resource_balance(id, el_k, 100).unwrap();
     }
     set_mat(&mut w, depot.clone(), "hardware_part", 10);
     let (baseline, exp) = (w.snapshot(), w.state().time + 4);
@@ -246,18 +241,20 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     assert_eq!(mat(&w, &L::agent("taker-a"), "hardware_part"), 5);
     assert_eq!(mat(&w, &L::agent("taker-b"), "hardware_part"), 0);
     assert_eq!((el_of(&w, "maker"), el_of(&w, "taker-a")), (125, 75));
-    let fc = w
-        .state
-        .site_beacon_fulfilled_receipts_for_party("taker-a")
-        .len();
-    assert_eq!(fc, 1);
+    assert_eq!(
+        w.state
+            .site_beacon_fulfilled_receipts_for_party("taker-a")
+            .len(),
+        1
+    );
     while w.state().time < exp {
         w.step().unwrap();
     }
     assert_eq!(mat(&w, &depot, "hardware_part"), 5);
     let rep = World::from_snapshot(baseline, w.journal().clone()).unwrap();
-    assert_eq!(
+    let (r1, r2) = (
         rep.state().spatial_beacon_registry(),
-        w.state().spatial_beacon_registry()
+        w.state().spatial_beacon_registry(),
     );
+    assert_eq!(r1, r2);
 }
