@@ -108,9 +108,10 @@ fn execute(config: CliConfig) -> Result<(), String> {
                 "snapshot response did not include a snapshot payload".to_string()
             })?;
             if player_gameplay_only {
+                let gp = serde_json::to_value(latest_snapshot.player_gameplay.clone())
+                    .map_err(|err| format!("serialize player_gameplay failed: {err}"))?;
                 print_json(
-                    &serde_json::to_value(latest_snapshot.player_gameplay.clone())
-                        .map_err(|err| format!("serialize player_gameplay failed: {err}"))?,
+                    &oasis7_pure_api_client_support::enrich_player_gameplay_capability_summary(gp),
                 )?;
             } else {
                 print_json(

@@ -39,6 +39,8 @@ mod background_play;
 #[cfg(feature = "test_tier_full")]
 #[path = "tests/canonical_goal_snapshot_privacy.rs"]
 mod canonical_goal_snapshot_privacy;
+#[path = "tests/capability_backpressure.rs"]
+mod capability_backpressure;
 mod chain_sync;
 #[cfg(feature = "test_tier_full")]
 mod claim_choice;

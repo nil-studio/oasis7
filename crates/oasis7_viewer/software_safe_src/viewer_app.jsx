@@ -106,6 +106,7 @@ import { PixelWorldHost } from "./pixel_world_host.jsx"; import { WorldFeedSurfa
 import { MobileJumpRail, SecondaryViewerNavigation, focusViewerAnchor, installViewerRouteController } from "./viewer_navigation.jsx";
 import { DirectorEntryCard, DirectorSurface } from "./director_surface.jsx"; import { createViewerDirectorSession } from "./director_viewer_integration.js";
 import { MicroDepotFacilitiesPanel } from "./micro_depot_facilities_panel.jsx";
+import { FactoryCapabilityBackpressureCard } from "./factory_capability_backpressure_card.jsx";
 import { RecoveryOptionComparisonPanel } from "./recovery_option_comparison_panel.jsx"; import { FallbackTradeoffPanel } from "./fallback_tradeoff_panel.jsx"; import { WaitResolutionQuoteCard } from "./wait_resolution_quote_card.jsx";
 import { FragmentRefillPreviewGameplayPanel, GovernanceVoteQuoteGameplayPanel, MarketQuoteDecisionGameplayPanel, PowerSaleQuoteGameplayPanel, PowerSurvivalQuoteGameplayPanel, ProductValidationQuoteGameplayPanel, RefineQuoteGameplayPanel, ScheduleRecipeQuoteGameplayPanel, TransferMaterialQuoteGameplayPanel, WarDeclarationQuoteGameplayPanel } from "./gameplay_quote_panels.jsx";
 import { ReprioritizeActionForm } from "./reprioritize_action_form.jsx";
@@ -647,6 +648,7 @@ function WorldSummaryPanel(props = {}) {
                 locale={locale}
                 tr={tr}
               />
+              <FactoryCapabilityBackpressureCard view={gameplay().factoryCapabilityBackpressure} actions={gameplay().availableActions} locale={locale} tr={tr} onAction={renderGameplayAction} />
               <RefineQuoteGameplayPanel core={core} locale={locale()} tr={tr} />
               <PowerSaleQuoteGameplayPanel core={core} locale={locale()} tr={tr} />
               <PowerSurvivalQuoteGameplayPanel core={core} locale={locale()} tr={tr} /><ScheduleRecipeQuoteGameplayPanel core={core} locale={locale()} tr={tr} /><TransferMaterialQuoteGameplayPanel core={core} locale={locale()} tr={tr} />
