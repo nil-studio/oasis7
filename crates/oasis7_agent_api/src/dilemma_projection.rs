@@ -1,6 +1,5 @@
 //! Shared read-model DTOs for `DilemmaInboxView` (`DES-WR-IA-014`) and starter
 //! progressive cognitive folding + 4-state pipeline summary (`Viewer §8.5`).
-// dark: #9838
 
 use oasis7_wasm_abi::MaterialStack;
 use serde::{Deserialize, Serialize};

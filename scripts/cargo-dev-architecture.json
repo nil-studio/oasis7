@@ -3312,6 +3312,9 @@
           "name": "oasis7_distfs"
         },
         {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {
@@ -3559,6 +3562,9 @@
         },
         {
           "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
         },
         {
           "name": "oasis7_chain_runtime"
@@ -4218,6 +4224,9 @@
           "name": "oasis7_distfs"
         },
         {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
           "name": "oasis7_executable_image"
         },
         {
@@ -4441,6 +4450,9 @@
         },
         {
           "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
         },
         {
           "name": "oasis7_executable_image"
@@ -4672,6 +4684,9 @@
         },
         {
           "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
         },
         {
           "name": "oasis7_executable_image"
@@ -5117,6 +5132,9 @@
           "name": "oasis7_distfs"
         },
         {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
           "name": "oasis7_consensus"
         },
         {
@@ -5312,6 +5330,9 @@
         },
         {
           "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
         },
         {
           "name": "oasis7_consensus"
@@ -5600,6 +5621,9 @@
           "name": "oasis7_distfs"
         },
         {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
           "name": "oasis7_world_state"
         },
         {
@@ -5673,6 +5697,11 @@
       "roots": [
         {
           "name": "oasis7_distfs",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_distfs_feedback",
           "source": null,
           "version": "0.1.0"
         }
@@ -5956,6 +5985,9 @@
       "forbidden": [
         {
           "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
         }
       ],
       "kinds": [
@@ -6023,6 +6055,11 @@
         },
         {
           "name": "oasis7_distfs",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_distfs_feedback",
           "source": null,
           "version": "0.1.0"
         },

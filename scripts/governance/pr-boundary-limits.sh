@@ -28,3 +28,7 @@ MAX_LOC_CI_RELEASE="${MAX_LOC_CI_RELEASE:-4800}"
 # Step 4.1 强制锁定为 "advisory"（仅输出 [ADVISORY][CI-CONTROL-PLANE-LOCK] 诊断，不阻断任何非 CI-Release PR）；
 # 待离线回灌、Hosted 终验与 Advisory 试运行零误拦确认后，由独立 Step 4.2 Cutover PR 单行切为 "blocking"。
 CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"
+
+# 跨层 O7-REQ-* Trace refs 检查开关（"off" | "advisory" | "blocking"）。
+# 非法 O7-REQ-* UUID 格式与保留示例 ID 始终硬阻断；缺失 Trace refs 在 advisory 下提示、blocking 下阻断。
+TRACE_REFS_GATE_DEFAULT_MODE="advisory"

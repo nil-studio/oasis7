@@ -57,10 +57,11 @@ pub struct FormalReadPublication {
 impl FormalReadPublication {
     pub fn new(anchor: VerifiedFormalReadAnchorV1, world: World) -> FormalReadResult<Self> {
         let record = anchor.head().record();
-        let snapshot = oasis7_world_state::codec::snapshot_cbor(&world.snapshot())
+        let snapshot = world.snapshot();
+        let encoded = oasis7_world_state::codec::snapshot_cbor(&snapshot)
             .map_err(|e| FormalReadError::Internal(e.to_string()))?;
-        let manifest = &world.snapshot().chain_resource_manifest;
-        if blake3_hex(&snapshot) != record.after_state_root
+        let manifest = &snapshot.chain_resource_manifest;
+        if blake3_hex(&encoded) != record.after_state_root
             || manifest.world_id != record.world.world_id
             || manifest.chain_id != record.world.chain_id
             || manifest.genesis_ref.as_deref() != Some(record.world.genesis_digest.as_str())

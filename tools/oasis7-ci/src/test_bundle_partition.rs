@@ -179,10 +179,10 @@ impl TestBundlePolicy {
             validate_ordinary_harness_costs(hc)?;
             pol.harness_costs_override = Some(hc.clone());
         }
-        if let Some(ft) = obj.get("full_tier_feature") {
-            if !ft.is_null() {
-                pol.full_tier_feature = Some(ft.as_str().filter(|s| !s.is_empty()).ok_or("policy full_tier_feature must be a non-empty string")?.to_string());
-            }
+        if let Some(ft) = obj.get("full_tier_feature")
+            && !ft.is_null()
+        {
+            pol.full_tier_feature = Some(ft.as_str().filter(|s| !s.is_empty()).ok_or("policy full_tier_feature must be a non-empty string")?.to_string());
         }
         if let Some(b) = obj.get("plan_full_tier").and_then(JsonValue::as_bool) {
             pol.plan_full_tier = b;
@@ -192,10 +192,10 @@ impl TestBundlePolicy {
                 pol.cost_variant_fallbacks.insert(k.clone(), json_nonempty_strs(v, "cost_variant_fallbacks")?);
             }
         }
-        if let Some(wcb) = obj.get("worker_consumer_binaries") {
-            if !wcb.is_null() {
-                pol.worker_consumer_binaries = Some(json_nonempty_strs(wcb, "worker_consumer_binaries")?.into_iter().collect());
-            }
+        if let Some(wcb) = obj.get("worker_consumer_binaries")
+            && !wcb.is_null()
+        {
+            pol.worker_consumer_binaries = Some(json_nonempty_strs(wcb, "worker_consumer_binaries")?.into_iter().collect());
         }
         Ok(pol)
     }

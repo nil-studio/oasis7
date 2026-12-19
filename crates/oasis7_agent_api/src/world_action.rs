@@ -1,7 +1,6 @@
 //! Canonical typed world action contract shared by clients and execution adapters.
 mod action;
 mod bootstrap_finality_key_rotation;
-// dark: #9839
 pub mod capability_backpressure;
 mod colocated_handoff;
 mod finality_key_rotation;
@@ -12,7 +11,6 @@ pub use ordinary_starter::*;
 mod support;
 pub use action::*;
 pub use bootstrap_finality_key_rotation::*;
-// dark: #9839
 pub use capability_backpressure::*;
 pub use colocated_handoff::*;
 pub use finality_key_rotation::*;

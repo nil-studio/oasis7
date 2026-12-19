@@ -64,6 +64,30 @@ fn real_tcp_cross_subject_lookup_and_protected_cursor_are_denied() {
         deadline_unix_ms: None,
     };
     let view = owner.read_view(protected_view.clone()).unwrap();
+    let public = fixture.client.read_view(fixture.view(None)).unwrap();
+    {
+        let driver = fixture.driver.lock().unwrap();
+        let world = &driver.execution_world;
+        let era = world.snapshot().event_id_era;
+        let last_visible =
+            world
+                .journal()
+                .events
+                .iter()
+                .rev()
+                .find_map(|event| match &event.body {
+                    oasis7_runtime::WorldEventBody::Domain(domain)
+                        if domain.agent_id() == Some("agent-a") =>
+                    {
+                        Some(event.id)
+                    }
+                    _ => None,
+                });
+        assert_eq!(view.continuation().era, era);
+        assert_eq!(view.continuation().sequence, last_visible.unwrap_or(0));
+        assert_eq!(public.continuation().era, era);
+        assert_eq!(public.continuation().sequence, 0);
+    }
     denied(
         &config.endpoint,
         "/v1/world/view",

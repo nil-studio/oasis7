@@ -85,12 +85,12 @@
       }
     ],
     "isolated_sources": {
-      "crates/oasis7_distfs/src/feedback.rs": "f8d35ceb9a3becf189acd6b908aa6f8c42c338d00353a34044a95e169d8d8d62",
-      "crates/oasis7_distfs/src/feedback/rate_limit.rs": "17f19f12060a6de2bca8af165c612385a79c2f8bff038a209c46d6d86bbb8243",
-      "crates/oasis7_distfs/src/feedback/tests.rs": "203c067a658b0f781bba1fb5172240ee42940cbdec0e5f9854f5ef771d84decf"
+      "crates/oasis7_distfs_feedback/src/feedback.rs": "a123169303e80710840ecef756e6522084b5b0b195ce7dafefd81d920c559f3c",
+      "crates/oasis7_distfs_feedback/src/feedback/rate_limit.rs": "92f4122a4a90a0d23aa95ea4dbcfc6cc60f918bc35816986736cb4d1c2f9efbc",
+      "crates/oasis7_distfs_feedback/src/feedback/tests.rs": "222519017b80f7d028e0d0db915104d556b778da5bab055ade6b6233840f5f50"
     },
     "anchors": {
-      "crates/oasis7_distfs/src/lib.rs": "fcf79d8cf97ed80d3e7d27fe43c49d6d14dc0923285c45651d33c5825d925a22"
+      "crates/oasis7_distfs/src/lib.rs": "5cb5a22fec272716587136e74b5222476039bac4f38764efb72c12e90f936ea1"
     }
   },
   "fast_test_inventory_version": 1,
@@ -329,24 +329,6 @@
         "elapsed_ms": 82
       },
       {
-        "package": "oasis7_legacy_viewer_host",
-        "target_kind": "lib",
-        "target_name": "oasis7_legacy_viewer_host",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 17850
-      },
-      {
-        "package": "oasis7_legacy_viewer_host",
-        "target_kind": "lib",
-        "target_name": "oasis7_legacy_viewer_host",
-        "variant": "viewer-snapshot-tests",
-        "mode": "filter",
-        "selector": "snapshot_progress::",
-        "elapsed_ms": 3128
-      },
-      {
         "package": "oasis7_client_cli",
         "target_kind": "bin",
         "target_name": "oasis7_pure_api_client",
@@ -446,6 +428,15 @@
         "elapsed_ms": 4
       },
       {
+        "package": "oasis7_distfs_feedback",
+        "target_kind": "lib",
+        "target_name": "oasis7_distfs_feedback",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 1500
+      },
+      {
         "package": "oasis7_executable_image",
         "target_kind": "lib",
         "target_name": "oasis7_executable_image",
@@ -525,6 +516,24 @@
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 209
+      },
+      {
+        "package": "oasis7_legacy_viewer_host",
+        "target_kind": "lib",
+        "target_name": "oasis7_legacy_viewer_host",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 17850
+      },
+      {
+        "package": "oasis7_legacy_viewer_host",
+        "target_kind": "lib",
+        "target_name": "oasis7_legacy_viewer_host",
+        "variant": "viewer-snapshot-tests",
+        "mode": "filter",
+        "selector": "snapshot_progress::",
+        "elapsed_ms": 3128
       },
       {
         "package": "oasis7_node",
@@ -683,37 +692,10 @@
         "package": "oasis7_runtime",
         "target_kind": "lib",
         "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "exact",
-        "selector": "world::cognition_expiry::fields::tests::paid_expiry_pair_handles_pending_noop_and_saturated_tick_bounds",
-        "elapsed_ms": 160000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
         "variant": "required",
         "mode": "exact",
         "selector": "world::cognition_expiry::fields::tests::paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix",
         "elapsed_ms": 120000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "exact",
-        "selector": "world::cognition_expiry::fields::tests::paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix",
-        "elapsed_ms": 425000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "exact",
-        "selector": "world::cognition_expiry::fields::tests::paid_expiry_pair_rejects_forged_clock_and_stale_journal_guards",
-        "elapsed_ms": 188000
       },
       {
         "package": "oasis7_runtime",
@@ -728,24 +710,6 @@
         "package": "oasis7_runtime",
         "target_kind": "lib",
         "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "exact",
-        "selector": "world::cognition_expiry::scheduler_writes::tests::scheduler_expiry_publishes_positional_legacy_root_replacement_image",
-        "elapsed_ms": 80000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "exact",
-        "selector": "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_duplicate_and_malformed_binding_diagnostics",
-        "elapsed_ms": 70000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
         "variant": "required",
         "mode": "exact",
         "selector": "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_in_flight_only_original",
@@ -755,37 +719,10 @@
         "package": "oasis7_runtime",
         "target_kind": "lib",
         "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "exact",
-        "selector": "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_positional_scheduler_original",
-        "elapsed_ms": 68000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "exact",
-        "selector": "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_rejects_stale_cancelled_foreign_and_wrong_parent_bindings",
-        "elapsed_ms": 118000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
         "variant": "required",
         "mode": "exact",
         "selector": "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics",
         "elapsed_ms": 65000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "exact",
-        "selector": "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_validates_whole_proof_ledger_bindings",
-        "elapsed_ms": 120000
       },
       {
         "package": "oasis7_runtime",
@@ -820,8 +757,8 @@
         "target_name": "oasis7_runtime",
         "variant": "required-full",
         "mode": "exact",
-        "selector": "tests::economy_bootstrap::install_m4_economy_bootstrap_modules_injects_layered_profiles",
-        "elapsed_ms": 720000
+        "selector": "tests::agent_default_modules::scenario_modules_replay_keeps_state_consistent",
+        "elapsed_ms": 75000
       },
       {
         "package": "oasis7_runtime",
@@ -831,24 +768,6 @@
         "mode": "exact",
         "selector": "tests::agent_delegation::batch_stack::known_product_stack_limits_match_real_standard_validators",
         "elapsed_ms": 480000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "exact",
-        "selector": "tests::storage_footprint_fixture::storage_footprint_fixture_baseline_covers_2500_ticks",
-        "elapsed_ms": 90000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "exact",
-        "selector": "tests::agent_default_modules::scenario_modules_replay_keeps_state_consistent",
-        "elapsed_ms": 75000
       },
       {
         "package": "oasis7_runtime",
@@ -882,6 +801,15 @@
         "target_kind": "lib",
         "target_name": "oasis7_runtime",
         "variant": "required-full",
+        "mode": "exact",
+        "selector": "tests::economy_bootstrap::install_m4_economy_bootstrap_modules_injects_layered_profiles",
+        "elapsed_ms": 720000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
         "mode": "filter",
         "selector": "tests::gameplay_bootstrap::",
         "elapsed_ms": 140000
@@ -894,6 +822,87 @@
         "mode": "filter",
         "selector": "tests::power_bootstrap::",
         "elapsed_ms": 180000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "exact",
+        "selector": "tests::storage_footprint_fixture::storage_footprint_fixture_baseline_covers_2500_ticks",
+        "elapsed_ms": 90000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "exact",
+        "selector": "world::cognition_expiry::fields::tests::paid_expiry_pair_handles_pending_noop_and_saturated_tick_bounds",
+        "elapsed_ms": 160000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "exact",
+        "selector": "world::cognition_expiry::fields::tests::paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix",
+        "elapsed_ms": 425000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "exact",
+        "selector": "world::cognition_expiry::fields::tests::paid_expiry_pair_rejects_forged_clock_and_stale_journal_guards",
+        "elapsed_ms": 188000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "exact",
+        "selector": "world::cognition_expiry::scheduler_writes::tests::scheduler_expiry_publishes_positional_legacy_root_replacement_image",
+        "elapsed_ms": 80000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "exact",
+        "selector": "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_duplicate_and_malformed_binding_diagnostics",
+        "elapsed_ms": 70000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "exact",
+        "selector": "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_positional_scheduler_original",
+        "elapsed_ms": 68000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "exact",
+        "selector": "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_rejects_stale_cancelled_foreign_and_wrong_parent_bindings",
+        "elapsed_ms": 118000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "exact",
+        "selector": "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_validates_whole_proof_ledger_bindings",
+        "elapsed_ms": 120000
       },
       {
         "package": "oasis7_runtime",
@@ -1041,15 +1050,6 @@
       },
       {
         "package": "oasis7_wasm_materializer",
-        "target_kind": "lib",
-        "target_name": "oasis7_wasm_materializer",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 6
-      },
-      {
-        "package": "oasis7_wasm_materializer",
         "target_kind": "bin",
         "target_name": "hydrate_builtin_wasm",
         "variant": "required",
@@ -1065,6 +1065,15 @@
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 40
+      },
+      {
+        "package": "oasis7_wasm_materializer",
+        "target_kind": "lib",
+        "target_name": "oasis7_wasm_materializer",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 6
       },
       {
         "package": "oasis7_world_incremental",
@@ -1143,6 +1152,15 @@
         "target_kind": "lib",
         "target_name": "oasis7_world_state",
         "variant": "required",
+        "mode": "filter",
+        "selector": "control_page_cbor::queue::effects_order::",
+        "elapsed_ms": 12000
+      },
+      {
+        "package": "oasis7_world_state",
+        "target_kind": "lib",
+        "target_name": "oasis7_world_state",
+        "variant": "required",
         "mode": "exact",
         "selector": "control_page_cbor::queue::effects_order::prefix::authorization::tests::large_tests::default_8192_links_with_small_delta_match_old_bytes_without_hash_read_registration",
         "elapsed_ms": 15000
@@ -1155,15 +1173,6 @@
         "mode": "exact",
         "selector": "control_page_cbor::queue::effects_order::tests::isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_parent",
         "elapsed_ms": 45000
-      },
-      {
-        "package": "oasis7_world_state",
-        "target_kind": "lib",
-        "target_name": "oasis7_world_state",
-        "variant": "required",
-        "mode": "filter",
-        "selector": "control_page_cbor::queue::effects_order::",
-        "elapsed_ms": 12000
       },
       {
         "package": "oasis7_world_state",
@@ -1953,6 +1962,7 @@
     "oasis7_provider_tools",
     "oasis7_viewer_runtime",
     "oasis7_viewer_codec",
+    "oasis7_distfs_feedback",
     "oasis7_observability",
     "oasis7_hosted_access",
     "oasis7_wasm_materializer",
@@ -3678,6 +3688,9 @@
     "oasis7_distfs": {
       "ordinary_package": false
     },
+    "oasis7_distfs_feedback": {
+      "ordinary_package": true
+    },
     "oasis7_domain_types": {
       "ordinary_package": false,
       "support_profile": {
@@ -4048,6 +4061,9 @@
     ],
     "oasis7_dev_test_worker": [
       "workspace_support"
+    ],
+    "oasis7_distfs_feedback": [
+      "oasis7_required"
     ],
     "scenario_test_runner": [
       "oasis7_required"

@@ -1,14 +1,15 @@
 use super::*;
+use oasis7_runtime::{WorldEvent, WorldEventBody};
+
 /// Bind logical World capability counters inside the formal audience leaf.
 pub fn from_formal_committed_world(
     world: &World,
     agent: Option<&str>,
     reader: &str,
 ) -> Result<WorldServiceProjection, String> {
-    let mut projection = from_committed_world(world, agent, reader)?;
+    let mut projection = committed_fields(world, agent, reader)?;
     let (header, start) = super::super::formal_projection_header::committed_header(world)?;
-    projection.events =
-        super::super::formal_projection_header::current_era_events(world, start, agent);
+    projection.events = visible_events_from(world, start, agent);
     projection.formal_commit_header = Some(header);
     Ok(projection)
 }
@@ -16,6 +17,17 @@ pub fn from_formal_committed_world(
 /// Pure formatting after audience authorization. Shared by response reads
 /// and formal commit commitments so they cannot drift to different views.
 pub fn from_committed_world(
+    world: &World,
+    agent: Option<&str>,
+    reader: &str,
+) -> Result<WorldServiceProjection, String> {
+    let mut projection = committed_fields(world, agent, reader)?;
+    projection.events = visible_events_from(world, 0, agent);
+    Ok(projection)
+}
+
+// Defer event collection until the stream's retained window is known.
+fn committed_fields(
     world: &World,
     agent: Option<&str>,
     reader: &str,
@@ -58,17 +70,21 @@ pub fn from_committed_world(
             }
         }
     }
-    projection.events = world
+    Ok(projection)
+}
+
+fn visible_events_from(world: &World, start: usize, agent: Option<&str>) -> Vec<WorldEvent> {
+    world
         .journal()
         .events
         .iter()
+        .skip(start)
         .filter(|event| match &event.body {
-            oasis7_runtime::WorldEventBody::Domain(domain) => {
+            WorldEventBody::Domain(domain) => {
                 agent.is_some_and(|agent| domain.agent_id() == Some(agent))
             }
             _ => false,
         })
         .cloned()
-        .collect();
-    Ok(projection)
+        .collect()
 }

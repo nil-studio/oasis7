@@ -65,6 +65,12 @@ impl World {
         )?;
         Ok(RecipeExecutionReadiness { local_shortage_delay_ticks, shortage_reason })
     }
+    /// Allocator era recorded in a checkpoint. At MAX it already names the
+    /// next era, so this is distinct from an observer's last-event position.
+    pub fn event_id_allocator_era(&self) -> u64 {
+        self.next_event_id_era
+    }
+
     /// Full rolling journal cursor, including the era when scalar event IDs wrap.
     pub fn last_journal_event_position(&self) -> JournalEventPosition {
         JournalEventPosition {

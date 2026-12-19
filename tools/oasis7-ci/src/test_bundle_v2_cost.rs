@@ -254,7 +254,8 @@ pub(crate) fn parse_environment_requirements(
         }
     }
 
-    let mut expected: BTreeMap<(String, String, String, String), (Vec<String>, bool)> = BTreeMap::new();
+    type EnvTargetKey = (String, String, String, String);
+    let mut expected: BTreeMap<EnvTargetKey, (Vec<String>, bool)> = BTreeMap::new();
     for row_val in targets {
         let row = row_val.as_object().ok_or("invalid environment target classification")?;
         let (Some(pkg), Some(kind), Some(tname), Some(var), Some(req_host)) = (
@@ -610,6 +611,7 @@ pub(crate) fn split_batch_across_owners_v2(
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
     use crate::json_lite::parse_json_strict;

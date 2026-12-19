@@ -32,7 +32,6 @@ pub fn canonical_recipe_base_duration_ticks(recipe_id: &str) -> Option<u32> {
     }
 }
 
-// dark: #9836
 /// Computes the effective duration ticks for a built-in recipe under optional
 /// `throughput_quantum_k` (`Some(K)` => `batches.div_ceil(K)`, `None` => legacy base `1`).
 pub fn canonical_recipe_effective_duration_ticks(

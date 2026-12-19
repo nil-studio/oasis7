@@ -93,8 +93,10 @@ fn compare_once(
     new
 }
 
-fn restore(world: &World) -> World {
-    let snapshot = world.snapshot_with_chain_resource_context(
+// The default persistence snapshot binds the fallback World. Restoring a
+// read fixture must keep the manifest and cognition on the same World.
+fn read_checkpoint(world: &World) -> oasis7_runtime::Snapshot {
+    world.snapshot_with_chain_resource_context(
         oasis7_runtime::ChainResourceDerivationContext {
             world_id: "read-world",
             chain_id: "read-chain",
@@ -106,7 +108,11 @@ fn restore(world: &World) -> World {
         },
         "config",
         "generation",
-    );
+    )
+}
+
+fn restore(world: &World) -> World {
+    let snapshot = read_checkpoint(world);
     let snapshot_json = oasis7_world_state::codec::snapshot_json(&snapshot).unwrap();
     let snapshot = oasis7_world_state::codec::snapshot_from_json(&snapshot_json).unwrap();
     let journal_json = oasis7_world_state::codec::journal_json(world.journal()).unwrap();
@@ -288,6 +294,110 @@ fn cognition_each_context_field_keeps_its_required_type_and_error_message() {
             });
             let error = compare(&world, Some("7"), &owner()).unwrap_err();
             assert!(error.contains(if missing { "missing field" } else { "invalid" }));
+        }
+    }
+}
+
+#[test]
+fn retained_events_preserve_signed_scopes_and_formal_projection_leaves() {
+    use crate::formal_projection::{ProjectionAudienceV1, projection_leaf};
+    use oasis7_client_api::world_service::FormalProjectionCommitHeaderV1;
+    use oasis7_runtime::{DomainEvent, WorldEvent, WorldEventBody};
+
+    // Identity publication seals the tick's event IDs. Restore each retained
+    // prefix first, then install the owner through the real publication path.
+    let seed = super::read_contract_tests::bound_world_before_identity("read-world");
+    assert!(seed.tick_consensus_records().is_empty());
+    let owner = owner();
+    for (ids, high, floor, start) in [
+        (vec![], 0, 1, 0),
+        (vec![], 72, 73, 0),
+        (vec![71, 72], 72, 71, 0),
+        (vec![u64::MAX - 1], u64::MAX - 1, u64::MAX - 1, 0),
+        (vec![u64::MAX], u64::MAX, u64::MAX, 0),
+        (vec![u64::MAX, 1, 2], 2, 1, 1),
+    ] {
+        let mut journal = seed.journal().clone();
+        journal.events = ids
+            .into_iter()
+            .map(|id| WorldEvent {
+                id,
+                time: 0,
+                caused_by: None,
+                body: WorldEventBody::Domain(DomainEvent::AgentRegistered {
+                    registration_contract_version: 0,
+                    agent_id: if id == 1 { "other" } else { "7" }.into(),
+                    pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+                }),
+            })
+            .collect();
+        let mut checkpoint = read_checkpoint(&seed);
+        checkpoint.journal_len = journal.len();
+        checkpoint.journal_commitment = journal.commitment().unwrap();
+        checkpoint.event_id_era = 7;
+        checkpoint.last_event_id = high;
+        let mut world = World::from_snapshot(checkpoint, journal).unwrap();
+        let binding = world.current_cognition_runtime_binding().unwrap();
+        assert_eq!(binding.world_id, "read-world");
+        assert_eq!(world.snapshot().last_event_id, high);
+        for (agent, reader, audience) in [
+            (None, "", ProjectionAudienceV1::public()),
+            (
+                Some("7"),
+                owner.as_str(),
+                ProjectionAudienceV1::agent("7", owner.clone()).unwrap(),
+            ),
+        ] {
+            let (start, floor) = if agent.is_some() {
+                world
+                    .install_capability_agent_identity("7", "owner", 1)
+                    .unwrap();
+                world.verify_tick_consensus_chain().unwrap();
+                // Installing the identity appends one non-domain event. Only
+                // the MAX checkpoint starts a new era at this publication.
+                if high == u64::MAX {
+                    (1, 1)
+                } else {
+                    (start, floor)
+                }
+            } else {
+                (start, floor)
+            };
+            let snapshot = world.snapshot();
+            assert_eq!(world.event_id_allocator_era(), snapshot.event_id_era);
+            let revocations = world.capability_revocation_state();
+            let header = FormalProjectionCommitHeaderV1 {
+                authority_generation: revocations
+                    .authority_records
+                    .values()
+                    .map(|record| record.governance_epoch)
+                    .max()
+                    .unwrap_or(0),
+                permission_generation: revocations.epoch,
+                event_id_era: snapshot
+                    .event_id_era
+                    .saturating_sub(u64::from(snapshot.last_event_id == u64::MAX)),
+                journal_retention_floor: floor,
+                journal_high_watermark: snapshot.last_event_id,
+                governance_membership: Some(world.governance_membership_projection().unwrap()),
+            };
+            // The frozen formatter checks ordinary signatures over all visible
+            // retained events. Only the latest era belongs in the formal leaf.
+            let mut expected = compare_once(&world, agent, reader).unwrap();
+            expected.events = world.journal().events[start..]
+                .iter()
+                .filter(|event| agent.is_some() && matches!(
+                    &event.body,
+                    WorldEventBody::Domain(DomainEvent::AgentRegistered { agent_id, .. }) if agent_id == "7"
+                ))
+                .cloned()
+                .collect();
+            expected.formal_commit_header = Some(header);
+            let actual = super::from_formal_committed_world(&world, agent, reader).unwrap();
+            assert_eq!(
+                projection_leaf(&audience, &actual).unwrap(),
+                projection_leaf(&audience, &expected).unwrap(),
+            );
         }
     }
 }

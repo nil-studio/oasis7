@@ -291,7 +291,7 @@ fn cursor(pinned: &PinnedWorld, scope: &str, sequence: u64) -> EventCursor {
     EventCursor {
         stream_id: format!("domain-events:{}", pinned.commit.world.world_id),
         scope_id: scope.into(),
-        era: pinned.world.snapshot().event_id_era,
+        era: pinned.world.event_id_allocator_era(),
         sequence,
         commit: pinned.commit.clone(),
     }

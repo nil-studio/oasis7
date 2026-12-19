@@ -14,7 +14,7 @@ fn public(n: u8) -> String {
 fn populated_world() -> World {
     populated_world_with_binding("read-world")
 }
-pub(super) fn populated_world_with_binding(world_id: &str) -> World {
+pub(super) fn bound_world_before_identity(world_id: &str) -> World {
     let mut seed = World::new();
     seed.submit_action(oasis7_runtime::Action::RegisterAgent {
         agent_id: "7".into(),
@@ -48,6 +48,11 @@ pub(super) fn populated_world_with_binding(world_id: &str) -> World {
     world
         .bind_cognition_runtime(world_id, "main", 0, None, "pending", 0)
         .unwrap();
+    world
+}
+
+pub(super) fn populated_world_with_binding(world_id: &str) -> World {
+    let mut world = bound_world_before_identity(world_id);
     world
         .install_capability_agent_identity("7", "owner", 1)
         .unwrap();

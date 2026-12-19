@@ -1,6 +1,5 @@
 //! Authoritative world-state resolvers for recipe batch pacing `D = ceil(b / K)`
 //! and progressive `durability_ppm` performance thresholds.
-// dark: #9836
 
 use super::super::factory_durability_projection::normalized_factory_durability_ppm;
 use super::*;

@@ -1,6 +1,5 @@
 //! Pure deterministic `StandingPolicyV1` lifecycle reducer and atomic
 //! submission boundary hard-guardrail state machine (`DES-WR-IA-013`).
-// dark: #9838
 
 use crate::types::{WorldEventId, WorldTime};
 pub use oasis7_agent_api::dilemma_projection::*;
