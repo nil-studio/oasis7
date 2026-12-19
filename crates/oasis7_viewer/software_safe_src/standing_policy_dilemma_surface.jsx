@@ -1,6 +1,7 @@
 import { For, Show, createSignal } from "solid-js";
 
 const RECOVERY_POWER_ACTIONS = ["build_factory_radiation_power_mk1", "build_factory_thermal_power_mk1", "schedule_recipe_miner_extract_carbon_fuel"];
+const DELEGABLE_KINDS = ["MoveAgent", "TransferMaterial", "ScheduleRecipe"];
 const requireMethod = (core, name) => { if (typeof core?.[name] !== "function") throw new Error(`${name} is unavailable on viewer core`); return (...a) => core[name](...a); };
 const checkResult = (r) => { if (!r || r.ok === false || r.accepted === false) throw new Error(String(r?.reason || r?.effect || "dilemma action rejected")); return r; };
 const updatedGuardrails = (g, c) => {
@@ -9,31 +10,28 @@ const updatedGuardrails = (g, c) => {
   return t === "electricity_floor_breached" ? { ...g, electricity_floor: v } : t === "durability_below_threshold" ? { ...g, min_durability_ppm: v } : t === "batch_per_job_exceeded" ? { ...g, max_batch_per_job: Math.max(1, v) } : t === "transit_loss_exceeded" ? { ...g, max_transit_loss_bps: Math.min(10000, v) } : null;
 };
 
+async function renewGrantAndMaybeResume(sendAgency, core, gp, pol, origGrant, limitHint) {
+  const now = Number(core?.state?.logicalTime ?? core?.state?.snapshot?.time ?? 0), objId = origGrant?.object_id || pol?.target_scope?.object_id;
+  const actionKinds = origGrant?.action_kinds?.length ? origGrant.action_kinds : (pol?.target_scope?.allowed_action_kinds || []);
+  if (!objId || !actionKinds.length || actionKinds.some((k) => !DELEGABLE_KINDS.includes(k))) throw new Error("original delegation grant scope unavailable; refresh snapshot");
+  const srcId = origGrant?.source_id || pol?.grant_source, grants = (gp?.delegation_authorizations || gp?.primary_intent?.agency_read_model?.delegation_authorizations || []).map((a) => a?.grant || a);
+  for (const g of grants.filter((g) => g && !g.revoked && g.object_id === objId && (!srcId || !g.source_id || g.source_id === srcId) && (g.action_kinds || []).some((k) => actionKinds.includes(k)))) {
+    checkResult(await sendAgency({ operation: "revoke_delegation", grant_id: g.grant_id, expected_revision: g.revision }));
+  }
+  const grantId = `grant-${objId}-${now}-${Date.now()}`, res = checkResult(await sendAgency({ operation: "install_delegation", grant_id: grantId, object_id: objId, action_kinds: actionKinds, period_id: `period-${now}-${Date.now()}`, valid_from_tick: now, valid_until_tick: now + 1000, limit_units: Math.max(100, Number(limitHint || origGrant?.limit_units || 50) * 2) }));
+  return pol ? checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, updated_bound_grant_id: grantId, expected_grant_revision: Number(res?.response?.data?.authorization?.grant?.revision || 1), blocker_cleared_ack: false })) : res;
+}
+
 async function dispatchDilemmaOption(core, agentId, card, opt, gp) {
   const cause = card?.escalation_cause || {}, policies = gp?.standing_policies || [], pid = cause.policy_id, pol = policies.find((p) => p.policy_id === pid), ref = String(opt?.action_ref || "");
-  const sendAgency = (cmd) => requireMethod(core, "sendAgencyControl")(agentId, cmd, null, { awaitAck: true });
-  if (opt.kind === "reconcile_original_request") {
-    return checkResult(await sendAgency({ operation: "reconcile_original_request", policy_id: pid || ref.split(":")[2] || "unknown_policy", request_id: cause.blocking_request_id || pol?.last_submitted_request?.request_id || ref.split(":")[3] || "unknown_request" }));
-  }
-  if (ref.startsWith("standing_policy:pause:")) {
-    if (!pol) throw new Error("standing policy snapshot missing; refresh before pausing");
-    return checkResult(await sendAgency({ operation: "pause_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision }));
-  }
-  if (ref.startsWith("standing_policy:resume:")) {
-    if (!pol) throw new Error("standing policy snapshot missing; refresh before resuming");
-    const ug = updatedGuardrails(pol.guardrails, cause);
-    return checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, ...(ug ? { updated_guardrails: ug } : {}), blocker_cleared_ack: true }));
-  }
+  const sendAgency = (cmd) => requireMethod(core, "sendAgencyControl")(agentId, cmd, null, { awaitAck: true }), auths = gp?.delegation_authorizations || gp?.primary_intent?.agency_read_model?.delegation_authorizations || [];
+  if (opt.kind === "reconcile_original_request") return checkResult(await sendAgency({ operation: "reconcile_original_request", policy_id: pid || ref.split(":")[2] || "unknown_policy", request_id: cause.blocking_request_id || pol?.last_submitted_request?.request_id || ref.split(":")[3] || "unknown_request" }));
+  if (ref.startsWith("standing_policy:pause:")) { if (!pol) throw new Error("standing policy snapshot missing; refresh before pausing"); return checkResult(await sendAgency({ operation: "pause_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision })); }
+  if (ref.startsWith("standing_policy:resume:")) { if (!pol) throw new Error("standing policy snapshot missing; refresh before resuming"); const ug = updatedGuardrails(pol.guardrails, cause); return checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, ...(ug ? { updated_guardrails: ug } : {}), blocker_cleared_ack: true })); }
   if (ref.startsWith("standing_policy:renew_grant:") || ref.startsWith("agency_control:install_delegation:")) {
-    const now = Number(core?.state?.logicalTime ?? core?.state?.snapshot?.time ?? 0), objId = pol?.target_scope?.object_id || cause.target_object_id || ref.slice(ref.lastIndexOf(":") + 1);
-    const rawKinds = (pol?.target_scope?.allowed_action_kinds || []).filter((k) => ["MoveAgent", "TransferMaterial", "ScheduleRecipe"].includes(k)), actionKinds = rawKinds.length ? rawKinds : ["TransferMaterial", "ScheduleRecipe"];
-    const grants = (gp?.delegation_authorizations || gp?.primary_intent?.agency_read_model?.delegation_authorizations || []).map((a) => a?.grant || a);
-    for (const g of grants.filter((g) => g && !g.revoked && g.object_id === objId && (!pol?.grant_source || !g.source_id || g.source_id === pol.grant_source) && (g.action_kinds || []).some((k) => actionKinds.includes(k)))) {
-      checkResult(await sendAgency({ operation: "revoke_delegation", grant_id: g.grant_id, expected_revision: g.revision }));
-    }
-    const grantId = `grant-${objId}-${now}-${Date.now()}`, res = checkResult(await sendAgency({ operation: "install_delegation", grant_id: grantId, object_id: objId, action_kinds: actionKinds, period_id: `period-${now}-${Date.now()}`, valid_from_tick: now, valid_until_tick: now + 1000, limit_units: Math.max(100, Number(cause.threshold_value || 50) * 2) }));
-    const rev = Number(res?.response?.data?.authorization?.grant?.revision || 1);
-    return ref.startsWith("standing_policy:renew_grant:") && pol ? checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, updated_bound_grant_id: grantId, expected_grant_revision: rev, blocker_cleared_ack: false })) : res;
+    const optId = String(opt?.option_id || ""), gid = pol?.bound_grant_id || (optId.startsWith("renew_grant:") ? optId.slice(12) : cause.grant_id || ""), objHint = cause.target_object_id || ref.slice(ref.lastIndexOf(":") + 1);
+    const grants = auths.map((a) => a?.grant || a).filter(Boolean), byObj = !gid && objHint ? grants.filter((g) => !g.revoked && g.object_id === objHint) : [];
+    return renewGrantAndMaybeResume(sendAgency, core, gp, ref.startsWith("standing_policy:renew_grant:") ? pol : null, (gid ? grants.find((g) => g.grant_id === gid) : null) || (byObj.length === 1 ? byObj[0] : null), cause.threshold_value);
   }
   if (ref.startsWith("agency_control:interrupt_intent:")) {
     const id = ref.slice("agency_control:interrupt_intent:".length) || cause.intent_id, pi = gp?.primary_intent;
@@ -41,35 +39,38 @@ async function dispatchDilemmaOption(core, agentId, card, opt, gp) {
     return checkResult(await sendAgency({ operation: "interrupt_pending_intent", control_id: `hold-${id}-${Date.now()}`, intent_id: id, request_digest: pi.request_digest }));
   }
   if (ref.startsWith("gameplay:hold_factory:")) {
-    const tid = ref.slice("gameplay:hold_factory:".length) || cause.target_object_id, ap = policies.find((p) => p.target_scope?.object_id === tid && !["paused_by_owner", "revoked", "completed"].includes(p.status?.status));
-    return ap ? checkResult(await sendAgency({ operation: "pause_standing_policy", policy_id: ap.policy_id, expected_policy_revision: ap.revision })) : checkResult(requireMethod(core, "sendControl")("pause"));
+    const tid = ref.slice("gameplay:hold_factory:".length) || cause.target_object_id, pi = gp?.primary_intent, ap = policies.find((p) => p.target_scope?.object_id === tid && !["paused_by_owner", "revoked", "completed"].includes(p.status?.status));
+    if (ap) return checkResult(await sendAgency({ operation: "pause_standing_policy", policy_id: ap.policy_id, expected_policy_revision: ap.revision }));
+    if (pi?.intent_id && pi?.request_digest && ["accepted", "blocked"].includes(pi?.status) && pi?.target_id === tid) return checkResult(await sendAgency({ operation: "interrupt_pending_intent", control_id: `hold-${pi.intent_id}-${Date.now()}`, intent_id: pi.intent_id, request_digest: pi.request_digest }));
+    throw new Error(`No active standing policy or targeted pending intent to hold on ${tid}`);
   }
-  if (ref.startsWith("gameplay:prepare_recovery:")) {
-    const tid = ref.slice("gameplay:prepare_recovery:".length) || cause.target_object_id || "factory", act = (gp?.available_actions || []).find((a) => RECOVERY_POWER_ACTIONS.includes(a?.action_id) && !a?.disabled_reason);
-    return act ? checkResult(requireMethod(core, "sendGameplayAction")(act)) : checkResult(requireMethod(core, "sendAgentChat")(agentId, `Prepare power and maintenance recovery for ${tid}`));
-  }
-  if (ref.startsWith("gameplay:clear_or_repair:")) {
-    const tid = ref.slice("gameplay:clear_or_repair:".length) || cause.target_object_id || "factory", act = (gp?.available_actions || []).find((a) => !a?.disabled_reason && /(clear|repair|maintain|transfer)/.test(String(a?.action_id || "")));
-    return act ? checkResult(requireMethod(core, "sendGameplayAction")(act)) : checkResult(requireMethod(core, "sendAgentChat")(agentId, `Transfer output to clear container or maintain durability on ${tid}`));
-  }
+  if (ref.startsWith("gameplay:prepare_recovery:")) { const tid = ref.slice("gameplay:prepare_recovery:".length) || cause.target_object_id || "factory", act = (gp?.available_actions || []).find((a) => RECOVERY_POWER_ACTIONS.includes(a?.action_id) && !a?.disabled_reason); return act ? checkResult(requireMethod(core, "sendGameplayAction")(act)) : checkResult(requireMethod(core, "sendAgentChat")(agentId, `Prepare power and maintenance recovery for ${tid}`)); }
+  if (ref.startsWith("gameplay:clear_or_repair:")) { const tid = ref.slice("gameplay:clear_or_repair:".length) || cause.target_object_id || "factory", act = (gp?.available_actions || []).find((a) => !a?.disabled_reason && /(clear|repair|maintain|transfer)/.test(String(a?.action_id || ""))); return act ? checkResult(requireMethod(core, "sendGameplayAction")(act)) : checkResult(requireMethod(core, "sendAgentChat")(agentId, `Transfer output to clear container or maintain durability on ${tid}`)); }
   return checkResult(requireMethod(core, "sendGameplayAction")(ref.startsWith("gameplay:") ? ref.slice(9) : ref));
 }
 
 export function StandingPolicyDilemmaSurface(props) {
   const [openStage, setOpenStage] = createSignal(null), [err, setErr] = createSignal(""), zh = () => String(props.locale || "en").startsWith("zh");
-  const gp = () => props.core?.state?.snapshot?.player_gameplay, inbox = () => gp()?.dilemma_inbox, folding = () => gp()?.starter_cognitive_folding;
+  const gp = () => props.core?.state?.snapshot?.player_gameplay, inbox = () => gp()?.dilemma_inbox, folding = () => gp()?.starter_cognitive_folding, pausedPolicies = () => (gp()?.standing_policies || []).filter((p) => p?.status?.status === "paused_by_owner");
   const serverErr = () => props.core?.state?.lastAgencyControlResponse?.status === "error" ? String(props.core.state.lastAgencyControlResponse.error?.message || props.core.state.lastAgencyControlResponse.error?.code || "agency control rejected") : "";
   const visibleOptions = (c) => c?.escalation_cause?.priority_class === "prior_outcome_unknown" ? (c.verified_options || []).filter((o) => o.kind === "reconcile_original_request" && !o.creates_new_request_identity).slice(0, 1) : (c?.verified_options || []).slice(0, 3);
-  const runOpt = async (card, opt) => { try { setErr(""); if (props.core?.state) props.core.state.lastAgencyControlResponse = null; await dispatchDilemmaOption(props.core, props.agentId, card, opt, gp()); } catch (e) { setErr(String(e?.message || e)); } };
-  return <Show when={inbox()?.cards?.length || folding()}>
+  const runSafe = async (fn) => { try { setErr(""); if (props.core?.state) props.core.state.lastAgencyControlResponse = null; await fn(); } catch (e) { setErr(String(e?.message || e)); } };
+  const resumePaused = async (pol) => {
+    const sendAgency = (cmd) => requireMethod(props.core, "sendAgencyControl")(props.agentId, cmd, null, { awaitAck: true }), now = Number(props.core?.state?.logicalTime ?? props.core?.state?.snapshot?.time ?? 0);
+    const auth = (gp()?.delegation_authorizations || []).find((a) => (a?.grant || a)?.grant_id === pol.bound_grant_id), g = auth?.grant || auth;
+    return g && !g.revoked && now >= Number(g.valid_from_tick ?? 0) && now <= Number(g.valid_until_tick ?? Infinity) && Number(auth?.remaining_units ?? 1) > 0
+      ? checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, blocker_cleared_ack: true })) : renewGrantAndMaybeResume(sendAgency, props.core, gp(), pol, g, g?.limit_units);
+  };
+  return <Show when={inbox()?.cards?.length || pausedPolicies().length || folding()}>
     <section class="standing-policy-dilemma-surface" data-dilemma-inbox-surface aria-live="polite">
       <Show when={inbox()?.window_completeness === "snapshot_fallback_with_gap"}><p class="badge badge--warn" data-dilemma-window-gap="1" role="status">{zh() ? "事件日志存在截断缺口：仅展示当前权威余额快照，不合成离线产出。" : "Event window gap detected: showing current authoritative snapshot balances without synthesizing offline output."}</p></Show>
       <For each={(inbox()?.cards || []).slice(0, 2)}>{(card) => <article class="card" data-dilemma-card={card.card_id} data-dilemma-priority={card.escalation_cause?.priority_class}>
         <div class="badge-row"><span class="badge badge--warn">{card.escalation_cause?.priority_class}</span><Show when={card.escalation_cause?.policy_id}><span class="badge">{`policy=${card.escalation_cause.policy_id}`}</span></Show></div>
         <p>{card.escalation_cause?.summary}</p>
         <Show when={(card.settled_progress_summary?.settled_output_stacks || []).length > 0}><p data-dilemma-settled-outputs>{zh() ? "已结算净产出: " : "Settled net output: "}{card.settled_progress_summary.settled_output_stacks.map((s) => `${s.kind}×${s.amount}`).join(", ")}</p></Show>
-        <div class="toolbar"><For each={visibleOptions(card)}>{(opt) => <button type="button" disabled={!opt.allowed} data-dilemma-option={opt.kind} data-dilemma-reconcile-only={card.escalation_cause?.priority_class === "prior_outcome_unknown" ? "1" : undefined} onClick={() => void runOpt(card, opt)}>{opt.label}</button>}</For></div>
+        <div class="toolbar"><For each={visibleOptions(card)}>{(opt) => <button type="button" disabled={!opt.allowed} data-dilemma-option={opt.kind} data-dilemma-reconcile-only={card.escalation_cause?.priority_class === "prior_outcome_unknown" ? "1" : undefined} onClick={() => void runSafe(() => dispatchDilemmaOption(props.core, props.agentId, card, opt, gp()))}>{opt.label}</button>}</For></div>
       </article>}</For>
+      <For each={pausedPolicies()}>{(pol) => <div class="toolbar" data-paused-standing-policy={pol.policy_id}><span class="badge">{`${pol.policy_id}: ${zh() ? "已暂停" : "paused"}`}</span><button type="button" data-resume-standing-policy={pol.policy_id} disabled={["pending", "outcome_unknown"].includes(pol?.last_submitted_request?.disposition?.state)} onClick={() => void runSafe(() => resumePaused(pol))}>{zh() ? "恢复策略" : "Resume policy"}</button><button type="button" data-revoke-standing-policy={pol.policy_id} onClick={() => void runSafe(async () => checkResult(await requireMethod(props.core, "sendAgencyControl")(props.agentId, { operation: "revoke_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision }, null, { awaitAck: true })))}>{zh() ? "撤销" : "Revoke"}</button></div>}</For>
       <Show when={err() || serverErr()}><p role="status" data-dilemma-error>{err() || serverErr()}</p></Show>
       <Show when={folding()}>{(f) => <div data-starter-cognitive-folding>
         <div class="badge-row" data-foreground-resources><span class="badge badge--good">{`${zh() ? "电力" : "Electricity"}=${f().owner_electricity}`}</span><For each={f().foreground_materials || []}>{(mat) => <span class={mat.is_byproduct ? "badge badge--warn" : "badge"} data-byproduct-material={mat.is_byproduct ? "1" : undefined}>{`${mat.label}: ${mat.amount}${mat.is_byproduct ? (zh() ? " (副产物)" : " (byproduct)") : ""}`}</span>}</For></div>
