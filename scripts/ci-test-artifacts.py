@@ -577,15 +577,19 @@ def _resolve_real_cargo_and_env() -> tuple[str, dict[str, str]]:
 def _is_usable_oasis7_ci_bin(cand: Path) -> bool:
     if not cand.is_file() or not os.access(cand, os.X_OK):
         return False
-    if _is_native_binary_file(cand):
-        return True
-    try:
-        if 'execute-lane' in cand.read_bytes()[:65536].decode('utf-8', errors='ignore'):
+    if not _is_native_binary_file(cand):
+        try:
+            head_text = cand.read_bytes()[:65536].decode('utf-8', errors='ignore')
+        except OSError:
+            return False
+        if 'execute-lane' in head_text and "unknown subcommand 'execute-lane'" not in head_text:
             return True
+    try:
+        rc, out, err = _spawn_real_process([str(cand), 'execute-lane'])
     except OSError:
         return False
-    rc, out, err = _spawn_real_process([str(cand), 'execute-lane'])
-    return bool(rc != 0 or out.strip() or err.strip())
+    combined = f'{out}\n{err}'
+    return "unknown subcommand 'execute-lane'" not in combined and bool(rc != 0 or out.strip() or err.strip())
 
 
 def _is_usable_test_bundle_bin(cand: Path) -> bool:
@@ -640,7 +644,7 @@ def _resolve_oasis7_ci_bin() -> Path:
     temp_target_dir = Path(os.environ.get('RUNNER_TEMP') or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-1.4.0-{_REAL_GETUID()}'
     roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
     candidates = ([Path(env_val)] if env_val else []) + [
-        *(Path(f'/opt/oasis7-ci/{ver}/bin/oasis7-ci') for ver in ('1.4.0', '1.3.0', '1.2.0', '1.1.0')),
+        *(Path(f'/opt/oasis7-ci/{ver}/bin/oasis7-ci') for ver in ('1.4.0', '1.3.0')),
         temp_target_dir / 'release/oasis7-ci',
         *(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug')),
     ]
