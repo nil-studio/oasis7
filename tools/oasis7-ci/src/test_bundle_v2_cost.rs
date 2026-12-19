@@ -921,4 +921,27 @@ mod tests {
             assert_eq!(r_assignment.buckets[o].len(), 1);
         }
     }
+
+    #[test]
+    fn split_harness_shared_binary_dependency_allowed_in_common() {
+        let mut policy = TestBundlePolicy::default();
+        policy.primary_runtime_target = Some(crate::test_bundle_partition::TargetMatchRule {
+            package: "pkg_rt".to_string(),
+            target: "pkg_rt".to_string(),
+            target_kind: "lib".to_string(),
+            variant: "required".to_string(),
+        });
+        policy.binary_dependencies.insert("rt".to_string(), vec!["worker-dep".to_string()]);
+
+        let manifest_json = format!(
+            "{{\"scope\": \"ordinary\", \"binaries\": {{\"rt\": {}, \"worker-dep\": {}}}}}",
+            make_bin_json("pkg_rt", "pkg_rt", "lib", "required", true, &["c0", "c1", "c2", "c3"], None),
+            make_bin_json("pkg_worker", "worker_dep", "bin", "required", false, &[], None)
+        );
+        let plan_json = r#"{"ordinary_artifact_partition_version": 2, "ordinary_partitions": ["n-0", "n-1"]}"#;
+        let bundle = ParsedBundle::from_manifest(parse_obj(&manifest_json)).unwrap();
+        let deliv = compute_delivery_layout(&bundle, Some(&parse_obj(plan_json)), &policy, false).unwrap();
+        assert!(deliv.layout["common"].contains(&"rt".to_string()));
+        assert!(deliv.layout["common"].contains(&"worker-dep".to_string()));
+    }
 }
