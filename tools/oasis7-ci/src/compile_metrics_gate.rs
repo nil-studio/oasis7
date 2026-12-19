@@ -1009,3 +1009,25 @@ pub fn cmd_compile_metrics_gate(args: &[String]) -> i32 {
     write_outputs(&parsed, "PASS", msg, &[], &row_summaries);
     0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compile_metrics_gate_pass_fail_and_negative_threshold() {
+        let dir = std::env::temp_dir().join(format!("ci_cmg_unit_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("comp.json");
+        let cur = "a".repeat(40);
+        let base = "b".repeat(40);
+        fs::write(&path, format!(
+            r#"{{"schema_version":2,"current_commit_oid":"{cur}","baseline_commit_oid":"{base}","baseline_ref":"{base}","measurement_identity":{{"package":"demo","binary":null,"check_only":true,"no_default_features":false,"warm_check_enabled":false}},"current":{{"schema_version":2,"commit_oid":"{cur}","package":"demo","binary":null,"check_only":true,"no_default_features":false,"warm_check_enabled":false,"package_count":10,"cargo_check_seconds":10.5,"cargo_build_release_seconds":null,"release_binary_bytes":null,"cargo_check_warm_seconds":null,"wasmtime_present":false,"wasm_executor_present":false}},"baseline":{{"schema_version":2,"commit_oid":"{base}","package":"demo","binary":null,"check_only":true,"no_default_features":false,"warm_check_enabled":false,"package_count":10,"cargo_check_seconds":10.0,"cargo_build_release_seconds":null,"release_binary_bytes":null,"cargo_check_warm_seconds":null,"wasmtime_present":false,"wasm_executor_present":false}},"metric_rows":[{{"metric":"cargo_check_seconds","baseline":10.0,"current":10.5,"delta":0.5,"percent":5.0}}]}}"#
+        )).unwrap();
+        let p = path.to_string_lossy().into_owned();
+        assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p.clone(), "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "10".into()]), 0);
+        assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p.clone(), "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "2".into()]), 1);
+        assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p, "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "-1".into()]), 2);
+        let _ = fs::remove_file(&path);
+    }
+}

@@ -301,7 +301,7 @@ fn is_lower_hex_len(s: &str, len: usize) -> bool {
 /// Match `v0-rust-<family>-<Linux|Windows_NT|Darwin>-<x64|arm64>-<env8>-<dep8>`.
 pub fn parse_rust_key(key: &str) -> Option<RustKeyParts> {
     let rest = key.strip_prefix("v0-rust-")?;
-    if rest.len() < 18 { return None; }
+    if !rest.is_ascii() || rest.len() < 18 { return None; }
     let dep = &rest[rest.len() - 8..];
     if !is_lower_hex_len(dep, 8) || rest.as_bytes()[rest.len() - 9] != b'-' { return None; }
     let before_dep = &rest[..rest.len() - 9];
@@ -900,14 +900,22 @@ pub fn run_plan_maintenance(args: &[String]) -> Result<(), String> {
     let policy = match obj.get("policy").and_then(JsonValue::as_object) { Some(p) => MaintenancePolicy::from_json(p)?, None => MaintenancePolicy::default() };
     let mode = obj.get("mode").and_then(JsonValue::as_str).unwrap_or("retention");
     let entries = validate_inventory(obj.get("entries").and_then(JsonValue::as_array).ok_or("plan-maintenance input missing 'entries' array")?)?;
-    let active_runs = match obj.get("active_runs").and_then(JsonValue::as_array) {
-        Some(arr) => validate_active_runs(arr, &policy, obj.get("repository").and_then(JsonValue::as_str))?,
-        None => Vec::new(),
+    let active_runs = match obj.get("active_runs") {
+        None | Some(JsonValue::Null) => Vec::new(),
+        Some(JsonValue::Array(arr)) => {
+            validate_active_runs(arr, &policy, obj.get("repository").and_then(JsonValue::as_str))?
+        }
+        Some(_) => return Err("active run inventory is not a list".to_string()),
     };
     let run_started_at = obj.get("run_started_at").and_then(JsonValue::as_str).ok_or("plan-maintenance input missing 'run_started_at'")?;
     let current_keys = match obj.get("current_keys") {
+        None | Some(JsonValue::Null) => match obj.get("current_key") {
+            None | Some(JsonValue::Null) => Vec::new(),
+            Some(JsonValue::Str(k)) => vec![k.clone()],
+            Some(_) => return Err("current_key must be a string".to_string()),
+        },
         Some(JsonValue::Array(arr)) => string_vec_from_array(arr, "current_keys")?,
-        _ => obj.get("current_key").and_then(JsonValue::as_str).map(|k| vec![k.to_string()]).unwrap_or_default(),
+        Some(_) => return Err("current_keys must be an array of strings".to_string()),
     };
     let plan = match mode {
         "bootstrap" => plan_bootstrap(&entries, &policy, run_started_at, &active_runs)?,
@@ -952,4 +960,55 @@ pub fn run_plan_maintenance(args: &[String]) -> Result<(), String> {
     }
     println!("{}", JsonValue::Object(out).to_compact_json());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_entry(id: i64, key: &str, ts: &str, size: i64) -> JsonValue {
+        parse_json_strict(&format!(
+            r#"{{"id":{id},"key":"{key}","ref":"refs/heads/main","version":"v1","created_at":"{ts}","last_accessed_at":"{ts}","size_in_bytes":{size}}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn parse_rust_key_handles_unicode_without_panicking() {
+        assert!(parse_rust_key("v0-rust-héllo-Linux-x64-12345678-éééé").is_none());
+        assert!(parse_rust_key("v0-rust-dep-Linux-x64-12345678-éaaaaaaa").is_none());
+        let p = MaintenancePolicy::default();
+        assert_eq!(inventory_family("v0-rust-dep-Linux-x64-12345678-éaaaaaaa", &p), "unknown");
+    }
+
+    #[test]
+    fn plan_maintenance_rejects_non_array_active_runs() {
+        let dir = std::env::temp_dir().join(format!("ci_maint_unit_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let p = dir.join("bad_runs.json");
+        fs::write(&p, r#"{"mode":"bootstrap","run_started_at":"2026-05-02T12:00:00Z","entries":[],"active_runs":{}}"#).unwrap();
+        let err = run_plan_maintenance(&["--input".into(), p.to_string_lossy().into_owned()]).unwrap_err();
+        assert!(err.contains("active run inventory is not a list"), "got: {err}");
+        let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn retention_and_bootstrap_preserve_active_cutoffs_and_block_ambiguous() {
+        let k1 = format!("formal-workspace-v3-{}-{}", "a".repeat(64), "1".repeat(40));
+        let k2 = format!("formal-workspace-v3-{}-{}", "a".repeat(64), "2".repeat(40));
+        let entries = validate_inventory(&[
+            mk_entry(1, &k1, "2026-05-01T00:00:00Z", 100),
+            mk_entry(2, &k2, "2026-05-02T00:00:00Z", 100),
+            mk_entry(3, "v0-rust-dep-Linux-x64-12345678-aaaaaaaa", "2026-05-01T00:00:00Z", 50),
+            mk_entry(4, "v0-rust-dep-Linux-x64-12345678-bbbbbbbb", "2026-05-01T00:00:00Z", 50),
+        ]).unwrap();
+        let mut policy = MaintenancePolicy::default();
+        policy.dependency_platforms.insert("dep".into(), [("Linux".into(), "x64".into())].into());
+        policy.legacy_dependency_namespaces.insert("dep".into());
+        let boot = plan_bootstrap(&entries, &policy, "2026-05-03T00:00:00Z", &[]).unwrap();
+        let deps = boot.as_object().unwrap()["dependencies"].as_object().unwrap();
+        assert_eq!(deps["blocked_groups"].as_array().unwrap().len(), 1);
+        let ret = plan_retention(&entries, &policy, &[k2], "2026-05-03T00:00:00Z", None, 2, &[]).unwrap();
+        assert_eq!(ret.as_object().unwrap()["delete"].as_array().unwrap().len(), 0);
+    }
 }
