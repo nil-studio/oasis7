@@ -7,8 +7,8 @@ fn canonical_player_intent_status(status: &str) -> Option<&'static str> {
     match status.trim() {
         "proposed" => Some("proposed"),
         "submitted" => Some("submitted"),
-        "accepted" | "accepted_new" | "reprioritized" | "unchanged" => Some("accepted"),
-        "blocked" | "resume_required" => Some("blocked"),
+        "accepted" => Some("accepted"),
+        "blocked" => Some("blocked"),
         "completed" => Some("completed"),
         "rejected" => Some("rejected"),
         "expired" => Some("expired"),
@@ -414,43 +414,34 @@ impl ViewerRuntimeLiveServer {
                         agency_read_model: None,
                     }
                 })
-            } else if self.chain_link_enabled() {
-                None
             } else {
-                // Prompt-control predates AgentIntentV2. Keep that handoff
-                // visible for compatibility, but mark it explicitly as a
-                // sidecar/unknown projection rather than runtime authority.
-                self.llm_sidecar
-                    .primary_intents
-                    .get(agent_id)
-                    .map(
-                        |legacy| crate::runtime_host::archive::PlayerGameplayPrimaryIntent {
-                            status: canonical_player_intent_status(&legacy.status)
-                                .unwrap_or("unavailable")
-                                .to_string(),
-                            message: legacy.message.clone(),
-                            resume_required: legacy.resume_required,
-                            schema_version: None,
-                            intent_id: None,
-                            agent_id: Some(agent_id.to_string()),
-                            kind: None,
-                            source: None,
-                            target_id: None,
-                            world_id: None,
-                            reorg_epoch: None,
-                            logical_time: None,
-                            updated_at: None,
-                            source_class: Some("prompt_control_compatibility".to_string()),
-                            freshness: Some("unknown".to_string()),
-                            control_state: Some("unknown".to_string()),
-                            event_seq: None,
-                            reason_code: None,
-                            reason_summary: None,
-                            receipt_ref: None,
-                            next_step: None,
-                            agency_read_model: None,
-                        },
-                    )
+                let (message, resume_required) =
+                    self.offline_prompt_goal(agent_id, snapshot_player_id?)?;
+                // Local Prompt guidance has no Runtime position or receipt.
+                Some(crate::runtime_host::archive::PlayerGameplayPrimaryIntent {
+                    status: if resume_required { "blocked" } else { "accepted" }.into(),
+                    message: Some(message.into()),
+                    resume_required,
+                    schema_version: None,
+                    intent_id: None,
+                    agent_id: Some(agent_id.to_string()),
+                    kind: None,
+                    source: None,
+                    target_id: None,
+                    world_id: None,
+                    reorg_epoch: None,
+                    logical_time: None,
+                    updated_at: None,
+                    source_class: Some("prompt_control_compatibility".to_string()),
+                    freshness: Some("unknown".to_string()),
+                    control_state: Some("unknown".to_string()),
+                    event_seq: None,
+                    reason_code: None,
+                    reason_summary: None,
+                    receipt_ref: None,
+                    next_step: None,
+                    agency_read_model: None,
+                })
             }
         });
         let mut model = runtime_state_to_simulator_model(
@@ -964,17 +955,9 @@ mod tests {
     #[test]
     fn player_status_projection_has_no_legacy_acceptance_aliases() {
         assert_eq!(canonical_player_intent_status("accepted"), Some("accepted"));
-        assert_eq!(
-            canonical_player_intent_status("accepted_new"),
-            Some("accepted")
-        );
-        assert_eq!(
-            canonical_player_intent_status("reprioritized"),
-            Some("accepted")
-        );
-        assert_eq!(
-            canonical_player_intent_status("resume_required"),
-            Some("blocked")
-        );
+        assert_eq!(canonical_player_intent_status("blocked"), Some("blocked"));
+        for obsolete in ["accepted_new", "reprioritized", "unchanged", "resume_required"] {
+            assert_eq!(canonical_player_intent_status(obsolete), None);
+        }
     }
 }

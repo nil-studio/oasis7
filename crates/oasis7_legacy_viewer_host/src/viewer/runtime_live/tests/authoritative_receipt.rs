@@ -290,17 +290,25 @@ fn recovery_generation_round_trip_preserves_revoked_session_policy_and_metadata(
             && entry.metadata.revoked_by.as_deref() == Some("security-ops")
     }));
 
-    assert_eq!(generation.schema_version, 2);
+    assert_eq!(generation.schema_version, 3);
     let current: serde_json::Value = serde_json::from_slice(&metadata).unwrap();
     let reject = |value| {
         assert!(serde_json::from_value::<RuntimeAuthoritativeRecoveryGeneration>(value).is_err());
     };
     reject(current["ack"].clone());
+    assert!(
+        current["session_side_effects"]
+            .get("primary_intents")
+            .is_none()
+    );
+    let mut obsolete = current.clone();
+    obsolete["session_side_effects"]["primary_intents"] = serde_json::json!({});
+    reject(obsolete);
     let mut partial = current.clone();
     partial["session_side_effects"]
         .as_object_mut()
         .unwrap()
-        .remove("primary_intents")
+        .remove("player_chat_intent_acks")
         .unwrap();
     reject(partial);
     let mut ready = current.clone();
@@ -319,7 +327,7 @@ fn recovery_generation_round_trip_preserves_revoked_session_policy_and_metadata(
         .remove("strict_audit_evidence")
         .unwrap();
     reject(ready);
-    for version in [0, 1, 3] {
+    for version in [0, 1, 2, 4] {
         let mut obsolete = current.clone();
         obsolete["schema_version"] = serde_json::json!(version);
         reject(obsolete);
