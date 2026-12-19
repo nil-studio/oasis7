@@ -12,6 +12,8 @@ CLI_SLICE=""
 CLI_ALLOWED_CRATES=""
 CLI_CONTROL_PLANE_LOCK_MODE=""
 CLI_CONTROL_PLANE_LOCK_MODE_SET=0
+CLI_TRACE_REFS_GATE_MODE=""
+CLI_TRACE_REFS_GATE_MODE_SET=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -41,6 +43,12 @@ while [[ $# -gt 0 ]]; do
       CLI_CONTROL_PLANE_LOCK_MODE_SET=1
       shift 2
       ;;
+    --trace-refs-gate-mode)
+      [[ $# -ge 2 ]] || { echo "Missing value for --trace-refs-gate-mode" >&2; exit 2; }
+      CLI_TRACE_REFS_GATE_MODE="$2"
+      CLI_TRACE_REFS_GATE_MODE_SET=1
+      shift 2
+      ;;
     -h|--help)
       echo "Usage: $0 [--base origin/main] [--head HEAD] [--slice Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release] [--allowed-crates crate_a,crate_b|none] [--ci-control-plane-lock-mode off|advisory|blocking]"
       exit 0
@@ -65,6 +73,20 @@ case "$CONTROL_PLANE_LOCK_MODE" in
   off|advisory|blocking) ;;
   *)
     echo "[ERROR] Invalid CI control-plane lock mode '${CONTROL_PLANE_LOCK_MODE}' (expected: off|advisory|blocking)." >&2
+    exit 2
+    ;;
+esac
+
+if (( CLI_TRACE_REFS_GATE_MODE_SET == 1 )); then
+  TRACE_REFS_MODE="$CLI_TRACE_REFS_GATE_MODE"
+else
+  TRACE_REFS_MODE="${OASIS7_TRACE_REFS_GATE_MODE:-${TRACE_REFS_GATE_DEFAULT_MODE:-advisory}}"
+fi
+
+case "$TRACE_REFS_MODE" in
+  off|advisory|blocking) ;;
+  *)
+    echo "[ERROR] Invalid trace-refs gate mode '${TRACE_REFS_MODE}' (expected: off|advisory|blocking)." >&2
     exit 2
     ;;
 esac
@@ -974,7 +996,7 @@ load_workspace_tool_members() {
   fi
 }
 
-crate_to_ring() {
+crate_to_ring_static() {
   case "$1" in
     oasis7_private_fs|oasis7_local_wal|oasis7_proto|oasis7_transport_storage|oasis7_bft_protocol|oasis7_protected_bft|oasis7_node|oasis7_net|oasis7_consensus|oasis7_distfs|\
     oasis7_domain_types|oasis7_formal_protocol|oasis7_formal_fixture_source|oasis7_formal_fixture_support|oasis7_cas|oasis7_context|\
@@ -1002,6 +1024,64 @@ crate_to_ring() {
       echo -1
       ;;
   esac
+}
+
+resolve_crate_manifest_ring_fallback() {
+  local crate_name="$1"
+  local ref rel blob meta_out kind val parent_ring
+  for ref in "${HEAD_REF:-}" "${MERGE_BASE:-}"; do
+    [[ -z "$ref" ]] && continue
+    for rel in "crates/${crate_name}/Cargo.toml" "tools/${crate_name}/Cargo.toml"; do
+      if git cat-file -e "${ref}:${rel}" 2>/dev/null; then
+        blob="$(git show "${ref}:${rel}" 2>/dev/null || true)"
+        [[ -z "$blob" ]] && continue
+        meta_out="$(printf '%s
+' "$blob" | awk '
+          /^\[package\.metadata\.ci\]/ { in_ci = 1; next }
+          /^\[/ { in_ci = 0; next }
+          in_ci {
+            line = $0
+            sub(/#.*/, "", line)
+            if (match(line, /^[[:space:]]*slice_ring[[:space:]]*=[[:space:]]*"L[0-3]"/)) {
+              val = line
+              sub(/^.*"L/, "", val)
+              sub(/".*$/, "", val)
+              print "ring:" val
+              exit
+            }
+            if (match(line, /^[[:space:]]*split_from[[:space:]]*=[[:space:]]*"[a-z0-9_]+"/)) {
+              val = line
+              sub(/^[^"]*"/, "", val)
+              sub(/".*$/, "", val)
+              print "parent:" val
+            }
+          }
+        ')"
+        if [[ "$meta_out" == ring:* ]]; then
+          echo "${meta_out#ring:}"
+          return 0
+        elif [[ "$meta_out" == parent:* ]]; then
+          val="${meta_out#parent:}"
+          parent_ring="$(crate_to_ring_static "$val")"
+          if (( parent_ring >= 0 )); then
+            echo "$parent_ring"
+            return 0
+          fi
+        fi
+      fi
+    done
+  done
+  echo -1
+}
+
+crate_to_ring() {
+  local r
+  r="$(crate_to_ring_static "$1")"
+  if (( r >= 0 )); then
+    echo "$r"
+    return 0
+  fi
+  resolve_crate_manifest_ring_fallback "$1"
 }
 
 # 0. Merge-Hold Protection (must run BEFORE any override or bot exemption)
@@ -1357,6 +1437,216 @@ for crate in ${TOUCHED_CRATES[@]+"${TOUCHED_CRATES[@]}"}; do
   fi
 done
 
+# 6.5 Deterministic Cross-Layer Trace Refs & Dark-Marker Lifecycle Checks (zero network)
+TRACE_REFS_ADVISORY_COUNT=0
+if command -v python3 >/dev/null 2>&1; then
+  TOUCHED_CSV=""
+  for tc in ${TOUCHED_CRATES[@]+"${TOUCHED_CRATES[@]}"}; do
+    TOUCHED_CSV="${TOUCHED_CSV:+${TOUCHED_CSV},}${tc}"
+  done
+  set +e
+  GATE_EXTRA_OUT="$(python3 -I -c '
+import re
+import subprocess
+import sys
+
+slice_type, merge_base, head_ref, touched_csv, trace_mode, pr_body = sys.argv[1:7]
+touched_crates = [c for c in touched_csv.split(",") if c]
+
+COMMENT_BLOCK_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+EXAMPLE_TRACE_ID = "O7-REQ-7b97fe34-2be1-4b6c-9e8a-54fb03b52c16"
+VALID_TRACE_RE = re.compile(
+    r"^O7-REQ-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+)
+CANDIDATE_TRACE_RE = re.compile(r"\bO7-REQ-[A-Za-z0-9][A-Za-z0-9-]*(?![*<])")
+ISSUE_NUM_RE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)\b")
+DARK_MARKER_RE = re.compile(r"//\s*dark\b", re.IGNORECASE)
+PLANNED_SLICE_RE = re.compile(r"(?:^|\n)\s*[-*]?\s*Planned-Slice\s*:\s*(?:PR\s*)?(\d+)\s*/\s*(\d+)", re.IGNORECASE)
+RELATED_ISSUE_LINE_RE = re.compile(r"(?:^|\n)\s*[-*]?\s*Related-Issue\s*:\s*([^\n]+)", re.IGNORECASE)
+TRACE_NA_RE = re.compile(r"Trace[- ]refs[^\n:]*:\s*`?(?:N/A|none)\b", re.IGNORECASE)
+
+clean_body = COMMENT_BLOCK_RE.sub("", pr_body or "")
+failed = False
+advisory_count = 0
+
+# 1) O7-REQ-* syntax & example-ID guard on PR_BODY
+valid_trace_ids = []
+if clean_body.strip():
+    for tok in CANDIDATE_TRACE_RE.findall(clean_body):
+        if tok == EXAMPLE_TRACE_ID:
+            print(
+                f"[FAIL][TRACE-REFS] PR body uses reserved specification example Trace ID '"'"'{tok}'"'"'.",
+                file=sys.stderr,
+            )
+            failed = True
+        elif not VALID_TRACE_RE.fullmatch(tok):
+            print(
+                f"[FAIL][TRACE-REFS] Malformed Trace ID '"'"'{tok}'"'"' in PR body (expected lowercase UUID v4 '"'"'O7-REQ-<uuid>'"'"').",
+                file=sys.stderr,
+            )
+            failed = True
+        else:
+            valid_trace_ids.append(tok)
+
+    if trace_mode != "off" and slice_type in ("Dark", "Adapter", "Cutover"):
+        has_na = bool(TRACE_NA_RE.search(clean_body))
+        if not valid_trace_ids and not has_na:
+            msg = (
+                f"Business slice '"'"'{slice_type}'"'"' PR body has no '"'"'O7-REQ-<uuid>'"'"' in Requirement trace "
+                "(add '"'"'Trace refs: O7-REQ-...'"'"' or '"'"'Trace refs: N/A (<engineering-only reason>)'"'"')."
+            )
+            if trace_mode == "blocking":
+                print(f"[FAIL][TRACE-REFS] {msg}", file=sys.stderr)
+                failed = True
+            else:
+                advisory_count += 1
+                print(f"[ADVISORY][TRACE-REFS] {msg}")
+
+# 2) Dark-marker diff discipline across non-test Rust sources
+def is_test_rs(rel: str) -> bool:
+    parts = rel.split("/")
+    if "tests" in parts or "benches" in parts or "examples" in parts:
+        return True
+    base = parts[-1]
+    return (
+        base == "tests.rs"
+        or base.startswith("tests_")
+        or base.endswith("_test.rs")
+        or base.endswith("_tests.rs")
+    )
+
+def split_code_comment(line: str) -> tuple[str, str]:
+    in_str = False
+    esc = False
+    for i in range(len(line)):
+        ch = line[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"'"'"'"'"':
+                in_str = False
+            continue
+        if ch == '"'"'"'"'"':
+            in_str = True
+        elif ch == "/" and i + 1 < len(line) and line[i + 1] == "/":
+            return line[:i], line[i:]
+    return line, ""
+
+diff_proc = subprocess.run(
+    [
+        "git",
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--unified=0",
+        "--diff-filter=ACMR",
+        "--no-color",
+        f"{merge_base}...{head_ref}",
+        "--",
+        ":(glob)crates/*/src/**/*.rs",
+        ":(glob)tools/*/src/**/*.rs",
+    ],
+    capture_output=True,
+    text=True,
+    check=False,
+)
+cur_file = None
+cur_line = 0
+hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+for raw in diff_proc.stdout.splitlines():
+    if raw.startswith("diff --git ") or raw == "+++ /dev/null":
+        cur_file = None
+        continue
+    if raw.startswith("+++ b/"):
+        cur_file = raw[6:]
+        continue
+    if raw.startswith("@@"):
+        m = hunk_re.match(raw)
+        cur_line = int(m.group(1)) if m else 0
+        continue
+    if cur_file is None or is_test_rs(cur_file):
+        continue
+    if raw.startswith("+") and not raw.startswith("+++"):
+        _, comment = split_code_comment(raw[1:])
+        if DARK_MARKER_RE.search(comment):
+            if slice_type in ("Cutover", "Bugfix"):
+                print(
+                    f"[FAIL][DARK-MARKER] [Slice: {slice_type}] cannot introduce new `// dark:` transitional markers "
+                    f"({cur_file}:{cur_line}); wire active code cleanly or use [Slice: Dark]/[Slice: Adapter].",
+                    file=sys.stderr,
+                )
+                failed = True
+            elif not ISSUE_NUM_RE.search(comment):
+                print(
+                    f"[FAIL][DARK-MARKER] Added `// dark:` marker at {cur_file}:{cur_line} must reference `#<issue>`.",
+                    file=sys.stderr,
+                )
+                failed = True
+        cur_line += 1
+
+# 3) Final [Slice: Cutover] retirement check for Related-Issue `#<N>` inside touched crates
+if slice_type == "Cutover" and clean_body.strip():
+    is_intermediate = False
+    m_ps = PLANNED_SLICE_RE.search(clean_body)
+    if m_ps and int(m_ps.group(1)) < int(m_ps.group(2)):
+        is_intermediate = True
+    rel_nums = []
+    for m_ri in RELATED_ISSUE_LINE_RE.finditer(clean_body):
+        for n in ISSUE_NUM_RE.findall(m_ri.group(1)):
+            if n not in rel_nums:
+                rel_nums.append(n)
+    if rel_nums and not is_intermediate:
+        pat = "//[[:space:]]*dark:[[:space:]]*#(" + "|".join(rel_nums) + ")([^0-9]|$)"
+        grep_proc = subprocess.run(
+            ["git", "grep", "-n", "-E", pat, head_ref, "--", "crates", "tools"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        for gline in grep_proc.stdout.splitlines():
+            # format: <rev>:<path>:<lno>:<text>
+            parts = gline.split(":", 3)
+            if len(parts) < 4:
+                continue
+            _, gpath, glno, gtxt = parts
+            if not gpath.endswith(".rs") or "/src/" not in gpath or is_test_rs(gpath):
+                continue
+            seg = gpath.split("/")
+            owner_crate = seg[1] if len(seg) > 2 else ""
+            if owner_crate in touched_crates:
+                print(
+                    f"[FAIL][DARK-MARKER] Final [Slice: Cutover] for Related-Issue retains `{gtxt.strip()}` "
+                    f"inside touched crate '"'"'{owner_crate}'"'"' ({gpath}:{glno}); retire transitional marker in Cutover.",
+                    file=sys.stderr,
+                )
+                failed = True
+            else:
+                print(
+                    f"[WARN][DARK-MARKER] Untouched crate '"'"'{owner_crate}'"'"' still retains `{gtxt.strip()}` "
+                    f"({gpath}:{glno}); schedule a follow-up Chore cleanup before closing the issue."
+                )
+
+print(f"__TRACE_ADVISORY_COUNT__={advisory_count}")
+sys.exit(1 if failed else 0)
+' "$SLICE_TYPE" "$MERGE_BASE" "$HEAD_REF" "$TOUCHED_CSV" "$TRACE_REFS_MODE" "$PR_BODY")"
+  GATE_EXTRA_RC=$?
+  set -e
+  while IFS= read -r extra_line; do
+    [[ -z "$extra_line" ]] && continue
+    if [[ "$extra_line" == __TRACE_ADVISORY_COUNT__=* ]]; then
+      TRACE_REFS_ADVISORY_COUNT="${extra_line#__TRACE_ADVISORY_COUNT__=}"
+    else
+      printf '%s
+' "$extra_line"
+    fi
+  done <<< "$GATE_EXTRA_OUT"
+  if (( GATE_EXTRA_RC != 0 )); then
+    FAILED=1
+  fi
+fi
+
 echo "=== PR Boundary Gate Summary ==="
 echo "  Slice Type      : ${SLICE_TYPE}"
 echo "  Allowed Crates  : ${ALLOWED_CRATES_RAW:-<unconstrained-local>}"
@@ -1364,6 +1654,7 @@ echo "  Commits Behind  : ${BEHIND_COUNT} (warn > ${WARN_BEHIND_COMMITS}, strong
 echo "  Effective Churn : ${TOTAL_CHURN} lines (+${TOTAL_ADDED} / -${TOTAL_DELETED}, limit <= ${MAX_LOC})"
 echo "  Touched Crates  : ${CRATE_COUNT} (limit <= ${MAX_CRATES}) ->${RING_SUMMARY:- none}"
 echo "  CI Lock Mode    : ${CONTROL_PLANE_LOCK_MODE} (advisories: ${CI_CONTROL_PLANE_ADVISORY_COUNT})"
+echo "  Trace Gate Mode : ${TRACE_REFS_MODE} (advisories: ${TRACE_REFS_ADVISORY_COUNT})"
 
 if (( TOTAL_CHURN > MAX_LOC )); then
   echo "[FAIL] Effective line churn (${TOTAL_CHURN}) exceeds '${SLICE_TYPE}' cap (${MAX_LOC})." >&2

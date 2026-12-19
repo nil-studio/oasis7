@@ -96,6 +96,7 @@ class PrBoundaryGateTests(unittest.TestCase):
             "MAX_LOC_BUGFIX",
             "MAX_LOC_CHORE",
             "OASIS7_CI_CONTROL_PLANE_LOCK_MODE",
+            "OASIS7_TRACE_REFS_GATE_MODE",
         ):
             env.pop(key, None)
         env.update(getattr(self, "scenario_limits", {}))
@@ -1905,6 +1906,102 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         )
         self.assertTrue(any("symlink component" in e for e in errs_sym), errs_sym)
 
+
+    def test_cutover_blocks_new_dark_markers_and_retired_related_issue_dark_markers(self) -> None:
+        self.git("checkout", "-b", "task/dark-lifecycle")
+        self.write("crates/oasis7_proto/src/lib.rs", "// dark: #9836\npub fn proto_v1() {}\n")
+        self.write("crates/oasis7_simulator/src/lib.rs", "// dark: #9836\npub fn sim_v1() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "seed dark markers on base")
+        base_with_dark = self.git("rev-parse", "HEAD")
+
+        # 1) Cutover adding a new `// dark:` marker -> BLOCKED
+        self.git("checkout", "-b", "task/cutover-adds-dark")
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() {}\n// dark: #9999\npub fn sneaking_dark() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: bad cutover adding dark")
+        res_new_dark = self.run_gate(
+            "--base", base_with_dark, "--head", "HEAD", "--slice", "Cutover", "--allowed-crates", "oasis7_proto"
+        )
+        self.assertNotEqual(res_new_dark.returncode, 0)
+        self.assertIn("[FAIL][DARK-MARKER]", res_new_dark.stderr)
+
+        # 2) Final Cutover touching oasis7_proto while leaving `// dark: #9836` in oasis7_proto -> BLOCKED
+        self.git("checkout", base_with_dark)
+        self.git("checkout", "-b", "task/cutover-leaves-dark")
+        self.write("crates/oasis7_proto/src/lib.rs", "// dark: #9836\npub fn proto_v1() { let _ = 1; }\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: cutover forgetting to clean dark comment")
+        cutover_body = (
+            "- Slice-Type: Cutover\n"
+            "- Allowed-Crates: oasis7_proto\n"
+            "- Active-Path-Impact: proto_v1\n"
+            "- Related-Issue: Refs #9836\n"
+            "- Planned-Slice: PR 3/3\n"
+            "- Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1\n"
+        )
+        res_retained = self.run_gate(
+            "--base", base_with_dark, "--head", "HEAD",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+        )
+        self.assertNotEqual(res_retained.returncode, 0)
+        self.assertIn("retains `// dark: #9836` inside touched crate 'oasis7_proto'", res_retained.stderr)
+
+        # 3) Cleaning touched crate oasis7_proto passes while emitting advisory WARN for untouched oasis7_simulator
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() { let _ = 1; }\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: retire dark marker in touched crate")
+        res_cleaned = self.run_gate(
+            "--base", base_with_dark, "--head", "HEAD",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+        )
+        self.assertEqual(res_cleaned.returncode, 0, res_cleaned.stdout + res_cleaned.stderr)
+        self.assertIn("[WARN][DARK-MARKER] Untouched crate 'oasis7_simulator'", res_cleaned.stdout)
+
+    def test_trace_refs_validation_and_cargo_toml_ring_fallback(self) -> None:
+        # 1) Malformed O7-REQ-* or reserved example ID in PR body -> BLOCKED
+        self.git("checkout", "-b", "task/trace-and-ring")
+        self.write(
+            "crates/oasis7_page_store/Cargo.toml",
+            '[package]\nname = "oasis7_page_store"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nsplit_from = "oasis7_distfs"\n',
+        )
+        self.write("crates/oasis7_page_store/src/lib.rs", "// dark: #8601\npub fn page_store() {}\n")
+        self.write("crates/oasis7_viewer/src/lib.rs", "pub fn viewer_v2() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: split page_store from L0 distfs and touch L3 viewer")
+
+        # Because oasis7_page_store inherits L0 from split_from = "oasis7_distfs", combining it with L3 oasis7_viewer must trigger ring span 3 > 2!
+        span_fail = self.run_gate("--slice", "Dark", "--allowed-crates", "oasis7_page_store,oasis7_viewer")
+        self.assertNotEqual(span_fail.returncode, 0)
+        self.assertIn("L0 -> L3", span_fail.stderr)
+
+        # Touching only oasis7_page_store (L0) with malformed Trace ID -> BLOCKED
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/trace-check")
+        self.write("crates/oasis7_proto/src/lib.rs", "// dark: #8600\npub fn proto_v2() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: dark slice with trace check")
+
+        bad_example_body = (
+            "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
+            "- Trace refs: O7-REQ-7b97fe34-2be1-4b6c-9e8a-54fb03b52c16\n"
+        )
+        res_ex = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bad_example_body})
+        self.assertNotEqual(res_ex.returncode, 0)
+        self.assertIn("reserved specification example Trace ID", res_ex.stderr)
+
+        missing_trace_body = "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
+        res_adv = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": missing_trace_body})
+        self.assertEqual(res_adv.returncode, 0, res_adv.stdout + res_adv.stderr)
+        self.assertIn("[ADVISORY][TRACE-REFS]", res_adv.stdout)
+
+        res_blk = self.run_gate(
+            "--trace-refs-gate-mode", "blocking",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": missing_trace_body},
+        )
+        self.assertNotEqual(res_blk.returncode, 0)
+        self.assertIn("[FAIL][TRACE-REFS]", res_blk.stderr)
 
 _SECURITY_DIR = str(Path(__file__).resolve().parent)
 if _SECURITY_DIR not in _sys.path:
