@@ -42,6 +42,19 @@ fn request(
     }
 }
 
+// Task leases admit tick progress, but never a different finality epoch.
+// Construct the negative sample before signing so the real SDK, queue and
+// Runtime all see the same well-formed, immutable original.
+#[cfg(all(unix, feature = "test_tier_full"))]
+fn with_other_finality_epoch(
+    mut intent: oasis7_client_api::world_service_wire::CognitionIntentV1,
+) -> oasis7_client_api::world_service_wire::CognitionIntentV1 {
+    assert!(intent.task_fence.is_some());
+    intent.request.captured_base_binding.finality_epoch += 1;
+    intent.request.validate().unwrap();
+    intent
+}
+
 pub(crate) fn live_fixture_world(world_id: &str, public: &str) -> RuntimeWorld {
     let mut world = oasis7_runtime_host::world::new_with_state(WorldState::default());
     world.submit_action(Action::RegisterAgent {

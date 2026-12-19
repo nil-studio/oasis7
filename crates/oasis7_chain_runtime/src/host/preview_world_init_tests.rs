@@ -551,8 +551,30 @@ fn original_cas_genesis_and_private_consumer_corruption_fail_closed() {
         None
     }
     let object = find(&store, hash).expect("real snapshot CAS object");
-    fs::write(object, b"corrupt").unwrap();
-    assert_err_contains(initialize(&o), "initial publication");
+    // The signed initial publication and the live CAS are separate copies.
+    // Verify both guards against the same original snapshot, one at a time.
+    let archive = o.root.join("genesis/initial-publication/snapshot.cbor");
+    let snapshot = fs::read(&archive).unwrap();
+    assert_eq!(blake3_hex(&snapshot), hash);
+    fs::write(&archive, b"corrupt").unwrap();
+    assert_err_contains(
+        initialize(&o),
+        "initial publication archived snapshot hash mismatch",
+    );
+    assert_eq!(fs::read(&archive).unwrap(), b"corrupt");
+    fs::write(&archive, snapshot).unwrap();
+    initialize(&o).unwrap();
+
+    fs::write(&object, b"corrupt").unwrap();
+    let mismatch = oasis7_runtime::WorldError::BlobHashMismatch {
+        expected: hash.to_owned(),
+        actual: blake3_hex(b"corrupt"),
+    };
+    assert_eq!(
+        initialize(&o).err().unwrap(),
+        format!("pinned CAS: {mismatch:?}")
+    );
+    assert_eq!(fs::read(&object).unwrap(), b"corrupt");
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
