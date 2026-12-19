@@ -137,7 +137,8 @@ fn skip_visibility(tokens: &[RustToken], mut idx: usize) -> usize {
 fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bool) {
     let mut used = BTreeSet::new();
     let mut visited = BTreeSet::new();
-    let mut stack = vec![entry_file.canonicalize().unwrap_or_else(|_| entry_file.to_path_buf())];
+    let entry_root = entry_file.canonicalize().unwrap_or_else(|_| entry_file.to_path_buf());
+    let mut stack = vec![entry_root.clone()];
     let base_dir = entry_file.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut uncertain = false;
 
@@ -332,7 +333,8 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
                 {
                     let next_dir = if let Some(idir) = cur_dir.as_deref() {
                         idir.join(mname)
-                    } else if path.file_name().and_then(|s| s.to_str()) == Some("mod.rs")
+                    } else if path == entry_root
+                        || path.file_name().and_then(|s| s.to_str()) == Some("mod.rs")
                         || path.file_name().and_then(|s| s.to_str()) == Some("main.rs")
                         || path.file_name().and_then(|s| s.to_str()) == Some("lib.rs")
                     {
