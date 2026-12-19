@@ -186,6 +186,25 @@ fn assert_escalated(world: &World, kind: StandingPolicyEscalationTriggerKindV1) 
     )));
 }
 
+fn assert_floor_denial_without_debit(world: &World, electricity: i64) {
+    assert_eq!(current_policy(world).in_flight_reserved_progress, 0);
+    assert_escalated(
+        world,
+        StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
+    );
+    assert_eq!(
+        world.agent_delegation_authorizations(AGENT_ID).unwrap()[0].spent_units,
+        0
+    );
+    assert_eq!(
+        world.state().agents[AGENT_ID]
+            .state
+            .resources
+            .get(ResourceKind::Electricity),
+        electricity
+    );
+}
+
 fn batch1_power() -> u64 {
     u64::try_from(
         builtin_recipe_plan("recipe.smelter.iron_ingot", 1)
@@ -433,23 +452,45 @@ fn standing_policy_durability_stop_cap_and_reconcile() {
     world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 10)
         .unwrap();
+    // A balance edit changes the prepared world head. The outer fence wins,
+    // but denial still has to record the policy escalation without a debit.
+    let stale = world
+        .finalize_cognition_commit(&marker.commit_id)
+        .unwrap_err();
+    assert!(matches!(
+        stale,
+        WorldError::DistributedValidationFailed { reason }
+            if reason.contains("cognition_world_head_mismatch")
+    ));
+    assert_floor_denial_without_debit(&world, 10);
+    // Restore the exact prepared state, then tighten only the owner's floor.
+    // Retrying the same marker now reaches the policy check at commit.
+    world
+        .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 100)
+        .unwrap();
+    ctx.resume(
+        &mut world,
+        3,
+        "policy-iron",
+        Some(guardrails(100, 2, 600_000)),
+        true,
+    );
+    assert_eq!(
+        world.current_state_root_hash().unwrap(),
+        marker.parent_world_hash
+    );
     let commit_err = world
         .finalize_cognition_commit(&marker.commit_id)
         .unwrap_err();
     assert!(format!("{commit_err:?}").contains("electricity_floor_breached"));
-    assert_eq!(current_policy(&world).in_flight_reserved_progress, 0);
-    assert_escalated(
-        &world,
-        StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
+    assert_floor_denial_without_debit(&world, 100);
+    ctx.resume(
+        &mut world,
+        4,
+        "policy-iron",
+        Some(guardrails(20, 2, 600_000)),
+        true,
     );
-    assert_eq!(
-        world.agent_delegation_authorizations(AGENT_ID).unwrap()[0].spent_units,
-        0
-    );
-    world
-        .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 100)
-        .unwrap();
-    ctx.resume(&mut world, 3, "policy-iron", None, true);
     let mut g_rev = world.agent_delegation_authorizations(AGENT_ID).unwrap()[0]
         .grant
         .clone();
