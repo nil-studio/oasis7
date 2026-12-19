@@ -48,19 +48,19 @@ thread_local! {
 struct Position {
     x_cm: f64,
     y_cm: f64,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     z_cm: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 struct Location {
     id: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     label: String,
     pos: Position,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     radius_cm: f64,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     resource_summary: String,
     size_hint_px: Option<f64>,
     marker_role: Option<String>,
@@ -70,14 +70,14 @@ struct Location {
 #[derive(Clone, Debug, Deserialize)]
 struct Agent {
     id: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     label: String,
     pos: Option<Position>,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     location_id: Option<String>,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     resource_summary: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     status_badges: Vec<String>,
     #[serde(default)]
     position_source: AgentPositionSource,
@@ -116,7 +116,7 @@ enum AgentPowerState {
 #[derive(Clone, Debug, Deserialize)]
 struct Link {
     id: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     kind: String,
     /// Optional producer supplied presentation text. It never participates
     /// in relation authority; viewers fall back to the localized type label.
@@ -139,21 +139,21 @@ struct SocialLink {
     from: Position,
     to: Position,
     #[serde(default)]
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     relation_kind: String,
     #[serde(default)]
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     lifecycle: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 struct FragmentTerrainPatch {
     id: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     location_id: String,
     pos: Position,
     footprint_cm: f64,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     dominant_compound: String,
     color: [u8; 3],
     emphasis: Option<f64>,
@@ -162,9 +162,9 @@ struct FragmentTerrainPatch {
 #[derive(Clone, Debug, Deserialize)]
 struct MicroDepotFacility {
     id: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     facility_id: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     location_id: String,
     status: String,
     pos: Position,
@@ -172,7 +172,7 @@ struct MicroDepotFacility {
     service_radius_cm: f64,
     /// Monotonic snapshot revision for the facility inventory. This is
     /// display provenance only; it never participates in renderer decisions.
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     #[serde(default, alias = "inventoryRevision")]
     inventory_revision: u64,
     /// Authoritative stock by resource kind. The renderer only uses the
@@ -182,7 +182,7 @@ struct MicroDepotFacility {
     #[serde(default, alias = "availableUnitsByKind")]
     available_units_by_kind: BTreeMap<String, i64>,
     /// Current throughput window and its remaining/limit counters.
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     #[serde(default, alias = "throughputEpoch")]
     throughput_epoch: u64,
     #[serde(default, alias = "throughputRemainingUnits")]
@@ -195,13 +195,13 @@ struct MicroDepotFacility {
 struct ModuleVisualEntity {
     id: String,
     #[serde(default)]
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     factory_kind: Option<String>,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     module_id: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     kind: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     label: Option<String>,
     pos: Position,
 }
@@ -209,9 +209,9 @@ struct ModuleVisualEntity {
 #[derive(Clone, Debug, Deserialize)]
 struct VisualHotspot {
     id: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     label: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     kind: String,
     pos: Position,
     emphasis: Option<f64>,
@@ -255,7 +255,7 @@ fn default_render_locale() -> String {
 struct WorldBounds {
     width_cm: f64,
     depth_cm: f64,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // keep(dead_code): Viewer JS bridge wire field.
     height_cm: f64,
 }
 
