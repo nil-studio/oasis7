@@ -610,7 +610,7 @@ fn root_authorized_generation_change_is_one_cas_and_fences_old_issuer_key() {
     );
     assert_err_contains(
         upgraded.state().prepare(old_generation_command),
-        "full-sync old signer generation",
+        "full-sync command policy/scope binding",
     );
 
     let reused_issuer = verified_policy(2, 3, 9, 4);
@@ -721,7 +721,7 @@ fn narrowed_policy_can_revoke_known_old_role_but_cannot_issue_or_revoke_absent_o
     );
     assert_err_contains(
         revoked.state().prepare(old_generation_command),
-        "full-sync old signer generation",
+        "full-sync command policy/scope binding",
     );
 }
 

@@ -392,7 +392,7 @@ pub(super) fn open_recovery_primary(
     fixture: &Fixture,
     pdir: &Path,
     successor: &VerifiedAuthorityV1,
-    recovery: &VerifiedRecoveryCertificateV1,
+    recovery: &VerifiedRecovery,
     cut: &VerifiedFormalCommitV1,
     transfer: Option<&VerifiedFormalArchiveTransferV1>,
 ) -> Result<FileFormalEndpoint, FormalError> {
