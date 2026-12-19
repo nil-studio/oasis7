@@ -280,7 +280,7 @@ fn write_outputs(
     message: &str,
     failures: &[String],
     rows: &[RowSummary],
-) {
+) -> Result<(), String> {
     if let Some(ref json_path) = args.json_out {
         let mut out = String::new();
         out.push_str("{\n");
@@ -294,7 +294,8 @@ fn write_outputs(
             let _ = write!(out, "\"{}\"", json_escape(f));
         }
         out.push_str("]\n}\n");
-        let _ = fs::write(json_path, out);
+        fs::write(json_path, out)
+            .map_err(|e| format!("failed to write --json-out '{}': {e}", json_path.display()))?;
     }
     if let Some(ref sum_path) = args.summary_out {
         let mut md = String::new();
@@ -325,8 +326,10 @@ fn write_outputs(
             }
             md.push('\n');
         }
-        let _ = fs::write(sum_path, md);
+        fs::write(sum_path, md)
+            .map_err(|e| format!("failed to write --summary-out '{}': {e}", sum_path.display()))?;
     }
+    Ok(())
 }
 
 fn validate_oid_field(
@@ -771,7 +774,9 @@ pub fn cmd_compile_metrics_gate(args: &[String]) -> i32 {
         for f in &failures {
             println!("gate: FAIL: {f}");
         }
-        write_outputs(&parsed, "FAIL", "invalid payload", &failures, &[]);
+        if let Err(e) = write_outputs(&parsed, "FAIL", "invalid payload", &failures, &[]) {
+            eprintln!("compile-metrics-gate: {e}");
+        }
         return 1;
     }
 
@@ -790,7 +795,9 @@ pub fn cmd_compile_metrics_gate(args: &[String]) -> i32 {
             for f in &failures {
                 println!("gate: FAIL: {f}");
             }
-            write_outputs(&parsed, "FAIL", "validation failed", &failures, &[]);
+            if let Err(e) = write_outputs(&parsed, "FAIL", "validation failed", &failures, &[]) {
+                eprintln!("compile-metrics-gate: {e}");
+            }
             return 1;
         }
         let msg = if let Some(warm_thr) = parsed.max_cargo_check_warm_pct {
@@ -800,8 +807,11 @@ pub fn cmd_compile_metrics_gate(args: &[String]) -> i32 {
         } else {
             "no baseline metrics available for regression thresholds".to_string()
         };
+        if let Err(e) = write_outputs(&parsed, "SKIP", &msg, &[], &[]) {
+            eprintln!("compile-metrics-gate: {e}");
+            return 2;
+        }
         println!("gate: SKIP: {msg}");
-        write_outputs(&parsed, "SKIP", &msg, &[], &[]);
         return 0;
     }
 
@@ -969,12 +979,17 @@ pub fn cmd_compile_metrics_gate(args: &[String]) -> i32 {
             for f in &failures {
                 println!("gate: FAIL: {f}");
             }
-            write_outputs(&parsed, "FAIL", "validation failed", &failures, &row_summaries);
+            if let Err(e) = write_outputs(&parsed, "FAIL", "validation failed", &failures, &row_summaries) {
+                eprintln!("compile-metrics-gate: {e}");
+            }
             return 1;
         }
         let msg = "no baseline metrics available for regression thresholds";
+        if let Err(e) = write_outputs(&parsed, "SKIP", msg, &[], &row_summaries) {
+            eprintln!("compile-metrics-gate: {e}");
+            return 2;
+        }
         println!("gate: SKIP: {msg}");
-        write_outputs(&parsed, "SKIP", msg, &[], &row_summaries);
         return 0;
     }
 
@@ -1000,13 +1015,18 @@ pub fn cmd_compile_metrics_gate(args: &[String]) -> i32 {
         for f in &failures {
             println!("gate: FAIL: {f}");
         }
-        write_outputs(&parsed, "FAIL", "threshold or validation failure", &failures, &row_summaries);
+        if let Err(e) = write_outputs(&parsed, "FAIL", "threshold or validation failure", &failures, &row_summaries) {
+            eprintln!("compile-metrics-gate: {e}");
+        }
         return 1;
     }
 
     let msg = "compile metrics are within configured thresholds";
+    if let Err(e) = write_outputs(&parsed, "PASS", msg, &[], &row_summaries) {
+        eprintln!("compile-metrics-gate: {e}");
+        return 2;
+    }
     println!("gate: PASS: {msg}");
-    write_outputs(&parsed, "PASS", msg, &[], &row_summaries);
     0
 }
 
@@ -1025,7 +1045,11 @@ mod tests {
             r#"{{"schema_version":2,"current_commit_oid":"{cur}","baseline_commit_oid":"{base}","baseline_ref":"{base}","measurement_identity":{{"package":"demo","binary":null,"check_only":true,"no_default_features":false,"warm_check_enabled":false}},"current":{{"schema_version":2,"commit_oid":"{cur}","package":"demo","binary":null,"check_only":true,"no_default_features":false,"warm_check_enabled":false,"package_count":10,"cargo_check_seconds":10.5,"cargo_build_release_seconds":null,"release_binary_bytes":null,"cargo_check_warm_seconds":null,"wasmtime_present":false,"wasm_executor_present":false}},"baseline":{{"schema_version":2,"commit_oid":"{base}","package":"demo","binary":null,"check_only":true,"no_default_features":false,"warm_check_enabled":false,"package_count":10,"cargo_check_seconds":10.0,"cargo_build_release_seconds":null,"release_binary_bytes":null,"cargo_check_warm_seconds":null,"wasmtime_present":false,"wasm_executor_present":false}},"metric_rows":[{{"metric":"cargo_check_seconds","baseline":10.0,"current":10.5,"delta":0.5,"percent":5.0}}]}}"#
         )).unwrap();
         let p = path.to_string_lossy().into_owned();
+        let missing_json = dir.join("no_such_dir").join("out.json").to_string_lossy().into_owned();
+        let missing_md = dir.join("no_such_dir").join("out.md").to_string_lossy().into_owned();
         assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p.clone(), "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "10".into()]), 0);
+        assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p.clone(), "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "10".into(), "--json-out".into(), missing_json]), 2);
+        assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p.clone(), "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "10".into(), "--summary-out".into(), missing_md]), 2);
         assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p.clone(), "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "2".into()]), 1);
         assert_eq!(cmd_compile_metrics_gate(&["--comparison".into(), p, "--skip-git-check".into(), "--max-cargo-check-regression-pct".into(), "-1".into()]), 2);
         let _ = fs::remove_file(&path);
