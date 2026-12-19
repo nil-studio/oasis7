@@ -35,3 +35,33 @@ it("reports an unknown result without exposing credentials or retrying on teardo
   expect(signal.aborted).toBe(true);
   expect(continueBrowserOutbox).toHaveBeenCalledTimes(2);
 });
+
+it.each([
+  ["sign_in_required", /Sign in with the account/],
+  ["account_changed", /account changed/],
+  ["identity_missing", /No local player identity/],
+  ["session_missing", /No saved delegation/],
+  ["outbox_uninitialized", /Outbox setup is incomplete/],
+  ["outbox_recovery_required", /Outbox could not be verified/],
+  ["delegate_pending", /original delegation is awaiting/],
+  ["revoke_pending", /original revocation is awaiting/],
+  ["legacy_run_active", /hosted run is still active/],
+  ["legacy_migration_required", /Hosted execution is still enabled/],
+  ["legacy_state_unknown", /Replay is paused/],
+  ["reconciled", /Result unconfirmed/],
+])("shows only the local guidance for %s without publishing raw failures", async (code, message) => {
+  continueBrowserOutbox.mockRejectedValueOnce(Object.assign(new Error("private fixture"), { code }));
+  render(() => <BrowserOrthogonalContinue locale={() => "en"} />);
+  fireEvent.click(screen.getByRole("button"));
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.getByRole("button")).toBeEnabled();
+  expect(document.body.textContent).not.toContain("private fixture");
+  expect(continueBrowserOutbox).toHaveBeenCalledOnce();
+});
+
+it("keeps earlier-session evidence separate from retryable current requests", async () => {
+  continueBrowserOutbox.mockResolvedValueOnce("old_epoch_proof");
+  render(() => <BrowserOrthogonalContinue locale={() => "zh-CN"} />);
+  fireEvent.click(screen.getByRole("button"));
+  expect(await screen.findByText(/旧会话原件仍需服务端证明/)).toBeVisible();
+});

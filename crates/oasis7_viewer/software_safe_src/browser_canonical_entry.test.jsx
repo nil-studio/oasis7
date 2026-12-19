@@ -69,7 +69,7 @@ describe("ordinary canonical account entry", () => {
     reloaded.view.unmount();
     createBrowserGameDatabase.mockReturnValue(storage);
     viewerRuntimeConfig.mockReturnValue({ orthogonalContinue: config });
-    const continueExisting = vi.fn(async check => { await check(); return { retained: 0, oldEpochRequiresProof: [] }; });
+    const continueExisting = vi.fn(async check => { await check("authority"); return { retained: 0, oldEpochRequiresProof: [] }; });
     openBrowserDelegatedSession.mockResolvedValue({ continueExisting, close: vi.fn() });
     await expect(continueBrowserOutbox(new AbortController().signal)).resolves.toBe("reconciled");
     const [options, recovered] = openBrowserDelegatedSession.mock.calls[0];
