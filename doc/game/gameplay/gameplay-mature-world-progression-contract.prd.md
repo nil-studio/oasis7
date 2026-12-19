@@ -43,9 +43,9 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-0
 | 依赖权威 | 本比较复用的边界 |
 | --- | --- |
 | [M4 报价账本](../../world-simulator/m4/industrial-resource-flow-contract.prd.md#industrial-quote-ledger-semantics)与该文件的“工业方案成本与价值归因合同” | 实际消费账本、逐材料净缺口、原电力/材料规则、`planned / admissible / committed / actual` 与成本/价值归因；世界或其他主体的余额不能清除本工厂的缺口 |
-| [工厂选址](./gameplay-industrial-factory-site-selection-contract.prd.md)与[工厂能力生命周期](./gameplay-industrial-factory-capability-lifecycle-contract.prd.md) | 当前 profile 支持的建设/能力选择、站点前置和旧工作处置；新建 receipt 不证明生产或交付完成 |
+| [工厂选址](./gameplay-industrial-factory-site-selection-contract.prd.md)与[工厂能力生命周期][r1] | 当前 profile 支持的建设/能力选择、站点前置和旧工作处置；新建 receipt 不证明生产或交付完成 |
 | [维护与计划停机](./gameplay-industrial-maintenance-planned-downtime-contract.prd.md)及[背压恢复](./gameplay-industrial-backpressure-recovery-contract.prd.md) | 维护事实、停机和容量原因各有自己的来源；不能用电池、低耐久或标签代替排产 blocker，不能自动暂停、释放、改道或退款 |
-| [需求变化处置](./gameplay-industrial-demand-change-disposition-contract.prd.md)与[工业 cutover](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-cutover) | 改用途、接收方、配方、工厂或路径时，沿原专业规则处置旧工作并建立所需关联；不转移旧满足量、receipt、容量顺位、稳定窗口或奖励 |
+| [需求变化处置][r2]与[工业 cutover](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-cutover) | 改用途、接收方、配方、工厂或路径时，沿原专业规则处置旧工作并建立所需关联；不转移旧满足量、receipt、容量顺位、稳定窗口或奖励 |
 | [原事务与恢复](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-transaction-recovery) | 真实执行、提交前重验、已发生效果和结果未知恢复；比较结果不替代原执行口或增加新世界准入规则 |
 
 这些引用包含目标设计，不能据此宣称对应运行时能力已经存在。具体来源闭包、接口、上限、兼容和恢复技术由[生产恢复比较设计](../../world-runtime/runtime/production-recovery-comparison.design.md)拥有；本节的可玩性验收由[专用手册](../../testing/manual/production-recovery-comparison-acceptance.manual.md)承接。
@@ -90,7 +90,7 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182；声明：[`REQ-WR-MW-0
 
 独立路线只在已检查的主体、地点、能力、资源和时间范围内给出结论，并披露覆盖限制。有可行独立路线时，不得把赞助/联盟列为必需。缺证、无读权、预算截断、当前只检查一处工厂或未支持某类恢复，均不足以证明所有独立路线不可行。只有原权威能证明相关独立路线不可行，且外部依赖本身具有当前合法能力与明确条件时，才可将其列为受迫选项，并解释它解除哪个约束及何时重新比较。玩家自愿寻求外部合作继续服从原产品和授权规则，不能倒推独立路线失效；本节不创建赞助资格、组织准入或新机会。
 
-正常缺料样例以同一个已生效目标 G 为比较基础：G 要求玩家 A 新增完成原配方一批，在原目标允许的 owner-bound 产物账本形成 3 单位 `iron_ingot`；已接受的准则预先允许 A 的 S0/S1 site ledger，不要求区域交付。S0 原 Smelter F0 有 1 单位 `carbon_fuel`、缺 4 单位 `iron_ore`。A 的材料账本有矿石 4、燃料 1 与原 Smelter 建材 `structural_frame 12 / heat_coil 4 / refractory_brick 6`，A 有 18 Electricity；空站点 S1 已有合法地点、建设授权及要求 10 Electricity 的 construction profile，其余原排产/输出前置均有效。原 [builtin 配方](../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs)的一批为 `iron_ore 4 + carbon_fuel 1 → iron_ingot 3 + slag 1`，需 8 Electricity，[原建材表](../../../crates/oasis7_agent_api/src/world_quote/factory_catalog.rs)按上述数量消费。建设电力来自此 fixture 的有效站点 profile；这些数值不是本节新定的经济规则，实际比较必须重新读取所选 profile。
+正常缺料样例以同一个已生效目标 G 为比较基础：G 要求玩家 A 新增完成原配方一批，在原目标允许的 owner-bound 产物账本形成 3 单位 `iron_ingot`；已接受的准则预先允许 A 的 S0/S1 site ledger，不要求区域交付。S0 原 Smelter F0 有 1 单位 `carbon_fuel`、缺 4 单位 `iron_ore`。A 的材料账本有矿石 4、燃料 1 与原 Smelter 建材 `structural_frame 12 / heat_coil 4 / refractory_brick 6`，A 有 18 Electricity；空站点 S1 已有合法地点、建设授权及要求 10 Electricity 的 construction profile，其余原排产/输出前置均有效。原 [builtin 配方][r3]的一批为 `iron_ore 4 + carbon_fuel 1 → iron_ingot 3 + slag 1`，需 8 Electricity，[原建材表](../../../crates/oasis7_agent_api/src/world_quote/factory_catalog.rs)按上述数量消费。建设电力来自此 fixture 的有效站点 profile；这些数值不是本节新定的经济规则，实际比较必须重新读取所选 profile。
 
 | 同一初态的独立分叉 | 玩家看到的真实取舍与下一步 |
 | --- | --- |
@@ -180,7 +180,7 @@ Viewer、pure API 与 Agent 对同一允许披露范围给出同义比较，未�
 - 首单之后的持续区域交付也必须是可选择、可恢复的循环：玩家比较 `fulfill_next_order`、`reserve_capacity_for_local_need`、`reroute_or_pause_service` 与 `exit_specialization`，并看到当前需求、输入/容量窗口、预期区域价值、承诺期限/退出代价和下一次回访动作。缺料、路线、权限、需求失效或接收方不可用时，不得自动续约、吞没未交付库存或把推荐当成交付；玩家可 repair/rebuild/pivot、持有或重新报价。preview 只读且不授予长期市场资格/排他权；正向只产生一次可追溯交付与需求变化，负向/重连/replay 保持未交付状态。该补充不冻结服务费、质量、容量、合约公式或当前 runtime/Viewer 实现声明。
 每个 small-player lane checkpoint 还必须展示 `leverage_checkpoint_summary`：`checkpoint_id`、`previous_leverage_class`、`new_leverage_class`、`new_option_unlocked`、`regional_usefulness_delta`、`recovery_resilience_delta`、`negotiation_position_delta`、`same_loop_repeat_count`、`grind_risk_reason`、`recommended_next_branch`、`leverage_checkpoint_class`。该 summary 需要将结果归类为 `new_option_unlocked / resilience_improved / negotiation_position_improved / regional_usefulness_increased / grind_only`；如果只展示 throughput、库存或同一产线重复执行，而没有新选择、恢复弹性、议价位或区域用途，不能判定为 small-player lane progression。
 
-- 中期新增产能必须先给出 `expand_capacity_preview`：玩家比较 `add_parallel_line`、`upgrade_existing_line`、`stabilize_before_expand` 与 `defer`，并看到当前需求、输入/电力/物流可达性、预期新选择或区域用途、承诺/暴露的机会成本和回退动作。成功收益是打开不同的产能或服务路线；容量、权限、输入或电力不足时不得静默扩张、透支现有产线或伪造吞吐，玩家可修复、降载、等待或改道。preview 只读、不生成免费产出/重复里程碑；正向只形成一次可归因能力变化，负向/重连/replay 保持原产能。详细的已建工厂能力升级、重配置与退役选择见 [工厂能力生命周期合同](./gameplay-industrial-factory-capability-lifecycle-contract.prd.md)，仅在 profile 支持时表达且不改变本行扩容语义；该补充不冻结容量/产率/物流公式、状态机或当前实现声明。
+- 中期新增产能必须先给出 `expand_capacity_preview`：玩家比较 `add_parallel_line`、`upgrade_existing_line`、`stabilize_before_expand` 与 `defer`，并看到当前需求、输入/电力/物流可达性、预期新选择或区域用途、承诺/暴露的机会成本和回退动作。成功收益是打开不同的产能或服务路线；容量、权限、输入或电力不足时不得静默扩张、透支现有产线或伪造吞吐，玩家可修复、降载、等待或改道。preview 只读、不生成免费产出/重复里程碑；正向只形成一次可归因能力变化，负向/重连/replay 保持原产能。详细的已建工厂能力升级、重配置与退役选择见 [工厂能力生命周期合同][r1]，仅在 profile 支持时表达且不改变本行扩容语义；该补充不冻结容量/产率/物流公式、状态机或当前实现声明。
 持续交付、扩容及上述 checkpoint 共同由[成熟成长组合](../../world-runtime/runtime/mature-world-regional-contribution.design.md#contribution-continuing-growth)和[有限来源预算](../../world-runtime/runtime/mature-world-regional-contribution.design.md#contribution-growth-composition-budget)承接，采用已有服务、工厂能力和有界机会的真实 authority，不由成长读面发放资源、许可或机会。正常和失效的独立方法见 [MRC-M09](../../testing/manual/mature-world-regional-contribution.manual.md#mrc-m09) / [MRC-M10](../../testing/manual/mature-world-regional-contribution.manual.md#mrc-m10)。一笔供给、一次服务、扩容完成与有限影响分别沿原效果核实，不能通过换订单或标签清零重复历史。
 
 这里所谓 `protected first industrial win`，保护的不是“不会被碰”，而是：
@@ -223,7 +223,7 @@ B 的需求应有实际消费账本的短缺及原用途的其他前置支持；
 
 提交前，A 至少能判断：“谁在什么范围需要多少材料”“该需求何时有效、用途是什么”“自己从哪个合法账本供料”“原运输需要什么费用、容量和到达条件”“何时只算交付、何时能证明实际用途”“保留库存或不参与有什么影响”。预览只消费当前获准披露的事实，不扣料、占槽、收取费用或替任一方提交。选择供料后仍按原执行规则重验 owner、站点、路线、可用量、费用与接收条件；首版 Site 出库只提供当前所有者的直接执行入口，既有委托能力未支持该来源时明确不可代办，不能由推荐补出新的写权限。
 
-受控正常例使用 A 原有的九单位铁锭与三单位炉渣；B 原输入账本铁锭为零，已声明的一批 `recipe.assembler.gear` 需要两单位铁锭并产出一单位齿轮。A 本窗口不再启动铁锭生产。原材料、产物和电力规则来自[原生配方](../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs)，原运输计费、完整时间顺序和账本预期见[正常验收输入](../../testing/manual/mature-world-regional-contribution.manual.md#mrc-m03)，示例不改变正式世界数值。
+受控正常例使用 A 原有的九单位铁锭与三单位炉渣；B 原输入账本铁锭为零，已声明的一批 `recipe.assembler.gear` 需要两单位铁锭并产出一单位齿轮。A 本窗口不再启动铁锭生产。原材料、产物和电力规则来自[原生配方][r3]，原运输计费、完整时间顺序和账本预期见[正常验收输入](../../testing/manual/mature-world-regional-contribution.manual.md#mrc-m03)，示例不改变正式世界数值。
 
 | 阶段 | 实际结果与玩家含义 | 仍可决定或须继续核对的内容 |
 | --- | --- | --- |
@@ -236,7 +236,7 @@ B 的需求应有实际消费账本的短缺及原用途的其他前置支持；
 
 ##### 2.9.2.3 交付、实际用途与成长解释分层
 
-G 的满足边界沿[生产与匹配结算分层](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-003)：只消费匹配原目标、版本、材料、实际数量和接收账本的 settlement。原目标只要求交付时，不因本节增加后续生产门槛。G 满足、取消或到期后的既有工作继续沿[需求变化处置](./gameplay-industrial-demand-change-disposition-contract.prd.md)处理；不得为已满足的 G 追加新的不可逆 sink。U 的原命令独立核验和执行，既不是 G 的自动补产，也不自动产生 SC-31 terminal settlement、认可或奖励。
+G 的满足边界沿[生产与匹配结算分层](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-003)：只消费匹配原目标、版本、材料、实际数量和接收账本的 settlement。原目标只要求交付时，不因本节增加后续生产门槛。G 满足、取消或到期后的既有工作继续沿[需求变化处置][r2]处理；不得为已满足的 G 追加新的不可逆 sink。U 的原命令独立核验和执行，既不是 G 的自动补产，也不自动产生 SC-31 terminal settlement、认可或奖励。
 
 区域用途必须追到真实输入消费和原用途完成。首版采用可完整核对的窄范围：B 实际消费账本在起点没有铁锭，相关完整窗口只有这次两单位收料和 U 的两单位输入消耗，并有匹配的原 job 完成。核对须覆盖已有待决工作及一切影响这些量的其他入账、转出、占用、维护、补偿、治理与恢复写入；不能只看期末余额相等或从多笔入料中挑选有利两笔。其他来源混入、数量被别处使用或覆盖不完整时，可保留已经证明的交付与生产事实，但该供应的用途归因保持不确定。证明过程不新增 lot、托管库存、材料 sink 或资源 claim。
 
@@ -364,8 +364,8 @@ Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026；承接 [AC-WR-MW-004](
 | --- | --- | --- |
 | 地方交付认可与一次物流机会 | [原认可结算设计](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#recognition-stage)及 [RO01–08](../../testing/manual/recognition-opportunity-acceptance.manual.md#recognition-opportunity-01) | 原 program 必须事先声明用途并实际审核；同源索引不替代成熟阶段、个人归因、当前权限、完整竞争集合与原 claim/Use/运输结果。一般供应用途或声誉咨询不能倒签该认可。 |
 | 明确采用的 Agent 取得用途 | [当前来源依据](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-purpose-admission)、[原 claim 接收](gameplay-agent-claim-economy-contract.design.md#claim-purpose-source)、[原制造取得](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-002)与 [REP10](../../testing/manual/contextual-reputation-acceptance.manual.md#rep10-acquisition) | 只用原同版签署用途、真实双向履行及当前有效来源；quote 与最终消费者共同重验，全部取得入口共用原容量。来源不直接发 Agent、免除资金/材料或转换成地方物流认可；来源不足或未知仍保留原首槽独立路径。 |
-| 合作、岗位与服务/R&D 续作咨询 | [真实来源与主体](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-source-families)、[消费者及复核](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-all-consumers)，方法为 [REP09](../../testing/manual/contextual-reputation-acceptance.manual.md#rep09-all-subjects)、[REP11](../../testing/manual/contextual-reputation-acceptance.manual.md#rep11-consumers)、[REP12](../../testing/manual/contextual-reputation-acceptance.manual.md#rep12-review-recovery) | 咨询保留原作用域、任期、受众和当前读权；邀请、offer、任命或新义务仍需原有权主体实际决定和接受，不由咨询自动生成。旧作者、当前收益 holder 或组织名不取得他人的认可、资格与执行权。 |
-| pioneer、区域设施与工业等专门权利 | [全消费者接收](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-all-consumers)与 [REP11](../../testing/manual/contextual-reputation-acceptance.manual.md#rep11-consumers)，继续调用各原 FI/GR/工业方法 | 保留原权利、scope、期限、当前 gate 及普通通路；没有额外声誉折价、免税、许可、政治加成或容量。FI 的专门转让许可不被 generic 禁转让规则覆盖，也不使个人认可可随份额转让。 |
+| 合作、岗位与服务/R&D 续作咨询 | [真实来源与主体](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-source-families)、[消费者及复核][r4]，方法为 [REP09](../../testing/manual/contextual-reputation-acceptance.manual.md#rep09-all-subjects)、[REP11][r5]、[REP12](../../testing/manual/contextual-reputation-acceptance.manual.md#rep12-review-recovery) | 咨询保留原作用域、任期、受众和当前读权；邀请、offer、任命或新义务仍需原有权主体实际决定和接受，不由咨询自动生成。旧作者、当前收益 holder 或组织名不取得他人的认可、资格与执行权。 |
+| pioneer、区域设施与工业等专门权利 | [全消费者接收][r4]与 [REP11][r5]，继续调用各原 FI/GR/工业方法 | 保留原权利、scope、期限、当前 gate 及普通通路；没有额外声誉折价、免税、许可、政治加成或容量。FI 的专门转让许可不被 generic 禁转让规则覆盖，也不使个人认可可随份额转让。 |
 
 后继实际部署的新来源或消费者须由其原 authority 明确采用并提供相应方法；本表不预授权未来插件。各来源的有效更正、到期、未知与原请求恢复继续进入其真实消费者，保留历史及已发生费用/义务，不因重新查询、换主体视图或更新采用版本产生第二次效果。设计与方法完成不代表已取得正式消费者或真人验收结果。
 
@@ -634,3 +634,9 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；[REQ-WR-MW-005](../../
 Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)。
 
 同一报告经正式读取/导出、QA 及适用解释入口消费时，身份、范围、事实、异常与下一步一致且可回到来源；receipt、UI 状态或文件生成不替代其真实采用证据。首版单窗口、受控输入、内部 API、单节点与局部指标结果分别说明，未取得适用的 S8/S9/S10、恢复、跨角色和公开 claim 组合证据时，不宣称 MW-005 完整审计、长期健康或发行通过。
+
+[r1]: ./gameplay-industrial-factory-capability-lifecycle-contract.prd.md
+[r2]: ./gameplay-industrial-demand-change-disposition-contract.prd.md
+[r3]: ../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs
+[r4]: ../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-all-consumers
+[r5]: ../../testing/manual/contextual-reputation-acceptance.manual.md#rep11-consumers
