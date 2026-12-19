@@ -580,3 +580,66 @@ pub(super) fn run_sink_faults_and_missing_typed_children<T: FamilyPagesCase>(cas
         }
     }
 }
+
+pub(super) struct CountState<'a, R> {
+    pub(super) source: &'a R,
+    pub(super) calls: Cell<u64>,
+    pub(super) bytes: Cell<u64>,
+}
+
+impl<R: MerkleNodeReader> MerkleNodeReader for CountState<'_, R> {
+    type Node = R::Node;
+
+    fn allocation_class(&self) -> Option<MemoryClass> {
+        self.source.allocation_class()
+    }
+
+    fn allocation_budget(&self) -> Option<&MemoryBudget> {
+        self.source.allocation_budget()
+    }
+
+    fn read_node(&self, id: &str, max: usize) -> Result<Option<Self::Node>, String> {
+        let result = self.source.read_node(id, max)?;
+        if let Some(ref page) = result {
+            self.calls.set(self.calls.get() + 1);
+            self.bytes
+                .set(self.bytes.get() + page.as_ref().len() as u64);
+        }
+        Ok(result)
+    }
+}
+
+pub(super) struct CountValue<'a, R> {
+    pub(super) source: &'a R,
+    pub(super) calls: Cell<u64>,
+    pub(super) bytes: Cell<u64>,
+}
+
+impl<R: ValueNodeReader> ValueNodeReader for CountValue<'_, R> {
+    fn read_node(
+        &self,
+        id: &[u8; 32],
+        max: usize,
+        memory: &MemoryBudget,
+        class: MemoryClass,
+    ) -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
+        let page = self.source.read_node(id, max, memory, class)?;
+        self.calls.set(self.calls.get() + 1);
+        self.bytes.set(self.bytes.get() + page.len() as u64);
+        Ok(page)
+    }
+}
+
+pub(super) fn assert_page_read_scaling(observed: &[(u64, u64)]) {
+    let [small, large] = observed else {
+        unreachable!()
+    };
+    assert!(
+        large.0 <= small.0 + 64,
+        "receiver scanned unchanged text paths: {observed:?}"
+    );
+    assert!(
+        large.1 <= small.1 + (64 << 10),
+        "receiver read unchanged text: {observed:?}"
+    );
+}
