@@ -524,11 +524,48 @@ jobs:
 
               if not is_full_prof and changed_paths:
                   req_doc = tomllib.loads(req_toml)
-                  pkg_pfxs = tuple(
+                  _pkg_pfx_list = [
                       f"{p['path_prefix'].rstrip('/')}/"
                       for p in (req_doc.get('packages') or ())
                       if isinstance(p, dict) and isinstance(p.get('path_prefix'), str) and p['path_prefix'].strip('/')
-                  )
+                  ]
+                  if 'Cargo.toml' in changed_paths and 'scripts/ci-required-scope.json' in changed_paths:
+                      import re as _new_pkg_re
+                      _c_ws_p = subprocess.run(['git', '-C', ws_str, 'show', f'{tested_sha}:Cargo.toml'], capture_output=True, text=True, check=False)
+                      _c_sc_p = subprocess.run(['git', '-C', ws_str, 'show', f'{tested_sha}:scripts/ci-required-scope.json'], capture_output=True, text=True, check=False)
+                      if _c_ws_p.returncode == 0 and _c_sc_p.returncode == 0:
+                          try:
+                              _c_members = ((tomllib.loads(_c_ws_p.stdout).get('workspace') or {}).get('members') or ())
+                              _c_scope = json.loads(_c_sc_p.stdout)
+                              _c_caps = _c_scope.get('package_capabilities') if isinstance(_c_scope, dict) else None
+                              _c_grps = _c_scope.get('package_groups') if isinstance(_c_scope, dict) else None
+                          except Exception:
+                              _c_members, _c_caps, _c_grps = (), None, None
+                          if isinstance(_c_caps, dict) and isinstance(_c_grps, dict):
+                              for _m_raw in _c_members:
+                                  if not isinstance(_m_raw, str):
+                                      continue
+                                  _m_dir = _m_raw.strip().rstrip('/')
+                                  if not _new_pkg_re.fullmatch(r'crates/oasis7_[a-z0-9_]+', _m_dir) or f'{_m_dir}/' in _pkg_pfx_list:
+                                      continue
+                                  _exp_pkg = _m_dir.removeprefix('crates/')
+                                  if _exp_pkg not in _c_caps or _exp_pkg not in _c_grps:
+                                      continue
+                                  if subprocess.run(['git', '-C', ws_str, 'cat-file', '-e', f'{range_base}:{_m_dir}/Cargo.toml'], capture_output=True, check=False).returncode == 0:
+                                      continue
+                                  _m_ls = subprocess.run(['git', '-C', ws_str, 'ls-tree', tested_sha, '--', f'{_m_dir}/Cargo.toml'], capture_output=True, text=True, check=False)
+                                  if _m_ls.returncode != 0 or not _m_ls.stdout.startswith('100644 blob '):
+                                      continue
+                                  _m_show = subprocess.run(['git', '-C', ws_str, 'show', f'{tested_sha}:{_m_dir}/Cargo.toml'], capture_output=True, text=True, check=False)
+                                  if _m_show.returncode != 0:
+                                      continue
+                                  try:
+                                      _m_pkg = tomllib.loads(_m_show.stdout).get('package') or {}
+                                  except Exception:
+                                      continue
+                                  if _m_pkg.get('name') == _exp_pkg and isinstance((_m_pkg.get('metadata') or {}).get('ci'), dict):
+                                      _pkg_pfx_list.append(f'{_m_dir}/')
+                  pkg_pfxs = tuple(_pkg_pfx_list)
                   vp_pfxs = tuple(
                       f"{vp['path_prefix'].rstrip('/')}/"
                       for vp in (req_doc.get('vendor_patches') or ())
