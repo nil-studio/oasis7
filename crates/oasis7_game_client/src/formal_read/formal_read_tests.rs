@@ -88,9 +88,8 @@ fn formal_header_scope_and_proof_absence_fail_closed_without_cache_changes() {
             _ => value.continuation.commit.binding.permission_generation += 1,
         }
         let expected = match edit {
-            0 | 3 => {
-                "formal read requires exact advertised formal profile and no engineering scope"
-            }
+            0 => "formal profile has no independent proof sidecar",
+            3 => "formal read requires exact advertised formal profile and no engineering scope",
             1 | 2 | 8 => "view and continuation mismatch",
             4 => "formal projection proof bounds/scope",
             _ => "formal continuation differs from authenticated journal header",
