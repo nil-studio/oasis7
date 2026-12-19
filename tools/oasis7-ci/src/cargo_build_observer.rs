@@ -135,19 +135,19 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
     let mut used = BTreeSet::new();
     let mut visited = BTreeSet::new();
     let entry_root = entry_file.canonicalize().unwrap_or_else(|_| entry_file.to_path_buf());
-    let mut stack = vec![entry_root.clone()];
+    let mut stack = vec![(entry_root.clone(), false)];
     let base_dir = entry_file.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut uncertain = false;
 
-    while let Some(path) = stack.pop() {
-        if visited.contains(&path) {
+    while let Some((path, is_included)) = stack.pop() {
+        if visited.contains(&(path.clone(), is_included)) {
             continue;
         }
         if !path.is_file() {
             uncertain = true;
             continue;
         }
-        visited.insert(path.clone());
+        visited.insert((path.clone(), is_included));
         let Ok(text) = fs::read_to_string(&path) else {
             uncertain = true;
             continue;
@@ -235,7 +235,7 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
                     && let Some(rel) = unquote_rust_str(&arg.value)
                 {
                     let inc_path = parent.join(rel);
-                    stack.push(inc_path.canonicalize().unwrap_or(inc_path));
+                    stack.push((inc_path.canonicalize().unwrap_or(inc_path), true));
                 } else {
                     uncertain = true;
                 }
@@ -272,6 +272,14 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
             }
 
             // 4. #[path = "..."] [attrs...] [pub...] mod foo; or mod foo { ... }
+            let is_path_attr = tok.value == "#"
+                && tokens.get(i + 1).is_some_and(|t| t.value == "[")
+                && tokens
+                    .get(i + 2)
+                    .is_some_and(|t| t.kind == TokenKind::Identifier && t.normalized_ident() == "path");
+            if is_path_attr && parse_path_attr_value(&tokens, i).is_none() {
+                uncertain = true;
+            }
             if let Some((rel, after_attr)) = parse_path_attr_value(&tokens, i) {
                 let mut j = skip_attrs(&tokens, after_attr);
                 j = skip_visibility(&tokens, j);
@@ -294,7 +302,7 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
                         if hits.is_empty() {
                             uncertain = true;
                         } else {
-                            stack.extend(hits);
+                            stack.extend(hits.into_iter().map(|h| (h, false)));
                         }
                     } else if delim == Some("{")
                         && let Some(&close_idx) = closing.get(&(j + 2))
@@ -306,7 +314,11 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
                 }
             }
 
-            // 4. Bare `mod foo;` or inline `mod foo { ... }`
+            if is_included && tok.kind == TokenKind::Identifier && tok.normalized_ident() == "mod" {
+                uncertain = true;
+            }
+
+            // 5. Bare `mod foo;` or inline `mod foo { ... }`
             if tok.kind == TokenKind::Identifier
                 && tok.normalized_ident() == "mod"
                 && !covered_mod_idx.contains(&i)
@@ -339,7 +351,7 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
                     if hits.is_empty() {
                         uncertain = true;
                     } else {
-                        stack.extend(hits);
+                        stack.extend(hits.into_iter().map(|h| (h, false)));
                     }
                 } else if delim == Some("{")
                     && let Some(&close_idx) = closing.get(&(i + 2))

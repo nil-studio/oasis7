@@ -561,3 +561,93 @@ fn parse_build_stream_summarizes_unit_graph_and_ndjson() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn target_record_exclude_dir_persists_across_restore_with_nested_cargo_toml_and_symlink() {
+    let base = temp_dir("excl_dir");
+    let root = base.join("checkout");
+    let cache = base.join("cache");
+    let msgs = base.join("messages.jsonl");
+    let (_, ndjson) = seed_mock_workspace(&root, false);
+    write_file(&msgs, &ndjson);
+
+    // Create an excluded managed output directory containing Cargo.toml and a symlink
+    let managed = root.join("managed-output");
+    write_file(&managed.join("Cargo.toml"), "[package]\nname = \"gen\"\nversion = \"0.1.0\"\n");
+    symlink(managed.join("Cargo.toml"), managed.join("link.toml")).unwrap();
+
+    let rec = run_cli(&[
+        "cache-archive",
+        "target-record",
+        "--root",
+        root.to_str().unwrap(),
+        "--cache",
+        cache.to_str().unwrap(),
+        "--messages",
+        msgs.to_str().unwrap(),
+        "--exclude-dir",
+        "managed-output",
+    ]);
+    assert!(rec.status.success(), "record stderr: {}", String::from_utf8_lossy(&rec.stderr));
+
+    fs::remove_dir_all(root.join("target")).unwrap();
+    let ok = run_cli(&[
+        "cache-archive",
+        "target-restore",
+        "--root",
+        root.to_str().unwrap(),
+        "--cache",
+        cache.to_str().unwrap(),
+    ]);
+    assert!(ok.status.success(), "restore stdout: {}", String::from_utf8_lossy(&ok.stdout));
+    let ok_json = parse_json_strict(std::str::from_utf8(&ok.stdout).unwrap()).unwrap();
+    assert_eq!(ok_json.as_object().unwrap()["restored"].as_bool(), Some(true));
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn scan_bin_deps_retains_companions_on_hex_escaped_path_attr_and_included_inline_mod() {
+    let base = temp_dir("scan_edge");
+    let pkg = base.join("packages/beta_pkg");
+    write_file(&pkg.join("Cargo.toml"), "[package]\nname = \"beta_pkg\"\nversion = \"0.1.0\"\n");
+
+    // Case 1: #[path = "\x61ctual.rs"] mod helper; with unrelated helper.rs
+    write_file(&pkg.join("tests/t_hex.rs"), "#[path = \"\\x61ctual.rs\"]\nmod helper;\n#[test]\nfn t1() {}\n");
+    write_file(&pkg.join("tests/helper.rs"), "// unrelated decoy\n");
+    write_file(&pkg.join("tests/actual.rs"), "pub fn f() { let _ = env!(\"CARGO_BIN_EXE_beta_tool\"); }\n");
+
+    // Case 2: mod nested { include!("snippet.rs"); } where snippet.rs declares mod inner { mod sub; }
+    write_file(&pkg.join("tests/t_inc.rs"), "mod nested { include!(\"snippet.rs\"); }\n#[test]\nfn t2() {}\n");
+    write_file(&pkg.join("tests/snippet.rs"), "mod inner { mod sub; }\n");
+    write_file(&pkg.join("tests/snippet/inner/sub.rs"), "// decoy path\n");
+    write_file(&pkg.join("tests/inner/sub.rs"), "pub fn g() { let _ = env!(\"CARGO_BIN_EXE_beta_tool\"); }\n");
+
+    for target in ["t_hex", "t_inc"] {
+        let input_json = base.join(format!("{target}.json"));
+        let inv = format!(
+            r#"{{"binaries": {{
+                "t": {{"package":"beta_pkg","target":"{target}","target_kind":["test"],"ordinary":true,"test":true,"tests":["t1","t2"],"ignored_tests":[],"cwd":"packages/beta_pkg"}},
+                "b": {{"package":"beta_pkg","target":"beta_tool","target_kind":["bin"],"ordinary":false,"test":false,"cwd":"packages/beta_pkg"}}
+            }}}}"#
+        );
+        write_file(&input_json, &inv);
+        let ok = run_cli(&[
+            "cache-archive",
+            "scan-bin-deps",
+            "--root",
+            base.to_str().unwrap(),
+            "--input",
+            input_json.to_str().unwrap(),
+        ]);
+        assert!(ok.status.success());
+        let out = parse_json_strict(std::str::from_utf8(&ok.stdout).unwrap()).unwrap();
+        let bins = out.as_object().unwrap()["binaries"].as_object().unwrap();
+        assert!(
+            !bins["b"].as_object().unwrap().contains_key("unused_companion_executable"),
+            "beta_tool must be retained for {target}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&base);
+}

@@ -477,6 +477,13 @@ impl RecordState {
         let resolved_root = root
             .canonicalize()
             .map_err(|e| format!("cannot resolve root '{}': {e}", root.display()))?;
+        for ed in &excluded_dirs {
+            validate_cache_path(&resolved_root, ed)?;
+            let first = ed.split('/').next().unwrap_or("");
+            if ed.is_empty() || ed == "." || first == ".git" || first == "target" {
+                return Err(format!("invalid --exclude-dir path: {ed}"));
+            }
+        }
         let target_raw = resolved_root.join("target");
         let resolved_target = target_raw
             .canonicalize()
@@ -1153,6 +1160,12 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
         );
     }
     manifest.insert("input_owners".to_string(), JsonValue::Object(owners_obj));
+    if !state.excluded_dirs.is_empty() {
+        manifest.insert(
+            "excluded_dirs".to_string(),
+            JsonValue::Array(state.excluded_dirs.iter().cloned().map(JsonValue::Str).collect()),
+        );
+    }
 
     let manifest_bytes = format!("{}\n", to_python_sorted_json(&JsonValue::Object(manifest)));
     let mut mf = File::create(cache_abs.join("manifest.json"))

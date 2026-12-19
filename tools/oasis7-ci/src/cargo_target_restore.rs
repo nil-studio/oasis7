@@ -576,7 +576,30 @@ fn restore_inner(
         return Err("cache payload is incomplete or has extra files".to_string());
     }
 
-    let current = snapshot_inputs(&root, &BTreeSet::new())?;
+    let mut excluded_dirs = BTreeSet::new();
+    if let Some(ed_val) = manifest.get("excluded_dirs") {
+        let arr = ed_val
+            .as_array()
+            .ok_or("cache manifest excluded_dirs must be an array")?;
+        for item in arr {
+            let d = item
+                .as_str()
+                .ok_or("cache manifest excluded_dirs entries must be strings")?;
+            validate_cache_path(&root, d)?;
+            let first = d.split('/').next().unwrap_or("");
+            if d.is_empty() || d == "." || first == ".git" || first == "target" {
+                return Err(format!("invalid cache manifest excluded_dir: {d}"));
+            }
+            if inputs
+                .keys()
+                .any(|k| k == d || k.strip_prefix(d).is_some_and(|r| r.starts_with('/')))
+            {
+                return Err(format!("excluded_dir overlaps recorded cache input: {d}"));
+            }
+            excluded_dirs.insert(d.to_string());
+        }
+    }
+    let current = snapshot_inputs(&root, &excluded_dirs)?;
     let unit_roots = unit_roots_of(&directories)?;
     let (refresh, input_dirs) = compute_input_refresh(
         &root,
