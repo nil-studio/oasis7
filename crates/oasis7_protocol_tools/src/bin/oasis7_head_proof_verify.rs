@@ -2,7 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use oasis7_proto::distributed::{
-    WORLD_HEAD_PROOF_CLAIM_BOUNDARY_V1, WORLD_HEAD_PROOF_HASH_DOMAIN_V1, WorldHeadProofV1,
+    ProofExpectations, ProofWireFormat, ReceiptProofVerifier, WORLD_HEAD_PROOF_CLAIM_BOUNDARY_V1,
+    WORLD_HEAD_PROOF_HASH_DOMAIN_V1, WorldHeadProofV1,
 };
 use serde_json::json;
 
@@ -38,20 +39,7 @@ use oasis7_world_head_proof_samples::{
 #[cfg(test)]
 use serde::Serialize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum InputFormat {
-    Cbor,
-    Json,
-}
-
-impl InputFormat {
-    fn as_str(self) -> &'static str {
-        match self {
-            InputFormat::Cbor => "cbor",
-            InputFormat::Json => "json",
-        }
-    }
-}
+type InputFormat = ProofWireFormat;
 
 #[derive(Debug)]
 struct Args {
@@ -133,11 +121,7 @@ where
                 let raw = iter
                     .next()
                     .ok_or_else(|| "--format requires cbor or json".to_string())?;
-                format = match raw.as_str() {
-                    "cbor" => InputFormat::Cbor,
-                    "json" => InputFormat::Json,
-                    _ => return Err(format!("unsupported --format: {raw}")),
-                };
+                format = ProofWireFormat::parse(raw.as_str())?;
             }
             "--proof-ref" => {
                 proof_ref = Some(
@@ -368,18 +352,14 @@ where
     })
 }
 
-fn decode_proof(bytes: &[u8], format: InputFormat) -> Result<WorldHeadProofV1, String> {
-    match format {
-        InputFormat::Cbor => serde_cbor::from_slice(bytes)
-            .map_err(|err| format!("decode WorldHeadProofV1 cbor: {err}")),
-        InputFormat::Json => serde_json::from_slice(bytes)
-            .map_err(|err| format!("decode WorldHeadProofV1 json: {err}")),
-    }
-}
-
-fn decode_proof_from_path(path: &Path, format: InputFormat) -> Result<WorldHeadProofV1, String> {
+fn verify_head_proof_path(
+    path: &Path,
+    format: InputFormat,
+    expectations: &ProofExpectations<'_>,
+) -> Result<(WorldHeadProofV1, String), String> {
     let bytes = fs::read(path).map_err(|err| format!("read proof {}: {err}", path.display()))?;
-    decode_proof(bytes.as_slice(), format)
+    let verified = WorldHeadProofV1::decode_and_verify(bytes.as_slice(), format, expectations)?;
+    Ok((verified.proof, verified.proof_hash))
 }
 
 fn verify(args: Args) -> Result<serde_json::Value, String> {
@@ -407,53 +387,30 @@ fn verify(args: Args) -> Result<serde_json::Value, String> {
             },
         );
     }
+    let expectations = ProofExpectations {
+        expect_hash: args.expect_hash.as_deref(),
+        expect_world_id: args.expect_world_id.as_deref(),
+        expect_height: args.expect_height,
+    };
     if let Some(path) = args.state_receipt_proof_path.clone() {
         return verify_state_receipt_proof_path(
             path.as_path(),
-            args.format.as_str(),
-            args.expect_hash.as_deref(),
-            args.expect_world_id.as_deref(),
-            args.expect_height,
+            args.format,
+            &expectations,
             args.proof_ref,
         );
     }
     if let Some(path) = args.finality_proof_path.clone() {
         return verify_finality_proof_path(
             path.as_path(),
-            args.format.as_str(),
-            args.expect_hash.as_deref(),
-            args.expect_world_id.as_deref(),
-            args.expect_height,
+            args.format,
+            &expectations,
             args.expect_governance_set_hash.as_deref(),
             args.proof_ref,
         );
     }
-    let proof = decode_proof_from_path(args.proof_path.as_path(), args.format)?;
-    proof.validate_contract()?;
-    let proof_hash = proof.proof_hash()?;
-    if let Some(expected) = args.expect_hash.as_deref()
-        && proof_hash != expected
-    {
-        return Err(format!(
-            "proof hash mismatch: expected={expected} actual={proof_hash}"
-        ));
-    }
-    if let Some(expected) = args.expect_world_id.as_deref()
-        && proof.world_id != expected
-    {
-        return Err(format!(
-            "world_id mismatch: expected={expected} actual={}",
-            proof.world_id
-        ));
-    }
-    if let Some(expected) = args.expect_height
-        && proof.height != expected
-    {
-        return Err(format!(
-            "height mismatch: expected={expected} actual={}",
-            proof.height
-        ));
-    }
+    let (proof, proof_hash) =
+        verify_head_proof_path(args.proof_path.as_path(), args.format, &expectations)?;
     Ok(json!({
         "schema_version": "oasis7.world_head_proof_verifier.v1",
         "status": "pass",

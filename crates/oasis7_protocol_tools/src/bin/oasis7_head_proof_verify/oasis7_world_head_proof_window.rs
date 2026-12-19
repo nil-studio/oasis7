@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use oasis7_proto::distributed::{WORLD_HEAD_PROOF_HASH_DOMAIN_V1, WorldHeadProofV1};
+use oasis7_proto::distributed::{
+    ProofWireFormat, ReceiptProofVerifier, WORLD_HEAD_PROOF_HASH_DOMAIN_V1, WorldHeadProofV1,
+};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -55,31 +57,17 @@ struct ObservedHead {
     state_root: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ProofWindowInputFormat {
-    Cbor,
-    Json,
-}
-
 fn decode_proof_from_path(
     path: &Path,
-    format: ProofWindowInputFormat,
+    format: ProofWireFormat,
 ) -> Result<WorldHeadProofV1, String> {
     let bytes = fs::read(path).map_err(|err| format!("read proof {}: {err}", path.display()))?;
-    match format {
-        ProofWindowInputFormat::Cbor => serde_cbor::from_slice(bytes.as_slice())
-            .map_err(|err| format!("decode WorldHeadProofV1 cbor: {err}")),
-        ProofWindowInputFormat::Json => serde_json::from_slice(bytes.as_slice())
-            .map_err(|err| format!("decode WorldHeadProofV1 json: {err}")),
-    }
+    WorldHeadProofV1::decode_proof_bytes(bytes.as_slice(), format)
 }
 
-fn input_format_from_entry(entry: &ProofWindowEntry) -> Result<ProofWindowInputFormat, String> {
-    match entry.format.as_deref().unwrap_or("cbor") {
-        "cbor" => Ok(ProofWindowInputFormat::Cbor),
-        "json" => Ok(ProofWindowInputFormat::Json),
-        raw => Err(format!("unsupported proof window entry format: {raw}")),
-    }
+fn input_format_from_entry(entry: &ProofWindowEntry) -> Result<ProofWireFormat, String> {
+    let raw = entry.format.as_deref().unwrap_or("cbor");
+    ProofWireFormat::parse(raw).map_err(|_| format!("unsupported proof window entry format: {raw}"))
 }
 
 fn resolve_window_entry_path(window_path: &Path, entry_path: &Path) -> PathBuf {
