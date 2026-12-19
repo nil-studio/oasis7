@@ -1,7 +1,7 @@
 use super::*;
-use oasis7_model_provider::{
-    connection::Limits,
+use super::{
     preset::{Protocol, ProviderId, ProviderPreset, RequestLimits},
+    records::{ConnectionState, Limits},
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -20,7 +20,6 @@ fn fixture() -> (HostedModelClient, Arc<AtomicBool>) {
     let limits = Limits::default();
     let manager = ConnectionManager::new(
         Arc::new(move |_: &Principal| authority.load(Ordering::SeqCst)),
-        Arc::new(|_: &Principal, _: &BindingTarget| true),
         Arc::new(MonotonicClock::default()),
         limits.clone(),
     )
@@ -67,12 +66,7 @@ fn request(
 // Seed existing connection state without reopening the retired HTTP write path.
 fn seed_connection(host: &HostedModelClient, p: &Principal) -> ConnectionSnapshot {
     host.manager
-        .create(
-            p,
-            host.config.presets[0].clone(),
-            zeroize::Zeroizing::new(SECRET.as_bytes().to_vec()),
-            true,
-        )
+        .seed(p, &host.config.presets[0].id, false)
         .unwrap()
 }
 #[test]
@@ -92,7 +86,7 @@ fn connection_ownership_is_opaque_across_account_and_session() {
     let c = snapshot(&seed_connection(&host, &p));
     let id = c["id"].as_str().unwrap();
     for other in [principal("b", "two"), principal("a", "two")] {
-        // Probe ownership fails before the provider transport can be reached.
+        // Check ownership before disclosing even a disabled operation.
         for (method, action) in [
             ("GET", ""),
             ("POST", "/probe"),
@@ -196,7 +190,7 @@ fn capability_presets_use_the_web_provider_contract_without_acronym_splitting() 
     let capabilities = host.capabilities();
     assert_eq!(capabilities["presets"][0]["provider_id"], "deepseek");
     assert_eq!(
-        serde_json::to_value(oasis7_model_provider::preset::ProviderId::OpenRouter).unwrap(),
+        serde_json::to_value(ProviderId::OpenRouter).unwrap(),
         "openrouter"
     );
 }
@@ -289,12 +283,7 @@ fn management_capacity_is_distinct_from_model_call_budget() {
         seed_connection(&host, &p);
     }
     assert!(matches!(
-        host.manager.create(
-            &p,
-            host.config.presets[0].clone(),
-            zeroize::Zeroizing::new(SECRET.as_bytes().to_vec()),
-            true,
-        ),
+        host.manager.seed(&p, &host.config.presets[0].id, false),
         Err(ConnectionError::CapacityExceeded)
     ));
     let page = request(&host, &p, "GET", "/model-connections", Value::Null);
@@ -317,7 +306,9 @@ fn stop_pre_admission_conflict_is_explicitly_not_started() {
     let p = principal("owner", "session");
     let c = snapshot(&seed_connection(&host, &p));
     let id = c["id"].as_str().unwrap();
-    host.manager.stop(&p, id, 1).unwrap();
+    host.manager
+        .stop_operation(&p, id, 1, "prior-stop")
+        .unwrap();
     let reply = request(
         &host,
         &p,
@@ -547,42 +538,10 @@ fn assert_configured_receiver_starts() {
 
 #[test]
 fn existing_active_connection_stays_visible_until_its_owner_stops_it() {
-    use oasis7_model_provider::connection::ProbeStart;
-
     let (host, _) = fixture();
     let owner = principal("owner", "session");
-    let seeded = seed_connection(&host, &owner);
-    let id = &seeded.id;
-    let ProbeStart::Operation(probe) = host
-        .manager
-        .begin_probe(&owner, id, seeded.version, "existing-probe")
-        .unwrap()
-    else {
-        panic!("expected new test probe");
-    };
-    for phase in 0..2 {
-        let permit = probe.reserve_phase(phase, 10).unwrap();
-        permit.before_send().unwrap();
-        permit.finish(Some(10), true).unwrap();
-    }
-    let ready = host.manager.snapshot(&owner, id).unwrap();
-    let active = host
-        .manager
-        .activate(
-            &owner,
-            id,
-            ready.version,
-            BindingTarget {
-                full_fence_digest: "fixture-fence".into(),
-                world_id: "world".into(),
-                agent_id: "agent".into(),
-                task_id: "task".into(),
-                goal_revision: 1,
-                executor_id: "executor".into(),
-                executor_epoch: 1,
-            },
-        )
-        .unwrap();
+    let active = host.manager.seed(&owner, "test", true).unwrap();
+    let id = &active.id;
     let path = format!("/model-connections/{id}");
     let response = request(&host, &owner, "GET", &path, Value::Null);
     assert_eq!(response.body["connection"]["run_state"], "running");
@@ -607,6 +566,8 @@ fn existing_active_connection_stays_visible_until_its_owner_stops_it() {
     let stopped = request(&host, &owner, "POST", &format!("{path}/stop"), stop);
     assert_eq!(stopped.status, 200);
     assert_eq!(stopped.body["connection"]["run_state"], "stopped");
+    assert_eq!(stopped.body["connection"]["calls_spent"], 2);
+    assert_eq!(stopped.body["connection"]["tokens_reserved"], 20);
     assert!(
         host.manager
             .snapshot(&owner, id)
@@ -614,4 +575,98 @@ fn existing_active_connection_stays_visible_until_its_owner_stops_it() {
             .active_version
             .is_none()
     );
+}
+
+#[test]
+fn invalidated_session_and_expired_records_never_return_to_running() {
+    use std::sync::atomic::AtomicU64;
+    struct TestClock(AtomicU64);
+    impl records::Clock for TestClock {
+        fn now_ms(&self) -> u64 {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+    let clock = Arc::new(TestClock(AtomicU64::new(100)));
+    let current = Arc::new(AtomicBool::new(true));
+    let authority = Arc::clone(&current);
+    let manager = ConnectionManager::new(
+        Arc::new(move |_: &Principal| authority.load(Ordering::SeqCst)),
+        clock.clone(),
+        Limits::default(),
+    )
+    .unwrap();
+    let owner = principal("owner", "one");
+    let mut wrong_ref = owner.clone();
+    wrong_ref.auth_ref.push_str("-changed");
+    let first = manager.seed(&owner, "test", true).unwrap();
+    assert!(matches!(
+        manager.snapshot(&wrong_ref, &first.id),
+        Err(ConnectionError::Unavailable)
+    ));
+    assert!(manager.list(&wrong_ref).unwrap().is_empty());
+    clock.0.store(first.expires_at_ms, Ordering::SeqCst);
+    manager.sweep().unwrap();
+    clock.0.store(1, Ordering::SeqCst);
+    let expired = manager.snapshot(&owner, &first.id).unwrap();
+    assert_eq!(expired.state, ConnectionState::Expired);
+    assert_eq!(expired.run_state, RunState::Stopped);
+    assert_eq!(expired.active_version, None);
+    assert_eq!(
+        manager.stop_operation(&owner, &first.id, first.version, "late"),
+        Err(ConnectionError::Unavailable)
+    );
+
+    let next = manager.seed(&owner, "test", true).unwrap();
+    current.store(false, Ordering::SeqCst);
+    manager.sweep().unwrap();
+    assert!(matches!(
+        manager.list(&owner),
+        Err(ConnectionError::Unavailable)
+    ));
+    current.store(true, Ordering::SeqCst);
+    let revoked = manager.snapshot(&owner, &next.id).unwrap();
+    assert_eq!(revoked.state, ConnectionState::Revoked);
+    assert_eq!(revoked.run_state, RunState::Stopped);
+    assert_eq!(revoked.active_version, None);
+    assert_eq!(revoked.budget.tokens, 20);
+}
+
+#[test]
+fn concurrent_stops_have_one_winner_and_replay_after_forget_cannot_restore_activity() {
+    let (host, _) = fixture();
+    let p = principal("owner", "one");
+    let active = host.manager.seed(&p, "test", true).unwrap();
+    let path = format!("/model-connections/{}", active.id);
+    let stop = |op: &str| {
+        request(
+            &host,
+            &p,
+            "POST",
+            &format!("{path}/stop"),
+            json!({"expected_version":1,"operation_id":op}),
+        )
+    };
+    let barrier = std::sync::Barrier::new(2);
+    let race = |op| {
+        barrier.wait();
+        stop(op).status
+    };
+    let (left, right) = std::thread::scope(|s| {
+        let left = s.spawn(|| race("first"));
+        let right = race("second");
+        (left.join().unwrap(), right)
+    });
+    let winner = match (left, right) {
+        (200, 409) => "first",
+        (409, 200) => "second",
+        _ => panic!("unexpected stop outcomes {left} {right}"),
+    };
+    let forgotten = request(&host, &p, "DELETE", &path, json!({"expected_version":2}));
+    assert_eq!(forgotten.status, 200);
+    assert_eq!(forgotten.body["connection"]["state"], "revoked");
+    assert_eq!(forgotten.body["connection"]["tokens_reserved"], 20);
+    let replay = stop(winner);
+    assert_eq!(replay.status, 200);
+    assert_eq!(replay.body, forgotten.body);
+    assert_eq!(stop("new").status, 404);
 }

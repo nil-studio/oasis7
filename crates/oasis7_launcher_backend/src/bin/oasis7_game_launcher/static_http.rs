@@ -205,7 +205,7 @@ pub(super) fn handle_http_connection(
             );
             drop(identity);
             if let Some(client) = &runtime_config.model_client {
-                let _ = client.manager.revoke_invalid_sessions();
+                let _ = client.manager.sweep();
             }
             write_identity_response(&mut stream, &reply)?;
             return Ok(());
