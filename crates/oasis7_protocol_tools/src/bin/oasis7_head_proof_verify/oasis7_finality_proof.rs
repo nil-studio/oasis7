@@ -4,12 +4,13 @@ use std::path::Path;
 use ed25519_dalek::{Signer, SigningKey};
 use oasis7_proto::distributed::{
     BlobRef, CheckpointClosureEvidenceV1, ExecutionBindingEvidenceV1, HeadConsensusEvidenceV1,
-    WIRE_ENCODING_CBOR, WORLD_FINALITY_PROOF_CLAIM_BOUNDARY_V1,
-    WORLD_FINALITY_PROOF_HASH_DOMAIN_V1, WORLD_FINALITY_PROOF_V1_SCHEMA,
-    WORLD_HEAD_PROOF_CLAIM_BOUNDARY_V1, WORLD_HEAD_PROOF_V1_SCHEMA, WorldBlock,
-    WorldFinalityCommitmentV1, WorldFinalityMisbehaviorEvidenceV1, WorldFinalityProofV1,
-    WorldFinalityValidatorV1, WorldFinalityVoteV1, WorldHeadAnnounce, WorldHeadProofV1,
-    compute_world_finality_validator_set_hash, world_finality_vote_signing_payload,
+    ProofExpectations, ProofWireFormat, ReceiptProofVerifier, WIRE_ENCODING_CBOR,
+    WORLD_FINALITY_PROOF_CLAIM_BOUNDARY_V1, WORLD_FINALITY_PROOF_HASH_DOMAIN_V1,
+    WORLD_FINALITY_PROOF_V1_SCHEMA, WORLD_HEAD_PROOF_CLAIM_BOUNDARY_V1, WORLD_HEAD_PROOF_V1_SCHEMA,
+    WorldBlock, WorldFinalityCommitmentV1, WorldFinalityMisbehaviorEvidenceV1,
+    WorldFinalityProofV1, WorldFinalityValidatorV1, WorldFinalityVoteV1, WorldHeadAnnounce,
+    WorldHeadProofV1, compute_world_finality_validator_set_hash,
+    world_finality_vote_signing_payload,
 };
 #[cfg(test)]
 use oasis7_proto::distributed::{
@@ -99,47 +100,15 @@ fn sample_signed_finality_vote(
 
 pub(crate) fn verify_finality_proof_path(
     path: &Path,
-    format: &str,
-    expect_hash: Option<&str>,
-    expect_world_id: Option<&str>,
-    expect_height: Option<u64>,
+    format: ProofWireFormat,
+    expectations: &ProofExpectations<'_>,
     expect_governance_set_hash: Option<&str>,
     proof_ref: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let bytes =
         fs::read(path).map_err(|err| format!("read finality proof {}: {err}", path.display()))?;
-    let proof: WorldFinalityProofV1 = match format {
-        "cbor" => serde_cbor::from_slice(bytes.as_slice())
-            .map_err(|err| format!("decode WorldFinalityProofV1 cbor: {err}"))?,
-        "json" => serde_json::from_slice(bytes.as_slice())
-            .map_err(|err| format!("decode WorldFinalityProofV1 json: {err}"))?,
-        raw => return Err(format!("unsupported finality proof format: {raw}")),
-    };
-    proof.validate_contract()?;
-    let proof_hash = proof.proof_hash()?;
-    if let Some(expected) = expect_hash
-        && proof_hash != expected
-    {
-        return Err(format!(
-            "finality proof hash mismatch: expected={expected} actual={proof_hash}"
-        ));
-    }
-    if let Some(expected) = expect_world_id
-        && proof.world_id != expected
-    {
-        return Err(format!(
-            "finality proof world_id mismatch: expected={expected} actual={}",
-            proof.world_id
-        ));
-    }
-    if let Some(expected) = expect_height
-        && proof.to_height != expected
-    {
-        return Err(format!(
-            "finality proof to_height mismatch: expected={expected} actual={}",
-            proof.to_height
-        ));
-    }
+    let verified = WorldFinalityProofV1::decode_and_verify(bytes.as_slice(), format, expectations)?;
+    let (proof, proof_hash) = (verified.proof, verified.proof_hash);
     let transition_governance_hashes = proof
         .validator_set_transitions
         .iter()
@@ -603,10 +572,12 @@ mod tests {
         write_json(&proof_path, &proof);
         let summary = verify_finality_proof_path(
             &proof_path,
-            "json",
-            None,
-            Some("world-a"),
-            Some(42),
+            ProofWireFormat::Json,
+            &ProofExpectations {
+                expect_hash: None,
+                expect_world_id: Some("world-a"),
+                expect_height: Some(42),
+            },
             Some(governance_set_hash.as_str()),
             Some("finality-transition-proof-ref-42".to_string()),
         )
@@ -636,10 +607,12 @@ mod tests {
         write_json(&proof_path, &proof);
         let err = verify_finality_proof_path(
             &proof_path,
-            "json",
-            None,
-            Some("world-a"),
-            Some(42),
+            ProofWireFormat::Json,
+            &ProofExpectations {
+                expect_hash: None,
+                expect_world_id: Some("world-a"),
+                expect_height: Some(42),
+            },
             None,
             None,
         )
@@ -661,10 +634,12 @@ mod tests {
         write_json(&proof_path, &proof);
         let err = verify_finality_proof_path(
             &proof_path,
-            "json",
-            None,
-            Some("world-a"),
-            Some(42),
+            ProofWireFormat::Json,
+            &ProofExpectations {
+                expect_hash: None,
+                expect_world_id: Some("world-a"),
+                expect_height: Some(42),
+            },
             Some("wrong-governance-set-hash"),
             None,
         )

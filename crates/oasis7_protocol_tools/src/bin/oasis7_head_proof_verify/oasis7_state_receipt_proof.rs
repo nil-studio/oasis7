@@ -3,7 +3,8 @@ use std::path::Path;
 
 use oasis7_proto::distributed::{
     BlobRef, CheckpointClosureEvidenceV1, ExecutionBindingEvidenceV1, HeadConsensusEvidenceV1,
-    WIRE_ENCODING_CBOR, WORLD_HEAD_PROOF_CLAIM_BOUNDARY_V1, WORLD_HEAD_PROOF_V1_SCHEMA,
+    ProofExpectations, ProofWireFormat, ReceiptProofVerifier, WIRE_ENCODING_CBOR,
+    WORLD_HEAD_PROOF_CLAIM_BOUNDARY_V1, WORLD_HEAD_PROOF_V1_SCHEMA,
     WORLD_STATE_RECEIPT_NODE_HASH_DOMAIN_V1, WORLD_STATE_RECEIPT_PROOF_CLAIM_BOUNDARY_V1,
     WORLD_STATE_RECEIPT_PROOF_HASH_DOMAIN_V1, WORLD_STATE_RECEIPT_PROOF_V1_SCHEMA, WorldBlock,
     WorldHeadAnnounce, WorldHeadProofV1, WorldStateReceiptProofKindV1,
@@ -39,38 +40,15 @@ pub(crate) fn write_sample_state_receipt_json(path: &Path) -> Result<serde_json:
 
 pub(crate) fn verify_state_receipt_proof_path(
     path: &Path,
-    format: &str,
-    expect_hash: Option<&str>,
-    expect_world_id: Option<&str>,
-    expect_height: Option<u64>,
+    format: ProofWireFormat,
+    expectations: &ProofExpectations<'_>,
     proof_ref: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let proof = decode_state_receipt_proof_from_path(path, format)?;
-    proof.validate_contract()?;
-    let proof_hash = proof.proof_hash()?;
-    if let Some(expected) = expect_hash
-        && proof_hash != expected
-    {
-        return Err(format!(
-            "state receipt proof hash mismatch: expected={expected} actual={proof_hash}"
-        ));
-    }
-    if let Some(expected) = expect_world_id
-        && proof.world_id != expected
-    {
-        return Err(format!(
-            "world_id mismatch: expected={expected} actual={}",
-            proof.world_id
-        ));
-    }
-    if let Some(expected) = expect_height
-        && proof.height != expected
-    {
-        return Err(format!(
-            "height mismatch: expected={expected} actual={}",
-            proof.height
-        ));
-    }
+    let bytes = fs::read(path)
+        .map_err(|err| format!("read state receipt proof {}: {err}", path.display()))?;
+    let verified =
+        WorldStateReceiptProofV1::decode_and_verify(bytes.as_slice(), format, expectations)?;
+    let (proof, proof_hash) = (verified.proof, verified.proof_hash);
     Ok(json!({
         "schema_version": "oasis7.world_state_receipt_proof_verifier.v1",
         "status": "pass",
@@ -102,21 +80,6 @@ pub(crate) fn verify_state_receipt_proof_path(
             "live runtime arbitrary state proof availability"
         ]
     }))
-}
-
-pub(crate) fn decode_state_receipt_proof_from_path(
-    path: &Path,
-    format: &str,
-) -> Result<WorldStateReceiptProofV1, String> {
-    let bytes = fs::read(path)
-        .map_err(|err| format!("read state receipt proof {}: {err}", path.display()))?;
-    match format {
-        "cbor" => serde_cbor::from_slice(bytes.as_slice())
-            .map_err(|err| format!("decode WorldStateReceiptProofV1 cbor: {err}")),
-        "json" => serde_json::from_slice(bytes.as_slice())
-            .map_err(|err| format!("decode WorldStateReceiptProofV1 json: {err}")),
-        _ => Err(format!("unsupported state receipt proof format: {format}")),
-    }
 }
 
 pub(crate) fn sample_world_state_receipt_proof() -> WorldStateReceiptProofV1 {
