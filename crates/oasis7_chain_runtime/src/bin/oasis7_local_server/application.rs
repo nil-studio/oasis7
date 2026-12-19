@@ -3,16 +3,21 @@ use std::process;
 use std::thread;
 
 use crate::{MajorWorldEventVisibilityPermission, resolve_trace_session_id};
+use oasis7_game_client::remote_world_service::{
+    WorldServiceAgentSignerConfig, WorldServiceClientConfig,
+};
 use oasis7_game_client::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
 use oasis7_legacy_viewer_host::viewer::{
-    ProviderBackedBootstrapAuthorityV1, ViewerLiveDecisionMode, ViewerRuntimeLiveServer,
-    ViewerRuntimeLiveServerConfig, ViewerRuntimeLiveServerError,
+    ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
+    ViewerRuntimeLiveServerError,
 };
 use oasis7_observability::init_tracing;
+use oasis7_runtime::ProviderBackedBootstrapAuthorityV1;
 use oasis7_simulator::WorldScenario;
 use tracing::{error, info, warn};
 #[path = "world_service_bootstrap.rs"]
 mod world_service_bootstrap;
+use world_service_bootstrap::GameReader;
 
 const DEFAULT_SCENARIO_LABEL: &str = "formal_release_default";
 const DEFAULT_BIND: &str = "127.0.0.1:5023";
@@ -133,20 +138,7 @@ fn run_viewer(options: CliOptions) -> Result<(), String> {
         debug_scenario = ?options.debug_scenario,
         "starting viewer live runtime"
     );
-    let server = initialize_viewer_server(&options)?;
-    let game_read_client = if options.game_api_read {
-        let config =
-            oasis7_game_client::remote_world_service::WorldServiceClientConfig::from_env()?
-                .ok_or("--game-api-read requires authenticated World Service configuration")?;
-        Some(
-            oasis7_game_client::remote_world_service::RemoteWorldServiceReader::<
-                oasis7_game_client::read_projection::WorldReadProjectionV1,
-            >::new(config)
-            .map_err(|error| error.to_string())?,
-        )
-    } else {
-        None
-    };
+    let (server, game_read_client) = initialize_viewer_server(&options)?;
     let web = if let Some(web_bind_addr) = options.web_bind_addr.clone() {
         let upstream_addr = options.bind_addr.clone();
         let bridge = ViewerWebBridge::new(ViewerWebBridgeConfig::new(
@@ -187,7 +179,9 @@ fn run_viewer(options: CliOptions) -> Result<(), String> {
     }
 }
 
-fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveServer, String> {
+fn initialize_viewer_server(
+    options: &CliOptions,
+) -> Result<(ViewerRuntimeLiveServer, Option<GameReader>), String> {
     let base_config = match options.debug_scenario {
         Some(DebugScenario::SmelterAffordability) => {
             ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
@@ -223,17 +217,17 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
     } else {
         config
     };
-    let service = oasis7_world_service::client::WorldServiceClientConfig::from_env()?;
+    let service = WorldServiceClientConfig::from_env()?;
     if options.launcher_bridge {
         launcher_client::validate_endpoint(
             service.as_ref().map(|config| config.endpoint.as_str()),
         )?;
     }
-    let config = world_service_bootstrap::configure(
+    let (config, game_read_client) = world_service_bootstrap::configure(
         config,
-        options.allow_debug_scenario,
+        options,
         service,
-        oasis7_world_service::client::WorldServiceAgentSignerConfig::from_env()?,
+        WorldServiceAgentSignerConfig::from_env()?,
     )?;
     if config.world_service.is_some() && options.debug_scenario.is_some() {
         return Err("seeded debug scenarios require isolated offline mode".into());
@@ -252,7 +246,7 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
     })?;
     // A service connection already excluded seeded scenarios above.
     if ViewerRuntimeLiveServerConfig::HOSTED_ONLY {
-        return Ok(server);
+        return Ok((server, game_read_client));
     }
     match options.debug_scenario {
         Some(DebugScenario::SmelterAffordability) => server
@@ -267,7 +261,7 @@ fn initialize_viewer_server(options: &CliOptions) -> Result<ViewerRuntimeLiveSer
         }
         None => {}
     }
-    Ok(server)
+    Ok((server, game_read_client))
 }
 
 fn load_provider_bootstrap_authorities(

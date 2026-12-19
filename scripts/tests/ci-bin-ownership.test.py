@@ -255,6 +255,15 @@ class Ownership(unittest.TestCase):
         self.assertEqual({'ViewerWebBridge', 'ViewerWebBridgeConfig'},
                          flat_rust_imports(app, 'oasis7_game_client::viewer_web_bridge'))
 
+    def test_viewer_and_game_api_share_one_sdk_configuration_load(self):
+        viewer = ROOT / 'crates/oasis7_chain_runtime/src/bin/oasis7_local_server'
+        startup = (viewer / 'application.rs').read_text() + (viewer / 'world_service_bootstrap.rs').read_text()
+        self.assertEqual(startup.count('WorldServiceClientConfig::from_env()'), 1)
+        self.assertNotIn('oasis7_world_service::', startup)
+        self.assertNotIn('RemoteWorldServiceClient', startup)
+        self.assertIn('oasis7_game_client::remote_world_service::', startup)
+        self.assertIn('with_game_read_api(', startup)
+
     def test_native_viewer_value_types_and_retired_service_consumers(self):
         """Seal native Service consumers, preserve the composite historical kernel."""
         deps = manifest('oasis7_legacy_viewer_host')['dependencies']
