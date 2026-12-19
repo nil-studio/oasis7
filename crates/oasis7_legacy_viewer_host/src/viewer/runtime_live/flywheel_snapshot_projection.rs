@@ -104,10 +104,10 @@ impl ViewerRuntimeLiveServer {
                 "world or reorg epoch not current",
             );
         }
-        match self
+        let replay = self
             .world
-            .signed_standing_policy_control_replay(&req, &self.current_owner_authority())
-        {
+            .signed_standing_policy_control_replay(&req, &self.current_owner_authority());
+        match replay {
             Ok(Replay::ExactReplay(r)) => {
                 self.advance_owner_acknowledged_seq(&req.player_id, &req.agent_id);
                 return AgencyControlResponse::success(
@@ -130,9 +130,9 @@ impl ViewerRuntimeLiveServer {
             return err(id, "auth_nonce_replay", m);
         }
         let mut next = self.world.clone();
-        let out = match next
-            .apply_signed_standing_policy_control(&req, &self.current_owner_authority())
-        {
+        let applied =
+            next.apply_signed_standing_policy_control(&req, &self.current_owner_authority());
+        let out = match applied {
             Ok(r) => r,
             Err(e) => return map_err(id, e.stage, &format!("{:?}", e.source)),
         };
