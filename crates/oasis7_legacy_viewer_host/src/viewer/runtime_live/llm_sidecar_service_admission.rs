@@ -2,6 +2,9 @@
 use super::*;
 use crate::viewer::runtime_live::agent_service_io::*;
 use oasis7_client_api::world_service::*;
+use oasis7_game_client::{
+    read_projection::WorldReadProjectionV1, world_service_client::ClientWorldProfile,
+};
 use oasis7_runtime_host::runner::RuntimeRunnerHostExt;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -81,9 +84,7 @@ impl RuntimeLlmSidecar {
             .provider_service_signer
             .as_ref()
             .ok_or("rejected Reserve Agent signer missing")?;
-        let public =
-            crate::world_service::sign_read_request("signer", (), &signer.private_key_hex)?
-                .subject_public_key;
+        let public = sign_read_request("signer", (), &signer.private_key_hex)?.subject_public_key;
         if signed.subject_public_key != public
             || signed.request.delegation_generation != signer.delegation_generation
             || signed.request.agent_id != agent
@@ -259,12 +260,10 @@ impl RuntimeLlmSidecar {
             else {
                 continue;
             };
-            if pending.resume_context.as_ref().is_none_or(|original| {
-                serde_json::to_value(original).ok() != serde_json::to_value(context).ok()
-            }) {
+            if pending.resume_context.as_ref() != Some(context) {
                 continue;
             }
-            crate::world_service::verify_read_request("scheduler", signed)?;
+            verify_read_request("scheduler", signed)?;
             proposal.validate().map_err(|e| e.to_string())?;
             let expected_world = &self
                 .provider_service_config
@@ -277,7 +276,7 @@ impl RuntimeLlmSidecar {
                 || signed.request.agent_id != agent
                 || signed.request.request_id != *id
                 || *id != format!("{}:resume:{wake_id}", request.provider_invocation_key())
-                || crate::world_service::derive_correlation(
+                || WorldReadProjectionV1::derive_correlation(
                     pending.correlation.key.world.clone(),
                     &pending.payload,
                 )? != pending.correlation
@@ -559,14 +558,7 @@ impl RuntimeLlmSidecar {
         let prepared = self
             .hosted_native_dispatch
             .as_ref()
-            .map(|(original, published)| {
-                Ok::<_, String>((
-                    serde_json::to_value(original).map_err(|e| e.to_string())?
-                        == serde_json::to_value(&context).map_err(|e| e.to_string())?,
-                    *published,
-                ))
-            })
-            .transpose()?;
+            .map(|(original, published)| (original == &context, *published));
         if self.provider_active_turns.contains_key(&agent) {
             match prepared {
                 Some((true, true)) => {}
@@ -906,7 +898,9 @@ impl HostedAdmission {
         &self,
         pending: &super::lineage_persistence::PendingProviderSchedulerIntent,
     ) -> bool {
-        use crate::world_service::wire::{SchedulerOperationV1, WorldServicePayloadV1};
+        use oasis7_client_api::legacy_world_service::{
+            SchedulerOperationV1, WorldServicePayloadV1,
+        };
         let request = &self.context.request_context;
         let phase = match self.stage.as_str() {
             "reserve" => "reserve".to_owned(),
@@ -924,8 +918,8 @@ impl HostedAdmission {
         operation_matches
             && signed.request.agent_id == request.agent_subject
             && signed.request.request_id == format!("{}:{phase}", request.provider_invocation_key())
-            && crate::world_service::verify_read_request("scheduler", signed).is_ok()
-            && crate::world_service::derive_correlation(
+            && verify_read_request("scheduler", signed).is_ok()
+            && WorldReadProjectionV1::derive_correlation(
                 pending.correlation.key.world.clone(),
                 &pending.payload,
             )
@@ -935,6 +929,6 @@ impl HostedAdmission {
         &self,
         active: &ProviderContextState,
     ) -> bool {
-        super::service_orphan_recovery::same_provider_context(active, &self.context)
+        active == &self.context
     }
 }

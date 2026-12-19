@@ -643,7 +643,6 @@ pub mod read_projection;
 
 pub mod task_original_view;
 
-pub mod legacy_profile;
 #[cfg(unix)]
 pub mod runtime_broker;
 #[cfg(unix)]

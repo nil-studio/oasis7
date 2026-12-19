@@ -1,6 +1,5 @@
 //! Retry admission checks the original signed bytes before any network operation.
 use super::*;
-use crate::world_service::{authority::sign_read_request, wire::*};
 use oasis7_client_api::world_service::WorldIdentity;
 fn checkpoint() -> (
     WorldIdentity,

@@ -135,7 +135,7 @@ fn overload_cooldown_survives_recreated_queries_without_replaying_submit_or_bloc
         .unwrap()
         .with_query_state(state.clone());
     // Exercise the same SDK port used by the host with a concrete signed payload.
-    let client: &dyn WorldServicePort<ServiceClientProfile> = &client;
+    let client: &dyn WorldServicePort<crate::projection::WorldServiceProjection> = &client;
     assert!(
         matches!(client.submit(SubmitIntentRequest { contract_version: 1, correlation: correlation.clone(), deadline_unix_ms: None, signed_payload: payload.clone() }).unwrap(), SubmitObservation::OutcomeUnknown(identity) if identity == correlation)
     );
