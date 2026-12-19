@@ -1174,6 +1174,45 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0, f"expected CI-Release to block {bad_path}")
                 self.assertIn("cannot modify path outside release whitelist", res.stderr)
 
+    def test_all_real_workspace_members_map_to_valid_static_ring(self) -> None:
+        import tomllib
+        cargo_data = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+        excludes = set(cargo_data.get("workspace", {}).get("exclude", []))
+        active_pkg_names: list[str] = []
+        for member in cargo_data.get("workspace", {}).get("members", []):
+            paths = sorted(ROOT.glob(member)) if any(c in member for c in "*?[") else [ROOT / member]
+            for p in paths:
+                rel = p.relative_to(ROOT).as_posix()
+                if rel in excludes or not (p / "Cargo.toml").is_file():
+                    continue
+                pkg = tomllib.loads((p / "Cargo.toml").read_text(encoding="utf-8"))
+                active_pkg_names.append(pkg["package"]["name"])
+
+        self.assertGreaterEqual(len(active_pkg_names), 60)
+        probe = subprocess.run(
+            [
+                "bash",
+                "-c",
+                f'eval "$(awk "/^crate_to_ring_static\\(\\)/,/^\\}}$/" "{SCRIPT}")"; '
+                + "for c in "
+                + " ".join(active_pkg_names)
+                + '; do echo "$c:$(crate_to_ring_static "$c")"; done',
+            ],
+            check=True,
+            text=True,
+            capture_output=True,
+        )
+        unmapped = [
+            line.split(":", 1)[0]
+            for line in probe.stdout.splitlines()
+            if line.endswith(":-1")
+        ]
+        self.assertEqual(
+            unmapped,
+            [],
+            f"Active workspace members missing from crate_to_ring_static in check-pr-boundaries.sh: {unmapped}",
+        )
+
     def test_real_repo_workflows_pass_step_b(self) -> None:
         rust_real = (ROOT / ".github/workflows/rust.yml").read_text(encoding="utf-8")
         full_real = (ROOT / ".github/workflows/rust-full.yml").read_text(encoding="utf-8")

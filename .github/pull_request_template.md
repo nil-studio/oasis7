@@ -2,7 +2,7 @@
 
 ## Boundary Metadata (Machine-Checked)
 
-- Slice-Type: <!-- Dark | Adapter | Cutover | Bugfix | Docs | Chore -->
+- Slice-Type: <!-- Dark | Adapter | Cutover | Bugfix | Docs | Chore | CI-Release -->
 - Allowed-Crates: <!-- comma-separated crates locked at Draft creation, or 'none' for docs/scripts -->
 - Active-Path-Impact: <!-- None (Unwired / Additive Only) OR exact entrypoints/routes changed -->
 - Related-Issue: <!-- #issue_number -->
@@ -15,7 +15,7 @@
 ## 本次改动与结果
 
 <!-- 说明具体行为/规则/设计变化及当前实现状态，文件清单不能代替说明。 -->
-- Planned-Slice: <!-- PR k/N（对应原 Issue checklist 条目）或 N/A；人工计划关联，不走机器校验。实际合入且验收满足后才勾选原 Issue checklist。 -->
+- Planned-Slice: <!-- PR k/N（对应原 Issue checklist 条目）或 N/A；终态 [Slice: Cutover]（非 k < N）会由边界门禁校验所触碰 crate 内关联单 // dark: #<issue> 已退场。实际合入且验收满足后才勾选原 Issue checklist。 -->
 
 ## 验证结果（`testing-manual.md`）
 
@@ -30,6 +30,6 @@
 
 ## Requirement trace (when applicable)
 
-<!-- 仅新增或实质修改跨层要求时按[追踪规范](https://github.com/nil-studio/oasis7/blob/main/doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md)填写；不涉及则删除本节。 -->
+<!-- 按[追踪规范](https://github.com/nil-studio/oasis7/blob/main/doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md)填写 O7-REQ-<uuid>；纯工程/内部重构的 Dark | Adapter | Cutover 切片请显式填写 N/A (<engineering-only reason>) 以满足边界门禁，Docs | Chore | Bugfix 不涉及时可填 N/A 或删除本节。 -->
 - Trace refs, requirement declaration and applicable design links:
 - Scope covered by this PR, validation and remaining work:
