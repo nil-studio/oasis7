@@ -430,14 +430,12 @@ pub(super) fn seal_and_verify_generic<'a>(
     (state, sealed.record.clone())
 }
 
-pub(super) fn assert_invalid_raw<T: std::fmt::Debug>(
-    raw_result: Result<T, ValueTreeError>,
-    case: usize,
-) {
-    assert!(
-        matches!(raw_result, Err(ValueTreeError::Invalid(_))),
-        "raw scenario={case}: {raw_result:?}"
-    );
+pub(super) fn assert_invalid_raw<T>(raw_result: Result<T, ValueTreeError>, case: usize) {
+    match raw_result {
+        Err(ValueTreeError::Invalid(_)) => {}
+        Err(err) => panic!("raw scenario={case}: {err:?}"),
+        Ok(_) => panic!("raw scenario={case}: expected Invalid, got Ok"),
+    }
 }
 
 pub(super) fn assert_invalid_typed<T>(
@@ -453,4 +451,66 @@ pub(super) fn assert_invalid_typed<T>(
         "typed scenario={case}"
     );
     eprintln!("{label} malformed scenario={case}: generic accepted, raw/typed refused");
+}
+
+pub(super) struct MalformedCaseSpec<'a> {
+    pub(super) outer_spec: MalformedOuterSpec,
+    pub(super) outer_key: &'a WorldFieldKeyV1,
+    pub(super) roots: &'a oasis7_formal_protocol::incremental_execution::RootSetV1,
+    pub(super) physical: PageIoBudget,
+    pub(super) logical: ValueIoBudget,
+    pub(super) memo_changed: bool,
+    pub(super) memo_seal: bool,
+    pub(super) limits: TransactionLimits,
+    pub(super) label: &'static str,
+    pub(super) parent: &'a ExecutionParent,
+    pub(super) live: &'a ExecutionFence,
+}
+
+pub(super) fn verify_malformed_case<'a, R, T, FRaw, FTyped>(
+    store: &'a IncrementalPageStore,
+    memory: &MemoryBudget,
+    bad_child: StateRootV1,
+    case: usize,
+    spec: &MalformedCaseSpec<'_>,
+    mut raw: FRaw,
+    mut typed: FTyped,
+) where
+    FRaw: FnMut(
+        &IncrementalPageStore,
+        &MemoryBudget,
+        &oasis7_formal_protocol::incremental_execution::RootSetV1,
+    ) -> Result<R, ValueTreeError>,
+    FTyped: FnMut(
+        &oasis7_distfs::incremental_page_store::StatePageSession<'a>,
+        &TransitionRecordV1,
+    ) -> Result<T, WorldFieldOverlayErrorV1>,
+{
+    let reference = outer_reference(
+        store,
+        memory,
+        spec.physical.clone(),
+        spec.logical.clone(),
+        spec.outer_spec,
+        bad_child,
+    );
+    let bad_roots = changed_roots(
+        store,
+        memory,
+        spec.physical.clone(),
+        spec.memo_changed,
+        spec.roots,
+        spec.outer_key,
+        reference.value_root,
+    );
+    assert_invalid_raw(raw(store, memory, &bad_roots), case);
+    let (state, record) = seal_and_verify_generic(
+        store,
+        memory,
+        (spec.physical.clone(), spec.memo_seal),
+        (spec.parent, spec.live, spec.limits),
+        spec.outer_key,
+        reference.value_root,
+    );
+    assert_invalid_typed(typed(&state, &record), case, spec.label);
 }

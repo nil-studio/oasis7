@@ -10,6 +10,14 @@ fn schema() -> [u8; 32] {
     harness::padded_schema(b"oasis7.logistics.path.v1")
 }
 
+fn outer_spec() -> harness::MalformedOuterSpec {
+    harness::MalformedOuterSpec {
+        field_name: NAME,
+        outer_name: OUTER,
+        schema_id: schema(),
+    }
+}
+
 fn key(token: &[u8]) -> WorldFieldKeyV1 {
     harness::key(NAME, token)
 }
@@ -43,11 +51,7 @@ pub(super) fn original_child(
         roots,
         physical_scope(),
         logical(),
-        harness::MalformedOuterSpec {
-            field_name: NAME,
-            outer_name: OUTER,
-            schema_id: schema(),
-        },
+        outer_spec(),
     )
 }
 
@@ -113,6 +117,19 @@ pub(super) fn malformed_raw_and_changed_closures_are_rejected() {
     let (outer, _, child) = original_child(&store, &memory, &roots);
     let parent = parent(roots.clone());
     let live = parent.fence().unwrap();
+    let spec = harness::MalformedCaseSpec {
+        outer_spec: outer_spec(),
+        outer_key: &outer,
+        roots: &roots,
+        physical: physical_scope(),
+        logical: logical(),
+        memo_changed: false,
+        memo_seal: false,
+        limits: tx_limits(),
+        label: "logistics",
+        parent: &parent,
+        live: &live,
+    };
     for case in 0..8 {
         let bad = match case {
             0 => {
@@ -202,59 +219,30 @@ pub(super) fn malformed_raw_and_changed_closures_are_rejected() {
                 "remaining_recipe_amount",
             ),
         };
-        let reference = harness::outer_reference(
-            &store,
-            &memory,
-            physical_scope(),
-            logical(),
-            harness::MalformedOuterSpec {
-                field_name: NAME,
-                outer_name: OUTER,
-                schema_id: schema(),
-            },
-            bad,
-        );
-        let bad_roots = harness::changed_roots(
-            &store,
-            &memory,
-            physical_scope(),
-            false,
-            &roots,
-            &outer,
-            reference.value_root,
-        );
-        harness::assert_invalid_raw(raw(&store, &memory, &bad_roots), case);
-        let (_state, record) = harness::seal_and_verify_generic(
-            &store,
-            &memory,
-            (physical_scope(), false),
-            (&parent, &live, tx_limits()),
-            &outer,
-            reference.value_root,
-        );
-        let values = store.value_session(physical_scope());
-        let typed = verify_logistics_transition_v1(
-            &parent,
-            [0x93; 32],
-            &record,
-            &qualification,
-            &mut LogisticsTransitionReadContextV1 {
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut logical(),
+        harness::verify_malformed_case(&store, &memory, bad, case, &spec, raw, |_state, record| {
+            let values = store.value_session(physical_scope());
+            verify_logistics_transition_v1(
+                &parent,
+                [0x93; 32],
+                record,
+                &qualification,
+                &mut LogisticsTransitionReadContextV1 {
+                    values: ValueReadContext {
+                        source: &values,
+                        memory: &memory,
+                        class: MemoryClass::Ordinary,
+                        io: &mut logical(),
+                    },
+                    key_work: &mut SemanticKeyBudget {
+                        bytes_remaining: 16 << 20,
+                    },
+                    semantic_bytes: 4096,
+                    record_bytes: 8192,
+                    max_payload_bytes: 4096,
+                    cancelled: || false,
                 },
-                key_work: &mut SemanticKeyBudget {
-                    bytes_remaining: 16 << 20,
-                },
-                semantic_bytes: 4096,
-                record_bytes: 8192,
-                max_payload_bytes: 4096,
-                cancelled: || false,
-            },
-            &mut work(),
-        );
-        harness::assert_invalid_typed(typed, case, "logistics");
+                &mut work(),
+            )
+        });
     }
 }

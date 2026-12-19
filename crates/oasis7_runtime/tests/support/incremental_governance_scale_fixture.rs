@@ -1,4 +1,7 @@
 #![allow(dead_code, unused_imports)]
+#[allow(clippy::duplicate_mod)]
+#[path = "incremental_scaling_and_genesis_harness.rs"]
+mod scaling_harness;
 pub(crate) use crate::fixture::{Directory, physical};
 pub(crate) use oasis7_distfs::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget,
@@ -12,16 +15,10 @@ pub(crate) use oasis7_runtime::{
     incremental_governance_records::*,
 };
 pub(crate) fn physical_scope() -> PageIoBudget {
-    let mut io = physical();
-    io.reads_remaining = 2_000_000;
-    io
+    scaling_harness::default_physical_scope(physical())
 }
 pub(crate) fn logical() -> ValueIoBudget {
-    ValueIoBudget {
-        nodes_remaining: 1_000_000,
-        read_bytes_remaining: 256 << 20,
-        write_bytes_remaining: 256 << 20,
-    }
+    scaling_harness::default_logical_io()
 }
 pub(crate) fn source() -> WorldState {
     let mut world = WorldState::default();
@@ -34,11 +31,7 @@ pub(crate) fn work() -> GovernanceWorkBudgetV1 {
     GovernanceWorkBudgetV1 {
         cells_remaining: 100_000,
         max_pending_node_bytes: 8 << 20,
-        scan: StateScanBudget {
-            nodes_remaining: 1_000_000,
-            read_bytes_remaining: 256 << 20,
-            leaves_remaining: 100_000,
-        },
+        scan: scaling_harness::default_scan(),
     }
 }
 pub(crate) fn seed(
@@ -88,28 +81,13 @@ pub(crate) fn seed_with_physical(
         + source.governance_votes.len();
     assert_eq!(count, expected as u64);
     assert_eq!(rows.len(), 6 + expected);
-    let mut roots = RootSetV1::empty("governance-source".into(), [0x41; 32]).unwrap();
-    for ns in [StateNamespaceV1::Business, StateNamespaceV1::Authorization] {
-        let state = store
-            .state_session(physical_scope(), MemoryClass::Ordinary)
-            .unwrap();
-        let mut writes: Vec<_> = rows
-            .iter()
-            .filter(|r| r.namespace == ns)
-            .map(|r| StateWriteV1 {
-                key: r.mutation.key.clone(),
-                before: None,
-                after: r.mutation.after,
-            })
-            .collect();
-        writes.sort_by(|a, b| a.key.cmp(&b.key));
-        let charge = memory.reserve(16 << 20, MemoryClass::Ordinary).unwrap();
-        let delta = charge.retain(
-            StateDeltaV1::build(StateRootV1::empty(ns).unwrap(), writes, &state, 8 << 20).unwrap(),
-        );
-        values.put_state_pages(&delta, memory).unwrap();
-        let index = roots.state.iter().position(|r| r.namespace == ns).unwrap();
-        roots.state[index] = delta.after.clone();
-    }
-    roots
+    scaling_harness::commit_namespace_rows(
+        store,
+        memory,
+        physical_scope(),
+        ("governance-source", [0x41; 32]),
+        &rows,
+        &[StateNamespaceV1::Business, StateNamespaceV1::Authorization],
+        8 << 20,
+    )
 }
