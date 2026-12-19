@@ -264,7 +264,7 @@ fn truncation_unknown_duplicates_depth_and_partial_failure_release_all_charges()
     deep.push(0xf6);
     assert_err_contains(
         read::<serde_json::Value>(&deep, &memory),
-        "Action original encoding",
+        "Action decode work",
     );
     assert_eq!(memory.used(), 0);
 }
@@ -552,7 +552,7 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
         let mut fee = foreign.reserve(64, MemoryClass::Ordinary).unwrap();
         assert_err_contains(
             paid(&memory, &observed).append(&mut values, &mut fee),
-            "different memory pool",
+            "reservation pools differ",
         );
         assert!(values.is_empty());
         assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 1024);
