@@ -340,23 +340,13 @@ impl World {
         res
     }
 
-    fn commit_cognition_action_inner(
-        &mut self,
-        request: RuntimeCognitionCommitRequestV1,
-        action: crate::Action,
-        response_artifact: RuntimeCognitionResponseArtifactV1,
-        task_authority: Option<(&oasis7_agent_api::game::GameTaskFenceV1, &str, u64)>,
-        staged: &[crate::service_admission::CanonicalIntentResultV1],
-    ) -> Result<(WorldCommitRecordV1, RuntimeReceiptLineageV1), WorldError> {
-        request
-            .validate()
-            .map_err(|error| cognition_validation(error.code()))?;
-        response_artifact
-            .validate_for_request(&request)
-            .map_err(|error| cognition_validation(error.code()))?;
-        let action_value = serde_json::to_value(&action).map_err(WorldError::from)?;
-        let action_digest = cognition_digest_v1("oasis7.cognition.action.v1", &action_value);
-
+    fn existing_cognition_commit(
+        &self,
+        request: &RuntimeCognitionCommitRequestV1,
+        action_digest: &str,
+        response_artifact: &RuntimeCognitionResponseArtifactV1,
+        task_fenced: bool,
+    ) -> Result<Option<(WorldCommitRecordV1, RuntimeReceiptLineageV1)>, WorldError> {
         // Idempotency is keyed by the complete outer request identity, not by
         // the current World head. A retry can arrive after the committed
         // action advanced that head; look up the durable marker before doing
@@ -406,7 +396,7 @@ impl World {
                         .unwrap_or("cognition_commit_aborted"),
                 ));
             }
-            let replay_artifact_value = if task_authority.is_some() {
+            let replay_artifact_value = if task_fenced {
                 let existing_binding = commit_record_base_binding(existing);
                 if !task_fenced_base_binding_compatible(
                     &request.captured_base_binding,
@@ -416,13 +406,13 @@ impl World {
                     return Err(cognition_validation("response_artifact_lineage_mismatch"));
                 }
                 response_artifact_with_outer_lineage(
-                    &response_artifact,
+                    response_artifact,
                     &request.agent_id,
                     &existing_binding,
                 )?
             } else {
                 response_artifact_with_outer_lineage(
-                    &response_artifact,
+                    response_artifact,
                     &request.agent_id,
                     &request.captured_base_binding,
                 )?
@@ -437,8 +427,37 @@ impl World {
             if existing.status == "committed" {
                 let lineage = self.read_runtime_receipt_lineage(&existing.receipt_id)?;
                 self.verify_runtime_receipt_lineage(&lineage)?;
-                return Ok((existing.clone(), lineage));
+                return Ok(Some((existing.clone(), lineage)));
             }
+        }
+
+        Ok(None)
+    }
+
+    fn commit_cognition_action_inner(
+        &mut self,
+        request: RuntimeCognitionCommitRequestV1,
+        action: crate::Action,
+        response_artifact: RuntimeCognitionResponseArtifactV1,
+        task_authority: Option<(&oasis7_agent_api::game::GameTaskFenceV1, &str, u64)>,
+        staged: &[crate::service_admission::CanonicalIntentResultV1],
+    ) -> Result<(WorldCommitRecordV1, RuntimeReceiptLineageV1), WorldError> {
+        request
+            .validate()
+            .map_err(|error| cognition_validation(error.code()))?;
+        response_artifact
+            .validate_for_request(&request)
+            .map_err(|error| cognition_validation(error.code()))?;
+        let action_value = serde_json::to_value(&action).map_err(WorldError::from)?;
+        let action_digest = cognition_digest_v1("oasis7.cognition.action.v1", &action_value);
+
+        if let Some(existing) = self.existing_cognition_commit(
+            &request,
+            &action_digest,
+            &response_artifact,
+            task_authority.is_some(),
+        )? {
+            return Ok(existing);
         }
 
         let validated_task_context =
@@ -1156,3 +1175,6 @@ pub(super) fn canonical_cognition_digest(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
+
+#[path = "cognition_task_replay.rs"]
+mod task_replay;

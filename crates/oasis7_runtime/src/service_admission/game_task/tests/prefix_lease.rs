@@ -52,6 +52,7 @@ fn advance_to(world: &mut World, tick: u64) {
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 fn reject_unchanged(world: &mut World, private: &str, intent: SchedulerIntentV1) {
     let before = world.snapshot();
     let error = world
@@ -60,6 +61,7 @@ fn reject_unchanged(world: &mut World, private: &str, intent: SchedulerIntentV1)
     assert_eq!(world.snapshot(), before, "rejection must be transactional");
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_lease_accepts_progress_and_original_expiry_boundary() {
     for elapsed in [1, 16] {
@@ -78,6 +80,7 @@ fn task_prefix_lease_accepts_progress_and_original_expiry_boundary() {
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_lease_rejects_expired_and_future_capture_without_mutation() {
     let (mut world, private, intent) = prepared();
@@ -88,6 +91,7 @@ fn task_prefix_lease_rejects_expired_and_future_capture_without_mutation() {
     reject_unchanged(&mut world, &private, intent);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_lease_rejects_authority_drift_without_mutation() {
     for field in [
@@ -118,6 +122,7 @@ fn task_prefix_lease_rejects_authority_drift_without_mutation() {
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_lease_rejects_same_tick_hash_and_invalid_binding() {
     for invalid_digest in [false, true] {
@@ -134,6 +139,7 @@ fn task_prefix_lease_rejects_same_tick_hash_and_invalid_binding() {
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_lease_rejects_extension_and_overflow() {
     for overflow in [false, true] {
@@ -152,6 +158,7 @@ fn task_prefix_lease_rejects_extension_and_overflow() {
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_lease_rejects_changed_fence_and_native_root_without_mutation() {
     for change_root in [false, true] {
@@ -169,6 +176,7 @@ fn task_prefix_lease_rejects_changed_fence_and_native_root_without_mutation() {
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn non_task_prefix_scheduler_keeps_exact_base_check() {
     let (mut world, private, mut intent) = prepared();
@@ -185,6 +193,7 @@ fn non_task_prefix_scheduler_keeps_exact_base_check() {
     assert_eq!(world.snapshot(), before);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn legacy_task_prefix_retains_exact_base_and_omitted_revision_decodes_as_zero() {
     let (mut world, private, mut intent) = prepared();
@@ -203,6 +212,7 @@ fn legacy_task_prefix_retains_exact_base_and_omitted_revision_decodes_as_zero() 
     assert_eq!(world.snapshot(), before);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_lease_does_not_replace_an_active_context() {
     let (mut world, private, intent) = prepared();
@@ -246,6 +256,7 @@ fn task_prefix_lease_does_not_replace_an_active_context() {
     assert_eq!(world.snapshot(), before);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_revision_rejects_unknown_and_non_prefix_opt_in() {
     for (revision, prefix) in [(2, true), (u16::MAX, true), (1, false)] {
@@ -311,6 +322,33 @@ fn prepared_task_cognition_commit() -> (World, String, TaskContextIdentityV1, Co
     (world, private, context, cognition)
 }
 
+fn cognition_result(
+    signed: &SignedReadRequest<CognitionIntentV1>,
+    receipt: serde_json::Value,
+) -> CanonicalIntentResultV1 {
+    let payload = WorldServicePayloadV1::Cognition(signed.clone());
+    let fence = signed.request.task_fence.as_ref().unwrap();
+    CanonicalIntentResultV1 {
+        request: SubmitIntentRequest {
+            contract_version: 1,
+            correlation: derive_correlation(
+                WorldIdentity {
+                    world_id: fence.world_id.clone(),
+                    genesis_digest: fence.genesis_digest.clone(),
+                },
+                &payload,
+            )
+            .unwrap(),
+            deadline_unix_ms: None,
+            signed_payload: payload,
+        },
+        action_id: 5,
+        committed_height: 5,
+        receipt,
+        rejected: None,
+    }
+}
+
 #[test]
 fn task_fenced_cognition_commit_succeeds_across_ticks_within_lease_and_replays() {
     for elapsed in [1, 5] {
@@ -336,8 +374,14 @@ fn task_fenced_cognition_commit_succeeds_across_ticks_within_lease_and_replays()
             world.state().agents["agent"].state.pos,
             oasis7_agent_api::world_action::GeoPos::new(1, 0, 0)
         );
+        // The execution bridge finalizes the canonical result after the commit.
+        world
+            .record_world_service_result(cognition_result(&signed, first_receipt.clone()))
+            .unwrap();
         // Exact replay on a subsequent tick must return the original receipt idempotently.
         advance_to(&mut world, captured_tick + elapsed + 1);
+        let before = world.snapshot();
+        agent_authority::validate_cognition(&world, &signed).unwrap();
         let replay = world
             .commit_authenticated_cognition_disposition_staged(signed, &[])
             .expect("exact replay of committed task-fenced action must succeed");
@@ -348,9 +392,74 @@ fn task_fenced_cognition_commit_succeeds_across_ticks_within_lease_and_replays()
             panic!("expected committed replay disposition for elapsed={elapsed}");
         };
         assert_eq!(replay_receipt, first_receipt);
+        assert_eq!(world.snapshot(), before);
     }
 }
 
+fn reject_replay(
+    world: &mut World,
+    signed: &SignedReadRequest<CognitionIntentV1>,
+    staged: &[CanonicalIntentResultV1],
+) {
+    let before = world.snapshot();
+    assert!(agent_authority::validate_cognition_staged(world, signed, staged).is_err());
+    assert!(
+        world
+            .commit_authenticated_cognition_disposition_staged(signed.clone(), staged)
+            .is_err()
+    );
+    assert_eq!(world.snapshot(), before);
+}
+
+#[test]
+fn task_replay_requires_original_success_current_signer_and_live_lease() {
+    let (mut world, private, context, cognition) = prepared_task_cognition_commit();
+    let captured = cognition.request.captured_base_binding.base_tick;
+    advance_to(&mut world, captured + 1);
+    let signed = sign_read_request("cognition", cognition.clone(), &private).unwrap();
+    let crate::cognition_disposition::AuthenticatedCognitionDisposition::Committed(receipt) = world
+        .commit_authenticated_cognition_disposition_staged(signed.clone(), &[])
+        .unwrap()
+    else {
+        panic!("missing first commit")
+    };
+    let result = cognition_result(&signed, receipt);
+    reject_replay(&mut world, &signed, &[]);
+    reject_replay(&mut world, &signed, std::slice::from_ref(&result));
+
+    for rejected in [false, true] {
+        let mut invalid = result.clone();
+        if rejected {
+            invalid.rejected = Some("rejected".into());
+            invalid.receipt = serde_json::Value::Null;
+        } else {
+            invalid.receipt["feedback"]["feedback_seq"] = 42.into();
+        }
+        let mut candidate = world.clone();
+        candidate.record_world_service_result(invalid).unwrap();
+        reject_replay(&mut candidate, &signed, &[]);
+    }
+
+    world.record_world_service_result(result).unwrap();
+    let mut forged = signed.clone();
+    forged.signature_hex = "00".repeat(64);
+    reject_replay(&mut world, &forged, &[]);
+    let other = sign_read_request("cognition", cognition.clone(), &hex::encode([73; 32])).unwrap();
+    reject_replay(&mut world, &other, &[]);
+    let mut changed = cognition;
+    changed.request.captured_base_binding.base_world_hash = format!("blake3:{}", "66".repeat(32));
+    let changed = sign_read_request("cognition", changed, &private).unwrap();
+    reject_replay(&mut world, &changed, &[]);
+
+    let mut rotated = world.clone();
+    let (_, owner) = fixture();
+    delegated(&mut rotated, &owner, 2, 2, &hex::encode([73; 32]));
+    reject_replay(&mut rotated, &signed, &[]);
+    advance_to(&mut world, context.valid_until_tick.0 + 1);
+    reject_replay(&mut world, &signed, &[]);
+}
+
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn task_fenced_cognition_commit_fails_closed_when_lease_expired() {
     let (mut world, private, context, cognition) = prepared_task_cognition_commit();
@@ -368,6 +477,7 @@ fn task_fenced_cognition_commit_fails_closed_when_lease_expired() {
     assert_eq!(world.snapshot(), before);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn task_fenced_cognition_commit_fails_closed_on_authority_drift_and_future_tick() {
     for case in [
@@ -433,6 +543,7 @@ fn task_fenced_cognition_commit_fails_closed_on_authority_drift_and_future_tick(
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn legacy_non_task_fenced_cognition_still_rejects_on_one_tick_drift() {
     let (mut world, _, _, _) = boot();
