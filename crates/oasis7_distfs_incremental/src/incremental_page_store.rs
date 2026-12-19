@@ -411,10 +411,10 @@ pub struct ValuePageSession<'a> {
     caller_cancelled: Option<&'a AtomicBool>,
 }
 impl ValuePageSession<'_> {
-    pub(crate) fn physical_cancelled(&self) -> &AtomicBool {
+    pub fn physical_cancelled(&self) -> &AtomicBool {
         self.caller_cancelled.unwrap_or(&self.cancelled)
     }
-    pub(crate) fn check_cancelled(&self) -> Result<()> {
+    pub fn check_cancelled(&self) -> Result<()> {
         check_cancelled(&self.cancelled)?;
         check_cancelled(self.physical_cancelled())
     }
