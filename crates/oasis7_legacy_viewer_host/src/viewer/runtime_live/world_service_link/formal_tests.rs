@@ -214,6 +214,10 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
     assert!(stale.world.is_none());
     assert!(viewer.can_reuse_service_refresh(&stale).unwrap());
 
+    let history = viewer.public_world_feed(None, 50);
+    assert_eq!(history.status, crate::viewer::WorldFeedStatus::Empty);
+    assert!(history.cursor.starts_with("wfs1."));
+
     // Neither a missing proof pin nor a changed one may inherit this read.
     viewer
         .config
@@ -223,6 +227,10 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
         .formal_read_trust = None;
     assert!(!viewer.can_reuse_service_refresh(&stale).unwrap());
     assert!(viewer.published_verified_service_view().is_none());
+    assert_eq!(
+        viewer.public_world_feed(None, 50).status,
+        crate::viewer::WorldFeedStatus::Unavailable
+    );
     viewer.config.world_service = Some(config.clone());
     viewer
         .config
@@ -240,6 +248,10 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
         .unwrap();
     assert!(!rejected.advanced && rejected.responses.is_empty());
     assert!(viewer.published_spatial_source("public").is_none());
+    assert_eq!(
+        viewer.public_world_feed(None, 50).status,
+        crate::viewer::WorldFeedStatus::Unavailable
+    );
     assert!(viewer.initial_snapshot_recovery(None).unwrap().is_none());
 
     // The rejected result must not displace the original working publication.
