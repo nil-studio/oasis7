@@ -816,15 +816,17 @@ fn advanced_witness_does_not_clear_pending_from_a_different_prefix_fork() {
         command,
         record,
     };
-    fs::write(
-        temp.path().join(PENDING_FILE),
-        serde_json::to_vec(&pending).unwrap(),
-    )
-    .unwrap();
+    let pending_path = temp.path().join(PENDING_FILE);
+    fs::write(&pending_path, serde_json::to_vec(&pending).unwrap()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&pending_path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
 
     assert_err_contains(
         witness.try_store(temp.path()),
-        "issuer private file owner/mode",
+        "pending full-sync predecessor is not a proven witness prefix",
     );
     assert!(temp.path().join(PENDING_FILE).is_file());
 }
