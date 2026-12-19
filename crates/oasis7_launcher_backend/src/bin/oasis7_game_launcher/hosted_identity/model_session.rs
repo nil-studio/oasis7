@@ -1,6 +1,6 @@
 //! Reuse the hosted identity authority for model sessions, without exporting a cookie.
+use super::super::hosted_model_client::Principal;
 use super::{IdentityService, digest, now_ms, reject, service, store::StoreError};
-use oasis7_model_provider::connection::Principal;
 
 impl IdentityService {
     pub(crate) fn model_principal(

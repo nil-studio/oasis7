@@ -1,10 +1,9 @@
 # Oasis7 model provider
 
-The Launcher uses `connection` and `preset` for session-scoped management.
-It can list, stop and forget earlier connections. New hosted connections,
-provider probes and execution are disabled. Management records and request
-permits carry no provider key. Late results cannot reopen expired or revoked
-records.
+The Launcher no longer depends on this crate. The former public
+`connection` and `preset` modules have been removed. The Launcher privately
+owns its session management records and deployment settings. It exposes
+no credential creation, lease renewal, probe or execution path.
 
 The native hosted BYOK modules `probe`, `protocol`, `transport` and
 `harness_adapter` have been removed. For player-supplied credentials, use

@@ -33,7 +33,6 @@ url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
 base64 = "0.22"
 oasis7_game_client = { path = "../oasis7_game_client", default-features = false }
-oasis7_model_provider = { path = "../oasis7_model_provider" }
 chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
 zeroize = "1"
 libc = "0.2"

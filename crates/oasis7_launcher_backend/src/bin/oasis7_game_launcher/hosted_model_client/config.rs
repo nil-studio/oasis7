@@ -1,5 +1,5 @@
 //! Deployment-owned, non-secret opt-in configuration.
-use oasis7_model_provider::{connection::Limits, preset::ProviderPreset};
+use super::{preset::ProviderPreset, records::Limits};
 use serde::Deserialize;
 use std::{fs, path::Path};
 

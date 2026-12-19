@@ -1,8 +1,5 @@
-//! Hosted connection management and simulator model inference.
-//! Browser BYOK connects directly from the browser. The management API
-//! does not retain provider credentials or send inference requests.
-pub mod connection;
-pub mod preset;
+//! Simulator inference and native completion adapters.
+//! The Launcher owns its management-only session records.
 
 /// Legacy simulator compatibility; never used by session-scoped BYOK.
 pub mod legacy;

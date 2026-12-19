@@ -46,28 +46,6 @@ impl Clock for MonotonicClock {
             .saturating_add(self.start.elapsed().as_millis().min(u64::MAX as u128) as u64)
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct BindingTarget {
-    /// Opaque complete-authority binding minted by the trusted host. A browser
-    /// target reference must never supply this value or become an authority.
-    pub full_fence_digest: String,
-    pub world_id: String,
-    pub agent_id: String,
-    pub task_id: String,
-    pub goal_revision: u64,
-    pub executor_id: String,
-    pub executor_epoch: u64,
-}
-pub trait BindingAuthority: Send + Sync {
-    /// Must consult trusted current owner/task/grant/executor authority. A host
-    /// without an executor must reject; client-provided validity flags are invalid.
-    fn authorize(&self, principal: &Principal, target: &BindingTarget) -> bool;
-}
-impl<F: Fn(&Principal, &BindingTarget) -> bool + Send + Sync> BindingAuthority for F {
-    fn authorize(&self, p: &Principal, t: &BindingTarget) -> bool {
-        self(p, t)
-    }
-}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
@@ -125,11 +103,8 @@ pub enum ConnectionError {
     Invalid,
     Conflict,
     BudgetExceeded,
+    #[cfg(test)]
     CapacityExceeded,
-    BindingDenied,
-    NotReady,
-    AlreadySent,
-    AlreadyFinished,
 }
 impl std::fmt::Display for ConnectionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -140,7 +115,6 @@ impl std::error::Error for ConnectionError {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionState {
-    Draft,
     Checking,
     Ready,
     Blocked,
@@ -165,18 +139,11 @@ pub struct ConnectionSnapshot {
     pub preset_id: String,
     pub version: u64,
     pub generation: u64,
-    /// Immutable active-run revision; lease renewal only advances `version`.
+    /// Original revision of the active worker, if any.
     pub active_version: Option<u64>,
     pub state: ConnectionState,
     pub run_state: RunState,
     pub expires_at_ms: u64,
     pub absolute_expires_at_ms: u64,
     pub budget: BudgetSnapshot,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProbeState {
-    Pending,
-    Ready,
-    Failed,
 }
