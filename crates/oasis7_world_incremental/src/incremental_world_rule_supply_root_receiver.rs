@@ -13,87 +13,6 @@ fn index(owner: SupplyRootKeyV1<'_>) -> usize {
         SupplyRootKeyV1::Batch(_) => 1,
     }
 }
-fn edge<
-    M: MerkleNodeReader,
-    R: ValueNodeReader,
-    E: FnMut() -> Option<ValueTreeError>,
-    C: FnMut() -> bool,
->(
-    key: &WorldFieldKeyV1,
-    value: Option<[u8; 32]>,
-    context: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
-) -> Result<Option<(SupplyRootKeyV1<'static>, ReservedValue<StateRootV1>)>, ValueTreeError> {
-    let Some(value) = value else {
-        return Ok(None);
-    };
-    let info = crate::incremental_field_member::read_member_record_header_v1(
-        &value,
-        key,
-        &mut context.values,
-        MemberRecordLimitsV1 {
-            semantic_bytes: context.semantic_bytes,
-            payload_bytes: context.record_bytes,
-            record_bytes: context.record_bytes,
-        },
-        &mut context.cancelled,
-    )?;
-    let root = context.values.load_root(&value)?;
-    let mut sink = std::io::sink();
-    let mut probe = family::outer_key::OuterProbe::new(&mut sink);
-    let result = context.values.read_range(
-        &root,
-        (FIELD_MEMBER_HEADER_BYTES + key.as_bytes().len()) as u64,
-        info.semantic_bytes,
-        &mut probe,
-        &mut context.cancelled,
-    );
-    if let Some(reason) = probe.bad {
-        return Err(ValueTreeError::Invalid(reason));
-    }
-    result?;
-    let Some(owner) = probe.finish()? else {
-        return Ok(None);
-    };
-    if info.codec != MemberPayloadCodecV1::RecordRoot
-        || info.payload_bytes != RECORD_ROOT_BYTES as u64
-    {
-        return Err(invalid());
-    }
-    let retained = context
-        .values
-        .memory
-        .reserve(512 + 4096, context.values.class)?;
-    let mut bytes = [0; RECORD_ROOT_BYTES];
-    read_member_record_profile_v1(
-        &value,
-        key,
-        &mut context.values,
-        MemberReadProfileV1 {
-            codec: MemberPayloadCodecV1::RecordRoot,
-            semantic_bytes: info.semantic_bytes,
-            limits: MemberRecordLimitsV1 {
-                semantic_bytes: info.semantic_bytes,
-                payload_bytes: RECORD_ROOT_BYTES as u64,
-                record_bytes: context.record_bytes,
-            },
-        },
-        &mut std::io::sink(),
-        &mut Cursor::new(bytes.as_mut_slice()),
-        &mut context.cancelled,
-    )?;
-    let reference = RecordRootRefV1::from_canonical_bytes(&bytes).map_err(|_| invalid())?;
-    let digest = WorldFieldKeyV1::from_bytes(key.as_bytes())
-        .map_err(ValueTreeError::Invalid)?
-        .semantic_key
-        .ok_or_else(invalid)?;
-    let child = reference
-        .validate_binding(&owner.schema(), &digest, StateNamespaceV1::Authorization)
-        .map_err(|_| invalid())?;
-    if (context.cancelled)() {
-        return Err(ValueTreeError::Cancelled);
-    }
-    Ok(Some((owner, retained.retain(child.clone()))))
-}
 fn child<
     M: MerkleNodeReader,
     R: ValueNodeReader,
@@ -200,103 +119,29 @@ pub fn accept_supply_transition_v1<
     cells: &mut u64,
     max_payload: u64,
 ) -> Result<ReservedValue<SupplyFamilyQualificationV1>, WorldFieldOverlayErrorV1> {
-    let verified =
-        crate::incremental_world_rule_receiver_support::verify_world_rule_transition_preamble_v1(
-            parent.uses_budget(context.values.memory) && parent.permits_class(context.values.class),
-            "supply receiver pool/class",
+    crate::incremental_world_rule_receiver_support::accept_world_rule_transition_v1(
+        crate::incremental_world_rule_receiver_support::WorldRuleReceiverOps {
+            pool_class_error: "supply receiver pool/class",
+            outer_cells_error: "supply outer changed cells",
+            whole_delete_error: "supply whole record deletion lacks relationship proof",
             invalid,
-            |digest| parent.validate_binding(digest),
-            verifier,
-            record,
-            context,
-        )?;
-    let mut counts = parent.record_counts();
-    for write in &verified.record.writes {
-        *cells = cells.checked_sub(1).ok_or(ValueTreeError::ResourceLimited(
-            "supply outer changed cells",
-        ))?;
-        if !write
-            .mutation
-            .key
-            .starts_with(b"oasis7.iws.world-field-key.v1\0")
-        {
-            continue;
-        }
-        let binding =
-            WorldFieldKeyV1::from_bytes(&write.mutation.key).map_err(ValueTreeError::Invalid)?;
-        if binding.name != "world_rules" {
-            continue;
-        }
-        let key = WorldFieldKeyV1::new(
-            crate::incremental_world_rule_parent::descriptor()?,
-            binding.kind,
-            binding.semantic_key,
-        )
-        .map_err(ValueTreeError::Invalid)?;
-        if write.namespace != StateNamespaceV1::Authorization
-            || key.as_bytes() != write.mutation.key
-        {
-            return Err(invalid().into());
-        }
-        if binding.kind == WorldFieldRecordKindV1::Metadata {
-            continue;
-        }
-        if binding.kind != WorldFieldRecordKindV1::Entry {
-            return Err(invalid().into());
-        }
-        let old = edge(&key, write.mutation.before, context)?;
-        let new = edge(&key, write.mutation.after, context)?;
-        match (old, new) {
-            (None, None) => {}
-            (Some((owner, _)), None) => {
-                if write.mutation.after.is_some() || write.mutation.before.is_some() {
-                    return Err(ValueTreeError::Invalid(
-                        "supply whole record deletion lacks relationship proof",
-                    )
-                    .into());
-                }
-                counts[index(owner)] = counts[index(owner)].checked_sub(1).ok_or_else(invalid)?;
-            }
-            (old, Some((owner, new))) => {
-                if old
-                    .as_ref()
-                    .is_some_and(|(old_owner, _)| index(*old_owner) != index(owner))
-                    || old.is_none() && write.mutation.before.is_some()
-                {
-                    return Err(invalid().into());
-                }
-                if old.is_none() {
-                    counts[index(owner)] =
-                        counts[index(owner)].checked_add(1).ok_or_else(invalid)?;
-                }
-                child(
-                    owner,
-                    old.as_ref().map(|(_, root)| &**root),
-                    &new,
-                    context,
-                    scan,
-                    cells,
-                    max_payload,
-                )?;
-            }
-        }
-        if (context.cancelled)() {
-            return Err(ValueTreeError::Cancelled.into());
-        }
-    }
-    let (_, present) = crate::incremental_world_rule_parent::read_parent_fixed(context)?;
-    if !present && counts != [0; 2] {
-        return Err(invalid().into());
-    }
-    let result = family::advanced(
-        verified.record.after.digest().map_err(|_| invalid())?,
-        counts,
-        present,
-        context.values.memory,
-        context.values.class,
-    )?;
-    if (context.cancelled)() {
-        return Err(ValueTreeError::Cancelled.into());
-    }
-    Ok(result)
+            owner_index: index,
+            owner_schema: SupplyRootKeyV1::schema,
+            reject_whole_delete: |_owner, before, after| after.is_some() || before.is_some(),
+            advanced: family::advanced,
+        },
+        crate::incremental_world_rule_receiver_support::WorldRuleParentQualification {
+            pool_and_class_ok: parent.uses_budget(context.values.memory)
+                && parent.permits_class(context.values.class),
+            counts: parent.record_counts(),
+            validate_binding: |digest| parent.validate_binding(digest),
+        },
+        verifier,
+        record,
+        context,
+        cells,
+        |owner, before, after, context, cells| {
+            child(owner, before, after, context, scan, cells, max_payload)
+        },
+    )
 }
