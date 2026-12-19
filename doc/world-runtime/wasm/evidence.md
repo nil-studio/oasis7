@@ -22,7 +22,7 @@ executor 对 manifest limits/capabilities 的安全执行边界。
 | 稳定契约 | 实现锚点 | 最低验证 |
 | --- | --- | --- |
 | publishable artifact 只由 digest-pinned Docker canonical builder 生成 | `docker/wasm-builder/Dockerfile`、`scripts/build-wasm-module.sh`、`tools/wasm_build_suite` | Docker wrapper 成功或明确失败；不得退回 host-native publish path |
-| receipt 绑定 source closure、build manifest、builder digest、canonical platform、canonicalizer 和 wasm hash | `tools/wasm_build_suite`、`crates/oasis7_distfs/src/bin/sync_builtin_wasm_identity.rs` | builtin sync/check 与 receipt/identity 一致性回归 |
+| receipt 绑定 source closure、build manifest、builder digest、canonical platform、canonicalizer 和 wasm hash | `tools/wasm_build_suite`、`crates/oasis7_wasm_materializer/src/builtin_identity_sync.rs` | builtin sync/check 与 receipt/identity 一致性回归 |
 | release manifest 写单一 `linux-x86_64=<sha256>` canonical token；legacy 多 token 仅读兼容 | sync scripts、identity writer、release-manifest consumer | `scripts/sync-m1-builtin-wasm-artifacts.sh --check`、对应 m4/m5 check |
 | production `ReleaseSecurityPolicy` 默认拒绝动作级 `CompileModuleArtifactFromSource`；不是所有 builtin 物化路径的总开关 | `ReleaseSecurityPolicy`、`module_source_compiler`、chain runtime status | module release acceptance 的 hardened-policy / receipt-mismatch 阻断用例，只证明受该 policy 管理的路径 |
 | builtin materializer 的 binary 获取、SHA-256 校验、缓存与 source-compile fallback 另有边界 | `crates/oasis7_wasm_materializer/src/lib.rs` 与 runtime 错误适配 `crates/oasis7_runtime/src/builtin_wasm_materializer.rs`、WASM 主设计 §5.0 | 物化路径自身的获取失败、hash 不匹配、缓存与 fallback 回归；不能用动作 gate 的结果代签 |
