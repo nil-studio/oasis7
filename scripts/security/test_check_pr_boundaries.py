@@ -2005,6 +2005,60 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         self.assertNotEqual(res_dup_inline.returncode, 0)
         self.assertIn("[FAIL][DARK-MARKER]", res_dup_inline.stderr)
 
+        # 6) Multiline raw strings containing `// dark: #9836` and test_support/*_test_stub files must NOT misfire
+        self.git("checkout", inline_base)
+        self.git("checkout", "-b", "task/raw-string-and-test-support")
+        self.write(
+            "crates/oasis7_proto/src/lib.rs",
+            'pub fn proto_v1() {} // dark: #1234\n'
+            'pub const FIXTURE: &str = r#"\n// dark: #9836\n// dark: sample annotation\n"#;\n',
+        )
+        self.write("crates/oasis7_proto/src/test_support.rs", "// dark: #9999\npub fn helper() {}\n")
+        self.write("crates/oasis7_proto/src/foo_test_support.rs", "// dark: #9999\npub fn helper2() {}\n")
+        self.write("crates/oasis7_proto/src/bar_test_stub.rs", "// dark: #9999\npub fn stub() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "fix: raw string fixture and test_support modules")
+        res_raw_and_test = self.run_gate(
+            "--base", inline_base, "--head", "HEAD", "--slice", "Bugfix", "--allowed-crates", "oasis7_proto"
+        )
+        self.assertEqual(res_raw_and_test.returncode, 0, res_raw_and_test.stdout + res_raw_and_test.stderr)
+
+        # Final Cutover for #9836 also ignores `// dark: #9836` inside multiline raw strings
+        res_cutover_raw = self.run_gate(
+            "--base", inline_base, "--head", "HEAD",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+        )
+        self.assertEqual(res_cutover_raw.returncode, 0, res_cutover_raw.stdout + res_cutover_raw.stderr)
+
+        # 7) Markdown-emphasized `- **Planned-Slice:** PR 1/3` is recognized as intermediate Cutover
+        self.git("checkout", base_with_dark)
+        self.git("checkout", "-b", "task/bold-planned-slice")
+        self.write("crates/oasis7_proto/src/lib.rs", "// dark: #9836\npub fn proto_v1() { let _ = 7; }\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: intermediate cutover 1/3 with bold metadata")
+        bold_intermediate_body = (
+            "- **Slice-Type:** Cutover\n"
+            "- **Allowed-Crates:** oasis7_proto\n"
+            "- **Active-Path-Impact:** proto_v1\n"
+            "- **Related-Issue:** Refs #9836\n"
+            "- **Planned-Slice:** PR 1/3\n"
+            "- **Trace refs:** O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1\n"
+        )
+        res_bold_inter = self.run_gate(
+            "--base", base_with_dark, "--head", "HEAD",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_intermediate_body},
+        )
+        self.assertEqual(res_bold_inter.returncode, 0, res_bold_inter.stdout + res_bold_inter.stderr)
+
+        # Changing `- **Planned-Slice:** PR 3/3` (bold final slice) properly triggers retirement check
+        bold_final_body = bold_intermediate_body.replace("PR 1/3", "PR 3/3")
+        res_bold_final = self.run_gate(
+            "--base", base_with_dark, "--head", "HEAD",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_final_body},
+        )
+        self.assertNotEqual(res_bold_final.returncode, 0)
+        self.assertIn("[FAIL][DARK-MARKER]", res_bold_final.stderr)
+
     def test_trace_refs_validation_and_cargo_toml_ring_fallback(self) -> None:
         # 1) Malformed O7-REQ-* or reserved example ID in PR body -> BLOCKED
         self.git("checkout", "-b", "task/trace-and-ring")

@@ -1475,9 +1475,24 @@ VALID_TRACE_RE = re.compile(
 CANDIDATE_TRACE_RE = re.compile(r"\bO7-REQ-[A-Za-z0-9][A-Za-z0-9-]*")
 ISSUE_NUM_RE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)\b")
 DARK_MARKER_RE = re.compile(r"^//(?![/!])\s*dark\s*:", re.IGNORECASE)
-PLANNED_SLICE_RE = re.compile(r"(?:^|\n)\s*[-*]?\s*Planned-Slice\s*:\s*(?:PR\s*)?(\d+)\s*/\s*(\d+)", re.IGNORECASE)
-RELATED_ISSUE_LINE_RE = re.compile(r"(?:^|\n)\s*[-*]?\s*Related-Issue\s*:\s*([^\n]+)", re.IGNORECASE)
-TRACE_NA_RE = re.compile(r"Trace[- ]refs[^\n:]*:\s*`?(?:N/A|none)\b", re.IGNORECASE)
+PLANNED_RATIO_RE = re.compile(r"(?:PR\s*)?(\d+)\s*/\s*(\d+)", re.IGNORECASE)
+TRACE_NA_INLINE_RE = re.compile(r"Trace[- ]refs[^\n:]*:\s*[`*_]*(?:N/A|none)\b", re.IGNORECASE)
+CHAR_LIT_RE = re.compile(r"^[\x27](?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^\x27\\\n])[\x27]")
+
+def extract_md_fields(body_text: str, names: tuple[str, ...]) -> list[str]:
+    targets = {n.lower() for n in names}
+    out: list[str] = []
+    for raw_line in body_text.splitlines():
+        s = re.sub(r"^\s*(?:(?:[-*+>]|\d+\.|#+)\s+)*", "", raw_line)
+        colon_idx = s.find(":")
+        if colon_idx < 0:
+            continue
+        key_clean = re.sub(r"[*_`]+", "", s[:colon_idx]).strip().lower()
+        if key_clean in targets:
+            val_clean = re.sub(r"^[\s*_`]+|[\s*_`]+$", "", s[colon_idx + 1:])
+            if val_clean:
+                out.append(val_clean)
+    return out
 
 clean_body = COMMENT_BLOCK_RE.sub("", pr_body or "")
 failed = False
@@ -1495,13 +1510,13 @@ if clean_body.strip():
                 continue
         if tok == EXAMPLE_TRACE_ID:
             print(
-                f"[FAIL][TRACE-REFS] PR body uses reserved specification example Trace ID '"'"'{tok}'"'"'.",
+                f"[FAIL][TRACE-REFS] PR body uses reserved specification example Trace ID \x27{tok}\x27.",
                 file=sys.stderr,
             )
             failed = True
         elif not VALID_TRACE_RE.fullmatch(tok):
             print(
-                f"[FAIL][TRACE-REFS] Malformed Trace ID '"'"'{tok}'"'"' in PR body (expected lowercase UUID v4 '"'"'O7-REQ-<uuid>'"'"').",
+                f"[FAIL][TRACE-REFS] Malformed Trace ID \x27{tok}\x27 in PR body (expected lowercase UUID v4 \x27O7-REQ-<uuid>\x27).",
                 file=sys.stderr,
             )
             failed = True
@@ -1509,11 +1524,14 @@ if clean_body.strip():
             valid_trace_ids.append(tok)
 
     if trace_mode != "off" and slice_type in ("Dark", "Adapter", "Cutover"):
-        has_na = bool(TRACE_NA_RE.search(clean_body))
+        trace_fields = extract_md_fields(clean_body, ("trace refs", "trace-refs", "requirement trace"))
+        has_na = bool(TRACE_NA_INLINE_RE.search(clean_body)) or any(
+            re.match(r"^(?:N/A|none)\b", v, re.IGNORECASE) for v in trace_fields
+        )
         if not valid_trace_ids and not has_na:
             msg = (
-                f"Business slice '"'"'{slice_type}'"'"' PR body has no '"'"'O7-REQ-<uuid>'"'"' in Requirement trace "
-                "(add '"'"'Trace refs: O7-REQ-...'"'"' or '"'"'Trace refs: N/A (<engineering-only reason>)'"'"')."
+                f"Business slice \x27{slice_type}\x27 PR body has no \x27O7-REQ-<uuid>\x27 in Requirement trace "
+                "(add \x27Trace refs: O7-REQ-...\x27 or \x27Trace refs: N/A (<engineering-only reason>)\x27)."
             )
             if trace_mode == "blocking":
                 print(f"[FAIL][TRACE-REFS] {msg}", file=sys.stderr)
@@ -1522,47 +1540,143 @@ if clean_body.strip():
                 advisory_count += 1
                 print(f"[ADVISORY][TRACE-REFS] {msg}")
 
-# 2) Dark-marker diff discipline across non-test Rust sources
+# 2) Full-file Rust lexical dark-marker scanner & test-source parity with check-rust-hygiene.py
 def is_test_rs(rel: str) -> bool:
     parts = rel.split("/")
     if "tests" in parts or "benches" in parts or "examples" in parts:
         return True
     base = parts[-1]
-    return (
-        base == "tests.rs"
-        or base.startswith("tests_")
-        or base.endswith("_test.rs")
-        or base.endswith("_tests.rs")
+    if base in ("tests.rs", "test.rs", "test_support.rs"):
+        return True
+    return base.startswith("tests_") or base.endswith(
+        ("_test.rs", "_tests.rs", "_test_support.rs", "_test_stub.rs")
     )
 
-def split_code_comment(line: str) -> tuple[str, str]:
-    in_str = False
-    esc = False
-    for i in range(len(line)):
-        ch = line[i]
-        if in_str:
-            if esc:
-                esc = False
-            elif ch == "\\":
-                esc = True
-            elif ch == '"'"'"'"'"':
-                in_str = False
+def scan_rust_dark_comments(src: str) -> list[tuple[int, str]]:
+    out: list[tuple[int, str]] = []
+    i = 0
+    n = len(src)
+    line_no = 1
+    while i < n:
+        ch = src[i]
+        if ch == "\n":
+            line_no += 1
+            i += 1
             continue
-        if ch == '"'"'"'"'"':
-            in_str = True
-        elif ch == "/" and i + 1 < len(line) and line[i + 1] == "/":
-            return line[:i], line[i:]
-    return line, ""
+        if ch == "/" and i + 1 < n and src[i + 1] == "/":
+            eol = src.find("\n", i)
+            end = n if eol == -1 else eol
+            comment = src[i:end]
+            if DARK_MARKER_RE.search(comment):
+                out.append((line_no, comment))
+            i = end
+            continue
+        if ch == "/" and i + 1 < n and src[i + 1] == "*":
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if src[i] == "\n":
+                    line_no += 1
+                    i += 1
+                elif src[i] == "/" and i + 1 < n and src[i + 1] == "*":
+                    depth += 1
+                    i += 2
+                elif src[i] == "*" and i + 1 < n and src[i + 1] == "/":
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            continue
+        prev_is_ident = i > 0 and (src[i - 1].isalnum() or src[i - 1] == "_")
+        if not prev_is_ident:
+            r_idx = -1
+            if ch == "r":
+                r_idx = i
+            elif ch in ("b", "c") and i + 1 < n and src[i + 1] == "r":
+                r_idx = i + 1
+            if r_idx >= 0:
+                j = r_idx + 1
+                hashes = 0
+                while j < n and src[j] == "#":
+                    hashes += 1
+                    j += 1
+                if j < n and src[j] == "\x22":
+                    i = j + 1
+                    closing = "\x22" + ("#" * hashes)
+                    clen = len(closing)
+                    while i < n:
+                        if src.startswith(closing, i):
+                            i += clen
+                            break
+                        if src[i] == "\n":
+                            line_no += 1
+                        i += 1
+                    continue
+        q_idx = -1
+        if ch == "\x22":
+            q_idx = i
+        elif not prev_is_ident and ch in ("b", "c") and i + 1 < n and src[i + 1] == "\x22":
+            q_idx = i + 1
+        if q_idx >= 0:
+            i = q_idx + 1
+            esc = False
+            while i < n:
+                c2 = src[i]
+                if c2 == "\n":
+                    line_no += 1
+                if esc:
+                    esc = False
+                elif c2 == "\\":
+                    esc = True
+                elif c2 == "\x22":
+                    i += 1
+                    break
+                i += 1
+            continue
+        c_idx = -1
+        if ch == "\x27":
+            c_idx = i
+        elif not prev_is_ident and ch == "b" and i + 1 < n and src[i + 1] == "\x27":
+            c_idx = i + 1
+        if c_idx >= 0:
+            m_ch = CHAR_LIT_RE.match(src[c_idx:c_idx + 16])
+            if m_ch:
+                i = c_idx + m_ch.end()
+                continue
+        i += 1
+    return out
 
-diff_proc = subprocess.run(
+blob_cache: dict[tuple[str, str], list[tuple[int, str]]] = {}
+def file_dark_comments(git_ref: str, rel_path: str) -> list[tuple[int, str]]:
+    k = (git_ref, rel_path)
+    if k in blob_cache:
+        return blob_cache[k]
+    proc = subprocess.run(
+        ["git", "show", f"{git_ref}:{rel_path}"],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    res = scan_rust_dark_comments(proc.stdout) if proc.returncode == 0 else []
+    blob_cache[k] = res
+    return res
+
+def dark_marker_key(comment: str) -> tuple:
+    issues = tuple(sorted(set(ISSUE_NUM_RE.findall(comment))))
+    if issues:
+        return ("issues", issues)
+    return ("raw", " ".join(comment.split()).lower())
+
+ns_proc = subprocess.run(
     [
         "git",
         "-c",
         "core.quotePath=false",
         "diff",
-        "--unified=0",
+        "--name-status",
+        "-M",
         "--diff-filter=ACMR",
-        "--no-color",
         f"{merge_base}...{head_ref}",
         "--",
         ":(glob)crates/*/src/**/*.rs",
@@ -1572,119 +1686,86 @@ diff_proc = subprocess.run(
     text=True,
     check=False,
 )
-def dark_marker_key(file_path: str, comment: str) -> tuple:
-    issues = tuple(sorted(set(ISSUE_NUM_RE.findall(comment))))
-    if issues:
-        return (file_path, "issues", issues)
-    return (file_path, "raw", " ".join(comment.split()).lower())
-
-cur_file = None
-old_file = None
-cur_line = 0
-hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-removed_dark_counts: dict[tuple, int] = {}
-added_dark_entries: list[tuple[str, int, str, tuple]] = []
-for raw in diff_proc.stdout.splitlines():
-    if raw.startswith("diff --git "):
-        cur_file = None
-        old_file = None
+for ns_line in ns_proc.stdout.splitlines():
+    cols = ns_line.split("\t")
+    if len(cols) < 2:
         continue
-    if raw == "--- /dev/null":
-        old_file = None
+    st = cols[0]
+    if (st.startswith("R") or st.startswith("C")) and len(cols) >= 3:
+        base_rel, head_rel = cols[1], cols[2]
+    else:
+        base_rel = head_rel = cols[1]
+    if is_test_rs(head_rel):
         continue
-    if raw.startswith("--- a/"):
-        old_file = raw[6:]
-        continue
-    if raw == "+++ /dev/null":
-        cur_file = None
-        continue
-    if raw.startswith("+++ b/"):
-        cur_file = raw[6:]
-        continue
-    if raw.startswith("@@"):
-        m = hunk_re.match(raw)
-        cur_line = int(m.group(1)) if m else 0
-        continue
-    target_file = cur_file or old_file
-    if target_file is None or is_test_rs(target_file):
-        continue
-    if raw.startswith("-") and not raw.startswith("---"):
-        _, comment = split_code_comment(raw[1:])
-        if DARK_MARKER_RE.search(comment):
-            key = dark_marker_key(target_file, comment)
-            removed_dark_counts[key] = removed_dark_counts.get(key, 0) + 1
-    elif raw.startswith("+") and not raw.startswith("+++"):
-        if cur_file is not None and not is_test_rs(cur_file):
-            _, comment = split_code_comment(raw[1:])
-            if DARK_MARKER_RE.search(comment):
-                key = dark_marker_key(cur_file, comment)
-                added_dark_entries.append((cur_file, cur_line, comment, key))
-        cur_line += 1
-
-for d_file, d_line, d_comment, d_key in added_dark_entries:
-    if removed_dark_counts.get(d_key, 0) > 0:
-        removed_dark_counts[d_key] -= 1
-        continue
-    if slice_type in ("Cutover", "Bugfix"):
-        print(
-            f"[FAIL][DARK-MARKER] [Slice: {slice_type}] cannot introduce new `// dark:` transitional markers "
-            f"({d_file}:{d_line}); wire active code cleanly or use [Slice: Dark]/[Slice: Adapter].",
-            file=sys.stderr,
-        )
-        failed = True
-    elif not ISSUE_NUM_RE.search(d_comment):
-        print(
-            f"[FAIL][DARK-MARKER] Added `// dark:` marker at {d_file}:{d_line} must reference `#<issue>`.",
-            file=sys.stderr,
-        )
-        failed = True
+    base_counts: dict[tuple, int] = {}
+    if not st.startswith("A") and not is_test_rs(base_rel):
+        for _, b_comment in file_dark_comments(merge_base, base_rel):
+            bk = dark_marker_key(b_comment)
+            base_counts[bk] = base_counts.get(bk, 0) + 1
+    for h_line, h_comment in file_dark_comments(head_ref, head_rel):
+        hk = dark_marker_key(h_comment)
+        if base_counts.get(hk, 0) > 0:
+            base_counts[hk] -= 1
+            continue
+        if slice_type in ("Cutover", "Bugfix"):
+            print(
+                f"[FAIL][DARK-MARKER] [Slice: {slice_type}] cannot introduce new `// dark:` transitional markers "
+                f"({head_rel}:{h_line}); wire active code cleanly or use [Slice: Dark]/[Slice: Adapter].",
+                file=sys.stderr,
+            )
+            failed = True
+        elif not ISSUE_NUM_RE.search(h_comment):
+            print(
+                f"[FAIL][DARK-MARKER] Added `// dark:` marker at {head_rel}:{h_line} must reference `#<issue>`.",
+                file=sys.stderr,
+            )
+            failed = True
 
 # 3) Final [Slice: Cutover] retirement check for Related-Issue `#<N>` inside touched crates
 if slice_type == "Cutover" and clean_body.strip():
     is_intermediate = False
-    m_ps = PLANNED_SLICE_RE.search(clean_body)
-    if m_ps and int(m_ps.group(1)) < int(m_ps.group(2)):
-        is_intermediate = True
+    for ps_val in extract_md_fields(clean_body, ("planned-slice", "planned slice")):
+        m_ps = PLANNED_RATIO_RE.search(ps_val)
+        if m_ps and int(m_ps.group(1)) < int(m_ps.group(2)):
+            is_intermediate = True
+            break
     rel_nums = []
-    for m_ri in RELATED_ISSUE_LINE_RE.finditer(clean_body):
-        for n in ISSUE_NUM_RE.findall(m_ri.group(1)):
+    for ri_val in extract_md_fields(clean_body, ("related-issue", "related issue")):
+        for n in ISSUE_NUM_RE.findall(ri_val):
             if n not in rel_nums:
                 rel_nums.append(n)
     if rel_nums and not is_intermediate:
         rel_set = set(rel_nums)
         grep_proc = subprocess.run(
-            ["git", "grep", "-n", "-i", "-E", "//[[:space:]]*dark[[:space:]]*:", head_ref, "--", "crates", "tools"],
+            ["git", "-c", "core.quotePath=false", "grep", "-l", "-i", "-E", "//[[:space:]]*dark[[:space:]]*:", head_ref, "--", "crates", "tools"],
             capture_output=True,
             text=True,
             check=False,
         )
-        for gline in grep_proc.stdout.splitlines():
-            # format: <rev>:<path>:<lno>:<text>
-            parts = gline.split(":", 3)
-            if len(parts) < 4:
+        for gentry in grep_proc.stdout.splitlines():
+            parts = gentry.split(":", 1)
+            if len(parts) < 2:
                 continue
-            _, gpath, glno, gtxt = parts
+            _, gpath = parts
             if not gpath.endswith(".rs") or "/src/" not in gpath or is_test_rs(gpath):
-                continue
-            _, gcomment = split_code_comment(gtxt)
-            if not DARK_MARKER_RE.search(gcomment):
-                continue
-            if not rel_set.intersection(ISSUE_NUM_RE.findall(gcomment)):
                 continue
             seg = gpath.split("/")
             owner_crate = seg[1] if len(seg) > 2 else ""
-            if owner_crate in touched_crates:
-                print(
-                    f"[FAIL][DARK-MARKER] Final [Slice: Cutover] for Related-Issue retains `{gtxt.strip()}` "
-                    f"inside touched crate '"'"'{owner_crate}'"'"' ({gpath}:{glno}); retire transitional marker in Cutover.",
-                    file=sys.stderr,
-                )
-                failed = True
-            else:
-                print(
-                    f"[WARN][DARK-MARKER] Untouched crate '"'"'{owner_crate}'"'"' still retains `{gtxt.strip()}` "
-                    f"({gpath}:{glno}); schedule a follow-up Chore cleanup before closing the issue."
-                )
+            for glno, gcomment in file_dark_comments(head_ref, gpath):
+                if not rel_set.intersection(ISSUE_NUM_RE.findall(gcomment)):
+                    continue
+                if owner_crate in touched_crates:
+                    print(
+                        f"[FAIL][DARK-MARKER] Final [Slice: Cutover] for Related-Issue retains `{gcomment.strip()}` "
+                        f"inside touched crate \x27{owner_crate}\x27 ({gpath}:{glno}); retire transitional marker in Cutover.",
+                        file=sys.stderr,
+                    )
+                    failed = True
+                else:
+                    print(
+                        f"[WARN][DARK-MARKER] Untouched crate \x27{owner_crate}\x27 still retains `{gcomment.strip()}` "
+                        f"({gpath}:{glno}); schedule a follow-up Chore cleanup before closing the issue."
+                    )
 
 print(f"__TRACE_ADVISORY_COUNT__={advisory_count}")
 sys.exit(1 if failed else 0)
