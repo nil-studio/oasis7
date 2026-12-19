@@ -168,7 +168,7 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 - 两者不得混写：`restricted starter claim balance` 解决“能否付出首个 agent claim 承诺成本”，`starter OC` 解决“首个 agent 已存在后，是否已完成 LLM/agent agency 对话的首聊解锁”。starter OC 不是免费 agent claim、不是通用补贴，也不是 `slot-1` claim/upkeep 的 restricted bucket。
 - 平衡口径仍未冻结：`starter OC` 的授予额度、实际消耗模型、滥用边界，以及未来是否要把 chat 重新绑定到可耗尽预算，需要后续基于真实 cold-start 样本单独复核；当前文档只冻结资源边界、runtime 现状和首读路由。
 
-### 2.2.1 First `slot-1` Claim Commitment Packet
+#### 2.2.1 First `slot-1` Claim Commitment Packet
 
 首个 `slot-1` claim 的 canonical quote / choice 必须作为一个决策包呈现，而不是将已有成本字段拆成需要玩家自行拼接的技术信息。确认前，它必须让玩家理解：
 

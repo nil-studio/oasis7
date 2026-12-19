@@ -486,6 +486,49 @@ class CasePartitionArtifactDelivery(unittest.TestCase):
                     pairs = artifacts.inventory_pairs([('a', Path('/tmp/bin_a')), ('b', Path('/tmp/bin_b'))])
                 self.assertEqual(pairs, {'a': (['bin_a:0'], ['bin_a:1']), 'b': (['bin_b:0'], ['bin_b:1'])})
 
+    def test_full_tier_non_lib_cost_rows_align_delivery_and_consumer_owners(self):
+        owners = ['native-0', 'native-1', 'native-2', 'native-3']
+        costs = {
+            'version': 1, 'fallback_ms': 1000,
+            'evidence': {'run_id': 1, 'run_attempt': 1, 'source_sha': 'a' * 40, 'tested_sha': 'b' * 40, 'policy_sha': 'c' * 40},
+            'harnesses': [
+                {'package': 'oasis7_runtime', 'target_kind': 'test', 'target_name': f'integration_{idx}',
+                 'variant': 'required-full', 'mode': 'batch', 'selector': '', 'elapsed_ms': ms}
+                for idx, ms in enumerate((90_000, 80_000, 70_000, 60_000, 50_000, 40_000))
+            ],
+        }
+        self.plan.update(
+            scope='targeted', ordinary_controls_in_rust_baseline_version=1,
+            ordinary_universal_sharding_version=1, ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline', ordinary_partitions=owners,
+            groups=['baseline', 'rust_baseline', 'oasis7_required'], ordinary_harness_costs=costs,
+        )
+        for idx in range(6):
+            name, case = f'integration-{idx}', f'it_case_{idx}'
+            entry = dict(
+                package='oasis7_runtime', target=f'integration_{idx}', target_kind=['test'],
+                variant='required', ordinary=True, test=True, features=['test_tier_required', 'test_tier_full'],
+                tests=[case], ignored_tests=[], cwd='.', path=f'bin/{name}', libraries=[],
+                original_executable=str(self.root / 'target/debug' / name),
+            )
+            text = f"#!{sys.executable}\nimport sys\nif '--ignored' not in sys.argv:\n    print('{case}: test')\n"
+            self.file(entry['path'], text.encode(), executable=True)
+            entry['sha256'] = artifacts.digest(self.bundle / entry['path'])
+            self.manifest['binaries'][name] = entry
+        self.manifest['execution_plan'] = self.plan
+        report = self.pack()
+        cases = []
+        for owner in owners:
+            destination, receipt = self.unpack(owner)
+            manifest, _ = artifacts.load(destination, 'ordinary', plan=self.plan, ordinary_artifact_partition=owner)
+            selected = artifacts.ordinary_artifact_entries(manifest, self.plan, owner)
+            self.assertLessEqual({e['binary'] for e in selected}, set(receipt['included_binaries']))
+            self.assertEqual(set(report['archives'][owner]['included_binaries']) | set(report['archives']['common']['included_binaries']),
+                             set(receipt['included_binaries']))
+            cases.extend(entry_coverage(manifest, selected))
+        self.assertCountEqual(cases, entry_coverage(self.manifest, artifacts.ordinary_entries(self.manifest)))
+        self.assertEqual(len(cases), len(set(cases)))
+
     def test_full_case_partition_delivery_requires_new_authority_and_preserves_profile_gates(self):
         for scope in ('targeted', 'full'):
             for profile in ('pr-fast', 'main-fast'):

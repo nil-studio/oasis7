@@ -11,6 +11,13 @@ use std::{
 mod historical_replay;
 #[path = "preview_world_init_provider_tests.rs"]
 mod provider_profile;
+fn assert_err_contains<T, E: std::fmt::Display>(result: Result<T, E>, expected: &str) {
+    let Err(err) = result else {
+        panic!("expected Err containing {expected:?}, got Ok");
+    };
+    let msg = err.to_string();
+    assert!(msg.contains(expected), "expected {expected:?} in {msg:?}");
+}
 struct Directory(PathBuf);
 impl Directory {
     fn new() -> Self {
@@ -151,12 +158,15 @@ fn ordinary_starter_preview_publishes_finite_bound_pool_and_never_replenishes() 
         fs::read(options.root.join("initialization-receipt.json")).unwrap()
     );
     options.ordinary_starter = false;
-    assert!(initialize(&options).is_err());
+    assert_err_contains(
+        initialize(&options),
+        "existing preview receipt does not match exact requested initialization",
+    );
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn arguments_require_explicit_exact_private_preview_inputs() {
-    assert!(parse(["--world-id", "world"].into_iter()).is_err());
+    assert_err_contains(parse(["--world-id", "world"].into_iter()), "--root");
     let root = Directory::new();
     let o = root.options();
     let values = vec![
@@ -176,13 +186,19 @@ fn arguments_require_explicit_exact_private_preview_inputs() {
     assert!(parse(values.clone().into_iter()).is_ok());
     let mut duplicate = values.clone();
     duplicate.extend(["--world-id", "other"]);
-    assert!(parse(duplicate.into_iter()).is_err());
+    assert_err_contains(parse(duplicate.into_iter()), "duplicate preview argument");
     let mut remote = values.clone();
     *remote.last_mut().unwrap() = "0.0.0.0:5121";
-    assert!(parse(remote.into_iter()).is_err());
+    assert_err_contains(
+        parse(remote.into_iter()),
+        "preview status bind must be a nonzero loopback socket",
+    );
     let mut wrong = values;
     wrong[5] = "world with space";
-    assert!(parse(wrong.into_iter()).is_err());
+    assert_err_contains(
+        parse(wrong.into_iter()),
+        "preview world and node identifiers must be exact canonical identifiers",
+    );
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -419,16 +435,28 @@ fn preview_origin_requires_independent_pin_signature_and_original_artifact() {
         verify(&o.world_id, &o.node_id, &pin).unwrap(),
         receipt.world
     );
-    assert!(verify("another-world", &o.node_id, &pin).is_err());
-    assert!(verify(&o.world_id, "another-node", &pin).is_err());
-    assert!(verify(&o.world_id, &o.node_id, &"11".repeat(32)).is_err());
+    assert_err_contains(
+        verify("another-world", &o.node_id, &pin),
+        "preview origin scope or independent service pin mismatch",
+    );
+    assert_err_contains(
+        verify(&o.world_id, "another-node", &pin),
+        "preview origin scope or independent service pin mismatch",
+    );
+    assert_err_contains(
+        verify(&o.world_id, &o.node_id, &"11".repeat(32)),
+        "preview origin scope or independent service pin mismatch",
+    );
 
     let path = o.root.join("genesis/initial-artifact.json");
     let before = fs::read(&path).unwrap();
     let mut altered = before.clone();
     altered.push(b' ');
     fs::write(&path, altered).unwrap();
-    assert!(verify(&o.world_id, &o.node_id, &pin).is_err());
+    assert_err_contains(
+        verify(&o.world_id, &o.node_id, &pin),
+        "preview origin artifact or genesis mismatch",
+    );
     fs::write(&path, &before).unwrap();
 
     let receipt_path = o.root.join("initialization-receipt.json");
@@ -436,7 +464,7 @@ fn preview_origin_requires_independent_pin_signature_and_original_artifact() {
     let mut tampered: Receipt = serde_json::from_slice(&original).unwrap();
     tampered.world.genesis_digest = format!("blake3:{}", "a".repeat(64));
     fs::write(&receipt_path, encode(json!(tampered)).unwrap()).unwrap();
-    assert!(verify(&o.world_id, &o.node_id, &pin).is_err());
+    assert_err_contains(verify(&o.world_id, &o.node_id, &pin), "signature");
     fs::write(&receipt_path, original).unwrap();
     assert_eq!(
         verify(&o.world_id, &o.node_id, &pin).unwrap(),
@@ -450,14 +478,17 @@ fn partial_existing_root_and_mismatched_receipt_are_never_repaired() {
     let o = root.options();
     files::private_dir(&o.root).unwrap();
     files::write_new(&o.root.join("keep"), b"existing world").unwrap();
-    assert!(initialize(&o).is_err());
+    assert_err_contains(initialize(&o), "preview");
     assert_eq!(fs::read(o.root.join("keep")).unwrap(), b"existing world");
     fs::remove_dir_all(&o.root).unwrap();
     initialize(&o).unwrap();
     let original = fs::read(o.root.join("initialization-receipt.json")).unwrap();
     let mut other = o.clone();
     other.genesis_nonce = "bb".repeat(32);
-    assert!(initialize(&other).is_err());
+    assert_err_contains(
+        initialize(&other),
+        "existing preview receipt does not match exact requested initialization",
+    );
     assert_eq!(
         fs::read(o.root.join("initialization-receipt.json")).unwrap(),
         original
@@ -472,12 +503,15 @@ fn original_cas_genesis_and_private_consumer_corruption_fail_closed() {
     let p = o.root.join("genesis/initial-artifact.json");
     let original = fs::read(&p).unwrap();
     fs::write(&p, b"{}").unwrap();
-    assert!(initialize(&o).is_err());
+    assert_err_contains(initialize(&o), "preview");
     fs::write(&p, original).unwrap();
     let private = o.root.join("private/viewer.env");
     let original = fs::read(&private).unwrap();
     fs::write(&private, b"OASIS7_WORLD_SERVICE_SCOPE=agent:other\n").unwrap();
-    assert!(initialize(&o).is_err());
+    assert_err_contains(
+        initialize(&o),
+        "private preview consumer configuration mismatch",
+    );
     fs::write(&private, original).unwrap();
     let identity = receipt.world;
     let commit =
@@ -518,7 +552,7 @@ fn original_cas_genesis_and_private_consumer_corruption_fail_closed() {
     }
     let object = find(&store, hash).expect("real snapshot CAS object");
     fs::write(object, b"corrupt").unwrap();
-    assert!(initialize(&o).is_err());
+    assert_err_contains(initialize(&o), "initial publication");
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -552,7 +586,10 @@ fn kernel_exclusive_publish_preserves_out_of_band_empty_dir_and_symlink() {
     let target = root.0.join("target");
     let stage = files::Staging::new(&target).unwrap();
     fs::DirBuilder::new().mode(0o700).create(&target).unwrap();
-    assert!(stage.publish().is_err());
+    assert_err_contains(
+        stage.publish(),
+        "exclusive preview publication failed; existing target preserved",
+    );
     assert!(target.is_dir());
     assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
     fs::remove_dir(&target).unwrap();
@@ -560,7 +597,10 @@ fn kernel_exclusive_publish_preserves_out_of_band_empty_dir_and_symlink() {
     let victim = root.0.join("victim");
     files::write_new(&victim, b"keep").unwrap();
     std::os::unix::fs::symlink(&victim, &target).unwrap();
-    assert!(stage.publish().is_err());
+    assert_err_contains(
+        stage.publish(),
+        "exclusive preview publication failed; existing target preserved",
+    );
     assert!(
         fs::symlink_metadata(&target)
             .unwrap()
@@ -577,19 +617,25 @@ fn weak_identity_and_private_reader_permissions_or_symlinks_rejected() {
     let o = root.options();
     let key = o.key_dir.join("node-keypair.toml");
     fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(initialize(&o).is_err());
+    assert_err_contains(initialize(&o), "mode");
     fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
     initialize(&o).unwrap();
     let reader = o.root.join("private/public-reader.key");
     fs::set_permissions(&reader, fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(initialize(&o).is_err());
+    assert_err_contains(
+        initialize(&o),
+        "private preview type, mode or owner mismatch",
+    );
     fs::set_permissions(&reader, fs::Permissions::from_mode(0o600)).unwrap();
     let bytes = fs::read(&reader).unwrap();
     fs::remove_file(&reader).unwrap();
     let redirected = root.0.join("redirected-reader");
     files::write_new(&redirected, &bytes).unwrap();
     std::os::unix::fs::symlink(&redirected, &reader).unwrap();
-    assert!(initialize(&o).is_err());
+    assert_err_contains(
+        initialize(&o),
+        "private preview type, mode or owner mismatch",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -612,7 +658,13 @@ fn stored_receipt_source_schema_and_signature_mismatch_fail_closed() {
             32
         }));
         fs::write(&path, encode(receipt).unwrap()).unwrap();
-        assert!(initialize(&o).is_err(), "accepted corrupt {field}");
+        let expected = match field {
+            "receipt_schema_hash" => {
+                "existing preview receipt does not match exact requested initialization"
+            }
+            _ => "node-scoped preview receipt signature rejected",
+        };
+        assert_err_contains(initialize(&o), expected);
         fs::write(&path, &original).unwrap();
     }
     initialize(&o).unwrap();
@@ -697,5 +749,5 @@ fn valid_same_signer_commit_from_other_initialization_cannot_replace_pin() {
         o.root.join(archived_envelope),
     )
     .unwrap();
-    assert!(initialize(&o).is_err());
+    assert_err_contains(initialize(&o), "initial publication archived");
 }

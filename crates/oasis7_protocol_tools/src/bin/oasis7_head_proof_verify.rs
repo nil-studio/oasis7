@@ -6,13 +6,13 @@ use oasis7_proto::distributed::{
 };
 use serde_json::json;
 
-#[path = "oasis7_world_head_proof_verify/oasis7_finality_proof.rs"]
+#[path = "oasis7_head_proof_verify/oasis7_finality_proof.rs"]
 mod oasis7_finality_proof;
-#[path = "oasis7_world_head_proof_verify/oasis7_state_receipt_proof.rs"]
+#[path = "oasis7_head_proof_verify/oasis7_state_receipt_proof.rs"]
 mod oasis7_state_receipt_proof;
-#[path = "oasis7_world_head_proof_verify/oasis7_world_head_proof_samples.rs"]
+#[path = "oasis7_head_proof_verify/oasis7_world_head_proof_samples.rs"]
 mod oasis7_world_head_proof_samples;
-#[path = "oasis7_world_head_proof_verify/oasis7_world_head_proof_window.rs"]
+#[path = "oasis7_head_proof_verify/oasis7_world_head_proof_window.rs"]
 mod oasis7_world_head_proof_window;
 
 use oasis7_finality_proof::{verify_finality_proof_path, write_sample_finality_json};
@@ -76,7 +76,7 @@ struct Args {
 }
 
 fn usage() -> &'static str {
-    "Usage: oasis7_world_head_proof_verify (--proof <path>|--proof-window <manifest.json>|--state-receipt-proof <path>|--finality-proof <path>) [--format cbor|json] [--expect-hash <hash>] [--expect-world-id <id>] [--expect-height <height>] [--expect-from-height <height>] [--expect-to-height <height>] [--expect-anchor-hash <hash>] [--expect-governance-set-hash <hash>] [--write-sample-json <path>] [--write-sample-window-json <dir>] [--write-sample-state-receipt-json <path>] [--write-sample-finality-json <path>] [--json]"
+    "Usage: oasis7_head_proof_verify (--proof <path>|--proof-window <manifest.json>|--state-receipt-proof <path>|--finality-proof <path>) [--format cbor|json] [--expect-hash <hash>] [--expect-world-id <id>] [--expect-height <height>] [--expect-from-height <height>] [--expect-to-height <height>] [--expect-anchor-hash <hash>] [--expect-governance-set-hash <hash>] [--write-sample-json <path>] [--write-sample-window-json <dir>] [--write-sample-state-receipt-json <path>] [--write-sample-finality-json <path>] [--json]"
 }
 
 fn parse_args<I>(args: I) -> Result<Args, String>

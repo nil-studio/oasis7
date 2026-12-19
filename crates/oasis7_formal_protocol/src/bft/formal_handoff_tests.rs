@@ -21,6 +21,14 @@ fn hash(byte: u8) -> String {
     hex::encode([byte; 32])
 }
 
+fn assert_err_contains<T, E: std::fmt::Display>(result: Result<T, E>, expected: &str) {
+    let Err(err) = result else {
+        panic!("expected Err containing {expected:?}, got Ok");
+    };
+    let msg = err.to_string();
+    assert!(msg.contains(expected), "expected {expected:?} in {msg:?}");
+}
+
 fn target() -> BftProfileTargetV1 {
     let scope = BftScopeV2 {
         world_id: "world".into(),
@@ -170,9 +178,9 @@ fn qualified_handoff_derives_h_plus_one_schedule_from_formal_preimage() {
         .unwrap();
     assert_eq!(replayed_schedule.height(), cap.activation_height().unwrap());
     assert_eq!(replayed_schedule.parent_state_root(), hash(101));
-    assert!(
-        cap.initial_schedule_after_handoff_replay(&hash(101), "invalid-digest")
-            .is_err()
+    assert_err_contains(
+        cap.initial_schedule_after_handoff_replay(&hash(101), "invalid-digest"),
+        "canonical",
     );
 
     let mut block = first_block(&cap, &target);
@@ -213,25 +221,31 @@ fn handoff_rejects_a_different_target_or_unsupported_mapping() {
 
     let mut different_target = target.clone();
     different_target.authority_epoch += 1;
-    assert!(
-        verify_formal_bft_handoff_v1(&anchor, different_target).is_err(),
-        "H must reject a different target digest"
+    assert_err_contains(
+        verify_formal_bft_handoff_v1(&anchor, different_target),
+        "formal H handoff does not bind the supplied BFT target",
     );
 
     let mut unsupported_mapping = target.clone();
     unsupported_mapping.tick_mapping_ruleset = "position-is-not-world-time-v1".into();
-    assert!(
-        verify_formal_bft_handoff_v1(&anchor, unsupported_mapping).is_err(),
-        "the first implementation only accepts the explicit aligned mapping"
+    assert_err_contains(
+        verify_formal_bft_handoff_v1(&anchor, unsupported_mapping),
+        "unsupported formal BFT V1 target configuration",
     );
 
     let mut unsupported_profile = target.clone();
     unsupported_profile.profile_version += 1;
-    assert!(verify_formal_bft_handoff_v1(&anchor, unsupported_profile).is_err());
+    assert_err_contains(
+        verify_formal_bft_handoff_v1(&anchor, unsupported_profile),
+        "unsupported formal BFT V1 target configuration",
+    );
 
     let mut wrong_scope = target;
     wrong_scope.scope.world_id = "different-world".into();
-    assert!(verify_formal_bft_handoff_v1(&anchor, wrong_scope).is_err());
+    assert_err_contains(
+        verify_formal_bft_handoff_v1(&anchor, wrong_scope),
+        "formal BFT handoff H authority or scope binding",
+    );
 }
 
 #[test]
@@ -239,8 +253,14 @@ fn formal_target_rejects_schedule_policy_for_another_profile() {
     let mut target = target();
     target.schedule_policy.profile_id = "engineering".into();
 
-    assert!(target.validate().is_err());
-    assert!(target.canonical_bytes().is_err());
+    assert_err_contains(
+        target.validate(),
+        "formal BFT schedule policy must use the target profile id",
+    );
+    assert_err_contains(
+        target.canonical_bytes(),
+        "formal BFT schedule policy must use the target profile id",
+    );
 }
 
 #[test]
@@ -251,12 +271,13 @@ fn target_and_execution_preimages_require_canonical_bounded_closed_cbor() {
         BftProfileTargetV1::decode_canonical(&target_bytes).unwrap(),
         target
     );
-    assert!(
-        BftProfileTargetV1::decode_canonical(&[target_bytes.as_slice(), &[0]].concat()).is_err()
+    assert_err_contains(
+        BftProfileTargetV1::decode_canonical(&[target_bytes.as_slice(), &[0]].concat()),
+        "decode",
     );
-    assert!(
-        BftProfileTargetV1::decode_canonical(&vec![0; BFT_MAX_SIGNED_MATERIAL_BYTES_V2 + 1])
-            .is_err()
+    assert_err_contains(
+        BftProfileTargetV1::decode_canonical(&vec![0; BFT_MAX_SIGNED_MATERIAL_BYTES_V2 + 1]),
+        "is empty or exceeds its byte bound",
     );
     let mut target_with_unknown: serde_cbor::Value = serde_cbor::value::to_value(&target).unwrap();
     let serde_cbor::Value::Map(entries) = &mut target_with_unknown else {
@@ -267,7 +288,10 @@ fn target_and_execution_preimages_require_canonical_bounded_closed_cbor() {
         serde_cbor::Value::Integer(1),
     );
     let unknown_target_bytes = oasis7_cas::to_canonical_cbor(&target_with_unknown).unwrap();
-    assert!(BftProfileTargetV1::decode_canonical(&unknown_target_bytes).is_err());
+    assert_err_contains(
+        BftProfileTargetV1::decode_canonical(&unknown_target_bytes),
+        "unknown field",
+    );
 
     let (cap, target, _) = cap_and_target();
     let mut block = first_block(&cap, &target);
@@ -278,17 +302,17 @@ fn target_and_execution_preimages_require_canonical_bounded_closed_cbor() {
         FormalBftExecutionCommitmentV1::decode_canonical(&bytes).unwrap(),
         preimage
     );
-    assert!(
-        FormalBftExecutionCommitmentV1::decode_canonical(&[bytes.as_slice(), &[0]].concat())
-            .is_err()
+    assert_err_contains(
+        FormalBftExecutionCommitmentV1::decode_canonical(&[bytes.as_slice(), &[0]].concat()),
+        "decode",
     );
-    assert!(
+    assert_err_contains(
         FormalBftExecutionCommitmentV1::decode_canonical(&vec![
             0;
             super::BFT_FORMAL_EXECUTION_COMMITMENT_MAX_BYTES_V1
                 + 1
-        ])
-        .is_err()
+        ]),
+        "is empty or exceeds its byte bound",
     );
 
     let mut unknown: serde_cbor::Value = serde_cbor::value::to_value(&preimage).unwrap();
@@ -300,7 +324,10 @@ fn target_and_execution_preimages_require_canonical_bounded_closed_cbor() {
         serde_cbor::Value::Integer(1),
     );
     let unknown_bytes = oasis7_cas::to_canonical_cbor(&unknown).unwrap();
-    assert!(FormalBftExecutionCommitmentV1::decode_canonical(&unknown_bytes).is_err());
+    assert_err_contains(
+        FormalBftExecutionCommitmentV1::decode_canonical(&unknown_bytes),
+        "unknown field",
+    );
 }
 
 #[test]
@@ -316,17 +343,16 @@ fn formal_commitment_rejects_engineering_domain_and_changed_block_roots() {
     let mut engineering = preimage.clone();
     engineering.domain = "oasis7.bft.execution.v2".into();
     let engineering_bytes = oasis7_cas::to_canonical_cbor(&engineering).unwrap();
-    assert!(
-        FormalBftExecutionCommitmentV1::decode_canonical(&engineering_bytes).is_err(),
-        "engineering execution commitments must not be reinterpreted as formal profile commitments"
+    assert_err_contains(
+        FormalBftExecutionCommitmentV1::decode_canonical(&engineering_bytes),
+        "unsupported formal BFT execution commitment header",
     );
 
     let mut wrong_output_root = block;
     wrong_output_root.state_root = hash(113);
-    assert!(
-        preimage
-            .verify_block(&wrong_output_root, cap.activation_digest())
-            .is_err()
+    assert_err_contains(
+        preimage.verify_block(&wrong_output_root, cap.activation_digest()),
+        "formal BFT execution commitment does not match its block",
     );
 }
 
@@ -340,18 +366,18 @@ fn first_formal_schedule_rejects_wrong_handoff_cursor_and_parent_bindings() {
     preimage.height = 2;
     block.height = 2;
     block.execution_block_hash = preimage.digest().unwrap();
-    assert!(
-        cap.initial_schedule_for_commitment(&preimage, &block)
-            .is_err()
+    assert_err_contains(
+        cap.initial_schedule_for_commitment(&preimage, &block),
+        "formal BFT first commitment does not bind the H handoff",
     );
 
     let mut block = first_block(&cap, &target);
     let preimage = commitment(&cap, &block);
     block.manifest_hash = hash(118);
     block.execution_block_hash = preimage.digest().unwrap();
-    assert!(
-        cap.initial_schedule_for_commitment(&preimage, &block)
-            .is_err()
+    assert_err_contains(
+        cap.initial_schedule_for_commitment(&preimage, &block),
+        "formal BFT execution commitment does not match its block",
     );
 
     let mut block = first_block(&cap, &target);
@@ -359,9 +385,9 @@ fn first_formal_schedule_rejects_wrong_handoff_cursor_and_parent_bindings() {
     preimage.parent_commit_ref = hash(119);
     block.parent_commit_ref = preimage.parent_commit_ref.clone();
     block.execution_block_hash = preimage.digest().unwrap();
-    assert!(
-        cap.initial_schedule_for_commitment(&preimage, &block)
-            .is_err()
+    assert_err_contains(
+        cap.initial_schedule_for_commitment(&preimage, &block),
+        "formal BFT first commitment does not bind the H handoff",
     );
 
     let mut block = first_block(&cap, &target);
@@ -369,18 +395,18 @@ fn first_formal_schedule_rejects_wrong_handoff_cursor_and_parent_bindings() {
     preimage.schedule_policy_hash = hash(121);
     block.schedule_policy_hash = preimage.schedule_policy_hash.clone();
     block.execution_block_hash = preimage.digest().unwrap();
-    assert!(
-        cap.initial_schedule_for_commitment(&preimage, &block)
-            .is_err()
+    assert_err_contains(
+        cap.initial_schedule_for_commitment(&preimage, &block),
+        "formal BFT first commitment does not bind the H handoff",
     );
 
     let mut block = first_block(&cap, &target);
     let mut preimage = commitment(&cap, &block);
     preimage.activation_digest = hash(120);
     block.execution_block_hash = preimage.digest().unwrap();
-    assert!(
-        cap.initial_schedule_for_commitment(&preimage, &block)
-            .is_err()
+    assert_err_contains(
+        cap.initial_schedule_for_commitment(&preimage, &block),
+        "formal BFT",
     );
 }
 
@@ -405,7 +431,10 @@ fn commitment_transition_must_bind_parent_semantic_root() {
         governance_action_digest: hash(116),
         projected_registry_digest: hash(117),
     });
-    assert!(preimage.validate().is_err());
+    assert_err_contains(
+        preimage.validate(),
+        "formal BFT transition does not bind commitment parent",
+    );
 }
 
 #[test]

@@ -131,6 +131,29 @@ impl TaskPublicContextV1 {
         Ok(())
     }
 }
+
+/// Returns `true` when `current` is a lease-bounded monotonic continuation of
+/// `expected` on the same canonical history within `valid_until_tick`.
+pub fn task_fenced_base_binding_compatible(
+    expected: &RuntimeCognitionBaseBindingV1,
+    current: &RuntimeCognitionBaseBindingV1,
+    valid_until_tick: u64,
+) -> bool {
+    expected.validate().is_ok()
+        && current.validate().is_ok()
+        && !matches!(current.finality_status.as_str(), "reorged" | "suspended")
+        && expected.world_id == current.world_id
+        && expected.branch_id == current.branch_id
+        && expected.finality_epoch == current.finality_epoch
+        && expected.finality_block_hash == current.finality_block_hash
+        && expected.finality_status == current.finality_status
+        && expected.reorg_epoch == current.reorg_epoch
+        && expected.runtime_manifest_hash == current.runtime_manifest_hash
+        && expected.base_tick <= current.base_tick
+        && current.base_tick <= valid_until_tick
+        && (expected.base_tick < current.base_tick
+            || expected.base_world_hash == current.base_world_hash)
+}
 impl<
     C: Serialize,
     P: Serialize + PartialEq,
@@ -487,3 +510,129 @@ pub fn verify_private_reply<Q: Serialize, T: Serialize>(
 #[cfg(test)]
 #[path = "task_native_authority_tests.rs"]
 mod native_authority_tests;
+
+#[cfg(test)]
+mod base_binding_tests {
+    use super::*;
+
+    fn binding(tick: u64, hash_byte: u8) -> RuntimeCognitionBaseBindingV1 {
+        RuntimeCognitionBaseBindingV1 {
+            world_id: "world-1".into(),
+            branch_id: "main".into(),
+            finality_epoch: 1,
+            finality_block_hash: Some(format!("blake3:{}", "aa".repeat(32))),
+            finality_status: "verified".into(),
+            base_tick: tick,
+            base_world_hash: format!("blake3:{}", hex::encode([hash_byte; 32])),
+            reorg_epoch: 0,
+            runtime_manifest_hash: format!("blake3:{}", "bb".repeat(32)),
+        }
+    }
+
+    #[test]
+    fn task_fenced_base_binding_compatible_allows_same_tick_and_lease_bounded_advance() {
+        let expected = binding(10, 0x11);
+        assert!(task_fenced_base_binding_compatible(
+            &expected, &expected, 16
+        ));
+
+        let advanced = binding(12, 0x22);
+        assert!(task_fenced_base_binding_compatible(
+            &expected, &advanced, 16
+        ));
+
+        let at_deadline = binding(16, 0x33);
+        assert!(task_fenced_base_binding_compatible(
+            &expected,
+            &at_deadline,
+            16
+        ));
+    }
+
+    #[test]
+    fn task_fenced_base_binding_compatible_rejects_drift_regression_and_expiry() {
+        let expected = binding(10, 0x11);
+
+        // Expired past valid_until_tick
+        assert!(!task_fenced_base_binding_compatible(
+            &expected,
+            &binding(17, 0x22),
+            16
+        ));
+
+        // Regressed base_tick (expected > current)
+        assert!(!task_fenced_base_binding_compatible(
+            &expected,
+            &binding(9, 0x22),
+            16
+        ));
+
+        // Same tick with mismatched base_world_hash
+        assert!(!task_fenced_base_binding_compatible(
+            &expected,
+            &binding(10, 0x22),
+            16
+        ));
+
+        // Reorged or suspended finality_status (even if both match)
+        for status in ["reorged", "suspended"] {
+            let mut e = binding(10, 0x11);
+            let mut c = binding(11, 0x22);
+            e.finality_status = status.into();
+            c.finality_status = status.into();
+            assert!(!task_fenced_base_binding_compatible(&e, &c, 16));
+        }
+
+        // Field drift on immutable lineage fields
+        let mut drifted = binding(11, 0x22);
+        drifted.world_id = "world-2".into();
+        assert!(!task_fenced_base_binding_compatible(
+            &expected, &drifted, 16
+        ));
+
+        let mut drifted = binding(11, 0x22);
+        drifted.branch_id = "fork".into();
+        assert!(!task_fenced_base_binding_compatible(
+            &expected, &drifted, 16
+        ));
+
+        let mut drifted = binding(11, 0x22);
+        drifted.finality_epoch = 2;
+        assert!(!task_fenced_base_binding_compatible(
+            &expected, &drifted, 16
+        ));
+
+        let mut drifted = binding(11, 0x22);
+        drifted.finality_block_hash = Some(format!("blake3:{}", "cc".repeat(32)));
+        assert!(!task_fenced_base_binding_compatible(
+            &expected, &drifted, 16
+        ));
+
+        let mut drifted = binding(11, 0x22);
+        drifted.finality_status = "pending".into();
+        assert!(!task_fenced_base_binding_compatible(
+            &expected, &drifted, 16
+        ));
+
+        let mut drifted = binding(11, 0x22);
+        drifted.reorg_epoch = 1;
+        assert!(!task_fenced_base_binding_compatible(
+            &expected, &drifted, 16
+        ));
+
+        let mut drifted = binding(11, 0x22);
+        drifted.runtime_manifest_hash = format!("blake3:{}", "dd".repeat(32));
+        assert!(!task_fenced_base_binding_compatible(
+            &expected, &drifted, 16
+        ));
+
+        // Invalid expected binding
+        let mut invalid = binding(10, 0x11);
+        invalid.world_id.clear();
+        assert!(!task_fenced_base_binding_compatible(
+            &invalid,
+            &binding(11, 0x22),
+            16
+        ));
+    }
+}

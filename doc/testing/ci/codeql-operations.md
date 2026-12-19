@@ -46,7 +46,7 @@ planner 使用旧、新 Git 路径与 Cargo manifest 清单；未登记输入使
 
 ## 本地诊断命令
 
-先运行 `python3 scripts/security/codeql-plan.py --help` 与 `python3 scripts/security/codeql-health.py --help`。生产计划应继续由 workflow 的可信 base bootstrap 生成；以下手工命令只用于诊断，调用前须独立验证 planner、policy 与 OID 来自可信版本：
+先运行 `python3 scripts/security/codeql-plan.py --help`（原本地健康报告 CLI `codeql-health.py` 已在 `#7478` 中退役移除，不再作为本地可执行命令提供）。生产计划应继续由 workflow 的可信 base bootstrap 生成；以下手工命令只用于诊断，调用前须独立验证 planner、policy 与 OID 来自可信版本：
 
 ```sh
 python3 -I "$TRUSTED_PLANNER" --repo-root "$REPO_ROOT" \
@@ -58,16 +58,15 @@ python3 -I "$TRUSTED_PLANNER" --repo-root "$REPO_ROOT" \
 
 `--pr-number` 仅参与槽位分配；不能建立 task 或 PR authority。维护诊断另指定 `--event workflow_dispatch --default-branch "$DEFAULT_BRANCH" --full`，并使用默认分支相同 source/checkout。CLI 不替代 workflow 对 draft、closed、事件 ref 的验证。
 
-健康报告的 live 模式是只读 API 诊断，需要 `gh` 登录身份有权读取 code-scanning analyses、alerts、Actions runs/jobs：
+线上健康与上传状态改用只读 GitHub API 与 GitHub Tool status 页面诊断（需要 `gh` 登录身份有权读取 code-scanning analyses、alerts 与 Actions runs/jobs）：
 
 ```sh
-python3 scripts/security/codeql-health.py --repo "$REPOSITORY" \
-  --ref "$EXACT_REF" --sha "$EXACT_OID"
-python3 scripts/security/codeql-health.py --fixture "$FIXTURE_PATH" \
-  --now "$TIMEZONE_AWARE_ISO_TIMESTAMP"
+gh api "repos/$REPOSITORY/code-scanning/analyses?ref=$EXACT_REF"
+gh api "repos/$REPOSITORY/code-scanning/alerts?state=open&ref=$EXACT_REF"
+gh api "repos/$REPOSITORY/actions/runs?head_sha=$EXACT_OID"
 ```
 
-`--sha` 须为完整小写 Git OID，`--ref` 用完整 refs 名称。fixture 只证明报告逻辑，不能代替 hosted proof。健康 CLI 返回 JSON；退出码零只表示报告生成，须检查 `status`、`errors` 和每个单元字段。live jobs 当前只关联 branch ref 的精确 SHA；PR merge ref 的 execution 可能保持 unknown。
+`--ref` / `ref` 使用完整 refs 名称，`head_sha` 须为完整小写 Git OID。本地规划或单次 API 响应不能代替 hosted proof；退出码零只表示查询成功，须继续检查 analysis `error`、精确 `sarif_id` 关联、run/attempt 与每个单元新鲜度。live jobs 当前只关联 branch ref 的精确 SHA；PR merge ref 的 execution 可能保持 unknown。
 
 ## 状态解释与排障
 
@@ -117,7 +116,7 @@ CodeQL 扫描保留实际发现和运行来源；required/advisory 由 GitHub CI
 
 原生配置身份结合 tool、category、workflow、适用 ref 及平台可见的 analysis key/environment 核对，不能只凭显示名或告警数量操作。删除批次变量键仅停止后续规划，不删除原生历史配置，也不代表该范围已验收。配置清理入口见 [GitHub Tool status](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/use-the-tools-status-page-for-code-scanning)。
 
-`codeql-health.py` 继续按八个 unit/profile 诊断执行、上传与新鲜度，不读取批次变量来决定 HOLD、退役或缩小 healthy 的范围。活跃和 HOLD 配置完成梳理后的结果可以是全部保留；如需让 PR 提供完整对应分析，应另行评估真实扫描范围与耗时，不能重标 category、借用旧 SHA 或上传空 SARIF 消除提示。
+原本地健康报告 CLI（`codeql-health.py`）已在 `#7478` 中退役移除；当前改由只读 `gh api` 查询与 [GitHub Tool status](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/use-the-tools-status-page-for-code-scanning) 按八个 unit/profile 核对执行、上传与新鲜度，不把批次变量缺键误判为 HOLD、退役或缩小 healthy 的范围。活跃和 HOLD 配置完成梳理后的结果可以是全部保留；如需让 PR 提供完整对应分析，应另行评估真实扫描范围与耗时，不能重标 category、借用旧 SHA 或上传空 SARIF 消除提示。
 
 误报按精确告警 ID 核对源码版本、实际输入和权限边界，在平台选择对应 dismissal 原因并记录证据，随后读回告警状态。历史探针注明实际受测版本，结合当前源码核对其适用性；判断条件改变时重审。处置某个 ID 不构成同类后续告警的自动豁免；操作参考 [GitHub 告警处置说明](https://docs.github.com/en/code-security/how-tos/manage-security-alerts/manage-code-scanning-alerts/triage-alerts-in-pull-requests)。
 

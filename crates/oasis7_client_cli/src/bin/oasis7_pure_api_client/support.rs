@@ -512,3 +512,36 @@ pub(super) fn enrich_schedule_recipe_quote_response(
         )),
     }
 }
+
+pub(super) fn enrich_player_gameplay_capability_summary(mut gp: Value) -> Value {
+    let acts = gp["available_actions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    fn gs<'a>(a: &'a Value, k: &str) -> &'a str {
+        a[k].as_str().unwrap_or("")
+    }
+    let pick = |p| {
+        acts.iter()
+            .filter(|a| gs(a, "action_id").starts_with(p))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let (mnt, clr) = (
+        pick("commission_capability_"),
+        pick("clear_byproduct_to_sink"),
+    );
+    let bkf = pick("build_factory_assembler_mk1_slag_backfill");
+    let bp = clr
+        .iter()
+        .any(|a| gs(a, "label").contains("[BACKPRESSURE]"))
+        || acts
+            .iter()
+            .any(|a| gs(a, "disabled_reason").contains("OutputContainerFull"));
+    if (bp || !mnt.is_empty() || !clr.is_empty() || !bkf.is_empty())
+        && let Some(o) = gp.as_object_mut()
+    {
+        o.insert("capability_backpressure".into(), json!({"is_backpressured": bp, "commission_actions": mnt, "clearance_paths": {"clear_to_sink": clr, "slag_subgrade_backfill": bkf}}));
+    }
+    gp
+}

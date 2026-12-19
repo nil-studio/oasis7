@@ -145,7 +145,7 @@ SchemaMigrationV1 = { object_kind:component|event,namespace:Id,name:Id, from_sch
 <a id="rule-plan-activation-binding"></a>
 #### 从治理清单到计划摘要（目标）
 
-1. 执行版本须唯一指定如何从治理清单取得本阶段的 `RulePlanV1`。清单直接承诺完整规范正文，或承诺可按原长度和摘要取回该正文的受保护引用。先限长再取件和解码，按本节结构重新编码并逐字节比对。拒绝多义条目、未知编码、缺件或内容不符。现行通用 Manifest 没有定义这项读取规则，未约定载体的版本不得启用计划。
+1. 执行版本须唯一指定如何从治理清单取得本阶段的 `RulePlanV1`。清单直接承诺完整规范正文，或承诺可按原长度和摘要取回该正文的受保护引用。先限长再取件和解码，按本节结构重新编码并逐字节比对。拒绝多义条目、未知编码、缺件或内容不符。由单一闭合规格表 [`ExecutionVersionSpecV1`](../../../crates/oasis7_wasm_abi/src/rule_plan/rule_plan_execution_version.rs) 绑定首版正式映射：`execution_version="oasis7.execution.rule_plan.v1"` 唯一读取顶层 `Manifest.content["rule_plan_v1"]` 的两字段受保护引用 `{"digest":"<64-hex sha256>","byte_length":"<无前导零十进制 U64>"}`（禁止携带 locator、附加键或复用 `"module_changes"`）；未注册载体的版本（含 `"v0"`）不得启用计划。
 2. 先固定[实际应用的清单及激活 core](../module/module-lifecycle.md#activation-governance-evidence)，再计算 `activation_id`。由选定记录的 `to_execution_version`、`new_manifest_hash`、`activation_id` 和上述正文按下文公式派生 `plan`。[编码器](../../../crates/oasis7_wasm_abi/src/rule_plan/rule_plan_encode.rs)把计划数组直接作为第四项，不能改成包裹正文的字节串或其内容摘要。
 3. 禁止把由这份清单派生的 `activation_id`、`plan` 或包含块的证明回填到清单或其承诺的原件中。调用者提供的摘要只用于比较。替换正文须在清单原件核对时失败，保持正文不变而替换 `activation_id` 须使原 `plan` 校验失败。已固定本轮计划后，同轮 FIFO 引发的清单变更不得重选本轮计划。
 

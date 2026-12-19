@@ -16,7 +16,7 @@
 - 提升新玩家可上手性：进入后快速知道“当前目标”和“下一步动作”。
 - 增强情绪反馈：关键事件必须有可感知的视觉/文本反馈。
 
-## 1.1 Terminal Viewer Authority (2026-08-14)
+### 1.1 Terminal Viewer Authority (2026-08-14)
 本节是 Viewer-domain 的终端 shell authority；上游产品语义仍以
 [`doc/product/agents-world-simulation/player-readable-world-stage.prd.md`](../../product/agents-world-simulation/player-readable-world-stage.prd.md)
 为准。本节同时记录终态契约与 task #3248 epoch 2 的实现边界；它不是发行放行结论。

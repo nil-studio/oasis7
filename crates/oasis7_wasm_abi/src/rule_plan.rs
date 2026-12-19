@@ -4,8 +4,10 @@
 use std::fmt;
 
 mod rule_plan_encode;
+mod rule_plan_execution_version;
 mod rule_plan_result;
 pub use rule_plan_encode::*;
+pub use rule_plan_execution_version::*;
 pub use rule_plan_result::*;
 
 pub type RuleHashV1 = [u8; 32];

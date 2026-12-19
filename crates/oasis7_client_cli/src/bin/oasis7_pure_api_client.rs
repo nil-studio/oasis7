@@ -107,10 +107,12 @@ fn execute(config: CliConfig) -> Result<(), String> {
                 "snapshot response did not include a snapshot payload".to_string()
             })?;
             if player_gameplay_only {
+                let gp = latest_snapshot
+                    .get("player_gameplay")
+                    .cloned()
+                    .unwrap_or(Value::Null);
                 print_json(
-                    latest_snapshot
-                        .get("player_gameplay")
-                        .unwrap_or(&Value::Null),
+                    &oasis7_pure_api_client_support::enrich_player_gameplay_capability_summary(gp),
                 )?;
             } else {
                 print_json(&latest_snapshot)?;

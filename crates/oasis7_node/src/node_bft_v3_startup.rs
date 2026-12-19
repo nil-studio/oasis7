@@ -149,6 +149,76 @@ pub(super) fn validate_private(
     validate_private_with_originals(config, hook, schedule, candidate, selected, None)
 }
 
+#[allow(dead_code)] // dark: #8337
+#[derive(Debug)]
+pub(super) enum PaidStartupError {
+    Policy(NodeError),
+    Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
+}
+
+#[allow(dead_code)] // dark: #8337
+pub(super) struct PaidStartupPolicy<'a> {
+    pub(super) config: &'a crate::NodeConfig,
+    pub(super) schedule: Option<&'a BftHeaderHeightScheduleV3>,
+    pub(super) membership_enabled: bool,
+}
+
+/// Dark #8337. Validate and decode a V3 startup candidate under `MemoryBudget`.
+/// Enforces schedule, membership transition, count, payload size, and payload auth
+/// checks; any failure drops decoded actions and refunds their budget immediately.
+#[allow(dead_code)] // dark: #8337
+pub(super) fn decode_paid_startup_actions(
+    policy: PaidStartupPolicy<'_>,
+    public_value: &BftHeaderValueV3,
+    raw_actions: &oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    work: &mut usize,
+    cancel: &mut dyn FnMut() -> bool,
+) -> Result<oasis7_consensus::private_actions_budget_v3::PaidPrivateActions, PaidStartupError> {
+    if let Some(schedule) = policy.schedule {
+        public_value.validate_for_schedule(schedule).map_err(|_| {
+            PaidStartupError::Policy(error("wire-3 private candidate schedule rejected"))
+        })?;
+    }
+    if !policy.membership_enabled
+        && (public_value.execution_commitment.transition.is_some()
+            || public_value.execution_commitment.transition_ref.is_some())
+    {
+        return Err(PaidStartupError::Policy(error(
+            "wire-3 Node transitions are not enabled",
+        )));
+    }
+    let bound = public_value
+        .validate_binding()
+        .map_err(|_| PaidStartupError::Policy(error("wire-3 candidate header binding rejected")))?;
+    let paid = oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
+        &bound,
+        raw_actions,
+        memory,
+        work,
+        cancel,
+    )
+    .map_err(PaidStartupError::Actions)?;
+    if paid.actions().len() > policy.config.max_engine_pending_consensus_actions {
+        return Err(PaidStartupError::Policy(error(
+            "wire-3 candidate action count exceeded",
+        )));
+    }
+    for action in paid.actions() {
+        if action.payload_cbor.len() > policy.config.max_consensus_action_payload_bytes {
+            return Err(PaidStartupError::Policy(error(
+                "wire-3 action byte bound exceeded",
+            )));
+        }
+        crate::node_runtime_core::validate_consensus_action_payload_auth(
+            policy.config,
+            &action.payload_cbor,
+        )
+        .map_err(PaidStartupError::Policy)?;
+    }
+    Ok(paid)
+}
+
 pub(super) fn validate_private_with_originals(
     config: &crate::NodeConfig,
     hook: &mut dyn NodeExecutionHook,
@@ -720,5 +790,141 @@ mod recovery_original_tests {
         assert_eq!(cache, vec![prior.clone()]);
         assert!(finish_replayed_completions(&mut cache, Vec::new()).is_err());
         assert_eq!(cache, vec![prior]);
+    }
+
+    #[test]
+    fn paid_startup_actions_enforce_policy_and_keep_budget_after_raw_wire_drop() {
+        use oasis7_bft_protocol::{
+            v2::BftScopeV2,
+            v3::{BftBlockHeaderV3, actions_cbor_digest_v3},
+        };
+        use oasis7_consensus::private_actions_budget_v3::DecodeError;
+        use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+
+        let h = |n: u8| format!("{n:02x}").repeat(32);
+        let payload = serde_cbor::to_vec(&serde_json::json!({ "kind": "ping" })).unwrap();
+        let action = crate::NodeConsensusAction::from_payload(1, "alice", payload).unwrap();
+        let actions_cbor = serde_cbor::to_vec(&[&action]).unwrap();
+        let commitment = FormalBftExecutionCommitmentV1 {
+            domain: "oasis7.formal.bft.execution.v1".into(),
+            schema_version: 1,
+            profile: "bft".into(),
+            profile_version: 1,
+            activation_digest: h(1),
+            scope: BftScopeV2 {
+                world_id: "startup-paid".into(),
+                chain_id: "chain".into(),
+                genesis_hash: h(2),
+            },
+            height: 4,
+            parent_commit_ref: h(3),
+            parent_tick: 3,
+            parent_semantic_state_root: h(4),
+            authority_epoch: 1,
+            active_validator_set_hash: h(5),
+            schedule_policy_hash: h(6),
+            manifest_hash: h(7),
+            post_manifest_hash: h(7),
+            action_root: crate::compute_consensus_action_root(std::slice::from_ref(&action))
+                .unwrap(),
+            event_root: h(8),
+            execution_state_root: h(9),
+            state_root: h(10),
+            projection_root: h(11),
+            result_root: h(12),
+            transition: None,
+            transition_ref: None,
+        };
+        let public_value = BftHeaderValueV3 {
+            header: BftBlockHeaderV3 {
+                protocol_version: 3,
+                execution_commitment_hash: commitment.digest().unwrap(),
+                actions_cbor_digest: actions_cbor_digest_v3(&actions_cbor).unwrap(),
+            },
+            execution_commitment: commitment,
+        };
+        let config =
+            crate::NodeConfig::new("node-a", "startup-paid", crate::NodeRole::Sequencer).unwrap();
+        let action_fee = std::mem::size_of::<crate::NodeConsensusAction>()
+            + action.submitter_player_id.len()
+            + action.payload_cbor.len()
+            + action.payload_hash.len();
+        let pool = MemoryBudget::new(actions_cbor.capacity() + action_fee, 0).unwrap();
+        let work_limit = 4 * actions_cbor.len();
+
+        let raw = pool
+            .reserve(actions_cbor.capacity(), MemoryClass::Ordinary)
+            .unwrap()
+            .retain(actions_cbor.clone());
+
+        let policy = |cfg| PaidStartupPolicy {
+            config: cfg,
+            schedule: None,
+            membership_enabled: false,
+        };
+
+        // Action count bound failure after decode must drop PaidPrivateActions and refund budget.
+        let mut tight_count = config.clone();
+        tight_count.max_engine_pending_consensus_actions = 0;
+        assert!(matches!(
+            decode_paid_startup_actions(
+                policy(&tight_count),
+                &public_value,
+                &raw,
+                &pool,
+                &mut { work_limit },
+                &mut || false,
+            ),
+            Err(PaidStartupError::Policy(_))
+        ));
+        assert_eq!(pool.used(), raw.reserved_bytes());
+
+        // Payload byte bound failure after decode must also refund decoded actions.
+        let mut tight_bytes = config.clone();
+        tight_bytes.max_consensus_action_payload_bytes = 2;
+        assert!(matches!(
+            decode_paid_startup_actions(
+                policy(&tight_bytes),
+                &public_value,
+                &raw,
+                &pool,
+                &mut { work_limit },
+                &mut || false,
+            ),
+            Err(PaidStartupError::Policy(_))
+        ));
+        assert_eq!(pool.used(), raw.reserved_bytes());
+
+        // Cancellation refunds cleanly back to raw wire reservation.
+        assert!(matches!(
+            decode_paid_startup_actions(
+                policy(&config),
+                &public_value,
+                &raw,
+                &pool,
+                &mut { work_limit },
+                &mut || true,
+            ),
+            Err(PaidStartupError::Actions(DecodeError::Cancelled))
+        ));
+        assert_eq!(pool.used(), raw.reserved_bytes());
+
+        // Success: dropping raw wire bytes keeps decoded actions covered under MemoryBudget.
+        let paid = decode_paid_startup_actions(
+            policy(&config),
+            &public_value,
+            &raw,
+            &pool,
+            &mut { work_limit },
+            &mut || false,
+        )
+        .unwrap();
+        assert!(paid.uses_budget(&pool));
+        assert_eq!(pool.used(), raw.reserved_bytes() + action_fee);
+        drop(raw);
+        assert_eq!(pool.used(), action_fee);
+        assert_eq!(paid.actions(), std::slice::from_ref(&action));
+        drop(paid);
+        assert_eq!(pool.used(), 0);
     }
 }

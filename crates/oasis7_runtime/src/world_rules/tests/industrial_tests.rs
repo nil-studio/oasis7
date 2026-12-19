@@ -5,6 +5,14 @@ use oasis7_agent_api::world_action::ResourceKind;
 
 use super::industrial_fixture::*;
 
+fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
+    let Err(err) = result else {
+        panic!("expected Err containing {expected:?}, got Ok");
+    };
+    let msg = format!("{err:?}");
+    assert!(msg.contains(expected), "expected {expected:?} in {msg:?}");
+}
+
 #[test]
 fn manufacturing_quote_is_read_only_complete_and_uses_liquid_slot_two() {
     let mut state = industrial_fixture();
@@ -39,10 +47,9 @@ fn manufacturing_quote_is_read_only_complete_and_uses_liquid_slot_two() {
         .get_mut("owner")
         .unwrap()
         .restricted_starter_claim_balance = 10000;
-    assert!(
-        state
-            .agent_manufacturing_quote("owner", "assembly", 10)
-            .is_err()
+    assert_err_contains(
+        state.agent_manufacturing_quote("owner", "assembly", 10),
+        "insufficient_liquid_claim_reservation",
     );
 }
 #[test]
@@ -51,15 +58,24 @@ fn quote_expiry_and_dependency_drift_do_not_reserve_assets() {
     let command = confirm(&state, 10);
     let e = event("owner", "order", command);
     assert!(PreparedWorldRule::prepare(&state, &e, 14).is_ok());
-    assert!(PreparedWorldRule::prepare(&state, &e, 15).is_err());
-    assert!(PreparedWorldRule::prepare(&state, &e, 9).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&state, &e, 15),
+        "manufacturing_quote_expired",
+    );
+    assert_err_contains(
+        PreparedWorldRule::prepare(&state, &e, 9),
+        "manufacturing_quote_expired",
+    );
     let mut drifted = state.clone();
     drifted
         .main_token_balances
         .get_mut("owner")
         .unwrap()
         .liquid_balance -= 1;
-    assert!(PreparedWorldRule::prepare(&drifted, &e, 11).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&drifted, &e, 11),
+        "manufacturing_quote_changed",
+    );
     assert_eq!(state.world_rules, None);
     let mut unrelated = state.clone();
     unrelated.time = 12;
@@ -95,10 +111,9 @@ fn confirmation_reserves_inputs_electricity_liquid_without_identity_or_claim() {
             .contains_key(&order(&state, &id).target_agent_id)
     );
     assert!(state.agent_claims.is_empty());
-    assert!(
-        state
-            .agent_manufacturing_quote("owner", "assembly", 11)
-            .is_err()
+    assert_err_contains(
+        state.agent_manufacturing_quote("owner", "assembly", 11),
+        "manufacturing_order_capacity",
     );
 }
 #[cfg(feature = "test_tier_full")]
@@ -124,17 +139,17 @@ fn cancellation_before_start_refunds_exact_original_assets_once() {
     );
     apply(&mut state, &e, 12);
     assert_eq!(state.main_token_balances, before.main_token_balances);
-    assert!(
+    assert_err_contains(
         PreparedWorldRule::prepare(
             &state,
             &event(
                 "owner",
                 "cancel-again",
-                WorldRuleCommandV1::CancelAgentOrder { order_id: id }
+                WorldRuleCommandV1::CancelAgentOrder { order_id: id },
             ),
-            13
-        )
-        .is_err()
+            13,
+        ),
+        "order_already_terminal",
     );
 }
 #[cfg(feature = "test_tier_full")]
@@ -184,17 +199,17 @@ fn twelve_legal_ticks_produce_lot_and_delivery_settles_frozen_claim_once() {
     assert_eq!(state, restored);
     apply(&mut state, &e, 25);
     assert_eq!(state.main_token_balances["owner"].liquid_balance, funds);
-    assert!(
+    assert_err_contains(
         PreparedWorldRule::prepare(
             &state,
             &event(
                 "owner",
                 "second-deliver",
-                WorldRuleCommandV1::DeliverAgentOrder { order_id: id }
+                WorldRuleCommandV1::DeliverAgentOrder { order_id: id },
             ),
-            25
-        )
-        .is_err()
+            25,
+        ),
+        "order_already_delivered",
     );
 }
 #[cfg(feature = "test_tier_full")]
@@ -204,19 +219,19 @@ fn progress_requires_legal_distinct_ticks_and_preserves_first_block_deadline() {
     let id = reserve(&mut state);
     advance(&mut state, &id, 11);
     advance(&mut state, &id, 12);
-    assert!(
+    assert_err_contains(
         PreparedWorldRule::prepare(
             &state,
             &event(
                 "owner",
                 "duplicate-progress",
                 WorldRuleCommandV1::AdvanceAgentOrder {
-                    order_id: id.clone()
-                }
+                    order_id: id.clone(),
+                },
             ),
-            12
-        )
-        .is_err()
+            12,
+        ),
+        "production_tick_already_counted",
     );
     state.factories.get_mut("assembly").unwrap().durability_ppm = 0;
     advance(&mut state, &id, 13);
@@ -237,19 +252,19 @@ fn post_start_disposal_only_returns_claim_funds_and_keeps_input_loss() {
     let before = state.clone();
     let id = reserve(&mut state);
     advance(&mut state, &id, 11);
-    assert!(
+    assert_err_contains(
         PreparedWorldRule::prepare(
             &state,
             &event(
                 "owner",
                 "cancel",
                 WorldRuleCommandV1::CancelAgentOrder {
-                    order_id: id.clone()
-                }
+                    order_id: id.clone(),
+                },
             ),
-            12
-        )
-        .is_err()
+            12,
+        ),
+        "production_already_started",
     );
     apply(
         &mut state,
@@ -290,7 +305,10 @@ fn delivery_expiry_endpoint_disposes_lot_and_unfreezes_funds() {
         },
     );
     assert!(PreparedWorldRule::prepare(&state, &e, 46).is_ok());
-    assert!(PreparedWorldRule::prepare(&state, &e, 47).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&state, &e, 47),
+        "delivery_expired",
+    );
     advance(&mut state, &id, 47);
     assert_eq!(order(&state, &id).phase, P::Disposed);
 }
@@ -300,7 +318,10 @@ fn primary_binding_cap_and_shared_capacity_remain_after_delivery() {
     let mut state = industrial_fixture();
     state.reputation_scores.insert("owner".into(), 10);
     let id = reserve(&mut state);
-    assert!(manufacturing_capacity_guard(&state, "owner", Some("recipient"), false).is_err());
+    assert_err_contains(
+        manufacturing_capacity_guard(&state, "owner", Some("recipient"), false),
+        "manufacturing_acquisition_cap",
+    );
     produce(&mut state, &id);
     apply(
         &mut state,
@@ -311,13 +332,15 @@ fn primary_binding_cap_and_shared_capacity_remain_after_delivery() {
         ),
         24,
     );
-    assert!(manufacturing_capacity_guard(&state, "owner", Some("recipient"), false).is_err());
+    assert_err_contains(
+        manufacturing_capacity_guard(&state, "owner", Some("recipient"), false),
+        "manufacturing_acquisition_cap",
+    );
     assert!(manufacturing_capacity_guard(&state, "owner", Some("owner"), false).is_ok());
     state.starter_oc_claims.clear();
-    assert!(
-        state
-            .agent_manufacturing_quote("owner", "assembly", 25)
-            .is_err()
+    assert_err_contains(
+        state.agent_manufacturing_quote("owner", "assembly", 25),
+        "primary_bound_agent_required",
     );
 }
 #[cfg(feature = "test_tier_full")]
@@ -365,7 +388,10 @@ fn manufacturing_quote_single_use_and_maximum_request_identity() {
         ),
         11,
     );
-    assert!(PreparedWorldRule::prepare(&state, &event("owner", "different", command), 12).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&state, &event("owner", "different", command), 12),
+        "manufacturing_quote_consumed",
+    );
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -373,17 +399,16 @@ fn raw_identity_registration_cannot_forge_manufactured_target() {
     let mut state = industrial_fixture();
     let id = reserve(&mut state);
     let target = order(&state, &id).target_agent_id.clone();
-    assert!(
-        state
-            .apply_domain_event(
-                &DomainEvent::AgentRegistered {
-                    registration_contract_version: 1,
-                    agent_id: target,
-                    pos: GeoPos::new(0, 0, 0)
-                },
-                11
-            )
-            .is_err()
+    assert_err_contains(
+        state.apply_domain_event(
+            &DomainEvent::AgentRegistered {
+                registration_contract_version: 1,
+                agent_id: target,
+                pos: GeoPos::new(0, 0, 0),
+            },
+            11,
+        ),
+        "agent",
     );
 }
 
@@ -431,10 +456,17 @@ fn missing_material_power_factory_and_source_fail_without_partial_reservations()
                 state.starter_oc_claims.clear();
             }
         }
+        let expected = match change {
+            0 => "insufficient_material:module_rack",
+            1 => "insufficient_manufacturing_electricity",
+            2 => "factory_capacity_reserved",
+            3 => "factory_authority_changed",
+            _ => "primary_bound_agent_required",
+        };
         let before = state.clone();
-        assert!(
-            PreparedWorldRule::prepare(&state, &event("owner", "order", command.clone()), 10)
-                .is_err()
+        assert_err_contains(
+            PreparedWorldRule::prepare(&state, &event("owner", "order", command.clone()), 10),
+            expected,
         );
         assert_eq!(state, before);
     }
@@ -488,19 +520,19 @@ fn production_tick_gap_does_not_count_elapsed_time_and_delivery_rechecks_cap() {
         advance(&mut state, &id, tick);
     }
     state.reputation_scores.insert("owner".into(), 0);
-    assert!(
+    assert_err_contains(
         PreparedWorldRule::prepare(
             &state,
             &event(
                 "owner",
                 "deliver",
                 WorldRuleCommandV1::DeliverAgentOrder {
-                    order_id: id.clone()
-                }
+                    order_id: id.clone(),
+                },
             ),
-            32
-        )
-        .is_err()
+            32,
+        ),
+        "manufacturing_acquisition_cap",
     );
     assert_eq!(order(&state, &id).phase, P::AwaitingDelivery);
     assert!(state.agent_claims.is_empty());
@@ -523,8 +555,14 @@ fn historical_over_cap_only_blocks_expansion_not_existing_target_claims() {
     state.agent_claims = fixture().agent_claims;
     state.reputation_scores.insert("owner".into(), 0);
     assert!(manufacturing_capacity_guard(&state, "owner", Some("primary"), false).is_ok());
-    assert!(manufacturing_capacity_guard(&state, "owner", Some("recipient"), false).is_err());
-    assert!(manufacturing_capacity_guard(&state, "owner", None, true).is_err());
+    assert_err_contains(
+        manufacturing_capacity_guard(&state, "owner", Some("recipient"), false),
+        "manufacturing_acquisition_cap",
+    );
+    assert_err_contains(
+        manufacturing_capacity_guard(&state, "owner", None, true),
+        "manufacturing_acquisition_cap",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -546,7 +584,10 @@ fn inconsistent_recovered_phase_is_rejected_without_panicking_or_refunding() {
         "recover",
         WorldRuleCommandV1::AdvanceAgentOrder { order_id: id },
     );
-    assert!(PreparedWorldRule::prepare(&state, &e, 11).is_err());
+    assert_err_contains(
+        PreparedWorldRule::prepare(&state, &e, 11),
+        "manufacturing_recovery_incomplete",
+    );
     assert_eq!(state, before);
 }
 
@@ -581,9 +622,9 @@ fn new_root_source_cannot_cancel_or_dispose_original_orders() {
             WorldRuleCommandV1::CancelAgentOrder { order_id: id }
         };
         let before = state.clone();
-        assert!(
-            PreparedWorldRule::prepare(&state, &event("owner", "new-root-terminal", command), 12)
-                .is_err()
+        assert_err_contains(
+            PreparedWorldRule::prepare(&state, &event("owner", "new-root-terminal", command), 12),
+            "manufacturing_root_owner_changed",
         );
         assert_eq!(state, before);
     }
@@ -636,7 +677,10 @@ fn original_source_frozen_refund_survives_terminal_snapshot_and_releases_once_af
             },
         );
         let frozen = restored.clone();
-        assert!(PreparedWorldRule::prepare(&restored, &request, 50).is_err());
+        assert_err_contains(
+            PreparedWorldRule::prepare(&restored, &request, 50),
+            "refund_original_source_recovery_required",
+        );
         assert_eq!(restored, frozen);
         restored
             .starter_oc_claims
@@ -662,17 +706,17 @@ fn original_source_frozen_refund_survives_terminal_snapshot_and_releases_once_af
         apply(&mut restored, &request, 52);
         assert_eq!(restored.main_token_balances, paid.main_token_balances);
         assert_eq!(restored.material_ledgers, paid.material_ledgers);
-        assert!(
+        assert_err_contains(
             PreparedWorldRule::prepare(
                 &restored,
                 &event(
                     "owner",
                     "refund-twice",
-                    WorldRuleCommandV1::AdvanceAgentOrder { order_id: id }
+                    WorldRuleCommandV1::AdvanceAgentOrder { order_id: id },
                 ),
-                53
-            )
-            .is_err()
+                53,
+            ),
+            "order_already_terminal",
         );
     }
 }
@@ -701,19 +745,19 @@ fn blocked_original_source_timeout_retains_refund_and_overflow_cannot_partially_
         .unwrap()
         .liquid_balance = u64::MAX;
     let before = state.clone();
-    assert!(
+    assert_err_contains(
         PreparedWorldRule::prepare(
             &state,
             &event(
                 "owner",
                 "overflow-refund",
                 WorldRuleCommandV1::AdvanceAgentOrder {
-                    order_id: id.clone()
-                }
+                    order_id: id.clone(),
+                },
             ),
-            21
-        )
-        .is_err()
+            21,
+        ),
+        "refund_overflow",
     );
     assert_eq!(state, before);
     state
@@ -755,17 +799,17 @@ fn inconsistent_terminal_refund_flags_fail_closed_and_legacy_terminal_shape_is_r
         .get_mut(&id)
         .unwrap();
     o.refund_pending = true;
-    assert!(
+    assert_err_contains(
         PreparedWorldRule::prepare(
             &state,
             &event(
                 "owner",
                 "corrupt-refund",
-                WorldRuleCommandV1::AdvanceAgentOrder { order_id: id }
+                WorldRuleCommandV1::AdvanceAgentOrder { order_id: id },
             ),
-            12
-        )
-        .is_err()
+            12,
+        ),
+        "manufacturing_refund_recovery_incomplete",
     );
 }
 

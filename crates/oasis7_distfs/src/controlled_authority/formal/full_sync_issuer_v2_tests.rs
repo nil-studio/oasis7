@@ -20,6 +20,14 @@ fn hash(n: u8) -> String {
     hex::encode([n; 32])
 }
 
+fn assert_err_contains<T, E: std::fmt::Display>(result: Result<T, E>, expected: &str) {
+    let Err(err) = result else {
+        panic!("expected Err containing {expected:?}, got Ok");
+    };
+    let msg = err.to_string();
+    assert!(msg.contains(expected), "expected {expected:?} in {msg:?}");
+}
+
 fn trust() -> InitialActivationTrustV1 {
     InitialActivationTrustV1 {
         issuer_public_key: public(1),
@@ -283,9 +291,9 @@ fn replayed_observation_cannot_reopen_old_backup_or_bypass_external_floor() {
             replaying: false,
             commits: 0,
         };
-        assert!(
-            DurableFullSyncIssuerV2::open(temp.path(), policy.clone(), key(3), floor, &mut replay,)
-                .is_err()
+        assert_err_contains(
+            DurableFullSyncIssuerV2::open(temp.path(), policy.clone(), key(3), floor, &mut replay),
+            "full-sync witness response does not bind the fresh query",
         );
         assert_eq!(replay.commits, 0);
         assert_eq!(fs::read(temp.path().join(LEDGER_FILE)).unwrap(), backup);
@@ -332,7 +340,10 @@ fn replayed_same_head_observation_cannot_authorize_intent_cas() {
         replaying: false,
         commits: 0,
     };
-    assert!(issuer.manage(command.clone(), &mut replay).is_err());
+    assert_err_contains(
+        issuer.manage(command.clone(), &mut replay),
+        "full-sync witness response does not bind the fresh query",
+    );
     assert_eq!(replay.observations, 2);
     assert_eq!(replay.commits, 0);
     assert!(replay.current.entries.is_empty());
@@ -440,7 +451,10 @@ fn raced_pending(
     let mut loser = witness.store(pending_dir.path());
     let winner = witness.store(winner_dir.path());
     witness.advance_before_next_cas = Some(winning_command);
-    assert!(loser.manage(losing_command, &mut witness).is_err());
+    assert_err_contains(
+        loser.manage(losing_command, &mut witness),
+        "simulated stale CAS observation",
+    );
     assert_eq!(witness.entries.len(), 1);
     assert!(pending_dir.path().join(PENDING_FILE).is_file());
     drop(loser);
@@ -588,7 +602,10 @@ fn signed_command_is_durable_idempotent_and_conflicting_identity_is_rejected() {
     let mut body = command.body.clone();
     body.operation = FullSyncIssuerOperationV2::Revoke;
     let conflict = SignedFullSyncIssuerCommandV2::sign(body, &key(2)).unwrap();
-    assert!(issuer.manage(conflict, &mut witness).is_err());
+    assert_err_contains(
+        issuer.manage(conflict, &mut witness),
+        "full-sync request identity content conflict",
+    );
     assert_eq!(witness.entries.len(), 1);
 }
 
@@ -602,13 +619,19 @@ fn invalid_or_out_of_scope_command_is_rejected_before_pending_intent() {
     stale_body.expected_target_generation = 1;
     let stale = SignedFullSyncIssuerCommandV2::sign(stale_body, &key(2)).unwrap();
     let mut issuer = witness.store(temp.path());
-    assert!(issuer.manage(stale, &mut witness).is_err());
+    assert_err_contains(
+        issuer.manage(stale, &mut witness),
+        "full-sync target generation compare-and-set",
+    );
     assert!(!temp.path().join(PENDING_FILE).exists());
 
     let mut outside_body = witness.issue_for(12, 6).body;
     outside_body.world.world_id.push_str("-foreign");
     let outside = SignedFullSyncIssuerCommandV2::sign(outside_body, &key(2)).unwrap();
-    assert!(issuer.manage(outside, &mut witness).is_err());
+    assert_err_contains(
+        issuer.manage(outside, &mut witness),
+        "full-sync command policy/scope binding",
+    );
     assert!(!temp.path().join(PENDING_FILE).exists());
     assert_eq!(initial.anchor(), witness.state().unwrap().anchor());
 }
@@ -621,15 +644,24 @@ fn failed_cas_keeps_same_intent_and_reopen_allows_only_original_request() {
     let command = witness.issue_for(13, 5);
     let mut issuer = witness.store(temp.path());
     witness.fault = Some(CommitFault::BeforeCommit);
-    assert!(issuer.manage(command.clone(), &mut witness).is_err());
+    assert_err_contains(
+        issuer.manage(command.clone(), &mut witness),
+        "simulated witness failure before CAS",
+    );
     assert!(temp.path().join(PENDING_FILE).is_file());
     assert_eq!(witness.entries.len(), 0);
-    assert!(issuer.manage(command.clone(), &mut witness).is_err());
+    assert_err_contains(
+        issuer.manage(command.clone(), &mut witness),
+        "full-sync issuer requires reopen and original-request reconciliation",
+    );
     drop(issuer);
 
     let other = witness.issue_for(14, 6);
     let mut reopened = witness.store(temp.path());
-    assert!(reopened.manage(other, &mut witness).is_err());
+    assert_err_contains(
+        reopened.manage(other, &mut witness),
+        "unresolved full-sync intent only accepts the original signed command",
+    );
     assert!(reopened.manage(command.clone(), &mut witness).is_ok());
     assert_eq!(witness.entries.len(), 1);
     assert!(!temp.path().join(PENDING_FILE).exists());
@@ -650,7 +682,10 @@ fn stale_cas_loser_clears_intent_only_after_reopen_proves_noncommit() {
     // observation and before its CAS check. This models two independently
     // locked local stores racing against one monotonic witness.
     witness.advance_before_next_cas = Some(winning_command.clone());
-    assert!(loser.manage(losing_command.clone(), &mut witness).is_err());
+    assert_err_contains(
+        loser.manage(losing_command.clone(), &mut witness),
+        "simulated stale CAS observation",
+    );
     assert_eq!(witness.entries.len(), 1);
     assert_eq!(witness.entries[0].record.command, winning_command);
     assert!(loser_dir.path().join(PENDING_FILE).is_file());
@@ -674,7 +709,10 @@ fn stale_cas_loser_clears_intent_only_after_reopen_proves_noncommit() {
     );
     // The old loser command still conflicts because its signed expected head
     // is immutable; the adapter never silently rebases or re-signs it.
-    assert!(reopened_loser.manage(losing_command, &mut witness).is_err());
+    assert_err_contains(
+        reopened_loser.manage(losing_command, &mut witness),
+        "full-sync global head compare-and-set",
+    );
 
     let fresh_command = witness.issue_for(133, 7);
     reopened_loser.manage(fresh_command, &mut witness).unwrap();
@@ -697,7 +735,10 @@ fn advanced_witness_does_not_clear_pending_with_tampered_candidate() {
     )
     .unwrap();
 
-    assert!(witness.try_store(temp.path()).is_err());
+    assert_err_contains(
+        witness.try_store(temp.path()),
+        "pending full-sync command does not reproduce its candidate at the proven prefix",
+    );
     assert!(temp.path().join(PENDING_FILE).is_file());
 }
 
@@ -716,7 +757,7 @@ fn advanced_witness_does_not_clear_pending_with_tampered_management_signature() 
     )
     .unwrap();
 
-    assert!(witness.try_store(temp.path()).is_err());
+    assert_err_contains(witness.try_store(temp.path()), "issuer/witness signature");
     assert!(temp.path().join(PENDING_FILE).is_file());
 }
 
@@ -775,13 +816,18 @@ fn advanced_witness_does_not_clear_pending_from_a_different_prefix_fork() {
         command,
         record,
     };
-    fs::write(
-        temp.path().join(PENDING_FILE),
-        serde_json::to_vec(&pending).unwrap(),
-    )
-    .unwrap();
+    let pending_path = temp.path().join(PENDING_FILE);
+    fs::write(&pending_path, serde_json::to_vec(&pending).unwrap()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&pending_path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
 
-    assert!(witness.try_store(temp.path()).is_err());
+    assert_err_contains(
+        witness.try_store(temp.path()),
+        "pending full-sync predecessor is not a proven witness prefix",
+    );
     assert!(temp.path().join(PENDING_FILE).is_file());
 }
 
@@ -793,7 +839,10 @@ fn cas_commit_lost_reply_reopens_to_the_original_receipt() {
     let command = witness.issue_for(15, 5);
     let mut issuer = witness.store(temp.path());
     witness.fault = Some(CommitFault::LoseReply);
-    assert!(issuer.manage(command.clone(), &mut witness).is_err());
+    assert_err_contains(
+        issuer.manage(command.clone(), &mut witness),
+        "simulated committed CAS reply loss",
+    );
     assert!(temp.path().join(PENDING_FILE).is_file());
     let original_receipt = witness.entries[0].receipt.clone();
     drop(issuer);
@@ -814,7 +863,10 @@ fn local_persist_failure_after_cas_is_poisoned_and_recovers_from_witness() {
     let command = witness.issue_for(16, 5);
     let mut issuer = witness.store(temp.path());
     witness.fault = Some(CommitFault::BlockLocalLedger);
-    assert!(issuer.manage(command.clone(), &mut witness).is_err());
+    assert!(matches!(
+        issuer.manage(command.clone(), &mut witness),
+        Err(FormalError::Io(_) | FormalError::Invalid(_))
+    ));
     assert!(temp.path().join(LEDGER_FILE).is_dir());
     assert!(temp.path().join(PENDING_FILE).is_file());
     drop(issuer);
@@ -835,7 +887,10 @@ fn local_fsync_error_after_cas_keeps_intent_and_reconciles_after_reopen() {
     let mut issuer = witness.store(temp.path());
     issuer.fail_next_local_sync.set(true);
 
-    assert!(issuer.manage(command.clone(), &mut witness).is_err());
+    assert_err_contains(
+        issuer.manage(command.clone(), &mut witness),
+        "simulated local ledger fsync failure after witness decision",
+    );
     assert_eq!(witness.entries.len(), 1);
     assert!(temp.path().join(PENDING_FILE).is_file());
     let local: LedgerFile = read_optional_bounded(&temp.path().join(LEDGER_FILE), MAX_LEDGER_BYTES)
@@ -865,7 +920,10 @@ fn projected_json_capacity_is_rejected_before_intent_or_witness_cas() {
     let mut issuer = witness.store(temp.path());
     issuer.ledger_byte_limit = 256;
 
-    assert!(issuer.manage(command, &mut witness).is_err());
+    assert_err_contains(
+        issuer.manage(command, &mut witness),
+        "full-sync issuer serialization exceeds byte bound",
+    );
     assert!(witness.entries.is_empty());
     assert!(!temp.path().join(PENDING_FILE).exists());
 }
@@ -921,7 +979,10 @@ fn corrupt_truncated_and_forked_local_or_remote_history_fails_closed() {
     drop(issuer);
     fs::write(corrupt_dir.path().join(LEDGER_FILE), b"{truncated").unwrap();
     let before = fs::read(corrupt_dir.path().join(LEDGER_FILE)).unwrap();
-    assert!(witness.try_store(corrupt_dir.path()).is_err());
+    assert!(matches!(
+        witness.try_store(corrupt_dir.path()),
+        Err(FormalError::Invalid(_))
+    ));
     assert_eq!(
         fs::read(corrupt_dir.path().join(LEDGER_FILE)).unwrap(),
         before
@@ -935,7 +996,10 @@ fn corrupt_truncated_and_forked_local_or_remote_history_fails_closed() {
     drop(issuer);
     truncated.truncate_response = true;
     let before = fs::read(remote_dir.path().join(LEDGER_FILE)).unwrap();
-    assert!(truncated.try_store(remote_dir.path()).is_err());
+    assert_err_contains(
+        truncated.try_store(remote_dir.path()),
+        "full-sync witness records do not close exact observed head/prefix",
+    );
     assert_eq!(
         fs::read(remote_dir.path().join(LEDGER_FILE)).unwrap(),
         before
@@ -954,7 +1018,10 @@ fn corrupt_truncated_and_forked_local_or_remote_history_fails_closed() {
     let state = right.state().unwrap();
     let decision = commit_direct(&state, &right.policy, right_command, 23);
     right.entries.push(decision.entry().clone());
-    assert!(right.try_store(fork_dir.path()).is_err());
+    assert_err_contains(
+        right.try_store(fork_dir.path()),
+        "local full-sync issuer ledger is ahead of or forks the witness",
+    );
     assert_eq!(
         fs::read(fork_dir.path().join(LEDGER_FILE)).unwrap(),
         local_before
@@ -973,7 +1040,10 @@ fn stale_issuer_and_wrong_key_fail_before_state_mutation() {
         genesis(&initial_policy),
         &mut witness,
     );
-    assert!(result.is_err());
+    assert_err_contains(
+        result,
+        "full-sync issuer signer does not match root-verified policy",
+    );
     assert!(!temp.path().join("must-not-exist").exists());
 
     let first = witness.issue_for(24, 5);
@@ -1025,7 +1095,7 @@ fn stale_issuer_and_wrong_key_fail_before_state_mutation() {
         genesis(&stale_witness_policy),
         &mut current_witness,
     );
-    assert!(stale_adapter.is_err());
+    assert_err_contains(stale_adapter, "full-sync query policy/scope binding");
 }
 
 #[test]
@@ -1034,7 +1104,10 @@ fn root_policy_and_private_store_boundaries_are_enforced() {
     let mut wrong_root_body = signed_policy(1, 3, 2, 4).body;
     wrong_root_body.root_public_key = public(7);
     let wrong_root = SignedFullSyncIssuerPolicyV2::sign(wrong_root_body, &key(7)).unwrap();
-    assert!(VerifiedFullSyncIssuerPolicyV2::verify(&wrong_root, &trust()).is_err());
+    assert_err_contains(
+        VerifiedFullSyncIssuerPolicyV2::verify(&wrong_root, &trust()),
+        "full-sync policy does not match external root/world trust",
+    );
 
     let policy = policy(1, 3, 2, 4);
     let mut witness = SimulatedWitness::new(policy.clone());
@@ -1063,15 +1136,15 @@ fn root_policy_and_private_store_boundaries_are_enforced() {
         let link = temp.path().with_extension("symlink");
         symlink(temp.path(), &link).unwrap();
         let mut other_witness = SimulatedWitness::new(policy.clone());
-        assert!(
+        assert_err_contains(
             DurableFullSyncIssuerV2::open(
                 &link,
                 policy.clone(),
                 key(3),
                 genesis(&policy),
                 &mut other_witness,
-            )
-            .is_err()
+            ),
+            "issuer directory symlink",
         );
         let _ = fs::remove_file(link);
     }

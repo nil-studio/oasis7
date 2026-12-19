@@ -31,6 +31,12 @@ use crate::runtime::{IndustryStage, StarterIndustrialFeasibilityResult, WorldSta
 use crate::simulator::{PlayerGameplayAction, PlayerGameplayRecentFeedback, WorldKernel};
 use oasis7_simulator::ResourceOwner;
 use oasis7_wasm_abi::MaterialStack;
+#[path = "capability_backpressure_host.rs"]
+mod capability_backpressure_host;
+pub(super) use capability_backpressure_host::is_capability_backpressure_action_id;
+use capability_backpressure_host::{
+    extend_capability_backpressure_actions, try_build_capability_backpressure_runtime_action,
+};
 #[path = "power_survival_quote.rs"]
 mod power_survival_quote;
 #[path = "schedule_readiness.rs"]
@@ -205,6 +211,7 @@ pub(super) fn extend_available_actions(
             .or_else(|| factory_build_disabled_reason(state, agent_id, ACTION_BUILD_ASSEMBLER_MK1)),
         });
         extend_progression_mining_power_actions(state, agent_id, actions);
+        extend_capability_backpressure_actions(state, agent_id, actions);
         return;
     }
 
@@ -297,6 +304,7 @@ pub(super) fn extend_available_actions(
         },
     ]);
     extend_progression_mining_power_actions(state, agent_id, actions);
+    extend_capability_backpressure_actions(state, agent_id, actions);
 }
 
 fn extend_progression_mining_power_actions(
@@ -601,6 +609,15 @@ impl ViewerRuntimeLiveServer {
                     action_id: Some(request.action_id.clone()),
                     target_agent_id: Some(request.target_agent_id.clone()),
                 })?;
+            if is_capability_backpressure_action_id(&request.action_id) {
+                return Err(GameplayActionError {
+                    code: "capability_backpressure_world_service_unavailable".into(),
+                    message: "capability/backpressure actions require local runtime authority"
+                        .into(),
+                    action_id: Some(request.action_id),
+                    target_agent_id: Some(request.target_agent_id),
+                });
+            }
             let (runtime_action_id, consensus_action_payload_hash, submission_status) =
                 self.submit_world_service_gameplay(&request)?;
             if runtime_action_id != 0 {
@@ -835,8 +852,14 @@ impl ViewerRuntimeLiveServer {
         }
 
         let runtime_action =
-            build_runtime_action_from_gameplay_request_with_state(self.world.state(), &request)
-                .or_else(|_| build_runtime_action_from_gameplay_request(&request))?;
+            match try_build_capability_backpressure_runtime_action(self.world.state(), &request)? {
+                Some(action) => action,
+                None => build_runtime_action_from_gameplay_request_with_state(
+                    self.world.state(),
+                    &request,
+                )
+                .or_else(|_| build_runtime_action_from_gameplay_request(&request))?,
+            };
         let runtime_action_id = self.world.submit_action(runtime_action);
         self.runtime_action_players
             .insert(runtime_action_id, verified.player_id.clone());

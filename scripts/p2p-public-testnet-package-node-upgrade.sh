@@ -792,11 +792,13 @@ def digest_bytes(value: bytes) -> str:
 def digest_file(path: Path) -> str:
     if path.is_symlink() or not path.is_file():
         fail(f"operation artifact is not a regular file: {path}")
-    digest = hashlib.sha256()
     with path.open("rb") as handle:
+        if hasattr(hashlib, "file_digest"):
+            return hashlib.file_digest(handle, "sha256").hexdigest()
+        digest = hashlib.sha256()
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
-    return digest.hexdigest()
+        return digest.hexdigest()
 
 
 def open_directory_nofollow(path: Path) -> int:
@@ -1280,7 +1282,14 @@ def validate_runtime_compatibility_plan(
     candidate_path = Path(str(plan["candidate_runtime_path"]))
     real_regular_file(prior_path, "prior compatibility runtime")
     real_regular_file(candidate_path, "candidate compatibility runtime")
-    if digest_file(prior_path) != plan["prior_runtime_sha256"] or digest_file(candidate_path) != candidate_runtime_sha256 or digest_file(candidate_runtime) != candidate_runtime_sha256:
+    if not verify_file_digests(
+        profile,
+        [
+            (prior_path, str(plan["prior_runtime_sha256"])),
+            (candidate_path, candidate_runtime_sha256),
+            (candidate_runtime, candidate_runtime_sha256),
+        ],
+    ):
         fail("prior or candidate executable changed after compatibility planning")
     prior_descriptor = plan.get("prior_descriptor")
     candidate_descriptor = plan.get("candidate_descriptor")
@@ -1293,14 +1302,24 @@ def validate_runtime_compatibility_plan(
         for descriptor in (prior_descriptor, candidate_descriptor)
     ):
         fail("runtime compatibility descriptors are not bound to the staged config digest")
-    actual_prior = run_compatibility_descriptor(prior_path, lifecycle_path / "node.json", lifecycle_path, str(plan["prior_runtime_sha256"]))
-    actual_candidate = run_compatibility_descriptor(
-        candidate_path,
-        lifecycle_path / "node.json",
-        lifecycle_path,
-        candidate_runtime_sha256,
-        minimum_cut_bytes,
-        minimum_cut_sha256,
+    actual_prior, actual_candidate = run_local_native_checks(
+        profile,
+        [
+            lambda: run_compatibility_descriptor(
+                prior_path,
+                lifecycle_path / "node.json",
+                lifecycle_path,
+                str(plan["prior_runtime_sha256"]),
+            ),
+            lambda: run_compatibility_descriptor(
+                candidate_path,
+                lifecycle_path / "node.json",
+                lifecycle_path,
+                candidate_runtime_sha256,
+                minimum_cut_bytes,
+                minimum_cut_sha256,
+            ),
+        ],
     )
     for actual, staged in ((actual_prior, prior_descriptor), (actual_candidate, candidate_descriptor)):
         if any(actual.get(key) != staged.get(key) for key in ("runtime_profile", "world_id", "chain_id", "software_formats", "config_path", "config_digest", "config_sha256")):
@@ -1410,7 +1429,12 @@ def revalidate_runtime_compatibility(request: dict[str, object], executable_role
     return actual
 
 
-def tree_digest(root: Path, *, observed: dict | None = None) -> str:
+def tree_digest(
+    root: Path,
+    *,
+    observed: dict | None = None,
+    file_digests: dict[str, tuple[str, int]] | None = None,
+) -> str:
     if root.is_symlink() or not root.is_dir():
         fail(f"prepared package is not a real directory: {root}")
     if observed is not None:
@@ -1435,25 +1459,76 @@ def tree_digest(root: Path, *, observed: dict | None = None) -> str:
                 observed[path] = metadata_identity(metadata)
             if not stat.S_ISREG(metadata.st_mode):
                 fail(f"prepared package contains a non-regular file: {path}")
-            entries.append({"path": path.relative_to(root).as_posix(), "kind": "file", "mode": stat.S_IMODE(metadata.st_mode), "size": metadata.st_size, "sha256": digest_file(path)})
+            relative = path.relative_to(root).as_posix()
+            file_sha = digest_file(path)
+            if file_digests is not None:
+                file_digests[relative] = (file_sha, metadata.st_size)
+            entries.append({"path": relative, "kind": "file", "mode": stat.S_IMODE(metadata.st_mode), "size": metadata.st_size, "sha256": file_sha})
     entries.sort(key=lambda entry: str(entry["path"]))
     return digest_bytes(canonical(entries))
 
 
+def run_local_native_checks(profile: str | None, checks: list):
+    # Overlap independent read-only local-native checks within a single step.
+    # Consume failures in the original order and join every worker before return.
+    if profile != "local_native_package_v1" or len(checks) <= 1:
+        return [check() for check in checks]
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=len(checks)) as pool:
+        futures = [pool.submit(check) for check in checks]
+        return [future.result() for future in futures]
+
+
+def verify_file_digests(profile: str | None, checks: list[tuple[Path, str]]) -> bool:
+    if profile != "local_native_package_v1" or len(checks) <= 1:
+        return all(digest_file(path) == expected for path, expected in checks)
+
+    def check_one(path: Path, expected: str) -> tuple[bool, Path, tuple[int, ...]]:
+        before = metadata_identity(path.lstat())
+        matched = digest_file(path) == expected
+        return matched, path, before
+
+    results = run_local_native_checks(
+        profile,
+        [lambda p=path, e=expected: check_one(p, e) for path, expected in checks],
+    )
+    for matched, path, before in results:
+        if not matched or metadata_identity(path.lstat()) != before:
+            return False
+    return True
+
+
 @contextmanager
-def staged_tree_check(profile: str | None, prepared: Path):
+def staged_tree_check(
+    profile: str | None,
+    prepared: Path,
+    *,
+    file_digests: dict[str, tuple[str, int]] | None = None,
+):
     # The native package and prepared tree are separate private copies. Only
     # overlap reads within one check. Consume failures in the original order
     # and join the worker before publishing receipts or leaving on error.
     if profile != "local_native_package_v1":
-        yield lambda: tree_digest(prepared)
+        def finish_serial() -> str:
+            if file_digests is None:
+                return tree_digest(prepared)
+            return tree_digest(prepared, file_digests=file_digests)
+
+        yield finish_serial
         return
 
     from concurrent.futures import ThreadPoolExecutor
 
     observed = {}
     with ThreadPoolExecutor(max_workers=1) as pool:
-        pending = pool.submit(tree_digest, prepared, observed=observed)
+        if file_digests is None:
+            pending = pool.submit(tree_digest, prepared, observed=observed)
+        else:
+            pending = pool.submit(
+                tree_digest, prepared, observed=observed, file_digests=file_digests
+            )
 
         def finish() -> str:
             digest = pending.result()
@@ -1903,7 +1978,6 @@ def request_for(args: list[str]) -> dict[str, object]:
         args[19:21] if len(args) == 21 else ("", "")
     )
     root = Path(root_text).resolve(strict=True)
-    current_binding = validate_operation_current(root, profile) if profile else None
     artifacts = Path(artifacts_text)
     prepared = Path(prepared_text)
     package_path = artifacts / "package.deb"
@@ -1911,6 +1985,17 @@ def request_for(args: list[str]) -> dict[str, object]:
     buildinfo_path = prepared / "BUILDINFO"
     runtime_path = prepared / "bin" / "oasis7_chain_runtime"
     ops_manifest = artifacts / "ops-tools.manifest"
+    if profile == "local_native_package_v1":
+        current_binding, preimage = run_local_native_checks(
+            profile,
+            [
+                lambda: validate_operation_current(root, profile),
+                lambda: live_preimage(root, allow_empty_config=True, profile=profile),
+            ],
+        )
+    else:
+        current_binding = validate_operation_current(root, profile) if profile else None
+        preimage = None
     try:
         buildinfo_lines = buildinfo_path.read_text(encoding="utf-8").splitlines()
     except Exception as exc:
@@ -1920,22 +2005,30 @@ def request_for(args: list[str]) -> dict[str, object]:
         if "=" in line:
             key, value = line.split("=", 1)
             buildinfo[key] = value
-    preimage = live_preimage(
-        root,
-        allow_empty_config=profile == "local_native_package_v1",
-        profile=profile or None,
-    )
+    if preimage is None:
+        preimage = live_preimage(
+            root,
+            allow_empty_config=profile == "local_native_package_v1",
+            profile=profile or None,
+        )
     if current_binding is not None and preimage.get("current") != current_binding.get("current"):
         fail("live current changed while capturing the immutable package preimage")
-    with staged_tree_check(profile, prepared) as prepared_digest:
+    prepared_files: dict[str, tuple[str, int]] = {}
+    with staged_tree_check(profile, prepared, file_digests=prepared_files) as prepared_digest:
+        package_deb_sha256 = digest_file(package_path)
+        ops_tools_tar_sha256 = digest_file(ops_path)
+        ops_tools_manifest_sha256 = digest_file(ops_manifest)
+        prepared_bundle_sha256 = prepared_digest()
+        buildinfo_entry = prepared_files.get("BUILDINFO")
+        runtime_entry = prepared_files.get("bin/oasis7_chain_runtime")
         inputs = {
-            "package_deb_sha256": digest_file(package_path),
-            "ops_tools_tar_sha256": digest_file(ops_path),
-            "ops_tools_manifest_sha256": digest_file(ops_manifest),
-            "buildinfo_sha256": digest_file(buildinfo_path),
+            "package_deb_sha256": package_deb_sha256,
+            "ops_tools_tar_sha256": ops_tools_tar_sha256,
+            "ops_tools_manifest_sha256": ops_tools_manifest_sha256,
+            "buildinfo_sha256": buildinfo_entry[0] if buildinfo_entry is not None else digest_file(buildinfo_path),
             "buildinfo": buildinfo,
-            "runtime_sha256": digest_file(runtime_path),
-            "prepared_bundle_sha256": prepared_digest(),
+            "runtime_sha256": runtime_entry[0] if runtime_entry is not None else digest_file(runtime_path),
+            "prepared_bundle_sha256": prepared_bundle_sha256,
         }
     request = {
         "schema_version": (
@@ -2001,7 +2094,7 @@ def request_for(args: list[str]) -> dict[str, object]:
             lifecycle_path,
             expected_config_digest,
             runtime_path,
-            digest_file(runtime_path),
+            str(inputs["runtime_sha256"]),
         )
         request["runtime_compatibility_plan"] = compatibility_plan
         request["runtime_compatibility_plan_path"] = str(compatibility_path)
@@ -2546,13 +2639,19 @@ def verify_rollback_receipt(
     manifest = strict_json(rollback_transaction / "transaction.json")
     if not isinstance(manifest, dict) or manifest.get("phase") != "rolled_back":
         fail("package rollback receipt has no completed durable preimage restore")
-    if live_preimage(
-        node_root,
-        allow_empty_config=request.get("profile") == "local_native_package_v1",
-        profile=request.get("profile"),
-    ) != request.get("preimage"):
+    restored_preimage, identity = run_local_native_checks(
+        request.get("profile"),
+        [
+            lambda: live_preimage(
+                node_root,
+                allow_empty_config=request.get("profile") == "local_native_package_v1",
+                profile=request.get("profile"),
+            ),
+            lambda: restored_runtime_identity(request, node_root, manifest),
+        ],
+    )
+    if restored_preimage != request.get("preimage"):
         fail("restored package preimage differs from the original immutable request")
-    identity = restored_runtime_identity(request, node_root, manifest)
     if identity != request.get("prior_runtime") or manifest.get("prior_runtime") != identity:
         fail("prior release runtime/BUILDINFO provenance differs from the immutable stage request")
     expected = {
@@ -2673,7 +2772,8 @@ def load_and_verify_record(record_dir: Path, node_root: Path, operation_id: str,
 
     artifacts = record_dir / "artifacts"
     prepared = record_dir / "prepared" / "oasis7-linux-x64"
-    with staged_tree_check(request.get("profile"), prepared) as prepared_digest:
+    prepared_files: dict[str, tuple[str, int]] = {}
+    with staged_tree_check(request.get("profile"), prepared, file_digests=prepared_files) as prepared_digest:
         input_hashes = {
             "package.deb": digest_file(artifacts / "package.deb"),
             "ops-tools.tar.gz": digest_file(artifacts / "ops-tools.tar.gz"),
@@ -2687,9 +2787,11 @@ def load_and_verify_record(record_dir: Path, node_root: Path, operation_id: str,
             fail("persisted stage input artifact hash mismatch")
         if prepared_digest() != request["inputs"]["prepared_bundle_sha256"]:
             fail("persisted prepared package hash mismatch")
-    if digest_file(prepared / "BUILDINFO") != request["inputs"]["buildinfo_sha256"]:
+    buildinfo_entry = prepared_files.get("BUILDINFO")
+    if (buildinfo_entry[0] if buildinfo_entry is not None else digest_file(prepared / "BUILDINFO")) != request["inputs"]["buildinfo_sha256"]:
         fail("persisted BUILDINFO hash mismatch")
-    if digest_file(prepared / "bin" / "oasis7_chain_runtime") != request["inputs"]["runtime_sha256"]:
+    runtime_entry = prepared_files.get("bin/oasis7_chain_runtime")
+    if (runtime_entry[0] if runtime_entry is not None else digest_file(prepared / "bin" / "oasis7_chain_runtime")) != request["inputs"]["runtime_sha256"]:
         fail("persisted runtime hash mismatch")
     receipt = expected_receipt(request, request_digest)
     expected_receipt_bytes = canonical(receipt) + b"\n"
@@ -2863,19 +2965,35 @@ def persist_stage(temp_dir: Path, record_dir: Path, request: dict[str, object], 
     target = request["target"]
     root = Path(str(target["node_root"]))
     profile = request.get("profile")
-    if isinstance(profile, str) and profile:
-        current_binding = validate_operation_current(root, profile)
+    if profile == "local_native_package_v1":
+        current_binding, actual_preimage = run_local_native_checks(
+            profile,
+            [
+                lambda: validate_operation_current(root, profile),
+                lambda: live_preimage(root, allow_empty_config=True, profile=profile),
+            ],
+        )
         if (
             current_binding.get("current") != request.get("preimage", {}).get("current")
             or current_binding.get("prior_runtime") != request.get("prior_runtime")
         ):
             fail("prior release runtime/BUILDINFO provenance drifted while staging")
-    if live_preimage(
-        root,
-        allow_empty_config=request.get("profile") == "local_native_package_v1",
-        profile=request.get("profile"),
-    ) != request.get("preimage"):
-        fail("live current/config preimage drifted while staging")
+        if actual_preimage != request.get("preimage"):
+            fail("live current/config preimage drifted while staging")
+    else:
+        if isinstance(profile, str) and profile:
+            current_binding = validate_operation_current(root, profile)
+            if (
+                current_binding.get("current") != request.get("preimage", {}).get("current")
+                or current_binding.get("prior_runtime") != request.get("prior_runtime")
+            ):
+                fail("prior release runtime/BUILDINFO provenance drifted while staging")
+        if live_preimage(
+            root,
+            allow_empty_config=False,
+            profile=profile,
+        ) != request.get("preimage"):
+            fail("live current/config preimage drifted while staging")
     candidate_plan = request.get("candidate_chain_plan")
     if candidate_plan is not None:
         lifecycle_owner = request.get("lifecycle_owner")
@@ -2987,12 +3105,22 @@ def promote_candidate_lifecycle_config(plan: dict[str, object]) -> None:
     verify_candidate_lifecycle_state(plan, allow_partial=False, expected="candidate")
 
 
-def promoted_metadata(request: dict[str, object], prepared: Path, node_root: Path) -> tuple[dict[str, bytes], str, str, int]:
+def promoted_metadata(
+    request: dict[str, object],
+    prepared: Path,
+    node_root: Path,
+    *,
+    prepared_files: dict[str, tuple[str, int]] | None = None,
+) -> tuple[dict[str, bytes], str, str, int]:
     parameters = request["parameters"]
     inputs = request["inputs"]
     runtime = prepared / "bin" / "oasis7_chain_runtime"
-    runtime_sha = digest_file(runtime)
-    runtime_size = runtime.stat().st_size
+    runtime_entry = prepared_files.get("bin/oasis7_chain_runtime") if prepared_files is not None else None
+    if runtime_entry is not None:
+        runtime_sha, runtime_size = runtime_entry
+    else:
+        runtime_sha = digest_file(runtime)
+        runtime_size = runtime.stat().st_size
     package_version = str(parameters["package_version"])
     commit = str(parameters["commit"])
     run_id = str(parameters["run_id"])
@@ -3044,7 +3172,9 @@ def promoted_metadata(request: dict[str, object], prepared: Path, node_root: Pat
         "",
     ])).encode("utf-8")
     desired_files = {name: digest_bytes(payload) for name, payload in changes.items()}
-    return changes, runtime_sha, digest_file(prepared / "BUILDINFO"), runtime_size
+    buildinfo_entry = prepared_files.get("BUILDINFO") if prepared_files is not None else None
+    buildinfo_sha = buildinfo_entry[0] if buildinfo_entry is not None else digest_file(prepared / "BUILDINFO")
+    return changes, runtime_sha, buildinfo_sha, runtime_size
 
 
 def predicted_config_digest(request: dict[str, object], changes: dict[str, bytes]) -> str:
@@ -3214,9 +3344,16 @@ def promote_record(args: list[str], *, emit: bool = True) -> None:
     if not isinstance(stage, dict) or stored_request_digest != request_digest:
         fail("package promotion stage receipt differs from the exact operation request")
     request = json.loads((record_dir / "request.json").read_bytes())
-    validate_prior_runtime_snapshot(request, node_root)
     if request.get("schema_version") == "oasis7.package_upgrade_operation_request.v2":
-        revalidate_runtime_compatibility(request, "candidate")
+        run_local_native_checks(
+            request.get("profile"),
+            [
+                lambda: validate_prior_runtime_snapshot(request, node_root),
+                lambda: revalidate_runtime_compatibility(request, "candidate"),
+            ],
+        )
+    else:
+        validate_prior_runtime_snapshot(request, node_root)
     owner = request.get("lifecycle_owner")
     if request.get("profile") != _profile or not isinstance(owner, dict) or (
         owner.get("incarnation") != expected_incarnation
@@ -3253,9 +3390,15 @@ def promote_record(args: list[str], *, emit: bool = True) -> None:
     require_stopped_instance(request, lifecycle_dir)
 
     prepared = record_dir / "prepared" / "oasis7-linux-x64"
-    if tree_digest(prepared) != request["inputs"]["prepared_bundle_sha256"]:
+    prepared_files: dict[str, tuple[str, int]] = {}
+    if tree_digest(prepared, file_digests=prepared_files) != request["inputs"]["prepared_bundle_sha256"]:
         fail("staged package tree changed before promotion")
-    changes, runtime_sha, buildinfo_sha, runtime_size = promoted_metadata(request, prepared, node_root)
+    changes, runtime_sha, buildinfo_sha, runtime_size = promoted_metadata(
+        request,
+        prepared,
+        node_root,
+        prepared_files=prepared_files,
+    )
     desired_files = {name: digest_bytes(payload) for name, payload in changes.items()}
     transaction_dir = node_root / "package-upgrade-rollback" / f"operation-{operation_id}"
     intent_path = record_dir / "promotion-intent.json"
@@ -3287,13 +3430,19 @@ def promote_record(args: list[str], *, emit: bool = True) -> None:
         ):
             fail("package promotion retry differs from its durable intent")
     else:
-        if live_preimage(
-            node_root,
-            allow_empty_config=request.get("profile") == "local_native_package_v1",
-            profile=request.get("profile"),
-        ) != request.get("preimage"):
+        actual_preimage, _ = run_local_native_checks(
+            request.get("profile"),
+            [
+                lambda: live_preimage(
+                    node_root,
+                    allow_empty_config=request.get("profile") == "local_native_package_v1",
+                    profile=request.get("profile"),
+                ),
+                lambda: validate_prior_runtime_snapshot(request, node_root),
+            ],
+        )
+        if actual_preimage != request.get("preimage"):
             fail("live package preimage drifted before exact stopped-owner promotion")
-        validate_prior_runtime_snapshot(request, node_root)
         snapshot_operation(node_root, transaction_dir, request)
         intent = {
             "schema_version": "oasis7.package_upgrade_promotion_intent.v1",
@@ -3446,14 +3595,27 @@ def rollback_record(args: list[str], *, emit: bool = True) -> None:
     promotion = persisted
     stage = promotion.get("stage")
     request = json.loads((record_dir / "request.json").read_bytes())
-    validate_prior_runtime_snapshot(request, node_root)
-    if request.get("schema_version") == "oasis7.package_upgrade_operation_request.v2":
-        if (
-            compatibility_path != request.get("runtime_compatibility_plan_path")
-            or compatibility_sha256 != request.get("runtime_compatibility_plan_sha256")
-        ):
-            fail("rollback compatibility plan differs from the exact immutable stage request")
-        revalidate_runtime_compatibility(request, "prior")
+    if (
+        request.get("schema_version") == "oasis7.package_upgrade_operation_request.v2"
+        and compatibility_path == request.get("runtime_compatibility_plan_path")
+        and compatibility_sha256 == request.get("runtime_compatibility_plan_sha256")
+    ):
+        run_local_native_checks(
+            request.get("profile"),
+            [
+                lambda: validate_prior_runtime_snapshot(request, node_root),
+                lambda: revalidate_runtime_compatibility(request, "prior"),
+            ],
+        )
+    else:
+        validate_prior_runtime_snapshot(request, node_root)
+        if request.get("schema_version") == "oasis7.package_upgrade_operation_request.v2":
+            if (
+                compatibility_path != request.get("runtime_compatibility_plan_path")
+                or compatibility_sha256 != request.get("runtime_compatibility_plan_sha256")
+            ):
+                fail("rollback compatibility plan differs from the exact immutable stage request")
+            revalidate_runtime_compatibility(request, "prior")
     owner = request.get("lifecycle_owner")
     if request.get("profile") != _profile or not isinstance(owner, dict) or (
         owner.get("incarnation") != expected_incarnation
@@ -3556,13 +3718,23 @@ def rollback_record(args: list[str], *, emit: bool = True) -> None:
     ):
         fail("package rollback snapshot provenance differs from the immutable stage request")
     restore_operation_snapshot(transaction_dir)
-    if live_preimage(
-        node_root,
-        allow_empty_config=request.get("profile") == "local_native_package_v1",
-        profile=request.get("profile"),
-    ) != request.get("preimage"):
+    restored_preimage, restored = run_local_native_checks(
+        request.get("profile"),
+        [
+            lambda: live_preimage(
+                node_root,
+                allow_empty_config=request.get("profile") == "local_native_package_v1",
+                profile=request.get("profile"),
+            ),
+            lambda: restored_runtime_identity(
+                request,
+                node_root,
+                strict_json(transaction_dir / "transaction.json"),
+            ),
+        ],
+    )
+    if restored_preimage != request.get("preimage"):
         fail("package rollback did not restore the original current/config preimage")
-    restored = restored_runtime_identity(request, node_root, strict_json(transaction_dir / "transaction.json"))
     if restored != identity:
         fail("package rollback restored a different prior runtime identity")
     rollback = {

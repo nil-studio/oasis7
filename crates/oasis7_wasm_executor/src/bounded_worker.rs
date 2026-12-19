@@ -581,7 +581,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
     #[cfg(not(feature = "wasmtime"))]
     let response_max = output_max;
     use std::{
-        fs::{DirBuilder, File, OpenOptions},
+        fs::{DirBuilder, OpenOptions},
         os::unix::{
             fs::{DirBuilderExt, OpenOptionsExt},
             process::CommandExt,
@@ -636,44 +636,10 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
             "worker result file",
         )
     })?;
-    struct Bounded<'a, C, F> {
-        file: File,
-        left: u64,
-        cancelled: &'a AtomicBool,
-        extra: &'a mut C,
-        work: &'a mut F,
-        #[cfg(feature = "wasmtime")]
-        digest: Option<Sha256>,
-    }
-    impl<C: FnMut() -> bool, F: FnMut(u64, u64) -> bool> Write for Bounded<'_, C, F> {
-        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-            if self.cancelled.load(Ordering::Acquire) || (self.extra)() {
-                return Err(std::io::Error::other("cancelled"));
-            }
-            let b = &b[..b.len().min(64 << 10)];
-            if !(self.work)(1, b.len() as u64) {
-                return Err(std::io::Error::other("worker request work"));
-            }
-            self.left = self
-                .left
-                .checked_sub(b.len() as u64)
-                .ok_or_else(|| std::io::Error::other("request bound"))?;
-            #[cfg(feature = "wasmtime")]
-            if let Some(digest) = &mut self.digest {
-                if !(self.work)(1, b.len() as u64) {
-                    return Err(std::io::Error::other("worker request digest work"));
-                }
-                digest.update(b);
-            }
-            self.file.write_all(b)?;
-            Ok(b.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            self.file.flush()
-        }
-    }
-    let mut writer = Bounded {
-        file: input,
+    let mut writer = BoundedRequestWriter {
+        inner: input,
+        buf: [0u8; REQUEST_WRITE_BUF_BYTES],
+        buf_len: 0,
         left: request_max,
         cancelled: host.cancelled,
         extra: cancelled,
@@ -1053,3 +1019,15 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
     }
     sink.consume_output(&bytes).map(|_| None)
 }
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "bounded_worker_request_writer.rs"]
+mod request_writer;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+use request_writer::{BoundedRequestWriter, REQUEST_WRITE_BUF_BYTES};

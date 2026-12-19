@@ -656,7 +656,7 @@ workspace 隔离回归在临时副本保留真实 builtin module 的独立 works
 
 标准宏、serde_json 与本地 SDK export 的已知绑定不能被仅有相同末端名字的宏、依赖 alias 或 module/import shadow 替代；宏 token 中生成 module/import 的形式同样不在支持集合。包内白名单根目录自身及其递归 entry 都在枚举前拒绝 symlink。
 
-[suite](../../../tools/wasm_build_suite/src/lib.rs) 在构建前核对闭包，构建后复核相同明细，并输出 receipt schema 3 与规则 2；这可检出普通构建期输入变化，不是原子源码快照或对改后又改回的完全证明。[identity sync](../../../crates/oasis7_distfs/src/bin/sync_builtin_wasm_identity.rs) 新生成 schema 2，每项保留规则与输入明细；summary producer/reader 同样要求规则 2。Runtime binary identity reader 显式区分 legacy/schema 1 与 schema 2，拒绝未知 schema/rule、混配字段及不合法输入明细；它不在 Runtime 重算源码，也不以格式识别替代原 core identity/signature/WASM 校验。旧 receipt 与 tracked identity 不自动改写，显式新构建及既有发布授权仍是迁移前提。独立 WASM hash 校验保留，不据此宣称任意二进制替换或签名绕过。
+[suite](../../../tools/wasm_build_suite/src/lib.rs) 在构建前核对闭包，构建后复核相同明细，并输出 receipt schema 3 与规则 2；这可检出普通构建期输入变化，不是原子源码快照或对改后又改回的完全证明。[identity sync](../../../crates/oasis7_wasm_materializer/src/builtin_identity_sync.rs) 新生成 schema 2，每项保留规则与输入明细；summary producer/reader 同样要求规则 2。Runtime binary identity reader 显式区分 legacy/schema 1 与 schema 2，拒绝未知 schema/rule、混配字段及不合法输入明细；它不在 Runtime 重算源码，也不以格式识别替代原 core identity/signature/WASM 校验。旧 receipt 与 tracked identity 不自动改写，显式新构建及既有发布授权仍是迁移前提。独立 WASM hash 校验保留，不据此宣称任意二进制替换或签名绕过。
 
 `BuildManifest` 与其 hash 函数同样由共享 build library 维护；producer 与 freshness consumer 用同一结构绑定规则版本、profile、target、toolchain、build-std、determinism guard、canonicalizer、container/image 与 suite 版本。consumer 重算并比较该 hash，不仅检查各 module 之间相等；旧 build hash 不能通过仅补 schema/rule/source 明细继续使用。这是输入绑定检查，不独立证明编译确已发生或授予发布签名。
 

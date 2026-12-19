@@ -154,7 +154,7 @@ case "$baseline_kind" in
     hash_manifest_path="$repo_root/crates/oasis7_runtime/src/world/artifacts/${module_set}_builtin_modules.source-rule2-candidate.sha256"
     identity_manifest_path="${hash_manifest_path%.sha256}.identity.json"
     "$sync_script_path" --candidate-check --out-dir "$metadata_dir" --hash-path "$hash_manifest_path" --identity-path "$identity_manifest_path"
-    env -u RUSTC_WRAPPER cargo run --quiet --locked -p oasis7_distfs --features sync-builtin-wasm-identity --bin sync_builtin_wasm_identity -- --candidate-baseline-check "$repo_root" "$metadata_dir" "$module_set"
+    env -u RUSTC_WRAPPER cargo run --quiet --locked -p oasis7_wasm_materializer --bin oasis7_wasm_identity_sync -- --candidate-baseline-check "$repo_root" "$metadata_dir" "$module_set"
     ;;
   *) echo "error: unknown baseline kind" >&2; exit 2 ;;
 esac

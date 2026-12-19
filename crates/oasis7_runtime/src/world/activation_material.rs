@@ -26,11 +26,24 @@ fn same_text<C: FnMut() -> bool>(
     Ok(true)
 }
 
-// An unchanged active entry can be absent or refer to another version.
-// Continuity alone does not establish which instance may run the plan.
-fn registration<C: FnMut() -> bool>(
+fn check_active_transition<C: FnMut() -> bool>(
     input: &Evidence<'_>,
     module_id: &str,
+    changes: &super::governance::BoundedModuleChanges<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    let before = &input.before.module_registry.active;
+    let after = &input.after.module_registry.active;
+    lookup(ctx, before.len(), module_id.len())?;
+    lookup(ctx, after.len(), module_id.len())?;
+    let expected = changes.expected_active(module_id, before.get(module_id).map(String::as_str));
+    if !same_text(after.get(module_id).map(String::as_str), expected, ctx)? {
+        return Err(Invalid("active version changed without approval"));
+    }
+    Ok(())
+}
+
+fn registration_continuity<C: FnMut() -> bool>(
     prior: &ModuleRecord,
     current: &ModuleRecord,
     ctx: &mut ControlPageContext<'_, C>,
@@ -45,17 +58,6 @@ fn registration<C: FnMut() -> bool>(
         )?
     {
         return Err(Invalid("registration changed without approval"));
-    }
-    let before = &input.before.module_registry.active;
-    let after = &input.after.module_registry.active;
-    lookup(ctx, before.len(), module_id.len())?;
-    lookup(ctx, after.len(), module_id.len())?;
-    if !same_text(
-        before.get(module_id).map(String::as_str),
-        after.get(module_id).map(String::as_str),
-        ctx,
-    )? {
-        return Err(Invalid("active version changed without approval"));
     }
     Ok(())
 }
@@ -149,6 +151,7 @@ pub(super) fn check<C: FnMut() -> bool>(
     core: &Core,
     input: &Evidence<'_>,
     body: &[u8],
+    changes: &super::governance::BoundedModuleChanges<'_>,
     limits: &mut Limits,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<(
@@ -177,33 +180,88 @@ pub(super) fn check<C: FnMut() -> bool>(
         hex::encode_to_slice(binding.wasm_hash.0, &mut hex)
             .map_err(|_| Invalid("activation wasm key"))?;
         let wasm_key = std::str::from_utf8(&hex).map_err(|_| Invalid("activation wasm key"))?;
-        let (prior, prior_bytes) = historical(input.before, key, wasm_key, ctx)?;
-        let (current, wasm) = historical(input.after, key, wasm_key, ctx)?;
-        registration(input, &binding.module_id, prior, current, ctx)?;
-        let manifest = &current.manifest;
-        // No nonempty module change set is accepted by this reader. Check
-        // both Worlds against the binding, without a registry-wide scan.
-        if wasm.is_empty() || prior_bytes.len() != wasm.len() {
-            return Err(Invalid("incorrect module or artifact bytes"));
-        }
-        limits.total_wasm_bytes = wasm
-            .len()
-            .checked_mul(2)
-            .and_then(|len| limits.total_wasm_bytes.checked_sub(len))
-            .ok_or(Invalid("cumulative module byte limit"))?;
-        if manifest.module_id != binding.module_id
-            || manifest.version != binding.module_version
-            || Hash32::hex(&manifest.wasm_hash)? != binding.wasm_hash
-            || super::core::sha256(wasm, ctx)? != binding.wasm_hash.0
-            || super::core::sha256(prior_bytes, ctx)? != binding.wasm_hash.0
+        let hash = if let Some(submitted_json) =
+            changes.introduced_manifest(&binding.module_id, &binding.module_version)
         {
-            return Err(Invalid("incorrect module or artifact bytes"));
-        }
-        let remaining = &mut limits.total_manifest_bytes;
-        let hash = manifest_hash(manifest, remaining, ctx)?;
-        if manifest_hash(&prior.manifest, remaining, ctx)? != hash {
-            return Err(Invalid("module changed without approval"));
-        }
+            lookup(ctx, input.before.module_registry.records.len(), key.len())?;
+            if input.before.module_registry.records.contains_key(key) {
+                return Err(Invalid("module version already registered before proposal"));
+            }
+            lookup(ctx, input.before.module_artifacts.len(), wasm_key.len())?;
+            lookup(
+                ctx,
+                input.before.module_artifact_bytes.len(),
+                wasm_key.len(),
+            )?;
+            let prior_bytes = input
+                .before
+                .module_artifact_bytes
+                .get(wasm_key)
+                .filter(|_| input.before.module_artifacts.contains(wasm_key))
+                .ok_or(Invalid("historical artifact unavailable"))?
+                .as_ref();
+            let (current, wasm) = historical(input.after, key, wasm_key, ctx)?;
+            let manifest = &current.manifest;
+            ctx.charge_work(3, 64)?;
+            if current.registered_at != input.before.state.time
+                || current.audit_event_id.is_some()
+                || !same_text(Some(&current.registered_by), Some(changes.author), ctx)?
+            {
+                return Err(Invalid("registration changed without approval"));
+            }
+            check_active_transition(input, &binding.module_id, changes, ctx)?;
+            if wasm.is_empty() || prior_bytes.len() != wasm.len() {
+                return Err(Invalid("incorrect module or artifact bytes"));
+            }
+            limits.total_wasm_bytes = wasm
+                .len()
+                .checked_mul(2)
+                .and_then(|len| limits.total_wasm_bytes.checked_sub(len))
+                .ok_or(Invalid("cumulative module byte limit"))?;
+            if manifest.module_id != binding.module_id
+                || manifest.version != binding.module_version
+                || Hash32::hex(&manifest.wasm_hash)? != binding.wasm_hash
+                || super::core::sha256(wasm, ctx)? != binding.wasm_hash.0
+                || super::core::sha256(prior_bytes, ctx)? != binding.wasm_hash.0
+            {
+                return Err(Invalid("incorrect module or artifact bytes"));
+            }
+            let remaining = &mut limits.total_manifest_bytes;
+            let hash = manifest_hash(manifest, remaining, ctx)?;
+            if !super::governance::manifest_json_matches_typed(submitted_json, manifest, ctx)? {
+                return Err(Invalid("module changed without approval"));
+            }
+            (manifest, hash)
+        } else {
+            let (prior, prior_bytes) = historical(input.before, key, wasm_key, ctx)?;
+            let (current, wasm) = historical(input.after, key, wasm_key, ctx)?;
+            let manifest = &current.manifest;
+            registration_continuity(prior, current, ctx)?;
+            check_active_transition(input, &binding.module_id, changes, ctx)?;
+            if wasm.is_empty() || prior_bytes.len() != wasm.len() {
+                return Err(Invalid("incorrect module or artifact bytes"));
+            }
+            limits.total_wasm_bytes = wasm
+                .len()
+                .checked_mul(2)
+                .and_then(|len| limits.total_wasm_bytes.checked_sub(len))
+                .ok_or(Invalid("cumulative module byte limit"))?;
+            if manifest.module_id != binding.module_id
+                || manifest.version != binding.module_version
+                || Hash32::hex(&manifest.wasm_hash)? != binding.wasm_hash
+                || super::core::sha256(wasm, ctx)? != binding.wasm_hash.0
+                || super::core::sha256(prior_bytes, ctx)? != binding.wasm_hash.0
+            {
+                return Err(Invalid("incorrect module or artifact bytes"));
+            }
+            let remaining = &mut limits.total_manifest_bytes;
+            let hash = manifest_hash(manifest, remaining, ctx)?;
+            if manifest_hash(&prior.manifest, remaining, ctx)? != hash {
+                return Err(Invalid("module changed without approval"));
+            }
+            (manifest, hash)
+        };
+        let (manifest, hash) = hash;
         let identity = manifest
             .artifact_identity
             .as_ref()

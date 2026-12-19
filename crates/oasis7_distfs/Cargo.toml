@@ -24,6 +24,7 @@ zstd = { version = "0.14.3", default-features = false }
 ed25519-dalek = "3"
 
 [target.'cfg(unix)'.dependencies]
+oasis7_wasm_materializer = { path = "../oasis7_wasm_materializer" }
 libc = "0.2"
 polling = "3.11.0"
 

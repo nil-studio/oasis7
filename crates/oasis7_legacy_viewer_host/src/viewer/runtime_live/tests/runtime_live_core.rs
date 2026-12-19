@@ -48,70 +48,98 @@ fn runtime_live_run_accepts_probe_while_viewer_session_is_open() {
 }
 
 #[test]
-fn runtime_live_default_snapshot_request_does_not_enable_ongoing_streams() {
+fn runtime_live_minimal_session_contracts_cover_default_snapshot_hello_and_events_subscription() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
-    let mut session = RuntimeLiveSession::new();
-    let (mut writer, peer) = test_writer_pair();
 
-    server
-        .handle_request(ViewerRequest::RequestSnapshot, &mut session, &mut writer)
-        .expect("handle snapshot request");
-    let responses = read_available_runtime_live_responses(&peer, Duration::from_millis(25));
+    {
+        let mut session = RuntimeLiveSession::new();
+        let (mut writer, peer) = test_writer_pair();
+        server
+            .handle_request(ViewerRequest::RequestSnapshot, &mut session, &mut writer)
+            .expect("handle snapshot request");
+        let responses = read_available_runtime_live_responses(&peer, Duration::from_millis(25));
+        assert_eq!(
+            responses.len(),
+            2,
+            "default request should emit one snapshot and recovery metadata only: {responses:?}"
+        );
+        assert!(matches!(responses[0], ViewerResponse::Snapshot { .. }));
+        assert!(matches!(
+            responses[1],
+            ViewerResponse::AuthoritativeRecoveryAck { .. }
+        ));
+        assert!(session.uses_default_subscription());
 
-    assert_eq!(
-        responses.len(),
-        2,
-        "default request should emit one snapshot and recovery metadata only: {responses:?}"
-    );
-    assert!(matches!(responses[0], ViewerResponse::Snapshot { .. }));
-    assert!(matches!(
-        responses[1],
-        ViewerResponse::AuthoritativeRecoveryAck { .. }
-    ));
-    assert!(session.uses_default_subscription());
+        server
+            .emit_background_play_snapshot(&mut session, &mut writer)
+            .expect("emit background snapshot");
+        let follow_up = read_available_runtime_live_responses(&peer, Duration::from_millis(25));
+        assert!(
+            follow_up.is_empty(),
+            "default subscription must not become ongoing snapshot/events/metrics streaming: {follow_up:?}"
+        );
+    }
 
-    server
-        .emit_background_play_snapshot(&mut session, &mut writer)
-        .expect("emit background snapshot");
-    let follow_up = read_available_runtime_live_responses(&peer, Duration::from_millis(25));
-    assert!(
-        follow_up.is_empty(),
-        "default subscription must not become ongoing snapshot/events/metrics streaming: {follow_up:?}"
-    );
-}
-
-#[test]
-fn runtime_live_hello_omits_governed_rollback_when_no_durable_sink_exists() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
-    let mut session = RuntimeLiveSession::new();
-    let (mut writer, peer) = test_writer_pair();
-
-    server
-        .handle_request(
-            ViewerRequest::Hello {
-                version: VIEWER_PROTOCOL_VERSION,
-                client: "red-capability-probe".to_string(),
-            },
-            &mut session,
-            &mut writer,
-        )
-        .expect("handle hello");
-    let responses = read_available_runtime_live_responses(&peer, Duration::from_millis(25));
-    let capabilities = match responses.as_slice() {
-        [ViewerResponse::HelloAck { capabilities, .. }] => capabilities,
-        other => panic!("expected one hello ack, got {other:?}"),
-    };
-    assert!(
-        !capabilities
-            .iter()
-            .any(|capability| capability
+    {
+        let mut session = RuntimeLiveSession::new();
+        let (mut writer, peer) = test_writer_pair();
+        server
+            .handle_request(
+                ViewerRequest::Hello {
+                    version: VIEWER_PROTOCOL_VERSION,
+                    client: "red-capability-probe".to_string(),
+                },
+                &mut session,
+                &mut writer,
+            )
+            .expect("handle hello");
+        let responses = read_available_runtime_live_responses(&peer, Duration::from_millis(25));
+        let capabilities = match responses.as_slice() {
+            [ViewerResponse::HelloAck { capabilities, .. }] => capabilities,
+            other => panic!("expected one hello ack, got {other:?}"),
+        };
+        assert!(
+            !capabilities.iter().any(|capability| capability
                 == crate::viewer::protocol::GOVERNED_ROLLBACK_REPLAY_CAPABILITY),
-        "server must not offer governed rollback when it cannot durably commit it"
-    );
+            "server must not offer governed rollback when it cannot durably commit it"
+        );
+    }
+
+    {
+        let mut session = RuntimeLiveSession::new();
+        let (mut writer, peer) = test_writer_pair();
+        server
+            .handle_request(
+                ViewerRequest::Subscribe {
+                    streams: vec![ViewerStream::Events],
+                    event_kinds: Vec::new(),
+                },
+                &mut session,
+                &mut writer,
+            )
+            .expect("handle subscribe");
+        server
+            .handle_request(ViewerRequest::RequestSnapshot, &mut session, &mut writer)
+            .expect("handle snapshot request");
+        let responses = read_available_runtime_live_responses(&peer, Duration::from_millis(25));
+        assert!(
+            responses.iter().any(|response| matches!(
+                response,
+                ViewerResponse::AuthoritativeRecoveryAck { .. }
+            )),
+            "events subscription should get recovery metadata: {responses:?}"
+        );
+        assert!(
+            !responses
+                .iter()
+                .any(|response| matches!(response, ViewerResponse::Snapshot { .. })),
+            "events-only subscription must not receive an initial snapshot: {responses:?}"
+        );
+        assert!(session.explicitly_subscribed_to(ViewerStream::Events));
+        assert!(!session.explicitly_subscribed_to(ViewerStream::Snapshot));
+    }
 }
 
 #[test]
@@ -258,45 +286,6 @@ fn runtime_live_status_unknown_fence_rejects_mutating_requests() {
     assert_eq!(server.world.snapshot(), world_before);
     assert!(server.authoritative_recovery_write_fence.is_some());
     let _ = std::fs::remove_dir_all(recovery_dir);
-}
-
-#[test]
-fn runtime_live_events_subscription_requests_recovery_metadata_without_initial_snapshot() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
-    let mut session = RuntimeLiveSession::new();
-    let (mut writer, peer) = test_writer_pair();
-
-    server
-        .handle_request(
-            ViewerRequest::Subscribe {
-                streams: vec![ViewerStream::Events],
-                event_kinds: Vec::new(),
-            },
-            &mut session,
-            &mut writer,
-        )
-        .expect("handle subscribe");
-    server
-        .handle_request(ViewerRequest::RequestSnapshot, &mut session, &mut writer)
-        .expect("handle snapshot request");
-    let responses = read_available_runtime_live_responses(&peer, Duration::from_millis(25));
-
-    assert!(
-        responses
-            .iter()
-            .any(|response| matches!(response, ViewerResponse::AuthoritativeRecoveryAck { .. })),
-        "events subscription should get recovery metadata: {responses:?}"
-    );
-    assert!(
-        !responses
-            .iter()
-            .any(|response| matches!(response, ViewerResponse::Snapshot { .. })),
-        "events-only subscription must not receive an initial snapshot: {responses:?}"
-    );
-    assert!(session.explicitly_subscribed_to(ViewerStream::Events));
-    assert!(!session.explicitly_subscribed_to(ViewerStream::Snapshot));
 }
 
 #[test]
@@ -453,10 +442,12 @@ fn runtime_live_agent_chat_echo_flushes_virtual_event_immediately_over_socket() 
 }
 
 #[test]
-fn runtime_simulator_action_mapping_equivalence_covers_core_gameplay_and_economy() {
+fn runtime_simulator_action_mapping_equivalence_covers_core_module_and_industrial_actions() {
     let server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
+    assert_simulator_action_mapping_covers_module_artifact_actions(&server);
+    assert_simulator_action_mapping_includes_industrial_actions(&server);
     let assert_mapped = |action: oasis7_simulator::Action, expected: RuntimeAction| {
         let mapped = control_plane::simulator_action_to_runtime(&action, &server.world)
             .expect("action should map to runtime");
@@ -652,11 +643,9 @@ fn runtime_decision_trace_reads_provider_retryable_flag() {
     assert_provider_gateway_timeout_recovery_hint();
 }
 
-#[test]
-fn runtime_simulator_action_mapping_covers_module_artifact_actions() {
-    let server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+fn assert_simulator_action_mapping_covers_module_artifact_actions(
+    server: &ViewerRuntimeLiveServer,
+) {
     let mut source_files = std::collections::BTreeMap::new();
     source_files.insert("module.toml".to_string(), b"manifest".to_vec());
     source_files.insert("src/lib.rs".to_string(), b"pub fn run() {}".to_vec());
@@ -731,12 +720,7 @@ fn runtime_simulator_action_mapping_covers_module_artifact_actions() {
     );
 }
 
-#[test]
-fn runtime_simulator_action_mapping_includes_industrial_actions() {
-    let server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
-
+fn assert_simulator_action_mapping_includes_industrial_actions(server: &ViewerRuntimeLiveServer) {
     let build_factory = oasis7_simulator::Action::BuildFactory {
         owner: ResourceOwner::Agent {
             agent_id: "agent-1".to_string(),
