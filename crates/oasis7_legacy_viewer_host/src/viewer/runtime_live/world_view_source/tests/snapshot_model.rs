@@ -351,3 +351,88 @@ fn empty_same_height_candidate_cannot_replace_playable_installation() {
     assert!(server.world.snapshot() == original);
     assert_eq!(server.next_authoritative_batch_id, batch);
 }
+
+fn completed_service_intent(scope: &str, agent: &str, world: &str) -> ViewerRuntimeLiveServer {
+    let mut server = fixture_owned(1, 1, false, true);
+    server
+        .session_policy
+        .register_session("owner", &owner_test_key())
+        .unwrap();
+    server.config.world_service.as_mut().unwrap().scope_id = scope.into();
+    let view = public_history::edited_view(&server, |reply| {
+        reply.version.visibility_scope = scope.into();
+        reply.continuation.scope_id = scope.into();
+        reply.view.state.agents.get_mut("a").unwrap().intent = Some(
+            serde_json::from_value(serde_json::json!({
+                "schema_version": 2, "agent_id": agent, "intent_id": "complete",
+                "kind": "goal", "summary": "Signed goal", "status": "completed",
+                "source": "player", "logical_time": 0, "event_seq": 4, "updated_at": 0,
+                "world_id": world, "reorg_epoch": server.reorg_epoch,
+                "effect_intent_id": "effect-intent-v2:test", "receipt_ref": "world-event:3"
+            }))
+            .unwrap(),
+        );
+    });
+    server.world = oasis7_runtime_host::world::new_with_state(view.projection().state.clone());
+    server.install_test_recovery_view(view);
+    server
+}
+
+#[test]
+fn player_intent_requires_matching_publication_and_never_borrows_mirror_receipts() {
+    let mut server = completed_service_intent("agent:a", "a", "view-world");
+    // Even a matching local hint does not authorize the host-only read model.
+    server
+        .llm_sidecar
+        .agent_player_bindings
+        .insert("a".into(), "owner".into());
+    let current = server
+        .compat_snapshot(Some("owner"))
+        .player_gameplay
+        .unwrap()
+        .primary_intent
+        .unwrap();
+    assert_eq!(current.status, "completed");
+    assert_eq!(current.message.as_deref(), Some("Signed goal"));
+    assert!(current.receipt_ref.is_none());
+    assert!(current.agency_read_model.is_none());
+
+    let mut state = server.world.state().clone();
+    state
+        .agents
+        .get_mut("a")
+        .unwrap()
+        .intent
+        .as_mut()
+        .unwrap()
+        .summary = "Mirror only".into();
+    server.world = oasis7_runtime_host::world::new_with_state(state);
+    assert!(
+        server
+            .compat_snapshot(Some("owner"))
+            .player_gameplay
+            .unwrap()
+            .primary_intent
+            .is_none()
+    );
+}
+
+#[test]
+fn service_primary_intent_refuses_cross_audience_agent_and_world() {
+    for (scope, agent, world) in [
+        ("public", "a", "view-world"),
+        ("agent:b", "a", "view-world"),
+        ("agent:a", "b", "view-world"),
+        ("agent:a", "a", "another-world"),
+    ] {
+        let mut server = completed_service_intent(scope, agent, world);
+        assert!(
+            server
+                .compat_snapshot(Some("owner"))
+                .player_gameplay
+                .unwrap()
+                .primary_intent
+                .is_none()
+        );
+    }
+}

@@ -263,12 +263,11 @@ impl ViewerRuntimeLiveServer {
         // A displaced publication may serve public content only. Without a
         // matching source, preserve the existing compatibility snapshot and
         // let recovery refuse its acknowledgement.
-        let runtime_state = self
-            .published_snapshot_state(
-                &mut runtime_snapshot,
-                snapshot_player_id.is_none() && owner_view.is_none(),
-            )
-            .unwrap_or(&runtime_snapshot.state);
+        let published_state = self.published_snapshot_state(
+            &mut runtime_snapshot,
+            snapshot_player_id.is_none() && owner_view.is_none(),
+        );
+        let runtime_state = published_state.unwrap_or(&runtime_snapshot.state);
         let canonical_chat = owner_view
             .and_then(|view| view.projection().canonical_agent_chat.as_ref())
             .or_else(|| {
@@ -335,8 +334,23 @@ impl ViewerRuntimeLiveServer {
             && snapshot_bound_agent_id.is_none()
             && !owner_sync_pending
             && !first_agent_claim_target_bound;
+        let offline = !self.chain_link_enabled();
         let primary_intent = snapshot_bound_agent_id.and_then(|agent_id| {
-            let Some(runtime_agent) = runtime_state.agents.get(agent_id) else {
+            // A fallback mirror may still render geometry, but cannot attest
+            // a player's intent. A private chat from another cut cannot grant
+            // access to an Agent in this publication either.
+            let intent_state = if offline {
+                runtime_state
+            } else {
+                let scope = &self.config.world_service.as_ref()?.scope_id;
+                if scope.strip_prefix("agent:") != Some(agent_id)
+                    || canonical_binding.as_deref() != Some(agent_id)
+                {
+                    return None;
+                }
+                published_state?
+            };
+            let Some(runtime_agent) = intent_state.agents.get(agent_id) else {
                 return Some(crate::runtime_host::archive::PlayerGameplayPrimaryIntent {
                     status: "unavailable".to_string(),
                     message: None,
@@ -369,6 +383,9 @@ impl ViewerRuntimeLiveServer {
                     let has_authority_position = intent.world_id.as_deref()
                         == Some(self.config.world_id.as_str())
                         && intent.reorg_epoch == Some(self.reorg_epoch);
+                    if !offline && (!has_authority_position || intent.agent_id != agent_id) {
+                        return None;
+                    }
                     crate::runtime_host::archive::PlayerGameplayPrimaryIntent {
                         status: status.to_string(),
                         message: Some(intent.summary.clone()),
@@ -403,7 +420,13 @@ impl ViewerRuntimeLiveServer {
                         event_seq: Some(intent.event_seq.to_string()),
                         reason_code: intent.reason_code.clone(),
                         reason_summary: intent.reason_summary.clone(),
-                        receipt_ref: committed_receipt_tuple(intent, self.world.journal()),
+                        // Service event windows omit ReceiptAppended. Never
+                        // complete a signed observation with a mirror event.
+                        receipt_ref: if offline {
+                            committed_receipt_tuple(intent, self.world.journal())
+                        } else {
+                            None
+                        },
                         next_step: (intent.status == "blocked")
                             .then(|| "Recheck runtime state before resuming.".to_string()),
                         agency_read_model: None,
@@ -604,7 +627,9 @@ impl ViewerRuntimeLiveServer {
                 .filter(|value| !value.is_null());
         }
 
-        if let (Some(player_id), Some(agent_id)) = (snapshot_player_id, snapshot_bound_agent_id)
+        // This read model also consults host receipts and private memory.
+        if offline
+            && let (Some(player_id), Some(agent_id)) = (snapshot_player_id, snapshot_bound_agent_id)
             && self
                 .llm_sidecar
                 .agent_player_bindings
