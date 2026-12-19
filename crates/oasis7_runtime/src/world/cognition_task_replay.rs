@@ -46,6 +46,15 @@ impl World {
         if self.cognition["action_digests"].get(&record.commit_id) != Some(&json!(digest))
             || self.cognition["service_causal_proposals"].get(&key)
                 != Some(&json!(intent.causal_proposal))
+            || feedback.agent_subject != lineage.agent_id
+            || feedback.agent_session_id != lineage.agent_session_id
+            || feedback.agent_turn_id != lineage.agent_turn_id
+            || feedback.decision_request_id != lineage.decision_request_id
+            || feedback.request_digest != lineage.request_digest
+            || feedback.payload["status"] != "committed"
+            || feedback.payload["candidate_action_id"]
+                .as_u64()
+                .is_none_or(|id| lineage.action_id != format!("action:{id}"))
             || feedback.projection.envelope_digest.as_ref() != Some(&lineage.envelope_digest)
             || feedback.payload["runtime_receipt_id"] != lineage.receipt_id
             || receipt

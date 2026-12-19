@@ -317,6 +317,11 @@ fn checked_task_commit(
             replay = Some(result.receipt);
         }
     }
+    // Same-block prefixes can admit new work, but they cannot establish
+    // the original lease of an already durable cognition result.
+    if replay.is_some() && matched.is_none() {
+        return Err("task replay has no durable prefix".into());
+    }
     let context = matched
         .as_ref()
         .or_else(|| {

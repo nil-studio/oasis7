@@ -279,38 +279,52 @@ fn task_prefix_revision_rejects_unknown_and_non_prefix_opt_in() {
 }
 
 fn prepared_task_cognition_commit() -> (World, String, TaskContextIdentityV1, CognitionIntentV1) {
+    let (mut world, private, context, cognition, prefix) = staged_task_cognition_commit();
+    world.record_world_service_result(prefix).unwrap();
+    (world, private, context, cognition)
+}
+
+fn staged_task_cognition_commit() -> (
+    World,
+    String,
+    TaskContextIdentityV1,
+    CognitionIntentV1,
+    CanonicalIntentResultV1,
+) {
     let (mut world, private, intent) = prepared();
     let signed_prefix = sign_read_request("scheduler", intent.clone(), &private).unwrap();
     let receipt = world
         .apply_authenticated_scheduler(signed_prefix.clone())
         .unwrap();
     let payload = WorldServicePayloadV1::Scheduler(signed_prefix.clone());
-    world
-        .record_world_service_result(CanonicalIntentResultV1 {
-            request: SubmitIntentRequest {
-                contract_version: 1,
-                correlation: derive_correlation(
-                    WorldIdentity {
-                        world_id: "world".into(),
-                        genesis_digest: "fixture".into(),
-                    },
-                    &payload,
-                )
-                .unwrap(),
-                deadline_unix_ms: None,
-                signed_payload: payload,
-            },
-            action_id: 4,
-            committed_height: 4,
-            receipt,
-            rejected: None,
-        })
+    let prefix = CanonicalIntentResultV1 {
+        request: SubmitIntentRequest {
+            contract_version: 1,
+            correlation: derive_correlation(
+                WorldIdentity {
+                    world_id: "world".into(),
+                    genesis_digest: "fixture".into(),
+                },
+                &payload,
+            )
+            .unwrap(),
+            deadline_unix_ms: None,
+            signed_payload: payload,
+        },
+        action_id: 4,
+        committed_height: 4,
+        receipt,
+        rejected: None,
+    };
+    let mut captured = world.clone();
+    captured
+        .record_world_service_result(prefix.clone())
         .unwrap();
     let SchedulerOperationV1::TaskProviderPrefix { context } = intent.operation else {
         unreachable!()
     };
     let cognition = task_cognition_intent(
-        &world,
+        &captured,
         &context,
         Action::MoveAgent {
             agent_id: "agent".into(),
@@ -319,7 +333,7 @@ fn prepared_task_cognition_commit() -> (World, String, TaskContextIdentityV1, Co
         &signed_prefix.subject_public_key,
     )
     .unwrap();
-    (world, private, context, cognition)
+    (world, private, context, cognition, prefix)
 }
 
 fn cognition_result(
@@ -409,6 +423,25 @@ fn reject_replay(
             .is_err()
     );
     assert_eq!(world.snapshot(), before);
+}
+
+#[test]
+fn staged_prefix_admits_fresh_cognition_but_cannot_prove_a_past_lease() {
+    let (mut world, private, _, cognition, prefix) = staged_task_cognition_commit();
+    let captured = cognition.request.captured_base_binding.base_tick;
+    advance_to(&mut world, captured + 1);
+    let signed = sign_read_request("cognition", cognition, &private).unwrap();
+    let staged = std::slice::from_ref(&prefix);
+    let crate::cognition_disposition::AuthenticatedCognitionDisposition::Committed(receipt) = world
+        .commit_authenticated_cognition_disposition_staged(signed.clone(), staged)
+        .expect("same-block prefix can admit fresh cognition")
+    else {
+        panic!("missing first commit")
+    };
+    world
+        .record_world_service_result(cognition_result(&signed, receipt))
+        .unwrap();
+    reject_replay(&mut world, &signed, staged);
 }
 
 #[test]
