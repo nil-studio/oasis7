@@ -400,7 +400,7 @@ fn formal_cursor_restore_failure_is_atomic_and_existing_projection_cache_cannot_
     assert_eq!(client.formal_anchor_ref().unwrap(), origin);
     assert_err_contains(
         client.formal_cursor(),
-        "HistoryUnavailable: cursor has no proved current public projection",
+        "HistoryUnavailable: cursor frames do not start at the exact external origin",
     );
     let mut invalid = valid.clone();
     invalid.commit.binding.permission_generation += 1;
@@ -411,7 +411,7 @@ fn formal_cursor_restore_failure_is_atomic_and_existing_projection_cache_cannot_
     assert_eq!(client.formal_anchor_ref().unwrap(), origin);
     assert_err_contains(
         client.formal_cursor(),
-        "HistoryUnavailable: cursor has no proved current public projection",
+        "HistoryUnavailable: cursor frames do not start at the exact external origin",
     );
     client.restore_formal_cursor(&valid).unwrap();
     let before =
@@ -741,7 +741,7 @@ fn retained_recovery_e3_completes_original_frozen_tail_from_external_e1_pin() {
             &schema2_origin.digest().unwrap(),
             &trust,
         ),
-        "externally pinned formal checkpoint mismatch",
+        "fixed read checkpoint requires completed active authority head",
     );
     let origin_proof_digest = formal_qualified_proof_digest(&initial_proof).unwrap();
     let origin_qualification = FormalReadOriginQualificationV2 {
@@ -844,7 +844,7 @@ fn retained_recovery_e3_completes_original_frozen_tail_from_external_e1_pin() {
             &without_origin_digest,
             &schema2_origin_digest,
         ),
-        "externally pinned formal checkpoint mismatch",
+        "fixed read checkpoint requires completed active authority head",
     );
     assert_err_contains(
         verifier.verify_view(&reply, &request, &public(7)),
