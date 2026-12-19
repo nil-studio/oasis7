@@ -71,9 +71,7 @@ fn public_history_cursor_survives_new_projection_but_rejects_permission_change()
 }
 
 fn publish(server: &mut ViewerRuntimeLiveServer, view: VerifiedWorldView) {
-    server
-        .install_published_recovery_view(view, &server.world.snapshot())
-        .unwrap();
+    server.install_test_recovery_view(view);
 }
 
 fn require_unavailable(server: &ViewerRuntimeLiveServer) {
