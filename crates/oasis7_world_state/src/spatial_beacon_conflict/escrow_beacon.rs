@@ -703,35 +703,72 @@ impl WorldState {
     ) -> Result<ExpiredSiteBeaconsBatchV1, WorldError> {
         let mut batch_staged = self.clone();
         let mut registry = batch_staged.spatial_beacon_registry()?;
+        let Ok(res) = batch_staged.expire_due_site_beacons_in_registry_metered(
+            &mut registry,
+            base_action_id,
+            now,
+            |_, _| Ok::<(), std::convert::Infallible>(()),
+        );
+        let (receipts, all_events) = res?;
+        let encoded = batch_staged.store_spatial_beacon_registry(&registry);
+        *self = batch_staged;
+        Ok((receipts, all_events, encoded))
+    }
+    pub fn expire_due_site_beacons_in_registry_metered<E>(
+        &mut self,
+        registry: &mut SpatialBeaconRegistryV1,
+        base_action_id: ActionId,
+        now: WorldTime,
+        mut before_step: impl FnMut(&EscrowBeaconSlot, usize) -> Result<(), E>,
+    ) -> Result<Result<(Vec<SiteBeaconReleasedReceiptV1>, Vec<DomainEvent>), WorldError>, E> {
+        let is_due = |s: &&EscrowBeaconSlot| s.is_active() && now >= s.expires_at_tick;
         let due_ids: Vec<String> = registry
             .beacons_by_id
             .values()
-            .filter(|slot| slot.is_active() && now >= slot.expires_at_tick)
-            .map(|slot| slot.beacon_id.clone())
+            .filter(is_due)
+            .map(|s| s.beacon_id.clone())
             .collect();
-        let mut receipts = Vec::new();
-        let mut all_events = Vec::new();
+        let mut receipts = Vec::with_capacity(due_ids.len());
+        let mut all_events = Vec::with_capacity(due_ids.len());
         for (idx, beacon_id) in due_ids.into_iter().enumerate() {
             let Some(slot) = registry.beacons_by_id.get(&beacon_id).cloned() else {
                 continue;
             };
+            before_step(&slot, idx)?;
             let req_id = format!("auto-expire:{beacon_id}:{}", slot.expires_at_tick);
-            let (receipt, events, _) = batch_staged.release_active_beacon_escrow(
-                &mut registry,
+            match self.release_active_beacon_escrow_step(
+                registry,
                 slot,
                 base_action_id.saturating_add(idx as u64 + 1),
                 &req_id,
                 EscrowBeaconStatus::Expired,
                 now,
-            )?;
-            receipts.push(receipt);
-            all_events.extend(events);
+            ) {
+                Ok((receipt, events)) => {
+                    receipts.push(receipt);
+                    all_events.extend(events);
+                }
+                Err(err) => return Ok(Err(err)),
+            }
         }
-        let encoded = batch_staged.store_spatial_beacon_registry(&registry);
-        *self = batch_staged;
-        Ok((receipts, all_events, encoded))
+        Ok(Ok((receipts, all_events)))
     }
     fn release_active_beacon_escrow(
+        &mut self,
+        reg: &mut SpatialBeaconRegistryV1,
+        slot: EscrowBeaconSlot,
+        aid: ActionId,
+        req: &str,
+        st: EscrowBeaconStatus,
+        now: WorldTime,
+    ) -> Result<SiteBeaconReleasedResultV1, WorldError> {
+        let mut staged = self.clone();
+        let (rcpt, evs) = staged.release_active_beacon_escrow_step(reg, slot, aid, req, st, now)?;
+        let enc = staged.store_spatial_beacon_registry(reg);
+        *self = staged;
+        Ok((rcpt, evs, enc))
+    }
+    fn release_active_beacon_escrow_step(
         &mut self,
         registry: &mut SpatialBeaconRegistryV1,
         mut slot: EscrowBeaconSlot,
@@ -739,8 +776,7 @@ impl WorldState {
         request_id: &str,
         terminal_status: EscrowBeaconStatus,
         now: WorldTime,
-    ) -> Result<SiteBeaconReleasedResultV1, WorldError> {
-        let mut staged = self.clone();
+    ) -> Result<(SiteBeaconReleasedReceiptV1, Vec<DomainEvent>), WorldError> {
         let mut events = Vec::new();
         let released_balance = slot.locked_escrow_balance;
         if released_balance > 0 {
@@ -748,7 +784,7 @@ impl WorldState {
                 EscrowBeaconSide::SellMaterial => {
                     let tid = deterministic_beacon_transfer_id(action_id, 0xBEAC_0003, request_id);
                     stage_material_transfer(
-                        &mut staged,
+                        self,
                         &mut events,
                         tid,
                         &slot.maker_owner_id,
@@ -768,7 +804,7 @@ impl WorldState {
                         EscrowSettlementCurrency::MainTokenOc => slot.oc_custody_account_id(),
                     };
                     stage_settlement_transfer(
-                        &mut staged,
+                        self,
                         &mut events,
                         slot.settlement_currency,
                         &custody_src,
@@ -804,9 +840,7 @@ impl WorldState {
         registry
             .release_receipts_by_request
             .insert(request_id.to_string(), receipt.clone());
-        let encoded = staged.store_spatial_beacon_registry(registry);
-        *self = staged;
-        Ok((receipt, events, encoded))
+        Ok((receipt, events))
     }
     pub fn site_beacon_fulfilled_receipts_for_party(
         &self,

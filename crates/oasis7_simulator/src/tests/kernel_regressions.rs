@@ -1094,16 +1094,18 @@ fn kernel_classify_owner_handoff_mode_distinguishes_colocated_and_cross_location
 fn kernel_location_fragment_material_yield_and_radiation_decay_table_differentiates_five_kinds() {
     use MaterialKind::{Carbon, Composite, Ice, Metal, Silicate};
     let mut k = WorldKernel::new();
-    let kinds = [
+    for (i, (id, material)) in [
         ("f-sil", Silicate),
         ("f-met", Metal),
         ("f-ice", Ice),
         ("f-car", Carbon),
         ("f-cmp", Composite),
-    ];
-    for (i, (id, m)) in kinds.into_iter().enumerate() {
-        let p = LocationProfile {
-            material: m,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let profile = LocationProfile {
+            material,
             radius_cm: 250,
             radiation_emission_per_tick: 0,
         };
@@ -1111,7 +1113,7 @@ fn kernel_location_fragment_material_yield_and_radiation_decay_table_differentia
             location_id: id.into(),
             name: id.into(),
             pos: pos(i as i64 * 100_000, 0),
-            profile: p,
+            profile,
         });
     }
     k.step_until_empty();

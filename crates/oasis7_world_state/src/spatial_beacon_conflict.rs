@@ -602,34 +602,32 @@ impl WorldState {
         self.module_states.contains_key(M4_SPATIAL_BEACON_STATE_KEY)
     }
     pub fn site_ambient_wear_factor_bps(&self, site_id: &str, now: WorldTime) -> u32 {
-        let Some(b) = self
-            .has_spatial_beacon_registry()
-            .then(|| self.spatial_beacon_registry().ok())
-            .flatten()
-            .and_then(|r| r.site_environments.get(site_id).cloned())
-        else {
+        if !self.has_spatial_beacon_registry() {
+            return 10_000;
+        }
+        let Ok(reg) = self.spatial_beacon_registry() else {
             return 10_000;
         };
+        let Some(b) = reg.site_environments.get(site_id) else {
+            return 10_000;
+        };
+        let wear = self.active_chunk_wear_multiplier_bps(b.chunk_coord, now);
         b.material
             .ambient_decay_multiplier_m()
-            .saturating_mul(self.active_chunk_wear_multiplier_bps(b.chunk_coord, now))
+            .saturating_mul(wear)
             .max(10_000)
-    }
-    pub fn ledger_spatial_chunk(&self, ledger: &MaterialLedgerId) -> Option<ChunkCoord> {
-        self.ledger_spatial_chunk_at(ledger, self.time)
     }
     pub fn ledger_spatial_chunk_at(
         &self,
-        ledger: &MaterialLedgerId,
+        l: &MaterialLedgerId,
         now: WorldTime,
     ) -> Option<ChunkCoord> {
         let reg = self.spatial_beacon_registry().ok()?;
-        match ledger {
+        match l {
             MaterialLedgerId::Site(s) => reg.site_environments.get(s).map(|b| b.chunk_coord),
-            MaterialLedgerId::Factory(f) => self
-                .factories
-                .get(f)
-                .and_then(|x| reg.site_environments.get(&x.site_id))
+            MaterialLedgerId::Factory(f) => reg
+                .site_environments
+                .get(&self.factories.get(f)?.site_id)
                 .map(|b| b.chunk_coord),
             MaterialLedgerId::Agent(a) => {
                 if let Some(au) = self
@@ -650,95 +648,85 @@ impl WorldState {
     }
     pub fn effective_transit_loss_bps_per_km_for_transfer(
         &self,
-        base_bps: i64,
-        from: &MaterialLedgerId,
-        to: &MaterialLedgerId,
-        routes: &[String],
+        b: i64,
+        f: &MaterialLedgerId,
+        t: &MaterialLedgerId,
+        r: &[String],
         now: WorldTime,
     ) -> i64 {
         if !self.has_spatial_beacon_registry() {
-            return base_bps.max(0);
+            return b.max(0);
         }
-        let chunks: Vec<_> = [from, to]
+        let ch: Vec<_> = [f, t]
             .into_iter()
             .filter_map(|l| self.ledger_spatial_chunk_at(l, now))
             .collect();
-        self.effective_transit_loss_bps_with_spatial_crises(base_bps, 1, routes, &chunks, now)
+        self.effective_transit_loss_bps_with_spatial_crises(b, 1, r, &ch, now)
     }
     pub fn is_site_mining_ore_kind(k: &str) -> bool {
-        matches!(
-            k,
-            "iron_ore"
-                | "copper_ore"
-                | "silicate_ore"
-                | "carbon_fuel"
-                | "water_ice_fuel"
-                | "resin_precursor"
-        )
+        [
+            "iron_ore",
+            "copper_ore",
+            "silicate_ore",
+            "carbon_fuel",
+            "water_ice_fuel",
+            "resin_precursor",
+        ]
+        .contains(&k)
     }
     pub fn scale_site_mining_output_amount(
         &self,
-        site_id: &str,
-        recipe_id: &str,
+        site: &str,
+        rec: &str,
         kind: &str,
-        nominal: i64,
+        nom: i64,
     ) -> i64 {
         let ore = Self::is_site_mining_ore_kind(kind);
-        if nominal <= 0
+        if nom <= 0
             || !self.has_spatial_beacon_registry()
-            || (!ore && !recipe_id.contains("miner.extract_"))
+            || (!ore && !rec.contains("miner.extract_"))
         {
-            return nominal;
+            return nom;
         }
-        let Some(b) = self
-            .spatial_beacon_registry()
-            .ok()
-            .and_then(|r| r.site_environments.get(site_id).cloned())
-        else {
-            return nominal;
+        let Ok(reg) = self.spatial_beacon_registry() else {
+            return nom;
         };
-        ((nominal as i128)
-            * (ore_yield_bps_for_fragment_material(b.material, if ore { kind } else { recipe_id })
-                as i128)
-            / 10_000) as i64
+        let Some(b) = reg.site_environments.get(site) else {
+            return nom;
+        };
+        let y =
+            ore_yield_bps_for_fragment_material(b.material, if ore { kind } else { rec }) as i128;
+        ((nom as i128) * y / 10_000) as i64
     }
     pub fn plan_site_power_plant_settlement_with_spatial_crises(
         &self,
-        factory_id: &str,
-        prev_ppm: i64,
-        next_ppm: i64,
-        reason: &str,
+        fid: &str,
+        prev: i64,
+        next: i64,
+        rsn: &str,
         now: WorldTime,
     ) -> crate::state::PowerPlantTickSettlementOutcome {
         use crate::state::{
             PowerPlantTickSettlementOutcome as Out,
             plan_power_plant_periodic_settlement_from_parts as plan,
         };
-        let Some(f) = self.factories.get(factory_id) else {
+        let Some(f) = self.factories.get(fid) else {
             return Out::NotPowerPlant;
         };
-        let elec = self
+        let el = self
             .agents
             .get(&f.builder_agent_id)
             .map(|c| c.state.resources.get(ResourceKind::Electricity));
-        let fuel = oasis7_agent_api::world_quote::power_plant_generation_profile_for_spec(&f.spec)
-            .and_then(|p| p.fuel_input_per_tick)
-            .map_or(0, |x| {
-                ledger_material_balance(self, &f.input_ledger, &x.kind)
-            });
-        let Out::Credited(mut c) = plan(
-            f,
-            f.durability_ppm,
-            prev_ppm,
-            next_ppm,
-            reason,
-            elec.map(|_| 0),
-            fuel,
-        ) else {
-            return plan(f, f.durability_ppm, prev_ppm, next_ppm, reason, elec, fuel);
+        let gp = oasis7_agent_api::world_quote::power_plant_generation_profile_for_spec(&f.spec);
+        let fuel = gp.and_then(|p| p.fuel_input_per_tick).map_or(0, |x| {
+            ledger_material_balance(self, &f.input_ledger, &x.kind)
+        });
+        let Out::Credited(mut c) = plan(f, f.durability_ppm, prev, next, rsn, el.map(|_| 0), fuel)
+        else {
+            return plan(f, f.durability_ppm, prev, next, rsn, el, fuel);
         };
         let (before, att) = (
-            elec.unwrap_or(0),
+            el.unwrap_or(0),
             self.effective_power_output_with_spatial_crises(
                 &f.site_id,
                 c.electricity_credited,

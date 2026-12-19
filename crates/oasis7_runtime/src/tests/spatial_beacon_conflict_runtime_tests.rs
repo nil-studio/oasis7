@@ -1,6 +1,4 @@
-use crate::{
-    Action, ActionId, CausedBy, DomainEvent, MaterialLedgerId, World, WorldEventBody, WorldTime,
-};
+use crate::{Action, ActionId, CausedBy, DomainEvent, L, World, WorldEventBody, WorldTime};
 use oasis7_agent_api::spatial_beacon::*;
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_agent_api::world_geometry::{CHUNK_SIZE_X_CM, ChunkCoord};
@@ -11,15 +9,14 @@ use serde::de::DeserializeOwned;
 fn js<T: DeserializeOwned>(s: impl AsRef<str>) -> T {
     serde_json::from_str(s.as_ref()).unwrap()
 }
-fn ag(s: &str) -> MaterialLedgerId {
-    MaterialLedgerId::agent(s)
-}
-fn st(s: &str) -> MaterialLedgerId {
-    MaterialLedgerId::site(s)
-}
 fn p4(s: &str) -> (&str, &str, &str, &str) {
-    let v: Vec<&str> = s.split(':').collect();
-    (v[0], v[1], v[2], v[3])
+    let mut i = s.split(':');
+    (
+        i.next().unwrap(),
+        i.next().unwrap(),
+        i.next().unwrap(),
+        i.next().unwrap(),
+    )
 }
 fn reg(w: &mut World, csv: &str) {
     for row in csv.split(',') {
@@ -53,27 +50,33 @@ fn site(w: &mut World, spec: &str, (cx, cy): (i32, i32), peers: &str) {
 }
 fn build_fac(w: &mut World, b: &str, s: &str, spec: FactoryModuleSpec) {
     for c in &spec.build_cost {
-        set_mat(w, ag(b), &c.kind, c.amount);
+        set_mat(w, L::agent(b), &c.kind, c.amount);
     }
     let prev = w
         .agent_resource_balance(b, ResourceKind::Electricity)
         .unwrap_or(0);
     w.set_agent_resource_balance(b, ResourceKind::Electricity, prev + 30)
         .unwrap();
-    let tags = serde_json::to_string(&spec.tags).unwrap();
-    let (fid, tier, slots) = (&spec.factory_id, spec.tier, spec.recipe_slots);
+    let (fid, tier, slots, tags) = (
+        &spec.factory_id,
+        spec.tier,
+        spec.recipe_slots,
+        serde_json::to_string(&spec.tags).unwrap(),
+    );
     w.set_factory_construction_power_profile(js(format!(r#"{{"factory_id":"{fid}","factory_kind":"{fid}","electricity_amount":10,"mode":"start_only_sink","authority_revision":1,"active":true}}"#))).unwrap();
     w.upsert_factory_profile(js(format!(
         r#"{{"factory_id":"{fid}","tier":{tier},"recipe_slots":{slots},"tags":{tags}}}"#
     )))
     .unwrap();
+    let (builder_agent_id, site_id) = (b.into(), s.into());
     w.submit_action(Action::BuildFactory {
-        builder_agent_id: b.into(),
-        site_id: s.into(),
+        builder_agent_id,
+        site_id,
         spec,
     });
-    w.step().unwrap();
-    w.step().unwrap();
+    for _ in 0..2 {
+        w.step().unwrap();
+    }
 }
 fn post(w: &mut World, spec: &str, (qty, price, exp): (i64, i64, WorldTime)) -> ActionId {
     let (m, req, bid, s) = p4(spec);
@@ -89,32 +92,21 @@ fn fill(w: &mut World, spec: &str, (rev, qty): (u64, i64)) -> ActionId {
     ));
     w.submit_action(encode_site_beacon_body_action(t, &cmd))
 }
-fn xfer(
-    w: &mut World,
-    a: &str,
-    from: &MaterialLedgerId,
-    to: &MaterialLedgerId,
-    (amt, km): (i64, i64),
-) -> ActionId {
+fn xfer(w: &mut World, a: &str, f: &L, t: &L, (amt, km): (i64, i64)) -> ActionId {
     let (fj, tj) = (
-        serde_json::to_string(from).unwrap(),
-        serde_json::to_string(to).unwrap(),
+        serde_json::to_string(f).unwrap(),
+        serde_json::to_string(t).unwrap(),
     );
     w.submit_action(js(format!(r#"{{"type":"TransferMaterial","data":{{"requester_agent_id":"{a}","from_ledger":{fj},"to_ledger":{tj},"kind":"hardware_part","amount":{amt},"distance_km":{km},"route_ids":[],"auto_reroute":false}}}}"#)))
 }
 fn mine(w: &mut World, a: &str, f: &str, ore: &str, amt: i64) -> ActionId {
     w.submit_action(js(format!(r#"{{"type":"ScheduleRecipe","data":{{"requester_agent_id":"{a}","factory_id":"{f}","recipe_id":"recipe.miner.extract_{ore}","plan":{{"accepted_batches":1,"consume":[],"produce":[{{"kind":"{ore}","amount":{amt}}}],"byproducts":[],"power_required":2,"duration_ticks":1}},"logistics_route_ids":[],"logistics_path_ids":[]}}}}"#)))
 }
-fn set_mat(w: &mut World, l: MaterialLedgerId, k: &str, v: i64) {
+fn set_mat(w: &mut World, l: L, k: &str, v: i64) {
     w.set_ledger_material_balance(l, k, v).unwrap();
 }
-fn mat(w: &World, l: &MaterialLedgerId, k: &str) -> i64 {
+fn mat(w: &World, l: &L, k: &str) -> i64 {
     w.ledger_material_balance(l, k)
-}
-fn set_res(w: &mut World, id: &str, el: i64, da: i64) {
-    for (k, v) in [(ResourceKind::Electricity, el), (ResourceKind::Data, da)] {
-        w.set_agent_resource_balance(id, k, v).unwrap();
-    }
 }
 fn el_of(w: &World, id: &str) -> i64 {
     w.agent_resource_balance(id, ResourceKind::Electricity)
@@ -127,18 +119,21 @@ fn vis(w: &World, id: &str) -> Vec<SpatialCrisisForecastProjectionV1> {
     w.state()
         .project_visible_spatial_crises_for_agent(id, w.state().time, 1)
 }
-fn quote(w: &World, f: &MaterialLedgerId, t: &MaterialLedgerId) -> crate::LogisticsTransferQuote {
+fn quote(w: &World, f: &L, t: &L) -> crate::LogisticsTransferQuote {
     w.logistics_transfer_quote("op-met", f, t, "hardware_part", 100, 10, None)
         .unwrap()
 }
 fn rejected(w: &World, aid: ActionId) -> bool {
-    w.journal().events.iter().any(|e| {
-        e.caused_by == Some(CausedBy::Action(aid))
-            && matches!(
-                e.body,
-                WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
-            )
-    })
+    let is_rej = |b: &WorldEventBody| {
+        matches!(
+            b,
+            WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+        )
+    };
+    w.journal()
+        .events
+        .iter()
+        .any(|e| e.caused_by == Some(CausedBy::Action(aid)) && is_rej(&e.body))
 }
 #[test]
 fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beacon_lifecycle() {
@@ -147,15 +142,10 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         &mut w,
         "op-sil:0:0,op-met:2:0,obs-far:12:12,maker:1:1,taker-a:1:1,taker-b:1:1",
     );
-    site(&mut w, "loc-sil:site-sil:silicate:op-sil", (0, 0), "");
-    site(&mut w, "loc-met:site-met:metal:op-met", (2, 0), "");
-    site(&mut w, "loc-far:site-far:carbon:obs-far", (12, 12), "");
-    site(
-        &mut w,
-        "loc-d:site-depot-a:silicate:maker",
-        (1, 1),
-        "taker-a,taker-b",
-    );
+    for r in "loc-sil:site-sil:silicate:op-sil#0#0#;loc-met:site-met:metal:op-met#2#0#;loc-far:site-far:carbon:obs-far#12#12#;loc-d:site-depot-a:silicate:maker#1#1#taker-a,taker-b".split(';') {
+        let v: Vec<&str> = r.split('#').collect();
+        site(&mut w, v[0], (v[1].parse().unwrap(), v[2].parse().unwrap()), v[3]);
+    }
     let mut s_sil =
         progression_factory_spec(FACTORY_KIND_RADIATION_POWER_MK1, "plant-sil").unwrap();
     (
@@ -188,22 +178,26 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         let mut m_spec = progression_factory_spec(FACTORY_KIND_MINER_MK1, "miner-q").unwrap();
         m_spec.build_time_ticks = 1;
         build_fac(&mut qw, "op-met", "site-met", m_spec);
-        set_mat(&mut qw, st("site-met"), MATERIAL_FRAGMENT_IRON_VEIN, 16);
-        qw.state.starter_oc_claims.insert(
-            "op-met".into(),
-            js(r#"{"agent_id":"op-met","player_id":"p-met","amount":1,"claimed_at":0}"#),
+        set_mat(
+            &mut qw,
+            L::site("site-met"),
+            MATERIAL_FRAGMENT_IRON_VEIN,
+            16,
         );
+        let clm = js(r#"{"agent_id":"op-met","player_id":"p-met","amount":1,"claimed_at":0}"#);
+        qw.state.starter_oc_claims.insert("op-met".into(), clm);
         qw.bind_cognition_runtime("w-q", "main", 0, None, "pending", 0)
             .unwrap();
         let g: AgentDelegationGrantV1 = js(
             r#"{"grant_id":"g-miner","source_id":"starter_claim:op-met:0","issuer_id":"p-met","owner_id":"p-met","agent_id":"op-met","object_id":"miner-q","action_kinds":["ScheduleRecipe"],"revision":1,"period_id":"p0","valid_from_tick":0,"valid_until_tick":1000,"limit_units":500,"resource_kind":"electricity","revoked":false}"#,
         );
         qw.install_agent_delegation_grant(g).unwrap();
+        let rec = RECIPE_MINER_EXTRACT_IRON_ORE;
         let rq = qw
-            .builtin_recipe_quote("op-met", "miner-q", RECIPE_MINER_EXTRACT_IRON_ORE, 1)
+            .builtin_recipe_quote("op-met", "miner-q", rec, 1)
             .unwrap();
         let lq = qw
-            .builtin_recipe_liquidity_quote("op-met", "miner-q", RECIPE_MINER_EXTRACT_IRON_ORE)
+            .builtin_recipe_liquidity_quote("op-met", "miner-q", rec)
             .unwrap();
         let exp = [MaterialStack::new("iron_ore", 12)];
         assert_eq!(rq.preview.unwrap().produce, exp);
@@ -217,26 +211,29 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     );
     assert_eq!((w_sil, w_met), (2_000, 6_000));
     w.upsert_material_profile(js(r#"{"kind":"hardware_part","tier":2,"category":"component","stack_limit":500,"transport_loss_class":"low","decay_bps_per_tick":0,"default_priority":"standard"}"#)).unwrap();
-    let (site_met, obs_far, depot) = (st("site-met"), ag("obs-far"), st("site-depot-a"));
+    let (site_met, obs_far, depot) = (
+        L::site("site-met"),
+        L::agent("obs-far"),
+        L::site("site-depot-a"),
+    );
     set_mat(&mut w, site_met.clone(), "hardware_part", 200);
     let (now, af) = (w.state().time, w.state().time + 3);
     let modif: CrisisRuleModifier = js(
         r#"{"route_loss_multiplier_bps":30000,"route_loss_surcharge_bps_per_km":40,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":20000}"#,
     );
     let anchor = SpatialCrisisAnchor::Chunk(ChunkCoord { x: 2, y: 0, z: 0 });
-    w.register_spatial_crisis_v2(
+    let cr =
         CrisisInstanceV2::new_checked("c-met", "flare", 3, anchor, now, 3, af, af + 4, modif, now)
-            .unwrap(),
-    )
-    .unwrap();
+            .unwrap();
+    w.register_spatial_crisis_v2(cr).unwrap();
     set_mat(&mut w, obs_far.clone(), "sensor_pack", 5);
     assert_eq!((vis(&w, "op-met").len(), vis(&w, "obs-far").len()), (1, 0));
     w.register_mounted_sensor_pack("slot-far", "obs-far", Some("site-far".into()))
         .unwrap();
-    let ff = vis(&w, "obs-far");
-    assert_eq!(
-        (ff[0].visibility_source, ff[0].current_tick_inflicts_loss),
-        (CrisisForecastVisibilitySource::MountedSensorPack, false)
+    let ff = &vis(&w, "obs-far")[0];
+    assert!(
+        ff.visibility_source == CrisisForecastVisibilitySource::MountedSensorPack
+            && !ff.current_tick_inflicts_loss
     );
     assert_eq!(quote(&w, &site_met, &obs_far).loss_bps, 5);
     let dur = dur_of(&w, "plant-met");
@@ -269,22 +266,23 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         aq.expected_received_amount
     );
     for id in ["maker", "taker-a", "taker-b", "obs-far"] {
-        set_res(&mut w, id, 100, 0);
+        w.set_agent_resource_balance(id, ResourceKind::Electricity, 100)
+            .unwrap();
     }
     set_mat(&mut w, depot.clone(), "hardware_part", 10);
     let (baseline, exp) = (w.snapshot(), w.state().time + 4);
     post(&mut w, "maker:rp1:b1:site-depot-a", (8, 5, exp));
     w.step().unwrap();
     assert_eq!(mat(&w, &depot, "hardware_part"), 2);
-    let ds = xfer(&mut w, "maker", &depot, &st("site-far"), (5, 100));
+    let ds = xfer(&mut w, "maker", &depot, &L::site("site-far"), (5, 100));
     let rem = fill(&mut w, "obs-far:rf-rem:site-depot-a:b1", (1, 5));
     fill(&mut w, "taker-a:rf-a:site-depot-a:b1", (1, 5));
     let cas = fill(&mut w, "taker-b:rf-b:site-depot-a:b1", (1, 3));
     w.step().unwrap();
     assert!(rejected(&w, ds) && rejected(&w, rem) && rejected(&w, cas));
     let (ta, tb) = (
-        mat(&w, &ag("taker-a"), "hardware_part"),
-        mat(&w, &ag("taker-b"), "hardware_part"),
+        mat(&w, &L::agent("taker-a"), "hardware_part"),
+        mat(&w, &L::agent("taker-b"), "hardware_part"),
     );
     assert_eq!(
         (ta, tb, el_of(&w, "maker"), el_of(&w, "taker-a")),
@@ -299,9 +297,9 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         w.step().unwrap();
     }
     assert_eq!(mat(&w, &depot, "hardware_part"), 5);
-    let replayed = World::from_snapshot(baseline, w.journal().clone()).unwrap();
+    let rep = World::from_snapshot(baseline, w.journal().clone()).unwrap();
     assert_eq!(
-        replayed.state().spatial_beacon_registry().unwrap(),
-        w.state().spatial_beacon_registry().unwrap()
+        rep.state().spatial_beacon_registry(),
+        w.state().spatial_beacon_registry()
     );
 }

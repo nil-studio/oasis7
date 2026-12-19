@@ -329,34 +329,46 @@ impl BudgetedSpatialPhysics {
             ore_yield_bps_for_fragment_material(env.material, if ore { kind } else { recipe_id });
         Ok(((nominal as i128).saturating_mul(y as i128) / 10_000) as i64)
     }
+    fn chunk_mod<C: FnMut() -> bool>(
+        &self,
+        site_id: &str,
+        now: WorldTime,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<(&BudgetedSiteEnv, u32, u32)>> {
+        pay_lookup(self.sites.len(), site_id, ctx)?;
+        let Some(env) = self.sites.get(site_id) else {
+            return Ok(None);
+        };
+        ctx.charge_work(
+            1 + self.crises.len() as u64,
+            (self.crises.len() * size_of::<CrisisInstanceV2>()) as u64,
+        )?;
+        let (mut wear, mut att) = (10_000u32, 0u32);
+        for c in &self.crises {
+            if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == env.chunk_coord) {
+                let eff = c.effective_modifier_at_tick(now);
+                (wear, att) = (
+                    wear.max(eff.ambient_wear_multiplier_bps),
+                    att.max(eff.power_attenuation_bps),
+                );
+            }
+        }
+        Ok(Some((env, wear, att)))
+    }
     pub(in super::super) fn site_wear_bps<C: FnMut() -> bool>(
         &self,
         site_id: &str,
         now: WorldTime,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<u32> {
-        pay_lookup(self.sites.len(), site_id, ctx)?;
-        let Some(env) = self.sites.get(site_id) else {
-            return Ok(10_000);
-        };
-        ctx.charge_work(
-            1 + self.crises.len() as u64,
-            (self.crises.len() * size_of::<CrisisInstanceV2>()) as u64,
-        )?;
-        let mut max_bps = 10_000u32;
-        for c in &self.crises {
-            if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == env.chunk_coord) {
-                max_bps = max_bps.max(
-                    c.effective_modifier_at_tick(now)
-                        .ambient_wear_multiplier_bps,
-                );
-            }
-        }
-        Ok(env
-            .material
-            .ambient_decay_multiplier_m()
-            .saturating_mul(max_bps)
-            .max(10_000))
+        Ok(match self.chunk_mod(site_id, now, ctx)? {
+            Some((env, wear, _)) => env
+                .material
+                .ambient_decay_multiplier_m()
+                .saturating_mul(wear)
+                .max(10_000),
+            None => 10_000,
+        })
     }
     pub(in super::super) fn attenuate_power<C: FnMut() -> bool>(
         &self,
@@ -368,22 +380,11 @@ impl BudgetedSpatialPhysics {
         if gross <= 0 {
             return Ok(0);
         }
-        pay_lookup(self.sites.len(), site_id, ctx)?;
-        let Some(env) = self.sites.get(site_id) else {
+        let Some((_, _, att)) = self.chunk_mod(site_id, now, ctx)? else {
             return Ok(gross);
         };
-        ctx.charge_work(
-            1 + self.crises.len() as u64,
-            (self.crises.len() * size_of::<CrisisInstanceV2>()) as u64,
-        )?;
-        let mut att = 0u32;
-        for c in &self.crises {
-            if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == env.chunk_coord) {
-                att = att.max(c.effective_modifier_at_tick(now).power_attenuation_bps);
-            }
-        }
-        let keep = 10_000u32.saturating_sub(att.min(10_000));
-        Ok(((gross as i128).saturating_mul(keep as i128) / 10_000).clamp(0, gross as i128) as i64)
+        let keep = 10_000u32.saturating_sub(att.min(10_000)) as i128;
+        Ok(((gross as i128 * keep) / 10_000).clamp(0, gross as i128) as i64)
     }
 }
 pub(in super::super) type SpatialTransitView<'r, 'w> = (

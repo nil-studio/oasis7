@@ -30,63 +30,44 @@ impl World {
     }
     pub fn bind_site_fragment_environment(
         &mut self,
-        binding: SiteFragmentEnvironmentBindingV1,
+        b: SiteFragmentEnvironmentBindingV1,
     ) -> Result<(), WorldError> {
-        let id = binding.site_id.clone();
-        let enc = self.state.clone().bind_site_fragment_environment(binding)?;
-        self.append_reg(
-            format!("bind-site-fragment-env-{id}-{}", self.state.time),
-            enc,
-        )
+        let (id, t) = (b.site_id.clone(), self.state.time);
+        let enc = self.state.clone().bind_site_fragment_environment(b)?;
+        self.append_reg(format!("bind-site-fragment-env-{id}-{t}"), enc)
     }
     pub fn register_mounted_sensor_pack(
         &mut self,
-        slot_id: impl Into<String>,
+        slot: impl Into<String>,
         owner: impl Into<String>,
         site: Option<String>,
     ) -> Result<(), WorldError> {
-        let slot_id = slot_id.into();
-        let enc = self.state.clone().register_mounted_sensor_pack(
-            slot_id.clone(),
-            owner,
-            site,
-            self.state.time,
-        )?;
-        self.append_reg(
-            format!("mount-sensor-pack-{slot_id}-{}", self.state.time),
-            enc,
-        )
-    }
-    pub fn register_spatial_crisis_v2(
-        &mut self,
-        crisis: CrisisInstanceV2,
-    ) -> Result<(), WorldError> {
-        let cid = crisis.crisis_id.clone();
+        let (slot, t) = (slot.into(), self.state.time);
         let enc = self
             .state
             .clone()
-            .register_spatial_crisis_v2(crisis, self.state.time)?;
-        self.append_reg(
-            format!("register-spatial-crisis-{cid}-{}", self.state.time),
-            enc,
-        )
+            .register_mounted_sensor_pack(slot.clone(), owner, site, t)?;
+        self.append_reg(format!("mount-sensor-pack-{slot}-{t}"), enc)
+    }
+    pub fn register_spatial_crisis_v2(&mut self, c: CrisisInstanceV2) -> Result<(), WorldError> {
+        let (cid, t) = (c.crisis_id.clone(), self.state.time);
+        let enc = self.state.clone().register_spatial_crisis_v2(c, t)?;
+        self.append_reg(format!("register-spatial-crisis-{cid}-{t}"), enc)
     }
     pub fn evaluate_site_mining_recipe_output(
         &self,
         site: &str,
-        recipe: &str,
+        rec: &str,
         prod: &[MaterialStack],
     ) -> Vec<MaterialStack> {
-        prod.iter()
-            .map(|s| {
-                MaterialStack::new(
-                    &s.kind,
-                    self.state
-                        .scale_site_mining_output_amount(site, recipe, &s.kind, s.amount),
-                )
-            })
-            .filter(|s| s.amount > 0)
-            .collect()
+        let scale = |s: &MaterialStack| {
+            MaterialStack::new(
+                &s.kind,
+                self.state
+                    .scale_site_mining_output_amount(site, rec, &s.kind, s.amount),
+            )
+        };
+        prod.iter().map(scale).filter(|s| s.amount > 0).collect()
     }
     fn reject_beacon_hot(
         &mut self,

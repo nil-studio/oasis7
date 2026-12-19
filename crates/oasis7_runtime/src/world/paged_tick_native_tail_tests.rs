@@ -508,31 +508,51 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     use super::super::super::super::spatial_beacon::BudgetedSpatialPhysics as Phys;
     let mut big = w.clone();
     big.bind_site_fragment_environment(j(&format!(r#"{{"site_id":"{}","location_id":"lb","chunk_coord":{{"x":1,"y":0,"z":0}},"material":"ice","is_micro_depot":false,"manifest_version":1}}"#, "s".repeat(20_000)))).unwrap();
-    for (src, cap, limit_polls) in [
+    for (src, cap, lim) in [
         (w.clone(), 256, usize::MAX),
-        (w, MAX, 8),
+        (w.clone(), MAX, 8),
         (big.clone(), 16_384, usize::MAX),
     ] {
-        let polls = Cell::new(0usize);
+        let p = Cell::new(0usize);
         with_frame(
             src,
             || {
-                polls.set(polls.get() + 1);
-                polls.get() > limit_polls
+                p.set(p.get() + 1);
+                p.get() > lim
             },
             |f, mem| {
                 let b = mem.used();
                 assert!(
                     f.contribute(|ctx| Phys::decode_from_state(&f.base.state, false, cap, ctx))
                         .is_err()
+                        && mem.used() == b
                 );
-                assert_eq!(mem.used(), b);
             },
         );
     }
+    let mut exp_many = w.clone();
+    let mut mreg = exp_many.state.spatial_beacon_registry().unwrap();
+    for i in 0..16 {
+        mreg.beacons_by_id.insert(format!("be-{i}"), j(&format!(r#"{{"beacon_id":"be-{i}","site_id":"s-{i}","location_id":"l","maker_owner_id":"{builder_id}","maker_material_ledger":"site:input","side":"sell_material","material_kind":"iron_ore","remaining_qty":1,"settlement_currency":"electricity","unit_price_electricity_or_oc":1,"locked_escrow_balance":0,"expires_at_tick":0,"revision":1,"status":"active"}}"#)));
+    }
+    exp_many
+        .state
+        .module_states
+        .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), mreg.encode_bytes());
+    let epolls = Cell::new(0usize);
+    with_frame(
+        exp_many,
+        || {
+            epolls.set(epolls.get() + 1);
+            epolls.get() > 28
+        },
+        |f, mem| {
+            let b = mem.used();
+            assert!(f.publish_spatial_beacon_tail(MAX).is_err() && mem.used() == b);
+        },
+    );
     with_frame(big, no_stop, |f, mem| {
         let b = mem.used();
-        assert!(f.publish_spatial_beacon_tail(256).is_err());
-        assert_eq!(mem.used(), b);
+        assert!(f.publish_spatial_beacon_tail(256).is_err() && mem.used() == b);
     });
 }

@@ -446,7 +446,6 @@ use oasis7_agent_api::spatial_beacon::{
     fragment_material_industrial_profile as frag_prof,
     ore_yield_bps_for_fragment_material as ore_bps,
 };
-// dark: #9840
 pub const fn fragment_material_kind_for_material(m: MaterialKind) -> FMat {
     match m {
         MaterialKind::Silicate => FMat::Silicate,
@@ -456,7 +455,6 @@ pub const fn fragment_material_kind_for_material(m: MaterialKind) -> FMat {
         MaterialKind::Composite => FMat::Composite,
     }
 }
-// dark: #9840
 pub const fn material_kind_for_fragment_material(k: FMat) -> MaterialKind {
     match k {
         FMat::Silicate => MaterialKind::Silicate,
@@ -466,23 +464,18 @@ pub const fn material_kind_for_fragment_material(k: FMat) -> MaterialKind {
         FMat::Composite => MaterialKind::Composite,
     }
 }
-// dark: #9840
 pub fn fragment_industrial_profile_for_material(m: MaterialKind) -> FragProf {
     frag_prof(fragment_material_kind_for_material(m))
 }
-// dark: #9840
 pub fn material_ore_yield_bps(m: MaterialKind, kind_or_recipe: &str) -> u32 {
     ore_bps(fragment_material_kind_for_material(m), kind_or_recipe)
 }
-// dark: #9840
 pub const fn material_ambient_decay_multiplier_m(m: MaterialKind) -> u32 {
     fragment_material_kind_for_material(m).ambient_decay_multiplier_m()
 }
-// dark: #9840
 pub const fn material_periodic_ambient_decay_ppm(m: MaterialKind) -> i64 {
     fragment_material_kind_for_material(m).periodic_ambient_decay_ppm()
 }
-// dark: #9840
 pub fn scale_miner_output_for_material(m: MaterialKind, kind_or_recipe: &str, nominal: i64) -> i64 {
     if nominal <= 0 {
         return 0;
