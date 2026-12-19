@@ -419,7 +419,12 @@ impl ViewerRuntimeLiveServer {
                     self.offline_prompt_goal(agent_id, snapshot_player_id?)?;
                 // Local Prompt guidance has no Runtime position or receipt.
                 Some(crate::runtime_host::archive::PlayerGameplayPrimaryIntent {
-                    status: if resume_required { "blocked" } else { "accepted" }.into(),
+                    status: if resume_required {
+                        "blocked"
+                    } else {
+                        "accepted"
+                    }
+                    .into(),
                     message: Some(message.into()),
                     resume_required,
                     schema_version: None,
@@ -956,7 +961,12 @@ mod tests {
     fn player_status_projection_has_no_legacy_acceptance_aliases() {
         assert_eq!(canonical_player_intent_status("accepted"), Some("accepted"));
         assert_eq!(canonical_player_intent_status("blocked"), Some("blocked"));
-        for obsolete in ["accepted_new", "reprioritized", "unchanged", "resume_required"] {
+        for obsolete in [
+            "accepted_new",
+            "reprioritized",
+            "unchanged",
+            "resume_required",
+        ] {
             assert_eq!(canonical_player_intent_status(obsolete), None);
         }
     }
