@@ -250,7 +250,7 @@ impl<C: FnMut() -> bool> ProjScan<'_, '_, '_, C> {
 }
 fn top_key<C: FnMut() -> bool>(sc: &mut ProjScan<'_, '_, '_, C>, kr: Span) -> Result<u8> {
     let raw = &sc.0[kr];
-    let mut tmp = String::new();
+    let tmp: String;
     let s = if !sc.2 {
         let mut at = 0;
         let Some((3, n)) = cbor_head(raw, &mut at) else {

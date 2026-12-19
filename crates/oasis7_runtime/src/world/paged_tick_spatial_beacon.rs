@@ -153,7 +153,7 @@ impl BeaconTargets {
     fn add_slot(&mut self, s: &EscrowBeaconSlot) {
         self.0.insert(s.maker_owner_id.clone());
         self.1.insert(s.site_id.clone());
-        self.oc_accts
+        self.3
             .extend([s.maker_owner_id.clone(), s.oc_custody_account_id()]);
         self.2.insert(s.material_kind.clone());
         self.push_ledger(&s.maker_material_ledger);
