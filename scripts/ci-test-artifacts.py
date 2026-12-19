@@ -4102,17 +4102,18 @@ def selected_entries(manifest, config, suite=None, shard=None):
     return [dict(entry, suite=suite) for entry in manifest['suites'][suite]]
 def annotate_ordinary_companion_executables(binaries):
     """Delegate per-integration-test CARGO_BIN_EXE_* lexical scanning to oasis7-ci cache-archive scan-bin-deps."""
-    if not binaries:
+    scan_input = {k: v for k, v in (binaries or {}).items() if not (_WASM_WORKER_LOGICAL and k == _WASM_WORKER_LOGICAL)}
+    if not scan_input:
         return
     req_companions = _load_scope_config().get('ordinary_required_companions', {})
-    viewer = binaries.get('viewer')
+    viewer = scan_input.get('viewer')
     extra_args = (['--companion-logical', 'viewer']
                   if isinstance(viewer, dict) and viewer.get('target') == 'oasis7_local_server'
                   and viewer.get('target_kind') == ['bin'] and not viewer.get('test') else [])
     scratch = Path(_REAL_TEMPFILE_MKDTEMP(prefix='o7-scan-bin-deps-'))
     try:
         in_p, req_p = scratch / 'binaries.json', scratch / 'required.json'
-        in_p.write_text(json.dumps(binaries), encoding='utf-8')
+        in_p.write_text(json.dumps(scan_input), encoding='utf-8')
         req_p.write_text(json.dumps(req_companions if isinstance(req_companions, dict) else {}), encoding='utf-8')
         rc, out, err = _spawn_real_process([
             str(_resolve_test_bundle_bin()), 'cache-archive', 'scan-bin-deps',
