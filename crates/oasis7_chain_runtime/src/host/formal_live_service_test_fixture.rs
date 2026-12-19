@@ -2,10 +2,10 @@
 use super::*;
 
 pub(super) struct CurrentOnlyResolver {
-    world: Mutex<World>,
-    anchor: VerifiedFormalReadAnchorV1,
+    pub(super) world: Mutex<World>,
+    pub(super) anchor: VerifiedFormalReadAnchorV1,
     fixed: Mutex<Option<CommitRef>>,
-    business_reads: std::sync::atomic::AtomicUsize,
+    pub(super) business_reads: std::sync::atomic::AtomicUsize,
 }
 impl CurrentOnlyResolver {
     pub(super) fn new(world: World, anchor: VerifiedFormalReadAnchorV1) -> Self {
@@ -17,7 +17,7 @@ impl CurrentOnlyResolver {
         }
     }
 
-    fn pin_fixed(&self, commit: CommitRef) {
+    pub(super) fn pin_fixed(&self, commit: CommitRef) {
         *self.fixed.lock().unwrap() = Some(commit);
     }
 }
