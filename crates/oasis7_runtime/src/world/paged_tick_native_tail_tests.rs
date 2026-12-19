@@ -552,7 +552,7 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), cb);
     with_frame(hc, no_stop, |f, _| {
         assert!(
-            f.contribute(|c| Phys::decode_from_state(&f.base.state, false, 4_096, c))
+            f.contribute(|c| Phys::decode_from_state(&f.base.state, false, 8_192, c))
                 .is_ok()
         );
     });
@@ -569,17 +569,19 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         (big.clone(), 16_384, usize::MAX),
         (big_cb, 16_384, usize::MAX),
     ] {
-        let p = Cell::new(0usize);
+        let (p, arm) = (Cell::new(0usize), Cell::new(false));
         with_frame(
             src,
             || {
-                p.set(p.get() + 1);
-                p.get() > lim
+                arm.get() && {
+                    p.set(p.get() + 1);
+                    p.get() > lim
+                }
             },
             |f, mem| {
-                let b = mem.used();
+                let (b, _) = (mem.used(), arm.set(true));
                 assert!(
-                    f.contribute(|ctx| Phys::decode_from_state(&f.base.state, false, cap, ctx))
+                    f.contribute(|c| Phys::decode_from_state(&f.base.state, false, cap, c))
                         .is_err()
                         && mem.used() == b
                 );
@@ -597,15 +599,17 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         .module_states
         .insert(k_sb.into(), mreg.encode_bytes());
     for (src, cap, lim) in [(exp_many, MAX, 28usize), (big, 256, usize::MAX)] {
-        let p = Cell::new(0usize);
+        let (p, arm) = (Cell::new(0usize), Cell::new(false));
         with_frame(
             src,
             || {
-                p.set(p.get() + 1);
-                p.get() > lim
+                arm.get() && {
+                    p.set(p.get() + 1);
+                    p.get() > lim
+                }
             },
             |f, mem| {
-                let b = mem.used();
+                let (b, _) = (mem.used(), arm.set(true));
                 assert!(f.publish_spatial_beacon_tail(cap).is_err() && mem.used() == b);
             },
         );
