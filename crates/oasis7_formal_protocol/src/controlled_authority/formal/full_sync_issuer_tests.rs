@@ -637,7 +637,7 @@ fn root_authorized_generation_change_is_one_cas_and_fences_old_issuer_key() {
             changed_witness,
             vec![first.entry().clone()],
         ),
-        "full-sync configured policy scope mismatch",
+        "full-sync historical policy changed fixed ledger scope",
     );
 }
 
