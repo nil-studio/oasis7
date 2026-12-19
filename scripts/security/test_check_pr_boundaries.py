@@ -2107,6 +2107,25 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         self.assertNotEqual(transitive_fail.returncode, 0)
         self.assertIn("L0 -> L3", transitive_fail.stderr)
 
+        # Single-quoted TOML literal strings (`slice_ring = 'L0'`, `split_from = 'oasis7_page_store'`) and inline tables also resolve
+        self.write(
+            "crates/oasis7_page_store/Cargo.toml",
+            "[package]\nname = 'oasis7_page_store'\nversion = '0.1.0'\n"
+            "metadata.ci = { slice_ring = 'L0' }\n",
+        )
+        self.write(
+            "crates/oasis7_page_cache/Cargo.toml",
+            "[package]\nname = 'oasis7_page_cache'\nversion = '0.1.0'\n\n"
+            "[package.metadata.ci]\nsplit_from = 'oasis7_page_store'\n",
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "test: single-quoted TOML literal strings and inline metadata table")
+        single_quote_fail = self.run_gate(
+            "--slice", "Dark", "--allowed-crates", "oasis7_page_store,oasis7_page_cache,oasis7_viewer"
+        )
+        self.assertNotEqual(single_quote_fail.returncode, 0)
+        self.assertIn("L0 -> L3", single_quote_fail.stderr)
+
         # Mutual split_from cycle terminates cleanly without infinite recursion
         self.git("checkout", "main")
         self.git("checkout", "-b", "task/split-cycle")
@@ -2158,7 +2177,8 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         # Valid Trace IDs wrapped in Markdown bold/italic (**O7-REQ-...** / *O7-REQ-...*) pass in blocking mode
         bold_trace_body = (
             "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
-            "- Trace refs: **O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1**, *O7-REQ-95ce5d57-0a42-48eb-9ca2-fd7d6a56ef43*\n"
+            "- Trace refs: **O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1**, *O7-REQ-95ce5d57-0a42-48eb-9ca2-fd7d6a56ef43*, "
+            "_O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1_, __O7-REQ-95ce5d57-0a42-48eb-9ca2-fd7d6a56ef43__\n"
         )
         res_bold_ok = self.run_gate(
             "--trace-refs-gate-mode", "blocking",

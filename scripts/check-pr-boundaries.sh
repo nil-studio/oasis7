@@ -1041,33 +1041,23 @@ resolve_crate_manifest_ring_fallback() {
       if git cat-file -e "${ref}:${rel}" 2>/dev/null; then
         blob="$(git show "${ref}:${rel}" 2>/dev/null || true)"
         [[ -z "$blob" ]] && continue
-        meta_out="$(printf '%s\n' "$blob" | awk '
-          BEGIN { found_ring = ""; found_parent = "" }
-          /^\[package\.metadata\.ci\]/ { in_ci = 1; next }
-          /^\[/ { in_ci = 0; next }
-          in_ci {
-            line = $0
-            sub(/#.*/, "", line)
-            if (found_ring == "" && match(line, /^[[:space:]]*slice_ring[[:space:]]*=[[:space:]]*"L[0-3]"/)) {
-              val = line
-              sub(/^.*"L/, "", val)
-              sub(/".*$/, "", val)
-              found_ring = val
-            } else if (found_parent == "" && match(line, /^[[:space:]]*split_from[[:space:]]*=[[:space:]]*"[a-z0-9_]+"/)) {
-              val = line
-              sub(/^[^"]*"/, "", val)
-              sub(/".*$/, "", val)
-              found_parent = val
-            }
-          }
-          END {
-            if (found_ring != "") {
-              print "ring:" found_ring
-            } else if (found_parent != "") {
-              print "parent:" found_parent
-            }
-          }
-        ')"
+        meta_out="$(printf '%s\n' "$blob" | python3 -I -c '
+import re, sys, tomllib
+try:
+    data = tomllib.loads(sys.stdin.read())
+except Exception:
+    sys.exit(0)
+pkg = data.get("package")
+meta = pkg.get("metadata") if isinstance(pkg, dict) else None
+ci = meta.get("ci") if isinstance(meta, dict) else None
+if isinstance(ci, dict):
+    sr = ci.get("slice_ring")
+    sf = ci.get("split_from")
+    if isinstance(sr, str) and re.fullmatch(r"L[0-3]", sr.strip()):
+        print("ring:" + sr.strip()[1])
+    elif isinstance(sf, str) and re.fullmatch(r"[a-z0-9_]+", sf.strip()):
+        print("parent:" + sf.strip())
+')"
         if [[ "$meta_out" == ring:* ]]; then
           echo "${meta_out#ring:}"
           return 0
@@ -1472,7 +1462,7 @@ EXAMPLE_TRACE_ID = "O7-REQ-7b97fe34-2be1-4b6c-9e8a-54fb03b52c16"
 VALID_TRACE_RE = re.compile(
     r"^O7-REQ-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 )
-CANDIDATE_TRACE_RE = re.compile(r"\bO7-REQ-[A-Za-z0-9][A-Za-z0-9-]*")
+CANDIDATE_TRACE_RE = re.compile(r"(?<![A-Za-z0-9-])O7-REQ-[A-Za-z0-9][A-Za-z0-9-]*")
 ISSUE_NUM_RE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)\b")
 DARK_MARKER_RE = re.compile(r"^//(?![/!])\s*dark\s*:", re.IGNORECASE)
 PLANNED_RATIO_RE = re.compile(r"(?:PR\s*)?(\d+)\s*/\s*(\d+)", re.IGNORECASE)
