@@ -96,6 +96,7 @@ class PrBoundaryGateTests(unittest.TestCase):
             "MAX_LOC_BUGFIX",
             "MAX_LOC_CHORE",
             "OASIS7_CI_CONTROL_PLANE_LOCK_MODE",
+            "OASIS7_TRACE_REFS_GATE_MODE",
         ):
             env.pop(key, None)
         env.update(getattr(self, "scenario_limits", {}))
@@ -1905,6 +1906,294 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         )
         self.assertTrue(any("symlink component" in e for e in errs_sym), errs_sym)
 
+
+    def test_cutover_blocks_new_dark_markers_and_retired_related_issue_dark_markers(self) -> None:
+        self.git("checkout", "-b", "task/dark-lifecycle")
+        self.write("crates/oasis7_proto/src/lib.rs", "// dark: #9836\npub fn proto_v1() {}\n")
+        self.write("crates/oasis7_simulator/src/lib.rs", "// dark: #9836\npub fn sim_v1() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "seed dark markers on base")
+        base_with_dark = self.git("rev-parse", "HEAD")
+
+        # 1) Cutover adding a new `// dark:` marker -> BLOCKED
+        self.git("checkout", "-b", "task/cutover-adds-dark")
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() {}\n// dark: #9999\npub fn sneaking_dark() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: bad cutover adding dark")
+        res_new_dark = self.run_gate(
+            "--base", base_with_dark, "--head", "HEAD", "--slice", "Cutover", "--allowed-crates", "oasis7_proto"
+        )
+        self.assertNotEqual(res_new_dark.returncode, 0)
+        self.assertIn("[FAIL][DARK-MARKER]", res_new_dark.stderr)
+
+        # 2) Final Cutover touching oasis7_proto while leaving `// dark: #9836` in oasis7_proto -> BLOCKED
+        self.git("checkout", base_with_dark)
+        self.git("checkout", "-b", "task/cutover-leaves-dark")
+        self.write("crates/oasis7_proto/src/lib.rs", "// dark: #9836\npub fn proto_v1() { let _ = 1; }\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: cutover forgetting to clean dark comment")
+        cutover_body = (
+            "- Slice-Type: Cutover\n"
+            "- Allowed-Crates: oasis7_proto\n"
+            "- Active-Path-Impact: proto_v1\n"
+            "- Related-Issue: Refs #9836\n"
+            "- Planned-Slice: PR 3/3\n"
+            "- Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1\n"
+        )
+        res_retained = self.run_gate(
+            "--base", base_with_dark, "--head", "HEAD",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+        )
+        self.assertNotEqual(res_retained.returncode, 0)
+        self.assertIn("retains `// dark: #9836` inside touched crate 'oasis7_proto'", res_retained.stderr)
+
+        # Accepted case/spacing/prose variants (`// Dark: #9836`, `// dark : #9836`, `// dark: retire after #9836`) are also caught
+        for variant_marker in ("// Dark: #9836", "// dark : #9836", "// dark: retire after #9836"):
+            self.write("crates/oasis7_proto/src/lib.rs", f"{variant_marker}\npub fn proto_v1() {{ let _ = 1; }}\n")
+            self.git("add", ".")
+            self.git("commit", "-m", f"test: cutover variant {variant_marker}")
+            res_var = self.run_gate(
+                "--base", base_with_dark, "--head", "HEAD",
+                env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+            )
+            self.assertNotEqual(res_var.returncode, 0, f"expected {variant_marker} to fail Cutover retirement")
+            self.assertIn("[FAIL][DARK-MARKER]", res_var.stderr)
+
+        # 3) Cleaning touched crate oasis7_proto passes while emitting advisory WARN for untouched oasis7_simulator
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() { let _ = 1; }\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: retire dark marker in touched crate")
+        res_cleaned = self.run_gate(
+            "--base", base_with_dark, "--head", "HEAD",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+        )
+        self.assertEqual(res_cleaned.returncode, 0, res_cleaned.stdout + res_cleaned.stderr)
+        self.assertIn("[WARN][DARK-MARKER] Untouched crate 'oasis7_simulator'", res_cleaned.stdout)
+        # 4) Ordinary prose / doc comments starting with "Dark" without `// dark:` colon delimiter must pass Bugfix/Cutover
+        self.write("crates/oasis7_proto/src/lib.rs", "/// Dark passive backing\n// Dark mode uses alternate palette.\npub fn proto_v1() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "fix: prose dark comment")
+        res_prose = self.run_gate("--base", base_with_dark, "--head", "HEAD", "--slice", "Bugfix", "--allowed-crates", "oasis7_proto")
+        self.assertEqual(res_prose.returncode, 0, res_prose.stdout + res_prose.stderr)
+
+        # 5) Bugfix editing code on an existing inline `// dark: #1234` line passes, while duplicating it onto a new line fails
+        self.git("checkout", base_with_dark)
+        self.git("checkout", "-b", "task/inline-dark-base")
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() {} // dark: #1234\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "seed inline dark marker")
+        inline_base = self.git("rev-parse", "HEAD")
+
+        self.git("checkout", "-b", "task/bugfix-retained-inline-dark")
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() { let _x = 42; } // dark: #1234\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "fix: edit body without adding new dark marker")
+        res_retained_inline = self.run_gate(
+            "--base", inline_base, "--head", "HEAD", "--slice", "Bugfix", "--allowed-crates", "oasis7_proto"
+        )
+        self.assertEqual(res_retained_inline.returncode, 0, res_retained_inline.stdout + res_retained_inline.stderr)
+
+        self.write(
+            "crates/oasis7_proto/src/lib.rs",
+            "pub fn proto_v1() { let _x = 42; } // dark: #1234\npub fn proto_v2() {} // dark: #1234\n",
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "fix: sneak second dark marker with same issue")
+        res_dup_inline = self.run_gate(
+            "--base", inline_base, "--head", "HEAD", "--slice", "Bugfix", "--allowed-crates", "oasis7_proto"
+        )
+        self.assertNotEqual(res_dup_inline.returncode, 0)
+        self.assertIn("[FAIL][DARK-MARKER]", res_dup_inline.stderr)
+
+        # 6) Multiline raw strings containing `// dark: #9836` and test_support/*_test_stub files must NOT misfire
+        self.git("checkout", inline_base)
+        self.git("checkout", "-b", "task/raw-string-and-test-support")
+        self.write(
+            "crates/oasis7_proto/src/lib.rs",
+            'pub fn proto_v1() {} // dark: #1234\n'
+            'pub const FIXTURE: &str = r#"\n// dark: #9836\n// dark: sample annotation\n"#;\n',
+        )
+        self.write("crates/oasis7_proto/src/test_support.rs", "// dark: #9999\npub fn helper() {}\n")
+        self.write("crates/oasis7_proto/src/foo_test_support.rs", "// dark: #9999\npub fn helper2() {}\n")
+        self.write("crates/oasis7_proto/src/bar_test_stub.rs", "// dark: #9999\npub fn stub() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "fix: raw string fixture and test_support modules")
+        res_raw_and_test = self.run_gate(
+            "--base", inline_base, "--head", "HEAD", "--slice", "Bugfix", "--allowed-crates", "oasis7_proto"
+        )
+        self.assertEqual(res_raw_and_test.returncode, 0, res_raw_and_test.stdout + res_raw_and_test.stderr)
+
+        # Final Cutover for #9836 also ignores `// dark: #9836` inside multiline raw strings
+        res_cutover_raw = self.run_gate(
+            "--base", inline_base, "--head", "HEAD",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cutover_body},
+        )
+        self.assertEqual(res_cutover_raw.returncode, 0, res_cutover_raw.stdout + res_cutover_raw.stderr)
+
+        # 7) Markdown-emphasized `- **Planned-Slice:** PR 1/3` is recognized as intermediate Cutover
+        self.git("checkout", base_with_dark)
+        self.git("checkout", "-b", "task/bold-planned-slice")
+        self.write("crates/oasis7_proto/src/lib.rs", "// dark: #9836\npub fn proto_v1() { let _ = 7; }\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: intermediate cutover 1/3 with bold metadata")
+        bold_intermediate_body = (
+            "- **Slice-Type:** Cutover\n"
+            "- **Allowed-Crates:** oasis7_proto\n"
+            "- **Active-Path-Impact:** proto_v1\n"
+            "- **Related-Issue:** Refs #9836\n"
+            "- **Planned-Slice:** PR 1/3\n"
+            "- **Trace refs:** O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1\n"
+        )
+        res_bold_inter = self.run_gate(
+            "--base", base_with_dark, "--head", "HEAD",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_intermediate_body},
+        )
+        self.assertEqual(res_bold_inter.returncode, 0, res_bold_inter.stdout + res_bold_inter.stderr)
+
+        # Changing `- **Planned-Slice:** PR 3/3` (bold final slice) properly triggers retirement check
+        bold_final_body = bold_intermediate_body.replace("PR 1/3", "PR 3/3")
+        res_bold_final = self.run_gate(
+            "--base", base_with_dark, "--head", "HEAD",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_final_body},
+        )
+        self.assertNotEqual(res_bold_final.returncode, 0)
+        self.assertIn("[FAIL][DARK-MARKER]", res_bold_final.stderr)
+
+    def test_trace_refs_validation_and_cargo_toml_ring_fallback(self) -> None:
+        # 1) Malformed O7-REQ-* or reserved example ID in PR body -> BLOCKED
+        self.git("checkout", "-b", "task/trace-and-ring")
+        self.write(
+            "crates/oasis7_page_store/Cargo.toml",
+            '[package]\nname = "oasis7_page_store"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nsplit_from = "oasis7_distfs"\n',
+        )
+        self.write("crates/oasis7_page_store/src/lib.rs", "// dark: #8601\npub fn page_store() {}\n")
+        self.write("crates/oasis7_viewer/src/lib.rs", "pub fn viewer_v2() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: split page_store from L0 distfs and touch L3 viewer")
+
+        # Because oasis7_page_store inherits L0 from split_from = "oasis7_distfs", combining it with L3 oasis7_viewer must trigger ring span 3 > 2!
+        span_fail = self.run_gate("--slice", "Dark", "--allowed-crates", "oasis7_page_store,oasis7_viewer")
+        self.assertNotEqual(span_fail.returncode, 0)
+        self.assertIn("L0 -> L3", span_fail.stderr)
+        # Explicit slice_ring after split_from must override split_from deterministically regardless of key order
+        self.write(
+            "crates/oasis7_page_store/Cargo.toml",
+            '[package]\nname = "oasis7_page_store"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nsplit_from = "oasis7_distfs"\nslice_ring = "L2"\n',
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: explicit slice_ring after split_from")
+        span_override_ok = self.run_gate("--slice", "Dark", "--allowed-crates", "oasis7_page_store,oasis7_viewer")
+        self.assertEqual(span_override_ok.returncode, 0, span_override_ok.stdout + span_override_ok.stderr)
+
+        # Transitive split_from through a metadata-defined parent inherits parent's L0 ring, and cycle terminates safely
+        self.write(
+            "crates/oasis7_page_store/Cargo.toml",
+            '[package]\nname = "oasis7_page_store"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nslice_ring = "L0"\n',
+        )
+        self.write(
+            "crates/oasis7_page_cache/Cargo.toml",
+            '[package]\nname = "oasis7_page_cache"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nsplit_from = "oasis7_page_store"\n',
+        )
+        self.write("crates/oasis7_page_cache/src/lib.rs", "// dark: #8601\npub fn page_cache() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: child split_from metadata-defined parent")
+        transitive_fail = self.run_gate(
+            "--slice", "Dark", "--allowed-crates", "oasis7_page_store,oasis7_page_cache,oasis7_viewer"
+        )
+        self.assertNotEqual(transitive_fail.returncode, 0)
+        self.assertIn("L0 -> L3", transitive_fail.stderr)
+
+        # Single-quoted TOML literal strings (`slice_ring = 'L0'`, `split_from = 'oasis7_page_store'`) and inline tables also resolve
+        self.write(
+            "crates/oasis7_page_store/Cargo.toml",
+            "[package]\nname = 'oasis7_page_store'\nversion = '0.1.0'\n"
+            "metadata.ci = { slice_ring = 'L0' }\n",
+        )
+        self.write(
+            "crates/oasis7_page_cache/Cargo.toml",
+            "[package]\nname = 'oasis7_page_cache'\nversion = '0.1.0'\n\n"
+            "[package.metadata.ci]\nsplit_from = 'oasis7_page_store'\n",
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "test: single-quoted TOML literal strings and inline metadata table")
+        single_quote_fail = self.run_gate(
+            "--slice", "Dark", "--allowed-crates", "oasis7_page_store,oasis7_page_cache,oasis7_viewer"
+        )
+        self.assertNotEqual(single_quote_fail.returncode, 0)
+        self.assertIn("L0 -> L3", single_quote_fail.stderr)
+
+        # Mutual split_from cycle terminates cleanly without infinite recursion
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/split-cycle")
+        self.write(
+            "crates/oasis7_cycle_a/Cargo.toml",
+            '[package]\nname = "oasis7_cycle_a"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nsplit_from = "oasis7_cycle_b"\n',
+        )
+        self.write("crates/oasis7_cycle_a/src/lib.rs", "// dark: #8601\npub fn a() {}\n")
+        self.write(
+            "crates/oasis7_cycle_b/Cargo.toml",
+            '[package]\nname = "oasis7_cycle_b"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nsplit_from = "oasis7_cycle_a"\n',
+        )
+        self.write("crates/oasis7_cycle_b/src/lib.rs", "// dark: #8601\npub fn b() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "test: split_from cycle safety")
+        cycle_res = self.run_gate("--slice", "Dark", "--allowed-crates", "oasis7_cycle_a,oasis7_cycle_b")
+        self.assertEqual(cycle_res.returncode, 0, cycle_res.stdout + cycle_res.stderr)
+        self.assertIn("oasis7_cycle_a(L?)", cycle_res.stdout)
+
+        # Touching only oasis7_page_store (L0) with malformed Trace ID -> BLOCKED
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/trace-check")
+        self.write("crates/oasis7_proto/src/lib.rs", "// dark: #8600\npub fn proto_v2() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: dark slice with trace check")
+
+        bad_example_body = (
+            "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
+            "- Trace refs: O7-REQ-7b97fe34-2be1-4b6c-9e8a-54fb03b52c16\n"
+        )
+        res_ex = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bad_example_body})
+        self.assertNotEqual(res_ex.returncode, 0)
+        self.assertIn("reserved specification example Trace ID", res_ex.stderr)
+
+        missing_trace_body = "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
+        res_adv = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": missing_trace_body})
+        self.assertEqual(res_adv.returncode, 0, res_adv.stdout + res_adv.stderr)
+        self.assertIn("[ADVISORY][TRACE-REFS]", res_adv.stdout)
+
+        res_blk = self.run_gate(
+            "--trace-refs-gate-mode", "blocking",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": missing_trace_body},
+        )
+        self.assertNotEqual(res_blk.returncode, 0)
+        self.assertIn("[FAIL][TRACE-REFS]", res_blk.stderr)
+
+        # Valid Trace IDs wrapped in Markdown bold/italic (**O7-REQ-...** / *O7-REQ-...*) pass in blocking mode
+        bold_trace_body = (
+            "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
+            "- Trace refs: **O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1**, *O7-REQ-95ce5d57-0a42-48eb-9ca2-fd7d6a56ef43*, "
+            "_O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1_, __O7-REQ-95ce5d57-0a42-48eb-9ca2-fd7d6a56ef43__\n"
+        )
+        res_bold_ok = self.run_gate(
+            "--trace-refs-gate-mode", "blocking",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_trace_body},
+        )
+        self.assertEqual(res_bold_ok.returncode, 0, res_bold_ok.stdout + res_bold_ok.stderr)
+
+        # Malformed Trace ID wrapped in Markdown bold (**O7-REQ-BAD**) still fails
+        bold_bad_body = (
+            "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
+            "- Trace refs: **O7-REQ-4c622b94-bad**\n"
+        )
+        res_bold_bad = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_bad_body})
+        self.assertNotEqual(res_bold_bad.returncode, 0)
+        self.assertIn("Malformed Trace ID 'O7-REQ-4c622b94-bad'", res_bold_bad.stderr)
 
 _SECURITY_DIR = str(Path(__file__).resolve().parent)
 if _SECURITY_DIR not in _sys.path:
