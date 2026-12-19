@@ -33,7 +33,7 @@ struct CurrentLinkSnapshot {
 }
 
 pub(super) fn validate(request: &PackageUpgradeV1) -> Result<(), String> {
-    validated_current_runtime(request).map(|_| ())
+    current_runtime_snapshot(request).map(|_| ())
 }
 
 /// Resolve the one package publication symlink after validating its exact
@@ -42,20 +42,52 @@ pub(super) fn validate(request: &PackageUpgradeV1) -> Result<(), String> {
 /// symlink without resolving `current` a second time.
 #[cfg(test)]
 pub(super) fn current_runtime_path(request: &PackageUpgradeV1) -> Result<PathBuf, String> {
-    validated_current_runtime(request).map(|snapshot| snapshot.path)
+    current_runtime_snapshot(request).map(|snapshot| snapshot.path)
 }
 
 pub(super) fn current_runtime_snapshot(
     request: &PackageUpgradeV1,
 ) -> Result<RuntimeFileSnapshot, String> {
-    validated_current_runtime(request)
+    validated_current_runtime(request, || {})
+}
+
+// The checks preceding selection can read independently of the selected
+// file. Keep its descriptors open until those checks finish, then revalidate
+// the publication, names and metadata. Even an early open failure must join
+// the worker and report any earlier check failure first.
+pub(super) fn with_current_runtime<T: Send>(
+    request: &PackageUpgradeV1,
+    checks: impl FnOnce() -> Result<T, String> + Send,
+) -> Result<(T, RuntimeFileSnapshot), String> {
+    std::thread::scope(|scope| {
+        let mut worker = Some(
+            std::thread::Builder::new()
+                .spawn_scoped(scope, checks)
+                .map_err(|error| error.to_string())?,
+        );
+        let mut result = None;
+        let mut finish = || {
+            if let Some(handle) = worker.take() {
+                result = Some(handle.join());
+            }
+        };
+        let selected = validated_current_runtime(request, &mut finish);
+        finish();
+        let checked = result
+            .expect("verification worker joined")
+            .map_err(|_| "package verification worker panicked")??;
+        Ok((checked, selected?))
+    })
 }
 
 /// Open the selected runtime through retained directory descriptors. The only
 /// allowed symlink is the `current` publication pointer; `releases`, the
 /// selected release, `bin`, the executable, and BUILDINFO are opened with
 /// `O_NOFOLLOW` relative to their already-open parent.
-fn validated_current_runtime(request: &PackageUpgradeV1) -> Result<RuntimeFileSnapshot, String> {
+fn validated_current_runtime(
+    request: &PackageUpgradeV1,
+    before_recheck: impl FnOnce(),
+) -> Result<RuntimeFileSnapshot, String> {
     if !matches!(request.profile.as_str(), PROFILE | LOCAL_NATIVE_PROFILE) {
         return Err("unsupported package deployment profile".into());
     }
@@ -99,6 +131,7 @@ fn validated_current_runtime(request: &PackageUpgradeV1) -> Result<RuntimeFileSn
         return Err("package prior runtime is not a regular executable file".into());
     }
     let runtime_digest = hash_file(&mut runtime)?;
+    before_recheck();
     let runtime_after = runtime.metadata().map_err(|error| error.to_string())?;
     if !same_file_state(&runtime_before, &runtime_after) {
         return Err("package prior runtime changed while hashing its open descriptor".into());
@@ -598,6 +631,31 @@ mod tests {
         assert_eq!(snapshot.sha256, io::sha256(&runtime).unwrap());
         assert_eq!(snapshot.device, metadata.dev());
         assert_eq!(snapshot.inode, metadata.ino());
+    }
+
+    #[test]
+    fn selection_rechecks_publication_after_overlapping_reads() {
+        let root = TestDir::new();
+        let node = &root.0;
+        write_release(&node.join("releases/prior"), b"runtime");
+        write_release(&node.join("releases/other"), b"runtime");
+        let current = node.join("current");
+        symlink("releases/prior", &current).unwrap();
+        let request = request(node.clone());
+        let error = super::validated_current_runtime(&request, || {
+            fs::remove_file(&current).unwrap();
+            symlink("releases/other", &current).unwrap();
+        })
+        .unwrap_err();
+        assert!(error.contains("package current changed"), "{error}");
+        let (value, selected) = super::with_current_runtime(&request, || Ok(42)).unwrap();
+        assert_eq!(value, 42);
+        assert_eq!(selected, current_runtime_snapshot(&request).unwrap());
+
+        fs::remove_file(&current).unwrap();
+        let error =
+            super::with_current_runtime(&request, || Err::<(), _>("first".into())).unwrap_err();
+        assert_eq!(error, "first");
     }
 
     #[test]
