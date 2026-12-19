@@ -208,6 +208,7 @@ pub(crate) fn parse_environment_requirements(
     plan: Option<&BTreeMap<String, JsonValue>>,
     expanded: &[RawExecutionItem],
     owners: &[String],
+    policy: &TestBundlePolicy,
 ) -> Result<Option<BTreeMap<String, bool>>, String> {
     let Some(plan_obj) = plan else {
         return Ok(None);
@@ -239,6 +240,19 @@ pub(crate) fn parse_environment_requirements(
                 .collect()
         })
         .unwrap_or_default();
+
+    let mut known_host = policy.host_docker_targets.clone();
+    if let Some(arr) = plan_obj.get("ordinary_host_docker_targets").and_then(JsonValue::as_array) {
+        for o in arr.iter().filter_map(JsonValue::as_object) {
+            if let (Some(p), Some(k), Some(n)) = (
+                o.get("package").and_then(JsonValue::as_str),
+                o.get("target_kind").and_then(JsonValue::as_str),
+                o.get("target_name").and_then(JsonValue::as_str),
+            ) {
+                known_host.insert((p.to_string(), k.to_string(), n.to_string()));
+            }
+        }
+    }
 
     let mut expected: BTreeMap<(String, String, String, String), (Vec<String>, bool)> = BTreeMap::new();
     for row_val in targets {
@@ -279,7 +293,7 @@ pub(crate) fn parse_environment_requirements(
     let mut requirements = BTreeMap::new();
     for bname in active_bins {
         let bin = bundle.binaries.get(bname).ok_or_else(|| format!("missing binary '{bname}'"))?;
-        if bin.target_kind.len() != 1 {
+        if bin.target_kind.len() != 1 || !bin.features_present {
             return Err("unproven Cargo environment identity".to_string());
         }
         let ident = (bin.package.clone(), bin.target_kind[0].clone(), bin.target.clone(), bin.variant.clone());
@@ -293,6 +307,9 @@ pub(crate) fn parse_environment_requirements(
         actual_feats.sort();
         if &actual_feats != exp_feats {
             return Err(format!("environment classification features mismatch for '{bname}'"));
+        }
+        if known_host.contains(&(ident.0.clone(), ident.1.clone(), ident.2.clone())) && !req_host {
+            return Err(format!("environment classification contradicts registered host requirement for '{bname}'"));
         }
         observed.insert(ident);
         requirements.insert(bname.to_string(), *req_host);
@@ -943,5 +960,48 @@ mod tests {
         let deliv = compute_delivery_layout(&bundle, Some(&parse_obj(plan_json)), &policy, false).unwrap();
         assert!(deliv.layout["common"].contains(&"rt".to_string()));
         assert!(deliv.layout["common"].contains(&"worker-dep".to_string()));
+    }
+
+    #[test]
+    fn explicit_empty_features_not_full_tier_and_host_contradiction_rejected() {
+        let mut pf_policy = TestBundlePolicy::default();
+        pf_policy.plan_full_tier = true;
+        pf_policy.full_tier_feature = Some("test_tier_full".to_string());
+
+        let bins = ParsedBundle::from_manifest(parse_obj(&format!(
+            "{{\"scope\": \"ordinary\", \"binaries\": {{\"absent\": {}, \"empty\": {}}}}}",
+            make_bin_json("p", "p1", "lib", "required", true, &["x"], None),
+            make_bin_json("p", "p2", "lib", "required", true, &["x"], Some(&[]))
+        )))
+        .unwrap();
+        assert!(pf_policy.is_full_tier_binary(&bins.binaries["absent"]));
+        assert!(!pf_policy.is_full_tier_binary(&bins.binaries["empty"]));
+
+        // Registered host_docker_targets row with requires_host=false must be rejected.
+        let mut env_policy = TestBundlePolicy::default();
+        env_policy.host_docker_targets.insert(("pkg_h".to_string(), "test".to_string(), "docker_it".to_string()));
+        let env_manifest = ParsedBundle::from_manifest(parse_obj(&format!(
+            "{{\"scope\": \"ordinary\", \"binaries\": {{\"docker-it\": {}}}}}",
+            make_bin_json("pkg_h", "docker_it", "test", "required", true, &["t0"], Some(&["f_a"]))
+        )))
+        .unwrap();
+        let env_plan = parse_obj(
+            r#"{
+                "ordinary_artifact_partition_version": 2,
+                "ordinary_universal_sharding_version": 1,
+                "ordinary_partitions": ["n-0", "n-1"],
+                "ordinary_execution_contract": {"host_docker_partitions": ["n-0"]},
+                "ordinary_environment_placement": {
+                    "version": 1,
+                    "targets": [
+                        {"package": "pkg_h", "target_kind": "test", "target_name": "docker_it", "variant": "required", "features": ["f_a"], "requires_host": false}
+                    ]
+                }
+            }"#,
+        );
+        let err = compute_ordinary_partition_assignment(&env_manifest, Some(&env_plan), &env_policy)
+            .err()
+            .unwrap();
+        assert!(err.contains("host requirement"), "unexpected error: {err}");
     }
 }

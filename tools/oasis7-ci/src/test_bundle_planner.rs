@@ -100,7 +100,7 @@ fn partition_v2(
     let universal = plan.and_then(|p| p.get("ordinary_universal_sharding_version")).and_then(JsonValue::as_int) == Some(1);
     let costs = load_cost_table(plan, policy)?;
     let expanded = expand_isolated_cases_with_costs(base_items.to_vec(), bundle, &policy.exclusive_cases, true, costs.as_ref(), policy)?;
-    let env_req = parse_environment_requirements(bundle, plan, &expanded, owners)?;
+    let env_req = parse_environment_requirements(bundle, plan, &expanded, owners, policy)?;
 
     let mut splittable_pkgs = policy.splittable_packages.clone();
     if universal

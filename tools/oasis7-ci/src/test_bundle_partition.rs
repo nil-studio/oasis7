@@ -207,7 +207,7 @@ impl TestBundlePolicy {
     }
 
     pub fn is_full_tier_binary(&self, bin: &BinaryRecord) -> bool {
-        if !bin.features.is_empty() {
+        if bin.features_present {
             self.full_tier_feature.as_deref().is_some_and(|ft| bin.features.iter().any(|f| f == ft))
         } else {
             self.plan_full_tier
@@ -234,6 +234,7 @@ pub struct BinaryRecord {
     pub cargo_bin_exe_deps: Option<Vec<String>>,
     pub unused_companion_executable: bool,
     pub features: Vec<String>,
+    pub features_present: bool,
 }
 
 impl BinaryRecord {
@@ -291,14 +292,16 @@ impl ParsedBundle {
                 None => Vec::new(),
             };
             let cargo_bin_exe_deps = obj.get("cargo_bin_exe_deps").and_then(JsonValue::as_array).map(|a| a.iter().filter_map(JsonValue::as_str).map(str::to_string).collect());
-            let features = match obj.get("features") {
-                Some(v) => v
-                    .as_array()
-                    .ok_or_else(|| format!("binary '{logical}' features must be an array"))?
-                    .iter()
-                    .map(|x| x.as_str().map(str::to_string).ok_or_else(|| format!("binary '{logical}' features must contain strings")))
-                    .collect::<Result<Vec<_>, _>>()?,
-                None => Vec::new(),
+            let (features, features_present) = match obj.get("features") {
+                Some(v) => (
+                    v.as_array()
+                        .ok_or_else(|| format!("binary '{logical}' features must be an array"))?
+                        .iter()
+                        .map(|x| x.as_str().map(str::to_string).ok_or_else(|| format!("binary '{logical}' features must contain strings")))
+                        .collect::<Result<Vec<_>, _>>()?,
+                    true,
+                ),
+                None => (Vec::new(), false),
             };
 
             binaries.insert(
@@ -321,6 +324,7 @@ impl ParsedBundle {
                     cargo_bin_exe_deps,
                     unused_companion_executable: obj.get("unused_companion_executable").and_then(JsonValue::as_bool).unwrap_or(false),
                     features,
+                    features_present,
                 },
             );
         }
