@@ -1028,6 +1028,12 @@ crate_to_ring_static() {
 
 resolve_crate_manifest_ring_fallback() {
   local crate_name="$1"
+  local visited="${2:-,}"
+  if [[ "$visited" == *",${crate_name},"* ]]; then
+    echo -1
+    return 0
+  fi
+  visited="${visited}${crate_name},"
   local ref rel blob meta_out val parent_ring
   for ref in "${HEAD_REF:-}" "${MERGE_BASE:-}"; do
     [[ -z "$ref" ]] && continue
@@ -1068,6 +1074,9 @@ resolve_crate_manifest_ring_fallback() {
         elif [[ "$meta_out" == parent:* ]]; then
           val="${meta_out#parent:}"
           parent_ring="$(crate_to_ring_static "$val")"
+          if (( parent_ring < 0 )); then
+            parent_ring="$(resolve_crate_manifest_ring_fallback "$val" "$visited")"
+          fi
           if (( parent_ring >= 0 )); then
             echo "$parent_ring"
             return 0
@@ -1557,11 +1566,30 @@ diff_proc = subprocess.run(
     text=True,
     check=False,
 )
+def dark_marker_key(file_path: str, comment: str) -> tuple:
+    issues = tuple(sorted(set(ISSUE_NUM_RE.findall(comment))))
+    if issues:
+        return (file_path, "issues", issues)
+    return (file_path, "raw", " ".join(comment.split()).lower())
+
 cur_file = None
+old_file = None
 cur_line = 0
 hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+removed_dark_counts: dict[tuple, int] = {}
+added_dark_entries: list[tuple[str, int, str, tuple]] = []
 for raw in diff_proc.stdout.splitlines():
-    if raw.startswith("diff --git ") or raw == "+++ /dev/null":
+    if raw.startswith("diff --git "):
+        cur_file = None
+        old_file = None
+        continue
+    if raw == "--- /dev/null":
+        old_file = None
+        continue
+    if raw.startswith("--- a/"):
+        old_file = raw[6:]
+        continue
+    if raw == "+++ /dev/null":
         cur_file = None
         continue
     if raw.startswith("+++ b/"):
@@ -1571,25 +1599,39 @@ for raw in diff_proc.stdout.splitlines():
         m = hunk_re.match(raw)
         cur_line = int(m.group(1)) if m else 0
         continue
-    if cur_file is None or is_test_rs(cur_file):
+    target_file = cur_file or old_file
+    if target_file is None or is_test_rs(target_file):
         continue
-    if raw.startswith("+") and not raw.startswith("+++"):
+    if raw.startswith("-") and not raw.startswith("---"):
         _, comment = split_code_comment(raw[1:])
         if DARK_MARKER_RE.search(comment):
-            if slice_type in ("Cutover", "Bugfix"):
-                print(
-                    f"[FAIL][DARK-MARKER] [Slice: {slice_type}] cannot introduce new `// dark:` transitional markers "
-                    f"({cur_file}:{cur_line}); wire active code cleanly or use [Slice: Dark]/[Slice: Adapter].",
-                    file=sys.stderr,
-                )
-                failed = True
-            elif not ISSUE_NUM_RE.search(comment):
-                print(
-                    f"[FAIL][DARK-MARKER] Added `// dark:` marker at {cur_file}:{cur_line} must reference `#<issue>`.",
-                    file=sys.stderr,
-                )
-                failed = True
+            key = dark_marker_key(target_file, comment)
+            removed_dark_counts[key] = removed_dark_counts.get(key, 0) + 1
+    elif raw.startswith("+") and not raw.startswith("+++"):
+        if cur_file is not None and not is_test_rs(cur_file):
+            _, comment = split_code_comment(raw[1:])
+            if DARK_MARKER_RE.search(comment):
+                key = dark_marker_key(cur_file, comment)
+                added_dark_entries.append((cur_file, cur_line, comment, key))
         cur_line += 1
+
+for d_file, d_line, d_comment, d_key in added_dark_entries:
+    if removed_dark_counts.get(d_key, 0) > 0:
+        removed_dark_counts[d_key] -= 1
+        continue
+    if slice_type in ("Cutover", "Bugfix"):
+        print(
+            f"[FAIL][DARK-MARKER] [Slice: {slice_type}] cannot introduce new `// dark:` transitional markers "
+            f"({d_file}:{d_line}); wire active code cleanly or use [Slice: Dark]/[Slice: Adapter].",
+            file=sys.stderr,
+        )
+        failed = True
+    elif not ISSUE_NUM_RE.search(d_comment):
+        print(
+            f"[FAIL][DARK-MARKER] Added `// dark:` marker at {d_file}:{d_line} must reference `#<issue>`.",
+            file=sys.stderr,
+        )
+        failed = True
 
 # 3) Final [Slice: Cutover] retirement check for Related-Issue `#<N>` inside touched crates
 if slice_type == "Cutover" and clean_body.strip():
@@ -1617,6 +1659,9 @@ if slice_type == "Cutover" and clean_body.strip():
                 continue
             _, gpath, glno, gtxt = parts
             if not gpath.endswith(".rs") or "/src/" not in gpath or is_test_rs(gpath):
+                continue
+            _, gcomment = split_code_comment(gtxt)
+            if not DARK_MARKER_RE.search(gcomment):
                 continue
             seg = gpath.split("/")
             owner_crate = seg[1] if len(seg) > 2 else ""

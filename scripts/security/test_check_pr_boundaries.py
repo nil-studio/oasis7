@@ -1964,6 +1964,35 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         res_prose = self.run_gate("--base", base_with_dark, "--head", "HEAD", "--slice", "Bugfix", "--allowed-crates", "oasis7_proto")
         self.assertEqual(res_prose.returncode, 0, res_prose.stdout + res_prose.stderr)
 
+        # 5) Bugfix editing code on an existing inline `// dark: #1234` line passes, while duplicating it onto a new line fails
+        self.git("checkout", base_with_dark)
+        self.git("checkout", "-b", "task/inline-dark-base")
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() {} // dark: #1234\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "seed inline dark marker")
+        inline_base = self.git("rev-parse", "HEAD")
+
+        self.git("checkout", "-b", "task/bugfix-retained-inline-dark")
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() { let _x = 42; } // dark: #1234\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "fix: edit body without adding new dark marker")
+        res_retained_inline = self.run_gate(
+            "--base", inline_base, "--head", "HEAD", "--slice", "Bugfix", "--allowed-crates", "oasis7_proto"
+        )
+        self.assertEqual(res_retained_inline.returncode, 0, res_retained_inline.stdout + res_retained_inline.stderr)
+
+        self.write(
+            "crates/oasis7_proto/src/lib.rs",
+            "pub fn proto_v1() { let _x = 42; } // dark: #1234\npub fn proto_v2() {} // dark: #1234\n",
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "fix: sneak second dark marker with same issue")
+        res_dup_inline = self.run_gate(
+            "--base", inline_base, "--head", "HEAD", "--slice", "Bugfix", "--allowed-crates", "oasis7_proto"
+        )
+        self.assertNotEqual(res_dup_inline.returncode, 0)
+        self.assertIn("[FAIL][DARK-MARKER]", res_dup_inline.stderr)
+
     def test_trace_refs_validation_and_cargo_toml_ring_fallback(self) -> None:
         # 1) Malformed O7-REQ-* or reserved example ID in PR body -> BLOCKED
         self.git("checkout", "-b", "task/trace-and-ring")
@@ -1991,6 +2020,47 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         self.git("commit", "-m", "feat: explicit slice_ring after split_from")
         span_override_ok = self.run_gate("--slice", "Dark", "--allowed-crates", "oasis7_page_store,oasis7_viewer")
         self.assertEqual(span_override_ok.returncode, 0, span_override_ok.stdout + span_override_ok.stderr)
+
+        # Transitive split_from through a metadata-defined parent inherits parent's L0 ring, and cycle terminates safely
+        self.write(
+            "crates/oasis7_page_store/Cargo.toml",
+            '[package]\nname = "oasis7_page_store"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nslice_ring = "L0"\n',
+        )
+        self.write(
+            "crates/oasis7_page_cache/Cargo.toml",
+            '[package]\nname = "oasis7_page_cache"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nsplit_from = "oasis7_page_store"\n',
+        )
+        self.write("crates/oasis7_page_cache/src/lib.rs", "// dark: #8601\npub fn page_cache() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: child split_from metadata-defined parent")
+        transitive_fail = self.run_gate(
+            "--slice", "Dark", "--allowed-crates", "oasis7_page_store,oasis7_page_cache,oasis7_viewer"
+        )
+        self.assertNotEqual(transitive_fail.returncode, 0)
+        self.assertIn("L0 -> L3", transitive_fail.stderr)
+
+        # Mutual split_from cycle terminates cleanly without infinite recursion
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/split-cycle")
+        self.write(
+            "crates/oasis7_cycle_a/Cargo.toml",
+            '[package]\nname = "oasis7_cycle_a"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nsplit_from = "oasis7_cycle_b"\n',
+        )
+        self.write("crates/oasis7_cycle_a/src/lib.rs", "// dark: #8601\npub fn a() {}\n")
+        self.write(
+            "crates/oasis7_cycle_b/Cargo.toml",
+            '[package]\nname = "oasis7_cycle_b"\nversion = "0.1.0"\n\n'
+            '[package.metadata.ci]\nsplit_from = "oasis7_cycle_a"\n',
+        )
+        self.write("crates/oasis7_cycle_b/src/lib.rs", "// dark: #8601\npub fn b() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "test: split_from cycle safety")
+        cycle_res = self.run_gate("--slice", "Dark", "--allowed-crates", "oasis7_cycle_a,oasis7_cycle_b")
+        self.assertEqual(cycle_res.returncode, 0, cycle_res.stdout + cycle_res.stderr)
+        self.assertIn("oasis7_cycle_a(L?)", cycle_res.stdout)
 
         # Touching only oasis7_page_store (L0) with malformed Trace ID -> BLOCKED
         self.git("checkout", "main")
