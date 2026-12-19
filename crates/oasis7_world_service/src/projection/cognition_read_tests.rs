@@ -93,8 +93,10 @@ fn compare_once(
     new
 }
 
-fn restore(world: &World) -> World {
-    let snapshot = world.snapshot_with_chain_resource_context(
+// The default persistence snapshot binds the fallback World. Restoring a
+// read fixture must keep the manifest and cognition on the same World.
+fn read_checkpoint(world: &World) -> oasis7_runtime::Snapshot {
+    world.snapshot_with_chain_resource_context(
         oasis7_runtime::ChainResourceDerivationContext {
             world_id: "read-world",
             chain_id: "read-chain",
@@ -106,7 +108,11 @@ fn restore(world: &World) -> World {
         },
         "config",
         "generation",
-    );
+    )
+}
+
+fn restore(world: &World) -> World {
+    let snapshot = read_checkpoint(world);
     let snapshot_json = oasis7_world_state::codec::snapshot_json(&snapshot).unwrap();
     let snapshot = oasis7_world_state::codec::snapshot_from_json(&snapshot_json).unwrap();
     let journal_json = oasis7_world_state::codec::journal_json(world.journal()).unwrap();
@@ -325,12 +331,14 @@ fn retained_events_preserve_signed_scopes_and_formal_projection_leaves() {
                 }),
             })
             .collect();
-        let mut checkpoint = seed.snapshot();
+        let mut checkpoint = read_checkpoint(&seed);
         checkpoint.journal_len = journal.len();
         checkpoint.journal_commitment = journal.commitment().unwrap();
         checkpoint.event_id_era = 7;
         checkpoint.last_event_id = high;
         let mut world = World::from_snapshot(checkpoint, journal).unwrap();
+        let binding = world.current_cognition_runtime_binding().unwrap();
+        assert_eq!(binding.world_id, "read-world");
         assert_eq!(world.snapshot().last_event_id, high);
         for (agent, reader, audience) in [
             (None, "", ProjectionAudienceV1::public()),
