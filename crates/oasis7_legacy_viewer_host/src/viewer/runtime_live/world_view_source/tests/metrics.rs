@@ -33,9 +33,7 @@ fn subscribed_service_sample_uses_neither_filtered_events_nor_local_journal() {
         reply.logical_tick = server.world.state().time;
         reply.view.state = server.world.state().clone();
     });
-    server
-        .install_published_recovery_view(view, &server.world.snapshot())
-        .unwrap();
+    server.install_test_recovery_view(view);
     install_fixture_history(&mut server, &[1, 2], "with-history", 1);
 
     let first = initial_snapshot_responses(&mut server, ViewerStream::Metrics);
@@ -113,9 +111,7 @@ fn metrics_reject_same_cursor_count_changes_and_installation_drift() {
     // A matching local mutation cannot republish the changed count.
     server.world = oasis7_runtime_host::world::new_with_state(changed.projection().state.clone());
     assert_unavailable(&mut server);
-    server
-        .install_published_recovery_view(changed, &server.world.snapshot())
-        .unwrap();
+    server.install_test_recovery_view(changed);
     assert_eq!(server.published_metric_counts(), Some((initial.time, 0)));
     server.world = oasis7_runtime_host::world::new_with_state(initial);
     assert_unavailable(&mut server);
