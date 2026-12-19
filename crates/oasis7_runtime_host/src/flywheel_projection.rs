@@ -1,7 +1,6 @@
 //! Host-level bridge extracting standing policy, causal receipt, and journal
 //! retention inputs from a live `oasis7_runtime::World` for `DilemmaInboxView`
 //! and starter cognitive folding read models (`DES-WR-IA-013`, `DES-WR-IA-014`).
-// dark: #9838
 
 use oasis7_agent_api::dilemma_projection::SecondaryMetricKindV1;
 use oasis7_agent_api::standing_policy::{StandingPolicyLifecycleEventV1, StandingPolicyV1};
@@ -10,7 +9,6 @@ use oasis7_runtime::{AgentCausalReceiptV1, DomainEvent, World, WorldEventBody};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-// dark: #9838
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct HostCausalReceiptFactV1 {
     pub receipt_id: String,
@@ -25,7 +23,6 @@ pub struct HostCausalReceiptFactV1 {
     pub owner_control_refs: Vec<String>,
 }
 
-// dark: #9838
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct HostAgentFlywheelFactsV1 {
     pub live_owner_resolved: bool,
@@ -42,7 +39,6 @@ pub struct HostAgentFlywheelFactsV1 {
 }
 
 impl HostAgentFlywheelFactsV1 {
-    // dark: #9838
     pub fn authoritative_live_owner_override(&self) -> Option<Option<&str>> {
         self.live_owner_resolved
             .then_some(self.live_owner_id.as_deref())
@@ -94,7 +90,6 @@ fn extract_agent_causal_receipts(world: &World, agent_id: &str) -> Vec<HostCausa
     rows.into_iter().map(map_causal_receipt_fact).collect()
 }
 
-// dark: #9838
 pub fn collect_host_agent_flywheel_facts(
     world: &World,
     controlled_agent_id: Option<&str>,
@@ -152,7 +147,6 @@ pub fn collect_host_agent_flywheel_facts(
     }
 }
 
-// dark: #9838
 pub fn infer_consumed_secondary_metrics_for_action(
     action_id: Option<&str>,
     has_active_delegation: bool,

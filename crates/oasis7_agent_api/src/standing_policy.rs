@@ -1,6 +1,5 @@
 //! Portable contracts for `StandingPolicyV1`, hard guardrails, owner control
 //! operations, and lifecycle events (`DES-WR-IA-013`, `DES-ADOPT-007`).
-// dark: #9838
 
 use crate::world_quote::AgentDelegationGrantV1;
 use serde::{Deserialize, Serialize};

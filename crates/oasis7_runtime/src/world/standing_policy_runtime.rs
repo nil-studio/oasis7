@@ -1,7 +1,6 @@
 //! Authoritative `StandingPolicyV1` runtime persistence, signed owner control
 //! admission, and atomic submission-boundary hard-guardrail enforcement
 //! (`DES-WR-IA-013`, `DES-ADOPT-007`).
-// dark: #9838
 
 use super::{AgentDelegationDelta, Ledger, World, denied};
 use crate::world::OwnerControlHostAuthority;
@@ -25,7 +24,6 @@ pub const STANDING_POLICY_CONTROL_KEY_PREFIX: &str = "sp:";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StandingPolicyControlDispositionV1 {
-    // dark: #9838
     Applied,
     ExactReplay,
     ReadOnlyReconciled,
@@ -34,7 +32,6 @@ pub enum StandingPolicyControlDispositionV1 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome_kind", rename_all = "snake_case")]
 pub enum StandingPolicyPersistedOutcomeV1 {
-    // dark: #9838
     Mutated {
         policy: Box<StandingPolicyV1>,
         event: Box<StandingPolicyLifecycleEventV1>,
@@ -46,14 +43,12 @@ pub enum StandingPolicyPersistedOutcomeV1 {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandingPolicyRuntimeControlResultV1 {
-    // dark: #9838
     pub disposition: StandingPolicyControlDispositionV1,
     pub outcome: StandingPolicyPersistedOutcomeV1,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StandingPolicyReplayMatchV1 {
-    // dark: #9838
     ExactReplay(Box<StandingPolicyRuntimeControlResultV1>),
     IdentityConflict,
     NoMatch,
@@ -61,7 +56,6 @@ pub enum StandingPolicyReplayMatchV1 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StandingPolicyControlStageV1 {
-    // dark: #9838
     Authentication,
     Scope,
     Identity,
@@ -72,7 +66,6 @@ pub enum StandingPolicyControlStageV1 {
 
 #[derive(Debug)]
 pub struct StandingPolicyControlErrorV1 {
-    // dark: #9838
     pub stage: StandingPolicyControlStageV1,
     pub source: WorldError,
 }
@@ -277,7 +270,6 @@ impl World {
     }
 
     pub fn agent_standing_policies(
-        // dark: #9838
         &self,
         agent_id: &str,
     ) -> Result<Vec<StandingPolicyV1>, WorldError> {
@@ -295,7 +287,6 @@ impl World {
     }
 
     pub fn agent_standing_policy_events(
-        // dark: #9838
         &self,
         agent_id: &str,
     ) -> Result<Vec<StandingPolicyLifecycleEventV1>, WorldError> {
@@ -437,7 +428,6 @@ impl World {
     }
 
     pub fn signed_standing_policy_control_replay(
-        // dark: #9838
         &self,
         request: &StandingPolicyAgencyControlRequestV1,
         host: &dyn OwnerControlHostAuthority,
@@ -458,7 +448,6 @@ impl World {
     }
 
     pub fn apply_signed_standing_policy_control(
-        // dark: #9838
         &mut self,
         request: &StandingPolicyAgencyControlRequestV1,
         host: &dyn OwnerControlHostAuthority,
@@ -476,7 +465,6 @@ impl World {
     }
 
     pub fn apply_authenticated_standing_policy_control(
-        // dark: #9838
         &mut self,
         world_id: &str,
         owner_id: &str,
@@ -756,7 +744,6 @@ impl World {
     /// escalating the standing policy so subsequent submissions block until
     /// `ReconcileOriginalRequest` resolves the original request identity.
     pub fn mark_standing_policy_request_outcome_unknown(
-        // dark: #9838
         &mut self,
         agent_id: &str,
         policy_id: &str,
