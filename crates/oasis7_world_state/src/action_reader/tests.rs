@@ -218,13 +218,13 @@ fn geopos_custom_domain_is_equivalent_after_the_original_canonical_oracle() {
     assert_eq!(old, GeoPos::new(1, 2, 3));
     assert_ne!(original(&old), raw);
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-    assert!(read::<GeoPos>(&raw, &memory).is_err());
+    assert_err_contains(read::<GeoPos>(&raw, &memory), "Action original encoding");
     assert_eq!(memory.used(), 0);
     for raw in [
         original(&serde_json::json!({"x_cm":1.5,"y_cm":0,"z_cm":0})),
         original(&serde_json::json!({"x_cm":1e30,"y_cm":0,"z_cm":0})),
     ] {
-        assert!(read::<GeoPos>(&raw, &memory).is_err());
+        assert_err_contains(read::<GeoPos>(&raw, &memory), "Action original encoding");
     }
 }
 #[test]
@@ -235,25 +235,40 @@ fn truncation_unknown_duplicates_depth_and_partial_failure_release_all_charges()
     }));
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
     for n in 0..raw.len() {
-        assert!(read::<ActionEnvelope>(&raw[..n], &memory).is_err());
+        assert_err_any(
+            read::<ActionEnvelope>(&raw[..n], &memory),
+            &["Action original encoding", "Action decode work"],
+        );
         assert_eq!(memory.used(), 0);
     }
     // This declaration must fail preflight before reserving the alleged typed Vec.
-    for raw in [
-        vec![0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
-        original(
-            &serde_json::json!({"id":1,"action":{"type":"QueryObservation","data":{"agent_id":"a","unknown":0}}}),
+    for (raw, expected) in [
+        (
+            vec![0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+            "Action decode work",
+        ),
+        (
+            original(
+                &serde_json::json!({"id":1,"action":{"type":"QueryObservation","data":{"agent_id":"a","unknown":0}}}),
+            ),
+            "Action original encoding",
         ),
     ] {
-        assert!(read::<ActionEnvelope>(&raw, &memory).is_err());
+        assert_err_contains(read::<ActionEnvelope>(&raw, &memory), expected);
         assert_eq!(memory.used(), 0);
     }
     let duplicate = b"\xa2\x61a\x61x\x61a\x61y";
-    assert!(read::<BTreeMap<String, String>>(duplicate, &memory).is_err());
+    assert_err_any(
+        read::<BTreeMap<String, String>>(duplicate, &memory),
+        &["Action original encoding", "noncanonical control bytes"],
+    );
     assert_eq!(memory.used(), 0);
     let mut deep = vec![0x81; 70];
     deep.push(0xf6);
-    assert!(read::<serde_json::Value>(&deep, &memory).is_err());
+    assert_err_contains(
+        read::<serde_json::Value>(&deep, &memory),
+        "Action decode work",
+    );
     assert_eq!(memory.used(), 0);
 }
 #[test]
@@ -266,7 +281,10 @@ fn capacity_admission_and_long_prefix_comparisons_fail_before_unpaid_work() {
     drop(retained);
     // The context itself is charged as well as every fixed-capacity allocation.
     let tiny = MemoryBudget::new(retained_bytes - 1, 0).unwrap();
-    assert!(read::<Vec<String>>(&bytes, &tiny).is_err());
+    assert_err_any(
+        read::<Vec<String>>(&bytes, &tiny),
+        &["MemoryLimitExceeded", "Action original allocation"],
+    );
     assert_eq!(tiny.used(), 0);
     let mut value = BTreeMap::new();
     for n in 0..32 {
@@ -277,9 +295,9 @@ fn capacity_admission_and_long_prefix_comparisons_fail_before_unpaid_work() {
     let mut allowance = work();
     allowance.bytes_remaining = (bytes.len() * 6) as u64;
     let mut ctx = ControlPageContext::new(&roomy, &mut io, allowance, 100, || false).unwrap();
-    assert!(
-        ctx.run(|ctx| decode_typed_owned::<BTreeMap<String, u64>, _>(&bytes, ctx, usize::MAX))
-            .is_err()
+    assert_err_contains(
+        ctx.run(|ctx| decode_typed_owned::<BTreeMap<String, u64>, _>(&bytes, ctx, usize::MAX)),
+        "ResourceLimited",
     );
     assert!(ctx.is_poisoned());
     drop(ctx);
@@ -318,7 +336,14 @@ fn retained_output_and_page_raw_memory_share_one_pool_and_cannot_be_reused_as_au
 #[test]
 fn allocation_contract_probe() {
     let unsupported = std::env::var_os("OASIS7_EXPECT_UNSUPPORTED_JSON_LAYOUT").is_some();
-    assert_eq!(qualify_allocations().is_err(), unsupported);
+    if unsupported {
+        assert_err_contains(
+            qualify_allocations(),
+            "unsupported Action allocation contract",
+        );
+    } else {
+        qualify_allocations().unwrap();
+    }
 }
 
 #[test]
@@ -340,10 +365,10 @@ fn wrong_family_slot_snapshot_pool_and_bounds_are_rejected_before_payload_reads(
         .read_control_page(ControlFamilyV1::PendingEffects, 0, &mut ctx)
         .unwrap();
     drop(ctx);
-    for (page, slot, max) in [
-        (&effect, 0, 4096),
-        (&action, usize::MAX, 4096),
-        (&action, 0, 0),
+    for (page, slot, max, expected) in [
+        (&effect, 0, 4096, "Action original family"),
+        (&action, usize::MAX, 4096, "record slot"),
+        (&action, 0, 0, "Action original bound"),
     ] {
         let mut quota = pages::io();
         let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
@@ -352,10 +377,9 @@ fn wrong_family_slot_snapshot_pool_and_bounds_are_rejected_before_payload_reads(
             .source()
             .reads
             .store(0, std::sync::atomic::Ordering::SeqCst);
-        assert!(
-            snapshot
-                .read_action_original(page, slot, max, &mut ctx)
-                .is_err()
+        assert_err_contains(
+            snapshot.read_action_original(page, slot, max, &mut ctx),
+            expected,
         );
         assert_eq!(
             snapshot
@@ -374,10 +398,9 @@ fn wrong_family_slot_snapshot_pool_and_bounds_are_rejected_before_payload_reads(
         .source()
         .reads
         .store(0, std::sync::atomic::Ordering::SeqCst);
-    assert!(
-        snapshot
-            .read_action_original(&action, 0, 4096, &mut ctx)
-            .is_err()
+    assert_err_contains(
+        snapshot.read_action_original(&action, 0, 4096, &mut ctx),
+        "record snapshot/pool",
     );
     assert_eq!(foreign.used(), before);
     assert_eq!(
@@ -394,10 +417,9 @@ fn wrong_family_slot_snapshot_pool_and_bounds_are_rejected_before_payload_reads(
     let mut quota = pages::io();
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
     let before = memory.used();
-    assert!(
-        wrong
-            .read_action_original(&action, 0, 4096, &mut ctx)
-            .is_err()
+    assert_err_contains(
+        wrong.read_action_original(&action, 0, 4096, &mut ctx),
+        "record snapshot/pool",
     );
     assert_eq!(memory.used(), before);
     assert_eq!(
@@ -421,8 +443,14 @@ fn custom_signature_limit_and_canonical_only_defaults_match_the_original_contrac
         .insert("excess".into(), "sig".into());
     let bytes = original(&authorization);
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
-    assert!(serde_cbor::from_slice::<GovernanceAuthorizationV1>(&bytes).is_err());
-    assert!(read::<GovernanceAuthorizationV1>(&bytes, &memory).is_err());
+    assert_err_contains(
+        serde_cbor::from_slice::<GovernanceAuthorizationV1>(&bytes),
+        "duplicate or excessive governance signer",
+    );
+    assert_err_contains(
+        read::<GovernanceAuthorizationV1>(&bytes, &memory),
+        "Action original encoding",
+    );
     assert_eq!(memory.used(), 0);
     use oasis7_client_api::action_seed::ActionSeedDecode;
     let mut gameplay =
@@ -432,7 +460,7 @@ fn custom_signature_limit_and_canonical_only_defaults_match_the_original_contrac
     let old: oasis7_wasm_abi::GameplayContract = serde_cbor::from_slice(&bytes).unwrap();
     assert_eq!(old.min_players, 1);
     assert_ne!(original(&old), bytes);
-    assert!(
+    assert!(matches!(
         decode_budgeted_cbor_root(
             &bytes,
             &memory,
@@ -440,9 +468,9 @@ fn custom_signature_limit_and_canonical_only_defaults_match_the_original_contrac
             &mut || false,
             usize::MAX,
             |frame, span| oasis7_wasm_abi::GameplayContract::read_in_frame(frame, span, 0),
-        )
-        .is_err()
-    );
+        ),
+        Err(DecodeError::Invalid)
+    ));
     assert_eq!(memory.used(), 0);
 }
 
@@ -515,19 +543,21 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
             Err::<(), _>(invalid())
         }));
         if panic {
-            assert!(result.is_err());
+            assert_panic_contains(result, "after paid move");
         } else {
-            assert!(result.unwrap().is_err());
+            assert_eq!(
+                result.unwrap().expect_err("expected invalid"),
+                DecodeError::Invalid
+            );
         }
         assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 3072);
         assert_eq!(memory.used(), 0);
         let foreign = MemoryBudget::new(8192, 0).unwrap();
         let mut values = Vec::with_capacity(1);
         let mut fee = foreign.reserve(64, MemoryClass::Ordinary).unwrap();
-        assert!(
-            paid(&memory, &observed)
-                .append(&mut values, &mut fee)
-                .is_err()
+        assert_err_contains(
+            paid(&memory, &observed).append(&mut values, &mut fee),
+            "reservation pools differ",
         );
         assert!(values.is_empty());
         assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 1024);
@@ -538,3 +568,44 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
 
 #[path = "effects_tests.rs"]
 mod effects_tests;
+
+#[track_caller]
+fn assert_err_contains<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &str) {
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        rendered.contains(expected),
+        "expected error containing {expected:?}, got {rendered}"
+    );
+}
+
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
+
+#[track_caller]
+fn assert_panic_contains<T>(result: std::thread::Result<T>, expected: &str) {
+    let payload = match result {
+        Ok(_) => panic!("expected panic containing {expected:?}"),
+        Err(payload) => payload,
+    };
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("<non-string panic>");
+    assert!(
+        message.contains(expected),
+        "expected panic containing {expected:?}, got {message:?}"
+    );
+}
