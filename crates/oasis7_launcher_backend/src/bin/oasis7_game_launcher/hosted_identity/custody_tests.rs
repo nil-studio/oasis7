@@ -11,6 +11,18 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use webauthn_rs_core::proto::*;
 
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
+
 pub(super) fn fixture() -> (model_session_tests::Fixture, PKey<Private>) {
     let mut fixture = model_session_tests::fixture();
     fixture.service.custody = Some(CustodyConfig {
@@ -127,11 +139,17 @@ fn provision_bootstrap_zero_target_epoch_requires_complete_signed_scope() {
     let now = now_ms();
     let mut request = options(now);
     request["context"]["security_version"] = json!("0");
-    assert!(
+    assert_err_any(
         f.service
-            .custody_options(Some(&f.token), &request, "source", now)
-            .is_err(),
-        "ManagedLogin must still reject target epoch zero"
+            .custody_options(Some(&f.token), &request, "source", now),
+        &[
+            "invalid_request",
+            "approval_",
+            "custody_disabled",
+            "session_expired",
+            "idempotency_conflict",
+            "Corrupt",
+        ],
     );
     request["intent"] = json!({
         "kind":"provision", "provision_id":"provision-bootstrap", "purpose":"controlled-test-account",
@@ -145,10 +163,17 @@ fn provision_bootstrap_zero_target_epoch_requires_complete_signed_scope() {
     for field in ["purpose", "plan_digest"] {
         let mut legacy = request.clone();
         legacy["intent"].as_object_mut().unwrap().remove(field);
-        assert!(
+        assert_err_any(
             f.service
-                .custody_options(Some(&f.token), &legacy, "source", now)
-                .is_err()
+                .custody_options(Some(&f.token), &legacy, "source", now),
+            &[
+                "invalid_request",
+                "approval_",
+                "custody_disabled",
+                "session_expired",
+                "idempotency_conflict",
+                "Corrupt",
+            ],
         );
     }
     let start = f
@@ -278,15 +303,15 @@ fn real_passkey_completion_is_durable_idempotent_and_proof_expires_independently
         .unwrap();
     let mut changed_purpose = signed.verification.clone();
     changed_purpose.purpose = VerificationPurposeV1::InspectOrigin;
-    assert!(
+    assert_err_any(
         f.service
             .custody
             .as_ref()
             .unwrap()
             .key
             .verifying_key()
-            .verify_strict(&changed_purpose.signing_bytes().unwrap(), &signature)
-            .is_err()
+            .verify_strict(&changed_purpose.signing_bytes().unwrap(), &signature),
+        &["Signature", "verification"],
     );
     assert_eq!(verification["verification"]["origin_state"], "active");
     assert_eq!(
@@ -296,27 +321,50 @@ fn real_passkey_completion_is_durable_idempotent_and_proof_expires_independently
     let mut wrong_pin = request.clone();
     wrong_pin.approval.proof.key_id = "unknown-rotation-key".into();
     wrong_pin.proof_digest = wrong_pin.approval.digest().unwrap();
-    assert!(f.service.verify_approval(&wrong_pin, now + 4).is_err());
+    assert_err_any(
+        f.service.verify_approval(&wrong_pin, now + 4),
+        &["approval_", "custody_disabled", "Corrupt"],
+    );
     let mut wrong_body = request.clone();
     wrong_body.expected_intent_digest = "unrelated-intent".into();
-    assert!(f.service.verify_approval(&wrong_body, now + 4).is_err());
-    assert!(f.service.verify_approval(&request, now + 30_002).is_err());
+    assert_err_any(
+        f.service.verify_approval(&wrong_body, now + 4),
+        &["approval_", "custody_disabled", "Corrupt"],
+    );
+    assert_err_any(
+        f.service.verify_approval(&request, now + 30_002),
+        &["approval_", "custody_disabled", "Corrupt"],
+    );
     let mut inspect = request;
     inspect.purpose = VerificationPurposeV1::InspectOrigin;
     let verification = f.service.verify_approval(&inspect, now + 30_002).unwrap();
     assert_eq!(verification["verification"]["proof_state"], "expired");
     assert_eq!(verification["verification"]["origin_state"], "active");
-    assert!(
+    assert_err_any(
         f.service
-            .custody_complete(Some(&f.token), &payload, "source", now + 30_002)
-            .is_err()
+            .custody_complete(Some(&f.token), &payload, "source", now + 30_002),
+        &[
+            "invalid_request",
+            "approval_",
+            "custody_disabled",
+            "session_expired",
+            "idempotency_conflict",
+            "Corrupt",
+        ],
     );
     let mut changed = payload;
     changed["response"]["extra"] = true.into();
-    assert!(
+    assert_err_any(
         f.service
-            .custody_complete(Some(&f.token), &changed, "source", now + 4)
-            .is_err()
+            .custody_complete(Some(&f.token), &changed, "source", now + 4),
+        &[
+            "invalid_request",
+            "approval_",
+            "custody_disabled",
+            "session_expired",
+            "idempotency_conflict",
+            "Corrupt",
+        ],
     );
 }
 
@@ -329,20 +377,33 @@ fn native_keys_bad_uv_and_revocation_cannot_approve_or_recover_authority() {
         .custody_options(Some(&f.token), &options(now), "source", now)
         .unwrap();
     let bad = complete_payload(&start, &key, 0x01);
-    assert!(
+    assert_err_any(
         f.service
-            .custody_complete(Some(&f.token), &bad, "source", now + 1)
-            .is_err()
+            .custody_complete(Some(&f.token), &bad, "source", now + 1),
+        &[
+            "invalid_request",
+            "approval_",
+            "custody_disabled",
+            "session_expired",
+            "idempotency_conflict",
+            "Corrupt",
+        ],
     );
-    assert!(
-        f.service
-            .custody_complete(
-                Some(&f.token),
-                &complete_payload(&start, &key, 0x05),
-                "source",
-                now + 2
-            )
-            .is_err()
+    assert_err_any(
+        f.service.custody_complete(
+            Some(&f.token),
+            &complete_payload(&start, &key, 0x05),
+            "source",
+            now + 2,
+        ),
+        &[
+            "invalid_request",
+            "approval_",
+            "custody_disabled",
+            "session_expired",
+            "idempotency_conflict",
+            "Corrupt",
+        ],
     );
     let mut fresh = options(now);
     fresh["approval_request_id"] = "explicit-fresh-approval".into();
@@ -376,7 +437,10 @@ fn native_keys_bad_uv_and_revocation_cannot_approve_or_recover_authority() {
             )
         })
         .unwrap();
-    assert!(f.service.verify_approval(&request, now + 3).is_err());
+    assert_err_any(
+        f.service.verify_approval(&request, now + 3),
+        &["approval_", "custody_disabled", "Corrupt"],
+    );
     request.purpose = VerificationPurposeV1::InspectOrigin;
     assert_eq!(
         f.service.verify_approval(&request, now + 3).unwrap()["verification"]["origin_state"],
@@ -400,10 +464,17 @@ fn native_keys_bad_uv_and_revocation_cannot_approve_or_recover_authority() {
             )
         })
         .unwrap();
-    assert!(
+    assert_err_any(
         f.service
-            .custody_options(Some(&f.token), &options(now), "source", now)
-            .is_err()
+            .custody_options(Some(&f.token), &options(now), "source", now),
+        &[
+            "invalid_request",
+            "approval_",
+            "custody_disabled",
+            "session_expired",
+            "idempotency_conflict",
+            "Corrupt",
+        ],
     );
 }
 
@@ -439,10 +510,15 @@ fn service_credential_is_exclusive_and_session_metadata_uses_current_authority()
         format!("{headers}Origin: https://localhost\r\n"),
         format!("{headers}Cookie: __Host-oasis7_sid={}\r\n", f.token),
     ] {
-        assert!(
+        assert_err_any(
             f.service
-                .custody_verify_route("POST", &invalid, &payload, "source", now + 2)
-                .is_err()
+                .custody_verify_route("POST", &invalid, &payload, "source", now + 2),
+            &[
+                "service_auth_failed",
+                "custody_disabled",
+                "invalid_request",
+                "approval_",
+            ],
         );
     }
     let status = f
@@ -488,19 +564,28 @@ fn service_credential_is_exclusive_and_session_metadata_uses_current_authority()
         .unwrap();
     assert_eq!(status["expires_at"], (now + 10_000).to_string());
     assert_eq!(status["idle_expires_at"], (now + 8_000).to_string());
-    assert!(f.service.validate_json_write(&headers, "csrf").is_err());
+    assert_err_any(
+        f.service.validate_json_write(&headers, "csrf"),
+        &["csrf_failed", "origin_rejected", "Rejected"],
+    );
     f.service.custody = None;
-    assert!(
-        f.service
-            .custody_browser_route(
-                "GET",
-                "/custody/session-status",
-                Some(&f.token),
-                &json!({}),
-                "source",
-                now + 3
-            )
-            .is_err()
+    assert_err_any(
+        f.service.custody_browser_route(
+            "GET",
+            "/custody/session-status",
+            Some(&f.token),
+            &json!({}),
+            "source",
+            now + 3,
+        ),
+        &[
+            "invalid_request",
+            "approval_",
+            "custody_disabled",
+            "session_expired",
+            "idempotency_conflict",
+            "Corrupt",
+        ],
     );
 }
 
@@ -515,10 +600,17 @@ fn pending_retry_cannot_change_body_or_refresh_expired_ceremony() {
         .unwrap();
     let mut changed = original.clone();
     changed["intent"]["login_key_ref"] = "replacement-key".into();
-    assert!(
+    assert_err_any(
         f.service
-            .custody_options(Some(&f.token), &changed, "source", now + 1)
-            .is_err()
+            .custody_options(Some(&f.token), &changed, "source", now + 1),
+        &[
+            "invalid_request",
+            "approval_",
+            "custody_disabled",
+            "session_expired",
+            "idempotency_conflict",
+            "Corrupt",
+        ],
     );
     let expired = f
         .service
@@ -527,15 +619,21 @@ fn pending_retry_cannot_change_body_or_refresh_expired_ceremony() {
     assert_eq!(expired["phase"], "expired");
     assert_eq!(expired["ceremony_id"], start["ceremony_id"]);
     assert_eq!(expired["ceremony_expires_at"], start["ceremony_expires_at"]);
-    assert!(
-        f.service
-            .custody_complete(
-                Some(&f.token),
-                &complete_payload(&start, &key, 0x05),
-                "source",
-                now + 120_000
-            )
-            .is_err()
+    assert_err_any(
+        f.service.custody_complete(
+            Some(&f.token),
+            &complete_payload(&start, &key, 0x05),
+            "source",
+            now + 120_000,
+        ),
+        &[
+            "invalid_request",
+            "approval_",
+            "custody_disabled",
+            "session_expired",
+            "idempotency_conflict",
+            "Corrupt",
+        ],
     );
 }
 
@@ -574,17 +672,23 @@ fn management_status_requires_passkey_and_post_keeps_native_origin_csrf_contract
             200
         );
     }
-    assert!(
-        f.service
-            .custody_browser_route(
-                "GET",
-                "/custody/management-session-status",
-                Some(&f.token),
-                &json!({"account_id":"other"}),
-                "fixture",
-                now
-            )
-            .is_err()
+    assert_err_any(
+        f.service.custody_browser_route(
+            "GET",
+            "/custody/management-session-status",
+            Some(&f.token),
+            &json!({"account_id":"other"}),
+            "fixture",
+            now,
+        ),
+        &[
+            "invalid_request",
+            "approval_",
+            "custody_disabled",
+            "session_expired",
+            "idempotency_conflict",
+            "Corrupt",
+        ],
     );
     let session = session_key(&f.service.config.session_key, &f.token);
     f.service
@@ -602,17 +706,23 @@ fn management_status_requires_passkey_and_post_keeps_native_origin_csrf_contract
             )
         })
         .unwrap();
-    assert!(
-        f.service
-            .custody_browser_route(
-                "GET",
-                "/custody/management-session-status",
-                Some(&f.token),
-                &json!({}),
-                "fixture",
-                now
-            )
-            .is_err()
+    assert_err_any(
+        f.service.custody_browser_route(
+            "GET",
+            "/custody/management-session-status",
+            Some(&f.token),
+            &json!({}),
+            "fixture",
+            now,
+        ),
+        &[
+            "invalid_request",
+            "approval_",
+            "custody_disabled",
+            "session_expired",
+            "idempotency_conflict",
+            "Corrupt",
+        ],
     );
     assert!(
         f.service

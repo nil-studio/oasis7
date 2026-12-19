@@ -1,4 +1,16 @@
 use super::*;
+
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::orthogonal_response::*;
 use oasis7_proto::{orthogonal_intent::BlobRefList, viewer::GameplayActionRequest};
@@ -49,7 +61,10 @@ fn raw(epoch: u32, seq: u64, size: usize) -> Vec<u8> {
     if size != 0 {
         let extra = size - intent.encode().unwrap().len();
         intent.action.player_id.push_str(&"p".repeat(extra));
-        while intent.encode().is_err() {
+        while matches!(
+            intent.encode(),
+            Err(OutboxError::Backpressure | OutboxError::Invalid)
+        ) {
             intent.action.player_id.pop();
         }
     }
@@ -228,7 +243,10 @@ fn a_newer_response_cannot_roll_back_the_session_commit_watermark() {
     )
     .into_resume(part().actor, 0)
     .unwrap();
-    assert!(state.reconcile(&backwards).is_err());
+    assert_err_any(
+        state.reconcile(&backwards),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+    );
     assert_eq!(state.pending()[0].original(), raw(0, 40, 0));
 }
 
@@ -267,7 +285,10 @@ fn pending_bytes_and_missing_proofs_survive_rekey_and_codec_roundtrip() {
     );
     assert!(state.pending().is_empty());
     assert_eq!(state.next_sequence(1).unwrap(), Some(1));
-    assert!(state.next_sequence(0).is_err());
+    assert_err_any(
+        state.next_sequence(0),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+    );
 }
 
 #[test]
@@ -359,7 +380,10 @@ fn full_partition_is_checked_before_accepting_any_watermark_or_deleting_raws() {
             .into_resume(other.actor, 0)
             .unwrap();
         let before = state.encode().unwrap();
-        assert!(state.reconcile(&proof).is_err());
+        assert_err_any(
+            state.reconcile(&proof),
+            &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+        );
         assert_eq!(*state.encode().unwrap(), *before);
     }
 }
@@ -379,10 +403,9 @@ fn per_epoch_and_aggregate_caps_and_static_signatures_are_failclosed() {
         state.enqueue(&authority(0), &cert(0), &raw(0, 65, 0)),
         Err(OutboxError::Backpressure)
     );
-    assert!(
-        state
-            .enqueue(&authority(1), &cert(1), &raw(1, 1, 0))
-            .is_err()
+    assert_err_any(
+        state.enqueue(&authority(1), &cert(1), &raw(1, 1, 0)),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
     );
     state.reconcile(&resume(1, 0, &[])).unwrap();
     assert_eq!(state.pending().len(), 64);
@@ -399,16 +422,24 @@ fn per_epoch_and_aggregate_caps_and_static_signatures_are_failclosed() {
             .len(),
         64
     );
-    assert!(state.set_cursor(Some("x".repeat(2049))).is_err());
+    assert_err_any(
+        state.set_cursor(Some("x".repeat(2049))),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+    );
     let mut original = raw(0, 1, 4096);
     original[0] ^= 1;
-    assert!(state.enqueue(&authority(0), &cert(0), &original).is_err());
-    assert!(
-        state
-            .enqueue(&authority(0), &cert(0), &vec![0; 4097])
-            .is_err()
+    assert_err_any(
+        state.enqueue(&authority(0), &cert(0), &original),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
     );
-    assert!(OutboxState::decode(&part(), &[0x9b, 255, 255, 255, 255, 255, 255, 255, 255]).is_err());
+    assert_err_any(
+        state.enqueue(&authority(0), &cert(0), &vec![0; 4097]),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+    );
+    assert_err_any(
+        OutboxState::decode(&part(), &[0x9b, 255, 255, 255, 255, 255, 255, 255, 255]),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+    );
 }
 #[test]
 fn raw_conflict_and_changed_certificate_never_replace_the_original() {
@@ -421,19 +452,27 @@ fn raw_conflict_and_changed_certificate_never_replace_the_original() {
     );
     let mut bad = cert(0);
     *bad.last_mut().unwrap() ^= 1;
-    assert!(state.enqueue(&authority(0), &bad, &original).is_err());
+    assert_err_any(
+        state.enqueue(&authority(0), &bad, &original),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+    );
     let mut wrong = original.clone();
     *wrong.last_mut().unwrap() ^= 1;
-    assert!(state.enqueue(&authority(0), &cert(0), &wrong).is_err());
-    assert!(
-        state
-            .enqueue(&authority(0), &cert(0), &vec![0; 4097])
-            .is_err()
+    assert_err_any(
+        state.enqueue(&authority(0), &cert(0), &wrong),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+    );
+    assert_err_any(
+        state.enqueue(&authority(0), &cert(0), &vec![0; 4097]),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
     );
     assert_eq!(state.pending()[0].original(), original);
     let mut other = part();
     other.world.world_id.push('x');
-    assert!(OutboxState::decode(&other, &state.encode().unwrap()).is_err());
+    assert_err_any(
+        OutboxState::decode(&other, &state.encode().unwrap()),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+    );
 }
 
 #[test]
@@ -446,8 +485,14 @@ fn registering_a_read_certificate_does_not_self_grant_gameplay_or_sequence() {
     let view = authority_for(&bytes, 100);
     state.remember_certificate(&view, &bytes).unwrap();
     assert_eq!(state.certificate().unwrap(), bytes);
-    assert!(state.next_sequence(1).is_err());
-    assert!(state.enqueue(&view, &bytes, &raw(1, 1, 0)).is_err());
+    assert_err_any(
+        state.next_sequence(1),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+    );
+    assert_err_any(
+        state.enqueue(&view, &bytes, &raw(1, 1, 0)),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+    );
 }
 #[test]
 fn historic_queries_keep_the_current_baseline_and_epoch_metadata_is_bounded() {
@@ -463,7 +508,10 @@ fn historic_queries_keep_the_current_baseline_and_epoch_metadata_is_bounded() {
     assert_eq!(state.next_sequence(99).unwrap(), Some(1));
     state.reconcile(&resume(0, 40, &[raw(0, 40, 0)])).unwrap();
     assert_eq!(state.next_sequence(99).unwrap(), Some(1));
-    assert!(state.next_sequence(0).is_err());
+    assert_err_any(
+        state.next_sequence(0),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
+    );
 }
 
 #[test]
@@ -481,7 +529,13 @@ fn decoding_never_loses_allocated_uncommitted_originals() {
         } else {
             broken.pending.remove(0);
         }
-        OutboxState::decode(&part(), &serde_cbor::to_vec(&broken).unwrap()).is_err()
+        matches!(
+            OutboxState::decode(&part(), &serde_cbor::to_vec(&broken).unwrap()),
+            Err(OutboxError::Invalid
+                | OutboxError::Backpressure
+                | OutboxError::Conflict
+                | OutboxError::RecoveryRequired)
+        )
     });
     assert_eq!(rejected, [true, true]);
     state.reconcile(&resume(0, 2, &[raw(0, 1, 0)])).unwrap();
@@ -508,10 +562,9 @@ fn duplicate_success_advances_tick_but_conflict_does_not() {
     assert_eq!(state.last_service_tick(), 100);
     assert_eq!(state.pending()[0].original(), original);
     assert_eq!(state.pending()[0].certificate(), cert(0));
-    assert!(
-        state
-            .enqueue(&authority_for(&cert(0), 80), &cert(0), &raw(0, 2, 0))
-            .is_err()
+    assert_err_any(
+        state.enqueue(&authority_for(&cert(0), 80), &cert(0), &raw(0, 2, 0)),
+        &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
     );
     assert_eq!(state.pending().len(), 1);
 }

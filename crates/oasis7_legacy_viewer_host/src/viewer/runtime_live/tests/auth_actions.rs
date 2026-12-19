@@ -14,13 +14,70 @@ mod authoritative_recovery_tests;
 #[path = "auth_actions_claims.rs"]
 mod claim_action_tests;
 
+pub(super) static SHARED_SCRIPT_MINIMAL_SERVER: std::sync::LazyLock<
+    std::sync::Mutex<ViewerRuntimeLiveServer>,
+> = std::sync::LazyLock::new(|| {
+    std::sync::Mutex::new(
+        ViewerRuntimeLiveServer::new(
+            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+                .with_decision_mode(ViewerLiveDecisionMode::Script),
+        )
+        .expect("shared script minimal runtime server"),
+    )
+});
+
+static SHARED_UNCONFIGURED_LLM_MINIMAL_SERVER: std::sync::LazyLock<
+    std::sync::Mutex<ViewerRuntimeLiveServer>,
+> = std::sync::LazyLock::new(|| {
+    std::sync::Mutex::new(
+        ViewerRuntimeLiveServer::new(
+            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+                .with_decision_mode(ViewerLiveDecisionMode::Llm),
+        )
+        .expect("shared unconfigured llm minimal runtime server"),
+    )
+});
+
+pub(super) struct FeedbackReset<'a>(pub(super) std::sync::MutexGuard<'a, ViewerRuntimeLiveServer>);
+
+impl std::ops::Deref for FeedbackReset<'_> {
+    type Target = ViewerRuntimeLiveServer;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for FeedbackReset<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Drop for FeedbackReset<'_> {
+    fn drop(&mut self) {
+        self.0.latest_player_gameplay_feedback = None;
+    }
+}
+
+pub(super) fn lock_shared_script_minimal_server() -> FeedbackReset<'static> {
+    let mut guard = SHARED_SCRIPT_MINIMAL_SERVER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.latest_player_gameplay_feedback = None;
+    FeedbackReset(guard)
+}
+
+fn lock_shared_unconfigured_llm_minimal_server() -> FeedbackReset<'static> {
+    let mut guard = SHARED_UNCONFIGURED_LLM_MINIMAL_SERVER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.latest_player_gameplay_feedback = None;
+    FeedbackReset(guard)
+}
+
 #[test]
 fn runtime_script_mode_rejects_agent_chat_gameplay_actions_and_blocks_step_control() {
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Script),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_script_minimal_server();
     let agent_id = server
         .world
         .state()
@@ -105,11 +162,7 @@ fn runtime_script_mode_rejects_agent_chat_gameplay_actions_and_blocks_step_contr
 #[test]
 fn runtime_llm_mode_enforces_player_id_auth_proof_and_session_registration() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_unconfigured_llm_minimal_server();
     let agent_id = server
         .world
         .state()
@@ -195,11 +248,7 @@ fn runtime_step_control_reports_llm_init_failed_when_provider_unavailable() {
         oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_API_KEY);
     }
 
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_unconfigured_llm_minimal_server();
     let (mut writer, client) = test_writer_pair();
     let mut session = RuntimeLiveSession::new();
 
@@ -253,11 +302,7 @@ fn runtime_background_play_stops_when_llm_access_is_unavailable() {
         oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_API_KEY);
     }
 
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_unconfigured_llm_minimal_server();
     let baseline_time = server.world.state().time;
     let (mut writer, _client) = test_writer_pair();
     let mut session = RuntimeLiveSession::new();
@@ -687,11 +732,7 @@ fn runtime_background_play_stops_on_non_retryable_provider_error_after_progress(
 
 #[test]
 fn runtime_step_control_surfaces_runtime_failure_as_blocked_ack() {
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Script),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_script_minimal_server();
     let missing_agent = "missing-agent".to_string();
 
     let (mut writer, client) = test_writer_pair();

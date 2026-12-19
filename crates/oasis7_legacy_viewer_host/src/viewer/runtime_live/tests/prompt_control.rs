@@ -2,11 +2,7 @@ use super::*;
 
 #[test]
 fn runtime_prompt_control_script_mode_requires_llm_mode() {
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Script),
-    )
-    .expect("runtime server");
+    let mut server = super::auth_actions::lock_shared_script_minimal_server();
     let agent_id = server
         .world
         .state()

@@ -1,5 +1,17 @@
 use super::*;
 
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
+
 fn key(byte: u8) -> String {
     hex::encode(
         SigningKey::from_bytes(&[byte; 32])
@@ -92,7 +104,17 @@ fn stopped_owner_recovery_queries_strict_original_without_reactivating_executor(
     if let WorldServicePayloadV1::Scheduler(s) = &mut forged {
         s.signature_hex = "0".repeat(128);
     }
-    assert!(validate_owner_executor_lookup(&forged, &current, &owner, &world).is_err());
+    assert_err_any(
+        validate_owner_executor_lookup(&forged, &current, &owner, &world),
+        &[
+            "owner",
+            "executor",
+            "conflict",
+            "mismatch",
+            "signature",
+            "settlement",
+        ],
+    );
     for field in [
         "task",
         "agent",
@@ -110,32 +132,50 @@ fn stopped_owner_recovery_queries_strict_original_without_reactivating_executor(
             "owner_generation" => wrong.owner_generation.0 += 1,
             _ => wrong.owner_public_key = key(22),
         };
-        assert!(
-            validate_owner_executor_lookup(&original, &wrong, &owner, &world).is_err(),
-            "cross resource {field}"
+        assert_err_any(
+            validate_owner_executor_lookup(&original, &wrong, &owner, &world),
+            &[
+                "owner",
+                "executor",
+                "conflict",
+                "mismatch",
+                "signature",
+                "settlement",
+            ],
         );
     }
-    assert!(
+    assert_err_any(
         validate_owner_executor_lookup(
             &old_executor_original(&owner, 21),
             &current,
             &owner,
-            &world
-        )
-        .is_err(),
-        "owner cannot impersonate historical executor"
+            &world,
+        ),
+        &[
+            "owner",
+            "executor",
+            "conflict",
+            "mismatch",
+            "signature",
+            "settlement",
+        ],
     );
-    assert!(
-        validate_owner_executor_lookup(&task_original().signed_payload, &current, &owner, &world)
-            .is_err(),
-        "owner recovery must not authorize owner submissions"
+    assert_err_any(
+        validate_owner_executor_lookup(&task_original().signed_payload, &current, &owner, &world),
+        &[
+            "owner",
+            "executor",
+            "conflict",
+            "mismatch",
+            "signature",
+            "settlement",
+        ],
     );
-    assert!(
+    assert_err_any(
         serde_json::from_value::<WorldServicePayloadV1>(
-            json!({"kind":"prepare_context","request":{}})
-        )
-        .is_err(),
-        "private context is outside original payload protocol"
+            json!({"kind":"prepare_context","request":{}}),
+        ),
+        &["unknown variant", "prepare_context"],
     );
 }
 fn task_original() -> SubmitIntentRequest<WorldServicePayloadV1> {
@@ -187,7 +227,10 @@ fn executor_must_be_independent_strong_and_canonical() {
         &hex::encode([0; 32]),
         "invalid",
     ] {
-        assert!(validate_independent_executor_key(bad, &owner, &login).is_err());
+        assert_err_any(
+            validate_independent_executor_key(bad, &owner, &login),
+            &["independent", "canonical public key"],
+        );
     }
 }
 #[test]
@@ -233,7 +276,20 @@ fn exact_canonical_task_receipt_rejects_substituted_resource_revision_or_id() {
         .key
         .request_id_or_nonce
         .push_str("-changed");
-    assert!(validate_owner_receipt(&other, 1, &receipt).is_err());
+    assert_err_any(
+        validate_owner_receipt(&other, 1, &receipt),
+        &[
+            "owner",
+            "receipt",
+            "claim",
+            "resource",
+            "settlement",
+            "mismatch",
+            "height",
+            "committed",
+            "goal",
+        ],
+    );
     for (field, replacement) in [
         ("task_id", json!("other")),
         ("agent_id", json!("other")),
@@ -244,7 +300,20 @@ fn exact_canonical_task_receipt_rejects_substituted_resource_revision_or_id() {
     ] {
         let mut changed = receipt.clone();
         changed[field] = replacement;
-        assert!(validate_owner_receipt(&original, 1, &changed).is_err());
+        assert_err_any(
+            validate_owner_receipt(&original, 1, &changed),
+            &[
+                "owner",
+                "receipt",
+                "claim",
+                "resource",
+                "settlement",
+                "mismatch",
+                "height",
+                "committed",
+                "goal",
+            ],
+        );
     }
 }
 #[test]
@@ -290,7 +359,20 @@ fn starter_receipt_requires_real_matching_agent_owner_and_positive_claim() {
     ] {
         let mut changed = receipt.clone();
         changed["claim"][field] = value;
-        assert!(validate_owner_receipt(&request, 1, &changed).is_err());
+        assert_err_any(
+            validate_owner_receipt(&request, 1, &changed),
+            &[
+                "owner",
+                "receipt",
+                "claim",
+                "resource",
+                "settlement",
+                "mismatch",
+                "height",
+                "committed",
+                "goal",
+            ],
+        );
     }
 }
 #[test]
@@ -320,37 +402,58 @@ fn owner_result_signature_is_bound_to_exact_original_path_and_pinned_service_key
         &key(22),
     )
     .unwrap();
-    assert!(
+    assert_err_any(
         verify_intent_response(
             &original,
             LOOKUP_PATH,
             value.clone(),
             &original.correlation,
-            &key(22)
-        )
-        .is_err()
+            &key(22),
+        ),
+        &[
+            "owner",
+            "executor",
+            "conflict",
+            "mismatch",
+            "signature",
+            "settlement",
+        ],
     );
-    assert!(
+    assert_err_any(
         verify_intent_response(
             &original,
             SUBMIT_PATH,
             value.clone(),
             &original.correlation,
-            &key(23)
-        )
-        .is_err()
+            &key(23),
+        ),
+        &[
+            "owner",
+            "executor",
+            "conflict",
+            "mismatch",
+            "signature",
+            "settlement",
+        ],
     );
     let mut altered = original.clone();
     altered.deadline_unix_ms = Some(5);
-    assert!(
+    assert_err_any(
         verify_intent_response(
             &altered,
             SUBMIT_PATH,
             value,
             &original.correlation,
-            &key(22)
-        )
-        .is_err()
+            &key(22),
+        ),
+        &[
+            "owner",
+            "executor",
+            "conflict",
+            "mismatch",
+            "signature",
+            "settlement",
+        ],
     );
 }
 
@@ -387,15 +490,21 @@ fn restart_retains_original_fence_and_wire_before_any_network_and_isolates_vault
     let client = ParticipantClient::new(config.clone(), PASSWORD).unwrap();
     let owner_public = hex::encode(client.key.verifying_key().to_bytes());
     let old_executor = old_executor_original(&owner_public, 81);
-    assert!(
-        client
-            .owner_lookup_executor_original(
-                "participant",
-                "missing-login",
-                "lookup-original",
-                old_executor.clone()
-            )
-            .is_err()
+    assert_err_any(
+        client.owner_lookup_executor_original(
+            "participant",
+            "missing-login",
+            "lookup-original",
+            old_executor.clone(),
+        ),
+        &[
+            "owner",
+            "executor",
+            "conflict",
+            "mismatch",
+            "signature",
+            "settlement",
+        ],
     );
     let saved: (String, WorldServicePayloadV1) = client
         .owner
@@ -423,11 +532,9 @@ fn restart_retains_original_fence_and_wire_before_any_network_and_isolates_vault
         old_executor_original(&owner_public, 82),
     );
     assert!(matches!(conflict,Err(ref error) if error.contains("content conflict")));
-    assert!(
-        client
-            .create_task("participant", "missing-login", "lookup-original")
-            .is_err(),
-        "read-only recovery operation cannot be reused as a write"
+    assert_err_any(
+        client.create_task("participant", "missing-login", "lookup-original"),
+        &["purpose conflict", "already exists", "task", "conflict"],
     );
     let status = client
         .owner_operation_status("participant", "lookup-original")
@@ -510,10 +617,9 @@ fn restart_retains_original_fence_and_wire_before_any_network_and_isolates_vault
         .unwrap();
     // Missing login fails before networking, but exact lookup and submit have
     // already been atomically retained. No current/newer fence was substituted.
-    assert!(
-        client
-            .create_task("participant", "missing-login", "original-task")
-            .is_err()
+    assert_err_any(
+        client.create_task("participant", "missing-login", "original-task"),
+        &["purpose conflict", "already exists", "task", "conflict"],
     );
     let before: Value = client
         .owner
@@ -528,39 +634,41 @@ fn restart_retains_original_fence_and_wire_before_any_network_and_isolates_vault
         .initialize_executor(&root.join("executor-a"), PASSWORD)
         .unwrap();
     assert_ne!(executor, hex::encode(client.key.verifying_key().to_bytes()));
-    assert!(
-        client
-            .initialize_executor(&root.join("owner"), PASSWORD)
-            .is_err()
+    assert_err_any(
+        client.initialize_executor(&root.join("owner"), PASSWORD),
+        &["independent directory", "vault"],
     );
-    assert!(
-        client
-            .initialize_executor(&root.join("identity"), PASSWORD)
-            .is_err()
+    assert_err_any(
+        client.initialize_executor(&root.join("identity"), PASSWORD),
+        &["independent directory", "vault"],
     );
-    assert!(
-        client
-            .initialize_executor(&root.join("executor-a"), PASSWORD)
-            .is_err()
+    assert_err_any(
+        client.initialize_executor(&root.join("executor-a"), PASSWORD),
+        &["independent directory", "vault"],
     );
-    assert!(
-        client
-            .bind_executor(
-                "participant",
-                "missing-login",
-                "original-task",
-                "executor",
-                &executor,
-                1
-            )
-            .is_err()
+    assert_err_any(
+        client.bind_executor(
+            "participant",
+            "missing-login",
+            "original-task",
+            "executor",
+            &executor,
+            1,
+        ),
+        &[
+            "owner",
+            "executor",
+            "conflict",
+            "mismatch",
+            "signature",
+            "settlement",
+        ],
     );
     drop(client);
     let restarted = ParticipantClient::new(config, PASSWORD).unwrap();
-    assert!(
-        restarted
-            .create_task("participant", "missing-login", "original-task")
-            .is_err()
+    assert_err_any(
+        restarted.create_task("participant", "missing-login", "original-task"),
+        &["purpose conflict", "already exists", "task", "conflict"],
     );
     let after: Value = restarted
         .owner
@@ -746,8 +854,34 @@ fn typed_owner_receipts_match_original_signatures_and_reject_substitution() {
         let mut wrong = receipt.clone();
         match &original.signed_payload {
             WorldServicePayloadV1::GameGoalPublish(_) => {
-                assert!(validate_owner_receipt(&original, 8, &receipt).is_err());
-                assert!(validate_owner_receipt(&original, 0, &receipt).is_err());
+                assert_err_any(
+                    validate_owner_receipt(&original, 8, &receipt),
+                    &[
+                        "owner",
+                        "receipt",
+                        "claim",
+                        "resource",
+                        "settlement",
+                        "mismatch",
+                        "height",
+                        "committed",
+                        "goal",
+                    ],
+                );
+                assert_err_any(
+                    validate_owner_receipt(&original, 0, &receipt),
+                    &[
+                        "owner",
+                        "receipt",
+                        "claim",
+                        "resource",
+                        "settlement",
+                        "mismatch",
+                        "height",
+                        "committed",
+                        "goal",
+                    ],
+                );
                 wrong["goal_reference"]["prepare_operation_id"] = json!("other");
             }
             WorldServicePayloadV1::GameExecutorControl(_) => {
@@ -767,12 +901,19 @@ fn typed_owner_receipts_match_original_signatures_and_reject_substitution() {
             WorldServicePayloadV1::Delegation(s) => s.signature_hex.clear(),
             _ => unreachable!(),
         }
-        assert!(
+        assert_err_any(
             oasis7_client_api::world_service_correlation::derive_correlation(
                 original.correlation.key.world,
-                &forged
-            )
-            .is_err()
+                &forged,
+            ),
+            &[
+                "owner",
+                "executor",
+                "conflict",
+                "mismatch",
+                "signature",
+                "settlement",
+            ],
         );
     }
 }
