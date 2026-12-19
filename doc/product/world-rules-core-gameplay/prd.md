@@ -92,7 +92,7 @@ Trace ID: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f
 - 系统设计依据：[事实叙事边界](../../game/gameplay/world-narrative-content-delivery.design.md#narrative-fact-boundaries)规定来源、归因、未知与虚构内容的处理，并提供完整组合样例。
 - 验证方法：[事实核对方法](../../game/gameplay/world-narrative-content-delivery.manual.md#narrative-fact-check)覆盖没有因果、主体、位置或个人结果依据的反例。
 - 实现状态：部分实现
-- 实现与验证依据：固定基线的[公共事件投影](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/world_feed.rs)、[公共事件来源](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/world_feed_source.rs)与[World Feed 面板](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx)已有受限公共投影、来源与回执区分；这只证明相应消费子范围存在，不代表四类长期历史记录或全部摘要已经实现。本次未运行 Viewer 或真实世界验收。
+- 实现与验证依据：固定基线的[公共事件投影](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/world_feed.rs)、[公共事件来源](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/world_feed_source.rs)与[World Feed 面板](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx)已有受限公共投影、来源与回执区分（`main` 上已随 [#10128](https://github.com/nil-studio/oasis7/pull/10128) / `a243a1a37` 将公共 Viewer 历史读取切换至已发布服务投影）；这只证明相应消费子范围存在，不代表四类长期历史记录或全部摘要已经实现。本次未运行 Viewer 或真实世界验收。
 - 剩余范围：新稿在各消费入口的实际采用、消息与结果绑定、实时及历史组合的运行验收；专业历史记录的实现范围另行验证。
 - 验收：[AC-WR-NARRATIVE-002](#ac-wr-narrative-002)
 
@@ -682,7 +682,7 @@ Trace ID: O7-REQ-112440b1-da55-4443-b513-58dbf9056511
 
 - 主责范围与成功标准：可玩大世界地点和资源优先来自既有 Simulator chunk/fragment 生成；可采量使用原 fragment/chunk total/remaining 账本，不允许运行时临时重算。
 - 原义接收来源：[原 R2](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r2-复用现有-chunkfragmentresource-生成)。
-- 对应验收：沿原 [AC1](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria)。
+- 对应验收：沿原 [AC1][wrcg-url-4]。
 - 系统设计状态：已覆盖
 - 系统设计依据：[固定派生](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#32-seed-派生)、[双级预算核对](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#53-resource-ledger)；覆盖同一生成上下文和现有 fragment/chunk 账本，初始几何与消费后余额分别恢复。
 - 实现状态：未核实
@@ -696,7 +696,7 @@ Trace ID: O7-REQ-2b3769ae-078a-4123-a0de-e20405b42c7c
 
 - 主责范围与成功标准：正式生成事实必须由链上可验证记录承载或引用（沿原 R6）；未提交 preview 不进入正式采矿、生产、provider 或交易账本；remaining 由链上 action/commit 驱动，刷新与 replay 不以本地重算恢复余额，readiness 证明同一 provenance。
 - 原义接收来源：[原 R6](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r6-资源生成全部链上化)。
-- 对应验收：沿原 [AC5/AC6/AC7/AC8](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria)。
+- 对应验收：沿原 [AC5/AC6/AC7/AC8][wrcg-url-4]。
 - 系统设计状态：已覆盖
 - 系统设计依据：[原正式业务记录](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-resource-record)、[余额恢复](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#43-资源变更权威)；覆盖初始及后继资源经原正式执行链承诺，完整变化、provisional 拒绝和余额连续性。
 - 实现状态：未核实
@@ -793,7 +793,7 @@ Trace ID: O7-REQ-2b3769ae-078a-4123-a0de-e20405b42c7c
 ### 5.1 验收追踪
 
 <a id="wr-trace-legend"></a>
-> **表注（共同 owner 角色组与工业专项权威）：** 下表 `专业 owner` 列标 `六域核心组` 者均指 `producer_system_designer / gameplay_designer / runtime_engineer / agent_engineer / viewer_engineer / qa_engineer`；`SC-21`～`SC-33` 各工业条款除行内所列主责权威文档外，均共同联合 `doc/game/gameplay/gameplay-top-level-design.prd.md` 与 `doc/world-simulator/m4/industrial-resource-flow-contract.prd.md` 取证。
+> **表注（共同 owner 角色组与工业专项权威）：** 下表 `专业 owner` 列标 `六域核心组` 者均指 `producer_system_designer / gameplay_designer / runtime_engineer / agent_engineer / viewer_engineer / qa_engineer`；`SC-21`～`SC-33` 各工业条款除行内所列主责权威文档外，均共同联合 `doc/game/gameplay/gameplay-top-level-design.prd.md` 与 `doc/world-simulator/m4/industrial-resource-flow-contract.prd.md` 取证。简记：`静态未验` = 本次仅静态检查，未运行业务测试或实际操作，不宣称完整验收。
 
 | 成功标准 | 专业 owner | 专业域 PRD-ID | 权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
@@ -896,7 +896,7 @@ Trace ID: O7-REQ-b4be4414-7def-4831-8302-f9523e82f944
 - 系统设计状态：部分覆盖
 - 系统设计依据：[既有专业设计切片](../../world-simulator/scenario/chunked-fragment-generation.design.md#chunk-generation-existing-obligations)，仅对应本卡有限义务，不代表全产品或所有 source profile 覆盖。
 - 实现状态：部分实现
-- 实现与验证依据：2026-10-17 有界源码/记录续核：生成代码从fragment blocks的几何/密度计算mass，质量/元素映射到fragment预算再累计chunk预算。 generate_chunk_fragments→synthesize/truncate profile→synthesize budget→location写入；ChunkGenerated replay重算并比较。 仅现有Simulator chunk/fragment范围；不选择正式world/chain resource profile。 生产调用链已定位，不能再仅记物理fixture；截断后重算profile并据此生成budget。 证据：[fragment_physics.rs:140–163](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/fragment_physics.rs#L140-L163)；[fragment_physics.rs:239–263](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/fragment_physics.rs#L239-L263)；[init.rs:681–718](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/init.rs#L681-L718)；[replay.rs:429–484][wrcg-url-3]。本次仅静态检查，未运行业务测试或实际操作，不宣称完整验收。
+- 实现与验证依据：2026-10-17 有界源码/记录续核：生成代码从fragment blocks的几何/密度计算mass，质量/元素映射到fragment预算再累计chunk预算。 generate_chunk_fragments→synthesize/truncate profile→synthesize budget→location写入；ChunkGenerated replay重算并比较。 仅现有Simulator chunk/fragment范围；不选择正式world/chain resource profile。 生产调用链已定位，不能再仅记物理fixture；截断后重算profile并据此生成budget。 证据：[fragment_physics.rs:140–163](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/fragment_physics.rs#L140-L163)；[fragment_physics.rs:239–263](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/fragment_physics.rs#L239-L263)；[init.rs:681–718](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/init.rs#L681-L718)；[replay.rs:429–484][wrcg-url-3]。[静态未验](#wr-trace-legend)。
 - 剩余范围：中心边界归属、表现层全链/全部参数组合与实际运行仍缺；不把本地生成当formal bootstrap。
 
 <a id="source-location-quantity-truth"></a>
@@ -908,7 +908,7 @@ Trace ID: O7-REQ-218aeae3-6a52-423a-9b69-9570975edc3c
 - 系统设计状态：部分覆盖
 - 系统设计依据：[既有专业设计切片](../../world-simulator/scenario/chunked-fragment-generation.design.md#fragment-center-budget-design)，仅对应本卡有限义务，不代表全产品或所有 source profile 覆盖。
 - 实现状态：部分实现
-- 实现与验证依据：2026-10-17 有界源码/记录续核：已接受fragment具有coord派生id、实体profile/budget；相同budget进入生成coord的chunk账本。 generate_chunk_fragments location插入与chunk累计→replay对应summary比较。 数量事实来自原生成profile和账本，不凭Viewer重算；只限定该Simulator分支。 直接来源/数量绑定存在；asteroid_fragment先采样后round中心，init仍记原coord，边界跨账防护尚未证实。 证据：[init.rs:648–718](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/init.rs#L648-L718)；[asteroid_fragment.rs:150–163](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/asteroid_fragment.rs#L150-L163)；[replay.rs:429–484][wrcg-url-3]。本次仅静态检查，未运行业务测试或实际操作，不宣称完整验收。
+- 实现与验证依据：2026-10-17 有界源码/记录续核：已接受fragment具有coord派生id、实体profile/budget；相同budget进入生成coord的chunk账本。 generate_chunk_fragments location插入与chunk累计→replay对应summary比较。 数量事实来自原生成profile和账本，不凭Viewer重算；只限定该Simulator分支。 直接来源/数量绑定存在；asteroid_fragment先采样后round中心，init仍记原coord，边界跨账防护尚未证实。 证据：[init.rs:648–718](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/init.rs#L648-L718)；[asteroid_fragment.rs:150–163](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/asteroid_fragment.rs#L150-L163)；[replay.rs:429–484][wrcg-url-3]。[静态未验](#wr-trace-legend)。
 - 剩余范围：face/edge/corner及max−0.5cm round至上界的归属/预算一致须核；目前是静态疑点非已运行失败，其他source/handoff/profile不代签。
 
 <a id="source-current-goal-impact"></a>
@@ -920,9 +920,10 @@ Trace ID: O7-REQ-1c30e45e-99f4-4353-8f80-380f23243cbe
 - 系统设计状态：部分覆盖
 - 系统设计依据：[既有专业设计切片](../../world-simulator/scenario/chunked-fragment-generation.design.md#legacy-simulator-refining-design)，仅对应本卡有限义务，不代表全产品或所有 source profile 覆盖。
 - 实现状态：部分实现
-- 实现与验证依据：2026-10-17 有界源码/记录续核：legacy refine实际扣D中的m、扣电力c、再向D加h；quote可读电力成本与余额，但before目标量使用D−m。 quote_refine_compound→Viewer refine preflight；Action::RefineCompound与CompoundRefined replay→D−m+h。 仅legacy Data账本，不映射M4材料；正产出h不自动表示净目标推进。 成本/余额子范围直接实现；目标影响before字段偏离完整D before，无法由h>0或shortfall_after减少宣称当前目标推进。 证据：[actions_refine_quote.rs:25–94](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/actions_refine_quote.rs#L25-L94)；[actions_core.rs:808–885](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/kernel/actions_core.rs#L808-L885)；[replay.rs:285–309](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/replay.rs#L285-L309)；[player_gameplay.rs:409–435](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/player_gameplay.rs#L409-L435)。本次仅静态检查，未运行业务测试或实际操作，不宣称完整验收。
+- 实现与验证依据：2026-10-17 有界源码/记录续核：legacy refine实际扣D中的m、扣电力c、再向D加h；quote可读电力成本与余额，但before目标量使用D−m。 quote_refine_compound→Viewer refine preflight；Action::RefineCompound与CompoundRefined replay→D−m+h。 仅legacy Data账本，不映射M4材料；正产出h不自动表示净目标推进。 成本/余额子范围直接实现；目标影响before字段偏离完整D before，无法由h>0或shortfall_after减少宣称当前目标推进。 证据：[actions_refine_quote.rs:25–94](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/actions_refine_quote.rs#L25-L94)；[actions_core.rs:808–885](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/simulator/kernel/actions_core.rs#L808-L885)；[replay.rs:285–309](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/replay.rs#L285-L309)；[player_gameplay.rs:409–435](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/player_gameplay.rs#L409-L435)。[静态未验](#wr-trace-legend)。
 - 剩余范围：应核完整D before/after与阈值、运行样本和所有消费者；本次只记录已定位静态偏差，不实现修复、不以全未知掩盖差异。 既有目标净变化问题继续回链 [#4504](https://github.com/nil-studio/oasis7/issues/4504)，不重复建题或自动关闭。
 
 [wrcg-url-1]: https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/persistence.rs#L306-L324
 [wrcg-url-2]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/fragment_refill_quote.rs#L11-L107
 [wrcg-url-3]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/replay.rs#L429-L484
+[wrcg-url-4]: ../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria

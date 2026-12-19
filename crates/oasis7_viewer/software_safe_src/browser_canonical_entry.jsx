@@ -1,50 +1,86 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { BrowserByokSurface } from "./browser_byok_surface.jsx";
 import { createBrowserOwnerIdentity } from "./browser_game_identity.js";
-import { createPasskeyAccountClient } from "./viewer_passkey_account_module.js";
+import { createPasskeyAccountClient, isInvalidAccountSession } from "./viewer_passkey_account_module.js";
 
-// Canonical entry is rooted in the authenticated account and pinned WorldService.
-// It can open before the legacy Viewer has any player, Agent or world snapshot.
+function authenticatedAccount(session) {
+  const id = session?.account?.account_id;
+  if (session?.api_version !== 2 || session.ok !== true) throw new Error("account_response_invalid");
+  if (session.authentication?.state === "expired") return null;
+  if (session.authentication?.state !== "authenticated") throw new Error("account_response_invalid");
+  if (typeof id !== "string" || !id.trim() || id.length > 512) throw new Error("account_response_invalid");
+  return id;
+}
+
+// The Viewer connection has its own ephemeral signer. Only the durable owner
+// for this account, world and genesis can also reopen the Continue partition.
 export function BrowserCanonicalEntry(props) {
- const read = (value) => typeof value === "function" ? value() : value;
- const tr = (cn, en) => String(read(props.locale) || "en").startsWith("zh") ? cn : en;
- const [accountId, setAccountId] = createSignal(null), [owner, setOwner] = createSignal(null);
- const [agentId, setAgentId] = createSignal(null), [busy, setBusy] = createSignal(false), [error, setError] = createSignal("");
- const identities = props.identityStore || createBrowserOwnerIdentity();
- const client = props.accountClient || createPasskeyAccountClient();
- let alive = true, generation = 0;
- async function refresh() {
-  const expected = ++generation; setBusy(true); setError("");
-  try {
-   const session = await client.session();
-   if (!alive || generation !== expected) return;
-   const account = session.authentication?.state === "authenticated" ? session.account?.account_id : null;
-   if (typeof account !== "string" || !account) { setAccountId(null); setOwner(null); setAgentId(null); return; }
-   const config = read(props.config);
-   if (!config?.world?.world_id || !config.world.genesis_digest) throw new Error("game_configuration_invalid");
-   const previous = read(props.legacyOwnerSigner);
-   const identity = read(props.legacyAccountId) === account && previous?.publicKey && typeof previous.sign === "function" ? previous
-    : await identities.getOrCreate({ worldId: config.world.world_id, genesisDigest: config.world.genesis_digest, accountId: account });
-   if (!alive || generation !== expected) return;
-   if (accountId() !== account) setAgentId(null);
-   setOwner(identity.publicKeyHex ? { publicKey: identity.publicKeyHex, identityId: identity.publicKeyHex, sign: identity.sign } : identity);
-   setAccountId(account);
-  } catch { if (alive && expected === generation) { setOwner(null); setAccountId(null); setAgentId(null);
-   setError(tr("未能核对登录或恢复本账号的本机玩家身份。请检查登录与浏览器存储后重试。", "Account or browser owner identity could not be verified. Check sign-in and browser storage, then retry.")); } }
-  finally { if (alive && expected === generation) setBusy(false); }
- }
- onMount(() => { void refresh(); });
- onCleanup(() => { alive = false; generation += 1; });
- return <section class="stack" aria-label={tr("普通账号首局入口", "Ordinary account first session")}>
-  <h2>{tr("开始第一座工厂", "Start your first factory")}</h2>
-  <p>{tr("先登录账号，再核对本世界的玩家身份。首局会带你读资源、确认授权、让 Agent 代办一批生产，然后自己选择下一步。", "Sign in, then verify your player identity in this world. Read resources, confirm authority, delegate one production batch to your Agent, then choose your next step.")}</p>
-  <button type="button" disabled={busy()} onClick={() => void refresh()}>{tr("核对登录与玩家身份", "Verify account and player identity")}</button>
-  <Show when={!accountId() && !busy()}><p role="status">{tr("在账号面板登录后，点击上方按钮继续。", "Sign in through the account panel, then use the button above to continue.")}</p></Show>
-  <Show when={error()}><p role="alert">{error()}</p></Show>
-  <Show when={accountId() && owner()}>
-   <BrowserByokSurface {...props.surfaceProps} firstSession={true} locale={props.locale} config={props.config}
-    accountId={accountId} ownerSigner={owner} agentId={agentId}
-    onCanonicalAgent={(id) => { setAgentId(id); return true; }} />
-  </Show>
- </section>;
+  const read = value => typeof value === "function" ? value() : value;
+  const tr = (cn, en) => String(read(props.locale) || "en").startsWith("zh") ? cn : en;
+  const [binding, setBinding] = createSignal(null), [agentId, setAgentId] = createSignal(null);
+  const [busy, setBusy] = createSignal(false), [error, setError] = createSignal("");
+  const identities = props.identityStore || createBrowserOwnerIdentity();
+  const client = props.accountClient || createPasskeyAccountClient();
+  const owners = new Map();
+  let alive = true, generation = 0, previousModel = null;
+
+  async function refresh() {
+    const expected = ++generation;
+    const current = () => alive && expected === generation;
+    // Unmount before waiting for the account. Abort old operations and discard
+    // consent even if verification never completes or returns the same account.
+    setBusy(true); setBinding(null); setAgentId(null); setError("");
+    async function verifyAccount() {
+      let account = null;
+      try { account = authenticatedAccount(await client.session()); }
+      catch (failure) { if (!failure || !isInvalidAccountSession(failure)) throw failure; }
+      if (current() && previousModel && previousModel.account !== account) {
+        await previousModel.logout();
+        previousModel = null;
+      }
+      return account;
+    }
+    try {
+      const account = await verifyAccount();
+      if (!current() || !account) return;
+      const config = read(props.config);
+      const scope = { worldId: config?.world?.world_id, genesisDigest: config?.world?.genesis_digest, accountId: account };
+      if (!scope.worldId || !scope.genesisDigest) throw new Error("game_configuration_invalid");
+      const trust = JSON.stringify(config);
+      const key = JSON.stringify(scope);
+      const previous = owners.get(key);
+      const identity = previous ? await identities.getExisting(scope) : await identities.getOrCreate(scope);
+      if (!current()) return;
+      if (previous && previous !== identity.publicKeyHex) throw new Error("owner_mismatch");
+      if (!identity.publicKeyHex || typeof identity.sign !== "function") throw new Error("owner_invalid");
+      owners.set(key, identity.publicKeyHex);
+      const confirmed = await verifyAccount();
+      if (!current()) return;
+      if (confirmed !== account || JSON.stringify(read(props.config)) !== trust) throw new Error("account_changed");
+      const owner = { publicKey: identity.publicKeyHex, identityId: identity.publicKeyHex, sign: identity.sign };
+      setBinding({ account, config, owner });
+    } catch (failure) {
+      if (!current()) return;
+      setError(failure?.message === "owner_mismatch" || failure?.code === "identity_missing"
+        ? tr("本机玩家身份已改变或缺失。请恢复原身份后重试。", "The browser owner identity changed or is missing. Restore the original identity and retry.")
+        : tr("未能核对登录或恢复本账号的本机玩家身份。请检查登录与浏览器存储后重试。", "Account or browser owner identity could not be verified. Check sign-in and browser storage, then retry."));
+    } finally {
+      if (current()) setBusy(false);
+    }
+  }
+  onMount(() => { void refresh(); });
+  onCleanup(() => { alive = false; generation += 1; previousModel = null; });
+  return <section class="stack" aria-label={tr("普通账号首局入口", "Ordinary account first session")}>
+    <h2>{tr("开始第一座工厂", "Start your first factory")}</h2>
+    <p>{tr("先登录账号，再核对本世界的玩家身份。首局会带你读资源、确认授权、让 Agent 代办一批生产，然后自己选择下一步。", "Sign in, then verify your player identity in this world. Read resources, confirm authority, delegate one production batch to your Agent, then choose your next step.")}</p>
+    <button type="button" disabled={busy()} onClick={() => void refresh()}>{tr("核对登录与玩家身份", "Verify account and player identity")}</button>
+    <Show when={!binding() && !busy() && !error()}><p role="status">{tr("在账号面板登录后，点击上方按钮继续。", "Sign in through the account panel, then use the button above to continue.")}</p></Show>
+    <Show when={error()}><p role="alert">{error()}</p></Show>
+    <Show keyed when={binding()}>{verified =>
+      <BrowserByokSurface {...props.surfaceProps} firstSession={true} locale={props.locale} config={verified.config}
+        accountId={verified.account} ownerSigner={verified.owner} agentId={agentId}
+        onModelLogoutReady={logout => { previousModel = { account: verified.account, logout }; }}
+        onCanonicalAgent={id => { setAgentId(id); return true; }} />
+    }</Show>
+  </section>;
 }

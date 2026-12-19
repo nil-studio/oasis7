@@ -137,6 +137,7 @@ pub enum ViewerRuntimeLiveServerError {
     Io(io::Error),
     Serde(String),
     Init(String),
+    WorldWriterLock(String),
     Runtime(RuntimeWorldError),
 }
 

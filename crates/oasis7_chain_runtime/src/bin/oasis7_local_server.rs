@@ -77,13 +77,7 @@ fn run_local_world(args: Vec<String>) {
         args.get(13).map(std::path::PathBuf::from),
     ) {
         eprintln!("local world service failed: {error}");
-        std::process::exit(
-            if error.starts_with("local world writer lock unavailable: ") {
-                75
-            } else {
-                1
-            },
-        );
+        std::process::exit(error.exit_code());
     }
 }
 #[cfg(not(all(not(target_arch = "wasm32"), feature = "node-libp2p")))]

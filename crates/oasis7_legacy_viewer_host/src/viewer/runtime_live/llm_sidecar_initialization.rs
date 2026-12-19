@@ -12,7 +12,6 @@ impl RuntimeLlmSidecar {
             agent_public_key_bindings: BTreeMap::new(),
             player_auth_last_nonce: BTreeMap::new(),
             player_chat_intent_acks: BTreeMap::new(),
-            primary_intents: BTreeMap::new(),
             llm_decision_mailbox: 0,
             runner: None,
             shadow_kernel: None,

@@ -64,7 +64,6 @@ fn real_provisional_original_writer_preserves_original_bytes_pool_and_cold_readb
         );
         cancelled.store(false, Ordering::Release);
     }
-    drop(io);
     drop(store);
     drop(pages);
 

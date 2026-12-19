@@ -230,8 +230,6 @@ pub(in crate::viewer::runtime_live) struct RuntimeLlmSidecar {
     pub(in crate::viewer::runtime_live) player_auth_last_nonce: BTreeMap<String, u64>,
     pub(in crate::viewer::runtime_live) player_chat_intent_acks:
         BTreeMap<(String, String, u64), RuntimeChatIntentAckRecord>,
-    pub(in crate::viewer::runtime_live) primary_intents:
-        BTreeMap<String, super::agent_chat_intent::RuntimePrimaryIntent>,
     llm_decision_mailbox: u64,
     runner: Option<RuntimeDecisionRunner>,
     shadow_kernel: Option<WorldKernel>,

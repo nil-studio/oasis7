@@ -5997,6 +5997,7 @@ dependencies = [
  "libc",
  "oasis7_cas",
  "oasis7_distfs_feedback",
+ "oasis7_distfs_incremental",
  "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_private_fs",
@@ -6025,6 +6026,21 @@ dependencies = [
  "serde",
  "serde_cbor_2",
  "serde_json",
+]
+
+[[package]]
+name = "oasis7_distfs_incremental"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "libc",
+ "oasis7_cas",
+ "oasis7_formal_fixture_support",
+ "oasis7_formal_protocol",
+ "oasis7_private_fs",
+ "oasis7_proto",
+ "serde",
 ]
 
 [[package]]

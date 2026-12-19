@@ -617,10 +617,7 @@ pub(super) mod tests {
             },
         );
         server.config.world_service = Some(config);
-        let snapshot = server.world.snapshot();
-        server
-            .install_published_recovery_view(view, &snapshot)
-            .unwrap();
+        server.install_test_recovery_view(view);
         server.last_chain_committed_height = position;
         server
     }

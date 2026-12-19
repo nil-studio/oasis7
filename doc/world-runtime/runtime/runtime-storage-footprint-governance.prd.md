@@ -307,7 +307,7 @@ R1 的 committed-input log 重执行与 `WorldJournal` 事件后缀归约分别�
 下列定位分别保留旧SC/AC/NFR/规则条件；预算均为目标，未由本轮实际测量证明；原DEC-RSF和迁移历史不变。
 
 <a id="storage-accept-ac1"></a>
-#### AC-1：体积预算与引用完整性
+### AC-1：体积预算与引用完整性
 - AC-1/SC-1：2500 committed heights llm_bootstrap dev/launcher store≤256 MiB，record引用无dangling。该独立条件由配对设计 storage-case-ac1 与其验证场景承接。
 
 Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接record 引用与 retained material 不 dangling 的材料完整性子义务。2500 heights 与256 MiB是本专题独立工程预算，不是产品恢复验收通过的替代。

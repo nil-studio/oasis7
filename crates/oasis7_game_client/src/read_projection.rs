@@ -31,6 +31,12 @@ impl WorldReadProjectionV1 {
             observation,
         })
     }
+    pub(crate) fn canonical_agent_chat(&self) -> Option<&Value> {
+        let Value::Map(fields) = &self.original else {
+            return None;
+        };
+        fields.get(&Value::Text("canonical_agent_chat".into()))
+    }
     pub fn observation(&self) -> &WorldReadObservationV1 {
         &self.observation
     }

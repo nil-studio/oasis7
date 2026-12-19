@@ -4,7 +4,6 @@ import { BrowserOrthogonalContinue } from "./browser_orthogonal_continue.jsx";
 import { BrowserCanonicalEntry } from "./browser_canonical_entry.jsx";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";
-import { authSigningIdentity } from "./viewer_auth_session_module.js";
 import { pixelWorldReadableModuleLabel, pixelWorldSelectedEntityLabel } from "./pixel_world_identity.js";
 
 function uiLocale() {
@@ -97,7 +96,7 @@ export function DetailsPanel(props) {
         <BrowserOrthogonalContinue locale={locale} />
       </Show>
       <Show when={viewerRuntimeConfig().browserGameClient}>
-        <BrowserCanonicalEntry locale={locale} config={() => viewerRuntimeConfig().browserGameClient} legacyOwnerSigner={() => { observeViewerStateRevision(); return core.state.auth.available ? authSigningIdentity(core.state.auth) : null; }} legacyAccountId={() => { observeViewerStateRevision(); return core.state.auth.available ? core.state.auth.hostedAccountId : null; }} />
+        <BrowserCanonicalEntry locale={locale} config={() => viewerRuntimeConfig().browserGameClient} />
       </Show>
       <Show
         when={!hiddenSelectedAgent() && core.state.selectedKind !== "module_visual"}

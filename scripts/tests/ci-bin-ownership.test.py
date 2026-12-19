@@ -918,7 +918,7 @@ class Ownership(unittest.TestCase):
         self.assertFalse(any(name.startswith('native_') for name in codec_features))
         backend = {'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_simulator',
                    'oasis7_chain_runtime', 'oasis7_world_state', 'oasis7_world_incremental', 'oasis7_world_service',
-                   'oasis7_world_projection', 'oasis7_node', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_consensus'}
+                   'oasis7_world_projection', 'oasis7_node', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_consensus'}
         for spec in [codec_manifest, *codec_manifest.get('target', {}).values()]:
             for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):
                 self.assertTrue(backend.isdisjoint(spec.get(section, {})), section)
@@ -997,7 +997,7 @@ class Ownership(unittest.TestCase):
         }
         forbidden_transitive = {
             'oasis7',
-            'oasis7_node', 'oasis7_net', 'oasis7_distfs', 'oasis7_distfs_feedback', 'libp2p',
+            'oasis7_node', 'oasis7_net', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'libp2p',
             'oasis7_chain_runtime', 'oasis7_viewer_runtime', 'oasis7_viewer', 'oasis7_viewer_codec',
             'oasis7_launcher_backend', 'oasis7_client_launcher', 'oasis7_launcher_ui',
             'oasis7_client_cli', 'oasis7_client_dev_test_tools', 'oasis7_ops_tools', 'oasis7_protocol_tools', 'oasis7_provider_tools',

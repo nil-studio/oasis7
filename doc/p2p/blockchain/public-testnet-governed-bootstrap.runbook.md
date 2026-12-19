@@ -265,7 +265,7 @@ phase、rollback/recovery、readiness 或 release 判断。
 
 任何 phase 未通过，不进入下一 phase。
 ## 7. Phase A - Preflight and Truth Capture
-### Goal
+### Phase A: Goal
 在任何 destructive 操作前，读取并记录本轮 live rebuild 真值。
 
 ### Identity-v2 evidence preparation (capability-gated)
@@ -290,7 +290,7 @@ remains a prerequisite for pair-executor production admission; the bridge,
 planner, and adapter map flags above are the implemented file contract and must
 not be replaced with guessed alternatives.
 
-### Required checks
+### Phase A: Required checks
 1. 优先使用标准 truth capture 脚本：
 
 ```bash
@@ -356,14 +356,14 @@ curl -fsS http://39.104.204.172:6631/v1/chain/rebuild-proof | jq -r .local_peer_
 ssh root@39.104.205.67 'curl -s http://127.0.0.1:6632/v1/chain/status | jq -r .replication.local_peer_id'
 ```
 
-### Pass criteria
+### Phase A: Pass criteria
 1. bundle validate 通过
 2. 已知每台 validator 的当前 runtime hash
 3. 已知每台 validator 的 `node-keypair.toml` 是否会被保留
 4. 若节点当前可读，已记录 live `local_peer_id`
 
 ## 8. Phase B - Build Deployment Truth
-### Goal
+### Phase B: Goal
 显式生成本轮 live deploy 所需的动态真值。
 
 ### When to rebuild deployment truth
@@ -383,14 +383,14 @@ ssh root@39.104.205.67 'curl -s http://127.0.0.1:6632/v1/chain/status | jq -r .r
 4. current deployment-only bootstrap world
 5. current deployment-only manifest/bundle wiring
 
-### Required checks
+### Phase B: Required checks
 1. 若 key rotation 发生，先从 host 当前 `node-keypair.toml` 派生 signer truth。
 2. 用新的 signer truth 生成 deployment-only validator registry。
 3. 用新的 registry 重建 deployment-only governed bootstrap world。
 4. 读取 validator 实际 `local_peer_id`，更新当前 deployment truth 中的 manifest/bootstrap peer artifact；manifest-backed public_testnet 启动不再要求 observer env 维护 `REPLICATION_NETWORK_BOOTSTRAP_PEERS_CSV`。
 5. 按当前部署 wrapper 合同更新 observer 的 `REPLICATION_REMOTE_WRITERS_CSV`，对齐当前 deployment truth 中需要 fetch 权限的 requester signer；除 validator signer 外，必须包含会提供 retained execution checkpoint 的 storage/full-storage provider signer。只有包含 #4683 改动的匹配 wrapper/binary 已部署且上述 help/配置支持检查完成后，才改用 `REPLICATION_FETCH_REQUESTERS_CSV`；不得仅改 env 名称而丢失 allowlist。
 
-### Pass criteria
+### Phase B: Pass criteria
 1. deployment-only registry 与 host 当前 signer truth 一致
 2. deployment-only bootstrap world 已重新生成并验证
 3. manifest/bootstrap peer artifact 里的 peer ids 与 validator live `local_peer_id` 一致
@@ -406,7 +406,7 @@ $EDITOR doc/testing/evidence/public-testnet-governed-bootstrap-bootstrap-peers-2
 `scripts/p2p-public-testnet-refresh-bootstrap-peers.sh` 只适用于 legacy/non-manifest observer env 维护；不得把它作为 formal manifest-backed public_testnet 的必要同步路径。
 
 ### 8.5 Phase C0 - Routine CI Package Update
-#### Goal
+#### Phase C0: Goal
 在不需要重建 signer/genesis/world 的情况下，把当前五节点升级到同一代码线的 CI artifact，并保留可回滚 release。
 
 #### CI package scope selection
@@ -458,10 +458,10 @@ any additional signing requirements.
 The full Phase C clean rebuild procedure has been split into the companion runbook [`public-testnet-governed-bootstrap-phase-c-rebuild.runbook.md`](public-testnet-governed-bootstrap-phase-c-rebuild.runbook.md) (#6507) without changing any operational rules, commands, or verification boundaries.
 
 ## 10. Phase D - Verify Validator Pair
-### Goal
+### Phase D: Goal
 确认两台 validator 形成可持续推进的 governed chain。
 
-### Required checks
+### Phase D: Required checks
 对两台 validator 分别检查：
 
 ```bash
@@ -478,7 +478,7 @@ curl -fsS <sequencer-204-bounded-proof-endpoint> |
 curl -s http://127.0.0.1:6632/v1/chain/status | jq '{running,last_error,committed_height:.consensus.committed_height,last_execution_height:.consensus.last_execution_height,connected_peers:.replication.connected_peers,local_peer_id:.replication.local_peer_id}'
 ```
 
-### Pass criteria
+### Phase D: Pass criteria
 1. `running=true`
 2. `last_error=null`
 3. sequencer:
@@ -492,7 +492,7 @@ curl -s http://127.0.0.1:6632/v1/chain/status | jq '{running,last_error,committe
 6. 记录本轮 live `local_peer_id`
 7. 若 storage `last_execution_height == 0`，本轮不得把 storage 当作 observer seed source；但只要 storage 已验证并传播 sequencer 的 execution binding，就不应把这件事本身视作 validator rebuild 失败
 
-### Hard stop conditions
+### Phase D: Hard stop conditions
 出现以下任一项立即停止并回到 Phase B：
 
 1. signer binding mismatch
@@ -501,7 +501,7 @@ curl -s http://127.0.0.1:6632/v1/chain/status | jq '{running,last_error,committe
 4. validator 自身 `BlobNotFound`
 
 ## 11. Phase E - Optional Recovery Seed/State-Sync Bundle
-### Goal
+### Phase E: Goal
 正常 observer 接入不再要求预先导入 seed。自动 high-head checkpoint catch-up 失败时，先保留故障现场并 `reset-state`；恢复唯一入口是 runtime 生成、签名可验证的 V2 checkpoint protocol artifact。运行中 validator 的目录 raw copy 已禁用，不能作为离线加速或手工恢复来源；shell 不得生成 zero-signature checkpoint，也不得把任何 shell export 标记为恢复或诊断 producer。
 
 ### Required contents when this recovery path is used
@@ -524,7 +524,7 @@ runtime signed V2 checkpoint protocol 必须生成完整且不可变的 recovery
 
 所以 runtime signed V2 recovery artifact 必须保证 storage closure 完整、checkpoint/status/execution record/snapshot identity 绑定且签名可验证；不能做“最小猜测拷贝”，也不能从运行中 validator 的活目录逐项复制。
 
-### Pass criteria
+### Phase E: Pass criteria
 1. runtime signed V2 checkpoint protocol 产物通过 `p2p-upgrade-preflight.sh --require-state-sync-bundle --verify-state-sync-bundle-semantics --verify-trusted-checkpoint-signatures`，并验证 checkpoint descriptor、status、execution record、snapshot identity 与签名。
 2. 若使用完整 recovery artifact，对单个 observer 恢复后 runtime 不报 `BlobNotFound`、`authority_failure` 或 execution-driver mismatch。
 3. 若使用完整 recovery artifact，可被所有当前 observers 重复消费；raw live copy 不得作为替代。
@@ -539,7 +539,7 @@ runtime signed V2 checkpoint protocol 必须生成完整且不可变的 recovery
 ```
 
 ## 12. Phase F - Attach Observers with Automatic High-Head Checkpoint Catch-Up
-### Goal
+### Phase F: Goal
 把当前 operator inventory 中的 observers 接进 validator 网络，或在旧状态分叉后从恢复好的 validator/storage fresh state 重新 seed。
 
 ### Required prep
@@ -558,7 +558,7 @@ runtime signed V2 checkpoint protocol 必须生成完整且不可变的 recovery
 3. `triad-testnet-fourth-local` on macOS, then verify.
 4. If all observers were seeded before a validator recovery, reseed all affected observers again from the recovered storage/sequencer state.
 
-### Required checks
+### Phase F: Required checks
 ```bash
 ssh <linux-lan-observer> 'curl -fsS http://127.0.0.1:6633/v1/chain/status' \
   | jq '{node_id,running,last_error,readiness:.readiness.status,failed_gates:.readiness.failed_gates,committed_height:.consensus.committed_height,network_committed_height:.consensus.network_committed_height,last_execution_height:.consensus.last_execution_height,connected_peers:.replication.connected_peers}'
@@ -570,13 +570,13 @@ curl -fsS http://127.0.0.1:19083/v1/chain/status \
 
 Use each node's actual `STATUS_BIND` from its env/deploy metadata when it differs from the legacy examples above.
 
-### Pass criteria
+### Phase F: Pass criteria
 1. `running=true`
 2. 所有当前 observers 都能看到 validator peer
 3. `last_error=null`
 4. `committed_height` 和 `last_execution_height` 向 validator 高度收敛
 
-### Hard stop conditions
+### Phase F: Hard stop conditions
 出现以下任一项，observer 接入失败；先保留现场排查自动同步原因，确认需要人工恢复时再回到 Phase E：
 
 1. `WrongPeerId`
@@ -586,7 +586,7 @@ Use each node's actual `STATUS_BIND` from its env/deploy metadata when it differ
 5. `network tier runtime bundle hash mismatch`
 
 ## 13. Phase G - Final Health Verification
-### Goal
+### Phase G: Goal
 分别判定“节点已跑起来”和“整个 fleet 真正 ready”，不混淆两者。
 
 ### Required final snapshot

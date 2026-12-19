@@ -205,7 +205,7 @@ pub fn verify_executor_control_with_work_v1<A: CapabilityCanonicalWorkV1>(
     )
 }
 pub fn executor_receipt_with_work_v1<A: CapabilityCanonicalWorkV1>(
-    request: &SubmitIntentRequest<WorldServicePayloadV1>,
+    request: &SubmitIntentRequest<WorldServicePayloadV1<impl Sized, impl Sized>>,
     source: &A,
 ) -> Result<PaidExecutorReceiptDataV1<A::Charge>, Error<A::Charge>> {
     let WorldServicePayloadV1::GameExecutorControl(signed) = &request.signed_payload else {

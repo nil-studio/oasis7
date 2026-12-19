@@ -97,7 +97,7 @@ Trace ID: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef
 - 验证方法：[LH-LOCALE](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-locale)、[LH-FALLBACK](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-fallback)、[LH-ACCESSIBILITY](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-accessibility)及 [PW-FRESHNESS](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-freshness)，同候选逐项核桌面/窄屏/低高度、200%/IME、当前身份与恢复状态。
 - 实现状态：部分实现
 - 实现与验证依据：[Runtime gameplay快照生产](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L345-L455)→[snapshot到玩家摘要](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L332-L380)→[snapshot/summary输入host](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L44-L65)→[世界HUD目标/blocker/next入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L315-L350)及[同一原回执读取](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L231-L273)构成真实生产/读取链；[双语locale选择与fallback](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.js#L68-L78)与[Web世界host与图形失败文本/恢复](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L1255-L1325)支持双语及图形失效保留目标/回执的直接子范围。
-- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`。
+- 基线：`B-4f6f` / `B-3c0a`（[共同基线](#surface-shared-review-baselines)）。
 - 剩余范围：设计已分别规定布局重排/四个锚点、语言与字体降级、连接/权限/原结果的组合语义；实际各 Web/native/适用相邻表面是否完整实现、当前状态消费者、目标设备可读性与真实下一步仍须逐项实施核验，不能写成仅欠测试。
 
 - 要求：在受支持 viewport、语言和连接状态下，玩家必须能找到当前目标、主要 blocker、最近可信反馈和下一决策或恢复入口；呈现变化不得改写权限或世界结果。
@@ -118,10 +118,10 @@ Trace ID: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[当前模式](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-live-playback-context)与[全表面状态矩阵](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-whole-viewer-state-matrix)分别承接能力、连接、renderer、新鲜度、权限与原件状态；[原操作语义](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#original-outcome)承接 accepted/unknown/rejected/committed 的双语与恢复解释。
-- 验证方法：[LH-OUTCOME O1/O3](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-outcome)、[H05 独立审校](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-review)及 [Viewer QA 清单](../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist)，分别核当前模式未支持、权限阻塞、原件未知和断连的叠加；无查询能力时保留受阻/安全返回。
+- 验证方法：[LH-OUTCOME O1/O3][surf-lh-out]、[H05 独立审校][surf-lh-rev]及 [Viewer QA 清单](../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist)，分别核当前模式未支持、权限阻塞、原件未知和断连的叠加；无查询能力时保留受阻/安全返回。
 - 实现状态：部分实现
 - 实现与验证依据：[模式/就绪拒绝代码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L482-L527)生产 `llm_mode_required`/`llm_init_failed`；[实际发送前gate及请求状态](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/legacy_core.js#L1207-L1297)区分 blocked、unsupported-before-send 与 queued，[状态读取和可读解释](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L475-L553)区分 accepted 等待 committed、`world_constraint`、rejected 及 completed；[FeedbackCard 实际界面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L491-L516)与[gameplay 执行状态实际界面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2575-L2602)消费独立状态（非仅凭 enum 存在）。
-- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`。
+- 基线：`B-4f6f` / `B-3c0a`（[共同基线](#surface-shared-review-baselines)）。
 - 剩余范围：仍须核验各入口实际能力、原请求持久恢复/授权 lookup 与消费者接线，验证断连/刷新/迟到不改变原结果或创造第二次效果；历史局部 pending 实现与当前真实行为应按各候选独立复核。
 
 - 要求：当当前模式不支持某行动、权限/规则阻塞或请求已被接受时，surface 必须与连接中断和未确认请求区分，并给出适用的替代、等待、返回或重新验证路径。
@@ -142,7 +142,7 @@ Trace ID: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[反馈归属](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#gameplay-feedback-isolation)规定连接、已验证玩家、世界故障三范围、当前 fence、异步迟到与失效；[身份表达](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#identity-expression)规定跨语言/观察切换的真实归因。原请求查询和各正式表面的状态/重入消费者沿这些条款的专业依赖承接。
-- 验证方法：上述控制面验证映射中的 A/B/匿名、同玩家多连接、切换/轮换/撤销、迟到及公共故障恢复矩阵，结合 [LH-OUTCOME O2](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-outcome)与 [Viewer QA 清单](../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist)，核对每份实际可读反馈及原 correlation。
+- 验证方法：上述控制面验证映射中的 A/B/匿名、同玩家多连接、切换/轮换/撤销、迟到及公共故障恢复矩阵，结合 [LH-OUTCOME O2][surf-lh-out]与 [Viewer QA 清单](../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist)，核对每份实际可读反馈及原 correlation。
 - 实现状态：部分实现
 - 实现与验证依据：[固定生产源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/gameplay_feedback_scope.rs#L60)按已验证 player/key/session/world/binding 归属反馈并隔离旧代次；[对应隔离回归源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/tests/auth_actions_feedback.rs#L263)已审读但未重跑；实际交付 PR 映射未核清，文档任务 [#4694](https://github.com/nil-studio/oasis7/issues/4694) 不代签。
 - 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-15 实现 `B-ef28`。
@@ -170,10 +170,10 @@ Trace ID: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[typed 错误保真](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#gameplay-error-code-preservation)、[H03 不能提交](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#help-submit-blocked)及 [H05 原结果核对](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#help-original-result)共同承接输入、身份/权限、世界条件、不支持、等待及结果未知的具体下一步；未知原因安全降级不反推世界效果。
-- 验证方法：控制面合法鉴权后的精确 builder code 矩阵，结合 [LH-REVIEW H03a/H05](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-review)、[LH-OUTCOME O3](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-outcome)及 [LH-PLAYER](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-player)的真实原因/下一步独立对照；所有实际 surface 均按同候选取证。
+- 验证方法：控制面合法鉴权后的精确 builder code 矩阵，结合 [LH-REVIEW H03a/H05][surf-lh-rev]、[LH-OUTCOME O3][surf-lh-out]及 [LH-PLAYER](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-player)的真实原因/下一步独立对照；所有实际 surface 均按同候选取证。
 - 实现状态：部分实现
 - 实现与验证依据：[合法鉴权后builder错误码保真](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/gameplay_submit_api.rs#L275-L295)当前直接返回 `err.code`/`err.message`，不再把该分支统一改写为 `invalid_request`（属 HTTP adapter 切片，非所有失败类型的玩家恢复体验）；历史 [PR #2485 review](https://github.com/nil-studio/oasis7/pull/2485#discussion_r3614431998) 保留原问题语境。
-- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`。
+- 基线：`B-4f6f` / `B-3c0a`（[共同基线](#surface-shared-review-baselines)）。
 - 剩余范围：仍须实施/核对各正式入口实际接线、权限下的可读内容、翻译/缺译表现及世界结果；既有 HTTP adapter 静态事实不代签全入口恢复或真实玩家理解。
 
 - 适用条件：适用于本人有权获得的行动拒绝与失败说明。
@@ -198,10 +198,10 @@ Trace ID: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[CollectData 共同资格](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#collect-data-preflight-consistency)与[全部现有预检的适用性](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#preflight-family-applicability)明确当前 backend/authority、actor/参数/来源绑定、逐入口共享判断、估计/实际提交能力和漂移/未知恢复；[H03 解释](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#help-submit-blocked)承接玩家可读语义。
-- 验证方法：[PF-01～06](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#preflight-applicability-validation)要求独立导出全入口清单、固定同 cut 对照真实准入、非 canonical/估计反例、漂移/乱序、无玩法/实际配置写入、认证/控制元数据按原合同独立核验与原请求未知；依 [LH-REVIEW H03b](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-review)核文本，不将文案核对代签真实资格一致。
+- 验证方法：[PF-01～06](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#preflight-applicability-validation)要求独立导出全入口清单、固定同 cut 对照真实准入、非 canonical/估计反例、漂移/乱序、无玩法/实际配置写入、认证/控制元数据按原合同独立核验与原请求未知；依 [LH-REVIEW H03b][surf-lh-rev]核文本，不将文案核对代签真实资格一致。
 - 实现状态：部分实现
 - 实现与验证依据：[CollectData共同授权和资格计算](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/collect_data.rs#L113-L164)确认 Preflight/Submit 消费同一请求及 `data_collection_preflight`，blocked 时拒绝；[精确签名请求测试](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/tests/auth_actions_collect_data.rs#L855)为已读测试定义；[原交付 #2485](https://github.com/nil-studio/oasis7/pull/2485) 在 source `cac54892196bfd304401cebc6bb70d2b3ea3d681` 报告局部测试通过，不能代签当前全部受支持行动。
-- 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-17 实现 `B-3c0a`。
+- 基线：`B-4f6f` / `B-3c0a`（[共同基线](#surface-shared-review-baselines)）。
 - 剩余范围：设计已覆盖安全替代候选、Prompt 配置预览、CollectData、精炼、排产/原生建厂、运输、售电/续航、Product、市场、fragment、治理/战争与社会预览并区分仅估计或当前无提交项；各实际受支持入口的 authority/参数/共享准入、消费者接线及组合运行仍待实施验证。
 
 - 适用条件：仅适用于已提供提交前检查的受支持行动，不要求所有行动新增检查入口。
@@ -309,3 +309,6 @@ Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34；承接[REQ-AGENT-SURFA
 个人结果的正确归属优先于显示一条看似连续的“最新反馈”；无法确认归属时保留未知或返回安全入口。检查提供当前判断而不冻结世界，玩家需要承担检查后条件变化、重新观察或重新提交的机会成本。两者都不能用自动重试掩盖。
 
 未决的具体错误展示、身份切换后的历史反馈可见范围和检查失效提示，由 Viewer、runtime、gameplay 与 QA owner 在相应入口实施前依据现行授权和专业合同明确；未确认的范围不承诺跨账号反馈保留、固定重试策略或未来资格。
+
+[surf-lh-out]: ../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-outcome
+[surf-lh-rev]: ../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-review

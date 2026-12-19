@@ -79,6 +79,8 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 ## 6. 条件目标的字段、动作与状态
 
+> **共用状态片段简称：** `SF-S09` = `[S09.svg](assets/ui-ux/full-function/governance-targets/states/S09.svg)`；`SF-S10` = `[S10.svg](assets/ui-ux/full-function/governance-targets/states/S10.svg)`。
+
 > **本节三轴、默认状态与控件前置共同约定：** ① 各条款“源设计 / 源实现”直接继承原状态卡（未单列 `- 状态：` 的 14 条款默认为 `源设计 未核实；源实现 部分实现`），不从视觉改变实现结论；② 除另有单列外，当前完整 Viewer 固定为 `not_confirmed; preserve listed narrow consumers`，runtime 绑定固定为 `not_verified; no current connection or runtime execution claim`，未单列**专业动作合同轴**的 16 条款默认为 `missing_full_write`（对应 `contract_blocked` 动作均无当前可启用控件，遵循非 UI/边界说明）；③ 条件可用动作在目标图中默认处于禁用态，通用启用条件为精确受支持 operation/schema + 当前 actor 角色 + 匹配 scope/authority/version + 新鲜前置条件（只读控件需当前读权限且原记录可解析）；所附关联 Issue 均为待安排/未完成跟踪引用，本状态审查不关闭任何对应任务。
 
 
@@ -267,7 +269,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B13-GR-002.svg)。
 - 动作「发布或激活扩展」：`target_conditionally_available`；构建成功和旧批准不替代当前角色、payload 重验。
 - 状态规范：stale payload / stale authority / committed；恢复：查原 release receipt；不把本地构建状态改为世界生效。
-- 状态片段：[S10.svg](assets/ui-ux/full-function/governance-targets/states/S10.svg)。
+- 状态片段：`SF-S10`。
 - 原剩余范围：仅支持玩家发布 Apply 的当前 owner/role、payload/前置重验及冻结新准入切片。全部 install/activation 入口的治理授权期限、撤销/收缩/替代与产品 capability scope 映射仍未核清；通用 v2 grant 校验、构建成功或 module registry active 不等于该全合同。
 - 专业条款依赖：[player-published-entities.design.md](../../world-runtime/module/player-published-entities.design.md#ppe-publication-authority)。
 
@@ -282,7 +284,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B14-GR-003.svg)。
 - 动作「查看限制处置」：`target_conditionally_available`；仅精确回滚冻结子范围有合同；一般退出与替代仍未核全。
 - 状态规范：new admission frozen / history retained；恢复：失败保留回滚前事实；旧 receipt 不解冻，不删除既有资产。
-- 状态片段：[S10.svg](assets/ui-ux/full-function/governance-targets/states/S10.svg)。
+- 状态片段：`SF-S10`。
 - 原剩余范围：仅支持停止新增准入的有限回滚处置；现存其他 instance 不因该 marker 自动停用。一般撤销/到期/收缩、跨重叠 scope 原子替代唯一执行权、限制/退出的最小安全动作及玩家/创作者当前范围与下一步消费链仍未核清。
 - 专业条款依赖：[player-published-entities.design.md](../../world-runtime/module/player-published-entities.design.md#ppe-rollback-disposition)。
 
@@ -344,7 +346,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B19-SC32-budgetread.svg)。
 - 动作「重新读取预算依据」：`target_conditionally_available`；owner / payer 不可推定；unknown 不可按零费用处理。
 - 状态规范：unknown / degraded；恢复：核对原绑定与 grant，不自动转移 payer 或预算。
-- 状态片段：[S10.svg](assets/ui-ux/full-function/governance-targets/states/S10.svg)。
+- 状态片段：`SF-S10`。
 - 原剩余范围：补全Agent及Module/System的owner/payer映射、能力scope/是否计费/预算影响、affordable/insufficient/unknown/degraded与复查修复路径，贯通真实Viewer/API或能力预览/提交结果；不得以原始账本getter、snapshot或Data/Electricity资源费替代玩家execution-budget读面。保留SC-32适用条件和test_tier_full；本次未运行。
 - 专业条款依赖：[design.md](../../world-runtime/design.md#61-institution-migration-test)。
 
@@ -357,7 +359,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B20-SC32-budgetcommit.svg)。
 - 动作「核对原操作结果」：`target_conditionally_available`；unknown 不透支、不发第二次动作；执行队列不等于外部完成。
 - 状态规范：outcome_unknown / effect completion pending；恢复：查询原 receipt 和实际效果；不更换 nonce 制造再扣费。
-- 状态片段：[S10.svg](assets/ui-ux/full-function/governance-targets/states/S10.svg)。
+- 状态片段：`SF-S10`。
 - 原剩余范围：继续贯通全部适用生产入口preview/stale/deny/no-effect无扣账与零预算操作；核准实际effect和receipt边界、外部effect completion及持久unknown恢复，给出同候选test_tier_full单次结算/重连/restore/replay/no-credit证据。已定位直接实现但全义务未闭合，故部分实现而非仅欠验收的待验证。
 - 专业条款依赖：[design.md](../../world-runtime/design.md#622-disposition-and-idempotency-contract)。
 
@@ -372,7 +374,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B21-SC33-extscope.svg)。
 - 动作「选择受支持方案」：`target_conditionally_available`；缺 authority / scope 时禁止不可逆动作；legacy 不被强行改造。
 - 状态规范：legacy unchanged / unknown / blocked；恢复：查看当前 profile 和复查点；不把 profile 当区域治理权。
-- 状态片段：[S10.svg](assets/ui-ux/full-function/governance-targets/states/S10.svg)。
+- 状态片段：`SF-S10`。
 - 原剩余范围：明确industrial_externality/operational_mitigation profile才启用：实际RecipeProfile/FactoryProfile及内置M4 plan没有此facet与启用consumer；legacy无profile不变：现有legacy仍运行是邻域既有事实；没有引入新facet后的分支/兼容合同，不能用未实施即未变化作partial；scope/authority缺失过期unknown/blocked且不授区域治理权：当前排程guard处理普通工厂/配方/材料/电力，不读取mitigation authority，无法对声明该profile的case作要求的判断。（[Refs #4862](https://github.com/nil-studio/oasis7/issues/4862)）。
 - 专业条款依赖：[industrial-externality-and-mitigation.design.md](../../world-runtime/runtime/industrial-externality-and-mitigation.design.md#externality-profile)。
 
@@ -387,7 +389,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B22-SC33-extdispose.svg)。
 - 动作「核对联合结果」：`target_conditionally_available`；held 不代表 treatment 完成；无安全路径不伪造产出。
 - 状态规范：held_pending_disposition / blocked；恢复：按原义务继续合法处置；不重置 lineage 或重复释放。
-- 状态片段：[S10.svg](assets/ui-ux/full-function/governance-targets/states/S10.svg)。
+- 状态片段：`SF-S10`。
 - 原剩余范围：preview只读、submit fresh、linked production/externality各一次：普通quote与生产receipt存在，但没有externality intent/disposition身份及linked写点；不把通用只读和job exactly-once当外部性完成；quality/custody/byproduct/maintenance/settlement/W互不改写：不存在外部性处置producer可证明隔离；当前材料/维护/物流分别写不等同新facet隔离已交付；WIP/transit/buffer/terminal保持root/revision和既有义务单次处置：普通pending job/transit有独立结算，没有externality profile变化的root/revision/WIP及terminal处置consumer。（[Refs #4862](https://github.com/nil-studio/oasis7/issues/4862)）。
 - 专业条款依赖：[industrial-externality-and-mitigation.design.md](../../world-runtime/runtime/industrial-externality-and-mitigation.design.md#externality-commit)。
 
@@ -577,7 +579,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B36-FI-003.svg)。
 - 动作「刷新或选择替代信息」：`contract_blocked`；无授权不展示实时私有值；信息不足不假装完整真值。
 - 状态规范：private / stale / conflicting / unknown；恢复：刷新、替代、等待或停止按实际能力；不给全图实时情报。
-- 状态片段：[S09.svg](assets/ui-ux/full-function/governance-targets/states/S09.svg)。
+- 状态片段：`SF-S09`。
 - 原剩余范围：具体未知：探索数据有界私用→最低安全/通行披露→最终公共baseline，公共事实可审计与实时库存/路线等侦察、关系、购买、合同或授权分类；每项来源、范围、freshness与不确定性，以及授权失效、冲突和过期时刷新/替代/等待/停止的消费链。保留[frontier-expansion-and-world-information-boundaries.prd.md:210–221](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/doc/product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#L210-L221)的未定侦察实现时点及不承诺当前实时情报/公共baseline边界，不替用户选择保密期或披露policy。
 - 精确合同缺口：完整信息分类producer、public baseline、实时授权/撤销/freshness DTO未核清；不编造实时值。
 
@@ -589,7 +591,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B37-SC8-dataread.svg)。
 - 动作「请求数据授权（不可用）」：`contract_blocked`；完整跨主体 DTO/producer 未核清；self_collection 不代签。
 - 状态规范：grant unknown / purpose mismatch；恢复：查看当前来源；不能以历史 receipt 替代当前授权。
-- 状态片段：[S09.svg](assets/ui-ux/full-function/governance-targets/states/S09.svg)。
+- 状态片段：`SF-S09`。
 - 原剩余范围：跨主体owner/recipient/purpose/scope、当前grant状态可读及全部入口预览语义未闭合；self_collection不能代签跨主体访问授权。
 - 精确合同缺口：跨主体owner/recipient/purpose/scope与grant的完整正式预览DTO和producer未核清。
 
@@ -601,7 +603,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B38-SC8-datacommit.svg)。
 - 动作「核对原 Data 请求」：`contract_blocked`；失效或无法证明有效须拒绝或待决；不得先消费后补授权。
 - 状态规范：revoked / pending / outcome unknown；恢复：按原请求核对实际 receipt；未知不能写成无效果。
-- 状态片段：[S09.svg](assets/ui-ux/full-function/governance-targets/states/S09.svg)。
+- 状态片段：`SF-S09`。
 - 原剩余范围：提交至结算间授权失效或不能证明有效时原子拒绝或可读待决，无 sink、收益或隐性义务；合法结算只产生一次 receipt 支持的使用/转移的精确专业分配/验证关系、当前实现和实际验收仍由 §5.1 对应 owner 核定；不得以根 SC 的局部或历史结果代签。
 - 精确合同缺口：完整跨入口Data授权失效→拒绝/待决→唯一结算写接口、scope/purpose与receipt闭包未核清。
 
@@ -613,7 +615,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B39-SC8-datareplay.svg)。
 - 动作「查看原 provenance」：`contract_blocked`；历史 receipt 不复活 grant；未核清重新授权写合同。
 - 状态规范：historical confirmed / current grant revoked；恢复：保留历史而停止新消费；不把采集 nonce 当所有访问重放证明。
-- 状态片段：[S09.svg](assets/ui-ux/full-function/governance-targets/states/S09.svg)。
+- 状态片段：`SF-S09`。
 - 原剩余范围：grant撤销后历史receipt不复活权限、合法provenance保留和可读重新授权/替代仍需专门链；不把self_collection nonce当所有Data access重放证明。
 - 精确合同缺口：完整Data provenance/重授权/替代入口与历史receipt不复权的跨消费者协议未核清。
 

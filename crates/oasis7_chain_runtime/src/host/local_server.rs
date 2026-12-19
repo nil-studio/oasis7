@@ -1,5 +1,5 @@
 //! Explicit local service configuration; execution remains in the shared host.
-use super::{CliOptions, run_chain_runtime_mode};
+use super::{CliOptions, LocalServerError, run_chain_runtime_mode};
 use std::path::{Path, PathBuf};
 
 /// Run an isolated, launcher-owned local world service. The caller must keep
@@ -12,7 +12,7 @@ pub fn run_local_server(
     operator_public_key: Option<String>,
     origin_root: Option<PathBuf>,
     policy_file: Option<PathBuf>,
-) -> Result<(), String> {
+) -> Result<(), LocalServerError> {
     if world_id.trim().is_empty() {
         return Err("world id is required".into());
     }

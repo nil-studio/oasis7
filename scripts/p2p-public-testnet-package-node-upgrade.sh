@@ -1522,13 +1522,18 @@ def staged_tree_check(
     from concurrent.futures import ThreadPoolExecutor
 
     observed = {}
-    with ThreadPoolExecutor(max_workers=1) as pool:
+
+    def scan():
+        parent = prepared.parent.lstat()
+        if not stat.S_ISDIR(parent.st_mode):
+            fail(f"prepared package parent is not a directory: {prepared.parent}")
+        observed[prepared.parent] = metadata_identity(parent)
         if file_digests is None:
-            pending = pool.submit(tree_digest, prepared, observed=observed)
-        else:
-            pending = pool.submit(
-                tree_digest, prepared, observed=observed, file_digests=file_digests
-            )
+            return tree_digest(prepared, observed=observed)
+        return tree_digest(prepared, observed=observed, file_digests=file_digests)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(scan)
 
         def finish() -> str:
             digest = pending.result()
@@ -2680,46 +2685,8 @@ def verify_rollback_receipt(
     return rollback
 
 
-def load_and_verify_record(record_dir: Path, node_root: Path, operation_id: str, action_id: str, expected_digest: str) -> tuple[dict[str, object], str]:
-    if record_dir.is_symlink() or not record_dir.is_dir():
-        fail(f"operation transaction is missing or not a directory: {record_dir}")
-    check_private_directory(record_dir.parent)
-    check_private_directory(record_dir)
-    request_path = record_dir / "request.json"
-    manifest_path = record_dir / "operation.json"
-    receipt_path = record_dir / "receipt.json"
-    for path in (request_path, manifest_path, receipt_path):
-        if path.is_symlink() or not path.is_file():
-            fail(f"operation transaction receipt is incomplete or corrupt: {path}")
-        metadata = path.stat()
-        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) != 0o600:
-            fail(f"operation transaction metadata is not owner-private: {path}")
-    request_bytes = request_path.read_bytes()
-    try:
-        request = json.loads(request_bytes)
-    except Exception as exc:
-        fail(f"operation request is corrupt: {exc}")
-    if not isinstance(request, dict) or request_bytes != canonical(request) + b"\n":
-        fail("operation request is not canonical")
-    request_digest = digest_bytes(canonical(request))
+def verify_record_binding(request, node_root, manifest_path, operation_id, action_id, request_digest):
     request_version = request.get("schema_version")
-    if request_version == "oasis7.package_upgrade_operation_request.v2":
-        if request.get("operation_record_digest") != expected_digest:
-            fail("operation record digest does not match the supplied immutable digest")
-        if request.get("profile") not in ("public_testnet_linux_package_v1", "local_native_package_v1"):
-            fail("operation transaction profile is unsupported")
-    elif request_version == "oasis7.package_upgrade_operation_request.v1":
-        if request_digest != expected_digest:
-            fail("operation request digest does not match the supplied immutable digest")
-    else:
-        fail("operation request schema is unsupported")
-    if request.get("operation_id") != operation_id or request.get("action_id") != action_id:
-        fail("operation/action ID does not match the persisted transaction")
-    if request.get("action") != "package.stage":
-        fail("persisted operation is not a stage transaction")
-    target = request.get("target")
-    if not isinstance(target, dict) or Path(str(target.get("node_root"))).resolve(strict=True) != node_root.resolve(strict=True):
-        fail("operation transaction node-root binding does not match")
     validate_prior_runtime_snapshot(request, node_root)
     candidate_plan = request.get("candidate_chain_plan")
     if candidate_plan is not None:
@@ -2769,11 +2736,65 @@ def load_and_verify_record(record_dir: Path, node_root: Path, operation_id: str,
     }
     if manifest != expected_manifest:
         fail("operation manifest does not match the immutable request")
+    return candidate_plan
 
+
+def load_and_verify_record(record_dir: Path, node_root: Path, operation_id: str, action_id: str, expected_digest: str) -> tuple[dict[str, object], str]:
+    if record_dir.is_symlink() or not record_dir.is_dir():
+        fail(f"operation transaction is missing or not a directory: {record_dir}")
+    check_private_directory(record_dir.parent)
+    check_private_directory(record_dir)
+    request_path = record_dir / "request.json"
+    manifest_path = record_dir / "operation.json"
+    receipt_path = record_dir / "receipt.json"
+    for path in (request_path, manifest_path, receipt_path):
+        if path.is_symlink() or not path.is_file():
+            fail(f"operation transaction receipt is incomplete or corrupt: {path}")
+        metadata = path.stat()
+        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) != 0o600:
+            fail(f"operation transaction metadata is not owner-private: {path}")
+    request_bytes = request_path.read_bytes()
+    try:
+        request = json.loads(request_bytes)
+    except Exception as exc:
+        fail(f"operation request is corrupt: {exc}")
+    if not isinstance(request, dict) or request_bytes != canonical(request) + b"\n":
+        fail("operation request is not canonical")
+    request_digest = digest_bytes(canonical(request))
+    request_version = request.get("schema_version")
+    if request_version == "oasis7.package_upgrade_operation_request.v2":
+        if request.get("operation_record_digest") != expected_digest:
+            fail("operation record digest does not match the supplied immutable digest")
+        if request.get("profile") not in ("public_testnet_linux_package_v1", "local_native_package_v1"):
+            fail("operation transaction profile is unsupported")
+    elif request_version == "oasis7.package_upgrade_operation_request.v1":
+        if request_digest != expected_digest:
+            fail("operation request digest does not match the supplied immutable digest")
+    else:
+        fail("operation request schema is unsupported")
+    if request.get("operation_id") != operation_id or request.get("action_id") != action_id:
+        fail("operation/action ID does not match the persisted transaction")
+    if request.get("action") != "package.stage":
+        fail("persisted operation is not a stage transaction")
+    target = request.get("target")
+    if not isinstance(target, dict) or Path(str(target.get("node_root"))).resolve(strict=True) != node_root.resolve(strict=True):
+        fail("operation transaction node-root binding does not match")
+    # Only overlap fixed private inputs after binding this v2 transaction
+    # to the operation and node. No live preimage or receipt is reused.
+    profile = request.get("profile") if request_version == "oasis7.package_upgrade_operation_request.v2" else None
     artifacts = record_dir / "artifacts"
     prepared = record_dir / "prepared" / "oasis7-linux-x64"
-    prepared_files: dict[str, tuple[str, int]] = {}
-    with staged_tree_check(request.get("profile"), prepared, file_digests=prepared_files) as prepared_digest:
+
+    def check_artifacts():
+        observed = {}
+        if profile == "local_native_package_v1":
+            metadata = artifacts.lstat()
+            if not stat.S_ISDIR(metadata.st_mode):
+                fail(f"persisted stage artifacts must be a directory: {artifacts}")
+            observed[artifacts] = metadata_identity(metadata)
+            for name in ("package.deb", "ops-tools.tar.gz", "ops-tools.manifest"):
+                path = artifacts / name
+                observed[path] = metadata_identity(path.lstat())
         input_hashes = {
             "package.deb": digest_file(artifacts / "package.deb"),
             "ops-tools.tar.gz": digest_file(artifacts / "ops-tools.tar.gz"),
@@ -2785,7 +2806,20 @@ def load_and_verify_record(record_dir: Path, node_root: Path, operation_id: str,
             "ops-tools.manifest": request["inputs"]["ops_tools_manifest_sha256"],
         }:
             fail("persisted stage input artifact hash mismatch")
-        if prepared_digest() != request["inputs"]["prepared_bundle_sha256"]:
+        return observed
+
+    prepared_files: dict[str, tuple[str, int]] = {}
+    with staged_tree_check(profile, prepared, file_digests=prepared_files) as prepared_digest:
+        candidate_plan, observed = run_local_native_checks(profile, [
+            lambda: verify_record_binding(request, node_root, manifest_path, operation_id, action_id, request_digest),
+            check_artifacts,
+        ])
+        # Finish both scans before accepting either set of observed names.
+        prepared_sha = prepared_digest()
+        for path, identity in observed.items():
+            if metadata_identity(path.lstat()) != identity:
+                fail("persisted stage artifact changed during verification")
+        if prepared_sha != request["inputs"]["prepared_bundle_sha256"]:
             fail("persisted prepared package hash mismatch")
     buildinfo_entry = prepared_files.get("BUILDINFO")
     if (buildinfo_entry[0] if buildinfo_entry is not None else digest_file(prepared / "BUILDINFO")) != request["inputs"]["buildinfo_sha256"]:

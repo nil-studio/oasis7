@@ -1,4 +1,3 @@
-use super::agent_chat_intent::apply_short_term_goal_primary_intent;
 use super::*;
 
 impl ViewerRuntimeLiveServer {
@@ -56,18 +55,59 @@ impl ViewerRuntimeLiveServer {
         );
     }
 
-    pub(super) fn record_primary_intent_from_short_term_goal(
-        &mut self,
+    /// Offline guidance lasts only for this Prompt authority. A clear may
+    /// reference the prior goal only within the same verified binding.
+    pub(in crate::viewer::runtime_live) fn offline_prompt_goal(
+        &self,
         agent_id: &str,
-        short_term_goal: Option<&str>,
-    ) {
-        let primary_intent = apply_short_term_goal_primary_intent(
-            self.llm_sidecar.primary_intents.get(agent_id),
-            short_term_goal,
-        );
-        self.llm_sidecar
-            .primary_intents
-            .insert(agent_id.to_string(), primary_intent);
+        player_id: &str,
+    ) -> Option<(&str, bool)> {
+        if self.chain_link_enabled() {
+            return None;
+        }
+        let current = self.llm_sidecar.prompt_profiles.get(agent_id)?;
+        let key = self.session_policy.active_session_public_key(player_id)?;
+        let session = self
+            .session_policy
+            .validate_known_session_key(player_id, key)
+            .ok()?;
+        ensure_agent_player_access_runtime(
+            &self.world,
+            &self.llm_sidecar,
+            agent_id,
+            player_id,
+            Some(key),
+        )
+        .ok()?;
+        let history = self.llm_sidecar.prompt_profile_history.get(agent_id)?;
+        let applied = |before| {
+            let ack = self
+                .prompt_control_authority
+                .applied_goal_before(agent_id, player_id, session, before)?;
+            let profile = history.get(&ack.version)?;
+            (profile.agent_id == agent_id
+                && profile.updated_by == player_id
+                && profile.version == ack.version
+                && prompt_profile_digest_runtime(profile) == ack.digest)
+                .then_some(profile)
+        };
+        let latest = applied(None)?;
+        if current.agent_id != agent_id
+            || current.updated_by != player_id
+            || current.version < latest.version
+            || current.short_term_goal_override != latest.short_term_goal_override
+        {
+            return None;
+        }
+        match latest.short_term_goal_override.as_deref() {
+            Some(message) => Some((message, false)),
+            None => Some((
+                applied(Some(latest.version))?
+                    .short_term_goal_override
+                    .as_deref()?,
+                true,
+            )),
+        }
     }
 
     #[expect(
