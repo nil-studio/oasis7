@@ -104,6 +104,28 @@ impl<R> PagedActionWorld<R> {
     fn state_mut(&mut self) -> &mut PagedOwnerState<R> {
         self.state.as_deref_mut().expect("live paged owner")
     }
+    /// Verify world, genesis, and chain identity strictly without exposing `&World`.
+    pub fn matches_chain_scope(
+        &self,
+        world_id: &str,
+        genesis_digest: &str,
+        chain_id: &str,
+    ) -> bool {
+        if world_id.is_empty()
+            || world_id == "unbound"
+            || genesis_digest.is_empty()
+            || chain_id.is_empty()
+            || chain_id == "unbound"
+        {
+            return false;
+        }
+        let state = self.state();
+        let manifest = state.world.chain_resource_manifest();
+        state.roots.world_id == world_id
+            && manifest.world_id == world_id
+            && manifest.genesis_ref.as_deref() == Some(genesis_digest)
+            && manifest.chain_id == chain_id
+    }
 }
 impl<R> Drop for PagedActionWorld<R> {
     fn drop(&mut self) {

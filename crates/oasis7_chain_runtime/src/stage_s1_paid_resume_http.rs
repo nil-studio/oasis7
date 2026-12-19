@@ -296,7 +296,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             };
             let parent = h
                 .owner
-                .qualify_intent_parent(WalFence::Local(h.fence), ctx)
+                .qualify_intent_parent(h.reborrow_fence(), ctx)
                 .map_err(write_status)?;
             let loan = h
                 .runtime
@@ -344,7 +344,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             };
             let parent = h
                 .owner
-                .qualify_intent_parent(WalFence::Local(h.fence), ctx)
+                .qualify_intent_parent(h.reborrow_fence(), ctx)
                 .map_err(write_status)?;
             if parent.append.tip().tick() != reply.payload.current_tick.get()
                 || parent.append.tip().world() != reply.payload.world_wire_id
