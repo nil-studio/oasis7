@@ -1,7 +1,6 @@
 //! Explicit item capability mounting (`CommissionCapability`), bounded factory
 //! `OutputContainerSpec` backpressure, and conservation-verified dual byproduct
 //! clearance contracts (`§6.9`, `REQ-WR-PE-001`).
-// dark: #9839
 
 use std::collections::BTreeMap;
 

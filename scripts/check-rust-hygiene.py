@@ -34,6 +34,7 @@ ISSUE_NUM_RE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)\b")
 
 INCLUDE_RE = re.compile(r"""\binclude!\s*\(\s*"([^"]+)"\s*\)""")
 ALLOW_DEAD_CODE_RE = re.compile(r"""#!?\[allow\([^)]*\bdead_code\b[^)]*\)\]""")
+DARK_COMMENT_RE = re.compile(r"^//(?![/!])\s*dark\s*:", re.IGNORECASE)
 LINE_COMMENT_RE = re.compile(r"//")
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 LINE_COMMENT_STRIP_RE = re.compile(r"//[^\n]*")
@@ -403,22 +404,37 @@ def check_allow_dead_code_comments(
         raise RustHygieneError(f"git diff failed ({result.returncode}): {result.stderr.strip()}")
 
     violations: list[str] = []
-    referenced_entries: list[tuple[str, int, list[int]]] = []
+    referenced_entries: list[tuple[str, int, list[int], str]] = []
+    touched_non_test_files: list[str] = []
+    added_dark_lines: set[tuple[str, int]] = set()
+    pending_dark_entry: tuple[str, int, list[int]] | None = None
     current_file: str | None = None
     prev_comment_text = ""
     current_line_no = 0
     hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
+    def flush_pending_dark() -> None:
+        nonlocal pending_dark_entry
+        if pending_dark_entry is not None:
+            pf, pl, pnums = pending_dark_entry
+            referenced_entries.append((pf, pl, pnums, "RUST_DARK_MARKER"))
+            pending_dark_entry = None
+
     for raw_line in result.stdout.splitlines():
         if raw_line.startswith("diff --git ") or raw_line == "+++ /dev/null":
+            flush_pending_dark()
             current_file = None
             prev_comment_text = ""
             continue
         if raw_line.startswith("+++ b/"):
+            flush_pending_dark()
             current_file = raw_line[6:]
             prev_comment_text = ""
+            if not is_test_source_path(current_file) and current_file not in touched_non_test_files:
+                touched_non_test_files.append(current_file)
             continue
         if raw_line.startswith("@@"):
+            flush_pending_dark()
             m = hunk_re.match(raw_line)
             current_line_no = int(m.group(1)) if m else 0
             prev_comment_text = ""
@@ -430,6 +446,8 @@ def check_allow_dead_code_comments(
             code_part, comment_part = _split_rust_code_and_comment(text)
             m_attr = ALLOW_DEAD_CODE_RE.search(code_part)
             if m_attr:
+                # Immediately preceding `// dark: #<issue>` pairs with this `#[allow(dead_code)]`.
+                pending_dark_entry = None
                 attr_text = m_attr.group(0)
                 has_issue = (
                     bool(ISSUE_REF_RE.search(comment_part))
@@ -450,18 +468,35 @@ def check_allow_dead_code_comments(
                             if num not in nums:
                                 nums.append(num)
                     if nums:
-                        referenced_entries.append((current_file, current_line_no, nums))
+                        referenced_entries.append((current_file, current_line_no, nums, "RUST_ALLOW_DEAD_CODE"))
+            else:
+                flush_pending_dark()
+                if DARK_COMMENT_RE.search(comment_part):
+                    added_dark_lines.add((current_file, current_line_no))
+                    if not ISSUE_REF_RE.search(comment_part):
+                        violations.append(
+                            f"{current_file}:{current_line_no} | RUST_DARK_MARKER_MISSING_ISSUE | "
+                            "Add `#<issue>` to `// dark:` transitional marker (e.g. `// dark: #7863`)."
+                        )
+                    else:
+                        dark_nums = [int(x) for x in dict.fromkeys(ISSUE_NUM_RE.findall(comment_part))]
+                        if dark_nums:
+                            pending_dark_entry = (current_file, current_line_no, dark_nums)
+            if DARK_COMMENT_RE.search(comment_part):
+                added_dark_lines.add((current_file, current_line_no))
             prev_comment_text = comment_part
             current_line_no += 1
         elif raw_line.startswith(" "):
+            flush_pending_dark()
             _, prev_comment_text = _split_rust_code_and_comment(raw_line[1:])
             current_line_no += 1
+    flush_pending_dark()
 
-    if check_github_issues and github_repo and referenced_entries:
+    if check_github_issues and github_repo:
         fetcher = issue_fetcher or fetch_github_issue_status
         cache: dict[int, tuple[str, str]] = {}
         warned: set[int] = set()
-        for rel_file, line_no, nums in referenced_entries:
+        for rel_file, line_no, nums, prefix in referenced_entries:
             statuses: list[tuple[int, str, str]] = []
             for num in nums:
                 if num not in cache:
@@ -474,17 +509,104 @@ def check_allow_dead_code_comments(
             if any(st in ("open", "warn") for _, st, _ in statuses):
                 continue
             code_map = {
-                "not_found": "RUST_ALLOW_DEAD_CODE_ISSUE_NOT_FOUND",
-                "closed": "RUST_ALLOW_DEAD_CODE_ISSUE_CLOSED",
-                "is_pr": "RUST_ALLOW_DEAD_CODE_REF_IS_PR",
+                "not_found": f"{prefix}_ISSUE_NOT_FOUND",
+                "closed": f"{prefix}_ISSUE_CLOSED",
+                "is_pr": f"{prefix}_REF_IS_PR",
             }
             first_num, first_st, first_detail = statuses[0]
-            err_code = code_map.get(first_st, "RUST_ALLOW_DEAD_CODE_INVALID_ISSUE")
+            err_code = code_map.get(first_st, f"{prefix}_INVALID_ISSUE")
             violations.append(
                 f"{rel_file}:{line_no} | {err_code} | "
                 f"Referenced #{first_num} is invalid ({first_detail}); reference an OPEN tracking issue."
             )
+        # Advisory warning on pre-existing stale `// dark: #<closed>` inside touched files
+        for rel_file in touched_non_test_files:
+            full_path = repo_root / rel_file
+            if not full_path.is_file():
+                continue
+            for idx, src_line in enumerate(full_path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                if (rel_file, idx) in added_dark_lines:
+                    continue
+                _, c_part = _split_rust_code_and_comment(src_line)
+                if not DARK_COMMENT_RE.search(c_part):
+                    continue
+                d_nums = [int(x) for x in dict.fromkeys(ISSUE_NUM_RE.findall(c_part))]
+                if not d_nums:
+                    continue
+                d_statuses = []
+                for num in d_nums:
+                    if num not in cache:
+                        cache[num] = fetcher(github_repo, num, github_token)
+                    d_statuses.append((num, *cache[num]))
+                if not any(st in ("open", "warn") for _, st, _ in d_statuses):
+                    num0, _, det0 = d_statuses[0]
+                    print(
+                        f"check-rust-hygiene: WARN: {rel_file}:{idx} retains stale `// dark: #{num0}` ({det0}); retire transitional marker.",
+                        file=sys.stderr,
+                    )
 
+    return violations
+
+
+def check_workspace_dark_markers(
+    repo_root: Path,
+    *,
+    github_repo: str = "",
+    github_token: str | None = None,
+    issue_fetcher: Callable[[str, int, str | None], tuple[str, str]] | None = None,
+) -> list[str]:
+    """Full-workspace scan for bare or closed-issue `// dark:` markers in non-test `src/` files."""
+    violations: list[str] = []
+    entries: list[tuple[str, int, list[int]]] = []
+    for crate_dir in load_workspace_crates(repo_root):
+        src_dir = crate_dir / "src"
+        if not src_dir.is_dir():
+            continue
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            rel_file = rs_file.relative_to(repo_root).as_posix()
+            if is_test_source_path(rel_file):
+                continue
+            for idx, line in enumerate(rs_file.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                _, comment_part = _split_rust_code_and_comment(line)
+                if not DARK_COMMENT_RE.search(comment_part):
+                    continue
+                if not ISSUE_REF_RE.search(comment_part):
+                    violations.append(
+                        f"{rel_file}:{idx} | RUST_DARK_MARKER_MISSING_ISSUE | "
+                        "Add `#<issue>` to `// dark:` transitional marker (e.g. `// dark: #7863`)."
+                    )
+                else:
+                    nums = [int(x) for x in dict.fromkeys(ISSUE_NUM_RE.findall(comment_part))]
+                    if nums:
+                        entries.append((rel_file, idx, nums))
+
+    if github_repo and entries:
+        fetcher = issue_fetcher or fetch_github_issue_status
+        cache: dict[int, tuple[str, str]] = {}
+        warned: set[int] = set()
+        for rel_file, line_no, nums in entries:
+            statuses: list[tuple[int, str, str]] = []
+            for num in nums:
+                if num not in cache:
+                    cache[num] = fetcher(github_repo, num, github_token)
+                st, detail = cache[num]
+                if st == "warn" and num not in warned:
+                    print(f"check-rust-hygiene: WARN: {detail}", file=sys.stderr)
+                    warned.add(num)
+                statuses.append((num, st, detail))
+            if any(st in ("open", "warn") for _, st, _ in statuses):
+                continue
+            code_map = {
+                "not_found": "RUST_DARK_MARKER_ISSUE_NOT_FOUND",
+                "closed": "RUST_DARK_MARKER_ISSUE_CLOSED",
+                "is_pr": "RUST_DARK_MARKER_REF_IS_PR",
+            }
+            first_num, first_st, first_detail = statuses[0]
+            err_code = code_map.get(first_st, "RUST_DARK_MARKER_INVALID_ISSUE")
+            violations.append(
+                f"{rel_file}:{line_no} | {err_code} | "
+                f"Retained `// dark: #{first_num}` references invalid/closed issue ({first_detail}); retire dark marker."
+            )
     return violations
 
 
@@ -502,6 +624,11 @@ def main(argv: list[str] | None = None) -> int:
         "--github-repo",
         default=os.environ.get("GITHUB_REPOSITORY", ""),
         help="GitHub owner/repo slug for --check-github-issues (defaults to $GITHUB_REPOSITORY)",
+    )
+    parser.add_argument(
+        "--audit-dark-markers",
+        action="store_true",
+        help="Audit all non-test workspace `// dark:` markers (verifying OPEN state when --check-github-issues is set)",
     )
     args = parser.parse_args(argv)
 
@@ -529,6 +656,15 @@ def main(argv: list[str] | None = None) -> int:
         except RustHygieneError as exc:
             print(f"check-rust-hygiene: ERROR: {exc}", file=sys.stderr)
             return 2
+
+    if args.audit_dark_markers:
+        violations.extend(
+            check_workspace_dark_markers(
+                repo_root,
+                github_repo=args.github_repo if args.check_github_issues else "",
+                github_token=os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+            )
+        )
 
     if orphans:
         print("check-rust-hygiene: FAIL: orphaned Rust source file(s) not reachable from any crate target:", file=sys.stderr)

@@ -16,13 +16,10 @@ pub const ACTION_CLAIM_FIRST_AGENT: &str = "claim_first_agent";
 pub const ACTION_CLAIM_STARTER_OC: &str = "claim_starter_oc";
 pub const ACTION_RELEASE_AGENT_CLAIM: &str = "release_agent_claim";
 pub const ACTION_SCHEDULE_SMELTER_IRON_INGOT: &str = "schedule_recipe_smelter_iron_ingot";
-// dark: #9836
 pub const ACTION_SCHEDULE_SMELTER_IRON_INGOT_SMALL: &str =
     "schedule_recipe_smelter_iron_ingot_small";
-// dark: #9836
 pub const ACTION_SCHEDULE_SMELTER_IRON_INGOT_BALANCED: &str =
     "schedule_recipe_smelter_iron_ingot_balanced";
-// dark: #9836
 pub const ACTION_SCHEDULE_SMELTER_IRON_INGOT_FULL_LOAD: &str =
     "schedule_recipe_smelter_iron_ingot_full_load";
 pub const ACTION_SCHEDULE_SMELTER_COPPER_WIRE: &str = "schedule_recipe_smelter_copper_wire";
@@ -107,7 +104,6 @@ pub fn progression_schedule_recipe_target_for_base_action_id(
     }
 }
 
-// dark: #9836
 /// Maps a canonical built-in `(factory_id, recipe_id)` pair to its base gameplay action ID.
 pub fn base_schedule_recipe_gameplay_action_id(
     factory_id: &str,
@@ -149,7 +145,6 @@ pub fn base_schedule_recipe_gameplay_action_id(
     }
 }
 
-// dark: #9836
 /// Maps a base schedule gameplay action ID to its `(factory_id, recipe_id)` pair.
 pub fn schedule_recipe_target_for_base_action_id(
     base_action_id: &str,
@@ -190,7 +185,6 @@ pub fn schedule_recipe_target_for_base_action_id(
     }
 }
 
-// dark: #9836
 /// Builds the canonical preset-qualified gameplay action ID (`<base>_<small|balanced|full_load>`).
 pub fn schedule_recipe_preset_gameplay_action_id(
     factory_id: &str,
@@ -201,7 +195,6 @@ pub fn schedule_recipe_preset_gameplay_action_id(
     Some(format!("{base}_{}", preset.as_str()))
 }
 
-// dark: #9836
 /// Parses a preset-qualified schedule gameplay action ID into `(factory_id, recipe_id, preset)`.
 pub fn parse_schedule_recipe_preset_gameplay_action_id(
     action_id: &str,

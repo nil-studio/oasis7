@@ -51,7 +51,6 @@ pub mod apply_domain_event_industry_helpers;
 mod apply_domain_event_intent;
 pub mod apply_domain_event_main_token;
 mod body_projection;
-// dark: #9839
 pub mod capability_backpressure;
 pub mod colocated_handoff;
 mod command_projection;

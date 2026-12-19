@@ -1,6 +1,5 @@
 //! Deterministic batch duration ladder `D = ceil(b / K)`, 3-tier liquidity quote
 //! presets, and progressive `durability_ppm` step contracts.
-// dark: #9836
 
 use super::{
     AgentDelegationAuthorizationV1, BuiltinRecipeStartPreview, NativeBuiltinRecipeQuote,

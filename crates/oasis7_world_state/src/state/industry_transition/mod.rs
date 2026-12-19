@@ -2,7 +2,6 @@ use super::*;
 use serde::Serialize;
 use serde::ser::{SerializeMap, SerializeStruct};
 
-// dark: #9836
 pub mod batch_durability;
 pub mod factory_build_completion;
 pub mod factory_build_start;

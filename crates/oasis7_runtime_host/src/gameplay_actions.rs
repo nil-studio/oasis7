@@ -189,7 +189,6 @@ pub fn build_runtime_action_from_gameplay_request(
     Ok(action)
 }
 
-// dark: #9836
 /// Builds a [`RuntimeAction`] bound to the live [`WorldState`] so recipe schedule
 /// submissions freeze active `throughput_quantum_k` pacing and `durability_ppm` surcharges.
 pub fn build_runtime_action_from_gameplay_request_with_state(
@@ -277,7 +276,6 @@ pub fn runtime_schedule_recipe_action(
     })
 }
 
-// dark: #9836
 /// Builds a stateless preset [`RuntimeAction::ScheduleRecipe`] freezing `D = ceil(b / K)`.
 pub fn runtime_preset_schedule_recipe_action(
     requester_agent_id: &str,
@@ -309,7 +307,6 @@ pub fn runtime_preset_schedule_recipe_action(
     })
 }
 
-// dark: #9836
 /// Builds a [`WorldState`]-aware [`RuntimeAction::ScheduleRecipe`] for `accepted_batches`.
 pub fn runtime_schedule_recipe_action_with_state(
     state: &WorldState,
@@ -333,7 +330,6 @@ pub fn runtime_schedule_recipe_action_with_state(
     })
 }
 
-// dark: #9836
 /// Builds a [`WorldState`]-aware [`RuntimeAction::ScheduleRecipe`] for one [`BatchPreset`].
 pub fn runtime_preset_schedule_recipe_action_with_state(
     state: &WorldState,

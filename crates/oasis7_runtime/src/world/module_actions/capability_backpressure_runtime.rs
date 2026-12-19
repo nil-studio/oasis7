@@ -48,7 +48,6 @@ fn aggregate_positive_stacks(stacks: &[MaterialStack]) -> Option<BTreeMap<String
 }
 
 impl World {
-    // dark: #9839
     /// Project unified [`FactoryCapabilityBackpressureViewV1`] for Viewer and pure API parity.
     pub fn factory_capability_backpressure_view(
         &self,
@@ -59,7 +58,6 @@ impl World {
             .project_factory_capability_backpressure_view(operator_agent_id, factory_id)
     }
 
-    // dark: #9839
     /// Read-only quote for `ClearByproductToSink`.
     pub fn quote_clear_byproduct_to_sink(
         &self,
@@ -76,7 +74,6 @@ impl World {
         )
     }
 
-    // dark: #9839
     /// Read-only quote for `BackfillSlagSubgrade`.
     pub fn quote_backfill_slag_subgrade(
         &self,
@@ -95,7 +92,6 @@ impl World {
         )
     }
 
-    // dark: #9839
     /// Evaluate `source_assessment` freshness TTL and hazard forecast eligibility.
     pub fn source_assessment_freshness_view(
         &self,
@@ -112,7 +108,6 @@ impl World {
         )
     }
 
-    // dark: #9839
     /// Validate joint `FactoryCore` + `Data` readiness for `micro_depot` deployment.
     pub fn quote_micro_depot_deployment_readiness(
         &self,

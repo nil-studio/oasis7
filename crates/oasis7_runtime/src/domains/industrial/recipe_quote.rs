@@ -110,7 +110,6 @@ impl World {
         Ok(output)
     }
 
-    // dark: #9836
     /// Quotes `(agent, factory, recipe, batches)` freezing active `throughput_quantum_k`
     /// duration and degraded `durability_ppm` power surcharge into `NativeBuiltinRecipeQuote`.
     pub fn builtin_paced_recipe_quote(
@@ -124,7 +123,6 @@ impl World {
         self.builtin_recipe_quote_with_pacing(agent, factory, recipe, batches, pacing)
     }
 
-    // dark: #9836
     /// Quotes one canonical [`BatchPreset`] (`Small | Balanced | FullLoad`) using the
     /// `D = ceil(b / K)` batch duration ladder and current `durability_ppm` step.
     pub fn builtin_recipe_quote_for_preset(
@@ -152,7 +150,6 @@ impl World {
         self.builtin_recipe_quote_with_pacing(agent, factory, recipe, batches, pacing)
     }
 
-    // dark: #9836
     /// Evaluates all three canonical liquidity presets (`Small`, `Balanced`, `FullLoad`)
     /// on the same immutable world snapshot without mutating state or spending authority.
     pub fn builtin_recipe_liquidity_quote(

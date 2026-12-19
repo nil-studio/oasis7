@@ -62,7 +62,6 @@ impl NativeBuiltinRecipeQuote {
         )
     }
 
-    // dark: #9836
     pub fn validate_paced_selection(
         &self,
         agent: &str,
@@ -84,7 +83,6 @@ impl NativeBuiltinRecipeQuote {
         }
     }
 
-    // dark: #9836
     /// Exact paced/durability-aware quote predicate verifying frozen plan,
     /// delegation cost units, and post-debit electricity balance.
     pub fn validate_paced_selection_with_work_v1<E>(

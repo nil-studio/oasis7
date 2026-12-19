@@ -1,7 +1,6 @@
 //! Bounded `OutputContainerSpec` prechecks, `FactoryOutputBufferHeldV1` overflow
 //! retention, conservation-verified dual byproduct clearance reducers, and
 //! unified factory backpressure read-model projection (`§6.9.2`).
-// dark: #9839
 
 use std::collections::{BTreeMap, BTreeSet};
 
