@@ -100,7 +100,7 @@ The following scope, command queue, state snapshot, roadmap, and decision-log re
 
 ## 4. Technical Specifications
 
-#### 测试入口
+### 测试入口
 - JS 全局对象：`window.__AW_TEST__`（仅测试模式启用）。
 - 运行时开关：
   - `cfg(debug_assertions)` 下默认启用；

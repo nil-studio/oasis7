@@ -26,7 +26,7 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
 ### BUILD-02 专业接受条件
 
-关系说明：承接 [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)（同共同说明 ①）。
+关系说明：同 [共同说明 ①](#sr2-acceptance)。
 
 输入：Linux-only vs Darwin+Linux actual Docker summaries。断言：Linux仅partial；双宿主full必须同candidate且bytes一致。详见[共同说明](#sr2-acceptance)。
 
@@ -69,7 +69,7 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
   - SC-1: 同一 commit 在 macOS 与 Linux 上通过同一 pinned Docker builder image 构建时，得到的 canonical packaged wasm hash 一致率为 `100%`。
 
-关系说明：承接 [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)（同共同说明 ①）。
+关系说明：同 [共同说明 ①](#sr2-acceptance)。
 <a id="sr2-obligation-sc-2"></a>
 ### SC-2 原条款
 
@@ -99,7 +99,7 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
   - SC-6: 发布候选要宣称“跨宿主 determinism 已收口”时，必须归档至少一条 `linux-x86_64` 与一条 Docker-capable `darwin-arm64` 的 canonical summary / release evidence；Linux-only gate 只能代表稳定基线，不能代表跨宿主 closure。
 
-关系说明：承接 [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)（同共同说明 ①）。
+关系说明：同 [共同说明 ①](#sr2-acceptance)。
 <a id="sr2-obligation-sc-7"></a>
 ### SC-7 原条款
 
@@ -205,7 +205,7 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
   - AC-6 (PRD-WORLD_RUNTIME-022): multi-runner CI 必须比较“相同 Docker builder 在不同宿主上产出的 canonical hash”，而不是继续比较 host-native cargo 输出。
 
-关系说明：承接 [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)（同共同说明 ①）。
+关系说明：同 [共同说明 ①](#sr2-acceptance)。
 <a id="sr2-obligation-ac-7"></a>
 ### AC-7 原条款
 
@@ -223,7 +223,7 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
   - AC-9 (PRD-WORLD_RUNTIME-021/022): 若 GitHub-hosted CI 因 runner 能力不足只能保留 Linux-only stable gate，PRD / project / evidence 报告必须把跨宿主 evidence 标记为 pending，直到导入 Docker-capable macOS summary 为止。
 
-关系说明：承接 [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)（同共同说明 ①）。
+关系说明：同 [共同说明 ①](#sr2-acceptance)。
 <a id="sr2-obligation-ac-10"></a>
 ### AC-10 原条款
 
@@ -296,7 +296,7 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
   - NFR-WDBP-1: 同一源码、同一 builder image digest、同一 `linux-x86_64` container platform 的 canonical wasm hash 可复现率必须为 `100%`。
 
-关系说明：承接 [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)（同共同说明 ①）。
+关系说明：同 [共同说明 ①](#sr2-acceptance)。
 <a id="sr2-obligation-nfr-wdbp-2"></a>
 ### NFR-WDBP-2 原条款
 
@@ -326,7 +326,7 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
   - NFR-WDBP-6: 发布证据报告若缺少 `darwin-arm64` Docker canonical summary，必须在机器可读输出中明确标示 `cross_host_evidence_pending=true` 或同等阻断状态，避免把 Linux-only 结果误判为 full closure。
 
-关系说明：承接 [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)（同共同说明 ①）。
+关系说明：同 [共同说明 ①](#sr2-acceptance)。
 <a id="sr2-obligation-nfr-wdbp-7"></a>
 ### NFR-WDBP-7 原条款
 
@@ -340,7 +340,7 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 
 ### Builtin 工件的 DistFS materialization 与加载边界
 
-- `m1/m4/m5` 同步入口把 canonical build 输出和 manifest 交给 `hydrate_builtin_wasm`；hydrate 使用 SHA-256 `LocalCasStore`，且只写入 built hash 已被 manifest 接受的工件。Git 跟踪 canonical hash、identity 与 release evidence，不跟踪本地 DistFS blob。
+- `m1/m4/m5` 同步入口把 canonical build 输出和 manifest 交给 `crates/oasis7_wasm_materializer/src/bin/hydrate_builtin_wasm.rs`（`#10088` 归属）；hydrate 使用 SHA-256 `LocalCasStore`，且只写入 built hash 已被 manifest 接受的工件。Git 跟踪 canonical hash、identity 与 release evidence，不跟踪本地 DistFS blob。
 - builtin materializer 从 DistFS 读取候选时再次按 SHA-256 验证；本地缺失或 hash 不匹配时，当前实现还会依次尝试 fetch 与 builtin source-compile fallback。materializer 本身不接收 identity、receipt 或 `ReleaseSecurityPolicy`，不能把它的 hash 校验描述成完整发布授权。
 - DistFS 是工件 materialization/cache 路径，不是唯一来源或新的信任根。manifest identity、build receipt、canonical token、签名与 release policy 由外围 artifact selection / release-gated pipeline 承担；当前 production policy 对 `Action::CompileModuleArtifactFromSource` 的门禁不等于关闭 builtin materializer 的 compile fallback。本次迁移只记录该边界，不宣称 fallback 已被生产入口关闭。
 - 该合同取代早期仅覆盖 `m1/m4`、只从本地 DistFS 读取的完成态描述；它不引入 WASM ABI、capability 或权限模型变化。
