@@ -761,7 +761,7 @@ mod tests {
             let result = std::process::Command::new(env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "candidate::tests::prepare_entrypoint_rejects_ci_and_cleans_partial_staging",
+                    "builtin_identity_sync::candidate::tests::prepare_entrypoint_rejects_ci_and_cleans_partial_staging",
                     "--nocapture",
                 ])
                 .env(CHILD, &dir)

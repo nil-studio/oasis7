@@ -573,7 +573,7 @@ V1 只承载 pre_fifo 的无状态逐行计算，组内行域固定。接口分�
 <a id="runtime-rule-orchestrator-delivery"></a>
 #### 缺口与实施切片（框架优先）
 
-基线按[内置内容目录](../game/gameplay/builtin-wasm-content-delivery.design.md#builtin-content-catalog)有 37 个 canonical 模块（M1 10、M4 22、M5 5），另有本地测试包。首版不要求重写现有 37 个模块的业务代码；改 ABI/SDK/清单仍须按现有[确定性范围规划](../../scripts/plan-wasm-determinism-scope.sh)回归全部正式模块。新增折旧模块是一个业务接入项，四节点独立 guest 属于测试样本。引入新 crate 后，上一轮 4 个现有 crate 的估算仍为基础，新增独立编排 crate 单列；SDK 可在保持 wire 的条件下延后公共源码改动。正式新增 M4 成员还须处理 [固定成员及历史发布](../../crates/oasis7_distfs/src/bin/sync_builtin_wasm_identity/candidate.rs)；执行桥/WorldState 是否改动以计划证据、根及恢复契约验证为准，不默认大改。
+基线按[内置内容目录](../game/gameplay/builtin-wasm-content-delivery.design.md#builtin-content-catalog)有 37 个 canonical 模块（M1 10、M4 22、M5 5），另有本地测试包。首版不要求重写现有 37 个模块的业务代码；改 ABI/SDK/清单仍须按现有[确定性范围规划](../../scripts/plan-wasm-determinism-scope.sh)回归全部正式模块。新增折旧模块是一个业务接入项，四节点独立 guest 属于测试样本。引入新 crate 后，上一轮 4 个现有 crate 的估算仍为基础，新增独立编排 crate 单列；SDK 可在保持 wire 的条件下延后公共源码改动。正式新增 M4 成员还须处理 [固定成员及历史发布](../../crates/oasis7_wasm_materializer/src/builtin_identity_sync/candidate.rs)；执行桥/WorldState 是否改动以计划证据、根及恢复契约验证为准，不默认大改。
 
 | 切片 | 交付/owner | 前置 | 最小独立验收 |
 | --- | --- | --- | --- |

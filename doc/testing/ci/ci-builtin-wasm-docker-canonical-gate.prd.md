@@ -71,7 +71,7 @@
   - `scripts/ci-m1-wasm-summary.sh`
   - `scripts/ci-verify-m1-wasm-summaries.py`
   - `scripts/wasm-release-evidence-report.sh`
-  - `crates/oasis7_distfs/src/bin/sync_builtin_wasm_identity.rs`
+  - `crates/oasis7_wasm_materializer/src/builtin_identity_sync.rs`
   - `.github/workflows/wasm-determinism-gate.yml`
   - `crates/oasis7_runtime/src/world/artifacts/m4_builtin_modules.sha256`
   - `crates/oasis7_runtime/src/world/artifacts/m5_builtin_modules.sha256`

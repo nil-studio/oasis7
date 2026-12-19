@@ -1013,6 +1013,24 @@
         "elapsed_ms": 6
       },
       {
+        "package": "oasis7_wasm_materializer",
+        "target_kind": "bin",
+        "target_name": "hydrate_builtin_wasm",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 6
+      },
+      {
+        "package": "oasis7_wasm_materializer",
+        "target_kind": "bin",
+        "target_name": "oasis7_wasm_identity_sync",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 40
+      },
+      {
         "package": "oasis7_world_incremental",
         "target_kind": "lib",
         "target_name": "oasis7_world_incremental",

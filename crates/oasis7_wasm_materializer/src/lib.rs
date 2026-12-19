@@ -650,3 +650,6 @@ fn temp_build_dir_at(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(unix)]
+pub mod builtin_identity_sync;

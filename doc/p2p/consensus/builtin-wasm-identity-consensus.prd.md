@@ -46,7 +46,7 @@
 - Architecture Overview: 源码输入摘要与构建配方摘要组成模块身份；sync/check、bootstrap 和工件消费者对齐身份及实际字节，不把二者混为一个 hash。
 - Integration Points:
   - [共享源码摘要算法](../../../crates/oasis7_wasm_build/src/lib.rs)：`compute_source_hash` 及其本地依赖遍历。
-  - [receipt / identity 同步校验](../../../crates/oasis7_distfs/src/bin/sync_builtin_wasm_identity.rs)。
+  - [receipt / identity 同步校验](../../../crates/oasis7_wasm_materializer/src/builtin_identity_sync.rs)。
   - [SC-3：receipt 的源码闭包合同](../../world-runtime/wasm/wasm-deterministic-build-pipeline.prd.md#sr2-obligation-sc-3)。
   - [builtin materialization 边界](../../world-runtime/wasm/wasm-deterministic-build-pipeline.design.md#50-builtin-工件-materialization)。
 - Edge Cases & Error Handling: 缺 identity、receipt 不匹配、源码依赖变化、远程工件 hash 不匹配必须分别可识别；不能把历史“有 hash 无 identity”的迁移状态默认为有效身份。
