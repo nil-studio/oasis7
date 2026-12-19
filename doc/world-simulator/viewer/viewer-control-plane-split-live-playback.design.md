@@ -400,7 +400,7 @@ completion 测试并补完整链，不引入 Web Seek 或 live seek。
 
 ## 代码与验证接点
 
-- 协议/服务：`crates/oasis7_proto/src/viewer.rs`、`crates/oasis7_legacy_viewer_host/src/server.rs`、`crates/oasis7_legacy_viewer_host/src/viewer/{protocol.rs,live_controls.rs,runtime_live.rs}`。
+- 协议/服务：`crates/oasis7_proto/src/viewer.rs`、`crates/oasis7_chain_runtime/src/viewer_server.rs`、`crates/oasis7_legacy_viewer_host/src/viewer/{protocol.rs,live_controls.rs,runtime_live.rs}`。
 - PromptControl authority 与签名：`crates/oasis7_client_api/src/viewer_auth.rs`、`crates/oasis7_legacy_viewer_host/src/viewer/runtime_live.rs`、`crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/control_plane.rs`、`crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/control_plane/prompt_profile.rs`、`crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/llm_sidecar.rs`。
 - 表现/自动化：受版本管理的手写源码 `crates/oasis7_viewer/viewer.html`、`crates/oasis7_viewer/software_safe_src/{legacy_core.js,legacy_core_control_gate.test.js}`；生成的浏览器 canonical 入口位于构建输出目录 `crates/oasis7_viewer/dist/viewer.js`（或配置的输出根，兼容别名为同目录 `software_safe.js`，不纳入源码根目录跟踪；验收仍针对实际浏览器交付物）。
 - PromptControl 浏览器签名与反馈 consumer 还需对齐 `crates/oasis7_viewer/software_safe_src/{main.jsx,viewer_feedback_module.js,viewer_auth_surface_module.js,software_safe_state.js}`；runner/QA 使用真实 backend-issued grant 与 runtime trace。

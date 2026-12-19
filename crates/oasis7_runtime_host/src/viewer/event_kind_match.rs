@@ -1,6 +1,6 @@
 use oasis7_simulator::WorldEventKind;
 
-use super::ViewerEventKind;
+use oasis7_client_api::viewer_protocol::ViewerEventKind;
 
 pub fn viewer_event_kind_matches(filter: &ViewerEventKind, kind: &WorldEventKind) -> bool {
     matches!(

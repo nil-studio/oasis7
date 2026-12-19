@@ -6,9 +6,7 @@ mod protocol;
 #[cfg(not(target_arch = "wasm32"))]
 mod runtime_live;
 #[cfg(not(target_arch = "wasm32"))]
-mod world_view;
-#[cfg(not(target_arch = "wasm32"))]
-mod world_view_authority;
+use oasis7_runtime_host::viewer::{world_view, world_view_authority};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use auth::{
@@ -119,10 +117,7 @@ pub use runtime_live::{
 #[cfg(all(unix, not(target_arch = "wasm32")))]
 pub use runtime_live::{ProviderOriginalMaterialOwnerV1, install_provider_original_material_owner};
 
-// Playback projection remains a runtime authority; transport hosts consume it.
 pub use protocol::viewer_event_kind_matches;
-#[cfg(not(target_arch = "wasm32"))]
-pub use world_view::build as build_playback_world_view;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use auth::{

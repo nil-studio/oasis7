@@ -11,7 +11,6 @@ required-features = ["node-libp2p"]
 
 [[example]]
 name = "codec_cost"
-required-features = ["legacy-viewer-host"]
 
 [[example]]
 name = "iws_legacy_workload"
@@ -28,7 +27,6 @@ required-features = ["viewer_live_integration", "test_tier_full"]
 [[bin]]
 name = "oasis7_viewer_server"
 path = "src/bin/oasis7_viewer_server.rs"
-required-features = ["legacy-viewer-host"]
 
 [[bin]]
 name = "oasis7_viewer_demo"
