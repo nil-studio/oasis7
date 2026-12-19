@@ -1124,16 +1124,13 @@ fn kernel_location_fragment_material_yield_and_radiation_decay_table_differentia
     assert!(met.ore_yield_bps_by_kind["copper_ore"] > sil.ore_yield_bps_by_kind["copper_ore"]);
     assert!(car.ore_yield_bps_by_kind["carbon_fuel"] > ice.ore_yield_bps_by_kind["carbon_fuel"]);
     assert!(ice.ore_yield_bps_by_kind["carbon_fuel"] > met.ore_yield_bps_by_kind["carbon_fuel"]);
-    assert!(
-        cmp.ore_yield_bps_by_kind["resin_precursor"] > sil.ore_yield_bps_by_kind["resin_precursor"]
+    let rp = "resin_precursor";
+    assert!(cmp.ore_yield_bps_by_kind[rp] > sil.ore_yield_bps_by_kind[rp]);
+    let (ds, dm) = (
+        k.location_periodic_ambient_decay_ppm("f-sil"),
+        k.location_periodic_ambient_decay_ppm("f-met"),
     );
-    assert_eq!(
-        (
-            k.location_periodic_ambient_decay_ppm("f-sil"),
-            k.location_periodic_ambient_decay_ppm("f-met")
-        ),
-        (Some(1_000), Some(3_000))
-    );
+    assert_eq!((ds, dm), (Some(1_000), Some(3_000)));
     assert!(
         crate::scale_miner_output_for_material(Metal, "iron_ore", 10)
             > crate::scale_miner_output_for_material(Silicate, "iron_ore", 10)

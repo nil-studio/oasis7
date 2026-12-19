@@ -95,6 +95,18 @@ impl World {
             preview = None;
             electricity_after = None;
         }
+        if let Some(ref started) = preview
+            && started.produce != plan.produce
+        {
+            let msg = format!(
+                "SpatialYieldScalingRequiresPacedQuote: factory_id={factory} recipe_id={recipe}; use builtin_paced_recipe_quote or builtin_recipe_liquidity_quote"
+            );
+            (rejection, preview, electricity_after) = (
+                Some(RejectReason::RuleDenied { notes: vec![msg] }),
+                None,
+                None,
+            );
+        }
         let output = NativeBuiltinRecipeQuote {
             action,
             quoted_at_tick: self.state.time,
@@ -104,13 +116,9 @@ impl World {
             rejection,
             preview,
         };
-        self.validate_spatially_scaled_recipe_quote(
-            &output,
-            (agent, factory, recipe, batches),
-            &plan,
-            None,
-        )
-        .map_err(|_| invalid("native recipe quote inconsistent"))?;
+        output
+            .validate_builtin_or_progression_selection(agent, factory, recipe, batches)
+            .map_err(|_| invalid("native recipe quote inconsistent"))?;
         Ok(output)
     }
 
@@ -407,7 +415,7 @@ impl World {
             &output,
             (agent, factory, recipe, batches),
             &plan,
-            Some(pacing),
+            pacing,
         )
         .map_err(|_| invalid("native recipe quote inconsistent"))?;
         Ok(output)
@@ -418,7 +426,7 @@ impl World {
         out: &NativeBuiltinRecipeQuote,
         (a, f, r, b): (&str, &str, &str, u32),
         nom: &oasis7_wasm_abi::RecipeExecutionPlan,
-        pacing: Option<BuiltinRecipePacingParams>,
+        pacing: BuiltinRecipePacingParams,
     ) -> Result<(), String> {
         let mut norm = None;
         if let (true, Some(pv), Some(fac)) = (
@@ -432,17 +440,12 @@ impl World {
                     return Err("spatially scaled recipe preview mismatch".into());
                 }
                 let mut c = out.clone();
-                if let Some(p) = &mut c.preview {
-                    p.produce = nom.produce.clone();
-                }
+                c.preview.as_mut().unwrap().produce = nom.produce.clone();
                 norm = Some(c);
             }
         }
         let t = norm.as_ref().unwrap_or(out);
-        match pacing {
-            Some(p) => t.validate_paced_builtin_or_progression_selection(a, f, r, b, p),
-            None => t.validate_builtin_or_progression_selection(a, f, r, b),
-        }
+        t.validate_paced_builtin_or_progression_selection(a, f, r, b, pacing)
     }
 
     fn preview_recipe_domain_only(

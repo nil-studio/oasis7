@@ -856,17 +856,15 @@ fn paid_batch_matches_hot_for_spatial_fragment_material_and_active_crisis_wear()
     }
     let c = serde_json::from_str(r#"{"crisis_id":"c-wear","kind":"flare","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":4,"y":0,"z":0}},"forecast_tick":6,"min_lead_ticks":2,"active_from_tick":10,"active_until_tick":15,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":20000},"status":"forecast"}"#).unwrap();
     world.state.register_spatial_crisis_v2(c, 6).unwrap();
-    let (expected, memory) = (
-        world.prepare_factory_depreciation_event_bodies_for_test(),
-        MemoryBudget::new(8 << 20, 0).unwrap(),
-    );
+    let expected = world.prepare_factory_depreciation_event_bodies_for_test();
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
     let (mut rows, mut q, mut actual) = (FactoryRows::new(&world, &memory), quota(), Vec::new());
     let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
-    prepare_batch(&world, &rows, 10, 1 << 20, &mut ctx)
-        .unwrap()
-        .consume_all(|body| {
-            actual.push(crate::WorldEventBody::Domain(body.value().clone()));
-            rows.contribute_durability_event(body.value(), &mut ctx)
+    let batch = prepare_batch(&world, &rows, 10, 1 << 20, &mut ctx).unwrap();
+    batch
+        .consume_all(|b| {
+            actual.push(crate::WorldEventBody::Domain(b.value().clone()));
+            rows.contribute_durability_event(b.value(), &mut ctx)
                 .map(|_| ())
         })
         .unwrap();

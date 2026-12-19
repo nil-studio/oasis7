@@ -336,11 +336,9 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
     compare(w.clone(), |hot, _| {
         let reg = hot.state.spatial_beacon_registry().unwrap();
         assert!(!reg.beacons_by_id.contains_key("b-noanc"));
+        let dp_bal = hot.ledger_material_balance(&depot, "hardware_part");
         assert_eq!(
-            (
-                hot.ledger_material_balance(&depot, "hardware_part"),
-                reg.spatial_crises_v2["c-paid"].status
-            ),
+            (dp_bal, reg.spatial_crises_v2["c-paid"].status),
             (13, SpatialCrisisStatusV2::Active)
         );
     });
@@ -520,8 +518,8 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
                 if produce == &[MaterialStack::new("iron_ore", 150)]
         )));
     });
-    pw.state.factories.get_mut(factory_id).unwrap().spec.tags =
-        vec!["power".into(), "radiation".into()];
+    let ps = &mut pw.state.factories.get_mut(factory_id).unwrap().spec;
+    (ps.maintenance_per_tick, ps.tags) = (1, vec!["power".into(), "radiation".into()]);
     pw.register_spatial_crisis_v2(j(r#"{"crisis_id":"c-pwr","kind":"flare","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":0,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":1,"active_from_tick":1,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":10000},"status":"forecast"}"#)).unwrap();
     let mut pretty =
         serde_json::to_string_pretty(&pw.state.spatial_beacon_registry().unwrap()).unwrap();
@@ -534,11 +532,9 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), pretty.into_bytes());
     pw.set_agent_resource_balance(builder_id, ResourceKind::Electricity, i64::MAX - 6)
         .unwrap();
+    let el_k = ResourceKind::Electricity;
     compare(pw, |hot, _| {
-        assert_eq!(
-            hot.agent_resource_balance(builder_id, ResourceKind::Electricity),
-            Ok(i64::MAX)
-        )
+        assert_eq!(hot.agent_resource_balance(builder_id, el_k), Ok(i64::MAX))
     });
     use super::super::super::super::spatial_beacon::BudgetedSpatialPhysics as Phys;
     let r0 = reg
@@ -595,10 +591,11 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     for i in 0..16 {
         mreg.beacons_by_id.insert(format!("be-{i}"), j(&format!(r#"{{"beacon_id":"be-{i}","site_id":"s-{i}","location_id":"l","maker_owner_id":"{builder_id}","maker_material_ledger":"site:input","side":"sell_material","material_kind":"iron_ore","remaining_qty":1,"settlement_currency":"electricity","unit_price_electricity_or_oc":1,"locked_escrow_balance":0,"expires_at_tick":0,"revision":1,"status":"active"}}"#)));
     }
+    let k_sb = M4_SPATIAL_BEACON_STATE_KEY;
     exp_many
         .state
         .module_states
-        .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), mreg.encode_bytes());
+        .insert(k_sb.into(), mreg.encode_bytes());
     for (src, cap, lim) in [(exp_many, MAX, 28usize), (big, 256, usize::MAX)] {
         let p = Cell::new(0usize);
         with_frame(

@@ -164,14 +164,23 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         qw.install_agent_delegation_grant(js::<AgentDelegationGrantV1>(g))
             .unwrap();
         let rec = RECIPE_MINER_EXTRACT_IRON_ORE;
-        let rq = qw
+        let v1q = qw
             .builtin_recipe_quote("op-met", "miner-q", rec, 1)
+            .unwrap();
+        assert!(
+            v1q.rejection.is_some()
+                && v1q
+                    .validate_builtin_or_progression_selection("op-met", "miner-q", rec, 1)
+                    .is_ok()
+        );
+        let pq = qw
+            .builtin_paced_recipe_quote("op-met", "miner-q", rec, 1)
             .unwrap();
         let lq = qw
             .builtin_recipe_liquidity_quote("op-met", "miner-q", rec)
             .unwrap();
         let exp = [MaterialStack::new("iron_ore", 12)];
-        assert_eq!(rq.preview.unwrap().produce, exp);
+        assert_eq!(pq.preview.unwrap().produce, exp);
         assert_eq!(lq.presets[0].preview.as_ref().unwrap().produce, exp);
     }
     let (d_sil, d_met) = (dur_of(&w, "plant-sil"), dur_of(&w, "plant-met"));
