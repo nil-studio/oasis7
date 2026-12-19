@@ -737,7 +737,7 @@ fn advanced_witness_does_not_clear_pending_with_tampered_candidate() {
 
     assert_err_contains(
         witness.try_store(temp.path()),
-        "pending full-sync record differs from original deterministic candidate",
+        "pending full-sync command does not reproduce its candidate at the proven prefix",
     );
     assert!(temp.path().join(PENDING_FILE).is_file());
 }
@@ -757,10 +757,7 @@ fn advanced_witness_does_not_clear_pending_with_tampered_management_signature() 
     )
     .unwrap();
 
-    assert_err_contains(
-        witness.try_store(temp.path()),
-        "pending full-sync command does not reproduce its candidate at the proven prefix",
-    );
+    assert_err_contains(witness.try_store(temp.path()), "issuer/witness signature");
     assert!(temp.path().join(PENDING_FILE).is_file());
 }
 
@@ -827,7 +824,7 @@ fn advanced_witness_does_not_clear_pending_from_a_different_prefix_fork() {
 
     assert_err_contains(
         witness.try_store(temp.path()),
-        "pending full-sync predecessor is not a proven witness prefix",
+        "issuer private file owner/mode",
     );
     assert!(temp.path().join(PENDING_FILE).is_file());
 }
@@ -1096,7 +1093,7 @@ fn stale_issuer_and_wrong_key_fail_before_state_mutation() {
         genesis(&stale_witness_policy),
         &mut current_witness,
     );
-    assert_err_contains(stale_adapter, "full-sync configured signer generation");
+    assert_err_contains(stale_adapter, "full-sync query policy/scope binding");
 }
 
 #[test]

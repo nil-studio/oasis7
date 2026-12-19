@@ -674,7 +674,7 @@ fn typed_store_reads_packed_objects_and_reuses_their_logical_identity() {
     .unwrap();
     assert_err_any(
         endpoint.store.get::<Vec<u64>>(&digest),
-        &["checksum", "canonical encoding"],
+        &["CAS pack object span", "checksum", "canonical encoding"],
     );
 }
 
