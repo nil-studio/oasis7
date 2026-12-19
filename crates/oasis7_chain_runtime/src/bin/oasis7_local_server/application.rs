@@ -2,11 +2,9 @@ use std::path::PathBuf;
 use std::process;
 use std::thread;
 
+use crate::world_service_bootstrap::{GameReader, Service, ServiceOptions, parse_socket_addr};
 use crate::{MajorWorldEventVisibilityPermission, resolve_trace_session_id};
 use oasis7_chain_runtime::LocalServerError;
-use oasis7_game_client::remote_world_service::{
-    WorldServiceAgentSignerConfig, WorldServiceClientConfig,
-};
 use oasis7_game_client::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
 use oasis7_legacy_viewer_host::viewer::{
     ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
@@ -16,9 +14,6 @@ use oasis7_observability::init_tracing;
 use oasis7_runtime::ProviderBackedBootstrapAuthorityV1;
 use oasis7_simulator::WorldScenario;
 use tracing::{error, info, warn};
-#[path = "world_service_bootstrap.rs"]
-mod world_service_bootstrap;
-use world_service_bootstrap::GameReader;
 
 const DEFAULT_SCENARIO_LABEL: &str = "formal_release_default";
 const DEFAULT_BIND: &str = "127.0.0.1:5023";
@@ -222,21 +217,15 @@ fn initialize_viewer_server(
     } else {
         config
     };
-    let service = WorldServiceClientConfig::from_env()?;
-    if options.launcher_bridge {
-        launcher_client::validate_endpoint(
-            service.as_ref().map(|config| config.endpoint.as_str()),
-        )?;
+    let service = ServiceOptions {
+        launcher_bridge: options.launcher_bridge,
+        allow_debug_scenario: options.allow_debug_scenario,
+        generated_world: config.generated_world_dir.is_some(),
+        seeded_debug: options.debug_scenario.is_some(),
+        game_api_read: options.game_api_read,
     }
-    let (config, game_read_client) = world_service_bootstrap::configure(
-        config,
-        options,
-        service,
-        WorldServiceAgentSignerConfig::from_env()?,
-    )?;
-    if config.world_service.is_some() && options.debug_scenario.is_some() {
-        return Err("seeded debug scenarios require isolated offline mode".into());
-    }
+    .load()?;
+    let (config, game_read_client) = bind_viewer_service(config, service);
     let config = load_provider_bootstrap_authorities(
         config,
         &options.provider_backed_bootstrap_authority_paths,
@@ -260,6 +249,21 @@ fn initialize_viewer_server(
         None => {}
     }
     Ok((server, game_read_client))
+}
+
+fn bind_viewer_service(
+    mut config: ViewerRuntimeLiveServerConfig,
+    service: Option<Service>,
+) -> (ViewerRuntimeLiveServerConfig, Option<GameReader>) {
+    let Some(service) = service else {
+        return (config, None);
+    };
+    // The expected service identity is the only Agent world identity in this lane.
+    // Actual remote identity still must authenticate against it on every read.
+    config.world_id = service.config.expected_world.world_id.clone();
+    config.world_service = Some(service.config);
+    config.world_service_agent_signer = service.agent_signer;
+    (config, service.game_reader)
 }
 
 fn load_provider_bootstrap_authorities(
@@ -488,11 +492,6 @@ where
     Ok(value.to_string())
 }
 
-fn parse_socket_addr(raw: &str, label: &str) -> Result<std::net::SocketAddr, String> {
-    raw.parse::<std::net::SocketAddr>()
-        .map_err(|_| format!("{label} must be in <host:port> format"))
-}
-
 fn parse_world_scenario(raw: &str) -> Result<WorldScenario, String> {
     let normalized = raw.trim();
     if normalized.is_empty() {
@@ -549,6 +548,114 @@ Removed:\n\
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world_service_bootstrap::tests::service;
+    use oasis7_game_client::remote_world_service::WorldServiceAgentSignerConfig;
+
+    #[test]
+    fn service_identity_and_separate_agent_signer_are_assembled_without_node_configuration() {
+        let signer = WorldServiceAgentSignerConfig {
+            private_key_hex: hex::encode([8; 32]),
+            delegation_generation: 2,
+        };
+        let service = ServiceOptions::default()
+            .configure(Some(service()), Some(signer))
+            .unwrap();
+        let (config, reader) = bind_viewer_service(
+            ViewerRuntimeLiveServerConfig::formal_release_default(),
+            service,
+        );
+        assert!(reader.is_none());
+        assert_eq!(config.world_id, "canonical-world");
+        assert!(config.generated_world_dir.is_none());
+        assert_ne!(
+            config.world_service.as_ref().unwrap().read_private_key_hex,
+            config
+                .world_service_agent_signer
+                .as_ref()
+                .unwrap()
+                .private_key_hex
+        );
+        assert_eq!(
+            config
+                .world_service_agent_signer
+                .unwrap()
+                .delegation_generation,
+            2
+        );
+    }
+
+    #[test]
+    fn service_rejects_bootstrap_authority_before_reading_the_path() {
+        let service = ServiceOptions {
+            game_api_read: true,
+            ..Default::default()
+        }
+        .configure(Some(service()), None)
+        .unwrap();
+        let (config, reader) = bind_viewer_service(
+            ViewerRuntimeLiveServerConfig::formal_release_default(),
+            service,
+        );
+        assert_eq!(
+            config.world_service.as_ref(),
+            Some(reader.as_ref().unwrap().config())
+        );
+        assert!(config.world_service_agent_signer.is_none());
+        let config = load_provider_bootstrap_authorities(config, &[])
+            .expect("a service Viewer without local authority may start");
+        let path =
+            unique_test_dir("service-bootstrap-rejected").join("missing-provider-authority.json");
+        assert!(!path.exists());
+
+        let error = load_provider_bootstrap_authorities(config, std::slice::from_ref(&path))
+            .expect_err("service configuration must refuse local bootstrap");
+        assert_eq!(
+            error,
+            "--provider-bootstrap-authority requires isolated offline Viewer mode"
+        );
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn isolated_offline_viewer_still_loads_provider_bootstrap_authority() {
+        let mut world = oasis7_runtime::World::new();
+        world
+            .bind_cognition_runtime("offline-world", "main", 0, None, "pending", 0)
+            .unwrap();
+        world.submit_action(oasis7_runtime::Action::RegisterAgent {
+            agent_id: "agent-a".into(),
+            pos: oasis7_simulator::GeoPos::new(0, 0, 0),
+        });
+        world.step().unwrap();
+        world
+            .install_test_provider_capability_fixture_without_cognition_balance("agent-a")
+            .unwrap();
+        let authority = world
+            .test_provider_backed_bootstrap_authority("agent-a", "offline-provision", "fixture", 1)
+            .unwrap();
+        let dir = unique_test_dir("offline-bootstrap-authority");
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("provider-authority.json");
+        std::fs::write(&path, serde_json::to_vec(&authority).unwrap()).unwrap();
+
+        let offline = ServiceOptions {
+            allow_debug_scenario: true,
+            ..Default::default()
+        }
+        .configure(None, None)
+        .unwrap();
+        let (config, reader) = bind_viewer_service(
+            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+                .with_world_id("offline-world"),
+            offline,
+        );
+        assert!(reader.is_none());
+        assert_eq!(config.world_id, "offline-world");
+        let config = load_provider_bootstrap_authorities(config, &[path])
+            .expect("offline bootstrap authority must still be read and decoded");
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(config.provider_backed_bootstrap_authorities, [authority]);
+    }
 
     pub(super) fn unique_test_dir(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
