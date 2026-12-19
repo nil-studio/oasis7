@@ -1,18 +1,8 @@
+import { isEnabledFlag, isHostedTestLoginOptedIn } from "./viewer_hosted_test_login_policy.js";
+
 const HANDOFF_SCHEMA = "oasis7.viewer.race-handoff/v1";
 const CHANNEL_PREFIX = "oasis7.viewer.race-handoff.v1";
 const DEFAULT_TTL_MS = 30_000;
-
-function isEnabledFlag(searchParams, name) {
-  const value = String(searchParams.get(name) || "").trim().toLowerCase();
-  return value === "1" || value === "true" || value === "yes" || value === "on";
-}
-
-function isLoopbackHostname(hostname) {
-  const host = String(hostname || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
-  return host === "localhost"
-    || host === "::1"
-    || /^127(?:\.\d{1,3}){3}$/.test(host);
-}
 
 function handoffError(code) {
   const error = new Error(`browser race handoff ${code}`);
@@ -56,9 +46,8 @@ export function createViewerBrowserRaceHandoffModule({
   const searchParams = new URLSearchParams(String(locationRef?.search || ""));
   const enabled = Boolean(
     locationOrigin
-      && isLoopbackHostname(locationRef?.hostname)
+      && isHostedTestLoginOptedIn(locationRef, searchParams)
       && isEnabledFlag(searchParams, "test_api")
-      && isEnabledFlag(searchParams, "hosted_test_login")
       && typeof BroadcastChannelImpl === "function"
       && (typeof cryptoRef?.randomUUID === "function" || typeof cryptoRef?.getRandomValues === "function"),
   );

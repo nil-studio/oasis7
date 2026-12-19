@@ -1,5 +1,6 @@
-import { authCredentials, installSession, clearSession, hasSigningIdentity, updateRegistrationGrant, captureSessionContext, isSessionContextCurrent } from "./viewer_auth_session_module.js";
-import { LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE } from "./software_safe_constants.js";
+import { authCredentials, hasSigningIdentity } from "./viewer_auth_session_module.js";
+import { HOSTED_QA_SESSION_STORAGE_PREFIX, LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE, isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
+import { isHostedTestLoginOptedIn } from "./viewer_hosted_test_login_policy.js";
 
 function buildDefaultAuthState(overrides = {}) {
   return {
@@ -36,7 +37,7 @@ function buildDefaultAuthState(overrides = {}) {
 }
 
 export function createViewerHostedAuthStateModule({
-  hostedPlayerSessionStoragePrefix,
+  deploymentMode,
   initialWsUrl,
   viewerAuthBootstrapObject,
   viewerAuthPrivateKey,
@@ -45,6 +46,7 @@ export function createViewerHostedAuthStateModule({
   windowRef,
 }) {
   function resolveAuthBootstrap() {
+    if (deploymentMode() !== "trusted_local_only") return buildDefaultAuthState();
     const raw = windowRef[viewerAuthBootstrapObject];
     if (!raw || typeof raw !== "object") {
       return buildDefaultAuthState({
@@ -79,34 +81,35 @@ export function createViewerHostedAuthStateModule({
     });
   }
 
+  function isHostedQaSessionEnabled() {
+    return isHostedPublicJoinDeploymentMode(deploymentMode()) && isHostedTestLoginOptedIn(windowRef.location);
+  }
+
   function hostedPlayerSessionStorageKey() {
-    return `${hostedPlayerSessionStoragePrefix}:${initialWsUrl()}`;
+    return `${HOSTED_QA_SESSION_STORAGE_PREFIX}:${initialWsUrl()}`;
   }
 
   function persistHostedPlayerSession(auth) {
-    if (!auth?.available || !auth?.playerId || auth.source === LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE || auth.source === "hosted_account_cookie") {
-      return;
-    }
+    if (!isHostedQaSessionEnabled() || !auth?.available || auth.loginChannel !== "test"
+      || !["hosted_test_login", "hosted_browser_storage"].includes(auth.source)) return;
+    const { releaseToken, registrationGrant } = authCredentials(auth);
+    if (!auth.playerId || !auth.deviceSessionId || !releaseToken) return;
     try {
-      windowRef.localStorage?.setItem(
-        hostedPlayerSessionStorageKey(),
-        JSON.stringify({
-          hostedAccountId: auth.hostedAccountId || null,
-          playerId: auth.playerId,
-          loginChannel: auth.loginChannel || null,
-          maskedLoginHint: auth.maskedLoginHint || null,
-          deviceSessionId: auth.deviceSessionId || authCredentials(auth).releaseToken || null,
-          releaseToken: authCredentials(auth).releaseToken || null,
-          registrationGrant: authCredentials(auth).registrationGrant || null,
-          issuedAtUnixMs: auth.issuedAtUnixMs ?? null,
-          sessionEpoch: auth.sessionEpoch ?? null,
-        }),
-      );
+      windowRef.localStorage?.setItem(hostedPlayerSessionStorageKey(), JSON.stringify({
+        playerId: auth.playerId,
+        loginChannel: "test",
+        deviceSessionId: auth.deviceSessionId,
+        releaseToken,
+        registrationGrant: registrationGrant || null,
+        issuedAtUnixMs: auth.issuedAtUnixMs ?? null,
+        sessionEpoch: auth.sessionEpoch ?? null,
+      }));
     } catch (_) {
     }
   }
 
   function clearHostedPlayerSession() {
+    if (!isHostedQaSessionEnabled()) return;
     try {
       windowRef.localStorage?.removeItem(hostedPlayerSessionStorageKey());
     } catch (_) {
@@ -116,56 +119,29 @@ export function createViewerHostedAuthStateModule({
   function resolveStoredHostedPlayerSession() {
     try {
       const raw = windowRef.localStorage?.getItem(hostedPlayerSessionStorageKey());
-      if (!raw) {
-        return null;
-      }
+      if (!raw) return null;
       const parsed = JSON.parse(raw);
-      const hostedAccountId = String(parsed?.hostedAccountId || parsed?.hosted_account_id || "").trim();
-      const playerId = String(parsed?.playerId || parsed?.player_id || "").trim();
-      const registrationGrant = String(parsed?.registrationGrant || parsed?.registration_grant || "").trim();
-      const loginChannel = String(parsed?.loginChannel || parsed?.login_channel || "").trim();
-      const maskedLoginHint = String(parsed?.maskedLoginHint || parsed?.masked_login_hint || "").trim();
-      const releaseToken = String(parsed?.releaseToken || parsed?.release_token || "").trim();
-      const deviceSessionId = String(
-        parsed?.deviceSessionId || parsed?.device_session_id || parsed?.releaseToken || parsed?.release_token || "",
-      ).trim();
-      const issuedAtUnixMs = parsed?.issuedAtUnixMs ?? parsed?.issued_at_unix_ms ?? null;
-      const sessionEpoch = parsed?.sessionEpoch ?? parsed?.session_epoch ?? null;
-      const normalizedIssuedAtUnixMs = normalizeOptionalFiniteNumber(issuedAtUnixMs);
-      const normalizedSessionEpoch = normalizeOptionalFiniteNumber(sessionEpoch);
-      if (!playerId || !releaseToken) {
+      const text = value => typeof value === "string" ? value.trim() : "";
+      const playerId = text(parsed?.playerId);
+      const releaseToken = text(parsed?.releaseToken);
+      const deviceSessionId = text(parsed?.deviceSessionId);
+      if (parsed?.loginChannel !== "test" || !playerId || !deviceSessionId || !releaseToken) {
         clearHostedPlayerSession();
         return null;
       }
-      windowRef.localStorage?.setItem(
-        hostedPlayerSessionStorageKey(),
-        JSON.stringify({
-          hostedAccountId: hostedAccountId || null,
-          playerId,
-          loginChannel: loginChannel || null,
-          maskedLoginHint: maskedLoginHint || null,
-          deviceSessionId: deviceSessionId || releaseToken,
-          releaseToken,
-          registrationGrant: registrationGrant || null,
-          issuedAtUnixMs: normalizedIssuedAtUnixMs,
-          sessionEpoch: normalizedSessionEpoch,
-        }),
-      );
       return buildDefaultAuthState({
         available: true,
-        hostedAccountId: hostedAccountId || null,
         playerId,
-        loginChannel: loginChannel || null,
-        maskedLoginHint: maskedLoginHint || null,
-        deviceSessionId: deviceSessionId || releaseToken,
+        loginChannel: "test",
+        maskedLoginHint: "local test login",
+        deviceSessionId,
         releaseToken,
-        registrationGrant: registrationGrant || null,
+        registrationGrant: text(parsed.registrationGrant) || null,
         source: "hosted_browser_storage",
         registrationStatus: "issued",
-        sessionEpoch: normalizedSessionEpoch,
-        issuedAtUnixMs: normalizedIssuedAtUnixMs,
+        sessionEpoch: Number.isFinite(parsed.sessionEpoch) ? parsed.sessionEpoch : null,
+        issuedAtUnixMs: Number.isFinite(parsed.issuedAtUnixMs) ? parsed.issuedAtUnixMs : null,
         runtimeStatus: "issued",
-        error: null,
       });
     } catch (_) {
       clearHostedPlayerSession();
@@ -173,20 +149,9 @@ export function createViewerHostedAuthStateModule({
     }
   }
 
-  function normalizeOptionalFiniteNumber(value) {
-    if (value === null || value === undefined || value === "") {
-      return null;
-    }
-    const number = Number(value);
-    return Number.isFinite(number) ? number : null;
-  }
-
   function resolveViewerAuthState() {
-    const bootstrap = resolveAuthBootstrap();
-    if (bootstrap.available) {
-      return bootstrap;
-    }
-    return resolveStoredHostedPlayerSession() || bootstrap;
+    if (isHostedQaSessionEnabled()) return resolveStoredHostedPlayerSession() || buildDefaultAuthState();
+    return resolveAuthBootstrap();
   }
 
   function authHasSigningKeyMaterial(auth) {

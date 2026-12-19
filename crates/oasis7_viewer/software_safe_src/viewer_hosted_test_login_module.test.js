@@ -10,6 +10,20 @@ function deferred() {
 }
 
 describe("viewer hosted test login module", () => {
+  it.each(["https://world.example.test/?hosted_test_login=1", "http://127.0.0.1/"])(
+    "does not issue a test login from %s", async page => {
+      const fetchImpl = vi.fn();
+      const module = createViewerHostedTestLoginModule({
+        locationRef: new URL(page),
+        isHostedPublicJoinDeploymentMode: () => true,
+        fetchImpl,
+        state: { auth: { available: false } },
+      });
+      await expect(module.start()).resolves.toMatchObject({ ok: false });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    },
+  );
+
   it("lets registration readiness await an in-flight issuer response", async () => {
     Object.defineProperty(window, "crypto", { configurable: true, value: { getRandomValues: array => array.fill(1), subtle: { importKey: async () => ({}), sign: async () => new Uint8Array(64), verify: async () => true } } });
     const response = deferred();
@@ -32,7 +46,7 @@ describe("viewer hosted test login module", () => {
         publicKey: "09".repeat(32),
         privateKey: "07".repeat(32),
       })),
-      getSearchParams: () => new URLSearchParams("hosted_test_login=1"),
+      locationRef: new URL("http://localhost/viewer.html?hosted_test_login=1"),
       isHostedPublicJoinDeploymentMode: (mode) => mode === "hosted_public_join",
       persistHostedPlayerSession: vi.fn(),
       render: vi.fn(),

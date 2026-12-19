@@ -102,6 +102,10 @@ try {
   assert.deepEqual(counters, before);
   await run(["open", `${base}/harness.html?test_api=1&connect=1&hosted_bootstrap=0`]);
   await evaluate(`(async()=>{for(let n=0;n<100;n++){if(window.ready&&securityCore.state.connectionStatus==='connected')return true;await new Promise(r=>setTimeout(r,20));}throw Error('reload core not ready')})()`);
+  assert.equal(await evaluate(`securityCore.state.auth.available`), false);
+  assert.deepEqual(counters, before);
+  await run(["open", `${base}/harness.html?test_api=1&connect=1&hosted_bootstrap=0&hosted_test_login=1`]);
+  await evaluate(`(async()=>{for(let n=0;n<100;n++){if(window.ready&&securityCore.state.connectionStatus==='connected')return true;await new Promise(r=>setTimeout(r,20));}throw Error('QA reload not ready')})()`);
   const restored = await evaluate(`(async()=>{await securityCore.registerPlayerSessionForTest('agent-0');return {player:securityCore.state.auth.playerId,key:securityCore.state.auth.publicKey}})()`);
   assert.equal(restored.player, "alice"); assert.notEqual(restored.key, firstKey);
   await evaluate(`new Promise(r=>setTimeout(r,100))`);
