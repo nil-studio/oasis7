@@ -10,47 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-struct TestDir(std::path::PathBuf);
-impl TestDir {
-    fn new() -> Self {
-        let path = std::env::temp_dir().canonicalize().unwrap().join(format!(
-            "oasis7-operation-test-{}",
-            local_io::random_id().unwrap()
-        ));
-        local_io::private_dir(&path).unwrap();
-        Self(path)
-    }
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn policy() -> Policy {
-    Policy {
-        api_version: "oasis7.formal-full-sync-transfer-policy/v1".into(),
-        attempt_timeout_ms: 10_000,
-        max_attempts: 2,
-        max_encoded_io_bytes: 1024,
-        max_exchanges: 4,
-        max_proof_pages: 2,
-        max_proof_bytes: 1024,
-        max_inflight_requests: 1,
-        reopen_timeout_ms: 10_000,
-    }
-}
-fn identity(policy: &Policy) -> Identity {
-    Identity {
-        operation_id: local_io::random_id().unwrap(),
-        request_digest: "11".repeat(32),
-        policy_digest: local_io::digest(policy).unwrap(),
-        binding_digest: "22".repeat(32),
-    }
-}
+#[path = "formal_full_sync_operation_test_fixture.rs"]
+mod fixture;
+use fixture::*;
 
 #[test]
 fn zero_attempt_ledger_rejects_forged_activity_on_cold_open() {
@@ -93,11 +55,11 @@ fn zero_attempt_ledger_rejects_forged_activity_on_cold_open() {
         let forged: super::operation_snapshot::Snapshot = serde_json::from_value(forged).unwrap();
         // Structural validation is performed before attaching a recovered
         // owner, so a fabricated operation cannot be resumed as original.
-        assert!(forged.validate().is_err(), "{field}");
+        assert_err_contains(forged.validate(), "invalid full-sync operation accounting");
         local_io::write(&path, &forged).unwrap();
-        assert!(
-            Ledger::open(&path, &identity, &policy, 10).is_err(),
-            "{field}"
+        assert_err_contains(
+            Ledger::open(&path, &identity, &policy, 10),
+            "invalid full-sync operation accounting",
         );
     }
     local_io::write(&path, &pristine).unwrap();
@@ -123,9 +85,12 @@ fn cold_open_rejects_zero_exchange_sequence_but_keeps_real_exchange() {
     let mut forged = pristine.clone();
     forged.active_request = Some((pristine.attempts_used, 0));
     forged.active_request_nonce = Some("ab".repeat(16));
-    assert!(forged.validate().is_err());
+    assert_err_contains(forged.validate(), "invalid active exchange identity");
     local_io::write(&path, &forged).unwrap();
-    assert!(Ledger::open(&path, &identity, &policy, 0).is_err());
+    assert_err_contains(
+        Ledger::open(&path, &identity, &policy, 0),
+        "invalid active exchange identity",
+    );
 
     // Restoring the original admitted attempt is valid; a real persisted
     // exchange must also remain recoverable as an observation.
@@ -171,7 +136,10 @@ fn elapsed_admission_persistence_does_not_renew_attempt_or_refund_its_slot() {
     let spent = ledger.snapshot().clone();
     assert_eq!(spent.attempts_used, 1);
     assert!(spent.active_attempt_nonce.is_some());
-    assert!(ledger.begin_attempt().is_err());
+    assert_err_contains(
+        ledger.begin_attempt(),
+        "operation_recovery_required: old attempt requires explicit recovery",
+    );
     drop(ledger);
 
     // Only the original ledger can be reopened for explicit fenced recovery.
@@ -201,7 +169,10 @@ fn exchange_persisted_after_deadline_cannot_issue_a_new_io_permit() {
     assert_eq!(spent.active_request, Some((1, 1)));
     assert_eq!(spent.tx_credit, 32);
     assert_eq!(spent.rx_credit, 32);
-    assert!(ledger.begin_exchange(&attempt, 1, 1).is_err());
+    assert_err_contains(
+        ledger.begin_exchange(&attempt, 1, 1),
+        "operation_recovery_required: stale attempt permit",
+    );
     drop(ledger);
 
     let reopened = Ledger::open(&path, &identity, &policy, 0).unwrap();
@@ -229,10 +200,9 @@ fn reserved_body_window_persisted_after_deadline_never_returns_token() {
     assert_eq!(spent.window_seq, 1);
     assert_eq!(spent.reservation.as_ref().unwrap().bytes, 20);
     assert_eq!(spent.charged().unwrap(), paid_before);
-    assert!(
-        ledger
-            .reserve(&attempt, &request, Direction::Rx, 1)
-            .is_err()
+    assert_err_contains(
+        ledger.reserve(&attempt, &request, Direction::Rx, 1),
+        "operation_recovery_required: stale attempt permit",
     );
     drop(ledger);
 
@@ -285,7 +255,10 @@ fn cancellation_after_durable_admission_never_releases_new_io_permission() {
         assert_eq!(paid.charged().unwrap(), 64);
         assert_eq!(paid.encoded_tx_actual + paid.encoded_rx_actual, 0);
         assert_eq!(paid.reservation.is_some(), reserve_window);
-        assert!(ledger.check_attempt(&attempt).is_err());
+        assert_err_contains(
+            ledger.check_attempt(&attempt),
+            "operation_recovery_required: worker cancelled",
+        );
         drop(ledger);
         let reopened = Ledger::open(&path, &identity, &policy, 0).unwrap();
         assert_eq!(reopened.snapshot(), &paid);
@@ -377,8 +350,14 @@ fn unresolved_reservation_is_not_refunded_by_reopen() {
     let mut restored = Ledger::open(&path, &identity, &policy, 0).unwrap();
     assert_eq!(restored.snapshot().reservation.as_ref(), Some(&token));
     assert_eq!(restored.snapshot().encoded_rx_actual, 0);
-    assert!(restored.settle(&token, 0).is_err());
-    assert!(restored.begin_attempt().is_err());
+    assert_err_contains(
+        restored.settle(&token, 0),
+        "operation_recovery_required: reopened handle is observation-only",
+    );
+    assert_err_contains(
+        restored.begin_attempt(),
+        "operation_recovery_required: old attempt requires explicit recovery",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -404,12 +383,18 @@ fn foreign_token_and_policy_changes_are_rejected() {
     let br = second.begin_exchange(&b, 10, 10).unwrap();
     let token = first.reserve(&a, &ar, Direction::Tx, 10).unwrap();
     second.reserve(&b, &br, Direction::Tx, 10).unwrap();
-    assert!(second.settle(&token, 10).is_err());
+    assert_err_contains(
+        second.settle(&token, 10),
+        "operation_recovery_required: mismatched settlement",
+    );
     let original = first.snapshot().identity.clone();
     drop(first);
     let mut changed = policy.clone();
     changed.max_encoded_io_bytes += 1;
-    assert!(Ledger::open(&temp.path().join("a.json"), &original, &changed, 0).is_err());
+    assert_err_contains(
+        Ledger::open(&temp.path().join("a.json"), &original, &changed, 0),
+        "operation identity differs from original request",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -463,7 +448,10 @@ fn initial_duplex_credit_survives_crash_and_foreign_finish_cannot_release_it() {
     let ba = b.begin_attempt().unwrap();
     let ar = a.begin_exchange(&aa, 17, 29).unwrap();
     let br = b.begin_exchange(&ba, 17, 29).unwrap();
-    assert!(b.finish_exchange(&ba, &ar).is_err());
+    assert_err_contains(
+        b.finish_exchange(&ba, &ar),
+        "operation_recovery_required: stale exchange permit",
+    );
     assert_eq!(b.snapshot().tx_credit, 17);
     assert_eq!(b.snapshot().rx_credit, 29);
     b.finish_exchange(&ba, &br).unwrap();
@@ -490,25 +478,36 @@ fn proof_and_material_charges_are_durable_and_exhaustion_does_not_reset_them() {
     ledger.charge_proof(&attempt, 512).unwrap();
     ledger.charge_proof(&attempt, 512).unwrap();
     let before = ledger.snapshot().clone();
-    assert!(ledger.charge_proof(&attempt, 1).is_err());
+    assert_err_contains(
+        ledger.charge_proof(&attempt, 1),
+        "operation_budget_exhausted: proof",
+    );
     assert_eq!(ledger.snapshot(), &before);
     let digest = "ab".repeat(32);
     ledger.charge_material(&attempt, &digest, 7).unwrap();
     let charged = ledger.snapshot().clone();
     ledger.charge_material(&attempt, &digest, 7).unwrap();
     assert_eq!(ledger.snapshot(), &charged);
-    assert!(ledger.charge_material(&attempt, &digest, 6).is_err());
-    assert!(
-        ledger
-            .charge_material(&attempt, &"cd".repeat(32), 1)
-            .is_err()
+    assert_err_contains(
+        ledger.charge_material(&attempt, &digest, 6),
+        "material size changed for original digest",
+    );
+    assert_err_contains(
+        ledger.charge_material(&attempt, &"cd".repeat(32), 1),
+        "operation_budget_exhausted: material",
     );
     assert_eq!(ledger.snapshot(), &charged);
     ledger.finish_attempt(&attempt).unwrap();
-    assert!(ledger.check_attempt(&attempt).is_err());
+    assert_err_contains(
+        ledger.check_attempt(&attempt),
+        "operation_recovery_required: stale attempt permit",
+    );
     let final_state = ledger.snapshot().clone();
     drop(ledger);
-    assert!(Ledger::open(&path, &identity, &policy, 6).is_err());
+    assert_err_contains(
+        Ledger::open(&path, &identity, &policy, 6),
+        "operation identity differs from original request",
+    );
     let reopened = Ledger::open(&path, &identity, &policy, 7).unwrap();
     assert_eq!(reopened.snapshot(), &final_state);
 }
@@ -523,10 +522,22 @@ fn uncertain_proof_persistence_invalidates_active_permit() {
     let mut ledger = Ledger::create(&path, identity, policy).unwrap();
     let attempt = ledger.begin_attempt().unwrap();
     std::fs::write(&path, b"{broken").unwrap();
-    assert!(ledger.charge_proof(&attempt, 1).is_err());
-    assert!(ledger.check_attempt(&attempt).is_err());
-    assert!(ledger.finish_attempt(&attempt).is_err());
-    assert!(ledger.begin_attempt().is_err());
+    assert_err_any(
+        ledger.charge_proof(&attempt, 1),
+        &["EOF", "key must be a string", "syntax", "JSON", "ledger"],
+    );
+    assert_err_contains(
+        ledger.check_attempt(&attempt),
+        "operation_recovery_required: stale attempt permit",
+    );
+    assert_err_contains(
+        ledger.finish_attempt(&attempt),
+        "operation_recovery_required: attempt cannot terminate",
+    );
+    assert_err_contains(
+        ledger.begin_attempt(),
+        "operation_recovery_required: old attempt requires explicit recovery",
+    );
     assert_eq!(std::fs::read(&path).unwrap(), b"{broken");
 }
 
@@ -555,17 +566,25 @@ fn late_target_persistence_keeps_original_selection_without_granting_more_io() {
     assert_eq!(saved.attempts_used, 1);
     assert!(saved.active_attempt_nonce.is_some());
     assert_eq!(saved.exchanges_started, 0);
-    assert!(ledger.check_attempt(&attempt).is_err());
-    assert!(ledger.bind_verified_target(&attempt, target).is_err());
-    assert!(ledger.begin_exchange(&attempt, 1, 1).is_err());
-    assert!(
-        ledger
-            .begin_publication(
-                &attempt,
-                &serde_json::json!({"position":7}),
-                &"ab".repeat(32)
-            )
-            .is_err()
+    assert_err_contains(
+        ledger.check_attempt(&attempt),
+        "operation_recovery_required: stale attempt permit",
+    );
+    assert_err_contains(
+        ledger.bind_verified_target(&attempt, target),
+        "operation_recovery_required: stale attempt permit",
+    );
+    assert_err_contains(
+        ledger.begin_exchange(&attempt, 1, 1),
+        "operation_recovery_required: stale attempt permit",
+    );
+    assert_err_contains(
+        ledger.begin_publication(
+            &attempt,
+            &serde_json::json!({"position":7}),
+            &"ab".repeat(32),
+        ),
+        "operation_recovery_required: stale attempt permit",
     );
     drop(ledger);
 
@@ -590,10 +609,9 @@ fn original_verified_target_is_durable_and_cannot_be_replaced() {
     let original = ledger.snapshot().clone();
     ledger.bind_verified_target(&attempt, target).unwrap();
     assert_eq!(ledger.snapshot(), &original);
-    assert!(
-        ledger
-            .bind_verified_target(&attempt, br#"[{"position":8},{}]"#)
-            .is_err()
+    assert_err_contains(
+        ledger.bind_verified_target(&attempt, br#"[{"position":8},{}]"#),
+        "operation target differs from original verified record",
     );
     assert_eq!(ledger.snapshot(), &original);
     drop(ledger);
@@ -619,10 +637,9 @@ fn original_request_is_retained_exactly_and_tampering_blocks_reopen() {
     );
     ledger.bind_original_request(&request).unwrap();
     assert_eq!(ledger.snapshot(), &original);
-    assert!(
-        ledger
-            .bind_original_request(&serde_json::json!({"minimum":6}))
-            .is_err()
+    assert_err_contains(
+        ledger.bind_original_request(&serde_json::json!({"minimum":6})),
+        "original operation request binding mismatch",
     );
     assert_eq!(ledger.snapshot(), &original);
     drop(ledger);
@@ -632,7 +649,10 @@ fn original_request_is_retained_exactly_and_tampering_blocks_reopen() {
     let mut corrupted = original;
     corrupted.original_request_json = Some(b"{}".to_vec());
     local_io::write(&path, &corrupted).unwrap();
-    assert!(Ledger::open(&path, &identity, &policy, 0).is_err());
+    assert_err_contains(
+        Ledger::open(&path, &identity, &policy, 0),
+        "original operation request binding mismatch",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -647,7 +667,10 @@ fn original_request_cannot_be_backfilled_after_attempt_start() {
     let mut ledger = Ledger::create(&path, identity, policy).unwrap();
     let _attempt = ledger.begin_attempt().unwrap();
     let before = ledger.snapshot().clone();
-    assert!(ledger.bind_original_request(&request).is_err());
+    assert_err_contains(
+        ledger.bind_original_request(&request),
+        "original request must precede attempt admission",
+    );
     assert_eq!(ledger.snapshot(), &before);
 }
 
@@ -680,19 +703,27 @@ fn late_publication_intent_persistence_never_authorizes_external_pin_cas() {
             .map(|journal| journal.completed),
         Some(false)
     );
-    assert!(ledger.check_attempt(&attempt).is_err());
-    assert!(ledger.complete_publication(&attempt, &cut, &roots).is_err());
-    assert!(ledger.begin_publication(&attempt, &cut, &roots).is_err());
+    assert_err_contains(
+        ledger.check_attempt(&attempt),
+        "operation_recovery_required: stale attempt permit",
+    );
+    assert_err_contains(
+        ledger.complete_publication(&attempt, &cut, &roots),
+        "operation_recovery_required: stale attempt permit",
+    );
+    assert_err_contains(
+        ledger.begin_publication(&attempt, &cut, &roots),
+        "operation_recovery_required: stale attempt permit",
+    );
     drop(ledger);
 
     // The exact pending intent survives cold observation; no fabricated
     // acknowledgement or replay permission may appear on the reopened handle.
     let mut reopened = Ledger::open(&path, &identity, &policy, 0).unwrap();
     assert_eq!(reopened.snapshot(), &pending);
-    assert!(
-        reopened
-            .complete_publication(&attempt, &cut, &roots)
-            .is_err()
+    assert_err_contains(
+        reopened.complete_publication(&attempt, &cut, &roots),
+        "operation_recovery_required: stale attempt permit",
     );
     assert_eq!(reopened.snapshot(), &pending);
 }
@@ -710,35 +741,48 @@ fn publication_intent_is_exact_and_unknown_reopen_cannot_replay() {
     let target =
         serde_json::to_vec(&(cut.clone(), serde_json::json!({"original_record": true}))).unwrap();
     let roots = "ab".repeat(32);
-    assert!(ledger.begin_publication(&attempt, &cut, &roots).is_err());
+    assert_err_contains(
+        ledger.begin_publication(&attempt, &cut, &roots),
+        "publication has no selected target",
+    );
     ledger.bind_verified_target(&attempt, &target).unwrap();
     let selected = ledger.snapshot().clone();
-    assert!(
-        ledger
-            .begin_publication(
-                &attempt,
-                &serde_json::json!({"record_id":"replacement"}),
-                &roots
-            )
-            .is_err()
+    assert_err_contains(
+        ledger.begin_publication(
+            &attempt,
+            &serde_json::json!({"record_id":"replacement"}),
+            &roots,
+        ),
+        "publication differs from the original selected cut",
     );
     assert_eq!(ledger.snapshot(), &selected);
     ledger.begin_publication(&attempt, &cut, &roots).unwrap();
     let pending = ledger.snapshot().clone();
     assert!(!pending.publication.as_ref().unwrap().completed);
-    assert!(ledger.finish_attempt(&attempt).is_err());
-    assert!(ledger.begin_publication(&attempt, &cut, &roots).is_err());
-    assert!(
-        ledger
-            .complete_publication(&attempt, &cut, &"cd".repeat(32))
-            .is_err()
+    assert_err_contains(
+        ledger.finish_attempt(&attempt),
+        "operation_recovery_required: attempt cannot terminate",
+    );
+    assert_err_contains(
+        ledger.begin_publication(&attempt, &cut, &roots),
+        "operation_recovery_required: publication unavailable",
+    );
+    assert_err_contains(
+        ledger.complete_publication(&attempt, &cut, &"cd".repeat(32)),
+        "publication completion differs from original intent",
     );
     assert_eq!(ledger.snapshot(), &pending);
     drop(ledger);
     let mut ledger = Ledger::open(&path, &identity, &policy, 0).unwrap();
     assert_eq!(ledger.snapshot(), &pending);
-    assert!(ledger.complete_publication(&attempt, &cut, &roots).is_err());
-    assert!(ledger.begin_attempt().is_err());
+    assert_err_contains(
+        ledger.complete_publication(&attempt, &cut, &roots),
+        "operation_recovery_required: stale attempt permit",
+    );
+    assert_err_contains(
+        ledger.begin_attempt(),
+        "operation_recovery_required: old attempt requires explicit recovery",
+    );
     assert_eq!(ledger.snapshot(), &pending);
 }
 
@@ -804,9 +848,12 @@ fn publication_intent_and_ack_block_new_real_http_exchange() {
     forged.active_request = Some((1, 1));
     forged.active_request_nonce = Some("cd".repeat(16));
     forged.tx_credit = 1;
-    assert!(forged.validate().is_err());
+    assert_err_contains(forged.validate(), "invalid operation publication identity");
     local_io::write(&path, &forged).unwrap();
-    assert!(Ledger::open(&path, &identity, &policy, 0).is_err());
+    assert_err_contains(
+        Ledger::open(&path, &identity, &policy, 0),
+        "invalid operation publication identity",
+    );
 
     local_io::write(&path, &finished).unwrap();
     let reopened = Ledger::open(&path, &identity, &policy, 0).unwrap();
@@ -886,14 +933,23 @@ fn publication_acknowledgement_is_durable_but_not_install_authority() {
     ledger.begin_publication(&attempt, &cut, &roots).unwrap();
     ledger.complete_publication(&attempt, &cut, &roots).unwrap();
     assert!(ledger.snapshot().publication.as_ref().unwrap().completed);
-    assert!(ledger.complete_publication(&attempt, &cut, &roots).is_err());
+    assert_err_contains(
+        ledger.complete_publication(&attempt, &cut, &roots),
+        "publication completion differs from original intent",
+    );
     ledger.finish_attempt(&attempt).unwrap();
     let completed = ledger.snapshot().clone();
-    assert!(ledger.begin_attempt().is_err());
+    assert_err_contains(
+        ledger.begin_attempt(),
+        "operation_recovery_required: old attempt requires explicit recovery",
+    );
     drop(ledger);
     let mut ledger = Ledger::open(&path, &identity, &policy, 0).unwrap();
     assert_eq!(ledger.snapshot(), &completed);
-    assert!(ledger.begin_attempt().is_err());
+    assert_err_contains(
+        ledger.begin_attempt(),
+        "operation_recovery_required: old attempt requires explicit recovery",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -927,7 +983,10 @@ fn fenced_pre_target_reopen_preserves_the_original_pending_reservation() {
         .unwrap();
     let before = ledger.snapshot().clone();
     assert_eq!(before.unresolved_reserved().unwrap(), 80);
-    assert!(process::lock(data).is_err());
+    assert_err_contains(
+        process::lock(data),
+        "another process retains this exact local node ownership lock",
+    );
     drop(ledger);
     drop(owner);
 
@@ -936,10 +995,9 @@ fn fenced_pre_target_reopen_preserves_the_original_pending_reservation() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut wrong = request.clone();
     wrong["original"] = serde_json::json!("different");
-    assert!(
-        reopened
-            .resume_before_target(&owner, data, &wrong, deadline)
-            .is_err()
+    assert_err_contains(
+        reopened.resume_before_target(&owner, data, &wrong, deadline),
+        "operation_recovery_required: original owner and request continuity unavailable",
     );
     assert_eq!(reopened.snapshot(), &before);
     let next = reopened
@@ -955,17 +1013,22 @@ fn fenced_pre_target_reopen_preserves_the_original_pending_reservation() {
     );
     assert_eq!(retained.exchanges_started, 1);
     assert!(retained.reservation.is_none());
-    assert!(reopened.settle(&old_reservation, 0).is_err());
-    assert!(reopened.begin_exchange(&old_attempt, 1, 1).is_err());
+    assert_err_contains(
+        reopened.settle(&old_reservation, 0),
+        "operation_recovery_required: mismatched settlement",
+    );
+    assert_err_contains(
+        reopened.begin_exchange(&old_attempt, 1, 1),
+        "operation_recovery_required: stale attempt permit",
+    );
     reopened.finish_attempt(&next).unwrap();
     let closed = reopened.snapshot().clone();
     drop(reopened);
 
     let mut reopened = Ledger::open(&path, &identity, &policy, 0).unwrap();
-    assert!(
-        reopened
-            .resume_before_target(&owner, data, &request, deadline)
-            .is_err()
+    assert_err_contains(
+        reopened.resume_before_target(&owner, data, &request, deadline),
+        "operation_budget_exhausted: attempts",
     );
     assert_eq!(reopened.snapshot(), &closed);
 }
@@ -1000,7 +1063,10 @@ fn native_initial_ledger_durably_publishes_the_complete_original_request() {
         &owner,
         data,
     );
-    assert!(wrong_owner.is_err());
+    assert_err_contains(
+        wrong_owner,
+        "initial operation differs from the exact native owner",
+    );
     assert!(!path.exists());
 
     identity.binding_digest = binding;
@@ -1032,7 +1098,10 @@ fn native_initial_ledger_durably_publishes_the_complete_original_request() {
         &owner,
         data,
     );
-    assert!(repeated.is_err());
+    assert_err_contains(
+        repeated,
+        "operation ledger already exists; reopen its original identity",
+    );
     let observed = Ledger::open(&path, &identity, &policy, 1).unwrap();
     assert_eq!(observed.snapshot(), &original);
 }
@@ -1065,4 +1134,7 @@ fn incomplete_operation_does_not_admit_an_unverified_grant_transition() {
     );
 }
 
-const _: () = { let _: usize = super::MAX_SYNC_PROVIDERS; let _ = direct_http::post; };
+const _: () = {
+    let _: usize = super::MAX_SYNC_PROVIDERS;
+    let _ = direct_http::post;
+};

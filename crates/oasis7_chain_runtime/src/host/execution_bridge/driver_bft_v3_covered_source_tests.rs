@@ -11,259 +11,23 @@ use oasis7_protected_bft::protected_bft_v3::{
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 
-struct PinnedSource(BftPrivateRetentionCreationMarkerV1);
-impl BftFreshSourceVerifierV1 for PinnedSource {
-    fn verify_original_runtime_source(
-        &self,
-        binding: &BftSignerBindingV3,
-        marker: &BftPrivateRetentionCreationMarkerV1,
-    ) -> Result<(), BftSignerErrorV3> {
-        if &self.0 != marker || binding.digest()? != marker.source.binding_digest {
-            return Err(BftSignerErrorV3("test source pin differs".into()));
-        }
-        Ok(())
-    }
-}
-
-struct FreshBackend {
-    base: MemoryTestSignerBackend,
-    marker: BftPrivateRetentionCreationMarkerV1,
-    original: Option<BftPrivateRetentionActivationV1>,
-    spend: u64,
-    pending: Option<BftFirstReservedOriginalV1>,
-    observed_pending: Arc<Mutex<Option<BftFirstReservedOriginalV1>>>,
-    current_retention: Option<BftCurrentRetentionV1>,
-    original_operations: BTreeMap<String, BftRetainedOriginalOperationV1>,
-    observed_ready: Arc<Mutex<Option<BftCurrentRetentionV1>>>,
-}
-impl BftSignerBackendV3 for FreshBackend {
-    fn load_provisioned(
-        &mut self,
-        binding: &str,
-    ) -> Result<BftSignerBackendSnapshotV3, BftSignerErrorV3> {
-        self.base.load_provisioned(binding)
-    }
-    fn acquire_lease(
-        &mut self,
-        binding: &str,
-        generation: u64,
-        token: &str,
-    ) -> Result<BftSignerAcquireOutcomeV3, BftSignerErrorV3> {
-        self.base.acquire_lease(binding, generation, token)
-    }
-    fn release_lease(
-        &mut self,
-        generation: u64,
-        token: &str,
-    ) -> Result<BftSignerBackendSnapshotV3, BftSignerErrorV3> {
-        self.base.release_lease(generation, token)
-    }
-    fn read_for_lease(
-        &mut self,
-        generation: u64,
-        token: &str,
-    ) -> Result<BftSignerBackendSnapshotV3, BftSignerErrorV3> {
-        self.base.read_for_lease(generation, token)
-    }
-    fn protected_time_ms(&mut self, generation: u64, token: &str) -> Result<i64, BftSignerErrorV3> {
-        self.base.protected_time_ms(generation, token)
-    }
-    fn compare_and_swap(
-        &mut self,
-        _: u64,
-        _: &str,
-        _: u64,
-        _: &str,
-        _: Option<i64>,
-        _: BftSignerStateV3,
-    ) -> Result<BftSignerBackendSnapshotV3, BftSignerErrorV3> {
-        Err(BftSignerErrorV3(
-            "ordinary signing is disabled in covered source test".into(),
-        ))
-    }
-    fn read_fresh_coverage_for_lease(
-        &mut self,
-        generation: u64,
-        token: &str,
-    ) -> Result<BftFreshCoverageSnapshotV1, BftSignerErrorV3> {
-        Ok(BftFreshCoverageSnapshotV1 {
-            signer: self.base.read_for_lease(generation, token)?,
-            marker: self.marker.clone(),
-            original: self.original.clone(),
-            reserved_response_bytes: self.spend,
-        })
-    }
-    fn compare_and_commit_fresh_coverage(
-        &mut self,
-        expected: &BftFreshCoverageSnapshotV1,
-        next: &BftFreshCoverageSnapshotV1,
-    ) -> Result<(), BftSignerErrorV3> {
-        let mut state = self.base.lock()?;
-        MemoryTestSignerBackend::check_lease(
-            &state,
-            expected.signer.lease_generation,
-            &expected.signer.lease_token_digest,
-        )?;
-        if *state != expected.signer
-            || self.marker != expected.marker
-            || expected.marker != next.marker
-            || self.original != expected.original
-            || self.spend != expected.reserved_response_bytes
-        {
-            return Err(BftSignerErrorV3(
-                "covered source test transaction conflict".into(),
-            ));
-        }
-        *state = next.signer.clone();
-        self.original = next.original.clone();
-        self.spend = next.reserved_response_bytes;
-        Ok(())
-    }
-    fn read_first_reserve_for_lease(
-        &mut self,
-        generation: u64,
-        token: &str,
-    ) -> Result<BftFirstReserveSnapshotV1, BftSignerErrorV3> {
-        Ok(BftFirstReserveSnapshotV1 {
-            current: self.read_fresh_coverage_for_lease(generation, token)?,
-            reservation: self.pending.clone(),
-        })
-    }
-
-    fn compare_and_commit_first_reserve(
-        &mut self,
-        expected: &BftFirstReserveSnapshotV1,
-        next: &BftFirstReserveSnapshotV1,
-    ) -> Result<(), BftSignerErrorV3> {
-        if self.pending != expected.reservation {
-            return Err(BftSignerErrorV3(
-                "test original Pending inventory changed".into(),
-            ));
-        }
-        self.compare_and_commit_fresh_coverage(&expected.current, &next.current)?;
-        self.pending = next.reservation.clone();
-        *self.observed_pending.lock().unwrap() = self.pending.clone();
-        Ok(())
-    }
-
-    fn read_original_operation_envelope_for_lease(
-        &mut self,
-        generation: u64,
-        token: &str,
-    ) -> Result<BftOriginalRetentionTxnSnapshotV1, BftSignerErrorV3> {
-        Ok(BftOriginalRetentionTxnSnapshotV1 {
-            current: self.read_first_reserve_for_lease(generation, token)?,
-            current_retention: self.current_retention.clone(),
-            original_operations: self.original_operations.clone(),
-        })
-    }
-
-    fn compare_and_commit_original_operation_envelope(
-        &mut self,
-        expected: &BftOriginalRetentionTxnSnapshotV1,
-        next: &BftOriginalRetentionTxnSnapshotV1,
-    ) -> Result<(), BftSignerErrorV3> {
-        let generation = expected.current.current.signer.lease_generation;
-        let token = &expected.current.current.signer.lease_token_digest;
-        if self.read_original_operation_envelope_for_lease(generation, token)? != *expected {
-            return Err(BftSignerErrorV3(
-                "test original whole-envelope transaction changed".into(),
-            ));
-        }
-        // This is an in-memory native test fixture, NOT independently
-        // provisioned protected atomic storage or hardware qualification.
-        self.compare_and_commit_fresh_coverage(
-            &expected.current.current,
-            &next.current.current,
-        )?;
-        self.pending = next.current.reservation.clone();
-        self.current_retention = next.current_retention.clone();
-        self.original_operations = next.original_operations.clone();
-        *self.observed_pending.lock().unwrap() = self.pending.clone();
-        *self.observed_ready.lock().unwrap() = self.current_retention.clone();
-        Ok(())
-    }
-}
-
-type VerifiedReader = Arc<Mutex<Option<ArchivedOriginalSourceReaderV1>>>;
-struct ArchiveOriginalReader(VerifiedReader);
-impl BftFirstReserveSourceV1 for ArchiveOriginalReader {
-    fn read_authorized_original(
-        &self,
-        reference: &BftPrivateRetentionAdmissionInputRefV1,
-        deadline: Instant,
-    ) -> Result<BftAuthorizedOriginalReserveInputV1, BftSignerErrorV3> {
-        self.0
-            .lock()
-            .unwrap()
-            .as_ref()
-            .ok_or_else(|| BftSignerErrorV3("test reader denied".into()))?
-            .read_authorized_original(reference, deadline)
-    }
-
-    fn verify_actual_first_price(
-        &self,
-        binding: &BftSignerBindingV3,
-        marker: &BftPrivateRetentionCreationMarkerV1,
-        covered: &BftSignerStateV3,
-        input: &BftPrivateRetentionAdmissionInputV1,
-        deadline: Instant,
-    ) -> Result<BftFirstReservationPriceV1, BftSignerErrorV3> {
-        self.0
-            .lock()
-            .unwrap()
-            .as_ref()
-            .ok_or_else(|| BftSignerErrorV3("test verifier denied".into()))?
-            .verify_actual_first_price(binding, marker, covered, input, deadline)
-    }
-}
-struct ArchiveReadyVerifier(VerifiedReader);
-impl BftFirstReadyLocalVerifierV1 for ArchiveReadyVerifier {
-    fn verify_local(
-        &self,
-        binding: &BftSignerBindingV3,
-        original: &BftFirstReservedOriginalV1,
-        digest: &str,
-        bytes: u64,
-        deadline: Instant,
-    ) -> Result<Box<dyn Send>, BftSignerErrorV3> {
-        self.0
-            .lock()
-            .unwrap()
-            .as_ref()
-            .ok_or_else(|| BftSignerErrorV3("test Local verifier unavailable".into()))?
-            .verify_local(binding, original, digest, bytes, deadline)
-    }
-}
+#[path = "driver_bft_v3_covered_source_fixture.rs"]
+mod fixture;
+use fixture::*;
 
 #[test]
 fn wire3_node_cli_durably_activates_original_covered_source_and_rejects_namespace_replacement() {
-    thread::Builder::new()
-        .stack_size(32 * 1024 * 1024)
-        .spawn(|| activation_case(false, false))
-        .unwrap()
-        .join()
-        .unwrap();
+    run_with_large_stack(|| activation_case(false, false));
 }
 
 #[test]
 fn wire3_node_original_received_archive_cold_verifier_and_reserve_wal_recovery() {
-    thread::Builder::new()
-        .stack_size(32 * 1024 * 1024)
-        .spawn(|| activation_case(true, false))
-        .unwrap()
-        .join()
-        .unwrap();
+    run_with_large_stack(|| activation_case(true, false));
 }
 
 #[test]
 fn wire3_node_local9_ready_cli_commits_and_retries_the_original_selection() {
-    thread::Builder::new()
-        .stack_size(32 * 1024 * 1024)
-        .spawn(|| activation_case(false, true))
-        .unwrap()
-        .join()
-        .unwrap();
+    run_with_large_stack(|| activation_case(false, true));
 }
 
 fn activation_case(received: bool, positive_ready: bool) {
@@ -387,31 +151,31 @@ fn activation_case(received: bool, positive_ready: bool) {
     let observed_pending = Arc::new(Mutex::new(None));
     let observed_ready = Arc::new(Mutex::new(None));
     let service = BftSignerServiceV3::open_with_fresh_coverage(
-            binding.clone(),
-            Box::new(MemoryTestSignerKey(provider_key)),
-            vec![Box::new(MemoryTestSignerKey(fixtures::key(120)))],
-            Box::new(FreshBackend {
-                base: MemoryTestSignerBackend {
-                    binding_digest: binding.digest().unwrap(),
-                    fail_confirm_after_commit: None,
-                    snapshot: snapshot.clone(),
-                },
-                marker: marker.clone(),
-                original: None,
-                spend: 0,
-                pending: None,
-                observed_pending: observed_pending.clone(),
-                current_retention: None,
-                original_operations: BTreeMap::new(),
-                observed_ready: observed_ready.clone(),
-            }),
-            BftFreshCoverageSupportV1 {
-                attestor: attestor.clone(),
-                marker: marker.clone(),
-                verifier: Box::new(PinnedSource(marker.clone())),
+        binding.clone(),
+        Box::new(MemoryTestSignerKey(provider_key)),
+        vec![Box::new(MemoryTestSignerKey(fixtures::key(120)))],
+        Box::new(FreshBackend {
+            base: MemoryTestSignerBackend {
+                binding_digest: binding.digest().unwrap(),
+                fail_confirm_after_commit: None,
+                snapshot: snapshot.clone(),
             },
-        )
-        .unwrap();
+            marker: marker.clone(),
+            original: None,
+            spend: 0,
+            pending: None,
+            observed_pending: observed_pending.clone(),
+            current_retention: None,
+            original_operations: BTreeMap::new(),
+            observed_ready: observed_ready.clone(),
+        }),
+        BftFreshCoverageSupportV1 {
+            attestor: attestor.clone(),
+            marker: marker.clone(),
+            verifier: Box::new(PinnedSource(marker.clone())),
+        },
+    )
+    .unwrap();
     let service = if positive_ready {
         service
             .with_recorded_first_reservation(
@@ -521,10 +285,10 @@ fn activation_case(received: bool, positive_ready: bool) {
     let (source, pin, replayed, first_bytes) = if let Some(package) = &package {
         let mut bad = package.clone();
         bad.dependency_nodes.push(("ee".repeat(32), vec![0]));
-        assert!(
+        assert_err_any(
             recovered_ledger
-                .archive_first_original_received(&archive, &binding, &attestor, &marker, &bad)
-                .is_err()
+                .archive_first_original_received(&archive, &binding, &attestor, &marker, &bad),
+            &["dependency", "digest", "node"],
         );
         let mut missing = package.clone();
         assert!(missing.dependency_nodes.pop().is_some());
@@ -601,33 +365,29 @@ fn activation_case(received: bool, positive_ready: bool) {
     };
     let reader = cold_reader();
     let deadline = Instant::now() + Duration::from_secs(120);
-    assert!(
-        reader
-            .read_authorized_original(&pin.reference, Instant::now())
-            .is_err()
+    assert_err_contains(
+        reader.read_authorized_original(&pin.reference, Instant::now()),
+        "original archive reader deadline elapsed",
     );
     let mut wrong_ref = pin.reference.clone();
     wrong_ref.key.header_id = "cc".repeat(32);
-    assert!(
-        reader
-            .read_authorized_original(&wrong_ref, deadline)
-            .is_err()
+    assert_err_contains(
+        reader.read_authorized_original(&wrong_ref, deadline),
+        "original archive read is not authorized for this reference",
     );
     let held = reader
         .read_authorized_original(&pin.reference, deadline)
         .unwrap();
-    assert!(
-        reader
-            .read_authorized_original(&pin.reference, deadline)
-            .is_err()
+    assert_err_contains(
+        reader.read_authorized_original(&pin.reference, deadline),
+        "original archive transport hold is occupied",
     );
     let (cold_result, price) = reader.verify(&held.input).unwrap();
     let mut stale = snapshot.lock().unwrap().state.clone();
     stale.revision += 1;
-    assert!(
-        reader
-            .verify_actual_first_price(&binding, &marker, &stale, &held.input, deadline)
-            .is_err()
+    assert_err_any(
+        reader.verify_actual_first_price(&binding, &marker, &stale, &held.input, deadline),
+        &["revision", "covered", "activation", "state"],
     );
     assert_eq!(price.original_selection_bytes > 0, received);
     assert_eq!(
@@ -646,7 +406,10 @@ fn activation_case(received: bool, positive_ready: bool) {
             .contains("hold was released")
     );
     if received {
-        assert!(reader.verified_first_ready_original(deadline).is_err());
+        assert_err_contains(
+            reader.verified_first_ready_original(deadline),
+            "first Ready requires original Local schema9 Data",
+        );
     } else {
         let (ready_held, activation, ready_marker) =
             reader.verified_first_ready_original(deadline).unwrap();
@@ -716,14 +479,23 @@ fn activation_case(received: bool, positive_ready: bool) {
         let exact = fs::read(&path).unwrap();
         let permissions = fs::metadata(&path).unwrap().permissions();
         fs::remove_file(&path).unwrap();
-        assert!(
-            reader.verify(&held.input).is_err(),
-            "missing original object {digest}"
+        assert_err_any(
+            reader.verify(&held.input),
+            &[
+                "missing",
+                "absent",
+                "NotFound",
+                "No such file",
+                "CAS",
+                "object",
+            ],
         );
         fs::write(&path, b"corrupt original bytes").unwrap();
-        assert!(
-            reader.verify(&held.input).is_err(),
-            "corrupt original object {digest}"
+        assert_err_any(
+            reader.verify(&held.input),
+            &[
+                "digest", "mismatch", "corrupt", "decode", "hash", "bytes", "CAS", "object",
+            ],
         );
         fs::write(&path, exact).unwrap();
         fs::set_permissions(&path, permissions).unwrap();
@@ -735,10 +507,9 @@ fn activation_case(received: bool, positive_ready: bool) {
         .join(format!("{}.blob", pin.reference.object.digest));
     let original_disk = fs::read(&original_path).unwrap();
     fs::write(&original_path, b"damaged original admission input").unwrap();
-    assert!(
-        reader
-            .read_authorized_original(&pin.reference, deadline)
-            .is_err()
+    assert_err_any(
+        reader.read_authorized_original(&pin.reference, deadline),
+        &["digest", "mismatch", "admission", "bytes", "CAS", "object"],
     );
     fs::write(&original_path, original_disk).unwrap();
     let recovered_hold = reader
@@ -767,7 +538,10 @@ fn activation_case(received: bool, positive_ready: bool) {
     let repriced_hold = repriced_reader
         .read_authorized_original(&repriced_pin.reference, deadline)
         .unwrap();
-    assert!(repriced_reader.verify(&repriced_hold.input).is_err());
+    assert_err_any(
+        repriced_reader.verify(&repriced_hold.input),
+        &["reservation", "price", "bytes"],
+    );
     assert_eq!(original.publication_reservation_bytes, first_bytes);
     let data = original
         .objects
@@ -814,7 +588,13 @@ fn activation_case(received: bool, positive_ready: bool) {
         .unwrap()
     };
     let proof_deadline = || Instant::now() + Duration::from_secs(30);
-    assert!(verify_local(&recovered_ledger, identity, proof_deadline()).is_err());
+    assert_err_any(
+        verify_local(&recovered_ledger, identity, proof_deadline()),
+        &[
+            "requires schema9",
+            "original private Node metadata is missing",
+        ],
+    );
     drop(recovered_ledger);
     let reserve_options = serde_json::json!({
         "schema_version":1, "creation_identity":creation, "attestor":attestor,
@@ -882,11 +662,17 @@ fn activation_case(received: bool, positive_ready: bool) {
             .join(format!("{}.blob", alternative.reference.object.digest));
         let exact = fs::read(&path).unwrap();
         fs::write(&path, b"damaged original alternative").unwrap();
-        assert!(run("--verify-first-private-source-archive").is_err());
+        assert_err_any(
+            run("--verify-first-private-source-archive"),
+            &["digest", "mismatch", "admission", "bytes", "CAS", "object"],
+        );
         fs::write(&path, exact).unwrap();
         run("--verify-first-private-source-archive").unwrap();
         assert_eq!(snapshot.lock().unwrap().state.revision, 1);
-        write("source.json", &serde_json::to_vec(&reserve_options).unwrap());
+        write(
+            "source.json",
+            &serde_json::to_vec(&reserve_options).unwrap(),
+        );
     }
     let mut unreachable = cold_config.clone();
     for field in [
@@ -917,7 +703,10 @@ fn activation_case(received: bool, positive_ready: bool) {
     let mut denied = reserve_options.clone();
     denied["attestor"]["provider_public_key"] = serde_json::json!("ff".repeat(32));
     write("source.json", &serde_json::to_vec(&denied).unwrap());
-    assert!(run("--verify-first-private-source-archive").is_err());
+    assert_err_any(
+        run("--verify-first-private-source-archive"),
+        &["attestor", "signature", "provider", "key", "activation"],
+    );
     write("node.json", &serde_json::to_vec(&node_value).unwrap());
     let mut wrong_pin = reserve_options.clone();
     wrong_pin["reserve_input"]["candidate"]["original_private_origin_digest"] =
@@ -934,7 +723,10 @@ fn activation_case(received: bool, positive_ready: bool) {
         "source.json",
         &serde_json::to_vec(&reserve_options).unwrap(),
     );
-    assert!(session("--reserve-first-private-source-input", &mut node_value).is_err());
+    assert_err_contains(
+        session("--reserve-first-private-source-input", &mut node_value),
+        "test reader denied",
+    );
     assert!(!pending_path.exists());
     assert_eq!(snapshot.lock().unwrap().state.revision, 1);
     *verified_reader.lock().unwrap() = Some(if positive_ready {
@@ -954,24 +746,30 @@ fn activation_case(received: bool, positive_ready: bool) {
     let independent = cold_reader()
         .with_local_publication(records.clone(), store.clone())
         .unwrap();
-    assert!(
-        cold_reader()
-            .with_local_publication(records.clone(), archive_store.clone())
-            .is_err()
+    assert_err_contains(
+        cold_reader().with_local_publication(records.clone(), archive_store.clone()),
+        "first Ready archive and original paths must be disjoint",
     );
-    assert!(
-        cold_reader()
-            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
-            .is_err()
+    assert_err_contains(
+        cold_reader().verify_local(&binding, &pending, identity.0, identity.1, proof_deadline()),
+        "first Ready Local publication not configured",
     );
-    assert!(
-        independent
-            .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
-            .is_err()
+    assert_err_any(
+        independent.verify_local(&binding, &pending, identity.0, identity.1, proof_deadline()),
+        &[
+            "requires original Local schema9 Data",
+            "original private Node metadata is missing",
+        ],
     );
     {
         let ledger = reopen();
-        assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
+        assert_err_any(
+            verify_local(&ledger, identity, proof_deadline()),
+            &[
+                "requires schema9",
+                "original private Node metadata is missing",
+            ],
+        );
     }
     *verified_reader.lock().unwrap() = None;
     session("--reserve-first-private-source-input", &mut node_value).unwrap();
@@ -993,9 +791,13 @@ fn activation_case(received: bool, positive_ready: bool) {
             );
             let wrong_digest = "ff".repeat(32);
             assert!(
-                verify_local(&ledger, (wrong_digest.as_str(), identity.1), proof_deadline())
-                    .unwrap_err()
-                    .contains("identity differs")
+                verify_local(
+                    &ledger,
+                    (wrong_digest.as_str(), identity.1),
+                    proof_deadline()
+                )
+                .unwrap_err()
+                .contains("identity differs")
             );
             assert!(
                 verify_local(&ledger, (identity.0, identity.1 + 1), proof_deadline())
@@ -1022,9 +824,22 @@ fn activation_case(received: bool, positive_ready: bool) {
                 let exact = fs::read(&path).unwrap();
                 let permissions = fs::metadata(&path).unwrap().permissions();
                 fs::remove_file(&path).unwrap();
-                assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
+                assert_err_any(
+                    verify_local(&ledger, identity, proof_deadline()),
+                    &[
+                        "CAS",
+                        "missing",
+                        "absent",
+                        "NotFound",
+                        "No such file",
+                        "retention",
+                    ],
+                );
                 fs::write(&path, b"corrupt local publication object").unwrap();
-                assert!(verify_local(&ledger, identity, proof_deadline()).is_err());
+                assert_err_any(
+                    verify_local(&ledger, identity, proof_deadline()),
+                    &["CAS", "digest", "mismatch", "corrupt", "bytes", "retention"],
+                );
                 fs::write(&path, exact).unwrap();
                 fs::set_permissions(&path, permissions).unwrap();
             }
@@ -1044,10 +859,7 @@ fn activation_case(received: bool, positive_ready: bool) {
     ready_options["ready_local"] = serde_json::json!({
         "digest": identity.0, "bytes": identity.1
     });
-    write(
-        "source.json",
-        &serde_json::to_vec(&ready_options).unwrap(),
-    );
+    write("source.json", &serde_json::to_vec(&ready_options).unwrap());
     if received {
         assert!(
             run("--ready-first-private-source-input")
@@ -1068,7 +880,10 @@ fn activation_case(received: bool, positive_ready: bool) {
         let once = snapshot.lock().unwrap().state.clone();
         let retained = observed_ready.lock().unwrap().clone().unwrap();
         assert_eq!(once.revision, 3);
-        assert_eq!(retained.ledger.receipt.body.head, once.private_retention.unwrap());
+        assert_eq!(
+            retained.ledger.receipt.body.head,
+            once.private_retention.unwrap()
+        );
         assert_eq!(observed_pending.lock().unwrap().as_ref(), Some(&pending));
         session("--ready-first-private-source-input", &mut node_value).unwrap();
         assert_eq!(snapshot.lock().unwrap().state.revision, 3);
@@ -1111,12 +926,11 @@ fn activation_case(received: bool, positive_ready: bool) {
         let hold = independent
             .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())
             .unwrap();
-        assert!(
-            independent
-                .read_authorized_original(&pin.reference, proof_deadline())
-                .is_err()
+        assert_err_contains(
+            independent.read_authorized_original(&pin.reference, proof_deadline()),
+            "original archive transport hold is occupied",
         );
-        assert!(
+        assert_err_any(
             FormalBftHeaderLedgerExecutionV3::open_from_handoff(
                 &records,
                 store.clone(),
@@ -1125,20 +939,19 @@ fn activation_case(received: bool, positive_ready: bool) {
                 h.material.clone(),
                 h.reader.clone(),
                 false,
-            )
-            .is_err()
+            ),
+            &["already open", "lock", "occupied"],
         );
         drop(hold);
-        assert!(
-            independent
-                .verify_local(
-                    &binding,
-                    &pending,
-                    identity.0,
-                    identity.1 + 1,
-                    proof_deadline(),
-                )
-                .is_err()
+        assert_err_contains(
+            independent.verify_local(
+                &binding,
+                &pending,
+                identity.0,
+                identity.1 + 1,
+                proof_deadline(),
+            ),
+            "original Local publication identity differs",
         );
         let hold = independent
             .verify_local(&binding, &pending, identity.0, identity.1, proof_deadline())

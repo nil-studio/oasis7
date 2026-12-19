@@ -1,5 +1,9 @@
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::*;
+use oasis7_agent_api::game::{DecimalU64, GAME_TASK_CREATE_DOMAIN, GameTaskCreateV1};
+use oasis7_client_api::world_service::{LookupIntentRequest, ReadWorldChangesRequest};
+use oasis7_node::{NodeConfig, NodeRole};
+use oasis7_runtime::{Action, SchedulerPolicyV1, WorldState};
 use oasis7_world_service::{
     authority::{self, sign_read_request, verify_service_response},
     formal_read::FormalReadHistoryV1,
@@ -9,10 +13,6 @@ use oasis7_world_service::{
         WorldServicePayloadV1,
     },
 };
-use oasis7_agent_api::game::{DecimalU64, GAME_TASK_CREATE_DOMAIN, GameTaskCreateV1};
-use oasis7_client_api::world_service::{LookupIntentRequest, ReadWorldChangesRequest};
-use oasis7_node::{NodeConfig, NodeRole};
-use oasis7_runtime::{Action, SchedulerPolicyV1, WorldState};
 use std::{
     net::{TcpListener, TcpStream},
     sync::atomic::Ordering,
@@ -21,195 +21,9 @@ use std::{
 
 use crate::formal_read_fixtures as fixtures;
 
-struct CurrentOnlyResolver {
-    world: Mutex<World>,
-    anchor: VerifiedFormalReadAnchorV1,
-    fixed: Mutex<Option<CommitRef>>,
-    business_reads: std::sync::atomic::AtomicUsize,
-}
-impl CurrentOnlyResolver {
-    fn new(world: World, anchor: VerifiedFormalReadAnchorV1) -> Self {
-        Self {
-            world: Mutex::new(world),
-            anchor,
-            fixed: Mutex::new(None),
-            business_reads: std::sync::atomic::AtomicUsize::new(0),
-        }
-    }
-
-    fn pin_fixed(&self, commit: CommitRef) {
-        *self.fixed.lock().unwrap() = Some(commit);
-    }
-}
-impl FormalLiveHistoryResolver for CurrentOnlyResolver {
-    fn business_result_for_publication(
-        &self,
-        cut: FormalReadPublication,
-        _correlation: &oasis7_client_api::world_service::RequestCorrelation,
-        _scope: &str,
-        _reader: &str,
-    ) -> Result<
-        Option<(
-            oasis7_client_api::world_service::FormalBusinessResultProofV1,
-            Option<String>,
-        )>,
-        FormalReadError,
-    > {
-        assert!(same_anchor(cut.anchor(), &self.anchor)?);
-        assert_eq!(
-            cut.world().snapshot(),
-            self.world.lock().unwrap().snapshot()
-        );
-        self.business_reads.fetch_add(1, Ordering::SeqCst);
-        // This fixture has no business result. It proves exact-cut selection
-        // without fabricating a qualified outcome or an absence proof.
-        Err(FormalReadError::HistoryUnavailable("test exact fixed publication selected; business proof unavailable".into()))
-    }
-    fn origin_publication(
-        &self,
-        request: &FormalReadAnchorRefV1,
-    ) -> Result<FormalReadPublication, FormalReadError> {
-        validate_anchor_ref(request, &self.anchor)?;
-        FormalReadPublication::new(self.anchor.clone(), self.world.lock().unwrap().clone())
-    }
-
-    fn fixed_publication(&self, commit: &CommitRef) -> Result<FormalReadPublication, FormalReadError> {
-        if self.fixed.lock().unwrap().as_ref() != Some(commit) {
-            return Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: fixed commit is not in the exact test history".into()));
-        }
-        FormalReadPublication::new(self.anchor.clone(), self.world.lock().unwrap().clone())
-    }
-
-    fn forward_publication(
-        &self,
-        origin: &VerifiedFormalReadAnchorV1,
-        live: &VerifiedFormalReadAnchorV1,
-        max_steps: usize,
-    ) -> Result<FormalReadPublication, FormalReadError> {
-        if max_steps > MAX_FORMAL_HISTORY_STEPS {
-            return Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: test resolver page exceeds the bound".into()));
-        }
-        if !same_anchor(origin, &self.anchor)? || !same_anchor(live, &self.anchor)? {
-            return Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: current-only test has no forward history".into()));
-        }
-        FormalReadPublication::new(self.anchor.clone(), self.world.lock().unwrap().clone())
-    }
-
-    fn history_page(
-        &self,
-        origin: &VerifiedFormalReadAnchorV1,
-        target: &VerifiedFormalReadAnchorV1,
-        max_steps: usize,
-    ) -> Result<FormalReadHistoryV1, FormalReadError> {
-        assert!(max_steps <= MAX_FORMAL_HISTORY_STEPS);
-        if !same_anchor(origin, target)? {
-            return Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: current-only test has no intervening proof".into()));
-        }
-        Ok(FormalReadHistoryV1 {
-            schema_version: 1,
-            steps: vec![],
-        })
-    }
-}
-
-fn fixture_trust() -> (
-    World,
-    oasis7_world_service::client::FormalReadTrustConfigV1,
-    VerifiedFormalReadAnchorV1,
-) {
-    let (world, initial_trust, anchor, _) = fixtures::actual_world_initial_fixture();
-    let checkpoint = anchor.checkpoint();
-    let trust = oasis7_world_service::client::FormalReadTrustConfigV1 {
-        initial_trust,
-        checkpoint_digest: checkpoint.digest().unwrap(),
-        checkpoint,
-    };
-    (world, trust, anchor)
-}
-
-fn identity(anchor: &VerifiedFormalReadAnchorV1) -> WorldIdentity {
-    WorldIdentity {
-        world_id: anchor.head().record().world.world_id.clone(),
-        genesis_digest: anchor.head().record().world.genesis_digest.clone(),
-    }
-}
-
-fn live_node(world_id: &str) -> Arc<Mutex<NodeRuntime>> {
-    let mut config = NodeConfig::new("formal-live-test-node", world_id, NodeRole::Sequencer)
-        .unwrap()
-        .with_tick_interval(Duration::from_secs(3600))
-        .unwrap()
-        .with_auto_attest_all_validators(false)
-        .with_require_execution_on_commit(true)
-        .with_require_peer_execution_hashes(false);
-    config.gossip = None;
-    config.replication = None;
-    config.feedback_p2p = None;
-    let mut runtime = NodeRuntime::new(config);
-    runtime.start().unwrap();
-    Arc::new(Mutex::new(runtime))
-}
-
-fn live_service(
-    world: World,
-    anchor: VerifiedFormalReadAnchorV1,
-    trust: oasis7_world_service::client::FormalReadTrustConfigV1,
-    history: Arc<dyn FormalLiveHistoryResolver>,
-    node: Arc<Mutex<NodeRuntime>>,
-    published: Arc<PublishedReadState>,
-) -> (FormalLiveService, FormalLiveState, SigningKey) {
-    let node_signer = fixtures::key(91);
-    let state = FormalLiveState::default();
-    let admission_gate = Arc::new(Mutex::new(()));
-    state.node_running.store(true, Ordering::Release);
-    state.ready.store(true, Ordering::Release);
-    let world_id = identity(&anchor);
-    let service = FormalLiveService::new(
-        "formal-live-test-node".into(),
-        world_id,
-        node_signer.clone(),
-        node,
-        published,
-        trust,
-        history,
-        state.clone(),
-        admission_gate,
-    );
-    let _ = world;
-    (service, state, node_signer)
-}
-
-fn published(world: World, anchor: VerifiedFormalReadAnchorV1) -> Arc<PublishedReadState> {
-    let state = Arc::new(PublishedReadState::default());
-    state.publish(world, anchor).unwrap();
-    state
-}
-
-fn read_request(
-    anchor: &VerifiedFormalReadAnchorV1,
-    reader_private: &str,
-    fixed: Option<CommitRef>,
-) -> SignedReadRequest<ReadWorldViewRequest> {
-    sign_read_request(
-        VIEW_PATH,
-        ReadWorldViewRequest {
-            observation_nonce: Some("07".repeat(32)),
-            formal_anchor: Some(anchor_ref(anchor).unwrap()),
-            contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-            world: identity(anchor),
-            scope_id: "public".into(),
-            min_commit: None,
-            fixed_commit: fixed,
-            deadline_unix_ms: None,
-        },
-        reader_private,
-    )
-    .unwrap()
-}
-
-fn stop_test_node(node: &Arc<Mutex<NodeRuntime>>) {
-    let _ = node.lock().unwrap().stop();
-}
+#[path = "formal_live_service_test_fixture.rs"]
+mod fixture;
+use fixture::*;
 
 #[test]
 fn current_and_fixed_reads_are_signed_by_existing_node_key_and_formal_proof_path() {
@@ -271,12 +85,12 @@ fn current_and_fixed_reads_are_signed_by_existing_node_key_and_formal_proof_path
 
 #[test]
 fn formal_changes_empty_range_is_qualified_and_substituted_stream_is_rejected() {
+    use oasis7_client_api::world_service::FormalBusinessChangesPageV1;
     use oasis7_world_service::{
         formal_read::FormalReadVerifier,
         formal_result::{VerifiedFormalChangesCursorV1, verify_formal_changes_page},
         wire::FormalAuthenticatedChangesV1,
     };
-    use oasis7_client_api::world_service::FormalBusinessChangesPageV1;
     let (world, trust, anchor) = fixture_trust();
     let resolver = Arc::new(CurrentOnlyResolver::new(world.clone(), anchor.clone()));
     let node = live_node(&anchor.head().record().world.world_id);
@@ -342,80 +156,6 @@ fn formal_changes_empty_range_is_qualified_and_substituted_stream_is_rejected() 
     stop_test_node(&node);
 }
 
-fn world_with_owner() -> (World, SigningKey) {
-    let owner = fixtures::key(71);
-    let owner_public = hex::encode(owner.verifying_key().to_bytes());
-    let mut world = oasis7_runtime_host::world::new_with_state(WorldState::default())
-        .try_with_cognition_scheduler(
-            SchedulerPolicyV1 {
-                schema_version: SchedulerPolicyV1::SCHEMA_VERSION.into(),
-                max_total_wakes_per_tick: 1,
-                max_wakes_per_agent_per_tick: 1,
-                aging_after_ticks: 1,
-                max_starvation_ticks: 1,
-                initial_priority: 0,
-                comparator: SchedulerPolicyV1::COMPARATOR.into(),
-                service_order: SchedulerPolicyV1::SERVICE_ORDER.into(),
-            },
-            1,
-        )
-        .unwrap();
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "agent".into(),
-        pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
-    });
-    world.step().unwrap();
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: "agent".into(),
-        player_id: "owner".into(),
-        public_key: Some(owner_public),
-    });
-    world.step().unwrap();
-    world
-        .install_capability_agent_identity("agent", "owner", 1)
-        .unwrap();
-    world
-        .bind_cognition_runtime("formal-fixture-world", "main", 0, None, "pending", 0)
-        .unwrap();
-    (world, owner)
-}
-
-fn valid_submit(owner: &SigningKey) -> SubmitIntentRequest<WorldServicePayloadV1> {
-    let request = GameTaskCreateV1 {
-        api_rev: 1,
-        client_operation_id: "live-submit-1".into(),
-        world_id: "formal-fixture-world".into(),
-        genesis_digest: fixtures::h(8),
-        branch_id: "main".into(),
-        reorg_epoch: DecimalU64(0),
-        agent_id: "agent".into(),
-        owner_binding: "owner".into(),
-        owner_generation: DecimalU64(1),
-    };
-    let payload = WorldServicePayloadV1::GameTaskCreate(
-        sign_read_request(
-            GAME_TASK_CREATE_DOMAIN,
-            request,
-            &hex::encode(owner.to_bytes()),
-        )
-        .unwrap(),
-    );
-    SubmitIntentRequest {
-        contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-        correlation: oasis7_world_service::correlation::derive_correlation(
-            WorldIdentity {
-                world_id: "formal-fixture-world".into(),
-                genesis_digest: fixtures::h(8),
-            },
-            &payload,
-        )
-        .unwrap(),
-        deadline_unix_ms: None,
-        signed_payload: payload,
-    }
-}
-
-#[cfg(unix)]
 #[test]
 fn exact_owner_recorder_captures_only_successful_real_node_enqueues() {
     use super::super::formal_live_original_pending_producer::{
@@ -452,21 +192,19 @@ fn exact_owner_recorder_captures_only_successful_real_node_enqueues() {
         ..PublishedReadState::default()
     });
     let resolver = Arc::new(CurrentOnlyResolver::new(base_world, anchor.clone()));
-    let (service, _, _) = live_service(
-        world,
-        anchor,
-        trust,
-        resolver,
-        Arc::clone(&node),
-        published,
-    );
+    let (service, _, _) =
+        live_service(world, anchor, trust, resolver, Arc::clone(&node), published);
     let service = service.with_original_pending_producer(Arc::clone(&tracker));
     let request = valid_submit(&owner);
     let bytes = serde_json::to_vec(&request).unwrap();
     let received = service.handle("POST", SUBMIT_PATH, &bytes);
     assert_eq!(received.status, 200);
     assert_eq!(
-        node.lock().unwrap().snapshot().consensus.pending_consensus_actions
+        node.lock()
+            .unwrap()
+            .snapshot()
+            .consensus
+            .pending_consensus_actions
             .submit_buffer_action_count,
         1,
     );
@@ -474,11 +212,18 @@ fn exact_owner_recorder_captures_only_successful_real_node_enqueues() {
     assert_eq!(prepared.count, 1);
     // Before real Node Frozen, a prepared original is not externally readable.
     let cold_read = super::super::formal_live_original_pending_producer::cold_read_exact_frozen;
-    assert!(cold_read(&path, &owner_id, &prepared.root, prepared.count).is_err());
+    assert_err_any(
+        cold_read(&path, &owner_id, &prepared.root, prepared.count),
+        &["No such file", "NotFound", "os error 2"],
+    );
     let declined = service.handle("POST", SUBMIT_PATH, &bytes);
     assert_eq!(declined.status, 503);
     assert_eq!(
-        node.lock().unwrap().snapshot().consensus.pending_consensus_actions
+        node.lock()
+            .unwrap()
+            .snapshot()
+            .consensus
+            .pending_consensus_actions
             .submit_buffer_action_count,
         1,
     );
@@ -489,7 +234,10 @@ fn exact_owner_recorder_captures_only_successful_real_node_enqueues() {
     let restored = cold_read(&path, &owner_id, &prepared.root, prepared.count).unwrap();
     assert_eq!(restored.requests.len(), 1);
     assert_eq!(restored.requests[0].signed_request, bytes);
-    assert!(cold_read(&path, &owner_id, &"0".repeat(64), prepared.count).is_err());
+    assert_err_contains(
+        cold_read(&path, &owner_id, &"0".repeat(64), prepared.count),
+        "original pending frozen pin differs from independent witness",
+    );
     std::fs::remove_dir_all(&path).unwrap();
 }
 
@@ -711,7 +459,7 @@ fn http_parser_enforces_an_absolute_partial_request_deadline() {
     let (mut server, _) = listener.accept().unwrap();
     let started = std::time::Instant::now();
     let result = read_http_request(&mut server, started + Duration::from_millis(50));
-    assert!(result.is_err());
+    assert_err_contains(result, "HTTP read:");
     assert!(started.elapsed() < Duration::from_secs(1));
     drop(client);
 }
@@ -982,7 +730,10 @@ fn poisoned_state_signed_http_recovery(admission_poisoned: bool) {
             expected_node_id: before.node_id.clone(),
         };
         let verified = serde_json::to_value(observe(&pins).unwrap()).unwrap();
-        assert_eq!(verified["api_version"], "oasis7.formal-live-status-observation/v1");
+        assert_eq!(
+            verified["api_version"],
+            "oasis7.formal-live-status-observation/v1"
+        );
         assert_eq!(verified["host_reports_ready"], true);
         assert_eq!(verified["authority_qualification"], "unknown");
         let receipt = verified["authenticated_status_receipt_sha256"]
@@ -995,7 +746,10 @@ fn poisoned_state_signed_http_recovery(admission_poisoned: bool) {
 
         let original_node_id = pins.expected_node_id.clone();
         pins.expected_node_id = "wrong-node".into();
-        assert!(observe(&pins).is_err());
+        assert_err_contains(
+            observe(&pins),
+            "formal status identity or observation shape rejected",
+        );
         pins.expected_node_id = original_node_id;
         let recovered = serde_json::to_value(observe(&pins).unwrap()).unwrap();
         assert_eq!(recovered["authority_qualification"], "unknown");
@@ -1045,24 +799,24 @@ fn poisoned_state_signed_http_recovery(admission_poisoned: bool) {
 
     if admission_poisoned {
         let gate = Arc::clone(&admission_gate);
-        assert!(
+        assert_panic_contains(
             thread::spawn(move || {
                 let _guard = gate.lock().unwrap();
                 panic!("simulate panic while holding admission gate");
             })
-            .join()
-            .is_err()
+            .join(),
+            "simulate panic while holding admission gate",
         );
         assert!(admission_gate.is_poisoned());
     } else {
         let errors = state.last_error.clone();
-        assert!(
+        assert_panic_contains(
             thread::spawn(move || {
                 let _guard = errors.lock().unwrap();
                 panic!("simulate panic while updating runtime error state");
             })
-            .join()
-            .is_err()
+            .join(),
+            "simulate panic while updating runtime error state",
         );
         assert!(state.last_error.is_poisoned());
     }
