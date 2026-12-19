@@ -558,7 +558,6 @@ fn standing_policy_quote_authority_root_and_retry_invariants() {
     let reloaded = World::load_from_dir(&dir).unwrap();
     assert!(current_policy(&reloaded).status.is_active());
     assert_eq!(current_policy(&reloaded).in_flight_reserved_progress, 0);
-    let _ = std::fs::remove_dir_all(&dir);
     let root_before = world.native_task_authorization_root(AGENT_ID).unwrap();
     let stale_env = stale_act_envelope(&world, "stale-pre", recipe_batches(1));
     bind_default(
@@ -595,6 +594,7 @@ fn standing_policy_quote_authority_root_and_retry_invariants() {
     let settled_policy = &current_policy(&world);
     assert!(settled_policy.settled_progress >= 1);
     assert_eq!(settled_policy.in_flight_reserved_progress, 0);
+    let _ = std::fs::remove_dir_all(&dir);
     let mut late_world = recipe_fixture();
     late_world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 100)
