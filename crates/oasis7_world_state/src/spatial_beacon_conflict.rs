@@ -706,45 +706,38 @@ impl WorldState {
     ) -> crate::state::PowerPlantTickSettlementOutcome {
         use crate::state::{
             PowerPlantTickSettlementOutcome as Out,
-            plan_power_plant_periodic_settlement_from_parts as plan,
+            plan_power_plant_periodic_settlement_with_gross_output_override as plan,
         };
         let Some(f) = self.factories.get(factory_id) else {
+            return Out::NotPowerPlant;
+        };
+        let Some(prof) =
+            oasis7_agent_api::world_quote::power_plant_generation_profile_for_spec(&f.spec)
+        else {
             return Out::NotPowerPlant;
         };
         let elec = self
             .agents
             .get(&f.builder_agent_id)
             .map(|c| c.state.resources.get(ResourceKind::Electricity));
-        let fuel = oasis7_agent_api::world_quote::power_plant_generation_profile_for_spec(&f.spec)
-            .and_then(|p| p.fuel_input_per_tick)
-            .map_or(0, |x| {
-                ledger_material_balance(self, &f.input_ledger, &x.kind)
-            });
-        let Out::Credited(mut c) =
-            plan(f, f.durability_ppm, prev_ppm, next_ppm, reason, elec, fuel)
-        else {
-            return plan(f, f.durability_ppm, prev_ppm, next_ppm, reason, elec, fuel);
-        };
+        let fuel = prof.fuel_input_per_tick.map_or(0, |x| {
+            ledger_material_balance(self, &f.input_ledger, &x.kind)
+        });
         let att = self.effective_power_output_with_spatial_crises(
             &f.site_id,
-            c.electricity_credited,
+            prof.gross_output_per_tick,
             now,
         );
-        match oasis7_agent_api::world_resource::checked_resource_add_v1(
-            ResourceKind::Electricity,
-            c.electricity_before,
-            att,
-        ) {
-            Ok(after) => {
-                (c.electricity_credited, c.electricity_after) = (att, after);
-                Out::Credited(c)
-            }
-            Err(_) => Out::StalledElectricityOverflow {
-                owner_agent_id: c.owner_agent_id,
-                electricity_before: c.electricity_before,
-                attempted_credit: att,
-            },
-        }
+        plan(
+            f,
+            f.durability_ppm,
+            prev_ppm,
+            next_ppm,
+            reason,
+            elec,
+            fuel,
+            Some(att),
+        )
     }
 }
 

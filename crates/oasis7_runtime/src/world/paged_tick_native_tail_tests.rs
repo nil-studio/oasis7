@@ -293,6 +293,7 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
         serde_json::from_str(s).unwrap()
     }
     let mut w = World::new();
+    w.upsert_material_profile(j(r#"{"kind":"hardware_part","tier":2,"category":"component","stack_limit":500,"transport_loss_class":"low","decay_bps_per_tick":0,"default_priority":"standard"}"#)).unwrap();
     for id in ["maker", "taker", "def", "roam"] {
         w.submit_action(Action::RegisterAgent {
             agent_id: id.into(),
@@ -319,20 +320,19 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
     w.register_spatial_crisis_v2(j(&format!(r#"{{"crisis_id":"c-paid","kind":"storm","severity":2,"anchor":{{"anchor_kind":"chunk","target":{{"x":0,"y":0,"z":0}}}},"forecast_tick":{now},"min_lead_ticks":1,"active_from_tick":{},"active_until_tick":{},"modifier":{{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000}},"status":"forecast"}}"#, now + 1, now + 4))).unwrap();
     for (req, bid, qty, exp) in [("rp1", "b-fill", 4, now + 5), ("rp2", "b-exp", 3, now + 2)] {
         let cmd: SiteBeaconCommandV1 = j(&format!(
-            r#"{{"type":"post_site_beacon","request_id":"{req}","beacon_id":"{bid}","site_id":"site-depot","maker_material_ledger":{{"site":"site-depot"}},"side":"sell_material","material_kind":"hardware_part","qty":{qty},"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"expires_at_tick":{exp}}}"#
+            r#"{{"op":"post_site_beacon","request_id":"{req}","beacon_id":"{bid}","site_id":"site-depot","maker_material_ledger":"site:site-depot","side":"sell_material","material_kind":"hardware_part","qty":{qty},"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"expires_at_tick":{exp}}}"#
         ));
         w.submit_action(encode_site_beacon_body_action("maker", &cmd));
     }
     compare(w.clone(), |hot, _| {
+        let st = hot
+            .state
+            .spatial_beacon_registry()
+            .unwrap()
+            .spatial_crises_v2["c-paid"]
+            .status;
         assert_eq!(
-            (
-                hot.ledger_material_balance(&depot, "hardware_part"),
-                hot.state
-                    .spatial_beacon_registry()
-                    .unwrap()
-                    .spatial_crises_v2["c-paid"]
-                    .status
-            ),
+            (hot.ledger_material_balance(&depot, "hardware_part"), st),
             (13, SpatialCrisisStatusV2::Active)
         );
     });
@@ -350,26 +350,29 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
             0,
         ),
     });
-    w.submit_action(j(r#"{"type":"TransferMaterial","data":{"requester_agent_id":"roam","from_ledger":{"agent":"roam"},"to_ledger":{"agent":"def"},"kind":"hardware_part","amount":50,"distance_km":10,"route_ids":[],"auto_reroute":false}}"#));
+    w.submit_action(j(r#"{"type":"TransferMaterial","data":{"requester_agent_id":"roam","from_ledger":"agent:roam","to_ledger":"agent:def","kind":"hardware_part","amount":50,"distance_km":10,"route_ids":[],"auto_reroute":false}}"#));
     let dup: SiteBeaconCommandV1 = j(&format!(
-        r#"{{"type":"post_site_beacon","request_id":"rp1","beacon_id":"b-fill","site_id":"site-depot","maker_material_ledger":{{"site":"site-depot"}},"side":"sell_material","material_kind":"hardware_part","qty":4,"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"expires_at_tick":{}}}"#,
+        r#"{{"op":"post_site_beacon","request_id":"rp1","beacon_id":"b-fill","site_id":"site-depot","maker_material_ledger":"site:site-depot","side":"sell_material","material_kind":"hardware_part","qty":4,"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"expires_at_tick":{}}}"#,
         now + 5
     ));
     w.submit_action(encode_site_beacon_body_action("maker", &dup));
     for (actor, req) in [("taker", "rf1"), ("def", "rf-stale")] {
         let cmd: SiteBeaconCommandV1 = j(&format!(
-            r#"{{"type":"fulfill_site_beacon","request_id":"{req}","site_id":"site-depot","beacon_id":"b-fill","taker_material_ledger":{{"agent":"{actor}"}},"expected_revision":1,"fill_qty":4}}"#
+            r#"{{"op":"fulfill_site_beacon","request_id":"{req}","site_id":"site-depot","beacon_id":"b-fill","taker_material_ledger":"agent:{actor}","expected_revision":1,"fill_qty":4}}"#
         ));
         w.submit_action(encode_site_beacon_body_action(actor, &cmd));
     }
     compare(w.clone(), |hot, _| {
+        let fills = hot
+            .state
+            .site_beacon_fulfilled_receipts_for_party("taker")
+            .len();
+        let tk = hot.ledger_material_balance(&MaterialLedgerId::agent("taker"), "hardware_part");
         assert_eq!(
             (
-                hot.state
-                    .site_beacon_fulfilled_receipts_for_party("taker")
-                    .len(),
+                fills,
                 hot.ledger_material_balance(&depot, "hardware_part"),
-                hot.ledger_material_balance(&MaterialLedgerId::agent("taker"), "hardware_part")
+                tk
             ),
             (1, 16, 4)
         );
@@ -477,7 +480,7 @@ fn paid_tick_starter_claim_then_site_beacon_post_in_same_fifo_matches_hot() {
         },
     });
     let cmd: SiteBeaconCommandV1 = j(&format!(
-        r#"{{"type":"post_site_beacon","request_id":"rp-s","beacon_id":"b-same","site_id":"site-0","maker_material_ledger":{{"agent":"{a}"}},"side":"sell_material","material_kind":"{mk}","qty":1,"settlement_currency":"electricity","unit_price_electricity_or_oc":2,"expires_at_tick":10}}"#
+        r#"{{"op":"post_site_beacon","request_id":"rp-s","beacon_id":"b-same","site_id":"site-0","maker_material_ledger":"agent:{a}","side":"sell_material","material_kind":"{mk}","qty":1,"settlement_currency":"electricity","unit_price_electricity_or_oc":2,"expires_at_tick":10}}"#
     ));
     w.submit_action(encode_site_beacon_body_action(&a, &cmd));
     compare(w, |hot, _| {
@@ -513,7 +516,7 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     for i in 0..48 {
         let pad = "x".repeat(120);
         let rcpt: SiteBeaconPostedReceiptV1 = serde_json::from_str(&format!(
-            r#"{{"receipt_id":"rcpt-{i}","request_id":"hist-{i}-{pad}","beacon_id":"bh-{i}","site_id":"s","location_id":"l","maker_owner_id":"m","maker_material_ledger":{{"site":"s"}},"side":"sell_material","material_kind":"hardware_part","posted_qty":2,"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"locked_escrow_balance":2,"expires_at_tick":100,"revision":1,"posted_at_tick":0}}"#
+            r#"{{"receipt_id":"rcpt-{i}","request_id":"hist-{i}-{pad}","beacon_id":"bh-{i}","site_id":"s","location_id":"l","maker_owner_id":"m","maker_material_ledger":"site:s","side":"sell_material","material_kind":"hardware_part","posted_qty":2,"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"locked_escrow_balance":2,"expires_at_tick":100,"revision":1,"posted_at_tick":0}}"#
         )).unwrap();
         reg.post_receipts_by_request
             .insert(rcpt.request_id.clone(), rcpt);
@@ -545,13 +548,27 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         )));
     });
 
+    let mut pw = w.clone();
+    pw.state.pending_actions.clear();
+    pw.state.factories.get_mut(factory_id).unwrap().spec.tags =
+        vec!["power".into(), "radiation".into()];
+    pw.register_spatial_crisis_v2(serde_json::from_str(&format!(r#"{{"crisis_id":"c-pwr","kind":"flare","severity":2,"anchor":{{"anchor_kind":"chunk","target":{{"x":0,"y":0,"z":0}}}},"forecast_tick":0,"min_lead_ticks":0,"active_from_tick":0,"active_until_tick":99,"modifier":{{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":10000}},"status":"active"}}"#)).unwrap()).unwrap();
+    pw.set_agent_resource_balance(builder_id, ResourceKind::Electricity, i64::MAX - 6)
+        .unwrap();
+    compare(pw, |hot, _| {
+        assert_eq!(
+            hot.agent_resource_balance(builder_id, ResourceKind::Electricity),
+            Some(i64::MAX)
+        );
+    });
+
     use super::super::super::super::spatial_beacon::BudgetedSpatialPhysics as Phys;
     let mut big = w.clone();
     big.bind_site_fragment_environment(serde_json::from_str(&format!(r#"{{"site_id":"{}","location_id":"lb","chunk_coord":{{"x":1,"y":0,"z":0}},"material":"ice","is_micro_depot":false,"manifest_version":1}}"#, "s".repeat(20_000))).unwrap()).unwrap();
     for (src, cap, limit_polls) in [
         (w.clone(), 256, usize::MAX),
         (w, MAX, 8),
-        (big, 16_384, usize::MAX),
+        (big.clone(), 16_384, usize::MAX),
     ] {
         let polls = Cell::new(0usize);
         with_frame(
@@ -570,4 +587,9 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
             },
         );
     }
+    with_frame(big, no_stop, |f, mem| {
+        let b = mem.used();
+        assert!(f.publish_spatial_beacon_tail(256).is_err());
+        assert_eq!(mem.used(), b);
+    });
 }

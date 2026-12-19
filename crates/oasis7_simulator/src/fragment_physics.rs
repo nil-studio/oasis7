@@ -484,10 +484,10 @@ pub const fn material_periodic_ambient_decay_ppm(m: MaterialKind) -> i64 {
 }
 // dark: #9840
 pub fn scale_miner_output_for_material(m: MaterialKind, kind_or_recipe: &str, nominal: i64) -> i64 {
-    match (nominal > 0)
-        .then(|| material_ore_yield_bps(m, kind_or_recipe))
-        .unwrap_or(0)
-    {
+    if nominal <= 0 {
+        return 0;
+    }
+    match material_ore_yield_bps(m, kind_or_recipe) {
         0 => 0,
         y => ((nominal as i128 * y as i128) / 10_000).max(1) as i64,
     }

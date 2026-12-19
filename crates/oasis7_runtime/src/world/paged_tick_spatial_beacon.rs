@@ -239,16 +239,21 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    fn latest_mod_bytes(&self, key: &str) -> Result<Option<Vec<u8>>> {
+    fn latest_mod_bytes(&self) -> Result<Option<&[u8]>> {
         if let Some(s) = self.commands.stage.as_ref()
             && let Some(b) = s
                 .indexed_state_root_fields(self.control)?
                 .module_states
-                .get(key)
+                .get(M4_SPATIAL_BEACON_STATE_KEY)
         {
-            return Ok(Some(b.clone()));
+            return Ok(Some(b.as_slice()));
         }
-        Ok(self.base.state.module_states.get(key).cloned())
+        Ok(self
+            .base
+            .state
+            .module_states
+            .get(M4_SPATIAL_BEACON_STATE_KEY)
+            .map(Vec::as_slice))
     }
 
     fn build_spatial_candidate(
@@ -257,9 +262,7 @@ where
         max: usize,
     ) -> Result<(crate::WorldState, MemoryReservation)> {
         let now = self.clock.time();
-        let mod_bytes = self
-            .latest_mod_bytes(M4_SPATIAL_BEACON_STATE_KEY)?
-            .unwrap_or_default();
+        let mod_bytes = self.latest_mod_bytes()?.unwrap_or_default();
         let stocks = self
             .commands
             .stage
@@ -278,7 +281,7 @@ where
             let reg = if mod_bytes.is_empty() {
                 SpatialBeaconRegistryV1::default()
             } else {
-                decode_json_metered::<SpatialBeaconRegistryV1, _>(&mod_bytes, m.ctx)?
+                decode_json_metered::<SpatialBeaconRegistryV1, _>(mod_bytes, m.ctx)?
             };
             m.ctx
                 .charge_work((reg.beacons_by_id.len() + 1) as u64, mod_bytes.len() as u64)?;
@@ -292,7 +295,7 @@ where
             };
             if !mod_bytes.is_empty() {
                 cand.module_states
-                    .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), mod_bytes);
+                    .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), mod_bytes.to_vec());
             }
             for l in &t.ledgers {
                 let MaterialLedgerId::Factory(fid) = l else {
@@ -432,18 +435,16 @@ where
     fn append_mod(
         &mut self,
         cause: Option<u64>,
-        (k, trace_id, state): (&str, String, Vec<u8>),
+        trace_id: String,
+        state: Vec<u8>,
         max: usize,
     ) -> Result<PublishedActionResult> {
-        self.append_spatial_body(
-            cause,
-            WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
-                module_id: k.into(),
-                trace_id,
-                state,
-            }),
-            max,
-        )
+        let upd = ModuleStateUpdate {
+            module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
+            trace_id,
+            state,
+        };
+        self.append_spatial_body(cause, WorldEventBody::ModuleStateUpdated(upd), max)
     }
 
     fn apply_recorded_direct_material_transfer(
@@ -555,18 +556,18 @@ where
 
     fn reject_site_beacon<'f>(
         &mut self,
-        action_id: u64,
+        aid: u64,
         reason: RejectReason,
-        settled: SettledRuleAction<'f>,
+        s: SettledRuleAction<'f>,
         max: usize,
     ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'f>)>> {
+        let ev = DomainEvent::ActionRejected {
+            action_id: aid,
+            reason,
+        };
         Ok(Some((
-            self.apply_and_append_domain(
-                Some(action_id),
-                DomainEvent::ActionRejected { action_id, reason },
-                max,
-            )?,
-            settled.into_origin(),
+            self.apply_and_append_domain(Some(aid), ev, max)?,
+            s.into_origin(),
         )))
     }
 
@@ -582,12 +583,8 @@ where
         };
         let (aid, actor_id) = (front.original.id, actor.to_string());
         if !self.contribute(|ctx| self.agents.read(&actor_id, ctx).map(|r| r.is_some()))? {
-            return self.reject_site_beacon(
-                aid,
-                RejectReason::AgentNotFound { agent_id: actor_id },
-                settled,
-                max,
-            );
+            let r = RejectReason::AgentNotFound { agent_id: actor_id };
+            return self.reject_site_beacon(aid, r, settled, max);
         }
         let cmd: Cmd = match parsed {
             Ok(c) => c,
@@ -612,11 +609,8 @@ where
                 }
                 let reg_res = self.append_mod(
                     Some(aid),
-                    (
-                        M4_SPATIAL_BEACON_STATE_KEY,
-                        format!("action-{aid}-site-escrow-beacon"),
-                        state,
-                    ),
+                    format!("action-{aid}-site-escrow-beacon"),
+                    state,
                     max,
                 )?;
                 Ok(Some((first.unwrap_or(reg_res), settled.into_origin())))
@@ -629,16 +623,13 @@ where
     }
 
     pub(super) fn publish_spatial_beacon_tail(&mut self, max: usize) -> Result<()> {
-        let Some(prev) = self
-            .latest_mod_bytes(M4_SPATIAL_BEACON_STATE_KEY)?
-            .filter(|b| !b.is_empty())
-        else {
+        let Some(prev) = self.latest_mod_bytes()?.filter(|b| !b.is_empty()) else {
             return Ok(());
         };
         let now = self.clock.time();
         let (c_enc, has_due) = self.contribute(|ctx| {
             let m = Meter::new(prev.len(), 8192, max, ctx)?;
-            let mut reg = decode_json_metered::<SpatialBeaconRegistryV1, _>(&prev, m.ctx)?;
+            let mut reg = decode_json_metered::<SpatialBeaconRegistryV1, _>(prev, m.ctx)?;
             m.ctx.charge_work(
                 (reg.spatial_crises_v2.len() + reg.beacons_by_id.len() + 1) as u64,
                 prev.len() as u64,
@@ -650,16 +641,14 @@ where
                 .beacons_by_id
                 .values()
                 .any(|s| s.is_active() && now >= s.expires_at_tick);
-            Ok((reg.encode_bytes(), due))
+            let enc = reg.encode_bytes();
+            Ok(((enc.as_slice() != prev).then_some(enc), due))
         })?;
-        if c_enc != prev {
+        if let Some(c_enc) = c_enc {
             let _ = self.append_mod(
                 None,
-                (
-                    M4_SPATIAL_BEACON_STATE_KEY,
-                    format!("tick-{now}-spatial-crisis-advance"),
-                    c_enc,
-                ),
+                format!("tick-{now}-spatial-crisis-advance"),
+                c_enc,
                 max,
             )?;
         }
@@ -675,16 +664,9 @@ where
             for ev in refunds {
                 let _ = self.apply_and_append_domain(None, ev, max)?;
             }
-            if self.latest_mod_bytes(M4_SPATIAL_BEACON_STATE_KEY)? != Some(b_enc.clone()) {
-                let _ = self.append_mod(
-                    None,
-                    (
-                        M4_SPATIAL_BEACON_STATE_KEY,
-                        format!("tick-{now}-site-beacon-expiry"),
-                        b_enc,
-                    ),
-                    max,
-                )?;
+            if self.latest_mod_bytes()? != Some(b_enc.as_slice()) {
+                let _ =
+                    self.append_mod(None, format!("tick-{now}-site-beacon-expiry"), b_enc, max)?;
             }
         }
         Ok(())

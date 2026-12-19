@@ -6,7 +6,8 @@ use crate::world::capability_authorization_command_stage::module_charge::NativeA
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::power_plant_generation_profile_for_spec;
 use oasis7_world_state::{
-    PowerPlantTickSettlementOutcome, plan_power_plant_periodic_settlement_from_parts,
+    POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON, PowerPlantTickSettlementOutcome,
+    plan_power_plant_periodic_settlement_with_gross_output_override,
 };
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
@@ -80,16 +81,8 @@ where
                                 )?,
                                 None => 0,
                             };
-                            let mut outcome = plan_power_plant_periodic_settlement_from_parts(
-                                read.factory(),
-                                read.durability_ppm(),
-                                *previous_durability_ppm,
-                                *durability_ppm,
-                                reason,
-                                current_owner_electricity,
-                                current_fuel_available,
-                            );
-                            if let PowerPlantTickSettlementOutcome::Credited(ref mut credit) = outcome
+                            let eff_output = if profile.gross_output_per_tick > 0
+                                && reason == POWER_PLANT_DEPRECIATION_SETTLEMENT_REASON
                                 && let Some(spatial) =
                                     super::super::spatial_beacon::BudgetedSpatialPhysics::decode_from_state(
                                         &world.state,
@@ -98,30 +91,26 @@ where
                                         ctx,
                                     )?
                             {
-                                let attenuated = spatial.attenuate_power(
+                                spatial.attenuate_power(
                                     &read.factory().site_id,
-                                    credit.electricity_credited,
+                                    profile.gross_output_per_tick,
                                     tick_now,
                                     ctx,
-                                )?;
-                                match oasis7_agent_api::world_resource::checked_resource_add_v1(
-                                    ResourceKind::Electricity,
-                                    credit.electricity_before,
-                                    attenuated,
-                                ) {
-                                    Ok(after) => {
-                                        credit.electricity_credited = attenuated;
-                                        credit.electricity_after = after;
-                                    }
-                                    Err(_) => {
-                                        outcome = PowerPlantTickSettlementOutcome::StalledElectricityOverflow {
-                                            owner_agent_id: credit.owner_agent_id.clone(),
-                                            electricity_before: credit.electricity_before,
-                                            attempted_credit: attenuated,
-                                        };
-                                    }
-                                }
-                            }
+                                )?
+                            } else {
+                                profile.gross_output_per_tick
+                            };
+                            let outcome =
+                                plan_power_plant_periodic_settlement_with_gross_output_override(
+                                    read.factory(),
+                                    read.durability_ppm(),
+                                    *previous_durability_ppm,
+                                    *durability_ppm,
+                                    reason,
+                                    current_owner_electricity,
+                                    current_fuel_available,
+                                    Some(eff_output),
+                                );
                             if let PowerPlantTickSettlementOutcome::Credited(credit) = outcome {
                                 if let Some(debit) = &credit.fuel_debit {
                                     fuel_edit = Some(materials.prepare_transit_materials(

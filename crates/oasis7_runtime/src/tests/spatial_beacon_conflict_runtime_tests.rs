@@ -87,14 +87,14 @@ fn build_fac(w: &mut World, b: &str, s: &str, spec: FactoryModuleSpec) {
 fn post(w: &mut World, spec: &str, (qty, price, exp): (i64, i64, WorldTime)) -> ActionId {
     let (m, req, bid, s) = p4(spec);
     let cmd: SiteBeaconCommandV1 = js(format!(
-        r#"{{"type":"post_site_beacon","request_id":"{req}","beacon_id":"{bid}","site_id":"{s}","maker_material_ledger":{{"site":"{s}"}},"side":"sell_material","material_kind":"hardware_part","qty":{qty},"settlement_currency":"electricity","unit_price_electricity_or_oc":{price},"expires_at_tick":{exp}}}"#
+        r#"{{"op":"post_site_beacon","request_id":"{req}","beacon_id":"{bid}","site_id":"{s}","maker_material_ledger":"site:{s}","side":"sell_material","material_kind":"hardware_part","qty":{qty},"settlement_currency":"electricity","unit_price_electricity_or_oc":{price},"expires_at_tick":{exp}}}"#
     ));
     w.submit_action(encode_site_beacon_body_action(m, &cmd))
 }
 fn fill(w: &mut World, spec: &str, (rev, qty): (u64, i64)) -> ActionId {
     let (t, req, s, bid) = p4(spec);
     let cmd: SiteBeaconCommandV1 = js(format!(
-        r#"{{"type":"fulfill_site_beacon","request_id":"{req}","site_id":"{s}","beacon_id":"{bid}","taker_material_ledger":{{"agent":"{t}"}},"expected_revision":{rev},"fill_qty":{qty}}}"#
+        r#"{{"op":"fulfill_site_beacon","request_id":"{req}","site_id":"{s}","beacon_id":"{bid}","taker_material_ledger":"agent:{t}","expected_revision":{rev},"fill_qty":{qty}}}"#
     ));
     w.submit_action(encode_site_beacon_body_action(t, &cmd))
 }
@@ -277,8 +277,12 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     let aq = quote(&w, &site_met, &obs_far);
     assert_eq!(aq.loss_bps, 55);
     let dur = dur_of(&w, "plant-met");
+    let mut near_max = w.clone();
+    near_max
+        .set_agent_resource_balance("op-met", ResourceKind::Electricity, i64::MAX - 6)
+        .unwrap();
     assert!(
-        matches!(w.state().plan_site_power_plant_settlement_with_spatial_crises("plant-met", dur, dur - 12_000, "depreciation_tick", w.state().time), PwrOut::Credited(c) if c.electricity_credited == 6)
+        matches!(near_max.state().plan_site_power_plant_settlement_with_spatial_crises("plant-met", dur, dur - 12_000, "depreciation_tick", near_max.state().time), PwrOut::Credited(c) if (c.electricity_credited, c.electricity_after) == (6, i64::MAX))
     );
     xfer(&mut w, "op-met", &site_met, &obs_far, (100, 10));
     w.step().unwrap();

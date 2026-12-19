@@ -91,6 +91,32 @@ pub fn plan_power_plant_periodic_settlement_from_parts(
     current_owner_electricity: Option<i64>,
     current_fuel_available: i64,
 ) -> PowerPlantTickSettlementOutcome {
+    plan_power_plant_periodic_settlement_with_gross_output_override(
+        factory,
+        current_factory_durability_ppm,
+        event_previous_durability_ppm,
+        event_next_durability_ppm,
+        reason,
+        current_owner_electricity,
+        current_fuel_available,
+        None,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Pure periodic power plant settlement kernel accepts durability transition, stock, fuel, and attenuated output override."
+)]
+pub fn plan_power_plant_periodic_settlement_with_gross_output_override(
+    factory: &FactoryState,
+    current_factory_durability_ppm: i64,
+    event_previous_durability_ppm: i64,
+    event_next_durability_ppm: i64,
+    reason: &str,
+    current_owner_electricity: Option<i64>,
+    current_fuel_available: i64,
+    gross_output_override: Option<i64>,
+) -> PowerPlantTickSettlementOutcome {
     let Some(profile) = power_plant_generation_profile_for_spec(&factory.spec) else {
         return PowerPlantTickSettlementOutcome::NotPowerPlant;
     };
@@ -140,15 +166,18 @@ pub fn plan_power_plant_periodic_settlement_from_parts(
             owner_agent_id: factory.builder_agent_id.clone(),
         };
     };
+    let effective_credit = gross_output_override
+        .unwrap_or(profile.gross_output_per_tick)
+        .max(0);
     let Ok(electricity_after) = checked_resource_add_v1(
         ResourceKind::Electricity,
         electricity_before,
-        profile.gross_output_per_tick,
+        effective_credit,
     ) else {
         return PowerPlantTickSettlementOutcome::StalledElectricityOverflow {
             owner_agent_id: factory.builder_agent_id.clone(),
             electricity_before,
-            attempted_credit: profile.gross_output_per_tick,
+            attempted_credit: effective_credit,
         };
     };
 
@@ -156,7 +185,7 @@ pub fn plan_power_plant_periodic_settlement_from_parts(
         factory_id: factory.factory_id.clone(),
         owner_agent_id: factory.builder_agent_id.clone(),
         electricity_before,
-        electricity_credited: profile.gross_output_per_tick,
+        electricity_credited: effective_credit,
         electricity_after,
         fuel_debit,
     })
