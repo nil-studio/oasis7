@@ -687,14 +687,18 @@ impl WorldState {
                 slot.revision
             )));
         }
-        self.release_active_beacon_escrow(
+        let mut staged = self.clone();
+        let (rcpt, evs) = staged.release_active_beacon_escrow_step(
             &mut registry,
             slot,
             action_id,
             request_id,
             EscrowBeaconStatus::Cancelled,
             now,
-        )
+        )?;
+        let enc = staged.store_spatial_beacon_registry(&registry);
+        *self = staged;
+        Ok((rcpt, evs, enc))
     }
     pub fn expire_due_site_beacons(
         &mut self,
@@ -752,21 +756,6 @@ impl WorldState {
             }
         }
         Ok(Ok((receipts, all_events)))
-    }
-    fn release_active_beacon_escrow(
-        &mut self,
-        reg: &mut SpatialBeaconRegistryV1,
-        slot: EscrowBeaconSlot,
-        aid: ActionId,
-        req: &str,
-        st: EscrowBeaconStatus,
-        now: WorldTime,
-    ) -> Result<SiteBeaconReleasedResultV1, WorldError> {
-        let mut staged = self.clone();
-        let (rcpt, evs) = staged.release_active_beacon_escrow_step(reg, slot, aid, req, st, now)?;
-        let enc = staged.store_spatial_beacon_registry(reg);
-        *self = staged;
-        Ok((rcpt, evs, enc))
     }
     fn release_active_beacon_escrow_step(
         &mut self,

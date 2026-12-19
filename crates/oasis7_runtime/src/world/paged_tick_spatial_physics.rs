@@ -27,34 +27,10 @@ pub(super) fn decode_json_metered<T: DeserializeOwned, C: FnMut() -> bool>(
     raw: &[u8],
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<T> {
-    struct R<'a, 'b, C>(
-        &'a [u8],
-        &'a mut ControlPageContext<'b, C>,
-        Option<PagedActionError>,
-    );
-    impl<C: FnMut() -> bool> std::io::Read for R<'_, '_, C> {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            let n = self.0.len().min(buf.len()).min(256);
-            if n == 0 {
-                return Ok(0);
-            }
-            self.1
-                .charge_work(1 + (n as u64).div_ceil(32), n as u64)
-                .map_err(|e| {
-                    self.2 = Some(PagedActionError::from(e));
-                    std::io::Error::other("paid spatial work")
-                })?;
-            buf[..n].copy_from_slice(&self.0[..n]);
-            self.0 = &self.0[n..];
-            Ok(n)
-        }
+    for ch in raw.chunks(256) {
+        ctx.charge_work(1 + (ch.len() as u64).div_ceil(32), ch.len() as u64)?;
     }
-    let mut r = R(raw, ctx, None);
-    let parsed = serde_json::from_reader(&mut r);
-    match r.2 {
-        Some(err) => Err(err),
-        None => parsed.map_err(|_| invalid()),
-    }
+    serde_json::from_slice(raw).map_err(|_| invalid())
 }
 #[derive(serde::Deserialize)]
 pub(in super::super) struct BudgetedSiteEnv {
