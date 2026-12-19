@@ -667,6 +667,20 @@ def _compute_monotonic_rings(
     return memo_ring, memo_depth
 
 
+def _extract_validated_split_from(meta_ci: Mapping[str, Any], pkg_name: str) -> str | None:
+    raw_split_from = meta_ci.get("split_from")
+    if raw_split_from is None:
+        return None
+    if not isinstance(raw_split_from, str):
+        raise ShadowParityError(f"invalid split_from {raw_split_from!r} for package {pkg_name!r}")
+    parent = raw_split_from.strip()
+    if not parent or parent == pkg_name:
+        raise ShadowParityError(
+            f"invalid or self-referential split_from {raw_split_from!r} for package {pkg_name!r}"
+        )
+    return parent
+
+
 def build_live_shadow_workspace_capabilities(
     repo_root: Path | str,
     *,
@@ -772,6 +786,7 @@ def build_live_shadow_workspace_capabilities(
                 or ()
             )
             pkg_lanes = sorted(meta_ci.get("required_lanes") or lanes)
+            pkg_split_from = _extract_validated_split_from(meta_ci, pkg_name)
             legacy_lines.extend(
                 [
                     "",
@@ -784,6 +799,7 @@ def build_live_shadow_workspace_capabilities(
             pkg_caps = []
             pkg_forbidden = []
             pkg_lanes = lanes
+            pkg_split_from = None
             legacy_lines.extend(
                 [
                     "",
@@ -805,6 +821,8 @@ def build_live_shadow_workspace_capabilities(
                 f"required_lanes = {_toml_str_list(pkg_lanes)}",
             ]
         )
+        if pkg_split_from is not None:
+            baseline_lines.append(f"split_from = {_toml_quote(pkg_split_from)}")
 
     return {
         "baseline_graph_toml": "\n".join(baseline_lines) + "\n",
