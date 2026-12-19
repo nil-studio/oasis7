@@ -150,9 +150,15 @@ fn real_two_endpoint_idempotency_and_offline_evidence() {
         Err(ProtocolError::Invalid(_))
     ));
     for epoch in [0, 3, 5] {
-        assert!(c.submit(epoch, &head, request("2"), record()).is_err());
+        assert_err_contains(
+            c.submit(epoch, &head, request("2"), record()),
+            "fixed epoch mismatch",
+        );
     }
-    assert!(c.submit(4, &genesis, request("2"), record()).is_err());
+    assert_err_contains(
+        c.submit(4, &genesis, request("2"), record()),
+        "expected parent mismatch",
+    );
     let second = qualified(c.submit(4, &head, request("2"), record()).unwrap());
     let second_head = verify_evidence(&second, &trust(), &head).unwrap();
     let (p, r) = c.into_endpoints();
@@ -175,22 +181,22 @@ fn rejects_incomplete_closure_and_resource_capacity() {
     good.validate().unwrap();
     let mut bad = good.clone();
     bad.objects.pop();
-    assert!(bad.validate().is_err());
+    assert_err_contains(bad.validate(), "declared artifact missing");
     let mut bad = good.clone();
     bad.objects[0].bytes[0] ^= 1;
-    assert!(bad.validate().is_err());
+    assert_err_contains(bad.validate(), "artifact byte hash mismatch");
     let mut bad = good.clone();
     bad.objects[0].references.push("d".repeat(64));
-    assert!(bad.validate().is_err());
+    assert_err_contains(bad.validate(), "declared artifact missing");
     let mut bad = good.clone();
     bad.roots.remove(&ArtifactRole::Wasm);
-    assert!(bad.validate().is_err());
+    assert_err_contains(bad.validate(), "record requires all nine roles");
     let mut bad = good.clone();
     bad.objects.push(bad.objects[0].clone());
-    assert!(bad.validate().is_err());
+    assert_err_contains(bad.validate(), "objects must be strictly hash ordered");
     let mut bad = good;
     bad.objects[0].bytes = vec![0; package::MAX_RECORD_BYTES + 1];
-    assert!(bad.validate().is_err());
+    assert_err_contains(bad.validate(), "record byte/reference limit");
     // Hit ArtifactObject.bytes; wrong outer shape rejection is not capacity proof.
     let mut bytes = vec![0xa3];
     bytes.extend(serde_cbor::to_vec(&"content_hash").unwrap());
@@ -211,15 +217,18 @@ fn prepare_only_does_not_qualify_and_competing_parent_has_one_decision() {
     let b = proposal("b", &genesis);
     p.prepare(&a).unwrap();
     let ra = r.prepare(&a).unwrap();
-    assert!(p.prepare(&b).is_err());
-    assert!(r.prepare(&b).is_err());
+    assert_err_contains(p.prepare(&b), "slot already reserved by another proposal");
+    assert_err_contains(r.prepare(&b), "slot already reserved by another proposal");
     let rb = ra.clone();
     assert!(matches!(
         p.lookup(&request("a")).unwrap(),
         EndpointStatus::Prepared(_)
     ));
     let pr = p.decide_primary(&a, &ra).unwrap();
-    assert!(p.decide_primary(&b, &rb).is_err());
+    assert_err_contains(
+        p.decide_primary(&b, &rb),
+        "receipt role/stage/identity/digest",
+    );
     assert!(matches!(
         p.lookup(&request("a")).unwrap(),
         EndpointStatus::DecisionUnqualified(_)
@@ -234,10 +243,16 @@ fn prepare_only_does_not_qualify_and_competing_parent_has_one_decision() {
     };
     let mut premature = e.clone();
     premature.replica_receipt = ra;
-    assert!(verify_evidence(&premature, &trust(), &genesis).is_err());
+    assert_err_contains(
+        verify_evidence(&premature, &trust(), &genesis),
+        "receipt role/stage/identity/digest",
+    );
     p.finalize(&e).unwrap();
     r.finalize(&e).unwrap();
-    assert!(r.decide_replica(&b, &rb, &e.primary_receipt).is_err());
+    assert_err_contains(
+        r.decide_replica(&b, &rb, &e.primary_receipt),
+        "receipt role/stage/identity/digest",
+    );
     assert!(matches!(
         r.lookup(&request("b")).unwrap(),
         EndpointStatus::NotRecorded
@@ -254,27 +269,48 @@ fn forgery_cross_world_wrong_writer_and_distinct_role_trust() {
     let e = qualified(c.submit(4, &genesis, request("x"), record()).unwrap());
     let mut bad = e.clone();
     bad.replica_receipt.signature_hex = bad.primary_receipt.signature_hex.clone();
-    assert!(verify_evidence(&bad, &trust(), &genesis).is_err());
+    assert_err_contains(
+        verify_evidence(&bad, &trust(), &genesis),
+        "receipt/proposal signature",
+    );
     let mut bad = e.clone();
     bad.replica_receipt.signature_hex = bad.replica_receipt.signature_hex.to_uppercase();
-    assert!(verify_evidence(&bad, &trust(), &genesis).is_err());
+    assert_err_contains(
+        verify_evidence(&bad, &trust(), &genesis),
+        "canonical signature required",
+    );
     let mut bad = e.clone();
     bad.proposal.body.record.after_state_root = "e".repeat(64);
-    assert!(verify_evidence(&bad, &trust(), &genesis).is_err());
+    assert_err_contains(
+        verify_evidence(&bad, &trust(), &genesis),
+        "receipt/proposal signature",
+    );
     let mut other = trust();
     other.world_id = "another".into();
-    assert!(verify_evidence(&e, &other, &genesis).is_err());
+    assert_err_contains(
+        verify_evidence(&e, &other, &genesis),
+        "proposal identity/schema/scope",
+    );
     let mut other = trust();
     other.replica_key = other.primary_key.clone();
-    assert!(other.validate().is_err());
+    assert_err_contains(
+        other.validate(),
+        "fixed identity/positive epoch/distinct writer",
+    );
     let mut other = trust();
     other.replica_id = other.primary_id.clone();
-    assert!(other.validate().is_err());
+    assert_err_contains(
+        other.validate(),
+        "fixed identity/positive epoch/distinct writer",
+    );
     let mut forged = proposal("y", &c.heads().0);
     forged.signature_hex = crypto::sign_proposal(forged.body.clone(), &key(9))
         .unwrap()
         .signature_hex;
-    assert!(c.endpoints_mut().0.prepare(&forged).is_err());
+    assert_err_contains(
+        c.endpoints_mut().0.prepare(&forged),
+        "receipt/proposal signature",
+    );
     drop(c);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -359,7 +395,10 @@ fn either_endpoint_loss_recovers_from_complete_evidence_and_minimum_anchor() {
         });
         std::fs::remove_dir_all(&path).unwrap();
         let n = if role == EndpointRole::Primary { 2 } else { 3 };
-        assert!(FileEndpoint::open(&path, trust(), role, key(n), &head).is_err());
+        assert_err_contains(
+            FileEndpoint::open(&path, trust(), role, key(n), &head),
+            "archive ancestry position",
+        );
         let restored =
             FileEndpoint::restore(&path, trust(), role, key(n), &head, &history).unwrap();
         assert_eq!(restored.head(), head);
@@ -374,3 +413,15 @@ fn either_endpoint_loss_recovers_from_complete_evidence_and_minimum_anchor() {
 
 #[path = "trust_disagreement_tests.rs"]
 mod trust_disagreement_tests;
+
+#[track_caller]
+fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        rendered.contains(expected),
+        "expected error containing {expected:?}, got {rendered}"
+    );
+}
