@@ -21,6 +21,10 @@ fn projection_cache() -> &'static ProjectionCache {
     CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(64)))
 }
 
+fn err(id: String, code: &str, msg: impl Into<String>) -> AgencyControlResponse {
+    AgencyControlResponse::error(id, code, msg)
+}
+
 fn snapshot_fingerprint(s: &WorldSnapshot) -> Option<u64> {
     let pg = s.player_gameplay.as_ref()?;
     let mut h = DefaultHasher::new();
@@ -72,27 +76,27 @@ impl ViewerRuntimeLiveServer {
         let id = req.request_id.clone();
         let ro = req.command.is_read_only();
         if self.chain_link_enabled() && !ro {
-            return AgencyControlResponse::error(
+            return err(
                 id,
                 "canonical_agency_control_unavailable",
-                "world service has no canonical standing-policy capability",
+                "no canonical standing-policy capability",
             );
         }
         if !ro
             && (self.resolve_authoritative_recovery_write_fence().is_err()
                 || self.authoritative_recovery_write_fence.is_some())
         {
-            return AgencyControlResponse::error(
+            return err(
                 id,
                 "runtime_recovery_fenced",
-                "standing-policy controls unavailable during recovery",
+                "standing-policy controls fenced during recovery",
             );
         }
         if req.world_id != self.config.world_id || req.reorg_epoch != self.reorg_epoch {
-            return AgencyControlResponse::error(
+            return err(
                 id,
                 "stale_world_position",
-                "request world or reorg epoch is no longer current",
+                "world or reorg epoch is not current",
             );
         }
         match self
@@ -106,10 +110,10 @@ impl ViewerRuntimeLiveServer {
                 );
             }
             Ok(StandingPolicyReplayMatchV1::IdentityConflict) => {
-                return AgencyControlResponse::error(
+                return err(
                     id,
                     "policy_identity_conflict",
-                    "request_id already exists with a different command",
+                    "request_id exists with a different command",
                 );
             }
             Ok(StandingPolicyReplayMatchV1::NoMatch) => {}
@@ -121,7 +125,7 @@ impl ViewerRuntimeLiveServer {
                 .llm_sidecar
                 .validate_player_auth_nonce(&req.player_id, nonce)
         {
-            return AgencyControlResponse::error(id, "auth_nonce_replay", m);
+            return err(id, "auth_nonce_replay", m);
         }
         let mut next = self.world.clone();
         let out = match next
@@ -135,7 +139,7 @@ impl ViewerRuntimeLiveServer {
                 .llm_sidecar
                 .consume_player_auth_nonce(&req.player_id, nonce)
         {
-            return AgencyControlResponse::error(id, "auth_nonce_replay", m);
+            return err(id, "auth_nonce_replay", m);
         }
         if out.disposition == StandingPolicyControlDispositionV1::Applied {
             self.world = next;
@@ -195,9 +199,14 @@ impl ViewerRuntimeLiveServer {
             });
         let own =
             player_id.is_some() && agent_id.is_some() && f.live_owner_id.as_deref() == player_id;
+        let (standing_policies, standing_policy_events) = if own {
+            (f.standing_policies, f.standing_policy_events)
+        } else {
+            (Vec::new(), Vec::new())
+        };
         PlayerFlywheelReadProjectionV1 {
-            standing_policies: own.then_some(f.standing_policies).unwrap_or_default(),
-            standing_policy_events: own.then_some(f.standing_policy_events).unwrap_or_default(),
+            standing_policies,
+            standing_policy_events,
             dilemma_inbox,
             starter_cognitive_folding,
         }
@@ -217,5 +226,5 @@ fn map_policy_error(
         StandingPolicyControlStageV1::Revision => "policy_revision_stale",
         StandingPolicyControlStageV1::Apply => "policy_control_rejected",
     };
-    AgencyControlResponse::error(id, code, detail)
+    err(id, code, detail)
 }
