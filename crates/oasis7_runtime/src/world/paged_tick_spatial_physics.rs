@@ -248,6 +248,32 @@ impl<C: FnMut() -> bool> ProjScan<'_, '_, '_, C> {
             .ok_or_else(invalid)
     }
 }
+fn top_key<C: FnMut() -> bool>(sc: &mut ProjScan<'_, '_, '_, C>, kr: Span) -> Result<u8> {
+    let raw = &sc.0[kr];
+    let mut tmp = String::new();
+    let s = if !sc.2 {
+        let mut at = 0;
+        let Some((3, n)) = cbor_head(raw, &mut at) else {
+            return Err(invalid());
+        };
+        std::str::from_utf8(&raw[at..at + n]).map_err(|_| invalid())?
+    } else if !raw.contains(&b'\\') {
+        std::str::from_utf8(&raw[1..raw.len() - 1]).map_err(|_| invalid())?
+    } else {
+        let need = raw.len().saturating_add(32);
+        if sc.3.bytes().checked_add(need).is_none_or(|t| t > sc.4) {
+            return Err(invalid());
+        }
+        let _g = sc.5.memory_budget().reserve(need, MemoryClass::Ordinary)?;
+        tmp = serde_json::from_slice(raw).map_err(|_| invalid())?;
+        &tmp
+    };
+    Ok(match s {
+        "site_environments" => 1,
+        "spatial_crises_v2" => 2,
+        _ => 0,
+    })
+}
 impl BudgetedSpatialPhysics {
     pub(in super::super) fn decode_from_state<C: FnMut() -> bool>(
         state: &crate::WorldState,
@@ -269,7 +295,7 @@ impl BudgetedSpatialPhysics {
         if !is_json {
             ctx.preflight_definite_cbor(b)?;
         }
-        let base = size_of::<Self>() + 128;
+        let base = size_of::<Self>();
         if base > max {
             return Err(invalid());
         }
@@ -279,42 +305,33 @@ impl BudgetedSpatialPhysics {
         let (mut sites, mut crises, mut seen) = (BTreeMap::new(), Vec::new(), (false, false));
         let node = requested_btree_bytes::<String, BudgetedSiteEnv>(1).unwrap_or(256)
             + size_of::<BudgetedSiteEnv>();
-        sc.each_entry(0..b.len(), 0, |sc, kr, vr| {
-            if !is_json && b[kr.start] >> 5 != 3 {
-                return Err(invalid());
-            }
-            let key = (kr.len() <= 64)
-                .then(|| dec_slice::<String>(is_json, &b[kr]))
-                .transpose()?;
-            match key.as_deref() {
-                Some("site_environments") => {
-                    if std::mem::replace(&mut seen.0, true) {
-                        return Err(invalid());
-                    }
-                    sc.reserve_more(512)?;
-                    sc.each_entry(vr, 1, |sc, skr, svr| {
-                        let need = node.saturating_add((skr.len() + svr.len()).saturating_mul(2));
-                        sc.reserve_more(need)?;
-                        sites.insert(dec_slice(is_json, &b[skr])?, dec_slice(is_json, &b[svr])?);
-                        Ok(())
-                    })
+        sc.each_entry(0..b.len(), 0, |sc, kr, vr| match top_key(sc, kr)? {
+            1 => {
+                if std::mem::replace(&mut seen.0, true) {
+                    return Err(invalid());
                 }
-                Some("spatial_crises_v2") if include_crises => {
-                    if std::mem::replace(&mut seen.1, true) {
-                        return Err(invalid());
-                    }
-                    sc.reserve_more(512)?;
-                    sc.each_entry(vr, 1, |sc, _, cvr| {
-                        let need =
-                            (2 * size_of::<CrisisInstanceV2>()).saturating_add(cvr.len() * 2);
-                        sc.reserve_more(need)?;
-                        crises.try_reserve(1).map_err(|_| invalid())?;
-                        crises.push(dec_slice(is_json, &b[cvr])?);
-                        Ok(())
-                    })
-                }
-                _ => Ok(()),
+                sc.reserve_more(512)?;
+                sc.each_entry(vr, 1, |sc, skr, svr| {
+                    let need = node.saturating_add((skr.len() + svr.len()).saturating_mul(2));
+                    sc.reserve_more(need)?;
+                    sites.insert(dec_slice(is_json, &b[skr])?, dec_slice(is_json, &b[svr])?);
+                    Ok(())
+                })
             }
+            2 if include_crises => {
+                if std::mem::replace(&mut seen.1, true) {
+                    return Err(invalid());
+                }
+                sc.reserve_more(512)?;
+                sc.each_entry(vr, 1, |sc, _, cvr| {
+                    let need = (2 * size_of::<CrisisInstanceV2>()).saturating_add(cvr.len() * 2);
+                    sc.reserve_more(need)?;
+                    crises.try_reserve(1).map_err(|_| invalid())?;
+                    crises.push(dec_slice(is_json, &b[cvr])?);
+                    Ok(())
+                })
+            }
+            _ => Ok(()),
         })?;
         let _fee = sc.3;
         Ok(Some(Self {

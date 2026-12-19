@@ -83,25 +83,18 @@ impl<'a, 'b, C: FnMut() -> bool> Meter<'a, 'b, C> {
         self.more(need)
     }
 }
+type SSet = BTreeSet<String>;
 #[derive(Default)]
-struct BeaconTargets {
-    agents: BTreeSet<String>,
-    sites: BTreeSet<String>,
-    kinds: BTreeSet<String>,
-    oc_accts: BTreeSet<String>,
-    ledgers: Vec<MaterialLedgerId>,
-}
+struct BeaconTargets(SSet, SSet, SSet, SSet, Vec<MaterialLedgerId>);
 impl BeaconTargets {
     fn from_scope(
         now: WorldTime,
         reg: &SpatialBeaconRegistryV1,
         action: Option<(&str, &Cmd)>,
     ) -> Self {
-        let mut t = Self {
-            agents: BTreeSet::from([ESCROW_BEACON_ELECTRICITY_CUSTODY_AGENT_ID.into()]),
-            ledgers: vec![MaterialLedgerId::World],
-            ..Default::default()
-        };
+        let mut t = Self::default();
+        t.0.insert(ESCROW_BEACON_ELECTRICITY_CUSTODY_AGENT_ID.into());
+        t.4.push(MaterialLedgerId::World);
         let Some((actor, cmd)) = action else {
             for s in reg.beacons_by_id.values() {
                 if s.is_active() && now >= s.expires_at_tick {
@@ -110,8 +103,8 @@ impl BeaconTargets {
             }
             return t;
         };
-        t.agents.insert(actor.into());
-        t.oc_accts.insert(actor.into());
+        t.0.insert(actor.into());
+        t.3.insert(actor.into());
         let (sid, bid) = match cmd {
             Cmd::PostSiteBeacon {
                 beacon_id: b,
@@ -120,11 +113,10 @@ impl BeaconTargets {
                 material_kind: k,
                 ..
             } => {
-                t.kinds.insert(k.clone());
-                t.oc_accts.insert(escrow_beacon_oc_custody_account(s, b));
-                for x in [l, &escrow_beacon_material_custody_ledger(s, b)] {
-                    t.push_ledger(x);
-                }
+                t.2.insert(k.clone());
+                t.3.insert(escrow_beacon_oc_custody_account(s, b));
+                t.push_ledger(l);
+                t.push_ledger(&escrow_beacon_material_custody_ledger(s, b));
                 (s, b)
             }
             Cmd::FulfillSiteBeacon {
@@ -142,7 +134,7 @@ impl BeaconTargets {
                 ..
             } => (s, b),
         };
-        t.sites.insert(sid.clone());
+        t.1.insert(sid.clone());
         if let Some(s) = reg.beacons_by_id.get(bid) {
             t.add_slot(s);
         }
@@ -150,20 +142,20 @@ impl BeaconTargets {
     }
     fn push_ledger(&mut self, l: &MaterialLedgerId) {
         match l {
-            MaterialLedgerId::Site(s) => _ = self.sites.insert(s.clone()),
-            MaterialLedgerId::Agent(a) => _ = self.agents.insert(a.clone()),
+            MaterialLedgerId::Site(s) => _ = self.1.insert(s.clone()),
+            MaterialLedgerId::Agent(a) => _ = self.0.insert(a.clone()),
             _ => {}
         }
-        if !self.ledgers.contains(l) {
-            self.ledgers.push(l.clone());
+        if !self.4.contains(l) {
+            self.4.push(l.clone());
         }
     }
     fn add_slot(&mut self, s: &EscrowBeaconSlot) {
-        self.agents.insert(s.maker_owner_id.clone());
-        self.sites.insert(s.site_id.clone());
+        self.0.insert(s.maker_owner_id.clone());
+        self.1.insert(s.site_id.clone());
         self.oc_accts
             .extend([s.maker_owner_id.clone(), s.oc_custody_account_id()]);
-        self.kinds.insert(s.material_kind.clone());
+        self.2.insert(s.material_kind.clone());
         self.push_ledger(&s.maker_material_ledger);
         self.push_ledger(&s.material_custody_ledger());
     }
@@ -263,13 +255,11 @@ where
 {
     fn latest_mod_bytes(&self) -> Result<Option<&[u8]>> {
         let k = M4_SPATIAL_BEACON_STATE_KEY;
-        if let Some(s) = self.commands.stage.as_ref()
-            && let Some(b) = s
-                .indexed_state_root_fields(self.control)?
-                .module_states
-                .get(k)
-        {
-            return Ok(Some(b.as_slice()));
+        if let Some(s) = self.commands.stage.as_ref() {
+            let f = s.indexed_state_root_fields(self.control)?;
+            if let Some(b) = f.module_states.get(k) {
+                return Ok(Some(b.as_slice()));
+            }
         }
         Ok(self.base.state.module_states.get(k).map(Vec::as_slice))
     }
@@ -280,16 +270,11 @@ where
     ) -> Result<(crate::WorldState, MemoryReservation)> {
         let now = self.clock.time();
         let mod_bytes = self.latest_mod_bytes()?.unwrap_or_default();
-        let st_res = self
-            .commands
-            .stage
-            .as_ref()
-            .map(|s| s.indexed_state_root_fields(self.control))
-            .transpose()?;
-        let (stocks, ex) = (
-            st_res.map(|f| f.agent_resources),
-            4 * size_of::<crate::WorldState>() + 16384,
-        );
+        let st = match self.commands.stage.as_ref() {
+            Some(s) => Some(s.indexed_state_root_fields(self.control)?.agent_resources),
+            None => None,
+        };
+        let ex = 4 * size_of::<crate::WorldState>() + 16384;
         self.contribute(|ctx| {
             let (base, mut m) = (&self.base.state, Meter::new(mod_bytes.len(), ex, max, ctx)?);
             let reg: SpatialBeaconRegistryV1 = decode_json_metered(mod_bytes, m.2)?;
@@ -306,7 +291,7 @@ where
                 cand.module_states
                     .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), mod_bytes.to_vec());
             }
-            for l in &t.ledgers {
+            for l in &t.4 {
                 let MaterialLedgerId::Factory(fid) = l else {
                     continue;
                 };
@@ -318,12 +303,12 @@ where
                 if let Some(fr) = self.factories.read(fid, m.2)? {
                     let f = fr.factory();
                     m.pay(f)?;
-                    t.sites.insert(f.site_id.clone());
+                    t.1.insert(f.site_id.clone());
                     cand.factories.insert(fid.clone(), f.clone());
                 }
             }
             let mut locs = BTreeSet::new();
-            for sid in &t.sites {
+            for sid in &t.1 {
                 pay_lookup(debits.recovery.sites.len(), sid, m.2)?;
                 pay_lookup(base.factory_site_authorities.len(), sid, m.2)?;
                 let site_au = debits.recovery.sites.get(sid.as_str()).copied();
@@ -333,7 +318,7 @@ where
                     cand.factory_site_authorities.insert(sid.clone(), a.clone());
                 }
             }
-            for aid in &t.agents {
+            for aid in &t.0 {
                 pay_lookup(debits.recovery.locations.len(), aid, m.2)?;
                 pay_lookup(base.agent_location_authorities.len(), aid, m.2)?;
                 let loc_au = debits.recovery.locations.get(aid.as_str()).copied();
@@ -351,13 +336,20 @@ where
                     cand.location_anchors.insert(lid.clone(), a.clone());
                 }
             }
-            for mk in &t.kinds {
+            if cand.location_anchors.is_empty()
+                && let Some((k, a)) = base.location_anchors.iter().next()
+            {
+                m.pay(a)?;
+                m.more(k.len() + 64)?;
+                cand.location_anchors.insert(k.clone(), a.clone());
+            }
+            for mk in &t.2 {
                 pay_lookup(base.material_profiles.len(), mk, m.2)?;
                 if let Some(p) = self.transit.material_profile(mk) {
                     m.pay(p)?;
                     cand.material_profiles.insert(mk.clone(), p.clone());
                 }
-                for l in &t.ledgers {
+                for l in &t.4 {
                     let v = self.materials.raw_balance(l, mk, m.2)?;
                     if v > 0 {
                         m.more(mk.len() + 256)?;
@@ -371,13 +363,13 @@ where
                     }
                 }
             }
-            for id in &t.agents {
+            for id in &t.0 {
                 if self.agents.read(id, m.2)?.is_none() {
                     continue;
                 }
                 m.more(id.len() * 4 + 4 * size_of::<AgentCell>())?;
                 let mut cell = AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), now);
-                let elec = if let Some(st) = stocks
+                let elec = if let Some(st) = st
                     && let Some(r) = st.get(id)
                 {
                     pay_lookup(st.len(), id, m.2)?;
@@ -394,7 +386,7 @@ where
             let sup = self.starter_claims.supply(m.2)?;
             m.pay(sup)?;
             cand.main_token_supply = sup.clone();
-            for acct in &t.oc_accts {
+            for acct in &t.3 {
                 if let Some(bal) = self.starter_claims.account(acct, m.2)? {
                     m.pay(bal)?;
                     cand.main_token_balances.insert(acct.clone(), bal.clone());
