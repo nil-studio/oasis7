@@ -2,21 +2,17 @@
 //! and 7-bucket M4 -> 4-state pipeline summary projection (`Viewer §8.5` item 2).
 
 use oasis7_agent_api::dilemma_projection::{
-    DilemmaInboxView, FoldedResourceReadoutV1, FourStatePipelineSummaryV1,
-    M4LifecycleBucketEntryV1, M4LifecycleBucketKindV1, SecondaryMetricKindV1,
-    SecondaryMetricReadoutV1, StarterCognitiveFoldingViewV1,
+    FoldedResourceReadoutV1, FourStatePipelineSummaryV1, M4LifecycleBucketEntryV1,
+    M4LifecycleBucketKindV1, SecondaryMetricKindV1, SecondaryMetricReadoutV1,
+    StarterCognitiveFoldingViewV1,
 };
-use oasis7_agent_api::standing_policy::{
-    StandingPolicyLifecycleEventV1, StandingPolicyStatusV1, StandingPolicyV1,
-};
+use oasis7_agent_api::standing_policy::{StandingPolicyStatusV1, StandingPolicyV1};
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
 use oasis7_world_state::{
     DomainEvent, FactoryProductionFailureDispositionV1, FactoryProductionStatus, MaterialLedgerId,
     WorldState,
 };
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone)]
@@ -32,51 +28,6 @@ pub struct StarterCognitiveFoldingInputV1<'a> {
     pub committed_receipts: &'a [crate::dilemma_inbox::DilemmaCommittedReceiptV1],
     pub retained_domain_events: &'a [(u64, DomainEvent)],
     pub requester_transit_job_ids: &'a [u64],
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct PlayerFlywheelReadProjectionV1 {
-    #[serde(default)]
-    pub standing_policies: Vec<StandingPolicyV1>,
-    #[serde(default)]
-    pub standing_policy_events: Vec<StandingPolicyLifecycleEventV1>,
-    #[serde(default)]
-    pub delegation_authorizations: Vec<AgentDelegationAuthorizationV1>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub primary_intent_request_digest: Option<String>,
-    pub dilemma_inbox: DilemmaInboxView,
-    pub starter_cognitive_folding: StarterCognitiveFoldingViewV1,
-}
-
-impl PlayerFlywheelReadProjectionV1 {
-    pub fn inject_into_player_gameplay_json(&self, player_gameplay: &mut Value) {
-        let Some(obj) = player_gameplay.as_object_mut() else {
-            return;
-        };
-        obj.insert(
-            "standing_policies".to_string(),
-            json!(self.standing_policies),
-        );
-        obj.insert(
-            "standing_policy_events".to_string(),
-            json!(self.standing_policy_events),
-        );
-        obj.insert(
-            "delegation_authorizations".into(),
-            json!(self.delegation_authorizations),
-        );
-        if let (Some(d), Some(pi)) = (
-            &self.primary_intent_request_digest,
-            obj.get_mut("primary_intent").and_then(Value::as_object_mut),
-        ) {
-            pi.insert("request_digest".into(), json!(d));
-        }
-        obj.insert("dilemma_inbox".to_string(), json!(self.dilemma_inbox));
-        obj.insert(
-            "starter_cognitive_folding".to_string(),
-            json!(self.starter_cognitive_folding),
-        );
-    }
 }
 
 use crate::dilemma_inbox::{ledger_owned_by_agent, owned_material_ledgers, resolve_live_owner_id};

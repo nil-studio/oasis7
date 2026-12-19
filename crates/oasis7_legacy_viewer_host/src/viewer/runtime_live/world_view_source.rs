@@ -78,6 +78,7 @@ impl ViewerRuntimeLiveServer {
 
 #[cfg(test)]
 pub(super) mod tests {
+    mod flywheel;
     mod metrics;
     mod public_history;
     mod snapshot_model;
