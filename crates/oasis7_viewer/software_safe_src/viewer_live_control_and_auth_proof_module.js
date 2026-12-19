@@ -1,3 +1,4 @@
+import { currentCanonicalReorgEpoch } from "./viewer_canonical_owner_read_module.js";
 import { quoteDependencyFingerprint } from "./viewer_quote_dependencies.js";
 import { buildAuthEnvelope, signAuthPayload } from "./viewer_auth_crypto.js";
 
@@ -23,41 +24,7 @@ export function createViewerLiveControlAndAuthProofModule({
     const gameplayAction = gameplayActionByProtocolAction(protocolAction);
     const disabledReason = String(gameplayAction?.disabled_reason || gameplayAction?.disabledReason || "").trim();
     if (!disabledReason) return null;
-    function sortJsonKeys(val) {
-    if (Array.isArray(val)) return val.map(sortJsonKeys);
-    if (val && typeof val === "object") {
-      return Object.fromEntries(Object.keys(val).sort().map((k) => [k, sortJsonKeys(val[k])]).filter(([, v]) => v !== undefined));
-    }
-    return val;
-  }
-
-  async function sendAgencyControl(agentId, command, requestIdOverride = null) {
-    await ensureHostedPlayerAuthAvailable();
-    const targetAgentId = String(agentId || state.auth.boundAgentId || "").trim();
-    if (!state.auth.available || !targetAgentId) throw new Error("agency control requires an authenticated bound Agent session");
-    await ensureRegisteredPlayerSession(targetAgentId);
-    const reqId = String(requestIdOverride || `sp-${nextRequestId()}`);
-    const nonce = nextAuthNonce();
-    const worldId = String(state.worldId || state.worldFeed?.worldId || "").trim();
-    const reorgEpoch = Number(state.reorgEpoch || 0);
-    const sortedCommand = sortJsonKeys(command);
-    const signingBytes = new TextEncoder().encode(JSON.stringify({
-      domain: "oasis7.viewer.agency-control.v1", version: 1, operation_request_id: reqId,
-      player_id: state.auth.playerId, public_key: state.auth.publicKey, agent_id: targetAgentId,
-      world_id: worldId, reorg_epoch: reorgEpoch, nonce, command: sortedCommand,
-    }));
-    const signature = await signAuthPayload(signingBytes, state.auth);
-    const frame = {
-      type: "agency_control_request", request_id: reqId, player_id: state.auth.playerId,
-      public_key: state.auth.publicKey, agent_id: targetAgentId, world_id: worldId,
-      reorg_epoch: reorgEpoch, command: sortedCommand,
-      auth: { scheme: "ed25519", player_id: state.auth.playerId, public_key: state.auth.publicKey, nonce, signature },
-    };
-    sendJson(frame);
-    return frame;
-  }
-
-  return {
+    return {
       reason: disabledReason,
       effect: `control blocked by gameplay gate: ${disabledReason}`,
       hint: state.snapshot?.player_gameplay?.next_step_hint || null,
@@ -208,6 +175,53 @@ export function createViewerLiveControlAndAuthProofModule({
       state.refineQuoteRequest = { status: "error", errorCode: "session_sync_failed", error: reason };
       return { ok: false, reason };
     }
+  }
+
+  function sortJsonKeys(val) {
+    if (Array.isArray(val)) return val.map(sortJsonKeys);
+    if (val && typeof val === "object") {
+      return Object.fromEntries(Object.keys(val).sort().map((k) => [k, sortJsonKeys(val[k])]).filter(([, v]) => v !== undefined && v !== null));
+    }
+    return val;
+  }
+
+  async function sendAgencyControl(agentId, command, requestIdOverride = null) {
+    const sock = getSocket();
+    if (!sock || sock.readyState !== WebSocket.OPEN) throw new Error("viewer websocket is not connected");
+    await ensureHostedPlayerAuthAvailable();
+    const targetAgentId = String(agentId || state.auth.boundAgentId || "").trim();
+    if (!state.auth.available || !targetAgentId) throw new Error("agency control requires an authenticated bound Agent session");
+    await ensureRegisteredPlayerSession(targetAgentId);
+    const feed = state.worldFeed;
+    const worldId = String(feed?.worldId || "").trim();
+    const reorgEpoch = currentCanonicalReorgEpoch(state);
+    if (!["ready", "replay", "empty"].includes(feed?.status) || !worldId || reorgEpoch == null || feed?.stale === true) {
+      throw new Error("agency control requires current worldFeed authority");
+    }
+    const reqId = String(requestIdOverride || `sp-${nextRequestId()}`);
+    const nonce = nextAuthNonce();
+    const sortedCommand = sortJsonKeys(command);
+    const signingBytes = new TextEncoder().encode(JSON.stringify({
+      domain: "oasis7.viewer.agency-control.v1", version: 1, operation_request_id: reqId,
+      player_id: state.auth.playerId, public_key: state.auth.publicKey, agent_id: targetAgentId,
+      world_id: worldId, reorg_epoch: reorgEpoch, nonce, command: sortedCommand,
+    }));
+    const signature = await signAuthPayload(signingBytes, state.auth);
+    if (getSocket() !== sock || sock.readyState !== WebSocket.OPEN
+      || !["ready", "replay", "empty"].includes(state.worldFeed?.status)
+      || state.worldFeed?.stale === true
+      || currentCanonicalReorgEpoch(state) !== reorgEpoch
+      || String(state.worldFeed?.worldId || "").trim() !== worldId) {
+      throw new Error("world authority changed during agency control signing");
+    }
+    const frame = {
+      type: "agency_control_request", request_id: reqId, player_id: state.auth.playerId,
+      public_key: state.auth.publicKey, agent_id: targetAgentId, world_id: worldId,
+      reorg_epoch: reorgEpoch, command: sortedCommand,
+      auth: { scheme: "ed25519", player_id: state.auth.playerId, public_key: state.auth.publicKey, nonce, signature },
+    };
+    sendJson(frame);
+    return { ok: true, frame };
   }
 
   return {

@@ -1161,7 +1161,7 @@ export {
   selectedAgentBindingInfo,
   selectedAgentExecutionDebugContext,
   selectedAgentId,
-  sendAgentChat,
+  sendAgencyControl, sendAgentChat,
   sendControl,
   sendGameplayAction,
   requestRefineQuote,

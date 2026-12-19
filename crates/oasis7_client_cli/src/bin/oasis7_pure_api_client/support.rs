@@ -354,16 +354,6 @@ pub(super) fn command_output(hello_ack: &Value, responses: &[CollectedResponse])
     })
 }
 
-pub(super) fn latest_snapshot(responses: &[CollectedResponse]) -> Option<&WorldSnapshot> {
-    responses
-        .iter()
-        .rev()
-        .find_map(|item| match &item.response {
-            ViewerResponse::Snapshot { snapshot } => Some(snapshot),
-            _ => None,
-        })
-}
-
 pub(super) fn print_json(value: &Value) -> Result<(), String> {
     let text = serde_json::to_string_pretty(value)
         .map_err(|err| format!("serialize output failed: {err}"))?;

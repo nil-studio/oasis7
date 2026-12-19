@@ -7,56 +7,57 @@ use oasis7_runtime_host::flywheel_projection::{
     HostAgentFlywheelFactsV1, collect_host_agent_flywheel_facts,
     infer_consumed_secondary_metrics_for_action,
 };
-use oasis7_world_projection::dilemma_inbox::{
-    DilemmaCommittedReceiptV1, DilemmaInboxProjectionInputV1, build_dilemma_inbox_view,
-};
-use oasis7_world_projection::starter_cognitive_folding::{
-    PlayerFlywheelReadProjectionV1, StarterCognitiveFoldingInputV1,
-    build_starter_cognitive_folding_view,
-};
+use oasis7_world_projection::{dilemma_inbox::*, starter_cognitive_folding::*};
 use oasis7_world_state::WorldState;
 use oasis7_world_state::standing_policy::StandingPolicyAgencyControlRequestV1;
-use std::collections::VecDeque;
-use std::collections::hash_map::DefaultHasher;
+use std::collections::{VecDeque, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, OnceLock};
 
-const MAX_CACHED_SNAPSHOT_PROJECTIONS: usize = 64;
 type ProjectionCache = Mutex<VecDeque<(u64, PlayerFlywheelReadProjectionV1)>>;
 
 fn projection_cache() -> &'static ProjectionCache {
     static CACHE: OnceLock<ProjectionCache> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_CACHED_SNAPSHOT_PROJECTIONS)))
+    CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(64)))
 }
 
-fn snapshot_fingerprint(snapshot: &WorldSnapshot) -> Option<u64> {
-    let pg = snapshot.player_gameplay.as_ref()?;
-    let mut hasher = DefaultHasher::new();
-    snapshot.time.hash(&mut hasher);
-    snapshot.next_event_id.hash(&mut hasher);
-    snapshot.next_action_id.hash(&mut hasher);
-    snapshot.journal_len.hash(&mut hasher);
-    pg.controlled_agent_id.hash(&mut hasher);
-    pg.player_session_bound.hash(&mut hasher);
-    pg.status_line.hash(&mut hasher);
-    if let Ok(bytes) = serde_json::to_vec(&snapshot.runtime_snapshot) {
-        bytes.hash(&mut hasher);
+fn snapshot_fingerprint(s: &WorldSnapshot) -> Option<u64> {
+    let pg = s.player_gameplay.as_ref()?;
+    let mut h = DefaultHasher::new();
+    (s.time, s.next_event_id, s.next_action_id, s.journal_len).hash(&mut h);
+    if let Ok(b) = serde_json::to_vec(pg) {
+        b.hash(&mut h);
     }
-    Some(hasher.finish())
+    if let Ok(b) = serde_json::to_vec(&s.runtime_snapshot) {
+        b.hash(&mut h);
+    }
+    Some(h.finish())
+}
+
+pub(super) fn cache_snapshot_flywheel_projection(
+    snapshot: &WorldSnapshot,
+    projection: PlayerFlywheelReadProjectionV1,
+) {
+    if let (Some(fp), Ok(mut g)) = (snapshot_fingerprint(snapshot), projection_cache().lock()) {
+        if g.len() >= 64 {
+            g.pop_front();
+        }
+        g.push_back((fp, projection));
+    }
 }
 
 pub(super) fn lookup_snapshot_flywheel_projection_for_response(
     response: &ViewerResponse,
 ) -> Option<PlayerFlywheelReadProjectionV1> {
-    let snapshot = match response {
-        ViewerResponse::Snapshot { snapshot } | ViewerResponse::ScopeSnapshot { snapshot, .. } => {
-            snapshot
-        }
-        _ => return None,
+    let (ViewerResponse::Snapshot { snapshot } | ViewerResponse::ScopeSnapshot { snapshot, .. }) =
+        response
+    else {
+        return None;
     };
     let fp = snapshot_fingerprint(snapshot)?;
-    let guard = projection_cache().lock().ok()?;
-    guard
+    projection_cache()
+        .lock()
+        .ok()?
         .iter()
         .rev()
         .find(|(k, _)| *k == fp)
@@ -66,177 +67,145 @@ pub(super) fn lookup_snapshot_flywheel_projection_for_response(
 impl ViewerRuntimeLiveServer {
     pub(super) fn handle_standing_policy_control_request(
         &mut self,
-        request: StandingPolicyAgencyControlRequestV1,
+        req: StandingPolicyAgencyControlRequestV1,
     ) -> AgencyControlResponse {
-        let req_id = request.request_id.clone();
-        if self.chain_link_enabled() && !request.command.is_read_only() {
+        let id = req.request_id.clone();
+        let ro = req.command.is_read_only();
+        if self.chain_link_enabled() && !ro {
             return AgencyControlResponse::error(
-                req_id,
+                id,
                 "canonical_agency_control_unavailable",
-                "world service has no registered canonical standing-policy capability",
+                "world service has no canonical standing-policy capability",
             );
         }
-        if !request.command.is_read_only()
+        if !ro
             && (self.resolve_authoritative_recovery_write_fence().is_err()
                 || self.authoritative_recovery_write_fence.is_some())
         {
             return AgencyControlResponse::error(
-                req_id,
+                id,
                 "runtime_recovery_fenced",
-                "standing-policy controls are unavailable while Runtime recovery is unresolved",
+                "standing-policy controls unavailable during recovery",
             );
         }
-        if request.world_id != self.config.world_id || request.reorg_epoch != self.reorg_epoch {
+        if req.world_id != self.config.world_id || req.reorg_epoch != self.reorg_epoch {
             return AgencyControlResponse::error(
-                req_id,
+                id,
                 "stale_world_position",
                 "request world or reorg epoch is no longer current",
             );
         }
         match self
             .world
-            .signed_standing_policy_control_replay(&request, &self.current_owner_authority())
+            .signed_standing_policy_control_replay(&req, &self.current_owner_authority())
         {
-            Ok(StandingPolicyReplayMatchV1::ExactReplay(res)) => {
+            Ok(StandingPolicyReplayMatchV1::ExactReplay(r)) => {
                 return AgencyControlResponse::success(
-                    req_id,
-                    serde_json::to_value(*res).unwrap_or_default(),
+                    id,
+                    serde_json::to_value(*r).unwrap_or_default(),
                 );
             }
             Ok(StandingPolicyReplayMatchV1::IdentityConflict) => {
                 return AgencyControlResponse::error(
-                    req_id,
+                    id,
                     "policy_identity_conflict",
-                    "request_id already exists with a different standing-policy command",
+                    "request_id already exists with a different command",
                 );
             }
             Ok(StandingPolicyReplayMatchV1::NoMatch) => {}
-            Err(err) => return map_policy_error(req_id, err.stage, &format!("{:?}", err.source)),
+            Err(e) => return map_policy_error(id, e.stage, &format!("{:?}", e.source)),
         }
-        let nonce = request.auth.as_ref().map_or(0, |proof| proof.nonce);
-        if !request.command.is_read_only()
-            && let Err(msg) = self
+        let nonce = req.auth.as_ref().map_or(0, |p| p.nonce);
+        if !ro
+            && let Err(m) = self
                 .llm_sidecar
-                .validate_player_auth_nonce(&request.player_id, nonce)
+                .validate_player_auth_nonce(&req.player_id, nonce)
         {
-            return AgencyControlResponse::error(req_id, "auth_nonce_replay", msg);
+            return AgencyControlResponse::error(id, "auth_nonce_replay", m);
         }
-        let mut candidate = self.world.clone();
-        let outcome = match candidate
-            .apply_signed_standing_policy_control(&request, &self.current_owner_authority())
+        let mut next = self.world.clone();
+        let out = match next
+            .apply_signed_standing_policy_control(&req, &self.current_owner_authority())
         {
-            Ok(res) => res,
-            Err(err) => return map_policy_error(req_id, err.stage, &format!("{:?}", err.source)),
+            Ok(r) => r,
+            Err(e) => return map_policy_error(id, e.stage, &format!("{:?}", e.source)),
         };
-        if !request.command.is_read_only()
-            && let Err(msg) = self
+        if !ro
+            && let Err(m) = self
                 .llm_sidecar
-                .consume_player_auth_nonce(&request.player_id, nonce)
+                .consume_player_auth_nonce(&req.player_id, nonce)
         {
-            return AgencyControlResponse::error(req_id, "auth_nonce_replay", msg);
+            return AgencyControlResponse::error(id, "auth_nonce_replay", m);
         }
-        if outcome.disposition == StandingPolicyControlDispositionV1::Applied {
-            self.world = candidate;
+        if out.disposition == StandingPolicyControlDispositionV1::Applied {
+            self.world = next;
         }
-        AgencyControlResponse::success(req_id, serde_json::to_value(outcome).unwrap_or_default())
+        AgencyControlResponse::success(id, serde_json::to_value(out).unwrap_or_default())
     }
 
-    pub(super) fn record_snapshot_flywheel_projection(
+    pub(super) fn build_snapshot_flywheel_projection(
         &self,
         runtime_state: &WorldState,
-        snapshot_player_id: Option<&str>,
-        snapshot_bound_agent_id: Option<&str>,
-        snapshot: &WorldSnapshot,
-    ) {
-        let Some(fp) = snapshot_fingerprint(snapshot) else {
-            return;
-        };
-        let facts = if self.chain_link_enabled() {
+        player_id: Option<&str>,
+        agent_id: Option<&str>,
+        pg: &crate::simulator::PlayerGameplaySnapshot,
+    ) -> PlayerFlywheelReadProjectionV1 {
+        let f = if self.chain_link_enabled() {
             HostAgentFlywheelFactsV1::default()
         } else {
-            collect_host_agent_flywheel_facts(&self.world, snapshot_bound_agent_id)
+            collect_host_agent_flywheel_facts(&self.world, agent_id)
         };
-        let committed_receipts: Vec<DilemmaCommittedReceiptV1> = facts
-            .committed_receipts
-            .iter()
-            .map(|r| DilemmaCommittedReceiptV1 {
-                receipt_id: r.receipt_id.clone(),
-                applied: r.applied,
-                policy_id: r.policy_id.clone(),
-                intent_id: r.intent_id.clone(),
-                grant_id: r.grant_id.clone(),
-                target_object_id: r.target_object_id.clone(),
-                action_id: r.action_id,
-                cost_units: r.cost_units,
-                domain_event_refs: r.domain_event_refs.clone(),
-                owner_control_refs: r.owner_control_refs.clone(),
-            })
-            .collect();
-        let owner_override = facts.authoritative_live_owner_override();
-        let active_action = snapshot
-            .player_gameplay
-            .as_ref()
-            .and_then(|pg| pg.available_actions.first())
-            .map(|a| a.action_id.as_str());
-        let has_delegation = !facts.delegation_authorizations.is_empty();
-        let consumes = infer_consumed_secondary_metrics_for_action(active_action, has_delegation);
+        let receipts: Vec<DilemmaCommittedReceiptV1> =
+            serde_json::from_value(serde_json::to_value(&f.committed_receipts).unwrap_or_default())
+                .unwrap_or_default();
+        let owner_ov = f.authoritative_live_owner_override();
+        let act = pg.available_actions.first().map(|a| a.action_id.as_str());
+        let consumes = infer_consumed_secondary_metrics_for_action(
+            act,
+            !f.delegation_authorizations.is_empty(),
+        );
         let dilemma_inbox = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
             state: runtime_state,
-            retained_domain_events: &facts.retained_domain_events,
-            journal_evicted_count: facts.journal_evicted_count,
-            earliest_retained_event_seq_override: facts.earliest_retained_event_seq,
-            latest_known_event_seq_override: facts.latest_retained_event_seq,
-            authoritative_live_owner_id: owner_override,
-            caller_owner_id: snapshot_player_id,
-            controlled_agent_id: snapshot_bound_agent_id,
+            retained_domain_events: &f.retained_domain_events,
+            journal_evicted_count: f.journal_evicted_count,
+            earliest_retained_event_seq_override: f.earliest_retained_event_seq,
+            latest_known_event_seq_override: f.latest_retained_event_seq,
+            authoritative_live_owner_id: owner_ov,
+            caller_owner_id: player_id,
+            controlled_agent_id: agent_id,
             last_acknowledged_seq: Some(0),
-            standing_policies: &facts.standing_policies,
-            delegation_authorizations: &facts.delegation_authorizations,
-            committed_receipts: &committed_receipts,
-            receipt_refs: &facts.receipt_refs,
+            standing_policies: &f.standing_policies,
+            delegation_authorizations: &f.delegation_authorizations,
+            committed_receipts: &receipts,
+            receipt_refs: &f.receipt_refs,
         });
         let starter_cognitive_folding =
             build_starter_cognitive_folding_view(&StarterCognitiveFoldingInputV1 {
                 state: runtime_state,
-                authoritative_live_owner_id: owner_override,
-                caller_owner_id: snapshot_player_id,
-                controlled_agent_id: snapshot_bound_agent_id,
+                authoritative_live_owner_id: owner_ov,
+                caller_owner_id: player_id,
+                controlled_agent_id: agent_id,
                 is_starter_session: true,
                 selected_candidate_consumes: &consumes,
-                delegation_authorizations: &facts.delegation_authorizations,
-                standing_policies: &facts.standing_policies,
-                committed_receipts: &committed_receipts,
-                retained_domain_events: &facts.retained_domain_events,
+                delegation_authorizations: &f.delegation_authorizations,
+                standing_policies: &f.standing_policies,
+                committed_receipts: &receipts,
+                retained_domain_events: &f.retained_domain_events,
                 requester_transit_job_ids: &[],
             });
-        let is_authorized_owner = snapshot_player_id.is_some()
-            && snapshot_bound_agent_id.is_some()
-            && facts.live_owner_id.as_deref() == snapshot_player_id;
-        let projection = PlayerFlywheelReadProjectionV1 {
-            standing_policies: if is_authorized_owner {
-                facts.standing_policies
-            } else {
-                Vec::new()
-            },
-            standing_policy_events: if is_authorized_owner {
-                facts.standing_policy_events
-            } else {
-                Vec::new()
-            },
+        let own =
+            player_id.is_some() && agent_id.is_some() && f.live_owner_id.as_deref() == player_id;
+        PlayerFlywheelReadProjectionV1 {
+            standing_policies: own.then_some(f.standing_policies).unwrap_or_default(),
+            standing_policy_events: own.then_some(f.standing_policy_events).unwrap_or_default(),
             dilemma_inbox,
             starter_cognitive_folding,
-        };
-        if let Ok(mut guard) = projection_cache().lock() {
-            if guard.len() >= MAX_CACHED_SNAPSHOT_PROJECTIONS {
-                guard.pop_front();
-            }
-            guard.push_back((fp, projection));
         }
     }
 }
 
 fn map_policy_error(
-    req_id: String,
+    id: String,
     stage: StandingPolicyControlStageV1,
     detail: &str,
 ) -> AgencyControlResponse {
@@ -248,5 +217,5 @@ fn map_policy_error(
         StandingPolicyControlStageV1::Revision => "policy_revision_stale",
         StandingPolicyControlStageV1::Apply => "policy_control_rejected",
     };
-    AgencyControlResponse::error(req_id, code, detail)
+    AgencyControlResponse::error(id, code, detail)
 }
