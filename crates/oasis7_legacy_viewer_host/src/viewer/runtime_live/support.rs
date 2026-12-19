@@ -472,8 +472,24 @@ pub(super) fn send_response(
     } else {
         response
     };
-    crate::native_viewer_codec::write_response_json(&mut *writer, response)
-        .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
+    if let Some(proj) =
+        super::flywheel_snapshot_projection::lookup_snapshot_flywheel_projection_for_response(
+            response,
+        )
+        && let Ok(mut val) = serde_json::to_value(response)
+    {
+        if let Some(pg) = val
+            .get_mut("snapshot")
+            .and_then(|s| s.get_mut("player_gameplay"))
+        {
+            proj.inject_into_player_gameplay_json(pg);
+        }
+        serde_json::to_writer(&mut *writer, &val)
+            .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
+    } else {
+        crate::native_viewer_codec::write_response_json(&mut *writer, response)
+            .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
+    }
     writer.write_all(b"\n")?;
     writer.flush()?;
     Ok(())

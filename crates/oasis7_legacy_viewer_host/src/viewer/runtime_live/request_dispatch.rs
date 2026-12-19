@@ -519,11 +519,18 @@ impl ViewerRuntimeLiveServer {
                     self.begin_gameplay_feedback_request(session, origin);
                 self.active_gameplay_feedback_authorized = false;
                 self.active_private_chat_authorized = false;
+                let chat_aid = request.agent_id.clone();
+                let chat_pid = request
+                    .player_id
+                    .clone()
+                    .or_else(|| request.auth.as_ref().map(|a| a.player_id.clone()))
+                    .unwrap_or_default();
                 let result = self.handle_agent_chat(request);
                 self.finish_private_chat_request(session);
                 self.finish_gameplay_feedback_request(session);
                 match result {
                     Ok(ack) => {
+                        self.advance_owner_acknowledged_seq(&chat_pid, &chat_aid);
                         send_correlated_response(
                             writer,
                             &ViewerResponse::AgentChatAck { ack },
@@ -564,6 +571,7 @@ impl ViewerRuntimeLiveServer {
                 match result {
                     Ok(ack) => {
                         let ack_player_id = ack.player_id.clone();
+                        self.advance_owner_acknowledged_seq(&ack_player_id, &target_agent_id);
                         send_correlated_response(
                             writer,
                             &ViewerResponse::GameplayActionAck { ack },

@@ -681,10 +681,17 @@ impl ViewerRuntimeLiveServer {
         );
         let next_event_id = recovery.next_event_id();
         let next_action_id = recovery.next_action_id();
-        WorldSnapshot {
+        let snapshot_time = runtime_state.time;
+        let flywheel_projection = self.build_snapshot_flywheel_projection(
+            runtime_state,
+            snapshot_player_id,
+            snapshot_bound_agent_id,
+            &player_gameplay,
+        );
+        let snapshot = WorldSnapshot {
             version: SNAPSHOT_VERSION,
             chunk_generation_schema_version: CHUNK_GENERATION_SCHEMA_VERSION,
-            time: runtime_state.time,
+            time: snapshot_time,
             config: self.snapshot_config.clone(),
             model: projection_kernel.into_model(),
             runtime_snapshot: Some(runtime_snapshot),
@@ -697,7 +704,12 @@ impl ViewerRuntimeLiveServer {
             next_action_id,
             pending_actions: Vec::new(),
             journal_len: recovery.journal_len,
-        }
+        };
+        super::flywheel_snapshot_projection::cache_snapshot_flywheel_projection(
+            &snapshot,
+            flywheel_projection,
+        );
+        snapshot
     }
 
     pub(super) fn ensure_gameplay_ready_for_control(

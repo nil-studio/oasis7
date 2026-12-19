@@ -92,6 +92,7 @@ mod control_state;
 mod control_utils;
 #[path = "runtime_live/decision_trace.rs"]
 mod decision_trace;
+mod flywheel_snapshot_projection;
 mod fragment_refill_preview;
 mod gameplay_feedback_scope;
 mod gameplay_result_lookup;
@@ -258,6 +259,7 @@ pub struct ViewerRuntimeLiveServer {
     authoritative_recovery_write_fence: Option<String>,
     smelter_affordability_debug_agent_id: Option<String>,
     governance_vote_quote_debug_agent_id: Option<String>,
+    owner_acknowledged_event_seq: BTreeMap<(String, u64, String, String), u64>,
     #[cfg(test)]
     recovery_fault_injection: Option<recovery::RuntimeRecoveryFaultInjection>,
     #[cfg(test)]
@@ -526,6 +528,7 @@ impl ViewerRuntimeLiveServer {
             authoritative_recovery_write_fence: None,
             smelter_affordability_debug_agent_id: None,
             governance_vote_quote_debug_agent_id: None,
+            owner_acknowledged_event_seq: BTreeMap::new(),
             #[cfg(test)]
             recovery_fault_injection: None,
             #[cfg(test)]
@@ -713,9 +716,31 @@ impl ViewerRuntimeLiveServer {
                         let mut handled = Ok(());
                         match agency_control::parse_agency_control_frame(trimmed) {
                             agency_control::ParsedAgencyControlFrame::Request(request) => {
+                                let is_mut = !matches!(
+                                    request.command,
+                                    agency_control::AgencyControlOperation::Inspect
+                                );
+                                let (pid, aid) =
+                                    (request.player_id.clone(), request.agent_id.clone());
                                 let response = {
                                     let mut server = lock_shared_server(&shared)?;
-                                    server.handle_agency_control_request(request)
+                                    let res = server.handle_agency_control_request(request);
+                                    if is_mut && res.status == "ok" {
+                                        server.advance_owner_acknowledged_seq(&pid, &aid);
+                                    }
+                                    res
+                                };
+                                agency_control::write_agency_control_response(
+                                    &mut output,
+                                    &response,
+                                )?;
+                            }
+                            agency_control::ParsedAgencyControlFrame::StandingPolicyRequest(
+                                request,
+                            ) => {
+                                let response = {
+                                    let mut server = lock_shared_server(&shared)?;
+                                    server.handle_standing_policy_control_request(request)
                                 };
                                 agency_control::write_agency_control_response(
                                     &mut output,

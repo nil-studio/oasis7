@@ -38,7 +38,6 @@ impl crate::runtime::OwnerControlHostAuthority for CurrentOwnerAuthority<'_> {
 }
 
 impl ViewerRuntimeLiveServer {
-    #[cfg(test)]
     pub(in crate::viewer::runtime_live) fn current_owner_authority(
         &self,
     ) -> impl crate::runtime::OwnerControlHostAuthority + '_ {

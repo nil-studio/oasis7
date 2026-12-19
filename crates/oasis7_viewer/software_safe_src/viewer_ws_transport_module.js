@@ -173,6 +173,7 @@ export function createViewerWsTransportModule({
       case "gameplay_action_error": handleGameplayActionError(message.error); break;
       case "authoritative_recovery_ack": handleAuthoritativeRecoveryAck(message.ack); break;
       case "authoritative_recovery_error": handleAuthoritativeRecoveryError(message.error); break;
+      case "agency_control_response": { state.lastAgencyControlResponse = message; const fn = state.pendingAgencyAcks?.get(message.request_id); if (fn) { state.pendingAgencyAcks.delete(message.request_id); fn(message); } if (message.status === "ok") requestSnapshotSafe(); break; }
       case "error": reportFatalError(message.message, "viewer"); break;
       default: break;
     }
@@ -225,7 +226,7 @@ export function createViewerWsTransportModule({
       clearPendingSessionRegisterWaiter("websocket disconnected during player session registration");
       failPendingAgentChatAck("websocket disconnected before agent_chat ack/error returned", "agent_chat websocket disconnected");
       failPendingPromptControlAck("websocket disconnected before prompt_control ack/error returned", "prompt_control websocket disconnected");
-      failPendingGameplayActionAck("websocket disconnected before gameplay_action ack/error returned", "gameplay_action websocket disconnected");
+      failPendingGameplayActionAck("websocket disconnected before gameplay_action ack/error returned", "gameplay_action websocket disconnected"); if (state.pendingAgencyAcks) { for (const fn of state.pendingAgencyAcks.values()) fn({ status: "error", error: { message: "websocket disconnected" } }); state.pendingAgencyAcks.clear(); }
       stopHostedSessionRefreshLoop();
       render();
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
