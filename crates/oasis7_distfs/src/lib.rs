@@ -1,5 +1,4 @@
 //! Distributed storage coordination built on the local CAS and pure proof layers.
-use oasis7_proto::world_error::WorldError;
 
 pub use oasis7_cas::{
     BlobReadReceipt, BlobStore, FileIndexAuditReport, FileIndexManifest, FileIndexManifestRef,
@@ -14,18 +13,13 @@ pub use oasis7_cas::{
     StorageChallengeReceipt, StorageChallengeRequest, storage_challenge_receipt_to_proof_semantics,
     summarize_node_storage_challenge_stats, verify_storage_challenge_receipt,
 };
-use oasis7_cas::{to_canonical_cbor, validate_hash};
-
 pub mod controlled_authority;
-mod feedback;
-mod feedback_p2p;
 pub mod incremental_page_store;
 mod replication;
 pub mod storage_inventory;
 
-pub use feedback::*;
-pub use feedback_p2p::*;
 pub use oasis7_cas::{assemble_journal, assemble_snapshot, segment_journal, segment_snapshot};
+pub use oasis7_distfs_feedback::*;
 pub use replication::*;
 
 #[cfg(test)]
