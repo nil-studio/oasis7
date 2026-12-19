@@ -30,7 +30,9 @@ pub(super) fn decode_json_metered<T: DeserializeOwned, C: FnMut() -> bool>(
     for ch in raw.chunks(256) {
         ctx.charge_work(1 + (ch.len() as u64).div_ceil(32), ch.len() as u64)?;
     }
-    serde_json::from_slice(raw).map_err(|_| invalid())
+    serde_json::from_slice(raw)
+        .or_else(|_| serde_cbor::from_slice(raw))
+        .map_err(|_| invalid())
 }
 #[derive(serde::Deserialize)]
 pub(in super::super) struct BudgetedSiteEnv {
@@ -269,9 +271,18 @@ impl BudgetedSpatialPhysics {
                 Ok((sites, crises))
             }
         }
-        let mut reader = MeteredReader(raw, &budget, &retained);
-        let mut de = serde_json::Deserializer::from_reader(&mut reader);
-        let parsed = Top(include_crises, &budget, &retained).deserialize(&mut de);
+        let is_json = raw.iter().copied().find(|b| !b.is_ascii_whitespace()) == Some(b'{');
+        let mut r = MeteredReader(raw, &budget, &retained);
+        let parsed = if is_json {
+            Top(include_crises, &budget, &retained)
+                .deserialize(&mut serde_json::Deserializer::from_reader(&mut r))
+                .map_err(|_| ())
+        } else {
+            let mut de = serde_cbor::Deserializer::new(serde_cbor::de::IoRead::new(&mut r));
+            Top(include_crises, &budget, &retained)
+                .deserialize(&mut de)
+                .map_err(|_| ())
+        };
         drop(scratch_fee);
         let inner = budget.into_inner();
         if let Some(err) = inner.err {

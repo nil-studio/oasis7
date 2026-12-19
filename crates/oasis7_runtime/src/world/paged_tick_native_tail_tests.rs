@@ -482,9 +482,10 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         reg.post_receipts_by_request
             .insert(rcpt.request_id.clone(), rcpt);
     }
+    let cbor_bytes = serde_cbor::to_vec(&reg).unwrap();
     w.state
         .module_states
-        .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), reg.encode_bytes());
+        .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), cbor_bytes);
     let mut pw = w.clone();
     w.submit_action(j(&format!(r#"{{"type":"ScheduleRecipe","data":{{"requester_agent_id":"{builder_id}","factory_id":"{factory_id}","recipe_id":"miner.extract_iron_ore","plan":{{"accepted_batches":1,"consume":[{{"kind":"ore","amount":1}}],"produce":[{{"kind":"iron_ore","amount":100}}],"byproducts":[],"power_required":1,"duration_ticks":2}},"logistics_route_ids":[],"logistics_path_ids":[]}}}}"#)));
     compare(w.clone(), |_hot, events| {
