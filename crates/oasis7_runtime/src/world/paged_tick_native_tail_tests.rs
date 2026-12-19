@@ -478,7 +478,7 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         .module_states
         .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), Vec::new());
     compare(empty_reg, |hot, _| {
-        assert!(!hot.module_states[M4_SPATIAL_BEACON_STATE_KEY].is_empty())
+        assert!(!hot.state.module_states[M4_SPATIAL_BEACON_STATE_KEY].is_empty())
     });
     w.bind_site_fragment_environment(j(r#"{"site_id":"input","location_id":"loc-in","chunk_coord":{"x":0,"y":0,"z":0},"material":"metal","is_micro_depot":false,"manifest_version":1}"#)).unwrap();
     let mut reg = w.state.spatial_beacon_registry().unwrap();
@@ -515,12 +515,38 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         );
     });
     use super::super::super::super::spatial_beacon::BudgetedSpatialPhysics as Phys;
+    let (mut hc, r0) = (
+        w.clone(),
+        reg.post_receipts_by_request
+            .values()
+            .next()
+            .unwrap()
+            .clone(),
+    );
+    reg.post_receipts_by_request
+        .insert(format!("hb-{}", "y".repeat(32_768)), r0);
+    let cb = serde_cbor::to_vec(&reg).unwrap();
+    hc.state
+        .module_states
+        .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), cb);
+    with_frame(hc, no_stop, |f, _| {
+        assert!(
+            f.contribute(|c| Phys::decode_from_state(&f.base.state, false, 4_096, c))
+                .is_ok()
+        );
+    });
     let mut big = w.clone();
     big.bind_site_fragment_environment(j(&format!(r#"{{"site_id":"{}","location_id":"lb","chunk_coord":{{"x":1,"y":0,"z":0}},"material":"ice","is_micro_depot":false,"manifest_version":1}}"#, "s".repeat(20_000)))).unwrap();
+    let (mut big_cb, breg) = (big.clone(), big.state.spatial_beacon_registry().unwrap());
+    big_cb.state.module_states.insert(
+        M4_SPATIAL_BEACON_STATE_KEY.into(),
+        serde_cbor::to_vec(&breg).unwrap(),
+    );
     for (src, cap, lim) in [
         (w.clone(), 256, usize::MAX),
         (w.clone(), MAX, 8),
         (big.clone(), 16_384, usize::MAX),
+        (big_cb, 16_384, usize::MAX),
     ] {
         let p = Cell::new(0usize);
         with_frame(

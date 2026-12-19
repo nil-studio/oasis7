@@ -648,27 +648,25 @@ impl WorldKernel {
     // dark: #9840
     pub fn location_fragment_industrial_profile(
         &self,
-        location_id: &str,
+        id: &str,
     ) -> Option<oasis7_agent_api::spatial_beacon::FragmentMaterialIndustrialProfileV1> {
         self.model
             .locations
-            .get(location_id)
-            .map(|loc| crate::fragment_industrial_profile_for_material(loc.profile.material))
+            .get(id)
+            .map(|l| crate::fragment_industrial_profile_for_material(l.profile.material))
     }
-
     // dark: #9840
-    pub fn location_ore_yield_bps(&self, location_id: &str, kind_or_recipe: &str) -> Option<u32> {
+    pub fn location_ore_yield_bps(&self, id: &str, kind: &str) -> Option<u32> {
         self.model
             .locations
-            .get(location_id)
-            .map(|loc| crate::material_ore_yield_bps(loc.profile.material, kind_or_recipe))
+            .get(id)
+            .map(|l| crate::material_ore_yield_bps(l.profile.material, kind))
     }
-
     // dark: #9840
-    pub fn location_periodic_ambient_decay_ppm(&self, location_id: &str) -> Option<i64> {
+    pub fn location_periodic_ambient_decay_ppm(&self, id: &str) -> Option<i64> {
         self.model
             .locations
-            .get(location_id)
-            .map(|loc| crate::material_periodic_ambient_decay_ppm(loc.profile.material))
+            .get(id)
+            .map(|l| crate::material_periodic_ambient_decay_ppm(l.profile.material))
     }
 }

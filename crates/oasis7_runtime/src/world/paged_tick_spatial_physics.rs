@@ -1,6 +1,5 @@
 //! Metered streaming spatial registry projection for paid-tick admission and sweeps (`#9840`).
 use super::{Result, invalid, pay_lookup};
-use crate::world::paged_actions::PagedActionError;
 use crate::{MaterialLedgerId, WorldTime};
 use oasis7_agent_api::spatial_beacon::{
     CrisisInstanceV2, CrisisRuleModifier, FragmentMaterialKind, M4_SPATIAL_BEACON_STATE_KEY,
@@ -11,13 +10,20 @@ use oasis7_agent_api::world_geometry::{
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
 use oasis7_world_state::control_page_cbor::ControlPageContext;
-use serde::de::{DeserializeOwned, DeserializeSeed, IgnoredAny, MapAccess, Visitor};
-use std::{
-    cell::{Cell, RefCell},
-    collections::BTreeMap,
-    marker::PhantomData,
-    mem::size_of,
-};
+use serde::de::{DeserializeOwned, IgnoredAny};
+use std::{collections::BTreeMap, mem::size_of, ops::Range};
+type Span = Range<usize>;
+fn is_json_bytes(b: &[u8]) -> bool {
+    b.iter()
+        .find(|x| !x.is_ascii_whitespace())
+        .is_some_and(|x| matches!(x, b'{' | b'['))
+}
+fn dec_slice<T: DeserializeOwned>(is_json: bool, raw: &[u8]) -> Result<T> {
+    match is_json {
+        true => serde_json::from_slice(raw).map_err(|_| invalid()),
+        false => serde_cbor::from_slice(raw).map_err(|_| invalid()),
+    }
+}
 pub(in super::super) fn is_mining_scalable(recipe_id: &str, kind: &str, nominal: i64) -> bool {
     nominal > 0
         && (crate::WorldState::is_site_mining_ore_kind(kind)
@@ -30,12 +36,15 @@ pub(super) fn decode_json_metered<T: DeserializeOwned + Default, C: FnMut() -> b
     if raw.is_empty() {
         return Ok(T::default());
     }
-    for ch in raw.chunks(256) {
-        ctx.charge_work(1 + (ch.len() as u64).div_ceil(32), ch.len() as u64)?;
+    let is_json = is_json_bytes(raw);
+    if is_json {
+        for ch in raw.chunks(256) {
+            ctx.charge_work(1 + (ch.len() as u64).div_ceil(32), ch.len() as u64)?;
+        }
+    } else {
+        ctx.preflight_definite_cbor(raw)?;
     }
-    serde_json::from_slice(raw)
-        .or_else(|_| serde_cbor::from_slice(raw))
-        .map_err(|_| invalid())
+    dec_slice(is_json, raw)
 }
 #[derive(serde::Deserialize)]
 pub(in super::super) struct BudgetedSiteEnv {
@@ -48,120 +57,193 @@ pub(in super::super) struct BudgetedSpatialPhysics {
     crises: Vec<CrisisInstanceV2>,
     _fee: MemoryReservation,
 }
-struct StreamBudget<'a, 'b, C> {
-    fee: MemoryReservation,
-    limit: usize,
-    ctx: &'a mut ControlPageContext<'b, C>,
-    err: Option<PagedActionError>,
-}
-impl<C: FnMut() -> bool> StreamBudget<'_, '_, C> {
-    fn fail(&mut self, e: PagedActionError) -> &'static str {
-        if self.err.is_none() {
-            self.err = Some(e);
-        }
-        "paid spatial decode budget"
+fn cbor_head(b: &[u8], at: &mut usize) -> Option<(u8, usize)> {
+    let h = *b.get(*at)?;
+    *at += 1;
+    let (maj, ai) = (h >> 5, h & 31);
+    if ai < 24 {
+        return Some((maj, ai as usize));
     }
-    fn charge_chunk(&mut self, n: usize, reserve: bool) -> std::result::Result<(), &'static str> {
-        if self.err.is_some() {
-            return Err("paid spatial decode budget");
+    let s = u32::from(ai.checked_sub(24)?);
+    let w = 1usize.checked_shl(s).filter(|&w| w <= 8)?;
+    let mut buf = [0u8; 8];
+    buf[8 - w..].copy_from_slice(b.get(*at..*at + w)?);
+    *at += w;
+    usize::try_from(u64::from_be_bytes(buf))
+        .ok()
+        .map(|n| (maj, n))
+}
+fn cbor_span(b: &[u8], at: &mut usize) -> Option<Span> {
+    let (start, (maj, n)) = (*at, cbor_head(b, at)?);
+    match maj {
+        0 | 1 | 7 => {}
+        2 | 3 => *at = at.checked_add(n).filter(|&e| e <= b.len())?,
+        4 | 5 => {
+            for _ in 0..n.checked_mul(1 + usize::from(maj == 5))? {
+                cbor_span(b, at)?;
+            }
         }
-        self.ctx
-            .charge_work(1 + (n as u64).div_ceil(32), n as u64)
-            .map_err(|e| self.fail(PagedActionError::from(e)))?;
-        if reserve {
-            self.reserve_more(n.saturating_mul(2))?;
+        _ => return None,
+    }
+    Some(start..*at)
+}
+struct ProjScan<'r, 'a, 'b, C>(
+    &'r [u8],
+    usize,
+    bool,
+    MemoryReservation,
+    usize,
+    &'a mut ControlPageContext<'b, C>,
+);
+impl<C: FnMut() -> bool> ProjScan<'_, '_, '_, C> {
+    fn reserve_more(&mut self, n: usize) -> Result<()> {
+        if self.3.bytes().checked_add(n).is_none_or(|t| t > self.4) {
+            return Err(invalid());
+        }
+        self.5.charge_work(1 + (n / 128) as u64, n as u64)?;
+        let mut r = self.5.memory_budget().reserve(n, MemoryClass::Ordinary)?;
+        self.3.merge(&mut r).map_err(|_| invalid())
+    }
+    fn charge(&mut self, n: usize) -> Result<()> {
+        if n > 0 {
+            self.5.charge_work(1 + (n as u64).div_ceil(32), n as u64)?;
         }
         Ok(())
     }
-    fn reserve_more(&mut self, bytes: usize) -> std::result::Result<(), &'static str> {
-        if self.err.is_some() || self.fee.bytes().saturating_add(bytes) > self.limit {
-            return Err(self.fail(invalid()));
+    fn ws(&mut self) -> Result<()> {
+        let s = self.1;
+        while self.0.get(self.1).is_some_and(u8::is_ascii_whitespace) {
+            self.1 += 1;
+            if (self.1 - s).is_multiple_of(256) {
+                self.5.charge_work(2, 256)?;
+            }
         }
-        self.ctx
-            .charge_work(1 + (bytes / 128) as u64, bytes as u64)
-            .map_err(|e| self.fail(PagedActionError::from(e)))?;
-        let mut next = self
-            .ctx
-            .memory_budget()
-            .reserve(bytes, MemoryClass::Ordinary)
-            .map_err(|e| self.fail(PagedActionError::from(e)))?;
-        self.fee.merge(&mut next).map_err(|_| self.fail(invalid()))
+        self.charge((self.1 - s) % 256)
     }
-}
-struct MeteredReader<'m, 'a, 'b, C>(
-    &'m [u8],
-    &'m RefCell<StreamBudget<'a, 'b, C>>,
-    &'m Cell<bool>,
-);
-impl<C: FnMut() -> bool> std::io::Read for MeteredReader<'_, '_, '_, C> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.0.len().min(buf.len()).min(256);
-        if n > 0 {
-            self.1
-                .borrow_mut()
-                .charge_chunk(n, self.2.get())
-                .map_err(std::io::Error::other)?;
-            buf[..n].copy_from_slice(&self.0[..n]);
-            self.0 = &self.0[n..];
+    fn try_eat(&mut self, ch: u8) -> Result<bool> {
+        self.ws()?;
+        let hit = *self.0.get(self.1).ok_or_else(invalid)? == ch;
+        self.1 += usize::from(hit);
+        Ok(hit)
+    }
+    fn eat(&mut self, ch: u8) -> Result<()> {
+        self.try_eat(ch)?.then_some(()).ok_or_else(invalid)
+    }
+    fn str_span(&mut self) -> Result<Span> {
+        self.ws()?;
+        let (start, mut run) = (self.1, 1usize);
+        self.eat(b'"')?;
+        while let Some(&c) = self.0.get(self.1) {
+            if run >= 256 {
+                self.charge(run)?;
+                run = 0;
+            }
+            match c {
+                b'"' => {
+                    self.1 += 1;
+                    self.charge(run + 1)?;
+                    std::str::from_utf8(&self.0[start..self.1]).map_err(|_| invalid())?;
+                    return Ok(start..self.1);
+                }
+                b'\\' => {
+                    let u = self.0.get(self.1 + 2..self.1 + 6);
+                    let ok_u = u.is_some_and(|h| h.iter().all(u8::is_ascii_hexdigit));
+                    let step = match self.0.get(self.1 + 1).copied().ok_or_else(invalid)? {
+                        b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => 2,
+                        b'u' if ok_u => 6,
+                        _ => return Err(invalid()),
+                    };
+                    (self.1, run) = (self.1 + step, run + step);
+                }
+                0..=0x1f => return Err(invalid()),
+                _ => (self.1, run) = (self.1 + 1, run + 1),
+            }
         }
-        Ok(n)
+        Err(invalid())
     }
-}
-#[derive(serde::Deserialize)]
-enum TopField {
-    #[serde(rename = "site_environments")]
-    Sites,
-    #[serde(rename = "spatial_crises_v2")]
-    Crises,
-    #[serde(other)]
-    Other,
-}
-struct MapSeed<'m, 'a, 'b, C, K, V, O, F>(
-    &'m RefCell<StreamBudget<'a, 'b, C>>,
-    usize,
-    F,
-    PhantomData<(K, V, O)>,
-);
-impl<'de, C, K, V, O, F> DeserializeSeed<'de> for MapSeed<'_, '_, '_, C, K, V, O, F>
-where
-    C: FnMut() -> bool,
-    K: serde::Deserialize<'de>,
-    V: serde::Deserialize<'de>,
-    O: Default,
-    F: FnMut(&mut O, Option<(K, V)>),
-{
-    type Value = O;
-    fn deserialize<D: serde::Deserializer<'de>>(self, de: D) -> std::result::Result<O, D::Error> {
-        de.deserialize_map(self)
-    }
-}
-impl<'de, C, K, V, O, F> Visitor<'de> for MapSeed<'_, '_, '_, C, K, V, O, F>
-where
-    C: FnMut() -> bool,
-    K: serde::Deserialize<'de>,
-    V: serde::Deserialize<'de>,
-    O: Default,
-    F: FnMut(&mut O, Option<(K, V)>),
-{
-    type Value = O;
-    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("spatial registry map")
-    }
-    fn visit_map<M: MapAccess<'de>>(mut self, mut map: M) -> std::result::Result<O, M::Error> {
-        let mut out = O::default();
+    fn obj_at(
+        &mut self,
+        d: usize,
+        mut f: impl FnMut(&mut Self, Span, Span) -> Result<()>,
+    ) -> Result<()> {
+        self.5.charge_work_at_depth(1, 1, d)?;
+        self.eat(b'{')?;
+        if self.try_eat(b'}')? {
+            return Ok(());
+        }
         loop {
-            self.0
-                .borrow_mut()
-                .reserve_more(self.1)
-                .map_err(serde::de::Error::custom)?;
-            (self.2)(&mut out, None);
-            let Some(k) = map.next_key::<K>()? else {
-                break;
-            };
-            let v = map.next_value::<V>()?;
-            (self.2)(&mut out, Some((k, v)));
+            let kr = self.str_span()?;
+            self.eat(b':')?;
+            let vr = self.val_span(d + 1)?;
+            f(self, kr, vr)?;
+            if !self.try_eat(b',')? {
+                return self.eat(b'}');
+            }
         }
-        Ok(out)
+    }
+    fn val_span(&mut self, d: usize) -> Result<Span> {
+        self.ws()?;
+        let (c, start) = (*self.0.get(self.1).ok_or_else(invalid)?, self.1);
+        if c != b'{' {
+            self.5.charge_work_at_depth(1, 1, d)?;
+        }
+        match c {
+            b'"' => self.str_span(),
+            b'{' => self.obj_at(d, |_, _, _| Ok(())).map(|()| start..self.1),
+            b'[' => {
+                self.1 += 1;
+                if !self.try_eat(b']')? {
+                    loop {
+                        self.val_span(d + 1)?;
+                        if !self.try_eat(b',')? {
+                            self.eat(b']')?;
+                            break;
+                        }
+                    }
+                }
+                Ok(start..self.1)
+            }
+            _ => {
+                while self
+                    .0
+                    .get(self.1)
+                    .is_some_and(|&x| !x.is_ascii_whitespace() && !b",}]:\"{[".contains(&x))
+                {
+                    self.1 += 1;
+                    if (self.1 - start).is_multiple_of(256) {
+                        self.5.charge_work(9, 256)?;
+                    }
+                }
+                self.charge((self.1 - start) % 256)?;
+                let sub = &self.0[start..self.1];
+                serde_json::from_slice::<IgnoredAny>(sub).map_err(|_| invalid())?;
+                Ok(start..self.1)
+            }
+        }
+    }
+    fn each_entry(
+        &mut self,
+        r: Span,
+        d: usize,
+        mut f: impl FnMut(&mut Self, Span, Span) -> Result<()>,
+    ) -> Result<()> {
+        let saved = std::mem::replace(&mut self.1, r.start);
+        if self.2 {
+            self.obj_at(d, f)?;
+            self.ws()?;
+        } else {
+            let Some((5, n)) = cbor_head(self.0, &mut self.1) else {
+                return Err(invalid());
+            };
+            for _ in 0..n {
+                let kr = cbor_span(self.0, &mut self.1).ok_or_else(invalid)?;
+                let vr = cbor_span(self.0, &mut self.1).ok_or_else(invalid)?;
+                f(self, kr, vr)?;
+            }
+        }
+        (std::mem::replace(&mut self.1, saved) == r.end)
+            .then_some(())
+            .ok_or_else(invalid)
     }
 }
 impl BudgetedSpatialPhysics {
@@ -175,127 +257,68 @@ impl BudgetedSpatialPhysics {
             return Ok(None);
         }
         pay_lookup(state.module_states.len(), M4_SPATIAL_BEACON_STATE_KEY, ctx)?;
-        let Some(raw) = state
-            .module_states
-            .get(M4_SPATIAL_BEACON_STATE_KEY)
-            .filter(|b| !b.is_empty())
-        else {
+        let Some(b) = state.module_states.get(M4_SPATIAL_BEACON_STATE_KEY) else {
             return Ok(None);
         };
-        let (scratch, base) = (raw.len().min(4096) + 512, size_of::<Self>());
-        if scratch.checked_add(base).is_none_or(|n| n > max) {
+        if b.is_empty() {
+            return Ok(None);
+        }
+        let is_json = is_json_bytes(b);
+        if !is_json {
+            ctx.preflight_definite_cbor(b)?;
+        }
+        let base = size_of::<Self>() + 128;
+        if base > max {
             return Err(invalid());
         }
-        ctx.charge_work(4, (scratch + base) as u64)?;
-        let scratch_fee = ctx
-            .memory_budget()
-            .reserve(scratch, MemoryClass::Ordinary)?;
+        ctx.charge_work(4, base as u64)?;
         let fee = ctx.memory_budget().reserve(base, MemoryClass::Ordinary)?;
-        let budget = RefCell::new(StreamBudget {
-            fee,
-            limit: max - scratch,
-            ctx,
-            err: None,
-        });
-        let retained = Cell::new(false);
-        struct Scope<'a>(&'a Cell<bool>);
-        impl Drop for Scope<'_> {
-            fn drop(&mut self) {
-                self.0.set(false);
+        let mut sc = ProjScan(b, 0, is_json, fee, max, ctx);
+        let (mut sites, mut crises, mut seen) = (BTreeMap::new(), Vec::new(), (false, false));
+        let node = requested_btree_bytes::<String, BudgetedSiteEnv>(1).unwrap_or(256)
+            + size_of::<BudgetedSiteEnv>();
+        sc.each_entry(0..b.len(), 0, |sc, kr, vr| {
+            if !is_json && b[kr.start] >> 5 != 3 {
+                return Err(invalid());
             }
-        }
-        struct Top<'m, 'a, 'b, C>(bool, &'m RefCell<StreamBudget<'a, 'b, C>>, &'m Cell<bool>);
-        impl<'de, C: FnMut() -> bool> DeserializeSeed<'de> for Top<'_, '_, '_, C> {
-            type Value = (BTreeMap<String, BudgetedSiteEnv>, Vec<CrisisInstanceV2>);
-            fn deserialize<D: serde::Deserializer<'de>>(
-                self,
-                de: D,
-            ) -> std::result::Result<Self::Value, D::Error> {
-                de.deserialize_map(self)
-            }
-        }
-        impl<'de, C: FnMut() -> bool> Visitor<'de> for Top<'_, '_, '_, C> {
-            type Value = (BTreeMap<String, BudgetedSiteEnv>, Vec<CrisisInstanceV2>);
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("SpatialBeaconRegistryV1")
-            }
-            fn visit_map<M: MapAccess<'de>>(
-                self,
-                mut map: M,
-            ) -> std::result::Result<Self::Value, M::Error> {
-                let (mut sites, mut crises) = (BTreeMap::new(), Vec::new());
-                let node = requested_btree_bytes::<String, BudgetedSiteEnv>(1)
-                    .unwrap_or(256)
-                    .saturating_add(size_of::<BudgetedSiteEnv>());
-                while let Some(field) = map.next_key::<TopField>()? {
-                    match field {
-                        TopField::Sites => {
-                            self.1
-                                .borrow_mut()
-                                .reserve_more(512)
-                                .map_err(serde::de::Error::custom)?;
-                            self.2.set(true);
-                            let _g = Scope(self.2);
-                            sites = map.next_value_seed(MapSeed(
-                                self.1,
-                                node,
-                                |m: &mut BTreeMap<String, BudgetedSiteEnv>, kv| {
-                                    if let Some((k, v)) = kv {
-                                        m.insert(k, v);
-                                    }
-                                },
-                                PhantomData,
-                            ))?;
-                        }
-                        TopField::Crises if self.0 => {
-                            self.1
-                                .borrow_mut()
-                                .reserve_more(512)
-                                .map_err(serde::de::Error::custom)?;
-                            self.2.set(true);
-                            let _g = Scope(self.2);
-                            crises = map.next_value_seed(MapSeed(
-                                self.1,
-                                2 * size_of::<CrisisInstanceV2>(),
-                                |out: &mut Vec<CrisisInstanceV2>, kv: Option<(IgnoredAny, CrisisInstanceV2)>| {
-                                    match kv {
-                                        None => out.reserve(1),
-                                        Some((_, v)) => out.push(v),
-                                    }
-                                },
-                                PhantomData,
-                            ))?;
-                        }
-                        TopField::Crises | TopField::Other => {
-                            map.next_value::<IgnoredAny>()?;
-                        }
+            let key = (kr.len() <= 64)
+                .then(|| dec_slice::<String>(is_json, &b[kr]))
+                .transpose()?;
+            match key.as_deref() {
+                Some("site_environments") => {
+                    if std::mem::replace(&mut seen.0, true) {
+                        return Err(invalid());
                     }
+                    sc.reserve_more(512)?;
+                    sc.each_entry(vr, 1, |sc, skr, svr| {
+                        let need = node.saturating_add((skr.len() + svr.len()).saturating_mul(2));
+                        sc.reserve_more(need)?;
+                        sites.insert(dec_slice(is_json, &b[skr])?, dec_slice(is_json, &b[svr])?);
+                        Ok(())
+                    })
                 }
-                Ok((sites, crises))
+                Some("spatial_crises_v2") if include_crises => {
+                    if std::mem::replace(&mut seen.1, true) {
+                        return Err(invalid());
+                    }
+                    sc.reserve_more(512)?;
+                    sc.each_entry(vr, 1, |sc, _, cvr| {
+                        let need =
+                            (2 * size_of::<CrisisInstanceV2>()).saturating_add(cvr.len() * 2);
+                        sc.reserve_more(need)?;
+                        crises.try_reserve(1).map_err(|_| invalid())?;
+                        crises.push(dec_slice(is_json, &b[cvr])?);
+                        Ok(())
+                    })
+                }
+                _ => Ok(()),
             }
-        }
-        let is_json = raw.iter().copied().find(|b| !b.is_ascii_whitespace()) == Some(b'{');
-        let mut r = MeteredReader(raw, &budget, &retained);
-        let parsed = if is_json {
-            Top(include_crises, &budget, &retained)
-                .deserialize(&mut serde_json::Deserializer::from_reader(&mut r))
-                .map_err(|_| ())
-        } else {
-            let mut de = serde_cbor::Deserializer::new(serde_cbor::de::IoRead::new(&mut r));
-            Top(include_crises, &budget, &retained)
-                .deserialize(&mut de)
-                .map_err(|_| ())
-        };
-        drop(scratch_fee);
-        let inner = budget.into_inner();
-        if let Some(err) = inner.err {
-            return Err(err);
-        }
-        let (sites, crises) = parsed.map_err(|_| invalid())?;
+        })?;
+        let _fee = sc.3;
         Ok(Some(Self {
             sites,
             crises,
-            _fee: inner.fee,
+            _fee,
         }))
     }
     pub(in super::super) fn scale_mining<C: FnMut() -> bool>(
@@ -329,10 +352,8 @@ impl BudgetedSpatialPhysics {
         let Some(env) = self.sites.get(site_id) else {
             return Ok(None);
         };
-        ctx.charge_work(
-            1 + self.crises.len() as u64,
-            (self.crises.len() * size_of::<CrisisInstanceV2>()) as u64,
-        )?;
+        let cl = self.crises.len();
+        ctx.charge_work(1 + cl as u64, (cl * size_of::<CrisisInstanceV2>()) as u64)?;
         let (mut wear, mut att) = (10_000u32, 0u32);
         for c in &self.crises {
             if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == env.chunk_coord) {
@@ -454,10 +475,8 @@ pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
             MaterialLedgerId::World => None,
         };
     }
-    ctx.charge_work(
-        1 + phys.crises.len() as u64,
-        (phys.crises.len() * size_of::<CrisisInstanceV2>()) as u64,
-    )?;
+    let cl = phys.crises.len();
+    ctx.charge_work(1 + cl as u64, (cl * size_of::<CrisisInstanceV2>()) as u64)?;
     let (mut mult, mut sur) = (10_000u64, 0u64);
     for c in &phys.crises {
         let eff = c.effective_modifier_at_tick(now);

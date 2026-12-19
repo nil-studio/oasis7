@@ -158,12 +158,8 @@ impl BeaconTargets {
     }
     fn push_ledger(&mut self, l: &MaterialLedgerId) {
         match l {
-            MaterialLedgerId::Site(s) => {
-                self.sites.insert(s.clone());
-            }
-            MaterialLedgerId::Agent(a) => {
-                self.agents.insert(a.clone());
-            }
+            MaterialLedgerId::Site(s) => _ = self.sites.insert(s.clone()),
+            MaterialLedgerId::Agent(a) => _ = self.agents.insert(a.clone()),
             _ => {}
         }
         if !self.ledgers.contains(l) {
@@ -171,18 +167,13 @@ impl BeaconTargets {
         }
     }
     fn add_slot(&mut self, s: &EscrowBeaconSlot) {
-        let _ = (
-            self.agents.insert(s.maker_owner_id.clone()),
-            self.sites.insert(s.site_id.clone()),
-        );
-        let _ = (
-            self.oc_accts.insert(s.maker_owner_id.clone()),
-            self.oc_accts.insert(s.oc_custody_account_id()),
-        );
+        self.agents.insert(s.maker_owner_id.clone());
+        self.sites.insert(s.site_id.clone());
+        self.oc_accts
+            .extend([s.maker_owner_id.clone(), s.oc_custody_account_id()]);
         self.kinds.insert(s.material_kind.clone());
-        for l in [&s.maker_material_ledger, &s.material_custody_ledger()] {
-            self.push_ledger(l);
-        }
+        self.push_ledger(&s.maker_material_ledger);
+        self.push_ledger(&s.material_custody_ledger());
     }
 }
 fn stage_elec_transfer<'a, C: FnMut() -> bool>(
@@ -213,22 +204,25 @@ fn stage_elec_transfer<'a, C: FnMut() -> bool>(
         vec![(from_id, fa), (to_id, ta)]
     };
     let mut edits = Vec::with_capacity(targets.len());
-    for (id, after) in targets {
-        let el_edit = Some((ResourceKind::Electricity, after));
-        edits.push(agents.prepare_actor_stock(id, el_edit, None, ctx)?);
+    for (id, amount) in targets {
+        let (kind, last_active) = (ResourceKind::Electricity, now);
+        edits.push(agents.prepare_actor_stock(id, Some((kind, amount)), None, ctx)?);
         let stock = agents.resources(id, ctx)?.ok_or_else(invalid)?;
-        let other = agents
+        let other_edit = agents
             .actor_stock_override(id, ResourceKind::Data, ctx)?
             .map(|v| (ResourceKind::Data, v));
-        let row = NativeActorStock {
-            id,
-            stock,
-            kind: ResourceKind::Electricity,
-            amount: after,
-            other_edit: other,
-            last_active: now,
-        };
-        stage.apply_supply_power(row, max, ctx)?;
+        stage.apply_supply_power(
+            NativeActorStock {
+                id,
+                stock,
+                kind,
+                amount,
+                other_edit,
+                last_active,
+            },
+            max,
+            ctx,
+        )?;
     }
     Ok(edits)
 }
@@ -301,15 +295,12 @@ where
             .as_ref()
             .map(|s| s.indexed_state_root_fields(self.control))
             .transpose()?;
-        let stocks = st_res.map(|f| f.agent_resources);
+        let (stocks, ex) = (
+            st_res.map(|f| f.agent_resources),
+            4 * size_of::<crate::WorldState>() + 16384,
+        );
         self.contribute(|ctx| {
-            let base = &self.base.state;
-            let mut m = Meter::new(
-                mod_bytes.len(),
-                4 * size_of::<crate::WorldState>() + 16384,
-                max,
-                ctx,
-            )?;
+            let (base, mut m) = (&self.base.state, Meter::new(mod_bytes.len(), ex, max, ctx)?);
             let reg: SpatialBeaconRegistryV1 = decode_json_metered(mod_bytes, m.ctx)?;
             m.ctx
                 .charge_work((reg.beacons_by_id.len() + 1) as u64, mod_bytes.len() as u64)?;
@@ -439,19 +430,18 @@ where
             stage.module_event_metadata(),
             self.control,
         );
+        let (id, time, caused_by) = (meta.id, meta.time, cause.map(CausedBy::Action));
         let src = WorldEvent {
-            id: meta.id,
-            time: meta.time,
-            caused_by: cause.map(CausedBy::Action),
+            id,
+            time,
+            caused_by,
             body,
         };
         let owned = paid_io!(ctrl, |ctx| ctx
             .clone_tick_event_graph(&src, max)
             .map_err(PagedActionError::from))?;
-        Ok(PublishedActionResult {
-            id: stage.append_indexed_spatial_beacon_event(ctrl, cause, owned)?,
-            index,
-        })
+        let id = stage.append_indexed_spatial_beacon_event(ctrl, cause, owned)?;
+        Ok(PublishedActionResult { id, index })
     }
     fn append_mod(
         &mut self,
@@ -460,12 +450,13 @@ where
         state: Vec<u8>,
         max: usize,
     ) -> Result<PublishedActionResult> {
-        let upd = ModuleStateUpdate {
-            module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
+        let module_id = M4_SPATIAL_BEACON_STATE_KEY.into();
+        let body = WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+            module_id,
             trace_id,
             state,
-        };
-        self.append_spatial_body(cause, WorldEventBody::ModuleStateUpdated(upd), max)
+        });
+        self.append_spatial_body(cause, body, max)
     }
     fn apply_recorded_direct_material_transfer(
         &mut self,
@@ -481,24 +472,24 @@ where
             .as_ref()
             .map(|s| s.indexed_state_root_fields(ctrl))
             .transpose()?;
-        let (stock, logistics, materials) = (
+        let (stock, org) = (
             st_res.map(|f| f.agent_resources),
-            &self.transit,
-            &self.materials,
-        );
-        let (factories, actors, organization) = (
-            &self.factories,
-            &self.agents,
             Some((&self.organization, max)),
         );
+        let (tr, ma, fa, ag) = (
+            &self.transit,
+            &self.materials,
+            &self.factories,
+            &self.agents,
+        );
         let writes = paid_io!(ctrl, |ctx| {
-            logistics.qualify(ctx)?;
+            tr.qualify(ctx)?;
             let view = TransferView {
-                logistics,
-                materials,
-                factories,
-                actors,
-                organization,
+                logistics: tr,
+                materials: ma,
+                factories: fa,
+                actors: ag,
+                organization: org,
                 stock,
                 ctx,
             };
@@ -604,35 +595,27 @@ where
             return Ok(None);
         }
         let aid = front.original.id;
+        let rej = |reason| DomainEvent::ActionRejected {
+            action_id: aid,
+            reason,
+        };
         let step1 = self.contribute(|ctx| {
             if self.agents.read(agent_id, ctx)?.is_none() {
                 let m = Meter::new(agent_id.len(), 512, max, ctx)?;
-                let reason = RejectReason::AgentNotFound {
+                let r = RejectReason::AgentNotFound {
                     agent_id: agent_id.clone(),
                 };
-                return Ok(Err((
-                    DomainEvent::ActionRejected {
-                        action_id: aid,
-                        reason,
-                    },
-                    m.fee,
-                )));
+                return Ok(Err((rej(r), m.fee)));
             }
-            let n = json_len(payload, ctx)?;
-            let mut m = Meter::new(n, 4 * size_of::<Cmd>() + 2048, max, ctx)?;
+            let ex = 4 * size_of::<Cmd>() + 2048;
+            let mut m = Meter::new(json_len(payload, ctx)?, ex, max, ctx)?;
             match <Cmd as serde::Deserialize>::deserialize(payload) {
                 Ok(c) => Ok(Ok((c, m.fee))),
                 Err(e) => {
                     let msg = format!("invalid SiteBeaconCommandV1 payload: {e}");
                     m.more(msg.len() + 256)?;
-                    let reason = RejectReason::RuleDenied { notes: vec![msg] };
-                    Ok(Err((
-                        DomainEvent::ActionRejected {
-                            action_id: aid,
-                            reason,
-                        },
-                        m.fee,
-                    )))
+                    let r = RejectReason::RuleDenied { notes: vec![msg] };
+                    Ok(Err((rej(r), m.fee)))
                 }
             }
         })?;
@@ -651,10 +634,7 @@ where
             match cand.execute_site_beacon_command(aid, agent_id, &cmd, self.clock.time()) {
                 Ok((_, evs, state)) => Ok(Ok(fund_batch(evs, state, max, ctx)?)),
                 Err(e) => {
-                    let ev = DomainEvent::ActionRejected {
-                        action_id: aid,
-                        reason: world_error_to_reject_reason(e),
-                    };
+                    let ev = rej(world_error_to_reject_reason(e));
                     Ok(Err(fund_ev(ev, max, ctx)?))
                 }
             }
@@ -666,12 +646,8 @@ where
                     let _ = self.apply_and_append_domain(Some(aid), ev, max)?;
                     drop(ef);
                 }
-                let reg_res = self.append_mod(
-                    Some(aid),
-                    format!("action-{aid}-site-escrow-beacon"),
-                    state,
-                    max,
-                )?;
+                let tr = format!("action-{aid}-site-escrow-beacon");
+                let reg_res = self.append_mod(Some(aid), tr, state, max)?;
                 drop(sf);
                 Ok(Some((reg_res, settled.into_origin())))
             }
@@ -706,12 +682,8 @@ where
             Ok((out, due))
         })?;
         if let Some((c_enc, cf)) = c_enc {
-            let _ = self.append_mod(
-                None,
-                format!("tick-{now}-spatial-crisis-advance"),
-                c_enc,
-                max,
-            )?;
+            let tr = format!("tick-{now}-spatial-crisis-advance");
+            let _ = self.append_mod(None, tr, c_enc, max)?;
             drop(cf);
         }
         if !has_due {
