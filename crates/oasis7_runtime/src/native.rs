@@ -655,3 +655,10 @@ pub use world::{
     PagedCommandLimits, PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand,
     ReadyPagedCommandInstall,
 };
+
+pub use world::{
+    ActiveRuleBinding, GovernedActivationInput, GovernedActivationLimits, GovernedAnchorOrigin,
+    GovernedCompileContracts, GovernedNodeContract, GovernedNodeLimits, GovernedNodeSummary,
+    GovernedRuleBindingError, GovernedRuleCut, GovernedRuleResolutionRequest, GovernedRuleScope,
+    VerifiedActiveRulePlan,
+};

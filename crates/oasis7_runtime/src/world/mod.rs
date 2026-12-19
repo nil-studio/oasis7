@@ -244,6 +244,9 @@ mod rule_plan_candidate;
 // dark: #9171, candidate-only compiler adapter until governed activation.
 #[allow(dead_code)]
 mod rule_plan_compile_candidate;
+// dark: #9171, #9415 — governed VerifiedActiveRulePlan capability token & ActiveRuleBinding.
+pub mod governed_rule_plan_binding;
+pub use governed_rule_plan_binding::*;
 mod rules;
 mod scheduling;
 mod snapshot;
