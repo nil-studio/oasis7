@@ -722,12 +722,6 @@ impl ViewerRuntimeLiveServer {
                 digest: digest.clone(),
                 rolled_back_to_version: None,
             });
-            if request.short_term_goal_override.is_some() {
-                self.record_primary_intent_from_short_term_goal(
-                    agent_id.as_str(),
-                    candidate.short_term_goal_override.as_deref(),
-                );
-            }
             self.llm_sidecar.request_decision();
         }
         self.prompt_control_authority

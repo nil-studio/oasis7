@@ -204,6 +204,16 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
         Some("Keep the iron line stable.")
     );
 
+    let guidance = &unchanged["primary_intent"];
+    assert_eq!(guidance["source_class"], "prompt_control_compatibility");
+    assert_eq!(guidance["freshness"], "unknown");
+    assert_eq!(guidance["control_state"], "unknown");
+    for field in ["intent_id", "event_seq", "receipt_ref", "agency_read_model"] {
+        assert!(guidance.get(field).is_none());
+    }
+    assert!(server.world.state().agents[&agent_id].intent.is_none());
+    assert!(server.offline_prompt_goal(&agent_id, "player-b").is_none());
+
     server
         .handle_prompt_control_for_protocol(
             crate::viewer::PromptControlCommand::Apply {
@@ -299,8 +309,13 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
         Some("Agent guidance accepted; the Agent will evaluate its next world action."),
     );
 
-    let sidecar_intent = server.llm_sidecar.primary_intents[&agent_id].clone();
-    assert_eq!(sidecar_intent.message.as_deref(), Some(chat_goal));
+    let guidance = server.llm_sidecar.prompt_profiles[&agent_id].clone();
+    assert_eq!(
+        guidance.short_term_goal_override.as_deref(),
+        Some(stable_prompt)
+    );
+    let effects = serde_json::to_value(server.persisted_session_side_effects()).unwrap();
+    assert!(effects.get("primary_intents").is_none());
     let unchanged = server
         .handle_prompt_control_for_protocol(
             crate::viewer::PromptControlCommand::Apply {
@@ -311,10 +326,7 @@ fn runtime_prompt_control_keeps_the_canonical_primary_intent_truth() {
         .expect("repeating the Prompt field must not replace the current chat intent");
     assert_eq!(unchanged.reason_code.as_deref(), Some("no_change"));
     assert_eq!(unchanged.mutation_count, Some(0));
-    assert_eq!(
-        server.llm_sidecar.primary_intents[&agent_id],
-        sidecar_intent
-    );
+    assert_eq!(server.llm_sidecar.prompt_profiles[&agent_id], guidance);
     assert_eq!(
         primary_intent(&mut server).pointer("/primary_intent"),
         chat_handoff.pointer("/primary_intent"),

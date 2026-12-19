@@ -1,7 +1,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
-pub(super) const RECOVERY_SCHEMA: u32 = 2;
+pub(super) const RECOVERY_SCHEMA: u32 = 3;
 
 // Startup and fenced reconciliation must both reject stale generations before
 // installing session policy, nonce history or any world state.
@@ -36,13 +36,13 @@ pub(super) struct RuntimeAuthoritativeRecoveryGeneration {
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct RuntimePersistedSessionSideEffects {
     pub(super) agent_player_bindings: BTreeMap<String, String>,
     pub(super) player_agent_bindings: BTreeMap<String, String>,
     pub(super) agent_public_key_bindings: BTreeMap<String, String>,
     pub(super) player_auth_last_nonce: BTreeMap<String, u64>,
     pub(super) player_chat_intent_acks: Vec<RuntimePersistedChatIntentAck>,
-    pub(super) primary_intents: BTreeMap<String, super::control_plane::RuntimePrimaryIntent>,
     pub(super) pending_virtual_events: VecDeque<WorldEvent>,
 }
 
