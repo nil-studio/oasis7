@@ -5,6 +5,7 @@ pub mod distributed_dht;
 pub mod distributed_finality;
 pub mod distributed_net;
 pub mod distributed_pos;
+pub mod distributed_proof_verifier;
 pub mod distributed_state_receipt;
 pub mod distributed_storage;
 pub mod gameplay_submission_origin;
