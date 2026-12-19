@@ -203,18 +203,24 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
                 extract_bin_exe_from_str(&s, &mut used, &mut uncertain);
             }
 
-            // 2. include!("...")
+            // 2. include!("...") / include!["..."] / include!{"..."}
             if tok.kind == TokenKind::Identifier
                 && tok.normalized_ident() == "include"
                 && tokens.get(i + 1).is_some_and(|t| t.value == "!")
-                && tokens.get(i + 2).is_some_and(|t| t.value == "(")
             {
-                if let Some(arg) = tokens.get(i + 3)
+                let close_delim = match tokens.get(i + 2).map(|t| t.value.as_str()) {
+                    Some("(") => Some(")"),
+                    Some("[") => Some("]"),
+                    Some("{") => Some("}"),
+                    _ => None,
+                };
+                if let Some(expected_close) = close_delim
+                    && let Some(arg) = tokens.get(i + 3)
                     && arg.kind == TokenKind::Literal
-                    && tokens.get(i + 4).is_some_and(|t| t.value == ")")
+                    && tokens.get(i + 4).is_some_and(|t| t.value == expected_close)
                     && let Some(rel) = unquote_rust_str(&arg.value)
                 {
-                    let inc_path = cur_dir.as_deref().unwrap_or(parent).join(rel);
+                    let inc_path = parent.join(rel);
                     stack.push(inc_path.canonicalize().unwrap_or(inc_path));
                 } else {
                     uncertain = true;
