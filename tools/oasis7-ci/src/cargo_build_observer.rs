@@ -227,7 +227,37 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
                 }
             }
 
-            // 3. #[path = "..."] [attrs...] [pub...] mod foo; or mod foo { ... }
+            // 3. #[cfg_attr(..., path = "...")] can redirect module resolution
+            if tok.value == "#"
+                && tokens.get(i + 1).is_some_and(|t| t.value == "[")
+                && tokens
+                    .get(i + 2)
+                    .is_some_and(|t| t.kind == TokenKind::Identifier && t.normalized_ident() == "cfg_attr")
+            {
+                let mut depth = 0usize;
+                let mut k = i + 1;
+                let mut mentions_path = false;
+                while k < tokens.len() {
+                    let tv = &tokens[k];
+                    if tv.value == "[" {
+                        depth += 1;
+                    } else if tv.value == "]" {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            break;
+                        }
+                    } else if tv.kind == TokenKind::Identifier && tv.normalized_ident() == "path" {
+                        mentions_path = true;
+                        break;
+                    }
+                    k += 1;
+                }
+                if mentions_path {
+                    uncertain = true;
+                }
+            }
+
+            // 4. #[path = "..."] [attrs...] [pub...] mod foo; or mod foo { ... }
             if let Some((rel, after_attr)) = parse_path_attr_value(&tokens, i) {
                 let mut j = skip_attrs(&tokens, after_attr);
                 j = skip_visibility(&tokens, j);
