@@ -385,7 +385,7 @@ fn exact_allowances_one_less_cancel_and_visitor_failure_fail_closed() {
             2 => io.buckets_remaining -= 1,
             _ => io.instances_remaining -= 1,
         };
-        assert!(due(&pages, &root, 0, &mut io).is_err());
+        assert_err_contains(due(&pages, &root, 0, &mut io), "ResourceLimited");
     }
     let mut io = allowance();
     let mut calls = 0;
@@ -456,51 +456,62 @@ fn malformed_parent_pages_counts_and_wrong_kind_never_succeed() {
         None,
         Some(0),
     );
-    assert!(
-        root.update("missing", Some(0), None, &pages, &pages.memory, 256 * 1024)
-            .is_err()
+    assert_err_contains(
+        root.update("missing", Some(0), None, &pages, &pages.memory, 256 * 1024),
+        "schedule old instance absent/collision",
     );
-    assert!(
-        root.update("only", None, Some(0), &pages, &pages.memory, 256 * 1024)
-            .is_err()
+    assert_err_contains(
+        root.update("only", None, Some(0), &pages, &pages.memory, 256 * 1024),
+        "schedule new instance already present/collision",
     );
-    assert!(
-        root.update("only", Some(1), None, &pages, &pages.memory, 256 * 1024)
-            .is_err()
+    assert_err_contains(
+        root.update("only", Some(1), None, &pages, &pages.memory, 256 * 1024),
+        "schedule old bucket absent",
     );
-    assert!(
-        root.update("only", Some(0), Some(1), &pages, &pages.memory, 0)
-            .is_err()
+    assert_err_contains(
+        root.update("only", Some(0), Some(1), &pages, &pages.memory, 0),
+        "ResourceLimited",
     );
     let mut wrong = root.clone();
     wrong.entries += 1;
-    assert!(due(&pages, &wrong, u64::MAX, &mut allowance()).is_err());
+    assert_err_contains(
+        due(&pages, &wrong, u64::MAX, &mut allowance()),
+        "schedule root counts",
+    );
     wrong = root.clone();
     wrong.buckets += 1;
     wrong.entries += 1;
-    assert!(due(&pages, &wrong, u64::MAX, &mut allowance()).is_err());
+    assert_err_contains(
+        due(&pages, &wrong, u64::MAX, &mut allowance()),
+        "schedule root counts",
+    );
     let delta = root
         .update("next", None, Some(1), &pages, &pages.memory, 256 * 1024)
         .unwrap();
     let mut corrupted = (*delta).clone();
     corrupted.new_nodes.pop();
-    assert!(
-        corrupted
-            .verify(root.digest().unwrap(), &pages, &pages.memory, 256 * 1024)
-            .is_err()
+    assert_err_contains(
+        corrupted.verify(root.digest().unwrap(), &pages, &pages.memory, 256 * 1024),
+        "schedule delta final pages",
     );
     let mut page = delta.new_nodes[0].clone();
     page.kind = match page.kind {
         SchedulePageKindV1::Times => SchedulePageKindV1::Instances,
         SchedulePageKindV1::Instances => SchedulePageKindV1::Times,
     };
-    assert!(page.verified_links().is_err());
+    assert_err_contains(page.verified_links(), "schedule page kind");
     drop(delta);
     let bytes = pages.nodes.remove(&root.node_root).unwrap();
-    assert!(due(&pages, &root, 0, &mut allowance()).is_err());
+    assert_err_contains(
+        due(&pages, &root, 0, &mut allowance()),
+        "Merkle path node missing",
+    );
     pages.nodes.insert(root.node_root.clone(), bytes);
     pages.nodes.get_mut(&root.node_root).unwrap()[0] ^= 1;
-    assert!(due(&pages, &root, 0, &mut allowance()).is_err());
+    assert_err_contains(
+        due(&pages, &root, 0, &mut allowance()),
+        "Merkle node content hash mismatch",
+    );
     assert_eq!(pages.memory.used(), 0);
 }
 
@@ -520,30 +531,30 @@ fn source_unwind_spends_allowance_and_pool_class_and_memory_are_enforced() {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         due(&pages, &root, 0, &mut io)
     }));
-    assert!(result.is_err());
+    assert_panic_contains(result, "injected source panic");
     assert_eq!(io.nodes_remaining, 99_999);
     assert_eq!(io.read_bytes_remaining, 100_000_000 - 1200);
     assert_eq!(pages.memory.used(), 0);
     pages.panic_at.set(None);
     let other = MemoryBudget::new(8 * 1024 * 1024, 0).unwrap();
-    assert!(
-        root.update("x", None, Some(0), &pages, &other, 256 * 1024)
-            .is_err()
+    assert_err_contains(
+        root.update("x", None, Some(0), &pages, &other, 256 * 1024),
+        "schedule producer pool/class",
     );
-    assert!(
+    assert_err_contains(
         ScheduleScanContext {
             source: &pages,
             memory: &other,
             class: pages.class,
-            io: &mut allowance()
+            io: &mut allowance(),
         }
-        .visit_due::<()>(&root, 0, |_, _| Ok(()), || false)
-        .is_err()
+        .visit_due::<()>(&root, 0, |_, _| Ok(()), || false),
+        "schedule source pool/class",
     );
     pages.class = MemoryClass::Recovery;
-    assert!(
-        root.update("x", None, Some(0), &pages, &pages.memory, 256 * 1024)
-            .is_err()
+    assert_err_contains(
+        root.update("x", None, Some(0), &pages, &pages.memory, 256 * 1024),
+        "schedule producer pool/class",
     );
     assert_eq!(due(&pages, &root, 0, &mut allowance()).unwrap().len(), 1);
     let ordinary = pages
@@ -577,17 +588,23 @@ fn wire_bounds_unicode_zero_max_and_root_rejection_are_explicit() {
         vec![(u64::MAX, id.clone())]
     );
     for id in [String::new(), "x".repeat(1025)] {
-        assert!(
-            root.update(&id, None, Some(0), &pages, &pages.memory, 256 * 1024)
-                .is_err()
+        assert_err_contains(
+            root.update(&id, None, Some(0), &pages, &pages.memory, 256 * 1024),
+            "schedule instance bound",
         );
     }
     let mut bytes = root.canonical_bytes().unwrap();
     bytes.push(0);
-    assert!(ScheduleIndexV1::from_canonical_bytes(&bytes).is_err());
+    assert_err_contains(
+        ScheduleIndexV1::from_canonical_bytes(&bytes),
+        "history declared length",
+    );
     let mut bytes = root.canonical_bytes().unwrap();
     bytes[0] ^= 1;
-    assert!(ScheduleIndexV1::from_canonical_bytes(&bytes).is_err());
+    assert_err_contains(
+        ScheduleIndexV1::from_canonical_bytes(&bytes),
+        "history domain/byte bound",
+    );
     assert_ne!(empty::<1>().unwrap(), empty::<2>().unwrap());
 }
 
@@ -614,7 +631,10 @@ fn missing_future_bucket_is_pruned_and_authenticated_wrong_leaf_paths_fail() {
         due(&pages, &root, 0, &mut allowance()).unwrap(),
         vec![(0, "early".into())]
     );
-    assert!(due(&pages, &root, u64::MAX, &mut allowance()).is_err());
+    assert_err_contains(
+        due(&pages, &root, u64::MAX, &mut allowance()),
+        "Merkle path node missing",
+    );
 
     for wrong_path in [false, true] {
         let mut leaves = BTreeMap::new();
@@ -640,6 +660,42 @@ fn missing_future_bucket_is_pruned_and_authenticated_wrong_leaf_paths_fail() {
             entries: if wrong_path { 1 } else { 2 },
             node_root,
         };
-        assert!(due(&pages, &root, u64::MAX, &mut allowance()).is_err());
+        assert_err_contains(
+            due(&pages, &root, u64::MAX, &mut allowance()),
+            if wrong_path {
+                "Merkle scan key/path mismatch"
+            } else {
+                "schedule bucket count"
+            },
+        );
     }
+}
+
+#[track_caller]
+fn assert_err_contains<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
+    let Some(err) = result.err() else {
+        panic!("expected error");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        rendered.contains(expected),
+        "expected error containing {expected:?}, got {rendered}"
+    );
+}
+
+#[track_caller]
+fn assert_panic_contains<T>(result: std::thread::Result<T>, expected: &str) {
+    let payload = match result {
+        Ok(_) => panic!("expected panic containing {expected:?}"),
+        Err(payload) => payload,
+    };
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("<non-string panic>");
+    assert!(
+        message.contains(expected),
+        "expected panic containing {expected:?}, got {message:?}"
+    );
 }
