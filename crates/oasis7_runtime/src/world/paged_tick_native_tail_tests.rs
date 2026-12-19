@@ -524,6 +524,7 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     w.state
         .module_states
         .insert(M4_SPATIAL_BEACON_STATE_KEY.into(), reg.encode_bytes());
+    let mut pw = w.clone();
     w.submit_action(Action::ScheduleRecipe {
         requester_agent_id: builder_id.into(),
         factory_id: factory_id.into(),
@@ -548,17 +549,15 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         )));
     });
 
-    let mut pw = w.clone();
-    pw.state.pending_actions.clear();
     pw.state.factories.get_mut(factory_id).unwrap().spec.tags =
         vec!["power".into(), "radiation".into()];
-    pw.register_spatial_crisis_v2(serde_json::from_str(&format!(r#"{{"crisis_id":"c-pwr","kind":"flare","severity":2,"anchor":{{"anchor_kind":"chunk","target":{{"x":0,"y":0,"z":0}}}},"forecast_tick":0,"min_lead_ticks":0,"active_from_tick":0,"active_until_tick":99,"modifier":{{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":10000}},"status":"active"}}"#)).unwrap()).unwrap();
+    pw.register_spatial_crisis_v2(serde_json::from_str(r#"{"crisis_id":"c-pwr","kind":"flare","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":0,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":0,"active_from_tick":0,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":10000},"status":"active"}"#).unwrap()).unwrap();
     pw.set_agent_resource_balance(builder_id, ResourceKind::Electricity, i64::MAX - 6)
         .unwrap();
     compare(pw, |hot, _| {
         assert_eq!(
             hot.agent_resource_balance(builder_id, ResourceKind::Electricity),
-            Some(i64::MAX)
+            Ok(i64::MAX)
         );
     });
 
