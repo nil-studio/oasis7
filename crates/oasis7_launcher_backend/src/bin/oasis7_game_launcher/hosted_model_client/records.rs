@@ -1,5 +1,5 @@
-//! Non-secret connection identities, authority callbacks and bounded deployment policy.
-use serde::{Deserialize, Serialize};
+//! Non-secret connection identities and authority callbacks.
+use serde::Serialize;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Principal {
@@ -44,56 +44,6 @@ impl Clock for MonotonicClock {
     fn now_ms(&self) -> u64 {
         self.epoch_ms
             .saturating_add(self.start.elapsed().as_millis().min(u64::MAX as u128) as u64)
-    }
-}
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Limits {
-    pub max_calls: u64,
-    pub max_tokens: u64,
-    pub max_input_tokens: u64,
-    pub max_output_tokens: u64,
-    pub max_concurrent: u64,
-    pub lease_ms: u64,
-    pub absolute_ms: u64,
-    pub renew_interval_ms: u64,
-}
-impl Default for Limits {
-    fn default() -> Self {
-        Self {
-            max_calls: 100,
-            max_tokens: 100_000,
-            max_input_tokens: 8_192,
-            max_output_tokens: 2_048,
-            max_concurrent: 2,
-            lease_ms: 120_000,
-            absolute_ms: 1_800_000,
-            renew_interval_ms: 30_000,
-        }
-    }
-}
-impl Limits {
-    pub(super) fn valid(&self) -> bool {
-        self.max_calls > 0
-            && self.max_calls <= 10_000
-            && self.max_tokens > 0
-            && self.max_tokens <= 100_000_000
-            && self.max_input_tokens > 0
-            && self.max_input_tokens <= 1_048_576
-            && self.max_output_tokens > 0
-            && self.max_output_tokens <= 32_768
-            && self.max_concurrent > 0
-            && self.max_concurrent <= 8
-            && self.lease_ms > 0
-            && self.lease_ms <= 120_000
-            && self.absolute_ms >= self.lease_ms
-            && self.absolute_ms <= 7_200_000
-            && self.renew_interval_ms > 0
-            && self.renew_interval_ms <= self.lease_ms
-            && self
-                .max_input_tokens
-                .checked_add(self.max_output_tokens)
-                .is_some()
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
