@@ -575,12 +575,21 @@ mod audience_tests {
             let check = |key: &str, result: &ResultRecord| {
                 let json = serde_json::to_value(result).unwrap();
                 let typed = Profile::validate_retained_result(key, result);
-                assert_eq!(typed, Profile::validate_canonical_result(key, &json));
+                assert_eq!(
+                    typed,
+                    oasis7_client_api::legacy_world_service::validate_canonical_result(key, &json)
+                );
                 typed
             };
             check(key, &decoded).unwrap();
             check("wrong-key", &decoded).unwrap_err();
             decoded.committed_height = 0;
+            check(key, &decoded).unwrap_err();
+            decoded.committed_height = original.committed_height;
+            let Payload::<Profile>::Scheduler(signed) = &mut decoded.request.signed_payload else {
+                panic!("expected a signed scheduler fixture");
+            };
+            signed.signature_hex.clear();
             check(key, &decoded).unwrap_err();
         }
     }

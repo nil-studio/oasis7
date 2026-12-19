@@ -1,7 +1,7 @@
 //! Explicit historical positions from the already-authorized typed event stream.
-use crate::runtime::{DomainEvent, WorldEvent, WorldEventBody};
 use oasis7_agent_api::module_visual::ModuleVisualMutation;
 use oasis7_agent_api::world_entity::ModuleVisualAnchor;
+use oasis7_runtime::{DomainEvent, WorldEvent, WorldEventBody};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -56,7 +56,7 @@ fn record(
     event: &WorldEvent,
     kind: &str,
     id: &str,
-    pos: &crate::geometry::GeoPos,
+    pos: &oasis7_simulator::GeoPos,
     visibility_kind: &str,
 ) -> Value {
     let identity =

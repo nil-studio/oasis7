@@ -3,14 +3,14 @@ name = "oasis7_model_provider"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "Session-scoped model consumption and explicit legacy simulator compatibility"
+description = "Hosted connection management and simulator model inference"
 
 [dependencies]
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 async-openai = { version = "0.43.0", default-features = false, features = ["responses", "rustls", "middleware"] }
 eventsource-stream = "0.2.3"
 futures-util = "0.3"
-reqwest = { workspace = true, features = ["blocking", "json", "rustls"] }
+reqwest = { workspace = true, features = ["json", "rustls"] }
 tokio = { version = "1", features = ["rt", "time"] }
 toml = "1.1.6"
 serde_json.workspace = true

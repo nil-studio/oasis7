@@ -27,271 +27,29 @@ mod http_transport_tests;
 #[path = "formal_read_rebase_tests.rs"]
 mod rebase_tests;
 
-fn domain_bytes<T: Serialize>(domain: &str, value: &T) -> Vec<u8> {
-    let mut bytes = (domain.len() as u64).to_be_bytes().to_vec();
-    bytes.extend(domain.as_bytes());
-    bytes.extend(serde_cbor::to_vec(value).unwrap());
-    bytes
+#[path = "formal_read_recovery_fixture.rs"]
+mod recovery_fixture;
+use recovery_fixture::*;
+
+fn assert_err_contains<T, E: std::fmt::Display>(result: Result<T, E>, expected: &str) {
+    let Err(err) = result else {
+        panic!("expected Err containing {expected:?}, got Ok");
+    };
+    let msg = err.to_string();
+    assert!(msg.contains(expected), "expected {expected:?} in {msg:?}");
 }
 
-fn domain_sign<T: Serialize>(domain: &str, value: &T, key_id: u8) -> String {
-    hex::encode(key(key_id).sign(&domain_bytes(domain, value)).to_bytes())
-}
-
-fn successor(
-    predecessor: &VerifiedAuthorityV1,
-    epoch: u64,
-    writer: u8,
-    primary: u8,
-    replica: u8,
-    first_position: u64,
-) -> AuthorityDefinitionV1 {
-    let mut next = predecessor.definition().clone();
-    next.epoch = epoch;
-    next.writer_public_key = public(writer);
-    next.predecessor_authority_id = Some(predecessor.authority_id().unwrap());
-    next.valid_from_position = first_position;
-    for (binding, key_id, role) in [
-        (&mut next.primary, primary, "primary"),
-        (&mut next.replica, replica, "replica"),
-    ] {
-        binding.instance.authority_epoch = epoch;
-        binding.instance.endpoint_id = format!("retained-{epoch}-{role}");
-        binding.instance.endpoint_public_key = public(key_id);
-        binding.instance.instance_id = h(key_id + 10);
-        binding.instance.storage_id = h(key_id + 20);
-        binding.instance.storage_fingerprint = h(key_id + 30);
-        binding.fault_domain_id = format!("retained-domain-{epoch}-{role}");
-    }
-    next
-}
-
-fn recovery_tail(witness: &RecoveryTailWitnessV1) -> RecoveryTailV1 {
-    match witness {
-        RecoveryTailWitnessV1::Empty => RecoveryTailV1::Empty,
-        RecoveryTailWitnessV1::Frozen(frozen) => RecoveryTailV1::Frozen {
-            position: frozen.reservation.body.next_position,
-            reservation_id: frozen.reservation.body.reservation_id().unwrap(),
-            handoff: frozen.reservation.body.handoff.clone(),
-        },
-        _ => panic!("focused retained recovery fixture uses the original frozen tail"),
-    }
-}
-
-fn seal_tail(witness: &RecoveryTailWitnessV1, predecessor: &VerifiedAuthorityV1) -> SealedTailV1 {
-    match witness {
-        RecoveryTailWitnessV1::Empty => SealedTailV1::empty(),
-        RecoveryTailWitnessV1::Frozen(frozen) => SealedTailV1 {
-            kind: SealedTailKindV1::Frozen,
-            request: Some(
-                oasis7_formal_protocol::controlled_authority::LocalRequestIdentity {
-                    verified_subject: "test-agent".into(),
-                    operation_domain: "formal-execution".into(),
-                    nonce_scope: predecessor.authority_id().unwrap(),
-                    request_id: frozen.reservation.body.request_digest.clone(),
-                },
-            ),
-            position: Some(frozen.reservation.body.next_position),
-            frozen_input_digest: Some(frozen.reservation.body.reservation_id().unwrap()),
-            frozen_certificate_digest: None,
-            proposal_digest: None,
-            replica_prepare_digest: None,
-            primary_receipt_digest: None,
-            replica_receipt_digest: None,
-        },
-        _ => panic!("focused retained recovery fixture uses the original frozen tail"),
-    }
-}
-
-fn epoch_seal(
-    predecessor: &VerifiedAuthorityV1,
-    cut: &VerifiedFormalCommitV1,
-    operation_id: &str,
-    next_epoch: u64,
-    witness: &RecoveryTailWitnessV1,
-    key_id: u8,
-    role_index: usize,
-) -> EpochSealReceiptV1 {
-    let instance = match role_index {
-        0 => predecessor.definition().primary.instance.clone(),
-        _ => predecessor.definition().replica.instance.clone(),
+fn assert_err_any<T, E: std::fmt::Display>(result: Result<T, E>, expected: &[&str]) {
+    let Err(err) = result else {
+        panic!("expected Err matching {expected:?}, got Ok");
     };
-    let complete = HeadAnchor {
-        position: cut.head().position,
-        decision_hash: cut.head().record_id,
-        qualified: true,
-    };
-    let checkpoint_before = EndpointCheckpointBindingV1 {
-        revision: 4,
-        commitment: h(120 + key_id),
-        head: complete.clone(),
-    };
-    let body = EpochSealBodyV1 {
-        schema_version: 1,
-        instance: instance.clone(),
-        recovery_operation: operation_id.to_owned(),
-        highest_complete: complete.clone(),
-        checkpoint_before: checkpoint_before.clone(),
-        tail: seal_tail(witness, predecessor),
-        next_epoch_floor: next_epoch,
-    };
-    let checkpoint = EndpointCheckpointBindingV1 {
-        revision: checkpoint_before.revision + 1,
-        commitment: h(130 + key_id),
-        head: complete,
-    };
-    let resource = predecessor.policy().authorized_fencing_resource_bindings[0].clone();
-    let statement = MonotonicProviderStatementV1 {
-        schema_version: 1,
-        capability: ProviderCapabilityV1::MonotonicExclusiveSignerStorageV1,
-        resource_binding: resource.clone(),
-        instance_digest: instance.digest().unwrap(),
-        checkpoint: checkpoint.clone(),
-        epoch_floor: next_epoch,
-        seal_digest: Some(body.digest().unwrap()),
-    };
-    let provider = MonotonicProviderEvidenceV1 {
-        signature: domain_sign("oasis7.endpoint.monotonic-provider.v1", &statement, 3),
-        statement,
-    };
-    let mut receipt = EpochSealReceiptV1::sign(body.clone(), provider, &key(key_id)).unwrap();
-    let request = ProtectedEndpointSigningRequestV1 {
-        schema_version: 1,
-        instance_digest: instance.digest().unwrap(),
-        checkpoint,
-        challenge: h(140 + key_id),
-        purpose: ProtectedEndpointSignaturePurposeV1::EpochSeal,
-        preimage: domain_bytes("oasis7.endpoint.epoch-seal.v1", &body),
-    };
-    let protected_body = ProtectedEndpointSignatureBodyV1 {
-        schema_version: 1,
-        custody: ProtectedSignerCustodyV1::NonexportableLeaseBoundV1,
-        instance_digest: instance.digest().unwrap(),
-        resource_binding: resource,
-        checkpoint: request.checkpoint.clone(),
-        request_digest: request.digest().unwrap(),
-        challenge: request.challenge.clone(),
-        endpoint_signature: receipt.endpoint_signature.clone(),
-    };
-    receipt.protected_signature = Some(ProtectedEndpointSignatureV1 {
-        provider_signature: domain_sign(
-            "oasis7.formal.protected_endpoint_signature.v1",
-            &protected_body,
-            3,
-        ),
-        body: protected_body,
-    });
-    receipt
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Recovery proof fixture keeps independently pinned predecessor, cut, authority, witness, and issuer inputs explicit."
-)]
-fn recovery_step(
-    predecessor: &VerifiedAuthorityV1,
-    cut: &VerifiedFormalCommitV1,
-    next: AuthorityDefinitionV1,
-    witness: RecoveryTailWitnessV1,
-    context: Option<&VerifiedActiveRecoveryContextV2>,
-    grant_revision: u64,
-    minimum_anchor: issuer::IssuerAnchorV1,
-    endpoint_signers: [u8; 2],
-) -> (FormalRecoveryReadStepV1, issuer::IssuerAnchorV1) {
-    let operation_id = h(160 + next.epoch as u8);
-    let seals = [
-        epoch_seal(
-            predecessor,
-            cut,
-            &operation_id,
-            next.epoch,
-            &witness,
-            endpoint_signers[0],
-            0,
-        ),
-        epoch_seal(
-            predecessor,
-            cut,
-            &operation_id,
-            next.epoch,
-            &witness,
-            endpoint_signers[1],
-            1,
-        ),
-    ];
-    let fencing_policy = TrustedFencingPolicyV1 {
-        provider_public_key: predecessor.policy().fencing_provider_public_key.clone(),
-        authorized_resource_bindings: predecessor
-            .policy()
-            .authorized_fencing_resource_bindings
-            .clone(),
-    };
-    let primary = verify_epoch_seal(&seals[0], &fencing_policy).unwrap();
-    let replica = verify_epoch_seal(&seals[1], &fencing_policy).unwrap();
-    let body = RecoveryCertificateBodyV1 {
-        schema_version: if context.is_some() { 2 } else { 1 },
-        world: predecessor.definition().world.clone(),
-        operation_id,
-        predecessor_authority_id: predecessor.authority_id().unwrap(),
-        predecessor_epoch: predecessor.definition().epoch,
-        sealed_cut: cut.head(),
-        tail: recovery_tail(&witness),
-        fencing_evidence_digest: recovery_fencing_digest([&primary, &replica]).unwrap(),
-        successor: next,
-        first_normal_position: Some(
-            cut.head().position
-                + if matches!(witness, RecoveryTailWitnessV1::Empty) {
-                    1
-                } else {
-                    2
-                },
-        ),
-        retained_context: context.map(|context| context.commitment().clone()),
-    };
-    let certificate = SignedRecoveryCertificateV1 {
-        signature_hex: sign(recovery_signing_bytes(&body).unwrap(), 1),
-        body,
-    };
-    let policy_binding = hex::encode(
-        blake3::hash(&domain_bytes(
-            "oasis7.formal.issuer.policy.v1",
-            predecessor.policy(),
-        ))
-        .as_bytes(),
+    let msg = err.to_string();
+    assert!(
+        expected.iter().any(|needle| msg.contains(needle)),
+        "expected one of {expected:?} in {msg:?}"
     );
-    let current_anchor = issuer::IssuerAnchorV1 {
-        revision: grant_revision,
-        digest: h(170 + grant_revision as u8),
-    };
-    let issuance = issuer::SignedIssuanceWitnessV1::sign(
-        issuer::IssuanceWitnessBodyV1 {
-            schema_version: 1,
-            capability: issuer::IssuerWitnessCapabilityV1::NonrollbackUniqueSuccessorV1,
-            request: issuer::IssuanceRequestBodyV1 {
-                schema_version: 1,
-                issuer_public_key: predecessor.policy().recovery_issuer_public_key.clone(),
-                policy_binding,
-                predecessor_authority_id: predecessor.authority_id().unwrap(),
-                certificate_digest: recovery_certificate_digest(&certificate).unwrap(),
-                observation_nonce: h(180 + grant_revision as u8),
-                minimum_anchor,
-            },
-            grant_revision,
-            current_anchor: current_anchor.clone(),
-        },
-        &key(2),
-    )
-    .unwrap();
-    (
-        FormalRecoveryReadStepV1 {
-            certificate,
-            issuance,
-            fencing: FormalReadFencingEvidenceV1::HealthyPair(Box::new(seals)),
-            original_tail: witness,
-        },
-        current_anchor,
-    )
 }
+
 #[test]
 fn formal_header_scope_and_proof_absence_fail_closed_without_cache_changes() {
     let (world, trust, anchor, _) = protocol_initial_fixture();
@@ -329,7 +87,14 @@ fn formal_header_scope_and_proof_absence_fail_closed_without_cache_changes() {
             7 => value.continuation.stream_id = "unproved-stream".into(),
             _ => value.continuation.commit.binding.permission_generation += 1,
         }
-        assert!(verifier.verify_view(&value, &request, &public(7)).is_err());
+        let expected = match edit {
+            0 => "formal profile has no independent proof sidecar",
+            3 => "formal read requires exact advertised formal profile and no engineering scope",
+            1 | 2 | 8 => "view and continuation mismatch",
+            4 => "formal projection proof bounds/scope",
+            _ => "formal continuation differs from authenticated journal header",
+        };
+        assert_err_contains(verifier.verify_view(&value, &request, &public(7)), expected);
         assert_eq!(verifier.anchor_ref().unwrap(), before);
     }
     let mut fixed = request.clone();
@@ -350,9 +115,12 @@ fn formal_header_scope_and_proof_absence_fail_closed_without_cache_changes() {
             MAX_FORMAL_HISTORY_STEPS + 1
         ],
     };
-    assert!(excessive.encode_hex().is_err());
+    assert_err_contains(excessive.encode_hex(), "formal history version/step bound");
     let bytes = serde_cbor::to_vec(&excessive).unwrap();
-    assert!(FormalReadHistoryV1::decode_hex(&hex::encode(bytes)).is_err());
+    assert_err_contains(
+        FormalReadHistoryV1::decode_hex(&hex::encode(bytes)),
+        "formal history step bound",
+    );
 }
 
 #[test]
@@ -386,7 +154,10 @@ fn configured_checkpoint_cannot_be_replaced_by_another_higher_pinned_anchor() {
     let other_anchor =
         VerifiedFormalReadAnchorV1::from_fixed_pin(&other, &other.digest().unwrap(), &trust)
             .unwrap();
-    assert!(RemoteWorldServiceClient::new_formal(config, trust, other_anchor).is_err());
+    assert_err_contains(
+        RemoteWorldServiceClient::new_formal(config, trust, other_anchor),
+        "supplied formal anchor differs from exact configured fixed pin; resume requires verified lineage",
+    );
     let mut cache = FormalReadVerifier::new(
         &InitialActivationTrustV1 {
             issuer_public_key: public(9),
@@ -425,7 +196,10 @@ fn configured_checkpoint_cannot_be_replaced_by_another_higher_pinned_anchor() {
         .unwrap()
         .binding
         .permission_generation += 1;
-    assert!(cache.verify_view(&reply, &minimum, &public(7)).is_err());
+    assert_err_contains(
+        cache.verify_view(&reply, &minimum, &public(7)),
+        "HistoryUnavailable: minimum binding is not a previously proved projection",
+    );
 }
 
 #[test]
@@ -553,22 +327,27 @@ fn typed_qualified_successor_allows_bound_governance_and_permission_evolution() 
         siblings: inclusion.siblings,
     };
     request.min_commit = Some(initial.version.commit.clone());
-    assert!(
-        reply.validate(&request).is_err(),
-        "prototype binding equality remains strict"
+    assert_err_any(
+        reply.validate(&request),
+        &[
+            "incompatible world or execution binding",
+            "read not caught up",
+        ],
     );
     let before = verifier.anchor_ref().unwrap();
     let mut fork = reply.clone();
     fork.version.commit.execution_block_hash = h(92);
     fork.continuation.commit = fork.version.commit.clone();
-    assert!(verifier.verify_view(&fork, &request, &public(7)).is_err());
+    assert_err_contains(
+        verifier.verify_view(&fork, &request, &public(7)),
+        "formal read CommitRef differs from canonical committed record",
+    );
     let mut counter = reply.clone();
     counter.version.commit.binding.permission_generation += 1;
     counter.continuation.commit = counter.version.commit.clone();
-    assert!(
-        verifier
-            .verify_view(&counter, &request, &public(7))
-            .is_err()
+    assert_err_contains(
+        verifier.verify_view(&counter, &request, &public(7)),
+        "formal CommitRef capability generations differ from projection header",
     );
     assert_eq!(verifier.anchor_ref().unwrap(), before);
     verifier.verify_view(&reply, &request, &public(7)).unwrap();
@@ -614,23 +393,32 @@ fn formal_cursor_restore_failure_is_atomic_and_existing_projection_cache_cannot_
     let origin = client.formal_anchor_ref().unwrap();
     let mut invalid = valid.clone();
     invalid.frames.push(valid.frames[0].clone());
-    assert!(client.restore_formal_cursor(&invalid).is_err());
+    assert_err_contains(
+        client.restore_formal_cursor(&invalid),
+        "formal cursor repeats an observation frame nonce",
+    );
     assert_eq!(client.formal_anchor_ref().unwrap(), origin);
-    assert!(
-        client.formal_cursor().is_err(),
-        "no partially authenticated frame journal"
+    assert_err_contains(
+        client.formal_cursor(),
+        "HistoryUnavailable: cursor frames do not start at the exact external origin",
     );
     let mut invalid = valid.clone();
     invalid.commit.binding.permission_generation += 1;
-    assert!(client.restore_formal_cursor(&invalid).is_err());
+    assert_err_contains(
+        client.restore_formal_cursor(&invalid),
+        "formal cursor final binding differs from replay-verified frames",
+    );
     assert_eq!(client.formal_anchor_ref().unwrap(), origin);
-    assert!(client.formal_cursor().is_err());
+    assert_err_contains(
+        client.formal_cursor(),
+        "HistoryUnavailable: cursor frames do not start at the exact external origin",
+    );
     client.restore_formal_cursor(&valid).unwrap();
     let before =
         authority::request_digest("cursor-state-test", &client.formal_cursor().unwrap()).unwrap();
-    assert!(
-        client.restore_formal_cursor(&valid).is_err(),
-        "restore is fresh-client-only even at equal height"
+    assert_err_contains(
+        client.restore_formal_cursor(&valid),
+        "formal cursor restore can only seed a fresh CURRENT external-origin client",
     );
     assert_eq!(
         authority::request_digest("cursor-state-test", &client.formal_cursor().unwrap()).unwrap(),
@@ -890,7 +678,10 @@ fn retained_recovery_e3_completes_original_frozen_tail_from_external_e1_pin() {
             .unwrap();
     let advanced = verifier.anchor_ref().unwrap();
     assert_eq!(advanced.position, 2);
-    assert!(verifier.checkpoint().is_err());
+    assert_err_contains(
+        verifier.checkpoint(),
+        "formal read state requires a replayed V2 checkpoint",
+    );
     let checkpoint_v2 = verifier.checkpoint_v2(&origin_digest).unwrap();
     let pinned_v2_digest = checkpoint_v2.digest().unwrap();
     let decoded = FormalReadCheckpointV2::decode_hex(&checkpoint_v2.encode_hex().unwrap()).unwrap();
@@ -909,14 +700,14 @@ fn retained_recovery_e3_completes_original_frozen_tail_from_external_e1_pin() {
     assert_eq!(restored.verified_authorities.len(), 3);
     let mut tampered = decoded.clone();
     tampered.current.head_record.result_root = h(97);
-    assert!(
+    assert_err_contains(
         FormalReadVerifier::from_fixed_checkpoint_v2(
             &trust,
             &tampered,
             &pinned_v2_digest,
             &origin_digest,
-        )
-        .is_err()
+        ),
+        "externally pinned formal V2 checkpoint mismatch",
     );
 
     let (origin_request, mut origin_reply) = response(
@@ -944,13 +735,13 @@ fn retained_recovery_e3_completes_original_frozen_tail_from_external_e1_pin() {
     // A schema-2 active E3 checkpoint cannot be promoted by the legacy V1
     // import path; the V2 origin qualification below carries its E1→E2→E3
     // verified recovery lineage instead.
-    assert!(
+    assert_err_contains(
         VerifiedFormalReadAnchorV1::from_fixed_pin(
             &schema2_origin,
             &schema2_origin.digest().unwrap(),
             &trust,
-        )
-        .is_err()
+        ),
+        "fixed read checkpoint requires completed active authority head",
     );
     let origin_proof_digest = formal_qualified_proof_digest(&initial_proof).unwrap();
     let origin_qualification = FormalReadOriginQualificationV2 {
@@ -1046,16 +837,19 @@ fn retained_recovery_e3_completes_original_frozen_tail_from_external_e1_pin() {
         ..rebased
     };
     let without_origin_digest = without_origin_qualification.digest().unwrap();
-    assert!(
+    assert_err_contains(
         FormalReadVerifier::from_fixed_checkpoint_v2(
             &trust,
             &without_origin_qualification,
             &without_origin_digest,
             &schema2_origin_digest,
-        )
-        .is_err()
+        ),
+        "fixed read checkpoint requires completed active authority head",
     );
-    assert!(verifier.verify_view(&reply, &request, &public(7)).is_err());
+    assert_err_contains(
+        verifier.verify_view(&reply, &request, &public(7)),
+        "formal response is stale relative to local verified cache",
+    );
     assert_eq!(verifier.anchor_ref().unwrap(), advanced);
 }
 
@@ -1161,15 +955,18 @@ fn independent_reader_transport_reuse_isolates_formal_failure_and_trust() {
     ));
     let original = seed.formal_current_anchor().unwrap();
     let poisoned = fork.formal_read.as_ref().unwrap().clone();
-    assert!(
-        std::thread::spawn(move || {
-            let _guard = poisoned.lock().unwrap();
-            panic!("injected isolated reader failure");
-        })
-        .join()
-        .is_err()
+    let join_err = std::thread::spawn(move || {
+        let _guard = poisoned.lock().unwrap();
+        panic!("injected isolated reader failure");
+    })
+    .join()
+    .expect_err("poisoning reader thread should panic");
+    let panic_msg = join_err.downcast_ref::<&str>().copied().unwrap_or_default();
+    assert_eq!(panic_msg, "injected isolated reader failure");
+    assert_err_contains(
+        fork.formal_current_anchor(),
+        "formal verifier cache is poisoned",
     );
-    assert!(fork.formal_current_anchor().is_err());
     assert_eq!(
         seed.formal_current_anchor()
             .unwrap()

@@ -200,7 +200,9 @@ fn assert_snapshot_reader_rejects_wrong_mode(native_reply: bool, legacy_reader: 
             stream.write_all(&bytes).unwrap();
         });
         let result = if legacy_reader {
-            crate::legacy_profile::LegacyWorldServiceClient::new(
+            use crate::legacy_profile::LegacyClientProfile;
+            use crate::world_service_client::RemoteWorldServiceClient;
+            RemoteWorldServiceClient::<LegacyClientProfile>::new(
                 crate::remote_world_service::WorldServiceClientConfig {
                     formal_read_trust: None,
                     endpoint: config.endpoint,

@@ -1,6 +1,6 @@
 //! Allowlisted spatial records; no private Runtime state is retained in the cache.
 use super::index::{Rect, SpatialIndex};
-use crate::simulator::WorldSnapshot;
+use crate::simulator_archive::persist::WorldSnapshot;
 use crate::viewer::world_view_authority::SourceAuthority;
 use oasis7_agent_api::world_entity::ModuleVisualAnchor;
 use serde_json::{Value, json};
@@ -16,7 +16,7 @@ pub(super) struct Object {
     pub relation: bool,
     pub bounds: Option<Rect>,
 }
-pub(in crate::viewer) struct Prepared {
+pub struct Prepared {
     pub(super) scope: String,
     pub(super) cut: String,
     pub(super) objects: Vec<Object>,
@@ -106,11 +106,11 @@ fn factory_position(
     )
 }
 #[derive(Clone, Copy)]
-pub(in crate::viewer) struct SpatialReadInput<'a> {
-    pub(in crate::viewer) time: u64,
-    pub(in crate::viewer) space: &'a oasis7_simulator::SpaceConfig,
-    pub(in crate::viewer) model: &'a oasis7_simulator::WorldModel,
-    pub(in crate::viewer) state: Option<&'a crate::runtime::WorldState>,
+pub struct SpatialReadInput<'a> {
+    pub time: u64,
+    pub space: &'a oasis7_simulator::SpaceConfig,
+    pub model: &'a oasis7_simulator::WorldModel,
+    pub state: Option<&'a oasis7_runtime::WorldState>,
 }
 
 impl<'a> From<&'a WorldSnapshot> for SpatialReadInput<'a> {
@@ -127,7 +127,7 @@ impl<'a> From<&'a WorldSnapshot> for SpatialReadInput<'a> {
     }
 }
 
-pub(in crate::viewer) fn prepare<'a>(
+pub fn prepare<'a>(
     snapshot: impl Into<SpatialReadInput<'a>>,
     world: &str,
     epoch: u64,
@@ -225,8 +225,8 @@ pub(in crate::viewer) fn prepare<'a>(
         })
         .collect();
     if let Some(state) = snapshot.state {
-        let endpoint = |ledger: &crate::runtime::MaterialLedgerId| -> Option<Value> {
-            use crate::runtime::MaterialLedgerId;
+        let endpoint = |ledger: &oasis7_runtime::MaterialLedgerId| -> Option<Value> {
+            use oasis7_runtime::MaterialLedgerId;
             let (kind, id) = match ledger {
                 MaterialLedgerId::Agent(id) => ("agent", id),
                 MaterialLedgerId::Factory(id) => ("factory", id),

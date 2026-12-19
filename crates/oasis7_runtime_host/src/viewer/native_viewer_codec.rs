@@ -1,9 +1,9 @@
 //! Concrete Viewer JSON adaptation. Callers own visibility, framing and transport.
 use std::io::Write;
 
+use crate::simulator_archive::archive::WorldEvent;
+pub use crate::simulator_archive::persist::WorldSnapshot;
 use oasis7_proto::viewer as proto;
-use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
-pub use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot;
 use oasis7_simulator::{AgentDecisionTrace, RunnerMetrics, WorldTime};
 
 pub use oasis7_client_api::viewer_protocol::ViewerRequest;
@@ -113,7 +113,3 @@ pub fn response_to_json(response: &ViewerResponse) -> Result<String, serde_json:
 pub fn request_from_json(json: &str) -> Result<ViewerRequest, serde_json::Error> {
     serde_json::from_str(json)
 }
-
-#[cfg(test)]
-#[path = "native_viewer_codec_tests.rs"]
-mod tests;

@@ -1,27 +1,26 @@
 # Oasis7 model provider
 
-This package contains the session-scoped BYOK consumer and an explicit legacy
-simulator compatibility module. Both depend on the shared Harness contract and
-HTTP/codec libraries, without a dependency on the `oasis7` server, Runtime, World,
-or simulator.
+The Launcher uses `connection` and `preset` for session-scoped management.
+It can list, stop and forget earlier connections. New hosted connections,
+provider probes and execution are disabled. Management records and request
+permits carry no provider key. Late results cannot reopen expired or revoked
+records.
 
-The BYOK API is `connection`, `preset`, `protocol`, `transport`, `probe`, and
-`harness_adapter::SessionModelProvider`. It uses trusted session/executor bindings,
-configured provider presets, request permits and structured supplier tool history.
-It has no environment credential fallback and never invokes the legacy transport.
+The native hosted BYOK modules `probe`, `protocol`, `transport` and
+`harness_adapter` have been removed. For player-supplied credentials, use
+[Browser BYOK](../../doc/world-simulator/llm/self-supplied-model-connection.design.md).
+The browser talks directly to the selected provider. Never forward a key
+to the Launcher.
 
-`legacy` retains the existing Responses client and configuration API; root
-reexports preserve its active simulator consumers. The sections below describe
-that legacy compatibility path. Its configuration and retry behavior do not
-configure or weaken the separate BYOK consumer.
+The `legacy` module and its root reexports continue to serve the simulator.
+The configuration and retry settings below apply to that client only.
 
 ## Native legacy completion bridge
 
 The implementation of `LlmCompletionModelProvider<C>` lives in
 `legacy_model_adapter` in this crate, next to the existing legacy
-`LlmCompletionClient` and its transport errors. Direct consumers should import
-`oasis7_model_provider::LlmCompletionModelProvider` rather than relying on the
-deprecated `oasis7` umbrella crate.
+`LlmCompletionClient` and its transport errors. Import the adapter from
+`oasis7_model_provider::legacy_model_adapter::LlmCompletionModelProvider`.
 The adapter forwards exactly one budget-limited call, keeps request digest,
 ordered Decision/ModuleCall payloads, usage, and provider ID, and preserves the
 prior retryability classification. It never constructs Runtime World state or

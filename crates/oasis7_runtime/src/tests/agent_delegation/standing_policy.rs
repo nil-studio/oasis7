@@ -164,13 +164,16 @@ fn stale_act_envelope(world: &World, nonce: &str, action: Action) -> AgentDecisi
 }
 
 fn set_factory_durability(world: &mut World, durability_ppm: i64) {
-    let mut snap = world.snapshot();
-    snap.state
-        .factories
-        .get_mut("factory")
-        .unwrap()
-        .durability_ppm = durability_ppm;
-    *world = World::from_snapshot(snap, world.journal().clone()).unwrap();
+    world
+        .mutate_state_and_refresh_tick_consensus_for_test(|state| {
+            state.factories.get_mut("factory").unwrap().durability_ppm = durability_ppm;
+        })
+        .unwrap();
+    *world = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
+    assert_eq!(
+        world.state().factories["factory"].durability_ppm,
+        durability_ppm
+    );
 }
 
 fn assert_escalated(world: &World, kind: StandingPolicyEscalationTriggerKindV1) {
@@ -181,6 +184,25 @@ fn assert_escalated(world: &World, kind: StandingPolicyEscalationTriggerKindV1) 
         ev,
         StandingPolicyLifecycleEventV1::StandingPolicyEscalated { trigger_kind, .. } if *trigger_kind == kind
     )));
+}
+
+fn assert_floor_denial_without_debit(world: &World, electricity: i64) {
+    assert_eq!(current_policy(world).in_flight_reserved_progress, 0);
+    assert_escalated(
+        world,
+        StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
+    );
+    assert_eq!(
+        world.agent_delegation_authorizations(AGENT_ID).unwrap()[0].spent_units,
+        0
+    );
+    assert_eq!(
+        world.state().agents[AGENT_ID]
+            .state
+            .resources
+            .get(ResourceKind::Electricity),
+        electricity
+    );
 }
 
 fn batch1_power() -> u64 {
@@ -237,6 +259,11 @@ fn setup_standing_policy_world(
     world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, electricity)
         .unwrap();
+    // The fixture setters change balances after the last factory tick.
+    // Refresh that tick before installing any grant or exercising owner controls.
+    world
+        .mutate_state_and_refresh_tick_consensus_for_test(|_| {})
+        .unwrap();
     install_smelt_grant(&mut world, grant_limit);
     let key = SigningKey::from_bytes(&[7_u8; 32]);
     let host = TestHost(hex::encode(key.verifying_key().to_bytes()));
@@ -262,6 +289,24 @@ fn setup_standing_policy_world(
         StandingPolicyControlDispositionV1::ExactReplay
     );
     (world, ctx)
+}
+
+#[test]
+fn standing_policy_restore_rejects_durability_changed_after_checkpoint() {
+    let (world, _) = setup_standing_policy_world(100, 100, 20, guardrails(20, 2, 600_000));
+    world.verify_tick_consensus_chain().unwrap();
+    let mut stale = world.snapshot();
+    stale
+        .state
+        .factories
+        .get_mut("factory")
+        .unwrap()
+        .durability_ppm = 450_000;
+    assert!(matches!(
+        World::from_snapshot(stale, world.journal().clone()),
+        Err(WorldError::DistributedValidationFailed { reason })
+            if reason.starts_with("latest state root mismatch")
+    ));
 }
 
 #[test]
@@ -407,23 +452,45 @@ fn standing_policy_durability_stop_cap_and_reconcile() {
     world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 10)
         .unwrap();
+    // A balance edit changes the prepared world head. The outer fence wins,
+    // but denial still has to record the policy escalation without a debit.
+    let stale = world
+        .finalize_cognition_commit(&marker.commit_id)
+        .unwrap_err();
+    assert!(matches!(
+        stale,
+        WorldError::DistributedValidationFailed { reason }
+            if reason.contains("cognition_world_head_mismatch")
+    ));
+    assert_floor_denial_without_debit(&world, 10);
+    // Restore the exact prepared state, then tighten only the owner's floor.
+    // Retrying the same marker now reaches the policy check at commit.
+    world
+        .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 100)
+        .unwrap();
+    ctx.resume(
+        &mut world,
+        3,
+        "policy-iron",
+        Some(guardrails(100, 2, 600_000)),
+        true,
+    );
+    assert_eq!(
+        world.current_state_root_hash().unwrap(),
+        marker.parent_world_hash
+    );
     let commit_err = world
         .finalize_cognition_commit(&marker.commit_id)
         .unwrap_err();
     assert!(format!("{commit_err:?}").contains("electricity_floor_breached"));
-    assert_eq!(current_policy(&world).in_flight_reserved_progress, 0);
-    assert_escalated(
-        &world,
-        StandingPolicyEscalationTriggerKindV1::ElectricityFloorBreached,
+    assert_floor_denial_without_debit(&world, 100);
+    ctx.resume(
+        &mut world,
+        4,
+        "policy-iron",
+        Some(guardrails(20, 2, 600_000)),
+        true,
     );
-    assert_eq!(
-        world.agent_delegation_authorizations(AGENT_ID).unwrap()[0].spent_units,
-        0
-    );
-    world
-        .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 100)
-        .unwrap();
-    ctx.resume(&mut world, 3, "policy-iron", None, true);
     let mut g_rev = world.agent_delegation_authorizations(AGENT_ID).unwrap()[0]
         .grant
         .clone();
@@ -491,7 +558,6 @@ fn standing_policy_quote_authority_root_and_retry_invariants() {
     let reloaded = World::load_from_dir(&dir).unwrap();
     assert!(current_policy(&reloaded).status.is_active());
     assert_eq!(current_policy(&reloaded).in_flight_reserved_progress, 0);
-    let _ = std::fs::remove_dir_all(&dir);
     let root_before = world.native_task_authorization_root(AGENT_ID).unwrap();
     let stale_env = stale_act_envelope(&world, "stale-pre", recipe_batches(1));
     bind_default(
@@ -528,6 +594,7 @@ fn standing_policy_quote_authority_root_and_retry_invariants() {
     let settled_policy = &current_policy(&world);
     assert!(settled_policy.settled_progress >= 1);
     assert_eq!(settled_policy.in_flight_reserved_progress, 0);
+    let _ = std::fs::remove_dir_all(&dir);
     let mut late_world = recipe_fixture();
     late_world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 100)

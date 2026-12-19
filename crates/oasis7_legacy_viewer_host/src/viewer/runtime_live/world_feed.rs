@@ -27,17 +27,17 @@ mod source;
 pub(super) fn build_world_feed(
     world_id: &str,
     reorg_epoch: u64,
-    journal: &RuntimeJournal,
+    history: &[crate::runtime::WorldEvent],
     canonical_crises: &BTreeMap<String, crate::runtime::CrisisState>,
     cursor: Option<&str>,
     requested_limit: usize,
     visibility: crate::runtime::MajorWorldEventVisibilityPermission,
 ) -> protocol::WorldFeedEnvelope {
-    if has_conflicting_event_identity(journal) {
+    if has_conflicting_event_identity(history) {
         return envelope(
             world_id,
             reorg_epoch,
-            encode_cursor(world_id, reorg_epoch, latest_seq(journal)),
+            encode_cursor(world_id, reorg_epoch, latest_seq(history)),
             Vec::new(),
             protocol::WorldFeedStatus::Gap,
             Some(protocol::WorldFeedGapReason::EventIdentityConflict),
@@ -54,14 +54,14 @@ pub(super) fn build_world_feed(
         Some(Ok(cursor)) if cursor.reorg_epoch != reorg_epoch => {
             Some(protocol::WorldFeedGapReason::ReorgEpochChanged)
         }
-        Some(Ok(cursor)) => cursor_gap_reason(journal, cursor.last_event_seq),
+        Some(Ok(cursor)) => cursor_gap_reason(history, cursor.last_event_seq),
         None => None,
     };
     if let Some(reason) = gap_reason {
         return envelope(
             world_id,
             reorg_epoch,
-            encode_cursor(world_id, reorg_epoch, latest_seq(journal)),
+            encode_cursor(world_id, reorg_epoch, latest_seq(history)),
             Vec::new(),
             protocol::WorldFeedStatus::Gap,
             Some(reason),
@@ -78,8 +78,7 @@ pub(super) fn build_world_feed(
     } else {
         requested_limit.min(MAX_LIMIT)
     };
-    let mut source_events: Vec<_> = journal
-        .events
+    let mut source_events: Vec<_> = history
         .iter()
         .filter(|event| event.id > after_seq)
         .collect();
@@ -104,7 +103,7 @@ pub(super) fn build_world_feed(
     };
     let major_events_by_seq: BTreeMap<_, _> =
         crate::runtime::project_major_world_events_with_canonical_state(
-            &journal.events,
+            history,
             canonical_crises,
             &major_event_context,
         )
@@ -178,9 +177,9 @@ pub(super) fn build_world_feed(
     )
 }
 
-fn has_conflicting_event_identity(journal: &RuntimeJournal) -> bool {
+fn has_conflicting_event_identity(history: &[crate::runtime::WorldEvent]) -> bool {
     let mut events_by_id = BTreeMap::new();
-    for event in &journal.events {
+    for event in history {
         if let Some(previous) = events_by_id.insert(event.id, event)
             && previous != event
         {
@@ -224,10 +223,10 @@ fn envelope(
 }
 
 fn cursor_gap_reason(
-    journal: &RuntimeJournal,
+    history: &[crate::runtime::WorldEvent],
     last_event_seq: u64,
 ) -> Option<protocol::WorldFeedGapReason> {
-    let mut event_ids: Vec<_> = journal.events.iter().map(|event| event.id).collect();
+    let mut event_ids: Vec<_> = history.iter().map(|event| event.id).collect();
     event_ids.sort_unstable();
     event_ids.dedup();
     let latest = event_ids.last().copied().unwrap_or(0);
@@ -251,13 +250,8 @@ fn cursor_gap_reason(
     None
 }
 
-fn latest_seq(journal: &RuntimeJournal) -> u64 {
-    journal
-        .events
-        .iter()
-        .map(|event| event.id)
-        .max()
-        .unwrap_or(0)
+fn latest_seq(history: &[crate::runtime::WorldEvent]) -> u64 {
+    history.iter().map(|event| event.id).max().unwrap_or(0)
 }
 
 fn is_public_event(
@@ -453,9 +447,7 @@ mod tests {
             let feed = build_world_feed(
                 "w",
                 0,
-                &Journal {
-                    events: vec![private],
-                },
+                &[private],
                 &BTreeMap::new(),
                 None,
                 50,
@@ -508,7 +500,7 @@ mod tests {
         let feed = build_world_feed(
             "world-a",
             4,
-            &journal,
+            &journal.events,
             &BTreeMap::new(),
             None,
             50,
@@ -558,7 +550,7 @@ mod tests {
         let feed = build_world_feed(
             "world-a",
             4,
-            &replayed_journal,
+            &replayed_journal.events,
             &BTreeMap::new(),
             None,
             50,
@@ -594,15 +586,13 @@ mod tests {
         let feed = build_world_feed(
             "world-a",
             4,
-            &Journal {
-                events: vec![module_emit_event(
-                    1,
-                    MODULE_VISUAL_ENTITY_UPSERTED_KIND,
-                    serde_json::json!({
-                        "entity": serde_json::to_value(entity).expect("encode visual entity")
-                    }),
-                )],
-            },
+            &[module_emit_event(
+                1,
+                MODULE_VISUAL_ENTITY_UPSERTED_KIND,
+                serde_json::json!({
+                    "entity": serde_json::to_value(entity).expect("encode visual entity")
+                }),
+            )],
             &BTreeMap::new(),
             None,
             50,
@@ -631,7 +621,7 @@ mod tests {
             let feed = build_world_feed(
                 "world-a",
                 4,
-                &journal,
+                &journal.events,
                 &BTreeMap::new(),
                 None,
                 50,
@@ -662,13 +652,11 @@ mod tests {
             let feed = build_world_feed(
                 "world-a",
                 4,
-                &Journal {
-                    events: vec![module_emit_event(
-                        1,
-                        "ModuleVisualEntityUpserted",
-                        serde_json::json!({ "entity": entity }),
-                    )],
-                },
+                &[module_emit_event(
+                    1,
+                    "ModuleVisualEntityUpserted",
+                    serde_json::json!({ "entity": entity }),
+                )],
                 &BTreeMap::new(),
                 None,
                 50,
@@ -717,7 +705,7 @@ mod tests {
             let feed = build_world_feed(
                 "world-a",
                 4,
-                &journal,
+                &journal.events,
                 &BTreeMap::new(),
                 None,
                 50,
@@ -742,7 +730,7 @@ mod tests {
         let first = build_world_feed(
             "world-a",
             4,
-            &journal,
+            &journal.events,
             &BTreeMap::new(),
             None,
             2,
@@ -751,7 +739,7 @@ mod tests {
         let replay = build_world_feed(
             "world-a",
             4,
-            &journal,
+            &journal.events,
             &BTreeMap::new(),
             Some(&first.cursor),
             50,
@@ -777,7 +765,7 @@ mod tests {
         let reorg = build_world_feed(
             "world-a",
             4,
-            &journal,
+            &journal.events,
             &BTreeMap::new(),
             Some(&stale),
             50,
@@ -793,7 +781,7 @@ mod tests {
         let gap = build_world_feed(
             "world-a",
             4,
-            &journal,
+            &journal.events,
             &BTreeMap::new(),
             Some(&evicted),
             50,
@@ -811,7 +799,7 @@ mod tests {
         let feed = build_world_feed(
             "world-a",
             4,
-            &Journal::new(),
+            &[],
             &BTreeMap::new(),
             Some("invalid"),
             50,
@@ -860,7 +848,7 @@ mod tests {
         let unknown_permission = build_world_feed(
             "world-a",
             4,
-            &journal,
+            &journal.events,
             &canonical_crises,
             None,
             50,
@@ -888,7 +876,7 @@ mod tests {
         let replay_after_permission = build_world_feed(
             "world-a",
             4,
-            &journal,
+            &journal.events,
             &canonical_crises,
             Some(&unknown_permission.cursor),
             50,
@@ -905,7 +893,7 @@ mod tests {
         let denied_permission = build_world_feed(
             "world-a",
             4,
-            &journal,
+            &journal.events,
             &canonical_crises,
             Some(&denied_cursor),
             50,
@@ -926,7 +914,7 @@ mod tests {
         let current = build_world_feed(
             "world-a",
             4,
-            &journal,
+            &journal.events,
             &canonical_crises,
             None,
             50,
@@ -955,7 +943,7 @@ mod tests {
         let replay = build_world_feed(
             "world-a",
             4,
-            &journal,
+            &journal.events,
             &canonical_crises,
             Some(&replay_cursor),
             50,
@@ -970,7 +958,7 @@ mod tests {
         let gap = build_world_feed(
             "world-a",
             5,
-            &journal,
+            &journal.events,
             &canonical_crises,
             Some(&encode_cursor("world-a", 4, 0)),
             50,
@@ -989,7 +977,7 @@ mod tests {
         let feed = build_world_feed(
             "world-a",
             4,
-            &journal,
+            &journal.events,
             &BTreeMap::new(),
             Some(&cursor),
             50,
@@ -1042,7 +1030,7 @@ mod tests {
             let feed = build_world_feed(
                 "world-a",
                 4,
-                &journal,
+                &journal.events,
                 &BTreeMap::new(),
                 None,
                 50,
@@ -1067,17 +1055,15 @@ mod tests {
         let restricted = build_world_feed(
             "world-a",
             4,
-            &Journal {
-                events: vec![crisis_event(
-                    1,
-                    crate::runtime::DomainEvent::CrisisSpawned {
-                        crisis_id: "restricted-invalid".to_string(),
-                        kind: "power_shortage".to_string(),
-                        severity: 0,
-                        expires_at: 10,
-                    },
-                )],
-            },
+            &[crisis_event(
+                1,
+                crate::runtime::DomainEvent::CrisisSpawned {
+                    crisis_id: "restricted-invalid".to_string(),
+                    kind: "power_shortage".to_string(),
+                    severity: 0,
+                    expires_at: 10,
+                },
+            )],
             &BTreeMap::new(),
             None,
             50,

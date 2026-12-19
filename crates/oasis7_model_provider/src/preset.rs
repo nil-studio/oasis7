@@ -72,18 +72,4 @@ impl ProviderPreset {
         }
         Ok(())
     }
-    pub fn host(&self) -> &'static str {
-        match self.provider {
-            ProviderId::DeepSeek => "api.deepseek.com",
-            ProviderId::OpenRouter => "openrouter.ai",
-        }
-    }
-    pub fn path(&self) -> &'static str {
-        match (self.provider, self.protocol) {
-            (ProviderId::DeepSeek, Protocol::ChatCompletions) => "/chat/completions",
-            (ProviderId::DeepSeek, Protocol::Responses) => "/responses",
-            (ProviderId::OpenRouter, Protocol::ChatCompletions) => "/api/v1/chat/completions",
-            (ProviderId::OpenRouter, Protocol::Responses) => "/api/v1/responses",
-        }
-    }
 }

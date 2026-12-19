@@ -471,7 +471,7 @@ fn private_task_production_signed_quote_first_product_and_restart() {
             let proof = sign_read_request(
                 TASK_CONTEXT_PREPARE_PATH,
                 TaskContextPrepareV1 {
-            authority_mode: None,
+                    authority_mode: None,
                     schema_revision: 1,
                     fence: GameTaskFenceV1::from_control(&control),
                     client_operation_id: format!("production-delivery-context-{attempt}"),
@@ -507,8 +507,7 @@ fn private_task_production_signed_quote_first_product_and_restart() {
             let prefix = request(
                 &world,
                 WorldServicePayloadV1::Scheduler(
-                    sign_read_request("scheduler", prefix_intent, &delegate)
-                        .unwrap(),
+                    sign_read_request("scheduler", prefix_intent, &delegate).unwrap(),
                 ),
             );
             match settle_cleanup_original(&client, &prefix, deadline, &mut categories) {
@@ -549,14 +548,9 @@ fn private_task_production_signed_quote_first_product_and_restart() {
             }
             captured.current_public_context = quoted.current_public_context.clone();
             let action = quoted.quote.action.clone();
-            let intent = cognition_intent(&captured, action).unwrap();
-            // Force one real stale cognition as well as the first stale prefix.
+            let mut intent = cognition_intent(&captured, action).unwrap();
             if !forced_action_rejection {
-                let tick = pin().world.state().time;
-                while pin().world.state().time < tick + 2 {
-                    assert!(Instant::now() < deadline);
-                    std::thread::sleep(Duration::from_millis(50));
-                }
+                intent = with_other_finality_epoch(intent);
             }
             let original = request(
                 &world,
@@ -596,7 +590,6 @@ fn private_task_production_signed_quote_first_product_and_restart() {
                         );
                     }
                     retain_terminal_original(&client, &original, "action", &root, &mut attempts);
-                    forced_action_rejection = true;
                     assert_eq!(
                         pin().world.ledger_material_balance(
                             &oasis7_runtime::MaterialLedgerId::site("production-site"),
@@ -613,6 +606,7 @@ fn private_task_production_signed_quote_first_product_and_restart() {
                         &prepared.identity,
                         &original,
                     );
+                    forced_action_rejection |= already_terminal;
                     if !already_terminal {
                         let mut closed = false;
                         for outcome_attempt in 0..8 {
@@ -726,10 +720,7 @@ fn private_task_production_signed_quote_first_product_and_restart() {
         assert!(matches!(
             client.submit(changed.clone()),
             Err(
-                oasis7_world_service::client::WorldServiceClientError::Rejected {
-                    status: 503,
-                    ..
-                }
+                oasis7_world_service::client::WorldServiceClientError::Rejected { status: 503, .. }
             )
         ));
         assert!(

@@ -157,7 +157,8 @@ impl ModelProvider for ScriptedFactoryChain {
     }
 }
 // Freeze exactly one signed original with the same public SDK construction and
-// durable cache sequence as submit_action, then delay ONLY its first delivery.
+// durable cache sequence as submit_action. Sign the first transfer against a
+// different finality epoch and delay delivery while its lease remains live.
 // A model-side Wait alone cannot do this: submit_action refreshes captured()
 // afterwards, so that wait happens before signing and legitimately avoids stale.
 struct FrozenOriginalDelivery {
@@ -251,9 +252,11 @@ impl oasis7_agent_harness::NativeTaskHost for FrozenOriginalDelivery {
                 oasis7_client_api::world_service_wire::WorldServicePayloadV1::Cognition(
                     oasis7_client_api::world_service::sign_read_request(
                         "cognition",
-                        oasis7_client_api::world_service::task_context::cognition_intent(
-                            &captured, action,
-                        )?,
+                        with_other_finality_epoch(
+                            oasis7_client_api::world_service::task_context::cognition_intent(
+                                &captured, action,
+                            )?,
+                        ),
                         &client.key_hex,
                     )?,
                 ),

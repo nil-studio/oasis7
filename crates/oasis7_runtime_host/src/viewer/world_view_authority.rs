@@ -1,12 +1,15 @@
 //! Display freshness evidence, separate from admission or an owner capability.
-use crate::{runtime::WorldState, simulator::WorldSnapshot};
+use crate::simulator_archive::persist::WorldSnapshot;
+use oasis7_runtime::WorldState;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 #[path = "world_view_event_projection.rs"]
 mod event_projection;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct SourceAuthority {
+/// Display metadata supplied by the host after authorizing a read.
+/// It cannot authenticate a source or grant access to a world.
+pub struct SourceAuthority {
     kind: SourceKind,
     binding: Option<Value>,
     scope_binding: Value,
@@ -22,7 +25,7 @@ enum SourceKind {
     VerifiedRemote,
 }
 impl SourceAuthority {
-    pub(super) fn unknown() -> Self {
+    pub fn unknown() -> Self {
         Self {
             kind: SourceKind::Unknown,
             binding: None,
@@ -45,13 +48,13 @@ impl SourceAuthority {
             local_terrain: Default::default(),
         }
     }
-    pub(super) fn local_bound(snapshot_digest: String) -> Self {
+    pub fn local_bound(snapshot_digest: String) -> Self {
         Self {
             snapshot_digest: Some(snapshot_digest),
             ..Self::local_runtime()
         }
     }
-    pub(super) fn remote(binding: Value, scope_binding: Value, snapshot_digest: String) -> Self {
+    pub fn remote(binding: Value, scope_binding: Value, snapshot_digest: String) -> Self {
         Self {
             kind: SourceKind::VerifiedRemote,
             binding: Some(decimal_integers(binding)),
@@ -62,9 +65,9 @@ impl SourceAuthority {
             local_terrain: Default::default(),
         }
     }
-    pub(super) fn with_events(
+    pub fn with_events(
         mut self,
-        events: &[crate::runtime::WorldEvent],
+        events: &[oasis7_runtime::WorldEvent],
         world: &str,
         epoch: u64,
     ) -> Self {
@@ -74,7 +77,7 @@ impl SourceAuthority {
     pub(super) fn events(&self) -> &[Value] {
         &self.spatial_events
     }
-    pub(super) fn with_retirement_candidates(mut self, candidates: BTreeSet<String>) -> Self {
+    pub fn with_retirement_candidates(mut self, candidates: BTreeSet<String>) -> Self {
         self.retirement_candidates = candidates;
         self
     }
@@ -84,7 +87,7 @@ impl SourceAuthority {
     pub(super) fn is_local(&self) -> bool {
         self.kind == SourceKind::LocalRuntime
     }
-    pub(super) fn with_local_terrain(mut self, model: &crate::simulator::WorldModel) -> Self {
+    pub fn with_local_terrain(mut self, model: &oasis7_simulator::WorldModel) -> Self {
         if self.is_local() {
             self.scope_binding = json!([&self.scope_binding, "local_generated_terrain_v1"]);
             self.local_terrain = model
@@ -96,7 +99,8 @@ impl SourceAuthority {
         }
         self
     }
-    pub(super) fn terrain_current(&self, location: &oasis7_simulator::Location) -> bool {
+    /// Whether this exact generated terrain record belongs to the current local cut.
+    pub fn terrain_current(&self, location: &oasis7_simulator::Location) -> bool {
         self.is_local()
             && self.current()
             && self
@@ -104,24 +108,24 @@ impl SourceAuthority {
                 .get(&location.id)
                 .is_some_and(|expected| *expected == terrain_fingerprint(location))
     }
-    pub(super) fn current(&self) -> bool {
+    pub fn current(&self) -> bool {
         self.kind != SourceKind::Unknown
     }
-    pub(super) fn has_bound_cut(&self) -> bool {
+    pub fn has_bound_cut(&self) -> bool {
         self.current() && self.snapshot_digest.is_some()
     }
-    pub(super) fn source_ref(&self) -> &'static str {
+    pub fn source_ref(&self) -> &'static str {
         match self.kind {
             SourceKind::Unknown => "viewer_snapshot",
             SourceKind::LocalRuntime => "local_authoritative_runtime_cut",
             SourceKind::VerifiedRemote => "verified_world_service_cut",
         }
     }
-    pub(super) fn binding(&self) -> Option<&Value> {
+    pub fn binding(&self) -> Option<&Value> {
         self.binding.as_ref()
     }
     /// Excludes the source commit position so pages can finish a frozen cut.
-    pub(super) fn scope_key(&self) -> String {
+    pub fn scope_key(&self) -> String {
         blake3::hash(self.scope_binding.to_string().as_bytes())
             .to_hex()
             .to_string()
@@ -142,11 +146,11 @@ impl SourceAuthority {
         .to_hex()
         .to_string()
     }
-    pub(super) fn validate_snapshot(&self, snapshot: &WorldSnapshot) -> bool {
+    pub fn validate_snapshot(&self, snapshot: &WorldSnapshot) -> bool {
         self.validate_spatial_input(snapshot.into())
     }
 
-    pub(super) fn validate_spatial_input(
+    pub fn validate_spatial_input(
         &self,
         snapshot: super::world_view::projection::SpatialReadInput<'_>,
     ) -> bool {
@@ -175,7 +179,7 @@ impl SourceAuthority {
 /// All persisted inputs used by the spatial read projection. Local-only
 /// signer/retention bookkeeping is intentionally outside this display proof.
 /// No digest input or private body is emitted through SourceAuthority.
-pub(super) fn spatial_state_digest(state: &WorldState) -> Option<String> {
+pub fn spatial_state_digest(state: &WorldState) -> Option<String> {
     let agents:std::collections::BTreeMap<_,_>=state.agents.iter().map(|(id,cell)|(id,json!({"agent_id":cell.state.agent_id,"pos":cell.state.pos,"resources":cell.state.resources,"activity":cell.activity}))).collect();
     let material = json!({
         "time":state.time,"agents":agents,"factories":state.factories,

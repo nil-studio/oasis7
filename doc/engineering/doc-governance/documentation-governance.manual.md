@@ -109,7 +109,7 @@ python3 scripts/doc-core-content-check.py --repo-root <worktree-path> --full-cor
 
 这两个单独的 `--full-corpus` 入口默认将历史内容缺口报告为可定位警告，且与 `--base`、`--head`、`--worktree` 互斥。聚合入口中的 base/head 环境变量只交给前置严格变更检查，历史调用不带范围参数；全量报告不能覆盖或吞掉增量失败。输入不合法、Git 范围/仓库身份错误、依赖缺失、实际读取失败及不安全路径等仍是硬失败，不可用 `|| true` 吞掉。报告为零只说明已扫描范围内未发现适用机械问题，不代表设计完备、实现完成或验收通过；只读 Trace ID 查询工具也不代替这些内容检查。
 
-### 4.0.1 产品功能与专业设计关系的作者核对
+#### 4.0.1 产品功能与专业设计关系的作者核对
 
 1. 按功能/要求的适用义务核对产品声明、Trace ID、专业条款和验证映射，允许多对多；不比较两边文件数量，不为同名配对而新增专业设计文件。
 2. 产品适用专题的准确上游可直接指向产品 REQ/SC/AC，或经专业条款继续链接要求声明。AC/专业中间节可用 `Trace refs` 引用已有 ID，逐跳链接其单一声明，无须每节重新声明。既有表头/单元格 Trace 字段、inline-code 标签/值及多个 refs 同样适用；被引条款之外的偶然 ID、泛首页、无关 README/锚点不能代替关系。循环或深度超限不视为成功。 无显式 refs 的专业条款仅核对自身身份和直接准确产品引用，不沿一般专业导航递归；多层间接承接引用已有同一 ID 与准确链，不为此给历史条款新发 ID 或重复声明。
@@ -123,7 +123,7 @@ python3 scripts/doc-core-content-check.py --repo-root <worktree-path> --full-cor
 
 
 <a id="bounded-semantic-review"></a>
-### 4.0.2 有界人工语义审读方法
+#### 4.0.2 有界人工语义审读方法
 
 本节帮助审读者在明确范围内运用既有规范，不另立内容 authority、处置权限或统一放行材料。职责与裁决沿用[组织规范](doc-structure-standard.design.md#doc-authority-resolution)，检查能证明的范围沿用[验证分配](doc-structure-standard.design.md#doc-validation-boundary)，评审安排仍按[开发流程规范](../workflow/source-of-truth.md#3-验证与评审)。以下是风险导向的阅读方法，不是每篇文档必须补齐的章节、表格或语义评分 CI；一种模块或文档类型的审读经验不能直接宣称覆盖所有类型。
 

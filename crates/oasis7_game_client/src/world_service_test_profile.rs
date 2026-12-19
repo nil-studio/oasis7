@@ -1,6 +1,5 @@
-use crate::world_service_client::ClientWorldProfile;
+use crate::world_service_client::{CanonicalIntentResultV1, ClientWorldProfile};
 use oasis7_client_api::world_service::*;
-use serde_json::Value;
 #[derive(Debug, Clone)]
 pub(crate) struct TestProfile;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -23,7 +22,10 @@ impl ClientWorldProfile for TestProfile {
     ) -> Result<RequestCorrelation, String> {
         oasis7_client_api::world_service_correlation::derive_correlation(world, payload)
     }
-    fn validate_canonical_result(_key: &str, _value: &Value) -> Result<(), String> {
+    fn validate_retained_result(
+        _key: &str,
+        _result: &CanonicalIntentResultV1<Self>,
+    ) -> Result<(), String> {
         Err("not used by transport fixture".into())
     }
     fn validate_captured_task_context(

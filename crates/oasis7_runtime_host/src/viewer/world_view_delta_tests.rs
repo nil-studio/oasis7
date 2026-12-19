@@ -1,5 +1,5 @@
 use super::*;
-use crate::simulator::WorldKernel;
+use crate::simulator_archive::kernel_host::WorldKernel;
 fn object(id: &str, x: i64) -> projection::Object {
     projection::Object {
         key: format!("entity:factory:{id}"),
@@ -165,7 +165,7 @@ fn bound_source() -> WorldSnapshot {
     snapshot.model.locations.clear();
     snapshot.model.factories.clear();
     let runtime =
-        crate::runtime::World::new_with_state(crate::runtime::WorldState::default()).snapshot();
+        oasis7_runtime::World::new_with_state(oasis7_runtime::WorldState::default()).snapshot();
     snapshot.time = runtime.state.time;
     snapshot.runtime_snapshot = Some(runtime);
     snapshot

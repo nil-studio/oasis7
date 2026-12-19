@@ -35,9 +35,6 @@ impl<P: crate::formal_read::FormalReadProjection + Clone + std::fmt::Debug> Clie
     ) -> Result<RequestCorrelation, String> {
         contract::derive_correlation(world, payload)
     }
-    fn validate_canonical_result(key: &str, value: &serde_json::Value) -> Result<(), String> {
-        contract::validate_canonical_result(key, value)
-    }
     fn validate_retained_result(
         key: &str,
         result: &contract::CanonicalIntentResultV1,
@@ -56,5 +53,3 @@ impl<P: crate::formal_read::FormalReadProjection + Clone + std::fmt::Debug> Clie
         context.validate_against(original)
     }
 }
-pub type LegacyWorldServiceClient =
-    crate::world_service_client::RemoteWorldServiceClient<LegacyClientProfile>;

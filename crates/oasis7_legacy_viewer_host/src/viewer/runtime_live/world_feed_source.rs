@@ -33,36 +33,35 @@ impl ViewerRuntimeLiveServer {
             return build_world_feed(
                 &self.config.world_id,
                 self.reorg_epoch,
-                self.world.journal(),
+                &self.world.journal().events,
                 &self.world.state().crises,
                 cursor,
                 limit,
                 visibility,
             );
         };
-        let Some(view) = &self.verified_world_view else {
+        // A provider readback can share the tick and even the cursor without
+        // carrying the published history. Never use it as a public feed.
+        let Some(view) = self.published_verified_service_view() else {
             return unavailable();
         };
-        let Ok(reader) = config.read_authority() else {
+        let Some(reader) = self.configured_service_reader() else {
             return unavailable();
         };
+        let projection = view.projection();
         if config.scope_id != "public"
-            || view.version().visibility_scope != "public"
-            || view.version().commit.world != config.expected_world
-            || self.config.world_id != config.expected_world.world_id
-            || !view.belongs_to(&reader)
-            || view.evidence_policy()
-                != crate::world_service::verified_view::ReadEvidencePolicy::Ordinary
-            || view.execution_evidence_scope().is_some()
+            || self
+                .published_recovery_projection
+                .as_ref()
+                .is_none_or(|p| p.displaced.is_some())
             || view.logical_tick() != self.world.state().time
-            || (view.projection().events.is_empty() && view.continuation().sequence != 0)
+            || (projection.events.is_empty() && view.continuation().sequence != 0)
         {
             return unavailable();
         }
-        // The disposable mapping World has no journal. Use only the installed,
-        // verified public source window, never its private execution journal.
         let source = serde_json::json!({"world":config.expected_world,
             "binding":view.version().commit.binding,"scope":view.version().visibility_scope,
+            "stream":view.continuation().stream_id,"era":view.continuation().era,
             "reader":reader.cache_partition_key()});
         let source_hash = blake3::hash(source.to_string().as_bytes())
             .to_hex()
@@ -88,14 +87,11 @@ impl ViewerRuntimeLiveServer {
             },
             None => None,
         };
-        let journal = RuntimeJournal {
-            events: view.projection().events.clone(),
-        };
         let mut feed = build_world_feed(
             &self.config.world_id,
             self.reorg_epoch,
-            &journal,
-            &view.projection().state.crises,
+            &projection.events,
+            &projection.state.crises,
             inner_cursor,
             limit,
             visibility,

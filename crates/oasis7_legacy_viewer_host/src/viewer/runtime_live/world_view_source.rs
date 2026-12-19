@@ -78,6 +78,7 @@ impl ViewerRuntimeLiveServer {
 
 #[cfg(test)]
 pub(super) mod tests {
+    mod public_history;
     mod snapshot_model;
     use super::*;
     use crate::world_service::{
@@ -482,103 +483,6 @@ pub(super) mod tests {
         assert_eq!(revoked.canonical_session_agent("owner", &key), None);
         let controlled = fixture_owned(2, 1, true, true);
         assert_eq!(controlled.canonical_session_agent("owner", &key), None);
-    }
-
-    #[test]
-    fn missing_public_history_with_verified_nonzero_cursor_is_unavailable() {
-        let server = fixture();
-        assert!(
-            server
-                .verified_world_view
-                .as_ref()
-                .unwrap()
-                .projection()
-                .events
-                .is_empty()
-        );
-        assert_eq!(
-            server.public_world_feed(None, 50).status,
-            crate::viewer::WorldFeedStatus::Unavailable
-        );
-    }
-
-    fn install_fixture_history(
-        server: &mut ViewerRuntimeLiveServer,
-        ids: &[u64],
-        revision: &str,
-        permission: u64,
-    ) {
-        let config = server.config.world_service.as_ref().unwrap().clone();
-        let old = server.verified_world_view.as_ref().unwrap();
-        let mut version = old.version().clone();
-        version.projection_revision = revision.into();
-        version.commit.binding.permission_generation = permission;
-        let mut continuation = old.continuation().clone();
-        continuation.sequence = ids.last().copied().unwrap_or(0);
-        continuation.commit = version.commit.clone();
-        let mut projection = old.projection().clone();
-        projection.events = ids
-            .iter()
-            .map(|id| crate::runtime::WorldEvent {
-                id: *id,
-                time: *id,
-                caused_by: None,
-                body: crate::runtime::WorldEventBody::SnapshotCreated(
-                    crate::runtime::SnapshotMeta {
-                        journal_len: *id as usize,
-                    },
-                ),
-            })
-            .collect();
-        let response = ReadWorldViewResponse {
-            contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-            formal_profile: None,
-            formal_proof: None,
-            execution_evidence_scope: None,
-            version,
-            logical_tick: old.logical_tick(),
-            continuation,
-            view: projection,
-        };
-        let request = ReadWorldViewRequest {
-            observation_nonce: None,
-            formal_anchor: None,
-            contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-            world: config.expected_world.clone(),
-            scope_id: config.scope_id.clone(),
-            min_commit: None,
-            fixed_commit: None,
-            deadline_unix_ms: None,
-        };
-        server.verified_world_view = Some(authenticated_fixture_view(
-            response,
-            &request,
-            &config,
-            ReadEvidencePolicy::Ordinary,
-        ));
-    }
-
-    #[test]
-    fn public_history_cursor_survives_new_projection_but_rejects_permission_change() {
-        let mut server = fixture();
-        install_fixture_history(&mut server, &[1], "first", 1);
-        let first = server.public_world_feed(None, 50);
-        assert_eq!(first.status, crate::viewer::WorldFeedStatus::Ready);
-        install_fixture_history(&mut server, &[1, 2], "changed-content-digest", 1);
-        let next = server.public_world_feed(Some(&first.cursor), 50);
-        assert_eq!(next.status, crate::viewer::WorldFeedStatus::Replay);
-        assert_eq!(
-            next.events
-                .iter()
-                .map(|event| event.event_seq)
-                .collect::<Vec<_>>(),
-            vec![2]
-        );
-        install_fixture_history(&mut server, &[1, 2], "changed-content-digest", 2);
-        assert_eq!(
-            server.public_world_feed(Some(&next.cursor), 50).status,
-            crate::viewer::WorldFeedStatus::Gap
-        );
     }
 
     pub(in crate::viewer::runtime_live) fn authenticated_fixture_view(

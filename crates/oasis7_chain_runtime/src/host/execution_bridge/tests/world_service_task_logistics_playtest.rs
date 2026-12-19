@@ -320,7 +320,7 @@ fn private_task_logistics_signed_transfer_once_restart_and_conflict() {
             let proof = sign_read_request(
                 TASK_CONTEXT_PREPARE_PATH,
                 TaskContextPrepareV1 {
-            authority_mode: None,
+                    authority_mode: None,
                     schema_revision: 1,
                     fence: GameTaskFenceV1::from_control(&control),
                     client_operation_id: format!("logistics-delivery-context-{attempt}"),
@@ -356,8 +356,7 @@ fn private_task_logistics_signed_transfer_once_restart_and_conflict() {
             let prefix = request(
                 &world,
                 WorldServicePayloadV1::Scheduler(
-                    sign_read_request("scheduler", prefix_intent, &delegate)
-                        .unwrap(),
+                    sign_read_request("scheduler", prefix_intent, &delegate).unwrap(),
                 ),
             );
             match settle_cleanup_original(&client, &prefix, deadline, &mut categories) {
@@ -382,14 +381,9 @@ fn private_task_logistics_signed_transfer_once_restart_and_conflict() {
             )
             .unwrap();
             let captured = client.read_task_context(&get).unwrap();
-            let intent = cognition_intent(&captured, action.clone()).unwrap();
-            // Force one real stale cognition as well as the first stale prefix.
+            let mut intent = cognition_intent(&captured, action.clone()).unwrap();
             if !forced_action_rejection {
-                let tick = pin().world.state().time;
-                while pin().world.state().time < tick + 2 {
-                    assert!(Instant::now() < deadline);
-                    std::thread::sleep(Duration::from_millis(50));
-                }
+                intent = with_other_finality_epoch(intent);
             }
             let original = request(
                 &world,
@@ -404,7 +398,6 @@ fn private_task_logistics_signed_transfer_once_restart_and_conflict() {
                 }
                 Err("canonical cleanup rejected") => {
                     retain_terminal_original(&client, &original, "action", &root, &mut attempts);
-                    forced_action_rejection = true;
                     assert_eq!(
                         pin().world.ledger_material_balance(
                             &oasis7_runtime::MaterialLedgerId::agent("agent-a"),
@@ -421,6 +414,7 @@ fn private_task_logistics_signed_transfer_once_restart_and_conflict() {
                         &prepared.identity,
                         &original,
                     );
+                    forced_action_rejection |= already_terminal;
                     if !already_terminal {
                         let mut closed = false;
                         for outcome_attempt in 0..8 {
@@ -530,10 +524,7 @@ fn private_task_logistics_signed_transfer_once_restart_and_conflict() {
         assert!(matches!(
             client.submit(changed.clone()),
             Err(
-                oasis7_world_service::client::WorldServiceClientError::Rejected {
-                    status: 503,
-                    ..
-                }
+                oasis7_world_service::client::WorldServiceClientError::Rejected { status: 503, .. }
             )
         ));
         assert!(

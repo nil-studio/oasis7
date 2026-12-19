@@ -15,7 +15,7 @@ mod authoritative_recovery_tests;
 mod claim_action_tests;
 
 #[test]
-fn runtime_agent_chat_script_mode_requires_llm_mode() {
+fn runtime_script_mode_rejects_agent_chat_gameplay_actions_and_blocks_step_control() {
     let mut server = ViewerRuntimeLiveServer::new(
         ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
             .with_decision_mode(ViewerLiveDecisionMode::Script),
@@ -29,9 +29,10 @@ fn runtime_agent_chat_script_mode_requires_llm_mode() {
         .next()
         .cloned()
         .expect("seed agent");
-    let err = server
+
+    let chat_err = server
         .handle_agent_chat(crate::viewer::AgentChatRequest {
-            agent_id,
+            agent_id: agent_id.clone(),
             player_id: Some("player-a".to_string()),
             public_key: None,
             auth: None,
@@ -45,84 +46,10 @@ fn runtime_agent_chat_script_mode_requires_llm_mode() {
             canonical_authority: None,
         })
         .expect_err("script mode should reject chat");
-    assert_eq!(err.code, "llm_mode_required");
-}
+    assert_eq!(chat_err.code, "llm_mode_required");
 
-#[test]
-fn runtime_agent_chat_requires_non_empty_player_id() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server.world.state().agents.keys().next().unwrap().clone();
-    for player_id in [None, Some(String::new()), Some(" \t".into())] {
-        let error = server
-            .handle_agent_chat(crate::viewer::AgentChatRequest {
-                agent_id: agent_id.clone(),
-                player_id,
-                public_key: None,
-                auth: None,
-                message: "hello".into(),
-                intent_tick: None,
-                intent_seq: None,
-                world_id: None,
-                reorg_epoch: None,
-                authority_scope: None,
-                replaces_intent_id: None,
-                canonical_authority: None,
-            })
-            .expect_err("chat requires a player identity before authentication");
-        assert_eq!(error.code, "player_id_required");
-        assert_eq!(error.agent_id.as_deref(), Some(agent_id.as_str()));
-    }
-}
-
-#[test]
-fn runtime_gameplay_action_requires_auth() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    let err = server
-        .handle_gameplay_action(crate::viewer::GameplayActionRequest {
-            action_id: "build_factory_smelter_mk1".to_string(),
-            target_agent_id: agent_id,
-            actor_agent_id: None,
-            player_id: "player-a".to_string(),
-            public_key: None,
-            auth: None,
-        })
-        .expect_err("missing auth should fail");
-    assert_eq!(err.code, "auth_proof_required");
-}
-
-#[test]
-fn runtime_gameplay_action_script_mode_requires_llm_mode() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
     let (public_key, private_key) = test_signer(87);
-    let request = signed_gameplay_action_request(
+    let action_request = signed_gameplay_action_request(
         crate::viewer::GameplayActionRequest {
             action_id: "build_factory_smelter_mk1".to_string(),
             target_agent_id: agent_id,
@@ -135,20 +62,13 @@ fn runtime_gameplay_action_script_mode_requires_llm_mode() {
         public_key.as_str(),
         private_key.as_str(),
     );
-    let err = server
-        .handle_gameplay_action(request)
+    let action_err = server
+        .handle_gameplay_action(action_request)
         .expect_err("script mode should reject gameplay actions");
-    assert_eq!(err.code, "llm_mode_required");
-}
+    assert_eq!(action_err.code, "llm_mode_required");
 
-#[test]
-fn runtime_step_control_reports_blocked_without_llm_mode() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
     let (mut writer, client) = test_writer_pair();
     let mut session = RuntimeLiveSession::new();
-
     server
         .apply_control_mode(
             ViewerControl::Step { count: 1 },
@@ -180,6 +100,82 @@ fn runtime_step_control_reports_blocked_without_llm_mode() {
             .as_deref()
             .is_some_and(|reason| reason.contains("--llm"))
     );
+}
+
+#[test]
+fn runtime_llm_mode_enforces_player_id_auth_proof_and_session_registration() {
+    let _guard = lock_test_llm_env();
+    let mut server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    )
+    .expect("runtime server");
+    let agent_id = server
+        .world
+        .state()
+        .agents
+        .keys()
+        .next()
+        .cloned()
+        .expect("seed agent");
+
+    for player_id in [None, Some(String::new()), Some(" \t".into())] {
+        let error = server
+            .handle_agent_chat(crate::viewer::AgentChatRequest {
+                agent_id: agent_id.clone(),
+                player_id,
+                public_key: None,
+                auth: None,
+                message: "hello".into(),
+                intent_tick: None,
+                intent_seq: None,
+                world_id: None,
+                reorg_epoch: None,
+                authority_scope: None,
+                replaces_intent_id: None,
+                canonical_authority: None,
+            })
+            .expect_err("chat requires a player identity before authentication");
+        assert_eq!(error.code, "player_id_required");
+        assert_eq!(error.agent_id.as_deref(), Some(agent_id.as_str()));
+    }
+
+    let auth_err = server
+        .handle_gameplay_action(crate::viewer::GameplayActionRequest {
+            action_id: "build_factory_smelter_mk1".to_string(),
+            target_agent_id: agent_id.clone(),
+            actor_agent_id: None,
+            player_id: "player-a".to_string(),
+            public_key: None,
+            auth: None,
+        })
+        .expect_err("missing auth should fail");
+    assert_eq!(auth_err.code, "auth_proof_required");
+
+    let (public_key, private_key) = test_signer(24);
+    let request = signed_agent_chat_request(
+        crate::viewer::AgentChatRequest {
+            agent_id,
+            player_id: Some("player-a".to_string()),
+            public_key: None,
+            auth: None,
+            message: "hello".to_string(),
+            intent_tick: Some(1),
+            intent_seq: Some(2),
+            world_id: None,
+            reorg_epoch: None,
+            authority_scope: None,
+            replaces_intent_id: None,
+            canonical_authority: None,
+        },
+        1,
+        public_key.as_str(),
+        private_key.as_str(),
+    );
+    let session_err = server
+        .handle_agent_chat(request)
+        .expect_err("session register should be required before agent chat");
+    assert_eq!(session_err.code, "session_not_found");
 }
 
 #[test]
@@ -747,48 +743,6 @@ fn runtime_step_control_surfaces_runtime_failure_as_blocked_ack() {
             .as_deref()
             .is_some_and(|hint| hint.contains("restore the missing agent"))
     );
-}
-
-#[test]
-fn runtime_agent_chat_requires_explicit_session_registration() {
-    let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    let agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("seed agent");
-    let (public_key, private_key) = test_signer(24);
-    let request = signed_agent_chat_request(
-        crate::viewer::AgentChatRequest {
-            agent_id,
-            player_id: Some("player-a".to_string()),
-            public_key: None,
-            auth: None,
-            message: "hello".to_string(),
-            intent_tick: Some(1),
-            intent_seq: Some(2),
-            world_id: None,
-            reorg_epoch: None,
-            authority_scope: None,
-            replaces_intent_id: None,
-            canonical_authority: None,
-        },
-        1,
-        public_key.as_str(),
-        private_key.as_str(),
-    );
-    let err = server
-        .handle_agent_chat(request)
-        .expect_err("session register should be required before agent chat");
-    assert_eq!(err.code, "session_not_found");
 }
 
 #[test]

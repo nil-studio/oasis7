@@ -104,7 +104,7 @@ fn formal_query_only_consumer_keeps_original_signs_reads_and_projects_verified_u
                     expected.correlation.clone(),
                 );
                 let FormalBusinessPageVerification::Progress(verified) =
-                    verify_formal_business_outcome_page(
+                    verify_formal_business_outcome_page::<crate::client::ServiceClientProfile>(
                         &mut verifier,
                         &page,
                         &expected,

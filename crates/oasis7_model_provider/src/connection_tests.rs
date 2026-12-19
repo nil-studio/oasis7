@@ -160,14 +160,6 @@ fn tenant_session_and_auth_reference_are_required_for_every_object_access() {
     assert!(!serialized.contains("canary-secret"));
     assert!(!serialized.contains("opaque-server-lookup"));
     assert!(!format!("{:?}", f.principal).contains("opaque-server-lookup"));
-    assert_eq!(
-        f.manager.lock().unwrap().connections[&c.id]
-            .key
-            .as_ref()
-            .unwrap()
-            .as_slice(),
-        b"canary-secret"
-    );
 }
 #[test]
 fn two_phase_probe_is_idempotent_and_cannot_skip_repeat_or_finish_early() {
@@ -192,13 +184,11 @@ fn two_phase_probe_is_idempotent_and_cannot_skip_repeat_or_finish_early() {
     assert_eq!(one.finish(Some(1), true), Err(ConnectionError::Invalid));
     one.before_send().unwrap();
     assert_eq!(one.before_send(), Err(ConnectionError::AlreadySent));
-    assert_eq!(one.with_key(|key| key == b"canary-secret"), Ok(true));
     one.finish(Some(30), true).unwrap();
     assert_eq!(
         one.finish(Some(0), true),
         Err(ConnectionError::AlreadyFinished)
     );
-    assert_eq!(one.with_key(|_| ()), Err(ConnectionError::Unavailable));
     assert_eq!(
         f.manager.snapshot(&f.principal, &c.id).unwrap().state,
         ConnectionState::Checking
@@ -390,7 +380,6 @@ fn stop_cas_receipt_and_new_activation_permanently_reject_old_generation() {
             .err(),
         Some(ConnectionError::Conflict)
     );
-    assert_eq!(old.with_key(|_| ()), Err(ConnectionError::Unavailable));
     assert_eq!(old.finish(Some(1), true), Err(ConnectionError::Unavailable));
     let state = f.manager.snapshot(&f.principal, &c.id).unwrap();
     assert_eq!(state.budget.in_flight, 0);
@@ -413,7 +402,10 @@ fn stop_cas_receipt_and_new_activation_permanently_reject_old_generation() {
     f.manager
         .forget(&f.principal, &c.id, active.version)
         .unwrap();
-    assert!(f.manager.lock().unwrap().connections[&c.id].key.is_none());
+    assert_eq!(
+        f.manager.lock().unwrap().connections[&c.id].state,
+        ConnectionState::Revoked
+    );
 }
 #[test]
 fn trusted_binding_is_checked_at_activation_reservation_send_and_result() {
@@ -449,7 +441,7 @@ fn trusted_binding_is_checked_at_activation_reservation_send_and_result() {
     assert_eq!(state.budget.in_flight, 0);
 }
 #[test]
-fn sliding_absolute_expiry_clock_rollback_and_session_revocation_destroy_keys() {
+fn sliding_absolute_expiry_clock_rollback_and_session_revocation_close_records() {
     let f = Fixture::new(limits());
     let c = f.create();
     f.clock.0.store(1080, Ordering::SeqCst);
@@ -473,14 +465,16 @@ fn sliding_absolute_expiry_clock_rollback_and_session_revocation_destroy_keys() 
         f.manager.renew(&f.principal, &c.id, renewed.version).err(),
         Some(ConnectionError::Unavailable)
     );
-    assert!(f.manager.lock().unwrap().connections[&c.id].key.is_none());
+    assert_eq!(
+        f.manager.lock().unwrap().connections[&c.id].state,
+        ConnectionState::Expired
+    );
     let next = f.create();
     f.live.store(false, Ordering::SeqCst);
     f.manager.revoke_invalid_sessions().unwrap();
-    assert!(
-        f.manager.lock().unwrap().connections[&next.id]
-            .key
-            .is_none()
+    assert_eq!(
+        f.manager.lock().unwrap().connections[&next.id].state,
+        ConnectionState::Revoked
     );
     f.live.store(true, Ordering::SeqCst);
     assert_eq!(
@@ -489,7 +483,7 @@ fn sliding_absolute_expiry_clock_rollback_and_session_revocation_destroy_keys() 
     );
 }
 #[test]
-fn logout_revokes_unsent_and_sent_permits_without_resurrecting_keys() {
+fn logout_revokes_unsent_and_sent_permits_without_resetting_the_budget() {
     let f = Fixture::new(limits());
     let c = f.active();
     let p = f
@@ -498,9 +492,11 @@ fn logout_revokes_unsent_and_sent_permits_without_resurrecting_keys() {
         .unwrap();
     p.before_send().unwrap();
     f.manager.logout(&f.principal).unwrap();
-    assert_eq!(p.with_key(|_| ()), Err(ConnectionError::Unavailable));
     assert_eq!(p.finish(Some(0), true), Err(ConnectionError::Unavailable));
-    assert!(f.manager.lock().unwrap().connections[&c.id].key.is_none());
+    assert_eq!(
+        f.manager.lock().unwrap().connections[&c.id].state,
+        ConnectionState::Revoked
+    );
     let next = f.create();
     assert_eq!(
         next.budget.tokens, 120,
@@ -747,4 +743,50 @@ fn tool_execution_rechecks_authority_and_lease_without_reserving_a_call() {
     let snapshot = f.manager.snapshot(&f.principal, &active.id).unwrap();
     assert_eq!(snapshot.active_version, None);
     assert_eq!(snapshot.budget.calls, active.budget.calls);
+}
+
+#[test]
+fn deployment_limits_and_unsupported_route_combinations_fail_closed() {
+    let mut p = preset();
+    p.provider = ProviderId::OpenRouter;
+    assert!(p.validate().is_err());
+    p.routes.push("approved-route".into());
+    assert!(p.validate().is_ok());
+    p.protocol = Protocol::Responses;
+    assert!(p.validate().is_err());
+    let mut p = preset();
+    p.limits.max_input_bytes = 0;
+    assert!(p.validate().is_err());
+}
+
+#[test]
+fn late_probe_completion_cannot_reopen_closed_records_or_release_budget() {
+    for terminal in [ConnectionState::Revoked, ConnectionState::Expired] {
+        let f = Fixture::new(limits());
+        let c = f.create();
+        let op = f.begin(&c, "pending");
+        let sent = op.reserve_phase(0, 10).unwrap();
+        sent.before_send().unwrap();
+        if terminal == ConnectionState::Revoked {
+            f.manager.forget(&f.principal, &c.id, c.version).unwrap();
+        } else {
+            f.clock.0.store(c.expires_at_ms, Ordering::SeqCst);
+        }
+        assert_eq!(
+            sent.finish(Some(0), true),
+            Err(ConnectionError::Unavailable)
+        );
+        assert!(matches!(
+            op.reserve_phase(1, 10),
+            Err(ConnectionError::Unavailable)
+        ));
+        let read = f.manager.snapshot(&f.principal, &c.id).unwrap();
+        assert_eq!(read.state, terminal);
+        assert_eq!(read.budget.tokens, 10);
+        assert_eq!(read.budget.in_flight, 0);
+        assert_eq!(
+            f.manager.renew(&f.principal, &c.id, c.version).err(),
+            Some(ConnectionError::Unavailable)
+        );
+    }
 }

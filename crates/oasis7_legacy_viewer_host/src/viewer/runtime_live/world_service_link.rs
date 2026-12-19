@@ -261,7 +261,11 @@ impl ViewerRuntimeLiveServer {
             ViewerRequest::AgentChat { request } => {
                 crate::world_service::WorldServicePayloadV1::AgentChat(request.clone())
             }
-            ViewerRequest::GameplayAction { request } => {
+            ViewerRequest::GameplayAction { request }
+                if !super::player_gameplay::is_capability_backpressure_action_id(
+                    &request.action_id,
+                ) =>
+            {
                 crate::world_service::WorldServicePayloadV1::GameplayJson(
                     serde_json::to_vec(request)
                         .map_err(|e| ViewerRuntimeLiveServerError::Serde(e.to_string()))?,

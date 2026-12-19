@@ -684,22 +684,6 @@ fn verify_inclusion(
     Ok(())
 }
 
-pub use oasis7_game_client::formal_business::VerifiedBusinessOutcome;
-pub type FormalBusinessPageVerification =
-    oasis7_game_client::formal_business::FormalBusinessPageVerification<
-        crate::client::ServiceClientProfile,
-    >;
-pub fn verify_formal_business_outcome_page(
-    verifier: &mut FormalReadVerifier,
-    page: &FormalBusinessOutcomePageV1<WorldServiceProjection>,
-    original: &SubmitIntentRequest<WorldServicePayloadV1>,
-    reader_public_key: &str,
-) -> Result<FormalBusinessPageVerification, String> {
-    oasis7_game_client::formal_business::verify_formal_business_outcome_page::<
-        crate::client::ServiceClientProfile,
-    >(verifier, page, original, reader_public_key)
-}
-
 /// A publication is constructed only for an externally verified qualified
 /// record and its exact restored World snapshot.
 pub struct FormalBusinessResultPublication {
@@ -941,16 +925,6 @@ fn result_index_key(key: &RequestKey) -> Result<String, String> {
         .strip_prefix("blake3:")
         .map(str::to_owned)
         .ok_or_else(|| "formal result key digest encoding".into())
-}
-
-/// Cold replay material is accepted only when all business identity and result
-/// fields agree with its authenticated leaf; callers must also prove inclusion.
-pub fn decode_canonical_result_leaf(
-    leaf: &FormalBusinessOutcomeLeafV1,
-) -> Result<CanonicalIntentResultV1, String> {
-    oasis7_game_client::formal_business::decode_canonical_result_leaf::<
-        crate::client::ServiceClientProfile,
-    >(leaf)
 }
 
 #[cfg(test)]

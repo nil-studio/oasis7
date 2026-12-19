@@ -25,6 +25,14 @@ fn hash(n: u8) -> String {
     hex::encode([n; 32])
 }
 
+fn assert_err_contains<T, E: std::fmt::Display>(result: Result<T, E>, expected: &str) {
+    let Err(err) = result else {
+        panic!("expected Err containing {expected:?}, got Ok");
+    };
+    let msg = err.to_string();
+    assert!(msg.contains(expected), "expected {expected:?} in {msg:?}");
+}
+
 fn sequence_id(domain: u8, value: u64) -> String {
     let mut bytes = [0u8; 32];
     bytes[0] = domain;
@@ -296,7 +304,10 @@ fn issue_retry_is_byte_exact_and_witness_records_close_observed_head() {
     let mut conflicting = command.body.clone();
     conflicting.operation = FullSyncIssuerOperationV2::Revoke;
     let conflicting = SignedFullSyncIssuerCommandV2::sign(conflicting, &key(2)).unwrap();
-    assert!(decision.state().prepare(conflicting).is_err());
+    assert_err_contains(
+        decision.state().prepare(conflicting),
+        "full-sync request identity content conflict",
+    );
 
     let rebuilt = VerifiedFullSyncIssuerStateV2::from_committed_records(
         policy.clone(),
@@ -331,7 +342,10 @@ fn issue_retry_is_byte_exact_and_witness_records_close_observed_head() {
 
     let missing =
         VerifiedFullSyncIssuerStateV2::from_witness_observation(policy, vec![], &observation);
-    assert!(missing.is_err());
+    assert_err_contains(
+        missing,
+        "full-sync witness records do not close exact observed head/prefix",
+    );
 }
 
 #[test]
@@ -339,7 +353,10 @@ fn policy_pins_complete_external_activation_trust_and_manager_nonce_is_single_us
     let signed = signed_policy(1, 3, 2, 4);
     let mut changed_trust = trust();
     changed_trust.recovery_policy_digest = hash(88);
-    assert!(VerifiedFullSyncIssuerPolicyV2::verify(&signed, &changed_trust).is_err());
+    assert_err_contains(
+        VerifiedFullSyncIssuerPolicyV2::verify(&signed, &changed_trust),
+        "full-sync policy does not match external root/world trust",
+    );
 
     let policy = VerifiedFullSyncIssuerPolicyV2::verify(&signed, &trust()).unwrap();
     let initial =
@@ -362,7 +379,10 @@ fn policy_pins_complete_external_activation_trust_and_manager_nonce_is_single_us
     .body;
     replayed_nonce.command_nonce = first.body.command_nonce;
     let replayed_nonce = SignedFullSyncIssuerCommandV2::sign(replayed_nonce, &key(2)).unwrap();
-    assert!(committed.state().prepare(replayed_nonce).is_err());
+    assert_err_contains(
+        committed.state().prepare(replayed_nonce),
+        "full-sync manager nonce already used",
+    );
 }
 
 #[test]
@@ -380,7 +400,10 @@ fn only_policy_manager_can_authorize_allowed_role_and_exact_target() {
         target(5, FullSyncReadRoleV2::FullReadOnly),
         0,
     );
-    assert!(restricted_state.prepare(forbidden_role).is_err());
+    assert_err_contains(
+        restricted_state.prepare(forbidden_role),
+        "full-sync command role not allowed by policy",
+    );
 
     let policy = verified_policy(1, 3, 2, 4);
     let state =
@@ -395,7 +418,10 @@ fn only_policy_manager_can_authorize_allowed_role_and_exact_target() {
 
     let mut changed_target = manager_command.clone();
     changed_target.body.target.node_public_key = public(6);
-    assert!(state.prepare(changed_target).is_err());
+    assert!(matches!(
+        state.prepare(changed_target),
+        Err(FormalError::Invalid(_))
+    ));
 
     // The target node (5), a putative grant holder (6), and the provider/issuer
     // (3) cannot sign management commands in place of the configured manager (2).
@@ -403,7 +429,10 @@ fn only_policy_manager_can_authorize_allowed_role_and_exact_target() {
         let unauthorized =
             SignedFullSyncIssuerCommandV2::sign(manager_command.body.clone(), &unauthorized_signer)
                 .unwrap();
-        assert!(state.prepare(unauthorized).is_err());
+        assert!(matches!(
+            state.prepare(unauthorized),
+            Err(FormalError::Invalid(_))
+        ));
     }
 }
 
@@ -494,9 +523,15 @@ fn target_generations_issue_replace_revoke_and_tombstone_are_monotonic() {
         1,
         None,
     );
-    assert!(tombstone.state().prepare(replace_inactive).is_err());
+    assert_err_contains(
+        tombstone.state().prepare(replace_inactive),
+        "full-sync replace requires active target",
+    );
     let issue_active = issue_command(tombstone.state(), &policy, 33, grant_target, 5);
-    assert!(tombstone.state().prepare(issue_active).is_err());
+    assert_err_contains(
+        tombstone.state().prepare(issue_active),
+        "full-sync issue requires inactive target",
+    );
 }
 
 #[test]
@@ -559,12 +594,12 @@ fn root_authorized_generation_change_is_one_cas_and_fences_old_issuer_key() {
     )
     .unwrap();
     assert_eq!(reconstructed.anchor(), upgraded.state().anchor());
-    assert!(
+    assert_err_contains(
         VerifiedFullSyncIssuerStateV2::from_committed_records(
             old_policy.clone(),
             vec![first.entry().clone(), upgraded.entry().clone()],
-        )
-        .is_err()
+        ),
+        "full-sync configured signer generation",
     );
     let old_generation_command = issue_command(
         upgraded.state(),
@@ -573,33 +608,36 @@ fn root_authorized_generation_change_is_one_cas_and_fences_old_issuer_key() {
         target(7, FullSyncReadRoleV2::StateSync),
         0,
     );
-    assert!(upgraded.state().prepare(old_generation_command).is_err());
+    assert_err_contains(
+        upgraded.state().prepare(old_generation_command),
+        "full-sync command policy/scope binding",
+    );
 
     let reused_issuer = verified_policy(2, 3, 9, 4);
-    assert!(
+    assert_err_contains(
         VerifiedFullSyncIssuerStateV2::from_committed_records(
             reused_issuer,
             vec![first.entry().clone()],
-        )
-        .is_err()
+        ),
+        "full-sync issuer key reused across generations",
     );
 
     let different_same_generation = verified_policy(1, 8, 2, 4);
-    assert!(
+    assert_err_contains(
         VerifiedFullSyncIssuerStateV2::from_committed_records(
             different_same_generation,
             vec![first.entry().clone()],
-        )
-        .is_err()
+        ),
+        "full-sync same-generation policy conflict",
     );
 
     let changed_witness = verified_policy(2, 8, 9, 7);
-    assert!(
+    assert_err_contains(
         VerifiedFullSyncIssuerStateV2::from_committed_records(
             changed_witness,
             vec![first.entry().clone()],
-        )
-        .is_err()
+        ),
+        "full-sync historical policy changed fixed ledger scope",
     );
 }
 
@@ -655,7 +693,10 @@ fn narrowed_policy_can_revoke_known_old_role_but_cannot_issue_or_revoke_absent_o
         0,
         None,
     );
-    assert!(revoked.state().prepare(issue_removed_role).is_err());
+    assert_err_contains(
+        revoked.state().prepare(issue_removed_role),
+        "full-sync command role not allowed by policy",
+    );
 
     let revoke_absent_removed_role = command(
         revoked.state(),
@@ -666,7 +707,10 @@ fn narrowed_policy_can_revoke_known_old_role_but_cannot_issue_or_revoke_absent_o
         0,
         None,
     );
-    assert!(revoked.state().prepare(revoke_absent_removed_role).is_err());
+    assert_err_contains(
+        revoked.state().prepare(revoke_absent_removed_role),
+        "full-sync command role not allowed by policy",
+    );
 
     let old_generation_command = issue_command(
         revoked.state(),
@@ -675,7 +719,10 @@ fn narrowed_policy_can_revoke_known_old_role_but_cannot_issue_or_revoke_absent_o
         target(8, FullSyncReadRoleV2::StateSync),
         0,
     );
-    assert!(revoked.state().prepare(old_generation_command).is_err());
+    assert_err_contains(
+        revoked.state().prepare(old_generation_command),
+        "full-sync command policy/scope binding",
+    );
 }
 
 fn full_1024_issuer_fixture() -> &'static (
@@ -797,16 +844,16 @@ fn replay_rejects_corrupt_state_receipt_and_unbound_command_head() {
 
     let mut bad_state = issued.entry().clone();
     bad_state.record.resulting_target_state.generation = 2;
-    assert!(
-        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![bad_state])
-            .is_err()
+    assert_err_contains(
+        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![bad_state]),
+        "full-sync record target state does not match reducer",
     );
 
     let mut bad_receipt = issued.entry().clone();
     bad_receipt.receipt.body.request_id = hash(52);
-    assert!(
-        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![bad_receipt])
-            .is_err()
+    assert_err_contains(
+        VerifiedFullSyncIssuerStateV2::from_committed_records(policy.clone(), vec![bad_receipt]),
+        "full-sync witness receipt record/CAS binding",
     );
 
     let mut bad_head = issued.entry().clone();
@@ -823,5 +870,8 @@ fn replay_rejects_corrupt_state_receipt_and_unbound_command_head() {
             )
             .to_bytes(),
     );
-    assert!(VerifiedFullSyncIssuerStateV2::from_committed_records(policy, vec![bad_head]).is_err());
+    assert_err_contains(
+        VerifiedFullSyncIssuerStateV2::from_committed_records(policy, vec![bad_head]),
+        "full-sync record previous anchor",
+    );
 }
