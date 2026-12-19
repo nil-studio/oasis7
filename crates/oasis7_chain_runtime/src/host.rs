@@ -57,7 +57,7 @@ mod devlocal_participant_cli;
 mod distfs_probe_runtime;
 use oasis7_executable_image as executable_image;
 #[cfg(not(test))]
-#[allow(dead_code)]
+#[allow(dead_code)] // keep(dead_code): shared host module only invoked by chain runtime binary.
 #[path = "host/execution_bridge/mod.rs"]
 mod execution_bridge;
 #[path = "host/execution_role.rs"]

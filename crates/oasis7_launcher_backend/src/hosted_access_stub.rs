@@ -1,4 +1,4 @@
-// Stub items mirror hosted-custody API surface for --no-default-features --all-targets (#7609).
+// keep(dead_code): stub items mirror hosted-custody API surface for --no-default-features builds.
 #![allow(dead_code)]
 
 use serde::Serialize;
