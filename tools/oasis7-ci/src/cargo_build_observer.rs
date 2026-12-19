@@ -154,7 +154,7 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
             uncertain = true;
             continue;
         };
-        let Ok((tokens, _)) = tokenize_rust_source(&text) else {
+        let Ok((tokens, closing)) = tokenize_rust_source(&text) else {
             uncertain = true;
             continue;
         };
@@ -163,8 +163,17 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
         let stem_dir = path.with_extension("");
         let mut i = 0usize;
         let mut covered_mod_idx = BTreeSet::new();
+        let mut inline_dirs: Vec<(usize, PathBuf)> = Vec::new();
 
         while i < tokens.len() {
+            while let Some(&(end_idx, _)) = inline_dirs.last() {
+                if i >= end_idx {
+                    inline_dirs.pop();
+                } else {
+                    break;
+                }
+            }
+            let cur_dir = inline_dirs.last().map(|(_, d)| d.clone());
             let tok = &tokens[i];
             // 1. env!("CARGO_BIN_EXE_...") / option_env!("CARGO_BIN_EXE_...")
             if tok.kind == TokenKind::Identifier
@@ -205,62 +214,97 @@ fn scan_rust_test_cargo_bin_exe_deps(entry_file: &Path) -> (BTreeSet<String>, bo
                     && tokens.get(i + 4).is_some_and(|t| t.value == ")")
                     && let Some(rel) = unquote_rust_str(&arg.value)
                 {
-                    let inc_path = parent.join(rel);
+                    let inc_path = cur_dir.as_deref().unwrap_or(parent).join(rel);
                     stack.push(inc_path.canonicalize().unwrap_or(inc_path));
                 } else {
                     uncertain = true;
                 }
             }
 
-            // 3. #[path = "..."] [attrs...] [pub...] mod foo;
+            // 3. #[path = "..."] [attrs...] [pub...] mod foo; or mod foo { ... }
             if let Some((rel, after_attr)) = parse_path_attr_value(&tokens, i) {
                 let mut j = skip_attrs(&tokens, after_attr);
                 j = skip_visibility(&tokens, j);
                 if tokens.get(j).is_some_and(|t| t.kind == TokenKind::Identifier && t.normalized_ident() == "mod")
                     && tokens.get(j + 1).is_some_and(|t| t.kind == TokenKind::Identifier)
-                    && tokens.get(j + 2).is_some_and(|t| t.value == ";")
                 {
-                    covered_mod_idx.insert(j);
-                    let cands = [parent.join(&rel), stem_dir.join(&rel), base_dir.join(&rel)];
-                    let hits: Vec<PathBuf> = cands
-                        .into_iter()
-                        .filter(|c| c.is_file())
-                        .map(|c| c.canonicalize().unwrap_or(c))
-                        .collect();
-                    if hits.is_empty() {
-                        uncertain = true;
-                    } else {
-                        stack.extend(hits);
+                    let delim = tokens.get(j + 2).map(|t| t.value.as_str());
+                    if delim == Some(";") {
+                        covered_mod_idx.insert(j);
+                        let hits: Vec<PathBuf> = if let Some(idir) = cur_dir.as_deref() {
+                            let c = idir.join(&rel);
+                            if c.is_file() { vec![c.canonicalize().unwrap_or(c)] } else { vec![] }
+                        } else {
+                            [parent.join(&rel), stem_dir.join(&rel), base_dir.join(&rel)]
+                                .into_iter()
+                                .filter(|c| c.is_file())
+                                .map(|c| c.canonicalize().unwrap_or(c))
+                                .collect()
+                        };
+                        if hits.is_empty() {
+                            uncertain = true;
+                        } else {
+                            stack.extend(hits);
+                        }
+                    } else if delim == Some("{")
+                        && let Some(&close_idx) = closing.get(&(j + 2))
+                    {
+                        covered_mod_idx.insert(j);
+                        let next_dir = cur_dir.as_deref().unwrap_or(parent).join(&rel);
+                        inline_dirs.push((close_idx, next_dir));
                     }
                 }
             }
 
-            // 4. Bare `mod foo;`
+            // 4. Bare `mod foo;` or inline `mod foo { ... }`
             if tok.kind == TokenKind::Identifier
                 && tok.normalized_ident() == "mod"
                 && !covered_mod_idx.contains(&i)
                 && let Some(name_tok) = tokens.get(i + 1)
                 && name_tok.kind == TokenKind::Identifier
-                && tokens.get(i + 2).is_some_and(|t| t.value == ";")
             {
                 let mname = name_tok.normalized_ident();
-                let cands = [
-                    parent.join(format!("{mname}.rs")),
-                    parent.join(mname).join("mod.rs"),
-                    stem_dir.join(format!("{mname}.rs")),
-                    stem_dir.join(mname).join("mod.rs"),
-                    base_dir.join(format!("{mname}.rs")),
-                    base_dir.join(mname).join("mod.rs"),
-                ];
-                let hits: Vec<PathBuf> = cands
-                    .into_iter()
-                    .filter(|c| c.is_file())
-                    .map(|c| c.canonicalize().unwrap_or(c))
-                    .collect();
-                if hits.is_empty() {
-                    uncertain = true;
-                } else {
-                    stack.extend(hits);
+                let delim = tokens.get(i + 2).map(|t| t.value.as_str());
+                if delim == Some(";") {
+                    let hits: Vec<PathBuf> = if let Some(idir) = cur_dir.as_deref() {
+                        [idir.join(format!("{mname}.rs")), idir.join(mname).join("mod.rs")]
+                            .into_iter()
+                            .filter(|c| c.is_file())
+                            .map(|c| c.canonicalize().unwrap_or(c))
+                            .collect()
+                    } else {
+                        [
+                            parent.join(format!("{mname}.rs")),
+                            parent.join(mname).join("mod.rs"),
+                            stem_dir.join(format!("{mname}.rs")),
+                            stem_dir.join(mname).join("mod.rs"),
+                            base_dir.join(format!("{mname}.rs")),
+                            base_dir.join(mname).join("mod.rs"),
+                        ]
+                        .into_iter()
+                        .filter(|c| c.is_file())
+                        .map(|c| c.canonicalize().unwrap_or(c))
+                        .collect()
+                    };
+                    if hits.is_empty() {
+                        uncertain = true;
+                    } else {
+                        stack.extend(hits);
+                    }
+                } else if delim == Some("{")
+                    && let Some(&close_idx) = closing.get(&(i + 2))
+                {
+                    let next_dir = if let Some(idir) = cur_dir.as_deref() {
+                        idir.join(mname)
+                    } else if path.file_name().and_then(|s| s.to_str()) == Some("mod.rs")
+                        || path.file_name().and_then(|s| s.to_str()) == Some("main.rs")
+                        || path.file_name().and_then(|s| s.to_str()) == Some("lib.rs")
+                    {
+                        parent.join(mname)
+                    } else {
+                        stem_dir.join(mname)
+                    };
+                    inline_dirs.push((close_idx, next_dir));
                 }
             }
             i += 1;

@@ -868,6 +868,28 @@ impl RecordState {
                     return Err(format!("missing unhashed Cargo library output: {fname}"));
                 }
                 self.files.insert(fname.clone());
+                let out_name = Path::new(&fname)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .ok_or_else(|| format!("invalid unhashed Cargo library output: {fname}"))?;
+                let concrete = format!("{}/deps/{out_name}", entry.profile);
+                if fname != concrete {
+                    let concrete_p = validate_cache_path(&self.target, &concrete)?;
+                    if !concrete_p.is_file() {
+                        return Err(format!("unbound unhashed Cargo library output: {fname}"));
+                    }
+                    let out_m = fs::symlink_metadata(&out_p)
+                        .map_err(|e| format!("cannot stat '{fname}': {e}"))?;
+                    let conc_m = fs::symlink_metadata(&concrete_p)
+                        .map_err(|e| format!("cannot stat '{concrete}': {e}"))?;
+                    if conc_m.file_type().is_symlink()
+                        || out_m.dev() != conc_m.dev()
+                        || out_m.ino() != conc_m.ino()
+                    {
+                        return Err(format!("unbound unhashed Cargo library output: {fname}"));
+                    }
+                    self.files.insert(concrete);
+                }
                 let pub_dep = Path::new(&fname).with_extension("d");
                 let pub_dep_rel = path_to_posix(&pub_dep);
                 if self.target.join(&pub_dep_rel).is_file() {
