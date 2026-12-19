@@ -98,11 +98,11 @@ def parse_markdown(text, source):
         for number in range(start + 1, end):
             section[number] = context
     for i, line in enumerate(lines):
-        explicit = re.search(r'<a\s+(?:name|id)=["\']([^"\']+)["\'][^>]*>', line, re.I)
-        if explicit:
-            anchors.add(explicit[1])
-            pending_anchor = explicit[1]
-            current_anchor = explicit[1]
+        explicit_ids = re.findall(r'<a\s+(?:name|id)=["\']([^"\']+)["\'][^>]*>', line, re.I)
+        if explicit_ids:
+            anchors.update(explicit_ids)
+            pending_anchor = explicit_ids[0]
+            current_anchor = explicit_ids[0]
         heading = re.match(r'^ {0,3}(#{1,6})\s+(.+?)\s*#*$', line)
         if heading:
             level, title = len(heading[1]), heading[2]

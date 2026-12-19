@@ -613,5 +613,23 @@ class TrackedCheckTests(Base):
                 self.git('rm', '-f', rel)
 
 
+    def test_multiple_explicit_html_anchors_on_single_line_all_resolve(self):
+        self.put(
+            'doc/targets.md',
+            '# Targets\n'
+            '- <a id="first-anchor"></a>First · <a id="second-anchor"></a>Second\n'
+            '<a id="a1"></a><a id="a2"></a><a id="a3"></a>\n',
+        )
+        self.put(
+            'doc/caller.md',
+            f'# Caller\nTrace refs: {ID}; [second](targets.md#second-anchor), [third](targets.md#a3)\n',
+        )
+        self.git('add', 'doc/targets.md', 'doc/caller.md')
+        self.git('commit', '-m', 'add multi-anchor line fixture')
+        built = self.m.build_index(self.root)
+        broken = [d for d in built['diagnostics'] if d.get('code') == 'broken_locator']
+        self.assertEqual(broken, [])
+
+
 if __name__ == '__main__':
     unittest.main()
