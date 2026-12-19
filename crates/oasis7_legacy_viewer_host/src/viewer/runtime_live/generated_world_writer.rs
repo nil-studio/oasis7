@@ -11,11 +11,8 @@ pub(super) fn acquire(
         .map(|root| {
             // The independent local profile uses this exact root/world anchor.
             // Keep one writer namespace across legacy recovery and the new format.
-            ExclusiveDirectoryProcessLock::try_acquire(&root.join("world")).map_err(|error| {
-                ViewerRuntimeLiveServerError::Init(format!(
-                    "legacy world writer lock unavailable: {error}"
-                ))
-            })
+            ExclusiveDirectoryProcessLock::try_acquire(&root.join("world"))
+                .map_err(ViewerRuntimeLiveServerError::WorldWriterLock)
         })
         .transpose()
 }

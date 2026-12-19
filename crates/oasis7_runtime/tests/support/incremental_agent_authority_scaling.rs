@@ -2,6 +2,9 @@ use super::agent_authority_scale_fixture::*;
 #[allow(clippy::duplicate_mod)]
 #[path = "incremental_family_pages_harness.rs"]
 mod pages_harness;
+#[allow(clippy::duplicate_mod)]
+#[path = "incremental_scaling_and_genesis_harness.rs"]
+mod scaling_harness;
 use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
 use std::cell::Cell;
 
@@ -38,14 +41,7 @@ pub(crate) fn exercise(compressions: &[PageCompression], text_sizes: [usize; 2])
                 .unwrap()
                 .summary = "x".repeat(text_bytes);
             let before = seed(&store, &memory, &original);
-            let parent = ExecutionParent {
-                roots: before.clone(),
-                commit: [4; 32],
-                authority: AuthorityBinding {
-                    token: [5; 32],
-                    epoch: 7,
-                },
-            };
+            let parent = scaling_harness::test_parent(before.clone());
             let live = parent.fence().unwrap();
             let state = store
                 .state_session(physical_scope(), MemoryClass::Ordinary)

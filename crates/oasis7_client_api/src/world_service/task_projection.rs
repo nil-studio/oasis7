@@ -1,4 +1,4 @@
-//! Structural validation of the normalized task projection, shared by transports.
+//! Shared structural validation for normalized and original task views.
 //! This does NOT authenticate service signatures or grant read authority. Call only
 //! after verifying the exact original response bytes/domain/request and trusted key.
 use super::*;
@@ -21,10 +21,9 @@ pub struct TaskWorldProjection {
     pub agent_context: Option<WorldServiceAgentContext>,
     pub runtime_binding: Option<RuntimeBindingV1>,
 }
-#[derive(Deserialize)]
-struct ScopedAgent {
-    agent_id: String,
-}
+use crate::world_read_observation::{
+    ScopedAgentReadReferenceV1 as ScopedAgent, WorldReadObservationV1,
+};
 #[derive(Deserialize)]
 struct History {
     agent_id: String,
@@ -82,18 +81,148 @@ pub fn validate_task_projection(
     response: &ReadWorldViewResponse<Value>,
     request: &ReadWorldViewRequest,
 ) -> Result<ValidatedTaskProjection, String> {
+    validate_envelope(response, request)?;
+    let checks: ProjectionChecks =
+        serde_json::from_value(response.view.clone()).map_err(invalid)?;
+    let task_fence = validate_fields(
+        response,
+        request,
+        TaskFields {
+            tick: checks.state.get("time").and_then(Value::as_u64),
+            binding: checks.runtime_binding.as_ref(),
+            context: checks.agent_context.as_ref(),
+            control: checks.game_task_control.as_ref(),
+            references: [
+                &checks.scheduler_wakes,
+                &checks.continuations,
+                &checks.cognition_leases,
+            ],
+            authorizations: &checks.native_delegation_authorizations,
+            owners: [checks.canonical_agent_owner, checks.canonical_agent_chat],
+            feedback: checks.feedback_history.as_ref().map(|history| {
+                (
+                    history.agent_id.as_str(),
+                    history.records.iter().map(|record| Feedback {
+                        feedback: &record.feedback,
+                        original_envelope_digest: &record.original_envelope_digest,
+                        delivery_state: &record.delivery_state,
+                        receipt_lineage: &record.receipt_lineage,
+                    }),
+                )
+            }),
+        },
+    )?;
+    // Retained in the original signed projection, never interpreted as
+    // capabilities or independent proof by this client.
+    let _ = (&checks.events, &checks.continuation_contexts);
+    Ok(ValidatedTaskProjection {
+        projection: TaskWorldProjection {
+            state: checks.state,
+            feedback_history: checks
+                .feedback_history
+                .map(|h| h.records)
+                .unwrap_or_default(),
+            native_delegation_authorizations: checks.native_delegation_authorizations,
+            game_task_control: checks.game_task_control,
+            agent_context: checks.agent_context,
+            runtime_binding: checks.runtime_binding,
+        },
+        task_fence,
+    })
+}
+
+fn validate_envelope<P>(
+    response: &ReadWorldViewResponse<P>,
+    request: &ReadWorldViewRequest,
+) -> Result<(), String> {
     if response.execution_evidence_scope.is_some() {
         return Err(invalid("task client requires ordinary service evidence"));
     }
     response.validate(request).map_err(invalid)?;
-    let checks: ProjectionChecks =
-        serde_json::from_value(response.view.clone()).map_err(invalid)?;
-    if checks.state.get("time").and_then(Value::as_u64) != Some(response.logical_tick) {
+    Ok(())
+}
+
+/// Structural task checks on the authenticated original. The observation
+/// intentionally omits chat, so only its owner scope is decoded separately.
+pub fn validate_original_task_projection<P>(
+    response: &ReadWorldViewResponse<P>,
+    request: &ReadWorldViewRequest,
+    extract: impl FnOnce(&P) -> (&WorldReadObservationV1, Option<&serde_cbor::Value>),
+) -> Result<(), String> {
+    validate_envelope(response, request)?;
+    let (view, chat) = extract(&response.view);
+    let chat = match chat {
+        Some(value) => serde_cbor::value::from_value(value.clone()).map_err(invalid)?,
+        None => None,
+    };
+    let owner = view.canonical_agent_owner.as_ref().map(|owner| OwnerScope {
+        agent_id: owner.agent_id.clone(),
+        world_id: owner.world_id.clone(),
+        reorg_epoch: owner.reorg_epoch,
+        canonical_authority: OwnerAuthority {
+            branch_id: owner.canonical_authority.branch_id.clone(),
+            agent_identity_generation: owner.canonical_authority.agent_identity_generation,
+        },
+    });
+    validate_fields(
+        response,
+        request,
+        TaskFields {
+            tick: Some(view.state.time),
+            binding: view.runtime_binding.as_ref(),
+            context: view.agent_context.as_ref(),
+            control: view.game_task_control.as_ref(),
+            references: [
+                &view.scheduler_wakes,
+                &view.continuations,
+                &view.cognition_leases,
+            ],
+            authorizations: &view.native_delegation_authorizations,
+            owners: [owner, chat],
+            feedback: view.feedback_history.as_ref().map(|history| {
+                (
+                    history.agent_id.as_str(),
+                    history.records.iter().map(|record| Feedback {
+                        feedback: &record.feedback,
+                        original_envelope_digest: &record.original_envelope_digest,
+                        delivery_state: &record.delivery_state,
+                        receipt_lineage: &record.receipt_lineage,
+                    }),
+                )
+            }),
+        },
+    )?;
+    view.validate_bound_contents(&response.version, response.logical_tick, request)
+}
+
+struct Feedback<'a> {
+    feedback: &'a FeedbackEnvelopeV1,
+    original_envelope_digest: &'a String,
+    delivery_state: &'a str,
+    receipt_lineage: &'a Option<RuntimeReceiptLineageV1>,
+}
+struct TaskFields<'a, I> {
+    tick: Option<u64>,
+    binding: Option<&'a RuntimeBindingV1>,
+    context: Option<&'a WorldServiceAgentContext>,
+    control: Option<&'a GameTaskControlV1>,
+    references: [&'a [ScopedAgent]; 3],
+    authorizations: &'a [oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1],
+    owners: [Option<OwnerScope>; 2],
+    feedback: Option<(&'a str, I)>,
+}
+
+fn validate_fields<'a, P>(
+    response: &ReadWorldViewResponse<P>,
+    request: &ReadWorldViewRequest,
+    checks: TaskFields<'a, impl ExactSizeIterator<Item = Feedback<'a>>>,
+) -> Result<Option<GameTaskFenceV1>, String> {
+    if checks.tick != Some(response.logical_tick) {
         return Err(invalid(
             "projection tick differs from declared logical tick",
         ));
     }
-    if let Some(binding) = &checks.runtime_binding {
+    if let Some(binding) = checks.binding {
         binding.validate().map_err(invalid)?;
         let expected = &response.version.commit.binding;
         if binding.world_id != expected.provider_world_id
@@ -119,15 +248,14 @@ pub fn validate_task_projection(
     }
     let agent = request.scope_id.strip_prefix("agent:");
     let scoped = |id: &str| Some(id) == agent;
-    if checks
-        .agent_context
-        .as_ref()
-        .is_some_and(|v| !scoped(&v.agent_id))
-        || checks.scheduler_wakes.iter().any(|v| !scoped(&v.agent_id))
-        || checks.continuations.iter().any(|v| !scoped(&v.agent_id))
-        || checks.cognition_leases.iter().any(|v| !scoped(&v.agent_id))
+    if checks.context.is_some_and(|v| !scoped(&v.agent_id))
         || checks
-            .native_delegation_authorizations
+            .references
+            .into_iter()
+            .flatten()
+            .any(|v| !scoped(&v.agent_id))
+        || checks
+            .authorizations
             .iter()
             .any(|v| !scoped(&v.grant.agent_id))
     {
@@ -135,13 +263,7 @@ pub fn validate_task_projection(
             "Agent observation differs from authorized visibility scope",
         ));
     }
-    for owner in [
-        checks.canonical_agent_owner.as_ref(),
-        checks.canonical_agent_chat.as_ref(),
-    ]
-    .into_iter()
-    .flatten()
-    {
+    for owner in checks.owners.into_iter().flatten() {
         if !scoped(&owner.agent_id)
             || owner.world_id != request.world.world_id
             || owner.reorg_epoch != response.version.commit.binding.reorg_generation
@@ -153,23 +275,23 @@ pub fn validate_task_projection(
             ));
         }
     }
-    if let Some(history) = &checks.feedback_history {
-        if !scoped(&history.agent_id) || history.records.len() > 16384 {
+    if let Some((agent_id, records)) = checks.feedback {
+        if !scoped(agent_id) || records.len() > 16384 {
             return Err(invalid("scoped feedback history audience or bound invalid"));
         }
         let mut identities = std::collections::BTreeMap::new();
         let mut sequences = std::collections::BTreeMap::new();
-        for record in &history.records {
+        for record in records {
             let identity = crate::world_service::request_digest(
                 "scoped-feedback-identity",
                 &(
-                    &record.feedback,
-                    &record.original_envelope_digest,
-                    &record.receipt_lineage,
+                    record.feedback,
+                    record.original_envelope_digest,
+                    record.receipt_lineage,
                 ),
             )
             .map_err(invalid)?;
-            let f = &record.feedback;
+            let f = record.feedback;
             if identities
                 .insert(&f.feedback_id, identity.clone())
                 .is_some_and(|v| v != identity)
@@ -183,14 +305,11 @@ pub fn validate_task_projection(
             if !scoped(&record.feedback.agent_subject)
                 || !oasis7_agent_api::Digest32(record.original_envelope_digest.clone())
                     .is_canonical_blake3()
-                || !matches!(
-                    record.delivery_state.as_str(),
-                    "pending" | "in_flight" | "acked"
-                )
+                || !matches!(record.delivery_state, "pending" | "in_flight" | "acked")
             {
                 return Err(invalid("scoped feedback history metadata invalid"));
             }
-            if let Some(lineage) = &record.receipt_lineage {
+            if let Some(lineage) = record.receipt_lineage {
                 lineage.validate().map_err(invalid)?;
                 if lineage.agent_id != record.feedback.agent_subject
                     || lineage.feedback_id != record.feedback.feedback_id
@@ -213,10 +332,7 @@ pub fn validate_task_projection(
             }
         }
     }
-    let task_fence = checks
-        .game_task_control
-        .as_ref()
-        .map(GameTaskFenceV1::from_control);
+    let task_fence = checks.control.map(GameTaskFenceV1::from_control);
     if let Some(fence) = &task_fence {
         fence.validate().map_err(invalid)?;
         if !scoped(&fence.agent_id)
@@ -228,21 +344,5 @@ pub fn validate_task_projection(
             return Err(invalid("task fence differs from authorized world or scope"));
         }
     }
-    // Retained in the original signed projection, never interpreted as
-    // capabilities or independent proof by this client.
-    let _ = (&checks.events, &checks.continuation_contexts);
-    Ok(ValidatedTaskProjection {
-        projection: TaskWorldProjection {
-            state: checks.state,
-            feedback_history: checks
-                .feedback_history
-                .map(|h| h.records)
-                .unwrap_or_default(),
-            native_delegation_authorizations: checks.native_delegation_authorizations,
-            game_task_control: checks.game_task_control,
-            agent_context: checks.agent_context,
-            runtime_binding: checks.runtime_binding,
-        },
-        task_fence,
-    })
+    Ok(task_fence)
 }

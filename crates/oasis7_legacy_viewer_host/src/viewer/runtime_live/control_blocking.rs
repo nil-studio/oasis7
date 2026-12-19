@@ -7,8 +7,8 @@ fn canonical_player_intent_status(status: &str) -> Option<&'static str> {
     match status.trim() {
         "proposed" => Some("proposed"),
         "submitted" => Some("submitted"),
-        "accepted" | "accepted_new" | "reprioritized" | "unchanged" => Some("accepted"),
-        "blocked" | "resume_required" => Some("blocked"),
+        "accepted" => Some("accepted"),
+        "blocked" => Some("blocked"),
         "completed" => Some("completed"),
         "rejected" => Some("rejected"),
         "expired" => Some("expired"),
@@ -263,17 +263,12 @@ impl ViewerRuntimeLiveServer {
         // A displaced publication may serve public content only. Without a
         // matching source, preserve the existing compatibility snapshot and
         // let recovery refuse its acknowledgement.
-        let published = self.published_snapshot_state(
-            &mut runtime_snapshot,
-            snapshot_player_id.is_none() && owner_view.is_none(),
-        );
-        let (runtime_state, recovery) = match published {
-            Some((state, local)) => (state, local.clone()),
-            None => (
-                &runtime_snapshot.state,
-                super::chain_link::LocalRecoveryMetadata::capture(&runtime_snapshot),
-            ),
-        };
+        let runtime_state = self
+            .published_snapshot_state(
+                &mut runtime_snapshot,
+                snapshot_player_id.is_none() && owner_view.is_none(),
+            )
+            .unwrap_or(&runtime_snapshot.state);
         let canonical_chat = owner_view
             .and_then(|view| view.projection().canonical_agent_chat.as_ref())
             .or_else(|| {
@@ -414,43 +409,39 @@ impl ViewerRuntimeLiveServer {
                         agency_read_model: None,
                     }
                 })
-            } else if self.chain_link_enabled() {
-                None
             } else {
-                // Prompt-control predates AgentIntentV2. Keep that handoff
-                // visible for compatibility, but mark it explicitly as a
-                // sidecar/unknown projection rather than runtime authority.
-                self.llm_sidecar
-                    .primary_intents
-                    .get(agent_id)
-                    .map(
-                        |legacy| crate::runtime_host::archive::PlayerGameplayPrimaryIntent {
-                            status: canonical_player_intent_status(&legacy.status)
-                                .unwrap_or("unavailable")
-                                .to_string(),
-                            message: legacy.message.clone(),
-                            resume_required: legacy.resume_required,
-                            schema_version: None,
-                            intent_id: None,
-                            agent_id: Some(agent_id.to_string()),
-                            kind: None,
-                            source: None,
-                            target_id: None,
-                            world_id: None,
-                            reorg_epoch: None,
-                            logical_time: None,
-                            updated_at: None,
-                            source_class: Some("prompt_control_compatibility".to_string()),
-                            freshness: Some("unknown".to_string()),
-                            control_state: Some("unknown".to_string()),
-                            event_seq: None,
-                            reason_code: None,
-                            reason_summary: None,
-                            receipt_ref: None,
-                            next_step: None,
-                            agency_read_model: None,
-                        },
-                    )
+                let (message, resume_required) =
+                    self.offline_prompt_goal(agent_id, snapshot_player_id?)?;
+                // Local Prompt guidance has no Runtime position or receipt.
+                Some(crate::runtime_host::archive::PlayerGameplayPrimaryIntent {
+                    status: if resume_required {
+                        "blocked"
+                    } else {
+                        "accepted"
+                    }
+                    .into(),
+                    message: Some(message.into()),
+                    resume_required,
+                    schema_version: None,
+                    intent_id: None,
+                    agent_id: Some(agent_id.to_string()),
+                    kind: None,
+                    source: None,
+                    target_id: None,
+                    world_id: None,
+                    reorg_epoch: None,
+                    logical_time: None,
+                    updated_at: None,
+                    source_class: Some("prompt_control_compatibility".to_string()),
+                    freshness: Some("unknown".to_string()),
+                    control_state: Some("unknown".to_string()),
+                    event_seq: None,
+                    reason_code: None,
+                    reason_summary: None,
+                    receipt_ref: None,
+                    next_step: None,
+                    agency_read_model: None,
+                })
             }
         });
         let mut model = runtime_state_to_simulator_model(
@@ -672,8 +663,6 @@ impl ViewerRuntimeLiveServer {
             model.agents.is_empty(),
             model.locations.is_empty(),
         );
-        let next_event_id = recovery.next_event_id();
-        let next_action_id = recovery.next_action_id();
         let snapshot_time = runtime_state.time;
         let flywheel_projection = self.build_snapshot_flywheel_projection(
             runtime_state,
@@ -687,16 +676,21 @@ impl ViewerRuntimeLiveServer {
             time: snapshot_time,
             config: self.snapshot_config.clone(),
             model: projection_kernel.into_model(),
-            runtime_snapshot: Some(runtime_snapshot),
             player_gameplay: Some(player_gameplay),
-            chain_resource_manifest: recovery.manifest,
-            latest_chain_resource_delta: recovery.delta.unwrap_or_default(),
+            // Publication selection already checked the embedded snapshot.
+            // Copy only the fields also required by the outer wire format.
+            chain_resource_manifest: runtime_snapshot.chain_resource_manifest.clone(),
+            latest_chain_resource_delta: runtime_snapshot
+                .latest_chain_resource_delta
+                .clone()
+                .unwrap_or_default(),
             chunk_runtime: ChunkRuntimeConfig::default(),
             intel_ttl_ticks: 0,
-            next_event_id,
-            next_action_id,
+            next_event_id: runtime_snapshot.last_event_id.saturating_add(1).max(1),
+            next_action_id: runtime_snapshot.next_action_id.max(1),
             pending_actions: Vec::new(),
-            journal_len: recovery.journal_len,
+            journal_len: runtime_snapshot.journal_len,
+            runtime_snapshot: Some(runtime_snapshot),
         };
         super::flywheel_snapshot_projection::cache_snapshot_flywheel_projection(
             &snapshot,
@@ -964,17 +958,14 @@ mod tests {
     #[test]
     fn player_status_projection_has_no_legacy_acceptance_aliases() {
         assert_eq!(canonical_player_intent_status("accepted"), Some("accepted"));
-        assert_eq!(
-            canonical_player_intent_status("accepted_new"),
-            Some("accepted")
-        );
-        assert_eq!(
-            canonical_player_intent_status("reprioritized"),
-            Some("accepted")
-        );
-        assert_eq!(
-            canonical_player_intent_status("resume_required"),
-            Some("blocked")
-        );
+        assert_eq!(canonical_player_intent_status("blocked"), Some("blocked"));
+        for obsolete in [
+            "accepted_new",
+            "reprioritized",
+            "unchanged",
+            "resume_required",
+        ] {
+            assert_eq!(canonical_player_intent_status(obsolete), None);
+        }
     }
 }

@@ -1,10 +1,12 @@
-//! Pure receipt identities shared by legacy clients and Runtime.
-use crate::legacy_world_service::*;
+//! Pure receipt identities shared by native clients and Runtime. Chat and
+//! scheduler parameters are immaterial to the three signed task variants.
+use crate::legacy_world_service::CanonicalIntentResultV1;
 use crate::world_service::private_goal::verify_owner_signature_strict;
 use crate::world_service::*;
+use crate::world_service_wire::WorldServicePayloadV1;
 use oasis7_agent_api::game::*;
 pub fn create_control(
-    request: &SubmitIntentRequest<WorldServicePayloadV1>,
+    request: &SubmitIntentRequest<WorldServicePayloadV1<impl Sized, impl Sized>>,
 ) -> Result<GameTaskControlV1, String> {
     create_control_with_work_v1(request, &oasis7_wasm_abi::LegacyCapabilityCanonicalWorkV1)
         .map(work::PaidGameTaskControlDataV1::into_legacy)
@@ -24,7 +26,7 @@ pub struct PublishReceipt {
     pub goal_reference: GameGoalReferenceV1,
 }
 pub fn publish_receipt(
-    request: &SubmitIntentRequest<WorldServicePayloadV1>,
+    request: &SubmitIntentRequest<WorldServicePayloadV1<impl Sized, impl Sized>>,
     height: u64,
 ) -> Result<PublishReceipt, String> {
     publish_receipt_with_work_v1(
@@ -59,7 +61,7 @@ pub fn strong_key(key: &str) -> Result<(), String> {
         .map_err(crate::world_service::legacy_service_work_error_v1)
 }
 pub fn executor_receipt(
-    request: &SubmitIntentRequest<WorldServicePayloadV1>,
+    request: &SubmitIntentRequest<WorldServicePayloadV1<impl Sized, impl Sized>>,
 ) -> Result<ExecutorReceipt, String> {
     executor_receipt_with_work_v1(request, &oasis7_wasm_abi::LegacyCapabilityCanonicalWorkV1)
         .map(executor_work::PaidExecutorReceiptDataV1::into_legacy)

@@ -376,7 +376,7 @@ export function accountErrorNotice(error, stage = "账号请求") {
   const recovery = error.recovery_window_expired ? " 原操作已超出查询保留窗口，结果仍未确定。请刷新页面，先确认当前会话；若未登录，再使用已登记方式重新认证。刷新不会撤销可能已提交的原操作。" : "";
   return `${error.stage || endpoint || stage}：${message}${endpoint ? `（${error.endpoint}）` : ""}${details.length ? ` [${details.join("；")}]` : ""}${recovery}`;
 }
-const invalidSession = error => ["session_expired", "session_revoked", "authentication_failed", "account_frozen"].includes(error.code);
+export const isInvalidAccountSession = error => ["session_expired", "session_revoked", "authentication_failed", "account_frozen"].includes(error.code);
 
 /** No authenticator UI is opened until an explicit button click. No bearer is persisted. */
 export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(), onAuthenticated = () => {},
@@ -524,7 +524,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         delete managementErrors[field];
       } catch (error) {
         if (disposed || revision !== generation || !account) return;
-        if (invalidSession(error)) { invalidate(); notice = accountErrorNotice(error); }
+        if (isInvalidAccountSession(error)) { invalidate(); notice = accountErrorNotice(error); }
         else {
           if (field === "credentials") { credentialList = []; credentialsLoaded = false; } else sessionList = [];
           managementErrors[field] = error;
@@ -541,7 +541,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     try { const session = await client.session(); nextAccount = session.account || null;
       if (!disposed && revision === generation) { authentication = session.authentication || null; custody.update(nextAccount, authentication, capabilities.custody_management); } }
     catch (error) {
-      if (!invalidSession(error)) throw error;
+      if (!isInvalidAccountSession(error)) throw error;
       nextAccount = null;
       const anonymous = !account && (awaitingLogin || (!notifyAuthenticated && revision === 1)) &&
         error.code === "session_expired" && error.status === 401 && error.endpoint === "/session";

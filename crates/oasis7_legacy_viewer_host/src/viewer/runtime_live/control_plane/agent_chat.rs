@@ -306,13 +306,6 @@ impl ViewerRuntimeLiveServer {
             accepted_intent.intent_id.as_str(),
             accepted_intent.request_digest.as_str(),
         );
-        let primary_intent = apply_accepted_primary_intent(
-            self.llm_sidecar.primary_intents.get(agent_id.as_str()),
-            message.as_str(),
-        );
-        self.llm_sidecar
-            .primary_intents
-            .insert(agent_id.clone(), primary_intent);
         self.set_verified_player_gameplay_feedback(&verified, PlayerGameplayRecentFeedback {
             request_auth_nonce: None,
             action: "agent_chat".to_string(),

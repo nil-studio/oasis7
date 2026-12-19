@@ -156,7 +156,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 <a id="infra-shared-review-baselines"></a>
 > **共同静态基线：**
-> - **`V3` 启动恢复共同证据（`SC-3`/`SC-6`）**：`driver_startup_recovery` 与 V3 record/CAS 恢复实现已存在；回归定义覆盖 metadata 丢失、缓存删除、CAS 缺失、冲突同高 record、stale pointer 及错误 world：[driver.rs][infra-url-2]、[driver_startup_recovery.rs][infra-url-6]、[driver_authoritative_recovery.rs][infra-url-7]（`B-ef28` / `#4695`）。
+> - **`V3` 启动恢复共同证据（`SC-3`/`SC-6`）**：`driver_startup_recovery` 与 V3 record/CAS 恢复实现已存在；回归定义覆盖 metadata 丢失、缓存删除、CAS 缺失、冲突同高 record、stale pointer 及错误 world：[driver.rs][infra-url-2]、[driver_startup_recovery.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver_startup_recovery.rs)、[driver_authoritative_recovery.rs][infra-url-7]（`B-ef28` / `#4695`）。
 > **本节状态卡共同继承边界与静态审读基线：**
 > - **共同范围与判定规则**：`SC-1`～`SC-7` 组合范围均以本节各 SC 原文为准，不能由单项叶子完成代签全部义务；`SC-8`～`SC-10` 仅声明本模块的基础设施独立义务（玩法配方、容量、`W`/window 与消费者体验继续由原文引用的产品/专业 authority 拥有）。各卡的实现与验证均按本卡独立状态及 §5.1 原测试层级判定，本轮均为只读静态源码审读环境，测试/脚本/回归定义及 CI 汇总均不等于执行通过，未取得全部适用验收的实际运行记录，不以设计接收或局部结果代签完整组合。
 > - **默认基线 `B-3c0a`（2026-10-17）与生产模块发布共享证据链**：未单独标注`核对日期与基线`的本节及下节生产模块发布接收状态卡默认固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`（`SC-2` 为 `0ec10379419b0aaedb9d16157b81c92f4e6e3495`，`SC-7` 另含 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5` formal-live 补查；旧历史记录保持原候选/环境，未执行业务/部署验收）。生产模块发布共享链：`R-3c0a-controls` 指 [release_manifest.rs:148–259](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/release_manifest.rs#L148-L259)、[wasm_materializer/lib.rs:78–130](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_wasm_materializer/src/lib.rs#L78-L130)、[release_support.rs:251–435](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L251-L435)、测试定义 [module_action_loop_release_controls_tests.rs:706–1065](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/module_action_loop_release_controls_tests.rs#L706-L1065) 及历史交付 [#4331](https://github.com/nil-studio/oasis7/pull/4331)；`R-3c0a-submit-api` 指 [module_release_attestation_submit_api.rs:96–171](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api.rs#L96-L171)、测试定义 [module_release_attestation_submit_api_tests.rs:65–270](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/module_release_attestation_submit_api_tests.rs#L65-L270) 及历史交付 [#4820](https://github.com/nil-studio/oasis7/pull/4820)。
@@ -379,7 +379,7 @@ Trace ID: O7-REQ-b89862c6-6316-4511-afdc-1e2d1e9a5e8e
 
 ModuleReleaseApply 必须按当前 epoch 快照 signer 集聚合 attestation，仅快照内 signer 计入原阈值；聚合不足不得激活 release manifest。此证明与外部 finality certificate 各为独立必要条件，不互相替代。
 
-- 来源与独立验收：[AC-14](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-node-release)。精确验收定位：[AC-14](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-14)。
+- 来源与独立验收：[AC-14][infra-sr2-rel]。精确验收定位：[AC-14](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-14)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[发布证明聚合满足当前授权门槛接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：部分实现
@@ -393,7 +393,7 @@ Trace ID: O7-REQ-a5a2d539-b2c8-42dd-83e0-a6108b5ab288
 
 发布运行手册必须定义且可执行证明冲突、attestation 阈值不足、manifest 不可达/回滚/漂移三类阻断场景的分诊；保留原故障信号与主 CI 仅回归/对账的边界，不以 submit API 错误响应替代运行分诊。
 
-- 来源与独立验收：[AC-15、Technical Specifications 原 Edge Cases / S11](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-node-release)。精确验收定位：[AC-15](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-15)。
+- 来源与独立验收：[AC-15、Technical Specifications 原 Edge Cases / S11][infra-sr2-rel]。精确验收定位：[AC-15](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-15)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[发布阻断故障可分诊接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：部分实现
@@ -407,7 +407,7 @@ Trace ID: O7-REQ-c9c94faf-43bb-474c-8cf9-7ed1441e5494
 
 生产发布在 CI 不可用时仍可完成，不降低阈值签名与审计约束；主 CI 仅承担开发回归和兼容性检查，不承担生产发布写入、激活或判定权。
 
-- 来源与独立验收：[SC-4/6、AC-6/11、NFR-OMR-5、DEC-OMR-004](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-node-release)。精确验收定位：[AC-6](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-6)、[AC-11](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-11)。
+- 来源与独立验收：[SC-4/6、AC-6/11、NFR-OMR-5、DEC-OMR-004][infra-sr2-rel]。精确验收定位：[AC-6](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-6)、[AC-11](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-11)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[生产发布不依赖 CI接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：未核实
@@ -421,7 +421,7 @@ Trace ID: O7-REQ-c1427344-798f-47f1-9dab-790fd3693cf7
 
 任意合规节点可触发现有提案、复构建证明、阈值签名与归档流水，并通过既有 node-side 入口直接提交 attestation 到共识队列，不依赖 CI 或手工修改状态。合规、受信 node identity、计入阈值资格与激活条件仍由原专业合同限定；触发或提交不授予单节点批准权。
 
-- 来源与独立验收：[SC-4/7、AC-5/16、PRD-WORLD_RUNTIME-018](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-node-release)。精确验收定位：[AC-5](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-5)、[AC-16](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-16)。
+- 来源与独立验收：[SC-4/7、AC-5/16、PRD-WORLD_RUNTIME-018][infra-sr2-rel]。精确验收定位：[AC-5](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-5)、[AC-16](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-16)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[合规节点可触发并提交发布证据接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：部分实现
@@ -435,7 +435,7 @@ Trace ID: O7-REQ-f25099a9-5f30-466e-939a-48ac57cbead2
 
 发布端要求同平台可复现；跨平台差异按原 keyed token 合同表达，不要求跨平台 hash 相等；上线前不可复现构建必须阻断，最终仍以签名清单合法性判断。
 
-- 来源与独立验收：[SC-5、AC-7](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-node-release)。精确验收定位：[AC-7](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-7)。
+- 来源与独立验收：[SC-5、AC-7][infra-sr2-rel]。精确验收定位：[AC-7](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-7)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[发布构建按平台可复现接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：部分实现
@@ -449,7 +449,7 @@ Trace ID: O7-REQ-80d9506a-b1e5-4ac2-8d68-eb73ecfccd51
 
 提案、证明、清单、签名、证书及链上高度保持原目标 100% 可追溯；proof payload 可归档、可读回、可回放并绑定同一发布身份，冲突证明拒绝且保留原审计证据，迁移期事件到清单映射保持可追溯。
 
-- 来源与独立验收：[SC-7、AC-5/10/13/17、AC-14/15 的证明绑定与审计子范围、NFR-OMR-2](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-node-release)。精确验收定位：[AC-5](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-5)、[AC-10](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-10)、[AC-13](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-13)、[AC-14](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-14)、[AC-15](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-15)、[AC-17](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-17)。
+- 来源与独立验收：[SC-7、AC-5/10/13/17、AC-14/15 的证明绑定与审计子范围、NFR-OMR-2][infra-sr2-rel]。精确验收定位：[AC-5](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-5)、[AC-10](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-10)、[AC-13](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-13)、[AC-14](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-14)、[AC-15](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-15)、[AC-17](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-17)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[发布证据完整可追溯与可回放接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)。
 - 实现状态：部分实现
@@ -463,7 +463,7 @@ Trace ID: O7-REQ-02b10123-7422-4509-9d04-ea43444890c6
 
 信任根变更具有版本与生效高度，所有节点在原约束的至多 2 个治理 epoch 内收敛；不以局部节点更新代替所有节点收敛。
 
-- 来源与独立验收：[NFR-OMR-3、AC-12](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-release-quality)。精确验收定位：[AC-12](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-12)。
+- 来源与独立验收：[NFR-OMR-3、AC-12][infra-sr2-qual]。精确验收定位：[AC-12](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-12)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[信任根版本在既有窗口收敛接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-validation)。
 - 实现状态：未核实
@@ -477,7 +477,7 @@ Trace ID: O7-REQ-c2a3ca44-d9b3-4ae0-8245-d8f496f38673
 
 在原本地缓存命中条件下，单模块 manifest、identity 与 signature 校验的 p95 耗时不超过原 200ms 目标；测量范围和方法仍由专业合同定义。
 
-- 来源与独立验收：[NFR-OMR-1、AC-12](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-release-quality)。精确验收定位：[AC-12](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-12)。
+- 来源与独立验收：[NFR-OMR-1、AC-12][infra-sr2-qual]。精确验收定位：[AC-12](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-12)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[缓存命中时模块验证耗时接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-validation)。
 - 实现状态：未核实
@@ -491,7 +491,7 @@ Trace ID: O7-REQ-8d0fe4a1-7c99-42d2-8b5d-7c4990591993
 
 在原 100 signer 快照、热缓存命中条件下，stake/epoch finality 单证书校验的 p95 耗时不超过原 50ms 目标；不扩展为其他规模或冷缓存保证。
 
-- 来源与独立验收：[NFR-OMR-6（finality latency）、AC-12](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-release-quality)。精确验收定位：[AC-12](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-12)。
+- 来源与独立验收：[NFR-OMR-6（finality latency）、AC-12][infra-sr2-qual]。精确验收定位：[AC-12](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-12)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[既有快照规模下证书验证耗时接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-validation)。
 - 实现状态：未核实
@@ -505,7 +505,7 @@ Trace ID: O7-REQ-0ed26c5c-b1a1-4e51-a462-56bd4712e295
 
 node-side attestation submit 返回结构化成功或失败响应；无效请求、payload 编码失败、共识队列提交失败三类路径均保留原可分诊错误码要求。成功接收不等于 finalized、applied 或产生世界效果。
 
-- 来源与独立验收：[NFR-OMR-6（submit 响应）、AC-16](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-release-quality)。精确验收定位：[AC-16](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-16)。
+- 来源与独立验收：[NFR-OMR-6（submit 响应）、AC-16][infra-sr2-qual]。精确验收定位：[AC-16](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#ac-16)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[节点证明提交结果可分诊接收](../../world-runtime/module/online-module-release-legality-closure-2026-03-08.design.md#sr2-release-validation)。
 - 实现状态：部分实现
@@ -593,5 +593,6 @@ SC-5/7/8/9/10 的跨读面合同还由 [`Agent 消费`](../../world-simulator/ll
 [infra-url-3]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/module-release-node-attestation-flow.sh
 [infra-url-4]: https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/governance_internal.rs#L420-L580
 [infra-url-5]: https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/native.rs#L68-L69
-[infra-url-6]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver_startup_recovery.rs
 [infra-url-7]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/driver_authoritative_recovery.rs
+[infra-sr2-rel]: ../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-node-release
+[infra-sr2-qual]: ../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-release-quality

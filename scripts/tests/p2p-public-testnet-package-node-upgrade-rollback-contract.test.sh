@@ -369,6 +369,84 @@ with patch.dict(globals(), digest_file=counting_digest_file):
     assert readback() == (expected_receipt(request, digest), digest)
 assert digest_calls.count(runtime.resolve(strict=False)) == 1, digest_calls
 
+# All three independent reads run together. Complete the artifact scan,
+# then replace that file with identical bytes while prior validation waits.
+artifact_done = Event()
+tree_done = Event()
+original_prior = validate_prior_runtime_snapshot
+
+
+def signal_artifact(path):
+    result = original_digest_file(path)
+    if Path(path) == package:
+        artifact_done.set()
+    return result
+
+
+def finish_tree(*args, **kwargs):
+    result = original_tree_digest(*args, **kwargs)
+    tree_done.set()
+    return result
+
+
+def replace_artifact(*args):
+    assert artifact_done.wait(5) and tree_done.wait(5)
+    replacement = root / "replacement"
+    replacement.write_bytes(payload)
+    replacement.replace(package)
+    return original_prior(*args)
+
+
+with patch.dict(globals(), digest_file=signal_artifact, tree_digest=finish_tree,
+                validate_prior_runtime_snapshot=replace_artifact):
+    with case.assertRaisesRegex(SystemExit, "persisted stage artifact changed"):
+        readback()
+
+# Also replace the artifact when consuming a slower tree worker. The final
+# artifact check must cover the entire wait, including this last join.
+original_staged_tree_check = staged_tree_check
+
+
+@contextmanager
+def swap_during_finish(*args, **kwargs):
+    with original_staged_tree_check(*args, **kwargs) as finish:
+        def swap_then_finish():
+            replacement = root / "late-replacement"
+            replacement.write_bytes(payload)
+            replacement.replace(package)
+            return finish()
+
+        yield swap_then_finish
+
+
+with patch.dict(globals(), staged_tree_check=swap_during_finish):
+    with case.assertRaisesRegex(SystemExit, "persisted stage artifact changed"):
+        readback()
+
+# An earlier binding failure wins over both worker failures. Neither worker
+# may outlive readback, even when it has not finished at failure time.
+release = Event()
+artifact_failed = Event()
+tree_failed = Event()
+
+
+def fail_binding(*args):
+    release.set()
+    fail("prior failure")
+
+
+def fail_read(path):
+    assert release.wait(5)
+    (artifact_failed if Path(path) == package else tree_failed).set()
+    fail("later failure")
+
+
+with patch.dict(globals(), digest_file=fail_read, validate_prior_runtime_snapshot=fail_binding):
+    with case.assertRaisesRegex(SystemExit, "prior failure"):
+        readback()
+assert artifact_failed.is_set() and tree_failed.is_set()
+assert readback() == (expected_receipt(request, digest), digest)
+
 # verify_file_digests must reject concurrent same-content inode replacement.
 runtime_hashed = Event()
 runtime_swapped = Event()

@@ -29,7 +29,7 @@ fn body(stream: &mut std::net::TcpStream) -> (String, Vec<u8>) {
 }
 #[test]
 fn original_task_read_authenticates_exact_http_projection_before_exposing_narrow_dto() {
-    for edit in 0..6 {
+    for edit in 0..7 {
         let (request, mut response) = crate::verified_task_view::tests::fixture("agent:a");
         response.view["state"]["agents"] = serde_json::json!({});
         response.view["state"]["pending_material_transits"] =
@@ -71,7 +71,13 @@ fn original_task_read_authenticates_exact_http_projection_before_exposing_narrow
             if edit == 3 {
                 reply.request_digest = "changed-request".into();
             }
-            let bytes = serde_json::to_vec(&reply).unwrap();
+            // This field is absent from the read DTO. Tampering after signing
+            // must still fail the signature over the complete original.
+            let mut wire = serde_json::to_value(&reply).unwrap();
+            if edit == 6 {
+                wire["payload"]["view"]["state"]["unsigned_extra"] = serde_json::json!(true);
+            }
+            let bytes = serde_json::to_vec(&wire).unwrap();
             write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -90,5 +96,81 @@ fn original_task_read_authenticates_exact_http_projection_before_exposing_narrow
             assert!(result.is_err(), "tamper {edit} must fail closed");
         }
         service.join().unwrap();
+    }
+}
+
+#[test]
+fn original_task_checks_match_normalized_owner_fence_and_feedback_errors() {
+    use serde_json::json;
+    let (request, mut response) = crate::verified_task_view::tests::fixture("agent:a");
+    response.view["state"]["agents"] = json!({});
+    response.view["canonical_agent_chat"] = json!({
+        "agent_id":"a", "world_id":"world", "reorg_epoch":0,
+        "canonical_authority":{"branch_id":"main","agent_identity_generation":1},
+        "ignored_signed_field":"preserved"
+    });
+    response.view["game_task_control"] = json!({
+        "schema_revision":1, "task_id":"task", "agent_id":"a", "world_id":"world",
+        "genesis_digest":"genesis","branch_id":"main","reorg_epoch":"0",
+        "owner_binding":"owner","owner_generation":"1","owner_public_key":hex::encode([7;32]),
+        "task_revision":"5","task_status":"suspended","latest_goal_revision":"0",
+        "active_goal_revision":"0","executor_epoch":"0","created_operation_id":"create"
+    });
+    response.view["feedback_history"] = json!({"agent_id":"a","records":[{
+        "feedback":{"feedback_id":"feedback","feedback_seq":1,"agent_subject":"a",
+            "agent_session_id":"session","agent_turn_id":"turn","decision_request_id":"request",
+            "status":"rejected","request_digest":format!("blake3:{}", "a".repeat(64)),
+            "reject_reason":"stale_base","provenance":"runtime_authoritative"},
+        "original_envelope_digest":format!("blake3:{}", "b".repeat(64)),
+        "delivery_state":"pending"
+    }]});
+    for edit in [
+        "valid",
+        "chat",
+        "generation",
+        "fence",
+        "subject",
+        "missing receipt",
+        "evidence",
+    ] {
+        let mut changed = response.clone();
+        let view = &mut changed.view;
+        match edit {
+            "valid" => (),
+            "chat" => view["canonical_agent_chat"]["agent_id"] = json!("other"),
+            "generation" => {
+                view["canonical_agent_chat"]["canonical_authority"]["agent_identity_generation"] =
+                    json!(0)
+            }
+            "fence" => view["game_task_control"]["genesis_digest"] = json!("other"),
+            "subject" => {
+                view["feedback_history"]["records"][0]["feedback"]["agent_subject"] = json!("other")
+            }
+            "missing receipt" => {
+                let feedback = &mut view["feedback_history"]["records"][0]["feedback"];
+                feedback["status"] = json!("committed");
+                feedback["runtime_receipt_id"] = json!("receipt");
+                feedback["candidate_action_id"] = json!(1);
+            }
+            "evidence" => changed.execution_evidence_scope = Some("controlled".into()),
+            _ => unreachable!(),
+        }
+        let normalized = task_projection::validate_task_projection(&changed, &request).map(|_| ());
+        assert_eq!(
+            normalized.is_ok(),
+            edit == "valid",
+            "{edit}: {normalized:?}"
+        );
+        let original = serde_json::from_value(serde_json::to_value(changed).unwrap()).unwrap();
+        let before = authority::signing_bytes(VIEW_PATH, &original).unwrap();
+        assert_eq!(
+            OriginalTaskReadProjectionV1::validate_contents(&original, &request),
+            normalized,
+            "{edit}"
+        );
+        assert_eq!(
+            before,
+            authority::signing_bytes(VIEW_PATH, &original).unwrap()
+        );
     }
 }

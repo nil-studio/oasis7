@@ -971,10 +971,7 @@ fn periodic_snapshot_reaches_every_primed_session_after_another_connection_advan
             crate::world_service::verified_view::ReadEvidencePolicy::Ordinary,
         );
         server.last_chain_committed_height = 3;
-        let snapshot = server.world.snapshot();
-        server
-            .install_published_recovery_view(view, &snapshot)
-            .unwrap();
+        server.install_test_recovery_view(view);
         time
     };
     // The shared verified view already advanced through another connection.

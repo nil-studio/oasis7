@@ -14,7 +14,7 @@ pub use oasis7_cas::{
     summarize_node_storage_challenge_stats, verify_storage_challenge_receipt,
 };
 pub mod controlled_authority;
-pub mod incremental_page_store;
+pub use oasis7_distfs_incremental::incremental_page_store;
 mod replication;
 pub mod storage_inventory;
 

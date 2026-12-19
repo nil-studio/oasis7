@@ -1,0 +1,31 @@
+[package]
+name = "oasis7_distfs_incremental"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Bounded durable incremental page, state, and object stores for Oasis7 DistFS"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+oasis7_cas = { path = "../oasis7_cas" }
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
+oasis7_private_fs = { path = "../oasis7_private_fs" }
+oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
+blake3 = "1"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L1"
+capabilities = ["distfs-incremental-pages"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["distfs", "oasis7-required", "clippy-strict", "unit-tests"]

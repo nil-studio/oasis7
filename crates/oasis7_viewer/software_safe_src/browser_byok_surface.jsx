@@ -117,6 +117,10 @@ export function BrowserByokSurface(props) {
       const captured = contextKey, capturedEntry = entryKey;
       const signer = installedSigner(owner, capturedEntry);
       const session = (props.createSession || createBrowserGameSession)({ config: trusted, accountId, agentId: canonicalAgent, ownerSigner: signer, isCurrent: () => alive && captured === contextKey && capturedEntry === entryKey });
+      // The first-session screen disposes this driver before it can know
+      // whether re-verification is a logout, an account change or a refresh.
+      const model = session.modelSession;
+      props.onModelLogoutReady?.(() => model.logout());
       setDriver(session); unsubscribe = session.subscribe(refresh); refresh();
     } catch { showFailure({ code: "game_configuration_invalid" }, "game_session"); }
   });

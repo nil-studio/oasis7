@@ -19,7 +19,7 @@
 <a id="support-entry-check"></a>
 ## 2. 核对入口与提交结果
 
-### 操作
+### §2 操作
 
 1. 对照[入口矩阵](player-support-and-service-lifecycle.design.md#support-entry-results)读取现行 `oasis7_launcher_backend` 控制面反馈代理（`control_plane.rs`、`control_plane_chain_requests.rs`）与 `chain_transfer_wire.rs`（旧 egui `oasis7_client_launcher` 的 `feedback_window.rs`、`feedback_entry.rs`、`feedback_window_web.rs` 已随 `#7419` 移除，仅作历史设计对照）。
 2. 核对门控发生在 native helper 调用前；不能从 helper 可单独落盘推断 UI 在链禁用时也会保存。
@@ -42,7 +42,7 @@
 <a id="support-triage-check"></a>
 ## 3. 受理、分流、告知与复核
 
-### 操作
+### §3 操作
 
 1. 检查反馈是否已有原记录；有则关联并保留新事实，不反复建同一问题。
 2. 从玩家文字提取版本、模式、实际表面、平台、最短步骤、预期/实际及影响。缺少复现必需信息时仅追问缺项；不要请求完整配置、私密记录或个人身份。
@@ -126,7 +126,7 @@
 <a id="verify-pause-and-close"></a>
 ## 8. 暂停、结束与交接
 
-### 操作
+### §8 操作
 
 1. producer 确认实际关闭对象、生效时间及仍可用范围；渠道暂停、本地停止、候选入口受限、便利服务中断分别写清。
 2. 从原记录找未结反馈，保留分类、owner、当前结论和下一步。没有后续安排就标未结并交接，不能为结束轮次批量宣称已解决。
@@ -144,7 +144,7 @@
 <a id="verify-release-materials"></a>
 ## 9. 发行材料的适用性与版本核对
 
-### 方法
+### §9 方法
 
 1. 从[发行材料设计](player-support-and-service-lifecycle.design.md#support-release-materials)取现有表面与八类材料。对每个实际声明的渠道分别列候选、primary mode、入口、平台/语言、地区和受众；未选定就是未选定，不能从官网可访问推定已选定所有地区。
 2. 逐项定位本候选的源、版本、内容/数据事实、权利材料和实际核定者。已准备内容、专业审核通过和实际采用分别记录；适用性未知的材料不能以空白或 N/A 通过。
@@ -169,7 +169,7 @@
 <a id="verify-community-disposition"></a>
 ## 10. 社区行为处置与复核
 
-### 方法
+### §10 方法
 
 1. 采用[社区规则](player-support-and-service-lifecycle.design.md#support-community-rules)的具体行为分类，先说明规则是否已在该表面采用、管理者权限是否确有证据。没有真实权限时只做桌面判定，不尝试操作来证明权限。
 2. 为每例写清安全的行为事实、相关规则、风险、拟采用的最小动作、实际结果状态、范围/期限或复核时间、可用的下一步。不要把是否批评项目或游戏输赢作为处分依据。
@@ -192,7 +192,7 @@
 <a id="verify-retention-requests"></a>
 ## 11. 保留期限、例外与数据请求
 
-### 方法
+### §11 方法
 
 1. 先依据[保留与请求设计](player-support-and-service-lifecycle.design.md#support-retention-requests)确认对象控制者与存储：玩家本地、项目另存运营副本、第三方原记录、DistFS/世界历史、身份/私密认知或原专业证据。不能仅按“看起来是反馈”统一套期限。
 2. 对项目可控运营副本记录接收/结案时间、时区、用途和绝对到期时间，检查目的已完成是否应更早清理；明确没有新建个人信息台账。
@@ -217,7 +217,7 @@
 <a id="verify-service-exit"></a>
 ## 12. 持续服务退出与未结交接
 
-### 方法
+### §12 方法
 
 1. 按[服务退出设计](player-support-and-service-lifecycle.design.md#support-service-exit)明确具体提供者、服务、受影响范围和仍可用范围。读取其已公布的通知/读取/交接条款；不存在条款或服务时只做下述虚构案例，不编造当前用户或订单。
 2. 逐阶段检查准备、通知与停止新增、读取/交接、关闭和残余复核。每一阶段用前一步真实结果作为输入；拟定通知或平台受理不是所有人已经收到，技术停止也不是所有义务已完成。

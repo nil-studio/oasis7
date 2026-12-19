@@ -718,47 +718,47 @@ required after the corresponding implementation slice.
 
 ### Phase 8：信息分层减负与焦点收敛
 
-#### 1. Executive Summary
+#### Phase 8：1. Executive Summary
 - 在保持“可随时指挥 Agent”前提下，进一步降低 Player 首屏的信息密度，避免左侧引导卡片重复表达同一目标。
 - 让玩家在隐藏态与展开态都能快速识别“当前应该做什么”，减少任务文案和引导文案的视觉竞争。
 - 在面板展开时压缩任务 HUD 体量，确保视线焦点优先回到世界场景和指挥面板。
 
-#### 2. User Experience & Functionality
+#### Phase 8：2. User Experience & Functionality
 - `crates/oasis7_viewer` Player 模式 UI 减负改造：
   - 调整“下一步目标提示卡”与“新手引导卡”的共存策略，消除重复提示。
   - 调整任务 HUD 在不同面板状态下的布局锚点与信息密度（展开态更紧凑）。
   - 保留并强化“任务目标 + 指挥入口 + 世界反馈”三要素的可达性。
 - 不改动 Director 模式行为。
 
-#### 非目标
+#### Phase 8：非目标
 - 不改动仿真协议、事件语义和后端链路。
 - 不改动 `third_party` 代码。
 - 不在本阶段引入新的 UI 框架或复杂动画系统。
 
-#### 3. AI System Requirements (If Applicable)
+#### Phase 8：3. AI System Requirements (If Applicable)
 - N/A: 本专题不新增 AI 专属要求。
 
-#### 4. Technical Specifications
+#### Phase 8：4. Technical Specifications
 
-##### 复用状态
+##### Phase 8：复用状态
 - `PlayerOnboardingState`：用于判定当前步骤是否仍需展示新手引导。
 - 历史实现状态 `RightPanelLayoutState`：曾用于判定面板隐藏/展开并驱动 HUD 密度；不属于当前 authority。
 - `PlayerGuideProgressSnapshot` 与 `PlayerGuideStep`：用于任务目标与引导步骤一致化。
 
-##### 新增/调整行为
+##### Phase 8：新增/调整行为
 - 目标提示卡显示策略：
   - 仅在“面板隐藏且当前步骤引导卡已收起”时显示，避免与引导卡重复。
 - 任务 HUD 自适应策略：
   - 面板隐藏且引导卡显示时，下移任务 HUD 锚点避免叠压。
   - 面板展开时启用紧凑模式（保留核心目标与进度，降低次要文案占比）。
 
-#### 5. Risks & Roadmap
+#### Phase 8：5. Risks & Roadmap
 - M1：第八阶段建档完成（设计 + 项管）。
 - M2：完成目标提示卡与引导卡去重策略，并有单测覆盖。
 - M3：完成任务 HUD 锚点与紧凑模式改造，并有单测覆盖。
 - M4：完成回归测试、Web 闭环验证与文档收口。
 
-##### Technical Risks
+##### Phase 8：Technical Risks
 - 风险 1：提示层收敛后，部分玩家可能遗漏“下一步目标”。
   - 对策：保留顶部 compact HUD 的 objective 字段，并在引导卡收起后恢复底部目标提示卡。
 - 风险 2：展开态任务 HUD 过度压缩导致可读性下降。
@@ -785,39 +785,39 @@ required after the corresponding implementation slice.
   - 任务 HUD 在展开态的体量显著收敛，隐藏态与引导卡不再发生叠压。
   - “世界优先 + 可随时指挥 Agent”的布局目标在 phase8 达成。
 
-#### 6. Validation & Decision Record
+#### Phase 8：6. Validation & Decision Record
 - 追溯: 历史阶段实施与验收记录由 GitHub task issue evidence 维护，本文只保留当前体验合同。
 
 ### Phase 9：指挥链路前置与顶层减噪
 
-#### 1. Executive Summary
+#### Phase 9：1. Executive Summary
 - 继续降低 Player 首屏 UI 压力，消除顶部叠层竞争，让世界画面保持第一视觉焦点。
 - 保证“玩家随时可指挥 Agent”是隐藏态下的一步操作，不需要先进入中间层再找 Chat。
 - 在保留布局预设能力的同时，把其从“常驻干扰”改成“展开态高级能力”。
 
-#### 2. User Experience & Functionality
+#### Phase 9：2. User Experience & Functionality
 - `crates/oasis7_viewer` Player 模式体验层调整：
   - 顶部布局预设条从隐藏态移除，仅在面板展开态展示，并下移锚点避免与顶部 HUD 叠压。
   - 在任务 HUD（隐藏态）增加“直接指挥 Agent”动作，点击后直接切到 Command 预设（展开面板+打开 Chat）。
   - 增加纯函数测试覆盖，确保新显示策略与一键指挥策略可回归验证。
 - 不改动 Director 模式行为。
 
-#### 非目标
+#### Phase 9：非目标
 - 不改动仿真协议、事件语义、后端链路。
 - 不改动 `third_party`。
 - 不在本阶段引入重资产特效系统与复杂动画框架。
 
-#### 3. AI System Requirements (If Applicable)
+#### Phase 9：3. AI System Requirements (If Applicable)
 - N/A: 本专题不新增 AI 专属要求。
 
-#### 4. Technical Specifications
+#### Phase 9：4. Technical Specifications
 
-##### 复用状态
+##### Phase 9：复用状态
 - 历史实现状态 `RightPanelLayoutState`：曾决定面板隐藏/展开和布局预设条显隐；不属于当前 authority。
 - 历史实现状态 `RightPanelModuleVisibilityState`：曾切换 Chat/Timeline/Details 可见性；不属于当前 authority。
 - `PlayerGuideStep` 与 `PlayerGuideProgressSnapshot`：维持任务目标与动作按钮的语义一致性。
 
-##### 新增/调整行为
+##### Phase 9：新增/调整行为
 - 顶部布局预设条策略：
   - 隐藏态不显示。
   - 展开态显示，并使用下移锚点避免与 compact HUD 同层竞争。
@@ -825,13 +825,13 @@ required after the corresponding implementation slice.
   - 新增“直接指挥 Agent”按钮。
   - 点击后直接应用 `PlayerLayoutPreset::Command`，保证 Chat 入口一步可达。
 
-#### 5. Risks & Roadmap
+#### Phase 9：5. Risks & Roadmap
 - M1：第九阶段建档完成（设计 + 项管）。
 - M2：顶部布局预设条减噪策略完成并有单测覆盖。
 - M3：隐藏态任务 HUD 一键指挥入口完成并有单测覆盖。
 - M4：回归测试、Web 闭环验收与文档收口完成。
 
-##### Technical Risks
+##### Phase 9：Technical Risks
 - 风险 1：隐藏态移除布局预设条后，玩家可能不易发现“布局切换”能力。
   - 对策：该能力保留在展开态，且隐藏态强调“直接指挥 Agent”主路径。
 - 风险 2：新增任务 HUD 按钮过多导致操作犹豫。
@@ -858,19 +858,19 @@ required after the corresponding implementation slice.
   - 展开态布局预设条下移后不再与 compact HUD 同位叠压。
   - 隐藏态任务 HUD 已提供“直接指挥 Agent”入口，玩家可一键进入 Chat 指挥路径。
 
-#### 6. Validation & Decision Record
+#### Phase 9：6. Validation & Decision Record
 - 追溯: 历史阶段实施与验收记录由 GitHub task issue evidence 维护，本文只保留当前体验合同。
 
 ### Phase 10：新手流程闭环与认知减负
 
 本节保留历史界面引导的实现与验收记录。下述 `4/4` 只表示当时已披露的操作步骤进度，不代表[首局独立游玩目标](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#minimum-independent-play)已经达成。当前入口不得据此显示或暗示玩家已掌握首局：按钮操作、新事件或世界活动不能代替本人原请求的权威结果，更不能代替无逐步提示的下一决定；当前因果反馈沿 §1.1 的 Action Receipt 合同。历史截图和测试结果仍只证明当时覆盖的界面范围。
 
-#### 1. Executive Summary
+#### Phase 10：1. Executive Summary
 - 修复新手流程中的“进度跳步”问题，确保教程按真实行为推进，不再出现 2/4 直接到 4/4。
 - 把第 4 步操作提示从抽象描述改成可执行动作提示，让玩家明确“下一步点哪里”。
 - 继续压缩隐藏态信息密度，减少首屏多卡片并行发声导致的认知负担。
 
-#### 2. User Experience & Functionality
+#### Phase 10：2. User Experience & Functionality
 - `crates/oasis7_viewer` Player 模式 UI/引导逻辑调整：
   - 调整 `PlayerGuideProgressSnapshot` 的完成判定，新增“执行反馈”门槛后再允许 4/4 完成。
   - 调整 `ExploreAction` 阶段的任务动作文案，改为具体可执行的控制建议。
@@ -878,22 +878,22 @@ required after the corresponding implementation slice.
   - 补充纯函数与引导流程相关单测。
 - 不改动 Director 模式调试语义。
 
-#### 非目标
+#### Phase 10：非目标
 - 不改动仿真协议、事件语义与后端链路。
 - 不改动 `third_party`。
 - 不引入新的大型美术资源或复杂动效系统。
 
-#### 3. AI System Requirements (If Applicable)
+#### Phase 10：3. AI System Requirements (If Applicable)
 - N/A: 本专题不新增 AI 专属要求。
 
-#### 4. Technical Specifications
+#### Phase 10：4. Technical Specifications
 
-##### 复用状态
+##### Phase 10：复用状态
 - `ViewerState.events`：用于判定是否出现“执行反馈”。
 - 历史实现状态 `RightPanelLayoutState`：曾用于隐藏态/展开态引导层级；不属于当前 authority。
 - `PlayerGuideStep` / `PlayerGuideProgressSnapshot`：维持教程步骤与任务 HUD 一致性。
 
-##### 新增/调整行为
+##### Phase 10：新增/调整行为
 - 教程完成门槛：
   - `ExploreAction` 不再由“已选中目标”直接达成。
   - 需要出现“新反馈事件”后才计入第 4 步完成（忽略历史事件，避免首帧秒完成）。
@@ -903,13 +903,13 @@ required after the corresponding implementation slice.
   - 玩家模式隐藏态不再渲染右上大入口卡，保留边缘抽屉与任务 HUD 指挥入口。
   - Director 模式保持原有右上入口卡，避免调试能力回退。
 
-#### 5. Risks & Roadmap
+#### Phase 10：5. Risks & Roadmap
 - M1：第十阶段建档完成（设计 + 项管）。
 - M2：教程进度门槛与第 4 步动作文案改造完成并有单测覆盖。
 - M3：隐藏态减噪策略完成并有定向验证。
 - M4：回归测试、agent-browser 新手流程复测与文档收口完成。
 
-##### Technical Risks
+##### Phase 10：Technical Risks
 - 风险 1：第 4 步门槛提高后，部分场景下完成速度下降。
   - 对策：采用“历史事件不计入、仅新反馈事件计入”策略，避免首帧秒完成同时防止门槛过严。
 - 风险 2：隐藏态入口卡减弱后可发现性下降。
@@ -931,7 +931,7 @@ required after the corresponding implementation slice.
     - `output/playwright/viewer/phase10/step3-after-play-feedback.png`
     - `output/playwright/viewer/phase10/step4-hidden-no-top-card.png`
 
-#### 6. Validation & Decision Record
+#### Phase 10：6. Validation & Decision Record
 - 追溯: 历史阶段实施与验收记录由 GitHub task issue evidence 维护，本文只保留当前体验合同。
 
 ## 6. Validation & Decision Record
