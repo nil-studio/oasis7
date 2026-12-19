@@ -40,6 +40,10 @@ pub struct TestBundlePolicy {
     pub shard_suites: BTreeMap<String, Vec<String>>,
     pub binary_dependencies: BTreeMap<String, Vec<String>>,
     pub harness_costs_override: Option<JsonValue>,
+    pub full_tier_feature: Option<String>,
+    pub plan_full_tier: bool,
+    pub cost_variant_fallbacks: BTreeMap<String, Vec<String>>,
+    pub worker_consumer_binaries: Option<BTreeSet<String>>,
 }
 
 impl Default for TestBundlePolicy {
@@ -64,6 +68,10 @@ impl Default for TestBundlePolicy {
             shard_suites: BTreeMap::new(),
             binary_dependencies: BTreeMap::new(),
             harness_costs_override: None,
+            full_tier_feature: None,
+            plan_full_tier: false,
+            cost_variant_fallbacks: BTreeMap::new(),
+            worker_consumer_binaries: None,
         }
     }
 }
@@ -171,6 +179,24 @@ impl TestBundlePolicy {
             validate_ordinary_harness_costs(hc)?;
             pol.harness_costs_override = Some(hc.clone());
         }
+        if let Some(ft) = obj.get("full_tier_feature") {
+            if !ft.is_null() {
+                pol.full_tier_feature = Some(ft.as_str().filter(|s| !s.is_empty()).ok_or("policy full_tier_feature must be a non-empty string")?.to_string());
+            }
+        }
+        if let Some(b) = obj.get("plan_full_tier").and_then(JsonValue::as_bool) {
+            pol.plan_full_tier = b;
+        }
+        if let Some(cvf) = obj.get("cost_variant_fallbacks").and_then(JsonValue::as_object) {
+            for (k, v) in cvf {
+                pol.cost_variant_fallbacks.insert(k.clone(), json_nonempty_strs(v, "cost_variant_fallbacks")?);
+            }
+        }
+        if let Some(wcb) = obj.get("worker_consumer_binaries") {
+            if !wcb.is_null() {
+                pol.worker_consumer_binaries = Some(json_nonempty_strs(wcb, "worker_consumer_binaries")?.into_iter().collect());
+            }
+        }
         Ok(pol)
     }
 
@@ -178,6 +204,14 @@ impl TestBundlePolicy {
         self.primary_runtime_target.as_ref().is_some_and(|r| {
             bin.package == r.package && bin.target == r.target && bin.target_kind == [r.target_kind.as_str()] && bin.variant == r.variant
         })
+    }
+
+    pub fn is_full_tier_binary(&self, bin: &BinaryRecord) -> bool {
+        if bin.features_present {
+            self.full_tier_feature.as_deref().is_some_and(|ft| bin.features.iter().any(|f| f == ft))
+        } else {
+            self.plan_full_tier
+        }
     }
 }
 
@@ -199,6 +233,8 @@ pub struct BinaryRecord {
     pub libraries: Vec<String>,
     pub cargo_bin_exe_deps: Option<Vec<String>>,
     pub unused_companion_executable: bool,
+    pub features: Vec<String>,
+    pub features_present: bool,
 }
 
 impl BinaryRecord {
@@ -256,6 +292,17 @@ impl ParsedBundle {
                 None => Vec::new(),
             };
             let cargo_bin_exe_deps = obj.get("cargo_bin_exe_deps").and_then(JsonValue::as_array).map(|a| a.iter().filter_map(JsonValue::as_str).map(str::to_string).collect());
+            let (features, features_present) = match obj.get("features") {
+                Some(v) => (
+                    v.as_array()
+                        .ok_or_else(|| format!("binary '{logical}' features must be an array"))?
+                        .iter()
+                        .map(|x| x.as_str().map(str::to_string).ok_or_else(|| format!("binary '{logical}' features must contain strings")))
+                        .collect::<Result<Vec<_>, _>>()?,
+                    true,
+                ),
+                None => (Vec::new(), false),
+            };
 
             binaries.insert(
                 logical.clone(),
@@ -276,6 +323,8 @@ impl ParsedBundle {
                     libraries,
                     cargo_bin_exe_deps,
                     unused_companion_executable: obj.get("unused_companion_executable").and_then(JsonValue::as_bool).unwrap_or(false),
+                    features,
+                    features_present,
                 },
             );
         }
