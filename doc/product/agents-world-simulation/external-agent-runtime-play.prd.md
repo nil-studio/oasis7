@@ -7,7 +7,7 @@
 - 配对产品 design：[external-agent-runtime-play.design.md](external-agent-runtime-play.design.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- 专业域权威：[Decision Provider](../../world-simulator/llm/decision-provider-contract.prd.md)、[Continuous Agent Harness](../../world-simulator/llm/continuous-agent-harness.prd.md)、[Runtime cognition lifecycle](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md)
+- 专业域权威：[Decision Provider](../../world-simulator/llm/decision-provider-contract.prd.md)、[Continuous Agent Harness](../../world-simulator/llm/continuous-agent-harness.prd.md)、[Runtime cognition lifecycle][ext-url-4]
 - Last reviewed：2026-12-17
 - 适用入口：外部 Runtime 合法自主入场、接入后的 Agent 决策与持续游玩；技术预览期玩家通过 `viewer` 主验收面观察和间接引导；`pure_api` 为实验性协议扩展。
 
@@ -244,7 +244,7 @@ Trace ID: O7-REQ-b3e367c3-c72d-4959-b599-613ac652dab8
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-drivers)覆盖独立driver、版本manifest、resume/cancel与未知运行禁止重启。
 - 实现状态：未核实
-- 实现与验证依据：已沿[第一方执行入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L1-L136)→[SessionModelProvider身份与检查](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_model_provider/src/harness_adapter.rs#L26-L73)记录 `3c0a31a6` 历史生产切片曾选择部署 preset 并运行 NativeTaskRunner（`main` 上该本地执行已随 [#10018](https://github.com/nil-studio/oasis7/pull/10018) / `ba35057e7` 退役为 `management_only`），[玩家表面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L146-L169)明确为“实验模型连接·第一方执行方”，区分模型连接与Agent授权/运行；这不是两个外部Runtime driver的可复现接入证明。[adapter当前/目标边界](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/world-simulator/llm/external-agent-runtime-adapter.design.md#L33-L38)仍把两driver独立manifest、探测、运行和恢复列为目标。
+- 实现与验证依据：已沿[第一方执行入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L1-L136)→[SessionModelProvider身份与检查](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_model_provider/src/harness_adapter.rs#L26-L73)记录 `3c0a31a6` 历史生产切片曾选择部署 preset 并运行 NativeTaskRunner（`main` 上该本地执行已随 [#10018](https://github.com/nil-studio/oasis7/pull/10018) / `ba35057e7` 退役为 `management_only`，后经 [#10131](https://github.com/nil-studio/oasis7/pull/10131) / `2eb7700df` 删除 `oasis7_model_provider` 中 `harness_adapter.rs`、`probe.rs`、`protocol.rs`、`transport.rs`、`preset.rs`，并经 [#10140](https://github.com/nil-studio/oasis7/pull/10140) / `1bb09ddba` 删除 `connection.rs`、移除 Launcher 对 `oasis7_model_provider` 的依赖且将 `hosted_model_client/{preset,records,sessions}.rs` 迁入 `oasis7_launcher_backend`），[玩家表面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L146-L169)明确为“实验模型连接·第一方执行方”，区分模型连接与Agent授权/运行；这不是两个外部Runtime driver的可复现接入证明。[adapter当前/目标边界](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/world-simulator/llm/external-agent-runtime-adapter.design.md#L33-L38)仍把两driver独立manifest、探测、运行和恢复列为目标。
 - 核对日期与基线：2026-10-17（[`B-3c0a`](#ext-shared-review-baselines)）。
 - 剩余范围：尚须核清每个声明外部Runtime组合的真实driver入口、manifest/版本限制、就绪/启动/resume与失败呈现。当前第一方BYOK链与native协议fixture不证明外部Runtime组合；不凭搜索无命中判未实现。
 
@@ -345,7 +345,7 @@ Trace ID: O7-REQ-c5c90e09-ae74-4d77-9858-a4769562b01e
 - 系统设计依据：[四层存续与独立执行](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-liveness)、[玩家状态消费](../../world-simulator/viewer/external-agent-world-view.design.md#view-runtime-results)承接观察连接、实际 Runtime run、当前任务/委托与原世界结果的来源、时效和独立失效；明确无 GUI 的实际宿主/网络/预算/独立授权条件、两 primary mode 回访、执行停止和原结果读取。
 - 验证方法：[对应合同验收](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-liveness)。
 - 实现状态：未核实
-- 实现与验证依据：[真实启动者](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L85-L136)在 `bab8990c` 历史切片中曾将 SessionModelProvider 交给后台 NativeTaskRunner（该本地托管模型执行已随 [#10018](https://github.com/nil-studio/oasis7/pull/10018) / `ba35057e7` 在 `main` 退役为 `management_only`）；[页面续期](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L116-L134)与[服务端过期/资格重验](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_model_provider/src/connection.rs#L604-L636)说明这是第一方BYOK会话执行切片，不能用线程不随HTTP返回退出证明外部Runtime独立委托。已核清native的ownership、预算、fence及停止原因，但OpenClaw/Codex实际driver、observer断连后的持续执行与分层反馈生产链仍未核清；静态审读，未执行AC-EXT-007。
+- 实现与验证依据：[真实启动者](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L85-L136)在 `bab8990c` 历史切片中曾将 SessionModelProvider 交给后台 NativeTaskRunner（该本地托管模型执行已随 [#10018](https://github.com/nil-studio/oasis7/pull/10018) / `ba35057e7` 退役为 `management_only`，且经 [#10131](https://github.com/nil-studio/oasis7/pull/10131) / `2eb7700df` 与 [#10140](https://github.com/nil-studio/oasis7/pull/10140) / `1bb09ddba` 移除原执行栈及 Launcher 对 `oasis7_model_provider` 的依赖）；[页面续期](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L116-L134)与[服务端过期/资格重验](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_model_provider/src/connection.rs#L604-L636)说明这是第一方BYOK会话执行切片，不能用线程不随HTTP返回退出证明外部Runtime独立委托。已核清native的ownership、预算、fence及停止原因，但OpenClaw/Codex实际driver、observer断连后的持续执行与分层反馈生产链仍未核清；静态审读，未执行AC-EXT-007。
 - 核对日期与基线：2026-11-05 `B-cca8` / 2026-10-17 实现固定 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5`（[共同基线](#ext-shared-review-baselines)，历史记录不代签断连/停止验收）。
 - 剩余范围：真实 Codex/OpenClaw 独立进程、活动 run/control sync、四层状态消费者及 viewer/pure_api 各自关闭/回访、Stop/资格失效和原结果组合仍待实现及实际验收。现有页面续期和 first-party NativeTaskRunner 不代签独立外部 Runtime。
 
@@ -438,7 +438,7 @@ Trace ID: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b
 
 - 要求：无需特定 Provider Bridge 或内置模型进程，具有有效游戏权限的普通网络客户端必须能够协商版本、读取授权世界观察、查询对象和合法能力、提交意图、区分受理与结算、追读权威 receipt/状态并以可恢复增量方式继续。首局工业链需要的合法行动必须在此通道上可发现且实际可调用；MCP/CLI 包装不得改变业务语义。
 - 理由：Agent Runtime 可以主动使用游戏能力，而非被迫伪装成被调用的模型 Provider。
-- 上位承诺：[根 SC-2 / SC-7 / SC-14](prd.md#external-runtime-play)。专业权威：[Decision Provider 与能力边界](../../world-simulator/llm/decision-provider-contract.prd.md)、[Runtime 行动生命周期](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md)；网络游戏入口的接口合同由后续对应专业设计承接。
+- 上位承诺：[根 SC-2 / SC-7 / SC-14](prd.md#external-runtime-play)。专业权威：[Decision Provider 与能力边界](../../world-simulator/llm/decision-provider-contract.prd.md)、[Runtime 行动生命周期][ext-url-4]；网络游戏入口的接口合同由后续对应专业设计承接。
 - 验收：[AC-EXT-012](#ac-ext-012)。
 
 <a id="req-ext-013"></a>
@@ -455,7 +455,7 @@ Trace ID: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458
 
 - 要求：本地与远程 Game API 都必须基于可信身份、明确的游戏 Agent 委托和适用读写范围授予能力；不接受仅凭公开身份/路由字符串、模型密钥或 Skill 内容取得其他主体的权限。延迟、重试、并发、预算/限流、权限变化及未知提交必须有结构化可恢复结果；已结算行动只能被核对，不能通过新连接产生第二次世界效果。
 - 理由：开放网络入口不能以方便为名制造越权或重复世界效果。
-- 上位承诺：[根 SC-5 / SC-11 / SC-14](prd.md#external-runtime-play)。专业权威：[Agent 自治委托](agent-authority-ownership-and-accountability.prd.md)、[Runtime 最终性](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md)、[玩家身份与会话](../player-entry-distribution/prd.md)。
+- 上位承诺：[根 SC-5 / SC-11 / SC-14](prd.md#external-runtime-play)。专业权威：[Agent 自治委托](agent-authority-ownership-and-accountability.prd.md)、[Runtime 最终性][ext-url-4]、[玩家身份与会话](../player-entry-distribution/prd.md)。
 - 验收：[AC-EXT-013](#ac-ext-013)。
 
 <a id="req-ext-014"></a>
@@ -471,7 +471,7 @@ Trace ID: O7-REQ-68ffc843-8679-4ad9-8cef-10a239a29c73
 
 - 要求：首期默认体验和代表性首局的实际运行证据必须由 Skill 引导并经独立 Game API 完成；旧 Provider callback、mock/直接模型调用、旧 CLI 兼容名或共享 DTO 存在不能替代。若新路径满足功能与权威前置，可废弃旧 Bridge 的非必要业务/文档/脚本，不把兼容负担强加给新产品；必须保留仍有真实依赖的世界历史、委托与其他主责能力。
 - 理由：目标是让外部 Runtime 自己玩游戏，不是永久维护多套难理解的代理通道。
-- 上位承诺：[根 SC-14](prd.md#external-runtime-play)。专业权威：[旧 Local Provider 专题](../../world-simulator/llm/provider-loopback-http-contract.prd.md)、[Continuous Harness](../../world-simulator/llm/continuous-agent-harness.prd.md)和 [Runtime lifecycle](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md)。
+- 上位承诺：[根 SC-14](prd.md#external-runtime-play)。专业权威：[旧 Local Provider 专题](../../world-simulator/llm/provider-loopback-http-contract.prd.md)、[Continuous Harness](../../world-simulator/llm/continuous-agent-harness.prd.md)和 [Runtime lifecycle][ext-url-4]。
 - 验收：[AC-EXT-014](#ac-ext-014)。
 
 <a id="req-ext-015"></a>
@@ -531,9 +531,9 @@ Trace ID: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196
 - 功能点：[EXT-F-071](#req-ext-018)；首期闭环目标，覆盖无预置 Agent/task/grant 且无额外人工干预的自有机器主体自主入场、自设/更新目标、持续游玩及原身份恢复。
 - 系统设计状态：已覆盖
 - 系统设计依据：[Game API bootstrap](../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry)承接公开发现、机器注册/准入对等开放策略、恢复和发布边界；[适配器入场编排](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-autonomous-entry)与[客户端边界](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-002)承接零人工干预自有主体本地凭据生成/封装、自主目标演进与人类受托角色隔离。
-- 消费约束：角色分配仍复用[逐账号注册/绑定](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)，不新增经济规则；该玩法条款是既有依赖，不独立证明本条新增公开入场组合已被设计覆盖。
+- 消费约束：角色分配仍复用[逐账号注册/绑定][ext-url-6]，不新增经济规则；该玩法条款是既有依赖，不独立证明本条新增公开入场组合已被设计覆盖。
 - 实现状态：部分实现
-- 实现与验证依据：[身份事务](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#machine-registration)、[首次角色主责](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)与[受保护接续](../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry)已由 [#4954](https://github.com/nil-studio/oasis7/pull/4954) 合入基础协议与面向人类本机控制面的分阶段 `cold-entry` 源码（覆盖机器注册、canonical 唯一绑定、starter、task/goal/delegation 与原件恢复）；但现行 `cold-entry` 仍要求人工预写 `owner_approved` 计划文件与交互式 `stdin` 口令且未向外部 Runtime 默认主流程开放。合入事实、部署与真实 Runtime 结果分别判定。
+- 实现与验证依据：[身份事务](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#machine-registration)、[首次角色主责][ext-url-6]与[受保护接续](../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry)已由 [#4954](https://github.com/nil-studio/oasis7/pull/4954) 合入基础协议与面向人类本机控制面的分阶段 `cold-entry` 源码（覆盖机器注册、canonical 唯一绑定、starter、task/goal/delegation 与原件恢复）；但现行 `cold-entry` 仍要求人工预写 `owner_approved` 计划文件与交互式 `stdin` 口令且未向外部 Runtime 默认主流程开放。合入事实、部署与真实 Runtime 结果分别判定。
 - 核对日期与基线：2026-12-14；静态核对基线 `c7f5217fa14447e9a297486864d4a810c241d5fc`（延续 [#4946](https://github.com/nil-studio/oasis7/issues/4946) / [#4954](https://github.com/nil-studio/oasis7/pull/4954) 既有交付事实），本轮刷新零额外干预自主入场口径，未新增线上开放或真实模型运行验收。确定性 HTTP/执行与故障回归不代签实际 Runtime 冷入场。
 - 剩余范围：客户端免人工计划文件/免交互口令的自有主体零干预自主入场与自设目标更新命令、开放玩家注册环境下机器入场开关对等配置、正式 `skills/oasis7-play/SKILL.md` 默认自主入场引导，以及获准隔离环境内 OpenClaw/Codex 各自仅凭公开入口 URL 完成零人工干预冷入场与断连/重启验收仍待实现与取证（既有受控人工启动器参考见[冷入场参考](../../../skills/oasis7-play/references/cold-entry.md)及[身份快照导出](../../testing/manual/identity-snapshot-export.manual.md)）。未完成的必需场景保持 blocked/not_run；部署开放与真实 Runtime 支持按实际授权及验收判定，不从代码合入推定已上线。
 - 要求：在开放普通玩家注册与入场的世界中，外部 Agent（机器客户端/外部 Runtime）仅从可信 Skill 与公开发现入口 URL 出发，必须能像人类玩家一样在**不做任何额外人工干预**（无需人工预建 Agent/task/grant，也无需人工预写本地计划文件、交互输入解锁口令或点击额外批准仪式）的情况下，自主完成机器注册/登录、世界准入、按现行规则取得自己的游戏 Agent、核对 canonical owner 与必要 starter 条件、创建或恢复持久任务、自主选择并在游玩过程中更新自身目标、绑定执行会话，随后观察、行动、读取权威回执并安全恢复。已有身份必须恢复原归属，不能因换设备、清缓存或重试而再次建号、占用他人 Agent 或重复领取初始资产。
@@ -712,7 +712,7 @@ Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接[REQ-EXT-018](#r
 ### 5.2 叶级追踪
 
 <a id="ext-leaf-trace-defaults"></a>
-> **表注：** 下表默认共同责任基线为 `agent_engineer / qa_engineer`（标 `默认双角色` 或 `+ 附加角色`；`003`、`015`、`016` 按行内完整角色列表执行）；`REQ-EXT-012`～`014` 另共同联合 [`Runtime lifecycle`](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md) 取证。
+> **表注：** 下表默认共同责任基线为 `agent_engineer / qa_engineer`（标 `默认双角色` 或 `+ 附加角色`；`003`、`015`、`016` 按行内完整角色列表执行）；`REQ-EXT-012`～`014` 另共同联合 [`Runtime lifecycle`][ext-url-4] 取证。
 
 | REQ / AC 关系 | 专业 owner | 专业权威 | 验证证据（应提供） | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -768,3 +768,5 @@ OpenClaw 与 Codex 分别逐项给出结论；一个组合可以先形成其有�
 [ext-url-1]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L1255-L1325
 [ext-url-2]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_world_view_inspector.jsx#L4-L37
 [ext-url-3]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/product/agents-world-simulation/player-readable-world-stage.prd.md#L263-L277
+[ext-url-4]: ../../world-runtime/runtime/agent-cognition-lifecycle.prd.md
+[ext-url-6]: ../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001
