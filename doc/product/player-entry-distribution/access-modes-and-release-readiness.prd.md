@@ -290,7 +290,7 @@ Trace ID: O7-REQ-eb290f7e-b49e-42dc-ba88-016ed9c87808
 - 系统设计状态：已覆盖
 - 系统设计依据：[支持数据边界](../../readme/governance/player-support-and-service-lifecycle.design.md#support-data-boundaries)承接最小内容、各路径数据流、公开告知与误传处置；本地诊断和 DistFS 数据合同仍由原专业 authority 拥有。
 - 实现状态：部分实现
-- 实现与验证依据：[缺陷模板](../../../.github/ISSUE_TEMPLATE/defect.yml)提示不上传凭据/敏感日志；原 `crates/oasis7_client_launcher/src/feedback_entry.rs`（本地反馈处理，已移除/已下线）曾包含 allowlist 及有界诊断；[反馈公开读取](../../../crates/oasis7_distfs/src/feedback.rs)保留追加历史（上述源码与模板存在不证明所有输入均已脱敏或误传资料可删除）。
+- 实现与验证依据：[缺陷模板](../../../.github/ISSUE_TEMPLATE/defect.yml)提示不上传凭据/敏感日志；原 `crates/oasis7_client_launcher/src/feedback_entry.rs`（本地反馈处理，已移除/已下线）曾包含 allowlist 及有界诊断；[反馈公开读取](../../../crates/oasis7_distfs_feedback/src/feedback.rs)保留追加历史（上述源码与模板存在不证明所有输入均已脱敏或误传资料可删除）。
 - 基线：2026-11-03（[`B-d210`](#entry-preview-feedback-shared-baseline)）。
 - 剩余范围：本次告知的实际采用、各候选公开内容检查及误传处置仍待验证；统一保留/删除政策与未提供的私密入口不由本条虚构为已具备。
 - 验收：[AC-ENTRY-PREVIEW-FEEDBACK-003](#ac-entry-preview-feedback-003)。

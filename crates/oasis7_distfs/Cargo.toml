@@ -11,6 +11,7 @@ path = "src/lib.rs"
 oasis7_private_fs = { path = "../oasis7_private_fs" }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_cas = { path = "../oasis7_cas" }
+oasis7_distfs_feedback = { path = "../oasis7_distfs_feedback" }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_wasm_build = { version = "0.1.0", path = "../oasis7_wasm_build", optional = true }
