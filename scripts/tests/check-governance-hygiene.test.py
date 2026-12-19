@@ -695,6 +695,8 @@ class RustHygieneGitHubIssueTests(unittest.TestCase):
             (src / "lib.rs").write_text(
                 "// dark: #900\n"
                 "pub fn legacy_wired() {}\n"
+                "/// Dark passive backing for one runway segment\n"
+                "// Dark mode uses the alternate palette.\n"
                 "// dark: missing number\n"
                 "pub fn bad_no_num() {}\n"
                 "// dark: #100\n"

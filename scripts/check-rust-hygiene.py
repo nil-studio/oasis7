@@ -34,7 +34,7 @@ ISSUE_NUM_RE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)\b")
 
 INCLUDE_RE = re.compile(r"""\binclude!\s*\(\s*"([^"]+)"\s*\)""")
 ALLOW_DEAD_CODE_RE = re.compile(r"""#!?\[allow\([^)]*\bdead_code\b[^)]*\)\]""")
-DARK_COMMENT_RE = re.compile(r"//\s*dark\b", re.IGNORECASE)
+DARK_COMMENT_RE = re.compile(r"^//(?![/!])\s*dark\s*:", re.IGNORECASE)
 LINE_COMMENT_RE = re.compile(r"//")
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 LINE_COMMENT_STRIP_RE = re.compile(r"//[^\n]*")
