@@ -56,44 +56,37 @@ fn json_len<T: serde::Serialize, C: FnMut() -> bool>(
 impl<'a, 'b, C: FnMut() -> bool> Meter<'a, 'b, C> {
     fn new(
         len: usize,
-        extra: usize,
+        ex: usize,
         max: usize,
         ctx: &'a mut ControlPageContext<'b, C>,
     ) -> Result<Self> {
-        let bytes = len
+        let b = len
             .checked_mul(16)
-            .and_then(|n| n.checked_add(extra))
+            .and_then(|n| n.checked_add(ex))
             .filter(|&n| n <= max)
             .ok_or_else(invalid)?;
-        ctx.charge_work(12, bytes as u64)?;
-        Ok(Self {
-            fee: ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?,
-            max,
-            ctx,
-        })
+        ctx.charge_work(12, b as u64)?;
+        let fee = ctx.memory_budget().reserve(b, MemoryClass::Ordinary)?;
+        Ok(Self { fee, max, ctx })
     }
     fn rem(&self) -> usize {
         self.max.saturating_sub(self.fee.bytes())
     }
-    fn more(&mut self, bytes: usize) -> Result<()> {
-        if bytes > self.rem() {
+    fn more(&mut self, b: usize) -> Result<()> {
+        if b > self.rem() {
             return Err(invalid());
         }
-        self.ctx
-            .charge_work(1 + (bytes / 256) as u64, bytes as u64)?;
-        let mut next = self
-            .ctx
-            .memory_budget()
-            .reserve(bytes, MemoryClass::Ordinary)?;
+        self.ctx.charge_work(1 + (b / 256) as u64, b as u64)?;
+        let mut next = self.ctx.memory_budget().reserve(b, MemoryClass::Ordinary)?;
         self.fee.merge(&mut next).map_err(|_| invalid())
     }
     fn pay<T: serde::Serialize>(&mut self, row: &T) -> Result<()> {
         let n = json_len(row, self.ctx)?;
-        self.more(
-            n.checked_mul(32)
-                .and_then(|v| v.checked_add(1024 + 4 * size_of::<T>()))
-                .ok_or_else(invalid)?,
-        )
+        let need = n
+            .checked_mul(32)
+            .and_then(|v| v.checked_add(1024 + 4 * size_of::<T>()))
+            .ok_or_else(invalid)?;
+        self.more(need)
     }
 }
 #[derive(Default)]
@@ -164,23 +157,32 @@ impl BeaconTargets {
         t
     }
     fn push_ledger(&mut self, l: &MaterialLedgerId) {
-        if let MaterialLedgerId::Site(s) = l {
-            self.sites.insert(s.clone());
-        } else if let MaterialLedgerId::Agent(a) = l {
-            self.agents.insert(a.clone());
+        match l {
+            MaterialLedgerId::Site(s) => {
+                self.sites.insert(s.clone());
+            }
+            MaterialLedgerId::Agent(a) => {
+                self.agents.insert(a.clone());
+            }
+            _ => {}
         }
         if !self.ledgers.contains(l) {
             self.ledgers.push(l.clone());
         }
     }
     fn add_slot(&mut self, s: &EscrowBeaconSlot) {
-        self.agents.insert(s.maker_owner_id.clone());
-        self.oc_accts.insert(s.maker_owner_id.clone());
-        self.oc_accts.insert(s.oc_custody_account_id());
-        self.sites.insert(s.site_id.clone());
+        let _ = (
+            self.agents.insert(s.maker_owner_id.clone()),
+            self.sites.insert(s.site_id.clone()),
+        );
+        let _ = (
+            self.oc_accts.insert(s.maker_owner_id.clone()),
+            self.oc_accts.insert(s.oc_custody_account_id()),
+        );
         self.kinds.insert(s.material_kind.clone());
-        self.push_ledger(&s.maker_material_ledger);
-        self.push_ledger(&s.material_custody_ledger());
+        for l in [&s.maker_material_ledger, &s.material_custody_ledger()] {
+            self.push_ledger(l);
+        }
     }
 }
 fn stage_elec_transfer<'a, C: FnMut() -> bool>(
@@ -275,20 +277,16 @@ where
     C: FnMut() -> bool,
 {
     fn latest_mod_bytes(&self) -> Result<Option<&[u8]>> {
+        let k = M4_SPATIAL_BEACON_STATE_KEY;
         if let Some(s) = self.commands.stage.as_ref()
             && let Some(b) = s
                 .indexed_state_root_fields(self.control)?
                 .module_states
-                .get(M4_SPATIAL_BEACON_STATE_KEY)
+                .get(k)
         {
             return Ok(Some(b.as_slice()));
         }
-        Ok(self
-            .base
-            .state
-            .module_states
-            .get(M4_SPATIAL_BEACON_STATE_KEY)
-            .map(Vec::as_slice))
+        Ok(self.base.state.module_states.get(k).map(Vec::as_slice))
     }
     fn build_spatial_candidate(
         &self,
