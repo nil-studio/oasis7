@@ -14,6 +14,38 @@ use std::{
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
+const RC_PIN_ERR: &[&str] = &[
+    "pinned", "record", "CAS", "NotFound", "missing", "corrupt", "mismatch", "disagree", "proof",
+];
+const RC_READ_ERR: &[&str] = &[
+    "pinned",
+    "fixed",
+    "world",
+    "offline",
+    "guarded",
+    "archived",
+    "record",
+    "CAS",
+    "mismatch",
+    "conflict",
+    "invalid",
+    "unavailable",
+    "head",
+    "tail",
+];
+
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
+
 struct Fixture {
     root: PathBuf,
     driver: NodeRuntimeExecutionDriver,
@@ -110,24 +142,18 @@ fn warm_restore_still_requires_each_real_cas_blob_and_record() {
             .join(format!("{reference}.blob"));
         let original = fs::read(&path).unwrap();
         fs::remove_file(&path).unwrap();
-        assert!(
-            fixture.pin(1).is_err(),
-            "warm cache cannot mask GC/deleted CAS"
-        );
+        assert_err_any(fixture.pin(1), RC_PIN_ERR);
         fs::write(&path, b"corrupt-cas").unwrap();
-        assert!(
-            fixture.pin(1).is_err(),
-            "warm cache cannot mask corrupted CAS"
-        );
+        assert_err_any(fixture.pin(1), RC_PIN_ERR);
         fs::write(&path, original).unwrap();
         assert_eq!(fixture.pin(1).unwrap().commit, baseline.commit);
     }
     let path = fixture.record_path(1);
     let original = fs::read(&path).unwrap();
     fs::remove_file(&path).unwrap();
-    assert!(fixture.pin(1).is_err());
+    assert_err_any(fixture.pin(1), RC_PIN_ERR);
     fs::write(&path, b"malformed-record").unwrap();
-    assert!(fixture.pin(1).is_err());
+    assert_err_any(fixture.pin(1), RC_PIN_ERR);
     fs::write(&path, original).unwrap();
     assert_eq!(fixture.pin(1).unwrap().commit, baseline.commit);
 }
@@ -153,52 +179,49 @@ fn warm_restore_cannot_hide_proof_identity_fixed_or_current_head_changes() {
     );
     let mut wrong_identity = fixture.identity.clone();
     wrong_identity.world_id = "another-world".into();
-    assert!(
+    assert_err_any(
         load_with_cache(
             &fixture.root.join("records"),
             &fixture.root.join("store"),
             &wrong_identity,
             Some(1),
             None,
-            &fixture.cache
-        )
-        .is_err()
+            &fixture.cache,
+        ),
+        RC_READ_ERR,
     );
     let mut wrong_fixed = baseline.commit.clone();
     wrong_fixed.world.genesis_digest = "other-genesis".into();
-    assert!(
+    assert_err_any(
         load_with_cache(
             &fixture.root.join("records"),
             &fixture.root.join("store"),
             &fixture.identity,
             Some(1),
             Some(&wrong_fixed),
-            &fixture.cache
-        )
-        .is_err()
+            &fixture.cache,
+        ),
+        RC_READ_ERR,
     );
     wrong_fixed = baseline.commit.clone();
     wrong_fixed.binding.reorg_generation += 1;
-    assert!(
+    assert_err_any(
         load_with_cache(
             &fixture.root.join("records"),
             &fixture.root.join("store"),
             &fixture.identity,
             Some(1),
             Some(&wrong_fixed),
-            &fixture.cache
-        )
-        .is_err()
+            &fixture.cache,
+        ),
+        RC_READ_ERR,
     );
     let path = fixture.record_path(1);
     let original = fs::read(&path).unwrap();
     let mut record = fixture.record(1);
     record.execution_block_hash = "wrong-execution-hash".into();
     fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
-    assert!(
-        fixture.pin(1).is_err(),
-        "proof/record exact binding remains mandatory"
-    );
+    assert_err_any(fixture.pin(1), RC_PIN_ERR);
     fs::write(&path, original).unwrap();
     fixture.commit(2);
     let latest = load_with_cache(
@@ -240,7 +263,7 @@ fn alternate_hash_valid_proof_and_invalid_snapshot_fail_after_warm_restore() {
         serde_json::to_vec(&changed).unwrap(),
     )
     .unwrap();
-    assert!(fixture.pin(1).is_err());
+    assert_err_any(fixture.pin(1), RC_PIN_ERR);
     fs::write(
         fixture.record_path(1),
         serde_json::to_vec(&original).unwrap(),
@@ -257,7 +280,7 @@ fn alternate_hash_valid_proof_and_invalid_snapshot_fail_after_warm_restore() {
         serde_json::to_vec(&changed).unwrap(),
     )
     .unwrap();
-    assert!(fixture.pin(1).is_err());
+    assert_err_any(fixture.pin(1), RC_PIN_ERR);
 }
 
 #[test]
@@ -303,26 +326,26 @@ fn compacted_historical_record_is_unavailable_while_partial_or_corrupt_fails_clo
         world_id: "other".into(),
         genesis_digest: fixture.identity.genesis_digest.clone(),
     };
-    assert!(
+    assert_err_any(
         pin_retained_at_height(
             &fixture.root.join("records"),
             &fixture.root.join("store"),
             &wrong_world,
-            1
-        )
-        .is_err()
+            1,
+        ),
+        RC_READ_ERR,
     );
     record.snapshot_ref = Some(record.execution_state_root.clone());
     checkpoint::persist_execution_bridge_record_only(&fixture.root.join("records"), &record)
         .unwrap();
-    assert!(
+    assert_err_any(
         pin_retained_at_height(
             &fixture.root.join("records"),
             &fixture.root.join("store"),
             &fixture.identity,
-            1
-        )
-        .is_err()
+            1,
+        ),
+        RC_READ_ERR,
     );
 }
 
@@ -332,28 +355,28 @@ fn retained_history_material_rejects_malformed_record_and_missing_cas() {
     let path = fixture.record_path(1);
     let original = fs::read(&path).unwrap();
     fs::write(&path, b"{").unwrap();
-    assert!(
+    assert_err_any(
         pin_retained_at_height(
             &fixture.root.join("records"),
             &fixture.root.join("store"),
             &fixture.identity,
-            1
-        )
-        .is_err()
+            1,
+        ),
+        RC_READ_ERR,
     );
     fs::write(&path, original).unwrap();
     let mut record = fixture.record(1);
     record.journal_ref = Some("0".repeat(64));
     checkpoint::persist_execution_bridge_record_only(&fixture.root.join("records"), &record)
         .unwrap();
-    assert!(
+    assert_err_any(
         pin_retained_at_height(
             &fixture.root.join("records"),
             &fixture.root.join("store"),
             &fixture.identity,
-            1
-        )
-        .is_err()
+            1,
+        ),
+        RC_READ_ERR,
     );
 }
 
@@ -450,15 +473,15 @@ fn offline_current_uses_canonical_head_not_stale_world_cache_or_latest_pointer()
         fs::read(fixture.root.join("world/snapshot.json")).unwrap(),
         original_cache
     );
-    assert!(
+    assert_err_any(
         pin_offline_current_with_context(
             &fixture.root.join("records"),
             &fixture.root.join("store"),
             &fixture.identity,
             Some(&old),
-            &context
-        )
-        .is_err()
+            &context,
+        ),
+        RC_READ_ERR,
     );
     assert_eq!(
         pin_offline_current_with_context(
@@ -495,38 +518,38 @@ fn offline_current_refuses_bad_newest_record_and_no_numbered_history() {
         .commit,
         expected
     );
-    assert!(
+    assert_err_any(
         pin_offline_current_with_context(
             &records,
             &store,
             &fixture.identity,
             Some(&expected),
-            &RestoreContext::default()
-        )
-        .is_err()
+            &RestoreContext::default(),
+        ),
+        RC_READ_ERR,
     );
-    assert!(
+    assert_err_any(
         pin_offline_current_with_context(
             &records,
             &store,
             &fixture.identity,
             None,
-            &RestoreContext::default()
-        )
-        .is_err()
+            &RestoreContext::default(),
+        ),
+        RC_READ_ERR,
     );
     fs::remove_file(fixture.record_path(2)).unwrap();
     fs::remove_file(fixture.record_path(1)).unwrap();
     assert!(records.join("latest.json").exists());
-    assert!(
+    assert_err_any(
         pin_offline_current_with_context(
             &records,
             &store,
             &fixture.identity,
             None,
-            &RestoreContext::default()
-        )
-        .is_err()
+            &RestoreContext::default(),
+        ),
+        RC_READ_ERR,
     );
 }
 
@@ -544,15 +567,15 @@ fn offline_current_refuses_wrong_complete_head_and_missing_or_corrupt_cas() {
             2 => wrong.execution_block_hash.push('x'),
             _ => wrong.state_root_ref.push('x'),
         }
-        assert!(
+        assert_err_any(
             pin_offline_current_with_context(
                 &records,
                 &store,
                 &fixture.identity,
                 Some(&wrong),
-                &RestoreContext::default()
-            )
-            .is_err()
+                &RestoreContext::default(),
+            ),
+            RC_READ_ERR,
         );
     }
     let record = fixture.record(1);
@@ -564,26 +587,26 @@ fn offline_current_refuses_wrong_complete_head_and_missing_or_corrupt_cas() {
         let path = store.join("blobs").join(format!("{reference}.blob"));
         let original = fs::read(&path).unwrap();
         fs::remove_file(&path).unwrap();
-        assert!(
+        assert_err_any(
             pin_offline_current_with_context(
                 &records,
                 &store,
                 &fixture.identity,
                 Some(&expected),
-                &RestoreContext::default()
-            )
-            .is_err()
+                &RestoreContext::default(),
+            ),
+            RC_READ_ERR,
         );
         fs::write(&path, b"bad CAS").unwrap();
-        assert!(
+        assert_err_any(
             pin_offline_current_with_context(
                 &records,
                 &store,
                 &fixture.identity,
                 None,
-                &RestoreContext::default()
-            )
-            .is_err()
+                &RestoreContext::default(),
+            ),
+            RC_READ_ERR,
         );
         fs::write(&path, original).unwrap();
     }
@@ -597,38 +620,38 @@ fn offline_current_treats_newer_latest_as_missing_tail_evidence_only() {
     let records = fixture.root.join("records");
     let store = fixture.root.join("store");
     fs::remove_file(fixture.record_path(2)).unwrap();
-    assert!(
+    assert_err_any(
         pin_offline_current_with_context(
             &records,
             &store,
             &fixture.identity,
             None,
-            &RestoreContext::default()
-        )
-        .is_err()
+            &RestoreContext::default(),
+        ),
+        RC_READ_ERR,
     );
-    assert!(
+    assert_err_any(
         pin_offline_current_with_context(
             &records,
             &store,
             &fixture.identity,
             Some(&expected),
-            &RestoreContext::default()
-        )
-        .is_err()
+            &RestoreContext::default(),
+        ),
+        RC_READ_ERR,
     );
     // A synchronized removal of both caches/tail cannot be inferred without a
     // trusted external floor: prepare still refuses the original expected head.
     fs::copy(fixture.record_path(1), records.join("latest.json")).unwrap();
-    assert!(
+    assert_err_any(
         pin_offline_current_with_context(
             &records,
             &store,
             &fixture.identity,
             Some(&expected),
-            &RestoreContext::default()
-        )
-        .is_err()
+            &RestoreContext::default(),
+        ),
+        RC_READ_ERR,
     );
     assert_eq!(
         pin_offline_current_with_context(
@@ -644,15 +667,15 @@ fn offline_current_treats_newer_latest_as_missing_tail_evidence_only() {
         1
     );
     fs::write(records.join("latest.json"), b"malformed latest").unwrap();
-    assert!(
+    assert_err_any(
         pin_offline_current_with_context(
             &records,
             &store,
             &fixture.identity,
             None,
-            &RestoreContext::default()
-        )
-        .is_err()
+            &RestoreContext::default(),
+        ),
+        RC_READ_ERR,
     );
 }
 
@@ -661,15 +684,14 @@ fn offline_current_rejects_valid_older_record_under_newer_numbered_filename() {
     let fixture = Fixture::new();
     let records = fixture.root.join("records");
     fs::copy(fixture.record_path(1), fixture.record_path(2)).unwrap();
-    assert!(
+    assert_err_any(
         pin_offline_current_with_context(
             &records,
             &fixture.root.join("store"),
             &fixture.identity,
             None,
             &RestoreContext::default(),
-        )
-        .is_err(),
-        "valid older record cannot impersonate the highest numbered head"
+        ),
+        RC_READ_ERR,
     );
 }
