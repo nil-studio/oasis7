@@ -402,6 +402,27 @@ with patch.dict(globals(), digest_file=signal_artifact, tree_digest=finish_tree,
     with case.assertRaisesRegex(SystemExit, "persisted stage artifact changed"):
         readback()
 
+# Also replace the artifact when consuming a slower tree worker. The final
+# artifact check must cover the entire wait, including this last join.
+original_staged_tree_check = staged_tree_check
+
+
+@contextmanager
+def swap_during_finish(*args, **kwargs):
+    with original_staged_tree_check(*args, **kwargs) as finish:
+        def swap_then_finish():
+            replacement = root / "late-replacement"
+            replacement.write_bytes(payload)
+            replacement.replace(package)
+            return finish()
+
+        yield swap_then_finish
+
+
+with patch.dict(globals(), staged_tree_check=swap_during_finish):
+    with case.assertRaisesRegex(SystemExit, "persisted stage artifact changed"):
+        readback()
+
 # An earlier binding failure wins over both worker failures. Neither worker
 # may outlive readback, even when it has not finished at failure time.
 release = Event()

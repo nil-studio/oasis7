@@ -2814,10 +2814,12 @@ def load_and_verify_record(record_dir: Path, node_root: Path, operation_id: str,
             lambda: verify_record_binding(request, node_root, manifest_path, operation_id, action_id, request_digest),
             check_artifacts,
         ])
+        # Finish both scans before accepting either set of observed names.
+        prepared_sha = prepared_digest()
         for path, identity in observed.items():
             if metadata_identity(path.lstat()) != identity:
                 fail("persisted stage artifact changed during verification")
-        if prepared_digest() != request["inputs"]["prepared_bundle_sha256"]:
+        if prepared_sha != request["inputs"]["prepared_bundle_sha256"]:
             fail("persisted prepared package hash mismatch")
     buildinfo_entry = prepared_files.get("BUILDINFO")
     if (buildinfo_entry[0] if buildinfo_entry is not None else digest_file(prepared / "BUILDINFO")) != request["inputs"]["buildinfo_sha256"]:
