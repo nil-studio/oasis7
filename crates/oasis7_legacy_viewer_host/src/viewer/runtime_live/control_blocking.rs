@@ -218,15 +218,8 @@ impl ViewerRuntimeLiveServer {
             send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
         }
 
-        session.metrics = runtime_metrics(&self.world);
-        if session.explicitly_subscribed_to(ViewerStream::Metrics) {
-            send_response(
-                writer,
-                &ViewerResponse::Metrics {
-                    time: Some(self.world.state().time),
-                    metrics: session.metrics.clone(),
-                },
-            )?;
+        if let Some(response) = runtime_metrics(self, session) {
+            send_response(writer, &response)?;
         }
 
         Ok(())

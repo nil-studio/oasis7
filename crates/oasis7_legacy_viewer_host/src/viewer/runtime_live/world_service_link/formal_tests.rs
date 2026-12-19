@@ -193,12 +193,23 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
     viewer.config.world_id = config.expected_world.world_id.clone();
     viewer.config.world_service = Some(config.clone());
     let mut session = RuntimeLiveSession::new();
-    assert!(
-        viewer
-            .apply_chain_linked_runtime_update(first, &mut session)
-            .unwrap()
-            .advanced
-    );
+    session.subscribed.insert(ViewerStream::Metrics);
+    let dispatch = viewer
+        .apply_chain_linked_runtime_update(first, &mut session)
+        .unwrap();
+    assert!(dispatch.advanced);
+    let [
+        ViewerResponse::Metrics {
+            time: Some(tick),
+            metrics,
+        },
+    ] = dispatch.responses.as_slice()
+    else {
+        panic!("expected a verified empty service sample");
+    };
+    assert_eq!(*tick, first_view.logical_tick());
+    assert_eq!(metrics.total_ticks, *tick);
+    assert_eq!(metrics.total_agents, 0);
     let fetch = || {
         prepare_world_service_update(
             config.clone(),
@@ -227,6 +238,7 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
         .formal_read_trust = None;
     assert!(!viewer.can_reuse_service_refresh(&stale).unwrap());
     assert!(viewer.published_verified_service_view().is_none());
+    assert!(runtime_metrics(&viewer, &session).is_none());
     assert_eq!(
         viewer.public_world_feed(None, 50).status,
         crate::viewer::WorldFeedStatus::Unavailable
@@ -248,6 +260,7 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
         .unwrap();
     assert!(!rejected.advanced && rejected.responses.is_empty());
     assert!(viewer.published_spatial_source("public").is_none());
+    assert!(runtime_metrics(&viewer, &session).is_none());
     assert_eq!(
         viewer.public_world_feed(None, 50).status,
         crate::viewer::WorldFeedStatus::Unavailable
@@ -271,6 +284,7 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
             .is_some()
     );
     assert!(viewer.published_spatial_source("public").is_some());
+    assert!(runtime_metrics(&viewer, &session).is_some());
 
     // A non-spatial mutation of an empty installation still requires repair.
     let mut drift = viewer.world.state().clone();
