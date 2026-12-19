@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use super::error::WorldError;
 
-pub(super) fn parse_ed25519_public_key_bytes(
+pub fn parse_ed25519_public_key_bytes(
     public_key_hex: &str,
     field: &str,
 ) -> Result<[u8; 32], WorldError> {
@@ -22,7 +22,7 @@ pub(super) fn parse_ed25519_public_key_bytes(
         })
 }
 
-pub(super) fn normalize_ed25519_public_key_hex(
+pub fn normalize_ed25519_public_key_hex(
     public_key_hex: &str,
     field: &str,
 ) -> Result<String, WorldError> {
@@ -30,7 +30,7 @@ pub(super) fn normalize_ed25519_public_key_hex(
     Ok(hex::encode(public_key_bytes))
 }
 
-pub(super) fn normalize_ed25519_public_key_allowlist(
+pub fn normalize_ed25519_public_key_allowlist(
     keys: &[String],
     entry_field_prefix: &str,
     allowlist_field: &str,
