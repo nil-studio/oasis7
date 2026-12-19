@@ -99,7 +99,8 @@ impl SourceAuthority {
         }
         self
     }
-    pub(super) fn terrain_current(&self, location: &oasis7_simulator::Location) -> bool {
+    /// Whether this exact generated terrain record belongs to the current local cut.
+    pub fn terrain_current(&self, location: &oasis7_simulator::Location) -> bool {
         self.is_local()
             && self.current()
             && self
