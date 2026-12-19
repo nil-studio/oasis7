@@ -93,18 +93,24 @@ fn both_registration_switches_are_required_and_rechecked_at_commit() {
     for (general, machine) in [(false, false), (true, false), (false, true)] {
         s.config.registration_enabled = general;
         s.config.machine_registration_enabled = machine;
-        assert!(
-            s.machine_registration_options("owner", &p, "source", "https://localhost", 100)
-                .is_err()
+        assert_rejected(
+            s.machine_registration_options("owner", &p, "source", "https://localhost", 100),
+            "registration_closed",
         );
     }
     enable(s);
     let start = options(s, &p);
     s.config.registration_enabled = false;
-    assert!(complete(s, &proof(&start, &key), 101).is_err());
+    assert_rejected(
+        complete(s, &proof(&start, &key), 101),
+        "registration_closed",
+    );
     s.config.registration_enabled = true;
     s.config.machine_registration_enabled = false;
-    assert!(complete(s, &proof(&start, &key), 101).is_err());
+    assert_rejected(
+        complete(s, &proof(&start, &key), 101),
+        "registration_closed",
+    );
     enable(s);
     assert!(complete(s, &proof(&start, &key), 101).is_ok());
 }
@@ -117,31 +123,31 @@ fn registration_rejects_cross_owner_origin_purpose_namespace_expiry_and_altered_
     let p = request(&key);
     let start = options(s, &p);
     let original = proof(&start, &key);
-    assert!(
-        s.machine_registration_complete("other", &original, "https://localhost", 101)
-            .is_err()
+    assert_rejected(
+        s.machine_registration_complete("other", &original, "https://localhost", 101),
+        "authentication_failed",
     );
-    assert!(
-        s.machine_registration_complete("owner", &original, "https://other", 101)
-            .is_err()
+    assert_rejected(
+        s.machine_registration_complete("owner", &original, "https://other", 101),
+        "authentication_failed",
     );
     s.config.namespace.environment_id = "other".into();
-    assert!(complete(s, &original, 101).is_err());
+    assert_rejected(complete(s, &original, 101), "authentication_failed");
     s.config.namespace.environment_id = "test".into();
     // Fixture's environment is test; expired proof cannot create the account.
-    assert!(complete(s, &original, 120100).is_err());
+    assert_rejected(complete(s, &original, 120100), "ceremony_expired");
     let wrong = proof(&start, &SigningKey::from_bytes(&[77; 32]));
-    assert!(complete(s, &wrong, 101).is_err());
+    assert_rejected(complete(s, &wrong, 101), "authentication_failed");
     let result = complete(s, &original, 101).unwrap();
     let mut altered = original.clone();
     altered["signature"] = wrong["signature"].clone();
-    assert!(complete(s, &altered, 102).is_err());
+    assert_rejected(complete(s, &altered, 102), "idempotency_conflict");
     assert_eq!(result, complete(s, &original, 102).unwrap());
     let mut changed = p.clone();
     changed["display_name"] = json!("different");
-    assert!(
-        s.machine_registration_options("owner", &changed, "source", "https://localhost", 102)
-            .is_err()
+    assert_rejected(
+        s.machine_registration_options("owner", &changed, "source", "https://localhost", 102),
+        "idempotency_conflict",
     );
 }
 #[test]
@@ -153,7 +159,10 @@ fn concurrent_challenges_for_one_public_key_cannot_create_duplicate_accounts() {
     let first = options(s, &request(&key));
     let second = options(s, &request(&key));
     let result = complete(s, &proof(&first, &key), 101).unwrap();
-    assert!(complete(s, &proof(&second, &key), 102).is_err());
+    assert_rejected(
+        complete(s, &proof(&second, &key), 102),
+        "credential_conflict",
+    );
     let lookup = s
         .store
         .transaction(|tx| {
@@ -180,7 +189,10 @@ fn concurrent_challenges_for_one_public_key_cannot_create_duplicate_accounts() {
         })
         .unwrap();
     let third = options(s, &request(&key));
-    assert!(complete(s, &proof(&third, &key), 103).is_err());
+    assert_rejected(
+        complete(s, &proof(&third, &key), 103),
+        "credential_conflict",
+    );
 }
 #[test]
 fn invalid_requests_and_exhausted_proof_attempts_are_rejected() {
@@ -192,23 +204,26 @@ fn invalid_requests_and_exhausted_proof_attempts_are_rejected() {
     for field in ["operation_id", "public_key", "display_name"] {
         let mut bad = p.clone();
         bad[field] = json!("");
-        assert!(
-            s.machine_registration_options("owner", &bad, "source", "https://localhost", 100)
-                .is_err()
+        assert_rejected(
+            s.machine_registration_options("owner", &bad, "source", "https://localhost", 100),
+            "invalid_request",
         );
     }
     let mut bad = p.clone();
     bad["account_id"] = json!("a");
-    assert!(
-        s.machine_registration_options("owner", &bad, "source", "https://localhost", 100)
-            .is_err()
+    assert_rejected(
+        s.machine_registration_options("owner", &bad, "source", "https://localhost", 100),
+        "invalid_request",
     );
     let start = options(s, &p);
     let wrong = proof(&start, &SigningKey::from_bytes(&[77; 32]));
     for _ in 0..5 {
-        assert!(complete(s, &wrong, 101).is_err());
+        assert_rejected(complete(s, &wrong, 101), "authentication_failed");
     }
-    assert!(complete(s, &proof(&start, &key), 101).is_err());
+    assert_rejected(
+        complete(s, &proof(&start, &key), 101),
+        "authentication_failed",
+    );
 }
 
 #[test]
@@ -219,14 +234,16 @@ fn failed_registration_keeps_operation_binding_after_expiry_cleanup() {
     let key = SigningKey::from_bytes(&[76; 32]);
     let p = request(&key);
     let start = options(s, &p);
-    assert!(complete(s, &proof(&start, &SigningKey::from_bytes(&[77; 32])), 101).is_err());
+    assert_rejected(
+        complete(s, &proof(&start, &SigningKey::from_bytes(&[77; 32])), 101),
+        "authentication_failed",
+    );
     s.store.cleanup_expired(1_000_000).unwrap();
     let mut changed = p.clone();
     changed["display_name"] = json!("changed after cleanup");
-    assert!(
-        s.machine_registration_options("owner", &changed, "source", "https://localhost", 1_000_000)
-            .is_err(),
-        "expired original operation must not become a new registration"
+    assert_rejected(
+        s.machine_registration_options("owner", &changed, "source", "https://localhost", 1_000_000),
+        "idempotency_conflict",
     );
 }
 
@@ -345,14 +362,25 @@ fn machine_http_guards_and_cancel_preserve_original_binding() {
     s.store.cleanup_expired(now + 1_000_000).unwrap();
     let mut changed = p.clone();
     changed["display_name"] = json!("cancelled original changed");
-    assert!(
+    assert_rejected(
         s.machine_registration_options(
             &owner,
             &changed,
             "source",
             "https://localhost",
-            now + 1_000_000
-        )
-        .is_err()
+            now + 1_000_000,
+        ),
+        "idempotency_conflict",
     );
+}
+
+#[track_caller]
+fn assert_rejected<T>(result: Result<T, StoreError>, expected_code: &str) {
+    let Some(err) = result.err() else {
+        panic!("expected StoreError::Rejected({expected_code:?})");
+    };
+    match err {
+        StoreError::Rejected(code) => assert_eq!(code, expected_code),
+        other => panic!("expected StoreError::Rejected({expected_code:?}), got {other:?}"),
+    }
 }
