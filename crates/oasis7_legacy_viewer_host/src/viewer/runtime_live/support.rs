@@ -207,6 +207,8 @@ pub(super) struct RuntimeLiveSession {
     pub(super) subscribed: HashSet<ViewerStream>,
     pub(super) event_filters: Option<HashSet<ViewerEventKind>>,
     pub(super) current_player_id: Option<String>,
+    // Only a fresh signed registration can grant ongoing snapshot access.
+    pub(super) snapshot_owner: Option<super::gameplay_feedback_scope::GameplayFeedbackOwner>,
     pub(super) private_chat_owner: Option<super::gameplay_feedback_scope::GameplayFeedbackOwner>,
     pub(super) gameplay_feedback_owner:
         Option<super::gameplay_feedback_scope::GameplayFeedbackOwner>,
@@ -247,6 +249,7 @@ impl RuntimeLiveSession {
             subscribed: HashSet::new(),
             event_filters: None,
             current_player_id: None,
+            snapshot_owner: None,
             private_chat_owner: None,
             gameplay_feedback_owner: None,
             local_gameplay_feedback: Arc::new(Mutex::new(Default::default())),
@@ -501,24 +504,8 @@ pub(super) fn send_response(
     } else {
         response
     };
-    if let Some(proj) =
-        super::flywheel_snapshot_projection::lookup_snapshot_flywheel_projection_for_response(
-            response,
-        )
-        && let Ok(mut val) = serde_json::to_value(response)
-    {
-        if let Some(pg) = val
-            .get_mut("snapshot")
-            .and_then(|s| s.get_mut("player_gameplay"))
-        {
-            proj.inject_into_player_gameplay_json(pg);
-        }
-        serde_json::to_writer(&mut *writer, &val)
-            .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
-    } else {
-        crate::native_viewer_codec::write_response_json(&mut *writer, response)
-            .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
-    }
+    crate::native_viewer_codec::write_response_json(&mut *writer, response)
+        .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
     writer.write_all(b"\n")?;
     writer.flush()?;
     Ok(())

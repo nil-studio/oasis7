@@ -28,6 +28,7 @@ fn snapshot_player_gameplay_execution_state_backfills_from_legacy_fields() {
     let journal_before_translation_roundtrip = kernel.journal_snapshot();
     let mut snapshot = kernel.snapshot();
     snapshot.player_gameplay = Some(PlayerGameplaySnapshot {
+        flywheel: None,
         canonical_agent_chat: None,
         recipe_substitution: None,
         stage_id: PlayerGameplayStageId::PostOnboarding,
@@ -150,6 +151,8 @@ fn snapshot_player_gameplay_execution_state_backfills_from_legacy_fields() {
         .get_mut("player_gameplay")
         .and_then(|gameplay| gameplay.as_object_mut())
         .expect("player gameplay object");
+    assert!(!gameplay_object.contains_key("dilemma_inbox"));
+    assert!(!gameplay_object.contains_key("starter_cognitive_folding"));
     gameplay_object.remove("execution_state");
     gameplay_object.remove("fallback_tradeoff_preview");
     gameplay_object.remove("no_safe_fallback_reason");
@@ -167,6 +170,7 @@ fn snapshot_player_gameplay_execution_state_backfills_from_legacy_fields() {
         .player_gameplay
         .as_ref()
         .expect("restored player gameplay");
+    assert!(gameplay.flywheel.is_none());
     assert_eq!(gameplay.stage_status, PlayerGameplayStageStatus::Blocked);
     assert_eq!(
         gameplay.execution_state,
