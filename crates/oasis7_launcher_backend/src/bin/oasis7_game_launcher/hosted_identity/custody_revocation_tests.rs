@@ -1,5 +1,20 @@
 use super::super::super::{model_session::model_session_tests::Fixture, service::session_key};
 use super::*;
+
+fn assert_rejected<T>(result: Result<T, StoreError>, expected_code: &str) {
+    match result {
+        Err(StoreError::Rejected(code)) => assert_eq!(code, expected_code),
+        Err(other) => panic!("expected Rejected({expected_code:?}), got Err({other:?})"),
+        Ok(_) => panic!("expected Rejected({expected_code:?}), got Ok"),
+    }
+}
+
+fn assert_str_err<T>(result: Result<T, String>, expected: &str) {
+    let Err(err) = result else {
+        panic!("expected Err containing {expected:?}, got Ok");
+    };
+    assert!(err.contains(expected), "expected {expected:?} in {err:?}");
+}
 fn fixture() -> Fixture {
     let (f, _) = super::super::tests::fixture();
     f
@@ -99,7 +114,7 @@ fn source_writes_and_signed_originals_commit_or_roll_back_together() {
         )?;
         Err(StoreError::Conflict)
     });
-    assert!(failed.is_err());
+    assert!(matches!(failed, Err(StoreError::Conflict)));
     assert!(poll(&mut f, 8).is_empty());
     assert_eq!(
         f.service
@@ -215,10 +230,10 @@ fn acknowledgements_require_independent_auth_owner_signature_and_exact_event_bin
     let path = "/custody/revocations/ack";
     let now = now_ms();
     let value = serde_json::to_value(&signed).unwrap();
-    assert!(
+    assert_rejected(
         f.service
-            .custody_revocation_route("POST", path, &headers(true), &value, now)
-            .is_err()
+            .custody_revocation_route("POST", path, &headers(true), &value, now),
+        "service_auth_failed",
     );
     for mutate in 0..4 {
         let mut wrong = signed.clone();
@@ -229,17 +244,18 @@ fn acknowledgements_require_independent_auth_owner_signature_and_exact_event_bin
             _ => wrong.ack.key_id = "other-key".into(),
         };
         sign_ack(&mut wrong);
-        assert!(
-            f.service
-                .custody_revocation_route(
-                    "POST",
-                    path,
-                    &headers(false),
-                    &serde_json::to_value(wrong).unwrap(),
-                    now
-                )
-                .is_err()
+        let res = f.service.custody_revocation_route(
+            "POST",
+            path,
+            &headers(false),
+            &serde_json::to_value(wrong).unwrap(),
+            now,
         );
+        if mutate == 3 {
+            assert_rejected(res, "revocation_ack_binding_mismatch");
+        } else {
+            assert!(matches!(res, Err(StoreError::Corrupt)));
+        }
     }
     let original = f
         .service
@@ -252,16 +268,15 @@ fn acknowledgements_require_independent_auth_owner_signature_and_exact_event_bin
         original
     );
     assert!(poll(&mut f, 8).is_empty());
-    assert!(
-        f.service
-            .custody_revocation_route(
-                "POST",
-                path,
-                &headers(false),
-                &serde_json::json!({"ack":true}),
-                now
-            )
-            .is_err()
+    assert_rejected(
+        f.service.custody_revocation_route(
+            "POST",
+            path,
+            &headers(false),
+            &serde_json::json!({"ack":true}),
+            now,
+        ),
+        "invalid_request",
     );
 }
 #[test]
@@ -291,12 +306,18 @@ fn complete_configuration_requires_independent_credentials_and_role_keys() {
     for index in 0..6 {
         let mut bad = good.clone();
         bad[index] = None;
-        assert!(RevocationConfig::from_values(config, &f.service.config.session_key, bad).is_err());
+        assert_str_err(
+            RevocationConfig::from_values(config, &f.service.config.session_key, bad),
+            "complete revocation configuration required",
+        );
     }
     for registry in ["[\"a\",\"a\"]", "[\"\"]", "{}"] {
         let mut bad = good.clone();
         bad[5] = Some(registry.into());
-        assert!(RevocationConfig::from_values(config, &f.service.config.session_key, bad).is_err());
+        assert_str_err(
+            RevocationConfig::from_values(config, &f.service.config.session_key, bad),
+            "invalid participants",
+        );
     }
     let mut empty = good.clone();
     empty[5] = Some("[]".into());
@@ -307,13 +328,22 @@ fn complete_configuration_requires_independent_credentials_and_role_keys() {
     );
     let mut bad = good.clone();
     bad[1] = bad[0].clone();
-    assert!(RevocationConfig::from_values(config, &f.service.config.session_key, bad).is_err());
+    assert_str_err(
+        RevocationConfig::from_values(config, &f.service.config.session_key, bad),
+        "revocation credentials must be independent and audience pinned",
+    );
     let mut bad = good.clone();
     bad[0] = Some(hex::encode(config.adapter_secret));
-    assert!(RevocationConfig::from_values(config, &f.service.config.session_key, bad).is_err());
+    assert_str_err(
+        RevocationConfig::from_values(config, &f.service.config.session_key, bad),
+        "revocation credentials must be independent and audience pinned",
+    );
     let mut bad = good;
     bad[3] = Some(hex::encode(config.key.verifying_key().to_bytes()));
-    assert!(RevocationConfig::from_values(config, &f.service.config.session_key, bad).is_err());
+    assert_str_err(
+        RevocationConfig::from_values(config, &f.service.config.session_key, bad),
+        "weak Owner key",
+    );
 }
 #[test]
 fn offline_epoch_requires_real_signed_closed_inventory_not_boolean_attestations() {
@@ -323,10 +353,16 @@ fn offline_epoch_requires_real_signed_closed_inventory_not_boolean_attestations(
     let namespace = f.service.config.namespace.clone();
     let mut rp = f.service.config.rp.clone();
     rp.identity_instance_epoch += 1;
-    assert!(IdentityStore::advance_instance_epoch(&path, &namespace, &rp, true, true).is_err());
+    assert_rejected(
+        IdentityStore::advance_instance_epoch(&path, &namespace, &rp, true, true),
+        "custody_revocation_account_barrier_pending",
+    );
     change_account(&mut f);
     let event = poll(&mut f, 8).pop().unwrap();
-    assert!(IdentityStore::advance_instance_epoch(&path, &namespace, &rp, true, true).is_err());
+    assert_rejected(
+        IdentityStore::advance_instance_epoch(&path, &namespace, &rp, true, true),
+        "custody_revocation_pending",
+    );
     let mut signed = ack(&event);
     signed.ack.event_digest = event.digest().unwrap();
     sign_ack(&mut signed);
@@ -340,7 +376,10 @@ fn offline_epoch_requires_real_signed_closed_inventory_not_boolean_attestations(
         )
         .unwrap();
     IdentityStore::advance_instance_epoch(&path, &namespace, &rp, true, true).unwrap();
-    assert!(IdentityStore::open(&path, namespace.clone(), f.service.config.rp.clone()).is_err());
+    assert_rejected(
+        IdentityStore::open(&path, namespace.clone(), f.service.config.rp.clone()),
+        "identity_namespace_or_rp_mismatch",
+    );
     assert!(IdentityStore::open(&path, namespace, rp).is_ok());
 }
 #[test]
@@ -348,30 +387,26 @@ fn source_deletion_and_kind_reclassification_cannot_bypass_hook_or_block_ceremon
     let mut f = fixture();
     let session = session_key(&f.service.config.session_key, &f.token);
     for key in ["account:a".to_owned(), session] {
-        assert!(
-            f.service
-                .store
-                .transaction(|tx| {
-                    let record = tx.get::<Value>(&key)?.unwrap();
-                    tx.delete(&key, record.row_version)
-                })
-                .is_err()
+        assert_rejected(
+            f.service.store.transaction(|tx| {
+                let record = tx.get::<Value>(&key)?.unwrap();
+                tx.delete(&key, record.row_version)
+            }),
+            "custody_security_delete_forbidden",
         );
-        assert!(
-            f.service
-                .store
-                .transaction(|tx| {
-                    let record = tx.get::<Value>(&key)?.unwrap();
-                    tx.replace(
-                        &key,
-                        record.row_version,
-                        "unrelated",
-                        Some("a"),
-                        None,
-                        &record.value,
-                    )
-                })
-                .is_err()
+        assert_rejected(
+            f.service.store.transaction(|tx| {
+                let record = tx.get::<Value>(&key)?.unwrap();
+                tx.replace(
+                    &key,
+                    record.row_version,
+                    "unrelated",
+                    Some("a"),
+                    None,
+                    &record.value,
+                )
+            }),
+            "custody_security_kind_immutable",
         );
     }
     f.service
@@ -393,7 +428,10 @@ fn source_deletion_and_kind_reclassification_cannot_bypass_hook_or_block_ceremon
 fn missing_base_configuration_does_not_ignore_revocation_group() {
     const CHILD: &str = "OASIS7_REVOCATION_MISSING_BASE_TEST_CHILD";
     if std::env::var_os(CHILD).is_some() {
-        assert!(CustodyConfig::from_env(&[19; 32]).is_err());
+        assert_str_err(
+            CustodyConfig::from_env(&[19; 32]),
+            "custody signing configuration required for revocation bridge",
+        );
         return;
     }
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
@@ -488,7 +526,10 @@ fn full_journal_preserves_logout_and_credential_revocation_with_permanent_checkp
     let mut f = fixture();
     fill_journal(&mut f);
     f.service.logout(Some(&f.token), now_ms()).unwrap();
-    assert!(f.service.session(Some(&f.token), now_ms()).is_err());
+    assert_rejected(
+        f.service.session(Some(&f.token), now_ms()),
+        "session_expired",
+    );
     let first = f
         .service
         .store
@@ -536,7 +577,10 @@ fn full_journal_preserves_logout_and_credential_revocation_with_permanent_checkp
                     .state,
                 "revoked"
             );
-            assert!(overflow::require_participant(tx, "a").is_err());
+            assert_rejected(
+                overflow::require_participant(tx, "a"),
+                "custody_source_permanently_fenced",
+            );
             Ok(tx
                 .get::<overflow::OverflowRecord>(&overflow::record_key("a"))?
                 .unwrap()
@@ -572,7 +616,10 @@ fn full_journal_preserves_logout_and_credential_revocation_with_permanent_checkp
     f.service
         .store
         .transaction(|tx| {
-            assert!(overflow::require_participant(tx, "a").is_err());
+            assert_rejected(
+                overflow::require_participant(tx, "a"),
+                "custody_source_permanently_fenced",
+            );
             let row = tx
                 .get::<overflow::OverflowRecord>(&overflow::record_key("a"))?
                 .unwrap();
@@ -595,15 +642,15 @@ fn registered_bridge_missing_metadata_is_not_a_legacy_unregistered_store() {
         .unwrap();
     let mut rp = f.service.config.rp.clone();
     rp.identity_instance_epoch += 1;
-    assert!(
+    assert_rejected(
         IdentityStore::advance_instance_epoch(
             &f.service.config.sqlite_path,
             &f.service.config.namespace,
             &rp,
             true,
-            true
-        )
-        .is_err()
+            true,
+        ),
+        "custody_revocation_barrier_unavailable",
     );
     let mut reopened = IdentityStore::open(
         &f.service.config.sqlite_path,
@@ -611,24 +658,19 @@ fn registered_bridge_missing_metadata_is_not_a_legacy_unregistered_store() {
         f.service.config.rp.clone(),
     )
     .unwrap();
-    assert!(
-        reopened
-            .require_revocation_configuration_if_registered()
-            .is_err()
+    assert_rejected(
+        reopened.require_revocation_configuration_if_registered(),
+        "custody_revocation_configuration_required",
     );
-    assert!(
-        f.service
-            .custody
-            .as_ref()
-            .unwrap()
-            .attach_revocation(
-                &mut reopened,
-                f.service.config.namespace.key(),
-                f.service.config.namespace.environment_id.clone(),
-                f.service.config.rp.identity_instance_epoch
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        f.service.custody.as_ref().unwrap().attach_revocation(
+            &mut reopened,
+            f.service.config.namespace.key(),
+            f.service.config.namespace.environment_id.clone(),
+            f.service.config.rp.identity_instance_epoch,
+        ),
+        Err(StoreError::Corrupt)
+    ));
 }
 
 #[test]
@@ -686,11 +728,11 @@ fn unregistered_account_invalidation_and_cleanup_do_not_enter_custody_barrier() 
         0
     );
     assert_eq!(f.service.store.cleanup_expired(now_ms()).unwrap(), 1);
-    assert!(
+    assert_rejected(
         f.service
             .store
-            .transaction(|tx| overflow::require_participant(tx, "ordinary"))
-            .is_err()
+            .transaction(|tx| overflow::require_participant(tx, "ordinary")),
+        "custody_participant_required",
     );
     // Only participant a needs a closure, even with another account in the same native store.
     f.service.logout(Some(&f.token), now_ms()).unwrap();
@@ -729,7 +771,10 @@ fn participant_configuration_is_canonical_immutable_and_checks_existing_accounts
         f.service.config.rp.identity_instance_epoch,
     );
     signer.metadata.participants = vec![];
-    assert!(f.service.store.enable_source_revocations(signer).is_err());
+    assert_rejected(
+        f.service.store.enable_source_revocations(signer),
+        "custody_revocation_pin_or_epoch_mismatch",
+    );
     let mut signer = custody.revocation.as_ref().unwrap().signer(
         custody,
         f.service.config.namespace.key(),
@@ -737,7 +782,10 @@ fn participant_configuration_is_canonical_immutable_and_checks_existing_accounts
         f.service.config.rp.identity_instance_epoch,
     );
     signer.metadata.participants = vec!["missing".into()];
-    assert!(f.service.store.enable_source_revocations(signer).is_err());
+    assert_rejected(
+        f.service.store.enable_source_revocations(signer),
+        "custody_participant_account_missing",
+    );
 }
 #[test]
 fn full_checkpoint_is_verified_on_restart_and_watermark_saturates() {
@@ -822,12 +870,15 @@ fn custody_management_without_registered_bridge_is_closed_but_native_session_wor
     assert!(f.service.session(Some(&f.token), now_ms()).is_ok());
     let key = session_key(&f.service.config.session_key, &f.token);
     let epoch = f.service.config.rp.identity_instance_epoch;
-    assert!(
+    assert_rejected(
         f.service
             .store
-            .transaction(|tx| super::super::management_session(tx, &key, epoch, now_ms()))
-            .is_err()
+            .transaction(|tx| super::super::management_session(tx, &key, epoch, now_ms())),
+        "custody_participant_required",
     );
     f.service.logout(Some(&f.token), now_ms()).unwrap();
-    assert!(f.service.session(Some(&f.token), now_ms()).is_err());
+    assert_rejected(
+        f.service.session(Some(&f.token), now_ms()),
+        "session_expired",
+    );
 }
