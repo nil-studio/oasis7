@@ -137,6 +137,29 @@ fn recipe_fixture() -> World {
     world
 }
 
+fn restore_owner_world(world: &World) -> World {
+    use super::agent_cognition_runtime_hardening::WORLD_ID;
+    // snapshot() uses a fallback world ID. A restored owner must be able to
+    // continue submitting signed controls and cognition in the original world.
+    let manifest = world.current_manifest_hash().unwrap();
+    let snapshot = world.snapshot_with_chain_resource_context(
+        ChainResourceDerivationContext {
+            world_id: WORLD_ID,
+            chain_id: "runtime-chain",
+            genesis_ref: None,
+            created_at_height: world.journal().len() as u64,
+            manifest_height: world.journal().len() as u64,
+            commit_block_hash: None,
+            tick: world.state().time,
+        },
+        &manifest,
+        &manifest,
+    );
+    let restored = World::from_snapshot(snapshot, world.journal().clone()).unwrap();
+    assert_eq!(restored.chain_resource_manifest().world_id, WORLD_ID);
+    restored
+}
+
 fn recipe() -> Action {
     Action::ScheduleRecipe {
         requester_agent_id: AGENT_ID.into(),
