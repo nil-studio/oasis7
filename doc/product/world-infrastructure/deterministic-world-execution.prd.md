@@ -69,6 +69,7 @@
 这些叶子将本专题的四类可独立失败义务映射到现有 DE 汇总标准，只表达产品可观察结果和证据边界，不复制 runtime/P2P 的字段、状态机或 schema。
 
 <a id="dwe-review-env"></a>
+> **共享缩写：** 三域权威 = [`world-runtime`](../../world-runtime/prd.md)/[`p2p`](../../p2p/prd.md)/[`testing`](../../testing/prd.md) PRD；`#5492` = 2026-11-06 `4c80cd13`。
 > **本节状态卡共同静态审读约定：** 四张状态卡均为 GitHub 固定源码只读静态审读（未运行业务、故障注入、模型、浏览器、部署或真人验收，测试/回归定义及 CI 汇总不代签执行通过），各卡入口、原验收条件与测试层级均保持原文不变。
 
 <a id="req-dwe-001"></a>
@@ -86,7 +87,7 @@
 同一 execution version、已排序输入和 parent committed world state 必须产生同一权威结果；缺少适用证明、输入冲突、越权或版本不匹配时，执行不得产生部分世界效果。同一模块能力的不同实例必须保持结果隔离：一次已确认操作只影响其被授权的目标实例；目标不明确、失效或越权时，不能改写其他实例或产生部分业务结果。
 
 - 对应验收：[AC-DWE-001](#ac-dwe-001)。
-- 专业域权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)。
+- 专业域权威：同[三域权威](#dwe-review-env)。
 
 <a id="ac-dwe-001"></a>
 ### AC-DWE-001：验证者重执行与拒绝边界
@@ -105,8 +106,8 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；唯一要求声明：[
 - 系统设计状态：已覆盖
 - 系统设计依据：[Runtime 待决接收](../../world-runtime/design.md#runtime-pending-design)已定义完整签名原件、admitted 身份、持久 owner/去重与保存边界，区分已知无效果、固定 continuation 和未知提交，并在恢复后按当前权限/资源/期限/manifest 重审；[API 目标映射](../../world-simulator/llm/external-agent-game-api.design.md#api-intent-results)与 [Viewer 接收](../../world-simulator/viewer/external-agent-world-view.design.md#view-intent-results)逐项保留真实处置和合法下一步。
 - 设计依赖：Runtime 接收继续使用 [SR2 原件/准入/决定的持久合同](../../world-runtime/module/module-lifecycle.md#sr2-pending-admission-recovery)；通用字段/编码与原件 authority 不迁移到产品卡。
-- 设计验证方法：[GWSC PL01–03/07–09](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-pending-lineage-combination)及 [IR01–03/06](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results)核持久前后、恢复条件变化/有效正例、固定原决定、未知、实际消费者与协议未支持；保留原 required/full 和根组合边界。
-- 设计核对出处：#5492（2026-11-06，`4c80cd13`，见[审读约定](#dwe-review-env)）。
+- 设计验证方法：[GWSC PL01–03/07–09][dwe-ref-2]及 [IR01–03/06][dwe-ref-3]核持久前后、恢复条件变化/有效正例、固定原决定、未知、实际消费者与协议未支持；保留原 required/full 和根组合边界。
+- 设计核对出处：同 `#5492`（[审读约定](#dwe-review-env)）。
 - 实现状态：部分实现
 - 实现与验证依据：formal-live 的 signed intent 提交只入 Node queue 并答 Received/Volatile；ready=false 在入队前拒绝。formal client lookup 对原请求结果页校验后才输出 Committed，合法分页尚未找到结果输出 Unknown。直接覆盖提交应答不冒充世界结果、该 API 结论由证明资格化的子范围；不是 finality 缺失时完整 durable pending 合同。 [formal_live_service.rs L784–862](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L784-L862)；[client_formal_operations.rs L135–189](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/world_service/client_formal_operations.rs#L135-L189)；[formal_writer.rs L965–1081](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer.rs#L965-L1081)；[world_service_execution.rs L12–77](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/world_service_execution.rs#L12-L77)。本轮仅固定源码审读，测试定义及CI汇总不代签业务通过。
 - 核对日期与基线：2026-10-17；需求与源码固定 `0ec10379419b0aaedb9d16157b81c92f4e6e3495`，同[本节静态审读约定](#dwe-review-env)（旧历史记录保持原候选/环境）。
@@ -134,8 +135,8 @@ finality 中断样例能区分仍待决、被拒绝/过期、须重新规划和�
 - 系统设计状态：已覆盖
 - 系统设计依据：[Runtime lineage 接收](../../world-runtime/design.md#runtime-lineage-design)已定义显式互斥与前驱校验、原 canonical 次序、winner 与已登记且仍待决成员的 loser 处置同事务发表、迟到成员不能再生效、拒绝/过期/无效果撤回只终止自身及独立并发；[API 原关系](../../world-simulator/llm/external-agent-game-api.design.md#api-intent-results)与 [Viewer 逐成员结果](../../world-simulator/viewer/external-agent-world-view.design.md#view-intent-results)保留当前读权、缺历史和原件归属。
 - 设计依赖：Runtime 接收继续使用 [SR2 领域关系与原子发表合同](../../world-runtime/module/module-lifecycle.md#sr2-lineage-publication)；关系、字段和持久边界仍由原专业合同拥有。
-- 设计验证方法：[GWSC PL04–09](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-pending-lineage-combination)及 [IR02–06](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results)核双序/同块、已知与迟到成员、独立有效正例、重复/冲突/重启及各消费者关系；保留原 LIN-01..04、required/full 和根组合边界。
-- 设计核对出处：#5492（2026-11-06，`4c80cd13`，见[审读约定](#dwe-review-env)）。
+- 设计验证方法：[GWSC PL04–09][dwe-ref-2]及 [IR02–06][dwe-ref-3]核双序/同块、已知与迟到成员、独立有效正例、重复/冲突/重启及各消费者关系；保留原 LIN-01..04、required/full 和根组合边界。
+- 设计核对出处：同 `#5492`（[审读约定](#dwe-review-env)）。
 - 实现状态：部分实现
 - 实现与验证依据：Agent chat 已实现明确 replaces_intent_id 关联、旧请求 superseded 记录与精确 replay 检查。 [crates/oasis7/src/runtime/world/agent_intent.rs L382-L580](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/agent_intent.rs#L382-L580)。测试定义：[crates/oasis7/src/runtime/tests/agent_intent_v2/lifecycle.rs L110-L605](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/agent_intent_v2/lifecycle.rs#L110-L605)。[相关历史交付/跟踪 #3612](https://github.com/nil-studio/oasis7/pull/3612)；本轮仅静态审读，测试定义不等于执行通过，未取得本条全部适用验收的实际运行记录。
 - 基线：2026-10-17 `3c0a31a6`（[审读约定](#dwe-review-env)）。
@@ -144,7 +145,7 @@ finality 中断样例能区分仍待决、被拒绝/过期、须重新规划和�
 被专业域标记为互斥成员的原请求、撤回或 replacement 必须共享可读 lineage，并由首个有效 committed receipt 原子决定唯一胜者；拒绝或过期只终止自身，独立且未标记互斥的 intent 不被无故取消。
 
 - 对应验收：[AC-DWE-003](#ac-dwe-003)。
-- 专业域权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)。
+- 专业域权威：同[三域权威](#dwe-review-env)。
 
 <a id="ac-dwe-003"></a>
 ### AC-DWE-003：替代、重试与 receipt 重放
@@ -172,7 +173,7 @@ Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；唯一要求声明：[
 intent 的 governing version 必须由其首次进入已 committed、finality-verified 的 canonical execution block 与 manifest activation boundary 决定；客户端 compatibility declaration、提交时间、本地版本或 candidate block 不能选择世界规则。已确认历史按原 block 的 manifest replay，激活证据缺失或冲突时 fail closed。
 
 - 对应验收：[AC-DWE-004](#ac-dwe-004)。
-- 专业域权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)。
+- 专业域权威：同[三域权威](#dwe-review-env)。
 
 <a id="ac-dwe-004"></a>
 ### AC-DWE-004：版本激活窗口与历史回放
@@ -204,7 +205,7 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 | 未决问题 / 影响 | 决策 role 与所需信息 | 解决触发与临时边界 |
 | --- | --- | --- |
 | DWE-001 的同输入/父状态/版本重执行和原子拒绝、DWE-002/003 的待决持久化、恢复重审及互斥胜者由哪些真实设计条款承担？ | runtime、P2P、消费者 owner 与 QA；需要技术接受条款、状态/原子边界及竞态、独立 intent、消费者场景 | 专业设计与验证场景获批准后回链；此前工业状态锚点或单节点成功不构成通用承接及组合证据 |
-| DWE-004 的组合设计已有直接承接，实际激活、恢复和消费者证据何时完整？ | runtime、适用 WASM/模块 owner、P2P、消费者 owner 与 QA；按 [Runtime 组合](../../world-runtime/design.md#runtime-version-design)及 [GWSC 方法](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-activation-combination)完成真实接线与同候选 full 运行 | 当前为实现/验证剩余；缺证或冲突阻断受影响执行/恢复，未知先查原决定，不回溯选版、不静默翻译；设计可定位不替代实际原件 |
+| DWE-004 的组合设计已有直接承接，实际激活、恢复和消费者证据何时完整？ | runtime、适用 WASM/模块 owner、P2P、消费者 owner 与 QA；按 [Runtime 组合](../../world-runtime/design.md#runtime-version-design)及 [GWSC 方法][dwe-ref-1]完成真实接线与同候选 full 运行 | 当前为实现/验证剩余；缺证或冲突阻断受影响执行/恢复，未知先查原决定，不回溯选版、不静默翻译；设计可定位不替代实际原件 |
 | DWE-001 的 required 局部检查与 SC-4 的 full 组合证据如何区分？ | runtime/P2P 与 QA；需要全部活动验证者及 replay 的适用范围和证据身份 | 验证设计明确范围后确认；局部检查不能代签组合条件，DWE-004/DE-4 仍按 full 验收 |
 
 问题的历史接收来源为[已关闭的文档迁移协调任务 #3935](https://github.com/nil-studio/oasis7/issues/3935)，不恢复其当前义务。任务、依赖和解决进度由 Git、PR 与实际 CI 记录维护，本表不维护第二台账。下面的“验证证据”导航描述不表示测试已接入或已执行，准确专业设计及验证回链尚须复核。
@@ -221,4 +222,8 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 | [REQ-DWE-001](#req-dwe-001) / [AC-DWE-001](#ac-dwe-001) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-deterministic-design)、[实例命令设计与目标验证](../../world-runtime/design.md#module-instance-command-design)（联合表注共同权威与 `GWSC` 双场景） | `V-EXECUTION`，独立承接 DE-1（同表注 QA 约束） | `test_tier_required` |
 | [REQ-DWE-002](#req-dwe-002) / [AC-DWE-002](#ac-dwe-002) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-pending-design)（联合表注共同权威与 `GWSC` 双场景） | `V-EXECUTION / V-CONSUMER`，独立承接 DE-2 无效果待决（同表注 QA 约束） | `test_tier_required` |
 | [REQ-DWE-003](#req-dwe-003) / [AC-DWE-003](#ac-dwe-003) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-lineage-design)（联合表注共同权威与 `GWSC` 双场景） | `V-EXECUTION / V-CONSUMER`，独立承接 DE-2 互斥 lineage（同表注 QA 约束） | `test_tier_required` |
-| [REQ-DWE-004](#req-dwe-004) / [AC-DWE-004](#ac-dwe-004) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-version-design)、[GWSC 激活组合方法](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-activation-combination)（联合表注共同权威） | `V-EXECUTION / V-CONSUMER`，独立承接 DE-4 与 DE-3 历史连续性（同表注 QA 约束） | `test_tier_full` |
+| [REQ-DWE-004](#req-dwe-004) / [AC-DWE-004](#ac-dwe-004) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-version-design)、[GWSC 激活组合方法][dwe-ref-1]（联合表注共同权威） | `V-EXECUTION / V-CONSUMER`，独立承接 DE-4 与 DE-3 历史连续性（同表注 QA 约束） | `test_tier_full` |
+
+[dwe-ref-1]: ../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-activation-combination
+[dwe-ref-2]: ../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-pending-lineage-combination
+[dwe-ref-3]: ../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results
