@@ -172,6 +172,9 @@ pub use crate::distributed_finality::{
     world_finality_validator_set_transition_governance_signing_payload,
     world_finality_validator_set_transition_signing_payload, world_finality_vote_signing_payload,
 };
+pub use crate::distributed_proof_verifier::{
+    ProofExpectations, ProofWireFormat, ReceiptProofVerifier, VerifiedProofEnvelope,
+};
 pub use crate::distributed_state_receipt::{
     WORLD_STATE_RECEIPT_LEAF_HASH_DOMAIN_V1, WORLD_STATE_RECEIPT_NODE_HASH_DOMAIN_V1,
     WORLD_STATE_RECEIPT_PROOF_CLAIM_BOUNDARY_V1, WORLD_STATE_RECEIPT_PROOF_HASH_DOMAIN_V1,
