@@ -62,22 +62,37 @@ pub(super) struct ChainLinkedRuntimeDispatch {
     pub(super) responses: Vec<ViewerResponse>,
 }
 
+/// Borrow one immutable candidate for both comparison and installation.
+/// It never survives the synchronous update or replaces the live-world check.
+struct RecoveryCandidate<'a> {
+    snapshot: &'a RuntimeSnapshot,
+    state_root: String,
+}
+
+impl<'a> RecoveryCandidate<'a> {
+    fn new(snapshot: &'a RuntimeSnapshot) -> Result<Self, ViewerRuntimeLiveServerError> {
+        Ok(Self {
+            snapshot,
+            state_root: compute_runtime_snapshot_hash(snapshot)?,
+        })
+    }
+}
+
 /// Local materialization of one verified projection. Its journal and resource
 /// counters are not service facts and need not agree with the service cursor.
-#[derive(Clone)]
 pub(super) struct LocalRecoveryMetadata {
-    pub(super) journal_len: usize,
+    journal_len: usize,
     journal_commitment: String,
     last_event_id: u64,
     event_id_era: u64,
     next_action_id: u64,
     action_id_era: u64,
-    pub(super) manifest: ChainResourceManifest,
-    pub(super) delta: Option<ChainResourceDelta>,
+    manifest: ChainResourceManifest,
+    delta: Option<ChainResourceDelta>,
 }
 
 impl LocalRecoveryMetadata {
-    pub(super) fn capture(snapshot: &RuntimeSnapshot) -> Self {
+    fn capture(snapshot: &RuntimeSnapshot) -> Self {
         Self {
             journal_len: snapshot.journal_len,
             journal_commitment: snapshot.journal_commitment.clone(),
@@ -90,11 +105,11 @@ impl LocalRecoveryMetadata {
         }
     }
 
-    pub(super) fn next_event_id(&self) -> u64 {
+    fn next_event_id(&self) -> u64 {
         self.last_event_id.saturating_add(1).max(1)
     }
 
-    pub(super) fn next_action_id(&self) -> u64 {
+    fn next_action_id(&self) -> u64 {
         self.next_action_id.max(1)
     }
 
@@ -172,14 +187,26 @@ impl ViewerRuntimeLiveServer {
         }
     }
 
-    /// Install the cursor identity only when publishing the corresponding
-    /// Runtime projection. Provider readbacks update the working cache alone.
+    #[cfg(test)]
     pub(super) fn install_published_recovery_view(
         &mut self,
         view: VerifiedWorldView,
         snapshot: &RuntimeSnapshot,
     ) -> Result<String, ViewerRuntimeLiveServerError> {
-        let state_root = compute_runtime_snapshot_hash(snapshot)?;
+        Ok(self.install_recovery_candidate(view, RecoveryCandidate::new(snapshot)?))
+    }
+
+    /// Install the cursor identity only when publishing the corresponding
+    /// Runtime projection. Provider readbacks update the working cache alone.
+    fn install_recovery_candidate(
+        &mut self,
+        view: VerifiedWorldView,
+        candidate: RecoveryCandidate<'_>,
+    ) -> String {
+        let RecoveryCandidate {
+            snapshot,
+            state_root,
+        } = candidate;
         let reader = self
             .configured_service_reader()
             .filter(|reader| view.belongs_to(reader));
@@ -195,7 +222,7 @@ impl ViewerRuntimeLiveServer {
             working_is_batch_view: false,
         });
         self.verified_world_view = Some(view);
-        Ok(state_root)
+        state_root
     }
 
     /// Metrics are shared across sessions. Publish only aggregate counts
@@ -443,8 +470,9 @@ impl ViewerRuntimeLiveServer {
             });
         }
 
+        let installed = world.snapshot();
+        let candidate = RecoveryCandidate::new(&installed)?;
         let unchanged = if prepared.committed_height == self.last_chain_committed_height {
-            let candidate = compute_runtime_snapshot_hash(&world.snapshot())?;
             // An empty observation cannot replace a playable installation.
             // A proved repeat of the installed empty world can repair drift.
             let restores_batch = deferred
@@ -454,10 +482,10 @@ impl ViewerRuntimeLiveServer {
                     .is_some_and(|published| {
                         published.working_is_batch_view
                             && published.matches(&prepared.verified_view)
-                            && published.installed_snapshot_hash == candidate
+                            && published.installed_snapshot_hash == candidate.state_root
                     });
             (!chain_linked_runtime_has_playable_state(&world) && !restores_batch)
-                || candidate == compute_runtime_snapshot_hash(&self.world.snapshot())?
+                || candidate.state_root == compute_runtime_snapshot_hash(&self.world.snapshot())?
         } else {
             false
         };
@@ -490,9 +518,7 @@ impl ViewerRuntimeLiveServer {
 
         // Capture the recovery fields from the exact snapshot hashed for
         // this batch. A later provider read may replace the working view.
-        let installed = world.snapshot();
-        let state_root =
-            self.install_published_recovery_view(prepared.verified_view, &installed)?;
+        let state_root = self.install_recovery_candidate(prepared.verified_view, candidate);
         let runtime_events = prepared.service_events;
         self.world = world;
         self.last_chain_committed_height = prepared.committed_height;

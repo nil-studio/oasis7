@@ -240,7 +240,7 @@ impl ViewerRuntimeLiveServer {
         &self,
         snapshot: &mut RuntimeSnapshot,
         anonymous: bool,
-    ) -> Option<(&crate::runtime::WorldState, &LocalRecoveryMetadata)> {
+    ) -> Option<&crate::runtime::WorldState> {
         let (view, local) = self.snapshot_publication(anonymous)?;
         if !local.matches_runtime(snapshot) {
             return None;
@@ -265,7 +265,7 @@ impl ViewerRuntimeLiveServer {
             mirror.node_main_token_account_bindings = accounts;
             return None;
         }
-        Some((state, local))
+        Some(state)
     }
 
     pub(super) fn initial_snapshot_recovery(

@@ -263,17 +263,12 @@ impl ViewerRuntimeLiveServer {
         // A displaced publication may serve public content only. Without a
         // matching source, preserve the existing compatibility snapshot and
         // let recovery refuse its acknowledgement.
-        let published = self.published_snapshot_state(
-            &mut runtime_snapshot,
-            snapshot_player_id.is_none() && owner_view.is_none(),
-        );
-        let (runtime_state, recovery) = match published {
-            Some((state, local)) => (state, local.clone()),
-            None => (
-                &runtime_snapshot.state,
-                super::chain_link::LocalRecoveryMetadata::capture(&runtime_snapshot),
-            ),
-        };
+        let runtime_state = self
+            .published_snapshot_state(
+                &mut runtime_snapshot,
+                snapshot_player_id.is_none() && owner_view.is_none(),
+            )
+            .unwrap_or(&runtime_snapshot.state);
         let canonical_chat = owner_view
             .and_then(|view| view.projection().canonical_agent_chat.as_ref())
             .or_else(|| {
@@ -672,8 +667,6 @@ impl ViewerRuntimeLiveServer {
             model.agents.is_empty(),
             model.locations.is_empty(),
         );
-        let next_event_id = recovery.next_event_id();
-        let next_action_id = recovery.next_action_id();
         let snapshot_time = runtime_state.time;
         let flywheel_projection = self.build_snapshot_flywheel_projection(
             runtime_state,
@@ -687,16 +680,21 @@ impl ViewerRuntimeLiveServer {
             time: snapshot_time,
             config: self.snapshot_config.clone(),
             model: projection_kernel.into_model(),
-            runtime_snapshot: Some(runtime_snapshot),
             player_gameplay: Some(player_gameplay),
-            chain_resource_manifest: recovery.manifest,
-            latest_chain_resource_delta: recovery.delta.unwrap_or_default(),
+            // Publication selection already checked the embedded snapshot.
+            // Copy only the fields also required by the outer wire format.
+            chain_resource_manifest: runtime_snapshot.chain_resource_manifest.clone(),
+            latest_chain_resource_delta: runtime_snapshot
+                .latest_chain_resource_delta
+                .clone()
+                .unwrap_or_default(),
             chunk_runtime: ChunkRuntimeConfig::default(),
             intel_ttl_ticks: 0,
-            next_event_id,
-            next_action_id,
+            next_event_id: runtime_snapshot.last_event_id.saturating_add(1).max(1),
+            next_action_id: runtime_snapshot.next_action_id.max(1),
             pending_actions: Vec::new(),
-            journal_len: recovery.journal_len,
+            journal_len: runtime_snapshot.journal_len,
+            runtime_snapshot: Some(runtime_snapshot),
         };
         super::flywheel_snapshot_projection::cache_snapshot_flywheel_projection(
             &snapshot,
