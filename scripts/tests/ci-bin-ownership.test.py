@@ -237,8 +237,14 @@ class Ownership(unittest.TestCase):
         demo = (native / 'viewer_demo.rs').read_text()
         server_cli = (native / 'bin/oasis7_viewer_server.rs').read_text()
         playback = (native / 'viewer_server.rs').read_text()
-        example = (native.parent / 'examples/codec_cost.rs').read_text()
-        self.assertNotIn('oasis7_legacy_viewer_host', cli + demo + server_cli + playback + example)
+        example = (native.parent / 'examples/codec_cost/native.rs').read_text()
+        example_cli = (native.parent / 'examples/codec_cost/main.rs').read_text()
+        for entrypoint in (cli, server_cli, example_cli):
+            self.assertIn('#[cfg(target_arch = "wasm32")]\nfn main() {', entrypoint)
+            self.assertIn('std::process::exit(64);', entrypoint)
+            self.assertIn('#[cfg(not(target_arch = "wasm32"))]\nfn main() {', entrypoint)
+        self.assertIn('#[cfg(not(target_arch = "wasm32"))]\nmod native;', example_cli)
+        self.assertNotIn('oasis7_legacy_viewer_host', cli + demo + server_cli + playback + example + example_cli)
         self.assertIn('oasis7_chain_runtime::viewer_server::', server_cli)
         self.assertIn('oasis7_runtime_host::viewer::', playback)
         self.assertIn('oasis7_runtime_host::viewer::native_viewer_codec::', example)
@@ -257,7 +263,7 @@ class Ownership(unittest.TestCase):
         self.assertIn('use oasis7_simulator::{AgentDecisionTrace, RunnerMetrics, WorldTime};', codec)
         self.assertNotIn('oasis7::simulator::WorldTime', codec)
         for relative in (
-            'crates/oasis7_chain_runtime/examples/codec_cost.rs',
+            'crates/oasis7_chain_runtime/examples/codec_cost/native.rs',
             'crates/oasis7_legacy_viewer_host/src/lib.rs',
             'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client/canonical_chat_fixture.rs',
         ):
@@ -266,7 +272,7 @@ class Ownership(unittest.TestCase):
             self.assertIn('oasis7_simulator::GeoPos' if relative.endswith('oasis7_legacy_viewer_host/src/lib.rs')
                           or relative.endswith('canonical_chat_fixture.rs') else 'GeoPos {',
                           source, relative)
-        example = (ROOT / 'crates/oasis7_chain_runtime/examples/codec_cost.rs').read_text()
+        example = (ROOT / 'crates/oasis7_chain_runtime/examples/codec_cost/native.rs').read_text()
         self.assertIn('use oasis7_runtime_host::simulator_archive::archive::WorldEvent;', example)
         self.assertIn('use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;', example)
         self.assertNotIn('oasis7::simulator', example)

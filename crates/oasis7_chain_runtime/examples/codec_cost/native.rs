@@ -95,7 +95,7 @@ fn sample(label: &str, response: &ViewerResponse, iterations: usize) -> serde_js
         "iterations_per_sample":iterations, "string_capacity_bytes":string_capacities, "samples":rows})
 }
 
-fn main() {
+pub(super) fn run() {
     let small = ViewerResponse::Error {
         message: "unsupported action".into(),
     };

@@ -1,11 +1,18 @@
-use std::env;
-use std::process;
-
-use oasis7_chain_runtime::viewer_server::{ViewerServer, ViewerServerConfig};
-use oasis7_observability::init_tracing;
-use tracing::{error, info};
-
+#[cfg(target_arch = "wasm32")]
 fn main() {
+    eprintln!("offline viewer playback requires a native build");
+    std::process::exit(64);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() {
+    use std::env;
+    use std::process;
+
+    use oasis7_chain_runtime::viewer_server::{ViewerServer, ViewerServerConfig};
+    use oasis7_observability::init_tracing;
+    use tracing::{error, info};
+
     init_tracing("oasis7_viewer_server");
     let mut args = env::args().skip(1);
     let world_dir = args.next().unwrap_or_else(|| ".".to_string());
