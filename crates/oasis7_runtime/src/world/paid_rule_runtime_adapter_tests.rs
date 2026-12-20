@@ -204,10 +204,12 @@ impl SingleNodePlanFixture {
             .windows(64)
             .position(|s| s == req0.trace_id.as_bytes())
             .unwrap();
-        // Find the single byte after the trace_id that advances from '0' (or CBOR 0) to '1' (or CBOR 1) for `first`.
-        let ord_in_offset = (trace_in_offset + 64..req0.input.len())
-            .find(|&idx| req0.input[idx] == b'0' && req1.input[idx] == b'1')
-            .expect("JSON row ordinal byte in canonical request input");
+        assert_eq!(req0.input.len(), req1.input.len());
+        // Find the single CBOR ordinal byte outside trace_id that advances from 0x00 to 0x01 for `first`.
+        let ord_in_offset = (0..req0.input.len())
+            .filter(|&idx| !(trace_in_offset..trace_in_offset + 64).contains(&idx))
+            .find(|&idx| req0.input[idx] == 0 && req1.input[idx] == 1)
+            .expect("CBOR row ordinal byte in canonical request input");
 
         let trace_placeholder = "x".repeat(64);
         let raw_template = encode_canonical_cbor(&ModuleOutput {
