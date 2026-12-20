@@ -45,7 +45,7 @@ use crate::{
         capability_authorization_command_stage::IndexedCommandControl,
         paged_actions::{
             commands::authorization::tick::TickFrame,
-            tests::{limits, no_stop, pages, parent, quota, work},
+            tests::{limits, no_stop, parent, quota, work},
         },
         paid_rule_budget_scope::runtime_adapter::PaidRuleFailureKind,
         rules::factory_wear_rule_adapter::{
@@ -630,8 +630,7 @@ fn governed_upgrade_v0_rollback_stage_s1_resume_replay_and_fail_closed_non_fallb
 
         {
             let replay_mem = MemoryBudget::new(256 << 20, 0).unwrap();
-            let rp = pages(&replay_mem);
-            let (cold, _) = bootstrap_paged_owner(baseline_world.clone(), &replay_mem);
+            let (cold, rp) = bootstrap_paged_owner(baseline_world.clone(), &replay_mem);
             let p_tx = parent(cold.roots().clone());
             let fence = p_tx.fence().unwrap();
             let mut tx =
