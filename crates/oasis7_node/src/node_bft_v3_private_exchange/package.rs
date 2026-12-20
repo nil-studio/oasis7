@@ -117,7 +117,6 @@ fn validate_dependency_nodes(nodes: &[(String, Vec<u8>)]) -> Result<(), String> 
     Ok(())
 }
 
-#[allow(dead_code)] // Dark #8337. No production switch until joint admission review.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum PaidPackageError {
     Binding(String),
@@ -125,10 +124,9 @@ pub(super) enum PaidPackageError {
     Dependency(String),
 }
 
-/// Dark #8337. Validate a V3 private candidate package under `MemoryBudget`.
+/// Validate a V3 private candidate package under `MemoryBudget`.
 /// Returned `PaidPrivateActions` keeps its own reservation after `raw_actions` drops;
 /// any failure drops decoded actions and refunds their budget before returning.
-#[allow(dead_code)] // dark: #8337
 pub(super) fn validate_paid(
     public_value: &BftHeaderValueV3,
     raw_actions: &oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
@@ -161,14 +159,33 @@ pub(super) fn validate_paid(
 }
 
 pub(super) fn validate(p: &NodeBftPrivateCandidatePackageV3) -> Result<(), String> {
-    // Binding owns a clone. Reject malformed public material by reference first.
-    p.candidate.public_value.header.validate()?;
-    p.candidate.public_value.execution_commitment.validate()?;
-    oasis7_consensus::formal_bft_payload_v3::ValidatedBftPrivatePayloadV3::decode(
-        p.candidate.public_value.validate_binding()?,
-        &p.candidate.actions_cbor,
-    )?;
-    validate_dependency_nodes(&p.dependency_nodes)
+    if p.candidate.actions_cbor.len() > oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 {
+        return Err("private actions byte capacity".into());
+    }
+    let memory = oasis7_proto::memory_budget::MemoryBudget::new(16 << 20, 0)
+        .map_err(|_| "private package decode memory budget".to_string())?;
+    let bytes = p.candidate.actions_cbor.clone();
+    let raw = memory
+        .reserve(
+            bytes.capacity(),
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .map_err(|_| "private package raw wire memory budget".to_string())?
+        .retain(bytes);
+    let mut work = raw.len().saturating_mul(4).saturating_add(4096);
+    let _paid = validate_paid(
+        &p.candidate.public_value,
+        &raw,
+        &p.dependency_nodes,
+        &memory,
+        &mut work,
+        &mut || false,
+    )
+    .map_err(|err| match err {
+        PaidPackageError::Binding(msg) | PaidPackageError::Dependency(msg) => msg,
+        PaidPackageError::Actions(err) => format!("private actions rejected: {err:?}"),
+    })?;
+    Ok(())
 }
 /// Count canonical serialized bytes before any full encoded Vec allocation.
 /// This avoids the geometric `Vec` growth of `serde_cbor::to_vec` coexisting

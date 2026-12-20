@@ -385,6 +385,62 @@ impl StarterRows<'_> {
         }
         Ok(())
     }
+    pub(in super::super) fn transfer_nonce<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<u64>> {
+        pay_lookup(self.monetary.transfers.len(), key, ctx)?;
+        if let Some(&n) = self.monetary.transfers.get(key) {
+            return Ok(Some(n));
+        }
+        pay_lookup(self.base.main_token_transfer_nonces.len(), key, ctx)?;
+        Ok(self.base.main_token_transfer_nonces.get(key).copied())
+    }
+    pub(in super::super) fn apply_recorded_main_token_transfer<C: FnMut() -> bool>(
+        &mut self,
+        event: &DomainEvent,
+        now: u64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        let DomainEvent::MainTokenTransferred {
+            from_account_id: f,
+            to_account_id: t,
+            amount,
+            nonce,
+            asset_id: a,
+            memo: m,
+        } = event
+        else {
+            return Err(invalid());
+        };
+        let action = Action::TransferMainToken {
+            from_account_id: f.clone(),
+            to_account_id: t.clone(),
+            amount: *amount,
+            nonce: *nonce,
+            asset_id: a.clone(),
+            memo: m.clone(),
+            chain_id: None,
+            network_id: None,
+            tx_version: None,
+            tx_type: None,
+            valid_until_unix_ms: None,
+            max_fee: None,
+            fee_asset_id: None,
+            application_payload_hash: None,
+            client_request_id: None,
+        };
+        let env = ActionEnvelope {
+            id: 0,
+            action,
+            governance_authorization: None,
+            committed_recipe_origin: None,
+        };
+        let (_, changes) = self.decide_money(&env, None, now, maximum, ctx)?;
+        self.install_money(changes.ok_or_else(invalid)?.0, maximum, ctx)
+    }
 }
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where

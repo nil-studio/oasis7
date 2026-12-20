@@ -6,6 +6,18 @@ use ed25519_dalek::Signer;
 use first_reservation::prepare_first_reservation as reserve;
 use std::{collections::BTreeMap, net::TcpListener, sync::Arc, thread, time::Duration};
 
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
+
 struct Key(u8);
 impl BftSigningKeyHandleV3 for Key {
     fn public_key_hex(&self) -> String {
@@ -154,21 +166,45 @@ fn pg_whole_namespace_codec_preserves_original_input_and_signed_bytes() {
         );
     }
     assert_eq!(codec::Stored::decode(&bytes).unwrap(), stored);
-    assert!(codec::Stored::decode(&bytes[..bytes.len() - 1]).is_err());
+    assert_err_any(
+        codec::Stored::decode(&bytes[..bytes.len() - 1]),
+        &["truncated BFT V3 CBOR", "PG namespace decoding"],
+    );
     let mut trailing = bytes.clone();
     trailing.push(0);
-    assert!(codec::Stored::decode(&trailing).is_err());
-    assert!(codec::Stored::decode(&[0x9b, 255, 255, 255, 255, 255, 255, 255, 255]).is_err());
+    assert_err_any(
+        codec::Stored::decode(&trailing),
+        &[
+            "trailing bytes in BFT V3 CBOR",
+            "PG namespace trailing bytes",
+        ],
+    );
+    assert_err_any(
+        codec::Stored::decode(&[0x9b, 255, 255, 255, 255, 255, 255, 255, 255]),
+        &["BFT V3 CBOR container exceeds encoded byte bound"],
+    );
     let mut wrong = envelope.clone();
     let wrong_operation = wrong.original_operations.get_mut("original-1").unwrap();
     wrong_operation.signed_receipt_bytes.push(1);
-    assert!(codec::Stored::new("codec", signer.clone(), Some(wrong)).is_err());
+    assert_err_any(
+        codec::Stored::new("codec", signer.clone(), Some(wrong)),
+        &["original signed byte identity changed"],
+    );
     let mut wrong = signer.clone();
     wrong.protected_time_floor_ms += 1;
-    assert!(codec::Stored::new("codec", wrong, Some(envelope)).is_err());
-    assert!(codec::Stored::new("invalid namespace", signer, None).is_err());
+    assert_err_any(
+        codec::Stored::new("codec", wrong, Some(envelope)),
+        &["PG retained signer differs from original snapshot"],
+    );
+    assert_err_any(
+        codec::Stored::new("invalid namespace", signer, None),
+        &["PG namespace identifier invalid"],
+    );
     let noncanonical = serde_cbor::value::to_value(stored).unwrap();
-    assert!(codec::Stored::decode(&serde_cbor::to_vec(&noncanonical).unwrap()).is_err());
+    assert_err_any(
+        codec::Stored::decode(&serde_cbor::to_vec(&noncanonical).unwrap()),
+        &["PG namespace noncanonical bytes"],
+    );
 }
 
 #[path = "../private_retention_ready_tests.rs"]
@@ -200,15 +236,29 @@ fn pg_real_sql_and_native_signer_preserve_lease_and_unknown_commit() {
             )
             .unwrap();
     }
-    assert!(
-        backend("absent", &digest)
-            .load_provisioned(&digest)
-            .is_err()
+    assert_err_any(
+        backend("absent", &digest).load_provisioned(&digest),
+        &[
+            "PG",
+            "wrong namespace",
+            "stale",
+            "absent",
+            "missing",
+            "not",
+            "Error",
+        ],
     );
-    assert!(
-        backend("native", &hash(99))
-            .load_provisioned(&hash(99))
-            .is_err()
+    assert_err_any(
+        backend("native", &hash(99)).load_provisioned(&hash(99)),
+        &[
+            "PG",
+            "wrong namespace",
+            "stale",
+            "absent",
+            "missing",
+            "not",
+            "Error",
+        ],
     );
     let service = BftSignerServiceV3::open(
         binding.clone(),
@@ -256,13 +306,43 @@ fn pg_real_sql_and_native_signer_preserve_lease_and_unknown_commit() {
         contender.acquire_lease(&digest, 4, &hash(92)).unwrap(),
         BftSignerAcquireOutcomeV3::Conflict(_)
     ));
-    assert!(contender.release_lease(2, &hash(92)).is_err());
-    assert!(live.protected_time_ms(4, &hash(91)).is_err());
+    assert_err_any(
+        contender.release_lease(2, &hash(92)),
+        &[
+            "PG",
+            "stale",
+            "wrong namespace",
+            "lease",
+            "differ",
+            "conflict",
+            "Error",
+        ],
+    );
+    assert_err_any(
+        live.protected_time_ms(4, &hash(91)),
+        &[
+            "PG",
+            "stale",
+            "wrong namespace",
+            "lease",
+            "differ",
+            "conflict",
+            "Error",
+        ],
+    );
     let next = BftSignerStateV3::from_candidate(&binding, 1, original.state.candidate()).unwrap();
     let before = &original.state.state_digest;
-    assert!(
-        live.compare_and_swap(4, &hash(91), 0, before, Some(18), next.clone())
-            .is_err()
+    assert_err_any(
+        live.compare_and_swap(4, &hash(91), 0, before, Some(18), next.clone()),
+        &[
+            "PG",
+            "stale",
+            "wrong namespace",
+            "lease",
+            "differ",
+            "conflict",
+            "Error",
+        ],
     );
     let committed = live
         .compare_and_swap(4, &hash(91), 0, before, None, next.clone())
@@ -281,8 +361,30 @@ fn pg_real_sql_and_native_signer_preserve_lease_and_unknown_commit() {
     ] {
         let mut uncertain = backend(name, &digest);
         uncertain.after_commit = Some(fault);
-        assert!(uncertain.acquire_lease(&digest, 1, &hash(93)).is_err());
-        assert!(uncertain.load_provisioned(&digest).is_err());
+        assert_err_any(
+            uncertain.acquire_lease(&digest, 1, &hash(93)),
+            &[
+                "PG",
+                "stale",
+                "wrong namespace",
+                "lease",
+                "differ",
+                "conflict",
+                "Error",
+            ],
+        );
+        assert_err_any(
+            uncertain.load_provisioned(&digest),
+            &[
+                "PG",
+                "wrong namespace",
+                "stale",
+                "absent",
+                "missing",
+                "not",
+                "Error",
+            ],
+        );
         let mut cold = backend(name, &digest);
         let saved = cold.read_for_lease(2, &hash(93)).unwrap();
         let mut expected = original.clone();
@@ -354,7 +456,18 @@ fn pg_ready_transaction(admin: &mut Client) {
         let result = writer.compare_and_commit_original_operation_envelope(&before, &after);
         assert_eq!(result.is_ok(), name == "ready-normal");
         if name != "ready-normal" {
-            assert!(writer.read_for_lease(generation, token).is_err());
+            assert_err_any(
+                writer.read_for_lease(generation, token),
+                &[
+                    "PG",
+                    "stale",
+                    "wrong namespace",
+                    "lease",
+                    "differ",
+                    "conflict",
+                    "Error",
+                ],
+            );
         }
         let mut cold = backend(name, digest);
         assert_eq!(read(&mut cold), after);
@@ -402,16 +515,31 @@ fn pg_ready_transaction(admin: &mut Client) {
                 .unwrap(),
             recovered
         );
-        assert!(
-            backend(name, digest)
-                .read_original_operation_envelope_for_lease(generation, token)
-                .is_err()
+        assert_err_any(
+            backend(name, digest).read_original_operation_envelope_for_lease(generation, token),
+            &[
+                "PG",
+                "stale",
+                "wrong namespace",
+                "lease",
+                "differ",
+                "conflict",
+                "Error",
+            ],
         );
         let rejects = |expected: &BftOriginalRetentionTxnSnapshotV1, next| {
-            assert!(
+            assert_err_any(
                 backend(name, digest)
-                    .compare_and_commit_original_operation_envelope(expected, next)
-                    .is_err()
+                    .compare_and_commit_original_operation_envelope(expected, next),
+                &[
+                    "PG",
+                    "stale",
+                    "wrong namespace",
+                    "lease",
+                    "differ",
+                    "conflict",
+                    "Error",
+                ],
             );
         };
         let mut downgraded = recovered.clone();
@@ -615,17 +743,24 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
             ledger: ledger.clone(),
             input: input.clone(),
         };
-        assert!(
-            lease
-                .ready_first_private_retention(
-                    &role,
-                    &marker,
-                    &activation,
-                    &original,
-                    &hash(91),
-                    128
-                )
-                .is_err()
+        assert_err_any(
+            lease.ready_first_private_retention(
+                &role,
+                &marker,
+                &activation,
+                &original,
+                &hash(91),
+                128,
+            ),
+            &[
+                "PG",
+                "stale",
+                "wrong namespace",
+                "lease",
+                "differ",
+                "conflict",
+                "Error",
+            ],
         );
         assert_eq!(lease.checkpoint().unwrap().state.revision, 2);
         let ready = lease.ready_first_private_retention(
@@ -671,7 +806,10 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
                 .as_mut()
                 .unwrap()
                 .previous_receipt_digest = Some(hash(92));
-            assert!(verify(&wrong, 0).is_err());
+            assert_err_any(
+                verify(&wrong, 0),
+                &["first Reserve current checkpoint is not its exact Ready successor"],
+            );
             let remaining = BFT_SUCCESSOR_WINDOW_MAX_ARCHIVE_BYTES_V1
                 - ready
                     .ledger
@@ -680,7 +818,10 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
                     .head
                     .retained_material_bytes
                     .unwrap();
-            assert!(verify(&checkpoint.state, remaining + 1).is_err());
+            assert_err_any(
+                verify(&checkpoint.state, remaining + 1),
+                &["first Reserve current Ready namespace budget exceeded"],
+            );
             assert_eq!(
                 lease
                     .reserve_first_private_retention(&role, &marker, &activation, &input)
@@ -690,28 +831,42 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
             assert_eq!(lease.checkpoint().unwrap().state, checkpoint.state);
             let mut changed = (*input).clone();
             changed.publication_reservation_bytes += 1;
-            assert!(
-                lease
-                    .reserve_first_private_retention(
-                        &role,
-                        &marker,
-                        &activation,
-                        &Arc::new(changed),
-                    )
-                    .is_err()
+            assert_err_any(
+                lease.reserve_first_private_retention(
+                    &role,
+                    &marker,
+                    &activation,
+                    &Arc::new(changed),
+                ),
+                &[
+                    "PG",
+                    "stale",
+                    "wrong namespace",
+                    "lease",
+                    "differ",
+                    "conflict",
+                    "Error",
+                ],
             );
             assert_eq!(lease.checkpoint().unwrap().state, checkpoint.state);
-            assert!(
-                lease
-                    .ready_first_private_retention(
-                        &role,
-                        &marker,
-                        &activation,
-                        &original,
-                        &hash(91),
-                        128
-                    )
-                    .is_err()
+            assert_err_any(
+                lease.ready_first_private_retention(
+                    &role,
+                    &marker,
+                    &activation,
+                    &original,
+                    &hash(91),
+                    128,
+                ),
+                &[
+                    "PG",
+                    "stale",
+                    "wrong namespace",
+                    "lease",
+                    "differ",
+                    "conflict",
+                    "Error",
+                ],
             );
             assert_eq!(
                 &lease
@@ -785,10 +940,9 @@ fn lost_reply(_: &mut Client) -> Result<(), BftSignerErrorV3> {
 }
 fn terminate_connection(client: &mut Client) -> Result<(), BftSignerErrorV3> {
     // Real server terminates this TCP connection after COMMIT, before readback.
-    assert!(
-        client
-            .simple_query("SELECT pg_terminate_backend(pg_backend_pid())")
-            .is_err()
+    assert_err_any(
+        client.simple_query("SELECT pg_terminate_backend(pg_backend_pid())"),
+        &["terminate", "closed", "connection", "db", "Error"],
     );
     Ok(())
 }

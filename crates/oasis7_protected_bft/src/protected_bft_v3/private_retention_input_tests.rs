@@ -2,6 +2,18 @@ use super::super::successor_archive_store::tests::Scratch;
 use super::*;
 use sha2::{Digest, Sha256};
 
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
+
 fn vector() -> BftPrivateRetentionAdmissionInputV1 {
     BftPrivateRetentionAdmissionInputV1 {
         schema_version: 1,
@@ -65,7 +77,10 @@ fn private_retention_input_typed_exact_codec_has_fixed_independent_byte_hash_ora
         .unwrap();
     let mut extra = bytes;
     extra.push(0);
-    assert!(BftPrivateRetentionAdmissionInputV1::from_canonical_bytes(&extra).is_err());
+    assert_err_any(
+        BftPrivateRetentionAdmissionInputV1::from_canonical_bytes(&extra),
+        &["admission", "noncanonical", "decode", "capacity", "length"],
+    );
 }
 #[test]
 fn private_retention_input_preserves_existing_dependency_object_exact_bound() {
@@ -107,7 +122,10 @@ fn private_retention_input_preserves_existing_dependency_object_exact_bound() {
     input
         .objects
         .sort_by(|a, b| a.reference.digest.cmp(&b.reference.digest));
-    assert!(input.canonical_bytes().is_err());
+    assert_err_any(
+        input.canonical_bytes(),
+        &["admission", "noncanonical", "decode", "capacity", "length"],
+    );
 }
 
 #[test]
@@ -117,32 +135,98 @@ fn private_retention_cold_archive_demands_exact_source_key_objects_and_first_cha
     let expected = input.descriptor().unwrap();
     let store = directory.store();
 
-    assert!(store.load_original_admission_input(&expected).is_err());
+    assert_err_any(
+        store.load_original_admission_input(&expected),
+        &[
+            "NotFound",
+            "No such file",
+            "missing",
+            "absent",
+            "admission",
+            "CAS",
+            "digest",
+            "corrupt",
+        ],
+    );
     let mut repriced = input.clone();
     repriced.publication_reservation_bytes += 1;
-    assert!(
-        store
-            .persist_original_admission_input(&expected, &repriced)
-            .is_err()
+    assert_err_any(
+        store.persist_original_admission_input(&expected, &repriced),
+        &[
+            "admission",
+            "reference",
+            "CAS",
+            "digest",
+            "object",
+            "capacity",
+        ],
     );
-    assert!(store.load_original_admission_input(&expected).is_err());
+    assert_err_any(
+        store.load_original_admission_input(&expected),
+        &[
+            "NotFound",
+            "No such file",
+            "missing",
+            "absent",
+            "admission",
+            "CAS",
+            "digest",
+            "corrupt",
+        ],
+    );
     let raw = input.canonical_bytes().unwrap();
     let mut wrong_raw = raw.clone();
     wrong_raw.push(0);
-    assert!(
-        store
-            .persist_original_admission_input_raw(&expected, &wrong_raw)
-            .is_err()
+    assert_err_any(
+        store.persist_original_admission_input_raw(&expected, &wrong_raw),
+        &[
+            "admission",
+            "reference",
+            "CAS",
+            "digest",
+            "object",
+            "capacity",
+        ],
     );
-    assert!(store.load_original_admission_input(&expected).is_err());
+    assert_err_any(
+        store.load_original_admission_input(&expected),
+        &[
+            "NotFound",
+            "No such file",
+            "missing",
+            "absent",
+            "admission",
+            "CAS",
+            "digest",
+            "corrupt",
+        ],
+    );
     let mut wrong_descriptor = expected.clone();
     wrong_descriptor.admission_digest = "fe".repeat(32);
-    assert!(
-        store
-            .persist_original_admission_input_raw(&wrong_descriptor, &raw)
-            .is_err()
+    assert_err_any(
+        store.persist_original_admission_input_raw(&wrong_descriptor, &raw),
+        &[
+            "admission",
+            "reference",
+            "CAS",
+            "digest",
+            "object",
+            "capacity",
+        ],
     );
-    assert!(store.load_original_admission_input(&expected).is_err());
+    assert_err_any(
+        store.load_original_admission_input(&expected),
+        &[
+            "NotFound",
+            "No such file",
+            "missing",
+            "absent",
+            "admission",
+            "CAS",
+            "digest",
+            "corrupt",
+        ],
+    );
     store
         .persist_original_admission_input_raw(&expected, &raw)
         .unwrap();
@@ -177,24 +261,55 @@ fn private_retention_cold_archive_demands_exact_source_key_objects_and_first_cha
             ..expected.clone()
         },
     ] {
-        assert!(cold.load_original_admission_input(&wrong).is_err());
+        assert_err_any(
+            cold.load_original_admission_input(&wrong),
+            &[
+                "NotFound",
+                "No such file",
+                "missing",
+                "absent",
+                "admission",
+                "CAS",
+                "digest",
+                "corrupt",
+            ],
+        );
     }
     let mut invalid = input.clone();
     invalid.schema_version = 2;
-    assert!(
+    assert_err_any(
         BftPrivateRetentionAdmissionInputV1::from_canonical_bytes(
-            &serde_cbor::to_vec(&invalid).unwrap()
-        )
-        .is_err()
+            &serde_cbor::to_vec(&invalid).unwrap(),
+        ),
+        &["admission", "noncanonical", "decode", "capacity", "length"],
     );
     invalid.schema_version = 1;
     invalid.objects.pop();
-    assert!(
-        cold.persist_original_admission_input(&expected, &invalid)
-            .is_err()
+    assert_err_any(
+        cold.persist_original_admission_input(&expected, &invalid),
+        &[
+            "admission",
+            "reference",
+            "CAS",
+            "digest",
+            "object",
+            "capacity",
+        ],
     );
     std::fs::write(directory.blob(&expected.object), b"corrupted original").unwrap();
-    assert!(cold.load_original_admission_input(&expected).is_err());
+    assert_err_any(
+        cold.load_original_admission_input(&expected),
+        &[
+            "NotFound",
+            "No such file",
+            "missing",
+            "absent",
+            "admission",
+            "CAS",
+            "digest",
+            "corrupt",
+        ],
+    );
 }
 
 #[test]
@@ -312,16 +427,24 @@ fn original_stream_requires_an_unchanged_second_pass_and_exact_reference() {
     let expected = input.descriptor().unwrap();
     let raw = input.canonical_bytes().unwrap();
     for fault in [0, 1, 2] {
-        assert!(
+        assert_err_any(
             BftPrivateRetentionAdmissionInputV1::from_canonical_reader(
                 &expected,
                 Changed {
                     bytes: io::Cursor::new(raw.clone()),
                     rewinds: 0,
-                    fault
+                    fault,
                 },
-            )
-            .is_err()
+            ),
+            &[
+                "admission",
+                "noncanonical",
+                "InvalidData",
+                "UnexpectedEof",
+                "fault",
+                "simulated",
+                "bytes",
+            ],
         );
     }
     for malformed in [
@@ -333,19 +456,35 @@ fn original_stream_requires_an_unchanged_second_pass_and_exact_reference() {
         },
         oasis7_cas::to_canonical_cbor(&input).unwrap(),
     ] {
-        assert!(
+        assert_err_any(
             BftPrivateRetentionAdmissionInputV1::from_canonical_reader(
                 &expected,
                 io::Cursor::new(malformed),
-            )
-            .is_err()
+            ),
+            &[
+                "admission",
+                "noncanonical",
+                "InvalidData",
+                "UnexpectedEof",
+                "fault",
+                "simulated",
+                "bytes",
+            ],
         );
     }
     let mut wrong = expected;
     wrong.object.bytes += 1;
-    assert!(
-        BftPrivateRetentionAdmissionInputV1::from_canonical_reader(&wrong, io::Cursor::new(raw))
-            .is_err()
+    assert_err_any(
+        BftPrivateRetentionAdmissionInputV1::from_canonical_reader(&wrong, io::Cursor::new(raw)),
+        &[
+            "admission",
+            "noncanonical",
+            "InvalidData",
+            "UnexpectedEof",
+            "fault",
+            "simulated",
+            "bytes",
+        ],
     );
 }
 
@@ -382,12 +521,20 @@ fn original_stream_rejects_malformed_identifiers_in_raw_and_compressed_cas() {
         let mut expected = input.descriptor().unwrap();
         expected.object.digest = blake3::hash(&malformed).to_hex().to_string();
         expected.object.bytes = malformed.len() as u64;
-        assert!(
+        assert_err_any(
             BftPrivateRetentionAdmissionInputV1::from_canonical_reader(
                 &expected,
                 Cursor::new(&malformed),
-            )
-            .is_err()
+            ),
+            &[
+                "admission",
+                "noncanonical",
+                "InvalidData",
+                "UnexpectedEof",
+                "fault",
+                "simulated",
+                "bytes",
+            ],
         );
         let directory = Scratch::new();
         let store = directory.store();
@@ -400,11 +547,18 @@ fn original_stream_rejects_malformed_identifiers_in_raw_and_compressed_cas() {
             if raw {
                 std::fs::write(directory.blob(&expected.object), &malformed).unwrap();
             }
-            assert!(
-                directory
-                    .store()
-                    .load_original_admission_input(&expected)
-                    .is_err()
+            assert_err_any(
+                directory.store().load_original_admission_input(&expected),
+                &[
+                    "NotFound",
+                    "No such file",
+                    "missing",
+                    "absent",
+                    "admission",
+                    "CAS",
+                    "digest",
+                    "corrupt",
+                ],
             );
         }
     }

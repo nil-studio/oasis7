@@ -74,6 +74,7 @@ pub(in super::super) struct Admitted<'a> {
     pub(in super::super) source: BatchSource<'a>,
     pub(in super::super) tick: u64,
     pub(in super::super) ordered: ReservedValue<Vec<Original<'a>>>,
+    pub(in super::super) consumed: BlobRefList,
     pub(in super::super) lease: Option<AssetLease<'a>>,
     fee: std::sync::Arc<MemoryReservation>,
 }
@@ -205,7 +206,6 @@ where
                     )?;
                     if meta.tick != tick
                         || !original.uses_budget(ctx.memory_budget())
-                        || meta.consumed.iter().next().is_some()
                         || *blake3::hash(bytes).as_bytes() != ctx.root_digest(roots)?
                     {
                         return Err(PagedActionError::Invalid("Stage S1 replay parent"));
@@ -343,28 +343,36 @@ where
         }
         let lease = self.contribute(|ctx| {
             watermarks.preflight(&ordered, ctx)?;
-            let BatchSource::Live { parent, assets } = source else {
-                return Ok(None);
-            };
-            if !fresh {
-                return Ok(None);
-            }
-            let memory = ctx.memory_budget().clone();
-            assets
-                .lease_assets_for_world_metered(
-                    &union,
-                    tick,
-                    parent.world(),
-                    &memory,
-                    |visits, bytes| ctx.charge_work(visits, bytes),
-                )
-                .map(Some)
-                .map_err(|e| match e {
-                    MeteredAssetLeaseError::Work(e) => e.into(),
-                    MeteredAssetLeaseError::Retention(_) => {
-                        PagedActionError::Invalid("Stage S1 fresh asset lease")
+            match source {
+                BatchSource::Replay(original) => {
+                    ctx.charge_work(1, size_of::<BlobRefList>() as u64)?;
+                    if original.metadata().consumed != &union {
+                        return Err(PagedActionError::Invalid("Stage S1 replay consumed assets"));
                     }
-                })
+                    Ok(None)
+                }
+                BatchSource::Live { parent, assets } => {
+                    if !fresh {
+                        return Ok(None);
+                    }
+                    let memory = ctx.memory_budget().clone();
+                    assets
+                        .lease_assets_for_world_metered(
+                            &union,
+                            tick,
+                            parent.world(),
+                            &memory,
+                            |visits, bytes| ctx.charge_work(visits, bytes),
+                        )
+                        .map(Some)
+                        .map_err(|e| match e {
+                            MeteredAssetLeaseError::Work(e) => e.into(),
+                            MeteredAssetLeaseError::Retention(_) => {
+                                PagedActionError::Invalid("Stage S1 fresh asset lease")
+                            }
+                        })
+                }
+            }
         })?;
         let fee = std::sync::Arc::new(guard);
         self.stage_s1_batch = Some(self.contribute(|ctx| {
@@ -380,6 +388,7 @@ where
             source,
             tick,
             ordered: ordered_fee.retain(ordered),
+            consumed: union,
             lease,
             fee,
         })

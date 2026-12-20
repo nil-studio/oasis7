@@ -111,15 +111,32 @@ impl Data {
                 return Err("Node H retention record contains candidate data".into());
             }
         } else {
-            let value = self
-                .value
-                .as_ref()
-                .ok_or("Node candidate has no public value")?;
-            if value.execution_commitment.height != self.height {
-                return Err("Node private candidate height differs from commitment".into());
+            if self.actions_cbor.len() > oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 {
+                return Err("original Node private candidate binding rejected".into());
             }
-            ValidatedBftPrivatePayloadV3::decode(value.validate_binding()?, &self.actions_cbor)
-                .map_err(|_| "original Node private candidate binding rejected")?;
+            let memory = oasis7_proto::memory_budget::MemoryBudget::new(16 << 20, 0)
+                .map_err(|_| "original Node private candidate binding rejected".to_string())?;
+            let raw_bytes = self.actions_cbor.clone();
+            let raw = memory
+                .reserve(
+                    raw_bytes.capacity(),
+                    oasis7_proto::memory_budget::MemoryClass::Ordinary,
+                )
+                .map_err(|_| "original Node private candidate binding rejected".to_string())?
+                .retain(raw_bytes);
+            let mut work = raw.len().saturating_mul(4).saturating_add(4096);
+            self.decode_paid_actions(&raw, &memory, &mut work, &mut || false)
+                .map_err(|err| match err {
+                    paid::PaidStoreError::Record(msg) => msg,
+                    paid::PaidStoreError::Actions(decode_err) => {
+                        let _ = decode_err;
+                        "original Node private candidate binding rejected".into()
+                    }
+                    paid::PaidStoreError::Catalog(catalog_err) => {
+                        let _ = catalog_err;
+                        "original Node private candidate binding rejected".into()
+                    }
+                })?;
         }
         Ok(())
     }

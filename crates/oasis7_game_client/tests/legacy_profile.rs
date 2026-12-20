@@ -123,13 +123,15 @@ fn original_runtime_fixture_preserves_all_legacy_operations_and_results() {
         };
         signed.signature_hex.clear();
         assert!(WorldReadProjectionV1::derive_correlation(correlation.key.world, &forged).is_err());
-        assert!(validate_canonical_result("wrong-key", &value).is_err());
+        assert!(validate_canonical_result_fields("wrong-key", &result).is_err());
         let mut invalid = value.clone();
         invalid["committed_height"] = json!(0);
-        assert!(validate_canonical_result(&key, &invalid).is_err());
+        let decoded: CanonicalIntentResultV1 = serde_json::from_value(invalid).unwrap();
+        assert!(validate_canonical_result_fields(&key, &decoded).is_err());
         let mut invalid = value;
         invalid["request"]["signed_payload"]["payload"]["signature_hex"] = json!("00");
-        assert!(validate_canonical_result(&key, &invalid).is_err());
+        let decoded: CanonicalIntentResultV1 = serde_json::from_value(invalid).unwrap();
+        assert!(validate_canonical_result_fields(&key, &decoded).is_err());
     }
 }
 

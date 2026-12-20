@@ -129,6 +129,7 @@ enum Domain {
     Monetary(u64),
     Reward(u64),
     Restricted(u64),
+    SpatialBeacon(Option<u64>),
 }
 
 impl Domain {
@@ -185,6 +186,7 @@ impl Domain {
             | Self::GameplayFinalization
             | Self::CrisisTail
             | Self::GovernedManifest => event.caused_by.is_none(),
+            Self::SpatialBeacon(cause) => event.caused_by == cause.map(CausedBy::Action),
             Self::AllianceAction(action_id) | Self::WarDeclaration(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
             }
@@ -221,6 +223,19 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::WarConcluded { .. })
             ),
+            Self::SpatialBeacon(cause) => match body {
+                WorldEventBody::ModuleStateUpdated(_)
+                | WorldEventBody::Domain(
+                    crate::DomainEvent::MaterialTransferred { .. }
+                    | crate::DomainEvent::ResourceTransferred { .. }
+                    | crate::DomainEvent::MainTokenTransferred { .. }
+                    | crate::DomainEvent::AgentRegistered { .. },
+                ) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => Some(*action_id) == cause,
+                _ => false,
+            },
             Self::CrisisTail => matches!(
                 body,
                 WorldEventBody::Domain(
@@ -588,38 +603,6 @@ impl TrustedCommandStage<'_> {
             ));
         }
         Ok(self.latest_journal_event())
-    }
-
-    // dark: #8600
-    pub(in crate::world) fn append_indexed_organization_activity_close<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        event: OwnedTickEvent,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        self.append_owned_module_event(
-            io,
-            event,
-            Domain::OrganizationActivityClose,
-            |stage, next| {
-                let prior = stage
-                    .latest_journal_event()
-                    .ok_or(PagedActionError::Invalid(
-                        "organization activity close predecessor missing",
-                    ))?;
-                if organization_close_predecessor(&next.body) != Some(prior.id) {
-                    return Err(PagedActionError::Invalid(
-                        "organization activity close predecessor moved",
-                    ));
-                }
-                Ok(())
-            },
-            |_, _| Ok(()),
-        )
     }
 
     pub(in crate::world) fn module_event_metadata(&self) -> TickEventMeta<'static> {

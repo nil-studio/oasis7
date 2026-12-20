@@ -18,6 +18,7 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
         Ok(self.factories.read(id, self.ctx)?.map(|read| {
             let row = read.factory();
             RecipeFactory {
+                site_id: &row.site_id,
                 builder: &row.builder_agent_id,
                 slots: self
                     .factories
@@ -143,9 +144,15 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
             .map(|profile| (profile.product_id.as_str(), profile.unlock_stage.as_str())))
     }
 
+    fn scale_mining_output(&mut self, s: &str, r: &str, k: &str, a: i64) -> Result<i64> {
+        self.scale_mining_amount(s, r, k, a)
+    }
+
     fn output_container_capacity(
         &mut self,
         factory_id: &str,
+        _site_id: &str,
+        _recipe_id: &str,
         _produce: &[MaterialStack],
         _byproducts: &[MaterialStack],
     ) -> Result<std::result::Result<(), Box<oasis7_agent_api::world_action::OutputContainerFull>>>
@@ -311,7 +318,8 @@ fn reserve_assembly<T, V, C: FnMut() -> bool>(
 fn assembly<C: FnMut() -> bool>(
     world: &crate::world::World,
     transit: &TransitRows<'_>,
-    request: RecipeRequest<'_>,
+    consume_input: &[MaterialStack],
+    produce_input: &[MaterialStack],
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<(Vec<MaterialStack>, MemoryReservation)> {
@@ -323,7 +331,7 @@ fn assembly<C: FnMut() -> bool>(
         text = text.checked_add(stack.kind.len()).ok_or_else(invalid)?;
         Ok(())
     };
-    for stack in &request.plan.consume {
+    for stack in consume_input {
         add(stack, ctx)?;
     }
     let changes = &transit.industry.products;
@@ -333,7 +341,7 @@ fn assembly<C: FnMut() -> bool>(
             .map(|row| &*row.0)
             .or_else(|| world.product_profile(key))
     };
-    for stack in &request.plan.produce {
+    for stack in produce_input {
         if !changes.is_empty() {
             pay_lookup(changes.len(), &stack.kind, ctx)?;
             pay_lookup(changes.len(), &stack.kind, ctx)?;
@@ -351,8 +359,8 @@ fn assembly<C: FnMut() -> bool>(
     }
     let fee = reserve_assembly::<MaterialStack, i64, _>(count, text, maximum, ctx)?;
     let rows = oasis7_world_state::state::apply_domain_event_industry_helpers::recipe_consume_with_product_lookup(
-        &request.plan.consume,
-        &request.plan.produce,
+        consume_input,
+        produce_input,
         product,
     );
     Ok((rows, fee))
@@ -425,7 +433,44 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
             from_module_resolution,
         },
     );
-    let (consume, _consume_fee) = assembly(world, read.transit, request, maximum, read.ctx)?;
+    use super::super::spatial_beacon::is_mining_scalable;
+    let (mut scaled_produce, mut _scaled_fee) = (None, None);
+    if world.state.has_spatial_beacon_registry()
+        && plan
+            .produce
+            .iter()
+            .any(|s| is_mining_scalable(request.recipe, &s.kind, s.amount))
+    {
+        let mut txt = 0usize;
+        for s in &plan.produce {
+            read.ctx.charge_work(1, s.kind.len() as u64)?;
+            txt = txt.checked_add(s.kind.len()).ok_or_else(invalid)?;
+        }
+        _scaled_fee = Some(reserve_assembly::<MaterialStack, (), _>(
+            plan.produce.len(),
+            txt,
+            maximum,
+            read.ctx,
+        )?);
+        let mut rows = Vec::with_capacity(plan.produce.len());
+        for s in &plan.produce {
+            let v =
+                read.scale_mining_amount(gate.factory.site_id, request.recipe, &s.kind, s.amount)?;
+            if v > 0 {
+                rows.push(MaterialStack::new(&s.kind, v));
+            }
+        }
+        scaled_produce = Some(rows);
+    }
+    let effective_produce = scaled_produce.as_ref().unwrap_or(&plan.produce);
+    let (consume, _consume_fee) = assembly(
+        world,
+        read.transit,
+        &plan.consume,
+        effective_produce,
+        maximum,
+        read.ctx,
+    )?;
     let bindings = match recipe_schedule_admission::logistics::bindings(
         request,
         gate.factory.input,
@@ -465,7 +510,7 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
             recipe_id: request.recipe,
             accepted_batches: plan.accepted_batches,
             consume: &consume,
-            produce: &plan.produce,
+            produce: effective_produce,
             byproducts: &plan.byproducts,
             power_required,
             power_owner_agent_id: Some(gate.factory.builder),
@@ -480,4 +525,25 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
         },
         maximum,
     )?)
+}
+
+impl<C: FnMut() -> bool> Replay<'_, '_, '_, '_, C> {
+    fn scale_mining_amount(&mut self, s: &str, r: &str, k: &str, nom: i64) -> Result<i64> {
+        use super::super::spatial_beacon::{BudgetedSpatialPhysics as Phys, is_mining_scalable};
+        if !is_mining_scalable(r, k, nom) {
+            return Ok(nom);
+        }
+        if self.spatial_mining.is_none() {
+            self.spatial_mining = Some(Phys::decode_from_state(
+                &self.factories.base.state,
+                false,
+                self.maximum,
+                self.ctx,
+            )?);
+        }
+        match self.spatial_mining.as_ref().and_then(Option::as_ref) {
+            Some(phys) => phys.scale_mining(s, r, k, nom, self.ctx),
+            None => Ok(nom),
+        }
+    }
 }

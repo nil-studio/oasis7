@@ -58,11 +58,12 @@ impl PreparedFactoryLifecycle {
                 let (_, world) = normalized_materials(state);
                 let mut ledgers = BTreeMap::from([(MaterialLedgerId::world(), world)]);
                 let mut agent = None;
-                let outcome = state.plan_power_plant_periodic_settlement(
+                let outcome = state.plan_site_power_plant_settlement_with_spatial_crises(
                     factory_id,
                     *previous_durability_ppm,
                     *durability_ppm,
                     reason,
+                    now,
                 );
                 if let super::super::PowerPlantTickSettlementOutcome::Credited(credit) = outcome {
                     if let Some(debit) = credit.fuel_debit {

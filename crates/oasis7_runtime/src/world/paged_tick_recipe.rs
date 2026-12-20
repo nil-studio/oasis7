@@ -61,6 +61,7 @@ struct Replay<'rows, 'base, 'work, 'ctx, C> {
     transit: &'rows TransitRows<'base>,
     modules: super::module_read_view::ModuleReadView<'rows>,
     stock: Option<StagedIndustryStock<'rows, 'base>>,
+    spatial_mining: Option<Option<super::spatial_beacon::BudgetedSpatialPhysics>>,
     maximum: usize,
     ctx: &'work mut ControlPageContext<'ctx, C>,
 }
@@ -339,6 +340,7 @@ where
                         transit: &self.transit,
                         modules: self.modules.view(),
                         stock,
+                        spatial_mining: None,
                         maximum,
                         ctx,
                     };

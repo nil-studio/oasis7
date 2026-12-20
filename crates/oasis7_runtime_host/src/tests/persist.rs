@@ -158,6 +158,48 @@ fn kernel_persist_and_restore() {
     assert_eq!(loaded.time(), kernel.time());
     assert_eq!(loaded.model(), kernel.model());
 
+    // Exercise the same file readers as ViewerServer::load.
+    for (kind, expected) in [("snapshot", SNAPSHOT_VERSION), ("journal", JOURNAL_VERSION)] {
+        let path = tmp_dir.join(format!("{kind}.json"));
+        let original = fs::read(&path).unwrap();
+        let mut input: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        assert_eq!(input["version"], expected);
+        let rejected = |input: &serde_json::Value| {
+            let json = input.to_string();
+            fs::write(&path, &json).unwrap();
+            let (memory, file) = if kind == "snapshot" {
+                (
+                    WorldSnapshot::from_json(&json).unwrap_err(),
+                    WorldSnapshot::load_json(&path).unwrap_err(),
+                )
+            } else {
+                (
+                    WorldJournal::from_json(&json).unwrap_err(),
+                    WorldJournal::load_json(&path).unwrap_err(),
+                )
+            };
+            assert_eq!(memory, file);
+            assert_eq!(fs::read_to_string(&path).unwrap(), json);
+            file
+        };
+        for version in [expected - 1, expected + 1] {
+            input["version"] = version.into();
+            assert_eq!(
+                rejected(&input),
+                PersistError::UnsupportedVersion {
+                    kind: kind.into(),
+                    version,
+                    expected
+                }
+            );
+        }
+        input.as_object_mut().unwrap().remove("version");
+        assert!(
+            matches!(rejected(&input), PersistError::Serde(message) if message.contains("missing field `version`"))
+        );
+        fs::write(path, original).unwrap();
+    }
+
     fs::remove_dir_all(&tmp_dir).unwrap();
 }
 
@@ -220,57 +262,70 @@ fn restore_rejects_mismatched_journal_len() {
 }
 
 #[test]
-fn snapshot_version_validation_rejects_unknown() {
-    let kernel = WorldKernel::new();
-    let mut snapshot = kernel.snapshot();
-    snapshot.version = SNAPSHOT_VERSION.saturating_add(1);
-    let err = snapshot.validate_version().unwrap_err();
-    assert!(matches!(
-        err,
-        PersistError::UnsupportedVersion {
-            kind,
-            version,
-            expected
-        } if kind == "snapshot" && version == snapshot.version && expected == SNAPSHOT_VERSION
-    ));
-}
-#[test]
-#[expect(clippy::field_reassign_with_default, reason = "fixture defaults")]
-fn journal_version_validation_rejects_unknown() {
-    let mut journal = WorldJournal::default();
-    journal.version = JOURNAL_VERSION.saturating_add(1);
-    let err = journal.validate_version().unwrap_err();
-    assert!(matches!(
-        err,
-        PersistError::UnsupportedVersion {
-            kind,
-            version,
-            expected
-        } if kind == "journal" && version == journal.version && expected == JOURNAL_VERSION
-    ));
-}
+fn kernel_restore_and_replay_require_explicit_current_versions() {
+    use oasis7_simulator::{KernelJournal, KernelSnapshot, WorldKernel as NativeKernel};
 
-#[test]
-fn snapshot_version_validation_accepts_legacy_and_defaults_chunk_schema() {
-    let kernel = WorldKernel::new();
-    let snapshot = kernel.snapshot();
-
-    let mut value: serde_json::Value =
-        serde_json::from_str(&snapshot.to_json().expect("snapshot to json"))
-            .expect("parse snapshot json");
-    value["version"] = serde_json::Value::from(SNAPSHOT_VERSION.saturating_sub(1));
-    if let serde_json::Value::Object(map) = &mut value {
-        map.remove("chunk_generation_schema_version");
+    let kernel = NativeKernel::new();
+    let snapshot = kernel.kernel_snapshot();
+    let journal = kernel.kernel_journal_snapshot();
+    for restore in [
+        NativeKernel::from_kernel_snapshot,
+        NativeKernel::replay_from_kernel_snapshot,
+    ] {
+        restore(snapshot.clone(), journal.clone()).expect("current archive");
+        for version in [SNAPSHOT_VERSION - 1, SNAPSHOT_VERSION + 1] {
+            let invalid = KernelSnapshot {
+                version,
+                ..snapshot.clone()
+            };
+            assert_eq!(
+                restore(invalid, journal.clone()).unwrap_err(),
+                PersistError::UnsupportedVersion {
+                    kind: "snapshot".into(),
+                    version,
+                    expected: SNAPSHOT_VERSION
+                }
+            );
+        }
+        for version in [JOURNAL_VERSION - 1, JOURNAL_VERSION + 1] {
+            let invalid = KernelJournal {
+                version,
+                ..journal.clone()
+            };
+            assert_eq!(
+                restore(snapshot.clone(), invalid).unwrap_err(),
+                PersistError::UnsupportedVersion {
+                    kind: "journal".into(),
+                    version,
+                    expected: JOURNAL_VERSION
+                }
+            );
+        }
     }
 
-    let migrated = WorldSnapshot::from_json(
-        &serde_json::to_string(&value).expect("serialize migrated snapshot"),
-    )
-    .expect("load legacy snapshot");
+    let mut snapshot = serde_json::to_value(snapshot).unwrap();
+    let mut journal = serde_json::to_value(journal).unwrap();
+    snapshot.as_object_mut().unwrap().remove("version");
+    journal.as_object_mut().unwrap().remove("version");
+    for error in [
+        serde_json::from_value::<KernelSnapshot>(snapshot).unwrap_err(),
+        serde_json::from_value::<KernelJournal>(journal).unwrap_err(),
+    ] {
+        assert!(error.to_string().contains("missing field `version`"));
+    }
+}
 
-    assert_eq!(migrated.version, SNAPSHOT_VERSION.saturating_sub(1));
+#[test]
+fn current_snapshot_defaults_chunk_schema() {
+    let mut value = serde_json::to_value(WorldKernel::new().snapshot()).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("chunk_generation_schema_version");
+    let snapshot = WorldSnapshot::from_json(&value.to_string()).unwrap();
+    assert_eq!(snapshot.version, SNAPSHOT_VERSION);
     assert_eq!(
-        migrated.chunk_generation_schema_version,
+        snapshot.chunk_generation_schema_version,
         CHUNK_GENERATION_SCHEMA_VERSION
     );
 }
@@ -458,14 +513,6 @@ fn snapshot_runtime_snapshot_accepts_stringified_numeric_map_keys() {
             .pending_factory_builds
             .contains_key(&6)
     );
-}
-
-#[test]
-#[expect(clippy::field_reassign_with_default, reason = "fixture defaults")]
-fn journal_version_validation_accepts_legacy() {
-    let mut journal = WorldJournal::default();
-    journal.version = JOURNAL_VERSION.saturating_sub(1);
-    assert!(journal.validate_version().is_ok());
 }
 
 #[test]

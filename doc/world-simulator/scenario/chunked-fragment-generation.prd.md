@@ -225,8 +225,8 @@ Trace refs: O7-REQ-112440b1-da55-4443-b513-58dbf9056511, O7-REQ-2b3769ae-078a-41
 #### 回放规则（落地）
 - 回放遇到 `ChunkGenerated` 时，使用事件中的 `coord + seed` 与快照中的 `chunk_runtime` 重放该 chunk 生成。
 - 回放后必须校验 `fragment_count / block_count / chunk_budget` 与事件载荷一致；不一致即 `ReplayConflict`。
-- `snapshot.version=2` / `journal.version=2` 允许迁移到当前版本 `v3`（CG6），并补齐 `chunk_generation_schema_version` 默认值。
-- 其他未知版本保持拒绝加载，避免无声破坏账本一致性。
+- 模拟器内核和宿主仅加载显式声明当前主版本的快照和日志，当前为 `snapshot.version=3` 和 `journal.version=3`。任一主版本缺失、过旧或超前均拒绝加载，不迁移或改写历史文件。
+- 快照中的 `chunk_generation_schema_version` 独立于主版本。当前主版本快照缺少该字段时仍使用默认值 `1`。
 
 本节重建的是该历史 `ChunkGenerated` 所代表的初始布局和当时预算；输入还包括原 snapshot 的有效 `WorldConfig`、已生成邻块/reservations 与原事件顺序。不能使用重启后的配置默认值或另一算法版本替换。事件 seed 必须与该固定上下文的派生结果一致；数量及预算校验不是只要 seed 一样即可省略的检查。
 
@@ -434,7 +434,7 @@ Trace refs: O7-REQ-112440b1-da55-4443-b513-58dbf9056511, O7-REQ-2b3769ae-078a-41
 - **CG3**：实现碎片块状物理模型（体积/密度/质量）与化合物组成。
 - **CG4**：实现资源预算一次性写入与开采扣减守恒。
 - **CG5**：场景接入起始 chunk 预生成 + 固定 20km×20km×10km 分块配置。
-- **CG6**：实现持久化与回放契约（ChunkGenerated 事件/快照字段/版本迁移）。
+- **CG6**：实现持久化与回放契约（ChunkGenerated 事件/快照字段/版本校验）。
 - **CG7**：实现跨 chunk 边界一致性（邻块校验 + BoundaryReservation 保留/消费）。
 - **CG8**：实现经济资源映射最小闭环（`RefineCompound -> electricity/hardware`）。
 - **CG8.1**：冻结 `refine_quote` / `refine_preview` 玩家侧合同；本补充只约束精炼提交前可读性，不重平衡精炼公式。
@@ -459,4 +459,4 @@ Trace refs: O7-REQ-112440b1-da55-4443-b513-58dbf9056511, O7-REQ-2b3769ae-078a-41
 
 理由是现有 `ChunkGenerated` 载荷包含 coord/seed/counts/budget 校验材料，不含完整布局；既有 snapshot 持有有效配置和生成上下文，原恢复依赖它们及顺序。没有设计新的完整布局载荷、历史迁移或替代版本时，不能把旧 journal 改按不存在的完整 delta 解释。保留旧句中“禁止当前默认值改写历史”的义务，同时保留完整布局/资源预算一致、补种 entries 恢复和消费后 remaining 连续性。
 
-当前源码、验证分配与尚未执行范围见[配对设计裁决](chunked-fragment-generation.design.md#chunk-replay-conflict-register)。本次不改变事件载荷、snapshot/journal 兼容版本、生成参数或采矿/补种规则；边界取整等实现修复若改变生成结果，仍须核历史算法/版本兼容，不能借本次文档把旧结果重算成新值。
+当前源码、验证分配与尚未执行范围见[配对设计裁决](chunked-fragment-generation.design.md#chunk-replay-conflict-register)。该回放裁决不改变事件载荷、生成参数或采矿/补种规则。模拟器当前接受的存档版本见 [CG6](#chunk-cg6-replay-contract)。边界取整等实现修复若改变生成结果，仍须核历史算法/版本兼容，不能借本次文档把旧结果重算成新值。

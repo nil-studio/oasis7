@@ -194,6 +194,7 @@ pub(super) fn prepare<C: FnMut() -> bool>(
         transit: read.transit,
         modules: read.modules,
         stock: read.stock,
+        spatial_mining: None,
         maximum,
         ctx: read.ctx,
         preview: Some((actor, plan.power_required)),

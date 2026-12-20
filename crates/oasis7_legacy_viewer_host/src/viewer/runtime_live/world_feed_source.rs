@@ -50,10 +50,6 @@ impl ViewerRuntimeLiveServer {
         };
         let projection = view.projection();
         if config.scope_id != "public"
-            || self
-                .published_recovery_projection
-                .as_ref()
-                .is_none_or(|p| p.displaced.is_some())
             || view.logical_tick() != self.world.state().time
             || (projection.events.is_empty() && view.continuation().sequence != 0)
         {

@@ -21,6 +21,7 @@ pub(in crate::world) struct FactoryDepreciation<'a> {
 /// Return the original depreciation change for one borrowed factory, when it
 /// should emit an event. The caller owns deterministic enumeration, active-job
 /// accounting, allocation, and publication order.
+#[cfg(test)]
 pub(in crate::world) fn for_factory(
     factory: &FactoryState,
     now: WorldTime,
@@ -32,6 +33,79 @@ pub(in crate::world) fn for_factory(
 /// Evaluate the same reducer against the explicit latest durability scalar.
 /// The ordinary Hot wrapper above supplies the original Factory field; paid
 /// field-family consumers may supply their borrowed overlay value.
+type WearMap = std::collections::BTreeMap<String, u32>;
+pub(in crate::world) struct HotSpatialWearSweep<'a>(&'a crate::WorldState, Option<WearMap>);
+impl<'a> HotSpatialWearSweep<'a> {
+    pub(in crate::world) const fn new(state: &'a crate::WorldState) -> Self {
+        Self(state, None)
+    }
+    fn wear_bps(&mut self, site_id: &str, now: WorldTime) -> u32 {
+        use oasis7_agent_api::{spatial_beacon::*, world_geometry::ChunkCoord};
+        #[derive(serde::Deserialize)]
+        struct Env {
+            material: FragmentMaterialKind,
+            chunk_coord: ChunkCoord,
+        }
+        #[derive(Default, serde::Deserialize)]
+        struct Proj {
+            #[serde(default)]
+            site_environments: std::collections::BTreeMap<String, Env>,
+            #[serde(default)]
+            spatial_crises_v2: std::collections::BTreeMap<String, CrisisInstanceV2>,
+        }
+        let map = self.1.get_or_insert_with(|| {
+            let k = M4_SPATIAL_BEACON_STATE_KEY;
+            let Some(b) = self.0.module_states.get(k) else {
+                return WearMap::new();
+            };
+            let first = b.iter().find(|x| !x.is_ascii_whitespace());
+            let is_j = matches!(first, Some(b'{' | b'['));
+            let Some(p) = (match is_j {
+                true => serde_json::from_slice::<Proj>(b).ok(),
+                false => serde_cbor::from_slice::<Proj>(b).ok(),
+            }) else {
+                return WearMap::new();
+            };
+            let mut out = WearMap::new();
+            for (sid, e) in p.site_environments {
+                let mut w = 10_000u32;
+                for c in p.spatial_crises_v2.values() {
+                    if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == e.chunk_coord) {
+                        w = w.max(
+                            c.effective_modifier_at_tick(now)
+                                .ambient_wear_multiplier_bps,
+                        );
+                    }
+                }
+                out.insert(
+                    sid,
+                    e.material
+                        .ambient_decay_multiplier_m()
+                        .saturating_mul(w)
+                        .max(10_000),
+                );
+            }
+            out
+        });
+        map.get(site_id).copied().unwrap_or(10_000)
+    }
+}
+pub(in crate::world) fn for_factory_in_sweep<'f>(
+    sw: &mut HotSpatialWearSweep<'_>,
+    f: &'f FactoryState,
+    now: WorldTime,
+    jobs: impl FnOnce() -> i64,
+) -> Option<FactoryDepreciation<'f>> {
+    let mut m = HotFactoryDepreciationMeter {
+        active_jobs: Some(jobs),
+        sweep: Some(sw),
+    };
+    match for_factory_with_metered_durability(f, f.durability_ppm, now, &mut m) {
+        Ok(v) => v,
+        Err(never) => match never {},
+    }
+}
+#[cfg(test)]
 pub(in crate::world) fn for_factory_with_durability(
     factory: &FactoryState,
     current_durability_ppm: i64,
@@ -40,6 +114,7 @@ pub(in crate::world) fn for_factory_with_durability(
 ) -> Option<FactoryDepreciation<'_>> {
     let mut meter = HotFactoryDepreciationMeter {
         active_jobs: Some(active_jobs),
+        sweep: None,
     };
     match for_factory_with_metered_durability(factory, current_durability_ppm, now, &mut meter) {
         Ok(value) => value,
@@ -55,13 +130,15 @@ pub(in crate::world) trait FactoryDepreciationMeter {
 
     fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
     fn active_jobs(&mut self, factory_id: &str) -> Result<i64, Self::Error>;
+    fn site_wear_bps(&mut self, site_id: &str, now: WorldTime) -> Result<u32, Self::Error>;
 }
 
-struct HotFactoryDepreciationMeter<F> {
+struct HotFactoryDepreciationMeter<'s, 'a, F> {
     active_jobs: Option<F>,
+    sweep: Option<&'s mut HotSpatialWearSweep<'a>>,
 }
 
-impl<F: FnOnce() -> i64> FactoryDepreciationMeter for HotFactoryDepreciationMeter<F> {
+impl<F: FnOnce() -> i64> FactoryDepreciationMeter for HotFactoryDepreciationMeter<'_, '_, F> {
     type Error = std::convert::Infallible;
 
     fn work(&mut self, _visits: u64, _bytes: u64) -> Result<(), Self::Error> {
@@ -74,6 +151,13 @@ impl<F: FnOnce() -> i64> FactoryDepreciationMeter for HotFactoryDepreciationMete
             .take()
             .expect("eligible factory reads active jobs once");
         Ok(lookup())
+    }
+
+    fn site_wear_bps(&mut self, site_id: &str, now: WorldTime) -> Result<u32, Self::Error> {
+        Ok(match self.sweep.as_deref_mut() {
+            Some(sw) => sw.wear_bps(site_id, now),
+            None => 10_000,
+        })
     }
 }
 
@@ -133,6 +217,14 @@ pub(in crate::world) fn for_factory_with_metered_durability<
     if decay <= 0 {
         return Ok(None);
     }
+    let wear = meter.site_wear_bps(&factory.site_id, now)?;
+    let decay = if wear == 10_000 {
+        decay
+    } else {
+        meter.work(1, 0)?;
+        (((decay as i128 * wear as i128) + 9_999) / 10_000)
+            .clamp(decay as i128, FACTORY_DURABILITY_PPM_BASE as i128) as i64
+    };
     meter.work(1, 0)?;
     let durability_ppm = current
         .saturating_sub(decay)

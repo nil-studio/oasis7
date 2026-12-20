@@ -5,6 +5,9 @@ impl World {
         &mut self,
         envelope: &ActionEnvelope,
     ) -> Result<bool, WorldError> {
+        if self.apply_site_beacon_body_action(envelope)? {
+            return Ok(true);
+        }
         if self.try_apply_capability_backpressure_body_action(envelope)? {
             return Ok(true);
         }

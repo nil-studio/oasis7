@@ -118,6 +118,7 @@ impl World {
         }
 
         let mut emitted = Vec::new();
+        self.process_spatial_beacon_tick_lifecycle(&mut emitted)?;
         for module_emit in self.collect_gameplay_tick_emits(journal_start_event_id) {
             let directives = self.parse_gameplay_directives(&module_emit)?;
             for directive in directives {
@@ -427,6 +428,7 @@ impl World {
         for event in self.prepare_crisis_timeout_events_at(self.state.time) {
             self.append_gameplay_domain_event(event, emitted)?;
         }
+        self.process_spatial_beacon_tick_lifecycle(emitted)?;
         Ok(())
     }
 

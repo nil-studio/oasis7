@@ -145,11 +145,11 @@ impl SessionHost<'_, '_> {
         let world_id = request.world_wire_id;
         let actor = request.actor_pubkey;
         let requested_epoch = request.requested_session_epoch;
-        let fence = WalFence::Local(match self {
-            Self::Hot(h) => h.fence,
+        let fence = match self {
+            Self::Hot(h) => WalFence::Local(h.fence),
             #[cfg(target_os = "linux")]
-            Self::Paged(h, _) => h.fence,
-        });
+            Self::Paged(h, _) => h.reborrow_fence(),
+        };
         let parent = self.qualify_resume(world_id, actor, authenticated, requested_epoch, ctx)?;
         parent.read_resume_records(actor, requested_epoch, fence, anchor_work, limits, ctx)
     }
@@ -166,9 +166,7 @@ impl SessionHost<'_, '_> {
             Self::Hot(h) => h.qualified_authority(world_id, actor, ctx)?,
             #[cfg(target_os = "linux")]
             Self::Paged(h, _) => {
-                let parent = h
-                    .owner
-                    .qualify_intent_parent(WalFence::Local(h.fence), ctx)?;
+                let parent = h.owner.qualify_intent_parent(h.reborrow_fence(), ctx)?;
                 if parent.append.tip().world() != world_id {
                     return Err(HostAdmissionError::Unauthorized("paged authority world"));
                 }

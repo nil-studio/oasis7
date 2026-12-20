@@ -586,6 +586,10 @@ impl WorldState {
             || site_id.starts_with("output-buffer:")
             || site_id.starts_with(oasis7_agent_api::world_action::WASTE_SINK_SITE_PREFIX)
             || site_id.starts_with(oasis7_agent_api::world_action::SUBGRADE_SINK_SITE_PREFIX)
+            || site_id.starts_with(
+                oasis7_agent_api::spatial_beacon::ESCROW_BEACON_MATERIAL_CUSTODY_PREFIX,
+            )
+            || site_id.starts_with("__conflict_checkpoint_supply__:")
     }
 
     /// Check whether any factory currently holds overflow outputs in `buffer_held_outputs`.

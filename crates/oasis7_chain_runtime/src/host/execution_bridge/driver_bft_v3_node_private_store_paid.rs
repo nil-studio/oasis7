@@ -2,18 +2,16 @@
 use super::super::super::super::super::super::super::super::super::driver_replicated_input::borrowed_catalog;
 use super::*;
 
-#[allow(dead_code)] // dark: #8337
 #[derive(Debug)]
 pub(in super::super) enum PaidStoreError {
     Record(String),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
+    #[allow(dead_code)] // dark: #8337
     Catalog(borrowed_catalog::Error),
 }
 
 impl Data {
-    /// Dark #8337. Decode candidate actions under `MemoryBudget` without mutating
-    /// production `Data::validate` or `usage_with`.
-    #[allow(dead_code)] // dark: #8337
+    /// Decode candidate actions under `MemoryBudget`.
     pub(in super::super) fn decode_paid_actions(
         &self,
         raw_actions: &oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,

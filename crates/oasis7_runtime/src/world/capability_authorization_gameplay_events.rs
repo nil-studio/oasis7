@@ -150,4 +150,52 @@ impl TrustedCommandStage<'_> {
     {
         self.append_owned_module_event(io, event, Domain::CrisisTail, |_, _| Ok(()), |_, _| Ok(()))
     }
+
+    // dark: #8600
+    pub(in crate::world) fn append_indexed_organization_activity_close<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let chk = |stage: &Self, next: &WorldEvent| {
+            let p = stage
+                .latest_journal_event()
+                .ok_or(PagedActionError::Invalid(
+                    "organization activity close predecessor missing",
+                ))?;
+            if organization_close_predecessor(&next.body) != Some(p.id) {
+                return Err(PagedActionError::Invalid(
+                    "organization activity close predecessor moved",
+                ));
+            }
+            Ok(())
+        };
+        self.append_owned_module_event(io, event, Domain::OrganizationActivityClose, chk, |_, _| {
+            Ok(())
+        })
+    }
+    pub(in crate::world) fn append_indexed_spatial_beacon_event<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        cause: Option<u64>,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let post = |stage: &mut Self, body: &WorldEventBody| {
+            if matches!(body, WorldEventBody::ModuleStateUpdated(_)) {
+                stage.apply_event_effects(body)?;
+            }
+            Ok(())
+        };
+        self.append_owned_module_event(io, event, Domain::SpatialBeacon(cause), |_, _| Ok(()), post)
+    }
 }

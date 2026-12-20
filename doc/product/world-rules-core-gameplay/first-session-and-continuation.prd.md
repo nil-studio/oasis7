@@ -294,9 +294,9 @@ Trace ID: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51
 
 Trace ID: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2
 
-- 系统设计状态：未核实
+- 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：本条产品与专业权威已按原适用范围复核；尚未建立覆盖下列剩余义务的准确专业设计条款、反向承接和验证计划组合。相邻设计或产品体验 design 不作为完整技术覆盖依据。
+- 系统设计依据：[gameplay-decision-delegation-return.design / des-adopt-005](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-005)；[first-session-content-delivery.design / outcome-attribution](../../world-simulator/viewer/first-session-content-delivery.design.md#outcome-attribution)；[viewer-gameplay-details-uiux.design / r-game-20](../../world-simulator/viewer/viewer-gameplay-details-uiux.design.md#r-game-20)；[viewer-quote-forms-uiux.design / r-quote-04](../../world-simulator/viewer/viewer-quote-forms-uiux.design.md#r-quote-04)。已承接首局工业成果归因、阶段展示与报价/交付提示边界；Runtime/M4 四态（accepted/executing/produced/delivered）及 terminal-admission profile 在全部动作上的权威闭环仍待扩展。
 - 实现与验证依据：已交付只消费匹配当前 owner、profile、recipe、site、正量 iron_ingot 的持久首产物投影；不由当前余额反推结算。实现定位：[代码][fs-url-1]；断言/历史样本：[证据][fs-url-3]（[`B-ef28`](#first-session-status-baselines)）。
 - 基线：2026-10-15 [`B-ef28`](#first-session-status-baselines)。
 - 剩余范围：owner-bound 正量首产物投影已核；accepted/executing/produced/delivered 四态在全部入口及 terminal-admission profile 的区分仍未闭合。

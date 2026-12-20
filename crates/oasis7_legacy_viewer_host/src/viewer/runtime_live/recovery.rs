@@ -77,6 +77,11 @@ impl ViewerRuntimeLiveServer {
         &self,
     ) -> Option<&crate::world_service::verified_view::VerifiedWorldView> {
         let published = self.published_recovery_projection.as_ref()?;
+        // A displaced publication is only eligible for the separate anonymous
+        // snapshot path, which requires a strictly newer working view.
+        if published.displaced.is_some() {
+            return None;
+        }
         self.configured_verified_service_view().filter(|view| {
             view.version().commit.position == self.last_chain_committed_height
                 && published.matches(view)
@@ -177,8 +182,7 @@ impl ViewerRuntimeLiveServer {
     ) -> Result<(AuthoritativeRecoveryAck<u64>, bool), AuthoritativeRecoveryError> {
         // Keep the protocol rejection above. This second check at the actual
         // dispatch site removes local rollback handlers from the hosted binary.
-        if ViewerRuntimeLiveServerConfig::HOSTED_ONLY && Self::service_rollback_forbidden(&command)
-        {
+        if VIEWER_BUILD.hosted_only() && Self::service_rollback_forbidden(&command) {
             return Err(Self::service_rollback_error());
         }
         match command {
