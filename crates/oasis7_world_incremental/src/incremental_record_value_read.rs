@@ -173,3 +173,187 @@ pub(crate) fn read_record_value_v1<R: ValueNodeReader, C: FnMut() -> bool>(
     }
     Ok(decoded)
 }
+
+pub(crate) struct RecordRootEdgeSpecV1 {
+    pub descriptor: FieldDescriptor,
+    pub namespace: oasis7_formal_protocol::incremental_state::StateNamespaceV1,
+    pub schema: [u8; 32],
+    pub key_kind: Option<crate::incremental_record_key_read::OriginalKeyKind>,
+    pub global_key_error: &'static str,
+    pub framing_error: &'static str,
+    pub outer_key_error: &'static str,
+    pub binding_error: &'static str,
+}
+
+pub(crate) struct RecordRootInspectLabelsV1 {
+    pub outer_namespace: &'static str,
+    pub metadata_missing: &'static str,
+    pub format_missing: &'static str,
+    pub format_key: &'static str,
+    pub read: RecordReadLabelsV1,
+}
+
+pub(crate) fn read_record_root_edge_v1<R: ValueNodeReader, C: FnMut() -> bool>(
+    spec: &RecordRootEdgeSpecV1,
+    key: &(WorldFieldKeyV1, u64),
+    root: &[u8; 32],
+    records: &mut InventoryValueReader<'_, '_, R, C>,
+) -> Result<oasis7_formal_protocol::incremental_state::StateRootV1, ValueTreeError> {
+    use crate::incremental_record_key_read::OriginalSemanticKeyProbe;
+    use oasis7_formal_protocol::incremental_record_root::{RECORD_ROOT_BYTES, RecordRootRefV1};
+
+    let _scratch = records.values.memory.reserve(8192, records.values.class)?;
+    let mut bytes = [0; RECORD_ROOT_BYTES];
+    let mut sink = io::sink();
+    let profile = MemberReadProfileV1 {
+        codec: MemberPayloadCodecV1::RecordRoot,
+        semantic_bytes: key.1,
+        limits: MemberRecordLimitsV1 {
+            semantic_bytes: records.semantic_bytes,
+            payload_bytes: RECORD_ROOT_BYTES as u64,
+            record_bytes: records.record_bytes,
+        },
+    };
+    if let Some(key_kind) = spec.key_kind {
+        let mut probe = OriginalSemanticKeyProbe::new(key_kind, &mut sink);
+        let result = read_member_record_profile_v1(
+            root,
+            &key.0,
+            records.values,
+            profile,
+            &mut probe,
+            &mut io::Cursor::new(bytes.as_mut_slice()),
+            &mut *records.cancelled,
+        );
+        if let Some(reason) = probe.error() {
+            return Err(ValueTreeError::Invalid(reason));
+        }
+        result?;
+        probe.finish()?;
+    } else {
+        let expected = records.key(spec.descriptor, WorldFieldRecordKindV1::Entry, &())?;
+        if key != &expected {
+            return Err(ValueTreeError::Invalid(spec.global_key_error));
+        }
+        read_member_record_profile_v1(
+            root,
+            &key.0,
+            records.values,
+            profile,
+            &mut sink,
+            &mut io::Cursor::new(bytes.as_mut_slice()),
+            &mut *records.cancelled,
+        )?;
+    }
+    if (records.cancelled)() {
+        return Err(ValueTreeError::Cancelled);
+    }
+    let reference = RecordRootRefV1::from_canonical_bytes(&bytes)
+        .map_err(|_| ValueTreeError::Invalid(spec.framing_error))?;
+    let binding = WorldFieldKeyV1::from_bytes(key.0.as_bytes()).map_err(ValueTreeError::Invalid)?;
+    Ok(reference
+        .validate_binding(
+            &spec.schema,
+            &binding
+                .semantic_key
+                .ok_or(ValueTreeError::Invalid(spec.outer_key_error))?,
+            spec.namespace,
+        )
+        .map_err(|_| ValueTreeError::Invalid(spec.binding_error))?
+        .clone())
+}
+
+pub(crate) fn inspect_record_root_v1<
+    'v,
+    M: oasis7_formal_protocol::incremental_state::MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+    F: for<'a> FnOnce(
+        &mut InventoryValueReader<'a, 'v, R, C>,
+    ) -> Result<(WorldFieldKeyV1, u64), ValueTreeError>,
+>(
+    edge: &RecordRootEdgeSpecV1,
+    labels: &RecordRootInspectLabelsV1,
+    ctx: &mut crate::incremental_field_read::WorldFieldReadContextV1<'v, M, R, E, C>,
+    resolve_outer_key: F,
+) -> Result<
+    Option<
+        oasis7_proto::memory_budget::ReservedValue<
+            oasis7_formal_protocol::incremental_state::StateRootV1,
+        >,
+    >,
+    ValueTreeError,
+> {
+    ctx.check()?;
+    if ctx.root.namespace != edge.namespace {
+        return Err(ValueTreeError::Invalid(labels.outer_namespace));
+    }
+    let retained = ctx.values.memory.reserve(512, ctx.values.class)?;
+    let _workspace = ctx.values.memory.reserve(8192, ctx.values.class)?;
+    let meta = (
+        WorldFieldKeyV1::new(edge.descriptor, WorldFieldRecordKindV1::Metadata, None)
+            .map_err(ValueTreeError::Invalid)?,
+        0,
+    );
+    let (marker, outer_key) = {
+        let mut records = InventoryValueReader {
+            values: &mut ctx.values,
+            key_work: ctx.key_work,
+            semantic_bytes: ctx.semantic_bytes,
+            record_bytes: ctx.record_bytes,
+            cancelled: &mut ctx.cancelled,
+        };
+        (
+            records.key(
+                edge.descriptor,
+                WorldFieldRecordKindV1::Entry,
+                &(labels.format_key, ()),
+            )?,
+            resolve_outer_key(&mut records)?,
+        )
+    };
+    let meta_root = ctx
+        .lookup(&meta.0)?
+        .ok_or(ValueTreeError::Invalid(labels.metadata_missing))?;
+    let marker_root = ctx
+        .lookup(&marker.0)?
+        .ok_or(ValueTreeError::Invalid(labels.format_missing))?;
+    let root = ctx.lookup(&outer_key.0)?;
+    let mut records = InventoryValueReader {
+        values: &mut ctx.values,
+        key_work: ctx.key_work,
+        semantic_bytes: ctx.semantic_bytes,
+        record_bytes: ctx.record_bytes,
+        cancelled: &mut ctx.cancelled,
+    };
+    records.presence(&meta_root, &meta.0, 0)?;
+    read_record_value_v1(
+        &marker_root,
+        &marker,
+        &mut records,
+        0,
+        &mut io::sink(),
+        RecordReadProfileV1 {
+            codec: MemberPayloadCodecV1::Unit,
+            nullable: false,
+            integer_max: 0,
+            labels: labels.read,
+        },
+    )?;
+    let child = root
+        .map(|r| read_record_root_edge_v1(edge, &outer_key, &r, &mut records))
+        .transpose()?;
+    ctx.check()?;
+    Ok(child.map(|root| retained.retain(root)))
+}
+
+pub(crate) fn qualified_owner_digest_v1(
+    outer_key: &(WorldFieldKeyV1, u64),
+    owner_error: &'static str,
+) -> Result<[u8; 32], ValueTreeError> {
+    WorldFieldKeyV1::from_bytes(outer_key.0.as_bytes())
+        .map_err(ValueTreeError::Invalid)?
+        .semantic_key
+        .ok_or(ValueTreeError::Invalid(owner_error))
+}

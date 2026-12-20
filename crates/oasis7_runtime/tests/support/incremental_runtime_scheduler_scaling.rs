@@ -2,11 +2,14 @@ use super::scheduler_fixture::*;
 #[allow(clippy::duplicate_mod)]
 #[path = "incremental_scaling_and_genesis_harness.rs"]
 mod scaling_harness;
+#[allow(clippy::duplicate_mod)]
+#[path = "incremental_unchanged_value_scaling_harness.rs"]
+mod unchanged_harness;
 use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
 use scaling_harness::{CountState, ForbidValue};
 use std::cell::Cell;
 pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
-    let mut observed = None;
+    let mut samples = Vec::new();
     for &length in sizes {
         let directory = Directory::new();
         let path = directory.0.join("scale");
@@ -22,9 +25,7 @@ pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
             .unwrap();
         let recovered_values = store.value_session(physical());
         let mut io = logical();
-        let mut keys = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
+        let mut keys = unchanged_harness::default_key_budget();
         let mut bootstrap = read_ctx!(
             roots
                 .state
@@ -91,9 +92,8 @@ pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
             calls: None,
             max_read: Some(&max),
         };
-        let mut tx = ExecutionTransaction::begin(
+        let mut tx = unchanged_harness::begin_scaling_tx(
             parent.clone(),
-            [6; 32],
             &state,
             &memory,
             TransactionLimits {
@@ -102,12 +102,15 @@ pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
                 max_facts: 1,
                 max_pending_node_bytes: 4 << 20,
             },
-        )
-        .unwrap();
-        let mut io = logical();
-        let mut keys = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
+        );
+        let base_io = logical();
+        let mut io = unchanged_harness::scaling_io(
+            base_io.clone(),
+            base_io.nodes_remaining,
+            base_io.read_bytes_remaining,
+            None,
+        );
+        let mut keys = unchanged_harness::default_key_budget();
         let mut overlay = WorldFieldOverlayContextV1 {
             transaction: &mut tx,
             values: ValueReadContext {
@@ -124,9 +127,7 @@ pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
         };
         let mut writer = store.value_session(physical());
         let mut write_io = logical();
-        let mut write_keys = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
+        let mut write_keys = unchanged_harness::default_key_budget();
         let mut write = MemberRecordWriteContext {
             sink: &mut writer,
             memory: &memory,
@@ -172,9 +173,7 @@ pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
             max_read: Some(&max),
         };
         let mut rio = logical();
-        let mut rkeys = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
+        let mut rkeys = unchanged_harness::default_key_budget();
         let mut ctx = read_ctx!(
             sealed
                 .record
@@ -190,14 +189,7 @@ pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
             &mut rio,
             &mut rkeys
         );
-        let verifier = TransitionVerifier {
-            parent: &parent,
-            operation: [6; 32],
-            source: &state2,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            max_pending_node_bytes: 4 << 20,
-        };
+        let verifier = unchanged_harness::scaling_verifier(&parent, &state2, &memory);
         let accepted = accept_runtime_scheduler_controls_transition_v1(
             &family,
             &verifier,
@@ -255,10 +247,7 @@ pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
             "scheduler cursor={length} max={}; senderLogical={sender:?} ownerReceiverLogical={owner_receiver:?} senderState={sender_state:?} genericAndTypedState={receiver_state:?} senderValues={source_values:?} receiverValues={receiver_values:?}",
             max.get()
         );
-        if let Some(before) = observed {
-            assert_eq!(counts, before, "fixed delta source={length}");
-        } else {
-            observed = Some(counts);
-        }
+        samples.push(counts);
     }
+    unchanged_harness::assert_uniform_samples(&samples, "fixed delta");
 }

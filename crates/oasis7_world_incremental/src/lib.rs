@@ -170,6 +170,8 @@ pub mod incremental_record_columns_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_diff;
 #[cfg(not(target_arch = "wasm32"))]
+mod incremental_record_genesis_shared;
+#[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_key_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_point_shared;
@@ -240,6 +242,8 @@ mod incremental_world_rule_parent;
 mod incremental_world_rule_receiver_support;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_world_rule_record;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_world_rule_root_support;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_world_rule_shipments;
 #[cfg(not(target_arch = "wasm32"))]
