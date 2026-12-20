@@ -97,12 +97,12 @@ fn invalid_supplied_strict_audit_is_atomic_after_all_clear_across_restart() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "invalid-audit-atomicity",
@@ -111,14 +111,7 @@ fn invalid_supplied_strict_audit_is_atomic_after_all_clear_across_restart() {
         &governance,
     );
     let (rolled_back, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "invalid-audit-atomicity".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let rollback_receipt = rolled_back.rollback_receipt.expect("rollback receipt");
     let valid_audit = signed_strict_audit(&server, &rollback_receipt, &governance, "audit-valid");
@@ -180,6 +173,7 @@ fn invalid_supplied_strict_audit_is_atomic_after_all_clear_across_restart() {
             .expect("restarted server");
     restarted.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     restarted.world = generation_after.world;
+    restarted.rollback_intents = persisted.rollback_intents;
     restarted.reorg_epoch = persisted.reorg_epoch;
     restarted.rollback_readiness = persisted.rollback_readiness;
     restarted.consumed_strict_audit_nonces = persisted.consumed_strict_audit_nonces;
