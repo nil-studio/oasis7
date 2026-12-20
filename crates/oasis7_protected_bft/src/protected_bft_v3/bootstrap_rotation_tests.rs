@@ -249,7 +249,7 @@ fn native_bootstrap_proofs_bind_source_domains_and_cold_exact_results() {
         .unwrap_err()
         .to_string();
     assert!(
-        erase_err.contains("BFT V3 finality proof archive cannot be removed"),
+        erase_err.contains("BFT V3 ordinary advance cannot change finality proof archive"),
         "{erase_err}"
     );
     assert_eq!(lease.checkpoint().unwrap().state, mixed.state);

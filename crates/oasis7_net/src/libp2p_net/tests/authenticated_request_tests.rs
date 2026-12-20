@@ -97,7 +97,7 @@ fn held_noise_consumers_share_both_directions_and_keep_original_deadline() {
     assert_eq!(c.transport_memory_usage(), [LIMIT, LIMIT]);
     assert!(matches!(
         fetch(protocols[1], b"original"),
-        Err(WorldError::NetworkRequestFailed { .. })
+        Err(ref err) if matches!(err.diagnostic_source(), WorldError::NetworkRequestFailed { .. })
     ));
     drop(candidate);
     wait(|| c.transport_memory_usage() == [LIMIT - RPC_INBOUND_BYTES, LIMIT - RPC_OUTBOUND_BYTES]);
@@ -115,7 +115,10 @@ fn held_noise_consumers_share_both_directions_and_keep_original_deadline() {
     ));
     assert!(matches!(
         c.request_authenticated_held_to_peer_before(protocols[0], b"expired", peer, Instant::now()),
-        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+        Err(ref err) if matches!(
+            err.diagnostic_source(),
+            WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. }
+        )
     ));
     assert_eq!(c.transport_memory_usage(), [0, 0]);
     // Both networks use legacy resource_budget=None; the new absolute bound must still reach IO.
@@ -126,7 +129,10 @@ fn held_noise_consumers_share_both_directions_and_keep_original_deadline() {
             peer,
             Instant::now() + Duration::from_millis(20)
         ),
-        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+        Err(ref err) if matches!(
+            err.diagnostic_source(),
+            WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. }
+        )
     ));
     wait(|| c.transport_memory_usage() == [0, 0]);
     let mut closed = c.clone();
@@ -140,7 +146,10 @@ fn held_noise_consumers_share_both_directions_and_keep_original_deadline() {
             peer,
             Instant::now() + Duration::from_secs(1)
         ),
-        Err(WorldError::NetworkProtocolUnavailable { .. } | WorldError::NetworkRequestFailed { .. })
+        Err(ref err) if matches!(
+            err.diagnostic_source(),
+            WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. }
+        )
     ));
     assert_eq!(c.transport_memory_usage(), [0, 0]);
 }
@@ -152,7 +161,10 @@ fn authenticated_noise_context_is_remote_peer_and_original_cancellation() {
     let expected = c.peer_id();
     assert!(matches!(
         s.register_handler(PROTOCOL, Box::new(|_| Ok(Vec::new()))),
-        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+        Err(ref err) if matches!(
+            err.diagnostic_source(),
+            WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. }
+        )
     ));
     let calls = Arc::new(AtomicUsize::new(0));
     let observed = calls.clone();
@@ -182,7 +194,10 @@ fn authenticated_noise_context_is_remote_peer_and_original_cancellation() {
         .unwrap();
     assert!(matches!(
         s.register_handler(PROTOCOL, Box::new(|_| Ok(b"replacement".to_vec()))),
-        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+        Err(ref err) if matches!(
+            err.diagnostic_source(),
+            WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. }
+        )
     ));
     assert!(matches!(
         s.register_context_handler_with_admission(
@@ -190,7 +205,10 @@ fn authenticated_noise_context_is_remote_peer_and_original_cancellation() {
             Box::new(|_| Ok(())),
             Box::new(|_, _| Ok(Vec::new()))
         ),
-        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+        Err(ref err) if matches!(
+            err.diagnostic_source(),
+            WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. }
+        )
     ));
     assert!(matches!(
         s.register_authenticated_context_handler_with_admission(
@@ -199,7 +217,10 @@ fn authenticated_noise_context_is_remote_peer_and_original_cancellation() {
             Box::new(|_, _| Ok(())),
             Box::new(|_, _| Ok(Vec::new()))
         ),
-        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+        Err(ref err) if matches!(
+            err.diagnostic_source(),
+            WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. }
+        )
     ));
     assert_eq!(
         c.request_authenticated_to_peer_with_timeout(
@@ -379,7 +400,10 @@ fn authenticated_owner_reclaims_only_closed_registration_and_fences_inflight() {
             Box::new(|_, _| Ok(())),
             Box::new(|_, _| Ok(Vec::new()))
         ),
-        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+        Err(ref err) if matches!(
+            err.diagnostic_source(),
+            WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. }
+        )
     ));
     let caller = c.clone();
     let peer = s.peer_id();
@@ -409,7 +433,10 @@ fn authenticated_owner_reclaims_only_closed_registration_and_fences_inflight() {
     release.send(()).unwrap();
     assert!(matches!(
         request.join().unwrap(),
-        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+        Err(ref err) if matches!(
+            err.diagnostic_source(),
+            WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. }
+        )
     ));
     assert_eq!(
         c.request_authenticated_to_peer_with_timeout(
