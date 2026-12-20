@@ -385,7 +385,8 @@ fn paid_tick_starter_claim_then_site_beacon_post_in_same_fifo_matches_hot() {
     };
     use oasis7_agent_api::spatial_beacon::{SiteBeaconCommandV1, encode_site_beacon_body_action};
     use oasis7_agent_api::world_action::{
-        GeoPos, ORDINARY_STARTER_FACTORY_KIND as KIND, WorldRuleCommandV1 as Rule,
+        GeoPos, ORDINARY_STARTER_FACTORY_KIND as KIND, OrdinaryStarterCommandV1 as Op,
+        WorldRuleCommandV1 as Rule,
     };
     use oasis7_world_state::agent_state::AgentState;
     let mut w = fixture();
@@ -435,19 +436,22 @@ fn paid_tick_starter_claim_then_site_beacon_post_in_same_fifo_matches_hot() {
     let sl = [j(
         r#"{"slot_id":"s0","site_id":"site-0","factory_id":"f0"}"#,
     )];
-    let t0 = w.state.time;
     let offer = w
         .state
-        .ordinary_starter_offer("starter-v1", "sup", &bind, &sl, t0)
+        .ordinary_starter_offer("starter-v1", "sup", &bind, &sl, 0)
         .unwrap();
     let od = oasis7_world_state::world_rules::ordinary_starter_offer_digest(&offer).unwrap();
     w.publish_ordinary_starter_offer(offer.clone()).unwrap();
-    let (oid, orev) = (offer.offer_id, offer.revision);
-    let (ob, og) = (m.owner_binding, m.owner_generation.0);
+    let op = Op::Claim {
+        offer_id: offer.offer_id,
+        offer_revision: offer.revision,
+        slot_id: "s0".into(),
+        offer_digest: od,
+        owner_binding: m.owner_binding,
+        owner_generation: m.owner_generation.0,
+    };
     let command = Rule::OrdinaryStarter {
-        command: Box::new(j(&format!(
-            r#"{{"op":"claim","offer_id":"{oid}","offer_revision":{orev},"slot_id":"s0","offer_digest":"{od}","owner_binding":"{ob}","owner_generation":{og}}}"#
-        ))),
+        command: Box::new(op),
     };
     let (actor_id, request_id) = (a.clone(), "c0".into());
     w.submit_action(Action::WorldRule {
