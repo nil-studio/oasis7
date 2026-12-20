@@ -129,11 +129,11 @@ impl Data {
                 .map_err(|err| match err {
                     paid::PaidStoreError::Record(msg) => msg,
                     paid::PaidStoreError::Actions(decode_err) => {
-                        drop(decode_err);
+                        let _ = decode_err;
                         "original Node private candidate binding rejected".into()
                     }
                     paid::PaidStoreError::Catalog(catalog_err) => {
-                        drop(catalog_err);
+                        let _ = catalog_err;
                         "original Node private candidate binding rejected".into()
                     }
                 })?;
