@@ -42,7 +42,7 @@ fn bounded(input: Evidence<'_>, limits: Limits, cancel: impl FnMut() -> bool) ->
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, cancel).unwrap();
     let result = inspect(&fixture::READER, input, limits, &mut ctx);
-    assert_eq!(ctx.is_poisoned(), result.is_err());
+    assert_eq!(!ctx.is_poisoned(), result.is_ok());
     drop(ctx);
     // A paid validation error can itself own an admitted diagnostic.
     if let Ok(candidate) = &result {
@@ -180,10 +180,16 @@ fn published_artifact_identity_vectors_are_encoding_only() {
         );
     }
     identity.source_hash = "AA".repeat(32);
-    assert!(material::identity_hash(&identity).is_err());
+    assert!(matches!(
+        material::identity_hash(&identity),
+        Err(Invalid("noncanonical digest"))
+    ));
     identity.source_hash = "00".repeat(32);
     identity.signature_scheme = "identity_hash_v1".into();
-    assert!(material::identity_hash(&identity).is_err());
+    assert!(matches!(
+        material::identity_hash(&identity),
+        Err(Invalid("expected a signed module artifact identity"))
+    ));
 }
 
 #[test]
@@ -195,20 +201,20 @@ fn activation_rejects_wrong_domain_branch_extra_fields_and_noncanonical_input() 
             branch_id: "fork".into(),
         };
         let wrong = domain_hash(b"oasis7/rule-plan/v1", input.core_bytes);
-        assert!(
+        assert!(matches!(
             run(Evidence {
                 scope: &other,
                 ..input
-            })
-            .is_err()
-        );
-        assert!(
+            }),
+            Err(Invalid("activation scope or digest mismatch"))
+        ));
+        assert!(matches!(
             run(Evidence {
                 activation_id: wrong,
                 ..input
-            })
-            .is_err()
-        );
+            }),
+            Err(Invalid("activation scope or digest mismatch"))
+        ));
         let mut value = serde_cbor::value::to_value(&f.core).unwrap();
         let serde_cbor::Value::Map(map) = &mut value else {
             unreachable!()
@@ -218,24 +224,38 @@ fn activation_rejects_wrong_domain_branch_extra_fields_and_noncanonical_input() 
             serde_cbor::Value::Bytes(vec![0; 32]),
         );
         let extra = encode_canonical_cbor(&value).unwrap();
-        for bytes in [extra, serde_cbor::to_vec(&f.core).unwrap()] {
+        for (bytes, expected_err) in [
+            (extra, "activation core shape"),
+            (
+                serde_cbor::to_vec(&f.core).unwrap(),
+                "noncanonical activation core",
+            ),
+        ] {
             assert_ne!(bytes, input.core_bytes);
             let activation_id = domain_hash(b"oasis7/version-activation/v1", &bytes);
-            assert!(
+            assert!(matches!(
                 run(Evidence {
                     core_bytes: &bytes,
                     activation_id,
                     ..input
-                })
-                .is_err()
-            );
+                }),
+                Err(Invalid(reason)) if reason == expected_err
+            ));
         }
     });
     f.core.schema_version = "VersionActivationV0".into();
-    assert!(f.check().is_err());
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("unsupported activation version or identifier"))
+    ));
     f.core.schema_version = "VersionActivationV1".into();
     f.core.metering_schedule_version = "界".repeat(86);
-    assert!(f.check().is_err());
+    assert!(matches!(
+        f.check(),
+        Err(Invalid(
+            "unsupported activation version or identifier" | "activation core shape"
+        ))
+    ));
 }
 
 #[test]
@@ -282,7 +302,10 @@ fn activation_sets_have_strict_complete_keys() {
     f.core.migrations[0].from_schema_version = 2;
     assert_ne!(forward, f.check().unwrap().activation_id);
     f.core.migrations[0].output_limit_bytes = 0;
-    assert!(f.check().is_err());
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("invalid activation migration set"))
+    ));
     f.core.migrations.clear();
     let mut duplicate = f.core.artifact_identities[0].clone();
     duplicate.artifact_identity_hash = Hash32([9; 32]);
@@ -335,7 +358,10 @@ fn governance_requires_original_receipt_and_authorized_historical_key() {
     let mut f = fixture(true);
     let receipt = f.receipt.clone();
     f.core.governance_receipt_ref.byte_length += 1;
-    assert!(f.check().is_err());
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("activation reference length"))
+    ));
     f.core.governance_receipt_ref = reference(&receipt);
     let mut cert: GovernanceFinalityCertificate = serde_cbor::from_slice(&receipt).unwrap();
     cert.consensus_height += 1;
@@ -356,10 +382,16 @@ fn governance_requires_original_receipt_and_authorized_historical_key() {
     assert!(matches!(f.check(), Err(StageError::PaidWorld { .. })));
     let mut f = fixture(false);
     f.before.governance_finality_epoch_snapshots.clear();
-    assert!(f.check().is_err());
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("missing historical finality snapshot"))
+    ));
     let mut f = fixture(false);
     f.before.state.governance_finality_signer_registry = None;
-    assert!(f.check().is_err());
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("governance proposal, epoch or registry mismatch"))
+    ));
 }
 
 #[test]
@@ -393,7 +425,13 @@ fn governance_rejects_approval_drift_and_substitution_of_applied_signers() {
     ));
     let mut f = fixture(true);
     f.core.proposal_id.insert(0, '0');
-    assert!(f.check().is_err());
+    assert!(matches!(
+        f.check(),
+        Err(Invalid(
+            "unsupported activation version or identifier"
+                | "governance proposal, epoch or registry mismatch"
+        ))
+    ));
 }
 
 #[test]
@@ -476,13 +514,13 @@ fn artifact_evidence_requires_every_exact_binary_manifest_and_real_signature() {
 fn no_implicit_legacy_plan_or_caller_digest_substitution() {
     let mut f = fixture(false);
     f.with(|input| {
-        assert!(
+        assert!(matches!(
             run(Evidence {
                 plan: None,
                 ..input
-            })
-            .is_err()
-        );
+            }),
+            Err(Invalid("no version-specific rule plan"))
+        ));
         // Another canonical body with exactly the same encoded length.
         let mut other = decode_rule_plan_v1(&f.body, LIMITS.plan).unwrap();
         other.groups[0].group_id = "two".into();
@@ -510,7 +548,10 @@ fn no_implicit_legacy_plan_or_caller_digest_substitution() {
     assert!(matches!(f.check(), Err(Invalid("unsupported plan reader"))));
     f.core.to_execution_version = "fixture-v1".into();
     f.core.metering_schedule_hash = Hash32([0; 32]);
-    assert!(f.check().is_err());
+    assert!(matches!(
+        f.check(),
+        Err(Invalid("plan module or metering mismatch"))
+    ));
 }
 
 #[test]
@@ -542,7 +583,7 @@ fn evidence_checks_reject_budget_exhaustion_and_last_check_cancellation() {
                 ..LIMITS
             },
         ] {
-            assert!(bounded(input, limits, || false).is_err());
+            assert!(matches!(bounded(input, limits, || false), Err(Invalid(_))));
         }
         let mut calls = 0;
         bounded(input, LIMITS, || {
@@ -573,7 +614,10 @@ fn activation_disallows_module_changes_requiring_unbounded_world_scans() {
         json!({"activate":null}),
     ] {
         manifest.content = json!({"module_changes":value});
-        assert!(governance::applied_projection(&manifest).is_err());
+        assert!(matches!(
+            governance::applied_projection(&manifest),
+            Err(Invalid(_))
+        ));
     }
     manifest.content = json!({"module_changes":null});
     assert!(governance::applied_projection(&manifest).unwrap().is_none());
@@ -902,7 +946,7 @@ fn activation_manifest_digest_reserves_and_releases_ordinary_memory() {
             .unwrap();
         let mut left = bytes;
         let result = ctx.contribute(|ctx| manifest_hash(&manifest, &mut left, ctx));
-        assert_eq!(ctx.is_poisoned(), result.is_err());
+        assert_eq!(!ctx.is_poisoned(), result.is_ok());
         assert_eq!(memory.used(), CAP - available);
         if available < 64 {
             assert!(matches!(result, Err(StageError::Memory(_))));

@@ -4,11 +4,11 @@ use super::super::controlled_live::*;
 use super::super::{controlled_bootstrap_anchor, controlled_live_history as history};
 use crate::controlled_live_config::{ENGINEERING_SCOPE, GuardedAuthority, GuardedConfiguration};
 use ed25519_dalek::SigningKey;
-use oasis7_world_service::*;
 use oasis7_distfs::controlled_authority::replicated_protocol::{
     DurabilityEvidence, FixedTrust, HeadAnchor, verify_evidence,
 };
 use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
+use oasis7_world_service::*;
 use std::{
     fs,
     sync::atomic::{AtomicU64, Ordering},
@@ -269,12 +269,15 @@ fn actual_node_unknown_restart_preserves_original_signed_request_and_private_pre
     )
     .unwrap();
     let blocked_bytes = file_image(&fixture.records);
+    let incomplete_err = GuardedExecutionDriver::new(
+        GuardedAuthority::load(&fixture.config).unwrap(),
+        fixture.records.clone(),
+    )
+    .err()
+    .expect("missing original candidate identity must reject startup");
     assert!(
-        GuardedExecutionDriver::new(
-            GuardedAuthority::load(&fixture.config).unwrap(),
-            fixture.records.clone()
-        )
-        .is_err()
+        incomplete_err.contains("candidate") || incomplete_err.contains("original"),
+        "{incomplete_err}"
     );
     assert_eq!(file_image(&fixture.records), blocked_bytes);
     fs::write(pending_path(&fixture.records), &pending_bytes).unwrap();
@@ -347,29 +350,36 @@ fn actual_node_unknown_restart_preserves_original_signed_request_and_private_pre
     assert!(reopened.pending_local_continuation().unwrap().is_some());
     let evidence_path = history::evidence_path(&fixture.records, 2);
     fs::write(&evidence_path, b"corrupt retained proof").unwrap();
-    assert!(reopened.pending_local_continuation().is_err());
+    let corrupt_err = reopened.pending_local_continuation().unwrap_err();
+    assert!(
+        corrupt_err.contains("controlled") || corrupt_err.contains("guarded"),
+        "{corrupt_err}"
+    );
     drop(reopened);
     fs::write(&evidence_path, &evidence_bytes).unwrap();
     fs::remove_file(history::evidence_path(&fixture.records, 2)).unwrap();
-    assert!(
-        super::super::world_service_read::pin_guarded(
-            &fixture.records,
-            &fixture.config,
-            &fence,
-            None,
-            None
-        )
-        .is_err()
+    let pin_err = super::super::world_service_read::pin_guarded(
+        &fixture.records,
+        &fixture.config,
+        &fence,
+        None,
+        None,
+    )
+    .err()
+    .expect("missing published tail must reject guarded read");
+    assert_eq!(
+        pin_err,
+        "guarded current publication tail is missing or changed"
     );
     // Endpoint heads still retain the irreversible original decision. Prefix
     // truncation is never permission to execute another candidate from height41.
-    assert!(
-        GuardedExecutionDriver::new(
-            GuardedAuthority::load(&fixture.config).unwrap(),
-            fixture.records.clone()
-        )
-        .is_err()
-    );
+    let truncated_err = GuardedExecutionDriver::new(
+        GuardedAuthority::load(&fixture.config).unwrap(),
+        fixture.records.clone(),
+    )
+    .err()
+    .expect("truncated published tail must reject driver startup");
+    assert!(truncated_err.contains("guarded"), "{truncated_err}");
 }
 
 #[test]
@@ -418,9 +428,12 @@ fn guarded_read_capture_barrier_never_returns_unpublished_successor() {
         if fixed.is_none() && height.is_none() {
             assert_eq!(result.unwrap().record.height, 41);
         } else {
-            assert!(
-                result.is_err(),
-                "explicit pin crossed captured publication fence"
+            let err = result
+                .err()
+                .expect("explicit pin crossed captured publication fence");
+            assert_eq!(
+                err,
+                "guarded pin exceeds or conflicts with captured publication fence"
             );
         }
     }
@@ -443,33 +456,49 @@ fn guarded_inputs_fail_closed_before_creating_private_records() {
         let mut changed = original.clone();
         changed[field] = value;
         fs::write(&fixture.config, serde_json::to_vec(&changed).unwrap()).unwrap();
-        assert!(GuardedAuthority::load(&fixture.config).is_err());
+        let cfg_err = GuardedAuthority::load(&fixture.config)
+            .err()
+            .expect("invalid guarded configuration must reject");
+        assert!(cfg_err.contains("guarded"), "{cfg_err}");
         assert!(!fixture.records.exists());
     }
     fs::write(&fixture.config, &bytes).unwrap();
     let key = fixture.root.join("writer.key");
     fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(read_existing_signing_key(&key).is_err());
-    assert!(
+    assert_eq!(
+        read_existing_signing_key(&key).unwrap_err(),
+        "guarded storage/key input requires an owned private regular path"
+    );
+    assert_eq!(
         GuardedExecutionDriver::new(
             GuardedAuthority::load(&fixture.config).unwrap(),
             fixture.records.clone()
         )
-        .is_err()
+        .err()
+        .expect("non-private writer key must reject driver startup"),
+        "guarded storage/key input requires an owned private regular path"
     );
     assert!(!fixture.records.exists());
     fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
     let alias = fixture.root.join("key-alias");
     symlink(&key, &alias).unwrap();
-    assert!(read_existing_signing_key(&alias).is_err());
+    assert_eq!(
+        read_existing_signing_key(&alias).unwrap_err(),
+        "guarded private input symlink component refused"
+    );
     fs::set_permissions(&fixture.replica, fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(require_private_owned(&fixture.replica, true).is_err());
-    assert!(
+    assert_eq!(
+        require_private_owned(&fixture.replica, true).unwrap_err(),
+        "guarded storage/key input requires an owned private regular path"
+    );
+    assert_eq!(
         GuardedExecutionDriver::new(
             GuardedAuthority::load(&fixture.config).unwrap(),
             fixture.records.clone()
         )
-        .is_err()
+        .err()
+        .expect("non-private replica directory must reject driver startup"),
+        "guarded storage/key input requires an owned private regular path"
     );
     assert!(!fixture.records.exists());
 }
@@ -571,15 +600,26 @@ fn signed_http_pure_client_requires_explicit_prerequisite_policy_for_all_operati
         contract_version: 1,
         key: request.correlation.key.clone(),
     };
-    assert!(ordinary.describe().is_err());
-    assert!(ordinary.submit(request.clone()).is_err());
-    assert!(
-        ordinary
-            .lookup(lookup.clone(), request.signed_payload.clone())
-            .is_err()
-    );
-    assert!(ordinary.read_view(view_request.clone()).is_err());
-    assert!(ordinary.read_changes(changes.clone()).is_err());
+    assert!(matches!(
+        ordinary.describe(),
+        Err(oasis7_world_service::client::WorldServiceClientError::Assurance(_))
+    ));
+    assert!(matches!(
+        ordinary.submit(request.clone()),
+        Err(oasis7_world_service::client::WorldServiceClientError::Assurance(_))
+    ));
+    assert!(matches!(
+        ordinary.lookup(lookup.clone(), request.signed_payload.clone()),
+        Err(oasis7_world_service::client::WorldServiceClientError::Assurance(_))
+    ));
+    assert!(matches!(
+        ordinary.read_view(view_request.clone()),
+        Err(oasis7_world_service::client::WorldServiceClientError::Assurance(_))
+    ));
+    assert!(matches!(
+        ordinary.read_changes(changes.clone()),
+        Err(oasis7_world_service::client::WorldServiceClientError::Assurance(_))
+    ));
     assert_eq!(
         engineering
             .describe()
@@ -620,11 +660,10 @@ fn signed_http_pure_client_requires_explicit_prerequisite_policy_for_all_operati
         min_commit: Some(initial.version().commit.clone()),
         fixed_commit: None,
     };
-    assert!(
-        ordinary_public
-            .read_membership(membership_request.clone())
-            .is_err()
-    );
+    assert!(matches!(
+        ordinary_public.read_membership(membership_request.clone()),
+        Err(oasis7_world_service::client::WorldServiceClientError::Assurance(_))
+    ));
     let membership = diagnostic_public
         .read_membership(membership_request)
         .unwrap();
