@@ -159,23 +159,22 @@ impl World {
                         metering: cur_metering
                             .ok_or(GovernedRuleBindingError::ActivationHistory)?,
                     };
-                    let (_, plan_hash, _, _, node_summary) = self
-                        .verify_target_rule_plan_candidate(
-                            governed,
-                            after,
-                            body,
-                            selected,
-                            limits.wire_bounds,
-                            &compile_contracts,
-                            ctx,
-                        )?;
+                    let checked = self.verify_target_rule_plan_candidate(
+                        governed,
+                        after,
+                        body,
+                        selected,
+                        limits.wire_bounds,
+                        &compile_contracts,
+                        ctx,
+                    )?;
                     Ok(CandidateRulePublicationReport {
                         governing_manifest_hash: cur_manifest,
                         candidate_execution_version: cur_version,
                         candidate_activation_id: cur_activation,
                         candidate_metering_schedule_hash: cur_metering,
-                        candidate_plan_hash: Some(plan_hash),
-                        candidate_node_summary: Some(node_summary),
+                        candidate_plan_hash: Some(checked.plan_hash),
+                        candidate_node_summary: Some(checked.node_summary),
                     })
                 }
             }

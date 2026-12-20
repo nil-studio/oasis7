@@ -958,7 +958,6 @@ where
         maximum: usize,
     ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, EventRouteFailure> {
         let mut frame = self;
-        let control = frame.control;
         let start = frame
             .commands
             .stage
@@ -999,16 +998,25 @@ where
 
         // The existing continuing context polls on both sides. An empty
         // prologue goes through the same last check, not an inferred phase.
-        frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
+        frame.finish_before_fifo(with_modules).map_err(Into::into)
+    }
+
+    pub(super) fn finish_before_fifo(
+        self,
+        with_modules: bool,
+    ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, PagedActionError> {
+        let control = self.control;
+        self.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
         let guard = control.with_io(|tx, _, _, _| tx.guard());
         Ok(TickBeforeFifo {
-            frame,
+            frame: self,
             with_modules,
             guard,
         })
     }
 
-    fn publish_depreciation(
+    #[allow(dead_code)] // dark: #9173
+    pub(super) fn publish_depreciation(
         &mut self,
         body: OwnedTickDomainEvent,
         maximum: usize,

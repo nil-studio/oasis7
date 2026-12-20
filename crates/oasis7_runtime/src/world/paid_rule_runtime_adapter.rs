@@ -273,8 +273,8 @@ impl<'a> PaidSerialRuleRunner<'a> {
     /// receipt extraction.
     pub(in crate::world) fn poison(&mut self) {
         self.poisoned = true;
-        self.instance_rates.clear();
-        self.receipts.clear();
+        let _ = std::mem::take(&mut self.instance_rates);
+        let _ = std::mem::take(&mut self.receipts);
     }
 
     pub(in crate::world) fn receipts(&self) -> &[ReservedValue<RecordedRuleCallReceipt>] {
@@ -385,9 +385,15 @@ impl<'a> PaidSerialRuleRunner<'a> {
         let fee_bytes = size_of::<InstanceRateEntry>()
             .checked_add(instance_id.len())
             .ok_or(PortError::Limit)?;
+        let overlap_bytes = self
+            .instance_rates
+            .capacity()
+            .checked_mul(size_of::<InstanceRateEntry>())
+            .ok_or(PortError::Limit)?;
         let fee = scope.reserve_host_ordinary(stop, fee_bytes)?;
+        let _realloc_overlap = scope.reserve_host_ordinary(stop, overlap_bytes)?;
         self.instance_rates
-            .try_reserve(1)
+            .try_reserve_exact(1)
             .map_err(|_| PortError::Limit)?;
         let owned_id = try_alloc_string(instance_id)?;
         self.instance_rates.push(InstanceRateEntry {
@@ -519,8 +525,16 @@ impl<'a> PaidSerialRuleRunner<'a> {
             .and_then(|n| n.checked_add(site.node.node_id.len()))
             .and_then(|n| n.checked_add(site.node.instance_id.len()))
             .ok_or(PortError::Limit)?;
+        let overlap_bytes = self
+            .receipts
+            .capacity()
+            .checked_mul(size_of::<ReservedValue<RecordedRuleCallReceipt>>())
+            .ok_or(PortError::Limit)?;
         let receipt_fee = scope.reserve_host_ordinary(stop, receipt_bytes)?;
-        self.receipts.try_reserve(1).map_err(|_| PortError::Limit)?;
+        let _realloc_overlap = scope.reserve_host_ordinary(stop, overlap_bytes)?;
+        self.receipts
+            .try_reserve_exact(1)
+            .map_err(|_| PortError::Limit)?;
 
         let source = Source::from_authenticated_worker(self.worker).map_err(|err| {
             self.last_audit = Some(CapturedFailureAudit {
