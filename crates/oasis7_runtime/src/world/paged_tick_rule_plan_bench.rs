@@ -520,6 +520,7 @@ impl PowerExecMode {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn execute_one_power_full_tick(
     owner: &PagedActionWorld<BenchPages>,
     p: &BenchPages,
