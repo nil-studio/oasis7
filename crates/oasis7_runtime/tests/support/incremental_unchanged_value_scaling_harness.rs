@@ -9,8 +9,8 @@ use oasis7_distfs::incremental_page_store::{
 };
 use oasis7_formal_protocol::{
     incremental_execution::{
-        ExecutionFence, ExecutionParent, ExecutionRecord, ExecutionTransaction, PreparedGuard,
-        RootSetV1, TransactionLimits, TransitionVerifier,
+        ExecutionFence, ExecutionParent, ExecutionTransaction, PreparedGuard, RootSetV1,
+        TransactionLimits, TransitionRecordV1, TransitionVerifier,
     },
     incremental_state::{MerkleNodeReader, StateNamespaceV1},
     incremental_value::{VALUE_MAX_NODE_BYTES, ValueIoBudget, ValueReadContext, ValueTreeError},
@@ -158,7 +158,7 @@ pub(super) fn run_structural_unchanged_step(
     ),
     accept_fn: impl FnOnce(
         &TransitionVerifier<'_, CountState<'_, '_>>,
-        &ExecutionRecord,
+        &TransitionRecordV1,
         &mut StructuralAcceptCtx<'_, '_, '_>,
     ),
 ) -> StructuralDelta {
@@ -325,7 +325,7 @@ pub(super) fn run_owner_pass_unchanged_step(
     ),
     accept_fn: impl FnOnce(
         &TransitionVerifier<'_, StateSess<'_>>,
-        &ExecutionRecord,
+        &TransitionRecordV1,
         &mut OwnerPassAcceptCtx<'_, '_>,
     ),
 ) -> OwnerPassDelta {
