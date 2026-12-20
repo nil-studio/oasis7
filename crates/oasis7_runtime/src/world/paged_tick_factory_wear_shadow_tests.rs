@@ -919,12 +919,12 @@ fn governed_upgrade_v0_rollback_stage_s1_resume_replay_and_fail_closed_non_fallb
             });
         }
 
-        // 5e. Paid workload collection budget shortfall: 1 eligible factory + 256 pending
+        // 5e. Paid workload collection budget shortfall: 1 eligible factory + 2,048 pending
         //     recipe jobs under a tight `ControlPageContext` visit cap fails closed with
         //     `PortError::Limit` during `freeze_group` instead of bypassing paid metering!
         {
             let mut heavy_workload = fx.world_at(2).clone();
-            for i in 0..256u64 {
+            for i in 0..2_048u64 {
                 let job_id = 10_000 + i;
                 heavy_workload
                     .state
