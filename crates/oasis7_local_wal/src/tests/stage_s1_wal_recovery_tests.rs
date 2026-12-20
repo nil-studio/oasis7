@@ -166,14 +166,7 @@ fn wal_directory_ancestors_are_durable_before_segment_publication() {
                 Ok(())
             }
         }),
-        &[
-            "WAL",
-            "lease",
-            "fence",
-            "StaleEpochRejected",
-            "InvalidData",
-            "InvalidInput",
-        ],
+        &["injected parent fsync failure"],
     );
     assert_eq!(
         seen,
@@ -198,14 +191,7 @@ fn wal_directory_ancestors_are_durable_before_segment_publication() {
                 Ok(())
             }
         }),
-        &[
-            "WAL",
-            "lease",
-            "fence",
-            "StaleEpochRejected",
-            "InvalidData",
-            "InvalidInput",
-        ],
+        &["injected segment directory fsync failure"],
     );
     assert!(!path.join("wal_00000000000000000001.seg").exists());
     let mut seen = Vec::new();
@@ -236,12 +222,7 @@ fn wal_recovery_never_follows_a_segment_symlink() {
     symlink(&target, &link).unwrap();
     assert_err_any(
         recover_segment(&link, true, 0, 0, |_| Ok(())),
-        &[
-            "CorruptCommittedTailFrame",
-            "WAL",
-            "InvalidData",
-            "InvalidInput",
-        ],
+        &["FilesystemLoop", "Too many levels of symbolic links"],
     );
     assert_eq!(std::fs::read(target).unwrap(), b"untouched");
     std::fs::remove_dir_all(path).unwrap();
@@ -347,14 +328,7 @@ fn wal_epoch_fence_rejects_symlink_lease_name() {
             },
             1,
         ),
-        &[
-            "WAL",
-            "lease",
-            "fence",
-            "StaleEpochRejected",
-            "InvalidData",
-            "InvalidInput",
-        ],
+        &["FilesystemLoop", "Too many levels of symbolic links"],
     );
     assert_eq!(std::fs::read(segment).unwrap(), before);
     std::fs::remove_dir_all(root).unwrap();

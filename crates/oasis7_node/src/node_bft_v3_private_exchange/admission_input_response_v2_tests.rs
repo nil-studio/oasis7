@@ -1068,7 +1068,7 @@ fn check_one_protected_original_response_cas_and_uncertain_commit(
     lost_commit_reply.store(true, Ordering::SeqCst);
     assert_err_any(
         authority.reserve_encoded_response_and_readback(&subject, 80),
-        RESPONSE_CHARGE_ERR,
+        &["unknown protected commit response"],
     );
     assert_eq!(
         stored
@@ -1082,7 +1082,7 @@ fn check_one_protected_original_response_cas_and_uncertain_commit(
     // The uncertain reply must NOT permit a second unbounded debit or release.
     assert_err_any(
         authority.reserve_encoded_response_and_readback(&subject, 80),
-        RESPONSE_CHARGE_ERR,
+        &["protected original response charge requires cold recovery"],
     );
     assert_eq!(
         stored

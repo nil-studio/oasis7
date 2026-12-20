@@ -168,81 +168,42 @@ fn pg_whole_namespace_codec_preserves_original_input_and_signed_bytes() {
     assert_eq!(codec::Stored::decode(&bytes).unwrap(), stored);
     assert_err_any(
         codec::Stored::decode(&bytes[..bytes.len() - 1]),
-        &[
-            "PG namespace",
-            "noncanonical",
-            "trailing",
-            "decoding",
-            "canonical",
-        ],
+        &["truncated BFT V3 CBOR", "PG namespace decoding"],
     );
     let mut trailing = bytes.clone();
     trailing.push(0);
     assert_err_any(
         codec::Stored::decode(&trailing),
         &[
-            "PG namespace",
-            "noncanonical",
-            "trailing",
-            "decoding",
-            "canonical",
+            "trailing bytes in BFT V3 CBOR",
+            "PG namespace trailing bytes",
         ],
     );
     assert_err_any(
         codec::Stored::decode(&[0x9b, 255, 255, 255, 255, 255, 255, 255, 255]),
-        &[
-            "PG namespace",
-            "noncanonical",
-            "trailing",
-            "decoding",
-            "canonical",
-        ],
+        &["BFT V3 CBOR container exceeds encoded byte bound"],
     );
     let mut wrong = envelope.clone();
     let wrong_operation = wrong.original_operations.get_mut("original-1").unwrap();
     wrong_operation.signed_receipt_bytes.push(1);
     assert_err_any(
         codec::Stored::new("codec", signer.clone(), Some(wrong)),
-        &[
-            "PG namespace",
-            "noncanonical",
-            "trailing",
-            "decoding",
-            "canonical",
-        ],
+        &["original signed byte identity changed"],
     );
     let mut wrong = signer.clone();
     wrong.protected_time_floor_ms += 1;
     assert_err_any(
         codec::Stored::new("codec", wrong, Some(envelope)),
-        &[
-            "PG namespace",
-            "noncanonical",
-            "trailing",
-            "decoding",
-            "canonical",
-        ],
+        &["PG retained signer differs from original snapshot"],
     );
     assert_err_any(
         codec::Stored::new("invalid namespace", signer, None),
-        &[
-            "PG namespace",
-            "noncanonical",
-            "trailing",
-            "decoding",
-            "canonical",
-        ],
+        &["PG namespace identifier invalid"],
     );
     let noncanonical = serde_cbor::value::to_value(stored).unwrap();
     assert_err_any(
         codec::Stored::decode(&serde_cbor::to_vec(&noncanonical).unwrap()),
-        &[
-            "PG namespace",
-            "noncanonical",
-            "trailing",
-            "decoding",
-            "canonical",
-        ],
+        &["PG namespace noncanonical bytes"],
     );
 }
 

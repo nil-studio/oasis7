@@ -689,7 +689,7 @@ fn v3_provider_lease_requires_allowlisted_provider_proof_of_possession() {
     let wrong_signer = SignedFullSyncProviderLeaseRequestV3::sign(approved_body, &key(9)).unwrap();
     assert_err_any(
         state.prepare_lease(wrong_signer, &observation, &key(8)),
-        &["full-sync V3", "Conflict", "Rollback"],
+        &["issuer/witness signature"],
     );
 }
 
@@ -841,7 +841,7 @@ fn v3_replay_rejects_tampered_receipt_and_record_history() {
             bad_receipt,
             &observation,
         ),
-        &["full-sync V3", "receipt", "reducer", "witness"],
+        &["issuer noncanonical hex"],
     );
 
     let mut bad_record = history;
