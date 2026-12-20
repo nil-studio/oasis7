@@ -463,6 +463,7 @@ impl FormalBftHeaderLedgerExecutionV3 {
                 PaidReceivedPackageError::Actions(err) => {
                     format!("original Received actions rejected: {err:?}")
                 }
+                #[cfg(test)]
                 PaidReceivedPackageError::Catalog(err) => {
                     format!("original Received catalog rejected: {err:?}")
                 }
@@ -884,13 +885,13 @@ pub(super) enum PaidReceivedPackageError {
     Dependencies(String),
     Binding(String),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
-    #[allow(dead_code)] // dark: #8337
+    #[cfg(test)]
     Catalog(
         super::super::super::super::super::super::super::super::driver_replicated_input::borrowed_catalog::Error,
     ),
 }
 
-#[allow(dead_code)] // dark: #8337
+#[cfg(test)]
 pub(super) struct PaidReceivedPackagePolicy<'a> {
     pub(super) memory: &'a oasis7_proto::memory_budget::MemoryBudget,
     pub(super) decode_work: &'a mut usize,
@@ -950,9 +951,9 @@ pub(super) fn decode_received_package_paid(
     .map_err(PaidReceivedPackageError::Actions)
 }
 
-/// Dark #8337. Validate received candidate dependency bounds and decode/retain its
+/// Validate received candidate dependency bounds and decode/retain its
 /// private actions under `MemoryBudget`, dropping `raw_actions` before catalog retention.
-#[allow(dead_code)] // dark: #8337
+#[cfg(test)]
 pub(super) fn retain_received_package_paid_catalog(
     package: &oasis7_node::NodeBftPrivateCandidatePackageV3,
     raw_actions: oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,

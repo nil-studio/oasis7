@@ -18,9 +18,10 @@ pub(crate) const PRIVATE_HEADER_PREFIX_MAX_BYTES_V3: usize = 32 * 1024 * 1024;
 const MAX_HEIGHTS: usize = oasis7_formal_protocol::bft::BFT_FORMAL_HEADER_PREFIX_MAX_HEIGHTS_V3;
 const MAX_ACTION_BYTES: usize = oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1;
 
+#[cfg(test)]
 use super::super::super::super::super::super::driver_replicated_input::borrowed_catalog;
 
-#[allow(dead_code)] // dark: #8337
+#[cfg(test)]
 #[derive(Debug)]
 pub(super) enum PaidPrivateEntryError {
     Binding(String),
@@ -40,8 +41,8 @@ impl PrivateHeaderEntryV3 {
         self.view().validate_binding()
     }
 
-    /// Dark #8337. Decode certified private entry actions under `MemoryBudget`.
-    #[allow(dead_code)] // dark: #8337
+    /// Decode certified private entry actions under `MemoryBudget`.
+    #[cfg(test)]
     pub(super) fn decode_paid_actions(
         &self,
         raw_actions: &ReservedValue<Vec<u8>>,
@@ -71,9 +72,9 @@ impl PrivateHeaderEntryV3 {
         .map_err(PaidPrivateEntryError::Actions)
     }
 
-    /// Dark #8337. Bridge a budgeted certified entry into `OwnedBatch`, dropping
+    /// Bridge a budgeted certified entry into `OwnedBatch`, dropping
     /// `raw_actions` before catalog retention so decoded actions stay covered.
-    #[allow(dead_code)] // dark: #8337
+    #[cfg(test)]
     pub(super) fn retain_paid_catalog(
         &self,
         raw_actions: ReservedValue<Vec<u8>>,

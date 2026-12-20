@@ -189,9 +189,9 @@ impl Record {
         .map_err(PaidRecordError::Actions)
     }
 
-    /// Dark #8337. Bridge a budgeted private ledger record into `OwnedBatch`,
+    /// Bridge a budgeted private ledger record into `OwnedBatch`,
     /// dropping `raw_actions` before catalog retention so decoded actions stay paid.
-    #[allow(dead_code)] // dark: #8337
+    #[cfg(test)]
     pub(super) fn retain_paid_catalog(
         &self,
         origin: &Origin,
@@ -224,13 +224,13 @@ impl Record {
 pub(super) enum PaidRecordError {
     Binding(String),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
-    #[allow(dead_code)] // dark: #8337
+    #[cfg(test)]
     Catalog(
         super::super::super::super::super::super::driver_replicated_input::borrowed_catalog::Error,
     ),
 }
 
-#[allow(dead_code)] // dark: #8337
+#[cfg(test)]
 pub(super) struct PaidRecordCatalogPolicy<'a> {
     pub(super) memory: &'a oasis7_proto::memory_budget::MemoryBudget,
     pub(super) decode_work: &'a mut usize,
@@ -260,6 +260,7 @@ impl RecordContract<Origin> for Record {
                 PaidRecordError::Actions(err) => {
                     format!("wire 3 private ledger record payload rejected: {err:?}")
                 }
+                #[cfg(test)]
                 PaidRecordError::Catalog(err) => {
                     format!("wire 3 private ledger record catalog rejected: {err:?}")
                 }

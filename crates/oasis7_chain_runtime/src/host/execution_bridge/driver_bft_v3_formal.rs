@@ -160,29 +160,6 @@ impl FormalBftHeaderExecutionV3 {
         Ok((verified, executed))
     }
 
-    /// Dark #8337. Verify the certified header and perform a single budgeted decode +
-    /// catalog retention pass under `MemoryBudget`, dropping `raw_actions` before
-    /// retaining `OwnedBatch`.
-    #[allow(dead_code)] // dark: #8337
-    pub(super) fn verify_and_retain_paid_catalog(
-        &self,
-        entry: &FormalBftCertifiedHeaderV3,
-        raw_actions: oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
-        policy: PaidFormalCatalogPolicy<'_>,
-    ) -> Result<
-        (
-            VerifiedBftHeaderCertificateV3,
-            super::super::super::super::super::driver_replicated_input::borrowed_catalog::OwnedBatch,
-        ),
-        PaidFormalVerifyError,
-    >{
-        let verified = verify_formal_bft_header_certificate_v3(&self.schedule, entry)
-            .map_err(PaidFormalVerifyError::Certificate)?;
-        let batch =
-            decode_and_retain_paid_bound_catalog(verified.bound_header(), raw_actions, policy)?;
-        Ok((verified, batch))
-    }
-
     /// Advance only through actual, sequential H-anchored execution. This is
     /// replay state, not proof that the record was durably committed.
     pub(crate) fn replay_next(
@@ -453,15 +430,14 @@ pub(crate) use prefix::{
     ReplayedCommittedPrefixV1, ReplayedOriginalCandidateV1,
 };
 
-#[allow(dead_code)] // dark: #8337
+#[cfg(test)]
 #[derive(Debug)]
 pub(super) enum PaidFormalVerifyError {
-    Certificate(String),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
     Catalog(super::super::super::super::super::driver_replicated_input::borrowed_catalog::Error),
 }
 
-#[allow(dead_code)] // dark: #8337
+#[cfg(test)]
 pub(super) struct PaidFormalCatalogPolicy<'a> {
     pub(super) memory: &'a oasis7_proto::memory_budget::MemoryBudget,
     pub(super) decode_work: &'a mut usize,
@@ -470,9 +446,9 @@ pub(super) struct PaidFormalCatalogPolicy<'a> {
     pub(super) maximum: usize,
 }
 
-/// Dark #8337. Single-pass budgeted decode + catalog retention for a bound formal
+/// Single-pass budgeted decode + catalog retention for a bound formal
 /// BFT header, dropping `raw_actions` before retaining `OwnedBatch`.
-#[allow(dead_code)] // dark: #8337
+#[cfg(test)]
 pub(super) fn decode_and_retain_paid_bound_catalog(
     bound: &BoundFormalBftHeaderV3,
     raw_actions: oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
