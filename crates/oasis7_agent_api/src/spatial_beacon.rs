@@ -2,7 +2,6 @@
 //! spatially anchored `CrisisInstanceV2` with `lead_ticks` zero-loss forecast,
 //! and bounded site/`micro_depot` `EscrowBeaconSlot` single-fill CAS contracts
 //! (`§6.11` `#m4-spatial-hazard-and-escrow-beacon`, `§7.9.4`).
-// dark: #9840
 use std::collections::BTreeMap;
 
 use oasis7_domain_types::ledger::MaterialLedgerId;

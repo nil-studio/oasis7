@@ -513,6 +513,37 @@ pub(super) fn enrich_schedule_recipe_quote_response(
     }
 }
 
+pub(super) fn build_signed_war_declaration_quote_request(
+    mut request: WarDeclarationQuoteRequest,
+    private_key_hex: &str,
+) -> Result<WarDeclarationQuoteRequest, String> {
+    let public_key = resolve_public_key_hex(private_key_hex, request.public_key.as_deref())?;
+    request.public_key = Some(public_key.clone());
+    request.auth = None;
+    let proof = sign_war_declaration_quote_auth_proof(
+        &request,
+        next_u64_id(),
+        public_key.as_str(),
+        private_key_hex,
+    )?;
+    request.auth = Some(proof);
+    Ok(request)
+}
+
+pub(super) fn enrich_war_declaration_quote_response(
+    hello_ack: &Value,
+    response: Value,
+) -> Result<Value, String> {
+    match response.get("type").and_then(Value::as_str) {
+        Some("war_declaration_quote_preflight") | Some("gameplay_action_error") | Some("error") => {
+            Ok(json!({ "hello_ack": hello_ack, "response": response }))
+        }
+        other => Err(format!(
+            "unexpected quote-declare-war response type: {other:?}"
+        )),
+    }
+}
+
 pub(super) fn enrich_player_gameplay_capability_summary(mut gp: Value) -> Value {
     let acts = gp["available_actions"]
         .as_array()
@@ -532,6 +563,12 @@ pub(super) fn enrich_player_gameplay_capability_summary(mut gp: Value) -> Value 
         pick("clear_byproduct_to_sink"),
     );
     let bkf = pick("build_factory_assembler_mk1_slag_backfill");
+    let bcn = pick("m4_site_escrow_beacon:");
+    if !bcn.is_empty()
+        && let Some(o) = gp.as_object_mut()
+    {
+        o.insert("site_escrow_beacons".into(), json!({"actions": bcn}));
+    }
     let bp = clr
         .iter()
         .any(|a| gs(a, "label").contains("[BACKPRESSURE]"))

@@ -271,6 +271,49 @@ pub(super) fn parse_cli(args: &mut ArgCursor) -> Result<CliConfig, String> {
                 private_key_hex: required_flag(priv_hex, "--private-key-hex")?,
             }
         }
+        "quote-declare-war" => {
+            let (mut agg, mut def, mut intensity) = (None, None, None);
+            let (mut player_id, mut priv_hex, mut pub_hex) = (None, None, None);
+            while let Some(flag) = args.peek() {
+                match flag {
+                    "--aggressor-alliance-id"
+                    | "--defender-alliance-id"
+                    | "--player-id"
+                    | "--private-key-hex"
+                    | "--public-key-hex" => {
+                        let f = args.next().expect("peeked flag");
+                        let v = Some(args.value(&f)?);
+                        match f.as_str() {
+                            "--aggressor-alliance-id" => agg = v,
+                            "--defender-alliance-id" => def = v,
+                            "--player-id" => player_id = v,
+                            "--private-key-hex" => priv_hex = v,
+                            _ => pub_hex = v,
+                        }
+                    }
+                    "--intensity" => {
+                        args.next();
+                        intensity =
+                            Some(args.value("--intensity")?.parse::<u32>().map_err(|_| {
+                                "invalid integer value for `--intensity`".to_string()
+                            })?);
+                    }
+                    "-h" | "--help" => return Err(usage()),
+                    _ => return Err(format!("unknown quote-declare-war flag `{flag}`")),
+                }
+            }
+            Command::QuoteDeclareWar {
+                request: WarDeclarationQuoteRequest {
+                    aggressor_alliance_id: required_flag(agg, "--aggressor-alliance-id")?,
+                    defender_alliance_id: required_flag(def, "--defender-alliance-id")?,
+                    intensity: required_flag(intensity, "--intensity")?,
+                    player_id: required_flag(player_id, "--player-id")?,
+                    public_key: pub_hex,
+                    auth: None,
+                },
+                private_key_hex: required_flag(priv_hex, "--private-key-hex")?,
+            }
+        }
         "quote-transfer-material" => {
             let (mut requester, mut from_l, mut to_l, mut kind) = (None, None, None, None);
             let (mut amount, mut distance_km, mut priority) = (None, None, None);

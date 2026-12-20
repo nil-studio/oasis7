@@ -5,7 +5,6 @@
 //! `DES-WAR-POLITICS-003`).
 //!
 //! Default world/runtime profile remains `LegacyCoreDefer` (`War=Defer` unchanged).
-// dark: #9840
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

@@ -33,6 +33,10 @@ use oasis7_simulator::ResourceOwner;
 use oasis7_wasm_abi::MaterialStack;
 #[path = "capability_backpressure_host.rs"]
 mod capability_backpressure_host;
+pub(in crate::viewer::runtime_live) use super::spatial_beacon_host::is_spatial_beacon_action_id;
+use super::spatial_beacon_host::{
+    extend_spatial_beacon_actions, try_build_spatial_beacon_runtime_action,
+};
 pub(super) use capability_backpressure_host::is_capability_backpressure_action_id;
 use capability_backpressure_host::{
     extend_capability_backpressure_actions, try_build_capability_backpressure_runtime_action,
@@ -212,6 +216,7 @@ pub(super) fn extend_available_actions(
         });
         extend_progression_mining_power_actions(state, agent_id, actions);
         extend_capability_backpressure_actions(state, agent_id, actions);
+        extend_spatial_beacon_actions(state, agent_id, actions);
         return;
     }
 
@@ -305,6 +310,7 @@ pub(super) fn extend_available_actions(
     ]);
     extend_progression_mining_power_actions(state, agent_id, actions);
     extend_capability_backpressure_actions(state, agent_id, actions);
+    extend_spatial_beacon_actions(state, agent_id, actions);
 }
 
 fn extend_progression_mining_power_actions(
@@ -618,6 +624,14 @@ impl ViewerRuntimeLiveServer {
                     target_agent_id: Some(request.target_agent_id),
                 });
             }
+            if is_spatial_beacon_action_id(&request.action_id) {
+                return Err(GameplayActionError {
+                    code: "spatial_beacon_world_service_unavailable".into(),
+                    message: "site escrow beacon actions require local runtime authority".into(),
+                    action_id: Some(request.action_id),
+                    target_agent_id: Some(request.target_agent_id),
+                });
+            }
             let (runtime_action_id, consensus_action_payload_hash, submission_status) =
                 self.submit_world_service_gameplay(&request)?;
             if runtime_action_id != 0 {
@@ -852,13 +866,15 @@ impl ViewerRuntimeLiveServer {
         }
 
         let runtime_action =
-            match try_build_capability_backpressure_runtime_action(self.world.state(), &request)? {
-                Some(action) => action,
-                None => build_runtime_action_from_gameplay_request_with_state(
-                    self.world.state(),
-                    &request,
-                )
-                .or_else(|_| build_runtime_action_from_gameplay_request(&request))?,
+            if let Some(action) = try_build_spatial_beacon_runtime_action(&request)? {
+                action
+            } else if let Some(action) =
+                try_build_capability_backpressure_runtime_action(self.world.state(), &request)?
+            {
+                action
+            } else {
+                build_runtime_action_from_gameplay_request_with_state(self.world.state(), &request)
+                    .or_else(|_| build_runtime_action_from_gameplay_request(&request))?
             };
         let runtime_action_id = self.world.submit_action(runtime_action);
         self.runtime_action_players

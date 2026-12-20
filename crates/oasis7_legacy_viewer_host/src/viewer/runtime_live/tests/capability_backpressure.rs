@@ -134,3 +134,56 @@ fn viewer_runtime_live_executes_dual_byproduct_clearance_and_capability_mounting
         );
     }
 }
+
+#[test]
+fn viewer_runtime_live_dispatches_site_escrow_beacons_and_rejects_world_service_mode() {
+    let _g = lock_test_llm_env();
+    let (mut s, aid, pk, sk) = ip::setup_runtime_industrial_gameplay_session(92);
+    ip::build_first_smelter_via_gameplay_action(&mut s, &aid, &pk, &sk, 2_001);
+    let sm_l = Lid::site("site-smelter");
+    set_b(&mut s, &sm_l, "hardware_part", 6);
+    let exp = s.world.state().time + 15;
+    let post_cmd = json!({"op":"post_site_beacon","request_id":"r-b1","beacon_id":"beacon-1","site_id":"site-smelter","maker_material_ledger":sm_l,"side":"sell_material","material_kind":"hardware_part","qty":4,"settlement_currency":"electricity","unit_price_electricity_or_oc":3,"expires_at_tick":exp});
+    let action_id = format!("m4_site_escrow_beacon:{post_cmd}");
+    let req = signed_gameplay_action_request(
+        serde_json::from_value(
+            json!({"action_id": action_id, "target_agent_id": aid, "player_id": "player-a"}),
+        )
+        .unwrap(),
+        2_002,
+        &pk,
+        &sk,
+    );
+    s.handle_gameplay_action(req).unwrap();
+    s.world.step().unwrap();
+    assert_eq!(s.world.ledger_material_balance(&sm_l, "hardware_part"), 2);
+    assert!(
+        acts(&mut s)
+            .iter()
+            .any(|a| a.action_id.starts_with("m4_site_escrow_beacon:")
+                && a.label.contains("beacon-1"))
+    );
+    let ew = crate::world_service::WorldIdentity {
+        world_id: s.config.world_id.clone(),
+        genesis_digest: "f".into(),
+    };
+    s.config.world_service = Some(crate::world_service::client::WorldServiceClientConfig {
+        formal_read_trust: None,
+        endpoint: "http://127.0.0.1:9".into(),
+        trusted_service_public_key: pk.clone(),
+        expected_world: ew,
+        scope_id: "public".into(),
+        connect_timeout: Duration::from_millis(20),
+        read_timeout: Duration::from_millis(20),
+    });
+    let ws_req = signed_gameplay_action_request(
+        serde_json::from_value(json!({"action_id": format!("m4_site_escrow_beacon:{post_cmd}"), "target_agent_id": aid, "player_id": "player-a"})).unwrap(),
+        2_003,
+        &pk,
+        &sk,
+    );
+    assert_eq!(
+        s.handle_gameplay_action(ws_req).unwrap_err().code,
+        "spatial_beacon_world_service_unavailable"
+    );
+}

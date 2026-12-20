@@ -547,3 +547,48 @@ fn capability_action_cli_signs_and_projects_dual_clearance_parity() {
         "build_factory_assembler_mk1_slag_backfill"
     );
 }
+
+#[test]
+fn quote_declare_war_cli_signs_request_and_preserves_logistics_runway_response() {
+    let priv_hex = fixed_private_key_hex(81);
+    let mut args = ArgCursor {
+        args: vec![
+            "quote-declare-war".into(),
+            "--aggressor-alliance-id".into(),
+            "alliance.red".into(),
+            "--defender-alliance-id".into(),
+            "alliance.blue".into(),
+            "--intensity".into(),
+            "2".into(),
+            "--player-id".into(),
+            "player-a".into(),
+            "--private-key-hex".into(),
+            priv_hex.clone(),
+        ],
+        pos: 0,
+    };
+    let cfg = parse_cli(&mut args).expect("parse quote-declare-war");
+    let Command::QuoteDeclareWar {
+        request,
+        private_key_hex,
+    } = cfg.command
+    else {
+        panic!("expected QuoteDeclareWar");
+    };
+    let signed =
+        build_signed_war_declaration_quote_request(request, &private_key_hex).expect("sign");
+    oasis7_client_api::viewer_auth::verify_war_declaration_quote_auth_proof(
+        &signed,
+        signed.auth.as_ref().expect("proof"),
+    )
+    .expect("valid signature");
+    let out = enrich_war_declaration_quote_response(
+        &json!({"type":"hello_ack"}),
+        json!({"type":"war_declaration_quote_preflight","quote":{"settlement_path":"checkpoint_logistics_v1","estimated_supply_runway_windows":3,"defender_hold_threshold":15}}),
+    )
+    .expect("enrich war quote");
+    assert_eq!(
+        out["response"]["quote"]["estimated_supply_runway_windows"],
+        3
+    );
+}
