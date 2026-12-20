@@ -486,6 +486,26 @@ pub(in crate::world) mod terminal;
 #[path = "paid_rule_runtime_adapter.rs"]
 pub(in crate::world) mod runtime_adapter;
 
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #9173. Capability-gated multi-group serial RulePlan evidence and floor backing.
+#[allow(dead_code)]
+#[path = "paid_rule_plan_evidence.rs"]
+pub(in crate::world) mod plan_evidence;
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #9173. Capability-gated multi-group serial RulePlan host before production cutover.
+#[allow(dead_code)]
+#[path = "paid_rule_plan_host.rs"]
+pub(in crate::world) mod plan_host;
+
 #[cfg(test)]
 mod tests {
     use super::*;
