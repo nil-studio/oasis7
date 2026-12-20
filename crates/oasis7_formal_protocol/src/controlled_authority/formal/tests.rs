@@ -16,12 +16,21 @@ fn initial_authorization_requires_external_policy_and_committed_receipts() {
         recovery_policy_digest: policy().digest().unwrap(),
     };
     trust.issuer_public_key = public(8);
-    assert!(verify_initial_activation(&certificate, &trust).is_err());
+    assert!(matches!(
+        verify_initial_activation(&certificate, &trust),
+        Err(FormalError::Invalid(_))
+    ));
     trust.issuer_public_key = public(9);
     trust.recovery_policy_digest = h(90);
-    assert!(verify_initial_activation(&certificate, &trust).is_err());
+    assert_eq!(
+        verify_initial_activation(&certificate, &trust).unwrap_err(),
+        FormalError::Invalid("initial formal external trust mismatch".into())
+    );
     proof.decision.replica.signature_hex = proof.decision.primary.signature_hex.clone();
-    assert!(verify_formal_qualified(&proof, &authority, None, None).is_err());
+    assert!(matches!(
+        verify_formal_qualified(&proof, &authority, None, None),
+        Err(FormalError::Invalid(_))
+    ));
 }
 #[test]
 fn policy_rejects_weak_keys_and_shared_external_roles() {
@@ -32,26 +41,42 @@ fn policy_rejects_weak_keys_and_shared_external_roles() {
             1 => policy.fencing_provider_public_key = h(0),
             _ => policy.issuer_anchor_public_key = h(0),
         }
-        assert!(policy.validate().is_err());
+        assert!(matches!(policy.validate(), Err(FormalError::Invalid(_))));
     }
     let mut shared = policy();
     shared.fencing_provider_public_key = shared.recovery_issuer_public_key.clone();
-    assert!(shared.validate().is_err());
+    assert_eq!(
+        shared.validate().unwrap_err(),
+        FormalError::Invalid(
+            "recovery issuer, fencer and unique-successor witness require distinct keys".into()
+        )
+    );
     let (_, authority, _, _) = initial();
     let mut policy = policy();
     policy.fencing_provider_public_key = authority.definition.writer_public_key.clone();
     let mut definition = authority.definition.clone();
     definition.recovery_policy_digest = policy.digest().unwrap();
-    assert!(definition.verify_policy(&policy).is_err());
+    assert_eq!(
+        definition.verify_policy(&policy).unwrap_err(),
+        FormalError::Invalid(
+            "recovery policy binding/independent issuer, fencer and witness".into()
+        )
+    );
 }
 #[test]
 fn decision_quorum_is_not_dual_proof_complete_qualification() {
     let (_, authority, mut proof, _) = initial();
     let decision = verify_formal_decision(&proof.decision, &authority, None, None).unwrap();
     proof.replica_complete.signature_hex = proof.primary_complete.signature_hex.clone();
-    assert!(verify_formal_qualified_from_decision(&proof, &decision).is_err());
+    assert!(matches!(
+        verify_formal_qualified_from_decision(&proof, &decision),
+        Err(FormalError::Invalid(_))
+    ));
     proof.replica_complete.body.decision_proof_digest = h(91);
-    assert!(verify_formal_qualified(&proof, &authority, None, None).is_err());
+    assert_eq!(
+        verify_formal_qualified(&proof, &authority, None, None).unwrap_err(),
+        FormalError::Invalid("qualified proof complete receipt context".into())
+    );
 }
 #[test]
 fn signed_frozen_cannot_silently_change_input_governance_or_execution_policy() {
@@ -75,7 +100,10 @@ fn signed_frozen_cannot_silently_change_input_governance_or_execution_policy() {
                 .verify(authority.definition(), authority.activation_ref())
                 .is_ok()
         );
-        assert!(verify_formal_reservation(&frozen.reservation, &authority, &cut).is_err());
+        assert!(matches!(
+            verify_formal_reservation(&frozen.reservation, &authority, &cut),
+            Err(FormalError::Invalid(_))
+        ));
         let record = execution(&authority, &frozen);
         let proof = proof(
             record,
@@ -87,7 +115,10 @@ fn signed_frozen_cannot_silently_change_input_governance_or_execution_policy() {
             5,
             6,
         );
-        assert!(verify_formal_qualified(&proof, &authority, Some(&cut), None).is_err());
+        assert!(matches!(
+            verify_formal_qualified(&proof, &authority, Some(&cut), None),
+            Err(FormalError::Invalid(_))
+        ));
     }
 }
 #[test]
@@ -148,16 +179,20 @@ fn logical_record_identity_survives_all_completion_envelopes() {
         }
         let mut wrong = completed.clone();
         wrong.decision.primary.body.branch = FormalCompletionBranchV1::Normal;
-        assert!(verify_formal_qualified(&wrong, &authority, Some(&cut), Some(&recovery)).is_err());
+        assert!(matches!(
+            verify_formal_qualified(&wrong, &authority, Some(&cut), Some(&recovery)),
+            Err(FormalError::Invalid(_))
+        ));
         let mut downgrade = completed;
         downgrade.decision.branch = if branch == FormalCompletionBranchV1::CompletePrepared {
             FormalCompletionBranchV1::ReplayFrozen
         } else {
             FormalCompletionBranchV1::CompletePrepared
         };
-        assert!(
-            verify_formal_qualified(&downgrade, &authority, Some(&cut), Some(&recovery)).is_err()
-        );
+        assert!(matches!(
+            verify_formal_qualified(&downgrade, &authority, Some(&cut), Some(&recovery)),
+            Err(FormalError::Invalid(_))
+        ));
     }
 }
 #[test]
@@ -174,10 +209,10 @@ fn recovery_structural_boundaries_and_handoff_fresh_writes_fail_closed() {
                     authority.definition.primary.instance.storage_id.clone()
             }
         };
-        assert!(
-            recovery::validate_recovery_body(&body, authority.definition(), authority.policy())
-                .is_err()
-        );
+        assert!(matches!(
+            recovery::validate_recovery_body(&body, authority.definition(), authority.policy()),
+            Err(FormalError::Invalid(_))
+        ));
     }
     let handoff = ProfileHandoffV1 {
         next_profile: "future_bft".into(),
@@ -206,7 +241,10 @@ fn recovery_structural_boundaries_and_handoff_fresh_writes_fail_closed() {
     next.decision.record.original_authority_id = recovery.successor().authority_id().unwrap();
     next.decision.record.original_epoch = 2;
     next.decision.branch = FormalCompletionBranchV1::Normal;
-    assert!(verify_formal_qualified(&next, recovery.successor(), Some(&commit), None).is_err());
+    assert!(matches!(
+        verify_formal_qualified(&next, recovery.successor(), Some(&commit), None),
+        Err(FormalError::Invalid(_))
+    ));
 }
 
 #[test]
@@ -299,16 +337,16 @@ fn recovery_rejects_shadow_fencer_and_asymmetric_prepared_downgrade() {
         reservation_id: frozen.reservation.body.reservation_id().unwrap(),
         handoff: None,
     };
-    assert!(
+    assert!(matches!(
         VerifiedRecoveryIntent::verify_single_survivor(
             single_body,
             &authority,
             &cut,
             &coverage,
             &RecoveryTailWitnessV1::Frozen(frozen.clone())
-        )
-        .is_err()
-    );
+        ),
+        Err(FormalError::Invalid(_) | FormalError::FencingUnproven)
+    ));
     let shadow = fencing::test_verified_seal(primary.seal_body().clone(), public(90));
     body.fencing_evidence_digest = recovery_fencing_digest([&shadow, &replica]).unwrap();
     assert_eq!(
@@ -378,16 +416,16 @@ fn recovery_rejects_shadow_fencer_and_asymmetric_prepared_downgrade() {
         12,
     );
     assert!(verify_formal_qualified(&replay_proof, &authority, Some(&cut), Some(&replay)).is_ok());
-    assert!(
+    assert!(matches!(
         VerifiedRecoveryIntent::verify(
             body,
             &authority,
             &cut,
             [&primary, &replica],
             &RecoveryTailWitnessV1::Frozen(frozen)
-        )
-        .is_err()
-    );
+        ),
+        Err(FormalError::Invalid(_))
+    ));
 }
 
 #[path = "business_history_recovery_tests.rs"]
@@ -407,10 +445,16 @@ fn initial_native_root_requires_explicit_activation_schema() {
     body.validate().unwrap();
     body.artifact_roots
         .insert(ArtifactRole::NativeExecutionEnvironment, h(94));
-    assert!(body.validate().is_err());
+    assert_eq!(
+        body.validate().unwrap_err(),
+        FormalError::Invalid("initial formal authorization boundary/roots".into())
+    );
     body.schema_version = 2;
     body.validate().unwrap();
     body.artifact_roots
         .remove(&ArtifactRole::NativeExecutionEnvironment);
-    assert!(body.validate().is_err());
+    assert_eq!(
+        body.validate().unwrap_err(),
+        FormalError::Invalid("initial formal authorization boundary/roots".into())
+    );
 }
