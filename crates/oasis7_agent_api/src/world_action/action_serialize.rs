@@ -3,32 +3,44 @@ use super::Action;
 use serde::Serialize;
 use serde::ser::Serializer;
 
+#[cfg(test)]
 #[path = "action_serialize_core_world.rs"]
 mod core_world;
+#[cfg(test)]
 #[path = "action_serialize_economic_contracts.rs"]
 mod economic_contracts;
+#[cfg(test)]
 #[path = "action_serialize_governance.rs"]
 mod governance;
+#[cfg(test)]
 #[path = "action_serialize_industry.rs"]
 mod industry;
+#[cfg(test)]
 #[path = "action_serialize_main_token.rs"]
 mod main_token;
+#[cfg(test)]
 #[path = "action_serialize_material_logistics_alliance.rs"]
 mod material_logistics_alliance;
+#[cfg(test)]
 #[path = "action_serialize_module_artifacts.rs"]
 mod module_artifacts;
+#[cfg(test)]
 #[path = "action_serialize_payloads.rs"]
 mod payloads;
+#[cfg(test)]
 #[path = "action_serialize_resource_data_power.rs"]
 mod resource_data_power;
+#[cfg(test)]
 #[path = "action_serialize_starter_claims.rs"]
 mod starter_claims;
 
+#[cfg(test)]
 struct ActionTag {
     index: u32,
     name: &'static str,
 }
 
+#[cfg(test)]
 impl ActionTag {
     const WORLD_RULE: Self = Self {
         index: 0,
@@ -400,12 +412,14 @@ impl ActionTag {
     };
 }
 
+#[cfg(test)]
 impl serde::Serialize for ActionTag {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_unit_variant("Action", self.index, self.name)
     }
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
 enum ActionSerializeGroup {
     CoreWorld,
@@ -419,6 +433,7 @@ enum ActionSerializeGroup {
     Industry,
 }
 
+#[cfg(test)]
 #[derive(Serialize)]
 #[serde(rename = "Action")]
 struct ActionEnvelope<T> {
@@ -428,6 +443,7 @@ struct ActionEnvelope<T> {
     data: T,
 }
 
+#[cfg(test)]
 fn serialize_action_envelope<S, T>(
     serializer: S,
     tag: ActionTag,
@@ -440,6 +456,7 @@ where
     ActionEnvelope { tag, data }.serialize(serializer)
 }
 
+#[cfg(test)]
 fn action_serialize_group(action: &Action) -> ActionSerializeGroup {
     match action {
         Action::WorldRule { .. }
@@ -537,27 +554,38 @@ fn action_serialize_group(action: &Action) -> ActionSerializeGroup {
     }
 }
 
+#[cfg(test)]
+pub(super) fn serialize_legacy_for_parity<S>(
+    action: &Action,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    match action_serialize_group(action) {
+        ActionSerializeGroup::CoreWorld => core_world::serialize(action, serializer),
+        ActionSerializeGroup::ModuleArtifacts => module_artifacts::serialize(action, serializer),
+        ActionSerializeGroup::ResourceDataPower => {
+            resource_data_power::serialize(action, serializer)
+        }
+        ActionSerializeGroup::MainToken => main_token::serialize(action, serializer),
+        ActionSerializeGroup::StarterClaims => starter_claims::serialize(action, serializer),
+        ActionSerializeGroup::MaterialLogisticsAlliance => {
+            material_logistics_alliance::serialize(action, serializer)
+        }
+        ActionSerializeGroup::Governance => governance::serialize(action, serializer),
+        ActionSerializeGroup::EconomicContracts => {
+            economic_contracts::serialize(action, serializer)
+        }
+        ActionSerializeGroup::Industry => industry::serialize(action, serializer),
+    }
+}
+
 impl Serialize for Action {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
-        match action_serialize_group(self) {
-            ActionSerializeGroup::CoreWorld => core_world::serialize(self, serializer),
-            ActionSerializeGroup::ModuleArtifacts => module_artifacts::serialize(self, serializer),
-            ActionSerializeGroup::ResourceDataPower => {
-                resource_data_power::serialize(self, serializer)
-            }
-            ActionSerializeGroup::MainToken => main_token::serialize(self, serializer),
-            ActionSerializeGroup::StarterClaims => starter_claims::serialize(self, serializer),
-            ActionSerializeGroup::MaterialLogisticsAlliance => {
-                material_logistics_alliance::serialize(self, serializer)
-            }
-            ActionSerializeGroup::Governance => governance::serialize(self, serializer),
-            ActionSerializeGroup::EconomicContracts => {
-                economic_contracts::serialize(self, serializer)
-            }
-            ActionSerializeGroup::Industry => industry::serialize(self, serializer),
-        }
+        super::generated_action_serialize::serialize_action_generated(self, serializer)
     }
 }
