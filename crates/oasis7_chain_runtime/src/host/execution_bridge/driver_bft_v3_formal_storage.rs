@@ -126,7 +126,6 @@ impl Record {
         }
     }
 
-    #[allow(dead_code)] // dark: #8337
     fn validate_metadata_binding(
         &self,
         origin: &Origin,
@@ -162,8 +161,7 @@ impl Record {
         Ok(bound)
     }
 
-    /// Dark #8337. Validate record metadata and decode private actions under `MemoryBudget`.
-    #[allow(dead_code)] // dark: #8337
+    /// Validate record metadata and decode private actions under `MemoryBudget`.
     pub(super) fn decode_paid_actions(
         &self,
         origin: &Origin,
@@ -222,11 +220,11 @@ impl Record {
     }
 }
 
-#[allow(dead_code)] // dark: #8337
 #[derive(Debug)]
 pub(super) enum PaidRecordError {
     Binding(String),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
+    #[allow(dead_code)] // dark: #8337
     Catalog(
         super::super::super::super::super::super::driver_replicated_input::borrowed_catalog::Error,
     ),
@@ -242,35 +240,30 @@ pub(super) struct PaidRecordCatalogPolicy<'a> {
 }
 impl RecordContract<Origin> for Record {
     fn validate(&self, origin: &Origin) -> Result<(), String> {
-        for value in [
-            &self.origin_digest,
-            &self.parent_record_digest,
-            &self.snapshot_ref,
-            &self.journal_ref,
-        ] {
-            validate_hash(value)?;
+        if self.actions_cbor.len() > oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 {
+            return Err("wire 3 private ledger record action byte capacity".into());
         }
-        let bound = self.certificate.validate_binding()?;
-        ValidatedBftPrivatePayloadV3::decode(bound, &self.actions_cbor)?;
-        if self.schema_version != 1
-            || self.domain != RECORD_DOMAIN
-            || self.origin_digest != origin.digest()?
-            || self.height != self.certificate.execution_commitment.height
-            || self.height < origin.first_height
-            || self.height - origin.first_height >= 64
-            || self.snapshot_ref != self.certificate.execution_commitment.execution_state_root
-            || self.business_index_refs.len()
-                > super::super::formal_dependencies::MAX_RETAINED_INDEX_NODES
-            || !self
-                .business_index_refs
-                .windows(2)
-                .all(|pair| pair[0] < pair[1])
-        {
-            return Err("wire 3 private ledger record binding or capacity".into());
-        }
-        for reference in &self.business_index_refs {
-            validate_hash(reference)?;
-        }
+        let memory = oasis7_proto::memory_budget::MemoryBudget::new(16 << 20, 0)
+            .map_err(|_| "wire 3 private ledger record memory budget".to_string())?;
+        let raw_bytes = self.actions_cbor.clone();
+        let raw = memory
+            .reserve(
+                raw_bytes.capacity(),
+                oasis7_proto::memory_budget::MemoryClass::Ordinary,
+            )
+            .map_err(|_| "wire 3 private ledger record raw memory budget".to_string())?
+            .retain(raw_bytes);
+        let mut work = raw.len().saturating_mul(4).saturating_add(4096);
+        self.decode_paid_actions(origin, &raw, &memory, &mut work, &mut || false)
+            .map_err(|err| match err {
+                PaidRecordError::Binding(msg) => msg,
+                PaidRecordError::Actions(err) => {
+                    format!("wire 3 private ledger record payload rejected: {err:?}")
+                }
+                PaidRecordError::Catalog(err) => {
+                    format!("wire 3 private ledger record catalog rejected: {err:?}")
+                }
+            })?;
         Ok(())
     }
     fn digest(&self) -> Result<String, String> {
