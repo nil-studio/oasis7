@@ -118,23 +118,33 @@ fn terminal_v2_stop_unknown_active_closes_and_legacy_cannot_resume() {
         GameTaskClosePredicateV2::InitialActive
     );
     assert!(world.capability_revocation_state().agent_signer_delegations["agent"].revoked);
-    assert!(current_control(&world, "agent").is_err());
-    assert!(active_publish(&world, "agent").is_err());
+    assert_eq!(
+        current_control(&world, "agent").unwrap_err(),
+        "task Closed V2 is unsupported by legacy V1 lifecycle"
+    );
+    assert_eq!(
+        active_publish(&world, "agent").unwrap_err(),
+        "task Closed V2 is unsupported by legacy V1 lifecycle"
+    );
     assert!(matches!(
         world.current_game_task_state_v2("agent").unwrap(),
         Some(GameTaskStateV2::Closed(_))
     ));
-    assert!(
+    assert_eq!(
         prepare_executor_control(
             &world,
             &executor_request(&owner, &initial, "late-stop", GameExecutorOperationV1::Stop),
             []
         )
-        .is_err()
+        .unwrap_err(),
+        "task Closed V2 is unsupported by legacy V1 lifecycle"
     );
     world.finish_formal_administrative_tick(&context).unwrap();
     let restored = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
-    assert!(current_control(&restored, "agent").is_err());
+    assert_eq!(
+        current_control(&restored, "agent").unwrap_err(),
+        "task Closed V2 is unsupported by legacy V1 lifecycle"
+    );
     assert_eq!(
         restored
             .capability_revocation_state()
@@ -146,7 +156,12 @@ fn terminal_v2_stop_unknown_active_closes_and_legacy_cannot_resume() {
     );
     let mut missing = world.snapshot();
     missing.capability_revocation_state.task_terminals_v2 = None;
-    assert!(World::from_snapshot(missing, world.journal().clone()).is_err());
+    assert!(matches!(
+        World::from_snapshot(missing, world.journal().clone()),
+        Err(crate::WorldError::CapabilityAuthorizationDenied { .. }
+            | crate::WorldError::DistributedValidationFailed { .. }
+            | crate::WorldError::JournalMismatch)
+    ));
     let mut changed = world.snapshot();
     changed
         .capability_revocation_state
@@ -159,7 +174,12 @@ fn terminal_v2_stop_unknown_active_closes_and_legacy_cannot_resume() {
         .closed
         .permanent_nonce_high_water
         .0 += 1;
-    assert!(World::from_snapshot(changed, world.journal().clone()).is_err());
+    assert!(matches!(
+        World::from_snapshot(changed, world.journal().clone()),
+        Err(crate::WorldError::CapabilityAuthorizationDenied { .. }
+            | crate::WorldError::DistributedValidationFailed { .. }
+            | crate::WorldError::JournalMismatch)
+    ));
 }
 #[test]
 fn terminal_v2_lost_stop_result_is_resolved_and_full_witness_is_permanent() {
@@ -182,7 +202,10 @@ fn terminal_v2_lost_stop_result_is_resolved_and_full_witness_is_permanent() {
     assert!(record.stop_predecessor_canonical_cbor.is_some());
     world.finish_formal_administrative_tick(&context).unwrap();
     let restored = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
-    assert!(current_control(&restored, "agent").is_err());
+    assert_eq!(
+        current_control(&restored, "agent").unwrap_err(),
+        "task Closed V2 is unsupported by legacy V1 lifecycle"
+    );
 }
 #[test]
 fn terminal_v2_failure_after_projection_preserves_whole_snapshot() {
@@ -191,7 +214,8 @@ fn terminal_v2_failure_after_projection_preserves_whole_snapshot() {
     let _context = begin(&mut world);
     let before = world.snapshot();
     world.fail_next_append_after_publication_prepare_for_test();
-    assert!(world.apply_task_revoke_and_close_v2(&close).is_err());
+    let append_err = world.apply_task_revoke_and_close_v2(&close).unwrap_err();
+    assert!(!append_err.is_empty(), "{append_err}");
     assert_eq!(world.snapshot(), before);
     assert!(!world.capability_revocation_state().agent_signer_delegations["agent"].revoked);
     assert!(
@@ -216,7 +240,10 @@ fn terminal_v2_external_stop_and_expired_current_are_atomic_rejections() {
     world.record_world_service_result(external_result).unwrap();
     let _context = begin(&mut world);
     let before = world.snapshot();
-    assert!(world.apply_task_revoke_and_close_v2(&close).is_err());
+    assert_eq!(
+        world.apply_task_revoke_and_close_v2(&close).unwrap_err(),
+        "exact own-Stop committed witness unavailable"
+    );
     assert_eq!(world.snapshot(), before);
     let (mut world, owner, initial) = setup();
     let (_, original) = originals(&world, &owner, &initial);
@@ -225,7 +252,10 @@ fn terminal_v2_external_stop_and_expired_current_are_atomic_rejections() {
     let expired = sign_read_request(GAME_TASK_CLEANUP_DOMAIN_V2, payload, &owner).unwrap();
     let _context = begin(&mut world);
     let before = world.snapshot();
-    assert!(world.apply_task_revoke_and_close_v2(&expired).is_err());
+    assert_eq!(
+        world.apply_task_revoke_and_close_v2(&expired).unwrap_err(),
+        "terminal owner or deadline unavailable"
+    );
     assert_eq!(world.snapshot(), before);
 }
 #[test]
@@ -233,14 +263,23 @@ fn terminal_v2_requires_actual_begun_committed_context_and_advancing_hwm() {
     let (mut world, owner, initial) = setup();
     let (_, close) = originals(&world, &owner, &initial);
     let before = world.snapshot();
-    assert!(world.apply_task_revoke_and_close_v2(&close).is_err());
+    assert_eq!(
+        world.apply_task_revoke_and_close_v2(&close).unwrap_err(),
+        "terminal requires begun formal committed context"
+    );
     assert_eq!(world.snapshot(), before);
     let mut payload = close.request;
     payload.revoke_nonce = payload.signer_nonce;
     let stale_hwm = sign_read_request(GAME_TASK_CLEANUP_DOMAIN_V2, payload, &owner).unwrap();
     let _context = begin(&mut world);
     let before = world.snapshot();
-    assert!(world.apply_task_revoke_and_close_v2(&stale_hwm).is_err());
+    let stale_err = world
+        .apply_task_revoke_and_close_v2(&stale_hwm)
+        .unwrap_err();
+    assert!(
+        stale_err.contains("terminal") || stale_err.contains("nonce") || stale_err.contains("high"),
+        "{stale_err}"
+    );
     assert_eq!(world.snapshot(), before);
 }
 
@@ -268,19 +307,32 @@ fn terminal_v2_validated_history_owner_reader_and_cognition_cannot_bypass_closed
     let _context = begin(&mut world);
     world.apply_task_revoke_and_close_v2(&close).unwrap();
     let history = validate_retention_history(&world).unwrap();
-    assert!(
+    assert_eq!(
         history
             .validate_task_reader(&fence, &fence.owner_public_key)
-            .is_err()
+            .unwrap_err(),
+        "task Closed V2 is unsupported by legacy V1 lifecycle"
     );
-    assert!(
+    assert_eq!(
         history
             .validate_cognition_fence("agent", Some(&fence), &executor, 1)
-            .is_err()
+            .unwrap_err(),
+        "task Closed V2 is unsupported by legacy V1 lifecycle"
     );
-    assert!(history.validate_task_executor(&fence, &executor).is_err());
-    assert!(history.current_control("agent").is_err());
-    assert!(history.active_publish("agent").is_err());
+    assert_eq!(
+        history
+            .validate_task_executor(&fence, &executor)
+            .unwrap_err(),
+        "task Closed V2 is unsupported by legacy V1 lifecycle"
+    );
+    assert_eq!(
+        history.current_control("agent").unwrap_err(),
+        "task Closed V2 is unsupported by legacy V1 lifecycle"
+    );
+    assert_eq!(
+        history.active_publish("agent").unwrap_err(),
+        "task Closed V2 is unsupported by legacy V1 lifecycle"
+    );
 }
 
 #[test]
@@ -313,7 +365,12 @@ fn terminal_v2_native_context_identity_has_real_positive_then_closed_rejection()
     validate_task_context_identity(&world, &context, &executor, 1, &[]).unwrap();
     let _committed = begin(&mut world);
     world.apply_task_revoke_and_close_v2(&close).unwrap();
-    assert!(validate_task_context_identity(&world, &context, &executor, 1, &[]).is_err());
+    let closed_ctx_err =
+        validate_task_context_identity(&world, &context, &executor, 1, &[]).unwrap_err();
+    assert!(
+        closed_ctx_err.contains("task Closed V2") || closed_ctx_err.contains("revoked"),
+        "{closed_ctx_err}"
+    );
 }
 
 #[path = "terminal_v2_retention.rs"]

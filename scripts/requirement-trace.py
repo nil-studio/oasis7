@@ -24,7 +24,14 @@ SCHEMA_VERSION = 1
 ID_BODY = r'O7-REQ-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 ID_RE = re.compile(r'(?<![\w-])' + ID_BODY + r'(?![\w-])')
 FULL_ID = re.compile(ID_BODY + r'\Z')
-FIELD = re.compile(r'Trace (ID|refs)\s*[:：]\s*')
+FIELD = re.compile(r'Trace[- ](ID|[Rr]efs)\s*[:：]\s*')
+TASK_TEMPLATE_PREFIX = re.compile(
+    r'^(?:(?:\*{1,2}|_{1,2})?(?:'
+    r'Requirement\s+trace'
+    r'|Trace[- ][Rr]efs,\s*requirement\s+declaration\s+and\s+applicable\s+design\s+links'
+    r')(?:\*{1,2}|_{1,2})?\s*[:：]\s*)+',
+    re.I,
+)
 EXAMPLE = re.compile(r'示例|模板|样例|代码样本|\b(?:examples?|templates?|samples?)\b', re.I)
 LINK = re.compile(r'\[[^\]]*\]\(\s*(<?[^\s)>]+>?)')
 EXCLUDED = {'.git', 'node_modules', 'target', '.venv', 'venv', 'third_party', '__pycache__'}
@@ -80,13 +87,15 @@ def slug(text):
 def parse_markdown(text, source):
     """Parse explicit fields and table columns, never bare ID mentions.
 
-    Formal fields may use inline-code values. A whole inline-code field is an
-    example, not a declaration. Context and links stay verbatim for human review.
+    Supports space/hyphenated and emphasized `Trace ID:` / `Trace-Refs:` labels
+    plus PR-template task bullets. GitHub Issue/PR records are always classified
+    as `reference` records so task bodies never compete with `doc/` declarations.
     """
     lines = clean_markdown(text)
     records, diagnostics, anchors = [], [], set()
     headings, section, counts = [], {}, {}
     current_anchor, pending_anchor, table, definitions = None, None, None, None
+    is_task = source.get('kind') in ('issue', 'pull_request')
     parts = Path(source.get('path', '')).parts
     ignored_path = any(part.lower() in ('templates', 'examples', 'fixtures') for part in parts[:-1]) or (
         bool(parts) and parts[-1].lower() in ('pull_request_template.md', 'issue_template.md'))
@@ -127,9 +136,9 @@ def parse_markdown(text, source):
         cells = [c.strip() for c in line.strip().strip('|').split('|')] if '|' in line else None
         fields = []
         if cells and i + 1 < len(lines) and re.match(r'^\s*\|?\s*:?-{3,}', lines[i + 1]):
-            table = {j: 'ID' if re.fullmatch(r'Trace ID\s*[:：]?', c.strip('`* ')) else 'refs'
+            table = {j: ('refs' if is_task else 'ID') if re.fullmatch(r'Trace[- ]ID\s*[:：]?', c.strip('`*_ ')) else 'refs'
                      for j, c in enumerate(cells)
-                     if re.fullmatch(r'Trace (?:ID|refs)\s*[:：]?', c.strip('`* '))}
+                     if re.fullmatch(r'Trace[- ](?:ID|[Rr]efs)\s*[:：]?', c.strip('`*_ '))}
             continue
         if cells and all(re.fullmatch(r':?-+:?', c) for c in cells):
             continue
@@ -138,11 +147,31 @@ def parse_markdown(text, source):
         # Explicit marker must begin a paragraph/list item or table cell.
         candidates = cells if cells else [re.sub(r'^\s*(?:[-*+]\s+|\d+[.)]\s+)?', '', line)]
         for candidate in candidates:
-            candidate = re.sub(r'^`(Trace (?:ID|refs)\s*[:：])`\s*', r'\1 ', candidate)
+            if is_task:
+                m_tpl = TASK_TEMPLATE_PREFIX.match(candidate)
+                if m_tpl:
+                    rest = candidate[m_tpl.end():].lstrip()
+                    if re.match(r'(?:\*{1,2}|_{1,2}|`)?Trace[- ](?:ID|[Rr]efs)\b', rest):
+                        candidate = rest
+                    elif re.match(r'`?' + ID_BODY + r'|\[' + ID_BODY + r'\]', rest):
+                        candidate = 'Trace-Refs: ' + rest
+            candidate = re.sub(
+                r'^(?:\*{1,2}|_{1,2})(Trace[- ](?:ID|[Rr]efs))(?:\*{1,2}|_{1,2})\s*([:：])\s*',
+                r'\1\2 ',
+                candidate,
+            )
+            candidate = re.sub(
+                r'^(?:\*{1,2}|_{1,2})(Trace[- ](?:ID|[Rr]efs)\s*[:：])(?:\*{1,2}|_{1,2})\s*',
+                r'\1 ',
+                candidate,
+            )
+            candidate = re.sub(r'^`(Trace[- ](?:ID|[Rr]efs)\s*[:：])`\s*', r'\1 ', candidate)
+            candidate = re.sub(r'^`(Trace[- ](?:ID|[Rr]efs))`\s*([:：])\s*', r'\1\2 ', candidate)
             field = FIELD.match(candidate)
             if field:
-                fields.append((field[1], candidate[field.end():], False))
-            elif FIELD.search(candidate) and not re.search(r'`[^`]*Trace (?:ID|refs)', candidate):
+                norm_role = 'refs' if is_task else ('ID' if field[1] == 'ID' else 'refs')
+                fields.append((norm_role, candidate[field.end():], False))
+            elif FIELD.search(candidate) and not re.search(r'`[^`]*Trace[- ](?:ID|[Rr]efs)', candidate):
                 diagnostics.append(diagnostic('ambiguous_field', 'Field is not in a supported formal position; inspect original text.', source, i + 1))
         for role, payload, _ in fields:
             # Stop at prose after a formal field; only comma/semicolon/space-separated
@@ -663,7 +692,7 @@ def check_tracked(root, head=None, worktree=False):
     records, errors, suppressed_non_blocking = [], [], 0
     for path in sorted(contents):
         content = contents[path]
-        if 'Trace ' not in content:
+        if 'Trace ' not in content and 'Trace-' not in content:
             continue
         source = dict(kind='document', path=path, commit=head_oid,
                       version_kind='tracked_worktree' if worktree else 'git_tree',

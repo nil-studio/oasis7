@@ -1,6 +1,7 @@
 //! Standalone `oasis7-ci` foundation package library and CLI command dispatcher.
 
 pub mod arch_check;
+mod arch_check_feature_rules;
 mod arch_check_helpers;
 pub mod arch_feature_policy;
 mod arch_ordinary_policy;
@@ -9,13 +10,18 @@ pub mod cache_archive_tar;
 pub mod cache_identity;
 pub mod cache_maintenance;
 pub mod cache_maintenance_recovery;
+pub mod cache_maintenance_summary;
+pub mod cargo_target_fs;
 pub mod compile_dedup;
 pub mod compile_metrics_gate;
 pub mod execute_lane;
+pub mod execute_lane_cli;
+pub mod execute_lane_contract;
 pub mod execute_lane_formal;
 mod execute_lane_partitions;
 pub mod execute_lane_validate;
 pub mod full_result;
+pub mod full_result_cli;
 pub mod full_result_decision;
 pub mod graph_reconcile;
 mod graph_reconcile_cli;

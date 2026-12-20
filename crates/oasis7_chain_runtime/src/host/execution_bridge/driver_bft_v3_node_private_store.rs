@@ -132,6 +132,7 @@ impl Data {
                         let _ = decode_err;
                         "original Node private candidate binding rejected".into()
                     }
+                    #[cfg(test)]
                     paid::PaidStoreError::Catalog(catalog_err) => {
                         let _ = catalog_err;
                         "original Node private candidate binding rejected".into()

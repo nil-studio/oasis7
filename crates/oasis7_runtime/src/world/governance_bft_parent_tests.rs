@@ -2,8 +2,8 @@ use super::*;
 use crate::{Action, GovernanceThresholdSignerPolicy, WorldState};
 use ed25519_dalek::{Signer, SigningKey};
 use oasis7_agent_api::world_action::GovernanceAuthorizationV1;
-use oasis7_consensus::tendermint_v2::{BftSchedulePolicyV2, BftValidatorSetV2};
 use oasis7_bft_protocol::v2::{BftScopeV2, BftValidatorV2};
+use oasis7_consensus::tendermint_v2::{BftSchedulePolicyV2, BftValidatorSetV2};
 use oasis7_wasm_abi::{ModuleCallFailure, ModuleCallRequest, ModuleOutput, ModuleSandbox};
 use std::collections::BTreeMap;
 
@@ -117,7 +117,11 @@ fn signed(
 fn bft_governance_requires_exact_parent_and_explicit_successor_execution() {
     let (mut world, schedule, key, context) = fixture();
     let snapshot = world.snapshot();
-    assert!(world.governance_authorization_for_next_commit(1).is_err());
+    assert!(matches!(
+        world.governance_authorization_for_next_commit(1),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "governance authorization requires a qualified parent"
+    ));
     world.attach_bft_governance_parent_v2(&schedule).unwrap();
     assert_eq!(
         world.snapshot(),
@@ -138,29 +142,44 @@ fn bft_governance_requires_exact_parent_and_explicit_successor_execution() {
     let mut ordinary = world.clone();
     ordinary.submit_governance_action(action.clone(), proof.clone());
     let before = ordinary.snapshot();
-    assert!(ordinary.step().is_err());
+    assert!(matches!(
+        ordinary.step(),
+        Err(WorldError::GovernancePolicyInvalid { .. })
+    ));
     assert_eq!(ordinary.snapshot(), before);
 
     world.begin_bft_execution_tick(&context).unwrap();
     assert!(
-        world.step().is_err(),
+        matches!(
+            world.step(),
+            Err(WorldError::DistributedValidationFailed { reason })
+                if reason == "BFT successor requires its exact committed context step"
+        ),
         "ordinary stepping cannot bypass the begun context"
     );
     world.submit_governance_action(action, proof);
     let mut wrong_context = context.clone();
     wrong_context.node_block_hash = "ee".repeat(32);
-    assert!(
-        world
-            .step_with_modules_for_committed_context(&mut Sandbox, &wrong_context)
-            .is_err()
-    );
-    assert!(world.finish_bft_execution_tick(&context).is_err());
+    assert!(matches!(
+        world.step_with_modules_for_committed_context(&mut Sandbox, &wrong_context),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "BFT successor requires its exact begun execution context"
+    ));
+    assert!(matches!(
+        world.finish_bft_execution_tick(&context),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "BFT execution has not completed its exact successor tick"
+    ));
     world
         .step_with_modules_for_committed_context(&mut Sandbox, &context)
         .unwrap();
     world.finish_bft_execution_tick(&context).unwrap();
     assert!(world.bft_governance_parent.is_none());
-    assert!(world.finish_bft_execution_tick(&context).is_err());
+    assert!(matches!(
+        world.finish_bft_execution_tick(&context),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "BFT execution parent is absent"
+    ));
     assert_eq!(
         world
             .state
@@ -181,31 +200,31 @@ fn bft_parent_rejects_world_drift_and_keeps_the_original_controller_policy() {
     let (mut world, schedule, key, _) = fixture();
     let mut wrong_world = world.clone();
     wrong_world.state.time = 1;
-    assert!(
-        wrong_world
-            .attach_bft_governance_parent_v2(&schedule)
-            .is_err()
-    );
+    assert!(matches!(
+        wrong_world.attach_bft_governance_parent_v2(&schedule),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "BFT governance parent World/root/time/manifest/policy mismatch"
+    ));
     world.attach_bft_governance_parent_v2(&schedule).unwrap();
     let action = command();
     let valid = signed(&world, &key, &action, 1);
     let mut wrong_scope = valid.clone();
     wrong_scope.world_id = "other-world".into();
-    assert!(
-        world
-            .verify_governance_action_for_next_commit(&action, &wrong_scope)
-            .is_err()
-    );
+    assert!(matches!(
+        world.verify_governance_action_for_next_commit(&action, &wrong_scope),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "governance world or qualified parent mismatch"
+    ));
     let mut tampered = action.clone();
     let Action::SubmitGovernanceValidatorAdmission { stake, .. } = &mut tampered else {
         unreachable!()
     };
     *stake += 1;
-    assert!(
-        world
-            .verify_governance_action_for_next_commit(&tampered, &valid)
-            .is_err()
-    );
+    assert!(matches!(
+        world.verify_governance_action_for_next_commit(&tampered, &valid),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "invalid governance signature"
+    ));
 
     let replacement = SigningKey::from_bytes(&[6; 32]);
     world
@@ -217,20 +236,24 @@ fn bft_parent_rejects_world_drift_and_keeps_the_original_controller_policy() {
         .get_mut("controller")
         .unwrap()
         .allowed_public_keys = [hex::encode(replacement.verifying_key().to_bytes())].into();
-    assert!(
-        world
-            .verify_governance_action_for_next_commit(
-                &action,
-                &signed(&world, &replacement, &action, 1)
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        world.verify_governance_action_for_next_commit(
+            &action,
+            &signed(&world, &replacement, &action, 1)
+        ),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "governance signer is not authorized by parent policy"
+    ));
     world
         .verify_governance_action_for_next_commit(&action, &valid)
         .unwrap();
     let (_, _, _, context) = fixture();
     assert!(
-        world.begin_bft_execution_tick(&context).is_err(),
+        matches!(
+            world.begin_bft_execution_tick(&context),
+            Err(WorldError::GovernancePolicyInvalid { reason })
+                if reason == "BFT governance parent World/root/time/manifest/policy mismatch"
+        ),
         "mutating the parent cannot authorize a successor"
     );
 }
@@ -245,17 +268,21 @@ fn snapshot_restore_cannot_restore_bft_governance_authority() {
 
     let mut restored = World::from_snapshot(world.snapshot(), world.journal.clone()).unwrap();
     assert!(restored.bft_governance_parent.is_none());
-    assert!(
-        restored
-            .governance_authorization_for_next_commit(1)
-            .is_err()
-    );
-    assert!(restored.begin_bft_execution_tick(&context).is_err());
-    assert!(
-        restored
-            .verify_governance_action_for_next_commit(&action, &proof)
-            .is_err()
-    );
+    assert!(matches!(
+        restored.governance_authorization_for_next_commit(1),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "governance authorization requires a qualified parent"
+    ));
+    assert!(matches!(
+        restored.begin_bft_execution_tick(&context),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "BFT execution requires its verified parent"
+    ));
+    assert!(matches!(
+        restored.verify_governance_action_for_next_commit(&action, &proof),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "governance authorization requires a qualified parent"
+    ));
 
     // Only independently recovering and attaching the pinned protocol cursor
     // makes the persisted World eligible for a new candidate execution phase.
@@ -282,11 +309,11 @@ fn failed_bft_governance_step_keeps_parent_phase_and_world_unpublished() {
     invalid_candidate.submit_governance_action(tampered, proof.clone());
     let snapshot = invalid_candidate.snapshot();
     let journal = invalid_candidate.journal.clone();
-    assert!(
-        invalid_candidate
-            .step_with_modules_for_committed_context(&mut Sandbox, &context)
-            .is_err()
-    );
+    assert!(matches!(
+        invalid_candidate.step_with_modules_for_committed_context(&mut Sandbox, &context),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "invalid governance signature"
+    ));
     assert_eq!(invalid_candidate.snapshot(), snapshot);
     assert_eq!(invalid_candidate.journal, journal);
     assert_eq!(
@@ -297,11 +324,11 @@ fn failed_bft_governance_step_keeps_parent_phase_and_world_unpublished() {
             .execution,
         Some((context.clone(), false))
     );
-    assert!(
-        invalid_candidate
-            .finish_bft_execution_tick(&context)
-            .is_err()
-    );
+    assert!(matches!(
+        invalid_candidate.finish_bft_execution_tick(&context),
+        Err(WorldError::GovernancePolicyInvalid { reason })
+            if reason == "BFT execution has not completed its exact successor tick"
+    ));
 
     // A fresh detached candidate from the same parent can still execute the
     // original signed action. A failed attempt grants no published authority.
