@@ -10,8 +10,8 @@
 //!    core commitment or canonical block height mapping (`step.position` is a
 //!    formal archive control position, never a canonical block height).
 //! 2. [`read_candidate_rule_series`] / [`NativeHistoryResolver::inspect_candidate_rule_series`]
-//!    verifies the strict archive series, `after_state_root` + `ReleaseSecurityPolicy`
-//!    + pre-publication governance/artifact continuity, and candidate transition/plan
+//!    verifies the strict archive series, `after_state_root`, `ReleaseSecurityPolicy`,
+//!    pre-publication governance/artifact continuity, and candidate transition/plan
 //!    material against the target [`World`] **without** minting [`ActiveRuleBinding`]
 //!    or [`VerifiedActiveRulePlan`] and **without** equating formal `step.position`
 //!    to canonical block heights.
