@@ -1501,6 +1501,12 @@ class PublicationSource(unittest.TestCase):
                     module.main()
 
 
+import types
+_FR_PROXY = types.ModuleType("ci_full_result_active_base")
+_FR_PROXY.__file__ = __file__
+_FR_PROXY.__dict__.update(globals())
+sys.modules["ci_full_result_active_base"] = _FR_PROXY
+_IDEM_NAMES = ("SameShaIdempotencyAndCircuitBreakerTests", "ReadRetries", "CollectionRecovery", "HealthAndConsumers", "MainFastRangeRecoveryTests", "DualWorkflowIdentityTests")
 _IDEM_PATH = Path(__file__).with_name("ci-full-result-idempotency.test.py").resolve()
 _idem = next(
     (m for m in list(sys.modules.values()) if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _IDEM_PATH),
@@ -1511,8 +1517,9 @@ if _idem is None:
     _idem = importlib.util.module_from_spec(_IDEM_SPEC)
     sys.modules["ci_full_result_idempotency"] = _idem
     _IDEM_SPEC.loader.exec_module(_idem)
-for _cls_name in ("SameShaIdempotencyAndCircuitBreakerTests", "ReadRetries", "CollectionRecovery", "HealthAndConsumers", "MainFastRangeRecoveryTests", "DualWorkflowIdentityTests"):
-    globals()[_cls_name] = getattr(_idem, _cls_name)
+if all(hasattr(_idem, _n) for _n in _IDEM_NAMES):
+    for _cls_name in _IDEM_NAMES:
+        globals()[_cls_name] = getattr(_idem, _cls_name)
 
 
 if __name__ == "__main__":

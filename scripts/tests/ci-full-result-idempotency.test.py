@@ -10,7 +10,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 _BASE_PATH = Path(__file__).with_name("ci-full-result.test.py").resolve()
-_base = next(
+_base = sys.modules.get("ci_full_result_active_base") or next(
     (m for m in list(sys.modules.values())
      if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _BASE_PATH),
     None,
@@ -1429,6 +1429,10 @@ class DualWorkflowIdentityTests(unittest.TestCase):
         history, observed, resolved = module.periodic_history(api, now)
         self.assertEqual(resolved, {module.FULL_WORKFLOW: 8, module.WORKFLOW: 7})
         self.assertEqual(([i["run"]["id"] for i in history], [i["id"] for i in observed]), ([88], [88]))
+
+
+for _cls_name in ("SameShaIdempotencyAndCircuitBreakerTests", "ReadRetries", "CollectionRecovery", "HealthAndConsumers", "MainFastRangeRecoveryTests", "DualWorkflowIdentityTests"):
+    setattr(_base, _cls_name, globals()[_cls_name])
 
 
 if __name__ == "__main__":

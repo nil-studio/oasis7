@@ -1532,7 +1532,7 @@ _SELF_PROXY.__dict__.update(globals())
 sys.modules["ci_workflow_active_base"] = _SELF_PROXY
 _EXT_WF_PATH = Path(__file__).with_name("ci-workflow-extended-contracts.test.py").resolve()
 _ext_wf = next(
-    (m for m in list(sys.modules.values()) if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _EXT_WF_PATH and hasattr(m, "WorkflowExtendedContracts")),
+    (m for m in list(sys.modules.values()) if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _EXT_WF_PATH),
     None,
 )
 if _ext_wf is None:
@@ -1540,8 +1540,9 @@ if _ext_wf is None:
     _ext_wf = importlib.util.module_from_spec(_EXT_WF_SPEC)
     sys.modules["ci_workflow_extended_contracts"] = _ext_wf
     _EXT_WF_SPEC.loader.exec_module(_ext_wf)
-for _sym in ('component_image_cache_writer', 'full_regression_cache_token_steps', 'portable_cache_container_layout', 'viewer_cache_kind', 'web_cache_layout', 'workspace_support_image_matrix', 'WorkflowExtendedContracts', 'ViewerImageCacheWriterGuardTests'):
-    globals()[_sym] = getattr(_ext_wf, _sym)
+if all(hasattr(_ext_wf, _s) for _s in ('component_image_cache_writer', 'full_regression_cache_token_steps', 'portable_cache_container_layout', 'viewer_cache_kind', 'web_cache_layout', 'workspace_support_image_matrix', 'WorkflowExtendedContracts', 'ViewerImageCacheWriterGuardTests')):
+    for _sym in ('component_image_cache_writer', 'full_regression_cache_token_steps', 'portable_cache_container_layout', 'viewer_cache_kind', 'web_cache_layout', 'workspace_support_image_matrix', 'WorkflowExtendedContracts', 'ViewerImageCacheWriterGuardTests'):
+        globals()[_sym] = getattr(_ext_wf, _sym)
 
 
 if __name__ == '__main__':

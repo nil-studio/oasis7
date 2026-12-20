@@ -1009,5 +1009,9 @@ class ViewerImageCacheWriterGuardTests(unittest.TestCase):
                 component_image_cache_writer(bad_job, migrated_families)
 
 
+for _sym in ('component_image_cache_writer', 'full_regression_cache_token_steps', 'portable_cache_container_layout', 'viewer_cache_kind', 'web_cache_layout', 'workspace_support_image_matrix', 'WorkflowExtendedContracts', 'ViewerImageCacheWriterGuardTests'):
+    setattr(_base, _sym, globals()[_sym])
+
+
 if __name__ == "__main__":
     unittest.main()
