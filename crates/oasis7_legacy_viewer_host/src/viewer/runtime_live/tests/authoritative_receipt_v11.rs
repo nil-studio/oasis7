@@ -431,6 +431,8 @@ fn durable_receipt_does_not_fabricate_player_compensation_for_system_events() {
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
+    // This test classifies both the replay and the fork as system actions.
+    server.runtime_action_players.clear();
     let _fork = commit_single_authoritative_batch(&mut server);
     let (on_call, governance) = configure_rollback_authorities(&mut server);
     let request = signed_rollback_request(
@@ -962,7 +964,7 @@ fn rejected_attributed_actions_create_accountable_public_compensation_cases() {
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
-    let _fork = commit_single_authoritative_batch(&mut server);
+    let fork = commit_single_authoritative_batch(&mut server);
     for action_id in server
         .authoritative_batches
         .iter()
@@ -993,10 +995,26 @@ fn rejected_attributed_actions_create_accountable_public_compensation_cases() {
         .expect("rollback");
     let dispositions = ack.rollback_receipt.expect("receipt").player_dispositions;
     assert!(
-        !dispositions.is_empty(),
-        "attributed fork actions are censused"
+        dispositions
+            .iter()
+            .any(|entry| entry.source_batch_id == first.batch_id)
+    );
+    assert!(
+        dispositions
+            .iter()
+            .any(|entry| entry.source_batch_id == fork.batch_id)
     );
     for disposition in dispositions {
+        if disposition.source_batch_id == first.batch_id {
+            assert_eq!(
+                disposition.disposition,
+                crate::viewer::protocol::PlayerActionDisposition::Replayed
+            );
+            assert_eq!(disposition.player_id.as_deref(), Some("player-replayed"));
+            assert!(disposition.compensation.is_none());
+            continue;
+        }
+        assert_eq!(disposition.source_batch_id, fork.batch_id);
         assert_eq!(
             disposition.disposition,
             crate::viewer::protocol::PlayerActionDisposition::CompensationRequired

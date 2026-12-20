@@ -116,21 +116,34 @@ fn prepare_replay_target(
     server
         .advance_authoritative_batch_finality(checkpoint.final_height)
         .expect("finalize replay base");
-    // Replay a real tick without adding a player action to the fork census.
-    (commit_tick(server, false), dir)
+    // An idle tick advances time without a replayable action. Use the same
+    // journaled move as the exact-retry fixture and account for it separately
+    // from any later fork. Start each fork with the script's two move steps.
+    let target = commit_single_authoritative_batch(server);
+    let replay = server.authoritative_batches.back().expect("replay batch");
+    let mut attributed = false;
+    for event in &replay.events {
+        if let Some(crate::runtime::CausedBy::Action(action_id)) = event
+            .runtime_event
+            .as_ref()
+            .and_then(|event| event.caused_by.as_ref())
+        {
+            server
+                .runtime_action_players
+                .insert(*action_id, "player-replayed".to_string());
+            attributed = true;
+        }
+    }
+    assert!(attributed, "target must contain a replayable action");
+    server.script = Default::default();
+    (target, dir)
 }
 
 fn commit_single_authoritative_batch(
     server: &mut ViewerRuntimeLiveServer,
 ) -> AuthoritativeBatchFinality {
-    commit_tick(server, true)
-}
-
-fn commit_tick(server: &mut ViewerRuntimeLiveServer, scripted: bool) -> AuthoritativeBatchFinality {
     let journal_start = server.world.journal().events.len();
-    if scripted {
-        server.script.enqueue(&mut server.world);
-    }
+    server.script.enqueue(&mut server.world);
     server.world.step().expect("runtime step");
 
     let mut mapped_events = Vec::new();
