@@ -7,11 +7,10 @@ use super::protocol::{
     AuthoritativeChallengeStatus, AuthoritativeChallengeSubmitRequest, AuthoritativeFinalityState,
     AuthoritativeReconnectSyncRequest, AuthoritativeRecoveryAck, AuthoritativeRecoveryCommand,
     AuthoritativeRecoveryError, AuthoritativeRecoveryStatus, AuthoritativeRollbackReceipt,
-    AuthoritativeRollbackRequest, AuthoritativeRollbackV2Request,
-    AuthoritativeSessionRegisterRequest, AuthoritativeSessionRevokeRequest,
-    AuthoritativeSessionRotateRequest, ControlCompletionAck, ControlCompletionStatus,
-    GameplayActionError, PROMPT_CONTROL_RESULT_CAPABILITY, REVOKE_SOCIAL_FACT_QUOTE_CAPABILITY,
-    RollbackAuthorizationEnvelope, RollbackIntent, VIEWER_PROTOCOL_VERSION, ViewerControl,
+    AuthoritativeRollbackV2Request, AuthoritativeSessionRegisterRequest,
+    AuthoritativeSessionRevokeRequest, AuthoritativeSessionRotateRequest, ControlCompletionAck,
+    ControlCompletionStatus, GameplayActionError, PROMPT_CONTROL_RESULT_CAPABILITY,
+    REVOKE_SOCIAL_FACT_QUOTE_CAPABILITY, VIEWER_PROTOCOL_VERSION, ViewerControl,
     ViewerControlProfile, ViewerEventKind, ViewerRequest, ViewerResponse, ViewerStream,
     viewer_event_kind_matches, viewer_protocol_supports_prompt_control_result,
     viewer_protocol_supports_revoke_social_fact_quote,
@@ -246,6 +245,7 @@ pub struct ViewerRuntimeLiveServer {
     reorg_epoch: u64,
     session_policy: RuntimeSessionPolicy,
     session_revoke_metadata: BTreeMap<(String, String), RuntimeSessionRevokeMetadata>,
+    rollback_intents: BTreeMap<String, oasis7_proto::viewer::RollbackIntentV2>,
     rollback_readiness: BTreeMap<String, recovery_receipt::RuntimeRollbackReadinessRecord>,
     consumed_strict_audit_nonces: BTreeSet<String>,
     settlement_ranking_gate: RuntimeSettlementRankingGate,
@@ -335,25 +335,7 @@ impl ViewerRuntimeLiveServer {
                 >(&metadata)
                 .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
                 world = committed.world;
-                if generation.ack.reorg_epoch != generation.reorg_epoch
-                    || generation
-                        .ack
-                        .rollback_receipt
-                        .as_ref()
-                        .is_some_and(|receipt| {
-                            world
-                                .rollback_nonce_outcome(receipt.authorization_nonce.as_str())
-                                .is_none_or(|outcome| {
-                                    outcome.canonical_intent_hash != receipt.canonical_intent_digest
-                                        || outcome.committed_reorg_epoch != generation.reorg_epoch
-                                })
-                        })
-                {
-                    return Err(ViewerRuntimeLiveServerError::Init(
-                        "authoritative recovery generation metadata/world integrity mismatch"
-                            .to_string(),
-                    ));
-                }
+                generation.validate_rollback_history(&world)?;
                 recovered_generation = Some(generation);
             }
         }
@@ -503,6 +485,10 @@ impl ViewerRuntimeLiveServer {
                         })
                         .collect()
                 })
+                .unwrap_or_default(),
+            rollback_intents: recovered_generation
+                .as_ref()
+                .map(|generation| generation.rollback_intents.clone())
                 .unwrap_or_default(),
             rollback_readiness: recovered_generation
                 .as_ref()

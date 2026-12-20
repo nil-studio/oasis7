@@ -12,6 +12,8 @@ use oasis7_consensus::tendermint_v1::{
     verify_commit_certificate_token_v1,
 };
 
+use crate::NodeError;
+
 use super::{
     BFT_WAL_FILE, BftWalEventV1, BftWalStateV1, BftWalStore, read_bounded_file_with_limit,
     read_bounded_reader,
@@ -164,7 +166,7 @@ fn proposal_signing_requires_a_durable_exact_intent_and_restart_reuses_it() {
         wal.ensure_height_started_at(100).expect("height origin"),
         100
     );
-    assert!(
+    assert!(matches!(
         wal.append_event(BftWalEventV1::Proposal {
             proposal: Box::new(
                 machine
@@ -173,20 +175,25 @@ fn proposal_signing_requires_a_durable_exact_intent_and_restart_reuses_it() {
             ),
             local: true,
             now_ms: 1,
-        })
-        .is_err()
-    );
+        }),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("local BFT signatures must pass through a durable intent reservation")
+    ));
     wal.reserve_proposal_intent(intent.clone())
         .expect("persist unsigned intent");
     assert_eq!(wal.state().pending_proposal_intent.as_ref(), Some(&intent));
-    assert!(
-        wal.reserve_proposal_intent({
-            let mut conflicting = intent.clone();
-            conflicting.block.state_root = "99".repeat(32);
-            conflicting
-        })
-        .is_err()
-    );
+    let conflicting_pending_intent = {
+        let mut conflicting_block = intent.block.clone();
+        conflicting_block.state_root = "99".repeat(32);
+        machine
+            .proposal_intent(conflicting_block, proposer_id.as_str())
+            .expect("rebound conflicting proposal intent")
+    };
+    assert!(matches!(
+        wal.reserve_proposal_intent(conflicting_pending_intent),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT WAL contains a conflicting pending proposal signing intent")
+    ));
     drop(wal);
 
     let mut reopened = BftWalStore::open(
@@ -231,13 +238,18 @@ fn proposal_signing_requires_a_durable_exact_intent_and_restart_reuses_it() {
     .expect("final reopen");
     assert_eq!(reopened.state().events.len(), 1);
     assert!(reopened.state().pending_proposal_intent.is_none());
-    let mut conflicting_intent = intent.clone();
-    conflicting_intent.block.state_root = "99".repeat(32);
-    assert!(
-        reopened
-            .reserve_proposal_intent(conflicting_intent)
-            .is_err()
-    );
+    let conflicting_intent = {
+        let mut conflicting_block = intent.block.clone();
+        conflicting_block.state_root = "99".repeat(32);
+        machine
+            .proposal_intent(conflicting_block, proposer_id.as_str())
+            .expect("rebound conflicting completed-slot proposal intent")
+    };
+    assert!(matches!(
+        reopened.reserve_proposal_intent(conflicting_intent),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT proposal signing slot conflicts with a completed WAL decision")
+    ));
     assert!(reopened.reserve_proposal_intent(intent.clone()).is_ok());
     let exact_retry = machine
         .sign_proposal_intent(&intent, &key)
@@ -266,16 +278,17 @@ fn proposal_signing_requires_a_durable_exact_intent_and_restart_reuses_it() {
                     .public_key_hex
         })
         .expect("other validator key");
-    assert!(
+    assert!(matches!(
         BftWalStore::open(
             root.as_path(),
             &schedule,
             other_id.as_str(),
             hex::encode(other_key.verifying_key().to_bytes()).as_str(),
             false,
-        )
-        .is_err()
-    );
+        ),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT WAL anchor differs from the pinned fixed configuration")
+    ));
     let _ = fs::remove_dir_all(root);
 }
 
@@ -306,7 +319,12 @@ fn completed_vote_slot_survives_reopen_and_rejects_conflict_or_bad_signature() {
         .expect("persist vote intent");
     let mut invalid = vote_intent.sign(machine.set(), &key).expect("signed vote");
     invalid.signature_hex = "00".repeat(64);
-    assert!(wal.append_local_vote(&vote_intent, invalid, 1).is_err());
+    assert!(matches!(
+        wal.append_local_vote(&vote_intent, invalid, 1),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("invalid signed BFT WAL event")
+                || reason.contains("BFT signed vote does not match its durable intent")
+    ));
     let vote = vote_intent
         .sign(machine.set(), &key)
         .expect("valid signed vote");
@@ -328,7 +346,11 @@ fn completed_vote_slot_survives_reopen_and_rejects_conflict_or_bad_signature() {
         },
         ..vote_intent.clone()
     };
-    assert!(reopened.reserve_vote_intent(conflicting).is_err());
+    assert!(matches!(
+        reopened.reserve_vote_intent(conflicting),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT vote signing slot conflicts with a completed WAL decision")
+    ));
     reopened
         .reserve_vote_intent(vote_intent.clone())
         .expect("exact slot retry");
@@ -343,13 +365,21 @@ fn completed_vote_slot_survives_reopen_and_rejects_conflict_or_bad_signature() {
 #[test]
 fn bounded_wal_reader_checks_bytes_actually_read_not_only_initial_capacity() {
     let raced = std::io::Cursor::new([1, 2, 3, 4]);
-    assert!(read_bounded_reader(raced, "test WAL", 3, 0).is_err());
+    assert!(matches!(
+        read_bounded_reader(raced, "test WAL", 3, 0),
+        Err(NodeError::Consensus { reason })
+            if reason == "test WAL exceeds its bounded storage capacity"
+    ));
 
     let root = temp_dir("bounded-read");
     fs::create_dir_all(root.as_path()).expect("temp directory");
     let path = root.join(BFT_WAL_FILE);
     fs::write(path.as_path(), [1, 2, 3, 4]).expect("write test payload");
-    assert!(read_bounded_file_with_limit(path.as_path(), "test WAL", 3).is_err());
+    assert!(matches!(
+        read_bounded_file_with_limit(path.as_path(), "test WAL", 3),
+        Err(NodeError::Consensus { reason })
+            if reason == "test WAL exceeds its bounded storage capacity"
+    ));
     assert_eq!(
         read_bounded_file_with_limit(path.as_path(), "test WAL", 4).expect("read within bound"),
         [1, 2, 3, 4]
@@ -453,16 +483,17 @@ fn recovery_never_initializes_an_empty_wal_from_an_advanced_schedule() {
     let local_key = &keys[local_index];
     let public_key = hex::encode(local_key.verifying_key().to_bytes());
     let root = temp_dir("recovery-no-advanced-init");
-    assert!(
+    assert!(matches!(
         BftWalStore::open_for_recovery(
             root.as_path(),
             verified.next_height_schedule(),
             proposer_id.as_str(),
             public_key.as_str(),
             false,
-        )
-        .is_err()
-    );
+        ),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT recovery must be anchored to the configured genesis schedule")
+    ));
     assert!(!root.join("tendermint-v1.anchor.cbor").exists());
     assert!(!root.join(BFT_WAL_FILE).exists());
     let _ = fs::remove_dir_all(root);
@@ -484,7 +515,11 @@ fn height_timer_origin_is_durable_before_slots_and_event_times_are_monotonic() {
         false,
     )
     .expect("open genesis WAL");
-    assert!(wal.reserve_proposal_intent(intent.clone()).is_err());
+    assert!(matches!(
+        wal.reserve_proposal_intent(intent.clone()),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT height timer origin must be durable before events or signing")
+    ));
     assert_eq!(
         wal.ensure_height_started_at(200).expect("persist origin"),
         200
@@ -493,16 +528,18 @@ fn height_timer_origin_is_durable_before_slots_and_event_times_are_monotonic() {
         wal.ensure_height_started_at(500).expect("reuse origin"),
         200
     );
-    assert!(
-        wal.append_event(BftWalEventV1::Timeout { now_ms: 199 })
-            .is_err()
-    );
+    assert!(matches!(
+        wal.append_event(BftWalEventV1::Timeout { now_ms: 199 }),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT WAL event time precedes its durable timer origin or prior event")
+    ));
     wal.append_event(BftWalEventV1::Timeout { now_ms: 201 })
         .expect("append monotonic timeout");
-    assert!(
-        wal.append_event(BftWalEventV1::Timeout { now_ms: 200 })
-            .is_err()
-    );
+    assert!(matches!(
+        wal.append_event(BftWalEventV1::Timeout { now_ms: 200 }),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT WAL event time precedes its durable timer origin or prior event")
+    ));
     drop(wal);
 
     let reopened = BftWalStore::open_for_recovery(
@@ -541,7 +578,11 @@ fn pending_intents_are_bound_to_the_pinned_wal_height_and_parent() {
         .expect("proposal intent");
     wrong_parent.block.parent_commit_ref = "88".repeat(32);
     wrong_parent.header.block_id = wrong_parent.block.block_id().expect("changed block id");
-    assert!(proposal_wal.reserve_proposal_intent(wrong_parent).is_err());
+    assert!(matches!(
+        proposal_wal.reserve_proposal_intent(wrong_parent),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT proposal intent differs from the pinned height, scope, or local signer")
+    ));
 
     let proposal_intent = machine
         .proposal_intent(block, proposer_id.as_str())
@@ -566,16 +607,17 @@ fn pending_intents_are_bound_to_the_pinned_wal_height_and_parent() {
         serde_cbor::to_vec(&persisted).expect("encode corrupted proposal WAL"),
     )
     .expect("write corrupted proposal WAL");
-    assert!(
+    assert!(matches!(
         BftWalStore::open_for_recovery(
             proposal_root.as_path(),
             &schedule,
             proposer_id.as_str(),
             public_key.as_str(),
             false,
-        )
-        .is_err()
-    );
+        ),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT proposal intent differs from the pinned height, scope, or local signer")
+    ));
     let _ = fs::remove_dir_all(proposal_root);
 
     let vote_root = temp_dir("pending-vote-binding");
@@ -603,7 +645,11 @@ fn pending_intents_are_bound_to_the_pinned_wal_height_and_parent() {
         height: schedule.height() + 1,
         ..vote_intent.clone()
     };
-    assert!(vote_wal.reserve_vote_intent(wrong_height).is_err());
+    assert!(matches!(
+        vote_wal.reserve_vote_intent(wrong_height),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT vote intent differs from the pinned height or local signer")
+    ));
     vote_wal
         .reserve_vote_intent(vote_intent)
         .expect("reserve valid vote");
@@ -623,15 +669,16 @@ fn pending_intents_are_bound_to_the_pinned_wal_height_and_parent() {
         serde_cbor::to_vec(&persisted).expect("encode corrupted vote WAL"),
     )
     .expect("write corrupted vote WAL");
-    assert!(
+    assert!(matches!(
         BftWalStore::open_for_recovery(
             vote_root.as_path(),
             &schedule,
             proposer_id.as_str(),
             public_key.as_str(),
             false,
-        )
-        .is_err()
-    );
+        ),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("BFT vote intent differs from the pinned height or local signer")
+    ));
     let _ = fs::remove_dir_all(vote_root);
 }

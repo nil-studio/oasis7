@@ -2025,7 +2025,7 @@ jobs:
       group: ci-cache-maintenance-main
       cancel-in-progress: false
     container:
-      image: @@OASIS7_CI:IMAGE:ci_runtime@@
+      image: @@OASIS7_CI:IMAGE:ci_cache_maintenance@@
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -2038,8 +2038,10 @@ jobs:
         with:
           ref: ${{ needs.select.outputs.tested_sha }}
           persist-credentials: false
-      - name: Verify the preinstalled cache maintenance Python
-        run: python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
+      - name: Verify the preinstalled Python and prepare the cache maintenance planner
+        run: |
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
+          python3 scripts/ci-cache-maintenance.py --check-planner
       - name: Recover workspace and dependency cache rotation headroom
         env:
           CACHE_MAINTENANCE_TOKEN: ${{ github.token }}
@@ -2761,7 +2763,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
-      image: @@OASIS7_CI:IMAGE:ci_runtime@@
+      image: @@OASIS7_CI:IMAGE:ci_cache_maintenance@@
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -2774,8 +2776,10 @@ jobs:
         with:
           ref: ${{ needs.select.outputs.tested_sha }}
           persist-credentials: false
-      - name: Verify the preinstalled cache maintenance Python
-        run: python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
+      - name: Verify the preinstalled Python and prepare the cache maintenance planner
+        run: |
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
+          python3 scripts/ci-cache-maintenance.py --check-planner
       - name: Recover rotation headroom and retain confirmed workspace generations
         id: recover
         env:

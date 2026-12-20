@@ -13,14 +13,14 @@ fn governed_player_attribution_preserves_non_rejected_census_semantics_across_re
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
     let _fork = commit_single_authoritative_batch(&mut server);
     let _second_fork = commit_single_authoritative_batch(&mut server);
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "status-preserving-attribution",
@@ -29,14 +29,7 @@ fn governed_player_attribution_preserves_non_rejected_census_semantics_across_re
         &governance,
     );
     server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "status-preserving-attribution".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
 
     let journal = server.world.journal().clone();
@@ -152,6 +145,8 @@ fn governed_player_attribution_preserves_non_rejected_census_semantics_across_re
             .expect("restart server");
     restarted.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     restarted.world = persisted.world;
+    restarted.rollback_intents = generation.rollback_intents;
+    restarted.reorg_epoch = generation.reorg_epoch;
     restarted.rollback_readiness = generation.rollback_readiness;
     restarted.consumed_rollback_operator_nonces = generation.consumed_rollback_operator_nonces;
     for (index, (batch_id, event_id, _, status)) in sources.iter().enumerate() {

@@ -41,6 +41,14 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.git("config", "user.name", "Test User")
         self.git("config", "user.email", "test@example.com")
         self.write("README.md", "# Oasis7 Fixture\n")
+        self.write(
+            "doc/requirements.prd.md",
+            "# Fixture Requirements\n\n"
+            "### REQ-FIX-001\n"
+            "Trace ID: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1\n\n"
+            "### REQ-FIX-002\n"
+            "Trace ID: O7-REQ-95ce5d57-0a42-48eb-9ca2-fd7d6a56ef43\n",
+        )
         self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() {}\n")
         self.write("crates/oasis7_simulator/src/lib.rs", "pub fn sim_v1() {}\n")
         self.write("crates/oasis7_world_state/src/lib.rs", "pub fn state_v1() {}\n")
@@ -151,6 +159,7 @@ class PrBoundaryGateTests(unittest.TestCase):
             "- Slice-Type: Dark <!-- Dark -> Adapter -> Cutover -->\n"
             "- Allowed-Crates: oasis7_simulator, oasis7_world_state <!-- L1 -> L2 -->\n"
             "- Active-Path-Impact: <!-- filled once code lands -->\n"
+            "- Trace-Refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1\n"
         )
         res = self.run_gate(
             env_overrides={
@@ -162,6 +171,69 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("Zero-diff Contract Draft PR verified", res.stdout)
         self.assertIn("Slice: Dark", res.stdout)
+
+        # Trace-Refs: N/A is rejected on zero-diff Dark/Adapter/Cutover Drafts under blocking mode
+        na_zero_diff_body = (
+            "## Boundary Metadata (Machine-Checked)\n"
+            "- Slice-Type: Dark\n"
+            "- Allowed-Crates: oasis7_simulator, oasis7_world_state\n"
+            "- Trace-Refs: N/A (internal refactor bypass attempt)\n"
+        )
+        na_zero_diff_res = self.run_gate(
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: Dark] feat(sim): na trace on draft",
+                "PR_BODY": na_zero_diff_body,
+            }
+        )
+        self.assertNotEqual(na_zero_diff_res.returncode, 0)
+        self.assertIn("does not allow 'Trace-Refs: N/A' or 'none'", na_zero_diff_res.stderr)
+
+        # Syntactically valid but undeclared UUID v4 fails closed even on zero-diff Draft
+        undecl_zero_diff_body = (
+            "## Boundary Metadata (Machine-Checked)\n"
+            "- Slice-Type: Dark\n"
+            "- Allowed-Crates: oasis7_simulator, oasis7_world_state\n"
+            "- Trace-Refs: O7-REQ-deadbeef-1234-4123-8123-123456789abc\n"
+        )
+        undecl_zero_diff_res = self.run_gate(
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: Dark] feat(sim): forged uuid on draft",
+                "PR_BODY": undecl_zero_diff_body,
+            }
+        )
+        self.assertNotEqual(undecl_zero_diff_res.returncode, 0)
+        self.assertIn("Undeclared Trace ID 'O7-REQ-deadbeef-1234-4123-8123-123456789abc'", undecl_zero_diff_res.stderr)
+
+        # Missing Trace-Refs on zero-diff business Draft fails upfront under default blocking mode
+        missing_zero_diff_trace_body = (
+            "## Boundary Metadata (Machine-Checked)\n"
+            "- Slice-Type: Dark\n"
+            "- Allowed-Crates: oasis7_simulator, oasis7_world_state\n"
+        )
+        missing_zero_diff_trace = self.run_gate(
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: Dark] feat(sim): missing trace on draft",
+                "PR_BODY": missing_zero_diff_trace_body,
+            }
+        )
+        self.assertNotEqual(missing_zero_diff_trace.returncode, 0)
+        self.assertIn("[FAIL][TRACE-REFS]", missing_zero_diff_trace.stderr)
+
+        # Advisory mode allows zero-diff Draft with warning
+        adv_zero_diff_trace = self.run_gate(
+            "--trace-refs-gate-mode",
+            "advisory",
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: Dark] feat(sim): advisory trace on draft",
+                "PR_BODY": missing_zero_diff_trace_body,
+            },
+        )
+        self.assertEqual(adv_zero_diff_trace.returncode, 0, adv_zero_diff_trace.stdout + adv_zero_diff_trace.stderr)
+        self.assertIn("[ADVISORY][TRACE-REFS]", adv_zero_diff_trace.stdout)
 
         # Missing Allowed-Crates fails even on zero-diff Draft
         missing_whitelist = self.run_gate(
@@ -214,6 +286,7 @@ class PrBoundaryGateTests(unittest.TestCase):
             "- **Slice-Type:** `Dark`\n"
             "- **Allowed-Crates:** `oasis7_simulator, oasis7_world_state`\n"
             "- **Active-Path-Impact:** None (Unwired / Additive Only)\n"
+            "- **Trace-Refs:** `O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1`\n"
         )
         res = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": body})
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -899,6 +972,14 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         self.git("config", "user.name", "Test User")
         self.git("config", "user.email", "test@example.com")
         self.write("README.md", "# Oasis7 Fixture\n")
+        self.write(
+            "doc/requirements.prd.md",
+            "# Fixture Requirements\n\n"
+            "### REQ-FIX-001\n"
+            "Trace ID: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1\n\n"
+            "### REQ-FIX-002\n"
+            "Trace ID: O7-REQ-95ce5d57-0a42-48eb-9ca2-fd7d6a56ef43\n",
+        )
         self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() {}\n")
         self.write("third_party/rust-skills/README.md", "# skills\n")
         self.write("scripts/check-pr-boundaries.sh", SCRIPT.read_text(encoding="utf-8"))
@@ -956,6 +1037,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
             "PR_AUTHOR",
             "MAX_LOC_CI_RELEASE",
             "OASIS7_CI_CONTROL_PLANE_LOCK_MODE",
+            "OASIS7_TRACE_REFS_GATE_MODE",
         ):
             env.pop(key, None)
         if env_overrides:
@@ -2202,16 +2284,23 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         self.assertIn("reserved specification example Trace ID", res_ex.stderr)
 
         missing_trace_body = "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n- Active-Path-Impact: None\n"
-        res_adv = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": missing_trace_body})
+        res_default_blk = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": missing_trace_body})
+        self.assertNotEqual(res_default_blk.returncode, 0)
+        self.assertIn("[FAIL][TRACE-REFS]", res_default_blk.stderr)
+
+        res_adv = self.run_gate(
+            "--trace-refs-gate-mode", "advisory",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": missing_trace_body},
+        )
         self.assertEqual(res_adv.returncode, 0, res_adv.stdout + res_adv.stderr)
         self.assertIn("[ADVISORY][TRACE-REFS]", res_adv.stdout)
 
-        res_blk = self.run_gate(
-            "--trace-refs-gate-mode", "blocking",
+        res_off = self.run_gate(
+            "--trace-refs-gate-mode", "off",
             env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": missing_trace_body},
         )
-        self.assertNotEqual(res_blk.returncode, 0)
-        self.assertIn("[FAIL][TRACE-REFS]", res_blk.stderr)
+        self.assertEqual(res_off.returncode, 0, res_off.stdout + res_off.stderr)
+        self.assertNotIn("[ADVISORY][TRACE-REFS]", res_off.stdout)
 
         # Valid Trace IDs wrapped in Markdown bold/italic (**O7-REQ-...** / *O7-REQ-...*) pass in blocking mode
         bold_trace_body = (
@@ -2233,6 +2322,102 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         res_bold_bad = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": bold_bad_body})
         self.assertNotEqual(res_bold_bad.returncode, 0)
         self.assertIn("Malformed Trace ID 'O7-REQ-4c622b94-bad'", res_bold_bad.stderr)
+
+        # Remove transitional // dark: marker before testing Cutover and Bugfix slices on this branch
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v2() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: clean active code for slice trace checks")
+
+        # Trace-Refs: N/A and none are rejected on Dark, Adapter, and Cutover in blocking mode
+        for biz_slice in ("Dark", "Adapter", "Cutover"):
+            for na_val in ("N/A (internal refactor)", "none"):
+                na_biz_body = (
+                    f"- Slice-Type: {biz_slice}\n- Allowed-Crates: oasis7_proto\n"
+                    f"- Active-Path-Impact: None\n- Trace-Refs: {na_val}\n"
+                )
+                res_na_biz = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": na_biz_body})
+                self.assertNotEqual(res_na_biz.returncode, 0, f"{biz_slice} with {na_val} must fail")
+                self.assertIn("does not allow 'Trace-Refs: N/A' or 'none'", res_na_biz.stderr)
+
+        # Chore and Bugfix still pass without O7-REQ-* or with N/A when no undeclared ID is cited
+        for non_biz_slice in ("Chore", "Bugfix"):
+            non_biz_body = (
+                f"- Slice-Type: {non_biz_slice}\n- Allowed-Crates: oasis7_proto\n"
+                "- Active-Path-Impact: None\n- Trace-Refs: N/A\n"
+            )
+            res_non_biz = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": non_biz_body})
+            self.assertEqual(res_non_biz.returncode, 0, res_non_biz.stdout + res_non_biz.stderr)
+
+        # Undeclared valid UUID v4 fails closed even on Chore and even under advisory mode
+        forged_chore_body = (
+            "- Slice-Type: Chore\n- Allowed-Crates: oasis7_proto\n"
+            "- Trace-Refs: O7-REQ-deadbeef-1234-4123-8123-123456789abc\n"
+        )
+        res_forged_chore = self.run_gate(
+            "--trace-refs-gate-mode", "advisory",
+            env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": forged_chore_body},
+        )
+        self.assertNotEqual(res_forged_chore.returncode, 0)
+        self.assertIn("Undeclared Trace ID 'O7-REQ-deadbeef-1234-4123-8123-123456789abc'", res_forged_chore.stderr)
+
+        # Reference-only (Trace refs:) or example-section / fenced-code mentions in doc/ do NOT count as formal declarations
+        candidate_id = "O7-REQ-11111111-2222-4333-8444-555555555555"
+        self.write(
+            "doc/engineering/non-decl.design.md",
+            "# Design Ref Only\n\n"
+            f"Trace refs: {candidate_id}\n\n"
+            "## Examples\n\n"
+            f"Trace ID: {candidate_id}\n\n"
+            "## Real Section\n\n"
+            f"`Trace ID: {candidate_id}`\n\n"
+            "```markdown\n"
+            f"Trace ID: {candidate_id}\n"
+            "```\n",
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "docs: reference and example mentions only")
+        cand_body = (
+            "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n"
+            f"- Active-Path-Impact: None\n- Trace-Refs: {candidate_id}\n"
+        )
+        res_ref_only = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": cand_body})
+        self.assertNotEqual(res_ref_only.returncode, 0)
+        self.assertIn(f"Undeclared Trace ID '{candidate_id}'", res_ref_only.stderr)
+
+        # Adding a formal Trace ID declaration (field or Trace ID table column) on HEAD passes
+        table_id = "O7-REQ-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        self.write(
+            "doc/engineering/real-decl.design.md",
+            "# Engineering Contract\n\n"
+            f"Trace ID: {candidate_id}\n\n"
+            "| Item | Trace ID |\n"
+            "| :--- | :--- |\n"
+            f"| Row 1 | `{table_id}` |\n",
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "docs: declare candidate and table trace IDs on HEAD")
+        both_body = (
+            "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n"
+            f"- Active-Path-Impact: None\n- Trace-Refs: {candidate_id}, {table_id}\n"
+        )
+        res_head_decl = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": both_body})
+        self.assertEqual(res_head_decl.returncode, 0, res_head_decl.stdout + res_head_decl.stderr)
+
+        # A Trace ID newly merged on BASE_REF after branch fork also passes without forced rebase
+        base_merged_id = "O7-REQ-22222222-3333-4444-8555-666666666666"
+        feature_head = self.git("rev-parse", "HEAD")
+        self.git("checkout", "main")
+        self.write("doc/product/late-merged.prd.md", f"# Late Merged PRD\n\nTrace ID: {base_merged_id}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "docs: merge new requirement on main")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", feature_head)
+        late_base_body = (
+            "- Slice-Type: Dark\n- Allowed-Crates: oasis7_proto\n"
+            f"- Active-Path-Impact: None\n- Trace-Refs: {base_merged_id}\n"
+        )
+        res_base_decl = self.run_gate(env_overrides={"GITHUB_ACTIONS": "true", "PR_BODY": late_base_body})
+        self.assertEqual(res_base_decl.returncode, 0, res_base_decl.stdout + res_base_decl.stderr)
 
 _SECURITY_DIR = str(Path(__file__).resolve().parent)
 if _SECURITY_DIR not in _sys.path:

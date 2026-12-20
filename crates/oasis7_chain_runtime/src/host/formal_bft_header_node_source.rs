@@ -214,7 +214,9 @@ pub(super) fn run(config_path: &Path, source_path: &Path, mode: Mode<'_>) -> Res
             trust,
         )
         .map_err(|error| error.to_string())?;
-        let mut lease = provider.acquire(&binding).map_err(|error| error.to_string())?;
+        let mut lease = provider
+            .acquire(&binding)
+            .map_err(|error| error.to_string())?;
         let reserved = lease
             .reserve_first_private_retention(&attestor, &marker, &activation, &held.input)
             .map_err(|error| error.to_string())?;
@@ -323,10 +325,28 @@ fn archive_first(
         ledger.archive_first_original_received(&archive, binding, attestor, marker, &package)?
     } else {
         let actions = read_private(actions, BFT_MAX_ACTIONS_CBOR_BYTES_V1 as u64)?;
-        let decoded = oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3(&actions)
+        let memory = oasis7_proto::memory_budget::MemoryBudget::new(16 << 20, 0)
             .map_err(|_| "first original input requires canonical local actions")?;
-        if decoded.is_empty()
-            || decoded
+        let raw_bytes = actions.clone();
+        let raw = memory
+            .reserve(
+                raw_bytes.capacity(),
+                oasis7_proto::memory_budget::MemoryClass::Ordinary,
+            )
+            .map_err(|_| "first original input requires canonical local actions")?
+            .retain(raw_bytes);
+        let mut work = raw.len().saturating_mul(4).saturating_add(4096);
+        let paid = oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_unbound(
+            &raw,
+            &memory,
+            &mut work,
+            &mut || false,
+        )
+        .map_err(|_| "first original input requires canonical local actions")?;
+        drop(raw);
+        if paid.actions().is_empty()
+            || paid
+                .actions()
                 .iter()
                 .any(|item| item.submitter_player_id != config.player_id)
         {
@@ -334,6 +354,7 @@ fn archive_first(
                 "first original input requires nonempty actions for the configured player".into(),
             );
         }
+        drop(paid);
         ledger.archive_first_original_local(&archive, binding, attestor, marker, actions)?
     };
     let original_source =
@@ -372,7 +393,9 @@ fn validate_verify_inputs(pins: &[FirstReserveInputPin]) -> Result<(), String> {
                 != first.candidate.reference.key.ledger_origin_digest
             || !keys.insert(&reference.key)
         {
-            return Err("original archive alternatives differ in source, height or identity".into());
+            return Err(
+                "original archive alternatives differ in source, height or identity".into(),
+            );
         }
     }
     Ok(())
@@ -397,7 +420,9 @@ fn verify_archive(config: &Config, source_config: SourceConfig) -> Result<(), St
             validate_verify_inputs(&pins)?;
             (pins, true)
         }
-        (None, None) => return Err("archive verification requires exact original descriptor".into()),
+        (None, None) => {
+            return Err("archive verification requires exact original descriptor".into());
+        }
         (Some(_), Some(_)) => return Err("ambiguous original archive verification pins".into()),
     };
     let source = source_config
@@ -485,7 +510,9 @@ fn verify_archive(config: &Config, source_config: SourceConfig) -> Result<(), St
             "verified_candidates": reports,
         })
     } else {
-        reports.pop().ok_or("original archive verification result absent")?
+        reports
+            .pop()
+            .ok_or("original archive verification result absent")?
     };
     let encoded =
         serde_json::to_string(&report).map_err(|_| "encode original archive verification")?;

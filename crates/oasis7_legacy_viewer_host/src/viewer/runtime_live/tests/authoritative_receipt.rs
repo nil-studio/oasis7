@@ -6,13 +6,13 @@ fn rollback_receipt_freezes_full_signed_identity_and_evidence() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
     let _fork = commit_single_authoritative_batch(&mut server);
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "full-receipt",
@@ -21,14 +21,7 @@ fn rollback_receipt_freezes_full_signed_identity_and_evidence() {
         &governance,
     );
     let (ack, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "full-receipt".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let receipt =
         serde_json::to_value(ack.rollback_receipt.expect("receipt")).expect("receipt json");
@@ -57,12 +50,12 @@ fn readiness_metadata_status_unknown_installs_write_fence() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("server");
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "readiness-unknown",
@@ -71,14 +64,7 @@ fn readiness_metadata_status_unknown_installs_write_fence() {
         &governance,
     );
     server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "readiness-unknown".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let readiness_before = server.rollback_readiness.clone();
     let root = recovery_dir.join(".distfs-state/sidecar-generations");
@@ -116,7 +102,7 @@ fn rollback_player_action_census_deduplicates_multi_event_actions() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
@@ -137,7 +123,7 @@ fn rollback_player_action_census_deduplicates_multi_event_actions() {
             .insert(action_id, "player-census-a".to_string());
     }
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "action-census",
@@ -146,14 +132,7 @@ fn rollback_player_action_census_deduplicates_multi_event_actions() {
         &governance,
     );
     let (ack, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "action-census".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let dispositions = ack.rollback_receipt.expect("receipt").player_dispositions;
     let action_ids = dispositions
@@ -188,12 +167,12 @@ fn rollback_all_clear_is_blocked_without_explicit_verification_evidence() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "all-clear-evidence",
@@ -202,14 +181,7 @@ fn rollback_all_clear_is_blocked_without_explicit_verification_evidence() {
         &governance,
     );
     let (ack, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "all-clear-evidence".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let receipt = ack.rollback_receipt.expect("receipt");
     assert!(
@@ -247,12 +219,12 @@ fn recovery_generation_round_trip_preserves_revoked_session_policy_and_metadata(
         },
     );
 
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "persist-session-policy",
@@ -261,14 +233,7 @@ fn recovery_generation_round_trip_preserves_revoked_session_policy_and_metadata(
         &governance,
     );
     server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "persist-session-policy".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("persist recovery generation");
 
     let metadata = RuntimeWorld::load_authoritative_recovery_metadata(&recovery_dir)
@@ -290,7 +255,7 @@ fn recovery_generation_round_trip_preserves_revoked_session_policy_and_metadata(
             && entry.metadata.revoked_by.as_deref() == Some("security-ops")
     }));
 
-    assert_eq!(generation.schema_version, 3);
+    assert_eq!(generation.schema_version, 4);
     let current: serde_json::Value = serde_json::from_slice(&metadata).unwrap();
     let reject = |value| {
         assert!(serde_json::from_value::<RuntimeAuthoritativeRecoveryGeneration>(value).is_err());
@@ -327,7 +292,7 @@ fn recovery_generation_round_trip_preserves_revoked_session_policy_and_metadata(
         .remove("strict_audit_evidence")
         .unwrap();
     reject(ready);
-    for version in [0, 1, 2, 4] {
+    for version in [0, 1, 2, 3, 5] {
         let mut obsolete = current.clone();
         obsolete["schema_version"] = serde_json::json!(version);
         reject(obsolete);
@@ -338,6 +303,7 @@ fn recovery_generation_round_trip_preserves_revoked_session_policy_and_metadata(
         "session_side_effects",
         "consumed_strict_audit_nonces",
         "consumed_rollback_operator_nonces",
+        "rollback_intents",
         "rollback_readiness",
         "runtime_action_players",
     ] {

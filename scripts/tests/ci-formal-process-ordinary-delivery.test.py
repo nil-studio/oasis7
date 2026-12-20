@@ -1832,5 +1832,32 @@ class OrdinaryRequiredTierLockArtifactTests(unittest.TestCase):
                     os.environ['OASIS7_CI_BIN'] = orig_env
 
 
+
+    def test_annotate_ordinary_companion_executables_preserves_wasm_worker_exclusion(self):
+        worker_logical = artifacts._WASM_WORKER_LOGICAL
+        self.assertTrue(worker_logical)
+        binaries = {
+            worker_logical: {
+                'package': 'oasis7_wasm_executor',
+                'target': 'oasis7-wasm-worker',
+                'target_kind': ['bin'],
+                'cwd': 'crates/oasis7_wasm_executor',
+                'ordinary': False,
+                'test': False,
+            },
+            'required-executable-oasis7_wasm_executor-bin-unused_helper': {
+                'package': 'oasis7_wasm_executor',
+                'target': 'unused_helper',
+                'target_kind': ['bin'],
+                'cwd': 'crates/oasis7_wasm_executor',
+                'ordinary': False,
+                'test': False,
+            },
+        }
+        artifacts.annotate_ordinary_companion_executables(binaries)
+        self.assertNotIn('unused_companion_executable', binaries[worker_logical])
+        self.assertTrue(binaries['required-executable-oasis7_wasm_executor-bin-unused_helper'].get('unused_companion_executable'))
+
+
 if __name__ == '__main__':
     unittest.main()

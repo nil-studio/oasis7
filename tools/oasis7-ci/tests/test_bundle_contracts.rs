@@ -164,7 +164,7 @@ fn seed_component_bundle(
 fn test_bundle_version_merge_delivery_filter_and_run_shard_e2e_contracts() {
     let ver_out = Command::new(ci_bin()).arg("--version").output().unwrap();
     assert!(ver_out.status.success());
-    assert_eq!(String::from_utf8_lossy(&ver_out.stdout).trim(), "oasis7-ci 1.4.0");
+    assert_eq!(String::from_utf8_lossy(&ver_out.stdout).trim(), "oasis7-ci 1.5.0");
 
     let tmp = ScopedTempDir::new("e2e");
     let repo_root = tmp.path.join("repo");

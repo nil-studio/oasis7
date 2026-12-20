@@ -160,15 +160,6 @@ impl ViewerRuntimeLiveServer {
                 None,
             ));
         }
-        if matches!(command, AuthoritativeRecoveryCommand::Rollback { .. }) {
-            return Err(recovery_error(
-                "rollback_shape_unsupported",
-                "legacy rollback shape is decode-only; use rollback_v2",
-                None,
-                None,
-                None,
-            ));
-        }
         self.handle_authoritative_recovery(command)
     }
 
@@ -192,9 +183,13 @@ impl ViewerRuntimeLiveServer {
             AuthoritativeRecoveryCommand::RegisterSession { request } => {
                 self.register_session_key(request).map(|ack| (ack, false))
             }
-            AuthoritativeRecoveryCommand::Rollback { request } => self
-                .rollback_to_stable_checkpoint(request)
-                .map(|ack| (ack, true)),
+            AuthoritativeRecoveryCommand::Rollback { .. } => Err(recovery_error(
+                "rollback_shape_unsupported",
+                "legacy rollback shape is decode-only; use rollback_v2",
+                None,
+                None,
+                None,
+            )),
             AuthoritativeRecoveryCommand::RollbackV2 { request } => self
                 .rollback_v2_to_replay_target(request)
                 .map(|ack| (ack, true)),
@@ -229,145 +224,67 @@ impl ViewerRuntimeLiveServer {
         clippy::result_large_err,
         reason = "Recovery protocol errors preserve the stable typed error envelope"
     )]
-    fn rollback_to_stable_checkpoint(
+    pub(super) fn apply_rollback_replay(
         &mut self,
-        request: AuthoritativeRollbackRequest,
+        approval: oasis7_proto::viewer::RollbackAuthorizationEnvelopeV2,
+        checkpoint_index: usize,
+        target_index: usize,
     ) -> Result<AuthoritativeRecoveryAck<u64>, AuthoritativeRecoveryError> {
-        self.rollback_to_stable_checkpoint_payload(request, None)
-    }
-
-    #[expect(
-        clippy::result_large_err,
-        reason = "Recovery protocol errors preserve the stable typed error envelope"
-    )]
-    pub(super) fn rollback_to_stable_checkpoint_payload(
-        &mut self,
-        request: AuthoritativeRollbackRequest,
-        canonical_v2_payload: Option<Vec<u8>>,
-    ) -> Result<AuthoritativeRecoveryAck<u64>, AuthoritativeRecoveryError> {
-        let approval = request.approval.ok_or_else(|| {
-            recovery_error(
-                "rollback_approval_required",
-                "authoritative rollback requires approval evidence",
-                request.target_batch_id.clone(),
-                None,
-                None,
-            )
-        })?;
-        let target_batch_id = request
-            .target_batch_id
-            .clone()
-            .or_else(|| {
-                self.stable_checkpoints
-                    .back()
-                    .map(|entry| entry.batch_id.clone())
-            })
-            .ok_or_else(|| {
-                recovery_error(
-                    "stable_checkpoint_not_found",
-                    "no stable checkpoint available for rollback",
-                    None,
-                    None,
-                    None,
-                )
-            })?;
-        if approval.intent.target_batch_id.as_deref() != Some(target_batch_id.as_str()) {
+        let intent = &approval.intent;
+        let checkpoint_ref = &intent.rollback_checkpoint;
+        let rollback_checkpoint = &self.stable_checkpoints[checkpoint_index];
+        let target = &self.stable_checkpoints[target_index];
+        let target_batch_id = intent.replay_target.batch_id.clone();
+        if checkpoint_ref.snapshot_journal_len != rollback_checkpoint.snapshot.journal_len
+            || checkpoint_ref.snapshot_journal_len > target.journal.len()
+        {
             return Err(recovery_error(
-                "rollback_authorization_invalid",
-                "rollback authorization is not bound to the selected batch",
-                Some(target_batch_id),
+                "rollback_checkpoint_mismatch",
+                "signed rollback checkpoint does not match retained checkpoint metadata",
+                Some(checkpoint_ref.batch_id.clone()),
                 None,
                 None,
             ));
         }
-        let mut checkpoint = self
-            .stable_checkpoints
-            .iter()
-            .find(|entry| entry.batch_id == target_batch_id)
-            .cloned()
-            .ok_or_else(|| {
-                recovery_error(
-                    "stable_checkpoint_not_found",
-                    format!("stable checkpoint for batch {} not found", target_batch_id),
-                    Some(target_batch_id.clone()),
-                    None,
-                    None,
-                )
-            })?;
-        let retained_target_snapshot = checkpoint.snapshot.clone();
-        if let Some(checkpoint_ref) = approval.intent.rollback_checkpoint.as_ref() {
-            let rollback_checkpoint = self
-                .stable_checkpoints
-                .iter()
-                .find(|entry| entry.batch_id == checkpoint_ref.batch_id)
-                .ok_or_else(|| {
+        let replay_events = target
+            .journal
+            .len()
+            .saturating_sub(checkpoint_ref.snapshot_journal_len);
+        let replay_bytes =
+            serde_json::to_vec(&target.journal.events[checkpoint_ref.snapshot_journal_len..])
+                .map_err(|err| {
                     recovery_error(
-                        "rollback_checkpoint_not_found",
-                        "signed rollback checkpoint is not retained",
-                        Some(checkpoint_ref.batch_id.clone()),
+                        "rollback_replay_commitment_failed",
+                        format!("serialize replay suffix failed: {err}"),
+                        Some(target_batch_id.clone()),
                         None,
                         None,
                     )
                 })?;
-            if checkpoint_ref.snapshot_journal_len != rollback_checkpoint.snapshot.journal_len
-                || checkpoint_ref.snapshot_journal_len > checkpoint.journal.len()
-            {
-                return Err(recovery_error(
-                    "rollback_checkpoint_mismatch",
-                    "signed rollback checkpoint does not match retained checkpoint metadata",
-                    Some(checkpoint_ref.batch_id.clone()),
-                    None,
-                    None,
-                ));
-            }
-            let replay_events = checkpoint
-                .journal
-                .len()
-                .saturating_sub(checkpoint_ref.snapshot_journal_len);
-            let replay_bytes = serde_json::to_vec(
-                &checkpoint.journal.events[checkpoint_ref.snapshot_journal_len..],
-            )
-            .map_err(|err| {
-                recovery_error(
-                    "rollback_replay_commitment_failed",
-                    format!("serialize replay suffix failed: {err}"),
-                    Some(target_batch_id.clone()),
-                    None,
-                    None,
-                )
-            })?;
-            if replay_events > approval.intent.max_replay_events.unwrap_or(0)
-                || replay_bytes.len() > approval.intent.max_replay_bytes.unwrap_or(0)
-            {
-                return Err(recovery_error(
-                    "rollback_replay_bounds_exceeded",
-                    "resolved replay suffix exceeds signed execution bounds",
-                    Some(target_batch_id.clone()),
-                    None,
-                    None,
-                ));
-            }
-            let actual_commitment = crate::runtime::rollback_journal_commitment(
-                &rollback_checkpoint.snapshot,
-                &checkpoint.journal,
-                checkpoint.journal.len(),
-            )
-            .map_err(|err| rollback_runtime_error(err, target_batch_id.clone()))?;
-            if approval
-                .intent
-                .replay_target
-                .as_ref()
-                .is_none_or(|target| target.journal_commitment != actual_commitment)
-            {
-                return Err(recovery_error(
-                    "rollback_replay_commitment_mismatch",
-                    "resolved replay suffix does not match signed journal commitment",
-                    Some(target_batch_id.clone()),
-                    None,
-                    None,
-                ));
-            }
-            checkpoint.snapshot = rollback_checkpoint.snapshot.clone();
+        if replay_events > intent.max_replay_events || replay_bytes.len() > intent.max_replay_bytes
+        {
+            return Err(recovery_error(
+                "rollback_replay_bounds_exceeded",
+                "resolved replay suffix exceeds signed execution bounds",
+                Some(target_batch_id.clone()),
+                None,
+                None,
+            ));
+        }
+        let actual_commitment = crate::runtime::rollback_journal_commitment(
+            &rollback_checkpoint.snapshot,
+            &target.journal,
+            target.journal.len(),
+        )
+        .map_err(|err| rollback_runtime_error(err, target_batch_id.clone()))?;
+        if intent.replay_target.journal_commitment != actual_commitment {
+            return Err(recovery_error(
+                "rollback_replay_commitment_mismatch",
+                "resolved replay suffix does not match signed journal commitment",
+                Some(target_batch_id.clone()),
+                None,
+                None,
+            ));
         }
         let Some(batch_index) = self
             .authoritative_batches
@@ -382,12 +299,7 @@ impl ViewerRuntimeLiveServer {
                 None,
             ));
         };
-        let checkpoint_batch_id = approval
-            .intent
-            .rollback_checkpoint
-            .as_ref()
-            .map(|entry| entry.batch_id.as_str())
-            .unwrap_or(target_batch_id.as_str());
+        let checkpoint_batch_id = checkpoint_ref.batch_id.as_str();
         let checkpoint_batch_index = self
             .authoritative_batches
             .iter()
@@ -401,10 +313,7 @@ impl ViewerRuntimeLiveServer {
                     None,
                 )
             })?;
-        if checkpoint_batch_index > batch_index
-            || (approval.intent.rollback_checkpoint.is_some()
-                && checkpoint_batch_index == batch_index)
-        {
+        if checkpoint_batch_index >= batch_index {
             return Err(recovery_error(
                 "rollback_target_precedes_checkpoint",
                 "replay target must be strictly after rollback checkpoint in authoritative history",
@@ -509,155 +418,44 @@ impl ViewerRuntimeLiveServer {
             .skip(batch_index.saturating_add(1))
             .map(|batch| batch.batch_id.clone())
             .collect::<Vec<_>>();
-        let target_state_root = crate::runtime::World::from_snapshot(
-            checkpoint.snapshot.clone(),
-            checkpoint.journal.clone(),
-        )
-        .and_then(|world| {
-            world
-                .execution_state_identity()
-                .map(|identity| identity.state_root_hash)
-        })
-        .map_err(|err| rollback_runtime_error(err, checkpoint.batch_id.clone()))?;
-        if approval.intent.target_journal_len != checkpoint.journal.len()
-            || approval.intent.expected_target_state_root != target_state_root
-        {
-            return Err(recovery_error(
-                "rollback_authorization_invalid",
-                "rollback authorization replay target does not match the selected checkpoint",
-                Some(checkpoint.batch_id.clone()),
-                None,
-                None,
-            ));
-        }
-        let rollback_ticket = approval.intent.rollback_ticket.clone();
-        let authorization_nonce = approval.intent.nonce.clone();
-        let receipt_checkpoint = approval.intent.rollback_checkpoint.clone();
-        let receipt_target = approval.intent.replay_target.clone();
-        let reason = request.reason.trim();
-        let rollback_reason = if reason.is_empty() {
-            "authoritative_recovery_rollback".to_string()
-        } else {
-            reason.to_string()
-        };
+        let rollback_ticket = intent.rollback_ticket.clone();
+        let authorization_nonce = intent.nonce.clone();
         let mut candidate_world = self.world.clone();
         let mut candidate_batches = self.authoritative_batches.clone();
         let mut candidate_challenges = self.authoritative_challenges.clone();
         let mut candidate_checkpoints = self.stable_checkpoints.clone();
         let candidate_reorg_epoch = self.reorg_epoch.saturating_add(1);
 
-        let rollback_result = if let Some(payload) = canonical_v2_payload.as_deref() {
-            let intent_bytes = payload
-                .strip_prefix(b"oasis7:governed-rollback-replay:v2\0")
-                .ok_or_else(|| {
-                    rollback_runtime_error(
-                        crate::runtime::WorldError::Serde(
-                            "rollback v2 signing domain mismatch".into(),
-                        ),
-                        checkpoint.batch_id.clone(),
-                    )
-                })?;
-            let intent =
-                serde_json::from_slice::<oasis7_proto::viewer::RollbackIntentV2>(intent_bytes)
-                    .map_err(|error| {
-                        rollback_runtime_error(
-                            crate::runtime::WorldError::Serde(error.to_string()),
-                            checkpoint.batch_id.clone(),
-                        )
-                    })?;
-            let typed_approval = oasis7_proto::viewer::RollbackAuthorizationEnvelopeV2 {
-                intent,
-                signatures: approval.signatures.clone(),
-            };
-            candidate_world.apply_governed_rollback_v2(
-                checkpoint.snapshot.clone(),
-                checkpoint.journal.clone(),
-                retained_target_snapshot,
-                &typed_approval,
+        // Runtime verifies the signed retained snapshots and compares their execution
+        // roots independently. Keep both identities distinct through receipt retrieval.
+        candidate_world
+            .apply_governed_rollback_v2(
+                rollback_checkpoint.snapshot.clone(),
+                target.journal.clone(),
+                target.snapshot.clone(),
+                &approval,
                 super::recovery_receipt::current_unix_time_ms(),
             )
-        } else {
-            candidate_world.rollback_to_snapshot_with_reconciliation(
-                checkpoint.snapshot.clone(),
-                checkpoint.journal.clone(),
-                rollback_reason,
-                Some(target_batch_id.as_str()),
-                crate::runtime::RollbackAuthorizationEnvelope {
-                    intent: crate::runtime::RollbackIntent {
-                        schema_version: approval.intent.schema_version,
-                        rollback_ticket: approval.intent.rollback_ticket,
-                        snapshot_hash: approval.intent.snapshot_hash,
-                        snapshot_journal_len: approval.intent.snapshot_journal_len,
-                        target_journal_len: approval.intent.target_journal_len,
-                        target_journal_commitment: approval
-                            .intent
-                            .replay_target
-                            .as_ref()
-                            .map(|target| target.journal_commitment.clone()),
-                        expected_target_state_root: approval.intent.expected_target_state_root,
-                        target_batch_id: approval.intent.target_batch_id,
-                        reason: approval.intent.reason,
-                        issued_at_ms: approval.intent.issued_at_ms,
-                        expires_at_ms: approval.intent.expires_at_ms,
-                        nonce: approval.intent.nonce,
-                    },
-                    signatures: approval
-                        .signatures
-                        .into_iter()
-                        .map(|signature| crate::runtime::RollbackApprovalSignature {
-                            authority_id: signature.authority_id,
-                            role: match signature.role {
-                                crate::viewer::protocol::RollbackAuthorityRole::OnCall => {
-                                    crate::runtime::RollbackAuthorityRole::OnCall
-                                }
-                                crate::viewer::protocol::RollbackAuthorityRole::Governance => {
-                                    crate::runtime::RollbackAuthorityRole::Governance
-                                }
-                            },
-                            signature_scheme: signature.signature_scheme,
-                            signature_hex: signature.signature_hex,
-                        })
-                        .collect(),
-                },
-                super::recovery_receipt::current_unix_time_ms(),
-            )
-        };
-        rollback_result.map_err(|err| rollback_runtime_error(err, checkpoint.batch_id.clone()))?;
+            .map_err(|err| rollback_runtime_error(err, target_batch_id.clone()))?;
         let immutable_outcome = candidate_world
             .rollback_nonce_outcome(authorization_nonce.as_str())
             .ok_or_else(|| {
                 recovery_error(
                     "rollback_receipt_incomplete",
                     "rollback outcome is missing after the replay commit",
-                    Some(checkpoint.batch_id.clone()),
+                    Some(target_batch_id.clone()),
                     None,
                     None,
                 )
             })?;
         let canonical_intent_digest = immutable_outcome.canonical_intent_hash.clone();
-        let receipt_checkpoint = Some(receipt_checkpoint.unwrap_or(
-            crate::viewer::protocol::RollbackCheckpointRef {
-                batch_id: checkpoint.batch_id.clone(),
-                snapshot_hash: immutable_outcome.rollback_checkpoint_snapshot_hash.clone(),
-                snapshot_journal_len: immutable_outcome.rollback_checkpoint_journal_len,
-            },
-        ));
-        let receipt_target = Some(receipt_target.unwrap_or(
-            crate::viewer::protocol::RollbackReplayTarget {
-                batch_id: checkpoint.batch_id.clone(),
-                target_journal_len: immutable_outcome.target_journal_len,
-                expected_target_state_root: immutable_outcome.target_state_root.clone(),
-                journal_commitment: immutable_outcome.target_journal_commitment.clone(),
-            },
-        ));
-
         #[cfg(test)]
         if self.recovery_fault_injection == Some(RuntimeRecoveryFaultInjection::ReconciliationDrift)
         {
             return Err(recovery_error(
                 "rollback_reconciliation_drift",
                 "injected rollback reconciliation drift",
-                Some(checkpoint.batch_id.clone()),
+                Some(target_batch_id.clone()),
                 None,
                 None,
             ));
@@ -669,19 +467,14 @@ impl ViewerRuntimeLiveServer {
                 .iter()
                 .any(|batch| batch.batch_id == challenge.batch_id)
         });
-        if let Some(index) = candidate_checkpoints
-            .iter()
-            .position(|entry| entry.batch_id == checkpoint.batch_id)
-        {
-            candidate_checkpoints.truncate(index.saturating_add(1));
-        }
+        candidate_checkpoints.truncate(target_index.saturating_add(1));
 
         #[cfg(test)]
         if self.recovery_fault_injection == Some(RuntimeRecoveryFaultInjection::CursorCompute) {
             return Err(recovery_error(
                 "cursor_compute_failed",
                 "injected recovery cursor failure",
-                Some(checkpoint.batch_id.clone()),
+                Some(target_batch_id.clone()),
                 None,
                 None,
             ));
@@ -691,7 +484,7 @@ impl ViewerRuntimeLiveServer {
                 recovery_error(
                     "cursor_compute_failed",
                     format!("{err:?}"),
-                    Some(checkpoint.batch_id.clone()),
+                    Some(target_batch_id.clone()),
                     None,
                     None,
                 )
@@ -701,12 +494,12 @@ impl ViewerRuntimeLiveServer {
         let receipt_id = format!("rollback:{rollback_ticket}:{authorization_nonce}");
         let affected_census_digest =
             crate::runtime::rollback_affected_census_digest(affected_events.as_slice())
-                .map_err(|err| rollback_runtime_error(err, checkpoint.batch_id.clone()))?;
+                .map_err(|err| rollback_runtime_error(err, target_batch_id.clone()))?;
         candidate_world
             .complete_rollback_outcome(
                 authorization_nonce.as_str(),
                 crate::runtime::RollbackOutcomeRecoveryMetadata {
-                    target_batch_id: checkpoint.batch_id.clone(),
+                    target_batch_id: target_batch_id.clone(),
                     prior_reorg_epoch: self.reorg_epoch,
                     committed_reorg_epoch: candidate_reorg_epoch,
                     invalidated_batch_ids: invalidated_batch_ids.clone(),
@@ -716,16 +509,13 @@ impl ViewerRuntimeLiveServer {
                 crate::runtime::RollbackReceiptProjection {
                     receipt_id: receipt_id.clone(),
                     canonical_intent_digest: immutable_outcome.canonical_intent_hash.clone(),
-                    rollback_checkpoint_batch_id: receipt_checkpoint
-                        .as_ref()
-                        .map(|checkpoint| checkpoint.batch_id.clone())
-                        .unwrap_or_else(|| checkpoint.batch_id.clone()),
+                    rollback_checkpoint_batch_id: checkpoint_ref.batch_id.clone(),
                     rollback_checkpoint_snapshot_hash: immutable_outcome
                         .rollback_checkpoint_snapshot_hash
                         .clone(),
                     rollback_checkpoint_journal_len: immutable_outcome
                         .rollback_checkpoint_journal_len,
-                    replay_target_batch_id: checkpoint.batch_id.clone(),
+                    replay_target_batch_id: target_batch_id.clone(),
                     replay_target_journal_len: immutable_outcome.target_journal_len,
                     replay_target_state_root: immutable_outcome.target_state_root.clone(),
                     replay_target_journal_commitment: immutable_outcome
@@ -740,14 +530,14 @@ impl ViewerRuntimeLiveServer {
                     acknowledged_at_tick: snapshot_height,
                 },
             )
-            .map_err(|err| rollback_runtime_error(err, checkpoint.batch_id.clone()))?;
+            .map_err(|err| rollback_runtime_error(err, target_batch_id.clone()))?;
         let ack = AuthoritativeRecoveryAck {
             status: AuthoritativeRecoveryStatus::RolledBack,
             reorg_epoch: candidate_reorg_epoch,
             snapshot_height,
             snapshot_hash: snapshot_hash.clone(),
             log_cursor,
-            stable_batch_id: Some(checkpoint.batch_id.clone()),
+            stable_batch_id: Some(target_batch_id.clone()),
             player_id: None,
             agent_id: None,
             session_pubkey: None,
@@ -762,8 +552,8 @@ impl ViewerRuntimeLiveServer {
                 authorization_nonce: authorization_nonce.clone(),
                 rollback_ticket: rollback_ticket.clone(),
                 canonical_intent_digest,
-                rollback_checkpoint: receipt_checkpoint,
-                replay_target: receipt_target.clone(),
+                rollback_checkpoint: Some(checkpoint_ref.clone()),
+                replay_target: Some(intent.replay_target.clone()),
                 journal_commitment: immutable_outcome.target_journal_commitment.clone(),
                 target_state_root: immutable_outcome.target_state_root.clone(),
                 affected_event_census: affected_events
@@ -773,7 +563,7 @@ impl ViewerRuntimeLiveServer {
                         source_event_id: entry.source_event_id,
                     })
                     .collect(),
-                target_batch_id: checkpoint.batch_id.clone(),
+                target_batch_id: target_batch_id.clone(),
                 invalidated_batch_ids,
                 prior_reorg_epoch: self.reorg_epoch,
                 committed_reorg_epoch: candidate_reorg_epoch,
@@ -796,20 +586,22 @@ impl ViewerRuntimeLiveServer {
             return Err(recovery_error(
                 "rollback_ack_encode_failed",
                 "injected rollback acknowledgment encoding failure",
-                Some(checkpoint.batch_id.clone()),
+                Some(target_batch_id.clone()),
                 None,
                 None,
             ));
         }
+        let mut rollback_intents = self.rollback_intents.clone();
+        rollback_intents.insert(authorization_nonce, approval.intent);
         let recovery_metadata = serde_json::to_vec(
             &super::recovery_receipt::RuntimeAuthoritativeRecoveryGeneration {
                 schema_version: super::recovery_receipt::RECOVERY_SCHEMA,
                 ack: ack.clone(),
-                authoritative_batches: candidate_batches.clone(),
+                authoritative_batches: candidate_batches,
                 next_authoritative_batch_id: self.next_authoritative_batch_id,
-                authoritative_challenges: candidate_challenges.clone(),
+                authoritative_challenges: candidate_challenges,
                 next_authoritative_challenge_id: self.next_authoritative_challenge_id,
-                stable_checkpoints: candidate_checkpoints.clone(),
+                stable_checkpoints: candidate_checkpoints,
                 reorg_epoch: candidate_reorg_epoch,
                 session_policy: self.session_policy.clone(),
                 session_revoke_metadata: self
@@ -823,6 +615,7 @@ impl ViewerRuntimeLiveServer {
                         }
                     })
                     .collect(),
+                rollback_intents,
                 rollback_readiness: self.rollback_readiness.clone(),
                 consumed_strict_audit_nonces: self.consumed_strict_audit_nonces.clone(),
                 runtime_action_players: self.runtime_action_players.clone(),
@@ -834,49 +627,34 @@ impl ViewerRuntimeLiveServer {
             recovery_error(
                 "rollback_ack_encode_failed",
                 format!("{err:?}"),
-                Some(checkpoint.batch_id.clone()),
+                Some(target_batch_id.clone()),
                 None,
                 None,
             )
         })?;
-        if self.authoritative_recovery_dir().is_some() {
-            match self.commit_authoritative_recovery_envelope(&candidate_world, &recovery_metadata)
-            {
-                Ok(crate::runtime::AuthoritativeRecoveryCommitStatus::Committed(_)) => {
-                    return Ok(ack);
-                }
-                Ok(crate::runtime::AuthoritativeRecoveryCommitStatus::NotCommitted {
-                    current_generation_id,
-                }) => {
-                    return Err(recovery_error(
-                        "rollback_persistence_commit_failed",
-                        format!(
-                            "authoritative recovery generation was not committed; current_generation_id={current_generation_id:?}"
-                        ),
-                        Some(checkpoint.batch_id.clone()),
-                        None,
-                        None,
-                    ));
-                }
-                Err(crate::runtime::AuthoritativeRecoveryCommitError::StatusUnknown { reason }) => {
-                    return Err(recovery_error(
-                        "rollback_persistence_status_unknown",
-                        reason,
-                        Some(checkpoint.batch_id.clone()),
-                        None,
-                        None,
-                    ));
-                }
+        match self.commit_authoritative_recovery_envelope(&candidate_world, &recovery_metadata) {
+            Ok(crate::runtime::AuthoritativeRecoveryCommitStatus::Committed(_)) => Ok(ack),
+            Ok(crate::runtime::AuthoritativeRecoveryCommitStatus::NotCommitted {
+                current_generation_id,
+            }) => Err(recovery_error(
+                "rollback_persistence_commit_failed",
+                format!(
+                    "authoritative recovery generation was not committed; current_generation_id={current_generation_id:?}"
+                ),
+                Some(target_batch_id.clone()),
+                None,
+                None,
+            )),
+            Err(crate::runtime::AuthoritativeRecoveryCommitError::StatusUnknown { reason }) => {
+                Err(recovery_error(
+                    "rollback_persistence_status_unknown",
+                    reason,
+                    Some(target_batch_id.clone()),
+                    None,
+                    None,
+                ))
             }
         }
-
-        self.world = candidate_world;
-        self.authoritative_batches = candidate_batches;
-        self.authoritative_challenges = candidate_challenges;
-        self.stable_checkpoints = candidate_checkpoints;
-        self.reorg_epoch = candidate_reorg_epoch;
-        self.rebuild_settlement_ranking_gate();
-        Ok(ack)
     }
 
     #[expect(
