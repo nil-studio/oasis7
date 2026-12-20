@@ -7,19 +7,12 @@ use super::types::{
 use super::world_model::{WorldConfig, WorldModel};
 use serde::{Deserialize, Serialize};
 
-fn snapshot_version() -> u32 {
-    SNAPSHOT_VERSION
-}
-fn journal_version() -> u32 {
-    JOURNAL_VERSION
-}
 fn generation_version() -> u32 {
     CHUNK_GENERATION_SCHEMA_VERSION
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KernelSnapshot {
-    #[serde(default = "snapshot_version")]
     pub version: u32,
     #[serde(default = "generation_version")]
     pub chunk_generation_schema_version: u32,
@@ -45,7 +38,6 @@ pub struct KernelEvent {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KernelJournal {
-    #[serde(default = "journal_version")]
     pub version: u32,
     pub events: Vec<KernelEvent>,
 }
@@ -65,7 +57,7 @@ fn validate_version(
     version: u32,
     expected: u32,
 ) -> Result<(), super::persist_error::PersistError> {
-    if version == expected || version == expected.saturating_sub(1) {
+    if version == expected {
         Ok(())
     } else {
         Err(super::persist_error::PersistError::UnsupportedVersion {

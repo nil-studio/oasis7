@@ -26,24 +26,8 @@ use serde_json::Value as RuntimeSnapshot;
 // Snapshot
 // ============================================================================
 
-fn default_snapshot_version() -> u32 {
-    SNAPSHOT_VERSION
-}
-
-fn default_journal_version() -> u32 {
-    JOURNAL_VERSION
-}
-
 fn default_chunk_generation_schema_version() -> u32 {
     CHUNK_GENERATION_SCHEMA_VERSION
-}
-
-fn is_supported_snapshot_version(version: u32) -> bool {
-    version == SNAPSHOT_VERSION || version == SNAPSHOT_VERSION.saturating_sub(1)
-}
-
-fn is_supported_journal_version(version: u32) -> bool {
-    version == JOURNAL_VERSION || version == JOURNAL_VERSION.saturating_sub(1)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -501,7 +485,28 @@ pub struct PlayerFlywheelReadProjectionV1 {
     pub starter_cognitive_folding: StarterCognitiveFoldingViewV1,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+// The optional classifications use the same public labels for absent and null values.
+fn unclassified() -> Option<String> {
+    Some("unclassified".to_owned())
+}
+
+fn deserialize_unclassified<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.or_else(unclassified))
+}
+
+fn unverified() -> Option<String> {
+    Some("unverified".to_owned())
+}
+
+fn deserialize_unverified<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.or_else(unverified))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerGameplaySnapshot {
     #[serde(flatten)]
     pub flywheel: Option<Box<PlayerFlywheelReadProjectionV1>>,
@@ -582,17 +587,33 @@ pub struct PlayerGameplaySnapshot {
     pub agent_claim: Option<PlayerAgentClaimSnapshot>,
     #[serde(default)]
     pub micro_depot_facilities: Vec<MicroDepotPlayerFacilitySnapshot>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "unclassified",
+        deserialize_with = "deserialize_unclassified",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub small_player_lane_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "unclassified",
+        deserialize_with = "deserialize_unclassified",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub leverage_class: Option<String>,
     #[serde(default)]
     pub same_loop_repeat_count: u32,
     #[serde(default)]
     pub grind_only_flag: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "unverified",
+        deserialize_with = "deserialize_unverified",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub major_power_dependency_status: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "unverified",
+        deserialize_with = "deserialize_unverified",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub recovery_path_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_path_detail: Option<String>,
@@ -600,7 +621,11 @@ pub struct PlayerGameplaySnapshot {
     pub recovery_options: Vec<PlayerGameplayRecoveryOption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fine_grain_action_translation: Option<PlayerGameplayFineGrainActionTranslation>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "unverified",
+        deserialize_with = "deserialize_unverified",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub requires_major_power_sponsorship: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repair_available: Option<bool>,
@@ -693,236 +718,8 @@ pub struct PlayerGameplayFallbackTradeoffOption {
     pub recommended: bool,
 }
 
-#[derive(Deserialize)]
-struct PlayerGameplaySnapshotSerde {
-    #[serde(flatten)]
-    flywheel: Option<Box<PlayerFlywheelReadProjectionV1>>,
-    stage_id: PlayerGameplayStageId,
-    stage_status: PlayerGameplayStageStatus,
-    #[serde(default)]
-    execution_state: Option<PlayerGameplayExecutionState>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    accepted_intent_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    intent_summary: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    intent_scope: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    intent_target: Option<String>,
-    #[serde(default)]
-    can_reprioritize: bool,
-    goal_id: String,
-    goal_kind: PlayerGameplayGoalKind,
-    goal_title: String,
-    objective: String,
-    progress_detail: String,
-    #[serde(default)]
-    progress_percent: u8,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    blocker_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    blocker_detail: Option<String>,
-    next_step_hint: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    status_reason: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    last_world_change: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    causality_kind: Option<PlayerGameplayCausalityKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    causality_detail: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    branch_hint: Option<String>,
-    #[serde(default)]
-    branch_recommendations: Vec<PlayerGameplayBranchCommitment>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    resume_anchor: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    primary_blocker: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    response_window_class: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    stalled_reason: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    escalation_hint: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fallback_action_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fallback_action_label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fallback_tradeoff_preview: Option<Vec<PlayerGameplayFallbackTradeoffOption>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    no_safe_fallback_reason: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    required_next_decision_action_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    required_next_decision_class: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    resume_next_step: Option<String>,
-    #[serde(default)]
-    available_actions: Vec<PlayerGameplayAction>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    recent_feedback: Option<PlayerGameplayRecentFeedback>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    primary_intent: Option<PlayerGameplayPrimaryIntent>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    canonical_agent_chat: Option<oasis7_proto::viewer::CanonicalAgentChatViewV1>,
-    #[serde(default)]
-    recipe_substitution: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    wait_resolution_quote: Option<PlayerGameplayWaitResolutionQuote>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    agent_claim: Option<PlayerAgentClaimSnapshot>,
-    #[serde(default)]
-    micro_depot_facilities: Vec<MicroDepotPlayerFacilitySnapshot>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    small_player_lane_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    leverage_class: Option<String>,
-    #[serde(default)]
-    same_loop_repeat_count: u32,
-    #[serde(default)]
-    grind_only_flag: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    major_power_dependency_status: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    recovery_path_kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    recovery_path_detail: Option<String>,
-    #[serde(default)]
-    recovery_options: Vec<PlayerGameplayRecoveryOption>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fine_grain_action_translation: Option<PlayerGameplayFineGrainActionTranslation>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    requires_major_power_sponsorship: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    repair_available: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    rebuild_available: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pivot_available: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    validation_unlock_preview: Option<ProductValidationUnlockPreview>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    starter_industrial_feasibility: Option<PlayerStarterIndustrialFeasibility>,
-    #[serde(default)]
-    gameplay_capability: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    factory_production_failure_disposition:
-        Option<PlayerGameplayFactoryProductionFailureDisposition>,
-}
-
-fn derive_legacy_execution_state(
-    stage_status: PlayerGameplayStageStatus,
-    recent_feedback: Option<&PlayerGameplayRecentFeedback>,
-) -> PlayerGameplayExecutionState {
-    if let Some(feedback) = recent_feedback {
-        match feedback.stage.as_str() {
-            "accepted" | "submitted" | "queued" | "ack" => {
-                return PlayerGameplayExecutionState::Accepted;
-            }
-            "rejected" => return PlayerGameplayExecutionState::Rejected,
-            "blocked" | "completed_no_progress" => return PlayerGameplayExecutionState::Blocked,
-            "completed_advanced" => return PlayerGameplayExecutionState::Completed,
-            _ => {}
-        }
-    }
-
-    match stage_status {
-        PlayerGameplayStageStatus::Blocked => PlayerGameplayExecutionState::Blocked,
-        PlayerGameplayStageStatus::BranchReady => PlayerGameplayExecutionState::Completed,
-        PlayerGameplayStageStatus::Active => PlayerGameplayExecutionState::Executing,
-    }
-}
-
-impl<'de> Deserialize<'de> for PlayerGameplaySnapshot {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let legacy = PlayerGameplaySnapshotSerde::deserialize(deserializer)?;
-        let execution_state = legacy.execution_state.unwrap_or_else(|| {
-            derive_legacy_execution_state(legacy.stage_status, legacy.recent_feedback.as_ref())
-        });
-        Ok(Self {
-            flywheel: legacy.flywheel,
-            stage_id: legacy.stage_id,
-            stage_status: legacy.stage_status,
-            execution_state,
-            accepted_intent_id: legacy.accepted_intent_id,
-            intent_summary: legacy.intent_summary,
-            intent_scope: legacy.intent_scope,
-            intent_target: legacy.intent_target,
-            can_reprioritize: legacy.can_reprioritize,
-            goal_id: legacy.goal_id,
-            goal_kind: legacy.goal_kind,
-            goal_title: legacy.goal_title,
-            objective: legacy.objective,
-            progress_detail: legacy.progress_detail,
-            progress_percent: legacy.progress_percent,
-            blocker_kind: legacy.blocker_kind,
-            blocker_detail: legacy.blocker_detail,
-            next_step_hint: legacy.next_step_hint,
-            status_reason: legacy.status_reason,
-            last_world_change: legacy.last_world_change,
-            causality_kind: legacy.causality_kind,
-            causality_detail: legacy.causality_detail,
-            branch_hint: legacy.branch_hint,
-            branch_recommendations: legacy.branch_recommendations,
-            resume_anchor: legacy.resume_anchor,
-            primary_blocker: legacy.primary_blocker,
-            response_window_class: legacy.response_window_class,
-            stalled_reason: legacy.stalled_reason,
-            escalation_hint: legacy.escalation_hint,
-            fallback_action_id: legacy.fallback_action_id,
-            fallback_action_label: legacy.fallback_action_label,
-            fallback_tradeoff_preview: legacy.fallback_tradeoff_preview,
-            no_safe_fallback_reason: legacy.no_safe_fallback_reason,
-            required_next_decision_action_id: legacy.required_next_decision_action_id,
-            required_next_decision_class: legacy.required_next_decision_class,
-            resume_next_step: legacy.resume_next_step,
-            available_actions: legacy.available_actions,
-            recent_feedback: legacy.recent_feedback,
-            primary_intent: legacy.primary_intent,
-            canonical_agent_chat: legacy.canonical_agent_chat,
-            recipe_substitution: legacy.recipe_substitution,
-            wait_resolution_quote: legacy.wait_resolution_quote,
-            agent_claim: legacy.agent_claim,
-            micro_depot_facilities: legacy.micro_depot_facilities,
-            small_player_lane_id: legacy
-                .small_player_lane_id
-                .or_else(|| Some("unclassified".to_string())),
-            leverage_class: legacy
-                .leverage_class
-                .or_else(|| Some("unclassified".to_string())),
-            same_loop_repeat_count: legacy.same_loop_repeat_count,
-            grind_only_flag: legacy.grind_only_flag,
-            major_power_dependency_status: legacy
-                .major_power_dependency_status
-                .or_else(|| Some("unverified".to_string())),
-            recovery_path_kind: legacy
-                .recovery_path_kind
-                .or_else(|| Some("unverified".to_string())),
-            recovery_path_detail: legacy.recovery_path_detail,
-            recovery_options: legacy.recovery_options,
-            fine_grain_action_translation: legacy.fine_grain_action_translation,
-            requires_major_power_sponsorship: legacy
-                .requires_major_power_sponsorship
-                .or_else(|| Some("unverified".to_string())),
-            repair_available: legacy.repair_available,
-            rebuild_available: legacy.rebuild_available,
-            pivot_available: legacy.pivot_available,
-            validation_unlock_preview: legacy.validation_unlock_preview,
-            starter_industrial_feasibility: legacy.starter_industrial_feasibility,
-            gameplay_capability: legacy.gameplay_capability,
-            factory_production_failure_disposition: legacy.factory_production_failure_disposition,
-        })
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldSnapshot {
-    #[serde(default = "default_snapshot_version")]
     pub version: u32,
     #[serde(default = "default_chunk_generation_schema_version")]
     pub chunk_generation_schema_version: u32,
@@ -969,7 +766,7 @@ impl WorldSnapshot {
     }
 
     pub fn validate_version(&self) -> Result<(), PersistError> {
-        if is_supported_snapshot_version(self.version) {
+        if self.version == SNAPSHOT_VERSION {
             Ok(())
         } else {
             Err(PersistError::UnsupportedVersion {
@@ -987,7 +784,6 @@ impl WorldSnapshot {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldJournal {
-    #[serde(default = "default_journal_version")]
     pub version: u32,
     pub events: Vec<WorldEvent>,
 }
@@ -1021,7 +817,7 @@ impl WorldJournal {
     }
 
     pub fn validate_version(&self) -> Result<(), PersistError> {
-        if is_supported_journal_version(self.version) {
+        if self.version == JOURNAL_VERSION {
             Ok(())
         } else {
             Err(PersistError::UnsupportedVersion {
