@@ -5,9 +5,9 @@
 ## 1. 前置契约 Draft PR 工作流（Scope-Lock Before Coding）
 
 1. **计划与逐片边界：** 当前及近期拟执行的代码任务按[预计 PR 边界](source-of-truth.md#planned-pr-scope)核对目标基线（默认 `main`），盘点实际修改的 Crate、架构环、消费者与非锁行数，给出预计 PR 数量 `N` 及有序 `PR k/N`（含 `Slice-Type`、`Allowed-Crates`、预计行数/文件数、交付物与验收、前置、`Active-Path-Impact` / `Non-Goals`）；未细化远期范围保留目标、前置与解除动作。符合单片硬边界且拆分无收益时预计 1 PR；已拆定范围写入原 Issue 的 [PR 实施 checklist](source-of-truth.md#planned-pr-checklist)，实际合入且本片验收满足后勾选。
-2. **当前切片的契约 Draft：** 适用前置锁边界的切片（跨层、权限变更、重要持久化协议变更，或预计非锁改动 `>800` 行的完整功能/切流），仅为当前动工的 `k/N` 创建空提交（`git commit --allow-empty`）和 Draft PR，编码前锁定 `Slice-Type`、`Allowed-Crates`，并用 `Planned-Slice: k/N`（人工核对字段，非门禁）关联计划。复用预建空壳分支前须 fetch 并刷新到声明的目标基线（依赖稳定未合入前置时按[堆叠开发规则](source-of-truth.md#parallel-task-development)注明固定提交与目标分支）。普通 PR 创建时机仍按开发规范第 4.2 节执行。
+2. **当前切片的契约 Draft：** 适用前置锁边界的切片（跨层、权限变更、重要持久化协议变更，或预计非锁改动 `>800` 行的完整功能/切流），仅为当前动工的 `k/N` 创建空提交（`git commit --allow-empty`）和 Draft PR，编码前锁定 `Slice-Type`、`Allowed-Crates`（`Dark` / `Adapter` / `Cutover` 必须同步声明 `Trace-Refs`，填写至少一个已在 `doc/` 正式声明的产品或专业要求 `O7-REQ-<uuid>`，禁止以 `N/A` 豁免；无产品/专业要求变更的纯机械维护应归入 `Chore`），并用 `Planned-Slice: k/N`（人工核对字段，非门禁）关联计划。复用预建空壳分支前须 fetch 并刷新到声明的目标基线（依赖稳定未合入前置时按[堆叠开发规则](source-of-truth.md#parallel-task-development)注明固定提交与目标分支）。普通 PR 创建时机仍按开发规范第 4.2 节执行。
    - 规模或依赖使原计划不再成立时，先暂停受影响扩展并更新剩余计划及验收承接；计划更新不自动扩大当前 Draft 已锁定的白名单。
-3. **零改动契约态免检：** `0` 文件改动的纯契约 Draft 仅核验 `Slice-Type` 与 `Allowed-Crates` 元数据完整性即短路放行，跳过重型编译 CI。
+3. **零改动契约态免检：** `0` 文件改动的纯契约 Draft 仅核验 `Slice-Type`、`Allowed-Crates`（及 `Trace-Refs` 语法与 `doc/` 正式声明存在性）元数据完整性即短路放行，跳过重型编译 CI。
 
 ## 2. 三段式“暗发布”切片模型（Dark-Launch Slicing）
 
