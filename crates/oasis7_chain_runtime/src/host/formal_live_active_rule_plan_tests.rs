@@ -278,13 +278,105 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
     // - Authentic `VersionActivationV1` ("v0" -> "v0" metering rotation) over the signed
     //   archive publication step succeeds and rotates activation_id & metering_schedule_hash.
     let (pub_archive, pub_first) = initial();
-    let (published_point, cert) = published(&pub_archive, &pub_first, |_, _| {});
+    let (approved_point, published_point, cert) = {
+        use ed25519_dalek::{Signer, SigningKey};
+        use oasis7_runtime::{GovernanceFinalitySignerRegistry, ProposalDecision};
+        use std::collections::BTreeMap;
+
+        let signer_key = SigningKey::from_bytes(&[42; 32]);
+        let signer_node = "historical-signer";
+        let mut before_world = pub_first.world.clone();
+        governance::begin(&mut before_world);
+        governance::execute(&mut before_world).unwrap();
+        before_world
+            .set_governance_finality_signer_registry(GovernanceFinalitySignerRegistry {
+                slot_id: "activation".into(),
+                threshold: 1,
+                threshold_bps: 10_000,
+                signer_bindings: BTreeMap::from([(
+                    signer_node.into(),
+                    hex::encode(signer_key.verifying_key().to_bytes()),
+                )]),
+                validator_stakes: BTreeMap::from([(signer_node.into(), 100)]),
+            })
+            .unwrap();
+        let epoch = before_world.state().time
+            / before_world
+                .governance_execution_policy()
+                .epoch_length_ticks
+                .max(1);
+        let finality_snapshot = before_world.governance_effective_finality_epoch_snapshot(epoch);
+        before_world
+            .set_governance_finality_epoch_snapshot(finality_snapshot.clone())
+            .unwrap();
+
+        let mut next_manifest = before_world.manifest().clone();
+        next_manifest.content["module_changes"] = serde_json::json!({});
+        let proposal_id = before_world
+            .propose_manifest_update(next_manifest, "author")
+            .unwrap();
+        let approved_hash = before_world.shadow_proposal(proposal_id).unwrap();
+        before_world
+            .approve_proposal(proposal_id, "reviewer", ProposalDecision::Approve)
+            .unwrap();
+        let approved_point = sign_successor(
+            &pub_archive,
+            &pub_first,
+            Change::EmptyOriginal,
+            vec![],
+            before_world,
+        );
+
+        let payload = GovernanceFinalityCertificate::signing_payload_v1(
+            proposal_id,
+            &approved_hash,
+            7,
+            epoch,
+            &finality_snapshot.validator_set_hash,
+            &finality_snapshot.stake_root,
+            finality_snapshot.threshold_bps,
+            finality_snapshot.effective_min_unique_signers(),
+            signer_node,
+        );
+        let signature = format!(
+            "{}{}",
+            GovernanceFinalityCertificate::SIGNATURE_PREFIX_ED25519_V1,
+            hex::encode(signer_key.sign(&payload).to_bytes())
+        );
+        let cert = GovernanceFinalityCertificate {
+            proposal_id,
+            manifest_hash: approved_hash,
+            consensus_height: 7,
+            epoch_id: epoch,
+            min_unique_signers: finality_snapshot.effective_min_unique_signers(),
+            threshold: finality_snapshot.threshold,
+            validator_set_hash: finality_snapshot.validator_set_hash,
+            stake_root: finality_snapshot.stake_root,
+            threshold_bps: finality_snapshot.threshold_bps,
+            signatures: BTreeMap::from([(signer_node.into(), signature)]),
+        };
+        let mut after_world = approved_point.world.clone();
+        governance::begin(&mut after_world);
+        governance::execute(&mut after_world).unwrap();
+        after_world
+            .apply_proposal_with_finality(proposal_id, &cert)
+            .unwrap();
+        let published_point = sign_successor(
+            &pub_archive,
+            &approved_point,
+            Change::None,
+            vec![action(41, &cert)],
+            after_world,
+        );
+        (approved_point, published_point, cert)
+    };
     let pub_target = requested(&published_point);
     let pin = receipt(&pub_target, &cert, &memory);
     let orig = action(41, &cert);
     let sub = submission(pin, 0, &orig);
     let pub_q = Query {
         expected: None,
+        scan_bytes: 1 << 20,
         ..query(&cert, &memory)
     };
     {
@@ -333,7 +425,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let bad_step = [StepActivationMaterial {
             core_bytes: b"not-valid-activation-cbor",
             activation_id: [0x33; 32],
-            before: &pub_first.world,
+            before: &approved_point.world,
             after: &published_point.world,
             plan_bytes: None,
         }];
@@ -367,7 +459,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
 
     let cert_bytes = encode_canonical_cbor(&cert).unwrap();
     let rotated_metering: RuleHashV1 = [0x44; 32];
-    let (base_manifest, new_manifest) = {
+    let (pub_origin_manifest, base_manifest, new_manifest) = {
         let mut io = ValueIoBudget {
             nodes_remaining: 65_536,
             read_bytes_remaining: 64 << 20,
@@ -376,12 +468,18 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let mut ctx = control_context(&memory, &mut io);
         (
             pub_first.world.paid_manifest_hash32(&mut ctx).unwrap(),
+            approved_point.world.paid_manifest_hash32(&mut ctx).unwrap(),
             published_point
                 .world
                 .paid_manifest_hash32(&mut ctx)
                 .unwrap(),
         )
     };
+    let (pub_origin_activation, pub_origin_metering) = derive_genesis_native_v0_origin(
+        expected_scope,
+        hex_to_hash32(&pub_first.anchor.head().head().record_id),
+        pub_origin_manifest,
+    );
     let core_bytes = encode_canonical_cbor(&NativeActivationCoreWire {
         schema_version: "VersionActivationV1",
         scope: CoreScopeWire {
@@ -389,7 +487,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
             branch_id: expected_scope.branch_id,
         },
         proposal_id: cert.proposal_id.to_string(),
-        prior_activation_id: Bytes32(expected_origin_activation),
+        prior_activation_id: Bytes32(pub_origin_activation),
         base_manifest_hash: Bytes32(base_manifest),
         new_manifest_hash: Bytes32(new_manifest),
         from_execution_version: EXECUTION_VERSION_NATIVE_V0,
@@ -415,7 +513,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
 
     // Historical `before` World state-root tamper fails closed before runtime inspection.
     {
-        let mut tampered_before = pub_first.world.clone();
+        let mut tampered_before = approved_point.world.clone();
         let mut altered_before_policy = tampered_before.governance_execution_policy().clone();
         altered_before_policy.timelock_ticks += 1;
         tampered_before
@@ -475,7 +573,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let valid_step = [StepActivationMaterial {
             core_bytes: &core_bytes,
             activation_id: step_activation_id,
-            before: &pub_first.world,
+            before: &approved_point.world,
             after: &published_point.world,
             plan_bytes: None,
         }];
@@ -500,8 +598,10 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
                 &mut ctx,
             )
             .unwrap();
-        assert_ne!(step_activation_id, expected_origin_activation);
-        assert_ne!(rotated_metering, expected_origin_metering);
+        assert_ne!(step_activation_id, pub_origin_activation);
+        assert_ne!(rotated_metering, pub_origin_metering);
+        assert_eq!(pub_origin_activation, expected_origin_activation);
+        assert_eq!(pub_origin_metering, expected_origin_metering);
         match binding {
             ActiveRuleBinding::NativeV0 {
                 activation_id,
