@@ -230,23 +230,39 @@ fn four_real_wasm_guests_diamond_dag_matches_canonical_vectors_and_is_batch_boun
         let baseline = memory.used();
         let (calls_b2, rows_b2, root_b2, events_b2) = run_for_batch_rows(2);
         assert_eq!(memory.used(), baseline);
-        let (calls_b1, rows_b1, root_b1, events_b1) = run_for_batch_rows(1);
+        let (calls_b2_again, _, root_b2_again, events_b2_again) = run_for_batch_rows(2);
+        assert_eq!(memory.used(), baseline);
+        let (calls_b1, rows_b1, _root_b1, events_b1) = run_for_batch_rows(1);
         assert_eq!(memory.used(), baseline);
 
         assert_eq!(calls_b2, 4);
+        assert_eq!(calls_b2_again, 4);
         assert_eq!(calls_b1, 8);
+        assert_eq!(root_b2, root_b2_again);
+        assert_eq!(events_b2, events_b2_again);
         assert_eq!(rows_b2, vec![(5, 2), (0, 0)]);
         assert_eq!(rows_b1, rows_b2);
-        assert_eq!(root_b1, root_b2);
-        assert_eq!(events_b1, events_b2);
+        assert_eq!(events_b1.len(), 3);
         assert_eq!(events_b2.len(), 3);
+        // Domain rule event and subsequent FIFO action event are byte-for-byte identical across batch boundaries;
+        // subscriber `ModuleEmitEvent` carries identical id/time/caused_by/module_id/kind/payload (only `trace_id`
+        // binds the governed `world_config_hash` which commits `batch_rows = 1` vs `batch_rows = 2`).
+        assert_eq!(events_b1[0], events_b2[0]);
+        assert_eq!(events_b1[2], events_b2[2]);
+        assert_eq!(events_b1[1].id, events_b2[1].id);
+        assert_eq!(events_b1[1].time, events_b2[1].time);
+        assert_eq!(events_b1[1].caused_by, events_b2[1].caused_by);
+        match (&events_b1[1].body, &events_b2[1].body) {
+            (WorldEventBody::ModuleEmitted(a), WorldEventBody::ModuleEmitted(b)) => {
+                assert_eq!(a.module_id, b.module_id);
+                assert_eq!(a.kind, b.kind);
+                assert_eq!(a.payload, b.payload);
+            }
+            other => panic!("expected ModuleEmitted subscriber events, got {other:?}"),
+        }
         assert!(matches!(
             events_b2[0].body,
             WorldEventBody::Domain(DomainEvent::WorldRuleCommitted { action_id: 0, .. })
-        ));
-        assert!(matches!(
-            events_b2[1].body,
-            WorldEventBody::ModuleEmitted(_)
         ));
         assert!(matches!(events_b2[2].caused_by, Some(CausedBy::Action(_))));
     });
