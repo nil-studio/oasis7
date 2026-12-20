@@ -1486,5 +1486,37 @@ class RealCargoCompact(unittest.TestCase):
                 self.assertEqual(state.get('error'), 'ordinary targeted cache warmup failed')
 
 
+    def test_cache_restore_rolls_back_target_outputs_when_native_mtime_refresh_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            root, state_path, library = fixture(base)
+            state = json.loads(state_path.read_text())
+            staged_dir = base / 'staged'
+            self.assertTrue(cache.units.cache_stage(state, staged_dir)['save'])
+            shutil.rmtree(root / 'target')
+            unrelated = root / 'target/debug/keep-unrelated.txt'
+            unrelated.parent.mkdir(parents=True, exist_ok=True)
+            unrelated.write_text('keep', encoding='utf-8')
+            real_spawn = cache.units._spawn_real_process
+
+            def fail_after_copy(cmd, **kwargs):
+                rc, out, err = real_spawn(cmd, **kwargs)
+                if 'target-restore' in cmd:
+                    self.assertTrue(library.is_file())
+                    return 0, json.dumps({
+                        'restored': False,
+                        'reason': f"cannot set mtime on '{root / 'src/lib.rs'}': Operation not permitted",
+                        'elapsed_seconds': 0.01,
+                    }), err
+                return rc, out, err
+
+            with patch.object(cache.units, '_spawn_real_process', side_effect=fail_after_copy):
+                rep = cache.units.cache_restore(root, staged_dir)
+            self.assertFalse(rep['restored'])
+            self.assertFalse(library.exists())
+            self.assertFalse((root / 'target/debug/.fingerprint/tiny-1234567890abcdef').exists())
+            self.assertTrue(unrelated.is_file())
+
+
 if __name__ == '__main__':
     unittest.main()

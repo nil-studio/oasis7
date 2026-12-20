@@ -5604,6 +5604,33 @@ def parse_cargo_build_stream(messages_path=None, *, unit_graph_path=None, root=N
     return json.loads(out)
 
 
+def _rollback_restored_target(root, cache):
+    try:
+        r_res = Path(root).resolve()
+        t_res = (r_res / 'target').resolve()
+        c_res = _cache_location(Path(cache), r_res, t_res)
+        mf = json.loads(_cache_path(c_res, 'manifest.json').read_text(encoding='utf-8'))
+        files = mf.get('files') if isinstance(mf, dict) else None
+        dirs = mf.get('directories') if isinstance(mf, dict) else None
+        if isinstance(files, dict):
+            for name in files:
+                try:
+                    _cache_path(t_res, name).unlink(missing_ok=True)
+                except (OSError, ValueError):
+                    pass
+        if isinstance(dirs, dict):
+            for name in dirs:
+                if not any(p.as_posix() in dirs for p in Path(name).parents if p != Path('.')):
+                    try:
+                        unit_dir = _cache_path(t_res, name)
+                        if unit_dir.is_dir():
+                            shutil.rmtree(unit_dir)
+                    except (OSError, ValueError):
+                        pass
+    except (OSError, ValueError, TypeError):
+        pass
+
+
 def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, unrelated_members=None):
     """Delegate Cargo target fingerprint cache restoration to oasis7-ci cache-archive target-restore."""
     started = time.monotonic()
@@ -5636,20 +5663,19 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, u
                 return dict(restored=False, reason=str(err), elapsed_seconds=round(time.monotonic() - started, 3))
             if members:
                 report = _invoke(members)
-    if report.get('restored') and os.utime is not _REAL_OS_UTIME:
-        r_res, t_res = Path(root).resolve(), (Path(root).resolve() / 'target').resolve()
-        mf = json.loads((Path(cache).resolve() / 'manifest.json').read_text(encoding='utf-8'))
+    if not report.get('restored'):
+        reason_str = str(report.get('reason') or '')
+        if any(tok in reason_str for tok in ('to set mtime:', 'cannot set mtime on ', 'invalid negative mtime_ns')):
+            _rollback_restored_target(root, cache)
+        return report
+    if os.utime is not _REAL_OS_UTIME:
+        r_res = Path(root).resolve()
         try:
             cur_files, _ = _cache_walk(r_res, excluded=('.git', 'target'))
             for name, info in cur_files.items():
                 os.utime(r_res / name, ns=(info.st_atime_ns, info.st_mtime_ns))
         except OSError as err:
-            for name in mf.get('files', ()):
-                (t_res / name).unlink(missing_ok=True)
-            dirs = mf.get('directories', {})
-            for name in dirs:
-                if not any(p.as_posix() in dirs for p in Path(name).parents if p != Path('.')):
-                    shutil.rmtree(t_res / name, ignore_errors=True)
+            _rollback_restored_target(root, cache)
             return dict(restored=False, reason=str(err), elapsed_seconds=round(time.monotonic() - started, 3))
     return report
 def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordinary_partition=None):
