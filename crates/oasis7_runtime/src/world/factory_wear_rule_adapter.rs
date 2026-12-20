@@ -312,6 +312,27 @@ impl<'a> FactoryWearDomainAdapter<'a> {
         }
     }
 
+    pub(crate) fn with_paid_workload_and_site_wear_overrides(
+        world: &'a World,
+        tick_time: WorldTime,
+        paid_jobs_by_id: BTreeMap<String, i64>,
+        overrides: BTreeMap<String, u32>,
+    ) -> Self {
+        let mut jobs_slot = Some(paid_jobs_by_id);
+        Self {
+            world,
+            tick_time,
+            workload_reader: Some(Box::new(move |_, _| {
+                jobs_slot.take().ok_or(PortError::Refused)
+            })),
+            site_wear_overrides: Some(overrides),
+            frozen_binding: None,
+            frozen_rows: Vec::new(),
+            staged: false,
+            staged_event_bodies: Vec::new(),
+        }
+    }
+
     pub(crate) fn with_workload_reader<F>(world: &'a World, tick_time: WorldTime, reader: F) -> Self
     where
         F: FnMut(&World, WorldTime) -> Result<BTreeMap<String, i64>, PortError> + 'a,

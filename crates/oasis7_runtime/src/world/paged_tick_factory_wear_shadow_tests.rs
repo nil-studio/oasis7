@@ -540,10 +540,14 @@ fn governed_upgrade_v0_rollback_stage_s1_resume_replay_and_fail_closed_non_fallb
             assert!(skipped.evidence.is_none());
             assert_eq!(port.freeze_calls, 0);
             assert_eq!(port.stage_calls, 0);
+            let mut frame = skipped.phase.into_tick();
+            assert_eq!(frame.clock.time(), owner_h2.state().world.state.time);
+            assert_eq!(
+                *frame.prefix_state_root(MAX_OWNED).unwrap(),
+                owner_h2.state().world.current_state_root_hash().unwrap()
+            );
             assert!(
-                skipped
-                    .phase
-                    .into_tick()
+                frame
                     .commands
                     .stage
                     .as_ref()
@@ -904,6 +908,61 @@ fn governed_upgrade_v0_rollback_stage_s1_resume_replay_and_fail_closed_non_fallb
                 assert!(t.is_staged_branch_v1().is_err());
                 assert!(c.is_poisoned());
             });
+        }
+
+        // 5e. Paid workload collection budget shortfall: 1 eligible factory + 256 pending
+        //     recipe jobs under a tight `ControlPageContext` visit cap fails closed with
+        //     `PortError::Limit` during `freeze_group` instead of bypassing paid metering!
+        {
+            let mut heavy_workload = fx.world_at(2).clone();
+            for i in 0..256u64 {
+                let job_id = 10_000 + i;
+                heavy_workload
+                    .state
+                    .pending_recipe_jobs
+                    .insert(job_id, mk_pending_job(job_id, "factory-1", 99));
+            }
+            let (owner_heavy, p_heavy) = bootstrap_paged_owner(heavy_workload, memory);
+            let mut sink = p_heavy.clone();
+            let mut q = quota();
+            let mut ctx = ControlPageContext::new(memory, &mut q, work(), 1_400, no_stop).unwrap();
+            let mut tx = ExecutionTransaction::begin(
+                parent(owner_heavy.roots().clone()),
+                [8; 32],
+                &p_heavy,
+                memory,
+                limits(),
+            )
+            .unwrap();
+            let control =
+                IndexedCommandControl::new(&mut tx, &p_heavy, &mut sink, &mut ctx, 8192, MAX_OWNED)
+                    .unwrap();
+            let stop = AtomicBool::new(false);
+            let mut w = raw_worker(worker_file, &stop);
+            let mut port = PagedFactoryWearRulePort::new(&owner_heavy.state().world);
+            let err = execute_paged_factory_wear_with_mode(
+                &owner_heavy,
+                &control,
+                &b_h2,
+                RulePlanPrologueMode::ExecuteAdvancingTick,
+                &budget,
+                &mut port,
+                &mut w,
+                &stop,
+                MAX_OWNED,
+            )
+            .err()
+            .expect("paid workload collection must exhaust tight visit budget");
+            assert!(
+                matches!(
+                    err,
+                    RulePlanPrologueFailure::RuleAdapter(ref a)
+                        if a.kind == PaidRuleFailureKind::Logical(PortError::Limit)
+                        || a.kind == PaidRuleFailureKind::Control
+                ) || matches!(err, RulePlanPrologueFailure::Control(_))
+            );
+            assert_eq!(port.freeze_calls, 0);
+            assert_eq!(port.stage_calls, 0);
         }
 
         // Unused helper touch check for `build_factory_wear_v1_rule_plan` exclusivity invariant:

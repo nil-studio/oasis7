@@ -144,11 +144,12 @@ where
         }
         let world = self.world;
         let tick_time = frame.clock.time();
-        // Charge control-page qualification and verify that no earlier group or
+        // Charge control-page qualification, verify that no earlier group or
         // prologue mutation altered `frame.factories` or `frame.recipes` prior to
-        // freezing `factory-wear`'s tick-start view, and decode spatial physics
-        // fail-closed identically to `prepare_factory_depreciation_batch`.
-        let site_wear_overrides = frame
+        // freezing `factory-wear`'s tick-start view, and meter both active
+        // workload collection and spatial physics fail-closed identically to
+        // `prepare_factory_depreciation_batch`.
+        let (paid_jobs, _workload_fee, site_wear_overrides, _overrides_fee) = frame
             .contribute(|ctx| {
                 ctx.qualify_owned_control_allocations()?;
                 ctx.charge_work(
@@ -162,8 +163,40 @@ where
                         "tick factory depreciation source modified before freeze",
                     ));
                 }
+                let mut has_eligible = false;
+                for factory in world.state.factories.values() {
+                    let current = factory.durability_ppm.clamp(0, 1_000_000);
+                    let maint = factory.spec.maintenance_per_tick.max(0);
+                    if factory.built_at < tick_time && current > 0 && maint > 0 {
+                        has_eligible = true;
+                        break;
+                    }
+                }
+                let (jobs_map, jobs_fee) = if has_eligible {
+                    let (map, fee) = super::super::factory_depreciation::collect_paid_active_jobs_by_embedded_factory_id(
+                        world,
+                        &frame.factories,
+                        tick_time,
+                        ctx,
+                    )?;
+                    (map, Some(fee))
+                } else {
+                    (BTreeMap::new(), None)
+                };
                 let spatial =
                     BudgetedSpatialPhysics::decode_from_state(&world.state, true, 1 << 20, ctx)?;
+                let max_override_bytes = if spatial.is_some() {
+                    world.state.factories.values().fold(
+                        std::mem::size_of::<BTreeMap<String, u32>>(),
+                        |acc, f| acc.saturating_add(f.site_id.len()).saturating_add(64),
+                    )
+                } else {
+                    std::mem::size_of::<BTreeMap<String, u32>>()
+                };
+                let overrides_fee = ctx.memory_budget().reserve(
+                    max_override_bytes,
+                    oasis7_proto::memory_budget::MemoryClass::Ordinary,
+                )?;
                 let mut overrides = BTreeMap::new();
                 if let Some(phys) = spatial.as_ref() {
                     for factory in world.state.factories.values() {
@@ -175,13 +208,17 @@ where
                         }
                     }
                 }
-                Ok(overrides)
+                Ok((jobs_map, jobs_fee, overrides, overrides_fee))
             })
-            .map_err(|_| PortError::Refused)?;
+            .map_err(|err| match err {
+                PagedActionError::Page(_) => PortError::Limit,
+                _ => PortError::Refused,
+            })?;
 
-        let mut adapter = FactoryWearDomainAdapter::with_site_wear_overrides(
+        let mut adapter = FactoryWearDomainAdapter::with_paid_workload_and_site_wear_overrides(
             world,
             tick_time,
+            paid_jobs,
             site_wear_overrides,
         );
         let frozen = adapter.freeze(binding, source, max_rows, max_columns)?;
@@ -257,7 +294,18 @@ where
     C: FnMut() -> bool,
 {
     if !mode.should_execute_prologue() {
-        let phase = TickFrame::begin(owner, control)?.finish_before_fifo(true)?;
+        if stop.load(std::sync::atomic::Ordering::Acquire)
+            || worker.cancelled.load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(
+                PortError::Cancelled,
+            ))
+            .into());
+        }
+        let mut frame = TickFrame::begin(owner, control)?;
+        frame.clock =
+            crate::world::step_staged_clock::TickClockDelta::unchanged(frame.base.state.time);
+        let phase = frame.finish_before_fifo(true)?;
         return Ok(TickRulePrologueOutcome {
             phase,
             evidence: None,
