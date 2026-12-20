@@ -2181,8 +2181,6 @@ jobs:
        (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      OASIS7_CI_BIN: /opt/oasis7-ci/1.4.0/bin/oasis7-ci
     concurrency:
       group: ci-cache-maintenance-main
       cancel-in-progress: false
@@ -2200,10 +2198,10 @@ jobs:
         with:
           ref: ${{ needs.select.outputs.tested_sha }}
           persist-credentials: false
-      - name: Verify the preinstalled cache maintenance Python and planner
+      - name: Verify the preinstalled Python and prepare the cache maintenance planner
         run: |
           python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
-          "$OASIS7_CI_BIN" workspace-cache plan-maintenance --help
+          python3 scripts/ci-cache-maintenance.py --check-planner
       - name: Recover workspace and dependency cache rotation headroom
         env:
           CACHE_MAINTENANCE_TOKEN: ${{ github.token }}
@@ -2934,8 +2932,6 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      OASIS7_CI_BIN: /opt/oasis7-ci/1.4.0/bin/oasis7-ci
     container:
       image: @@OASIS7_CI:IMAGE:ci_cache_maintenance@@
       credentials:
@@ -2950,10 +2946,10 @@ jobs:
         with:
           ref: ${{ needs.select.outputs.tested_sha }}
           persist-credentials: false
-      - name: Verify the preinstalled cache maintenance Python and planner
+      - name: Verify the preinstalled Python and prepare the cache maintenance planner
         run: |
           python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
-          "$OASIS7_CI_BIN" workspace-cache plan-maintenance --help
+          python3 scripts/ci-cache-maintenance.py --check-planner
       - name: Recover rotation headroom and retain confirmed workspace generations
         id: recover
         env:
