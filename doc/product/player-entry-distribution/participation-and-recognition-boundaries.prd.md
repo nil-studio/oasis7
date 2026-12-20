@@ -6,8 +6,8 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- 专业域权威：[`readme 产品与治理 PRD`](../../readme/prd.md)、[`testing PRD`](../../testing/prd.md)、[`README.md`](../../../README.md)
-- 专业与执行入口：[`doc/readme/prd.md`](../../readme/prd.md)
+- 专业域权威：[`readme 产品与治理 PRD`][r4]、[`testing PRD`][r6]、[`README.md`][r7]
+- 专业与执行入口：[`doc/readme/prd.md`][r4]
 - Last reviewed：2026-12-17
 
 本文是长期产品分册，定义有限预览中参与、贡献、认可与权益之间的产品边界。它不定义奖励金额、比例、兑换、资格评分、审批字段、发放流程、渠道活动或历史记录的字段、存储与归档实现；具体 intake、审核、台账和对外执行状态仍由适用专业权威定义。
@@ -34,7 +34,7 @@
 
 ### 2.1 贡献信号的生命周期与反馈
 
-- 贡献信号可先在明确的计划、渠道或反馈范围内形成“已收到/待核验”的 intake receipt；只有在具备足以核验其事实、结果或来源的证据时，才算进入该范围的专业审核路径。产品层只承诺可追溯的语义，不冻结 intake 字段、评分或台账实现；玩家面的语义标签只映射、不替代适用专业权威的 canonical 状态/台账，例如 `captured -> scored -> reviewed` 以及适用时的 `ready/deferred`，具体以 [`doc/readme/prd.md`](../../readme/prd.md) 及其治理专题为准。
+- 贡献信号可先在明确的计划、渠道或反馈范围内形成“已收到/待核验”的 intake receipt；只有在具备足以核验其事实、结果或来源的证据时，才算进入该范围的专业审核路径。产品层只承诺可追溯的语义，不冻结 intake 字段、评分或台账实现；玩家面的语义标签只映射、不替代适用专业权威的 canonical 状态/台账，例如 `captured -> scored -> reviewed` 以及适用时的 `ready/deferred`，具体以 [`doc/readme/prd.md`][r4] 及其治理专题为准。
 - 玩家表面必须区分“已收到/待核验”（intake receipt）、“核验中”“结果已记录”和“已关闭、延期或需补充”；这些是可读语义，不能替代适用专业权威的 canonical status/ledger。任何一个阶段都不等于批准、发放、发布、合作成立或未来权益。只有适用计划另行完成的批准和执行，才可表达相应的后续决定。
 - 每次产生 intake receipt 或进入专业审核路径时，都应返回玩家可读的范围、证据引用或摘要（或明确说明目前无可用证据）、当前语义状态、是否需要补充以及真实下一步。缺少有效入口或证据时，应明确说明是未进入该计划、等待补充、无法核验还是暂缓，不得用“感谢参与”代替结果；进入专业审核与否以及具体处置仍以适用权威为准。
 - 重复提交、同一贡献跨渠道重复申报或重连重试不得产生第二条认可依据、第二次审核优先权或新的权益；玩家应能看到其与原信号的关联或合并结果。不可变的 intake/decision trace（含首次记录及其来源引用）不能被静默覆盖。
@@ -74,10 +74,10 @@ Trace ID: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5
 - 适用范围：贡献信号从收到、核验到记录/关闭与批准/执行的独立状态。
 - 系统设计状态：已覆盖
 - 系统设计依据：[各实际渠道的受理与独立状态](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-intake-source)、[不可变决定与当前资格](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-decision-lifecycle)、[批准到原执行的唯一接收](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-distribution-consumer)及[玩家反馈/回访](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-feedback-recovery)组合承接原范围、证据/无证据、状态、blocker 和下一步；收到、审核、批准、对外签发与真实执行分别表达，入口和标签不授予世界权益。
-- 设计验证方法：[RI01 受理](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-01-intake)、[RI03 评分边界](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-03-scoring)、[RI04 决定](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-04-decisions)、[RI05 执行](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-05-distribution)及[RI06 反馈](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback)保留独立 expected 与真正结果。
+- 设计验证方法：[RI01 受理](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-01-intake)、[RI03 评分边界](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-03-scoring)、[RI04 决定][r2]、[RI05 执行][r1]及[RI06 反馈][r3]保留独立 expected 与真正结果。
 - 实现状态：部分实现
 - 实现与验证依据：PR intake 导入已交付（显式请求进入 `ready`/`deferred` 等导入状态，`ready` 仅生成 draft、缺字段为 `deferred`，未填批准/实际发放字段，未自动付款或授予世界权益）：[intake 独立状态与 draft/deferred 输出](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/readme_reward_pr_intake_lib.py#L150-L232)、[ready 只生成 draft 的回归定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/readme-reward-pr-intake-import-smoke.sh#L20-L64)、[审查/批准/实际分发列独立](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/readme/governance/readme-limited-preview-contributor-reward-ledger.md#L20-L26)。
-- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-14 实现 `B-7f8a / B-3c0a`（[同本节共同基线](#entry-part-shared-baselines)）。
+- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-14 实现 `B-7f8a / B-3c0a`（[同本节共同基线][r5]）。
 - 剩余范围：仍须由原 producer 按真实计划评审采用具体政策，并实现各已支持渠道的受理/主记录/决定与授权反馈消费者、批准分配到原执行的实际接线和有限读取；旧 PR 导入只生成 draft/deferred 的切片不代签全渠道，真实人工审核、批准、发放、并发/容量与玩家可读性须按同候选分别取证。
 
 <a id="ac-entry-part-001"></a>
@@ -96,10 +96,10 @@ Trace ID: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a
 - 适用范围：重复、跨渠道、重试、撤回、失效及窗口关闭时的来源、去重和处置。
 - 系统设计状态：已覆盖
 - 系统设计依据：[同成果稳定主项与归属](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-contribution-identity)、[失证后的当前决定与历史](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-decision-lifecycle)、[同一有效分配族/在途原件](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-distribution-consumer)、[反馈与关闭后回访](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-feedback-recovery)及[完整有限读取](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-bounds)承接跨渠道/重连/换 handle/窗口去重、不可变 trace、证据可用性、当前 hold 与无隐性债务；本地 hold 不虚构撤回已可能外发的付款原件。
-- 设计验证方法：[RI02 去重](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-02-dedup)、[RI04 失证与决定](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-04-decisions)、[RI05 原执行恢复](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-05-distribution)及[RI06 窗口/反馈/容量](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback)分别核正常、单变量反例与恢复。
+- 设计验证方法：[RI02 去重](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-02-dedup)、[RI04 失证与决定][r2]、[RI05 原执行恢复][r1]及[RI06 窗口/反馈/容量][r3]分别核正常、单变量反例与恢复。
 - 实现状态：未核实
 - 实现与验证依据：已核 `PR/body → build_result → 逐 entry ledger row → stdout` 及历史人工 approved/pending round（程序保留来源和部分处置原因，但每 entry append、PR 号命名不具同贡献跨渠道唯一性，人工 unique/exclusion 只证明该轮决定，不以普通 auth nonce 或合同去重冒充参与认可去重）：[import-entry](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-import.py#L67-L114)、[intake](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme_reward_pr_intake_lib.py#L150-L232)、[scan](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L104-L153)、[scan-output](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L204-L361)、[actual-round](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-ledger-round-2026-04-13.md#L3-L24)、[actual-pending](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-distribution-closure-round-2026-04-13.md#L3-L30)。
-- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-17 实现 `B-0901 / B-e27f`（[同本节共同基线](#entry-part-shared-baselines)）。
+- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-17 实现 `B-0901 / B-e27f`（[同本节共同基线][r5]）。
 - 剩余范围：仍须实现跨渠道稳定主项/别名和不可变修订的共同存储、全部 writer 当前版本比较与分配占用、对外签发登记、原执行 unknown 查询和当前权限反馈；旧 importer/round 输出不具该唯一性（亦不能据此推断已重复发奖），需以 RI02/04/05/06 取得同候选证据，真实历史决定和付款保持原记录。
 
 <a id="ac-entry-part-002"></a>
@@ -139,9 +139,17 @@ Trace ID: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a
 ## 全量语义追踪
 
 <a id="entry-part-trace-defaults"></a>
-> **表注：** 下表各行除表内治理主锚点外，均共同联合 [`testing PRD`](../../testing/prd.md) 与 [`README.md`](../../../README.md) 取证；所列验证均为待执行方法，导航关系不等于通过证据。
+> **表注：** 下表各行除表内治理主锚点外，均共同联合 [`testing PRD`][r6] 与 [`README.md`][r7] 取证；所列验证均为待执行方法，导航关系不等于通过证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
 | [REQ-ENTRY-PART-001](#req-entry-part-001) / [AC-ENTRY-PART-001](#ac-entry-part-001) | `producer_system_designer` | [`readme 产品与治理 PRD`](../../readme/prd.md#目标) | 按 AC 抽样 intake、核验、记录、批准及执行，逐项对账适用治理状态（待取得审核和玩家反馈记录） | `test_tier_required` |
 | [REQ-ENTRY-PART-002](#req-entry-part-002) / [AC-ENTRY-PART-002](#ac-entry-part-002) | `producer_system_designer` | [`readme 产品与治理 PRD`](../../readme/prd.md#目标) | 按 AC 核对跨渠道重复、撤回、失效及窗口关闭负例，检查不可变来源和处置（待取得实际去重/审核记录） | `test_tier_required` |
+
+[r1]: ../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-05-distribution
+[r2]: ../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-04-decisions
+[r3]: ../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback
+[r4]: ../../readme/prd.md
+[r5]: #entry-part-shared-baselines
+[r6]: ../../testing/prd.md
+[r7]: ../../../README.md
