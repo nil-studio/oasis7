@@ -6,6 +6,7 @@
 - Allowed-Crates: <!-- comma-separated crates locked at Draft creation, or 'none' for docs/scripts -->
 - Active-Path-Impact: <!-- None (Unwired / Additive Only) OR exact entrypoints/routes changed -->
 - Related-Issue: <!-- #issue_number -->
+- Trace-Refs: <!-- Required for Dark | Adapter | Cutover: at least one declared product or professional doc/ O7-REQ-<uuid> (N/A not allowed on business slices; omit or N/A only for Docs | Chore | Bugfix | CI-Release) -->
 
 ## 问题与目的（Scope Contract & Summary）
 
@@ -30,6 +31,6 @@
 
 ## Requirement trace (when applicable)
 
-<!-- 按[追踪规范](https://github.com/nil-studio/oasis7/blob/main/doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md)填写 O7-REQ-<uuid>；纯工程/内部重构的 Dark | Adapter | Cutover 切片请显式填写 N/A (<engineering-only reason>) 以满足边界门禁，Docs | Chore | Bugfix 不涉及时可填 N/A 或删除本节。 -->
+<!-- Dark | Adapter | Cutover 必须在上方 Trace-Refs 填写已在 doc/ 正式声明的产品或专业要求 O7-REQ-<uuid>（不支持 N/A 豁免），并在此补充对应要求声明、适用设计锚点与本次承接边界；Docs | Chore | Bugfix | CI-Release 不涉及跨层要求时可删除本节。详见[追踪规范](https://github.com/nil-studio/oasis7/blob/main/doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md)。 -->
 - Trace refs, requirement declaration and applicable design links:
 - Scope covered by this PR, validation and remaining work:

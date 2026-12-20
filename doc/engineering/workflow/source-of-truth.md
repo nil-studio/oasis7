@@ -118,11 +118,11 @@ PR 标题和完整 commit message 使用英文（由 `scripts/check-pr-boundarie
 
 Trace refs: O7-REQ-45815c91-fc25-43b0-b91b-e0ec221b6a20；本节落实[语言与写作要求](#language-and-writing)。
 
-以[默认 PR 模板](../../../.github/pull_request_template.md)为起点，让未参与执行的读者无需翻查聊天或 diff 即可回答“为什么改、改变什么、验证了什么、还缺什么”：写清问题与目的（含机器校验字段 `Slice-Type`、`Allowed-Crates`、`Active-Path-Impact` 及人工核对 `Planned-Slice`）、行为/能力变化（文档 PR 区分设计/实现/验证状态）、代码规模（超 30 文件或调计划说明原因）、验证对象/方法/结果与未覆盖项（含 `./scripts/check-pr-boundaries.sh` 及[切片验证映射](../../../testing-manual.md#pr-slice-verification-mapping)，不得仅写“CI 通过”），以及关键风险与剩余事项。详细日志与旧候选失败放评论或折叠附录，有效暂停与关键未验证范围保持正文可见。
+以[默认 PR 模板](../../../.github/pull_request_template.md)为起点，让未参与执行的读者无需翻查聊天或 diff 即可回答“为什么改、改变什么、验证了什么、还缺什么”：写清问题与目的（含机器校验字段 `Slice-Type`、`Allowed-Crates`、`Active-Path-Impact`、业务切片 `Dark`/`Adapter`/`Cutover` 必填且须在 `doc/` 正式声明的 `Trace-Refs`（禁止 `N/A` 豁免） 及人工核对 `Planned-Slice`）、行为/能力变化（文档 PR 区分设计/实现/验证状态）、代码规模（超 30 文件或调计划说明原因）、验证对象/方法/结果与未覆盖项（含 `./scripts/check-pr-boundaries.sh` 及[切片验证映射](../../../testing-manual.md#pr-slice-verification-mapping)，不得仅写“CI 通过”），以及关键风险与剩余事项。详细日志与旧候选失败放评论或折叠附录，有效暂停与关键未验证范围保持正文可见。
 
 ### 4.2 评审与合入
 
-需前置锁边界的切片按[切片分册 §1](pr-slicing-and-circuit-breaker.md#1-前置契约-draft-pr-工作流scope-lock-before-coding)先建零改动空提交 Draft 锁定 `Slice-Type` 与 `Allowed-Crates`；普通修改可先建草稿或完成后建 PR。同范围 PR 持续更新，本地收敛后成批推送；触熔断转只读拆骨。
+需前置锁边界的切片按[切片分册 §1](pr-slicing-and-circuit-breaker.md#1-前置契约-draft-pr-工作流scope-lock-before-coding)先建零改动空提交 Draft 锁定 `Slice-Type`、`Allowed-Crates`（业务切片含 `Trace-Refs`）；普通修改可先建草稿或完成后建 PR。同范围 PR 持续更新，本地收敛后成批推送；触熔断转只读拆骨。
 
 暂停合入限制须在 PR/入口可见（PR 带有 `do-not-merge` / `hold` / `implementation:paused` 标签或正文 `Merge-Hold: active` 时由 `scripts/check-pr-boundaries.sh` 物理阻断且不被 `pr-boundary-override` 绕过），仅用户或已授权主体可解除。合入前核对当前 source HEAD、全部必需检查（`required-gate` 与 `Slice, Scope-Lock & Architecture Ring Gate`）、已解决的评审线程、适用评审、冲突与用户限制；走受保护 Squash 路径并绑定 `--match-head-commit`，禁止 `--admin` 或伪造成功绕过门禁。
 

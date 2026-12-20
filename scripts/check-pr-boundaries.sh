@@ -1342,8 +1342,243 @@ if (( CI_CONTROL_PLANE_LOCK_FAILED != 0 )); then
   exit 1
 fi
 
+TRACE_REFS_ADVISORY_COUNT=0
+validate_pr_body_trace_refs() {
+  command -v python3 >/dev/null 2>&1 || return 0
+  [[ -z "${PR_BODY:-}" ]] && return 0
+  local trace_out trace_rc
+  set +e
+  trace_out="$(python3 -I -c '
+import re
+import subprocess
+import sys
+
+slice_type, trace_mode, pr_body, head_ref, base_ref = sys.argv[1:6]
+ID_BODY = r"O7-REQ-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+COMMENT_BLOCK_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+EXAMPLE_TRACE_ID = "O7-REQ-7b97fe34-2be1-4b6c-9e8a-54fb03b52c16"
+VALID_TRACE_RE = re.compile(r"^" + ID_BODY + r"$")
+CANDIDATE_TRACE_RE = re.compile(r"(?<![A-Za-z0-9-])O7-REQ-[A-Za-z0-9][A-Za-z0-9-]*")
+TRACE_NA_INLINE_RE = re.compile(r"Trace[- ]refs[^\n:]*:\s*[`*_]*(?:N/A|none)\b", re.IGNORECASE)
+EXAMPLE_HEADING_RE = re.compile(r"示例|模板|样例|代码样本|\b(?:examples?|templates?|samples?)\b", re.I)
+TRACE_ID_FIELD_RE = re.compile(r"Trace ID\s*[:：]\s*")
+EXCLUDED_DOC_DIRS = {
+    ".git", "node_modules", "target", ".venv", "venv", "third_party",
+    "__pycache__", "vendor", "archive", "evidence", "templates", "examples", "fixtures",
+}
+
+def extract_md_fields(body_text: str, names: tuple[str, ...]) -> list[str]:
+    targets = {n.lower() for n in names}
+    out: list[str] = []
+    for raw_line in body_text.splitlines():
+        s = re.sub(r"^\s*(?:(?:[-*+>]|\d+\.|#+)\s+)*", "", raw_line)
+        colon_idx = s.find(":")
+        if colon_idx < 0:
+            continue
+        key_clean = re.sub(r"[*_`]+", "", s[:colon_idx]).strip().lower()
+        if key_clean in targets:
+            val_clean = re.sub(r"^[\s*_`]+|[\s*_`]+$", "", s[colon_idx + 1:])
+            if val_clean:
+                out.append(val_clean)
+    return out
+
+def blob_declared_trace_ids(text: str, rel_path: str, targets: set[str]) -> set[str]:
+    found: set[str] = set()
+    parts = rel_path.split("/")
+    if not parts or parts[0] != "doc" or not parts[-1].lower().endswith(".md"):
+        return found
+    if any(part.lower() in EXCLUDED_DOC_DIRS for part in parts[:-1]):
+        return found
+    if parts[-1].lower() in ("pull_request_template.md", "issue_template.md"):
+        return found
+    text = re.sub(r"<!--.*?(?:-->|\Z)", lambda m: "\n" * m.group().count("\n"), text, flags=re.S)
+    lines, fence = [], None
+    for raw in text.splitlines():
+        m_f = re.match(r"^ {0,3}(`{3,}|~{3,})", raw)
+        if fence:
+            if m_f and m_f[1][0] == fence[0] and len(m_f[1]) >= len(fence) and not raw[m_f.end():].strip():
+                fence = None
+            lines.append("")
+        elif m_f:
+            fence = m_f[1]
+            lines.append("")
+        elif raw.startswith(("    ", "\t")):
+            lines.append("")
+        else:
+            lines.append(raw)
+    headings = []
+    table_id_cols = None
+    for i, line in enumerate(lines):
+        h = re.match(r"^ {0,3}(#{1,6})\s+(.+?)\s*#*$", line)
+        if h:
+            lvl, title = len(h[1]), h[2]
+            while headings and headings[-1][0] >= lvl:
+                headings.pop()
+            headings.append((lvl, title))
+            table_id_cols = None
+        excluded = any(
+            EXAMPLE_HEADING_RE.search(title)
+            and (lvl > 1 or re.fullmatch(r"(?:examples?|templates?|samples?|示例|模板|样例)(?:\s*[:：].*)?", title, re.I))
+            for lvl, title in headings
+        )
+        if excluded or not line.strip() or line.lstrip().startswith(">"):
+            if not line.strip():
+                table_id_cols = None
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")] if "|" in line else None
+        payloads = []
+        if cells and i + 1 < len(lines) and re.match(r"^\s*\|?\s*:?-{3,}", lines[i + 1]):
+            table_id_cols = [
+                j for j, c in enumerate(cells)
+                if re.fullmatch(r"Trace ID\s*[:：]?", c.strip("`* "))
+            ]
+            continue
+        if cells and all(re.fullmatch(r":?-+:?", c) for c in cells):
+            continue
+        if table_id_cols and cells:
+            for j in table_id_cols:
+                if j < len(cells):
+                    payloads.append(cells[j])
+        candidates = cells if cells else [re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?", "", line)]
+        for cand in candidates:
+            cand = re.sub(r"^`(Trace (?:ID|refs)\s*[:：])`\s*", r"\1 ", cand)
+            m_field = TRACE_ID_FIELD_RE.match(cand)
+            if m_field:
+                payloads.append(cand[m_field.end():])
+        for payload in payloads:
+            payload = re.sub(r"\[(" + ID_BODY + r")\]\([^)]*\)", r"\1", payload).strip()
+            ids = []
+            rem = payload
+            while rem:
+                m_id = re.match(r"`?(" + ID_BODY + r")`?(?![\w-])", rem)
+                if not m_id:
+                    break
+                ids.append(m_id[1])
+                rem = rem[m_id.end():]
+                sep = re.match(r"\s*[,;，；、]\s*|\s+(?=`?O7-REQ-)", rem)
+                if not sep:
+                    break
+                rem = rem[sep.end():]
+            if len(ids) == 1 and ids[0] in targets:
+                found.add(ids[0])
+    return found
+
+def find_undeclared_trace_ids(refs: list[str], target_ids: list[str]) -> list[str]:
+    remaining = set(target_ids)
+    if not remaining:
+        return []
+    seen_refs = []
+    for r in refs:
+        if r and r not in seen_refs:
+            seen_refs.append(r)
+    for ref in seen_refs:
+        if not remaining:
+            break
+        cmd = ["git", "-c", "core.quotePath=false", "grep", "-l", "-F"]
+        for tid in sorted(remaining):
+            cmd.extend(["-e", tid])
+        cmd.extend([ref, "--", "doc"])
+        gp = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if gp.returncode != 0:
+            continue
+        for entry in gp.stdout.splitlines():
+            parts = entry.split(":", 1)
+            if len(parts) != 2:
+                continue
+            _, rel_path = parts
+            if not rel_path.lower().endswith(".md"):
+                continue
+            sp = subprocess.run(
+                ["git", "show", f"{ref}:{rel_path}"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                check=False,
+            )
+            if sp.returncode == 0:
+                remaining -= blob_declared_trace_ids(sp.stdout, rel_path, remaining)
+                if not remaining:
+                    break
+    return [tid for tid in dict.fromkeys(target_ids) if tid in remaining]
+
+clean_body = COMMENT_BLOCK_RE.sub("", pr_body or "")
+failed = False
+advisory_count = 0
+valid_trace_ids = []
+if clean_body.strip():
+    for m_tr in CANDIDATE_TRACE_RE.finditer(clean_body):
+        tok = m_tr.group(0)
+        next_ch = clean_body[m_tr.end():m_tr.end() + 1]
+        prev_ch = clean_body[m_tr.start() - 1:m_tr.start()] if m_tr.start() > 0 else ""
+        if not VALID_TRACE_RE.fullmatch(tok) and tok != EXAMPLE_TRACE_ID:
+            if next_ch == "<" or (next_ch == "*" and prev_ch != "*"):
+                continue
+        if tok == EXAMPLE_TRACE_ID:
+            print(f"[FAIL][TRACE-REFS] PR body uses reserved specification example Trace ID \x27{tok}\x27.", file=sys.stderr)
+            failed = True
+        elif not VALID_TRACE_RE.fullmatch(tok):
+            print(f"[FAIL][TRACE-REFS] Malformed Trace ID \x27{tok}\x27 in PR body (expected lowercase UUID v4 \x27O7-REQ-<uuid>\x27).", file=sys.stderr)
+            failed = True
+        else:
+            valid_trace_ids.append(tok)
+
+    undeclared_ids = find_undeclared_trace_ids([head_ref, base_ref], valid_trace_ids)
+    for undecl_id in undeclared_ids:
+        print(
+            f"[FAIL][TRACE-REFS] Undeclared Trace ID \x27{undecl_id}\x27 in PR body "
+            f"(no formal \x27Trace ID: {undecl_id}\x27 declaration found under doc/**/*.md in HEAD or base; "
+            "declare it in the owning .prd.md/.design.md first).",
+            file=sys.stderr,
+        )
+        failed = True
+
+    undeclared_set = set(undeclared_ids)
+    declared_trace_ids = [tid for tid in valid_trace_ids if tid not in undeclared_set]
+    if trace_mode != "off" and slice_type in ("Dark", "Adapter", "Cutover"):
+        if not declared_trace_ids and not failed:
+            trace_fields = extract_md_fields(clean_body, ("trace refs", "trace-refs", "requirement trace"))
+            used_na = bool(TRACE_NA_INLINE_RE.search(clean_body)) or any(
+                re.match(r"^(?:N/A|none)\b", v, re.IGNORECASE) for v in trace_fields
+            )
+            if used_na:
+                msg = (
+                    f"Business slice \x27{slice_type}\x27 does not allow \x27Trace-Refs: N/A\x27 or \x27none\x27; "
+                    "cite at least one declared product or professional \x27O7-REQ-<uuid>\x27 from doc/**/*.md "
+                    "(pure mechanical maintenance without requirement contracts must use \x27[Slice: Chore]\x27)."
+                )
+            else:
+                msg = (
+                    f"Business slice \x27{slice_type}\x27 PR body must cite at least one declared \x27O7-REQ-<uuid>\x27 "
+                    "from doc/**/*.md in \x27Trace-Refs:\x27."
+                )
+            if trace_mode == "blocking":
+                print(f"[FAIL][TRACE-REFS] {msg}", file=sys.stderr)
+                failed = True
+            else:
+                advisory_count += 1
+                print(f"[ADVISORY][TRACE-REFS] {msg}")
+
+print(f"__TRACE_ADVISORY_COUNT__={advisory_count}")
+sys.exit(1 if failed else 0)
+' "$SLICE_TYPE" "$TRACE_REFS_MODE" "$PR_BODY" "$HEAD_REF" "$BASE_REF")"
+  trace_rc=$?
+  set -e
+  local trace_line
+  while IFS= read -r trace_line; do
+    [[ -z "$trace_line" ]] && continue
+    if [[ "$trace_line" == __TRACE_ADVISORY_COUNT__=* ]]; then
+      TRACE_REFS_ADVISORY_COUNT="${trace_line#__TRACE_ADVISORY_COUNT__=}"
+    else
+      printf '%s
+' "$trace_line"
+    fi
+  done <<< "$trace_out"
+  return "$trace_rc"
+}
+
 # Zero-Diff Contract Draft PR Short-Circuit (Empty Commit Scope-Lock Mode)
 if (( CHANGED_FILES_COUNT == 0 )); then
+  validate_pr_body_trace_refs || exit 1
   echo "[PASS] Zero-diff Contract Draft PR verified (Slice: ${SLICE_TYPE}, Allowed-Crates: ${ALLOWED_CRATES_RAW:-unspecified})."
   echo "       Scope is locked; skipping line-churn and staleness checks until code is pushed."
   exit 0
@@ -1442,7 +1677,9 @@ for crate in ${TOUCHED_CRATES[@]+"${TOUCHED_CRATES[@]}"}; do
 done
 
 # 6.5 Deterministic Cross-Layer Trace Refs & Dark-Marker Lifecycle Checks (zero network)
-TRACE_REFS_ADVISORY_COUNT=0
+if ! validate_pr_body_trace_refs; then
+  FAILED=1
+fi
 if command -v python3 >/dev/null 2>&1; then
   TOUCHED_CSV=""
   for tc in ${TOUCHED_CRATES[@]+"${TOUCHED_CRATES[@]}"}; do
@@ -1454,19 +1691,13 @@ import re
 import subprocess
 import sys
 
-slice_type, merge_base, head_ref, touched_csv, trace_mode, pr_body = sys.argv[1:7]
+slice_type, merge_base, head_ref, touched_csv, pr_body = sys.argv[1:6]
 touched_crates = [c for c in touched_csv.split(",") if c]
 
 COMMENT_BLOCK_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-EXAMPLE_TRACE_ID = "O7-REQ-7b97fe34-2be1-4b6c-9e8a-54fb03b52c16"
-VALID_TRACE_RE = re.compile(
-    r"^O7-REQ-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-)
-CANDIDATE_TRACE_RE = re.compile(r"(?<![A-Za-z0-9-])O7-REQ-[A-Za-z0-9][A-Za-z0-9-]*")
 ISSUE_NUM_RE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)\b")
 DARK_MARKER_RE = re.compile(r"^//(?![/!])\s*dark\s*:", re.IGNORECASE)
 PLANNED_RATIO_RE = re.compile(r"(?:PR\s*)?(\d+)\s*/\s*(\d+)", re.IGNORECASE)
-TRACE_NA_INLINE_RE = re.compile(r"Trace[- ]refs[^\n:]*:\s*[`*_]*(?:N/A|none)\b", re.IGNORECASE)
 CHAR_LIT_RE = re.compile(r"^[\x27](?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^\x27\\\n])[\x27]")
 
 def extract_md_fields(body_text: str, names: tuple[str, ...]) -> list[str]:
@@ -1486,51 +1717,8 @@ def extract_md_fields(body_text: str, names: tuple[str, ...]) -> list[str]:
 
 clean_body = COMMENT_BLOCK_RE.sub("", pr_body or "")
 failed = False
-advisory_count = 0
 
-# 1) O7-REQ-* syntax & example-ID guard on PR_BODY
-valid_trace_ids = []
-if clean_body.strip():
-    for m_tr in CANDIDATE_TRACE_RE.finditer(clean_body):
-        tok = m_tr.group(0)
-        next_ch = clean_body[m_tr.end():m_tr.end() + 1]
-        prev_ch = clean_body[m_tr.start() - 1:m_tr.start()] if m_tr.start() > 0 else ""
-        if not VALID_TRACE_RE.fullmatch(tok) and tok != EXAMPLE_TRACE_ID:
-            if next_ch == "<" or (next_ch == "*" and prev_ch != "*"):
-                continue
-        if tok == EXAMPLE_TRACE_ID:
-            print(
-                f"[FAIL][TRACE-REFS] PR body uses reserved specification example Trace ID \x27{tok}\x27.",
-                file=sys.stderr,
-            )
-            failed = True
-        elif not VALID_TRACE_RE.fullmatch(tok):
-            print(
-                f"[FAIL][TRACE-REFS] Malformed Trace ID \x27{tok}\x27 in PR body (expected lowercase UUID v4 \x27O7-REQ-<uuid>\x27).",
-                file=sys.stderr,
-            )
-            failed = True
-        else:
-            valid_trace_ids.append(tok)
-
-    if trace_mode != "off" and slice_type in ("Dark", "Adapter", "Cutover"):
-        trace_fields = extract_md_fields(clean_body, ("trace refs", "trace-refs", "requirement trace"))
-        has_na = bool(TRACE_NA_INLINE_RE.search(clean_body)) or any(
-            re.match(r"^(?:N/A|none)\b", v, re.IGNORECASE) for v in trace_fields
-        )
-        if not valid_trace_ids and not has_na:
-            msg = (
-                f"Business slice \x27{slice_type}\x27 PR body has no \x27O7-REQ-<uuid>\x27 in Requirement trace "
-                "(add \x27Trace refs: O7-REQ-...\x27 or \x27Trace refs: N/A (<engineering-only reason>)\x27)."
-            )
-            if trace_mode == "blocking":
-                print(f"[FAIL][TRACE-REFS] {msg}", file=sys.stderr)
-                failed = True
-            else:
-                advisory_count += 1
-                print(f"[ADVISORY][TRACE-REFS] {msg}")
-
-# 2) Full-file Rust lexical dark-marker scanner & test-source parity with check-rust-hygiene.py
+# 1) Full-file Rust lexical dark-marker scanner & test-source parity with check-rust-hygiene.py
 def is_test_rs(rel: str) -> bool:
     parts = rel.split("/")
     if "tests" in parts or "benches" in parts or "examples" in parts:
@@ -1757,20 +1945,14 @@ if slice_type == "Cutover" and clean_body.strip():
                         f"({gpath}:{glno}); schedule a follow-up Chore cleanup before closing the issue."
                     )
 
-print(f"__TRACE_ADVISORY_COUNT__={advisory_count}")
 sys.exit(1 if failed else 0)
-' "$SLICE_TYPE" "$MERGE_BASE" "$HEAD_REF" "$TOUCHED_CSV" "$TRACE_REFS_MODE" "$PR_BODY")"
+' "$SLICE_TYPE" "$MERGE_BASE" "$HEAD_REF" "$TOUCHED_CSV" "$PR_BODY")"
   GATE_EXTRA_RC=$?
   set -e
-  while IFS= read -r extra_line; do
-    [[ -z "$extra_line" ]] && continue
-    if [[ "$extra_line" == __TRACE_ADVISORY_COUNT__=* ]]; then
-      TRACE_REFS_ADVISORY_COUNT="${extra_line#__TRACE_ADVISORY_COUNT__=}"
-    else
-      printf '%s
-' "$extra_line"
-    fi
-  done <<< "$GATE_EXTRA_OUT"
+  if [[ -n "$GATE_EXTRA_OUT" ]]; then
+    printf '%s
+' "$GATE_EXTRA_OUT"
+  fi
   if (( GATE_EXTRA_RC != 0 )); then
     FAILED=1
   fi
