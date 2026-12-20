@@ -508,8 +508,10 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
     let ps = &mut pw.state.factories.get_mut(factory_id).unwrap().spec;
     (ps.maintenance_per_tick, ps.tags) = (1, vec!["power".into(), "radiation".into()]);
     pw.register_spatial_crisis_v2(j(r#"{"crisis_id":"c-pwr","kind":"flare","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":0,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":1,"active_from_tick":1,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":10000},"status":"forecast"}"#)).unwrap();
-    let mut pretty =
-        serde_json::to_string_pretty(&pw.state.spatial_beacon_registry().unwrap()).unwrap();
+    let stale = r#"{"crisis_id":"c-pwr","kind":"flare","severity":2,"anchor":{"anchor_kind":"chunk","target":{"x":0,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":1,"active_from_tick":1,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":10000,"ambient_wear_multiplier_bps":10000},"status":"active"}"#;
+    let mut pretty = serde_json::to_string_pretty(&pw.state.spatial_beacon_registry().unwrap())
+        .unwrap()
+        .replacen(r#""c-pwr":"#, &format!(r#""c-pwr": {stale}, "c-pwr":"#), 1);
     let uesc = |s: &str| s.bytes().map(|b| format!("\\u{b:04x}")).collect::<String>();
     for f in ["site_environments", "spatial_crises_v2"] {
         pretty = pretty.replacen(&format!("\"{f}\""), &format!("\"{}\"", uesc(f)), 1);

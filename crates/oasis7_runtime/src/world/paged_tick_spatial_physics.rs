@@ -55,7 +55,7 @@ pub(in super::super) struct BudgetedSiteEnv {
 }
 pub(in super::super) struct BudgetedSpatialPhysics {
     sites: BTreeMap<String, BudgetedSiteEnv>,
-    crises: Vec<CrisisInstanceV2>,
+    crises: BTreeMap<String, CrisisInstanceV2>,
     _fee: MemoryReservation,
 }
 fn cbor_hdr(b: &[u8], at: &mut usize) -> Option<(u8, Option<usize>)> {
@@ -372,7 +372,7 @@ impl BudgetedSpatialPhysics {
         let fee = ctx.memory_budget().reserve(base, MemoryClass::Ordinary)?;
         let is_json = is_json_bytes(b);
         let mut sc = ProjScan(b, 0, is_json, fee, max, ctx);
-        let (mut sites, mut crises, mut seen) = (BTreeMap::new(), Vec::new(), (false, false));
+        let (mut sites, mut crises, mut seen) = (BTreeMap::new(), BTreeMap::new(), (false, false));
         let leaf = requested_btree_bytes::<String, BudgetedSiteEnv>(1).unwrap_or(256);
         let node = leaf + size_of::<BudgetedSiteEnv>();
         sc.each_entry(0..b.len(), 0, |sc, kr, vr| match top_key(sc, kr)? {
@@ -388,12 +388,12 @@ impl BudgetedSpatialPhysics {
                 if !include_crises {
                     return Ok(());
                 }
+                let cl = requested_btree_bytes::<String, CrisisInstanceV2>(1).unwrap_or(512);
+                let cnode = cl + size_of::<CrisisInstanceV2>();
                 sc.reserve_more(512)?;
-                sc.each_entry(vr, 1, |sc, _, cvr| {
-                    let csz = 2 * size_of::<CrisisInstanceV2>();
-                    sc.reserve_more(csz.saturating_add(cvr.len() * 2))?;
-                    crises.try_reserve(1).map_err(|_| invalid())?;
-                    crises.push(dec_slice(is_json, &b[cvr])?);
+                sc.each_entry(vr, 1, |sc, ckr, cvr| {
+                    sc.reserve_more(cnode.saturating_add((ckr.len() + cvr.len()) * 2))?;
+                    crises.insert(dec_slice(is_json, &b[ckr])?, dec_slice(is_json, &b[cvr])?);
                     Ok(())
                 })
             }
@@ -439,7 +439,7 @@ impl BudgetedSpatialPhysics {
         let cl = self.crises.len();
         ctx.charge_work(1 + cl as u64, (cl * size_of::<CrisisInstanceV2>()) as u64)?;
         let (mut wear, mut att) = (10_000u32, 0u32);
-        for c in &self.crises {
+        for c in self.crises.values() {
             if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == env.chunk_coord) {
                 let e = c.effective_modifier_at_tick(now);
                 wear = wear.max(e.ambient_wear_multiplier_bps);
@@ -555,7 +555,7 @@ pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
     let cl = phys.crises.len();
     ctx.charge_work(1 + cl as u64, (cl * size_of::<CrisisInstanceV2>()) as u64)?;
     let (mut mult, mut sur) = (10_000u64, 0u64);
-    for c in &phys.crises {
+    for c in phys.crises.values() {
         let eff = c.effective_modifier_at_tick(now);
         let hit = eff != CrisisRuleModifier::identity()
             && match &c.anchor {
