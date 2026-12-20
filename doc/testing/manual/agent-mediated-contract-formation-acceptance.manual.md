@@ -4,7 +4,7 @@
 
 - 状态：`active`（目标合同的验收方法，不是实现或业务验收通过记录）。
 - Owner role：`qa_engineer`；协作：`runtime_engineer`、`gameplay_designer`、`agent_engineer`。
-- 技术合同：[合同形成设计](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-scope)。
+- 技术合同：[合同形成设计][r2]。
 - 源码与历史合同审读基线：`5e62da69ddb511f9f10a524accdf0071ecd6b91c`；目标设计、本手册及未来实现的实际候选分别由对应 PR 固定。
 - 本轮只执行设计审读；以下业务 fixture、故障注入、持久恢复、跨节点和正式入口验证均未执行。实际执行结果进入 PR 与原证据入口，不由本手册生成通过结论。
 
@@ -51,7 +51,7 @@
 <a id="cf-01-nonbinding"></a>
 ## CF-01：非绑定沟通与待校验接受无业务效果
 
-设计依据：[范围](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-scope)、[生效提交](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-commit)。
+设计依据：[范围][r2]、[生效提交][r1]。
 
 - 给定：共同样本的前态与未成立的提议；记录全部相关余额、占用、权限、声誉、业务义务和结果账本。
 - 执行：依次保存普通聊天、Agent 草稿、预览与 offer；仅甲接受；甲乙接受但尚未由任一当前当事 owner 显式提交同一 proposal/revision/digest。每个阶段分别重复读取、重连、重发同一非绑定操作并检查当前结果；另用“同意”“已完成”等普通聊天内容作负例。
@@ -63,7 +63,7 @@
 <a id="cf-02-terms"></a>
 ## CF-02：完整明确条款与同版双边接受
 
-设计依据：[条款](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-terms)、[原子交换 profile](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-atomic-profile)。
+设计依据：[条款][r5]、[原子交换 profile][r3]。
 
 - 给定：包含世界、合同/业务 lineage、修订与内容身份、双方 owner/Agent、每条腿资产/净额/来源/接收方、交易费政策、runtime 计费 authority/payer/输入、费用接收、各人各资源总扣减上限、适用期限和同 world/共址等前置条件的条款；双方可读取各自必须明确接受的完整范围。
 - 执行：先让双方明确接受相同修订作为正例；再分别令甲接受 r、乙接受 r+1，或在一方接受后修改主体、Agent、任一腿金额/方向、费用/接收方、政策、artifact/payer 或计费输入、总扣减上限、期限或作用范围。另测删除一腿、未知资产、非法单位/数量、金额溢出、错世界、仅以自由文本替代 typed 条款，以及用旧内容身份搭配新正文。
@@ -76,7 +76,7 @@
 <a id="cf-03-authority"></a>
 ## CF-03：双方当前 owner 权限与 Data grant 重验
 
-设计依据：[授权](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-authorization)、[提交点](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-commit)。
+设计依据：[授权][r6]、[提交点][r1]。
 
 - 给定：两个不同个人当前 owner 对各自不同 Agent 的直接签名/明确接受、同 world/共址事实，以及每条实际交易 Data 腿发送方到接收方的有效 grant。只读凭据、公开主体 ID、历史 owner 证明、Agent 建议和一般登录状态均不能替代这些前置。
 - 执行：在预览后、第一方接受后、双方接受后但提交前，分别撤销或改变一方当前 owner/写权限、使授权到期、移交 Agent、移动 Agent 破坏共址，或撤销/过期 Data grant。交换实际 Data sender/recipient、只提供相反方向 grant、使用另一世界/Agent 的接受、只读或长期受托身份也须分别测试；两方条件分别变化，不能只测发起方。
@@ -88,7 +88,7 @@
 <a id="cf-04-atomic"></a>
 ## CF-04：两腿即时形成、结算与逐资产守恒
 
-设计依据：[原子交换 profile](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-atomic-profile)、[canonical 提交](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-commit)。
+设计依据：[原子交换 profile][r3]、[canonical 提交][r1]。
 
 - 给定：共同正向样本、同版明确接受、当前权限、交易费用政策与 mandatory runtime 费用闭包；每个 Agent/资源的本金及全部费用聚合后可用余额足额，真实资源上限检查和目标能力已在实施候选中提供。
 - 执行：由当前当事 owner 对已获双方同版接受的 proposal/revision/digest 显式提交一次，读取对应世界权威结果和全部相关账本；甲、乙各自可提交的正例使用独立 fixture，均按 §1.2 逐项复算。随后分别在一腿计算已完成后使另一腿/计费 payer 余额、grant、费用接收、总扣减上限、同 world/共址或前态校验失败；接收者和 treasury 聚合入账容量/整数溢出分别测试，覆盖全部准备完成但提交前失败及 late failure。故障点必须由真实实现注入，不以一个模拟错误返回代替。
@@ -101,7 +101,7 @@
 <a id="cf-05-races"></a>
 ## CF-05：接受、撤回、到期与资源竞争的权威顺序
 
-设计依据：[提交](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-commit)、[授权](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-authorization)。
+设计依据：[提交][r1]、[授权][r6]。
 
 对下列每组竞态分别安排两种可达的权威顺序，记录原操作与最终 receipt；无需用客户端到达时刻猜测胜者。
 
@@ -118,7 +118,7 @@
 <a id="cf-06-recovery"></a>
 ## CF-06：原请求恢复、业务去重与未知结果
 
-设计依据：[恢复](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-recovery)、[提交](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-commit)。
+设计依据：[恢复](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-recovery)、[提交][r1]。
 
 - 给定：持久操作身份、合同/业务 lineage、条款内容及可查询的权威结果；分别准备尚未提交、已提交但未收到答复，以及当前无法确认提交结果的候选状态。
 - 执行：在接受事实登记、admission、权威提交/持久确认、发布与回复的实际边界前后注入响应丢失或进程故障。依实施支持范围分别从日志、快照及另一节点恢复，保留原身份，不重新构造一份“相同意思”的交易。
@@ -132,7 +132,7 @@
 <a id="cf-07-read"></a>
 ## CF-07：正文、受限读面与 Agent 因果解释
 
-设计依据：[读面](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-read)、[条款](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-terms)。
+设计依据：[读面](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-read)、[条款][r5]。
 
 - 给定：同一候选、同一权威结果，分别以甲、乙、只有只读资格的受权主体、无关主体和已失去读权的历史 owner 查询；具体允许读者由设计及当前 authority 决定，不能由本手册增发权限。
 - 执行：逐项比较完整条款和当前授权允许的投影；覆盖非绑定、单方接受、双方接受待校验、已完整交换、拒绝、撤回/过期及结果未知。注入缓存过期、权限改变和无关世界余额变化，再从实际提供的正文/API/Agent/Viewer 入口读回。
@@ -145,7 +145,7 @@
 <a id="cf-08-compatibility"></a>
 ## CF-08：旧协议兼容与不支持 profile 的拒绝
 
-设计依据：[兼容边界](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-compatibility)、[范围](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-scope)、[原子交换 profile](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-atomic-profile)。
+设计依据：[兼容边界](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-compatibility)、[范围][r2]、[原子交换 profile][r3]。
 
 - 旧协议对照：读取基线中 native EconomicContract 的动作形状、Opened/Accepted/Settled/Expired 历史样本及原测试定义。旧协议实际是 creator 向 counterparty 单边付款，未接受的 Open 到期仍有既有声誉后果；它不能映射成新合同零效果的 `offered`，也不证明双边对同一修订的明确接受。
 - 兼容执行：实现候选按原协议重放旧事件、恢复旧快照，并比较原结果/资源/声誉和历史身份。不得补造第二条交换腿、双方接受、target profile 身份或新的 receipt；保留原语义和出处。拒绝目标协议、降级或暂不支持新 profile 时，也不能改写旧历史或把已提交新结果删掉。
@@ -178,7 +178,7 @@
 <a id="cf-10-multiparty"></a>
 ## CF-10：完整多方、同版正文、零业务效果与不取交集
 
-设计依据：[共同条款](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-terms)、[必需接受](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-required-acceptances)。
+设计依据：[共同条款][r7]、[必需接受](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-required-acceptances)。
 
 - 正例：至少三个独立 principal，包含实际 provider、beneficiary、fee payer 与有必要新许可的权利人。独立从完整 obligations/effects/费用/权利清单计算必需集合；组织多代表只形成其一份 bundle，个人多 Agent 不多计主体。全部同版接受后仍保持 pending，明确 Activate 才有世界结果。
 - 逐阶段读取普通聊天、草稿、offer、一方接受、部分方接受、全部接受、重连以及等待到期。对照初态验证本金、fee、hold、D/O/C、业务 slot、顺位、权限、声誉、债务和义务全部不变。协议元数据/CPU防滥用限额可变化，但不得转为玩法扣费/优先级。最后一份接受到达不自动激活，过期不会调用旧 native expiry 声誉效果。
@@ -206,7 +206,7 @@
 <a id="cf-12-family-handoff"></a>
 ## CF-12：全部已采纳族的正向形成与真实领域结果
 
-设计依据：[family handoff](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-family-handoff)、[同根激活](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-activation)。
+设计依据：[family handoff][r8]、[同根激活](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-activation)。
 
 | 独立正向例 | 形成时验证 | 形成之后不能伪造的事实 |
 | --- | --- | --- |
@@ -228,7 +228,7 @@
 <a id="cf-13-revocation-succession"></a>
 ## CF-13：撤回、撤权、代表替换与原责任继受
 
-设计依据：[共同恢复](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-recovery)、[退出政策](../../game/gameplay/gameplay-agent-mediated-contract-formation-policy.prd.md#formation-policy-exit)。
+设计依据：[共同恢复][r4]、[退出政策](../../game/gameplay/gameplay-agent-mediated-contract-formation-policy.prd.md#formation-policy-exit)。
 
 分别安排撤回/撤权先于激活及激活先于撤回的权威顺序。先撤回或来源失效时完整激活无效果；先合法激活时后来Stop Agent/撤销mandate/关闭页面只影响新代理行为，原义务、费用、未付责任和receipt保留。原Data grant撤销不取消已经明确授予的窄范围资金处置权，也不能被该处分权反向扩成新生产/新Data访问权限。
 
@@ -428,7 +428,7 @@ print('primitive', len(enc(U8Array(bytes([255]) * 32))),
 <a id="cf-15-recovery-audience"></a>
 ## CF-15：原结果、根未知与当前受众
 
-设计依据：[共同恢复](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-recovery)。
+设计依据：[共同恢复][r4]。
 
 按真实候选分别注入准备中、全部准备完成但持久决定前、决定未知、已提交回复前及投影/GC后失败。确认未提交时nonce、义务、资源、usage、费用及winner全体未生效；确认提交只返回原receipt；持久决定未知则fence整个旧writer，连同所有后续mutator、世界tick推进、save及依赖派发停止，并恢复精确候选，不只冻结当前合同。
 
@@ -439,7 +439,7 @@ print('primitive', len(enc(U8Array(bytes([255]) * 32))),
 <a id="cf-16-consumers"></a>
 ## CF-16：同源协商、真实后果和已声明下游用途
 
-设计依据：[共同读面](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-read)、[共同条款](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-terms)。
+设计依据：[共同读面](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-read)、[共同条款][r7]。
 
 用同一candidate/root在实际Agent/API/Viewer核对完整签署正文、principal/代表/任期、接受来源、D/O/C可见部分、主要成本/风险、无合同替代和真实next_action。逐项区分ACK、pending acceptance、activation、work started、partial/fulfilled、responsibility final、paid/return_pending和unknown。API/Viewer可以不同布局，不能不同事实；缺正式consumer就记录未覆盖。
 
@@ -450,10 +450,19 @@ print('primitive', len(enc(U8Array(bytes([255]) * 32))),
 <a id="cf-17-integration-compatibility"></a>
 ## CF-17：三个领域的组合与旧合同兼容
 
-设计依据：[族交接](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-family-handoff)、[共同恢复](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-recovery)。
+设计依据：[族交接][r8]、[共同恢复][r4]。
 
 选择同一组织mandate及其真实资金来源，先形成一般服务，再在该授权剩余额度内形成R&D合作；各自义务/费用仍在原domain，common引用同一原usage。服务未付责任或R&D未闭合工作仍占原暴露时，新承诺不得因切family而获新额度。形成host不复制服务归责或R&D贡献逻辑，原executor完整调用图计费且所有相应common/source关系同根。
 
 服务继受、RD成员epoch/份额转移分别消费完整必需接受，历史工作/责任/原分配不重置；当受合法保全的原scope存在时，只处理允许的无争议范围，不令形成层替领域解冻。未来结果反馈只沿原effect lineage进入其适用声誉/用途，原accepted、控制切换或common metadata不成为新事实来源。
 
 最后对旧native EconomicContract、owner_atomic_resource_exchange_v1及个人power v1运行其原方法和兼容oracle，保留原字段、费用、到期与历史重放；新组织/长期受托仍不能伪装成旧v1输入。未知版本、缺制度activation/合法fee/source、破坏性upgrade或丢恢复字段分别拒绝写入且保留原件/drain。设计静态链接/表格检查只证明结构，不能代签这组真实组合、节点最终性或玩家理解。
+
+[r1]: ../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-commit
+[r2]: ../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-scope
+[r3]: ../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-atomic-profile
+[r4]: ../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-recovery
+[r5]: ../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-terms
+[r6]: ../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-authorization
+[r7]: ../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-terms
+[r8]: ../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-family-handoff

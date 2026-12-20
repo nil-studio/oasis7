@@ -60,11 +60,11 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 | 对象/能力 | 当前状态（基线） | 目标状态 | 差距/假设 | 证据或 owner |
 | --- | --- | --- | --- | --- |
 | native 合同动作与状态 | 公开 Open/Accept/Settle；状态 Open/Accepted/Settled/Expired；没有本专题的 Cancel 动作 | 独立版本的非绑定形成协议与一次性双腿结算 | 不能给旧 enum 加语义或把旧 Open 改名 offered | [Action](../../../crates/oasis7_agent_api/src/world_action/action.rs)、[状态](../../../crates/oasis7_world_state/src/gameplay_state.rs) |
-| 旧 AtomicExchange | Settle 是 creator 向 counterparty 的一腿付款，带税、成功声誉奖励及限制；Open 到期已可扣 creator 声誉 | 两条明示资源腿同次提交；未提交不改变声誉，成功不新授奖励 | 旧协议不是双腿交换，也不满足 offered 零后果 | [校验](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs)、[到期](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs)、[发布](../../../crates/oasis7_world_state/src/world/economic_contract_publication.rs) |
-| Service | Open/Settle 明确拒绝 `service contracts unavailable: collateral/evidence/remedy not implemented`；原子到期筛选排除 Service | 此 profile 仍明确拒绝 | 没有新增服务义务、证据或救济 | [校验](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs)、[发布](../../../crates/oasis7_world_state/src/world/economic_contract_publication.rs) |
-| 权限和资源 | 已有 current owner/identity resolver、定向 Data permission；普通 EmitResourceTransfer 检查 GeoPos 厘米距离为 0；旧 Settle 无同项显式检查 | 在一次提交上绑定两方 owner/identity、双方腿、当前位置和各方向 grant | 存在基础设施不证明完整合同接受已接入 | [owner](../../../crates/oasis7_runtime/src/world/industrial_control.rs)、[资源转移](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)、[Data permission](../../../crates/oasis7_world_state/src/state.rs) |
-| preview 与协议登记 | `preview_governed_module_command` 不调用 sandbox、不改 World；governed command 无 module state/emit/effect 输出时丢弃 staged clone。成功持久写 module state 或 emit 仍可计费 | 只读 preview 与无业务费用的持久提议/接受分别成立；最终提交才一起收费 | `Pure`、没有资源 transfer 或现有 preview 都不能证明提议登记免费；无费用登记路径尚未交付 | [命令入口](../../../crates/oasis7_runtime/src/world/cognition_command.rs)、[module 执行](../../../crates/oasis7_runtime/src/world/module_runtime.rs) |
-| 执行费用 | payer 来自 `module_artifact_owners[wasm_hash]`；compute 扣 Data、电费扣 Electricity，并转入世界资源 treasury | 合法 payer 必须在两名签署当事 Agent 内，所有资源费用进入已接受总额 | 旧 native 税公式不授予新模块税权；缺 owner 的跳过计费不构成免费授权 | [计费入口](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)、[计算/入账](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)、[目标计量合同](../wasm/wasm-interface.md#sr2-metering-contract) |
+| 旧 AtomicExchange | Settle 是 creator 向 counterparty 的一腿付款，带税、成功声誉奖励及限制；Open 到期已可扣 creator 声誉 | 两条明示资源腿同次提交；未提交不改变声誉，成功不新授奖励 | 旧协议不是双腿交换，也不满足 offered 零后果 | [校验][r2]、[到期](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs)、[发布][r3] |
+| Service | Open/Settle 明确拒绝 `service contracts unavailable: collateral/evidence/remedy not implemented`；原子到期筛选排除 Service | 此 profile 仍明确拒绝 | 没有新增服务义务、证据或救济 | [校验][r2]、[发布][r3] |
+| 权限和资源 | 已有 current owner/identity resolver、定向 Data permission；普通 EmitResourceTransfer 检查 GeoPos 厘米距离为 0；旧 Settle 无同项显式检查 | 在一次提交上绑定两方 owner/identity、双方腿、当前位置和各方向 grant | 存在基础设施不证明完整合同接受已接入 | [owner](../../../crates/oasis7_runtime/src/world/industrial_control.rs)、[资源转移][r1]、[Data permission](../../../crates/oasis7_world_state/src/state.rs) |
+| preview 与协议登记 | `preview_governed_module_command` 不调用 sandbox、不改 World；governed command 无 module state/emit/effect 输出时丢弃 staged clone。成功持久写 module state 或 emit 仍可计费 | 只读 preview 与无业务费用的持久提议/接受分别成立；最终提交才一起收费 | `Pure`、没有资源 transfer 或现有 preview 都不能证明提议登记免费；无费用登记路径尚未交付 | [命令入口](../../../crates/oasis7_runtime/src/world/cognition_command.rs)、[module 执行][r4] |
+| 执行费用 | payer 来自 `module_artifact_owners[wasm_hash]`；compute 扣 Data、电费扣 Electricity，并转入世界资源 treasury | 合法 payer 必须在两名签署当事 Agent 内，所有资源费用进入已接受总额 | 旧 native 税公式不授予新模块税权；缺 owner 的跳过计费不构成免费授权 | [计费入口][r5]、[计算/入账][r6]、[目标计量合同][r7] |
 | 消费面 | Simulator→Runtime 映射强制 AtomicExchange；B23/B24 target 仍 `missing_full_write` | 同源的提议、接受、提交和原件查询投影 | 旧 action ack、静态面板及 mapping 不证明新 profile 已可写 | [mapping](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/llm_sidecar_runtime_support.rs)、[B23](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-04-cr-001)、[B24](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-04-cr-002) |
 
 ## 4. 边界与结构
@@ -134,7 +134,7 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 
 每条 Data 腿都检查实际 sender→recipient 的当前有效 grant。若双方都转 Data，必须分别有 A→B 与 B→A，只有一向授权不够。Data 在本 profile 中是可扣减的资源余额；权限 grant 是准入条件，不是另一件已交付资产，也不因本交易被新增、撤销或转授。交易/执行费用进入 canonical world treasury 的 Data 使用合法系统费用 authority，不伪造对 treasury 的 Agent grant。
 
-完整 fee quote 只接受两类来源：已合法适用于此 profile 的交易费政策，以及 [Kernel/WASM 执行计量](../wasm/wasm-interface.md#sr2-metering-contract)。不引入公共 levy、新税率、任意 sink、返奖或 credit。旧 native `electricity_tax_bps/data_tax_bps/power_trade_fee_bps` 的存在不证明新 profile 可征收它们；只有明确 scope/version 的合法政策才可提供交易费，缺适用政策不得默认零费。
+完整 fee quote 只接受两类来源：已合法适用于此 profile 的交易费政策，以及 [Kernel/WASM 执行计量][r7]。不引入公共 levy、新税率、任意 sink、返奖或 credit。旧 native `electricity_tax_bps/data_tax_bps/power_trade_fee_bps` 的存在不证明新 profile 可征收它们；只有明确 scope/version 的合法政策才可提供交易费，缺适用政策不得默认零费。
 
 - 交易费本 profile 采用可判定的每腿同资产规则：`fee = floor(net_amount * effective_bps / 10000)`，`effective_bps` 为合法版本化政策给定的 `0..10000` 整数，payer 为该腿 sender，接收账为该世界对应资源 treasury。零费也必须是显式有效政策值。使用宽整数 checked 中间值，不能把旧 saturating 计算复制为新溢出语义。
 - 执行费引用完整 schedule descriptor/hash、canonical 输入/输出大小、effect/emit/new-state 等实际计数与确定性费用公式，不由 Agent 自报。当前公式的 compute 以 Data 计，electricity 以 Electricity 计；最终使用绑定的合法 schedule。payer 从该 artifact 的当前合法计费来源解析，必须是 A/B 中的一名 Agent，并由其 owner 接受两种资源的全部上限；第三方 payer、无 owner 或无法说明 source 的“免费”都为 `fee_profile_unsupported`。不能为了让交易成功改由请求者或对手承担。
@@ -170,7 +170,7 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；O7-REQ-b38abaf7-824d-4
 
 两入口消费同一 canonical outcome，不要求相同 UI，但字段含义和权限裁剪一致。签署正文缺失时显示不可接受及具体 blocker；结果未知时提供原件查询，不能默认继续接受或扣费。B23/B24 的 `missing_full_write` 只有真实接口、消费者和相应验收另行交付后才能改变；本文不改 target 板上的可写结论。
 
-本 profile 的因果读面复用 [DES-WR-IA-007](indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-007)，以现有 causal-decision receipt 引用本合同原件，不另造通用因果状态机。将 Agent 的建议理由、证据来源、预期资源收益、全部费用和不成交/修订/暂缓的替代方向，与世界验证事实和实际净结果分开。纠正最早生效点是成功提交前的修订或撤回到达 canonical 顺序：修订清空旧接受，撤回先赢则无效果关闭；提交先赢则只展示原实际结果，不能伪报纠正已撤销交换。失败/unknown 引用原请求并解释当前可做的下一步；私有 reasoning 不因因果解释公开。该承接限此交换的理由、取舍及纠正边界，不推导全部 IA003 路径已覆盖。
+本 profile 的因果读面复用 [DES-WR-IA-007][r8]，以现有 causal-decision receipt 引用本合同原件，不另造通用因果状态机。将 Agent 的建议理由、证据来源、预期资源收益、全部费用和不成交/修订/暂缓的替代方向，与世界验证事实和实际净结果分开。纠正最早生效点是成功提交前的修订或撤回到达 canonical 顺序：修订清空旧接受，撤回先赢则无效果关闭；提交先赢则只展示原实际结果，不能伪报纠正已撤销交换。失败/unknown 引用原请求并解释当前可做的下一步；私有 reasoning 不因因果解释公开。该承接限此交换的理由、取舍及纠正边界，不推导全部 IA003 路径已覆盖。
 
 ## 7. 状态、事务与持久化
 
@@ -195,7 +195,7 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 
 在合法有序输入上准备候选，候选写集包括：第二次校验的双方证明引用、两腿/全部费用的聚合余额 delta、treasury delta、履行赢家与终态、原 request 的精确结果、module-owned 状态、canonical event/sequence、execution commitment 和业务 receipt 引用。prepare 期间只能修改暂存值；module call、计费、序列号与事件也不能提前发布。最终 effect 集必须与签署 profile 完全一致。
 
-复用 [统一 ExecutionTransaction](../design.md#62-unified-executiontransaction-architecture-p0)、[authority commit seam](../design.md#runtime-authority-commit-recovery-target) 与 [generation 保存](../design.md#runtime-generation-persistence-design)。已合法 profile 的提交决定、parent/head/epoch、完整输入结果及去重事实达到规定持久条件后，才发布 `committed`。局部 clone 安装、journal append 或单机 fsync 不单独满足该边界；本机和独立故障域等条件由原权威合同决定，本文不降级。
+复用 [统一 ExecutionTransaction][r9]、[authority commit seam][r10] 与 [generation 保存](../design.md#runtime-generation-persistence-design)。已合法 profile 的提交决定、parent/head/epoch、完整输入结果及去重事实达到规定持久条件后，才发布 `committed`。局部 clone 安装、journal append 或单机 fsync 不单独满足该边界；本机和独立故障域等条件由原权威合同决定，本文不降级。
 
 receipt 复用正式 execution receipt/decision 的 identity 和 finality wrapper，增加本 profile 的绑定 payload：业务键、revision/terms/render digest、双方 owner/identity 与接受证明引用、实际校验 root/tick、位置/grant/费用版本来源、两腿净额、各方各资源总扣减、trade/meter breakdown、treasury 增量、前后 state commitment、履行终态及原 request 引用。业务 receipt 的 hash body 不嵌入尚未形成的 containing-block wrapper，避免递归承诺；签名原件和大证明按内容引用保留。
 
@@ -235,10 +235,10 @@ v1 采用确定结构上界：恰好两方、两腿、每 slot 至多一份当�
 
 | 场景 | 环境、规模与资源 | 预期响应 | 指标/阈值来源 | 验证入口 | 当前范围 |
 | --- | --- | --- | --- | --- | --- |
-| 双腿及费用 | 固定独立 world，2 owner/2 Agent/2 legs，合法规则/计量输入 | 精确整数守恒，零部分发布，receipt 一份 | §6.3 逐资源等式；无需吞吐推断 | [CF04](../../testing/manual/agent-mediated-contract-formation-acceptance.manual.md#cf-04-atomic) | 目标，未运行 |
+| 双腿及费用 | 固定独立 world，2 owner/2 Agent/2 legs，合法规则/计量输入 | 精确整数守恒，零部分发布，receipt 一份 | §6.3 逐资源等式；无需吞吐推断 | [CF04][r11] | 目标，未运行 |
 | 并发与重试 | 同合同至少两 submit；不同合同竞争同余额；撤回/修订同时到达 | 单业务赢家，所有 request 原结果稳定，不超支 | §7 canonical order/CAS/业务键 | [CF05](../../testing/manual/agent-mediated-contract-formation-acceptance.manual.md#cf-05-races) | 目标，未运行 |
 | 权限与呈现 | 当前/旧 owner、两个 Data 方向、受限读者、正文篡改 | 无越权签署、无权限效果、决定性字段不缺失 | §6.1/6.2/6.5 | [CF03](../../testing/manual/agent-mediated-contract-formation-acceptance.manual.md#cf-03-authority)、[CF07](../../testing/manual/agent-mediated-contract-formation-acceptance.manual.md#cf-07-read) | 目标，未运行 |
-| 边界与容量 | terms/command/注释/page 分别取阈值和阈值+1；过期等号；金额/treasury 上界 | 有界解析和确定拒绝，旧原件仍可查 | 本节结构上界、合法 manifest 限额和 checked 数值 | [CF02](../../testing/manual/agent-mediated-contract-formation-acceptance.manual.md#cf-02-terms)、[CF04](../../testing/manual/agent-mediated-contract-formation-acceptance.manual.md#cf-04-atomic) | 目标，未运行 |
+| 边界与容量 | terms/command/注释/page 分别取阈值和阈值+1；过期等号；金额/treasury 上界 | 有界解析和确定拒绝，旧原件仍可查 | 本节结构上界、合法 manifest 限额和 checked 数值 | [CF02](../../testing/manual/agent-mediated-contract-formation-acceptance.manual.md#cf-02-terms)、[CF04][r11] | 目标，未运行 |
 | 崩溃与确定恢复 | prepare 前后、持久决定、回复前、snapshot/replay；同一候选和合法 profile | 只恢复原效果/原拒绝；unknown 期间不错误续写 | §7.3 与 G1/G2/G3；真实故障域另取证 | [CF06](../../testing/manual/agent-mediated-contract-formation-acceptance.manual.md#cf-06-recovery) | 目标，未运行 |
 
 本文不新增延迟/吞吐 SLO，没有硬件、并发生产分布和样本窗口时不声称性能达标。实现应按主键和有界 revision/expiry 索引访问，不能为一次签署扫描全世界合同或历史；容量失败不删除 receipt 或降级去重。
@@ -312,16 +312,16 @@ native Alliance/EconomicContract 继续为 `Compatibility keep`。现有 Open/Ac
 ## 13. 一般主体、多方与长期受托的完整形成合同
 
 - 核对日期与基线：2026-11-05；输入 ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81。以下是目标 common contract v2；不声称基线已具备组织普通签约、通用持有、免费协议登记或各 family executor。
-- 玩法 authority：[一般形成政策](../../game/gameplay/gameplay-agent-mediated-contract-formation-policy.prd.md#formation-policy-principals)。原产品要求及 AC 沿用 CR001；不新增 Trace、native 合同 enum、平行余额/履约账或独立服务。
+- 玩法 authority：[一般形成政策][r12]。原产品要求及 AC 沿用 CR001；不新增 Trace、native 合同 enum、平行余额/履约账或独立服务。
 - 目标是同一可验证形成组合覆盖全部已采纳履约族；结构上界和原领域更严约束合取。未知扩展仍拒绝，但不能以禁用所有新族作为设计完成。
 
 ### 13.1 分配、当前状态与职责
 
 一般形成的九条需求承接关系统一维护在 [§2.1 需求承接与分配表](#contract-formation-allocation-map) 中；本节与后续 §13.2–13.12 保留共同条款、主体授权、必需接受、累计暴露、履约族交接、共同激活、费用容量、共同恢复与共同读面的具体设计和独立验收义务。
 
-**当前来源与目标差别。** 基线 [ResourceKind](../../../crates/oasis7_agent_api/src/world_action/support.rs) 只有 Electricity/Data；[普通转移校验](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)检查正数、Agent、厘米共址及定向 Data grant。[物料准备器](../../../crates/oasis7_world_state/src/state/industry_transition/material_transfer.rs)提供原 ledger/transfer receipt 的 prepare/install；它本身不补足代表授权。[组织启用](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_registration_commands.rs)与 [charter 校验](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_helpers.rs)只证明已有连续性来源的 founder、当前控制绑定和准确治理校验机制；其权利不覆盖普通业务签约。[治理绑定](../../../crates/oasis7_world_state/src/world_rules.rs)核对原 proposer、Passed 与完整命令 description，不是任意提案均有权限。新业务附件与一般形成 adapter 仍须实施。
+**当前来源与目标差别。** 基线 [ResourceKind][r13] 只有 Electricity/Data；[普通转移校验][r1]检查正数、Agent、厘米共址及定向 Data grant。[物料准备器][r14]提供原 ledger/transfer receipt 的 prepare/install；它本身不补足代表授权。[组织启用](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_registration_commands.rs)与 [charter 校验](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_helpers.rs)只证明已有连续性来源的 founder、当前控制绑定和准确治理校验机制；其权利不覆盖普通业务签约。[治理绑定](../../../crates/oasis7_world_state/src/world_rules.rs)核对原 proposer、Passed 与完整命令 description，不是任意提案均有权限。新业务附件与一般形成 adapter 仍须实施。
 
-[计量算术](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)与 [payer 解析](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)仍是实际执行费来源；当前缺 owner 跳过路径不可用作新协议的合法零费来源。源码只读说明可复用 seam，不证明目标事务、业务授权或消费者已接通。
+[计量算术][r6]与 [payer 解析][r5]仍是实际执行费来源；当前缺 owner 跳过路径不可用作新协议的合法零费来源。源码只读说明可复用 seam，不证明目标事务、业务授权或消费者已接通。
 
 共同形成由原 family executor 执行确定性 validation/prepare。形成的提议、接受、激活证明嵌入该 family 的 versioned instance state/receipt；它不是另一个可变 formation instance、额外 sandbox 调用或第二份 obligation/outcome ledger。Kernel 拥有余额/hold、原 authority/usage 和根提交；普通组织业务附件由原治理的受保护状态保存，不能由合同模块自行补签。
 
@@ -358,7 +358,7 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 
 个人 source 沿原 current owner/identity/grant adapter。组织 source 为 OrganizationContractSigningClauseV2：引用原 organization ID、charter hash、完整初始化成员/controller snapshot root、准确治理决定及以下固定字段：稳定批准主体 roster、签署门槛、可委派 action/family/source/object/risk/cumulative limits、任期/撤销/修订规则、world 和当前 revision。它是原治理作用于原组织的 typed 业务附件，不替换 AllianceState.charter，不扩张 OrganizationContinuityCharterV1。
 
-首次安装按[普通签约政策](../../game/gameplay/gameplay-agent-mediated-contract-formation-policy.prd.md#formation-policy-principals)核对 founder 当前控制证明、完整现成员去重主体的全体同意、当前组织/charter/root，以及治理对准确安装 payload 的决定和 finality。治理 payload 必须包含本附件全部字段和请求主体，不能只核对 title、Passed 或一段解释；现有接口不能表达/验证该 binding 时由同一治理 adapter 实施 typed 提交，不用未受治理的本地 registry 代替。
+首次安装按[普通签约政策][r12]核对 founder 当前控制证明、完整现成员去重主体的全体同意、当前组织/charter/root，以及治理对准确安装 payload 的决定和 finality。治理 payload 必须包含本附件全部字段和请求主体，不能只核对 title、Passed 或一段解释；现有接口不能表达/验证该 binding 时由同一治理 adapter 实施 typed 提交，不用未受治理的本地 registry 代替。
 
 founder 仅参与初次引导，不因此拥有永久安装、修订、代签或资金处置权。之后每份 mandate 由上一有效附件的 1..16 名批准主体按已签门槛产生准确授权；附件/批准人自身修订须上一附件全体批准主体和准确治理更新。所有批准 proof 绑定稳定 personal principal、当前合法 key/source、原角色任期和原附件 revision；Agent 交接不转移该角色。扩展资金/权利源另需实际有权者同意。控制来源/组织/charter 不匹配、风险冻结或无法证明当前来源时停止新签约，已成立责任不删除。
 
@@ -421,17 +421,17 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 | --- | --- | --- |
 | immediate_exchange_v2 | 1..64 明示有向腿，2..32 principal；只接下方三类有限资产：Electricity/Data、符合原 direct 条件的物料、同世界原 MainToken 的自由 liquid balance。所有腿须一次真实完成，各来源权利及原转移 nonce 分别验证 | 下方原准备器与本文 §13.7 同次安装，形成直接 fulfilled；任何 transit、未来服务或外部 OC/桥付款不混入此 family |
 | power_service_v1 | 原两个个人、检查点、价格/抵押/费用/救济；仅显式选择 v1 时使用原规则 | [原形成](checkpoint-power-service-fulfillment.design.md#service-formation)唯一拥有其数据；不将新组织接受偷偷送入旧 v1 |
-| continuing_service_v2：供能、维护/维修 | 资源净交付，或原设施/维护操作、物料/电力输入、验收 predicate、工作时界、各方责任和费用 | [service-obligations](continuing-service-fulfillment-and-remedies.design.md#service-obligations)、[service-activation](continuing-service-fulfillment-and-remedies.design.md#service-activation)创建原服务单位及权利；[service-domain-evidence](continuing-service-fulfillment-and-remedies.design.md#service-domain-evidence)消费真实资源/维护 receipt |
+| continuing_service_v2：供能、维护/维修 | 资源净交付，或原设施/维护操作、物料/电力输入、验收 predicate、工作时界、各方责任和费用 | [service-obligations](continuing-service-fulfillment-and-remedies.design.md#service-obligations)、[service-activation](continuing-service-fulfillment-and-remedies.design.md#service-activation)创建原服务单位及权利；[service-domain-evidence][r15]消费真实资源/维护 receipt |
 | continuing_service_v2：运输 | cargo 原量及 ledger、物理路线/地点、目的地接收、保管/所有权和支付里程碑、损耗/返程责任 | 同一服务 executor 消费 [跨区原件](cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-001)及其里程碑，责任/退出由 [service-scoped-recovery](continuing-service-fulfillment-and-remedies.design.md#service-scoped-recovery)；不以运输 ACK、arrival 或库存增加独自证明商业履约 |
-| continuing_service_v2：共同工作 | 有限工业/其他已采用工作单元，原 worker/source、依赖和精确完成判据；R&D 工作须同时有其原 charter | [service-parties-liability](continuing-service-fulfillment-and-remedies.design.md#service-parties-liability)、[service-domain-evidence](continuing-service-fulfillment-and-remedies.design.md#service-domain-evidence)拥有实质结果和未满足范围，组织/多方各自 cap 与程序机会分开 |
-| rd_charter / rd_epoch / rd_share_transfer | 原工作范围、角色/权益/来源、实际 payer、组织代表 mandate 和该次全体必需接受；不新增未声明收益 | [rd-charter-activation](rd-charter-provenance-and-share-transfer.design.md#rd-charter-activation)、[rd-charter-membership-epochs](rd-charter-provenance-and-share-transfer.design.md#rd-charter-membership-epochs)、[rd-share-transfer](rd-charter-provenance-and-share-transfer.design.md#rd-share-transfer)在原 RD executor 内验证/激活；贡献、slot/bps/E、许可与收益仍在原域 |
+| continuing_service_v2：共同工作 | 有限工业/其他已采用工作单元，原 worker/source、依赖和精确完成判据；R&D 工作须同时有其原 charter | [service-parties-liability](continuing-service-fulfillment-and-remedies.design.md#service-parties-liability)、[service-domain-evidence][r15]拥有实质结果和未满足范围，组织/多方各自 cap 与程序机会分开 |
+| rd_charter / rd_epoch / rd_share_transfer | 原工作范围、角色/权益/来源、实际 payer、组织代表 mandate 和该次全体必需接受；不新增未声明收益 | [rd-charter-activation](rd-charter-provenance-and-share-transfer.design.md#rd-charter-activation)、[rd-charter-membership-epochs][r16]、[rd-share-transfer](rd-charter-provenance-and-share-transfer.design.md#rd-share-transfer)在原 RD executor 内验证/激活；贡献、slot/bps/E、许可与收益仍在原域 |
 
 source adapter 的正向判据不是一个 supported=true：必须返回真实 producer/schema、当前 authority、原对象/数量、domain effect identity、费用节点、依赖和有限恢复出口，并证明本次 family write set 正好消费它们。即时族有限资产目录如下，不用“其他合法资产”暗留未定义入口。
 
 | 资产族 | 原实际来源与权威 | 接收的准确边界 |
 | --- | --- | --- |
-| Electricity / Data | [ResourceKind](../../../crates/oasis7_agent_api/src/world_action/support.rs)、[普通转移](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)及当前 owner/Data grant | 两类原 Agent 余额；每方向 Data grant、canonical 共址、完整 gross/hold 及费用都满足。不能用“同地点”字符串代替厘米共址。 |
-| 物料 | 原 MaterialLedgerId/kind/quantity、owner/source/产品准入；[PreparedMaterialTransfer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transfer.rs)及 [原运行合同](../prd.md#industrial-execution-status-and-authority-matrix) | 只接原合法 direct 条件：零距离、无 route/path binding、auto_reroute=false，真实 sender/recipient/来源权限成立。显式 path 即使零距离也不降为 direct；跨地或在途走运输族。仅存物料记录不授予转移/生产权。 |
+| Electricity / Data | [ResourceKind][r13]、[普通转移][r1]及当前 owner/Data grant | 两类原 Agent 余额；每方向 Data grant、canonical 共址、完整 gross/hold 及费用都满足。不能用“同地点”字符串代替厘米共址。 |
+| 物料 | 原 MaterialLedgerId/kind/quantity、owner/source/产品准入；[PreparedMaterialTransfer][r14]及 [原运行合同](../prd.md#industrial-execution-status-and-authority-matrix) | 只接原合法 direct 条件：零距离、无 route/path binding、auto_reroute=false，真实 sender/recipient/来源权限成立。显式 path 即使零距离也不降为 direct；跨地或在途走运输族。仅存物料记录不授予转移/生产权。 |
 | 同世界 native MainToken | 当前 main_token_balances 的自由 liquid_balance、原账户控制/签名绑定；[Action 校验](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core_main_token.rs)、[PreparedMainTokenMonetaryEvent](../../../crates/oasis7_world_state/src/world/main_token_monetary_publication.rs)、[原签署上下文](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-signed-metadata) | exact world/chain/network/asset 与真实 from/to 账户、原已签 nonce/数量/期限逐项验证，最终 source nonce 与余额同根；同一账户多腿按所签原 nonce 顺序验证。签了 common terms 不替代原 token auth，client_request_id 不替代 consensus nonce。 |
 
 MainToken 接收仅限该同一世界原资产的合法可转余额；不接 vested、restricted_starter_claim_balance、受限 liquid starter OC、指定用途支持、节点积分或未解除负担，也不把链上到账/外部 OC/newapi 桥当世界资金。引用的理想交易 fee quote 仍只是 metadata，不授权 sponsor/priority fee 或实际扣费；原费用不存在时不创造新税/兑换。外部链/跨 shard 原子交易不是本族目标。除上述三类外，设施/Agent 控制权、R&D 份额、license、治理资格和个人 credential 不包装成即时资产腿；其中已有采纳的 R&D 显式份额转移、服务继受仍走上表各自原领域正向合同。
@@ -451,7 +451,7 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 2. 验证准确完整正文、必需集合、全部当前授权/任期及同版接受，当前 family/activation/时间/政策；完整请求须全在授权范围。
 3. 从同一 parent 取各 source 可用量、全部原负担及 D/O/C、真实 payer、全生命周期 graph/fee/remedy 预算；逐项和聚合一起核对。
 4. 调用原 family 的 bounded prepare；获得其全部原义务、hold、费用/treasury、nonce、usage、业务赢家、receipt/journal/outbox 候选。完整实际写集与签署 body/graph 完全匹配，多余、遗漏或跨实例 fallback 整批拒绝。
-5. 使用原 [ExecutionTransaction](../design.md#62-unified-executiontransaction-architecture-p0) 和 [权威决定](../design.md#runtime-authority-commit-recovery-target)一次持久提交后发布。业务 payload 只引用已可确定的前件、摘要和当前事实，containing-block/finality wrapper 不进入自身摘要。
+5. 使用原 [ExecutionTransaction][r9] 和 [权威决定][r10]一次持久提交后发布。业务 payload 只引用已可确定的前件、摘要和当前事实，containing-block/finality wrapper 不进入自身摘要。
 
 Activate 成功 receipt 绑定 common terms/render、原 family terms digest、各 principal/代表/来源/nonce、当前 validation parent/tick、family policy/activation、完整义务及 hold refs、实际费用和 usage delta、受签 source_projection_use 或明确未采用、前后 commitment、原 request 与领域状态。它不另外拥有一份财务终态；instant 引用 fulfilled effects，service 引用新 active obligations，RD 引用 charter/epoch/rights 的原真实状态。
 
@@ -474,7 +474,7 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 
 这里的输入/输出是实际 encoder 得到的完整 invocation envelope，包括旧/新 state、完整命令、嵌套 payload、proof/签名/refs、返回值及所有外层字段；不是原始 state 或正文长度。byte string 与 Vec<uint8> 数组分别按实际编码计，数组每元素的 CBOR head、再次封装和 map/array/字符串头均不能省。接受前序列化完整候选 envelope 校验上界，执行后再校验完整真实输出；任一超限在发布前整项拒绝，不能截断 proofs/state、丢闭合字段或用上次较小输入估费。多个子上限不承诺能同时装满；完整正向编码形状及超限反例由 CF14 独立核对。
 
-**实际 ABI 的双层封装。** [ModuleCommandEnvelope 与 ModuleCallInput/Output](../../../crates/oasis7_wasm_abi/src/lib.rs)中的 `payload`、`action/state/new_state` 仍是原 `Vec<u8>` 整数数组；[canonical codec](../../../crates/oasis7_wasm_abi/src/canonical_cbor.rs)只规范 map 顺序，不把这些数组转为 byte string。[命令执行路线](../../../crates/oasis7_runtime/src/world/module_runtime.rs)先把 typed payload bytes 放入含 namespace/name/schema_version/schema_hash/payload 的命令封套，编码后再放进 `ModuleCallInput.action`。因此 payload→命令→调用有两层数组扩大；`state` 另经其自己的数组封装。完整输入使用真实 `ctx/action/state` 字段和 host 注入的 caller/origin/limits/版本等字段，不用自造的 `input=payload` wrapper 代算。输出按实际 `new_state/effects/emits/output_bytes` 及适用可选字段编码；`output_bytes` 是数值计数字段，不能用它携带另一份业务结果或信其自报长度，业务 receipt 放原 state/emit 并以真实 serialization 计量。
+**实际 ABI 的双层封装。** [ModuleCommandEnvelope 与 ModuleCallInput/Output](../../../crates/oasis7_wasm_abi/src/lib.rs)中的 `payload`、`action/state/new_state` 仍是原 `Vec<u8>` 整数数组；[canonical codec](../../../crates/oasis7_wasm_abi/src/canonical_cbor.rs)只规范 map 顺序，不把这些数组转为 byte string。[命令执行路线][r4]先把 typed payload bytes 放入含 namespace/name/schema_version/schema_hash/payload 的命令封套，编码后再放进 `ModuleCallInput.action`。因此 payload→命令→调用有两层数组扩大；`state` 另经其自己的数组封装。完整输入使用真实 `ctx/action/state` 字段和 host 注入的 caller/origin/limits/版本等字段，不用自造的 `input=payload` wrapper 代算。输出按实际 `new_state/effects/emits/output_bytes` 及适用可选字段编码；`output_bytes` 是数值计数字段，不能用它携带另一份业务结果或信其自报长度，业务 receipt 放原 state/emit 并以真实 serialization 计量。
 
 本 v2 family 的内部 codec 明确将 `Hash32` 和 `Signature64` 分别编码为固定32/64字节 CBOR byte string；接受项按 `(principal_index, source_commitment, revision, terms_digest, render_digest, nonce, expires, approvals)` 编码，`approvals` 为按原批准 roster index 排序且不重复的 `(roster_index, Signature64)` tuples。字段顺序和类型随本 v2 schema 固定，完整原 principal/roster/mandate 通过已经验证且可受权取回的 exact 原件解析；这不是删字段、截断身份/签名或把一个 hash 当权限。旧 v1 字节和 host Vec wire 不改变。opaque proof 的实际编码及原件验证成本仍须完整计算；不能仅把类型命名为 bstr 却继续使用 Vec 的数组序列化。
 
@@ -508,7 +508,7 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 
 撤权、到期、组织保护、退役或账户控制变化先阻止新代理效果，按 [IA011](indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-011)重评所有待决请求。先已合法形成的义务继续沿原领域狭义处分权和当前可用资源处理；普通Data grant/representative撤销不抹除债权。资产处置前必须保存原负担与有效收款路径，无法安全返还时维持原hold/return_pending，不能把资金暴露给新owner或旧代表。
 
-继受/epoch是原领域的一次明确、有界追加：完整列出受影响旧principal及新principal，使用当前同版接受和真实新预算；原单位、未决case、spent和历史归因不重新编号。新旧权威范围在同次domain handoff缩减/激活，没有重叠executor；未知或不可分范围先恢复，不接受只在common层“已换人”。服务按 [service-succession](continuing-service-fulfillment-and-remedies.design.md#service-succession)，RD按 [rd-charter-membership-epochs](rd-charter-provenance-and-share-transfer.design.md#rd-charter-membership-epochs)与原rights规则。
+继受/epoch是原领域的一次明确、有界追加：完整列出受影响旧principal及新principal，使用当前同版接受和真实新预算；原单位、未决case、spent和历史归因不重新编号。新旧权威范围在同次domain handoff缩减/激活，没有重叠executor；未知或不可分范围先恢复，不接受只在common层“已换人”。服务按 [service-succession](continuing-service-fulfillment-and-remedies.design.md#service-succession)，RD按 [rd-charter-membership-epochs][r16]与原rights规则。
 
 升级/禁用必须保留当前合法读取和原义务drain；旧签署不授权新artifact或更宽能力。新合法activation须明确兼容原schema、原费用来源/计数、lineage及有限退出；不兼容且无合法结清/明确迁移的破坏性更新拒绝。回滚版本不能读全当前generation则只读隔离，禁止删字段、丢usage/nonce或恢复旧快照后再执行。metadata/receipt与原件可按原storage治理归档，但最低去重及原责任/证明依赖不按普通TTL删除。
 
@@ -521,7 +521,7 @@ API、Agent和Viewer消费原 family canonical outcome：terms/render及政策�
 
 最少区分 nonbinding、accepted_pending_validation、activated、work_started、partial/fulfilled、responsibility_final、paid/return_pending 和 outcome_unknown；实际状态由原family表达，不强行统一enum。receipt证明的是其准确scope，形成不证明未来交付，R&D接受不证明贡献，付款不证明人格/声誉/治理权。只读声誉消费者仍须原 [reputation-source](contextual-reputation-evidence-and-review.design.md#reputation-source) 和情境/受众允许；不存在“签了合同自动加分”。
 
-因果说明复用 [IA007](indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-007)：意图/实际建议理由和证据、全部stakes、无合同及改条款替代、撤回/撤权最早生效点、原世界后果。只读说明可润色，不能改签署正文或自行产生缺失字段。unknown给原件查询；过期/漂移给重新报价；权限不足给准确重新授权/缩小新条款/停止；未支持域给可读未支持及原义务安全退出，不伪造一个可点击的完成动作。
+因果说明复用 [IA007][r8]：意图/实际建议理由和证据、全部stakes、无合同及改条款替代、撤回/撤权最早生效点、原世界后果。只读说明可润色，不能改签署正文或自行产生缺失字段。unknown给原件查询；过期/漂移给重新报价；权限不足给准确重新授权/缩小新条款/停止；未支持域给可读未支持及原义务安全退出，不伪造一个可点击的完成动作。
 
 ### 13.11 独立验证映射
 
@@ -536,3 +536,20 @@ API、Agent和Viewer消费原 family canonical outcome：terms/render及政策�
 实施前必须交付：普通组织typed附件与current mandate adapter；无业务费的有界协议登记；原usage各purpose和全路径资产保护；各family完整write set/激活/真实executor；准确原件查询和当前受众；费用、程序、drain和升级恢复；正式API/Agent/Viewer消费。缺少运行前置时禁用相关写入口并保留原件，不声称设计即readiness。已采纳维护/运输/协作的正向政策已由上方精确服务合同承接，不把它们改为永久非目标。
 
 旧§1–12、CF01–08及其固定历史证据保留；v2新增作用域不回灌旧native EconomicContract或v1。产品设计状态只依本节与CR002/CR003实际组合完整性更新；实现状态、治理启用、真实恢复与玩家验收继续按各真实候选分别确认。
+
+[r1]: ../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs
+[r2]: ../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs
+[r3]: ../../../crates/oasis7_world_state/src/world/economic_contract_publication.rs
+[r4]: ../../../crates/oasis7_runtime/src/world/module_runtime.rs
+[r5]: ../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs
+[r6]: ../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs
+[r7]: ../wasm/wasm-interface.md#sr2-metering-contract
+[r8]: indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-007
+[r9]: ../design.md#62-unified-executiontransaction-architecture-p0
+[r10]: ../design.md#runtime-authority-commit-recovery-target
+[r11]: ../../testing/manual/agent-mediated-contract-formation-acceptance.manual.md#cf-04-atomic
+[r12]: ../../game/gameplay/gameplay-agent-mediated-contract-formation-policy.prd.md#formation-policy-principals
+[r13]: ../../../crates/oasis7_agent_api/src/world_action/support.rs
+[r14]: ../../../crates/oasis7_world_state/src/state/industry_transition/material_transfer.rs
+[r15]: continuing-service-fulfillment-and-remedies.design.md#service-domain-evidence
+[r16]: rd-charter-provenance-and-share-transfer.design.md#rd-charter-membership-epochs

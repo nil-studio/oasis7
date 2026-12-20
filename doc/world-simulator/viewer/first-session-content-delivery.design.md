@@ -3,13 +3,13 @@
 - 主责：`game_visual_interaction_designer`；所属模块为[智能体、世界模拟与交互](../../product/agents-world-simulation/prd.md)，专业入口为 [Viewer](README.md)。`viewer_engineer` 负责实际消费者，玩法和 Runtime 继续拥有规则与结算。
 - 生命周期：`active`。适用于 `starter-industrial-smelter-to-assembler-v1` / `production_only` 的 Viewer 内容制作与验收；pure API 仅作为同义核对入口。
 - 审读基线：`b442bf9350832825f6ba98eea2b9865a669cd22b` 的产品合同、源码和仓库素材。本文的建议文案是设计交付，不表示已替换运行文案；实际运行结果回到消费它的 PR 与原证据入口。
-- 上游：[首局具体样本](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#first-session-concrete-sample)、[首产物结算合同](../../game/gameplay/gameplay-industrial-starter-completion-contract.prd.md#3-五阶段结算表)、[玩家可读表面](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)。具体 Trace refs 见 §2.1。
+- 上游：[首局具体样本](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#first-session-concrete-sample)、[首产物结算合同][r8]、[玩家可读表面](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)。具体 Trace refs 见 §2.1。
 
 ## 1. 问题、目标与范围
 
-首局以[最小可独立游玩](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#minimum-independent-play)为学习目标，一笔可解释的生产是其中的体验载体。Viewer 已有成果卡、反馈、恢复预览和示意稿。本专题补齐它们作为可维护内容的交接：什么事实可以写成什么话、哪些内容能复用、编辑源在哪里、如何检查后交给实际入口。
+首局以[最小可独立游玩][r9]为学习目标，一笔可解释的生产是其中的体验载体。Viewer 已有成果卡、反馈、恢复预览和示意稿。本专题补齐它们作为可维护内容的交接：什么事实可以写成什么话、哪些内容能复用、编辑源在哪里、如何检查后交给实际入口。
 
-玩家应能从同一对象的内容读出当前目标、本次投入、已确认结果、主要阻塞与下一步，并分清首笔铁锭、持续生产能力、Assembler 候选及交付。本设计拥有内容单元、表达与制作规格；产品选择沿[首局配对设计](../../product/world-rules-core-gameplay/first-session-and-continuation.design.md#des-first-concrete-sample)，页面布局沿[首局交互](viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction)，不复制数值、权限、状态机或进度权威。
+玩家应能从同一对象的内容读出当前目标、本次投入、已确认结果、主要阻塞与下一步，并分清首笔铁锭、持续生产能力、Assembler 候选及交付。本设计拥有内容单元、表达与制作规格；产品选择沿[首局配对设计][r10]，页面布局沿[首局交互][r11]，不复制数值、权限、状态机或进度权威。
 
 本范围交付中文内容建议、原有双语标签的复用约束、实际文件索引与验证方法。它不新增剧情、配方、模型、音频或官方英文译文；稳定窗口、terminal-admission、批量美术生产和正式发行分别由原专业范围承接。
 
@@ -37,9 +37,9 @@
 
 | 依赖 | 主责合同与本内容的消费边界 |
 | --- | --- |
-| 规则、报价、输入与实际结算 | [M4 同方案绑定](../m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)拥有 factory/recipe/batches、消费账本及报价失效；[未知结果与恢复](../m4/industrial-resource-flow-contract.design.md#request-outcome-observation-separation)拥有原请求处置。内容只解释结果，不以另一账本或示例常量补全。 |
-| 反馈、权限与恢复 | [反馈隔离](viewer-control-plane-split-live-playback.design.md#gameplay-feedback-isolation)和[原请求回读](viewer-control-plane-split-live-playback.design.md#gameplay-original-result-lookup)拥有身份 fence、原请求与结果可见性；内容保留其归属与未知边界。 |
-| 布局、渲染、资源与性能 | [首局交互](viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction)、[资源交付](viewer-gameplay-release-experience-overhaul.design.md#viewer-payload-delivery)及[预算验证](viewer-gameplay-release-experience-overhaul.design.md#viewer-performance-verification)拥有实际加载、恢复、性能和环境选择；本次不新增 renderer 或性能预算。 |
+| 规则、报价、输入与实际结算 | [M4 同方案绑定][r12]拥有 factory/recipe/batches、消费账本及报价失效；[未知结果与恢复](../m4/industrial-resource-flow-contract.design.md#request-outcome-observation-separation)拥有原请求处置。内容只解释结果，不以另一账本或示例常量补全。 |
+| 反馈、权限与恢复 | [反馈隔离](viewer-control-plane-split-live-playback.design.md#gameplay-feedback-isolation)和[原请求回读][r13]拥有身份 fence、原请求与结果可见性；内容保留其归属与未知边界。 |
+| 布局、渲染、资源与性能 | [首局交互][r11]、[资源交付](viewer-gameplay-release-experience-overhaul.design.md#viewer-payload-delivery)及[预算验证](viewer-gameplay-release-experience-overhaul.design.md#viewer-performance-verification)拥有实际加载、恢复、性能和环境选择；本次不新增 renderer 或性能预算。 |
 
 ## 3. 内容与表现设计条款
 
@@ -48,10 +48,10 @@
 
 | 内容对象 | 已核实的编辑/规则来源 | 本专题的使用方法 |
 | --- | --- | --- |
-| profile 与后继资格 | [starter_industrial.rs](../../../crates/oasis7_world_state/src/state/starter_industrial.rs)定义 profile/revision、完成边界与只读 feasibility | 先核当前候选的实际 profile；缺 authority 显示原因和恢复条件，不默认采用 production_only。 |
-| Smelter、Assembler | [canonical factory catalog](../../../crates/oasis7_agent_api/src/world_quote/factory_catalog.rs)；`factory.smelter.mk1`、`factory.assembler.mk1` | 已有合法 Smelter 不重复建造；Assembler 只在当前规则允许时作为后继候选。材料、用电、时长与槽位读取实际规则/报价，不抄进文案。 |
-| 铁锭生产内容 | [canonical recipe catalog](../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs)的 `recipe.smelter.iron_ingot` | 基线 native 配方包含 `iron_ore`、`carbon_fuel` 输入，`iron_ingot` 产出及 `slag` 副产物。实际方案/结果按消费来源逐项展示；图稿只含 iron_ore 的示例不能成为完整成本。其他 module-backed 配方按自己的 authority 核对。 |
-| 已结算成果 | [首产物合同](../../game/gameplay/gameplay-industrial-starter-completion-contract.prd.md#4-currenttarget-evidence-cutline)、[成果归一化](../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome.js)与[现有成果卡](../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome_card.jsx) | 源码已有实际投入/产出、owner、job/tick、首产物及候选分离的读面。前端字段校验不代替上游 owner/profile/ledger 的权威核验。 |
+| profile 与后继资格 | [starter_industrial.rs][r14]定义 profile/revision、完成边界与只读 feasibility | 先核当前候选的实际 profile；缺 authority 显示原因和恢复条件，不默认采用 production_only。 |
+| Smelter、Assembler | [canonical factory catalog][r15]；`factory.smelter.mk1`、`factory.assembler.mk1` | 已有合法 Smelter 不重复建造；Assembler 只在当前规则允许时作为后继候选。材料、用电、时长与槽位读取实际规则/报价，不抄进文案。 |
+| 铁锭生产内容 | [canonical recipe catalog][r16]的 `recipe.smelter.iron_ingot` | 基线 native 配方包含 `iron_ore`、`carbon_fuel` 输入，`iron_ingot` 产出及 `slag` 副产物。实际方案/结果按消费来源逐项展示；图稿只含 iron_ore 的示例不能成为完整成本。其他 module-backed 配方按自己的 authority 核对。 |
+| 已结算成果 | [首产物合同](../../game/gameplay/gameplay-industrial-starter-completion-contract.prd.md#4-currenttarget-evidence-cutline)、[成果归一化][r2]与[现有成果卡][r1] | 源码已有实际投入/产出、owner、job/tick、首产物及候选分离的读面。前端字段校验不代替上游 owner/profile/ledger 的权威核验。 |
 
 <a id="content-units"></a>
 ### 3.2 可直接交接的首局内容矩阵
@@ -62,15 +62,15 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 
 | 单元与触发事实 | 玩家首读与反馈内容 | 表达依据与实际入口 | 未证或不可替代范围 |
 | --- | --- | --- | --- |
-| C01：同一 fresh feasibility 给出当前可用首局候选 | “生产第一笔铁锭，再评估后继生产能力。”同时说明当前对象、主要投入/缺口与可选的暂缓路径；无安全链时改为“当前无法确认安全的首产物方案：{原因}。” | [首局样本](../../product/world-rules-core-gameplay/first-session-and-continuation.design.md#des-first-concrete-sample)；原 Next Move | 采用目标不扣料；开放 Assembler 候选不表示铁锭已转入其建设消费账本，材料可用性仍按实际取得/转移事实核对。 |
+| C01：同一 fresh feasibility 给出当前可用首局候选 | “生产第一笔铁锭，再评估后继生产能力。”同时说明当前对象、主要投入/缺口与可选的暂缓路径；无安全链时改为“当前无法确认安全的首产物方案：{原因}。” | [首局样本][r10]；原 Next Move | 采用目标不扣料；开放 Assembler 候选不表示铁锭已转入其建设消费账本，材料可用性仍按实际取得/转移事实核对。 |
 | C02：尚无合法可用 Smelter，或建厂结果已确认 | 准备时先表达可用地点、建设资格和可支配建材的当前缺口、取得路径及主要承诺；接受时显示“建厂请求已接受，等待建设结果”；只有真实建成后转为工厂就绪。已有合法工厂直接核对当前状态。 | [普通账号首厂路径](../../product/world-rules-core-gameplay/ordinary-account-first-factory-bootstrap.design.md)、[首产物因果链](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；原合法取得/建设动作与行动回执 | 缺少实际取得入口时说明 blocker 和真实替代/暂缓路径，不以预置资产代替；选中、预览或接受均不是建成，不承诺 Agent 已支持代建。 |
-| C03：取得与正式动作同源的固定方案/报价 | “核对本次方案：{工厂} · {配方} · {批次}。”呈现实际材料、能源、消费账本、预计产出与副产物等已发布决策信息；独立可编辑查询标“仅查询，尚未配置提交方案”。 | [M4 同方案绑定](../m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)；现有 Gameplay Details/Quote | 报价不预留资源；未发布单位不自造 kWh 等单位；未知副产物不按“没有副产物”展示。 |
+| C03：取得与正式动作同源的固定方案/报价 | “核对本次方案：{工厂} · {配方} · {批次}。”呈现实际材料、能源、消费账本、预计产出与副产物等已发布决策信息；独立可编辑查询标“仅查询，尚未配置提交方案”。 | [M4 同方案绑定][r12]；现有 Gameplay Details/Quote | 报价不预留资源；未发布单位不自造 kWh 等单位；未知副产物不按“没有副产物”展示。 |
 | C04：当前权威主 blocker 或明确拒绝 | “当前受阻：{主要原因}。”随后列当前已保留/已消费值、真实可用动作及复查条件；材料不足指向当前消费账本，电力不足指向当前有效约束。无可执行恢复只交还下一决策。 | [恢复查询](viewer-gameplay-release-experience-overhaul.design.md#subject-capability-recovery-query)、[失败说明](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；原 blocker/fallback 区 | 等待、补足、减量、改道只在当前动作真实支持时出现；现有 fallback 比较卡本身没有执行按钮。 |
-| C05：当前适用权威状态明确确认尚未结算，并能区分已接受未开始与正在执行 | 已接受未开始：“生产请求已接受，尚未开始生产。”正在执行：“正在生产，尚未结算。”同时保留当前主要阻塞与下一复查条件；只展示权威已确认的阶段。 | [五阶段结算](../../game/gameplay/gameplay-industrial-starter-completion-contract.prd.md#3-五阶段结算表)、[状态置信度](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#41-重叠状态的主语义与真值优先级)；原行动回执 | 旧 accepted 或缺 receipt 不能证明当前尚未生效；无法确认当前结果转 C06。排队、扣减和世界动态不使用成果完成表达。 |
-| C06：原请求是否生效未知，或报价已失效 | 结果未知：“原操作结果尚未确认。”下一步只用实际查询能力核对原请求；报价失效：“条件已变化，请重新核对本次方案。”两者保留不同上下文。 | [原件状态标签](viewer-brand-system-2026-06-05.design.md#25-bilingual-terminal-copy-matrix-target)、[未知恢复](#unknown-and-return) | 查询失败不能改成原动作被拒绝；新报价不消除旧提交未知。 |
-| C07：匹配的 owner-bound 正量铁锭结算与持久 milestone | “第一笔铁锭已结算。”先显示已结算产出、实际投入、已发布能源与归属，再给原回执定位；成功强调只用于这个有限成果。 | [成果卡源码](../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome_card.jsx)、[R-GAME-18](viewer-gameplay-details-uiux.design.md#r-game-18)；同一 Action Receipt | 现有卡展示 `consume/produce/powerRequired`，不保证所有副产物/能源细目已投影；来源缺项保留内容缺口，不用图稿补值。 |
-| C08：真实后继资格已开放 | 源码已有：“下一候选：Assembler MK1。具备候选资格，建造仍需满足当前材料、用电与授权条件。”结合已满足条件/真实缺口选择查看、比较或当前合法建设动作。 | [现有成果卡](../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome_card.jsx)、[后继阅读边界](viewer-gameplay-release-experience-overhaul.design.md#83-成果与后继目标的阅读边界) | 不把候选当建成；只读卡不因文案增加提交。稳定与交付继续分开。 |
-| C09：离场、重入或观察焦点变化 | 回来先展示已保留成果、当前目标、待决请求与当前合法下一步；读取旧成果时使用摘要，避免再次庆祝为新产出。原结果的对象保持不变。 | [回访边界](#unknown-and-return)、[个人反馈](#outcome-attribution)；原 Next Move/Receipt | 关闭页面不取消旧请求；不复活旧授权，不承诺离线收益。 |
+| C05：当前适用权威状态明确确认尚未结算，并能区分已接受未开始与正在执行 | 已接受未开始：“生产请求已接受，尚未开始生产。”正在执行：“正在生产，尚未结算。”同时保留当前主要阻塞与下一复查条件；只展示权威已确认的阶段。 | [五阶段结算][r8]、[状态置信度][r17]；原行动回执 | 旧 accepted 或缺 receipt 不能证明当前尚未生效；无法确认当前结果转 C06。排队、扣减和世界动态不使用成果完成表达。 |
+| C06：原请求是否生效未知，或报价已失效 | 结果未知：“原操作结果尚未确认。”下一步只用实际查询能力核对原请求；报价失效：“条件已变化，请重新核对本次方案。”两者保留不同上下文。 | [原件状态标签][r18]、[未知恢复][r19] | 查询失败不能改成原动作被拒绝；新报价不消除旧提交未知。 |
+| C07：匹配的 owner-bound 正量铁锭结算与持久 milestone | “第一笔铁锭已结算。”先显示已结算产出、实际投入、已发布能源与归属，再给原回执定位；成功强调只用于这个有限成果。 | [成果卡源码][r1]、[R-GAME-18][r20]；同一 Action Receipt | 现有卡展示 `consume/produce/powerRequired`，不保证所有副产物/能源细目已投影；来源缺项保留内容缺口，不用图稿补值。 |
+| C08：真实后继资格已开放 | 源码已有：“下一候选：Assembler MK1。具备候选资格，建造仍需满足当前材料、用电与授权条件。”结合已满足条件/真实缺口选择查看、比较或当前合法建设动作。 | [现有成果卡][r1]、[后继阅读边界](viewer-gameplay-release-experience-overhaul.design.md#83-成果与后继目标的阅读边界) | 不把候选当建成；只读卡不因文案增加提交。稳定与交付继续分开。 |
+| C09：离场、重入或观察焦点变化 | 回来先展示已保留成果、当前目标、待决请求与当前合法下一步；读取旧成果时使用摘要，避免再次庆祝为新产出。原结果的对象保持不变。 | [回访边界][r19]、[个人反馈](#outcome-attribution)；原 Next Move/Receipt | 关闭页面不取消旧请求；不复活旧授权，不承诺离线收益。 |
 
 <a id="outcome-attribution"></a>
 ### 3.3 成果、归属与后继
@@ -82,37 +82,37 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 <a id="unknown-and-return"></a>
 ### 3.4 未知、重连与安全返回
 
-按[表面主语义优先级](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#41-重叠状态的主语义与真值优先级)表达：已有结算不因断连撤销，已确认未生效与无法确认是否生效分别措辞；重连成功只更新连接状态。原请求不可查询时说明当前限制及真实恢复入口，不提供“重新生产一次”来消除未知。
+按[表面主语义优先级][r17]表达：已有结算不因断连撤销，已确认未生效与无法确认是否生效分别措辞；重连成功只更新连接状态。原请求不可查询时说明当前限制及真实恢复入口，不提供“重新生产一次”来消除未知。
 
-回访读取当前有效授权和原结果，不依赖旧缓存恢复私有文字。关闭、返回与暂停未来委托只按各自实际能力命名；不能把离开详情写成撤销已受理工作。实施时复用[原请求回读](viewer-control-plane-split-live-playback.design.md#gameplay-original-result-lookup)，缺能力保留未知，不用内容层代做协议恢复。
+回访读取当前有效授权和原结果，不依赖旧缓存恢复私有文字。关闭、返回与暂停未来委托只按各自实际能力命名；不能把离开详情写成撤销已受理工作。实施时复用[原请求回读][r13]，缺能力保留未知，不用内容层代做协议恢复。
 
 <a id="language-accessibility"></a>
 ### 3.5 视觉、语言与可访问表达
 
 内容进入原有世界、目标、指令三条主路由，沿[视觉层级](viewer-visual-design-spec-2026-06-05.design.md#7-visual-language)和[世界分层](viewer-visual-design-spec-2026-06-05.design.md#9-pixel-world-layering)先保留目标/阻塞/原结果，再折叠诊断。颜色、图标或动画同时有可见文本意义；受理/等待不得使用结算成功语义。选择高亮不表示控制权或原操作归属。
 
-术语与现有中英标签复用[品牌文案矩阵](viewer-brand-system-2026-06-05.design.md#25-bilingual-terminal-copy-matrix-target)。[locale 源码](../../../crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.js)已有选择与存储/fallback 路径，本文不新增语言机制。C01～C09 新建议中的中文并非新增正式英文译文；采用时须在原双语消费者中完成对应审校，尚缺译文/字体覆盖的组合不计入内容交付范围。两入口核对事实、归属、完成边界与真实下一步，不要求逐字或布局一致。
+术语与现有中英标签复用[品牌文案矩阵][r18]。[locale 源码](../../../crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.js)已有选择与存储/fallback 路径，本文不新增语言机制。C01～C09 新建议中的中文并非新增正式英文译文；采用时须在原双语消费者中完成对应审校，尚缺译文/字体覆盖的组合不计入内容交付范围。两入口核对事实、归属、完成边界与真实下一步，不要求逐字或布局一致。
 
 长中文、窄屏、文字放大与 reduced motion 下保留关键句和原结果入口；动作、返回和恢复不得只靠 hover。音频不是本范围已交付的反馈渠道，所有必要含义在静音时可读；将来加入声音仍需其自身制作、权利和试听依据。
 
 <a id="native-three-batch-fixture"></a>
 ### 3.6 原生三批方案的具体交接
 
-[可操作首局原型](assets/ui-ux/interactive/index.html)的“03 首局生产”入口、[方案稿](assets/ui-ux/full-function/gameplay/frames/industrial-native-plan.svg)和[结果稿](assets/ui-ux/full-function/gameplay/frames/industrial-native-result.svg)使用下列固定**设计 fixture**，承接 C03～C09。它们没有连接 Runtime；切换示例条件和推进状态只改变演示，不能登记为真实生产、网络恢复或真人验证。旧 `industrial-settled.svg` 的 36/48/24 是原字段排版示例，不能作为这套完整 native 方案的数值来源。
+[可操作首局原型][r21]的“03 首局生产”入口、[方案稿][r22]和[结果稿][r23]使用下列固定**设计 fixture**，承接 C03～C09。它们没有连接 Runtime；切换示例条件和推进状态只改变演示，不能登记为真实生产、网络恢复或真人验证。旧 `industrial-settled.svg` 的 36/48/24 是原字段排版示例，不能作为这套完整 native 方案的数值来源。
 
 | 项目 | 固定设计输入与表达 | 原依据及实施时的绑定 |
 | --- | --- | --- |
-| profile / 完成边界 | `starter-industrial-smelter-to-assembler-v1`，revision `1`，`production_only` | [starter profile](../../../crates/oasis7_world_state/src/state/starter_industrial.rs)。仅当前候选确实采用该 profile 时适用；已有合法 Smelter 直接进入方案。 |
-| 固定生产方案 | 工厂类型 `factory.smelter.mk1`，配方 `recipe.smelter.iron_ingot`，`3` 批 | [recipe catalog](../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs)。具体工厂实例、原请求与消费/产出账本仍须绑定同一候选，工厂类型 ID 不代替实例 ID。 |
+| profile / 完成边界 | `starter-industrial-smelter-to-assembler-v1`，revision `1`，`production_only` | [starter profile][r14]。仅当前候选确实采用该 profile 时适用；已有合法 Smelter 直接进入方案。 |
+| 固定生产方案 | 工厂类型 `factory.smelter.mk1`，配方 `recipe.smelter.iron_ingot`，`3` 批 | [recipe catalog][r16]。具体工厂实例、原请求与消费/产出账本仍须绑定同一候选，工厂类型 ID 不代替实例 ID。 |
 | 完整预计投入与产出 | `iron_ore ×12` + `carbon_fuel ×3` → `iron_ingot ×9` + `slag ×3` | native 每批 4/1 → 3/1，三批同比放大。方案页分别标“预计产出”“预计副产物”；实际显示读取同源 quote，不由 Viewer 另算一个执行计划。 |
 | 能源、时长与费用 | 配方用电 `24`；catalog 基准 `1 tick`；此可行报价 fixture 的 `preview.duration_ticks = 1` | [native quote](../../../crates/oasis7_agent_api/src/world_quote/recipe.rs)与[duration](../../../crates/oasis7_agent_api/src/world_quote/duration.rs)。未指定物理单位，不写 kWh/W；不把三批乘成 3 ticks，不把基准值当实际报价或墙钟 ETA。未提供独立货币费用，不能填“免费”或 0。 |
 | 可行与缺料样例 | 可行输入：工厂输入账本中 ore `12/12`、fuel `3/3`；阻塞变体：fuel `2/3`，缺 `1` | 这是故意选择的演示账本余额，非实际世界库存。缺料只解释该消费账本；不从 Agent 总余额判断，不绘制当前能力尚不支持的自动补料动作。 |
 | 原件身份 | 示例 Agent A；job `17`；结算 tick `102` | 均为设计定位值。生产消费者保留真实 owner、factory、recipe、batches、原请求及 job/settlement 关联；相同 owner 或观察焦点不能替代精确关联。 |
-| 后继比较 | 这笔产出 `iron_ingot 9`；Assembler MK1 建造要求 `iron_ingot 10`，另需 `structural_frame 8`、`copper_wire 8` | [factory catalog](../../../crates/oasis7_agent_api/src/world_quote/factory_catalog.rs)。`9/10` 只比较本笔产出与规则需求，**不是当前库存余额**；候选开放后仍须核当前全部材料、电力与授权，不据此显示“建造已就绪”。 |
+| 后继比较 | 这笔产出 `iron_ingot 9`；Assembler MK1 建造要求 `iron_ingot 10`，另需 `structural_frame 8`、`copper_wire 8` | [factory catalog][r15]。`9/10` 只比较本笔产出与规则需求，**不是当前库存余额**；候选开放后仍须核当前全部材料、电力与授权，不据此显示“建造已就绪”。 |
 
 #### 结果页的副产物接点
 
-方案中的 `slag ×3` 是完整 native 配方的**预计副产物**。[`RecipeCompletionReceiptV1`](../../../crates/oasis7_world_state/src/state/industry_state.rs)包含 `byproducts`，但当前 [`StarterIndustrialSettlementSummaryV1`](../../../crates/oasis7_agent_api/src/world_industry.rs)和[成果归一化](../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome.js)没有发布该字段。结果稿因此显示“副产物：当前摘要未发布”，保留预计值的独立身份，不补零，也不把预计 `3` 写成实际到账。
+方案中的 `slag ×3` 是完整 native 配方的**预计副产物**。[`RecipeCompletionReceiptV1`](../../../crates/oasis7_world_state/src/state/industry_state.rs)包含 `byproducts`，但当前 [`StarterIndustrialSettlementSummaryV1`](../../../crates/oasis7_agent_api/src/world_industry.rs)和[成果归一化][r2]没有发布该字段。结果稿因此显示“副产物：当前摘要未发布”，保留预计值的独立身份，不补零，也不把预计 `3` 写成实际到账。
 
 后续消费方只有取得当前读取资格允许、且与同一 job/factory/recipe/owner 匹配的完整结算原件，才能展示实际 `slag ×3`；此时是另一条明确的设计 fixture/目标承接分支。取得请求 `committed` 只确认请求处置，不能单独升级为生产已结算，更不能绕过摘要缺字段的边界。补投影由原领域与 Viewer owner 沿既有合同实现，本设计不声明它已接入。
 
@@ -130,7 +130,7 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 | 匹配结算 | Action Receipt 显示实际投入、铁锭 `9`、配方用电 `24`、owner、job/tick；副产物按 §3.6 的实际投影分支显示 | 有限确认 `production_only`；不自动弹奖励、不夺焦点，不把首笔生产升级为稳定、交付或额外奖励。 |
 | 后继 / 回访 | 可查看 Assembler 候选的当前条件，或自然返回 World；重入显示“上次已结算”与原 job | `9/10` 标明仅本笔产出比较。重入不再次庆祝、产生收益或自动建设；新对象选择不把 Agent A 的原件归给其他主体。权限改变时不恢复旧私有缓存。 |
 
-完整旅程的后继承接应让玩家依据当前结果和条件选择继续、恢复、改道或停止。渐进帮助可以解释当前原因和操作位置；在下一次未被逐步指定答案的决定中观察是否能够自主判断，保留正常状态与帮助入口。学习结果按[主责目标](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#minimum-independent-play)及[真人观察](first-session-content-delivery.manual.md#fs-content-player)单独核验，不从生产成功、界面进度或点完推荐路径推导。
+完整旅程的后继承接应让玩家依据当前结果和条件选择继续、恢复、改道或停止。渐进帮助可以解释当前原因和操作位置；在下一次未被逐步指定答案的决定中观察是否能够自主判断，保留正常状态与帮助入口。学习结果按[主责目标][r9]及[真人观察](first-session-content-delivery.manual.md#fs-content-player)单独核验，不从生产成功、界面进度或点完推荐路径推导。
 
 窄屏沿相同 DOM 阅读顺序将方案/原件作为单一上下文面展开，返回入口始终可达。焦点回到打开它的控件；未知到已结算的更新使用状态说明而不跳焦点。具体桌面与窄屏、键盘、长文和 reduced motion 组合按[设计原型走查](first-session-content-delivery.manual.md#fs-content-prototype)记录；这些设计操作不能代替正式入口及真人验收。
 
@@ -164,10 +164,10 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 | 内容/素材与主责 | 编辑源、输出与依赖 | 当前可用边界、消费方 | 来源与权利核验边界 |
 | --- | --- | --- | --- |
 | 首局内容单元；视觉交互设计 | 本文 [C01～C09](#content-units) 为交接原文；实现沿原 JSX/JS 文字和双语函数，没有假设一个尚不存在的统一译文表 | 可供设计/实施审读；本次不改变构建输出。采用方须回链具体单元与实际修改 | 本次编写的文字；没有引入外部图文或宣称已有翻译审校。 |
-| 首产物双语卡；Viewer | [成果卡](../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome_card.jsx)、[归一化](../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome.js)，由既有 Viewer 构建消费 | 源码可读；实际值依赖 `starter_industrial_feasibility`。本次没有目标环境加载结果 | Git 可定位源代码；本次未逐项核验全部内容作者/来源或商业素材权利。 |
-| 首产物示意稿；视觉交互设计 | [industrial-settled.svg](assets/ui-ux/full-function/gameplay/frames/industrial-settled.svg)，可编辑 SVG，1440×1000；引用 `Noto Sans CJK SC`；原 [R-GAME-18](viewer-gameplay-details-uiux.design.md#r-game-18) 为字段说明 | 文档参考，不是 runtime 资源。36/48/24 等均为示例；不覆盖当前完整 native 配方、字体实装和运行画面 | Git 版本与字体名称可核；文件未附逐项作者/授权凭证。本次未核字体文件、取得来源、再分发许可与署名要求。 |
-| 原生三批方案稿；视觉交互设计 | [industrial-native-plan.svg](assets/ui-ux/full-function/gameplay/frames/industrial-native-plan.svg)，可编辑 SVG，1440×900；`Noto Sans CJK SC` | 设计目标：完整三批方案、工厂输入账本、预计副产物与唯一显式提交；共享俯视像素场景是非权威示意，消费数值沿 [§3.6](#native-three-batch-fixture) | 本次仓库原生像素几何与文字；复用深绿／金色关系，不打包字体或外部图像，字体许可仍按实际消费核验。 |
-| 原生三批结果稿；视觉交互设计 | [industrial-native-result.svg](assets/ui-ux/full-function/gameplay/frames/industrial-native-result.svg)，可编辑 SVG，1440×900；同上字体；[可操作旅程](assets/ui-ux/interactive/index.html)中的“03 首局生产”承接其余状态 | 设计目标：已结算摘要、副产物未发布、有限完成与后继比较；可操作原型使用 fixture，不能作为生产实现、运行复验或真人理解通过 | 同上原生向量来源；完整结算原件的副产物消费是明确待接入边界，静态图与浏览器演示不授予读取或执行能力。 |
+| 首产物双语卡；Viewer | [成果卡][r1]、[归一化][r2]，由既有 Viewer 构建消费 | 源码可读；实际值依赖 `starter_industrial_feasibility`。本次没有目标环境加载结果 | Git 可定位源代码；本次未逐项核验全部内容作者/来源或商业素材权利。 |
+| 首产物示意稿；视觉交互设计 | [industrial-settled.svg](assets/ui-ux/full-function/gameplay/frames/industrial-settled.svg)，可编辑 SVG，1440×1000；引用 `Noto Sans CJK SC`；原 [R-GAME-18][r20] 为字段说明 | 文档参考，不是 runtime 资源。36/48/24 等均为示例；不覆盖当前完整 native 配方、字体实装和运行画面 | Git 版本与字体名称可核；文件未附逐项作者/授权凭证。本次未核字体文件、取得来源、再分发许可与署名要求。 |
+| 原生三批方案稿；视觉交互设计 | [industrial-native-plan.svg][r22]，可编辑 SVG，1440×900；`Noto Sans CJK SC` | 设计目标：完整三批方案、工厂输入账本、预计副产物与唯一显式提交；共享俯视像素场景是非权威示意，消费数值沿 [§3.6](#native-three-batch-fixture) | 本次仓库原生像素几何与文字；复用深绿／金色关系，不打包字体或外部图像，字体许可仍按实际消费核验。 |
+| 原生三批结果稿；视觉交互设计 | [industrial-native-result.svg][r23]，可编辑 SVG，1440×900；同上字体；[可操作旅程][r21]中的“03 首局生产”承接其余状态 | 设计目标：已结算摘要、副产物未发布、有限完成与后继比较；可操作原型使用 fixture，不能作为生产实现、运行复验或真人理解通过 | 同上原生向量来源；完整结算原件的副产物消费是明确待接入边界，静态图与浏览器演示不授予读取或执行能力。 |
 | 共享像素世界；视觉交互设计 | [atlas.svg](assets/ui-ux/pixel-world/atlas.svg)、[scene.svg](assets/ui-ux/pixel-world/scene.svg) 与 [build.py](assets/ui-ux/pixel-world/build.py)；场景 320×180、tile／Agent 16×16、Smelter 48×48；尺寸、锚点、导出和消费者沿[像素素材合同](viewer-world-visual-content-delivery.design.md#pixel-world-design-assets) | 方案／结果与图 16／17 内嵌同源几何，原型加载派生 PNG；HUD 不栅格化。均为设计消费，尚未成为 Bevy 的贴图包或真实工厂布局 | 本次代码原生像素素材，无外部图片／模型输入。图形色彩、矿点和建筑外观不声明实际库存、可建造性或运行状态。 |
 | 阻塞、无安全方案与世界构图参考；视觉交互设计 | [goal-execution-blocked.svg](assets/ui-ux/full-function/gameplay/frames/goal-execution-blocked.svg)、[fallback-choices.svg](assets/ui-ux/full-function/gameplay/frames/fallback-choices.svg)、[fallback-no-safe.svg](assets/ui-ux/full-function/gameplay/frames/fallback-no-safe.svg)、[W01](assets/ui-ux/full-function/world-diagnostics/W01-world-targets.svg)、[W09](assets/ui-ux/full-function/world-diagnostics/W09-narrow-world.svg)；字段关系沿 [R-GAME-11](viewer-gameplay-details-uiux.design.md#r-game-11)/[R-GAME-15](viewer-gameplay-details-uiux.design.md#r-game-15) | 可编辑参考；只承接各自画出的状态，不提供未画出的所有首局帧，也不作为生产世界渲染实现 | 可核仓库文件及固定版本；外部依赖与逐项权利未完整审定，不能把仓库 LICENSE 当成所有素材自动授权。 |
 
@@ -226,3 +226,22 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 采用原 Viewer 专业域专题，是因为内容维护、素材交接与实际入口验收具有持续职责；产品配对 design 和页面稿继续拥有各自原范围。本专题没有另建产品 PRD、任务状态表或素材完成率。
 
 主要风险是旧图稿/测试 fixture 的示例被当作当前配方，或部分投影被当作完整成本；按当前 canonical 来源逐项复核，缺副产物/能源细目时由 M4/Viewer 确认消费者范围。新中文建议尚需实际消费者采用及双语审校；字体、逐资产来源权利、真实组合运行与真人理解仍按手册保留未核范围。上游 profile、权限或后继条件变化时，先由原 owner 更新合同，再重审受影响内容单元。
+
+[r1]: ../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome_card.jsx
+[r2]: ../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome.js
+[r8]: ../../game/gameplay/gameplay-industrial-starter-completion-contract.prd.md#3-五阶段结算表
+[r9]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#minimum-independent-play
+[r10]: ../../product/world-rules-core-gameplay/first-session-and-continuation.design.md#des-first-concrete-sample
+[r11]: viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction
+[r12]: ../m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding
+[r13]: viewer-control-plane-split-live-playback.design.md#gameplay-original-result-lookup
+[r14]: ../../../crates/oasis7_world_state/src/state/starter_industrial.rs
+[r15]: ../../../crates/oasis7_agent_api/src/world_quote/factory_catalog.rs
+[r16]: ../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs
+[r17]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#41-重叠状态的主语义与真值优先级
+[r18]: viewer-brand-system-2026-06-05.design.md#25-bilingual-terminal-copy-matrix-target
+[r19]: #unknown-and-return
+[r20]: viewer-gameplay-details-uiux.design.md#r-game-18
+[r21]: assets/ui-ux/interactive/index.html
+[r22]: assets/ui-ux/full-function/gameplay/frames/industrial-native-plan.svg
+[r23]: assets/ui-ux/full-function/gameplay/frames/industrial-native-result.svg
