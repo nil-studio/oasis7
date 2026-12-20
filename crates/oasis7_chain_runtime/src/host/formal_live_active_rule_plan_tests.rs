@@ -101,7 +101,7 @@ struct NativeActivationCoreWire<'a> {
 #[test]
 fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_drift() {
     let (archive, first) = initial();
-    let second = successor(&archive, &first, Change::None);
+    let second = successor(&archive, &first, Change::EmptyOriginal);
     let target = requested(&second);
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let q = Query {
@@ -276,7 +276,8 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
     // - Historical `before` World state-root tampering fails closed.
     // - Authentic `VersionActivationV1` ("v0" -> "v0" metering rotation) over the signed
     //   archive publication step succeeds and rotates activation_id & metering_schedule_hash.
-    let (published_point, cert) = published(&archive, &first, |_, _| {});
+    let (pub_archive, pub_first) = initial();
+    let (published_point, cert) = published(&pub_archive, &pub_first, |_, _| {});
     let pub_target = requested(&published_point);
     let pin = receipt(&pub_target, &cert, &memory);
     let orig = action(41, &cert);
@@ -292,7 +293,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
             write_bytes_remaining: 64 << 20,
         };
         let mut ctx = control_context(&memory, &mut io);
-        let err = archive
+        let err = pub_archive
             .resolver
             .resolve_active_rule_binding(
                 ActiveRuleBindingQuery {
@@ -331,11 +332,11 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let bad_step = [StepActivationMaterial {
             core_bytes: b"not-valid-activation-cbor",
             activation_id: [0x33; 32],
-            before: &first.world,
+            before: &pub_first.world,
             after: &published_point.world,
             plan_bytes: None,
         }];
-        let err = archive
+        let err = pub_archive
             .resolver
             .resolve_active_rule_binding(
                 ActiveRuleBindingQuery {
@@ -373,7 +374,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         };
         let mut ctx = control_context(&memory, &mut io);
         (
-            first.world.paid_manifest_hash32(&mut ctx).unwrap(),
+            pub_first.world.paid_manifest_hash32(&mut ctx).unwrap(),
             published_point
                 .world
                 .paid_manifest_hash32(&mut ctx)
@@ -413,7 +414,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
 
     // Historical `before` World state-root tamper fails closed before runtime inspection.
     {
-        let mut tampered_before = first.world.clone();
+        let mut tampered_before = pub_first.world.clone();
         let mut altered_before_policy = tampered_before.governance_execution_policy().clone();
         altered_before_policy.timelock_ticks += 1;
         tampered_before
@@ -432,7 +433,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
             after: &published_point.world,
             plan_bytes: None,
         }];
-        let err = archive
+        let err = pub_archive
             .resolver
             .resolve_active_rule_binding(
                 ActiveRuleBindingQuery {
@@ -473,11 +474,11 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let valid_step = [StepActivationMaterial {
             core_bytes: &core_bytes,
             activation_id: step_activation_id,
-            before: &first.world,
+            before: &pub_first.world,
             after: &published_point.world,
             plan_bytes: None,
         }];
-        let binding = archive
+        let binding = pub_archive
             .resolver
             .resolve_active_rule_binding(
                 ActiveRuleBindingQuery {
