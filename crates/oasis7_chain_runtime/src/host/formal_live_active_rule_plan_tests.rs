@@ -1,6 +1,6 @@
 use super::*;
 use oasis7_formal_protocol::incremental_value::ValueIoBudget;
-use oasis7_runtime::{ActiveRuleBinding, GovernedActivationLimits, GovernedRuleScope};
+use oasis7_runtime::{GovernedActivationLimits, GovernedRuleScope};
 
 const EXECUTION_VERSION_NATIVE_V0: &str = "v0";
 use oasis7_wasm_abi::{
@@ -9,9 +9,7 @@ use oasis7_wasm_abi::{
 };
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use rule_history::{
-    active_plan::{
-        ActiveRuleBindingQuery, StepActivationMaterial, derive_genesis_native_v0_origin,
-    },
+    active_plan::{ActiveRuleBindingQuery, StepActivationMaterial},
     series::Inventory,
 };
 use serde::Serialize;
@@ -52,12 +50,6 @@ fn activation_limits() -> GovernedActivationLimits {
     }
 }
 
-fn hex_to_hash32(text: &str) -> RuleHashV1 {
-    let mut out = [0u8; 32];
-    hex::decode_to_slice(text, &mut out).unwrap();
-    out
-}
-
 #[derive(Clone, Copy)]
 struct Bytes32(RuleHashV1);
 
@@ -84,7 +76,8 @@ struct NativeActivationCoreWire<'a> {
     schema_version: &'a str,
     scope: CoreScopeWire<'a>,
     proposal_id: String,
-    prior_activation_id: Bytes32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prior_activation_id: Option<Bytes32>,
     base_manifest_hash: Bytes32,
     new_manifest_hash: Bytes32,
     from_execution_version: &'a str,
@@ -120,21 +113,18 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         branch_id: &def.world.chain_id,
         profile_id: &def.profile,
     };
-    let origin_block = hex_to_hash32(&first.anchor.head().head().record_id);
 
-    // 1. Positive: zero-publication strict archive interval deterministically derives
-    // GenesisNativeV0 from the authenticated InitialActivation checkpoint.
-    let (expected_origin_activation, expected_origin_metering) = {
+    // 1a. Fail-closed carrier gate: capability minting (`resolve_active_rule_binding`) on
+    // existing profile-2 carrier schemas (`1/3/4/5/6`) MUST fail closed rather than minting
+    // an executable `ActiveRuleBinding` from formal archive positions.
+    {
         let mut io = ValueIoBudget {
             nodes_remaining: 65_536,
             read_bytes_remaining: 64 << 20,
             write_bytes_remaining: 64 << 20,
         };
         let mut ctx = control_context(&memory, &mut io);
-        let origin_manifest = first.world.paid_manifest_hash32(&mut ctx).unwrap();
-        let expected_pair =
-            derive_genesis_native_v0_origin(expected_scope, origin_block, origin_manifest);
-        let binding = archive
+        let err = archive
             .resolver
             .resolve_active_rule_binding(
                 ActiveRuleBindingQuery {
@@ -154,22 +144,64 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
                 || false,
                 &mut ctx,
             )
-            .unwrap();
+            .unwrap_err();
+        assert!(
+            err.to_string().contains(
+                "profile 2 carrier schema lacks activation-core and canonical-block inclusion commitments"
+            ),
+            "{err}"
+        );
+    }
+    assert_eq!(memory.used(), 0);
+
+    // 1b. Positive candidate-only cross-check: zero-publication strict archive interval
+    // verifies origin/target manifest continuity and returns non-capability `CandidateRuleSeriesReport`.
+    {
+        let mut io = ValueIoBudget {
+            nodes_remaining: 65_536,
+            read_bytes_remaining: 64 << 20,
+            write_bytes_remaining: 64 << 20,
+        };
+        let mut ctx = control_context(&memory, &mut io);
+        let origin_manifest = first.world.paid_manifest_hash32(&mut ctx).unwrap();
         let expected_manifest = second.world.paid_manifest_hash32(&mut ctx).unwrap();
-        match binding {
-            ActiveRuleBinding::NativeV0 {
-                activation_id,
-                governing_manifest_hash,
-                metering_schedule_hash,
-            } => {
-                assert_eq!(activation_id, expected_pair.0);
-                assert_eq!(governing_manifest_hash, expected_manifest);
-                assert_eq!(metering_schedule_hash, expected_pair.1);
-            }
-            ActiveRuleBinding::GovernedPlan(_) => panic!("expected NativeV0 binding"),
-        }
-        expected_pair
-    };
+        let report = archive
+            .resolver
+            .inspect_candidate_rule_series(
+                ActiveRuleBindingQuery {
+                    target: &target,
+                    history_limits: LIMITS,
+                    inventory: Inventory {
+                        receipts: &[],
+                        submissions: &[],
+                    },
+                    input_query: q,
+                    publications: &[],
+                    target_world: &second.world,
+                    activation_limits: activation_limits(),
+                    compile: None,
+                },
+                deadline(),
+                || false,
+                &mut ctx,
+            )
+            .unwrap();
+        assert_eq!(report.world_id, expected_scope.world_id);
+        assert_eq!(report.chain_id, expected_scope.branch_id);
+        assert_eq!(report.profile_id, expected_scope.profile_id);
+        assert_eq!(report.origin_manifest_hash, origin_manifest);
+        assert_eq!(report.target_manifest_hash, expected_manifest);
+        assert_eq!(report.publications_verified, 0);
+        assert_eq!(
+            report.publication_report.governing_manifest_hash,
+            expected_manifest
+        );
+        assert_eq!(
+            report.publication_report.candidate_execution_version,
+            EXECUTION_VERSION_NATIVE_V0
+        );
+        assert_eq!(report.publication_report.candidate_activation_id, None);
+    }
     assert_eq!(memory.used(), 0);
 
     // 2. Negative: split MemoryBudget pool between input_query and ControlPageContext fails closed.
@@ -183,7 +215,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let mut ctx = control_context(&memory, &mut io);
         let err = archive
             .resolver
-            .resolve_active_rule_binding(
+            .inspect_candidate_rule_series(
                 ActiveRuleBindingQuery {
                     target: &target,
                     history_limits: LIMITS,
@@ -214,9 +246,8 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
     }
     assert_eq!(memory.used(), 0);
 
-    // 3. Negative: both manifest drift AND non-manifest World state tampering
-    // (preserving manifest hash while mutating module_admission_freezes or release policy)
-    // fail closed against the archive step's verified after_state_root + release policy.
+    // 3. Negative: both manifest drift AND non-manifest World state tampering fail closed
+    // against the archive step's verified after_state_root + release policy.
     let mut manifest_tampered = second.world.clone();
     governance::begin(&mut manifest_tampered);
     governance::execute(&mut manifest_tampered).unwrap();
@@ -244,7 +275,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let mut ctx = control_context(&memory, &mut io);
         let err = archive
             .resolver
-            .resolve_active_rule_binding(
+            .inspect_candidate_rule_series(
                 ActiveRuleBindingQuery {
                     target: &target,
                     history_limits: LIMITS,
@@ -272,11 +303,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         assert_eq!(memory.used(), 0);
     }
 
-    // 4. Positive + Negative on a signed archive publication step:
-    // - Missing activation material or malformed core bytes fail closed.
-    // - Historical `before` World state-root tampering fails closed.
-    // - Authentic `VersionActivationV1` ("v0" -> "v0" metering rotation) over the signed
-    //   archive publication step succeeds and rotates activation_id & metering_schedule_hash.
+    // 4. Positive + Negative on a signed archive publication step.
     let (pub_archive, pub_first) = initial();
     let (approved_point, pre_publication_world, published_point, cert) = {
         use ed25519_dalek::{Signer, SigningKey};
@@ -389,7 +416,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let mut ctx = control_context(&memory, &mut io);
         let err = pub_archive
             .resolver
-            .resolve_active_rule_binding(
+            .inspect_candidate_rule_series(
                 ActiveRuleBindingQuery {
                     target: &pub_target,
                     history_limits: LIMITS,
@@ -433,7 +460,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         }];
         let err = pub_archive
             .resolver
-            .resolve_active_rule_binding(
+            .inspect_candidate_rule_series(
                 ActiveRuleBindingQuery {
                     target: &pub_target,
                     history_limits: LIMITS,
@@ -477,11 +504,6 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
                 .unwrap(),
         )
     };
-    let (pub_origin_activation, pub_origin_metering) = derive_genesis_native_v0_origin(
-        expected_scope,
-        hex_to_hash32(&pub_first.anchor.head().head().record_id),
-        pub_origin_manifest,
-    );
     let core_bytes = encode_canonical_cbor(&NativeActivationCoreWire {
         schema_version: "VersionActivationV1",
         scope: CoreScopeWire {
@@ -489,12 +511,12 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
             branch_id: expected_scope.branch_id,
         },
         proposal_id: cert.proposal_id.to_string(),
-        prior_activation_id: Bytes32(pub_origin_activation),
+        prior_activation_id: None,
         base_manifest_hash: Bytes32(base_manifest),
         new_manifest_hash: Bytes32(new_manifest),
         from_execution_version: EXECUTION_VERSION_NATIVE_V0,
         to_execution_version: EXECUTION_VERSION_NATIVE_V0,
-        effective_canonical_height: pub_target.position,
+        effective_canonical_height: 100,
         metering_schedule_version: "schedule-v0-2",
         metering_schedule_hash: Bytes32(rotated_metering),
         artifact_identities: [],
@@ -537,7 +559,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         }];
         let err = pub_archive
             .resolver
-            .resolve_active_rule_binding(
+            .inspect_candidate_rule_series(
                 ActiveRuleBindingQuery {
                     target: &pub_target,
                     history_limits: LIMITS,
@@ -612,7 +634,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
             }];
             let err = pub_archive
                 .resolver
-                .resolve_active_rule_binding(
+                .inspect_candidate_rule_series(
                     ActiveRuleBindingQuery {
                         target: &pub_target,
                         history_limits: LIMITS,
@@ -641,7 +663,8 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
     }
     assert_eq!(memory.used(), 0);
 
-    // Authentic signed-archive publication transition succeeds end-to-end.
+    // Authentic signed-archive publication transition succeeds in candidate-only inspection,
+    // while capability minting (`resolve_active_rule_binding`) STILL fails closed on profile-2 v1/v3..v6!
     {
         let mut io = ValueIoBudget {
             nodes_remaining: 65_536,
@@ -657,7 +680,40 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
             after: &published_point.world,
             plan_bytes: None,
         }];
-        let binding = pub_archive
+        let report = pub_archive
+            .resolver
+            .inspect_candidate_rule_series(
+                ActiveRuleBindingQuery {
+                    target: &pub_target,
+                    history_limits: LIMITS,
+                    inventory: Inventory {
+                        receipts: &[pin],
+                        submissions: &[sub],
+                    },
+                    input_query: pub_q,
+                    publications: &valid_step,
+                    target_world: &published_point.world,
+                    activation_limits: activation_limits(),
+                    compile: None,
+                },
+                deadline(),
+                || false,
+                &mut ctx,
+            )
+            .unwrap();
+        assert_eq!(report.origin_manifest_hash, pub_origin_manifest);
+        assert_eq!(report.target_manifest_hash, new_manifest);
+        assert_eq!(report.publications_verified, 1);
+        assert_eq!(
+            report.publication_report.candidate_activation_id,
+            Some(step_activation_id)
+        );
+        assert_eq!(
+            report.publication_report.candidate_metering_schedule_hash,
+            Some(rotated_metering)
+        );
+
+        let cap_err = pub_archive
             .resolver
             .resolve_active_rule_binding(
                 ActiveRuleBindingQuery {
@@ -677,23 +733,13 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
                 || false,
                 &mut ctx,
             )
-            .unwrap();
-        assert_ne!(step_activation_id, pub_origin_activation);
-        assert_ne!(rotated_metering, pub_origin_metering);
-        assert_eq!(pub_origin_activation, expected_origin_activation);
-        assert_eq!(pub_origin_metering, expected_origin_metering);
-        match binding {
-            ActiveRuleBinding::NativeV0 {
-                activation_id,
-                governing_manifest_hash,
-                metering_schedule_hash,
-            } => {
-                assert_eq!(activation_id, step_activation_id);
-                assert_eq!(governing_manifest_hash, new_manifest);
-                assert_eq!(metering_schedule_hash, rotated_metering);
-            }
-            ActiveRuleBinding::GovernedPlan(_) => panic!("expected NativeV0 binding"),
-        }
+            .unwrap_err();
+        assert!(
+            cap_err.to_string().contains(
+                "profile 2 carrier schema lacks activation-core and canonical-block inclusion commitments"
+            ),
+            "{cap_err}"
+        );
     }
     assert_eq!(memory.used(), 0);
 }

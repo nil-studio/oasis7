@@ -80,6 +80,8 @@ pub(crate) struct Interval {
 
 #[derive(Debug)]
 pub(crate) struct Step {
+    pub record_schema_version: u32,
+    pub record_kind: FormalRecordKindV1,
     pub position: u64,
     pub record_id: String,
     pub after_state_root: String,
@@ -719,6 +721,8 @@ fn step(
         JsonHashWorkErrorV1::Codec(_) => invalid("manifest digest"),
     })?;
     Ok(Step {
+        record_schema_version: anchor.head().record().schema_version,
+        record_kind: anchor.head().record().kind.clone(),
         position: anchor.head().record().position,
         record_id: anchor.head().head().record_id,
         after_state_root: anchor.head().record().after_state_root.clone(),

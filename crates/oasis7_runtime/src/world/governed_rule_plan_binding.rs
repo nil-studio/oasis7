@@ -139,6 +139,14 @@ pub struct GovernedCompileContracts<'a> {
     pub node_limits: GovernedNodeLimits,
 }
 
+/// Host-authenticated governed activation history resolution request.
+///
+/// Trust boundary (`doc/world-runtime/module/module-lifecycle.md#activation-carrier-compatibility`):
+/// callers MUST only supply `anchor`/`target`/`covered_through` canonical block cuts,
+/// `origin` activation basis, and `transitions` whose `VersionActivationV1` `core_bytes`
+/// and canonical inclusion heights/block hashes have been independently authenticated
+/// against a protocol-approved carrier commitment (never formal archive record
+/// positions or uncommitted caller-supplied `core_bytes`).
 pub struct GovernedRuleResolutionRequest<'a> {
     pub anchor: GovernedRuleCut<'a>,
     pub origin: GovernedAnchorOrigin<'a>,
@@ -148,6 +156,10 @@ pub struct GovernedRuleResolutionRequest<'a> {
     pub limits: GovernedActivationLimits,
     pub compile: Option<GovernedCompileContracts<'a>>,
 }
+
+#[path = "governed_rule_plan_candidate_series.rs"]
+mod candidate_series;
+pub use candidate_series::{CandidatePublicationInput, CandidateRulePublicationReport};
 
 #[derive(Debug)]
 struct VerifiedActiveRulePlanInner {
@@ -725,16 +737,25 @@ impl World {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn mint_verified_active_rule_plan<C: FnMut() -> bool>(
+    fn verify_target_rule_plan_candidate<C: FnMut() -> bool>(
         &self,
         governed: GovernedCandidate,
         historical_after: &World,
         plan_bytes: &[u8],
         selected: Selection<'_>,
         wire_bounds: RuleWireBoundsV1,
-        compile_contracts: GovernedCompileContracts<'_>,
+        compile_contracts: &GovernedCompileContracts<'_>,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<VerifiedActiveRulePlan, GovernedRuleBindingError> {
+    ) -> Result<
+        (
+            &'static ExecutionVersionSpecV1,
+            RuleHashV1,
+            usize,
+            usize,
+            GovernedNodeSummary,
+        ),
+        GovernedRuleBindingError,
+    > {
         let node_limits = CandidatePlanLimits {
             groups: compile_contracts.node_limits.groups,
             nodes: compile_contracts.node_limits.nodes,
@@ -841,7 +862,6 @@ impl World {
                     GovernedRuleBindingError::Nodes(map_node_error(NodeManifestError::ManifestHash))
                 })?;
 
-                // Ensure the committed version remains active and unfrozen in this target World.
                 if view.active_version(&committed.module_id, ctx)?
                     != Some(committed.module_version.as_str())
                 {
@@ -983,16 +1003,45 @@ impl World {
             nodes: summary.nodes,
             artifact_bytes: summary.artifact_bytes,
         };
-
-        // Release temporary verification leases before retaining the final capability token
-        // so steady-state memory equals exact plan + compiled graph + token header bytes.
         drop(candidate_bindings);
-        drop(resolved_records);
-        drop(records_fee);
-        drop(manifest_hashes);
-        drop(binding_fee);
         drop(borrowed_compiled);
-        drop(governed);
+        drop((
+            resolved_records,
+            records_fee,
+            manifest_hashes,
+            binding_fee,
+            governed,
+        ));
+        Ok((
+            spec,
+            plan_hash,
+            plan_reserved_bytes,
+            graph_retained_bytes,
+            node_summary,
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn mint_verified_active_rule_plan<C: FnMut() -> bool>(
+        &self,
+        governed: GovernedCandidate,
+        historical_after: &World,
+        plan_bytes: &[u8],
+        selected: Selection<'_>,
+        wire_bounds: RuleWireBoundsV1,
+        compile_contracts: GovernedCompileContracts<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<VerifiedActiveRulePlan, GovernedRuleBindingError> {
+        let (spec, plan_hash, plan_reserved_bytes, graph_retained_bytes, node_summary) = self
+            .verify_target_rule_plan_candidate(
+                governed,
+                historical_after,
+                plan_bytes,
+                selected,
+                wire_bounds,
+                &compile_contracts,
+                ctx,
+            )?;
 
         let token_bytes = plan_reserved_bytes
             .checked_add(graph_retained_bytes)
@@ -1027,69 +1076,6 @@ impl World {
                 node_summary,
             })),
         })
-    }
-
-    /// Paid authority & pre-deployed artifact continuity check between an
-    /// archive-verified `predecessor` world (`prev_step.after_state_root`) and
-    /// an in-step pre-publication `self` world immediately before
-    /// `apply_proposal_with_finality`.
-    pub fn matches_pre_publication_authority_and_artifacts<C: FnMut() -> bool>(
-        &self,
-        predecessor: &Self,
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<bool, ControlPageError> {
-        let visits = 16u64
-            .saturating_add(self.module_artifacts.len() as u64)
-            .saturating_add(self.module_artifact_bytes.len() as u64)
-            .saturating_add(self.proposals.len() as u64)
-            .saturating_add(self.state.governance_validator_admissions.len() as u64)
-            .saturating_add(self.state.governance_finality_key_rotations.len() as u64)
-            .saturating_add(self.state.governance_bootstrap_finality_key_rotations.len() as u64);
-        ctx.charge_work(visits, visits.saturating_mul(64))?;
-
-        if self.release_security_policy != predecessor.release_security_policy
-            || self.chain_resource_manifest != predecessor.chain_resource_manifest
-            || self.governance_execution_policy != predecessor.governance_execution_policy
-            || self.governance_finality_epoch_snapshots
-                != predecessor.governance_finality_epoch_snapshots
-            || self.governance_emergency_brake_until_tick
-                != predecessor.governance_emergency_brake_until_tick
-            || self.proposals != predecessor.proposals
-            || self.next_proposal_id != predecessor.next_proposal_id
-            || self.next_proposal_id_era != predecessor.next_proposal_id_era
-            || self.module_limits_max != predecessor.module_limits_max
-            || self.module_registry != predecessor.module_registry
-            || self.module_artifacts != predecessor.module_artifacts
-            || self.module_artifact_bytes.len() != predecessor.module_artifact_bytes.len()
-            || self.state.governance_finality_signer_registry
-                != predecessor.state.governance_finality_signer_registry
-            || self.state.governance_validator_admissions
-                != predecessor.state.governance_validator_admissions
-            || self.state.governance_finality_key_rotations
-                != predecessor.state.governance_finality_key_rotations
-            || self.state.governance_bootstrap_finality_key_rotations
-                != predecessor
-                    .state
-                    .governance_bootstrap_finality_key_rotations
-            || self.state.module_admission_freezes != predecessor.state.module_admission_freezes
-            || self.state.node_identity_bindings != predecessor.state.node_identity_bindings
-            || self.state.time < predecessor.state.time
-        {
-            return Ok(false);
-        }
-
-        for ((hash_a, bytes_a), (hash_b, bytes_b)) in self
-            .module_artifact_bytes
-            .iter()
-            .zip(&predecessor.module_artifact_bytes)
-        {
-            let cmp_bytes = (hash_a.len() + bytes_a.len()) as u64;
-            ctx.charge_work(1 + cmp_bytes.div_ceil(64), cmp_bytes)?;
-            if hash_a != hash_b || bytes_a.as_ref() != bytes_b.as_ref() {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
 }
 
