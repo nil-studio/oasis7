@@ -698,17 +698,10 @@ fn legacy_action_cbor_acceptance_is_not_strict_storage_canonicality() {
 #[test]
 fn generated_action_serialize_matches_all_92_variants_and_traces() {
     struct GeneratedAction<'a>(&'a Action);
-    struct LegacyAction<'a>(&'a Action);
 
     impl serde::Serialize for GeneratedAction<'_> {
         fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
             super::generated_action_serialize::serialize_action_generated(self.0, serializer)
-        }
-    }
-
-    impl serde::Serialize for LegacyAction<'_> {
-        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            super::action_serialize::serialize_legacy_for_parity(self.0, serializer)
         }
     }
 
@@ -740,12 +733,6 @@ fn generated_action_serialize_matches_all_92_variants_and_traces() {
     ] {
         let actions: Vec<Action> = serde_json::from_slice(json).unwrap();
         let wrapped: Vec<GeneratedAction<'_>> = actions.iter().map(GeneratedAction).collect();
-        let legacy: Vec<LegacyAction<'_>> = actions.iter().map(LegacyAction).collect();
-        assert_eq!(
-            serde_json::to_vec(&legacy).unwrap(),
-            json,
-            "legacy JSON parity: {name}"
-        );
         assert_eq!(
             serde_json::to_vec(&wrapped).unwrap(),
             json,
