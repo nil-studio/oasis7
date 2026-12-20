@@ -210,6 +210,18 @@ impl PaidPrivateActions {
         }
         Ok(Self(actions))
     }
+
+    /// Decodes canonical private actions under `MemoryBudget` before a header
+    /// commitment exists (for local candidate construction or CLI input).
+    pub fn decode_unbound(
+        raw: &Held<Vec<u8>>,
+        pool: &Pool,
+        work: &mut usize,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> R<Self> {
+        let actions = receive(raw, pool, work, cancel)?;
+        Ok(Self(actions))
+    }
 }
 
 fn check_wire(raw: &Held<Vec<u8>>, pool: &Pool) -> R<()> {
@@ -531,5 +543,37 @@ fn paid_private_actions_into_reserved_preserves_budget_ownership() {
     assert_eq!(reserved.reserved_bytes(), fee);
     assert_eq!(pool.used(), fee);
     drop(reserved);
+    assert_eq!(pool.used(), 0);
+}
+
+#[test]
+fn paid_private_actions_decode_unbound_matches_canonical_and_recovers() {
+    let action = Action::from_payload(7, "bob", vec![4, 5, 6]).unwrap();
+    let wire = serde_cbor::to_vec(&[&action]).unwrap();
+    let fee = size_of::<Action>() + "bob".len() + 3 + 64;
+    let pool = Pool::new(wire.capacity() + fee, 0).unwrap();
+    let other = Pool::new(4096, 0).unwrap();
+
+    let raw = pool
+        .reserve(wire.capacity(), Ordinary)
+        .unwrap()
+        .retain(wire.clone());
+    assert_eq!(
+        PaidPrivateActions::decode_unbound(&raw, &other, &mut (4 * raw.len()), &mut || false).err(),
+        Some(DecodeError::WrongOwner)
+    );
+    assert_eq!(other.used(), 0);
+    assert_eq!(
+        PaidPrivateActions::decode_unbound(&raw, &pool, &mut (4 * raw.len()), &mut || true).err(),
+        Some(DecodeError::Cancelled)
+    );
+    assert_eq!(pool.used(), raw.reserved_bytes());
+
+    let paid = PaidPrivateActions::decode_unbound(&raw, &pool, &mut (4 * raw.len()), &mut || false)
+        .unwrap();
+    assert_eq!(paid.actions(), decode(&wire).unwrap().as_slice());
+    drop(raw);
+    assert_eq!(pool.used(), fee);
+    drop(paid);
     assert_eq!(pool.used(), 0);
 }

@@ -182,6 +182,9 @@ fn kernel_persist_and_restore() {
             assert_eq!(fs::read_to_string(&path).unwrap(), json);
             file
         };
+        if kind == "snapshot" {
+            assert_required_snapshot_fields(&input, rejected);
+        }
         for version in [expected - 1, expected + 1] {
             input["version"] = version.into();
             assert_eq!(
@@ -203,7 +206,6 @@ fn kernel_persist_and_restore() {
     fs::remove_dir_all(&tmp_dir).unwrap();
 }
 
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn kernel_loads_tracked_llm_baseline_fixture_state() {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -228,6 +230,14 @@ fn kernel_loads_tracked_llm_baseline_fixture_state() {
         "baseline world age should already pass industrial bootstrap stage"
     );
     assert_eq!(kernel.model().agents.len(), 5);
+    assert_eq!(kernel.intel_ttl_ticks(), 0);
+    assert!(
+        kernel
+            .model()
+            .agents
+            .values()
+            .all(|agent| agent.kinematics == AgentKinematics::default())
+    );
     assert!(
         kernel.model().locations.len() >= 10,
         "baseline should contain multiple generated locations"
@@ -315,19 +325,84 @@ fn kernel_restore_and_replay_require_explicit_current_versions() {
     }
 }
 
-#[test]
-fn current_snapshot_defaults_chunk_schema() {
-    let mut value = serde_json::to_value(WorldKernel::new().snapshot()).unwrap();
-    value
-        .as_object_mut()
-        .unwrap()
-        .remove("chunk_generation_schema_version");
-    let snapshot = WorldSnapshot::from_json(&value.to_string()).unwrap();
-    assert_eq!(snapshot.version, SNAPSHOT_VERSION);
+fn assert_required_snapshot_fields(
+    input: &serde_json::Value,
+    rejected: impl Fn(&serde_json::Value) -> PersistError,
+) {
     assert_eq!(
-        snapshot.chunk_generation_schema_version,
+        input["chunk_generation_schema_version"],
         CHUNK_GENERATION_SCHEMA_VERSION
     );
+    for version in [0, CHUNK_GENERATION_SCHEMA_VERSION + 1] {
+        let mut invalid = input.clone();
+        invalid["chunk_generation_schema_version"] = version.into();
+        assert_eq!(rejected(&invalid), unsupported_chunk_version(version));
+    }
+    for field in [
+        "chunk_generation_schema_version",
+        "chunk_runtime",
+        "intel_ttl_ticks",
+        "kinematics",
+    ] {
+        let mut invalid = input.clone();
+        let object = if field == "kinematics" {
+            &mut invalid["model"]["agents"]["agent-1"]
+        } else {
+            &mut invalid
+        };
+        object
+            .as_object_mut()
+            .unwrap()
+            .remove(field)
+            .expect("writer must emit field");
+        let native = serde_json::from_str::<KernelSnapshot>(&invalid.to_string()).unwrap_err();
+        assert!(
+            native
+                .to_string()
+                .contains(&format!("missing field `{field}`"))
+        );
+        assert_eq!(rejected(&invalid), PersistError::from(native));
+    }
+}
+
+fn unsupported_chunk_version(version: u32) -> PersistError {
+    PersistError::UnsupportedVersion {
+        kind: "chunk_generation_schema".into(),
+        version,
+        expected: CHUNK_GENERATION_SCHEMA_VERSION,
+    }
+}
+
+#[test]
+fn snapshot_restore_and_replay_require_current_chunk_schema() {
+    use oasis7_simulator::WorldKernel as NativeKernel;
+
+    let kernel = WorldKernel::new();
+    for version in [0, CHUNK_GENERATION_SCHEMA_VERSION + 1] {
+        let mut native = kernel.kernel_snapshot();
+        native.chunk_generation_schema_version = version;
+        for restore in [
+            NativeKernel::from_kernel_snapshot,
+            NativeKernel::replay_from_kernel_snapshot,
+        ] {
+            assert_eq!(
+                restore(native.clone(), kernel.kernel_journal_snapshot()).unwrap_err(),
+                unsupported_chunk_version(version)
+            );
+        }
+
+        let mut host = kernel.snapshot();
+        host.chunk_generation_schema_version = version;
+        for restore in [
+            WorldKernel::from_snapshot,
+            WorldKernel::replay_from_snapshot,
+        ] {
+            assert_eq!(
+                restore(host.clone(), kernel.journal_snapshot()).unwrap_err(),
+                unsupported_chunk_version(version)
+            );
+        }
+    }
 }
 
 #[test]
@@ -404,70 +479,57 @@ fn snapshot_rejects_non_integral_legacy_float_geo_positions() {
 }
 
 #[test]
-fn snapshot_agent_kinematics_defaults_when_legacy_field_is_missing() {
-    let mut kernel = WorldKernel::new();
-    kernel.submit_action(Action::RegisterLocation {
-        location_id: "loc-1".to_string(),
-        name: "base".to_string(),
-        pos: pos(0, 0),
-        profile: LocationProfile::default(),
+fn snapshot_preserves_observation_ttl_and_resumes_in_flight_motion() {
+    let mut kernel = WorldKernel::with_config(WorldConfig {
+        move_cost_per_km_electricity: 0,
+        ..WorldConfig::default()
     });
+    for (id, x) in [("origin", 0), ("target", 300)] {
+        kernel.submit_action(Action::RegisterLocation {
+            location_id: id.into(),
+            name: id.into(),
+            pos: pos(x, 0),
+            profile: LocationProfile::default(),
+        });
+    }
     kernel.submit_action(Action::RegisterAgent {
-        agent_id: "agent-1".to_string(),
-        location_id: "loc-1".to_string(),
+        agent_id: "agent-1".into(),
+        location_id: "origin".into(),
     });
     kernel.step_until_empty();
 
-    let snapshot = kernel.snapshot();
-    let mut value: serde_json::Value =
-        serde_json::from_str(&snapshot.to_json().expect("snapshot to json"))
-            .expect("parse snapshot json");
-
-    let agents = value
-        .get_mut("model")
-        .and_then(|model| model.get_mut("agents"))
-        .and_then(|agents| agents.as_object_mut())
-        .expect("agents object");
-    for agent in agents.values_mut() {
-        let map = agent.as_object_mut().expect("agent object");
-        map.remove("kinematics");
-    }
-
-    let migrated = WorldSnapshot::from_json(
-        &serde_json::to_string(&value).expect("serialize migrated snapshot"),
-    )
-    .expect("load legacy snapshot without kinematics");
-
-    let restored = migrated
-        .model
-        .agents
-        .get("agent-1")
-        .expect("restored agent exists");
-    assert_eq!(restored.kinematics, AgentKinematics::default());
-}
-
-#[test]
-fn snapshot_intel_ttl_ticks_defaults_when_legacy_field_is_missing() {
-    let mut kernel = WorldKernel::new();
+    let mut idle = serde_json::to_value(kernel.snapshot()).unwrap();
+    assert_eq!(idle["intel_ttl_ticks"], 0);
+    let motion = &mut idle["model"]["agents"]["agent-1"]["kinematics"];
+    assert!(motion.get("move_target").is_none());
+    assert!(motion.get("move_eta_tick").is_none());
+    motion["speed_cm_per_tick"] = 100.into();
+    let idle = WorldSnapshot::from_json(&idle.to_string()).unwrap();
+    let mut kernel = WorldKernel::from_snapshot(idle, kernel.journal_snapshot()).unwrap();
     kernel.set_intel_ttl_ticks(9);
+    kernel.submit_action(Action::MoveAgent {
+        agent_id: "agent-1".into(),
+        to: "target".into(),
+    });
+    kernel.step().expect("first movement segment");
+    let motion = &kernel.model().agents["agent-1"].kinematics;
+    assert_eq!(motion.move_target, Some(pos(300, 0)));
+    assert_eq!(motion.move_remaining_cm, 200);
+    assert!(motion.move_eta_tick.is_some());
 
-    let snapshot = kernel.snapshot();
-    let mut value: serde_json::Value =
-        serde_json::from_str(&snapshot.to_json().expect("snapshot to json"))
-            .expect("parse snapshot json");
-    value
-        .as_object_mut()
-        .expect("snapshot object")
-        .remove("intel_ttl_ticks");
-
-    let migrated = WorldSnapshot::from_json(
-        &serde_json::to_string(&value).expect("serialize migrated snapshot"),
-    )
-    .expect("load legacy snapshot without intel ttl");
-    let restored =
-        WorldKernel::from_snapshot(migrated, kernel.journal_snapshot()).expect("restore");
-
-    assert_eq!(restored.intel_ttl_ticks(), 0);
+    let snapshot = WorldSnapshot::from_json(&kernel.snapshot().to_json().unwrap()).unwrap();
+    for restore in [
+        WorldKernel::from_snapshot,
+        WorldKernel::replay_from_snapshot,
+    ] {
+        let mut restored = restore(snapshot.clone(), kernel.journal_snapshot()).unwrap();
+        assert_eq!(restored.intel_ttl_ticks(), 9);
+        assert_eq!(&restored.model().agents["agent-1"].kinematics, motion);
+        restored.step_until_empty();
+        let agent = &restored.model().agents["agent-1"];
+        assert_eq!(agent.location_id, "target");
+        assert!(agent.kinematics.move_target.is_none());
+    }
 }
 
 #[test]

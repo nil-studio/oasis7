@@ -1,8 +1,13 @@
 //! Five counters for one already prepared call, inside a discardable candidate.
 //! No invocation rights, plan selection, schedule charges or publication.
 //! Work callbacks and physical allocations use the continuing host context.
-use crate::world::paid_rule_budget_scope::{PaidRuleBudgetError, PaidRuleBudgetScope};
-use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
+use crate::world::{
+    capability_authorization_command_stage::RawCommandWorker,
+    paid_rule_budget_scope::{PaidControlBacking, PaidRuleBudgetError, PaidRuleBudgetScope},
+};
+#[cfg(test)]
+use oasis7_proto::memory_budget::MemoryClass;
+use oasis7_proto::memory_budget::{MemoryReservation, ReservedValue};
 use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamError, ModuleCallErrorCode, ModuleCallFailure,
     module_raw_output::ModuleRawOutputSinkV1,
@@ -17,16 +22,18 @@ use oasis7_wasm_executor::{
 use oasis7_wasm_orchestrator::{
     CancellationPort, FrozenRows, LogicalUsage, PortError, PreparedSerialCall,
 };
-use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
+#[cfg(test)]
+use oasis7_world_state::control_page_cbor::ControlPageContext;
+use oasis7_world_state::control_page_cbor::ControlPageError;
 use std::{
     cell::RefCell,
     mem::size_of,
     sync::atomic::{AtomicBool, Ordering},
 };
 
-// No constructor outside the nested tests. A descriptor or receipt supplied
-// by a caller cannot serve as authority for this operation.
-struct Source<'a> {
+// Only an authenticated `RawCommandWorker` holding a kernel-sealed FD (or
+// nested tests) can construct `Source`; `FixturePath` is unconditionally refused.
+pub(in crate::world) struct Source<'a> {
     executable: WorkerExecutableV1<'a>,
     limits: WorkerLimitsV1,
     cancelled: &'a AtomicBool,
@@ -35,27 +42,27 @@ struct Source<'a> {
 
 #[derive(Debug)]
 #[must_use]
-struct Attempt {
+pub(in crate::world) struct Attempt {
     // The only settlement verdict. A later refusal may still retain evidence
     // of a complete delivery to the private raw sink.
-    settlement: Result<LogicalUsage, PaidRuleBudgetError>,
-    delivery_audit: Option<VerifiedUsageFrameV1>,
-    failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
+    pub(in crate::world) settlement: Result<LogicalUsage, PaidRuleBudgetError>,
+    pub(in crate::world) delivery_audit: Option<VerifiedUsageFrameV1>,
+    pub(in crate::world) failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
 }
 
 // These are comparison inputs only. The host must authenticate the full
 // ordered sequence, the call sites and authorization to reexecute separately.
 #[derive(Clone, Copy)]
-struct ExpectedCall {
-    delivery: VerifiedUsageFrameV1,
-    logical: LogicalUsage,
+pub(in crate::world) struct ExpectedCall {
+    pub(in crate::world) delivery: VerifiedUsageFrameV1,
+    pub(in crate::world) logical: LogicalUsage,
 }
 
 impl ExpectedCall {
     // These counters are known before dispatch. The prepared request length
     // excludes the native descriptor, which the worker binds in its digest.
     // This neither authenticates the receipt nor establishes replay rights.
-    fn is_consistent_with(&self, call: &PreparedSerialCall<'_>) -> bool {
+    pub(in crate::world) fn is_consistent_with(&self, call: &PreparedSerialCall<'_>) -> bool {
         let bound = upper(call);
         let usage = self.delivery.usage;
         self.logical.calls == 1
@@ -73,22 +80,45 @@ impl ExpectedCall {
 }
 
 #[must_use]
-struct SegmentAttempt {
-    settlement: Result<(), PaidRuleBudgetError>,
+pub(in crate::world) struct SegmentAttempt {
+    pub(in crate::world) settlement: Result<(), PaidRuleBudgetError>,
     // Diagnostics for the last attempted call, even when final admission
     // fails. No successful prefix can be installed from this information.
-    last_index: Option<usize>,
-    delivery_audit: Option<VerifiedUsageFrameV1>,
-    failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
+    pub(in crate::world) last_index: Option<usize>,
+    pub(in crate::world) delivery_audit: Option<VerifiedUsageFrameV1>,
+    pub(in crate::world) failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
 }
 
 #[derive(Clone, Copy)]
-enum ReplayChecks {
+pub(in crate::world) enum ReplayChecks {
     AtDispatch,
     NativeSegment,
 }
 
-impl Source<'_> {
+impl<'a> Source<'a> {
+    pub(in crate::world) fn from_authenticated_worker(
+        worker: &'a RawCommandWorker<'a>,
+    ) -> Result<Self, PortError> {
+        let executable = match &worker.executable {
+            WorkerExecutableV1::SealedFd(file) => WorkerExecutableV1::SealedFd(file),
+            WorkerExecutableV1::NativeBoundSealedFd { file, descriptor } => {
+                WorkerExecutableV1::NativeBoundSealedFd { file, descriptor }
+            }
+            WorkerExecutableV1::FixturePath(_) => return Err(PortError::Refused),
+        };
+        Ok(Self {
+            executable,
+            limits: WorkerLimitsV1 {
+                address_space_bytes: worker.limits.address_space_bytes,
+                max_request_bytes: worker.limits.max_request_bytes,
+                max_output_bytes: worker.limits.max_output_bytes,
+                wall_time_ms: worker.limits.wall_time_ms,
+            },
+            cancelled: worker.cancelled,
+            max_decode_owned: worker.maximum_owned,
+        })
+    }
+
     fn replay_source(&self) -> Result<Source<'_>, PaidRuleBudgetError> {
         let executable = match &self.executable {
             WorkerExecutableV1::SealedFd(file) => WorkerExecutableV1::SealedFd(file),
@@ -112,9 +142,9 @@ impl Source<'_> {
 
     // Check the same descriptor and wire limit as dispatch without borrowing
     // an allocator or exposing the control page to the executor.
-    fn precheck_native<C: FnMut() -> bool>(
+    fn precheck_native<B: PaidControlBacking>(
         &self,
-        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        budget: &mut PaidRuleBudgetScope<'_, B>,
         calls: &[PreparedSerialCall<'_>],
         expected: &[ExpectedCall],
     ) -> Result<(), PaidRuleBudgetError> {
@@ -164,9 +194,9 @@ impl Source<'_> {
 
     // Consume a concrete pre-admitted sequence. No lazy user callback can
     // claim a shorter length or choose the next request from a worker result.
-    fn check_segment<C: FnMut() -> bool>(
+    pub(in crate::world) fn check_segment<B: PaidControlBacking>(
         self,
-        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        budget: &mut PaidRuleBudgetScope<'_, B>,
         calls: std::vec::IntoIter<PreparedSerialCall<'_>>,
         expected: &[ExpectedCall],
     ) -> SegmentAttempt {
@@ -175,9 +205,9 @@ impl Source<'_> {
 
     // NativeSegment only adds an early check. Both modes retain the
     // per-dispatch check and compare complete measured results afterwards.
-    fn compare_segment<C: FnMut() -> bool>(
+    pub(in crate::world) fn compare_segment<B: PaidControlBacking>(
         self,
-        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        budget: &mut PaidRuleBudgetScope<'_, B>,
         calls: std::vec::IntoIter<PreparedSerialCall<'_>>,
         expected: &[ExpectedCall],
         checks: ReplayChecks,
@@ -265,12 +295,12 @@ fn upper(call: &PreparedSerialCall<'_>) -> LogicalUsage {
 
 // The worker needs separate callbacks for polling, work and allocation.
 // Never keep a context borrow across a call into the worker.
-struct Admission<'a, 'io, C> {
-    ctx: RefCell<&'a mut ControlPageContext<'io, C>>,
+struct Admission<'a, B> {
+    ctx: RefCell<&'a mut B>,
     first: RefCell<Option<ControlPageError>>,
 }
 
-impl<C: FnMut() -> bool> Admission<'_, '_, C> {
+impl<B: PaidControlBacking> Admission<'_, B> {
     fn record<T>(&self, result: Result<T, ControlPageError>) -> Option<T> {
         match result {
             Ok(value) => Some(value),
@@ -290,17 +320,14 @@ impl<C: FnMut() -> bool> Admission<'_, '_, C> {
     }
 }
 
-impl<C: FnMut() -> bool> CanonicalCborAllocator for Admission<'_, '_, C> {
+impl<B: PaidControlBacking> CanonicalCborAllocator for Admission<'_, B> {
     type Charge = MemoryReservation;
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-        let reserved = self
-            .ctx
-            .borrow()
-            .memory_budget()
-            .reserve(bytes, MemoryClass::Ordinary);
-        self.record(reserved.map_err(ControlPageError::from)).ok_or(
-            CanonicalCborStreamError::ResourceLimited("rule worker allocation"),
-        )
+        let reserved = self.ctx.borrow_mut().reserve_ordinary(bytes);
+        self.record(reserved)
+            .ok_or(CanonicalCborStreamError::ResourceLimited(
+                "rule worker allocation",
+            ))
     }
 }
 
@@ -311,18 +338,18 @@ struct RawOutput {
     fee: MemoryReservation,
 }
 
-enum OutputMode {
+pub(in crate::world) enum OutputMode {
     Audit { expected_request: Option<[u8; 32]> },
     RetainColumns,
 }
 
-struct Sink<'a, 'b, 'io, C> {
-    admission: &'a Admission<'b, 'io, C>,
+struct Sink<'a, 'b, B> {
+    admission: &'a Admission<'b, B>,
     maximum: usize,
     raw: Option<RawOutput>,
 }
 
-impl<C: FnMut() -> bool> Sink<'_, '_, '_, C> {
+impl<B: PaidControlBacking> Sink<'_, '_, B> {
     fn accept(&mut self, bytes: &[u8]) -> Result<(), ControlPageError> {
         if self.raw.is_some() {
             return Err(ControlPageError::Invalid("repeated raw rule result"));
@@ -338,7 +365,7 @@ impl<C: FnMut() -> bool> Sink<'_, '_, '_, C> {
             .ok_or(ControlPageError::Invalid("rule output ownership limit"))?;
         let mut ctx = self.admission.ctx.borrow_mut();
         ctx.charge_work(owned as u64, owned as u64)?;
-        let reservation = ctx.memory_budget().reserve(owned, MemoryClass::Ordinary)?;
+        let reservation = ctx.reserve_ordinary(owned)?;
         let mut raw = Vec::new();
         raw.try_reserve_exact(bytes.len())
             .map_err(|_| ControlPageError::Invalid("rule output allocation"))?;
@@ -351,7 +378,7 @@ impl<C: FnMut() -> bool> Sink<'_, '_, '_, C> {
     }
 }
 
-impl<C: FnMut() -> bool> ModuleRawOutputSinkV1 for Sink<'_, '_, '_, C> {
+impl<B: PaidControlBacking> ModuleRawOutputSinkV1 for Sink<'_, '_, B> {
     fn consume_output(&mut self, bytes: &[u8]) -> Result<(), ModuleCallFailure> {
         let accepted = self.accept(bytes);
         self.admission
@@ -365,9 +392,9 @@ impl<C: FnMut() -> bool> ModuleRawOutputSinkV1 for Sink<'_, '_, '_, C> {
     }
 }
 
-struct Check<'a, 'b, 'io, C>(&'a Admission<'b, 'io, C>, &'a AtomicBool);
+struct Check<'a, 'b, B>(&'a Admission<'b, B>, &'a AtomicBool);
 
-impl<C: FnMut() -> bool> CancellationPort for Check<'_, '_, '_, C> {
+impl<B: PaidControlBacking> CancellationPort for Check<'_, '_, B> {
     fn check(&mut self) -> Result<(), PortError> {
         if self.1.load(Ordering::Acquire) || !self.0.work(1, 0) {
             return Err(PortError::Cancelled);
@@ -377,17 +404,17 @@ impl<C: FnMut() -> bool> CancellationPort for Check<'_, '_, '_, C> {
 }
 
 impl Source<'_> {
-    fn run<C: FnMut() -> bool>(
+    pub(in crate::world) fn run<B: PaidControlBacking>(
         self,
-        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        budget: &mut PaidRuleBudgetScope<'_, B>,
         call: PreparedSerialCall<'_>,
     ) -> Attempt {
         self.run_checked(budget, call, None)
     }
 
-    fn run_checked<C: FnMut() -> bool>(
+    pub(in crate::world) fn run_checked<B: PaidControlBacking>(
         self,
-        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        budget: &mut PaidRuleBudgetScope<'_, B>,
         call: PreparedSerialCall<'_>,
         expected_request: Option<[u8; 32]>,
     ) -> Attempt {
@@ -395,11 +422,11 @@ impl Source<'_> {
             .0
     }
 
-    // dark: #9169. Only the initial execution may request a private result.
-    // Replay continues to compare receipts and retire all decoded columns.
-    fn execute<C: FnMut() -> bool>(
+    // dark: #9173. Only initial private candidate execution retains columns;
+    // replay continues to compare receipts and retire all decoded columns.
+    pub(in crate::world) fn execute<B: PaidControlBacking>(
         self,
-        budget: &mut PaidRuleBudgetScope<'_, '_, C>,
+        budget: &mut PaidRuleBudgetScope<'_, B>,
         call: PreparedSerialCall<'_>,
         mode: OutputMode,
     ) -> (Attempt, Option<ReservedValue<FrozenRows>>) {
@@ -415,10 +442,7 @@ impl Source<'_> {
                 // bytes of detail. Retain that charge until the audit drops.
                 let size = 4096 + 512 + size_of::<Attempt>();
                 ctx.charge_work(16, size as u64)?;
-                let fee = ctx
-                    .memory_budget()
-                    .reserve(size, MemoryClass::Ordinary)
-                    .map_err(ControlPageError::from)?;
+                let fee = ctx.reserve_ordinary(size)?;
                 let admission = Admission {
                     ctx: RefCell::new(ctx),
                     first: RefCell::new(None),

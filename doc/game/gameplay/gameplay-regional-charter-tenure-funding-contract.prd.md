@@ -1,5 +1,4 @@
 # Gameplay 区域 charter、tenure 与公共融资合同
-
 - `PRD-ID`：`PRD-GAME-017`
 - 上层产品映射：本合同承接产品 [`REQ-WR-GR-004`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004) / [`AC-WR-GR-004`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-004)、[`REQ-WR-GR-005`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005) / [`AC-WR-GR-005`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-005)、[`REQ-WR-GR-006`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006) / [`AC-WR-GR-006`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-006)、[`REQ-WR-GR-007`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007) / [`AC-WR-GR-007`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-007)、[`REQ-WR-GR-008`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-008) / [`AC-WR-GR-008`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-008) 的产品结果；产品专题拥有区域 charter、tenure 与 levy 的产品承诺，本文件拥有玩家动作、取舍、失败恢复、申诉和可玩性验收。
 - 主题 authority：本文件是 `game` 专业域中区域成立/调整、双资格约束、退化/恢复、tenure 长期规划与服务费/公共 levy 玩家语义的详细 authority；不把 `PRD-GAME-015` 的成熟世界成长路线扩展为 charter、tenure 或 levy 的完整合同。
@@ -9,7 +8,6 @@
 - 产品锚点状态：本合同的 `GR-004` 至 `GR-008` 语义均直达 active 产品专题的 `REQ/AC` 精确锚点；本文件只消费这些产品边界，不把链接存在写成当前实现、可玩性或 release 证据。
 
 ## 1. 目标与范围
-
 区域 charter 是一项有边界的共同经营承诺，不是任意圈地、组织标签或全局主权。玩家应能从能力/需求/边界证据出发，理解本地审查、邻区异议与全局保护的分工，再决定是否投入一次有限的提案、服务或恢复行动。
 
 本合同覆盖五个玩家侧问题：
@@ -23,7 +21,6 @@
 本合同不复制产品专题的世界制度，也不把下层执行能力写成当前玩家可用能力。`PRD-GAME-015` 只继续拥有 `local operator -> regional specialist -> limited-scope regional influence` 的成熟世界成长轴；本合同提供该成长轴遇到区域制度时的具体玩家动作边界。
 
 ## 2. 玩家循环与动作语义
-
 所有预览和提案都是只读的：它们不预留资源、地点、容量、资格、队列顺位或权力。玩家确认后，权威执行必须按当前事实重新校验，最多产生一次有作用域的 receipt；报价或授权漂移时原子拒绝、过期或要求显式重提，不产生部分扣减或隐藏义务。
 
 | 阶段 | 玩家可做什么 | 玩家得到什么 | 主要成本、失败与恢复 |
@@ -38,7 +35,6 @@
 
 <a id="tenure-policy"></a>
 ### 2.1 地点 tenure 的完整政策
-
 Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186；承接 [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)。本节冻结目标玩法政策；[登记与处分设计](../../world-runtime/runtime/location-tenure-and-disposition.design.md#tenure-identity)负责执行，未据此形成当前土地登记或玩家可用能力。区域 charter 的成立、资格和退化仍沿原 GR-004～006。
 
 **取得与规划。** 地点 tenure 只授予列明空间和用途的建设/服务权。普通通行、未列入的资源、独立设施/库存、Agent 身份、其他人的合同和历史均不随 tenure 转让。提案须给出精确地点、用途、当前权利人、全部受影响权利和已验证的空闲/可交接状态；玩家接受的条款包含开始/结束时界、维护周期、实际使用判据、可续期范围、移交限制、收回程序和费用来源。没有明确期限、维护标准或实际可行的退出方案就不能取得。权利的登记与实际腾空是两件事，不能通过签发新证书覆盖仍有合法资产的地点。
@@ -51,7 +47,6 @@ Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186；承接 [GR-007](../../
 
 <a id="tenure-recovery-policy"></a>
 ### 2.2 限定收回、实际迁移与适用补偿
-
 Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186；产品 [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)。
 
 只有原条款列出的到期、完整周期闲置、可证明确违约或预定义公共必要性可提出收回。普通竞争结果、区域退化或多数意见本身不增加第五种理由。另行明确接受的冲突条件转让属于 §2.1 的规则化转让：原 holder 在暴露前同意精确可转移用途、剩余期限、受让资格、持续占有与到期条件以及第三方义务安排；条件实际满足并由原 tenure authority 单次登记后才改变持有人，不能把比分或临时占领当成收回/没收。尚未转让的临时占有沿[冲突规则](gameplay-chartered-conflict-recovery-and-soft-season-contract.prd.md#conflict-occupation-policy)处理；两类都不夺走未列独立资产或公共通行。
@@ -68,7 +63,6 @@ Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186；产品 [GR-007](../../
 
 <a id="tenure-review-policy"></a>
 ### 2.3 有限复核与终态
-
 Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186；承接 [AC-GAME-017-04](#ac-game-017-04)。复核不是地方管理者自行批准收回，也不使用战争、服务或 RD panel 的授权。
 
 原登记绑定独立的 `location-tenure.review` 授权，列 world、区域、事项/处分范围、名册、可验证且不可预选的随机来源、费用及期限。申请人、收回提案者、受让人、其实际控制人和直接经济关联者不得担任成员。通知 `N` 后 `2Q` 内登记争点及证据，冻结后用已承诺的随机排列选取三人初审；至 `N+3Q` 至少两人对同一合法处分签署才产生决定。初审后到 `N+4Q` 可提出一次仅关于权限、遗漏原范围证据或程序错误的复核，由不同三人审至 `N+5Q`；普通补证、换申请人或重连不重置原时界。
@@ -81,43 +75,35 @@ Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186；承接 [AC-GAME-017-04
 
 <a id="tenure-policy-acceptance"></a>
 ### 2.4 政策的验收与组合
-
 Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186；技术验证沿[地点 tenure 验证](../../world-runtime/runtime/location-tenure-and-disposition.design.md#tenure-verification)和[独立方法](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#tenure-cases)。必须分别核正常取得/维护续期、双受让并发、未通知收回、闲置证据不足、公共必要性资金不足、复核与部分实际迁移、占领到期与软赛季边界；三入口都解释保留价值、原责任、下一步，不能把一次登记或终态标签当真实处置完成。
 
 ## 3. 五项专业验收
-
 ### <a id="ac-game-017-01"></a>AC-GAME-017-01：charter 提案与分层审查形成可读选择
-
 承接产品 [`REQ-WR-GR-004`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004) / [`AC-WR-GR-004`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-004)。
 
 给定成立、合并或调整区域的提案，玩家能查看空间锚定边界、持续设施/物流/服务能力、需求/交付、Agent/资源、边界理由和 bond 证据，并区分本地审查、邻区异议与全局宪制/反圈地复核的作用范围。提交前预览只说明当前取舍，不预留地点、资源、资格或权力；执行前条件漂移、缺项或越界时，玩家收到原子拒绝/待补证据及下一步。有效结果至多形成一次有作用域的 charter receipt，不把批准写成永久控制或全局权力。
 
 ### <a id="ac-game-017-02"></a>AC-GAME-017-02：双资格约束本地治理且保留通行与独立路线
-
 承接产品 [`REQ-WR-GR-005`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005) / [`AC-WR-GR-005`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-005)。
 
 玩家能比较受限 OC/可撤回委托/实际控制人封顶形成的治理资格与持续运营、维护或交付形成的本地贡献资格；任何一侧单独不足以把资本、短时到访或历史头衔变成无限控制。区域事项只影响声明的公共项目、服务、许可和受限竞争；触及受保护权利的事项拒绝或转入独立宪制轨道。容量稀缺时玩家看到透明结算、替代路线或重建路径，不能被区域任意驱逐、封路或阻断独立成长。
 
 ### <a id="ac-game-017-03"></a>AC-GAME-017-03：退化、恢复和解散保持可归因且可恢复
-
 承接产品 [`REQ-WR-GR-006`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006) / [`AC-WR-GR-006`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-006)。
 
 玩家能区分短时服务失败、持续退化、观察/恢复、暂停高影响权限、恢复成功和解散/回归未成熟区域。每种状态说明触发事实、当前限制、恢复条件、异议/申诉和下一决策点；`repair_region`、`rebuild_service`、`pivot_local_use` 的时间/阶段成本、资源成本、保留/失去价值和主要风险可比较。短时失败、技术停机或未审计处罚不能静默删除 charter、bond、设施、Agent、tenure、身份、合同或历史 receipt；规则化迁移、回收、重建和申诉只产生一次可追溯结果。
 
 ### <a id="ac-game-017-04"></a>AC-GAME-017-04：tenure 支持可读长期规划但不产生永久主权
-
 承接产品 [`REQ-WR-GR-007`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007) / [`AC-WR-GR-007`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-007)。
 
 玩家在取得、续期或转让 tenure 前能读到建设/服务用途、维护与实际使用条件、可规划的时间 horizon、公共通行影响、续期/转让限制以及不能保证的未来价值。玩家可以选择继续维护、转让、延期、改走其他地点或请求申诉；预览不锁定地点或容量，也不保证未来资源、收益或排他权。到期、长期闲置、明确违约或预定义公共必要性触发收回时，玩家能看到通知、理由、申诉以及适用的迁移、可回收拆除或规则化补偿路径；区域竞争、退化或公共必要性不能自动静默没收资产、身份、合同或封锁公共通行。
 
 ### <a id="ac-game-017-05"></a>AC-GAME-017-05：服务费与公共 levy 分离且失效时 fail closed
-
 承接产品 [`REQ-WR-GR-008`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-008) / [`AC-WR-GR-008`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-008)。
 
 玩家能比较可排他服务的收益对象、用途、成本、范围、退出/替代路径与自愿费用，以及不可排他公共品 levy 的 charter 授权、目的、受益范围、预算/费率上限、期限、公开账目和定期复核。有效项目在当前授权下最多结算一次；未授权、过期、超范围、无账目或未审计 levy 原子拒绝，不扣费、不产生欠费、资格变化、通行限制或独立成长门槛。玩家得到补证、申诉、常态服务、独立恢复或重新规划的下一步；无效提案、重连和重复执行不产生第二次世界效果。
 
 ## 4. 权威边界与证据切线
-
 | 语义 | 本合同拥有 | 其他 authority |
 | --- | --- | --- |
 | 玩家动作与取舍 | 提案、审查比较、双资格取舍、恢复选择、tenure 长期规划、费用/levy 比较、申诉与下一步 | 产品专题拥有世界规则与承诺 |
@@ -129,7 +115,6 @@ Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186；技术验证沿[地点
 本合同与 `PRD-GAME-015` 的关系是“相邻消费”而非 authority 合并：成熟世界成长路线提供独立 lane、区域服务和有限影响的 progression；本合同具体说明玩家在区域 charter、tenure 和融资制度中如何行动，但不据此宣称这些制度已实现或已发布。
 
 ## 5. 玩法风险与验证期待
-
 - 若 charter 审查成为首局或独立成长的强制入口，会破坏 mature-world 的小玩家路线；验证样例必须发生在首个持续能力之后，并保留服务、恢复和独立路线。
 - 若 tenure 只展示取得/失去而不展示建设、服务和长期规划，玩家无法判断持续维护的价值；required smoke 必须包含至少一次长期规划、续期或转让取舍及一次申诉/替代路径。
 - 若 levy 被写成普遍税收、加入组织门槛或通行费，必须判为玩法越界；无效 levy 负例要证明无扣减、无欠费、无资格/通行副作用。
@@ -139,7 +124,6 @@ Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186；技术验证沿[地点
 `test_tier_required` 应覆盖五项 AC 的玩家可读预览、当前条件重验、原子拒绝、下一步、申诉/替代和跨 Viewer/pure API/Agent 的语义一致性；`test_tier_full` 再覆盖跨节点授权、持久化、replay、并发与恢复。上述验证期待不是当前实现或 release 证据。
 
 ## 6. Non-goals
-
 - 不规定空间算法、资格阈值、OC/委托权重、实际控制人公式、bond 数额、费率/预算上限、levy 计算或市场价格；tenure 的时界关系、适用补偿和程序按 §2.1～2.3，生产参数须合法发布并明确接受，不由示例取值代签平衡。
 - 不实现投票、治理签名、账户聚合、土地登记、费用结算、设施迁移、罚没、申诉、状态机、receipt schema、API、Viewer 控件或 Agent 工具。
 - 不改变 `PRD-GAME-015` 的成熟世界成长路线、`PRD-GAME-016` 的 micro_depot 设施合同、战争/市场/配方/区域竞争或紧急保供专业规则。

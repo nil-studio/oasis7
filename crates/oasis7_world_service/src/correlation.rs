@@ -36,19 +36,17 @@ pub fn encode_cleanup_consensus_v2(
     })
 }
 
-/// Dark #8337. Error returned by `encode_paid_cleanup_consensus_v2`.
+/// Error returned by `encode_paid_cleanup_consensus_v2`.
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(dead_code)] // dark: #8337
 #[derive(Debug)]
 pub enum PaidCleanupEncodeError<C> {
     Signature(oasis7_client_api::world_service::ServiceAuthorityWorkErrorV1<C>),
     Encode(oasis7_wasm_abi::CanonicalCborStreamError),
 }
 
-/// Dark #8337. Metered owner-signature verification + budgeted canonical CBOR
+/// Metered owner-signature verification + budgeted canonical CBOR
 /// Cleanup V2 producer without cloning the request.
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(dead_code)] // dark: #8337
 pub fn encode_paid_cleanup_consensus_v2<A: oasis7_wasm_abi::CapabilityCanonicalWorkV1>(
     request: &oasis7_client_api::world_service::task_cleanup_v2::TaskCleanupSubmitV2,
     signature_source: &A,

@@ -3,6 +3,9 @@ use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
 #[allow(clippy::duplicate_mod)]
 #[path = "incremental_scaling_and_genesis_harness.rs"]
 mod scaling_harness;
+#[allow(clippy::duplicate_mod)]
+#[path = "incremental_unchanged_value_scaling_harness.rs"]
+mod unchanged_harness;
 use std::cell::Cell;
 fn seed_sized(
     store: &IncrementalPageStore,
@@ -23,9 +26,7 @@ fn seed_sized(
             sink: &mut writer,
             memory,
             io: &mut logical(),
-            key_work: &mut SemanticKeyBudget {
-                bytes_remaining: 1 << 20,
-            },
+            key_work: &mut unchanged_harness::default_key_budget(),
             limits: MemberRecordLimitsV1 {
                 semantic_bytes: 4096,
                 payload_bytes: text.max(1024) as u64,
@@ -86,9 +87,7 @@ fn exercise_unchanged_signature(sizes: &[usize]) {
                 .unwrap();
             let values = store.value_session(physical());
             let mut io = logical();
-            let mut keys = SemanticKeyBudget {
-                bytes_remaining: 1 << 20,
-            };
+            let mut keys = unchanged_harness::default_key_budget();
             let mut context = ctx!(
                 &roots.state[0],
                 &state,
@@ -160,9 +159,8 @@ fn exercise_unchanged_signature(sizes: &[usize]) {
             calls: Some(&calls),
             max_read: None,
         };
-        let mut tx = ExecutionTransaction::begin(
+        let mut tx = unchanged_harness::begin_scaling_tx(
             parent.clone(),
-            [6; 32],
             &state,
             &memory,
             TransactionLimits {
@@ -171,14 +169,9 @@ fn exercise_unchanged_signature(sizes: &[usize]) {
                 max_facts: 4,
                 max_pending_node_bytes: 4 << 20,
             },
-        )
-        .unwrap();
-        let mut read_io = logical();
-        read_io.nodes_remaining = 4096;
-        read_io.read_bytes_remaining = 512 << 10;
-        let mut keys = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
+        );
+        let mut read_io = unchanged_harness::scaling_io(logical(), 4096, 512 << 10, None);
+        let mut keys = unchanged_harness::default_key_budget();
         let mut overlay = WorldFieldOverlayContextV1 {
             transaction: &mut tx,
             values: ValueReadContext {
@@ -194,13 +187,8 @@ fn exercise_unchanged_signature(sizes: &[usize]) {
             cancelled: || false,
         };
         let mut writer = store.value_session(physical());
-        let mut write_io = logical();
-        write_io.nodes_remaining = 8192;
-        write_io.read_bytes_remaining = 512 << 10;
-        write_io.write_bytes_remaining = 1 << 20;
-        let mut write_keys = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
+        let mut write_io = unchanged_harness::scaling_io(logical(), 8192, 512 << 10, Some(1 << 20));
+        let mut write_keys = unchanged_harness::default_key_budget();
         let mut write = MemberRecordWriteContext {
             sink: &mut writer,
             memory: &memory,
@@ -250,20 +238,9 @@ fn exercise_unchanged_signature(sizes: &[usize]) {
         let guard = overlay.transaction.guard();
         let sealed = tx.seal(&guard, &live, 1).unwrap();
         assert_eq!(sealed.record.writes.len(), 2);
-        let verifier = TransitionVerifier {
-            parent: &parent,
-            operation: [6; 32],
-            source: &state,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            max_pending_node_bytes: 4 << 20,
-        };
-        let mut io = logical();
-        io.nodes_remaining = 4096;
-        io.read_bytes_remaining = 512 << 10;
-        let mut keys = SemanticKeyBudget {
-            bytes_remaining: 1 << 20,
-        };
+        let verifier = unchanged_harness::scaling_verifier(&parent, &state, &memory);
+        let mut io = unchanged_harness::scaling_io(logical(), 4096, 512 << 10, None);
+        let mut keys = unchanged_harness::default_key_budget();
         let mut context = ctx!(
             &sealed.record.after.state[0],
             &state,
@@ -313,9 +290,9 @@ fn exercise_unchanged_signature(sizes: &[usize]) {
         );
         samples.push((sender, receiver, sender_calls, calls.get()));
     }
-    assert!(
-        samples.windows(2).all(|pair| pair[0] == pair[1]),
-        "unchanged signature growth changed append/owner-pass work: {samples:?}"
+    unchanged_harness::assert_uniform_samples(
+        &samples,
+        "unchanged signature growth changed append/owner-pass work",
     );
 }
 

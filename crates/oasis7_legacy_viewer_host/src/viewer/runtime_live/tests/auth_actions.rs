@@ -7,10 +7,13 @@ pub(super) use super::mock_http::{
     spawn_runtime_live_mock_http_server_with_provider_probes,
 };
 
+#[cfg(feature = "test_tier_full")]
 #[path = "auth_actions_agent_chat.rs"]
 mod agent_chat_tests;
+#[cfg(feature = "test_tier_full")]
 #[path = "auth_actions_authoritative_recovery.rs"]
 mod authoritative_recovery_tests;
+#[cfg(feature = "test_tier_full")]
 #[path = "auth_actions_claims.rs"]
 mod claim_action_tests;
 
@@ -35,6 +38,7 @@ pub(super) fn lock_shared_script_minimal_server() -> SharedServerFeedbackReset<'
     SharedServerFeedbackReset(guard)
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_script_mode_rejects_agent_chat_gameplay_actions_and_blocks_step_control() {
     let mut server = lock_shared_script_minimal_server();
@@ -119,8 +123,78 @@ fn runtime_script_mode_rejects_agent_chat_gameplay_actions_and_blocks_step_contr
     );
 }
 
+// Offline gameplay initializes the runner *before* checking auth. Clearing
+// feedback or removing credentials cannot unregister its existing agents.
+// Give each case its own process, including an empty configuration directory
+// because LlmAgentConfig consults the local file before the environment.
+fn in_isolated_llm_case(case: &str) -> bool {
+    const CHILD: &str = "OASIS7_ISOLATED_VIEWER_LLM_CASE";
+    if std::env::var(CHILD).as_deref() == Ok(case) {
+        return true;
+    }
+    let module = module_path!().split_once("::").expect("test module").1;
+    let dir = runtime_live_temp_dir(case);
+    let result = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .arg("--exact")
+        .arg(format!("{module}::{case}"))
+        .env_clear()
+        // CI runs test artifacts from a bundle with its own library path.
+        .envs(
+            [
+                "LD_LIBRARY_PATH",
+                "DYLD_LIBRARY_PATH",
+                "PATH",
+                "SystemRoot",
+                "RUST_MIN_STACK",
+            ]
+            .into_iter()
+            .filter_map(|key| std::env::var_os(key).map(|value| (key, value))),
+        )
+        .env(CHILD, case)
+        .current_dir(&dir)
+        .output();
+    std::fs::remove_dir_all(dir).expect("remove isolated test directory");
+    let output = result.expect("launch isolated Viewer case");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "isolated {case} failed: {stdout} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    false
+}
+
+fn assert_missing_provider(reason: Option<&str>) {
+    let reason = reason.expect("missing provider must have a diagnostic");
+    // Only report the stage, never provider URLs, credentials or payloads.
+    let stage = if reason.starts_with("runtime live shadow kernel rebuild failed")
+        || reason == "canonical Agent observation unavailable"
+    {
+        "shadow kernel sync"
+    } else if reason.contains("MissingEnv") {
+        "runner configuration (missing setting)"
+    } else if reason.contains("llm init failed for") {
+        "runner configuration (other)"
+    } else if reason.contains("configured and reachable LLM provider") {
+        "provider initialization"
+    } else {
+        "decision or unexpected error"
+    };
+    assert!(
+        reason.contains("configured and reachable LLM provider")
+            && reason.contains("llm init failed for")
+            && reason.contains("MissingEnv"),
+        "expected missing credentials during LLM initialization; got {stage}"
+    );
+}
+
 #[test]
 fn runtime_llm_mode_enforces_player_id_auth_proof_and_session_registration() {
+    if !in_isolated_llm_case(
+        "runtime_llm_mode_enforces_player_id_auth_proof_and_session_registration",
+    ) {
+        return;
+    }
     let _guard = lock_test_llm_env();
     let mut server = lock_shared_unconfigured_llm_minimal_server();
     let agent_id = server
@@ -193,21 +267,11 @@ fn runtime_llm_mode_enforces_player_id_auth_proof_and_session_registration() {
 
 #[test]
 fn runtime_step_control_reports_llm_init_failed_when_provider_unavailable() {
-    let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    clear_runtime_provider_env();
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_MODEL);
+    if !in_isolated_llm_case(
+        "runtime_step_control_reports_llm_init_failed_when_provider_unavailable",
+    ) {
+        return;
     }
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_BASE_URL);
-    }
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_API_KEY);
-    }
-
     let mut server = lock_shared_unconfigured_llm_minimal_server();
     let (mut writer, client) = test_writer_pair();
     let mut session = RuntimeLiveSession::new();
@@ -226,42 +290,26 @@ fn runtime_step_control_reports_llm_init_failed_when_provider_unavailable() {
         .expect("blocked init failure ack");
     assert_eq!(ack.status, ControlCompletionStatus::Blocked);
     assert_eq!(ack.error_code.as_deref(), Some("llm_init_failed"));
-    assert!(
-        ack.error_message
-            .as_deref()
-            .is_some_and(|message| message.contains("configured and reachable LLM provider"))
-    );
+    assert_eq!(ack.request_id, 7);
+    assert_missing_provider(ack.error_message.as_deref());
 
     let feedback = server
         .latest_player_gameplay_feedback
         .as_ref()
         .expect("blocked feedback recorded");
     assert_eq!(feedback.stage, "blocked");
+    assert_missing_provider(feedback.reason.as_deref());
     assert!(
-        feedback
-            .reason
-            .as_deref()
-            .is_some_and(|reason| { reason.contains("configured and reachable LLM provider") })
+        feedback.reason == ack.error_message,
+        "ACK and feedback reasons differ"
     );
 }
 
 #[test]
 fn runtime_background_play_stops_when_llm_access_is_unavailable() {
-    let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    clear_runtime_provider_env();
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_MODEL);
+    if !in_isolated_llm_case("runtime_background_play_stops_when_llm_access_is_unavailable") {
+        return;
     }
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_BASE_URL);
-    }
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        oasis7_hosted_access::process_env::remove_var(crate::simulator::ENV_LLM_API_KEY);
-    }
-
     let mut server = lock_shared_unconfigured_llm_minimal_server();
     let baseline_time = server.world.state().time;
     let (mut writer, _client) = test_writer_pair();
@@ -287,14 +335,10 @@ fn runtime_background_play_stops_when_llm_access_is_unavailable() {
         .expect("blocked feedback recorded");
     assert_eq!(feedback.action, "play");
     assert_eq!(feedback.stage, "blocked");
-    assert!(
-        feedback
-            .reason
-            .as_deref()
-            .is_some_and(|reason| { reason.contains("configured and reachable LLM provider") })
-    );
+    assert_missing_provider(feedback.reason.as_deref());
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_background_play_tolerates_transient_llm_failure_after_confirmed_progress() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
@@ -500,6 +544,7 @@ fn runtime_background_play_tolerates_transient_llm_failure_after_confirmed_progr
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_background_play_stops_on_non_retryable_provider_error_after_progress() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
@@ -690,6 +735,7 @@ fn runtime_background_play_stops_on_non_retryable_provider_error_after_progress(
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_step_control_surfaces_runtime_failure_as_blocked_ack() {
     let mut server = lock_shared_script_minimal_server();
@@ -746,6 +792,7 @@ fn runtime_step_control_surfaces_runtime_failure_as_blocked_ack() {
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_session_register_rejects_same_player_binding_to_second_agent() {
     let _guard = lock_test_llm_env();
@@ -804,6 +851,7 @@ fn runtime_session_register_rejects_same_player_binding_to_second_agent() {
     assert!(err.message.contains("explicit rebind required"));
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_session_register_allows_same_player_rebind_with_force_rebind() {
     let _guard = lock_test_llm_env();
@@ -867,6 +915,7 @@ fn runtime_session_register_allows_same_player_rebind_with_force_rebind() {
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn hosted_registration_grant_survives_bind_rejection_until_force_rebind_succeeds() {
     let _guard = lock_test_llm_env();
@@ -976,6 +1025,7 @@ fn hosted_registration_grant_survives_bind_rejection_until_force_rebind_succeeds
     let _ = std::fs::remove_dir_all(replay_dir);
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_session_register_allows_different_player_rebind_with_force_rebind() {
     let _guard = lock_test_llm_env();

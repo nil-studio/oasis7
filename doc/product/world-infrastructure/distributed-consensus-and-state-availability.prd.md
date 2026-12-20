@@ -7,8 +7,8 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-17
-- 专业域权威：[`doc/p2p/prd.md`](../../p2p/prd.md)（共识最终性、证明与 freshness）、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)（版本化执行、manifest/head、pending、receipt 与去重）、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)（消费者/Viewer/入口状态反馈）、[`doc/testing/prd.md`](../../testing/prd.md)（组合验证与证据）。
-- 运维 authority：[`node triad 运维与可观测性`](../../p2p/node/node-triad-operations-observability.prd.md#权威边界)（节点 inventory、topology、health/status 与运维证据边界）、[`public-testnet governed bootstrap runbook`](../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#stable-authority-and-evidence-boundary)（deployment truth、恢复/回滚演练与同窗口事实捕获）。
+- 专业域权威：[`doc/p2p/prd.md`][r10]（共识最终性、证明与 freshness）、[`doc/world-runtime/prd.md`][r3]（版本化执行、manifest/head、pending、receipt 与去重）、[`doc/world-simulator/prd.md`][r12]（消费者/Viewer/入口状态反馈）、[`doc/testing/prd.md`][r5]（组合验证与证据）。
+- 运维 authority：[`node triad 运维与可观测性`][r4]（节点 inventory、topology、health/status 与运维证据边界）、[`public-testnet governed bootstrap runbook`][r1]（deployment truth、恢复/回滚演练与同窗口事实捕获）。
 - 状态同步 evidence envelope：[`state-sync closure evidence packet`](../../testing/templates/state-sync-closure-evidence-packet-template.md#claim-boundary)（topology/node truth、peer heads、gap sync、observer catch-up 与 blob closure；`module_full` 证据，不单独证明 readiness）。
 
 本文定义 oasis7 区块链/分布式系统底层向上层确定性世界执行提供的产品级保证。共识消息、密码学、网络协议、节点配置、存储格式和运行步骤归 P2P、共识和运维专业权威所有，不在本文定义范围内。运维证据的采集与解释由 `blockchain_ops_engineer` 负责，不能仅凭模块证据认定 release、public testnet 或 mainnet readiness。
@@ -83,7 +83,7 @@ Compatibility declaration 只证明客户端能理解当前 manifest，不能选
 <a id="node-deployment-journey"></a>
 ### 4.2 节点运营者的部署与恢复路径
 
-运营者先选择已有网络及受支持角色，再固定可信链材料、建立可持久恢复的本地身份。下载链材料后自行计算摘要不能建立独立信任；本地节点名称、进程启动和网络连通也不产生验证者资格。初始化重试必须保留同一已发布身份，材料损坏时显示具体阻断与恢复入口，不能静默生成替代身份。身份机制由 [Node 身份合同](../../p2p/node/node-identity-replication-contract.prd.md#nir-bootstrap) 拥有。
+运营者先选择已有网络及受支持角色，再固定可信链材料、建立可持久恢复的本地身份。下载链材料后自行计算摘要不能建立独立信任；本地节点名称、进程启动和网络连通也不产生验证者资格。初始化重试必须保留同一已发布身份，材料损坏时显示具体阻断与恢复入口，不能静默生成替代身份。身份机制由 [Node 身份合同][r8] 拥有。
 
 | 运营者看到的阶段 | 必须能核对的结果 | 允许的下一步与成本 |
 | --- | --- | --- |
@@ -129,7 +129,7 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6, O7-REQ-0bb14512-622e-48
 
 <a id="dcs-shared-review-baselines"></a>
 > **本节叶子状态卡共同适用范围、权威与静态审读基线：**
-> - **共同适用与证据边界**：`REQ-DCS-001`～`REQ-DCS-005` 适用范围均为本条要求及对应 `AC-DCS-*`（保留原文入口、前置条件及测试层级），并共同以 [`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md) 及（`004` 除外）[`doc/world-runtime/prd.md`](../../world-runtime/prd.md) 为专业域权威；各轮均为 GitHub 固定源码/文档只读静态审读，源码与测试/回归定义不等于实际运行通过，未运行业务、浏览器、部署或真人验收。
+> - **共同适用与证据边界**：`REQ-DCS-001`～`REQ-DCS-005` 适用范围均为本条要求及对应 `AC-DCS-*`（保留原文入口、前置条件及测试层级），并共同以 [`doc/p2p/prd.md`][r10]、[`doc/testing/prd.md`][r5] 及（`004` 除外）[`doc/world-runtime/prd.md`][r3] 为专业域权威；各轮均为 GitHub 固定源码/文档只读静态审读，源码与测试/回归定义不等于实际运行通过，未运行业务、浏览器、部署或真人验收。
 > - **基线 `B-3c0a`（`001`、`003`，2026-10-17）**：需求与实现源码固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`。
 > - **基线 `B-ef28` 与局部设计补核（`002`、`003`，2026-10-15）**：`002` 需求与实现源码固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`；`002`、`003` 新增局部设计关系核对均固定 `4e94163a3dff9ba69f6959b406ca3fcedf8aa097` 与 `a0b6ab12ad14c6c881e48cecdb4adbdb322dd30e` 及当次文档候选（仅核新增局部设计关系，不新增行为验证，不改变设计/实现状态、既有执行证据或原 AC / `test_tier_full`）。
 > - **基线 `B-bab8`（`005`，2026-10-17）**：需求与实现语义固定 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5`。
@@ -143,7 +143,7 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6, O7-REQ-0bb14512-622e-48
 - 系统设计依据：[p2p 承接条款](../../p2p/design.md#des-p2p-receipt-finality)；P2P 提交证明已有承接；适用 profile 持久性、runtime apply 与消费者完整组合仍须核对。 节点部署子范围由 [受控故障域与恢复验收](../../p2p/design.md#des-p2p-controlled-fault-domain-acceptance-v1) 承接。
 - 实现状态：部分实现
 - 实现与验证依据：正式读面发布校验 World snapshot root、world/chain/genesis、governing manifest 与 projection root；执行桥拒绝非连续 committed height。 [crates/oasis7/src/world_service/formal_read_service.rs L20-L49](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/world_service/formal_read_service.rs#L20-L49)；[crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs L336-L438](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs#L336-L438)。测试定义：[crates/oasis7/src/world_service/formal_read_adapter_tests.rs L11-L74](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/world_service/formal_read_adapter_tests.rs#L11-L74)。[相关历史交付/跟踪 #4683](https://github.com/nil-studio/oasis7/pull/4683)（未取得本条全部适用验收的实际运行记录）。
-- 核对日期与基线：2026-10-17 `B-3c0a` / 2026-10-21 节点部署子范围 `B-b42a`（[同本节共同基线](#dcs-shared-review-baselines)）。
+- 核对日期与基线：2026-10-17 `B-3c0a` / 2026-10-21 节点部署子范围 `B-b42a`（[同本节共同基线][r9]）。
 - 剩余范围：设计方面，P2P 提交证明已有承接；适用 profile 持久性、runtime apply 与消费者完整组合仍须核对；本轮实现与验证细化：合法 profile 的最终提交、跨故障域持久条件、非权威 peer/cache 冲突负例及 runtime/消费者同候选组合仍未完整核清；不把读面证明解释为 BFT。 节点部署子范围：真实 P/R 独立故障域与旧写者隔离的适用环境验收仍未完成。
 
 同一 `world_id` 只能由适用合法 profile 的可验证正式提交证明及持久条件推进唯一 canonical order；副本、缓存、非权威 peer 或未最终化输入不能成为玩家世界结果。
@@ -151,7 +151,7 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6, O7-REQ-0bb14512-622e-48
 受控单权威按适用阶段区分：Stage S1 在本地持久数据完好时保证重启恢复不丢已确认效果与旧写者隔离；旧受保护 P/R 双端合同及任何宣称独立故障域保障的部署，其已确认结果必须在声明的单故障域丢失后仍可验证和恢复（双端确认不承诺故障期间持续写入，也不证明独立验证者执行正确性）；Stage S2 / M5 BFT 的安全与活性分别按其协议故障假设判断。任何路径都不能把较弱 profile 的成功解释为较强保障已成立，亦不撤销任何已承诺的独立故障域、旧写者拒绝或备份义务。
 
 - 对应验收：[AC-DCS-001](#ac-dcs-001)。
-- 专业域权威：[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)。
+- 专业域权威：[`doc/p2p/prd.md`][r10]、[`doc/world-runtime/prd.md`][r3]、[`doc/testing/prd.md`][r5]。
 
 
 <a id="ac-dcs-001"></a>
@@ -173,9 +173,9 @@ Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；唯一要求声明：[
 - 系统设计依据：[p2p 承接条款](../../p2p/design.md#des-p2p-target-recovery)；恢复链已有目标设计；日志后缀正向续跑、真实故障域与重新可服务组合仍须核对。 补充局部依据：[Node PoS 局部恢复](../../p2p/blockchain/p2p-blockchain-p2pfs-hardening.design.md#hardening-recovery-continuity)（仅 startup reconciliation，非完整恢复链）。 节点部署子范围由 [完整只读同步](../../p2p/design.md#des-p2p-full-sync-read-only-v1)、[容量与检查点接续](../../p2p/design.md#des-p2p-full-sync-checkpoint-capacity-v1) 承接。
 - 实现状态：部分实现
 - 实现与验证依据：driver_startup_recovery 与V3 record/CAS恢复实现已存在；回归定义覆盖metadata丢失、缓存删除、CAS缺失、冲突同高record、stale pointer及错误world。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver_startup_recovery.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/driver_authoritative_recovery.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4695)。本轮为固定源码审读，回归定义不等于实际通过。  本次存储子范围静态依据：[旧代保护源码](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/persistence_support.rs#L641-L666)、[完整候选装载源码](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/authoritative_recovery_generation.rs#L35-L80)、[重放控制状态源码](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/event_processing.rs#L176-L363)及[现有非空后缀回归定义](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/tests/persistence_recovery_tests.rs#L249-L301)；仅核对下列已知差距，源码/测试定义不等于本轮执行通过。
-- 核对日期与基线：2026-10-15 `B-ef28`（含 `4e94163a` / `a0b6ab12` 局部设计关系补核）、2026-10-17 存储子范围补核 `ed8d201059f84b8bebd04421e1fd0f56008bec11`、2026-10-21 节点部署子范围 `B-b42a`（[同本节共同基线](#dcs-shared-review-baselines)，各子范围互不刷新其他历史证据）。
+- 核对日期与基线：2026-10-15 `B-ef28`（含 `4e94163a` / `a0b6ab12` 局部设计关系补核）、2026-10-17 存储子范围补核 `ed8d201059f84b8bebd04421e1fd0f56008bec11`、2026-10-21 节点部署子范围 `B-b42a`（[同本节共同基线][r9]，各子范围互不刷新其他历史证据）。
 - 新增局部设计依据（Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4）：[Node authoritative-state 拒绝启动](../../p2p/node/node-identity-replication-contract.design.md#des-nir-recovery)，由[专业恢复条款](../../p2p/node/node-identity-replication-contract.prd.md#nir-recovery)承接；仅 corrupt/unreadable PoS state 不默认重置的负向边界，不证明完整恢复链、非空日志后缀或新请求/模块行动/业务结算续跑。
-- 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，仅本地driver/CAS恢复子范围；真实多节点、合法profile激活/authority链、pruning/archive与新请求/模块行动正向续跑对照仍缺完整验收。 本地存储恢复仍有已披露实现缺口：[G2](../../world-runtime/runtime/runtime-storage-footprint-governance.design.md#storage-generation-g2-design) 的旧代完整引用保护、[G3](../../world-runtime/runtime/runtime-storage-footprint-governance.design.md#storage-generation-g3-design) 的完整候选坏代回退，以及 [J1 action allocator](../../world-runtime/runtime/runtime-numeric-safety.design.md#numeric-action-allocator-replay) / [J2 module schedule](../../world-runtime/runtime/runtime-integration.md#module-tick-journal-replay) 的非空 tail 接续控制状态。现有 staged/CAS 与 snapshot 恢复基础不证明这四项闭合；恢复可读不等于下一动作、模块唤醒与不中断对照一致，也不等于重新取得写入资格。 后续设计兼容与验收输入见 [Issue #4838](https://github.com/nil-studio/oasis7/issues/4838)；本处不另定存储方案。 节点部署子范围：完整只读同步已有实现；长期容量、受保护检查点接续与真实故障域组合仍待实现或验收。
+- 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，仅本地driver/CAS恢复子范围；真实多节点、合法profile激活/authority链、pruning/archive与新请求/模块行动正向续跑对照仍缺完整验收。 本地存储恢复仍有已披露实现缺口：[G2](../../world-runtime/runtime/runtime-storage-footprint-governance.design.md#storage-generation-g2-design) 的旧代完整引用保护、[G3](../../world-runtime/runtime/runtime-storage-footprint-governance.design.md#storage-generation-g3-design) 的完整候选坏代回退，以及 [J1 action allocator](../../world-runtime/runtime/runtime-numeric-safety.design.md#numeric-action-allocator-replay) / [J2 module schedule](../../world-runtime/runtime/runtime-integration.md#module-tick-journal-replay) 的非空 tail 接续控制状态。现有 staged/CAS 与 snapshot 恢复基础不证明这四项闭合；恢复可读不等于下一动作、模块唤醒与不中断对照一致，也不等于重新取得写入资格。 后续设计兼容与验收输入见 [Issue #4838][r11]；本处不另定存储方案。 节点部署子范围：完整只读同步已有实现；长期容量、受保护检查点接续与真实故障域组合仍待实现或验收。
 
 恢复只能沿同一 `world_id` 的固定 genesis 身份、合法 manifest/profile/epoch 激活链、已确认 checkpoint 证明、hash-bound snapshot、canonical replay 和 verified state root 建立连续历史；材料缺失、冲突、回退或指向其他世界时必须保持隔离或只读。
 
@@ -184,7 +184,7 @@ Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；唯一要求声明：[
 全状态只读节点必须验证完整恢复材料并实际装载状态，公开投影或单个快照摘要不能代替。来源切换保持原世界信任根与已确认最低边界，本地损坏不得被换源掩盖。应公开版本化的支持规模、同步预算和重开时间测量；临近上限预警，到限保留最后可验证状态并停止受影响操作。可验证检查点接续必须保留从原信任根的授权连续性、抗回退约束和完整历史可重建性。
 
 - 对应验收：[AC-DCS-002](#ac-dcs-002)。
-- 专业域权威：[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、[`node triad 运维与可观测性`](../../p2p/node/node-triad-operations-observability.prd.md#inventory-与采样合同)、[`public-testnet governed bootstrap runbook`](../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#stable-authority-and-evidence-boundary)、[`state-sync closure evidence packet`](../../testing/templates/state-sync-closure-evidence-packet-template.md#topology-and-node-truth)。
+- 专业域权威：[`doc/p2p/prd.md`][r10]、[`doc/world-runtime/prd.md`][r3]、[`doc/testing/prd.md`][r5]、[`node triad 运维与可观测性`][r7]、[`public-testnet governed bootstrap runbook`][r1]、[`state-sync closure evidence packet`](../../testing/templates/state-sync-closure-evidence-packet-template.md#topology-and-node-truth)。
 - 证据层级与 owner：`test_tier_full`；`blockchain_ops_engineer` 负责同一证据窗口的 topology/inventory、`/healthz` 与 `/v1/chain/status`、peer-head/replication、state-sync closure 及 restore/rollback 事实，`runtime_engineer` 负责 replay/state-root 连续性，QA 负责 verdict。缺少任一适用证据时保持隔离或只读，不得解释为 readiness。
 
 
@@ -208,9 +208,9 @@ Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；唯一要求声明：[
 
 - 对应需求：[REQ-DCS-002](#req-dcs-002)。
 
-- 专业域权威：[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、[`node triad 运维与可观测性`](../../p2p/node/node-triad-operations-observability.prd.md#权威边界)、[`public-testnet governed bootstrap runbook`](../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#4-hard-rules)、[`state-sync closure evidence packet`](../../testing/templates/state-sync-closure-evidence-packet-template.md#peer-heads-and-gap-sync)。
-- 证据层级与 owner：`test_tier_full`；`blockchain_ops_engineer` 负责同一窗口的 topology/inventory、health/status、peer-head/replication、state-sync 与 restore/rollback 事实，`runtime_engineer` 负责 replay/state-root 连续性，QA 负责 verdict。缺少任一适用证据时保持隔离或只读，不得解释为 readiness。
-- 运维证据边界：[`public-testnet governed bootstrap runbook`](../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#4-hard-rules) 的 deployment truth 与恢复约束，以及 [`state-sync closure evidence packet`](../../testing/templates/state-sync-closure-evidence-packet-template.md#peer-heads-and-gap-sync) 的 peer-head、gap sync、observer catch-up 与 blob closure 字段；产品层只消费同一窗口的结果，不复制运行步骤。
+- 专业域权威：[`doc/p2p/prd.md`][r10]、[`doc/world-runtime/prd.md`][r3]、[`doc/testing/prd.md`][r5]、[`node triad 运维与可观测性`][r4]、[`public-testnet governed bootstrap runbook`][r6]、[`state-sync closure evidence packet`][r2]。
+- 证据层级与 owner：`test_tier_full`；`blockchain_ops_engineer` 负责同一窗口的 topology/inventory、health/status、peer-head/replication、state-sync 与 restore/rollback 事实，`runtime_engineer` 负责 replay/state-root 连续性，QA 负责 verdict。证据缺失处理同 REQ-DCS-002。
+- 运维证据边界：[`public-testnet governed bootstrap runbook`][r6] 的 deployment truth 与恢复约束，以及 [`state-sync closure evidence packet`][r2] 的 peer-head、gap sync、observer catch-up 与 blob closure 字段；产品层只消费同一窗口的结果，不复制运行步骤。
 
 <a id="req-dcs-003"></a>
 ### REQ-DCS-003：共识权限与服务角色隔离
@@ -220,7 +220,7 @@ Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；唯一要求声明：[
 - 系统设计依据：[p2p 承接条款](../../p2p/design.md#des-p2p-layer-authority)；角色隔离已有设计；各存储角色、pruning 冗余和运行暴露面的完整范围仍须核对。 补充局部依据：[identity-v2 域隔离](../../p2p/blockchain/public-testnet-identity-v2-signing.design.md#identity-v2-role-isolation)、[签名/复制准入](../../p2p/blockchain/p2p-blockchain-p2pfs-hardening.design.md#hardening-signature-boundary)、[registry-first](../../p2p/blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-registry-isolation)（均为局部承接，不证明完整角色暴露面或 BFT）。 节点部署子范围由 [治理主体认证](../../p2p/blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-governance-authorization)、[运行时成员应用](../../p2p/blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-membership-application)、[发现证据边界](../../p2p/network/mainnet-private-reachability-architecture.design.md#discovery-evidence-boundary)、[发现记录生命周期](../../p2p/network/mainnet-private-reachability-architecture.design.md#peer-record-lifecycle) 承接。
 - 实现状态：部分实现
 - 实现与验证依据：NodePos attestation 从已配置 validator stake map 取权重，未知 validator 拒绝且重复投票不重复计权。 [crates/oasis7_consensus/src/node_pos.rs L99-L169](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_consensus/src/node_pos.rs#L99-L169)；[doc/p2p/design.md L24-L56](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/p2p/design.md#L24-L56)。测试定义：[crates/oasis7_proto/src/distributed_finality_tests.rs L211-L340](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_proto/src/distributed_finality_tests.rs#L211-L340)。未核到可精确归属本条全部义务的实际交付 PR/Task，不虚构（未取得本条全部适用验收的实际运行记录）。
-- 核对日期与基线：2026-10-17 `B-3c0a`、2026-10-15 局部设计关系补核（`4e94163a` / `a0b6ab12`）、2026-10-21 节点部署子范围 `B-b42a`（[同本节共同基线](#dcs-shared-review-baselines)）。
+- 核对日期与基线：2026-10-17 `B-3c0a`、2026-10-15 局部设计关系补核（`4e94163a` / `a0b6ab12`）、2026-10-21 节点部署子范围 `B-b42a`（[同本节共同基线][r9]）。
 - 新增局部设计依据（Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3）：[Node 条件 signer binding](../../p2p/node/node-identity-replication-contract.design.md#des-nir-signer)及其[专业接受](../../p2p/node/node-identity-replication-contract.prd.md#nir-signer-binding)，仅启用配置/签名模式后拒绝冒充受治理 validator；[local signer 权限边界](../../p2p/blockchain/local-file-signing-backend.design.md#des-local-signer-install)，仅安装、OS caller、grant 与通用文件签名不自授链/governance 权限。未配置 map、完整角色/暴露面/注册轮换/BFT 及真实主机组合仍未证明。
 - 剩余范围：设计方面，角色隔离已有设计；各存储角色、pruning 冗余和运行暴露面的完整范围仍须核对；本轮实现与验证细化：治理注册/轮换、被攻破 service role 不扩大权限、sentry/relay/full/archive/RPC 暴露面与无公网 IP 参与的完整目标及同窗口运维证据未核清；配置集合局部约束不代表完整角色隔离。 节点部署子范围：治理认证与运行时成员安装未闭环；发现来源自报、TTL/版本及转发签名不变性仍需修复，不能据本次设计开放 validator。
 
@@ -233,7 +233,7 @@ Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；唯一要求声明：[
 目标态参与边界：公网 IP 不是受治理 validator 或 permissionless full/storage/observer service role 参与网络的通用前置条件；治理 admission/activation 仅适用于 validators，full/storage/observer 等服务角色按本地 role policy 和技术可达性参与。该产品目标对应 [P2P reachability PRD §2 的首项验收标准](../../p2p/network/mainnet-private-reachability-architecture.prd.md#reachability-user-experience)，不表示当前软件支持、已有部署能力，也不证明 mainnet 或 release readiness。
 
 - 对应验收：[AC-DCS-003](#ac-dcs-003)。
-- 专业域权威：[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、[`node triad 运维与可观测性`](../../p2p/node/node-triad-operations-observability.prd.md#权威边界)、[`public-testnet governed bootstrap runbook`](../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#stable-authority-and-evidence-boundary)。
+- 专业域权威：[`doc/p2p/prd.md`][r10]、[`doc/world-runtime/prd.md`][r3]、[`doc/testing/prd.md`][r5]、[`node triad 运维与可观测性`][r4]、[`public-testnet governed bootstrap runbook`][r1]。
 
 
 <a id="ac-dcs-003"></a>
@@ -243,7 +243,7 @@ Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3；唯一要求声明：[
 
 验证者注册/轮换、网络暴露和服务角色的组合样例证明非权威节点不能推进 canonical history、签发最终性或代替受治理验证者完成高影响状态变化；被攻破的服务节点只能导致隔离/缺证等可观察结果，不能产生权威写入。
 
-负例必须覆盖正确 controller 名称但无合法凭据、跨世界/过期/重复治理动作、仅批准尚未生效、成员安装失败与重启、已撤销 signer 的后续投票。发现负例覆盖单来源自报多来源、伪 bootstrap/operator/ASN、旧地址重放以及三节点缓存转发；它们不能改变权威身份或通过自报降低本地接纳规则。节点身份中断恢复的原身份一致性按 [Node 专业验收](../../p2p/node/node-identity-replication-contract.prd.md#nir-bootstrap) 单独验证。
+负例必须覆盖正确 controller 名称但无合法凭据、跨世界/过期/重复治理动作、仅批准尚未生效、成员安装失败与重启、已撤销 signer 的后续投票。发现负例覆盖单来源自报多来源、伪 bootstrap/operator/ASN、旧地址重放以及三节点缓存转发；它们不能改变权威身份或通过自报降低本地接纳规则。节点身份中断恢复的原身份一致性按 [Node 专业验收][r8] 单独验证。
 
 - 对应需求：[REQ-DCS-003](#req-dcs-003)。
 
@@ -266,7 +266,7 @@ Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3；唯一要求声明：[
 同高度冲突、超时换轮、重启与签名状态持久化失败都必须保留同一防冲突投票约束。安全性依赖故障投票权重严格小于三分之一；活性还依赖协议规定的网络与参与条件。三等权节点需要全部三票，不能声明容忍一名 Byzantine 节点；四等权节点的相应容错仍须满足全部协议和故障假设。
 
 - 对应验收：[AC-DCS-004](#ac-dcs-004)。
-- 专业域权威：[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)。
+- 专业域权威：[`doc/p2p/prd.md`][r10]、[`doc/testing/prd.md`][r5]。
 
 
 <a id="ac-dcs-004"></a>
@@ -287,8 +287,8 @@ BFT 实现样例证明符合产品最终性条件的 commit certificate 才能�
 - 系统设计状态：部分覆盖
 - 系统设计依据：[p2p 承接条款](../../p2p/design.md#des-p2p-target-service-gate)；服务闸门已有目标设计；结构化附件、正向续跑、同窗口故障与消费者完整范围仍须核对。 节点部署子范围由 [观测新鲜度](../../p2p/node/node-triad-operations-observability.design.md#report-freshness)、[按角色解释就绪](../../p2p/node/node-triad-operations-observability.design.md#report-profile-readiness) 承接。
 - 实现状态：部分实现
-- 实现与验证依据：formal HTTP 准入在 ready=false 时于入队前拒绝，degraded 仅保留最后 qualified CommitRef 的精确只读；writer 经正式 proof 校验后才推进并发布 cut。 [准入与只读](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L594-L634)、[准入](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L784-L861)、[提交发布](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer.rs#L965-L1081)。 [C06 定义](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_protected_availability_tests.rs#L38-L226)覆盖副本失联、原 GameTaskCreate 恢复及重试同结果；测试 ignored、本轮未运行，不是 full 或合法新配方通过；本轮未核清这些实现的精确交付 PR/Task，[#4838](https://github.com/nil-studio/oasis7/issues/4838) 仅承接剩余恢复验收。
-- 核对日期与基线：2026-10-17 `B-bab8` / 2026-10-21 节点部署子范围 `B-b42a`（[同本节共同基线](#dcs-shared-review-baselines)）。
+- 实现与验证依据：formal HTTP 准入在 ready=false 时于入队前拒绝，degraded 仅保留最后 qualified CommitRef 的精确只读；writer 经正式 proof 校验后才推进并发布 cut。 [准入与只读](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L594-L634)、[准入](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L784-L861)、[提交发布](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer.rs#L965-L1081)。 [C06 定义](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_protected_availability_tests.rs#L38-L226)覆盖副本失联、原 GameTaskCreate 恢复及重试同结果；测试 ignored、本轮未运行，不是 full 或合法新配方通过；本轮未核清这些实现的精确交付 PR/Task，[#4838][r11] 仅承接剩余恢复验收。
+- 核对日期与基线：2026-10-17 `B-bab8` / 2026-10-21 节点部署子范围 `B-b42a`（[同本节共同基线][r9]）。
 - 剩余范围：设计方面，服务闸门已有目标设计；结构化附件、正向续跑、同窗口故障与消费者完整范围仍须核对。 实现与验证：四级转换与证明冲突隔离、全部非 serving 等级及跨入口逐 intent receipt=0、恢复 pending 当前条件/期限/优先级重审、新请求与模块行动不中断对照和合法新配方、三消费者 blocker/next-step 与 DC-5 同候选结构化附件及 test_tier_full 执行仍未核实。ready/503、旧 cut 可读或 C06 定义均不代签完整合同。 节点部署子范围：监控当前尝试/最近成功与故障后终态输出仍有实现差距；profile-aware 投影及全消费者组合未验收。
 
 只有“已验证可服务”同时满足 `world_id`、checkpoint/head、hash-bound 状态、finality/追加条件、manifest compatibility 和单调 head continuity 时，消费者才可提交新的权威 intent；其他等级必须保持只读、无效果待决或不可用/隔离，并说明 blocker 与下一步。
@@ -296,7 +296,7 @@ BFT 实现样例证明符合产品最终性条件的 commit certificate 才能�
 节点与监控必须分开表达进程存活、当前采集是否成功、最后可信状态及其年龄、读取就绪和投票/追加资格。历史成功可供诊断，但不能掩盖持续采集失败或当前授权、成员应用、签名持久化、容量与持久副本的阻断；选择其他 profile 不得套用不适用的健康标准。
 
 - 对应验收：[AC-DCS-005](#ac-dcs-005)。
-- 专业域权威：[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、[`node triad 运维与可观测性`](../../p2p/node/node-triad-operations-observability.prd.md#inventory-与采样合同)、[`public-testnet governed bootstrap runbook`](../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#stable-authority-and-evidence-boundary)、[`state-sync closure evidence packet`](../../testing/templates/state-sync-closure-evidence-packet-template.md#peer-heads-and-gap-sync)。
+- 专业域权威：[`doc/p2p/prd.md`][r10]、[`doc/world-runtime/prd.md`][r3]、[`doc/world-simulator/prd.md`][r12]、[`doc/testing/prd.md`][r5]、[`node triad 运维与可观测性`][r7]、[`public-testnet governed bootstrap runbook`][r1]、[`state-sync closure evidence packet`][r2]。
 
 
 <a id="ac-dcs-005"></a>
@@ -323,7 +323,7 @@ Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；唯一要求声明：[
 - 系统设计依据：[读取授权与撤销](../../p2p/blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-full-sync-read-authorization)，承接主体/范围绑定、源端代际、撤销完成、分区失效和兼容拒绝。
 - 实现状态：部分实现
 - 实现与验证依据：[现有 v1 grant 验证](https://github.com/nil-studio/oasis7/blob/b42a9e3fb8c8cd60679936c5f46c2fde6f62cf1e/crates/oasis7_chain_runtime/src/host/formal_live_full_sync.rs#L193-L221)与[当前租约限制](../../p2p/blockchain/local-node-lifecycle.runbook.md#daily-commands)；尚无本条撤销保证的实现/验收交付，当前 PR 仅承接设计。
-- 核对日期与基线：2026-10-21 `B-b42a`（[同本节共同基线](#dcs-shared-review-baselines)，未运行多 provider 撤销或真实部署验收）。
+- 核对日期与基线：2026-10-21 `B-b42a`（[同本节共同基线][r9]，未运行多 provider 撤销或真实部署验收）。
 - 剩余范围：v1 已绑定 issuer、节点、角色、世界、authority epoch 和有效期；源端持久撤销、多来源一致完成、分区授权新鲜度与新旧协议拒绝降级仍待实现和验证。
 
 运营者取得网络身份后，只有持有合法且当前有效的私有读取授权，才能继续下载其范围内的完整状态。权限必须绑定确切世界、节点和用途；失效、撤销及重发替代授权须由实际供数端执行，不能仅依靠客户端自觉停读。
@@ -381,7 +381,7 @@ Trace refs: O7-REQ-cb84969d-dd7f-4782-ab30-167ffc59a0c8；唯一要求声明：[
 DC-1..6 与各 REQ/AC 分别保留独立义务。恢复与服务 feedback 的消费者回链为 [`Agent 消费`](../../world-simulator/llm/continuous-agent-harness.prd.md#harness-infrastructure-consumer-matrix)、[`Agent join`](../../world-simulator/llm/continuous-agent-harness.design.md#harness-infrastructure-evidence-join)、[`Viewer 读回`](../../world-simulator/viewer/viewer-control-plane-split-live-playback.prd.md#viewer-infrastructure-readback-contract)、[`Viewer 捕获`](../../world-simulator/viewer/viewer-manual.manual.md#viewer-infrastructure-capture-receiver)、[`Viewer join`](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#viewer-infrastructure-evidence-join)；DC-5 attachment/schema shape 不代替 semantic、trust、domain 或环境检查。
 
 <a id="dcs-semantic-trace-defaults"></a>
-> **表注：** 下表 `REQ-DCS-001`～`005` 各行除表内专项系统设计锚点外，均共同依托 [`doc/p2p/prd.md`](../../p2p/prd.md#目标)（共识最终性、证明与 freshness）、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)（版本化执行、manifest/head、pending、receipt 与去重）、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)（消费者/Viewer/入口状态反馈）与 [`doc/testing/prd.md`](../../testing/prd.md)（组合验证与证据）；其 `验证证据` 列均按 [`QA 场景`](../../testing/prd.md#qa-infrastructure-scene-families)、[`QA 方法`](../../testing/design.md#qa-infrastructure-evidence-method) 与 [`环境与 verdict`](../../testing/prd.md#qa-infrastructure-tier-boundaries) 固定同候选 oracle/artifact/环境及未证明边界（原正文验收条件全部保留，链接不是执行证明）。
+> **表注：** 下表 `REQ-DCS-001`～`005` 各行除表内专项系统设计锚点外，均共同依托 [`doc/p2p/prd.md`](../../p2p/prd.md#目标)（共识最终性、证明与 freshness）、[`doc/world-runtime/prd.md`][r3]（版本化执行、manifest/head、pending、receipt 与去重）、[`doc/world-simulator/prd.md`][r12]（消费者/Viewer/入口状态反馈）与 [`doc/testing/prd.md`][r5]（组合验证与证据）；其 `验证证据` 列均按 [`QA 场景`](../../testing/prd.md#qa-infrastructure-scene-families)、[`QA 方法`](../../testing/design.md#qa-infrastructure-evidence-method) 与 [`环境与 verdict`](../../testing/prd.md#qa-infrastructure-tier-boundaries) 固定同候选 oracle/artifact/环境及未证明边界（原正文验收条件全部保留，链接不是执行证明）。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -391,3 +391,16 @@ DC-1..6 与各 REQ/AC 分别保留独立义务。恢复与服务 feedback 的消
 | [REQ-DCS-004](#req-dcs-004) / [AC-DCS-004](#ac-dcs-004) | `producer_system_designer` | [`P2P 目标 BFT`](../../p2p/design.md#des-p2p-target-bft)、[`runtime 确定性设计`](../../world-runtime/design.md#runtime-deterministic-design) | `V-FINALITY`（独立承接 DC-4；同表首 QA 方法与 verdict 约束） | `test_tier_required` |
 | [REQ-DCS-005](#req-dcs-005) / [AC-DCS-005](#ac-dcs-005) | `producer_system_designer` | [`P2P 服务闸门`](../../p2p/design.md#des-p2p-target-service-gate)、[`runtime 恢复`](../../world-runtime/design.md#runtime-recovery-design)、[`日志恢复与续跑`](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)、[`GWSC 目标场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-semantic-validator) | `V-RECOVERY / V-CONSUMER`（独立承接 DC-5）；[正向续跑判定](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-journal-suffix-recovery)独立于 receipt 上限证明同条件下可正常继续 | `test_tier_full` |
 | [REQ-DCS-006](#req-dcs-006) / [AC-DCS-006](#ac-dcs-006) | `runtime_engineer / blockchain_ops_engineer / qa_engineer` | [读取授权专业要求](../../p2p/blockchain/p2p-mainnet-security-governance-readiness.prd.md#readiness-full-sync-read-authorization)、[源端撤销设计](../../p2p/blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-full-sync-read-authorization) | 授权正负例、跨来源撤销、分区/重启/旧备份与降级拒绝；设计中的验证映射为目标，实际运行证据尚未形成 | `test_tier_full` |
+
+[r1]: ../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#stable-authority-and-evidence-boundary
+[r2]: ../../testing/templates/state-sync-closure-evidence-packet-template.md#peer-heads-and-gap-sync
+[r3]: ../../world-runtime/prd.md
+[r4]: ../../p2p/node/node-triad-operations-observability.prd.md#权威边界
+[r5]: ../../testing/prd.md
+[r6]: ../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#4-hard-rules
+[r7]: ../../p2p/node/node-triad-operations-observability.prd.md#inventory-与采样合同
+[r8]: ../../p2p/node/node-identity-replication-contract.prd.md#nir-bootstrap
+[r9]: #dcs-shared-review-baselines
+[r10]: ../../p2p/prd.md
+[r11]: https://github.com/nil-studio/oasis7/issues/4838
+[r12]: ../../world-simulator/prd.md

@@ -34,7 +34,7 @@ class NetworkSourceContract(unittest.TestCase):
             expected_vendor.add(rustls.name)
             vendor = tomllib.loads((rustls / "Cargo.toml").read_text())
             self.assertEqual((vendor["package"]["name"], vendor["package"]["version"]), ("rustls", "0.23.46"))
-            world_service = tomllib.loads((ROOT / "crates/oasis7_world_service/Cargo.toml").read_text())
+            world_service = tomllib.loads((ROOT / "crates/oasis7_world_service_orthogonal_blob/Cargo.toml").read_text())
             self.assertEqual(world_service["target"]['cfg(target_os = "linux")']["dependencies"]["bounded_rustls"], {
                 "package": "rustls", "path": "../../vendor/rustls-0.23.46",
                 "default-features": False, "features": ["std", "ring"],
@@ -51,7 +51,7 @@ class NetworkSourceContract(unittest.TestCase):
             expected_vendor.add(h2.name)
             vendor = tomllib.loads((h2 / "Cargo.toml").read_text())
             self.assertEqual((vendor["package"]["name"], vendor["package"]["version"]), ("h2", "0.4.15"))
-            world_service = tomllib.loads((ROOT / "crates/oasis7_world_service/Cargo.toml").read_text())
+            world_service = tomllib.loads((ROOT / "crates/oasis7_world_service_orthogonal_blob/Cargo.toml").read_text())
             self.assertEqual(world_service["target"]['cfg(target_os = "linux")']["dependencies"]["bounded_h2"], {
                 "package": "h2", "path": "../../vendor/h2-0.4.15", "default-features": False,
             })

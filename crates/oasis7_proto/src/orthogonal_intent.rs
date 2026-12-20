@@ -456,3 +456,96 @@ impl std::io::Write for BoundedWriter<'_> {
         Ok(())
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionAuthorityView {
+    pub active: bool,
+    pub active_session_epoch: u32,
+    /// Derived from stored row.active, independently of effective time validity.
+    /// None denotes an existing session whose registration epoch is exhausted.
+    pub next_registration_epoch: Option<u32>,
+    /// Stored last_revocation_nonce.checked_add(1), independent of time validity.
+    /// No stored row starts at 1; None on an existing row denotes u64 exhaustion.
+    pub next_revocation_nonce: Option<u64>,
+    pub session_pubkey: [u8; 32],
+    pub certificate_digest: [u8; 32],
+    pub allowed_scope_mask: u64,
+    pub cumulative_quota_spend: u64,
+    pub max_quota_spend: u64,
+    pub current_tick: u64,
+}
+
+/// Narrow read-only session authority projection contract so L1 orthogonal
+/// HTTP/H2/TLS1.3 blob/control carriers do not depend on oasis7_runtime.
+pub trait OrthogonalSessionWorld {
+    fn session_world_identity(&self) -> (&str, Option<&str>);
+    fn session_authority_view_at_host_tick(
+        &self,
+        world: [u8; 16],
+        actor: [u8; 32],
+        tick: u64,
+    ) -> Result<Option<SessionAuthorityView>, String>;
+    fn as_dyn_session_world(&self) -> &dyn OrthogonalSessionWorld;
+}
+
+#[derive(Clone, Copy)]
+pub struct OrthogonalSessionLoan<'a> {
+    world: &'a dyn OrthogonalSessionWorld,
+    tick: u64,
+}
+
+impl<'a> OrthogonalSessionLoan<'a> {
+    pub fn new(world: &'a dyn OrthogonalSessionWorld, tick: u64) -> Self {
+        Self { world, tick }
+    }
+
+    pub fn identity(&self) -> (&str, Option<&str>) {
+        self.world.session_world_identity()
+    }
+
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    pub fn session_authority_view(
+        &self,
+        world: [u8; 16],
+        actor: [u8; 32],
+    ) -> Result<Option<SessionAuthorityView>, String> {
+        self.world
+            .session_authority_view_at_host_tick(world, actor, self.tick)
+    }
+}
+
+macro_rules! impl_orthogonal_session_world_deref {
+    ($($ty:ty),+ $(,)?) => {
+        $(
+            impl<T: OrthogonalSessionWorld + ?Sized> OrthogonalSessionWorld for $ty {
+                fn session_world_identity(&self) -> (&str, Option<&str>) {
+                    (**self).session_world_identity()
+                }
+                fn session_authority_view_at_host_tick(
+                    &self,
+                    world: [u8; 16],
+                    actor: [u8; 32],
+                    tick: u64,
+                ) -> Result<Option<SessionAuthorityView>, String> {
+                    (**self).session_authority_view_at_host_tick(world, actor, tick)
+                }
+                fn as_dyn_session_world(&self) -> &dyn OrthogonalSessionWorld {
+                    self
+                }
+            }
+        )+
+    };
+}
+
+impl_orthogonal_session_world_deref!(
+    &T,
+    &mut T,
+    Box<T>,
+    std::sync::Arc<T>,
+    std::sync::MutexGuard<'_, T>,
+    std::sync::RwLockReadGuard<'_, T>,
+    std::sync::RwLockWriteGuard<'_, T>,
+);

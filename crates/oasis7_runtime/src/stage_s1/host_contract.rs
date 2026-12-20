@@ -1,23 +1,7 @@
 //! Gateway/Stage S1 authority seam. Implementations publish only after WAL sync.
 use super::dedup_table::{DedupSlot64, SequenceDecision};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SessionAuthorityView {
-    pub active: bool,
-    pub active_session_epoch: u32,
-    /// Derived from stored row.active, independently of effective time validity.
-    /// None denotes an existing session whose registration epoch is exhausted.
-    pub next_registration_epoch: Option<u32>,
-    /// Stored last_revocation_nonce.checked_add(1), independent of time validity.
-    /// No stored row starts at 1; None on an existing row denotes u64 exhaustion.
-    pub next_revocation_nonce: Option<u64>,
-    pub session_pubkey: [u8; 32],
-    pub certificate_digest: [u8; 32],
-    pub allowed_scope_mask: u64,
-    pub cumulative_quota_spend: u64,
-    pub max_quota_spend: u64,
-    pub current_tick: u64,
-}
+pub use oasis7_proto::orthogonal_intent::SessionAuthorityView;
 /// Limits come from the verified master-signed certificate, never request claims.
 #[derive(Clone, Copy, Debug)]
 pub struct DelegationLimits {

@@ -15,7 +15,7 @@
 
 本文既有 legacy 本地执行桥接、`llm_bootstrap` 样本和 `2500` heights 预算保留原验收范围；latest 加载成功或窗口内 replay 通过不能作为正式世界完整历史证据。正文 SC-6、AC-5、NFR-5 及 Replay contract 的 `policy-retained H` 用于正式持久世界时，必须覆盖从合法初始锚到当前已确认边界的全部合法高度，不能由上述三个 storage profiles 缩窄。
 
-正式世界的全部历史事实、原证据字节及必要执行/恢复依赖持续保留；“完整历史”不等于“每个高度各存一份展开全量 snapshot”。只有等价内容已持久保留、可精确取回并通过完整依赖验证时，才能减少重复表示或恢复加速材料；索引、哈希或固定保留数量本身不是替代证明。具体产品结果由[完整世界历史与无损存储](../../product/world-infrastructure/lossless-world-history-storage.prd.md#lws-requirements)承接，专业目标由[正式世界存储效率设计](formal-world-storage-efficiency.design.md#des-lws-001)规定；本次边界澄清不增加已实现或已验证声明。
+正式世界的全部历史事实、原证据字节及必要执行/恢复依赖持续保留；“完整历史”不等于“每个高度各存一份展开全量 snapshot”。只有等价内容已持久保留、可精确取回并通过完整依赖验证时，才能减少重复表示或恢复加速材料；索引、哈希或固定保留数量本身不是替代证明。具体产品结果由[完整世界历史与无损存储](../../product/world-infrastructure/lossless-world-history-storage.prd.md#lws-requirements)承接，专业目标由[正式世界存储效率设计][r1]规定；本次边界澄清不增加已实现或已验证声明。
 
 完整历史会随真实新增信息增长。切换 profile、重算 pin 或触及预算均不得删除唯一历史内容；正式范围的依赖、持久条件或容量无法满足时，保留材料、报告原因并停止不安全维护或新写入准入。本文本地诊断降级不授予正式 serving 资格，重新服务仍须核验完整历史闭包、proof 与现行恢复闸门。
 
@@ -121,7 +121,7 @@
 | CAS blob 落盘压缩 | `content_hash`, `blob_encoding`, `raw_size_bytes`, `stored_size_bytes` | 大体积 blob 写入 CAS 时可透明压缩；读路径始终返回原始 bytes，hash 校验仍基于原始 payload | `raw -> compressed-on-disk` 或 `raw -> raw-on-disk` | 仅当压缩后连同 header 都小于原始 bytes 时才启用；`content_hash` 始终保持原始 payload hash，不因磁盘编码变化 | 自动执行；调用方无感知 |
 | Sidecar manifest GC | `generation_id`, `manifest_hash`, `journal_segment_hashes`, `pinned_blob_hashes` | 确认 generation 持久提交后执行维护；确认未提交才保留旧 World，未知时隔离写入并核对 | 保存结果为 `NotCommitted/Committed/StatusUnknown`；`Committed` 后独立记录清理成功或维护降级 | 替代 index 提交前保护当前 index 的全部引用闭包；提交后只清理新 index 与外部 pin 均不再引用的数据 | 自动执行；仅 runtime 自身可写 |
 | Tick consensus compaction | `tick_consensus_hot_limit`, `archive_segment_size`, `archive_index` | 超出热窗口时把旧记录转入 archive 段并更新索引 | `hot -> archived` | 热窗口按最新 tick 保留；archive segment 按 tick 连续范围分段；archive seek 必须能按 `from_tick..to_tick` 读回 | 自动执行；审计只读 |
-| Replay contract | `commit_ref`, `checkpoint_anchor`, `retained_heights`, `replay_profile` | 指定高度回放时从最近 checkpoint + canonical log 重建目标状态 | `requested -> replaying -> matched/mismatched` | 本地 legacy/bootstrap 验收按其保留范围；正式世界范围为全部合法高度，root 校验之外仍须满足[完整历史边界](#storage-profile-history-boundary) | 自动执行；测试/审计只读 |
+| Replay contract | `commit_ref`, `checkpoint_anchor`, `retained_heights`, `replay_profile` | 指定高度回放时从最近 checkpoint + canonical log 重建目标状态 | `requested -> replaying -> matched/mismatched` | 本地 legacy/bootstrap 验收按其保留范围；正式世界范围为全部合法高度，root 校验之外仍须满足[完整历史边界][r3] | 自动执行；测试/审计只读 |
 | Metrics / status 输出 | `bytes_by_dir`, `blob_counts`, `ref_count`, `pin_count`, `orphan_blob_count`, `last_gc_at_ms`, `last_gc_result`, `last_gc_error`, `degraded_reason`, `storage_profile`, `effective_budget`, `replay_summary` | status API / state file 输出指标；异常时给出原因，launcher / 脚本无需扫描内部目录即可判断预算与回放能力 | `collected -> published` | 各目录保留递归字节数，total_bytes 对真实目录并集去重；GC 结果保留失败、未运行、不可用及未知的不同语义；`replay_summary.mode` 仅允许 `latest_only` / `full_log_only` / `checkpoint_plus_log` | status 只读；配置修改受启动权限控制 |
 | Replication hot/cold retention 对齐 | `max_hot_commit_messages`, `cold_index`, `archive_bytes` | 超出热窗口后迁移到冷索引/对象存储，并更新 metrics | `hot -> cold-indexed` | 热窗口按最新高度回推的连续高度范围定义，不再按“最近 N 个现存文件”解释；冷索引统一走 `<namespace>.cold-index/index.json` 元数据协议，并以 `from_key/to_key + first/last_content_hash + entry_count` 表示 cold range anchor；cold-index scan 与按高度 seek 必须共享同一边界语义；rollout 期间若 canonical/legacy 任一缺失，读路径会回填另一侧别名 | 自动执行；profile 仅决定冷热策略，正式历史保留与独立持久条件不变 |
 - Acceptance Criteria:
@@ -224,11 +224,11 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4
   - `doc/world-runtime/runtime/runtime-integration.md`
   - `doc/world-runtime/prd.md`
 - Edge Cases & Error Handling:
-  - 保存新 generation 时磁盘写满：确认未提交才中止切换并保留旧 World；已提交则安装/恢复对应 World 并独立报告维护失败，无法确认则按 [G1](#storage-generation-g1)隔离写入并核对。`last_gc_result` 只描述 GC，不能代替保存结果或把已提交降格为 `save_failed`。
+  - 保存新 generation 时磁盘写满：确认未提交才中止切换并保留旧 World；已提交则安装/恢复对应 World 并独立报告维护失败，无法确认则按 [G1][r2]隔离写入并核对。`last_gc_result` 只描述 GC，不能代替保存结果或把已提交降格为 `save_failed`。
   - GC 扫描过程中发现 latest ref 缺失：立即停止 sweep，状态置为 `degraded`，禁止继续删除。
   - execution record、checkpoint 或 replay log 引用已被外部手工删除：重启或指定高度回放时必须给出结构化错误；仅供本地诊断的 legacy/bootstrap 路径可显式显示“仅 latest state 恢复 / retained-height replay 不可用”，不得静默成功。正式世界不因选择 `dev_local` 获得该服务豁免，完整闭包和 proof 未通过时禁止重新正式 serving。
   - profile 从 `soak_forensics` 切回 `dev_local`：必须完整重算 pin set，并保留正式世界全部历史与依赖根；只有替代持久表示已验证可取回时才能释放相应本地重复表示。新预算无法满足时报告受限并停止不安全维护或新写入准入，不缩窄正式历史。
-  - `tick_consensus_records` 归档索引损坏：只有该索引不属于所选本地候选必要闭包且候选通过 [G3](#storage-generation-g3) 时，才可继续 latest state 的本地只读诊断加载；审计查询返回结构化错误并要求修复。正式世界完整历史闭包、proof 及现行服务闸门未验证前，不得据此重新正式 serving。
+  - `tick_consensus_records` 归档索引损坏：只有该索引不属于所选本地候选必要闭包且候选通过 [G3][r4] 时，才可继续 latest state 的本地只读诊断加载；审计查询返回结构化错误并要求修复。正式世界完整历史闭包、proof 及现行服务闸门未验证前，不得据此重新正式 serving。
   - `replication_commit_messages` 热数据降冷时失败：保留热文件，不得先删后写。
   - 多进程误指向同一 `output/chain-runtime/<node_id>`：保留现有单 writer 假设，本阶段仅要求检测并阻止第二写者，不负责多写者并发协调。
 - Non-Functional Requirements:
@@ -282,8 +282,8 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4
 | PRD-ID | 对应任务 | 测试层级 | 验证方法 | 回归影响范围 |
 | --- | --- | --- | --- | --- |
 | PRD-WORLD_RUNTIME-013 | TASK-WORLD_RUNTIME-030/031/032 | `test_tier_required` | 构造 `>= 2500` heights 的 execution-bridge 样本，验证清理收敛后的 `store`/sidecar 体积上限、pin set 完整性、无 dangling refs；独立判定 [G2](#storage-generation-g2) 的提交前闭包保护 | execution bridge、world persistence、CAS blob retention |
-| PRD-WORLD_RUNTIME-014 | TASK-WORLD_RUNTIME-030/031/032/033 | `test_tier_required` + `test_tier_full` | latest-state restart、checkpoint replay、GC fail-safe 注入、保留高度回放校验、soak profile 恢复验证；分别判定 [G1](#storage-generation-g1)、[G3](#storage-generation-g3) 与[交叉边界](#storage-generation-cross-boundary) | 重启恢复、审计与长跑取证 |
-| PRD-WORLD_RUNTIME-015 | TASK-WORLD_RUNTIME-031/032/033 | `test_tier_required` | status/metrics 输出字段测试、profile 参数透传测试、snapshot size regression、archive 读取验证；核对 [G1](#storage-generation-g1) 保存结果与维护结果独立、实际 generation 与写入隔离可读 | 可观测性、launcher/脚本配置与治理口径 |
+| PRD-WORLD_RUNTIME-014 | TASK-WORLD_RUNTIME-030/031/032/033 | `test_tier_required` + `test_tier_full` | latest-state restart、checkpoint replay、GC fail-safe 注入、保留高度回放校验、soak profile 恢复验证；分别判定 [G1][r2]、[G3][r4] 与[交叉边界](#storage-generation-cross-boundary) | 重启恢复、审计与长跑取证 |
+| PRD-WORLD_RUNTIME-015 | TASK-WORLD_RUNTIME-031/032/033 | `test_tier_required` | status/metrics 输出字段测试、profile 参数透传测试、snapshot size regression、archive 读取验证；核对 [G1][r2] 保存结果与维护结果独立、实际 generation 与写入隔离可读 | 可观测性、launcher/脚本配置与治理口径 |
 - Decision Log:
 | 决策ID | 选定方案 | 备选方案（否决） | 依据 |
 | --- | --- | --- | --- |
@@ -293,12 +293,12 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4
 | DEC-RSF-004 | 采用 profile-based storage policy（`dev_local` / `release_default` / `soak_forensics`） | 单一全局 retention 常量 | 开发、启动器、长跑取证三类环境的预算差异显著，需要明确可观测的模式治理。 |
 | DEC-RSF-005 | canonical replay source 采用变更日志（commit log）+ checkpoint，snapshot 仅作为加速缓存 | 继续把每高度完整 snapshot 作为默认真相源 | 现有样本证明“每高度全量快照”体积不可控；日志为真更符合可回放要求。 |
 
-现行解释（2026-10-17）：以上历史 diagnosis 与 DEC 原文保留。DEC-RSF-001 的“全量历史”及旧样本中的“历史版本无限保留”不构成删除正式逻辑历史的授权；需区分保留完整原历史与逐高度重复保存展开快照。后者可按已验证的等价持久表示收敛，前者仍按[正式历史边界](#storage-profile-history-boundary)完整保留，不能由预算或 profile 重定义。
+现行解释（2026-10-17）：以上历史 diagnosis 与 DEC 原文保留。DEC-RSF-001 的“全量历史”及旧样本中的“历史版本无限保留”不构成删除正式逻辑历史的授权；需区分保留完整原历史与逐高度重复保存展开快照。后者可按已验证的等价持久表示收敛，前者仍按[正式历史边界][r3]完整保留，不能由预算或 profile 重定义。
 
 ## 当前合同、历史样本与上游接受
 2102 heights 的 2026-03-08 占用和 2026-05-15 压缩补充保留为历史 diagnosis/decision，不能当本轮当前测量；SC/AC/NFR 的 2500 heights、budget、p95/CPU/频率仍是独立有条件目标，§6 旧 tasks/decisions 是 provenance，不刷新为新执行证据。
 本合同接受 [DCS-002 同世界恢复](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 的本地 material/replay 子义务、[DWE-004 历史版本](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004) 的 retained manifest/artifact 支持，以及产品根 SC-2/3/6/7 的 pin/reconstruction 子义务。保留高度 H 的 canonical log、checkpoint、原版本/hash/module binding 必须唯一解析，依赖未验证不能 aggressive sweep。准确设计见 [storage history](runtime-storage-footprint-governance.design.md#storage-history-dependency)。
-schema v3+V1/V2 compatibility、last_applied 连续性/current local binding 与 R0 latest/R1 retained 保证分开；这些本地能力不证明正式全部历史，root equality/启动也不证明 finalized checkpoint、redundant archive、light proof/DA 或可投票/写入。重新服务另走 [root gate](../design.md#runtime-recovery-design)，ops/P2P 提供同窗口 proof/role/archive evidence；本地存储 profile 不改变产品 world identity 或迁移权限。正式保留范围与优化后的完整证据按[新产品要求](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-001)及[专业设计](formal-world-storage-efficiency.design.md#des-lws-001)承接。各 SC/AC/NFR 的独立验证及未运行范围见配对 design 的新增 §11.1，旧 §16/历史 trace 保留。
+schema v3+V1/V2 compatibility、last_applied 连续性/current local binding 与 R0 latest/R1 retained 保证分开；这些本地能力不证明正式全部历史，root equality/启动也不证明 finalized checkpoint、redundant archive、light proof/DA 或可投票/写入。重新服务另走 [root gate](../design.md#runtime-recovery-design)，ops/P2P 提供同窗口 proof/role/archive evidence；本地存储 profile 不改变产品 world identity 或迁移权限。正式保留范围与优化后的完整证据按[新产品要求](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-001)及[专业设计][r1]承接。各 SC/AC/NFR 的独立验证及未运行范围见配对 design 的新增 §11.1，旧 §16/历史 trace 保留。
 
 R1 的 committed-input log 重执行与 `WorldJournal` 事件后缀归约分别取证；完整 snapshot 往返也不能代替后者。
 恢复结果拟用于继续执行时，另须满足 [事件后缀与续跑合同](../prd.md#runtime-journal-suffix-recovery) 对适用路径的控制状态完备性和正向对照；AC-3 的 root/journal_len/registry 与 AC-5 的 retained root 检查仍保留，不能单独证明 allocator/schedule 已正确续接。
@@ -431,3 +431,8 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../pr
 - localroot/restart仅历史条件，append/finality/version/head与redundantarchive仍外部。该独立条件由配对设计 storage-case-service-boundary 与其验证场景承接。
 
 Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接本地root/restart仅是恢复材料条件以及外部root gate的证据边界。同世界服务、追加/最终性/version/head和redundant archive仍由既有外部receiver与ops/runtime/QA按原test_tier_full同窗口判定。
+
+[r1]: formal-world-storage-efficiency.design.md#des-lws-001
+[r2]: #storage-generation-g1
+[r3]: #storage-profile-history-boundary
+[r4]: #storage-generation-g3

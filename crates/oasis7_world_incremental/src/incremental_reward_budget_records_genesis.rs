@@ -1,11 +1,12 @@
 use super::*;
 use crate::{
-    incremental_field_presence::*,
+    incremental_record_genesis_shared::{
+        build_record_genesis_body_v1, emit_metadata_and_format_marker, write_record_root,
+    },
     incremental_record_tree::{self, RecordTreeLabelsV1, RecordTreeWritePolicyV1},
 };
 use oasis7_formal_protocol::{
     incremental_execution::ExecutionWriteV1,
-    incremental_record_root::RecordRootRefV1,
     incremental_state::{StatePageWriter, StateRootV1},
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
@@ -36,50 +37,18 @@ pub(super) const LABELS: RecordTreeLabelsV1 = RecordTreeLabelsV1 {
     page: "reward record page",
     write_allowance: "reward record write allowance",
 };
-pub(super) fn metadata<W: ValueNodeWriter, C: FnMut() -> bool>(
-    kind: RewardRecordKindV1,
-    ctx: &mut MemberRecordWriteContext<'_, W, C>,
-) -> Result<PresenceRecordV1, MemberRecordError> {
-    write_field_metadata_v1(
-        kind.descriptor()?,
-        &mut PresenceRecordWriteContext {
-            sink: &mut *ctx.sink,
-            memory: ctx.memory,
-            io: &mut *ctx.io,
-            key_work: &mut *ctx.key_work,
-            limits: PresenceRecordLimitsV1 {
-                semantic_bytes: ctx.limits.semantic_bytes,
-                record_bytes: ctx.limits.record_bytes,
-            },
-            cancelled: &mut ctx.cancelled,
-        },
-    )
-}
 pub(super) fn root<W: ValueNodeWriter, C: FnMut() -> bool>(
     key: RewardRecordKeyV1,
     child: StateRootV1,
     ctx: &mut MemberRecordWriteContext<'_, W, C>,
 ) -> Result<MemberRecordV1, MemberRecordError> {
-    let _scratch = ctx
-        .memory
-        .reserve(8192, MemoryClass::Ordinary)
-        .map_err(ValueTreeError::Memory)?;
-    let semantic = crate::incremental_semantic_key::hash_semantic_key_v1(
-        &key.index,
-        ctx.memory,
-        MemoryClass::Ordinary,
-        ctx.key_work,
-        &mut ctx.cancelled,
-    )
-    .map_err(MemberRecordError::Key)?;
-    let reference = RecordRootRefV1::new(key.kind.schema(), semantic.digest, child)
-        .map_err(|_| MemberRecordError::Invalid("reward record root"))?;
-    write_member_record_v1(
+    write_record_root(
         key.kind.descriptor()?,
-        WorldFieldRecordKindV1::Entry,
+        key.kind.schema(),
         &key.index,
-        MemberPayloadRefV1::RecordRoot(&reference),
+        child,
         ctx,
+        "reward record root",
     )
 }
 pub(super) fn body<W: ValueNodeReader + StatePageWriter, C: FnMut() -> bool>(
@@ -91,35 +60,22 @@ pub(super) fn body<W: ValueNodeReader + StatePageWriter, C: FnMut() -> bool>(
     if source.kind() != key.kind {
         return Err(MemberRecordError::Invalid("reward record source kind"));
     }
-    let _scratch = ctx
-        .memory
-        .reserve(16 << 10, MemoryClass::Ordinary)
-        .map_err(ValueTreeError::Memory)?;
-    let mut child = StateRootV1::empty(key.kind.namespace())
-        .map_err(|_| MemberRecordError::Invalid("reward record namespace"))?;
     let policy = RecordTreeWritePolicyV1 {
         max_pending_node_bytes: work.max_pending_node_bytes,
         labels: LABELS,
     };
-    work.cell()?;
-    let row = metadata(key.kind, ctx)?;
-    child = incremental_record_tree::append(child, &row.field_key, row.value_root, ctx, policy)?;
-    visit_reward_record_v1(source, |cell, payload| -> Result<(), MemberRecordError> {
-        work.cell()?;
-        let row = write_cell(key, cell, payload, ctx)?;
-        child = incremental_record_tree::append(
-            child.clone(),
-            &row.field_key,
-            row.value_root,
-            ctx,
-            policy,
-        )?;
-        Ok(())
-    })?;
-    if (ctx.cancelled)() {
-        return Err(ValueTreeError::Cancelled.into());
+    build_record_genesis_body_v1! {
+        descriptor: key.kind.descriptor()?,
+        namespace: key.kind.namespace(),
+        namespace_error: "reward record namespace",
+        policy: policy,
+        ctx: ctx,
+        spend: || work.cell(),
+        poll_cancel_before_spend: false,
+        reserve_scratch: true,
+        visit: |on_cell| visit_reward_record_v1(source, on_cell),
+        write_cell: |cell, payload, wc_ctx| write_cell(key, cell, payload, wc_ctx),
     }
-    Ok(child)
 }
 /// Complete provisional GEN; Vec ordinal and original embedded epoch are independent.
 pub fn prepare_reward_records_genesis_v1<
@@ -140,18 +96,13 @@ pub fn prepare_reward_records_genesis_v1<
         .reserve(16 << 10, MemoryClass::Ordinary)
         .map_err(ValueTreeError::Memory)?;
     for kind in RewardRecordKindV1::ALL {
-        work.cell()?;
-        let row = metadata(kind, ctx)?;
-        crate::incremental_field_write::emit(row.field_key, row.value_root, ctx, sink)?;
-        work.cell()?;
-        let row = write_member_record_v1(
+        emit_metadata_and_format_marker(
             kind.descriptor()?,
-            WorldFieldRecordKindV1::Entry,
-            &(FORMAT, ()),
-            MemberPayloadRefV1::Unit,
+            FORMAT,
             ctx,
+            &mut || work.cell(),
+            sink,
         )?;
-        crate::incremental_field_write::emit(row.field_key, row.value_root, ctx, sink)?;
     }
     let length = u64::try_from(source.reward_mint_records.len())
         .map_err(|_| MemberRecordError::Invalid("reward mint length"))?;

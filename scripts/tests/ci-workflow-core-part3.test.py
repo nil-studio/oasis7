@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -409,16 +410,28 @@ class WorkflowCorePart3(unittest.TestCase):
     def test_cache_maintenance_jobs_use_readonly_published_runtime_environment(self):
         release = workflow_jobs((ROOT / '.github/workflows/release-packages.yml').read_text())
         ecs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
+        images = tomllib.loads((ROOT / 'ci/policy.toml').read_text())['images']
+        planner_image = images['ci_rust_build']
+        # Rust workflows roll forward in the separate, generated CI release.
+        rust_image = images.get('ci_cache_maintenance', images['ci_runtime'])
         maintenance_jobs = (
-            ('rust/bootstrap', JOBS['cache-bootstrap-maintenance']),
-            ('rust/maintenance', JOBS['cache-maintenance']),
+            ('rust/bootstrap', workflow_jobs(WORKFLOW)['cache-bootstrap-maintenance']),
+            ('rust/maintenance', workflow_jobs(WORKFLOW)['cache-maintenance']),
+            ('full/bootstrap', FULL_JOBS['cache-bootstrap-maintenance']),
+            ('full/maintenance', FULL_JOBS['cache-maintenance']),
             ('release/bootstrap', release['cache-bootstrap-maintenance']),
             ('release/maintenance', release['cache-maintenance']),
             ('ecs/maintenance', ecs['cache-maintenance']),
         )
         for name, job in maintenance_jobs:
             with self.subTest(job=name):
-                self.assertIn('image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:c8c28e8ec6218efea5b0d4bc268c95392e2486f9246d78bb6e240f2656589700', job)
+                generated = name.startswith(('rust/', 'full/'))
+                expected = rust_image if generated else planner_image
+                self.assertIn('image: ' + expected, job)
+                if not generated or 'ci_cache_maintenance' in images:
+                    self.assertEqual(expected, planner_image)
+                    probe = 'python3 scripts/ci-cache-maintenance.py --check-planner'
+                    self.assertLess(job.index(probe), job.index('CACHE_MAINTENANCE_TOKEN:'))
                 self.assertIn('options: --user 1001:1001 --init', job)
                 self.assertIn('packages: read', job)
                 self.assertIn('sys.version_info[:2] == (3, 12)', job)

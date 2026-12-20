@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 #[cfg(feature = "test_tier_full")]
 #[path = "tests/agent_memory_correction_control.rs"]
 mod agent_memory_correction_control;
-#[cfg(feature = "test_tier_full")]
 mod auth_actions;
 #[cfg(feature = "test_tier_full")]
 mod auth_actions_collect_data;

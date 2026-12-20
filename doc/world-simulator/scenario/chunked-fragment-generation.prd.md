@@ -226,7 +226,7 @@ Trace refs: O7-REQ-112440b1-da55-4443-b513-58dbf9056511, O7-REQ-2b3769ae-078a-41
 - 回放遇到 `ChunkGenerated` 时，使用事件中的 `coord + seed` 与快照中的 `chunk_runtime` 重放该 chunk 生成。
 - 回放后必须校验 `fragment_count / block_count / chunk_budget` 与事件载荷一致；不一致即 `ReplayConflict`。
 - 模拟器内核和宿主仅加载显式声明当前主版本的快照和日志，当前为 `snapshot.version=3` 和 `journal.version=3`。任一主版本缺失、过旧或超前均拒绝加载，不迁移或改写历史文件。
-- 快照中的 `chunk_generation_schema_version` 独立于主版本。当前主版本快照缺少该字段时仍使用默认值 `1`。
+- 原生和宿主快照都必须显式保存 `chunk_generation_schema_version` 和 `chunk_runtime`。分块版本独立于主版本，当前仅接受 `1`。加载、恢复和重放均拒绝缺失生成上下文、缺少分块版本或分块版本不匹配的快照。
 
 本节重建的是该历史 `ChunkGenerated` 所代表的初始布局和当时预算；输入还包括原 snapshot 的有效 `WorldConfig`、已生成邻块/reservations 与原事件顺序。不能使用重启后的配置默认值或另一算法版本替换。事件 seed 必须与该固定上下文的派生结果一致；数量及预算校验不是只要 seed 一样即可省略的检查。
 

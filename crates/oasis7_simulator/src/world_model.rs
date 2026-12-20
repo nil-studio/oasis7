@@ -153,7 +153,6 @@ pub struct Agent {
     /// Power status for M4 power system.
     pub power: AgentPowerStatus,
     /// Movement state for upcoming time-based move execution.
-    #[serde(default)]
     pub kinematics: AgentKinematics,
     /// Thermal status (heat accumulation).
     #[serde(default)]

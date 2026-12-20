@@ -39,14 +39,14 @@
 
 | 直接来源 | 当前可证范围 | 目标接线 |
 | --- | --- | --- |
-| [EconomicContractState](../../../crates/oasis7_world_state/src/gameplay_state.rs)、[生产入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs)、[prepared publication](../../../crates/oasis7_world_state/src/world/economic_contract_publication.rs)、[expiry](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) | 旧 Open/Accepted/Settled/Expired，生产 Open/Settle 拒绝 Service，Settled/Expired prepared 分支也拒绝；expiry 只处理 AtomicExchange。Opened/Accepted prepared 分支不包含同样的拒绝 | 保留旧协议；新服务使用明确 module-owned 记录、unit/资金/责任和新消费者 |
-| [资源转移入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)、[raw资源publication](../../../crates/oasis7_world_state/src/world/economy_data_publication.rs) | 原入口核正量/双方存在/共址、Data权限和余额；prepared raw transfer只执行实际余额变化，同账户不产生净交付 | resource_delivery须补全部原单位/授权/hold/净量/价款/费用同根接线，既有资源事件不自动是服务完成 |
-| [MaintainFactory](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)、[factory reducer](../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs) | 仅 builder 可维护；按 hardware_part 每份 25,000 ppm、最大 1,000,000 恢复；先检查请求量，按实际恢复向上取整消费。prepared 层重验 builder/retired/material，但没有服务绑定/归责/付款 | 新服务 adapter 必须验证 exact 资产授权与 source sink；不能把供方 ID 冒充 builder 或由当前 condition 回填完成 |
-| [TransferMaterial](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core.rs)、[logistics due](../../../crates/oasis7_runtime/src/world/logistics.rs)、[transit reducer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs) | 明确路径选择、源扣减、tariff、电力、在途和单次完成；完成核原 job 与 loss，记物流 receipt | 单独接入 custody/title/terminal 与服务 unit；tariff 和 arrival 不是商业服务完成 |
-| [recipe 完成](../../../crates/oasis7_runtime/src/world/industrial_completion.rs)、[工作图](industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)、[制造](agent-industrial-manufacturing.design.md#des-agent-mfg-003)、[RD 贡献](rd-charter-provenance-and-share-transfer.design.md#rd-contribution-source) | 已有原工作/结果合同及有限实际子能力，生产不等于交付，RD fact 不自动判劳务责任 | 以精确原 role/effect 和 declared predicate 接入协作；不新增归因权或免费工作 |
-| [组织处置](../../../crates/oasis7_world_state/src/world_rules/organization/organization_estate_replay.rs)、[清单](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_helpers.rs) | ExistingContracts、ClaimsAndCosts、BusinessTransfer、Residual 分别有 adapter_unavailable；material 清单只来自真实 estate deposit，有限 held-in-trust 返还 | 服务提供完整 obligation/hold/claim inventory 和合法 disposition，原组织 consumer 再按原顺序执行 |
-| [metering](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)、[算术](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs) | 实际 artifact owner 的 Data/Electricity 预检/收费和 treasury；缺 owner 跳过不是新服务免费 authority | 精确 fee hold、payer/current source 和全部真实 graph；不能只适配服务入口 |
-| [Agent delegation](../../../crates/oasis7_runtime/src/world/agent_delegation.rs) | Move/TransferMaterial/Build/Schedule 等已有 action scope；维护没有完整现成 delegated action scope | 正式 adapter 按共同 mandate 与原物理授权正向接线，旧 API/CLI 不因文档自动支持 |
+| [EconomicContractState](../../../crates/oasis7_world_state/src/gameplay_state.rs)、[生产入口][r3]、[prepared publication](../../../crates/oasis7_world_state/src/world/economic_contract_publication.rs)、[expiry](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) | 旧 Open/Accepted/Settled/Expired，生产 Open/Settle 拒绝 Service，Settled/Expired prepared 分支也拒绝；expiry 只处理 AtomicExchange。Opened/Accepted prepared 分支不包含同样的拒绝 | 保留旧协议；新服务使用明确 module-owned 记录、unit/资金/责任和新消费者 |
+| [资源转移入口][r1]、[raw资源publication][r7] | 原入口核正量/双方存在/共址、Data权限和余额；prepared raw transfer只执行实际余额变化，同账户不产生净交付 | resource_delivery须补全部原单位/授权/hold/净量/价款/费用同根接线，既有资源事件不自动是服务完成 |
+| [MaintainFactory][r1]、[factory reducer](../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs) | 仅 builder 可维护；按 hardware_part 每份 25,000 ppm、最大 1,000,000 恢复；先检查请求量，按实际恢复向上取整消费。prepared 层重验 builder/retired/material，但没有服务绑定/归责/付款 | 新服务 adapter 必须验证 exact 资产授权与 source sink；不能把供方 ID 冒充 builder 或由当前 condition 回填完成 |
+| [TransferMaterial](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core.rs)、[logistics due](../../../crates/oasis7_runtime/src/world/logistics.rs)、[transit reducer][r5] | 明确路径选择、源扣减、tariff、电力、在途和单次完成；完成核原 job 与 loss，记物流 receipt | 单独接入 custody/title/terminal 与服务 unit；tariff 和 arrival 不是商业服务完成 |
+| [recipe 完成][r10]、[工作图][r4]、[制造](agent-industrial-manufacturing.design.md#des-agent-mfg-003)、[RD 贡献][r6] | 已有原工作/结果合同及有限实际子能力，生产不等于交付，RD fact 不自动判劳务责任 | 以精确原 role/effect 和 declared predicate 接入协作；不新增归因权或免费工作 |
+| [组织处置][r2]、[清单](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_helpers.rs) | ExistingContracts、ClaimsAndCosts、BusinessTransfer、Residual 分别有 adapter_unavailable；material 清单只来自真实 estate deposit，有限 held-in-trust 返还 | 服务提供完整 obligation/hold/claim inventory 和合法 disposition，原组织 consumer 再按原顺序执行 |
+| [metering][r8]、[算术][r9] | 实际 artifact owner 的 Data/Electricity 预检/收费和 treasury；缺 owner 跳过不是新服务免费 authority | 精确 fee hold、payer/current source 和全部真实 graph；不能只适配服务入口 |
+| [Agent delegation][r11] | Move/TransferMaterial/Build/Schedule 等已有 action scope；维护没有完整现成 delegated action scope | 正式 adapter 按共同 mandate 与原物理授权正向接线，旧 API/CLI 不因文档自动支持 |
 
 ## 4. 边界与结构
 
@@ -91,7 +91,7 @@ source-use key 为 (world/branch, original_domain_effect, original_effect_role, 
 
 真实同根计划包含供方Electricity扣减、接收方等量credit、该原unit/source-use完成、已签价款或joint_completion条件权利的准确变化、适用collateral释放、Data/执行费用和receipt。多供方分别有原scope/来源，不能一个account自转或循环转回冒充多份净供能；同一原effect不能在两份合同领钱。若一个多方whole结果尚未齐备，实际已交电仍保留，价款是否earned严格取预签规则，不因下游未齐把已发生电免费退回或再交一次。消费同一原交易含price与fee时按合并前余额核，不能用本次未来价款融资本次供能；已建立的狭义Data付款权与普通可撤销grant分别重验。
 
-当前 [EmitResourceTransfer](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)检查正量、双方存在、共址、Data方向授权及源余额；[raw资源publication](../../../crates/oasis7_world_state/src/world/economy_data_publication.rs)保存真实资源delta但没有本服务的授权/hold/单位语义，同账户分支仅活动更新不能证明净交付。目标adapter必须把服务、通用protected available和原raw/due/direct/trusted消费者一起接入，不能用合法原资源receipt之外的active或accepted状态代付电。repair、终止、有限归责与继受沿本族相同原单位/真实资源规则；个人power v1的两个主体、数量/价格/抵押和时界原文不动。
+当前 [EmitResourceTransfer][r1]检查正量、双方存在、共址、Data方向授权及源余额；[raw资源publication][r7]保存真实资源delta但没有本服务的授权/hold/单位语义，同账户分支仅活动更新不能证明净交付。目标adapter必须把服务、通用protected available和原raw/due/direct/trusted消费者一起接入，不能用合法原资源receipt之外的active或accepted状态代付电。repair、终止、有限归责与继受沿本族相同原单位/真实资源规则；个人power v1的两个主体、数量/价格/抵押和时界原文不动。
 
 **维护/维修。** 读取原资产 lineage/当前 revision、受权 operator、原 condition 量纲/max/repair quantum、材料/电力真实 sink、before/after 与因果 receipt。每个维修单元在接受时固定可测目标或恢复区间，实际净变化只归原 source 一次；请求 parts 或新的 condition 总值不是完成量。factory adapter 保留 25,000 ppm/part 和实际向上取整消费，超 max 的部分不再计修复；chassis/其他原已采纳物理承载消费各自已授权规则，不能用工厂 ppm 替代。maintenance_interval 除效果外还需要原固定区间的完整状态/可用性 coverage；缺一个区间即 pending_evidence，不用末尾正常推全程合格。后来新的损坏/折旧有自己的 source，不复活已完成维修 unit。原 WIP、停机/W 重计、运输和终端结果仍由各自原合同处理。
 
@@ -100,7 +100,7 @@ source-use key 为 (world/branch, original_domain_effect, original_effect_role, 
 
 部分交付允许时，按原 lot 的不重叠区间记实际 received/accepted 量；整批 whole 时保持已发生 partial cargo、资金待决，直到 whole 谓词或原停止处置成立。原损耗为 sent = remaining custody + received + confirmed loss 的互斥分量，按原物理公式/receipt核对，不能由服务层重算成零。carrier、warehouse、货物所有人和资金 escrow beneficiary 分开。拒收不自动转货权，解除价款 hold 不等于返还货物。补运、改道、返程和合法保管各有新的 parent-linked work plan、实际资源/容量与费用，仍满足原未履行单元且保留原损失；合法返程到原接收 receipt 才计 returned。若当次正常路径缺合法后续保管/返程/停止方案，应在首次源 sink 前拒绝。
 
-**原世界工作协作。** work_contribution 明确原工业 stage/join/bundle/terminal、制造工作或已有效 RD charter/work unit 的角色与 scope；joint_work_result 引用有限、无环的 required contribution 集。slot 消费原工业[身份/齐套](industrial-work-graph-and-recipe-lifecycle.design.md#industrial-join)和[terminal](industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)，不能自行把 production 变交付。原 RD 的 Begin/Result/来源许可、永久 Agent provenance 和份额仍由[原 RD authority](rd-charter-provenance-and-share-transfer.design.md#rd-contribution-source)判断；服务不能追加研究结果、把负实验改正结果或修改 bps。合同若约定完成一次合法实验，真实阴性/失败结果可以满足该工作义务；若约定某个已可判定成果，则按原已接受谓词继续未满足，风险明确，不能承诺必然发现。
+**原世界工作协作。** work_contribution 明确原工业 stage/join/bundle/terminal、制造工作或已有效 RD charter/work unit 的角色与 scope；joint_work_result 引用有限、无环的 required contribution 集。slot 消费原工业[身份/齐套](industrial-work-graph-and-recipe-lifecycle.design.md#industrial-join)和[terminal][r4]，不能自行把 production 变交付。原 RD 的 Begin/Result/来源许可、永久 Agent provenance 和份额仍由[原 RD authority][r6]判断；服务不能追加研究结果、把负实验改正结果或修改 bps。合同若约定完成一次合法实验，真实阴性/失败结果可以满足该工作义务；若约定某个已可判定成果，则按原已接受谓词继续未满足，风险明确，不能承诺必然发现。
 
 共同工作的贡献事实、整体完成、价款 earned 和责任分别建账。A 已交材料、B 未完工时 A 的 source 与 sink 不重做；joint_completion 价款按原取消/结算条款处理，不能自动指控 A。原不可分 join/WIP 必须整体安全处置；可独立分支才能单独恢复、结清或交接。维修、运输和协作混合在一个 agreement 时仍按同一依赖/单位/资金约束，不产生三套并行责任 ledger。
 
@@ -214,11 +214,11 @@ price、collateral、fee 与真实材料 custody 各有自己的原 source。Ker
 
 | 消费者 | 真实接线要求 | 可核的现有入口/专业来源 |
 | --- | --- | --- |
-| API、Agent、native/direct/trusted/模块写入口 | 所有 new work 都校验 original binding/units、当前 authority、protected available 与完整 graph；不可用输入禁止退回旧 Service | [合同入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs)、[Agent scope](../../../crates/oasis7_runtime/src/world/agent_delegation.rs)及正式 Service/Client 目标入口 |
-| 资源供能、维修、物流、工业/RD/制造各 producer 与 due/completion/reducer | 工作开始、无模块 completion、真实 effect publication、最终接收和安全 disposition 都发布一致 source/outbox/use；直接 raw publication 不能绕过 | [维护](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)、[transit](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs)、[工业完成](../../../crates/oasis7_runtime/src/world/industrial_completion.rs)与 §5.2 原专题 |
-| 资金/物料的所有 debit、fee、转移、销毁、claim/回收和控制变化 | 同一通用 hold/custody 索引在 preflight 与 publisher 生效；保留原受益权及已成立责任，不能只守服务入口 | [资源接口](../../../crates/oasis7_runtime/src/world/resources.rs)、[metering](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)、原 world-state publication |
+| API、Agent、native/direct/trusted/模块写入口 | 所有 new work 都校验 original binding/units、当前 authority、protected available 与完整 graph；不可用输入禁止退回旧 Service | [合同入口][r3]、[Agent scope][r11]及正式 Service/Client 目标入口 |
+| 资源供能、维修、物流、工业/RD/制造各 producer 与 due/completion/reducer | 工作开始、无模块 completion、真实 effect publication、最终接收和安全 disposition 都发布一致 source/outbox/use；直接 raw publication 不能绕过 | [维护][r1]、[transit][r5]、[工业完成][r10]与 §5.2 原专题 |
+| 资金/物料的所有 debit、fee、转移、销毁、claim/回收和控制变化 | 同一通用 hold/custody 索引在 preflight 与 publisher 生效；保留原受益权及已成立责任，不能只守服务入口 | [资源接口](../../../crates/oasis7_runtime/src/world/resources.rs)、[metering][r8]、原 world-state publication |
 | governance/registry/module upgrade、deactivate 和原许可/RD hooks | 当前合法版本含 compatible drain；所有实际调用和原许可消费另有唯一账；不重发 provenance/实验/费用 | [module 生命周期](../module/module-lifecycle.md#sr2-activation-contract)、原工业/RD 权威 |
-| 组织清偿/业务继受和来源消费 | 用完整 ServiceObligationInventory 严格接回原顺序，读全页；CR003 读有效原责任，不新增 service 结论 | [组织消费者](../../../crates/oasis7_world_state/src/world_rules/organization/organization_estate_replay.rs) |
+| 组织清偿/业务继受和来源消费 | 用完整 ServiceObligationInventory 严格接回原顺序，读全页；CR003 读有效原责任，不新增 service 结论 | [组织消费者][r2] |
 | root transaction、journal/outbox、snapshot/load/replay 和当前读 API | 同代持久绑定原件/索引/费用/authority；缺页 fail closed；三个表面同源呈现 | [执行和提交](../design.md)、[原持久合同](checkpoint-power-service-fulfillment.design.md#service-persistence) |
 
 任一可写路径仍能绕过原资金/物料占用、重复执行/计费或清空未知结果，该服务族不得在该世界启用。接口名存在、单一 module 测试、某个 profile 成功均不能代替这份全消费者闭包。
@@ -317,7 +317,7 @@ Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 
 ### 9.3 当前计量公式、真实 payer 和费用目的
 
-沿实际 [incremental_module_fee](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)，u(x)=ceil(x/1024)。当前 schedule 的每节点上界为 D=u(I)+u(O_max)+2×effects_max+emits_max；E=1+effects_max+emits_max+1。实际收费使用完整真实 I/O 和实际 effect/emit/new_state。新目标的合计用 checked 算术，不依赖旧兼容代码 saturating 掩盖超限。
+沿实际 [incremental_module_fee][r9]，u(x)=ceil(x/1024)。当前 schedule 的每节点上界为 D=u(I)+u(O_max)+2×effects_max+emits_max；E=1+effects_max+emits_max+1。实际收费使用完整真实 I/O 和实际 effect/emit/new_state。新目标的合计用 checked 算术，不依赖旧兼容代码 saturating 掩盖超限。
 
 在完整 I/O 各256KiB、32 effects/16 emits 时为592 Data /50 Electricity；单服务 metadata 的1 effect/1 emit则为515 Data /4 Electricity。最大 one-invoke-metadata 形状的 module-only 上界为30,960,406 Data /1,728,200 Electricity；仅用全局65,536节点及每节点通用最大形状给出的更宽硬界为38,797,312 Data /3,276,800 Electricity。它们是可验算的工程界，**不是收款金额**。
 
@@ -443,3 +443,15 @@ party读自己的原正文/付款/责任所需完整事实；原方即使已退�
 | 新规则/全局法院/自由文本合同/信用或外部资产 | 不属本次原采纳范围 | 如未来采纳再经原产品/专业authority；不能偷偷塞进repair或源码旁路 |
 
 本次设计关闭的是原采纳服务全范围的具体政策、执行接口、有限责任/救济、费用、继受与恢复缺口；旧实现状态和历史证据不被抬高。设计完成以四类+组织多方完整义务、CR001/CR003精确接缝及独立非作者审读成立为条件；实际业务完成还须真实实现、合法激活、运行和玩家证据。
+
+[r1]: ../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs
+[r2]: ../../../crates/oasis7_world_state/src/world_rules/organization/organization_estate_replay.rs
+[r3]: ../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs
+[r4]: industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal
+[r5]: ../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs
+[r6]: rd-charter-provenance-and-share-transfer.design.md#rd-contribution-source
+[r7]: ../../../crates/oasis7_world_state/src/world/economy_data_publication.rs
+[r8]: ../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs
+[r9]: ../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs
+[r10]: ../../../crates/oasis7_runtime/src/world/industrial_completion.rs
+[r11]: ../../../crates/oasis7_runtime/src/world/agent_delegation.rs

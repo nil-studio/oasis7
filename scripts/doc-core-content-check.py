@@ -14,6 +14,7 @@ import re
 import sys
 from doc_content_warnings import report_findings, report_classified_findings, finding_code
 from markdown_it import MarkdownIt
+from product_doc_markdown import markdown_reference_env
 
 
 def load_checker(name):
@@ -59,7 +60,7 @@ def check_core(path, text, previous_text=None):
         complete = all(match and match[1].strip() not in {'无', '-', 'N/A', '待补'} for match in values.values())
         mapping = values['映射'][1] if values['映射'] else ''
         mappings = []
-        for token in MarkdownIt('commonmark').parse(mapping):
+        for token in MarkdownIt('commonmark').parse(mapping, markdown_reference_env(system.without_html_comments(text))):
             target, label = None, ''
             for child in token.children or []:
                 if child.type == 'link_open':
@@ -125,7 +126,7 @@ def check_design_evidence(path, number, block, evidence, root, read_target, *, r
     source_text = read_target(source) or block
     _, _, acceptance_relations = product.declared_prd_relations(source_text)
     identities.update(ac for req, ac in acceptance_relations if req in identities)
-    for raw in system.link_nodes(evidence):
+    for raw in system.link_nodes(evidence, system.without_html_comments(source_text)):
         details = []
         target, fragment = system.validate_reference(
             root, source, raw, path=f'{path}:{number}', code='invalid-design-evidence',

@@ -51,20 +51,28 @@ class MarkdownHtml:
     content: str
 
 
-@lru_cache(maxsize=512)
-def _parse_markdown(text: str) -> tuple[tuple[MarkdownBlock, ...], tuple[MarkdownHtml, ...], tuple[MarkdownLink, ...], str]:
-    """Parse an exact content snapshot once and retain only immutable records.
-
-    Tokens are parser-owned mutable objects, so they are never cached or exposed.
-    Bounds apply to content snapshots, not paths: a changed file cannot reuse the
-    previous content's nodes. Every public adapter consumes the same parse.
-    """
+def _parse_tokens(
+    text: str,
+    seed_references: tuple[tuple[str, str, str], ...] = (),
+) -> tuple[
+    tuple[MarkdownBlock, ...],
+    tuple[MarkdownHtml, ...],
+    tuple[MarkdownLink, ...],
+    str,
+    tuple[tuple[str, str, str], ...],
+]:
     blocks: list[MarkdownBlock] = []
     nodes: list[MarkdownHtml] = []
     links: list[MarkdownLink] = []
     references: list[str] = []
     source_lines = text.splitlines()
-    for token in _MARKDOWN.parse(text):
+    env: dict[str, object] = {}
+    if seed_references:
+        env["references"] = {
+            key: {"href": href, "title": title}
+            for key, href, title in seed_references
+        }
+    for token in _MARKDOWN.parse(text, env):
         if token.type in {"fence", "code_block"} and token.map:
             start, end = token.map
             blocks.append(MarkdownBlock(token.type, start + 1, end))
@@ -121,7 +129,59 @@ def _parse_markdown(text: str) -> tuple[tuple[MarkdownBlock, ...], tuple[Markdow
                     search_offset = position + len(target)
                     break
                 links.append(MarkdownLink(line=line, target=target))
-    return tuple(blocks), tuple(nodes), tuple(links), "\n".join(references)
+    raw_refs = env.get("references")
+    extracted_refs: tuple[tuple[str, str, str], ...] = ()
+    if isinstance(raw_refs, dict) and raw_refs:
+        extracted_refs = tuple(
+            sorted(
+                (str(key), str(val.get("href", "")), str(val.get("title", "")))
+                for key, val in raw_refs.items()
+                if isinstance(val, dict)
+            )
+        )
+    return tuple(blocks), tuple(nodes), tuple(links), "\n".join(references), extracted_refs
+
+
+@lru_cache(maxsize=512)
+def _parse_markdown(
+    text: str,
+) -> tuple[
+    tuple[MarkdownBlock, ...],
+    tuple[MarkdownHtml, ...],
+    tuple[MarkdownLink, ...],
+    str,
+    tuple[tuple[str, str, str], ...],
+]:
+    """Parse an exact content snapshot once and retain only immutable records.
+
+    Tokens are parser-owned mutable objects, so they are never cached or exposed.
+    Bounds apply to content snapshots, not paths: a changed file cannot reuse the
+    previous content's nodes. Every public adapter consumes the same parse.
+    """
+    return _parse_tokens(text)
+
+
+@lru_cache(maxsize=512)
+def _parse_markdown_links_with_refs(
+    text: str,
+    seed_references: tuple[tuple[str, str, str], ...],
+) -> tuple[MarkdownLink, ...]:
+    return _parse_tokens(text, seed_references)[2]
+
+
+def markdown_reference_env(context_text: str) -> dict[str, object]:
+    """Return a fresh markdown-it env seeded with CommonMark link references."""
+    if not context_text:
+        return {}
+    seed_references = _parse_markdown(context_text)[4]
+    if not seed_references:
+        return {}
+    return {
+        "references": {
+            key: {"href": href, "title": title}
+            for key, href, title in seed_references
+        }
+    }
 
 
 @lru_cache(maxsize=256)
@@ -137,9 +197,19 @@ def parse_markdown_html(text: str) -> tuple[MarkdownHtml, ...]:
 
 
 @lru_cache(maxsize=256)
-def parse_markdown_links(text: str) -> tuple[MarkdownLink, ...]:
-    """Return clickable links and first source lines, excluding images/code."""
-    return _parse_markdown(text)[2]
+def parse_markdown_links(text: str, reference_context: str = "") -> tuple[MarkdownLink, ...]:
+    """Return clickable links and first source lines, excluding images/code.
+
+    When parsing a sliced section or table cell, pass the enclosing document
+    via ``reference_context`` so CommonMark reference-style links resolve
+    against document-level ``[ref]: target`` definitions.
+    """
+    if not reference_context or reference_context == text:
+        return _parse_markdown(text)[2]
+    seed_references = _parse_markdown(reference_context)[4]
+    if not seed_references:
+        return _parse_markdown(text)[2]
+    return _parse_markdown_links_with_refs(text, seed_references)
 
 
 def parse_markdown_reference_text(text: str) -> str:

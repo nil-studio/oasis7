@@ -1402,7 +1402,7 @@ jobs:
               'oasis7_simulator', 'oasis7_wasm_executor', 'oasis7_wasm_materializer',
               'oasis7_wasm_orchestrator',
               'oasis7_wasm_router', 'oasis7_wasm_store', 'oasis7_world_incremental',
-              'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_state',
+              'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob', 'oasis7_world_state',
           }
           def client_path_relevant(path):
               return (
@@ -1430,6 +1430,7 @@ jobs:
                       'crates/oasis7_world_service/src/client',
                       'crates/oasis7_world_service/src/game_client',
                       'crates/oasis7_world_service/src/orthogonal',
+                      'crates/oasis7_world_service_orthogonal_blob/',
                   ))
                   or (path.startswith('crates/')
                       and bool(re.search(r'(?:^|[/._-])(windows|client|outbox|private_fs|private_storage|orthogonal)(?:[/._-]|$)', path, re.I)))

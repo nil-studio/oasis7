@@ -28,7 +28,7 @@
 
 静态实现沿本设计维护首页、内容列表/详情、RSS、下载增强及小说恢复；实现来源见上游产品功能状态。生成式概念稿继续只承担视觉方向。本文不升级发行状态、游戏规则或运行服务，也不以页面代码存在代替真人理解、完整浏览器验收或线上部署。
 
-本设计承接[官网设计原则](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#site-design-principles)，细化产品传播与静态体验；[第 13 节](#static-experience-refinement)定义具体承接和补充验证。新细化不继承旧实现的验证结论，状态以[PRD 的范围分离](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#discovery-refinement-scope)及[新增视觉要求](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-007)为准。
+本设计承接[官网设计原则](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#site-design-principles)，细化产品传播与静态体验；[第 13 节](#static-experience-refinement)定义具体承接和补充验证。新细化不继承旧实现的验证结论，状态以[PRD 的范围分离][r1]及[新增视觉要求][r2]为准。
 
 ## 2. 上游约束与相关角色
 
@@ -60,14 +60,14 @@
 
 ## 3. 历史设计起点与现行状态入口
 
-下表保留 2026-10-14 的问题基线，不是当前待办清单。既有静态实现及其未验证范围读取[产品功能状态](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-001)；本轮细化读取[单独范围](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#discovery-refinement-scope)，不把历史缺口、新设计与已实现能力混列为同一当前状态。
+下表保留 2026-10-14 的问题基线，不是当前待办清单。既有静态实现及其未验证范围读取[产品功能状态](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-001)；本轮细化读取[单独范围][r1]，不把历史缺口、新设计与已实现能力混列为同一当前状态。
 
 | 对象/能力 | 当前状态（历史基线） | 目标状态 | 差距/假设 | 证据或 owner |
 | --- | --- | --- | --- | --- |
 | 首页 | 静态 CN/EN HTML、共享 CSS/JS、场景切换与示例日志 | 角色优先、同一案例四步、清楚分流 | 需要内容重排与真实访客验证 | [固定首页源码](https://github.com/nil-studio/oasis7/blob/116c2e6d4f4891c316b305764a1f755a3005d3ae/site/index.html) |
 | 记录/日志 | 首页链接 Release/文档；本专题独立内容链未核实 | 静态列表/详情、三条精选、纠正与 RSS | 需要可公开首篇内容，不用占位成功填充 | liveops_community |
 | 下载 | HTML 静态回退与 JS 最新 Release 刷新并存 | 速览和版本/资产一致处理 | 不能只凭静态旧日期判断运行显示过期 | [固定 app.js](https://github.com/nil-studio/oasis7/blob/116c2e6d4f4891c316b305764a1f755a3005d3ae/site/assets/app.js) |
-| 小说 | 中文阅读器与版本资料导航已存在 | 导读优先，语言/失败遵守现有合同 | 本文不宣布 reader 恢复缺陷已修复 | [reader 设计](../design.md#story-reader-design) |
+| 小说 | 中文阅读器与版本资料导航已存在 | 导读优先，语言/失败遵守现有合同 | 本文不宣布 reader 恢复缺陷已修复 | [reader 设计][r4] |
 | 视觉证据 | 既有生成式概念板 | 后续按路由/状态取得真实浏览器证据 | 图稿不证明实现或页面覆盖 | 视觉/QA |
 
 ## 4. 边界与结构
@@ -150,7 +150,7 @@ Release 元数据 -> 现有下载刷新层 -> 同候选版本/资产展示
 
 首页世界观导读与页尾提供小说名、无剧透摘要、世界观小说标签与开始阅读；不新增正文副本。故事页首层优先简介/开始阅读/背景，已有版本说明、总纲和正文索引保留可达但降为次级。
 
-沿用 [reader 状态机](../design.md#story-reader-design)：loading/ready/empty/error、requestId 防迟到、明确重试与原文入口。当前请求身份核对先于正文或缓存写入，迟到的旧请求不能污染显式重试后的缓存。语言跳转仅消费存在的 allowlist 映射；`/story/` 不能按路径猜为 `/story/en/`。存储不可用时不阻断阅读，不自动改写小说语言。小说中的具身描述不生成任何游戏能力标记。
+沿用 [reader 状态机][r4]：loading/ready/empty/error、requestId 防迟到、明确重试与原文入口。当前请求身份核对先于正文或缓存写入，迟到的旧请求不能污染显式重试后的缓存。语言跳转仅消费存在的 allowlist 映射；`/story/` 不能按路径猜为 `/story/en/`。存储不可用时不阻断阅读，不自动改写小说语言。小说中的具身描述不生成任何游戏能力标记。
 
 ## 6. 接口与数据合同
 
@@ -286,7 +286,7 @@ Release 元数据 -> 现有下载刷新层 -> 同候选版本/资产展示
 <a id="static-experience-refinement"></a>
 ## 13. 宣传体验细化的静态实现合同
 
-本节承接原六项要求的[细化范围](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#discovery-refinement-scope)及新增 [007](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-007)，不新增页面框架、运行 API、后台数据源或独立产品模块。第 2.1 节的 Trace refs 继续适用；字段与界面调整随对应页面实现，不能仅凭本文存在视为已完成。
+本节承接原六项要求的[细化范围][r1]及新增 [007][r2]，不新增页面框架、运行 API、后台数据源或独立产品模块。第 2.1 节的 Trace refs 继续适用；字段与界面调整随对应页面实现，不能仅凭本文存在视为已完成。
 
 <a id="des-site-value-path"></a>
 ### DES-SITE-VALUE-PATH：入口与同案例语义
@@ -339,11 +339,11 @@ canonical 使用已配置的公开站点与真实路由；同语言详情有自�
 
 | 上游 REQ / AC | 本节条款 | 同候选检查与负例 | 证据与未证明范围 |
 | --- | --- | --- | --- |
-| [001 / AC-001](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-001) | [VALUE-PATH](#des-site-value-path) | 首页、案例、预览、文章直达的主次链接；旧锚点、无 JS、子路径；重复强主 CTA 或无目标链接应被发现 | 结构/浏览器结果与访客原话分开；链接通不证明吸引力 |
-| [002 / AC-002](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-002) | [VALUE-PATH](#des-site-value-path) | 四步语义与顺序；跨 record/版本混用、缺结果、未执行分支、概念图误标；禁止世界/模型请求 | fixture、网络记录及素材审查；自动化不证明事实来源真实 |
-| [003 / AC-003](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-003) | [RETURN-SHARING](#des-site-return-sharing) | 零内容、文章直达、RSS、相关回链；撤回后错误 OG/封面、失效翻译、分享取消或复制失败 | 静态 HTML/XML 与浏览器记录；不证明外部缓存清除或回访增长 |
+| [001 / AC-001](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-001) | [VALUE-PATH][r6] | 首页、案例、预览、文章直达的主次链接；旧锚点、无 JS、子路径；重复强主 CTA 或无目标链接应被发现 | 结构/浏览器结果与访客原话分开；链接通不证明吸引力 |
+| [002 / AC-002](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-002) | [VALUE-PATH][r6] | 四步语义与顺序；跨 record/版本混用、缺结果、未执行分支、概念图误标；禁止世界/模型请求 | fixture、网络记录及素材审查；自动化不证明事实来源真实 |
+| [003 / AC-003](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-003) | [RETURN-SHARING][r5] | 零内容、文章直达、RSS、相关回链；撤回后错误 OG/封面、失效翻译、分享取消或复制失败 | 静态 HTML/XML 与浏览器记录；不证明外部缓存清除或回访增长 |
 | [004 / AC-004](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-004) | [PREVIEW-FIT](#des-site-preview-fit) | 旧候选有核验而新候选无核验、源码案例与下载版本不同、资产缺失、未知平台/费用 | mock Release、DOM 与人工条件复述；不代签包安装或游戏目标 |
-| [005 / AC-005](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-005) | [RETURN-SHARING](#des-site-return-sharing) | 英文入口到中文小说；正文/分享保留小说身份；无对应语言、原有 reader 失败与回链 | 路由、元数据与浏览器记录；不证明小说质量或新增翻译 |
+| [005 / AC-005](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-005) | [RETURN-SHARING][r5] | 英文入口到中文小说；正文/分享保留小说身份；无对应语言、原有 reader 失败与回链 | 路由、元数据与浏览器记录；不证明小说质量或新增翻译 |
 | [006 / AC-006](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-006) | [VISUAL-DELIVERY](#des-site-visual-delivery) | 三视口及 768–1024px、中英、200% 缩放、键盘、无 JS、reduced-motion、损坏图片、视频未点击 | 真实截图、焦点/网络/资源记录；概念板和预算文字不证明性能达标 |
 
 访客观察按[产品细化验收](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#refinement-acceptance)实施，记录入口、语言、设备、提示与原话；理解、选择和回访意愿不由结构断言代替。不新增固定访客数量审批，也不以点击率替代正确理解。
@@ -353,7 +353,7 @@ canonical 使用已配置的公开站点与真实路由；同语言详情有自�
 <a id="des-site-immersion"></a>
 ### 13.2 DES-SITE-IMMERSION：科技感、沉浸与视觉冲击的渐进交付
 
-承接 [REQ-SITE-DISCOVERY-007](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-007)、[AC-SITE-DISCOVERY-007](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-007)及[多屏与动效规格](../../product/player-entry-distribution/public-site-discovery-and-showcase.design.md#cinematic-experience)。视觉 owner 决定镜头构图、焦点和三维效果目标；实现负责正确交付，不从 CSS 动画数量推导产品质量。
+承接 [REQ-SITE-DISCOVERY-007][r2]、[AC-SITE-DISCOVERY-007][r3]及[多屏与动效规格](../../product/player-entry-distribution/public-site-discovery-and-showcase.design.md#cinematic-experience)。视觉 owner 决定镜头构图、焦点和三维效果目标；实现负责正确交付，不从 CSS 动画数量推导产品质量。
 
 **静态观测站构图。** 首页使用 `observatory` 局部作用域：墨蓝背景、薄荷色主动作、琥珀预览状态；不改变内容详情和手册页面。桌面 Hero 采用非对称文案与世界图、接近一个视口的阅读尺度，手机保留主体裁切与文字暗面并允许内容自然增高。案例用同主题工业近景接续，四步显式标出玩家目标、Agent 尝试、Agent 调整和世界结果；结果图解与概念图分开。日志、预览、FAQ、小说按顺序阅读；预览的范围、准备、费用与升级信息无需展开即可看见，包详情继续使用原生 disclosure。小说名称、中文身份和虚构边界在展开前可见。首期只提供短控件反馈，不引入视差、循环、视频或新的字体请求，因此无需显示无实际增强可控制的暂停按钮。
 
@@ -389,7 +389,7 @@ canonical 使用已配置的公开站点与真实路由；同语言详情有自�
 <a id="immersion-verification"></a>
 ### 13.3 沉浸体验验证与视觉回退
 
-适用要求为 [007 / AC-007](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-007)，并继续覆盖 002 的素材性质及 006 的可访问性。沿用现有 Site/S6 与浏览器测试入口，实施时补足相应断言，不新增独立 mandatory workflow；下表是新增用例设计，不是已有脚本的覆盖声明。
+适用要求为 [007 / AC-007][r3]，并继续覆盖 002 的素材性质及 006 的可访问性。沿用现有 Site/S6 与浏览器测试入口，实施时补足相应断言，不新增独立 mandatory workflow；下表是新增用例设计，不是已有脚本的覆盖声明。
 
 | 场景 | 方法与同候选证据 | 成功与未证明范围 |
 | --- | --- | --- |
@@ -401,3 +401,10 @@ canonical 使用已配置的公开站点与真实路由；同语言详情有自�
 | 资源与性能 | 冷/暖缓存条件分开，同环境对比静态与增强的传输/LCP/CLS/长任务、交互和滚动记录；检查未点击时无视频请求 | 符合预算或明确修正；实验室结果不冒称真实访问 P75/全部设备帧率 |
 
 每份证据绑定候选、路由、语言、视口、素材版本、浏览器及动效状态；文档阶段只核对关系与规格，未取得项仍为待验证。若增强造成闪烁、布局漂移或理解干扰，先关闭该增强并保留静态主视觉、来源与链接，不整站退回旧错误口径；素材替换和版本参数沿现有发布链同步。视觉验收不改变游戏 readiness、发行和隐私边界。
+
+[r1]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#discovery-refinement-scope
+[r2]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-007
+[r3]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-007
+[r4]: ../design.md#story-reader-design
+[r5]: #des-site-return-sharing
+[r6]: #des-site-value-path
