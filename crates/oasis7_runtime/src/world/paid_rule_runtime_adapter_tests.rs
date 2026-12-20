@@ -559,8 +559,8 @@ fn protected_rule_plan_threads_one_context_hands_off_ordinary_reservation_and_re
             original_events: 2,
         };
 
-        let mut external_pool_drain: Option<MemoryReservation> = None;
-        let mut tail_splits = Vec::new();
+        let mut external_pool_drains: Vec<MemoryReservation> = Vec::with_capacity(4);
+        let mut tail_splits = Vec::with_capacity(3);
 
         let outcome = execute_protected_rule_plan_with_tail(
             &mut ctx,
@@ -640,20 +640,26 @@ fn protected_rule_plan_threads_one_context_hands_off_ordinary_reservation_and_re
                         )?;
                         Ok(host.sink.0)
                     })?;
-                // Drain 100% of remaining pool right as rule execution finishes, proving the
-                // later phases consume directly from the already-held OrdinaryReservation!
+                let receipts = runner.into_receipts();
+                // Drain 100% of remaining unlocked pool while `floor.ordinary_bytes` is already locked!
                 let spare = total - memory.used();
                 if spare > 0 {
-                    external_pool_drain =
-                        Some(memory.reserve(spare, MemoryClass::Ordinary).unwrap());
+                    external_pool_drains
+                        .push(memory.reserve(spare, MemoryClass::Ordinary).unwrap());
                 }
-                Ok((staged_rows, runner.into_receipts()))
+                assert!(memory.reserve_ordinary(1).is_err());
+                Ok((staged_rows, receipts))
             },
             |phase, tail_ctx, held_ordinary| {
                 // Continuing `tail_ctx` still has >= `floor.visits` and `floor.work_bytes`!
                 tail_ctx.charge_work(10, 128)?;
-                // Even though `memory` has 0 free bytes left (`external_pool_drain` took all spare),
-                // splitting directly from `held_ordinary` succeeds with zero drop-and-reacquire gap!
+                // Also drain the bookkeeping bytes freed when `PaidRuleBudgetScope` exited, proving
+                // `held_ordinary` (`floor.ordinary_bytes`) remained continuously held across the handoff!
+                let spare = total - memory.used();
+                if spare > 0 {
+                    external_pool_drains
+                        .push(memory.reserve(spare, MemoryClass::Ordinary).unwrap());
+                }
                 assert!(memory.reserve_ordinary(1).is_err());
                 let slice = held_ordinary.split(2048).expect("split protected floor");
                 tail_splits.push((phase, slice));
@@ -676,7 +682,7 @@ fn protected_rule_plan_threads_one_context_hands_off_ordinary_reservation_and_re
         )
         .unwrap();
 
-        drop(external_pool_drain);
+        drop(external_pool_drains);
         let (staged, receipts) = outcome.value;
         assert_eq!(staged, vec![vec![5, 5]]);
         assert_eq!(receipts.len(), 2);
