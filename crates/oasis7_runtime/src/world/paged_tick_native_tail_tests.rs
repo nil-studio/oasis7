@@ -535,7 +535,7 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         icb.extend(serde_cbor::to_vec(v).unwrap());
     }
     icb.push(0xff);
-    icb.extend(serde_cbor::to_vec("post_receipts_by_request").unwrap());
+    icb.extend(serde_cbor::to_vec(&"post_receipts_by_request").unwrap());
     icb.push(0xbf);
     for (k, v) in &reg.post_receipts_by_request {
         icb.extend(serde_cbor::to_vec(k).unwrap());
