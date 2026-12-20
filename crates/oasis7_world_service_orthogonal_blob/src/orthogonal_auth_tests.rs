@@ -115,12 +115,10 @@ fn canonical_world_authority_and_exact_registered_certificate_are_required() {
         .err()
         .unwrap();
     assert!(weak_key_err.contains("private goal"), "{weak_key_err}");
-    assert!(
-        WorldAuthority::at_host_tick(&f.world, 100)
-            .unwrap()
-            .refresh_blob(&authorized)
-            .is_ok()
-    );
+    assert!(WorldAuthority::at_host_tick(&f.world, 100)
+        .unwrap()
+        .refresh_blob(&authorized)
+        .is_ok());
     assert_eq!(
         WorldAuthority::at_host_tick(&f.world, 101)
             .unwrap()
@@ -344,14 +342,7 @@ fn session_resource_query_requires_projection_scope_live_epoch_and_view_domain()
             .unwrap()
             .authorize_session_view(&query, &cert)
             .unwrap_err();
-        assert_eq!(
-            expired_view_err,
-            if scope == SCOPE_PROJECTION_READ {
-                "registered session differs"
-            } else {
-                "registered session differs"
-            }
-        );
+        assert_eq!(expired_view_err, "registered session differs");
         request.session_epoch += 1;
         assert_eq!(
             current
