@@ -19,7 +19,7 @@ import unittest
 from unittest.mock import patch
 
 _BASE_PATH = Path(__file__).with_name("ci-formal-process-ordinary-and-harnesses.test.py").resolve()
-_base = next(
+_base = sys.modules.get("ci_formal_process_oh_active_base") or next(
     (m for m in list(sys.modules.values())
      if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _BASE_PATH),
     None,
@@ -891,6 +891,10 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
             )
             # Raw estimated_slot_ms stays 15000 + 5000 + 0 = 20000 (not inflated by the 85000 scheduling floor).
             self.assertEqual(telemetry['estimated_slot_ms'], 20000)
+
+
+for _cls_name in ("FullFastBatchTests", "OrdinaryCandidateShardingAndSlowTailTests"):
+    setattr(_base, _cls_name, globals()[_cls_name])
 
 
 if __name__ == "__main__":

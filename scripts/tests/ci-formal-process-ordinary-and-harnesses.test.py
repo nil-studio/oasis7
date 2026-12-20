@@ -1563,6 +1563,12 @@ class SameConfigFingerprintReportTests(unittest.TestCase):
                              'run_not_successful')
 
 
+import types
+_OH_PROXY = types.ModuleType("ci_formal_process_oh_active_base")
+_OH_PROXY.__file__ = __file__
+_OH_PROXY.__dict__.update(globals())
+sys.modules["ci_formal_process_oh_active_base"] = _OH_PROXY
+_SHARDING_NAMES = ("FullFastBatchTests", "OrdinaryCandidateShardingAndSlowTailTests")
 _SHARDING_PATH = Path(__file__).with_name("ci-formal-process-ordinary-and-harnesses-sharding.test.py").resolve()
 _sharding = next(
     (m for m in list(sys.modules.values()) if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _SHARDING_PATH),
@@ -1573,8 +1579,9 @@ if _sharding is None:
     _sharding = importlib.util.module_from_spec(_SHARDING_SPEC)
     sys.modules["ci_formal_process_ordinary_harnesses_sharding"] = _sharding
     _SHARDING_SPEC.loader.exec_module(_sharding)
-FullFastBatchTests = _sharding.FullFastBatchTests
-OrdinaryCandidateShardingAndSlowTailTests = _sharding.OrdinaryCandidateShardingAndSlowTailTests
+if all(hasattr(_sharding, _n) for _n in _SHARDING_NAMES):
+    for _cls_name in _SHARDING_NAMES:
+        globals()[_cls_name] = getattr(_sharding, _cls_name)
 
 
 if __name__ == '__main__':

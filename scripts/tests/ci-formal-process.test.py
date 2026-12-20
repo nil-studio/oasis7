@@ -1419,6 +1419,12 @@ if os.environ['FAILED'] == action:
         self.assertNotIn('run_pixel_world_bridge_lib_tests', result.stdout)
 
 
+import types
+_FP_PROXY = types.ModuleType("ci_formal_process_active_base")
+_FP_PROXY.__file__ = __file__
+_FP_PROXY.__dict__.update(globals())
+sys.modules["ci_formal_process_active_base"] = _FP_PROXY
+_COMP_CACHE_NAMES = ("Coverage", "FormalBuildComponents", "BuildDiagnostics", "ParallelFormalExecution", "UnhashedLibraryCache", "WorkspaceInputPaths", "Process")
 _COMP_CACHE_PATH = Path(__file__).with_name("ci-formal-process-components-and-cache.test.py").resolve()
 _comp_cache = next(
     (m for m in list(sys.modules.values()) if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _COMP_CACHE_PATH),
@@ -1429,8 +1435,9 @@ if _comp_cache is None:
     _comp_cache = importlib.util.module_from_spec(_COMP_CACHE_SPEC)
     sys.modules["ci_formal_process_components_and_cache"] = _comp_cache
     _COMP_CACHE_SPEC.loader.exec_module(_comp_cache)
-for _cls_name in ("Coverage", "FormalBuildComponents", "BuildDiagnostics", "ParallelFormalExecution", "UnhashedLibraryCache", "WorkspaceInputPaths", "Process"):
-    globals()[_cls_name] = getattr(_comp_cache, _cls_name)
+if all(hasattr(_comp_cache, _n) for _n in _COMP_CACHE_NAMES):
+    for _cls_name in _COMP_CACHE_NAMES:
+        globals()[_cls_name] = getattr(_comp_cache, _cls_name)
 
 
 if __name__ == '__main__':

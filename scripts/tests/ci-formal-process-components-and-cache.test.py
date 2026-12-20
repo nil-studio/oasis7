@@ -23,7 +23,7 @@ import unittest
 from unittest.mock import patch
 
 _BASE_PATH = Path(__file__).with_name("ci-formal-process.test.py").resolve()
-_base = next(
+_base = sys.modules.get("ci_formal_process_active_base") or next(
     (m for m in list(sys.modules.values())
      if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _BASE_PATH),
     None,
@@ -1114,6 +1114,10 @@ mod family {
                     finally:
                         path.write_bytes(data)
                         path.chmod(0o755)
+
+
+for _cls_name in ("Coverage", "FormalBuildComponents", "BuildDiagnostics", "ParallelFormalExecution", "UnhashedLibraryCache", "WorkspaceInputPaths", "Process"):
+    setattr(_base, _cls_name, globals()[_cls_name])
 
 
 if __name__ == "__main__":
