@@ -2,9 +2,7 @@
 //! No method here publishes a canonical head or grants signing authority.
 use super::*;
 use oasis7_bft_protocol::v3::{BFT_PROTOCOL_VERSION_V3, BftBlockHeaderV3, actions_cbor_digest_v3};
-use oasis7_consensus::formal_bft_payload_v3::{
-    ValidatedBftPrivatePayloadV3, decode_private_actions_v3,
-};
+use oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3;
 use oasis7_formal_protocol::bft::{
     BftHeaderHeightScheduleV3, BftProfileTargetV2, BoundFormalBftHeaderV3,
     FormalBftCertifiedHeaderV3, VerifiedBftHandoffTargetV2, VerifiedBftHeaderCertificateV3,
