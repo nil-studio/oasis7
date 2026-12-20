@@ -180,6 +180,10 @@ mod incremental_record_tree;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_value_read;
 #[cfg(not(target_arch = "wasm32"))]
+mod incremental_relative_cell_key_decoder;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_relative_record_read;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_reward_budget_records;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_runtime_artifact_config;
