@@ -126,7 +126,11 @@ pub struct SummarizeRulePlanBenchRequest {
     pub out_md_path: Option<PathBuf>,
 }
 
-pub fn nearest_rank_ns(sorted: &[u64], numerator: usize, denominator: usize) -> Result<u64, String> {
+pub fn nearest_rank_ns(
+    sorted: &[u64],
+    numerator: usize,
+    denominator: usize,
+) -> Result<u64, String> {
     if sorted.is_empty() {
         return Err("samples_ns must not be empty".to_string());
     }
@@ -163,7 +167,7 @@ pub fn summarize_rule_plan_benchmark(
         return Err("benchmark report contains zero scenarios".to_string());
     }
 
-    let mut native_p95_by_shape: BTreeMap<(String, u64, u32), u64> = BTreeMap::new();
+    let mut native_p95_by_shape: BTreeMap<(String, u64, u64, u32, u32, u64), u64> = BTreeMap::new();
     let mut sorted_by_idx: Vec<Vec<u64>> = Vec::with_capacity(report.scenarios.len());
 
     for scenario in &report.scenarios {
@@ -186,7 +190,10 @@ pub fn summarize_rule_plan_benchmark(
             let key = (
                 scenario.workload_shape.clone(),
                 scenario.row_count,
+                scenario.batch_rows,
+                scenario.group_count,
                 scenario.subscriber_fanout,
+                scenario.steady_state_ticks,
             );
             native_p95_by_shape.insert(key, p95);
         }
@@ -209,7 +216,10 @@ pub fn summarize_rule_plan_benchmark(
         let native_key = (
             scenario.workload_shape.clone(),
             scenario.row_count,
+            scenario.batch_rows,
+            scenario.group_count,
             scenario.subscriber_fanout,
+            scenario.steady_state_ticks,
         );
         let (native_p95_delta_ms, native_p95_ratio) =
             if let Some(&native_p95) = native_p95_by_shape.get(&native_key) {
@@ -461,7 +471,8 @@ mod tests {
 
     #[test]
     fn summarize_computes_nearest_rank_native_delta_and_8604_steady_state_flags() {
-        let samples_native: Vec<u64> = (1..=100).map(|i| i * 10_000).collect();
+        let samples_native_10k: Vec<u64> = (1..=100).map(|i| i * 20_000).collect();
+        let samples_native_64: Vec<u64> = (1..=100).map(|i| i * 10_000).collect();
         let samples_serial: Vec<u64> = (1..=100).map(|i| i * 100_000 + 8_000_000).collect();
         let report = RulePlanFullTickBenchmarkReportV1 {
             schema: RULE_PLAN_BENCH_SCHEMA_V1.into(),
@@ -478,7 +489,7 @@ mod tests {
                     subscriber_fanout: 1,
                     cold_start_ns: 1_500_000,
                     steady_state_ticks: 10_000,
-                    samples_ns: samples_native,
+                    samples_ns: samples_native_10k,
                     total_wall_ns: 2_000_000_000,
                     pending_fifo_backlog_before: 1,
                     pending_fifo_backlog_after: 0,
@@ -494,6 +505,31 @@ mod tests {
                         40_000, 41_000, 42_000, 42_500, 43_000, 43_200, 43_400, 43_500, 43_600,
                         43_800,
                     ],
+                },
+                RulePlanBenchScenarioInputV1 {
+                    scenario_id: "batch_256_native".into(),
+                    workload_shape: "diamond_4".into(),
+                    mode: "native_v0".into(),
+                    row_count: 256,
+                    batch_rows: 256,
+                    group_count: 1,
+                    node_count: 0,
+                    subscriber_fanout: 1,
+                    cold_start_ns: 1_200_000,
+                    steady_state_ticks: 64,
+                    samples_ns: samples_native_64,
+                    total_wall_ns: 500_000_000,
+                    pending_fifo_backlog_before: 1,
+                    pending_fifo_backlog_after: 0,
+                    worker_calls: 0,
+                    worker_spawns: 0,
+                    parallel_worker_spawns: 0,
+                    request_wire_bytes: 0,
+                    response_wire_bytes: 0,
+                    fuel_used_total: 0,
+                    state_root_after: "r0".into(),
+                    rss: sample_rss(60_000, 0),
+                    rss_checkpoints_1000_kib: Vec::new(),
                 },
                 RulePlanBenchScenarioInputV1 {
                     scenario_id: "batch_256_serial_4".into(),
@@ -532,15 +568,16 @@ mod tests {
         assert!(!summary.all_scenarios_10000_ticks);
         assert!(summary.all_within_8604_512mib_envelope);
 
-        let native = &summary.scenarios[0];
-        assert_eq!(native.p50_ms, 0.5);
-        assert_eq!(native.p95_ms, 0.95);
-        assert_eq!(native.p99_ms, 0.99);
-        assert_eq!(native.native_p95_delta_ms, Some(0.0));
-        assert_eq!(native.pending_fifo_backlog_delta, -1);
-        assert_eq!(native.checkpoint_3_to_10_within_16mib, Some(true));
+        let native_10k = &summary.scenarios[0];
+        assert_eq!(native_10k.p50_ms, 1.0);
+        assert_eq!(native_10k.p95_ms, 1.9);
+        assert_eq!(native_10k.p99_ms, 1.98);
+        assert_eq!(native_10k.native_p95_delta_ms, Some(0.0));
+        assert_eq!(native_10k.pending_fifo_backlog_delta, -1);
+        assert_eq!(native_10k.checkpoint_3_to_10_within_16mib, Some(true));
 
-        let serial = &summary.scenarios[1];
+        // 64-tick serial pairs against 64-tick native (0.95 ms), NOT 10000-tick native (1.90 ms).
+        let serial = &summary.scenarios[2];
         assert_eq!(serial.p95_ms, 17.5);
         assert_eq!(serial.native_p95_delta_ms, Some(16.55));
         assert!(!serial.exceeds_local_33ms_diagnostic);

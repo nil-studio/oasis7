@@ -1166,7 +1166,7 @@ mod incremental_scheduler_controls;
 #[cfg(test)]
 mod incremental_module_instance_tests;
 
-mod paged_actions;
+pub(crate) mod paged_actions;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "paged_stage_s1_batch.rs"]
 pub mod stage_s1_batch;

@@ -1,0 +1,140 @@
+//! Row-shuffle / batch-boundary invariance verifier and smoke tests for
+//! [`super::run_full_tick_rule_plan_benchmark_to_json`] (#9170).
+
+use super::TickFrame;
+use super::fixture::{
+    BENCH_MAX_OWNED, GovernedPowerBenchWorld, PowerBenchDomain, PowerBenchPlanShape,
+    PowerBenchTopology, bench_cbor_work, bench_no_stop, bench_parent, bench_prologue_budget,
+    bench_quota, bench_raw_worker, bench_tx_limits, bootstrap_bench_owner,
+    deterministic_power_rows,
+};
+use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
+use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_world_state::control_page_cbor::ControlPageContext;
+use std::{fs::File, sync::atomic::AtomicBool};
+
+pub(super) fn verify_row_shuffle_and_batch_boundary_invariance(sealed_worker: &File) {
+    let rows = deterministic_power_rows(33);
+    let mut perm: Vec<usize> = (0..rows.len()).collect();
+    perm.reverse();
+    perm.swap(3, 19);
+    let shuffled: Vec<[u64; 4]> = perm.iter().map(|&idx| rows[idx]).collect();
+
+    let memory = MemoryBudget::new(2 << 30, 0).unwrap();
+    let fx_b256 = GovernedPowerBenchWorld::build(
+        Some(PowerBenchPlanShape::FourMod(
+            PowerBenchTopology::DiamondFanin,
+        )),
+        rows.len(),
+        256,
+        0,
+        &memory,
+    );
+    let fx_b7 = GovernedPowerBenchWorld::build(
+        Some(PowerBenchPlanShape::FourMod(
+            PowerBenchTopology::DiamondFanin,
+        )),
+        rows.len(),
+        7,
+        0,
+        &memory,
+    );
+
+    let eval_with = |fx: &GovernedPowerBenchWorld, input_rows: &[[u64; 4]]| -> Vec<(u64, u64)> {
+        let (owner, p) = bootstrap_bench_owner((*fx.target_world).clone(), &memory);
+        let staged = {
+            let before = owner.roots().clone();
+            let mut sink = p.clone();
+            let mut q = bench_quota();
+            let mut ctx = ControlPageContext::new(
+                &memory,
+                &mut q,
+                bench_cbor_work(),
+                32_000_000,
+                bench_no_stop,
+            )
+            .unwrap();
+            let mut tx = ExecutionTransaction::begin(
+                bench_parent(before),
+                [8; 32],
+                &p,
+                &memory,
+                bench_tx_limits(),
+            )
+            .unwrap();
+            let control = IndexedCommandControl::new(
+                &mut tx,
+                &p,
+                &mut sink,
+                &mut ctx,
+                16_384,
+                BENCH_MAX_OWNED,
+            )
+            .unwrap();
+            let stop = AtomicBool::new(false);
+            let mut worker = bench_raw_worker(sealed_worker, &stop);
+            let mut domain = PowerBenchDomain::new(input_rows.to_vec());
+            let _ = TickFrame::begin_before_fifo_with_rule_binding(
+                &owner,
+                &control,
+                &fx.binding,
+                &bench_prologue_budget(),
+                &mut domain,
+                &mut worker,
+                &stop,
+                BENCH_MAX_OWNED,
+            )
+            .unwrap();
+            domain.staged_rows
+        };
+        p.clear_ephemeral();
+        staged
+    };
+
+    let out_b256 = eval_with(&fx_b256, &rows);
+    let out_b7 = eval_with(&fx_b7, &rows);
+    assert_eq!(out_b256, out_b7, "batch boundary must not alter outputs");
+
+    let out_shuffled = eval_with(&fx_b7, &shuffled);
+    for (shuffled_pos, &orig_idx) in perm.iter().enumerate() {
+        assert_eq!(
+            out_shuffled[shuffled_pos], out_b256[orig_idx],
+            "row algorithm must not depend on neighbor rows"
+        );
+    }
+}
+
+#[test]
+#[cfg(test)]
+fn smoke_rule_plan_bench_verifies_four_mode_parity_and_json_schema() {
+    use super::{RULE_PLAN_BENCH_SCHEMA_V1, RulePlanBenchRunConfig};
+    use crate::world::paged_actions::raw_command_worker_tests::{binary, install};
+
+    let (file, len) = binary();
+    let memory = MemoryBudget::new(len + (64 << 20), 0).unwrap();
+    let installed = install(file, len, &memory);
+    let out_path = std::env::temp_dir().join(format!(
+        "oasis7_rule_plan_bench_smoke_{}.json",
+        std::process::id()
+    ));
+    super::run_full_tick_rule_plan_benchmark_to_json(
+        &installed.file,
+        &"ab".repeat(32),
+        "rustc 1.96.0-smoke",
+        &out_path,
+        RulePlanBenchRunConfig {
+            batch_rows: 2,
+            steady_ticks_matrix: 1,
+            long_steady_ticks: 2,
+            parallel_max_in_flight: 4,
+            row_scales: &[0, 1, 3],
+        },
+    )
+    .expect("smoke benchmark");
+    let raw = std::fs::read_to_string(&out_path).expect("read smoke JSON");
+    let _ = std::fs::remove_file(&out_path);
+    let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid JSON");
+    assert_eq!(parsed["schema"], RULE_PLAN_BENCH_SCHEMA_V1);
+    assert!(parsed["scenarios"].as_array().unwrap().len() >= 18);
+}

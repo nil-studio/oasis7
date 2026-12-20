@@ -549,7 +549,7 @@ pub(in crate::world) mod terminal;
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-// dark: #9173. Capability-gated runtime rule-plan budget adapter before F5 pre-FIFO wiring.
+// dark: #9173, #9175. Capability-gated runtime rule-plan budget adapter before production cutover.
 #[allow(dead_code)]
 #[path = "paid_rule_runtime_adapter.rs"]
 pub(in crate::world) mod runtime_adapter;
@@ -559,7 +559,7 @@ pub(in crate::world) mod runtime_adapter;
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-// dark: #9173. Capability-gated multi-group serial RulePlan evidence and floor backing.
+// dark: #9173, #9175. Capability-gated multi-group serial RulePlan evidence and floor backing.
 #[allow(dead_code)]
 #[path = "paid_rule_plan_evidence.rs"]
 pub(in crate::world) mod plan_evidence;
@@ -569,7 +569,7 @@ pub(in crate::world) mod plan_evidence;
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-// dark: #9173. Capability-gated multi-group serial RulePlan host before production cutover.
+// dark: #9173, #9175. Capability-gated multi-group serial RulePlan host before production cutover.
 #[allow(dead_code)]
 #[path = "paid_rule_plan_host.rs"]
 pub(in crate::world) mod plan_host;
@@ -579,10 +579,20 @@ pub(in crate::world) mod plan_host;
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-// dark: #9174. Capability-gated bounded parallel rule-plan runner over SpawnedMeteredWorkerV1.
+// dark: #9174, #9175. Capability-gated bounded parallel rule-plan runner over SpawnedMeteredWorkerV1.
 #[allow(dead_code)]
 #[path = "paid_rule_parallel_adapter.rs"]
 pub(in crate::world) mod parallel_adapter;
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #9170, #9175. Capability-gated multi-group parallel RulePlan host for full-tick benchmarking and cutover readiness.
+#[allow(dead_code)]
+#[path = "paid_rule_plan_parallel_host.rs"]
+pub(in crate::world) mod parallel_plan_host;
 
 #[cfg(test)]
 mod tests {

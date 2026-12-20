@@ -674,3 +674,11 @@ pub use world::{
     GovernedRuleBindingError, GovernedRuleCut, GovernedRuleResolutionRequest, GovernedRuleScope,
     VerifiedActiveRulePlan,
 };
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime",
+    any(test, feature = "test-support")
+))]
+pub use world::paged_actions::{RulePlanBenchRunConfig, run_full_tick_rule_plan_benchmark_to_json};

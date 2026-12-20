@@ -2,10 +2,19 @@
 //! Linux RSS observation counters for full-tick `RulePlan` benchmarking (#9170).
 //!
 //! Strictly off all consensus, determinism, and metering settlement paths:
-//! when zero `BoundedWorkerObservationGuardV1` guards are active, every record
-//! helper short-circuits on a single `Relaxed` atomic load.
+//! - When zero `BoundedWorkerObservationGuardV1` guards are active anywhere in
+//!   the process, every record helper short-circuits on a single `Relaxed`
+//!   atomic load (`GLOBAL_ACTIVE_GUARDS == 0`) with zero syscalls and zero TLS reads.
+//! - When active, counters accumulate in `thread_local!` storage on the calling
+//!   host thread so concurrent `cargo test` threads never cross-contaminate
+//!   observation snapshots or zero-call assertions.
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::{
+    cell::Cell,
+    io::Read,
+    path::Path,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 const CGROUP_PEAK_ENV: &str = "OASIS7_WORKER_CGROUP_PEAK_PATH";
 
@@ -27,12 +36,18 @@ pub struct BoundedWorkerObservationSnapshotV1 {
 impl BoundedWorkerObservationSnapshotV1 {
     pub fn saturating_delta_since(&self, baseline: &Self) -> Self {
         Self {
-            spawns_attempted: self.spawns_attempted.saturating_sub(baseline.spawns_attempted),
-            spawns_succeeded: self.spawns_succeeded.saturating_sub(baseline.spawns_succeeded),
+            spawns_attempted: self
+                .spawns_attempted
+                .saturating_sub(baseline.spawns_attempted),
+            spawns_succeeded: self
+                .spawns_succeeded
+                .saturating_sub(baseline.spawns_succeeded),
             parallel_spawns_succeeded: self
                 .parallel_spawns_succeeded
                 .saturating_sub(baseline.parallel_spawns_succeeded),
-            completed_calls: self.completed_calls.saturating_sub(baseline.completed_calls),
+            completed_calls: self
+                .completed_calls
+                .saturating_sub(baseline.completed_calls),
             failed_calls: self.failed_calls.saturating_sub(baseline.failed_calls),
             aborted_calls: self.aborted_calls.saturating_sub(baseline.aborted_calls),
             request_wire_bytes: self
@@ -41,8 +56,12 @@ impl BoundedWorkerObservationSnapshotV1 {
             response_wire_bytes: self
                 .response_wire_bytes
                 .saturating_sub(baseline.response_wire_bytes),
-            fuel_used_total: self.fuel_used_total.saturating_sub(baseline.fuel_used_total),
-            prepare_stage_ns: self.prepare_stage_ns.saturating_sub(baseline.prepare_stage_ns),
+            fuel_used_total: self
+                .fuel_used_total
+                .saturating_sub(baseline.fuel_used_total),
+            prepare_stage_ns: self
+                .prepare_stage_ns
+                .saturating_sub(baseline.prepare_stage_ns),
             wait_and_verify_stage_ns: self
                 .wait_and_verify_stage_ns
                 .saturating_sub(baseline.wait_and_verify_stage_ns),
@@ -59,38 +78,40 @@ pub struct LinuxWorkerRssObservationV1 {
     pub exact_tree_peak: bool,
 }
 
-struct AtomicCounters {
-    active_guards: AtomicUsize,
-    spawns_attempted: AtomicU64,
-    spawns_succeeded: AtomicU64,
-    parallel_spawns_succeeded: AtomicU64,
-    completed_calls: AtomicU64,
-    failed_calls: AtomicU64,
-    aborted_calls: AtomicU64,
-    request_wire_bytes: AtomicU64,
-    response_wire_bytes: AtomicU64,
-    fuel_used_total: AtomicU64,
-    prepare_stage_ns: AtomicU64,
-    wait_and_verify_stage_ns: AtomicU64,
+static GLOBAL_ACTIVE_GUARDS: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Copy, Default)]
+struct ThreadObservationState {
+    active_guards: usize,
+    snap: BoundedWorkerObservationSnapshotV1,
 }
 
-static COUNTERS: AtomicCounters = AtomicCounters {
-    active_guards: AtomicUsize::new(0),
-    spawns_attempted: AtomicU64::new(0),
-    spawns_succeeded: AtomicU64::new(0),
-    parallel_spawns_succeeded: AtomicU64::new(0),
-    completed_calls: AtomicU64::new(0),
-    failed_calls: AtomicU64::new(0),
-    aborted_calls: AtomicU64::new(0),
-    request_wire_bytes: AtomicU64::new(0),
-    response_wire_bytes: AtomicU64::new(0),
-    fuel_used_total: AtomicU64::new(0),
-    prepare_stage_ns: AtomicU64::new(0),
-    wait_and_verify_stage_ns: AtomicU64::new(0),
-};
+thread_local! {
+    static THREAD_OBS: Cell<ThreadObservationState> = const {
+        Cell::new(ThreadObservationState {
+            active_guards: 0,
+            snap: BoundedWorkerObservationSnapshotV1 {
+                spawns_attempted: 0,
+                spawns_succeeded: 0,
+                parallel_spawns_succeeded: 0,
+                completed_calls: 0,
+                failed_calls: 0,
+                aborted_calls: 0,
+                request_wire_bytes: 0,
+                response_wire_bytes: 0,
+                fuel_used_total: 0,
+                prepare_stage_ns: 0,
+                wait_and_verify_stage_ns: 0,
+            },
+        })
+    };
+}
 
+/// Thread-scoped observation guard (`!Send + !Sync` so `Drop` always decrements
+/// the same thread's `active_guards`).
 pub struct BoundedWorkerObservationGuardV1 {
     baseline: BoundedWorkerObservationSnapshotV1,
+    _not_send_sync: std::marker::PhantomData<*mut ()>,
 }
 
 impl BoundedWorkerObservationGuardV1 {
@@ -101,31 +122,31 @@ impl BoundedWorkerObservationGuardV1 {
 
 impl Drop for BoundedWorkerObservationGuardV1 {
     fn drop(&mut self) {
-        COUNTERS.active_guards.fetch_sub(1, Ordering::AcqRel);
+        THREAD_OBS.with(|cell| {
+            let mut st = cell.get();
+            st.active_guards = st.active_guards.saturating_sub(1);
+            cell.set(st);
+        });
+        GLOBAL_ACTIVE_GUARDS.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
 pub fn enable_bounded_worker_observation_v1() -> BoundedWorkerObservationGuardV1 {
-    COUNTERS.active_guards.fetch_add(1, Ordering::AcqRel);
+    GLOBAL_ACTIVE_GUARDS.fetch_add(1, Ordering::AcqRel);
+    let baseline = THREAD_OBS.with(|cell| {
+        let mut st = cell.get();
+        st.active_guards = st.active_guards.saturating_add(1);
+        cell.set(st);
+        st.snap
+    });
     BoundedWorkerObservationGuardV1 {
-        baseline: snapshot_bounded_worker_observation_v1(),
+        baseline,
+        _not_send_sync: std::marker::PhantomData,
     }
 }
 
 pub fn snapshot_bounded_worker_observation_v1() -> BoundedWorkerObservationSnapshotV1 {
-    BoundedWorkerObservationSnapshotV1 {
-        spawns_attempted: COUNTERS.spawns_attempted.load(Ordering::Acquire),
-        spawns_succeeded: COUNTERS.spawns_succeeded.load(Ordering::Acquire),
-        parallel_spawns_succeeded: COUNTERS.parallel_spawns_succeeded.load(Ordering::Acquire),
-        completed_calls: COUNTERS.completed_calls.load(Ordering::Acquire),
-        failed_calls: COUNTERS.failed_calls.load(Ordering::Acquire),
-        aborted_calls: COUNTERS.aborted_calls.load(Ordering::Acquire),
-        request_wire_bytes: COUNTERS.request_wire_bytes.load(Ordering::Acquire),
-        response_wire_bytes: COUNTERS.response_wire_bytes.load(Ordering::Acquire),
-        fuel_used_total: COUNTERS.fuel_used_total.load(Ordering::Acquire),
-        prepare_stage_ns: COUNTERS.prepare_stage_ns.load(Ordering::Acquire),
-        wait_and_verify_stage_ns: COUNTERS.wait_and_verify_stage_ns.load(Ordering::Acquire),
-    }
+    THREAD_OBS.with(|cell| cell.get().snap)
 }
 
 #[cfg(any(
@@ -137,7 +158,8 @@ pub fn snapshot_bounded_worker_observation_v1() -> BoundedWorkerObservationSnaps
 ))]
 #[inline]
 pub(crate) fn is_enabled() -> bool {
-    COUNTERS.active_guards.load(Ordering::Relaxed) > 0
+    GLOBAL_ACTIVE_GUARDS.load(Ordering::Relaxed) > 0
+        && THREAD_OBS.with(|cell| cell.get().active_guards > 0)
 }
 
 #[cfg(any(
@@ -157,23 +179,25 @@ pub(crate) fn record_spawn(
     if !is_enabled() {
         return;
     }
-    COUNTERS.spawns_attempted.fetch_add(1, Ordering::Relaxed);
-    COUNTERS
-        .request_wire_bytes
-        .fetch_add(request_wire_bytes, Ordering::Relaxed);
-    COUNTERS
-        .prepare_stage_ns
-        .fetch_add(prepare_ns, Ordering::Relaxed);
-    if succeeded {
-        COUNTERS.spawns_succeeded.fetch_add(1, Ordering::Relaxed);
-        if parallel {
-            COUNTERS
-                .parallel_spawns_succeeded
-                .fetch_add(1, Ordering::Relaxed);
+    THREAD_OBS.with(|cell| {
+        let mut st = cell.get();
+        st.snap.spawns_attempted = st.snap.spawns_attempted.saturating_add(1);
+        st.snap.request_wire_bytes = st
+            .snap
+            .request_wire_bytes
+            .saturating_add(request_wire_bytes);
+        st.snap.prepare_stage_ns = st.snap.prepare_stage_ns.saturating_add(prepare_ns);
+        if succeeded {
+            st.snap.spawns_succeeded = st.snap.spawns_succeeded.saturating_add(1);
+            if parallel {
+                st.snap.parallel_spawns_succeeded =
+                    st.snap.parallel_spawns_succeeded.saturating_add(1);
+            }
+        } else {
+            st.snap.failed_calls = st.snap.failed_calls.saturating_add(1);
         }
-    } else {
-        COUNTERS.failed_calls.fetch_add(1, Ordering::Relaxed);
-    }
+        cell.set(st);
+    });
 }
 
 #[cfg(any(
@@ -193,20 +217,24 @@ pub(crate) fn record_completion(
     if !is_enabled() {
         return;
     }
-    COUNTERS
-        .response_wire_bytes
-        .fetch_add(response_wire_bytes, Ordering::Relaxed);
-    COUNTERS
-        .wait_and_verify_stage_ns
-        .fetch_add(wait_and_verify_ns, Ordering::Relaxed);
-    if succeeded {
-        COUNTERS.completed_calls.fetch_add(1, Ordering::Relaxed);
-        COUNTERS
-            .fuel_used_total
-            .fetch_add(fuel_used, Ordering::Relaxed);
-    } else {
-        COUNTERS.failed_calls.fetch_add(1, Ordering::Relaxed);
-    }
+    THREAD_OBS.with(|cell| {
+        let mut st = cell.get();
+        st.snap.response_wire_bytes = st
+            .snap
+            .response_wire_bytes
+            .saturating_add(response_wire_bytes);
+        st.snap.wait_and_verify_stage_ns = st
+            .snap
+            .wait_and_verify_stage_ns
+            .saturating_add(wait_and_verify_ns);
+        if succeeded {
+            st.snap.completed_calls = st.snap.completed_calls.saturating_add(1);
+            st.snap.fuel_used_total = st.snap.fuel_used_total.saturating_add(fuel_used);
+        } else {
+            st.snap.failed_calls = st.snap.failed_calls.saturating_add(1);
+        }
+        cell.set(st);
+    });
 }
 
 #[cfg(all(
@@ -219,7 +247,11 @@ pub(crate) fn record_abort() {
     if !is_enabled() {
         return;
     }
-    COUNTERS.aborted_calls.fetch_add(1, Ordering::Relaxed);
+    THREAD_OBS.with(|cell| {
+        let mut st = cell.get();
+        st.snap.aborted_calls = st.snap.aborted_calls.saturating_add(1);
+        cell.set(st);
+    });
 }
 
 #[cfg(all(
@@ -232,9 +264,11 @@ pub(crate) fn record_fuel(fuel_used: u64) {
     if !is_enabled() {
         return;
     }
-    COUNTERS
-        .fuel_used_total
-        .fetch_add(fuel_used, Ordering::Relaxed);
+    THREAD_OBS.with(|cell| {
+        let mut st = cell.get();
+        st.snap.fuel_used_total = st.snap.fuel_used_total.saturating_add(fuel_used);
+        cell.set(st);
+    });
 }
 
 #[cfg(all(
@@ -283,6 +317,35 @@ fn waited_children_max_rss_kib() -> u64 {
     }
 }
 
+fn read_bounded_cgroup_peak_bytes(path: &Path) -> Option<u64> {
+    if !path.starts_with("/sys/fs/cgroup")
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NOFOLLOW (0o400000 on x86_64, 0o100000 on aarch64) | O_NONBLOCK (0o4000).
+        #[cfg(target_arch = "aarch64")]
+        const FLAGS: i32 = 0o104000;
+        #[cfg(not(target_arch = "aarch64"))]
+        const FLAGS: i32 = 0o404000;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FLAGS)
+            .open(path)
+            .ok()?
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::File::open(path).ok()?;
+    let mut raw = String::new();
+    file.take(64).read_to_string(&mut raw).ok()?;
+    raw.trim().parse::<u64>().ok()
+}
+
 pub fn try_reset_self_vm_hwm_v1() -> bool {
     #[cfg(all(
         target_os = "linux",
@@ -302,8 +365,7 @@ pub fn try_reset_self_vm_hwm_v1() -> bool {
 
 pub fn sample_linux_process_rss_v1() -> LinuxWorkerRssObservationV1 {
     let cgroup_memory_peak_bytes = std::env::var_os(CGROUP_PEAK_ENV)
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|raw| raw.trim().parse::<u64>().ok());
+        .and_then(|p| read_bounded_cgroup_peak_bytes(Path::new(&p)));
     #[cfg(all(
         target_os = "linux",
         any(target_arch = "x86_64", target_arch = "aarch64")
@@ -343,12 +405,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn observation_guard_stays_zero_when_disabled_and_records_scoped_deltas() {
+    fn observation_guard_stays_zero_when_disabled_and_isolates_concurrent_threads() {
         let before = snapshot_bounded_worker_observation_v1();
         record_spawn(false, true, 128, 1_000);
         assert_eq!(snapshot_bounded_worker_observation_v1(), before);
 
         let guard = enable_bounded_worker_observation_v1();
+        std::thread::spawn(|| {
+            // Activity on a sibling test thread must not contaminate `guard` on this thread.
+            record_spawn(true, true, 9_999, 5_000);
+            record_completion(true, 8_888, 7_777, 6_000);
+            let other_guard = enable_bounded_worker_observation_v1();
+            record_spawn(false, true, 4_444, 2_000);
+            assert_eq!(other_guard.delta().spawns_succeeded, 1);
+        })
+        .join()
+        .unwrap();
+
+        assert_eq!(guard.delta().spawns_attempted, 0);
+        assert_eq!(guard.delta().completed_calls, 0);
+
         record_spawn(true, true, 512, 2_500);
         record_completion(true, 108, 4_200, 3_500);
         let delta = guard.delta();
@@ -364,6 +440,10 @@ mod tests {
         let after_drop = snapshot_bounded_worker_observation_v1();
         record_spawn(false, true, 256, 1_000);
         assert_eq!(snapshot_bounded_worker_observation_v1(), after_drop);
+        assert_eq!(
+            read_bounded_cgroup_peak_bytes(Path::new("/tmp/not_cgroup")),
+            None
+        );
 
         let rss = sample_linux_process_rss_v1();
         #[cfg(all(

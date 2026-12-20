@@ -214,10 +214,19 @@ impl<C> SpawnedMeteredWorkerV1<C> {
             verified: None,
             trap_fuel: None,
         };
-        let resp_wire_bytes = std::fs::metadata(&self.result_path).map_or(0, |m| m.len());
-        let step = self.read_usage_file(status, &mut receiver, host_cancelled, cancelled, work);
-        let wait_ns = self.started_at.elapsed().as_nanos() as u64;
-        observation::record_completion(step.is_ok(), resp_wire_bytes, 0, wait_ns);
+        let mut resp_wire_bytes = 0u64;
+        let step = self.read_usage_file(
+            status,
+            &mut receiver,
+            &mut resp_wire_bytes,
+            host_cancelled,
+            cancelled,
+            work,
+        );
+        if observation::is_enabled() {
+            let wait_ns = self.started_at.elapsed().as_nanos() as u64;
+            observation::record_completion(step.is_ok(), resp_wire_bytes, 0, wait_ns);
+        }
         match step {
             Ok(frame) => MeteredWorkerOutcomeV1::Delivered(frame),
             Err(cause) => {
@@ -241,6 +250,7 @@ impl<C> SpawnedMeteredWorkerV1<C> {
         &self,
         status: std::process::ExitStatus,
         receiver: &mut usage_transport::UsageReceiver<'_>,
+        resp_wire_bytes_out: &mut u64,
         host_cancelled: &AtomicBool,
         cancelled: &mut impl FnMut() -> bool,
         work: &mut impl FnMut(u64, u64) -> bool,
@@ -274,6 +284,7 @@ impl<C> SpawnedMeteredWorkerV1<C> {
                 "worker result metadata",
             ))
         })?;
+        *resp_wire_bytes_out = metadata.len();
         if !metadata.is_file()
             || metadata.len() < 9
             || metadata.len() > self.response_max.max(4096).saturating_add(9)
