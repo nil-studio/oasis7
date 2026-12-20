@@ -130,6 +130,7 @@ impl<C> SpawnedMeteredWorkerV1<C> {
     /// held until this `SpawnedMeteredWorkerV1` value itself is dropped.
     pub fn abort_v1(&mut self) {
         if let Some(mut child) = self.process.take() {
+            observation::record_abort();
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -213,7 +214,10 @@ impl<C> SpawnedMeteredWorkerV1<C> {
             verified: None,
             trap_fuel: None,
         };
+        let resp_wire_bytes = std::fs::metadata(&self.result_path).map_or(0, |m| m.len());
         let step = self.read_usage_file(status, &mut receiver, host_cancelled, cancelled, work);
+        let wait_ns = self.started_at.elapsed().as_nanos() as u64;
+        observation::record_completion(step.is_ok(), resp_wire_bytes, 0, wait_ns);
         match step {
             Ok(frame) => MeteredWorkerOutcomeV1::Delivered(frame),
             Err(cause) => {
@@ -550,6 +554,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             );
         };
 
+        let obs_prep_start = observation::is_enabled().then(Instant::now);
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir_path = std::env::temp_dir().join(format!(
             "oasis7-spawned-worker-{}-{}",
@@ -637,6 +642,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 "worker request flush",
             );
         }
+        let req_wire_bytes = self.limits.max_request_bytes.saturating_sub(writer.left);
         let request_hash: [u8; 32] = writer
             .digest
             .take()
@@ -742,7 +748,10 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 Ok(())
             });
         }
-        let Ok(child) = command.spawn() else {
+        let spawn_res = command.spawn();
+        let prep_ns = obs_prep_start.map_or(0, |t| t.elapsed().as_nanos() as u64);
+        observation::record_spawn(true, spawn_res.is_ok(), req_wire_bytes, prep_ns);
+        let Ok(child) = spawn_res else {
             return fail(
                 ModuleCallErrorCode::SandboxUnavailable,
                 "limited worker spawn",
