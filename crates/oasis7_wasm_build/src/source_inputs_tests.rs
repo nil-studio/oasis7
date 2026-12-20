@@ -184,7 +184,10 @@ fn cycles_escape_missing_symlinks_and_non_utf8_fail_closed() {
         "include!(\"../../templates/value.rs\");",
     );
     fs::remove_file(f.0.join("templates/value.rs")).unwrap();
-    assert!(f.inputs().is_err());
+    assert!(matches!(
+        f.inputs(),
+        Err(SourceHashError::Io { .. } | SourceHashError::UnsupportedInput(_))
+    ));
     #[cfg(unix)]
     {
         use std::os::unix::{ffi::OsStringExt, fs::symlink};
@@ -240,19 +243,26 @@ fn legacy_unknown_and_version_only_patches_do_not_validate() {
             .to_string()
             .contains("legacy")
     );
-    assert!(
+    assert!(matches!(
         validate_source_evidence(
             Some(99),
             Some(&evidence.source_inputs),
             &evidence.source_hash,
             &evidence
-        )
-        .is_err()
-    );
-    assert!(validate_source_evidence(Some(2), None, "old", &evidence).is_err());
-    assert!(
-        validate_source_evidence(Some(2), Some(&evidence.source_inputs), "old", &evidence).is_err()
-    );
+        ),
+        Err(SourceHashError::UnsupportedInput(msg))
+            if msg.contains("unknown/mismatched source_input_rule_version=99")
+    ));
+    assert!(matches!(
+        validate_source_evidence(Some(2), None, "old", &evidence),
+        Err(SourceHashError::UnsupportedInput(msg))
+            if msg.contains("source input details mismatch; canonical rebuild required")
+    ));
+    assert!(matches!(
+        validate_source_evidence(Some(2), Some(&evidence.source_inputs), "old", &evidence),
+        Err(SourceHashError::UnsupportedInput(msg))
+            if msg.contains("source hash mismatch; canonical rebuild required")
+    ));
     validate_source_evidence(
         Some(2),
         Some(&evidence.source_inputs),
@@ -261,15 +271,16 @@ fn legacy_unknown_and_version_only_patches_do_not_validate() {
     )
     .unwrap();
     f.write("templates/value.rs", "pub const VALUE:u32=2;");
-    assert!(
+    assert!(matches!(
         validate_source_evidence(
             Some(2),
             Some(&evidence.source_inputs),
             &evidence.source_hash,
             &f.inputs().unwrap()
-        )
-        .is_err()
-    );
+        ),
+        Err(SourceHashError::UnsupportedInput(msg))
+            if msg.contains("canonical rebuild required")
+    ));
 }
 
 #[test]
@@ -409,7 +420,7 @@ fn data_with_rs_suffix_is_not_parsed_as_rust_and_macro_inputs_are_rejected() {
     ] {
         f.write("module/build.rs", source);
         assert!(
-            f.inputs().is_err(),
+            matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("unsupported-input:")),
             "hidden build input must reject: {source}"
         );
     }
@@ -604,7 +615,7 @@ fn shared_rust_helper_is_checked_again_in_its_build_script_context() {
         String::from_utf8_lossy(&build.stderr)
     );
     assert!(
-        f.inputs().is_err(),
+        matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("unsupported-input:")),
         "normal-library visit must not hide undeclared build input"
     );
     f.declare(
@@ -655,7 +666,7 @@ fn included_build_helper_reads_from_package_working_directory() {
         ]),
     );
     assert!(
-        f.inputs().is_err(),
+        matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("unsupported-input:")),
         "helper-relative decoy must not certify actual package-root read"
     );
     f.declare(
@@ -706,7 +717,7 @@ fn dependency_named_fs_cannot_impersonate_standard_build_input_reads() {
         String::from_utf8_lossy(&build.stderr)
     );
     assert!(
-        f.inputs().is_err(),
+        matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("unsupported-input:")),
         "external fs alias must not certify decoy instead of actual build input"
     );
 }
@@ -827,7 +838,7 @@ fn local_procedural_attribute_cannot_hide_compile_time_file_inputs() {
         String::from_utf8_lossy(&build.stderr)
     );
     assert!(
-        f.inputs().is_err(),
+        matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("unsupported-input:")),
         "local proc-macro hidden input must not receive a complete v2 closure"
     );
 }
@@ -857,7 +868,7 @@ fn cfg_attr_path_cannot_select_an_unaccounted_wasm_module() {
         String::from_utf8_lossy(&build.stderr)
     );
     assert!(
-        f.inputs().is_err(),
+        matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("unsupported-input:")),
         "cfg_attr path must not silently hash the inactive default module"
     );
 }
@@ -875,7 +886,7 @@ fn build_stdout_cannot_introduce_undeclared_linker_or_generated_inputs() {
     ] {
         f.write("module/build.rs", &format!("fn main(){{{body}}}"));
         assert!(
-            f.inputs().is_err(),
+            matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("unsupported-input:")),
             "unsupported Cargo stdout must not certify closure: {body}"
         );
     }
@@ -899,7 +910,7 @@ fn unknown_attributes_derives_and_macro_definitions_fail_closed() {
     ] {
         f.write("module/src/lib.rs", source);
         assert!(
-            f.inputs().is_err(),
+            matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("unsupported-input:")),
             "unsupported compile-time shape: {source}"
         );
     }
@@ -930,7 +941,7 @@ fn an_empty_whitelist_root_symlink_is_rejected_before_directory_enumeration() {
     fs::create_dir_all(f.0.join("outside-empty")).unwrap();
     symlink(f.0.join("outside-empty"), f.0.join("module/assets")).unwrap();
     assert!(
-        f.inputs().is_err(),
+        matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("symlink")),
         "empty assets symlink must not be followed and silently omitted"
     );
 }
@@ -957,7 +968,7 @@ fn macro_generated_modules_and_unknown_macro_owners_are_not_implicit_inputs() {
         String::from_utf8_lossy(&build.stderr)
     );
     assert!(
-        f.inputs().is_err(),
+        matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("unsupported-input:")),
         "module generation must not bypass the static module graph"
     );
     for source in [
@@ -966,7 +977,10 @@ fn macro_generated_modules_and_unknown_macro_owners_are_not_implicit_inputs() {
         "use external::unknown as r#format; pub fn value(){let _=format!(\"value\");}",
     ] {
         f.write("module/src/lib.rs", source);
-        assert!(f.inputs().is_err());
+        assert!(matches!(
+            f.inputs(),
+            Err(SourceHashError::UnsupportedInput(msg)) if msg.starts_with("unsupported-input:")
+        ));
     }
 }
 
@@ -997,7 +1011,7 @@ fn include_mod_context_is_rejected_without_guessing_a_sibling_directory() {
         String::from_utf8_lossy(&actual.stderr)
     );
     assert!(
-        f.inputs().is_err(),
+        matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("unsupported-input:")),
         "included non-inline mod must not hash the inactive header/sub.rs instead of the active external input"
     );
     let ordinary = Fixture::new();
@@ -1059,7 +1073,7 @@ fn include_mod_context_is_not_skipped_after_an_ordinary_module_visit() {
         String::from_utf8_lossy(&actual.stderr)
     );
     assert!(
-        f.inputs().is_err(),
+        matches!(f.inputs(), Err(SourceHashError::UnsupportedInput(ref msg)) if msg.contains("unsupported-input:")),
         "ordinary module cache must not waive a later include! context check"
     );
 }

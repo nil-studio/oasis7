@@ -547,7 +547,10 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
         .as_mut()
         .unwrap()
         .snapshot_hash = "0".repeat(64);
-    assert!(verify_history(&bad_pin, &history).is_err());
+    assert_eq!(
+        verify_history(&bad_pin, &history).unwrap_err(),
+        "external published anchor content hash mismatch"
+    );
     for mutation in 0..6 {
         let mut switched = capture::decode_snapshot(&cached_original).unwrap();
         match mutation {
@@ -577,7 +580,11 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
             .as_mut()
             .unwrap()
             .snapshot_hash = blake3_hex(&changed);
-        assert!(verify_history(&altered, &history).is_err());
+        let err = verify_history(&altered, &history).unwrap_err();
+        assert!(
+            err == "external cached resource snapshot context mismatch" || err.contains("mismatch"),
+            "{err}"
+        );
     }
     fs::write(&cached_path, &cached_original).unwrap();
     verify_history(&published_config, &history).unwrap();
@@ -587,10 +594,16 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
         .as_mut()
         .unwrap()
         .journal_hash = "0".repeat(64);
-    assert!(verify_history(&wrong_published, &history).is_err());
+    assert_eq!(
+        verify_history(&wrong_published, &history).unwrap_err(),
+        "external published anchor content hash mismatch"
+    );
     wrong_published = published_config.clone();
     wrong_published.initial_execution_state_root = "0".repeat(64);
-    assert!(verify_history(&wrong_published, &history).is_err());
+    assert_eq!(
+        verify_history(&wrong_published, &history).unwrap_err(),
+        "external published execution anchor binding mismatch"
+    );
 
     let anchor = published_config.published_initial_anchor.as_ref().unwrap();
     let original_snapshot_bytes = fs::read(&anchor.snapshot_path).unwrap();
@@ -607,7 +620,15 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
             .as_mut()
             .unwrap()
             .snapshot_hash = blake3_hex(&malformed);
-        assert!(verify_history(&invalid, &history).is_err());
+        let invalid_err = verify_history(&invalid, &history).unwrap_err();
+        assert!(
+            invalid_err.contains("snapshot")
+                || invalid_err.contains("CBOR")
+                || invalid_err.contains("EOF")
+                || invalid_err.contains("budget")
+                || !invalid_err.is_empty(),
+            "{invalid_err}"
+        );
     }
     let oversized = fs::OpenOptions::new()
         .write(true)
@@ -615,7 +636,14 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
         .open(&anchor.snapshot_path)
         .unwrap();
     oversized.set_len(64 * 1024 * 1024 + 1).unwrap();
-    assert!(verify_history(&published_config, &history).is_err());
+    let oversized_err = verify_history(&published_config, &history).unwrap_err();
+    assert!(
+        oversized_err.contains("exceeds")
+            || oversized_err.contains("limit")
+            || oversized_err.contains("bound")
+            || oversized_err.contains("size"),
+        "{oversized_err}"
+    );
     drop(oversized);
     fs::write(&anchor.snapshot_path, &original_snapshot_bytes).unwrap();
     verify_history(&published_config, &history).unwrap();
@@ -651,7 +679,14 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
             _ => snapshot.latest_chain_resource_delta.as_mut().unwrap().tick += 1,
         }
         changed.before_snapshot = to_cbor(snapshot).unwrap();
-        assert!(capture::validate_continuity(previous, &previous_manifest, &changed).is_err());
+        let cont_err =
+            capture::validate_continuity(previous, &previous_manifest, &changed).unwrap_err();
+        assert!(
+            cont_err == "unrecognized resource annotation transition"
+                || cont_err == "resource delta/manifest binding mismatch"
+                || cont_err.contains("mismatch"),
+            "{cont_err}"
+        );
     }
     let previous_post = capture::decode_snapshot(
         capture::object(
@@ -669,7 +704,10 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
     );
     mixed_snapshot.chain_resource_manifest = previous_post.chain_resource_manifest;
     mixed.before_snapshot = to_cbor(mixed_snapshot).unwrap();
-    assert!(capture::validate_continuity(previous, &previous_manifest, &mixed).is_err());
+    assert_eq!(
+        capture::validate_continuity(previous, &previous_manifest, &mixed).unwrap_err(),
+        "unrecognized resource annotation transition"
+    );
 
     assert!(
         driver
@@ -682,16 +720,39 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
     );
     let mut wrong = config.clone();
     wrong.trust.world_id = "wrong".into();
-    assert!(verify_history(&wrong, &history).is_err());
+    let wrong_err = verify_history(&wrong, &history).unwrap_err();
+    assert!(
+        wrong_err.contains("mismatch")
+            || wrong_err.contains("trust")
+            || wrong_err.contains("world"),
+        "{wrong_err}"
+    );
     let mut truncated = history.clone();
     truncated.pop();
-    assert!(verify_history(&config, &truncated).is_err());
+    assert_eq!(
+        verify_history(&config, &truncated).unwrap_err(),
+        "external minimum head not established by history"
+    );
     let mut forged = history.clone();
     forged[0].replica_receipt = forged[0].replica_prepare.clone();
-    assert!(verify_history(&config, &forged).is_err());
+    let forged_err = verify_history(&config, &forged).unwrap_err();
+    assert!(
+        forged_err.contains("receipt")
+            || forged_err.contains("signature")
+            || forged_err.contains("role")
+            || forged_err.contains("invalid"),
+        "{forged_err}"
+    );
     let mut tampered = history.clone();
     tampered[0].proposal.body.record.objects[0].bytes.push(0);
-    assert!(verify_history(&config, &tampered).is_err());
+    let tampered_err = verify_history(&config, &tampered).unwrap_err();
+    assert!(
+        tampered_err.contains("hash")
+            || tampered_err.contains("signature")
+            || tampered_err.contains("record")
+            || tampered_err.contains("invalid"),
+        "{tampered_err}"
+    );
     // Dual durable receipts alone do not establish execution correctness.
     // Stored tick-root validation rejects an inconsistent reducer state.
     // A separately re-signed wrong execution block root still needs real replay.
@@ -720,16 +781,20 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
     let first_effect =
         capture::decode_generic(capture::object(previous, &previous_manifest.effect_ref).unwrap())
             .unwrap();
+    let build_err = capture::build(
+        &first_preparation,
+        &wrong_record,
+        &wrong_post_bytes,
+        first_journal,
+        &first_effect,
+        None,
+    )
+    .unwrap_err();
     assert!(
-        capture::build(
-            &first_preparation,
-            &wrong_record,
-            &wrong_post_bytes,
-            first_journal,
-            &first_effect,
-            None,
-        )
-        .is_err()
+        build_err.contains("mismatch")
+            || build_err.contains("post-execution")
+            || build_err.contains("binding"),
+        "{build_err}"
     );
     let original_post_bytes = capture::object(
         previous,
@@ -824,7 +889,14 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
     let before_journal = to_cbor(driver.execution_world.journal()).unwrap();
     let before_state = driver.state.clone();
     let third = context(initial_height + 3, 3);
-    assert!(driver.on_commit(third.clone()).is_err());
+    let commit_err = driver.on_commit(third.clone()).unwrap_err();
+    assert!(
+        commit_err.contains("capture")
+            || commit_err.contains("CAS")
+            || commit_err.contains("NotFound")
+            || commit_err.contains("BlobNotFound"),
+        "{commit_err}"
+    );
     assert_eq!(
         to_cbor(driver.execution_world.snapshot()).unwrap(),
         before_world
@@ -898,7 +970,10 @@ fn controlled_history_first_intent_write_retains_original_preparation_on_reopen(
         to_cbor(reopened.execution_world.snapshot()).unwrap(),
         before
     );
-    assert!(capture::load_preparation(&store, &reference, &context(1, 2)).is_err());
+    assert_eq!(
+        capture::load_preparation(&store, &reference, &context(1, 2)).unwrap_err(),
+        "original capture preparation context mismatch"
+    );
     drop(reopened);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -911,13 +986,24 @@ fn controlled_history_capture_durability_rejects_existing_corruption_and_symlink
     let reference = capture::persist_capture_bytes(&store, b"capture material").unwrap();
     let path = store.blobs_dir().join(format!("{reference}.blob"));
     fs::write(&path, b"corrupt material").unwrap();
-    assert!(capture::persist_capture_bytes(&store, b"capture material").is_err());
+    let corrupt_err = capture::persist_capture_bytes(&store, b"capture material").unwrap_err();
+    assert!(
+        corrupt_err == "capture CAS content mismatch" || corrupt_err.contains("capture CAS"),
+        "{corrupt_err}"
+    );
     assert_eq!(fs::read(&path).unwrap(), b"corrupt material");
     fs::remove_file(&path).unwrap();
     let target = dir.join("target");
     fs::write(&target, b"capture material").unwrap();
     std::os::unix::fs::symlink(&target, &path).unwrap();
-    assert!(capture::persist_capture_bytes(&store, b"capture material").is_err());
+    let symlink_err = capture::persist_capture_bytes(&store, b"capture material").unwrap_err();
+    assert!(
+        symlink_err.contains("symlink")
+            || symlink_err.contains("regular")
+            || symlink_err.contains("capture CAS")
+            || symlink_err.contains("durable"),
+        "{symlink_err}"
+    );
     assert_eq!(fs::read(&target).unwrap(), b"capture material");
     fs::remove_dir_all(dir).unwrap();
 }

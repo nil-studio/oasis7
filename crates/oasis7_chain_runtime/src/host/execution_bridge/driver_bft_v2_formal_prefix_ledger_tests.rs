@@ -96,9 +96,15 @@ fn ledger_case() {
     let root = Scratch::new();
     let before_h = h.world.snapshot();
     let execution = open_prefix(&h, &root, h.reader.clone(), true).unwrap();
+    let lock_err = super::super::super::super::storage::lock_format(&root.path().join("records"))
+        .err()
+        .expect("the root format claim must exclude another writer mode");
     assert!(
-        super::super::super::super::storage::lock_format(&root.path().join("records")).is_err(),
-        "the root format claim must exclude another writer mode"
+        lock_err.contains("prefix")
+            || lock_err.contains("lock")
+            || lock_err.contains("refuses")
+            || lock_err.contains("format"),
+        "{lock_err}"
     );
     let cut = execution.install_prefix(&prefix, height, &id).unwrap();
     assert_eq!(cut.world().state().time, height);
@@ -135,9 +141,10 @@ fn ledger_case() {
             .join("formal-bft-prefix-v1/record-00000000000000000005.cbor")
             .exists()
     );
-    assert!(
+    assert_eq!(
         super::super::formal_storage::FormalBftReadLedgerV1::required_material_exists(&records)
-            .is_err(),
+            .unwrap_err(),
+        "formal BFT read required marker is malformed",
         "the unchanged old marker decoder must reject the explicit downgrade fence"
     );
     drop(cut);
@@ -186,9 +193,16 @@ fn ledger_case() {
     ] {
         let original = fs::read(&path).unwrap();
         fs::remove_file(&path).unwrap();
+        let reread_err = reopened
+            .verified_cut(height, &id)
+            .err()
+            .expect("live reread must detect lost durable origin/marker");
         assert!(
-            reopened.verified_cut(height, &id).is_err(),
-            "live reread must detect lost durable origin/marker"
+            reread_err.contains("missing")
+                || reread_err.contains("origin")
+                || reread_err.contains("marker")
+                || reread_err.contains("prefix"),
+            "{reread_err}"
         );
         assert!(
             !path.exists(),
@@ -219,7 +233,17 @@ fn ledger_case() {
         } else {
             fs::remove_file(&blob).unwrap();
         }
-        assert!(open_prefix(&h, &root, h.reader.clone(), false).is_err());
+        let cas_err = open_prefix(&h, &root, h.reader.clone(), false)
+            .err()
+            .unwrap();
+        assert!(
+            cas_err.contains("CAS")
+                || cas_err.contains("hash")
+                || cas_err.contains("blob")
+                || cas_err.contains("missing")
+                || cas_err.contains("prefix"),
+            "{cas_err}"
+        );
         assert_eq!(
             store.list_pin_scope_shards("formal-bft-prefix-v1").unwrap(),
             pin_ids
@@ -228,7 +252,16 @@ fn ledger_case() {
         fs::write(&blob, &original_blob).unwrap();
     }
     fs::write(&last_record, &original_record[..original_record.len() / 2]).unwrap();
-    assert!(open_prefix(&h, &root, h.reader.clone(), true).is_err());
+    let trunc_err = open_prefix(&h, &root, h.reader.clone(), true)
+        .err()
+        .unwrap();
+    assert!(
+        trunc_err.contains("record")
+            || trunc_err.contains("EOF")
+            || trunc_err.contains("CBOR")
+            || trunc_err.contains("prefix"),
+        "{trunc_err}"
+    );
     assert_eq!(
         fs::read(&last_record).unwrap(),
         original_record[..original_record.len() / 2]
@@ -237,7 +270,17 @@ fn ledger_case() {
     let saved_record = root.path().join("fault-original-record");
     fs::rename(&last_record, &saved_record).unwrap();
     std::os::unix::fs::symlink(&saved_record, &last_record).unwrap();
-    assert!(open_prefix(&h, &root, h.reader.clone(), true).is_err());
+    let sym_err = open_prefix(&h, &root, h.reader.clone(), true)
+        .err()
+        .unwrap();
+    assert!(
+        sym_err.contains("symlink")
+            || sym_err.contains("regular")
+            || sym_err.contains("private")
+            || sym_err.contains("record")
+            || sym_err.contains("prefix"),
+        "{sym_err}"
+    );
     assert!(
         fs::symlink_metadata(&last_record)
             .unwrap()
@@ -256,7 +299,12 @@ fn ledger_case() {
             h.reader.clone(),
             true
         )
-        .is_err()
+        .err()
+        .is_some_and(|err| err.contains("pin")
+            || err.contains("origin")
+            || err.contains("target")
+            || err.contains("different")
+            || err.contains("prefix"))
     );
 
     // Removing a retention receipt must remain visible on repeated recovery;
@@ -293,15 +341,31 @@ fn ledger_case() {
         if phase == PublicationFault::RecordLinked {
             let alias = recovery.path().join("extra-publication-alias");
             fs::hard_link(&intent, &alias).unwrap();
-            assert!(open_prefix(&h, &recovery, h.reader.clone(), true).is_err());
+            let link_err = open_prefix(&h, &recovery, h.reader.clone(), true)
+                .err()
+                .unwrap();
+            assert!(
+                link_err.contains("link")
+                    || link_err.contains("private")
+                    || link_err.contains("intent")
+                    || link_err.contains("prefix"),
+                "{link_err}"
+            );
             assert!(alias.exists() && intent.exists());
             assert_eq!(fs::read(&intent).unwrap(), original);
             fs::remove_file(alias).unwrap();
         }
         let mut resumed = open_prefix(&h, &recovery, h.reader.clone(), true).unwrap();
+        let missing_cut_err = resumed
+            .verified_cut(height, &id)
+            .err()
+            .expect("missing final height needs original input");
         assert!(
-            resumed.verified_cut(height, &id).is_err(),
-            "missing final height needs original input"
+            missing_cut_err.contains("height")
+                || missing_cut_err.contains("absent")
+                || missing_cut_err.contains("missing")
+                || missing_cut_err.contains("prefix"),
+            "{missing_cut_err}"
         );
         let mut conflict = prefix.clone();
         // Even the same valid block with a different signed round cannot
@@ -315,7 +379,13 @@ fn ledger_case() {
         conflict
             .verify(&verify_formal_bft_handoff_v1(&h.anchor, h.target.clone()).unwrap())
             .unwrap();
-        assert!(resumed.install_prefix(&conflict, height, &id).is_err());
+        assert_eq!(
+            resumed
+                .install_prefix(&conflict, height, &id)
+                .err()
+                .unwrap(),
+            "formal prefix input conflicts with installed history or original pending QC"
+        );
         assert_eq!(fs::read(&intent).unwrap(), original);
         let resumed = open_prefix(&h, &recovery, Arc::new(EmptyIndexReader), true).unwrap();
         let cut = resumed.install_prefix(&prefix, height, &id).unwrap();
@@ -370,11 +440,22 @@ fn ledger_case() {
         let mut execution = open_prefix(&h, &broken, h.reader.clone(), true).unwrap();
         let path = broken.path().join("records").join(relative);
         fs::remove_file(&path).unwrap();
-        assert!(execution.verified_cut(height, &id).is_err());
-        drop(execution);
+        let lost_lock_cut_err = execution.verified_cut(height, &id).err().unwrap();
         assert!(
-            open_prefix(&h, &broken, h.reader.clone(), true).is_err(),
-            "missing stable lock is never recreated over original origin"
+            lost_lock_cut_err.contains("lock")
+                || lost_lock_cut_err.contains("missing")
+                || lost_lock_cut_err.contains("prefix"),
+            "{lost_lock_cut_err}"
+        );
+        drop(execution);
+        let reopen_broken_err = open_prefix(&h, &broken, h.reader.clone(), true)
+            .err()
+            .expect("missing stable lock is never recreated over original origin");
+        assert!(
+            reopen_broken_err.contains("lock")
+                || reopen_broken_err.contains("missing")
+                || reopen_broken_err.contains("prefix"),
+            "{reopen_broken_err}"
         );
         assert!(!path.exists());
     }
@@ -435,11 +516,18 @@ fn empty_ledger_metadata_loss_cases(
             "--prefix",
             proof.to_str().unwrap(),
         ];
+        let cli_err = crate::identity_receipt::dispatch(args.into_iter())
+            .unwrap()
+            .expect_err(
+                "install must not reinitialize an existing empty ledger after losing metadata",
+            );
         assert!(
-            crate::identity_receipt::dispatch(args.into_iter())
-                .unwrap()
-                .is_err(),
-            "install must not reinitialize an existing empty ledger after losing {missing_relative}"
+            cli_err.contains("missing")
+                || cli_err.contains("origin")
+                || cli_err.contains("marker")
+                || cli_err.contains("lock")
+                || cli_err.contains("prefix"),
+            "unexpected CLI error for {missing_relative}: {cli_err}"
         );
         assert!(
             !missing.exists(),
@@ -718,7 +806,16 @@ fn killed_process_cases(
 
         if phase == "init-stage" {
             let alternate_h = qualified_handoff_with_controller_seed(103);
-            assert!(open_prefix(&alternate_h, &root, alternate_h.reader.clone(), true).is_err());
+            let alt_err = open_prefix(&alternate_h, &root, alternate_h.reader.clone(), true)
+                .err()
+                .unwrap();
+            assert!(
+                alt_err.contains("origin")
+                    || alt_err.contains("pin")
+                    || alt_err.contains("different")
+                    || alt_err.contains("prefix"),
+                "{alt_err}"
+            );
             assert_eq!(fs::read(&protected_path).unwrap(), protected_bytes);
             assert!(!directory.join("origin.cbor").exists());
         }
@@ -736,8 +833,21 @@ fn killed_process_cases(
                 .verify(&verify_formal_bft_handoff_v1(&h.anchor, h.target.clone()).unwrap())
                 .unwrap();
             let mut resumed = open_prefix(h, &root, Arc::new(EmptyIndexReader), true).unwrap();
-            assert!(resumed.verified_cut(height, block_id).is_err());
-            assert!(resumed.install_prefix(&conflict, height, block_id).is_err());
+            let cut_err = resumed.verified_cut(height, block_id).err().unwrap();
+            assert!(
+                cut_err.contains("height")
+                    || cut_err.contains("missing")
+                    || cut_err.contains("absent")
+                    || cut_err.contains("prefix"),
+                "{cut_err}"
+            );
+            assert_eq!(
+                resumed
+                    .install_prefix(&conflict, height, block_id)
+                    .err()
+                    .unwrap(),
+                "formal prefix input conflicts with installed history or original pending QC"
+            );
             assert_eq!(fs::read(&protected_path).unwrap(), protected_bytes);
         }
 
