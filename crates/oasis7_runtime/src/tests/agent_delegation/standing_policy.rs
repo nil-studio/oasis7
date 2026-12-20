@@ -123,7 +123,7 @@ impl OwnerCtx {
         policy_id: &str,
         g: Option<PolicyHardGuardrails>,
         ack: bool,
-    ) {
+    ) -> Result<StandingPolicyRuntimeControlResultV1, StandingPolicyControlErrorV1> {
         let rev = current_policy(world).revision;
         let op = StandingPolicyControlOperationV1::ResumeStandingPolicy {
             policy_id: policy_id.into(),
@@ -134,9 +134,7 @@ impl OwnerCtx {
             blocker_cleared_ack: ack,
         };
         let req = sign_standing_policy_request(&self.key, &format!("sp-r-{nonce}"), nonce, op);
-        world
-            .apply_signed_standing_policy_control(&req, &self.host)
-            .unwrap();
+        world.apply_signed_standing_policy_control(&req, &self.host)
     }
 }
 
@@ -169,7 +167,7 @@ fn set_factory_durability(world: &mut World, durability_ppm: i64) {
             state.factories.get_mut("factory").unwrap().durability_ppm = durability_ppm;
         })
         .unwrap();
-    *world = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
+    *world = restore_owner_world(world);
     assert_eq!(
         world.state().factories["factory"].durability_ppm,
         durability_ppm
@@ -355,7 +353,8 @@ fn standing_policy_continuous_runs_and_electricity_floor_escalates_zero_debit() 
         "policy-iron",
         Some(guardrails(0, 2, 200_000)),
         false,
-    );
+    )
+    .unwrap();
     let reloaded = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
     let restored_policy = &current_policy(&reloaded);
     assert!(restored_policy.status.is_active());
@@ -404,7 +403,8 @@ fn standing_policy_durability_stop_cap_and_reconcile() {
         Some(StandingPolicyRequestDispositionV1::RejectedNoEffect { .. })
     ));
     assert_eq!(report.in_flight_reserved_progress, 0);
-    ctx.resume(&mut world, 3, "policy-iron", None, true);
+    ctx.resume(&mut world, 3, "policy-iron", None, true)
+        .unwrap();
     let marker = prepare_recipe(&mut world, "sp-complete-1", 1, batch1_cost);
     world.finalize_cognition_commit(&marker.commit_id).unwrap();
     let completed = &current_policy(&world);
@@ -447,7 +447,8 @@ fn standing_policy_durability_stop_cap_and_reconcile() {
         0
     );
     set_factory_durability(&mut world, 1_000_000);
-    ctx.resume(&mut world, 2, "policy-iron", None, true);
+    ctx.resume(&mut world, 2, "policy-iron", None, true)
+        .unwrap();
     let marker = prepare_recipe(&mut world, "sp-commit-drift", 1, batch1_cost);
     world
         .set_agent_resource_balance(AGENT_ID, ResourceKind::Electricity, 10)
@@ -474,7 +475,8 @@ fn standing_policy_durability_stop_cap_and_reconcile() {
         "policy-iron",
         Some(guardrails(100, 2, 600_000)),
         true,
-    );
+    )
+    .unwrap();
     assert_eq!(
         world.current_state_root_hash().unwrap(),
         marker.parent_world_hash
@@ -490,7 +492,8 @@ fn standing_policy_durability_stop_cap_and_reconcile() {
         "policy-iron",
         Some(guardrails(20, 2, 600_000)),
         true,
-    );
+    )
+    .unwrap();
     let mut g_rev = world.agent_delegation_authorizations(AGENT_ID).unwrap()[0]
         .grant
         .clone();
@@ -587,7 +590,18 @@ fn standing_policy_quote_authority_root_and_retry_invariants() {
             .is_err()
     );
     assert_eq!(current_policy(&world).in_flight_reserved_progress, 0);
-    ctx.resume(&mut world, 3, "policy-iron", None, false);
+    let paused = current_policy(&world);
+    let denial = ctx
+        .resume(&mut world, 3, "policy-iron", None, false)
+        .unwrap_err();
+    assert_eq!(denial.stage, StandingPolicyControlStageV1::Scope);
+    assert!(
+        matches!(denial.source, WorldError::ResourceBalanceInvalid { reason }
+        if reason.contains("blocker_cleared_ack"))
+    );
+    assert_eq!(current_policy(&world), paused);
+    ctx.resume(&mut world, 4, "policy-iron", None, true)
+        .unwrap();
     world
         .finalize_cognition_commit(&retry_marker.commit_id)
         .unwrap();
@@ -616,7 +630,8 @@ fn standing_policy_quote_authority_root_and_retry_invariants() {
             .finalize_cognition_commit(&late_marker.commit_id)
             .is_err()
     );
-    ctx.resume(&mut late_world, 12, "policy-late", None, false);
+    ctx.resume(&mut late_world, 12, "policy-late", None, true)
+        .unwrap();
     late_world
         .finalize_cognition_commit(&late_marker.commit_id)
         .unwrap();

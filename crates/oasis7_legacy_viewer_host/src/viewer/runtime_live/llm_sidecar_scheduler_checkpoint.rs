@@ -1,4 +1,11 @@
 use super::*;
+use oasis7_client_api::legacy_world_service::{
+    SchedulerIntentV1, SchedulerOperationV1, WorldServicePayloadV1,
+};
+use oasis7_client_api::world_service::{sign_read_request, verify_read_request};
+use oasis7_game_client::{
+    read_projection::WorldReadProjectionV1, world_service_client::ClientWorldProfile,
+};
 
 impl RuntimeLlmSidecar {
     pub(in crate::viewer::runtime_live) fn validate_scheduler_checkpoint_integrity(
@@ -6,15 +13,14 @@ impl RuntimeLlmSidecar {
         request_id: &str,
         pending: &lineage_persistence::PendingProviderSchedulerIntent,
     ) -> Result<(), String> {
-        let crate::world_service::wire::WorldServicePayloadV1::Scheduler(signed) = &pending.payload
-        else {
+        let WorldServicePayloadV1::Scheduler(signed) = &pending.payload else {
             return Err("pending scheduler checkpoint operation mismatch".into());
         };
-        crate::world_service::verify_read_request("scheduler", signed)?;
+        verify_read_request("scheduler", signed)?;
         if signed.request.request_id != request_id {
             return Err("pending scheduler original request ID mismatch; fenced".into());
         }
-        if crate::world_service::derive_correlation(world.clone(), &pending.payload)?
+        if WorldReadProjectionV1::derive_correlation(world.clone(), &pending.payload)?
             != pending.correlation
         {
             return Err("pending scheduler signed payload and correlation mismatch; fenced".into());
@@ -26,13 +32,12 @@ impl RuntimeLlmSidecar {
         &mut self,
         request: &crate::simulator::ContinuousAgentRequestContextV1,
         phase: &str,
-        operation: crate::world_service::wire::SchedulerOperationV1,
+        operation: SchedulerOperationV1,
         prepared: Option<(
             cognition_context::ProviderContextState,
             crate::simulator::ContinuationCurrentContextV1,
         )>,
     ) -> Result<(lineage_persistence::PendingProviderSchedulerIntent, bool), String> {
-        use crate::world_service::{authority::sign_read_request, wire::*};
         let config = self
             .provider_service_config
             .clone()
@@ -52,10 +57,7 @@ impl RuntimeLlmSidecar {
                 let original = pending.resume_context.as_ref().ok_or(
                     "canonical ResumeWake checkpoint lacks original prepared context; fenced",
                 )?;
-                if serde_json::to_value(context).map_err(|error| error.to_string())?
-                    != serde_json::to_value(original).map_err(|error| error.to_string())?
-                    || pending.resume_current_context.as_ref() != Some(current)
-                {
+                if context != original || pending.resume_current_context.as_ref() != Some(current) {
                     return Err(
                         "canonical ResumeWake prepared checkpoint identity conflict; fenced".into(),
                     );
@@ -122,7 +124,7 @@ impl RuntimeLlmSidecar {
             drop(sign_phase);
             let payload = WorldServicePayloadV1::Scheduler(signed);
             let correlation =
-                crate::world_service::derive_correlation(config.expected_world.clone(), &payload)?;
+                WorldReadProjectionV1::derive_correlation(config.expected_world.clone(), &payload)?;
             let pending = lineage_persistence::PendingProviderSchedulerIntent {
                 resume_context: prepared.as_ref().map(|(context, _)| context.clone()),
                 resume_current_context: prepared.map(|(_, current)| current),

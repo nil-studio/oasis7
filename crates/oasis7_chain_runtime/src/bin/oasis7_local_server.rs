@@ -1,4 +1,8 @@
 //! Local world service and Viewer profiles.
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "oasis7_local_server/world_service_bootstrap.rs"]
+pub mod world_service_bootstrap;
+
 #[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
 use oasis7_observability::resolve_trace_session_id;
 #[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]

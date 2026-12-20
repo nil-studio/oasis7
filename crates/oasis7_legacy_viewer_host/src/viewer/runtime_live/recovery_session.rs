@@ -231,11 +231,11 @@ impl ViewerRuntimeLiveServer {
 
     /// Select state and recovery metadata as a unit. Normalize only the
     /// two node bindings hydrated locally by the mirror constructor.
-    pub(super) fn published_snapshot_state(
+    pub(super) fn published_snapshot_view(
         &self,
         snapshot: &mut RuntimeSnapshot,
         anonymous: bool,
-    ) -> Option<&crate::runtime::WorldState> {
+    ) -> Option<&VerifiedWorldView> {
         let (view, local) = self.snapshot_publication(anonymous)?;
         if !local.matches_runtime(snapshot) {
             return None;
@@ -260,7 +260,7 @@ impl ViewerRuntimeLiveServer {
             mirror.node_main_token_account_bindings = accounts;
             return None;
         }
-        Some(state)
+        Some(view)
     }
 
     pub(super) fn initial_snapshot_recovery(

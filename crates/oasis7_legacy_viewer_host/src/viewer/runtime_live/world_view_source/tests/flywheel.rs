@@ -1,0 +1,168 @@
+use super::*;
+use serde_json::{Value, json};
+
+fn projection_server(service: bool) -> ViewerRuntimeLiveServer {
+    let mut server = fixture_owned(1, 1, false, true);
+    server.config.world_service.as_mut().unwrap().scope_id = "agent:a".into();
+    let view = public_history::edited_view(&server, |reply| {
+        reply.version.visibility_scope = "agent:a".into();
+        reply.continuation.scope_id = "agent:a".into();
+        reply.view.state.agents.get_mut("a").unwrap().intent = Some(
+            serde_json::from_value(json!({
+                "schema_version": 2, "agent_id": "a", "intent_id": "work",
+                "kind": "goal", "summary": "private-owner-goal", "status": "accepted",
+                "source": "player", "logical_time": 0, "event_seq": 4, "updated_at": 0,
+                "world_id": "view-world", "reorg_epoch": server.reorg_epoch,
+                "actor_id": "owner", "request_digest": "owner-request-digest"
+            }))
+            .unwrap(),
+        );
+    });
+    server.world = oasis7_runtime_host::world::new_with_state(view.projection().state.clone());
+    if service {
+        server.install_test_recovery_view(view);
+    } else {
+        server.config.world_service = None;
+        server.verified_world_view = None;
+        server.published_recovery_projection = None;
+        server
+            .llm_sidecar
+            .bind_agent_player("a", "owner", Some(&owner_test_key()), false)
+            .unwrap();
+    }
+    server
+}
+
+fn register(server: &mut ViewerRuntimeLiveServer) -> RuntimeLiveSession {
+    let mut session = RuntimeLiveSession::new();
+    let [command, ..] = lifecycle_commands(&owner_test_key(), &hex::encode([6; 32]));
+    server
+        .handle_request(
+            ViewerRequest::AuthoritativeRecovery { command },
+            &mut session,
+            &mut Vec::new(),
+        )
+        .unwrap();
+    assert!(session.snapshot_owner.is_some());
+    session
+}
+
+fn wire(response: &ViewerResponse) -> Value {
+    let mut buffer = Vec::new();
+    send_response(&mut buffer, response).unwrap();
+    assert_eq!(buffer.pop(), Some(b'\n'));
+    assert_eq!(
+        buffer,
+        crate::native_viewer_codec::response_to_json(response)
+            .unwrap()
+            .as_bytes()
+    );
+    serde_json::from_slice(&buffer).unwrap()
+}
+
+#[test]
+fn delayed_owner_projection_survives_interleaved_frames_and_both_codecs() {
+    let mut server = projection_server(false);
+    let mut owner = register(&mut server);
+    let snapshot = server.compat_snapshot_for_session(&mut owner);
+    let response = ViewerResponse::ScopeSnapshot {
+        request_generation: "before".into(),
+        snapshot: snapshot.clone(),
+    };
+    let expected = wire(&response);
+    assert_eq!(expected["request_generation"], "before");
+    let pg = &expected["snapshot"]["player_gameplay"];
+    assert_eq!(
+        pg["primary_intent"]["request_digest"],
+        "owner-request-digest"
+    );
+    assert!(pg.get("flywheel").is_none() && pg.get("primary_intent_request_digest").is_none());
+    for key in [
+        "standing_policies",
+        "standing_policy_events",
+        "delegation_authorizations",
+    ] {
+        assert!(pg[key].is_array(), "{key}");
+    }
+    assert!(pg["dilemma_inbox"].is_object() && pg["starter_cognitive_folding"].is_object());
+
+    let mut other = RuntimeLiveSession::new();
+    other.current_player_id = Some("owner".into());
+    for _ in 0..65 {
+        let later = server.compat_snapshot_for_session(&mut other);
+        assert!(
+            later
+                .player_gameplay
+                .unwrap()
+                .primary_intent
+                .unwrap()
+                .request_digest
+                .is_none()
+        );
+    }
+    let public = ViewerResponse::Snapshot {
+        snapshot: server.compat_snapshot_for_session(&mut other),
+    };
+    std::thread::scope(|scope| {
+        let deferred = scope.spawn(|| wire(&response));
+        assert!(
+            wire(&public)
+                .pointer("/snapshot/player_gameplay/primary_intent/request_digest")
+                .is_none()
+        );
+        assert_eq!(deferred.join().unwrap(), expected);
+    });
+    let decoded: ViewerResponse = serde_json::from_value(expected.clone()).unwrap();
+    assert_eq!(wire(&decoded)["snapshot"]["player_gameplay"], *pg);
+    let gameplay = snapshot.player_gameplay.unwrap();
+    let cbor = serde_cbor::to_vec(&gameplay).unwrap();
+    let restored: crate::simulator::PlayerGameplaySnapshot = serde_cbor::from_slice(&cbor).unwrap();
+    assert_eq!(restored.flywheel, gameplay.flywheel);
+    assert_eq!(restored.primary_intent, gameplay.primary_intent);
+}
+
+#[test]
+fn asserted_reconnect_cannot_inherit_scoped_service_intent_or_recovery() {
+    let mut server = projection_server(true);
+    let mut owner = register(&mut server);
+    let before = server.compat_snapshot_for_session(&mut owner);
+    assert!(
+        server
+            .initial_snapshot_recovery(Some(&before))
+            .unwrap()
+            .is_some()
+    );
+    let [_, command, ..] = lifecycle_commands(&owner_test_key(), &hex::encode([6; 32]));
+    server
+        .handle_request(
+            ViewerRequest::AuthoritativeRecovery { command },
+            &mut owner,
+            &mut Vec::new(),
+        )
+        .unwrap();
+    assert_eq!(owner.current_player_id.as_deref(), Some("owner"));
+    assert!(owner.snapshot_owner.is_none());
+    for mut session in [owner, RuntimeLiveSession::new()] {
+        let after = server.compat_snapshot_for_session(&mut session);
+        assert!(
+            server
+                .initial_snapshot_recovery(Some(&after))
+                .unwrap()
+                .is_none()
+        );
+        let frame = wire(&ViewerResponse::Snapshot { snapshot: after });
+        assert!(
+            frame
+                .pointer("/snapshot/player_gameplay/primary_intent")
+                .is_none()
+        );
+        assert!(!frame.to_string().contains("private-owner-goal"));
+        assert!(!frame.to_string().contains("owner-request-digest"));
+    }
+    let delayed = wire(&ViewerResponse::Snapshot { snapshot: before });
+    assert_eq!(
+        delayed["snapshot"]["player_gameplay"]["primary_intent"]["message"],
+        "private-owner-goal"
+    );
+    assert!(server.world.state().agents["a"].intent.is_some());
+}

@@ -72,7 +72,7 @@ fn validate_context_capture_staged(
     subject: &str,
     staged: &[CanonicalIntentResultV1],
 ) -> Result<(), String> {
-    validate_context_capture_inner(world, context, subject, staged, false, None)
+    validate_context_capture_inner(world, context, subject, staged, false, None, None)
 }
 fn validate_context_capture_inner(
     world: &World,
@@ -81,6 +81,7 @@ fn validate_context_capture_inner(
     staged: &[CanonicalIntentResultV1],
     allow_expired: bool,
     history: Option<&super::ValidatedRetentionHistory<'_>>,
+    committed_receipt: Option<&str>,
 ) -> Result<(), String> {
     let generation = context
         .fence
@@ -132,7 +133,7 @@ fn validate_context_capture_inner(
         return Err("task context has no canonical prefix".into());
     }
     world
-        .validate_active_cognition_context(
+        .validate_dispatched_cognition_context(
             (
                 &context.fence.agent_id,
                 &context.agent_session_id,
@@ -144,6 +145,7 @@ fn validate_context_capture_inner(
             &crate::AgentDecisionEnvelopeV1::provider_invocation_key_for_request(
                 &context.request_commitment,
             ),
+            committed_receipt,
         )
         .map_err(|_| "task context is not active".to_string())
 }
@@ -172,7 +174,15 @@ pub(super) fn validate_context_capture_for_retention(
     context: &oasis7_agent_api::game::TaskContextIdentityV1,
     subject: &str,
 ) -> Result<(), String> {
-    validate_context_capture_inner(history.world, context, subject, &[], false, Some(history))
+    validate_context_capture_inner(
+        history.world,
+        context,
+        subject,
+        &[],
+        false,
+        Some(history),
+        None,
+    )
 }
 /// Pure public action envelope. No provider prompt, private goal digest or reasoning.
 pub fn task_cognition_intent(
@@ -222,6 +232,40 @@ pub fn validate_task_commit_context(
     subject: &str,
     staged: &[CanonicalIntentResultV1],
 ) -> Result<oasis7_agent_api::game::TaskContextIdentityV1, String> {
+    checked_task_commit(world, request, fence, subject, staged, None).map(|(context, _)| context)
+}
+
+pub(in crate::service_admission) fn admit_task_commit(
+    world: &World,
+    signed: &SignedReadRequest<CognitionIntentV1>,
+    fence: &oasis7_agent_api::game::GameTaskFenceV1,
+    staged: &[CanonicalIntentResultV1],
+) -> Result<Option<serde_json::Value>, String> {
+    checked_task_commit(
+        world,
+        &signed.request.request,
+        fence,
+        &signed.subject_public_key,
+        staged,
+        Some(signed),
+    )
+    .map(|(_, receipt)| receipt)
+}
+
+fn checked_task_commit(
+    world: &World,
+    request: &crate::RuntimeCognitionCommitRequestV1,
+    fence: &oasis7_agent_api::game::GameTaskFenceV1,
+    subject: &str,
+    staged: &[CanonicalIntentResultV1],
+    original: Option<&SignedReadRequest<CognitionIntentV1>>,
+) -> Result<
+    (
+        oasis7_agent_api::game::TaskContextIdentityV1,
+        Option<serde_json::Value>,
+    ),
+    String,
+> {
     fn matching_prefix<'a>(
         result: &'a CanonicalIntentResultV1,
         request: &crate::RuntimeCognitionCommitRequestV1,
@@ -251,11 +295,32 @@ pub fn validate_task_commit_context(
     // Keep the first match, but validate every stored result before acting on it.
     // A corrupt later record must still take precedence over a matching prefix.
     let mut matched = None;
+    let mut replay = None;
     for (key, value) in &world.capability_revocation_state().world_service_results {
         let result = correlation::validate_result_record(key, value)?;
         if matched.is_none() {
             matched = matching_prefix(&result, request, fence, subject).cloned();
         }
+        // Only durable successes can prove a prior execution. A caller-supplied
+        // staged row cannot authenticate a re-signed request with a different base.
+        if let Some(signed) = original
+            && matches!(&result.request.signed_payload, WorldServicePayloadV1::Cognition(saved) if saved == signed)
+        {
+            let domain = &result.request.correlation.key.world;
+            if domain.world_id != fence.world_id
+                || domain.genesis_digest != fence.genesis_digest
+                || result.rejected.is_some()
+                || replay.is_some()
+            {
+                return Err("ambiguous or rejected task cognition result".into());
+            }
+            replay = Some(result.receipt);
+        }
+    }
+    // Same-block prefixes can admit new work, but they cannot establish
+    // the original lease of an already durable cognition result.
+    if replay.is_some() && matched.is_none() {
+        return Err("task replay has no durable prefix".into());
     }
     let context = matched
         .as_ref()
@@ -273,8 +338,24 @@ pub fn validate_task_commit_context(
             return Err("native task action authority root changed".into());
         }
     }
-    validate_context_capture_staged(world, context, subject, staged)?;
-    Ok(context.clone())
+    let receipt_id = match (original, replay.as_ref()) {
+        (Some(signed), Some(receipt)) => Some(world.verify_task_replay_receipt(
+            &signed.request,
+            receipt,
+            context.valid_until_tick.0,
+        )?),
+        _ => None,
+    };
+    validate_context_capture_inner(
+        world,
+        context,
+        subject,
+        staged,
+        false,
+        None,
+        receipt_id.as_deref(),
+    )?;
+    Ok((context.clone(), replay))
 }
 
 /// Shared task gate for the core commit path, including legacy no-fence calls.
@@ -321,5 +402,5 @@ pub fn validate_task_failure_context(
     {
         return Err("task failure delegation generation mismatch".into());
     }
-    validate_context_capture_inner(world, context, subject, staged, expired, None)
+    validate_context_capture_inner(world, context, subject, staged, expired, None, None)
 }

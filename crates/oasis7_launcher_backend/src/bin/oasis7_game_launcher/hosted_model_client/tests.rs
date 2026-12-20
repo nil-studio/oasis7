@@ -1,8 +1,5 @@
 use super::*;
-use super::{
-    preset::{Protocol, ProviderId, ProviderPreset, RequestLimits},
-    records::{ConnectionState, Limits},
-};
+use super::{config::Limits, preset::ProviderId, records::ConnectionState};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const SECRET: &str = "fixture-key-never-returned";
@@ -13,36 +10,19 @@ fn principal(account: &str, session: &str) -> Principal {
         auth_ref: format!("auth:{session}"),
     }
 }
-// Construct directly: production new() changes process-wide core-dump limits.
+// Construct directly: production startup changes process-wide core-dump limits.
 fn fixture() -> (HostedModelClient, Arc<AtomicBool>) {
     let current = Arc::new(AtomicBool::new(true));
     let authority = Arc::clone(&current);
-    let limits = Limits::default();
     let manager = ConnectionManager::new(
         Arc::new(move |_: &Principal| authority.load(Ordering::SeqCst)),
         Arc::new(MonotonicClock::default()),
-        limits.clone(),
-    )
-    .unwrap();
+    );
+    let config: Config = serde_json::from_value(management_config()).unwrap();
+    config.validate().unwrap();
     (
         HostedModelClient {
-            config: Config {
-                enabled: true,
-                public_origin: "https://localhost".into(),
-                display_name: "Test executor".into(),
-                location: "Local test".into(),
-                memory_only_controls_confirmed: true,
-                limits,
-                presets: vec![ProviderPreset {
-                    id: "test".into(),
-                    provider: ProviderId::DeepSeek,
-                    protocol: Protocol::ChatCompletions,
-                    model: "deepseek-chat".into(),
-                    routes: vec![],
-                    revision: 1,
-                    limits: RequestLimits::default(),
-                }],
-            },
+            capabilities: config.into_capabilities().unwrap(),
             manager,
         },
         current,
@@ -65,9 +45,7 @@ fn request(
 }
 // Seed existing connection state without reopening the retired HTTP write path.
 fn seed_connection(host: &HostedModelClient, p: &Principal) -> ConnectionSnapshot {
-    host.manager
-        .seed(p, &host.config.presets[0].id, false)
-        .unwrap()
+    host.manager.seed(p, "test", false).unwrap()
 }
 #[test]
 fn disabled_model_receiver_does_not_advertise_a_credential_form() {
@@ -110,7 +88,7 @@ fn connection_ownership_is_opaque_across_account_and_session() {
 fn executor_unavailable_and_stop_cas_replay_are_distinct_from_forget() {
     let (host, _) = fixture();
     let p = principal("a", "one");
-    assert_eq!(host.capabilities()["executor_available"], false);
+    assert_eq!(host.capabilities["executor_available"], false);
     let c = snapshot(&seed_connection(&host, &p));
     let path = format!("/model-connections/{}", c["id"].as_str().unwrap());
     let v = c["version"].as_u64().unwrap();
@@ -187,7 +165,7 @@ fn unconfigured_receiver_child() {
 #[test]
 fn capability_presets_use_the_web_provider_contract_without_acronym_splitting() {
     let (host, _) = fixture();
-    let capabilities = host.capabilities();
+    let capabilities = host.capabilities;
     assert_eq!(capabilities["presets"][0]["provider_id"], "deepseek");
     assert_eq!(
         serde_json::to_value(ProviderId::OpenRouter).unwrap(),
@@ -283,7 +261,7 @@ fn management_capacity_is_distinct_from_model_call_budget() {
         seed_connection(&host, &p);
     }
     assert!(matches!(
-        host.manager.seed(&p, &host.config.presets[0].id, false),
+        host.manager.seed(&p, "test", false),
         Err(ConnectionError::CapacityExceeded)
     ));
     let page = request(&host, &p, "GET", "/model-connections", Value::Null);
@@ -437,16 +415,74 @@ fn browser_mode_blocks_creation_for_two_current_sessions_and_retains_management(
 }
 
 fn management_config() -> Value {
-    let (host, _) = fixture();
     json!({
         "enabled": true,
         "public_origin": "https://localhost",
         "display_name": "Test management",
         "location": "Local test",
         "memory_only_controls_confirmed": true,
-        "limits": host.config.limits,
-        "presets": host.config.presets,
+        "limits": Limits::default(),
+        "presets": [{
+            "id": "test", "provider": "deepseek", "protocol": "chat_completions",
+            "model": "deepseek-chat", "revision": 1, "routes": [],
+            "limits": {
+                "max_input_bytes": 262144, "max_response_bytes": 2097152,
+                "max_output_tokens": 4096, "timeout_ms": 30000,
+            },
+        }],
     })
+}
+
+#[test]
+fn only_the_public_management_projection_survives_startup() {
+    let (host, _) = fixture();
+    let principal = principal("owner", "session");
+    let expected = json!({
+        "ok": true, "enabled": true, "authenticated": true,
+        "trusted_executor": {
+            "trusted": true, "display_name": "Test management",
+            "location": "Local test", "origin": "https://localhost",
+        },
+        "presets": [{
+            "id": "test", "provider_id": "deepseek", "model_id": "deepseek-chat",
+            "protocol": "chat_completions", "revision": 1, "routes": [],
+            "streaming": false, "verification": "experimental_fixture_only",
+        }],
+        "limits": {
+            "max_calls": 100, "max_tokens": 100000, "max_input_tokens": 8192,
+            "max_output_tokens": 2048, "max_concurrent": 2, "lease_ms": 120000,
+            "absolute_ms": 1800000, "renew_interval_ms": 30000,
+        },
+        "executor_available": false, "reason": "game_executor_unavailable",
+        "legacy_execution_policy": "management_only",
+    });
+    assert_eq!(host.capabilities, expected);
+    let mut first = request(&host, &principal, "GET", "/capabilities", Value::Null);
+    assert_eq!(first.body, expected);
+    first.body["presets"][0]["model_id"] = json!("changed");
+    assert_eq!(
+        request(&host, &principal, "GET", "/capabilities", Value::Null).body,
+        expected
+    );
+}
+
+#[test]
+fn management_still_rejects_invalid_session_and_request_limits() {
+    let mut invalid = management_config();
+    invalid["limits"]["renew_interval_ms"] = json!(120001);
+    let config: Config = serde_json::from_value(invalid).unwrap();
+    assert_eq!(
+        config.into_capabilities().unwrap_err(),
+        "invalid model session limits"
+    );
+
+    let mut invalid = management_config();
+    invalid["presets"][0]["limits"]["timeout_ms"] = json!(0);
+    let config: Config = serde_json::from_value(invalid).unwrap();
+    assert_eq!(
+        config.validate().unwrap_err(),
+        "invalid trusted agent client deployment"
+    );
 }
 
 #[test]
@@ -592,9 +628,7 @@ fn invalidated_session_and_expired_records_never_return_to_running() {
     let manager = ConnectionManager::new(
         Arc::new(move |_: &Principal| authority.load(Ordering::SeqCst)),
         clock.clone(),
-        Limits::default(),
-    )
-    .unwrap();
+    );
     let owner = principal("owner", "one");
     let mut wrong_ref = owner.clone();
     wrong_ref.auth_ref.push_str("-changed");

@@ -687,9 +687,10 @@ fn runtime_schedule_recipe_liquidity_quote_exposes_three_presets_and_durability_
         .set_ledger_material_balance(site, "carbon_fuel", 20)
         .unwrap();
     let set_smelter = |srv: &mut ViewerRuntimeLiveServer, ppm: i64| {
-        let mut snap = srv.world.snapshot();
-        let f = snap
-            .state
+        // Each durability setting is a fresh quote fixture. The original
+        // journal commits to the pre-edit state and cannot certify this one.
+        let mut state = srv.world.state().clone();
+        let f = state
             .factories
             .get_mut(crate::viewer::FACTORY_SMELTER_MK1)
             .unwrap();
@@ -698,8 +699,7 @@ fn runtime_schedule_recipe_liquidity_quote_exposes_three_presets_and_durability_
             f.spec.tags.push(tag);
         }
         f.durability_ppm = ppm;
-        srv.world =
-            oasis7_runtime_host::world::from_snapshot(snap, srv.world.journal().clone()).unwrap();
+        srv.world = oasis7_runtime_host::world::new_with_state(state);
     };
     set_smelter(&mut server, 499_999);
 

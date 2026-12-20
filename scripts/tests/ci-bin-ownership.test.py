@@ -257,8 +257,17 @@ class Ownership(unittest.TestCase):
 
     def test_viewer_and_game_api_share_one_sdk_configuration_load(self):
         viewer = ROOT / 'crates/oasis7_chain_runtime/src/bin/oasis7_local_server'
-        startup = (viewer / 'application.rs').read_text() + (viewer / 'world_service_bootstrap.rs').read_text()
-        self.assertEqual(startup.count('WorldServiceClientConfig::from_env()'), 1)
+        entry = viewer.with_suffix('.rs').read_text()
+        self.assertIn('#[cfg(not(target_arch = "wasm32"))]\n'
+                      '#[path = "oasis7_local_server/world_service_bootstrap.rs"]\n'
+                      'pub mod world_service_bootstrap;', entry)
+        bootstrap = (viewer / 'world_service_bootstrap.rs').read_text()
+        for host_type in ('oasis7_legacy_viewer_host', 'ViewerRuntimeLiveServer', 'CliOptions'):
+            self.assertNotIn(host_type, bootstrap)
+        startup = (viewer / 'application.rs').read_text() + (viewer / 'launcher_client.rs').read_text() + bootstrap
+        for config in ('WorldServiceClientConfig', 'WorldServiceAgentSignerConfig'):
+            self.assertEqual(startup.count(config + '::from_env()'), 1)
+            self.assertIn(config + '::from_env()', bootstrap)
         self.assertNotIn('oasis7_world_service::', startup)
         self.assertNotIn('RemoteWorldServiceClient', startup)
         self.assertIn('oasis7_game_client::remote_world_service::', startup)
@@ -918,7 +927,7 @@ class Ownership(unittest.TestCase):
         self.assertFalse(any(name.startswith('native_') for name in codec_features))
         backend = {'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_simulator',
                    'oasis7_chain_runtime', 'oasis7_world_state', 'oasis7_world_incremental', 'oasis7_world_service',
-                   'oasis7_world_projection', 'oasis7_node', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_consensus'}
+                   'oasis7_world_projection', 'oasis7_node', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_consensus', 'oasis7_consensus_membership'}
         for spec in [codec_manifest, *codec_manifest.get('target', {}).values()]:
             for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):
                 self.assertTrue(backend.isdisjoint(spec.get(section, {})), section)

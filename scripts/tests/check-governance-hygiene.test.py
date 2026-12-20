@@ -734,6 +734,73 @@ class RustHygieneGitHubIssueTests(unittest.TestCase):
             self.assertEqual(len(audit_violations), 3, audit_violations)
             self.assertTrue(any("#900" in v and "RUST_DARK_MARKER_ISSUE_CLOSED" in v for v in audit_violations))
 
+    def test_keep_dead_code_reason_and_workspace_allow_dead_code_audit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/demo"]\n', encoding="utf-8")
+            (root / "crates/demo").mkdir(parents=True)
+            (root / "crates/demo/Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+            src = root / "crates/demo/src"
+            src.mkdir(parents=True)
+            (src / "lib.rs").write_text(
+                "// dark: #100\n#[allow(dead_code)]\nfn previously_documented() {}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            # Delete preceding `// dark: #100` while leaving `#[allow(dead_code)]` line untouched,
+            # and exercise valid vs placeholder/closed `keep(dead_code):` forms.
+            (src / "lib.rs").write_text(
+                "#[allow(dead_code)]\n"
+                "fn previously_documented() {}\n"
+                "// keep(dead_code): Viewer JS bridge JSON wire field.\n"
+                "#[allow(dead_code)]\n"
+                "fn valid_keep_comment() {}\n"
+                "#[allow(dead_code, reason = \"keep(dead_code): feature-disabled stub surface\")]\n"
+                "fn valid_keep_attr() {}\n"
+                "// keep(dead_code): todo\n"
+                "#[allow(dead_code)]\n"
+                "fn placeholder_keep_rejected() {}\n"
+                "// keep(dead_code): stub mirrors feature surface (#200)\n"
+                "#[allow(dead_code)]\n"
+                "fn keep_with_closed_issue_rejected() {}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "head"], cwd=root, check=True)
+            head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            table = {100: ("open", ""), 200: ("closed", "issue #200 is closed")}
+            diff_violations = rust_hygiene.check_allow_dead_code_comments(
+                root,
+                base_sha,
+                head_sha,
+                check_github_issues=True,
+                github_repo="nil-studio/oasis7",
+                issue_fetcher=lambda repo, num, tok: table[num],
+            )
+            self.assertEqual(len(diff_violations), 2, diff_violations)
+            self.assertTrue(any("RUST_ALLOW_DEAD_CODE_MISSING_ISSUE" in v for v in diff_violations))
+            self.assertTrue(any("RUST_ALLOW_DEAD_CODE_ISSUE_CLOSED" in v and "#200" in v for v in diff_violations))
+
+            ws_violations = rust_hygiene.check_workspace_allow_dead_code(
+                root,
+                github_repo="nil-studio/oasis7",
+                issue_fetcher=lambda repo, num, tok: table[num],
+            )
+            # Catches line 1 orphaned #[allow(dead_code)], placeholder `todo`, and closed `#200`
+            self.assertEqual(len(ws_violations), 3, ws_violations)
+            self.assertTrue(any("crates/demo/src/lib.rs:1 | RUST_ALLOW_DEAD_CODE_MISSING_ISSUE" in v for v in ws_violations))
+
+    def test_real_workspace_has_zero_unjustified_allow_dead_code(self) -> None:
+        repo_root = SCRIPTS_DIR.parent
+        self.assertEqual(rust_hygiene.check_workspace_allow_dead_code(repo_root), [])
+
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     suite = unittest.TestSuite(tests)

@@ -1,5 +1,6 @@
+use super::ViewerRuntimeLiveServer;
 use super::agency_control::AgencyControlResponse;
-use super::{ViewerResponse, ViewerRuntimeLiveServer, WorldSnapshot};
+use crate::runtime_host::archive::PlayerFlywheelReadProjectionV1;
 use oasis7_agent_api::standing_policy::StandingPolicyLifecycleEventV1 as SpEv;
 use oasis7_runtime::{
     StandingPolicyControlDispositionV1 as Disp, StandingPolicyControlStageV1 as Stage,
@@ -11,53 +12,9 @@ use oasis7_runtime_host::flywheel_projection::{
 };
 use oasis7_world_projection::{dilemma_inbox::*, starter_cognitive_folding::*};
 use oasis7_world_state::{WorldState, standing_policy::StandingPolicyAgencyControlRequestV1};
-use std::collections::{VecDeque, hash_map::DefaultHasher};
-use std::hash::{Hash, Hasher};
-use std::sync::{Mutex, OnceLock};
 
-type ProjectionCache = Mutex<VecDeque<(u64, PlayerFlywheelReadProjectionV1)>>;
-fn cache() -> &'static ProjectionCache {
-    static C: OnceLock<ProjectionCache> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(VecDeque::with_capacity(64)))
-}
 fn err(id: String, code: &str, msg: impl Into<String>) -> AgencyControlResponse {
     AgencyControlResponse::error(id, code, msg)
-}
-fn fp_of(s: &WorldSnapshot) -> Option<u64> {
-    let pg = s.player_gameplay.as_ref()?;
-    let mut h = DefaultHasher::new();
-    (s.time, s.next_event_id, s.next_action_id, s.journal_len).hash(&mut h);
-    serde_json::to_vec(pg).ok().hash(&mut h);
-    serde_json::to_vec(&s.runtime_snapshot).ok().hash(&mut h);
-    Some(h.finish())
-}
-pub(super) fn cache_snapshot_flywheel_projection(
-    s: &WorldSnapshot,
-    p: PlayerFlywheelReadProjectionV1,
-) {
-    if let (Some(k), Ok(mut g)) = (fp_of(s), cache().lock()) {
-        if g.len() >= 64 {
-            g.pop_front();
-        }
-        g.push_back((k, p));
-    }
-}
-pub(super) fn lookup_snapshot_flywheel_projection_for_response(
-    r: &ViewerResponse,
-) -> Option<PlayerFlywheelReadProjectionV1> {
-    let (ViewerResponse::Snapshot { snapshot } | ViewerResponse::ScopeSnapshot { snapshot, .. }) =
-        r
-    else {
-        return None;
-    };
-    let k = fp_of(snapshot)?;
-    cache()
-        .lock()
-        .ok()?
-        .iter()
-        .rev()
-        .find(|(x, _)| *x == k)
-        .map(|(_, v)| v.clone())
 }
 
 impl ViewerRuntimeLiveServer {
@@ -153,13 +110,13 @@ impl ViewerRuntimeLiveServer {
         AgencyControlResponse::success(id, serde_json::to_value(out).unwrap_or_default())
     }
 
-    pub(super) fn build_snapshot_flywheel_projection(
+    pub(super) fn attach_snapshot_flywheel_projection(
         &self,
         runtime_state: &WorldState,
         player_id: Option<&str>,
         agent_id: Option<&str>,
-        pg: &crate::simulator::PlayerGameplaySnapshot,
-    ) -> PlayerFlywheelReadProjectionV1 {
+        pg: &mut crate::simulator::PlayerGameplaySnapshot,
+    ) {
         let f = if self.chain_link_enabled() {
             HostAgentFlywheelFactsV1::default()
         } else {
@@ -229,18 +186,16 @@ impl ViewerRuntimeLiveServer {
             });
         let own =
             player_id.is_some() && agent_id.is_some() && f.live_owner_id.as_deref() == player_id;
-        let pi_id = pg
-            .primary_intent
-            .as_ref()
-            .and_then(|pi| pi.intent_id.as_deref());
-        let primary_intent_request_digest = if own {
-            agent_id
-                .and_then(|a| runtime_state.agents.get(a)?.intent.as_ref())
-                .filter(|i| pi_id == Some(&i.intent_id))
-                .map(|i| i.request_digest.clone())
-        } else {
-            None
-        };
+        if let Some(primary) = &mut pg.primary_intent {
+            primary.request_digest = if own {
+                agent_id
+                    .and_then(|a| runtime_state.agents.get(a)?.intent.as_ref())
+                    .filter(|i| primary.intent_id.as_deref() == Some(i.intent_id.as_str()))
+                    .map(|i| i.request_digest.clone())
+            } else {
+                None
+            };
+        }
         let (standing_policies, standing_policy_events, delegation_authorizations) = if own {
             (
                 f.standing_policies,
@@ -250,14 +205,13 @@ impl ViewerRuntimeLiveServer {
         } else {
             (Vec::new(), Vec::new(), Vec::new())
         };
-        PlayerFlywheelReadProjectionV1 {
+        pg.flywheel = Some(Box::new(PlayerFlywheelReadProjectionV1 {
             standing_policies,
             standing_policy_events,
             delegation_authorizations,
-            primary_intent_request_digest,
             dilemma_inbox,
             starter_cognitive_folding,
-        }
+        }));
     }
 }
 

@@ -1,4 +1,5 @@
 import { createBrowserGameDatabase, createBrowserOwnerIdentity } from "./browser_game_identity.js";
+import { assertNoLegacyRun } from "./browser_legacy_run_guard.js";
 import { browserControlOrigin, createBrowserControlOperation } from "./orthogonal_browser_control.js";
 import { openBrowserDelegatedSession } from "./orthogonal_browser_session.js";
 import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";
@@ -15,7 +16,8 @@ export async function continueBrowserOutbox(signal) {
     const reply = await fetch(endpoint + "/api/public/hosted-account/v2/session", {
       signal, credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store",
     });
-    if (!reply.ok) throw new Error("sign-in required");
+    if (reply.status === 401) throw Object.assign(new Error("sign-in required"), { code: "sign_in_required" });
+    if (!reply.ok) throw new Error("account lookup failed");
     const value = await reply.json();
     const id = value?.account?.account_id;
     if (value?.api_version !== 2 || value.ok !== true || value.authentication?.state !== "authenticated"
@@ -25,8 +27,17 @@ export async function continueBrowserOutbox(signal) {
   const accountId = await budget.bounded(account);
   const requireSameAccount = async () => {
     check();
-    if (await account() !== accountId) throw new Error("account changed");
+    if (await account() !== accountId) throw Object.assign(new Error("account changed"), { code: "account_changed" });
     check();
+  };
+  const beforeSend = async kind => {
+    await requireSameAccount();
+    // Signed reads can still reconcile a receipt during a deployment drain.
+    // Every original POST needs fresh exclusion evidence for this account.
+    if (kind === "authority" || kind === "resume") return;
+    if (kind !== "intent") throw new Error("unexpected Continue operation");
+    await assertNoLegacyRun({ signal });
+    await requireSameAccount();
   };
   const database = createBrowserGameDatabase();
   let session;
@@ -41,10 +52,10 @@ export async function continueBrowserOutbox(signal) {
     session = await budget.bounded(() => openBrowserDelegatedSession({
       endpoint, partitionJson, timeoutMs: budget.remaining(),
     }, owner), late => late.close());
-    const status = await budget.bounded(() => session.continueExisting(requireSameAccount));
+    const status = await budget.bounded(() => session.continueExisting(beforeSend));
     await budget.bounded(requireSameAccount);
-    return status.retained === 0 && status.oldEpochRequiresProof.length === 0
-      ? "reconciled" : "pending";
+    if (status.oldEpochRequiresProof.length) return "old_epoch_proof";
+    return status.retained === 0 ? "reconciled" : "pending";
   } finally {
     signal.removeEventListener("abort", close);
     close();
