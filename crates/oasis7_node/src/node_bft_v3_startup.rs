@@ -577,7 +577,7 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
             .map_err(|_| error("wire-3 recovered actions rejected"))?
             .retain(raw_bytes);
         let mut work = raw.len().saturating_mul(4).saturating_add(4096);
-        let paid = crate::node_bft_v3_worker::decode_paid_committed_actions(
+        let paid = super::worker::decode_paid_committed_actions(
             &value,
             &private,
             raw,
