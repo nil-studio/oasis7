@@ -1132,10 +1132,11 @@ def trace_navigable_ids(
     source: Path,
     cell: str,
     use_worktree_content: bool,
+    reference_context: str = "",
 ) -> set[str]:
     """Return only fragment IDs that navigate within the current topic."""
     identifiers: set[str] = set()
-    for link in parse_markdown_links(cell):
+    for link in parse_markdown_links(cell, reference_context):
         target_path, fragment = split_link_target(link.target)
         if not fragment or is_external_link_target(target_path):
             continue
@@ -1248,7 +1249,7 @@ def check_active_topic_trace_tables(
             declared_ids = strict_trace_ids(relation_text)
             linked_ids = set().union(
                 *(
-                    trace_navigable_ids(source, cell, use_worktree_content)
+                    trace_navigable_ids(source, cell, use_worktree_content, without_html_comments(text))
                     for cell in relation_cells
                 )
             )
@@ -1296,7 +1297,7 @@ def check_active_topic_trace_tables(
             ]
             authority_link = False
             for cell in authority_values:
-                for link in parse_markdown_links(cell):
+                for link in parse_markdown_links(cell, without_html_comments(text)):
                     target_path, fragment = split_link_target(link.target)
                     if (
                         target_path

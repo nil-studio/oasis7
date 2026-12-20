@@ -1422,8 +1422,69 @@ def scenario_svg_and_html_asset_fragments() -> None:
         assert any("trace-ref-ambiguous" in err for err in errors), errors
 
 
+
+def scenario_reference_style_links_resolve_in_upstream_clauses_and_design_cells() -> None:
+    module = load_checker()
+    prof_prd_with_ref_links = """# Sample Professional PRD
+
+### PROF-CLAUSE-001
+
+产品承接范围：[REQ-SAMPLE-001][p1]。
+
+[p1]: ../product/sample.prd.md#req-sample
+"""
+    design_with_ref_links = """# Sample Design
+
+## 2.1 需求承接与分配表
+
+| 上游 requirement（path#fragment） | 具体 obligation | 本设计条款（path#anchor） | 外部 owner | 明确排除 |
+| --- | --- | --- | --- | --- |
+| [PROF-CLAUSE-001][u1] | exact behavior | [DES-SAMPLE-001][d1] | runtime owner | non-goals |
+
+### DES-SAMPLE-001
+
+Exact design contract.
+
+## 11.1 验证映射表
+
+| 上游 requirement（path#fragment） | 本设计条款（path#anchor） | 独立 obligation | 验证方法 | evidence target | 未证明范围 |
+| --- | --- | --- | --- | --- | --- |
+| [PROF-CLAUSE-001][u1] | [DES-SAMPLE-001][d1] | exact behavior | [sample test][v1] | CI report | L5 |
+
+[u1]: sample.prd.md#prof-clause-001
+[d1]: #des-sample-001
+[v1]: ../tests/sample.test.py
+"""
+    root, _base, _head = make_repo(design_text=design_with_ref_links)
+    try:
+        prof_prd = root / "doc/system/sample.prd.md"
+        prof_prd.write_text(prof_prd_with_ref_links, encoding="utf-8")
+        assert_no_errors(module, root / DESIGN)
+    finally:
+        shutil.rmtree(root)
+
+
+def scenario_real_corpus_has_zero_traceability_warnings() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    checker = repo_root / "scripts/system-design-traceability-check.py"
+    proc = subprocess.run(
+        [sys.executable, str(checker), "--repo-root", str(repo_root), "--full-corpus"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    combined = proc.stdout + proc.stderr
+    assert proc.returncode == 0, combined
+    assert "::warning::" not in combined, combined
+    assert "::error::" not in combined, combined
+    assert "document-content: WARN" not in combined, combined
+
+
 def main() -> None:
     scenarios = (
+        scenario_reference_style_links_resolve_in_upstream_clauses_and_design_cells,
+        scenario_real_corpus_has_zero_traceability_warnings,
         scenario_svg_and_html_asset_fragments,
         scenario_formatting_advice_does_not_skip_other_relation_facts,
         scenario_single_mapping_accepts_equivalent_headers_and_order,
