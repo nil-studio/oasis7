@@ -72,7 +72,7 @@ UI 私有聚合或 API 客户端自行推导不能成为第二事实源。协议
 Trace ID: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251
 
 - 要求：在声明的设备与世界负载内，观察世界、切换目标、移动视角、打开命令及输入草稿必须保持可响应。只变化的显示内容触发相应刷新，背景动画、无关诊断和相同世界数据不得使玩家持续等待。减少展示成本不得丢失受权限约束的实体删除、目标/阻塞、动作结果或最近权威进度；过载时可减少装饰与可见细节，并明确显示正在追赶或数据不可用，不能把旧画面表示成实时结果。
-- 验收：[AC-ENTRY-PERFORMANCE-001](#ac-entry-performance-001)
+- 验收：[AC-ENTRY-PERFORMANCE-001][r32]
 - 系统设计状态：已覆盖
 - 系统设计依据：[显示投影与调度](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-render-projection)。
 - 基线：[`B-ebae` / `B-fb15`](#entry-perf-shared-baselines)。
@@ -84,7 +84,7 @@ Trace ID: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251
 <a id="ac-entry-performance-001"></a>
 ### AC-ENTRY-PERFORMANCE-001：持续响应与事实一致性
 
-- 对应要求：[REQ-ENTRY-PERFORMANCE-001](#req-entry-performance-001)。
+- 对应要求：[REQ-ENTRY-PERFORMANCE-001][r29]。
 
 在系统设计的常规与高负载场景、桌面与窄屏中，完成上述交互并达到响应预算；重复相同快照不产生重复全量转换。故障、权限变化及重连后仍正确呈现删除/不可见、结果与数据新鲜度。流畅动画或单张截图不能代签交互响应和事实一致性。
 
@@ -94,7 +94,7 @@ Trace ID: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251
 Trace ID: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae
 
 - 要求：玩家先看到可理解的入口、资源准备阶段及恢复下一步；世界图形未就绪时不得伪装为可玩。相同版本再次进入应复用可用且与当前发布绑定的已验证公共图形资源，不应无理由重复传输大文件。慢网、离线、资源缺失或完整性失败时，已有安全入口、诊断和退出仍可操作；重试只恢复资源准备，不重新提交游戏动作或改变会话权限。
-- 验收：[AC-ENTRY-PERFORMANCE-002](#ac-entry-performance-002)
+- 验收：[AC-ENTRY-PERFORMANCE-002][r31]
 - 系统设计状态：已覆盖
 - 系统设计依据：[资源交付与恢复](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-payload-delivery)。
 - 基线：[`B-ebae` / `B-fb15`](#entry-perf-shared-baselines)。
@@ -106,7 +106,7 @@ Trace ID: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae
 <a id="ac-entry-performance-002"></a>
 ### AC-ENTRY-PERFORMANCE-002：冷暖加载与安全恢复
 
-- 对应要求：[REQ-ENTRY-PERFORMANCE-002](#req-entry-performance-002)。
+- 对应要求：[REQ-ENTRY-PERFORMANCE-002][r28]。
 
 冷启动、同版本重入、版本切换、缓存被淘汰、离线及损坏资源分别满足系统预算或显示真实的失败/恢复；版本切换不混用旧资源，校验失败不进入图形就绪。准备、图形就绪、身份就绪、世界同步与可提交动作分别核验；本地资源恢复不代签后端可用或世界结果。
 
@@ -134,20 +134,20 @@ Trace ID: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b
 
 - 要求：阶段或公开 claim 的候选门禁必须把唯一玩家主验收面 `viewer` 的适用入口和该阶段要求的 L4/L5、适用 `pure_api` L1–L3 协议回归、权威 runtime/P2P 执行、恢复路径、长期经济审计、发行资产、QA 汇总与公开 claim 输入绑定到同一候选版本和证据窗口。任一输入缺失、来自不同候选、只具备局部/历史 green 或无法证明跨域对应关系时，产品结果只能保持 blocked、observer 或更窄的目标性结论；本要求不生成当前 release verdict。
 - 专业权威：[`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`][r2]、[`doc/world-simulator/prd.md`][r3]、[`doc/p2p/prd.md`][r5]、[`doc/testing/prd.md`][r4]、[`README.md`][r1]
-- 验收：[AC-ENTRY-CANDIDATE-001](#ac-entry-candidate-001)
+- 验收：[AC-ENTRY-CANDIDATE-001][r23]
 - 适用范围：同候选 `viewer` 玩家验收与适用协议回归、runtime/P2P 恢复、经济、发行资产及公开口径组合门禁。
 - 系统设计状态：已覆盖
 - 系统设计依据：[QA 候选整包接收](../../testing/design.md#release-candidate-evidence-reception)将 `viewer` 主验收面及适用 L1–L3 协议回归、Runtime/P2P 执行与恢复、长期经济、实际发行资产/材料、QA 和公开说明逐项绑定原候选/窗口及环境，先核原领域判据再核对应、缺证/冲突与 QA→产品决定→LiveOps/根 README 的交接；[官网专业设计](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-download)继续拥有网站候选快照的原子更新子范围。
 - 设计验证方法：[RC01–RC10](../../../testing-manual.md#release-candidate-reception-validation)以完整同候选正例及混身份/窗口、缺 Viewer 证据、API 低层证据替代、未知恢复、经济与材料缺证、层级替代和重试/公开交接反例核对，复用原发布模板、各领域 oracle 和 required/full 方法。
 - 实现状态：部分实现
 - 实现与验证依据：候选 bundle 已固定 git commit、runtime/world/governance/evidence refs 并校验文件/目录 hash，release gate 分步骤保留 skipped/dry-run 的 claim 边界：[release-candidate-bundle.sh](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-candidate-bundle.sh)、[release-candidate-bundle-smoke.sh](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-candidate-bundle-smoke.sh)、[release-gate.sh](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/scripts/release-gate.sh)。
-- 基线：2026-11-06 设计 `B-b09c`（含 2026-10-15 `B-dffd`）/ 2026-10-15 实现 `B-ef28`（[共同基线](#entry-gate-mode-shared-baselines)）。
+- 基线：2026-11-06 设计 `B-b09c`（含 2026-10-15 `B-dffd`）/ 2026-10-15 实现 `B-ef28`（[共同基线][r18]）。
 - 剩余范围：实现与验证仍须将 `viewer` 主验收面与适用协议回归、恢复、长期经济、全部适用发行资产和公开 claim 的真实输入接到同候选/同窗口并取得各原层级结果；现有 bundle/脚本局部实现不升级，真实素材/权利资料、运行和发布事实仍待取得。
 
 <a id="ac-entry-candidate-001"></a>
 ### AC-ENTRY-CANDIDATE-001：局部或跨候选证据不能代签整体验收
 
-- 覆盖要求：[REQ-ENTRY-CANDIDATE-001](#req-entry-candidate-001)
+- 覆盖要求：[REQ-ENTRY-CANDIDATE-001][r22]
 - 给定：一个候选版本及其入口、runtime/P2P、恢复、经济审计、发行资产、QA 和公开 claim 证据，另有局部 green、历史证据或跨候选混合的对照样例。
 - 当：产品评估阶段/公开 claim 是否满足候选门禁。
 - 则：只有同一候选且证据窗口、`viewer` 玩家主验收、适用协议回归及跨域对应关系完整的样例，才可形成候选门禁输入；任何缺证、候选漂移、局部/历史 green 或对应关系不明的样例保持 blocked、observer 或较窄的目标性结论，不能代签当前 release readiness、公开可用性或阶段自动升级。缺少 `pure_api` L4/L5 本身不构成 blocker；缺少适用的协议回归或 `viewer` 必需玩家证据仍阻断。专业 runtime/P2P/恢复、经济、QA、LiveOps 与根 README 仍各自拥有实现、证据和公开状态 authority。
@@ -158,21 +158,21 @@ Trace ID: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b
 Trace ID: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264
 
 - 要求：玩家入口必须明确其 primary mode、当前阶段、受支持能力和证据范围；viewer、pure_api、observer 或 blocked 结论不得由 alias、provider、deployment 或 session context 隐式推导或互相代签。
-- 验收：[AC-ENTRY-MODE-001](#ac-entry-mode-001)
+- 验收：[AC-ENTRY-MODE-001][r37]
 - Hosted Viewer 的[首访试玩](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)属于进入正式世界前的本机教学。玩家可用自然语言委托临时机器人，默认使用本机已就绪的端侧 AI，支持浏览器直连时也可主动使用自己的 DeepSeek Key 付费执行。机器人观察、规划并逐步执行，玩家可停止、改目标或手动接续；存档和账号选择延后到看到结果时。它沿用 viewer 展示面，不增加一种世界接入模式；按[教学隔离与转入](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#viewer-trial)分别核对端侧决策、单次付费授权、记录归属和正常准入，教学完成不能作为公开开放、真实首产或模型接入验收的证据。
 - 适用范围：`viewer`/`pure_api` 入口的唯一模式、阶段、能力及独立证据表达。
 - 系统设计状态：已覆盖
-- 系统设计依据：[逐账号首次绑定与恢复](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)承接首次注册/返回与失败恢复；[Launcher 状态与双语文案](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-state-copy)承接交付表面可见的模式与阶段边界（只打开真实支持目标，不新增 `pure_api` 启动入口，不从链 observer 推导玩家模式）；[Viewer 入口/会话/世界组合](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-entry-session-world)与[Live/Playback 上下文](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-live-playback-context)定义 `viewer` 的当前身份、阶段和受限能力；[正式 API 入口适用映射](../../world-simulator/llm/external-agent-game-api.design.md#api-primary-entry-applicability)逐声明 `pure_api` 组合接收唯一 mode、实际消费者、协商能力和独立证据（SDK、CLI、HTTP 等组件与 primary mode 分开）。
+- 系统设计依据：[逐账号首次绑定与恢复](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)承接首次注册/返回与失败恢复；[Launcher 状态与双语文案][r9]承接交付表面可见的模式与阶段边界（只打开真实支持目标，不新增 `pure_api` 启动入口，不从链 observer 推导玩家模式）；[Viewer 入口/会话/世界组合][r11]与[Live/Playback 上下文](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-live-playback-context)定义 `viewer` 的当前身份、阶段和受限能力；[正式 API 入口适用映射][r14]逐声明 `pure_api` 组合接收唯一 mode、实际消费者、协商能力和独立证据（SDK、CLI、HTTP 等组件与 primary mode 分开）。
 - 历史局部系统设计依据：[Viewer 决策模式](../../p2p/viewer-live/oasis7-viewer-live-decision-mode.design.md#vl-des-observer)仅承接 direct viewer Script observer/debug 与 launcher/gameplay/release 的证据隔离。
 - 实现状态：部分实现
 - 实现与验证依据：直接子义务为受限入口的显式能力/失败边界：[launcher 拒绝与 observer 下一步](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/run-launcher-stack.sh#L464-L467)在缺 LLM 时退出并给 direct observer/debug 下一步；[no-LLM 参数](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_viewer_runtime/src/bin/oasis7_viewer_live.rs#L324-L328)经[direct 配置消费者](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_viewer_runtime/src/bin/oasis7_viewer_live.rs#L185-L196)锁定 Script，[direct 受限能力说明](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_viewer_runtime/src/bin/oasis7_viewer_live.rs#L568-L582)明确 observer/debug only、gameplay blocked；[game-launcher 硬拒绝](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs#L340-L344)阻止 launcher 成功回退（不把缺 LLM、provider 或 deployment 推导成 primary mode）；[viewer URL 与 deployment 独立参数](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs#L967-L985)仅显式 viewer render 参数与 hosted context；另已核到 [pure API 签名动作与响应](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_cli/src/bin/oasis7_pure_api_client.rs#L213-L231)、[独立连接与 HelloV2](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_cli/src/bin/oasis7_pure_api_client.rs#L550-L582) 及 [JSON 消费者](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_cli/src/bin/oasis7_pure_api_client/support.rs#L330-L341)（虽非完整 primary-mode/阶段/证据分类，但不再将 `pure_api` 独立消费者整体列作未知）。
-- 基线：2026-11-05 设计 `B-4f6f / B-c672` / 2026-10-18 实现 `B-bca1`（[共同基线](#entry-gate-mode-shared-baselines)）。
+- 基线：2026-11-05 设计 `B-4f6f / B-c672` / 2026-10-18 实现 `B-bca1`（[共同基线][r18]）。
 - 剩余范围：实现仍须逐一接通正式 `viewer`/`pure_api` 的当前事实、消费者与同候选输出；旧 CLI 的协商、actor、原件保存及原结果查询差距沿 API 映射保留，不能写成仅欠运行测试；已有子范围不代签正式可玩、parity 或发行。
 
 <a id="ac-entry-mode-001"></a>
 ### AC-ENTRY-MODE-001：入口证据独立证明模式能力
 
-- 覆盖要求：[REQ-ENTRY-MODE-001](#req-entry-mode-001)
+- 覆盖要求：[REQ-ENTRY-MODE-001][r35]
 - 场景与结果：同一候选版本分别核对入口与 primary mode；玩家能辨认可玩、仅观察、blocked 和受支持的下一步，局部 launcher、浏览器、自动化 green 或另一模式证据不会扩大当前 claim。
 - 证据边界：模式分类、runtime/Viewer 证据和公开状态由对应专业 authority、QA 与根 README 共同确认；本产品层不保存候选 verdict。
 
@@ -182,20 +182,20 @@ Trace ID: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264
 Trace ID: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270
 
 - 要求：入口前置缺失、身份/会话失效、provider 初始化失败、模式不受支持或后端不可用时，产品必须如实呈现 blocked/observer 分类、主要原因和适用恢复路径，不得用 fallback 或自动重试伪装成功。
-- 验收：[AC-ENTRY-MODE-002](#ac-entry-mode-002)
+- 验收：[AC-ENTRY-MODE-002][r36]
 - 适用范围：前置、身份/会话、provider、模式和后端失败时的分类与真实恢复。
 - 系统设计状态：已覆盖
-- 系统设计依据：[逐账号首次绑定与恢复](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)承接首次注册/返回与失败恢复；[Launcher 状态与文案](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-state-copy)及[失败恢复](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-recovery)为真实 blocker 给出已有动作、双语提示及重验条件（无可执行恢复时保持受阻，不制造新登录或 observer fallback）；[Viewer 账号与世界恢复](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-entry-session-world)承接认证/绑定/局部列表失败与原认证尝试未知；[Viewer 同步恢复](../../world-simulator/viewer/viewer-world-navigation-uiux.design.md#r-target-04)分别呈现连接、hello、snapshot、auth sync 与可见计数（仅采用 Runtime 已发布恢复动作，不制造 Agent）；[正式 API 入口恢复](../../world-simulator/llm/external-agent-game-api.design.md#api-primary-entry-applicability)逐消费者复用原查询、精确继续和不可查询时的受阻下一步（模型/provider 失败只阻断实际依赖组合，切入口或查询不能补签原件、恢复旧写权或消除未知）。
+- 系统设计依据：[逐账号首次绑定与恢复](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)承接首次注册/返回与失败恢复；[Launcher 状态与文案][r9]及[失败恢复](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-recovery)为真实 blocker 给出已有动作、双语提示及重验条件（无可执行恢复时保持受阻，不制造新登录或 observer fallback）；[Viewer 账号与世界恢复][r11]承接认证/绑定/局部列表失败与原认证尝试未知；[Viewer 同步恢复](../../world-simulator/viewer/viewer-world-navigation-uiux.design.md#r-target-04)分别呈现连接、hello、snapshot、auth sync 与可见计数（仅采用 Runtime 已发布恢复动作，不制造 Agent）；[正式 API 入口恢复][r14]逐消费者复用原查询、精确继续和不可查询时的受阻下一步（模型/provider 失败只阻断实际依赖组合，切入口或查询不能补签原件、恢复旧写权或消除未知）。
 - 历史局部系统设计依据：[Viewer 决策模式](../../p2p/viewer-live/oasis7-viewer-live-decision-mode.design.md#vl-des-launcher)仅承接 launcher 无 LLM fail-fast、禁止 Script 成功 fallback 及 direct observer/debug 提示。
 - 实现状态：部分实现
 - 实现与验证依据：Launcher 对配置无效、禁用和启动失败给出 `ConfigError`/`Disabled`/`Unreachable`，会话请求失败清空旧 authority 快照：[control_plane.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane.rs)、[control_plane/tests.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs)、[main_chain_status.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_client_launcher/src/main_chain_status.rs)。
-- 基线：2026-11-05 设计 `B-4f6f / B-c672` / 2026-10-15 实现 `B-ef28`（[共同基线](#entry-gate-mode-shared-baselines)）。
+- 基线：2026-11-05 设计 `B-4f6f / B-c672` / 2026-10-15 实现 `B-ef28`（[共同基线][r18]）。
 - 剩余范围：正式 `viewer`/`pure_api` 各消费者的完整接线、真实失败组合、读权限变化及同候选恢复仍须实施和验证；当前 CLI 缺少的原件/增强能力适配保持明确，局部错误分类、目标合同或另一模式运行不代签完整可玩路径。
 
 <a id="ac-entry-mode-002"></a>
 ### AC-ENTRY-MODE-002：blocked 与可玩不会被静默互换
 
-- 覆盖要求：[REQ-ENTRY-MODE-002](#req-entry-mode-002)
+- 覆盖要求：[REQ-ENTRY-MODE-002][r34]
 - 场景与结果：代表性前置失败和 fallback 样例保持 blocked/observer 语义；玩家可选择修复配置、重新验证、选择受支持模式、等待或安全返回，重试不会恢复旧权限或制造世界进展。
 - 证据边界：具体错误、会话、配置和恢复动作由 Launcher/runtime/Viewer/WASM/QA authority 定义；产品层不冻结状态字段或命令。
 
@@ -205,15 +205,15 @@ Trace ID: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270
 
 - Limited preview 是面向候选版本的受控、可纠偏、可撤回体验，不等于 public launch、广泛可用或阶段自动升级。
 - 每轮 preview 必须绑定同一候选版本、primary mode、受支持入口、claim envelope 与正式反馈入口；入口不可达或被迫 fallback 时必须如实标记 blocked，不能改写为成功。
-- 反馈入口与提交结果沿 [REQ-ENTRY-PREVIEW-FEEDBACK-001](#req-entry-preview-feedback-001)；分类、处置与 blocker 重验沿 [REQ-ENTRY-PREVIEW-FEEDBACK-002](#req-entry-preview-feedback-002)。两条保留本节既有受控范围和结果边界。
+- 反馈入口与提交结果沿 [REQ-ENTRY-PREVIEW-FEEDBACK-001][r21]；分类、处置与 blocker 重验沿 [REQ-ENTRY-PREVIEW-FEEDBACK-002][r20]。两条保留本节既有受控范围和结果边界。
 - claim drift 必须在同轮纠正并留下记录；单次 callout、互动数量或无阻塞反馈都不能单独证明发行就绪。
 - QA 可以建议 pause、conditional 或 downgrade；producer 基于反馈与 QA 结论决定 continue / hold / reassess。渠道切换不改变阶段，公开状态仍只由根 `README.md` 拥有。
-- 最小反馈信息与公开资料保护沿 [REQ-ENTRY-PREVIEW-FEEDBACK-003](#req-entry-preview-feedback-003)。
+- 最小反馈信息与公开资料保护沿 [REQ-ENTRY-PREVIEW-FEEDBACK-003][r19]。
 
 - AR-1：所有入口和证据都能归一到 `viewer` 或 `pure_api`，不存在由 alias、provider、deployment 或 session context 派生的第三种模式。
 - AR-2：同一候选以 `viewer` 证明阶段、目标、阻塞、下一步、核心动作、主要因果与重连恢复；`pure_api` 保留适用的 L1–L3 协议和结构化结果回归，不独立要求 L4/L5，不代签 Viewer 体验。
 - AR-3：blocked/observer 样例能说明真实原因和恢复路径，且不会继续保留错误的 playable/parity 结论。
-- AR-4：统一候选门禁把入口、权威运行与恢复、发行资产、QA 和公开 claim 绑定到同一版本；局部或历史 green 无法代签。叶级边界由 [REQ-ENTRY-CANDIDATE-001](#req-entry-candidate-001) / [AC-ENTRY-CANDIDATE-001](#ac-entry-candidate-001) 冻结。
+- AR-4：统一候选门禁把入口、权威运行与恢复、发行资产、QA 和公开 claim 绑定到同一版本；局部或历史 green 无法代签。叶级边界由 [REQ-ENTRY-CANDIDATE-001][r22] / [AC-ENTRY-CANDIDATE-001][r23] 冻结。
 - AR-5：公开口径变更可追踪到产品决策、专业验证、QA 结论、LiveOps 同步和根 README；gate pass 不自动等于阶段升级。
 - AR-6：适用的 Launcher 受控动作如实区分可执行、阻断与结果，并给出对应恢复下一步；平台字段或适配差异、submit acceptance、近期历史与控制面可达均不被外推为跨端完全一致、结算、持久性、可玩性或发行结论。
 - LP-1：每轮 preview 都能追踪同一候选、primary mode、受支持入口、claim envelope 与反馈入口，且不会被表述为公开发布或自动升阶。
@@ -243,16 +243,16 @@ Trace ID: O7-REQ-bafbce55-b1f3-414c-98e8-2cb5e70e6d1e
 - 实现与验证依据：[runtime 请求构造](../../../crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs)；原 `crates/oasis7_client_launcher/src/feedback_window.rs`（native 反馈窗口，已移除/已下线）、`crates/oasis7_client_launcher/src/feedback_entry.rs`（native 提交与本地回落，已移除/已下线）、`crates/oasis7_client_launcher/src/feedback_window_web.rs`（Web 反馈窗口，已移除/已下线）曾有各自门控与结果消费（仅历史源码审读，不代表同候选 UI 或网络验收）。
 - 基线：2026-11-03（[`B-d210`](#entry-preview-feedback-shared-baseline)）。
 - 剩余范围：后续活跃候选仅按正式支持入口、Web `viewer` 与受支持控制面代理核验可用性、提交结果与恢复组合；本地文件和远端受理不等于人工已经接收处理。
-- 验收：[AC-ENTRY-PREVIEW-FEEDBACK-001](#ac-entry-preview-feedback-001)。
+- 验收：[AC-ENTRY-PREVIEW-FEEDBACK-001][r27]。
 
 <a id="ac-entry-preview-feedback-001"></a>
 #### AC-ENTRY-PREVIEW-FEEDBACK-001：反馈结果不会互相代签
 
-- 覆盖要求：[REQ-ENTRY-PREVIEW-FEEDBACK-001](#req-entry-preview-feedback-001)。
+- 覆盖要求：[REQ-ENTRY-PREVIEW-FEEDBACK-001][r21]。
 - 给定：同一候选声明的反馈入口，以及其实际支持的可用、拒绝、远端结果或本地保存情形。
 - 当：玩家查看入口并提交，或提交未完成、结果尚不明确。
 - 则：说明与当前路径的权威结果一致；不可用、未完成不报成功；仅本地保存不写成远端送达；恢复建议确实受支持，不暗示人工接单或世界行动已完成。
-- 方法：[入口与结果核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#support-entry-check)分别记录来源审读与实际操作。
+- 方法：[入口与结果核对][r16]分别记录来源审读与实际操作。
 
 <a id="req-entry-preview-feedback-002"></a>
 #### REQ-ENTRY-PREVIEW-FEEDBACK-002：有效反馈有处置和下一步
@@ -268,16 +268,16 @@ Trace ID: O7-REQ-9bd3819f-e0fa-489c-9f36-6dd2f415f9ef
 - 实现与验证依据：已有[渠道升级方法](../../readme/governance/readme-moltbook-liveops-runbook.md#8-升级矩阵)和专业验证入口；本轮未取得当前 preview 的实际反馈、处置、重验与结果告知记录，不能由方法存在推定闭环已执行。
 - 基线：2026-11-03（[`B-d210`](#entry-preview-feedback-shared-baseline)）。
 - 剩余范围：当前候选的有效信号分流、owner 接收、受影响 gate 重验及实际处置结果须分别留证；其他渠道不能由单一渠道记录代签。
-- 验收：[AC-ENTRY-PREVIEW-FEEDBACK-002](#ac-entry-preview-feedback-002)。
+- 验收：[AC-ENTRY-PREVIEW-FEEDBACK-002][r26]。
 
 <a id="ac-entry-preview-feedback-002"></a>
 #### AC-ENTRY-PREVIEW-FEEDBACK-002：阻断反馈进入同候选复核
 
-- 覆盖要求：[REQ-ENTRY-PREVIEW-FEEDBACK-002](#req-entry-preview-feedback-002)。
+- 覆盖要求：[REQ-ENTRY-PREVIEW-FEEDBACK-002][r20]。
 - 给定：同候选的有效阻断、体验摩擦或建议，以及可补充的新证据。
 - 当：运营与专业 owner 分流、确认影响或复核原结论。
 - 则：每条有效信号能定位分类、owner、处置理由与下一步；可复现 blocker 回到受影响专业域和当前候选 QA gate；处置或关闭记录不自动证明代码已修复、世界已恢复或公开阶段升级。
-- 方法：[分流与复核核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#support-triage-check)保留桌面案例与真实处置的不同结果。
+- 方法：[分流与复核核对][r15]保留桌面案例与真实处置的不同结果。
 
 <a id="req-entry-preview-feedback-003"></a>
 #### REQ-ENTRY-PREVIEW-FEEDBACK-003：反馈只索取最小必要信息
@@ -293,16 +293,16 @@ Trace ID: O7-REQ-eb290f7e-b49e-42dc-ba88-016ed9c87808
 - 实现与验证依据：[缺陷模板](../../../.github/ISSUE_TEMPLATE/defect.yml)提示不上传凭据/敏感日志；原 `crates/oasis7_client_launcher/src/feedback_entry.rs`（本地反馈处理，已移除/已下线）曾包含 allowlist 及有界诊断；[反馈公开读取](../../../crates/oasis7_distfs_feedback/src/feedback.rs)保留追加历史（上述源码与模板存在不证明所有输入均已脱敏或误传资料可删除）。
 - 基线：2026-11-03（[`B-d210`](#entry-preview-feedback-shared-baseline)）。
 - 剩余范围：本次告知的实际采用、各候选公开内容检查及误传处置仍待验证；统一保留/删除政策与未提供的私密入口不由本条虚构为已具备。
-- 验收：[AC-ENTRY-PREVIEW-FEEDBACK-003](#ac-entry-preview-feedback-003)。
+- 验收：[AC-ENTRY-PREVIEW-FEEDBACK-003][r25]。
 
 <a id="ac-entry-preview-feedback-003"></a>
 #### AC-ENTRY-PREVIEW-FEEDBACK-003：公开资料保持最小且不误述删除能力
 
-- 覆盖要求：[REQ-ENTRY-PREVIEW-FEEDBACK-003](#req-entry-preview-feedback-003)。
+- 覆盖要求：[REQ-ENTRY-PREVIEW-FEEDBACK-003][r19]。
 - 给定：现有公开或本地反馈路径、普通复现材料及虚构的敏感信息反例。
 - 当：准备提交、提取运营摘要、公开说明或处理误传。
 - 则：只请求必要复现信息，公开材料使用脱敏摘要和可公开定位；说明符合实际保存/复制与访问范围；未执行或无法证明的隐藏、删除、全网撤回及私密受理不得标记成功。
-- 方法：[数据与误传核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#support-data-check)使用虚构输入做静态/桌面检查，真实数据操作另按权限和渠道能力执行。
+- 方法：[数据与误传核对][r17]使用虚构输入做静态/桌面检查，真实数据操作另按权限和渠道能力执行。
 
 #### 6.1.2 发行材料与项目支持边界
 
@@ -325,7 +325,7 @@ Trace ID: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544
 - 实现与验证依据：已有 README、官网和候选发行要求；尚无本条完整范围的同候选渠道材料和专业核定记录。仓库内容可访问不证明全球发行许可。
 - 基线：2026-11-04（[基线 `B-f4f8`](#entry-support-lifecycle-shared-baselines)）。
 - 剩余范围：具体候选的渠道/地区/受众选择、适用材料实际准备和核定、当前对外入口采用与验收。
-- 验收：[AC-ENTRY-RELEASE-MATERIALS-001](#ac-entry-release-materials-001)。
+- 验收：[AC-ENTRY-RELEASE-MATERIALS-001][r24]。
 
 <a id="ac-entry-release-materials-001"></a>
 #### AC-ENTRY-RELEASE-MATERIALS-001：材料缺项会限制对应发布范围
@@ -334,7 +334,7 @@ Trace refs: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544；承接[REQ-ENTRY-RELEA
 
 - 给定同候选的实际渠道/受众声明、素材和数据用途；逐项核对有依据的适用、不适用和未知。
 - 缺少适用材料、没有真实支持证据或素材权利未核实的范围不能宣称已就绪。一个渠道的齐备结果不能扩大另一渠道或地区；后续修订保留原事实与新判定。
-- 方法：[发行材料核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-release-materials)；静态案例不等于法务、平台审核或真实发布通过。
+- 方法：[发行材料核对][r12]；静态案例不等于法务、平台审核或真实发布通过。
 
 <a id="req-entry-community-001"></a>
 #### REQ-ENTRY-COMMUNITY-001：项目社区处置应有行为依据和复核路径
@@ -346,13 +346,13 @@ Trace ID: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79
 - 要求：行为规则、受理方式、处置理由和复核方式可查；区分规则内竞争损失、正常批评、重复或偏题内容、骚扰/威胁、欺诈冒充、垃圾信息与敏感信息公开。依据实际证据和权限选择最小适当动作，必要紧急保护可以先执行并补充不泄露敏感内容的说明。原处置者有利益冲突时由其他有权限人员复核；尚无可用复核者时如实保留待复核状态。社区内容处置不改变玩家世界资产、控制权、历史或合同结果。
 - 系统设计状态：已覆盖
 - 系统设计依据：[社区行为、处置与复核](../../readme/governance/player-support-and-service-lifecycle.design.md#support-community-rules)已定义行为分类、受理与最小处置、紧急保护、真实动作结果、限制范围与复核条件（含锁定后复核可达性、利益冲突与缺独立复核者处理路径），不改变世界权利或业务结果。
-- 关联专业依赖：[原反馈分流](../../readme/governance/player-support-and-service-lifecycle.design.md#support-triage-review)、[敏感材料与数据边界][r6]及[运营责任与容量](../../readme/governance/player-support-and-service-lifecycle.design.md#support-capacity-cost)保留各自职责。
+- 关联专业依赖：[原反馈分流][r13]、[敏感材料与数据边界][r6]及[运营责任与容量](../../readme/governance/player-support-and-service-lifecycle.design.md#support-capacity-cost)保留各自职责。
 - 设计验证方法：[CM01–07][r7]分别核对批评、重复内容、规则内损失与独立骚扰、敏感误传、证据不足、利益冲突及复核不可达。
 - 实现状态：未核实
 - 实现与验证依据：已有公开 Issue 和渠道回流方法；未取得各渠道已采用本规则、具备相应权限或完成真实处置/复核的记录。
 - 基线：[`B-4c80` / `B-f4f8`](#entry-support-lifecycle-shared-baselines)。
 - 剩余范围：公开规则采用、实际管理和复核人员、可用权限、敏感报告的安全受理能力及真实案例验证；不承诺逐条答复或统一响应时限。
-- 验收：[AC-ENTRY-COMMUNITY-001](#ac-entry-community-001)。
+- 验收：[AC-ENTRY-COMMUNITY-001][r33]。
 
 <a id="ac-entry-community-001"></a>
 #### AC-ENTRY-COMMUNITY-001：竞争、批评和滥用不会混为同类
@@ -379,7 +379,7 @@ Trace ID: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9
 - 实现与验证依据：现有 Launcher 本地反馈、GitHub 和 DistFS 路径能力不同；本条没有新增私密入口、自动删除或全网擦除实现，当前技术边界见[原反馈数据合同](../../readme/governance/player-support-and-service-lifecycle.design.md#support-data-boundaries)。
 - 基线：[`B-4c80` / `B-f4f8`](#entry-support-lifecycle-shared-baselines)。
 - 剩余范围：当前持有资料、访问权限、政策告知采用、各渠道实际请求与处置验证；未知平台/地区的法定义务须按实际范围核定，不能由本条代签。
-- 验收：[AC-ENTRY-SUPPORT-DATA-001](#ac-entry-support-data-001)。
+- 验收：[AC-ENTRY-SUPPORT-DATA-001][r30]。
 
 <a id="ac-entry-support-data-001"></a>
 #### AC-ENTRY-SUPPORT-DATA-001：保留与删除说明对应实际副本
@@ -427,17 +427,17 @@ Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9；承接[REQ-ENTRY-SUPPO
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-ENTRY-CANDIDATE-001](#req-entry-candidate-001) / [AC-ENTRY-CANDIDATE-001](#ac-entry-candidate-001) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同候选 Viewer 主验收、适用协议回归、runtime/P2P、恢复、长期经济审计、发行资产、QA 与公开 claim 完整证据窗口；缺证或漂移保持窄结论，不生成当前 verdict | `test_tier_full` |
-| [REQ-ENTRY-MODE-001](#req-entry-mode-001) / [AC-ENTRY-MODE-001](#ac-entry-mode-001) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 按 AC 分别核对 viewer/pure_api 当前入口及证据，加入 alias/另一模式代签负例（待取得逐入口记录） | `test_tier_required` |
-| [REQ-ENTRY-MODE-002](#req-entry-mode-002) / [AC-ENTRY-MODE-002](#ac-entry-mode-002) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 按 AC 注入前置缺失、会话失效及后端不可用，核对 blocked/observer 和恢复下一步（待取得运行/表面记录） | `test_tier_required` |
-| [REQ-ENTRY-PERFORMANCE-001](#req-entry-performance-001) / [AC-ENTRY-PERFORMANCE-001](#ac-entry-performance-001) | `viewer_engineer` / `qa_engineer` | [显示投影与调度](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-render-projection) | 同候选多负载/多屏交互、数据新鲜度和转换次数；目标设计，运行验收待实施 | `test_tier_required`；真实浏览器 S6 |
-| [REQ-ENTRY-PERFORMANCE-002](#req-entry-performance-002) / [AC-ENTRY-PERFORMANCE-002](#ac-entry-performance-002) | `viewer_engineer` / `qa_engineer` | [资源交付与恢复](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-payload-delivery) | 冷/热加载、缓存淘汰、版本切换、损坏/离线和实部署压缩；目标设计，运行验收待实施 | `test_tier_required`；真实浏览器 S6 |
-| [REQ-ENTRY-PREVIEW-FEEDBACK-001](#req-entry-preview-feedback-001) / [AC-ENTRY-PREVIEW-FEEDBACK-001](#ac-entry-preview-feedback-001) | `liveops_community` / `viewer_engineer` / `qa_engineer` | [支持入口与结果](../../readme/governance/player-support-and-service-lifecycle.design.md#support-entry-results) | [入口核对方法](../../readme/governance/player-support-and-service-lifecycle.manual.md#support-entry-check)；静态、桌面与实际提交分别留证，不由本地保存或受理推定人工处理 | `test_tier_required`；实际入口按原 S6/Launcher 方法 |
-| [REQ-ENTRY-PREVIEW-FEEDBACK-002](#req-entry-preview-feedback-002) / [AC-ENTRY-PREVIEW-FEEDBACK-002](#ac-entry-preview-feedback-002) | `liveops_community` / `qa_engineer` / `producer_system_designer` | [分流与复核](../../readme/governance/player-support-and-service-lifecycle.design.md#support-triage-review) | [分流核对方法](../../readme/governance/player-support-and-service-lifecycle.manual.md#support-triage-check)；实际 owner、处置和同候选重验记录待取得 | `test_tier_required`；人工运营核对，受影响专业域沿原 tier |
-| [REQ-ENTRY-PREVIEW-FEEDBACK-003](#req-entry-preview-feedback-003) / [AC-ENTRY-PREVIEW-FEEDBACK-003](#ac-entry-preview-feedback-003) | `liveops_community` / `qa_engineer` / 对应数据与安全 owner | [支持数据边界](../../readme/governance/player-support-and-service-lifecycle.design.md#support-data-boundaries) | [数据与误传方法](../../readme/governance/player-support-and-service-lifecycle.manual.md#support-data-check)；虚构材料审读不代签真实隐私、复制或删除结果 | `test_tier_required`；真实数据操作另按授权与原方法 |
-| [REQ-ENTRY-RELEASE-MATERIALS-001](#req-entry-release-materials-001) / [AC-ENTRY-RELEASE-MATERIALS-001](#ac-entry-release-materials-001) | 同表首三角色及平台/数据 owner | [发行材料条款](../../readme/governance/player-support-and-service-lifecycle.design.md#support-release-materials) | [发行材料核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-release-materials)（同表首静态核对边界） | `test_tier_required` |
-| [REQ-ENTRY-COMMUNITY-001](#req-entry-community-001) / [AC-ENTRY-COMMUNITY-001](#ac-entry-community-001) | 同表首三角色及平台/数据 owner | [社区规则条款](../../readme/governance/player-support-and-service-lifecycle.design.md#support-community-rules) | [社区处置核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-community-disposition)（同表首静态核对边界） | `test_tier_required` |
-| [REQ-ENTRY-SUPPORT-DATA-001](#req-entry-support-data-001) / [AC-ENTRY-SUPPORT-DATA-001](#ac-entry-support-data-001) | 同表首三角色及平台/数据 owner | [保留与请求条款](../../readme/governance/player-support-and-service-lifecycle.design.md#support-retention-requests) | [保留与数据请求核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-retention-requests)（同表首静态核对边界） | `test_tier_required` |
+| [REQ-ENTRY-CANDIDATE-001][r22] / [AC-ENTRY-CANDIDATE-001][r23] | `producer_system_designer` | [game/prd][r10] | 同候选 Viewer 主验收、适用协议回归、runtime/P2P、恢复、长期经济审计、发行资产、QA 与公开 claim 完整证据窗口；缺证或漂移保持窄结论，不生成当前 verdict | `test_tier_full` |
+| [REQ-ENTRY-MODE-001][r35] / [AC-ENTRY-MODE-001][r37] | `producer_system_designer` | [game/prd][r10] | 按 AC 分别核对 viewer/pure_api 当前入口及证据，加入 alias/另一模式代签负例（待取得逐入口记录） | `test_tier_required` |
+| [REQ-ENTRY-MODE-002][r34] / [AC-ENTRY-MODE-002][r36] | `producer_system_designer` | [game/prd][r10] | 按 AC 注入前置缺失、会话失效及后端不可用，核对 blocked/observer 和恢复下一步（待取得运行/表面记录） | `test_tier_required` |
+| [REQ-ENTRY-PERFORMANCE-001][r29] / [AC-ENTRY-PERFORMANCE-001][r32] | `viewer_engineer` / `qa_engineer` | [显示投影与调度](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-render-projection) | 同候选多负载/多屏交互、数据新鲜度和转换次数；目标设计，运行验收待实施 | `test_tier_required`；真实浏览器 S6 |
+| [REQ-ENTRY-PERFORMANCE-002][r28] / [AC-ENTRY-PERFORMANCE-002][r31] | `viewer_engineer` / `qa_engineer` | [资源交付与恢复](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-payload-delivery) | 冷/热加载、缓存淘汰、版本切换、损坏/离线和实部署压缩；目标设计，运行验收待实施 | `test_tier_required`；真实浏览器 S6 |
+| [REQ-ENTRY-PREVIEW-FEEDBACK-001][r21] / [AC-ENTRY-PREVIEW-FEEDBACK-001][r27] | `liveops_community` / `viewer_engineer` / `qa_engineer` | [支持入口与结果](../../readme/governance/player-support-and-service-lifecycle.design.md#support-entry-results) | [入口核对方法][r16]；静态、桌面与实际提交分别留证，不由本地保存或受理推定人工处理 | `test_tier_required`；实际入口按原 S6/Launcher 方法 |
+| [REQ-ENTRY-PREVIEW-FEEDBACK-002][r20] / [AC-ENTRY-PREVIEW-FEEDBACK-002][r26] | `liveops_community` / `qa_engineer` / `producer_system_designer` | [分流与复核][r13] | [分流核对方法][r15]；实际 owner、处置和同候选重验记录待取得 | `test_tier_required`；人工运营核对，受影响专业域沿原 tier |
+| [REQ-ENTRY-PREVIEW-FEEDBACK-003][r19] / [AC-ENTRY-PREVIEW-FEEDBACK-003][r25] | `liveops_community` / `qa_engineer` / 对应数据与安全 owner | [支持数据边界][r6] | [数据与误传方法][r17]；虚构材料审读不代签真实隐私、复制或删除结果 | `test_tier_required`；真实数据操作另按授权与原方法 |
+| [REQ-ENTRY-RELEASE-MATERIALS-001](#req-entry-release-materials-001) / [AC-ENTRY-RELEASE-MATERIALS-001][r24] | 同表首三角色及平台/数据 owner | [发行材料条款](../../readme/governance/player-support-and-service-lifecycle.design.md#support-release-materials) | [发行材料核对][r12]（同表首静态核对边界） | `test_tier_required` |
+| [REQ-ENTRY-COMMUNITY-001](#req-entry-community-001) / [AC-ENTRY-COMMUNITY-001][r33] | 同表首三角色及平台/数据 owner | [社区规则条款](../../readme/governance/player-support-and-service-lifecycle.design.md#support-community-rules) | [社区处置核对][r7]（同表首静态核对边界） | `test_tier_required` |
+| [REQ-ENTRY-SUPPORT-DATA-001](#req-entry-support-data-001) / [AC-ENTRY-SUPPORT-DATA-001][r30] | 同表首三角色及平台/数据 owner | [保留与请求条款](../../readme/governance/player-support-and-service-lifecycle.design.md#support-retention-requests) | [保留与数据请求核对][r8]（同表首静态核对边界） | `test_tier_required` |
 
 [r1]: ../../../README.md
 [r2]: ../../world-runtime/prd.md
@@ -447,3 +447,32 @@ Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9；承接[REQ-ENTRY-SUPPO
 [r6]: ../../readme/governance/player-support-and-service-lifecycle.design.md#support-data-boundaries
 [r7]: ../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-community-disposition
 [r8]: ../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-retention-requests
+[r9]: ../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-state-copy
+[r10]: ../../game/prd.md#3-player-facing-authority-boundary
+[r11]: ../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-entry-session-world
+[r12]: ../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-release-materials
+[r13]: ../../readme/governance/player-support-and-service-lifecycle.design.md#support-triage-review
+[r14]: ../../world-simulator/llm/external-agent-game-api.design.md#api-primary-entry-applicability
+[r15]: ../../readme/governance/player-support-and-service-lifecycle.manual.md#support-triage-check
+[r16]: ../../readme/governance/player-support-and-service-lifecycle.manual.md#support-entry-check
+[r17]: ../../readme/governance/player-support-and-service-lifecycle.manual.md#support-data-check
+[r18]: #entry-gate-mode-shared-baselines
+[r19]: #req-entry-preview-feedback-003
+[r20]: #req-entry-preview-feedback-002
+[r21]: #req-entry-preview-feedback-001
+[r22]: #req-entry-candidate-001
+[r23]: #ac-entry-candidate-001
+[r24]: #ac-entry-release-materials-001
+[r25]: #ac-entry-preview-feedback-003
+[r26]: #ac-entry-preview-feedback-002
+[r27]: #ac-entry-preview-feedback-001
+[r28]: #req-entry-performance-002
+[r29]: #req-entry-performance-001
+[r30]: #ac-entry-support-data-001
+[r31]: #ac-entry-performance-002
+[r32]: #ac-entry-performance-001
+[r33]: #ac-entry-community-001
+[r34]: #req-entry-mode-002
+[r35]: #req-entry-mode-001
+[r36]: #ac-entry-mode-002
+[r37]: #ac-entry-mode-001

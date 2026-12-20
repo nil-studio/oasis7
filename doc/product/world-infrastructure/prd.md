@@ -46,7 +46,7 @@
 ### 非权威迁移索引
 
 - 连续性 CR-1/2 的产品语义由本模块活跃专题 DC-1/DC-2 与 DE-1/DE-3 接收；CR-3/4/5/6 的跨模块产品映射见产品总入口。原 CR-1..6 条款及完整映射保留在 Git 历史提交 `a83c57893de2ec4217fb7c1a04d30575ebd783e6`，仅作为来源 provenance，不构成 active authority 或验收。
-- 区域 charter、地点 tenure 与公共融资已由世界规则与玩法系统的区域专题接收，不构成本模块 authority。工业/市场/保供产品语义已由世界规则与玩法系统接收；对应专题和稳定条款由该模块根入口列出，本模块不重复声明 authority。PRD-GAME-018 消费对应的 GR/SC31/ES 产品锚点见[世界规则与玩法系统模块入口](../world-rules-core-gameplay/prd.md)。消费/组合说明：普通治理当前接收与 GG-1..5 历史映射见世界规则与玩法系统[模块入口](../world-rules-core-gameplay/prd.md)中的普通共同决策专题 §6.3；本模块不拥有该产品 authority。原 frontier 与区域能力/扩展迁移债务已由世界规则与玩法系统吸收，不再保留在本模块索引。
+- 区域 charter、地点 tenure 与公共融资已由世界规则与玩法系统的区域专题接收，不构成本模块 authority。工业/市场/保供产品语义已由世界规则与玩法系统接收；对应专题和稳定条款由该模块根入口列出，本模块不重复声明 authority。PRD-GAME-018 消费对应的 GR/SC31/ES 产品锚点见[世界规则与玩法系统模块入口][r4]。消费/组合说明：普通治理当前接收与 GG-1..5 历史映射见世界规则与玩法系统[模块入口][r4]中的普通共同决策专题 §6.3；本模块不拥有该产品 authority。原 frontier 与区域能力/扩展迁移债务已由世界规则与玩法系统吸收，不再保留在本模块索引。
 
 此前的区域设施、市场/工业、charter、frontier 与普通治理分册已从本模块退休：它们是上层 gameplay/world-rule 产品语义，不能再作为基础设施的 taxonomy 或验收门槛。对应专业域与其他产品模块继续拥有其规则、实现合同和现状证据；本次退休不宣称这些能力已迁移、实现或公开可用。
 
@@ -173,7 +173,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 - Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39, O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46。
 - 系统设计状态：部分覆盖
-- 系统设计依据：合法 profile、持久提交和交接的 [P2P 编排](../../p2p/design.md#des-p2p-authority-profiles)、[目标 BFT 证书验证](../../p2p/design.md#des-p2p-target-bft)及 [runtime 证明绑定](../../world-runtime/design.md#runtime-deterministic-design)已有明确接收；错误 profile/epoch/证书拒绝与 H/H+1 不可撤回分别保留。
+- 系统设计依据：合法 profile、持久提交和交接的 [P2P 编排](../../p2p/design.md#des-p2p-authority-profiles)、[目标 BFT 证书验证](../../p2p/design.md#des-p2p-target-bft)及 [runtime 证明绑定][r3]已有明确接收；错误 profile/epoch/证书拒绝与 H/H+1 不可撤回分别保留。
 - 实现状态：部分实现
 - 实现与验证依据：正式读面 canonical cut 绑定、执行桥 committed height 连续性，以及 prototype validator membership/stake 拒绝代码已交付。 [crates/oasis7/src/world_service/formal_read_service.rs L20-L49][infra-url-1]；[crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs L336-L438](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs#L336-L438)；[crates/oasis7_consensus/src/node_pos.rs L99-L169](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_consensus/src/node_pos.rs#L99-L169)。测试定义：[crates/oasis7/src/world_service/formal_read_adapter_tests.rs L11-L74](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/world_service/formal_read_adapter_tests.rs#L11-L74)；[crates/oasis7_proto/src/distributed_finality_tests.rs L211-L340](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_proto/src/distributed_finality_tests.rs#L211-L340)。[相关历史交付/跟踪 #4683](https://github.com/nil-studio/oasis7/pull/4683)。
 - 剩余范围：设计：BFT lock/unlock、timeout/new-round、anti-double-sign、集合转换和分区恢复的完整算法/接口仍未闭合；受控权威目标设计不代签真实旧写者隔离或独立故障域执行；本轮实现与验证细化：单权威双故障域持久/旧写者隔离、BFT quorum/round、合法 profile 激活与错误 profile/epoch/证书的整条组合未核清；不能汇总局部验证器为完整唯一权威历史。
@@ -206,7 +206,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 - Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4。
 - 系统设计状态：部分覆盖
-- 系统设计依据：[P2P 信任链](../../p2p/design.md#des-p2p-target-recovery)与 [runtime 恢复](../../world-runtime/design.md#runtime-recovery-design)已逐环接收身份、激活、checkpoint、snapshot、replay、root 及失败隔离；QA V-RECOVERY 保留不同恢复入口。
+- 系统设计依据：[P2P 信任链](../../p2p/design.md#des-p2p-target-recovery)与 [runtime 恢复][r1]已逐环接收身份、激活、checkpoint、snapshot、replay、root 及失败隔离；QA V-RECOVERY 保留不同恢复入口。
 - 实现状态：部分实现
 - 实现与验证依据：同[`V3` 启动恢复共同证据](#infra-shared-review-baselines)。
 - 剩余范围：设计：bootstrap/state-sync/pruning/archive/灾备所有入口的具体材料与恢复编排尚未全核清；现有局部恢复不能替代 BFT/灾备证明及停止 serving/voting 的全组合。
@@ -221,7 +221,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 - Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607, O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc。
 - 系统设计状态：部分覆盖
-- 系统设计依据：[确定性与证明绑定](../../world-runtime/design.md#runtime-deterministic-design)、[版本激活与历史重放](../../world-runtime/design.md#runtime-version-design)及 [P2P 重执行](../../p2p/design.md#des-p2p-receipt-finality)分别承接相同输入、全活动验证者和版本拒绝边界。
+- 系统设计依据：[确定性与证明绑定][r3]、[版本激活与历史重放](../../world-runtime/design.md#runtime-version-design)及 [P2P 重执行](../../p2p/design.md#des-p2p-receipt-finality)分别承接相同输入、全活动验证者和版本拒绝边界。
 - 实现状态：部分实现
 - 实现与验证依据：execution driver 以 committed context 执行并校验/保存 execution state root；determinism 回归比较不同node provenance的两driver根和执行hash。 [源码/回归定义][infra-url-2]、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/determinism.rs)（[`B-ef28` / `#4695`](#infra-shared-review-baselines)）。
 - 剩余范围：设计：完整 activation ledger、工件/readiness/rollback 及两 profile 的跨验证者组合仍未闭合；已有本地 release lane 不能代替治理激活历史。
@@ -254,7 +254,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 - Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4。
 - 系统设计状态：部分覆盖
-- 系统设计依据：[runtime 同世界恢复](../../world-runtime/design.md#runtime-recovery-design)和 [P2P 恢复信任链](../../p2p/design.md#des-p2p-target-recovery)明确错误/缺失/冲突世界隔离、保留历史、不以替代 endpoint 或本地世界冒充恢复。
+- 系统设计依据：[runtime 同世界恢复][r1]和 [P2P 恢复信任链](../../p2p/design.md#des-p2p-target-recovery)明确错误/缺失/冲突世界隔离、保留历史、不以替代 endpoint 或本地世界冒充恢复。
 - 实现状态：部分实现
 - 实现与验证依据：同[`V3` 启动恢复共同证据](#infra-shared-review-baselines)。
 - 剩余范围：设计：全部恢复入口与消费者的 unavailable/isolation 表达、pending/receipt 连续性 DTO 仍未全闭合；Viewer 的恢复表述及完整同世界组合仍需各自运行证据。
@@ -269,7 +269,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 - Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4, O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b。
 - 系统设计状态：部分覆盖
-- 系统设计依据：[P2P 服务闸门](../../p2p/design.md#des-p2p-target-service-gate)、[runtime 恢复](../../world-runtime/design.md#runtime-recovery-design)与[日志后缀独立续跑](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)分别承接只读/可服务/隔离、闸门回退、receipt 0/1 和非空历史后正向对照。
+- 系统设计依据：[P2P 服务闸门](../../p2p/design.md#des-p2p-target-service-gate)、[runtime 恢复][r1]与[日志后缀独立续跑](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)分别承接只读/可服务/隔离、闸门回退、receipt 0/1 和非空历史后正向对照。
 - 实现状态：部分实现
 - 实现与验证依据：recovery predecessor 从不变 origin 顺序 replay 到精确 checkpoint，越过目标或缺历史拒绝；正式发布另外校验 canonical cut 与 manifest。 [crates/oasis7/src/world_service/formal_recovery_lineage.rs L12-L33](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/world_service/formal_recovery_lineage.rs#L12-L33)；[crates/oasis7/src/world_service/formal_read_service.rs L20-L49][infra-url-1]。测试定义：[crates/oasis7/src/world_service/formal_recovery_lineage_tests.rs](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/world_service/formal_recovery_lineage_tests.rs)。[相关历史交付/跟踪 #4838](https://github.com/nil-studio/oasis7/issues/4838)。 本轮追加 formal-live 子范围：formal HTTP 准入在 ready=false 时于入队前拒绝，degraded 仅保留最后 qualified CommitRef 的精确只读；writer 经正式 proof 校验后才推进并发布 cut。 [准入与只读](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L594-L634)、[准入](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L784-L861)、[提交发布](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer.rs#L965-L1081)。 [C06 定义](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_protected_availability_tests.rs#L38-L226)覆盖副本失联、原 GameTaskCreate 恢复及重试同结果；测试 ignored、本轮未运行，不是 full 或合法新配方通过；本轮未核清这些实现的精确交付 PR/Task，[#4838](https://github.com/nil-studio/oasis7/issues/4838) 仅承接剩余恢复验收。
 - 核对日期与基线：2026-10-17（基线 `B-3c0a` 及 formal-live `bab8990c` 补查）。
@@ -547,8 +547,8 @@ node-side attestation submit 返回结构化成功或失败响应；无效请求
 | SC-5 | committed-only 消费；待决无资格或效果；恢复按当前条件重审且 receipt 才改变结论；互斥 lineage 首个有效 receipt 唯一胜出并原子终止其余成员；拒绝/过期仅终止自身，独立 intent 可并发；原请求与撤回/替代真实关联可读 | [REQ-DWE-002](deterministic-world-execution.prd.md#req-dwe-002)、[REQ-DWE-003](deterministic-world-execution.prd.md#req-dwe-003)及 DE-2；runtime/P2P 拥有顺序、去重和回执，Agent/Viewer/入口拥有消费与反馈，QA 核对竞态及独立请求负例 |
 | SC-6 | 同一世界 checkpoint/snapshot、replay、root 验证链；缺失、冲突、错误世界隔离且不接受新权威 intent；已提交历史保留，未 final 请求不被静默确认、取消、重放或迁移；替代世界不是恢复副作用 | [REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)、DE-3 与根恢复身份边界；P2P/runtime/运维负责连续性与隔离，Viewer 负责恢复表述，跨世界迁移须独立产品决策，QA 核对身份负例 |
 | SC-7 | 同候选只读、可服务、受阻/隔离与闸门回退；历史验证不足以开放写入，追加/finality/版本/head 同时成立；不成立时 receipt 为 0；成立后 pending 当前条件重审、无期限/优先级继承且至多一次效果；合法检查点加非空事件历史恢复后的新请求与模块行动分别通过不中断对照，合法新配方完成一次；回退不改已确认历史；blocker/下一步可读 | [AC-DCS-002](distributed-consensus-and-state-availability.prd.md#ac-dcs-002)、[AC-DCS-005](distributed-consensus-and-state-availability.prd.md#ac-dcs-005)及 DC-5；P2P/runtime 拥有服务闸门，运维捕获恢复窗口，消费者投影真实等级，QA 核对状态转换、正向续跑及每个 intent 的 receipt |
-| SC-8 | 同世界/版本/immutable root 的代表性工业流水线；child identity 在首个不可逆效果前校验；accepted 不等于预留；有界独占 hold 与满载背压；同一事件释放与 fresh snapshot 重评各一次；因果变化 linked revision/child；retry/restore/replay 无第二效果；数量、最早 blocker、复查边界可读 | 根工业跨域边界及 [runtime 工业权威矩阵](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix)、[工业资源流合同](../../world-simulator/m4/industrial-resource-flow-contract.prd.md)；runtime 拥有跨阶段因果与单次效果，玩法 authority 拥有资源/容量规则，Agent/Viewer/API 拥有投影，QA 判定整条流水线 |
-| SC-9 | 四个边界分别成对注入权威与非权威 outage；提交前无效果，提交后保留实际数量与 lineage；恢复 fresh snapshot 重评与 disposition 各一次；只有 gameplay canonical interruption 可将当前未完成 candidate 的 W reset 一次；读面仅 stale/unknown/reconcile 且不改世界/W；Agent/Viewer/API 同义；固定 baseline、真实 provider 与 required/full 环境限制全部保留 | 根工业 outage 边界、[工业资源流合同](../../world-simulator/m4/industrial-resource-flow-contract.prd.md)及 [gameplay 稳定产线合同](../../game/gameplay/gameplay-top-level-design.prd.md)；runtime 判定权威依赖与恢复效果，gameplay 拥有 W/window 处置，消费者拥有跨入口一致性，QA 拥有四边界成对矩阵与真实环境证据 |
+| SC-8 | 同世界/版本/immutable root 的代表性工业流水线；child identity 在首个不可逆效果前校验；accepted 不等于预留；有界独占 hold 与满载背压；同一事件释放与 fresh snapshot 重评各一次；因果变化 linked revision/child；retry/restore/replay 无第二效果；数量、最早 blocker、复查边界可读 | 根工业跨域边界及 [runtime 工业权威矩阵](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix)、[工业资源流合同][r2]；runtime 拥有跨阶段因果与单次效果，玩法 authority 拥有资源/容量规则，Agent/Viewer/API 拥有投影，QA 判定整条流水线 |
+| SC-9 | 四个边界分别成对注入权威与非权威 outage；提交前无效果，提交后保留实际数量与 lineage；恢复 fresh snapshot 重评与 disposition 各一次；只有 gameplay canonical interruption 可将当前未完成 candidate 的 W reset 一次；读面仅 stale/unknown/reconcile 且不改世界/W；Agent/Viewer/API 同义；固定 baseline、真实 provider 与 required/full 环境限制全部保留 | 根工业 outage 边界、[工业资源流合同][r2]及 [gameplay 稳定产线合同](../../game/gameplay/gameplay-top-level-design.prd.md)；runtime 判定权威依赖与恢复效果，gameplay 拥有 W/window 处置，消费者拥有跨入口一致性，QA 拥有四边界成对矩阵与真实环境证据 |
 | SC-10 | 提交前识别 global 与隔离 local 的目标身份；intent/receipt/result 同世界；local receipt 不证明 global effect；身份缺失或不匹配不得接受或呈现为 global effect | 根世界身份边界及 [消费者专业 PRD](../../world-simulator/prd.md)；runtime 拥有身份校验，Agent/Viewer/API 各自拥有 scope 表达，QA 核对跨世界提交、replay 与 receipt reuse 负例 |
 
 表中的分配不改变 §5 成功标准的测试层级。专题局部检查不能替代根 SC 的同候选组合证据；SC-9 的 `test_tier_required` 确定性矩阵与真实 provider API parity、以及 `test_tier_full` 增加的真实浏览器和 provider-backed Agent parity 是分别适用的义务，不能互相代签。
@@ -601,3 +601,7 @@ SC-5/7/8/9/10 的跨读面合同还由 [`Agent 消费`](../../world-simulator/ll
 [infra-url-7]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/driver_authoritative_recovery.rs
 [infra-sr2-rel]: ../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-node-release
 [infra-sr2-qual]: ../../world-runtime/module/online-module-release-legality-closure-2026-03-08.prd.md#sr2-product-release-quality
+[r1]: ../../world-runtime/design.md#runtime-recovery-design
+[r2]: ../../world-simulator/m4/industrial-resource-flow-contract.prd.md
+[r3]: ../../world-runtime/design.md#runtime-deterministic-design
+[r4]: ../world-rules-core-gameplay/prd.md

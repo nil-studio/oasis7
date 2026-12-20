@@ -1,12 +1,11 @@
 use super::*;
-use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
 #[allow(clippy::duplicate_mod)]
 #[path = "incremental_scaling_and_genesis_harness.rs"]
 mod scaling_harness;
 #[allow(clippy::duplicate_mod)]
 #[path = "incremental_unchanged_value_scaling_harness.rs"]
 mod unchanged_harness;
-use std::cell::Cell;
+
 fn seed_sized(
     store: &IncrementalPageStore,
     memory: &MemoryBudget,
@@ -54,40 +53,28 @@ fn seed_sized(
         2 << 20,
     )
 }
+
 fn exercise_unchanged_signature(sizes: &[usize]) {
-    let compression = if cfg!(feature = "test_tier_full") {
-        PageCompression::Zstd
-    } else {
-        PageCompression::Raw
-    };
+    let compression = unchanged_harness::tier_page_compression();
     let mut samples = Vec::new();
     for &text in sizes {
         let directory = Directory::new();
-        let path = directory.0.join("scale");
-        let roots = {
-            let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
-            let _source = memory
-                .reserve(text + (256 << 10), MemoryClass::Ordinary)
-                .unwrap();
-            let mut original = source();
-            original.reward_mint_records[0].signature = "x".repeat(text);
-            let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
-            seed_sized(&store, &memory, &original, text)
-        };
-        // Original World, source store and producing pool are gone; complete bootstrap
-        // consumes Recovery4MiB before any ordinary operation or inherited closure.
-        let memory = MemoryBudget::new(24 << 20, 4 << 20).unwrap();
-        let _roots = memory.reserve(8192, MemoryClass::Recovery).unwrap();
-        let store =
-            IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Recovery)
-                .unwrap();
+        let (roots, memory, _roots, store) = unchanged_harness::produce_and_reopen_recovery_store(
+            &directory.0.join("scale"),
+            text,
+            compression,
+            |store, memory| {
+                let mut original = source();
+                original.reward_mint_records[0].signature = "x".repeat(text);
+                seed_sized(store, memory, &original, text)
+            },
+        );
         let (family, forbidden) = {
             let state = store
                 .state_session(physical(), MemoryClass::Recovery)
                 .unwrap();
             let values = store.value_session(physical());
-            let mut io = logical();
-            let mut keys = unchanged_harness::default_key_budget();
+            let (mut io, mut keys) = (logical(), unchanged_harness::default_key_budget());
             let mut context = ctx!(
                 &roots.state[0],
                 &state,
@@ -113,29 +100,26 @@ fn exercise_unchanged_signature(sizes: &[usize]) {
                 .iter()
                 .find(|r| r.namespace == StateNamespaceV1::Authorization)
                 .unwrap();
-            let key = RewardRecordKeyV1 {
-                kind: RewardRecordKindV1::Mint,
-                index: 0,
-            };
-            let record = open_qualified_reward_record_v1(key, &roots, &family, &mut context)
-                .unwrap()
-                .unwrap();
-            let mut semantic = b"oasis7.iws.semantic-key.v1\0".to_vec();
-            semantic.extend_from_slice(&[5, 0, 1]);
-            semantic.extend_from_slice(&9u64.to_be_bytes());
-            semantic.extend_from_slice(b"signature");
-            let field = FieldDescriptor {
-                owner: FieldOwner::WorldState,
-                name: "reward_mint_records",
-                shape: FieldShape::Ordered,
-                destination: FieldDestination::State(StateNamespaceV1::Authorization),
-            };
-            let signature = WorldFieldKeyV1::new(
-                field,
-                WorldFieldRecordKindV1::Entry,
-                Some(*blake3::hash(&semantic).as_bytes()),
+            let record = open_qualified_reward_record_v1(
+                RewardRecordKeyV1 {
+                    kind: RewardRecordKindV1::Mint,
+                    index: 0,
+                },
+                &roots,
+                &family,
+                &mut context,
             )
+            .unwrap()
             .unwrap();
+            let signature = unchanged_harness::relative_text_entry_key(
+                FieldDescriptor {
+                    owner: FieldOwner::WorldState,
+                    name: "reward_mint_records",
+                    shape: FieldShape::Ordered,
+                    destination: FieldDestination::State(StateNamespaceV1::Authorization),
+                },
+                "signature",
+            );
             let id = record
                 .root()
                 .get(signature.as_bytes(), &state)
@@ -143,64 +127,7 @@ fn exercise_unchanged_signature(sizes: &[usize]) {
                 .unwrap();
             (family, id)
         };
-        let parent = scaling_harness::test_parent(roots.clone());
-        let live = parent.fence().unwrap();
-        let state = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        let values = store.value_session(physical());
-        let hits = Cell::new(0u64);
-        let calls = Cell::new(0usize);
-        let source = scaling_harness::ForbidValue {
-            source: &values,
-            forbidden_id: forbidden,
-            error: "unchanged mint signature was scanned",
-            hits: &hits,
-            calls: Some(&calls),
-            max_read: None,
-        };
-        let mut tx = unchanged_harness::begin_scaling_tx(
-            parent.clone(),
-            &state,
-            &memory,
-            TransactionLimits {
-                max_reads: 32,
-                max_writes: 8,
-                max_facts: 4,
-                max_pending_node_bytes: 4 << 20,
-            },
-        );
-        let mut read_io = unchanged_harness::scaling_io(logical(), 4096, 512 << 10, None);
-        let mut keys = unchanged_harness::default_key_budget();
-        let mut overlay = WorldFieldOverlayContextV1 {
-            transaction: &mut tx,
-            values: ValueReadContext {
-                source: &source,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut read_io,
-            },
-            key_work: &mut keys,
-            semantic_bytes: 4096,
-            record_bytes: 8192,
-            take_state_error: || state.take_read_error().map(state_error),
-            cancelled: || false,
-        };
-        let mut writer = store.value_session(physical());
-        let mut write_io = unchanged_harness::scaling_io(logical(), 8192, 512 << 10, Some(1 << 20));
-        let mut write_keys = unchanged_harness::default_key_budget();
-        let mut write = MemberRecordWriteContext {
-            sink: &mut writer,
-            memory: &memory,
-            io: &mut write_io,
-            key_work: &mut write_keys,
-            limits: MemberRecordLimitsV1 {
-                semantic_bytes: 4096,
-                payload_bytes: 165,
-                record_bytes: 8192,
-            },
-            cancelled: || false,
-        };
+
         let minted = NodeRewardMintRecord {
             epoch_index: 7,
             node_id: "append node".into(),
@@ -210,85 +137,56 @@ fn exercise_unchanged_signature(sizes: &[usize]) {
             signer_node_id: "append signer".into(),
             signature: "tiny append signature".into(),
         };
-        let guard = overlay.transaction.guard();
-        let _appended = append_qualified_reward_mint_v1(
-            RewardMintAppendV1 {
-                expected_length: 3,
-                source: &minted,
-                family: &family,
+        let (sender, recv, sc, tc) = unchanged_harness::run_owner_pass_unchanged_step(
+            (&store, &memory, &roots),
+            (
+                forbidden,
+                "unchanged mint signature was scanned",
+                "reward signature",
+                text,
+            ),
+            (false, 2),
+            (physical(), logical(), state_error),
+            |overlay, write, guard, live| {
+                append_qualified_reward_mint_v1(
+                    RewardMintAppendV1 {
+                        expected_length: 3,
+                        source: &minted,
+                        family: &family,
+                    },
+                    overlay,
+                    write,
+                    &mut RewardRecordsWorkV1 {
+                        cells_remaining: 100,
+                        max_pending_node_bytes: 2 << 20,
+                    },
+                    guard,
+                    live,
+                )
+                .unwrap();
             },
-            &mut overlay,
-            &mut write,
-            &mut RewardRecordsWorkV1 {
-                cells_remaining: 100,
-                max_pending_node_bytes: 2 << 20,
+            |verifier, sealed_record, context| {
+                let mut inner_scan = StateScanBudget {
+                    nodes_remaining: 8192,
+                    leaves_remaining: 9,
+                    read_bytes_remaining: 1 << 20,
+                };
+                let mut changed_cells = 11;
+                let after = accept_reward_transition_v1(
+                    &family,
+                    verifier,
+                    sealed_record,
+                    context,
+                    &mut inner_scan,
+                    &mut changed_cells,
+                    165,
+                )
+                .unwrap();
+                assert_eq!((changed_cells, inner_scan.leaves_remaining), (0, 0));
+                assert_eq!((after.mint_length(), after.record_counts()), (4, [2, 4]));
             },
-            &guard,
-            &live,
-        )
-        .unwrap();
-        let sender = (
-            4096 - overlay.values.io.nodes_remaining,
-            (512 << 10) - overlay.values.io.read_bytes_remaining,
-            8192 - write.io.nodes_remaining,
-            (512 << 10) - write.io.read_bytes_remaining,
-            (1 << 20) - write.io.write_bytes_remaining,
         );
-        let sender_calls = calls.get();
-        let guard = overlay.transaction.guard();
-        let sealed = tx.seal(&guard, &live, 1).unwrap();
-        assert_eq!(sealed.record.writes.len(), 2);
-        let verifier = unchanged_harness::scaling_verifier(&parent, &state, &memory);
-        let mut io = unchanged_harness::scaling_io(logical(), 4096, 512 << 10, None);
-        let mut keys = unchanged_harness::default_key_budget();
-        let mut context = ctx!(
-            &sealed.record.after.state[0],
-            &state,
-            &source,
-            &memory,
-            MemoryClass::Ordinary,
-            &mut io,
-            &mut keys
-        );
-        context.record_bytes = 8192;
-        let mut inner_scan = StateScanBudget {
-            nodes_remaining: 8192,
-            leaves_remaining: 9,
-            read_bytes_remaining: 1 << 20,
-        };
-        let mut changed_cells = 11;
-        let after = accept_reward_transition_v1(
-            &family,
-            &verifier,
-            &sealed.record,
-            &mut context,
-            &mut inner_scan,
-            &mut changed_cells,
-            165,
-        )
-        .unwrap();
-        assert_eq!(changed_cells, 0);
-        assert_eq!(inner_scan.leaves_remaining, 0);
-        eprintln!(
-            "reward new child state scan nodes={} bytes={}",
-            8192 - inner_scan.nodes_remaining,
-            (1 << 20) - inner_scan.read_bytes_remaining
-        );
-        assert_eq!(after.mint_length(), 4);
-        assert_eq!(after.record_counts(), [2, 4]);
-        let receiver = (
-            4096 - context.values.io.nodes_remaining,
-            (512 << 10) - context.values.io.read_bytes_remaining,
-        );
-        assert_eq!(hits.get(), 0);
-        eprintln!(
-            "reward signature={text}: sender(contextnodes,contextbytes,producer_nodes,producer_read,producer_write)={sender:?}; receiver owner-valuepass={receiver:?}; valuecalls sender={sender_calls} after={}; generic/native state={:?}, values={:?}, producer={:?}",
-            calls.get(),
-            state.remaining_io(),
-            values.remaining_io(),
-            write.sink.remaining_io()
-        );
-        samples.push((sender, receiver, sender_calls, calls.get()));
+        samples.push((sender, recv, sc, tc));
     }
     unchanged_harness::assert_uniform_samples(
         &samples,

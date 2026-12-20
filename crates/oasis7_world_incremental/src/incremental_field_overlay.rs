@@ -1,14 +1,19 @@
 //! Shared bounded transaction overlay access for typed field adapters.
 use crate::{
+    incremental_field_member::{
+        MemberPayloadRefV1, MemberRecordWriteContext, write_member_record_v1,
+    },
     incremental_inventory_value_read::InventoryValueReader,
-    incremental_semantic_key::SemanticKeyBudget, incremental_world_field_key::WorldFieldKeyV1,
+    incremental_projection::FieldDescriptor,
+    incremental_semantic_key::{SemanticKeyBudget, SemanticKeyV1},
+    incremental_world_field_key::{WorldFieldKeyV1, WorldFieldRecordKindV1},
 };
 use oasis7_formal_protocol::{
-    incremental_execution::{ExecutionError, ExecutionTransaction},
-    incremental_state::MerkleNodeReader,
-    incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
+    incremental_execution::{ExecutionError, ExecutionFence, ExecutionTransaction, PreparedGuard},
+    incremental_state::{MerkleNodeReader, StateNamespaceV1},
+    incremental_value::{ValueNodeReader, ValueNodeWriter, ValueReadContext, ValueTreeError},
 };
-use oasis7_proto::memory_budget::MemoryClass;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 #[derive(Debug)]
 pub enum WorldFieldOverlayErrorV1 {
     Execution(ExecutionError),
@@ -84,7 +89,7 @@ pub(crate) fn lookup_raw<
     C: FnMut() -> bool,
 >(
     transaction: &mut ExecutionTransaction<'_, M>,
-    namespace: oasis7_formal_protocol::incremental_state::StateNamespaceV1,
+    namespace: StateNamespaceV1,
     key: &[u8],
     records: &mut InventoryValueReader<'_, '_, R, C>,
     take_state_error: &mut E,
@@ -106,7 +111,7 @@ fn lookup_raw_after_admission<
     C: FnMut() -> bool,
 >(
     transaction: &mut ExecutionTransaction<'_, M>,
-    namespace: oasis7_formal_protocol::incremental_state::StateNamespaceV1,
+    namespace: StateNamespaceV1,
     key: &[u8],
     records: &mut InventoryValueReader<'_, '_, R, C>,
     take_state_error: &mut E,
@@ -128,6 +133,46 @@ impl From<crate::incremental_field_member::MemberRecordError> for WorldFieldOver
     }
 }
 
+pub(crate) fn check_metadata_present<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+>(
+    field: FieldDescriptor,
+    missing_error: &'static str,
+    transaction: &mut ExecutionTransaction<'_, M>,
+    records: &mut InventoryValueReader<'_, '_, R, C>,
+    take_state_error: &mut E,
+) -> Result<(), WorldFieldOverlayErrorV1> {
+    let metadata = WorldFieldKeyV1::new(field, WorldFieldRecordKindV1::Metadata, None)
+        .map_err(ValueTreeError::Invalid)?;
+    let root = lookup(transaction, &metadata, records, take_state_error)?
+        .ok_or(ValueTreeError::Invalid(missing_error))?;
+    records.presence(&root, &metadata, 0)?;
+    Ok(())
+}
+
+pub(crate) fn lookup_metadata_backed_entry<
+    K: SemanticKeyV1 + ?Sized,
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+>(
+    field: FieldDescriptor,
+    missing_error: &'static str,
+    entry_key: &K,
+    transaction: &mut ExecutionTransaction<'_, M>,
+    records: &mut InventoryValueReader<'_, '_, R, C>,
+    take_state_error: &mut E,
+) -> Result<(WorldFieldKeyV1, u64, Option<[u8; 32]>), WorldFieldOverlayErrorV1> {
+    check_metadata_present(field, missing_error, transaction, records, take_state_error)?;
+    let (key, bytes) = records.key(field, WorldFieldRecordKindV1::Entry, entry_key)?;
+    let root = lookup(transaction, &key, records, take_state_error)?;
+    Ok((key, bytes, root))
+}
+
 /// Both required records stay in the same transaction read dependency set.
 pub(crate) fn required_member<
     M: MerkleNodeReader,
@@ -135,19 +180,167 @@ pub(crate) fn required_member<
     E: FnMut() -> Option<ValueTreeError>,
     C: FnMut() -> bool,
 >(
-    field: crate::incremental_projection::FieldDescriptor,
+    field: FieldDescriptor,
     transaction: &mut ExecutionTransaction<'_, M>,
     records: &mut InventoryValueReader<'_, '_, R, C>,
     take_state_error: &mut E,
 ) -> Result<(WorldFieldKeyV1, [u8; 32], u64), WorldFieldOverlayErrorV1> {
-    use crate::incremental_world_field_key::WorldFieldRecordKindV1;
-    let metadata = WorldFieldKeyV1::new(field, WorldFieldRecordKindV1::Metadata, None)
-        .map_err(ValueTreeError::Invalid)?;
-    let root = lookup(transaction, &metadata, records, take_state_error)?
-        .ok_or(ValueTreeError::Invalid("required field missing metadata"))?;
-    records.presence(&root, &metadata, 0)?;
-    let (key, bytes) = records.key(field, WorldFieldRecordKindV1::Entry, &())?;
-    let root = lookup(transaction, &key, records, take_state_error)?
-        .ok_or(ValueTreeError::Invalid("required field missing entry"))?;
-    Ok((key, root, bytes))
+    let (key, bytes, root) = lookup_metadata_backed_entry(
+        field,
+        "required field missing metadata",
+        &(),
+        transaction,
+        records,
+        take_state_error,
+    )?;
+    Ok((
+        key,
+        root.ok_or(ValueTreeError::Invalid("required field missing entry"))?,
+        bytes,
+    ))
 }
+
+pub(crate) fn read_ordinary_overlay<
+    's,
+    'v,
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+    T,
+>(
+    context: &mut WorldFieldOverlayContextV1<'_, 's, 'v, M, R, E, C>,
+    pool_error: &'static str,
+    f: impl FnOnce(
+        &mut ExecutionTransaction<'s, M>,
+        &mut InventoryValueReader<'_, 'v, R, C>,
+        &mut E,
+    ) -> Result<T, WorldFieldOverlayErrorV1>,
+) -> Result<T, WorldFieldOverlayErrorV1> {
+    let mut records = InventoryValueReader {
+        values: &mut context.values,
+        key_work: context.key_work,
+        semantic_bytes: context.semantic_bytes,
+        record_bytes: context.record_bytes,
+        cancelled: &mut context.cancelled,
+    };
+    let error = &mut context.take_state_error;
+    context.transaction.contribute(|transaction| {
+        if records.values.class != MemoryClass::Ordinary
+            || !transaction.uses_budget(records.values.memory)
+        {
+            return Err(ValueTreeError::Invalid(pool_error).into());
+        }
+        f(transaction, &mut records, error)
+    })
+}
+
+pub(crate) fn validate_ordinary_write_overlay<M: MerkleNodeReader, R>(
+    transaction: &ExecutionTransaction<'_, M>,
+    values: &ValueReadContext<'_, R>,
+    write_memory: &MemoryBudget,
+    guard: &PreparedGuard,
+    live: &ExecutionFence,
+    pool_error: &'static str,
+) -> Result<(), WorldFieldOverlayErrorV1> {
+    transaction.validate_guard(guard, live)?;
+    if values.class != MemoryClass::Ordinary
+        || !transaction.uses_budget(values.memory)
+        || !transaction.uses_budget(write_memory)
+    {
+        return Err(ValueTreeError::Invalid(pool_error).into());
+    }
+    Ok(())
+}
+
+pub(crate) fn poll_combined_cancel<C: FnMut() -> bool, CW: FnMut() -> bool>(
+    cancelled: &mut C,
+    write_cancelled: &mut CW,
+) -> Result<(), WorldFieldOverlayErrorV1> {
+    if cancelled() || write_cancelled() {
+        return Err(ValueTreeError::Cancelled.into());
+    }
+    Ok(())
+}
+
+pub(crate) fn commit_overlay_slot_write<
+    M: MerkleNodeReader,
+    C: FnMut() -> bool,
+    CW: FnMut() -> bool,
+>(
+    transaction: &mut ExecutionTransaction<'_, M>,
+    namespace: StateNamespaceV1,
+    encoded: &WorldFieldKeyV1,
+    root: Option<[u8; 32]>,
+    cancelled: &mut C,
+    write_cancelled: &mut CW,
+) -> Result<bool, WorldFieldOverlayErrorV1> {
+    poll_combined_cancel(cancelled, write_cancelled)?;
+    transaction.write(namespace, encoded.as_bytes(), root)?;
+    poll_combined_cancel(cancelled, write_cancelled)?;
+    Ok(true)
+}
+
+pub(crate) fn finish_single_overlay_write<
+    K: SemanticKeyV1 + ?Sized,
+    M: MerkleNodeReader,
+    W: ValueNodeWriter,
+    CW: FnMut() -> bool,
+    C: FnMut() -> bool,
+>(
+    transaction: &mut ExecutionTransaction<'_, M>,
+    namespace: StateNamespaceV1,
+    key: &K,
+    entry: Option<(FieldDescriptor, MemberPayloadRefV1<'_>)>,
+    (encoded, writer_key_error): (&WorldFieldKeyV1, &'static str),
+    cancelled: &mut C,
+    write: &mut MemberRecordWriteContext<'_, W, CW>,
+) -> Result<bool, WorldFieldOverlayErrorV1> {
+    let root = if let Some((field, payload)) = entry {
+        let write_cancelled = &mut write.cancelled;
+        let mut combined = MemberRecordWriteContext {
+            sink: &mut *write.sink,
+            memory: write.memory,
+            io: &mut *write.io,
+            key_work: &mut *write.key_work,
+            limits: write.limits,
+            cancelled: || cancelled() || write_cancelled(),
+        };
+        let output = write_member_record_v1(
+            field,
+            WorldFieldRecordKindV1::Entry,
+            key,
+            payload,
+            &mut combined,
+        )?;
+        if output.field_key != *encoded {
+            return Err(ValueTreeError::Invalid(writer_key_error).into());
+        }
+        Some(output.value_root)
+    } else {
+        None
+    };
+    commit_overlay_slot_write(
+        transaction,
+        namespace,
+        encoded,
+        root,
+        cancelled,
+        &mut write.cancelled,
+    )
+}
+
+macro_rules! resolve_with_write_cancel {
+    ($ctx:ident, $cancelled:ident, $write:ident, |$records:ident| $body:expr) => {{
+        let mut cancel = || ($cancelled)() || ($write.cancelled)();
+        let mut $records = $crate::incremental_inventory_value_read::InventoryValueReader {
+            values: &mut $ctx.values,
+            key_work: $ctx.key_work,
+            semantic_bytes: $ctx.semantic_bytes,
+            record_bytes: $ctx.record_bytes,
+            cancelled: &mut cancel,
+        };
+        $body
+    }};
+}
+pub(crate) use resolve_with_write_cancel;

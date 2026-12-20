@@ -2,14 +2,17 @@
 use super::*;
 use crate::{
     incremental_expected_bytes::Compare,
-    incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup},
+    incremental_field_overlay::{
+        WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, finish_single_overlay_write, lookup,
+        poll_combined_cancel, read_ordinary_overlay, resolve_with_write_cancel,
+        validate_ordinary_write_overlay,
+    },
     incremental_inventory_value_read::InventoryValueReader,
     incremental_world_rule_parent::read_parent_overlay,
 };
 use oasis7_formal_protocol::incremental_execution::{
     ExecutionFence, ExecutionTransaction, PreparedGuard,
 };
-use oasis7_proto::memory_budget::MemoryClass;
 
 fn resolve<
     M: MerkleNodeReader,
@@ -60,30 +63,11 @@ pub fn read_world_rule_effect_overlay_v1<
     max_payload_bytes: u64,
     output: &mut impl Write,
 ) -> Result<WorldRuleEffectValueV1, WorldFieldOverlayErrorV1> {
-    let mut records = InventoryValueReader {
-        values: &mut context.values,
-        key_work: context.key_work,
-        semantic_bytes: context.semantic_bytes,
-        record_bytes: context.record_bytes,
-        cancelled: &mut context.cancelled,
-    };
-    let error = &mut context.take_state_error;
-    context.transaction.contribute(|transaction| {
-        if records.values.class != MemoryClass::Ordinary
-            || !transaction.uses_budget(records.values.memory)
-        {
-            return Err(ValueTreeError::Invalid("world rule effect overlay pool/class").into());
-        }
-        resolve(
-            key,
-            transaction,
-            &mut records,
-            error,
-            max_payload_bytes,
-            output,
-        )
-        .map(|(_, value)| value)
-    })
+    read_ordinary_overlay(
+        context,
+        "world rule effect overlay pool/class",
+        |tx, rec, err| resolve(key, tx, rec, err, max_payload_bytes, output).map(|(_, v)| v),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,23 +116,16 @@ pub fn change_world_rule_effect_overlay_v1<
     let cancelled = &mut context.cancelled;
     let error = &mut context.take_state_error;
     context.transaction.contribute(|transaction| {
-        transaction.validate_guard(guard, live)?;
-        if context.values.class != MemoryClass::Ordinary
-            || !transaction.uses_budget(context.values.memory)
-            || !transaction.uses_budget(write.memory)
-        {
-            return Err(ValueTreeError::Invalid("world rule effect overlay pool/class").into());
-        }
+        validate_ordinary_write_overlay(
+            transaction,
+            &context.values,
+            write.memory,
+            guard,
+            live,
+            "world rule effect overlay pool/class",
+        )?;
         let mut compare = Compare::new(expected.text().unwrap_or("").as_bytes());
-        let (encoded, current) = {
-            let mut cancel = || cancelled() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut cancel,
-            };
+        let (encoded, current) = resolve_with_write_cancel!(context, cancelled, write, |records| {
             resolve(
                 key,
                 transaction,
@@ -157,7 +134,7 @@ pub fn change_world_rule_effect_overlay_v1<
                 max_current_payload_bytes,
                 &mut compare,
             )?
-        };
+        });
         let matches = match (current, expected) {
             (WorldRuleEffectValueV1::RulesAbsent, WorldRuleEffectExpectedV1::RulesAbsent)
             | (WorldRuleEffectValueV1::EffectAbsent, WorldRuleEffectExpectedV1::EffectAbsent) => {
@@ -175,41 +152,20 @@ pub fn change_world_rule_effect_overlay_v1<
             return Err(ValueTreeError::Invalid("world rule effect cannot create parent").into());
         }
         if expected.text() == after {
-            if cancelled() || (write.cancelled)() {
-                return Err(ValueTreeError::Cancelled.into());
-            }
+            poll_combined_cancel(cancelled, &mut write.cancelled)?;
             return Ok(false);
         }
-        let root = if let Some(after) = after {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancelled() || (write.cancelled)(),
-            };
-            let record = write_member_record_v1(
-                descriptor()?,
-                WorldFieldRecordKindV1::Entry,
-                &(CHILD, key),
-                MemberPayloadRefV1::Text(after),
-                &mut combined,
-            )?;
-            if record.field_key != encoded {
-                return Err(ValueTreeError::Invalid("world rule effect writer key").into());
-            }
-            Some(record.value_root)
-        } else {
-            None
-        };
-        if cancelled() || (write.cancelled)() {
-            return Err(ValueTreeError::Cancelled.into());
-        }
-        transaction.write(StateNamespaceV1::Authorization, encoded.as_bytes(), root)?;
-        if cancelled() || (write.cancelled)() {
-            return Err(ValueTreeError::Cancelled.into());
-        }
-        Ok(true)
+        let entry = after
+            .map(|after| Ok::<_, ValueTreeError>((descriptor()?, MemberPayloadRefV1::Text(after))))
+            .transpose()?;
+        finish_single_overlay_write(
+            transaction,
+            StateNamespaceV1::Authorization,
+            &(CHILD, key),
+            entry,
+            (&encoded, "world rule effect writer key"),
+            cancelled,
+            write,
+        )
     })
 }

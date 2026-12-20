@@ -155,7 +155,7 @@
    - `submit_buffer_max_capacity`
 
 ### live 状态抽样
-#### 本机 `triad-observer-local`
+#### 本机 `triad-observer-local`（live 抽样）
 - `/v1/chain/status` 抽样:
   - `committed_height=56052`
   - `network_committed_height=56052`
@@ -166,7 +166,7 @@
   - `pending_consensus_actions.queued_action_count=0`
   - `pending_consensus_actions.submit_buffer_action_count=0`
 
-#### ECS `triad-sequencer-a`
+#### ECS `triad-sequencer-a`（live 抽样）
 - `/v1/chain/status` 抽样:
   - `committed_height=56051`
   - `network_committed_height=56051`
@@ -177,7 +177,7 @@
   - `pending_consensus_actions.queued_action_count=0`
   - `pending_consensus_actions.submit_buffer_action_count=0`
 
-#### ECS `triad-storage-b`
+#### ECS `triad-storage-b`（live 抽样）
 - `/v1/chain/status` 抽样:
   - `committed_height=56051`
   - `network_committed_height=56051`

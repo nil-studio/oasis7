@@ -60,7 +60,6 @@ impl std::ops::Deref for BoundStreams {
 }
 
 impl StageS1IntentOwner {
-    // dark: #9410
     pub(crate) fn checkpoint_binding(&self) -> DedupCheckpointBinding {
         self.watermarks.binding
     }
