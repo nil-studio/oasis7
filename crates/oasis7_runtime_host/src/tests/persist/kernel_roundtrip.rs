@@ -22,6 +22,8 @@ fn kernel_snapshot_roundtrip() {
     assert_eq!(restored.model(), kernel.model());
 }
 
+// Keep the historical selector used by ci-tests.sh and gameplay automation.
+// The former backfill inputs must now fail even with a known stage and feedback.
 #[test]
 fn snapshot_player_gameplay_execution_state_backfills_from_legacy_fields() {
     let kernel = WorldKernel::new();
@@ -153,7 +155,27 @@ fn snapshot_player_gameplay_execution_state_backfills_from_legacy_fields() {
         .expect("player gameplay object");
     assert!(!gameplay_object.contains_key("dilemma_inbox"));
     assert!(!gameplay_object.contains_key("starter_cognitive_folding"));
-    gameplay_object.remove("execution_state");
+    let state = gameplay_object
+        .remove("execution_state")
+        .expect("writer must emit execution_state");
+    assert_eq!(state, "blocked");
+    let missing = WorldSnapshot::from_json(&value.to_string()).unwrap_err();
+    assert!(
+        matches!(missing, PersistError::Serde(message) if message.contains("missing field `execution_state`"))
+    );
+    value["player_gameplay"]["execution_state"] = serde_json::Value::Null;
+    assert!(matches!(
+        WorldSnapshot::from_json(&value.to_string()),
+        Err(PersistError::Serde(_))
+    ));
+
+    let gameplay_object = value["player_gameplay"].as_object_mut().unwrap();
+    gameplay_object.insert("execution_state".into(), state);
+    gameplay_object.insert("leverage_class".into(), serde_json::Value::Null);
+    gameplay_object.insert(
+        "requires_major_power_sponsorship".into(),
+        serde_json::Value::Null,
+    );
     gameplay_object.remove("fallback_tradeoff_preview");
     gameplay_object.remove("no_safe_fallback_reason");
     gameplay_object.remove("required_next_decision_action_id");
@@ -161,12 +183,10 @@ fn snapshot_player_gameplay_execution_state_backfills_from_legacy_fields() {
     gameplay_object.remove("recovery_options");
     gameplay_object.remove("fine_grain_action_translation");
 
-    let migrated = WorldSnapshot::from_json(
-        &serde_json::to_string(&value).expect("serialize migrated snapshot"),
-    )
-    .expect("load legacy player gameplay snapshot");
+    let restored = WorldSnapshot::from_json(&value.to_string())
+        .expect("explicit state with optional gameplay fields omitted");
 
-    let gameplay = migrated
+    let gameplay = restored
         .player_gameplay
         .as_ref()
         .expect("restored player gameplay");
@@ -202,6 +222,10 @@ fn snapshot_player_gameplay_execution_state_backfills_from_legacy_fields() {
         Some("unverified")
     );
     assert_eq!(gameplay.recovery_path_kind.as_deref(), Some("unverified"));
+    assert_eq!(
+        gameplay.requires_major_power_sponsorship.as_deref(),
+        Some("unverified")
+    );
     assert!(
         gameplay.starter_industrial_feasibility.is_none(),
         "legacy snapshots without the optional starter feasibility field remain readable"
@@ -211,7 +235,7 @@ fn snapshot_player_gameplay_execution_state_backfills_from_legacy_fields() {
     assert!(gameplay.required_next_decision_action_id.is_none());
     assert!(gameplay.required_next_decision_class.is_none());
     assert!(gameplay.recovery_options.is_empty());
-    fine_grain_persistence::assert_legacy_omits_fine_grain_translation(&migrated);
+    fine_grain_persistence::assert_legacy_omits_fine_grain_translation(&restored);
 
     fine_grain_persistence::assert_legacy_micro_depot_evidence(gameplay);
 }
