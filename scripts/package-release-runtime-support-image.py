@@ -13,7 +13,7 @@ import tomllib
 import uuid
 
 IMAGE = ('ghcr.io/nil-studio/oasis7/ci-rust-release-web'
-         '@sha256:c1bf7a7e97dfc77004f957dc0ca3b89f06508bee4985fc276b69feec3fe1a78b')
+         '@sha256:5c77c4df7b2eec6b1692734f60e8307f45a05a814f1c0f512e121fa25de0cd4b')
 ROOT = Path('/home/runner/work/oasis7/oasis7')
 TEMP = Path('/home/runner/work/_temp')
 MOLD = Path('/opt/oasis7-mold/3.0.0-v1')

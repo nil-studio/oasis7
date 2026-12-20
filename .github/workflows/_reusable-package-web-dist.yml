@@ -114,7 +114,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:cb114f9e99bebfcec1519db8d38bbe9698b59423b189f950b7d0b1a0a49a86c6
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}

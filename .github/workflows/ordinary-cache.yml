@@ -47,9 +47,9 @@ jobs:
     env:
       ImageOS: ubuntu24
       ORDINARY_ARTIFACT_CHECKOUT: /home/runner/work/oasis7/oasis7
-      ORDINARY_BUILD_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:098efa0b715c5ff6dcd6ca3f445bba5803954c04b92176264fd833f733383188
+      ORDINARY_BUILD_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:09615f23d00658f60b3b9a296a12c54ddc634dcf5d6672a875d040296e7987ed
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:098efa0b715c5ff6dcd6ca3f445bba5803954c04b92176264fd833f733383188
+      image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:09615f23d00658f60b3b9a296a12c54ddc634dcf5d6672a875d040296e7987ed
       volumes:
         - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
       credentials:
@@ -106,7 +106,7 @@ jobs:
         id: ordinary-dependencies
         if: steps.probe.outputs.decision == 'produce'
         with:
-          shared-key: ci-ordinary-image-098efa0b715c5ff6dcd6ca3f445bba5803954c04b92176264fd833f733383188
+          shared-key: ci-ordinary-image-09615f23d00658f60b3b9a296a12c54ddc634dcf5d6672a875d040296e7987ed
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-provider: github

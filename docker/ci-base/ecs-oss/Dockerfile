@@ -1,4 +1,4 @@
-FROM ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:a45e0425156b23332a35e3023d0452d9b17ef66bb65b6a7501ab387b47491176 AS api-base
+FROM ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:e68892cea3681de09b7b07cb78ad624012317c1bd61b6f11f39b5c084cd66f74 AS api-base
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*

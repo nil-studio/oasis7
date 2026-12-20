@@ -38,7 +38,7 @@ class WorkspaceCacheRustParityTests(unittest.TestCase):
         cls.bin_path = bin_cand
 
     def test_ordinary_identity_and_writer_policy_exact_parity(self) -> None:
-        source_sha = "38969bea559bafa8e247ff2014f6bf572b98b574"
+        source_sha = "ccb29d995c2f41375b0532ac14b1a29b8148f1c0"
         sample_cfg = {
             "scope": "ordinary",
             "selection": "libraries",
