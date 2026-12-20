@@ -336,10 +336,8 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
         let reg = hot.state.spatial_beacon_registry().unwrap();
         assert!(!reg.beacons_by_id.contains_key("b-noanc"));
         let dp = hot.ledger_material_balance(&depot, "hardware_part");
-        assert_eq!(
-            (dp, reg.spatial_crises_v2["c-paid"].status),
-            (13, SpatialCrisisStatusV2::Active)
-        );
+        let st = reg.spatial_crises_v2["c-paid"].status;
+        assert_eq!((dp, st), (13, SpatialCrisisStatusV2::Active));
     });
     w.step_with_modules(&mut NoModule).unwrap();
     w.set_agent_resource_balance("roam", el, 200).unwrap();
@@ -353,6 +351,12 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
         r#"{{"op":"post_site_beacon","request_id":"rp1","beacon_id":"b-fill","site_id":"site-depot","maker_material_ledger":"site:site-depot","side":"sell_material","material_kind":"hardware_part","qty":4,"settlement_currency":"electricity","unit_price_electricity_or_oc":5,"expires_at_tick":{}}}"#,
         now + 5
     ));
+    let cust = serde_json::to_string(&escrow_beacon_material_custody_ledger(
+        "site-depot",
+        "b-fill",
+    ))
+    .unwrap();
+    w.submit_action(j(&format!(r#"{{"type":"TransferMaterial","data":{{"requester_agent_id":"maker","from_ledger":{cust},"to_ledger":"agent:maker","kind":"hardware_part","amount":2,"distance_km":0,"route_ids":[],"auto_reroute":false}}}}"#)));
     w.submit_action(encode_site_beacon_body_action("maker", &dup));
     for (actor, req) in [("taker", "rf1"), ("def", "rf-stale")] {
         let cmd: SiteBeaconCommandV1 = j(&format!(
@@ -367,14 +371,11 @@ fn paid_tick_matches_hot_for_site_beacon_fifo_expiry_and_governed_conflict_war()
             .len();
         let dp = hot.ledger_material_balance(&depot, "hardware_part");
         let tk = hot.ledger_material_balance(&MaterialLedgerId::agent("taker"), "hardware_part");
-        let loss = hot
-            .state
-            .pending_material_transits
-            .values()
-            .next()
-            .unwrap()
-            .loss_bps;
-        assert!((fills, dp, tk) == (1, 16, 4) && loss >= 150);
+        let tr0 = hot.state.pending_material_transits.values().next().unwrap();
+        let loss = tr0.loss_bps;
+        let mk_bal =
+            hot.ledger_material_balance(&MaterialLedgerId::agent("maker"), "hardware_part");
+        assert!((fills, dp, tk, mk_bal) == (1, 16, 4, 0) && loss >= 150);
     });
 }
 #[test]
@@ -453,10 +454,9 @@ fn paid_tick_starter_claim_then_site_beacon_post_in_same_fifo_matches_hot() {
     let command = Rule::OrdinaryStarter {
         command: Box::new(op),
     };
-    let (actor_id, request_id) = (a.clone(), "c0".into());
     w.submit_action(Action::WorldRule {
-        actor_id,
-        request_id,
+        actor_id: a.clone(),
+        request_id: "c0".into(),
         command,
     });
     let cmd: SiteBeaconCommandV1 = j(&format!(
@@ -545,10 +545,8 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         let mut hc = w.clone();
         put(&mut hc, cb);
         with_frame(hc, no_stop, |f, _| {
-            assert!(
-                f.contribute(|c| Phys::decode_from_state(&f.base.state, false, 8_192, c))
-                    .is_ok()
-            );
+            let r = f.contribute(|c| Phys::decode_from_state(&f.base.state, false, 8_192, c));
+            assert!(r.is_ok());
         });
     }
     let mut iw = w.clone();

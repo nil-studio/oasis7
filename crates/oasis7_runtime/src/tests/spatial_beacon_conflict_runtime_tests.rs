@@ -261,12 +261,11 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     assert_eq!((ta, mat(&w, &L::agent("taker-b"), "hardware_part")), (5, 0));
     assert_eq!(w.agent_resource_balance("maker", el_k), Ok(125));
     assert_eq!(w.agent_resource_balance("taker-a", el_k), Ok(75));
-    assert_eq!(
-        w.state
-            .site_beacon_fulfilled_receipts_for_party("taker-a")
-            .len(),
-        1
-    );
+    let fills = w
+        .state
+        .site_beacon_fulfilled_receipts_for_party("taker-a")
+        .len();
+    assert_eq!(fills, 1);
     while w.state().time < exp {
         w.step().unwrap();
     }
