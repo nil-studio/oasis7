@@ -61,7 +61,10 @@ pub(in crate::world) fn with_installed_worker(test: impl FnOnce(&MemoryBudget, &
     assert_eq!(memory.used(), 0);
 }
 
-pub(in crate::world) fn raw_worker<'a>(file: &'a File, stop: &'a AtomicBool) -> RawCommandWorker<'a> {
+pub(in crate::world) fn raw_worker<'a>(
+    file: &'a File,
+    stop: &'a AtomicBool,
+) -> RawCommandWorker<'a> {
     RawCommandWorker {
         executable: WorkerExecutableV1::SealedFd(file),
         limits: WorkerLimitsV1 {

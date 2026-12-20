@@ -593,10 +593,14 @@ fn recovery_resume_committed_journal_replay_and_historical_stage_s1_reexecution_
                 assert!(outcome.evidence.is_none());
                 assert_eq!(domain.freeze_calls, 0);
                 assert_eq!(domain.stage_calls, 0);
+                let mut frame = outcome.phase.into_tick();
+                assert_eq!(frame.clock.time(), owner.state().world.state.time);
+                assert_eq!(
+                    *frame.prefix_state_root(MAX_OWNED).unwrap(),
+                    owner.state().world.current_state_root_hash().unwrap()
+                );
                 assert!(
-                    outcome
-                        .phase
-                        .into_tick()
+                    frame
                         .commands
                         .stage
                         .as_ref()

@@ -531,7 +531,11 @@ where
                     ))
                     .into());
                 }
-                let phase = Self::begin(owner, control)?.finish_before_fifo(true)?;
+                let mut frame = Self::begin(owner, control)?;
+                frame.clock = crate::world::step_staged_clock::TickClockDelta::unchanged(
+                    frame.base.state.time,
+                );
+                let phase = frame.finish_before_fifo(true)?;
                 Ok(TickRulePrologueOutcome {
                     phase,
                     evidence: None,
