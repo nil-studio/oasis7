@@ -152,7 +152,8 @@ fn bft_governance_requires_exact_parent_and_explicit_successor_execution() {
     assert!(
         matches!(
             world.step(),
-            Err(WorldError::GovernancePolicyInvalid { .. })
+            Err(WorldError::DistributedValidationFailed { reason })
+                if reason == "BFT successor requires its exact committed context step"
         ),
         "ordinary stepping cannot bypass the begun context"
     );

@@ -224,7 +224,13 @@ fn activation_rejects_wrong_domain_branch_extra_fields_and_noncanonical_input() 
             serde_cbor::Value::Bytes(vec![0; 32]),
         );
         let extra = encode_canonical_cbor(&value).unwrap();
-        for bytes in [extra, serde_cbor::to_vec(&f.core).unwrap()] {
+        for (bytes, expected_err) in [
+            (extra, "activation core shape"),
+            (
+                serde_cbor::to_vec(&f.core).unwrap(),
+                "noncanonical activation core",
+            ),
+        ] {
             assert_ne!(bytes, input.core_bytes);
             let activation_id = domain_hash(b"oasis7/version-activation/v1", &bytes);
             assert!(matches!(
@@ -233,7 +239,7 @@ fn activation_rejects_wrong_domain_branch_extra_fields_and_noncanonical_input() 
                     activation_id,
                     ..input
                 }),
-                Err(Invalid("activation core shape"))
+                Err(Invalid(reason)) if reason == expected_err
             ));
         }
     });
