@@ -12,7 +12,7 @@ use crate::{
     util::sha256_hex,
     world::{
         PagedCommandLimits, PagedReplayLimits, World,
-        paged_actions::tests::{limits, no_stop, pages, parent, quota, work},
+        paged_actions::tests::{limits, no_stop, parent, quota, work},
         paid_rule_budget_scope::runtime_adapter::PaidRuleFailureKind,
     },
 };
@@ -353,7 +353,7 @@ fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completel
                 assert!(matches!(
                     res,
                     Err(RulePlanPrologueFailure::RuleAdapter(ref e))
-                        if e.kind == PaidRuleFailureKind::Logical(PortError::InvalidData)
+                        if e.kind == PaidRuleFailureKind::Logical(PortError::Limit)
                 ));
                 assert_eq!(domain.stage_calls, 0);
                 assert!(domain.staged_g0_rows.is_empty());
@@ -684,8 +684,7 @@ fn recovery_resume_committed_journal_replay_and_historical_stage_s1_reexecution_
 
         {
             let replay_mem = MemoryBudget::new(256 << 20, 0).unwrap();
-            let rp = pages(&replay_mem);
-            let (cold, _) = bootstrap_paged_owner(baseline_world.clone(), &replay_mem);
+            let (cold, rp) = bootstrap_paged_owner(baseline_world.clone(), &replay_mem);
             let p_tx = parent(cold.roots().clone());
             let fence = p_tx.fence().unwrap();
             let mut tx =
