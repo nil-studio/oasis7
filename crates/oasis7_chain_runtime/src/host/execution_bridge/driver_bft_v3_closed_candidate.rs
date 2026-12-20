@@ -441,27 +441,33 @@ impl FormalBftHeaderLedgerExecutionV3 {
         ),
         String,
     > {
-        if package.dependency_nodes.len() > MAX_RETAINED_INDEX_NODES
-            || !package
-                .dependency_nodes
-                .windows(2)
-                .all(|nodes| nodes[0].0 < nodes[1].0)
+        if package.candidate.actions_cbor.len() > oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1
         {
-            return Err("original Received dependency order/count differs".into());
+            return Err("original Received actions byte capacity".into());
         }
-        let mut total = 0usize;
-        for (digest, bytes) in &package.dependency_nodes {
-            formal_dependencies::validate_node(digest, bytes)?;
-            total = total
-                .checked_add(bytes.len())
-                .filter(|bytes| *bytes <= MAX_RETAINED_INDEX_TOTAL_BYTES)
-                .ok_or("original Received dependency byte capacity")?;
-        }
-        oasis7_consensus::formal_bft_payload_v3::ValidatedBftPrivatePayloadV3::decode(
-            package.candidate.public_value.validate_binding()?,
-            &package.candidate.actions_cbor,
-        )
-        .map_err(error)?;
+        let memory = oasis7_proto::memory_budget::MemoryBudget::new(16 << 20, 0)
+            .map_err(|_| "original Received actions memory budget".to_string())?;
+        let raw_bytes = package.candidate.actions_cbor.clone();
+        let raw = memory
+            .reserve(
+                raw_bytes.capacity(),
+                oasis7_proto::memory_budget::MemoryClass::Ordinary,
+            )
+            .map_err(|_| "original Received actions raw memory budget".to_string())?
+            .retain(raw_bytes);
+        let mut work = raw.len().saturating_mul(4).saturating_add(4096);
+        decode_received_package_paid(package, &raw, &memory, &mut work, &mut || false).map_err(
+            |err| match err {
+                PaidReceivedPackageError::Dependencies(msg)
+                | PaidReceivedPackageError::Binding(msg) => msg,
+                PaidReceivedPackageError::Actions(err) => {
+                    format!("original Received actions rejected: {err:?}")
+                }
+                PaidReceivedPackageError::Catalog(err) => {
+                    format!("original Received catalog rejected: {err:?}")
+                }
+            },
+        )?;
         self.archive_first_original_input(
             archive,
             binding,
@@ -873,12 +879,12 @@ impl FormalBftHeaderLedgerExecutionV3 {
     }
 }
 
-#[allow(dead_code)] // dark: #8337
 #[derive(Debug)]
 pub(super) enum PaidReceivedPackageError {
     Dependencies(String),
     Binding(String),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
+    #[allow(dead_code)] // dark: #8337
     Catalog(
         super::super::super::super::super::super::super::super::driver_replicated_input::borrowed_catalog::Error,
     ),
@@ -893,17 +899,14 @@ pub(super) struct PaidReceivedPackagePolicy<'a> {
     pub(super) maximum: usize,
 }
 
-/// Dark #8337. Validate received candidate dependency bounds and decode/retain its
-/// private actions under `MemoryBudget`, dropping `raw_actions` before catalog retention.
-#[allow(dead_code)] // dark: #8337
-pub(super) fn retain_received_package_paid_catalog(
+pub(super) fn decode_received_package_paid(
     package: &oasis7_node::NodeBftPrivateCandidatePackageV3,
-    raw_actions: oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
-    policy: PaidReceivedPackagePolicy<'_>,
-) -> Result<
-    super::super::super::super::super::super::super::super::driver_replicated_input::borrowed_catalog::OwnedBatch,
-    PaidReceivedPackageError,
->{
+    raw_actions: &oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    decode_work: &mut usize,
+    cancel: &mut dyn FnMut() -> bool,
+) -> Result<oasis7_consensus::private_actions_budget_v3::PaidPrivateActions, PaidReceivedPackageError>
+{
     if package.dependency_nodes.len() > MAX_RETAINED_INDEX_NODES
         || !package
             .dependency_nodes
@@ -937,14 +940,34 @@ pub(super) fn retain_received_package_paid_catalog(
         .public_value
         .validate_binding()
         .map_err(PaidReceivedPackageError::Binding)?;
-    let paid = oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
+    oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
         &bound,
+        raw_actions,
+        memory,
+        decode_work,
+        cancel,
+    )
+    .map_err(PaidReceivedPackageError::Actions)
+}
+
+/// Dark #8337. Validate received candidate dependency bounds and decode/retain its
+/// private actions under `MemoryBudget`, dropping `raw_actions` before catalog retention.
+#[allow(dead_code)] // dark: #8337
+pub(super) fn retain_received_package_paid_catalog(
+    package: &oasis7_node::NodeBftPrivateCandidatePackageV3,
+    raw_actions: oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
+    policy: PaidReceivedPackagePolicy<'_>,
+) -> Result<
+    super::super::super::super::super::super::super::super::driver_replicated_input::borrowed_catalog::OwnedBatch,
+    PaidReceivedPackageError,
+>{
+    let paid = decode_received_package_paid(
+        package,
         &raw_actions,
         policy.memory,
         policy.decode_work,
         policy.cancel,
-    )
-    .map_err(PaidReceivedPackageError::Actions)?;
+    )?;
     drop(raw_actions);
     super::super::super::super::super::super::super::super::driver_replicated_input::borrowed_catalog::retain_paid_actions(
         paid.into_reserved(),
@@ -1082,22 +1105,27 @@ mod paid_received_package_tests {
                 .retain(bytes)
         };
         let decode_limit = 4 * actions_cbor.len();
+        let run = |pkg: &oasis7_node::NodeBftPrivateCandidatePackageV3,
+                   raw: oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
+                   cancel: bool| {
+            retain_received_package_paid_catalog(
+                pkg,
+                raw,
+                PaidReceivedPackagePolicy {
+                    memory: &memory,
+                    decode_work: &mut { decode_limit },
+                    catalog_work: &mut allowance(),
+                    cancel: &mut move || cancel,
+                    maximum,
+                },
+            )
+        };
 
         // Corrupt dependency node is rejected before action decode and refunds raw bytes.
         let mut bad_deps = package.clone();
         bad_deps.dependency_nodes[0].1.push(0);
         assert!(matches!(
-            retain_received_package_paid_catalog(
-                &bad_deps,
-                reserve_raw(&memory, actions_cbor.clone()),
-                PaidReceivedPackagePolicy {
-                    memory: &memory,
-                    decode_work: &mut { decode_limit },
-                    catalog_work: &mut allowance(),
-                    cancel: &mut || false,
-                    maximum,
-                },
-            ),
+            run(&bad_deps, reserve_raw(&memory, actions_cbor.clone()), false),
             Err(PaidReceivedPackageError::Dependencies(_))
         ));
         assert_eq!(memory.used(), 0);
@@ -1106,17 +1134,7 @@ mod paid_received_package_tests {
         let mut wrong = actions_cbor.clone();
         wrong[0] ^= 1;
         assert!(matches!(
-            retain_received_package_paid_catalog(
-                &package,
-                reserve_raw(&memory, wrong),
-                PaidReceivedPackagePolicy {
-                    memory: &memory,
-                    decode_work: &mut { decode_limit },
-                    catalog_work: &mut allowance(),
-                    cancel: &mut || false,
-                    maximum,
-                },
-            ),
+            run(&package, reserve_raw(&memory, wrong), false),
             Err(PaidReceivedPackageError::Binding(_))
         ));
         assert_eq!(memory.used(), 0);
@@ -1124,17 +1142,7 @@ mod paid_received_package_tests {
         // Foreign pool is rejected cleanly without leaking either pool.
         let foreign = MemoryBudget::new(maximum, 0).unwrap();
         assert!(matches!(
-            retain_received_package_paid_catalog(
-                &package,
-                reserve_raw(&foreign, actions_cbor.clone()),
-                PaidReceivedPackagePolicy {
-                    memory: &memory,
-                    decode_work: &mut { decode_limit },
-                    catalog_work: &mut allowance(),
-                    cancel: &mut || false,
-                    maximum,
-                },
-            ),
+            run(&package, reserve_raw(&foreign, actions_cbor.clone()), false),
             Err(PaidReceivedPackageError::Actions(DecodeError::WrongOwner))
         ));
         assert_eq!(foreign.used(), 0);
@@ -1142,17 +1150,7 @@ mod paid_received_package_tests {
 
         // Cancellation refunds cleanly.
         assert!(matches!(
-            retain_received_package_paid_catalog(
-                &package,
-                reserve_raw(&memory, actions_cbor.clone()),
-                PaidReceivedPackagePolicy {
-                    memory: &memory,
-                    decode_work: &mut { decode_limit },
-                    catalog_work: &mut allowance(),
-                    cancel: &mut || true,
-                    maximum,
-                },
-            ),
+            run(&package, reserve_raw(&memory, actions_cbor.clone()), true),
             Err(PaidReceivedPackageError::Actions(DecodeError::Cancelled))
         ));
         assert_eq!(memory.used(), 0);
@@ -1160,18 +1158,7 @@ mod paid_received_package_tests {
         // Success: drops raw bytes, retains OwnedBatch, preserves -0.0, refunds on drop.
         let raw = reserve_raw(&memory, actions_cbor);
         let raw_bytes = raw.reserved_bytes();
-        let batch = retain_received_package_paid_catalog(
-            &package,
-            raw,
-            PaidReceivedPackagePolicy {
-                memory: &memory,
-                decode_work: &mut { decode_limit },
-                catalog_work: &mut allowance(),
-                cancel: &mut || false,
-                maximum,
-            },
-        )
-        .unwrap();
+        let batch = run(&package, raw, false).unwrap();
         assert!(batch.uses_budget(&memory));
         assert!(memory.used() > 0 && memory.used() != raw_bytes);
         assert_eq!(batch.actions().len(), envelopes.len());
