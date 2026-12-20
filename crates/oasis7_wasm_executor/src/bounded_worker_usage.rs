@@ -12,11 +12,11 @@ mod trap;
 pub(super) use trap::TRAP_TAG;
 
 pub(super) struct UsageReceiver<'a> {
-    request: &'a ModuleCallRequest,
-    sink: &'a mut dyn ModuleRawOutputSinkV1,
-    expected_request: Option<[u8; 32]>,
-    verified: Option<VerifiedUsageFrameV1>,
-    trap_fuel: Option<TrapFuelObservationV1>,
+    pub(super) request: &'a ModuleCallRequest,
+    pub(super) sink: &'a mut dyn ModuleRawOutputSinkV1,
+    pub(super) expected_request: Option<[u8; 32]>,
+    pub(super) verified: Option<VerifiedUsageFrameV1>,
+    pub(super) trap_fuel: Option<TrapFuelObservationV1>,
 }
 
 pub(super) trait ReceiveUsage {

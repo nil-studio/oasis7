@@ -12,6 +12,11 @@ use oasis7_wasm_abi::{
 ))]
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) const O_NOFOLLOW_LINUX: i32 = 0x20000;
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+pub(crate) const O_NOFOLLOW_LINUX: i32 = 0x8000;
 #[path = "bounded_worker_child.rs"]
 mod child;
 #[cfg(all(
@@ -21,6 +26,9 @@ mod child;
 ))]
 #[path = "bounded_worker_replay.rs"]
 mod replay;
+#[cfg(feature = "wasmtime")]
+#[path = "bounded_worker_spawned.rs"]
+mod spawned;
 #[cfg(all(
     feature = "wasmtime",
     target_os = "linux",
@@ -35,6 +43,8 @@ pub use child::{worker_main_v1, worker_main_with_native_verifier_v1};
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub use replay::NativeReplayRequestErrorV1;
+#[cfg(feature = "wasmtime")]
+pub use spawned::{SpawnedMeteredWorkerStartV1, SpawnedMeteredWorkerV1};
 #[path = "bounded_worker_native_bound.rs"]
 mod native_bound;
 pub use native_bound::NativeEnvironmentVerifierV1;
@@ -715,7 +725,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         .stdin(
             OpenOptions::new()
                 .read(true)
-                .custom_flags(0x20000)
+                .custom_flags(O_NOFOLLOW_LINUX)
                 .open(&request_path)
                 .map_err(|_| {
                     failure(
@@ -818,7 +828,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
     }
     let mut result = OpenOptions::new()
         .read(true)
-        .custom_flags(0x20000)
+        .custom_flags(O_NOFOLLOW_LINUX)
         .open(&result_path)
         .map_err(|_| failure(r, ModuleCallErrorCode::InvalidOutput, "worker result"))?;
     let metadata = result.metadata().map_err(|_| {
