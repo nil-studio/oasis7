@@ -29,6 +29,7 @@ MAX_LOC_CI_RELEASE="${MAX_LOC_CI_RELEASE:-4800}"
 # 待离线回灌、Hosted 终验与 Advisory 试运行零误拦确认后，由独立 Step 4.2 Cutover PR 单行切为 "blocking"。
 CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"
 
-# 跨层 O7-REQ-* Trace refs 检查开关（"off" | "advisory" | "blocking"）。
-# 非法 O7-REQ-* UUID 格式与保留示例 ID 始终硬阻断；缺失 Trace refs 在 advisory 下提示、blocking 下阻断。
-TRACE_REFS_GATE_DEFAULT_MODE="advisory"
+# 跨层 O7-REQ-* Trace-Refs 检查开关（"off" | "advisory" | "blocking"）。
+# 非法 O7-REQ-* UUID 格式、保留示例 ID 及未在 doc/ 正式声明的 O7-REQ-* 始终硬阻断；
+# Dark/Adapter/Cutover 必须引用至少一个已在 doc/ 声明的 O7-REQ-*（不支持 N/A 豁免，默认硬阻断；仅应急可通过参数或环境变量回退 advisory/off）。
+TRACE_REFS_GATE_DEFAULT_MODE="blocking"

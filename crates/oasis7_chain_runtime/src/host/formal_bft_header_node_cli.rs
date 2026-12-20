@@ -11,10 +11,10 @@ use crate::execution_bridge_real_tests::real_execution_bridge::{
     OriginalCandidateArchivePinV1, OriginalSourceArchivePinV1,
 };
 use oasis7_consensus::tendermint_v1::BftTimeoutsV1;
+use oasis7_node::{NodeConfig, NodeReplicationConfig, NodeRole, NodeRuntime};
 use oasis7_protected_bft::protected_bft_v3::{
     BftSignerBindingV3, BftSignerKeyIdentityV3, BftSignerTrustV3, RemoteBftSignerProviderV3,
 };
-use oasis7_node::{NodeConfig, NodeReplicationConfig, NodeRole, NodeRuntime};
 use std::{
     net::SocketAddr,
     sync::atomic::{AtomicBool, Ordering},
@@ -162,9 +162,7 @@ pub(super) fn run<'a>(
             ("--reserve-first-private-source-input", None, None) => {
                 private_source::Mode::ReserveFirst
             }
-            ("--ready-first-private-source-input", None, None) => {
-                private_source::Mode::ReadyFirst
-            }
+            ("--ready-first-private-source-input", None, None) => private_source::Mode::ReadyFirst,
             ("--verify-first-private-source-archive", None, None) => {
                 private_source::Mode::VerifyArchive
             }
@@ -237,8 +235,26 @@ fn from_paths(
         .ok_or("header Node actions require explicit pinned provider_trust")?;
     let actions = if let Some(actions_path) = actions_path {
         let input = read_private(actions_path, BFT_MAX_ACTIONS_CBOR_BYTES_V1 as u64)?;
-        let actions = oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3(&input)
+        let memory = oasis7_proto::memory_budget::MemoryBudget::new(16 << 20, 0)
             .map_err(|_| "header Node canonical private actions rejected")?;
+        let raw = memory
+            .reserve(
+                input.capacity(),
+                oasis7_proto::memory_budget::MemoryClass::Ordinary,
+            )
+            .map_err(|_| "header Node canonical private actions rejected")?
+            .retain(input);
+        let mut work = raw.len().saturating_mul(4).saturating_add(4096);
+        let paid = oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_unbound(
+            &raw,
+            &memory,
+            &mut work,
+            &mut || false,
+        )
+        .map_err(|_| "header Node canonical private actions rejected")?;
+        drop(raw);
+        let actions = paid.actions().to_vec();
+        drop(paid);
         if actions.is_empty() {
             return Err("header Node action file must be nonempty".into());
         }

@@ -2,7 +2,6 @@
 //! No method here publishes a canonical head or grants signing authority.
 use super::*;
 use oasis7_bft_protocol::v3::{BFT_PROTOCOL_VERSION_V3, BftBlockHeaderV3, actions_cbor_digest_v3};
-use oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3;
 use oasis7_formal_protocol::bft::{
     BftHeaderHeightScheduleV3, BftProfileTargetV2, BoundFormalBftHeaderV3,
     FormalBftCertifiedHeaderV3, VerifiedBftHandoffTargetV2, VerifiedBftHeaderCertificateV3,
@@ -215,7 +214,9 @@ impl FormalBftHeaderExecutionV3 {
 
     fn execute(&self, private_actions: &[u8]) -> Result<ExecutedFormalHeaderV3, String> {
         let actions_digest = actions_cbor_digest_v3(private_actions)?;
-        let actions = decode_private_actions_v3(private_actions)?;
+        let paid = decode_unbound_actions_paid(private_actions)?;
+        let actions = paid.actions().to_vec();
+        drop(paid);
         self.execute_with_actions(actions_digest, actions, private_actions)
     }
 
@@ -373,6 +374,32 @@ fn decode_bound_actions_paid(
     let mut work = raw.len().saturating_mul(4).saturating_add(4096);
     oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
         bound,
+        &raw,
+        &memory,
+        &mut work,
+        &mut || false,
+    )
+    .map_err(|err| format!("wire 3 private actions rejected: {err:?}"))
+}
+
+fn decode_unbound_actions_paid(
+    private_actions: &[u8],
+) -> Result<oasis7_consensus::private_actions_budget_v3::PaidPrivateActions, String> {
+    if private_actions.len() > oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 {
+        return Err("wire 3 private actions byte capacity".into());
+    }
+    let memory = oasis7_proto::memory_budget::MemoryBudget::new(16 << 20, 0)
+        .map_err(|_| "wire 3 private actions memory budget".to_string())?;
+    let raw_bytes = private_actions.to_vec();
+    let raw = memory
+        .reserve(
+            raw_bytes.capacity(),
+            oasis7_proto::memory_budget::MemoryClass::Ordinary,
+        )
+        .map_err(|_| "wire 3 private actions raw memory budget".to_string())?
+        .retain(raw_bytes);
+    let mut work = raw.len().saturating_mul(4).saturating_add(4096);
+    oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_unbound(
         &raw,
         &memory,
         &mut work,
