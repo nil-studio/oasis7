@@ -105,35 +105,38 @@ impl BeaconTargets {
         };
         t.0.insert(actor.into());
         t.3.insert(actor.into());
-        let (sid, bid) = match cmd {
+        let (Cmd::PostSiteBeacon {
+            site_id: sid,
+            beacon_id: bid,
+            ..
+        }
+        | Cmd::FulfillSiteBeacon {
+            site_id: sid,
+            beacon_id: bid,
+            ..
+        }
+        | Cmd::CancelSiteBeacon {
+            site_id: sid,
+            beacon_id: bid,
+            ..
+        }) = cmd;
+        match cmd {
             Cmd::PostSiteBeacon {
-                beacon_id: b,
-                site_id: s,
                 maker_material_ledger: l,
                 material_kind: k,
                 ..
             } => {
                 t.2.insert(k.clone());
-                t.3.insert(escrow_beacon_oc_custody_account(s, b));
+                t.3.insert(escrow_beacon_oc_custody_account(sid, bid));
                 t.push_ledger(l);
-                t.push_ledger(&escrow_beacon_material_custody_ledger(s, b));
-                (s, b)
+                t.push_ledger(&escrow_beacon_material_custody_ledger(sid, bid));
             }
             Cmd::FulfillSiteBeacon {
-                site_id: s,
-                beacon_id: b,
                 taker_material_ledger: l,
                 ..
-            } => {
-                t.push_ledger(l);
-                (s, b)
-            }
-            Cmd::CancelSiteBeacon {
-                site_id: s,
-                beacon_id: b,
-                ..
-            } => (s, b),
-        };
+            } => t.push_ledger(l),
+            Cmd::CancelSiteBeacon { .. } => {}
+        }
         t.1.insert(sid.clone());
         if let Some(s) = reg.beacons_by_id.get(bid) {
             t.add_slot(s);
@@ -403,24 +406,22 @@ where
         max: usize,
     ) -> Result<PublishedActionResult> {
         self.ensure_tick_journal_stage()?;
-        let stage = self.commands.stage.as_mut().ok_or_else(invalid)?;
-        let (index, meta, ctrl) = (
-            stage.private_event_count(),
-            stage.module_event_metadata(),
+        let (stage, ctrl) = (
+            self.commands.stage.as_mut().ok_or_else(invalid)?,
             self.control,
         );
-        let (id, time, caused_by) = (meta.id, meta.time, cause.map(CausedBy::Action));
+        let (index, meta) = (stage.private_event_count(), stage.module_event_metadata());
         let src = WorldEvent {
-            id,
-            time,
-            caused_by,
+            id: meta.id,
+            time: meta.time,
+            caused_by: cause.map(CausedBy::Action),
             body,
         };
-        let owned = paid_io!(ctrl, |ctx| ctx
-            .clone_tick_event_graph(&src, max)
-            .map_err(PagedActionError::from))?;
-        let id = stage.append_indexed_spatial_beacon_event(ctrl, cause, owned)?;
-        Ok(PublishedActionResult { id, index })
+        let owned = paid_io!(ctrl, |c| Result::Ok(c.clone_tick_event_graph(&src, max)?))?;
+        Ok(PublishedActionResult {
+            id: stage.append_indexed_spatial_beacon_event(ctrl, cause, owned)?,
+            index,
+        })
     }
     fn append_mod(
         &mut self,
@@ -429,13 +430,12 @@ where
         state: Vec<u8>,
         max: usize,
     ) -> Result<PublishedActionResult> {
-        let module_id = M4_SPATIAL_BEACON_STATE_KEY.into();
-        let body = WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
-            module_id,
+        let upd = ModuleStateUpdate {
+            module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
             trace_id,
             state,
-        });
-        self.append_spatial_body(cause, body, max)
+        };
+        self.append_spatial_body(cause, WorldEventBody::ModuleStateUpdated(upd), max)
     }
     fn apply_recorded_direct_material_transfer(
         &mut self,
@@ -489,12 +489,11 @@ where
                 self.apply_recorded_direct_material_transfer(&event, max)?
             }
             DomainEvent::AgentRegistered { agent_id, pos, .. } => {
-                let (agents, mats) = (&mut self.agents, &mut self.materials);
-                paid_io!(ctrl, |ctx| {
-                    let norm = mats.prepare_normalization(max, ctx)?;
-                    agents.contribute_registration(agent_id, *pos, now, max, ctx)?;
-                    agents.route_mailbox_data(&event, max, ctx)?;
-                    Ok::<_, PagedActionError>(norm)
+                let (ag, mats) = (&mut self.agents, &mut self.materials);
+                paid_io!(ctrl, |c| {
+                    let n = mats.prepare_normalization(max, c)?;
+                    ag.contribute_registration(agent_id, *pos, now, max, c)?;
+                    ag.route_mailbox_data(&event, max, c).map(|()| n)
                 })?
                 .apply();
             }
@@ -505,35 +504,24 @@ where
                 amount: a,
             } => {
                 let mut stage = self.commands.stage.take().ok_or_else(invalid)?;
-                let (agents, mats, args) = (
-                    &mut self.agents,
-                    &mut self.materials,
-                    (f.as_str(), t.as_str(), *k, *a),
-                );
-                let res = paid_io!(ctrl, |ctx| {
-                    let edits = stage_elec_transfer(args, (now, max), &mut stage, agents, ctx)?;
-                    let norm = mats.prepare_normalization(max, ctx)?;
-                    agents.route_mailbox_data(&event, max, ctx)?;
-                    Ok::<_, PagedActionError>((norm, edits))
+                let (ag, mats) = (&mut self.agents, &mut self.materials);
+                let res = paid_io!(ctrl, |c| {
+                    let ed = stage_elec_transfer((f, t, *k, *a), (now, max), &mut stage, ag, c)?;
+                    let n = mats.prepare_normalization(max, c)?;
+                    ag.route_mailbox_data(&event, max, c).map(|()| (n, ed))
                 });
                 self.commands.stage = Some(stage);
-                let (norm, edits) = res?;
-                norm.apply();
-                for ed in edits {
-                    ed.apply(agents);
-                }
+                let (n, edits) = res?;
+                n.apply();
+                edits.into_iter().for_each(|e| e.apply(ag));
             }
             DomainEvent::MainTokenTransferred { .. } => {
-                let (tok, ag, mats) = (
-                    &mut self.starter_claims,
-                    &mut self.agents,
-                    &mut self.materials,
-                );
-                paid_io!(ctrl, |ctx| {
-                    tok.apply_recorded_main_token_transfer(&event, now, max, ctx)?;
-                    let norm = mats.prepare_normalization(max, ctx)?;
-                    ag.route_mailbox_data(&event, max, ctx)?;
-                    Ok::<_, PagedActionError>(norm)
+                let (tok, ag) = (&mut self.starter_claims, &mut self.agents);
+                let mats = &mut self.materials;
+                paid_io!(ctrl, |c| {
+                    tok.apply_recorded_main_token_transfer(&event, now, max, c)?;
+                    let n = mats.prepare_normalization(max, c)?;
+                    ag.route_mailbox_data(&event, max, c).map(|()| n)
                 })?
                 .apply();
             }

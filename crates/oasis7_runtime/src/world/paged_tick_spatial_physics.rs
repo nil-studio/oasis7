@@ -140,9 +140,9 @@ fn cbor_val<C: FnMut() -> bool>(
         }
         (4 | 5, _) => {
             while cbor_step(b, at, (&mut len, d), ctx)? {
-                cbor_val(b, at, d + 1, ctx)?;
+                _ = cbor_val(b, at, d + 1, ctx)?;
                 if maj == 5 {
-                    cbor_val(b, at, d + 1, ctx)?;
+                    _ = cbor_val(b, at, d + 1, ctx)?;
                 }
             }
         }
@@ -384,7 +384,10 @@ impl BudgetedSpatialPhysics {
                     Ok(())
                 })
             }
-            2 if include_crises && !std::mem::replace(&mut seen.1, true) => {
+            2 if !std::mem::replace(&mut seen.1, true) => {
+                if !include_crises {
+                    return Ok(());
+                }
                 sc.reserve_more(512)?;
                 sc.each_entry(vr, 1, |sc, _, cvr| {
                     let csz = 2 * size_of::<CrisisInstanceV2>();
@@ -394,7 +397,7 @@ impl BudgetedSpatialPhysics {
                     Ok(())
                 })
             }
-            1 | 2 if include_crises || seen.0 => Err(invalid()),
+            1 | 2 => Err(invalid()),
             _ => Ok(()),
         })?;
         let _fee = sc.3;

@@ -12,9 +12,8 @@ use serde::de::DeserializeOwned;
 fn js<T: DeserializeOwned>(s: impl AsRef<str>) -> T {
     serde_json::from_str(s.as_ref()).unwrap()
 }
-fn p4(s: &str) -> (&str, &str, &str, &str) {
-    let v: Vec<&str> = s.split(':').collect();
-    (v[0], v[1], v[2], v[3])
+fn p4(s: &str) -> [&str; 4] {
+    s.split(':').collect::<Vec<_>>().try_into().unwrap()
 }
 fn reg(w: &mut World, csv: &str) {
     for row in csv.split(',') {
@@ -27,7 +26,7 @@ fn reg(w: &mut World, csv: &str) {
     w.step().unwrap();
 }
 fn site(w: &mut World, spec: &str, (cx, cy): (i32, i32), peers: &str) {
-    let (loc, s, mat, owner) = p4(spec);
+    let [loc, s, mat, owner] = p4(spec);
     let anc = format!(
         r#"{{"location_id":"{loc}","active":true,"authority_revision":1,"effective_at":0}}"#
     );
@@ -68,14 +67,14 @@ fn build_fac(w: &mut World, b: &str, s: &str, spec: FactoryModuleSpec) {
     w.step().unwrap();
 }
 fn post(w: &mut World, spec: &str, (qty, price, exp): (i64, i64, WorldTime)) -> ActionId {
-    let (m, req, bid, s) = p4(spec);
+    let [m, req, bid, s] = p4(spec);
     let cmd: SiteBeaconCommandV1 = js(format!(
         r#"{{"op":"post_site_beacon","request_id":"{req}","beacon_id":"{bid}","site_id":"{s}","maker_material_ledger":"site:{s}","side":"sell_material","material_kind":"hardware_part","qty":{qty},"settlement_currency":"electricity","unit_price_electricity_or_oc":{price},"expires_at_tick":{exp}}}"#
     ));
     w.submit_action(encode_site_beacon_body_action(m, &cmd))
 }
 fn fill(w: &mut World, spec: &str, (rev, qty): (u64, i64)) -> ActionId {
-    let (t, req, s, bid) = p4(spec);
+    let [t, req, s, bid] = p4(spec);
     let cmd: SiteBeaconCommandV1 = js(format!(
         r#"{{"op":"fulfill_site_beacon","request_id":"{req}","site_id":"{s}","beacon_id":"{bid}","taker_material_ledger":"agent:{t}","expected_revision":{rev},"fill_qty":{qty}}}"#
     ));
@@ -95,10 +94,6 @@ fn set_mat(w: &mut World, l: L, k: &str, v: i64) {
 fn mat(w: &World, l: &L, k: &str) -> i64 {
     w.ledger_material_balance(l, k)
 }
-fn el_of(w: &World, id: &str) -> i64 {
-    let k = ResourceKind::Electricity;
-    w.agent_resource_balance(id, k).unwrap()
-}
 fn dur_of(w: &World, f: &str) -> i64 {
     w.state().factories[f].durability_ppm
 }
@@ -107,8 +102,7 @@ fn vis(w: &World, id: &str) -> Vec<SpatialCrisisForecastProjectionV1> {
         .project_visible_spatial_crises_for_agent(id, w.state().time, 1)
 }
 fn quote(w: &World, f: &L, t: &L) -> crate::LogisticsTransferQuote {
-    let k = "hardware_part";
-    w.logistics_transfer_quote("op-met", f, t, k, 100, 10, None)
+    w.logistics_transfer_quote("op-met", f, t, "hardware_part", 100, 10, None)
         .unwrap()
 }
 fn rejected(w: &World, aid: ActionId) -> bool {
@@ -141,10 +135,9 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     w.step().unwrap();
     assert!(rejected(&w, barren));
     w.step().unwrap();
-    let sil_out = w.state().factories["plant-sil"].output_ledger.clone();
-    let met_out = w.state().factories["plant-met"].output_ledger.clone();
-    assert_eq!(mat(&w, &sil_out, "iron_ore"), 7);
-    assert_eq!(mat(&w, &met_out, "iron_ore"), 15);
+    let f = &w.state().factories;
+    assert_eq!(mat(&w, &f["plant-sil"].output_ledger, "iron_ore"), 7);
+    assert_eq!(mat(&w, &f["plant-met"].output_ledger, "iron_ore"), 15);
     {
         use crate::{AgentDelegationGrantV1, MaterialStack};
         use oasis7_agent_api::world_quote::{
@@ -167,12 +160,8 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         let v1q = qw
             .builtin_recipe_quote("op-met", "miner-q", rec, 1)
             .unwrap();
-        assert!(
-            v1q.rejection.is_some()
-                && v1q
-                    .validate_builtin_or_progression_selection("op-met", "miner-q", rec, 1)
-                    .is_ok()
-        );
+        let sel = v1q.validate_builtin_or_progression_selection("op-met", "miner-q", rec, 1);
+        assert!(v1q.rejection.is_some() && sel.is_ok());
         let pq = qw
             .builtin_paced_recipe_quote("op-met", "miner-q", rec, 1)
             .unwrap();
@@ -183,10 +172,12 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         assert_eq!(pq.preview.unwrap().produce, exp);
         assert_eq!(lq.presets[0].preview.as_ref().unwrap().produce, exp);
     }
-    let (d_sil, d_met) = (dur_of(&w, "plant-sil"), dur_of(&w, "plant-met"));
+    let (ds0, dm0) = (dur_of(&w, "plant-sil"), dur_of(&w, "plant-met"));
     w.step().unwrap();
-    assert_eq!(d_sil - dur_of(&w, "plant-sil"), 2_000);
-    assert_eq!(d_met - dur_of(&w, "plant-met"), 6_000);
+    assert_eq!(
+        (ds0 - dur_of(&w, "plant-sil"), dm0 - dur_of(&w, "plant-met")),
+        (2_000, 6_000)
+    );
     w.upsert_material_profile(js(r#"{"kind":"hardware_part","tier":2,"category":"component","stack_limit":500,"transport_loss_class":"low","decay_bps_per_tick":0,"default_priority":"standard"}"#)).unwrap();
     let (site_met, obs_far) = (L::site("site-met"), L::agent("obs-far"));
     let depot = L::site("site-depot-a");
@@ -214,8 +205,10 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     while w.state().time < af {
         let prev = dur_of(&w, "plant-met");
         w.step().unwrap();
-        let want = if w.state().time < af { 6_000 } else { 12_000 };
-        assert_eq!(prev - dur_of(&w, "plant-met"), want);
+        assert_eq!(
+            prev - dur_of(&w, "plant-met"),
+            if w.state().time < af { 6_000 } else { 12_000 }
+        );
     }
     let aq = quote(&w, &site_met, &obs_far);
     assert_eq!(aq.loss_bps, 55);
@@ -228,10 +221,13 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         matches!(near_max.state().plan_site_power_plant_settlement_with_spatial_crises("plant-met", dur, dur - 12_000, "depreciation_tick", near_max.state().time), PwrOut::Credited(c) if (c.electricity_credited, c.electricity_after) == (6, i64::MAX))
     );
     xfer(&mut w, "op-met", &site_met, &obs_far, (100, 10));
-    w.step().unwrap();
-    w.step().unwrap();
-    let got = mat(&w, &obs_far, "hardware_part");
-    assert_eq!(got, aq.expected_received_amount);
+    for _ in 0..2 {
+        w.step().unwrap();
+    }
+    assert_eq!(
+        mat(&w, &obs_far, "hardware_part"),
+        aq.expected_received_amount
+    );
     let el_k = ResourceKind::Electricity;
     for id in ["maker", "taker-a", "taker-b", "obs-far"] {
         w.set_agent_resource_balance(id, el_k, 100).unwrap();
@@ -247,9 +243,10 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     let cas = fill(&mut w, "taker-b:rf-b:site-depot-a:b1", (1, 3));
     w.step().unwrap();
     assert!(rejected(&w, ds) && rejected(&w, rem) && rejected(&w, cas));
-    assert_eq!(mat(&w, &L::agent("taker-a"), "hardware_part"), 5);
-    assert_eq!(mat(&w, &L::agent("taker-b"), "hardware_part"), 0);
-    assert_eq!((el_of(&w, "maker"), el_of(&w, "taker-a")), (125, 75));
+    let ta = mat(&w, &L::agent("taker-a"), "hardware_part");
+    assert_eq!((ta, mat(&w, &L::agent("taker-b"), "hardware_part")), (5, 0));
+    assert_eq!(w.agent_resource_balance("maker", el_k), Ok(125));
+    assert_eq!(w.agent_resource_balance("taker-a", el_k), Ok(75));
     assert_eq!(
         w.state
             .site_beacon_fulfilled_receipts_for_party("taker-a")
@@ -261,9 +258,8 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
     }
     assert_eq!(mat(&w, &depot, "hardware_part"), 5);
     let rep = World::from_snapshot(baseline, w.journal().clone()).unwrap();
-    let (r1, r2) = (
+    assert_eq!(
         rep.state().spatial_beacon_registry(),
-        w.state().spatial_beacon_registry(),
+        w.state().spatial_beacon_registry()
     );
-    assert_eq!(r1, r2);
 }
