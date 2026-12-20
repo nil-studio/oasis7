@@ -1,0 +1,20 @@
+[package]
+name = "oasis7_formal_incremental"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_cbor = { package = "serde_cbor_2", version = "0.13" }
+blake3 = "1"
+hex = "0.4"
+oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
+
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["formal-protocol"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

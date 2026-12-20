@@ -1029,7 +1029,7 @@ _JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
     f'crates/{pkg}/Cargo.toml'
     for pkg in (
         'oasis7_agent_api', 'oasis7_bft_protocol', 'oasis7_cas',
-        'oasis7_client_api', 'oasis7_domain_types', 'oasis7_formal_protocol',
+        'oasis7_client_api', 'oasis7_domain_types', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
         'oasis7_proto', 'oasis7_wasm_abi', 'oasis7_world_state',
     )
 )

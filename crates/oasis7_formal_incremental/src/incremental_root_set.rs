@@ -315,7 +315,7 @@ impl RootSetV1 {
 
     /// The bounded candidate consumer already verified the Core and initialized
     /// the namespace empty-hash tables while reading these exact roots.
-    pub(crate) fn checked_digest_with_work(
+    pub fn checked_digest_with_work(
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
     ) -> Result<[u8; 32], ExecutionError> {
@@ -324,7 +324,7 @@ impl RootSetV1 {
         Ok(*blake3::hash(&bytes).as_bytes())
     }
 
-    pub(super) fn heap_bytes(&self) -> usize {
+    pub fn heap_bytes(&self) -> usize {
         self.world_id.capacity()
             + self
                 .state

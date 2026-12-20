@@ -1,16 +1,16 @@
 //! Pure formal-profile contracts and cryptographic verification; no storage services.
 pub mod bft;
 pub mod controlled_authority;
-pub mod incremental_value;
+pub use oasis7_formal_incremental::incremental_value;
 
-pub mod snapshot_delta;
+pub use oasis7_formal_incremental::snapshot_delta;
 
 pub mod native_environment;
 
 pub mod incremental_execution;
-pub mod incremental_record_root;
-pub mod incremental_state;
-mod merkle;
+pub use oasis7_formal_incremental::incremental_record_root;
+pub use oasis7_formal_incremental::incremental_state;
+pub(crate) use oasis7_formal_incremental::merkle;
 
 pub mod incremental_artifacts;
 pub mod incremental_history;
@@ -19,7 +19,7 @@ pub mod incremental_schedule;
 
 pub mod incremental_material;
 
-pub mod incremental_scratch_counter;
+pub use oasis7_formal_incremental::incremental_scratch_counter;
 
 pub mod incremental_business_output;
 pub mod incremental_projection_sidecar;

@@ -4755,6 +4755,9 @@
           "name": "oasis7_formal_protocol"
         },
         {
+          "name": "oasis7_formal_incremental"
+        },
+        {
           "name": "oasis7_game_client"
         },
         {
