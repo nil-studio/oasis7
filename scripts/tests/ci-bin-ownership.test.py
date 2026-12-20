@@ -927,7 +927,7 @@ class Ownership(unittest.TestCase):
         self.assertFalse(any(name.startswith('native_') for name in codec_features))
         backend = {'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_simulator',
                    'oasis7_chain_runtime', 'oasis7_world_state', 'oasis7_world_incremental', 'oasis7_world_service',
-                   'oasis7_world_projection', 'oasis7_node', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_consensus', 'oasis7_consensus_membership'}
+                   'oasis7_world_projection', 'oasis7_node', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint'}
         for spec in [codec_manifest, *codec_manifest.get('target', {}).values()]:
             for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):
                 self.assertTrue(backend.isdisjoint(spec.get(section, {})), section)

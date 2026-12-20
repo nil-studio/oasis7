@@ -1,0 +1,30 @@
+[package]
+name = "oasis7_consensus_tendermint"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Deterministic Tendermint v1/v2 BFT round, vote-tally, and signing-journal state machines for Oasis7"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
+oasis7_cas = { version = "0.1.0", path = "../oasis7_cas" }
+oasis7_formal_protocol = { version = "0.1.0", path = "../oasis7_formal_protocol" }
+oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
+blake3 = "1"
+ed25519-dalek = "3"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_cbor = { package = "serde_cbor_2", version = "0.13" }
+
+[dev-dependencies]
+oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L1"
+capabilities = ["consensus-tendermint"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]
