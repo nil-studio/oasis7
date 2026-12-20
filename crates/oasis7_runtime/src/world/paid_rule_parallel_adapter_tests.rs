@@ -54,11 +54,11 @@ fn node<'a>(
     }
 }
 
-const fn unary(delta: u64, burn_iters: u32) -> ParallelGuestBehavior {
+const fn unary(delta: u8, burn_iters: u32) -> ParallelGuestBehavior {
     ParallelGuestBehavior::UnaryAdd { delta, burn_iters }
 }
 
-const fn binary_op(delta: u64, burn_iters: u32) -> ParallelGuestBehavior {
+const fn binary_op(delta: u8, burn_iters: u32) -> ParallelGuestBehavior {
     ParallelGuestBehavior::BinaryAdd { delta, burn_iters }
 }
 
