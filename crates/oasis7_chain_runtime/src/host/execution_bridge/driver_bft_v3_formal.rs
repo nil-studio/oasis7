@@ -434,7 +434,7 @@ pub(crate) use prefix::{
 #[derive(Debug)]
 pub(super) enum PaidFormalVerifyError {
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
-    Catalog(super::super::super::super::super::driver_replicated_input::borrowed_catalog::Error),
+    Catalog,
 }
 
 #[cfg(test)]
@@ -456,7 +456,7 @@ pub(super) fn decode_and_retain_paid_bound_catalog(
 ) -> Result<
     super::super::super::super::super::driver_replicated_input::borrowed_catalog::OwnedBatch,
     PaidFormalVerifyError,
-> {
+>{
     let paid = oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
         bound,
         &raw_actions,
@@ -473,7 +473,7 @@ pub(super) fn decode_and_retain_paid_bound_catalog(
         policy.cancel,
         policy.maximum,
     )
-    .map_err(PaidFormalVerifyError::Catalog)
+    .map_err(|_| PaidFormalVerifyError::Catalog)
 }
 
 #[cfg(test)]

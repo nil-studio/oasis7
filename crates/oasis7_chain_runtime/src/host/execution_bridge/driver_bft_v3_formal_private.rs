@@ -24,9 +24,9 @@ use super::super::super::super::super::super::driver_replicated_input::borrowed_
 #[cfg(test)]
 #[derive(Debug)]
 pub(super) enum PaidPrivateEntryError {
-    Binding(String),
+    Binding,
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
-    Catalog(borrowed_catalog::Error),
+    Catalog,
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -54,14 +54,12 @@ impl PrivateHeaderEntryV3 {
         PaidPrivateEntryError,
     > {
         if raw_actions.as_slice() != self.actions_cbor.as_slice() {
-            return Err(PaidPrivateEntryError::Binding(
-                "budgeted entry bytes differ from private header entry".into(),
-            ));
+            return Err(PaidPrivateEntryError::Binding);
         }
         let bound = self
             .certificate
             .validate_binding()
-            .map_err(PaidPrivateEntryError::Binding)?;
+            .map_err(|_| PaidPrivateEntryError::Binding)?;
         oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
             &bound,
             raw_actions,
@@ -93,7 +91,7 @@ impl PrivateHeaderEntryV3 {
             cancel,
             maximum,
         )
-        .map_err(PaidPrivateEntryError::Catalog)
+        .map_err(|_| PaidPrivateEntryError::Catalog)
     }
 
     fn view(&self) -> EntryView<'_> {
@@ -735,7 +733,7 @@ mod tests {
                 &mut || false,
                 maximum,
             ),
-            Err(PaidPrivateEntryError::Binding(_))
+            Err(PaidPrivateEntryError::Binding)
         ));
         assert_eq!(memory.used(), 0);
 
