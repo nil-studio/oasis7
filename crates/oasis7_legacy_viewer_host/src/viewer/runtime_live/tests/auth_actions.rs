@@ -56,6 +56,7 @@ impl std::ops::DerefMut for FeedbackReset<'_> {
 impl Drop for FeedbackReset<'_> {
     fn drop(&mut self) {
         self.0.latest_player_gameplay_feedback = None;
+        self.0.confirmed_player_gameplay_progress_time = None;
     }
 }
 
@@ -64,14 +65,16 @@ pub(super) fn lock_shared_script_minimal_server() -> FeedbackReset<'static> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     guard.latest_player_gameplay_feedback = None;
+    guard.confirmed_player_gameplay_progress_time = None;
     FeedbackReset(guard)
 }
 
-fn lock_shared_unconfigured_llm_minimal_server() -> FeedbackReset<'static> {
+pub(super) fn lock_shared_unconfigured_llm_minimal_server() -> FeedbackReset<'static> {
     let mut guard = SHARED_UNCONFIGURED_LLM_MINIMAL_SERVER
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     guard.latest_player_gameplay_feedback = None;
+    guard.confirmed_player_gameplay_progress_time = None;
     FeedbackReset(guard)
 }
 

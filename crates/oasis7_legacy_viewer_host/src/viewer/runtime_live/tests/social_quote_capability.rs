@@ -3,11 +3,7 @@ use super::*;
 #[test]
 fn runtime_revoke_social_fact_quote_negotiates_capability() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = super::auth_actions::lock_shared_unconfigured_llm_minimal_server();
     let mut session = RuntimeLiveSession::new();
     let (mut writer, peer) = test_writer_pair();
 
@@ -41,11 +37,7 @@ fn runtime_revoke_social_fact_quote_negotiates_capability() {
 #[test]
 fn runtime_revoke_social_fact_quote_without_capability_returns_structured_error() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = super::auth_actions::lock_shared_unconfigured_llm_minimal_server();
     let mut session = RuntimeLiveSession::new();
     let (mut writer, peer) = test_writer_pair();
 

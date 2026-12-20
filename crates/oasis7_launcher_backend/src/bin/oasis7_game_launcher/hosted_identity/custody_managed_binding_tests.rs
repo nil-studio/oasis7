@@ -163,7 +163,10 @@ fn binding_commits_original_native_identity_without_manager_registry_and_replays
             .sign(&changed.statement.signing_bytes().unwrap())
             .to_bytes(),
     );
-    assert!(complete(&mut f.service, &changed, &context, 104).is_err());
+    assert_eq!(
+        complete(&mut f.service, &changed, &context, 104).unwrap_err(),
+        StoreError::Rejected("idempotency_conflict".into())
+    );
 }
 #[test]
 fn binding_rejects_wrong_pin_owner_original_challenge_expiry_and_changed_credential() {
@@ -179,7 +182,7 @@ fn binding_rejects_wrong_pin_owner_original_challenge_expiry_and_changed_credent
                 .to_bytes(),
         ),
     };
-    assert!(
+    assert_eq!(
         f.service
             .managed_binding_route(
                 "POST",
@@ -187,19 +190,29 @@ fn binding_rejects_wrong_pin_owner_original_challenge_expiry_and_changed_credent
                 &context,
                 &serde_json::to_value(wrong_possession).unwrap(),
                 "https://localhost",
-                104
+                104,
             )
-            .is_err()
+            .unwrap_err(),
+        StoreError::Rejected("authentication_failed".into())
     );
-    assert!(complete(&mut f.service, &signed, &"cd".repeat(32), 104).is_err());
-    assert!(complete(&mut f.service, &signed, &context, 5103).is_err());
+    assert_eq!(
+        complete(&mut f.service, &signed, &"cd".repeat(32), 104).unwrap_err(),
+        StoreError::Rejected("authentication_failed".into())
+    );
+    assert_eq!(
+        complete(&mut f.service, &signed, &context, 5103).unwrap_err(),
+        StoreError::Rejected("authentication_failed".into())
+    );
     let mut wrong = signed.clone();
     wrong.signature = URL_SAFE_NO_PAD.encode(
         SigningKey::from_bytes(&[75; 32])
             .sign(&wrong.statement.signing_bytes().unwrap())
             .to_bytes(),
     );
-    assert!(complete(&mut f.service, &wrong, &context, 104).is_err());
+    assert_eq!(
+        complete(&mut f.service, &wrong, &context, 104).unwrap_err(),
+        StoreError::Rejected("authentication_failed".into())
+    );
     let mut wrong = signed.clone();
     wrong.statement.challenge.nonce = "ee".repeat(32);
     wrong.signature = URL_SAFE_NO_PAD.encode(
@@ -207,7 +220,10 @@ fn binding_rejects_wrong_pin_owner_original_challenge_expiry_and_changed_credent
             .sign(&wrong.statement.signing_bytes().unwrap())
             .to_bytes(),
     );
-    assert!(complete(&mut f.service, &wrong, &context, 104).is_err());
+    assert_eq!(
+        complete(&mut f.service, &wrong, &context, 104).unwrap_err(),
+        StoreError::Rejected("authentication_failed".into())
+    );
     f.service
         .store
         .transaction(|tx| {
@@ -224,7 +240,10 @@ fn binding_rejects_wrong_pin_owner_original_challenge_expiry_and_changed_credent
             )
         })
         .unwrap();
-    assert!(complete(&mut f.service, &signed, &context, 104).is_err());
+    assert_eq!(
+        complete(&mut f.service, &signed, &context, 104).unwrap_err(),
+        StoreError::Rejected("authentication_failed".into())
+    );
 }
 
 #[test]
@@ -234,7 +253,12 @@ fn binding_audit_failure_rolls_back_nonce_and_binding_then_original_retry_commit
     let signed = statement(&f.service, c.challenge.clone(), &owner);
     let db = rusqlite::Connection::open(&f.service.config.sqlite_path).unwrap();
     db.execute_batch("CREATE TRIGGER fail_managed_audit BEFORE INSERT ON identity_records WHEN NEW.kind='outbox' AND json_extract(NEW.payload,'$.event_type')='custody_native_bound' BEGIN SELECT RAISE(ABORT,'fixture audit failure'); END;").unwrap();
-    assert!(complete(&mut f.service, &signed, &context, 104).is_err());
+    let audit_err = complete(&mut f.service, &signed, &context, 104).unwrap_err();
+    assert!(
+        format!("{audit_err:?}").contains("fixture audit failure")
+            || matches!(audit_err, StoreError::Unavailable(_)),
+        "{audit_err:?}"
+    );
     f.service
         .store
         .transaction(|tx| {
@@ -339,15 +363,16 @@ fn native_session_status_and_logout_create_only_permanent_account_pending_invali
     );
     let mut tampered = lifetime.clone();
     tampered.lifetime.session_expires_at.0 += 1;
-    assert!(
+    assert_eq!(
         tampered
             .verify_root(
                 &config.key_id,
-                &hex::encode(config.key.verifying_key().to_bytes())
+                &hex::encode(config.key.verifying_key().to_bytes()),
             )
-            .is_err()
+            .unwrap_err(),
+        oasis7_custody_core::native_binding::InvalidNativeBinding
     );
-    assert!(
+    assert_eq!(
         lifetime
             .lifetime
             .status
@@ -356,9 +381,10 @@ fn native_session_status_and_logout_create_only_permanent_account_pending_invali
                 &"55".repeat(32),
                 DecimalU64(1),
                 DecimalU64(7),
-                107
+                107,
             )
-            .is_err()
+            .unwrap_err(),
+        oasis7_custody_core::native_binding::InvalidNativeBinding
     );
     f.service
         .store
@@ -454,7 +480,7 @@ fn disabled_bindings_refuse_and_original_challenge_is_never_renewed() {
         .unwrap();
     assert_eq!(serde_json::to_value(original).unwrap(), expired);
     f.service.custody.as_mut().unwrap().managed_binding = None;
-    assert!(
+    assert_eq!(
         f.service
             .managed_binding_route(
                 "POST",
@@ -462,9 +488,10 @@ fn disabled_bindings_refuse_and_original_challenge_is_never_renewed() {
                 &context,
                 &json!({"registration_operation_id":op,"binding_operation_id":"bind-1"}),
                 "https://localhost",
-                104
+                104,
             )
-            .is_err()
+            .unwrap_err(),
+        StoreError::Rejected("custody_disabled".into())
     );
 }
 
@@ -533,7 +560,7 @@ fn distinct_registered_attempts_refresh_nonce_but_preserve_native_account_and_ke
         complete(&mut f.service, &signed, &context, 100_000).unwrap(),
         original
     );
-    assert!(
+    assert_eq!(
         f.service
             .managed_binding_route(
                 "POST",
@@ -541,9 +568,10 @@ fn distinct_registered_attempts_refresh_nonce_but_preserve_native_account_and_ke
                 &context,
                 &json!({"registration_operation_id":op,"binding_operation_id":"bind-3"}),
                 "https://localhost",
-                100_000
+                100_000,
             )
-            .is_err()
+            .unwrap_err(),
+        StoreError::Rejected("idempotency_conflict".into())
     );
 }
 #[test]
@@ -553,7 +581,7 @@ fn challenge_capacity_is_per_registration_and_never_blocks_original_fact_or_revo
     for attempt in 2..=16 {
         f.service.managed_binding_route("POST", "/custody/managed-bindings/options", &context, &json!({"registration_operation_id":op,"binding_operation_id":format!("bind-{attempt}")}), "https://localhost", 102).unwrap();
     }
-    assert!(
+    assert_eq!(
         f.service
             .managed_binding_route(
                 "POST",
@@ -561,9 +589,10 @@ fn challenge_capacity_is_per_registration_and_never_blocks_original_fact_or_revo
                 &context,
                 &json!({"registration_operation_id":op,"binding_operation_id":"bind-17"}),
                 "https://localhost",
-                102
+                102,
             )
-            .is_err()
+            .unwrap_err(),
+        StoreError::Rejected("managed_binding_challenge_capacity".into())
     );
     assert_eq!(challenge(&mut f.service, &op, &context), first);
     f.service

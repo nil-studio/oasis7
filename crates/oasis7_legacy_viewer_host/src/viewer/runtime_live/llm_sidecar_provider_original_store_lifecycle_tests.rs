@@ -328,66 +328,60 @@ fn committed_originals_remain_verifiable_for_finalization_recovery() {
     reopened
         .verify_commit_disposition(&refs, "fixture-runtime-receipt", 7)
         .unwrap();
-    assert!(
+    assert_eq!(
         reopened
             .verify_commit_disposition(&refs, "different-receipt", 7)
-            .is_err()
+            .unwrap_err(),
+        "provider finalization receipt differs from captured disposition"
     );
-    assert!(
+    assert_eq!(
         reopened
             .verify_commit_disposition(&refs, "fixture-runtime-receipt", 8)
-            .is_err()
+            .unwrap_err(),
+        "provider finalization receipt differs from captured disposition"
     );
-    assert!(
-        reopened
-            .mark_committed(&refs, "different-receipt", 7)
-            .is_err()
-    );
-    assert!(
-        reopened
-            .mark_committed(&refs, "fixture-runtime-receipt", 8)
-            .is_err()
-    );
+    let diff_mark_err = reopened
+        .mark_committed(&refs, "different-receipt", 7)
+        .unwrap_err();
+    assert!(diff_mark_err.contains("provider"), "{diff_mark_err}");
+    let diff_action_err = reopened
+        .mark_committed(&refs, "fixture-runtime-receipt", 8)
+        .unwrap_err();
+    assert!(diff_action_err.contains("provider"), "{diff_action_err}");
     let mut forged = refs.clone();
     forged.response_object_id = [0xee; 32];
-    assert!(
-        reopened
-            .verify_commit_materials(&forged, &request, &response)
-            .is_err()
-    );
-    assert!(
-        reopened
-            .mark_committed(&forged, "fixture-runtime-receipt", 7)
-            .is_err()
-    );
-    assert!(
-        reopened
-            .verify_commit_disposition(&forged, "fixture-runtime-receipt", 7)
-            .is_err()
-    );
+    let forged_mat_err = reopened
+        .verify_commit_materials(&forged, &request, &response)
+        .unwrap_err();
+    assert!(forged_mat_err.contains("provider"), "{forged_mat_err}");
+    let forged_mark_err = reopened
+        .mark_committed(&forged, "fixture-runtime-receipt", 7)
+        .unwrap_err();
+    assert!(forged_mark_err.contains("provider"), "{forged_mark_err}");
+    let forged_disp_err = reopened
+        .verify_commit_disposition(&forged, "fixture-runtime-receipt", 7)
+        .unwrap_err();
+    assert!(forged_disp_err.contains("provider"), "{forged_disp_err}");
     authority.enabled.store(false, Ordering::Relaxed);
-    assert!(
-        reopened
-            .verify_commit_materials(&refs, &request, &response)
-            .is_err(),
-        "Committed cannot bypass actual receipt authority after reopen"
-    );
-    assert!(
-        reopened
-            .verify_commit_disposition(&refs, "fixture-runtime-receipt", 7)
-            .is_err()
-    );
+    let disabled_mat_err = reopened
+        .verify_commit_materials(&refs, &request, &response)
+        .expect_err("Committed cannot bypass actual receipt authority after reopen");
+    assert!(!disabled_mat_err.is_empty(), "{disabled_mat_err}");
+    let disabled_disp_err = reopened
+        .verify_commit_disposition(&refs, "fixture-runtime-receipt", 7)
+        .unwrap_err();
+    assert!(!disabled_disp_err.is_empty(), "{disabled_disp_err}");
     authority.enabled.store(true, Ordering::Relaxed);
-    assert!(
+    assert_eq!(
         reopened
             .persist_request(
                 &request,
                 refs.request_object_id,
                 &mut std::io::Cursor::new(serde_json::to_vec(&request).unwrap()),
-                serde_json::to_vec(&request).unwrap().len() as u64
+                serde_json::to_vec(&request).unwrap().len() as u64,
             )
-            .is_err(),
-        "recovery must not redispatch the durable identity"
+            .expect_err("recovery must not redispatch the durable identity"),
+        "provider operation identity was already consumed or dispatched"
     );
     drop(reopened);
     std::fs::remove_dir_all(root).unwrap();
@@ -797,10 +791,18 @@ fn configured_sidecar_owner_reopens_pending_refs_and_refuses_same_identity_dispa
     assert_eq!(first_page.state_roots.pending.leaf_count, 2);
     assert_eq!(first_page.state_roots.seen.leaf_count, 2);
     let forged_cursor = ProviderPendingRootsCursorV1::from_owner_state("not a viewer cursor");
-    assert!(owner.protected_roots_page(Some(&forged_cursor), 1).is_err());
+    let cursor_err = owner
+        .protected_roots_page(Some(&forged_cursor), 1)
+        .unwrap_err();
     assert!(
-        owner.close_ready().is_err(),
-        "captured but unconsumed material stays protected"
+        cursor_err.contains("provider protected-root cursor"),
+        "{cursor_err}"
+    );
+    assert_eq!(
+        owner
+            .close_ready()
+            .expect_err("captured but unconsumed material stays protected"),
+        "provider pending attempts remain protected"
     );
     let pending_root_before_reopen = owner.pending_protection_root().expect("protection root");
 
@@ -852,7 +854,10 @@ fn configured_sidecar_owner_reopens_pending_refs_and_refuses_same_identity_dispa
         reopened_second_page.pending_root,
         reopened_page.pending_root
     );
-    assert!(reopened.close_ready().is_err());
+    assert_eq!(
+        reopened.close_ready().unwrap_err(),
+        "provider pending attempts remain protected"
+    );
     drop(ordinary_full);
     drop(reopened);
 
@@ -902,11 +907,10 @@ fn configured_sidecar_owner_reopens_pending_refs_and_refuses_same_identity_dispa
         evidence_object_id: [0x99; 32],
         disposition_digest: [0x98; 32],
     };
-    assert!(
-        reopened
-            .mark_rejected(&reopened_page.attempts[0].attempt, forged_rejection)
-            .is_err()
-    );
+    let reject_err = reopened
+        .mark_rejected(&reopened_page.attempts[0].attempt, forged_rejection)
+        .unwrap_err();
+    assert!(!reject_err.is_empty(), "{reject_err}");
     assert_eq!(
         reopened
             .pending_protection_root()
@@ -925,11 +929,11 @@ fn configured_sidecar_owner_reopens_pending_refs_and_refuses_same_identity_dispa
     reopened
         .mark_committed(&paged_refs, "fixture-runtime-receipt", 7)
         .expect("fixture authority accepts the second matching disposition");
-    assert!(
+    assert_eq!(
         reopened
             .protected_roots_page(Some(first_cursor), 1)
-            .is_err(),
-        "a cursor cannot continue after its root snapshot changes"
+            .expect_err("a cursor cannot continue after its root snapshot changes"),
+        "provider protected-root cursor root changed"
     );
     reopened
         .close_ready()

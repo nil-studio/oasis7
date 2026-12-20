@@ -195,11 +195,7 @@ fn player_snapshot_ignores_unattributed_material_transit_counters() {
 #[test]
 fn compat_snapshot_keeps_post_onboarding_blocked_after_confirmed_progress() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = super::auth_actions::lock_shared_unconfigured_llm_minimal_server();
     server.confirmed_player_gameplay_progress_time = Some(server.world.state().time);
     server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
         request_auth_nonce: None,
@@ -243,11 +239,7 @@ fn compat_snapshot_keeps_post_onboarding_blocked_after_confirmed_progress() {
 #[test]
 fn compat_snapshot_keeps_post_onboarding_no_progress_after_confirmed_progress() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = super::auth_actions::lock_shared_unconfigured_llm_minimal_server();
     server.confirmed_player_gameplay_progress_time = Some(server.world.state().time);
     server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
         request_auth_nonce: None,
