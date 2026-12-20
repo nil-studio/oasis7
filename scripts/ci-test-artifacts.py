@@ -570,17 +570,44 @@ def _is_native_binary_file(path: Path) -> bool:
         return False
 
 
+_INITIAL_ENV_PATH = os.environ.get('PATH', '')
+_INITIAL_ENV_HOME = os.environ.get('HOME', '')
+_INITIAL_CARGO_HOME = os.environ.get('CARGO_HOME', '')
+
+
 def _resolve_real_cargo_and_env() -> tuple[str, dict[str, str]]:
-    cands = [Path(e) / 'cargo' for e in os.environ.get('PATH', '').split(os.pathsep) if e] + [Path.home() / '.cargo/bin/cargo', Path('/usr/bin/cargo')]
+    raw_home = os.environ.get('HOME') or _INITIAL_ENV_HOME
+    if raw_home:
+        home_dir: Path | None = Path(raw_home)
+    else:
+        try:
+            home_dir = Path.home()
+        except RuntimeError:
+            home_dir = None
+    cargo_home = os.environ.get('CARGO_HOME') or _INITIAL_CARGO_HOME
+    path_entries = [e for e in (os.environ.get('PATH', '') + os.pathsep + _INITIAL_ENV_PATH).split(os.pathsep) if e]
+    cands = (
+        [Path(e) / 'cargo' for e in dict.fromkeys(path_entries)]
+        + ([Path(cargo_home) / 'bin/cargo'] if cargo_home else [])
+        + ([home_dir / '.cargo/bin/cargo'] if home_dir is not None else [])
+        + [Path('/usr/local/cargo/bin/cargo'), Path('/root/.cargo/bin/cargo'), Path('/usr/bin/cargo')]
+    )
     cargo_bin = next((str(c) for c in cands if c.is_file() and os.access(c, os.X_OK) and _is_native_binary_file(c)), 'cargo')
     b_env = {k: v for k, v in os.environ.items() if k not in ('CARGO_BUILD_TARGET', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CFLAGS')
              and not (k.startswith('CARGO_TARGET_') and k.endswith('_RUSTFLAGS'))}
+    base_path = b_env.get('PATH') or _INITIAL_ENV_PATH
     c_path = Path(cargo_bin)
     if c_path.is_absolute():
-        b_env['PATH'] = str(c_path.parent) + os.pathsep + b_env.get('PATH', '')
+        b_env['PATH'] = str(c_path.parent) + (os.pathsep + base_path if base_path else '')
         rustc_cand = c_path.with_name('rustc')
         if rustc_cand.is_file() and os.access(rustc_cand, os.X_OK) and _is_native_binary_file(rustc_cand):
             b_env['RUSTC'] = str(rustc_cand)
+    elif base_path:
+        b_env['PATH'] = base_path
+    if 'HOME' not in b_env and 'CARGO_HOME' not in b_env:
+        if cargo_home:
+            b_env['CARGO_HOME'] = cargo_home
+        b_env['HOME'] = str(home_dir) if home_dir is not None else _REAL_TEMPFILE_GETTEMPDIR()
     return cargo_bin, b_env
 
 
@@ -623,8 +650,12 @@ def _resolve_test_bundle_bin() -> Path:
             return cached
         temp_target_dir = Path(runner_tmp or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-1.5.0-{_REAL_GETUID()}'
         roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
+        prebuilt_rel = ('third_party/oasis7-ci/bin/linux-x86_64/oasis7-ci'
+                        if sys.platform == 'linux' and os.uname().machine in ('x86_64', 'amd64') else None)
         candidates = ([Path(env_val)] if env_val else []) + [
-            Path('/opt/oasis7-ci/1.5.0/bin/oasis7-ci'), temp_target_dir / 'release/oasis7-ci',
+            Path('/opt/oasis7-ci/1.5.0/bin/oasis7-ci'),
+            *(base / prebuilt_rel for base in roots if prebuilt_rel),
+            temp_target_dir / 'release/oasis7-ci',
             *(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug')),
         ]
         for cand in candidates:
