@@ -6,7 +6,7 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-12-17
+- Last reviewed：2026-12-19
 - 专业域权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)
 - 结构裁剪：理由：本文按 #6507 专项承接根 PRD `SC-1` 至 `SC-34` 的主责组合映射与独立状态卡，不重复抄录上位根 PRD 体验叙事；范围：仅覆盖本专题既有根成功标准映射表与独立范围状态卡；风险：阅读单条状态卡时若脱离原 SC 适用条件易误判完成度，故各卡均回链上位 `prd.md#sc-*` 并保留剩余范围；映射：[玩家体验与决策归属](#71-全部-sc-的主责与组合关系)、[验收与证据状态卡](#72-既存根独立范围的状态卡)。
 
@@ -225,10 +225,10 @@ Trace ID: O7-REQ-67149303-7f84-47ad-830f-8d655b6a64c7
 Trace ID: O7-REQ-84a63552-d68d-48eb-80dc-23cff7531242
 
 - 主责范围：仅 [SC-16](prd.md#sc-16) 与[原跨资源阶段表/条件报价](prd.md#跨资源承诺、失效与重复提交边界) 的“electricity_after 仅为当次报价预计扣减后余额，不等同 Agent 或设施运行 runway，也不能单独保证持续生产或不停机；两者影响当前决定时分别说明余额、runway/风险及真实恢复或暂缓路径”。
-- 系统设计状态：未核实
+- 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：同本节共同设计 `核对 A2`（尚未核定所有适用 quote 消费者、专业 runway 来源及风险/恢复解释的精确设计与验证关系）。
-- 实现与验证依据：排产报价电力来自Runtime builder余额−canonical plan，battery runway从Agent power/idle cost独立计算。 schedule_recipe_quote→kernel runtime signals→ScheduleRecipeQuotePreflight→ScheduleRecipeQuoteCard并列展示余额与runway。 验签/会话/当前owner及factory builder一致，报价无排产；runway不是电力余额保证。 已实现余额与runway分离的直接读面；producer low/elevated与restore_power_before_scheduling未匹配UI normal/critical/shutdown与restore_power文案，风险恢复消费存在边界。 证据：[schedule_recipe_quote.rs:13–49](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/schedule_recipe_quote.rs#L13-L49)；[schedule_recipe_quote.rs:186–214](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/schedule_recipe_quote.rs#L186-L214)；[actions_schedule_quote.rs:148–190](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/actions_schedule_quote.rs#L148-L190)；[schedule_recipe_quote_card.jsx:3–19][rsc-url-5]。
+- 系统设计依据：[配方排产报价的电力风险投影](../../world-simulator/m4/industrial-resource-flow-contract.design.md#quote-power-risk-projection)已规定 `electricity_after` 资源账本余额与 Agent idle battery `runway_*_ticks` 分离及 `low / elevated`、`restore_power_before_scheduling` 词表（非排产类跨资源 quote 与 formal 全入口恢复路径仍待扩展）。
+- 实现与验证依据：排产报价电力来自Runtime builder余额−canonical plan，battery runway从Agent power/idle cost独立计算，且已随 [#9837](https://github.com/nil-studio/oasis7/issues/9837)（[#9924](https://github.com/nil-studio/oasis7/pull/9924) `bc98d086`、[#9963](https://github.com/nil-studio/oasis7/pull/9963) `1c1f520d`、[#10023](https://github.com/nil-studio/oasis7/pull/10023) `ecfcf94e`）在 `GameplayCapabilityQuery.energy_loop`（`OwnerEnergyLoopProjectionV1`）与 Viewer/pure API 双入口显式隔离 `owner Electricity` 账本与 Agent 自身电池缓冲。 验签/会话/当前owner及factory builder一致，报价无排产；runway不是电力余额保证。 证据：[schedule_recipe_quote.rs:13–49](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/schedule_recipe_quote.rs#L13-L49)；[schedule_recipe_quote.rs:186–214](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/schedule_recipe_quote.rs#L186-L214)；[actions_schedule_quote.rs:148–190](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/actions_schedule_quote.rs#L148-L190)；[schedule_recipe_quote_card.jsx:3–19][rsc-url-5]。
 - 基线：`B-3c0a-0ec1`。
 - 剩余范围：全部quote、formal权威来源及风险/真实恢复路径仍未闭合；静态字段/枚举差异未执行为运行失败。 风险/恢复 token 显示错配跟踪 [#4846](https://github.com/nil-studio/oasis7/issues/4846)（静态定位、未运行复现，开发另行安排）；本卡不自动关闭该问题。
 
@@ -324,9 +324,9 @@ Trace ID: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252
 Trace ID: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c
 
 - 主责范围：仅 [SC-21](prd.md#sc-21) 的“recipe/factory profile 明示执行单位、full/partial、量化和 residual；requested/committed/executed/unmet 可追溯，不足合法单位不扣料、产半批或计稳定进度”。
-- 系统设计状态：未核实
+- 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：`核对 B`。
+- 系统设计依据：[已知产物 stack 超限准入](../../world-simulator/m4/industrial-resource-flow-contract.design.md#known-product-stack-admission)与 [Viewer 经济目标能力投影](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-01-root-sc21-quantum)已承接正整数整批执行单位、首个 sink/slot 前已知主/副产物超限拒绝及消费者能力读面（通用 custom/partial recipe 的 `requested/committed/executed/unmet` 残余对账仍待扩展）。
 - 实现与验证依据：内置 native 路径用 canonical recipe ID 和正 u32 批数构造整批配比，输入/主副产物/电力按相同整数缩放；零批在 plan 构造和实际 ScheduleRecipe/reducer 均拒绝，入料不足先拒绝而非偷偷执行半批。Viewer 请求拒绝非正整数并展示批数、成品与电力，实际 action 使用同一 builtin plan。 精确源码：[recipe_catalog.rs:7–24](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs#L7-L24)；[recipe_catalog.rs:127–136](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs#L127-L136)；[gameplay_actions.rs:225–239](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/gameplay_actions.rs#L225-L239)；[action_to_event_economy.rs:490–520](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_economy.rs#L490-L520)；[action_to_event_economy.rs:703–735](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_economy.rs#L703-L735)；[recipe_lifecycle.rs:217–260](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/state/industry_transition/recipe_lifecycle.rs#L217-L260)；[schedule_recipe_quote_request.js:1–8](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_request.js#L1-L8)；[`B-3c0a` 共同排产报价读面链](#root-sc-shared-baselines)。
 - 基线：`B-3c0a-bab8`。
 - 剩余范围：只确认内置 native 整批子范围，不将其泛化为所有 module/custom profile。专业 full-only/partial 声明、requested/committed/executed/unmet 全层对账和 residual 处置及其跨入口投影仍未闭合；模块模板的整数减批不等于完整 profile 策略。
@@ -352,10 +352,10 @@ Trace ID: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a
 
 - 主责范围：仅 [SC-21](prd.md#sc-21) 的“下游不可用或缓冲满按声明规则保持、入缓冲或原子拒绝，不静默丢弃、瞬移、无限堆积或伪造完成”。
 - 系统设计状态：已覆盖
-- 实现状态：未实现
-- 系统设计依据：[背压](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)。
-- 实现与验证依据：原SC正文L238限定每条中间品边：下游不可用或buffer满时拒绝新的上游承诺。现有显式route不可用/满可在物理运输launch前拒绝并保持源材料，但该单transit guard不观察recipe的下游阶段/目的buffer，也不反馈阻止新的上游生产承诺；recipe completion仍在普通账本checked_add后直接产出。数值溢出拒绝不是物理有限buffer，本卡适用范围内背压producer尚未建立。 [route-plan](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/logistics.rs#L214-L242) 及 [`B-4844` 共同工业链（abi-plan/recipe-producer/output-capacity/transit-admission/transit-reserve/recipe-complete/logistics-write）](#root-sc-shared-baselines)。
-- 剩余范围：每条中间品边声明有限buffer和确定性背压规则；下游不可用/满时保持未消费投入、入有余量buffer或原子拒绝；不丢弃/瞬移/无限堆积/自动改道/伪造下游完成。 跟踪 `#4856`。
+- 实现状态：部分实现
+- 系统设计依据：[背压](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)与 [Viewer 经济目标背压投影](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-01-root-sc21-backpressure)。
+- 实现与验证依据：在既有显式 route 运输前满载拒绝（[route-plan](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/logistics.rs#L214-L242)）基础上，已随 [#9839](https://github.com/nil-studio/oasis7/issues/9839)（[#9922](https://github.com/nil-studio/oasis7/pull/9922) `c6084b52`、[#9965](https://github.com/nil-studio/oasis7/pull/9965) `9997948f`、[#10053](https://github.com/nil-studio/oasis7/pull/10053) `68fc13ec`）交付副产物有限输出容器 `OutputContainerSpec` 与 `ScheduleRecipe` 提交边界 `OutputContainerFull` 零扣料/零扣电原子拒绝，以及物流清运或次级加工两条疏通路径与 Viewer/pure API 双入口投影；通用多跳工业图任意中间品边的跨阶段 buffer 背压仍未全量建齐（见 [`B-4844` 共同工业链](#root-sc-shared-baselines)）。
+- 剩余范围：在已交付的副产物 `OutputContainerSpec` 有限容器背压之外，为通用多跳工业图每条中间品边补齐有限 buffer 与跨阶段下游背压规则；下游不可用/满时保持未消费投入、入有余量 buffer 或原子拒绝，不丢弃/瞬移/无限堆积/自动改道/伪造下游完成。 跟踪 `#4856`。
 
 <a id="root-sc21-cutover"></a>
 #### 功能状态卡：工业 cutover 的旧工作处置

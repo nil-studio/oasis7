@@ -9,7 +9,7 @@
 - Product PRD-ID：`PRD-PRODUCT-004`
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：`2026-12-01`
+- Last reviewed：`2026-12-19`
 - 后继文档：`无`
 - 下层专业域：[`README.md`](../../../README.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
 
@@ -276,8 +276,8 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 ##### 功能状态卡：SC-7
 
 - Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898, O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e, O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5, O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385。
-- 系统设计状态：未核实
-- 系统设计依据：世界内认可/机会主责与入口负边界见 FREE-002；贡献操作状态见 PART-001；尚未确认免费基础路径、可选服务和世界规则的完整系统设计组合。
+- 系统设计状态：部分覆盖
+- 系统设计依据：四项组合 Trace 已分别由 [Hosted 同身份独立接续](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#hosted-independent-continuation)、[可选服务生命周期与退出边界](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-profile-policy)、[外部 Agent 独立入口接续](../../world-simulator/llm/external-agent-game-api.design.md#api-independent-entry-continuation)（`FREE-001`）、[情境声誉消费者与版本边界](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-all-consumers) 与 [机会认可阶段与事实](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#recognition-stage)（`FREE-002`）、[贡献识别受理与分层审核](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-intake-source)（`PART-001`）以及 [公开口径四层分离](../../readme/governance/player-support-and-service-lifecycle.design.md#support-claim-source) / [官网证据展示边界](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-evidence)（`CLAIM-003`）建立 §2.1/§11.1 承接；跨阶段全部可选服务与成熟世界区域协作的端到端运行组合仍待同候选验证。
 - 实现状态：部分实现
 - 实现与验证依据：原 SC-7 的“长期目标不误报当前可用性”已有直接公开消费者：[当前预览与目标公开分离][ped-url-5]显式保持受限技术预览、持久世界未宣布开放、源码不代运行验收。其引用 FREE-002 的早期负边界也有窄实现：[PR参与入口及输出终点](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/readme-reward-pr-intake-import.py#L67-L114)消费 PR/body 只输出候选 ledger/JSON，[draft/deferred无批准](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/readme_reward_pr_intake_lib.py#L150-L232)仅生成 draft/deferred或拒绝导入，不产生批准/发放；[历史pending边界](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/doc/readme/governance/readme-limited-preview-contributor-reward-distribution-closure-round-2026-04-13.md#L3-L30)只证明该历史轮的批准与待执行分离，不能代签当前兑现。服务相关[当前公开路由](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_hosted_access/src/lib.rs#L296-L340)、[session slot释放](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_player_session.rs#L853-L875)仍只是会话/认证范围。 本轮为静态实现认定，不记同候选运行 PASS。
 - 剩余范围：已实现限当前/目标公开分离及仓库 PR 参与不自动奖励的早期负边界。免费客户端/账户/基础进入与可选服务生命周期的权力隔离、历史保留、独立基线，以及首次持续能力之后成熟认可/机会、区域协作的世界内有代价/可审计/有界资格及入口组合仍待核；不外推其它参与入口，不将贡献金额批准当履约完成，不改变原阶段。
@@ -334,8 +334,8 @@ Trace ID: O7-REQ-6cbda46f-bba2-423f-8197-2a15a4b1d5a6
 
 - 功能点：SC-11；适用原 CN/EN deck route family，不新增语言、页面、内容或布局方案。
 - Trace refs: O7-REQ-6cbda46f-bba2-423f-8197-2a15a4b1d5a6；本节唯一声明。
-- 系统设计状态：未核实
-- 系统设计依据：[Site 有限接收](../../site/design.md#site-roadshow-deck-receiver)与 [deck 页面原状态](../../site/deck/html-roadshow-deck-page-2026-06-19.design.md#required-states)提供准确定位；尚未核实本范围全部系统义务的覆盖，链接可解析不等于已覆盖。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[Site 有限接收](../../site/design.md#site-roadshow-deck-receiver)（§2.1/§11.1）与 [deck 页面双语覆盖](../../site/deck/html-roadshow-deck-page-2026-06-19.design.md#coverage)、[导航与适用状态](../../site/deck/html-roadshow-deck-page-2026-06-19.design.md#required-states)、[固定顺序与持续预览回链](../../site/deck/html-roadshow-deck-page-2026-06-19.design.md#information-architecture) 已承接 [AC-15](../../site/prd.md#ac-15) 双语路由、功能矩阵导航状态与 [AC-17](../../site/prd.md#ac-17) 固定顺序/回链/有限预览边界；[AC-16](../../site/prd.md#ac-16) 线上静态发布链路适配与现行候选浏览器实测仍列剩余范围。
 - 实现状态：部分实现
 - 实现与验证依据：PR #202交付双语静态Reveal页面和本地vendor；当前源码保留固定顺序、持续preview、回链、hash/touch与移动前后控制。PR #539提供历史页面修改与响应式检查记录，不能替代当前完整验收。 [有限设计接收](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/site/design.md#site-roadshow-deck-receiver)；[双语/回链及持续preview](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/deck/index.html#L25-L48)；[Reveal hash/touch及移动导航](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/deck/index.html#L380-L420)；[英文对应导航](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/deck/en/index.html#L380-L420)；[静态Pages发布配置](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/.github/workflows/pages.yml#L1-L40)。[交付PR #202](https://github.com/nil-studio/oasis7/pull/202)；[交付PR #539](https://github.com/nil-studio/oasis7/pull/539)。本次未执行仓库测试、浏览器、安装、部署或实际业务操作；测试源码仅为定义。 PR #202/#539保留历史记录；未取得本固定候选完整行为证据。
 - 剩余范围：系统设计范围与未覆盖边界沿本条原设计依据；实现与验证：现行候选双语直接访问、hash/键盘触控/窄屏密集内容、入口回链、静态发布与实际线上部署分开验证；完整设计覆盖仍未核实。
