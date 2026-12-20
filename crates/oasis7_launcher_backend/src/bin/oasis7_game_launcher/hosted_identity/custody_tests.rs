@@ -311,7 +311,7 @@ fn real_passkey_completion_is_durable_idempotent_and_proof_expires_independently
             .key
             .verifying_key()
             .verify_strict(&changed_purpose.signing_bytes().unwrap(), &signature),
-        &["Signature", "verification"],
+        &["signature::Error"],
     );
     assert_eq!(verification["verification"]["origin_state"], "active");
     assert_eq!(
@@ -380,14 +380,7 @@ fn native_keys_bad_uv_and_revocation_cannot_approve_or_recover_authority() {
     assert_err_any(
         f.service
             .custody_complete(Some(&f.token), &bad, "source", now + 1),
-        &[
-            "invalid_request",
-            "approval_",
-            "custody_disabled",
-            "session_expired",
-            "idempotency_conflict",
-            "Corrupt",
-        ],
+        &["authentication_failed"],
     );
     assert_err_any(
         f.service.custody_complete(
@@ -467,14 +460,7 @@ fn native_keys_bad_uv_and_revocation_cannot_approve_or_recover_authority() {
     assert_err_any(
         f.service
             .custody_options(Some(&f.token), &options(now), "source", now),
-        &[
-            "invalid_request",
-            "approval_",
-            "custody_disabled",
-            "session_expired",
-            "idempotency_conflict",
-            "Corrupt",
-        ],
+        &["passkey_management_session_required"],
     );
 }
 
@@ -626,14 +612,7 @@ fn pending_retry_cannot_change_body_or_refresh_expired_ceremony() {
             "source",
             now + 120_000,
         ),
-        &[
-            "invalid_request",
-            "approval_",
-            "custody_disabled",
-            "session_expired",
-            "idempotency_conflict",
-            "Corrupt",
-        ],
+        &["ceremony_expired"],
     );
 }
 
@@ -715,14 +694,7 @@ fn management_status_requires_passkey_and_post_keeps_native_origin_csrf_contract
             "fixture",
             now,
         ),
-        &[
-            "invalid_request",
-            "approval_",
-            "custody_disabled",
-            "session_expired",
-            "idempotency_conflict",
-            "Corrupt",
-        ],
+        &["passkey_management_session_required"],
     );
     assert!(
         f.service

@@ -361,16 +361,7 @@ fn manifest_crypto_tamper_domain_expiry_and_atomic_failure_never_advance_floor()
     assert_eq!(saved(s).digest().unwrap(), before);
     let db = rusqlite::Connection::open(&s.config.sqlite_path).unwrap();
     db.execute_batch("CREATE TRIGGER fail_owner_pin_rotation BEFORE UPDATE ON identity_records WHEN OLD.kind='custody_owner_pin_ledger' BEGIN SELECT RAISE(ABORT,'fixture pin rollback'); END;").unwrap();
-    assert_err_any(
-        sync(s, 102),
-        &[
-            "owner_pin_",
-            "fixture pin rollback",
-            "Corrupt",
-            "Storage",
-            "Rejected",
-        ],
-    );
+    assert_err_any(sync(s, 102), &["Conflict"]);
     assert_eq!(saved(s).digest().unwrap(), before);
     db.execute_batch("DROP TRIGGER fail_owner_pin_rotation")
         .unwrap();

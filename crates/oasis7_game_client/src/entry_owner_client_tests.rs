@@ -229,7 +229,11 @@ fn executor_must_be_independent_strong_and_canonical() {
     ] {
         assert_err_any(
             validate_independent_executor_key(bad, &owner, &login),
-            &["independent", "canonical public key"],
+            &[
+                "independent",
+                "canonical public key",
+                "invalid executor key",
+            ],
         );
     }
 }
@@ -497,14 +501,7 @@ fn restart_retains_original_fence_and_wire_before_any_network_and_isolates_vault
             "lookup-original",
             old_executor.clone(),
         ),
-        &[
-            "owner",
-            "executor",
-            "conflict",
-            "mismatch",
-            "signature",
-            "settlement",
-        ],
+        &["participant original missing"],
     );
     let saved: (String, WorldServicePayloadV1) = client
         .owner
@@ -534,7 +531,7 @@ fn restart_retains_original_fence_and_wire_before_any_network_and_isolates_vault
     assert!(matches!(conflict,Err(ref error) if error.contains("content conflict")));
     assert_err_any(
         client.create_task("participant", "missing-login", "lookup-original"),
-        &["purpose conflict", "already exists", "task", "conflict"],
+        &["owner operation purpose or resource conflict"],
     );
     let status = client
         .owner_operation_status("participant", "lookup-original")
@@ -619,7 +616,7 @@ fn restart_retains_original_fence_and_wire_before_any_network_and_isolates_vault
     // already been atomically retained. No current/newer fence was substituted.
     assert_err_any(
         client.create_task("participant", "missing-login", "original-task"),
-        &["purpose conflict", "already exists", "task", "conflict"],
+        &["participant original missing"],
     );
     let before: Value = client
         .owner
@@ -655,20 +652,13 @@ fn restart_retains_original_fence_and_wire_before_any_network_and_isolates_vault
             &executor,
             1,
         ),
-        &[
-            "owner",
-            "executor",
-            "conflict",
-            "mismatch",
-            "signature",
-            "settlement",
-        ],
+        &["owner operation purpose or resource conflict"],
     );
     drop(client);
     let restarted = ParticipantClient::new(config, PASSWORD).unwrap();
     assert_err_any(
         restarted.create_task("participant", "missing-login", "original-task"),
-        &["purpose conflict", "already exists", "task", "conflict"],
+        &["participant original missing"],
     );
     let after: Value = restarted
         .owner

@@ -63,7 +63,7 @@ fn raw(epoch: u32, seq: u64, size: usize) -> Vec<u8> {
         intent.action.player_id.push_str(&"p".repeat(extra));
         while matches!(
             intent.encode(),
-            Err(OutboxError::Backpressure | OutboxError::Invalid)
+            Err(oasis7_proto::orthogonal_intent::WireError::Oversized)
         ) {
             intent.action.player_id.pop();
         }
