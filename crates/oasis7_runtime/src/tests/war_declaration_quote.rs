@@ -341,7 +341,11 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_tie_and_c
     let mut w = World::new();
     register_agents(&mut w, &["a", "b", "c", "d", "e"]);
     form_war_alliances(&mut w);
-    seed_declaration_resources(&mut w);
+    // Exact intensity-2 mobilization electricity (20) leaves 0 post-mobilization electricity for checkpoint supply.
+    w.set_agent_resource_balance("a", ResourceKind::Electricity, 20)
+        .unwrap();
+    w.set_agent_resource_balance("a", ResourceKind::Data, 120)
+        .unwrap();
     let q = |w: &World, i| {
         w.war_declaration_quote("a", "alliance.red", "alliance.blue", i)
             .unwrap()
@@ -393,6 +397,8 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_tie_and_c
             .map(|p| p.tie_or_starvation_outcome),
         Some(Out::DefenderHoldsStatusQuo)
     );
+    w.set_agent_resource_balance("a", ResourceKind::Electricity, 120)
+        .unwrap();
     w.set_ledger_material_balance(MaterialLedgerId::agent("a"), "alloy_plate", 60)
         .unwrap();
     w.set_ledger_material_balance(MaterialLedgerId::agent("b"), "hardware_part", 40)
@@ -506,10 +512,15 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_tie_and_c
             && aq.state_fingerprint != fq.state_fingerprint
     );
 
+    // Regression (PRRT_kwDORHhWec7GrflL): 17 electricity at intensity 1 consumes 16 for mobilization,
+    // leaving 1 electricity (0 supply windows), so the quote must NOT double-spend mobilization electricity!
     let mut uw = World::new();
     register_agents(&mut uw, &["a", "b", "c", "d", "e"]);
     form_war_alliances(&mut uw);
-    seed_declaration_resources(&mut uw);
+    uw.set_agent_resource_balance("a", ResourceKind::Electricity, 17)
+        .unwrap();
+    uw.set_agent_resource_balance("a", ResourceKind::Data, 120)
+        .unwrap();
     uw.set_versioned_conflict_settlement_profile(Prof::CheckpointLogisticsV1)
         .unwrap();
     let uq = uw
@@ -517,10 +528,21 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_tie_and_c
         .unwrap();
     assert_eq!(
         (
+            uq.mobilization_affordable,
+            uq.mobilization_electricity_after,
+            uq.estimated_supply_runway_windows,
             uq.settlement_path.as_str(),
-            uq.likely_winner_before_action.as_str()
+            uq.likely_winner_before_action.as_str(),
+            uq.recommended_war_action.as_str(),
         ),
-        ("checkpoint_logistics_v1", "alliance.blue")
+        (
+            true,
+            1,
+            Some(0),
+            "checkpoint_logistics_v1",
+            "alliance.blue",
+            "stage_checkpoint_supply",
+        )
     );
     uw.submit_action(Action::DeclareWar {
         initiator_agent_id: "a".into(),

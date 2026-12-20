@@ -332,6 +332,22 @@ impl WorldState {
         declared_intensity: u32,
         now: WorldTime,
     ) -> Option<ConflictLogisticsQuoteExtensionV1> {
+        self.project_conflict_logistics_quote_extension_with_mobilization_debit(
+            aggressor_alliance_id,
+            defender_alliance_id,
+            declared_intensity,
+            None,
+            now,
+        )
+    }
+    pub fn project_conflict_logistics_quote_extension_with_mobilization_debit(
+        &self,
+        aggressor_alliance_id: &str,
+        defender_alliance_id: &str,
+        declared_intensity: u32,
+        initiator_electricity_debit: Option<(&str, i64)>,
+        now: WorldTime,
+    ) -> Option<ConflictLogisticsQuoteExtensionV1> {
         let profile = self.active_conflict_settlement_profile();
         if !profile.is_checkpoint_logistics_v1() {
             return None;
@@ -355,11 +371,18 @@ impl WorldState {
                     ledger_material_balance(self, &agent_ledger, "alloy_plate").max(0) as u64;
                 let parts =
                     ledger_material_balance(self, &agent_ledger, "hardware_part").max(0) as u64;
-                let elec = self
+                let raw_elec = self
                     .agents
                     .get(member_id)
-                    .map(|c| c.state.resources.get(ResourceKind::Electricity).max(0) as u64)
+                    .map(|c| c.state.resources.get(ResourceKind::Electricity))
                     .unwrap_or(0);
+                let post_mob_elec = match initiator_electricity_debit {
+                    Some((initiator_id, debit)) if initiator_id == member_id.as_str() => {
+                        raw_elec.saturating_sub(debit.max(0))
+                    }
+                    _ => raw_elec,
+                };
+                let elec = post_mob_elec.max(0) as u64;
                 total_units = total_units
                     .saturating_add(alloy.saturating_mul(SUPPLY_WEIGHT_ALLOY_PLATE_UNITS))
                     .saturating_add(parts.saturating_mul(SUPPLY_WEIGHT_HARDWARE_PART_UNITS))

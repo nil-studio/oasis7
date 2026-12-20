@@ -607,12 +607,12 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
     // Two distinct conflicts ("x" and "pending:x") sharing the same branch, checkpoint, and receipt ID
     // must not collide on world-global material transfer IDs or overwrite each other's window progress!
     reg(&mut w, "p1:0:0,p2:0:0,q1:0:0,q2:0:0");
-    site(
-        &mut w,
-        "loc-cp:site-cp-1:metal:d1",
-        (0, 0),
-        "a1,a2,a3,a4,d2,vendor-solo,p1,p2,q1,q2",
-    );
+    for id in ["p1", "p2", "q1", "q2"] {
+        w.set_agent_location_authority(js(format!(
+            r#"{{"agent_id":"{id}","location_id":"loc-cp","active":true,"authority_revision":1,"effective_at":0}}"#
+        )))
+        .unwrap();
+    }
     set_res(&mut w, "a1", 250, 250);
     set_res(&mut w, "p1", 250, 250);
     set_mat(&mut w, L::agent("a1"), "alloy_plate", 40);

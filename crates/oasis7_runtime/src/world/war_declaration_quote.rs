@@ -302,12 +302,15 @@ impl World {
             &active_wars,
             &pending_conflicts,
         );
-        let ext = self.state.project_conflict_logistics_quote_extension(
-            aggressor_alliance_id,
-            defender_alliance_id,
-            intensity,
-            self.state.time,
-        );
+        let ext = self
+            .state
+            .project_conflict_logistics_quote_extension_with_mobilization_debit(
+                aggressor_alliance_id,
+                defender_alliance_id,
+                intensity,
+                Some((actor_id, mobilization_electricity_required)),
+                self.state.time,
+            );
         let mut settlement_path = "core_fallback".to_string();
         let mut likely_winner_before_action = if aggressor_wins {
             aggressor_alliance_id
