@@ -128,7 +128,12 @@ impl Data {
             self.decode_paid_actions(&raw, &memory, &mut work, &mut || false)
                 .map_err(|err| match err {
                     paid::PaidStoreError::Record(msg) => msg,
-                    paid::PaidStoreError::Actions(_) | paid::PaidStoreError::Catalog(_) => {
+                    paid::PaidStoreError::Actions(decode_err) => {
+                        drop(decode_err);
+                        "original Node private candidate binding rejected".into()
+                    }
+                    paid::PaidStoreError::Catalog(catalog_err) => {
+                        drop(catalog_err);
                         "original Node private candidate binding rejected".into()
                     }
                 })?;
