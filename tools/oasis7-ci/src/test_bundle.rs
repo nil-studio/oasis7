@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use crate::json_lite::{JsonValue, jput, jput_str, parse_json_strict};
-use crate::sha256::{Sha256, json_escape, sha256_hex};
+use crate::sha256::{Sha256, digest_to_hex, json_escape, sha256_hex};
 use crate::test_bundle_delivery::{cmd_delivery_layout, cmd_pack_delivery, cmd_unpack_delivery};
 use crate::test_bundle_partition::ParsedBundle;
 use crate::test_bundle_runner::{cmd_filter_entries, cmd_run_shard};
@@ -57,7 +57,7 @@ pub(crate) fn test_bundle_usage() -> &'static str {
     "Usage:
   oasis7-ci test-bundle merge --sources <dir>... --bundle <out_dir> --output-scope <scope> [--plan-file <json>] [--policy-file <json>]
   oasis7-ci test-bundle delivery-layout (--manifest <json>|--bundle <dir>) [--plan-file <json>] [--policy-file <json>] [--diagnostic]
-  oasis7-ci test-bundle pack-delivery --bundle <dir> --out-dir <dir> [--plan-file <json>] [--policy-file <json>] [--codec <gzip|zstd|tar>] [--diagnostic]
+  oasis7-ci test-bundle pack-delivery --bundle <dir> --out-dir <dir> [--plan-file <json>] [--policy-file <json>] [--codec <gzip|zstd|tar>] [--jobs <n>] [--diagnostic]
   oasis7-ci test-bundle unpack-delivery --common <archive> --payload <archive> --bundle <out_dir> --partition <name> [--plan-file <json>] [--policy-file <json>] [--diagnostic]
   oasis7-ci test-bundle filter-entries (--manifest <json>|--bundle <dir>) [--plan-file <json>] [--policy-file <json>] [--partition <name>] [--shard <name>] [--suite <name>]
   oasis7-ci test-bundle run-shard (--entries-file <json>|--bundle <dir>) --results <results.jsonl> [--manifest <json>] [--plan-file <json>] [--policy-file <json>] [--partition <name>] [--shard <name>] [--suite <name>] [--repo-root <dir>] [--jobs <n>] [--timeout-seconds <sec>] [--fail-fast] [--capture-only]"
@@ -291,15 +291,10 @@ pub(crate) fn read_checked_json_object(
 }
 
 pub(crate) fn finalize_sha256_hex(hasher: Sha256) -> String {
-    use std::fmt::Write as _;
-    let mut hex = String::with_capacity(64);
-    for b in hasher.finalize() {
-        let _ = write!(hex, "{b:02x}");
-    }
-    hex
+    digest_to_hex(&hasher.finalize())
 }
 
-pub(crate) fn sha256_file_and_size(path: &Path) -> Result<(String, u64, u32), String> {
+pub(crate) fn stat_regular_file_size_and_mode(path: &Path) -> Result<(u64, u32), String> {
     let meta = fs::symlink_metadata(path).map_err(|e| format!("cannot stat '{}': {e}", path.display()))?;
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
         return Err(format!("artifact '{}' must be a regular non-symlink file", path.display()));
@@ -311,7 +306,11 @@ pub(crate) fn sha256_file_and_size(path: &Path) -> Result<(String, u64, u32), St
     };
     #[cfg(not(unix))]
     let mode = 0o755u32;
+    Ok((meta.len(), mode))
+}
 
+pub(crate) fn sha256_file_and_size(path: &Path) -> Result<(String, u64, u32), String> {
+    let (expected_len, mode) = stat_regular_file_size_and_mode(path)?;
     let mut file = File::open(path).map_err(|e| format!("cannot open '{}': {e}", path.display()))?;
     let (mut hasher, mut buf, mut total) = (Sha256::new(), [0u8; 64 * 1024], 0u64);
     loop {
@@ -325,7 +324,7 @@ pub(crate) fn sha256_file_and_size(path: &Path) -> Result<(String, u64, u32), St
             Err(e) => return Err(format!("read error on '{}': {e}", path.display())),
         }
     }
-    if total != meta.len() {
+    if total != expected_len {
         return Err(format!("artifact '{}' changed size during hashing", path.display()));
     }
     Ok((finalize_sha256_hex(hasher), total, mode))

@@ -20,3 +20,4 @@ path = "tests/cli_contracts.rs"
 [profile.release]
 opt-level = 0
 debug = false
+overflow-checks = false

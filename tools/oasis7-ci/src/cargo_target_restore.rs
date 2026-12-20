@@ -1,23 +1,28 @@
 //! Cargo `target/` fingerprint cache restoration (`target-restore`).
 //!
-//! Validates schema-v2 manifest integrity, payload completeness, SHA-256 digests,
-//! symlink/traversal safety, optional checkout-root `.d` dep-info rewriting, and
-//! deterministic `mtime` rebasing so Cargo treats restored units as Fresh.
+//! Validates schema-v2 manifest integrity, payload completeness, multi-core SHA-256
+//! digests, symlink/traversal safety, optional checkout-root `.d` dep-info rewriting,
+//! deterministic `mtime` rebasing, and full atomic rollback across `target/`, `cache/`,
+//! and workspace source `mtime` mutations (`R1`, `R2`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::json_lite::{JsonValue, parse_json_strict};
 use crate::cache_archive::cargo_target_cache::{
     CACHE_SCHEMA, DEFAULT_TARGET_CACHE_MAX_BYTES, DirMeta, RecordedFile, copy_cache_tree,
-    elapsed_json, file_sha256_hex, is_hex16, is_hex64, now_epoch_ns, path_to_posix,
-    set_dir_mtime_ns, set_mtime_ns, snapshot_inputs,
-    validate_cache_location, validate_cache_path, walk_tree,
+    create_sibling_temp_dir, elapsed_json, file_sha256_hex, is_hex16, is_hex64,
+    move_path_preserve, now_epoch_ns, parallel_map_try, path_to_posix, set_dir_mtime_ns,
+    set_mtime_ns, snapshot_inputs, validate_cache_location, validate_cache_path, walk_tree,
 };
+use crate::json_lite::{JsonValue, parse_json_strict};
 
-fn parse_recorded_files(val: &JsonValue, label: &str) -> Result<BTreeMap<String, RecordedFile>, String> {
+fn parse_recorded_files(
+    val: &JsonValue,
+    label: &str,
+) -> Result<BTreeMap<String, RecordedFile>, String> {
     let obj = val
         .as_object()
         .ok_or_else(|| format!("cache manifest requires non-empty {label} map"))?;
@@ -27,9 +32,7 @@ fn parse_recorded_files(val: &JsonValue, label: &str) -> Result<BTreeMap<String,
     let now_ns = now_epoch_ns();
     let mut out = BTreeMap::new();
     for (name, v) in obj {
-        let m = v
-            .as_object()
-            .ok_or("invalid cache file metadata")?;
+        let m = v.as_object().ok_or("invalid cache file metadata")?;
         let mtime_ns = m
             .get("mtime_ns")
             .and_then(JsonValue::as_int)
@@ -75,9 +78,7 @@ fn parse_dirs_meta(val: &JsonValue) -> Result<BTreeMap<String, DirMeta>, String>
     let now_ns = now_epoch_ns();
     let mut out = BTreeMap::new();
     for (name, v) in obj {
-        let m = v
-            .as_object()
-            .ok_or("invalid cache timestamp or mode")?;
+        let m = v.as_object().ok_or("invalid cache timestamp or mode")?;
         let mtime_ns = m
             .get("mtime_ns")
             .and_then(JsonValue::as_int)
@@ -113,9 +114,7 @@ fn parent_dirs_of(rel: &str) -> Vec<String> {
 fn unit_roots_of(dirs: &BTreeMap<String, DirMeta>) -> Result<Vec<String>, String> {
     let mut roots = Vec::new();
     for name in dirs.keys() {
-        let has_parent = parent_dirs_of(name)
-            .iter()
-            .any(|p| dirs.contains_key(p));
+        let has_parent = parent_dirs_of(name).iter().any(|p| dirs.contains_key(p));
         if !has_parent {
             let parts: Vec<&str> = name.split('/').collect();
             if parts.len() < 2 {
@@ -185,7 +184,10 @@ fn compute_input_refresh(
         entry.insert("truncated".to_string(), JsonValue::Bool(set.len() > 50));
         path_changes.insert(label.to_string(), JsonValue::Object(entry));
     }
-    report.insert("input_path_changes".to_string(), JsonValue::Object(path_changes));
+    report.insert(
+        "input_path_changes".to_string(),
+        JsonValue::Object(path_changes),
+    );
 
     if added.is_empty() && removed.is_empty() {
         return Ok((BTreeSet::new(), BTreeSet::new()));
@@ -203,7 +205,10 @@ fn compute_input_refresh(
         let srcs = srcs_val
             .as_array()
             .ok_or_else(|| format!("invalid or changed Cargo input owner: {manifest}"))?;
-        if leaf != "Cargo.toml" || !inputs.contains_key(manifest) || !current.contains_key(manifest) {
+        if leaf != "Cargo.toml"
+            || !inputs.contains_key(manifest)
+            || !current.contains_key(manifest)
+        {
             return Err(format!("invalid or changed Cargo input owner: {manifest}"));
         }
         let dir = manifest
@@ -477,7 +482,7 @@ pub fn run_target_restore(args: &[String]) -> Result<(), String> {
     let cache_in = cache_dir.ok_or("--cache <dir> is required")?;
 
     let mut report = BTreeMap::new();
-    match restore_inner(
+    match restore_with_input_toucher(
         &root_in,
         &cache_in,
         max_bytes,
@@ -485,6 +490,7 @@ pub fn run_target_restore(args: &[String]) -> Result<(), String> {
         &cargo_roots,
         &unrelated_members,
         &mut report,
+        set_mtime_ns,
     ) {
         Ok(()) => {
             report.insert("restored".to_string(), JsonValue::Bool(true));
@@ -502,7 +508,9 @@ pub fn run_target_restore(args: &[String]) -> Result<(), String> {
     }
 }
 
-fn restore_inner(
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn restore_with_input_toucher<F>(
     root_in: &Path,
     cache_in: &Path,
     max_bytes: u64,
@@ -510,7 +518,11 @@ fn restore_inner(
     cargo_roots: &[String],
     unrelated_members: &BTreeSet<String>,
     report: &mut BTreeMap<String, JsonValue>,
-) -> Result<(), String> {
+    mut touch_input: F,
+) -> Result<(), String>
+where
+    F: FnMut(&Path, i64) -> Result<(), String>,
+{
     let root = root_in
         .canonicalize()
         .map_err(|e| format!("cannot resolve root '{}': {e}", root_in.display()))?;
@@ -523,8 +535,8 @@ fn restore_inner(
     let cache = validate_cache_location(cache_in, &root, &target)?;
 
     let manifest_path = validate_cache_path(&cache, "manifest.json")?;
-    let manifest_raw = fs::read_to_string(&manifest_path)
-        .map_err(|e| format!("cannot read cache manifest: {e}"))?;
+    let manifest_raw =
+        fs::read_to_string(&manifest_path).map_err(|e| format!("cannot read cache manifest: {e}"))?;
     let manifest_val = parse_json_strict(&manifest_raw)?;
     let manifest = manifest_val
         .as_object()
@@ -621,6 +633,7 @@ fn restore_inner(
     let mut inodes_src = BTreeMap::new();
     let mut checked_parents = BTreeSet::new();
     let mut replaced_outputs = 0usize;
+    let mut to_hash: Vec<(&String, PathBuf, &str)> = Vec::with_capacity(files.len());
 
     for (name, meta) in &files {
         let src_p = validate_cache_path(&cache_target, name)?;
@@ -630,10 +643,7 @@ fn restore_inner(
         if info.bytes != meta.bytes || info.mode != meta.mode {
             return Err(format!("cache payload checksum, size or mode mismatch: {name}"));
         }
-        let sha = file_sha256_hex(&src_p)?;
-        if sha != meta.sha256 {
-            return Err(format!("cache payload checksum, size or mode mismatch: {name}"));
-        }
+        to_hash.push((name, src_p, meta.sha256.as_str()));
         inodes_src.insert(name.clone(), (info.dev, info.ino));
         for parent in parent_dirs_of(name) {
             if checked_parents.insert(parent.clone()) {
@@ -652,6 +662,15 @@ fn restore_inner(
         }
     }
 
+    let hash_jobs = if to_hash.len() >= 4 { None } else { Some(1) };
+    parallel_map_try(&to_hash, hash_jobs, |(name, src_p, expected_sha)| {
+        let sha = file_sha256_hex(src_p)?;
+        if sha != *expected_sha {
+            return Err(format!("cache payload checksum, size or mode mismatch: {name}"));
+        }
+        Ok(())
+    })?;
+
     for (name, meta) in &directories {
         let src_d = validate_cache_path(&cache_target, name)?;
         if !src_d.is_dir() {
@@ -659,7 +678,6 @@ fn restore_inner(
         }
         let dm = fs::symlink_metadata(&src_d)
             .map_err(|e| format!("cannot stat '{}': {e}", src_d.display()))?;
-        use std::os::unix::fs::PermissionsExt as _;
         if (dm.permissions().mode() & 0o777) != meta.mode {
             return Err("missing cache unit directory or directory mode mismatch".to_string());
         }
@@ -686,11 +704,12 @@ fn restore_inner(
         }
     }
     let stale_roots = stale_unhashed_library_fingerprints(&target, &files, &unit_roots)?;
-    let mut replaced_roots = overlapping_unit_roots.clone();
-    replaced_roots.extend(stale_roots.clone());
+    let mut replaced_roots = overlapping_unit_roots;
+    replaced_roots.extend(stale_roots);
 
+    let target_existed = target.exists();
     let mut max_existing_mtime = 0i64;
-    if target.exists() {
+    if target_existed {
         let (existing_files, _) = walk_tree(&target, &[], &BTreeSet::new())?;
         for (rel, info) in existing_files {
             if files.contains_key(&rel) {
@@ -771,14 +790,50 @@ fn restore_inner(
         }
     }
 
-    let copy_res: Result<(), String> = (|| {
-        for rr in &replaced_roots {
-            let p = validate_cache_path(&target, rr)?;
-            if p.is_dir() {
-                fs::remove_dir_all(&p)
-                    .map_err(|e| format!("cannot replace unit dir '{rr}': {e}"))?;
+    let mut created_target_dirs_set = BTreeSet::new();
+    for name in restore_files.keys() {
+        for p in parent_dirs_of(name) {
+            if !target.join(&p).exists() {
+                created_target_dirs_set.insert(p);
             }
         }
+    }
+    for name in restore_dirs.keys() {
+        if !target.join(name).exists() {
+            created_target_dirs_set.insert(name.clone());
+        }
+        for p in parent_dirs_of(name) {
+            if !target.join(&p).exists() {
+                created_target_dirs_set.insert(p);
+            }
+        }
+    }
+    let mut created_target_dirs: Vec<String> = created_target_dirs_set.into_iter().collect();
+    created_target_dirs.sort_by_key(|d| std::cmp::Reverse(d.split('/').count()));
+
+    let backup_dir = create_sibling_temp_dir(&cache, "restore-bak")?;
+    let mut backed_up_roots: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut backed_up_files: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut touched_inputs: Vec<(PathBuf, i64)> = Vec::new();
+
+    let apply_res: Result<(usize, usize, usize), String> = (|| {
+        for (idx, rr) in replaced_roots.iter().enumerate() {
+            let p = validate_cache_path(&target, rr)?;
+            if p.is_dir() {
+                let bak = backup_dir.join("roots").join(idx.to_string());
+                move_path_preserve(&p, &bak)?;
+                backed_up_roots.push((p, bak));
+            }
+        }
+        for (idx, name) in restore_files.keys().enumerate() {
+            let p = validate_cache_path(&target, name)?;
+            if p.is_file() {
+                let bak = backup_dir.join("files").join(idx.to_string());
+                move_path_preserve(&p, &bak)?;
+                backed_up_files.push((p, bak));
+            }
+        }
+
         copy_cache_tree(
             &cache_target,
             &target,
@@ -787,65 +842,102 @@ fn restore_inner(
             consume_source,
             &inodes_src,
         )?;
-        Ok(())
+
+        let mut stamp = now_epoch_ns();
+        while stamp <= max_rebased_ns {
+            std::thread::sleep(Duration::from_millis(1));
+            stamp = now_epoch_ns();
+        }
+        let mut changed = 0usize;
+        let mut matched = 0usize;
+        let mut refreshed = 0usize;
+        for (name, cur) in &current {
+            let meta = inputs.get(name);
+            let same = meta.is_some_and(|m| {
+                cur.bytes == m.bytes && cur.mode == m.mode && cur.sha256 == m.sha256
+            });
+            if same {
+                matched += 1;
+            } else {
+                changed += 1;
+            }
+            let dirty = !same || refresh.contains(name);
+            if dirty {
+                refreshed += 1;
+            }
+            let p = validate_cache_path(&root, name)?;
+            let val = if dirty { stamp } else { meta.unwrap().mtime_ns };
+            touched_inputs.push((p.clone(), cur.mtime_ns));
+            touch_input(&p, val)?;
+        }
+        for dir in &input_dirs {
+            let p = if dir == "." {
+                root.clone()
+            } else {
+                validate_cache_path(&root, dir)?
+            };
+            if p.is_dir() {
+                let _ = set_dir_mtime_ns(&p, stamp);
+            }
+        }
+        Ok((changed, matched, refreshed))
     })();
 
-    if let Err(err) = copy_res {
-        for name in files.keys() {
-            if let Ok(p) = validate_cache_path(&target, name) {
-                let _ = fs::remove_file(p);
+    let (changed, matched, refreshed) = match apply_res {
+        Ok(counts) => {
+            let _ = fs::remove_dir_all(&backup_dir);
+            counts
+        }
+        Err(err) => {
+            for (p, orig_ns) in touched_inputs.into_iter().rev() {
+                let _ = set_mtime_ns(&p, orig_ns);
             }
-        }
-        for name in &unit_roots {
-            if let Ok(p) = validate_cache_path(&target, name)
-                && p.is_dir()
-            {
-                let _ = fs::remove_dir_all(p);
+            for name in restore_files.keys() {
+                if let Ok(p) = validate_cache_path(&target, name) {
+                    if consume_source
+                        && p.is_file()
+                        && let Ok(cache_p) = validate_cache_path(&cache_target, name)
+                        && !cache_p.exists()
+                    {
+                        let _ = move_path_preserve(&p, &cache_p);
+                    }
+                    let _ = fs::remove_file(&p);
+                }
             }
+            for name in &unit_roots {
+                if let Ok(p) = validate_cache_path(&target, name)
+                    && p.is_dir()
+                {
+                    let _ = fs::remove_dir_all(&p);
+                }
+            }
+            for rel_dir in &created_target_dirs {
+                let _ = fs::remove_dir(target.join(rel_dir));
+            }
+            for (orig_p, bak_p) in backed_up_files.into_iter().rev() {
+                if bak_p.exists() {
+                    let _ = move_path_preserve(&bak_p, &orig_p);
+                }
+            }
+            for (orig_p, bak_p) in backed_up_roots.into_iter().rev() {
+                if bak_p.exists() {
+                    let _ = move_path_preserve(&bak_p, &orig_p);
+                }
+            }
+            if !target_existed {
+                let _ = fs::remove_dir(&target);
+            }
+            let _ = fs::remove_dir_all(&backup_dir);
+            return Err(err);
         }
-        return Err(err);
-    }
-
-    let mut stamp = now_epoch_ns();
-    while stamp <= max_rebased_ns {
-        std::thread::sleep(Duration::from_millis(1));
-        stamp = now_epoch_ns();
-    }
-    let mut changed = 0usize;
-    let mut matched = 0usize;
-    let mut refreshed = 0usize;
-    for (name, cur) in &current {
-        let meta = inputs.get(name);
-        let same = meta.is_some_and(|m| {
-            cur.bytes == m.bytes && cur.mode == m.mode && cur.sha256 == m.sha256
-        });
-        if same {
-            matched += 1;
-        } else {
-            changed += 1;
-        }
-        let dirty = !same || refresh.contains(name);
-        if dirty {
-            refreshed += 1;
-        }
-        let p = validate_cache_path(&root, name)?;
-        let val = if dirty { stamp } else { meta.unwrap().mtime_ns };
-        set_mtime_ns(&p, val)?;
-    }
-    for dir in &input_dirs {
-        let p = if dir == "." {
-            root.clone()
-        } else {
-            validate_cache_path(&root, dir)?
-        };
-        if p.is_dir() {
-            let _ = set_dir_mtime_ns(&p, stamp);
-        }
-    }
+    };
 
     report.insert("changed_inputs".to_string(), JsonValue::Int(changed as i64));
     report.insert("matched_inputs".to_string(), JsonValue::Int(matched as i64));
-    report.insert("refreshed_inputs".to_string(), JsonValue::Int(refreshed as i64));
+    report.insert(
+        "refreshed_inputs".to_string(),
+        JsonValue::Int(refreshed as i64),
+    );
     report.insert(
         "replaced_outputs".to_string(),
         JsonValue::Int(replaced_outputs as i64),
