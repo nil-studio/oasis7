@@ -2,6 +2,10 @@ use super::super::{
     Action, DomainEvent, ModuleKind, ModuleRole, ModuleSubscriptionStage, WorldEventBody,
 };
 
+#[allow(dead_code)] // dark: #8338
+#[path = "generated_action_kind_labels.rs"]
+mod generated_action_kind_labels;
+
 pub(super) fn event_kind_label(body: &WorldEventBody) -> &'static str {
     match body {
         WorldEventBody::Domain(event) => match event {
@@ -613,5 +617,37 @@ mod legacy_action_abi_tests {
             serde_json::to_value(normalized).unwrap(),
             serde_json::from_str::<Value>(cases[0].0).unwrap()
         );
+    }
+
+    #[test]
+    fn generated_action_kind_labels_match_all_92_variants() {
+        const ALL_VARIANTS_JSON: &[u8] = include_bytes!(
+            "../../../oasis7_agent_api/src/world_action/test_data/action_serde_legacy_v1/action-all-variants-v1.json"
+        );
+        const ROTATION_ORACLE_V2: &[u8] = include_bytes!(
+            "../../../oasis7_agent_api/src/world_action/test_data/action_serde_v2_rotation.json"
+        );
+
+        let mut actions: Vec<Action> = serde_json::from_slice(ALL_VARIANTS_JSON).unwrap();
+        let rotation: Value = serde_json::from_slice(ROTATION_ORACLE_V2).unwrap();
+        for sample in rotation["samples"].as_array().unwrap() {
+            let wire = sample["wire_json"].as_str().unwrap();
+            actions.push(serde_json::from_str(wire).unwrap());
+        }
+        assert_eq!(actions.len(), 92);
+        assert_eq!(
+            super::generated_action_kind_labels::ACTION_KIND_LABELS.len(),
+            92
+        );
+
+        let mut seen = std::collections::BTreeSet::new();
+        for action in &actions {
+            let expected = super::action_kind_label(action);
+            let generated =
+                super::generated_action_kind_labels::action_kind_label_generated(action);
+            assert_eq!(generated, expected);
+            assert!(seen.insert(generated), "duplicate action label: {generated}");
+        }
+        assert_eq!(seen.len(), 92);
     }
 }
