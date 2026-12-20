@@ -13,8 +13,7 @@ use oasis7_agent_api::world_resource::{ChainResourceDelta, ChainResourceManifest
 #[cfg(not(target_arch = "wasm32"))]
 use oasis7_runtime::Snapshot as RuntimeSnapshot;
 use oasis7_simulator::{
-    ActionEnvelope, ActionId, CHUNK_GENERATION_SCHEMA_VERSION, JOURNAL_VERSION, SNAPSHOT_VERSION,
-    WorldEventId, WorldTime,
+    ActionEnvelope, ActionId, JOURNAL_VERSION, KernelSnapshot, WorldEventId, WorldTime,
 };
 use oasis7_simulator::{ChunkRuntimeConfig, MicroDepotPlayerFacilitySnapshot};
 use oasis7_simulator::{WorldConfig, WorldModel};
@@ -25,10 +24,6 @@ use serde_json::Value as RuntimeSnapshot;
 // ============================================================================
 // Snapshot
 // ============================================================================
-
-fn default_chunk_generation_schema_version() -> u32 {
-    CHUNK_GENERATION_SCHEMA_VERSION
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -721,7 +716,6 @@ pub struct PlayerGameplayFallbackTradeoffOption {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldSnapshot {
     pub version: u32,
-    #[serde(default = "default_chunk_generation_schema_version")]
     pub chunk_generation_schema_version: u32,
     pub time: WorldTime,
     pub config: WorldConfig,
@@ -734,9 +728,7 @@ pub struct WorldSnapshot {
     pub chain_resource_manifest: ChainResourceManifest,
     #[serde(default)]
     pub latest_chain_resource_delta: ChainResourceDelta,
-    #[serde(default)]
     pub chunk_runtime: ChunkRuntimeConfig,
-    #[serde(default)]
     pub intel_ttl_ticks: WorldTime,
     pub next_event_id: WorldEventId,
     pub next_action_id: ActionId,
@@ -766,15 +758,7 @@ impl WorldSnapshot {
     }
 
     pub fn validate_version(&self) -> Result<(), PersistError> {
-        if self.version == SNAPSHOT_VERSION {
-            Ok(())
-        } else {
-            Err(PersistError::UnsupportedVersion {
-                kind: "snapshot".to_string(),
-                version: self.version,
-                expected: SNAPSHOT_VERSION,
-            })
-        }
+        KernelSnapshot::validate_versions(self.version, self.chunk_generation_schema_version)
     }
 }
 
