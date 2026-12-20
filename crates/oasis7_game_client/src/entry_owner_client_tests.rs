@@ -641,7 +641,7 @@ fn restart_retains_original_fence_and_wire_before_any_network_and_isolates_vault
     );
     assert_err_any(
         client.initialize_executor(&root.join("executor-a"), PASSWORD),
-        &["independent directory", "vault"],
+        &["private goal namespace key mismatch or corruption"],
     );
     assert_err_any(
         client.bind_executor(
