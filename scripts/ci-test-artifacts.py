@@ -354,13 +354,33 @@ def preview_provider_required(manifest):
     return bool(expanded and ordinary and provider_consumer)
 
 
+_DEFAULT_STRUCTURAL_ARTIFACT_POLICY = {
+    'shards': ('runtime-protocol', 'world-history', 'healthy-set', 'storage-recovery', 'lifecycle-cli'),
+    'default_snapshot_regressions': (('viewer-snapshot-tests', 'snapshot_progress::'),),
+    'formal_components': ('formal-debug', 'formal-endpoint'),
+    'storage_components': {
+        'storage-required': ('formal-required',),
+        'storage-executables': ('runtime', 'endpoint'),
+        'storage-tests': ('distfs-tests', 'storage-libs'),
+    },
+    'harness_timeouts_seconds': {
+        'ordinary_fast_native': 600,
+        'ordinary_medium_partition': 1500,
+        'formal_process': 1500,
+        'default': 2400,
+        'slow_runtime': 1200,
+    },
+    'slow_runtime_scheduling_floor_ms': 85000,
+}
+
+
 def _load_artifact_policy(config_path=None):
     p = Path(config_path) if config_path is not None else Path(__file__).resolve().with_name('ci-formal-process-suites.json')
     if not p.is_file():
-        return {}
+        return dict(_DEFAULT_STRUCTURAL_ARTIFACT_POLICY)
     raw = json.loads(p.read_text(encoding='utf-8'))
     pol = raw.get('artifact_policy') if isinstance(raw, dict) else None
-    return pol if isinstance(pol, dict) else {}
+    return {**_DEFAULT_STRUCTURAL_ARTIFACT_POLICY, **pol} if isinstance(pol, dict) else dict(_DEFAULT_STRUCTURAL_ARTIFACT_POLICY)
 
 
 _ARTIFACT_POLICY = _load_artifact_policy()
