@@ -497,7 +497,7 @@ fn runtime_provider_backed_wake_resumes_with_fresh_request_and_origin_lineage() 
     })
     .expect("Runtime wake must resume one fresh provider turn");
     assert!(action_trace.is_some());
-    super::provider_continuation_drains::drain_final_continuation(&mut restarted)
+    super::super::provider_continuation_drains::drain_final_continuation(&mut restarted)
         .expect("final continuation wake must terminate at Runtime budget exhaustion");
     let requests = recorded.lock().expect("recorded requests");
     let decisions = requests

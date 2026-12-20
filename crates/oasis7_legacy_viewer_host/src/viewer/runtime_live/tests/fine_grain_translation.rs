@@ -27,7 +27,7 @@ fn snapshot_after_fine_grain_request(
 #[test]
 fn compat_snapshot_projects_only_the_five_frozen_fine_grain_action_ids() {
     let _guard = lock_test_llm_env();
-    let mut server = super::auth_actions::lock_shared_unconfigured_llm_minimal_server();
+    let mut server = lock_shared_unconfigured_llm_minimal_server();
 
     for (action_id, expected_class) in [
         ("mine_resource", "no_safe_replacement"),
@@ -63,7 +63,7 @@ fn compat_snapshot_projects_only_the_five_frozen_fine_grain_action_ids() {
 #[test]
 fn compat_snapshot_does_not_translate_typos_case_variants_or_empty_action_ids() {
     let _guard = lock_test_llm_env();
-    let mut server = super::auth_actions::lock_shared_unconfigured_llm_minimal_server();
+    let mut server = lock_shared_unconfigured_llm_minimal_server();
 
     for action_id in ["mine_resorce", "Mine_Resource", ""] {
         let gameplay = snapshot_after_fine_grain_request(&mut server, action_id);

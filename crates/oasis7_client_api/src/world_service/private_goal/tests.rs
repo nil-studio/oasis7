@@ -63,7 +63,9 @@ fn private_goal_prepare_owner_signature_exact_body_and_domain() {
     let signed = sign_goal_prepare(r.clone(), &key()).unwrap();
     signed.validate_against(&c).unwrap();
     assert_eq!(
-        sign_goal_prepare(r.clone(), &hex::encode([8; 32])).unwrap_err(),
+        sign_goal_prepare(r.clone(), &hex::encode([8; 32]))
+            .err()
+            .unwrap(),
         "private goal signer differs from declared owner"
     );
     for field in 0..6 {
@@ -128,7 +130,7 @@ fn private_goal_prepare_owner_signature_exact_body_and_domain() {
     )
     .err()
     .expect("extra JSON field must be rejected");
-    assert!(!parse_err.is_empty(), "{parse_err}");
+    assert!(!parse_err.to_string().is_empty(), "{parse_err}");
 }
 #[test]
 fn private_goal_prepare_valid_signature_does_not_grant_foreign_or_stale_control() {

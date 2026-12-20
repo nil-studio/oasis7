@@ -1,7 +1,5 @@
-use std::env;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::super::{
     ChainP2pStatusSnapshot, ChainRecoverySnapshot, chain_error_code_for_state,
@@ -305,7 +303,7 @@ fn snapshot_from_state_includes_chain_p2p_status() {
         node_role_claim: "validator_core".to_string(),
         rationale: vec!["observed_reachability=public".to_string()],
     });
-    state.chain_observability_status = Some(super::ChainNodeObservabilitySnapshot {
+    state.chain_observability_status = Some(super::super::ChainNodeObservabilitySnapshot {
         status: "warn".to_string(),
         summary: "network committed height is ahead by 2".to_string(),
         ready: false,
@@ -324,16 +322,16 @@ fn snapshot_from_state_includes_chain_p2p_status() {
         recent_replication_error_count: 0,
         storage_degraded: false,
         reward_runtime_degraded: false,
-        alerts: vec![super::ChainNodeObservabilityAlertSnapshot {
+        alerts: vec![super::super::ChainNodeObservabilityAlertSnapshot {
             severity: "warn".to_string(),
             code: "consensus_network_lag".to_string(),
             summary: "network committed height is ahead by 2".to_string(),
         }],
     });
-    state.chain_replication_status = Some(super::ChainReplicationSnapshot {
+    state.chain_replication_status = Some(super::super::ChainReplicationSnapshot {
         local_peer_id: "peer-local".to_string(),
         connected_peers: vec!["peer-a".to_string()],
-        peer_healths: vec![super::ChainReplicationPeerHealthSnapshot {
+        peer_healths: vec![super::super::ChainReplicationPeerHealthSnapshot {
             peer_id: "peer-a".to_string(),
             status: "active".to_string(),
             issues: Vec::new(),
@@ -371,20 +369,6 @@ fn snapshot_from_state_includes_chain_p2p_status() {
         encoded["chain_replication_status"]["connected_peers"][0],
         serde_json::json!("peer-a")
     );
-}
-
-fn make_temp_dir(label: &str) -> PathBuf {
-    let mut path = env::temp_dir();
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("time")
-        .as_nanos();
-    path.push(format!(
-        "oasis7_oasis7_web_launcher_test_{label}_{}_{stamp}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&path).expect("create temp dir");
-    path
 }
 
 #[test]

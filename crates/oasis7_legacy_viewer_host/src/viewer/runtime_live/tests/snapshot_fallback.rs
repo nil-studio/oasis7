@@ -6,7 +6,7 @@ const SNAPSHOT_PLAYER_ID: &str = "player-snapshot";
 fn compat_snapshot_serializes_stalled_and_blocked_fallback_tradeoff_previews() {
     let _guard = lock_test_llm_env();
     let stalled_snapshot = {
-        let mut stalled_server = super::auth_actions::lock_shared_unconfigured_llm_minimal_server();
+        let mut stalled_server = lock_shared_unconfigured_llm_minimal_server();
         stalled_server.confirmed_player_gameplay_progress_time =
             Some(stalled_server.world.state().time);
         stalled_server.latest_player_gameplay_feedback =

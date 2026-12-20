@@ -1,5 +1,7 @@
+use std::env;
 use std::fs;
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::runtime_paths::repo_root_dir;
 use super::{
@@ -771,6 +773,20 @@ fn stop_game_and_chain_process_noops_preserve_existing_error_states() {
         state.chain_runtime_status,
         ChainRuntimeStatus::Unreachable(ref detail) if detail == "probe failed"
     ));
+}
+
+fn make_temp_dir(label: &str) -> PathBuf {
+    let mut path = env::temp_dir();
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    path.push(format!(
+        "oasis7_oasis7_web_launcher_test_{label}_{}_{stamp}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&path).expect("create temp dir");
+    path
 }
 
 #[path = "oasis7_web_launcher_gui_and_status_tests.rs"]

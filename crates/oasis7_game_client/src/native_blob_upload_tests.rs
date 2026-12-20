@@ -631,7 +631,7 @@ fn native_upload_reply_full_binding_closed_shapes_and_strict_keys() {
             .verify(&bytes)
             .err()
             .unwrap(),
-        "invalid private goal owner signature"
+        "storage request digest"
     );
     let mut other = ticket();
     other.token = [6; 32];

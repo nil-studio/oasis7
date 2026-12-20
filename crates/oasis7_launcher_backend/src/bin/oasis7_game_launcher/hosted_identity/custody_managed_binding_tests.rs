@@ -163,10 +163,10 @@ fn binding_commits_original_native_identity_without_manager_registry_and_replays
             .sign(&changed.statement.signing_bytes().unwrap())
             .to_bytes(),
     );
-    assert_eq!(
-        complete(&mut f.service, &changed, &context, 104).unwrap_err(),
-        StoreError::Rejected("idempotency_conflict".into())
-    );
+    assert!(matches!(
+        complete(&mut f.service, &changed, &context, 104),
+        Err(StoreError::Rejected(ref code)) if code == "idempotency_conflict"
+    ));
 }
 #[test]
 fn binding_rejects_wrong_pin_owner_original_challenge_expiry_and_changed_credential() {
@@ -182,7 +182,7 @@ fn binding_rejects_wrong_pin_owner_original_challenge_expiry_and_changed_credent
                 .to_bytes(),
         ),
     };
-    assert_eq!(
+    assert!(matches!(
         f.service
             .managed_binding_route(
                 "POST",
@@ -191,28 +191,27 @@ fn binding_rejects_wrong_pin_owner_original_challenge_expiry_and_changed_credent
                 &serde_json::to_value(wrong_possession).unwrap(),
                 "https://localhost",
                 104,
-            )
-            .unwrap_err(),
-        StoreError::Rejected("authentication_failed".into())
-    );
-    assert_eq!(
-        complete(&mut f.service, &signed, &"cd".repeat(32), 104).unwrap_err(),
-        StoreError::Rejected("authentication_failed".into())
-    );
-    assert_eq!(
-        complete(&mut f.service, &signed, &context, 5103).unwrap_err(),
-        StoreError::Rejected("authentication_failed".into())
-    );
+            ),
+        Err(StoreError::Rejected(ref code)) if code == "authentication_failed"
+    ));
+    assert!(matches!(
+        complete(&mut f.service, &signed, &"cd".repeat(32), 104),
+        Err(StoreError::Rejected(ref code)) if code == "authentication_failed"
+    ));
+    assert!(matches!(
+        complete(&mut f.service, &signed, &context, 5103),
+        Err(StoreError::Rejected(ref code)) if code == "authentication_failed"
+    ));
     let mut wrong = signed.clone();
     wrong.signature = URL_SAFE_NO_PAD.encode(
         SigningKey::from_bytes(&[75; 32])
             .sign(&wrong.statement.signing_bytes().unwrap())
             .to_bytes(),
     );
-    assert_eq!(
-        complete(&mut f.service, &wrong, &context, 104).unwrap_err(),
-        StoreError::Rejected("authentication_failed".into())
-    );
+    assert!(matches!(
+        complete(&mut f.service, &wrong, &context, 104),
+        Err(StoreError::Rejected(ref code)) if code == "authentication_failed"
+    ));
     let mut wrong = signed.clone();
     wrong.statement.challenge.nonce = "ee".repeat(32);
     wrong.signature = URL_SAFE_NO_PAD.encode(
@@ -220,10 +219,10 @@ fn binding_rejects_wrong_pin_owner_original_challenge_expiry_and_changed_credent
             .sign(&wrong.statement.signing_bytes().unwrap())
             .to_bytes(),
     );
-    assert_eq!(
-        complete(&mut f.service, &wrong, &context, 104).unwrap_err(),
-        StoreError::Rejected("authentication_failed".into())
-    );
+    assert!(matches!(
+        complete(&mut f.service, &wrong, &context, 104),
+        Err(StoreError::Rejected(ref code)) if code == "authentication_failed"
+    ));
     f.service
         .store
         .transaction(|tx| {
@@ -240,10 +239,10 @@ fn binding_rejects_wrong_pin_owner_original_challenge_expiry_and_changed_credent
             )
         })
         .unwrap();
-    assert_eq!(
-        complete(&mut f.service, &signed, &context, 104).unwrap_err(),
-        StoreError::Rejected("authentication_failed".into())
-    );
+    assert!(matches!(
+        complete(&mut f.service, &signed, &context, 104),
+        Err(StoreError::Rejected(ref code)) if code == "authentication_failed"
+    ));
 }
 
 #[test]
@@ -480,7 +479,7 @@ fn disabled_bindings_refuse_and_original_challenge_is_never_renewed() {
         .unwrap();
     assert_eq!(serde_json::to_value(original).unwrap(), expired);
     f.service.custody.as_mut().unwrap().managed_binding = None;
-    assert_eq!(
+    assert!(matches!(
         f.service
             .managed_binding_route(
                 "POST",
@@ -489,10 +488,9 @@ fn disabled_bindings_refuse_and_original_challenge_is_never_renewed() {
                 &json!({"registration_operation_id":op,"binding_operation_id":"bind-1"}),
                 "https://localhost",
                 104,
-            )
-            .unwrap_err(),
-        StoreError::Rejected("custody_disabled".into())
-    );
+            ),
+        Err(StoreError::Rejected(ref code)) if code == "custody_disabled"
+    ));
 }
 
 #[test]
@@ -560,7 +558,7 @@ fn distinct_registered_attempts_refresh_nonce_but_preserve_native_account_and_ke
         complete(&mut f.service, &signed, &context, 100_000).unwrap(),
         original
     );
-    assert_eq!(
+    assert!(matches!(
         f.service
             .managed_binding_route(
                 "POST",
@@ -569,10 +567,9 @@ fn distinct_registered_attempts_refresh_nonce_but_preserve_native_account_and_ke
                 &json!({"registration_operation_id":op,"binding_operation_id":"bind-3"}),
                 "https://localhost",
                 100_000,
-            )
-            .unwrap_err(),
-        StoreError::Rejected("idempotency_conflict".into())
-    );
+            ),
+        Err(StoreError::Rejected(ref code)) if code == "idempotency_conflict"
+    ));
 }
 #[test]
 fn challenge_capacity_is_per_registration_and_never_blocks_original_fact_or_revoke() {
@@ -581,7 +578,7 @@ fn challenge_capacity_is_per_registration_and_never_blocks_original_fact_or_revo
     for attempt in 2..=16 {
         f.service.managed_binding_route("POST", "/custody/managed-bindings/options", &context, &json!({"registration_operation_id":op,"binding_operation_id":format!("bind-{attempt}")}), "https://localhost", 102).unwrap();
     }
-    assert_eq!(
+    assert!(matches!(
         f.service
             .managed_binding_route(
                 "POST",
@@ -590,10 +587,9 @@ fn challenge_capacity_is_per_registration_and_never_blocks_original_fact_or_revo
                 &json!({"registration_operation_id":op,"binding_operation_id":"bind-17"}),
                 "https://localhost",
                 102,
-            )
-            .unwrap_err(),
-        StoreError::Rejected("managed_binding_challenge_capacity".into())
-    );
+            ),
+        Err(StoreError::Rejected(ref code)) if code == "managed_binding_challenge_capacity"
+    ));
     assert_eq!(challenge(&mut f.service, &op, &context), first);
     f.service
         .store
