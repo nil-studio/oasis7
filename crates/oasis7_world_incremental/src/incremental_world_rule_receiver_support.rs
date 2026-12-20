@@ -27,7 +27,7 @@ pub(crate) fn verify_world_rule_transition_preamble_v1<
     parent_pool_and_class_ok: bool,
     pool_class_error: &'static str,
     invalid: fn() -> ValueTreeError,
-    validate_parent_binding: impl FnOnce(&[u8; 32]) -> Result<(), ValueTreeError>,
+    validate_parent_binding: impl FnOnce([u8; 32]) -> Result<(), ValueTreeError>,
     verifier: &TransitionVerifier<'_, S>,
     record: &TransitionRecordV1,
     context: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
@@ -39,7 +39,7 @@ pub(crate) fn verify_world_rule_transition_preamble_v1<
     {
         return Err(ValueTreeError::Invalid(pool_class_error).into());
     }
-    validate_parent_binding(&record.before.digest().map_err(|_| invalid())?)?;
+    validate_parent_binding(record.before.digest().map_err(|_| invalid())?)?;
     let verified = verifier.verify(record);
     let original = (context.take_state_error)();
     if (context.cancelled)() {
@@ -184,7 +184,7 @@ pub(crate) fn accept_world_rule_transition_v1<
     C: FnMut() -> bool,
 >(
     ops: WorldRuleReceiverOps<K, Q>,
-    parent: WorldRuleParentQualification<impl FnOnce(&[u8; 32]) -> Result<(), ValueTreeError>>,
+    parent: WorldRuleParentQualification<impl FnOnce([u8; 32]) -> Result<(), ValueTreeError>>,
     verifier: &TransitionVerifier<'_, S>,
     record: &TransitionRecordV1,
     context: &mut WorldFieldReadContextV1<'_, M, R, E, C>,

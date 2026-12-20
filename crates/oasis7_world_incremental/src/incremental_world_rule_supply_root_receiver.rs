@@ -134,7 +134,7 @@ pub fn accept_supply_transition_v1<
             pool_and_class_ok: parent.uses_budget(context.values.memory)
                 && parent.permits_class(context.values.class),
             counts: parent.record_counts(),
-            validate_binding: |digest| parent.validate_binding(digest),
+            validate_binding: |digest| parent.validate_binding(&digest),
         },
         verifier,
         record,

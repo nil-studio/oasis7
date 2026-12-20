@@ -73,7 +73,7 @@ pub(crate) fn outer_root_v1<R: ValueNodeReader, C: FnMut() -> bool>(
 }
 
 pub(crate) fn read_relative_value_v1<R: ValueNodeReader, C: FnMut() -> bool>(
-    profile: (MemberPayloadCodecV1, bool, Option<u64>),
+    profile: (MemberPayloadCodecV1, bool, u64),
     root: &[u8; 32],
     key: &(WorldFieldKeyV1, u64),
     records: &mut InventoryValueReader<'_, '_, R, C>,
@@ -160,6 +160,25 @@ macro_rules! define_relative_record_read {
                 VALUE_LABELS,
             )
         }
+        pub(super) fn outer<R: ValueNodeReader, C: FnMut() -> bool>(
+            record: $RecordKey,
+            key: &(WorldFieldKeyV1, u64),
+            root: &[u8; 32],
+            records: &mut InventoryValueReader<'_, '_, R, C>,
+        ) -> Result<StateRootV1, ValueTreeError> {
+            crate::incremental_relative_record_read::outer_root_v1(
+                &record.kind.schema(),
+                record.namespace(),
+                key,
+                root,
+                records,
+                (
+                    concat!($prefix, " record root framing"),
+                    concat!($prefix, " outer key"),
+                    concat!($prefix, " record root binding"),
+                ),
+            )
+        }
         pub(super) fn child_keys<R: ValueNodeReader, C: FnMut() -> bool>(
             record: $RecordKey,
             $ek_cell: $Cell,
@@ -177,6 +196,106 @@ macro_rules! define_relative_record_read {
                 }
             }
             Ok(out)
+        }
+        pub(super) fn resolved<R: ValueNodeReader, C: FnMut() -> bool>(
+            cell: $Cell,
+            keys: &[Option<(WorldFieldKeyV1, u64)>; $N],
+            roots: &[Option<[u8; 32]>; $N],
+            records: &mut InventoryValueReader<'_, '_, R, C>,
+            max_payload_bytes: u64,
+            output: &mut impl Write,
+        ) -> Result<$ReadEnum, ValueTreeError> {
+            let invalid = || ValueTreeError::Invalid(concat!($prefix, " child point relation"));
+            records.presence(
+                &roots[0].ok_or_else(invalid)?,
+                &keys[0].as_ref().unwrap().0,
+                0,
+            )?;
+            value(
+                <$Cell>::Record,
+                &roots[1].ok_or_else(invalid)?,
+                keys[1].as_ref().unwrap(),
+                records,
+                0,
+                &mut io::sink(),
+            )?;
+            let count = if let Some(c) = collection(cell) {
+                let r = roots[3].ok_or_else(invalid)?;
+                match value(
+                    <$Cell>::Collection(c),
+                    &r,
+                    keys[3].as_ref().unwrap(),
+                    records,
+                    8,
+                    &mut io::sink(),
+                )? {
+                    crate::incremental_record_value_read::RecordValueV1::Unsigned(n) => Some(n),
+                    _ => return Err(invalid()),
+                }
+            } else {
+                None
+            };
+            let $ci_cell = cell;
+            if let Some(n) = count
+                && let Some(index) = $col_index
+                && index >= n
+            {
+                if roots[2].is_some() {
+                    return Err(invalid());
+                }
+                if (records.cancelled)() {
+                    return Err(ValueTreeError::Cancelled);
+                }
+                return Ok($ReadEnum::MemberAbsent);
+            }
+            let Some(root) = roots[2] else {
+                $(
+                    let $ba_cell = cell;
+                    if $ba_match {
+                        if (records.cancelled)() {
+                            return Err(ValueTreeError::Cancelled);
+                        }
+                        return Ok($ReadEnum::MemberAbsent);
+                    }
+                )?
+                return Err(invalid());
+            };
+            let result = value(
+                cell,
+                &root,
+                keys[2].as_ref().unwrap(),
+                records,
+                max_payload_bytes,
+                output,
+            )?;
+            $(
+                if let Some(parent) = $op_fn(cell) {
+                    let root = roots[4].ok_or_else(invalid)?;
+                    let present = match value(
+                        <$Cell>::Column(parent),
+                        &root,
+                        keys[4].as_ref().unwrap(),
+                        records,
+                        1,
+                        &mut io::sink(),
+                    )? {
+                        crate::incremental_record_value_read::RecordValueV1::Bool(b) => b,
+                        _ => return Err(invalid()),
+                    };
+                    if !present
+                        && result != crate::incremental_record_value_read::RecordValueV1::Unit
+                        || present
+                            && $req_fn(cell)
+                            && result == crate::incremental_record_value_read::RecordValueV1::Unit
+                    {
+                        return Err(invalid());
+                    }
+                }
+            )?
+            if (records.cancelled)() {
+                return Err(ValueTreeError::Cancelled);
+            }
+            Ok($ReadEnum::Value(result))
         }
         /// Point scope authenticates only the requested dependencies, never complete raw
         /// family absence/closure. New-record authority requires a family qualification.
@@ -233,110 +352,10 @@ macro_rules! define_relative_record_read {
                 }
                 return Ok($ReadEnum::RecordAbsent);
             };
-            let child = crate::incremental_relative_record_read::outer_root_v1(
-                &record.kind.schema(),
-                record.namespace(),
-                &outer_key,
-                &root,
-                &mut records,
-                (
-                    concat!($prefix, " record root framing"),
-                    concat!($prefix, " outer key"),
-                    concat!($prefix, " record root binding"),
-                ),
-            )?;
+            let child = outer(record, &outer_key, &root, &mut records)?;
             let keys = child_keys(record, cell, &mut records)?;
             let roots = inner_roots(&child, &keys, &mut records)?;
-            let invalid = || ValueTreeError::Invalid(concat!($prefix, " child point relation"));
-            records.presence(
-                &roots[0].ok_or_else(invalid)?,
-                &keys[0].as_ref().unwrap().0,
-                0,
-            )?;
-            value(
-                <$Cell>::Record,
-                &roots[1].ok_or_else(invalid)?,
-                keys[1].as_ref().unwrap(),
-                &mut records,
-                0,
-                &mut io::sink(),
-            )?;
-            let count = if let Some(c) = collection(cell) {
-                let r = roots[3].ok_or_else(invalid)?;
-                match value(
-                    <$Cell>::Collection(c),
-                    &r,
-                    keys[3].as_ref().unwrap(),
-                    &mut records,
-                    8,
-                    &mut io::sink(),
-                )? {
-                    crate::incremental_record_value_read::RecordValueV1::Unsigned(n) => Some(n),
-                    _ => return Err(invalid()),
-                }
-            } else {
-                None
-            };
-            let $ci_cell = cell;
-            if let Some(n) = count
-                && let Some(index) = $col_index
-                && index >= n
-            {
-                if roots[2].is_some() {
-                    return Err(invalid());
-                }
-                if (records.cancelled)() {
-                    return Err(ValueTreeError::Cancelled);
-                }
-                return Ok($ReadEnum::MemberAbsent);
-            }
-            let Some(root) = roots[2] else {
-                $(
-                    let $ba_cell = cell;
-                    if $ba_match {
-                        if (records.cancelled)() {
-                            return Err(ValueTreeError::Cancelled);
-                        }
-                        return Ok($ReadEnum::MemberAbsent);
-                    }
-                )?
-                return Err(invalid());
-            };
-            let result = value(
-                cell,
-                &root,
-                keys[2].as_ref().unwrap(),
-                &mut records,
-                max_payload_bytes,
-                output,
-            )?;
-            $(
-                if let Some(parent) = $op_fn(cell) {
-                    let root = roots[4].ok_or_else(invalid)?;
-                    let present = match value(
-                        <$Cell>::Column(parent),
-                        &root,
-                        keys[4].as_ref().unwrap(),
-                        &mut records,
-                        1,
-                        &mut io::sink(),
-                    )? {
-                        crate::incremental_record_value_read::RecordValueV1::Bool(b) => b,
-                        _ => return Err(invalid()),
-                    };
-                    if !present && result != crate::incremental_record_value_read::RecordValueV1::Unit
-                        || present
-                            && $req_fn(cell)
-                            && result == crate::incremental_record_value_read::RecordValueV1::Unit
-                    {
-                        return Err(invalid());
-                    }
-                }
-            )?
-            if (records.cancelled)() {
-                return Err(ValueTreeError::Cancelled);
-            }
-            Ok($ReadEnum::Value(result))
+            resolved(cell, &keys, &roots, &mut records, max_payload_bytes, output)
         }
     };
 }
