@@ -4,6 +4,7 @@ use crate::{
 };
 use oasis7_agent_api::spatial_beacon::*;
 use oasis7_wasm_abi::{MaterialStack, ModuleStateUpdate};
+type Res<T> = Result<T, WorldError>;
 pub(in crate::world) fn world_error_to_reject_reason(err: WorldError) -> RejectReason {
     match err {
         WorldError::AgentNotFound { agent_id } => RejectReason::AgentNotFound { agent_id },
@@ -13,99 +14,91 @@ pub(in crate::world) fn world_error_to_reject_reason(err: WorldError) -> RejectR
     }
 }
 impl World {
-    fn append_reg(&mut self, trace_id: String, state: Vec<u8>) -> Result<(), WorldError> {
-        if self.state.module_states.get(M4_SPATIAL_BEACON_STATE_KEY) == Some(&state) {
+    fn append_reg(&mut self, trace_id: String, state: Vec<u8>) -> Res<()> {
+        let k = M4_SPATIAL_BEACON_STATE_KEY;
+        if self.state.module_states.get(k) == Some(&state) {
             return Ok(());
         }
-        let upd = ModuleStateUpdate {
-            module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
+        let u = ModuleStateUpdate {
+            module_id: k.into(),
             trace_id,
             state,
         };
-        self.append_event(WorldEventBody::ModuleStateUpdated(upd), None)
+        self.append_event(WorldEventBody::ModuleStateUpdated(u), None)
             .map(|_| ())
     }
     pub fn bind_site_fragment_environment(
         &mut self,
         b: SiteFragmentEnvironmentBindingV1,
-    ) -> Result<(), WorldError> {
+    ) -> Res<()> {
         let (id, t) = (b.site_id.clone(), self.state.time);
         let enc = self.state.clone().bind_site_fragment_environment(b)?;
         self.append_reg(format!("bind-site-fragment-env-{id}-{t}"), enc)
     }
     pub fn register_mounted_sensor_pack(
         &mut self,
-        slot: impl Into<String>,
-        owner: impl Into<String>,
-        site: Option<String>,
-    ) -> Result<(), WorldError> {
-        let (slot, t) = (slot.into(), self.state.time);
+        sl: impl Into<String>,
+        ow: impl Into<String>,
+        st: Option<String>,
+    ) -> Res<()> {
+        let (sl, t) = (sl.into(), self.state.time);
         let enc = self
             .state
             .clone()
-            .register_mounted_sensor_pack(slot.clone(), owner, site, t)?;
-        self.append_reg(format!("mount-sensor-pack-{slot}-{t}"), enc)
+            .register_mounted_sensor_pack(sl.clone(), ow, st, t)?;
+        self.append_reg(format!("mount-sensor-pack-{sl}-{t}"), enc)
     }
-    pub fn register_spatial_crisis_v2(&mut self, c: CrisisInstanceV2) -> Result<(), WorldError> {
+    pub fn register_spatial_crisis_v2(&mut self, c: CrisisInstanceV2) -> Res<()> {
         let (cid, t) = (c.crisis_id.clone(), self.state.time);
         let enc = self.state.clone().register_spatial_crisis_v2(c, t)?;
         self.append_reg(format!("register-spatial-crisis-{cid}-{t}"), enc)
     }
     pub fn evaluate_site_mining_recipe_output(
         &self,
-        site: &str,
-        rec: &str,
+        s: &str,
+        r: &str,
         prod: &[MaterialStack],
     ) -> Vec<MaterialStack> {
-        let scale = |s: &MaterialStack| {
-            MaterialStack::new(
-                &s.kind,
-                self.state
-                    .scale_site_mining_output_amount(site, rec, &s.kind, s.amount),
-            )
-        };
-        prod.iter().map(scale).filter(|s| s.amount > 0).collect()
+        prod.iter()
+            .map(|m| {
+                MaterialStack::new(
+                    &m.kind,
+                    self.state
+                        .scale_site_mining_output_amount(s, r, &m.kind, m.amount),
+                )
+            })
+            .filter(|m| m.amount > 0)
+            .collect()
     }
-    fn reject_beacon_hot(
-        &mut self,
-        action_id: u64,
-        reason: RejectReason,
-        cause: Option<CausedBy>,
-    ) -> Result<bool, WorldError> {
-        self.append_event(
-            WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason }),
-            cause,
-        )
-        .map(|_| true)
+    fn rej_hot(&mut self, action_id: u64, reason: RejectReason, c: Option<CausedBy>) -> Res<bool> {
+        let b = WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason });
+        self.append_event(b, c).map(|_| true)
     }
-    pub(crate) fn apply_site_beacon_body_action(
-        &mut self,
-        envelope: &ActionEnvelope,
-    ) -> Result<bool, WorldError> {
+    pub(crate) fn apply_site_beacon_body_action(&mut self, env: &ActionEnvelope) -> Res<bool> {
         let crate::Action::BodyAction {
             agent_id,
             kind,
             payload,
-        } = &envelope.action
+        } = &env.action
         else {
             return Ok(false);
         };
         if kind != BODY_ACTION_KIND_SITE_ESCROW_BEACON_V1 {
             return Ok(false);
         }
-        let (aid, cause) = (envelope.id, Some(CausedBy::Action(envelope.id)));
+        let (aid, c) = (env.id, Some(CausedBy::Action(env.id)));
         if !self.state.agents.contains_key(agent_id) {
-            let r = RejectReason::AgentNotFound {
-                agent_id: agent_id.clone(),
-            };
-            return self.reject_beacon_hot(aid, r, cause);
+            return self.rej_hot(
+                aid,
+                RejectReason::AgentNotFound {
+                    agent_id: agent_id.clone(),
+                },
+                c,
+            );
         }
-        let cmd = match <SiteBeaconCommandV1 as serde::Deserialize>::deserialize(payload) {
-            Ok(c) => c,
-            Err(e) => {
-                let notes = vec![format!("invalid SiteBeaconCommandV1 payload: {e}")];
-                return self.reject_beacon_hot(aid, RejectReason::RuleDenied { notes }, cause);
-            }
+        let Ok(cmd) = <SiteBeaconCommandV1 as serde::Deserialize>::deserialize(payload) else {
+            let notes = vec!["invalid SiteBeaconCommandV1 payload".into()];
+            return self.rej_hot(aid, RejectReason::RuleDenied { notes }, c);
         };
         match self
             .state
@@ -114,23 +107,25 @@ impl World {
         {
             Ok((_, evs, state)) => {
                 for ev in evs {
-                    self.append_event(WorldEventBody::Domain(ev), cause.clone())?;
+                    self.append_event(WorldEventBody::Domain(ev), c.clone())?;
                 }
-                let upd = ModuleStateUpdate {
-                    module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
-                    trace_id: format!("action-{aid}-site-escrow-beacon"),
+                let trace_id = format!("action-{aid}-site-escrow-beacon");
+                let module_id = M4_SPATIAL_BEACON_STATE_KEY.into();
+                let u = ModuleStateUpdate {
+                    module_id,
+                    trace_id,
                     state,
                 };
-                self.append_event(WorldEventBody::ModuleStateUpdated(upd), cause)?;
-                Ok(true)
+                self.append_event(WorldEventBody::ModuleStateUpdated(u), c)
+                    .map(|_| true)
             }
-            Err(e) => self.reject_beacon_hot(aid, world_error_to_reject_reason(e), cause),
+            Err(e) => self.rej_hot(aid, world_error_to_reject_reason(e), c),
         }
     }
     pub(in crate::world) fn process_spatial_beacon_tick_lifecycle(
         &mut self,
-        emitted: &mut Vec<WorldEvent>,
-    ) -> Result<(), WorldError> {
+        out: &mut Vec<WorldEvent>,
+    ) -> Res<()> {
         if !self.state.has_spatial_beacon_registry() {
             return Ok(());
         }
@@ -138,19 +133,17 @@ impl World {
         let c_enc = self.state.clone().advance_spatial_crises_to_tick(now)?;
         if self.state.module_states.get(M4_SPATIAL_BEACON_STATE_KEY) != Some(&c_enc) {
             self.append_reg(format!("tick-{now}-spatial-crisis-advance"), c_enc)?;
-            emitted.extend(self.journal.events.last().cloned());
+            out.extend(self.journal.events.last().cloned());
         }
-        let (expired, refunds, b_enc) = self
-            .state
-            .clone()
-            .expire_due_site_beacons((1u64 << 60) | now.saturating_mul(256), now)?;
-        if !expired.is_empty() {
+        let base_id = (1u64 << 60) | now.saturating_mul(256);
+        let (exp, refunds, b_enc) = self.state.clone().expire_due_site_beacons(base_id, now)?;
+        if !exp.is_empty() {
             for ev in refunds {
                 self.append_event(WorldEventBody::Domain(ev), None)?;
-                emitted.extend(self.journal.events.last().cloned());
+                out.extend(self.journal.events.last().cloned());
             }
             self.append_reg(format!("tick-{now}-site-beacon-expiry"), b_enc)?;
-            emitted.extend(self.journal.events.last().cloned());
+            out.extend(self.journal.events.last().cloned());
         }
         Ok(())
     }

@@ -58,7 +58,8 @@ impl<'a> HotSpatialWearSweep<'a> {
             let Some(b) = self.0.module_states.get(k) else {
                 return WearMap::new();
             };
-            let is_j = b.iter().find(|x| !x.is_ascii_whitespace()) == Some(&b'{');
+            let first = b.iter().find(|x| !x.is_ascii_whitespace());
+            let is_j = matches!(first, Some(b'{' | b'['));
             let Some(p) = (match is_j {
                 true => serde_json::from_slice::<Proj>(b).ok(),
                 false => serde_cbor::from_slice::<Proj>(b).ok(),

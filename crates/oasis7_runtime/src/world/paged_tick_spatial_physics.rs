@@ -13,10 +13,10 @@ use oasis7_world_state::control_page_cbor::ControlPageContext;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use std::{collections::BTreeMap, mem::size_of, ops::Range};
 type Span = Range<usize>;
+type Ctx<'a, C> = ControlPageContext<'a, C>;
 fn is_json_bytes(b: &[u8]) -> bool {
-    b.iter()
-        .find(|x| !x.is_ascii_whitespace())
-        .is_some_and(|x| matches!(x, b'{' | b'['))
+    let first = b.iter().find(|x| !x.is_ascii_whitespace());
+    matches!(first, Some(b'{' | b'['))
 }
 fn dec_slice<T: DeserializeOwned>(is_json: bool, raw: &[u8]) -> Result<T> {
     match is_json {
@@ -24,14 +24,12 @@ fn dec_slice<T: DeserializeOwned>(is_json: bool, raw: &[u8]) -> Result<T> {
         false => serde_cbor::from_slice(raw).map_err(|_| invalid()),
     }
 }
-pub(in super::super) fn is_mining_scalable(recipe_id: &str, kind: &str, nominal: i64) -> bool {
-    nominal > 0
-        && (crate::WorldState::is_site_mining_ore_kind(kind)
-            || recipe_id.contains("miner.extract_"))
+pub(in super::super) fn is_mining_scalable(r: &str, k: &str, nom: i64) -> bool {
+    nom > 0 && (crate::WorldState::is_site_mining_ore_kind(k) || r.contains("miner.extract_"))
 }
 pub(super) fn decode_json_metered<T: DeserializeOwned + Default, C: FnMut() -> bool>(
     raw: &[u8],
-    ctx: &mut ControlPageContext<'_, C>,
+    ctx: &mut Ctx<'_, C>,
 ) -> Result<T> {
     if raw.is_empty() {
         return Ok(T::default());
@@ -42,7 +40,10 @@ pub(super) fn decode_json_metered<T: DeserializeOwned + Default, C: FnMut() -> b
             ctx.charge_work(1 + (ch.len() as u64).div_ceil(32), ch.len() as u64)?;
         }
     } else {
-        ctx.preflight_definite_cbor(raw)?;
+        let mut at = 0;
+        if cbor_val(raw, &mut at, 0, ctx)?.end != raw.len() {
+            return Err(invalid());
+        }
     }
     dec_slice(is_json, raw)
 }
@@ -57,35 +58,98 @@ pub(in super::super) struct BudgetedSpatialPhysics {
     crises: Vec<CrisisInstanceV2>,
     _fee: MemoryReservation,
 }
-fn cbor_head(b: &[u8], at: &mut usize) -> Option<(u8, usize)> {
+fn cbor_hdr(b: &[u8], at: &mut usize) -> Option<(u8, Option<usize>)> {
     let h = *b.get(*at)?;
     *at += 1;
     let (maj, ai) = (h >> 5, h & 31);
     if ai < 24 {
-        return Some((maj, ai as usize));
+        return Some((maj, Some(ai as usize)));
     }
-    let s = u32::from(ai.checked_sub(24)?);
-    let w = 1usize.checked_shl(s).filter(|&w| w <= 8)?;
+    if ai == 31 {
+        return matches!(maj, 2..=5).then_some((maj, None));
+    }
+    let w = 1usize << ai.checked_sub(24).filter(|&s| s <= 3)?;
+    if maj == 7 && ai == 24 && *b.get(*at)? < 32 {
+        return None;
+    }
     let mut buf = [0u8; 8];
     buf[8 - w..].copy_from_slice(b.get(*at..*at + w)?);
     *at += w;
     usize::try_from(u64::from_be_bytes(buf))
         .ok()
-        .map(|n| (maj, n))
+        .map(|n| (maj, Some(n)))
 }
-fn cbor_span(b: &[u8], at: &mut usize) -> Option<Span> {
-    let (start, (maj, n)) = (*at, cbor_head(b, at)?);
-    match maj {
-        0 | 1 | 7 => {}
-        2 | 3 => *at = at.checked_add(n).filter(|&e| e <= b.len())?,
-        4 | 5 => {
-            for _ in 0..n.checked_mul(1 + usize::from(maj == 5))? {
-                cbor_span(b, at)?;
+fn cbor_step<C: FnMut() -> bool>(
+    b: &[u8],
+    at: &mut usize,
+    (rem, d): (&mut Option<usize>, usize),
+    ctx: &mut Ctx<'_, C>,
+) -> Result<bool> {
+    match rem {
+        Some(0) => Ok(false),
+        Some(n) => {
+            *n -= 1;
+            Ok(true)
+        }
+        None if *b.get(*at).ok_or_else(invalid)? == 0xff => {
+            *at += 1;
+            ctx.charge_work_at_depth(1, 1, d)?;
+            Ok(false)
+        }
+        None => Ok(true),
+    }
+}
+fn cbor_str<C: FnMut() -> bool>(
+    b: &[u8],
+    at: &mut usize,
+    (m, n, d): (u8, usize, usize),
+    ctx: &mut Ctx<'_, C>,
+) -> Result<()> {
+    let s = *at;
+    *at = s
+        .checked_add(n)
+        .filter(|&e| e <= b.len())
+        .ok_or_else(invalid)?;
+    for ch in b[s..*at].chunks(256) {
+        ctx.charge_work_at_depth(1, ch.len() as u64, d)?;
+    }
+    (m != 3 || std::str::from_utf8(&b[s..*at]).is_ok())
+        .then_some(())
+        .ok_or_else(invalid)
+}
+fn cbor_val<C: FnMut() -> bool>(
+    b: &[u8],
+    at: &mut usize,
+    d: usize,
+    ctx: &mut Ctx<'_, C>,
+) -> Result<Span> {
+    let (start, (maj, mut len)) = (*at, cbor_hdr(b, at).ok_or_else(invalid)?);
+    ctx.charge_work_at_depth(1, (*at - start) as u64, d)?;
+    match (maj, len) {
+        (0 | 1 | 7, Some(_)) => {}
+        (2 | 3, Some(n)) => cbor_str(b, at, (maj, n, d), ctx)?,
+        (2 | 3, None) => {
+            while cbor_step(b, at, (&mut len, d), ctx)? {
+                let cs = *at;
+                let Some((_, Some(cn))) = cbor_hdr(b, at).filter(|x| x.0 == maj) else {
+                    return Err(invalid());
+                };
+                ctx.charge_work_at_depth(1, (*at - cs) as u64, d + 1)?;
+                cbor_str(b, at, (maj, cn, d + 1), ctx)?;
             }
         }
-        _ => return None,
+        (4 | 5, _) => {
+            while cbor_step(b, at, (&mut len, d), ctx)? {
+                cbor_val(b, at, d + 1, ctx)?;
+                if maj == 5 {
+                    cbor_val(b, at, d + 1, ctx)?;
+                }
+            }
+        }
+        (6, Some(_)) => _ = cbor_val(b, at, d + 1, ctx)?,
+        _ => return Err(invalid()),
     }
-    Some(start..*at)
+    Ok(start..*at)
 }
 struct ProjScan<'r, 'a, 'b, C>(
     &'r [u8],
@@ -93,7 +157,7 @@ struct ProjScan<'r, 'a, 'b, C>(
     bool,
     MemoryReservation,
     usize,
-    &'a mut ControlPageContext<'b, C>,
+    &'a mut Ctx<'b, C>,
 );
 impl<C: FnMut() -> bool> ProjScan<'_, '_, '_, C> {
     fn reserve_more(&mut self, n: usize) -> Result<()> {
@@ -215,8 +279,8 @@ impl<C: FnMut() -> bool> ProjScan<'_, '_, '_, C> {
                     }
                 }
                 self.charge((self.1 - start) % 256)?;
-                let sub = &self.0[start..self.1];
-                serde_json::from_slice::<IgnoredAny>(sub).map_err(|_| invalid())?;
+                serde_json::from_slice::<IgnoredAny>(&self.0[start..self.1])
+                    .map_err(|_| invalid())?;
                 Ok(start..self.1)
             }
         }
@@ -234,12 +298,24 @@ impl<C: FnMut() -> bool> ProjScan<'_, '_, '_, C> {
                 self.ws()?;
             }
         } else {
-            let Some((5, n)) = cbor_head(self.0, &mut self.1) else {
-                return Err(invalid());
+            let mut md = d;
+            let mut rem = loop {
+                let hs = self.1;
+                match cbor_hdr(self.0, &mut self.1) {
+                    Some((6, Some(_))) => {
+                        self.5.charge_work_at_depth(1, (self.1 - hs) as u64, md)?;
+                        md += 1;
+                    }
+                    Some((5, len)) => {
+                        self.5.charge_work_at_depth(1, (self.1 - hs) as u64, md)?;
+                        break len;
+                    }
+                    _ => return Err(invalid()),
+                }
             };
-            for _ in 0..n {
-                let kr = cbor_span(self.0, &mut self.1).ok_or_else(invalid)?;
-                let vr = cbor_span(self.0, &mut self.1).ok_or_else(invalid)?;
+            while cbor_step(self.0, &mut self.1, (&mut rem, md), self.5)? {
+                let kr = cbor_val(self.0, &mut self.1, md + 1, self.5)?;
+                let vr = cbor_val(self.0, &mut self.1, md + 1, self.5)?;
                 f(self, kr, vr)?;
             }
         }
@@ -249,15 +325,14 @@ impl<C: FnMut() -> bool> ProjScan<'_, '_, '_, C> {
     }
 }
 fn top_key<C: FnMut() -> bool>(sc: &mut ProjScan<'_, '_, '_, C>, kr: Span) -> Result<u8> {
-    let raw = &sc.0[kr];
+    let (raw, mut at) = (&sc.0[kr], 0usize);
     let tmp: String;
-    let s = if !sc.2 {
-        let mut at = 0;
-        let Some((3, n)) = cbor_head(raw, &mut at) else {
-            return Err(invalid());
-        };
-        std::str::from_utf8(&raw[at..at + n]).map_err(|_| invalid())?
-    } else if !raw.contains(&b'\\') {
+    let s = if !sc.2
+        && let Some((3, Some(n))) = cbor_hdr(raw, &mut at)
+        && at + n == raw.len()
+    {
+        std::str::from_utf8(&raw[at..]).map_err(|_| invalid())?
+    } else if sc.2 && !raw.contains(&b'\\') {
         std::str::from_utf8(&raw[1..raw.len() - 1]).map_err(|_| invalid())?
     } else {
         let need = raw.len().saturating_add(32);
@@ -265,7 +340,7 @@ fn top_key<C: FnMut() -> bool>(sc: &mut ProjScan<'_, '_, '_, C>, kr: Span) -> Re
             return Err(invalid());
         }
         let _g = sc.5.memory_budget().reserve(need, MemoryClass::Ordinary)?;
-        tmp = serde_json::from_slice(raw).map_err(|_| invalid())?;
+        tmp = dec_slice(sc.2, raw)?;
         &tmp
     };
     Ok(match s {
@@ -279,58 +354,47 @@ impl BudgetedSpatialPhysics {
         state: &crate::WorldState,
         include_crises: bool,
         max: usize,
-        ctx: &mut ControlPageContext<'_, C>,
+        ctx: &mut Ctx<'_, C>,
     ) -> Result<Option<Self>> {
+        let k = M4_SPATIAL_BEACON_STATE_KEY;
         if !state.has_spatial_beacon_registry() {
             return Ok(None);
         }
-        pay_lookup(state.module_states.len(), M4_SPATIAL_BEACON_STATE_KEY, ctx)?;
-        let Some(b) = state.module_states.get(M4_SPATIAL_BEACON_STATE_KEY) else {
+        pay_lookup(state.module_states.len(), k, ctx)?;
+        let Some(b) = state.module_states.get(k).filter(|b| !b.is_empty()) else {
             return Ok(None);
         };
-        if b.is_empty() {
-            return Ok(None);
-        }
-        let is_json = is_json_bytes(b);
-        if !is_json {
-            ctx.preflight_definite_cbor(b)?;
-        }
         let base = size_of::<Self>();
         if base > max {
             return Err(invalid());
         }
         ctx.charge_work(4, base as u64)?;
         let fee = ctx.memory_budget().reserve(base, MemoryClass::Ordinary)?;
+        let is_json = is_json_bytes(b);
         let mut sc = ProjScan(b, 0, is_json, fee, max, ctx);
         let (mut sites, mut crises, mut seen) = (BTreeMap::new(), Vec::new(), (false, false));
-        let node = requested_btree_bytes::<String, BudgetedSiteEnv>(1).unwrap_or(256)
-            + size_of::<BudgetedSiteEnv>();
+        let leaf = requested_btree_bytes::<String, BudgetedSiteEnv>(1).unwrap_or(256);
+        let node = leaf + size_of::<BudgetedSiteEnv>();
         sc.each_entry(0..b.len(), 0, |sc, kr, vr| match top_key(sc, kr)? {
-            1 => {
-                if std::mem::replace(&mut seen.0, true) {
-                    return Err(invalid());
-                }
+            1 if !std::mem::replace(&mut seen.0, true) => {
                 sc.reserve_more(512)?;
                 sc.each_entry(vr, 1, |sc, skr, svr| {
-                    let need = node.saturating_add((skr.len() + svr.len()).saturating_mul(2));
-                    sc.reserve_more(need)?;
+                    sc.reserve_more(node.saturating_add((skr.len() + svr.len()) * 2))?;
                     sites.insert(dec_slice(is_json, &b[skr])?, dec_slice(is_json, &b[svr])?);
                     Ok(())
                 })
             }
-            2 if include_crises => {
-                if std::mem::replace(&mut seen.1, true) {
-                    return Err(invalid());
-                }
+            2 if include_crises && !std::mem::replace(&mut seen.1, true) => {
                 sc.reserve_more(512)?;
                 sc.each_entry(vr, 1, |sc, _, cvr| {
-                    let need = (2 * size_of::<CrisisInstanceV2>()).saturating_add(cvr.len() * 2);
-                    sc.reserve_more(need)?;
+                    let csz = 2 * size_of::<CrisisInstanceV2>();
+                    sc.reserve_more(csz.saturating_add(cvr.len() * 2))?;
                     crises.try_reserve(1).map_err(|_| invalid())?;
                     crises.push(dec_slice(is_json, &b[cvr])?);
                     Ok(())
                 })
             }
+            1 | 2 if include_crises || seen.0 => Err(invalid()),
             _ => Ok(()),
         })?;
         let _fee = sc.3;
@@ -342,33 +406,31 @@ impl BudgetedSpatialPhysics {
     }
     pub(in super::super) fn scale_mining<C: FnMut() -> bool>(
         &self,
-        site_id: &str,
-        recipe_id: &str,
-        kind: &str,
-        nominal: i64,
-        ctx: &mut ControlPageContext<'_, C>,
+        s: &str,
+        r: &str,
+        k: &str,
+        nom: i64,
+        ctx: &mut Ctx<'_, C>,
     ) -> Result<i64> {
-        if !is_mining_scalable(recipe_id, kind, nominal) {
-            return Ok(nominal);
+        if !is_mining_scalable(r, k, nom) {
+            return Ok(nom);
         }
-        pay_lookup(self.sites.len(), site_id, ctx)?;
-        let Some(env) = self.sites.get(site_id) else {
-            return Ok(nominal);
+        pay_lookup(self.sites.len(), s, ctx)?;
+        let Some(env) = self.sites.get(s) else {
+            return Ok(nom);
         };
-        let ore = !recipe_id.contains("miner.extract_")
-            || crate::WorldState::is_site_mining_ore_kind(kind);
-        let y =
-            ore_yield_bps_for_fragment_material(env.material, if ore { kind } else { recipe_id });
-        Ok(((nominal as i128).saturating_mul(y as i128) / 10_000) as i64)
+        let ore = !r.contains("miner.extract_") || crate::WorldState::is_site_mining_ore_kind(k);
+        let y = ore_yield_bps_for_fragment_material(env.material, if ore { k } else { r });
+        Ok(((nom as i128).saturating_mul(y as i128) / 10_000) as i64)
     }
     fn chunk_mod<C: FnMut() -> bool>(
         &self,
-        site_id: &str,
+        s: &str,
         now: WorldTime,
-        ctx: &mut ControlPageContext<'_, C>,
+        ctx: &mut Ctx<'_, C>,
     ) -> Result<Option<(&BudgetedSiteEnv, u32, u32)>> {
-        pay_lookup(self.sites.len(), site_id, ctx)?;
-        let Some(env) = self.sites.get(site_id) else {
+        pay_lookup(self.sites.len(), s, ctx)?;
+        let Some(env) = self.sites.get(s) else {
             return Ok(None);
         };
         let cl = self.crises.len();
@@ -376,41 +438,38 @@ impl BudgetedSpatialPhysics {
         let (mut wear, mut att) = (10_000u32, 0u32);
         for c in &self.crises {
             if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == env.chunk_coord) {
-                let eff = c.effective_modifier_at_tick(now);
-                (wear, att) = (
-                    wear.max(eff.ambient_wear_multiplier_bps),
-                    att.max(eff.power_attenuation_bps),
-                );
+                let e = c.effective_modifier_at_tick(now);
+                wear = wear.max(e.ambient_wear_multiplier_bps);
+                att = att.max(e.power_attenuation_bps);
             }
         }
         Ok(Some((env, wear, att)))
     }
     pub(in super::super) fn site_wear_bps<C: FnMut() -> bool>(
         &self,
-        site_id: &str,
+        s: &str,
         now: WorldTime,
-        ctx: &mut ControlPageContext<'_, C>,
+        ctx: &mut Ctx<'_, C>,
     ) -> Result<u32> {
-        Ok(match self.chunk_mod(site_id, now, ctx)? {
-            Some((env, wear, _)) => env
-                .material
-                .ambient_decay_multiplier_m()
-                .saturating_mul(wear)
-                .max(10_000),
-            None => 10_000,
-        })
+        let Some((e, w, _)) = self.chunk_mod(s, now, ctx)? else {
+            return Ok(10_000);
+        };
+        Ok(e.material
+            .ambient_decay_multiplier_m()
+            .saturating_mul(w)
+            .max(10_000))
     }
     pub(in super::super) fn attenuate_power<C: FnMut() -> bool>(
         &self,
-        site_id: &str,
+        s: &str,
         gross: i64,
         now: WorldTime,
-        ctx: &mut ControlPageContext<'_, C>,
+        ctx: &mut Ctx<'_, C>,
     ) -> Result<i64> {
         if gross <= 0 {
             return Ok(0);
         }
-        let Some((_, _, att)) = self.chunk_mod(site_id, now, ctx)? else {
+        let Some((_, _, att)) = self.chunk_mod(s, now, ctx)? else {
             return Ok(gross);
         };
         let keep = 10_000u32.saturating_sub(att.min(10_000)) as i128;
@@ -428,7 +487,7 @@ pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
     (from, to): (&MaterialLedgerId, &MaterialLedgerId),
     path: &crate::world::logistics::route_source::BorrowedPathPlan<'_>,
     now: WorldTime,
-    ctx: &mut ControlPageContext<'_, C>,
+    ctx: &mut Ctx<'_, C>,
 ) -> Result<i64> {
     let (base, state) = (base_bps.max(0), &factories.base.state);
     let Some(phys) = BudgetedSpatialPhysics::decode_from_state(state, true, 1 << 20, ctx)? else {
@@ -437,14 +496,11 @@ pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
     if phys.crises.is_empty() {
         return Ok(base);
     }
-    let debits = match organization {
-        Some((org, max))
-            if matches!(from, MaterialLedgerId::Agent(_))
-                || matches!(to, MaterialLedgerId::Agent(_)) =>
-        {
-            Some(org.project_debits(&factories.recipes, max, ctx)?)
-        }
-        _ => None,
+    let has_ag =
+        matches!(from, MaterialLedgerId::Agent(_)) || matches!(to, MaterialLedgerId::Agent(_));
+    let debits = match organization.filter(|_| has_ag) {
+        Some((org, max)) => Some(org.project_debits(&factories.recipes, max, ctx)?),
+        None => None,
     };
     let mut chunks = [None, None];
     for (slot, ledger) in chunks.iter_mut().zip([from, to]) {
@@ -466,15 +522,16 @@ pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
                     pay_lookup(d.recovery.locations.len(), a, ctx)?;
                 }
                 pay_lookup(state.agent_location_authorities.len(), a, ctx)?;
-                let au = debits
+                let rec = debits
                     .as_ref()
-                    .and_then(|d| d.recovery.locations.get(a.as_str()).copied())
+                    .and_then(|d| d.recovery.locations.get(a.as_str()).copied());
+                let au = rec
                     .or_else(|| state.agent_location_authorities.get(a))
                     .filter(|x| x.active && x.effective_at <= now);
-                let by_loc = au.and_then(|au| {
+                let by_loc = au.and_then(|u| {
                     phys.sites
                         .values()
-                        .find(|b| b.location_id == au.location_id)
+                        .find(|b| b.location_id == u.location_id)
                         .map(|b| b.chunk_coord)
                 });
                 ctx.charge_work(1 + phys.sites.len() as u64, a.len() as u64)?;
@@ -482,11 +539,9 @@ pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
                     Some(ch) => Some(ch),
                     None => actors.read(a, ctx)?.map(|r| {
                         let p = r.position();
-                        let (x, y, z) = (
-                            p.x_cm.div_euclid(CHUNK_SIZE_X_CM) as i32,
-                            p.y_cm.div_euclid(CHUNK_SIZE_Y_CM) as i32,
-                            p.z_cm.div_euclid(CHUNK_SIZE_Z_CM) as i32,
-                        );
+                        let x = p.x_cm.div_euclid(CHUNK_SIZE_X_CM) as i32;
+                        let y = p.y_cm.div_euclid(CHUNK_SIZE_Y_CM) as i32;
+                        let z = p.z_cm.div_euclid(CHUNK_SIZE_Z_CM) as i32;
                         ChunkCoord { x, y, z }
                     }),
                 }
@@ -509,8 +564,6 @@ pub(in super::super) fn paid_spatial_transit_loss_bps<C: FnMut() -> bool>(
             sur = sur.saturating_add(u64::from(eff.route_loss_surcharge_bps_per_km));
         }
     }
-    Ok(
-        ((((base as i128).saturating_mul(mult as i128) + 9_999) / 10_000) + sur as i128)
-            .clamp(0, 10_000) as i64,
-    )
+    let scaled = ((base as i128).saturating_mul(mult as i128) + 9_999) / 10_000;
+    Ok((scaled + sur as i128).clamp(0, 10_000) as i64)
 }
