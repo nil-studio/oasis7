@@ -108,7 +108,7 @@ macro_rules! define_relative_record_read {
         col_index: |$ci_cell:ident| $col_index:expr,
         optional_parent_slot: $( ( $op_fn:ident, $req_fn:ident ) )? ,
         $( balance_absent: |$ba_cell:ident| $ba_match:expr, )?
-        extra_keys: |$ek_cell:ident| [ $( ( $ek_idx:literal, $ek_expr:expr ) ),* ] $(,)?
+        extra_keys: |$ek_cell:ident| [ $( ( $ek_idx:literal, $ek_expr:expr ) ),* $(,)? ] $(,)?
     ) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum $ReadEnum {
