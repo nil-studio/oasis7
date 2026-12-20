@@ -1089,3 +1089,50 @@ fn kernel_classify_owner_handoff_mode_distinguishes_colocated_and_cross_location
         Err(RejectReason::LocationTransferNotAllowed { .. })
     ));
 }
+
+#[test]
+fn kernel_location_fragment_material_yield_and_radiation_decay_table_differentiates_five_kinds() {
+    use MaterialKind::{Carbon, Composite, Ice, Metal, Silicate};
+    let mut k = WorldKernel::new();
+    for (i, (id, material)) in [
+        ("f-sil", Silicate),
+        ("f-met", Metal),
+        ("f-ice", Ice),
+        ("f-car", Carbon),
+        ("f-cmp", Composite),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let profile = LocationProfile {
+            material,
+            radius_cm: 250,
+            radiation_emission_per_tick: 0,
+        };
+        k.submit_action(Action::RegisterLocation {
+            location_id: id.into(),
+            name: id.into(),
+            pos: pos(i as i64 * 100_000, 0),
+            profile,
+        });
+    }
+    k.step_until_empty();
+    let [sil, met, ice, car, cmp] = ["f-sil", "f-met", "f-ice", "f-car", "f-cmp"]
+        .map(|id| k.location_fragment_industrial_profile(id).unwrap());
+    assert!(sil.ambient_decay_multiplier_m == 1 && met.ambient_decay_multiplier_m > 1);
+    assert!(met.ore_yield_bps_by_kind["iron_ore"] > sil.ore_yield_bps_by_kind["iron_ore"]);
+    assert!(met.ore_yield_bps_by_kind["copper_ore"] > sil.ore_yield_bps_by_kind["copper_ore"]);
+    assert!(car.ore_yield_bps_by_kind["carbon_fuel"] > ice.ore_yield_bps_by_kind["carbon_fuel"]);
+    assert!(ice.ore_yield_bps_by_kind["carbon_fuel"] > met.ore_yield_bps_by_kind["carbon_fuel"]);
+    let rp = "resin_precursor";
+    assert!(cmp.ore_yield_bps_by_kind[rp] > sil.ore_yield_bps_by_kind[rp]);
+    let (ds, dm) = (
+        k.location_periodic_ambient_decay_ppm("f-sil"),
+        k.location_periodic_ambient_decay_ppm("f-met"),
+    );
+    assert_eq!((ds, dm), (Some(1_000), Some(3_000)));
+    assert!(
+        crate::scale_miner_output_for_material(Metal, "iron_ore", 10)
+            > crate::scale_miner_output_for_material(Silicate, "iron_ore", 10)
+    );
+}

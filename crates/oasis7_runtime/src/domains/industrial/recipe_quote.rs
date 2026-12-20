@@ -95,6 +95,18 @@ impl World {
             preview = None;
             electricity_after = None;
         }
+        if let Some(ref started) = preview
+            && started.produce != plan.produce
+        {
+            let msg = format!(
+                "SpatialYieldScalingRequiresPacedQuote: factory_id={factory} recipe_id={recipe}; use builtin_paced_recipe_quote or builtin_recipe_liquidity_quote"
+            );
+            (rejection, preview, electricity_after) = (
+                Some(RejectReason::RuleDenied { notes: vec![msg] }),
+                None,
+                None,
+            );
+        }
         let output = NativeBuiltinRecipeQuote {
             action,
             quoted_at_tick: self.state.time,
@@ -399,12 +411,41 @@ impl World {
             rejection,
             preview,
         };
-        output
-            .validate_paced_builtin_or_progression_selection(
-                agent, factory, recipe, batches, pacing,
-            )
-            .map_err(|_| invalid("native recipe quote inconsistent"))?;
+        self.validate_spatially_scaled_recipe_quote(
+            &output,
+            (agent, factory, recipe, batches),
+            &plan,
+            pacing,
+        )
+        .map_err(|_| invalid("native recipe quote inconsistent"))?;
         Ok(output)
+    }
+
+    fn validate_spatially_scaled_recipe_quote(
+        &self,
+        out: &NativeBuiltinRecipeQuote,
+        (a, f, r, b): (&str, &str, &str, u32),
+        nom: &oasis7_wasm_abi::RecipeExecutionPlan,
+        pacing: BuiltinRecipePacingParams,
+    ) -> Result<(), String> {
+        let mut norm = None;
+        if let (true, Some(pv), Some(fac)) = (
+            self.state.has_spatial_beacon_registry(),
+            &out.preview,
+            self.state.factories.get(f),
+        ) {
+            let exp = self.evaluate_site_mining_recipe_output(&fac.site_id, r, &nom.produce);
+            if exp != nom.produce {
+                if pv.produce != exp {
+                    return Err("spatially scaled recipe preview mismatch".into());
+                }
+                let mut c = out.clone();
+                c.preview.as_mut().unwrap().produce = nom.produce.clone();
+                norm = Some(c);
+            }
+        }
+        let t = norm.as_ref().unwrap_or(out);
+        t.validate_paced_builtin_or_progression_selection(a, f, r, b, pacing)
     }
 
     fn preview_recipe_domain_only(

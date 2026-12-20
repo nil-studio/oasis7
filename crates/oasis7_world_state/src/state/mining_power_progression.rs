@@ -636,8 +636,9 @@ impl WorldState {
                 });
                 if operational && fueled {
                     active_power_plant_count = active_power_plant_count.saturating_add(1);
-                    gross_generation_per_tick =
-                        gross_generation_per_tick.saturating_add(profile.gross_output_per_tick);
+                    let (s, g) = (factory.site_id.as_str(), profile.gross_output_per_tick);
+                    let eff = self.effective_power_output_with_spatial_crises(s, g, self.time);
+                    gross_generation_per_tick = gross_generation_per_tick.saturating_add(eff);
                 } else {
                     stalled_power_plant_count = stalled_power_plant_count.saturating_add(1);
                 }

@@ -197,6 +197,13 @@ where
                 let result = self.publish_actor_action(front, prepared, maximum)?;
                 Some((result, settled.into_origin()))
             }
+            Action::BodyAction { kind, .. }
+                if kind
+                    == oasis7_agent_api::spatial_beacon::BODY_ACTION_KIND_SITE_ESCROW_BEACON_V1 =>
+            {
+                routes = SettledEventRoutes::None;
+                self.publish_site_beacon_action(front, settled, maximum)?
+            }
             Action::RegisterAgent { .. }
             | Action::QueryObservation { .. }
             | Action::EmitObservation { .. }
@@ -391,7 +398,10 @@ where
                 ))
             });
         };
-        if matches!(routes, SettledEventRoutes::Handled) {
+        if matches!(
+            routes,
+            SettledEventRoutes::Handled | SettledEventRoutes::None
+        ) {
             production = None;
         }
         Ok(Some(PublishedSettledAction {
