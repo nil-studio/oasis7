@@ -808,16 +808,7 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
                 .previous_receipt_digest = Some(hash(92));
             assert_err_any(
                 verify(&wrong, 0),
-                &[
-                    "PG",
-                    "retention",
-                    "original",
-                    "receipt",
-                    "capacity",
-                    "exceed",
-                    "bound",
-                    "differ",
-                ],
+                &["first Reserve current checkpoint is not its exact Ready successor"],
             );
             let remaining = BFT_SUCCESSOR_WINDOW_MAX_ARCHIVE_BYTES_V1
                 - ready
@@ -829,16 +820,7 @@ fn pg_native_retention(admin: &mut Client, binding: &BftSignerBindingV3) {
                     .unwrap();
             assert_err_any(
                 verify(&checkpoint.state, remaining + 1),
-                &[
-                    "PG",
-                    "retention",
-                    "original",
-                    "receipt",
-                    "capacity",
-                    "exceed",
-                    "bound",
-                    "differ",
-                ],
+                &["first Reserve current Ready namespace budget exceeded"],
             );
             assert_eq!(
                 lease

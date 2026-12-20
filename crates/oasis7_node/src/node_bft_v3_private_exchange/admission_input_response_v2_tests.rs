@@ -26,12 +26,6 @@ const PUBLISH_STAGE_ERR: &[&str] = &[
     "reference",
 ];
 const CANDIDATE_ERR: &[&str] = &["exhausted", "admission", "capacity", "private"];
-const RESPONSE_CHARGE_ERR: &[&str] = &[
-    "original response",
-    "protected original",
-    "cold recovery",
-    "uncertain",
-];
 const EXCHANGE_REQ_ERR: &[&str] = &[
     "original admission",
     "private",
