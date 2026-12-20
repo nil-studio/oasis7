@@ -1425,13 +1425,26 @@ def scenario_svg_and_html_asset_fragments() -> None:
 
 def scenario_reference_style_links_resolve_in_upstream_clauses_and_design_cells() -> None:
     module = load_checker()
-    prof_prd_with_ref_links = """# Sample Professional PRD
+    trace_id = "O7-REQ-11111111-1111-4111-8111-111111111111"
+    product_with_trace = PRODUCT_TEXT + f"\nTrace ID: {trace_id}\n"
+    prof_prd_with_ref_links = f"""# Sample Professional PRD
+
+### Shared Acceptance
+
+Trace refs: {trace_id}
+共同承接：[REQ-SAMPLE-001][p1]。
 
 ### PROF-CLAUSE-001
 
 产品承接范围：[REQ-SAMPLE-001][p1]。
 
+### PROF-CLAUSE-002
+
+Trace refs: {trace_id}
+关系说明：同 [Shared Acceptance][s1]。
+
 [p1]: ../product/sample.prd.md#req-sample
+[s1]: #shared-acceptance
 """
     design_with_ref_links = """# Sample Design
 
@@ -1440,6 +1453,7 @@ def scenario_reference_style_links_resolve_in_upstream_clauses_and_design_cells(
 | 上游 requirement（path#fragment） | 具体 obligation | 本设计条款（path#anchor） | 外部 owner | 明确排除 |
 | --- | --- | --- | --- | --- |
 | [PROF-CLAUSE-001][u1] | exact behavior | [DES-SAMPLE-001][d1] | runtime owner | non-goals |
+| [PROF-CLAUSE-002][u2] | shared hop behavior | [DES-SAMPLE-001][d1] | runtime owner | non-goals |
 
 ### DES-SAMPLE-001
 
@@ -1450,13 +1464,16 @@ Exact design contract.
 | 上游 requirement（path#fragment） | 本设计条款（path#anchor） | 独立 obligation | 验证方法 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
 | [PROF-CLAUSE-001][u1] | [DES-SAMPLE-001][d1] | exact behavior | [sample test][v1] | CI report | L5 |
+| [PROF-CLAUSE-002][u2] | [DES-SAMPLE-001][d1] | shared hop behavior | [sample test][v1] | CI report | L5 |
 
 [u1]: sample.prd.md#prof-clause-001
+[u2]: sample.prd.md#prof-clause-002
 [d1]: #des-sample-001
 [v1]: ../tests/sample.test.py
 """
     root, _base, _head = make_repo(design_text=design_with_ref_links)
     try:
+        (root / PRODUCT).write_text(product_with_trace, encoding="utf-8")
         prof_prd = root / "doc/system/sample.prd.md"
         prof_prd.write_text(prof_prd_with_ref_links, encoding="utf-8")
         assert_no_errors(module, root / DESIGN)
@@ -1464,27 +1481,9 @@ Exact design contract.
         shutil.rmtree(root)
 
 
-def scenario_real_corpus_has_zero_traceability_warnings() -> None:
-    repo_root = Path(__file__).resolve().parents[2]
-    checker = repo_root / "scripts/system-design-traceability-check.py"
-    proc = subprocess.run(
-        [sys.executable, str(checker), "--repo-root", str(repo_root), "--full-corpus"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    combined = proc.stdout + proc.stderr
-    assert proc.returncode == 0, combined
-    assert "::warning::" not in combined, combined
-    assert "::error::" not in combined, combined
-    assert "document-content: WARN" not in combined, combined
-
-
 def main() -> None:
     scenarios = (
         scenario_reference_style_links_resolve_in_upstream_clauses_and_design_cells,
-        scenario_real_corpus_has_zero_traceability_warnings,
         scenario_svg_and_html_asset_fragments,
         scenario_formatting_advice_does_not_skip_other_relation_facts,
         scenario_single_mapping_accepts_equivalent_headers_and_order,

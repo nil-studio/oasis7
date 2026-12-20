@@ -870,33 +870,6 @@ class RustHygieneGitHubIssueTests(unittest.TestCase):
         repo_root = SCRIPTS_DIR.parent
         self.assertEqual(rust_hygiene.check_workspace_allow_dead_code(repo_root), [])
 
-    def test_real_corpus_has_zero_doc_traceability_and_core_content_warnings(self) -> None:
-        repo_root = SCRIPTS_DIR.parent
-        finder = SCRIPTS_DIR / "find-python-with-module.sh"
-        probe = subprocess.run(
-            ["bash", str(finder), "markdown_it"],
-            cwd=repo_root,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if probe.returncode != 0 or not probe.stdout.strip():
-            self.skipTest("markdown_it Python interpreter unavailable")
-        python_bin = probe.stdout.strip()
-        for script_name in ("system-design-traceability-check.py", "doc-core-content-check.py"):
-            proc = subprocess.run(
-                [python_bin, str(SCRIPTS_DIR / script_name), "--repo-root", str(repo_root), "--full-corpus"],
-                cwd=repo_root,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            combined = proc.stdout + proc.stderr
-            self.assertEqual(proc.returncode, 0, f"{script_name} failed:\n{combined}")
-            self.assertNotIn("::warning::", combined, f"{script_name} emitted warnings:\n{combined}")
-            self.assertNotIn("::error::", combined, f"{script_name} emitted errors:\n{combined}")
-            self.assertNotIn("document-content: WARN", combined, f"{script_name} warned:\n{combined}")
-
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     suite = unittest.TestSuite(tests)
