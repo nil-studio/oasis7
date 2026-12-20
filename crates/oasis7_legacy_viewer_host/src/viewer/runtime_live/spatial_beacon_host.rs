@@ -1,8 +1,6 @@
 use super::*;
 use crate::runtime::{Action as RuntimeAction, MaterialLedgerId as Lid, WorldState};
-use oasis7_agent_api::spatial_beacon::{
-    SiteBeaconCommandV1, encode_site_beacon_body_action,
-};
+use oasis7_agent_api::spatial_beacon::{SiteBeaconCommandV1, encode_site_beacon_body_action};
 use serde_json::json;
 
 pub(in crate::viewer::runtime_live) fn is_spatial_beacon_action_id(id: &str) -> bool {
@@ -40,14 +38,25 @@ pub(super) fn extend_spatial_beacon_actions(
         let (cmd, lbl, dis) = if b.maker_owner_id == aid {
             (
                 json!({"op":"cancel_site_beacon","request_id":format!("cancel:{}:{}:{}",b.beacon_id,aid,st.time),"site_id":b.site_id,"beacon_id":b.beacon_id}),
-                format!("Cancel escrow beacon {} at {} ({} × {})", b.beacon_id, b.site_id, b.material_kind, b.remaining_qty),
+                format!(
+                    "Cancel escrow beacon {} at {} ({} × {})",
+                    b.beacon_id, b.site_id, b.material_kind, b.remaining_qty
+                ),
                 None,
             )
         } else {
             (
                 json!({"op":"fulfill_site_beacon","request_id":format!("fill:{}:{}:{}:{}",b.beacon_id,b.revision,aid,st.time),"site_id":b.site_id,"beacon_id":b.beacon_id,"taker_material_ledger":Lid::agent(aid),"expected_revision":b.revision,"fill_qty":b.remaining_qty}),
-                format!("Fulfill escrow beacon {} at {} ({} × {} @ {})", b.beacon_id, b.site_id, b.material_kind, b.remaining_qty, b.unit_price_electricity_or_oc),
-                (!b.co_located_fulfillable).then(|| format!("requires co-location at {}", b.site_id)),
+                format!(
+                    "Fulfill escrow beacon {} at {} ({} × {} @ {})",
+                    b.beacon_id,
+                    b.site_id,
+                    b.material_kind,
+                    b.remaining_qty,
+                    b.unit_price_electricity_or_oc
+                ),
+                (!b.co_located_fulfillable)
+                    .then(|| format!("requires co-location at {}", b.site_id)),
             )
         };
         out.push(PlayerGameplayAction {
