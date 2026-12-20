@@ -934,6 +934,12 @@ fn cognition_request(fixture: &Fixture) -> SubmitIntentRequest<WorldServicePaylo
     fixture.request(payload)
 }
 
+#[test]
+#[ignore = "child application entrypoint; parent supplies explicit config and OS sandbox"]
+fn application_process_probe() {
+    application_process_dispatch::run();
+}
+
 #[path = "qa_conformance/core_tcp_tests.rs"]
 mod core_tcp_tests;
 

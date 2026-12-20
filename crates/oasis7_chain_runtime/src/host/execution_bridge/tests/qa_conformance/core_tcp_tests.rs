@@ -150,12 +150,6 @@ fn real_tcp_application_genuine_wait_wake_no_node_directory() {
 }
 
 #[test]
-#[ignore = "child application entrypoint; parent supplies explicit config and OS sandbox"]
-fn application_process_probe() {
-    application_process_dispatch::run();
-}
-
-#[test]
 fn real_tcp_conflicting_key_and_revoked_delegate_leave_canonical_result_unchanged() {
     let fixture = Fixture::with_controlled_commits(true);
     let registration = fixture.delegation();

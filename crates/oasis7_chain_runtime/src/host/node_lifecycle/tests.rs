@@ -328,15 +328,15 @@ fn local_node_cli_rejects_inapplicable_flags_and_runtime_bridge_has_one_layout()
             ]
             .into_iter(),
         ),
-        NL_ARG_ERR,
+        &["unsupported start option: --guarded-initial-config"],
     );
     assert_err_any(
         Arguments::parse(["init", "--chain", "--data-dir", "/tmp/node"].into_iter()),
-        NL_ARG_ERR,
+        &["--chain requires a value"],
     );
     assert_err_any(
         Arguments::parse(["stop", "--data-dir", "/tmp/node", "--timeout-ms", "0"].into_iter()),
-        NL_ARG_ERR,
+        &["timeout outside 1..60000ms"],
     );
     assert!(
         Arguments::parse(["status", "--help"].into_iter())
@@ -354,7 +354,7 @@ fn local_node_cli_rejects_inapplicable_flags_and_runtime_bridge_has_one_layout()
             ]
             .into_iter(),
         ),
-        NL_ARG_ERR,
+        &["minimum full-sync cut path and SHA-256 must be supplied together"],
     );
     let fixture = Fixture::new();
     let mut config = fixture.initialize();
