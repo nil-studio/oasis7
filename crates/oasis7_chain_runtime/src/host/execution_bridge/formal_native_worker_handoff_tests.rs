@@ -642,11 +642,36 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         &mut ctx,
     )
     .unwrap();
-    let (_, foreign_anchor) = wasm_fixture::world_and_anchor();
+    let foreign_authority = {
+        let (_, mut trust, old, _) = fixtures::actual_world_initial_fixture();
+        trust.world.world_id = "foreign-world-9410".into();
+        let mut foreign_def = old.authority().definition().clone();
+        foreign_def.world = trust.world.clone();
+        foreign_def.primary.instance.world_id = trust.world.world_id.clone();
+        foreign_def.replica.instance.world_id = trust.world.world_id.clone();
+        let mut roots = fixtures::roots();
+        roots.remove(&ArtifactRole::Input);
+        roots.insert(ArtifactRole::Snapshot, trust.initial_state_root.clone());
+        let body = InitialActivationBodyV1 {
+            schema_version: 1,
+            authority: foreign_def,
+            recovery_policy: old.authority().policy().clone(),
+            initial_state_root: trust.initial_state_root.clone(),
+            runtime_manifest_digest: roots[&ArtifactRole::ExecutionManifest].clone(),
+            governing_manifest_digest: trust.governing_manifest_digest.clone(),
+            execution_policy_digest: fixtures::h(50),
+            artifact_roots: roots,
+        };
+        let certificate = SignedInitialActivationV1 {
+            signature_hex: fixtures::sign(initial_activation_signing_bytes(&body).unwrap(), 9),
+            body,
+        };
+        verify_initial_activation(&certificate, &trust).unwrap()
+    };
     assert!(matches!(
         host.commit_with_signed_frozen(
             FrozenStageS1Authority {
-                authority: foreign_anchor.authority(),
+                authority: &foreign_authority,
                 ..handoff()
             },
             &mut || 25,
