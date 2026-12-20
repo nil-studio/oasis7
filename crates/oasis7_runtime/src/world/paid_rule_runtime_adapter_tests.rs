@@ -520,9 +520,9 @@ fn protected_rule_plan_threads_one_context_hands_off_ordinary_reservation_and_re
         let stop = AtomicBool::new(false);
         let worker = raw_worker(WorkerExecutableV1::SealedFd(file), &stop);
 
+        let baseline = memory.used();
         let mut io = quota();
         let mut ctx = ControlPageContext::new(memory, &mut io, work(), 100, || false).unwrap();
-        let baseline = memory.used();
 
         let floor = ControlBudgetFloor {
             visits: 500,
@@ -716,9 +716,9 @@ fn cumulative_call_rate_trap_classification_and_protected_floor_reject_without_l
         // 1. Cumulative `max_call_rate = 1` across 2 batches rejects batch 2 before dispatch.
         {
             let fx = SingleNodePlanFixture::build(GuestMode::EchoFive, 2, 1, 2048);
+            let baseline = memory.used();
             let mut io = quota();
             let mut ctx = ControlPageContext::new(memory, &mut io, work(), 100, || false).unwrap();
-            let baseline = memory.used();
             let err = execute_protected_rule_plan_with_tail(
                 &mut ctx,
                 &stop,
@@ -864,9 +864,9 @@ fn cumulative_call_rate_trap_classification_and_protected_floor_reject_without_l
         // 2. Guest VM trap (`unreachable`) surfaces `Logical(PortError::Refused)` with `Vm` audit.
         {
             let fx = SingleNodePlanFixture::build(GuestMode::Trap, 1, 4, 2048);
+            let baseline = memory.used();
             let mut io = quota();
             let mut ctx = ControlPageContext::new(memory, &mut io, work(), 100, || false).unwrap();
-            let baseline = memory.used();
             let err = execute_protected_rule_plan_with_tail(
                 &mut ctx,
                 &stop,
@@ -977,9 +977,9 @@ fn cumulative_call_rate_trap_classification_and_protected_floor_reject_without_l
 
         // 3. Logical `LaterBounds` starvation rejects admission before rule execution.
         {
+            let baseline = memory.used();
             let mut io = quota();
             let mut ctx = ControlPageContext::new(memory, &mut io, work(), 100, || false).unwrap();
-            let baseline = memory.used();
             let err = execute_protected_rule_plan_with_tail(
                 &mut ctx,
                 &stop,
