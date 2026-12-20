@@ -101,7 +101,7 @@ def _resolve_oasis7_ci_bin() -> Path:
         return _BIN_CACHE
     ws_root = Path(os.environ.get("GITHUB_WORKSPACE", os.getcwd())).resolve()
     for cand in (
-        Path("/opt/oasis7-ci/1.3.0/bin/oasis7-ci"),
+        Path("/opt/oasis7-ci/1.4.0/bin/oasis7-ci"),
         *(base / f"tools/oasis7-ci/target/{prof}/oasis7-ci" for base in (ROOT, ws_root) for prof in ("release", "debug")),
     ):
         if cand.is_file():

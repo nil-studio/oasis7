@@ -1820,7 +1820,7 @@ class OrdinaryRequiredTierLockArtifactTests(unittest.TestCase):
                 self.assertNotIn('/opt/oasis7-ci/1.2.0/bin/oasis7-ci', probed)
                 self.assertNotIn('/opt/oasis7-ci/1.1.0/bin/oasis7-ci', probed)
                 self.assertIn('/opt/oasis7-ci/1.4.0/bin/oasis7-ci', probed)
-                self.assertIn('/opt/oasis7-ci/1.3.0/bin/oasis7-ci', probed)
+                self.assertIn('/opt/oasis7-ci/1.4.0/bin/oasis7-ci', probed)
             finally:
                 artifacts._is_usable_oasis7_ci_bin = orig_usable
                 artifacts._resolve_test_bundle_bin = orig_fallback

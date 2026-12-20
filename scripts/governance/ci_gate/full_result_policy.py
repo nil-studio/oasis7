@@ -72,7 +72,7 @@ def load_native_legacy_shim(name: str):
 
     def _bin() -> Path:
         for cand in (
-            Path("/opt/oasis7-ci/1.3.0/bin/oasis7-ci"),
+            Path("/opt/oasis7-ci/1.4.0/bin/oasis7-ci"),
             repo_root / "tools/oasis7-ci/target/release/oasis7-ci",
             repo_root / "tools/oasis7-ci/target/debug/oasis7-ci",
         ):

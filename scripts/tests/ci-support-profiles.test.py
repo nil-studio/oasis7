@@ -903,7 +903,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
                     sys.path.insert(0, str(ROOT / 'scripts/governance'))
                     from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
                     from ci_replay.live_shadow_plan import build_live_plan_request_toml
-                    bin_p = Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci')
+                    bin_p = Path('/opt/oasis7-ci/1.4.0/bin/oasis7-ci')
                     if not bin_p.is_file():
                         bin_p = resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path
                     changed = [p for p in git('diff', '--name-only', '--no-renames', base, head).splitlines() if p]

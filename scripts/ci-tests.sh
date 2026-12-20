@@ -2676,8 +2676,8 @@ run_rust_baseline() {
       fi
       if [[ -n "${OASIS7_CI_BIN:-}" && -x "$OASIS7_CI_BIN" ]]; then
         run "$OASIS7_CI_BIN" check-graph "${check_args[@]}" "${architecture_args[@]}"
-      elif [[ -x "/opt/oasis7-ci/1.3.0/bin/oasis7-ci" ]]; then
-        run /opt/oasis7-ci/1.3.0/bin/oasis7-ci check-graph "${check_args[@]}" "${architecture_args[@]}"
+      elif [[ -x "/opt/oasis7-ci/1.4.0/bin/oasis7-ci" ]]; then
+        run /opt/oasis7-ci/1.4.0/bin/oasis7-ci check-graph "${check_args[@]}" "${architecture_args[@]}"
       elif [[ -x "/opt/oasis7-ci/1.2.0/bin/oasis7-ci" ]]; then
         run /opt/oasis7-ci/1.2.0/bin/oasis7-ci check-graph "${check_args[@]}" "${architecture_args[@]}"
       elif command -v oasis7-ci >/dev/null 2>&1; then

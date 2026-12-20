@@ -565,7 +565,7 @@ class WorkflowCorePart2(unittest.TestCase):
                 'formal-test-build', 'formal-test-build-trusted', 'formal-process-tests')})
             script = workflow_step_script(JOBS['formal-process'], 'Validate all formal process results')
             import sys as _sys; _sys.path.insert(0, str(ROOT / 'scripts/governance')); from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
-            ci_bin = os.environ.get('OASIS7_CI_BIN') or ('/opt/oasis7-ci/1.3.0/bin/oasis7-ci' if Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci').is_file() else str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path))
+            ci_bin = os.environ.get('OASIS7_CI_BIN') or ('/opt/oasis7-ci/1.4.0/bin/oasis7-ci' if Path('/opt/oasis7-ci/1.4.0/bin/oasis7-ci').is_file() else str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path))
             environment = dict(os.environ, RUNNER_TEMP=directory, SELECTED='false', NEEDS=json.dumps(needs), OASIS7_CI_BIN=ci_bin)
             result = subprocess.run(['bash', '-euc', script], env=environment, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)

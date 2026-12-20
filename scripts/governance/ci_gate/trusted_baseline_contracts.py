@@ -481,7 +481,7 @@ def _execute_one_baseline_suite(root: Path, snapshot: Path, path: str, kind: str
         req_p.write_text(json.dumps({"ids": ids, "kind": kind, "path": path, "root": str(root), "snapshot": str(snapshot)}), encoding="utf-8")
         env = dict(os.environ)
         env.pop("PYTHONPATH", None)
-        if not env.get("OASIS7_CI_BIN") and not Path("/opt/oasis7-ci/1.3.0/bin/oasis7-ci").is_file():
+        if not env.get("OASIS7_CI_BIN") and not Path("/opt/oasis7-ci/1.4.0/bin/oasis7-ci").is_file():
             for cand_bin in (root / "tools/oasis7-ci/target/release/oasis7-ci", root / "tools/oasis7-ci/target/debug/oasis7-ci"):
                 if cand_bin.is_file():
                     env["OASIS7_CI_BIN"] = str(cand_bin)
