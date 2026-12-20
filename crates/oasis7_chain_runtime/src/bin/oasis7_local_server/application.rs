@@ -232,7 +232,7 @@ fn initialize_viewer_server(
     )?;
     let mut server = ViewerRuntimeLiveServer::new(config).map_err(viewer_start_error)?;
     // A service connection already excluded seeded scenarios above.
-    if ViewerRuntimeLiveServerConfig::HOSTED_ONLY {
+    if crate::VIEWER_BUILD.hosted_only() {
         return Ok((server, game_read_client));
     }
     match options.debug_scenario {
@@ -506,7 +506,7 @@ fn parse_world_scenario(raw: &str) -> Result<WorldScenario, String> {
 }
 
 fn print_help(command: &str) {
-    let offline_help = if ViewerRuntimeLiveServerConfig::HOSTED_ONLY {
+    let offline_help = if crate::VIEWER_BUILD.hosted_only() {
         "ECS hosted Viewer requires authenticated World Service. Offline diagnostics and local worlds are unavailable."
     } else {
         "Isolated offline diagnostics require --allow-debug-scenario."

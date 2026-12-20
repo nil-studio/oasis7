@@ -173,7 +173,7 @@ impl ViewerRuntimeLiveServer {
         if let Some(dir) = self.authoritative_recovery_dir_override.as_ref() {
             return Some(dir.clone());
         }
-        if ViewerRuntimeLiveServerConfig::HOSTED_ONLY {
+        if VIEWER_BUILD.hosted_only() {
             return None;
         }
         self.config
