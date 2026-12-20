@@ -1,13 +1,16 @@
 use super::*;
 use crate::{
-    incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup},
+    incremental_field_overlay::{
+        WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, commit_overlay_slot_write, lookup,
+        poll_combined_cancel, read_ordinary_overlay, resolve_with_write_cancel,
+        validate_ordinary_write_overlay,
+    },
     incremental_inventory_value_read::InventoryValueReader,
     incremental_world_rule_parent::read_parent_overlay,
 };
 use oasis7_formal_protocol::incremental_execution::{
     ExecutionFence, ExecutionTransaction, PreparedGuard,
 };
-use oasis7_proto::memory_budget::MemoryClass;
 type Keys = [(WorldFieldKeyV1, u64); 4];
 fn resolve<
     M: MerkleNodeReader,
@@ -23,11 +26,7 @@ fn resolve<
     let (_, present) = read_parent_overlay(transaction, records, error)?;
     let mut make = |part| {
         SupplyRecordKeyV1::Lineage(key).overlay_key(
-            if matches!(part, Part::Present) {
-                None
-            } else {
-                Some(part.name())
-            },
+            (!matches!(part, Part::Present)).then(|| part.name()),
             records,
         )
     };
@@ -80,22 +79,11 @@ pub fn read_world_rule_lineage_overlay_v1<
     key: &str,
     context: &mut WorldFieldOverlayContextV1<'_, '_, '_, M, R, E, C>,
 ) -> Result<WorldRuleLineageValueV1, WorldFieldOverlayErrorV1> {
-    let mut records = InventoryValueReader {
-        values: &mut context.values,
-        key_work: context.key_work,
-        semantic_bytes: context.semantic_bytes,
-        record_bytes: context.record_bytes,
-        cancelled: &mut context.cancelled,
-    };
-    let error = &mut context.take_state_error;
-    context.transaction.contribute(|transaction| {
-        if records.values.class != MemoryClass::Ordinary
-            || !transaction.uses_budget(records.values.memory)
-        {
-            return Err(ValueTreeError::Invalid("world rule lineage overlay pool/class").into());
-        }
-        resolve(key, transaction, &mut records, error).map(|(_, value)| value)
-    })
+    read_ordinary_overlay(
+        context,
+        "world rule lineage overlay pool/class",
+        |tx, rec, err| resolve(key, tx, rec, err).map(|(_, v)| v),
+    )
 }
 #[derive(Debug, Clone, Copy)]
 pub enum WorldRuleLineageExpectedV1<'a> {
@@ -132,47 +120,81 @@ pub fn change_world_rule_lineage_overlay_v1<
     } = change;
     let cancelled = &mut context.cancelled;
     let error = &mut context.take_state_error;
-    context.transaction.contribute(|transaction|{
-        transaction.validate_guard(guard,live)?;
-        if context.values.class!=MemoryClass::Ordinary || !transaction.uses_budget(context.values.memory)
-            || !transaction.uses_budget(write.memory){return Err(ValueTreeError::Invalid("world rule lineage overlay pool/class").into());}
-        let (keys,current)={
-            let mut cancel=||cancelled() || (write.cancelled)();
-            let mut records=InventoryValueReader {values:&mut context.values,key_work:context.key_work,
-                semantic_bytes:context.semantic_bytes,record_bytes:context.record_bytes,cancelled:&mut cancel};
-            resolve(key,transaction,&mut records,error)?
+    context.transaction.contribute(|transaction| {
+        validate_ordinary_write_overlay(
+            transaction,
+            &context.values,
+            write.memory,
+            guard,
+            live,
+            "world rule lineage overlay pool/class",
+        )?;
+        let (keys, current) = resolve_with_write_cancel!(context, cancelled, write, |records| {
+            resolve(key, transaction, &mut records, error)?
+        });
+        let valid = match (&current, expected) {
+            (WorldRuleLineageValueV1::RulesAbsent, WorldRuleLineageExpectedV1::RulesAbsent)
+            | (
+                WorldRuleLineageValueV1::LineageAbsent,
+                WorldRuleLineageExpectedV1::LineageAbsent,
+            ) => true,
+            (WorldRuleLineageValueV1::Value(cur), WorldRuleLineageExpectedV1::Value(exp)) => {
+                amounts(cur) == amounts(exp)
+            }
+            _ => false,
         };
-        let valid=match (&current,expected){
-            (WorldRuleLineageValueV1::RulesAbsent,WorldRuleLineageExpectedV1::RulesAbsent)
-            | (WorldRuleLineageValueV1::LineageAbsent,WorldRuleLineageExpectedV1::LineageAbsent)=>true,
-            (WorldRuleLineageValueV1::Value(current),WorldRuleLineageExpectedV1::Value(expected))=>amounts(current)==amounts(expected),
-            _=>false,
+        if !valid {
+            return Err(ValueTreeError::Invalid("world rule lineage expected value").into());
+        }
+        if matches!(current, WorldRuleLineageValueV1::RulesAbsent) && after.is_some() {
+            return Err(ValueTreeError::Invalid("world rule lineage cannot create parent").into());
+        }
+        let before = match &current {
+            WorldRuleLineageValueV1::Value(v) => Some(amounts(v)),
+            _ => None,
         };
-        if !valid{return Err(ValueTreeError::Invalid("world rule lineage expected value").into());}
-        if matches!(current,WorldRuleLineageValueV1::RulesAbsent) && after.is_some(){
-            return Err(ValueTreeError::Invalid("world rule lineage cannot create parent").into());}
-        let before=match &current{WorldRuleLineageValueV1::Value(value)=>Some(amounts(value)),_=>None};
-        let after=after.map(amounts);
-        if before==after{
-            if cancelled() || (write.cancelled)(){return Err(ValueTreeError::Cancelled.into());}
+        let after = after.map(amounts);
+        if before == after {
+            poll_combined_cancel(cancelled, &mut write.cancelled)?;
             return Ok(false);
         }
-        for (index,part) in Part::ALL.into_iter().enumerate(){
-            let changed=if index==0{before.is_some()!=after.is_some()}
-                else{before.map(|v|v[index-1])!=after.map(|v|v[index-1])};
-            if !changed{continue;}
-            if cancelled() || (write.cancelled)(){return Err(ValueTreeError::Cancelled.into());}
-            let root=if let Some(after)=after{
-                let mut combined=MemberRecordWriteContext {sink:&mut *write.sink,memory:write.memory,
-                    io:&mut *write.io,key_work:&mut *write.key_work,limits:write.limits,
-                    cancelled:||cancelled() || (write.cancelled)()};
-                let record=write_part(key,part,if index==0{None}else{Some(after[index-1])},&mut combined)?;
-                if record.field_key!=keys[index].0{return Err(ValueTreeError::Invalid("world rule lineage writer key").into());}
+        for (index, part) in Part::ALL.into_iter().enumerate() {
+            let changed = if index == 0 {
+                before.is_some() != after.is_some()
+            } else {
+                before.map(|v| v[index - 1]) != after.map(|v| v[index - 1])
+            };
+            if !changed {
+                continue;
+            }
+            poll_combined_cancel(cancelled, &mut write.cancelled)?;
+            let root = if let Some(after) = after {
+                let write_cancelled = &mut write.cancelled;
+                let mut combined = MemberRecordWriteContext {
+                    sink: &mut *write.sink,
+                    memory: write.memory,
+                    io: &mut *write.io,
+                    key_work: &mut *write.key_work,
+                    limits: write.limits,
+                    cancelled: || cancelled() || write_cancelled(),
+                };
+                let val = (index != 0).then(|| after[index - 1]);
+                let record = write_part(key, part, val, &mut combined)?;
+                if record.field_key != keys[index].0 {
+                    return Err(ValueTreeError::Invalid("world rule lineage writer key").into());
+                }
                 Some(record.value_root)
-            }else{None};
-            if cancelled() || (write.cancelled)(){return Err(ValueTreeError::Cancelled.into());}
-            transaction.write(oasis7_formal_protocol::incremental_state::StateNamespaceV1::Authorization,keys[index].0.as_bytes(),root)?;
-            if cancelled() || (write.cancelled)(){return Err(ValueTreeError::Cancelled.into());}
+            } else {
+                None
+            };
+            commit_overlay_slot_write(
+                transaction,
+                StateNamespaceV1::Authorization,
+                &keys[index].0,
+                root,
+                cancelled,
+                &mut write.cancelled,
+            )?;
         }
         Ok(true)
     })

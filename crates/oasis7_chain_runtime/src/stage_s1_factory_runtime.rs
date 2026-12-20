@@ -164,7 +164,6 @@ impl<'lock> FactoryHost<'lock> {
         Self::create_with_fence(directory, WalFence::Local(fence), world, pages, ctx)
     }
 
-    // dark: #9410
     pub(crate) fn create_with_fence<C: FnMut() -> bool>(
         directory: &Path,
         fence: WalFence<'lock>,
@@ -188,12 +187,10 @@ impl<'lock> FactoryHost<'lock> {
         })
     }
 
-    // dark: #9410
     pub(crate) fn reborrow_fence(&self) -> WalFence<'lock> {
         reborrow_fence(&self.fence)
     }
 
-    // dark: #9410
     pub(super) fn advance_fenced_clock(&mut self, now_ms: u64) -> Result<WalFence<'lock>, Failure> {
         match self.fence {
             WalFence::Fenced(sequencer, last_now_ms) if now_ms >= last_now_ms => {
@@ -283,7 +280,6 @@ impl<'lock> FactoryHost<'lock> {
         )
     }
 
-    // dark: #9410
     pub(super) fn recover_with_fence<'worker, C: FnMut() -> bool>(
         directory: &Path,
         fence: WalFence<'lock>,
