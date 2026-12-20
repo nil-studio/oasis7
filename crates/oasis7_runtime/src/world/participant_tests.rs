@@ -439,7 +439,7 @@ fn participant_admission_borrows_the_proposed_registry_without_a_world_copy() {
     oracle.capability_revocation_state = proposed.clone();
     let expected = validate_admission(&oracle, &owner, &admission, "main", 0);
     assert_eq!(
-        expected.as_deref(),
+        expected.as_ref().map_err(String::as_str),
         Err("participant admission policy, identity, history or tick mismatch")
     );
     assert_eq!(
@@ -475,7 +475,8 @@ fn participant_admission_proposed_owner_generation_keeps_the_original_rejection(
     oracle.capability_revocation_state = proposed.clone();
     let expected = validate_admission(&oracle, &owner, &admission, "main", 0);
     let expected_err = expected
-        .as_deref()
+        .as_ref()
+        .map_err(String::as_str)
         .expect_err("bumped owner generation must reject admission");
     assert!(
         expected_err == "participant canonical owner unavailable"

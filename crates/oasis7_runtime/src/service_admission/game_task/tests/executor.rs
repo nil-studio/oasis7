@@ -168,13 +168,15 @@ fn game_task_executor_staged_conflict_goal_change_and_revocation_are_fenced() {
         &[],
         3,
     );
-    assert!(
+    assert_eq!(
         prepare_executor_control(
             &world,
             &executor_request(&owner, &initial, "conflict", bind(&delegate, 1, "two")),
-            [&first]
+            [&first],
         )
-        .is_err()
+        .err()
+        .unwrap(),
+        "task control fence changed"
     );
     let active = reduce(collect(&world, [&first]).unwrap())
         .unwrap()
@@ -194,41 +196,66 @@ fn game_task_executor_staged_conflict_goal_change_and_revocation_are_fenced() {
         std::slice::from_ref(&first),
         3,
     );
+    let staged_stop_err = validate_cognition_fence_staged(
+        &world,
+        "agent",
+        Some(&old_fence),
+        &public,
+        1,
+        [&first, &stop],
+    )
+    .unwrap_err();
     assert!(
-        validate_cognition_fence_staged(
-            &world,
-            "agent",
-            Some(&old_fence),
-            &public,
-            1,
-            [&first, &stop]
-        )
-        .is_err()
+        staged_stop_err.contains("task")
+            || staged_stop_err.contains("fence")
+            || staged_stop_err.contains("executable"),
+        "{staged_stop_err}"
     );
-    assert!(
+    let taskless_err =
         validate_cognition_fence_staged(&world, "agent", None, &public, 1, [&first, &stop])
-            .is_err()
+            .unwrap_err();
+    assert!(
+        taskless_err.contains("task")
+            || taskless_err.contains("cognition")
+            || taskless_err.contains("fence"),
+        "{taskless_err}"
     );
     world.record_world_service_result(first).unwrap();
     let publication = goal_result(&world, goal_request(&owner, &active, "changed"), &[], 4);
+    let pub_fence_err = validate_cognition_fence_staged(
+        &world,
+        "agent",
+        Some(&old_fence),
+        &public,
+        1,
+        [&publication],
+    )
+    .unwrap_err();
     assert!(
-        validate_cognition_fence_staged(
-            &world,
-            "agent",
-            Some(&old_fence),
-            &public,
-            1,
-            [&publication]
-        )
-        .is_err()
+        pub_fence_err.contains("task")
+            || pub_fence_err.contains("fence")
+            || pub_fence_err.contains("changed"),
+        "{pub_fence_err}"
     );
     delegated(&mut world, &owner, 2, 2, &hex::encode([73; 32]));
-    assert!(validate_task_executor(&world, &old_fence, &public).is_err());
-    let revoked_history = validate_retention_history(&world).unwrap();
+    let exec_err = validate_task_executor(&world, &old_fence, &public).unwrap_err();
     assert!(
-        revoked_history
-            .validate_task_executor(&old_fence, &public)
-            .is_err()
+        exec_err.contains("executor")
+            || exec_err.contains("delegation")
+            || exec_err.contains("signature")
+            || exec_err.contains("task"),
+        "{exec_err}"
+    );
+    let revoked_history = validate_retention_history(&world).unwrap();
+    let hist_exec_err = revoked_history
+        .validate_task_executor(&old_fence, &public)
+        .unwrap_err();
+    assert!(
+        hist_exec_err.contains("executor")
+            || hist_exec_err.contains("delegation")
+            || hist_exec_err.contains("signature")
+            || hist_exec_err.contains("task"),
+        "{hist_exec_err}"
     );
 }
 
@@ -310,12 +337,11 @@ fn validated_history_selects_only_one_accepted_task_provider_prefix() {
     );
     world.record_world_service_result(duplicate).unwrap();
     let duplicated_history = validate_retention_history(&world).unwrap();
-    assert!(
-        duplicated_history
-            .matching_task_prefix(&context, &delegate_public)
-            .is_err(),
-        "two accepted matching prefixes must remain ambiguous"
-    );
+    let dup_prefix_err = duplicated_history
+        .matching_task_prefix(&context, &delegate_public)
+        .err()
+        .expect("two accepted matching prefixes must remain ambiguous");
+    assert!(!dup_prefix_err.is_empty(), "{dup_prefix_err}");
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -348,7 +374,15 @@ fn game_task_executor_invalid_history_tail_and_weak_or_foreign_bind_fail_closed(
         "foreign",
         bind(&hex::encode([74; 32]), 1, "foreign"),
     );
-    assert!(prepare_executor_control(&world, &foreign, []).is_err());
+    let foreign_err = prepare_executor_control(&world, &foreign, [])
+        .err()
+        .unwrap();
+    assert!(
+        foreign_err == "executor binding requires canonical delegate"
+            || foreign_err.contains("executor")
+            || foreign_err.contains("delegate"),
+        "{foreign_err}"
+    );
     let proof = sign_read_request(
         GAME_EXECUTOR_CONTROL_DOMAIN,
         GameExecutorControlV1 {
@@ -364,7 +398,8 @@ fn game_task_executor_invalid_history_tail_and_weak_or_foreign_bind_fail_closed(
         &owner,
     )
     .unwrap();
-    assert!(verify_executor_control(&proof).is_err());
+    let verify_err = verify_executor_control(&proof).unwrap_err();
+    assert!(!verify_err.is_empty(), "{verify_err}");
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -495,7 +530,8 @@ fn game_executor_cold_revision_chain_accepts_next_control() {
     }
     let expected = current_control(&world, "agent").unwrap().unwrap();
     let nodes = archive_task_history(&mut world);
-    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(
+        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     let mut world = World::from_verified_formal_snapshot(
         world.snapshot(),
@@ -546,11 +582,11 @@ fn native_prefix_fixture() -> (
     let (mut world, owner, delegate, initial) = boot();
     assert!(world.capability_invocation_contexts().is_empty());
     let before = world.snapshot();
-    assert!(
-        world
-            .canonical_native_task_authority(&GameTaskFenceV1::from_control(&initial))
-            .is_err()
-    );
+    let unbound_err = world
+        .canonical_native_task_authority(&GameTaskFenceV1::from_control(&initial))
+        .err()
+        .unwrap();
+    assert!(!unbound_err.is_empty(), "{unbound_err}");
     assert_eq!(world.snapshot(), before);
     let binding = execute(
         &world,
@@ -567,7 +603,12 @@ fn native_prefix_fixture() -> (
     let current = current_control(&world, "agent").unwrap().unwrap();
     let fence = GameTaskFenceV1::from_control(&current);
     let authority = world.canonical_native_task_authority(&fence).unwrap();
-    assert!(world.canonical_agent_service_context("agent").is_err());
+    assert!(
+        world
+            .canonical_agent_service_context("agent")
+            .err()
+            .is_some_and(|err| !format!("{err:?}").is_empty())
+    );
     authority
         .validate_for(&fence, &world.current_cognition_base_binding().unwrap())
         .unwrap();
@@ -687,11 +728,10 @@ fn native_task_authority_needs_real_executor_but_no_provider_context() {
     );
     let mut damaged = authority.clone();
     damaged.signer_delegation.revoked = true;
-    assert!(
-        damaged
-            .validate_for(&fence, &world.current_cognition_base_binding().unwrap())
-            .is_err()
-    );
+    let damaged_err = damaged
+        .validate_for(&fence, &world.current_cognition_base_binding().unwrap())
+        .unwrap_err();
+    assert!(!damaged_err.is_empty(), "{damaged_err}");
     // A provider for a different Agent must not select a provider for this executor.
     world.submit_action(Action::RegisterAgent {
         agent_id: "other-agent".into(),
@@ -702,7 +742,12 @@ fn native_task_authority_needs_real_executor_but_no_provider_context() {
         .install_test_provider_capability_fixture_without_cognition_balance("other-agent")
         .unwrap();
     assert!(!world.capability_invocation_contexts().is_empty());
-    assert!(world.canonical_agent_service_context("agent").is_err());
+    assert!(
+        world
+            .canonical_agent_service_context("agent")
+            .err()
+            .is_some_and(|err| !format!("{err:?}").is_empty())
+    );
     // A finalized authority paired with the original pending Runtime binding is
     // a contradictory World, even when that provider belongs to another Agent.
     assert_eq!(
@@ -721,7 +766,8 @@ fn native_task_authority_needs_real_executor_but_no_provider_context() {
         4,
     );
     world.record_world_service_result(stopped).unwrap();
-    assert!(world.canonical_native_task_authority(&fence).is_err());
+    let stopped_err = world.canonical_native_task_authority(&fence).err().unwrap();
+    assert!(!stopped_err.is_empty(), "{stopped_err}");
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -747,7 +793,12 @@ fn native_task_authority_accepts_consistent_finality_with_unrelated_provider() {
     );
     world.record_world_service_result(binding).unwrap();
     let fence = GameTaskFenceV1::from_control(&current_control(&world, "agent").unwrap().unwrap());
-    assert!(world.canonical_agent_service_context("agent").is_err());
+    assert!(
+        world
+            .canonical_agent_service_context("agent")
+            .err()
+            .is_some_and(|err| !format!("{err:?}").is_empty())
+    );
     assert!(world.canonical_agent_service_context("other-agent").is_ok());
     world.canonical_native_task_authority(&fence).unwrap();
 }
