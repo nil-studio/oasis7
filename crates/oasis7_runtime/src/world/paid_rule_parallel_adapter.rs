@@ -1,14 +1,6 @@
 //! Capability-gated Runtime bounded parallel rule-plan runner (#9174).
-//!
-//! Bridges [`ParallelNodeRunner`] over one continuing [`PaidRuleBudgetScope`]
-//! and non-blocking [`SpawnedMeteredWorkerV1`] child processes:
-//! - Strict declaration-order admission reusing [`prepare_paid_rule_call`] across
-//!   [`ParallelAdmit::WaitForEarlier`] and deferring later-node logical admission
-//!   errors until earlier unsettled nodes settle.
-//! - Concurrent execution under `ParallelLimits::max_in_flight` and kernel-sealed
-//!   worker sandboxes (`PR_SET_PDEATHSIG`, `RLIMIT_AS`, `RLIMIT_CORE = 0`).
-//! - Topological settlement, ordered [`RecordedRuleCallReceipt`] emission, and
-//!   deterministic first-error selection matching [`PaidSerialRuleRunner`].
+//! Bridges [`ParallelNodeRunner`] over [`PaidRuleBudgetScope`] and kernel-sealed
+//! [`SpawnedMeteredWorkerV1`] workers with deterministic topological settlement.
 
 use super::{
     PaidControlBacking, PaidRuleBudgetError, PaidRuleBudgetScope,
@@ -152,7 +144,6 @@ enum InFlightKind {
     DeferredAdmitError {
         kind: PaidRuleFailureKind,
         port: PortError,
-        _slot_fee: MemoryReservation,
     },
 }
 
@@ -205,6 +196,7 @@ pub(in crate::world) struct PaidParallelRuleRunner<'a> {
     in_flight_host_bytes: usize,
     next_ticket_id: u64,
     in_flight: Vec<InFlightEntry>,
+    in_flight_backing_fee: Option<MemoryReservation>,
     deferred_prepared: Option<DeferredPreparedCall>,
     instance_rates: Vec<InstanceRateEntry>,
     receipts: Vec<ReservedValue<RecordedRuleCallReceipt>>,
@@ -218,9 +210,10 @@ pub(in crate::world) struct PaidParallelRuleRunner<'a> {
 
 impl Drop for PaidParallelRuleRunner<'_> {
     fn drop(&mut self) {
-        for mut entry in self.in_flight.drain(..) {
+        for mut entry in std::mem::take(&mut self.in_flight) {
             entry.abort();
         }
+        self.in_flight_backing_fee = None;
     }
 }
 
@@ -246,6 +239,7 @@ impl<'a> PaidParallelRuleRunner<'a> {
             in_flight_host_bytes: 0,
             next_ticket_id: 1,
             in_flight: Vec::new(),
+            in_flight_backing_fee: None,
             deferred_prepared: None,
             instance_rates: Vec::new(),
             receipts: Vec::new(),
@@ -289,9 +283,10 @@ impl<'a> PaidParallelRuleRunner<'a> {
 
     pub(in crate::world) fn poison(&mut self) {
         self.poison_preserve_inflight();
-        for mut entry in self.in_flight.drain(..) {
+        for mut entry in std::mem::take(&mut self.in_flight) {
             entry.abort();
         }
+        self.in_flight_backing_fee = None;
         self.in_flight_host_bytes = 0;
     }
 
@@ -401,6 +396,48 @@ impl<'a> PaidParallelRuleRunner<'a> {
         Ok(())
     }
 
+    fn reserve_in_flight_slot<B: PaidControlBacking>(
+        &mut self,
+        scope: &mut PaidRuleBudgetScope<'_, B>,
+        stop: &AtomicBool,
+    ) -> Result<(), PaidRuleBudgetError> {
+        if self.in_flight.len() < self.in_flight.capacity() {
+            return Ok(());
+        }
+        let elem = size_of::<InFlightEntry>();
+        let next_bytes = self
+            .in_flight
+            .len()
+            .checked_add(1)
+            .and_then(|c| c.checked_mul(elem))
+            .ok_or(PortError::Limit)?;
+        let new_fee = scope.reserve_host_ordinary(stop, next_bytes)?;
+        self.in_flight
+            .try_reserve_exact(1)
+            .map_err(|_| PortError::Limit)?;
+        let actual_bytes = self
+            .in_flight
+            .capacity()
+            .checked_mul(elem)
+            .ok_or(PortError::Limit)?;
+        let retained = if actual_bytes > next_bytes {
+            match scope.reserve_host_ordinary(stop, actual_bytes) {
+                Ok(exact) => {
+                    drop(new_fee);
+                    exact
+                }
+                Err(err) => {
+                    self.in_flight.shrink_to_fit();
+                    return Err(err);
+                }
+            }
+        } else {
+            new_fee
+        };
+        self.in_flight_backing_fee = Some(retained);
+        Ok(())
+    }
+
     fn enqueue_deferred_admit_error<B: PaidControlBacking>(
         &mut self,
         scope: &mut PaidRuleBudgetScope<'_, B>,
@@ -409,18 +446,13 @@ impl<'a> PaidParallelRuleRunner<'a> {
         kind: PaidRuleFailureKind,
         port: PortError,
     ) -> Result<ParallelAdmit<ParallelRuleTicket>, PaidRuleBudgetError> {
-        let slot_fee =
-            reserve_vec_push(&mut self.in_flight, scope, stop, size_of::<InFlightEntry>())?;
+        self.reserve_in_flight_slot(scope, stop)?;
         let ticket_id = self.next_ticket_id;
         self.next_ticket_id = self.next_ticket_id.saturating_add(1);
         self.in_flight.push(InFlightEntry {
             ticket_id,
             node_index,
-            kind: InFlightKind::DeferredAdmitError {
-                kind,
-                port,
-                _slot_fee: slot_fee,
-            },
+            kind: InFlightKind::DeferredAdmitError { kind, port },
         });
         Ok(ParallelAdmit::Dispatched(ParallelRuleTicket {
             ticket_id,
@@ -511,7 +543,6 @@ impl<'a> PaidParallelRuleRunner<'a> {
                         Err(self.record_rate_exceeded())
                     };
                 }
-
                 let (prepared, fee) = match prepare_paid_rule_call(
                     self.worker,
                     &self.cbor_work,
@@ -541,7 +572,6 @@ impl<'a> PaidParallelRuleRunner<'a> {
                 (owned, bound, fee)
             }
         };
-
         if !self.instance_rate_has_room(&site.node.instance_id, site.module_limits.max_call_rate) {
             drop((call, retained_call_fee));
             return if has_unsettled_earlier {
@@ -556,7 +586,6 @@ impl<'a> PaidParallelRuleRunner<'a> {
                 Err(self.record_rate_exceeded())
             };
         }
-
         let host_bytes = usize::try_from(
             call.request()
                 .limits
@@ -565,28 +594,17 @@ impl<'a> PaidParallelRuleRunner<'a> {
                 .saturating_add(call.request().limits.max_output_bytes),
         )
         .map_err(|_| PortError::Limit)?;
-
         let host_saturated = self.max_concurrent_host_bytes.is_some_and(|cap| {
             self.in_flight_host_bytes
                 .checked_add(host_bytes)
                 .is_none_or(|t| t > cap)
         });
-        if host_saturated {
-            if !has_unsettled_earlier {
-                return Err(PortError::Limit.into());
-            }
-            self.wait_for_earlier_count = self.wait_for_earlier_count.saturating_add(1);
-            self.deferred_prepared = Some(DeferredPreparedCall {
-                node_index,
-                batch,
-                call,
-                upper,
-                retained_call_fee,
-            });
-            return Ok(ParallelAdmit::WaitForEarlier);
+        if host_saturated && !has_unsettled_earlier {
+            return Err(PortError::Limit.into());
         }
-
-        if !scope.try_reserve_parallel_logical(stop, upper, has_unsettled_earlier)? {
+        if host_saturated
+            || !scope.try_reserve_parallel_logical(stop, upper, has_unsettled_earlier)?
+        {
             self.wait_for_earlier_count = self.wait_for_earlier_count.saturating_add(1);
             self.deferred_prepared = Some(DeferredPreparedCall {
                 node_index,
@@ -607,8 +625,7 @@ impl<'a> PaidParallelRuleRunner<'a> {
                 site.module_limits.max_call_rate,
             )?;
             let failure_fee = scope.reserve_host_ordinary(stop, 4096 + 512)?;
-            let _slot_fee =
-                reserve_vec_push(&mut self.in_flight, scope, stop, size_of::<InFlightEntry>())?;
+            self.reserve_in_flight_slot(scope, stop)?;
 
             let executable = self.executable_copy().inspect_err(|_| {
                 self.record_first_audit(CapturedFailureAudit {
@@ -1119,12 +1136,9 @@ impl<'id, 's, 'b, B: PaidControlBacking>
         if let Some(unconsumed) = completion_opt.take() {
             let upper = unconsumed.upper();
             drop(unconsumed);
-            if upper != LogicalUsage::default() {
-                budget.with_cleanup(|scope| scope.release_parallel_logical(upper));
-            }
+            release_unconsumed_upper(budget, upper);
             self.poison_preserve_inflight();
         }
-
         match call_res {
             Ok(()) => out_rows.ok_or_else(|| {
                 self.poison_preserve_inflight();
@@ -1154,9 +1168,7 @@ impl<'id, 's, 'b, B: PaidControlBacking>
             entry.abort();
             let upper = entry.upper();
             drop(entry);
-            if upper != LogicalUsage::default() {
-                budget.with_cleanup(|scope| scope.release_parallel_logical(upper));
-            }
+            release_unconsumed_upper(budget, upper);
         }
         self.poison_preserve_inflight();
     }
@@ -1169,10 +1181,17 @@ impl<'id, 's, 'b, B: PaidControlBacking>
     ) {
         let upper = completion.upper();
         drop(completion);
-        if upper != LogicalUsage::default() {
-            budget.with_cleanup(|scope| scope.release_parallel_logical(upper));
-        }
+        release_unconsumed_upper(budget, upper);
         self.poison_preserve_inflight();
+    }
+}
+
+fn release_unconsumed_upper<B: PaidControlBacking>(
+    budget: &mut TerminalBudget<'_, '_, '_, B>,
+    upper: LogicalUsage,
+) {
+    if upper != LogicalUsage::default() {
+        budget.with_cleanup(|scope| scope.release_parallel_logical(upper));
     }
 }
 
