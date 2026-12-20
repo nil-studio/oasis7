@@ -286,6 +286,8 @@ impl FourGuestPowerGovernedWorld {
         let mut genesis = Box::new(World::new());
         genesis.chain_resource_manifest.world_id = "world".into();
         genesis.chain_resource_manifest.chain_id = "canonical".into();
+        genesis.chain_resource_manifest.genesis_ref = Some("four-guest-genesis".into());
+        super::seed_replayable_power_organization(&mut genesis);
         genesis
             .set_governance_finality_signer_registry(GovernanceFinalitySignerRegistry {
                 slot_id: "activation".into(),
@@ -1025,19 +1027,19 @@ impl<'a> FourGuestPowerDomain<'a> {
     }
 }
 
-fn power_committed_event(tag: &str, value: u64) -> DomainEvent {
+fn power_committed_event(world: &World, now: u64, tag: &str, value: u64) -> DomainEvent {
     DomainEvent::WorldRuleCommitted {
         action_id: 0,
         actor_id: "system.rule_plan".into(),
         request_id: format!("req-four-{tag}-{value}"),
-        governance_epoch: 0,
+        governance_epoch: world.governance_epoch_for_time(now),
         command: WorldRuleCommandV1::DepositOrganizationEstate {
             organization_id: "org-power-grid".into(),
             material: format!("power-{tag}"),
             amount: i64::try_from(value).unwrap(),
             held_in_trust: false,
         },
-        world_binding: Some("world".into()),
+        world_binding: world.world_rule_binding(),
     }
 }
 
@@ -1133,7 +1135,12 @@ impl<C: FnMut() -> bool> RuntimeRuleDomainPort<Pages, Pages, C> for FourGuestPow
                     }
                     if alloc > 0 || unused > 0 {
                         let encoded = alloc * 1000 + unused;
-                        let ev = power_committed_event(&format!("g0-r{idx}"), encoded);
+                        let ev = power_committed_event(
+                            frame.base,
+                            frame.clock.time(),
+                            &format!("g0-r{idx}"),
+                            encoded,
+                        );
                         frame
                             .publish_system_rule_event(&ev, maximum)
                             .map_err(|_| PortError::Refused)?;
@@ -1151,7 +1158,12 @@ impl<C: FnMut() -> bool> RuntimeRuleDomainPort<Pages, Pages, C> for FourGuestPow
                 let mut staged = Vec::with_capacity(surplus_col.len());
                 for (idx, &surplus) in surplus_col.iter().enumerate() {
                     if surplus > 0 {
-                        let ev = power_committed_event(&format!("g1-r{idx}"), surplus);
+                        let ev = power_committed_event(
+                            frame.base,
+                            frame.clock.time(),
+                            &format!("g1-r{idx}"),
+                            surplus,
+                        );
                         frame
                             .publish_system_rule_event(&ev, maximum)
                             .map_err(|_| PortError::Refused)?;

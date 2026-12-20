@@ -8,7 +8,7 @@ mod four_fixture;
 use super::tests::{MAX_OWNED, bootstrap_paged_owner, raw_worker, with_installed_worker};
 use super::*;
 use crate::{
-    CausedBy, DomainEvent, WorldEventBody,
+    AgentCell, AllianceState, CausedBy, DomainEvent, WorldEventBody,
     util::sha256_hex,
     world::{
         PagedCommandLimits, PagedReplayLimits, World,
@@ -22,10 +22,77 @@ use four_fixture::{
     MODULE_ID_D, NODE_A_WASM, NODE_B_WASM, NODE_C_DROP_ROW_WASM, NODE_C_WASM, NODE_D_WASM,
     NodeCVariant, four_guest_prologue_budget,
 };
+use oasis7_agent_api::world_action::{GeoPos, MaterialLedgerId};
 use oasis7_formal_protocol::{
     incremental_execution::ExecutionTransaction, incremental_value::ValueNodeWriter,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+use oasis7_world_state::{
+    agent_state::AgentState,
+    world_rules::{ORGANIZATION_CONTINUITY_POLICY_VERSION_V1, OrganizationRegistrationV1},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) fn seed_replayable_power_organization(world: &mut World) {
+    let actor = "system.rule_plan";
+    let org = "org-power-grid";
+    let binding = world.world_rule_binding().expect("world_rule_binding");
+    world.state.agents.insert(
+        actor.into(),
+        AgentCell::new(AgentState::new(actor, GeoPos::new(0, 0, 0)), 0),
+    );
+    world.state.alliances.insert(
+        org.into(),
+        AllianceState {
+            alliance_id: org.into(),
+            members: vec![actor.into()],
+            charter: String::new(),
+            formed_by_agent_id: actor.into(),
+            formed_at: 0,
+        },
+    );
+    let mut materials = BTreeMap::new();
+    for idx in 0..4 {
+        materials.insert(format!("power-g0-r{idx}"), 10_000_000);
+        materials.insert(format!("power-g1-r{idx}"), 10_000_000);
+    }
+    world
+        .state
+        .material_ledgers
+        .insert(MaterialLedgerId::agent(actor), materials);
+    let rules = world.state.world_rules.get_or_insert_with(Default::default);
+    rules.organization_continuity.registrations.insert(
+        org.into(),
+        OrganizationRegistrationV1 {
+            organization_id: org.into(),
+            founder_id: actor.into(),
+            policy_version: ORGANIZATION_CONTINUITY_POLICY_VERSION_V1,
+            enabled_at_world_tick: 0,
+            last_accounted_world_tick: 0,
+            activity_evidence_complete_through_world_tick: 0,
+            activity_evidence_paused_reason: None,
+            availability_paused_reason: None,
+            world_binding: binding,
+            charter_hash: "four-guest-charter".into(),
+            registration_receipt: "four-guest-registration".into(),
+            manifest_root: crate::util::hash_json(&Vec::<String>::new()).unwrap(),
+            manifest_asset_refs: BTreeSet::new(),
+            designated_successors: Vec::new(),
+            neutral_maintainers: Vec::new(),
+            appointment_authorities: BTreeSet::new(),
+            remedy_adjudicators: BTreeSet::new(),
+            residual_share_bps: BTreeMap::new(),
+            controller_bindings: BTreeMap::new(),
+            membership_controller_bindings: BTreeMap::new(),
+            activity_sources: BTreeMap::new(),
+            activity_observation_started_at_world_tick: None,
+            activity_close_cursor_world_tick: 0,
+            activity_close_hash: None,
+            activity_last_closed_event_id: None,
+            activity_last_closed_event_hash: None,
+        },
+    );
+}
 
 fn assert_zero_wasm_custom_sections(wasm: &[u8]) {
     assert!(wasm.starts_with(b"\0asm\x01\0\0\0"), "invalid WASM header");
