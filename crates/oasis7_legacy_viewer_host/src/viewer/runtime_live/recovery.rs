@@ -182,8 +182,7 @@ impl ViewerRuntimeLiveServer {
     ) -> Result<(AuthoritativeRecoveryAck<u64>, bool), AuthoritativeRecoveryError> {
         // Keep the protocol rejection above. This second check at the actual
         // dispatch site removes local rollback handlers from the hosted binary.
-        if ViewerRuntimeLiveServerConfig::HOSTED_ONLY && Self::service_rollback_forbidden(&command)
-        {
+        if VIEWER_BUILD.hosted_only() && Self::service_rollback_forbidden(&command) {
             return Err(Self::service_rollback_error());
         }
         match command {

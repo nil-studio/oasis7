@@ -3,6 +3,8 @@
 #[path = "oasis7_local_server/world_service_bootstrap.rs"]
 pub mod world_service_bootstrap;
 
+#[cfg(not(target_arch = "wasm32"))]
+use oasis7_hosted_access::viewer_build::ViewerBuild;
 #[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
 use oasis7_observability::resolve_trace_session_id;
 #[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
@@ -11,6 +13,10 @@ use oasis7_runtime::MajorWorldEventVisibilityPermission;
 #[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
 #[path = "oasis7_local_server/application.rs"]
 mod viewer;
+
+#[cfg(not(target_arch = "wasm32"))]
+const VIEWER_BUILD: ViewerBuild =
+    ViewerBuild::current(cfg!(any(test, feature = "test_tier_required")));
 
 fn main() {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
@@ -30,9 +36,9 @@ fn main() {
         }
         _ => {}
     }
-    #[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
-    if oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerConfig::HOSTED_ONLY {
-        eprintln!("ECS hosted Viewer cannot start a local world");
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Err(error) = VIEWER_BUILD.validate_local_start() {
+        eprintln!("{error}");
         std::process::exit(64);
     }
     run_local_world(args);
