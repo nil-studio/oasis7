@@ -38,13 +38,6 @@ pub fn derive_correlation(
     .map_err(crate::world_service::legacy_service_work_error_v1)
 }
 
-/// Validate the signed request identity and its pure receipt association.
-pub fn validate_canonical_result(key: &str, value: &serde_json::Value) -> Result<(), String> {
-    let result: CanonicalIntentResultV1 =
-        serde::Deserialize::deserialize(value).map_err(|e| e.to_string())?;
-    validate_canonical_result_fields(key, &result)
-}
-
 /// Validate an already decoded canonical result using the original identity
 /// and receipt rules. Decoding and source authentication remain the caller's
 /// responsibility; this function does not confer accepted-result authority.
