@@ -360,7 +360,17 @@ fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completel
             }
             assert_eq!(memory.used(), baseline);
             assert_eq!(owner.roots(), &before_roots);
-            assert_eq!(owner.state().world.pending_actions, original_pending);
+            {
+                let mut q = quota();
+                let mut snap_ctx =
+                    ControlPageContext::new(memory, &mut q, work(), 1_000_000, no_stop).unwrap();
+                let snap = owner.snapshot(&mut snap_ctx, MAX_OWNED).unwrap();
+                assert_eq!(
+                    snap.pending_actions,
+                    original_pending.into_iter().collect::<Vec<_>>()
+                );
+            }
+            assert_eq!(memory.used(), baseline);
         }
 
         // 3. Missing `D` artifact, logical budget shortfall, and final-sink cancellation
@@ -495,7 +505,17 @@ fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completel
         }
         assert_eq!(memory.used(), baseline);
         assert_eq!(owner.roots(), &before_roots);
-        assert_eq!(owner.state().world.pending_actions, original_pending);
+        {
+            let mut q = quota();
+            let mut snap_ctx =
+                ControlPageContext::new(memory, &mut q, work(), 1_000_000, no_stop).unwrap();
+            let snap = owner.snapshot(&mut snap_ctx, MAX_OWNED).unwrap();
+            assert_eq!(
+                snap.pending_actions,
+                original_pending.into_iter().collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(memory.used(), baseline);
 
         // Clean retry on the exact same `owner` after both rolled-back failures!
         {
