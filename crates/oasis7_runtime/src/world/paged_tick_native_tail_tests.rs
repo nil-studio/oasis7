@@ -598,3 +598,124 @@ fn paid_tick_mining_admission_meters_registry_with_receipts_and_matches_hot() {
         });
     }
 }
+
+#[test]
+fn paid_tick_governed_conflict_settlement_interleaves_with_legacy_wars_and_meters_cbor_and_cancels()
+{
+    use super::super::super::super::build_factory::tests::with_frame;
+    use crate::world::spatial_beacon_conflict_runtime::CONFLICT_WINDOW_PROGRESS_STATE_KEY as PKEY;
+    use oasis7_agent_api::{
+        conflict_logistics::{
+            CONFLICT_LOGISTICS_STATE_KEY as CKEY, ConflictSettlementProfileV1 as Prof,
+        },
+        world_action::GeoPos,
+    };
+    use std::{cell::Cell, collections::BTreeMap};
+
+    let mut w = World::new();
+    for id in ["a1", "a2", "d1", "d2", "l1", "l2"] {
+        w.submit_action(Action::RegisterAgent {
+            agent_id: id.into(),
+            pos: GeoPos::new(0, 0, 0),
+        });
+    }
+    let mut g_members = Vec::new();
+    for idx in 1..=15 {
+        let id = format!("g{idx}");
+        w.submit_action(Action::RegisterAgent {
+            agent_id: id.clone(),
+            pos: GeoPos::new(0, 0, 0),
+        });
+        if idx > 1 {
+            g_members.push(id);
+        }
+    }
+    w.step_with_modules(&mut NoModule).unwrap();
+    w.set_location_anchor(j(
+        r#"{"location_id":"loc-cp","active":true,"authority_revision":1,"effective_at":0}"#,
+    ))
+    .unwrap();
+    for id in ["a1", "a2", "d1", "d2", "l1", "l2", "g1"] {
+        w.set_agent_resource_balance(id, ResourceKind::Electricity, 300)
+            .unwrap();
+        w.set_agent_resource_balance(id, ResourceKind::Data, 200)
+            .unwrap();
+        w.set_agent_location_authority(j(&format!(
+            r#"{{"agent_id":"{id}","location_id":"loc-cp","active":true,"authority_revision":1,"effective_at":0}}"#
+        )))
+        .unwrap();
+    }
+    w.set_factory_site_authority(j(
+        r#"{"site_id":"site-cp","location_id":"loc-cp","owner_agent_id":"d1","authorized_agent_ids":[],"chunk_ready":true,"active":true,"authority_revision":1,"registered_at":0}"#,
+    ))
+    .unwrap();
+    for s in [
+        r#"{"type":"FormAlliance","data":{"proposer_agent_id":"a1","alliance_id":"red","members":["a2"],"charter":"r"}}"#,
+        r#"{"type":"FormAlliance","data":{"proposer_agent_id":"d1","alliance_id":"blue","members":["d2"],"charter":"b"}}"#,
+        r#"{"type":"FormAlliance","data":{"proposer_agent_id":"l1","alliance_id":"leg","members":["l2"],"charter":"l"}}"#,
+    ] {
+        w.submit_action(j(s));
+    }
+    w.submit_action(Action::FormAlliance {
+        proposer_agent_id: "g1".into(),
+        alliance_id: "green".into(),
+        members: g_members,
+        charter: "g".into(),
+    });
+    w.step_with_modules(&mut NoModule).unwrap();
+    w.set_versioned_conflict_settlement_profile(Prof::CheckpointLogisticsV1)
+        .unwrap();
+    w.submit_action(j(
+        r#"{"type":"DeclareWar","data":{"initiator_agent_id":"l1","war_id":"war-a-legacy","aggressor_alliance_id":"leg","defender_alliance_id":"green","objective":"sec","intensity":1}}"#,
+    ));
+    w.submit_action(j(
+        r#"{"type":"DeclareWar","data":{"initiator_agent_id":"a1","war_id":"war-b-gov","aggressor_alliance_id":"red","defender_alliance_id":"blue","objective":"site-cp","intensity":1}}"#,
+    ));
+    w.step_with_modules(&mut NoModule).unwrap();
+    let mut pmap = BTreeMap::new();
+    pmap.insert("war-b-gov".to_string(), w.state.time);
+    w.state
+        .module_states
+        .insert(PKEY.into(), serde_cbor::to_vec(&pmap).unwrap());
+    let due_time =
+        w.state.wars["war-b-gov"].declared_at + w.state.wars["war-b-gov"].max_duration_ticks - 1;
+    w.state.time = due_time;
+    compare(w.clone(), |hot, events| {
+        let concluded: Vec<&str> = events
+            .iter()
+            .filter_map(|ev| match &ev.body {
+                WorldEventBody::Domain(DomainEvent::WarConcluded { war_id, .. }) => {
+                    Some(war_id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(concluded, vec!["war-a-legacy", "war-b-gov"]);
+        assert_eq!(
+            hot.state.wars["war-b-gov"].winner_alliance_id.as_deref(),
+            Some("blue")
+        );
+    });
+    let mut malformed = w.clone();
+    malformed
+        .state
+        .module_states
+        .insert(CKEY.into(), b"{broken-json".to_vec());
+    compare(malformed, |hot, _| {
+        assert!(!hot.state.wars["war-b-gov"].active);
+    });
+    for (cap, lim) in [(256usize, usize::MAX), (MAX, 4usize)] {
+        let (p, arm) = (Cell::new(0usize), Cell::new(false));
+        let stop = || {
+            arm.get() && {
+                p.set(p.get() + 1);
+                p.get() > lim
+            }
+        };
+        with_frame(w.clone(), stop, |f, mem| {
+            let b = mem.used();
+            arm.set(true);
+            assert!(f.publish_due_wars(cap).is_err() && mem.used() == b);
+        });
+    }
+}

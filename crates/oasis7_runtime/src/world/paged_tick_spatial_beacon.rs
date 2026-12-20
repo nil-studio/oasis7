@@ -6,10 +6,18 @@ use super::{
 };
 use crate::world::capability_authorization_command_stage::module_charge::NativeActorStock;
 use crate::world::paged_actions::PagedActionError;
-use crate::world::spatial_beacon_conflict_runtime::world_error_to_reject_reason;
+use crate::world::spatial_beacon_conflict_runtime::{
+    CONFLICT_WINDOW_PROGRESS_STATE_KEY, ConflictWindowProgressEntryV1,
+    build_governed_war_concluded_event, world_error_to_reject_reason,
+};
+use crate::world::war_settlement;
 use crate::{
     AgentCell, CausedBy, DomainEvent, MaterialLedgerId, RejectReason, WorldEvent, WorldEventBody,
     WorldTime, agent_state::AgentState,
+};
+use oasis7_agent_api::conflict_logistics::{
+    CONFLICT_LOGISTICS_STATE_KEY, ConflictLogisticsRegistryV1,
+    MAX_CONFLICT_PARTICIPANTS_PER_INSTANCE,
 };
 use oasis7_agent_api::spatial_beacon::{
     BODY_ACTION_KIND_SITE_ESCROW_BEACON_V1, ESCROW_BEACON_ELECTRICITY_CUSTODY_AGENT_ID,
@@ -26,10 +34,13 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_wasm_abi::ModuleStateUpdate;
 use oasis7_world_state::{
-    control_page_cbor::ControlPageContext,
+    control_page_cbor::{ControlPageContext, OwnedTickDomainEvent},
     util::{JsonHashWorkErrorV1, measure_json_with_work_v1},
 };
-use std::{collections::BTreeSet, mem::size_of};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    mem::size_of,
+};
 type Result<T> = std::result::Result<T, PagedActionError>;
 type Ctx<'a, C> = ControlPageContext<'a, C>;
 fn invalid() -> PagedActionError {
@@ -253,8 +264,7 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    fn latest_mod_bytes(&self) -> Result<Option<&[u8]>> {
-        let k = M4_SPATIAL_BEACON_STATE_KEY;
+    fn latest_key_bytes(&self, k: &str) -> Result<Option<&[u8]>> {
         if let Some(s) = self.commands.stage.as_ref() {
             let f = s.indexed_state_root_fields(self.control)?;
             if let Some(b) = f.module_states.get(k) {
@@ -262,6 +272,9 @@ where
             }
         }
         Ok(self.base.state.module_states.get(k).map(Vec::as_slice))
+    }
+    fn latest_mod_bytes(&self) -> Result<Option<&[u8]>> {
+        self.latest_key_bytes(M4_SPATIAL_BEACON_STATE_KEY)
     }
     fn build_spatial_candidate(
         &self,
@@ -423,6 +436,21 @@ where
             index,
         })
     }
+    fn append_key_mod(
+        &mut self,
+        cause: Option<u64>,
+        module_id: &str,
+        trace_id: String,
+        state: Vec<u8>,
+        max: usize,
+    ) -> Result<PublishedActionResult> {
+        let upd = ModuleStateUpdate {
+            module_id: module_id.into(),
+            trace_id,
+            state,
+        };
+        self.append_spatial_body(cause, WorldEventBody::ModuleStateUpdated(upd), max)
+    }
     fn append_mod(
         &mut self,
         cause: Option<u64>,
@@ -430,12 +458,7 @@ where
         state: Vec<u8>,
         max: usize,
     ) -> Result<PublishedActionResult> {
-        let upd = ModuleStateUpdate {
-            module_id: M4_SPATIAL_BEACON_STATE_KEY.into(),
-            trace_id,
-            state,
-        };
-        self.append_spatial_body(cause, WorldEventBody::ModuleStateUpdated(upd), max)
+        self.append_key_mod(cause, M4_SPATIAL_BEACON_STATE_KEY, trace_id, state, max)
     }
     fn apply_recorded_direct_material_transfer(
         &mut self,
@@ -690,6 +713,194 @@ where
             drop(bf);
         }
         Ok(())
+    }
+    pub(super) fn try_publish_next_due_governed_conflict_war(
+        &mut self,
+        max: usize,
+    ) -> Result<bool> {
+        let Some(cb) = self
+            .latest_key_bytes(CONFLICT_LOGISTICS_STATE_KEY)?
+            .filter(|b| !b.is_empty())
+        else {
+            return Ok(false);
+        };
+        let (pb, now) = (
+            self.latest_key_bytes(CONFLICT_WINDOW_PROGRESS_STATE_KEY)?,
+            self.clock.time(),
+        );
+        let fields = self
+            .commands
+            .stage
+            .as_ref()
+            .map(|s| s.indexed_state_root_fields(self.control))
+            .transpose()?;
+        let stocks = fields.as_ref().map(|f| f.agent_resources);
+        type GovOut = (
+            String,
+            Option<(Vec<u8>, MemoryReservation)>,
+            OwnedTickDomainEvent,
+        );
+        let settled: Option<GovOut> = self.contribute(|ctx| {
+            let total_in = cb.len().saturating_add(pb.map_or(0, <[u8]>::len));
+            let mut m = Meter::new(total_in / 2 + 1, total_in.saturating_add(16384), max, ctx)?;
+            let mut reg = match decode_json_metered::<ConflictLogisticsRegistryV1, _>(cb, m.2) {
+                Ok(r) => r,
+                Err(PagedActionError::Invalid(_)) => return Ok(None),
+                Err(e) => return Err(e),
+            };
+            if !reg.active_profile.is_checkpoint_logistics_v1() {
+                return Ok(None);
+            }
+            let mut first: Option<(&str, &crate::WarState)> = None;
+            self.war_declarations
+                .visit(&self.base.state, m.2, |key, war, c| {
+                    c.charge_work(2, 0)?;
+                    if war_settlement::due(war, now) && !self.wars.is_settled(key, c)? {
+                        if let Some((pk, pw)) = first {
+                            let cmp_b = war
+                                .war_id
+                                .len()
+                                .min(pw.war_id.len())
+                                .saturating_add(key.len().min(pk.len()));
+                            c.charge_work(2, cmp_b as u64)?;
+                            if (war.war_id.as_str(), key) >= (pw.war_id.as_str(), pk) {
+                                return Ok(false);
+                            }
+                        }
+                        first = Some((key, war));
+                    }
+                    Ok(false)
+                })?;
+            let Some((_, war)) = first else {
+                return Ok(None);
+            };
+            pay_lookup(reg.instances.len(), &war.war_id, m.2)?;
+            let auto_parts = if reg.instances.contains_key(&war.war_id) {
+                None
+            } else {
+                let mut parts = BTreeSet::new();
+                for aid in [&war.aggressor_alliance_id, &war.defender_alliance_id] {
+                    if let Some(r) = self.alliances.get(aid, m.2)? {
+                        for mid in &r.members {
+                            m.2.charge_work(1, mid.len() as u64)?;
+                            if !parts.contains(mid) {
+                                if parts.len() >= MAX_CONFLICT_PARTICIPANTS_PER_INSTANCE {
+                                    return Ok(None);
+                                }
+                                m.more(mid.len() + 64)?;
+                                parts.insert(mid.clone());
+                            }
+                        }
+                    }
+                }
+                if parts.is_empty() {
+                    return Ok(None);
+                }
+                Some(parts)
+            };
+            m.pay(war)?;
+            let (last_tick, pending_tick) = match pb {
+                Some(raw) if !raw.is_empty() => {
+                    match decode_json_metered::<BTreeMap<String, ConflictWindowProgressEntryV1>, _>(
+                        raw, m.2,
+                    ) {
+                        Ok(map) => match map.get(&war.war_id).copied() {
+                            Some(e) => (Some(e.next_open_tick), e.pending_delivery_tick),
+                            None => (None, None),
+                        },
+                        Err(PagedActionError::Invalid(_)) => {
+                            match decode_json_metered::<BTreeMap<String, WorldTime>, _>(raw, m.2) {
+                                Ok(legacy) => (legacy.get(&war.war_id).copied(), None),
+                                Err(PagedActionError::Invalid(_)) => (None, None),
+                                Err(e) => return Err(e),
+                            }
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+                _ => (None, None),
+            };
+            let auto_fb = auto_parts.map(|direct_participants| {
+                oasis7_world_state::AutoGovernedWarFallbackV1 {
+                    world_branch_id: "main",
+                    aggressor_alliance_id: &war.aggressor_alliance_id,
+                    defender_alliance_id: &war.defender_alliance_id,
+                    objective: &war.objective,
+                    declared_intensity: war.intensity,
+                    direct_participants,
+                }
+            });
+            let (res, inst) = oasis7_world_state::settle_due_war_in_conflict_registry(
+                &mut reg,
+                last_tick,
+                pending_tick,
+                &war.war_id,
+                war.declared_at,
+                now,
+                auto_fb,
+            )
+            .map_err(|_| invalid())?
+            .ok_or_else(invalid)?;
+            let enc_len = json_len(&reg, m.2)?;
+            m.more(enc_len + 512)?;
+            let enc = reg.encode_bytes();
+            let funded_enc = (enc.as_slice() != cb)
+                .then(|| fund_bytes(enc, max, m.2))
+                .transpose()?;
+            let cell = std::cell::RefCell::new(&mut *m.2);
+            let dom = build_governed_war_concluded_event::<PagedActionError>(
+                war,
+                res,
+                &inst,
+                |aid| {
+                    let mut c = cell.borrow_mut();
+                    let Some(r) = self.alliances.get(aid, *c)? else {
+                        return Ok(Vec::new());
+                    };
+                    let mut out = Vec::new();
+                    for mid in &r.members {
+                        c.charge_work(1, mid.len() as u64)?;
+                        if inst.enrolled_participants.contains(mid) {
+                            out.push(mid.clone());
+                        }
+                    }
+                    Ok(out)
+                },
+                |id| {
+                    let mut c = cell.borrow_mut();
+                    if let Some(st) = stocks {
+                        pay_lookup(st.len(), id, *c)?;
+                        if let Some(r) = st.get(id) {
+                            return Ok((
+                                r.resources.get(ResourceKind::Electricity),
+                                r.resources.get(ResourceKind::Data),
+                            ));
+                        }
+                    }
+                    let el = self
+                        .agents
+                        .latest_actor_stock(id, ResourceKind::Electricity, *c)?
+                        .unwrap_or(0);
+                    let da = self
+                        .agents
+                        .latest_actor_stock(id, ResourceKind::Data, *c)?
+                        .unwrap_or(0);
+                    Ok((el, da))
+                },
+            )?;
+            let owned = cell.into_inner().clone_tick_domain_event_graph(&dom, max)?;
+            Ok(Some((war.war_id.clone(), funded_enc, owned)))
+        })?;
+        let Some((wid, funded_enc, war_ev)) = settled else {
+            return Ok(false);
+        };
+        if let Some((enc, ef)) = funded_enc {
+            let tr = format!("conclude-governed-conflict-{wid}-{now}");
+            let _ = self.append_key_mod(None, CONFLICT_LOGISTICS_STATE_KEY, tr, enc, max)?;
+            drop(ef);
+        }
+        self.publish_war_conclusion(war_ev, max)?;
+        Ok(true)
     }
 }
 #[path = "paged_tick_spatial_physics.rs"]

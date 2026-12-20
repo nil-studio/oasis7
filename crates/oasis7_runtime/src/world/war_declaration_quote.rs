@@ -45,6 +45,12 @@ pub struct WarDeclarationQuote {
     pub quoted_at_tick: u64,
     /// Stable fingerprint of the quote inputs read from the authoritative core state.
     pub state_fingerprint: String,
+    pub estimated_supply_runway_windows: Option<u32>,
+    pub defender_estimated_supply_runway_windows: Option<u32>,
+    pub route_loss_sensitivity_bps: Option<u32>,
+    pub defender_hold_threshold: Option<u64>,
+    pub conflict_logistics_preview:
+        Option<oasis7_agent_api::conflict_logistics::ConflictLogisticsQuoteExtensionV1>,
 }
 
 impl World {
@@ -102,8 +108,8 @@ impl World {
         let aggressor_reputation = self.alliance_reputation_total(aggressor_alliance_id);
         let defender_reputation = self.alliance_reputation_total(defender_alliance_id);
         let aggressor_base_score = core_score(aggressor.members.len(), aggressor_reputation);
-        let defender_score = core_score(defender.members.len(), defender_reputation);
-        let aggressor_score = aggressor_base_score.saturating_add(i64::from(intensity));
+        let mut defender_score = core_score(defender.members.len(), defender_reputation);
+        let mut aggressor_score = aggressor_base_score.saturating_add(i64::from(intensity));
         let (mobilization_electricity_required, mobilization_data_required) =
             Self::war_mobilization_costs(intensity);
         let initiator = self
@@ -126,10 +132,10 @@ impl World {
         let mobilization_affordable = mobilization_electricity_current
             >= mobilization_electricity_required
             && mobilization_data_current >= mobilization_data_required;
-        let minimum_winning_intensity = (1..=WAR_MAX_INTENSITY).find(|candidate| {
+        let mut minimum_winning_intensity = (1..=WAR_MAX_INTENSITY).find(|candidate| {
             aggressor_base_score.saturating_add(i64::from(*candidate)) >= defender_score
         });
-        let victory_margin_estimate = aggressor_score.saturating_sub(defender_score);
+        let mut victory_margin_estimate = aggressor_score.saturating_sub(defender_score);
         let aggressor_wins = victory_margin_estimate >= 0;
         let active_wars = self
             .state
@@ -264,11 +270,11 @@ impl World {
             }
         } else {
             (
-                    "none".to_string(),
-                    "recruit".to_string(),
-                    "recruit".to_string(),
-                    "no winning intensity is reachable within the authoritative maximum; recruit before declaring war.".to_string(),
-                )
+                "none".to_string(),
+                "recruit".to_string(),
+                "recruit".to_string(),
+                "no winning intensity is reachable within the authoritative maximum; recruit before declaring war.".to_string(),
+            )
         };
         let (settlement_risk, settlement_risk_code) = if aggressor_wins {
             (
@@ -281,7 +287,7 @@ impl World {
                 "loss_resource_and_reputation".to_string(),
             )
         };
-        let state_fingerprint = quote_fingerprint(
+        let mut state_fingerprint = quote_fingerprint(
             self.state.time,
             actor_id,
             aggressor_alliance_id,
@@ -296,35 +302,117 @@ impl World {
             &active_wars,
             &pending_conflicts,
         );
+        let ext = self
+            .state
+            .project_conflict_logistics_quote_extension_with_mobilization_debit(
+                aggressor_alliance_id,
+                defender_alliance_id,
+                intensity,
+                Some((actor_id, mobilization_electricity_required)),
+                self.state.time,
+            );
+        let mut settlement_path = "core_fallback".to_string();
+        let mut likely_winner_before_action = if aggressor_wins {
+            aggressor_alliance_id
+        } else {
+            defender_alliance_id
+        }
+        .to_string();
+        let mut projected_outcome = if aggressor_wins {
+            "aggressor_wins"
+        } else {
+            "defender_wins"
+        }
+        .to_string();
+        let mut expected_narrative_or_module_reward =
+            "Core guarantees a recorded winner, loser, and war-history outcome; no module reward is guaranteed by this quote.".to_string();
+        let mut settlement_risk = settlement_risk;
+        let mut settlement_risk_code = settlement_risk_code;
+        let mut alternative_action = alternative_action;
+        let mut recommended_war_action = recommended_war_action;
+        let mut why_this_war_is_worth_or_risky = why_this_war_is_worth_or_risky;
+        if let Some(e) = &ext {
+            let (rw, drw, sens, th, upk) = (
+                e.estimated_supply_runway_windows,
+                e.defender_estimated_supply_runway_windows,
+                e.route_loss_sensitivity_bps,
+                e.defender_hold_threshold,
+                e.required_offensive_upkeep_per_window,
+            );
+            let wins = rw > drw;
+            settlement_path = "checkpoint_logistics_v1".into();
+            minimum_winning_intensity = None;
+            aggressor_score = i64::from(rw);
+            defender_score = i64::from(drw);
+            victory_margin_estimate = aggressor_score.saturating_sub(defender_score);
+            expected_narrative_or_module_reward =
+                "checkpoint_logistics_v1 settles control from physical checkpoint supply windows (ties and starvation hold defender status quo); no module reward is guaranteed by this quote.".into();
+            likely_winner_before_action = if wins {
+                aggressor_alliance_id
+            } else {
+                defender_alliance_id
+            }
+            .into();
+            projected_outcome = if wins {
+                "attacker_wins_control"
+            } else {
+                "defender_holds_status_quo"
+            }
+            .into();
+            (settlement_risk, settlement_risk_code) = if wins {
+                (
+                    "checkpoint_logistics_v1 still applies enrolled participant resource and reputation changes; optional module rewards are not guaranteed.".into(),
+                    "resource_and_reputation_change".into(),
+                )
+            } else {
+                (
+                    "defender_holds_status_quo is projected on checkpoint_logistics_v1; losing enrolled attackers can lose resources and reputation.".into(),
+                    "loss_resource_and_reputation".into(),
+                )
+            };
+            if active_blocker.is_none() && pending_conflicts.is_empty() && mobilization_affordable {
+                alternative_action = "negotiate".into();
+                if wins {
+                    recommended_war_action = "declare_war".into();
+                    why_this_war_is_worth_or_risky = format!(
+                        "projected attacker supply runway ({rw} windows) exceeds defender hold runway ({drw} windows) at intensity {intensity} (upkeep={upk}/window, defender_hold_threshold={th}, route_loss_sensitivity_bps={sens}) on checkpoint_logistics_v1; higher intensity increases checkpoint upkeep."
+                    );
+                } else {
+                    recommended_war_action = "stage_checkpoint_supply".into();
+                    why_this_war_is_worth_or_risky = format!(
+                        "projected attacker supply runway ({rw} windows) does not exceed defender hold runway ({drw} windows; ties and starvation hold defender status quo) at intensity {intensity} (upkeep={upk}/window, defender_hold_threshold={th}, route_loss_sensitivity_bps={sens}) on checkpoint_logistics_v1; stage physical supply before declaring war (higher intensity increases checkpoint upkeep)."
+                    );
+                }
+            } else {
+                why_this_war_is_worth_or_risky = format!(
+                    "{why_this_war_is_worth_or_risky} [checkpoint_logistics_v1: runway_windows={rw} defender_runway_windows={drw} route_loss_sensitivity_bps={sens} defender_hold_threshold={th} required_offensive_upkeep={upk}]"
+                );
+            }
+            state_fingerprint = sha256_hex(
+                format!("{state_fingerprint}|checkpoint_logistics_v1:{rw}:{drw}:{sens}:{th}:{upk}")
+                    .as_bytes(),
+            );
+        }
 
         Ok(WarDeclarationQuote {
             actor_alliance_id: aggressor_alliance_id.to_string(),
             target_alliance_id: defender_alliance_id.to_string(),
             action_kind: "declare_war".to_string(),
             intensity,
-            settlement_path: "core_fallback".to_string(),
+            settlement_path,
             conflict_status,
             minimum_winning_intensity,
             war_duration_ticks,
             aggressor_score_estimate: aggressor_score,
             defender_score_estimate: defender_score,
-            likely_winner_before_action: if aggressor_wins {
-                aggressor_alliance_id.to_string()
-            } else {
-                defender_alliance_id.to_string()
-            },
-            projected_outcome: if aggressor_wins {
-                "aggressor_wins".to_string()
-            } else {
-                "defender_wins".to_string()
-            },
+            likely_winner_before_action,
+            projected_outcome,
             victory_margin_estimate,
             conflict_window_blocked_until,
             reentry_cooldown_or_active_conflict_blocker: active_blocker.unwrap_or_else(|| {
                 "no active war blocks either alliance at this quoted tick".to_string()
             }),
-            expected_narrative_or_module_reward:
-                "Core guarantees a recorded winner, loser, and war-history outcome; no module reward is guaranteed by this quote.".to_string(),
+            expected_narrative_or_module_reward,
             settlement_risk,
             settlement_risk_code,
             alternative_action,
@@ -339,6 +427,15 @@ impl World {
             mobilization_affordable,
             quoted_at_tick: self.state.time,
             state_fingerprint,
+            estimated_supply_runway_windows: ext
+                .as_ref()
+                .map(|e| e.estimated_supply_runway_windows),
+            defender_estimated_supply_runway_windows: ext
+                .as_ref()
+                .map(|e| e.defender_estimated_supply_runway_windows),
+            route_loss_sensitivity_bps: ext.as_ref().map(|e| e.route_loss_sensitivity_bps),
+            defender_hold_threshold: ext.as_ref().map(|e| e.defender_hold_threshold),
+            conflict_logistics_preview: ext,
         })
     }
 }

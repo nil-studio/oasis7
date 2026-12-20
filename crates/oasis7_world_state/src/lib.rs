@@ -48,7 +48,6 @@ pub mod rules;
 pub mod snapshot;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod snapshot_delta;
-// dark: #9840
 #[cfg(not(target_arch = "wasm32"))]
 pub mod spatial_beacon_conflict;
 #[cfg(not(target_arch = "wasm32"))]
@@ -153,7 +152,6 @@ pub use rules::*;
 pub use snapshot::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use snapshot_delta::*;
-// dark: #9840
 #[cfg(not(target_arch = "wasm32"))]
 pub use spatial_beacon_conflict::*;
 #[cfg(not(target_arch = "wasm32"))]

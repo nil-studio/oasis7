@@ -2,7 +2,6 @@
 //! reducer, physical-arrival-only root deduplication, `DefenderHoldsStatusQuo`
 //! anti-dominance resolution, non-participant contractor isolation, and read-only
 //! `war_declaration_quote` logistics runway projection (`§5.9`, `DES-WAR-POLITICS-003`).
-// dark: #9840
 use std::collections::{BTreeMap, BTreeSet};
 
 use oasis7_agent_api::conflict_logistics::*;
@@ -333,12 +332,34 @@ impl WorldState {
         declared_intensity: u32,
         now: WorldTime,
     ) -> Option<ConflictLogisticsQuoteExtensionV1> {
+        self.project_conflict_logistics_quote_extension_with_mobilization_debit(
+            aggressor_alliance_id,
+            defender_alliance_id,
+            declared_intensity,
+            None,
+            now,
+        )
+    }
+    pub fn project_conflict_logistics_quote_extension_with_mobilization_debit(
+        &self,
+        aggressor_alliance_id: &str,
+        defender_alliance_id: &str,
+        declared_intensity: u32,
+        initiator_electricity_debit: Option<(&str, i64)>,
+        now: WorldTime,
+    ) -> Option<ConflictLogisticsQuoteExtensionV1> {
         let profile = self.active_conflict_settlement_profile();
         if !profile.is_checkpoint_logistics_v1() {
             return None;
         }
         let aggressor = self.alliances.get(aggressor_alliance_id)?;
         let defender = self.alliances.get(defender_alliance_id)?;
+        let mut participants: BTreeSet<&str> =
+            aggressor.members.iter().map(String::as_str).collect();
+        participants.extend(defender.members.iter().map(String::as_str));
+        if participants.is_empty() || participants.len() > MAX_CONFLICT_PARTICIPANTS_PER_INSTANCE {
+            return None;
+        }
         let required_upkeep = required_offensive_upkeep_for_intensity(declared_intensity).max(1);
         let defender_hold_threshold = DEFAULT_DEFENDER_HOLD_THRESHOLD_UNITS;
         let alliance_physical_supply_pool = |members: &[String]| -> u64 {
@@ -350,11 +371,18 @@ impl WorldState {
                     ledger_material_balance(self, &agent_ledger, "alloy_plate").max(0) as u64;
                 let parts =
                     ledger_material_balance(self, &agent_ledger, "hardware_part").max(0) as u64;
-                let elec = self
+                let raw_elec = self
                     .agents
                     .get(member_id)
-                    .map(|c| c.state.resources.get(ResourceKind::Electricity).max(0) as u64)
+                    .map(|c| c.state.resources.get(ResourceKind::Electricity))
                     .unwrap_or(0);
+                let post_mob_elec = match initiator_electricity_debit {
+                    Some((initiator_id, debit)) if initiator_id == member_id.as_str() => {
+                        raw_elec.saturating_sub(debit.max(0))
+                    }
+                    _ => raw_elec,
+                };
+                let elec = post_mob_elec.max(0) as u64;
                 total_units = total_units
                     .saturating_add(alloy.saturating_mul(SUPPLY_WEIGHT_ALLOY_PLATE_UNITS))
                     .saturating_add(parts.saturating_mul(SUPPLY_WEIGHT_HARDWARE_PART_UNITS))
