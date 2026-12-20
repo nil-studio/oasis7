@@ -112,12 +112,12 @@ fn readiness_reevaluation_stays_blocked_without_fresh_strict_audit_evidence() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "readiness-transition",
@@ -126,14 +126,7 @@ fn readiness_reevaluation_stays_blocked_without_fresh_strict_audit_evidence() {
         &governance,
     );
     let (blocked, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "readiness-transition".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let blocked_receipt = blocked.rollback_receipt.expect("receipt");
     assert!(!blocked_receipt.ready_for_all_clear);
@@ -278,6 +271,8 @@ fn readiness_reevaluation_stays_blocked_without_fresh_strict_audit_evidence() {
             .expect("restarted server");
     restarted_server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     restarted_server.world = restored.world;
+    restarted_server.rollback_intents = generation.rollback_intents;
+    restarted_server.reorg_epoch = generation.reorg_epoch;
     restarted_server.rollback_readiness = generation.rollback_readiness;
     restarted_server.consumed_strict_audit_nonces = generation.consumed_strict_audit_nonces;
     manifest_binding_tests::assert_rogue_manifest_rejected_before_restart_readiness_mutation(
@@ -305,12 +300,12 @@ fn forged_unsigned_strict_audit_evidence_cannot_authorize_all_clear() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "forged-audit",
@@ -319,14 +314,7 @@ fn forged_unsigned_strict_audit_evidence_cannot_authorize_all_clear() {
         &governance,
     );
     let (rolled_back, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "forged-audit".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let receipt = rolled_back.rollback_receipt.expect("receipt");
     let now_ms = crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms();
@@ -354,12 +342,12 @@ fn receipt_retrieval_expires_stale_readiness_and_rechecks_current_evidence() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "stale-readiness",
@@ -368,14 +356,7 @@ fn receipt_retrieval_expires_stale_readiness_and_rechecks_current_evidence() {
         &governance,
     );
     let (rolled_back, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "stale-readiness".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let receipt = rolled_back.rollback_receipt.expect("receipt");
     let now_ms = crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms();
@@ -446,13 +427,15 @@ fn durable_receipt_does_not_fabricate_player_compensation_for_system_events() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
+    // This test classifies both the replay and the fork as system actions.
+    server.runtime_action_players.clear();
     let _fork = commit_single_authoritative_batch(&mut server);
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "compensation-status",
@@ -461,14 +444,7 @@ fn durable_receipt_does_not_fabricate_player_compensation_for_system_events() {
         &governance,
     );
     let (ack, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "compensation-status".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let receipt = ack.rollback_receipt.expect("receipt");
     let dispositions = &receipt.player_dispositions;
@@ -587,6 +563,8 @@ fn durable_receipt_does_not_fabricate_player_compensation_for_system_events() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("restart server");
     restarted.world = restored_generation.world;
+    restarted.rollback_intents = generation.rollback_intents;
+    restarted.reorg_epoch = generation.reorg_epoch;
     restarted.consumed_rollback_operator_nonces = generation.consumed_rollback_operator_nonces;
 
     let mut conflicting_player = crate::viewer::protocol::RollbackAttributionResolutionRequest {
@@ -722,7 +700,7 @@ fn missing_attribution_receipt_preserves_remediable_source_and_action_identity()
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
@@ -730,7 +708,7 @@ fn missing_attribution_receipt_preserves_remediable_source_and_action_identity()
     let expected = server
         .authoritative_batches
         .iter()
-        .skip(1)
+        .skip(2)
         .flat_map(|batch| batch.events.iter().map(move |event| (batch, event)))
         .find_map(|(batch, event)| {
             let action_id = match event.runtime_event.as_ref()?.caused_by.as_ref()? {
@@ -741,7 +719,7 @@ fn missing_attribution_receipt_preserves_remediable_source_and_action_identity()
         })
         .expect("fork action event");
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "missing-attribution-evidence",
@@ -750,14 +728,7 @@ fn missing_attribution_receipt_preserves_remediable_source_and_action_identity()
         &governance,
     );
     let (ack, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "missing-attribution-evidence".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let receipt = ack.rollback_receipt.expect("receipt");
     assert!(receipt.player_dispositions.iter().any(|entry| {
@@ -780,7 +751,7 @@ fn authorized_rejected_compensation_transition_survives_restart() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
@@ -788,7 +759,7 @@ fn authorized_rejected_compensation_transition_survives_restart() {
     for action_id in server
         .authoritative_batches
         .iter()
-        .skip(1)
+        .skip(2)
         .flat_map(|batch| batch.events.iter())
         .filter_map(|event| event.runtime_event.as_ref())
         .filter_map(|event| match event.caused_by.as_ref() {
@@ -802,7 +773,7 @@ fn authorized_rejected_compensation_transition_survives_restart() {
             .insert(action_id, "player-transition".to_string());
     }
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "durable-compensation",
@@ -811,14 +782,7 @@ fn authorized_rejected_compensation_transition_survives_restart() {
         &governance,
     );
     let (rollback, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "durable-compensation".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let disposition = rollback
         .rollback_receipt
@@ -954,6 +918,8 @@ fn authorized_rejected_compensation_transition_survives_restart() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("restart server");
     restarted.world = restored.world.clone();
+    restarted.rollback_intents = restored_generation.rollback_intents;
+    restarted.reorg_epoch = restored_generation.reorg_epoch;
     restarted.consumed_rollback_operator_nonces =
         restored_generation.consumed_rollback_operator_nonces;
     let replay_error = restarted
@@ -994,15 +960,15 @@ fn rejected_attributed_actions_create_accountable_public_compensation_cases() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
-    let _fork = commit_single_authoritative_batch(&mut server);
+    let fork = commit_single_authoritative_batch(&mut server);
     for action_id in server
         .authoritative_batches
         .iter()
-        .skip(1)
+        .skip(2)
         .flat_map(|batch| batch.events.iter())
         .filter_map(|event| event.runtime_event.as_ref())
         .filter_map(|event| match event.caused_by.as_ref() {
@@ -1016,7 +982,7 @@ fn rejected_attributed_actions_create_accountable_public_compensation_cases() {
             .insert(action_id, "player-private-42".to_string());
     }
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "accountable-compensation",
@@ -1025,21 +991,30 @@ fn rejected_attributed_actions_create_accountable_public_compensation_cases() {
         &governance,
     );
     let (ack, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "accountable-compensation".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let dispositions = ack.rollback_receipt.expect("receipt").player_dispositions;
     assert!(
-        !dispositions.is_empty(),
-        "attributed fork actions are censused"
+        dispositions
+            .iter()
+            .any(|entry| entry.source_batch_id == first.batch_id)
+    );
+    assert!(
+        dispositions
+            .iter()
+            .any(|entry| entry.source_batch_id == fork.batch_id)
     );
     for disposition in dispositions {
+        if disposition.source_batch_id == first.batch_id {
+            assert_eq!(
+                disposition.disposition,
+                crate::viewer::protocol::PlayerActionDisposition::Replayed
+            );
+            assert_eq!(disposition.player_id.as_deref(), Some("player-replayed"));
+            assert!(disposition.compensation.is_none());
+            continue;
+        }
+        assert_eq!(disposition.source_batch_id, fork.batch_id);
         assert_eq!(
             disposition.disposition,
             crate::viewer::protocol::PlayerActionDisposition::CompensationRequired
@@ -1068,13 +1043,13 @@ fn missing_action_attribution_is_explicit_fail_closed_census_evidence() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize");
     let _fork = commit_single_authoritative_batch(&mut server);
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "missing-attribution",
@@ -1083,14 +1058,7 @@ fn missing_action_attribution_is_explicit_fail_closed_census_evidence() {
         &governance,
     );
     let (ack, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "missing-attribution".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     let receipt = ack.rollback_receipt.expect("receipt");
     assert!(!receipt.ready_for_all_clear);
