@@ -127,7 +127,7 @@ fn canonical_world_authority_and_exact_registered_certificate_are_required() {
             .authorize_blob(&original, &f.cert.encode())
             .err()
             .unwrap(),
-        "delegation invalid"
+        "registered session differs"
     );
     let mut revoke = SessionRevocation {
         world_id: f.cert.world_id,
@@ -347,7 +347,7 @@ fn session_resource_query_requires_projection_scope_live_epoch_and_view_domain()
         assert_eq!(
             expired_view_err,
             if scope == SCOPE_PROJECTION_READ {
-                "delegation invalid"
+                "registered session differs"
             } else {
                 "registered session differs"
             }

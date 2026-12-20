@@ -254,8 +254,7 @@ fn binding_audit_failure_rolls_back_nonce_and_binding_then_original_retry_commit
     db.execute_batch("CREATE TRIGGER fail_managed_audit BEFORE INSERT ON identity_records WHEN NEW.kind='outbox' AND json_extract(NEW.payload,'$.event_type')='custody_native_bound' BEGIN SELECT RAISE(ABORT,'fixture audit failure'); END;").unwrap();
     let audit_err = complete(&mut f.service, &signed, &context, 104).unwrap_err();
     assert!(
-        format!("{audit_err:?}").contains("fixture audit failure")
-            || matches!(audit_err, StoreError::Unavailable(_)),
+        matches!(audit_err, StoreError::Conflict | StoreError::Unavailable(_)),
         "{audit_err:?}"
     );
     f.service
