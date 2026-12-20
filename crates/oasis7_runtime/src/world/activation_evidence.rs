@@ -27,6 +27,7 @@ use self::core::{Core, Hash32, Reference, Scope, domain_hash, id};
 
 #[path = "activation_governance.rs"]
 mod governance;
+pub(in crate::world) use governance::ensure_no_governed_plan_carrier;
 #[path = "activation_material.rs"]
 mod material;
 #[path = "activation_plan_decode.rs"]
@@ -150,6 +151,131 @@ pub(super) struct Candidate {
 pub(super) struct GovernedCandidate {
     pub spec: &'static ExecutionVersionSpecV1,
     pub candidate: Candidate,
+}
+
+pub(in crate::world) const EXECUTION_VERSION_NATIVE_V0: &str = "v0";
+
+// dark: #9171, #9415
+#[derive(Debug)]
+pub(in crate::world) enum GovernedTransition {
+    NativeV0 {
+        core: oasis7_proto::memory_budget::ReservedValue<Core>,
+        activation_id: RuleHashV1,
+        // dark: #9175
+        #[allow(dead_code)]
+        approved_hash: RuleHashV1,
+    },
+    RulePlan(GovernedCandidate),
+}
+
+impl GovernedTransition {
+    pub(in crate::world) fn version_id(&self) -> &'static str {
+        match self {
+            Self::NativeV0 { .. } => EXECUTION_VERSION_NATIVE_V0,
+            Self::RulePlan(g) => g.spec.version_id,
+        }
+    }
+
+    pub(in crate::world) fn core(&self) -> &Core {
+        match self {
+            Self::NativeV0 { core, .. } => core,
+            Self::RulePlan(g) => &g.candidate.core,
+        }
+    }
+
+    pub(in crate::world) fn activation_id(&self) -> RuleHashV1 {
+        match self {
+            Self::NativeV0 { activation_id, .. } => *activation_id,
+            Self::RulePlan(g) => g.candidate.activation_id,
+        }
+    }
+}
+
+fn is_known_governed_or_native_version(version: &str) -> bool {
+    version == EXECUTION_VERSION_NATIVE_V0 || resolve_execution_version_spec_v1(version).is_some()
+}
+
+fn paid_domain_hash<C: FnMut() -> bool>(
+    domain: &[u8],
+    payload: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<RuleHashV1> {
+    let mut hasher = Sha256::new();
+    ctx.charge_work(1, domain.len() as u64 + 1)?;
+    hasher.update(domain);
+    hasher.update([0]);
+    for chunk in payload.chunks(8192) {
+        ctx.charge_work(1, chunk.len() as u64)?;
+        hasher.update(chunk);
+    }
+    Ok(hasher.finalize().into())
+}
+
+// dark: #9171, #9415
+pub(in crate::world) fn inspect_governed_transition<C: FnMut() -> bool>(
+    input: Evidence<'_>,
+    limits: &mut Limits,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<GovernedTransition> {
+    ctx.contribute(|ctx| {
+        let core = core::decode(input.core_bytes, limits.core_bytes, ctx)?;
+        if core.scope != *input.scope
+            || paid_domain_hash(b"oasis7/version-activation/v1", input.core_bytes, ctx)?
+                != input.activation_id
+        {
+            return Err(Invalid("activation scope or digest mismatch"));
+        }
+        if !is_known_governed_or_native_version(&core.from_execution_version) {
+            return Err(Invalid("unsupported prior execution version"));
+        }
+        if core.from_execution_version == EXECUTION_VERSION_NATIVE_V0 {
+            ensure_no_governed_plan_carrier(input.before.manifest(), ctx)?;
+        }
+        if core.to_execution_version == EXECUTION_VERSION_NATIVE_V0 {
+            if input.plan.is_some()
+                || !core.artifact_identities.is_empty()
+                || !core.migrations.is_empty()
+            {
+                return Err(Invalid(
+                    "native execution version forbids rule plan material",
+                ));
+            }
+            ctx.charge_work(1, 8)?;
+            if input.before.release_security_policy() != input.after.release_security_policy() {
+                return Err(Invalid("release policy changed during publication"));
+            }
+            let (approved_hash, _) = governance::check_without_plan(&core, &input, limits, ctx)?;
+            return Ok(GovernedTransition::NativeV0 {
+                core,
+                activation_id: input.activation_id,
+                approved_hash,
+            });
+        }
+        let spec = resolve_execution_version_spec_v1(&core.to_execution_version)
+            .ok_or(Invalid("unsupported plan reader"))?;
+        let reader = PlanReader::from_spec(spec).ok_or(Invalid("unsupported plan reader"))?;
+        let body = input.plan.ok_or(Invalid("no version-specific rule plan"))?;
+        if !id(reader.field)
+            || reader.field == "module_changes"
+            || reader.execution_version != core.to_execution_version
+        {
+            return Err(Invalid("unsupported plan reader"));
+        }
+        let (approved_hash, commitment, module_changes) =
+            governance::check(&core, &input, &reader, limits, ctx)?;
+        commitment.check(body, limits.plan.max_bytes, ctx)?;
+        let (plan, plan_hash) = material::check(&core, &input, body, &module_changes, limits, ctx)?;
+        Ok(GovernedTransition::RulePlan(GovernedCandidate {
+            spec,
+            candidate: Candidate {
+                core,
+                activation_id: input.activation_id,
+                approved_hash,
+                plan,
+                plan_hash,
+            },
+        }))
+    })
 }
 
 // dark: #9415

@@ -13,6 +13,53 @@ pub(super) fn check<'a, C: FnMut() -> bool>(
     limits: &mut Limits,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<(RuleHashV1, Reference, BoundedModuleChanges<'a>)> {
+    let (approved, commitment, changes) =
+        check_with_optional_reader(core, input, Some(reader), limits, ctx)?;
+    Ok((
+        approved,
+        commitment.ok_or(Invalid("missing plan reference"))?,
+        changes,
+    ))
+}
+
+pub(super) fn check_without_plan<'a, C: FnMut() -> bool>(
+    core: &Core,
+    input: &'a Evidence<'_>,
+    limits: &mut Limits,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(RuleHashV1, BoundedModuleChanges<'a>)> {
+    let (approved, _, changes) = check_with_optional_reader(core, input, None, limits, ctx)?;
+    Ok((approved, changes))
+}
+
+pub(in crate::world) fn ensure_no_governed_plan_carrier<C: FnMut() -> bool>(
+    manifest: &crate::Manifest,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    use oasis7_wasm_abi::rule_plan::{GOVERNED_EXECUTION_VERSION_SPECS_V1, RulePlanCarrierKindV1};
+    ctx.charge_work(4, 64)?;
+    let Some(object) = manifest.content.as_object() else {
+        return Ok(());
+    };
+    for spec in GOVERNED_EXECUTION_VERSION_SPECS_V1 {
+        let RulePlanCarrierKindV1::ContentAddressedRefV1 = spec.carrier;
+        for name in object.keys() {
+            ctx.charge_work(1, spec.manifest_field.len() as u64)?;
+            if name == spec.manifest_field {
+                return Err(Invalid("unexpected rule plan carrier in native manifest"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_with_optional_reader<'a, C: FnMut() -> bool>(
+    core: &Core,
+    input: &'a Evidence<'_>,
+    reader: Option<&PlanReader>,
+    limits: &mut Limits,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(RuleHashV1, Option<Reference>, BoundedModuleChanges<'a>)> {
     let bytes = input.governance_receipt;
     core.governance_receipt_ref
         .check(bytes, limits.receipt_bytes, ctx)?;
@@ -148,12 +195,19 @@ pub(super) fn check<'a, C: FnMut() -> bool>(
     {
         return Err(Invalid("historical publication and proposal mismatch"));
     }
-    let submitted = reader.reference(&proposal.manifest, ctx)?;
-    let applied = reader.reference(input.after.manifest(), ctx)?;
-    if submitted.byte_length != applied.byte_length || submitted.digest != applied.digest {
-        return Err(Invalid("plan commitment changed during publication"));
-    }
-    Ok((approved_hash, submitted, changes))
+    let commitment = if let Some(reader) = reader {
+        let submitted = reader.reference(&proposal.manifest, ctx)?;
+        let applied = reader.reference(input.after.manifest(), ctx)?;
+        if submitted.byte_length != applied.byte_length || submitted.digest != applied.digest {
+            return Err(Invalid("plan commitment changed during publication"));
+        }
+        Some(submitted)
+    } else {
+        ensure_no_governed_plan_carrier(&proposal.manifest, ctx)?;
+        ensure_no_governed_plan_carrier(input.after.manifest(), ctx)?;
+        None
+    };
+    Ok((approved_hash, commitment, changes))
 }
 
 fn publication<'a, C: FnMut() -> bool>(

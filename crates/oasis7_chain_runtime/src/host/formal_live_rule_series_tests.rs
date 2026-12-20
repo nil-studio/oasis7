@@ -549,3 +549,6 @@ fn submission_inventory_checks_the_tail_and_cancellation_before_return() {
         assert!(run(stop).unwrap_err().to_string().contains("cancelled"));
     }
 }
+
+#[path = "formal_live_active_rule_plan_tests.rs"]
+mod active_plan_tests;

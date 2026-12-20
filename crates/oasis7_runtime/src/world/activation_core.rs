@@ -14,7 +14,7 @@ const SHAPE: &str = "activation core shape";
 pub(in crate::world) struct Hash32(pub RuleHashV1);
 
 impl Hash32 {
-    pub(super) fn hex(text: &str) -> Result<Self> {
+    pub(in crate::world) fn hex(text: &str) -> Result<Self> {
         let mut hash = [0; 32];
         if text.len() != 64 || text.bytes().any(|c| c.is_ascii_uppercase()) {
             return Err(Invalid("noncanonical digest"));
@@ -83,7 +83,7 @@ pub(super) fn sha256<C: FnMut() -> bool>(
     Ok(digest.finalize().into())
 }
 
-pub(super) fn domain_hash(domain: &[u8], bytes: &[u8]) -> RuleHashV1 {
+pub(in crate::world) fn domain_hash(domain: &[u8], bytes: &[u8]) -> RuleHashV1 {
     Sha256::new()
         .chain_update(domain)
         .chain_update([0u8])
@@ -102,7 +102,7 @@ pub(in crate::world) struct Binding {
 }
 
 impl Binding {
-    pub(super) fn key(&self) -> (&str, &str, Hash32) {
+    pub(in crate::world) fn key(&self) -> (&str, &str, Hash32) {
         (&self.module_id, &self.module_version, self.wasm_hash)
     }
 }
