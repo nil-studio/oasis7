@@ -2,24 +2,20 @@
 //! end-to-end `RulePlan` DAG, negative fault-injection, and crash/recovery/replay
 //! verification suite (#9173, #9172).
 
-#[path = "paged_tick_rule_plan_fixture.rs"]
-mod base_fixture;
 #[path = "paged_tick_rule_plan_four_guest_fixture.rs"]
 mod four_fixture;
 
+use super::tests::{MAX_OWNED, bootstrap_paged_owner, raw_worker, with_installed_worker};
 use super::*;
 use crate::{
-    CausedBy, DomainEvent, WorldEventBody, m1_builtin_module_ids_manifest,
-    m4_builtin_module_ids_manifest, m5_builtin_module_ids_manifest,
+    CausedBy, DomainEvent, WorldEventBody,
     util::sha256_hex,
     world::{
-        World,
+        PagedCommandLimits, PagedReplayLimits, World,
         paged_actions::tests::{limits, no_stop, pages, parent, quota, work},
-        paged_replay::{PagedCommandLimits, PagedReplayLimits},
         paid_rule_budget_scope::runtime_adapter::PaidRuleFailureKind,
     },
 };
-use base_fixture::{MAX_OWNED, bootstrap_paged_owner, raw_worker, with_installed_worker};
 use four_fixture::{
     FOUR_GUEST_PROVENANCE_JSON, FourGuestPlanConfig, FourGuestPowerDomain,
     FourGuestPowerGovernedWorld, MODULE_ID_A, MODULE_ID_B, MODULE_ID_C, MODULE_ID_C_DROP_ROW,
@@ -87,11 +83,14 @@ fn four_guest_wasm_fixtures_match_provenance_and_stay_excluded_from_production_r
         );
     }
 
-    let prod_ids: Vec<&str> = m1_builtin_module_ids_manifest()
-        .into_iter()
-        .chain(m4_builtin_module_ids_manifest())
-        .chain(m5_builtin_module_ids_manifest())
-        .collect();
+    let prod_ids: Vec<&str> = [
+        include_str!("artifacts/m1_builtin_module_ids.txt"),
+        include_str!("artifacts/m4_builtin_module_ids.txt"),
+        include_str!("artifacts/m5_builtin_module_ids.txt"),
+    ]
+    .into_iter()
+    .flat_map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()))
+    .collect();
     for test_only_id in [
         MODULE_ID_A,
         MODULE_ID_B,
@@ -221,7 +220,8 @@ fn four_real_wasm_guests_diamond_dag_matches_canonical_vectors_and_is_batch_boun
                     stage
                         .clone_private_tick_event(&control, i, MAX_OWNED)
                         .unwrap()
-                        .into_value(),
+                        .value()
+                        .clone(),
                 );
             }
             (call_count, domain.staged_g0_rows, root, events)
@@ -596,7 +596,7 @@ fn recovery_resume_committed_journal_replay_and_historical_stage_s1_reexecution_
                 assert!(
                     outcome
                         .phase
-                        .frame
+                        .into_tick()
                         .commands
                         .stage
                         .as_ref()
@@ -655,7 +655,8 @@ fn recovery_resume_committed_journal_replay_and_historical_stage_s1_reexecution_
                     stage
                         .clone_private_tick_event(&control, i, MAX_OWNED)
                         .unwrap()
-                        .into_value(),
+                        .value()
+                        .clone(),
                 );
             }
             (digest, plan_hash, root, events)
@@ -733,8 +734,8 @@ fn recovery_resume_committed_journal_replay_and_historical_stage_s1_reexecution_
                 recovered_from_snapshot.state.agents
             );
             assert_eq!(
-                replayed_owner.state().world.state.organization_estates,
-                recovered_from_snapshot.state.organization_estates
+                replayed_owner.state().world.state.world_rules,
+                recovered_from_snapshot.state.world_rules
             );
         }
 

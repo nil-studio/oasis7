@@ -40,18 +40,18 @@ use serde_json::json;
 use std::{collections::BTreeMap, sync::Arc};
 
 pub(super) const NODE_A_WASM: &[u8] =
-    include_bytes!("../../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_node_a_v1.bin");
+    include_bytes!("../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_node_a_v1.bin");
 pub(super) const NODE_B_WASM: &[u8] =
-    include_bytes!("../../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_node_b_v1.bin");
+    include_bytes!("../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_node_b_v1.bin");
 pub(super) const NODE_C_WASM: &[u8] =
-    include_bytes!("../../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_node_c_v1.bin");
+    include_bytes!("../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_node_c_v1.bin");
 pub(super) const NODE_D_WASM: &[u8] =
-    include_bytes!("../../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_node_d_v1.bin");
+    include_bytes!("../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_node_d_v1.bin");
 pub(super) const NODE_C_DROP_ROW_WASM: &[u8] = include_bytes!(
-    "../../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_node_c_drop_row_v1.bin"
+    "../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_node_c_drop_row_v1.bin"
 );
 pub(super) const FOUR_GUEST_PROVENANCE_JSON: &str = include_str!(
-    "../../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_four_guests_v1.provenance.json"
+    "../../tests/fixtures/rule_plan_four_guests_v1/rule_plan_four_guests_v1.provenance.json"
 );
 
 pub(super) const MODULE_ID_A: &str = "module.rule_plan.power_available";
@@ -1081,7 +1081,9 @@ impl<C: FnMut() -> bool> RuntimeRuleDomainPort<Pages, Pages, C> for FourGuestPow
         self.seen_read_points.push(binding.candidate_read_point);
         match source.id.as_str() {
             "power.four.src.g0" => {
-                let mut cols = vec![Vec::with_capacity(self.source_rows.len()); 4];
+                let mut cols: Vec<Vec<u64>> = (0..4)
+                    .map(|_| Vec::with_capacity(self.source_rows.len()))
+                    .collect();
                 for row in &self.source_rows {
                     for (c, &v) in row.iter().enumerate() {
                         cols[c].push(v);
