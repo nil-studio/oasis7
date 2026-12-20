@@ -11,7 +11,7 @@
 
 本设计交付入口语言与字符串来源索引、领域术语与参数规则、六类完整中英文帮助正文、缺译与字体降级要求，以及制作和验证方法。Viewer 是实际采用范围；Launcher 与官网列为相邻语言边界，防止把它们的默认语言、存储或发布过程误套到 Viewer。本文不要求改写这些入口，不创建翻译框架，不把运行中的 Agent 自由文本、玩家输入或协议标识自动翻译为世界事实。
 
-原[次级帮助条款](viewer-page-module-design-2026-06-18.design.md#uiux-secondary-help-privacy)拥有帮助出现的位置与渐进披露原则。本文补齐该条款已经要求的六类内容，不重画页面，不将全部正文塞进已有表现层比例提示。文档交付不改变产品条目原有的设计覆盖、实现或验收状态。
+原[次级帮助条款][r6]拥有帮助出现的位置与渐进披露原则。本文补齐该条款已经要求的六类内容，不重画页面，不将全部正文塞进已有表现层比例提示。文档交付不改变产品条目原有的设计覆盖、实现或验收状态。
 
 ## 2. 上游要求与约束
 
@@ -44,11 +44,11 @@
 
 | 职责 | 实际承接与本专题边界 |
 | --- | --- |
-| 语言选择、存储、URL 和页面语言 | [locale 模块](../../../crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.js)拥有这些操作；[legacy_core.js](../../../crates/oasis7_viewer/software_safe_src/legacy_core.js)提供归一化与 `localeText`。本设计规定交付语义和失败表达，不另设 locale 状态或同步服务。 |
-| 字符串与局部帮助展示 | [viewer_app.jsx](../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx)使用 `tr(locale, zh, en)` 等实际调用；其 `InlineHelpTip` 当前承接舞台表现层说明。六类新正文由各原上下文消费者采用，不能因存在一个 tooltip 就声称已全部实现。 |
-| 领域事实、身份、请求和恢复 | [反馈隔离](viewer-control-plane-split-live-playback.design.md#gameplay-feedback-isolation)、[原请求回读](viewer-control-plane-split-live-playback.design.md#gameplay-original-result-lookup)与[同方案绑定](../m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)拥有字段和有效性。本专题只解释合法投影，缺 authority 时保留未知。 |
+| 语言选择、存储、URL 和页面语言 | [locale 模块][r3]拥有这些操作；[legacy_core.js][r9]提供归一化与 `localeText`。本设计规定交付语义和失败表达，不另设 locale 状态或同步服务。 |
+| 字符串与局部帮助展示 | [viewer_app.jsx][r8]使用 `tr(locale, zh, en)` 等实际调用；其 `InlineHelpTip` 当前承接舞台表现层说明。六类新正文由各原上下文消费者采用，不能因存在一个 tooltip 就声称已全部实现。 |
+| 领域事实、身份、请求和恢复 | [反馈隔离](viewer-control-plane-split-live-playback.design.md#gameplay-feedback-isolation)、[原请求回读][r5]与[同方案绑定][r1]拥有字段和有效性。本专题只解释合法投影，缺 authority 时保留未知。 |
 | 浏览器与旧托管模型入口 | [browser_byok_surface.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_byok_surface.jsx)组合浏览器任务/连接与 `managementOnly` 旧连接管理；[浏览器模型面板](../../../crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.jsx)消费本机保存与检查，[旧面板](../../../crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx)保留旧会话说明。技术目标沿[本地凭证](../llm/self-supplied-model-connection.design.md#des-byok-002)和[停止恢复](../llm/self-supplied-model-connection.design.md#des-byok-004)，不能将两条路径的凭证生命周期拼成一句话。 |
-| 布局、输入与可访问性 | 位置沿[原次级帮助条款](viewer-page-module-design-2026-06-18.design.md#uiux-secondary-help-privacy)；实际操作与字体按本文手册核验。本文不新增设置中心、渲染器、存储格式或键盘框架。 |
+| 布局、输入与可访问性 | 位置沿[原次级帮助条款][r6]；实际操作与字体按本文手册核验。本文不新增设置中心、渲染器、存储格式或键盘框架。 |
 
 ## 3. 内容与表现设计条款
 
@@ -59,12 +59,12 @@
 
 | 入口 | 选择顺序与保存边界 | 真实编辑/消费源 | 内容交付约束 |
 | --- | --- | --- | --- |
-| Viewer `/viewer.html`、`/software_safe.html`、`/` | 有效 `locale` → 有效旧 `language` → 已存偏好 → `en`。三路径共用 `viewer` 存储段。旧入口专用键保持原样，读取时忽略。选语言更新内存、可用的 localStorage、`document.lang` 及 URL；存储/history 失败不抛掉当前选择。 | [locale 模块](../../../crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.js)；[归一化及内嵌文字](../../../crates/oasis7_viewer/software_safe_src/legacy_core.js)；[主组件](../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx) | 当前无浏览器/OS 自动选语言步骤；不得把官网的自动跳转行为写成 Viewer 行为。持久化失败后的下一次打开不能保证沿用本次选择。 |
+| Viewer `/viewer.html`、`/software_safe.html`、`/` | 有效 `locale` → 有效旧 `language` → 已存偏好 → `en`。三路径共用 `viewer` 存储段。旧入口专用键保持原样，读取时忽略。选语言更新内存、可用的 localStorage、`document.lang` 及 URL；存储/history 失败不抛掉当前选择。 | [locale 模块][r3]；[归一化及内嵌文字][r9]；[主组件][r8] | 当前无浏览器/OS 自动选语言步骤；不得把官网的自动跳转行为写成 Viewer 行为。持久化失败后的下一次打开不能保证沿用本次选择。 |
 | 其他 Viewer pathname | 按当前 pathname 隔离存储段，仍遵循上述 query/存储/默认顺序 | 同一 locale 模块 | 入口映射改变时核 alias 与隔离负例；不擅自扩展共享路径。 |
 | 官网配对页面 | 首次语言判断使用浏览器语言并尊重已有手动选择；只沿页面声明的 `data-locale-en` / `data-locale-zh` 同源目标跳转，保留 query/hash | [site/assets/app.js](../../../site/assets/app.js)与实际页面 | 没有真实配对页不制造目标；`/doc/cn/`、`/doc/en/` 不参与自动跳转。中文故事不因此获得英文版本。 |
 | 公开 Viewer 手册 | 仓库手册是内容真源；`cn` / `en` 是静态只读镜像路径 | [viewer-manual.manual.md](viewer-manual.manual.md)、[site 手册入口](../../site/manual/README.md)、[静态镜像设计](../../site/design.md#static-manual-design) | 修改本文不会自动更新公开镜像。实际采用后，涉及用户操作的变更先核仓库手册，再同步对应中英文页面、锚点和导航；页面生成成功不等于部署生效。 |
 
-Viewer 的文本分散在主组件、[首产物卡](../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome_card.jsx)、[认领选择卡](../../../crates/oasis7_viewer/software_safe_src/agent_claim_choice_card.jsx)、[首次对话预览](../../../crates/oasis7_viewer/software_safe_src/first_chat_unlock_preview.jsx)及两个模型连接面板中。它们有内嵌双语分支，也消费外部状态中的自由文本；当前不能把全部字符串描述为已经集中入库、完成提取或具备逐条缺译检测。
+Viewer 的文本分散在主组件、[首产物卡][r4]、[认领选择卡](../../../crates/oasis7_viewer/software_safe_src/agent_claim_choice_card.jsx)、[首次对话预览](../../../crates/oasis7_viewer/software_safe_src/first_chat_unlock_preview.jsx)及两个模型连接面板中。它们有内嵌双语分支，也消费外部状态中的自由文本；当前不能把全部字符串描述为已经集中入库、完成提取或具备逐条缺译检测。
 
 浏览器模型面板在本基线明确写有 DeepSeek 官方 / `deepseek-flash` 和“OpenRouter 尚未支持”；旧面板属于另一管理路径。该源码事实只限定此消费者，既不撤销产品既定供应商目标，也不证明当前部署已完成真实供应商验收。供应商、模型与能力文案的更新必须随实际能力证据，而不能仅改正文扩大支持声明。
 
@@ -78,19 +78,19 @@ Viewer 的文本分散在主组件、[首产物卡](../../../crates/oasis7_viewe
 | G01 | 控制资格 / control authority | 当前玩家是否有权对目标行动；选中、可见或持有模型 Key 均不产生该资格。 | [Prompt 目标与资格](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-001) |
 | G02 | 本地草稿 / local draft | 尚待玩家确认的输入；填入预设不等于发送或应用，也不自带跨会话保存承诺。 | [草稿与配置](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002) |
 | G03 | Prompt 覆盖值 / Prompt override | 有别于默认值的配置内容；采用、清除及应用范围依当前 authority，不能直译为永久保存。 | [默认与覆盖](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-003) |
-| G04 | 配方 / recipe | 正式方案引用的规则身份，不能用图标、自然语言目标或相似名称代替。 | [同方案绑定](../m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding) |
-| G05 | 批次 / batch | 当前方案与原结果中的批次数量；计划、接受和结算的数量各按来源表达。 | [首局内容来源](first-session-content-delivery.design.md#content-source-boundary) |
-| G06 | 投入、产出、副产物 / inputs, outputs, by-products | 同一配方/结果中的不同项目；实际投入与预计投入不同，副产物不从示例图补全。 | [首局内容来源](first-session-content-delivery.design.md#content-source-boundary) |
-| G07 | 消费账本 / consumption ledger | 本次动作实际使用的账本；不能拿另一余额或背包显示补成本。 | [同方案绑定](../m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding) |
-| G08 | 产出归属 / output ownership | 产出归属于哪个主体；“属于我”不自动证明“由我刚才这次决定造成”。 | [成果与归因](first-session-content-delivery.design.md#outcome-attribution) |
+| G04 | 配方 / recipe | 正式方案引用的规则身份，不能用图标、自然语言目标或相似名称代替。 | [同方案绑定][r1] |
+| G05 | 批次 / batch | 当前方案与原结果中的批次数量；计划、接受和结算的数量各按来源表达。 | [首局内容来源][r7] |
+| G06 | 投入、产出、副产物 / inputs, outputs, by-products | 同一配方/结果中的不同项目；实际投入与预计投入不同，副产物不从示例图补全。 | [首局内容来源][r7] |
+| G07 | 消费账本 / consumption ledger | 本次动作实际使用的账本；不能拿另一余额或背包显示补成本。 | [同方案绑定][r1] |
+| G08 | 产出归属 / output ownership | 产出归属于哪个主体；“属于我”不自动证明“由我刚才这次决定造成”。 | [成果与归因][r10] |
 | G09 | 生产结算 / production settlement | 已由原权威确认的生产结果；接受、进度动画或余额变化不能替代匹配结算。 | [首产物结算](../../game/gameplay/gameplay-industrial-starter-completion-contract.prd.md#3-五阶段结算表) |
-| G10 | 稳定运行 / stable operation | 需另行验证的持续能力；一笔结算不等于稳定运行。 | [成果与归因](first-session-content-delivery.design.md#outcome-attribution) |
+| G10 | 稳定运行 / stable operation | 需另行验证的持续能力；一笔结算不等于稳定运行。 | [成果与归因][r10] |
 | G11 | 交付 / delivery | 原目标要求的交付事实；生产、入账、候选开放不能自动写成交付完成。 | [首产物边界](../../game/gameplay/gameplay-industrial-starter-completion-contract.prd.md#4-currenttarget-evidence-cutline) |
-| G12 | 候选资格 / candidate eligibility | 可以评估后继候选；仍需当前材料、用电、授权等建设条件。 | [现有成果卡](../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome_card.jsx) |
-| G13 | 原操作记录 / original operation record | 发起过的同一操作及其权威结果；此处“原件”不是美术源文件，也不是新建的一笔请求。 | [原请求回读](viewer-control-plane-split-live-playback.design.md#gameplay-original-result-lookup) |
+| G12 | 候选资格 / candidate eligibility | 可以评估后继候选；仍需当前材料、用电、授权等建设条件。 | [现有成果卡][r4] |
+| G13 | 原操作记录 / original operation record | 发起过的同一操作及其权威结果；此处“原件”不是美术源文件，也不是新建的一笔请求。 | [原请求回读][r5] |
 | G14 | 执行方 / executor | 在既有任务与授权内执行 Agent 循环的一方；模型供应商和游戏世界 authority 是不同主体。 | [模型就绪边界](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003) |
-| G15 | 模型供应商 / model provider | 接收模型数据、按其账户计费的服务方；模型名称或路由不能隐去实际接收范围。 | [凭证与费用](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002) |
-| G16 | 已报告用量、估计费用 / reported usage, estimated cost | 可取得的用量与费用估计分开；未知不填零，应用预算不等于供应商账户硬封顶。 | [凭证与费用](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002) |
+| G15 | 模型供应商 / model provider | 接收模型数据、按其账户计费的服务方；模型名称或路由不能隐去实际接收范围。 | [凭证与费用][r2] |
+| G16 | 已报告用量、估计费用 / reported usage, estimated cost | 可取得的用量与费用估计分开；未知不填零，应用预算不等于供应商账户硬封顶。 | [凭证与费用][r2] |
 
 专业审读先核事实，再核自然语言。`Agent`、`Smelter MK1`、`Assembler MK1`、供应商品牌和实际模型 ID 保留当前正式身份；需要解释时加说明，不悄悄改名。若其他目录随后给出已采纳译名，本专题引用那个目录并更新说明，不能维持冲突的第二份真值。
 
@@ -309,3 +309,14 @@ Viewer [viewer.html](../../../crates/oasis7_viewer/viewer.html)当前定义 body
 需要产品决定的边界是新增正式语言、自动翻译玩家/Agent 原文、跨设备语言偏好、改变正式支持范围，以及新增设置/帮助产品能力。现有中英文、未知结果、权限和费用义务已经采纳，缺少实现或证据时应补齐，不再作为待产品决定搁置。
 
 浏览器 BYOK 的当前源码与旧专业设计中的迁移状态可能不处于同一更新点；采用方要沿实际候选、组件与原实施证据核对，不用本专题重写原产品/专业状态。原实现的任何权限、原件查询、存储或停止错误仍由相应技术 owner 修复，不能靠翻译弱化义务。与页面重构或模型迁移同时实施时，复用实际合入后的消费者和版本，保持本文锚点与内容职责稳定。
+
+[r1]: ../m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding
+[r2]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002
+[r3]: ../../../crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.js
+[r4]: ../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome_card.jsx
+[r5]: viewer-control-plane-split-live-playback.design.md#gameplay-original-result-lookup
+[r6]: viewer-page-module-design-2026-06-18.design.md#uiux-secondary-help-privacy
+[r7]: first-session-content-delivery.design.md#content-source-boundary
+[r8]: ../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx
+[r9]: ../../../crates/oasis7_viewer/software_safe_src/legacy_core.js
+[r10]: first-session-content-delivery.design.md#outcome-attribution

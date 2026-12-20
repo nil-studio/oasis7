@@ -228,7 +228,7 @@ SSHPASS="$P2PARCH6_STORAGE_SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking
 - 三端在复位后重新汇合到同一链：
   - observer/sequencer/storage 在 `height≈39` 时的 `last_block_hash` 已统一为 `f2fa1b0f7e2ded6e922a1a461cc35656df2c8054166adad8c9fc873f1d618e18`
 
-### 更新结论
+### 更新结论（清零复位）
 
 - 当前三节点真实环境已经不再受“旧 execution/storage 持久态互相污染”的阻断，可在保留身份配置的前提下重新建立一致链并持续推进。
 - 这次通过的是“干净运行态 triad 自愈与推进”验证，不等于“旧链历史 execution 数据已被迁移恢复”；旧持久态仍属于另一个恢复议题。
@@ -311,7 +311,7 @@ SSHPASS="$P2PARCH6_STORAGE_SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking
 
 ## 2026-04-09 peer-head warmup skip 追加验证
 
-### 补丁内容
+### 补丁内容（warmup skip）
 
 - 在 `enforce_storage_challenge_gate()` 中新增一条更窄的 warmup 短路：
   - 当 `committed_height < STORAGE_GATE_NETWORK_WARMUP_HEIGHT`
@@ -322,7 +322,7 @@ SSHPASS="$P2PARCH6_STORAGE_SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking
   - `7401ef56-storage-gate-peer-head-warmup-skip-20260409`
   - `sha256=423ab45ad2a49606ff89f2551f950b7d3f4de817228c76eb7f57e69702e7e92a`
 
-### rollout 与清态
+### rollout 与清态（warmup skip）
 
 - rollout 后再次按相同策略统一清态，只保留身份配置：
   - observer：`/opt/oasis7/p2p-triad-local/backups/config-20260409-201039-storage-gate-peer-head-warmup-skip-reset.tgz`
@@ -330,7 +330,7 @@ SSHPASS="$P2PARCH6_STORAGE_SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking
   - storage：`/opt/oasis7/p2p-triad/backups/config-20260409-201039-storage-gate-peer-head-warmup-skip-reset-storage.tgz`
 - 三端 `current/bin/oasis7_chain_runtime` 均已切到同一 hash：`423ab45ad2a49606ff89f2551f950b7d3f4de817228c76eb7f57e69702e7e92a`
 
-### 结果
+### 结果（warmup skip）
 
 - 短窗 `./.tmp/p2p_real_env_triad/20260409-201221/summary.md`：
   - observer：`2 -> 5`
@@ -345,7 +345,7 @@ SSHPASS="$P2PARCH6_STORAGE_SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking
   - 三端 `last_error` 仍为 `(none)`
 - 这次最关键的变化是：sequencer 已明确越过上一版 warmup binary 的 `8 -> 13` 停点，说明“warmup 且无 peer head 时直接跳过 network probe”这条修正命中了当前 startup-ordering 残留。
 
-### 现场核对
+### 现场核对（warmup skip）
 
 - 中窗结束后即刻读取链状态，三端仍继续推进：
   - observer：`committed_height=19`、`network_committed_height=19`、`known_peer_heads=2`
@@ -356,7 +356,7 @@ SSHPASS="$P2PARCH6_STORAGE_SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking
   - `validate_peer_commit_execution_binding()` 会拒绝缺少 execution hashes 的 peer commit
   - 当前 triad 中只有 sequencer 具备 execution side，observer/storage 不具备，因此 sequencer 不记它们的 `peer_heads` 是可解释现象；observer/storage 反而仍能继续记录来自 sequencer 的 peer head
 
-### 更新结论
+### 更新结论（warmup skip）
 
 - 这次补丁已经把当前三节点真实环境里的主 stall 从“高度 `13/14` 左右的启动 gate 误杀”移除掉。
 - 现阶段更值得继续追的不是再放宽 warmup，也不是把 `sequencer known_peer_heads=0` 直接当成 bug，而是继续看更长时间窗下是否还会出现新的后续停点。
@@ -374,7 +374,7 @@ SSHPASS="$P2PARCH6_STORAGE_SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking
   - 同窗还伴随 `fetch-blob no connected peers` 与 `gap sync height 76 ... fetch-commit no connected peers`
 - 这说明上一版虽然打掉了 `13/14` 停点，但在更高高度上仍被“只拿到 1 个远端样本、却要求 2 个 match”的 gate 卡住。
 
-### 补丁内容
+### 补丁内容（single-match）
 
 - 已把 network gate 再收窄一层：
   - 当节点启用了 `require_peer_execution_hashes`
@@ -385,14 +385,14 @@ SSHPASS="$P2PARCH6_STORAGE_SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking
   - `7401ef56-storage-gate-peer-headless-single-match-20260409`
   - `sha256=6acd6fad174ea07be42bc19dbe24bc0f567faf28b36253100ba0811e303d29d0`
 
-### rollout 与清态
+### rollout 与清态（single-match）
 
 - rollout 后再次统一清态，只保留身份配置：
   - observer：`/opt/oasis7/p2p-triad-local/backups/config-20260409-205259-storage-gate-peer-headless-single-match-reset.tgz`
   - sequencer：`/opt/oasis7/p2p-triad/backups/config-20260409-205259-storage-gate-peer-headless-single-match-reset-sequencer.tgz`
   - storage：`/opt/oasis7/p2p-triad/backups/config-20260409-205259-storage-gate-peer-headless-single-match-reset-storage.tgz`
 
-### 结果
+### 结果（single-match）
 
 - 短窗 `./.tmp/p2p_real_env_triad/20260409-205400/summary.md`：
   - observer：`2 -> 4`
@@ -407,7 +407,7 @@ SSHPASS="$P2PARCH6_STORAGE_SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking
   - 整窗三端 `last_error=(none)`
 - 最关键的变化是：上一版在 `height≈75` 暴露的 sequencer stall，这一版在等长窗口内没有再出现。
 
-### 现场核对
+### 现场核对（single-match）
 
 - 长窗结束后立即读取链状态，三端仍继续一起前进：
   - observer：`h=38`、`nh=38`、`last_error=null`
@@ -415,7 +415,7 @@ SSHPASS="$P2PARCH6_STORAGE_SSH_PASSWORD" sshpass -e ssh -o StrictHostKeyChecking
   - storage：`h=39`、`nh=39`、`last_error=null`
 - `sequencer known_peer_heads=0` 仍保持不变，但在这版 evidence 中继续没有演化成新阻断。
 
-### 更新结论
+### 更新结论（single-match）
 
 - 当前这版已经把已知的两层真实环境 stall 都压掉了：
   - 启动早期 `13/14` 左右的 warmup gate 误杀
