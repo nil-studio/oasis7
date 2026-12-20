@@ -250,6 +250,7 @@ pub(crate) struct FrozenFactoryWearRow {
     pub maintenance: u64,
     pub slots: u64,
     pub jobs: u64,
+    pub site_wear_bps: u32,
     pub exempt: bool,
 }
 
@@ -264,14 +265,16 @@ type WorkloadReader<'a> =
 
 /// Host-owned `SourcePort` + `SinkPort` domain adapter for `factory-wear` v1.
 ///
-/// Freezes a minimal read-only projection of factories + workload (without cloning
-/// `World`), preserves duplicate embedded `factory_id` rows ordered by
-/// `(factory_id, outer_key)`, validates terminal `[loss_ppm]` rows all-or-nothing,
+/// Freezes a minimal read-only projection of factories + workload + spatial
+/// site wear multipliers (without cloning `World`), preserves duplicate embedded
+/// `factory_id` rows ordered by `(factory_id, outer_key)`, validates terminal
+/// `[loss_ppm]` rows all-or-nothing, applies host-owned `site_wear_bps` scaling,
 /// and stages `FactoryDurabilityChanged` bodies only for non-zero losses.
 pub(crate) struct FactoryWearDomainAdapter<'a> {
     world: &'a World,
     tick_time: WorldTime,
     workload_reader: Option<Box<WorkloadReader<'a>>>,
+    site_wear_overrides: Option<BTreeMap<String, u32>>,
     frozen_binding: Option<ExecutionBinding>,
     frozen_rows: Vec<FrozenFactoryWearRow>,
     staged: bool,
@@ -284,6 +287,24 @@ impl<'a> FactoryWearDomainAdapter<'a> {
             world,
             tick_time,
             workload_reader: None,
+            site_wear_overrides: None,
+            frozen_binding: None,
+            frozen_rows: Vec::new(),
+            staged: false,
+            staged_event_bodies: Vec::new(),
+        }
+    }
+
+    pub(crate) fn with_site_wear_overrides(
+        world: &'a World,
+        tick_time: WorldTime,
+        overrides: BTreeMap<String, u32>,
+    ) -> Self {
+        Self {
+            world,
+            tick_time,
+            workload_reader: None,
+            site_wear_overrides: Some(overrides),
             frozen_binding: None,
             frozen_rows: Vec::new(),
             staged: false,
@@ -299,6 +320,7 @@ impl<'a> FactoryWearDomainAdapter<'a> {
             world,
             tick_time,
             workload_reader: Some(Box::new(reader)),
+            site_wear_overrides: None,
             frozen_binding: None,
             frozen_rows: Vec::new(),
             staged: false,
@@ -518,6 +540,16 @@ impl SourcePort for FactoryWearDomainAdapter<'_> {
             .try_reserve_exact(factory_count)
             .map_err(|_| PortError::Limit)?;
 
+        let mut hot_spatial = if any_eligible && self.site_wear_overrides.is_none() {
+            Some(
+                crate::world::economy::factory_depreciation::HotSpatialWearSweep::new(
+                    &self.world.state,
+                ),
+            )
+        } else {
+            None
+        };
+
         for (outer_key, factory) in ordered {
             let built_at = factory.built_at;
             let current_ppm = factory
@@ -526,14 +558,26 @@ impl SourcePort for FactoryWearDomainAdapter<'_> {
             let maintenance = factory.spec.maintenance_per_tick.max(0) as u64;
             let slots = u64::from(factory.spec.recipe_slots.max(1));
             let exempt = built_at >= self.tick_time || current_ppm == 0 || maintenance == 0;
-            let jobs = if exempt {
-                0
+            let (jobs, site_wear_bps) = if exempt {
+                (0, 10_000)
             } else {
-                active_jobs_map
+                let row_jobs = active_jobs_map
                     .as_ref()
                     .and_then(|map| map.get(factory.factory_id.as_str()).copied())
                     .unwrap_or(0)
-                    .max(0) as u64
+                    .max(0) as u64;
+                let wear = if let Some(overrides) = self.site_wear_overrides.as_ref() {
+                    overrides
+                        .get(factory.site_id.as_str())
+                        .copied()
+                        .unwrap_or(10_000)
+                        .max(10_000)
+                } else if let Some(sw) = hot_spatial.as_mut() {
+                    sw.wear_bps(&factory.site_id, self.tick_time).max(10_000)
+                } else {
+                    10_000
+                };
+                (row_jobs, wear)
             };
 
             col_built_at.push(built_at);
@@ -549,6 +593,7 @@ impl SourcePort for FactoryWearDomainAdapter<'_> {
                 maintenance,
                 slots,
                 jobs,
+                site_wear_bps,
                 exempt,
             });
         }
@@ -569,6 +614,18 @@ impl SourcePort for FactoryWearDomainAdapter<'_> {
         self.frozen_rows = meta_rows;
         Ok(frozen)
     }
+}
+
+fn apply_host_site_wear_bps(guest_loss_ppm: u64, site_wear_bps: u32, current_ppm: u64) -> u64 {
+    if guest_loss_ppm == 0 || site_wear_bps <= 10_000 {
+        return guest_loss_ppm.min(current_ppm);
+    }
+    let scaled = (u128::from(guest_loss_ppm) * u128::from(site_wear_bps)).div_ceil(10_000);
+    let clamped = scaled.clamp(
+        u128::from(guest_loss_ppm),
+        u128::from(FACTORY_DURABILITY_PPM_MAX_U64),
+    ) as u64;
+    clamped.min(current_ppm)
 }
 
 impl SinkPort for FactoryWearDomainAdapter<'_> {
@@ -611,12 +668,14 @@ impl SinkPort for FactoryWearDomainAdapter<'_> {
             .try_reserve_exact(nonzero_count)
             .map_err(|_| PortError::Limit)?;
         for (meta, &loss_ppm) in self.frozen_rows.iter().zip(loss_col.iter()) {
-            if loss_ppm == 0 {
+            let effective_loss_ppm =
+                apply_host_site_wear_bps(loss_ppm, meta.site_wear_bps, meta.current_ppm);
+            if effective_loss_ppm == 0 {
                 continue;
             }
             let next_ppm = meta
                 .current_ppm
-                .checked_sub(loss_ppm)
+                .checked_sub(effective_loss_ppm)
                 .ok_or(PortError::InvalidData)?;
             bodies.push(WorldEventBody::Domain(
                 DomainEvent::FactoryDurabilityChanged {
