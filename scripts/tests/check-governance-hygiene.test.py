@@ -619,6 +619,75 @@ class RustHygieneGitHubIssueTests(unittest.TestCase):
         self.assertEqual(sleeps, [0.5, 1.0])
         self.assertIn("503", detail)
 
+    def test_fetch_github_issue_status_retries_and_degrades_on_http_exception(self) -> None:
+        import http.client
+
+        class FakeIncompleteResp:
+            def read(self) -> bytes:
+                raise http.client.IncompleteRead(b'{"state":', 32)
+
+            def __enter__(self) -> "FakeIncompleteResp":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        class FakeGoodResp:
+            def read(self) -> bytes:
+                return json.dumps({"state": "open"}).encode("utf-8")
+
+            def __enter__(self) -> "FakeGoodResp":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        # Transient IncompleteRead on attempt 1 followed by valid response on attempt 2 succeeds
+        flaky_attempts = 0
+        flaky_sleeps: list[float] = []
+
+        def flaky_opener(req: object, timeout: float = 8.0) -> object:
+            nonlocal flaky_attempts
+            flaky_attempts += 1
+            if flaky_attempts == 1:
+                return FakeIncompleteResp()
+            return FakeGoodResp()
+
+        st_recovered, detail_recovered = rust_hygiene.fetch_github_issue_status(
+            "nil-studio/oasis7",
+            9169,
+            "tok",
+            max_retries=2,
+            opener=flaky_opener,
+            sleep_fn=flaky_sleeps.append,
+        )
+        self.assertEqual(st_recovered, "open")
+        self.assertEqual(detail_recovered, "")
+        self.assertEqual(flaky_attempts, 2)
+        self.assertEqual(flaky_sleeps, [0.5])
+
+        # Persistent IncompleteRead across all retries degrades to warn instead of raising
+        fail_attempts = 0
+        fail_sleeps: list[float] = []
+
+        def always_incomplete(req: object, timeout: float = 8.0) -> object:
+            nonlocal fail_attempts
+            fail_attempts += 1
+            return FakeIncompleteResp()
+
+        st_warn, detail_warn = rust_hygiene.fetch_github_issue_status(
+            "nil-studio/oasis7",
+            9171,
+            "tok",
+            max_retries=2,
+            opener=always_incomplete,
+            sleep_fn=fail_sleeps.append,
+        )
+        self.assertEqual(st_warn, "warn")
+        self.assertEqual(fail_attempts, 3)
+        self.assertEqual(fail_sleeps, [0.5, 1.0])
+        self.assertIn("IncompleteRead", detail_warn)
+
     def test_check_allow_dead_code_github_issue_verification(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
