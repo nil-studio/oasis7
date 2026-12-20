@@ -74,7 +74,7 @@ impl<'a> IncrementalObjectStore<'a> {
     /// The GEN verifier completes the actual capability publication before any
     /// retained original. Both opening barriers belong to this operation loan.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn open_for_durability(
+    pub fn open_for_durability(
         pages: &'a IncrementalPageStore,
         io: &mut PageIoBudget,
         cancelled: &AtomicBool,
@@ -118,7 +118,7 @@ impl<'a> IncrementalObjectStore<'a> {
 }
 
 impl IncrementalObjectStore<'_> {
-    pub(crate) fn allocation_budget(&self) -> &MemoryBudget {
+    pub fn allocation_budget(&self) -> &MemoryBudget {
         &self.pages.memory
     }
 

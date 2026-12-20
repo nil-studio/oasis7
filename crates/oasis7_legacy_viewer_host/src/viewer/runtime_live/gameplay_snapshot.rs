@@ -1,7 +1,4 @@
-use crate::runtime::{
-    FactoryProductionFailureDispositionV1, FactoryProductionStatus, FactoryState, IndustryStage,
-    WorldState,
-};
+use crate::runtime::{FactoryProductionStatus, IndustryStage, WorldState};
 use crate::runtime_host::archive::{
     PlayerAgentClaimSnapshot, PlayerGameplayCausalityKind, PlayerGameplayExecutionState,
     PlayerGameplayFactoryProductionFailureDisposition, PlayerGameplayGoalKind,
@@ -225,47 +222,6 @@ fn finalize_player_gameplay_snapshot(
     gameplay
 }
 
-fn is_fresh_factory_production_failure_disposition(
-    state: &WorldState,
-    factory: &FactoryState,
-    disposition: &FactoryProductionFailureDispositionV1,
-) -> bool {
-    let production = &factory.production;
-    // The durable disposition and the factory's current blocker record are
-    // the freshness authority. A sibling recipe can complete after this
-    // product-validation loss and transition the aggregate status to Idle
-    // without clearing the still-current consumed/lost inputs. Do not hide
-    // that recovery card merely because the aggregate status changed.
-    // `active_jobs` is an aggregate across recipe slots and may include an
-    // unrelated sibling that is still running. The failed job's own identity
-    // and absence from pending jobs remain the freshness checks below.
-    production.current_job_id.is_none()
-        && production.current_recipe_id.is_none()
-        && production
-            .current_blocker_action_id
-            .is_none_or(|action_id| action_id == disposition.action_id)
-        && production.current_blocker_kind.as_deref() == Some(disposition.blocker_kind.as_str())
-        && production.current_blocker_detail.as_deref() == Some(disposition.blocker_detail.as_str())
-        && !state
-            .pending_recipe_jobs
-            .contains_key(&disposition.action_id)
-}
-fn latest_fresh_requester_failure_disposition<'a>(
-    state: &'a WorldState,
-    requester_agent_id: &str,
-) -> Option<&'a FactoryProductionFailureDispositionV1> {
-    state
-        .factory_production_failure_dispositions
-        .iter()
-        .rev()
-        .find_map(|(_, disposition)| {
-            let factory = state.factories.get(disposition.factory_id.as_str())?;
-            (disposition.requester_agent_id == requester_agent_id
-                && factory.builder_agent_id == requester_agent_id
-                && is_fresh_factory_production_failure_disposition(state, factory, disposition))
-            .then_some(disposition)
-        })
-}
 #[expect(clippy::too_many_arguments, reason = "DTO mapping")]
 pub(super) fn build_player_gameplay_snapshot(
     state: &WorldState,
@@ -303,7 +259,7 @@ pub(super) fn build_player_gameplay_snapshot(
     let primary_factory = industry::primary_factory(state, &capability);
     let factory_production_failure_disposition =
         controlled_agent_id.and_then(|requester_agent_id| {
-            latest_fresh_requester_failure_disposition(state, requester_agent_id).map(
+            industry::latest_fresh_requester_failure_disposition(state, requester_agent_id).map(
                 |disposition| PlayerGameplayFactoryProductionFailureDisposition {
                     action_id: disposition.action_id.to_string(),
                     requester_agent_id: disposition.requester_agent_id.clone(),
@@ -351,6 +307,7 @@ pub(super) fn build_player_gameplay_snapshot(
         let disabled_reason = gameplay_disabled_reason
             .unwrap_or("gameplay requires runtime live server running with --llm");
         return finalize(PlayerGameplaySnapshot {
+            flywheel: None,
             canonical_agent_chat: None,
             recipe_substitution: None,
             stage_id: PlayerGameplayStageId::FirstSessionLoop,
@@ -492,6 +449,7 @@ pub(super) fn build_player_gameplay_snapshot(
             action.disabled_reason = Some(disabled_reason.clone());
         }
         return finalize(PlayerGameplaySnapshot {
+            flywheel: None,
             canonical_agent_chat: None,
             recipe_substitution: None,
                 stage_id: PlayerGameplayStageId::FirstSessionLoop,
@@ -569,6 +527,7 @@ pub(super) fn build_player_gameplay_snapshot(
             action.label = "Advance 1 step to create the first world feedback".to_string();
         }
         return finalize(PlayerGameplaySnapshot {
+            flywheel: None,
             canonical_agent_chat: None,
             recipe_substitution: None,
             stage_id: PlayerGameplayStageId::FirstSessionLoop,
@@ -653,6 +612,7 @@ pub(super) fn build_player_gameplay_snapshot(
             )
         };
         return finalize(PlayerGameplaySnapshot {
+            flywheel: None,
             canonical_agent_chat: None,
             recipe_substitution: None,
             stage_id: PlayerGameplayStageId::PostOnboarding,
@@ -749,6 +709,7 @@ pub(super) fn build_player_gameplay_snapshot(
                     )
                 };
                 return finalize(PlayerGameplaySnapshot {
+            flywheel: None,
             canonical_agent_chat: None,
             recipe_substitution: None,
                     stage_id: PlayerGameplayStageId::PostOnboarding,
@@ -812,6 +773,7 @@ pub(super) fn build_player_gameplay_snapshot(
             }
             IndustryStage::ScaleOut => {
                 return finalize(PlayerGameplaySnapshot {
+            flywheel: None,
             canonical_agent_chat: None,
             recipe_substitution: None,
                     stage_id: PlayerGameplayStageId::PostOnboarding,
@@ -878,6 +840,7 @@ pub(super) fn build_player_gameplay_snapshot(
             }
             IndustryStage::Governance => {
                 return finalize(PlayerGameplaySnapshot {
+            flywheel: None,
             canonical_agent_chat: None,
             recipe_substitution: None,
                     stage_id: PlayerGameplayStageId::PostOnboarding,
@@ -946,6 +909,7 @@ pub(super) fn build_player_gameplay_snapshot(
     }
     if has_recipe_running {
         return finalize(PlayerGameplaySnapshot {
+            flywheel: None,
             canonical_agent_chat: None,
             recipe_substitution: None,
             stage_id: PlayerGameplayStageId::PostOnboarding,
@@ -1009,6 +973,7 @@ pub(super) fn build_player_gameplay_snapshot(
     }
     if has_factory_ready {
         return finalize(PlayerGameplaySnapshot {
+            flywheel: None,
             canonical_agent_chat: None,
             recipe_substitution: None,
             stage_id: PlayerGameplayStageId::PostOnboarding,
@@ -1072,6 +1037,7 @@ pub(super) fn build_player_gameplay_snapshot(
     }
     if has_material_flow {
         return finalize(PlayerGameplaySnapshot {
+            flywheel: None,
             canonical_agent_chat: None,
             recipe_substitution: None,
             stage_id: PlayerGameplayStageId::PostOnboarding,
@@ -1134,6 +1100,7 @@ pub(super) fn build_player_gameplay_snapshot(
         });
     }
     finalize(PlayerGameplaySnapshot {
+            flywheel: None,
             canonical_agent_chat: None,
             recipe_substitution: None,
         stage_id: PlayerGameplayStageId::PostOnboarding,

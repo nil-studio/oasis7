@@ -707,6 +707,43 @@ fn expired_orphan_without_proof_can_only_lookup_exact_original() {
 }
 
 #[test]
+fn orphan_dispatch_requires_exact_active_turn_request_and_signed_correlation() {
+    let (mut sidecar, _, _, lease, path) = orphan_service_fixture();
+    let id = sidecar.test_original_orphan_dispatch("agent-a").unwrap();
+    let saved = sidecar.provider_scheduler_pending[&id].clone();
+    let original = sidecar.provider_contexts["agent-a"].clone();
+    let mut changed = original.clone();
+    changed.turn_context.agent_turn_id.push_str("-other");
+    sidecar.provider_contexts.insert("agent-a".into(), changed);
+    assert!(sidecar.test_original_orphan_dispatch("agent-a").is_err());
+    sidecar
+        .provider_contexts
+        .insert("agent-a".into(), original.clone());
+
+    let active = sidecar.provider_active_turns.get_mut("agent-a").unwrap();
+    active.request_context.transport_attempt += 1;
+    assert!(sidecar.test_original_orphan_dispatch("agent-a").is_err());
+    sidecar
+        .provider_active_turns
+        .insert("agent-a".into(), original);
+    assert_eq!(
+        sidecar.test_original_orphan_dispatch("agent-a").unwrap(),
+        id
+    );
+
+    let pending = sidecar.provider_scheduler_pending.get_mut(&id).unwrap();
+    pending.correlation.payload_digest.push_str("-other");
+    assert!(sidecar.test_original_orphan_dispatch("agent-a").is_err());
+    assert_eq!(
+        sidecar.provider_scheduler_pending[&id].payload,
+        saved.payload
+    );
+    assert_eq!(sidecar.provider_cognition_lease("agent-a"), Some(lease));
+    assert!(sidecar.runner.is_none());
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
 fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runtime() {
     let (mut sidecar, _, _, _, path) = orphan_service_fixture();
     let proof = terminal_orphan_proof(&sidecar);
@@ -770,7 +807,7 @@ fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runt
     // The stored context cannot substitute for the original scheduler agent.
     // Exercise the shared check independently of checkpoint validation.
     let validate = oasis7_game_client::world_service_client::validate_terminal_prefix_identity::<
-        crate::world_service::client::ServiceClientProfile,
+        oasis7_game_client::read_projection::WorldReadProjectionV1,
     >;
     let id = sidecar.test_original_orphan_dispatch("agent-a").unwrap();
     let pending = sidecar.provider_scheduler_pending.get_mut(&id).unwrap();

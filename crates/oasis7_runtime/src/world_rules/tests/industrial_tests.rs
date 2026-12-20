@@ -199,7 +199,7 @@ fn twelve_legal_ticks_produce_lot_and_delivery_settles_frozen_claim_once() {
     assert_eq!(state, restored);
     apply(&mut state, &e, 25);
     assert_eq!(state.main_token_balances["owner"].liquid_balance, funds);
-    assert_err_contains(
+    assert!(matches!(
         PreparedWorldRule::prepare(
             &state,
             &event(
@@ -209,8 +209,8 @@ fn twelve_legal_ticks_produce_lot_and_delivery_settles_frozen_claim_once() {
             ),
             25,
         ),
-        "order_already_delivered",
-    );
+        Err(crate::WorldError::ResourceBalanceInvalid { reason }) if reason == "order_terminal:Delivered"
+    ));
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -399,7 +399,7 @@ fn raw_identity_registration_cannot_forge_manufactured_target() {
     let mut state = industrial_fixture();
     let id = reserve(&mut state);
     let target = order(&state, &id).target_agent_id.clone();
-    assert_err_contains(
+    assert!(matches!(
         state.apply_domain_event(
             &DomainEvent::AgentRegistered {
                 registration_contract_version: 1,
@@ -408,8 +408,8 @@ fn raw_identity_registration_cannot_forge_manufactured_target() {
             },
             11,
         ),
-        "agent",
-    );
+        Err(crate::WorldError::ResourceBalanceInvalid { reason }) if reason == "industrial_identity_requires_delivery"
+    ));
 }
 
 #[cfg(feature = "test_tier_full")]

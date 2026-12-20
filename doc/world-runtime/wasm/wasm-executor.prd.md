@@ -8,41 +8,41 @@
 <a id="sr2-acceptance"></a>
 ## SR2 具体目标验收与专业承接
 
-> **SR2 领域用例共用边界**：以下五组专业接受条件的目标字段、算法与恢复条件统一由 [interface 有效执行 core / wrapper 合同](wasm-interface.md#sr2-execution-contract)承接；`required` codec/deterministic fixture 与 `full` actual finality/candidate artifacts 属于不同验证层，本次仅文档采纳、未运行。
+> **SR2 领域用例共用边界**：以下五组专业接受条件的目标字段、算法与恢复条件统一由 [interface 有效执行 core / wrapper 合同][r3]承接；`required` codec/deterministic fixture 与 `full` actual finality/candidate artifacts 属于不同验证层，本次仅文档采纳、未运行。
 
 <a id="sr2-domain-case-1"></a>
 
 ### RCP-01 / RCP-02 专业接受条件
 
-输入：wrong request/target/block/digest、不可获取 proof、local signer/provider/CI 伪装。断言：不计 success；external trust/finality 检查失败；新 effects=0。精确设计见 [RCP-01 / RCP-02 合同](wasm-interface.md#sr2-execution-contract)；跨域 proof/publication 外部接收器见 [host publication](wasm-executor.design.md#sr2-host-publication)。
+输入：wrong request/target/block/digest、不可获取 proof、local signer/provider/CI 伪装。断言：不计 success；external trust/finality 检查失败；新 effects=0。精确设计见 [RCP-01 / RCP-02 合同][r3]；跨域 proof/publication 外部接收器见 [host publication](wasm-executor.design.md#sr2-host-publication)。
 
 <a id="sr2-domain-case-2"></a>
 
 ### MIG-01 / MIG-02 / MIG-03 专业接受条件
 
-输入：wrong from/to/hash、oversize/noncanonical output、namespace/caller forgery、旧 bytes 跨迁移 restart。断言：拒绝完整 staged publication；old bytes 保留；重放 recorded hashes 一致。精确设计见 [MIG-01..03 合同](wasm-interface.md#sr2-execution-contract)；跨域外部接收器见 [migration publication](../module/module-lifecycle.md#sr2-migration-publication)。
+输入：wrong from/to/hash、oversize/noncanonical output、namespace/caller forgery、旧 bytes 跨迁移 restart。断言：拒绝完整 staged publication；old bytes 保留；重放 recorded hashes 一致。精确设计见 [MIG-01..03 合同][r3]；跨域外部接收器见 [migration publication](../module/module-lifecycle.md#sr2-migration-publication)。
 
 <a id="sr2-domain-case-3"></a>
 
 ### MET-01 / MET-02 专业接受条件
 
-输入：历史 commit 后改价、overflow/fuel/balance 不足、unordered 访问。断言：历史费用不变；提交前拒绝；free coefficient 不抹 actual access。精确设计见 [MET-01 / MET-02 合同](wasm-interface.md#sr2-execution-contract)；跨域外部接收器见 [metering contract](wasm-interface.md#sr2-metering-contract)。
+输入：历史 commit 后改价、overflow/fuel/balance 不足、unordered 访问。断言：历史费用不变；提交前拒绝；free coefficient 不抹 actual access。精确设计见 [MET-01 / MET-02 合同][r3]；跨域外部接收器见 [metering contract](wasm-interface.md#sr2-metering-contract)。
 
 <a id="sr2-domain-case-4"></a>
 
 ### ENC-01 专业接受条件
 
-输入：UTF8 > 256 bytes、U64 max/max+1/`>2^53`/leading0/exponent、GitHash 混用/tree swap、scope 冲突。断言：strict receiver 拒绝；max lossless roundtrip；CBOR/JSON shape 区分。精确设计见 [ENC-01 合同](wasm-interface.md#sr2-execution-contract)；跨域外部接收器见 [GWSC negative matrix](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-qa-negative-matrix)。
+输入：UTF8 > 256 bytes、U64 max/max+1/`>2^53`/leading0/exponent、GitHash 混用/tree swap、scope 冲突。断言：strict receiver 拒绝；max lossless roundtrip；CBOR/JSON shape 区分。精确设计见 [ENC-01 合同][r3]；跨域外部接收器见 [GWSC negative matrix](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-qa-negative-matrix)。
 
 <a id="sr2-domain-case-5"></a>
 
 ### HASH-01 专业接受条件
 
-输入：detached inclusion 变化、circular inclusion 进入 core、matching digest 错误 proof body、locator 改变。断言：同 core IDs 稳定；fake inclusion 拒绝；same bytes locator 不改变 content identity。精确设计见 [HASH-01 合同](wasm-interface.md#sr2-execution-contract)；跨域外部接收器见 [DC-5 semantic validator](wasm-executor.design.md#sr2-dc5-semantic-validator)。
+输入：detached inclusion 变化、circular inclusion 进入 core、matching digest 错误 proof body、locator 改变。断言：同 core IDs 稳定；fake inclusion 拒绝；same bytes locator 不改变 content identity。精确设计见 [HASH-01 合同][r3]；跨域外部接收器见 [DC-5 semantic validator](wasm-executor.design.md#sr2-dc5-semantic-validator)。
 
-既有所有成功标准、验收、limits、公式、historical identities 和能力限制保留；下表逐项承接到 [精确 target 设计](wasm-interface.md#sr2-execution-contract)，typed 字段共用 [interface types](wasm-interface.md#sr2-types)；build/signature/SDK/metrics 局部结果均不证明 canonical 世界效果。
+既有所有成功标准、验收、limits、公式、historical identities 和能力限制保留；下表逐项承接到 [精确 target 设计][r3]，typed 字段共用 [interface types](wasm-interface.md#sr2-types)；build/signature/SDK/metrics 局部结果均不证明 canonical 世界效果。
 
-> <a id="exec-prd-sr2-shared"></a>**下表 15 项条款共用设计接收与验证边界**：① **设计接收**：全部承接至 [本域执行合同](wasm-interface.md#sr2-execution-contract)，下方第 4–7 章继续规定具体 limits/policy/tooling；② **验证范围**：`E1–E14` 局部回归入口均为 [oasis7_wasm_executor/src/tests.rs](../../../crates/oasis7_wasm_executor/src/tests.rs)，`PRD-ENGINEERING-006` 执行 `./scripts/doc-governance-check.sh`，完整目标场景见配对设计 `§11.1` / `§12`（本次仅文档采纳，运行 proof 未执行）。
+> <a id="exec-prd-sr2-shared"></a>**下表 15 项条款共用设计接收与验证边界**：① **设计接收**：全部承接至 [本域执行合同][r3]，下方第 4–7 章继续规定具体 limits/policy/tooling；② **验证范围**：`E1–E14` 局部回归入口均为 [oasis7_wasm_executor/src/tests.rs](../../../crates/oasis7_wasm_executor/src/tests.rs)，`PRD-ENGINEERING-006` 执行 `./scripts/doc-governance-check.sh`，完整目标场景见配对设计 `§11.1` / `§12`（本次仅文档采纳，运行 proof 未执行）。
 
 | 原 obligation identity（下方完整原文） | 具体承接结果 / 适用条件 |
 | --- | --- |
@@ -70,7 +70,7 @@
 
 ### Capability 验收逐项承接
 
-`AUTHZ-01..18` 的原文与原 `required`/`full` tier 继续有效；其唯一规则 authority 是 [interface 授权验收表](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria)。下表按原表精确 row identity 分配真实 receiver。
+`AUTHZ-01..18` 的原文与原 `required`/`full` tier 继续有效；其唯一规则 authority 是 [interface 授权验收表][r1]。下表按原表精确 row identity 分配真实 receiver。
 
 > <a id="exec-authz-shared"></a>**`AUTHZ-01..18` 共用设计接收、fixture 规则与局部证据边界：**
 > - **设计接收条款**：统一由 `[host authorization/publication](wasm-executor.design.md#sr2-host-publication)` 与 `[types / scope](wasm-interface.md#sr2-types)` 接收（原授权分册条款仍为唯一规则 authority）。
@@ -81,24 +81,24 @@
 
 | 上游精确 row / 义务 | 本设计接收条款 | required/full 验证场景与断言 |
 | --- | --- | --- |
-| [AUTHZ-01](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — A valid Agent/Module/System subject and finalized trusted issuer produce a stable grant id; tampered issuer, signature, nonce or grant body is rejected. | 同表首 `WX-CLAUSE` | `AUTHZ-01`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-02](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Scope matching is conjunctive and exact across module id/version, namespace, object, operation and entity/resource selectors; omitted or widened selectors fail. | 同表首 `WX-CLAUSE` | `AUTHZ-02`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-03](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Parent delegation can only attenuate scope, expiry and depth; parent or child revocation invalidates the correct descendants without mutating historical receipts. | 同表首 `WX-CLAUSE` | `AUTHZ-03`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-04](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Expiry, revocation epoch/list, trust-root rotation and stale registry state fail closed at execution time. | 同表首 `WX-CLAUSE` | `AUTHZ-04`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-05](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Dynamic catalog entries are filtered by the current subject and bind module registry, policy and revocation hashes; catalog exposure alone grants no authority. | 同表首 `WX-CLAUSE` | `AUTHZ-05`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-06](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Provider responses must bind subject, exact selected schema, catalog snapshot and fresh nonce; forged/unknown/stale responses are rejected before sandbox or journal mutation. | 同表首 `WX-CLAUSE` | `AUTHZ-06`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-07](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — A live recheck catches grant revocation, module deactivation, policy change and entity/resource ownership change between discovery and execution. | 同表首 `WX-CLAUSE` | `AUTHZ-07`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-08](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Governance issuance requires finalized authority; pending proposals and consensus receipts without governance grant semantics cannot authorize module effects. | 同表首 `WX-CLAUSE` | `AUTHZ-08`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-09](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Snapshot/restart/replay preserves grant, parent, revocation, trust-root and nonce state and reproduces the same accept/deny decision and hashes at the same historical head. | 同表首 `WX-CLAUSE` | `AUTHZ-09`（`test_tier_full`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-10](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Legacy migration is scope-preserving; `allow_all` remains native-only, new module commands require v2 grants, and the cutoff rejects unmigrated aliases. | 同表首 `WX-CLAUSE` | `AUTHZ-10`（`test_tier_full`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-11](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Every issuance, delegation, revocation, catalog, check, denial and command submission has deterministic audit bindings without leaking payload secrets. | 同表首 `WX-CLAUSE` | `AUTHZ-11`（`test_tier_full`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-12](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Any missing policy, issuer, revocation, journal or audit authority fails closed with no partial state/effect/charge; accepted commands enter the same staged transaction and receipt path. | 同表首 `WX-CLAUSE` | `AUTHZ-12`（`test_tier_full`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-13](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Presenter/provider, subject and audience/world are distinct; a provider cannot substitute identity, audience, grant or scope, and cross-world/branch replay is rejected. | 同表首 `WX-CLAUSE` | `AUTHZ-13`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-14](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Issuance is deterministic canonical signing bound to issuer key epoch and finalized authority rotation; high-impact grants require a verified finality block hash. | 同表首 `WX-CLAUSE` | `AUTHZ-14`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-15](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — The persistent nonce tuple `(subject, issuer/key_epoch, grant, audience, branch/finality epoch, nonce)` is idempotent for the same request hash and rejects a different hash without mutation. | 同表首 `WX-CLAUSE` | `AUTHZ-15`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-16](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Nonce reservation, budget before/after, world effects, module state, events and authorization receipt commit atomically; crash/recovery resolves reserved records deterministically. | 同表首 `WX-CLAUSE` | `AUTHZ-16`（`test_tier_full`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-17](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — Partition, pending/unverified finality and reorg/orphaned branch evidence are preview-only or suspended; no unverified grant can authorize a command or high-impact effect. | 同表首 `WX-CLAUSE` | `AUTHZ-17`（`test_tier_full`）；同表首 [fixture 规则](#exec-authz-shared) |
-| [AUTHZ-18](wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria) — `allow_all`, `add_capability`, provenance, process-local caches, provider responses and consensus receipts cannot bypass live v2 authorization. | 同表首 `WX-CLAUSE` | `AUTHZ-18`（`test_tier_required`）；同表首 [fixture 规则](#exec-authz-shared) |
+| [AUTHZ-01][r1] — A valid Agent/Module/System subject and finalized trusted issuer produce a stable grant id; tampered issuer, signature, nonce or grant body is rejected. | 同表首 `WX-CLAUSE` | `AUTHZ-01`（`test_tier_required`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-02][r1] — Scope matching is conjunctive and exact across module id/version, namespace, object, operation and entity/resource selectors; omitted or widened selectors fail. | 同表首 `WX-CLAUSE` | `AUTHZ-02`（`test_tier_required`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-03][r1] — Parent delegation can only attenuate scope, expiry and depth; parent or child revocation invalidates the correct descendants without mutating historical receipts. | 同表首 `WX-CLAUSE` | `AUTHZ-03`（`test_tier_required`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-04][r1] — Expiry, revocation epoch/list, trust-root rotation and stale registry state fail closed at execution time. | 同表首 `WX-CLAUSE` | `AUTHZ-04`（`test_tier_required`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-05][r1] — Dynamic catalog entries are filtered by the current subject and bind module registry, policy and revocation hashes; catalog exposure alone grants no authority. | 同表首 `WX-CLAUSE` | `AUTHZ-05`（`test_tier_required`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-06][r1] — Provider responses must bind subject, exact selected schema, catalog snapshot and fresh nonce; forged/unknown/stale responses are rejected before sandbox or journal mutation. | 同表首 `WX-CLAUSE` | `AUTHZ-06`（`test_tier_required`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-07][r1] — A live recheck catches grant revocation, module deactivation, policy change and entity/resource ownership change between discovery and execution. | 同表首 `WX-CLAUSE` | `AUTHZ-07`（`test_tier_required`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-08][r1] — Governance issuance requires finalized authority; pending proposals and consensus receipts without governance grant semantics cannot authorize module effects. | 同表首 `WX-CLAUSE` | `AUTHZ-08`（`test_tier_required`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-09][r1] — Snapshot/restart/replay preserves grant, parent, revocation, trust-root and nonce state and reproduces the same accept/deny decision and hashes at the same historical head. | 同表首 `WX-CLAUSE` | `AUTHZ-09`（`test_tier_full`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-10][r1] — Legacy migration is scope-preserving; `allow_all` remains native-only, new module commands require v2 grants, and the cutoff rejects unmigrated aliases. | 同表首 `WX-CLAUSE` | `AUTHZ-10`（`test_tier_full`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-11][r1] — Every issuance, delegation, revocation, catalog, check, denial and command submission has deterministic audit bindings without leaking payload secrets. | 同表首 `WX-CLAUSE` | `AUTHZ-11`（`test_tier_full`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-12][r1] — Any missing policy, issuer, revocation, journal or audit authority fails closed with no partial state/effect/charge; accepted commands enter the same staged transaction and receipt path. | 同表首 `WX-CLAUSE` | `AUTHZ-12`（`test_tier_full`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-13][r1] — Presenter/provider, subject and audience/world are distinct; a provider cannot substitute identity, audience, grant or scope, and cross-world/branch replay is rejected. | 同表首 `WX-CLAUSE` | `AUTHZ-13`（`test_tier_required`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-14][r1] — Issuance is deterministic canonical signing bound to issuer key epoch and finalized authority rotation; high-impact grants require a verified finality block hash. | 同表首 `WX-CLAUSE` | `AUTHZ-14`（`test_tier_required`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-15][r1] — The persistent nonce tuple `(subject, issuer/key_epoch, grant, audience, branch/finality epoch, nonce)` is idempotent for the same request hash and rejects a different hash without mutation. | 同表首 `WX-CLAUSE` | `AUTHZ-15`（`test_tier_required`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-16][r1] — Nonce reservation, budget before/after, world effects, module state, events and authorization receipt commit atomically; crash/recovery resolves reserved records deterministically. | 同表首 `WX-CLAUSE` | `AUTHZ-16`（`test_tier_full`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-17][r1] — Partition, pending/unverified finality and reorg/orphaned branch evidence are preview-only or suspended; no unverified grant can authorize a command or high-impact effect. | 同表首 `WX-CLAUSE` | `AUTHZ-17`（`test_tier_full`）；同表首 [fixture 规则][r2] |
+| [AUTHZ-18][r1] — `allow_all`, `add_capability`, provenance, process-local caches, provider responses and consensus receipts cannot bypass live v2 authorization. | 同表首 `WX-CLAUSE` | `AUTHZ-18`（`test_tier_required`）；同表首 [fixture 规则][r2] |
 
 - 在现有 `ModuleSandbox` 抽象之上提供真实 WASM 执行实现（首选 Wasmtime）。
 - 与既有 ABI/序列化约定对齐，保证输入/输出可验证、可回放。
@@ -240,3 +240,7 @@
 - 每次调用的 compute 计量由输入/输出的 1 KiB 向上取整单位、effect 权重与 emit 数确定，electricity 计量由基础调用、effect、emit 与新状态共同确定；实际资源类型、扣减和审计事件由 runtime 统一应用。
 - 余额不足必须产生结构化 policy rejection，且不扣费、不应用输出/state/effect/emit。成功调用才形成计费事件；replay 读取事件，不重新执行计量或价格判断。
 - source package 编译不是 executor 生产职责；生产只接受 canonical binary + receipt，dev/test source compile guardrail 由 deterministic-build pipeline 维护。
+
+[r1]: wasm-open-institution-extension-contract.md#37-authorization-acceptance-criteria
+[r2]: #exec-authz-shared
+[r3]: wasm-interface.md#sr2-execution-contract

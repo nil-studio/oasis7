@@ -9,7 +9,7 @@ use oasis7_formal_protocol::bft::BftValidatorSetV2;
 
 use crate::tendermint_v1::BftValidatorSetV1;
 
-pub(crate) trait TallyVote<Val> {
+pub trait TallyVote<Val> {
     fn validator_id(&self) -> &str;
     fn value(&self) -> &Val;
 }
@@ -44,7 +44,7 @@ impl TallyVote<BftVoteValueV3> for BftVoteV3 {
     }
 }
 
-pub(crate) trait ValidatorPowerLookup {
+pub trait ValidatorPowerLookup {
     fn voting_power(&self, validator_id: &str) -> Option<u64>;
 }
 
@@ -61,28 +61,29 @@ impl ValidatorPowerLookup for BftValidatorSetV2 {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct VoteTally<V, Val, const MAX_EQUIVOCATIONS: usize> {
+pub struct VoteTally<V, Val, const MAX_EQUIVOCATIONS: usize> {
     votes: BTreeMap<(String, Val), V>,
     evidence: BTreeMap<String, (V, V)>,
 }
 
 impl<V, Val, const MAX_EQUIVOCATIONS: usize> VoteTally<V, Val, MAX_EQUIVOCATIONS> {
-    pub(crate) fn new() -> Self {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
         Self {
             votes: BTreeMap::new(),
             evidence: BTreeMap::new(),
         }
     }
 
-    pub(crate) fn message_count(&self) -> usize {
+    pub fn message_count(&self) -> usize {
         self.votes.len().saturating_add(self.evidence.len())
     }
 
-    pub(crate) fn votes(&self) -> impl Iterator<Item = &V> {
+    pub fn votes(&self) -> impl Iterator<Item = &V> {
         self.votes.values()
     }
 
-    pub(crate) fn evidence(&self) -> impl Iterator<Item = &(V, V)> {
+    pub fn evidence(&self) -> impl Iterator<Item = &(V, V)> {
         self.evidence.values()
     }
 }
@@ -92,7 +93,7 @@ where
     V: TallyVote<Val> + Clone + PartialEq,
     Val: Ord + Clone,
 {
-    pub(crate) fn insert(&mut self, vote: V) -> Result<bool, String> {
+    pub fn insert(&mut self, vote: V) -> Result<bool, String> {
         let validator_id = vote.validator_id();
         let key = (validator_id.to_string(), vote.value().clone());
         if let Some(previous) = self.votes.get(&key) {
@@ -126,11 +127,7 @@ where
         Ok(true)
     }
 
-    pub(crate) fn power_for<S: ValidatorPowerLookup>(
-        &self,
-        set: &S,
-        value: &Val,
-    ) -> Result<u64, String> {
+    pub fn power_for<S: ValidatorPowerLookup>(&self, set: &S, value: &Val) -> Result<u64, String> {
         let mut power = 0u64;
         let mut counted = BTreeSet::new();
         for vote in self.votes.values() {
@@ -146,7 +143,7 @@ where
         Ok(power)
     }
 
-    pub(crate) fn unique_power<S: ValidatorPowerLookup>(&self, set: &S) -> Result<u64, String> {
+    pub fn unique_power<S: ValidatorPowerLookup>(&self, set: &S) -> Result<u64, String> {
         let mut power = 0u64;
         let mut counted = BTreeSet::new();
         for vote in self.votes.values() {
@@ -162,7 +159,7 @@ where
         Ok(power)
     }
 
-    pub(crate) fn growth_for(&self, vote: &V) -> usize {
+    pub fn growth_for(&self, vote: &V) -> usize {
         let validator_id = vote.validator_id();
         let key = (validator_id.to_string(), vote.value().clone());
         if self.votes.contains_key(&key) {

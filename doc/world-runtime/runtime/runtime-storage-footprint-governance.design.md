@@ -5,7 +5,7 @@
 - 上游 PRD：[运行态存储治理及 profile/历史边界](runtime-storage-footprint-governance.prd.md#storage-profile-history-boundary)。
 - 当前任务状态与历史变更：GitHub task issue evidence 与 Git history。
 - 适用范围: `oasis7_viewer_live` / `oasis7_chain_runtime` 默认运行链路下的 execution bridge、execution world sidecar、node-distfs 复制热数据与 footprint metrics。
-- 正式世界边界：[完整历史要求](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-001)及[无损存储专业设计](formal-world-storage-efficiency.design.md#des-lws-001)约束本专题的正式持久路径。以下 legacy/local bootstrap 样本、字段和局部验收保留原范围；本次边界澄清不表示现有实现已具备完整正式历史回收或恢复能力。
+- 正式世界边界：[完整历史要求](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-001)及[无损存储专业设计][r1]约束本专题的正式持久路径。以下 legacy/local bootstrap 样本、字段和局部验收保留原范围；本次边界澄清不表示现有实现已具备完整正式历史回收或恢复能力。
 - 新格式边界：[增量世界状态存储设计](incremental-world-state-storage.design.md#iws-scope)拥有新建世界的状态树、追加历史、结构化 checkpoint、增量索引及后台维护合同。本文件的旧 `snapshot.json`/完整 snapshot hash、冷索引兼容双写和旧数据迁移接口只约束其原格式，不作为新格式的兼容要求；新格式从首次接受起仍满足完整历史、原子提交、同世界续跑与资源预算。
 
 ## 1. 设计目标
@@ -62,7 +62,7 @@
   - `reward-runtime-execution-world/.distfs-state/blobs` 的旧 generation chunk。
   - 热提交消息镜像、快照内热窗口外的 `tick_consensus_records`。
 
-正式提交中的 snapshot/journal、原结果、历史 native/WASM 工件、控制链、证明、未决输入和外部效果账本，可能是原历史或续跑的唯一材料；其闭包按[正式保留根](formal-world-storage-efficiency.design.md#des-lws-001)和[安全回收](formal-world-storage-efficiency.design.md#des-lws-004)逐项判断，不能仅因它们可由执行过程产生就归为可删缓存。
+正式提交中的 snapshot/journal、原结果、历史 native/WASM 工件、控制链、证明、未决输入和外部效果账本，可能是原历史或续跑的唯一材料；其闭包按[正式保留根][r1]和[安全回收][r3]逐项判断，不能仅因它们可由执行过程产生就归为可删缓存。
 
 ### 4.2 Replay contract
 - **R0 Latest Recovery Contract**
@@ -166,7 +166,7 @@ struct ExecutionBridgeRecordV3 {
 }
 ```
 
-#### 设计说明
+#### 6.2 设计说明
 - `commit_log_ref` 定位 canonical replay log 中该高度的实际 commit 内容；hash / path 只负责定位与校验，内容及依赖必须保存。snapshot/journal refs 的释放条件以完整保留根及 pin 为准。
 - V1/V2 记录可读，缺失字段按 legacy compatibility 处理；新写入为 v3，V2 不再被表述为最终当前 schema。
 - `last_applied_committed_height` 是持久 bridge state：恢复后只接受连续的下一高度，stale/non-contiguous 输入失败关闭。checkpoint install/restart 必须重新验证 record refs、canonical log 与 state root。
@@ -253,7 +253,7 @@ struct CommitMessagePackRef {
 }
 ```
 
-#### 设计说明
+#### 6.6 设计说明
 - 共享 cold index 目录采用 `<namespace>.cold-index/index.json`；有分段数据时统一使用同级 `segments/` 目录承载 payload。
 - `hot_range` 表示当前仍保留在热路径中的连续键范围；对 replication 即 latest-based height window，对 tick/archive 则可映射为 tick range。
 - `replication_commit_messages` 的冷归档默认采用固定高度跨度的 segmented pack 布局：同一高度段内的 commit message 以 `len + payload` 追加进共享 `.pack` 文件，cold index 只保留 `segment_id + offset + len + content_hash`，从而避免“小 commit 一文件”带来的 inode 与块边界放大。
@@ -323,7 +323,7 @@ struct StorageReplaySummary {
   - 最近可恢复 head
   - 足以跳点的 checkpoint
   - 不可丢的 canonical replay log、原结果、版本及完整控制状态依赖
-- 减少展开快照的前提是每个依赖它的历史高度仍有已验证完整路径。正式路径先采用[原字节共享](formal-world-storage-efficiency.design.md#des-lws-002)，未来稀疏快照加完整增量须通过[非空后缀与续跑 gate](formal-world-storage-efficiency.design.md#des-lws-007)；当前日志不完整时保留原快照。
+- 减少展开快照的前提是每个依赖它的历史高度仍有已验证完整路径。正式路径先采用[原字节共享][r6]，未来稀疏快照加完整增量须通过[非空后缀与续跑 gate][r7]；当前日志不完整时保留原快照。
 
 ## 8. Latest head 与 sidecar generation 设计
 ### 8.1 Latest head 目录角色
@@ -340,8 +340,8 @@ struct StorageReplaySummary {
 
 1. 在既有 single-writer 约束下捕获旧 index 与本次候选身份；保护旧 index 引用的完整闭包，包括 generation manifest、generation-local snapshot/journal payload、可选 recovery metadata、CAS blobs、archive 及必要 module 依赖。
 2. 生成新的 manifest / journal segments / pinned blob set，并在 staging 中写入候选及元数据；此时只增加材料，不删除旧 index 仍引用的任何对象。
-3. 按 [完整候选读取](#storage-generation-g3-design) 验证新代可独立组装，完成候选文件及引用依赖要求的同步；再次核对旧 head 未漂移。
-4. 同步临时 index，原子替换 `latest_generation` 指针/index，并完成其父目录同步，才确认本地 durable commit；新 index 把旧 latest 标为 `rollback_safe_generation`。rename 可见而目录同步失败，按 [G1](#storage-generation-g1-design) 保持未知并保护旧、新两组材料，不运行 sweep。
+3. 按 [完整候选读取][r8] 验证新代可独立组装，完成候选文件及引用依赖要求的同步；再次核对旧 head 未漂移。
+4. 同步临时 index，原子替换 `latest_generation` 指针/index，并完成其父目录同步，才确认本地 durable commit；新 index 把旧 latest 标为 `rollback_safe_generation`。rename 可见而目录同步失败，按 [G1][r2] 保持未知并保护旧、新两组材料，不运行 sweep。
 5. 确认新 index 已提交后，以新 retained set、完整历史根与外部 pin 的并集为依据，回收不再引用的 generation-local 文件、manifest 与 CAS blobs。清理失败只保留多余数据，记录可重试维护结果；未索引的遗留 payload 也须证明不属于历史、未决提交或其他保护闭包才能回收。
 
 A/B 已提交而 C 尚未确认提交时，必须保留旧 index 的 A/B 全部闭包；B 自身损坏不解除 A 的保护。
@@ -425,7 +425,7 @@ B 已提交而后损坏时，G3 返回健康 A 不证明 B 为 `NotCommitted`；
 恢复受阻状态，不能发布旧 A 或重新产生 B 的业务效果。
 
 选出的旧 generation 仅是经过验证的恢复材料；恢复至要求的 committed head、核对 receipt/lease
-及完成 [同世界服务闸门](../design.md#runtime-recovery-design) 之前，保持只读/隔离和写入 fence。
+及完成 [同世界服务闸门][r4] 之前，保持只读/隔离和写入 fence。
 只读读取成功不授予正式 authority、voting 或 serving；本地 generation 提交不代替网络正式提交证明。
 G1 的未知保护优先于 G2 的回收目标，G3 的回退选择不得解除 G1 的 fence。
 
@@ -444,9 +444,9 @@ G1 的未知保护优先于 G2 的回收目标，G3 的回退选择不得解除 
 - replay archive index / tick archive segment blobs
 - 恢复所需 module artifact 原内容及 refs
 
-正式路径还必须按[完整历史闭包](formal-world-storage-efficiency.design.md#des-lws-001)纳入全部历史 qualified/控制链、原 snapshot/input/result/proof/版本依赖，未决 Frozen/Prepared/Decided 等材料，以及 reader/transfer、rollback、attempt、迁移源/目标和物理 recipe/dictionary 的保护根。引用边须按实际对象类型遍历，不能只扫 latest 或直接 artifact.references。
+正式路径还必须按[完整历史闭包][r1]纳入全部历史 qualified/控制链、原 snapshot/input/result/proof/版本依赖，未决 Frozen/Prepared/Decided 等材料，以及 reader/transfer、rollback、attempt、迁移源/目标和物理 recipe/dictionary 的保护根。引用边须按实际对象类型遍历，不能只扫 latest 或直接 artifact.references。
 
-只有完整 typed mark 成功、期间新增根和 pins 已重核、替代内容在必要独立故障域验证可读，才按[安全回收事务](formal-world-storage-efficiency.design.md#des-lws-004)释放不再需要的表示。未被不完整 pin 扫描发现，不等于可回收；未知类型、缺内容、预算不足或读者状态不明均保留并停止相应 sweep。TTL、mtime、最近数量或磁盘压力不能替代证明。
+只有完整 typed mark 成功、期间新增根和 pins 已重核、替代内容在必要独立故障域验证可读，才按[安全回收事务][r3]释放不再需要的表示。未被不完整 pin 扫描发现，不等于可回收；未知类型、缺内容、预算不足或读者状态不明均保留并停止相应 sweep。TTL、mtime、最近数量或磁盘压力不能替代证明。
 
 ### 9.3 Checkpoint 策略
 - 默认每 `N` 个 committed heights 生成一个 checkpoint。
@@ -471,7 +471,7 @@ G1 的未知保护优先于 G2 的回收目标，G3 的回退选择不得解除 
 
 这里的 success 仅表示本条 committed-input 重执行路径的 root 匹配；它不代签 `WorldJournal` 事件后缀恢复或重新开放服务。
 完整 snapshot 往返、事件后缀归约与 committed-input 重执行的输入/执行边界按 [runtime 恢复设计](../design.md#runtime-journal-suffix-recovery-design) 分别标识。
-拟继续执行的候选还必须具备该路径完整的 action cursor/era 与 tick schedule，并按 [续跑验证](../design.md#runtime-journal-suffix-validation) 提供正向对照；不能只凭本步骤的 root success 丢弃仍是唯一控制状态来源的 checkpoint/历史材料。
+拟继续执行的候选还必须具备该路径完整的 action cursor/era 与 tick schedule，并按 [续跑验证][r5] 提供正向对照；不能只凭本步骤的 root success 丢弃仍是唯一控制状态来源的 checkpoint/历史材料。
 
 ### 10.2 无 checkpoint 情况
 - 若 `H` 在 hot window 内，可使用经验证的 `C <= H` hot snapshot 及完整后缀作为起点；不能从较晚快照倒推更早历史。
@@ -483,7 +483,7 @@ G1 的未知保护优先于 G2 的回收目标，G3 的回退选择不得解除 
 - 模块版本/工件 hash 是否在 replay 时可唯一解析
 - 随机种子/时钟依赖是否已包含在 block / commit 上下文
 
-正式路径同时适用[原候选、冻结输入与外部回执未知的恢复边界](formal-world-storage-efficiency.design.md#des-lws-007)：重用原已持久结果，按原幂等身份核对效果，不能为补齐历史重新调用模型、派发已确认效果或收费。完整 delta 尚未证明时不回收唯一 snapshot/控制状态材料。
+正式路径同时适用[原候选、冻结输入与外部回执未知的恢复边界][r7]：重用原已持久结果，按原幂等身份核对效果，不能为补齐历史重新调用模型、派发已确认效果或收费。完整 delta 尚未证明时不回收唯一 snapshot/控制状态材料。
 
 ## 11. Tick consensus 热冷分层
 ### 11.1 目标
@@ -558,12 +558,12 @@ collector 提供实际目录关系及可用性，adapter 统一字段，summary 
   - 写 `last_gc_result=failed`
   - 写 `degraded_reason`
   - 保留现有 pinned + unknown 数据，不冒进删除
-  - 正式恢复或 serving 所需闭包/证明未满足时，按[原服务闸门](../design.md#runtime-recovery-design)限制受影响能力；latest 可读或本地 degraded 输出不能代签正式服务资格
+  - 正式恢复或 serving 所需闭包/证明未满足时，按[原服务闸门][r4]限制受影响能力；latest 可读或本地 degraded 输出不能代签正式服务资格
 
 ### 13.2 Save 中断
 - latest generation 切换必须两阶段提交。
 - 若确认在替换 index 前退出，旧 index 与其完整引用闭包保持不变；仅在核实不属于未决提交保护集合后清理 staging。
-- rename 后同步未确认、回读不明按 [G1](#storage-generation-g1-design) fence 并保留旧/新材料；已确认提交后的维护失败保留新业务结果，不能统称为回滚旧 World。
+- rename 后同步未确认、回读不明按 [G1][r2] fence 并保留旧/新材料；已确认提交后的维护失败保留新业务结果，不能统称为回滚旧 World。
 
 ### 13.3 Replay mismatch
 - 若 checkpoint + canonical log 重建出的 `execution_state_root` 与记录不一致：
@@ -606,7 +606,7 @@ collector 提供实际目录关系及可用性，adapter 统一字段，summary 
   - footprint / replay contract / GC fail-safe 验收矩阵
 
 ## 16. 测试设计
-本节既有 `2500` heights、llm_bootstrap、local SSD 和单目录预算仍按原 fixture/配置独立判断，不上调其历史证明范围。正式完整历史、P/R 独立故障域、原字节迁移、长期规模及全生命周期实际容量另按[正式验证设计](formal-world-storage-efficiency.design.md#des-lws-009)提供证据；局部 required 通过不能替代该组合。
+本节既有 `2500` heights、llm_bootstrap、local SSD 和单目录预算仍按原 fixture/配置独立判断，不上调其历史证明范围。正式完整历史、P/R 独立故障域、原字节迁移、长期规模及全生命周期实际容量另按[正式验证设计][r9]提供证据；局部 required 通过不能替代该组合。
 
 ### 16.1 `test_tier_required`
 - `2500` heights 样本下默认 profile 体积预算验证。
@@ -654,7 +654,7 @@ GEN-G2 中允许回收 A 的本地 fixture 须明确 A 没有额外历史或外�
 - 正式世界先按无损物理合同共享/压缩；只有完整原字节、历史闭包与 J1/J2 等续跑证据成立后，才评估稀疏 checkpoint 加完整增量。该目标不把旧本地样本或当前局部实现升级为正式全历史能力。
 
 ## 存储适用设计承接视图
-owner runtime_engineer；原视图审读基线为 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230，本次 generation 增补及相关验收修订采用[G1](#storage-generation-g1-design)所列基线。旧 §§1–18 章节保留；尤其旧 §11.1 目标仍是 tick compaction anchor，不改名。新增“11.1 验证映射表”是 trace view，语义/heading 不覆盖旧 anchor。历史体积样本不是当前测量，定义结构/测试不是 proven capability。
+owner runtime_engineer；原视图审读基线为 nil-studio/oasis7@f9d5a552d9af04c1b1398262808198a58e560230，本次 generation 增补及相关验收修订采用[G1][r2]所列基线。旧 §§1–18 章节保留；尤其旧 §11.1 目标仍是 tick compaction anchor，不改名。新增“11.1 验证映射表”是 trace view，语义/heading 不覆盖旧 anchor。历史体积样本不是当前测量，定义结构/测试不是 proven capability。
 
 <a id="storage-history-dependency"></a>
 ### 历史版本、引用与权威材料
@@ -662,17 +662,17 @@ Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-46fb6d36-e9c9-4
 
 正式 retained H 为全部承诺历史高度；每个 H 具有原完整 snapshot 或 C<=H 加完整原内容及依赖的可验证恢复路径。原 governing manifest、native/WASM 工件原字节/hash/schema/module binding 唯一解析；当前版本不能替代旧 receipt/资源/责任解释。R0 latest、R1 全部适用历史、R2 原审计内容及索引、R3 fail-safe 分别验证；metadata 不替代 payload，较晚 checkpoint 不代签较早 H。
 
-pin 包括本地 latest/rollback-safe、hot/checkpoint/archive，及[正式保留根](formal-world-storage-efficiency.design.md#des-lws-001)的全部历史、控制链、证明、未决/reader/rollback/attempt/迁移依赖。按[正式 GC 事务](formal-world-storage-efficiency.design.md#des-lws-004)先完整闭合再回收；缺 anchor/artifact/proof、未知引用或 hash mismatch 不称 matched replay，停止不安全 sweep，并遵守原正式服务闸门。具体 ABI/schema/migration 由 [WASM interface](../wasm/wasm-interface.md)，finalized checkpoint/active registry/redundant archive 由 P2P/ops。旧 ModuleAnchor 概念与 open question 保留，不声称实际完整 schema 已实现。
+pin 包括本地 latest/rollback-safe、hot/checkpoint/archive，及[正式保留根][r1]的全部历史、控制链、证明、未决/reader/rollback/attempt/迁移依赖。按[正式 GC 事务][r3]先完整闭合再回收；缺 anchor/artifact/proof、未知引用或 hash mismatch 不称 matched replay，停止不安全 sweep，并遵守原正式服务闸门。具体 ABI/schema/migration 由 [WASM interface](../wasm/wasm-interface.md)，finalized checkpoint/active registry/redundant archive 由 P2P/ops。旧 ModuleAnchor 概念与 open question 保留，不声称实际完整 schema 已实现。
 current ExecutionBridgeRecord 在 crates/oasis7_chain_runtime/src/host/execution_bridge/mod.rs 为 v3，new_v3/V1/V2 reader；旧 schematic hot_snapshot_ref/hot_journal_ref 描述 retention 角色，不是新增 DTO 字段。实际 snapshot_ref/journal_ref/ref reader 以 source 为准，不能因 schematic prose 改 current schema。record/checkpoint/root/CAS 只证明本地 committed binding，不提供 BFT/light proof。
 
 <a id="storage-state-transaction-persistence"></a>
 ### 状态、事务与持久化
-canonical commit log 先持久，再执行 bridge/records/latest/checkpoint，最后 retention/metrics；记录 last_applied 防 stale/noncontiguous，restore/checkpoint 重新核 refs/log/root。world generation 先 staging/校验/sync，再原子 latest pointer/index 及必要目录同步；确认新 index 提交前保护旧 index 的完整引用闭包，未知时保留旧/新材料并 fence，确认后以新 retained set 回收。GC/镜像维护在业务 commit 外且只在授权 runtime 根目录；维护失败不撤销已提交业务结果。pin 构建失败/latest missing/未知引用保留数据、degraded、停止 sweep；只有确认 NotCommitted 才维持旧 World 的业务状态，不能由任意 save Err 推导回滚。普通保存与完整候选读取分别遵循 [G1](#storage-generation-g1-design)、[G2](#storage-generation-g2-design)、[G3](#storage-generation-g3-design) 和 [交叉边界](#storage-generation-cross-boundary-design)。replay mismatch 标记 replay_contract_broken 并阻断 aggressive GC/full release verdict；留更多数据 rollback 不改 canonical log。
-R0 latest-only restart 与 R1 exact H 的证据分开：legacy/local bootstrap 只报告实际覆盖范围，不能外推正式能力；正式世界不因超出 storage profile 热窗口失去完整历史保证。legacy 无 ref 时的 latest-safe sweep 也不得删除尚未证明可替代的正式依赖。原始 payload hash 不受磁盘压缩编码影响，只有 header 后确实更小才压缩；正式 codec/共享/迁移的目标另按[原字节合同](formal-world-storage-efficiency.design.md#des-lws-002)，不把通用 CAS 基础表述为 formal 已实现。continuous latest-based hot range 与 shared cold anchor/segmented pack/双写别名回填保持旧合同，seek/scan 边界同源。多进程第二 writer 必须检测阻止，不新增多writer协调。旧 budget/p95/CPU/metrics 采样仍限其 PRD NFR 样本；正式总盘按[实际物理容量合同](formal-world-storage-efficiency.design.md#des-lws-009)分域度量，soak_growth 不作为 leak 或删历史豁免。
+canonical commit log 先持久，再执行 bridge/records/latest/checkpoint，最后 retention/metrics；记录 last_applied 防 stale/noncontiguous，restore/checkpoint 重新核 refs/log/root。world generation 先 staging/校验/sync，再原子 latest pointer/index 及必要目录同步；确认新 index 提交前保护旧 index 的完整引用闭包，未知时保留旧/新材料并 fence，确认后以新 retained set 回收。GC/镜像维护在业务 commit 外且只在授权 runtime 根目录；维护失败不撤销已提交业务结果。pin 构建失败/latest missing/未知引用保留数据、degraded、停止 sweep；只有确认 NotCommitted 才维持旧 World 的业务状态，不能由任意 save Err 推导回滚。普通保存与完整候选读取分别遵循 [G1][r2]、[G2](#storage-generation-g2-design)、[G3][r8] 和 [交叉边界](#storage-generation-cross-boundary-design)。replay mismatch 标记 replay_contract_broken 并阻断 aggressive GC/full release verdict；留更多数据 rollback 不改 canonical log。
+R0 latest-only restart 与 R1 exact H 的证据分开：legacy/local bootstrap 只报告实际覆盖范围，不能外推正式能力；正式世界不因超出 storage profile 热窗口失去完整历史保证。legacy 无 ref 时的 latest-safe sweep 也不得删除尚未证明可替代的正式依赖。原始 payload hash 不受磁盘压缩编码影响，只有 header 后确实更小才压缩；正式 codec/共享/迁移的目标另按[原字节合同][r6]，不把通用 CAS 基础表述为 formal 已实现。continuous latest-based hot range 与 shared cold anchor/segmented pack/双写别名回填保持旧合同，seek/scan 边界同源。多进程第二 writer 必须检测阻止，不新增多writer协调。旧 budget/p95/CPU/metrics 采样仍限其 PRD NFR 样本；正式总盘按[实际物理容量合同][r9]分域度量，soak_growth 不作为 leak 或删历史豁免。
 
 <a id="storage-service-limit"></a>
 ### 只读恢复、服务限制与演进
-restore root 相等仅本地历史材料条件，开放 voting/serving/new intent 还需 [root recovery gate](../design.md#runtime-recovery-design) 的同world/finality/append/version/head；state-sync/ops 同窗口材料不可由 latest-only green 代签。CLI/launcher/bundle 同名 profile 和 OASIS7_CHAIN_STORAGE_PROFILE 非空注入、默认继承及 bundle runtime 路径保持旧 AC-6.1/§6.8。status 仅 budget/bytes/pins/replay/GC/原因，不导出 payload；不按 file mtime 猜删除。migration 按 §14 渐进保留 legacy refs，external-effect committed payload materialization 未完整时保留 §17 风险、禁止假定 bit-identical replay；输入/profile/retention/version/消费者变更触发 runtime/P2P/WASM/launcher/QA 复核。
+restore root 相等仅本地历史材料条件，开放 voting/serving/new intent 还需 [root recovery gate][r4] 的同world/finality/append/version/head；state-sync/ops 同窗口材料不可由 latest-only green 代签。CLI/launcher/bundle 同名 profile 和 OASIS7_CHAIN_STORAGE_PROFILE 非空注入、默认继承及 bundle runtime 路径保持旧 AC-6.1/§6.8。status 仅 budget/bytes/pins/replay/GC/原因，不导出 payload；不按 file mtime 猜删除。migration 按 §14 渐进保留 legacy refs，external-effect committed payload materialization 未完整时保留 §17 风险、禁止假定 bit-identical replay；输入/profile/retention/version/消费者变更触发 runtime/P2P/WASM/launcher/QA 复核。
 归档或索引缺证时，G3 允许的本地只读诊断候选仍须满足其原错误分类和完整组装要求；该候选不产生正式 serving 权。正式完整闭包/证明未核验、独立持久条件未成立或新格式读者不兼容时，保留材料并限制能力，不能以调整 storage profile 或加载较旧状态绕过。
 
 > **下方各 `storage-case-*` 条款共同约束：** 统一按 [历史依赖](#storage-history-dependency)、[状态/事务/持久化](#storage-state-transaction-persistence) 及 [服务限制](#storage-service-limit) 执行，原字段、目录、枚举、预算与失败优先级原样适用；每项保留独立验收判断，局部测试或文档检查不替代实际阈值与同窗口材料。
@@ -685,14 +685,14 @@ restore root 相等仅本地历史材料条件，开放 voting/serving/new inten
 
 <a id="storage-case-ac3"></a>
 #### AC-3/SC-4：GC后latest restart，execution root/journal_len/module_registry相同
-该比较保留为存储恢复断言；恢复后继续执行的证明另按 [J1/J2 续跑](../design.md#runtime-journal-suffix-validation) 记录适用路径，空 suffix 结果不关闭非空 suffix 义务。
+该比较保留为存储恢复断言；恢复后继续执行的证明另按 [J1/J2 续跑][r5] 记录适用路径，空 suffix 结果不关闭非空 suffix 义务。
 
 <a id="storage-case-ac4"></a>
 #### AC-4：GC中断/partialwrite/pin失败保当前index完整闭包；未知另保候选并隔离旧World写入
 
 <a id="storage-case-ac5"></a>
 #### AC-5/SC-6：每policy-retained H由nearestC<=H+canonical log重建原root
-明确证据是 committed-input 重执行；若使用 WorldJournal 事件后缀，则独立满足 [控制记录兼容](../design.md#runtime-journal-suffix-compatibility) 和 [续跑矩阵](../design.md#runtime-journal-suffix-validation)，不相互替代。
+明确证据是 committed-input 重执行；若使用 WorldJournal 事件后缀，则独立满足 [控制记录兼容](../design.md#runtime-journal-suffix-compatibility) 和 [续跑矩阵][r5]，不相互替代。
 
 <a id="storage-case-ac6"></a>
 #### AC-6/SC-5：profile/effective_budget/bytes/retained/checkpoint/replay/lastgc/error/degraded可读，无额外扫描
@@ -870,3 +870,13 @@ SC-7 原 [driver storage profile 入口](../../../crates/oasis7_chain_runtime/sr
 | [professional_acceptance: storage-accept-single-writer](runtime-storage-footprint-governance.prd.md#storage-accept-single-writer) | [设计](#storage-case-single-writer) | 仅runtime指定根删除，显式pin/无mtime猜测，第二writer检测阻止、metrics不新增payload | [现有 test/manual](../../../testing-manual.md)（`required`，同表首 `S-2500`） | `V-UNPR` |
 | [professional_acceptance: storage-accept-version-dependency](runtime-storage-footprint-governance.prd.md#storage-accept-version-dependency) | [设计](#storage-case-version-dependency) | retained原manifest/artifact/moduleanchor唯一解析，missing/hashconflict停止unsafe sweep/不称matched | [现有 test/manual](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/replay.rs)（`required`，同表首 `S-2500`） | `V-UNPR` |
 | [professional_acceptance: storage-accept-service-boundary](runtime-storage-footprint-governance.prd.md#storage-accept-service-boundary) | [设计](#storage-case-service-boundary) | localroot/restart仅历史条件，append/finality/version/head与redundantarchive仍外部 | [现行 manual](../../../testing-manual.md)；精确局部 source ../../testing/templates/state-sync-closure-evidence-packet-template.md（定义/入口，非执行证据）（`full`，同表首 `S-2500`） | `V-UNPR` |
+
+[r1]: formal-world-storage-efficiency.design.md#des-lws-001
+[r2]: #storage-generation-g1-design
+[r3]: formal-world-storage-efficiency.design.md#des-lws-004
+[r4]: ../design.md#runtime-recovery-design
+[r5]: ../design.md#runtime-journal-suffix-validation
+[r6]: formal-world-storage-efficiency.design.md#des-lws-002
+[r7]: formal-world-storage-efficiency.design.md#des-lws-007
+[r8]: #storage-generation-g3-design
+[r9]: formal-world-storage-efficiency.design.md#des-lws-009

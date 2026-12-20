@@ -7,7 +7,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-17
-- 专业域权威：[`Agent claim 经济合同`](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 专业域权威：[`Agent claim 经济合同`][r3]、[`doc/world-runtime/prd.md`][r1]、[`doc/world-simulator/prd.md`][r2]、[`doc/testing/prd.md`][r5]
 
 本文承载玩家取得、维持和结束 Agent 控制权，以及 Agent 资产、团队扩张和经济连续性的长期产品承诺。它补充首局与持续游玩、间接控制和成熟世界成长分册，但不冻结经济数值、状态字段、身份实现、界面结构、运营操作、测试步骤或当前放行结论。
 
@@ -79,17 +79,17 @@
 <a id="agent-asset-economy"></a>
 ### 2.4 Agent 资产、团队与经济连续性
 
-Agent 的取得、维护、容量、转让条件与关联经济权利属于世界规则与玩法系统的产品主责。Agent 可以成为长期持有、扩张和转让的经营资产，但取得与维持团队必须承担显著的时间、资源、维护、授权和协调复杂度；它不是无成本的线性囤积权。自治、委托、授权重评与责任归因的消费边界见[Agent 自治、委托与责任连续性](../agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#agent-delegation-boundary)。
+Agent 的取得、维护、容量、转让条件与关联经济权利属于世界规则与玩法系统的产品主责。Agent 可以成为长期持有、扩张和转让的经营资产，但取得与维持团队必须承担显著的时间、资源、维护、授权和协调复杂度；它不是无成本的线性囤积权。自治、委托、授权重评与责任归因的消费边界见[Agent 自治、委托与责任连续性][r4]。
 
 - 早期体验以一个可理解的主 Agent 为经营锚点；后续可以形成团队、设施角色和授权层级，但组织层级不能取消小规模玩家的独立路线、绕过区域/治理资格，或把成员数量自动转为额外世界权力。
 - 额外 Agent 是可持有、可调度且可转让的长期经营资产；玩家或组织取得额外 Agent 的常态路径是向世界内工业能力下单制造，订单消耗显著资源、占用适用产能并经历可读交付时间。
 - Agent 的供给主要受工业、物流、设施与交付约束，而不是由普通治理 quota 直接发放或扩张；适用资格与安全边界仍可限制订单，但不能把治理影响力伪装成无成本 Agent 供给。
-- 受规则约束的控制、经济、经营角色和关联资产权益可以随转让条件发生变化；转让生效后的自治范围、旧授权失效和新目标取得由[智能体专题](../agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#agent-delegation-boundary)消费并继续定义，不能由经济转让本身推导出额外世界权力。
+- 受规则约束的控制、经济、经营角色和关联资产权益可以随转让条件发生变化；转让生效后的自治范围、旧授权失效和新目标取得由[智能体专题][r4]消费并继续定义，不能由经济转让本身推导出额外世界权力。
 
 <a id="agent-manufacturing-policy"></a>
 #### 2.4.1 额外 Agent 的首版制造政策与玩家选择
 
-玩家已有一个可经营的主 Agent，只有在扩大经营值得付出材料、等待和长期维护成本时才制造额外 Agent。以下是本次设计提出的首版实施政策，尚未实现或经过数值平衡/玩家验收；不是历史运营政策或此前 owner 批准的记录。精确配方、数值和计价只在[制造首版专业政策](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-manufacturing-v1)维护，本产品分册拥有其玩家含义。
+玩家已有一个可经营的主 Agent，只有在扩大经营值得付出材料、等待和长期维护成本时才制造额外 Agent。以下是本次设计提出的首版实施政策，尚未实现或经过数值平衡/玩家验收；不是历史运营政策或此前 owner 批准的记录。精确配方、数值和计价只在[制造首版专业政策][r6]维护，本产品分册拥有其玩家含义。
 
 - **范围与配方**：首版只提供一种标准 Agent，每张订单制造一个，通过已有装配工厂和既有工业材料链完成。玩家或组织须有可核验的设施操作、材料支出和取得 Agent 的权限。首版从自营设施起步；第三方公开撮合、跨账号代扣和远程成品运输不在首版支持范围，不能借制造订单推导其权限。组织名义本身不授权成员资产。
 - **成本**：制造投入和经济认领费用分别披露。材料与制造电力是生产投入；取得控制权还需原有的非零激活费、押金和首期维护费。首个注册主 Agent 即使没有经济 claim，制造的仍是额外 Agent，按额外槽位计价且不得使用首个认领受限余额、自动启动补足或再领首聊支持。首版不新增制造服务费，也不因此减免物料、电力或既有设施维护。
@@ -122,7 +122,7 @@ Trace ID: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf
 
 - 适用条件：当前取得 Agent 的路径将形成经济认领；单纯首次注册或控制绑定不自动满足这一条件。
 - 要求：玩家在确认首个经济认领前必须能比较候选用途与差异、非零 upfront 成本、确认后的 upkeep runway、失去控制权的可读触发，以及等待、补足或选择其他候选的替代路径；预览或本地提交不能单独产生控制权、自由财富或持久义务。
-- 专业权威：[`Agent claim 经济合同`](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)
+- 专业权威：[`Agent claim 经济合同`][r3]、[`doc/world-runtime/prd.md`][r1]
 - 验收：[AC-WR-AOS-001](#ac-wr-aos-001)
 
 <a id="ac-wr-aos-001"></a>
@@ -149,7 +149,7 @@ Trace ID: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287
 
 
 - 要求：主动结束、到期、回收和争议限制必须区分原因与范围，保留已确认结果和未决义务，并只提供按当前资格重新评估的恢复、重新选择、申诉或安全停止路径。
-- 专业权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)
+- 专业权威：[`doc/world-runtime/prd.md`][r1]、[`doc/world-simulator/prd.md`][r2]
 - 验收：[AC-WR-AOS-002](#ac-wr-aos-002)
 
 <a id="ac-wr-aos-002"></a>
@@ -176,7 +176,7 @@ Trace ID: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465
 
 
 - 要求：从一个主 Agent 扩张到团队时，每个额外 Agent 都必须经过当时有效的取得资格，并承担可读的取得、维护、授权和协调约束；团队成员数量不得自动放大自治范围、产能或世界权力，小规模独立路线必须继续可用。
-- 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)
+- 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`][r1]、[`doc/world-simulator/prd.md`][r2]
 - 验收：[AC-WR-AOS-003](#ac-wr-aos-003)
 
 <a id="ac-wr-aos-003"></a>
@@ -202,7 +202,7 @@ Trace ID: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928
 
 - 适用范围：已有一个主 Agent 的玩家或可核验经营主体，按[首版制造政策](#agent-manufacturing-policy)申请额外 Agent；首次注册或返回不经此路径。
 - 要求：正式工业订单必须在确认前给出配方、制造投入、非零认领承诺、产能、时间和损失政策；确认/开工/完成/交付各自保留真实效果边界。当前资源与取得容量的全部适用守卫通过后才能预留，唯一权威交付才能创建额外身份并取得控制权；重复、跨请求、等待、失权和恢复不允许部分或重复供给。取得后维护、授权与协调义务持续，普通治理 quota 不直接发放或替代工业约束，单主 Agent/小规模独立路线继续有效。
-- 专业权威：[`制造首版经济政策`](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-manufacturing-v1)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)
+- 专业权威：[`制造首版经济政策`][r6]、[`doc/world-runtime/prd.md`][r1]、[`doc/world-simulator/prd.md`][r2]
 - 验收：[AC-WR-AOS-004](#ac-wr-aos-004)
 
 <a id="ac-wr-aos-004"></a>
@@ -235,12 +235,12 @@ Trace ID: O7-REQ-42168149-c979-4211-9777-2d72f7050147
 - 关联专业政策：具体费用/期间选择只由原 [Gameplay 首版政策候选](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-disposition-policy)维护并随本组供原 owner 评审采纳。
 - 设计验证方法：[AD02–AD08 验收方法](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-transfer)分别对账五门槛、原债费/退款、控制/历史、未知并发和完整字节/费用。
 - 设计核对基线：2026-11-05 固定 `b3658f94a7755fc766fbefe95e83a24566e6068c` 接收当次专业设计与方法修订（历史实现依据保持原范围）。
-- 实现与验证依据：已补齐当前基线 Runtime 生产源码清单并沿[穷尽领域事件分派](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/state.rs#L1008-L1140)、[模块输出](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/module_runtime.rs#L156-L217)及[模块/回执消费边界](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/event_processing.rs#L801-L884)闭合允许的状态写入。[claim/release action 合同](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7_agent_api/src/world_action/action.rs#L309-L322)及[claim API preflight 与提交](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/agent_claim_api.rs#L127-L184)只有既有目标认领/释放合同；[claim 准备与报价重验](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/agent_claim_economic_publication.rs#L91-L139)重验认领身份、容量与资金报价，经[claim publication 路由](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/event_processing/publication.rs#L155-L170)、[state/journal 安装与事件路由](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/event_processing/publication.rs#L414-L447)发布。[终态删除 claim、退款账本安装](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/agent_claim_terminal_publication.rs#L221-L234)删除旧 claim 并安装退款账本，没有目标新持有人；[普通经济合同资源/声誉结算](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/economic_contract_publication.rs#L180-L226)只结资源与声誉。[claim/upkeep 原子重试回放测试正文](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/tests/agent_claims/raw_claim_monetary_publication_transaction_regressions.rs#L65-L128)含 claim/upkeep 失败不变、重试和回放断言，但本轮未运行，也不证明 Agent 经济转让的五门槛与未决义务连续性。 [claim事件全部消费分支](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/state/apply_domain_event_gameplay_claims.rs#L9-L29)仅有创建/维护、轻生命周期、释放/回收；[新owner赋值](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/agent_claim_economic_publication.rs#L211-L247)只属于未认领目标首次claim，[释放终态](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/agent_claim_terminal_publication.rs#L221-L234)删除旧claim。当前权威 Runtime 未实现保留转让双方与未决义务的原子经济转让合同。 前轮 `3c0a31a6` 已读取 claim quote、upkeep/grace/reclaim 与测试定义；对应业务 CI job 为 skipped 的既有限界保留，本轮无新增运行结果。
+- 实现与验证依据：已补齐当前基线 Runtime 生产源码清单并沿[穷尽领域事件分派](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/state.rs#L1008-L1140)、[模块输出](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/module_runtime.rs#L156-L217)及[模块/回执消费边界](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/event_processing.rs#L801-L884)闭合允许的状态写入。[claim/release action 合同](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7_agent_api/src/world_action/action.rs#L309-L322)及[claim API preflight 与提交](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/agent_claim_api.rs#L127-L184)只有既有目标认领/释放合同；[claim 准备与报价重验](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/agent_claim_economic_publication.rs#L91-L139)重验认领身份、容量与资金报价，经[claim publication 路由](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/event_processing/publication.rs#L155-L170)、[state/journal 安装与事件路由](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/event_processing/publication.rs#L414-L447)发布。[终态删除 claim、退款账本安装][r7]删除旧 claim 并安装退款账本，没有目标新持有人；[普通经济合同资源/声誉结算](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/economic_contract_publication.rs#L180-L226)只结资源与声誉。[claim/upkeep 原子重试回放测试正文](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/tests/agent_claims/raw_claim_monetary_publication_transaction_regressions.rs#L65-L128)含 claim/upkeep 失败不变、重试和回放断言，但本轮未运行，也不证明 Agent 经济转让的五门槛与未决义务连续性。 [claim事件全部消费分支](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/state/apply_domain_event_gameplay_claims.rs#L9-L29)仅有创建/维护、轻生命周期、释放/回收；[新owner赋值](https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/agent_claim_economic_publication.rs#L211-L247)只属于未认领目标首次claim，[释放终态][r7]删除旧claim。当前权威 Runtime 未实现保留转让双方与未决义务的原子经济转让合同。 前轮 `3c0a31a6` 已读取 claim quote、upkeep/grace/reclaim 与测试定义；对应业务 CI job 为 skipped 的既有限界保留，本轮无新增运行结果。
 - 核对日期与基线：2026-10-17 固定 `6463975178f3d32ef6d8e19e14f0b24f1c7f9471` 逐文件 Git blob 校验（[同本节共同基线](#aos-shared-review-baselines)）。
 - 剩余范围：待实现已设计的正式经济处置入口、精确接受与当前 authority、完整域索引/全部 writer 和 owner 依赖、真实 liquid/受限退款/已付期间/容量原账、每阶段权威 guard 与完整 Final 发布、原配置留存和跨入口当前读模型；按 AD02–AD08 取得同候选证据。release 后另行 claim、资源合同、旧 grant 失效或重配置 ACK 不替代该合同；snapshot/replay 只恢复原结果。候选首版政策尚不构成历史批准或业务可用，设计接收不改变原未实现判断。
 
 - 要求：Agent 的经济转让只能在当时有效的资格、容量、资源、治理和反滥用条件下生效，并保留既有身份、来源、审计历史、已生效结果和未决义务；经济转让本身不得推导额外自治、委托或世界权力。
-- 专业权威：[`Agent claim 经济合同`](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)
+- 专业权威：[`Agent claim 经济合同`][r3]、[`doc/world-runtime/prd.md`][r1]、[`doc/world-simulator/prd.md`][r2]
 - 验收：[AC-WR-AOS-005](#ac-wr-aos-005)
 
 <a id="ac-wr-aos-005"></a>
@@ -261,7 +261,7 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；声明：[REQ-WR-AOS-0
 | 玩家表达 | 玩家能够识别自己的 Agent、报价、风险与下一步 | `world-simulator` 拥有身份、Agent、Viewer 与 API 表达实现 |
 | 验证 | 组合证据证明玩家没有免费、误认或不可解释的控制权路径 | `testing` 与 QA 拥有测试矩阵、样本和当前 verdict |
 
-专业合同以 [`gameplay-agent-claim-economy-contract.prd.md`](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md) 为主入口。本分册不复制费用、倍率、余额来源、状态机、治理门禁、运营入口、字段或任务证据。
+专业合同以 [`gameplay-agent-claim-economy-contract.prd.md`][r3] 为主入口。本分册不复制费用、倍率、余额来源、状态机、治理门禁、运营入口、字段或任务证据。
 
 ## 4. 组合验收
 
@@ -273,9 +273,9 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；声明：[REQ-WR-AOS-0
 - AS-6：首个认领样例在确认前证明候选用途/差异、upfront 成本、确认后 upkeep runway、回收或失去触发、恢复/重新选择以及等待或替代动作；受限认领资助与 liquid starter OC 首聊解锁在同一因果链中仍可明确区分，且不产生免费认领或持续补贴含义。
 - AS-7：主动结束、到期/回收和受争议限制的样例可区分原因与生效范围；每条路径保留历史 receipt 与未决义务的可审计连续性，并明确控制权停止后的恢复、重新选择、申诉或安全停止。重新取得控制权按当时资格重新评估，不能重置首个支持、逃避既有义务、取得额外容量或把历史记录转换为权限/财富。
 - AS-8：代表性多路径恢复状态发布稳定、可区分的 `repair`、`rebuild`、`pivot` 比较项，每项含时间、资源、风险、保留收益和推荐原因；未知值可读降级，缺失/旧式资料不臆造选项，且查看或推荐不执行权威动作。
-- AS-9：从一个主 Agent 扩张到团队的样例满足 [AC-WR-AOS-003](#ac-wr-aos-003)，额外 Agent 的取得、维护、授权和协调约束可追踪，自治/责任不会被静默放大，且小规模独立路线仍可继续；[智能体专题](../agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#agent-delegation-boundary)只消费其自治与责任结果。
+- AS-9：从一个主 Agent 扩张到团队的样例满足 [AC-WR-AOS-003](#ac-wr-aos-003)，额外 Agent 的取得、维护、授权和协调约束可追踪，自治/责任不会被静默放大，且小规模独立路线仍可继续；[智能体专题][r4]只消费其自治与责任结果。
 - AS-10：额外 Agent 的世界内工业订单样例满足 [AC-WR-AOS-004](#ac-wr-aos-004)，资源、适用产能、交付时间、取得后的维护/授权/协调约束可追踪；普通治理 quota 不直接发放 Agent，且早期一个主 Agent 的经营锚点保持不变。
-- AS-11：经济转让样例满足 [AC-WR-AOS-005](#ac-wr-aos-005)，资格、容量、资源、治理、反滥用五类门槛逐项可验证，且每类通过、失败、过期或待决结果均有 blocker 与下一步；转让生效点、身份/来源/历史/未决义务连续性可追踪，重试不能旁路或产生部分效果。[智能体专题](../agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#agent-delegation-boundary)只消费自治、旧授权失效、新目标和责任归因结果。
+- AS-11：经济转让样例满足 [AC-WR-AOS-005](#ac-wr-aos-005)，资格、容量、资源、治理、反滥用五类门槛逐项可验证，且每类通过、失败、过期或待决结果均有 blocker 与下一步；转让生效点、身份/来源/历史/未决义务连续性可追踪，重试不能旁路或产生部分效果。[智能体专题][r4]只消费自治、旧授权失效、新目标和责任归因结果。
 
 ### 4.1 验收追踪
 
@@ -304,7 +304,7 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；声明：[REQ-WR-AOS-0
 ## 全量语义追踪
 
 <a id="aos-semantic-trace-defaults"></a>
-> **表注：** 下表各行除表内玩法主锚点外，均共同联合 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 取证；`003`～`005` 共同由 `producer_system_designer / gameplay_designer / agent_engineer / runtime_engineer / qa_engineer` 联审（标 `五角色联审`，`005` 另加 `viewer_engineer`）。
+> **表注：** 下表各行除表内玩法主锚点外，均共同联合 [`doc/world-runtime/prd.md`][r1]、[`doc/world-simulator/prd.md`][r2] 与 [`doc/testing/prd.md`][r5] 取证；`003`～`005` 共同由 `producer_system_designer / gameplay_designer / agent_engineer / runtime_engineer / qa_engineer` 联审（标 `五角色联审`，`005` 另加 `viewer_engineer`）。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -319,3 +319,11 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；声明：[REQ-WR-AOS-0
 费用、维护/回收参数、团队容量、恢复成本与完整经济转让的专业设计和同候选证据须分别核对；本文的非零承诺与连续性要求不因这些缺口取消，也不因存在比较卡或历史任务而视为已实现。
 
 核对责任由本文 Owner role 联合所列专业 owner 承担；解除触发是相应功能进入实现或对外 claim 评审前，按本条 REQ/AC 核定专业承接、固定候选与实际证据。未核清前保留上列缺口，不用结构检查推导完成。
+
+[r1]: ../../world-runtime/prd.md
+[r2]: ../../world-simulator/prd.md
+[r3]: ../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md
+[r4]: ../agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#agent-delegation-boundary
+[r5]: ../../testing/prd.md
+[r6]: ../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-manufacturing-v1
+[r7]: https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/agent_claim_terminal_publication.rs#L221-L234

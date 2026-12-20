@@ -124,10 +124,48 @@ impl World {
         context: &str,
         invocation: &str,
     ) -> Result<(), WorldError> {
+        self.validate_dispatched_cognition_context(identity, context, invocation, None)
+    }
+
+    /// Signed replay must have the same capture and dispatch and exactly
+    /// one successful completion for the verified durable receipt.
+    pub(crate) fn validate_dispatched_cognition_context(
+        &self,
+        identity: (&str, &str, &str, &str, &str),
+        context: &str,
+        invocation: &str,
+        committed_receipt: Option<&str>,
+    ) -> Result<(), WorldError> {
         let (agent, session, turn, decision, request) = identity;
-        let events = ensure_not_terminal(self, agent, session, turn, decision, request)?;
         let matching =
             |event: &JsonValue| same_identity(event, agent, session, turn, decision, request);
+        let events = if let Some(receipt) = committed_receipt {
+            let events = events_for(self);
+            let mut completed = false;
+            for event in events.iter().filter(|event| matching(event)) {
+                match event["event_kind"].as_str() {
+                    Some("CognitionTurnCompleted")
+                        if !completed
+                            && event["status"] == "committed"
+                            && event["receipt_id"] == receipt =>
+                    {
+                        completed = true;
+                    }
+                    Some(
+                        "CognitionTurnCompleted" | "CognitionTurnCancelled" | "CognitionTurnFailed",
+                    ) => {
+                        return Err(lifecycle_error("cognition_turn_terminal_conflict"));
+                    }
+                    _ => {}
+                }
+            }
+            if !completed {
+                return Err(lifecycle_error("cognition_turn_completion_missing"));
+            }
+            events
+        } else {
+            ensure_not_terminal(self, agent, session, turn, decision, request)?
+        };
         if !events.iter().any(|event| {
             matching(event)
                 && event.get("event_kind").and_then(JsonValue::as_str) == Some("ContextCaptured")

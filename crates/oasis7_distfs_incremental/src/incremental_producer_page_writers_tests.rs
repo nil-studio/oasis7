@@ -57,7 +57,6 @@ fn exercise_producer_state_and_schedule_pages_reopen(compressions: &[PageCompres
         let mut writer = store.value_session(physical_io());
         writer.put_state_pages(&state, &memory).unwrap();
         writer.put_schedule_pages(&schedule, &memory).unwrap();
-        drop(writer);
         drop(state);
         drop(schedule);
         drop(store);

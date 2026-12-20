@@ -40,7 +40,7 @@
   - SC-10: the durable authority defines a simulated-player persona panel as an internal hypothesis input to standard-role review, not a formal `player` role.
   - SC-11: the durable authority separates `L4A synthetic internal playability review` from `L4B embodied agent playtest`; internal human play is only optional L4B calibration and never L5.
   - [SC-12：离线 L4 scaffold](#testing-sc-12)。完整声明见对应精确条款。
-  - [SC-13：真实 L4B runner](#testing-sc-13)。完整声明见对应精确条款。
+  - [SC-13：真实 L4B runner][r4]。完整声明见对应精确条款。
   - SC-14: testing 模块具备一份 canonical 模型视觉评审 SOP，使截图/布局/遮挡/层级/可读性等常规视觉 review 默认由模型完成，并明确何时必须升级人工 owner。
   - [SC-15：source-to-scene 方法](#testing-sc-15)。完整声明见对应精确条款。
 
@@ -49,14 +49,14 @@
 
   - SC-1: 关键改动路径均可映射到明确测试层级（S0~S10）。
 
-本条继续覆盖所有关键改动的 S0~S10 选择，不缩为自主试玩。仅在[自测反馈闭环](governance/agent-runtime-self-playtest.design.md#selftest-feedback-loop)所选失败→普通回归→修复→新候选独立复测子链中，承接 [REQ-WR-PE-002](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) 的证据层级不可代签和 [REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) 的同一候选/明确变更范围比较边界；不把层级映射、CI 工具或整个测试体系等同于产品能力，也不声称这两项产品要求覆盖全部测试触发义务。
+本条继续覆盖所有关键改动的 S0~S10 选择，不缩为自主试玩。仅在[自测反馈闭环][r5]所选失败→普通回归→修复→新候选独立复测子链中，承接 [REQ-WR-PE-002][r1] 的证据层级不可代签和 [REQ-WR-PE-003][r2] 的同一候选/明确变更范围比较边界；不把层级映射、CI 工具或整个测试体系等同于产品能力，也不声称这两项产品要求覆盖全部测试触发义务。
 
 <a id="testing-sc-2"></a>
 ### SC-2：required/full 门禁持续可用
 
   - SC-2: required/full 门禁持续可用且与手册口径一致；其中 PR `required-gate` 允许在保持稳定 check context 的前提下按 changed paths 剪裁无关重型组件，并在命中 `oasis7_client_launcher` / launcher shared runtime 路径时补跑 launcher Web `trunk build`；`full-support` 必须直接触达 workspace 内稳定可跑的 support crate 测试入口。
 
-required/full、稳定 check context、changed-path 剪裁、launcher Web 构建和 support crate 入口仍是本条完整的 testing 工程义务。仅其[自主试玩反馈与复测](governance/agent-runtime-self-playtest.design.md#selftest-feedback-loop)子链承接 [REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) 的当前候选/变更范围证据比较，以及 [REQ-WR-PE-002](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) 的普通回归不能代签真实自主试玩或 L5；该有限关联不把整个 required/full 门禁声明为产品验收，也不改变原命令、触发或必跑范围。
+required/full、稳定 check context、changed-path 剪裁、launcher Web 构建和 support crate 入口仍是本条完整的 testing 工程义务。仅其[自主试玩反馈与复测][r5]子链承接 [REQ-WR-PE-003][r2] 的当前候选/变更范围证据比较，以及 [REQ-WR-PE-002][r1] 的普通回归不能代签真实自主试玩或 L5；该有限关联不把整个 required/full 门禁声明为产品验收，也不改变原命令、触发或必跑范围。
 
 ## 2. User Experience & Functionality
 - User Personas:
@@ -139,37 +139,37 @@ required/full、稳定 check context、changed-path 剪裁、launcher Web 构建
 
   - SC-12: 仓库必须提供一个 repo-local `L4` scaffold 入口，能够在单个 worktree 内稳定生成 `L4A` review packet、role/persona cards、`L4B` agent 卡副本、可选内部真人佐证 notes、最终 summary 与推荐命令，不再依赖临时手写 packet/card 文件名。
 
-本条只要求生成离线评审材料与推荐命令，具体输出与目录保护保持 [L4 scaffold 输出](#l4-scaffold-output)及 L4-C06 的原合同。产物存在不表示角色评审、真实子会话、游戏操作或 L4A/L4B 已执行；真实进入、执行、结果与体验判断由独立的 [SC-13](#testing-sc-13)保留，不能随 scaffold 工程范围一并豁免。
+本条只要求生成离线评审材料与推荐命令，具体输出与目录保护保持 [L4 scaffold 输出][r6]及 L4-C06 的原合同。产物存在不表示角色评审、真实子会话、游戏操作或 L4A/L4B 已执行；真实进入、执行、结果与体验判断由独立的 [SC-13][r4]保留，不能随 scaffold 工程范围一并豁免。
 
 <a id="testing-sc-13"></a>
 ### SC-13：真实 L4B 进入、执行与结果
 
-  - SC-13: 仓库必须提供一个 repo-local `L4B` embodied-agent runner，按 [L4 构建与驱动](#l4-build-driver)选择产物，在[实际 hosted 操作会话](#l4-hosted-session)完成合法登录后执行真实操作，并把成功、失败或阻断的 [RunResult](#l4-execution-result) 留在同一 artifact；自动采集事实与[继续游玩/玩家杠杆评审](#l4-evidence-judgment)分开。
+  - SC-13: 仓库必须提供一个 repo-local `L4B` embodied-agent runner，按 [L4 构建与驱动][r7]选择产物，在[实际 hosted 操作会话][r8]完成合法登录后执行真实操作，并把成功、失败或阻断的 [RunResult][r9] 留在同一 artifact；自动采集事实与[继续游玩/玩家杠杆评审][r10]分开。
 
-产品关联仅承接 [REQ-WR-PE-002](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) 的真实操作与证据层级边界、[REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) 的同候选/入口/证据窗口比较；在本自主试玩设计已选择的范围内，分别落实 [AC-EXT-011](../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-011) 的正式 Skill 接入和 [AC-EXT-010](../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-010) 的两 Runtime 首局生命周期，按各自原适用条件采证。此关联不替代下列 build、hosted session、RunResult、自动事实/人工评审和入口兼容的完整专业合同，不声称覆盖全部玩家价值或产品要求；缺真实入口、执行或结果必须保留 blocked/inconclusive，不能按离线 scaffold 记为产品不适用。
+产品关联仅承接 [REQ-WR-PE-002][r1] 的真实操作与证据层级边界、[REQ-WR-PE-003][r2] 的同候选/入口/证据窗口比较；在本自主试玩设计已选择的范围内，分别落实 [AC-EXT-011][r11] 的正式 Skill 接入和 [AC-EXT-010][r12] 的两 Runtime 首局生命周期，按各自原适用条件采证。此关联不替代下列 build、hosted session、RunResult、自动事实/人工评审和入口兼容的完整专业合同，不声称覆盖全部玩家价值或产品要求；缺真实入口、执行或结果必须保留 blocked/inconclusive，不能按离线 scaffold 记为产品不适用。
 
 ### L4 工具链合同（SC-12/13、AC-20/21）
 
-本节规定 L4 工具链的目标行为和验收范围。引入本合同的文档修复不表示旧 `run-playability-l4b-agent.sh` 的 build/session 编排、评分预填或 scaffold 输出已修复；这些实现与执行义务来自 [#4438](https://github.com/nil-studio/oasis7/issues/4438)，已由 [PR #4641](https://github.com/nil-studio/oasis7/pull/4641) 承接为现行文档合同；按[关闭决定](https://github.com/nil-studio/oasis7/issues/4438#issuecomment-6127544475)，原 Issue 已停止独立跟踪，关闭不表示驱动修复或行为验收完成。后续实现仍须逐项落实下列合同并保留对应执行证据，不恢复原 Issue 必须持续开放的安排。系统承接见 [testing design](design.md)，各项验证见[总手册 L4-C01..06](../../testing-manual.md#l4-toolchain-validation)。
+本节规定 L4 工具链的目标行为和验收范围。引入本合同的文档修复不表示旧 `run-playability-l4b-agent.sh` 的 build/session 编排、评分预填或 scaffold 输出已修复；这些实现与执行义务来自 [#4438](https://github.com/nil-studio/oasis7/issues/4438)，已由 [PR #4641](https://github.com/nil-studio/oasis7/pull/4641) 承接为现行文档合同；按[关闭决定](https://github.com/nil-studio/oasis7/issues/4438#issuecomment-6127544475)，原 Issue 已停止独立跟踪，关闭不表示驱动修复或行为验收完成。后续实现仍须逐项落实下列合同并保留对应执行证据，不恢复原 Issue 必须持续开放的安排。系统承接见 [testing design](design.md)，各项验证见[总手册 L4-C01..06][r3]。
 
 <a id="l4-build-driver"></a>
 #### L4 构建与驱动
 
-产品承接范围：[REQ-WR-PE-002](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) 的低层证据不得代签真实入口体验，以及 [REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) 的候选与适用环境比较边界。本条仅规定 L4B 构建/驱动与该边界的对应；具体 build profile、API opt-in 和能力诊断是 testing/Viewer 专业合同，不据此声称产品全部验收已覆盖。
+产品承接范围：[REQ-WR-PE-002][r1] 的低层证据不得代签真实入口体验，以及 [REQ-WR-PE-003][r2] 的候选与适用环境比较边界。本条仅规定 L4B 构建/驱动与该边界的对应；具体 build profile、API opt-in 和能力诊断是 testing/Viewer 专业合同，不据此声称产品全部验收已覆盖。
 
 默认 L4B 目标采用 release 产物与正式 UI 操作，证明该候选真实玩家入口的行为。`visual-test` 必须显式选择、隔离产物，并记录实际构建与驱动；其测试 API 自动化只证明声明的受控范围，不能代签 release UI 或自主试玩。release 不安装 `__AW_TEST__`，追加 `test_api=1` 不能改变构建 profile；要求测试 API 的驱动遇到缺 API 时必须在登录/玩法等待前明确报告构建能力不匹配。对应验证：L4-C01。
 
 <a id="l4-hosted-session"></a>
 #### L4 hosted 会话
 
-产品承接范围：[REQ-ENTRY-MODE-002](../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) 中身份/会话前置失败、真实恢复与禁止 fallback 冒充成功的边界；[REQ-WR-PE-002](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) 中 L4B 必须来自真实操作的证据边界。本条只消费既有 Hosted 登录/恢复能力；账号、认证、注册、授权和 owned cleanup 仍按专业合同，不能据此宣称 provider/模式/后端等所有失败路径已覆盖。
+产品承接范围：[REQ-ENTRY-MODE-002](../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) 中身份/会话前置失败、真实恢复与禁止 fallback 冒充成功的边界；[REQ-WR-PE-002][r1] 中 L4B 必须来自真实操作的证据边界。本条只消费既有 Hosted 登录/恢复能力；账号、认证、注册、授权和 owned cleanup 仍按专业合同，不能据此宣称 provider/模式/后端等所有失败路径已覆盖。
 
 默认 `hosted_public_join` 的干净操作会话必须先识别 guest，再经受支持的登录/注册成为 authenticated，确认同一执行 session 的 player 身份和 gameplay readiness 后才能提交动作。已认证恢复须重新核对当前 session/player；另一个 headed 窗口的登录状态不能代签。缺账号配置、登录失败和身份不一致分别记录 blocker；不得通过 Hosted 自动签发或静默切换 `trusted_local_only` 通过。对应验证：L4-C02。
 
 <a id="l4-execution-result"></a>
 #### L4 执行结果与当前尝试
 
-产品承接范围：[REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) 的当前候选、入口与证据窗口可回链，以及 [REQ-WR-PE-002](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) 的缺失/阻断证据不得升级结论。本条用逐次尝试记录保留该判断依据；RunResult 字段、状态枚举和清理机制属于专业实现合同，记录存在不证明产品要求通过。
+产品承接范围：[REQ-WR-PE-003][r2] 的当前候选、入口与证据窗口可回链，以及 [REQ-WR-PE-002][r1] 的缺失/阻断证据不得升级结论。本条用逐次尝试记录保留该判断依据；RunResult 字段、状态枚举和清理机制属于专业实现合同，记录存在不证明产品要求通过。
 
 沿用 [RunResult 与逐项 verdict](governance/agent-runtime-self-playtest.design.md#6-接口与数据合同)及[来源到场景记录](governance/agent-runtime-self-playtest.design.md#selftest-source-scene)，记录真实 `execution_mode`、`current_attempt`、候选/实际 build、执行 session、已到阶段、停止原因、证据、清理结果与未覆盖项。运行阶段沿用 `preparing -> ready -> playing -> verifying -> reported -> cleanup`；任一阶段的阻断或取消都要保留当前尝试的结果，不依赖成功路径才写 summary。缺前置记 `blocked`，证据或结果未知记 `inconclusive`，只有已执行且违反约定才记 `fail`；未执行不写玩法失败或成功。
 
@@ -178,7 +178,7 @@ required/full、稳定 check context、changed-path 剪裁、launcher Web 构建
 <a id="l4-evidence-judgment"></a>
 #### L4 自动事实与体验判断
 
-产品承接范围：[REQ-WR-PE-001](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001) 的玩家可归因行动与下一选择、[REQ-WR-PE-002](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) 的证据层级不可代签，以及 [REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) 的同一比较单位。本条约束采样与评审如何保留这些边界，不负责实现玩法因果链，也不证明真实玩家愿意继续。
+产品承接范围：[REQ-WR-PE-001](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001) 的玩家可归因行动与下一选择、[REQ-WR-PE-002][r1] 的证据层级不可代签，以及 [REQ-WR-PE-003][r2] 的同一比较单位。本条约束采样与评审如何保留这些边界，不负责实现玩法因果链，也不证明真实玩家愿意继续。
 
 runner 只自动填写实际动作、状态/进度变化、返回结果、时间与证据路径。时间推进、progress 增长、ACK 或 player 一致性不能直接生成 `agent_continue_observed`、玩家杠杆满分或 `world_activity_only=no`。继续结论和[玩家杠杆五分项](playability/playability_test_card.md#30-玩家杠杆汇总)由 `producer_system_designer` / `qa_engineer` 逐项核对动作、可归因变化、结果解释、新决策与继续理由后填写；缺观察记未知，不能自动填 0 或 5。固定脚本路线保留实际 `execution_mode`，不能改名为自主规划证据。
 
@@ -187,9 +187,9 @@ runner 只自动填写实际动作、状态/进度变化、返回结果、时间
 <a id="l4-entry-compatibility"></a>
 #### L4 入口兼容与执行说明
 
-产品承接范围：[REQ-ENTRY-MODE-001](../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001) 的 primary mode 证据独立性，以及 [REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) 中适用环境影响体验时的比较边界。本条只约束 L4 所选 Viewer canonical/compat 构建与入口；alias 不增加玩家模式，未覆盖 pure_api 的完整独立验收。具体 alias anchors、dist copy 和 test API 保留专业定义。
+产品承接范围：[REQ-ENTRY-MODE-001](../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001) 的 primary mode 证据独立性，以及 [REQ-WR-PE-003][r2] 中适用环境影响体验时的比较边界。本条只约束 L4 所选 Viewer canonical/compat 构建与入口；alias 不增加玩家模式，未覆盖 pure_api 的完整独立验收。具体 alias anchors、dist copy 和 test API 保留专业定义。
 
-[Viewer entry compatibility PRD](../world-simulator/viewer/viewer-web-entry-compatibility.prd.md)、[配套 design](../world-simulator/viewer/viewer-web-entry-compatibility.design.md)、[game-test design](playability/playability-evidence.design.md)和[总手册](../../testing-manual.md#l4-toolchain-validation)必须使用同一构建/驱动边界。保留 canonical/compat alias 与原有 anchors；API 一致性仅适用于显式测试产物。浏览器 URL/session 取自本次 harness/producer 输出，不能用固定端口或另一会话替代。锁定 game-test 原文的适用范围由其配套 design 明确，不以旧 `test_api=1` 示例恢复 release 测试接口。对应验证：L4-C05。
+[Viewer entry compatibility PRD](../world-simulator/viewer/viewer-web-entry-compatibility.prd.md)、[配套 design](../world-simulator/viewer/viewer-web-entry-compatibility.design.md)、[game-test design](playability/playability-evidence.design.md)和[总手册][r3]必须使用同一构建/驱动边界。保留 canonical/compat alias 与原有 anchors；API 一致性仅适用于显式测试产物。浏览器 URL/session 取自本次 harness/producer 输出，不能用固定端口或另一会话替代。锁定 game-test 原文的适用范围由其配套 design 明确，不以旧 `test_api=1` 示例恢复 release 测试接口。对应验证：L4-C05。
 
 <a id="l4-scaffold-output"></a>
 #### L4 scaffold 输出
@@ -209,7 +209,7 @@ This receiver turns accepted product and professional clauses into a reproducibl
 
 The exact record and evaluation contract remains [Source-to-scene record and evaluation](#qa-infrastructure-source-scene-method), with its separate [scene families](#qa-infrastructure-scene-families) and [tier boundaries](#qa-infrastructure-tier-boundaries). Product links identify only each selected source obligation: [world-infrastructure SC-9](../product/world-infrastructure/prd.md#sc-infra-009) for outage cells, [SC-10](../product/world-infrastructure/prd.md#sc-infra-010) for world identity, [REQ-DWE-001](../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) and [REQ-DWE-004](../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004) for deterministic execution/version selection, and [AC-DCS-005](../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#ac-dcs-005) for consumer state transitions. These clauses retain their own authorities, identities, inventories and acceptance conditions; this QA method neither replaces them nor claims their complete coverage.
 
-For the self-playtest receiver, bind only the selected [AC-EXT-010](../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-010), [AC-EXT-011](../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-011), and [AC-COLLAB-007](../product/agents-world-simulation/player-runtime-collaboration.prd.md#ac-collab-007) obligations to their actual scene/cell/specimen/phase/profile/entry/tier and preserve unselected gaps. Source links and record validity do not prove their execution; SC-15 is not a shared product identity for all QA, and a self-playtest record does not stand in for the infrastructure scene inventory.
+For the self-playtest receiver, bind only the selected [AC-EXT-010][r12], [AC-EXT-011][r11], and [AC-COLLAB-007](../product/agents-world-simulation/player-runtime-collaboration.prd.md#ac-collab-007) obligations to their actual scene/cell/specimen/phase/profile/entry/tier and preserve unselected gaps. Source links and record validity do not prove their execution; SC-15 is not a shared product identity for all QA, and a self-playtest record does not stand in for the infrastructure scene inventory.
 
 <a id="qa-infrastructure-source-scene-method"></a>
 #### Source-to-scene record and evaluation
@@ -284,8 +284,8 @@ The receiver includes the GWSC `MIG-01` specimen with structurally valid declare
   - AC-17: durable root authority defines standard roles, review packet/card contract, triggers, sequencing and stop conditions.
   - AC-18: durable root authority defines the fixed persona catalog, packet/card, role handoff, and non-role/non-human-validation boundary.
   - AC-19: durable root authority defines L4A/L4B/L5, operator entrypoints, claim boundary and non-substitution commitment.
-  - AC-20: `scripts/prepare-playability-l4-review.sh` 与 `doc/testing/templates/playability-l4-*.md` 必须能在当前 worktree 下生成完整 `L4` scaffold，保留 review packet、role/persona cards、summary、`L4B` agent 卡副本、可选内部真人佐证 notes、manifest 和推荐命令；按 [L4 scaffold 输出](#l4-scaffold-output)验收 JSON、合法路径和目录重试保护，生成文件不构成试玩完成。
-  - AC-21: `scripts/run-playability-l4b-agent.sh` 消费 `manifest.json` 或 artifact 目录时，必须满足 [build/driver](#l4-build-driver)、[actual hosted session](#l4-hosted-session)、[执行结果](#l4-execution-result)、[事实与判断分离](#l4-evidence-judgment)及[入口一致性](#l4-entry-compatibility)；落盘本次 summary、已采集 state/截图/日志路径，copied card 与总 summary 只自动预填事实。各层是否完成按实际执行和评审证据判定，缺前置亦保留阻断结果。验证入口为[总手册 L4-C01..05](../../testing-manual.md#l4-toolchain-validation)。
+  - AC-20: `scripts/prepare-playability-l4-review.sh` 与 `doc/testing/templates/playability-l4-*.md` 必须能在当前 worktree 下生成完整 `L4` scaffold，保留 review packet、role/persona cards、summary、`L4B` agent 卡副本、可选内部真人佐证 notes、manifest 和推荐命令；按 [L4 scaffold 输出][r6]验收 JSON、合法路径和目录重试保护，生成文件不构成试玩完成。
+  - AC-21: `scripts/run-playability-l4b-agent.sh` 消费 `manifest.json` 或 artifact 目录时，必须满足 [build/driver][r7]、[actual hosted session][r8]、[执行结果][r9]、[事实与判断分离][r10]及[入口一致性](#l4-entry-compatibility)；落盘本次 summary、已采集 state/截图/日志路径，copied card 与总 summary 只自动预填事实。各层是否完成按实际执行和评审证据判定，缺前置亦保留阻断结果。验证入口为[总手册 L4-C01..05][r3]。
   - AC-22: `model-visual-review-sop-2026-05-29.manual.md` 与 `model-visual-review-card-template.md` 必须定义截图输入、rubric、verdict、confidence、人类升级条件与正式 sink，使模型视觉评审能替代 routine 人工视觉 review。
   - AC-23: `scripts/ci-tests.sh full-support` 必须直接执行 workspace support crates 的 Rust 测试入口，至少覆盖 `oasis7_client_launcher`、`oasis7_launcher_ui`、`oasis7_proto`、`oasis7_wasm_abi`、`oasis7_wasm_build`、`oasis7_wasm_executor`、`oasis7_wasm_router`、`oasis7_wasm_sdk`、`oasis7_wasm_store` 与 `pixel_world_bridge`，避免这些 crate 只被间接编译或 release 阶段暴露回归。
 - Non-Goals:
@@ -458,3 +458,16 @@ QA 与构建维护者应能判断普通 PR、Formal/测试产物、ECS workspace
 | DEC-TST-009 | 用 simulated player persona panel 补多风格玩家视角，但不新增正式 `player` 角色 | 直接把 `player` 升格成新的标准角色 | 会破坏仓库角色治理，并混淆内部模拟与外部真人验证。 |
 | DEC-TST-010 | 把 `L4` 正式收口为 `L4A synthetic` 与 `L4B agent`，并把内部真人试玩降为 `L4B` 可选校准、把真实人类验证留在 `L5` | 继续把 agent 角色扮演、agent 实操、内部真人试玩与真实人类继续游玩意愿共用一个 `L4` 标签 | 这些信号的证明强度不同，混写会持续污染 stage/release 结论。 |
 | DEC-TST-011 | routine 视觉 review 默认采用截图加模型视觉评审，人工只处理升级项 | 所有视觉截图继续默认人工扫图 | 人工 review 容易不可追溯、成本高；固定截图输入和 rubric 后，模型足以覆盖大部分布局/遮挡/可读性判断。 |
+
+[r1]: ../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002
+[r2]: ../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003
+[r3]: ../../testing-manual.md#l4-toolchain-validation
+[r4]: #testing-sc-13
+[r5]: governance/agent-runtime-self-playtest.design.md#selftest-feedback-loop
+[r6]: #l4-scaffold-output
+[r7]: #l4-build-driver
+[r8]: #l4-hosted-session
+[r9]: #l4-execution-result
+[r10]: #l4-evidence-judgment
+[r11]: ../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-011
+[r12]: ../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-010

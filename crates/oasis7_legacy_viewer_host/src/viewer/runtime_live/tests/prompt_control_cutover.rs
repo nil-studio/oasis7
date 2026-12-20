@@ -29,6 +29,7 @@ fn legacy_preview_and_negotiated_writes_preserve_receipts_and_mutation_order() {
         player_id: player.into(),
         expected_version: Some(0),
         system_prompt_override: Some(Some("keep the local guidance".into())),
+        short_term_goal_override: Some(Some("steady supply".into())),
         ..Default::default()
     };
     let preview = signed_prompt_control_apply_request(
@@ -48,6 +49,7 @@ fn legacy_preview_and_negotiated_writes_preserve_receipts_and_mutation_order() {
     assert!(ack.request_id.is_none());
     assert_eq!(ack.version, 1);
     assert!(server.llm_sidecar.prompt_profiles.is_empty());
+    assert!(server.offline_prompt_goal(&agent, player).is_none());
 
     let mut wire = Vec::new();
     server
@@ -101,6 +103,10 @@ fn legacy_preview_and_negotiated_writes_preserve_receipts_and_mutation_order() {
     assert_eq!(replay.version, 1);
     assert_eq!(server.pending_virtual_events.len(), events);
 
+    assert_eq!(
+        server.offline_prompt_goal(&agent, player),
+        Some(("steady supply", false))
+    );
     let mut rollback = PromptControlRollbackRequest {
         request_id: Some("cutover-rollback".into()),
         session_epoch: registration.session_epoch,
@@ -137,6 +143,44 @@ fn legacy_preview_and_negotiated_writes_preserve_receipts_and_mutation_order() {
     let feedback = server.scoped_feedback_for_player(Some(player)).unwrap();
     assert_eq!(feedback.action, "prompt_control.rollback");
     assert_eq!(feedback.target_agent_id.as_deref(), Some(agent.as_str()));
+    assert_eq!(
+        server.offline_prompt_goal(&agent, player),
+        Some(("steady supply", true))
+    );
+
+    // The previous goal is private even after clearing. A different authority,
+    // a changed historical value or a new binding must not resurrect it.
+    let prior = server.prompt_control_authority.clone();
+    server.prompt_control_authority.authority_epoch.push('0');
+    assert!(server.offline_prompt_goal(&agent, player).is_none());
+    server.prompt_control_authority = prior;
+    let history = server
+        .llm_sidecar
+        .prompt_profile_history
+        .get_mut(&agent)
+        .unwrap();
+    let original = history
+        .get_mut(&1)
+        .unwrap()
+        .short_term_goal_override
+        .replace("tampered".into());
+    assert!(server.offline_prompt_goal(&agent, player).is_none());
+    server
+        .llm_sidecar
+        .prompt_profile_history
+        .get_mut(&agent)
+        .unwrap()
+        .get_mut(&1)
+        .unwrap()
+        .short_term_goal_override = original;
+    assert_eq!(
+        server.offline_prompt_goal(&agent, player),
+        Some(("steady supply", true))
+    );
+    server
+        .prompt_control_authority
+        .advance_binding_epoch(&agent);
+    assert!(server.offline_prompt_goal(&agent, player).is_none());
 }
 
 #[test]

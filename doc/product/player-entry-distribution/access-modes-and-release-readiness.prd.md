@@ -7,8 +7,8 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-17
-- 公开状态权威：[`README.md`](../../../README.md)
-- 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 公开状态权威：[`README.md`][r1]
+- 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`][r2]、[`doc/world-simulator/prd.md`][r3]、[`doc/testing/prd.md`][r4]
 
 本文是长期产品分册，承载玩家访问模式、入口能力等价、可解释失败恢复以及发行升阶的组合承诺。它不保存历史阶段 verdict、协议字段、命令、样本阈值、任务状态或渠道执行记录。
 
@@ -133,7 +133,7 @@ Trace ID: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae
 Trace ID: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b
 
 - 要求：阶段或公开 claim 的候选门禁必须把唯一玩家主验收面 `viewer` 的适用入口和该阶段要求的 L4/L5、适用 `pure_api` L1–L3 协议回归、权威 runtime/P2P 执行、恢复路径、长期经济审计、发行资产、QA 汇总与公开 claim 输入绑定到同一候选版本和证据窗口。任一输入缺失、来自不同候选、只具备局部/历史 green 或无法证明跨域对应关系时，产品结果只能保持 blocked、observer 或更窄的目标性结论；本要求不生成当前 release verdict。
-- 专业权威：[`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、[`README.md`](../../../README.md)
+- 专业权威：[`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`][r2]、[`doc/world-simulator/prd.md`][r3]、[`doc/p2p/prd.md`][r5]、[`doc/testing/prd.md`][r4]、[`README.md`][r1]
 - 验收：[AC-ENTRY-CANDIDATE-001](#ac-entry-candidate-001)
 - 适用范围：同候选 `viewer` 玩家验收与适用协议回归、runtime/P2P 恢复、经济、发行资产及公开口径组合门禁。
 - 系统设计状态：已覆盖
@@ -346,8 +346,8 @@ Trace ID: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79
 - 要求：行为规则、受理方式、处置理由和复核方式可查；区分规则内竞争损失、正常批评、重复或偏题内容、骚扰/威胁、欺诈冒充、垃圾信息与敏感信息公开。依据实际证据和权限选择最小适当动作，必要紧急保护可以先执行并补充不泄露敏感内容的说明。原处置者有利益冲突时由其他有权限人员复核；尚无可用复核者时如实保留待复核状态。社区内容处置不改变玩家世界资产、控制权、历史或合同结果。
 - 系统设计状态：已覆盖
 - 系统设计依据：[社区行为、处置与复核](../../readme/governance/player-support-and-service-lifecycle.design.md#support-community-rules)已定义行为分类、受理与最小处置、紧急保护、真实动作结果、限制范围与复核条件（含锁定后复核可达性、利益冲突与缺独立复核者处理路径），不改变世界权利或业务结果。
-- 关联专业依赖：[原反馈分流](../../readme/governance/player-support-and-service-lifecycle.design.md#support-triage-review)、[敏感材料与数据边界](../../readme/governance/player-support-and-service-lifecycle.design.md#support-data-boundaries)及[运营责任与容量](../../readme/governance/player-support-and-service-lifecycle.design.md#support-capacity-cost)保留各自职责。
-- 设计验证方法：[CM01–07](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-community-disposition)分别核对批评、重复内容、规则内损失与独立骚扰、敏感误传、证据不足、利益冲突及复核不可达。
+- 关联专业依赖：[原反馈分流](../../readme/governance/player-support-and-service-lifecycle.design.md#support-triage-review)、[敏感材料与数据边界][r6]及[运营责任与容量](../../readme/governance/player-support-and-service-lifecycle.design.md#support-capacity-cost)保留各自职责。
+- 设计验证方法：[CM01–07][r7]分别核对批评、重复内容、规则内损失与独立骚扰、敏感误传、证据不足、利益冲突及复核不可达。
 - 实现状态：未核实
 - 实现与验证依据：已有公开 Issue 和渠道回流方法；未取得各渠道已采用本规则、具备相应权限或完成真实处置/复核的记录。
 - 基线：[`B-4c80` / `B-f4f8`](#entry-support-lifecycle-shared-baselines)。
@@ -361,7 +361,7 @@ Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79；承接[REQ-ENTRY-COMMU
 
 - 用同一公开行为规则比较合法竞争损失、强烈但无攻击的批评、重复刷屏、具体骚扰、敏感误传和证据不足的报告；按实际内容和风险分别处理。
 - 结果能定位依据、实际动作范围与复核下一步；隐藏、删除、锁定或限制参与按平台真实语义说明，未执行不报成功。世界结果和他方私密内容不因讨论处置被改写或公开。
-- 方法：[社区处置核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-community-disposition)；虚构案例不代签真实权限和操作。
+- 方法：[社区处置核对][r7]；虚构案例不代签真实权限和操作。
 
 <a id="req-entry-support-data-001"></a>
 #### REQ-ENTRY-SUPPORT-DATA-001：支持资料按用途和控制范围保留
@@ -373,8 +373,8 @@ Trace ID: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9
 - 要求：收集前说明用途、必要范围、访问者、实际公开性、保留或复核规则及可用请求方式；不因新增本条自动扩展诊断或收集个人资料。项目可控副本采用明确的最小保留和到期处置规则，不以“可能有用”无限保存；未结争议或确有适用保留依据的材料注明理由、最小范围和复核点。请求先最小化确认请求者与材料关联，区分已删除、仅隐藏/撤回当前展示、第三方待处理、不可控副本及保留例外；没有执行或核实能力不得承诺全网删除。敏感误传优先停止扩散并保护受影响访问凭据，不能把追加 tombstone 当历史擦除。
 - 系统设计状态：已覆盖
 - 系统设计依据：[保留与数据请求](../../readme/governance/player-support-and-service-lifecycle.design.md#support-retention-requests)已定义最小用途、字段、存储和访问边界，临时副本、处置摘要与保留例外的期限、复核和逾期处理，以及请求关联核对、逐对象处置和分类回告（原专业证据、不可控副本与世界历史不套用运营副本规则）。
-- 关联专业依赖：[实际反馈数据路径与误传处置](../../readme/governance/player-support-and-service-lifecycle.design.md#support-data-boundaries)区分 Launcher 本地包、GitHub、DistFS 原件/公开视图和复制记录，不产生新的身份或世界权限。
-- 设计验证方法：[DR01–07](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-retention-requests)核对到期、目的提前完成、有效例外、正文/历史/备份差异、请求者无权及逾期未处置。
+- 关联专业依赖：[实际反馈数据路径与误传处置][r6]区分 Launcher 本地包、GitHub、DistFS 原件/公开视图和复制记录，不产生新的身份或世界权限。
+- 设计验证方法：[DR01–07][r8]核对到期、目的提前完成、有效例外、正文/历史/备份差异、请求者无权及逾期未处置。
 - 实现状态：未核实
 - 实现与验证依据：现有 Launcher 本地反馈、GitHub 和 DistFS 路径能力不同；本条没有新增私密入口、自动删除或全网擦除实现，当前技术边界见[原反馈数据合同](../../readme/governance/player-support-and-service-lifecycle.design.md#support-data-boundaries)。
 - 基线：[`B-4c80` / `B-f4f8`](#entry-support-lifecycle-shared-baselines)。
@@ -388,7 +388,7 @@ Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9；承接[REQ-ENTRY-SUPPO
 
 - 给定项目可控临时副本、公开 Issue、玩家本地包、只追加账本和受限争议材料，检查正常到期、误传、删除请求、权限不足和保留例外。
 - 每类资料能定位目的、控制者、实际可做动作及下一复核点；已删除对象与无法控制的历史/副本分别说明，处置记录不继续复制原秘密；请求不会变为取消世界义务或删除他人数据的授权。
-- 方法：[保留与数据请求核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-retention-requests)；桌面演练与真实删除、平台回复分别判断。
+- 方法：[保留与数据请求核对][r8]；桌面演练与真实删除、平台回复分别判断。
 
 ### 6.2 验收追踪
 
@@ -422,7 +422,7 @@ Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9；承接[REQ-ENTRY-SUPPO
 ## 全量语义追踪
 
 > **表注：**
-> - `CANDIDATE-001`、`MODE-001`、`MODE-002` 除表内主责锚点外，均共同联合 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 取证（`CANDIDATE-001` 另含 [`doc/p2p/prd.md`](../../p2p/prd.md) 与 [`README.md`](../../../README.md)）；`MODE-001`、`MODE-002` 均为待执行方法（导航关系不等于通过证据）。
+> - `CANDIDATE-001`、`MODE-001`、`MODE-002` 除表内主责锚点外，均共同联合 [`doc/world-runtime/prd.md`][r2]、[`doc/world-simulator/prd.md`][r3] 与 [`doc/testing/prd.md`][r4] 取证（`CANDIDATE-001` 另含 [`doc/p2p/prd.md`][r5] 与 [`README.md`][r1]）；`MODE-001`、`MODE-002` 均为待执行方法（导航关系不等于通过证据）。
 > - `RELEASE-MATERIALS-001`、`COMMUNITY-001`、`SUPPORT-DATA-001` 共同由 `producer_system_designer` / `liveops_community` / `qa_engineer` 及实际平台或数据 owner 负责，当前仅设计与静态核对（实际渠道、权限和技术执行分别按原专业方法验证）。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
@@ -438,3 +438,12 @@ Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9；承接[REQ-ENTRY-SUPPO
 | [REQ-ENTRY-RELEASE-MATERIALS-001](#req-entry-release-materials-001) / [AC-ENTRY-RELEASE-MATERIALS-001](#ac-entry-release-materials-001) | 同表首三角色及平台/数据 owner | [发行材料条款](../../readme/governance/player-support-and-service-lifecycle.design.md#support-release-materials) | [发行材料核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-release-materials)（同表首静态核对边界） | `test_tier_required` |
 | [REQ-ENTRY-COMMUNITY-001](#req-entry-community-001) / [AC-ENTRY-COMMUNITY-001](#ac-entry-community-001) | 同表首三角色及平台/数据 owner | [社区规则条款](../../readme/governance/player-support-and-service-lifecycle.design.md#support-community-rules) | [社区处置核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-community-disposition)（同表首静态核对边界） | `test_tier_required` |
 | [REQ-ENTRY-SUPPORT-DATA-001](#req-entry-support-data-001) / [AC-ENTRY-SUPPORT-DATA-001](#ac-entry-support-data-001) | 同表首三角色及平台/数据 owner | [保留与请求条款](../../readme/governance/player-support-and-service-lifecycle.design.md#support-retention-requests) | [保留与数据请求核对](../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-retention-requests)（同表首静态核对边界） | `test_tier_required` |
+
+[r1]: ../../../README.md
+[r2]: ../../world-runtime/prd.md
+[r3]: ../../world-simulator/prd.md
+[r4]: ../../testing/prd.md
+[r5]: ../../p2p/prd.md
+[r6]: ../../readme/governance/player-support-and-service-lifecycle.design.md#support-data-boundaries
+[r7]: ../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-community-disposition
+[r8]: ../../readme/governance/player-support-and-service-lifecycle.manual.md#verify-retention-requests

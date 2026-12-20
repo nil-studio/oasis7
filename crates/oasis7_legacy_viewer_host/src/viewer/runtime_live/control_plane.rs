@@ -47,8 +47,7 @@ use super::prompt_control_result::{
 };
 #[path = "control_plane/provider_action_commit.rs"]
 pub(in crate::viewer::runtime_live) mod provider_action_commit;
-pub(in crate::viewer::runtime_live) use agent_chat_intent::RuntimePrimaryIntent;
-use agent_chat_intent::{apply_accepted_primary_intent, resolve_agent_chat_intent};
+use agent_chat_intent::resolve_agent_chat_intent;
 pub(super) use auth_helpers::map_auth_verify_error_code;
 use auth_helpers::{hosted_strong_auth_grant_public_key_from_env, hosted_strong_auth_now_unix_ms};
 pub(in crate::viewer::runtime_live) use llm_sidecar::{

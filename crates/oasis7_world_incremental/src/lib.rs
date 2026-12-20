@@ -172,11 +172,17 @@ mod incremental_record_diff;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_key_read;
 #[cfg(not(target_arch = "wasm32"))]
+mod incremental_record_point_shared;
+#[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_read_and_group_overlay;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_tree;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_value_read;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_relative_cell_key_decoder;
+#[cfg(not(target_arch = "wasm32"))]
+mod incremental_relative_record_read;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_reward_budget_records;
 #[cfg(not(target_arch = "wasm32"))]

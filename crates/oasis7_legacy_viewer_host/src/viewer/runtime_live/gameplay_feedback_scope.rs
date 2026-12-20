@@ -294,6 +294,7 @@ impl ViewerRuntimeLiveServer {
         if let Some(owner) = self.gameplay_feedback_owner(&verified.player_id, &verified.public_key)
         {
             self.set_gameplay_feedback_session_player(session, verified.player_id.clone());
+            session.snapshot_owner = Some(owner.clone());
             session.gameplay_feedback_owner = Some(owner);
         }
     }
@@ -311,6 +312,9 @@ impl ViewerRuntimeLiveServer {
     }
 
     pub(super) fn clear_session_gameplay_feedback(&self, session: &mut RuntimeLiveSession) {
+        session.snapshot_owner = None;
+        session.owner_read_view = None;
+        session.owner_read_context = None;
         session.private_chat_owner = None;
         session.gameplay_feedback_owner = None;
         if let Ok(mut local) = session.local_gameplay_feedback.lock() {
@@ -332,6 +336,11 @@ impl ViewerRuntimeLiveServer {
             .is_some_and(|owner| owner.player_id != player_id)
         {
             session.gameplay_feedback_owner = None;
+        }
+        if session.current_player_id.as_deref() != Some(player_id.as_str()) {
+            session.snapshot_owner = None;
+            session.owner_read_view = None;
+            session.owner_read_context = None;
         }
         session.current_player_id = Some(player_id);
         if let Ok(mut local) = session.local_gameplay_feedback.lock() {
@@ -695,10 +704,22 @@ impl ViewerRuntimeLiveServer {
             .as_ref()
             .map(|view| (view.version().clone(), view.continuation().clone()));
         self.invalidate_owner_read_session(session);
+        // A signed command may establish request feedback without granting
+        // lasting read access. Recheck registration independently at render.
+        let player = session.current_player_id.as_deref();
+        session.snapshot_owner = session
+            .snapshot_owner
+            .as_ref()
+            .filter(|owner| player == Some(owner.player_id.as_str()))
+            .and_then(|owner| self.current_local_feedback_owner(owner));
+        let local = self.config.world_service.is_none();
+        let verified = (session.snapshot_owner.is_some() || session.owner_read_view.is_some())
+            && (local || self.canonical_binding_source().is_some());
         self.compat_snapshot_with_owner_feedback(
-            session.current_player_id.as_deref(),
+            player.filter(|_| local || verified),
             feedback.as_ref(),
-            session.owner_read_view.as_ref(),
+            session.owner_read_view.as_ref().filter(|_| verified),
+            verified,
         )
     }
 }

@@ -90,7 +90,7 @@
       "crates/oasis7_distfs_feedback/src/feedback/tests.rs": "222519017b80f7d028e0d0db915104d556b778da5bab055ade6b6233840f5f50"
     },
     "anchors": {
-      "crates/oasis7_distfs/src/lib.rs": "5cb5a22fec272716587136e74b5222476039bac4f38764efb72c12e90f936ea1"
+      "crates/oasis7_distfs/src/lib.rs": "a37557d0e55e385916329792dd576ec5ca76b1a52a72539e467e69118820bc0f"
     }
   },
   "fast_test_inventory_version": 1,
@@ -410,6 +410,24 @@
         "elapsed_ms": 12298
       },
       {
+        "package": "oasis7_consensus_membership",
+        "target_kind": "lib",
+        "target_name": "oasis7_consensus_membership",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 4000
+      },
+      {
+        "package": "oasis7_consensus_tendermint",
+        "target_kind": "lib",
+        "target_name": "oasis7_consensus_tendermint",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 3500
+      },
+      {
         "package": "oasis7_custody_core",
         "target_kind": "lib",
         "target_name": "oasis7_custody_core",
@@ -435,6 +453,15 @@
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 1500
+      },
+      {
+        "package": "oasis7_distfs_incremental",
+        "target_kind": "lib",
+        "target_name": "oasis7_distfs_incremental",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8000
       },
       {
         "package": "oasis7_executable_image",
@@ -1963,6 +1990,7 @@
     "oasis7_viewer_runtime",
     "oasis7_viewer_codec",
     "oasis7_distfs_feedback",
+    "oasis7_distfs_incremental",
     "oasis7_observability",
     "oasis7_hosted_access",
     "oasis7_wasm_materializer",
@@ -1971,6 +1999,8 @@
     "oasis7_cas",
     "oasis7_formal_protocol",
     "oasis7_consensus",
+    "oasis7_consensus_membership",
+    "oasis7_consensus_tendermint",
     "oasis7_node",
     "oasis7_custody_core"
   ],
@@ -2025,7 +2055,9 @@
     {
       "match": [
         "crates/oasis7_consensus/src/**",
-        "crates/oasis7_consensus/tests/**"
+        "crates/oasis7_consensus/tests/**",
+        "crates/oasis7_consensus_membership/src/**",
+        "crates/oasis7_consensus_tendermint/src/**"
       ],
       "suites": [
         "runtime-protocol",
@@ -3662,6 +3694,12 @@
     "oasis7_consensus": {
       "ordinary_package": true
     },
+    "oasis7_consensus_membership": {
+      "ordinary_package": true
+    },
+    "oasis7_consensus_tendermint": {
+      "ordinary_package": true
+    },
     "oasis7_context": {
       "ordinary_package": false,
       "support_profile": {
@@ -3689,6 +3727,9 @@
       "ordinary_package": false
     },
     "oasis7_distfs_feedback": {
+      "ordinary_package": true
+    },
+    "oasis7_distfs_incremental": {
       "ordinary_package": true
     },
     "oasis7_domain_types": {
@@ -4065,6 +4106,9 @@
     "oasis7_distfs_feedback": [
       "oasis7_required"
     ],
+    "oasis7_distfs_incremental": [
+      "oasis7_required"
+    ],
     "scenario_test_runner": [
       "oasis7_required"
     ],
@@ -4099,6 +4143,14 @@
       "workspace_support"
     ],
     "oasis7_consensus": [
+      "oasis7_required",
+      "formal_process"
+    ],
+    "oasis7_consensus_membership": [
+      "oasis7_required",
+      "formal_process"
+    ],
+    "oasis7_consensus_tendermint": [
       "oasis7_required",
       "formal_process"
     ],

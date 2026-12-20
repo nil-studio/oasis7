@@ -1,18 +1,16 @@
 //! Bind the SDK's World Service port to the full host projection.
-//! Callers naming a trait bound use `WorldServicePort<ServiceClientProfile>`.
+//! Callers naming a trait bound use `WorldServicePort<WorldServiceProjection>`.
 pub use oasis7_game_client::world_service_client::{
     FormalReadTrustConfigV1, WorldServiceAgentSignerConfig, WorldServiceClientConfig,
     WorldServicePort,
 };
 pub use oasis7_game_client::{WorldServiceClientError, WorldServiceQueryState};
 
-/// Compatibility projection adapter. Contract, correlation and validation are
-/// owned by API/Game Client; server projection is retained for local World callers.
-pub type ServiceClientProfile = oasis7_game_client::legacy_profile::LegacyClientProfile<
-    crate::projection::WorldServiceProjection,
->;
+/// Host reads keep the concrete projection codec and the SDK's Provider checks.
 pub type RemoteWorldServiceClient =
-    oasis7_game_client::world_service_client::RemoteWorldServiceClient<ServiceClientProfile>;
+    oasis7_game_client::world_service_client::RemoteWorldServiceClient<
+        crate::projection::WorldServiceProjection,
+    >;
 
 #[cfg(test)]
 #[path = "client_cooldown_tests.rs"]

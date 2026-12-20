@@ -397,7 +397,7 @@ stdio 按行接收最多 65536 字节，传输失败不自动重试。根级 ok 
 本项局部复现：
 
 ```sh
-env -u RUSTC_WRAPPER cargo test -p oasis7_game_client --lib dev_test_local_business --locked
+env -u RUSTC_WRAPPER cargo test -p oasis7_client_dev_test_tools --lib dev_test_local_business --locked
 env -u RUSTC_WRAPPER cargo clippy -p oasis7_game_client --lib --tests --bins --locked -- -D warnings
 # Linux root 隔离夹具：仅合成私有后端，无模型调用或世界请求。
 python3 crates/oasis7_game_client/tests/fixtures/dev_test_local_business_linux.py /absolute/path/oasis7_dev_test_local_tools
@@ -437,7 +437,7 @@ initialize/ping/discovery/initialized仅认证，不读账号、不单设业务�
 局部验证命令：
 
 ```sh
-env -u RUSTC_WRAPPER cargo test -p oasis7_game_client --lib dev_test_remote_business --locked
+env -u RUSTC_WRAPPER cargo test -p oasis7_client_dev_test_tools --lib dev_test_remote_business --locked
 env -u RUSTC_WRAPPER cargo build -p oasis7_client_dev_test_tools --bin oasis7_dev_test_remote_tools --locked
 python3 crates/oasis7_game_client/tests/fixtures/dev_test_remote_business_tls.py target/debug/oasis7_dev_test_remote_tools
 ```

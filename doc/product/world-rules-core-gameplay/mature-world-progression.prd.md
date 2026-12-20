@@ -7,7 +7,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-17
-- 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`gameplay-mature-world-progression-contract.prd.md`](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md)
+- 专业域权威：[`doc/game/prd.md`][r1]、[`gameplay-mature-world-progression-contract.prd.md`][r3]
 
 本长期产品分册承载玩家完成首个持续能力后，在已有组织、治理和历史的成熟世界中继续形成独立价值的产品承诺。长期目标不是世界通关，而是持续完成有边界、可审计并留下世界后果的阶段成果。本文不冻结状态字段、数值、Agent 决策顺序、界面结构、任务状态或当前放行结论。
 
@@ -98,7 +98,7 @@
 
 推荐必须指向当前目标的最合适路径，而不是默认选择最低眼前成本。若三条独立路径均不可行，必须说明是哪项当前约束使独立 lane 暂不可行、外部依赖解决什么、以及何时可重新比较；不得把加入 major power、接受赞助或退出当前目标伪装为唯一正常答案。
 
-生产受阻的首版比较由[同目标恢复专业合同](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#production-recovery-comparison)承接。候选必须能追到原能力、当前权限与真实投入；不同产物、地点或用途只有已被原目标允许时才算服务该目标，否则明确需要玩家修改目标。原工作的已消耗、仍占用和待决结果保留，补料、重建或转向本身不代替目标产出与交付的完成证据。
+生产受阻的首版比较由[同目标恢复专业合同][r6]承接。候选必须能追到原能力、当前权限与真实投入；不同产物、地点或用途只有已被原目标允许时才算服务该目标，否则明确需要玩家修改目标。原工作的已消耗、仍占用和待决结果保留，补料、重建或转向本身不代替目标产出与交付的完成证据。
 
 ## 4. Anti-grind 与玩家影响判据
 
@@ -186,7 +186,7 @@ Trace ID: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce
 - 要求：产品必须围绕本地立足、区域专业化贡献和有限区域影响提供可归因的玩家行动、世界变化、新能力/区域用途和下一次决策；不能只以产量、库存或重复次数增长作为成长。
 - 理由：成熟世界需要让小玩家和回流玩家仍能形成独立价值，而不是只能投靠 major power 或旁观。
 - 上位承诺：成熟世界成长主线与 anti-grind 判据。
-- 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`gameplay-mature-world-progression-contract.prd.md`](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md)。
+- 专业权威：[`doc/game/prd.md`][r1]、[`gameplay-mature-world-progression-contract.prd.md`][r3]。
 - 验收：[AC-WR-MW-001](#ac-wr-mw-001)。
 
 <a id="req-wr-mw-002"></a>
@@ -202,14 +202,14 @@ Trace ID: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182
 - 实现与验证依据：当前固定输入 `567c4c55a2f160574fdcf0902ccb068646210c7d` 下，[主体能力查询](https://github.com/nil-studio/oasis7/blob/567c4c55a2f160574fdcf0902ccb068646210c7d/crates/oasis7_world_state/src/gameplay_capability.rs)将 repair/rebuild/pivot 保持 unknown，未支持原因与 action/evidence 分开；[Runtime 查询](https://github.com/nil-studio/oasis7/blob/567c4c55a2f160574fdcf0902ccb068646210c7d/crates/oasis7_runtime/src/world_rules.rs)只对有执行资格的当前产线附加一批 `current_recipe_run` 原配方 quote。[Viewer 当前投影](https://github.com/nil-studio/oasis7/blob/567c4c55a2f160574fdcf0902ccb068646210c7d/crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/gameplay_snapshot_lane.rs)不再从目标标签或文案生成赞助依赖与可执行恢复；[当前断言定义](https://github.com/nil-studio/oasis7/blob/567c4c55a2f160574fdcf0902ccb068646210c7d/crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/industrial_progression.rs)覆盖这些未知边界。现有[私有目标 V1](https://github.com/nil-studio/oasis7/blob/567c4c55a2f160574fdcf0902ccb068646210c7d/crates/oasis7_agent_api/src/game/goal.rs)只有文本与软约束，不提供机器可证的产物/数量/接收范围；结构化完成条件还须由原目标权威接受并与目标版本绑定。已有来源与窄 quote 不等于同目标多方案计算、成本比较或真实恢复闭环，本轮仅静态审读，未执行这些测试。
 - 核对日期与基线：2026-11-05 设计补核 `B-2731`（实读原损坏恢复、工业旧工作及服务/运输合同）、2026-11-04 输入 `567c4c55a2f160574fdcf0902ccb068646210c7d`、2026-10-15 历史基线 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`（[共同基线](#mw-shared-review-baselines)）。
 - 剩余范围：权威结构化目标、候选及依赖读取、逐步成本计算、交付/服务来源适配、原请求衔接与正式 Viewer/API/Agent 消费仍须实现和验证，并取得停机、缺料、据点受压、路线失效与多阶段旧义务的同候选组合证据。三类标签、窄 quote、arrival 或比较结果不能证明路径可行、目标交付完成或独立 lane 已成立；未被原专业域采纳的能力继续保持真实不支持边界，不以有限搜索推断必须依附强组织。
-- 产品表达与验证方法：[同目标比较政策及七项专业验收](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#production-recovery-comparison)、[生产恢复比较手册](../../testing/manual/production-recovery-comparison-acceptance.manual.md)、[交付路线及旧义务方法](../../testing/manual/production-recovery-comparison-acceptance.manual.md#production-recovery-08)与[原损坏恢复方法](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#loss-recovery-cases)分别核原目标、可达前态、逐资源/阶段成本、旧效果和未知恢复；静态算例和方法存在不代表运行通过。
+- 产品表达与验证方法：[同目标比较政策及七项专业验收][r6]、[生产恢复比较手册](../../testing/manual/production-recovery-comparison-acceptance.manual.md)、[交付路线及旧义务方法](../../testing/manual/production-recovery-comparison-acceptance.manual.md#production-recovery-08)与[原损坏恢复方法](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#loss-recovery-cases)分别核原目标、可达前态、逐资源/阶段成本、旧效果和未知恢复；静态算例和方法存在不代表运行通过。
 
 - 性质：`目标要求`
 - 适用条件：局部停机、资源短缺、据点受压或路线失效，且玩家仍有一个当前主目标。
 - 要求：产品必须在同一当前目标下比较 repair、rebuild 与 pivot 的时间/阶段成本、资源成本、保留/失去价值、主要风险、推荐理由和独立 lane 可行性；外部依赖只有在独立路径确实不可行时才可标为受迫路径。
 - 理由：恢复是下一次有意义的选择，不能把最低眼前成本或加入强组织伪装成唯一答案。
 - 上位承诺：失败、恢复与独立性。
-- 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`gameplay-mature-world-progression-contract.prd.md`](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)。
+- 专业权威：[`doc/game/prd.md`][r1]、[`gameplay-mature-world-progression-contract.prd.md`][r3]、[`doc/world-runtime/prd.md`][r2]。
 - 验收：[AC-WR-MW-002](#ac-wr-mw-002)。
 
 <a id="req-wr-mw-003"></a>
@@ -229,7 +229,7 @@ Trace ID: O7-REQ-7e2cd84b-9145-4e2f-b3c2-f9c451cec6c5
 - 要求：产品必须让玩家区分自愿费用与有界 levy，并在征费前说明用途、受益范围、上限/预算、到期、公开账目和复核；授权缺失、过期或无法核验时原子拒绝且不阻断基本独立、通行或恢复路径。
 - 理由：公共服务可以产生真实成本，但不能借收费把独立成长、一般资格或治理权变成隐性租金。
 - 上位承诺：区域服务筹资与独立路线边界。
-- 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)。
+- 专业权威：[`doc/game/prd.md`][r1]、[`doc/world-runtime/prd.md`][r2]、[`doc/p2p/prd.md`][r4]。
 - 验收：[AC-WR-MW-003](#ac-wr-mw-003)。
 
 <a id="req-wr-mw-004"></a>
@@ -242,7 +242,7 @@ Trace ID: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026
 - 系统设计依据：本地交付认可与有限物流机会的首版 Runtime 设计分别承接[成熟阶段](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#recognition-stage)、[来源与当前授权](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#recognition-authority)、[预览与待决](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#opportunity-preview-pending)、[单次分配及实际使用](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#opportunity-once-settlement)、[连续授权与当前重验](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#opportunity-current-revalidation)、[失效及原请求恢复](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#opportunity-recovery)、[不可转让与有界复核](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#recognition-abuse-review)和[实际消费者](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#recognition-consumers)。
 - 已采纳范围与产品表达：该具体 profile 保留原范围；其他当前已采纳用途按[专业接收表](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#recognition-adopted-consumers)接收，不将全部情境来源直接转成机会。
 - 已采纳用途的组合承接：[完整来源与主体](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-source-families)、[明确用途及当前依据](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-purpose-admission)与[真实消费者](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-all-consumers)分别承接事实、用途与执行边界；[claim 原消费者](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-purpose-source)和制造沿原取得规则使用合法来源，地方机会继续要求原 program/审核及真实物流使用。合作、岗位与 R&D 咨询只提供有范围的事实，不自动任命、发邀请、授权或承担义务；FI/GR 的专门权利保持其原规则。
-- 专业条款与验证方法：[成熟世界认可与机会专业政策](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#prd-game-015-recognition-opportunity)保留 [AC-RO-01](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#ac-ro-01) 至 [AC-RO-08](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#ac-ro-08)，补充地方交付认可与有限物流机会政策；[验收手册](../../testing/manual/recognition-opportunity-acceptance.manual.md#recognition-opportunity-01)为原八项义务各给独立核验方法，[REP09](../../testing/manual/contextual-reputation-acceptance.manual.md#rep09-all-subjects)、[REP10](../../testing/manual/contextual-reputation-acceptance.manual.md#rep10-acquisition)、[REP11](../../testing/manual/contextual-reputation-acceptance.manual.md#rep11-consumers)与[REP12](../../testing/manual/contextual-reputation-acceptance.manual.md#rep12-review-recovery)补齐真实来源、取得用途、全部已采纳消费者及更正恢复的独立对照；方法存在不表示实际通过。
+- 专业条款与验证方法：[成熟世界认可与机会专业政策][r7]保留 [AC-RO-01](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#ac-ro-01) 至 [AC-RO-08](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#ac-ro-08)，补充地方交付认可与有限物流机会政策；[验收手册](../../testing/manual/recognition-opportunity-acceptance.manual.md#recognition-opportunity-01)为原八项义务各给独立核验方法，[REP09](../../testing/manual/contextual-reputation-acceptance.manual.md#rep09-all-subjects)、[REP10](../../testing/manual/contextual-reputation-acceptance.manual.md#rep10-acquisition)、[REP11](../../testing/manual/contextual-reputation-acceptance.manual.md#rep11-consumers)与[REP12](../../testing/manual/contextual-reputation-acceptance.manual.md#rep12-review-recovery)补齐真实来源、取得用途、全部已采纳消费者及更正恢复的独立对照；方法存在不表示实际通过。
 - 实现与验证依据：固定基线可核到原生[路线与容量读取](https://github.com/nil-studio/oasis7/blob/25ae2095e67e00179cc1e46bb8d2f6a428b9055a/crates/oasis7_runtime/src/world/logistics.rs)、[路线登记与物料运输动作](https://github.com/nil-studio/oasis7/blob/25ae2095e67e00179cc1e46bb8d2f6a428b9055a/crates/oasis7_runtime/src/world/event_processing/action_to_event_core.rs)、[在途占用、交付与费用结算](https://github.com/nil-studio/oasis7/blob/25ae2095e67e00179cc1e46bb8d2f6a428b9055a/crates/oasis7_world_state/src/state/industry_transition/material_transit.rs)及[委托校验](https://github.com/nil-studio/oasis7/blob/25ae2095e67e00179cc1e46bb8d2f6a428b9055a/crates/oasis7_runtime/src/world/agent_delegation.rs)。这些原生组成能力不能代签新认可来源发布、机会申领、跨普通/工业消费者的统一容量分配、未用权利转实际运输或正式入口。新协议和适配仍按目标设计处理；本轮只做源码与文档静态核对、设计评审及文档检查，未执行该业务，未取得同候选完整验收证据。
 - 核对日期与基线：2026-11-04；需求 PR #4844 `5d03f1fcda523b071c2d75f634165af344ca7b6b`；本轮源码/文档 main `25ae2095e67e00179cc1e46bb8d2f6a428b9055a`（#5448 合入后）。设计补核不提升实现、部署或产品验收状态。
 - 历史实现核对（2026-10-17）：已正向追到social fact生命周期以及默认economic overlay的合同去重→MetaGrant→points/achievement/tier→Viewer事件。上述真实机制不具本条认可来源/地域用途/期限→容量机会申领与receipt消费者，不能以social/合同去重或meta累积分数代签。 [social](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/simulator/kernel/social.rs#L397-L645)；[meta-producer](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_builtin_wasm_modules/m5_gameplay_economic_overlay/src/lib.rs#L116-L230)；[meta-write][mwp-url-4]；[meta-state](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/gameplay_state.rs#L220-L233)；[meta-read](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/viewer/runtime_live/mapping.rs#L477-L490)；[dispatch][mwp-url-3]；[bootstrap][mwp-url-1]；[emit][mwp-url-2]。未取得本卡同候选完整验收证据（[共同基线](#mw-shared-review-baselines)）。
@@ -254,7 +254,7 @@ Trace ID: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026
 - 要求：产品必须要求认可追溯到相称的世界事实或可复核的审核/治理决定，并绑定来源、地点/作用域、用途、开始与到期边界及适用的复核/申诉；认可不得自动产生资产、行动成功、OC、治理权、区域控制或全局权力。预览、邀请、推荐和资格不产生世界内资格、容量、排队顺位、优先级或其他世界效果，提交到权威结果前保持待决；只有当前条件接受的有界 hold/排队仍是待决，只有 receipt 支持的结果才形成可使用机会，receipt 可追溯认可来源、地点/作用域、容量单位、期限和实际世界效果但不冻结字段或 schema。结算前事实变化必须重新校验，不得自动重提、续期、跨区域携带或用历史认可补签；失效、拒绝、暂停或撤销必须保留历史并提供独立行动、补证、替代路线、恢复或复核的下一步。认可不得出售、出租、转让、拆分、叠加或被代理/组织代持；反滥用只能依预声明且可复核的审核/处置规则处理，未经审核的怀疑不得直接惩罚；并发、重复和重连重试至多产生一个结算效果。
 - 理由：成熟世界成长可以让局部贡献打开有限机会，但不能把情境证据或一次成功套利成永久权力、隐藏排队或第二次世界效果。
 - 上位承诺：成熟世界成长主线、独立路线与有界认可/机会组合边界；入口侧组合追踪见[`免费进入、世界内成长与有界认可`](../player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-002)。
-- 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)，以及 [`PRD-GAME-015 成熟世界认可与有限机会专业执行叶子`](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#prd-game-015-recognition-opportunity)。该 gameplay leaf 承接玩家动作、生命周期、失败恢复与专业验收；情境声誉、pioneer priority 与区域设施容量分别由 CR-003、FI-002 与 GR-001 保持其窄范围 authority，不能被 generic recognition 语义扩张。
+- 专业权威：[`doc/game/prd.md`][r1]、[`doc/world-runtime/prd.md`][r2]、[`doc/p2p/prd.md`][r4]、[`doc/testing/prd.md`][r5]，以及 [`PRD-GAME-015 成熟世界认可与有限机会专业执行叶子`][r7]。该 gameplay leaf 承接玩家动作、生命周期、失败恢复与专业验收；情境声誉、pioneer priority 与区域设施容量分别由 CR-003、FI-002 与 GR-001 保持其窄范围 authority，不能被 generic recognition 语义扩张。
 - 验收：[AC-WR-MW-004](#ac-wr-mw-004)。
 
 <a id="req-wr-mw-005"></a>
@@ -278,7 +278,7 @@ Trace ID: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5
 - 失败与恢复：不得静默补齐、重试、放行或把历史结果当作当前证据；恢复必须先取得适用权威证据，再在同一候选/窗口重新核对，并保留原缺口、异常和处置历史。补证不产生新的世界效果、经济结算或 release verdict。
 - 理由：CR-5 的长期经济健康不仅是 levy 合规，也包括非 levy 资源守恒、关键经济变化与治理影响是否可审计，以及异常能否被及时识别而非由局部 green 掩盖。
 - 上位承诺：长期经济与发行健康、同候选证据边界。
-- 专业权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)。
+- 专业权威：[`doc/game/prd.md`][r1]、[`doc/world-runtime/prd.md`][r2]、[`doc/p2p/prd.md`][r4]、[`doc/testing/prd.md`][r5]。
 - 验收：[AC-WR-MW-005](#ac-wr-mw-005)。
 
 <a id="ac-wr-mw-001"></a>
@@ -348,7 +348,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-00
 ## 全量语义追踪
 
 <a id="mw-semantic-trace-defaults"></a>
-> **表注：** 下表各行均由 `producer_system_designer` 主责（标 `同表首`），除表内主锚点外均共同联合 [`gameplay-mature-world-progression-contract.prd.md`](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md) 取证；`004`、`005` 另共同联合 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md)（`005` 再并入 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md)）。
+> **表注：** 下表各行均由 `producer_system_designer` 主责（标 `同表首`），除表内主锚点外均共同联合 [`gameplay-mature-world-progression-contract.prd.md`][r3] 取证；`004`、`005` 另共同联合 [`doc/world-runtime/prd.md`][r2]、[`doc/p2p/prd.md`][r4] 与 [`doc/testing/prd.md`][r5]（`005` 再并入 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md)）。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -362,3 +362,10 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5；声明：[REQ-WR-MW-00
 [mwp-url-2]: https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/gameplay_loop.rs#L25-L254
 [mwp-url-3]: https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/event_processing.rs#L379-L478
 [mwp-url-4]: https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/governance_meta_publication.rs#L496-L550
+[r1]: ../../game/prd.md
+[r2]: ../../world-runtime/prd.md
+[r3]: ../../game/gameplay/gameplay-mature-world-progression-contract.prd.md
+[r4]: ../../p2p/prd.md
+[r5]: ../../testing/prd.md
+[r6]: ../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#production-recovery-comparison
+[r7]: ../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#prd-game-015-recognition-opportunity

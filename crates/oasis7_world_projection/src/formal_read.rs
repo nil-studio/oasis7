@@ -10,6 +10,11 @@ pub type FormalReadVerifier =
 pub type VerifiedFormalProjectionV1 =
     oasis7_game_client::formal_read::VerifiedFormalProjectionV1<crate::WorldServiceProjection>;
 
+impl oasis7_game_client::world_service_client::ProviderProjection
+    for crate::WorldServiceProjection
+{
+}
+
 impl oasis7_game_client::formal_read::FormalReadProjection for crate::WorldServiceProjection {
     fn decode_signed_view_response(
         bytes: &[u8],

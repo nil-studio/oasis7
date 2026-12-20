@@ -6,6 +6,9 @@ use std::fs;
 use std::path::Path;
 
 use super::archive::WorldEvent;
+use oasis7_agent_api::dilemma_projection::{DilemmaInboxView, StarterCognitiveFoldingViewV1};
+use oasis7_agent_api::standing_policy::{StandingPolicyLifecycleEventV1, StandingPolicyV1};
+use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
 use oasis7_agent_api::world_resource::{ChainResourceDelta, ChainResourceManifest};
 #[cfg(not(target_arch = "wasm32"))]
 use oasis7_runtime::Snapshot as RuntimeSnapshot;
@@ -284,6 +287,8 @@ pub struct PlayerGameplayPrimaryIntent {
     pub schema_version: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_digest: Option<String>,
     /// Agent identity that owns this runtime-authoritative intent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
@@ -482,8 +487,24 @@ pub struct PlayerAgentClaimSnapshot {
     pub owned_claims: Vec<PlayerAgentClaimOwnedSnapshot>,
 }
 
+/// Attached by the Viewer after resolving the reader and the controlled agent.
+/// Its fields retain their original position inside player_gameplay.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct PlayerFlywheelReadProjectionV1 {
+    #[serde(default)]
+    pub standing_policies: Vec<StandingPolicyV1>,
+    #[serde(default)]
+    pub standing_policy_events: Vec<StandingPolicyLifecycleEventV1>,
+    #[serde(default)]
+    pub delegation_authorizations: Vec<AgentDelegationAuthorizationV1>,
+    pub dilemma_inbox: DilemmaInboxView,
+    pub starter_cognitive_folding: StarterCognitiveFoldingViewV1,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PlayerGameplaySnapshot {
+    #[serde(flatten)]
+    pub flywheel: Option<Box<PlayerFlywheelReadProjectionV1>>,
     pub stage_id: PlayerGameplayStageId,
     pub stage_status: PlayerGameplayStageStatus,
     pub execution_state: PlayerGameplayExecutionState,
@@ -674,6 +695,8 @@ pub struct PlayerGameplayFallbackTradeoffOption {
 
 #[derive(Deserialize)]
 struct PlayerGameplaySnapshotSerde {
+    #[serde(flatten)]
+    flywheel: Option<Box<PlayerFlywheelReadProjectionV1>>,
     stage_id: PlayerGameplayStageId,
     stage_status: PlayerGameplayStageStatus,
     #[serde(default)]
@@ -822,6 +845,7 @@ impl<'de> Deserialize<'de> for PlayerGameplaySnapshot {
             derive_legacy_execution_state(legacy.stage_status, legacy.recent_feedback.as_ref())
         });
         Ok(Self {
+            flywheel: legacy.flywheel,
             stage_id: legacy.stage_id,
             stage_status: legacy.stage_status,
             execution_state,

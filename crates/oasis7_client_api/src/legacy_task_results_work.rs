@@ -72,7 +72,7 @@ fn reserve<A: CapabilityCanonicalWorkV1>(
     }
 }
 pub fn create_control_with_work_v1<A: CapabilityCanonicalWorkV1>(
-    request: &SubmitIntentRequest<WorldServicePayloadV1>,
+    request: &SubmitIntentRequest<WorldServicePayloadV1<impl Sized, impl Sized>>,
     source: &A,
 ) -> Result<PaidGameTaskControlDataV1<A::Charge>, ServiceAuthorityWorkErrorV1<A::Charge>> {
     let WorldServicePayloadV1::GameTaskCreate(signed) = &request.signed_payload else {
@@ -197,7 +197,7 @@ pub fn verify_publish_with_work_v1<A: CapabilityCanonicalWorkV1>(
     )
 }
 pub fn publish_receipt_with_work_v1<A: CapabilityCanonicalWorkV1>(
-    request: &SubmitIntentRequest<WorldServicePayloadV1>,
+    request: &SubmitIntentRequest<WorldServicePayloadV1<impl Sized, impl Sized>>,
     height: u64,
     source: &A,
 ) -> Result<PaidPublishReceiptDataV1<A::Charge>, ServiceAuthorityWorkErrorV1<A::Charge>> {

@@ -316,22 +316,7 @@ fn signed_replaced_recipe_grant_survives_restore_and_only_debits_replacement_onc
     world
         .apply_signed_delegation_control(&request(install_recipe("grant-b"), 3), &host)
         .unwrap();
-    // Restore in the same world identity used by the signed owner and cognition
-    // request fixtures, rather than snapshot()'s generic fallback world ID.
-    let snapshot = world.snapshot_with_chain_resource_context(
-        ChainResourceDerivationContext {
-            world_id: WORLD_ID,
-            chain_id: "runtime-chain",
-            genesis_ref: None,
-            created_at_height: world.journal().len() as u64,
-            manifest_height: world.journal().len() as u64,
-            commit_block_hash: None,
-            tick: world.state().time,
-        },
-        world.current_manifest_hash().unwrap(),
-        world.current_manifest_hash().unwrap(),
-    );
-    world = World::from_snapshot(snapshot, world.journal().clone()).unwrap();
+    world = restore_owner_world(&world);
     let before = serde_json::to_value(world.snapshot()).unwrap();
     let quote = world
         .builtin_recipe_quote(AGENT_ID, "factory", "recipe.smelter.iron_ingot", 1)
@@ -540,7 +525,11 @@ fn delegation_readonly_replay_reauthenticates_and_preserves_action_order_and_sou
 
 #[test]
 fn delegation_signed_runtime_profile_accepts_formal_build_and_rejects_unknown_actions() {
-    for (kind, allowed) in [("WorldRule", true), ("BuildFactory", true), ("MintResource", false)] {
+    for (kind, allowed) in [
+        ("WorldRule", true),
+        ("BuildFactory", true),
+        ("MintResource", false),
+    ] {
         let mut world = fixture();
         let mut command = install();
         if let AgencyControlOperation::InstallDelegation { action_kinds, .. } = &mut command {

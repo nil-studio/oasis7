@@ -6,7 +6,7 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-12-17
+- Last reviewed：2026-12-19
 - 专业域权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)
 - 结构裁剪：理由：本文按 #6507 专项承接根 PRD `SC-1` 至 `SC-34` 的主责组合映射与独立状态卡，不重复抄录上位根 PRD 体验叙事；范围：仅覆盖本专题既有根成功标准映射表与独立范围状态卡；风险：阅读单条状态卡时若脱离原 SC 适用条件易误判完成度，故各卡均回链上位 `prd.md#sc-*` 并保留剩余范围；映射：[玩家体验与决策归属](#71-全部-sc-的主责与组合关系)、[验收与证据状态卡](#72-既存根独立范围的状态卡)。
 
@@ -120,9 +120,9 @@ Trace ID: O7-REQ-ea9640b0-fb39-4fde-9ec1-69e25c448ba5
 Trace ID: O7-REQ-83d8d112-36ea-4481-9fcc-47ee0c0dcbd4
 
 - 主责范围：仅 [SC-7](prd.md#sc-7) 的“没有直接玩家输入时仍按世界规则推进；不冻结 tick 时长或产生第二条时间线”。
-- 系统设计状态：未核实
+- 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：`核对 A`。
+- 系统设计依据：[Runtime 单一权威时间线与空队列推进边界](../../world-runtime/design.md#runtime-authoritative-timeline-continuity)承接 formal successor 父状态/前进高度唯一绑定与空玩家输入下的到期工业任务/周期结算（无人输入的正式网络持续出块调度与暂停时长细化仍待补齐）。
 - 实现与验证依据：formal successor绑定qualified parent snapshot/time与原committed context，旧tick不可重写。 NodeRuntimeExecutionDriver begin/finish→World formal execution→committed-context step。 formal retention开启时要求精确已资格父状态及前进height；普通step不能插入同一formal执行。 直接支持单一权威logical timeline子范围；普通step即使队列空也处理due jobs/cycles，但没有据此证明正式网络无人输入会持续产生committed tick。 证据：[formal_execution_tick.rs:15–91](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/runtime/world/formal_execution_tick.rs#L15-L91)；[step.rs:378–414](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/step.rs#L378-L414)；[step.rs:510–553](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/step.rs#L510-L553)；[driver_formal_tick.rs:1–36](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver_formal_tick.rs#L1-L36)；[driver.rs:615–632](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs#L615-L632)；[driver.rs:747–756](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs#L747-L756)。
 - 基线：`B-3c0a-0ec1`。
 - 剩余范围：无人玩家输入的正式调度持续性、tick时长/暂停语义与实际恢复样本仍未验证；freshDevLocal/bootstrap不代签formal。
@@ -186,10 +186,10 @@ Trace ID: O7-REQ-c549ec3e-5dc6-4e27-9285-4e326b0fc5d3
 Trace ID: O7-REQ-036e47a9-59dd-4ef7-a99b-a942544d723a
 
 - 主责范围：仅 [SC-12](prd.md#sc-12) 的“短命令/复盘和有界离线授权可维持普通成长；较长区域、外交、治理会话是自愿扩展，不要求先掌握全部系统”。
-- 系统设计状态：未核实
-- 实现状态：未核实
-- 系统设计依据：`核对 C`。
-- 实现与验证依据：当前已追到普通 step 按世界 tick 处理到期工业任务、物流及 gameplay cycle（[step.rs:378–411](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/step.rs#L378-L411)），授权执行检查当前 grant 的动作/对象、期限和预算（[agent_delegation.rs:319–383](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/agent_delegation.rs#L319-L383)），且 native Agent 消费当前授权（[native_task_sdk.rs:271–303][rsc-url-8]）。这些证明已有世界推进和有界授权生产基础；仍不能将“无浏览器连接参数”或一般后台调度等同于代表性首局、持续目标、成熟世界中通过短命令/复盘与离线授权维持普通成长。未定位同一适用成长 profile 的离场触发、离线继续执行及回流普通成长消费者组合；不以未运行测试为唯一未知理由。
+- 系统设计状态：部分覆盖
+- 实现状态：部分实现
+- 系统设计依据：[玩法有界常驻方针卡](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-007)与 [Runtime StandingPolicyV1 硬护栏合同](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-013)承接首局与早期工业范围的短命令常驻委托、有效 `CapabilityGrantV2` 离线推进与触界确定性停机（成熟世界区域、外交、治理长会话自愿性仍待对应专题覆盖）。
+- 实现与验证依据：在普通 step 处理到期工业任务/周期（[step.rs:378–411](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/step.rs#L378-L411)）、授权预算核验（[agent_delegation.rs:319–383](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/agent_delegation.rs#L319-L383)）与 native SDK 消费（[native_task_sdk.rs:271–303][rsc-url-8]）基础上，已随 [#9838](https://github.com/nil-studio/oasis7/issues/9838)（[#9885](https://github.com/nil-studio/oasis7/pull/9885) `e6d053c5`、[#9920](https://github.com/nil-studio/oasis7/pull/9920) `8a5cbac1`、[#10094](https://github.com/nil-studio/oasis7/pull/10094) `6c44d05c`）落地工业 `StandingPolicyV1` 提交边界硬护栏与 Viewer/pure API 双入口控制切流；成熟世界多阶段与真人离场回流体验仍未闭合。
 - 基线：`B-97ce`。
 - 剩余范围：仍须核清原 SC-12 三类代表性情境中的短命令/复盘→明确离线授权→独立世界推进→回流成长真实链，以及无需先掌握全部系统、区域/外交/治理长会话自愿性的实际消费者。当前授权/调度不构成这些产品结果的直接部分交付；未证明不存在实现，故不判未实现。原阶段、成功/失败条件及 test_tier_required 不变。
 
@@ -199,9 +199,9 @@ Trace ID: O7-REQ-036e47a9-59dd-4ef7-a99b-a942544d723a
 Trace ID: O7-REQ-890efa7a-b296-4d48-8b11-7199ad4e200e
 
 - 主责范围：仅 [SC-12](prd.md#sc-12) 的“高风险窗口可预期且有界，授权范围与恢复路径可读；不以持续在线换取基本成长、恢复或资格”。
-- 系统设计状态：未核实
+- 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：`核对 C`。
+- 系统设计依据：[玩法回访关键两难收件箱](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-008)与 [Runtime DilemmaInboxView 聚合投影](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-014)承接授权风险/护栏触界停机及离线回流可读恢复选项（全阶段危机窗口预告与跨模式通知链仍待扩展）。
 - 实现与验证依据：直接子义务“授权范围可读”已有原生签名客户端生产链：Runtime 输出对应 Agent 的完整 grant、已用与剩余额度（[agent_delegation.rs:640–662](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/agent_delegation.rs#L640-L662)）；服务校验签名与读取 scope 后构造 committed projection（[world_service_operations.rs:234–312](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_operations.rs#L234-L312)、[committed.rs:17–28](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_world_service/src/projection/committed.rs#L17-L28)），认证投影读取该授权（[projection.rs:50–76](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_world_service/src/projection.rs#L50-L76)）；普通 CLI capabilities 命令实际调用并打印（[commands.rs:54–64](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_game_client/src/commands.rs#L54-L64)），客户端读取签名原始 view，输出授权对象/动作/期间/预算及 revoked、not_yet_valid、expired、exhausted、current 状态，并明确仍须 admission（[device_client.rs:120–176](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_game_client/src/device_client.rs#L120-L176)）。Agent SDK另消费当下有效授权（[native_task_sdk.rs:271–303][rsc-url-8]），但不以SDK过滤代替玩家读面。本 partial 仅对应上述原生入口授权可读子范围，不表示高风险响应或离线资格已闭合。危机有到期生产逻辑（[gameplay_loop.rs:438–501](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/gameplay_loop.rs#L438-L501)），但事件投影只保留生命周期与freshness等字段（[major_world_event.rs:589–664](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/major_world_event.rs#L589-L664)），不能由此推导窗口预告、剩余响应时间和恢复路径可读。
 - 基线：`B-97ce`。
 - 剩余范围：未闭合：高风险窗口可预期且有界的玩家呈现、失效授权后的完整恢复路径，以及不以持续在线换取基本成长/恢复/资格。原生 capabilities 的状态标签不等于完整恢复操作，不能推广为所有 Viewer/profile。仍需同候选、原适用情境的通知/期限/授权变更/离线回流消费者与验证证据；本轮未运行测试，不宣称验收通过。
@@ -212,9 +212,9 @@ Trace ID: O7-REQ-890efa7a-b296-4d48-8b11-7199ad4e200e
 Trace ID: O7-REQ-67149303-7f84-47ad-830f-8d655b6a64c7
 
 - 主责范围：仅 [SC-16](prd.md#sc-16) 与[原跨资源阶段表/条件报价](prd.md#跨资源承诺、失效与重复提交边界) 的“尚未通过所属专业域当前资源/规则校验的请求送达、入队或 pending，不产生资源 hold、sink、设施、生产顺位或持续义务；不把 transport 的 accepted 命名当成领域承诺”。
-- 系统设计状态：未核实
+- 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：同本节共同设计 `核对 A2`（现有分配仅声明 IA-001/首局局部消费，未覆盖全资源/资格/设施入队无 hold/sink/顺位）。
+- 系统设计依据：[Runtime 待决持久化与恢复重审](../../world-runtime/design.md#runtime-pending-design)规定入队、重连与读取不扣资源、不授资格且不推进工业顺位，恢复须从当前权威快照重审（全入口 pre-submit 与跨资源域公平顺序细化仍待扩展）。
 - 实现与验证依据：World submit仅分配action id并入pending ActionEnvelope；领域preflight/事件发布在step执行。 submit_action/submit_recipe_action_with_origin→pending queue→action_to_event→preflight→accepted/event publication。 入队不新增资源权限；enforce_pending_action_limit仍可能改变队列，不称无任何状态变化。 该直接queue路径不写资源hold/sink、设施或已接受领域生产顺位；collect_data服务ack明确received并等待committed outcome。 证据：[actions.rs:9–52](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/actions.rs#L9-L52)；[step.rs:386–405](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/step.rs#L386-L405)；[collect_data.rs:103–110](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/collect_data.rs#L103-L110)。
 - 基线：`B-3c0a-0ec1`。
 - 剩余范围：所有上游pre-submit/资源域、队列公平与设施持续义务仍需逐入口；不能把transport accepted当领域承诺。
@@ -225,10 +225,10 @@ Trace ID: O7-REQ-67149303-7f84-47ad-830f-8d655b6a64c7
 Trace ID: O7-REQ-84a63552-d68d-48eb-80dc-23cff7531242
 
 - 主责范围：仅 [SC-16](prd.md#sc-16) 与[原跨资源阶段表/条件报价](prd.md#跨资源承诺、失效与重复提交边界) 的“electricity_after 仅为当次报价预计扣减后余额，不等同 Agent 或设施运行 runway，也不能单独保证持续生产或不停机；两者影响当前决定时分别说明余额、runway/风险及真实恢复或暂缓路径”。
-- 系统设计状态：未核实
+- 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：同本节共同设计 `核对 A2`（尚未核定所有适用 quote 消费者、专业 runway 来源及风险/恢复解释的精确设计与验证关系）。
-- 实现与验证依据：排产报价电力来自Runtime builder余额−canonical plan，battery runway从Agent power/idle cost独立计算。 schedule_recipe_quote→kernel runtime signals→ScheduleRecipeQuotePreflight→ScheduleRecipeQuoteCard并列展示余额与runway。 验签/会话/当前owner及factory builder一致，报价无排产；runway不是电力余额保证。 已实现余额与runway分离的直接读面；producer low/elevated与restore_power_before_scheduling未匹配UI normal/critical/shutdown与restore_power文案，风险恢复消费存在边界。 证据：[schedule_recipe_quote.rs:13–49](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/schedule_recipe_quote.rs#L13-L49)；[schedule_recipe_quote.rs:186–214](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/schedule_recipe_quote.rs#L186-L214)；[actions_schedule_quote.rs:148–190](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/actions_schedule_quote.rs#L148-L190)；[schedule_recipe_quote_card.jsx:3–19][rsc-url-5]。
+- 系统设计依据：[配方排产报价的电力风险投影](../../world-simulator/m4/industrial-resource-flow-contract.design.md#quote-power-risk-projection)已规定 `electricity_after` 资源账本余额与 Agent idle battery `runway_*_ticks` 分离及 `low / elevated`、`restore_power_before_scheduling` 词表（非排产类跨资源 quote 与 formal 全入口恢复路径仍待扩展）。
+- 实现与验证依据：排产报价电力来自Runtime builder余额−canonical plan，battery runway从Agent power/idle cost独立计算，且已随 [#9837](https://github.com/nil-studio/oasis7/issues/9837)（[#9924](https://github.com/nil-studio/oasis7/pull/9924) `bc98d086`、[#9963](https://github.com/nil-studio/oasis7/pull/9963) `1c1f520d`、[#10023](https://github.com/nil-studio/oasis7/pull/10023) `ecfcf94e`）在 `GameplayCapabilityQuery.energy_loop`（`OwnerEnergyLoopProjectionV1`）与 Viewer/pure API 双入口显式隔离 `owner Electricity` 账本与 Agent 自身电池缓冲。 验签/会话/当前owner及factory builder一致，报价无排产；runway不是电力余额保证。 证据：[schedule_recipe_quote.rs:13–49](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/schedule_recipe_quote.rs#L13-L49)；[schedule_recipe_quote.rs:186–214](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/schedule_recipe_quote.rs#L186-L214)；[actions_schedule_quote.rs:148–190](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/actions_schedule_quote.rs#L148-L190)；[schedule_recipe_quote_card.jsx:3–19][rsc-url-5]。
 - 基线：`B-3c0a-0ec1`。
 - 剩余范围：全部quote、formal权威来源及风险/真实恢复路径仍未闭合；静态字段/枚举差异未执行为运行失败。 风险/恢复 token 显示错配跟踪 [#4846](https://github.com/nil-studio/oasis7/issues/4846)（静态定位、未运行复现，开发另行安排）；本卡不自动关闭该问题。
 
@@ -324,9 +324,9 @@ Trace ID: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252
 Trace ID: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c
 
 - 主责范围：仅 [SC-21](prd.md#sc-21) 的“recipe/factory profile 明示执行单位、full/partial、量化和 residual；requested/committed/executed/unmet 可追溯，不足合法单位不扣料、产半批或计稳定进度”。
-- 系统设计状态：未核实
+- 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：`核对 B`。
+- 系统设计依据：[已知产物 stack 超限准入](../../world-simulator/m4/industrial-resource-flow-contract.design.md#known-product-stack-admission)与 [Viewer 经济目标能力投影](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-01-root-sc21-quantum)已承接正整数整批执行单位、首个 sink/slot 前已知主/副产物超限拒绝及消费者能力读面（通用 custom/partial recipe 的 `requested/committed/executed/unmet` 残余对账仍待扩展）。
 - 实现与验证依据：内置 native 路径用 canonical recipe ID 和正 u32 批数构造整批配比，输入/主副产物/电力按相同整数缩放；零批在 plan 构造和实际 ScheduleRecipe/reducer 均拒绝，入料不足先拒绝而非偷偷执行半批。Viewer 请求拒绝非正整数并展示批数、成品与电力，实际 action 使用同一 builtin plan。 精确源码：[recipe_catalog.rs:7–24](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs#L7-L24)；[recipe_catalog.rs:127–136](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs#L127-L136)；[gameplay_actions.rs:225–239](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/gameplay_actions.rs#L225-L239)；[action_to_event_economy.rs:490–520](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_economy.rs#L490-L520)；[action_to_event_economy.rs:703–735](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_economy.rs#L703-L735)；[recipe_lifecycle.rs:217–260](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/state/industry_transition/recipe_lifecycle.rs#L217-L260)；[schedule_recipe_quote_request.js:1–8](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_request.js#L1-L8)；[`B-3c0a` 共同排产报价读面链](#root-sc-shared-baselines)。
 - 基线：`B-3c0a-bab8`。
 - 剩余范围：只确认内置 native 整批子范围，不将其泛化为所有 module/custom profile。专业 full-only/partial 声明、requested/committed/executed/unmet 全层对账和 residual 处置及其跨入口投影仍未闭合；模块模板的整数减批不等于完整 profile 策略。
@@ -352,10 +352,10 @@ Trace ID: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a
 
 - 主责范围：仅 [SC-21](prd.md#sc-21) 的“下游不可用或缓冲满按声明规则保持、入缓冲或原子拒绝，不静默丢弃、瞬移、无限堆积或伪造完成”。
 - 系统设计状态：已覆盖
-- 实现状态：未实现
-- 系统设计依据：[背压](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)。
-- 实现与验证依据：原SC正文L238限定每条中间品边：下游不可用或buffer满时拒绝新的上游承诺。现有显式route不可用/满可在物理运输launch前拒绝并保持源材料，但该单transit guard不观察recipe的下游阶段/目的buffer，也不反馈阻止新的上游生产承诺；recipe completion仍在普通账本checked_add后直接产出。数值溢出拒绝不是物理有限buffer，本卡适用范围内背压producer尚未建立。 [route-plan](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/logistics.rs#L214-L242) 及 [`B-4844` 共同工业链（abi-plan/recipe-producer/output-capacity/transit-admission/transit-reserve/recipe-complete/logistics-write）](#root-sc-shared-baselines)。
-- 剩余范围：每条中间品边声明有限buffer和确定性背压规则；下游不可用/满时保持未消费投入、入有余量buffer或原子拒绝；不丢弃/瞬移/无限堆积/自动改道/伪造下游完成。 跟踪 `#4856`。
+- 实现状态：部分实现
+- 系统设计依据：[背压](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)与 [Viewer 经济目标背压投影](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-01-root-sc21-backpressure)。
+- 实现与验证依据：在既有显式 route 运输前满载拒绝（[route-plan](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/logistics.rs#L214-L242)）基础上，已随 [#9839](https://github.com/nil-studio/oasis7/issues/9839)（[#9922](https://github.com/nil-studio/oasis7/pull/9922) `c6084b52`、[#9965](https://github.com/nil-studio/oasis7/pull/9965) `9997948f`、[#10053](https://github.com/nil-studio/oasis7/pull/10053) `68fc13ec`）交付副产物有限输出容器 `OutputContainerSpec` 与 `ScheduleRecipe` 提交边界 `OutputContainerFull` 零扣料/零扣电原子拒绝，以及物流清运或次级加工两条疏通路径与 Viewer/pure API 双入口投影；通用多跳工业图任意中间品边的跨阶段 buffer 背压仍未全量建齐（见 [`B-4844` 共同工业链](#root-sc-shared-baselines)）。
+- 剩余范围：在已交付的副产物 `OutputContainerSpec` 有限容器背压之外，为通用多跳工业图每条中间品边补齐有限 buffer 与跨阶段下游背压规则；下游不可用/满时保持未消费投入、入有余量 buffer 或原子拒绝，不丢弃/瞬移/无限堆积/自动改道/伪造下游完成。 跟踪 `#4856`。
 
 <a id="root-sc21-cutover"></a>
 #### 功能状态卡：工业 cutover 的旧工作处置

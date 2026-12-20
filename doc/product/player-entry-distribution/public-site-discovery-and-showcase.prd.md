@@ -122,7 +122,7 @@ Trace ID: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-ENTRY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-entry)（含旧锚点与无脚本入口）。
 - 实现状态：已实现待验证
-- 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
+- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)。
 - 剩余范围：陌生访客理解观察；当前页面变化不证明游戏可玩或线上更新。
 
 <a id="req-site-discovery-002"></a>
@@ -135,7 +135,7 @@ Trace ID: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-EVIDENCE](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-evidence)（含来源校验、失效与竞态隔离）。
 - 实现状态：已实现待验证
-- 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
+- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)。
 - 剩余范围：可公开真实运行材料的选择与来源核对；真实过程按固定来源版本展示受控 CLI 结果，不升级为 GUI、发行安装包或公共世界验收。
 
 <a id="req-site-discovery-003"></a>
@@ -148,7 +148,7 @@ Trace ID: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-PUBLISHING](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-publishing)（含静态来源、排序、RSS 与撤回）。
 - 实现状态：已实现待验证
-- 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
+- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)。
 - 剩余范围：可公开世界运行记录；本候选提供真实空列表及首篇双语站点开发说明，不承诺更新频率或留存。
 
 <a id="req-site-discovery-004"></a>
@@ -161,7 +161,7 @@ Trace ID: O7-REQ-d23033f5-0d4d-40b6-8745-1374374af0c3
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-DOWNLOAD](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-download)（消费现行下载与升级 authority）。
 - 实现状态：已实现待验证
-- 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
+- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)。
 - 剩余范围：真人复述参与成本/安装限制；当前浏览器验证不代签发布资产、安装器或平台兼容性。
 
 <a id="req-site-discovery-005"></a>
@@ -174,7 +174,7 @@ Trace ID: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-STORY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-story)（复用阅读器恢复合同）。
 - 实现状态：已实现待验证
-- 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
+- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)。
 - 剩余范围：更多正文内容与小说质量；中文 reader 不提供英文正文，不将具身叙事变成玩法承诺。
 
 <a id="req-site-discovery-006"></a>
@@ -187,7 +187,7 @@ Trace ID: O7-REQ-de38c7a9-3a48-418d-be60-2c527bc1e8eb
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-ACCESSIBILITY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-accessibility)（含响应式、语言与降级验证）。
 - 实现状态：已实现待验证
-- 实现与验证依据：同[`B-cde5`](#site-cde5a650-baseline)。
+- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)。
 - 剩余范围：完整无障碍与性能测量；既有桌面/窄屏/键盘/无脚本与故障场景的实际结果只覆盖已记录范围。
 
 <a id="req-site-discovery-007"></a>
@@ -199,7 +199,7 @@ Trace ID: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401
 - 要求：科技感、沉浸感和视觉冲击分别满足[视觉体验目标](#visual-experience-outcomes)。首屏有原创世界的尺度与主焦点；后续图文延续同一视觉身份，以由远及近的节奏把氛围接到可理解的决策，不暗示概念镜头是连续实机。静态版必须成立，动效增强可暂停或关闭，不能阻塞正文、导航、阶段提示或主动作。视觉减配不等于手机只剩文字，窄屏仍应保留主体轮廓和品牌识别。
 - 系统设计状态：已覆盖
 - 系统设计依据：[沉浸交付](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-immersion)。
-- 产品体验与验证计划：[多屏分镜与动效](public-site-discovery-and-showcase.design.md#cinematic-experience)；[视觉与动效验证](../../site/github-pages/public-site-discovery-and-showcase.design.md#immersion-verification)。
+- 产品体验与验证计划：[多屏分镜与动效](public-site-discovery-and-showcase.design.md#cinematic-experience)；[视觉与动效验证][site-imm-ver]。
 - 实现状态：部分实现
 - 实现与验证依据：按[`B-62e1 / B-3c0a`](#site-cde5a650-baseline)（`index.html#L85-L117`、`en/index.html#L85-L117`、`assets/styles.css#L3940-L4085`、`assets/app.js#L1010-L1034` 及 [浏览器回归定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/tests/site-discovery-browser.test.cjs#L17-L60)），静态观测站构图已交付（双语 Hero/工业近景/四步/结果/预览/小说顺序，概念身份、窄屏主体及减少动效样式存在；首期无持续动效或视频，不将未显示暂停按钮认作缺陷）。
 - 剩余范围：逐条视觉结果、真实访客科技感/沉浸感/记忆点、性能证据及完整导航/恢复体验仍待核实，按条件增强是否适用逐项核对，不强制新增动效/视频。
@@ -246,7 +246,7 @@ Trace ID: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401
 
 同时验证静态、暂停、系统减少动效、媒体失败和窄屏下的主体、文案、状态及动作仍成立；被要求看完开场、无法停下动效、误判公共世界已开放均须修复。截图证明构图，录像证明时序，性能记录证明运行代价，三者不互相代签；没有实际观察则主观效果仍标为待验证。
 
-验证方法由[系统设计验证矩阵](../../site/github-pages/public-site-discovery-and-showcase.design.md#verification)、[沉浸验证](../../site/github-pages/public-site-discovery-and-showcase.design.md#immersion-verification)和现有 [testing-manual](../../../testing-manual.md)承接。自动结构检查不证明人类理解，生成稿不证明浏览器结果，页面合入不证明上线或游戏发行。
+验证方法由[系统设计验证矩阵](../../site/github-pages/public-site-discovery-and-showcase.design.md#verification)、[沉浸验证][site-imm-ver]和现有 [testing-manual](../../../testing-manual.md)承接。自动结构检查不证明人类理解，生成稿不证明浏览器结果，页面合入不证明上线或游戏发行。
 
 <a id="refinement-acceptance"></a>
 ### 5.1 细化验收：从“页面存在”到“访客能够判断”
@@ -294,3 +294,5 @@ Trace ID: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401
 | [REQ-SITE-DISCOVERY-005](#req-site-discovery-005) / [AC-SITE-DISCOVERY-005](#ac-site-discovery-005) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
 | [REQ-SITE-DISCOVERY-006](#req-site-discovery-006) / [AC-SITE-DISCOVERY-006](#ac-site-discovery-006) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
 | [REQ-SITE-DISCOVERY-007](#req-site-discovery-007) / [AC-SITE-DISCOVERY-007](#ac-site-discovery-007) | `game_visual_interaction_designer` / `viewer_engineer` / `qa_engineer` | [沉浸交付](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-immersion) | [视觉与动效验证](../../site/github-pages/public-site-discovery-and-showcase.design.md#immersion-verification)；静态构图已交付（PR #4811 局部记录），完整多屏/录像/性能与访客记录待核实 | `test_tier_required` |
+
+[site-imm-ver]: ../../site/github-pages/public-site-discovery-and-showcase.design.md#immersion-verification

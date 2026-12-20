@@ -145,7 +145,7 @@ impl OriginalAdmissionBatchResponseV2 {
         encode_frame(self)
     }
 
-    #[allow(dead_code)] // V2 client decode has no registered runtime consumer yet.
+    #[allow(dead_code)] // dark: #8337 — V2 client decode awaits runtime consumer cutover.
     pub(super) fn decode_for(
         bytes: &[u8],
         request: &AdmissionBatchRequestV2,
@@ -159,7 +159,7 @@ impl OriginalAdmissionBatchResponseV2 {
     /// original staging primitive. The frame count is measured, never guessed
     /// from raw parts. The caller still owns admission, deadline, transfer CAS,
     /// original object readback and irreversible attempt-error handling.
-    #[allow(dead_code)] // Retain pre-existing Dark staging until the client Cutover.
+    #[allow(dead_code)] // dark: #8337 — retain Dark staging until V2 client cutover.
     pub(super) fn decode_and_stage<W: Write>(
         bytes: &[u8],
         request: &AdmissionBatchRequestV2,

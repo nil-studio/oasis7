@@ -137,7 +137,6 @@ fn value_tree_uses_real_durable_page_adapter_and_late_range_avoids_prefix_scan()
     )
     .unwrap();
     let root_id = root.digest().unwrap();
-    drop(session);
     drop(store);
     let reopened = IncrementalPageStore::open(
         &fixture.store(),
@@ -690,7 +689,6 @@ fn complete_value_closure_reopens_above_sixty_four_mib_under_small_pool() {
     )
     .unwrap();
     let id = root.digest().unwrap();
-    drop(sink);
     drop(store);
     let store = IncrementalPageStore::open(
         &fixture.store(),

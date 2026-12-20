@@ -5,14 +5,17 @@ Checks:
 1. Every `.rs` file under workspace crate `src/` trees must be reachable from
    some crate root/target via `mod`, `#[path = "..."]`, or `include!("...")`
    (including cross-crate `#[path]` mounts).
-2. When `--base` and `--head` are supplied, newly added `#[allow(...dead_code...)]`
-   attributes in non-test `src/` files must carry a reason comment on the same
-   or immediately preceding line (e.g. `// dark: #<issue>`).
+2. Every non-test `src/` `#[allow(...dead_code...)]` attribute across active
+   workspace crates must carry either an `#<open_issue>` reference (e.g.
+   `// dark: #<issue>`) or an explicit `// keep(dead_code): <structural reason>`
+   justification on the same or immediately preceding line (or inside `reason = "..."`),
+   with zero closed/invalid `#<issue>` references under `--check-github-issues`.
 """
 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -35,6 +38,35 @@ ISSUE_NUM_RE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)\b")
 INCLUDE_RE = re.compile(r"""\binclude!\s*\(\s*"([^"]+)"\s*\)""")
 ALLOW_DEAD_CODE_RE = re.compile(r"""#!?\[allow\([^)]*\bdead_code\b[^)]*\)\]""")
 DARK_COMMENT_RE = re.compile(r"^//(?![/!])\s*dark\s*:", re.IGNORECASE)
+KEEP_DEAD_CODE_RE = re.compile(r"^//(?![/!])\s*keep\(\s*dead_code\s*\)\s*:\s*(?P<reason>\S.*)$")
+ATTR_KEEP_DEAD_CODE_RE = re.compile(
+    r"""\breason\s*=\s*"\s*keep\(\s*dead_code\s*\)\s*:\s*(?P<reason>[^"]*?\S[^"]*)"\s*"""
+)
+PLACEHOLDER_KEEP_REASONS = frozenset(
+    {"todo", "tbd", "fixme", "none", "n/a", "na", "wip", "temp", "temporary"}
+)
+
+
+def _is_meaningful_keep_reason(raw_reason: str) -> bool:
+    cleaned = raw_reason.strip().strip(".-:;()[]{}\"'` ")
+    if len(cleaned) < 8:
+        return False
+    return cleaned.lower() not in PLACEHOLDER_KEEP_REASONS
+
+
+def _has_valid_keep_dead_code_reason(
+    comment_part: str,
+    prev_comment_text: str,
+    attr_text: str,
+) -> bool:
+    for candidate in (comment_part.strip(), prev_comment_text.strip()):
+        m = KEEP_DEAD_CODE_RE.match(candidate)
+        if m and _is_meaningful_keep_reason(m.group("reason")):
+            return True
+    m_attr = ATTR_KEEP_DEAD_CODE_RE.search(attr_text)
+    if m_attr and _is_meaningful_keep_reason(m_attr.group("reason")):
+        return True
+    return False
 LINE_COMMENT_RE = re.compile(r"//")
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 LINE_COMMENT_STRIP_RE = re.compile(r"//[^\n]*")
@@ -342,7 +374,7 @@ def fetch_github_issue_status(
                 sleep_fn(0.5 * (attempt + 1))
                 continue
             return ("warn", f"GitHub API returned {last_err} for #{issue_num}; degrading to warning")
-        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, json.JSONDecodeError) as exc:
             last_err = str(exc)
             if attempt < max_retries:
                 sleep_fn(0.5 * (attempt + 1))
@@ -407,6 +439,7 @@ def check_allow_dead_code_comments(
     referenced_entries: list[tuple[str, int, list[int], str]] = []
     touched_non_test_files: list[str] = []
     added_dark_lines: set[tuple[str, int]] = set()
+    added_allow_lines: set[tuple[str, int]] = set()
     pending_dark_entry: tuple[str, int, list[int]] | None = None
     current_file: str | None = None
     prev_comment_text = ""
@@ -448,27 +481,25 @@ def check_allow_dead_code_comments(
             if m_attr:
                 # Immediately preceding `// dark: #<issue>` pairs with this `#[allow(dead_code)]`.
                 pending_dark_entry = None
+                added_allow_lines.add((current_file, current_line_no))
                 attr_text = m_attr.group(0)
-                has_issue = (
-                    bool(ISSUE_REF_RE.search(comment_part))
-                    or bool(ISSUE_REF_RE.search(prev_comment_text))
-                    or bool(ISSUE_REF_RE.search(attr_text))
+                nums: list[int] = []
+                for src in (comment_part, prev_comment_text, attr_text):
+                    for raw_num in ISSUE_NUM_RE.findall(src):
+                        num = int(raw_num)
+                        if num not in nums:
+                            nums.append(num)
+                has_keep = _has_valid_keep_dead_code_reason(
+                    comment_part, prev_comment_text, attr_text
                 )
-                if not has_issue:
+                if not nums and not has_keep:
                     violations.append(
                         f"{current_file}:{current_line_no} | RUST_ALLOW_DEAD_CODE_MISSING_ISSUE | "
-                        "Add an explanatory comment referencing `#<issue>` on the same or preceding line "
-                        "(e.g. `// dark: #7863`)."
+                        "Add `#<open_issue>` (e.g. `// dark: #7863`) or "
+                        "`// keep(dead_code): <permanent structural reason>` on the same or preceding line."
                     )
-                else:
-                    nums: list[int] = []
-                    for src in (comment_part, prev_comment_text, attr_text):
-                        for raw_num in ISSUE_NUM_RE.findall(src):
-                            num = int(raw_num)
-                            if num not in nums:
-                                nums.append(num)
-                    if nums:
-                        referenced_entries.append((current_file, current_line_no, nums, "RUST_ALLOW_DEAD_CODE"))
+                if nums:
+                    referenced_entries.append((current_file, current_line_no, nums, "RUST_ALLOW_DEAD_CODE"))
             else:
                 flush_pending_dark()
                 if DARK_COMMENT_RE.search(comment_part):
@@ -519,31 +550,49 @@ def check_allow_dead_code_comments(
                 f"{rel_file}:{line_no} | {err_code} | "
                 f"Referenced #{first_num} is invalid ({first_detail}); reference an OPEN tracking issue."
             )
-        # Advisory warning on pre-existing stale `// dark: #<closed>` inside touched files
+        # Advisory warning on pre-existing stale `// dark: #<closed>` or `allow(dead_code)` `#<closed>` inside touched files
         for rel_file in touched_non_test_files:
             full_path = repo_root / rel_file
             if not full_path.is_file():
                 continue
+            prev_c_part = ""
             for idx, src_line in enumerate(full_path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                if (rel_file, idx) in added_dark_lines:
-                    continue
-                _, c_part = _split_rust_code_and_comment(src_line)
-                if not DARK_COMMENT_RE.search(c_part):
-                    continue
-                d_nums = [int(x) for x in dict.fromkeys(ISSUE_NUM_RE.findall(c_part))]
-                if not d_nums:
-                    continue
-                d_statuses = []
-                for num in d_nums:
-                    if num not in cache:
-                        cache[num] = fetcher(github_repo, num, github_token)
-                    d_statuses.append((num, *cache[num]))
-                if not any(st in ("open", "warn") for _, st, _ in d_statuses):
-                    num0, _, det0 = d_statuses[0]
-                    print(
-                        f"check-rust-hygiene: WARN: {rel_file}:{idx} retains stale `// dark: #{num0}` ({det0}); retire transitional marker.",
-                        file=sys.stderr,
-                    )
+                code_p, c_part = _split_rust_code_and_comment(src_line)
+                m_allow = ALLOW_DEAD_CODE_RE.search(code_p)
+                if m_allow and (rel_file, idx) not in added_allow_lines:
+                    a_nums: list[int] = []
+                    for src in (c_part, prev_c_part, m_allow.group(0)):
+                        for raw_num in ISSUE_NUM_RE.findall(src):
+                            num = int(raw_num)
+                            if num not in a_nums:
+                                a_nums.append(num)
+                    if a_nums:
+                        a_statuses = []
+                        for num in a_nums:
+                            if num not in cache:
+                                cache[num] = fetcher(github_repo, num, github_token)
+                            a_statuses.append((num, *cache[num]))
+                        if not any(st in ("open", "warn") for _, st, _ in a_statuses):
+                            num0, _, det0 = a_statuses[0]
+                            print(
+                                f"check-rust-hygiene: WARN: {rel_file}:{idx} retains stale allow(dead_code) issue #{num0} ({det0}); retire or replace with an OPEN issue / keep(dead_code) reason.",
+                                file=sys.stderr,
+                            )
+                elif DARK_COMMENT_RE.search(c_part) and (rel_file, idx) not in added_dark_lines:
+                    d_nums = [int(x) for x in dict.fromkeys(ISSUE_NUM_RE.findall(c_part))]
+                    if d_nums:
+                        d_statuses = []
+                        for num in d_nums:
+                            if num not in cache:
+                                cache[num] = fetcher(github_repo, num, github_token)
+                            d_statuses.append((num, *cache[num]))
+                        if not any(st in ("open", "warn") for _, st, _ in d_statuses):
+                            num0, _, det0 = d_statuses[0]
+                            print(
+                                f"check-rust-hygiene: WARN: {rel_file}:{idx} retains stale `// dark: #{num0}` ({det0}); retire transitional marker.",
+                                file=sys.stderr,
+                            )
+                prev_c_part = c_part
 
     return violations
 
@@ -610,6 +659,79 @@ def check_workspace_dark_markers(
     return violations
 
 
+def check_workspace_allow_dead_code(
+    repo_root: Path,
+    *,
+    github_repo: str = "",
+    github_token: str | None = None,
+    issue_fetcher: Callable[[str, int, str | None], tuple[str, str]] | None = None,
+) -> list[str]:
+    """Full-workspace scan ensuring every non-test `#[allow(...dead_code...)]` has `#<open_issue>` or `// keep(dead_code): <reason>`."""
+    violations: list[str] = []
+    entries: list[tuple[str, int, list[int]]] = []
+    for crate_dir in load_workspace_crates(repo_root):
+        src_dir = crate_dir / "src"
+        if not src_dir.is_dir():
+            continue
+        for rs_file in sorted(src_dir.rglob("*.rs")):
+            rel_file = rs_file.relative_to(repo_root).as_posix()
+            if is_test_source_path(rel_file):
+                continue
+            prev_comment_text = ""
+            for idx, line in enumerate(rs_file.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                code_part, comment_part = _split_rust_code_and_comment(line)
+                m_attr = ALLOW_DEAD_CODE_RE.search(code_part)
+                if m_attr:
+                    attr_text = m_attr.group(0)
+                    nums: list[int] = []
+                    for src in (comment_part, prev_comment_text, attr_text):
+                        for raw_num in ISSUE_NUM_RE.findall(src):
+                            num = int(raw_num)
+                            if num not in nums:
+                                nums.append(num)
+                    has_keep = _has_valid_keep_dead_code_reason(
+                        comment_part, prev_comment_text, attr_text
+                    )
+                    if not nums and not has_keep:
+                        violations.append(
+                            f"{rel_file}:{idx} | RUST_ALLOW_DEAD_CODE_MISSING_ISSUE | "
+                            "Add `#<open_issue>` (e.g. `// dark: #7863`) or "
+                            "`// keep(dead_code): <permanent structural reason>` on the same or preceding line."
+                        )
+                    if nums:
+                        entries.append((rel_file, idx, nums))
+                prev_comment_text = comment_part
+
+    if github_repo and entries:
+        fetcher = issue_fetcher or fetch_github_issue_status
+        cache: dict[int, tuple[str, str]] = {}
+        warned: set[int] = set()
+        for rel_file, line_no, nums in entries:
+            statuses: list[tuple[int, str, str]] = []
+            for num in nums:
+                if num not in cache:
+                    cache[num] = fetcher(github_repo, num, github_token)
+                st, detail = cache[num]
+                if st == "warn" and num not in warned:
+                    print(f"check-rust-hygiene: WARN: {detail}", file=sys.stderr)
+                    warned.add(num)
+                statuses.append((num, st, detail))
+            if any(st in ("open", "warn") for _, st, _ in statuses):
+                continue
+            code_map = {
+                "not_found": "RUST_ALLOW_DEAD_CODE_ISSUE_NOT_FOUND",
+                "closed": "RUST_ALLOW_DEAD_CODE_ISSUE_CLOSED",
+                "is_pr": "RUST_ALLOW_DEAD_CODE_REF_IS_PR",
+            }
+            first_num, first_st, first_detail = statuses[0]
+            err_code = code_map.get(first_st, "RUST_ALLOW_DEAD_CODE_INVALID_ISSUE")
+            violations.append(
+                f"{rel_file}:{line_no} | {err_code} | "
+                f"Retained allow(dead_code) references invalid/closed #{first_num} ({first_detail}); retire or replace with an OPEN issue / keep(dead_code) reason."
+            )
+    return violations
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check Rust workspace hygiene.")
     parser.add_argument("--repo-root", default=".", help="Repository root directory")
@@ -628,7 +750,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--audit-dark-markers",
         action="store_true",
-        help="Audit all non-test workspace `// dark:` markers (verifying OPEN state when --check-github-issues is set)",
+        help="Audit all non-test workspace `// dark:` markers and `#[allow(dead_code)]` issue references (verifying OPEN state when --check-github-issues is set)",
+    )
+    parser.add_argument(
+        "--audit-allow-dead-code",
+        action="store_true",
+        help="Audit all non-test workspace `#[allow(...dead_code...)]` attributes (verifying OPEN state when --check-github-issues is set)",
     )
     args = parser.parse_args(argv)
 
@@ -657,14 +784,30 @@ def main(argv: list[str] | None = None) -> int:
             print(f"check-rust-hygiene: ERROR: {exc}", file=sys.stderr)
             return 2
 
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if args.audit_dark_markers:
         violations.extend(
             check_workspace_dark_markers(
                 repo_root,
                 github_repo=args.github_repo if args.check_github_issues else "",
-                github_token=os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+                github_token=token,
             )
         )
+    ws_dead_code_violations = check_workspace_allow_dead_code(
+        repo_root,
+        github_repo=(
+            args.github_repo
+            if (args.check_github_issues and (args.audit_dark_markers or args.audit_allow_dead_code))
+            else ""
+        ),
+        github_token=token,
+    )
+    seen_keys = {v.split("|", 2)[0].strip() + "|" + v.split("|", 2)[1].strip() for v in violations if "|" in v}
+    for item in ws_dead_code_violations:
+        key = item.split("|", 2)[0].strip() + "|" + item.split("|", 2)[1].strip() if "|" in item else item
+        if key not in seen_keys:
+            seen_keys.add(key)
+            violations.append(item)
 
     if orphans:
         print("check-rust-hygiene: FAIL: orphaned Rust source file(s) not reachable from any crate target:", file=sys.stderr)

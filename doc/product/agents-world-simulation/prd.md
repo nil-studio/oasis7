@@ -93,7 +93,7 @@ Trace ID: O7-REQ-f8497929-34dc-4193-a435-7dbe60bf0e4c
 
 - 主责范围与成功标准：每个大世界有唯一 canonical world_seed；genesis/manifest/runtime snapshot 有可验证引用，local/public testnet、launcher、Viewer 与 provider 引用同一世界种子或派生证明。
 - 原义接收来源：[原 R1](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r1-统一世界种子)。
-- 对应验收：原 [AC1/AC5](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria)。
+- 对应验收：原 [AC1/AC5][aws-url-9]。
 - 系统设计状态：已覆盖
 - 系统设计依据：[固定输入与 checkpoint 绑定](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-seed-binding)；覆盖canonical seed、完整生成上下文及原初始化授权的唯一来源。
 - 实现状态：未核实
@@ -107,7 +107,7 @@ Trace ID: O7-REQ-212aa59b-6d97-43a7-8fd7-35d441489281
 
 - 主责范围与成功标准：runtime live 不自造独立资源世界；正式可玩入口不把 runtime 坐标锚点当正式资源地点；starter-safe chunk 提供 starter spawn、nearby resource pocket 与初始可见目标。
 - 原义接收来源：[原 R3](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r3-runtime-live-消费世界生成事实)。
-- 对应验收：原 [AC2](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria)。
+- 对应验收：原 [AC2][aws-url-9]。
 - 系统设计状态：已覆盖
 - 系统设计依据：[中心 starter、真实地点与失败边界](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#51-world-bootstrap)；覆盖固定几何中心、已提交资源、逻辑 frag 地点与空世界阻塞。
 - 实现状态：未核实
@@ -121,7 +121,7 @@ Trace ID: O7-REQ-7853375e-94b6-4c6c-8d6b-c486a4277dd4
 
 - 主责范围与成功标准：claim_first_agent 绑定统一大世界 starter-safe spawn；OC/LLM 可为 onboarding grant，世界物料与可采资源来自 starter chunk；生成失败显示明确阻塞错误，不展示空快照或假地点。
 - 原义接收来源：[原 R4](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r4-新用户入口)。
-- 对应验收：原 [AC2/AC3](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria)。
+- 对应验收：原 [AC2/AC3][aws-url-9]。
 - 系统设计状态：已覆盖
 - 系统设计依据：[原注册/绑定与独立 grant](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-claim-flow)；覆盖正式来源、当前前置重验、原操作恢复与分别成立的注册/领取结果。
 - 实现状态：未核实
@@ -135,7 +135,7 @@ Trace ID: O7-REQ-fd8b7e31-afa8-4361-81f0-849c07099dfd
 
 - 主责范围与成功标准：Viewer locations、fragment terrain、资源摘要与 provider observation 来自同一 snapshot，location/resource IDs 一致；可隐藏低层 frag 细节，不把派生锚点误标为正式资源地点。
 - 原义接收来源：[原 R5](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#r5-viewer-与-provider-观察一致)。
-- 对应验收：原 [AC4](../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria)。
+- 对应验收：原 [AC4][aws-url-9]。
 - 系统设计状态：已覆盖
 - 系统设计依据：[同切点、同身份与受权资源观察](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-observation)；覆盖Viewer/Provider 的共同 provenance、资源身份、当前余额及缺证/失权处理。
 - 实现状态：未核实
@@ -161,11 +161,11 @@ SC-1～SC-14 的成功标准原文及独立组合状态见 §5.2；§5.1 保留�
 | 成功标准 | 专业 owner | 专业域 PRD-ID | 权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
 | SC-1 | runtime_engineer | PRD-WORLD_SIMULATOR-001/002/003 | `doc/world-simulator/prd.md` | 场景初始化、事件与回放证据 | test_tier_required |
-| SC-2 | agent_engineer | PRD-WORLD_SIMULATOR-016-019 / PRD-WORLD_SIMULATOR-036 | `doc/world-simulator/prd.md`；`doc/world-simulator/llm/decision-provider-contract.prd.md`；[builtin 输入完整性](../../world-simulator/llm/decision-provider-contract.prd.md#builtin-input-integrity)与[参数说明一致性](../../world-simulator/llm/decision-provider-contract.prd.md#builtin-parameter-consistency) | live provider 和权威行为闭环；builtin 的[输入完整性验收](../../world-simulator/llm/decision-provider-contract.prd.md#ac-builtin-input-integrity)与[参数一致性验收](../../world-simulator/llm/decision-provider-contract.prd.md#ac-builtin-parameter-consistency)分别提供专业证据，不代签完整玩家体验或其它 provider 支持 | test_tier_required |
+| SC-2 | agent_engineer | PRD-WORLD_SIMULATOR-016-019 / PRD-WORLD_SIMULATOR-036 | `doc/world-simulator/prd.md`；`doc/world-simulator/llm/decision-provider-contract.prd.md`；[builtin 输入完整性][aws-url-11]与[参数说明一致性](../../world-simulator/llm/decision-provider-contract.prd.md#builtin-parameter-consistency) | live provider 和权威行为闭环；builtin 的[输入完整性验收](../../world-simulator/llm/decision-provider-contract.prd.md#ac-builtin-input-integrity)与[参数一致性验收](../../world-simulator/llm/decision-provider-contract.prd.md#ac-builtin-parameter-consistency)分别提供专业证据，不代签完整玩家体验或其它 provider 支持 | test_tier_required |
 | SC-3 | viewer_engineer | PRD-WORLD_SIMULATOR-039/041/046 | `doc/world-simulator/prd.md` | 主 Web Viewer 真实世界交互证据 | test_tier_required |
 | SC-4 | qa_engineer | PRD-WORLD_SIMULATOR-020-031 | `doc/world-simulator/prd.md` | 模式、转移与多入口 claim 回归 | test_tier_required |
 | SC-5 | runtime_engineer / agent_engineer / gameplay_designer / viewer_engineer / qa_engineer | PRD-WORLD_SIMULATOR-001 / PRD-WORLD_RUNTIME-001 / PRD-GAME-008 / PRD-TESTING-003 | `doc/world-simulator/prd.md`; `doc/world-runtime/prd.md`; `doc/game/prd.md`; `doc/testing/prd.md` | 等价重排序、冲突、重复投递、重试与 replay 的 accepted/rejected 集合、单次效果，以及 Viewer/pure API 解释一致性证据，包含 S6 玩家 surface 核对 | test_tier_full |
-| SC-6 | agent_engineer / viewer_engineer | PRD-WORLD_SIMULATOR-016 / PRD-WORLD_SIMULATOR-036 | `doc/world-simulator/prd.md`；`doc/world-simulator/llm/decision-provider-contract.prd.md`；[builtin 当前输入与不足处理](../../world-simulator/llm/decision-provider-contract.prd.md#builtin-input-integrity) | 观测新鲜度、不确定性与刷新/纠正/重排路径证据，包含正式玩家 surface 的 S6 交互闭环；builtin 必需输入与配置不足另按[专业验收](../../world-simulator/llm/decision-provider-contract.prd.md#ac-builtin-input-integrity)取证，局部 fixture 不代签 S6 | test_tier_required |
+| SC-6 | agent_engineer / viewer_engineer | PRD-WORLD_SIMULATOR-016 / PRD-WORLD_SIMULATOR-036 | `doc/world-simulator/prd.md`；`doc/world-simulator/llm/decision-provider-contract.prd.md`；[builtin 当前输入与不足处理][aws-url-11] | 观测新鲜度、不确定性与刷新/纠正/重排路径证据，包含正式玩家 surface 的 S6 交互闭环；builtin 必需输入与配置不足另按[专业验收](../../world-simulator/llm/decision-provider-contract.prd.md#ac-builtin-input-integrity)取证，局部 fixture 不代签 S6 | test_tier_required |
 | SC-7 | agent_engineer / gameplay_designer / runtime_engineer / viewer_engineer | PRD-WORLD_SIMULATOR-001 / PRD-WORLD_SIMULATOR-016 / PRD-GAME-014 / PRD-WORLD_RUNTIME-001 | `doc/world-simulator/prd.md`; `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/product/world-rules-core-gameplay/prd.md`; `doc/product/world-infrastructure/prd.md` | Agent 工业约束到权威后果与玩家反馈的端到端证据；工业、市场、物流和治理的产品语义由 `doc/product/world-rules-core-gameplay/prd.md` 提供，`doc/product/world-infrastructure/prd.md` 仅提供最终性、确定性执行与状态连续性保证 | test_tier_required |
 | SC-8 | producer_system_designer / gameplay_designer / agent_engineer / viewer_engineer / qa_engineer | PRD-GAME-011 / PRD-WORLD_SIMULATOR-016 / PRD-WORLD_SIMULATOR-039 / PRD-TESTING-003 | `doc/game/gameplay/gameplay-agent-claim-economy-contract.prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 账号绑定/认领可读性、首次承诺与持续维护选择、受限启动帮助边界，以及无法维持时的恢复/释放/重规划玩家 surface 证据；不复制数值、字段或状态机 | test_tier_required |
 | SC-9 | producer_system_designer / agent_engineer / viewer_engineer / qa_engineer | PRD-WORLD_SIMULATOR-016 / PRD-WORLD_SIMULATOR-039 / PRD-TESTING-003 | `doc/product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md` | 对话、草稿、默认/override、accepted/applied/rejected/blocked 与窄屏可达性对账 | test_tier_required |
@@ -217,7 +217,7 @@ Trace refs: O7-REQ-aad7b341-83b1-4402-8ebc-8540db36ccfb（[REQ-EXT-003](external
 
 Trace ID: O7-REQ-d1ea0352-7f1a-426b-907a-cf41571a1e7f
 
-本条只为 §5.1 SC-2/SC-6 已接收的 [builtin 当前输入完整性目标](../../world-simulator/llm/decision-provider-contract.prd.md#builtin-input-integrity)登记跨层身份：实际请求保留当前必需输入，配置不足时在模型调用前停止并给出既有无副作用失败与恢复路径。完整目标、适用条件与独立验收仍见该专业原文及其 [AC](../../world-simulator/llm/decision-provider-contract.prd.md#ac-builtin-input-integrity)，技术预算、输入投影与字段合同不转移到产品层。对应专业条款为[必要输入与预算流程](../../world-simulator/llm/decision-provider-contract.design.md#des-builtin-input-integrity)及[计划验证组](../../world-simulator/llm/decision-provider-contract.design.md#ver-builtin-input-integrity)；这些定位不改变本根 SC 的未核实状态、原证据基线或剩余组合范围，不证明实现修复、完整玩家体验或其它 provider 支持。
+本条只为 §5.1 SC-2/SC-6 已接收的 [builtin 当前输入完整性目标][aws-url-11]登记跨层身份：实际请求保留当前必需输入，配置不足时在模型调用前停止并给出既有无副作用失败与恢复路径。完整目标、适用条件与独立验收仍见该专业原文及其 [AC](../../world-simulator/llm/decision-provider-contract.prd.md#ac-builtin-input-integrity)，技术预算、输入投影与字段合同不转移到产品层。对应专业条款为[必要输入与预算流程](../../world-simulator/llm/decision-provider-contract.design.md#des-builtin-input-integrity)及[计划验证组](../../world-simulator/llm/decision-provider-contract.design.md#ver-builtin-input-integrity)；这些定位不改变本根 SC 的未核实状态、原证据基线或剩余组合范围，不证明实现修复、完整玩家体验或其它 provider 支持。
 
 <a id="sc-agent-002-builtin-parameter-consistency"></a>
 ##### SC-2 已接收子范围：builtin 参数说明一致性
@@ -226,6 +226,9 @@ Trace ID: O7-REQ-be4bb896-dc4f-41d1-9f87-c381049ac190
 
 本条只为 §5.1 SC-2 已接收的 [builtin 参数说明一致性目标](../../world-simulator/llm/decision-provider-contract.prd.md#builtin-parameter-consistency)登记跨层身份：同一次请求的文字、schema、parser 与 Runtime 表达同一治理合法参数合同，不因修复说明漂移而扩大合法域。完整目标及独立验收仍见该专业原文与其 [AC](../../world-simulator/llm/decision-provider-contract.prd.md#ac-builtin-parameter-consistency)，正式数值及技术消费关系继续归原专业 authority。对应专业条款为[治理约束消费关系](../../world-simulator/llm/decision-provider-contract.design.md#des-builtin-parameter-consistency)及[计划验证组](../../world-simulator/llm/decision-provider-contract.design.md#ver-builtin-parameter-consistency)；这些定位不改变本根 SC 的未核实状态、原证据基线或剩余组合范围，不证明四方实现已一致或真实模型选择。
 
+<!-- r18-shared-lfo-boundary -->
+注：以下 8 条 `llm-factory-strategy-optimization` 已接收子范围（SC-2 四条、SC-7 四条）共享同一边界声明：各条只为原 SC 已接收结果登记精确身份，完整适用条件、技术机制和参数真值仍由所列专业义务及其独立验收拥有；所列设计承接与计划验证不改变本根组合的未核实状态、原证据基线或剩余范围，不证明实现、玩家体验或其它 provider 已通过。
+
 <a id="sc-agent-002-factory-metrics"></a>
 ##### SC-2 已接收子范围：builtin 动作触发、成败与首达可分辨
 
@@ -233,9 +236,9 @@ Trace ID: O7-REQ-ff9e304a-1782-434c-a344-f5377affe3a3
 
 报告可独立判断建厂/排产是否触发、成败次数与首达 tick。
 
-本条只为原 SC-2 已接收结果登记精确身份，完整适用条件、技术机制和参数真值仍由[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-metrics)及其[独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-metrics)拥有；四个报告 map 保留原语义，不新增触发率分母或首次成功 tick。
+见上文边界注：[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-metrics) / [独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-metrics)；四个报告 map 保留原语义，不新增触发率分母或首次成功 tick。
 
-对应[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-metrics)和[计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-metrics)不改变本根组合的未核实状态、原证据基线或剩余范围，不证明实现、玩家体验或其它 provider 已通过。
+[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-metrics) / [计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-metrics)（边界同上）。
 
 <a id="sc-agent-002-factory-tool-only"></a>
 ##### SC-2 已接收子范围：builtin 最终决策工具协议
@@ -244,9 +247,9 @@ Trace ID: O7-REQ-67e3afba-3cce-4e00-b84e-7be5960020f0
 
 builtin 最终决策经既定工具提交，缺 function_call 不成为有效最终决策。
 
-本条只为原 SC-2 已接收结果登记精确身份，完整适用条件、技术机制和参数真值仍由[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-tool-only)及其[独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-tool-only)拥有；LFO7 的 required、查询工具与 guardrail/修复边界保持，不扩大工具或动作集合。
+见上文边界注：[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-tool-only) / [独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-tool-only)；LFO7 的 required、查询工具与 guardrail/修复边界保持，不扩大工具或动作集合。
 
-对应[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-tool-only)和[计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-tool-only)不改变本根组合的未核实状态、原证据基线或剩余范围，不证明实现、玩家体验或其它 provider 已通过。
+[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-tool-only) / [计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-tool-only)（边界同上）。
 
 <a id="sc-agent-002-factory-typed-input"></a>
 ##### SC-2 已接收子范围：builtin 类型化决策输入单路径
@@ -255,9 +258,9 @@ Trace ID: O7-REQ-265317d7-916b-439e-8668-30123bbfdaab
 
 builtin 行为层消费类型化 turn，SDK 解析失败不启用 raw-body JSON 后备入口。
 
-本条只为原 SC-2 已接收结果登记精确身份，完整适用条件、技术机制和参数真值仍由[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-typed-input)及其[独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-typed-input)拥有；LFO9 删除字符串往返不删除 tool 参数/决策语义校验；output 仍供 trace/debug。
+见上文边界注：[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-typed-input) / [独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-typed-input)；LFO9 删除字符串往返不删除 tool 参数/决策语义校验；output 仍供 trace/debug。
 
-对应[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-typed-input)和[计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-typed-input)不改变本根组合的未核实状态、原证据基线或剩余范围，不证明实现、玩家体验或其它 provider 已通过。
+[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-typed-input) / [计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-typed-input)（边界同上）。
 
 <a id="sc-agent-002-factory-rewrite-receipt"></a>
 ##### SC-2 已接收子范围：builtin 改写原因可追踪
@@ -266,9 +269,9 @@ Trace ID: O7-REQ-876ef676-3032-4d78-989a-9d5af5971f43
 
 builtin 的决策改写保留 from/to/reason，并在 trace 与下一轮语境解释原请求为何变化。
 
-本条只为原 SC-2 已接收结果登记精确身份，完整适用条件、技术机制和参数真值仍由[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-rewrite-receipt)及其[独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-rewrite-receipt)拥有；LFO11 的已有 decision_rewrite 与两个 future quote diagnostics 分开，回执不证明成本预览。
+见上文边界注：[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-rewrite-receipt) / [独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-rewrite-receipt)；LFO11 的已有 decision_rewrite 与两个 future quote diagnostics 分开，回执不证明成本预览。
 
-对应[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-rewrite-receipt)和[计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-rewrite-receipt)不改变本根组合的未核实状态、原证据基线或剩余范围，不证明实现、玩家体验或其它 provider 已通过。
+[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-rewrite-receipt) / [计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-rewrite-receipt)（边界同上）。
 
 <a id="sc-agent-003"></a>
 #### 功能状态卡：SC-3 组合
@@ -295,7 +298,7 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264（[REQ-ENTRY-MODE-001](.
 - 系统设计状态：未核实
 - 系统设计依据：同 §5.1。
 - 实现状态：未核实
-- 实现与验证依据：[Viewer来源authority](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/viewer/runtime_live/world_view_source.rs#L7-L73)区分local_bound、formal_verified、signed_service_assertion并绑定世界/权限版本；[Provider mode合同](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_agent_api/src/provider.rs#L12-L35)及观察校验限制模式数据。[专业报告输出](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/scripts/provider-parity-p0.sh#L884-L978)独立区分benchmark/parity/release blocked，[部署配置边界](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/config.rs#L10-L22)（`8a9d6b78` 历史快照；`oasis7_launcher_backend` 原 `hosted_model_client` 本地托管模型执行已随 [#10018](https://github.com/nil-studio/oasis7/pull/10018) / `ba35057e7` 在 `main` 退役为 `management_only`）不把配置视为 public support attestation。上述真实消费者各自闭合来源/模式或报告，但未核到Launcher、Viewer、pure API共同消费支持声明及证据窗口，不以模式enum或技术ready推根组合。
+- 实现与验证依据：[Viewer来源authority](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/viewer/runtime_live/world_view_source.rs#L7-L73)区分local_bound、formal_verified、signed_service_assertion并绑定世界/权限版本；[Provider mode合同](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_agent_api/src/provider.rs#L12-L35)及观察校验限制模式数据。[专业报告输出](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/scripts/provider-parity-p0.sh#L884-L978)独立区分benchmark/parity/release blocked，[部署配置边界](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/config.rs#L10-L22)（`8a9d6b78` 历史快照；`oasis7_launcher_backend` 原 `hosted_model_client` 本地托管模型执行已随 [#10018](https://github.com/nil-studio/oasis7/pull/10018) / `ba35057e7` 退役为 `management_only`，后经 [#10131](https://github.com/nil-studio/oasis7/pull/10131) / `2eb7700df` 与 [#10140](https://github.com/nil-studio/oasis7/pull/10140) / `1bb09ddba` 移除托管会话模型执行栈及 Launcher 对 `oasis7_model_provider` 的依赖）不把配置视为 public support attestation。上述真实消费者各自闭合来源/模式或报告，但未核到Launcher、Viewer、pure API共同消费支持声明及证据窗口，不以模式enum或技术ready推根组合。
 - 基线：2026-10-17 `8a9d6b78`。
 - 剩余范围：具体尚未定位支持claim的权威发布记录及Launcher/Viewer/pure API三入口的版本、模式、provider组合和证据窗口reader；专业报告与世界来源校验到产品受限/退化说明的消费链仍未知。尤其pure API当前支持承诺不能由Viewer source标签代签。
 
@@ -353,9 +356,9 @@ Trace ID: O7-REQ-fffbfcf7-4ab2-46b5-9771-bc14276f9521
 
 失败原因驱动补救并避免无效重复，使 builtin 工业策略收敛到建厂和排产。
 
-本条只为原 SC-7 已接收结果登记精确身份，完整适用条件、技术机制和参数真值仍由[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-recovery)及其[独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-recovery)拥有；恢复目标为原强制要求；初版四项映射仍是建议，N 与模板下限不在此重定。
+见上文边界注：[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-recovery) / [独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-recovery)；恢复目标为原强制要求；初版四项映射仍是建议，N 与模板下限不在此重定。
 
-对应[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-recovery)和[计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-recovery)不改变本根组合的未核实状态、原证据基线或剩余范围，不证明实现、玩家体验或其它 provider 已通过。
+[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-recovery) / [计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-recovery)（边界同上）。
 
 <a id="sc-agent-007-factory-nested-wait"></a>
 ##### SC-7 已接收子范围：builtin 已解析内嵌等待的既定处理
@@ -364,9 +367,9 @@ Trace ID: O7-REQ-bdf9e6ce-431b-4bbc-a1d0-4eaecab050e1
 
 旧 builtin lane 的 execute_until 内嵌 wait/wait_ticks 按已选最小动作改写继续推进。
 
-本条只为原 SC-7 已接收结果登记精确身份，完整适用条件、技术机制和参数真值仍由[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-nested-wait)及其[独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-nested-wait)拥有；仅限 LFO11 已解析的内嵌等待；不是 provider 失败 fallback，也不是 native durable Wait。
+见上文边界注：[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-nested-wait) / [独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-nested-wait)；仅限 LFO11 已解析的内嵌等待；不是 provider 失败 fallback，也不是 native durable Wait。
 
-对应[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-nested-wait)和[计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-nested-wait)不改变本根组合的未核实状态、原证据基线或剩余范围，不证明实现、玩家体验或其它 provider 已通过。
+[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-nested-wait) / [计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-nested-wait)（边界同上）。
 
 <a id="sc-agent-007-factory-refine-preview"></a>
 ##### SC-7 已接收子范围：builtin 精炼恢复价值可读
@@ -375,9 +378,9 @@ Trace ID: O7-REQ-46cda05b-3486-48e6-a30c-75123ff2822f
 
 硬件不足恢复建议让玩家读到精炼净收益、电力机会成本、硬件缺口与首目标关联。
 
-本条只为原 SC-7 已接收结果登记精确身份，完整适用条件、技术机制和参数真值仍由[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-refine-preview)及其[独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-refine-preview)拥有；strategy hint 或未来升级 schema 路线；缺预览保留 refine_quote_missing，不宣称当前公共 observation 已有字段。
+见上文边界注：[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-refine-preview) / [独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-refine-preview)；strategy hint 或未来升级 schema 路线；缺预览保留 refine_quote_missing，不宣称当前公共 observation 已有字段。
 
-对应[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-refine-preview)和[计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-refine-preview)不改变本根组合的未核实状态、原证据基线或剩余范围，不证明实现、玩家体验或其它 provider 已通过。
+[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-refine-preview) / [计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-refine-preview)（边界同上）。
 
 <a id="sc-agent-007-factory-power-preview"></a>
 ##### SC-7 已接收子范围：builtin 电力恢复生存价值可读
@@ -386,9 +389,9 @@ Trace ID: O7-REQ-a66aa3a6-7e7b-49f7-9cef-51c94c229179
 
 电力恢复建议让玩家读到恢复后 runway、下一步可负担性和防停机收益。
 
-本条只为原 SC-7 已接收结果登记精确身份，完整适用条件、技术机制和参数真值仍由[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-power-preview)及其[独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-power-preview)拥有；power_survival_quote_missing 仍是 future routed diagnostic；不新增公共 last_action/schema 字段。
+见上文边界注：[专业义务](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#lfo-power-preview) / [独立验收](../../world-simulator/llm/llm-factory-strategy-optimization.prd.md#ac-lfo-power-preview)；power_survival_quote_missing 仍是 future routed diagnostic；不新增公共 last_action/schema 字段。
 
-对应[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-power-preview)和[计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-power-preview)不改变本根组合的未核实状态、原证据基线或剩余范围，不证明实现、玩家体验或其它 provider 已通过。
+[设计承接](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#des-lfo-power-preview) / [计划验证](../../world-simulator/llm/llm-factory-strategy-optimization.design.md#ver-lfo-power-preview)（边界同上）。
 
 <a id="sc-agent-008"></a>
 #### 功能状态卡：SC-8 组合
@@ -531,3 +534,5 @@ Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；声明：[REQ-AGENT-DE
 [aws-url-6]: https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7/src/simulator/llm_agent/behavior_prompt.rs#L122-L141
 [aws-url-7]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L345-L455
 [aws-url-8]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L332-L380
+[aws-url-9]: ../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria
+[aws-url-11]: ../../world-simulator/llm/decision-provider-contract.prd.md#builtin-input-integrity

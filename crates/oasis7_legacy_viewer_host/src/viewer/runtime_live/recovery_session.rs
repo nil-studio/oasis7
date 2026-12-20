@@ -15,7 +15,6 @@ pub(super) struct RuntimeSessionMutationSnapshot {
     player_auth_last_nonce: BTreeMap<String, u64>,
     player_chat_intent_acks:
         BTreeMap<(String, String, u64), super::control_plane::RuntimeChatIntentAckRecord>,
-    primary_intents: BTreeMap<String, super::control_plane::RuntimePrimaryIntent>,
     binding_epoch_by_agent: BTreeMap<String, u64>,
     pending_virtual_events: VecDeque<WorldEvent>,
 }
@@ -81,7 +80,6 @@ impl ViewerRuntimeLiveServer {
                 )
             })
             .collect();
-        llm_sidecar.primary_intents = persisted.primary_intents.clone();
     }
 
     pub(super) fn persisted_session_side_effects(
@@ -105,7 +103,6 @@ impl ViewerRuntimeLiveServer {
                     }
                 })
                 .collect(),
-            primary_intents: self.llm_sidecar.primary_intents.clone(),
             pending_virtual_events: self.pending_virtual_events.clone(),
         }
     }
@@ -119,7 +116,6 @@ impl ViewerRuntimeLiveServer {
             agent_public_key_bindings: self.llm_sidecar.agent_public_key_bindings.clone(),
             player_auth_last_nonce: self.llm_sidecar.player_auth_last_nonce.clone(),
             player_chat_intent_acks: self.llm_sidecar.player_chat_intent_acks.clone(),
-            primary_intents: self.llm_sidecar.primary_intents.clone(),
             binding_epoch_by_agent: self.prompt_control_authority.binding_epoch_by_agent.clone(),
             pending_virtual_events: self.pending_virtual_events.clone(),
         }
@@ -136,7 +132,6 @@ impl ViewerRuntimeLiveServer {
         self.llm_sidecar.agent_public_key_bindings = snapshot.agent_public_key_bindings;
         self.llm_sidecar.player_auth_last_nonce = snapshot.player_auth_last_nonce;
         self.llm_sidecar.player_chat_intent_acks = snapshot.player_chat_intent_acks;
-        self.llm_sidecar.primary_intents = snapshot.primary_intents;
         self.prompt_control_authority.binding_epoch_by_agent = snapshot.binding_epoch_by_agent;
         self.pending_virtual_events = snapshot.pending_virtual_events;
     }
@@ -236,11 +231,11 @@ impl ViewerRuntimeLiveServer {
 
     /// Select state and recovery metadata as a unit. Normalize only the
     /// two node bindings hydrated locally by the mirror constructor.
-    pub(super) fn published_snapshot_state(
+    pub(super) fn published_snapshot_view(
         &self,
         snapshot: &mut RuntimeSnapshot,
         anonymous: bool,
-    ) -> Option<(&crate::runtime::WorldState, &LocalRecoveryMetadata)> {
+    ) -> Option<&VerifiedWorldView> {
         let (view, local) = self.snapshot_publication(anonymous)?;
         if !local.matches_runtime(snapshot) {
             return None;
@@ -265,7 +260,7 @@ impl ViewerRuntimeLiveServer {
             mirror.node_main_token_account_bindings = accounts;
             return None;
         }
-        Some((state, local))
+        Some(view)
     }
 
     pub(super) fn initial_snapshot_recovery(

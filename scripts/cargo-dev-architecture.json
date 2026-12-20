@@ -3315,6 +3315,9 @@
           "name": "oasis7_distfs_feedback"
         },
         {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {
@@ -3565,6 +3568,9 @@
         },
         {
           "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
         },
         {
           "name": "oasis7_chain_runtime"
@@ -4212,6 +4218,12 @@
           "name": "oasis7_consensus"
         },
         {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
           "name": "oasis7_context"
         },
         {
@@ -4225,6 +4237,9 @@
         },
         {
           "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
         },
         {
           "name": "oasis7_executable_image"
@@ -4440,6 +4455,12 @@
           "name": "oasis7_consensus"
         },
         {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
           "name": "oasis7_context"
         },
         {
@@ -4453,6 +4474,9 @@
         },
         {
           "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
         },
         {
           "name": "oasis7_executable_image"
@@ -4674,6 +4698,12 @@
           "name": "oasis7_consensus"
         },
         {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
+        },
+        {
           "name": "oasis7_context"
         },
         {
@@ -4687,6 +4717,9 @@
         },
         {
           "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
         },
         {
           "name": "oasis7_executable_image"
@@ -5135,7 +5168,16 @@
           "name": "oasis7_distfs_feedback"
         },
         {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
           "name": "oasis7_consensus"
+        },
+        {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
         },
         {
           "name": "oasis7_chain_runtime"
@@ -5335,7 +5377,16 @@
           "name": "oasis7_distfs_feedback"
         },
         {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
           "name": "oasis7_consensus"
+        },
+        {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
         },
         {
           "name": "wasmtime"
@@ -5624,6 +5675,9 @@
           "name": "oasis7_distfs_feedback"
         },
         {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
           "name": "oasis7_world_state"
         },
         {
@@ -5704,6 +5758,11 @@
           "name": "oasis7_distfs_feedback",
           "source": null,
           "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_distfs_incremental",
+          "source": null,
+          "version": "0.1.0"
         }
       ],
       "forbidden": [
@@ -5712,6 +5771,12 @@
         },
         {
           "name": "oasis7_consensus"
+        },
+        {
+          "name": "oasis7_consensus_membership"
+        },
+        {
+          "name": "oasis7_consensus_tendermint"
         },
         {
           "name": "postgres"
@@ -5988,6 +6053,9 @@
         },
         {
           "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
         }
       ],
       "kinds": [
@@ -6054,12 +6122,27 @@
           "version": "0.1.0"
         },
         {
+          "name": "oasis7_consensus_membership",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_consensus_tendermint",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
           "name": "oasis7_distfs",
           "source": null,
           "version": "0.1.0"
         },
         {
           "name": "oasis7_distfs_feedback",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_distfs_incremental",
           "source": null,
           "version": "0.1.0"
         },

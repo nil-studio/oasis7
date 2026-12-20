@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use crate::viewer::protocol::{PromptControlAck, PromptControlError};
+use crate::viewer::protocol::{
+    PromptControlAck, PromptControlApplicationScope, PromptControlError, PromptControlResultStatus,
+    PromptControlValueVisibility,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PromptControlLedgerReceipt {
@@ -192,6 +195,44 @@ impl PromptControlRuntimeAuthority {
             binding_epoch_by_agent: BTreeMap::new(),
             result_ledger: PromptControlResultLedger::new(cache_capacity, receipt_max_bytes)?,
         })
+    }
+
+    // The bounded result ledger already records which field actually changed.
+    // Previews, failed requests and unchanged submissions never supply a goal.
+    pub(super) fn applied_goal_before(
+        &self,
+        agent_id: &str,
+        player_id: &str,
+        session_epoch: u64,
+        before: Option<u64>,
+    ) -> Option<&PromptControlAck> {
+        let binding_epoch = self.binding_epoch(agent_id);
+        self.result_ledger
+            .entries
+            .iter()
+            .filter_map(|((authority, player, _), entry)| {
+                let PromptControlLedgerReceipt::Ack(ack) = &entry.receipt else {
+                    return None;
+                };
+                (authority == &self.authority_epoch
+                    && player == player_id
+                    && ack.authority_epoch.as_deref() == Some(authority.as_str())
+                    && ack.player_id.as_deref() == Some(player_id)
+                    && ack.agent_id == agent_id
+                    && ack.session_epoch == Some(session_epoch)
+                    && ack.binding_epoch == Some(binding_epoch)
+                    && !ack.preview
+                    && ack.status == Some(PromptControlResultStatus::Applied)
+                    && ack.applied_scope == Some(PromptControlApplicationScope::RuntimeInstance)
+                    && ack.value_visibility == Some(PromptControlValueVisibility::LatestAllowed)
+                    && before.is_none_or(|version| ack.version < version)
+                    && ack
+                        .applied_fields
+                        .iter()
+                        .any(|field| field == "short_term_goal_override"))
+                .then_some(ack)
+            })
+            .max_by_key(|ack| ack.version)
     }
 
     pub(super) fn binding_epoch(&self, agent_id: &str) -> u64 {

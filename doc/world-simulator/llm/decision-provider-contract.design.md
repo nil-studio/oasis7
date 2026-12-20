@@ -33,7 +33,7 @@ capability discovery 已落地”必须等自动 wiring 与真实 Agent E2E 通�
 
 ### 2.1 需求承接与分配表
 
-本表只承接本次 §6 的 builtin 兼容合同；既有 discovery、外部 provider、Runtime 与持久化设计保持各自范围。
+本表承接 §6 的 builtin 兼容合同，以及长期产品 provider 准入/固定节奏与能力重训历史的目标接收边界；既有 discovery、外部 provider、Runtime 与持久化设计保持各自范围。
 
 | 上游 requirement / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
@@ -41,6 +41,10 @@ capability discovery 已落地”必须等自动 wiring 与真实 Agent E2E 通�
 | Trace refs: O7-REQ-d1ea0352-7f1a-426b-907a-cf41571a1e7f；[输入完整性 AC](decision-provider-contract.prd.md#ac-builtin-input-integrity) | 以真实第二次 payload 和受阻请求无后续模型调用，独立证明输入保护。 | [输入完整性验证组](decision-provider-contract.design.md#ver-builtin-input-integrity) | `qa_engineer`；builtin behavior 与序列化后的请求捕获 seam。 | 不以 trace/History 代签，不证明真实模型质量或发布可用性。 |
 | Trace refs: O7-REQ-be4bb896-dc4f-41d1-9f87-c381049ac190；[Builtin 参数说明一致性](decision-provider-contract.prd.md#builtin-parameter-consistency) | builtin 文字、tool schema、parser 和 Runtime 使用相同治理约束，保留合法端点和越界拒绝。 | [治理约束消费关系](decision-provider-contract.design.md#des-builtin-parameter-consistency) | `runtime_engineer` 与既有玩法治理参数 authority；`agent_engineer` 维护 builtin 消费者。 | 不扩大合法域、不修改主体/权限规则、不扩为全部工具 schema 重构。 |
 | Trace refs: O7-REQ-be4bb896-dc4f-41d1-9f87-c381049ac190；[参数说明一致性 AC](decision-provider-contract.prd.md#ac-builtin-parameter-consistency) | 实际请求文字/schema 对账与 parser/Runtime 边界独立验证，保留 `6500` 正例和其它正常校验。 | [治理参数一致性验证组](decision-provider-contract.design.md#ver-builtin-parameter-consistency) | `qa_engineer`；参数生成、parser 与 Runtime 现有验证入口。 | schema 正确不代替文字断言；不重平衡玩法或调用真实模型。 |
+| Trace refs: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c；[REQ-AGENT-LEARNING-001](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-001) | provider profile 仅在已核定 tier、场景与有效授权范围内形成新意图候选，所有 provider 共享固定权威 cadence 与 action slots。 | [Provider 准入与固定节奏边界](decision-provider-contract.design.md#des-provider-admission-and-cadence) | `producer_system_designer` 准入语义；`runtime_engineer` 权威 slot、重评与提交门禁；`qa_engineer` full 验证。 | 目标接收设计（未实现）；不定义商业计费或评测分数阈值，cognition wake 配额不代签认证准入。 |
+| Trace refs: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c；[AC-AGENT-LEARNING-001](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#ac-agent-learning-001) | 暂停、撤销阻断新意图且重评未提交请求，恢复仅进入新证实范围并按正常权威 slot 进入。 | [Provider 准入与固定节奏边界](decision-provider-contract.design.md#des-provider-admission-and-cadence) | `runtime_engineer` request identity / anti-replay；`agent_engineer` 状态反馈；`qa_engineer`。 | 目标接收设计（未实现）；不通过历史 receipt 或快速重连恢复已撤销 profile。 |
+| Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；[REQ-AGENT-LEARNING-002](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-002) | 能力复核、重训、到期或撤销期间仅保留当前有效 scope，并持久化保留既有 provenance、责任与已结算结果。 | [能力重训范围与历史连续性边界](decision-provider-contract.design.md#des-capability-retraining-history) | `runtime_engineer` 授权与持久状态；`wasm_platform_engineer` 受治理模块边界；`agent_engineer` / `qa_engineer`。 | 目标接收设计（未实现）；不定义训练算法或重训经济数值，普通 module quote 费用不代签训练成本。 |
+| Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；[AC-AGENT-LEARNING-002](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#ac-agent-learning-002) | 越界请求收敛为 Wait/拒绝/合规低风险替代，后续重训成功不自动恢复旧待决请求，须在当前 scope 重新确认或发关联新请求。 | [能力重训范围与历史连续性边界](decision-provider-contract.design.md#des-capability-retraining-history) | `runtime_engineer` 待决重评与单次提交；`agent_engineer` 关联新请求与可读范围；`qa_engineer`。 | 目标接收设计（未实现）；界面状态提示或本地文件存在不代签能力恢复。 |
 
 <a id="21-目标-discovery--execution-sequence"></a>
 <a id="21-目标-discovery-execution-sequence"></a>
@@ -253,7 +257,7 @@ retry/reconnect/restore/replay neither double-charge nor create replay credit.
 - receipt flow 是 `prompt module-call -> diagnostic intent/receipt -> journal/trace -> later reconciliation`。它保留上下文与兼容默认值，但并未证明 action-result 因果、重放不重调 provider 或恢复不重复外部副作用；这些 T4/T5 proof 必须由 runtime 设计与验证完成。
 
 <a id="des-builtin-default-system-prompt"></a>
-#### 默认配置到实际请求
+### 默认配置到实际请求
 
 对应 [builtin 默认 prompt PRD](decision-provider-contract.prd.md#builtin-default-system-prompt)。本次保留现有策略，修正 PRD 把短样例误写成 fallback 的说法。
 
@@ -370,6 +374,22 @@ provider response validator 或诊断 trace 均只能保持 `partial`。
 
 保留的风险是估算与模型真实计量差异、未来工具/schema 增长和投影规则变化；分别由 `agent_engineer` 在 profile/工具/后追加文本变更时复核，由 `qa_engineer` 重新运行以上针对性 fixture，不以历史样本维持通过结论。
 
+<a id="des-provider-admission-and-cadence"></a>
+### 6.7 Provider 准入分层与固定权威节奏接收边界（目标，未实现）
+
+Trace refs: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c；承接产品 [`REQ-AGENT-LEARNING-001` / `AC-AGENT-LEARNING-001`](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-001)。本节定义 `DecisionProvider` 标准层与 Runtime 提交门禁之间的准入与节奏解耦边界（当前为目标合同，尚未实现产品认证状态权威与正式选择入口）：
+
+1. **准入范围与候选意图门控**：宿主 per-turn 上下文生成器在发起 `DecisionRequest` 前，必须同时核对目标 provider profile 的有效准入记录（仅 `受限试点` 或 `已准入范围` 且匹配当前世界场景、tier 与主体授权交集时允许产出候选意图）；处于 `证据不足`、`评估中`、`已暂停` 或 `已撤销` 的 profile 在宿主侧直接阻断模型调用并转入只读状态说明，Runtime 提交侧二次重验同一准入纪元（`admission_epoch`），拒绝任何绕过宿主的直连意图提交。
+2. **暂停/撤销重评与固定权威节奏公平性**：所有获准 provider 的候选输出仅作为待排序输入进入同一权威 tick cadence 与固定 `action_slot` 队列；模型推理延迟更低、调用频次更高或商业付费档位均不改变 Runtime 的 slot 配额、冲突窗口或规范排序键。profile 转入 `已暂停` 或 `已撤销` 时，尚未 committed 的在途请求在下一权威提交点按新状态重评（拒绝、过期、取消或要求显式重确认），历史 committed receipt 仅作只读结果证据，严禁作为重放或自动恢复输入；后续凭新证据恢复仅激活新核定范围，重确认后的请求按常规权威 slot 排队。
+
+<a id="des-capability-retraining-history"></a>
+### 6.8 能力复核、重训范围与历史连续性接收边界（目标，未实现）
+
+Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；承接产品 [`REQ-AGENT-LEARNING-002` / `AC-AGENT-LEARNING-002`](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-002)。本节定义 Agent 训练/认证状态变化对 `CapabilityCatalogSnapshot` 过滤、待决请求处置与 provenance 读面的目标接收边界（当前尚未实现训练/认证持久账本）：
+
+1. **有效能力交集与低风险替代约束**：当 Agent 某项能力处于复核、重训、降级、到期或撤销状态时，per-turn `CapabilityCatalogSnapshot` 仅暴露经权威状态确证仍有效的能力子集；依赖失效或复核中能力的新行动必须收敛为 `Wait`、结构化拒绝，或同时满足当前 profile guardrails、合法 catalog 与有效预授权 `CapabilityGrant` 的显式低风险替代（任一条件不可证时一律 `Wait`/拒绝，禁止模型临时拼装越界替代或获取额外 slot）。
+2. **重训后不自动复活旧待决请求与历史保留**：能力失效使依赖该能力的未 committed 待决请求转入暂停/重评后，即使后续训练或新认证通过，Runtime 与 Harness 也**不得**静默自动恢复或重放原先暂停的请求——必须由 owner/玩家在当前新有效 scope 下显式重新确认或提交携带原请求引用（`linked_prior_request_id`）的新请求，并经去重门禁保证零二次世界效果。一切既往训练、认证、模块来源、撤销/重训记录及已 committed 领域结果与责任归因按追加写历史保留，不因切换模型或重训成功被覆盖洗除。
+
 ## 11. 本次兼容合同的验证追溯
 
 本次按系统设计写作规范的小型兼容编辑范围，只更新 §2.1、§6 与本节的承接/验证关系；无关的生命周期、部署和迁移设计继续由原章节与配对专业文档拥有。下表为 `planned`（待实施、未执行）的行为验证，不能因本次文档提交未实施或未运行而写成不适用。§6.5 的两个验证组标识不是已有同名测试；表中链接是计划方法的准确来源，不是已通过证据。实际测试名称、固定候选与输出由实现 PR 记录，现有固定源码差距与证明限制不因关系规范化改变。
@@ -382,3 +402,7 @@ provider response validator 或诊断 trace 均只能保持 `partial`。
 | Trace refs: O7-REQ-d1ea0352-7f1a-426b-907a-cf41571a1e7f；[输入完整性 AC](decision-provider-contract.prd.md#ac-builtin-input-integrity) | [输入完整性验证组](decision-provider-contract.design.md#ver-builtin-input-integrity) | 四组合第二次实际请求、必需输入不足与结构化投影边界独立验收。 | planned；`test_tier_required`；按§6.5 输入完整性验证组；[现有 conversation fixture source](../../../crates/oasis7_runtime_host/src/agent_execution/llm_agent/tests_conversation_flow.rs) 当前 profile 测试不捕获四组合第二请求，计划补充断言，在同一固定候选执行 Balanced/Compact × 短目标/默认目标四组合第二请求 capture、不足配置的错误/Wait 与零后续调用、结构化投影矩阵；`qa_engineer` 使用该节真实 builder/assembler source 和离线 fake transport，fixture 接入后记录实际测试源与输出，当前未运行。 | 实现 PR 的候选 SHA、四组合 capture、错误/Wait、调用计数与投影断言。 | 不代替真实 provider/full/parity，不声称测试已存在或通过。 |
 | Trace refs: O7-REQ-be4bb896-dc4f-41d1-9f87-c381049ac190；[Builtin 参数说明一致性](decision-provider-contract.prd.md#builtin-parameter-consistency) | [治理约束消费关系](decision-provider-contract.design.md#des-builtin-parameter-consistency) | prompt/schema/parser/Runtime 共享治理约束，合法域与主体规则保持。 | planned；`test_tier_required`；按§6.5 治理参数一致性验证组；[现有工具执行 fixture source](../../../crates/oasis7_runtime_host/src/agent_execution/llm_agent/tests_tool_execution.rs) 的 `llm_agent_parse_open_governance_proposal_action` 仅证明 36/6500 正例解析，不证明四方同源；计划扩充独立对账，核对固定候选的共享来源与真实序列化 payload/schema、parser/Runtime 合法边界；`agent_engineer/runtime_engineer/qa_engineer` 建立同源消费及离线 fixture 后记录真实测试源和结果，本次代码未改、未运行。 | 实现 PR 的共享来源审读、payload/schema 对账和边界验证输出。 | 文档不证明四方代码已同源，不调整玩法数值。 |
 | Trace refs: O7-REQ-be4bb896-dc4f-41d1-9f87-c381049ac190；[参数说明一致性 AC](decision-provider-contract.prd.md#ac-builtin-parameter-consistency) | [治理参数一致性验证组](decision-provider-contract.design.md#ver-builtin-parameter-consistency) | 正确正文和schema、合法端点、相邻越界、6500及其它正常校验分别证明。 | planned；`test_tier_required`；按§6.5 治理参数一致性验证组；[现有工具执行 fixture source](../../../crates/oasis7_runtime_host/src/agent_execution/llm_agent/tests_tool_execution.rs) 当前 36/6500 正例不能覆盖端点、相邻越界或 Runtime 拒绝，计划扩充断言，独立对账正文/tools schema、`5000/10000` 与 `1/1440` 合法端点及 `4999/10001` 与 `0/1441` 越界，保留该节现有测试 source 的 `6500` 正例及其它校验；`qa_engineer/runtime_engineer` 绑定同一候选和离线 fixture 输出，当前未新增或运行。 | 实现 PR 的正文/工具 schema 断言、parser/Runtime 边界与6500回归结果。 | 不以单层成功代签整体，不证明真实模型选择或治理平衡。 |
+| Trace refs: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c；[REQ-AGENT-LEARNING-001](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-001) | [Provider 准入与固定节奏边界](decision-provider-contract.design.md#des-provider-admission-and-cadence) | 未准入或超范围 profile 拒绝生成权威意图，不同性能/档位 provider 在同 eligible actor 与场景下共享固定权威 slot 配额与排序。 | planned；`test_tier_full`；在 [测试手册](../../../testing-manual.md) 与 [Runtime capability 授权回归](../../../crates/oasis7_runtime/src/tests/agent_cognition_live_command.rs) 基础上新增目标场景 `provider_admission_scope_rejection` 与 `provider_transition_preserves_slot_fairness`，固定相同 actor/slot 输入对账准入拒绝零效果与 slot 排序不变；当前未实现或执行。 | 未来实现 PR 的初始准入状态/范围、权威提交结果、slot 数量/排序与零越界效果记录。 | 目标接收设计未实现；现有 cognition wake 配额与 bootstrap grant 不代签产品认证准入。 |
+| Trace refs: O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c；[AC-AGENT-LEARNING-001](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#ac-agent-learning-001) | [Provider 准入与固定节奏边界](decision-provider-contract.design.md#des-provider-admission-and-cadence) | 暂停阻止新提交并重评未 committed 请求，撤销拒绝旧请求/历史 receipt 重放，恢复仅按新证实范围和常规 slot 进入。 | planned；`test_tier_full`；基于 [Runtime 实时认知命令测试](../../../crates/oasis7_runtime/src/tests/agent_cognition_live_command.rs) 与 [测试手册](../../../testing-manual.md) 实施 `provider_pause_rechecks_pending_request` 与 `provider_revocation_rejects_old_request_or_receipt`，覆盖暂停/撤销/恢复全生命周期及历史 receipt 不可重放；当前未实现或执行。 | 未来实现 PR 的状态转换序列、未决请求重评 disposition、重放拒绝与恢复后 slot 证据。 | 目标接收设计未实现；不定义产品评测阈值或公开 readiness。 |
+| Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；[REQ-AGENT-LEARNING-002](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-002) | [能力重训范围与历史连续性边界](decision-provider-contract.design.md#des-capability-retraining-history) | 复核/重训/失效期间仅按当前有效 scope 执行并可读受影响行动，既往训练/认证 provenance、责任与已结算结果完整保留。 | planned；`test_tier_full`；扩展 [Agent 认知线束测试](../../../crates/oasis7_runtime_host/src/tests/agent_cognition_live_harness.rs) 与 [测试手册](../../../testing-manual.md) 目标场景 `capability_retraining_scope_transition`，核对 scope 收缩、provenance 追加写保留与可读原因输出；当前未实现或执行。 | 未来实现 PR 的能力历史账本快照、当前有效 scope 投影与既有 committed 结果不变性对账。 | 目标接收设计未实现；模块调用成本或治理 finality 不代签训练认证账本。 |
+| Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；[AC-AGENT-LEARNING-002](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#ac-agent-learning-002) | [能力重训范围与历史连续性边界](decision-provider-contract.design.md#des-capability-retraining-history) | 非法 fallback/越界行动收敛为 Wait 或拒绝，后续训练成功绝不自动恢复旧待决请求，显式重确认或关联新请求不产生重复世界效果。 | planned；`test_tier_full`；在 [Runtime 实时认知命令测试](../../../crates/oasis7_runtime/src/tests/agent_cognition_live_command.rs) 与 [Agent 认知线束测试](../../../crates/oasis7_runtime_host/src/tests/agent_cognition_live_harness.rs) 中执行 `capability_retraining_scope_transition` 的旧待决冻结、训练成功后不自启及显式重确认单次结算断言；当前未实现或执行。 | 未来实现 PR 的待决冻结记录、重训后零自动执行断言、linked 新请求关联与单次扣费回执。 | 目标接收设计未实现；本地训练工件或 UI 提示不证明世界能力恢复。 |

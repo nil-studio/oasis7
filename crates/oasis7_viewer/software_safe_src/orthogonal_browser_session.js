@@ -5,6 +5,9 @@ import { executeBrowserIntent } from "./orthogonal_browser_client.js";
 import { openBrowserOrthogonalOutbox } from "./orthogonal_browser_outbox.js";
 
 const fail = message => { throw new Error(message); };
+function requireExisting(code) {
+  throw Object.assign(new Error("existing session required"), { code });
+}
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
 const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 function decimal(value) {
@@ -49,7 +52,7 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
   try {
     record = await bounded(() => db.get(storageKey));
     if (record === undefined) {
-      if (!options.createNew) fail("session storage recovery required");
+      if (!options.createNew) requireExisting("session_missing");
       record = await bounded(() => db.update(storageKey, value => value === undefined
         ? { schema: 1, partition, revision: 0, lastTick: "0", outboxInitialized: false, current: null, pending: null } : value));
     }
@@ -115,7 +118,9 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
     if (existingOnly) {
       // Continue is narrower than SDK recovery. Never finish a pending
       // registration/revocation, initialize an Outbox, or synthesize an action.
-      if (before.pending || !before.current || !before.outboxInitialized) fail("existing session required");
+      if (before.pending) requireExisting(before.pending.kind === "delegate" ? "delegate_pending" : "revoke_pending");
+      if (!before.current) requireExisting("session_missing");
+      if (!before.outboxInitialized) requireExisting("outbox_uninitialized");
       const existing = await ctx.wait(() => openBrowserOrthogonalOutbox(partition), p => p.close());
       existing.close();
     } else before = await finishPending(ctx, before);

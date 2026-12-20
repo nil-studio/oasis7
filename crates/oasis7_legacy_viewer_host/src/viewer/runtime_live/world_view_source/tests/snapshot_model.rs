@@ -16,9 +16,9 @@ fn snapshot_model_borrows_published_state_before_recovery_and_drops_local_bindin
     let published = server.published_verified_service_view().unwrap();
     assert!(std::ptr::eq(
         server
-            .published_snapshot_state(&mut embedded, false)
-            .unwrap()
-            .0,
+            .published_snapshot_view(&mut embedded, false)
+            .map(|view| &view.projection().state)
+            .unwrap(),
         &published.projection().state
     ));
     // Ordinary pushes and scope snapshots do not run recovery afterwards.
@@ -79,14 +79,14 @@ fn displaced_snapshot_state_is_only_available_for_public_rendering() {
     let mut embedded = server.world.snapshot();
     assert!(
         server
-            .published_snapshot_state(&mut embedded, false)
+            .published_snapshot_view(&mut embedded, false)
             .is_none()
     );
     assert!(std::ptr::eq(
         server
-            .published_snapshot_state(&mut embedded, true)
-            .unwrap()
-            .0,
+            .published_snapshot_view(&mut embedded, true)
+            .map(|view| &view.projection().state)
+            .unwrap(),
         &server
             .displaced_snapshot_recovery_view()
             .unwrap()
@@ -111,7 +111,7 @@ fn rejected_snapshot_source_keeps_both_original_mirror_bindings() {
     let before = embedded.state.clone();
     assert!(
         server
-            .published_snapshot_state(&mut embedded, true)
+            .published_snapshot_view(&mut embedded, true)
             .is_none()
     );
     assert!(embedded.state == before);
@@ -198,7 +198,7 @@ fn metadata_drift_refuses_published_render_before_mutating_bindings() {
     let before = runtime.clone();
     assert!(
         server
-            .published_snapshot_state(&mut runtime, false)
+            .published_snapshot_view(&mut runtime, false)
             .is_none()
     );
     assert!(runtime == before);
@@ -252,4 +252,198 @@ fn same_cursor_provider_read_cannot_transfer_publication_to_a_new_reader() {
             .unwrap()
             .is_none()
     );
+}
+
+#[test]
+fn same_height_repair_restores_snapshot_bytes_cursor_and_candidate_root() {
+    use super::super::super::authoritative::compute_runtime_snapshot_hash;
+    use super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate;
+
+    let mut server = fixture_bound(41, 1, false);
+    let mut session = RuntimeLiveSession::new();
+    let before = server.compat_snapshot_for_session(&mut session);
+    let view = server.published_verified_service_view().unwrap().clone();
+    let prepared =
+        PreparedChainLinkedRuntimeUpdate::service_read(None, None, view, Vec::new(), Vec::new());
+    let expected_root =
+        compute_runtime_snapshot_hash(&prepared.world.as_ref().unwrap().snapshot()).unwrap();
+
+    // The local world has changed since the read. Compatibility output must
+    // describe the current embedded snapshot without acknowledging it.
+    server.world.step().unwrap();
+    let drift = server.compat_snapshot_for_session(&mut session);
+    let embedded = drift.runtime_snapshot.as_ref().unwrap();
+    assert_ne!(drift.time, before.time);
+    assert_eq!(drift.journal_len, embedded.journal_len);
+    assert_eq!(
+        drift.next_event_id,
+        embedded.last_event_id.saturating_add(1).max(1)
+    );
+    assert_eq!(drift.next_action_id, embedded.next_action_id.max(1));
+    assert_eq!(
+        drift.chain_resource_manifest,
+        embedded.chain_resource_manifest
+    );
+    assert_eq!(
+        drift.latest_chain_resource_delta,
+        embedded
+            .latest_chain_resource_delta
+            .clone()
+            .unwrap_or_default()
+    );
+    assert!(
+        server
+            .initial_snapshot_recovery(Some(&drift))
+            .unwrap()
+            .is_none()
+    );
+    assert_ne!(
+        compute_runtime_snapshot_hash(&server.world.snapshot()).unwrap(),
+        expected_root
+    );
+
+    session.subscribed.insert(ViewerStream::Snapshot);
+    let dispatch = server
+        .apply_chain_linked_runtime_update(prepared, &mut session)
+        .unwrap();
+    assert!(dispatch.advanced);
+    let [ViewerResponse::Snapshot { snapshot }] = dispatch.responses.as_slice() else {
+        panic!("repair should emit one subscribed snapshot");
+    };
+    assert_eq!(
+        server.authoritative_batches.back().unwrap().state_root,
+        expected_root
+    );
+    assert_eq!(
+        compute_runtime_snapshot_hash(&server.world.snapshot()).unwrap(),
+        expected_root
+    );
+    assert!(serde_json::to_vec(snapshot).unwrap() == serde_json::to_vec(&before).unwrap());
+    let (cursor, tick) = server
+        .initial_snapshot_recovery(Some(snapshot))
+        .unwrap()
+        .unwrap();
+    assert_eq!(tick, before.time);
+    assert_eq!(cursor.snapshot_hash, "root");
+    assert_eq!(cursor.snapshot_height, 41);
+    assert_eq!(cursor.log_cursor, 1);
+}
+
+#[test]
+fn empty_same_height_candidate_cannot_replace_playable_installation() {
+    let mut server = fixture();
+    let original = server.world.snapshot();
+    assert!(original.state.agents.contains_key("a"));
+    let batch = server.next_authoritative_batch_id;
+    let update = super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
+        committed_height: server.last_chain_committed_height,
+        world: Some(oasis7_runtime_host::world::new_with_state(
+            crate::runtime::WorldState::default(),
+        )),
+        verified_view: server.published_verified_service_view().unwrap().clone(),
+        service_events: Vec::new(),
+        intent_results: Vec::new(),
+    };
+    let mut session = RuntimeLiveSession::new();
+    session.subscribed.insert(ViewerStream::Snapshot);
+    let result = server
+        .apply_chain_linked_runtime_update(update, &mut session)
+        .unwrap();
+    assert!(!result.advanced && result.responses.is_empty());
+    assert!(server.world.snapshot() == original);
+    assert_eq!(server.next_authoritative_batch_id, batch);
+}
+
+fn completed_service_intent(
+    scope: &str,
+    agent: &str,
+    world: &str,
+    epoch: u64,
+) -> ViewerRuntimeLiveServer {
+    let mut server = fixture_owned(1, 1, false, true);
+    server
+        .session_policy
+        .register_session("owner", &owner_test_key())
+        .unwrap();
+    server.config.world_service.as_mut().unwrap().scope_id = scope.into();
+    let view = public_history::edited_view(&server, |reply| {
+        reply.version.visibility_scope = scope.into();
+        reply.version.commit.binding.reorg_generation = 7;
+        reply.continuation.commit = reply.version.commit.clone();
+        reply.continuation.scope_id = scope.into();
+        reply.view.state.agents.get_mut("a").unwrap().intent = Some(
+            serde_json::from_value(serde_json::json!({
+                "schema_version": 2, "agent_id": agent, "intent_id": "complete",
+                "kind": "goal", "summary": "Signed goal", "status": "completed",
+                "source": "player", "logical_time": 0, "event_seq": 4, "updated_at": 0,
+                "world_id": world, "reorg_epoch": epoch,
+                "effect_intent_id": "effect-intent-v2:test", "receipt_ref": "world-event:3"
+            }))
+            .unwrap(),
+        );
+    });
+    server.world = oasis7_runtime_host::world::new_with_state(view.projection().state.clone());
+    server.install_test_recovery_view(view);
+    server
+}
+
+#[test]
+fn player_intent_requires_matching_publication_and_never_borrows_mirror_receipts() {
+    let mut server = completed_service_intent("agent:a", "a", "view-world", 7);
+    assert_ne!(server.reorg_epoch, 7);
+    // Even a matching local hint does not authorize the host-only read model.
+    server
+        .llm_sidecar
+        .agent_player_bindings
+        .insert("a".into(), "owner".into());
+    let current = server
+        .compat_snapshot(Some("owner"))
+        .player_gameplay
+        .unwrap()
+        .primary_intent
+        .unwrap();
+    assert_eq!(current.status, "completed");
+    assert_eq!(current.message.as_deref(), Some("Signed goal"));
+    assert!(current.receipt_ref.is_none());
+    assert!(current.agency_read_model.is_none());
+
+    let mut state = server.world.state().clone();
+    state
+        .agents
+        .get_mut("a")
+        .unwrap()
+        .intent
+        .as_mut()
+        .unwrap()
+        .summary = "Mirror only".into();
+    server.world = oasis7_runtime_host::world::new_with_state(state);
+    assert!(
+        server
+            .compat_snapshot(Some("owner"))
+            .player_gameplay
+            .unwrap()
+            .primary_intent
+            .is_none()
+    );
+}
+
+#[test]
+fn service_primary_intent_refuses_cross_audience_agent_and_world() {
+    for (scope, agent, world, epoch) in [
+        ("public", "a", "view-world", 7),
+        ("agent:b", "a", "view-world", 7),
+        ("agent:a", "b", "view-world", 7),
+        ("agent:a", "a", "another-world", 7),
+        ("agent:a", "a", "view-world", 0),
+    ] {
+        let mut server = completed_service_intent(scope, agent, world, epoch);
+        assert!(
+            server
+                .compat_snapshot(Some("owner"))
+                .player_gameplay
+                .unwrap()
+                .primary_intent
+                .is_none()
+        );
+    }
 }

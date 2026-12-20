@@ -120,11 +120,11 @@
 
 ## LFO7 增量设计：LLM 决策全量 Tool 化（2026-02-17）
 
-### 目标
+### LFO7：目标
 - 将 `llm_agent` 的“最终决策”从文本 JSON 输出升级为与查询模块一致的 tool call 协议，消除“同轮多段 JSON / `---` 分隔”的不确定行为。
 - 建立单一调用面：查询能力与最终动作均通过 OpenAI Responses tools 触发，减少输出协议分叉。
 
-### 范围
+### LFO7：范围
 - In Scope:
   - 新增最终决策提交工具（`agent_submit_decision`），覆盖 `wait/wait_ticks/move/harvest/transfer/refine/build/schedule/execute_until`。
   - 请求 payload 改为 `tool_choice=required`，强制模型通过 tool call 输出。
@@ -135,7 +135,7 @@
   - 不引入新的 runtime action 类型。
   - 不调整 viewer/web 可视化链路。
 
-### 接口 / 数据
+### LFO7：接口 / 数据
 - 工具扩展（Responses tools）：
   - 现有查询类工具保留：
     - `agent_modules_list`
@@ -151,13 +151,13 @@
 - 兼容策略：
   - 运行时优先消费 function_call；若无 function_call 则视为协议违规并进入修复回路。
 
-### 里程碑
+### LFO7：里程碑
 - LFO7.1 设计与项目文档回填。
 - LFO7.2 完成 tools/解析链路改造（含 `tool_choice=required`）。
 - LFO7.3 完成 prompt 协议迁移与单测更新。
 - LFO7.4 required-tier 测试通过并记录 devlog。
 
-### 风险
+### LFO7：风险
 - 工具 schema 过宽风险：若参数约束不足，可能导致 tool 参数语义漂移，需依赖解析/guardrail 兜底。
 - 模型兼容风险：强制 required 后，少数模型可能出现空调用或异常中止，需要明确错误路径与修复提示。
 - 回归覆盖风险：历史“文本 JSON 直出”路径若完全关闭，需确保现有测试全部迁移到 tool-first 口径。
@@ -166,12 +166,12 @@
 
 ## LFO9 增量设计：Tool-only 类型化输入收敛（2026-02-17）
 
-### 目标
+### LFO9：目标
 - 删除 OpenAI SDK 解析失败时的 raw-body JSON fallback（立即移除兼容路径 #1），避免双入口行为差异。
 - 保留 tool 参数与决策语义解析（#2/#5 必留），但移除“function_call 先转字符串 JSON 再反向解析”的中间层（#3/#4）。
 - 将 `behavior_loop` 的主路径改为消费类型化 turn 数据，减少字符串拼接/拆分引入的不确定性。
 
-### 范围
+### LFO9：范围
 - In Scope:
   - `OpenAiChatCompletionClient::complete` 删除 `ParseBody(raw)` fallback，统一走 SDK typed response。
   - `openai_payload` 输出从 `String` 中间 JSON 改为 typed turn（决策 turn / 模块调用 turn）。
@@ -182,7 +182,7 @@
   - 不改动经济参数、动作语义与 world kernel 行为。
   - 不处理 `execute_until + wait` 语义优化（该项仍属 TODO-5）。
 
-### 接口 / 数据
+### LFO9：接口 / 数据
 - `LlmCompletionResult` 增加 typed turn 列表字段（用于行为层解析），`output` 字符串保留用于 trace/debug 展示。
 - typed turn 至少包含：
   - 决策 turn：决策 payload（JSON value）
@@ -191,13 +191,13 @@
   - `openai_payload`：负责 function_call 到 typed turn 的归一化映射。
   - `decision_flow`：负责 typed turn 到 `ParsedLlmTurn` 的语义解析与错误归类。
 
-### 里程碑
+### LFO9：里程碑
 - LFO9.1 文档更新与任务拆解。
 - LFO9.2 删除 raw-body fallback（#1）。
 - LFO9.3 完成 typed turn 重构并删除字符串中间解析链路（#3/#4）。
 - LFO9.4 完成 required-tier 回归并回写结果。
 
-### 风险
+### LFO9：风险
 - provider 兼容风险：移除 fallback 后，SDK 解析失败将直接报错；需通过测试确认常用 provider 响应兼容。
 - 迁移回归风险：历史测试大量依赖字符串输出，需同步改造 mock client 构造路径，避免误报。
 - trace 可读性风险：若 typed turn 序列化展示不稳定，会影响调试日志可读性。
@@ -206,12 +206,12 @@
 
 ## LFO11 增量设计：TODO-5/TODO-6 收口（2026-02-17）
 
-### 目标
+### LFO11：目标
 - 收敛 `execute_until + wait` 语义：当模型在 `execute_until.action` 里给出 `wait/wait_ticks` 时，不再直接判定 parse_error，而是改写为最小可执行动作继续推进。
 - 补齐“决策改写回执”可观测性：将 guardrail/解析层改写结果结构化记录到 trace，并回灌到下一轮 observation 的 `last_action` 语境。
 - 保持 tool-only 闭环稳定：避免引入新的协议分叉，维持现有 `test_tier_required` 稳定通过。
 
-### 范围
+### LFO11：范围
 - In Scope:
   - `decision_flow`：为 `execute_until.action=wait/wait_ticks` 增加可执行改写路径（默认改写为最小 `harvest_radiation(max_amount=1)`）。
   - `behavior_loop`：消费结构化改写回执，并将其写入 `llm_step_trace`/system message。
@@ -222,7 +222,7 @@
   - 不引入新的 world action 类型。
   - 不改动 viewer UI 展示协议。
 
-### 接口 / 数据
+### LFO11：接口 / 数据
 - 新增结构化回执字段（内部）：
   - `decision_rewrite.from`
   - `decision_rewrite.to`
@@ -234,13 +234,13 @@
   - 若 `action` 为可执行动作（Act），保持原逻辑；
   - 若 `action` 为 `wait/wait_ticks`，改写为最小可执行动作并产出结构化 `decision_rewrite`，而非抛出 parse_error。
 
-### 里程碑
+### LFO11：里程碑
 - LFO11.1 更新设计/项目文档并拆解任务。
 - LFO11.2 完成 `execute_until + wait` 语义收敛（TODO-5）。
 - LFO11.3 完成决策改写回执 trace + observation 回灌（TODO-6）。
 - LFO11.4 跑通 required-tier 回归并回填文档/devlog。
 
-### 风险
+### LFO11：风险
 - 过度自动改写风险：错误改写可能掩盖模型真实策略问题；通过结构化回执保留可审计性。
 - 行为漂移风险：`wait` 被改写为动作可能改变资源曲线；通过“最小动作 + 回归测试”控制影响范围。
 - 可观测性噪声风险：回执过多可能污染 prompt；通过仅在“决策类型发生变化”时回灌降低噪声。

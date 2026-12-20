@@ -1,16 +1,8 @@
 //! Consensus-focused facade for distributed runtime capabilities.
 
 pub mod authority_commit_verifier;
-mod dht;
-mod ed25519_signer_policy;
 pub mod formal_bft_payload_v3;
-mod lease;
-mod membership;
-mod membership_logic;
-mod membership_reconciliation;
-mod membership_recovery;
 mod mempool;
-mod network;
 pub mod node_consensus_action;
 pub mod node_consensus_error;
 pub mod node_consensus_message;
@@ -20,117 +12,21 @@ mod node_pos_core;
 pub mod normal_tick_input;
 mod pos;
 pub mod private_actions_budget_v3;
-mod quorum;
 pub mod replicated_execution_input;
 mod sequencer_mainloop;
-mod signature;
-pub mod tendermint_v1;
-pub mod tendermint_v2;
 pub mod tendermint_v3;
-mod tiered_file_log;
-mod vote_tally;
 
-pub mod distributed {
-    pub use oasis7_proto::distributed::*;
-}
+use oasis7_consensus_tendermint::vote_tally;
+pub use oasis7_consensus_tendermint::{tendermint_v1, tendermint_v2};
 
-pub mod distributed_dht {
-    pub use super::dht::{DistributedDht, InMemoryDht, MembershipDirectorySnapshot};
-}
+use oasis7_consensus_membership::{ed25519_signer_policy, lease, signature};
 
-pub mod distributed_net {
-    pub use super::network::{DistributedNetwork, InMemoryNetwork, NetworkSubscription};
-}
-
-pub mod distributed_consensus {
-    pub use super::quorum::{
-        ConsensusMembershipChange, ConsensusMembershipChangeRequest,
-        ConsensusMembershipChangeResult, QuorumConsensus,
-    };
-}
-
-pub mod distributed_pos_consensus {
-    pub use super::pos::{
-        POS_CONSENSUS_SNAPSHOT_VERSION, PosAttestation, PosConsensus, PosConsensusConfig,
-        PosConsensusDecision, PosConsensusStatus, PosHeadRecord, PosValidator,
-        attest_world_head_with_pos, decide_pos_status, propose_world_head_with_pos,
-    };
-}
-
-pub mod node_pos {
-    pub use super::node_pos_core::*;
-}
-
-pub mod distributed_lease {
-    pub use super::lease::*;
-}
-
-pub mod error {
-    pub use oasis7_proto::world_error::WorldError;
-}
-
-pub mod util {
-    use serde::Serialize;
-    use serde::de::DeserializeOwned;
-    use std::fs;
-    use std::path::Path;
-
-    use super::error::WorldError;
-
-    pub fn write_json_to_path<T: Serialize>(value: &T, path: &Path) -> Result<(), WorldError> {
-        let bytes = serde_json::to_vec_pretty(value)?;
-        fs::write(path, bytes)?;
-        Ok(())
-    }
-
-    pub fn read_json_from_path<T: DeserializeOwned>(path: &Path) -> Result<T, WorldError> {
-        let bytes = fs::read(path)?;
-        Ok(serde_json::from_slice(&bytes)?)
-    }
-
-    pub fn to_canonical_cbor<T: Serialize>(value: &T) -> Result<Vec<u8>, WorldError> {
-        let mut buf = Vec::with_capacity(256);
-        let canonical_value = serde_cbor::value::to_value(value)?;
-        let mut serializer = serde_cbor::ser::Serializer::new(&mut buf);
-        serializer.self_describe()?;
-        canonical_value.serialize(&mut serializer)?;
-        Ok(buf)
-    }
-
-    pub fn blake3_hex(bytes: &[u8]) -> String {
-        blake3::hash(bytes).to_hex().to_string()
-    }
-}
-
-pub use authority_commit_verifier::{
-    AuthorityCommitProof, AuthorityCommitReject, AuthorityCommitVerifier,
-    BftV3AuthorityCommitVerifier, CommitCandidateRef, CompositeAuthorityCommitVerifier,
-    ControlledAuthorityCommitVerifier, TrustedCommitAnchor, VerifiedAuthorityCommit,
-};
-pub use lease::{LeaseDecision, LeaseManager, LeaseState, ScopedLeaseManager};
-pub use membership::{
-    FileMembershipAuditStore, InMemoryMembershipAuditStore, MembershipAuditStore,
-    MembershipDirectoryAnnounce, MembershipDirectorySigner, MembershipDirectorySignerKeyring,
-    MembershipKeyRevocationAnnounce, MembershipRestoreAuditReport, MembershipRevocationSyncPolicy,
-    MembershipRevocationSyncReport, MembershipSnapshotAuditOutcome, MembershipSnapshotAuditRecord,
-    MembershipSnapshotRestorePolicy, MembershipSyncClient, MembershipSyncReport,
-    MembershipSyncSubscription,
-};
-pub use membership_reconciliation::{
-    FileMembershipRevocationAlertSink, FileMembershipRevocationScheduleStateStore,
-    InMemoryMembershipRevocationAlertSink, InMemoryMembershipRevocationScheduleCoordinator,
-    InMemoryMembershipRevocationScheduleStateStore, MembershipRevocationAlertDedupPolicy,
-    MembershipRevocationAlertDedupState, MembershipRevocationAlertPolicy,
-    MembershipRevocationAlertSeverity, MembershipRevocationAlertSink,
-    MembershipRevocationAnomalyAlert, MembershipRevocationCheckpointAnnounce,
-    MembershipRevocationCoordinatedRunReport, MembershipRevocationReconcilePolicy,
-    MembershipRevocationReconcileReport, MembershipRevocationReconcileSchedulePolicy,
-    MembershipRevocationReconcileScheduleState, MembershipRevocationScheduleCoordinator,
-    MembershipRevocationScheduleStateStore, MembershipRevocationScheduledRunReport,
-};
-pub use membership_recovery::{
+pub use oasis7_consensus_membership::{
+    CONSENSUS_SNAPSHOT_VERSION, ConsensusConfig, ConsensusDecision, ConsensusMembershipChange,
+    ConsensusMembershipChangeRequest, ConsensusMembershipChangeResult, ConsensusStatus,
+    ConsensusVote, Ed25519SignatureSigner, FileMembershipAuditStore,
     FileMembershipRevocationAlertDeadLetterStore, FileMembershipRevocationAlertRecoveryStore,
-    FileMembershipRevocationCoordinatorStateStore,
+    FileMembershipRevocationAlertSink, FileMembershipRevocationCoordinatorStateStore,
     FileMembershipRevocationDeadLetterReplayPolicyAuditStore,
     FileMembershipRevocationDeadLetterReplayPolicyStore,
     FileMembershipRevocationDeadLetterReplayRollbackAlertStateStore,
@@ -141,9 +37,10 @@ pub use membership_recovery::{
     FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertStateStore,
     FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillScheduleStateStore,
     FileMembershipRevocationDeadLetterReplayRollbackGovernanceStateStore,
-    FileMembershipRevocationDeadLetterReplayStateStore,
+    FileMembershipRevocationDeadLetterReplayStateStore, FileMembershipRevocationScheduleStateStore,
+    HeadConsensusRecord, HmacSha256Signer, InMemoryMembershipAuditStore,
     InMemoryMembershipRevocationAlertDeadLetterStore,
-    InMemoryMembershipRevocationAlertRecoveryStore,
+    InMemoryMembershipRevocationAlertRecoveryStore, InMemoryMembershipRevocationAlertSink,
     InMemoryMembershipRevocationCoordinatorStateStore,
     InMemoryMembershipRevocationDeadLetterReplayPolicyAuditStore,
     InMemoryMembershipRevocationDeadLetterReplayPolicyStore,
@@ -156,12 +53,20 @@ pub use membership_recovery::{
     InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillScheduleStateStore,
     InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceStateStore,
     InMemoryMembershipRevocationDeadLetterReplayStateStore,
-    MembershipRevocationAlertAckRetryPolicy, MembershipRevocationAlertDeadLetterReason,
-    MembershipRevocationAlertDeadLetterRecord, MembershipRevocationAlertDeadLetterStore,
-    MembershipRevocationAlertDeliveryMetrics, MembershipRevocationAlertRecoveryReport,
-    MembershipRevocationAlertRecoveryStore, MembershipRevocationCoordinatedRecoveryRunReport,
-    MembershipRevocationCoordinatorLeaseState, MembershipRevocationCoordinatorStateStore,
-    MembershipRevocationDeadLetterReplayPolicy,
+    InMemoryMembershipRevocationScheduleCoordinator,
+    InMemoryMembershipRevocationScheduleStateStore, LeaseDecision, LeaseManager, LeaseState,
+    MembershipAuditStore, MembershipDirectoryAnnounce, MembershipDirectorySigner,
+    MembershipDirectorySignerKeyring, MembershipKeyRevocationAnnounce,
+    MembershipRestoreAuditReport, MembershipRevocationAlertAckRetryPolicy,
+    MembershipRevocationAlertDeadLetterReason, MembershipRevocationAlertDeadLetterRecord,
+    MembershipRevocationAlertDeadLetterStore, MembershipRevocationAlertDedupPolicy,
+    MembershipRevocationAlertDedupState, MembershipRevocationAlertDeliveryMetrics,
+    MembershipRevocationAlertPolicy, MembershipRevocationAlertRecoveryReport,
+    MembershipRevocationAlertRecoveryStore, MembershipRevocationAlertSeverity,
+    MembershipRevocationAlertSink, MembershipRevocationAnomalyAlert,
+    MembershipRevocationCheckpointAnnounce, MembershipRevocationCoordinatedRecoveryRunReport,
+    MembershipRevocationCoordinatedRunReport, MembershipRevocationCoordinatorLeaseState,
+    MembershipRevocationCoordinatorStateStore, MembershipRevocationDeadLetterReplayPolicy,
     MembershipRevocationDeadLetterReplayPolicyAdoptionAuditDecision,
     MembershipRevocationDeadLetterReplayPolicyAdoptionAuditRecord,
     MembershipRevocationDeadLetterReplayPolicyAuditStore,
@@ -205,8 +110,35 @@ pub use membership_recovery::{
     MembershipRevocationDeadLetterReplayRollbackGuard,
     MembershipRevocationDeadLetterReplayScheduleState,
     MembershipRevocationDeadLetterReplayStateStore, MembershipRevocationDeadLetterRetention,
-    MembershipRevocationPendingAlert, NoopMembershipRevocationAlertDeadLetterStore,
-    StoreBackedMembershipRevocationScheduleCoordinator,
+    MembershipRevocationPendingAlert, MembershipRevocationReconcilePolicy,
+    MembershipRevocationReconcileReport, MembershipRevocationReconcileSchedulePolicy,
+    MembershipRevocationReconcileScheduleState, MembershipRevocationScheduleCoordinator,
+    MembershipRevocationScheduleStateStore, MembershipRevocationScheduledRunReport,
+    MembershipRevocationSyncPolicy, MembershipRevocationSyncReport, MembershipSnapshotAuditOutcome,
+    MembershipSnapshotAuditRecord, MembershipSnapshotRestorePolicy, MembershipSyncClient,
+    MembershipSyncReport, MembershipSyncSubscription, NoopMembershipRevocationAlertDeadLetterStore,
+    QuorumConsensus, ScopedLeaseManager, StoreBackedMembershipRevocationScheduleCoordinator,
+    distributed, distributed_consensus, distributed_dht, distributed_lease, distributed_net,
+    ensure_lease_holder_validator, error, propose_world_head_with_quorum, util,
+    vote_world_head_with_quorum,
+};
+
+pub mod distributed_pos_consensus {
+    pub use super::pos::{
+        POS_CONSENSUS_SNAPSHOT_VERSION, PosAttestation, PosConsensus, PosConsensusConfig,
+        PosConsensusDecision, PosConsensusStatus, PosHeadRecord, PosValidator,
+        attest_world_head_with_pos, decide_pos_status, propose_world_head_with_pos,
+    };
+}
+
+pub mod node_pos {
+    pub use super::node_pos_core::*;
+}
+
+pub use authority_commit_verifier::{
+    AuthorityCommitProof, AuthorityCommitReject, AuthorityCommitVerifier,
+    BftV3AuthorityCommitVerifier, CommitCandidateRef, CompositeAuthorityCommitVerifier,
+    ControlledAuthorityCommitVerifier, TrustedCommitAnchor, VerifiedAuthorityCommit,
 };
 pub use mempool::{ActionBatchRules, ActionMempool, ActionMempoolConfig};
 pub use pos::{
@@ -214,34 +146,9 @@ pub use pos::{
     PosConsensusDecision, PosConsensusStatus, PosHeadRecord, PosValidator,
     attest_world_head_with_pos, decide_pos_status, propose_world_head_with_pos,
 };
-pub use quorum::{
-    CONSENSUS_SNAPSHOT_VERSION, ConsensusConfig, ConsensusDecision, ConsensusMembershipChange,
-    ConsensusMembershipChangeRequest, ConsensusMembershipChangeResult, ConsensusStatus,
-    ConsensusVote, HeadConsensusRecord, QuorumConsensus, ensure_lease_holder_validator,
-    propose_world_head_with_quorum, vote_world_head_with_quorum,
-};
 pub use sequencer_mainloop::{
     SequencerMainloop, SequencerMainloopConfig, SequencerTickReport, SequencerTickState,
 };
-pub use signature::{Ed25519SignatureSigner, HmacSha256Signer};
 
 #[cfg(test)]
 mod authority_commit_verifier_tests;
-
-#[cfg(test)]
-mod membership_dead_letter_replay_archive_tests;
-#[cfg(test)]
-mod membership_dead_letter_replay_audit_tests;
-#[cfg(test)]
-mod membership_dead_letter_replay_persistence_tests;
-#[cfg(test)]
-mod membership_dead_letter_replay_tests;
-#[cfg(test)]
-mod membership_reconciliation_tests;
-#[cfg(test)]
-mod membership_recovery_tests;
-#[cfg(test)]
-mod membership_tests;
-
-#[cfg(test)]
-mod membership_restore_auth_tests;
