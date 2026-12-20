@@ -17,7 +17,7 @@ import textwrap
 import unittest
 
 _BASE_PATH = Path(__file__).with_name("ci-workflow.test.py").resolve()
-_base = next(
+_base = sys.modules.get("ci_workflow_active_base") or next(
     (m for m in list(sys.modules.values())
      if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _BASE_PATH),
     None,

@@ -1525,9 +1525,14 @@ class AllWorkflowJobsTimeoutGuardTests(unittest.TestCase):
 
 import importlib.util
 
+import types
+_SELF_PROXY = types.ModuleType("ci_workflow_active_base")
+_SELF_PROXY.__file__ = __file__
+_SELF_PROXY.__dict__.update(globals())
+sys.modules["ci_workflow_active_base"] = _SELF_PROXY
 _EXT_WF_PATH = Path(__file__).with_name("ci-workflow-extended-contracts.test.py").resolve()
 _ext_wf = next(
-    (m for m in list(sys.modules.values()) if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _EXT_WF_PATH),
+    (m for m in list(sys.modules.values()) if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _EXT_WF_PATH and hasattr(m, "WorkflowExtendedContracts")),
     None,
 )
 if _ext_wf is None:
