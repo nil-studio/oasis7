@@ -1,7 +1,6 @@
 //! Atomic site / `micro_depot` `EscrowBeaconSlot` (`<= 4` active slots/site)
 //! single-fill CAS reducer, double-spend custody lock, and dual-party settlement
 //! receipt projection (`§6.11.3` `#m4-spatial-hazard-and-escrow-beacon`).
-// dark: #9840
 use oasis7_agent_api::spatial_beacon::*;
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 

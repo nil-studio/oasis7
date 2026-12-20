@@ -329,3 +329,143 @@ fn war_declaration_quote_keeps_an_active_conflict_blocker_and_wait_alternative_v
     );
     assert!(quote.why_this_war_is_worth_or_risky.contains("active"));
 }
+
+#[test]
+fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_tie_and_crisis_sensitivity()
+{
+    use crate::{Action, MaterialLedgerId, MaterialTransitPriority};
+    use oasis7_agent_api::conflict_logistics::{
+        ConflictResolutionOutcomeV1 as Out, ConflictSettlementProfileV1 as Prof,
+    };
+    use oasis7_agent_api::spatial_beacon::{CrisisInstanceV2, SpatialCrisisAnchor};
+    let mut w = World::new();
+    register_agents(&mut w, &["a", "b", "c", "d", "e"]);
+    form_war_alliances(&mut w);
+    seed_declaration_resources(&mut w);
+    let q = |w: &World, i| {
+        w.war_declaration_quote("a", "alliance.red", "alliance.blue", i)
+            .unwrap()
+    };
+    let dq = q(&w, 10);
+    assert!(dq.settlement_path == "core_fallback" && dq.estimated_supply_runway_windows.is_none());
+    w.set_versioned_conflict_settlement_profile(Prof::CheckpointLogisticsV1)
+        .unwrap();
+    let sq = q(&w, 2);
+    assert_eq!(
+        (
+            sq.settlement_path.as_str(),
+            sq.estimated_supply_runway_windows,
+            sq.defender_hold_threshold,
+            sq.projected_outcome.as_str(),
+            sq.likely_winner_before_action.as_str(),
+            sq.recommended_war_action.as_str(),
+            sq.settlement_risk_code.as_str(),
+        ),
+        (
+            "checkpoint_logistics_v1",
+            Some(0),
+            Some(15),
+            "defender_holds_status_quo",
+            "alliance.blue",
+            "stage_checkpoint_supply",
+            "loss_resource_and_reputation",
+        )
+    );
+    assert_eq!(
+        sq.conflict_logistics_preview
+            .as_ref()
+            .map(|p| p.tie_or_starvation_outcome),
+        Some(Out::DefenderHoldsStatusQuo)
+    );
+    w.set_ledger_material_balance(MaterialLedgerId::agent("a"), "alloy_plate", 60)
+        .unwrap();
+    w.set_ledger_material_balance(MaterialLedgerId::agent("b"), "hardware_part", 40)
+        .unwrap();
+    w.submit_action(Action::RegisterLogisticsRoute {
+        requester_agent_id: "a".into(),
+        route_id: None,
+        from_ledger: MaterialLedgerId::agent("a"),
+        to_ledger: MaterialLedgerId::agent("b"),
+        kind: "alloy_plate".into(),
+        distance_km: 10,
+        priority: Some(MaterialTransitPriority::Urgent),
+        capacity_units: 100,
+        tariff_electricity_per_unit: 0,
+    });
+    w.step().unwrap();
+    let edge = w.state().logistics_routes.keys().next().cloned().unwrap();
+    let pq = q(&w, 2);
+    assert_eq!(
+        (
+            pq.projected_outcome.as_str(),
+            pq.recommended_war_action.as_str(),
+            pq.settlement_risk_code.as_str(),
+        ),
+        (
+            "attacker_wins_control",
+            "declare_war",
+            "resource_and_reputation_change",
+        )
+    );
+    // Exact runway tie (rw == drw > 0) must still project defender_holds_status_quo.
+    let atk_rw = pq.estimated_supply_runway_windows.unwrap();
+    assert!(atk_rw > 0);
+    w.set_ledger_material_balance(
+        MaterialLedgerId::agent("d"),
+        "hardware_part",
+        i64::from(atk_rw) * 3,
+    )
+    .unwrap();
+    let tq = q(&w, 2);
+    assert_eq!(
+        (
+            tq.estimated_supply_runway_windows,
+            tq.defender_estimated_supply_runway_windows,
+            tq.projected_outcome.as_str(),
+            tq.recommended_war_action.as_str(),
+            tq.settlement_risk_code.as_str(),
+        ),
+        (
+            Some(atk_rw),
+            Some(atk_rw),
+            "defender_holds_status_quo",
+            "stage_checkpoint_supply",
+            "loss_resource_and_reputation",
+        )
+    );
+    w.set_ledger_material_balance(MaterialLedgerId::agent("d"), "hardware_part", 0)
+        .unwrap();
+    let (now, m) = (
+        w.state().time,
+        serde_json::from_str(
+            r#"{"route_loss_multiplier_bps":40000,"route_loss_surcharge_bps_per_km":300,"power_attenuation_bps":0,"ambient_wear_multiplier_bps":10000}"#,
+        )
+        .unwrap(),
+    );
+    w.register_spatial_crisis_v2(
+        CrisisInstanceV2::new_checked(
+            "c-edge",
+            "debris_shear",
+            4,
+            SpatialCrisisAnchor::LogisticsEdge(edge),
+            now,
+            2,
+            now + 2,
+            now + 6,
+            m,
+            now,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let fq = q(&w, 2);
+    assert_eq!(fq.route_loss_sensitivity_bps, pq.route_loss_sensitivity_bps);
+    w.step().unwrap();
+    w.step().unwrap();
+    let aq = q(&w, 2);
+    assert!(
+        aq.route_loss_sensitivity_bps > fq.route_loss_sensitivity_bps
+            && aq.estimated_supply_runway_windows < fq.estimated_supply_runway_windows
+            && aq.state_fingerprint != fq.state_fingerprint
+    );
+}

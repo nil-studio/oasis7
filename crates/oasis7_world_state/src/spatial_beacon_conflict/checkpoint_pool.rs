@@ -2,7 +2,6 @@
 //! reducer, physical-arrival-only root deduplication, `DefenderHoldsStatusQuo`
 //! anti-dominance resolution, non-participant contractor isolation, and read-only
 //! `war_declaration_quote` logistics runway projection (`§5.9`, `DES-WAR-POLITICS-003`).
-// dark: #9840
 use std::collections::{BTreeMap, BTreeSet};
 
 use oasis7_agent_api::conflict_logistics::*;

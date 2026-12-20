@@ -6,7 +6,6 @@
 //! 3. Bounded site/`micro_depot` `EscrowBeaconSlot` single-fill CAS settlement (`§6.11.3`);
 //! 4. Versioned `ConflictCheckpointSupplyPool` (`<= 4 KiB` / `<= 128 KiB`) physical
 //!    sustainment, `DefenderHoldsStatusQuo`, and non-participant isolation (`§5.9`).
-// dark: #9840
 pub use oasis7_agent_api::conflict_logistics::*;
 pub use oasis7_agent_api::spatial_beacon::*;
 use oasis7_agent_api::world_action::ResourceKind;
@@ -101,6 +100,67 @@ impl CompatMountedSlotView {
                     .get(factory_id)
                     .is_some_and(|f| f.builder_agent_id == observer_agent_id)
             }
+            _ => false,
+        }
+    }
+    fn matches_checkpoint_logistics_drone(
+        &self,
+        state: &WorldState,
+        participant_agent_id: &str,
+        checkpoint_site_id: &str,
+    ) -> bool {
+        if self.kind != "logistics_drone"
+            || !self.is_active()
+            || self.owner_id != participant_agent_id
+        {
+            return false;
+        }
+        let Some(cp_loc) = state
+            .factory_site_authorities
+            .get(checkpoint_site_id)
+            .filter(|a| a.active)
+            .map(|a| a.location_id.as_str())
+        else {
+            return false;
+        };
+        let tk = self
+            .host_target
+            .get("target_kind")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        match tk {
+            "site" => {
+                self.host_target.get("site_id").and_then(|v| v.as_str()) == Some(checkpoint_site_id)
+            }
+            "factory" => self
+                .host_target
+                .get("factory_id")
+                .and_then(|v| v.as_str())
+                .and_then(|id| state.factories.get(id))
+                .is_some_and(|f| f.site_id == checkpoint_site_id),
+            "agent" => {
+                self.host_target.get("agent_id").and_then(|v| v.as_str())
+                    == Some(participant_agent_id)
+                    && state
+                        .agent_location_authorities
+                        .get(participant_agent_id)
+                        .is_some_and(|a| {
+                            a.active && a.effective_at <= state.time && a.location_id == cp_loc
+                        })
+            }
+            "logistics_route" => self
+                .host_target
+                .get("route_id")
+                .or_else(|| self.host_target.get("logistics_route_id"))
+                .and_then(|v| v.as_str())
+                .and_then(|id| state.logistics_routes.get(id))
+                .is_some_and(|r| {
+                    r.available
+                        && matches!(
+                            resolve_ledger_spatial_endpoint(state, &r.to_ledger),
+                            LedgerSpatialEndpoint::Active { location_id, .. } if location_id == cp_loc
+                        )
+                }),
             _ => false,
         }
     }
@@ -735,6 +795,97 @@ impl WorldState {
             },
         }
     }
+    pub fn active_mounted_logistics_drone_slot_ids(
+        &self,
+        agent_id: &str,
+        cp_site_id: &str,
+    ) -> Vec<String> {
+        let Some(b) = self
+            .module_states
+            .get(CAPABILITY_BACKPRESSURE_MODULE_KEY)
+            .filter(|b| !b.is_empty())
+        else {
+            return Vec::new();
+        };
+        let Ok(reg) = serde_json::from_slice::<CompatCapabilityRegistryView>(b)
+            .or_else(|_| serde_cbor::from_slice::<CompatCapabilityRegistryView>(b))
+        else {
+            return Vec::new();
+        };
+        reg.mounted_slots
+            .iter()
+            .filter(|(_, s)| s.matches_checkpoint_logistics_drone(self, agent_id, cp_site_id))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+    pub fn count_active_mounted_logistics_drone_units(
+        &self,
+        agent_id: &str,
+        cp_site_id: &str,
+    ) -> u32 {
+        self.active_mounted_logistics_drone_slot_ids(agent_id, cp_site_id)
+            .len() as u32
+    }
+}
+
+pub fn settle_due_war_in_conflict_registry(
+    reg: &mut ConflictLogisticsRegistryV1,
+    last_window_tick: Option<WorldTime>,
+    war_id: &str,
+    declared_at: WorldTime,
+    now: WorldTime,
+) -> Result<Option<(ConflictResolutionOutcomeV1, GovernedConflictInstanceV1)>, WorldError> {
+    if !reg.active_profile.is_checkpoint_logistics_v1() {
+        return Ok(None);
+    }
+    let Some(mut inst) = reg.instances.get(war_id).cloned() else {
+        return Ok(None);
+    };
+    let pending = inst
+        .checkpoints
+        .values()
+        .any(|p| p.attacker_delivered_units > 0 || p.defender_delivered_units > 0);
+    if inst.active && (pending || last_window_tick.unwrap_or(declared_at) < now) {
+        for pool in inst.checkpoints.values_mut() {
+            let def_eff = pool
+                .defender_delivered_units
+                .max(pool.defender_hold_threshold);
+            if pool.attacker_delivered_units < pool.required_offensive_upkeep
+                || pool.attacker_delivered_units <= def_eff
+            {
+                pool.consecutive_attacker_windows = 0;
+            } else {
+                pool.consecutive_attacker_windows =
+                    pool.consecutive_attacker_windows.saturating_add(1);
+            }
+            pool.window_index = pool.window_index.saturating_add(1);
+            pool.attacker_delivered_units = 0;
+            pool.defender_delivered_units = 0;
+        }
+    }
+    let res = match inst.resolution {
+        Some(existing) => existing,
+        None => {
+            let won = !inst.checkpoints.is_empty()
+                && inst
+                    .checkpoints
+                    .values()
+                    .all(|p| p.consecutive_attacker_windows >= inst.required_hold_windows_h);
+            let out = if won {
+                ConflictResolutionOutcomeV1::AttackerWinsControl
+            } else {
+                ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo
+            };
+            inst.active = false;
+            inst.resolution = Some(out);
+            inst.tenure_transferred =
+                matches!(out, ConflictResolutionOutcomeV1::AttackerWinsControl);
+            out
+        }
+    };
+    inst.validate_byte_budgets().map_err(invalid_state)?;
+    reg.instances.insert(war_id.to_string(), inst.clone());
+    Ok(Some((res, inst)))
 }
 #[cfg(test)]
 mod tests;
