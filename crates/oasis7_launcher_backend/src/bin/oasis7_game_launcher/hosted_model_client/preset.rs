@@ -14,7 +14,7 @@ pub enum Protocol {
     ChatCompletions,
     Responses,
 }
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RequestLimits {
     pub max_input_bytes: usize,
@@ -22,17 +22,7 @@ pub struct RequestLimits {
     pub max_output_tokens: u32,
     pub timeout_ms: u64,
 }
-impl Default for RequestLimits {
-    fn default() -> Self {
-        Self {
-            max_input_bytes: 256 * 1024,
-            max_response_bytes: 2 * 1024 * 1024,
-            max_output_tokens: 4096,
-            timeout_ms: 30_000,
-        }
-    }
-}
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderPreset {
     pub id: String,

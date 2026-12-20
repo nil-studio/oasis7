@@ -236,7 +236,7 @@ impl ViewerRuntimeLiveServer {
         current_player_id: Option<&str>,
         request_feedback: Option<&PlayerGameplayRecentFeedback>,
     ) -> WorldSnapshot {
-        self.compat_snapshot_with_owner_feedback(current_player_id, request_feedback, None)
+        self.compat_snapshot_with_owner_feedback(current_player_id, request_feedback, None, true)
     }
 
     pub(super) fn compat_snapshot_with_owner_feedback(
@@ -244,6 +244,7 @@ impl ViewerRuntimeLiveServer {
         current_player_id: Option<&str>,
         request_feedback: Option<&PlayerGameplayRecentFeedback>,
         owner_view: Option<&crate::world_service::verified_view::VerifiedWorldView>,
+        verified_reader: bool,
     ) -> WorldSnapshot {
         let mut runtime_snapshot = self.world.snapshot();
         super::snapshot_privacy::omit_private_canonical_chat(&mut runtime_snapshot);
@@ -263,11 +264,12 @@ impl ViewerRuntimeLiveServer {
         // A displaced publication may serve public content only. Without a
         // matching source, preserve the existing compatibility snapshot and
         // let recovery refuse its acknowledgement.
-        let runtime_state = self
-            .published_snapshot_state(
-                &mut runtime_snapshot,
-                snapshot_player_id.is_none() && owner_view.is_none(),
-            )
+        let publication = self.published_snapshot_view(
+            &mut runtime_snapshot,
+            snapshot_player_id.is_none() && owner_view.is_none(),
+        );
+        let runtime_state = publication
+            .map(|view| &view.projection().state)
             .unwrap_or(&runtime_snapshot.state);
         let canonical_chat = owner_view
             .and_then(|view| view.projection().canonical_agent_chat.as_ref())
@@ -335,14 +337,34 @@ impl ViewerRuntimeLiveServer {
             && snapshot_bound_agent_id.is_none()
             && !owner_sync_pending
             && !first_agent_claim_target_bound;
+        let offline = !self.chain_link_enabled();
         let primary_intent = snapshot_bound_agent_id.and_then(|agent_id| {
-            let Some(runtime_agent) = runtime_state.agents.get(agent_id) else {
+            // A fallback mirror may still render geometry, but cannot attest
+            // a player's intent. A private chat from another cut cannot grant
+            // access to an Agent in this publication either.
+            let (intent_state, epoch) = if offline {
+                (runtime_state, self.reorg_epoch)
+            } else {
+                let view = publication?;
+                let scope = &view.version().visibility_scope;
+                if scope.strip_prefix("agent:") != Some(agent_id)
+                    || canonical_binding.as_deref() != Some(agent_id)
+                {
+                    return None;
+                }
+                (
+                    &view.projection().state,
+                    view.version().commit.binding.reorg_generation,
+                )
+            };
+            let Some(runtime_agent) = intent_state.agents.get(agent_id) else {
                 return Some(crate::runtime_host::archive::PlayerGameplayPrimaryIntent {
                     status: "unavailable".to_string(),
                     message: None,
                     resume_required: true,
                     schema_version: Some(2),
                     intent_id: None,
+                    request_digest: None,
                     agent_id: Some(agent_id.to_string()),
                     kind: None,
                     source: None,
@@ -368,13 +390,17 @@ impl ViewerRuntimeLiveServer {
                         canonical_player_intent_status(&intent.status).unwrap_or("unavailable");
                     let has_authority_position = intent.world_id.as_deref()
                         == Some(self.config.world_id.as_str())
-                        && intent.reorg_epoch == Some(self.reorg_epoch);
+                        && intent.reorg_epoch == Some(epoch);
+                    if !offline && (!has_authority_position || intent.agent_id != agent_id) {
+                        return None;
+                    }
                     crate::runtime_host::archive::PlayerGameplayPrimaryIntent {
                         status: status.to_string(),
                         message: Some(intent.summary.clone()),
                         resume_required: intent.status == "blocked",
                         schema_version: Some(intent.schema_version),
                         intent_id: Some(intent.intent_id.clone()),
+                        request_digest: None,
                         agent_id: Some(intent.agent_id.clone()),
                         kind: Some(intent.kind.clone()),
                         source: Some(intent.source.clone()),
@@ -403,7 +429,13 @@ impl ViewerRuntimeLiveServer {
                         event_seq: Some(intent.event_seq.to_string()),
                         reason_code: intent.reason_code.clone(),
                         reason_summary: intent.reason_summary.clone(),
-                        receipt_ref: committed_receipt_tuple(intent, self.world.journal()),
+                        // Service event windows omit ReceiptAppended. Never
+                        // complete a signed observation with a mirror event.
+                        receipt_ref: if offline {
+                            committed_receipt_tuple(intent, self.world.journal())
+                        } else {
+                            None
+                        },
                         next_step: (intent.status == "blocked")
                             .then(|| "Recheck runtime state before resuming.".to_string()),
                         agency_read_model: None,
@@ -424,6 +456,7 @@ impl ViewerRuntimeLiveServer {
                     resume_required,
                     schema_version: None,
                     intent_id: None,
+                    request_digest: None,
                     agent_id: Some(agent_id.to_string()),
                     kind: None,
                     source: None,
@@ -604,7 +637,9 @@ impl ViewerRuntimeLiveServer {
                 .filter(|value| !value.is_null());
         }
 
-        if let (Some(player_id), Some(agent_id)) = (snapshot_player_id, snapshot_bound_agent_id)
+        // This read model also consults host receipts and private memory.
+        if offline
+            && let (Some(player_id), Some(agent_id)) = (snapshot_player_id, snapshot_bound_agent_id)
             && self
                 .llm_sidecar
                 .agent_player_bindings
@@ -664,13 +699,32 @@ impl ViewerRuntimeLiveServer {
             model.locations.is_empty(),
         );
         let snapshot_time = runtime_state.time;
-        let flywheel_projection = self.build_snapshot_flywheel_projection(
+        self.attach_snapshot_flywheel_projection(
             runtime_state,
-            snapshot_player_id,
-            snapshot_bound_agent_id,
-            &player_gameplay,
+            snapshot_player_id.filter(|_| verified_reader),
+            snapshot_bound_agent_id.filter(|_| verified_reader),
+            &mut player_gameplay,
         );
-        let snapshot = WorldSnapshot {
+        if let Some(config) = &self.config.world_service {
+            // A scoped service view also embeds the Agent intent in the
+            // recovery state. Never bypass the player projection via that
+            // second copy. A redacted state cannot acknowledge the full cut.
+            let visible_agent = player_gameplay
+                .primary_intent
+                .as_ref()
+                .and_then(|intent| intent.agent_id.as_deref())
+                .filter(|agent| {
+                    verified_reader
+                        && Some(*agent) == canonical_binding.as_deref()
+                        && config.scope_id.strip_prefix("agent:") == Some(*agent)
+                });
+            for (agent, cell) in &mut runtime_snapshot.state.agents {
+                if visible_agent != Some(agent.as_str()) {
+                    cell.intent = None;
+                }
+            }
+        }
+        WorldSnapshot {
             version: SNAPSHOT_VERSION,
             chunk_generation_schema_version: CHUNK_GENERATION_SCHEMA_VERSION,
             time: snapshot_time,
@@ -691,12 +745,7 @@ impl ViewerRuntimeLiveServer {
             pending_actions: Vec::new(),
             journal_len: runtime_snapshot.journal_len,
             runtime_snapshot: Some(runtime_snapshot),
-        };
-        super::flywheel_snapshot_projection::cache_snapshot_flywheel_projection(
-            &snapshot,
-            flywheel_projection,
-        );
-        snapshot
+        }
     }
 
     pub(super) fn ensure_gameplay_ready_for_control(

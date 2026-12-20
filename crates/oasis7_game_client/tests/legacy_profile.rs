@@ -2,7 +2,7 @@
 use oasis7_agent_api::{legacy_economy::*, legacy_scheduler::*};
 use oasis7_client_api::{legacy_world_service::*, world_service::*};
 use oasis7_game_client::{
-    legacy_profile::LegacyClientProfile,
+    read_projection::WorldReadProjectionV1,
     world_service_client::{ClientWorldProfile, RemoteWorldServiceClient, WorldServicePort},
 };
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 // sides of durable Submit/Lookup. Never execute networking in this codec test.
 #[allow(dead_code)]
 fn submit_lookup(
-    client: &RemoteWorldServiceClient<LegacyClientProfile>,
+    client: &RemoteWorldServiceClient<WorldReadProjectionV1>,
     request: SubmitIntentRequest<WorldServicePayloadV1>,
     lookup: LookupIntentRequest,
 ) {
@@ -36,8 +36,7 @@ fn original_runtime_fixture_preserves_all_legacy_operations_and_results() {
             panic!("scheduler fixture")
         };
         verify_read_request("scheduler", signed).unwrap();
-        type Profile = LegacyClientProfile;
-        let prefix = Profile::terminal_prefix(&payload);
+        let prefix = WorldReadProjectionV1::terminal_prefix(&payload);
         if let SchedulerOperationV1::ProviderPrefix { request, .. } = &signed.request.operation {
             let prefix = prefix.expect("original signed ProviderPrefix");
             assert!(std::ptr::eq(prefix.request, request));
@@ -106,7 +105,8 @@ fn original_runtime_fixture_preserves_all_legacy_operations_and_results() {
         let correlation: RequestCorrelation =
             serde_json::from_value(record["correlation"].clone()).unwrap();
         assert_eq!(
-            Profile::derive_correlation(correlation.key.world.clone(), &payload).unwrap(),
+            WorldReadProjectionV1::derive_correlation(correlation.key.world.clone(), &payload)
+                .unwrap(),
             correlation
         );
         let key = request_digest("request-key", &correlation.key).unwrap();
@@ -115,7 +115,14 @@ fn original_runtime_fixture_preserves_all_legacy_operations_and_results() {
             serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
         assert_eq!(serde_json::to_string(&result).unwrap(), record["result"]);
         let value = serde_json::to_value(&result).unwrap();
-        Profile::validate_retained_result(&key, &result).unwrap();
+        WorldReadProjectionV1::validate_retained_result(&key, &result).unwrap();
+        assert!(WorldReadProjectionV1::validate_retained_result("wrong-key", &result).is_err());
+        let mut forged = payload.clone();
+        let WorldServicePayloadV1::Scheduler(signed) = &mut forged else {
+            unreachable!()
+        };
+        signed.signature_hex.clear();
+        assert!(WorldReadProjectionV1::derive_correlation(correlation.key.world, &forged).is_err());
         assert!(validate_canonical_result("wrong-key", &value).is_err());
         let mut invalid = value.clone();
         invalid["committed_height"] = json!(0);

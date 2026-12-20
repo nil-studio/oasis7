@@ -124,7 +124,7 @@ fn lost_task_submit_is_unknown_and_only_explicit_lookup_recovers_same_signed_req
     server.join().unwrap();
 }
 
-fn assert_snapshot_reader_rejects_wrong_mode(native_reply: bool, legacy_reader: bool) {
+fn assert_snapshot_reader_rejects_wrong_mode(native_reply: bool, provider_reader: bool) {
     use oasis7_agent_api::game::{GameTaskFenceV1, TaskContextAuthorityModeV1};
     use oasis7_client_api::world_service::task_context::*;
     let (snapshot_bytes, request_bytes): (&[u8], &[u8]) = if native_reply {
@@ -199,10 +199,10 @@ fn assert_snapshot_reader_rejects_wrong_mode(native_reply: bool, legacy_reader: 
             .unwrap();
             stream.write_all(&bytes).unwrap();
         });
-        let result = if legacy_reader {
-            use crate::legacy_profile::LegacyClientProfile;
+        let result = if provider_reader {
+            use crate::read_projection::WorldReadProjectionV1;
             use crate::world_service_client::RemoteWorldServiceClient;
-            RemoteWorldServiceClient::<LegacyClientProfile>::new(
+            RemoteWorldServiceClient::<WorldReadProjectionV1>::new(
                 crate::remote_world_service::WorldServiceClientConfig {
                     formal_read_trust: None,
                     endpoint: config.endpoint,
@@ -225,7 +225,7 @@ fn assert_snapshot_reader_rejects_wrong_mode(native_reply: bool, legacy_reader: 
             match result {
                 Err(WorldServiceClientError::Assurance(message)) => assert_eq!(
                     message,
-                    if legacy_reader {
+                    if provider_reader {
                         "private task response not verified"
                     } else {
                         "snapshot authority mode differs"
@@ -254,10 +254,10 @@ fn task_snapshot_reader_rejects_signed_native_reply_for_provider_request() {
     assert_snapshot_reader_rejects_wrong_mode(true, false);
 }
 #[test]
-fn legacy_snapshot_reader_rejects_signed_provider_reply_for_native_request() {
+fn provider_snapshot_reader_rejects_signed_provider_reply_for_native_request() {
     assert_snapshot_reader_rejects_wrong_mode(false, true);
 }
 #[test]
-fn legacy_snapshot_reader_rejects_signed_native_reply_for_provider_request() {
+fn provider_snapshot_reader_rejects_signed_native_reply_for_provider_request() {
     assert_snapshot_reader_rejects_wrong_mode(true, true);
 }

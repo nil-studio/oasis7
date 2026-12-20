@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 pub(super) const PREFIX: &str = "/v1/agent-client";
 pub(super) type Identity = Arc<Mutex<Option<IdentityService>>>;
 pub(super) struct HostedModelClient {
-    config: Config,
+    capabilities: Value,
     pub manager: ConnectionManager,
 }
 impl HostedModelClient {
@@ -28,10 +28,6 @@ impl HostedModelClient {
         let Some(config) = Config::from_env()? else {
             return Ok(None);
         };
-        Self::new(config, Arc::clone(identity)).map(Some)
-    }
-    fn new(config: Config, identity: Identity) -> Result<Self, String> {
-        config.validate()?;
         {
             let guard = identity
                 .lock()
@@ -53,6 +49,8 @@ impl HostedModelClient {
             return Err("duplicate model preset".into());
         }
         disable_core_dumps()?;
+        let capabilities = config.into_capabilities()?;
+        let identity = Arc::clone(identity);
         let authority = move |principal: &Principal| {
             identity
                 .lock()
@@ -62,20 +60,12 @@ impl HostedModelClient {
                 })
                 .unwrap_or(false)
         };
-        let manager = ConnectionManager::new(
-            Arc::new(authority),
-            Arc::new(MonotonicClock::default()),
-            config.limits.clone(),
-        )
-        .map_err(|_| "invalid model session limits")?;
-        Ok(Self { config, manager })
-    }
-    pub fn capabilities(&self) -> Value {
-        json!({"ok":true,"enabled":true,"authenticated":true,
-            "trusted_executor":{"trusted":true,"display_name":self.config.display_name,"location":self.config.location,"origin":self.config.public_origin},
-            "presets":self.config.presets.iter().map(|p|json!({"id":p.id,"provider_id":p.provider,"model_id":p.model,"protocol":p.protocol,"revision":p.revision,"routes":p.routes,"streaming":false,"verification":"experimental_fixture_only"})).collect::<Vec<_>>(),
-            "limits":self.manager.limits(),"executor_available":false,"reason":"game_executor_unavailable",
-            "legacy_execution_policy":"management_only"})
+        let manager =
+            ConnectionManager::new(Arc::new(authority), Arc::new(MonotonicClock::default()));
+        Ok(Some(Self {
+            capabilities,
+            manager,
+        }))
     }
     pub fn handle(
         &self,
@@ -103,7 +93,7 @@ impl HostedModelClient {
             .strip_prefix(PREFIX)
             .ok_or_else(|| error(404, "not_found"))?;
         if method == "GET" && relative == "/capabilities" {
-            return Ok(self.capabilities());
+            return Ok(self.capabilities.clone());
         }
         if method == "GET" && relative == "/model-connections" {
             return self.connection_page(p, None);

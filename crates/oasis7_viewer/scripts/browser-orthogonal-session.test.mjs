@@ -16,7 +16,7 @@ function fixture(input) {
   const child = spawnSync(binary, [], { input: JSON.stringify(input), encoding: "utf8", timeout: 10000, maxBuffer: 131072 });
   assert.equal(child.status, 0, child.stderr); return JSON.parse(child.stdout);
 }
-let account, lookups, submitted;
+let account, lookups, submitted, replayPolicy, guardReads;
 let context, page, server, profile, origin, partition, certificate, nextEpoch, active, mode, history, requests, originals, records, resumeEpochs;
 const { chromium } = loadPlaywright(import.meta.url);
 async function boot(createNew = true) {
@@ -83,16 +83,45 @@ async function boot(createNew = true) {
       action: { action_id: "move", target_agent_id: "agent", actor_agent_id: null, player_id: "p", public_key: null, auth: null } };
   }, { partition, createNew });
 }
+const continueSaved = () => page.evaluate(async () => {
+  const { continueBrowserOutbox } = await import("/src/browser_orthogonal_recovery.js");
+  return continueBrowserOutbox(new AbortController().signal);
+});
+const continueFailureCode = () => page.evaluate(async () => {
+  const { continueBrowserOutbox } = await import("/src/browser_orthogonal_recovery.js");
+  try { await continueBrowserOutbox(new AbortController().signal); }
+  catch (error) { return error.code; }
+  throw new Error("unexpected Continue success");
+});
 before(async () => {
   await access(binary); await access(join(wasm, "oasis7_browser_game_client_bg.wasm")); partition = fixture({});
   const names = ["orthogonal_browser_session.js", "orthogonal_browser_control.js", "orthogonal_browser_client.js",
     "orthogonal_browser_outbox.js", "browser_game_identity.js", "browser_game_protocol.js",
-    "browser_orthogonal_recovery.js", "viewer_runtime_config_module.js", "viewer_runtime_config_policy.js"];
+    "browser_orthogonal_recovery.js", "browser_legacy_run_guard.js", "viewer_model_connection_client.js",
+    "viewer_runtime_config_module.js", "viewer_runtime_config_policy.js"];
   const files = new Map(names.map(n => [n, resolve(root, "crates/oasis7_viewer/software_safe_src", n)]));
   for (const n of ["oasis7_browser_game_client.js", "oasis7_browser_game_client_bg.wasm"]) files.set(n, join(wasm, n));
   server = createServer(async (request, response) => {
     try {
       const path = new URL(request.url, "http://localhost").pathname;
+      if (path.startsWith("/v1/agent-client/")) {
+        assert.equal(request.method, "GET");
+        response.setHeader("content-type", "application/json");
+        if (path === "/v1/agent-client/capabilities") {
+          guardReads++;
+          if (replayPolicy === "unknown") { response.writeHead(503).end(); return; }
+          response.end(JSON.stringify(replayPolicy === "disabled"
+            ? { ok: true, enabled: false, authenticated: false, reason: "deployment_unavailable" }
+            : { ok: true, enabled: true, authenticated: true, legacy_execution_policy: "management_only" }));
+          return;
+        }
+        assert.equal(path, "/v1/agent-client/model-connections");
+        if (replayPolicy === "switch") account = "other";
+        response.end(JSON.stringify({ ok: true, page_limit: 64, list_cut: "fixture", next_cursor: null,
+          connections: [{ id: "fixture", version: 1, state: "ready", run_state: "stopped",
+            execution: { phase: replayPolicy === "running" ? "running" : "stopped" } }] }));
+        return;
+      }
       if (!path.startsWith("/v1/")) {
         if (path === "/") {
           const config = { deploymentMode: "hosted_public_join", viewerWsEndpoint: "wss://game.example/ws",
@@ -132,6 +161,9 @@ before(async () => {
       if (kind === "resume") resumeEpochs.push(result.payload.result.value.session_epoch);
       if (kind === "delegate" && !history.has(raw)) { certificate = raw; active = true; nextEpoch++; }
       if (kind === "revoke" && !history.has(raw)) active = false;
+      // A socket reset can make Chromium retry the initial POST itself. Keep
+      // the lost-response case above the replay test separate from this 503.
+      if (kind === "intent" && mode === "intent-unavailable") { response.writeHead(503).end(); return; }
       if (kind === "intent" && mode !== "lost-intent") records.add(raw);
       if (kind === "delegate" || kind === "revoke") history.set(raw, result);
       if (mode === `lost-${kind}`) { request.socket.destroy(); return; }
@@ -148,7 +180,7 @@ before(async () => {
   context = await chromium.launchPersistentContext(profile, { ...fullBrowserLaunchOptions(executable), headless: true }); page = await context.newPage();
 });
 beforeEach(async () => {
-  account = "player"; lookups = 0; submitted = [];
+  account = "player"; lookups = 0; submitted = []; replayPolicy = "disabled"; guardReads = 0;
   certificate = null; nextEpoch = 0; active = false; mode = "normal"; history = new Map(); requests = []; originals = []; records = new Set(); resumeEpochs = [];
   await page.goto(origin);
   await page.evaluate(async () => {
@@ -181,6 +213,10 @@ test("unknown revoke retries the durable original without erasing stored intents
   assert.equal((await page.evaluate(() => s.session.execute(s.action, "1000"))).retained, 1);
   mode = "lost-revoke"; await assert.rejects(page.evaluate(() => s.session.revoke()));
   const original = originals.at(-1); await boot(false); mode = "normal";
+  await page.evaluate(async () => { await persistOwner(); });
+  const beforeContinue = requests.length;
+  assert.equal(await continueFailureCode(), "revoke_pending");
+  assert.equal(requests.length, beforeContinue);
   // Another legitimate master registration advanced the registry after the lost revoke.
   certificate = await page.evaluate(async () => {
     const { loadBrowserGameProtocol } = await import("/src/browser_game_protocol.js");
@@ -340,6 +376,10 @@ test("rekey retains an unproven old epoch without copying it and refuses to skip
     const p = await openBrowserOrthogonalOutbox(s.config.partitionJson); try { const [v] = await p.pending();
       return { epoch: v.epoch(), original: Array.from(v.original()), certificate: Array.from(v.certificate()) }; } finally { p.close(); } });
   assert.deepEqual(after, packet);
+  await page.evaluate(async () => { await persistOwner(); });
+  assert.equal(await continueSaved(), "old_epoch_proof");
+  assert.equal(guardReads, 0);
+  assert.equal(requests.filter(v => v === "intent").length, before);
 });
 
 test("expired effective authority forbids action while master revocation still matches its stored row", { timeout: 10000 }, async () => {
@@ -375,10 +415,6 @@ test("existing owner and executor identity APIs retain their key scopes and sign
   assert.deepEqual(result, { stable: true, separate: true, verified: true }); assert.deepEqual(requests, []);
 });
 
-const continueSaved = () => page.evaluate(async () => {
-  const { continueBrowserOutbox } = await import("/src/browser_orthogonal_recovery.js");
-  return continueBrowserOutbox(new AbortController().signal);
-});
 test("deployed Continue reopens only the pinned account after page reload and reconciles the original", { timeout: 30000 }, async () => {
   await page.evaluate(async () => { await persistOwner(); await s.session.register(s.register); });
   mode = "lost-intent";
@@ -408,12 +444,38 @@ test("Continue never finishes a pending registration or initializes missing stat
   await assert.rejects(continueSaved(), /identity_missing/);
   await page.evaluate(async () => { await persistOwner(); });
   await assert.rejects(continueSaved(), /existing session required/);
+  assert.equal(await continueFailureCode(), "session_missing");
   assert.deepEqual(requests, []);
   mode = "lost-delegate";
   await assert.rejects(page.evaluate(() => s.session.register(s.register)));
   const before = requests.length;
   mode = "normal";
   await assert.rejects(continueSaved(), /existing session required/);
+  assert.equal(await continueFailureCode(), "delegate_pending");
   assert.equal(requests.length, before);
   assert.equal(await page.evaluate(async () => (await s.db.get(s.storeKey)).pending.kind), "delegate");
+});
+
+test("Continue retains an original across a running worker, failed lookup and mid-check account switch", { timeout: 30000 }, async () => {
+  await page.evaluate(async () => { await persistOwner(); await s.session.register(s.register); });
+  mode = "intent-unavailable";
+  await assert.rejects(page.evaluate(() => s.session.execute(s.action, "1000")));
+  assert.equal(submitted.length, 1);
+  const [original] = submitted;
+  await page.reload();
+  mode = "normal";
+  for (const [policy, failure] of [["running", /legacy_run_active/], ["unknown", /legacy_state_unknown/], ["switch", /account changed/]]) {
+    replayPolicy = policy;
+    await assert.rejects(continueSaved(), failure);
+    assert.deepEqual(submitted, [original]);
+    assert.equal(records.size, 0);
+  }
+  account = "player"; replayPolicy = "stopped";
+  assert.equal(await continueSaved(), "reconciled");
+  assert.deepEqual(submitted, [original, original]);
+  assert.equal(guardReads, 4);
+  replayPolicy = "unknown";
+  assert.equal(await continueSaved(), "reconciled");
+  assert.equal(guardReads, 4);
+  assert.deepEqual(submitted, [original, original]);
 });

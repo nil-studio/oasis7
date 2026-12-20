@@ -1,8 +1,11 @@
 //! Selected wake recovery retains the original prepared context and signed identity.
 use super::*;
 use crate::viewer::runtime_live::agent_service_io::*;
-use crate::world_service::wire::SchedulerOperationV1;
+use oasis7_client_api::legacy_world_service::{SchedulerOperationV1, WorldServicePayloadV1};
 use oasis7_client_api::world_service::*;
+use oasis7_game_client::{
+    read_projection::WorldReadProjectionV1, world_service_client::ClientWorldProfile,
+};
 #[path = "llm_sidecar_hosted_final_budget.rs"]
 mod final_budget;
 #[path = "llm_sidecar_hosted_resume_rejection.rs"]
@@ -37,7 +40,7 @@ impl HostedResume {
         &self,
         active: &ProviderContextState,
     ) -> bool {
-        super::service_orphan_recovery::same_provider_context(active, &self.context)
+        active == &self.context
     }
 
     fn operation(&self) -> SchedulerOperationV1 {
@@ -275,21 +278,16 @@ impl RuntimeLlmSidecar {
                 return Err("restored issued Resume signed checkpoint missing".into());
             }
             if let Some(pending) = &pending {
-                let crate::world_service::wire::WorldServicePayloadV1::Scheduler(signed) =
-                    &pending.payload
-                else {
+                let WorldServicePayloadV1::Scheduler(signed) = &pending.payload else {
                     return Err("restored Resume signed operation missing".into());
                 };
-                crate::world_service::verify_read_request("scheduler", signed)?;
+                verify_read_request("scheduler", signed)?;
                 if signed.request.operation != resume.operation()
-                    || crate::world_service::derive_correlation(
+                    || WorldReadProjectionV1::derive_correlation(
                         pending.correlation.key.world.clone(),
                         &pending.payload,
                     )? != pending.correlation
-                    || serde_json::to_value(pending.resume_context.as_ref())
-                        .map_err(|error| error.to_string())?
-                        != serde_json::to_value(Some(&resume.context))
-                            .map_err(|error| error.to_string())?
+                    || pending.resume_context.as_ref() != Some(&resume.context)
                     || pending.resume_current_context.as_ref() != Some(&resume.current)
                 {
                     return Err("restored Resume signed original mismatch".into());

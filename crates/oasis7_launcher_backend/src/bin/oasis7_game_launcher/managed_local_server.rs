@@ -40,7 +40,6 @@ pub(super) struct ManagedLocalOrigin {
 /// Independently verified launcher configuration, never derived from child stdout.
 /// The caller obtains these values before spawning, for example from a
 /// verified local preview provisioning receipt.
-// dark: #8603
 pub(super) struct ManagedLocalPin {
     world: WorldIdentity,
     service_public_key: ed25519_dalek::VerifyingKey,

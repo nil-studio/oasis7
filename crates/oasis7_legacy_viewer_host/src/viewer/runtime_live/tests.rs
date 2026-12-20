@@ -20,7 +20,6 @@ mod agent_memory_correction_control;
 mod auth_actions;
 #[cfg(feature = "test_tier_full")]
 mod auth_actions_collect_data;
-#[cfg(feature = "test_tier_full")]
 mod auth_actions_feedback;
 #[cfg(feature = "test_tier_full")]
 mod auth_actions_fragment_replenishment;
@@ -93,7 +92,6 @@ mod provider_settings;
 mod runtime_live_core;
 #[cfg(feature = "test_tier_full")]
 mod runtime_live_server_config;
-#[cfg(feature = "test_tier_full")]
 mod schedule_recipe_quote;
 #[cfg(feature = "test_tier_full")]
 mod smelter_affordability_debug;

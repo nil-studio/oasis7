@@ -264,7 +264,7 @@ fn serve_valid_page_then_change_read_deadline(
         page.validate().unwrap();
         let mut verifier = FormalReadVerifier::new(&trust, anchor).unwrap();
         assert!(matches!(
-            verify_formal_business_outcome_page::<crate::client::ServiceClientProfile>(
+            verify_formal_business_outcome_page::<WorldServiceProjection>(
                 &mut verifier,
                 &page,
                 &original_request,

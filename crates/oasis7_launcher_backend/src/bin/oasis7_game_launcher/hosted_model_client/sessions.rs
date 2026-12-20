@@ -50,7 +50,6 @@ impl State {
 pub(crate) struct ConnectionManager {
     sessions: Arc<dyn SessionAuthority>,
     clock: Arc<dyn Clock>,
-    limits: Limits,
     state: Mutex<State>,
 }
 
@@ -59,24 +58,12 @@ fn valid_text(s: &str) -> bool {
 }
 
 impl ConnectionManager {
-    pub(super) fn new(
-        sessions: Arc<dyn SessionAuthority>,
-        clock: Arc<dyn Clock>,
-        limits: Limits,
-    ) -> Result<Self, ConnectionError> {
-        if !limits.valid() {
-            return Err(ConnectionError::Invalid);
-        }
-        Ok(Self {
+    pub(super) fn new(sessions: Arc<dyn SessionAuthority>, clock: Arc<dyn Clock>) -> Self {
+        Self {
             sessions,
             clock,
-            limits,
             state: Mutex::default(),
-        })
-    }
-
-    pub(super) fn limits(&self) -> &Limits {
-        &self.limits
+        }
     }
 
     fn lock_current(&self) -> Result<MutexGuard<'_, State>, ConnectionError> {
@@ -243,6 +230,7 @@ impl ConnectionManager {
         {
             return Err(ConnectionError::CapacityExceeded);
         }
+        let limits = super::config::Limits::default();
         let snapshot = ConnectionSnapshot {
             id: format!("{:064x}", state.entries.len()),
             preset_id: preset_id.into(),
@@ -259,8 +247,8 @@ impl ConnectionManager {
             } else {
                 RunState::Stopped
             },
-            expires_at_ms: state.last_now.saturating_add(self.limits.lease_ms),
-            absolute_expires_at_ms: state.last_now.saturating_add(self.limits.absolute_ms),
+            expires_at_ms: state.last_now.saturating_add(limits.lease_ms),
+            absolute_expires_at_ms: state.last_now.saturating_add(limits.absolute_ms),
             budget: if active {
                 BudgetSnapshot {
                     calls: 2,
