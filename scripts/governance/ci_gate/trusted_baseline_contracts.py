@@ -481,11 +481,20 @@ def _execute_one_baseline_suite(root: Path, snapshot: Path, path: str, kind: str
         req_p.write_text(json.dumps({"ids": ids, "kind": kind, "path": path, "root": str(root), "snapshot": str(snapshot)}), encoding="utf-8")
         env = dict(os.environ)
         env.pop("PYTHONPATH", None)
-        if not env.get("OASIS7_CI_BIN") and not Path("/opt/oasis7-ci/1.3.0/bin/oasis7-ci").is_file():
-            for cand_bin in (root / "tools/oasis7-ci/target/release/oasis7-ci", root / "tools/oasis7-ci/target/debug/oasis7-ci"):
-                if cand_bin.is_file():
-                    env["OASIS7_CI_BIN"] = str(cand_bin)
-                    break
+        if not env.get("OASIS7_CI_BIN"):
+            import tomllib
+            pol = root / "ci/policy.toml"
+            ci_ver = tomllib.loads(pol.read_text(encoding="utf-8")).get("ci_version", "1.5.0") if pol.is_file() else "1.5.0"
+            prebuilt = Path("/opt/oasis7-ci") / str(ci_ver) / "bin/oasis7-ci"
+            if prebuilt.is_file():
+                env["OASIS7_CI_BIN"] = str(prebuilt)
+            else:
+                runner_tmp = os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()
+                shared_rel = Path(runner_tmp) / f"oasis7-ci-{ci_ver}-{os.getuid()}" / "release/oasis7-ci"
+                for cand_bin in (shared_rel, root / "tools/oasis7-ci/target/release/oasis7-ci", root / "tools/oasis7-ci/target/debug/oasis7-ci"):
+                    if cand_bin.is_file():
+                        env["OASIS7_CI_BIN"] = str(cand_bin)
+                        break
         proc = subprocess.run(
             [sys.executable, "-I", str(Path(__file__).resolve()), "_worker", "--request", str(req_p), "--witness", str(wit_p)],
             cwd=root,

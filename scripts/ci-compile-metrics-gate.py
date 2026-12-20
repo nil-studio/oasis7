@@ -73,45 +73,21 @@ def _resolve_oasis7_ci_bin() -> Path:
         return Path(env_bin)
     if _BIN_CACHE is not None and _supports_compile_metrics_gate(_BIN_CACHE):
         return _BIN_CACHE
-    runner_tmp = os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()
-    temp_target = Path(runner_tmp) / f"oasis7-ci-cmg-{os.getuid()}"
-    roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, REPOSITORY_ROOT, Path.cwd())))
-    candidates = [
-        Path("/opt/oasis7-ci/1.6.0/bin/oasis7-ci"),
-        Path("/opt/oasis7-ci/1.5.0/bin/oasis7-ci"),
-        temp_target / "release/oasis7-ci",
-        *(base / f"tools/oasis7-ci/target/{prof}/oasis7-ci" for base in roots for prof in ("release", "debug")),
-    ]
-    for cand in candidates:
-        if _supports_compile_metrics_gate(cand):
-            _BIN_CACHE = cand
-            return cand
-    build_env = {k: v for k, v in os.environ.items() if k != "RUSTC_WRAPPER"}
-    for base in roots:
-        for rel in ("third_party/oasis7-ci/Cargo.toml", "tools/oasis7-ci/Cargo.toml"):
-            manifest = base / rel
-            if manifest.is_file() and (manifest.parent / 'src/compile_metrics_gate.rs').is_file():
-                proc = _REAL_SUBPROCESS_RUN(
-                    [
-                        "cargo",
-                        "build",
-                        "--release",
-                        "--locked",
-                        "--offline",
-                        "--manifest-path",
-                        str(manifest),
-                        "--target-dir",
-                        str(temp_target),
-                    ],
-                    capture_output=True,
-                    text=True,
-                    env=build_env,
-                )
-                built = temp_target / "release/oasis7-ci"
-                if proc.returncode == 0 and _supports_compile_metrics_gate(built):
-                    _BIN_CACHE = built
-                    return built
-    raise RuntimeError("unable to resolve native oasis7-ci compile-metrics-gate binary")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_oasis7_bin_resolver", _SCRIPT_REPO_ROOT / "scripts/governance/ci_gate/binary_resolver.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    try:
+        _BIN_CACHE = mod.resolve_policy_oasis7_ci_bin(
+            _SCRIPT_REPO_ROOT,
+            REPOSITORY_ROOT,
+            check_fn=_supports_compile_metrics_gate,
+            subprocess_run=_REAL_SUBPROCESS_RUN,
+            required_source_rel="src/compile_metrics_gate.rs",
+        )
+        return _BIN_CACHE
+    except RuntimeError as exc:
+        raise RuntimeError("unable to resolve native oasis7-ci compile-metrics-gate binary") from exc
 
 
 def _prepare_comparison_input(path: Path, tmp_stack: tempfile.TemporaryDirectory | None = None) -> tuple[str, tempfile.TemporaryDirectory | None]:

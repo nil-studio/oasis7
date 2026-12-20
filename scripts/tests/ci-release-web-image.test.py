@@ -380,7 +380,7 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         for wf_rel in (".github/workflows/rust.yml", ".github/workflows/rust-full.yml"):
             drifted_viewer = dict(prod_files)
             drifted_viewer[wf_rel] = drifted_viewer[wf_rel].replace(
-                "          image_source=38969bea559bafa8e247ff2014f6bf572b98b574",
+                "          image_source=b3e45ebe600d07520c6bdbc615350f3d7ef27ae2",
                 "          image_source=acc7dcb68bbb9dd4458a305566d1ccd52cd648a5",
                 1,
             )
@@ -393,7 +393,7 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         drifted_py_digest = dict(prod_files)
         drifted_py_digest["scripts/package-release-runtime-container.py"] = drifted_py_digest[
             "scripts/package-release-runtime-container.py"
-        ].replace("24235ad808a0785f0fc881efd0ec241bb461bc23ee2f6c4de87f0fbf6e144e04", "f" * 64)
+        ].replace("6189a66e4726a72874f542c8096df518e9c84421e1a4288c3103bf55a94752ea", "f" * 64)
         with self.assertRaisesRegex(AssertionError, "ci-rust-package-runtime pin"):
             self.validate_manifest_and_consumers(
                 M.PUBLISHED_CI_BASE_IMAGES, drifted_py_digest, admission.FAMILIES
@@ -403,7 +403,7 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         drifted_leaf = dict(prod_files)
         drifted_leaf["docker/ci-base/ecs-oss/Dockerfile"] = drifted_leaf[
             "docker/ci-base/ecs-oss/Dockerfile"
-        ].replace("a45e0425156b23332a35e3023d0452d9b17ef66bb65b6a7501ab387b47491176", "e" * 64)
+        ].replace("107d82686c26d3c715e47fac5f7af58cc1a5ed4cec782cda797d1418af6ddf72", "e" * 64)
         with self.assertRaisesRegex(AssertionError, "ci-api-runtime pin"):
             self.validate_manifest_and_consumers(
                 M.PUBLISHED_CI_BASE_IMAGES, drifted_leaf, admission.FAMILIES
@@ -417,6 +417,85 @@ class PublishedBaseImageParityTests(unittest.TestCase):
             self.validate_manifest_and_consumers(
                 M.PUBLISHED_CI_BASE_IMAGES, prod_files, drifted_fam
             )
+
+
+
+
+class VersionAndImageCoherenceContractTests(unittest.TestCase):
+    """Fail-closed coherence checks tying ci/policy.toml:ci_version, resolvers, workflows, and GHCR image_source (#10246)."""
+
+    def test_policy_ci_version_matches_sealed_bundle_resolvers_workflows_and_image_source(self):
+        import importlib.util
+        import json
+        import subprocess
+        import tomllib
+
+        policy_doc = tomllib.loads((ROOT / "ci/policy.toml").read_text(encoding="utf-8"))
+        ci_ver = policy_doc["ci_version"]
+        tp_cargo = tomllib.loads((ROOT / "third_party/oasis7-ci/Cargo.toml").read_text(encoding="utf-8"))
+        self.assertEqual(tp_cargo["package"]["version"], ci_ver)
+        tp_manifest = json.loads((ROOT / "third_party/oasis7-ci/RELEASE_MANIFEST.json").read_text(encoding="utf-8"))
+        self.assertEqual(tp_manifest["ci_version"], ci_ver)
+
+        spec = importlib.util.spec_from_file_location("bin_res", ROOT / "scripts/governance/ci_gate/binary_resolver.py")
+        bin_res = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bin_res)
+        self.assertEqual(bin_res.read_policy_ci_version(ROOT), ci_ver)
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            (troot / "ci").mkdir()
+            (troot / "ci/policy.toml").write_text('ci_version = "9.8.7"\n', encoding="utf-8")
+            self.assertEqual(bin_res.read_policy_ci_version(troot), "9.8.7")
+
+        # No outer resolver script may hardcode /opt/oasis7-ci/1.x.y literals
+        resolver_files = (
+            "scripts/ci-full-result.py",
+            "scripts/governance/ci_gate/full_result_policy.py",
+            "scripts/governance/ci_gate/trusted_baseline_contracts.py",
+            "scripts/ci-ecs-cache.py",
+            "scripts/ci-tests.sh",
+            "scripts/ci-cache-policy.py",
+            "scripts/ci-cache-maintenance.py",
+            "scripts/ci-compile-metrics-gate.py",
+            "scripts/ci-test-artifacts.py",
+        )
+        for rel in resolver_files:
+            src = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIsNone(
+                re.search(r"/opt/oasis7-ci/[0-9]+\.[0-9]+\.[0-9]+/bin/oasis7-ci", src),
+                f"{rel} still hardcodes a semver /opt/oasis7-ci/<ver>/bin/oasis7-ci path",
+            )
+
+        # Workflow templates and rendered workflows must pin ci_version for direct OASIS7_CI_BIN fallbacks
+        for wf_rel in (
+            "ci/workflows/rust.yml.tmpl",
+            "ci/workflows/rust-full.yml.tmpl",
+            ".github/workflows/rust.yml",
+            ".github/workflows/rust-full.yml",
+        ):
+            wf_txt = (ROOT / wf_rel).read_text(encoding="utf-8")
+            for match in re.finditer(r"OASIS7_CI_BIN:-/opt/oasis7-ci/([0-9]+\.[0-9]+\.[0-9]+)/bin/oasis7-ci", wf_txt):
+                self.assertEqual(match.group(1), ci_ver, f"{wf_rel} pins stale OASIS7_CI_BIN fallback {match.group(1)} != {ci_ver}")
+
+        # Verify published GHCR base image_source baked tools/oasis7-ci matching ci/policy.toml:ci_version
+        checked_sources = {meta["image_source"] for meta in M.PUBLISHED_CI_BASE_IMAGES.values()}
+        for src_sha in sorted(checked_sources):
+            cat = subprocess.run(
+                ["git", "-C", str(ROOT), "cat-file", "-e", f"{src_sha}:tools/oasis7-ci/Cargo.toml"],
+                capture_output=True,
+                check=False,
+            )
+            if cat.returncode == 0:
+                baked_toml = subprocess.check_output(
+                    ["git", "-C", str(ROOT), "show", f"{src_sha}:tools/oasis7-ci/Cargo.toml"],
+                    text=True,
+                )
+                baked_ver = tomllib.loads(baked_toml)["package"]["version"]
+                self.assertEqual(
+                    baked_ver,
+                    ci_ver,
+                    f"GHCR image_source {src_sha} baked oasis7-ci v{baked_ver}, mismatching ci/policy.toml ci_version={ci_ver}",
+                )
 
 
 if __name__ == "__main__":

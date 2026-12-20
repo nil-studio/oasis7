@@ -1176,7 +1176,7 @@ jobs:
         name: Resolve formal selection with conservative old-baseline fallback
         run: |
           set -euo pipefail
-          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.3.0/bin/oasis7-ci}"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.5.0/bin/oasis7-ci}"
           if [[ -x "$oasis7_ci_bin" && -f "$RUNNER_TEMP/ci-authority/lane_policy.json" ]]; then
             "$oasis7_ci_bin" execute-lane formal-plan \
               --lane-policy "$RUNNER_TEMP/ci-authority/lane_policy.json" \
@@ -1260,7 +1260,7 @@ jobs:
           TESTED_SHA: ${{ steps.select.outputs.tested_sha }}
         run: |
           set -euo pipefail
-          image_source=38969bea559bafa8e247ff2014f6bf572b98b574
+          image_source=b3e45ebe600d07520c6bdbc615350f3d7ef27ae2
           compatible=false
           if [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
              git cat-file -e "${image_source}^{commit}" 2>/dev/null &&
@@ -1831,7 +1831,7 @@ jobs:
           [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           git cat-file -e "${POLICY_SHA}:scripts/cargo-dev-architecture.json"
-          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.3.0/bin/oasis7-ci}"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.5.0/bin/oasis7-ci}"
           [[ -x "$oasis7_ci_bin" ]]
           "$oasis7_ci_bin" check-graph --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --architecture-rules scripts/cargo-dev-architecture.json --plan-file "$RUNNER_TEMP/selection.json"
       - name: Enforce trusted oasis7-ci workspace graph and obligation reconcile
@@ -1913,7 +1913,11 @@ jobs:
             )"
             if [[ "$reconcile_active" == "true" ]]; then
               trusted_bin=""
-              if [[ -f /opt/oasis7-ci/1.3.0/bin/oasis7-ci ]]; then
+              if [[ -f /opt/oasis7-ci/1.5.0/bin/oasis7-ci ]]; then
+                trusted_bin="/opt/oasis7-ci/1.5.0/bin/oasis7-ci"
+              elif [[ -f /opt/oasis7-ci/1.4.0/bin/oasis7-ci ]]; then
+                trusted_bin="/opt/oasis7-ci/1.4.0/bin/oasis7-ci"
+              elif [[ -f /opt/oasis7-ci/1.3.0/bin/oasis7-ci ]]; then
                 trusted_bin="/opt/oasis7-ci/1.3.0/bin/oasis7-ci"
               elif [[ -f /opt/oasis7-ci/1.1.1/bin/oasis7-ci ]]; then
                 trusted_bin="/opt/oasis7-ci/1.1.1/bin/oasis7-ci"
@@ -1953,7 +1957,7 @@ jobs:
           if [[ ! -s "$supplement" ]]; then
             echo '{"schema_version":1}' >"$supplement"
           fi
-          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.3.0/bin/oasis7-ci}"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.5.0/bin/oasis7-ci}"
           [[ -x "$oasis7_ci_bin" ]]
           env -u RUSTC_WRAPPER cargo fetch --locked
           if "$oasis7_ci_bin" check-graph --architecture-rules scripts/cargo-dev-architecture.json --architecture-supplement "$supplement" --plan-file "$RUNNER_TEMP/selection.json" --json >"$report"; then
@@ -3267,7 +3271,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.3.0/bin/oasis7-ci}"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.5.0/bin/oasis7-ci}"
           if [[ -x "$oasis7_ci_bin" && -f "$RUNNER_TEMP/ci-authority/lane_policy.json" ]]; then
             "$oasis7_ci_bin" execute-lane formal-plan \
               --lane-policy "$RUNNER_TEMP/ci-authority/lane_policy.json" \
@@ -5705,7 +5709,7 @@ jobs:
                   if error.code not in (None, 0):
                       raise
           import subprocess, tempfile as _tf
-          oasis7_ci_bin = os.environ.get('OASIS7_CI_BIN') or '/opt/oasis7-ci/1.3.0/bin/oasis7-ci'
+          oasis7_ci_bin = os.environ.get('OASIS7_CI_BIN') or '/opt/oasis7-ci/1.5.0/bin/oasis7-ci'
           if os.path.isfile(oasis7_ci_bin) and os.access(oasis7_ci_bin, os.X_OK) and (authority / 'gate_policy.json').is_file():
               with _tf.NamedTemporaryFile('w', encoding='utf-8', dir=str(temp), prefix='full-needs.', delete=True) as nf:
                   nf.write(os.environ['NEEDS'])
