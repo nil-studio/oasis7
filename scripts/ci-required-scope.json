@@ -217,7 +217,8 @@
       "oasis7_world_state",
       "oasis7_world_incremental",
       "oasis7_world_projection",
-      "oasis7_world_service"
+      "oasis7_world_service",
+      "oasis7_world_service_orthogonal_blob"
     ]
   },
   "ordinary_required_companions": {
@@ -1157,6 +1158,15 @@
         "elapsed_ms": 15814
       },
       {
+        "package": "oasis7_world_service_orthogonal_blob",
+        "target_kind": "lib",
+        "target_name": "oasis7_world_service_orthogonal_blob",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8000
+      },
+      {
         "package": "oasis7_world_service",
         "target_kind": "test",
         "target_name": "runtime_seed_seam_contract",
@@ -1976,6 +1986,7 @@
     "oasis7_world_incremental",
     "oasis7_world_projection",
     "oasis7_world_service",
+    "oasis7_world_service_orthogonal_blob",
     "scenario_test_runner",
     "oasis7_chain_runtime",
     "oasis7_legacy_viewer_host",
@@ -3585,12 +3596,12 @@
   ],
   "package_capabilities_version": 1,
   "scoped_h2_consumer": {
-    "package": "oasis7_world_service",
-    "manifest": "crates/oasis7_world_service/Cargo.toml"
+    "package": "oasis7_world_service_orthogonal_blob",
+    "manifest": "crates/oasis7_world_service_orthogonal_blob/Cargo.toml"
   },
   "scoped_rustls_consumer": {
-    "package": "oasis7_world_service",
-    "manifest": "crates/oasis7_world_service/Cargo.toml"
+    "package": "oasis7_world_service_orthogonal_blob",
+    "manifest": "crates/oasis7_world_service_orthogonal_blob/Cargo.toml"
   },
   "package_capabilities": {
     "action_seed_codegen": {
@@ -4050,6 +4061,9 @@
     "oasis7_world_service": {
       "ordinary_package": true
     },
+    "oasis7_world_service_orthogonal_blob": {
+      "ordinary_package": true
+    },
     "oasis7_world_state": {
       "ordinary_package": true,
       "inline_dedicated_partition": true,
@@ -4128,6 +4142,9 @@
       "oasis7_required"
     ],
     "oasis7_world_service": [
+      "oasis7_required"
+    ],
+    "oasis7_world_service_orthogonal_blob": [
       "oasis7_required"
     ],
     "oasis7_simulator": [

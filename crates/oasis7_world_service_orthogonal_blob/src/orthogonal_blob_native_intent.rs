@@ -7,10 +7,10 @@ use oasis7_client_api::orthogonal_control::MAX_CONTROL_BYTES;
 use oasis7_proto::{
     memory_budget::ReservedValue,
     orthogonal_intent::{
-        IntentEnvelope, MAX_INTENT_BYTES, SessionDelegationCert, SessionRevocation,
+        IntentEnvelope, MAX_INTENT_BYTES, SessionAuthorityView, SessionDelegationCert,
+        SessionRevocation,
     },
 };
-use oasis7_runtime::stage_s1::host_contract::SessionAuthorityView;
 
 // dark: #8602
 pub enum NativeControl<'a> {

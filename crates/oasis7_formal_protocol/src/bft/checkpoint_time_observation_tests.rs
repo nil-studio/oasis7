@@ -128,7 +128,10 @@ fn signed_clock_exact_retry_and_refusals() {
     };
     let observed = read(&bytes).unwrap();
     assert_eq!(observed.body(), &original);
-    assert!(observed.candidate_interval(None).is_err());
+    assert_eq!(
+        observed.candidate_interval(None).unwrap_err(),
+        "checkpoint protected elapsed continuity unavailable"
+    );
     let mut sample = BftCheckpointTimeContinuityV1 {
         challenge: challenge(),
         elapsed_upper_ms: 3,
@@ -148,14 +151,28 @@ fn signed_clock_exact_retry_and_refusals() {
     assert!(interval.within_window(41, 46));
     assert!(!interval.within_window(41, 45));
     sample.elapsed_upper_ms = 4;
-    assert!(observed.candidate_interval(Some(&sample)).is_err());
+    assert_eq!(
+        observed.candidate_interval(Some(&sample)).unwrap_err(),
+        "checkpoint UTC uncertainty or protected floor rejected"
+    );
+    sample.elapsed_upper_ms = 6;
+    assert_eq!(
+        observed.candidate_interval(Some(&sample)).unwrap_err(),
+        "checkpoint time observation elapsed bound exceeded"
+    );
     sample.elapsed_upper_ms = 3;
     sample.utc_lower_floor_unix_ms = 46;
-    assert!(observed.candidate_interval(Some(&sample)).is_err());
+    assert_eq!(
+        observed.candidate_interval(Some(&sample)).unwrap_err(),
+        "checkpoint UTC uncertainty or protected floor rejected"
+    );
     sample.utc_lower_floor_unix_ms = 41;
     let previous = sample.previous_observation.as_mut().unwrap();
     previous.time_generation = 8;
-    assert!(observed.candidate_interval(Some(&sample)).is_err());
+    assert_eq!(
+        observed.candidate_interval(Some(&sample)).unwrap_err(),
+        "checkpoint time observation conflicts with protected history"
+    );
     sample
         .previous_observation
         .as_mut()
@@ -166,7 +183,10 @@ fn signed_clock_exact_retry_and_refusals() {
         .as_mut()
         .unwrap()
         .observation_digest = h(99);
-    assert!(observed.candidate_interval(Some(&sample)).is_err());
+    assert_eq!(
+        observed.candidate_interval(Some(&sample)).unwrap_err(),
+        "checkpoint time observation conflicts with protected history"
+    );
     sample
         .previous_observation
         .as_mut()
@@ -192,16 +212,31 @@ fn signed_clock_exact_retry_and_refusals() {
     ] {
         let mut changed = serde_json::to_value(&original).unwrap();
         changed[field] = value;
-        assert!(
-            read(&signed("time-observation", &changed, 119)).is_err(),
+        let expected_err = if field.starts_with("utc_") {
+            "checkpoint time observation exceeds source interval bounds"
+        } else {
+            "checkpoint time observation identity or challenge mismatch"
+        };
+        assert_eq!(
+            read(&signed("time-observation", &changed, 119)).unwrap_err(),
+            expected_err,
             "{field}"
         );
     }
-    assert!(read(&signed("time-observation", &original, 118)).is_err());
+    assert_eq!(
+        read(&signed("time-observation", &original, 118)).unwrap_err(),
+        "checkpoint time observation signature rejected"
+    );
     let mut trailing = bytes.clone();
     trailing.push(0);
-    assert!(read(&trailing).is_err());
-    assert!(read(&vec![0; 65_537]).is_err());
+    assert_eq!(
+        read(&trailing).unwrap_err(),
+        "trailing checkpoint time observation bytes"
+    );
+    assert_eq!(
+        read(&vec![0; 65_537]).unwrap_err(),
+        "invalid bounded checkpoint time observation framing"
+    );
     assert_eq!(read(&bytes).unwrap().digest(), observed.digest());
 }
 
@@ -315,15 +350,31 @@ fn exact_safety_originals_and_capacity() {
         policy.check_safety_constraint_originals(pin, old, stake)
     };
     check(&pin, b"old", b"stake").unwrap();
-    for (old, stake) in [
-        (b"".as_slice(), b"stake".as_slice()),
-        (b"bad".as_slice(), b"stake".as_slice()),
-        (b"old".as_slice(), b"bad".as_slice()),
-        (b"old".as_slice(), vec![1; 65_536].as_slice()),
+    for (old, stake, expected_sub) in [
+        (b"".as_slice(), b"stake".as_slice(), "checkpoint safety"),
+        (
+            b"bad".as_slice(),
+            b"stake".as_slice(),
+            "checkpoint old key constraint original digest mismatch",
+        ),
+        (
+            b"old".as_slice(),
+            b"bad".as_slice(),
+            "checkpoint stake constraint original digest mismatch",
+        ),
+        (
+            b"old".as_slice(),
+            vec![1; 65_536].as_slice(),
+            "checkpoint safety",
+        ),
     ] {
-        assert!(check(&pin, old, stake).is_err());
+        let err = check(&pin, old, stake).unwrap_err();
+        assert!(err.contains(expected_sub), "{err}");
     }
-    assert!(check(&h(99), b"old", b"stake").is_err());
+    assert_eq!(
+        check(&h(99), b"old", b"stake").unwrap_err(),
+        "checkpoint safety constraints policy differs from independent pin"
+    );
     check(&pin, b"old", b"stake").unwrap();
 }
 
@@ -415,7 +466,7 @@ fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
         prepared.status_digest()
     );
 
-    assert!(
+    assert_eq!(
         check(
             &previous_bytes,
             &h(99),
@@ -425,9 +476,10 @@ fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
             Some(&continuity),
             b"old",
         )
-        .is_err()
+        .unwrap_err(),
+        "checkpoint predecessor differs from independent floor"
     );
-    assert!(
+    assert_eq!(
         check(
             &previous_bytes,
             &previous_digest,
@@ -437,9 +489,10 @@ fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
             None,
             b"old",
         )
-        .is_err()
+        .unwrap_err(),
+        "checkpoint protected continuity is required"
     );
-    assert!(
+    assert_eq!(
         check(
             &previous_bytes,
             &previous_digest,
@@ -449,11 +502,12 @@ fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
             Some(&continuity),
             b"modified",
         )
-        .is_err()
+        .unwrap_err(),
+        "checkpoint old key constraint original digest mismatch"
     );
     let mut wrong_challenge = challenge();
     wrong_challenge.observation_nonce = h(100);
-    assert!(
+    assert_eq!(
         check(
             &previous_bytes,
             &previous_digest,
@@ -463,12 +517,13 @@ fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
             Some(&continuity),
             b"old",
         )
-        .is_err()
+        .unwrap_err(),
+        "checkpoint time observation identity or challenge mismatch"
     );
 
     let mut rollback = current.clone();
     rollback.status_sequence = 0;
-    assert!(
+    assert_eq!(
         check(
             &previous_bytes,
             &previous_digest,
@@ -478,11 +533,12 @@ fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
             Some(&continuity),
             b"old",
         )
-        .is_err()
+        .unwrap_err(),
+        "checkpoint issuer status sequence rollback or conflict"
     );
     let mut revoked = current.clone();
     revoked.issuer_keys[0].revoked_at_unix_ms = Some(40);
-    assert!(
+    assert_eq!(
         check(
             &previous_bytes,
             &previous_digest,
@@ -492,11 +548,12 @@ fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
             Some(&continuity),
             b"old",
         )
-        .is_err()
+        .unwrap_err(),
+        "checkpoint issuer status has insufficient eligible keys"
     );
     let mut expired = current.clone();
     expired.expires_at_unix_ms = 45;
-    assert!(
+    assert_eq!(
         check(
             &previous_bytes,
             &previous_digest,
@@ -506,11 +563,12 @@ fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
             Some(&continuity),
             b"old",
         )
-        .is_err()
+        .unwrap_err(),
+        "checkpoint signed observation outside issuer status window"
     );
     let mut missing_history = continuity.clone();
     missing_history.previous_observation = None;
-    assert!(
+    assert_eq!(
         check(
             &previous_bytes,
             &previous_digest,
@@ -520,7 +578,8 @@ fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
             Some(&missing_history),
             b"old",
         )
-        .is_err()
+        .unwrap_err(),
+        "checkpoint renewal requires protected time history"
     );
     // A failed candidate is not retained as an authority: the original read
     // still works after a valid signed original and continuation are restored.

@@ -10,12 +10,23 @@
     }
   },
   "binary_dependencies": {
-    "runtime-tests": ["runtime", "endpoint"],
-    "distfs-tests": ["endpoint"]
+    "runtime-tests": [
+      "runtime",
+      "endpoint"
+    ],
+    "distfs-tests": [
+      "endpoint"
+    ]
   },
   "script_dependencies": {
-    "local-node-lifecycle.test.sh": ["runtime", "runtime-tests"],
-    "legacy-observer-migration.test.sh": ["runtime", "runtime-tests"]
+    "local-node-lifecycle.test.sh": [
+      "runtime",
+      "runtime-tests"
+    ],
+    "legacy-observer-migration.test.sh": [
+      "runtime",
+      "runtime-tests"
+    ]
   },
   "suites": {
     "runtime-protocol": [
@@ -234,5 +245,65 @@
       "execution_bridge_real_tests::real_execution_bridge::formal_snapshot::tests::sparse_snapshot_history_uses_bounded_checkpoints_and_exact_expanded_state_roots": 1,
       "formal_live_history::governance_history::tests::governance_history_missing_middle_publication_restores_from_authenticated_native_pair": 2
     }
+  },
+  "artifact_policy": {
+    "shards": [
+      "runtime-protocol",
+      "world-history",
+      "healthy-set",
+      "storage-recovery",
+      "lifecycle-cli"
+    ],
+    "default_snapshot_regressions": [
+      [
+        "viewer-snapshot-tests",
+        "snapshot_progress::"
+      ]
+    ],
+    "formal_components": [
+      "formal-debug",
+      "formal-endpoint"
+    ],
+    "storage_components": {
+      "storage-required": [
+        "formal-required"
+      ],
+      "storage-executables": [
+        "runtime",
+        "endpoint"
+      ],
+      "storage-tests": [
+        "distfs-tests",
+        "storage-libs"
+      ]
+    },
+    "harness_timeouts_seconds": {
+      "ordinary_fast_native": 600,
+      "ordinary_medium_partition": 1500,
+      "formal_process": 1500,
+      "default": 2400,
+      "slow_runtime": 1200
+    },
+    "slow_runtime_scheduling_floor_ms": 85000,
+    "ordinary_exclusive_runtime_cases": [
+      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_actual_world_noise_follower_installs_at_h_plus_two",
+      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit",
+      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::rotation_cases::bootstrap_rotation_live_cases::wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote"
+    ],
+    "ordinary_slow_runtime_cases": [
+      "tests::agent_cognition_commit_marker_work::paid_cold_receipt_membership_uses_native_markers_and_exact_signed_pairs",
+      "world::cognition_expiry::continuation_writes::tests::continuation_writer_matches_hot_and_rejects_a_late_unfunded_write",
+      "world::cognition_expiry::fields::tests::paid_expiry_pair_handles_pending_noop_and_saturated_tick_bounds",
+      "world::cognition_expiry::fields::tests::paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix",
+      "world::cognition_expiry::fields::tests::paid_expiry_pair_rejects_forged_clock_and_stale_journal_guards",
+      "world::cognition_expiry::scheduler_writes::tests::scheduler_expiry_publishes_exact_native_mixed_bucket_and_legacy_images",
+      "world::cognition_expiry::scheduler_writes::tests::scheduler_expiry_publishes_positional_legacy_root_replacement_image",
+      "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_duplicate_and_malformed_binding_diagnostics",
+      "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_in_flight_only_original",
+      "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_positional_scheduler_original",
+      "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_rejects_stale_cancelled_foreign_and_wrong_parent_bindings",
+      "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics",
+      "world::cognition_orchestration::persisted_wake_authority::paid::tests::native_persisted_authority_validates_whole_proof_ledger_bindings"
+    ]
   }
 }
