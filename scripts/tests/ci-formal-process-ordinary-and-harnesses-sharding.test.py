@@ -30,14 +30,17 @@ if _base is None:
     sys.modules["ci_formal_process_ordinary_harnesses_base"] = _base
     _BASE_SPEC.loader.exec_module(_base)
 
-for _attr in (
-    "HERE", "module", "artifacts", "run", "compile_rust_fixture",
-    "fast_execution_selection", "risk_target_selection", "fast_target",
-    "fast_target_selection", "fast_target_binary", "inline_execution_selection",
-    "OrdinaryRuntimeLibtestBuildTests",
-):
-    if hasattr(_base, _attr):
-        globals()[_attr] = getattr(_base, _attr)
+for _k, _v in list(_base.__dict__.items()):
+    if not _k.startswith("__"):
+        globals().setdefault(_k, _v)
+
+
+def load_tests(loader, tests, pattern):
+    suite = unittest.TestSuite()
+    for _cls in list(globals().values()):
+        if isinstance(_cls, type) and issubclass(_cls, unittest.TestCase) and _cls is not unittest.TestCase and _cls.__module__ == __name__:
+            suite.addTests(loader.loadTestsFromTestCase(_cls))
+    return suite
 
 
 class FullFastBatchTests(unittest.TestCase):

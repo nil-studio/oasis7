@@ -1564,13 +1564,17 @@ class SameConfigFingerprintReportTests(unittest.TestCase):
 
 
 _SHARDING_PATH = Path(__file__).with_name("ci-formal-process-ordinary-and-harnesses-sharding.test.py").resolve()
-if not any(getattr(m, "__file__", None) and Path(m.__file__).resolve() == _SHARDING_PATH for m in list(sys.modules.values())):
+_sharding = next(
+    (m for m in list(sys.modules.values()) if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _SHARDING_PATH),
+    None,
+)
+if _sharding is None:
     _SHARDING_SPEC = importlib.util.spec_from_file_location("ci_formal_process_ordinary_harnesses_sharding", _SHARDING_PATH)
     _sharding = importlib.util.module_from_spec(_SHARDING_SPEC)
     sys.modules["ci_formal_process_ordinary_harnesses_sharding"] = _sharding
     _SHARDING_SPEC.loader.exec_module(_sharding)
-    FullFastBatchTests = _sharding.FullFastBatchTests
-    OrdinaryCandidateShardingAndSlowTailTests = _sharding.OrdinaryCandidateShardingAndSlowTailTests
+FullFastBatchTests = _sharding.FullFastBatchTests
+OrdinaryCandidateShardingAndSlowTailTests = _sharding.OrdinaryCandidateShardingAndSlowTailTests
 
 
 if __name__ == '__main__':

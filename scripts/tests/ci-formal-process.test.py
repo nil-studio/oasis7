@@ -1420,13 +1420,17 @@ if os.environ['FAILED'] == action:
 
 
 _COMP_CACHE_PATH = Path(__file__).with_name("ci-formal-process-components-and-cache.test.py").resolve()
-if not any(getattr(m, "__file__", None) and Path(m.__file__).resolve() == _COMP_CACHE_PATH for m in list(sys.modules.values())):
+_comp_cache = next(
+    (m for m in list(sys.modules.values()) if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _COMP_CACHE_PATH),
+    None,
+)
+if _comp_cache is None:
     _COMP_CACHE_SPEC = importlib.util.spec_from_file_location("ci_formal_process_components_and_cache", _COMP_CACHE_PATH)
     _comp_cache = importlib.util.module_from_spec(_COMP_CACHE_SPEC)
     sys.modules["ci_formal_process_components_and_cache"] = _comp_cache
     _COMP_CACHE_SPEC.loader.exec_module(_comp_cache)
-    for _cls_name in ("Coverage", "FormalBuildComponents", "BuildDiagnostics", "ParallelFormalExecution", "UnhashedLibraryCache", "WorkspaceInputPaths", "Process"):
-        globals()[_cls_name] = getattr(_comp_cache, _cls_name)
+for _cls_name in ("Coverage", "FormalBuildComponents", "BuildDiagnostics", "ParallelFormalExecution", "UnhashedLibraryCache", "WorkspaceInputPaths", "Process"):
+    globals()[_cls_name] = getattr(_comp_cache, _cls_name)
 
 
 if __name__ == '__main__':
