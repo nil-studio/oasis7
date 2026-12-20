@@ -1,9 +1,7 @@
 use super::*;
 use crate::{
-    incremental_field_presence::PresenceRecordV1,
     incremental_record_genesis_shared::{
-        build_record_genesis_body_v1, emit_metadata_and_format_marker, write_record_metadata,
-        write_record_root,
+        build_record_genesis_body_v1, emit_metadata_and_format_marker, write_record_root,
     },
     incremental_record_tree::{self, RecordTreeLabelsV1, RecordTreeWritePolicyV1},
 };
@@ -39,12 +37,6 @@ pub(super) const LABELS: RecordTreeLabelsV1 = RecordTreeLabelsV1 {
     page: "main token policy page",
     write_allowance: "main token policy write allowance",
 };
-pub(super) fn metadata<W: ValueNodeWriter, C: FnMut() -> bool>(
-    kind: MainTokenPolicyKindV1,
-    ctx: &mut MemberRecordWriteContext<'_, W, C>,
-) -> Result<PresenceRecordV1, MemberRecordError> {
-    write_record_metadata(kind.descriptor()?, ctx)
-}
 pub(super) fn root<W: ValueNodeWriter, C: FnMut() -> bool>(
     key: MainTokenPolicyKeyV1<'_>,
     child: StateRootV1,
