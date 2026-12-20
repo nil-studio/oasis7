@@ -436,6 +436,10 @@ class VersionAndImageCoherenceContractTests(unittest.TestCase):
         self.assertEqual(tp_cargo["package"]["version"], ci_ver)
         tp_manifest = json.loads((ROOT / "third_party/oasis7-ci/RELEASE_MANIFEST.json").read_text(encoding="utf-8"))
         self.assertEqual(tp_manifest["ci_version"], ci_ver)
+        self.assertRegex(tp_manifest["linux_x86_64_bin_sha256"], r"^[0-9a-f]{64}$")
+        for tmpl_rel in ("ci/workflows/rust.yml.tmpl", "ci/workflows/rust-full.yml.tmpl"):
+            tmpl_src = (ROOT / tmpl_rel).read_text(encoding="utf-8")
+            self.assertIn("pb_mf.get('linux_x86_64_bin_sha256') != tb_mf.get('linux_x86_64_bin_sha256')", tmpl_src)
 
         spec = importlib.util.spec_from_file_location("bin_res", ROOT / "scripts/governance/ci_gate/binary_resolver.py")
         bin_res = importlib.util.module_from_spec(spec)

@@ -410,11 +410,25 @@ jobs:
               if (trusted_bundle / 'RELEASE_MANIFEST.json').is_file():
                   from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
                   prebuilt_root = Path('/opt/oasis7-ci')
+                  use_prebuilt = prebuilt_root.is_dir()
+                  if use_prebuilt:
+                      try:
+                          tb_mf = json.loads((trusted_bundle / 'RELEASE_MANIFEST.json').read_text(encoding='utf-8'))
+                          pb_mf_p = prebuilt_root / str(tb_mf.get('ci_version', '')) / 'RELEASE_MANIFEST.json'
+                          if pb_mf_p.is_file() and not pb_mf_p.is_symlink():
+                              pb_mf = json.loads(pb_mf_p.read_text(encoding='utf-8'))
+                              if not isinstance(pb_mf, dict) or (
+                                  pb_mf.get('source_tree_sha256') != tb_mf.get('source_tree_sha256')
+                                  or pb_mf.get('linux_x86_64_bin_sha256') != tb_mf.get('linux_x86_64_bin_sha256')
+                              ):
+                                  use_prebuilt = False
+                      except Exception:
+                          pass
                   try:
                       bin_res = resolve_or_bootstrap_binary(
                           trusted_bundle,
                           cache_root=Path(tmp_str) / 'oasis7-ci-bin-cache',
-                          prebuilt_bin_dir=prebuilt_root if prebuilt_root.is_dir() else None,
+                          prebuilt_bin_dir=prebuilt_root if use_prebuilt else None,
                           max_bootstrap_seconds=30.0,
                       )
                       bin_path = bin_res.binary_path
