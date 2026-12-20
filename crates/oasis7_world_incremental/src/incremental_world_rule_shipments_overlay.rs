@@ -1,14 +1,18 @@
 use super::*;
 use crate::{
     incremental_expected_bytes::Compare,
-    incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup},
+    incremental_field_overlay::{
+        WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, commit_overlay_slot_write, lookup,
+        poll_combined_cancel, read_ordinary_overlay, resolve_with_write_cancel,
+        validate_ordinary_write_overlay,
+    },
     incremental_inventory_value_read::InventoryValueReader,
     incremental_world_rule_parent::read_parent_overlay,
 };
-use oasis7_formal_protocol::incremental_execution::{
-    ExecutionFence, ExecutionTransaction, PreparedGuard,
+use oasis7_formal_protocol::{
+    incremental_execution::{ExecutionFence, ExecutionTransaction, PreparedGuard},
+    incremental_state::StateNamespaceV1,
 };
-use oasis7_proto::memory_budget::MemoryClass;
 fn resolve<
     M: MerkleNodeReader,
     R: ValueNodeReader,
@@ -58,30 +62,11 @@ pub fn read_world_rule_shipment_overlay_v1<
     max_payload_bytes: u64,
     outputs: &mut [&mut dyn Write; 4],
 ) -> Result<WorldRuleShipmentValueV1, WorldFieldOverlayErrorV1> {
-    let mut records = InventoryValueReader {
-        values: &mut context.values,
-        key_work: context.key_work,
-        semantic_bytes: context.semantic_bytes,
-        record_bytes: context.record_bytes,
-        cancelled: &mut context.cancelled,
-    };
-    let error = &mut context.take_state_error;
-    context.transaction.contribute(|transaction| {
-        if records.values.class != MemoryClass::Ordinary
-            || !transaction.uses_budget(records.values.memory)
-        {
-            return Err(ValueTreeError::Invalid("world rule shipment overlay pool/class").into());
-        }
-        resolve(
-            key,
-            transaction,
-            &mut records,
-            error,
-            max_payload_bytes,
-            outputs,
-        )
-        .map(|(_, value)| value)
-    })
+    read_ordinary_overlay(
+        context,
+        "world rule shipment overlay pool/class",
+        |tx, rec, err| resolve(key, tx, rec, err, max_payload_bytes, outputs).map(|(_, v)| v),
+    )
 }
 #[derive(Debug, Clone, Copy)]
 pub enum WorldRuleShipmentExpectedV1<'a> {
@@ -131,46 +116,39 @@ pub fn change_world_rule_shipment_overlay_v1<
         WorldRuleShipmentExpectedV1::Value(value) => Some(value),
         _ => None,
     };
-    let texts = before
-        .map(|value| {
-            [
-                value.authorization_id.as_str(),
-                value.batch_id.as_str(),
-                value.beneficiary_id.as_str(),
-                value.lineage_id.as_str(),
-            ]
-        })
-        .unwrap_or([""; 4]);
+    let texts = before.map_or([""; 4], |v| {
+        [
+            v.authorization_id.as_str(),
+            v.batch_id.as_str(),
+            v.beneficiary_id.as_str(),
+            v.lineage_id.as_str(),
+        ]
+    });
     let cancelled = &mut context.cancelled;
     let error = &mut context.take_state_error;
     context.transaction.contribute(|transaction| {
-        transaction.validate_guard(guard, live)?;
-        if context.values.class != MemoryClass::Ordinary
-            || !transaction.uses_budget(context.values.memory)
-            || !transaction.uses_budget(write.memory)
-        {
-            return Err(ValueTreeError::Invalid("world rule shipment overlay pool/class").into());
-        }
+        validate_ordinary_write_overlay(
+            transaction,
+            &context.values,
+            write.memory,
+            guard,
+            live,
+            "world rule shipment overlay pool/class",
+        )?;
         let mut compares = texts.map(|text| Compare::new(text.as_bytes()));
         let (keys, current) = {
             let [a, b, c, d] = &mut compares;
             let mut outputs: [&mut dyn Write; 4] = [a, b, c, d];
-            let mut cancel = || cancelled() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut cancel,
-            };
-            resolve(
-                key,
-                transaction,
-                &mut records,
-                error,
-                max_current_payload_bytes,
-                &mut outputs,
-            )?
+            resolve_with_write_cancel!(context, cancelled, write, |records| {
+                resolve(
+                    key,
+                    transaction,
+                    &mut records,
+                    error,
+                    max_current_payload_bytes,
+                    &mut outputs,
+                )?
+            })
         };
         let valid = match (current, expected) {
             (WorldRuleShipmentValueV1::RulesAbsent, WorldRuleShipmentExpectedV1::RulesAbsent)
@@ -194,9 +172,7 @@ pub fn change_world_rule_shipment_overlay_v1<
             }
             _ => false,
         };
-        if cancelled() || (write.cancelled)() {
-            return Err(ValueTreeError::Cancelled.into());
-        }
+        poll_combined_cancel(cancelled, &mut write.cancelled)?;
         if !valid {
             return Err(ValueTreeError::Invalid("world rule shipment expected value").into());
         }
@@ -204,13 +180,10 @@ pub fn change_world_rule_shipment_overlay_v1<
             return Err(ValueTreeError::Invalid("world rule shipment cannot create parent").into());
         }
         if before == after {
-            if cancelled() || (write.cancelled)() {
-                return Err(ValueTreeError::Cancelled.into());
-            }
+            poll_combined_cancel(cancelled, &mut write.cancelled)?;
             return Ok(false);
         }
-        let old = before.map(payloads);
-        let new = after.map(payloads);
+        let (old, new) = (before.map(payloads), after.map(payloads));
         for (index, column) in COLUMNS.into_iter().enumerate() {
             let unchanged = old
                 .as_ref()
@@ -218,20 +191,19 @@ pub fn change_world_rule_shipment_overlay_v1<
                 .is_some_and(|(old, new)| equal(old[index], new[index]));
             // Equal Text columns may require a long borrowed byte comparison.
             // Observe cancellation before skipping an unchanged column.
-            if cancelled() || (write.cancelled)() {
-                return Err(ValueTreeError::Cancelled.into());
-            }
+            poll_combined_cancel(cancelled, &mut write.cancelled)?;
             if unchanged {
                 continue;
             }
             let root = if let Some(new) = &new {
+                let write_cancelled = &mut write.cancelled;
                 let mut combined = MemberRecordWriteContext {
                     sink: &mut *write.sink,
                     memory: write.memory,
                     io: &mut *write.io,
                     key_work: &mut *write.key_work,
                     limits: write.limits,
-                    cancelled: || cancelled() || (write.cancelled)(),
+                    cancelled: || cancelled() || write_cancelled(),
                 };
                 let record =
                     SupplyRecordKeyV1::Shipment(key).write(column, new[index], &mut combined)?;
@@ -242,21 +214,16 @@ pub fn change_world_rule_shipment_overlay_v1<
             } else {
                 None
             };
-            if cancelled() || (write.cancelled)() {
-                return Err(ValueTreeError::Cancelled.into());
-            }
-            transaction.write(
-                oasis7_formal_protocol::incremental_state::StateNamespaceV1::Authorization,
-                keys[index].0.as_bytes(),
+            commit_overlay_slot_write(
+                transaction,
+                StateNamespaceV1::Authorization,
+                &keys[index].0,
                 root,
+                cancelled,
+                &mut write.cancelled,
             )?;
-            if cancelled() || (write.cancelled)() {
-                return Err(ValueTreeError::Cancelled.into());
-            }
         }
-        if cancelled() || (write.cancelled)() {
-            return Err(ValueTreeError::Cancelled.into());
-        }
+        poll_combined_cancel(cancelled, &mut write.cancelled)?;
         Ok(true)
     })
 }
