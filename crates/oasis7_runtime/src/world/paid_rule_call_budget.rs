@@ -295,9 +295,9 @@ fn upper(call: &PreparedSerialCall<'_>) -> LogicalUsage {
 
 // The worker needs separate callbacks for polling, work and allocation.
 // Never keep a context borrow across a call into the worker.
-struct Admission<'a, B> {
-    ctx: RefCell<&'a mut B>,
-    first: RefCell<Option<ControlPageError>>,
+pub(in crate::world) struct Admission<'a, B> {
+    pub(in crate::world) ctx: RefCell<&'a mut B>,
+    pub(in crate::world) first: RefCell<Option<ControlPageError>>,
 }
 
 impl<B: PaidControlBacking> Admission<'_, B> {
@@ -311,7 +311,7 @@ impl<B: PaidControlBacking> Admission<'_, B> {
         }
     }
 
-    fn work(&self, visits: u64, bytes: u64) -> bool {
+    pub(in crate::world) fn work(&self, visits: u64, bytes: u64) -> bool {
         if self.first.borrow().is_some() {
             return false;
         }
@@ -333,9 +333,9 @@ impl<B: PaidControlBacking> CanonicalCborAllocator for Admission<'_, B> {
 
 // Keep the raw bytes ahead of their reservation in drop order. After strict
 // decoding we can hand the same reservation to the columns without a gap.
-struct RawOutput {
-    bytes: Vec<u8>,
-    fee: MemoryReservation,
+pub(in crate::world) struct RawOutput {
+    pub(in crate::world) bytes: Vec<u8>,
+    pub(in crate::world) fee: MemoryReservation,
 }
 
 pub(in crate::world) enum OutputMode {
@@ -343,10 +343,10 @@ pub(in crate::world) enum OutputMode {
     RetainColumns,
 }
 
-struct Sink<'a, 'b, B> {
-    admission: &'a Admission<'b, B>,
-    maximum: usize,
-    raw: Option<RawOutput>,
+pub(in crate::world) struct Sink<'a, 'b, B> {
+    pub(in crate::world) admission: &'a Admission<'b, B>,
+    pub(in crate::world) maximum: usize,
+    pub(in crate::world) raw: Option<RawOutput>,
 }
 
 impl<B: PaidControlBacking> Sink<'_, '_, B> {
