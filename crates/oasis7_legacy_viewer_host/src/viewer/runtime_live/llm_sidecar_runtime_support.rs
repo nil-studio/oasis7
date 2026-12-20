@@ -1,7 +1,5 @@
 use super::super::mapping::runtime_state_to_simulator_model;
 use super::*;
-use crate::simulator::{WorldJournal, WorldSnapshot};
-use oasis7_simulator::{CHUNK_GENERATION_SCHEMA_VERSION, SNAPSHOT_VERSION};
 
 impl RuntimeLlmSidecar {
     /// Mirror Runtime-selected wake leases into the provider adapter without
@@ -84,39 +82,24 @@ impl RuntimeLlmSidecar {
         world: &RuntimeWorld,
         config: &WorldConfig,
     ) -> Result<(), String> {
-        let runtime_snapshot = (!self.provider_service_required).then(|| world.snapshot());
-        let state = if self.provider_service_required {
-            &self
+        let (state, runtime_snapshot) = if self.provider_service_required {
+            let projection = self
                 .provider_service_projection
                 .as_ref()
-                .ok_or("canonical Agent observation unavailable")?
-                .state
+                .ok_or("canonical Agent observation unavailable")?;
+            (&projection.state, None)
         } else {
-            world.state()
+            (world.state(), Some(world.snapshot()))
         };
-        let snapshot = WorldSnapshot {
-            version: SNAPSHOT_VERSION,
-            chunk_generation_schema_version: CHUNK_GENERATION_SCHEMA_VERSION,
-            time: state.time,
-            config: config.clone(),
-            model: runtime_state_to_simulator_model(state, self, self.runtime_seed_model.as_ref()),
-            runtime_snapshot: runtime_snapshot.clone(),
-            player_gameplay: None,
-            chain_resource_manifest: Default::default(),
-            latest_chain_resource_delta: Default::default(),
-            chunk_runtime: ChunkRuntimeConfig::default(),
-            intel_ttl_ticks: 0,
-            next_event_id: 0,
-            next_action_id: runtime_snapshot
-                .as_ref()
-                .map(|snapshot| snapshot.next_action_id.max(1))
-                .unwrap_or(1),
-            pending_actions: Vec::new(),
-            journal_len: 0,
-        };
+        let model = runtime_state_to_simulator_model(state, self, self.runtime_seed_model.as_ref());
         self.shadow_kernel = Some(
-            WorldKernel::from_snapshot(snapshot, WorldJournal::new())
-                .map_err(|err| format!("runtime live shadow kernel rebuild failed: {err:?}"))?,
+            WorldKernel::from_runtime_observation(
+                state.time,
+                config.clone(),
+                model,
+                runtime_snapshot,
+            )
+            .map_err(|err| format!("runtime live shadow kernel rebuild failed: {err:?}"))?,
         );
         Ok(())
     }

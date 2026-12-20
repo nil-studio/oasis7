@@ -265,7 +265,86 @@ fn sync_shadow_kernel_accepts_empty_synthetic_runtime_snapshot() {
     assert!(shadow.journal().is_empty());
 }
 
-#[cfg(feature = "test_tier_full")]
+fn runtime_with_shadow_agent() -> RuntimeWorld {
+    let mut world = oasis7_runtime_host::world::new();
+    world.submit_action(RuntimeAction::RegisterAgent {
+        agent_id: "offline-agent".into(),
+        pos: GeoPos::new(0, 0, 0),
+    });
+    world.step().expect("register offline agent");
+    world
+}
+
+#[test]
+fn shadow_observation_matches_combined_archive_including_runtime_extensions() {
+    use super::super::mapping::runtime_state_to_simulator_model;
+    use crate::simulator::{WorldJournal, WorldSnapshot};
+    use oasis7_simulator::{CHUNK_GENERATION_SCHEMA_VERSION, SNAPSHOT_VERSION};
+
+    let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
+    let world = runtime_with_shadow_agent();
+    let config = WorldConfig::default();
+    let offline = world.snapshot();
+    assert!(offline.next_action_id > 1);
+    let snapshot = WorldSnapshot {
+        version: SNAPSHOT_VERSION,
+        chunk_generation_schema_version: CHUNK_GENERATION_SCHEMA_VERSION,
+        time: world.state().time,
+        config: config.clone(),
+        model: runtime_state_to_simulator_model(world.state(), &sidecar, None),
+        next_action_id: offline.next_action_id,
+        runtime_snapshot: Some(offline),
+        player_gameplay: None,
+        chain_resource_manifest: Default::default(),
+        latest_chain_resource_delta: Default::default(),
+        chunk_runtime: ChunkRuntimeConfig::default(),
+        intel_ttl_ticks: 0,
+        next_event_id: 0,
+        pending_actions: Vec::new(),
+        journal_len: 0,
+    };
+    let mut archived = WorldKernel::from_snapshot(snapshot, WorldJournal::new()).unwrap();
+    sidecar.sync_shadow_kernel(&world, &config).unwrap();
+    let shadow = sidecar.shadow_kernel.as_mut().expect("offline shadow");
+    assert_eq!(shadow.snapshot(), archived.snapshot());
+    assert_eq!(shadow.snapshot().runtime_snapshot, Some(world.snapshot()));
+    assert_eq!(
+        shadow.kernel_snapshot().next_action_id,
+        world.snapshot().next_action_id
+    );
+    let observation = shadow
+        .observe("offline-agent")
+        .expect("offline observation");
+    assert_eq!(observation, archived.observe("offline-agent").unwrap());
+    assert_eq!(shadow.snapshot(), archived.snapshot());
+    assert_eq!(shadow.journal_snapshot(), archived.journal_snapshot());
+}
+
+#[test]
+fn service_shadow_requires_projection_and_excludes_the_offline_snapshot() {
+    let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
+    sidecar.provider_service_required = true;
+    let world = runtime_with_shadow_agent();
+    let config = WorldConfig::default();
+    assert_eq!(
+        sidecar.sync_shadow_kernel(&world, &config).unwrap_err(),
+        "canonical Agent observation unavailable"
+    );
+    assert!(sidecar.shadow_kernel.is_none());
+
+    let service = RuntimeWorld::default();
+    sidecar.provider_service_projection =
+        Some(crate::world_service::projection::from_world(&service, None).unwrap());
+    sidecar.sync_shadow_kernel(&world, &config).unwrap();
+    let shadow = sidecar.shadow_kernel.as_ref().unwrap();
+    let snapshot = shadow.snapshot();
+    assert_eq!(snapshot.time, service.state().time);
+    assert_eq!(snapshot.next_action_id, 1);
+    assert!(snapshot.runtime_snapshot.is_none());
+    assert!(!snapshot.model.agents.contains_key("offline-agent"));
+    assert!(shadow.journal().is_empty());
+}
+
 #[test]
 fn sync_shadow_kernel_preserves_generated_seed_locations() {
     let seed_pos = GeoPos::new(7, 8, 9);
