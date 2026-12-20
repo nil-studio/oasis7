@@ -2,6 +2,7 @@
 // Source of truth: crates/oasis7_agent_api/src/world_action/action.rs :: Action.
 use oasis7_agent_api::world_action::Action;
 
+#[cfg(test)]
 pub(super) const ACTION_KIND_LABELS: &[(&str, &str)] = &[
     ("WorldRule", "action.world_rule"),
     ("WorldServiceIntent", "action.world_service.intent"),
