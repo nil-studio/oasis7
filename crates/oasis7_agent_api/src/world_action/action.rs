@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 
 #[path = "action_serialize.rs"]
 mod action_serialize;
-#[allow(dead_code)] // dark: #8338
 #[path = "generated_action_serialize.rs"]
 mod generated_action_serialize;
 
