@@ -10,7 +10,9 @@ use super::super::types::{
     Action, CM_PER_KM, ElementBudgetError, FragmentElementKind, PPM_BASE, PowerOrderSide,
     RefineQuote, ResourceKind, ResourceOwner, ScheduleQuote, StockError,
 };
-use super::super::world_model::{Agent, Factory, FragmentResourceError, Location, PowerOrderState};
+use super::super::world_model::{
+    Agent, EconomyConfig, Factory, FragmentResourceError, Location, PowerOrderState,
+};
 use super::WorldKernel;
 use super::types::{ChunkGenerationCause, PowerOrderFill, RejectReason, WorldEventKind};
 

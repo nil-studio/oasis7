@@ -86,20 +86,9 @@ pub mod ordinary_starter;
 mod task_cleanup_v2_formal_projection_tests;
 pub mod task_cleanup_v2_observation;
 
-pub mod orthogonal_auth;
-
-#[cfg(test)]
-mod orthogonal_auth_tests;
-
-#[cfg(test)]
-#[path = "../tests/support/orthogonal_world.rs"]
-mod orthogonal_world_fixture;
-
-pub mod orthogonal_blob;
-
-pub mod orthogonal_blob_read_http;
-
-pub mod orthogonal_blob_data_http;
+pub use oasis7_world_service_orthogonal_blob::{
+    orthogonal_auth, orthogonal_blob, orthogonal_blob_data_http, orthogonal_blob_read_http,
+};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod action_schema_pilot_consumers;

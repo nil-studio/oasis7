@@ -1541,7 +1541,7 @@ class WindowsClientQualification(unittest.TestCase):
             ('oasis7_world_service', 'crates/oasis7_world_service/src/private_task_context.rs'),
             ('oasis7_world_service', 'crates/oasis7_world_service/src/client.rs'),
             ('oasis7_world_service', 'crates/oasis7_world_service/src/game_client_conformance.rs'),
-            ('oasis7_world_service', 'crates/oasis7_world_service/src/orthogonal_blob.rs'),
+            ('oasis7_world_service_orthogonal_blob', 'crates/oasis7_world_service_orthogonal_blob/src/orthogonal_blob.rs'),
             ('oasis7_world_service', 'crates/oasis7_world_service/Cargo.toml'),
             ('oasis7_runtime', 'crates/oasis7_runtime/src/windows_client_lock.rs'),
             ('oasis7_runtime', 'crates/oasis7_runtime/Cargo.toml'),

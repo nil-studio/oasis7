@@ -485,7 +485,7 @@ pub(super) fn schedule_recipe_data_advisory(agent_id: &str, action_id: &str) -> 
     else {
         return None;
     };
-    let readiness = oasis7_simulator::WorldKernel::new()
+    let readiness = oasis7_simulator::EconomyConfig::default()
         .recipe_resource_cost(recipe_id.as_str(), i64::from(plan.accepted_batches))?;
     Some(format!(
         "Data estimate only (simulator advisory; non-authoritative): {}",
@@ -637,4 +637,21 @@ mod tests {
             assert!(reason.contains(expected_reason), "{label} reason={reason}");
         }
     }
+}
+
+#[test]
+fn data_advisory_uses_default_costs_for_the_accepted_schedule_batches() {
+    use crate::viewer::{ACTION_SCHEDULE_SMELTER_ALLOY_PLATE, ACTION_SCHEDULE_SMELTER_IRON_INGOT};
+    for (action, expected) in [
+        (ACTION_SCHEDULE_SMELTER_IRON_INGOT, 24),
+        (ACTION_SCHEDULE_SMELTER_ALLOY_PLATE, 16),
+    ] {
+        assert_eq!(
+            schedule_recipe_data_advisory("agent-1", action),
+            Some(format!(
+                "Data estimate only (simulator advisory; non-authoritative): {expected}"
+            ))
+        );
+    }
+    assert_eq!(schedule_recipe_data_advisory("agent-1", "unknown"), None);
 }
