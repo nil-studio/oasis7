@@ -182,7 +182,16 @@ static SHARED_UNCONFIGURED_LLM_MINIMAL_SERVER: std::sync::LazyLock<
     )
 });
 
-pub(super) struct SharedServerFeedbackReset<'a>(
+static SHARED_SCRIPT_MINIMAL_SERVER: std::sync::LazyLock<
+    std::sync::Mutex<ViewerRuntimeLiveServer>,
+> = std::sync::LazyLock::new(|| {
+    std::sync::Mutex::new(
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .expect("shared script minimal runtime server"),
+    )
+});
+
+pub(in crate::viewer::runtime_live) struct SharedServerFeedbackReset<'a>(
     pub(super) std::sync::MutexGuard<'a, ViewerRuntimeLiveServer>,
 );
 
@@ -203,14 +212,28 @@ impl Drop for SharedServerFeedbackReset<'_> {
     fn drop(&mut self) {
         self.0.latest_player_gameplay_feedback = None;
         self.0.confirmed_player_gameplay_progress_time = None;
+        self.0.llm_sidecar.provider_service_required = false;
     }
 }
 
-pub(super) fn lock_shared_unconfigured_llm_minimal_server() -> SharedServerFeedbackReset<'static> {
+pub(in crate::viewer::runtime_live) fn lock_shared_unconfigured_llm_minimal_server()
+-> SharedServerFeedbackReset<'static> {
     let mut guard = SHARED_UNCONFIGURED_LLM_MINIMAL_SERVER
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     guard.latest_player_gameplay_feedback = None;
     guard.confirmed_player_gameplay_progress_time = None;
+    guard.llm_sidecar.provider_service_required = false;
+    SharedServerFeedbackReset(guard)
+}
+
+pub(in crate::viewer::runtime_live) fn lock_shared_script_minimal_server()
+-> SharedServerFeedbackReset<'static> {
+    let mut guard = SHARED_SCRIPT_MINIMAL_SERVER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.latest_player_gameplay_feedback = None;
+    guard.confirmed_player_gameplay_progress_time = None;
+    guard.llm_sidecar.provider_service_required = false;
     SharedServerFeedbackReset(guard)
 }

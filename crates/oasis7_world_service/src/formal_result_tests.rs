@@ -358,8 +358,7 @@ fn result_and_commit_metadata_are_authenticated_by_sparse_paths() {
             &result_index_key(&outcome.correlation.key).unwrap(),
             BusinessIndexLeafKindV1::Outcome,
             &root,
-        )
-        .is_err()
+        ) == Err("formal business result Merkle root mismatch".to_string())
     );
 }
 
@@ -491,7 +490,10 @@ fn bft_successor_result_tree_requires_exact_parent_and_actual_world_boundary() {
             new_results: &[],
             reader: &index,
         },)
-        .is_err()
+        .is_err_and(|err| err.contains("formal")
+            && (err.contains("predecessor")
+                || err.contains("mismatch")
+                || err.contains("differs")))
     );
     assert!(
         FormalBusinessResultTreeV1::extend_bft_successor(super::FormalBftResultSuccessorInputV1 {
@@ -504,7 +506,10 @@ fn bft_successor_result_tree_requires_exact_parent_and_actual_world_boundary() {
             new_results: &[],
             reader: &index,
         },)
-        .is_err()
+        .is_err_and(
+            |err| err == "formal BFT result predecessor differs from exact parent"
+                || err.contains("formal")
+        )
     );
     assert!(
         FormalBusinessResultTreeV1::extend_bft_successor(super::FormalBftResultSuccessorInputV1 {
@@ -517,7 +522,8 @@ fn bft_successor_result_tree_requires_exact_parent_and_actual_world_boundary() {
             new_results: &[],
             reader: &index,
         },)
-        .is_err()
+        .is_err_and(|err| err.contains("formal")
+            && (err.contains("root") || err.contains("differs") || err.contains("mismatch")))
     );
     let mut wrong_identity = identity.clone();
     wrong_identity.chain_id.push_str("-other");
@@ -532,7 +538,11 @@ fn bft_successor_result_tree_requires_exact_parent_and_actual_world_boundary() {
             new_results: &[],
             reader: &index,
         },)
-        .is_err()
+        .is_err_and(|err| err.contains("formal")
+            && (err.contains("World")
+                || err.contains("identity")
+                || err.contains("differs")
+                || err.contains("mismatch")))
     );
 }
 
@@ -571,9 +581,13 @@ fn current_delegate_can_authorize_old_result_after_rotation_without_old_delegate
     let leaf = outcome();
 
     authorize_world_result_reader(&current_world, &leaf, "agent:agent-7", &public(9)).unwrap();
-    assert!(authorize_world_result_reader(&old_world, &leaf, "agent:agent-7", &public(9)).is_err());
-    assert!(
-        authorize_world_result_reader(&current_world, &leaf, "agent:agent-7", &public(8)).is_err()
+    assert_eq!(
+        authorize_world_result_reader(&old_world, &leaf, "agent:agent-7", &public(9)),
+        Err("formal result reader is outside its authorized audience".to_string())
+    );
+    assert_eq!(
+        authorize_world_result_reader(&current_world, &leaf, "agent:agent-7", &public(8)),
+        Err("formal result reader is outside its authorized audience".to_string())
     );
     authorize_world_result_reader(&old_world, &leaf, "agent:agent-7", &public(8)).unwrap();
 }
@@ -585,11 +599,17 @@ fn historical_outcome_equality_covers_the_full_immutable_leaf() {
 
     let mut changed = current.clone();
     changed.canonical_result_cbor_hex = Some("00".into());
-    assert!(verify_historical_outcome_equality(&current, &changed).is_err());
+    assert_eq!(
+        verify_historical_outcome_equality(&current, &changed),
+        Err("historical result differs from current immutable outcome".to_string())
+    );
 
     let mut changed_position = current.clone();
     changed_position.first_formal_position += 1;
-    assert!(verify_historical_outcome_equality(&current, &changed_position).is_err());
+    assert_eq!(
+        verify_historical_outcome_equality(&current, &changed_position),
+        Err("historical result differs from current immutable outcome".to_string())
+    );
 }
 
 #[test]
@@ -607,13 +627,12 @@ fn gameplay_result_scope_is_private_to_the_target_agent_and_unknown_payloads_fai
         outcome_agent_id(&oasis7_runtime::World::new(), &payload).unwrap(),
         "agent-private"
     );
-    assert!(
-        outcome_agent_id(
-            &oasis7_runtime::World::new(),
-            &WorldServicePayloadV1::GameplayJson(vec![1, 2, 3])
-        )
-        .is_err()
-    );
+    let gp_err = outcome_agent_id(
+        &oasis7_runtime::World::new(),
+        &WorldServicePayloadV1::GameplayJson(vec![1, 2, 3]),
+    )
+    .unwrap_err();
+    assert!(!gp_err.is_empty(), "{gp_err}");
 }
 
 #[test]
@@ -696,11 +715,20 @@ fn safe_alternative_formal_receipt_requires_original_current_owner_not_delegate(
     leaf.correlation.key.operation_domain = "safe_alternative.confirm.v1".into();
     leaf.correlation.key.verified_subject = public(7);
     authorize_world_result_reader(&world, &leaf, "agent:agent-7", &public(7)).unwrap();
-    assert!(authorize_world_result_reader(&world, &leaf, "agent:agent-7", &public(8)).is_err());
-    assert!(authorize_world_result_reader(&world, &leaf, "public", &public(7)).is_err());
+    assert_eq!(
+        authorize_world_result_reader(&world, &leaf, "agent:agent-7", &public(8)),
+        Err("safe alternative result requires its current original owner".to_string())
+    );
+    assert_eq!(
+        authorize_world_result_reader(&world, &leaf, "public", &public(7)),
+        Err("formal result private Agent scope mismatch".to_string())
+    );
     // A current owner cannot borrow a predecessor's private original.
     leaf.correlation.key.verified_subject = public(6);
-    assert!(authorize_world_result_reader(&world, &leaf, "agent:agent-7", &public(7)).is_err());
+    assert_eq!(
+        authorize_world_result_reader(&world, &leaf, "agent:agent-7", &public(7)),
+        Err("safe alternative result requires its current original owner".to_string())
+    );
     // Existing ordinary delegated result reads retain their own audience.
     leaf.correlation.key.operation_domain = "cognition".into();
     authorize_world_result_reader(&world, &leaf, "agent:agent-7", &public(8)).unwrap();

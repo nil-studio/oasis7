@@ -112,7 +112,7 @@ mod social_quote;
 #[cfg(feature = "test_tier_full")]
 mod social_quote_capability;
 #[path = "tests_support.rs"]
-mod tests_support;
+pub(in crate::viewer::runtime_live) mod tests_support;
 #[cfg(feature = "test_tier_full")]
 mod transfer_material_quote;
 #[cfg(feature = "test_tier_full")]

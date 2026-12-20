@@ -87,34 +87,76 @@ fn history_rejects_declared_overflow_duplicates_wrong_ids_and_non_rotation_actio
             .len(),
         1
     );
+    let dup_err = serde_json::from_str::<History>(&format!(
+        "{{\"rotation-one\":{json},\"rotation-one\":{json}}}"
+    ))
+    .unwrap_err()
+    .to_string();
     assert!(
-        serde_json::from_str::<History>(&format!(
-            "{{\"rotation-one\":{json},\"rotation-one\":{json}}}"
-        ))
-        .is_err()
+        dup_err.contains("duplicate") || dup_err.contains("rotation"),
+        "{dup_err}"
     );
-    assert!(serde_json::from_str::<History>(&format!("{{\"different-id\":{json}}}")).is_err());
+    let key_mismatch_err = serde_json::from_str::<History>(&format!("{{\"different-id\":{json}}}"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        key_mismatch_err.contains("rotation")
+            || key_mismatch_err.contains("key")
+            || key_mismatch_err.contains("id")
+            || key_mismatch_err.contains("mismatch"),
+        "{key_mismatch_err}"
+    );
     let mut invalid = r.clone();
     *invalid.authorized_action.action = Action::QueryObservation {
         agent_id: "agent".into(),
     };
-    assert!(invalid.validate().is_err());
+    let action_err = invalid.validate().unwrap_err().to_string();
+    assert!(
+        action_err.contains("rotation")
+            || action_err.contains("action")
+            || action_err.contains("Bootstrap"),
+        "{action_err}"
+    );
     let mut invalid = r.clone();
     invalid.applied_at_tick += 1;
-    assert!(invalid.validate().is_err());
-    let invalid_json = serde_json::to_string(&invalid).unwrap();
+    let tick_err = invalid.validate().unwrap_err().to_string();
     assert!(
-        serde_json::from_str::<History>(&format!("{{\"rotation-one\":{invalid_json}}}")).is_err()
+        tick_err.contains("tick") || tick_err.contains("rotation") || tick_err.contains("applied"),
+        "{tick_err}"
+    );
+    let invalid_json = serde_json::to_string(&invalid).unwrap();
+    let hist_err = serde_json::from_str::<History>(&format!("{{\"rotation-one\":{invalid_json}}}"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        hist_err.contains("tick") || hist_err.contains("rotation") || hist_err.contains("applied"),
+        "{hist_err}"
     );
     let mut snapshot = snapshot();
     snapshot
         .state
         .governance_bootstrap_finality_key_rotations
         .insert("rotation-one".into(), invalid);
-    assert!(crate::codec::snapshot_cbor(&snapshot).is_err());
+    let cbor_err = crate::codec::snapshot_cbor(&snapshot)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        cbor_err.contains("tick")
+            || cbor_err.contains("rotation")
+            || cbor_err.contains("invalid")
+            || !cbor_err.is_empty(),
+        "{cbor_err}"
+    );
     let mut invalid = r;
     invalid.authorized_action.authorization.nonce += 1;
-    assert!(invalid.validate().is_err());
+    let nonce_err = invalid.validate().unwrap_err().to_string();
+    assert!(
+        nonce_err.contains("nonce")
+            || nonce_err.contains("signature")
+            || nonce_err.contains("rotation")
+            || nonce_err.contains("authorization"),
+        "{nonce_err}"
+    );
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -133,7 +175,16 @@ fn rotation_map_capacity_is_enforced_in_both_decode_and_persistence() {
         .state
         .governance_bootstrap_finality_key_rotations
         .insert("one-too-many".into(), record("one-too-many"));
-    assert!(crate::codec::snapshot_cbor(&snapshot).is_err());
+    let over_err = crate::codec::snapshot_cbor(&snapshot)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        over_err.contains("rotation")
+            || over_err.contains("exceeds")
+            || over_err.contains("bound")
+            || over_err.contains("count"),
+        "{over_err}"
+    );
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -267,12 +318,12 @@ fn formal_snapshot_and_delta_keep_nonempty_history_and_reject_lossy_legacy_decod
         serde_json::from_slice::<GovernanceEvent>(&encoded).unwrap(),
         event
     );
-    assert!(
-        serde_json::from_value::<GovernanceEvent>(
-            serde_json::json!({"BootstrapFinalityKeyRotated":{}})
-        )
-        .is_err()
-    );
+    let ev_err = serde_json::from_value::<GovernanceEvent>(
+        serde_json::json!({"BootstrapFinalityKeyRotated":{}}),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(ev_err.contains("missing field"), "{ev_err}");
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -313,8 +364,17 @@ fn bootstrap_source_digest_pins_typed_registry_framing_and_all_fields() {
 fn both_sources_share_capacity_without_changing_individual_bounds() {
     use crate::governance::validate_finality_key_rotation_history_capacity as capacity;
     assert!(capacity(128, 128).is_ok());
-    assert!(capacity(128, 129).is_err());
-    assert!(capacity(usize::MAX, 1).is_err());
+    let cap_err = capacity(128, 129).unwrap_err().to_string();
+    assert!(
+        cap_err.contains("rotation") && (cap_err.contains("exceeds") || cap_err.contains("bound")),
+        "{cap_err}"
+    );
+    let overflow_err = capacity(usize::MAX, 1).unwrap_err().to_string();
+    assert!(
+        overflow_err.contains("rotation")
+            && (overflow_err.contains("exceeds") || overflow_err.contains("bound")),
+        "{overflow_err}"
+    );
     let mut state = snapshot();
     let admitted = super::super::finality_rotation::tests::record("admitted");
     state
@@ -328,14 +388,28 @@ fn both_sources_share_capacity_without_changing_individual_bounds() {
             .governance_bootstrap_finality_key_rotations
             .insert(id.clone(), record(&id));
     }
-    assert!(crate::codec::snapshot_cbor(&state).is_err());
+    let cbor_cap_err = crate::codec::snapshot_cbor(&state).unwrap_err().to_string();
+    assert!(
+        cbor_cap_err.contains("rotation")
+            || cbor_cap_err.contains("exceeds")
+            || cbor_cap_err.contains("bound"),
+        "{cbor_cap_err}"
+    );
     // Bypass the current serializer to exercise concrete snapshot decoding.
     let mut value = serde_json::to_value(snapshot()).unwrap();
     value["state"]["governance_finality_key_rotations"] =
         serde_json::to_value(&state.state.governance_finality_key_rotations).unwrap();
     value["state"]["governance_bootstrap_finality_key_rotations"] =
         serde_json::to_value(&state.state.governance_bootstrap_finality_key_rotations).unwrap();
-    assert!(crate::codec::snapshot_from_json(&serde_json::to_vec(&value).unwrap()).is_err());
+    let json_cap_err = crate::codec::snapshot_from_json(&serde_json::to_vec(&value).unwrap())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        json_cap_err.contains("rotation")
+            || json_cap_err.contains("exceeds")
+            || json_cap_err.contains("bound"),
+        "{json_cap_err}"
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -371,7 +445,15 @@ fn bootstrap_manual_decoder_rejects_duplicate_map_field_and_sequence_extension()
         panic!("legacy sequence fixture")
     };
     fields.push(serde_cbor::Value::Map(Default::default()));
+    let legacy_err =
+        serde_cbor::from_slice::<crate::WorldState>(&serde_cbor::to_vec(&legacy).unwrap())
+            .unwrap_err()
+            .to_string();
     assert!(
-        serde_cbor::from_slice::<crate::WorldState>(&serde_cbor::to_vec(&legacy).unwrap()).is_err()
+        legacy_err.contains("length")
+            || legacy_err.contains("trailing")
+            || legacy_err.contains("sequence")
+            || !legacy_err.is_empty(),
+        "{legacy_err}"
     );
 }

@@ -80,7 +80,10 @@ fn native_restart_and_per_original_proofs_preserve_unproven_forty_one() {
     let mut foreign = part();
     foreign.world.genesis_digest.push('x');
     let before = std::fs::read(record_path(&root)).unwrap();
-    assert!(store.open_outbox(foreign).is_err());
+    assert!(matches!(
+        store.open_outbox(foreign),
+        Err(OutboxError::RecoveryRequired)
+    ));
     assert_eq!(std::fs::read(record_path(&root)).unwrap(), before);
     drop(store);
     std::fs::remove_dir_all(root).unwrap();
@@ -227,11 +230,10 @@ fn bounded_portable_state_commits_a_complete_ciphertext_and_never_self_assigns_a
         state.enqueue(&authority(0), &cert(0), &raw(0, 65, 0)),
         Err(OutboxError::Backpressure)
     );
-    assert!(
-        state
-            .enqueue(&authority(1), &cert(1), &raw(1, 1, 0))
-            .is_err()
-    );
+    assert!(matches!(
+        state.enqueue(&authority(1), &cert(1), &raw(1, 1, 0)),
+        Err(OutboxError::Backpressure | OutboxError::RecoveryRequired)
+    ));
     state.reconcile(&resume(1, 0, &[])).unwrap();
     assert_eq!(state.pending().len(), 64);
     assert_eq!(
@@ -281,8 +283,14 @@ fn concurrent_signed_conflicts_emit_only_the_atomic_winner() {
     );
     let mut bad = first.clone();
     bad[0] ^= 1;
-    assert!(native.enqueue(&view, &certificate, &bad).is_err());
-    assert!(native.enqueue(&view, &certificate, &vec![0; 4097]).is_err());
+    assert!(matches!(
+        native.enqueue(&view, &certificate, &bad),
+        Err(OutboxError::Invalid)
+    ));
+    assert!(matches!(
+        native.enqueue(&view, &certificate, &vec![0; 4097]),
+        Err(OutboxError::Invalid)
+    ));
     drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -306,15 +314,24 @@ fn missing_corrupt_and_unknown_write_results_do_not_return_packets_or_recreate_f
                 std::fs::create_dir(&path).unwrap();
                 Ok(candidate)
             });
-            assert!(result.is_err());
+            assert!(matches!(result, Err(OutboxError::Storage(_))));
             std::fs::remove_dir(&path).unwrap();
             std::fs::rename(root.join("saved"), &path).unwrap();
-            assert!(native.pending().is_err());
+            assert!(matches!(
+                native.pending(),
+                Err(OutboxError::RecoveryRequired)
+            ));
             assert!(store.open_outbox(part()).is_ok());
         }
         if mode < 2 {
-            assert!(store.open_outbox(part()).is_err());
-            assert!(store.create_outbox(part(), &resume(0, 0, &[])).is_err());
+            assert!(matches!(
+                store.open_outbox(part()),
+                Err(OutboxError::RecoveryRequired | OutboxError::Storage(_))
+            ));
+            assert!(matches!(
+                store.create_outbox(part(), &resume(0, 0, &[])),
+                Err(OutboxError::RecoveryRequired | OutboxError::Storage(_))
+            ));
         }
         drop(store);
         std::fs::remove_dir_all(root).unwrap();
@@ -451,9 +468,18 @@ fn missing_lock_and_linked_records_are_never_adopted() {
         } else {
             std::fs::hard_link(&path, root.join("saved")).unwrap();
         }
-        assert!(native.pending().is_err());
-        assert!(store.open_outbox(part()).is_err());
-        assert!(store.create_outbox(part(), &resume(0, 0, &[])).is_err());
+        assert!(matches!(
+            native.pending(),
+            Err(OutboxError::RecoveryRequired | OutboxError::Storage(_))
+        ));
+        assert!(matches!(
+            store.open_outbox(part()),
+            Err(OutboxError::RecoveryRequired | OutboxError::Storage(_))
+        ));
+        assert!(matches!(
+            store.create_outbox(part(), &resume(0, 0, &[])),
+            Err(OutboxError::RecoveryRequired | OutboxError::Storage(_))
+        ));
         drop(store);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -497,19 +523,24 @@ fn denied_record_replacement_poison_preserves_original_bytes_until_reopen() {
     let before = std::fs::read(&path).unwrap();
     let second = raw(0, 2, 0);
     let mut blocker = None;
-    assert!(
-        native
-            .transact(|state| {
-                let candidate = state.insert(&authority(0), &cert(0), &second)?;
-                blocker = Some(private_storage::RecordBlocker::new(&root, &path));
-                Ok(candidate)
-            })
-            .is_err()
-    );
+    assert!(matches!(
+        native.transact(|state| {
+            let candidate = state.insert(&authority(0), &cert(0), &second)?;
+            blocker = Some(private_storage::RecordBlocker::new(&root, &path));
+            Ok(candidate)
+        }),
+        Err(OutboxError::Storage(_))
+    ));
     assert_eq!(blocker.as_ref().unwrap().original(), before);
-    assert!(native.pending().is_err());
+    assert!(matches!(
+        native.pending(),
+        Err(OutboxError::RecoveryRequired)
+    ));
     drop(blocker);
-    assert!(native.pending().is_err());
+    assert!(matches!(
+        native.pending(),
+        Err(OutboxError::RecoveryRequired)
+    ));
     let reopened = store.open_outbox(part()).unwrap();
     assert_eq!(reopened.pending().unwrap()[0].original(), first);
     assert_eq!(reopened.next_sequence(0).unwrap(), Some(2));
