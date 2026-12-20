@@ -71,18 +71,8 @@ def load_native_legacy_shim(name: str):
     repo_root = Path(__file__).resolve().parents[3]
 
     def _bin() -> Path:
-        for cand in (
-            Path("/opt/oasis7-ci/1.3.0/bin/oasis7-ci"),
-            repo_root / "tools/oasis7-ci/target/release/oasis7-ci",
-            repo_root / "tools/oasis7-ci/target/debug/oasis7-ci",
-        ):
-            if cand.is_file():
-                return cand
-        subprocess.run(
-            ["cargo", "build", "--manifest-path", str(repo_root / "tools/oasis7-ci/Cargo.toml"), "--locked", "--offline"],
-            check=True, stdout=subprocess.DEVNULL,
-        )
-        return repo_root / "tools/oasis7-ci/target/debug/oasis7-ci"
+        from .binary_resolver import resolve_policy_oasis7_ci_bin
+        return resolve_policy_oasis7_ci_bin(repo_root)
 
     if name == "ci-formal-plan":
         class _FormalPlanShim:
