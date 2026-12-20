@@ -270,3 +270,59 @@ fn complete_receipt_fails_closed_without_durable_recovery_sink() {
             .contains("receipt-sinkless-read")
     );
 }
+
+#[test]
+fn recovery_rejects_a_stale_generation_but_accepts_an_older_receipt_in_the_current_one() {
+    let mut server =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .expect("runtime server");
+    let (target, _dir) = prepare_replay_target(&mut server);
+    server
+        .advance_authoritative_batch_finality(target.final_height)
+        .expect("finalized target");
+    let (on_call, governance) = configure_rollback_authorities(&mut server);
+    let dir = server.authoritative_recovery_dir().expect("durable sink");
+    let read = || -> RuntimeAuthoritativeRecoveryGeneration {
+        let bytes = RuntimeWorld::load_authoritative_recovery_metadata(&dir)
+            .expect("read generation")
+            .expect("durable metadata");
+        serde_json::from_slice(&bytes).expect("decode generation")
+    };
+    let rollback = |server: &mut ViewerRuntimeLiveServer, nonce: &str| {
+        let request = signed_rollback_request(
+            server,
+            &target.batch_id,
+            "history",
+            nonce,
+            &on_call,
+            &governance,
+        );
+        server
+            .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
+            .expect("governed replay")
+            .0
+            .rollback_receipt
+            .expect("receipt")
+    };
+    let first = rollback(&mut server, "history-a");
+    let stale = read();
+    stale
+        .validate_rollback_history(&server.world)
+        .expect("first generation");
+    let second = rollback(&mut server, "history-b");
+    assert_eq!(second.committed_reorg_epoch, 2);
+    assert!(stale.validate_rollback_history(&server.world).is_err());
+    let request =
+        signed_receipt_access_request("history-a", "governance-bob", "history-read", &governance);
+    let (ack, _) = server
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::GetRollbackReceipt { request })
+        .expect("authenticated read of prior receipt");
+    assert_eq!(ack.rollback_receipt, Some(first));
+    let current = read();
+    assert_eq!(current.ack.reorg_epoch, 1);
+    assert_eq!(current.reorg_epoch, 2);
+    current
+        .validate_rollback_history(&server.world)
+        .expect("current history");
+    assert_eq!(server.reorg_epoch, 2);
+}

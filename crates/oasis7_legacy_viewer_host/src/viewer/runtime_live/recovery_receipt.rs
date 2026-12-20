@@ -818,8 +818,8 @@ impl RuntimeAuthoritativeRecoveryGeneration {
         // A receipt query may acknowledge a previous rollback. Bind the generation
         // to the newest committed epoch and the receipt to its own original epoch.
         let mut epochs = BTreeSet::new();
-        for (nonce, intent) in &self.rollback_intents {
-            let outcome = world.rollback_nonce_outcome(nonce).ok_or_else(mismatch)?;
+        for (nonce, outcome) in world.receipted_rollback_outcomes() {
+            let intent = self.rollback_intents.get(nonce).ok_or_else(mismatch)?;
             if !matches_committed_intent(intent, nonce, &outcome.canonical_intent_hash)
                 || intent.expected_reorg_epoch != outcome.prior_reorg_epoch
                 || outcome.prior_reorg_epoch.checked_add(1) != Some(outcome.committed_reorg_epoch)
@@ -829,7 +829,7 @@ impl RuntimeAuthoritativeRecoveryGeneration {
                 return Err(mismatch());
             }
         }
-        if epochs.len() as u64 != self.reorg_epoch {
+        if epochs.len() != self.rollback_intents.len() || epochs.len() as u64 != self.reorg_epoch {
             return Err(mismatch());
         }
         if let Some(receipt) = &self.ack.rollback_receipt {

@@ -331,6 +331,17 @@ impl World {
         self.rollback_nonce_outcomes.get(nonce).cloned()
     }
 
+    /// Iterate finalized receipts without taking a snapshot or cloning dispositions.
+    /// Outcomes awaiting completion do not belong to the durable receipt history.
+    pub fn receipted_rollback_outcomes(
+        &self,
+    ) -> impl Iterator<Item = (&str, &RollbackNonceOutcome)> {
+        self.rollback_nonce_outcomes
+            .iter()
+            .filter(|(_, outcome)| outcome.receipt.is_some())
+            .map(|(nonce, outcome)| (nonce.as_str(), outcome))
+    }
+
     pub fn record_rollback_outcome_recovery_metadata(
         &mut self,
         nonce: &str,
