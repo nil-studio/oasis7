@@ -15,6 +15,7 @@ Checks:
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -373,7 +374,7 @@ def fetch_github_issue_status(
                 sleep_fn(0.5 * (attempt + 1))
                 continue
             return ("warn", f"GitHub API returned {last_err} for #{issue_num}; degrading to warning")
-        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, json.JSONDecodeError) as exc:
             last_err = str(exc)
             if attempt < max_retries:
                 sleep_fn(0.5 * (attempt + 1))
