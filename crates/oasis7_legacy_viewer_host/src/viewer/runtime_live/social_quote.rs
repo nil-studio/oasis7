@@ -4,7 +4,7 @@ use super::control_plane::{
 use super::session_policy::map_session_policy_error_code;
 use super::support::send_response;
 use super::*;
-use crate::simulator::{WorldJournal, WorldKernel};
+use crate::simulator::WorldKernel;
 use crate::viewer::auth::{
     verify_adjudicate_social_fact_quote_auth_proof, verify_declare_social_edge_quote_auth_proof,
     verify_publish_social_fact_quote_auth_proof, verify_revoke_social_fact_quote_auth_proof,
@@ -18,8 +18,98 @@ use crate::viewer::protocol::{
     SocialContactQuotePreflight, SocialContactQuoteRequest,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_simulator::{ResourceOwner, SocialStake};
+use oasis7_simulator::{ResourceOwner, SocialFactImpactQuote, SocialStake};
 use std::collections::HashMap;
+
+// Runtime IDs may be sparse or reused. Only the latest occurrence in the
+// current journal can satisfy a reference. Never cache visibility across views.
+fn publish_evidence_lookup(
+    requested: &[u64],
+    events: &[crate::runtime::WorldEvent],
+) -> impl Fn(u64) -> bool {
+    let mut visible: HashMap<_, _> = requested.iter().map(|&id| (id, None)).collect();
+    let mut remaining = visible.len();
+    for event in events.iter().rev() {
+        if remaining == 0 {
+            break;
+        }
+        if let Some(slot @ None) = visible.get_mut(&event.id) {
+            *slot = Some(super::mapping::can_publish_runtime_event_payload(event));
+            remaining -= 1;
+        }
+    }
+    move |id| visible.get(&id) == Some(&Some(true))
+}
+
+const PUBLISH_ACTION_ID: &str = "quote_publish_social_fact";
+
+fn runtime_publish_quote(
+    state: &crate::runtime::WorldState,
+    events: &[crate::runtime::WorldEvent],
+    publisher_agent_id: &str,
+    request: PublishSocialFactQuoteRequest,
+) -> Result<SocialFactImpactQuote, GameplayActionError> {
+    let reject = |reason: String| GameplayActionError {
+        code: "publish_social_fact_quote_rejected".to_string(),
+        message: format!("{PUBLISH_ACTION_ID} rejected: {reason}"),
+        action_id: Some(PUBLISH_ACTION_ID.to_string()),
+        target_agent_id: Some(publisher_agent_id.to_string()),
+    };
+    let stake = request
+        .stake
+        .map(|stake| {
+            let kind = match stake.kind.trim().to_ascii_lowercase().as_str() {
+                "electricity" => ResourceKind::Electricity,
+                "data" => ResourceKind::Data,
+                _ => return Err(reject("invalid stake kind".to_string())),
+            };
+            Ok(SocialStake {
+                kind,
+                amount: stake.amount,
+            })
+        })
+        .transpose()?;
+    let object = request
+        .object_agent_id
+        .map(|agent_id| ResourceOwner::Agent { agent_id });
+    let has_event = publish_evidence_lookup(&request.evidence_event_ids, events);
+    // Runtime rejects the first missing reference before simulator rules.
+    // Use the same error for hidden evidence to avoid disclosing its presence.
+    for &id in &request.evidence_event_ids {
+        if !has_event(id) {
+            return Err(reject(format!("social evidence event missing: {id}")));
+        }
+    }
+    // This request names only Agents. The viewer projection rebuilds its
+    // entire agent map from these cells and copies their stocks verbatim.
+    SocialFactImpactQuote::publish(
+        &ResourceOwner::Agent {
+            agent_id: publisher_agent_id.to_string(),
+        },
+        request.schema_id.as_str(),
+        &ResourceOwner::Agent {
+            agent_id: request.subject_agent_id,
+        },
+        object.as_ref(),
+        request.claim.as_str(),
+        request.confidence_ppm,
+        &request.evidence_event_ids,
+        request.ttl_ticks,
+        stake.as_ref(),
+        |owner| match owner {
+            ResourceOwner::Agent { agent_id } => {
+                state.agents.get(agent_id).map(|cell| &cell.state.resources)
+            }
+            ResourceOwner::Location { .. } => None,
+        },
+        has_event,
+    )
+    .map_err(|reason| reject(format!("{reason:?}")))
+}
+
+#[cfg(test)]
+#[path = "social_publish_tests.rs"]
+mod publish_tests;
 
 impl ViewerRuntimeLiveServer {
     pub(in crate::viewer::runtime_live) fn handle_social_quote_request(
@@ -337,7 +427,7 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         request: PublishSocialFactQuoteRequest,
     ) -> Result<PublishSocialFactQuotePreflight, GameplayActionError> {
-        const ACTION_ID: &str = "quote_publish_social_fact";
+        const ACTION_ID: &str = PUBLISH_ACTION_ID;
         let auth = request.auth.as_ref().ok_or_else(|| GameplayActionError {
             code: "auth_proof_required".to_string(),
             message: format!("{ACTION_ID} requires auth proof"),
@@ -384,108 +474,12 @@ impl ViewerRuntimeLiveServer {
             action_id: Some(ACTION_ID.to_string()),
             target_agent_id: err.agent_id,
         })?;
-        let stake = request
-            .stake
-            .as_ref()
-            .map(|stake| {
-                let kind = match stake.kind.trim().to_ascii_lowercase().as_str() {
-                    "electricity" => ResourceKind::Electricity,
-                    "data" => ResourceKind::Data,
-                    _ => {
-                        return Err(GameplayActionError {
-                            code: "publish_social_fact_quote_rejected".to_string(),
-                            message: format!("{ACTION_ID} rejected: invalid stake kind"),
-                            action_id: Some(ACTION_ID.to_string()),
-                            target_agent_id: Some(publisher_agent_id.to_string()),
-                        });
-                    }
-                };
-                Ok(SocialStake {
-                    kind,
-                    amount: stake.amount,
-                })
-            })
-            .transpose()?;
-        let object = request
-            .object_agent_id
-            .map(|agent_id| ResourceOwner::Agent { agent_id });
-        let model = super::mapping::runtime_state_to_simulator_model(
+        let quote = runtime_publish_quote(
             self.world.state(),
-            &self.llm_sidecar,
-            self.seed_model.as_ref(),
-        );
-        let mut simulator_event_ids = HashMap::new();
-        let journal = WorldJournal {
-            version: oasis7_simulator::JOURNAL_VERSION,
-            events: self
-                .world
-                .journal()
-                .events
-                .iter()
-                .enumerate()
-                .map(|(index, event)| {
-                    simulator_event_ids.insert(event.id, index as u64);
-                    let mut mapped = super::mapping::map_runtime_event(
-                        event,
-                        &self.snapshot_config,
-                        self.seed_model.as_ref(),
-                    );
-                    mapped.id = index as u64;
-                    mapped
-                })
-                .collect(),
-        };
-        let evidence_event_ids = request
-            .evidence_event_ids
-            .iter()
-            .map(|runtime_event_id| {
-                simulator_event_ids
-                    .get(runtime_event_id)
-                    .copied()
-                    .ok_or_else(|| GameplayActionError {
-                        code: "publish_social_fact_quote_rejected".to_string(),
-                        message: format!(
-                            "{ACTION_ID} rejected: social evidence event missing: {runtime_event_id}"
-                        ),
-                        action_id: Some(ACTION_ID.to_string()),
-                        target_agent_id: Some(publisher_agent_id.to_string()),
-                    })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut kernel = WorldKernel::with_model(self.snapshot_config.clone(), model);
-        let mut snapshot = kernel.snapshot();
-        snapshot.time = self.world.state().time;
-        snapshot.journal_len = journal.events.len();
-        snapshot.next_event_id = journal.events.len() as u64;
-        kernel =
-            WorldKernel::from_snapshot(snapshot, journal).map_err(|err| GameplayActionError {
-                code: "publish_social_fact_quote_projection_failed".to_string(),
-                message: format!("{ACTION_ID} projection failed: {err:?}"),
-                action_id: Some(ACTION_ID.to_string()),
-                target_agent_id: Some(publisher_agent_id.to_string()),
-            })?;
-        let quote = kernel
-            .quote_publish_social_fact(
-                &ResourceOwner::Agent {
-                    agent_id: publisher_agent_id.to_string(),
-                },
-                request.schema_id.as_str(),
-                &ResourceOwner::Agent {
-                    agent_id: request.subject_agent_id,
-                },
-                object.as_ref(),
-                request.claim.as_str(),
-                request.confidence_ppm,
-                evidence_event_ids.as_slice(),
-                request.ttl_ticks,
-                stake.as_ref(),
-            )
-            .map_err(|reason| GameplayActionError {
-                code: "publish_social_fact_quote_rejected".to_string(),
-                message: format!("{ACTION_ID} rejected: {reason:?}"),
-                action_id: Some(ACTION_ID.to_string()),
-                target_agent_id: Some(publisher_agent_id.to_string()),
-            })?;
+            &self.world.journal().events,
+            publisher_agent_id,
+            request,
+        )?;
         Ok(PublishSocialFactQuotePreflight {
             actor_id: quote.actor_id,
             action_kind: "publish_fact".to_string(),

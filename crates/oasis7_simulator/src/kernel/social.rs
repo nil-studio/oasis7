@@ -3,7 +3,7 @@ use crate::social::{
     SocialFactImpactQuote, SocialFactLifecycleState, SocialFactState, SocialStake,
 };
 
-use super::super::types::{PPM_BASE, ResourceOwner, WorldEventId, WorldTime};
+use super::super::types::{PPM_BASE, ResourceOwner, ResourceStock, WorldEventId, WorldTime};
 use super::WorldKernel;
 use super::types::{RejectReason, WorldEventKind};
 
@@ -12,10 +12,11 @@ mod stake_returns;
 const EDGE_EXPIRE_REASON_TTL: &str = "ttl_expired";
 const EDGE_EXPIRE_REASON_BACKING_FACT_INACTIVE: &str = "backing_fact_inactive";
 
-impl WorldKernel {
+impl SocialFactImpactQuote {
+    /// Read-only publish preflight. The caller supplies stock and evidence
+    /// visibility from one world view. A quote grants no execution authority.
     #[expect(clippy::too_many_arguments, reason = "stable social seam")]
-    pub fn quote_publish_social_fact(
-        &self,
+    pub fn publish<'a>(
         actor: &ResourceOwner,
         schema_id: &str,
         subject: &ResourceOwner,
@@ -25,11 +26,23 @@ impl WorldKernel {
         evidence_event_ids: &[WorldEventId],
         ttl_ticks: Option<u64>,
         stake: Option<&SocialStake>,
+        owner_stock: impl Fn(&ResourceOwner) -> Option<&'a ResourceStock>,
+        has_event: impl Fn(WorldEventId) -> bool,
     ) -> Result<SocialFactImpactQuote, RejectReason> {
-        self.ensure_owner_exists(actor)?;
-        self.ensure_owner_exists(subject)?;
+        let require_owner = |owner: &ResourceOwner| {
+            owner_stock(owner).ok_or_else(|| match owner {
+                ResourceOwner::Agent { agent_id } => RejectReason::AgentNotFound {
+                    agent_id: agent_id.clone(),
+                },
+                ResourceOwner::Location { location_id } => RejectReason::LocationNotFound {
+                    location_id: location_id.clone(),
+                },
+            })
+        };
+        let stock = require_owner(actor)?;
+        require_owner(subject)?;
         if let Some(owner) = object {
-            self.ensure_owner_exists(owner)?;
+            require_owner(owner)?;
         }
 
         let schema_id = schema_id.trim();
@@ -49,14 +62,14 @@ impl WorldKernel {
             return social_rule_denied("social evidence_event_ids cannot be empty");
         }
         for event_id in evidence_event_ids {
-            if !self.has_journal_event(*event_id) {
+            if !has_event(*event_id) {
                 return social_rule_denied(format!("social evidence event missing: {event_id}"));
             }
         }
         if ttl_ticks.is_some_and(|ticks| ticks == 0) {
             return Err(RejectReason::InvalidAmount { amount: 0 });
         }
-        self.ensure_social_stake_available(actor, stake)?;
+        ensure_social_stake_available(actor, stake, Some(stock))?;
 
         Ok(SocialFactImpactQuote {
             actor_id: social_owner_quote_id(actor),
@@ -85,6 +98,36 @@ impl WorldKernel {
             ),
         })
     }
+}
+
+impl WorldKernel {
+    #[expect(clippy::too_many_arguments, reason = "stable social seam")]
+    pub fn quote_publish_social_fact(
+        &self,
+        actor: &ResourceOwner,
+        schema_id: &str,
+        subject: &ResourceOwner,
+        object: Option<&ResourceOwner>,
+        claim: &str,
+        confidence_ppm: i64,
+        evidence_event_ids: &[WorldEventId],
+        ttl_ticks: Option<u64>,
+        stake: Option<&SocialStake>,
+    ) -> Result<SocialFactImpactQuote, RejectReason> {
+        SocialFactImpactQuote::publish(
+            actor,
+            schema_id,
+            subject,
+            object,
+            claim,
+            confidence_ppm,
+            evidence_event_ids,
+            ttl_ticks,
+            stake,
+            |owner| self.owner_stock(owner),
+            |id| self.has_journal_event(id),
+        )
+    }
 
     pub fn quote_challenge_social_fact(
         &self,
@@ -98,7 +141,7 @@ impl WorldKernel {
         if reason.is_empty() {
             return social_rule_denied("social challenge reason cannot be empty");
         }
-        self.ensure_social_stake_available(challenger, stake)?;
+        ensure_social_stake_available(challenger, stake, self.owner_stock(challenger))?;
 
         let Some(fact) = self.model.social_facts.get(&fact_id) else {
             return social_rule_denied(format!("social fact not found: {fact_id}"));
@@ -961,35 +1004,6 @@ impl WorldKernel {
         event_id < self.next_event_id
     }
 
-    fn ensure_social_stake_available(
-        &self,
-        owner: &ResourceOwner,
-        stake: Option<&SocialStake>,
-    ) -> Result<(), RejectReason> {
-        validate_social_stake(stake)?;
-        let Some(stake) = stake else {
-            return Ok(());
-        };
-        if matches!(owner, ResourceOwner::Location { .. })
-            && matches!(stake.kind, super::super::types::ResourceKind::Electricity)
-        {
-            return social_rule_denied("location electricity pool removed");
-        }
-        let available = self
-            .owner_stock(owner)
-            .map(|stock| stock.get(stake.kind))
-            .unwrap_or(0);
-        if available < stake.amount {
-            return Err(RejectReason::InsufficientResource {
-                owner: owner.clone(),
-                kind: stake.kind,
-                requested: stake.amount,
-                available,
-            });
-        }
-        Ok(())
-    }
-
     fn lock_social_stake(
         &mut self,
         owner: &ResourceOwner,
@@ -1107,6 +1121,32 @@ impl WorldKernel {
         edge.updated_at_tick = at_tick;
         Ok(())
     }
+}
+
+fn ensure_social_stake_available(
+    owner: &ResourceOwner,
+    stake: Option<&SocialStake>,
+    stock: Option<&ResourceStock>,
+) -> Result<(), RejectReason> {
+    validate_social_stake(stake)?;
+    let Some(stake) = stake else {
+        return Ok(());
+    };
+    if matches!(owner, ResourceOwner::Location { .. })
+        && matches!(stake.kind, super::super::types::ResourceKind::Electricity)
+    {
+        return social_rule_denied("location electricity pool removed");
+    }
+    let available = stock.map(|stock| stock.get(stake.kind)).unwrap_or(0);
+    if available < stake.amount {
+        return Err(RejectReason::InsufficientResource {
+            owner: owner.clone(),
+            kind: stake.kind,
+            requested: stake.amount,
+            available,
+        });
+    }
+    Ok(())
 }
 
 fn validate_social_stake(stake: Option<&SocialStake>) -> Result<(), RejectReason> {

@@ -256,6 +256,11 @@ fn collect_agent_execution_debug_contexts(
         .collect()
 }
 
+pub(super) fn can_publish_runtime_event_payload(event: &RuntimeWorldEvent) -> bool {
+    serde_json::to_value(event)
+        .is_ok_and(|value| !super::snapshot_privacy::contains_private_canonical_input(&value))
+}
+
 pub(super) fn map_runtime_event(
     runtime_event: &RuntimeWorldEvent,
     config: &WorldConfig,
@@ -275,10 +280,8 @@ pub(super) fn map_runtime_event(
         id: runtime_event.id,
         time: runtime_event.time,
         kind,
-        runtime_event: (!serde_json::to_value(runtime_event)
-            .map(|value| super::snapshot_privacy::contains_private_canonical_input(&value))
-            .unwrap_or(true))
-        .then(|| runtime_event.clone()),
+        runtime_event: can_publish_runtime_event_payload(runtime_event)
+            .then(|| runtime_event.clone()),
     }
 }
 
