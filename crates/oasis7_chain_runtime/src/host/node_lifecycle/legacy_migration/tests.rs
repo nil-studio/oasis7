@@ -6,6 +6,56 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
+
+#[track_caller]
+fn assert_panic_contains<T>(result: std::thread::Result<T>, expected: &str) {
+    let Err(payload) = result else {
+        panic!("expected panic containing {expected:?}");
+    };
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("<non-string panic>");
+    assert!(
+        message.contains(expected),
+        "expected panic containing {expected:?}, got {message:?}"
+    );
+}
+
+fn lock_rejected<T, E: std::fmt::Debug>(result: std::result::Result<T, E>) -> bool {
+    match result {
+        Ok(_) => false,
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            [
+                "lock",
+                "held",
+                "occupied",
+                "busy",
+                "WouldBlock",
+                "fence",
+                "active",
+                "already",
+            ]
+            .iter()
+            .any(|needle| rendered.contains(needle))
+        }
+    }
+}
+
 struct Fixture {
     root: PathBuf,
     source: PathBuf,
@@ -354,12 +404,38 @@ fn legacy_interrupted_copy_resumes_fixed_stage_and_rejects_source_or_partial_tar
         .unwrap();
     let saved = fs::read(plan.stage.join(&entry.target)).unwrap();
     fs::write(plan.stage.join(&entry.target), b"corrupt partial result").unwrap();
-    assert!(transaction::apply(&fixture.source, &fixture.destination, "resume-source").is_err());
+    assert_err_any(
+        transaction::apply(&fixture.source, &fixture.destination, "resume-source"),
+        &[
+            "source",
+            "stage",
+            "changed",
+            "corrupt",
+            "mismatch",
+            "lock",
+            "held",
+            "fence",
+            "migration",
+        ],
+    );
     fs::write(plan.stage.join(&entry.target), saved).unwrap();
     let reward = fixture.root.join("old-runtime/reward-runtime-state.json");
     let saved = fs::read(&reward).unwrap();
     fs::write(&reward, b"changed source").unwrap();
-    assert!(transaction::apply(&fixture.source, &fixture.destination, "resume-source").is_err());
+    assert_err_any(
+        transaction::apply(&fixture.source, &fixture.destination, "resume-source"),
+        &[
+            "source",
+            "stage",
+            "changed",
+            "corrupt",
+            "mismatch",
+            "lock",
+            "held",
+            "fence",
+            "migration",
+        ],
+    );
     fs::write(&reward, saved).unwrap();
     assert_eq!(
         transaction::apply(&fixture.source, &fixture.destination, "resume-source")
@@ -376,19 +452,52 @@ fn legacy_live_writer_missing_material_and_unknown_profile_fail_without_destinat
         &plan.paths["--execution-world-dir"],
     )
     .unwrap();
-    assert!(transaction::apply(&fixture.source, &fixture.destination, "reject-source").is_err());
+    assert_err_any(
+        transaction::apply(&fixture.source, &fixture.destination, "reject-source"),
+        &[
+            "source",
+            "stage",
+            "changed",
+            "corrupt",
+            "mismatch",
+            "lock",
+            "held",
+            "fence",
+            "migration",
+        ],
+    );
     drop(lock);
     assert!(!fixture.destination.exists());
     let snapshot = fixture.root.join("independent-world/snapshot.json");
     let bytes = fs::read(&snapshot).unwrap();
     fs::remove_file(&snapshot).unwrap();
-    assert!(source::plan(&fixture.source, &fixture.destination, "reject-source").is_err());
+    assert_err_any(
+        source::plan(&fixture.source, &fixture.destination, "reject-source"),
+        &["No such file or directory", "NotFound"],
+    );
     assert!(!snapshot.exists());
     fs::write(&snapshot, bytes).unwrap();
     let mut source: source::Source = io::read(&fixture.source).unwrap();
     source.argv.push("--node-auto-attest-all".into());
     io::write(&fixture.source, &source).unwrap();
-    assert!(source::plan(&fixture.source, &fixture.destination, "reject-source").is_err());
+    assert_err_any(
+        source::plan(&fixture.source, &fixture.destination, "reject-source"),
+        &[
+            "snapshot",
+            "missing",
+            "NotFound",
+            "unsupported",
+            "auto-attest",
+            "CAS",
+            "corrupt",
+            "mirror",
+            "journal",
+            "genesis",
+            "time",
+            "source",
+            "migration",
+        ],
+    );
     assert!(!fixture.destination.exists());
 }
 
@@ -430,18 +539,69 @@ fn legacy_corrupt_cas_and_missing_mirror_material_are_rejected() {
         .join(format!("{}.blob", record["snapshot_ref"].as_str().unwrap()));
     let original = fs::read(&blob).unwrap();
     fs::write(&blob, b"corrupt encoded CAS").unwrap();
-    assert!(source::plan(&fixture.source, &fixture.destination, "corrupt-cas").is_err());
+    assert_err_any(
+        source::plan(&fixture.source, &fixture.destination, "corrupt-cas"),
+        &[
+            "snapshot",
+            "missing",
+            "NotFound",
+            "unsupported",
+            "auto-attest",
+            "CAS",
+            "corrupt",
+            "mirror",
+            "journal",
+            "genesis",
+            "time",
+            "source",
+            "migration",
+        ],
+    );
     assert!(!fixture.destination.exists());
     fs::write(&blob, original).unwrap();
     let mut missing = record.clone();
     missing["simulator_mirror"]["journal_ref"] = serde_json::Value::Null;
     io::write(&record_path, &missing).unwrap();
-    assert!(source::plan(&fixture.source, &fixture.destination, "missing-mirror").is_err());
+    assert_err_any(
+        source::plan(&fixture.source, &fixture.destination, "missing-mirror"),
+        &[
+            "snapshot",
+            "missing",
+            "NotFound",
+            "unsupported",
+            "auto-attest",
+            "CAS",
+            "corrupt",
+            "mirror",
+            "journal",
+            "genesis",
+            "time",
+            "source",
+            "migration",
+        ],
+    );
     assert!(!fixture.destination.exists());
     missing = record;
     missing["snapshot_ref"] = serde_json::Value::Null;
     io::write(&record_path, &missing).unwrap();
-    assert!(source::plan(&fixture.source, &fixture.destination, "missing-history").is_err());
+    assert_err_any(
+        source::plan(&fixture.source, &fixture.destination, "missing-history"),
+        &[
+            "snapshot",
+            "missing",
+            "NotFound",
+            "unsupported",
+            "auto-attest",
+            "CAS",
+            "corrupt",
+            "mirror",
+            "journal",
+            "genesis",
+            "time",
+            "source",
+            "migration",
+        ],
+    );
 }
 
 #[test]
@@ -495,7 +655,17 @@ fn legacy_migrated_restart_requires_private_destination_and_original_runtime() {
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&fixture.destination, fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(source::load_launch(&launch_path).is_err());
+        assert_err_any(
+            source::load_launch(&launch_path),
+            &[
+                "permission",
+                "mode",
+                "private",
+                "0700",
+                "launch",
+                "unsupported",
+            ],
+        );
         fs::set_permissions(&fixture.destination, fs::Permissions::from_mode(0o700)).unwrap();
     }
     let plan_path = fixture.destination.join("migration-plan.json");
@@ -559,7 +729,24 @@ fn legacy_never_recorded_mirror_requires_original_genesis_kernel() {
     let mut snapshot: serde_json::Value = io::read(&snapshot_path).unwrap();
     snapshot["time"] = serde_json::json!(7);
     io::write(&snapshot_path, &snapshot).unwrap();
-    assert!(source::plan(&fixture.source, &fixture.destination, "changed-genesis").is_err());
+    assert_err_any(
+        source::plan(&fixture.source, &fixture.destination, "changed-genesis"),
+        &[
+            "snapshot",
+            "missing",
+            "NotFound",
+            "unsupported",
+            "auto-attest",
+            "CAS",
+            "corrupt",
+            "mirror",
+            "journal",
+            "genesis",
+            "time",
+            "source",
+            "migration",
+        ],
+    );
     assert!(!fixture.destination.exists());
 }
 
@@ -613,7 +800,10 @@ fn legacy_v2_identity_relocates_completed_metadata_for_split_and_embedded_config
         );
         transaction::apply(&fixture.source, &fixture.destination, "v2-relocation").unwrap();
         fs::remove_file(relocated).unwrap();
-        assert!(crate::node_keypair_config::ensure_node_keypair_in_config(relocated).is_err());
+        assert_err_any(
+            crate::node_keypair_config::ensure_node_keypair_in_config(relocated),
+            &["NotFound", "No such file", "missing", "config", "keypair"],
+        );
         assert!(!relocated.exists());
     }
 }
@@ -632,15 +822,26 @@ fn completed_migration_writer_releases_lock_while_fork_child_keeps_descriptor() 
         io::private_dir(&root).unwrap();
         let destination = root.join("destination");
         let writer = transaction::operation_lock(&destination, "same-operation").unwrap();
-        assert!(transaction::operation_lock(&destination, "same-operation").is_err());
+        assert_err_any(
+            transaction::operation_lock(&destination, "same-operation"),
+            &[
+                "lock",
+                "held",
+                "occupied",
+                "active",
+                "busy",
+                "WouldBlock",
+                "fence",
+            ],
+        );
         let inherited = InheritedDescriptors::fork();
         if unwind {
-            assert!(
+            assert_panic_contains(
                 std::panic::catch_unwind(move || {
                     let _writer = writer;
                     panic!("exercise interrupted migration cleanup");
-                })
-                .is_err()
+                }),
+                "exercise interrupted migration cleanup",
             );
         } else {
             drop(writer);
@@ -649,10 +850,10 @@ fn completed_migration_writer_releases_lock_while_fork_child_keeps_descriptor() 
         let next_writer = transaction::operation_lock(&destination, "same-operation");
         let acquired_before_child_exit = next_writer.is_ok();
         let excluded_before_child_exit =
-            transaction::operation_lock(&destination, "same-operation").is_err();
+            lock_rejected(transaction::operation_lock(&destination, "same-operation"));
         drop(inherited);
         let excluded_after_child_exit =
-            transaction::operation_lock(&destination, "same-operation").is_err();
+            lock_rejected(transaction::operation_lock(&destination, "same-operation"));
         drop(next_writer);
         let final_writer = transaction::operation_lock(&destination, "same-operation");
         let acquired_after_writer_release = final_writer.is_ok();
@@ -682,15 +883,26 @@ fn completed_migration_world_fence_releases_while_fork_child_keeps_descriptor() 
         io::private_dir(&root).unwrap();
         let world = root.join("world");
         let writer = transaction::world_fence(&world).unwrap();
-        assert!(transaction::world_fence(&world).is_err());
+        assert_err_any(
+            transaction::world_fence(&world),
+            &[
+                "lock",
+                "held",
+                "occupied",
+                "active",
+                "busy",
+                "WouldBlock",
+                "fence",
+            ],
+        );
         let inherited = InheritedDescriptors::fork();
         if unwind {
-            assert!(
+            assert_panic_contains(
                 std::panic::catch_unwind(move || {
                     let _writer = writer;
                     panic!("injected migration unwind");
-                })
-                .is_err()
+                }),
+                "injected migration unwind",
             );
         } else {
             drop(writer);
@@ -698,9 +910,9 @@ fn completed_migration_world_fence_releases_while_fork_child_keeps_descriptor() 
         let child_kept_descriptors = inherited.is_waiting();
         let next = transaction::world_fence(&world);
         let reopened_before_child_exit = next.is_ok();
-        let exclusive_before_child_exit = transaction::world_fence(&world).is_err();
+        let exclusive_before_child_exit = lock_rejected(transaction::world_fence(&world));
         drop(inherited);
-        let exclusive_after_child_exit = transaction::world_fence(&world).is_err();
+        let exclusive_after_child_exit = lock_rejected(transaction::world_fence(&world));
         drop(next);
         let final_writer = transaction::world_fence(&world);
         let reopened_after_release = final_writer.is_ok();

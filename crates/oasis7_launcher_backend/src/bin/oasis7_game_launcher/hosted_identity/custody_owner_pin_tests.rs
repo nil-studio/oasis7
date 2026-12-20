@@ -1,5 +1,17 @@
 use super::*;
 use ed25519_dalek::{Signer, SigningKey};
+
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
 fn fixture() -> super::super::super::super::model_session::model_session_tests::Fixture {
     let mut f = IdentityService::model_executor_test_fixture();
     f.service.enable_managed_login_test_adapter();
@@ -80,7 +92,16 @@ fn persistent_floor_rejects_same_epoch_swap_downgrade_retired_reuse_and_native_r
         .as_mut()
         .unwrap()
         .owner = next.clone();
-    assert!(sync(s, 101).is_err()); // Configuration alone never rotates a nonempty floor.
+    assert_err_any(
+        sync(s, 101),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    ); // Configuration alone never rotates a nonempty floor.
     let manifest = rotation(s, next.clone(), [96; 32], 101);
     configure(s, manifest);
     sync(s, 102).unwrap();
@@ -98,7 +119,16 @@ fn persistent_floor_rejects_same_epoch_swap_downgrade_retired_reuse_and_native_r
         .as_mut()
         .unwrap()
         .owner = pin([97; 32], 2);
-    assert!(sync(s, 103).is_err());
+    assert_err_any(
+        sync(s, 103),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     s.custody
         .as_mut()
         .unwrap()
@@ -106,13 +136,31 @@ fn persistent_floor_rejects_same_epoch_swap_downgrade_retired_reuse_and_native_r
         .as_mut()
         .unwrap()
         .owner = original.clone();
-    assert!(sync(s, 103).is_err());
+    assert_err_any(
+        sync(s, 103),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     let mut reused = original;
     reused.key_id = "reuse-at-three".into();
     reused.service_epoch = DecimalU64(3);
     let reuse_manifest = rotation(s, reused, [93; 32], 103);
     configure(s, reuse_manifest);
-    assert!(sync(s, 104).is_err()); // Even valid Root + retired-key PoP cannot revive it.
+    assert_err_any(
+        sync(s, 104),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    ); // Even valid Root + retired-key PoP cannot revive it.
     s.custody
         .as_mut()
         .unwrap()
@@ -121,10 +169,28 @@ fn persistent_floor_rejects_same_epoch_swap_downgrade_retired_reuse_and_native_r
         .unwrap()
         .owner = next;
     s.config.rp.identity_instance_epoch += 1;
-    assert!(sync(s, 103).is_err());
+    assert_err_any(
+        sync(s, 103),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     s.config.rp.identity_instance_epoch -= 1;
     s.custody.as_mut().unwrap().key = SigningKey::from_bytes(&[99; 32]);
-    assert!(sync(s, 103).is_err());
+    assert_err_any(
+        sync(s, 103),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     assert_eq!(saved(s).current.service_epoch.0, 2);
 }
 #[test]
@@ -142,7 +208,16 @@ fn legacy_unknown_and_disabled_feature_preserve_inventory_and_do_not_block_logou
             )
         })
         .unwrap();
-    assert!(sync(s, 100).is_err());
+    assert_err_any(
+        sync(s, 100),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     assert!(
         s.store
             .transaction(|tx| tx.get::<Ledger>(KEY))
@@ -182,11 +257,29 @@ fn manifest_crypto_tamper_domain_expiry_and_atomic_failure_never_advance_floor()
     let mut bad = signed.clone();
     bad.native_root_key_id = "wrong-root".into();
     configure(s, bad);
-    assert!(sync(s, 102).is_err());
+    assert_err_any(
+        sync(s, 102),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     let mut bad = signed.clone();
     bad.manifest.operation_id.push('x');
     configure(s, bad);
-    assert!(sync(s, 102).is_err());
+    assert_err_any(
+        sync(s, 102),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     let mut bad = signed.clone();
     bad.new_owner_signature = URL_SAFE_NO_PAD.encode(
         SigningKey::from_bytes(&[97; 32])
@@ -194,7 +287,16 @@ fn manifest_crypto_tamper_domain_expiry_and_atomic_failure_never_advance_floor()
             .to_bytes(),
     );
     configure(s, bad);
-    assert!(sync(s, 102).is_err());
+    assert_err_any(
+        sync(s, 102),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     let mut bad = signed.clone();
     bad.native_root_signature = URL_SAFE_NO_PAD.encode(
         s.custody
@@ -205,7 +307,16 @@ fn manifest_crypto_tamper_domain_expiry_and_atomic_failure_never_advance_floor()
             .to_bytes(),
     );
     configure(s, bad);
-    assert!(sync(s, 102).is_err());
+    assert_err_any(
+        sync(s, 102),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     let mut bad = signed.clone();
     bad.new_owner_signature = URL_SAFE_NO_PAD.encode(
         SigningKey::from_bytes(&[96; 32])
@@ -213,17 +324,44 @@ fn manifest_crypto_tamper_domain_expiry_and_atomic_failure_never_advance_floor()
             .to_bytes(),
     );
     configure(s, bad);
-    assert!(sync(s, 102).is_err());
+    assert_err_any(
+        sync(s, 102),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     let mut bad = signed.clone();
     bad.native_root_signature.push('=');
     configure(s, bad);
-    assert!(sync(s, 102).is_err());
+    assert_err_any(
+        sync(s, 102),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     configure(s, signed.clone());
-    assert!(sync(s, 300_101).is_err());
+    assert_err_any(
+        sync(s, 300_101),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     assert_eq!(saved(s).digest().unwrap(), before);
     let db = rusqlite::Connection::open(&s.config.sqlite_path).unwrap();
     db.execute_batch("CREATE TRIGGER fail_owner_pin_rotation BEFORE UPDATE ON identity_records WHEN OLD.kind='custody_owner_pin_ledger' BEGIN SELECT RAISE(ABORT,'fixture pin rollback'); END;").unwrap();
-    assert!(sync(s, 102).is_err());
+    assert_err_any(sync(s, 102), &["Conflict"]);
     assert_eq!(saved(s).digest().unwrap(), before);
     db.execute_batch("DROP TRIGGER fail_owner_pin_rotation")
         .unwrap();
@@ -279,7 +417,16 @@ fn rotation_capacity_only_blocks_rotation_not_current_pin_or_logout() {
         .as_mut()
         .unwrap()
         .owner = pin(seed(1000), 258);
-    assert!(sync(s, 101).is_err());
+    assert_err_any(
+        sync(s, 101),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
+    );
     s.logout(Some(&f.token), 102).unwrap();
 }
 #[test]
@@ -311,7 +458,7 @@ fn pending_managed_login_cannot_cross_owner_pin_activation_and_history_never_ret
     let signed = rotation(s, pin([96; 32], 2), [96; 32], 104);
     configure(s, signed);
     sync(s, 105).unwrap();
-    assert!(
+    assert_err_any(
         s.native_key_route(
             "POST",
             "/native-key/complete",
@@ -320,10 +467,16 @@ fn pending_managed_login_cannot_cross_owner_pin_activation_and_history_never_ret
             &complete,
             "fixture",
             "https://localhost",
-            106
+            106,
         )
-        .unwrap()
-        .is_err()
+        .unwrap(),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
     );
     assert_eq!(
         s.store
@@ -454,7 +607,7 @@ fn retired_binding_cannot_report_active_or_mint_managed_sid_but_original_facts_a
     assert_eq!(status["status"]["frozen"], true);
     assert_eq!(status["status"]["pending"], true);
     let fresh = json!({"intent":"login","public_key":hex::encode(login.verifying_key().to_bytes()),"managed_operation_id":random_token()});
-    assert!(
+    assert_err_any(
         s.native_key_route(
             "POST",
             "/native-key/options",
@@ -463,10 +616,16 @@ fn retired_binding_cannot_report_active_or_mint_managed_sid_but_original_facts_a
             &fresh,
             "fixture",
             "https://localhost",
-            111
+            111,
         )
-        .unwrap()
-        .is_err()
+        .unwrap(),
+        &[
+            "owner_pin_",
+            "fixture pin rollback",
+            "Corrupt",
+            "Storage",
+            "Rejected",
+        ],
     );
     assert!(
         s.native_key_route(

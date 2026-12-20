@@ -1,5 +1,17 @@
 use super::*;
 
+static SHARED_ENHANCED_READONLY_LLM_SERVER: std::sync::LazyLock<
+    std::sync::Mutex<ViewerRuntimeLiveServer>,
+> = std::sync::LazyLock::new(|| {
+    std::sync::Mutex::new(
+        ViewerRuntimeLiveServer::new(
+            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+                .with_decision_mode(ViewerLiveDecisionMode::Llm),
+        )
+        .expect("shared enhanced readonly runtime server"),
+    )
+});
+
 #[test]
 fn runtime_prompt_control_enhanced_apply_is_idempotent_per_authority_epoch() {
     let _guard = lock_test_llm_env();
@@ -110,11 +122,9 @@ fn runtime_prompt_control_rejects_zero_result_limits_before_bootstrap() {
 #[test]
 fn runtime_prompt_control_enhanced_requires_negotiated_result_capability() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = SHARED_ENHANCED_READONLY_LLM_SERVER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let agent_id = server
         .world
         .state()
@@ -145,11 +155,9 @@ fn runtime_prompt_control_enhanced_requires_negotiated_result_capability() {
 #[test]
 fn runtime_prompt_control_selected_capability_rejects_legacy_shaped_requests() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = SHARED_ENHANCED_READONLY_LLM_SERVER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let agent_id = server
         .world
         .state()
@@ -227,11 +235,7 @@ fn runtime_prompt_control_selected_capability_rejects_legacy_shaped_requests() {
 #[test]
 fn runtime_prompt_control_result_capability_is_not_advertised_in_script_mode() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Script),
-    )
-    .expect("runtime server");
+    let mut server = super::auth_actions::lock_shared_script_minimal_server();
     let mut session = RuntimeLiveSession::new();
     let (mut writer, peer) = test_writer_pair();
     server
@@ -522,6 +526,20 @@ fn runtime_prompt_control_hosted_control_loss_precedes_missing_grant() {
 #[test]
 fn runtime_prompt_control_binding_or_session_loss_is_hidden_and_precedes_authority_version_nonce() {
     let _guard = lock_test_llm_env();
+    let mut server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    )
+    .expect("runtime server");
+    let baseline_authority_epoch = server.prompt_control_authority.authority_epoch.clone();
+    let agent_id = server
+        .world
+        .state()
+        .agents
+        .keys()
+        .next()
+        .cloned()
+        .expect("seed agent");
     for (seed, player_id, request_id, rotate_authority, revoke_session) in [
         (43, "player-binding-loss", "binding-loss", false, false),
         (
@@ -539,24 +557,13 @@ fn runtime_prompt_control_binding_or_session_loss_is_hidden_and_precedes_authori
             true,
         ),
     ] {
-        let mut server = ViewerRuntimeLiveServer::new(
-            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                .with_decision_mode(ViewerLiveDecisionMode::Llm),
-        )
-        .expect("runtime server");
-        let agent_id = server
-            .world
-            .state()
-            .agents
-            .keys()
-            .next()
-            .cloned()
-            .expect("seed agent");
+        server.prompt_control_authority.authority_epoch = baseline_authority_epoch.clone();
         let (public_key, private_key) = test_signer(seed);
-        let registration = register_runtime_session(
+        let registration = register_runtime_session_with_options(
             &mut server,
             player_id,
             Some(agent_id.as_str()),
+            true,
             1,
             public_key.as_str(),
             private_key.as_str(),

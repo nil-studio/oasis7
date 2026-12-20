@@ -49,47 +49,28 @@ pub struct ViewerRuntimeLiveServerConfig {
     pub(crate) test_cognition_runtime_binding: Option<(String, u64, Option<String>, String, u64)>,
 }
 
-// #9730. Cargo tracks option_env! in the artifact fingerprint. A Cargo feature
-// would also be selected by --all-features in the general-purpose build.
-const fn hosted_build(value: Option<&str>) -> bool {
-    match value {
-        Some(mode) => matches!(mode.as_bytes(), b"hosted"),
-        None => false,
-    }
-}
-
 impl ViewerRuntimeLiveServerConfig {
-    /// The hosted ECS binary only accepts authenticated service connections.
-    pub const HOSTED_ONLY: bool = !cfg!(any(test, feature = "test_tier_required"))
-        && hosted_build(option_env!("OASIS7_ECS_VIEWER_MODE"));
-
-    fn validate_hosted_mode(&self) -> Result<(), String> {
-        if self.world_service.is_none() {
-            return Err("hosted Viewer requires authenticated world service".into());
-        }
-        if self.generated_world_dir.is_some() {
-            return Err("hosted Viewer cannot use a local world directory".into());
-        }
-        Ok(())
-    }
-
     // Only use after validate_connection_mode. The fixed branch lets the linker
     // discard local execution without changing the general-purpose Viewer.
     pub(super) fn uses_world_service(&self) -> bool {
-        Self::HOSTED_ONLY || self.world_service.is_some()
+        super::VIEWER_BUILD.hosted_only() || self.world_service.is_some()
     }
 
     pub(super) fn validate_connection_mode(&self) -> Result<(), String> {
+        self.validate_connection_for(super::VIEWER_BUILD)
+    }
+
+    fn validate_connection_for(
+        &self,
+        build: oasis7_hosted_access::viewer_build::ViewerBuild,
+    ) -> Result<(), String> {
         if self.world_service.is_some() && !self.provider_backed_bootstrap_authorities.is_empty() {
             return Err("World Service mode cannot use local Provider bootstrap authority".into());
         }
-        if Self::HOSTED_ONLY {
-            return self.validate_hosted_mode();
-        }
-        if self.world_service.is_some() && self.generated_world_dir.is_some() {
-            return Err("World Service mode cannot use a generated world directory".into());
-        }
-        Ok(())
+        build.validate_connection(
+            self.world_service.is_some(),
+            self.generated_world_dir.is_some(),
+        )
     }
 
     pub(super) fn validate_response_limits(&self) -> Result<(), String> {
@@ -175,13 +156,15 @@ mod response_limit_tests {
 
     #[test]
     fn hosted_connection_requires_a_service_and_rejects_local_worlds() {
+        use oasis7_hosted_access::viewer_build::ViewerBuild::HostedOnly;
+
         let mut config = ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal);
         config.world_service = None;
-        assert!(config.validate_hosted_mode().is_err());
+        assert!(config.validate_connection_for(HostedOnly).is_err());
         config.world_service = Some(fixture_world_service());
-        assert!(config.validate_hosted_mode().is_ok());
+        assert!(config.validate_connection_for(HostedOnly).is_ok());
         config.generated_world_dir = Some("generated".into());
-        assert!(config.validate_hosted_mode().is_err());
+        assert!(config.validate_connection_for(HostedOnly).is_err());
         assert!(matches!(
             super::super::ViewerRuntimeLiveServer::new(config),
             Err(ViewerRuntimeLiveServerError::Init(message))
@@ -223,14 +206,6 @@ mod response_limit_tests {
             Err(ViewerRuntimeLiveServerError::Init(message))
                 if message == "World Service mode cannot use local Provider bootstrap authority"
         ));
-    }
-
-    #[test]
-    fn only_the_explicit_hosted_build_value_enables_specialization() {
-        assert!(hosted_build(Some("hosted")));
-        for value in [None, Some(""), Some("0"), Some("true"), Some("hosted ")] {
-            assert!(!hosted_build(value));
-        }
     }
 
     #[test]

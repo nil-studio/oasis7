@@ -6,7 +6,7 @@ use super::*;
 use crate::runtime::WorldEvent as RuntimeWorldEvent;
 use crate::world_service::verified_view::{ReadEvidencePolicy, VerifiedWorldView};
 use oasis7_agent_api::world_resource::{ChainResourceDelta, ChainResourceManifest};
-use oasis7_client_api::world_service::{EventCursor, ProjectionVersion};
+use oasis7_client_api::world_service::EventCursor;
 use oasis7_game_client::remote_world_service::ReadAuthorityId;
 
 pub(super) struct PreparedChainLinkedRuntimeUpdate {
@@ -40,7 +40,7 @@ impl PreparedChainLinkedRuntimeUpdate {
             && old.version() == verified_view.version()
             && old.continuation() == verified_view.continuation()
             && old.logical_tick() == verified_view.logical_tick()
-            && old.projection().state == verified_view.projection().state
+            && PublishedRecoveryProjection::same_publication_inputs(old, &verified_view)
         {
             None
         } else {
@@ -140,7 +140,8 @@ impl LocalRecoveryMetadata {
 pub(super) struct PublishedRecoveryProjection {
     reader: Option<ReadAuthorityId>,
     pub(super) local: Box<LocalRecoveryMetadata>,
-    version: ProjectionVersion,
+    // The verified cursor already carries the commit and visibility scope.
+    projection_revision: String,
     continuation: EventCursor,
     logical_tick: u64,
     agent_count: usize,
@@ -161,16 +162,21 @@ impl PublishedRecoveryProjection {
         self.same_reader(view) && self.same_cut(view)
     }
 
-    // Ordinary service assertions may reuse a version and cursor. Compare
-    // the public feed inputs before discarding the original publication.
-    fn same_public_history(old: &VerifiedWorldView, next: &VerifiedWorldView) -> bool {
-        old.version().visibility_scope != "public"
-            || (old.projection().events == next.projection().events
-                && old.projection().state.crises == next.projection().state.crises)
+    // Ordinary assertions can reuse the entire cursor. Compare the inputs to
+    // snapshot recovery, session ownership and history across all audiences.
+    fn same_publication_inputs(old: &VerifiedWorldView, next: &VerifiedWorldView) -> bool {
+        let old = old.projection();
+        let next = next.projection();
+        old.canonical_agent_owner == next.canonical_agent_owner
+            && old.events == next.events
+            && old.state == next.state
     }
 
     fn same_cut(&self, view: &VerifiedWorldView) -> bool {
-        &self.version == view.version()
+        let version = view.version();
+        self.projection_revision == version.projection_revision
+            && self.continuation.commit == version.commit
+            && self.continuation.scope_id == version.visibility_scope
             && &self.continuation == view.continuation()
             && self.logical_tick == view.logical_tick()
     }
@@ -208,7 +214,7 @@ impl ViewerRuntimeLiveServer {
         self.published_recovery_projection = Some(PublishedRecoveryProjection {
             reader,
             local,
-            version: view.version().clone(),
+            projection_revision: view.version().projection_revision.clone(),
             continuation: view.continuation().clone(),
             logical_tick: view.logical_tick(),
             agent_count: view.projection().state.agents.len(),
@@ -226,10 +232,7 @@ impl ViewerRuntimeLiveServer {
         let published = self.published_recovery_projection.as_ref()?;
         let view = self.published_verified_service_view()?;
         let state = &view.projection().state;
-        if published.displaced.is_some()
-            || state.time != view.logical_tick()
-            || state.agents.len() != published.agent_count
-        {
+        if state.time != view.logical_tick() || state.agents.len() != published.agent_count {
             return None;
         }
         // The disposable installation can veto drift but cannot supply data.
@@ -253,8 +256,9 @@ impl ViewerRuntimeLiveServer {
                 .as_ref()
                 .or(self.verified_world_view.as_ref());
             if published.matches(&view)
-                && original
-                    .is_some_and(|old| PublishedRecoveryProjection::same_public_history(old, &view))
+                && original.is_some_and(|old| {
+                    PublishedRecoveryProjection::same_publication_inputs(old, &view)
+                })
             {
                 published.displaced = None;
             } else if published.displaced.is_none()
@@ -293,8 +297,7 @@ impl ViewerRuntimeLiveServer {
             || !published.same_cut(next)
             || next.version().commit.position != height
             || next.projection().state.time != next.logical_tick()
-            || !PublishedRecoveryProjection::same_public_history(previous, next)
-            || previous.projection().state != next.projection().state
+            || !PublishedRecoveryProjection::same_publication_inputs(previous, next)
         {
             return Ok(None);
         }
@@ -350,8 +353,7 @@ impl ViewerRuntimeLiveServer {
             || current.execution_evidence_scope().is_some()
             || (next.formal_commit().is_some() && !next.certifies_successor_of(current))
             || next.projection().state.time != next.logical_tick()
-            || !PublishedRecoveryProjection::same_public_history(current, next)
-            || next.projection().state != current.projection().state
+            || !PublishedRecoveryProjection::same_publication_inputs(current, next)
         {
             return Ok(false);
         }

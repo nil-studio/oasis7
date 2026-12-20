@@ -205,6 +205,54 @@ fn metadata_drift_refuses_published_render_before_mutating_bindings() {
 }
 
 #[test]
+fn working_rereads_cannot_reuse_displaced_recovery_evidence() {
+    use super::public_history::edited_view;
+
+    let mut server = fixture_owned(41, 1, false, true);
+    let original = server.published_verified_service_view().unwrap().clone();
+    let wire = server.compat_snapshot_for_session(&mut RuntimeLiveSession::new());
+    let key = owner_test_key();
+    assert!(!original.projection().state.starter_oc_claims.is_empty());
+    for replacement in [
+        edited_view(&server, |reply| reply.view.state.starter_oc_claims.clear()),
+        edited_view(&server, |reply| {
+            reply.version.projection_revision.push_str("-next")
+        }),
+        edited_view(&server, |reply| reply.continuation.era += 1),
+        edited_view(&server, |reply| {
+            reply.continuation.stream_id.push_str("-other")
+        }),
+    ] {
+        // A second identical read must still compare against the publication.
+        for _ in 0..2 {
+            server.replace_working_service_view(replacement.clone());
+            assert!(server.configured_verified_service_view().is_some());
+            assert!(server.published_verified_service_view().is_none());
+            assert!(server.session_recovery_point("owner", Some(&key)).is_err());
+            assert!(server.initial_snapshot_recovery(None).unwrap().is_none());
+            assert!(
+                server
+                    .initial_snapshot_recovery(Some(&wire))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        server.replace_working_service_view(original.clone());
+        let (cursor, tick) = server.session_recovery_point("owner", Some(&key)).unwrap();
+        assert_eq!(
+            (cursor.snapshot_height, cursor.log_cursor, tick),
+            (41, 1, 0)
+        );
+        assert!(
+            server
+                .initial_snapshot_recovery(Some(&wire))
+                .unwrap()
+                .is_some()
+        );
+    }
+}
+
+#[test]
 fn same_cursor_provider_read_cannot_transfer_publication_to_a_new_reader() {
     let mut server = fixture();
     let wire = server.compat_snapshot_for_session(&mut RuntimeLiveSession::new());

@@ -2,6 +2,69 @@
 use super::*;
 use oasis7_node::NodeBftPrivateCandidatePackageV3;
 
+const MV_CAS_ERR: &[&str] = &[
+    "CAS",
+    "NotFound",
+    "No such file",
+    "missing",
+    "absent",
+    "blob",
+];
+const MV_CHUNK_ERR: &[&str] = &[
+    "chunk",
+    "range",
+    "operation",
+    "manifest",
+    "package",
+    "bound",
+];
+const MV_VOTE_ERR: &[&str] = &["vote", "key", "validator", "signer", "schedule", "BFT"];
+const MV_READ_REQ_ERR: &[&str] = &[
+    "candidate",
+    "read",
+    "activation",
+    "target",
+    "world",
+    "scope",
+    "validator",
+    "peer",
+    "chunk",
+    "budget",
+    "exhausted",
+    "limit",
+    "policy",
+];
+const MV_OPEN_ERR: &[&str] = &[
+    "lock",
+    "already open",
+    "occupied",
+    "held",
+    "Node",
+    "handoff",
+];
+const MV_NODE_ERR: &[&str] = &[
+    "Node",
+    "candidate",
+    "dependency",
+    "dependencies",
+    "parent",
+    "private",
+    "pending",
+    "retain",
+];
+
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
+
 fn candidate(
     actual: &Arc<Mutex<FormalBftHeaderNodeDriverV3>>,
     binding: &BftSignerBindingV3,
@@ -104,40 +167,40 @@ fn multivalue_case() {
         originals.push((package, receipt));
     }
     let excess = package(&h, 17);
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .retain_received_bft_v3_private_candidate(&context, &excess)
-            .is_err()
+            .retain_received_bft_v3_private_candidate(&context, &excess),
+        MV_NODE_ERR,
     );
     let first = originals[0].0.clone();
     let mut changed = first.clone();
     changed.candidate.actions_cbor.push(0);
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .retain_received_bft_v3_private_candidate(&context, &changed)
-            .is_err()
+            .retain_received_bft_v3_private_candidate(&context, &changed),
+        MV_NODE_ERR,
     );
     let mut changed = first.clone();
     changed.dependency_nodes.pop();
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .retain_received_bft_v3_private_candidate(&context, &changed)
-            .is_err()
+            .retain_received_bft_v3_private_candidate(&context, &changed),
+        MV_NODE_ERR,
     );
     let mut wrong_parent = context.clone();
     wrong_parent.parent_commit_ref = "a".repeat(64);
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .retain_received_bft_v3_private_candidate(&wrong_parent, &first)
-            .is_err()
+            .retain_received_bft_v3_private_candidate(&wrong_parent, &first),
+        MV_NODE_ERR,
     );
     assert_eq!(
         actual
@@ -149,7 +212,7 @@ fn multivalue_case() {
     );
     let garbage = store.put_bytes(b"multivalue-unretained-GC-canary").unwrap();
     assert!(store.prune_orphan_blobs().unwrap() > 0);
-    assert!(store.get_verified(&garbage).is_err());
+    assert_err_any(store.get_verified(&garbage), MV_CAS_ERR);
     drop(actual);
     let actual = driver(&h, root.path(), &store);
     actual
@@ -203,19 +266,19 @@ fn multivalue_case() {
             first.candidate.public_value.block_id().unwrap()
         ));
     fs::remove_file(&missing).unwrap();
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .load_bft_v3_private_candidate(&first.candidate.public_value)
-            .is_err()
+            .load_bft_v3_private_candidate(&first.candidate.public_value),
+        MV_NODE_ERR,
     );
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .retain_received_bft_v3_private_candidate(&context, &first)
-            .is_err()
+            .retain_received_bft_v3_private_candidate(&context, &first),
+        MV_NODE_ERR,
     );
     assert!(!missing.exists());
 }
@@ -268,12 +331,12 @@ fn selection_case() {
             .unwrap(),
         first_digest
     );
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .retain_bft_v3_private_candidate(&context, &second.candidate)
-            .is_err()
+            .retain_bft_v3_private_candidate(&context, &second.candidate),
+        MV_NODE_ERR,
     );
     drop(actual);
     let actual = driver(&h, root.path(), &store);
@@ -323,12 +386,12 @@ fn selection_case() {
             .unwrap(),
         Some(first.candidate.clone())
     );
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .retain_bft_v3_private_candidate(&context, &second.candidate)
-            .is_err()
+            .retain_bft_v3_private_candidate(&context, &second.candidate),
+        MV_NODE_ERR,
     );
     assert_eq!(
         actual
@@ -341,19 +404,19 @@ fn selection_case() {
     assert_eq!(fs::read(&selected_path).unwrap(), selected_bytes);
     assert!(!intent.exists());
     fs::remove_file(&selected_path).unwrap();
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .pending_bft_v3_private_candidate(&context)
-            .is_err()
+            .pending_bft_v3_private_candidate(&context),
+        MV_NODE_ERR,
     );
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .retain_bft_v3_private_candidate(&context, &first.candidate)
-            .is_err()
+            .retain_bft_v3_private_candidate(&context, &first.candidate),
+        MV_NODE_ERR,
     );
     assert!(!selected_path.exists());
     assert!(!selected_bytes.is_empty());
@@ -407,31 +470,31 @@ fn selection_pin_loss_case() {
         .find(|shard| shard.ends_with(&format!("-selection-{:020}", context.height)))
         .unwrap();
     store.remove_pin_scope_shard(scope, &shard).unwrap();
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .pending_bft_v3_private_candidate(&context)
-            .is_err()
+            .pending_bft_v3_private_candidate(&context),
+        MV_NODE_ERR,
     );
-    assert!(
+    assert_err_any(
         actual
             .lock()
             .unwrap()
-            .retain_bft_v3_private_candidate(&context, &original.candidate)
-            .is_err()
+            .retain_bft_v3_private_candidate(&context, &original.candidate),
+        MV_NODE_ERR,
     );
     drop(actual);
-    assert!(
+    assert_err_any(
         FormalBftHeaderNodeDriverV3::open_from_handoff(
             &root.path().join("ledger"),
             store.clone(),
             h.anchor,
             h.target,
             h.material,
-            h.reader
-        )
-        .is_err()
+            h.reader,
+        ),
+        MV_OPEN_ERR,
     );
     assert_eq!(fs::read(path).unwrap(), bytes);
     assert!(!store.list_pin_scope_shards(scope).unwrap().contains(&shard));
@@ -551,7 +614,7 @@ fn read_keyproof_case() {
     let (address, server) = tcp(open(false, BftCandidateReadPolicyV3::STANDARD));
     let mut lease = connect(address).acquire(&binding).unwrap();
     let original = lease.checkpoint().unwrap().state;
-    assert!(lease.sign_candidate_read_request(&body).is_err());
+    assert_err_any(lease.sign_candidate_read_request(&body), MV_READ_REQ_ERR);
     assert_eq!(lease.checkpoint().unwrap().state, original);
     drop(lease);
     server.join().unwrap().unwrap();
@@ -564,22 +627,22 @@ fn read_keyproof_case() {
     let original_bytes = serde_cbor::to_vec(&original).unwrap();
     let mut wrong = body.clone();
     wrong.activation_digest = "ff".repeat(32);
-    assert!(lease.sign_candidate_read_request(&wrong).is_err());
+    assert_err_any(lease.sign_candidate_read_request(&wrong), MV_READ_REQ_ERR);
     let mut wrong = body.clone();
     wrong.target_digest = "ff".repeat(32);
-    assert!(lease.sign_candidate_read_request(&wrong).is_err());
+    assert_err_any(lease.sign_candidate_read_request(&wrong), MV_READ_REQ_ERR);
     let mut wrong = body.clone();
     wrong.scope.world_id = "other-world".into();
-    assert!(lease.sign_candidate_read_request(&wrong).is_err());
+    assert_err_any(lease.sign_candidate_read_request(&wrong), MV_READ_REQ_ERR);
     let mut wrong = body.clone();
     wrong.validator_id = "other-validator".into();
-    assert!(lease.sign_candidate_read_request(&wrong).is_err());
+    assert_err_any(lease.sign_candidate_read_request(&wrong), MV_READ_REQ_ERR);
     let mut wrong = body.clone();
     wrong.validator_public_key_hex = hex::encode(fixtures::key(119).verifying_key().to_bytes());
-    assert!(lease.sign_candidate_read_request(&wrong).is_err());
+    assert_err_any(lease.sign_candidate_read_request(&wrong), MV_READ_REQ_ERR);
     let mut wrong = body.clone();
     wrong.requester_peer_id = "unverified-self-report".into();
-    assert!(lease.sign_candidate_read_request(&wrong).is_err());
+    assert_err_any(lease.sign_candidate_read_request(&wrong), MV_READ_REQ_ERR);
     let mut wrong = body.clone();
     wrong.operation = BftCandidateReadOperationV3::Package {
         package_digest: "33".repeat(32),
@@ -587,7 +650,7 @@ fn read_keyproof_case() {
         chunk_size: 16_384,
         total_chunks: 1,
     };
-    assert!(lease.sign_candidate_read_request(&wrong).is_err());
+    assert_err_any(lease.sign_candidate_read_request(&wrong), MV_READ_REQ_ERR);
     let proof = lease.sign_candidate_read_request(&body).unwrap();
     proof.verify_for(&body, &future_key).unwrap();
     assert_ne!(
@@ -598,7 +661,7 @@ fn read_keyproof_case() {
             .unwrap()
             .public_key_hex
     );
-    assert!(body.operation.chunk_range(0).is_err());
+    assert_err_any(body.operation.chunk_range(0), MV_CHUNK_ERR);
     // Even though this preprovisioned future key can prove possession, no
     // consensus timer, intent, signed vote or membership install was created.
     let intent = oasis7_consensus::tendermint_v3::BftVoteIntentV3 {
@@ -609,7 +672,7 @@ fn read_keyproof_case() {
         validator_id: binding.local_validator_id.clone(),
         schedule_policy_hash: schedule.policy_hash().into(),
     };
-    assert!(lease.sign_vote(original.revision, &intent).is_err());
+    assert_err_any(lease.sign_vote(original.revision, &intent), MV_VOTE_ERR);
     body.operation = BftCandidateReadOperationV3::Package {
         package_digest: "33".repeat(32),
         total_bytes: 16_385,
@@ -622,11 +685,8 @@ fn read_keyproof_case() {
         package_proof.body.operation.chunk_range(1).unwrap(),
         (16_384, 1)
     );
-    assert!(package_proof.body.operation.chunk_range(2).is_err());
-    assert!(
-        lease.sign_candidate_read_request(&body).is_err(),
-        "same-body retry consumes the bounded session signature budget"
-    );
+    assert_err_any(package_proof.body.operation.chunk_range(2), MV_CHUNK_ERR);
+    assert_err_any(lease.sign_candidate_read_request(&body), MV_READ_REQ_ERR);
     assert_eq!(
         serde_cbor::to_vec(&lease.checkpoint().unwrap().state).unwrap(),
         original_bytes
@@ -641,7 +701,7 @@ fn read_keyproof_case() {
     ));
     let mut lease = connect(address).acquire(&binding).unwrap();
     lease.sign_candidate_read_request(&body).unwrap();
-    assert!(lease.sign_candidate_read_request(&body).is_err());
+    assert_err_any(lease.sign_candidate_read_request(&body), MV_READ_REQ_ERR);
     assert_eq!(lease.checkpoint().unwrap().state, original);
     drop(lease);
     server.join().unwrap().unwrap();

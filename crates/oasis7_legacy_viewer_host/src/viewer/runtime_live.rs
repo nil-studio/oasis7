@@ -24,6 +24,7 @@ use crate::runtime::{
 };
 use crate::simulator::{PlayerGameplayRecentFeedback, RunnerMetrics, WorldEvent, WorldSnapshot};
 use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_hosted_access::viewer_build::ViewerBuild;
 use oasis7_observability::emit_stderr_or_event;
 #[cfg(test)]
 use oasis7_simulator::WorldInitConfig;
@@ -196,6 +197,10 @@ use support::{
     is_expected_disconnect_error, is_timeout_error, latest_runtime_event_seq, lock_shared_server,
     runtime_metrics, send_correlated_response, send_response,
 };
+
+const VIEWER_BUILD: ViewerBuild =
+    ViewerBuild::current(cfg!(any(test, feature = "test_tier_required")));
+
 pub const VIEWER_FORMAL_RELEASE_DEFAULT_WORLD_ID: &str = FORMAL_RELEASE_DEFAULT_WORLD_ID;
 pub struct ViewerRuntimeLiveServer {
     config: ViewerRuntimeLiveServerConfig,
@@ -307,7 +312,7 @@ impl ViewerRuntimeLiveServer {
         let (mut world, snapshot_config, seed_model, chunk_runtime) =
             bootstrap_runtime_live_world(&config).map_err(ViewerRuntimeLiveServerError::Init)?;
         let mut recovered_generation = None;
-        if !ViewerRuntimeLiveServerConfig::HOSTED_ONLY
+        if !VIEWER_BUILD.hosted_only()
             && let Some(recovery_dir) = config
                 .generated_world_dir
                 .as_deref()
