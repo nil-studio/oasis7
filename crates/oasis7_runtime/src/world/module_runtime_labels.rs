@@ -2,7 +2,6 @@ use super::super::{
     Action, DomainEvent, ModuleKind, ModuleRole, ModuleSubscriptionStage, WorldEventBody,
 };
 
-#[allow(dead_code)] // dark: #8338
 #[path = "generated_action_kind_labels.rs"]
 mod generated_action_kind_labels;
 
@@ -197,136 +196,7 @@ pub(super) fn event_kind_label(body: &WorldEventBody) -> &'static str {
 }
 
 pub(super) fn action_kind_label(action: &Action) -> &'static str {
-    match action {
-        Action::ScheduleEssentialRecipe { .. } => "action.economy.schedule_essential_recipe",
-        Action::WorldRule { .. } => "action.world_rule",
-        Action::WorldServiceIntent { .. } => "action.world_service.intent",
-        Action::RegisterAgent { .. } => "action.register_agent",
-        Action::MoveAgent { .. } => "action.move_agent",
-        Action::QueryObservation { .. } => "action.query_observation",
-        Action::EmitObservation { .. } => "action.emit_observation",
-        Action::BodyAction { .. } => "action.body_action",
-        Action::EmitBodyAttributes { .. } => "action.emit_body_attributes",
-        Action::ExpandBodyInterface { .. } => "action.expand_body_interface",
-        Action::DeployModuleArtifact { .. } => "action.module.deploy_artifact",
-        Action::CompileModuleArtifactFromSource { .. } => {
-            "action.module.compile_artifact_from_source"
-        }
-        Action::InstallModuleFromArtifact { .. } => "action.module.install_from_artifact",
-        Action::InstallModuleFromArtifactWithFinality { .. } => {
-            "action.module.install_from_artifact_with_finality"
-        }
-        Action::InstallModuleToTargetFromArtifact { .. } => {
-            "action.module.install_to_target_from_artifact"
-        }
-        Action::InstallModuleToTargetFromArtifactWithFinality { .. } => {
-            "action.module.install_to_target_from_artifact_with_finality"
-        }
-        Action::UpgradeModuleFromArtifact { .. } => "action.module.upgrade_from_artifact",
-        Action::UpgradeModuleFromArtifactWithFinality { .. } => {
-            "action.module.upgrade_from_artifact_with_finality"
-        }
-        Action::RollbackModuleInstance { .. } => "action.module.rollback_instance",
-        Action::RollbackModuleInstanceWithFinality { .. } => {
-            "action.module.rollback_instance_with_finality"
-        }
-        Action::ModuleReleaseSubmit { .. } => "action.module_release.submit",
-        Action::ModuleReleaseShadow { .. } => "action.module_release.shadow",
-        Action::ModuleReleaseApproveRole { .. } => "action.module_release.approve_role",
-        Action::ModuleReleaseBindRoles { .. } => "action.module_release.bind_roles",
-        Action::ModuleReleaseSubmitAttestation { .. } => "action.module_release.submit_attestation",
-        Action::ModuleReleaseReject { .. } => "action.module_release.reject",
-        Action::ModuleReleaseApply { .. } => "action.module_release.apply",
-        Action::ModuleReleaseApplyWithFinality { .. } => {
-            "action.module_release.apply_with_finality"
-        }
-        Action::ListModuleArtifactForSale { .. } => "action.module.list_artifact_for_sale",
-        Action::BuyModuleArtifact { .. } => "action.module.buy_artifact",
-        Action::DelistModuleArtifact { .. } => "action.module.delist_artifact",
-        Action::DestroyModuleArtifact { .. } => "action.module.destroy_artifact",
-        Action::PlaceModuleArtifactBid { .. } => "action.module.place_artifact_bid",
-        Action::CancelModuleArtifactBid { .. } => "action.module.cancel_artifact_bid",
-        Action::TransferResource { .. } => "action.transfer_resource",
-        Action::CollectData { .. } => "action.economy.collect_data",
-        Action::CollectDataAuthenticated { .. } => "action.economy.collect_data_authenticated",
-        Action::GrantDataAccess { .. } => "action.economy.grant_data_access",
-        Action::RevokeDataAccess { .. } => "action.economy.revoke_data_access",
-        Action::RedeemPower { .. } => "action.redeem_power",
-        Action::RedeemPowerSigned { .. } => "action.redeem_power_signed",
-        Action::ApplyNodePointsSettlementSigned { .. } => {
-            "action.reward.apply_node_points_settlement_signed"
-        }
-        Action::InitializeMainTokenGenesis { .. } => "action.main_token.initialize_genesis",
-        Action::ClaimMainTokenVesting { .. } => "action.main_token.claim_vesting",
-        Action::TransferMainToken { .. } => "action.main_token.transfer",
-        Action::ApplyMainTokenEpochIssuance { .. } => "action.main_token.apply_epoch_issuance",
-        Action::SettleMainTokenFee { .. } => "action.main_token.settle_fee",
-        Action::UpdateMainTokenPolicy { .. } => "action.main_token.update_policy",
-        Action::DistributeMainTokenTreasury { .. } => "action.main_token.distribute_treasury",
-        Action::TopUpRestrictedStarterClaimLiveopsPool { .. } => {
-            "action.main_token.top_up_restricted_claim_liveops_pool"
-        }
-        Action::IssueRestrictedStarterClaimGrant { .. } => {
-            "action.main_token.issue_restricted_claim_grant"
-        }
-        Action::RevokeRestrictedStarterClaimGrant { .. } => {
-            "action.main_token.revoke_restricted_claim_grant"
-        }
-        Action::ClaimAgent { .. } => "action.gameplay.claim_agent",
-        Action::ClaimStarterOc { .. } => "action.gameplay.claim_starter_oc",
-        Action::ReleaseAgentClaim { .. } => "action.gameplay.release_agent_claim",
-        Action::TransferMaterial { .. } => "action.transfer_material",
-        Action::RegisterLogisticsRoute { .. } => "action.register_logistics_route",
-        Action::SetLogisticsRouteAvailability { .. } => "action.set_logistics_route_availability",
-        Action::FormAlliance { .. } => "action.gameplay.form_alliance",
-        Action::JoinAlliance { .. } => "action.gameplay.join_alliance",
-        Action::LeaveAlliance { .. } => "action.gameplay.leave_alliance",
-        Action::DissolveAlliance { .. } => "action.gameplay.dissolve_alliance",
-        Action::DeclareWar { .. } => "action.gameplay.declare_war",
-        Action::OpenGovernanceProposal { .. } => "action.gameplay.open_governance_proposal",
-        Action::CastGovernanceVote { .. } => "action.gameplay.cast_governance_vote",
-        Action::ResolveCrisis { .. } => "action.gameplay.resolve_crisis",
-        Action::GrantMetaProgress { .. } => "action.gameplay.grant_meta_progress",
-        Action::UpdateGameplayPolicy { .. } => "action.gameplay.update_policy",
-        Action::UpdateRestrictedStarterClaimAdminRegistry { .. } => {
-            "action.governance.update_restricted_claim_admin_registry"
-        }
-        Action::SubmitGovernanceValidatorAdmission { .. } => {
-            "action.governance.submit_validator_admission"
-        }
-        Action::ApproveGovernanceValidatorAdmission { .. } => {
-            "action.governance.approve_validator_admission"
-        }
-        Action::ActivateGovernanceValidatorAdmission { .. } => {
-            "action.governance.activate_validator_admission"
-        }
-        Action::RotateGovernanceBootstrapFinalityKeyV1 { .. } => {
-            "action.governance.rotate_bootstrap_finality_key_v1"
-        }
-        Action::RotateGovernanceValidatorFinalityKeyV1 { .. } => {
-            "action.governance.rotate_validator_finality_key_v1"
-        }
-        Action::RevokeGovernanceValidatorAdmission { .. } => {
-            "action.governance.revoke_validator_admission"
-        }
-        Action::OpenEconomicContract { .. } => "action.gameplay.open_economic_contract",
-        Action::AcceptEconomicContract { .. } => "action.gameplay.accept_economic_contract",
-        Action::SettleEconomicContract { .. } => "action.gameplay.settle_economic_contract",
-        Action::EmitResourceTransfer { .. } => "action.emit_resource_transfer",
-        Action::BuildFactory { .. } => "action.economy.build_factory",
-        Action::BuildFactoryWithModule { .. } => "action.economy.build_factory_with_module",
-        Action::MaintainFactory { .. } => "action.economy.maintain_factory",
-        Action::RecycleFactory { .. } => "action.economy.recycle_factory",
-        Action::ScheduleRecipe { .. } => "action.economy.schedule_recipe",
-        Action::PauseFactoryProduction { .. } => "action.economy.pause_factory_production",
-        Action::ScheduleRecipeWithModule { .. } => "action.economy.schedule_recipe_with_module",
-        Action::ValidateProduct { .. } => "action.economy.validate_product",
-        Action::ValidateProductWithModule { .. } => "action.economy.validate_product_with_module",
-        Action::GovernMaterialProfile { .. } => "action.economy.govern_material_profile",
-        Action::GovernProductProfile { .. } => "action.economy.govern_product_profile",
-        Action::GovernRecipeProfile { .. } => "action.economy.govern_recipe_profile",
-        Action::GovernFactoryProfile { .. } => "action.economy.govern_factory_profile",
-    }
+    generated_action_kind_labels::action_kind_label_generated(action)
 }
 
 pub(super) fn subscription_stage_label(stage: ModuleSubscriptionStage) -> &'static str {
