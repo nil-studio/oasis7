@@ -602,28 +602,27 @@ impl WorldState {
         self.module_states.contains_key(M4_SPATIAL_BEACON_STATE_KEY)
     }
     pub fn site_ambient_wear_factor_bps(&self, site_id: &str, now: WorldTime) -> u32 {
-        if !self.has_spatial_beacon_registry() {
-            return 10_000;
-        }
-        let Ok(reg) = self.spatial_beacon_registry() else {
-            return 10_000;
-        };
-        let Some(b) = reg.site_environments.get(site_id) else {
-            return 10_000;
-        };
-        let mut wear = 10_000u32;
-        for c in reg.spatial_crises_v2.values() {
-            if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == b.chunk_coord) {
-                wear = wear.max(
-                    c.effective_modifier_at_tick(now)
-                        .ambient_wear_multiplier_bps,
-                );
+        (|| {
+            self.has_spatial_beacon_registry().then_some(())?;
+            let reg = self.spatial_beacon_registry().ok()?;
+            let b = reg.site_environments.get(site_id)?;
+            let mut wear = 10_000u32;
+            for c in reg.spatial_crises_v2.values() {
+                if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == b.chunk_coord) {
+                    wear = wear.max(
+                        c.effective_modifier_at_tick(now)
+                            .ambient_wear_multiplier_bps,
+                    );
+                }
             }
-        }
-        b.material
-            .ambient_decay_multiplier_m()
-            .saturating_mul(wear)
-            .max(10_000)
+            Some(
+                b.material
+                    .ambient_decay_multiplier_m()
+                    .saturating_mul(wear)
+                    .max(10_000),
+            )
+        })()
+        .unwrap_or(10_000)
     }
     pub fn ledger_spatial_chunk_at(
         &self,
@@ -682,11 +681,10 @@ impl WorldState {
         {
             return nom;
         }
-        let Some(b) = self
-            .spatial_beacon_registry()
-            .ok()
-            .and_then(|mut g| g.site_environments.remove(s))
-        else {
+        let Ok(mut g) = self.spatial_beacon_registry() else {
+            return nom;
+        };
+        let Some(b) = g.site_environments.remove(s) else {
             return nom;
         };
         let y = ore_yield_bps_for_fragment_material(b.material, if ore { k } else { r }) as i128;
@@ -711,32 +709,24 @@ impl WorldState {
         let Some(f) = self.factories.get(fid) else {
             return Out::NotPowerPlant;
         };
-        let el = self
-            .agents
-            .get(&f.builder_agent_id)
-            .map(|c| c.state.resources.get(ResourceKind::Electricity));
-        let fuel = prof(&f.spec)
-            .and_then(|p| p.fuel_input_per_tick)
-            .map_or(0, |x| {
-                ledger_material_balance(self, &f.input_ledger, &x.kind)
-            });
+        let ag = self.agents.get(&f.builder_agent_id);
+        let el = ag.map(|c| c.state.resources.get(ResourceKind::Electricity));
+        let fi = prof(&f.spec).and_then(|p| p.fuel_input_per_tick);
+        let fuel = fi.map_or(0, |x| {
+            ledger_material_balance(self, &f.input_ledger, &x.kind)
+        });
         let Out::Credited(mut c) = plan(f, f.durability_ppm, prev, next, rsn, el.map(|_| 0), fuel)
         else {
             return plan(f, f.durability_ppm, prev, next, rsn, el, fuel);
         };
         let before = el.unwrap_or(0);
-        let att = self.effective_power_output_with_spatial_crises(
-            &f.site_id,
-            c.electricity_credited,
-            now,
-        );
+        let cr = c.electricity_credited;
+        let att = self.effective_power_output_with_spatial_crises(&f.site_id, cr, now);
         match add(ResourceKind::Electricity, before, att) {
             Ok(after) => {
-                (
-                    c.electricity_before,
-                    c.electricity_credited,
-                    c.electricity_after,
-                ) = (before, att, after);
+                c.electricity_before = before;
+                c.electricity_credited = att;
+                c.electricity_after = after;
                 Out::Credited(c)
             }
             Err(_) => Out::StalledElectricityOverflow {

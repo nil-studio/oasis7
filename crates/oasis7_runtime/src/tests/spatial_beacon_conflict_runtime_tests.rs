@@ -171,6 +171,20 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         let exp = [MaterialStack::new("iron_ore", 12)];
         assert_eq!(pq.preview.unwrap().produce, exp);
         assert_eq!(lq.presets[0].preview.as_ref().unwrap().produce, exp);
+        assert!(
+            qw.state()
+                .owner_energy_loop_projection("op-met")
+                .positive_net_self_sustaining
+        );
+        qw.register_spatial_crisis_v2(js(r#"{"crisis_id":"c-lp","kind":"flare","severity":3,"anchor":{"anchor_kind":"chunk","target":{"x":2,"y":0,"z":0}},"forecast_tick":0,"min_lead_ticks":1,"active_from_tick":1,"active_until_tick":99,"modifier":{"route_loss_multiplier_bps":10000,"route_loss_surcharge_bps_per_km":0,"power_attenuation_bps":5000,"ambient_wear_multiplier_bps":10000},"status":"active"}"#)).unwrap();
+        qw.submit_action(js(r#"{"type":"ScheduleRecipe","data":{"requester_agent_id":"op-met","factory_id":"plant-met","recipe_id":"recipe.miner.extract_iron_ore","plan":{"accepted_batches":1,"consume":[],"produce":[{"kind":"iron_ore","amount":10}],"byproducts":[],"power_required":8,"duration_ticks":1},"logistics_route_ids":[],"logistics_path_ids":[]}}"#));
+        qw.step().unwrap();
+        let lp = qw.state().owner_energy_loop_projection("op-met");
+        assert_eq!(
+            (lp.gross_generation_per_tick, lp.net_electricity_per_tick),
+            (6, -2)
+        );
+        assert!(!lp.positive_net_self_sustaining);
     }
     let (ds0, dm0) = (dur_of(&w, "plant-sil"), dur_of(&w, "plant-met"));
     w.step().unwrap();
