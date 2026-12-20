@@ -942,8 +942,9 @@ class Ownership(unittest.TestCase):
                 dependencies.update(target.get('dependencies', {}))
             self.assertIn('oasis7_cas', dependencies)
             self.assertNotIn('oasis7_distfs', dependencies)
-        dependencies = manifest('oasis7_formal_protocol')['dependencies']
-        self.assertTrue({'oasis7_distfs', 'oasis7_cas', 'zstd'}.isdisjoint(dependencies))
+        for formal_pkg in ('oasis7_formal_protocol', 'oasis7_formal_incremental'):
+            dependencies = manifest(formal_pkg)['dependencies']
+            self.assertTrue({'oasis7_distfs', 'oasis7_cas', 'zstd'}.isdisjoint(dependencies))
 
     def test_signer_protocol_and_client_storage_are_independent_foundations(self):
         for root, forbidden in (

@@ -1519,6 +1519,7 @@ class WindowsClientQualification(unittest.TestCase):
             ('oasis7_domain_types', 'crates/oasis7_domain_types/src/lib.rs'),
             ('oasis7_proto', 'crates/oasis7_proto/src/lib.rs'),
             ('oasis7_client_api', 'crates/oasis7_client_api/src/lib.rs'),
+            ('oasis7_formal_incremental', 'crates/oasis7_formal_incremental/src/lib.rs'),
             ('oasis7_formal_protocol', 'crates/oasis7_formal_protocol/src/lib.rs'),
         ):
             with self.subTest(direct_pkg=direct_pkg):

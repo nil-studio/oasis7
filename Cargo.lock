@@ -6117,6 +6117,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_formal_incremental"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "oasis7_proto",
+ "serde",
+ "serde_cbor_2",
+]
+
+[[package]]
 name = "oasis7_formal_protocol"
 version = "0.1.0"
 dependencies = [
@@ -6126,6 +6137,7 @@ dependencies = [
  "oasis7_bft_protocol",
  "oasis7_cas",
  "oasis7_formal_fixture_source",
+ "oasis7_formal_incremental",
  "oasis7_proto",
  "serde",
  "serde_cbor_2",

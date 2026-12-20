@@ -67,7 +67,7 @@ fn digest_successor(mut digest: [u8; 32]) -> Option<[u8; 32]> {
     None
 }
 #[derive(Clone, Copy)]
-pub(crate) enum Stop {
+pub enum Stop {
     Limited,
     Cancelled,
 }
@@ -78,17 +78,17 @@ pub(crate) enum Stop {
 /// cancellation source. A point lookup does not consume another leaf-visit
 /// allowance; `leaves_remaining` accounts only for the outer ordered scan.
 pub struct StateScanReader<'a, R, C> {
-    pub(crate) source: &'a R,
-    pub(crate) memory: &'a MemoryBudget,
-    pub(crate) class: MemoryClass,
-    pub(crate) nodes: &'a Cell<u64>,
-    pub(crate) bytes: &'a Cell<u64>,
-    pub(crate) leaves: &'a Cell<u64>,
-    pub(crate) cancelled: &'a RefCell<C>,
-    pub(crate) stop: &'a Cell<Option<Stop>>,
-    pub(crate) failed: Option<&'a Cell<bool>>,
+    pub source: &'a R,
+    pub memory: &'a MemoryBudget,
+    pub class: MemoryClass,
+    pub nodes: &'a Cell<u64>,
+    pub bytes: &'a Cell<u64>,
+    pub leaves: &'a Cell<u64>,
+    pub cancelled: &'a RefCell<C>,
+    pub stop: &'a Cell<Option<Stop>>,
+    pub failed: Option<&'a Cell<bool>>,
 }
-pub(crate) type Guarded<'a, R, C> = StateScanReader<'a, R, C>;
+pub type Guarded<'a, R, C> = StateScanReader<'a, R, C>;
 type PaidWalk<'a> = (&'a [String], &'a WorkMeter<'a>);
 // A callback may catch a source/visitor unwind. Keep the scope poisoned even
 // when that unwind skips the normal Result boundary; nested success never

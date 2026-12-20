@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 
-pub(crate) const DEPTH: usize = 256;
+pub const DEPTH: usize = 256;
 
-pub(crate) enum Node<L> {
+pub enum Node<L> {
     Branch {
         depth: usize,
         left: String,
@@ -14,7 +14,7 @@ pub(crate) enum Node<L> {
     Leaf(L),
 }
 
-pub(crate) trait Codec {
+pub trait Codec {
     type Leaf: Clone;
     const MAX_NODE_BYTES: usize;
     /// Work-only lengths for the one actual paid Business source. Defaults
@@ -50,16 +50,16 @@ pub trait MerkleNodeReader {
 
 /// Operation charging/cancellation only. The hook cannot select roots, bytes,
 /// predicates or child paths, and is absent on all legacy entrypoints.
-pub(crate) type WorkMeter<'m> = dyn Fn(usize) -> Result<(), String> + 'm;
+pub type WorkMeter<'m> = dyn Fn(usize) -> Result<(), String> + 'm;
 fn charge(meter: Option<&WorkMeter<'_>>, bytes: usize) -> Result<(), String> {
     if let Some(meter) = meter {
         meter(bytes)?;
     }
     Ok(())
 }
-pub(crate) struct Updater<'a, C: Codec, R> {
+pub struct Updater<'a, C: Codec, R> {
     reader: &'a R,
-    pub(crate) pending: BTreeMap<String, Vec<u8>>,
+    pub pending: BTreeMap<String, Vec<u8>>,
     parent_nodes: Option<BTreeSet<String>>,
     empty: &'a [String],
     pending_bytes: usize,
@@ -70,7 +70,7 @@ pub(crate) struct Updater<'a, C: Codec, R> {
 }
 
 impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
-    pub(crate) fn new(reader: &'a R, empty: &'a [String], max_pending_bytes: usize) -> Self {
+    pub fn new(reader: &'a R, empty: &'a [String], max_pending_bytes: usize) -> Self {
         Self {
             reader,
             empty,
@@ -84,14 +84,14 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
         }
     }
 
-    pub(crate) fn with_meter(mut self, meter: Option<&'a WorkMeter<'a>>) -> Self {
+    pub fn with_meter(mut self, meter: Option<&'a WorkMeter<'a>>) -> Self {
         self.meter = meter;
         self
     }
     /// Private fixed Business adapter only. Its reader performs actual IO
     /// admission on the same Common before returning bytes. This controls
     /// resource accounting, never hash/depth/key or source qualification.
-    pub(crate) fn with_paid_source_meter(mut self, meter: &'a WorkMeter<'a>) -> Self {
+    pub fn with_paid_source_meter(mut self, meter: &'a WorkMeter<'a>) -> Self {
         self.meter = Some(meter);
         self.actual_paid_business_source = true;
         self
@@ -108,7 +108,7 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
     }
     /// Only final-new-node construction needs this set. Point readers and the
     /// historical business v1 writer must not pay for tracking old paths.
-    pub(crate) fn track_parent_nodes(mut self) -> Self {
+    pub fn track_parent_nodes(mut self) -> Self {
         self.parent_nodes = Some(BTreeSet::new());
         self
     }
@@ -184,7 +184,7 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
 
     /// Complete fixed-root scan. The caller admits bounded DFS metadata and
     /// governs source reads and visitor work. No growing visited/node map.
-    pub(crate) fn visit_leaves<E>(
+    pub fn visit_leaves<E>(
         &mut self,
         root: &str,
         visit: impl FnMut(&C::Leaf) -> Result<(), E>,
@@ -192,7 +192,7 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
         self.visit_key_range(root, &[0; 32], &[255; 32], visit)
     }
     /// Only the opt-in paid State walk pays the additional DFS charges.
-    pub(crate) fn visit_leaves_paid<E>(
+    pub fn visit_leaves_paid<E>(
         &mut self,
         root: &str,
         visit: impl FnMut(&C::Leaf) -> Result<(), E>,
@@ -206,7 +206,7 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
     /// Inclusive authenticated key range. Prune by the path prefix before
     /// reading a child; a missing requested node remains an error. The caller
     /// admits DFS/visitor memory and governs IO/work, as for a full scan.
-    pub(crate) fn visit_key_range<E>(
+    pub fn visit_key_range<E>(
         &mut self,
         root: &str,
         lower: &[u8; 32],
@@ -274,7 +274,7 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
         Ok(count)
     }
 
-    pub(crate) fn lookup(&mut self, root: &str, key: &[u8; 32]) -> Result<Option<C::Leaf>, String> {
+    pub fn lookup(&mut self, root: &str, key: &[u8; 32]) -> Result<Option<C::Leaf>, String> {
         self.pay(root.len())?;
         let mut current = root.to_owned();
         for depth in 0..=DEPTH {
@@ -297,7 +297,7 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
         Err("Merkle path depth".into())
     }
 
-    pub(crate) fn insert(
+    pub fn insert(
         &mut self,
         root: &str,
         depth: usize,
@@ -311,7 +311,7 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
 
     /// Empty subtrees collapse to codec-defined sentinels; no sentinel objects
     /// are persisted. The 256-level update path stays on the heap.
-    pub(crate) fn replace(
+    pub fn replace(
         &mut self,
         root: &str,
         depth: usize,
@@ -413,7 +413,7 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
 
     /// Emit only final reachable nodes absent from the authenticated parent
     /// paths. Unrelated CAS hits must never affect a deterministic delta.
-    pub(crate) fn final_writes(&self, root: &str) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    pub fn final_writes(&self, root: &str) -> Result<BTreeMap<String, Vec<u8>>, String> {
         let parent_nodes = self
             .parent_nodes
             .as_ref()
@@ -461,10 +461,10 @@ fn key_bit(key: &[u8; 32], depth: usize) -> bool {
     key[depth / 8] & (0x80 >> (depth % 8)) != 0
 }
 
-pub(crate) fn build_empty_hashes<C: Codec>(empty_leaf: &[u8]) -> Result<Vec<String>, String> {
+pub fn build_empty_hashes<C: Codec>(empty_leaf: &[u8]) -> Result<Vec<String>, String> {
     build_empty_hashes_with_meter::<C>(empty_leaf, None)
 }
-pub(crate) fn build_empty_hashes_with_meter<C: Codec>(
+pub fn build_empty_hashes_with_meter<C: Codec>(
     empty_leaf: &[u8],
     meter: Option<&WorkMeter<'_>>,
 ) -> Result<Vec<String>, String> {
@@ -488,7 +488,7 @@ pub(crate) fn build_empty_hashes_with_meter<C: Codec>(
 }
 
 #[derive(Debug)]
-pub(crate) enum VisitError<E> {
+pub enum VisitError<E> {
     Tree(String),
     Visitor(E),
 }

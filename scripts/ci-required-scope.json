@@ -474,6 +474,15 @@
         "elapsed_ms": 7
       },
       {
+        "package": "oasis7_formal_incremental",
+        "target_kind": "lib",
+        "target_name": "oasis7_formal_incremental",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 5000
+      },
+      {
         "package": "oasis7_formal_protocol",
         "target_kind": "lib",
         "target_name": "oasis7_formal_protocol",
@@ -2008,6 +2017,7 @@
     "oasis7_game_client",
     "oasis7_browser_game_client",
     "oasis7_cas",
+    "oasis7_formal_incremental",
     "oasis7_formal_protocol",
     "oasis7_consensus",
     "oasis7_consensus_membership",
@@ -3776,6 +3786,9 @@
         "wasm_compile_feature_sets": []
       }
     },
+    "oasis7_formal_incremental": {
+      "ordinary_package": true
+    },
     "oasis7_formal_protocol": {
       "ordinary_package": true
     },
@@ -4320,6 +4333,10 @@
     "oasis7_formal_fixture_support": [
       "workspace_support"
     ],
+    "oasis7_formal_incremental": [
+      "oasis7_required",
+      "formal_process"
+    ],
     "oasis7_formal_protocol": [
       "distfs",
       "formal_process"
@@ -4344,6 +4361,8 @@
       "crates/oasis7_world_state/src/**",
       "crates/oasis7_world_state/build.rs",
       "crates/oasis7_world_state/Cargo.toml",
+      "crates/oasis7_formal_incremental/src/**",
+      "crates/oasis7_formal_incremental/Cargo.toml",
       "crates/oasis7_formal_protocol/src/**",
       "crates/oasis7_formal_protocol/Cargo.toml",
       "Cargo.toml",

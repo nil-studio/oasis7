@@ -7,7 +7,7 @@ use crate::merkle::{Codec, DEPTH, Updater};
 #[path = "incremental_state_codec.rs"]
 mod codec;
 #[path = "incremental_state_scan.rs"]
-pub(crate) mod scan;
+pub mod scan;
 use codec::{StateCodec, empty_hashes, key_digest};
 pub use scan::*;
 #[path = "incremental_state_data.rs"]
@@ -178,7 +178,7 @@ impl StateRootV1 {
         self.validate_using_empty_root(None)
     }
 
-    pub(crate) fn validate_using_empty_root(&self, empty: Option<&str>) -> Result<(), String> {
+    pub fn validate_using_empty_root(&self, empty: Option<&str>) -> Result<(), String> {
         codec::parse_digest(&self.node_root)?;
         let empty = match empty {
             Some(empty) => empty,
@@ -194,10 +194,7 @@ impl StateRootV1 {
         self.canonical_bytes_using_empty_root(None)
     }
 
-    pub(crate) fn canonical_bytes_using_empty_root(
-        &self,
-        empty: Option<&str>,
-    ) -> Result<Vec<u8>, String> {
+    pub fn canonical_bytes_using_empty_root(&self, empty: Option<&str>) -> Result<Vec<u8>, String> {
         self.validate_using_empty_root(empty)?;
         let mut bytes = b"oasis7.iws.state-root.v1\0".to_vec();
         bytes.extend_from_slice(&42u32.to_be_bytes());
@@ -207,7 +204,7 @@ impl StateRootV1 {
         Ok(bytes)
     }
 
-    pub(crate) fn transient_empty_hashes(
+    pub fn transient_empty_hashes(
         work: &crate::merkle::WorkMeter<'_>,
     ) -> Result<Vec<String>, String> {
         codec::empty_hashes_metered(Some(work))
@@ -216,7 +213,7 @@ impl StateRootV1 {
     pub fn from_canonical_bytes(bytes: &[u8]) -> Result<Self, String> {
         Self::from_canonical_bytes_using_empty_root(bytes, None)
     }
-    pub(crate) fn from_canonical_bytes_using_empty_root(
+    pub fn from_canonical_bytes_using_empty_root(
         bytes: &[u8],
         empty: Option<&str>,
     ) -> Result<Self, String> {
@@ -278,7 +275,7 @@ impl StateRootV1 {
 }
 
 impl StateNamespaceV1 {
-    pub(crate) fn from_tag(tag: u16) -> Result<Self, String> {
+    pub fn from_tag(tag: u16) -> Result<Self, String> {
         match tag {
             1 => Ok(Self::Business),
             2 => Ok(Self::Allocator),
@@ -304,7 +301,7 @@ impl StateDeltaV1 {
     }
     /// Private operation-only hook used by the transaction's bounded preview.
     /// All roots, predicates and codecs remain those of the original builder.
-    pub(crate) fn build_with_meter(
+    pub fn build_with_meter(
         before: StateRootV1,
         writes: Vec<StateWriteV1>,
         reader: &impl MerkleNodeReader,

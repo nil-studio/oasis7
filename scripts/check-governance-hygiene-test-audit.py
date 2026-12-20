@@ -58,6 +58,7 @@ WIRE_COMPAT_CRATES = frozenset(
     {
         "oasis7_proto",
         "oasis7_viewer_codec",
+        "oasis7_formal_incremental",
         "oasis7_formal_protocol",
         "oasis7_signer_protocol",
     }
