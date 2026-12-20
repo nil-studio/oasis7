@@ -28,7 +28,7 @@ from typing import Optional
 from urllib.parse import unquote
 
 try:
-    from product_doc_markdown import parse_markdown_blocks, parse_markdown_html, parse_markdown_links
+    from product_doc_markdown import markdown_reference_env, parse_markdown_blocks, parse_markdown_html, parse_markdown_links
     from markdown_it import MarkdownIt
 except RuntimeError as exc:
     print(f"system-design-traceability: error: {exc}", file=sys.stderr)
@@ -752,7 +752,7 @@ def formal_trace_fields(text: str) -> tuple[tuple[str, str], ...]:
 
 
 def parse_trace_payload(payload: str) -> tuple[set[str], set[str]]:
-    payload = re.sub(r"\[(O7-REQ-[A-Za-z0-9_-]+)\]\([^)]*\)", r"\1", payload).strip()
+    payload = re.sub(r"\[(O7-REQ-[A-Za-z0-9_-]+)\](?:\([^)]*\)|\[[^\]]*\])", r"\1", payload).strip()
     valid, invalid = set(), set()
     remaining = payload
     while remaining:
@@ -783,9 +783,9 @@ def trace_reference_ids(text: str) -> tuple[set[str], set[str]]:
     return valid, invalid
 
 
-def upstream_label_identities(cell: str) -> set[str]:
+def upstream_label_identities(cell: str, reference_context: str = "") -> set[str]:
     identities = set()
-    for block in MarkdownIt('commonmark').parse(cell):
+    for block in MarkdownIt('commonmark').parse(cell, markdown_reference_env(reference_context)):
         inside = False
         for node in block.children or []:
             if node.type == 'link_open':
@@ -900,7 +900,7 @@ def resolved_requirement_context(root: Path, source: Path, text: str, fragment: 
         # feature, but ordinary professional navigation is not a chain. A
         # product heading without its own identity/refs is not a relay either.
         if refs or not relative.startswith('doc/product/'):
-            for node in parse_markdown_links(section):
+            for node in parse_markdown_links(section, without_html_comments(current_text)):
                 raw_path, next_fragment = split_link_target(node.target)
                 if not next_fragment or external_target(raw_path):
                     continue
@@ -1048,8 +1048,8 @@ def resolve_target(root: Path, source: Path, target: str, *, follow_symlinks: bo
     return resolved
 
 
-def link_nodes(cell: str) -> list[str]:
-    return [link.target for link in parse_markdown_links(cell)]
+def link_nodes(cell: str, reference_context: str = "") -> list[str]:
+    return [link.target for link in parse_markdown_links(cell, reference_context)]
 
 
 def validate_reference(
@@ -1121,8 +1121,9 @@ def first_valid_link(
     markdown_target: bool,
     follow_symlinks: bool,
     read_target: TargetTextReader,
+    reference_context: str = "",
 ) -> tuple[Path | None, str | None]:
-    targets = link_nodes(cell)
+    targets = link_nodes(cell, reference_context)
     if not targets:
         fail(errors, "trace-mapping-format", path, "add an exact repository-relative Markdown link when a machine-readable relation is useful")
         return None, None
@@ -1158,7 +1159,10 @@ def relation_from_demand_row(
     errors: list[str],
     follow_symlinks: bool,
     read_target: TargetTextReader,
+    reference_context: str = "",
 ) -> Relation | None:
+    if not reference_context:
+        reference_context = without_html_comments(read_target(source) or "")
     row_path = f"{source.relative_to(root).as_posix()}:{row_number}"
     if len(cells) < 3:
         fail(
@@ -1179,6 +1183,7 @@ def relation_from_demand_row(
         markdown_target=True,
         follow_symlinks=follow_symlinks,
         read_target=read_target,
+        reference_context=reference_context,
     )
     local_path, local_fragment = first_valid_link(
         root,
@@ -1191,6 +1196,7 @@ def relation_from_demand_row(
         markdown_target=True,
         follow_symlinks=follow_symlinks,
         read_target=read_target,
+        reference_context=reference_context,
     )
     if upstream_path is not None and upstream_path.resolve() == source.resolve():
         fail(errors, "trace-upstream-missing", row_path, "upstream relation must name another exact Markdown path#fragment; repair the first cell")
@@ -1204,7 +1210,7 @@ def relation_from_demand_row(
         fail(errors, "trace-upstream-authority-invalid", row_path, "upstream must be a repository documentation clause; product authority must be a PRD/design feature, while professional acceptance requires explicit product N/A")
         return None
     row_trace_ids, _ = trace_reference_ids(" | ".join(cells))
-    labels = upstream_label_identities(cells[0])
+    labels = upstream_label_identities(cells[0], reference_context)
     identities, product_chain = resolved_requirement_context(root, upstream_path, upstream_text or "", upstream_fragment, read_target, follow_symlinks)
     if labels - identities:
         fail(errors, "trace-upstream-label-mismatch", row_path, "repair explicit upstream label IDs not declared by the addressed feature: " + ", ".join(sorted(labels - identities)))
@@ -1256,12 +1262,13 @@ def na_evidence_ref_is_readable(
     *,
     follow_symlinks: bool,
     read_target: TargetTextReader,
+    reference_context: str = "",
 ) -> bool:
     """Accept a readable repository path#fragment or canonical GitHub locator."""
     value = raw_value.strip()
     if CANONICAL_GITHUB_EVIDENCE_RE.fullmatch(value):
         return True
-    links = link_nodes(value)
+    links = link_nodes(value, reference_context)
     if len(links) == 1:
         value = links[0].strip()
     target, fragment = split_link_target(value)
@@ -1295,7 +1302,8 @@ def na_evidence_ref_is_readable(
 
 def check_validation_method(root: Path, source: Path, method: str, path: str,
                             errors: list[str], follow_symlinks: bool,
-                            read_target: TargetTextReader, *, allow_evidence: bool = False) -> None:
+                            read_target: TargetTextReader, *, allow_evidence: bool = False,
+                            reference_context: str = "") -> None:
     """Check every declared source, independently of mapping completeness."""
     if method.strip().casefold().startswith("n/a"):
         if not na_is_complete(method):
@@ -1312,10 +1320,11 @@ def check_validation_method(root: Path, source: Path, method: str, path: str,
                 evidence_match.group("value"),
                 follow_symlinks=follow_symlinks,
                 read_target=read_target,
+                reference_context=reference_context,
             ):
                 fail(errors, "trace-na-evidence-invalid", path, "declared evidence_ref must resolve to a readable repository path#fragment or canonical Issue/comment; repair its target")
         return
-    source_links = link_nodes(method)
+    source_links = link_nodes(method, reference_context)
     if not source_links:
         fail(errors, "trace-validation-format", path, "add a test/manual source link when available; a prose validation plan is advisory, not proof of execution")
         return
@@ -1360,10 +1369,11 @@ def check_design_content(
 ) -> list[str]:
     errors: list[str] = check_declared_trace_references(root, source, text, read_target, follow_symlinks)
     relative = source.relative_to(root).as_posix()
+    cleaned_text = without_html_comments(text)
     # A missing/renamed table cannot conceal an explicit broken Markdown link.
     # Binary/assets and non-document paths are covered by the repository link
     # checker; this reader validates declared document/fragment relationships.
-    for link in parse_markdown_links(without_html_comments(text)):
+    for link in parse_markdown_links(cleaned_text):
         target, fragment = split_link_target(link.target)
         if external_target(target) or (not fragment and not target.endswith(".md")):
             continue
@@ -1387,6 +1397,7 @@ def check_design_content(
             errors,
             follow_symlinks,
             read_target,
+            cleaned_text,
         )
         if relation is not None:
             occurrences = fragment_occurrences(text, relation.local_fragment)
@@ -1411,7 +1422,8 @@ def check_design_content(
             continue
         check_validation_method(root, source, cells[3], row_path, errors,
                                 follow_symlinks, read_target,
-                                allow_evidence=len(cells) > 6 and bool(re.search(r"证据|evidence", cells[6], re.I)))
+                                allow_evidence=len(cells) > 6 and bool(re.search(r"证据|evidence", cells[6], re.I)),
+                                reference_context=cleaned_text)
         upstream_path, upstream_fragment = first_valid_link(
             root,
             source,
@@ -1423,6 +1435,7 @@ def check_design_content(
             markdown_target=True,
             follow_symlinks=follow_symlinks,
             read_target=read_target,
+            reference_context=cleaned_text,
         )
         local_path, local_fragment = first_valid_link(
             root,
@@ -1435,13 +1448,14 @@ def check_design_content(
             markdown_target=True,
             follow_symlinks=follow_symlinks,
             read_target=read_target,
+            reference_context=cleaned_text,
         )
         if local_path is not None and local_path.resolve() != source.resolve():
             fail(errors, "trace-validation-missing", row_path, "local design validation mapping must point to this file#fragment; repair the design cell")
         if upstream_path is None or upstream_fragment is None or local_path is None or local_fragment is None:
             continue
         upstream_text = read_target(upstream_path) or ""
-        labels = upstream_label_identities(cells[0])
+        labels = upstream_label_identities(cells[0], cleaned_text)
         ids, _ = trace_reference_ids(" | ".join(cells))
         resolved_ids, _ = resolved_requirement_context(root, upstream_path, upstream_text, upstream_fragment, read_target, follow_symlinks)
         if labels - resolved_ids or ids - {identifier for identifier in resolved_ids if identifier.startswith("O7-REQ-")}:
