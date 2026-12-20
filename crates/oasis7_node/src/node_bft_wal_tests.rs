@@ -12,6 +12,8 @@ use oasis7_consensus::tendermint_v1::{
     verify_commit_certificate_token_v1,
 };
 
+use crate::NodeError;
+
 use super::{
     BFT_WAL_FILE, BftWalEventV1, BftWalStateV1, BftWalStore, read_bounded_file_with_limit,
     read_bounded_reader,
@@ -180,12 +182,15 @@ fn proposal_signing_requires_a_durable_exact_intent_and_restart_reuses_it() {
     wal.reserve_proposal_intent(intent.clone())
         .expect("persist unsigned intent");
     assert_eq!(wal.state().pending_proposal_intent.as_ref(), Some(&intent));
+    let conflicting_pending_intent = {
+        let mut conflicting_block = intent.block.clone();
+        conflicting_block.state_root = "99".repeat(32);
+        machine
+            .proposal_intent(conflicting_block, proposer_id.as_str())
+            .expect("rebound conflicting proposal intent")
+    };
     assert!(matches!(
-        wal.reserve_proposal_intent({
-            let mut conflicting = intent.clone();
-            conflicting.block.state_root = "99".repeat(32);
-            conflicting
-        }),
+        wal.reserve_proposal_intent(conflicting_pending_intent),
         Err(NodeError::Consensus { reason })
             if reason.contains("BFT WAL contains a conflicting pending proposal signing intent")
     ));
@@ -233,8 +238,13 @@ fn proposal_signing_requires_a_durable_exact_intent_and_restart_reuses_it() {
     .expect("final reopen");
     assert_eq!(reopened.state().events.len(), 1);
     assert!(reopened.state().pending_proposal_intent.is_none());
-    let mut conflicting_intent = intent.clone();
-    conflicting_intent.block.state_root = "99".repeat(32);
+    let conflicting_intent = {
+        let mut conflicting_block = intent.block.clone();
+        conflicting_block.state_root = "99".repeat(32);
+        machine
+            .proposal_intent(conflicting_block, proposer_id.as_str())
+            .expect("rebound conflicting completed-slot proposal intent")
+    };
     assert!(matches!(
         reopened.reserve_proposal_intent(conflicting_intent),
         Err(NodeError::Consensus { reason })

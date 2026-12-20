@@ -107,17 +107,11 @@ fn held_noise_consumers_share_both_directions_and_keep_original_deadline() {
     wait(|| c.transport_memory_usage() == [0, 0]);
     assert!(matches!(
         fetch(protocols[0], &vec![0; 64 * 1024 + 1]),
-        Err(WorldError::NetworkRequestFailed {
-            reason,
-            ..
-        }) if reason.contains("authenticated held request namespace/byte bound")
+        Err(WorldError::NetworkRequestFailed { message, .. }) if message.contains("authenticated held request namespace/byte bound")
     ));
     assert!(matches!(
         fetch(&"x".repeat(129), b"bad"),
-        Err(WorldError::NetworkRequestFailed {
-            reason,
-            ..
-        }) if reason.contains("authenticated held request namespace/byte bound")
+        Err(WorldError::NetworkRequestFailed { message, .. }) if message.contains("authenticated held request namespace/byte bound")
     ));
     assert!(matches!(
         c.request_authenticated_held_to_peer_before(protocols[0], b"expired", peer, Instant::now()),

@@ -153,6 +153,11 @@ fn signed_clock_exact_retry_and_refusals() {
     sample.elapsed_upper_ms = 4;
     assert_eq!(
         observed.candidate_interval(Some(&sample)).unwrap_err(),
+        "checkpoint UTC uncertainty or protected floor rejected"
+    );
+    sample.elapsed_upper_ms = 6;
+    assert_eq!(
+        observed.candidate_interval(Some(&sample)).unwrap_err(),
         "checkpoint time observation elapsed bound exceeded"
     );
     sample.elapsed_upper_ms = 3;
@@ -485,7 +490,7 @@ fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
             b"old",
         )
         .unwrap_err(),
-        "checkpoint protected elapsed continuity unavailable"
+        "checkpoint protected continuity is required"
     );
     assert_eq!(
         check(

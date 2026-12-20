@@ -332,7 +332,7 @@ fn mixed_archives_share_count_bytes_ids_and_revision_capacity() {
         .unwrap_err()
         .to_string();
     assert!(
-        rev_err.contains("BFT V3 duplicate auxiliary proof revision"),
+        rev_err.contains("BFT V3 auxiliary proof source ID/revision conflict"),
         "{rev_err}"
     );
     bootstrap.records[0].recorded_revision = 33;
@@ -408,7 +408,8 @@ fn absent_extension_preserves_old_state_bytes_and_digest_and_old_reader_rejects_
             records: vec![record(&binding, "nonempty", 1)],
         });
     let legacy_err = serde_cbor::from_slice::<LegacyState>(&serde_cbor::to_vec(&nonempty).unwrap())
-        .unwrap_err()
+        .err()
+        .unwrap()
         .to_string();
     assert!(legacy_err.contains("unknown field"), "{legacy_err}");
     let mut explicit_none = serde_cbor::value::to_value(&roundtrip).unwrap();
