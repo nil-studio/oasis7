@@ -5,11 +5,12 @@ use crate::{
     incremental_field_read::WorldFieldReadContextV1,
     incremental_inventory_value_read::InventoryValueReader,
     incremental_record_value_read::{
-        RecordReadLabelsV1, RecordReadProfileV1, read_record_value_v1,
+        RecordReadLabelsV1, RecordReadProfileV1, RecordRootEdgeSpecV1, RecordRootInspectLabelsV1,
+        inspect_record_root_v1, qualified_owner_digest_v1, read_record_root_edge_v1,
+        read_record_value_v1,
     },
 };
 use oasis7_formal_protocol::{
-    incremental_record_root::{RECORD_ROOT_BYTES, RecordRootRefV1},
     incremental_state::{MerkleNodeReader, StateRootV1},
     incremental_value::{ValueNodeReader, ValueTreeError},
 };
@@ -23,6 +24,27 @@ const LABELS: RecordReadLabelsV1 = RecordReadLabelsV1 {
     profile: "main_token_policy expected profile",
     integer: "main_token_policy integer range",
 };
+fn edge_spec(kind: MainTokenPolicyKindV1) -> Result<RecordRootEdgeSpecV1, ValueTreeError> {
+    use crate::incremental_record_key_read::OriginalKeyKind;
+    Ok(RecordRootEdgeSpecV1 {
+        descriptor: kind.descriptor()?,
+        namespace: kind.namespace(),
+        schema: kind.schema(),
+        key_kind: match kind {
+            MainTokenPolicyKindV1::Bucket | MainTokenPolicyKindV1::Grant => {
+                Some(OriginalKeyKind::Text)
+            }
+            MainTokenPolicyKindV1::Issuance | MainTokenPolicyKindV1::Scheduled => {
+                Some(OriginalKeyKind::Unsigned)
+            }
+            MainTokenPolicyKindV1::Config => None,
+        },
+        global_key_error: "main_token_policy global key",
+        framing_error: "main_token_policy record root framing",
+        outer_key_error: "main_token_policy outer key",
+        binding_error: "main_token_policy record root binding",
+    })
+}
 pub(super) fn cell_key<R: ValueNodeReader, C: FnMut() -> bool>(
     kind: MainTokenPolicyKindV1,
     cell: MainTokenPolicyCellV1,
@@ -132,73 +154,8 @@ pub(super) fn outer<R: ValueNodeReader, C: FnMut() -> bool>(
     root: &[u8; 32],
     records: &mut InventoryValueReader<'_, '_, R, C>,
 ) -> Result<StateRootV1, ValueTreeError> {
-    let _scratch = records.values.memory.reserve(8192, records.values.class)?;
-    use crate::incremental_record_key_read::{OriginalKeyKind, OriginalSemanticKeyProbe};
-    let mut bytes = [0; RECORD_ROOT_BYTES];
-    let mut sink = std::io::sink();
-    let key_kind = match kind {
-        MainTokenPolicyKindV1::Bucket | MainTokenPolicyKindV1::Grant => Some(OriginalKeyKind::Text),
-        MainTokenPolicyKindV1::Issuance | MainTokenPolicyKindV1::Scheduled => {
-            Some(OriginalKeyKind::Unsigned)
-        }
-        MainTokenPolicyKindV1::Config => None,
-    };
-    let profile = MemberReadProfileV1 {
-        codec: MemberPayloadCodecV1::RecordRoot,
-        semantic_bytes: key.1,
-        limits: MemberRecordLimitsV1 {
-            semantic_bytes: records.semantic_bytes,
-            payload_bytes: RECORD_ROOT_BYTES as u64,
-            record_bytes: records.record_bytes,
-        },
-    };
-    if let Some(key_kind) = key_kind {
-        let mut probe = OriginalSemanticKeyProbe::new(key_kind, &mut sink);
-        let result = read_member_record_profile_v1(
-            root,
-            &key.0,
-            records.values,
-            profile,
-            &mut probe,
-            &mut std::io::Cursor::new(bytes.as_mut_slice()),
-            &mut *records.cancelled,
-        );
-        if let Some(reason) = probe.error() {
-            return Err(ValueTreeError::Invalid(reason));
-        }
-        result?;
-        probe.finish()?;
-    } else {
-        let expected = records.key(kind.descriptor()?, WorldFieldRecordKindV1::Entry, &())?;
-        if key != &expected {
-            return Err(ValueTreeError::Invalid("main_token_policy global key"));
-        }
-        read_member_record_profile_v1(
-            root,
-            &key.0,
-            records.values,
-            profile,
-            &mut sink,
-            &mut std::io::Cursor::new(bytes.as_mut_slice()),
-            &mut *records.cancelled,
-        )?;
-    }
-    if (records.cancelled)() {
-        return Err(ValueTreeError::Cancelled);
-    }
-    let reference = RecordRootRefV1::from_canonical_bytes(&bytes)
-        .map_err(|_| ValueTreeError::Invalid("main_token_policy record root framing"))?;
-    let binding = WorldFieldKeyV1::from_bytes(key.0.as_bytes()).map_err(ValueTreeError::Invalid)?;
-    Ok(reference
-        .validate_binding(
-            &kind.schema(),
-            &binding
-                .semantic_key
-                .ok_or(ValueTreeError::Invalid("main_token_policy outer key"))?,
-            kind.namespace(),
-        )
-        .map_err(|_| ValueTreeError::Invalid("main_token_policy record root binding"))?
-        .clone())
+    let spec = edge_spec(kind)?;
+    read_record_root_edge_v1(&spec, key, root, records)
 }
 /// Inspect only an integrity edge after checking the outer map's metadata and
 /// format marker. The returned root remains unqualified.
@@ -211,59 +168,15 @@ pub fn inspect_main_token_policy_record_root_v1<
     key: MainTokenPolicyKeyV1<'_>,
     ctx: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
 ) -> Result<Option<ReservedValue<StateRootV1>>, ValueTreeError> {
-    ctx.check()?;
-    if ctx.root.namespace != key.kind().namespace() {
-        return Err(ValueTreeError::Invalid("main_token_policy outer namespace"));
-    }
-    let retained = ctx.values.memory.reserve(512, ctx.values.class)?;
-    let _workspace = ctx.values.memory.reserve(8192, ctx.values.class)?;
-    let field = key.kind().descriptor()?;
-    let meta = (
-        WorldFieldKeyV1::new(field, WorldFieldRecordKindV1::Metadata, None)
-            .map_err(ValueTreeError::Invalid)?,
-        0,
-    );
-    let (marker, outer_key) = {
-        let mut records = InventoryValueReader {
-            values: &mut ctx.values,
-            key_work: ctx.key_work,
-            semantic_bytes: ctx.semantic_bytes,
-            record_bytes: ctx.record_bytes,
-            cancelled: &mut ctx.cancelled,
-        };
-        (
-            records.key(field, WorldFieldRecordKindV1::Entry, &(FORMAT, ()))?,
-            outer_key(key, &mut records)?,
-        )
+    let edge = edge_spec(key.kind())?;
+    let labels = RecordRootInspectLabelsV1 {
+        outer_namespace: "main_token_policy outer namespace",
+        metadata_missing: "main_token_policy metadata missing",
+        format_missing: "main_token_policy format missing",
+        format_key: FORMAT,
+        read: LABELS,
     };
-    let meta_root = ctx.lookup(&meta.0)?.ok_or(ValueTreeError::Invalid(
-        "main_token_policy metadata missing",
-    ))?;
-    let marker_root = ctx
-        .lookup(&marker.0)?
-        .ok_or(ValueTreeError::Invalid("main_token_policy format missing"))?;
-    let root = ctx.lookup(&outer_key.0)?;
-    let mut records = InventoryValueReader {
-        values: &mut ctx.values,
-        key_work: ctx.key_work,
-        semantic_bytes: ctx.semantic_bytes,
-        record_bytes: ctx.record_bytes,
-        cancelled: &mut ctx.cancelled,
-    };
-    records.presence(&meta_root, &meta.0, 0)?;
-    value(
-        MainTokenPolicyCellV1::Record,
-        &marker_root,
-        &marker,
-        &mut records,
-        0,
-        &mut std::io::sink(),
-    )?;
-    let child = root
-        .map(|r| outer(key.kind(), &outer_key, &r, &mut records))
-        .transpose()?;
-    ctx.check()?;
-    Ok(child.map(|root| retained.retain(root)))
+    inspect_record_root_v1(&edge, &labels, ctx, |records| outer_key(key, records))
 }
 pub struct MainTokenPolicyCellRequestV1<'a> {
     pub key: MainTokenPolicyKeyV1<'a>,
@@ -301,10 +214,7 @@ pub fn read_qualified_main_token_policy_cell_v1<
         cancelled: &mut ctx.cancelled,
     };
     let outer = outer_key(request.key, &mut records)?;
-    let digest = WorldFieldKeyV1::from_bytes(outer.0.as_bytes())
-        .map_err(ValueTreeError::Invalid)?
-        .semantic_key
-        .ok_or(ValueTreeError::Invalid("main_token_policy qualified owner"))?;
+    let digest = qualified_owner_digest_v1(&outer, "main_token_policy qualified owner")?;
     request
         .qualification
         .validate_binding(kind, &digest, &child)?;
