@@ -277,7 +277,7 @@ fn read_case() {
     assert!(store.prune_orphan_blobs().unwrap() > 0);
     assert!(matches!(
         store.get_verified(&garbage),
-        Err(oasis7_runtime::WorldError::BlobNotFound { .. })
+        Err(oasis7_net::WorldError::BlobNotFound { .. })
     ));
     let public_client = client(&h, bind, &service, &reader, exact.clone(), "public");
     let mut server = Server::start(&config);

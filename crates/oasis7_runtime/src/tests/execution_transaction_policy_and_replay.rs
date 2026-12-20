@@ -89,9 +89,9 @@ fn deterministic_effect_policy_deny_commits_one_audit_event_and_replays_sequence
 
 #[test]
 fn authorization_linked_effect_queue_full_rolls_back_allowed_public_effect() {
-    let effect_grant = super::capability_grant_v2::signed_effect_grant();
+    let effect_grant = super::super::capability_grant_v2::signed_effect_grant();
     let mut world =
-        super::capability_grant_v2::fixture_world_with_revocations_and_budget_and_effect_grant(
+        super::super::capability_grant_v2::fixture_world_with_revocations_and_budget_and_effect_grant(
             std::collections::BTreeSet::new(),
             128,
             effect_grant.clone(),
@@ -100,22 +100,22 @@ fn authorization_linked_effect_queue_full_rolls_back_allowed_public_effect() {
         max_pending_effects: 1,
         ..WorldRuntimeMemoryLimits::default()
     });
-    let command_grant = super::capability_grant_v2::signed_grant(
-        super::capability_grant_v2::grant_json(serde_json::json!({})),
+    let command_grant = super::super::capability_grant_v2::signed_grant(
+        super::super::capability_grant_v2::grant_json(serde_json::json!({})),
     );
-    let (catalog, response) = super::capability_grant_v2::prepared_invocation(
+    let (catalog, response) = super::super::capability_grant_v2::prepared_invocation(
         &world,
         &command_grant,
-        super::capability_grant_v2::catalog_json(serde_json::json!({})),
-        super::capability_grant_v2::response_json(serde_json::json!({})),
+        super::super::capability_grant_v2::catalog_json(serde_json::json!({})),
+        super::super::capability_grant_v2::response_json(serde_json::json!({})),
     );
-    super::capability_grant_v2::install_invocation_context(
+    super::super::capability_grant_v2::install_invocation_context(
         &mut world,
         &command_grant,
         &catalog,
         &response,
     );
-    let mut sandbox = super::capability_grant_v2::ConfiguredSandbox {
+    let mut sandbox = super::super::capability_grant_v2::ConfiguredSandbox {
         calls: 0,
         output: ModuleOutput {
             new_state: None,
@@ -130,7 +130,7 @@ fn authorization_linked_effect_queue_full_rolls_back_allowed_public_effect() {
             output_bytes: 16,
         },
     };
-    super::capability_grant_v2::execute_without_invocation_context(
+    super::super::capability_grant_v2::execute_without_invocation_context(
         &mut world,
         command_grant,
         catalog,
