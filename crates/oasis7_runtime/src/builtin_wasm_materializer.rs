@@ -22,7 +22,6 @@ pub(crate) fn load_builtin_wasm_with_fetch_fallback(
     .map_err(materialize_world_error)
 }
 
-#[cfg(test)]
 pub(crate) fn parse_builtin_module_ids_manifest(manifest: &'static str) -> Vec<&'static str> {
     manifest
         .lines()
