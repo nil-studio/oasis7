@@ -115,10 +115,12 @@ fn canonical_world_authority_and_exact_registered_certificate_are_required() {
         .err()
         .unwrap();
     assert!(weak_key_err.contains("private goal"), "{weak_key_err}");
-    assert!(WorldAuthority::at_host_tick(&f.world, 100)
-        .unwrap()
-        .refresh_blob(&authorized)
-        .is_ok());
+    assert!(
+        WorldAuthority::at_host_tick(&f.world, 100)
+            .unwrap()
+            .refresh_blob(&authorized)
+            .is_ok()
+    );
     assert_eq!(
         WorldAuthority::at_host_tick(&f.world, 101)
             .unwrap()
