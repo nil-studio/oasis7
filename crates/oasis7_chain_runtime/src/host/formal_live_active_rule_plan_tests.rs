@@ -268,6 +268,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
                 .contains("target world state root or release policy differs from archive target"),
             "{err}"
         );
+        drop(ctx);
         assert_eq!(memory.used(), 0);
     }
 
