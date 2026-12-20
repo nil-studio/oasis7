@@ -160,6 +160,12 @@ pub struct GovernedRuleResolutionRequest<'a> {
 #[path = "governed_rule_plan_candidate_series.rs"]
 mod candidate_series;
 pub use candidate_series::{CandidatePublicationInput, CandidateRulePublicationReport};
+#[path = "governed_rule_plan_projection.rs"]
+mod projection;
+#[allow(unused_imports)]
+pub(in crate::world) use projection::{
+    VerifiedGroupProjection, VerifiedNodeProjection, VerifiedSinkProjection,
+};
 
 #[derive(Debug)]
 struct VerifiedActiveRulePlanInner {
@@ -168,6 +174,12 @@ struct VerifiedActiveRulePlanInner {
     governing_manifest_hash: RuleHashV1,
     metering_schedule_hash: RuleHashV1,
     plan_hash: RuleHashV1,
+    wire_bounds: RuleWireBoundsV1,
+    host_limits: RulePlanLimitsV1,
+    host_usage: LogicalUsage,
+    max_columns: usize,
+    node_limits: GovernedNodeLimits,
+    verified_groups: Vec<VerifiedGroupProjection>,
     compiled: CompiledCandidate,
     node_summary: GovernedNodeSummary,
 }
@@ -219,6 +231,44 @@ impl VerifiedActiveRulePlan {
 
     pub fn reserved_bytes(&self) -> usize {
         self.inner.reserved_bytes()
+    }
+
+    #[allow(dead_code)] // dark: #9173
+    pub(in crate::world) fn uses_budget(
+        &self,
+        memory: &oasis7_proto::memory_budget::MemoryBudget,
+    ) -> bool {
+        self.inner.uses_budget(memory)
+    }
+
+    #[allow(dead_code)] // dark: #9173
+    pub(in crate::world) fn wire_bounds(&self) -> RuleWireBoundsV1 {
+        self.inner.wire_bounds
+    }
+
+    #[allow(dead_code)] // dark: #9173
+    pub(in crate::world) fn host_limits(&self) -> &RulePlanLimitsV1 {
+        &self.inner.host_limits
+    }
+
+    #[allow(dead_code)] // dark: #9173
+    pub(in crate::world) fn host_usage(&self) -> LogicalUsage {
+        self.inner.host_usage
+    }
+
+    #[allow(dead_code)] // dark: #9173
+    pub(in crate::world) fn max_columns(&self) -> usize {
+        self.inner.max_columns
+    }
+
+    #[allow(dead_code)] // dark: #9173
+    pub(in crate::world) fn node_limits(&self) -> GovernedNodeLimits {
+        self.inner.node_limits
+    }
+
+    #[allow(dead_code)] // dark: #9173
+    pub(in crate::world) fn verified_groups(&self) -> &[VerifiedGroupProjection] {
+        &self.inner.verified_groups
     }
 }
 
@@ -735,7 +785,19 @@ impl World {
             }
         }
     }
+}
 
+struct VerifiedTargetCandidate {
+    spec: &'static ExecutionVersionSpecV1,
+    plan_hash: RuleHashV1,
+    plan_reserved_bytes: usize,
+    graph_retained_bytes: usize,
+    node_summary: GovernedNodeSummary,
+    projection_bytes: usize,
+    node_identities: Vec<oasis7_wasm_abi::ModuleArtifactIdentity>,
+}
+
+impl World {
     #[allow(clippy::too_many_arguments)]
     fn verify_target_rule_plan_candidate<C: FnMut() -> bool>(
         &self,
@@ -746,16 +808,7 @@ impl World {
         wire_bounds: RuleWireBoundsV1,
         compile_contracts: &GovernedCompileContracts<'_>,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<
-        (
-            &'static ExecutionVersionSpecV1,
-            RuleHashV1,
-            usize,
-            usize,
-            GovernedNodeSummary,
-        ),
-        GovernedRuleBindingError,
-    > {
+    ) -> Result<VerifiedTargetCandidate, GovernedRuleBindingError> {
         let node_limits = CandidatePlanLimits {
             groups: compile_contracts.node_limits.groups,
             nodes: compile_contracts.node_limits.nodes,
@@ -996,6 +1049,13 @@ impl World {
             }
         }
 
+        let (projection_bytes, node_identities) = projection::measure_projection_bytes(
+            compile_contracts.contracts.columns,
+            compile_contracts.contracts.resources,
+            &candidate_bindings,
+            ctx,
+        )?;
+
         let spec = governed.spec;
         let plan_hash = governed.candidate.plan_hash;
         let plan_reserved_bytes = governed.candidate.plan.reserved_bytes();
@@ -1003,6 +1063,8 @@ impl World {
             nodes: summary.nodes,
             artifact_bytes: summary.artifact_bytes,
         };
+        // Release temporary verification leases before retaining the final capability token
+        // so steady-state memory equals exact plan + compiled graph + projection + token header bytes.
         drop(candidate_bindings);
         drop(borrowed_compiled);
         drop((
@@ -1012,13 +1074,15 @@ impl World {
             binding_fee,
             governed,
         ));
-        Ok((
+        Ok(VerifiedTargetCandidate {
             spec,
             plan_hash,
             plan_reserved_bytes,
             graph_retained_bytes,
             node_summary,
-        ))
+            projection_bytes,
+            node_identities,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1032,19 +1096,27 @@ impl World {
         compile_contracts: GovernedCompileContracts<'_>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<VerifiedActiveRulePlan, GovernedRuleBindingError> {
-        let (spec, plan_hash, plan_reserved_bytes, graph_retained_bytes, node_summary) = self
-            .verify_target_rule_plan_candidate(
-                governed,
-                historical_after,
-                plan_bytes,
-                selected,
-                wire_bounds,
-                &compile_contracts,
-                ctx,
-            )?;
+        let VerifiedTargetCandidate {
+            spec,
+            plan_hash,
+            plan_reserved_bytes,
+            graph_retained_bytes,
+            node_summary,
+            projection_bytes,
+            node_identities,
+        } = self.verify_target_rule_plan_candidate(
+            governed,
+            historical_after,
+            plan_bytes,
+            selected,
+            wire_bounds,
+            &compile_contracts,
+            ctx,
+        )?;
 
         let token_bytes = plan_reserved_bytes
             .checked_add(graph_retained_bytes)
+            .and_then(|n| n.checked_add(projection_bytes))
             .and_then(|n| {
                 n.checked_add(
                     size_of::<Box<VerifiedActiveRulePlanInner>>()
@@ -1056,6 +1128,16 @@ impl World {
         let token_fee = ctx
             .memory_budget()
             .reserve(token_bytes, MemoryClass::Ordinary)?;
+
+        let verified_groups = projection::build_verified_groups(
+            compile_contracts.contracts.columns,
+            compile_contracts.contracts.resources,
+            node_identities,
+        )?;
+        let max_columns = compile_contracts.contracts.max_columns;
+        let host_limits = compile_contracts.host_limits.clone();
+        let host_usage = compile_contracts.host_usage;
+        let node_limits_owned = compile_contracts.node_limits;
         let compiled = compile_candidate(
             plan_bytes,
             wire_bounds,
@@ -1072,6 +1154,12 @@ impl World {
                 governing_manifest_hash: selected.manifest,
                 metering_schedule_hash: selected.metering,
                 plan_hash,
+                wire_bounds,
+                host_limits,
+                host_usage,
+                max_columns,
+                node_limits: node_limits_owned,
+                verified_groups,
                 compiled,
                 node_summary,
             })),
