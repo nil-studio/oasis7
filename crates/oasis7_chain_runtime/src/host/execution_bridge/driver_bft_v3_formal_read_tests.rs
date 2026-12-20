@@ -82,7 +82,7 @@ fn signed_lie_case() {
     value["bind"] = serde_json::json!(bind.to_string());
     value["service_signing_key_path"] = serde_json::json!(key);
     private_file(&config, &serde_json::to_vec(&value).unwrap());
-    assert!(
+    assert_eq!(
         crate::identity_receipt::dispatch(
             [
                 "bft-header",
@@ -95,7 +95,8 @@ fn signed_lie_case() {
             .into_iter()
         )
         .unwrap()
-        .is_err()
+        .unwrap_err(),
+        "private header ledger exact-prefix execution or durable reread rejected"
     );
     let probe = HeaderListenerProbe::default();
     let rejected = {
@@ -105,8 +106,9 @@ fn signed_lie_case() {
             Some(Arc::new(AtomicBool::new(true))),
         )
     };
-    assert!(
-        rejected.is_err(),
+    assert_eq!(
+        rejected.unwrap_err(),
+        "header read service exact durable replay rejected",
         "the signed execution lie must be rejected"
     );
     assert_eq!(
@@ -273,7 +275,10 @@ fn read_case() {
         .put_bytes(b"header-read-v4-unretained-gc-canary")
         .unwrap();
     assert!(store.prune_orphan_blobs().unwrap() > 0);
-    assert!(store.get_verified(&garbage).is_err());
+    assert!(matches!(
+        store.get_verified(&garbage),
+        Err(oasis7_runtime::WorldError::BlobNotFound { .. })
+    ));
     let public_client = client(&h, bind, &service, &reader, exact.clone(), "public");
     let mut server = Server::start(&config);
     let page = server.read(&public_client);
@@ -281,10 +286,10 @@ fn read_case() {
     assert_eq!(page.response().head.height, 5);
     assert_eq!(page.response().head.logical_tick, 5);
     assert_eq!(page.view()["state"]["time"], serde_json::json!(5));
-    assert!(
-        open(&h, root.path(), &store, false).is_err(),
-        "serve must keep the ledger's OS writer claim alive"
-    );
+    let lock_err = open(&h, root.path(), &store, false)
+        .err()
+        .expect("serve must keep the ledger's OS writer claim alive");
+    assert!(lock_err.contains("ledger_open"), "{lock_err}");
 
     let world = oasis7_client_api::world_service::WorldIdentity {
         world_id: h.anchor.head().record().world.world_id.clone(),
@@ -343,46 +348,76 @@ fn read_case() {
     }
     let mut forged = response.clone();
     forged.observation_nonce = "cd".repeat(32);
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    assert_eq!(
+        verifier.verify_response(&signed, forged).err().unwrap(),
+        "formal BFT prefix response binding/bounds"
+    );
     let mut forged = response.clone();
     forged.handoff_anchor.record_id = "cd".repeat(32);
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    assert_eq!(
+        verifier.verify_response(&signed, forged).err().unwrap(),
+        "formal BFT prefix response binding/bounds"
+    );
     let mut forged = response.clone();
     forged.target_config_digest = "cd".repeat(32);
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    assert_eq!(
+        verifier.verify_response(&signed, forged).err().unwrap(),
+        "formal BFT prefix response binding/bounds"
+    );
     let mut forged = response.clone();
     forged.head.execution_commitment_hash = "cd".repeat(32);
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    assert_eq!(
+        verifier.verify_response(&signed, forged).err().unwrap(),
+        "formal BFT prefix proof differs from exact pinned head"
+    );
     let mut forged = response.clone();
     forged.head.logical_tick -= 1;
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    assert_eq!(
+        verifier.verify_response(&signed, forged).err().unwrap(),
+        "formal BFT prefix proof differs from exact pinned head"
+    );
     let mut reordered = prefix.clone();
     reordered.entries.swap(0, 1);
     let mut forged = response.clone();
     forged.certified_prefix_cbor_hex = hex::encode(reordered.canonical_bytes().unwrap());
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    let reorder_err = verifier.verify_response(&signed, forged).err().unwrap();
+    assert!(!reorder_err.is_empty(), "{reorder_err}");
 
     let mut forged = response.clone();
     forged.projection.audience.reader_public_key =
         Some(hex::encode(reader.verifying_key().to_bytes()));
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    assert_eq!(
+        verifier.verify_response(&signed, forged).err().unwrap(),
+        "formal BFT projection audience differs from signed request"
+    );
     let mut forged = response.clone();
     forged.projection.audience.scope_id = "agent:another-reader".into();
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    assert_eq!(
+        verifier.verify_response(&signed, forged).err().unwrap(),
+        "formal BFT projection audience differs from signed request"
+    );
     let mut forged = response.clone();
     forged.view = serde_json::json!({"forged":true});
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    let view_err = verifier.verify_response(&signed, forged).err().unwrap();
+    assert!(view_err.contains("projection"), "{view_err}");
     let mut truncated = prefix.clone();
     truncated.entries.remove(1);
     let mut forged = response.clone();
     forged.certified_prefix_cbor_hex = hex::encode(truncated.canonical_bytes().unwrap());
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    let trunc_err = verifier.verify_response(&signed, forged).err().unwrap();
+    assert!(!trunc_err.is_empty(), "{trunc_err}");
     let mut forged = response.clone();
     forged.head.projection_root = "ab".repeat(32);
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    assert_eq!(
+        verifier.verify_response(&signed, forged).err().unwrap(),
+        "formal BFT prefix proof differs from exact pinned head"
+    );
     let mut forged = response;
     forged.exact_target.height = 4;
-    assert!(verifier.verify_response(&signed, forged).is_err());
+    assert_eq!(
+        verifier.verify_response(&signed, forged).err().unwrap(),
+        "formal BFT prefix response binding/bounds"
+    );
 
     // The old path and its signature domain cannot be accepted as V4.
     assert_status(
@@ -446,12 +481,14 @@ fn read_case() {
     );
     for _ in 0..2 {
         let stopped = Arc::new(AtomicBool::new(true));
+        let missing_shard_err = crate::formal_bft_header_cli::run_with_shutdown(
+            ["serve", "--config", config.to_str().unwrap()].into_iter(),
+            Some(stopped),
+        )
+        .unwrap_err();
         assert!(
-            crate::formal_bft_header_cli::run_with_shutdown(
-                ["serve", "--config", config.to_str().unwrap()].into_iter(),
-                Some(stopped)
-            )
-            .is_err()
+            missing_shard_err.contains("header read service"),
+            "{missing_shard_err}"
         );
         assert!(
             !store
