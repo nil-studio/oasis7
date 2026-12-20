@@ -875,7 +875,7 @@ fn governed_upgrade_v0_rollback_stage_s1_resume_replay_and_fail_closed_non_fallb
                 super::super::tests::fixture::RuleGuestKind::AddDelta(1),
                 super::super::tests::fixture::SubscriberMode::None,
             );
-            let non_fw_binding = non_fw_fx.mint_binding(memory, 1);
+            let non_fw_binding = non_fw_fx.mint_binding(memory, 2);
             assert!(matches!(non_fw_binding, ActiveRuleBinding::GovernedPlan(_)));
             let mut sink = p_h2.clone();
             let mut q = quota();
