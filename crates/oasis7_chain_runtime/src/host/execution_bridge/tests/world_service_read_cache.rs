@@ -280,7 +280,7 @@ fn alternate_hash_valid_proof_and_invalid_snapshot_fail_after_warm_restore() {
         serde_json::to_vec(&changed).unwrap(),
     )
     .unwrap();
-    assert_err_any(fixture.pin(1), RC_PIN_ERR);
+    assert_err_any(fixture.pin(1), &["EOF while parsing a value"]);
 }
 
 #[test]

@@ -413,7 +413,7 @@ fn candidate_chain_anchor_is_derived_from_the_exact_captured_input_bytes() {
             &changed_bytes,
             &captured_anchor,
         ),
-        NL_ACT_ERR,
+        &["captured candidate chain bytes differ from the operator-pinned SHA256"],
     );
 
     let mut substituted_anchor = captured_anchor.clone();
@@ -426,7 +426,7 @@ fn candidate_chain_anchor_is_derived_from_the_exact_captured_input_bytes() {
             &captured_bytes,
             &substituted_anchor,
         ),
-        NL_ACT_ERR,
+        &["candidate anchor was not derived from the exact operator-pinned config bytes"],
     );
 }
 
@@ -932,7 +932,7 @@ fn local_node_bootstrap_rejects_artifact_drift_and_partial_existing_world() {
     io::private_dir(&config.identity.data_dir.join("state/world")).unwrap();
     assert_err_any(
         super::bootstrap::prepare(&config, &io::random_id().unwrap()),
-        NL_BOOT_ERR,
+        &["No such file or directory", "NotFound"],
     );
     assert_eq!(
         fs::read_dir(config.identity.data_dir.join("state/world"))

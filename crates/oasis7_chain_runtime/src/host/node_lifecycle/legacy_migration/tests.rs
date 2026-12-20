@@ -473,21 +473,7 @@ fn legacy_live_writer_missing_material_and_unknown_profile_fail_without_destinat
     fs::remove_file(&snapshot).unwrap();
     assert_err_any(
         source::plan(&fixture.source, &fixture.destination, "reject-source"),
-        &[
-            "snapshot",
-            "missing",
-            "NotFound",
-            "unsupported",
-            "auto-attest",
-            "CAS",
-            "corrupt",
-            "mirror",
-            "journal",
-            "genesis",
-            "time",
-            "source",
-            "migration",
-        ],
+        &["No such file or directory", "NotFound"],
     );
     assert!(!snapshot.exists());
     fs::write(&snapshot, bytes).unwrap();
