@@ -574,10 +574,13 @@ mod audience_tests {
                 serde_cbor::from_slice(&serde_cbor::to_vec(&original).unwrap()).unwrap();
             let check = |key: &str, result: &ResultRecord| {
                 let json = serde_json::to_value(result).unwrap();
+                let from_json: ResultRecord = serde::Deserialize::deserialize(&json).unwrap();
                 let typed = Profile::validate_retained_result(key, result);
                 assert_eq!(
                     typed,
-                    oasis7_client_api::legacy_world_service::validate_canonical_result(key, &json)
+                    oasis7_client_api::legacy_world_service::validate_canonical_result_fields(
+                        key, &from_json
+                    )
                 );
                 typed
             };

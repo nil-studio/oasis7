@@ -313,7 +313,8 @@ Trace refs: O7-REQ-aad7b341-83b1-4402-8ebc-8540db36ccfb；O7-REQ-a27895ed-2ca4-4
 
 - 原 `RemoteWorldServiceClient<LegacyClientProfile>` 改用 `RemoteWorldServiceClient<WorldReadProjectionV1>`。外部调用示例和原始调度样本见 [独立调用测试](../../../crates/oasis7_game_client/tests/legacy_profile.rs)。`legacy_profile` 仅保留为原调度合同样本的 CI 测试名。
 - 使用宿主别名 `oasis7_world_service::client::RemoteWorldServiceClient` 的调用点不变。显式指定 `ServiceClientProfile` 的 `WorldServicePort`、正式结果与分页校验改用 `WorldServiceProjection`。
-- 原 `LegacyClientProfile<P>` 的自定义投影由类型所属 crate 为 `P` 实现 `ProviderProjection`，直接以 `P` 作为 profile 参数。自有协议继续单独实现 `ClientWorldProfile`，不同时选择 Provider。保留结果必须核对原请求身份与回执，不支持回放时返回错误。JSON 输入仍可调用 `oasis7_client_api::legacy_world_service::validate_canonical_result`。正式结果与保留结果解码统一从 `oasis7_game_client::formal_business` 获取，解码后仍须验证包含证明与读取受众。
+- 原 `LegacyClientProfile<P>` 的自定义投影由类型所属 crate 为 `P` 实现 `ProviderProjection`，直接以 `P` 作为 profile 参数。自有协议继续单独实现 `ClientWorldProfile`，不同时选择 Provider。保留结果必须核对原请求身份与回执，不支持回放时返回错误。
+- 对于 JSON 输入，调用方先将结果解码为 `oasis7_client_api::legacy_world_service::CanonicalIntentResultV1`，再调用同模块的 `validate_canonical_result_fields` 校验原请求身份与回执。已有 `&serde_json::Value` 时可直接用 `serde::Deserialize::deserialize(value)` 借用解码，解码失败即拒绝。正式结果与保留结果解码统一从 `oasis7_game_client::formal_business` 获取，解码后仍须验证包含证明与读取受众。
 
 每项能力映射至少说明原调用点、公开合同、目标路径、观察/权限范围、验证与保留/退役理由；可变台账放在实现 Issue/PR，长期文档只保留支持边界。纯 DTO 共享、仅跑 mock、仅移文件或仅通过首样例都不满足全量收口。
 

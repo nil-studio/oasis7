@@ -670,6 +670,12 @@ fn bounded_signed_read_applies_the_static_codec_to_both_paid_passes() {
 
 #[test]
 fn borrowed_scheduler_result_validation_matches_owned_decoding() {
+    fn borrowed(key: &str, value: &serde_json::Value) -> Result<(), String> {
+        let result: CanonicalIntentResultV1 =
+            serde::Deserialize::deserialize(value).map_err(|e| e.to_string())?;
+        validate_canonical_result_fields(key, &result)
+    }
+
     fn owned(key: &str, value: &serde_json::Value) -> Result<(), String> {
         let result: CanonicalIntentResultV1 =
             serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
@@ -687,13 +693,10 @@ fn borrowed_scheduler_result_validation_matches_owned_decoding() {
         let mut value: serde_json::Value =
             serde_json::from_str(record["result"].as_str().unwrap()).unwrap();
         owned(key, &value).unwrap();
-        validate_canonical_result(key, &value).unwrap();
+        borrowed(key, &value).unwrap();
         let check_invalid = |lookup: &str, input: &serde_json::Value| {
             let expected = owned(lookup, input).unwrap_err();
-            assert_eq!(
-                validate_canonical_result(lookup, input).unwrap_err(),
-                expected
-            );
+            assert_eq!(borrowed(lookup, input).unwrap_err(), expected);
         };
         check_invalid("wrong-key", &value);
         let height = value["committed_height"].take();
