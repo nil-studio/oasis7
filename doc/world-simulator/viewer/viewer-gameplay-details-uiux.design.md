@@ -21,53 +21,53 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） |
 | --- | --- | --- |
-| [REQ-FIRST-INDUSTRIAL-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-001)；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | 初始 OC、绑定和经济认领分开；pending/credited/首聊可用分别显示，避免重复领取 | [R-GAME-01](viewer-gameplay-details-uiux.design.md#r-game-01) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 初始 OC、绑定和经济认领分开；pending/credited/首聊可用分别显示，避免重复领取 | [R-GAME-01](viewer-gameplay-details-uiux.design.md#r-game-01) |
-| [REQ-FIRST-INDUSTRIAL-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-001)；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | 正 liquid OC 或已有 starter claim 记录通过该门禁；defer 不制造/清除经济认领义务 | [R-GAME-02](viewer-gameplay-details-uiux.design.md#r-game-02) |
-| [REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | published rationale、upfront、eligible balance、upkeep runway；理由缺失时不推荐候选 | [R-GAME-03](viewer-gameplay-details-uiux.design.md#r-game-03) |
-| [REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | quote/readability 不等于经济 claim；释放按已有 action 与当前合同 | [R-GAME-04](viewer-gameplay-details-uiux.design.md#r-game-04) |
-| [REQ-WR-AOS-002](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-002)；Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287 | quote/readability 不等于经济 claim；释放按已有 action 与当前合同 | [R-GAME-04](viewer-gameplay-details-uiux.design.md#r-game-04) |
-| [REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | 绑定/认领/runtime session 分开；候选不替换未知原 Agent | [R-GAME-05](viewer-gameplay-details-uiux.design.md#r-game-05) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 绑定/认领/runtime session 分开；候选不替换未知原 Agent | [R-GAME-05](viewer-gameplay-details-uiux.design.md#r-game-05) |
-| [REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce | 只渲染已公布 branch card；机会/成本/承诺与可执行 action 分离 | [R-GAME-06](viewer-gameplay-details-uiux.design.md#r-game-06) |
-| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001)；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | 只渲染已公布 branch card；机会/成本/承诺与可执行 action 分离 | [R-GAME-06](viewer-gameplay-details-uiux.design.md#r-game-06) |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | what I caused/new option/why continue/waiting cost/recovery 来自 gameplay projection | [R-GAME-07](viewer-gameplay-details-uiux.design.md#r-game-07) |
-| [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | interrupt/reprioritize/correction/handoff 可读，不将意图当 world effect | [R-GAME-08](viewer-gameplay-details-uiux.design.md#r-game-08) |
-| [REQ-WR-IA-003](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-003)；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | interrupt/reprioritize/correction/handoff 可读，不将意图当 world effect | [R-GAME-08](viewer-gameplay-details-uiux.design.md#r-game-08) |
-| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | 首胜目标、玩家动作、世界变化与 leverage 分列 | [R-GAME-09](viewer-gameplay-details-uiux.design.md#r-game-09) |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 首胜目标、玩家动作、世界变化与 leverage 分列 | [R-GAME-09](viewer-gameplay-details-uiux.design.md#r-game-09) |
-| [REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce | 依赖、恢复路径和分享回放是现有摘要，不新建分享/迁移操作 | [R-GAME-10](viewer-gameplay-details-uiux.design.md#r-game-10) |
-| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 依赖、恢复路径和分享回放是现有摘要，不新建分享/迁移操作 | [R-GAME-10](viewer-gameplay-details-uiux.design.md#r-game-10) |
-| [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | accepted intent 与 resume anchor 保留，accepted 不等于 applied | [R-GAME-11](viewer-gameplay-details-uiux.design.md#r-game-11) |
-| [REQ-WR-IA-002](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002)；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | accepted intent 与 resume anchor 保留，accepted 不等于 applied | [R-GAME-11](viewer-gameplay-details-uiux.design.md#r-game-11) |
-| [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | 阶段、cause、当前执行状态来自权威投影，非本地推导成功 | [R-GAME-12](viewer-gameplay-details-uiux.design.md#r-game-12) |
-| [REQ-WR-IA-002](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002)；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | blocker/supplement/branch/entityCounts 分层；缺失值不补造 | [R-GAME-13](viewer-gameplay-details-uiux.design.md#r-game-13) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | blocker/supplement/branch/entityCounts 分层；缺失值不补造 | [R-GAME-13](viewer-gameplay-details-uiux.design.md#r-game-13) |
-| [REQ-WR-IA-002](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002)；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | wait quote 是机会/风险说明，不自动等待或承诺下个 tick 生效 | [R-GAME-14](viewer-gameplay-details-uiux.design.md#r-game-14) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | wait quote 是机会/风险说明，不自动等待或承诺下个 tick 生效 | [R-GAME-14](viewer-gameplay-details-uiux.design.md#r-game-14) |
-| [REQ-WR-IA-003](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-003)；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | 选项值/风险/受限原因只读；不把普通聊天变成确认替代 | [R-GAME-15](viewer-gameplay-details-uiux.design.md#r-game-15) |
-| [REQ-PROMPT-010](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-010)；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | 选项值/风险/受限原因只读；不把普通聊天变成确认替代 | [R-GAME-15](viewer-gameplay-details-uiux.design.md#r-game-15) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 预览与 actual validated / unlocked 分离 | [R-GAME-16](viewer-gameplay-details-uiux.design.md#r-game-16) |
-| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | 只承接已有经济摘要与 next value，不创建资产交易 | [R-GAME-17](viewer-gameplay-details-uiux.design.md#r-game-17) |
-| [REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008)；Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | 已完成成果、当前能力、后继任务与阻塞各有真值边界 | [R-GAME-18](viewer-gameplay-details-uiux.design.md#r-game-18) |
-| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001)；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | ledger/库存、状态、可用时长依当前 projection；hash 技术证据按需披露 | [R-GAME-19](viewer-gameplay-details-uiux.design.md#r-game-19) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | ledger/库存、状态、可用时长依当前 projection；hash 技术证据按需披露 | [R-GAME-19](viewer-gameplay-details-uiux.design.md#r-game-19) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | 已具备/仍缺输入、生产与交付不混同 | [R-GAME-20](viewer-gameplay-details-uiux.design.md#r-game-20) |
-| [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | 已具备/仍缺输入、生产与交付不混同 | [R-GAME-20](viewer-gameplay-details-uiux.design.md#r-game-20) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | 支持配方/替代材料/缺口基于 model，不自动排产 | [R-GAME-21](viewer-gameplay-details-uiux.design.md#r-game-21) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 失败原因、投入/电量与恢复 action；按钮仅使用已公布 action | [R-GAME-22](viewer-gameplay-details-uiux.design.md#r-game-22) |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 失败原因、投入/电量与恢复 action；按钮仅使用已公布 action | [R-GAME-22](viewer-gameplay-details-uiux.design.md#r-game-22) |
-| [REQ-WR-IA-003](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-003)；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | 玩家指令、actual event、可归因后果分离；fixture 安装器不是实际证据 | [R-GAME-23](viewer-gameplay-details-uiux.design.md#r-game-23) |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 玩家指令、actual event、可归因后果分离；fixture 安装器不是实际证据 | [R-GAME-23](viewer-gameplay-details-uiux.design.md#r-game-23) |
-| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 仅已公布选项、代价、风险和后继；没有凭 UI 增加恢复协议 | [R-GAME-24](viewer-gameplay-details-uiux.design.md#r-game-24) |
-| [REQ-WR-CC-002](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002)；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | 仅已公布选项、代价、风险和后继；没有凭 UI 增加恢复协议 | [R-GAME-24](viewer-gameplay-details-uiux.design.md#r-game-24) |
-| [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | 显式打开/草稿/取消/提交；替换目标不保证下一步执行，in-flight 禁止重复 | [R-GAME-25](viewer-gameplay-details-uiux.design.md#r-game-25) |
-| [REQ-WR-IA-003](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-003)；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | 显式打开/草稿/取消/提交；替换目标不保证下一步执行，in-flight 禁止重复 | [R-GAME-25](viewer-gameplay-details-uiux.design.md#r-game-25) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [R-ACTION-01](viewer-gameplay-details-uiux.design.md#r-action-01) |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [R-ACTION-01](viewer-gameplay-details-uiux.design.md#r-action-01) |
-| [REQ-AGENT-SURFACE-005](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-005)；Trace refs: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [R-ACTION-01](viewer-gameplay-details-uiux.design.md#r-action-01) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 只为当前可执行 action 显示真实控件；不将后端所有 action 推导成网页功能 | [R-ACTION-02](viewer-gameplay-details-uiux.design.md#r-action-02) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 首次 OC guide 与折叠玩法详情分开；子卡必须依其数据 gate，摘要不代替全经济面板 | [R-GAME-26](viewer-gameplay-details-uiux.design.md#r-game-26) |
+| [REQ-FIRST-INDUSTRIAL-001][r10]；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | 初始 OC、绑定和经济认领分开；pending/credited/首聊可用分别显示，避免重复领取 | [R-GAME-01][r25] |
+| [REQ-ENTRY-MODE-002][r14]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 初始 OC、绑定和经济认领分开；pending/credited/首聊可用分别显示，避免重复领取 | [R-GAME-01][r25] |
+| [REQ-FIRST-INDUSTRIAL-001][r10]；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | 正 liquid OC 或已有 starter claim 记录通过该门禁；defer 不制造/清除经济认领义务 | [R-GAME-02][r58] |
+| [REQ-WR-AOS-001][r8]；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | published rationale、upfront、eligible balance、upkeep runway；理由缺失时不推荐候选 | [R-GAME-03][r59] |
+| [REQ-WR-AOS-001][r8]；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | quote/readability 不等于经济 claim；释放按已有 action 与当前合同 | [R-GAME-04][r26] |
+| [REQ-WR-AOS-002][r42]；Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287 | quote/readability 不等于经济 claim；释放按已有 action 与当前合同 | [R-GAME-04][r26] |
+| [REQ-WR-AOS-001][r8]；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | 绑定/认领/runtime session 分开；候选不替换未知原 Agent | [R-GAME-05][r27] |
+| [REQ-ENTRY-MODE-002][r14]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 绑定/认领/runtime session 分开；候选不替换未知原 Agent | [R-GAME-05][r27] |
+| [REQ-WR-MW-001][r16]；Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce | 只渲染已公布 branch card；机会/成本/承诺与可执行 action 分离 | [R-GAME-06][r28] |
+| [REQ-WR-GR-001][r9]；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | 只渲染已公布 branch card；机会/成本/承诺与可执行 action 分离 | [R-GAME-06][r28] |
+| [REQ-WR-PE-001][r4]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | what I caused/new option/why continue/waiting cost/recovery 来自 gameplay projection | [R-GAME-07][r60] |
+| [REQ-WR-IA-001][r2]；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | interrupt/reprioritize/correction/handoff 可读，不将意图当 world effect | [R-GAME-08][r29] |
+| [REQ-WR-IA-003][r3]；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | interrupt/reprioritize/correction/handoff 可读，不将意图当 world effect | [R-GAME-08][r29] |
+| [REQ-FIRST-INDUSTRIAL-002][r11]；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | 首胜目标、玩家动作、世界变化与 leverage 分列 | [R-GAME-09][r30] |
+| [REQ-WR-PE-001][r4]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 首胜目标、玩家动作、世界变化与 leverage 分列 | [R-GAME-09][r30] |
+| [REQ-WR-MW-001][r16]；Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce | 依赖、恢复路径和分享回放是现有摘要，不新建分享/迁移操作 | [R-GAME-10][r31] |
+| [REQ-WR-MW-002][r17]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 依赖、恢复路径和分享回放是现有摘要，不新建分享/迁移操作 | [R-GAME-10][r31] |
+| [REQ-WR-IA-001][r2]；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | accepted intent 与 resume anchor 保留，accepted 不等于 applied | [R-GAME-11][r32] |
+| [REQ-WR-IA-002][r7]；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | accepted intent 与 resume anchor 保留，accepted 不等于 applied | [R-GAME-11][r32] |
+| [REQ-WR-IA-001][r2]；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | 阶段、cause、当前执行状态来自权威投影，非本地推导成功 | [R-GAME-12][r61] |
+| [REQ-WR-IA-002][r7]；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | blocker/supplement/branch/entityCounts 分层；缺失值不补造 | [R-GAME-13][r33] |
+| [REQ-AGENT-STAGE-001][r15]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | blocker/supplement/branch/entityCounts 分层；缺失值不补造 | [R-GAME-13][r33] |
+| [REQ-WR-IA-002][r7]；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | wait quote 是机会/风险说明，不自动等待或承诺下个 tick 生效 | [R-GAME-14][r34] |
+| [REQ-FIRST-INDUSTRIAL-005][r5]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | wait quote 是机会/风险说明，不自动等待或承诺下个 tick 生效 | [R-GAME-14][r34] |
+| [REQ-WR-IA-003][r3]；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | 选项值/风险/受限原因只读；不把普通聊天变成确认替代 | [R-GAME-15][r35] |
+| [REQ-PROMPT-010][r24]；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | 选项值/风险/受限原因只读；不把普通聊天变成确认替代 | [R-GAME-15][r35] |
+| [REQ-FIRST-INDUSTRIAL-005][r5]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 预览与 actual validated / unlocked 分离 | [R-GAME-16][r62] |
+| [REQ-FIRST-INDUSTRIAL-002][r11]；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | 只承接已有经济摘要与 next value，不创建资产交易 | [R-GAME-17][r63] |
+| [REQ-FIRST-INDUSTRIAL-008][r21]；Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | 已完成成果、当前能力、后继任务与阻塞各有真值边界 | [R-GAME-18][r64] |
+| [REQ-WR-GR-001][r9]；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | ledger/库存、状态、可用时长依当前 projection；hash 技术证据按需披露 | [R-GAME-19][r36] |
+| [REQ-FIRST-INDUSTRIAL-003][r6]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | ledger/库存、状态、可用时长依当前 projection；hash 技术证据按需披露 | [R-GAME-19][r36] |
+| [REQ-FIRST-INDUSTRIAL-003][r6]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | 已具备/仍缺输入、生产与交付不混同 | [R-GAME-20][r37] |
+| [REQ-FIRST-INDUSTRIAL-004][r22]；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | 已具备/仍缺输入、生产与交付不混同 | [R-GAME-20][r37] |
+| [REQ-FIRST-INDUSTRIAL-003][r6]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | 支持配方/替代材料/缺口基于 model，不自动排产 | [R-GAME-21][r65] |
+| [REQ-FIRST-INDUSTRIAL-005][r5]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 失败原因、投入/电量与恢复 action；按钮仅使用已公布 action | [R-GAME-22][r38] |
+| [REQ-AGENT-SURFACE-004][r12]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 失败原因、投入/电量与恢复 action；按钮仅使用已公布 action | [R-GAME-22][r38] |
+| [REQ-WR-IA-003][r3]；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | 玩家指令、actual event、可归因后果分离；fixture 安装器不是实际证据 | [R-GAME-23][r39] |
+| [REQ-WR-PE-001][r4]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 玩家指令、actual event、可归因后果分离；fixture 安装器不是实际证据 | [R-GAME-23][r39] |
+| [REQ-WR-MW-002][r17]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 仅已公布选项、代价、风险和后继；没有凭 UI 增加恢复协议 | [R-GAME-24][r40] |
+| [REQ-WR-CC-002][r19]；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | 仅已公布选项、代价、风险和后继；没有凭 UI 增加恢复协议 | [R-GAME-24][r40] |
+| [REQ-WR-IA-001][r2]；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | 显式打开/草稿/取消/提交；替换目标不保证下一步执行，in-flight 禁止重复 | [R-GAME-25][r41] |
+| [REQ-WR-IA-003][r3]；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | 显式打开/草稿/取消/提交；替换目标不保证下一步执行，in-flight 禁止重复 | [R-GAME-25][r41] |
+| [REQ-AGENT-SURFACE-002][r13]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [R-ACTION-01][r18] |
+| [REQ-AGENT-SURFACE-004][r12]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [R-ACTION-01][r18] |
+| [REQ-AGENT-SURFACE-005][r23]；Trace refs: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [R-ACTION-01][r18] |
+| [REQ-AGENT-SURFACE-002][r13]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 只为当前可执行 action 显示真实控件；不将后端所有 action 推导成网页功能 | [R-ACTION-02][r57] |
+| [REQ-AGENT-STAGE-001][r15]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 首次 OC guide 与折叠玩法详情分开；子卡必须依其数据 gate，摘要不代替全经济面板 | [R-GAME-26][r66] |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -132,7 +132,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:295–369](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L295-L369)。
 - 适用条件：quote/readability 不等于经济 claim；释放按已有 action 与当前合同。
 
-- [具体frame](assets/ui-ux/full-function/gameplay/frames/claim-ready.svg)；区域：named visible cards: 目标 Agent / 认领前核对。
+- [具体frame][r56]；区域：named visible cards: 目标 Agent / 认领前核对。
   - 已画状态：可提交 · 示例数据。
   - 区域「目标 Agent」：候选 A ▾；位置 120, 0, 40 cm；Body / frame：已发布类型；专长：以 canonical 路线理由为准
   - 区域「认领前核对」：Slot 1 · Owned / cap 0 / 1；Eligible 20 OC · Upfront 14 OC；Activation fee 4 OC · Bond 8 OC；Upkeep 2 OC / epoch · 首期已计入 Upfront；数字为设计示例，不是运行时事实
@@ -148,7 +148,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:1783–1898](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L1783-L1898)。
 - 适用条件：绑定/认领/runtime session 分开；候选不替换未知原 Agent。
 
-- 共用具体稿：共用 [R-GAME-04](#r-game-04) 的 [claim-ready.svg](assets/ui-ux/full-function/gameplay/frames/claim-ready.svg) 画面上下文，本条聚焦区域「目标 Agent」选择器与原会话边界（切换候选不替换未知原绑定/会话 Agent）。
+- 共用具体稿：共用 [R-GAME-04](#r-game-04) 的 [claim-ready.svg][r56] 画面上下文，本条聚焦区域「目标 Agent」选择器与原会话边界（切换候选不替换未知原绑定/会话 Agent）。
 
 <a id="r-game-06"></a>
 ### R-GAME-06 扩张分支取舍
@@ -167,7 +167,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:2433–2467](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2433-L2467)。
 - 适用条件：what I caused/new option/why continue/waiting cost/recovery 来自 gameplay projection。
 
-- [具体frame](assets/ui-ux/full-function/gameplay/frames/attraction-agency-unknown.svg)；区域：named visible cards: 吸引力证明 · unverified / 玩家能动性（本条映射首卡，次卡见 [R-GAME-08](#r-game-08)）。
+- [具体frame][r50]；区域：named visible cards: 吸引力证明 · unverified / 玩家能动性（本条映射首卡，次卡见 [R-GAME-08](#r-game-08)）。
   - 已画状态：证据未验证，不编造玩家影响。
   - 区域「吸引力证明 · unverified」：What I caused：等待玩家导致的世界变化；New option：等待新选择；Why continue：等待下一分支；Waiting cost：等待 / 未验证；Recovery：等待恢复路径
 
@@ -177,7 +177,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:2468–2495](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2468-L2495)。
 - 适用条件：interrupt/reprioritize/correction/handoff 可读，不将意图当 world effect。
 
-- 共用具体稿：共用 [R-GAME-07](#r-game-07) 的 [attraction-agency-unknown.svg](assets/ui-ux/full-function/gameplay/frames/attraction-agency-unknown.svg) 画面上下文。
+- 共用具体稿：共用 [R-GAME-07](#r-game-07) 的 [attraction-agency-unknown.svg][r50] 画面上下文。
   - 区域「玩家能动性」：Interrupt：未验证；Reprioritize：未验证；Correction：等待替代意图；Handoff：等待新旧意图交接；此读面不新增打断或纠偏按钮。
 
 <a id="r-game-09"></a>
@@ -186,7 +186,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:2496–2524](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2496-L2524)。
 - 适用条件：首胜目标、玩家动作、世界变化与 leverage 分列。
 
-- [具体frame](assets/ui-ux/full-function/gameplay/frames/firstwin-continuation.svg)；区域：named visible cards: 首胜与反刷 / 成熟世界承接（本条映射首卡，次卡见 [R-GAME-10](#r-game-10)）。
+- [具体frame][r51]；区域：named visible cards: 首胜与反刷 / 成熟世界承接（本条映射首卡，次卡见 [R-GAME-10](#r-game-10)）。
   - 已画状态：证据等待 / 成熟世界承接。
   - 区域「首胜与反刷」：First win goal：待发布；Player action：待提交；World change：待回执；Anti-grind leverage：待验证；Leverage verdict：未发布
 
@@ -196,7 +196,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:2525–2554](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2525-L2554)。
 - 适用条件：依赖、恢复路径和分享回放是现有摘要，不新建分享/迁移操作。
 
-- 共用具体稿：共用 [R-GAME-09](#r-game-09) 的 [firstwin-continuation.svg](assets/ui-ux/full-function/gameplay/frames/firstwin-continuation.svg) 画面上下文。
+- 共用具体稿：共用 [R-GAME-09](#r-game-09) 的 [firstwin-continuation.svg][r51] 画面上下文。
   - 区域「成熟世界承接」：Dependency status：未验证；Recovery path：等待运行时指引；Share replay snippet：等待可复盘片段；Summary：等待成熟世界承接证据；修复 / 重建 / 转向比较仍需独立读取。
 
 <a id="r-game-11"></a>
@@ -205,7 +205,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:2555–2574](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2555-L2574)。
 - 适用条件：accepted intent 与 resume anchor 保留，accepted 不等于 applied。
 
-- [具体frame](assets/ui-ux/full-function/gameplay/frames/goal-execution-blocked.svg)；区域：named visible cards: 已接受意图 / 目标执行状态 / 当前目标与下一步（本条映射第 1 卡，其余两卡分属 [R-GAME-12](#r-game-12)、[R-GAME-13](#r-game-13)）。
+- [具体frame][r20]；区域：named visible cards: 已接受意图 / 目标执行状态 / 当前目标与下一步（本条映射第 1 卡，其余两卡分属 [R-GAME-12](#r-game-12)、[R-GAME-13](#r-game-13)）。
   - 已画状态：Accepted → Executing → Blocked。
   - 区域「已接受意图」：Scope：已发布范围；Target：示例 Agent A；Summary / detail：以原意图为准；Resume anchor：未发布
 
@@ -215,7 +215,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:2575–2602](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2575-L2602)。
 - 适用条件：阶段、cause、当前执行状态来自权威投影，非本地推导成功。
 
-- 共用具体稿：共用 [R-GAME-11](#r-game-11) 的 [goal-execution-blocked.svg](assets/ui-ux/full-function/gameplay/frames/goal-execution-blocked.svg) 画面上下文。
+- 共用具体稿：共用 [R-GAME-11](#r-game-11) 的 [goal-execution-blocked.svg][r20] 画面上下文。
   - 区域「目标执行状态」：当前：Blocked；其他分支：Completed / Rejected；Cause label：已发布原因；Cause detail：等待资源条件，不重写目标
 
 <a id="r-game-13"></a>
@@ -224,7 +224,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:2603–2639](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2603-L2639)。
 - 实现/条件：`current`；blocker/supplement/branch/entityCounts 分层；缺失值不补造。
 
-- 共用具体稿：共用 [R-GAME-11](#r-game-11) 的 [goal-execution-blocked.svg](assets/ui-ux/full-function/gameplay/frames/goal-execution-blocked.svg) 画面上下文。
+- 共用具体稿：共用 [R-GAME-11](#r-game-11) 的 [goal-execution-blocked.svg][r20] 画面上下文。
   - 区域「当前目标与下一步」：Objective：恢复当前产线；Progress：n/a（未知不是 0%）；Blocker / supplemental detail：已发布说明；Next step：等待下一次运行时指引；Branch hint / agent-location counts：未发布
 
 <a id="r-game-14"></a>
@@ -297,10 +297,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 #### 完整原生方案与首局交接补充
 
-- [方案稿](assets/ui-ux/full-function/gameplay/frames/industrial-native-plan.svg)与[结果稿](assets/ui-ux/full-function/gameplay/frames/industrial-native-result.svg)为新增 `design_target`，均为 1440×900；沿[首局内容设计的唯一 fixture](first-session-content-delivery.design.md#native-three-batch-fixture)采用 `recipe.smelter.iron_ingot` 三批：`iron_ore ×12` + `carbon_fuel ×3` → `iron_ingot ×9` + 预计副产物 `slag ×3`，配方用电 `24`。旧图的 36/48/24 保留为历史字段示例，不能混入这套完整 native 方案。
+- [方案稿](assets/ui-ux/full-function/gameplay/frames/industrial-native-plan.svg)与[结果稿](assets/ui-ux/full-function/gameplay/frames/industrial-native-result.svg)为新增 `design_target`，均为 1440×900；沿[首局内容设计的唯一 fixture][r52]采用 `recipe.smelter.iron_ingot` 三批：`iron_ore ×12` + `carbon_fuel ×3` → `iron_ingot ×9` + 预计副产物 `slag ×3`，配方用电 `24`。旧图的 36/48/24 保留为历史字段示例，不能混入这套完整 native 方案。
 - 方案稿具体画 fresh 可行报价、当前工厂/配方/批次、工厂输入账本、完整主要投入、预计产出/副产物及单一“确认生产”入口；报价时长取实际 `preview.duration_ticks`，不从 catalog 基准推断运行 ETA。
 - 结果稿具体画匹配结算摘要、实际铁锭 `9`、实际投入与配方用电、示例 Agent A / job `17` / tick `102`、`production_only` 及 Assembler 候选。`9/10` 是本笔产出与建造需求的比较，不是当前库存；建造仍须核全部当前条件。
-- 当前成果摘要和归一化未发布 `byproducts`，故结果稿显示“副产物：当前摘要未发布”。只有同 job 完整结算原件确实提供时，目标消费分支才可显示实际 slag；不得从方案预计值补齐。详见[副产物接点](first-session-content-delivery.design.md#native-three-batch-fixture)。
+- 当前成果摘要和归一化未发布 `byproducts`，故结果稿显示“副产物：当前摘要未发布”。只有同 job 完整结算原件确实提供时，目标消费分支才可显示实际 slag；不得从方案预计值补齐。详见[副产物接点][r52]。
 - [统一可操作原型](assets/ui-ux/interactive/index.html#industry)承接方案、缺料、显式提交、原结果未知、只读核对、匹配结算与回访，按 [P1～P6](first-session-content-delivery.manual.md#fs-content-prototype)逐项走查。两张 SVG 不代表其余状态均已画出，原型行为不升级为真实运行或真人验证；本补充不改变上方固定来源的 `conditional_current` 实现边界。
 
 <a id="r-game-19"></a>
@@ -421,15 +421,15 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:945–1181](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L945-L1181)。
 - 适用条件：动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知。
 
-- [具体frame](assets/ui-ux/full-function/gameplay/frames/build-blocked.svg)；区域：named visible cards: 动作身份 / 阻塞与下一步。
+- [具体frame][r54]；区域：named visible cards: 动作身份 / 阻塞与下一步。
   - 已画状态：受阻 · 正式动作示例。
   - 区域「动作身份」：build_factory_smelter_mk1；作用对象：示例 Agent A；executeKind：gameplay_action
   - 区域「阻塞与下一步」：材料条件尚未满足；按当前已发布 blocker 查看物料来源；不得从未知库存推断可建造；数量与用电若未发布则显示未发布。
-- [具体frame](assets/ui-ux/full-function/gameplay/frames/build-pending.svg)；区域：named visible cards: 原操作 / 等待权威结果。
+- [具体frame][r55]；区域：named visible cards: 原操作 / 等待权威结果。
   - 已画状态：pending · 非建造成功。
   - 区域「原操作」：build_factory_smelter_mk1；请求对象：Agent A；当前观察对象：Agent B；结果仍归原操作与 Agent A
   - 区域「等待权威结果」：反馈：sent / accepted；工厂创建尚未得到 committed 证据；保留操作身份，禁止重复点击。
-- [具体frame](assets/ui-ux/full-function/gameplay/frames/actions-unpublished.svg)；区域：named visible cards: 当前快照 / 可恢复路径。
+- [具体frame][r53]；区域：named visible cards: 当前快照 / 可恢复路径。
   - 已画状态：未知，不是无事可做。
   - 区域「当前快照」：available_actions：未发布；下一步提示：未发布；不要合成建造、转账、释放或重试动作。
   - 区域「可恢复路径」：保留 World / Targets / Command 导航；快照刷新仅在现有能力允许时提供；动态动作列表不是固定有限功能目录。
@@ -440,7 +440,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:2716–2872](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2716-L2872)。
 - 适用条件：只为当前可执行 action 显示真实控件；不将后端所有 action 推导成网页功能。
 
-- 共用具体稿：与 [R-ACTION-01](#r-action-01) 共用 [build-blocked.svg](assets/ui-ux/full-function/gameplay/frames/build-blocked.svg)、[build-pending.svg](assets/ui-ux/full-function/gameplay/frames/build-pending.svg) 与 [actions-unpublished.svg](assets/ui-ux/full-function/gameplay/frames/actions-unpublished.svg) 三帧上下文，本条聚焦列表曝光与控件可见性门禁（仅已发布可执行动作渲染真实控件，`available_actions` 未发布时不合成动作目录）。
+- 共用具体稿：与 [R-ACTION-01](#r-action-01) 共用 [build-blocked.svg][r54]、[build-pending.svg][r55] 与 [actions-unpublished.svg][r53] 三帧上下文，本条聚焦列表曝光与控件可见性门禁（仅已发布可执行动作渲染真实控件，`available_actions` 未发布时不合成动作目录）。
 
 <a id="r-game-26"></a>
 ### R-GAME-26 Gameplay Details 按需展开
@@ -486,53 +486,53 @@ FactoryFailure当前source存在disabledReason说明但按钮无disabled属性�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID |
 | --- | --- | --- | --- |
-| [REQ-FIRST-INDUSTRIAL-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-001)；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | [R-GAME-01](viewer-gameplay-details-uiux.design.md#r-game-01) | 初始 OC、绑定和经济认领分开；pending/credited/首聊可用分别显示，避免重复领取 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-GAME-01](viewer-gameplay-details-uiux.design.md#r-game-01) | 初始 OC、绑定和经济认领分开；pending/credited/首聊可用分别显示，避免重复领取 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-FIRST-INDUSTRIAL-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-001)；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | [R-GAME-02](viewer-gameplay-details-uiux.design.md#r-game-02) | 正 liquid OC 或已有 starter claim 记录通过该门禁；defer 不制造/清除经济认领义务 | [first_chat_unlock_preview.test.jsx](../../../crates/oasis7_viewer/software_safe_src/first_chat_unlock_preview.test.jsx) |
-| [REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | [R-GAME-03](viewer-gameplay-details-uiux.design.md#r-game-03) | published rationale、upfront、eligible balance、upkeep runway；理由缺失时不推荐候选 | [agent_claim_choice_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/agent_claim_choice_card.test.jsx) |
-| [REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | [R-GAME-04](viewer-gameplay-details-uiux.design.md#r-game-04) | quote/readability 不等于经济 claim；释放按已有 action 与当前合同 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-AOS-002](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-002)；Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287 | [R-GAME-04](viewer-gameplay-details-uiux.design.md#r-game-04) | quote/readability 不等于经济 claim；释放按已有 action 与当前合同 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | [R-GAME-05](viewer-gameplay-details-uiux.design.md#r-game-05) | 绑定/认领/runtime session 分开；候选不替换未知原 Agent | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-GAME-05](viewer-gameplay-details-uiux.design.md#r-game-05) | 绑定/认领/runtime session 分开；候选不替换未知原 Agent | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce | [R-GAME-06](viewer-gameplay-details-uiux.design.md#r-game-06) | 只渲染已公布 branch card；机会/成本/承诺与可执行 action 分离 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001)；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [R-GAME-06](viewer-gameplay-details-uiux.design.md#r-game-06) | 只渲染已公布 branch card；机会/成本/承诺与可执行 action 分离 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [R-GAME-07](viewer-gameplay-details-uiux.design.md#r-game-07) | what I caused/new option/why continue/waiting cost/recovery 来自 gameplay projection | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [R-GAME-08](viewer-gameplay-details-uiux.design.md#r-game-08) | interrupt/reprioritize/correction/handoff 可读，不将意图当 world effect | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-IA-003](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-003)；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [R-GAME-08](viewer-gameplay-details-uiux.design.md#r-game-08) | interrupt/reprioritize/correction/handoff 可读，不将意图当 world effect | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | [R-GAME-09](viewer-gameplay-details-uiux.design.md#r-game-09) | 首胜目标、玩家动作、世界变化与 leverage 分列 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [R-GAME-09](viewer-gameplay-details-uiux.design.md#r-game-09) | 首胜目标、玩家动作、世界变化与 leverage 分列 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-MW-001](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001)；Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce | [R-GAME-10](viewer-gameplay-details-uiux.design.md#r-game-10) | 依赖、恢复路径和分享回放是现有摘要，不新建分享/迁移操作 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [R-GAME-10](viewer-gameplay-details-uiux.design.md#r-game-10) | 依赖、恢复路径和分享回放是现有摘要，不新建分享/迁移操作 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [R-GAME-11](viewer-gameplay-details-uiux.design.md#r-game-11) | accepted intent 与 resume anchor 保留，accepted 不等于 applied | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-IA-002](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002)；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [R-GAME-11](viewer-gameplay-details-uiux.design.md#r-game-11) | accepted intent 与 resume anchor 保留，accepted 不等于 applied | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [R-GAME-12](viewer-gameplay-details-uiux.design.md#r-game-12) | 阶段、cause、当前执行状态来自权威投影，非本地推导成功 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-IA-002](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002)；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [R-GAME-13](viewer-gameplay-details-uiux.design.md#r-game-13) | blocker/supplement/branch/entityCounts 分层；缺失值不补造 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-GAME-13](viewer-gameplay-details-uiux.design.md#r-game-13) | blocker/supplement/branch/entityCounts 分层；缺失值不补造 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-IA-002](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002)；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [R-GAME-14](viewer-gameplay-details-uiux.design.md#r-game-14) | wait quote 是机会/风险说明，不自动等待或承诺下个 tick 生效 | [wait_resolution_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/wait_resolution_quote_card.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-GAME-14](viewer-gameplay-details-uiux.design.md#r-game-14) | wait quote 是机会/风险说明，不自动等待或承诺下个 tick 生效 | [wait_resolution_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/wait_resolution_quote_card.test.jsx) |
-| [REQ-WR-IA-003](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-003)；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [R-GAME-15](viewer-gameplay-details-uiux.design.md#r-game-15) | 选项值/风险/受限原因只读；不把普通聊天变成确认替代 | [fallback_tradeoff_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/fallback_tradeoff_panel.test.jsx) |
-| [REQ-PROMPT-010](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-010)；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | [R-GAME-15](viewer-gameplay-details-uiux.design.md#r-game-15) | 选项值/风险/受限原因只读；不把普通聊天变成确认替代 | [fallback_tradeoff_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/fallback_tradeoff_panel.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-GAME-16](viewer-gameplay-details-uiux.design.md#r-game-16) | 预览与 actual validated / unlocked 分离 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | [R-GAME-17](viewer-gameplay-details-uiux.design.md#r-game-17) | 只承接已有经济摘要与 next value，不创建资产交易 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008)；Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | [R-GAME-18](viewer-gameplay-details-uiux.design.md#r-game-18) | 已完成成果、当前能力、后继任务与阻塞各有真值边界 | [industrial_starter_outcome_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome_card.test.jsx) |
-| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001)；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [R-GAME-19](viewer-gameplay-details-uiux.design.md#r-game-19) | ledger/库存、状态、可用时长依当前 projection；hash 技术证据按需披露 | [micro_depot_facilities_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/micro_depot_facilities_panel.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-GAME-19](viewer-gameplay-details-uiux.design.md#r-game-19) | ledger/库存、状态、可用时长依当前 projection；hash 技术证据按需披露 | [micro_depot_facilities_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/micro_depot_facilities_panel.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-GAME-20](viewer-gameplay-details-uiux.design.md#r-game-20) | 已具备/仍缺输入、生产与交付不混同 | [first_delivery_preview.test.jsx](../../../crates/oasis7_viewer/software_safe_src/first_delivery_preview.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | [R-GAME-20](viewer-gameplay-details-uiux.design.md#r-game-20) | 已具备/仍缺输入、生产与交付不混同 | [first_delivery_preview.test.jsx](../../../crates/oasis7_viewer/software_safe_src/first_delivery_preview.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-GAME-21](viewer-gameplay-details-uiux.design.md#r-game-21) | 支持配方/替代材料/缺口基于 model，不自动排产 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-GAME-22](viewer-gameplay-details-uiux.design.md#r-game-22) | 失败原因、投入/电量与恢复 action；按钮仅使用已公布 action | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [R-GAME-22](viewer-gameplay-details-uiux.design.md#r-game-22) | 失败原因、投入/电量与恢复 action；按钮仅使用已公布 action | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-WR-IA-003](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-003)；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [R-GAME-23](viewer-gameplay-details-uiux.design.md#r-game-23) | 玩家指令、actual event、可归因后果分离；fixture 安装器不是实际证据 | [control_proof_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/control_proof_panel.test.jsx) |
-| [REQ-WR-PE-001](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [R-GAME-23](viewer-gameplay-details-uiux.design.md#r-game-23) | 玩家指令、actual event、可归因后果分离；fixture 安装器不是实际证据 | [control_proof_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/control_proof_panel.test.jsx) |
-| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [R-GAME-24](viewer-gameplay-details-uiux.design.md#r-game-24) | 仅已公布选项、代价、风险和后继；没有凭 UI 增加恢复协议 | [recovery_option_comparison_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/recovery_option_comparison_panel.test.jsx) |
-| [REQ-WR-CC-002](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002)；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | [R-GAME-24](viewer-gameplay-details-uiux.design.md#r-game-24) | 仅已公布选项、代价、风险和后继；没有凭 UI 增加恢复协议 | [recovery_option_comparison_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/recovery_option_comparison_panel.test.jsx) |
-| [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [R-GAME-25](viewer-gameplay-details-uiux.design.md#r-game-25) | 显式打开/草稿/取消/提交；替换目标不保证下一步执行，in-flight 禁止重复 | [reprioritize_action_form.test.jsx](../../../crates/oasis7_viewer/software_safe_src/reprioritize_action_form.test.jsx) |
-| [REQ-WR-IA-003](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-003)；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [R-GAME-25](viewer-gameplay-details-uiux.design.md#r-game-25) | 显式打开/草稿/取消/提交；替换目标不保证下一步执行，in-flight 禁止重复 | [reprioritize_action_form.test.jsx](../../../crates/oasis7_viewer/software_safe_src/reprioritize_action_form.test.jsx) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-ACTION-01](viewer-gameplay-details-uiux.design.md#r-action-01) | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [R-ACTION-01](viewer-gameplay-details-uiux.design.md#r-action-01) | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-SURFACE-005](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-005)；Trace refs: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d | [R-ACTION-01](viewer-gameplay-details-uiux.design.md#r-action-01) | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-ACTION-02](viewer-gameplay-details-uiux.design.md#r-action-02) | 只为当前可执行 action 显示真实控件；不将后端所有 action 推导成网页功能 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-GAME-26](viewer-gameplay-details-uiux.design.md#r-game-26) | 首次 OC guide 与折叠玩法详情分开；子卡必须依其数据 gate，摘要不代替全经济面板 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
+| [REQ-FIRST-INDUSTRIAL-001][r10]；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | [R-GAME-01][r25] | 初始 OC、绑定和经济认领分开；pending/credited/首聊可用分别显示，避免重复领取 | [Viewer Target QA][r1] |
+| [REQ-ENTRY-MODE-002][r14]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-GAME-01][r25] | 初始 OC、绑定和经济认领分开；pending/credited/首聊可用分别显示，避免重复领取 | [Viewer Target QA][r1] |
+| [REQ-FIRST-INDUSTRIAL-001][r10]；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | [R-GAME-02][r58] | 正 liquid OC 或已有 starter claim 记录通过该门禁；defer 不制造/清除经济认领义务 | [first_chat_unlock_preview.test.jsx](../../../crates/oasis7_viewer/software_safe_src/first_chat_unlock_preview.test.jsx) |
+| [REQ-WR-AOS-001][r8]；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | [R-GAME-03][r59] | published rationale、upfront、eligible balance、upkeep runway；理由缺失时不推荐候选 | [agent_claim_choice_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/agent_claim_choice_card.test.jsx) |
+| [REQ-WR-AOS-001][r8]；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | [R-GAME-04][r26] | quote/readability 不等于经济 claim；释放按已有 action 与当前合同 | [Viewer Target QA][r1] |
+| [REQ-WR-AOS-002][r42]；Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287 | [R-GAME-04][r26] | quote/readability 不等于经济 claim；释放按已有 action 与当前合同 | [Viewer Target QA][r1] |
+| [REQ-WR-AOS-001][r8]；Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf | [R-GAME-05][r27] | 绑定/认领/runtime session 分开；候选不替换未知原 Agent | [Viewer Target QA][r1] |
+| [REQ-ENTRY-MODE-002][r14]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-GAME-05][r27] | 绑定/认领/runtime session 分开；候选不替换未知原 Agent | [Viewer Target QA][r1] |
+| [REQ-WR-MW-001][r16]；Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce | [R-GAME-06][r28] | 只渲染已公布 branch card；机会/成本/承诺与可执行 action 分离 | [Viewer Target QA][r1] |
+| [REQ-WR-GR-001][r9]；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [R-GAME-06][r28] | 只渲染已公布 branch card；机会/成本/承诺与可执行 action 分离 | [Viewer Target QA][r1] |
+| [REQ-WR-PE-001][r4]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [R-GAME-07][r60] | what I caused/new option/why continue/waiting cost/recovery 来自 gameplay projection | [Viewer Target QA][r1] |
+| [REQ-WR-IA-001][r2]；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [R-GAME-08][r29] | interrupt/reprioritize/correction/handoff 可读，不将意图当 world effect | [Viewer Target QA][r1] |
+| [REQ-WR-IA-003][r3]；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [R-GAME-08][r29] | interrupt/reprioritize/correction/handoff 可读，不将意图当 world effect | [Viewer Target QA][r1] |
+| [REQ-FIRST-INDUSTRIAL-002][r11]；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | [R-GAME-09][r30] | 首胜目标、玩家动作、世界变化与 leverage 分列 | [Viewer Target QA][r1] |
+| [REQ-WR-PE-001][r4]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [R-GAME-09][r30] | 首胜目标、玩家动作、世界变化与 leverage 分列 | [Viewer Target QA][r1] |
+| [REQ-WR-MW-001][r16]；Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce | [R-GAME-10][r31] | 依赖、恢复路径和分享回放是现有摘要，不新建分享/迁移操作 | [Viewer Target QA][r1] |
+| [REQ-WR-MW-002][r17]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [R-GAME-10][r31] | 依赖、恢复路径和分享回放是现有摘要，不新建分享/迁移操作 | [Viewer Target QA][r1] |
+| [REQ-WR-IA-001][r2]；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [R-GAME-11][r32] | accepted intent 与 resume anchor 保留，accepted 不等于 applied | [Viewer Target QA][r1] |
+| [REQ-WR-IA-002][r7]；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [R-GAME-11][r32] | accepted intent 与 resume anchor 保留，accepted 不等于 applied | [Viewer Target QA][r1] |
+| [REQ-WR-IA-001][r2]；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [R-GAME-12][r61] | 阶段、cause、当前执行状态来自权威投影，非本地推导成功 | [Viewer Target QA][r1] |
+| [REQ-WR-IA-002][r7]；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [R-GAME-13][r33] | blocker/supplement/branch/entityCounts 分层；缺失值不补造 | [Viewer Target QA][r1] |
+| [REQ-AGENT-STAGE-001][r15]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-GAME-13][r33] | blocker/supplement/branch/entityCounts 分层；缺失值不补造 | [Viewer Target QA][r1] |
+| [REQ-WR-IA-002][r7]；Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [R-GAME-14][r34] | wait quote 是机会/风险说明，不自动等待或承诺下个 tick 生效 | [wait_resolution_quote_card.test.jsx][r45] |
+| [REQ-FIRST-INDUSTRIAL-005][r5]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-GAME-14][r34] | wait quote 是机会/风险说明，不自动等待或承诺下个 tick 生效 | [wait_resolution_quote_card.test.jsx][r45] |
+| [REQ-WR-IA-003][r3]；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [R-GAME-15][r35] | 选项值/风险/受限原因只读；不把普通聊天变成确认替代 | [fallback_tradeoff_panel.test.jsx][r47] |
+| [REQ-PROMPT-010][r24]；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | [R-GAME-15][r35] | 选项值/风险/受限原因只读；不把普通聊天变成确认替代 | [fallback_tradeoff_panel.test.jsx][r47] |
+| [REQ-FIRST-INDUSTRIAL-005][r5]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-GAME-16][r62] | 预览与 actual validated / unlocked 分离 | [Viewer Target QA][r1] |
+| [REQ-FIRST-INDUSTRIAL-002][r11]；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | [R-GAME-17][r63] | 只承接已有经济摘要与 next value，不创建资产交易 | [Viewer Target QA][r1] |
+| [REQ-FIRST-INDUSTRIAL-008][r21]；Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | [R-GAME-18][r64] | 已完成成果、当前能力、后继任务与阻塞各有真值边界 | [industrial_starter_outcome_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/industrial_starter_outcome_card.test.jsx) |
+| [REQ-WR-GR-001][r9]；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [R-GAME-19][r36] | ledger/库存、状态、可用时长依当前 projection；hash 技术证据按需披露 | [micro_depot_facilities_panel.test.jsx][r44] |
+| [REQ-FIRST-INDUSTRIAL-003][r6]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-GAME-19][r36] | ledger/库存、状态、可用时长依当前 projection；hash 技术证据按需披露 | [micro_depot_facilities_panel.test.jsx][r44] |
+| [REQ-FIRST-INDUSTRIAL-003][r6]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-GAME-20][r37] | 已具备/仍缺输入、生产与交付不混同 | [first_delivery_preview.test.jsx][r48] |
+| [REQ-FIRST-INDUSTRIAL-004][r22]；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | [R-GAME-20][r37] | 已具备/仍缺输入、生产与交付不混同 | [first_delivery_preview.test.jsx][r48] |
+| [REQ-FIRST-INDUSTRIAL-003][r6]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-GAME-21][r65] | 支持配方/替代材料/缺口基于 model，不自动排产 | [Viewer Target QA][r1] |
+| [REQ-FIRST-INDUSTRIAL-005][r5]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-GAME-22][r38] | 失败原因、投入/电量与恢复 action；按钮仅使用已公布 action | [Viewer Target QA][r1] |
+| [REQ-AGENT-SURFACE-004][r12]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [R-GAME-22][r38] | 失败原因、投入/电量与恢复 action；按钮仅使用已公布 action | [Viewer Target QA][r1] |
+| [REQ-WR-IA-003][r3]；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [R-GAME-23][r39] | 玩家指令、actual event、可归因后果分离；fixture 安装器不是实际证据 | [control_proof_panel.test.jsx][r49] |
+| [REQ-WR-PE-001][r4]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [R-GAME-23][r39] | 玩家指令、actual event、可归因后果分离；fixture 安装器不是实际证据 | [control_proof_panel.test.jsx][r49] |
+| [REQ-WR-MW-002][r17]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [R-GAME-24][r40] | 仅已公布选项、代价、风险和后继；没有凭 UI 增加恢复协议 | [recovery_option_comparison_panel.test.jsx][r43] |
+| [REQ-WR-CC-002][r19]；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | [R-GAME-24][r40] | 仅已公布选项、代价、风险和后继；没有凭 UI 增加恢复协议 | [recovery_option_comparison_panel.test.jsx][r43] |
+| [REQ-WR-IA-001][r2]；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [R-GAME-25][r41] | 显式打开/草稿/取消/提交；替换目标不保证下一步执行，in-flight 禁止重复 | [reprioritize_action_form.test.jsx][r46] |
+| [REQ-WR-IA-003][r3]；Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [R-GAME-25][r41] | 显式打开/草稿/取消/提交；替换目标不保证下一步执行，in-flight 禁止重复 | [reprioritize_action_form.test.jsx][r46] |
+| [REQ-AGENT-SURFACE-002][r13]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-ACTION-01][r18] | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [Viewer Target QA][r1] |
+| [REQ-AGENT-SURFACE-004][r12]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [R-ACTION-01][r18] | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [Viewer Target QA][r1] |
+| [REQ-AGENT-SURFACE-005][r23]；Trace refs: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d | [R-ACTION-01][r18] | 动作来自 current gameplay projection，permission/identity/unknown/pending gate；动态 kind 集合未知 | [Viewer Target QA][r1] |
+| [REQ-AGENT-SURFACE-002][r13]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-ACTION-02][r57] | 只为当前可执行 action 显示真实控件；不将后端所有 action 推导成网页功能 | [Viewer Target QA][r1] |
+| [REQ-AGENT-STAGE-001][r15]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-GAME-26][r66] | 首次 OC guide 与折叠玩法详情分开；子卡必须依其数据 gate，摘要不代替全经济面板 | [Viewer Target QA][r1] |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -540,3 +540,70 @@ FactoryFailure当前source存在disabledReason说明但按钮无disabled属性�
 - 本主题的具体frame及字段/动作/状态关系见随稿覆盖目录；未画状态明确保留text_spec_only，不能从概览推导。
 - 动态DTO、未知action集合、部署能力、原生桌面及真实世界结果链仍待各专业owner在获准环境验证。
 - 需求设计关系只覆盖表中适用范围，不自动将产品状态升为已覆盖；未核实的专业协议或目标CRUD保持明确缺口。
+
+[r1]: viewer-manual.manual.md#target-qa-evidence-checklist
+[r2]: ../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001
+[r3]: ../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-003
+[r4]: ../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001
+[r5]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005
+[r6]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003
+[r7]: ../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-002
+[r8]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001
+[r9]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001
+[r10]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-001
+[r11]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002
+[r12]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004
+[r13]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002
+[r14]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002
+[r15]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001
+[r16]: ../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-001
+[r17]: ../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002
+[r18]: viewer-gameplay-details-uiux.design.md#r-action-01
+[r19]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002
+[r20]: assets/ui-ux/full-function/gameplay/frames/goal-execution-blocked.svg
+[r21]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008
+[r22]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004
+[r23]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-005
+[r24]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-010
+[r25]: viewer-gameplay-details-uiux.design.md#r-game-01
+[r26]: viewer-gameplay-details-uiux.design.md#r-game-04
+[r27]: viewer-gameplay-details-uiux.design.md#r-game-05
+[r28]: viewer-gameplay-details-uiux.design.md#r-game-06
+[r29]: viewer-gameplay-details-uiux.design.md#r-game-08
+[r30]: viewer-gameplay-details-uiux.design.md#r-game-09
+[r31]: viewer-gameplay-details-uiux.design.md#r-game-10
+[r32]: viewer-gameplay-details-uiux.design.md#r-game-11
+[r33]: viewer-gameplay-details-uiux.design.md#r-game-13
+[r34]: viewer-gameplay-details-uiux.design.md#r-game-14
+[r35]: viewer-gameplay-details-uiux.design.md#r-game-15
+[r36]: viewer-gameplay-details-uiux.design.md#r-game-19
+[r37]: viewer-gameplay-details-uiux.design.md#r-game-20
+[r38]: viewer-gameplay-details-uiux.design.md#r-game-22
+[r39]: viewer-gameplay-details-uiux.design.md#r-game-23
+[r40]: viewer-gameplay-details-uiux.design.md#r-game-24
+[r41]: viewer-gameplay-details-uiux.design.md#r-game-25
+[r42]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-002
+[r43]: ../../../crates/oasis7_viewer/software_safe_src/recovery_option_comparison_panel.test.jsx
+[r44]: ../../../crates/oasis7_viewer/software_safe_src/micro_depot_facilities_panel.test.jsx
+[r45]: ../../../crates/oasis7_viewer/software_safe_src/wait_resolution_quote_card.test.jsx
+[r46]: ../../../crates/oasis7_viewer/software_safe_src/reprioritize_action_form.test.jsx
+[r47]: ../../../crates/oasis7_viewer/software_safe_src/fallback_tradeoff_panel.test.jsx
+[r48]: ../../../crates/oasis7_viewer/software_safe_src/first_delivery_preview.test.jsx
+[r49]: ../../../crates/oasis7_viewer/software_safe_src/control_proof_panel.test.jsx
+[r50]: assets/ui-ux/full-function/gameplay/frames/attraction-agency-unknown.svg
+[r51]: assets/ui-ux/full-function/gameplay/frames/firstwin-continuation.svg
+[r52]: first-session-content-delivery.design.md#native-three-batch-fixture
+[r53]: assets/ui-ux/full-function/gameplay/frames/actions-unpublished.svg
+[r54]: assets/ui-ux/full-function/gameplay/frames/build-blocked.svg
+[r55]: assets/ui-ux/full-function/gameplay/frames/build-pending.svg
+[r56]: assets/ui-ux/full-function/gameplay/frames/claim-ready.svg
+[r57]: viewer-gameplay-details-uiux.design.md#r-action-02
+[r58]: viewer-gameplay-details-uiux.design.md#r-game-02
+[r59]: viewer-gameplay-details-uiux.design.md#r-game-03
+[r60]: viewer-gameplay-details-uiux.design.md#r-game-07
+[r61]: viewer-gameplay-details-uiux.design.md#r-game-12
+[r62]: viewer-gameplay-details-uiux.design.md#r-game-16
+[r63]: viewer-gameplay-details-uiux.design.md#r-game-17
+[r64]: viewer-gameplay-details-uiux.design.md#r-game-18
+[r65]: viewer-gameplay-details-uiux.design.md#r-game-21
+[r66]: viewer-gameplay-details-uiux.design.md#r-game-26

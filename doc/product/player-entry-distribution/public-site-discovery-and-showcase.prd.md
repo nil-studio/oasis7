@@ -60,7 +60,7 @@
 | 沉浸感 | 在接近同一个世界，能自主掌握探索节奏 | 远景、产业近景、一次决策和世界观余韵相互呼应；不是每屏换一张无关壁纸 |
 | 视觉冲击 | 第一眼有规模、方向和记忆点，愿意继续看 | 大小尺度反差、主光源、清楚轮廓与留白形成视觉焦点；关闭动效仍成立，不以特效数量计分 |
 
-这三项由 [REQ-SITE-DISCOVERY-007](#req-site-discovery-007)独立承接；006 继续负责可访问与恢复，两者不能互相替代。轻量动效可以增强空间感，非技术人员也应看到完整静态版本；不得为沉浸效果牺牲动效开关、真实状态和主动作。
+这三项由 [REQ-SITE-DISCOVERY-007][r6]独立承接；006 继续负责可访问与恢复，两者不能互相替代。轻量动效可以增强空间感，非技术人员也应看到完整静态版本；不得为沉浸效果牺牲动效开关、真实状态和主动作。
 
 ## 2. 范围与 Non-Goals
 
@@ -100,12 +100,12 @@
 
 | 既有要求 | 新细化的产品结果 | 产品体验承接 | 系统设计承接 |
 | --- | --- | --- | --- |
-| [001](#req-site-discovery-001) | 说清玩家收益、一次取舍与合适下一步，而非只识别游戏名或技术名词 | [价值与入口](public-site-discovery-and-showcase.design.md#value-and-entry-contract) | [入口与案例](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-value-path) |
-| [002](#req-site-discovery-002) | 统一四步顺序；同一案例呈现初始约束、实际调整主体及结果；未执行选项不冒充已发生后果 | [案例叙事](public-site-discovery-and-showcase.design.md#decision-walkthrough) | [入口与案例](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-value-path) |
-| [003](#req-site-discovery-003) | 进展讲玩家价值；案例、文章与预览决策点存在真实的继续阅读/关注入口，分享不丢范围 | [回访与分享](public-site-discovery-and-showcase.design.md#editorial-return-path) | [编辑与分享](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-return-sharing) |
-| [004](#req-site-discovery-004) | 访客可区分观看、下载候选和源码复现；预览速览帮助判断条件与成本，不制造开箱可玩承诺 | [预览决策](public-site-discovery-and-showcase.design.md#preview-decision) | [预览适配](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-preview-fit) |
-| [005](#req-site-discovery-005) | 世界观有吸引人的短导读及可返回路径，页面和分享摘要都保持小说身份与实际语言 | [回访与分享](public-site-discovery-and-showcase.design.md#editorial-return-path) | [编辑与分享](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-return-sharing) |
-| [006](#req-site-discovery-006) | 科技感来自可读的工业世界与信息层级，不依赖假遥测、动效或重资源；中宽、手机和降级入口同样成立 | [视觉语言](public-site-discovery-and-showcase.design.md#visual-language) | [视觉交付](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-visual-delivery) |
+| [001][r12] | 说清玩家收益、一次取舍与合适下一步，而非只识别游戏名或技术名词 | [价值与入口](public-site-discovery-and-showcase.design.md#value-and-entry-contract) | [入口与案例][r3] |
+| [002][r11] | 统一四步顺序；同一案例呈现初始约束、实际调整主体及结果；未执行选项不冒充已发生后果 | [案例叙事](public-site-discovery-and-showcase.design.md#decision-walkthrough) | [入口与案例][r3] |
+| [003][r10] | 进展讲玩家价值；案例、文章与预览决策点存在真实的继续阅读/关注入口，分享不丢范围 | [回访与分享][r5] | [编辑与分享][r2] |
+| [004][r9] | 访客可区分观看、下载候选和源码复现；预览速览帮助判断条件与成本，不制造开箱可玩承诺 | [预览决策](public-site-discovery-and-showcase.design.md#preview-decision) | [预览适配](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-preview-fit) |
+| [005][r8] | 世界观有吸引人的短导读及可返回路径，页面和分享摘要都保持小说身份与实际语言 | [回访与分享][r5] | [编辑与分享][r2] |
+| [006][r7] | 科技感来自可读的工业世界与信息层级，不依赖假遥测、动效或重资源；中宽、手机和降级入口同样成立 | [视觉语言](public-site-discovery-and-showcase.design.md#visual-language) | [视觉交付](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-visual-delivery) |
 
 <a id="site-cde5a650-baseline"></a>
 > **本节状态卡共同实现与审读基线：**
@@ -117,7 +117,7 @@
 
 Trace ID: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19
 
-- 范围与验收：首期 CN/EN 首页；验收 [AC-SITE-DISCOVERY-001](#ac-site-discovery-001)。
+- 范围与验收：首期 CN/EN 首页；验收 [AC-SITE-DISCOVERY-001][r19]。
 - 要求：首屏和首个说明段必须让访客辨认游戏类型、玩家与 Agent 的分工、资源压力和当前可做事项；主按钮进入真实存在的展示，次链接进入预览说明，不用“立即进入世界”代替未开放入口。按钮不能直接调用模型或世界写接口。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-ENTRY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-entry)（含旧锚点与无脚本入口）。
@@ -130,7 +130,7 @@ Trace ID: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19
 
 Trace ID: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822
 
-- 范围与验收：首期分步展示与记录详情；验收 [AC-SITE-DISCOVERY-002](#ac-site-discovery-002)。
+- 范围与验收：首期分步展示与记录详情；验收 [AC-SITE-DISCOVERY-002][r18]。
 - 要求：每个展示必须把目标/授权边界、Agent 解释、实际或说明性结果、下一次选择分开；概念图、说明性受控示例、真实运行记录和小说不得混称。真实记录只展示来源能证明的范围；素材缺失/失效时收窄或停止相关展示，不用生成图补成“实机”。浏览、切换和回放均不产生世界效果。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-EVIDENCE](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-evidence)（含来源校验、失效与竞态隔离）。
@@ -143,7 +143,7 @@ Trace ID: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822
 
 Trace ID: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04
 
-- 范围与验收：首期观测记录与开发日志；验收 [AC-SITE-DISCOVERY-003](#ac-site-discovery-003)。
+- 范围与验收：首期观测记录与开发日志；验收 [AC-SITE-DISCOVERY-003][r17]。
 - 要求：访客必须能免注册阅读有日期、适用范围和稳定链接的内容；观测解释一件事，日志解释玩家问题、变化及限制。无内容时明确为空，不编造新闻、人数、日期、成功故事或更新频率。撤回内容保留安全的纠正入口，不继续推荐错误摘要；敏感内容不以历史保留为由继续公开。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-PUBLISHING](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-publishing)（含静态来源、排序、RSS 与撤回）。
@@ -156,7 +156,7 @@ Trace ID: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04
 
 Trace ID: O7-REQ-d23033f5-0d4d-40b6-8745-1374374af0c3
 
-- 范围与验收：首期速览、下载与 FAQ；验收 [AC-SITE-DISCOVERY-004](#ac-site-discovery-004)。
+- 范围与验收：首期速览、下载与 FAQ；验收 [AC-SITE-DISCOVERY-004][r16]。
 - 要求：下载前必须能读到适用版本/平台、当前可体验范围、必要环境与 provider 配置、费用责任、签名和数据保留/升级限制。未知值明确未知；无对应资产时不能猜下载地址或暗示支持。关键警示留在对应按钮附近，其余详细说明可渐进展开；保留不安装的选择。静态网站不提供凭据输入框。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-DOWNLOAD](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-download)（消费现行下载与升级 authority）。
@@ -169,7 +169,7 @@ Trace ID: O7-REQ-d23033f5-0d4d-40b6-8745-1374374af0c3
 
 Trace ID: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae
 
-- 范围与验收：首期首页小说导读与既有阅读器入口；验收 [AC-SITE-DISCOVERY-005](#ac-site-discovery-005)。
+- 范围与验收：首期首页小说导读与既有阅读器入口；验收 [AC-SITE-DISCOVERY-005][r15]。
 - 要求：小说必须明确为世界观创作，不作为当前玩法证据；首次入口优先简介、开始阅读和无剧透背景，版本清单/总纲置于次级入口。故事加载失败保留真实错误、原文与重试；不存在英文正文时明确中文内容，不伪造翻译或英文路由。不更改小说正文。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-STORY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-story)（复用阅读器恢复合同）。
@@ -182,7 +182,7 @@ Trace ID: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae
 
 Trace ID: O7-REQ-de38c7a9-3a48-418d-be60-2c527bc1e8eb
 
-- 范围与验收：首期全部受影响公开路由；验收 [AC-SITE-DISCOVERY-006](#ac-site-discovery-006)。
+- 范围与验收：首期全部受影响公开路由；验收 [AC-SITE-DISCOVERY-006][r14]。
 - 要求：CN/EN 必须保留同等主路径、素材类型及公开边界；键盘、窄屏、减少动效和脚本失效时仍能读正文并抵达有效下一步。失效语言目标、媒体或网络请求只影响所属内容，不吞掉页面或显示虚假成功。设计稿不能替代这些入口的浏览器证据。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-ACCESSIBILITY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-accessibility)（含响应式、语言与降级验证）。
@@ -195,7 +195,7 @@ Trace ID: O7-REQ-de38c7a9-3a48-418d-be60-2c527bc1e8eb
 
 Trace ID: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401
 
-- 范围与验收：CN/EN 首页主视觉及到案例、预览、世界观的连续阅读；验收 [AC-SITE-DISCOVERY-007](#ac-site-discovery-007)。
+- 范围与验收：CN/EN 首页主视觉及到案例、预览、世界观的连续阅读；验收 [AC-SITE-DISCOVERY-007][r13]。
 - 要求：科技感、沉浸感和视觉冲击分别满足[视觉体验目标](#visual-experience-outcomes)。首屏有原创世界的尺度与主焦点；后续图文延续同一视觉身份，以由远及近的节奏把氛围接到可理解的决策，不暗示概念镜头是连续实机。静态版必须成立，动效增强可暂停或关闭，不能阻塞正文、导航、阶段提示或主动作。视觉减配不等于手机只剩文字，窄屏仍应保留主体轮廓和品牌识别。
 - 系统设计状态：已覆盖
 - 系统设计依据：[沉浸交付](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-immersion)。
@@ -209,44 +209,44 @@ Trace ID: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401
 
 <a id="ac-site-discovery-001"></a>
 ### AC-SITE-DISCOVERY-001：理解玩家位置
-- 覆盖要求：[REQ-SITE-DISCOVERY-001](#req-site-discovery-001)
+- 覆盖要求：[REQ-SITE-DISCOVERY-001][r12]
 给定未接触项目的访客，当阅读首屏及第一段展示后，则能用自己的话区分玩家目标、Agent 决策与世界约束，并找到当前允许的下一步；不能认为已开放公共网页加入。记录误解和原话，不用作者自测代签。30 秒是沿用 site SC-8 的理解目标，不是已实测结果。
 
 <a id="ac-site-discovery-002"></a>
 ### AC-SITE-DISCOVERY-002：展示不伪造事实
-- 覆盖要求：[REQ-SITE-DISCOVERY-002](#req-site-discovery-002)
+- 覆盖要求：[REQ-SITE-DISCOVERY-002][r11]
 给定概念、说明性、真实记录以及来源缺失四种材料，当浏览与快速切换步骤时，则类型标识与当前内容一致；缺失/失效来源不能进入真实记录陈述，旧响应不覆盖新选择，任何步骤均无世界写请求。人能分清“目标”“结果未知”和“已确认结果”。
 
 <a id="ac-site-discovery-003"></a>
 ### AC-SITE-DISCOVERY-003：空内容与纠正可理解
-- 覆盖要求：[REQ-SITE-DISCOVERY-003](#req-site-discovery-003)
+- 覆盖要求：[REQ-SITE-DISCOVERY-003][r10]
 给定零条、一条、多条、历史和撤回内容，当进入列表、详情、旧链接或订阅源时，则顺序与日期一致，无假填充；撤回理由和当前说明可达，敏感正文及错误推荐被移除。只记录站点内容行为，不推导游戏活跃或留存。
 
 <a id="ac-site-discovery-004"></a>
 ### AC-SITE-DISCOVERY-004：预览选择不诱导
-- 覆盖要求：[REQ-SITE-DISCOVERY-004](#req-site-discovery-004)
+- 覆盖要求：[REQ-SITE-DISCOVERY-004][r9]
 给定支持/不支持平台、版本请求超时、缺资产和签名未完成，当访客选择预览时，则看见对应限制与文档/重试/退出路径；不会拼接不存在的资产、绕过信任警示或把未知版本标为最新。安装成本、费用责任和保留语义能被正确复述。
 
 <a id="ac-site-discovery-005"></a>
 ### AC-SITE-DISCOVERY-005：小说不变成玩法承诺
-- 覆盖要求：[REQ-SITE-DISCOVERY-005](#req-site-discovery-005)
+- 覆盖要求：[REQ-SITE-DISCOVERY-005][r8]
 给定英文首页、无英文小说、章节正常/空/失败与快速切换，当进入导读和阅读器时，则读者知道是小说、知道实际语言、可回首页或重试；不错误跳转，不把具身叙事当当前操作模式，不把迟到章节当当前章节。
 
 <a id="ac-site-discovery-006"></a>
 ### AC-SITE-DISCOVERY-006：降级仍有完整路径
-- 覆盖要求：[REQ-SITE-DISCOVERY-006](#req-site-discovery-006)
+- 覆盖要求：[REQ-SITE-DISCOVERY-006][r7]
 给定 CN/EN、1440×900、390×844、360×800、200% 缩放、键盘、无 JS 与 reduced-motion，当沿主路径浏览时，则文字、限制、导航、CTA 均可达，没有横向溢出或仅靠颜色传意；媒体失效仍有文字与替代入口。真实浏览器结果按路由和环境分别记录。
 
 <a id="ac-site-discovery-007"></a>
 ### AC-SITE-DISCOVERY-007：静态有冲击、滚动有连续感、增强可控制
-- 覆盖要求：[REQ-SITE-DISCOVERY-007](#req-site-discovery-007)
+- 覆盖要求：[REQ-SITE-DISCOVERY-007][r6]
 以同一候选的完整首屏、多屏顺序与静态/增强两种呈现分别评估科技感、沉浸感和冲击力，不合成一个掩盖短板的总分。首次看完整静态首屏约 5 秒后，无提示询问记住的主体和世界印象；再连续阅读并询问是否像同一世界、哪里失去兴趣或把氛围误认为实机。5 秒是本项目观察方法，不是注意力研究结论或已测指标；原 30 秒角色理解任务另行执行。
 
 评审用 1/3/5 分锚点描述差异：1 为通用模板或混乱且无主焦点；3 为风格统一但尺度、连续感或记忆点仍平；5 为原创世界识别清晰、远近节奏连贯、静态主画面可记忆且不妨碍理解。2/4 表示中间情况；三维逐项记录理由和下一步，不设虚构提升百分比或固定人数审批。对比旧版与候选时使用同设备、语言和任务并交替顺序，记录未参与项目者的原话；设计者打分不代替访客观察。
 
 同时验证静态、暂停、系统减少动效、媒体失败和窄屏下的主体、文案、状态及动作仍成立；被要求看完开场、无法停下动效、误判公共世界已开放均须修复。截图证明构图，录像证明时序，性能记录证明运行代价，三者不互相代签；没有实际观察则主观效果仍标为待验证。
 
-验证方法由[系统设计验证矩阵](../../site/github-pages/public-site-discovery-and-showcase.design.md#verification)、[沉浸验证][site-imm-ver]和现有 [testing-manual](../../../testing-manual.md)承接。自动结构检查不证明人类理解，生成稿不证明浏览器结果，页面合入不证明上线或游戏发行。
+验证方法由[系统设计验证矩阵][r4]、[沉浸验证][site-imm-ver]和现有 [testing-manual](../../../testing-manual.md)承接。自动结构检查不证明人类理解，生成稿不证明浏览器结果，页面合入不证明上线或游戏发行。
 
 <a id="refinement-acceptance"></a>
 ### 5.1 细化验收：从“页面存在”到“访客能够判断”
@@ -283,16 +283,35 @@ Trace ID: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401
 
 ## 专业 owner、authority 与测试层级追踪
 
-> **表注：** 下表 `001`～`006` 默认双角色为 `viewer_engineer` / `qa_engineer`（`007` 另联合 `game_visual_interaction_designer`），证据列标`同表注`者均按 [系统验证计划](../../site/github-pages/public-site-discovery-and-showcase.design.md#verification) 在页面实现后取得同候选结果（文档变更只验证文档）；全表均为 `test_tier_required`，沿现有 S6 选择真实浏览器范围。
+> **表注：** 下表 `001`～`006` 默认双角色为 `viewer_engineer` / `qa_engineer`（`007` 另联合 `game_visual_interaction_designer`），证据列标`同表注`者均按 [系统验证计划][r4] 在页面实现后取得同候选结果（文档变更只验证文档）；全表均为 `test_tier_required`，沿现有 S6 选择真实浏览器范围。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-SITE-DISCOVERY-001](#req-site-discovery-001) / [AC-SITE-DISCOVERY-001](#ac-site-discovery-001) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
-| [REQ-SITE-DISCOVERY-002](#req-site-discovery-002) / [AC-SITE-DISCOVERY-002](#ac-site-discovery-002) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
-| [REQ-SITE-DISCOVERY-003](#req-site-discovery-003) / [AC-SITE-DISCOVERY-003](#ac-site-discovery-003) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
-| [REQ-SITE-DISCOVERY-004](#req-site-discovery-004) / [AC-SITE-DISCOVERY-004](#ac-site-discovery-004) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
-| [REQ-SITE-DISCOVERY-005](#req-site-discovery-005) / [AC-SITE-DISCOVERY-005](#ac-site-discovery-005) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
-| [REQ-SITE-DISCOVERY-006](#req-site-discovery-006) / [AC-SITE-DISCOVERY-006](#ac-site-discovery-006) | 默认双角色 | [site 设计](../../site/design.md#homepage-layout-authority) | 同表注 | `test_tier_required` |
-| [REQ-SITE-DISCOVERY-007](#req-site-discovery-007) / [AC-SITE-DISCOVERY-007](#ac-site-discovery-007) | `game_visual_interaction_designer` / `viewer_engineer` / `qa_engineer` | [沉浸交付](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-immersion) | [视觉与动效验证](../../site/github-pages/public-site-discovery-and-showcase.design.md#immersion-verification)；静态构图已交付（PR #4811 局部记录），完整多屏/录像/性能与访客记录待核实 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-001][r12] / [AC-SITE-DISCOVERY-001][r19] | 默认双角色 | [site 设计][r1] | 同表注 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-002][r11] / [AC-SITE-DISCOVERY-002][r18] | 默认双角色 | [site 设计][r1] | 同表注 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-003][r10] / [AC-SITE-DISCOVERY-003][r17] | 默认双角色 | [site 设计][r1] | 同表注 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-004][r9] / [AC-SITE-DISCOVERY-004][r16] | 默认双角色 | [site 设计][r1] | 同表注 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-005][r8] / [AC-SITE-DISCOVERY-005][r15] | 默认双角色 | [site 设计][r1] | 同表注 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-006][r7] / [AC-SITE-DISCOVERY-006][r14] | 默认双角色 | [site 设计][r1] | 同表注 | `test_tier_required` |
+| [REQ-SITE-DISCOVERY-007][r6] / [AC-SITE-DISCOVERY-007][r13] | `game_visual_interaction_designer` / `viewer_engineer` / `qa_engineer` | [沉浸交付](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-immersion) | [视觉与动效验证][site-imm-ver]；静态构图已交付（PR #4811 局部记录），完整多屏/录像/性能与访客记录待核实 | `test_tier_required` |
 
 [site-imm-ver]: ../../site/github-pages/public-site-discovery-and-showcase.design.md#immersion-verification
+[r1]: ../../site/design.md#homepage-layout-authority
+[r2]: ../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-return-sharing
+[r3]: ../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-value-path
+[r4]: ../../site/github-pages/public-site-discovery-and-showcase.design.md#verification
+[r5]: public-site-discovery-and-showcase.design.md#editorial-return-path
+[r6]: #req-site-discovery-007
+[r7]: #req-site-discovery-006
+[r8]: #req-site-discovery-005
+[r9]: #req-site-discovery-004
+[r10]: #req-site-discovery-003
+[r11]: #req-site-discovery-002
+[r12]: #req-site-discovery-001
+[r13]: #ac-site-discovery-007
+[r14]: #ac-site-discovery-006
+[r15]: #ac-site-discovery-005
+[r16]: #ac-site-discovery-004
+[r17]: #ac-site-discovery-003
+[r18]: #ac-site-discovery-002
+[r19]: #ac-site-discovery-001

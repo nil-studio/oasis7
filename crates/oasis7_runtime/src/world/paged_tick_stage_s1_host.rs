@@ -110,7 +110,6 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     /// Execute one consensus-fenced Stage S1 batch while re-sampling `clock_ms`
     /// right before physical WAL confirmation so lease expiration during worker
     /// execution fails closed prior to durable commit.
-    // dark: #9410
     pub fn prepare_fenced_stage_s1_batch<S: FactoryStorage, C: FnMut() -> bool>(
         &mut self,
         parent: FactoryParent<'_, '_>,
