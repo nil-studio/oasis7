@@ -450,10 +450,25 @@ impl Worker {
             &value,
             &self.selected,
         )?;
-        let actions = oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3(
-            &private.actions_cbor,
-        )
-        .map_err(|_| error("wire-3 committed private bytes rejected"))?;
+        if private.actions_cbor.len() > oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 {
+            return Err(error("wire-3 committed private bytes rejected"));
+        }
+        let memory = oasis7_proto::memory_budget::MemoryBudget::new(16 << 20, 0)
+            .map_err(|_| error("wire-3 committed private bytes rejected"))?;
+        let raw_bytes = private.actions_cbor.clone();
+        let raw = memory
+            .reserve(
+                raw_bytes.capacity(),
+                oasis7_proto::memory_budget::MemoryClass::Ordinary,
+            )
+            .map_err(|_| error("wire-3 committed private bytes rejected"))?
+            .retain(raw_bytes);
+        let mut work = raw.len().saturating_mul(4).saturating_add(4096);
+        let paid =
+            decode_paid_committed_actions(&value, &private, raw, &memory, &mut work, &mut || false)
+                .map_err(|_| error("wire-3 committed private bytes rejected"))?;
+        let actions = paid.actions().to_vec();
+        drop(paid);
         if let Some(network) = &self.selected.network {
             network.execution.invalidate_parent().map_err(error)?;
         }
@@ -685,17 +700,15 @@ fn retired_unreserved_vote(
     (intent.height != height || intent.round != round) && reserved != Some(intent)
 }
 
-#[allow(dead_code)] // dark: #8337
 #[derive(Debug)]
 pub(crate) enum PaidWorkerCommitError {
     Binding(String),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
 }
 
-/// Dark #8337. Decode committed private candidate actions under `MemoryBudget`,
+/// Decode committed private candidate actions under `MemoryBudget`,
 /// verifying binding against the committed `BftHeaderValueV3` and dropping
 /// `raw_actions` before returning `PaidPrivateActions`.
-#[allow(dead_code)] // dark: #8337
 pub(crate) fn decode_paid_committed_actions(
     expected_value: &BftHeaderValueV3,
     candidate: &crate::NodeBftPrivateCandidateV3,

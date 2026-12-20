@@ -149,24 +149,21 @@ pub(super) fn validate_private(
     validate_private_with_originals(config, hook, schedule, candidate, selected, None)
 }
 
-#[allow(dead_code)] // dark: #8337
 #[derive(Debug)]
 pub(super) enum PaidStartupError {
     Policy(NodeError),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
 }
 
-#[allow(dead_code)] // dark: #8337
 pub(super) struct PaidStartupPolicy<'a> {
     pub(super) config: &'a crate::NodeConfig,
     pub(super) schedule: Option<&'a BftHeaderHeightScheduleV3>,
     pub(super) membership_enabled: bool,
 }
 
-/// Dark #8337. Validate and decode a V3 startup candidate under `MemoryBudget`.
+/// Validate and decode a V3 startup candidate under `MemoryBudget`.
 /// Enforces schedule, membership transition, count, payload size, and payload auth
 /// checks; any failure drops decoded actions and refunds their budget immediately.
-#[allow(dead_code)] // dark: #8337
 pub(super) fn decode_paid_startup_actions(
     policy: PaidStartupPolicy<'_>,
     public_value: &BftHeaderValueV3,
@@ -227,57 +224,84 @@ pub(super) fn validate_private_with_originals(
     selected: &SelectedNodeBftConfigV3,
     originals: Option<&[crate::NodeConsensusAction]>,
 ) -> Result<(), NodeError> {
-    candidate
-        .public_value
-        .validate_for_schedule(schedule)
-        .map_err(|_| error("wire-3 private candidate schedule rejected"))?;
-    if !selected.membership_enabled
-        && (candidate
+    if let Some(originals) = originals {
+        candidate
             .public_value
-            .execution_commitment
-            .transition
-            .is_some()
-            || candidate
+            .validate_for_schedule(schedule)
+            .map_err(|_| error("wire-3 private candidate schedule rejected"))?;
+        if !selected.membership_enabled
+            && (candidate
                 .public_value
                 .execution_commitment
-                .transition_ref
-                .is_some())
-    {
-        return Err(error("wire-3 Node transitions are not enabled"));
-    }
-    let bound = candidate
-        .public_value
-        .validate_binding()
-        .map_err(|_| error("wire-3 candidate header binding rejected"))?;
-    use oasis7_consensus::formal_bft_payload_v3::ValidatedBftPrivatePayloadV3;
-    let decoded;
-    let actions = if let Some(originals) = originals {
-        ValidatedBftPrivatePayloadV3::verify_originals(bound, &candidate.actions_cbor, originals)
-            .map_err(|_| error("wire-3 private originals rejected"))?;
-        originals
-    } else {
-        decoded = ValidatedBftPrivatePayloadV3::decode(bound, &candidate.actions_cbor)
-            .map_err(|_| error("wire-3 private payload rejected"))?;
-        decoded.actions()
-    };
-    if actions.len() > config.max_engine_pending_consensus_actions {
-        return Err(error("wire-3 candidate action count exceeded"));
-    }
-    for action in actions {
-        if action.payload_cbor.len() > config.max_consensus_action_payload_bytes {
-            return Err(error("wire-3 action byte bound exceeded"));
+                .transition
+                .is_some()
+                || candidate
+                    .public_value
+                    .execution_commitment
+                    .transition_ref
+                    .is_some())
+        {
+            return Err(error("wire-3 Node transitions are not enabled"));
         }
-        crate::node_runtime_core::validate_consensus_action_payload_auth(
-            config,
-            &action.payload_cbor,
-        )?;
-    }
-    if originals.is_some() {
-        hook.validate_bft_v3_bound_local_batch(schedule, actions, candidate)
+        let bound = candidate
+            .public_value
+            .validate_binding()
+            .map_err(|_| error("wire-3 candidate header binding rejected"))?;
+        oasis7_consensus::formal_bft_payload_v3::ValidatedBftPrivatePayloadV3::verify_originals(
+            bound,
+            &candidate.actions_cbor,
+            originals,
+        )
+        .map_err(|_| error("wire-3 private originals rejected"))?;
+        if originals.len() > config.max_engine_pending_consensus_actions {
+            return Err(error("wire-3 candidate action count exceeded"));
+        }
+        for action in originals {
+            if action.payload_cbor.len() > config.max_consensus_action_payload_bytes {
+                return Err(error("wire-3 action byte bound exceeded"));
+            }
+            crate::node_runtime_core::validate_consensus_action_payload_auth(
+                config,
+                &action.payload_cbor,
+            )?;
+        }
+        hook.validate_bft_v3_bound_local_batch(schedule, originals, candidate)
+            .map_err(|_| error("wire-3 parent-policy admission rejected"))?;
     } else {
-        hook.validate_bft_v3_action_batch(schedule, actions)
+        if candidate.actions_cbor.len() > oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 {
+            return Err(error("wire-3 private payload rejected"));
+        }
+        let memory = oasis7_proto::memory_budget::MemoryBudget::new(16 << 20, 0)
+            .map_err(|_| error("wire-3 private payload rejected"))?;
+        let raw_bytes = candidate.actions_cbor.clone();
+        let raw = memory
+            .reserve(
+                raw_bytes.capacity(),
+                oasis7_proto::memory_budget::MemoryClass::Ordinary,
+            )
+            .map_err(|_| error("wire-3 private payload rejected"))?
+            .retain(raw_bytes);
+        let mut work = raw.len().saturating_mul(4).saturating_add(4096);
+        let paid = decode_paid_startup_actions(
+            PaidStartupPolicy {
+                config,
+                schedule: Some(schedule),
+                membership_enabled: selected.membership_enabled,
+            },
+            &candidate.public_value,
+            &raw,
+            &memory,
+            &mut work,
+            &mut || false,
+        )
+        .map_err(|err| match err {
+            PaidStartupError::Policy(err) => err,
+            PaidStartupError::Actions(_) => error("wire-3 private payload rejected"),
+        })?;
+        drop(raw);
+        hook.validate_bft_v3_action_batch(schedule, paid.actions())
+            .map_err(|_| error("wire-3 parent-policy admission rejected"))?;
     }
-    .map_err(|_| error("wire-3 parent-policy admission rejected"))?;
     let expected = NodeBftExecutionContextV3::from_schedule(schedule);
     if hook
         .current_bft_v3_execution_context(schedule)
