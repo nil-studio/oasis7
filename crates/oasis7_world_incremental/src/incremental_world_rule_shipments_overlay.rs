@@ -9,8 +9,9 @@ use crate::{
     incremental_inventory_value_read::InventoryValueReader,
     incremental_world_rule_parent::read_parent_overlay,
 };
-use oasis7_formal_protocol::incremental_execution::{
-    ExecutionFence, ExecutionTransaction, PreparedGuard,
+use oasis7_formal_protocol::{
+    incremental_execution::{ExecutionFence, ExecutionTransaction, PreparedGuard},
+    incremental_state::StateNamespaceV1,
 };
 fn resolve<
     M: MerkleNodeReader,

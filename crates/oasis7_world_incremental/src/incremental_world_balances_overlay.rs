@@ -153,17 +153,17 @@ pub fn change_world_balance_overlay_v1<
             poll_combined_cancel(cancelled, &mut write.cancelled)?;
             return Ok(false);
         }
-        let entry = after
-            .map(|after| {
-                Ok::<_, ValueTreeError>((
-                    field.descriptor()?,
-                    MemberPayloadRefV1::IdentityU64Triple {
-                        identity: after.identity(),
-                        amounts: after.amounts(),
-                    },
-                ))
-            })
-            .transpose()?;
+        let entry = if let Some(ref after) = after {
+            Some((
+                field.descriptor()?,
+                MemberPayloadRefV1::IdentityU64Triple {
+                    identity: after.identity(),
+                    amounts: after.amounts(),
+                },
+            ))
+        } else {
+            None
+        };
         finish_single_overlay_write(
             transaction,
             StateNamespaceV1::Business,
