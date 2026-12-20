@@ -7,7 +7,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-17
-- 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 专业域权威：[`doc/game/prd.md`][r7]、[`doc/world-runtime/prd.md`][r3]、[`doc/p2p/prd.md`][r5]、[`doc/world-simulator/prd.md`][r2]、[`doc/testing/prd.md`][r6]
 
 本长期产品分册定义有限已知世界的 frontier 扩展、pioneer priority 和世界信息可见性的产品边界，不定义地图生成、相邻判定、物流算法、charter 字段、priority 时长/价格、情报访问控制、数据格式、侦察 UI、runtime 状态机或当前 readiness。
 
@@ -121,7 +121,7 @@ tenure 的续期、转让、收回、迁移、补偿或申诉请求必须绑定�
 
 <a id="fi-shared-review-baseline"></a>
 > **本节状态卡共同要求属性、权威与审读基线（`REQ-WR-FI-001`～`003`，2026-10-18）：**
-> - **共同属性与专业权威**：三条均为 `目标要求`，专业权威均联合 [`doc/game/prd.md`](../../game/prd.md) 与 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md)（`001` 另含 [`doc/p2p/prd.md`](../../p2p/prd.md)，`003` 另含 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md)）；`AC-WR-FI-001`～`003` 适用范围均沿用原覆盖条件。
+> - **共同属性与专业权威**：三条均为 `目标要求`，专业权威均联合 [`doc/game/prd.md`][r7] 与 [`doc/world-runtime/prd.md`][r3]（`001` 另含 [`doc/p2p/prd.md`][r5]，`003` 另含 [`doc/world-simulator/prd.md`][r2]）；`AC-WR-FI-001`～`003` 适用范围均沿用原覆盖条件。
 > - **`B-97ce` 静态审读基线与边界**：需求、专业设计及源码统一固定 `main` `97ceafff06d0a76b79eef8e34fc4c49f470ceb05`（逐文件 Git blob 与完整固定树核对；只读静态审查环境，未执行模型、Runtime、业务测试或 GUI 验收）。三项均尚未建立覆盖剩余义务的准确专业设计条款、反向承接和验证计划组合（相邻设计或产品体验 design 不作为完整技术覆盖依据）；具体实现时点与长期未承诺边界统一沿本文 [§5.3](#53-未决问题与证据边界) 与 §6 Non-Goals（固定快照 [`#L210-L221`](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/doc/product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#L210-L221)）保留，不代选保密期/期限/资格 policy，也不宣称当前存在可进入 frontier、实时情报或公共 baseline。
 
 <a id="req-wr-fi-001"></a>
@@ -132,8 +132,8 @@ Trace ID: O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636
 - 系统设计状态：未核实
 - 实现状态：未核实
 - 系统设计依据：同本节共同审读结论 `B-97ce`。
-- 实现与验证依据：复核探索+物流+charter 组合前置路径：当前 dispatcher 的物流、工业、普通治理动作分开路由（[event_processing.rs#L423-L477](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/event_processing.rs#L423-L477)）；源码命中 frontier 的 economy 入口仅将目标词归为 `Expansion` 生产队列优先级（[economy.rs#L1128-L1154](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/economy.rs#L1128-L1154)），未定位绑定 frontier 实体、相邻资格及同世界扩展 receipt 的生产消费者（检索仅作线索，不由普通 Move/物流/世界身份升为部分实现）。
-- 核对日期与基线：2026-10-18（[基线 `B-97ce`](#fi-shared-review-baseline)）。
+- 实现与验证依据：复核探索+物流+charter 组合前置路径：当前 dispatcher 的物流、工业、普通治理动作分开路由（[event_processing.rs#L423-L477](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/event_processing.rs#L423-L477)）；源码命中 frontier 的 economy 入口仅将目标词归为 `Expansion` 生产队列优先级（[economy.rs#L1128-L1154][r1]），未定位绑定 frontier 实体、相邻资格及同世界扩展 receipt 的生产消费者（检索仅作线索，不由普通 Move/物流/世界身份升为部分实现）。
+- 核对日期与基线：2026-10-18（[基线 `B-97ce`][r4]）。
 - 剩余范围：frontier 身份/邻接 producer、探索/物流/charter 组合准入与拒绝、同世界时间线/经济/历史接入，以及玩家/Agent 可读原因与恢复入口（原 FI-1 及 AC-WR-FI-001 不变）。
 - 适用条件：玩家、Agent 或组织尝试进入未知相邻区域。
 - 要求：产品必须把探索、物流和 charter 作为可读的组合前置，并将新区域接入同一世界时间线、经济与历史；任一跳跃、私有副本或旁路不得制造独立世界结果。
@@ -148,8 +148,8 @@ Trace ID: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2
 - 系统设计状态：未核实
 - 实现状态：未核实
 - 系统设计依据：同本节共同审读结论 `B-97ce`。
-- 实现与验证依据：原生授权 grant 含动作范围、期限、预算与撤销检查（[agent_delegation.rs#L319-L383](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/agent_delegation.rs#L319-L383)），`Expansion` 仅属生产队列分类（[economy.rs#L1128-L1154](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/economy.rs#L1128-L1154)）；均非 pioneer priority 开发机会权威，尚未定位机会实体→受让资格复核→单次归属/消费 receipt→玩家/Agent 状态的直接链（不以一般授权幂等性代签）。
-- 核对日期与基线：2026-10-18（[基线 `B-97ce`](#fi-shared-review-baseline)）。
+- 实现与验证依据：原生授权 grant 含动作范围、期限、预算与撤销检查（[agent_delegation.rs#L319-L383](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/agent_delegation.rs#L319-L383)），`Expansion` 仅属生产队列分类（[economy.rs#L1128-L1154][r1]）；均非 pioneer priority 开发机会权威，尚未定位机会实体→受让资格复核→单次归属/消费 receipt→玩家/Agent 状态的直接链（不以一般授权幂等性代签）。
+- 核对日期与基线：2026-10-18（[基线 `B-97ce`][r4]）。
 - 剩余范围：priority 原期限与剩余范围/里程碑、当前受让资格与待决变动原子处理、并发/重试/关联倒手/历史 receipt 重放、争议安全披露不冻结、独立 tenure 不被追溯没收，以及 §2.3 charter 状态转换下待决 tenure 请求非跨越确认/单一处置与下一步消费者。
 - 适用条件：探索或开发里程碑产生先行机会、转让或到期。
 - 要求：产品必须区分 priority 与 tenure/主权，说明地点/用途、未完成里程碑、剩余期限、受让人资格结果和到期/撤销后的下一步；重连、重复、关联倒手或历史 receipt 重放不得产生第二次机会。
@@ -165,7 +165,7 @@ Trace ID: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e
 - 实现状态：未核实
 - 系统设计依据：同本节共同审读结论 `B-97ce`。
 - 实现与验证依据：M1 `QueryObservation` 按距离筛选其他 Agent 并带 `time`/`visibility_range`（[lib.rs#L162-L220](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_builtin_wasm_modules/m1_rule_visibility/src/lib.rs#L162-L220)），formal read 按 public/agent 及当前签名授权构造投影（[formal_read_service.rs#L108-L129](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_world_service/src/formal_read_service.rs#L108-L129)），客户端校验 tick、world/branch/finality 与 scope（[world_read_observation.rs#L94-L153](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_client_api/src/world_read_observation.rs#L94-L153)）；均属通用空间观察与读取可信边界，尚未核到同一 frontier 的公共事实/最低安全披露/有界商业私有期/授权 live inventory 与 routes 分类 producer 及 freshness/失权恢复消费者。
-- 核对日期与基线：2026-10-18（[基线 `B-97ce`](#fi-shared-review-baseline)）。
+- 核对日期与基线：2026-10-18（[基线 `B-97ce`][r4]）。
 - 剩余范围：探索数据有界私用→最低安全/通行披露→最终公共 baseline、公共事实可审计与实时库存/路线等侦察/关系/购买/合同/授权分类、每项来源/范围/freshness 与不确定性，以及授权失效/冲突/过期时刷新、替代、等待或停止消费链。
 - 适用条件：玩家或 Agent 读取探索数据、公共事实或实时运营信息。
 - 要求：产品必须让玩家区分可审计公共事实、最低公共安全披露和需要侦察/关系/购买/授权取得的实时信息，并显示来源、范围、freshness 与不确定性；证据不足时不得把局部观察包装成完整实时真值。
@@ -212,10 +212,18 @@ Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e；声明：[REQ-WR-FI-00
 
 ## 全量语义追踪
 
-> **表注：** 下表各行除主责锚点外，均共同联合 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 取证；`验证证据` 均核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
+> **表注：** 下表各行除主责锚点外，均共同联合 [`doc/world-runtime/prd.md`][r3]、[`doc/p2p/prd.md`][r5]、[`doc/world-simulator/prd.md`][r2] 与 [`doc/testing/prd.md`][r6] 取证；`验证证据` 均核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
 | [REQ-WR-FI-001](#req-wr-fi-001) / [AC-WR-FI-001](#ac-wr-fi-001) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
 | [REQ-WR-FI-002](#req-wr-fi-002) / [AC-WR-FI-002](#ac-wr-fi-002) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
 | [REQ-WR-FI-003](#req-wr-fi-003) / [AC-WR-FI-003](#ac-wr-fi-003) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
+
+[r1]: https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/economy.rs#L1128-L1154
+[r2]: ../../world-simulator/prd.md
+[r3]: ../../world-runtime/prd.md
+[r4]: #fi-shared-review-baseline
+[r5]: ../../p2p/prd.md
+[r6]: ../../testing/prd.md
+[r7]: ../../game/prd.md
