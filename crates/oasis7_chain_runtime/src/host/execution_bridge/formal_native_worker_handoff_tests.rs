@@ -821,25 +821,66 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
     assert_eq!(host.owner.checkpoint_binding().ledger, committed_ledger);
 
     // 4b. Negative: fixed (scope, tick, ledger) with superseded writer epoch also fails pre-dispatch.
+    drop(ctx);
     let fence2 = EpochFencedSequencer::acquire(&lease_path, wire, 110, 200).unwrap();
-    assert!(
-        host.commit_with_signed_frozen(
-            handoff(),
-            &mut || 115,
-            &[],
-            &[&expired_clock_bytes],
-            &assets,
-            bounds(),
-            &mut ctx,
+    {
+        let mut step4b_values = ValueIoBudget {
+            nodes_remaining: 200_000,
+            read_bytes_remaining: 512 << 20,
+            write_bytes_remaining: 512 << 20,
+        };
+        let mut step4b_ctx = ControlPageContext::new(
+            &memory,
+            &mut step4b_values,
+            CanonicalCborWorkV1 {
+                visits_remaining: 1 << 30,
+                bytes_remaining: 32 << 30,
+                max_depth: 64,
+                max_map_keys: 256,
+                max_key_bytes: 4096,
+            },
+            1_000_000,
+            || false,
         )
-        .is_err()
-    );
+        .unwrap();
+        assert!(
+            host.commit_with_signed_frozen(
+                handoff(),
+                &mut || 115,
+                &[],
+                &[&expired_clock_bytes],
+                &assets,
+                bounds(),
+                &mut step4b_ctx,
+            )
+            .is_err()
+        );
+    }
     assert_eq!(host.runtime.roots().height, 2);
     assert_eq!(host.owner.checkpoint_binding().ledger, committed_ledger);
     drop(host);
     drop(fence1);
 
     // 5. Positive: physical WAL recovery under successor fence reconstructs exact roots, ledger & non-empty consumed blobs.
+    let mut recovery_values = ValueIoBudget {
+        nodes_remaining: 200_000,
+        read_bytes_remaining: 512 << 20,
+        write_bytes_remaining: 512 << 20,
+    };
+    let mut recovery_ctx = ControlPageContext::new(
+        &memory,
+        &mut recovery_values,
+        CanonicalCborWorkV1 {
+            visits_remaining: 1 << 30,
+            bytes_remaining: 32 << 30,
+            max_depth: 64,
+            max_map_keys: 256,
+            max_key_bytes: 4096,
+        },
+        1_000_000,
+        || false,
+    )
+    .unwrap();
     let mut recovery_work = AnchorRecoveryWork {
         metadata_ops: 4096,
         frames: 16,
@@ -853,12 +894,12 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         make_pages("main-pages", false),
         &mut recovery_work,
         bounds(),
-        &mut ctx,
+        &mut recovery_ctx,
     )
     .unwrap();
     assert_eq!(recovered.runtime.roots().height, 2);
     assert_eq!(
-        ctx.root_digest(recovered.runtime.roots()).unwrap(),
+        recovery_ctx.root_digest(recovered.runtime.roots()).unwrap(),
         committed_root
     );
     let binding = recovered.owner.checkpoint_binding();
@@ -879,7 +920,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         &mut scan_work,
         WalFence::Fenced(&fence2, 125),
         |_world, parent_ledger, frame| {
-            let record = ctx
+            let record = recovery_ctx
                 .decode_stage_s1_original_record(
                     &frame.payload,
                     oasis7_world_state::control_page_cbor::StageS1OriginalExpectation {
