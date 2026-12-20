@@ -468,8 +468,12 @@ impl Worker {
             decode_paid_committed_actions(&value, &private, raw, &memory, &mut work, &mut || false)
                 .map_err(|err| {
                     match err {
-                        PaidWorkerCommitError::Binding(msg) => drop(msg),
-                        PaidWorkerCommitError::Actions(decode_err) => drop(decode_err),
+                        PaidWorkerCommitError::Binding(msg) => {
+                            let _ = msg;
+                        }
+                        PaidWorkerCommitError::Actions(decode_err) => {
+                            let _ = decode_err;
+                        }
                     }
                     error("wire-3 committed private bytes rejected")
                 })?;

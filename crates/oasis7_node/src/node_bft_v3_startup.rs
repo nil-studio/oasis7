@@ -297,7 +297,7 @@ pub(super) fn validate_private_with_originals(
         .map_err(|err| match err {
             PaidStartupError::Policy(err) => err,
             PaidStartupError::Actions(decode_err) => {
-                drop(decode_err);
+                let _ = decode_err;
                 error("wire-3 private payload rejected")
             }
         })?;
