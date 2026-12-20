@@ -105,8 +105,26 @@ impl PrivateHeaderEntryV3 {
 
 impl EntryView<'_> {
     fn validate_binding(&self) -> Result<(), String> {
+        if self.actions_cbor.len() > MAX_ACTION_BYTES {
+            return Err("private BFT header action byte capacity".into());
+        }
         let bound = self.certificate.validate_binding()?;
-        ValidatedBftPrivatePayloadV3::decode(bound, self.actions_cbor)?;
+        let memory = MemoryBudget::new(16 << 20, 0)
+            .map_err(|_| "private BFT entry decode memory budget".to_string())?;
+        let raw_bytes = self.actions_cbor.to_vec();
+        let raw = memory
+            .reserve(raw_bytes.capacity(), MemoryClass::Ordinary)
+            .map_err(|_| "private BFT entry raw wire memory budget".to_string())?
+            .retain(raw_bytes);
+        let mut work = raw.len().saturating_mul(4).saturating_add(4096);
+        oasis7_consensus::private_actions_budget_v3::PaidPrivateActions::decode_bound(
+            &bound,
+            &raw,
+            &memory,
+            &mut work,
+            &mut || false,
+        )
+        .map_err(|err| format!("private BFT header entry payload rejected: {err:?}"))?;
         Ok(())
     }
 }
