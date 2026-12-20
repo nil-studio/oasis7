@@ -468,4 +468,43 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_tie_and_c
             && aq.estimated_supply_runway_windows < fq.estimated_supply_runway_windows
             && aq.state_fingerprint != fq.state_fingerprint
     );
+
+    let mut uw = World::new();
+    register_agents(&mut uw, &["a", "b", "c", "d", "e"]);
+    form_war_alliances(&mut uw);
+    seed_declaration_resources(&mut uw);
+    uw.set_versioned_conflict_settlement_profile(Prof::CheckpointLogisticsV1)
+        .unwrap();
+    let uq = uw
+        .war_declaration_quote("a", "alliance.red", "alliance.blue", 1)
+        .unwrap();
+    assert_eq!(
+        (
+            uq.settlement_path.as_str(),
+            uq.likely_winner_before_action.as_str()
+        ),
+        ("checkpoint_logistics_v1", "alliance.blue")
+    );
+    uw.submit_action(Action::DeclareWar {
+        initiator_agent_id: "a".into(),
+        war_id: "war.quoted.direct".into(),
+        aggressor_alliance_id: "alliance.red".into(),
+        defender_alliance_id: "alliance.blue".into(),
+        objective: "site-cp-direct".into(),
+        intensity: 1,
+    });
+    while uw
+        .state()
+        .wars
+        .get("war.quoted.direct")
+        .is_none_or(|x| x.active)
+    {
+        uw.step().unwrap();
+    }
+    assert_eq!(
+        uw.state().wars["war.quoted.direct"]
+            .winner_alliance_id
+            .as_deref(),
+        Some("alliance.blue")
+    );
 }

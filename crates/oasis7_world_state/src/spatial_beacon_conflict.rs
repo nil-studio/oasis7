@@ -818,6 +818,11 @@ impl WorldState {
             .map(|(id, _)| id.clone())
             .collect()
     }
+    pub fn has_conflict_logistics_registry(&self) -> bool {
+        self.module_states
+            .get(CONFLICT_LOGISTICS_STATE_KEY)
+            .is_some_and(|b| !b.is_empty())
+    }
     pub fn count_active_mounted_logistics_drone_units(
         &self,
         agent_id: &str,
@@ -826,6 +831,38 @@ impl WorldState {
         self.active_mounted_logistics_drone_slot_ids(agent_id, cp_site_id)
             .len() as u32
     }
+    pub fn expire_uncovered_checkpoint_windows(
+        &mut self,
+        conflict_id: &str,
+        skipped_windows: u32,
+    ) -> Result<Option<Vec<u8>>, WorldError> {
+        if skipped_windows == 0 {
+            return Ok(None);
+        }
+        let mut reg = self.conflict_logistics_registry()?;
+        let Some(mut inst) = reg.instances.get(conflict_id).cloned() else {
+            return Ok(None);
+        };
+        if !inst.active {
+            return Ok(None);
+        }
+        for pool in inst.checkpoints.values_mut() {
+            pool.consecutive_attacker_windows = 0;
+            pool.window_index = pool.window_index.saturating_add(skipped_windows);
+        }
+        inst.validate_byte_budgets().map_err(invalid_state)?;
+        reg.instances.insert(conflict_id.to_string(), inst);
+        Ok(Some(self.store_conflict_logistics_registry(&reg)))
+    }
+}
+
+pub struct AutoGovernedWarFallbackV1<'a> {
+    pub world_branch_id: &'a str,
+    pub aggressor_alliance_id: &'a str,
+    pub defender_alliance_id: &'a str,
+    pub objective: &'a str,
+    pub declared_intensity: u32,
+    pub direct_participants: std::collections::BTreeSet<String>,
 }
 
 pub fn settle_due_war_in_conflict_registry(
@@ -834,18 +871,68 @@ pub fn settle_due_war_in_conflict_registry(
     war_id: &str,
     declared_at: WorldTime,
     now: WorldTime,
+    auto_fallback: Option<AutoGovernedWarFallbackV1<'_>>,
 ) -> Result<Option<(ConflictResolutionOutcomeV1, GovernedConflictInstanceV1)>, WorldError> {
     if !reg.active_profile.is_checkpoint_logistics_v1() {
         return Ok(None);
     }
-    let Some(mut inst) = reg.instances.get(war_id).cloned() else {
-        return Ok(None);
+    let mut inst = match reg.instances.get(war_id).cloned() {
+        Some(existing) => existing,
+        None => {
+            let Some(fb) = auto_fallback else {
+                return Ok(None);
+            };
+            if fb.direct_participants.is_empty()
+                || fb.direct_participants.len() > MAX_CONFLICT_PARTICIPANTS_PER_INSTANCE
+            {
+                return Ok(None);
+            }
+            let raw_cp = fb.objective.trim();
+            let cp_id = if !raw_cp.is_empty() && raw_cp.len() <= MAX_CHECKPOINT_ID_BYTES {
+                raw_cp.to_string()
+            } else {
+                "checkpoint-default".to_string()
+            };
+            let mut checkpoints = std::collections::BTreeMap::new();
+            checkpoints.insert(
+                cp_id.clone(),
+                ConflictCheckpointSupplyPool::new(
+                    cp_id,
+                    fb.declared_intensity.max(1),
+                    DEFAULT_DEFENDER_HOLD_THRESHOLD_UNITS,
+                ),
+            );
+            GovernedConflictInstanceV1 {
+                conflict_id: war_id.to_string(),
+                world_branch_id: fb.world_branch_id.to_string(),
+                aggressor_alliance_id: fb.aggressor_alliance_id.to_string(),
+                defender_alliance_id: fb.defender_alliance_id.to_string(),
+                declared_intensity: fb.declared_intensity.max(1),
+                required_hold_windows_h: 1,
+                active: true,
+                enrolled_participants: fb.direct_participants.clone(),
+                exposed_asset_owners: fb.direct_participants.clone(),
+                loot_entitlement_targets: fb.direct_participants,
+                checkpoints,
+                consumed_delivery_digests: std::collections::BTreeSet::new(),
+                resolution: None,
+                tenure_transferred: false,
+            }
+        }
     };
     let pending = inst
         .checkpoints
         .values()
         .any(|p| p.attacker_delivered_units > 0 || p.defender_delivered_units > 0);
-    if inst.active && (pending || last_window_tick.unwrap_or(declared_at) < now) {
+    let elapsed = now.saturating_sub(last_window_tick.unwrap_or(declared_at));
+    if inst.active && elapsed > 1 {
+        let skipped = elapsed.saturating_sub(1).min(u32::MAX as u64) as u32;
+        for pool in inst.checkpoints.values_mut() {
+            pool.consecutive_attacker_windows = 0;
+            pool.window_index = pool.window_index.saturating_add(skipped);
+        }
+    }
+    if inst.active && (pending || elapsed >= 1) {
         for pool in inst.checkpoints.values_mut() {
             let def_eff = pool
                 .defender_delivered_units

@@ -509,4 +509,51 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
         w.state().conflict_logistics_registry().unwrap().instances["war.tied"].resolution,
         Some(ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo)
     );
+
+    w.module_registry.active.clear();
+    set_mat(&mut w, L::agent("a1"), "alloy_plate", 80);
+    set_res(&mut w, "a1", 250, 250);
+    decl_war(&mut w, "a1:war.gapped:alliance.red:alliance.blue");
+    w.step().unwrap();
+    w.open_governed_conflict_for_war("war.gapped", "branch-main", 2, &["site-cp-1".into()], 15)
+        .unwrap();
+    w.step().unwrap();
+    deliv(&mut w, "war.gapped:rg-1:a1", (8, 0, 0), None).unwrap();
+    assert_eq!(adv_win(&mut w, "war.gapped"), Win::AttackerControlSustained);
+    let g_due =
+        w.state().wars["war.gapped"].declared_at + w.state().wars["war.gapped"].max_duration_ticks;
+    while w.state().time + 1 < g_due {
+        w.step().unwrap();
+    }
+    deliv(&mut w, "war.gapped:rg-end:a1", (8, 0, 0), None).unwrap();
+    w.step().unwrap();
+    assert_eq!(
+        w.state().wars["war.gapped"].winner_alliance_id.as_deref(),
+        Some("alliance.blue")
+    );
+
+    set_res(&mut w, "a1", 250, 250);
+    decl_war(&mut w, "a1:war.sustained:alliance.red:alliance.blue");
+    w.step().unwrap();
+    w.open_governed_conflict_for_war("war.sustained", "branch-main", 2, &["site-cp-1".into()], 15)
+        .unwrap();
+    let s_due = w.state().wars["war.sustained"].declared_at
+        + w.state().wars["war.sustained"].max_duration_ticks;
+    while w.state().time + 2 < s_due {
+        w.step().unwrap();
+    }
+    deliv(&mut w, "war.sustained:rs-penult:a1", (8, 0, 0), None).unwrap();
+    assert_eq!(
+        adv_win(&mut w, "war.sustained"),
+        Win::AttackerControlSustained
+    );
+    w.step().unwrap();
+    deliv(&mut w, "war.sustained:rs-final:a1", (8, 0, 0), None).unwrap();
+    w.step().unwrap();
+    assert_eq!(
+        w.state().wars["war.sustained"]
+            .winner_alliance_id
+            .as_deref(),
+        Some("alliance.red")
+    );
 }

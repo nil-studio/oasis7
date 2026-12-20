@@ -255,13 +255,69 @@ impl World {
         )
     }
 
+    fn governed_war_participants(&self, war: &WarState) -> Option<BTreeSet<String>> {
+        let mut parts = BTreeSet::new();
+        for aid in [&war.aggressor_alliance_id, &war.defender_alliance_id] {
+            if let Some(a) = self.state.alliances.get(aid) {
+                parts.extend(a.members.iter().cloned());
+            }
+        }
+        (!parts.is_empty() && parts.len() <= MAX_CONFLICT_PARTICIPANTS_PER_INSTANCE)
+            .then_some(parts)
+    }
+
     pub(in crate::world) fn is_governed_conflict_war(&self, war_id: &str) -> bool {
         let s = &self.state;
-        s.has_conflict_logistics_registry()
-            && s.active_conflict_settlement_profile()
+        if !s.has_conflict_logistics_registry()
+            || !s
+                .active_conflict_settlement_profile()
                 .is_checkpoint_logistics_v1()
-            && s.conflict_logistics_registry()
-                .is_ok_and(|r| r.instances.contains_key(war_id))
+        {
+            return false;
+        }
+        s.conflict_logistics_registry()
+            .is_ok_and(|r| r.instances.contains_key(war_id))
+            || s.wars
+                .get(war_id)
+                .is_some_and(|w| self.governed_war_participants(w).is_some())
+    }
+
+    fn last_conflict_window_tick(&self, cid: &str) -> Option<WorldTime> {
+        self.state
+            .module_states
+            .get(CONFLICT_WINDOW_PROGRESS_STATE_KEY)
+            .and_then(|b| {
+                serde_json::from_slice::<BTreeMap<String, WorldTime>>(b)
+                    .or_else(|_| serde_cbor::from_slice(b))
+                    .ok()
+            })
+            .and_then(|m| m.get(cid).copied())
+    }
+
+    fn sync_uncovered_conflict_windows(&mut self, cid: &str) -> Res<()> {
+        let now = self.state.time;
+        let base_tick = self
+            .last_conflict_window_tick(cid)
+            .or_else(|| self.state.wars.get(cid).map(|w| w.declared_at))
+            .unwrap_or(now);
+        let elapsed = now.saturating_sub(base_tick);
+        if elapsed > 1 {
+            let skipped = elapsed.saturating_sub(1).min(u32::MAX as u64) as u32;
+            if let Some(enc) = self
+                .state
+                .clone()
+                .expire_uncovered_checkpoint_windows(cid, skipped)?
+            {
+                self.append_key_reg(
+                    CONFLICT_LOGISTICS_STATE_KEY,
+                    format!("conflict-gap-reset-{cid}-{now}"),
+                    enc,
+                    None,
+                )?;
+                self.record_window_tick(cid, now.saturating_sub(1))?;
+            }
+        }
+        Ok(())
     }
 
     pub fn open_governed_conflict_for_war(
@@ -346,6 +402,28 @@ impl World {
         if rcpt_id.trim().is_empty() {
             return Err(inv("delivery_receipt_id cannot be empty"));
         }
+        if self
+            .state
+            .active_conflict_settlement_profile()
+            .is_checkpoint_logistics_v1()
+            && !self
+                .state
+                .conflict_logistics_registry()?
+                .instances
+                .contains_key(cid)
+            && let Some(war) = self.state.wars.get(cid).filter(|w| w.active).cloned()
+        {
+            let _ = self.open_governed_conflict_for_war(
+                cid,
+                "main",
+                1,
+                &[cp_id.to_string()],
+                DEFAULT_DEFENDER_HOLD_THRESHOLD_UNITS,
+            )?;
+            let base = self.state.time.saturating_sub(1).max(war.declared_at);
+            self.record_window_tick(cid, base)?;
+        }
+        self.sync_uncovered_conflict_windows(cid)?;
         let reg = self.state.conflict_logistics_registry()?;
         let inst = reg
             .instances
@@ -575,6 +653,7 @@ impl World {
         &mut self,
         cid: &str,
     ) -> Res<BTreeMap<String, CheckpointWindowStatusV1>> {
+        self.sync_uncovered_conflict_windows(cid)?;
         let (outcomes, enc) = self.state.clone().record_checkpoint_control_window(cid)?;
         self.append_key_reg(
             CONFLICT_LOGISTICS_STATE_KEY,
@@ -610,22 +689,27 @@ impl World {
             return Ok(false);
         };
         let mut reg = self.state.conflict_logistics_registry()?;
-        let last_tick = self
-            .state
-            .module_states
-            .get(CONFLICT_WINDOW_PROGRESS_STATE_KEY)
-            .and_then(|b| {
-                serde_json::from_slice::<BTreeMap<String, WorldTime>>(b)
-                    .or_else(|_| serde_cbor::from_slice(b))
-                    .ok()
-            })
-            .and_then(|m| m.get(war_id).copied());
+        let last_tick = self.last_conflict_window_tick(war_id);
+        let auto_fb = (!reg.instances.contains_key(war_id))
+            .then(|| self.governed_war_participants(&war))
+            .flatten()
+            .map(
+                |direct_participants| oasis7_world_state::AutoGovernedWarFallbackV1 {
+                    world_branch_id: "main",
+                    aggressor_alliance_id: &war.aggressor_alliance_id,
+                    defender_alliance_id: &war.defender_alliance_id,
+                    objective: &war.objective,
+                    declared_intensity: war.intensity,
+                    direct_participants,
+                },
+            );
         let Some((res, inst)) = oasis7_world_state::settle_due_war_in_conflict_registry(
             &mut reg,
             last_tick,
             war_id,
             war.declared_at,
             now,
+            auto_fb,
         )?
         else {
             return Ok(false);
@@ -685,7 +769,11 @@ impl World {
                 .state
                 .wars
                 .values()
-                .filter(|w| war_settlement::due(w, now) && reg.instances.contains_key(&w.war_id))
+                .filter(|w| {
+                    war_settlement::due(w, now)
+                        && (reg.instances.contains_key(&w.war_id)
+                            || self.governed_war_participants(w).is_some())
+                })
                 .min_by(|a, b| a.war_id.cmp(&b.war_id))
                 .map(|w| w.war_id.clone())
             else {

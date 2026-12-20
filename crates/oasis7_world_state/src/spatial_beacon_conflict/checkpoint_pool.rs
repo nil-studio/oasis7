@@ -338,6 +338,12 @@ impl WorldState {
         }
         let aggressor = self.alliances.get(aggressor_alliance_id)?;
         let defender = self.alliances.get(defender_alliance_id)?;
+        let mut participants: BTreeSet<&str> =
+            aggressor.members.iter().map(String::as_str).collect();
+        participants.extend(defender.members.iter().map(String::as_str));
+        if participants.is_empty() || participants.len() > MAX_CONFLICT_PARTICIPANTS_PER_INSTANCE {
+            return None;
+        }
         let required_upkeep = required_offensive_upkeep_for_intensity(declared_intensity).max(1);
         let defender_hold_threshold = DEFAULT_DEFENDER_HOLD_THRESHOLD_UNITS;
         let alliance_physical_supply_pool = |members: &[String]| -> u64 {

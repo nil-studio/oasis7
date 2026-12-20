@@ -619,12 +619,23 @@ fn paid_tick_governed_conflict_settlement_interleaves_with_legacy_wars_and_meter
             pos: GeoPos::new(0, 0, 0),
         });
     }
+    let mut g_members = Vec::new();
+    for idx in 1..=15 {
+        let id = format!("g{idx}");
+        w.submit_action(Action::RegisterAgent {
+            agent_id: id.clone(),
+            pos: GeoPos::new(0, 0, 0),
+        });
+        if idx > 1 {
+            g_members.push(id);
+        }
+    }
     w.step_with_modules(&mut NoModule).unwrap();
     w.set_location_anchor(j(
         r#"{"location_id":"loc-cp","active":true,"authority_revision":1,"effective_at":0}"#,
     ))
     .unwrap();
-    for id in ["a1", "a2", "d1", "d2", "l1", "l2"] {
+    for id in ["a1", "a2", "d1", "d2", "l1", "l2", "g1"] {
         w.set_agent_resource_balance(id, ResourceKind::Electricity, 300)
             .unwrap();
         w.set_agent_resource_balance(id, ResourceKind::Data, 200)
@@ -645,38 +656,22 @@ fn paid_tick_governed_conflict_settlement_interleaves_with_legacy_wars_and_meter
     ] {
         w.submit_action(j(s));
     }
+    w.submit_action(Action::FormAlliance {
+        proposer_agent_id: "g1".into(),
+        alliance_id: "green".into(),
+        members: g_members,
+        charter: "g".into(),
+    });
     w.step_with_modules(&mut NoModule).unwrap();
-    // Declare legacy war "war-a-legacy" (leg vs red) and governed war "war-b-gov" (red vs blue) on different alliances?
-    // Wait: active war blocks overlapping alliances at DeclareWar admission, so use distinct 4th alliance "green" for war-a-legacy and also test war-0-gov < war-a-legacy!
-    for id in ["g1", "g2"] {
-        w.submit_action(Action::RegisterAgent {
-            agent_id: id.into(),
-            pos: GeoPos::new(0, 0, 0),
-        });
-    }
-    w.step_with_modules(&mut NoModule).unwrap();
-    for id in ["g1", "g2"] {
-        w.set_agent_resource_balance(id, ResourceKind::Electricity, 300)
-            .unwrap();
-        w.set_agent_resource_balance(id, ResourceKind::Data, 200)
-            .unwrap();
-    }
-    w.submit_action(j(
-        r#"{"type":"FormAlliance","data":{"proposer_agent_id":"g1","alliance_id":"green","members":["g2"],"charter":"g"}}"#,
-    ));
-    w.step_with_modules(&mut NoModule).unwrap();
+    w.set_versioned_conflict_settlement_profile(Prof::CheckpointLogisticsV1)
+        .unwrap();
     w.submit_action(j(
         r#"{"type":"DeclareWar","data":{"initiator_agent_id":"l1","war_id":"war-a-legacy","aggressor_alliance_id":"leg","defender_alliance_id":"green","objective":"sec","intensity":1}}"#,
     ));
     w.submit_action(j(
-        r#"{"type":"DeclareWar","data":{"initiator_agent_id":"a1","war_id":"war-b-gov","aggressor_alliance_id":"red","defender_alliance_id":"blue","objective":"cp","intensity":1}}"#,
+        r#"{"type":"DeclareWar","data":{"initiator_agent_id":"a1","war_id":"war-b-gov","aggressor_alliance_id":"red","defender_alliance_id":"blue","objective":"site-cp","intensity":1}}"#,
     ));
     w.step_with_modules(&mut NoModule).unwrap();
-    w.set_versioned_conflict_settlement_profile(Prof::CheckpointLogisticsV1)
-        .unwrap();
-    w.open_governed_conflict_for_war("war-b-gov", "branch-main", 1, &["site-cp".into()], 10)
-        .unwrap();
-    // Encode progress map as CBOR to prove CBOR parity across Hot and Paid-Tick.
     let mut pmap = BTreeMap::new();
     pmap.insert("war-b-gov".to_string(), w.state.time);
     w.state
@@ -701,7 +696,6 @@ fn paid_tick_governed_conflict_settlement_interleaves_with_legacy_wars_and_meter
             Some("blue")
         );
     });
-    // Malformed registry bytes must fall back to LegacyCoreDefer in both Hot and Paid-Tick.
     let mut malformed = w.clone();
     malformed
         .state
@@ -710,7 +704,6 @@ fn paid_tick_governed_conflict_settlement_interleaves_with_legacy_wars_and_meter
     compare(malformed, |hot, _| {
         assert!(!hot.state.wars["war-b-gov"].active);
     });
-    // Budget / cancellation check leaves zero leaked MemoryReservation.
     for (cap, lim) in [(256usize, usize::MAX), (MAX, 4usize)] {
         let (p, arm) = (Cell::new(0usize), Cell::new(false));
         let stop = || {

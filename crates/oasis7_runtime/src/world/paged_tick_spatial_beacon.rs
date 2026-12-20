@@ -17,6 +17,7 @@ use crate::{
 };
 use oasis7_agent_api::conflict_logistics::{
     CONFLICT_LOGISTICS_STATE_KEY, ConflictLogisticsRegistryV1,
+    MAX_CONFLICT_PARTICIPANTS_PER_INSTANCE,
 };
 use oasis7_agent_api::spatial_beacon::{
     BODY_ACTION_KIND_SITE_ESCROW_BEACON_V1, ESCROW_BEACON_ELECTRICITY_CUSTODY_AGENT_ID,
@@ -747,7 +748,7 @@ where
                 Err(PagedActionError::Invalid(_)) => return Ok(None),
                 Err(e) => return Err(e),
             };
-            if !reg.active_profile.is_checkpoint_logistics_v1() || reg.instances.is_empty() {
+            if !reg.active_profile.is_checkpoint_logistics_v1() {
                 return Ok(None);
             }
             let mut first: Option<(&str, &crate::WarState)> = None;
@@ -774,9 +775,29 @@ where
                 return Ok(None);
             };
             pay_lookup(reg.instances.len(), &war.war_id, m.2)?;
-            if !reg.instances.contains_key(&war.war_id) {
-                return Ok(None);
-            }
+            let auto_parts = if reg.instances.contains_key(&war.war_id) {
+                None
+            } else {
+                let mut parts = BTreeSet::new();
+                for aid in [&war.aggressor_alliance_id, &war.defender_alliance_id] {
+                    if let Some(r) = self.alliances.get(aid, m.2)? {
+                        for mid in &r.members {
+                            m.2.charge_work(1, mid.len() as u64)?;
+                            if !parts.contains(mid) {
+                                if parts.len() >= MAX_CONFLICT_PARTICIPANTS_PER_INSTANCE {
+                                    return Ok(None);
+                                }
+                                m.more(mid.len() + 64)?;
+                                parts.insert(mid.clone());
+                            }
+                        }
+                    }
+                }
+                if parts.is_empty() {
+                    return Ok(None);
+                }
+                Some(parts)
+            };
             m.pay(war)?;
             let progress: BTreeMap<String, WorldTime> = match pb {
                 Some(raw) if !raw.is_empty() => {
@@ -789,12 +810,23 @@ where
                 _ => BTreeMap::new(),
             };
             let last_tick = progress.get(&war.war_id).copied();
+            let auto_fb = auto_parts.map(|direct_participants| {
+                oasis7_world_state::AutoGovernedWarFallbackV1 {
+                    world_branch_id: "main",
+                    aggressor_alliance_id: &war.aggressor_alliance_id,
+                    defender_alliance_id: &war.defender_alliance_id,
+                    objective: &war.objective,
+                    declared_intensity: war.intensity,
+                    direct_participants,
+                }
+            });
             let (res, inst) = oasis7_world_state::settle_due_war_in_conflict_registry(
                 &mut reg,
                 last_tick,
                 &war.war_id,
                 war.declared_at,
                 now,
+                auto_fb,
             )
             .map_err(|_| invalid())?
             .ok_or_else(invalid)?;
