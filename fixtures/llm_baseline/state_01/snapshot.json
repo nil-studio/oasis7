@@ -116,6 +116,10 @@
           "level": 100,
           "state": "normal"
         },
+        "kinematics": {
+          "speed_cm_per_tick": 21000000,
+          "move_remaining_cm": 0
+        },
         "thermal": {
           "heat": 70
         }
@@ -142,6 +146,10 @@
           "capacity": 100,
           "level": 100,
           "state": "normal"
+        },
+        "kinematics": {
+          "speed_cm_per_tick": 21000000,
+          "move_remaining_cm": 0
         },
         "thermal": {
           "heat": 14
@@ -170,6 +178,10 @@
           "level": 100,
           "state": "normal"
         },
+        "kinematics": {
+          "speed_cm_per_tick": 21000000,
+          "move_remaining_cm": 0
+        },
         "thermal": {
           "heat": 13
         }
@@ -197,6 +209,10 @@
           "level": 100,
           "state": "normal"
         },
+        "kinematics": {
+          "speed_cm_per_tick": 21000000,
+          "move_remaining_cm": 0
+        },
         "thermal": {
           "heat": 183
         }
@@ -223,6 +239,10 @@
           "capacity": 100,
           "level": 100,
           "state": "normal"
+        },
+        "kinematics": {
+          "speed_cm_per_tick": 21000000,
+          "move_remaining_cm": 0
         },
         "thermal": {
           "heat": 57
@@ -9120,6 +9140,7 @@
     "asteroid_fragment_seed_offset": 1,
     "min_fragment_spacing_cm": 50000
   },
+  "intel_ttl_ticks": 0,
   "next_event_id": 96,
   "next_action_id": 93,
   "pending_actions": [],

@@ -563,10 +563,32 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
             execution_commitment: certificate.execution_commitment.clone(),
         };
         let private = candidate(&runtime.config, &hook, &schedule, &value, &selected)?;
-        let actions = oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3(
-            &private.actions_cbor,
+        if private.actions_cbor.len() > oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 {
+            return Err(error("wire-3 recovered actions rejected"));
+        }
+        let memory = oasis7_proto::memory_budget::MemoryBudget::new(16 << 20, 0)
+            .map_err(|_| error("wire-3 recovered actions rejected"))?;
+        let raw_bytes = private.actions_cbor.clone();
+        let raw = memory
+            .reserve(
+                raw_bytes.capacity(),
+                oasis7_proto::memory_budget::MemoryClass::Ordinary,
+            )
+            .map_err(|_| error("wire-3 recovered actions rejected"))?
+            .retain(raw_bytes);
+        let mut work = raw.len().saturating_mul(4).saturating_add(4096);
+        let paid = super::worker::decode_paid_committed_actions(
+            &value,
+            &private,
+            raw,
+            &memory,
+            &mut work,
+            &mut || false,
         )
-        .map_err(|_| error("wire-3 recovered actions rejected"))?;
+        .map_err(|err| {
+            let _ = err;
+            error("wire-3 recovered actions rejected")
+        })?;
         let result = lock_hook(&hook)?
             .commit_bft_v3_certificate(token.clone())
             .map_err(|_| error("wire-3 actual history install rejected"))?;
@@ -594,7 +616,7 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
                 .pending_consensus_actions
                 .lock()
                 .map_err(|_| error("wire-3 pending queue poisoned"))?;
-            actions.iter().any(|action| pending.contains(action))
+            paid.actions().iter().any(|action| pending.contains(action))
         };
         let mut cache = runtime
             .bft_v3_recovery_batches
@@ -607,6 +629,8 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
             || cached.is_some()
         {
             let commitment = token.bound_header().commitment();
+            let actions = paid.actions().to_vec();
+            drop(paid);
             let batch = crate::NodeCommittedActionBatch {
                 height: result.height,
                 slot: certificate.certificate.proposal.round,
@@ -620,6 +644,8 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
                 actions,
             };
             retain_replayed_completion(&mut cache, &mut recovery_batches, batch)?;
+        } else {
+            drop(paid);
         }
         drop(cache);
         if let Some(receipt) = checkpoint
