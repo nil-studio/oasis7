@@ -3143,6 +3143,9 @@
           "name": "oasis7_world_service"
         },
         {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
           "name": "oasis7_simulator"
         },
         {
@@ -3230,6 +3233,9 @@
         },
         {
           "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
         },
         {
           "name": "oasis7_simulator"
@@ -3328,6 +3334,9 @@
         },
         {
           "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
         },
         {
           "name": "oasis7_game_client"
@@ -3457,6 +3466,9 @@
           "name": "oasis7_world_service"
         },
         {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
           "name": "oasis7_simulator"
         },
         {
@@ -3544,6 +3556,9 @@
         },
         {
           "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
         },
         {
           "name": "oasis7_world_projection"
@@ -3960,6 +3975,9 @@
           "name": "oasis7_world_service"
         },
         {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
           "name": "oasis7_simulator"
         },
         {
@@ -4090,6 +4108,9 @@
         },
         {
           "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
         },
         {
           "name": "oasis7_simulator"
@@ -4318,6 +4339,9 @@
         },
         {
           "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
         },
         {
           "name": "oasis7_world_state"
@@ -4555,6 +4579,9 @@
         },
         {
           "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
         },
         {
           "name": "oasis7_world_state"
@@ -4801,6 +4828,9 @@
         },
         {
           "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
         },
         {
           "name": "oasis7_world_state"
@@ -5156,6 +5186,9 @@
           "name": "oasis7_world_service"
         },
         {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
           "name": "oasis7_world_projection"
         },
         {
@@ -5363,6 +5396,9 @@
         },
         {
           "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
         },
         {
           "name": "oasis7_world_projection"
@@ -5915,6 +5951,9 @@
           "name": "oasis7_world_service"
         },
         {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
           "name": "oasis7_world_projection"
         },
         {
@@ -6163,6 +6202,11 @@
         },
         {
           "name": "oasis7_world_service",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob",
           "source": null,
           "version": "0.1.0"
         },

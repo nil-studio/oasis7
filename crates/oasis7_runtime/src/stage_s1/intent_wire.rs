@@ -337,3 +337,30 @@ impl<'a> SessionReader<'a> {
             .stage_s1_session_authority(world, actor, self.tick)
     }
 }
+
+impl oasis7_proto::orthogonal_intent::OrthogonalSessionWorld for crate::World {
+    fn session_world_identity(&self) -> (&str, Option<&str>) {
+        let manifest = self.chain_resource_manifest();
+        (&manifest.world_id, manifest.genesis_ref.as_deref())
+    }
+
+    fn session_authority_view_at_host_tick(
+        &self,
+        world: [u8; 16],
+        actor: [u8; 32],
+        tick: u64,
+    ) -> Result<Option<SessionAuthorityView>, String> {
+        self.stage_s1_session_authority(world, actor, tick)
+            .map_err(|e| format!("{e:?}"))
+    }
+
+    fn as_dyn_session_world(&self) -> &dyn oasis7_proto::orthogonal_intent::OrthogonalSessionWorld {
+        self
+    }
+}
+
+impl<'a> From<SessionReader<'a>> for oasis7_proto::orthogonal_intent::OrthogonalSessionLoan<'a> {
+    fn from(reader: SessionReader<'a>) -> Self {
+        Self::new(reader.world, reader.tick)
+    }
+}

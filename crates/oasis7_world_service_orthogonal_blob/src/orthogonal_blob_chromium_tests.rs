@@ -1,5 +1,5 @@
 //! Linux qualification with an external Chromium, Python 3 and OpenSSL.
-//! OASIS7_H2_CHROMIUM=chromium ./scripts/cargo-dev.sh test -p oasis7_world_service --no-default-features --lib signed_two_chunk_get -- --nocapture
+//! OASIS7_H2_CHROMIUM=chromium ./scripts/cargo-dev.sh test -p oasis7_world_service_orthogonal_blob --lib signed_two_chunk_get -- --nocapture
 //! The native client always runs. Set the variable to add browser qualification.
 use super::*;
 use crate::orthogonal_blob_data_http::BlobDataHttp;
