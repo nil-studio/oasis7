@@ -367,20 +367,20 @@ impl World {
     fn stage_rollover_on_state(
         state: &mut crate::WorldState,
         cid: &str,
-        last_closed: WorldTime,
+        next_open: WorldTime,
         pending_tick: Option<WorldTime>,
-        target_closed: WorldTime,
+        target_exclusive: WorldTime,
     ) -> Res<(WorldTime, Option<WorldTime>, Option<Vec<u8>>)> {
         let mut reg = state.conflict_logistics_registry()?;
         let Some(mut inst) = reg.instances.get(cid).cloned() else {
-            return Ok((last_closed, pending_tick, None));
+            return Ok((next_open, pending_tick, None));
         };
         let (next_closed, next_pending, changed) =
-            oasis7_world_state::rollover_checkpoint_windows_through_tick(
+            oasis7_world_state::rollover_checkpoint_windows_until_tick(
                 &mut inst,
-                last_closed,
+                next_open,
                 pending_tick,
-                target_closed,
+                target_exclusive,
             );
         if !changed {
             return Ok((next_closed, next_pending, None));
@@ -416,8 +416,8 @@ impl World {
         }
         let now = self.state.time;
         let mut cand = self.state.clone();
-        let (saved_closed, mut pending_tick) = self.conflict_window_progress(cid);
-        let mut last_closed = saved_closed
+        let (saved_open, mut pending_tick) = self.conflict_window_progress(cid);
+        let mut next_open = saved_open
             .or_else(|| cand.wars.get(cid).map(|w| w.declared_at))
             .unwrap_or(now);
         let mut progress_dirty = false;
@@ -447,19 +447,19 @@ impl World {
                 &[cp_id.to_string()],
                 DEFAULT_DEFENDER_HOLD_THRESHOLD_UNITS,
             )?;
-            last_closed = war.declared_at;
+            next_open = war.declared_at;
             pending_tick = None;
             progress_dirty = true;
         }
-        let (rolled_closed, rolled_pending, rolled_enc) = Self::stage_rollover_on_state(
-            &mut cand,
-            cid,
-            last_closed,
-            pending_tick,
-            now.saturating_sub(1),
-        )?;
+        if now < next_open {
+            return Err(inv(format!(
+                "checkpoint window for tick {now} is already closed"
+            )));
+        }
+        let (rolled_open, rolled_pending, rolled_enc) =
+            Self::stage_rollover_on_state(&mut cand, cid, next_open, pending_tick, now)?;
         if rolled_enc.is_some() {
-            last_closed = rolled_closed;
+            next_open = rolled_open;
             pending_tick = rolled_pending;
             progress_dirty = true;
         }
@@ -687,7 +687,7 @@ impl World {
             None,
         )?;
         if progress_dirty {
-            self.write_conflict_window_progress(cid, last_closed, pending_tick)?;
+            self.write_conflict_window_progress(cid, next_open, pending_tick)?;
         }
         Ok(out)
     }
@@ -698,17 +698,16 @@ impl World {
     ) -> Res<BTreeMap<String, CheckpointWindowStatusV1>> {
         let now = self.state.time;
         let mut cand = self.state.clone();
-        let (saved_closed, pending_tick) = self.conflict_window_progress(cid);
-        let last_closed = saved_closed
+        let (saved_open, pending_tick) = self.conflict_window_progress(cid);
+        let next_open = saved_open
             .or_else(|| cand.wars.get(cid).map(|w| w.declared_at))
             .unwrap_or(now);
-        let _ = Self::stage_rollover_on_state(
-            &mut cand,
-            cid,
-            last_closed,
-            pending_tick,
-            now.saturating_sub(1),
-        )?;
+        if now < next_open {
+            return Err(inv(format!(
+                "checkpoint window for tick {now} is already closed"
+            )));
+        }
+        let _ = Self::stage_rollover_on_state(&mut cand, cid, next_open, pending_tick, now)?;
         let (outcomes, enc) = cand.record_checkpoint_control_window(cid)?;
         self.append_key_reg(
             CONFLICT_LOGISTICS_STATE_KEY,
@@ -716,7 +715,7 @@ impl World {
             enc,
             None,
         )?;
-        self.write_conflict_window_progress(cid, now, None)?;
+        self.write_conflict_window_progress(cid, now.saturating_add(1), None)?;
         Ok(outcomes)
     }
 

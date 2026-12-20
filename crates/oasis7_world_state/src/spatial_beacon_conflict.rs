@@ -864,47 +864,43 @@ fn skip_starved_windows(inst: &mut GovernedConflictInstanceV1, count: u64) {
     }
 }
 
-pub fn rollover_checkpoint_windows_through_tick(
+pub fn rollover_checkpoint_windows_until_tick(
     inst: &mut GovernedConflictInstanceV1,
-    last_closed_tick: WorldTime,
+    next_open_tick: WorldTime,
     pending_tick: Option<WorldTime>,
-    target_closed_tick: WorldTime,
+    target_exclusive_tick: WorldTime,
 ) -> (WorldTime, Option<WorldTime>, bool) {
     if !inst.active {
-        return (last_closed_tick, pending_tick, false);
+        return (next_open_tick, pending_tick, false);
     }
     let has_pending = inst
         .checkpoints
         .values()
         .any(|p| p.attacker_delivered_units > 0 || p.defender_delivered_units > 0);
     let eff_pending = if has_pending {
-        Some(
-            pending_tick
-                .unwrap_or_else(|| last_closed_tick.saturating_add(1))
-                .max(last_closed_tick),
-        )
+        Some(pending_tick.unwrap_or(next_open_tick).max(next_open_tick))
     } else {
         None
     };
-    let mut cursor = last_closed_tick;
+    let mut cursor = next_open_tick;
     if let Some(pt) = eff_pending {
-        if pt <= target_closed_tick {
-            if pt > cursor.saturating_add(1) {
-                skip_starved_windows(inst, pt - cursor - 1);
+        if pt < target_exclusive_tick {
+            if pt > cursor {
+                skip_starved_windows(inst, pt - cursor);
             }
             eval_checkpoint_window(inst);
-            cursor = pt.max(cursor);
-            if target_closed_tick > cursor {
-                skip_starved_windows(inst, target_closed_tick - cursor);
-                cursor = target_closed_tick;
+            cursor = pt.saturating_add(1);
+            if target_exclusive_tick > cursor {
+                skip_starved_windows(inst, target_exclusive_tick - cursor);
+                cursor = target_exclusive_tick;
             }
             return (cursor, None, true);
         }
         return (cursor, Some(pt), false);
     }
-    if target_closed_tick > cursor {
-        skip_starved_windows(inst, target_closed_tick - cursor);
-        return (target_closed_tick, None, true);
+    if target_exclusive_tick > cursor {
+        skip_starved_windows(inst, target_exclusive_tick - cursor);
+        return (target_exclusive_tick, None, true);
     }
     (cursor, None, false)
 }
@@ -920,7 +916,7 @@ pub struct AutoGovernedWarFallbackV1<'a> {
 
 pub fn settle_due_war_in_conflict_registry(
     reg: &mut ConflictLogisticsRegistryV1,
-    last_window_tick: Option<WorldTime>,
+    next_open_tick: Option<WorldTime>,
     pending_delivery_tick: Option<WorldTime>,
     war_id: &str,
     declared_at: WorldTime,
@@ -974,15 +970,16 @@ pub fn settle_due_war_in_conflict_registry(
             }
         }
     };
-    let last_closed = last_window_tick.unwrap_or(declared_at);
-    let end_tick = pending_delivery_tick
+    let open_from = next_open_tick.unwrap_or(declared_at);
+    let end_exclusive = pending_delivery_tick
         .filter(|&pt| pt >= now)
-        .unwrap_or_else(|| now.saturating_sub(1).max(declared_at));
-    let _ = rollover_checkpoint_windows_through_tick(
+        .map(|pt| pt.saturating_add(1))
+        .unwrap_or_else(|| now.max(declared_at.saturating_add(1)));
+    let _ = rollover_checkpoint_windows_until_tick(
         &mut inst,
-        last_closed,
+        open_from,
         pending_delivery_tick,
-        end_tick,
+        end_exclusive,
     );
     let res = match inst.resolution {
         Some(existing) => existing,

@@ -414,7 +414,14 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
         Win::SupplyStarvedStreakBroken
     );
     set_mat(&mut w, L::agent("a1"), "alloy_plate", 20);
+    // Same-tick re-close and same-tick post-close delivery MUST reject (PRRT_kwDORHhWec7GqX3R).
+    assert!(
+        w.advance_governed_conflict_checkpoint_window("war.starved")
+            .is_err()
+    );
+    assert!(deliv(&mut w, "war.starved:rs-closed:a1", (8, 0, 0), None).is_err());
     for r in ["war.starved:rw2:a1", "war.starved:rw3:a1"] {
+        w.step().unwrap();
         deliv(&mut w, r, (8, 0, 0), None).unwrap();
         assert_eq!(
             adv_win(&mut w, "war.starved"),

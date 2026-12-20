@@ -383,12 +383,11 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_tie_and_c
         .unwrap();
     w.submit_action(Action::RegisterLogisticsRoute {
         requester_agent_id: "a".into(),
-        route_id: None,
         from_ledger: MaterialLedgerId::agent("a"),
         to_ledger: MaterialLedgerId::agent("b"),
         kind: "alloy_plate".into(),
         distance_km: 10,
-        priority: Some(MaterialTransitPriority::Urgent),
+        priority: MaterialTransitPriority::Urgent,
         capacity_units: 100,
         tariff_electricity_per_unit: 0,
     });
