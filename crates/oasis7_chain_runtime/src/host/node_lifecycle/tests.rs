@@ -10,6 +10,74 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+const NL_ARG_ERR: &[&str] = &[
+    "argument", "flag", "option", "unknown", "missing", "timeout", "positive", "parse", "invalid",
+];
+const NL_LOCK_ERR: &[&str] = &[
+    "lock",
+    "held",
+    "occupied",
+    "active",
+    "busy",
+    "WouldBlock",
+    "fence",
+];
+const NL_BOOT_ERR: &[&str] = &[
+    "bootstrap",
+    "world",
+    "artifact",
+    "tree",
+    "mismatch",
+    "state",
+    "existing",
+    "sidecar",
+];
+const NL_CFG_ERR: &[&str] = &[
+    "config", "world", "chain", "profile", "schema", "identity", "label", "absolute", "empty",
+    "existing", "conflict", "bind", "loopback",
+];
+const NL_ACT_ERR: &[&str] = &[
+    "config",
+    "anchor",
+    "digest",
+    "mismatch",
+    "action",
+    "generation",
+    "stale",
+    "stop",
+    "start",
+    "identity",
+    "check",
+];
+
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
+
+#[track_caller]
+fn assert_panic_contains<T>(result: std::thread::Result<T>, expected: &str) {
+    let Err(payload) = result else {
+        panic!("expected panic containing {expected:?}");
+    };
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("<non-string panic>");
+    assert!(
+        message.contains(expected),
+        "expected panic containing {expected:?}, got {message:?}"
+    );
+}
+
 #[test]
 fn local_node_config_check_is_read_only_and_preserves_existing_identity() {
     fn inventory(root: &Path) -> Vec<(PathBuf, Option<String>)> {
@@ -42,18 +110,18 @@ fn local_node_config_check_is_read_only_and_preserves_existing_identity() {
     assert_eq!(result["world_id"], config.identity.chain.world_id());
     assert_eq!(result["process_started"], false);
     assert_eq!(before, inventory(&fixture.root));
-    assert!(
+    assert_err_any(
         Arguments::parse(
             [
                 "config-check",
                 "--config",
                 path.to_str().unwrap(),
                 "--node-id",
-                "replacement"
+                "replacement",
             ]
-            .into_iter()
-        )
-        .is_err()
+            .into_iter(),
+        ),
+        NL_ARG_ERR,
     );
     assert!(
         Arguments::parse(["config-check", "--help"].into_iter())
@@ -171,31 +239,34 @@ fn local_node_init_retains_identity_and_never_creates_world_or_authority() {
     assert_eq!(io::sha256(&key).unwrap(), original);
     assert!(!config.identity.data_dir.join("state").exists());
     assert!(!config.identity.data_dir.join("genesis.json").exists());
-    assert!(
+    assert_err_any(
         model::initialize(
             fixture.chain.clone(),
             &config.identity.data_dir,
             Some("changed-label"),
-            &config.rpc_bind
-        )
-        .is_err()
+            &config.rpc_bind,
+        ),
+        NL_CFG_ERR,
     );
     let mut changed = config.clone();
     if let model::ChainAnchor::Compatibility(chain) = &mut changed.identity.chain {
         chain.world_id = "another-world".into();
     }
     io::write(&config.identity.data_dir.join(model::CONFIG_FILE), &changed).unwrap();
-    assert!(model::NodeConfig::load(&config.identity.data_dir.join(model::CONFIG_FILE)).is_err());
+    assert_err_any(
+        model::NodeConfig::load(&config.identity.data_dir.join(model::CONFIG_FILE)),
+        NL_CFG_ERR,
+    );
     io::write(&config.identity.data_dir.join(model::CONFIG_FILE), &config).unwrap();
     fs::remove_file(&key).unwrap();
-    assert!(
+    assert_err_any(
         model::initialize(
             fixture.chain.clone(),
             &config.identity.data_dir,
             None,
-            &config.rpc_bind
-        )
-        .is_err()
+            &config.rpc_bind,
+        ),
+        NL_CFG_ERR,
     );
     assert!(
         !key.exists(),
@@ -208,76 +279,82 @@ fn local_node_untrusted_chain_foreign_data_and_modes_fail_before_identity_effect
     let mut formal: model::CompatibilityChainConfigV1 = io::read(&fixture.chain_file).unwrap();
     formal.runtime_profile = "controlled_single_authority".into();
     io::write(&fixture.chain_file, &formal).unwrap();
-    assert!(model::ChainConfig::load(&fixture.chain_file).is_err());
+    assert_err_any(model::ChainConfig::load(&fixture.chain_file), NL_CFG_ERR);
     assert!(!fixture.root.join("node").exists());
     let foreign = fixture.root.join("foreign");
     io::private_dir(&foreign).unwrap();
     fs::write(foreign.join("snapshot.json"), "existing-state").unwrap();
-    assert!(model::initialize(fixture.chain.clone(), &foreign, None, "127.0.0.1:9080").is_err());
+    assert_err_any(
+        model::initialize(fixture.chain.clone(), &foreign, None, "127.0.0.1:9080"),
+        NL_CFG_ERR,
+    );
     assert!(!foreign.join("initialization.lock").exists());
     assert!(!foreign.join("keys").exists());
-    assert!(
+    assert_err_any(
         model::initialize(
             fixture.chain.clone(),
             &fixture.root.join("node"),
             None,
-            "0.0.0.0:9080"
-        )
-        .is_err()
+            "0.0.0.0:9080",
+        ),
+        NL_CFG_ERR,
     );
     fs::write(
         &fixture.chain.compatibility().unwrap().registry.path,
         "changed",
     )
     .unwrap();
-    assert!(
+    assert_err_any(
         model::initialize(
             fixture.chain.clone(),
             &fixture.root.join("node"),
             None,
-            "127.0.0.1:9080"
-        )
-        .is_err()
+            "127.0.0.1:9080",
+        ),
+        NL_CFG_ERR,
     );
     assert!(!fixture.root.join("node").exists());
 }
 #[test]
 fn local_node_cli_rejects_inapplicable_flags_and_runtime_bridge_has_one_layout() {
-    assert!(
+    assert_err_any(
         Arguments::parse(
             [
                 "start",
                 "--config",
                 "node.json",
                 "--guarded-initial-config",
-                "guarded.json"
+                "guarded.json",
             ]
-            .into_iter()
-        )
-        .is_err()
+            .into_iter(),
+        ),
+        &["unsupported start option: --guarded-initial-config"],
     );
-    assert!(Arguments::parse(["init", "--chain", "--data-dir", "/tmp/node"].into_iter()).is_err());
-    assert!(
-        Arguments::parse(["stop", "--data-dir", "/tmp/node", "--timeout-ms", "0"].into_iter())
-            .is_err()
+    assert_err_any(
+        Arguments::parse(["init", "--chain", "--data-dir", "/tmp/node"].into_iter()),
+        &["--chain requires a value"],
+    );
+    assert_err_any(
+        Arguments::parse(["stop", "--data-dir", "/tmp/node", "--timeout-ms", "0"].into_iter()),
+        &["timeout outside 1..60000ms"],
     );
     assert!(
         Arguments::parse(["status", "--help"].into_iter())
             .unwrap()
             .is_none()
     );
-    assert!(
+    assert_err_any(
         Arguments::parse(
             [
                 "runtime-compatibility",
                 "--config",
                 "node.json",
                 "--minimum-full-sync-cut",
-                "minimum.json"
+                "minimum.json",
             ]
-            .into_iter()
-        )
-        .is_err()
+            .into_iter(),
+        ),
+        &["minimum full-sync cut path and SHA-256 must be supplied together"],
     );
     let fixture = Fixture::new();
     let mut config = fixture.initialize();
@@ -330,26 +407,26 @@ fn candidate_chain_anchor_is_derived_from_the_exact_captured_input_bytes() {
     .expect("captured bytes remain the sole source of the candidate anchor");
 
     let changed_bytes = format!("{captured_bytes}\n");
-    assert!(
+    assert_err_any(
         super::package::candidate_chain::validate_captured_anchor(
             &input,
             &changed_bytes,
             &captured_anchor,
-        )
-        .is_err()
+        ),
+        &["captured candidate chain bytes differ from the operator-pinned SHA256"],
     );
 
     let mut substituted_anchor = captured_anchor.clone();
     if let model::ChainAnchor::Compatibility(anchor) = &mut substituted_anchor {
         anchor.chain_id.push_str("-substituted");
     }
-    assert!(
+    assert_err_any(
         super::package::candidate_chain::validate_captured_anchor(
             &input,
             &captured_bytes,
             &substituted_anchor,
-        )
-        .is_err()
+        ),
+        &["candidate anchor was not derived from the exact operator-pinned config bytes"],
     );
 }
 
@@ -583,23 +660,23 @@ fn local_node_action_identity_retries_original_receipt_without_touching_later_ge
     .unwrap();
     assert_eq!(stopped_retry.target.incarnation, original.incarnation);
     assert_eq!(running(&config).incarnation, next.incarnation);
-    assert!(
+    assert_err_any(
         super::actions::start(
             &config.identity.data_dir.join(model::CONFIG_FILE),
             &original.action_id,
             1,
-            &digest
-        )
-        .is_err()
+            &digest,
+        ),
+        NL_ACT_ERR,
     );
-    assert!(
+    assert_err_any(
         super::actions::stop(
             &config.identity.data_dir,
             "operator-operation:stop-step",
             &next,
-            100
-        )
-        .is_err()
+            100,
+        ),
+        NL_ACT_ERR,
     );
     super::actions::stop(
         &config.identity.data_dir,
@@ -646,13 +723,10 @@ fn package_admission_fence_is_available_while_exact_owner_holds_lifetime_lock() 
     // acquire or steal the lifetime lock.
     let admission = process::admission_lock(&config.identity.data_dir)
         .expect("transient admission fence is available beside the live owner");
-    assert!(
-        process::lock(&config.identity.data_dir).is_err(),
-        "the live receiver must retain the lifetime lock"
-    );
-    assert!(
-        process::admission_lock(&config.identity.data_dir).is_err(),
-        "the transient admission fence must serialize a second writer"
+    assert_err_any(process::lock(&config.identity.data_dir), NL_LOCK_ERR);
+    assert_err_any(
+        process::admission_lock(&config.identity.data_dir),
+        NL_LOCK_ERR,
     );
     let status_after = process::status(&config.identity.data_dir).unwrap();
     let after_owner: super::LocalInstance =
@@ -727,7 +801,7 @@ fn receiver_guard_reaps_child_when_fixture_setup_assertion_unwinds() {
         let _receiver = TestReceiverGuard::spawn(&config, command);
         panic!("injected fixture setup assertion before readiness");
     }));
-    assert!(setup.is_err(), "injected setup assertion must unwind");
+    assert_panic_contains(setup, "injected fixture setup assertion before readiness");
     let status = process::status(&data_dir).unwrap();
     assert_eq!(status["instance"]["state"], "stopped");
     assert!(status["instance"]["runtime_pid"].is_null());
@@ -848,12 +922,18 @@ fn local_node_bootstrap_rejects_artifact_drift_and_partial_existing_world() {
     let config = fixture.initialize();
     let source = fixture.root.join("existing-world");
     fs::write(source.join("foreign-file"), b"drift").unwrap();
-    assert!(super::bootstrap::prepare(&config, &io::random_id().unwrap()).is_err());
+    assert_err_any(
+        super::bootstrap::prepare(&config, &io::random_id().unwrap()),
+        NL_BOOT_ERR,
+    );
     assert!(!config.identity.data_dir.join("state").exists());
     fs::remove_file(source.join("foreign-file")).unwrap();
     io::private_dir(&config.identity.data_dir.join("state")).unwrap();
     io::private_dir(&config.identity.data_dir.join("state/world")).unwrap();
-    assert!(super::bootstrap::prepare(&config, &io::random_id().unwrap()).is_err());
+    assert_err_any(
+        super::bootstrap::prepare(&config, &io::random_id().unwrap()),
+        &["No such file or directory", "NotFound"],
+    );
     assert_eq!(
         fs::read_dir(config.identity.data_dir.join("state/world"))
             .unwrap()
@@ -882,7 +962,10 @@ fn local_node_bootstrap_rejects_wrong_checkpoint_world_and_genesis_without_creat
         io::write(&fixture.root.join("bundle.json"),&serde_json::json!({"generated_world_sidecar":{"kind":"directory","resolved_path":source,"sha256_tree":sha,"file_count":count,"total_bytes":bytes}})).unwrap();
         fixture.chain = model::ChainConfig::load(&fixture.chain_file).unwrap();
         let config = fixture.initialize();
-        assert!(super::bootstrap::prepare(&config, &io::random_id().unwrap()).is_err());
+        assert_err_any(
+            super::bootstrap::prepare(&config, &io::random_id().unwrap()),
+            NL_BOOT_ERR,
+        );
         assert!(!config.identity.data_dir.join("state").exists());
     }
 }
@@ -924,7 +1007,6 @@ fn receiver_startup_failure_reports_the_original_lock_error() {
     drop(ownership);
 }
 
-
 #[test]
 fn stopped_receiver_ownership_waits_for_inherited_child_descriptor() {
     use crate::node_operations::admission_tests::{InheritedDescriptors, isolate_fork_test};
@@ -941,7 +1023,7 @@ fn stopped_receiver_ownership_waits_for_inherited_child_descriptor() {
     assert!(inherited.is_waiting());
     // Stop and receiver join cannot release a file description inherited by
     // another child. Lifetime fencing must fail closed until that child exits.
-    assert!(process::lock(&config.identity.data_dir).is_err());
+    assert_err_any(process::lock(&config.identity.data_dir), NL_LOCK_ERR);
     drop(inherited);
     let _ownership = process::lock(&config.identity.data_dir).unwrap();
 }

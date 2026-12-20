@@ -33,7 +33,7 @@ fixture必须包含真实中文长名称、未知字段、重叠对象、无空�
 ## 2. PW-IDENTITY：焦点、动作与回执归属
 
 Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096。
-对应[AC-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001)与[AC-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-005)。
+对应[AC-AGENT-STAGE-001][r1]与[AC-AGENT-STAGE-005][r5]。
 
 给定F3，分别在真实Rust host派生、host UI和实际受权API组合执行：
 
@@ -54,7 +54,7 @@ Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；O7-REQ-9cb09cbd-3c98-4
 ## 3. PW-FRESHNESS：时效、并发与生效重验
 
 Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3；O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096。
-对应[AC-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-002)与[AC-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-005)。
+对应[AC-AGENT-STAGE-002][r3]与[AC-AGENT-STAGE-005][r5]。
 
 将current、last-known、unknown、conflict、expired分别与只读、无副作用预览、owner目标保存/激活、适用审批和executor实际世界动作组合。owner操作固定主体/方案及expected revision；实际executor动作另固定原Context/fence。分别在预览前、预览后提交前、各自权威接受边界和commit后reply前注入变化。
 
@@ -74,7 +74,7 @@ world与task流各自使用cursor/binding；交换到达顺序不能形成伪原
 ## 4. PW-PROJECTION：空间读模型与Rust适配
 
 Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3。
-对应[AC-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-003)与[AC-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-002)。
+对应[AC-AGENT-STAGE-003][r2]与[AC-AGENT-STAGE-002][r3]。
 
 | 边界 | 执行 | 判据 |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；O7-REQ-8b88187a-985b-4
 ## 5. PW-EXPLORATION：完整观察旅程
 
 Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf。
-对应[AC-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-003)。
+对应[AC-AGENT-STAGE-003][r2]。
 
 用F1/F4执行“总览→区域/Fragment→授权搜索→定位/选择→检查→合法跟随→退出→返回当前目标”。鼠标、单指针不拖拽、键盘与受支持触控分别执行，不用测试API代替release UI。
 
@@ -108,7 +108,7 @@ Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf。
 ## 6. PW-RECOVERY：图形、连接、权限与原操作恢复
 
 Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3。
-对应[AC-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-004)及[AC-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-002)。
+对应[AC-AGENT-STAGE-004][r6]及[AC-AGENT-STAGE-002][r3]。
 
 必须分开执行启动无GPU、optional payload缺失/损坏/hash不匹配、Rust派生失败，以及真正ready后context loss/fatal。不能用GPU-disabled截图代签ready后恢复。
 
@@ -124,7 +124,7 @@ Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；O7-REQ-8b88187a-985b-4
 ## 7. PW-ACCESSIBILITY：语言、密度与输入方式
 
 Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf。
-对应[AC-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001)及[AC-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-003)。
+对应[AC-AGENT-STAGE-001][r1]及[AC-AGENT-STAGE-003][r2]。
 
 至少覆盖1440×1000桌面、768×1024平板、390×844窄屏及844×390低高度；受支持最窄宽度另测。DPR1/2、zh/en、长CJK名称/阻塞说明、200%文本放大、reduced motion与F0/F3/F4分别取代表组合。不是要求盲目全笛卡尔积：正常核心旅程必须覆盖每种声明支持的表面，高风险组合按变更命中追加并写明未覆盖。
 
@@ -140,7 +140,7 @@ IME合成期间Escape不关闭页面表面；非合成时先最内层drawer再Fo
 ## 8. PW-READABILITY：五秒首读与因果理解
 
 Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616。
-对应[AC-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001)。
+对应[AC-AGENT-STAGE-001][r1]。
 
 从实际候选已取得相应授权状态、完成首屏可操作呈现后开始计时；加载时间单独进入性能测试。固定场景、密度、语言及状态，不在计时中由主持人解释界面。
 
@@ -154,9 +154,9 @@ Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616。
 ## 9. PW-PERFORMANCE：负载、冷启动与长稳
 
 Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616。
-对应[AC-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-003)与[AC-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001)。
+对应[AC-AGENT-STAGE-003][r2]与[AC-AGENT-STAGE-001][r1]。
 
-数值预算以[系统设计view-quality](../../world-simulator/viewer/external-agent-world-view.design.md#view-quality)为唯一来源，本文定义测法，不维护第二份阈值。指定8GiB及网络A/B已由用户于2026-11-12取消，未执行且不再作为本轮门槛；当前本机设备、浏览器、电源和实际网络必须记录，不用“普通电脑”作为可比较身份。
+数值预算以[系统设计view-quality][r4]为唯一来源，本文定义测法，不维护第二份阈值。指定8GiB及网络A/B已由用户于2026-11-12取消，未执行且不再作为本轮门槛；当前本机设备、浏览器、电源和实际网络必须记录，不用“普通电脑”作为可比较身份。
 
 ### 9.1 测量窗口
 
@@ -227,7 +227,7 @@ worldView交互窗口在上述技术入口增加 `DENSITY_QA_SCOPE=baseline DENS
 <a id="pw-local-feedback-measurement"></a>
 ### 本地接受与最终确认的前置测量计划
 
-权威端点和预算沿[WorldView本地反馈](../../world-simulator/viewer/external-agent-world-view.design.md#view-local-feedback-measurement)及[9.2质量预算](../../world-simulator/viewer/external-agent-world-view.design.md#view-quality)。以下是待实现/验证的方法，不声明当前helper已取得完整ACK证据；旧strict selected列、阈值和unknown继续保留，旧466样本不重新标记。通用发行profile与WorldView专项分别报告。
+权威端点和预算沿[WorldView本地反馈](../../world-simulator/viewer/external-agent-world-view.design.md#view-local-feedback-measurement)及[9.2质量预算][r4]。以下是待实现/验证的方法，不声明当前helper已取得完整ACK证据；旧strict selected列、阈值和unknown继续保留，旧466样本不重新标记。通用发行profile与WorldView专项分别报告。
 
 既有 strict selected 采样在原生输入前，通过已持有的同一 owned CDP session 执行同目标、实际1000／200及焦点就绪检查，再发送标准 Enter；准备程序为固定字面量，从既有armed采样状态读取planned ID并按dataset相等定位，不把ID或CSS selector拼入新执行代码；默认 core 消费者仍走原入口。此接线只移除 CLI 命令间的焦点准备间隔，不保证浏览器事件之间绝不换节点，也不重发未送达输入。准备失败不得发送按键；输入后 armed 未送达、target=null、partial／unknown和原错误继续落盘，原100ms／±4ms与selected oracle不变，不能改签可见ACK。
 
@@ -262,7 +262,7 @@ JS/DOM、WASM 线性容量与每个 owned 进程 RSS 分列；进程采集耗时
 <a id="pw-platform"></a>
 ### 9.3 P6剩余工作与依赖次序
 
-下表是同一P6义务的实施顺序，不新增阈值、通用CI gate或已完成声明；数值沿[专项质量预算](../../world-simulator/viewer/external-agent-world-view.design.md#view-quality)与本节原测量窗口。测试资源按Cargo/CPU/GPU串行协调，未知分量不补零。
+下表是同一P6义务的实施顺序，不新增阈值、通用CI gate或已完成声明；数值沿[专项质量预算][r4]与本节原测量窗口。测试资源按Cargo/CPU/GPU串行协调，未知分量不补零。
 
 | 优先级/项 | 本机可执行部分 | 必要依赖与仍不能代签的范围 |
 | --- | --- | --- |
@@ -277,7 +277,7 @@ JS/DOM、WASM 线性容量与每个 owned 进程 RSS 分列；进程采集耗时
 ## 10. PW-PLATFORM：Web与原生各自通过
 
 Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a。
-对应[AC-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-004)。
+对应[AC-AGENT-STAGE-004][r6]。
 
 以实际release build和同一真实世界，分别在已声明支持的浏览器、macOS/Windows或其他原生候选执行进入、概览/局部、定位/选择、原结果、合法高层指导和断连回访。记录OS/架构/WebView依赖、安装/升级/启动资产hash；只有Launch按钮、系统浏览器跳转、截图或另一平台green一律不能证明客户端内能力。
 
@@ -314,3 +314,10 @@ Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a。
 固定产物及runner后，以 `VIEWER_STARTUP_DISTRIBUTION=1` 和三case工具相同的四个 `VIEWER_STARTUP_*` 路径/source环境变量执行 `node crates/oasis7_viewer/scripts/viewer-product-startup-calibration.mjs`。一次20个全新私有profile/进程后，30次重开第一个profile的新进程；同服务器、origin、资源版本、1440×1000/DPR1，保持实际no-store交付，不强求热HTTP命中。不清OS缓存，不宣称已隔离WASM编译缓存。采样前落固定顺序/源/hash/设备/45分钟总界预注册；任何失败终止后继并保留全部已有样本，不补跑/挑样/改变端点。每次owned进程退出证明后才下一样本。
 
 分别报告bridge ready、完整query场景、Atlas正常截图后图像已观察上界、可信原生选择后DOM上界；截图/RPC/Python开销包含且不扣除，physicalFirstFrame和coreGoalUi仍unknown。全部50项成功且端点有限时按nearest-rank（ceil(n*p)）独立统计两cohort P50/P95/max并保留原顺序raw；不足/失败不签完整分布。旧三case不并入本批，原A/B取消非passed；本机受控observer不代签真实玩家授权、50k query或整体P6。
+
+[r1]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001
+[r2]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-003
+[r3]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-002
+[r4]: ../../world-simulator/viewer/external-agent-world-view.design.md#view-quality
+[r5]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-005
+[r6]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-004

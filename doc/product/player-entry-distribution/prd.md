@@ -9,7 +9,7 @@
 - Product PRD-ID：`PRD-PRODUCT-004`
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：`2026-12-01`
+- Last reviewed：`2026-12-19`
 - 后继文档：`无`
 - 下层专业域：[`README.md`](../../../README.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
 
@@ -34,7 +34,7 @@
 
 覆盖产品发现、公开说明、Web 访问、适用平台发行资产、无头本地编排（Launcher 后端）、账号/模式入口和首次验证。玩家可以了解当前阶段并选择受支持入口；不应被未发布功能、内部测试模式、已退役入口、过期下载或历史 go 证据诱导。
 
-公开说明中的既有 HTML 路演 deck 由 [SC-11](#sc-entry-011)独立接收，来源为 [PRD-SITE-012](../../site/prd.md#prd-site-012)。这项接收不扩大官网发现专题的首期六项功能或其状态范围，不重做页面。
+公开说明中的既有 HTML 路演 deck 由 [SC-11](#sc-entry-011)独立接收，来源为 [PRD-SITE-012][r2]。这项接收不扩大官网发现专题的首期六项功能或其状态范围，不重做页面。
 
 <a id="thin-client-process-isolation"></a>
 ### 轻量客户端终端定位与本地启动进程隔离
@@ -73,13 +73,13 @@
 
 - 技术预览期唯一正式玩家主验收面为 SolidJS Web `viewer`，L4A/L4B/L5 只在该主验收面取证；`pure_api` 为无 UI 协议契约、L1–L3 自动化回归与实验性扩展，不再独立互锁玩家候选放行。兼容 alias、execution lane、provider、deployment 和 session context 都不会产生新的玩家访问模式。
 - `hosted_public_join` 是 `viewer` 下的 deployment/session context，不是独立模式，也不表示更高的可用性或发布就绪。每份 claim 与 evidence 必须绑定一个 primary mode；`viewer` 与 `pure_api` 的证据不得互相代签。
-- `pure_api` 保留专业域的能力、权限、恢复和结果契约；其 L1–L3 证据不支持正式玩家可玩性结论，observer 或 blocked 仍是受限结果分类。具体 Viewer/provider 实现、玩法 parity、hosted session/custody 与测试证据分别由 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 维护。
+- `pure_api` 保留专业域的能力、权限、恢复和结果契约；其 L1–L3 证据不支持正式玩家可玩性结论，observer 或 blocked 仍是受限结果分类。具体 Viewer/provider 实现、玩法 parity、hosted session/custody 与测试证据分别由 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/p2p/prd.md`][r1] 与 [`doc/testing/prd.md`](../../testing/prd.md) 维护。
 
 ### Hosted 玩家进入与会话边界
 
 - Hosted Web 保持 `viewer` 模式；共享 URL 只提供玩家加入或观察入口，不提供 operator/control 能力。guest observation 不等于可玩身份；进入可玩状态还需要有效的玩家 identity/session，并成功绑定到 runtime。
 - 会话过期、撤销或服务重启后，产品必须明确引导玩家 reconnect、re-register 或 re-auth，不得静默恢复旧 authority。玩家不管理长期 signer material；登录恢复的是 identity/session，不是 private key，也不会仅凭登录解锁敏感操作。
-- 当前状态是 limited playable technical preview，不代表 universal sharing、production custody 或 broad readiness。Hosted entry、session、authentication 与 signer custody 的专业合同由 [`doc/p2p/prd.md`](../../p2p/prd.md) 维护。
+- 当前状态是 limited playable technical preview，不代表 universal sharing、production custody 或 broad readiness。Hosted entry、session、authentication 与 signer custody 的专业合同由 [`doc/p2p/prd.md`][r1] 维护。
 
 <a id="player-session-authorization-continuity"></a>
 
@@ -111,7 +111,7 @@ Agent 离线工作是否继续，只由其独立且仍有效的授权范围、�
 | --- | --- |
 | 发现、访问、安装、验证与发行路径的组合体验 | `README.md` 拥有当前公开状态与 claim；`doc/world-simulator/prd.md` 拥有 Viewer、Launcher、provider、资产与访问实现；`doc/world-runtime/prd.md` 拥有持久 runtime 状态兼容、写入原子性与恢复合同；`doc/game/prd.md` 拥有 pure API 玩法与 parity；`doc/p2p/prd.md` 拥有 hosted entry/session/authentication/signer custody；`doc/testing/prd.md` 拥有证据与门禁合同 |
 
-Site 的静态发布、导航、维护权限与专业验收继续由 [Site PRD](../../site/prd.md#prd-site-012)拥有，现行系统 authority 是 [Site 根设计](../../site/design.md#site-roadshow-deck-receiver)；产品层只接收既有顺序化公开说明结果，不新增发布审批或改变 README 的公开状态权威。
+Site 的静态发布、导航、维护权限与专业验收继续由 [Site PRD][r2]拥有，现行系统 authority 是 [Site 根设计](../../site/design.md#site-roadshow-deck-receiver)；产品层只接收既有顺序化公开说明结果，不新增发布审批或改变 README 的公开状态权威。
 
 本 PRD 不得独立宣布新版本、新渠道、新下载或发布就绪。公开 claim 变更必须先有专业验证与 QA 结论，再由 `liveops_community` 同步根 README/公开渠道。
 
@@ -250,7 +250,7 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270, O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b。
 - 系统设计状态：部分覆盖
 - 系统设计依据：模式与失败恢复已有叶子所列首次绑定/返回子范围；[官网下载](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-download)只消费模式事实，不定义新模式。 [QA 候选整包接收](../../testing/design.md#release-candidate-evidence-reception)仅补本 SC 的候选子义务：两 mode 各自实际环境/消费者证据独立，公共权威原件可复用但入口结果不能互签；本次不重判原模式、失败恢复等全部组合。
-- 设计验证方法：[候选组合方法](../../../testing-manual.md#release-candidate-reception-validation) RC01/03/09 核两 mode 完整正例、单端缺证和 alias/observer/mock 代签反例；各平台、模式、安装/恢复和其他根义务继续使用原专业方法。
+- 设计验证方法：[候选组合方法][r6] RC01/03/09 核两 mode 完整正例、单端缺证和 alias/observer/mock 代签反例；各平台、模式、安装/恢复和其他根义务继续使用原专业方法。
 - 实现状态：部分实现
 - 实现与验证依据：直接子义务是受限入口的显式能力/失败边界：[launcher拒绝与observer下一步](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/run-launcher-stack.sh#L464-L467)在缺 LLM 时退出并给 direct observer/debug 下一步；[no-LLM参数](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs#L324-L328)经[direct配置消费者](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs#L185-L196)锁定 Script，[direct受限能力说明](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs#L568-L582)明确 observer/debug only、gameplay blocked；[game-launcher硬拒绝](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs#L340-L344)阻止 launcher 成功回退。此处不把缺 LLM、provider 或 deployment 推导成 primary mode。[viewer URL与deployment独立参数][ped-url-3]仅显式 viewer render 参数与 hosted context；另已核到真正[pure API签名动作与响应](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_cli/src/bin/oasis7_pure_api_client.rs#L213-L231)、[独立连接与HelloV2][ped-url-6]及[JSON消费者](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_cli/src/bin/oasis7_pure_api_client/support.rs#L330-L341)，不能再将 pure_api 独立消费者整体列作未知，但这些协议能力仍非完整 primary-mode/阶段/证据分类。 本轮为静态实现认定，不记同候选运行 PASS。
 - 剩余范围：已实现只覆盖 viewer/direct observer 与 launcher blocked 的窄受限能力/失败边界，不声称两种模式分类齐备。viewer 与 pure_api 的逐入口 primary mode、阶段、可玩性/parity、observer/blocked 独立证据和同候选复核仍未核清；session/deployment政策及协议能力协商不得升格为新模式或互相代签。
@@ -264,7 +264,7 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b, O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1, O7-REQ-1d9a996e-dd9d-4d59-9b3b-b79191f17676, O7-REQ-d23033f5-0d4d-40b6-8745-1374374af0c3, O7-REQ-2f44d108-4588-46f4-8c96-63b79983a15f。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[下载候选](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-download)、[Launcher 重验](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation)及[升级首写](../../site/design.md#manual-upgrade-first-write)分别承接各自阶段。 [QA 候选整包接收](../../testing/design.md#release-candidate-evidence-reception)仅补本 SC 的候选子义务：把每个受支持平台/入口的实际资产→加载/运行 build/backend/mode→原恢复及公开说明作为对应输入，不由 manifest、单平台或候选表格代签本 SC 全部链路。
-- 设计验证方法：[候选组合方法](../../../testing-manual.md#release-candidate-reception-validation) RC01/02/07/08 核完整资产到实际入口正例、混版/缺证和公开交接反例；各平台、模式、安装/恢复和其他根义务继续使用原专业方法。
+- 设计验证方法：[候选组合方法][r6] RC01/02/07/08 核完整资产到实际入口正例、混版/缺证和公开交接反例；各平台、模式、安装/恢复和其他根义务继续使用原专业方法。
 - 实现状态：部分实现
 - 实现与验证依据：SC-6 的公开发现、同版本平台资产选择与 unsupported/缺资产说明已接到页面生产消费者；发布流水线写入 build/平台身份和资产摘要，平台包装器实际启动所含 Launcher，Launcher 构造 viewer/WS/hosted context。[同候选可信下载元数据][ped-url-1]；[平台选择、unsupported 与缺资产说明的生产消费者][ped-url-2]；[最终资产构建身份及 Linux 内置摘要](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/.github/workflows/release-packages.yml#L556-L597)；[Unix/Windows/macOS bundle 启动包装器][ped-url-4]；[Launcher URL 的 viewer、WS 与 hosted context][ped-url-3]。这些是原组合的直接已实现子范围，不能把构建元数据、下载安装和运行模式三者拼接成已验证的同候选全链；本轮仅静态核对。
 - 剩余范围：下载候选 tag/hash 到实际安装字节、玩家所见运行 build/backend/primary mode 的完整关联仍未核清；Windows 覆盖、macOS 替换、Linux 安装及 Web/pure_api 每个适用入口的同候选证据、升级失败恢复与完整 release gate 尚未验证。运行 URL 的 render_mode 不替代 primary mode 验收，构建 manifest/进程健康不代签运行身份。
@@ -276,8 +276,8 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 ##### 功能状态卡：SC-7
 
 - Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898, O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e, O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5, O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385。
-- 系统设计状态：未核实
-- 系统设计依据：世界内认可/机会主责与入口负边界见 FREE-002；贡献操作状态见 PART-001；尚未确认免费基础路径、可选服务和世界规则的完整系统设计组合。
+- 系统设计状态：部分覆盖
+- 系统设计依据：四项组合 Trace 已分别由 [Hosted 同身份独立接续](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#hosted-independent-continuation)、[可选服务生命周期与退出边界](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-profile-policy)、[外部 Agent 独立入口接续](../../world-simulator/llm/external-agent-game-api.design.md#api-independent-entry-continuation)（`FREE-001`）、[情境声誉消费者与版本边界](../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-all-consumers) 与 [机会认可阶段与事实](../../world-runtime/runtime/recognition-opportunity-settlement.design.md#recognition-stage)（`FREE-002`）、[贡献识别受理与分层审核](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-intake-source)（`PART-001`）以及 [公开口径四层分离](../../readme/governance/player-support-and-service-lifecycle.design.md#support-claim-source) / [官网证据展示边界](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-evidence)（`CLAIM-003`）建立 §2.1/§11.1 承接；跨阶段全部可选服务与成熟世界区域协作的端到端运行组合仍待同候选验证。
 - 实现状态：部分实现
 - 实现与验证依据：原 SC-7 的“长期目标不误报当前可用性”已有直接公开消费者：[当前预览与目标公开分离][ped-url-5]显式保持受限技术预览、持久世界未宣布开放、源码不代运行验收。其引用 FREE-002 的早期负边界也有窄实现：[PR参与入口及输出终点](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/readme-reward-pr-intake-import.py#L67-L114)消费 PR/body 只输出候选 ledger/JSON，[draft/deferred无批准](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/readme_reward_pr_intake_lib.py#L150-L232)仅生成 draft/deferred或拒绝导入，不产生批准/发放；[历史pending边界](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/doc/readme/governance/readme-limited-preview-contributor-reward-distribution-closure-round-2026-04-13.md#L3-L30)只证明该历史轮的批准与待执行分离，不能代签当前兑现。服务相关[当前公开路由](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_hosted_access/src/lib.rs#L296-L340)、[session slot释放](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_player_session.rs#L853-L875)仍只是会话/认证范围。 本轮为静态实现认定，不记同候选运行 PASS。
 - 剩余范围：已实现限当前/目标公开分离及仓库 PR 参与不自动奖励的早期负边界。免费客户端/账户/基础进入与可选服务生命周期的权力隔离、历史保留、独立基线，以及首次持续能力之后成熟认可/机会、区域协作的世界内有代价/可审计/有界资格及入口组合仍待核；不外推其它参与入口，不将贡献金额批准当履约完成，不改变原阶段。
@@ -330,12 +330,12 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 
 Trace ID: O7-REQ-6cbda46f-bba2-423f-8197-2a15a4b1d5a6
 
-声明范围：仅为 §5 SC-11 的既有顺序化公开说明结果登记身份，来源为 [PRD-SITE-012](../../site/prd.md#prd-site-012)、[原功能矩阵](../../site/prd.md#deck-functional-contract)与 [DEC-SITE-012](../../site/prd.md#dec-site-012)。原 [AC-15](../../site/prd.md#ac-15)、[AC-16](../../site/prd.md#ac-16)、[AC-17](../../site/prd.md#ac-17)继续定义可访问页面、静态发布兼容及入口/回链/预览边界；原专业权限和验收真值不迁移。该身份不覆盖 discovery 六叶，也不为它们重复声明。
+声明范围：仅为 §5 SC-11 的既有顺序化公开说明结果登记身份，来源为 [PRD-SITE-012][r2]、[原功能矩阵](../../site/prd.md#deck-functional-contract)与 [DEC-SITE-012](../../site/prd.md#dec-site-012)。原 [AC-15](../../site/prd.md#ac-15)、[AC-16](../../site/prd.md#ac-16)、[AC-17](../../site/prd.md#ac-17)继续定义可访问页面、静态发布兼容及入口/回链/预览边界；原专业权限和验收真值不迁移。该身份不覆盖 discovery 六叶，也不为它们重复声明。
 
 - 功能点：SC-11；适用原 CN/EN deck route family，不新增语言、页面、内容或布局方案。
 - Trace refs: O7-REQ-6cbda46f-bba2-423f-8197-2a15a4b1d5a6；本节唯一声明。
-- 系统设计状态：未核实
-- 系统设计依据：[Site 有限接收](../../site/design.md#site-roadshow-deck-receiver)与 [deck 页面原状态](../../site/deck/html-roadshow-deck-page-2026-06-19.design.md#required-states)提供准确定位；尚未核实本范围全部系统义务的覆盖，链接可解析不等于已覆盖。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[Site 有限接收](../../site/design.md#site-roadshow-deck-receiver)（§2.1/§11.1）与 [deck 页面双语覆盖](../../site/deck/html-roadshow-deck-page-2026-06-19.design.md#coverage)、[导航与适用状态](../../site/deck/html-roadshow-deck-page-2026-06-19.design.md#required-states)、[固定顺序与持续预览回链](../../site/deck/html-roadshow-deck-page-2026-06-19.design.md#information-architecture) 已承接 [AC-15](../../site/prd.md#ac-15) 双语路由、功能矩阵导航状态与 [AC-17](../../site/prd.md#ac-17) 固定顺序/回链/有限预览边界；[AC-16](../../site/prd.md#ac-16) 线上静态发布链路适配与现行候选浏览器实测仍列剩余范围。
 - 实现状态：部分实现
 - 实现与验证依据：PR #202交付双语静态Reveal页面和本地vendor；当前源码保留固定顺序、持续preview、回链、hash/touch与移动前后控制。PR #539提供历史页面修改与响应式检查记录，不能替代当前完整验收。 [有限设计接收](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/site/design.md#site-roadshow-deck-receiver)；[双语/回链及持续preview](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/deck/index.html#L25-L48)；[Reveal hash/touch及移动导航](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/deck/index.html#L380-L420)；[英文对应导航](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/site/deck/en/index.html#L380-L420)；[静态Pages发布配置](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/.github/workflows/pages.yml#L1-L40)。[交付PR #202](https://github.com/nil-studio/oasis7/pull/202)；[交付PR #539](https://github.com/nil-studio/oasis7/pull/539)。本次未执行仓库测试、浏览器、安装、部署或实际业务操作；测试源码仅为定义。 PR #202/#539保留历史记录；未取得本固定候选完整行为证据。
 - 剩余范围：系统设计范围与未覆盖边界沿本条原设计依据；实现与验证：现行候选双语直接访问、hash/键盘触控/窄屏密集内容、入口回链、静态发布与实际线上部署分开验证；完整设计覆盖仍未核实。
@@ -357,3 +357,6 @@ Trace ID: O7-REQ-6cbda46f-bba2-423f-8197-2a15a4b1d5a6
 [ped-url-7]: https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/windows-release-installer.nsi#L34-L52
 [ped-url-8]: https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/package-native-installer.sh#L185-L218
 [ped-url-9]: https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/package-native-installer.sh#L276-L290
+[r1]: ../../p2p/prd.md
+[r2]: ../../site/prd.md#prd-site-012
+[r6]: ../../../testing-manual.md#release-candidate-reception-validation

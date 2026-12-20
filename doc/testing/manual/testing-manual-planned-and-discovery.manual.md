@@ -17,9 +17,9 @@
 
 Trace refs: O7-REQ-118e8c96-669b-4b11-bbec-a32831803e16；[准确专业接受关系](../../../doc/p2p/node/node-contribution-points.prd.md#economic-contract-points-eligibility)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/node/node-contribution-points.prd.md#4-technical-specifications)取得SC-1..3、贡献输入与计分公式的原字段/参数。
+- 输入与适用条件：从[原技术约束][r1]取得SC-1..3、贡献输入与计分公式的原字段/参数。
 - 方法：按原 SC-1..3 与贡献输入分别构造自身模拟、代跑、维护、有效/无效存储和在线挑战/回退样例，逐项核对资格与计分；不得把自身义务或不合格贡献计成额外收益。
-- 原权威oracle：为自身 Agent 模拟是基础义务，不直接获奖励；代跑离线节点、世界维护、有效存储和合格在线仅按原专业规则进入积分计算（验收见[原验收](../../../doc/p2p/node/node-contribution-points.prd.md#6-validation--decision-record)）。
+- 原权威oracle：为自身 Agent 模拟是基础义务，不直接获奖励；代跑离线节点、世界维护、有效存储和合格在线仅按原专业规则进入积分计算（验收见[原验收][r2]）。
 - 失败边界：不能推出所有玩家获益、实际采样可信或公开网络安全。
 - 证据字段与层级：原贡献画像、输入、资格与得分对账（required/full 分别记录）。
 
@@ -28,9 +28,9 @@ Trace refs: O7-REQ-118e8c96-669b-4b11-bbec-a32831803e16；[准确专业接受关
 
 Trace refs: O7-REQ-1bd30efb-22b7-403e-94f6-fe0a2efde4a2；[准确专业接受关系](../../../doc/p2p/node/node-contribution-points.prd.md#economic-contract-points-allocation)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/node/node-contribution-points.prd.md#4-technical-specifications)取得AC-9、独立存储奖励池与结算合并规则的原字段/参数。
+- 输入与适用条件：从[原技术约束][r1]取得AC-9、独立存储奖励池与结算合并规则的原字段/参数。
 - 方法：按 AC-8/9 的至少3节点、连续2epoch画像，分别覆盖存储池启用/关闭、严格阈值、最小挑战数、可选质押封顶、零合格贡献及惩罚；核对各池预算不超发、排序与累计单调，不假定余额自动结转。
-- 原权威oracle：两个固定 epoch 池分别按原合格正得分分配，独立存储池启用时主池排除存储权重；允许未分配余额，保持守恒、排序、惩罚效果和累计单调（验收见[原验收](../../../doc/p2p/node/node-contribution-points.prd.md#6-validation--decision-record)）。
+- 原权威oracle：两个固定 epoch 池分别按原合格正得分分配，独立存储池启用时主池排除存储权重；允许未分配余额，保持守恒、排序、惩罚效果和累计单调（验收见[原验收][r2]）。
 - 失败边界：不调整预算/权重/阈值，不证明实际数值平衡。
 - 证据字段与层级：逐epoch/node得分、两池分配及预算差额（required/full 分别记录）。
 
@@ -39,9 +39,9 @@ Trace refs: O7-REQ-1bd30efb-22b7-403e-94f6-fe0a2efde4a2；[准确专业接受关
 
 Trace refs: O7-REQ-54617172-fa9b-4efe-a058-b327ce348407；[准确专业接受关系](../../../doc/p2p/node/node-contribution-points.prd.md#economic-contract-points-recovery)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/node/node-contribution-points.prd.md#4-technical-specifications)取得AC-7、Runtime 与多节点闭环约束的原字段/参数。
+- 输入与适用条件：从[原技术约束][r1]取得AC-7、Runtime 与多节点闭环约束的原字段/参数。
 - 方法：按原 runtime闭环约束对同一epoch/node注入重复tick、重启恢复、replay及不可读reward-runtime-state.json，对账awarded/cumulative不重复增加、快照不改ledger与明确warning/metric；结合3节点2epoch场景。
-- 原权威oracle：同一 epoch/node 结算幂等；采样或快照写入不直接增加奖励，恢复、重复tick与replay只能复现结果；不可读collector状态须可观测降级，不是资产对账成功（验收见[原验收](../../../doc/p2p/node/node-contribution-points.prd.md#6-validation--decision-record)）。
+- 原权威oracle：同一 epoch/node 结算幂等；采样或快照写入不直接增加奖励，恢复、重复tick与replay只能复现结果；不可读collector状态须可观测降级，不是资产对账成功（验收见[原验收][r2]）。
 - 失败边界：runtime closure草案未完整吸收；不证明已结算资产安全恢复或生产custody。
 - 证据字段与层级：恢复前后ledger、settlement及降级记录（required/full 分别记录）。
 
@@ -50,9 +50,9 @@ Trace refs: O7-REQ-54617172-fa9b-4efe-a058-b327ce348407；[准确专业接受关
 
 Trace refs: O7-REQ-45b12bd9-9d07-4bbf-86bc-2a85af07d5f5；[准确专业接受关系](../../../doc/p2p/node/node-contribution-points.prd.md#economic-contract-points-asset-gates)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/node/node-contribution-points.prd.md#4-technical-specifications)取得积分与资产结算边界的原字段/参数。
+- 输入与适用条件：从[原技术约束][r1]取得积分与资产结算边界的原字段/参数。
 - 方法：按原积分与资产边界分别核对PowerCredit身份/签名/预算/reserve/nonce/replay门禁和Token同epoch node_service_reward预算分配；双路径并用列出重复奖励审查，缺该审查不形成经济安全通过。
-- 原权威oracle：积分进入PowerCredit与主链Token bridge是两条独立受治理路径，不是自动兑换或同一池；多激励并用仍需独立审查重复奖励（验收见[原验收](../../../doc/p2p/node/node-contribution-points.prd.md#6-validation--decision-record)）。
+- 原权威oracle：积分进入PowerCredit与主链Token bridge是两条独立受治理路径，不是自动兑换或同一池；多激励并用仍需独立审查重复奖励（验收见[原验收][r2]）。
 - 失败边界：不启用资产，不调整兑换比例或发行分桶，不证明兑付readiness。
 - 证据字段与层级：每条路径预算/授权/拒绝与独立审查记录（required/full 分别记录）。
 
@@ -61,9 +61,9 @@ Trace refs: O7-REQ-45b12bd9-9d07-4bbf-86bc-2a85af07d5f5；[准确专业接受关
 
 Trace refs: O7-REQ-c0f136a1-3baf-497e-a0ec-622e745024d0；[准确专业接受关系](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-ledger)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#4-technical-specifications)取得AC-1..6、资产与储备账本和结算记录的原字段/参数。
+- 输入与适用条件：从[原技术约束][r3]取得AC-1..6、资产与储备账本和结算记录的原字段/参数。
 - 方法：按原test_tier_required铸造守恒场景对照awarded_points、points_per_credit、floor结果与mint record及余额，核对未获授权的资产路径不能形成有效铸造。
-- 原权威oracle：PowerCredit保持不可直接转账的受限协议资产；按原积分换算和mint记录形成可追溯余额，不扩展通用交易市场（验收见[原验收](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#6-validation--decision-record)）。
+- 原权威oracle：PowerCredit保持不可直接转账的受限协议资产；按原积分换算和mint记录形成可追溯余额，不扩展通用交易市场（验收见[原验收][r4]）。
 - 失败边界：不更改兑换率，不新增转账/市场或当前可兑现承诺。
 - 证据字段与层级：积分/credits换算与mint/balance/record对账（required/full 分别记录）。
 
@@ -72,9 +72,9 @@ Trace refs: O7-REQ-c0f136a1-3baf-497e-a0ec-622e745024d0；[准确专业接受关
 
 Trace refs: O7-REQ-a061488d-5b14-489a-af77-ed3f6f75f1bb；[准确专业接受关系](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-redemption)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#4-technical-specifications)取得兑换动作与事件、关键规则的原字段/参数。
+- 输入与适用条件：从[原技术约束][r3]取得兑换动作与事件、关键规则的原字段/参数。
 - 方法：按原required兑换扣账/电力一致、reserve不足、nonce重放拒绝场景，同时覆盖最小量和epoch上限；按full多节点多epoch压力对账原动作及事件结果。
-- 原权威oracle：兑换沿原余额、nonce、最小量、epoch储备与上限条件；成功须扣资产、扣储备与增加指定Agent电力一致，失败不得伪装兑付成功（验收见[原验收](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#6-validation--decision-record)）。
+- 原权威oracle：兑换沿原余额、nonce、最小量、epoch储备与上限条件；成功须扣资产、扣储备与增加指定Agent电力一致，失败不得伪装兑付成功（验收见[原验收][r4]）。
 - 失败边界：不改额度、目标、权限或承诺当前服务可用。
 - 证据字段与层级：credits/reserve/electricity与拒绝原因（required/full 分别记录）。
 
@@ -83,9 +83,9 @@ Trace refs: O7-REQ-a061488d-5b14-489a-af77-ed3f6f75f1bb；[准确专业接受关
 
 Trace refs: O7-REQ-85c5baeb-e05a-4924-9024-e05f1903bd2a；[准确专业接受关系](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-signature)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#4-technical-specifications)取得审计与签名治理演进、MIG-097验收的原字段/参数。
+- 输入与适用条件：从[原技术约束][r3]取得审计与签名治理演进、MIG-097验收的原字段/参数。
 - 方法：按原MIG-097的required/full验证v2/redeem签名、治理拒绝与快照策略，分别对缺签名、错误绑定、策略要求无法满足和历史v1兼容边界核验；不改变worker安全默认。
-- 原权威oracle：v1仅历史可重算摘要；v2与兑换签名依既有治理策略和绑定执行，缺少密钥、绑定或所需策略条件时fail closed（验收见[原验收](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#6-validation--decision-record)）。
+- 原权威oracle：v1仅历史可重算摘要；v2与兑换签名依既有治理策略和绑定执行，缺少密钥、绑定或所需策略条件时fail closed（验收见[原验收][r4]）。
 - 失败边界：不接触密钥，不证明HSM/KMS或跨组织custody。
 - 证据字段与层级：版本化载荷、绑定/策略与拒绝结果（required/full 分别记录）。
 
@@ -94,9 +94,9 @@ Trace refs: O7-REQ-85c5baeb-e05a-4924-9024-e05f1903bd2a；[准确专业接受关
 
 Trace refs: O7-REQ-9804d9d7-2c75-475f-b321-5c4ed36276b5；[准确专业接受关系](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-audit)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#4-technical-specifications)取得状态与回放一致性、审计与签名治理演进、MIG-096验收的原字段/参数。
+- 输入与适用条件：从[原技术约束][r3]取得状态与回放一致性、审计与签名治理演进、MIG-096验收的原字段/参数。
 - 方法：按原MIG-096 required/full审计、required快照余额一致及full重启replay/libp2p复制抽样，对比余额储备和记录，核对报告列异常且不自动修复/对账；恢复后重验策略。
-- 原权威oracle：mint/burn/balance/record与快照/replay保持一致；invariant report用于检测而非自动修复，旧快照可读取不免除签名策略与报告复核（验收见[原验收](../../../doc/p2p/node/node-redeemable-power-asset.prd.md#6-validation--decision-record)）。
+- 原权威oracle：mint/burn/balance/record与快照/replay保持一致；invariant report用于检测而非自动修复，旧快照可读取不免除签名策略与报告复核（验收见[原验收][r4]）。
 - 失败边界：不证明mainnet或生产恢复，不恢复历史viewer flags入口。
 - 证据字段与层级：快照前后状态、invariant report与策略复核（required/full 分别记录）。
 
@@ -105,9 +105,9 @@ Trace refs: O7-REQ-9804d9d7-2c75-475f-b321-5c4ed36276b5；[准确专业接受关
 
 Trace refs: O7-REQ-585609e7-ee93-4315-b9c7-fe58857164b4；[准确专业接受关系](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#economic-contract-genesis-allocation)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#4-technical-specifications)取得SC-1/8、AC-1/8/9/12/13、DEC-TOKEN-INIT-009的原字段/参数。
+- 输入与适用条件：从[原技术约束][r5]取得SC-1/8、AC-1/8/9/12/13、DEC-TOKEN-INIT-009的原字段/参数。
 - 方法：按原TOKEN-INIT-001/002与QA TGA-01/02/08，逐条核对七桶参数、比例合计、冻结绝对金额、rounding及recipient聚合，不使用手工补差或把custody写成treasury。
-- 原权威oracle：按既有冻结总量和七桶参数核算分配及recipient vested_balance；采用原runtime rounding，创世custody account不等于treasury bucket（验收见[原验收](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#6-validation--decision-record)）。
+- 原权威oracle：按既有冻结总量和七桶参数核算分配及recipient vested_balance；采用原runtime rounding，创世custody account不等于treasury bucket（验收见[原验收][r6]）。
 - 失败边界：不变更总量/比例/账户，不执行InitializeMainTokenGenesis。
 - 证据字段与层级：固定参数版本、七桶金额与rounding对账（沿原 §6 test_tier_required）。
 
@@ -116,9 +116,9 @@ Trace refs: O7-REQ-585609e7-ee93-4315-b9c7-fe58857164b4；[准确专业接受关
 
 Trace refs: O7-REQ-2ee6964f-7c70-453c-958d-616b07c5d9d9；[准确专业接受关系](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#economic-contract-genesis-control)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#4-technical-specifications)取得SC-2..4、AC-2..5、DEC-TOKEN-INIT-002/004的原字段/参数。
+- 输入与适用条件：从[原技术约束][r5]取得SC-2..4、AC-2..5、DEC-TOKEN-INIT-002/004的原字段/参数。
 - 方法：按QA TGA-03..07和原TOKEN-INIT-001/002核对控制主体、个人受益拆分、vesting/claim与创世/首年释放；缺主体、个人拆分或计划数值不得以比例表正确代签。
-- 原权威oracle：项目战略控制、协议储备、个人直接受益与外部流通分别核算；原vesting、claim、genesis_liquid与首年释放门槛继续独立约束（验收见[原验收](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#6-validation--decision-record)）。
+- 原权威oracle：项目战略控制、协议储备、个人直接受益与外部流通分别核算；原vesting、claim、genesis_liquid与首年释放门槛继续独立约束（验收见[原验收][r6]）。
 - 失败边界：不改控制人/vesting/释放额度，不把协议储备当团队库存。
 - 证据字段与层级：真实控制映射、受益拆分、释放计划与阻断依据（沿原 §6 test_tier_required）。
 
@@ -127,9 +127,9 @@ Trace refs: O7-REQ-2ee6964f-7c70-453c-958d-616b07c5d9d9；[准确专业接受关
 
 Trace refs: O7-REQ-6ca62d73-1934-4a80-bb18-1c21e35e2a15；[准确专业接受关系](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#economic-contract-genesis-freeze)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#4-technical-specifications)取得SC-6、AC-11、DEC-TOKEN-INIT-006、正式执行清单的原字段/参数。
+- 输入与适用条件：从[原技术约束][r5]取得SC-6、AC-11、DEC-TOKEN-INIT-006、正式执行清单的原字段/参数。
 - 方法：planned依formal freeze sheet §5/§7、QA checklist §7的真实地址/controller/个人拆分/rounding/最终verdict逐项核对；任一TBD或conditional/block必须阻断，模板与历史勾选不代签。
-- 原权威oracle：slot逻辑冻结与public signer规则不代替真实recipient/controller绑定、个人受益表和最终QA pass；pending或conditional状态不授予mint许可（验收见[原验收](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#6-validation--decision-record)）。
+- 原权威oracle：slot逻辑冻结与public signer规则不代替真实recipient/controller绑定、个人受益表和最终QA pass；pending或conditional状态不授予mint许可（验收见[原验收][r6]）。
 - 失败边界：本轮不绑定地址/账户、不运行ceremony、不改变signer set或执行交易。
 - 证据字段与层级：绑定证据、完整pre-mint清单与该次QA verdict（沿原 §6 test_tier_required）。
 
@@ -138,9 +138,9 @@ Trace refs: O7-REQ-6ca62d73-1934-4a80-bb18-1c21e35e2a15；[准确专业接受关
 
 Trace refs: O7-REQ-e84d3e5c-af7c-4293-8d02-3b466af6dbfa；[准确专业接受关系](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#economic-contract-genesis-reward)。
 
-- 输入与适用条件：从[原技术约束](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#4-technical-specifications)取得AC-6/10、DEC-TOKEN-INIT-003/005、Execution Path Decision的原字段/参数。
+- 输入与适用条件：从[原技术约束][r5]取得AC-6/10、DEC-TOKEN-INIT-003/005、Execution Path Decision的原字段/参数。
 - 方法：按原TOKEN-INIT-003及canonical reward pack/ledger复核贡献证据、Approval ID、approved状态、distribution前actual-value review和最终Actual Amount；缺任何条件不得发放，执行后的Distribution Ref/date按原ledger闭合。
-- 原权威oracle：独立reward reserve只按canonical README ledger中approved且完成distribution前actual-value review的最终金额执行；资格/评分仍归pack/ledger，不并ecosystem_pool，不按登录或游玩自动发放（验收见[原验收](../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#6-validation--decision-record)）。
+- 原权威oracle：独立reward reserve只按canonical README ledger中approved且完成distribution前actual-value review的最终金额执行；资格/评分仍归pack/ledger，不并ecosystem_pool，不按登录或游玩自动发放（验收见[原验收][r6]）。
 - 失败边界：本轮无发放授权，不修改资格/金额/审批；模板不是已批准批次。
 - 证据字段与层级：canonical批准行、最终金额复核、审批及distribution引用（沿原 §6 test_tier_required）。
 
@@ -517,7 +517,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_client_api --lib peer_record_reception
 
 验证 V1 兼容 peer 首次接受 V2 后跨重启拒绝 V1／低序号；严格 V2 拒绝所有 V1；相同序号摘要幂等且不延寿；同序号不同的有效签名持久隔离，旧缓存响应、DHT 转发、健康来源和排队发现拨号不再使用该候选，既有会话与独立静态配置按原合同保留。分别验证尚未释放的 queued dial 在新 gate 下拒绝，以及已在旧有效 gate 下启动的 transport 操作若随后完成，不恢复旧记录、来源或永久候选资格；后者仍受原 transport 超时和独立角色／资源策略约束。至少一条真实 TCP 或 DHT 正向升序安装和一条重启重放负例必须贯穿实际消费者。
 
-故障覆盖显式初始化中断、正常打开原件、缺失／损坏／未来 schema／不明临时文件、绑定不符、重复实例、禁用或换策略降级、文件或父目录同步失败；失败不发布新的内存水位或候选；原子替换后的目录同步失败按提交不确定处理，不回写旧状态，重开验证实际原件并保持防回退。容量上限拒绝新身份但允许原未隔离 peer 正向更新，不用无可信时间的 GC 腾空间。分别记录普通文件持久性与未覆盖的恶意整机回滚、可信时间和物理故障域边界；tombstone 另按[撤销扩展](#discovery-tombstone-v2)验证。
+故障覆盖显式初始化中断、正常打开原件、缺失／损坏／未来 schema／不明临时文件、绑定不符、重复实例、禁用或换策略降级、文件或父目录同步失败；失败不发布新的内存水位或候选；原子替换后的目录同步失败按提交不确定处理，不回写旧状态，重开验证实际原件并保持防回退。容量上限拒绝新身份但允许原未隔离 peer 正向更新，不用无可信时间的 GC 腾空间。分别记录普通文件持久性与未覆盖的恶意整机回滚、可信时间和物理故障域边界；tombstone 另按[撤销扩展][r7]验证。
 
 <a id="discovery-record-admission-budget"></a>
 ### Discovery peer-record admission budget
@@ -552,4 +552,12 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime old_typed_node_config --
 
 Verify that reserve-before-sign and signed-before-send persistence survives interruption without signing different payloads at one sequence. First initialize V2 explicitly with `--initialize-peer-record-publication` and the same `v2_durable` mode/identity/runtime root used for the later ordinary start. Verify missing state never triggers initialization during ordinary startup. Cover missing entire directory, missing state and marker together, repeated explicit initialization, reopen with the same identity/runtime root, interrupted reserve and signed-result persistence, concurrent owner refusal, corrupt/private/symlink/binding failures, overflow, expired pending payloads and a later valid publication. Unsupported private-storage platforms must reject V2 explicitly while preserving legacy V1. Cover interruption after intent, lock, state and Ready persistence: ordinary open refuses unfinished initialization, explicit same-binding initialization resumes only unissued state0, and wrong binding, corrupt intent, old Ready with missing state or issued state never reset. Manifest defaults must produce the same initialization and ordinary-start binding. Check every local refresh/address-change path and confirm remote cache forwarding preserves original signed bytes. Exercise repeated real handler/TCP local-record queries: V2 sequence and durable state bytes remain unchanged, missing/expired/current-address-mismatched records return unavailable, and a subsequent local refresh still advances the sequence. Unknown versions/states, zero sequence and sequence/state/payload tampering must reject without V1 fallback; a legacy V1 verifier must reject V2 signatures. Record actual commands, source, exit codes and the boundaries of any simulated crash or loopback network test in the PR.
 
-Ordinary local files do not prove resistance to restoring both key and publisher state from an old machine snapshot. Receiver floors and conflict quarantine use the [receiver contract](#discovery-receiver-floor-v2); tombstone retention and explicit recovery use the [withdrawal contract](#discovery-tombstone-v2). Trusted time and independent fault-domain evidence remain outstanding under #4975.
+Ordinary local files do not prove resistance to restoring both key and publisher state from an old machine snapshot. Receiver floors and conflict quarantine use the [receiver contract](#discovery-receiver-floor-v2); tombstone retention and explicit recovery use the [withdrawal contract][r7]. Trusted time and independent fault-domain evidence remain outstanding under #4975.
+
+[r1]: ../../../doc/p2p/node/node-contribution-points.prd.md#4-technical-specifications
+[r2]: ../../../doc/p2p/node/node-contribution-points.prd.md#6-validation--decision-record
+[r3]: ../../../doc/p2p/node/node-redeemable-power-asset.prd.md#4-technical-specifications
+[r4]: ../../../doc/p2p/node/node-redeemable-power-asset.prd.md#6-validation--decision-record
+[r5]: ../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#4-technical-specifications
+[r6]: ../../../doc/p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#6-validation--decision-record
+[r7]: #discovery-tombstone-v2

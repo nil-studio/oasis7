@@ -2,7 +2,9 @@ use super::*;
 use oasis7_runtime::incremental_field_overlay::{
     WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1,
 };
-use std::cell::Cell;
+#[macro_use]
+#[path = "incremental_overlay_noop_harness.rs"]
+mod noop_harness;
 fn state_error(e: oasis7_distfs::incremental_page_store::PageStoreError) -> ValueTreeError {
     use oasis7_distfs::incremental_page_store::PageStoreError as E;
     match e {
@@ -155,129 +157,64 @@ fn check_noop_boundary(long_text: bool) {
         {
             continue;
         }
-        let getter_n = Cell::new(0usize);
-        for mode in 0..4 {
-            let active = Cell::new(false);
-            let reads = Cell::new(0usize);
-            let writes = Cell::new(0usize);
-            let state = store
-                .state_session(physical_scope(), MemoryClass::Ordinary)
-                .unwrap();
-            let values = store.value_session(physical_scope());
-            let mut tx = ExecutionTransaction::begin(
-                parent.clone(),
-                [6; 32],
-                &state,
-                &memory,
-                TransactionLimits {
-                    max_reads: 32,
-                    max_writes: 8,
-                    max_facts: 4,
-                    max_pending_node_bytes: 4 << 20,
-                },
-            )
-            .unwrap();
-            let mut read_io = logical();
-            let mut read_keys = SemanticKeyBudget {
-                bytes_remaining: 1 << 20,
-            };
-            let mut overlay = WorldFieldOverlayContextV1 {
-                transaction: &mut tx,
-                values: ValueReadContext {
-                    source: &values,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut read_io,
-                },
-                key_work: &mut read_keys,
-                semantic_bytes: 1024,
-                record_bytes: 2 << 20,
-                take_state_error: || state.take_read_error().map(state_error),
-                cancelled: || {
-                    if active.get() {
-                        reads.set(reads.get() + 1);
-                        if mode == 2 && reads.get() == getter_n.get() + 1 {
-                            return true;
-                        }
-                    }
-                    false
-                },
-            };
-            let mut backend = store.value_session(physical_scope());
-            let mut write_io = logical();
-            let mut write_keys = SemanticKeyBudget {
-                bytes_remaining: 1 << 20,
-            };
-            let mut write = MemberRecordWriteContext {
-                sink: &mut backend,
-                memory: &memory,
-                io: &mut write_io,
-                key_work: &mut write_keys,
-                limits: MemberRecordLimitsV1 {
-                    semantic_bytes: 1024,
-                    payload_bytes: 1 << 20,
-                    record_bytes: 2 << 20,
-                },
-                cancelled: || {
-                    if active.get() {
-                        writes.set(writes.get() + 1);
-                        if mode == 3 && writes.get() == getter_n.get() + 1 {
-                            return true;
-                        }
-                    }
-                    false
-                },
-            };
-            let guard = overlay.transaction.guard();
-            let proof = change_qualified_governance_cell_v1(
-                GovernanceCellChangeV1 {
-                    key,
-                    cell: GovernanceCellV1::Column(GovernanceColumnV1::StakeLocked),
-                    qualification: &base,
-                    expected: Some(GovernanceValueRefV1::U64(u64::MAX)),
-                    after: Some(GovernanceValueRefV1::U64(7)),
-                    max_current_payload_bytes: 1 << 20,
-                    max_pending_node_bytes: 4 << 20,
-                },
-                &mut overlay,
-                &mut write,
-                &guard,
-                &live,
-            )
-            .unwrap()
-            .unwrap();
-            let target_proof = if target_key.kind == GovernanceRecordKindV1::Identity {
-                &proof
-            } else {
-                &proposal_base
-            };
-            active.set(true);
-            let guard = overlay.transaction.guard();
-            if mode == 0 {
-                let _output_charge = memory
-                    .reserve(expected_bytes.len(), MemoryClass::Ordinary)
-                    .unwrap();
-                let mut output = Vec::with_capacity(expected_bytes.len());
-                let value = read_qualified_governance_cell_overlay_v1(
+        run_noop_calibration_modes!(
+            label: "governance",
+            store: store,
+            memory: memory,
+            parent: parent,
+            live: live,
+            record_bytes: 2 << 20,
+            payload_bytes: 1 << 20,
+            cell: cell,
+            expected_value: expected_value,
+            expected_bytes: expected_bytes,
+            reserve_output: true,
+            setup_proof: |overlay, write, guard| {
+                change_qualified_governance_cell_v1(
+                    GovernanceCellChangeV1 {
+                        key,
+                        cell: GovernanceCellV1::Column(GovernanceColumnV1::StakeLocked),
+                        qualification: &base,
+                        expected: Some(GovernanceValueRefV1::U64(u64::MAX)),
+                        after: Some(GovernanceValueRefV1::U64(7)),
+                        max_current_payload_bytes: 1 << 20,
+                        max_pending_node_bytes: 4 << 20,
+                    },
+                    overlay,
+                    write,
+                    &guard,
+                    &live,
+                )
+                .unwrap()
+                .unwrap()
+            },
+            read_cell: |overlay, proof, output, guard| {
+                let target_proof = if target_key.kind == GovernanceRecordKindV1::Identity {
+                    proof
+                } else {
+                    &proposal_base
+                };
+                read_qualified_governance_cell_overlay_v1(
                     GovernanceCellRequestV1 {
                         key: target_key,
                         cell,
                         qualification: target_proof,
                     },
-                    &mut overlay,
+                    overlay,
                     1 << 20,
-                    &mut output,
+                    output,
                     &guard,
                     &live,
                 )
-                .unwrap();
-                assert_eq!(value, expected_value);
-                assert_eq!(output, expected_bytes.as_bytes());
-                assert_eq!(writes.get(), 0);
-                assert!(reads.get() > 1);
-                getter_n.set(reads.get());
-            } else {
-                let result = change_qualified_governance_cell_v1(
+                .unwrap()
+            },
+            noop_change: |overlay, write, proof, guard| {
+                let target_proof = if target_key.kind == GovernanceRecordKindV1::Identity {
+                    proof
+                } else {
+                    &proposal_base
+                };
+                change_qualified_governance_cell_v1(
                     GovernanceCellChangeV1 {
                         key: target_key,
                         cell,
@@ -287,36 +224,12 @@ fn check_noop_boundary(long_text: bool) {
                         max_current_payload_bytes: 1 << 20,
                         max_pending_node_bytes: 4 << 20,
                     },
-                    &mut overlay,
-                    &mut write,
+                    overlay,
+                    write,
                     &guard,
                     &live,
-                );
-                assert_eq!(reads.get(), getter_n.get() + 1);
-                if mode == 1 {
-                    assert!(result.unwrap().is_none());
-                    assert_eq!(writes.get(), getter_n.get() + 1);
-                } else {
-                    assert!(matches!(
-                        result,
-                        Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Cancelled))
-                    ));
-                    let guard = overlay.transaction.guard();
-                    assert!(matches!(
-                        tx.seal(&guard, &live, 1),
-                        Err(ExecutionError::Aborted)
-                    ));
-                    continue;
-                }
-            }
-            let guard = overlay.transaction.guard();
-            let sealed = tx.seal(&guard, &live, 1).unwrap();
-            assert_eq!(sealed.record.writes.len(), 1);
-        }
-        eprintln!(
-            "governance overlay cell={cell:?}: independent getter N={}, NoOp N+1={}",
-            getter_n.get(),
-            getter_n.get() + 1
+                )
+            },
         );
     }
 }

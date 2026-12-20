@@ -48,6 +48,8 @@
   - 无需按 `ratio_bps` / `bucket_id` 规则补差额；但 runtime 执行仍必须保留该算法，避免未来变更 supply 时出现手工舍入漂移。
 
 ## 3. Slot Registry
+> 所有 `msig.*.v1` 行的 `current_value` 统一为：`threshold_ed25519=2-of-3`、public-only signer set 已冻结；governance account 仍为 `TBD_BEFORE_MINT`（见 §3A）。
+
 | slot_id | expected_object | current_value | freeze_requirement | status |
 | --- | --- | --- | --- | --- |
 | `acct.team_core_vesting.v1` | team core vesting recipient account | `TBD_BEFORE_MINT` | 必须绑定真实 recipient account | `pending_binding` |
@@ -57,14 +59,14 @@
 | `acct.ecosystem_governance.v1` | ecosystem governance account | `TBD_BEFORE_MINT` | 必须绑定真实 governance account | `pending_binding` |
 | `acct.security_council_reserve.v1` | security reserve account | `TBD_BEFORE_MINT` | 必须绑定真实 security reserve account | `pending_binding` |
 | `acct.foundation_ops.v1` | ops reserve account | `TBD_BEFORE_MINT` | 必须绑定真实 ops reserve account | `pending_binding` |
-| `msig.genesis.v1` | genesis controller multisig | `threshold_ed25519=2-of-3`、public-only signer set 已冻结；governance account 仍为 `TBD_BEFORE_MINT` | 必须绑定真实 genesis governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
-| `msig.team_core.v1` | team multisig / beneficiary controller | `threshold_ed25519=2-of-3`、public-only signer set 已冻结；governance account 仍为 `TBD_BEFORE_MINT` | 必须绑定真实 team multisig account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
-| `msig.reward_reserve.v1` | reward reserve multisig | `threshold_ed25519=2-of-3`、public-only signer set 已冻结；governance account 仍为 `TBD_BEFORE_MINT` | 必须绑定真实 reward reserve governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
-| `msig.node_committee.v1` | node service committee | `threshold_ed25519=2-of-3`、public-only signer set 已冻结；governance account 仍为 `TBD_BEFORE_MINT` | 必须绑定真实 node committee governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
-| `msig.staking_governance.v1` | staking governance multisig | `threshold_ed25519=2-of-3`、public-only signer set 已冻结；governance account 仍为 `TBD_BEFORE_MINT` | 必须绑定真实 staking governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
-| `msig.ecosystem_governance.v1` | ecosystem governance multisig | `threshold_ed25519=2-of-3`、public-only signer set 已冻结；governance account 仍为 `TBD_BEFORE_MINT` | 必须绑定真实 ecosystem governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
-| `msig.security_council.v1` | security council multisig | `threshold_ed25519=2-of-3`、public-only signer set 已冻结；governance account 仍为 `TBD_BEFORE_MINT` | 必须绑定真实 security council governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
-| `msig.foundation_ops.v1` | ops multisig | `threshold_ed25519=2-of-3`、public-only signer set 已冻结；governance account 仍为 `TBD_BEFORE_MINT` | 必须绑定真实 ops governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
+| `msig.genesis.v1` | genesis controller multisig | 见表前冻结说明 | 必须绑定真实 genesis governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
+| `msig.team_core.v1` | team multisig / beneficiary controller | 见表前冻结说明 | 必须绑定真实 team multisig account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
+| `msig.reward_reserve.v1` | reward reserve multisig | 见表前冻结说明 | 必须绑定真实 reward reserve governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
+| `msig.node_committee.v1` | node service committee | 见表前冻结说明 | 必须绑定真实 node committee governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
+| `msig.staking_governance.v1` | staking governance multisig | 见表前冻结说明 | 必须绑定真实 staking governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
+| `msig.ecosystem_governance.v1` | ecosystem governance multisig | 见表前冻结说明 | 必须绑定真实 ecosystem governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
+| `msig.security_council.v1` | security council multisig | 见表前冻结说明 | 必须绑定真实 security council governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
+| `msig.foundation_ops.v1` | ops multisig | 见表前冻结说明 | 必须绑定真实 ops governance account，并保持 §3A signer set 不变，除非重走 ceremony | `pending_binding` |
 
 ## 3A. Controller Signer Policy Freeze（public-only）
 - Freeze Source:

@@ -8,7 +8,7 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-12-17
+- Last reviewed：2026-12-19
 - 专业域权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)
 
 本文按 #6507 原样承接根 PRD [`prd.md`](prd.md) 原第 8 节（既有节点经济合同的结果接收），保留全部既有 REQ/SC/AC 锚点、Trace ID 与验收边界。
@@ -37,11 +37,11 @@
 
 Trace ID: O7-REQ-118e8c96-669b-4b11-bbec-a32831803e16
 
-适用范围与成功标准：为自身 Agent 模拟是基础义务，不直接获奖励；代跑离线节点、世界维护、有效存储和合格在线仅按原专业规则进入积分计算。接收[既有专业义务](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-eligibility)。
+适用范围与成功标准：为自身 Agent 模拟是基础义务，不直接获奖励；代跑离线节点、世界维护、有效存储和合格在线仅按原专业规则进入积分计算。接收[既有专业义务][r1]。
 
 - 对应验收：[AC-WR-ECONOMIC-POINTS-ELIGIBILITY](#ac-wr-economic-points-eligibility)。
-- 系统设计状态：未核实
-- 系统设计依据：[基础义务与合格额外贡献分离有限设计](../../p2p/node/node-contribution-points.design.md#des-economic-points-eligibility)。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[基础义务与合格额外贡献分离有限设计](../../p2p/node/node-contribution-points.design.md#des-economic-points-eligibility)（配对设计 §2.1/#des-economic-points-eligibility/§11.1 已承接 `self_sim` 基础义务分离与代跑/维护/有效存储/合格在线计分边界；真实网络采样可信性与反女巫审计仍属外部前提）。
 - 实现状态：部分实现
 - 实现与验证依据：真实build_settlement仅计算代跑/维护，self_sim用于基础义务惩罚；完整采样可信性与所有角色画像运行未核实。源码/测试定位：[`P-points-base`](#economic-shared-baselines)。
 - 剩余范围：同[待核基线](#economic-shared-baselines)；不能推出所有玩家获益、实际采样可信或公开网络安全。
@@ -51,18 +51,18 @@ Trace ID: O7-REQ-118e8c96-669b-4b11-bbec-a32831803e16
 
 Trace refs: O7-REQ-118e8c96-669b-4b11-bbec-a32831803e16；覆盖要求：[REQ-WR-ECONOMIC-POINTS-ELIGIBILITY](#req-wr-economic-points-eligibility)。
 
-在[原专业条件与场景](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-eligibility)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条基础义务与合格额外贡献分离；实际证据至少保留原贡献画像、输入、资格与得分对账，不能推出所有玩家获益、实际采样可信或公开网络安全。
+在[原专业条件与场景][r1]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条基础义务与合格额外贡献分离；实际证据至少保留原贡献画像、输入、资格与得分对账，不能推出所有玩家获益、实际采样可信或公开网络安全。
 
 <a id="req-wr-economic-points-allocation"></a>
 ### REQ-WR-ECONOMIC-POINTS-ALLOCATION：固定双池的确定性且不重复分配
 
 Trace ID: O7-REQ-1bd30efb-22b7-403e-94f6-fe0a2efde4a2
 
-适用范围与成功标准：两个固定 epoch 池分别按原合格正得分分配，独立存储池启用时主池排除存储权重；允许未分配余额，保持守恒、排序、惩罚效果和累计单调。接收[既有专业义务](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-allocation)。
+适用范围与成功标准：两个固定 epoch 池分别按原合格正得分分配，独立存储池启用时主池排除存储权重；允许未分配余额，保持守恒、排序、惩罚效果和累计单调。接收[既有专业义务][r2]。
 
 - 对应验收：[AC-WR-ECONOMIC-POINTS-ALLOCATION](#ac-wr-economic-points-allocation)。
-- 系统设计状态：未核实
-- 系统设计依据：[固定双池的确定性且不重复分配有限设计](../../p2p/node/node-contribution-points.design.md#des-economic-points-allocation)。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[固定双池的确定性且不重复分配有限设计](../../p2p/node/node-contribution-points.design.md#des-economic-points-allocation)（配对设计 §2.1/#des-economic-points-allocation/§11.1 已承接主池与独立存储池互斥权重、未分配余额守恒与累计单调合同；经济参数调优与多配置运行验收仍属外部前提）。
 - 实现状态：部分实现
 - 实现与验证依据：settle_epoch分别调用主/存储池分配并checked累计；3节点2epoch、严格阈值与独立存储池全部配置运行未核实。源码/测试定位：[`P-points-base`](#economic-shared-baselines)。
 - 剩余范围：同[待核基线](#economic-shared-baselines)；不调整预算/权重/阈值，不证明实际数值平衡。
@@ -72,18 +72,18 @@ Trace ID: O7-REQ-1bd30efb-22b7-403e-94f6-fe0a2efde4a2
 
 Trace refs: O7-REQ-1bd30efb-22b7-403e-94f6-fe0a2efde4a2；覆盖要求：[REQ-WR-ECONOMIC-POINTS-ALLOCATION](#req-wr-economic-points-allocation)。
 
-在[原专业条件与场景](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-allocation)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条固定双池分配、存储权重排除与守恒单调；实际证据至少保留逐epoch/node得分、两池分配及预算差额，不调整预算/权重/阈值，不证明实际数值平衡。
+在[原专业条件与场景][r2]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条固定双池分配、存储权重排除与守恒单调；实际证据至少保留逐epoch/node得分、两池分配及预算差额，不调整预算/权重/阈值，不证明实际数值平衡。
 
 <a id="req-wr-economic-points-recovery"></a>
 ### REQ-WR-ECONOMIC-POINTS-RECOVERY：epoch结算与恢复不重复入账
 
 Trace ID: O7-REQ-54617172-fa9b-4efe-a058-b327ce348407
 
-适用范围与成功标准：同一 epoch/node 结算幂等；采样或快照写入不直接增加奖励，恢复、重复tick与replay只能复现结果；不可读collector状态须可观测降级，不是资产对账成功。接收[既有专业义务](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-recovery)。
+适用范围与成功标准：同一 epoch/node 结算幂等；采样或快照写入不直接增加奖励，恢复、重复tick与replay只能复现结果；不可读collector状态须可观测降级，不是资产对账成功。接收[既有专业义务][r3]。
 
 - 对应验收：[AC-WR-ECONOMIC-POINTS-RECOVERY](#ac-wr-economic-points-recovery)。
-- 系统设计状态：未核实
-- 系统设计依据：[epoch结算与恢复不重复入账有限设计](../../p2p/node/node-contribution-points.design.md#des-economic-points-recovery)。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[epoch结算与恢复不重复入账有限设计](../../p2p/node/node-contribution-points.design.md#des-economic-points-recovery)（配对设计 §2.1/#des-economic-points-recovery/§11.1 已承接同 `epoch/node` 结算幂等、collector 快照恢复去重与不可读状态可观测降级；多节点崩溃窗口与生产 custody 恢复仍待闭合）。
 - 实现状态：部分实现
 - 实现与验证依据：worker实际载入/保存collector snapshot，collector恢复ledger/epoch/cursor，mint准备层拒绝相同epoch/node重复记录，直接覆盖恢复与去重子义务；多节点崩溃窗口、降级后重复提交与replay全矩阵仍未核清。源码/测试定位：[`P-points-base` 及 `publication:137–160`](#economic-shared-baselines)；[reward_runtime_worker.rs:216–231](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/reward_runtime_worker.rs#L216-L231)；[reward_runtime_worker.rs:546–573](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/reward_runtime_worker.rs#L546-L573)；[node_points_runtime.rs:275–323](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/node_points_runtime.rs#L275-L323)。
 - 剩余范围：同[待核基线](#economic-shared-baselines)；runtime closure草案未完整吸收；不证明已结算资产安全恢复或生产custody。
@@ -93,18 +93,18 @@ Trace ID: O7-REQ-54617172-fa9b-4efe-a058-b327ce348407
 
 Trace refs: O7-REQ-54617172-fa9b-4efe-a058-b327ce348407；覆盖要求：[REQ-WR-ECONOMIC-POINTS-RECOVERY](#req-wr-economic-points-recovery)。
 
-在[原专业条件与场景](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-recovery)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条同一 epoch/node 结算幂等、恢复/replay 仅复现结果与不可读状态可观测降级；实际证据至少保留恢复前后ledger、settlement及降级记录，runtime closure草案未完整吸收，不证明已结算资产安全恢复或生产custody。
+在[原专业条件与场景][r3]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条同一 epoch/node 结算幂等、恢复/replay 仅复现结果与不可读状态可观测降级；实际证据至少保留恢复前后ledger、settlement及降级记录，runtime closure草案未完整吸收，不证明已结算资产安全恢复或生产custody。
 
 <a id="req-wr-economic-points-asset-gates"></a>
 ### REQ-WR-ECONOMIC-POINTS-ASSET-GATES：积分与独立资产路径保持门禁
 
 Trace ID: O7-REQ-45b12bd9-9d07-4bbf-86bc-2a85af07d5f5
 
-适用范围与成功标准：积分进入PowerCredit与主链Token bridge是两条独立受治理路径，不是自动兑换或同一池；多激励并用仍需独立审查重复奖励。接收[既有专业义务](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-asset-gates)。
+适用范围与成功标准：积分进入PowerCredit与主链Token bridge是两条独立受治理路径，不是自动兑换或同一池；多激励并用仍需独立审查重复奖励。接收[既有专业义务][r4]。
 
 - 对应验收：[AC-WR-ECONOMIC-POINTS-ASSET-GATES](#ac-wr-economic-points-asset-gates)。
-- 系统设计状态：未核实
-- 系统设计依据：[积分与独立资产路径保持门禁有限设计](../../p2p/node/node-contribution-points.design.md#des-economic-points-asset-gates)。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[积分与独立资产路径保持门禁有限设计](../../p2p/node/node-contribution-points.design.md#des-economic-points-asset-gates)（配对设计 §2.1/#des-economic-points-asset-gates/§11.1 已承接 `PowerCredit` 与主链 Token bridge 双账本独立预算/去重门禁；跨激励重复奖励治理审批与正式兑付开启仍属外部治理前提）。
 - 实现状态：部分实现
 - 实现与验证依据：生产settlement准备分别对PowerCredit使用reward_asset_config及签名mint记录，对主Token bridge使用独立epoch issuance的node_service预算、分配总额与重复epoch守卫，直接支持资产路径不同账本/门禁子范围；两路径完整治理授权、非自动兑换策略及多激励重复奖励的独立审批仍未核清。源码/测试定位：[`P-points-base` 及 `publication:27–60/137–160`](#economic-shared-baselines)；[node_points_settlement_publication.rs:227–279](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/node_points_settlement_publication.rs#L227-L279)。
 - 剩余范围：同[待核基线](#economic-shared-baselines)；不启用资产，不调整兑换比例或发行分桶，不证明兑付readiness。
@@ -114,18 +114,18 @@ Trace ID: O7-REQ-45b12bd9-9d07-4bbf-86bc-2a85af07d5f5
 
 Trace refs: O7-REQ-45b12bd9-9d07-4bbf-86bc-2a85af07d5f5；覆盖要求：[REQ-WR-ECONOMIC-POINTS-ASSET-GATES](#req-wr-economic-points-asset-gates)。
 
-在[原专业条件与场景](../../p2p/node/node-contribution-points.prd.md#economic-contract-points-asset-gates)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条 PowerCredit 与主链 Token bridge 独立受治理路径及重复奖励独立审查；实际证据至少保留每条路径预算/授权/拒绝与独立审查记录，不启用资产，不调整兑换比例或发行分桶，不证明兑付readiness。
+在[原专业条件与场景][r4]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条 PowerCredit 与主链 Token bridge 独立受治理路径及重复奖励独立审查；实际证据至少保留每条路径预算/授权/拒绝与独立审查记录，不启用资产，不调整兑换比例或发行分桶，不证明兑付readiness。
 
 <a id="req-wr-economic-power-ledger"></a>
 ### REQ-WR-ECONOMIC-POWER-LEDGER：贡献形成受限协议资产账本
 
 Trace ID: O7-REQ-c0f136a1-3baf-497e-a0ec-622e745024d0
 
-适用范围与成功标准：PowerCredit保持不可直接转账的受限协议资产；按原积分换算和mint记录形成可追溯余额，不扩展通用交易市场。接收[既有专业义务](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-ledger)。
+适用范围与成功标准：PowerCredit保持不可直接转账的受限协议资产；按原积分换算和mint记录形成可追溯余额，不扩展通用交易市场。接收[既有专业义务][r5]。
 
 - 对应验收：[AC-WR-ECONOMIC-POWER-LEDGER](#ac-wr-economic-power-ledger)。
-- 系统设计状态：未核实
-- 系统设计依据：[贡献形成受限协议资产账本有限设计](../../p2p/node/node-redeemable-power-asset.design.md#des-economic-power-ledger)。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[贡献形成受限协议资产账本有限设计](../../p2p/node/node-redeemable-power-asset.design.md#des-economic-power-ledger)（配对设计 §2.1/#des-economic-power-ledger/§11.1 已承接不可直接转账受限资产、`points_per_credit` 换算与可追溯 mint 记录；全入口禁转排除与跨版本 replay 账本审计仍待验证）。
 - 实现状态：部分实现
 - 实现与验证依据：实际mint准备按source_awarded_points/points_per_credit限制credits，为各node生成power_credit_balance/total_minted及可追溯mint records后安装，直接覆盖积分换算到资产账本子范围；不可直接转账的全部入口排除、快照/replay完整账本核对尚未核清，不扩大市场或兑付承诺。源码/测试定位：[`P-power-base`](#economic-shared-baselines)；[node_points_settlement_publication.rs:121–225](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/node_points_settlement_publication.rs#L121-L225)；[node_points_settlement_publication.rs:371–394](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/node_points_settlement_publication.rs#L371-L394)；[reward_runtime_settlement.rs:9–21](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/reward_runtime_settlement.rs#L9-L21)。
 - 剩余范围：同[待核基线](#economic-shared-baselines)；不更改兑换率，不新增转账/市场或当前可兑现承诺。
@@ -135,7 +135,7 @@ Trace ID: O7-REQ-c0f136a1-3baf-497e-a0ec-622e745024d0
 
 Trace refs: O7-REQ-c0f136a1-3baf-497e-a0ec-622e745024d0；覆盖要求：[REQ-WR-ECONOMIC-POWER-LEDGER](#req-wr-economic-power-ledger)。
 
-在[原专业条件与场景](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-ledger)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条受限协议资产不可直接转账与积分换算可追溯账本；实际证据至少保留积分/credits换算与mint/balance/record对账，不更改兑换率，不新增转账/市场或当前可兑现承诺。
+在[原专业条件与场景][r5]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条受限协议资产不可直接转账与积分换算可追溯账本；实际证据至少保留积分/credits换算与mint/balance/record对账，不更改兑换率，不新增转账/市场或当前可兑现承诺。
 
 <a id="req-wr-economic-power-redemption"></a>
 ### REQ-WR-ECONOMIC-POWER-REDEMPTION：全部条件成立才燃烧资产并增加目标电力
@@ -145,8 +145,8 @@ Trace ID: O7-REQ-a061488d-5b14-489a-af77-ed3f6f75f1bb
 适用范围与成功标准：兑换沿原余额、nonce、最小量、epoch储备与上限条件；成功须扣资产、扣储备与增加指定Agent电力一致，失败不得伪装兑付成功。接收[既有专业义务][econ-pow-red]。
 
 - 对应验收：[AC-WR-ECONOMIC-POWER-REDEMPTION](#ac-wr-economic-power-redemption)。
-- 系统设计状态：未核实
-- 系统设计依据：[全部条件成立才燃烧资产并增加目标电力有限设计](../../p2p/node/node-redeemable-power-asset.design.md#des-economic-power-redemption)。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[全部条件成立才燃烧资产并增加目标电力有限设计](../../p2p/node/node-redeemable-power-asset.design.md#des-economic-power-redemption)（配对设计 §2.1/#des-economic-power-redemption/§11.1 已承接余额、nonce、最小量、epoch 储备/上限前置及扣资产、减储备、加指定 Agent 电力的一致投影；跨节点重放与生产治理组合仍待闭合）。
 - 实现状态：部分实现
 - 实现与验证依据：实际worker签名并提交RedeemPowerSigned；PowerRedeemed准备层校验nonce、credit、reserve、epoch cap、目标存在与溢出后才生成扣credit/减reserve/加目标电力投影，直接覆盖兑换守卫和余额变化子义务；完整授权/治理组合、跨节点恢复与重放矩阵未核清。源码/测试定位：[`P-power-base`](#economic-shared-baselines)；[reward_runtime_settlement.rs:23–109](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/reward_runtime_settlement.rs#L23-L109)；[power_redemption_publication.rs:78–206](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/power_redemption_publication.rs#L78-L206)。
 - 剩余范围：同[待核基线](#economic-shared-baselines)；不改额度、目标、权限或承诺当前服务可用。
@@ -163,11 +163,11 @@ Trace refs: O7-REQ-a061488d-5b14-489a-af77-ed3f6f75f1bb；覆盖要求：[REQ-WR
 
 Trace ID: O7-REQ-85c5baeb-e05a-4924-9024-e05f1903bd2a
 
-适用范围与成功标准：v1仅历史可重算摘要；v2与兑换签名依既有治理策略和绑定执行，缺少密钥、绑定或所需策略条件时fail closed。接收[既有专业义务](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-signature)。
+适用范围与成功标准：v1仅历史可重算摘要；v2与兑换签名依既有治理策略和绑定执行，缺少密钥、绑定或所需策略条件时fail closed。接收[既有专业义务][r6]。
 
 - 对应验收：[AC-WR-ECONOMIC-POWER-SIGNATURE](#ac-wr-economic-power-signature)。
-- 系统设计状态：未核实
-- 系统设计依据：[签名治理条件不足必须拒绝有限设计](../../p2p/node/node-redeemable-power-asset.design.md#des-economic-power-signature)。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[签名治理条件不足必须拒绝有限设计](../../p2p/node/node-redeemable-power-asset.design.md#des-economic-power-signature)（配对设计 §2.1/#des-economic-power-signature/§11.1 已承接 v1 历史摘要隔离及 v2/兑换签名缺失密钥、绑定或策略时 fail-closed 合同；HSM/KMS 与跨组织 custody 不在本设计覆盖内）。
 - 实现状态：部分实现
 - 实现与验证依据：mint生产准备层实际调用基于state的签名校验并拒绝invalid；worker绑定身份后签署并提交RedeemPowerSigned，直接覆盖部分签名守卫，不只是签名工具存在；完整governance/emergency/authority策略和恢复矩阵仍未核清。源码/测试定位：[`P-power-base` 及 `publication:137–160`](#economic-shared-baselines)（`143–160` 签名分支）；[reward_runtime_settlement.rs:23–104](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/reward_runtime_settlement.rs#L23-L104)。
 - 剩余范围：同[待核基线](#economic-shared-baselines)；不接触密钥，不证明HSM/KMS或跨组织custody。
@@ -177,18 +177,18 @@ Trace ID: O7-REQ-85c5baeb-e05a-4924-9024-e05f1903bd2a
 
 Trace refs: O7-REQ-85c5baeb-e05a-4924-9024-e05f1903bd2a；覆盖要求：[REQ-WR-ECONOMIC-POWER-SIGNATURE](#req-wr-economic-power-signature)。
 
-在[原专业条件与场景](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-signature)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条 v1 摘要边界与 v2/兑换签名缺密钥、绑定或策略时 fail closed；实际证据至少保留版本化载荷、绑定/策略与拒绝结果，不接触密钥，不证明HSM/KMS或跨组织custody。
+在[原专业条件与场景][r6]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条 v1 摘要边界与 v2/兑换签名缺密钥、绑定或策略时 fail closed；实际证据至少保留版本化载荷、绑定/策略与拒绝结果，不接触密钥，不证明HSM/KMS或跨组织custody。
 
 <a id="req-wr-economic-power-audit"></a>
 ### REQ-WR-ECONOMIC-POWER-AUDIT：审计与恢复检测异常而不自动修复
 
 Trace ID: O7-REQ-9804d9d7-2c75-475f-b321-5c4ed36276b5
 
-适用范围与成功标准：mint/burn/balance/record与快照/replay保持一致；invariant report用于检测而非自动修复，旧快照可读取不免除签名策略与报告复核。接收[既有专业义务](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-audit)。
+适用范围与成功标准：mint/burn/balance/record与快照/replay保持一致；invariant report用于检测而非自动修复，旧快照可读取不免除签名策略与报告复核。接收[既有专业义务][r7]。
 
 - 对应验收：[AC-WR-ECONOMIC-POWER-AUDIT](#ac-wr-economic-power-audit)。
-- 系统设计状态：未核实
-- 系统设计依据：[审计与恢复检测异常而不自动修复有限设计](../../p2p/node/node-redeemable-power-asset.design.md#des-economic-power-audit)。
+- 系统设计状态：部分覆盖
+- 系统设计依据：[审计与恢复检测异常而不自动修复有限设计](../../p2p/node/node-redeemable-power-asset.design.md#des-economic-power-audit)（配对设计 §2.1/#des-economic-power-audit/§11.1 已承接只读 invariant report 检测 mint/burn/balance/signature 异常且不自动改写状态；旧快照策略人工复核与生产恢复仍属外部前提）。
 - 实现状态：部分实现
 - 实现与验证依据：公开只读invariant report检查node/global的mint-burn-balance关系及mint签名，仅累积violations而不改state；真实reward worker调用report.is_ok更新metrics，直接覆盖异常检测不自动修复子义务；旧快照签名策略、跨节点/replay恢复一致性与人工报告复核仍未核清。源码/测试定位：[`P-power-base`](#economic-shared-baselines)；[resources.rs:352–436](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/resources.rs#L352-L436)；[reward_runtime_worker.rs:447–461](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/reward_runtime_worker.rs#L447-L461)；[reward_asset_core.rs:316–393](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/reward_asset_core.rs#L316-L393)。
 - 剩余范围：同[待核基线](#economic-shared-baselines)；不证明mainnet或生产恢复，不恢复历史viewer flags入口。
@@ -198,7 +198,7 @@ Trace ID: O7-REQ-9804d9d7-2c75-475f-b321-5c4ed36276b5
 
 Trace refs: O7-REQ-9804d9d7-2c75-475f-b321-5c4ed36276b5；覆盖要求：[REQ-WR-ECONOMIC-POWER-AUDIT](#req-wr-economic-power-audit)。
 
-在[原专业条件与场景](../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-audit)适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条账本/快照/replay 一致性、invariant report 只检测不自动修复及旧快照策略复核；实际证据至少保留快照前后状态、invariant report与策略复核，不证明mainnet或生产恢复，不恢复历史viewer flags入口。
+在[原专业条件与场景][r7]适用的固定候选中按[原验收约定](#economic-shared-baselines)逐项核验上条账本/快照/replay 一致性、invariant report 只检测不自动修复及旧快照策略复核；实际证据至少保留快照前后状态、invariant report与策略复核，不证明mainnet或生产恢复，不恢复历史viewer flags入口。
 
 <a id="req-wr-economic-genesis-allocation"></a>
 ### REQ-WR-ECONOMIC-GENESIS-ALLOCATION：冻结分配可核算到各bucket与recipient
@@ -308,3 +308,10 @@ Trace refs: O7-REQ-e84d3e5c-af7c-4293-8d02-3b466af6dbfa；覆盖要求：[REQ-WR
 [econ-gen-frz]: ../../p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#economic-contract-genesis-freeze
 [econ-gen-rwd]: ../../p2p/token/mainchain-token-genesis-and-contributor-reward.prd.md#economic-contract-genesis-reward
 [econ-pow-red]: ../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-redemption
+[r1]: ../../p2p/node/node-contribution-points.prd.md#economic-contract-points-eligibility
+[r2]: ../../p2p/node/node-contribution-points.prd.md#economic-contract-points-allocation
+[r3]: ../../p2p/node/node-contribution-points.prd.md#economic-contract-points-recovery
+[r4]: ../../p2p/node/node-contribution-points.prd.md#economic-contract-points-asset-gates
+[r5]: ../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-ledger
+[r6]: ../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-signature
+[r7]: ../../p2p/node/node-redeemable-power-asset.prd.md#economic-contract-power-audit

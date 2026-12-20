@@ -1,4 +1,4 @@
-ci_version = "1.4.0"
+ci_version = "1.5.0"
 carrier_kind = "rust-cli-v1"
 
 [images]
@@ -24,9 +24,9 @@ default_runner = "ubuntu-24.04"
 candidate_cache_mode = "read-only"
 full_schedule_cron = "17,37,57 * * * *"
 rust_template_path = "ci/workflows/rust.yml.tmpl"
-rust_template_sha256 = "4d3e51b3463ffc8a66d04c98ea8b3c5e7519a1f4997e47bd4312626526bc74af"
+rust_template_sha256 = "8a0556599c85c1ebf75cd66684d1cd60df0af610bbc21f1f61e0bda0df281411"
 rust_full_template_path = "ci/workflows/rust-full.yml.tmpl"
-rust_full_template_sha256 = "091b9808e5009f3c4b05d8d8d44a1f99dfd2ec17d53e5e5237fccd37e72aa715"
+rust_full_template_sha256 = "8c696533499ae77d3aeaa1a1b6aeff890401a61d1c90b0e77fdaa54ba7bf7cbb"
 
 [static_topology_projection.select]
 runner = "ubuntu-24.04"
