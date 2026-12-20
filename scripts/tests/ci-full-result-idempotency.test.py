@@ -34,13 +34,17 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-A = _base.A
-B = _base.B
-CONFIG = _base.CONFIG
-History = _base.History
-Response = _base.Response
-fixture = _base.fixture
-module = _base.module
+for _k, _v in list(_base.__dict__.items()):
+    if not _k.startswith("__"):
+        globals().setdefault(_k, _v)
+
+
+def load_tests(loader, tests, pattern):
+    suite = unittest.TestSuite()
+    for _cls in list(globals().values()):
+        if isinstance(_cls, type) and issubclass(_cls, unittest.TestCase) and _cls is not unittest.TestCase and _cls.__module__ == __name__:
+            suite.addTests(loader.loadTestsFromTestCase(_cls))
+    return suite
 
 
 class SameShaIdempotencyAndCircuitBreakerTests(unittest.TestCase):

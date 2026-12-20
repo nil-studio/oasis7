@@ -1502,13 +1502,17 @@ class PublicationSource(unittest.TestCase):
 
 
 _IDEM_PATH = Path(__file__).with_name("ci-full-result-idempotency.test.py").resolve()
-if not any(getattr(m, "__file__", None) and Path(m.__file__).resolve() == _IDEM_PATH for m in list(sys.modules.values())):
+_idem = next(
+    (m for m in list(sys.modules.values()) if getattr(m, "__file__", None) and Path(m.__file__).resolve() == _IDEM_PATH),
+    None,
+)
+if _idem is None:
     _IDEM_SPEC = importlib.util.spec_from_file_location("ci_full_result_idempotency", _IDEM_PATH)
     _idem = importlib.util.module_from_spec(_IDEM_SPEC)
     sys.modules["ci_full_result_idempotency"] = _idem
     _IDEM_SPEC.loader.exec_module(_idem)
-    for _cls_name in ("SameShaIdempotencyAndCircuitBreakerTests", "ReadRetries", "CollectionRecovery", "HealthAndConsumers", "MainFastRangeRecoveryTests", "DualWorkflowIdentityTests"):
-        globals()[_cls_name] = getattr(_idem, _cls_name)
+for _cls_name in ("SameShaIdempotencyAndCircuitBreakerTests", "ReadRetries", "CollectionRecovery", "HealthAndConsumers", "MainFastRangeRecoveryTests", "DualWorkflowIdentityTests"):
+    globals()[_cls_name] = getattr(_idem, _cls_name)
 
 
 if __name__ == "__main__":
