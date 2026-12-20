@@ -218,6 +218,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'native-trusted': 135,
                 'cache-maintenance': 5,
                 'package': 20,
+                'await-preview-full': 190,
                 'publish-preview': 10,
             },
             '.github/workflows/hosted-login-linux-build.yml': {

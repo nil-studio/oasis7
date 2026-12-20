@@ -615,10 +615,10 @@ jobs:
             output/oasis7-ecs-linux-x64-*.tar.gz.sha256
           if-no-files-found: error
 
-  publish-preview:
+  await-preview-full:
     needs: [package, native-trusted]
     if: >-
-      always() && !cancelled() && inputs.publish_preview && !inputs.canonical_only_web &&
+      always() && !cancelled() && inputs.publish_preview && !inputs.rollback_preview && !inputs.canonical_only_web &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
       ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success') ||
@@ -626,16 +626,12 @@ jobs:
     permissions:
       contents: read
       actions: read
-      id-token: write
       packages: read
-    concurrency:
-      group: ecs-preview-channel-publisher
-      cancel-in-progress: false
-    environment: ecs-preview-publisher
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    container:
-      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:601ae38f3fe1fc5088f423d95135ad916df6206b222f2ed6892f894bcd40a899
+    timeout-minutes: 190
+    cache-mode: none
+    container: &ecs-preview-container
+      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:c6c9d59e68c10d4b2a6005ae187b7d46aeb75209705c7b76b0de7b7930bc48ec
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -649,6 +645,57 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Select the immutable Full verifier
+        run: bash scripts/ecs-preview-full-result.sh >> "$GITHUB_ENV"
+      - name: Wait for a matching active Full attempt before entering the publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_WORKFLOW_SHA: ${{ github.workflow_sha }}
+          RETAINED_RELEASE: ${{ inputs.retained_release }}
+        run: |
+          set -euo pipefail
+          source="$GITHUB_SHA"
+          if [[ -n "$RETAINED_RELEASE" ]]; then
+            [[ "$RETAINED_RELEASE" =~ ^[0-9a-f]{40}/[1-9][0-9]*-[1-9][0-9]*$ ]]
+            source="${RETAINED_RELEASE%%/*}"
+          fi
+          python3 scripts/ecs-preview-wait-full.py --source "$source"
+          python3 scripts/ci-full-result.py verify --source "$source"
+
+  publish-preview:
+    needs: [package, native-trusted, await-preview-full]
+    if: >-
+      always() && !cancelled() && inputs.publish_preview && !inputs.canonical_only_web &&
+      github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+      ((!inputs.rollback_preview && needs.await-preview-full.result == 'success') ||
+       (inputs.rollback_preview && inputs.retained_release != '' && needs.await-preview-full.result == 'skipped')) &&
+      ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success') ||
+       (inputs.retained_release != '' && needs.package.result == 'skipped' && needs.native-trusted.result == 'skipped'))
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      packages: read
+    concurrency:
+      group: ecs-preview-channel-publisher
+      cancel-in-progress: false
+    environment: ecs-preview-publisher
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container: *ecs-preview-container
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select the immutable Full verifier
+        if: ${{ !inputs.rollback_preview }}
+        run: bash scripts/ecs-preview-full-result.sh >> "$GITHUB_ENV"
       - name: Verify the preinstalled OSS publisher and trusted checkout
         run: |
           set -euo pipefail

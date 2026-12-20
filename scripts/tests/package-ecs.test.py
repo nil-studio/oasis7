@@ -22,6 +22,11 @@ spec.loader.exec_module(ecs)
 
 
 class PackageTests(unittest.TestCase):
+    def test_preview_rollback_cannot_silently_skip_publication_for_a_new_package(self):
+        with self.assertRaisesRegex(ValueError, "rollback requires a retained release"):
+            ecs.dispatch_plan(dict(package_profile="ecs", publish_preview=True, rollback_preview=True,
+                                   retained_release="", canonical_only_web=False))
+
     def test_tls_forwarder_clients_enforce_tls12_with_permissive_defaults(self):
         import ssl
 
@@ -1294,7 +1299,10 @@ class PackageTests(unittest.TestCase):
         self.assertIn("needs.native.result == 'skipped' && needs.native-trusted.result == 'success'", text)
         for section in (text.split("  web:\n", 1)[1].split("  native:", 1)[0], text.split("  native:\n", 1)[1].split("  native-trusted:", 1)[0]):
             self.assertIn("needs: plan", section)
-        self.assertEqual(text.count("ref: ${{ github.sha }}"), 6)
+        self.assertEqual(text.count("ref: ${{ github.sha }}"), 7)
+        waiter = text.split("  await-preview-full:\n", 1)[1].split("  publish-preview:\n", 1)[0]
+        self.assertIn("ref: ${{ github.sha }}", waiter)
+        self.assertIn("persist-credentials: false", waiter)
         maintenance = text.split("  cache-maintenance:\n", 1)[1].split("  package:\n", 1)[0]
         self.assertIn("needs: native-trusted", maintenance)
         self.assertIn("always() && !cancelled() && needs.native-trusted.result == 'success'", maintenance)

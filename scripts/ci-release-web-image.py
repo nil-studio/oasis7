@@ -107,9 +107,9 @@ PUBLISHED_CI_BASE_IMAGES = {
     },
     "ecs-oss-publisher": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher",
-        "digest": "sha256:601ae38f3fe1fc5088f423d95135ad916df6206b222f2ed6892f894bcd40a899",
-        "image_source": "38969bea559bafa8e247ff2014f6bf572b98b574",
-        "publication_run_id": 50070180651,
+        "digest": "sha256:c6c9d59e68c10d4b2a6005ae187b7d46aeb75209705c7b76b0de7b7930bc48ec",
+        "image_source": "b3e45ebe600d07520c6bdbc615350f3d7ef27ae2",
+        "publication_run_id": 50621810978,
     },
     "rust-package-runtime": {
         "repository": "ghcr.io/nil-studio/oasis7/ci-rust-package-runtime",
