@@ -7,6 +7,7 @@ ci_browser = "ghcr.io/nil-studio/oasis7/ci-browser@sha256:298acb6790e6943f36ffbd
 ci_build = "ghcr.io/nil-studio/oasis7/ci-build@sha256:5cec663aa6192ef5f8fdb4ed934ec9062621560209302d2d56555e798968a285"
 ci_codeql_rust = "ghcr.io/nil-studio/oasis7/ci-codeql-rust@sha256:5517129eeb1f50716bc176bcbbcc45daa65e95a0ab4c2a57f5cc1375277d7f27"
 ci_ecs_oss_publisher = "ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:601ae38f3fe1fc5088f423d95135ad916df6206b222f2ed6892f894bcd40a899"
+ci_cache_maintenance = "ghcr.io/nil-studio/oasis7/ci-runtime@sha256:76f486b77387c5ffe006ab8d758d207937acff4589cde51163035ef0ff32c2db"
 ci_runtime = "ghcr.io/nil-studio/oasis7/ci-runtime@sha256:c8c28e8ec6218efea5b0d4bc268c95392e2486f9246d78bb6e240f2656589700"
 ci_rust_build = "ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb"
 ci_rust_full_regression = "ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:d61c0b8676834eb65bb83faaa8783703587d22e17c9706abdae682de6982b757"
@@ -24,9 +25,9 @@ default_runner = "ubuntu-24.04"
 candidate_cache_mode = "read-only"
 full_schedule_cron = "17,37,57 * * * *"
 rust_template_path = "ci/workflows/rust.yml.tmpl"
-rust_template_sha256 = "8a0556599c85c1ebf75cd66684d1cd60df0af610bbc21f1f61e0bda0df281411"
+rust_template_sha256 = "7d09e9e9a5d99c678a66395672317c72fac380cbb1604199c54824ca0bec401b"
 rust_full_template_path = "ci/workflows/rust-full.yml.tmpl"
-rust_full_template_sha256 = "8c696533499ae77d3aeaa1a1b6aeff890401a61d1c90b0e77fdaa54ba7bf7cbb"
+rust_full_template_sha256 = "8da6217eea01b067049131664b6d5ebf11856f7efa93da2bc7c3d9bb46ad5d8c"
 
 [static_topology_projection.select]
 runner = "ubuntu-24.04"
@@ -83,8 +84,8 @@ command = "oasis7-ci execute-lane --lane full-serial-timing-pool --test-threads 
 enabled = true
 job_id = "cache-maintenance"
 runner = "ubuntu-24.04"
-image_role = "ci_rust_build"
-timeout_full_minutes = 30
+image_role = "ci_cache_maintenance"
+timeout_full_minutes = 5
 
 [static_topology_projection.terminal_gates]
 pr_gate_job = "required-gate"
