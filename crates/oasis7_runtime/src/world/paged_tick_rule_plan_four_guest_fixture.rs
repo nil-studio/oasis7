@@ -971,7 +971,7 @@ impl FourGuestPowerGovernedWorld {
                         },
                         contracts: CompileContracts {
                             columns: &columns,
-                            max_columns: 16,
+                            max_columns: 64,
                             required: &required,
                             settlements: &settlements,
                             ordered_writes: &ordered_writes,
