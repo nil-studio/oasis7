@@ -602,4 +602,83 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
             .as_deref(),
         Some("alliance.blue")
     );
+
+    // Regression 3 (PRRT_kwDORHhWec7GrNKU & PRRT_kwDORHhWec7GrNKW):
+    // Two distinct conflicts ("x" and "pending:x") sharing the same branch, checkpoint, and receipt ID
+    // must not collide on world-global material transfer IDs or overwrite each other's window progress!
+    reg(&mut w, "p1:0:0,p2:0:0,q1:0:0,q2:0:0");
+    site(
+        &mut w,
+        "loc-cp:site-cp-1:metal:d1",
+        (0, 0),
+        "a1,a2,a3,a4,d2,vendor-solo,p1,p2,q1,q2",
+    );
+    set_res(&mut w, "a1", 250, 250);
+    set_res(&mut w, "p1", 250, 250);
+    set_mat(&mut w, L::agent("a1"), "alloy_plate", 40);
+    set_mat(&mut w, L::agent("a1"), "hardware_part", 20);
+    set_mat(&mut w, L::agent("p1"), "alloy_plate", 40);
+    set_mat(&mut w, L::agent("p1"), "hardware_part", 20);
+    form(&mut w, "p1", "alliance.p", &["p2"]);
+    form(&mut w, "q1", "alliance.q", &["q2"]);
+    w.step().unwrap();
+    w.submit_action(Action::DeclareWar {
+        initiator_agent_id: "a1".into(),
+        war_id: "x".into(),
+        aggressor_alliance_id: "alliance.red".into(),
+        defender_alliance_id: "alliance.blue".into(),
+        objective: "site-cp-1".into(),
+        intensity: 1,
+    });
+    w.submit_action(Action::DeclareWar {
+        initiator_agent_id: "p1".into(),
+        war_id: "pending:x".into(),
+        aggressor_alliance_id: "alliance.p".into(),
+        defender_alliance_id: "alliance.q".into(),
+        objective: "site-cp-1".into(),
+        intensity: 1,
+    });
+    w.step().unwrap();
+    w.open_governed_conflict_for_war("x", "branch-main", 1, &["site-cp-1".into()], 15)
+        .unwrap();
+    w.open_governed_conflict_for_war("pending:x", "branch-main", 1, &["site-cp-1".into()], 15)
+        .unwrap();
+    // Advance "pending:x" first to close its current tick window.
+    assert_eq!(adv_win(&mut w, "pending:x"), Win::SupplyStarvedStreakBroken);
+    // Delivering and advancing "x" with the exact same receipt ID must NOT touch "pending:x"'s closed boundary
+    // AND next-tick delivery to "pending:x" with the exact same receipt ID must succeed without transfer_id mismatch!
+    w.deliver_physical_supply_to_conflict_checkpoint(
+        "x",
+        "site-cp-1",
+        "shared-rcpt-1",
+        "a1",
+        &L::agent("a1"),
+        4,
+        2,
+        0,
+        None,
+    )
+    .unwrap();
+    assert!(
+        w.advance_governed_conflict_checkpoint_window("pending:x")
+            .is_err()
+    );
+    assert_eq!(adv_win(&mut w, "x"), Win::AttackerControlSustained);
+    assert!(
+        w.advance_governed_conflict_checkpoint_window("pending:x")
+            .is_err()
+    );
+    w.step().unwrap();
+    w.deliver_physical_supply_to_conflict_checkpoint(
+        "pending:x",
+        "site-cp-1",
+        "shared-rcpt-1",
+        "p1",
+        &L::agent("p1"),
+        4,
+        2,
+        0,
+        None,
+    )
+    .unwrap();
 }

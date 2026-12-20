@@ -17,6 +17,13 @@ const CUSTODY_AGENT: &str = "__runtime_conflict_checkpoint_custody__";
 pub(in crate::world) const CONFLICT_WINDOW_PROGRESS_STATE_KEY: &str =
     "m4.conflict_logistics_window_progress.v1";
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(in crate::world) struct ConflictWindowProgressEntryV1 {
+    pub next_open_tick: WorldTime,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_delivery_tick: Option<WorldTime>,
+}
+
 fn inv(reason: impl Into<String>) -> WorldError {
     WorldError::ResourceBalanceInvalid {
         reason: reason.into(),
@@ -282,37 +289,60 @@ impl World {
                 .is_some_and(|w| self.governed_war_participants(w).is_some())
     }
 
-    fn read_conflict_progress_map(&self) -> BTreeMap<String, WorldTime> {
-        self.state
+    fn read_conflict_progress_map(&self) -> BTreeMap<String, ConflictWindowProgressEntryV1> {
+        let Some(b) = self
+            .state
             .module_states
             .get(CONFLICT_WINDOW_PROGRESS_STATE_KEY)
-            .and_then(|b| {
-                serde_json::from_slice::<BTreeMap<String, WorldTime>>(b)
-                    .or_else(|_| serde_cbor::from_slice(b))
-                    .ok()
+        else {
+            return BTreeMap::new();
+        };
+        if let Ok(m) = serde_json::from_slice::<BTreeMap<String, ConflictWindowProgressEntryV1>>(b)
+            .or_else(|_| serde_cbor::from_slice(b))
+        {
+            return m;
+        }
+        serde_json::from_slice::<BTreeMap<String, WorldTime>>(b)
+            .or_else(|_| serde_cbor::from_slice(b))
+            .map(|legacy| {
+                legacy
+                    .into_iter()
+                    .map(|(k, next_open_tick)| {
+                        (
+                            k,
+                            ConflictWindowProgressEntryV1 {
+                                next_open_tick,
+                                pending_delivery_tick: None,
+                            },
+                        )
+                    })
+                    .collect()
             })
             .unwrap_or_default()
     }
 
     fn conflict_window_progress(&self, cid: &str) -> (Option<WorldTime>, Option<WorldTime>) {
         let m = self.read_conflict_progress_map();
-        let pend_key = format!("pending:{cid}");
-        (m.get(cid).copied(), m.get(&pend_key).copied())
+        match m.get(cid).copied() {
+            Some(e) => (Some(e.next_open_tick), e.pending_delivery_tick),
+            None => (None, None),
+        }
     }
 
     fn write_conflict_window_progress(
         &mut self,
         cid: &str,
-        last_closed: WorldTime,
-        pending_tick: Option<WorldTime>,
+        next_open_tick: WorldTime,
+        pending_delivery_tick: Option<WorldTime>,
     ) -> Res<()> {
         let mut m = self.read_conflict_progress_map();
-        m.insert(cid.into(), last_closed);
-        let pend_key = format!("pending:{cid}");
-        match pending_tick {
-            Some(pt) => _ = m.insert(pend_key, pt),
-            None => _ = m.remove(&pend_key),
-        }
+        m.insert(
+            cid.into(),
+            ConflictWindowProgressEntryV1 {
+                next_open_tick,
+                pending_delivery_tick,
+            },
+        );
         let enc = serde_json::to_vec(&m).unwrap_or_default();
         self.append_key_reg(
             CONFLICT_WINDOW_PROGRESS_STATE_KEY,
@@ -609,9 +639,16 @@ impl World {
                 .enumerate()
             {
                 if q > 0 {
-                    let mut raw = [0u8; 8];
-                    raw.copy_from_slice(&digest[..8]);
-                    let tid = (u64::from_le_bytes(raw) ^ (idx as u64 + 1)) | (1u64 << 62);
+                    let mut pre = Vec::with_capacity(96 + cid.len() + cp_id.len());
+                    pre.extend_from_slice(b"conflict-checkpoint-material-transfer:v1:");
+                    pre.extend_from_slice(&(cid.len() as u64).to_le_bytes());
+                    pre.extend_from_slice(cid.as_bytes());
+                    pre.extend_from_slice(&(cp_id.len() as u64).to_le_bytes());
+                    pre.extend_from_slice(cp_id.as_bytes());
+                    pre.extend_from_slice(&(idx as u64).to_le_bytes());
+                    pre.extend_from_slice(&digest);
+                    let tid_hex = crate::util::sha256_hex(&pre);
+                    let tid = u64::from_str_radix(&tid_hex[..16], 16).unwrap_or(0) | (1u64 << 62);
                     let ev = DomainEvent::MaterialTransferred {
                         transfer_id: Some(tid),
                         requester_agent_id: agent.into(),

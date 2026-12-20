@@ -7,8 +7,8 @@ use super::{
 use crate::world::capability_authorization_command_stage::module_charge::NativeActorStock;
 use crate::world::paged_actions::PagedActionError;
 use crate::world::spatial_beacon_conflict_runtime::{
-    CONFLICT_WINDOW_PROGRESS_STATE_KEY, build_governed_war_concluded_event,
-    world_error_to_reject_reason,
+    CONFLICT_WINDOW_PROGRESS_STATE_KEY, ConflictWindowProgressEntryV1,
+    build_governed_war_concluded_event, world_error_to_reject_reason,
 };
 use crate::world::war_settlement;
 use crate::{
@@ -799,20 +799,27 @@ where
                 Some(parts)
             };
             m.pay(war)?;
-            let progress: BTreeMap<String, WorldTime> = match pb {
+            let (last_tick, pending_tick) = match pb {
                 Some(raw) if !raw.is_empty() => {
-                    match decode_json_metered::<BTreeMap<String, WorldTime>, _>(raw, m.2) {
-                        Ok(map) => map,
-                        Err(PagedActionError::Invalid(_)) => BTreeMap::new(),
+                    match decode_json_metered::<BTreeMap<String, ConflictWindowProgressEntryV1>, _>(
+                        raw, m.2,
+                    ) {
+                        Ok(map) => match map.get(&war.war_id).copied() {
+                            Some(e) => (Some(e.next_open_tick), e.pending_delivery_tick),
+                            None => (None, None),
+                        },
+                        Err(PagedActionError::Invalid(_)) => {
+                            match decode_json_metered::<BTreeMap<String, WorldTime>, _>(raw, m.2) {
+                                Ok(legacy) => (legacy.get(&war.war_id).copied(), None),
+                                Err(PagedActionError::Invalid(_)) => (None, None),
+                                Err(e) => return Err(e),
+                            }
+                        }
                         Err(e) => return Err(e),
                     }
                 }
-                _ => BTreeMap::new(),
+                _ => (None, None),
             };
-            let last_tick = progress.get(&war.war_id).copied();
-            let pend_key = format!("pending:{}", war.war_id);
-            m.more(pend_key.len() + 32)?;
-            let pending_tick = progress.get(&pend_key).copied();
             let auto_fb = auto_parts.map(|direct_participants| {
                 oasis7_world_state::AutoGovernedWarFallbackV1 {
                     world_branch_id: "main",
