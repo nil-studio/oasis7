@@ -7,21 +7,14 @@ use super::types::{
 use super::world_model::{WorldConfig, WorldModel};
 use serde::{Deserialize, Serialize};
 
-fn generation_version() -> u32 {
-    CHUNK_GENERATION_SCHEMA_VERSION
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KernelSnapshot {
     pub version: u32,
-    #[serde(default = "generation_version")]
     pub chunk_generation_schema_version: u32,
     pub time: WorldTime,
     pub config: WorldConfig,
     pub model: WorldModel,
-    #[serde(default)]
     pub chunk_runtime: ChunkRuntimeConfig,
-    #[serde(default)]
     pub intel_ttl_ticks: WorldTime,
     pub next_event_id: WorldEventId,
     pub next_action_id: ActionId,
@@ -44,7 +37,20 @@ pub struct KernelJournal {
 
 impl KernelSnapshot {
     pub fn validate_version(&self) -> Result<(), super::persist_error::PersistError> {
-        validate_version("snapshot", self.version, SNAPSHOT_VERSION)
+        Self::validate_versions(self.version, self.chunk_generation_schema_version)
+    }
+
+    /// Check both native and host archive headers before restoring any state.
+    pub fn validate_versions(
+        version: u32,
+        chunk_generation_schema_version: u32,
+    ) -> Result<(), super::persist_error::PersistError> {
+        validate_version("snapshot", version, SNAPSHOT_VERSION)?;
+        validate_version(
+            "chunk_generation_schema",
+            chunk_generation_schema_version,
+            CHUNK_GENERATION_SCHEMA_VERSION,
+        )
     }
 }
 impl KernelJournal {
