@@ -492,6 +492,63 @@ where
     where
         D: RuntimeRuleDomainPort<R, W, C>,
     {
+        Self::begin_before_fifo_with_rule_binding_and_mode(
+            owner,
+            control,
+            binding,
+            RulePlanPrologueMode::ExecuteAdvancingTick,
+            budget,
+            domain,
+            worker,
+            stop,
+            maximum,
+        )
+    }
+
+    /// Mode-aware [`TickFrame`] prologue entrypoint enforcing zero WASM
+    /// invocations during [`RulePlanPrologueMode::SkipProductValidationResume`]
+    /// and [`RulePlanPrologueMode::SkipNonAdvancingOrCommittedReplay`].
+    #[allow(dead_code, clippy::too_many_arguments)] // dark: #9173
+    pub(super) fn begin_before_fifo_with_rule_binding_and_mode<D>(
+        owner: &'frame PagedActionWorld<R>,
+        control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
+        binding: &ActiveRuleBinding,
+        mode: RulePlanPrologueMode,
+        budget: &RulePlanPrologueBudget,
+        domain: &mut D,
+        worker: &mut RawCommandWorker<'_>,
+        stop: &AtomicBool,
+        maximum: usize,
+    ) -> Result<TickRulePrologueOutcome<'frame, 'io, 'parent, 'ctx, R, W, C>, RulePlanPrologueFailure>
+    where
+        D: RuntimeRuleDomainPort<R, W, C>,
+    {
+        if !mode.should_execute_prologue() {
+            let res = (|| -> Result<_, RulePlanPrologueFailure> {
+                if stop.load(Ordering::Acquire) || worker.cancelled.load(Ordering::Acquire) {
+                    return Err(PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(
+                        PortError::Cancelled,
+                    ))
+                    .into());
+                }
+                let phase = Self::begin(owner, control)?.finish_before_fifo(true)?;
+                Ok(TickRulePrologueOutcome {
+                    phase,
+                    evidence: None,
+                    tail_ledger: None,
+                    held_ordinary: None,
+                })
+            })();
+            if res.is_err() {
+                let failed =
+                    || ControlPageError::Invalid("governed rule-plan skip-mode prologue aborted");
+                control.with_io(|tx, _, _, ctx| {
+                    let _ = tx.contribute::<(), _>(|_| Err(failed()));
+                    let _ = ctx.contribute::<(), _>(|_| Err(failed()));
+                });
+            }
+            return res;
+        }
         match binding {
             ActiveRuleBinding::NativeV0 { .. } => {
                 let phase = Self::begin_before_fifo(
@@ -784,3 +841,7 @@ pub(in crate::world) fn verify_replayed_rule_plan_evidence(
 #[cfg(test)]
 #[path = "paged_tick_rule_plan_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "paged_tick_rule_plan_four_guest_tests.rs"]
+mod four_guest_tests;
