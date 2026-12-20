@@ -477,8 +477,6 @@ impl Worker {
                     }
                     error("wire-3 committed private bytes rejected")
                 })?;
-        let actions = paid.actions().to_vec();
-        drop(paid);
         if let Some(network) = &self.selected.network {
             network.execution.invalidate_parent().map_err(error)?;
         }
@@ -547,9 +545,11 @@ impl Worker {
             crate::node_runtime_batch_retention::retire_completed_pending_actions(
                 &mut pending,
                 &self.pending_bytes,
-                &actions,
+                paid.actions(),
             );
         }
+        let actions = paid.actions().to_vec();
+        drop(paid);
         crate::push_committed_action_batch(
             &self.batches,
             NodeCommittedActionBatch {
