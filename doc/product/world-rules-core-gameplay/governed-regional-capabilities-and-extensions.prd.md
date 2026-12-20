@@ -84,7 +84,7 @@ Trace ID: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8
 - 系统设计依据：[micro_depot 有限库存生命周期](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.design.md#micro-depot-measured-lifecycle)与[当前提交及原结果接收](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.design.md#micro-depot-current-submission-recovery)承接当前采纳的代表性有限设施循环：压力/不足照实可读、报价不预留、明确提交时始终重验、有限服务、维护/耗尽、零退款回收和全额新装；原请求、领域事件与当前合法恢复分层，hash 不替代当前校验，内核 action/event 不冒作正式 API 的 operation（不升级为全部设施或未来持续供给）。
 - 系统设计验证方法：[设施操作方法](../../testing/manual/agent-runtime-self-playtest.manual.md#micro-depot-operation-validation)的 MD01–04 按原件身份、当前条件单变量漂移、独立资源账本、丢回复和当前读权分别核对。
 - 实现与验证依据：已交付 `micro_depot` v2 的单次 commissioning、有限库存服务、耗尽后 upkeep 拒绝和 destructive reclaim（消耗型设施切片）：[micro_depot.rs#L485-L612](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/kernel/micro_depot.rs#L485-L612)、[#L667-L920](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/kernel/micro_depot.rs#L667-L920)、[#L922-L1013](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/kernel/micro_depot.rs#L922-L1013)；测试定义：[micro_depot_measured_supply.rs#L90-L151](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/tests/micro_depot_measured_supply.rs#L90-L151)（审读记录见[`B-ef28 / B-25b3`](#gr-shared-review-baselines)）。
-- 基线：2026-11-05 设计补核 `B-25b3` / 2026-10-15 实现 `B-ef28`（[共同基线](#gr-shared-review-baselines)）。
+- 基线：2026-11-05 设计补核 `B-25b3` / 2026-10-15 实现 `B-ef28`（[共同基线][r16]）。
 - 剩余范围：仅 `micro_depot` 单次消耗型设施有代码核对；区域压力仍为 opaque reference，当前正式 adapter、持久原操作关联及玩家入口仍待核验；正式压力生产者、补货/epoch reset 与其他设施沿原专业 PRD 后续范围管理。
 
 - 要求：设施从区域压力发现到报价、明确提交、有限服务、维护/耗尽、恢复或退役，每一步都要让玩家看到成本、取舍、失败边界和下一步；报价不预留资源、容量、资格或排队顺位。
@@ -134,7 +134,7 @@ Trace ID: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[玩家发布有限回滚](../../world-runtime/module/player-published-entities.design.md#ppe-rollback-disposition)保留 exact artifact 冻结新准入，[工业许可生命周期](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-lifecycle)拥有许可和已发生收益；[普通类型处分](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-disposition)、[升级与单次替代](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-upgrade)、[原请求与同代恢复](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-recovery)承接已采纳类型的期限、限制、退出与原义务；无已声明合法最小路径时保留真实 blocked/未知责任，不没收资产、重做旧完成/付款或并行复活重叠授权。
+- 系统设计依据：[玩家发布有限回滚](../../world-runtime/module/player-published-entities.design.md#ppe-rollback-disposition)保留 exact artifact 冻结新准入，[工业许可生命周期][r19]拥有许可和已发生收益；[普通类型处分](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-disposition)、[升级与单次替代](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-upgrade)、[原请求与同代恢复](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-recovery)承接已采纳类型的期限、限制、退出与原义务；无已声明合法最小路径时保留真实 blocked/未知责任，不没收资产、重做旧完成/付款或并行复活重叠授权。
 - 相关专业依赖：[完整影响闭包预算](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-budget)约束实际处分/替代（沿 GR-002 接收及原主责）。
 - 验证方法：[GEL-PF05](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-exit-upgrade)与[GEL-PF06][r11]并联 `GEL-PF02`/`PF03` 的独立资产/工作账，核单一原结果、当前授权、存量义务与无双重价值。
 - 实现与验证依据：已核有限 rollback 选择“仅停止新的发布/激活”（恢复目标 instance 与 FROM exact module/version/hash 的 durable admission-freeze marker 同批发布，拒绝对应新准入并保留既有 profile、资产与历史）：[module_instance_transition.rs#L337-L392](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/state/module_instance_transition.rs#L337-L392)、[module_admission_freeze.rs#L6-L41](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/module_admission_freeze.rs#L6-L41)；测试定义：[rollback_admission_freeze_test.rs#L3-L164](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/rollback_admission_freeze_test.rs#L3-L164)（共同 prepared publication 与 `9f332f29` 消费者补核见[`B-bab8 / B-4f6f`](#gr-shared-review-baselines)）。
@@ -161,14 +161,14 @@ Trace ID: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：2026-10-19 设计核对：[证据与审查](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-formation)、[接口](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-authority-interfaces)、[原子提交](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-persistence)。
+- 系统设计依据：2026-10-19 设计核对：[证据与审查](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-formation)、[接口][r13]、[原子提交][r18]。
 - 实现与验证依据：当前区域 charter 成立/合并/调整合同未实现；既有 Alliance 只接成员和 charter 字符串（[FormAlliance 写 AllianceFormed](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_gameplay.rs#L321-L418)），不能生成空间证据、bond、分层审查及 charter receipt；其余见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)。
 - 基线：2026-10-17 [`B-8bbce`](#gr-shared-review-baselines)。
 - 剩余范围：实现空间锚定能力/需求/资源/bond 证据 producer、本地/邻区/全局独立权限审查、当前条件重验和唯一 charter receipt；缺项/自报/异议/漂移原子拒绝或待补且不产生部分权力（跟踪 [Refs #4857][r6]）。
 
 - 要求：提案人提供空间锚定边界、持续设施/物流/服务能力、需求/交付、Agent/资源、边界理由及 bond；本地审查、邻区异议和全局宪制/反圈地复核各守其作用范围。批准不预留权力，当前条件失效时不得部分成立。
 - 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-01)、[`doc/world-runtime/prd.md`][r2]、[`doc/p2p/prd.md`][r1]
-- 验收：[AC-WR-GR-004](#ac-wr-gr-004)
+- 验收：[AC-WR-GR-004][r28]
 
 <a id="ac-wr-gr-004"></a>
 ### AC-WR-GR-004：区域提案不靠自报边界或资本取得生效结果
@@ -186,14 +186,14 @@ Trace ID: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：2026-10-19 设计核对：[双资格](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-dual-qualification)、[接口](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-authority-interfaces)。
+- 系统设计依据：2026-10-19 设计核对：[双资格](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-dual-qualification)、[接口][r13]。
 - 实现与验证依据：当前成熟区域日常治理双资格合同未实现；Agent 票权/Alliance 成员与路线 owner 管理非受限 OC/控制人资格加持续本地贡献的合取执行器：[snapshot 取 Agent reputation 与 profile/stake/status](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L903-L1006)、[路线 owner/capacity/available/tariff 结构][gr-url-1]；其余见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)。
 - 基线：2026-10-17 [`B-8bbce`](#gr-shared-review-baselines)。
 - 剩余范围：实现持续本地贡献 producer、受限 OC/可撤回委托/控制人上限合取 gate、成熟区域事项边界及独立宪制路由，并在该区域权利上下文验证通行、容量结算、替代路线和独立恢复（跟踪 [Refs #4857][r6]）。
 
 - 要求：受限 OC/委托/控制人资格和持续本地贡献共同约束 charter 日常决策；任何一侧都不能凭短时资本、到访或头衔独揽控制，基本通行与独立恢复不受任意排他。受保护事项遵守独立宪制轨道。
 - 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-02)、[`共同决策边界`][r5]、[`doc/p2p/prd.md`][r1]
-- 验收：[AC-WR-GR-005](#ac-wr-gr-005)
+- 验收：[AC-WR-GR-005][r27]
 
 <a id="ac-wr-gr-005"></a>
 ### AC-WR-GR-005：本地权限不能成为封锁或全局控制
@@ -211,14 +211,14 @@ Trace ID: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：2026-10-19 设计核对：[阶段与处置](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-degradation)、[原子提交与恢复](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-persistence)。
+- 系统设计依据：2026-10-19 设计核对：[阶段与处置](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-degradation)、[原子提交与恢复][r18]。
 - 实现与验证依据：当前区域持续退化→观察恢复→高影响权限暂停→解散合同未实现；Alliance 的成员/文本状态和设施磨损非 charter 阶段状态机及相关资产历史处置（见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)）。
 - 基线：2026-10-17 [`B-8bbce`](#gr-shared-review-baselines)。
 - 剩余范围：实现退化事实/时钟、阶段状态与恢复/暂停/解散 producer、bond/设施/Agent/tenure/身份/合同历史的规则化处置及 receipt、迁移/回收/申诉读面；短时失败或停机不得静默清除（跟踪 [Refs #4857][r6]）。
 
 - 要求：持续退化先观察与恢复、再暂停高影响权限，无法恢复才解散回归未成熟；bond、设施、Agent、tenure、身份、合同和 receipt 依已公开规则处理，提供触发、限制、恢复、异议/申诉和下一步，不因短时失败或技术停机静默清除。
 - 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-03)、[`组织连续性`][r8]、[`doc/world-runtime/prd.md`][r2]、[`doc/p2p/prd.md`][r1]
-- 验收：[AC-WR-GR-006](#ac-wr-gr-006)
+- 验收：[AC-WR-GR-006][r26]
 
 <a id="ac-wr-gr-006"></a>
 ### AC-WR-GR-006：暂停、解散与恢复均有可审计下一步
@@ -239,12 +239,12 @@ Trace ID: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186
 - 系统设计依据：[地点身份与规划](../../world-runtime/runtime/location-tenure-and-disposition.design.md#tenure-identity)、[取得/续期/转让](../../world-runtime/runtime/location-tenure-and-disposition.design.md#tenure-acquire-renew-transfer)、[通知与独立复核](../../world-runtime/runtime/location-tenure-and-disposition.design.md#tenure-notice-review)、[实际迁移和回收](../../world-runtime/runtime/location-tenure-and-disposition.design.md#tenure-disposition)、[适用补偿](../../world-runtime/runtime/location-tenure-and-disposition.design.md#tenure-compensation)、[持久与唯一效果](../../world-runtime/runtime/location-tenure-and-disposition.design.md#tenure-persistence)共同覆盖长期建设/服务权、原维护/用途及有限期限、规则化权利变化、四类限定收回、通知理由/申诉、真实迁移/可回收拆除/有资金补偿，保留公共通行、独立资产/身份及合同。
 - 玩法政策与验证方法：[原主责政策](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#tenure-policy)；验证采用[独立组合方法 TN-01～TN-06](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#tenure-cases) 并结合[冲突条件交接 TN-07](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#occupation-extraction-cases) 及本条 AC 全部适用条件。
 - 实现与验证依据：当前地点 tenure 取得/维护续期/转让/限定收回合同未实现；已有 Agent claim、command grant 与设施 site/owner 非带长期地点建设权的 tenure 登记、通知及申诉处置（见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)）。
-- 基线：2026-11-05 设计 `B-cca8` / 2026-10-17 实现 `B-8bbce`（[共同基线](#gr-shared-review-baselines)）。
+- 基线：2026-11-05 设计 `B-cca8` / 2026-10-17 实现 `B-8bbce`（[共同基线][r16]）。
 - 剩余范围：实现地点权利身份、规划 horizon 与维护/使用条件、规则化转让/续期、预定义收回触发、通知理由/申诉、迁移回收/适用补偿及实际参数平衡与组合验收；保持公共通行和既有资产身份合同，不重复转让/没收。
 
 - 要求：tenure 支持建设、服务和可读的长期规划；取得、维护续期、规则化转让和限定触发的收回均可审计，规划不构成资源/收益保证或永久主权；到期、长期闲置、违约或预定义公共必要性下的收回须通知、理由、申诉及适用迁移/回收/补偿，公共通行和既有资产身份合同不能静默取消。
 - 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-04)、[`doc/world-runtime/prd.md`][r2]、[`doc/p2p/prd.md`][r1]
-- 验收：[AC-WR-GR-007](#ac-wr-gr-007)
+- 验收：[AC-WR-GR-007][r25]
 
 <a id="ac-wr-gr-007"></a>
 ### AC-WR-GR-007：tenure 转让及收回不没收或封路
@@ -269,7 +269,7 @@ Trace ID: O7-REQ-17536c7e-c59a-464a-90e8-c36f0330c8f7
 
 - 要求：可排他服务以透明使用/维护费或自愿合同为主；不可排他公共品 levy 仅在 charter 预授权、目的与受益范围、上限、期限、公开账目和复核均有效时成立；无效征费不得扣减、产生欠费或限制资格/通行。
 - 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-05)、[`共同决策边界`][r5]、[`doc/world-runtime/prd.md`][r2]、[`doc/testing/prd.md`][r3]
-- 验收：[AC-WR-GR-008](#ac-wr-gr-008)
+- 验收：[AC-WR-GR-008][r24]
 
 <a id="ac-wr-gr-008"></a>
 ### AC-WR-GR-008：失效或越界的 levy 无世界效果
@@ -290,12 +290,12 @@ Trace ID: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313
 - 系统设计依据：[创作者输入](../../world-runtime/module/player-published-entities.design.md#ppe-creator-inputs)及[离线样例](../../world-runtime/module/player-published-entities.design.md#ppe-creator-example)保留内容交接；[同版提案](../../world-runtime/runtime/industrial-creation-simulation-and-admission.design.md#creation-proposal)、[确定性模拟](../../world-runtime/runtime/industrial-creation-simulation-and-admission.design.md#creation-simulation)、[有限试点](../../world-runtime/runtime/industrial-creation-simulation-and-admission.design.md#creation-pilot)、[当前准入与消费者](../../world-runtime/runtime/industrial-creation-simulation-and-admission.design.md#creation-admission)、[事务与恢复](../../world-runtime/runtime/industrial-creation-simulation-and-admission.design.md#creation-recovery)、[成本与失败读面](../../world-runtime/runtime/industrial-creation-simulation-and-admission.design.md#creation-read)及[预算组合](../../world-runtime/runtime/industrial-creation-simulation-and-admission.design.md#creation-limits)补齐四阶段目标执行（复用原配方生命周期与存量工作，不把 Shadow/Apply 升级为工业模拟或准入）。
 - 验证方法：[离线来源与参数](../../world-runtime/module/player-published-entities.manual.md#ppe-manual-offline)、[作者与使用者审读](../../world-runtime/module/player-published-entities.manual.md#ppe-manual-reading)及[工业创建手册](../../testing/manual/industrial-creation-simulation-and-admission.manual.md)覆盖同输入/隔离、累计预算/退出、当前授权/全真实入口、并发/未知恢复与跨 surface（静态算例与真实候选证据分开）。
 - 实现与验证依据：工业 profile 随模块发布的受治理准入子链已核清（`ModuleReleaseSubmit` 记录完整 profile payload→Shadow 承诺→required-role/current owner 复核→Apply 重算承诺→`Product/Recipe/FactoryProfileGoverned` 与 `ModuleReleaseApplied` 进入 prepared publication 并写入 profile maps）：[release 动作 dispatch](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L4-L102)、[请求 payload 与 Shadow 边界](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/module_actions/release_request_support.rs#L90-L202)、[当前 role/owner 与 Apply 承诺重验](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L129-L444)、[工业 profile 与 release 事件准备](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/module_release_publication.rs#L29-L151)、[profile state 写入](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/state/module_release_transition.rs#L60-L78)、[消费者 reader](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/resources.rs#L840-L855)；专门四阶段成本/失败/`next_recheck`/替代 UI 未核清。
-- 基线：2026-11-04 设计补核 `B-a23b` / `B-ad2b`；2026-10-17 实现 `B-3c0a`（[共同基线](#gr-shared-review-baselines)）。
+- 基线：2026-11-04 设计补核 `B-a23b` / `B-ad2b`；2026-10-17 实现 `B-3c0a`（[共同基线][r16]）。
 - 剩余范围：实现完整模拟 evaluator、受限真实试点/资源/退出适配器、creation/admission schema 与所有消费者 gate、持久恢复及成本/失败/下一步读面并取得同候选验证；`required-role` 不代签法定治理，未支持类型保持明确拒绝，缺材料不回退手工批准。
 
 - 要求：玩家或 Agent 提出的配方、材料、设施、模块或等价工业能力，必须依次经过可审计提案、同一权威输入下的确定性模拟、明确 scope/期限/资源上限/退出条件的原型或受限试点，以及有范围的治理准入。任何单一阶段都不取得世界写入权、默认全局可用性、永久许可或治理资格。
 - 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-01)、[`玩家发布实体合同`][r4]、[`doc/world-runtime/prd.md`][r2]、[`doc/testing/prd.md`][r3]
-- 验收：[AC-WR-GR-009](#ac-wr-gr-009)
+- 验收：[AC-WR-GR-009][r23]
 
 <a id="ac-wr-gr-009"></a>
 ### AC-WR-GR-009：提案阶段可区分且失败可恢复
@@ -313,15 +313,15 @@ Trace ID: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[有限权利与条款](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-authority)、[当前使用](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-use)、[真实计量与结算](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-settlement)、[到期/开放/替代](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-lifecycle)、[有限争议](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-review)、[玩家读面](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-read)和[单次结果恢复](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-recovery)承接本条目标执行；首版只对可验证 recipe 完整批次收费，其他能力须明确无版税，不能使用任意 receipt 计费。
+- 系统设计依据：[有限权利与条款](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-authority)、[当前使用](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-use)、[真实计量与结算](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-settlement)、[到期/开放/替代][r19]、[有限争议](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-review)、[玩家读面](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-read)和[单次结果恢复](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-recovery)承接本条目标执行；首版只对可验证 recipe 完整批次收费，其他能力须明确无版税，不能使用任意 receipt 计费。
 - 产品表达与验证方法：[GAME-018 首版政策](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#industrial-license-policy-v1)拥有计量、期限、分配及有限程序规则；[许可结算手册](../../testing/manual/industrial-license-and-royalty-settlement.manual.md)分别核资金、窗口、并发、争议、转让与恢复。
 - 实现与验证依据：当前创作者工业许可/版税/收益与开放合同未实现；command grant 范围期限与 artifact owner 安装检查不具本条用途/区域/收益/维护/争议/开放条件：[安装 module 核 artifact owner 与 installer 关系](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/module_actions/artifact_actions.rs#L235-L266)、[M5 bootstrap 加载五种 builtin artifact](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/bootstrap_gameplay.rs#L14-L106)；其余见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)。
-- 基线：2026-11-04 设计补核 `B-ad2b` / 2026-10-17 实现 `B-8bbce`（[共同基线](#gr-shared-review-baselines)）。
+- 基线：2026-11-04 设计补核 `B-ad2b` / 2026-10-17 实现 `B-8bbce`（[共同基线][r16]）。
 - 剩余范围：实现有限许可身份、来源/分配及权限、真实使用适配器、受保护版税/执行/闭合资金、同根 notice、收益池、当前本地 review authority、到期开放及跨入口恢复并取得同候选运行与平衡证据；其他收费单位须明确政策和适配器后开放，整个一般 R&D 制度不因本许可切片而完成。
 
 - 要求：获准工业能力的许可/版税/收益权必须声明适用能力、用途、区域、期限、维护责任、审计/争议和到期或开放条件；超出范围须重新准入，到期或公开条件达成后按规则开放。许可不能永久封锁、覆盖公共安全、玩家独立资产/身份或其他受保护权利。
 - 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-02)、[`玩家发布实体合同`][r4]、[`doc/p2p/prd.md`][r1]、[`doc/testing/prd.md`][r3]
-- 验收：[AC-WR-GR-010](#ac-wr-gr-010)
+- 验收：[AC-WR-GR-010][r22]
 
 <a id="ac-wr-gr-010"></a>
 ### AC-WR-GR-010：许可到期或开放不形成永久垄断
@@ -339,15 +339,15 @@ Trace ID: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[事实类型与原 authority](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-source-types)、[完整消费者](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-consumers)及[治理输入适用](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-governance)承接 OC 与资源、信用、库存、合同、信誉、工业作者/准入、charter、tenure、levy、竞争、治理及保供的双向隔离；[显式付款](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-explicit-payment)、[费用与独立外部服务](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-fees-bridge)、[失败与原请求恢复](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-recovery)、[有界消费](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-bounds)与[原入口读面](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-read-model)接回实际来源、权限和可恢复结果。
-- 专业验证方法：[OC 与世界权利隔离手册](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md)逐项覆盖原消费者、原 gate 正反例、合法付款、费用/外部服务隔离、独立一侧失败、重复/过期/重连/replay 和真实结果层级。
+- 系统设计依据：[事实类型与原 authority](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-source-types)、[完整消费者][r15]及[治理输入适用](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-governance)承接 OC 与资源、信用、库存、合同、信誉、工业作者/准入、charter、tenure、levy、竞争、治理及保供的双向隔离；[显式付款](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-explicit-payment)、[费用与独立外部服务][r14]、[失败与原请求恢复][r17]、[有界消费](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-bounds)与[原入口读面](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-read-model)接回实际来源、权限和可恢复结果。
+- 专业验证方法：[OC 与世界权利隔离手册][r20]逐项覆盖原消费者、原 gate 正反例、合法付款、费用/外部服务隔离、独立一侧失败、重复/过期/重连/replay 和真实结果层级。
 - 实现与验证依据：独立 OC 转账切片已实现（签名提交→expiry/asset/余额/nonce preflight→RuntimeAction→余额与 nonce 原子准备/安装，不以区域或工业治理资格为条件，不写世界资格；submit/confirmed 不能代替 World 成功 receipt）：[生产主币 symbol OC](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/main_token.rs#L1-L29)、[签名提交/账户 preflight/confirmed 状态读面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/transfer_submit_api.rs#L492-L994)、[TransferMainToken 构造](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/transfer_submit_api_support.rs#L151-L192)、[runtime 分派转账](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_core.rs#L436-L467)、[余额/nonce 重验与货币 state 安装](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/main_token_monetary_publication.rs#L310-L564)、[launcher 提交消费者](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_client_launcher/src/transfer_entry.rs#L87-L117)。
-- 基线：2026-11-05 设计补核 `B-2731` / 2026-10-17 实现 `B-3c0a`（[共同基线](#gr-shared-review-baselines)）。
+- 基线：2026-11-05 设计补核 `B-2731` / 2026-10-17 实现 `B-3c0a`（[共同基线][r16]）。
 - 剩余范围：全部已采纳世界消费者的来源/当前 gate 接线、双向隔离、单侧失败保留事实、各自一次效果及正式读面仍需同候选实现与运行验收；Phase 1 quote metadata 与实际费用分开核对，未采用的 Phase 2 fee/auth 仍由原 P2P gate 决定，无实际 producer 的信用来源保持不支持或未知。
 
 - 要求：OC 的链上转让依链上资产规则处理，不因世界资格额外施加世界内转让限制；这不表示免手续费、免链上结算成本或宣称当前具备完整 fee execution，费用语义由 p2p/执行专业权威决定。锁定 OC、可撤回委托和实际控制人快照只能作为声明范围内的治理输入之一，仅当已声明的区域 charter/地方治理规则要求时，才与持续运营、维护或交付形成的本地贡献共同评估；工业提案/准入、普通市场合同和紧急保供不自动继承该双资格门槛，各依其 active 要求判断。OC 持有/转让不得自动取得世界资源、服务信用、库存、合同、市场信誉、工业作者身份、准入、区域 charter、tenure、levy、竞争、治理或紧急保供资格；反向地，世界内资源、信用、合同和资格也不自动成为 OC、可链上转让资产或可赎回外部价值。
 - 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-03)、[`doc/p2p/prd.md`][r1]、[`doc/world-runtime/prd.md`][r2]、[`doc/testing/prd.md`][r3]
-- 验收：[AC-WR-GR-011](#ac-wr-gr-011)
+- 验收：[AC-WR-GR-011][r21]
 
 <a id="ac-wr-gr-011"></a>
 ### AC-WR-GR-011：OC 转让成功不旁路世界资格
@@ -398,12 +398,12 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2；声明：[REQ-WR-GR-01
 | GR-5 | producer_system_designer / qa_engineer | PRD-TESTING-003 | 同候选跨域组合审计 | test_tier_full |
 | GR-6 | gameplay_designer / runtime_engineer / wasm_platform_engineer / viewer_engineer / qa_engineer | PRD-GAME-016 / PRD-WORLD_RUNTIME-001 / 010 / PRD-TESTING-003 | 报价后状态变化、扩展授权失效后的待决发布/激活、重复/过期/重连/跨入口提交与待决表达的负例证据 | test_tier_required |
 | GR-7 | producer_system_designer / gameplay_designer / runtime_engineer / wasm_platform_engineer / blockchain_ops_engineer / viewer_engineer / qa_engineer | PRD-GAME-016 / PRD-WORLD_RUNTIME-001 / 010 / 012 / PRD-P2P-002 / PRD-TESTING-003 | 已生效扩展撤销/到期/收缩/替代样例：`test_tier_required` 覆盖授权结果声明及组合边界、不完整变更无效、替代单一可执行范围与原子交接、无新增效果、受限/退出最小动作与可读状态；`test_tier_full` 覆盖依赖、历史 receipt 持久化、replay/去重、恢复与跨节点一致性 | test_tier_full |
-| GR-8 / [AC-WR-GR-004](#ac-wr-gr-004) / [AC-WR-GR-005](#ac-wr-gr-005) | blockchain_ops_engineer | PRD-GAME-017 / PRD-P2P-003 / `WR-001 / TEST-003` | 成立/调整边界与能力证据、分层异议/反圈地、双资格与通行/权利负例 | test_tier_full |
-| GR-9 / [AC-WR-GR-006](#ac-wr-gr-006) / [AC-WR-GR-007](#ac-wr-gr-007) | blockchain_ops_engineer / viewer_engineer | PRD-GAME-017 / PRD-P2P-003 / `WR-001 / TEST-003` | 区域退化/暂停/解散、bond、tenure 收回/转让和可读长期规划、通行、资产与身份历史的 receipt、申诉、恢复和重复提交负例 | test_tier_full |
-| GR-9 / [AC-WR-GR-008](#ac-wr-gr-008) | 同表首四角色 | PRD-GAME-017 / `WR-001 / TEST-003` | 排他服务费与不可排他 levy 的受益、用途、上限、期限、账目、复核及无效扣费/欠费负例 | test_tier_required |
-| GR-10 / [AC-WR-GR-009](#ac-wr-gr-009) | wasm_platform_engineer | PRD-GAME-018 / `WR-001 / TEST-003` | 提案、确定性模拟、受限试点与准入分层，失败恢复、无旁路及重复效果负例 | test_tier_full |
-| GR-11 / [AC-WR-GR-010](#ac-wr-gr-010) | 同表首四角色 | PRD-GAME-018 / `WR-001 / TEST-003` | 许可范围、期限、收益、争议、到期开放与无永久垄断、无未经验证版税结算负例 | test_tier_full |
-| GR-12 / [AC-WR-GR-011](#ac-wr-gr-011) | blockchain_ops_engineer | PRD-GAME-018 / PRD-P2P-003 / `WR-001 / TEST-003` | 链上转让与世界资格双向隔离、地方双资格适用范围、单侧失败与费用边界负例 | test_tier_full |
+| GR-8 / [AC-WR-GR-004][r28] / [AC-WR-GR-005][r27] | blockchain_ops_engineer | PRD-GAME-017 / PRD-P2P-003 / `WR-001 / TEST-003` | 成立/调整边界与能力证据、分层异议/反圈地、双资格与通行/权利负例 | test_tier_full |
+| GR-9 / [AC-WR-GR-006][r26] / [AC-WR-GR-007][r25] | blockchain_ops_engineer / viewer_engineer | PRD-GAME-017 / PRD-P2P-003 / `WR-001 / TEST-003` | 区域退化/暂停/解散、bond、tenure 收回/转让和可读长期规划、通行、资产与身份历史的 receipt、申诉、恢复和重复提交负例 | test_tier_full |
+| GR-9 / [AC-WR-GR-008][r24] | 同表首四角色 | PRD-GAME-017 / `WR-001 / TEST-003` | 排他服务费与不可排他 levy 的受益、用途、上限、期限、账目、复核及无效扣费/欠费负例 | test_tier_required |
+| GR-10 / [AC-WR-GR-009][r23] | wasm_platform_engineer | PRD-GAME-018 / `WR-001 / TEST-003` | 提案、确定性模拟、受限试点与准入分层，失败恢复、无旁路及重复效果负例 | test_tier_full |
+| GR-11 / [AC-WR-GR-010][r22] | 同表首四角色 | PRD-GAME-018 / `WR-001 / TEST-003` | 许可范围、期限、收益、争议、到期开放与无永久垄断、无未经验证版税结算负例 | test_tier_full |
+| GR-12 / [AC-WR-GR-011][r21] | blockchain_ops_engineer | PRD-GAME-018 / PRD-P2P-003 / `WR-001 / TEST-003` | 链上转让与世界资格双向隔离、地方双资格适用范围、单侧失败与费用边界负例 | test_tier_full |
 
 ## 5. Non-Goals
 
@@ -415,21 +415,21 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2；声明：[REQ-WR-GR-01
 
 ## 全量语义追踪
 
-> **表注：** 下表各行除主责切点外，均共同联合 [`doc/testing/prd.md`][r3]、[`doc/p2p/prd.md`][r1]（`008` 除外）、[`doc/world-runtime/prd.md`][r2]（`004`、`006`～`009`、`011`）及 [`玩家发布实体合同`][r4]（`001`～`003`、`009`～`010`）取证。其中 `002` 与 `003` 共同消费[`区域设施合同`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md#目标)、[有限 recipe 政策][r9]、[授权执行设计](../../world-runtime/runtime/governed-extension-lifecycle.design.md#des-wr-gr-lifecycle-001)，验证证据均为原产品 AC 与 [AC-GAME-018-07](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-07)～[AC-GAME-018-14](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-14) 适用子集及[扩展生命周期验收方法](../../testing/manual/governed-extension-lifecycle.manual.md)（运行证据另取，表中简称 `同表首扩展生命周期证据`）；标“同表首追踪要求”表示核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
+> **表注：** 下表各行除主责切点外，均共同联合 [`doc/testing/prd.md`][r3]、[`doc/p2p/prd.md`][r1]（`008` 除外）、[`doc/world-runtime/prd.md`][r2]（`004`、`006`～`009`、`011`）及 [`玩家发布实体合同`][r4]（`001`～`003`、`009`～`010`）取证。其中 `002` 与 `003` 共同消费[`区域设施合同`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md#目标)、[有限 recipe 政策][r9]、[授权执行设计][r12]，验证证据均为原产品 AC 与 [AC-GAME-018-07](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-07)～[AC-GAME-018-14](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-14) 适用子集及[扩展生命周期验收方法](../../testing/manual/governed-extension-lifecycle.manual.md)（运行证据另取，表中简称 `同表首扩展生命周期证据`）；标“同表首追踪要求”表示核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
 | [REQ-WR-GR-001](#req-wr-gr-001) / [AC-WR-GR-001](#ac-wr-gr-001) | `producer_system_designer` | [`区域设施合同`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-GR-002](#req-wr-gr-002) / [AC-WR-GR-002](#ac-wr-gr-002) | `producer_system_designer` | [授权执行设计](../../world-runtime/runtime/governed-extension-lifecycle.design.md#des-wr-gr-lifecycle-001) | 同表首扩展生命周期证据 | `test_tier_required` |
-| [REQ-WR-GR-003](#req-wr-gr-003) / [AC-WR-GR-003](#ac-wr-gr-003) | `producer_system_designer` | [授权执行设计](../../world-runtime/runtime/governed-extension-lifecycle.design.md#des-wr-gr-lifecycle-001) | 同表首扩展生命周期证据 | `test_tier_required` |
-| [REQ-WR-GR-004](#req-wr-gr-004) / [AC-WR-GR-004](#ac-wr-gr-004) | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-01) | 原区域 charter 成立项的能力/边界/bond 与分层审查、异议及失效负例 | `test_tier_full` |
-| [REQ-WR-GR-005](#req-wr-gr-005) / [AC-WR-GR-005](#ac-wr-gr-005) | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-02) | 原区域 charter 成熟治理项的双资格、权限边界、通行和反圈地负例 | `test_tier_full` |
-| [REQ-WR-GR-006](#req-wr-gr-006) / [AC-WR-GR-006](#ac-wr-gr-006) | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-03) | 原区域 charter 退化项的恢复、bond、身份/receipt 和申诉负例 | `test_tier_full` |
-| [REQ-WR-GR-007](#req-wr-gr-007) / [AC-WR-GR-007](#ac-wr-gr-007) | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-04) | 原区域 charter 地点项的 tenure 长期规划/取得/续期/转让/收回、通知申诉、通行和补偿负例 | `test_tier_full` |
-| [REQ-WR-GR-008](#req-wr-gr-008) / [AC-WR-GR-008](#ac-wr-gr-008) | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-05) | 原区域 charter 融资项的服务费/levy、无效扣费、退出和独立路线负例 | `test_tier_required` |
-| [REQ-WR-GR-009](#req-wr-gr-009) / [AC-WR-GR-009](#ac-wr-gr-009) | `producer_system_designer` | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-01) | 提案→确定性模拟→受限试点→治理准入的阶段差异、成本/权限/失败恢复、无旁路及 exactly-once 负例 | `test_tier_full` |
-| [REQ-WR-GR-010](#req-wr-gr-010) / [AC-WR-GR-010](#ac-wr-gr-010) | `producer_system_designer` | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-02) | 许可/版税范围、期限、维护、争议、开放/撤销、到期与旧请求不延长/不复制的组合证据 | `test_tier_full` |
-| [REQ-WR-GR-011](#req-wr-gr-011) / [AC-WR-GR-011](#ac-wr-gr-011) | `producer_system_designer` | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-03) | [完整消费者隔离](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-consumers)、[原费用/服务桥](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-fees-bridge)、[恢复](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-recovery)与[组合方法](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md)核双向隔离、地方治理输入、合法显式付款、独立单侧失败及原原子家族、各自单次效果；实现与运行证据另取 | `test_tier_full` |
+| [REQ-WR-GR-002](#req-wr-gr-002) / [AC-WR-GR-002](#ac-wr-gr-002) | `producer_system_designer` | [授权执行设计][r12] | 同表首扩展生命周期证据 | `test_tier_required` |
+| [REQ-WR-GR-003](#req-wr-gr-003) / [AC-WR-GR-003](#ac-wr-gr-003) | `producer_system_designer` | [授权执行设计][r12] | 同表首扩展生命周期证据 | `test_tier_required` |
+| [REQ-WR-GR-004](#req-wr-gr-004) / [AC-WR-GR-004][r28] | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-01) | 原区域 charter 成立项的能力/边界/bond 与分层审查、异议及失效负例 | `test_tier_full` |
+| [REQ-WR-GR-005](#req-wr-gr-005) / [AC-WR-GR-005][r27] | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-02) | 原区域 charter 成熟治理项的双资格、权限边界、通行和反圈地负例 | `test_tier_full` |
+| [REQ-WR-GR-006](#req-wr-gr-006) / [AC-WR-GR-006][r26] | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-03) | 原区域 charter 退化项的恢复、bond、身份/receipt 和申诉负例 | `test_tier_full` |
+| [REQ-WR-GR-007](#req-wr-gr-007) / [AC-WR-GR-007][r25] | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-04) | 原区域 charter 地点项的 tenure 长期规划/取得/续期/转让/收回、通知申诉、通行和补偿负例 | `test_tier_full` |
+| [REQ-WR-GR-008](#req-wr-gr-008) / [AC-WR-GR-008][r24] | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-05) | 原区域 charter 融资项的服务费/levy、无效扣费、退出和独立路线负例 | `test_tier_required` |
+| [REQ-WR-GR-009](#req-wr-gr-009) / [AC-WR-GR-009][r23] | `producer_system_designer` | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-01) | 提案→确定性模拟→受限试点→治理准入的阶段差异、成本/权限/失败恢复、无旁路及 exactly-once 负例 | `test_tier_full` |
+| [REQ-WR-GR-010](#req-wr-gr-010) / [AC-WR-GR-010][r22] | `producer_system_designer` | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-02) | 许可/版税范围、期限、维护、争议、开放/撤销、到期与旧请求不延长/不复制的组合证据 | `test_tier_full` |
+| [REQ-WR-GR-011](#req-wr-gr-011) / [AC-WR-GR-011][r21] | `producer_system_designer` | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-03) | [完整消费者隔离][r15]、[原费用/服务桥][r14]、[恢复][r17]与[组合方法][r20]核双向隔离、地方治理输入、合法显式付款、独立单侧失败及原原子家族、各自单次效果；实现与运行证据另取 | `test_tier_full` |
 
 ## 未决问题与证据边界
 
@@ -449,3 +449,20 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2；声明：[REQ-WR-GR-01
 [r9]: ../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#governed-recipe-lifecycle-policy-v1
 [r10]: market-normal-state-and-emergency-supply.prd.md
 [r11]: ../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-recovery-budget
+[r12]: ../../world-runtime/runtime/governed-extension-lifecycle.design.md#des-wr-gr-lifecycle-001
+[r13]: ../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-authority-interfaces
+[r14]: ../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-fees-bridge
+[r15]: ../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-consumers
+[r16]: #gr-shared-review-baselines
+[r17]: ../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-recovery
+[r18]: ../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-persistence
+[r19]: ../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-lifecycle
+[r20]: ../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md
+[r21]: #ac-wr-gr-011
+[r22]: #ac-wr-gr-010
+[r23]: #ac-wr-gr-009
+[r24]: #ac-wr-gr-008
+[r25]: #ac-wr-gr-007
+[r26]: #ac-wr-gr-006
+[r27]: #ac-wr-gr-005
+[r28]: #ac-wr-gr-004

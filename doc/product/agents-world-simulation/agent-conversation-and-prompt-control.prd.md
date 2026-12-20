@@ -97,7 +97,7 @@
 Trace ID: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[逐真实入口的目标与资格](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#prompt-command-entry-applicability)及[Viewer当前目标](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#r-cmd-01)按实际客户端/adapter区分所选对象、已验证主体和当前控制；native包装不另造Prompt能力，底层协议/SDK存在也不代表入口可提交。
+- 系统设计依据：[逐真实入口的目标与资格][r8]及[Viewer当前目标](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#r-cmd-01)按实际客户端/adapter区分所选对象、已验证主体和当前控制；native包装不另造Prompt能力，底层协议/SDK存在也不代表入口可提交。
 - 设计验证方法：`V-ENTRY`（PV13 目标/资格、PV15 能力收窄）。
 - 本次设计核对：2026-11-05；已合基线 `d53e6e745d68c88f59d9aca009cd94451fb6be44` 与本次专业设计/方法；设计接收不改变原实现状态、实际支持或历史证据范围。
 - 实现状态：部分实现
@@ -116,7 +116,7 @@ Trace ID: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36
 Trace ID: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[逐入口的内容与动作范围](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#prompt-command-entry-applicability)、[一次Chat及其草稿](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#r-cmd-02)和[持续Prompt编辑](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#r-cmd-09)区分一次消息、实际存在的preset、本地draft和权威profile；填充/编辑不变成发送、Apply或持久化。
+- 系统设计依据：[逐入口的内容与动作范围][r8]、[一次Chat及其草稿](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#r-cmd-02)和[持续Prompt编辑](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#r-cmd-09)区分一次消息、实际存在的preset、本地draft和权威profile；填充/编辑不变成发送、Apply或持久化。
 - 设计验证方法：`V-ENTRY`（PV14 内容来源、PV01/02 本地与权威值）。
 - 实现状态：部分实现
 - 实现与验证依据：[software-safe聊天、草稿与独立预览/应用入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3450-L3606)及[草稿与权威刷新隔离](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_prompt_control_module.js#L139-L166)确认聊天输入和Prompt草稿分开，编辑只置dirty，预览/应用由独立操作触发；[权威snapshot后刷新测试](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_prompt_control_protocol.test.jsx#L412)为测试定义；[历史runtime交付#3686][r6]仅证明原 runtime/Agent 子集。
@@ -126,7 +126,7 @@ Trace ID: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293
 - 适用条件：玩家查看、填充、编辑或发送内容。
 - 要求：入口必须区分一次对话、预设填充、本地草稿和持续 Prompt/目标调整；填充或编辑不得被呈现为已发送或已应用。
 - 上位承诺：2.1、2.2。
-- 专业权威：[配对产品 design 的信息架构与状态模型](agent-conversation-and-prompt-control.design.md#2-信息架构)。
+- 专业权威：[配对产品 design 的信息架构与状态模型][r15]。
 - 验收：AC-PROMPT-002。
 
 <a id="req-prompt-003"></a>
@@ -135,7 +135,7 @@ Trace ID: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293
 Trace ID: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[授权值投影](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#prompt-authorized-value-projection)与[五源/清除的消费](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#prompt-source-clear-stale-consumer)给定实际已加载config、runner effective、profile、draft及preset的来源；区分空profile单clear no-op、已有override回config及完整三字段下发的间接影响，提交前说明空白set/clear的真实含义。
+- 系统设计依据：[授权值投影][r12]与[五源/清除的消费](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#prompt-source-clear-stale-consumer)给定实际已加载config、runner effective、profile、draft及preset的来源；区分空profile单clear no-op、已有override回config及完整三字段下发的间接影响，提交前说明空白set/clear的真实含义。
 - 设计验证方法：`V-SOURCE`（PV01–10 五源、clear/no-op、完整 profile 及真实表面）。
 - 实现状态：部分实现
 - 实现与验证依据：[override草稿来源](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/legacy_core.js#L669-L686)、[未修改/清除转换](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/legacy_core.js#L1654-L1664)及[真实override输入与独立动作][acpc-url-1]已交付当前override来源与未修改不变更子范围。[Builtin有效值](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/llm_agent/behavior_prompt.rs#L4-L23)回退已加载config；[runner初始化](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/llm_sidecar_runner.rs#L280-L295)另注入phase1短期目标，不能把后续clear说成恢复初始值。当前面板仅显示override/版本/反馈，尚无clear恢复来源或default/effective值的提交前预告。
@@ -154,7 +154,7 @@ Trace ID: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d
 Trace ID: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[原PromptControl结果](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#promptcontrol-system-contract)及[Command结果接收](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-command-form-result)把Preview、accepted/pending、authority applied与runner实际消费分开；请求关联、权限、真实receipt和scope共同决定显示，不从送达ACK推导应用。
+- 系统设计依据：[原PromptControl结果][r9]及[Command结果接收](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-command-form-result)把Preview、accepted/pending、authority applied与runner实际消费分开；请求关联、权限、真实receipt和scope共同决定显示，不从送达ACK推导应用。
 - 设计验证方法：`V-S6-WEB`（S6 与 Web 原结果闭环）。
 - 实现状态：部分实现
 - 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L610`）](#prompt-shared-review-baselines)（authority 结果枚举与 JS 按 status 消费 accepted/applied）；剩余真实 surface 组合与迟到 error 隔离待补。
@@ -172,7 +172,7 @@ Trace ID: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111
 Trace ID: O7-REQ-b6140b6c-ca2c-4734-84ce-7963f9385fff
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[逐入口能力适用性](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#prompt-command-entry-applicability)及[Prompt动作与边界](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#r-cmd-09)只消费当前协商和真实adapter提供的preview、rollback、回执与scope；legacy TCP、SDK/HTTP缺路由或缺回执时明确收窄，包装不继承不存在的恢复/持久化。
+- 系统设计依据：[逐入口能力适用性][r8]及[Prompt动作与边界](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#r-cmd-09)只消费当前协商和真实adapter提供的preview、rollback、回执与scope；legacy TCP、SDK/HTTP缺路由或缺回执时明确收窄，包装不继承不存在的恢复/持久化。
 - 设计验证方法：`V-ENTRY`（PV15 缺能力/回执、PV09 兼容边界）。
 - 实现状态：部分实现
 - 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L238`）](#prompt-shared-review-baselines)（能力协商、unsupported 拒绝与 `runtime_instance` 范围）；剩余各 surface 的持久性/恢复说明和真实用户可读性待补。
@@ -209,7 +209,7 @@ Trace ID: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07
 Trace ID: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[失权优先的原authority](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#promptcontrol-system-contract)及[Command权限结果接收](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-command-form-result)先核控制/授权，再判断版本；失权隐藏最新值/差异，旧草稿只保持未提交和安全原因，不提供提交、重放或转移。
+- 系统设计依据：[失权优先的原authority][r9]及[Command权限结果接收](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-command-form-result)先核控制/授权，再判断版本；失权隐藏最新值/差异，旧草稿只保持未提交和安全原因，不提供提交、重放或转移。
 - 设计验证方法：`V-S6-WEB`（S6 与 Web 权限闭环、PV07 隐私/失权）。
 - 实现状态：部分实现
 - 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L330`）](#prompt-shared-review-baselines)（`control_lost` 先于版本检查且 hidden 返回）；剩余草稿不可提交/迁移与多会话 UI 恢复完整验收待补。
@@ -227,7 +227,7 @@ Trace ID: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd
 Trace ID: O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[有权最新值的生产者](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#prompt-authorized-value-projection)及[保草稿/比较/重编消费者](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#prompt-source-clear-stale-consumer)在当前控制仍有效时保留D及旧基准，读获权最新值后显式Compare/Re-edit/Reload/Discard；读取或恢复失败给真实原因，任何选择不自动Apply。
+- 系统设计依据：[有权最新值的生产者][r12]及[保草稿/比较/重编消费者](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#prompt-source-clear-stale-consumer)在当前控制仍有效时保留D及旧基准，读获权最新值后显式Compare/Re-edit/Reload/Discard；读取或恢复失败给真实原因，任何选择不自动Apply。
 - 设计验证方法：`V-SOURCE`（PV06–10 有权 stale、失败读回与旧响应）。
 - 实现状态：部分实现
 - 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L538`）](#prompt-shared-review-baselines)（合法授权下 `version_conflict` 返回 Stale 及刷新下一步）；剩余本地草稿/差异/放弃路径与旧 error 不覆盖新请求待补。
@@ -281,7 +281,7 @@ Trace ID: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245
 Trace ID: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[authority应用范围](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#promptcontrol-system-contract)及[Command范围表达](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-command-form-result)限定applied为原runtime_instance/none/none等真实scope tuple；不由当前profile读取、重连、reload或表面成功推导永久保存、跨会话/入口同步。
+- 系统设计依据：[authority应用范围][r9]及[Command范围表达](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-command-form-result)限定applied为原runtime_instance/none/none等真实scope tuple；不由当前profile读取、重连、reload或表面成功推导永久保存、跨会话/入口同步。
 - 设计验证方法：`V-S6-WEB`（S6 与 Web 范围闭环、PV09 实例/来源）。
 - 实现状态：部分实现
 - 实现与验证依据：[同 `B-ef28`（`prompt_control_enhanced.rs#L623`）](#prompt-shared-review-baselines)（应用范围 `runtime_instance`，`persistence`/`sync` 均 `None`）；剩余所有入口展示与重连/重启的产品范围验收待补。
@@ -456,17 +456,17 @@ Trace refs: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c；承接[REQ-PROMPT-011]
 
 | 叶子要求 | 原有承诺/来源 | 验收场景 | 配对 design 锚点 |
 | --- | --- | --- | --- |
-| REQ-PROMPT-001 | 2.1；1 设计原则 | AC-PROMPT-001 | [design §1](agent-conversation-and-prompt-control.design.md#1-设计原则)、[design §2](agent-conversation-and-prompt-control.design.md#2-信息架构) |
-| REQ-PROMPT-002 | 2.1–2.2；AC-1/AC-2 | AC-PROMPT-002 | [design §1](agent-conversation-and-prompt-control.design.md#1-设计原则)、[design §2](agent-conversation-and-prompt-control.design.md#2-信息架构)、[design §3.1](agent-conversation-and-prompt-control.design.md#31-预设填充) |
-| REQ-PROMPT-003 | 2.2–2.3；AC-2/AC-4 | AC-PROMPT-003 | [design §3.2](agent-conversation-and-prompt-control.design.md#32-加载与编辑-agent-prompt)、[design §6](agent-conversation-and-prompt-control.design.md#6-设计边界) |
-| REQ-PROMPT-004 | 2.3；AC-3 | AC-PROMPT-004 | [design §3.4](agent-conversation-and-prompt-control.design.md#34-提交与反馈)、[design §5](agent-conversation-and-prompt-control.design.md#5-状态模型) |
-| REQ-PROMPT-005 | 2.3、3；AC-5 | AC-PROMPT-005 | [design §1](agent-conversation-and-prompt-control.design.md#1-设计原则)、[design §6](agent-conversation-and-prompt-control.design.md#6-设计边界) |
+| REQ-PROMPT-001 | 2.1；1 设计原则 | AC-PROMPT-001 | [design §1][r16]、[design §2][r15] |
+| REQ-PROMPT-002 | 2.1–2.2；AC-1/AC-2 | AC-PROMPT-002 | [design §1][r16]、[design §2][r15]、[design §3.1](agent-conversation-and-prompt-control.design.md#31-预设填充) |
+| REQ-PROMPT-003 | 2.2–2.3；AC-2/AC-4 | AC-PROMPT-003 | [design §3.2](agent-conversation-and-prompt-control.design.md#32-加载与编辑-agent-prompt)、[design §6][r14] |
+| REQ-PROMPT-004 | 2.3；AC-3 | AC-PROMPT-004 | [design §3.4][r13]、[design §5][r10] |
+| REQ-PROMPT-005 | 2.3、3；AC-5 | AC-PROMPT-005 | [design §1][r16]、[design §6][r14] |
 | REQ-PROMPT-006 | 2.4；AC-6/AC-7 | AC-PROMPT-006 | [design §4](agent-conversation-and-prompt-control.design.md#4-响应式与输入设计) |
-| REQ-PROMPT-007 | 2.5；AC-8 | AC-PROMPT-007 | [design §3.3](agent-conversation-and-prompt-control.design.md#33-外部变更与过期草稿)、[design §5](agent-conversation-and-prompt-control.design.md#5-状态模型) |
-| REQ-PROMPT-008 | 2.5；AC-8 | AC-PROMPT-008 | [design §3.3](agent-conversation-and-prompt-control.design.md#33-外部变更与过期草稿)、[design §5](agent-conversation-and-prompt-control.design.md#5-状态模型) |
-| REQ-PROMPT-009 | 2.5、4；AC-8 | AC-PROMPT-009 | [design §3.3](agent-conversation-and-prompt-control.design.md#33-外部变更与过期草稿)、[design §6](agent-conversation-and-prompt-control.design.md#6-设计边界) |
-| REQ-PROMPT-010 | 2.3、6；AC-3/AC-8 | AC-PROMPT-010 | [design §3.4](agent-conversation-and-prompt-control.design.md#34-提交与反馈)、[design §5](agent-conversation-and-prompt-control.design.md#5-状态模型) |
-| REQ-PROMPT-011 | 2.3、3；AC-3 | AC-PROMPT-011 | [design §3.4](agent-conversation-and-prompt-control.design.md#34-提交与反馈)、[design §5](agent-conversation-and-prompt-control.design.md#5-状态模型) |
+| REQ-PROMPT-007 | 2.5；AC-8 | AC-PROMPT-007 | [design §3.3][r11]、[design §5][r10] |
+| REQ-PROMPT-008 | 2.5；AC-8 | AC-PROMPT-008 | [design §3.3][r11]、[design §5][r10] |
+| REQ-PROMPT-009 | 2.5、4；AC-8 | AC-PROMPT-009 | [design §3.3][r11]、[design §6][r14] |
+| REQ-PROMPT-010 | 2.3、6；AC-3/AC-8 | AC-PROMPT-010 | [design §3.4][r13]、[design §5][r10] |
+| REQ-PROMPT-011 | 2.3、3；AC-3 | AC-PROMPT-011 | [design §3.4][r13]、[design §5][r10] |
 
 ## 10. Non-Goals
 
@@ -481,17 +481,17 @@ Trace refs: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c；承接[REQ-PROMPT-011]
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-PROMPT-001](#req-prompt-001) / [AC-PROMPT-001](#ac-prompt-001) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-PROMPT-002](#req-prompt-002) / [AC-PROMPT-002](#ac-prompt-002) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-PROMPT-003](#req-prompt-003) / [AC-PROMPT-003](#ac-prompt-003) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-PROMPT-004](#req-prompt-004) / [AC-PROMPT-004](#ac-prompt-004) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-PROMPT-005](#req-prompt-005) / [AC-PROMPT-005](#ac-prompt-005) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-PROMPT-006](#req-prompt-006) / [AC-PROMPT-006](#ac-prompt-006) / [AC-7](#ac-7) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 桌面、窄屏和低高度下的目标/草稿/主动作/结果/恢复可达性，以及正常文本编辑、换行、发送、IME/焦点边界；未验证的快捷键、IME 组合态或自动聚焦不作为当前保证 | `test_tier_required` |
-| [REQ-PROMPT-007](#req-prompt-007) / [AC-PROMPT-007](#ac-prompt-007) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-PROMPT-008](#req-prompt-008) / [AC-PROMPT-008](#ac-prompt-008) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-PROMPT-009](#req-prompt-009) / [AC-PROMPT-009](#ac-prompt-009) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-PROMPT-010](#req-prompt-010) / [AC-PROMPT-010](#ac-prompt-010) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-PROMPT-011](#req-prompt-011) / [AC-PROMPT-011](#ac-prompt-011) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-PROMPT-001](#req-prompt-001) / [AC-PROMPT-001](#ac-prompt-001) | `producer_system_designer` | [world-simulator/prd][r7] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-PROMPT-002](#req-prompt-002) / [AC-PROMPT-002](#ac-prompt-002) | `producer_system_designer` | [world-simulator/prd][r7] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-PROMPT-003](#req-prompt-003) / [AC-PROMPT-003](#ac-prompt-003) | `producer_system_designer` | [world-simulator/prd][r7] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-PROMPT-004](#req-prompt-004) / [AC-PROMPT-004](#ac-prompt-004) | `producer_system_designer` | [world-simulator/prd][r7] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-PROMPT-005](#req-prompt-005) / [AC-PROMPT-005](#ac-prompt-005) | `producer_system_designer` | [world-simulator/prd][r7] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-PROMPT-006](#req-prompt-006) / [AC-PROMPT-006](#ac-prompt-006) / [AC-7](#ac-7) | `producer_system_designer` | [world-simulator/prd][r7] | 桌面、窄屏和低高度下的目标/草稿/主动作/结果/恢复可达性，以及正常文本编辑、换行、发送、IME/焦点边界；未验证的快捷键、IME 组合态或自动聚焦不作为当前保证 | `test_tier_required` |
+| [REQ-PROMPT-007](#req-prompt-007) / [AC-PROMPT-007](#ac-prompt-007) | `producer_system_designer` | [world-simulator/prd][r7] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-PROMPT-008](#req-prompt-008) / [AC-PROMPT-008](#ac-prompt-008) | `producer_system_designer` | [world-simulator/prd][r7] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-PROMPT-009](#req-prompt-009) / [AC-PROMPT-009](#ac-prompt-009) | `producer_system_designer` | [world-simulator/prd][r7] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-PROMPT-010](#req-prompt-010) / [AC-PROMPT-010](#ac-prompt-010) | `producer_system_designer` | [world-simulator/prd][r7] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-PROMPT-011](#req-prompt-011) / [AC-PROMPT-011](#ac-prompt-011) | `producer_system_designer` | [world-simulator/prd][r7] | 同表首追踪要求 | `test_tier_required` |
 
 [acpc-url-1]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3551-L3636
 [r1]: ../../world-simulator/viewer/viewer-manual.manual.md
@@ -499,3 +499,13 @@ Trace refs: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c；承接[REQ-PROMPT-011]
 [r4]: ../../world-runtime/prd.md
 [r5]: agent-conversation-and-prompt-control.design.md
 [r6]: https://github.com/nil-studio/oasis7/pull/3686
+[r7]: ../../world-simulator/prd.md#目标
+[r8]: ../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#prompt-command-entry-applicability
+[r9]: ../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#promptcontrol-system-contract
+[r10]: agent-conversation-and-prompt-control.design.md#5-状态模型
+[r11]: agent-conversation-and-prompt-control.design.md#33-外部变更与过期草稿
+[r12]: ../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#prompt-authorized-value-projection
+[r13]: agent-conversation-and-prompt-control.design.md#34-提交与反馈
+[r14]: agent-conversation-and-prompt-control.design.md#6-设计边界
+[r15]: agent-conversation-and-prompt-control.design.md#2-信息架构
+[r16]: agent-conversation-and-prompt-control.design.md#1-设计原则

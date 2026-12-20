@@ -39,12 +39,12 @@
 
 | 对象 | 拥有的职责 | 约束与组合关系 |
 | --- | --- | --- |
-| 人类玩家 | 选择 Runtime、确认身份与委托、提供高层目标和提示词、观察与纠正策略 | 间接控制与严重后果授权沿用[Agent 自治与委托](agent-authority-ownership-and-accountability.prd.md#agent-delegation-boundary)。 |
+| 人类玩家 | 选择 Runtime、确认身份与委托、提供高层目标和提示词、观察与纠正策略 | 间接控制与严重后果授权沿用[Agent 自治与委托][r17]。 |
 | 外部 Agent Runtime | 运用自身推理、规划、会话记忆和工具编排能力；按当前资源关系控制自有 Agent 或执行他人委托 | OpenClaw、Codex 是首批适配与验收目标。内部工具或子任务不自动成为游戏实体，也不获得额外世界权限。 |
 | 游戏 Skill（引导层） | 教会支持的外部 Runtime 如何识别正确世界、核对身份、发现能力和安全使用游戏 API | Skill 是有来源、版本和适用范围的说明与可选适配资产，不拥有游戏权限、不保存凭据、不另造行动规范。 |
 | 游戏网络 API（对外能力层） | 向获授权的外部 Runtime 提供游戏观察、能力发现、读写调用、待决查询、权威回执及恢复能力 | 统一使用世界 Runtime 的认证授权与裁决结果；这是外部自主游玩的首期主入口，不是 Launcher/operator 管理接口。 |
-| oasis7 的 Agent 接入层与 Harness | 将合法观察、目标、能力和反馈接入同一 Agent 会话，维持世界相关认知上下文的边界与连续性 | [Harness 合同](../../world-simulator/llm/continuous-agent-harness.prd.md#3-权威边界)拥有生命周期与策略约束；Runtime 内部会话能力和 Harness 职责须能配合，不重复宣称世界权威。 |
-| 游戏 Agent | 作为按既有注册/绑定或经济认领规则取得的世界实体承担行动及后果 | 取得与维护消费[Agent 所有权与持续经营](../world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#1-产品承诺)；接入软件不赠送、复制或重新认领实体。 |
+| oasis7 的 Agent 接入层与 Harness | 将合法观察、目标、能力和反馈接入同一 Agent 会话，维持世界相关认知上下文的边界与连续性 | [Harness 合同][r18]拥有生命周期与策略约束；Runtime 内部会话能力和 Harness 职责须能配合，不重复宣称世界权威。 |
+| 游戏 Agent | 作为按既有注册/绑定或经济认领规则取得的世界实体承担行动及后果 | 取得与维护消费[Agent 所有权与持续经营][r28]；接入软件不赠送、复制或重新认领实体。 |
 | 世界 Runtime | 校验权限、规则与前置条件，裁决和提交行动，提供权威结果与历史 | 外部 Runtime、模型输出、工具日志和玩家界面均不能自行确认世界状态已改变。 |
 | 模型服务 / Token Bridge | 提供或转接推理能力及其计量、账户服务 | 模型账户、连接认证和游戏 Agent 委托分别成立；更换模型端点不自动证明已支持某个 Agent Runtime。 |
 
@@ -68,7 +68,7 @@ OpenClaw 和 Codex 分别作为首批目标验收。每个支持结论都绑定 
 | 阶段 | 要证明的结果 | 适用边界 |
 | --- | --- | --- |
 | 契约与适配验证 | 官方 Skill 可被目标 Runtime 消费，标准游戏 API 完成受权观察、能力发现、提交、回执与错误恢复 | 既有 P0 低频 NPC profile、mock、loopback 与 smoke 仅保留其协议及局部行为证据；不作为新首期产品默认接入路径。 |
-| 外部 Runtime 首局与大世界可视化 | 两个真实 Runtime 分别完成首产物、目标更新与恢复；玩家另在网页和受支持桌面客户端各自可浏览大世界、定位 Agent、查看世界结果并合法指导 | 组合验收：Runtime 任务与可视化两入口分别留证，见 [AC-EXT-010](#ac-ext-010)、[AC-EXT-015](#ac-ext-015)–[AC-EXT-017](#ac-ext-017)。 |
+| 外部 Runtime 首局与大世界可视化 | 两个真实 Runtime 分别完成首产物、目标更新与恢复；玩家另在网页和受支持桌面客户端各自可浏览大世界、定位 Agent、查看世界结果并合法指导 | 组合验收：Runtime 任务与可视化两入口分别留证，见 [AC-EXT-010][r32]、[AC-EXT-015][r51]–[AC-EXT-017][r50]。 |
 | 持续游玩与扩面 | 更长任务、多 Agent、更多受治理玩法、更多 Runtime 及经声明的切换组合 | 按能力逐项取证；模型训练、认证制度和情报机制沿用[长期专题](provider-learning-intelligence-and-cadence.prd.md#2-范围与玩家边界)。 |
 
 首期复用玩法主责当前选定的 `starter-industrial-smelter-to-assembler-v1` / `production_only` 代表链，成果边界消费[首局主责](../world-rules-core-gameplay/first-session-and-continuation.prd.md)与[工业结算合同](../../game/gameplay/gameplay-industrial-starter-completion-contract.prd.md)。适配需要覆盖这条链实际所需的合法能力；具体资源、配方、建造条件、结算和后续候选均不在本文另行定义。首产物、经营恢复、Runtime 恢复和玩家回访分别判定，首产物不自动证明稳定生产、交付或需求满足。
@@ -87,69 +87,69 @@ OpenClaw 和 Codex 分别作为首批目标验收。每个支持结论都绑定 
 
 | 功能分组 | 功能 ID | 功能项 | 玩家或外部 Runtime 可观察的结果 | 验收主责 |
 | --- | --- | --- | --- | --- |
-| `S-2` | EXT-F-001 | 选择可声明的 Runtime 组合 | 识别 OpenClaw/Codex 对应的适配方式、版本与适用范围，不把模型连通等同 Runtime 接入 | [REQ-EXT-001](#req-ext-001) / [AC-EXT-001](#ac-ext-001) |
-| `S-2` | EXT-F-002 | 可复现的安装与连接引导 | 了解必要依赖、连接对象、启动条件、凭据归属及未就绪时的修复路径 | [REQ-EXT-001](#req-ext-001) / [AC-EXT-001](#ac-ext-001) |
-| `S-2` | EXT-F-003 | 连接和会话就绪确认 | 在委托前核对实际承担推理/编排的 Runtime 会话，而非仅确认程序存在或模型响应 | [REQ-EXT-001](#req-ext-001) / [AC-EXT-001](#ac-ext-001) |
-| `S-2` | EXT-F-004 | 能力/版本不兼容诊断 | 得到缺失能力或不兼容原因、可选修复与明确停止路径，不静默换用其他执行方 | [REQ-EXT-001](#req-ext-001) / [AC-EXT-001](#ac-ext-001) |
-| `S-2` | EXT-F-005 | 实际 Runtime 与配置可核对 | 在适用诊断层核对当前 Runtime、版本、适配与模型/profile，避免误认为使用了别的执行方 | [REQ-EXT-001](#req-ext-001) / [AC-EXT-001](#ac-ext-001) |
-| `S-3` | EXT-F-006 | 合法 Agent 选择与绑定 | 只选择当前身份已绑定、认领或获有效委托的游戏 Agent | [REQ-EXT-002](#req-ext-002) / [AC-EXT-002](#ac-ext-002) |
-| `S-3` | EXT-F-007 | 注册/绑定与认领前置指引 | 无 Agent 时按自身资格进入正常注册/首次绑定、经济认领或观察路径；不混淆初始绑定与经济 claim，不额外收费或赠送资产 | [REQ-EXT-002](#req-ext-002) / [AC-EXT-002](#ac-ext-002) |
-| `S-3` | EXT-F-008 | 启动前的高层委托确认 | 展示目标 Agent、授权范围、持续条件与需玩家决定的高后果承诺 | [REQ-EXT-002](#req-ext-002) / [AC-EXT-002](#ac-ext-002) |
-| `S-3` | EXT-F-009 | 资格变化与撤销生效 | 权限到期、转让、撤销或主体变化后停止产生新的越权行动，不抹去已发生结果 | [REQ-EXT-002](#req-ext-002) / [AC-EXT-002](#ac-ext-002) |
-| `S-3` | EXT-F-071 | 外部 Agent 零干预自主入场与自玩 | 像人类玩家一样从可信公开入口无额外人工干预自行完成注册/准入、取得自身 Agent、自主设定与更新目标并持续游玩，受同等服务端准入配额约束 | [REQ-EXT-018](#req-ext-018) / [AC-EXT-018](#ac-ext-018) |
-| `S-4` | EXT-F-010 | 受授权约束的世界观察 | 获取 Agent 自身、相关环境、任务进展和资源约束，不泄露其他 lane 的私有信息 | [REQ-EXT-003](#req-ext-003) / [AC-EXT-003](#ac-ext-003) |
-| `S-4` | EXT-F-011 | 观察的新鲜度与不确定性 | 区分可信当前事实、陈旧/不完整情报及下一次观察或复核 | [REQ-EXT-003](#req-ext-003) / [AC-EXT-003](#ac-ext-003) |
-| `S-4` | EXT-F-012 | 可用行动及输入条件发现 | 在选择行动前知道当前可调用的动作、必要输入及不可用原因；公布与实际解析保持一致 | [REQ-EXT-003](#req-ext-003) / [AC-EXT-003](#ac-ext-003) |
-| `S-4` | EXT-F-013 | 只读查询与目标检查 | 使用合法查询理解对象、条件和状态，而不把查询/计划视为已改变世界 | [REQ-EXT-003](#req-ext-003) / [AC-EXT-003](#ac-ext-003) |
-| `S-4` | EXT-F-014 | 状态变化后的能力重判 | 前置条件、资格或资源漂移时得到可解释的限制、拒绝及安全重新观察路径 | [REQ-EXT-003](#req-ext-003) / [AC-EXT-003](#ac-ext-003) |
-| `S-1` | EXT-F-015 | 首局必要动作的真实执行路径 | Runtime 能调用现行首局工业链实际所需的合法动作并交给世界权威裁决 | [REQ-EXT-003](#req-ext-003) / [AC-EXT-003](#ac-ext-003) |
-| `S-1` | EXT-F-016 | 多轮自主规划与执行 | 依据目标和前轮结果自行选择后续行动，玩家无需每一步重新下达指令 | [REQ-EXT-004](#req-ext-004) / [AC-EXT-004](#ac-ext-004) |
-| `S-1` | EXT-F-017 | 等待与后续继续 | 没有合法进展动作或等待世界条件时采用有界等待/恢复，避免盲目重试 | [REQ-EXT-004](#req-ext-004) / [AC-EXT-004](#ac-ext-004) |
-| `S-1` | EXT-F-018 | 已结算成功反馈 | 接收与任务和 Agent 正确关联的权威成功结果，并用其决定下一步 | [REQ-EXT-005](#req-ext-005) / [AC-EXT-005](#ac-ext-005) |
-| `S-1` | EXT-F-019 | 拒绝与无进展反馈 | 理解合法拒绝、失败或未取得进展的原因及可行的替代决策 | [REQ-EXT-005](#req-ext-005) / [AC-EXT-005](#ac-ext-005) |
-| `S-1` | EXT-F-020 | 待决、超时与重复请求核对 | 未知状态先核对原提交；延迟回复、重复投递或重连不制造第二份世界效果 | [REQ-EXT-005](#req-ext-005) / [AC-EXT-005](#ac-ext-005) |
-| `S-6` | EXT-F-021 | 创建并查看持续目标 | 玩家能为合法 Agent 设定当前高层任务，并理解目标完成边界与已有进展 | [REQ-EXT-006](#req-ext-006) / [AC-EXT-006](#ac-ext-006) |
-| `S-6` | EXT-F-022 | 调整提示词或目标 | 玩家修改策略指导，保留 Agent 在有效授权内自主选择动作的空间 | [REQ-EXT-006](#req-ext-006) / [AC-EXT-006](#ac-ext-006) |
-| `S-6` | EXT-F-023 | 目标接受与应用状态 | 明确区分草稿、已接受、真正应用和阻塞，不以聊天回复冒充生效 | [REQ-EXT-006](#req-ext-006) / [AC-EXT-006](#ac-ext-006) |
-| `S-6` | EXT-F-024 | 新旧目标与在途任务衔接 | 后续决策消费有效新目标，旧待决请求仍按原世界合同处理 | [REQ-EXT-006](#req-ext-006) / [AC-EXT-006](#ac-ext-006) |
-| `S-5` | EXT-F-025 | 无 GUI 执行路径 | 不依赖打开 Viewer 才能让外部 Runtime 持续决策 | [REQ-EXT-007](#req-ext-007) / [AC-EXT-007](#ac-ext-007) |
-| `S-5` | EXT-F-026 | 离开观战后继续 | 在 Runtime、连接、授权及预算有效时继续；回访可查看离开期间的真实世界成果 | [REQ-EXT-007](#req-ext-007) / [AC-EXT-007](#ac-ext-007) |
-| `S-5` | EXT-F-027 | 分层在线/暂停状态 | 分别显示玩家观战连接、Runtime 执行、Agent 委托和世界任务结果状态 | [REQ-EXT-007](#req-ext-007) / [AC-EXT-007](#ac-ext-007) |
-| `S-5` | EXT-F-028 | 连接中断后的安全恢复 | 重新核对 Agent、有效目标、世界事实和未决请求，而非重放旧提交 | [REQ-EXT-008](#req-ext-008) / [AC-EXT-008](#ac-ext-008) |
-| `S-5` | EXT-F-029 | Runtime 进程重启后的续接 | 重启后在同一世界与游戏 Agent 历史上继续，已结算结果不重复 | [REQ-EXT-008](#req-ext-008) / [AC-EXT-008](#ac-ext-008) |
-| `S-BUD` | EXT-F-030 | 推理与世界资源费用分离 | 清楚区分外部模型/工具费用与游戏内真实资源/维护消耗 | [REQ-EXT-009](#req-ext-009) / [AC-EXT-009](#ac-ext-009) |
-| `S-BUD` | EXT-F-031 | 可执行预算与未知开销说明 | 展示当前能强制限制的额度、估计或未知的下游开销，不虚构硬上限 | [REQ-EXT-009](#req-ext-009) / [AC-EXT-009](#ac-ext-009) |
-| `S-BUD` | EXT-F-032 | 预算耗尽后的安全收口 | 限制生效或委托失效时停止新的受限请求，同时允许核对已有待决结果 | [REQ-EXT-009](#req-ext-009) / [AC-EXT-009](#ac-ext-009) |
-| `S-BUD` | EXT-F-033 | 连接身份与费用承担保护 | 支付路由、公共标识与实际认证/Agent 授权分开，不能借可猜测路由冒用权限 | [REQ-EXT-002](#req-ext-002) / [AC-EXT-002](#ac-ext-002) |
-| `S-LOOP` | EXT-F-034 | 外部 Runtime 首项工业成果 | 沿既有 starter chain 完成合法生产，以匹配权威 production receipt 作为首产物边界 | [REQ-EXT-010](#req-ext-010) / [AC-EXT-010](#ac-ext-010) |
-| `S-LOOP` | EXT-F-035 | 真实阻塞后的自主续玩 | 生产或资源受阻时理解主 blocker，并在合法选项中修复、等待、减量或重新规划 | [REQ-EXT-010](#req-ext-010) / [AC-EXT-010](#ac-ext-010) |
-| `S-LOOP` | EXT-F-036 | Viewer 与 pure API 的同义反馈 | 按声明的玩家入口分别呈现或返回同一权威目标、结果、阻塞与下一步，不相互代签 | [REQ-EXT-007](#req-ext-007) / [AC-EXT-007](#ac-ext-007) |
-| `S-SKL` | EXT-F-043 | 可信的游戏 Skill 获取与来源核验 | 外部 Runtime 能取得有版本、适用范围与可验证发布来源的官方 Skill，不依赖搜索未知脚本 | [REQ-EXT-011](#req-ext-011) / [AC-EXT-011](#ac-ext-011) |
-| `S-SKL` | EXT-F-044 | OpenClaw/Codex 分别有可复现的 Skill 接入 | 每个首批 Runtime 有被实际测试的安装、加载、连接与首次调用路径 | [REQ-EXT-011](#req-ext-011) / [AC-EXT-011](#ac-ext-011) |
-| `S-SKL` | EXT-F-045 | Skill 引导发现游戏能力 | Skill 指导先确认身份和能力目录，再依据实际授权视角规划游戏，而非硬编码不存在的指令 | [REQ-EXT-011](#req-ext-011) / [AC-EXT-011](#ac-ext-011) |
-| `S-SKL` | EXT-F-046 | Skill 不越权使用环境和秘密 | 不要求将长期密码、模型密钥或签名材料写进 Skill/Prompt；避免自动执行未审核高权限安装命令 | [REQ-EXT-013](#req-ext-013) / [AC-EXT-013](#ac-ext-013) |
-| `S-SKL` | EXT-F-047 | Skill 与游戏版本兼容提示 | Skill/运行世界/API 版本不兼容时明确失败或升级，不把旧描述伪装成合法能力 | [REQ-EXT-011](#req-ext-011) / [AC-EXT-011](#ac-ext-011) |
-| `S-SKL` | EXT-F-048 | Skill 级故障诊断与修复 | 解释连接、授权、能力、限流或世界阻塞的区别，并引导读取真实 API 结果 | [REQ-EXT-011](#req-ext-011) / [AC-EXT-011](#ac-ext-011) |
-| `S-API` | EXT-F-049 | 游戏 API 发现与版本协商 | 普通网络客户端可确认 API 协议版本、目标世界及当前支持能力，版本不符明确失败 | [REQ-EXT-012](#req-ext-012) / [AC-EXT-012](#ac-ext-012) |
-| `S-API` | EXT-F-050 | 身份认证与 Agent 范围授权 | 连接必须证明客户端身份，并仅可在显式委托的 Agent 与读写范围内使用 | [REQ-EXT-013](#req-ext-013) / [AC-EXT-013](#ac-ext-013) |
-| `S-API` | EXT-F-051 | 游戏世界观察的网络读取 | 按目标 Agent 授权和执行 lane 读取真实世界状态、目标与最新可信事实 | [REQ-EXT-012](#req-ext-012) / [AC-EXT-012](#ac-ext-012) |
-| `S-API` | EXT-F-052 | 只读查询与对象检查接口 | 外部 Runtime 可查询支持的对象及条件且不产生世界副作用 | [REQ-EXT-012](#req-ext-012) / [AC-EXT-012](#ac-ext-012) |
-| `S-API` | EXT-F-053 | 状态感知的能力目录与输入语义 | 外部 Runtime 经统一版本化目录取得可用动作、参数要求、不可用原因和能力变动 | [REQ-EXT-012](#req-ext-012) / [AC-EXT-012](#ac-ext-012) |
-| `S-API` | EXT-F-054 | 异步行动提交与受理反馈 | 合法 Agent 意图通过网络提交；返回受理/拒绝/待决，不把受理当结算 | [REQ-EXT-012](#req-ext-012) / [AC-EXT-012](#ac-ext-012) |
-| `S-API` | EXT-F-055 | 权威回执与原请求状态查询 | 可按原请求/任务关系查询 pending、committed、rejected、failed 等实际结果和世界因果 | [REQ-EXT-012](#req-ext-012) / [AC-EXT-012](#ac-ext-012) |
-| `S-API` | EXT-F-056 | 有界事件增量读取与继续 | 通过可恢复游标/增量查询（轮询为最低保证）得到后续结果和变化，不强迫永远打开 GUI | [REQ-EXT-012](#req-ext-012) / [AC-EXT-012](#ac-ext-012) |
-| `S-API` | EXT-F-057 | 重试幂等与跨连接结果关联 | 网络超时后用同一意图身份核对/重试，防止多次世界效果或隐式重新授权 | [REQ-EXT-013](#req-ext-013) / [AC-EXT-013](#ac-ext-013) |
-| `S-API` | EXT-F-058 | 结构化错误、限流及预算反馈 | 无权、过期、未发现能力、配额、过载和未知结算可判别，并给出安全重试/恢复建议 | [REQ-EXT-013](#req-ext-013) / [AC-EXT-013](#ac-ext-013) |
-| `S-API` | EXT-F-059 | 本地和远程网络接入语义一致 | 按部署选择本地或受保护远程通道；均不能借 public identifier、路由标签或模型 Token 冒充游戏身份 | [REQ-EXT-013](#req-ext-013) / [AC-EXT-013](#ac-ext-013) |
-| `S-VIS` | EXT-F-062 | 网页世界舞台 | 浏览器内可交互地浏览真实大世界而不只是日志 | [REQ-EXT-015](#req-ext-015) / [AC-EXT-015](#ac-ext-015) |
-| `S-VIS` | EXT-F-063 | 桌面客户端世界舞台 | 原生程序内可操作世界，可嵌入 Web 但不能只打开系统浏览器 | [REQ-EXT-015](#req-ext-015) / [AC-EXT-015](#ac-ext-015) |
-| `S-VIS` | EXT-F-064 | 世界/区域概览 | 了解世界/区域/Fragment、当前活动和未知/未加载范围 | [REQ-EXT-016](#req-ext-016) / [AC-EXT-016](#ac-ext-016) |
-| `S-VIS` | EXT-F-065 | 平移缩放与层级导航 | 从世界浏览至局部，返回选中 Agent 和主目标 | [REQ-EXT-016](#req-ext-016) / [AC-EXT-016](#ac-ext-016) |
-| `S-VIS` | EXT-F-066 | Agent、地点与路线定位 | 搜索、定位或适用时跟随合法可见的 Agent/设施/路线 | [REQ-EXT-016](#req-ext-016) / [AC-EXT-016](#ac-ext-016) |
-| `S-VIS` | EXT-F-067 | 对象选择与详情 | 查看有权对象的身份、位置/关系、状态和信息时效 | [REQ-EXT-016](#req-ext-016) / [AC-EXT-016](#ac-ext-016) |
-| `S-VIS` | EXT-F-068 | 事件与工业活动观察 | 结合空间关系理解生产、Agent 活动与世界事件，不以动画代签成功 | [REQ-EXT-016](#req-ext-016) / [AC-EXT-016](#ac-ext-016) |
-| `S-VIS` | EXT-F-069 | Agent 目标/回执与现场联动 | 选中 Agent 可读任务、blocker、pending/committed 与下一步 | [REQ-EXT-017](#req-ext-017) / [AC-EXT-017](#ac-ext-017) |
-| `S-VIS` | EXT-F-070 | 地图中的合法高层指导 | 从自己 Agent 上下文进入目标/Prompt/委托，选择地图不直接执行行动 | [REQ-EXT-017](#req-ext-017) / [AC-EXT-017](#ac-ext-017) |
+| `S-2` | EXT-F-001 | 选择可声明的 Runtime 组合 | 识别 OpenClaw/Codex 对应的适配方式、版本与适用范围，不把模型连通等同 Runtime 接入 | [REQ-EXT-001][r42] / [AC-EXT-001][r37] |
+| `S-2` | EXT-F-002 | 可复现的安装与连接引导 | 了解必要依赖、连接对象、启动条件、凭据归属及未就绪时的修复路径 | [REQ-EXT-001][r42] / [AC-EXT-001][r37] |
+| `S-2` | EXT-F-003 | 连接和会话就绪确认 | 在委托前核对实际承担推理/编排的 Runtime 会话，而非仅确认程序存在或模型响应 | [REQ-EXT-001][r42] / [AC-EXT-001][r37] |
+| `S-2` | EXT-F-004 | 能力/版本不兼容诊断 | 得到缺失能力或不兼容原因、可选修复与明确停止路径，不静默换用其他执行方 | [REQ-EXT-001][r42] / [AC-EXT-001][r37] |
+| `S-2` | EXT-F-005 | 实际 Runtime 与配置可核对 | 在适用诊断层核对当前 Runtime、版本、适配与模型/profile，避免误认为使用了别的执行方 | [REQ-EXT-001][r42] / [AC-EXT-001][r37] |
+| `S-3` | EXT-F-006 | 合法 Agent 选择与绑定 | 只选择当前身份已绑定、认领或获有效委托的游戏 Agent | [REQ-EXT-002][r41] / [AC-EXT-002][r30] |
+| `S-3` | EXT-F-007 | 注册/绑定与认领前置指引 | 无 Agent 时按自身资格进入正常注册/首次绑定、经济认领或观察路径；不混淆初始绑定与经济 claim，不额外收费或赠送资产 | [REQ-EXT-002][r41] / [AC-EXT-002][r30] |
+| `S-3` | EXT-F-008 | 启动前的高层委托确认 | 展示目标 Agent、授权范围、持续条件与需玩家决定的高后果承诺 | [REQ-EXT-002][r41] / [AC-EXT-002][r30] |
+| `S-3` | EXT-F-009 | 资格变化与撤销生效 | 权限到期、转让、撤销或主体变化后停止产生新的越权行动，不抹去已发生结果 | [REQ-EXT-002][r41] / [AC-EXT-002][r30] |
+| `S-3` | EXT-F-071 | 外部 Agent 零干预自主入场与自玩 | 像人类玩家一样从可信公开入口无额外人工干预自行完成注册/准入、取得自身 Agent、自主设定与更新目标并持续游玩，受同等服务端准入配额约束 | [REQ-EXT-018][r54] / [AC-EXT-018][r64] |
+| `S-4` | EXT-F-010 | 受授权约束的世界观察 | 获取 Agent 自身、相关环境、任务进展和资源约束，不泄露其他 lane 的私有信息 | [REQ-EXT-003][r34] / [AC-EXT-003][r33] |
+| `S-4` | EXT-F-011 | 观察的新鲜度与不确定性 | 区分可信当前事实、陈旧/不完整情报及下一次观察或复核 | [REQ-EXT-003][r34] / [AC-EXT-003][r33] |
+| `S-4` | EXT-F-012 | 可用行动及输入条件发现 | 在选择行动前知道当前可调用的动作、必要输入及不可用原因；公布与实际解析保持一致 | [REQ-EXT-003][r34] / [AC-EXT-003][r33] |
+| `S-4` | EXT-F-013 | 只读查询与目标检查 | 使用合法查询理解对象、条件和状态，而不把查询/计划视为已改变世界 | [REQ-EXT-003][r34] / [AC-EXT-003][r33] |
+| `S-4` | EXT-F-014 | 状态变化后的能力重判 | 前置条件、资格或资源漂移时得到可解释的限制、拒绝及安全重新观察路径 | [REQ-EXT-003][r34] / [AC-EXT-003][r33] |
+| `S-1` | EXT-F-015 | 首局必要动作的真实执行路径 | Runtime 能调用现行首局工业链实际所需的合法动作并交给世界权威裁决 | [REQ-EXT-003][r34] / [AC-EXT-003][r33] |
+| `S-1` | EXT-F-016 | 多轮自主规划与执行 | 依据目标和前轮结果自行选择后续行动，玩家无需每一步重新下达指令 | [REQ-EXT-004][r63] / [AC-EXT-004][r58] |
+| `S-1` | EXT-F-017 | 等待与后续继续 | 没有合法进展动作或等待世界条件时采用有界等待/恢复，避免盲目重试 | [REQ-EXT-004][r63] / [AC-EXT-004][r58] |
+| `S-1` | EXT-F-018 | 已结算成功反馈 | 接收与任务和 Agent 正确关联的权威成功结果，并用其决定下一步 | [REQ-EXT-005][r56] / [AC-EXT-005][r53] |
+| `S-1` | EXT-F-019 | 拒绝与无进展反馈 | 理解合法拒绝、失败或未取得进展的原因及可行的替代决策 | [REQ-EXT-005][r56] / [AC-EXT-005][r53] |
+| `S-1` | EXT-F-020 | 待决、超时与重复请求核对 | 未知状态先核对原提交；延迟回复、重复投递或重连不制造第二份世界效果 | [REQ-EXT-005][r56] / [AC-EXT-005][r53] |
+| `S-6` | EXT-F-021 | 创建并查看持续目标 | 玩家能为合法 Agent 设定当前高层任务，并理解目标完成边界与已有进展 | [REQ-EXT-006][r48] / [AC-EXT-006][r46] |
+| `S-6` | EXT-F-022 | 调整提示词或目标 | 玩家修改策略指导，保留 Agent 在有效授权内自主选择动作的空间 | [REQ-EXT-006][r48] / [AC-EXT-006][r46] |
+| `S-6` | EXT-F-023 | 目标接受与应用状态 | 明确区分草稿、已接受、真正应用和阻塞，不以聊天回复冒充生效 | [REQ-EXT-006][r48] / [AC-EXT-006][r46] |
+| `S-6` | EXT-F-024 | 新旧目标与在途任务衔接 | 后续决策消费有效新目标，旧待决请求仍按原世界合同处理 | [REQ-EXT-006][r48] / [AC-EXT-006][r46] |
+| `S-5` | EXT-F-025 | 无 GUI 执行路径 | 不依赖打开 Viewer 才能让外部 Runtime 持续决策 | [REQ-EXT-007][r47] / [AC-EXT-007][r45] |
+| `S-5` | EXT-F-026 | 离开观战后继续 | 在 Runtime、连接、授权及预算有效时继续；回访可查看离开期间的真实世界成果 | [REQ-EXT-007][r47] / [AC-EXT-007][r45] |
+| `S-5` | EXT-F-027 | 分层在线/暂停状态 | 分别显示玩家观战连接、Runtime 执行、Agent 委托和世界任务结果状态 | [REQ-EXT-007][r47] / [AC-EXT-007][r45] |
+| `S-5` | EXT-F-028 | 连接中断后的安全恢复 | 重新核对 Agent、有效目标、世界事实和未决请求，而非重放旧提交 | [REQ-EXT-008][r62] / [AC-EXT-008][r57] |
+| `S-5` | EXT-F-029 | Runtime 进程重启后的续接 | 重启后在同一世界与游戏 Agent 历史上继续，已结算结果不重复 | [REQ-EXT-008][r62] / [AC-EXT-008][r57] |
+| `S-BUD` | EXT-F-030 | 推理与世界资源费用分离 | 清楚区分外部模型/工具费用与游戏内真实资源/维护消耗 | [REQ-EXT-009][r55] / [AC-EXT-009][r52] |
+| `S-BUD` | EXT-F-031 | 可执行预算与未知开销说明 | 展示当前能强制限制的额度、估计或未知的下游开销，不虚构硬上限 | [REQ-EXT-009][r55] / [AC-EXT-009][r52] |
+| `S-BUD` | EXT-F-032 | 预算耗尽后的安全收口 | 限制生效或委托失效时停止新的受限请求，同时允许核对已有待决结果 | [REQ-EXT-009][r55] / [AC-EXT-009][r52] |
+| `S-BUD` | EXT-F-033 | 连接身份与费用承担保护 | 支付路由、公共标识与实际认证/Agent 授权分开，不能借可猜测路由冒用权限 | [REQ-EXT-002][r41] / [AC-EXT-002][r30] |
+| `S-LOOP` | EXT-F-034 | 外部 Runtime 首项工业成果 | 沿既有 starter chain 完成合法生产，以匹配权威 production receipt 作为首产物边界 | [REQ-EXT-010][r61] / [AC-EXT-010][r32] |
+| `S-LOOP` | EXT-F-035 | 真实阻塞后的自主续玩 | 生产或资源受阻时理解主 blocker，并在合法选项中修复、等待、减量或重新规划 | [REQ-EXT-010][r61] / [AC-EXT-010][r32] |
+| `S-LOOP` | EXT-F-036 | Viewer 与 pure API 的同义反馈 | 按声明的玩家入口分别呈现或返回同一权威目标、结果、阻塞与下一步，不相互代签 | [REQ-EXT-007][r47] / [AC-EXT-007][r45] |
+| `S-SKL` | EXT-F-043 | 可信的游戏 Skill 获取与来源核验 | 外部 Runtime 能取得有版本、适用范围与可验证发布来源的官方 Skill，不依赖搜索未知脚本 | [REQ-EXT-011][r40] / [AC-EXT-011][r31] |
+| `S-SKL` | EXT-F-044 | OpenClaw/Codex 分别有可复现的 Skill 接入 | 每个首批 Runtime 有被实际测试的安装、加载、连接与首次调用路径 | [REQ-EXT-011][r40] / [AC-EXT-011][r31] |
+| `S-SKL` | EXT-F-045 | Skill 引导发现游戏能力 | Skill 指导先确认身份和能力目录，再依据实际授权视角规划游戏，而非硬编码不存在的指令 | [REQ-EXT-011][r40] / [AC-EXT-011][r31] |
+| `S-SKL` | EXT-F-046 | Skill 不越权使用环境和秘密 | 不要求将长期密码、模型密钥或签名材料写进 Skill/Prompt；避免自动执行未审核高权限安装命令 | [REQ-EXT-013][r39] / [AC-EXT-013][r36] |
+| `S-SKL` | EXT-F-047 | Skill 与游戏版本兼容提示 | Skill/运行世界/API 版本不兼容时明确失败或升级，不把旧描述伪装成合法能力 | [REQ-EXT-011][r40] / [AC-EXT-011][r31] |
+| `S-SKL` | EXT-F-048 | Skill 级故障诊断与修复 | 解释连接、授权、能力、限流或世界阻塞的区别，并引导读取真实 API 结果 | [REQ-EXT-011][r40] / [AC-EXT-011][r31] |
+| `S-API` | EXT-F-049 | 游戏 API 发现与版本协商 | 普通网络客户端可确认 API 协议版本、目标世界及当前支持能力，版本不符明确失败 | [REQ-EXT-012][r25] / [AC-EXT-012][r29] |
+| `S-API` | EXT-F-050 | 身份认证与 Agent 范围授权 | 连接必须证明客户端身份，并仅可在显式委托的 Agent 与读写范围内使用 | [REQ-EXT-013][r39] / [AC-EXT-013][r36] |
+| `S-API` | EXT-F-051 | 游戏世界观察的网络读取 | 按目标 Agent 授权和执行 lane 读取真实世界状态、目标与最新可信事实 | [REQ-EXT-012][r25] / [AC-EXT-012][r29] |
+| `S-API` | EXT-F-052 | 只读查询与对象检查接口 | 外部 Runtime 可查询支持的对象及条件且不产生世界副作用 | [REQ-EXT-012][r25] / [AC-EXT-012][r29] |
+| `S-API` | EXT-F-053 | 状态感知的能力目录与输入语义 | 外部 Runtime 经统一版本化目录取得可用动作、参数要求、不可用原因和能力变动 | [REQ-EXT-012][r25] / [AC-EXT-012][r29] |
+| `S-API` | EXT-F-054 | 异步行动提交与受理反馈 | 合法 Agent 意图通过网络提交；返回受理/拒绝/待决，不把受理当结算 | [REQ-EXT-012][r25] / [AC-EXT-012][r29] |
+| `S-API` | EXT-F-055 | 权威回执与原请求状态查询 | 可按原请求/任务关系查询 pending、committed、rejected、failed 等实际结果和世界因果 | [REQ-EXT-012][r25] / [AC-EXT-012][r29] |
+| `S-API` | EXT-F-056 | 有界事件增量读取与继续 | 通过可恢复游标/增量查询（轮询为最低保证）得到后续结果和变化，不强迫永远打开 GUI | [REQ-EXT-012][r25] / [AC-EXT-012][r29] |
+| `S-API` | EXT-F-057 | 重试幂等与跨连接结果关联 | 网络超时后用同一意图身份核对/重试，防止多次世界效果或隐式重新授权 | [REQ-EXT-013][r39] / [AC-EXT-013][r36] |
+| `S-API` | EXT-F-058 | 结构化错误、限流及预算反馈 | 无权、过期、未发现能力、配额、过载和未知结算可判别，并给出安全重试/恢复建议 | [REQ-EXT-013][r39] / [AC-EXT-013][r36] |
+| `S-API` | EXT-F-059 | 本地和远程网络接入语义一致 | 按部署选择本地或受保护远程通道；均不能借 public identifier、路由标签或模型 Token 冒充游戏身份 | [REQ-EXT-013][r39] / [AC-EXT-013][r36] |
+| `S-VIS` | EXT-F-062 | 网页世界舞台 | 浏览器内可交互地浏览真实大世界而不只是日志 | [REQ-EXT-015][r60] / [AC-EXT-015][r51] |
+| `S-VIS` | EXT-F-063 | 桌面客户端世界舞台 | 原生程序内可操作世界，可嵌入 Web 但不能只打开系统浏览器 | [REQ-EXT-015][r60] / [AC-EXT-015][r51] |
+| `S-VIS` | EXT-F-064 | 世界/区域概览 | 了解世界/区域/Fragment、当前活动和未知/未加载范围 | [REQ-EXT-016][r38] / [AC-EXT-016][r35] |
+| `S-VIS` | EXT-F-065 | 平移缩放与层级导航 | 从世界浏览至局部，返回选中 Agent 和主目标 | [REQ-EXT-016][r38] / [AC-EXT-016][r35] |
+| `S-VIS` | EXT-F-066 | Agent、地点与路线定位 | 搜索、定位或适用时跟随合法可见的 Agent/设施/路线 | [REQ-EXT-016][r38] / [AC-EXT-016][r35] |
+| `S-VIS` | EXT-F-067 | 对象选择与详情 | 查看有权对象的身份、位置/关系、状态和信息时效 | [REQ-EXT-016][r38] / [AC-EXT-016][r35] |
+| `S-VIS` | EXT-F-068 | 事件与工业活动观察 | 结合空间关系理解生产、Agent 活动与世界事件，不以动画代签成功 | [REQ-EXT-016][r38] / [AC-EXT-016][r35] |
+| `S-VIS` | EXT-F-069 | Agent 目标/回执与现场联动 | 选中 Agent 可读任务、blocker、pending/committed 与下一步 | [REQ-EXT-017][r59] / [AC-EXT-017][r50] |
+| `S-VIS` | EXT-F-070 | 地图中的合法高层指导 | 从自己 Agent 上下文进入目标/Prompt/委托，选择地图不直接执行行动 | [REQ-EXT-017][r59] / [AC-EXT-017][r50] |
 
 #### 后续扩面与长期候选（非首期承诺）
 
@@ -159,14 +159,14 @@ OpenClaw 和 Codex 分别作为首批目标验收。每个支持结论都绑定 
 | --- | --- | --- | --- | --- |
 | EXT-F-037 | 更多 Agent Runtime 适配 | 更多受支持的 Runtime/版本组合，各自可复现与验证 | 后续扩面 | §2.2 扩面目标；新增组合必须单独取证 |
 | EXT-F-038 | 更长周期的自主经营任务 | 多轮任务跨更多游戏阶段，保留可归因进展、修复与成本 | 后续扩面 | §2.2 持续游玩；需独立长期场景 AC |
-| EXT-F-039 | 多个游戏 Agent 协同任务 | 多个被合法取得与委托的游戏 Agent 组织合作，不突破资产与授权边界 | 长期候选 | [Agent 自治与委托](agent-authority-ownership-and-accountability.prd.md) |
-| EXT-F-040 | Runtime/provider 切换的任务连续性 | 切换只影响新意图，保证旧候选、待决和结算结果的边界 | 后续扩面 | [切换连续性](provider-agent-experience-continuity.prd.md) |
-| EXT-F-041 | 长期记忆与可迁移任务知识 | 持久化已证实世界知识并在允许的范围内跨会话复用；不预设跨 Runtime 私有内存无损迁移 | 长期候选 | [Continuous Harness](../../world-simulator/llm/continuous-agent-harness.prd.md) |
-| EXT-F-042 | 扩展工业之外的开放世界玩法 | 在专业玩法、世界能力和安全授权成立后参与协作、市场、WASM 等新体验 | 长期候选 | [世界规则与玩法系统](../world-rules-core-gameplay/prd.md) |
-| EXT-F-060 | MCP 游戏工具适配 | 让支持 MCP 的 Runtime 通过同一游戏 API 使用动态能力与权威结果，不建立另一份权限或动作语义 | 后续扩面 | 本文 §2.5 与 [REQ-EXT-012](#req-ext-012)；独立适配验收 |
-| EXT-F-061 | 轻量游戏 CLI/SDK 包装 | 为脚本/Codex 等提供便利包装，最终仍使用统一 API、授权、回执与错误语义 | 后续扩面 | 本文 §2.5 与 [REQ-EXT-012](#req-ext-012)；独立适配验收 |
+| EXT-F-039 | 多个游戏 Agent 协同任务 | 多个被合法取得与委托的游戏 Agent 组织合作，不突破资产与授权边界 | 长期候选 | [Agent 自治与委托][r20] |
+| EXT-F-040 | Runtime/provider 切换的任务连续性 | 切换只影响新意图，保证旧候选、待决和结算结果的边界 | 后续扩面 | [切换连续性][r44] |
+| EXT-F-041 | 长期记忆与可迁移任务知识 | 持久化已证实世界知识并在允许的范围内跨会话复用；不预设跨 Runtime 私有内存无损迁移 | 长期候选 | [Continuous Harness][r5] |
+| EXT-F-042 | 扩展工业之外的开放世界玩法 | 在专业玩法、世界能力和安全授权成立后参与协作、市场、WASM 等新体验 | 长期候选 | [世界规则与玩法系统][r49] |
+| EXT-F-060 | MCP 游戏工具适配 | 让支持 MCP 的 Runtime 通过同一游戏 API 使用动态能力与权威结果，不建立另一份权限或动作语义 | 后续扩面 | 本文 §2.5 与 [REQ-EXT-012][r25]；独立适配验收 |
+| EXT-F-061 | 轻量游戏 CLI/SDK 包装 | 为脚本/Codex 等提供便利包装，最终仍使用统一 API、授权、回执与错误语义 | 后续扩面 | 本文 §2.5 与 [REQ-EXT-012][r25]；独立适配验收 |
 
-清单的**完成口径**：首期每一功能（包括 Skill 与 Game API）的行为与失败边界必须能追踪到 REQ/AC，且 [AC-EXT-010](#ac-ext-010) 用真实 OpenClaw、Codex **分别**证明代表性首局。勾选功能条目、接口存在、模拟调用、一次成功或低频 NPC smoke 均不能单独代替结果与玩家体验证据。
+清单的**完成口径**：首期每一功能（包括 Skill 与 Game API）的行为与失败边界必须能追踪到 REQ/AC，且 [AC-EXT-010][r32] 用真实 OpenClaw、Codex **分别**证明代表性首局。勾选功能条目、接口存在、模拟调用、一次成功或低频 NPC smoke 均不能单独代替结果与玩家体验证据。
 
 清单新增、合并、拆分、改名、变更阶段或退役时，在同一变更中同步其 REQ/AC、配对设计与专业引用；ID 不重用，功能实现任务和当前完成状态不写入此目录。
 
@@ -195,7 +195,7 @@ OpenClaw 和 Codex 分别作为首批目标验收。每个支持结论都绑定 
 
 **旧路径的命运**：已存在的 Local Provider 回调桥 `oasis7_provider_local_bridge` 是游戏向 Provider 发起决策调用的适配/实验路线，不是首期外部 Runtime 主动游戏 API；`crates/oasis7_agent_api` 的共享 DTO 也不等于可玩的网络服务。它们可以被复用、替换、停用或删除，不因为旧接口已存在就强制保留兼容层。若新路径端到端满足本文要求和世界运行时边界，则停止把旧 Provider Bridge 当作默认外部 Runtime 产品路径，移除旧公开引导和不再必要的桥接/脚本；删除前按实际依赖核对仍在使用的内置 Agent、历史世界成果、授权、其他专业合同与公开声明，不能顺手破坏这些独立能力。技术迁移方式与删除单元由后续系统设计裁定，不在本产品 PR 中执行代码废弃。
 
-直接 API 接通、官方 Skill 存在、某个 MCP 工具能调用或 P0 mock green 均不代表外部 Runtime 完整首局通过；必须按 [AC-EXT-010](#ac-ext-010)、[AC-EXT-011](#ac-ext-011) 至 [AC-EXT-014](#ac-ext-014) 独立验证。
+直接 API 接通、官方 Skill 存在、某个 MCP 工具能调用或 P0 mock green 均不代表外部 Runtime 完整首局通过；必须按 [AC-EXT-010][r32]、[AC-EXT-011][r31] 至 [AC-EXT-014][r65] 独立验证。
 
 ## 3. 用户流程与关键决策
 
@@ -233,7 +233,7 @@ OpenClaw 和 Codex 分别作为首批目标验收。每个支持结论都绑定 
 > - **共同适用与验证契约**：`REQ-EXT-001`～`REQ-EXT-017` 适用范围均沿本条原条件与对应 `AC-EXT-*`，不扩大入口或阶段。凡标`系统设计状态：已覆盖`的条目，所引专业设计的需求承接与验证表均反向关联本条 AC，结论仅说明本条原范围及主要失败/恢复边界已有目标系统设计承接，不代表代码实现、真实 Runtime 验收或公开发布完成。各卡所引[合同验收手册](../../testing/manual/external-agent-runtime-contract-validation.manual.md)均按其中独立场景与原候选/入口要求取证（本轮均仅只读静态审读，未执行运行验收）。
 > - **基线 `B-ef28`（2026-10-15）**：固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`（只读静态审读环境，未执行真实 Runtime、浏览器、部署或真人验收）；原生客户端切片均对应[实现交付 PR #4628](https://github.com/nil-studio/oasis7/pull/4628) 与[同提交原生客户端源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs)各卡行号，同轮[历史 prepared-world 真实模型记录](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)仅覆盖固定候选 `b59d010556e39beaf1928eb1e95aa9aad099e180` 的 targeted 切片（两次真实目标决策、正式 Skill 使用及原结果回放，原 cleanup 失败保持不变，不外推至当前 `main`、完整首局或端到端完成）。
 > - **基线 `B-3c0a`（2026-10-17）**：固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9` 逐文件 Git blob 校验（只读静态审读环境，既有 PR 运行记录按各自原候选与范围引用）。
-> - **`#10018` 退役对齐（2026-12-17）**：`oasis7_launcher_backend` 原 `hosted_model_client` 本地执行器已随 [#10018](https://github.com/nil-studio/oasis7/pull/10018)（`ba35057e7`）在 `main` 退役，仅保留 `management_only` 状态读取、`Stop` 与 `Forget`；下文 `3c0a31a6` / `bab8990c` 链接均保留作历史快照，不代表当前 `main` 活跃本地托管模型执行。
+> - **`#10018`/`#10131`/`#10140` 退役对齐（2026-12-20）**：`oasis7_launcher_backend` 原 `hosted_model_client` 本地执行器已随 [#10018][r23]（`ba35057e7`）退役为 `management_only`（仅保留状态读取、`Stop` 与 `Forget`），并经 [#10131][r7]（`2eb7700df`）移除 `oasis7_model_provider` 会话执行栈、[#10140][r8]（`1bb09ddba`）解除 Launcher 对该 crate 的依赖；下文 `3c0a31a6` / `bab8990c` 链接均保留作历史快照，不代表当前 `main` 活跃本地托管模型执行。
 > - **基线 `B-cca8`（2026-11-05）与默认基线约定**：设计审读固定 `cca8cda97cf121ebc1e25e96d6b0204a421323ea`；未单独标注`核对日期与基线`的卡片均在`实现与验证依据`引用 `B-ef28`（`2026-10-15` 静态实现基线，单列`验证方法`的条目另含 `2026-11-05` `B-cca8` 设计审读）。
 
 <a id="req-ext-001"></a>
@@ -244,14 +244,14 @@ Trace ID: O7-REQ-b3e367c3-c72d-4959-b599-613ac652dab8
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-drivers)覆盖独立driver、版本manifest、resume/cancel与未知运行禁止重启。
 - 实现状态：部分实现
-- 实现与验证依据：已沿[第一方执行入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L1-L136)→[SessionModelProvider身份与检查](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_model_provider/src/harness_adapter.rs#L26-L73)记录 `3c0a31a6` 历史生产切片曾选择部署 preset 并运行 NativeTaskRunner（`main` 上该本地执行已随 [#10018](https://github.com/nil-studio/oasis7/pull/10018) / `ba35057e7` 退役为 `management_only`，后经 [#10131][r7] / `2eb7700df` 删除 `oasis7_model_provider` 中 `harness_adapter.rs`、`probe.rs`、`protocol.rs`、`transport.rs`、`preset.rs`，并经 [#10140][r8] / `1bb09ddba` 删除 `connection.rs`、移除 Launcher 对 `oasis7_model_provider` 的依赖且将 `hosted_model_client/{preset,records,sessions}.rs` 迁入 `oasis7_launcher_backend`），[玩家表面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L146-L169)明确为“实验模型连接·第一方执行方”，区分模型连接与Agent授权/运行；这不是两个外部Runtime driver的可复现接入证明。[adapter当前/目标边界](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/world-simulator/llm/external-agent-runtime-adapter.design.md#L33-L38)仍把两driver独立manifest、探测、运行和恢复列为目标。 当前 `main`（`453132a1`）已落地供外部模型 Runtime 独立复现接入的本机受控工具传输与自主入场子链：[`oasis7_game_client/runtime_broker.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/runtime_broker.rs)（`O7TOOL01` Unix socket 受控工具桥与 `PinnedArtifact` SHA-256 固定校验，仅向模型暴露 socket 与正式 [`skills/oasis7-play/SKILL.md`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/skills/oasis7-play/SKILL.md) 而物理隔离凭据库）及 [`oasis7_game_client/self_entry.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/self_entry.rs)（独立冷启动/重入 CLI 守卫）；两外部 Runtime 的版本化 driver manifest 与恢复编排仍属剩余范围。
+- 实现与验证依据：已沿[第一方执行入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L1-L136)→[SessionModelProvider身份与检查](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_model_provider/src/harness_adapter.rs#L26-L73)记录 `3c0a31a6` 历史生产切片曾选择部署 preset 并运行 NativeTaskRunner（`main` 上该本地执行已随 [#10018][r23] / `ba35057e7` 退役为 `management_only`，后经 [#10131][r7] / `2eb7700df` 删除 `oasis7_model_provider` 中 `harness_adapter.rs`、`probe.rs`、`protocol.rs`、`transport.rs`、`preset.rs`，并经 [#10140][r8] / `1bb09ddba` 删除 `connection.rs`、移除 Launcher 对 `oasis7_model_provider` 的依赖且将 `hosted_model_client/{preset,records,sessions}.rs` 迁入 `oasis7_launcher_backend`），[玩家表面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L146-L169)明确为“实验模型连接·第一方执行方”，区分模型连接与Agent授权/运行；这不是两个外部Runtime driver的可复现接入证明。[adapter当前/目标边界](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/world-simulator/llm/external-agent-runtime-adapter.design.md#L33-L38)仍把两driver独立manifest、探测、运行和恢复列为目标。 当前 `main`（`453132a1`）已落地供外部模型 Runtime 独立复现接入的本机受控工具传输与自主入场子链：[`oasis7_game_client/runtime_broker.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/runtime_broker.rs)（`O7TOOL01` Unix socket 受控工具桥与 `PinnedArtifact` SHA-256 固定校验，仅向模型暴露 socket 与正式 [`skills/oasis7-play/SKILL.md`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/skills/oasis7-play/SKILL.md) 而物理隔离凭据库）及 [`oasis7_game_client/self_entry.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/self_entry.rs)（独立冷启动/重入 CLI 守卫）；两外部 Runtime 的版本化 driver manifest 与恢复编排仍属剩余范围。
 - 核对日期与基线：2026-10-17（[`B-3c0a`](#ext-shared-review-baselines)）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：尚须核清每个声明外部Runtime组合的真实driver入口、manifest/版本限制、就绪/启动/resume与失败呈现。当前第一方BYOK链与native协议fixture不证明外部Runtime组合；不凭搜索无命中判未实现。
 
 - 要求：每个声明受支持的 Runtime 组合必须提供可复现的接入、就绪、启动和恢复路径；实际承担决策的 Runtime 与所声明对象一致，能力限制在开始委托前可知。
 - 理由：用户能够使用已有 Runtime，并明确区分 Runtime 适配与模型服务接通。
-- 上位承诺：[根 SC-14][r1]。专业权威：[Local Provider](../../world-simulator/llm/provider-loopback-http-contract.prd.md#local-provider-user-flows)。
-- 验收：[AC-EXT-001](#ac-ext-001)。
+- 上位承诺：[根 SC-14][r1]。专业权威：[Local Provider][r13]。
+- 验收：[AC-EXT-001][r37]。
 
 <a id="req-ext-002"></a>
 ### REQ-EXT-002：连接身份、Agent 资格与委托必须分别成立
@@ -259,7 +259,7 @@ Trace ID: O7-REQ-b3e367c3-c72d-4959-b599-613ac652dab8
 Trace ID: O7-REQ-d30925fe-d798-4056-9641-062255931a61
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[专业承接条款](../../world-simulator/llm/external-agent-game-api.design.md#api-auth)与[资源关系隔离](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-relationship-isolation)覆盖连接认证、设备配对、自有/受托共存与撤销隔离。
+- 系统设计依据：[专业承接条款](../../world-simulator/llm/external-agent-game-api.design.md#api-auth)与[资源关系隔离][r21]覆盖连接认证、设备配对、自有/受托共存与撤销隔离。
 - 实现状态：部分实现
 - 实现与验证依据：同[基线 `B-ef28`（`client.rs#L295`）](#ext-shared-review-baselines)（原生设备签名、当前 task fence 与完整 context 验证）；剩余 Game API 配对/token、全部费用路由及入口组合未闭合。
 - 剩余范围：Game API配对/token、全部费用路由、同 Runtime 自有/受托隔离及入口组合。新增共存目标未由上述历史 prepared-world 证据验证。
@@ -267,8 +267,8 @@ Trace ID: O7-REQ-d30925fe-d798-4056-9641-062255931a61
 - 要求：开始任务前必须分别核对稳定参与主体、游戏 Agent 实体与执行实例，以及该资源上的 canonical owner / 有效委托关系。同一 Runtime 可以控制自有 Agent 并接受其他玩家委托，逐 world/Agent/task 隔离权限、目标和预算，不引入互斥 mode；撤销一份委托只失效其授权范围，不改变自有角色或其他独立委托。更换 Runtime、模型或支付路由不获得他人权限或费用资格。接入软件本身不赠送实体、重复 starter 或维护豁免；正常注册/首次绑定不被误当额外经济 ClaimAgent 收费。
 - 权限边界：自有参与主体可通过受保护的 owner 控制路径为自身角色选目标并授权独立 executor；受托 executor 仍不得修改 owner 目标或批准自己的申请。持有或运行同一 Runtime 不合并两者权限；默认执行凭据不增加 owner 能力。
 - 理由：用户知道谁在替哪个 Agent 执行、谁承担哪类成本。
-- 上位承诺：[根 SC-8 / SC-11 / SC-14][r1]。消费主责：[Agent 委托](agent-authority-ownership-and-accountability.prd.md#agent-delegation-boundary)、[认领与维护](../world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#1-产品承诺)。
-- 验收：[AC-EXT-002](#ac-ext-002)。
+- 上位承诺：[根 SC-8 / SC-11 / SC-14][r1]。消费主责：[Agent 委托][r17]、[认领与维护][r28]。
+- 验收：[AC-EXT-002][r30]。
 
 <a id="req-ext-003"></a>
 ### REQ-EXT-003：观察和公布能力必须足以支持声明的玩法
@@ -283,8 +283,8 @@ Trace ID: O7-REQ-aad7b341-83b1-4402-8ebc-8540db36ccfb
 
 - 要求：Runtime 必须能理解授权视角下的观察、当前目标、可用能力、必要输入和失败含义；声明支持的玩法所需能力必须可经同一权威路径执行。能力或前置条件变化时，接入层必须明确反映限制，不把无法解析或不允许的能力公布成可用。
 - 理由：Runtime 能自主选择有意义的行动，并在世界变化后纠正决策。
-- 上位承诺：[根 SC-6 / SC-7 / SC-14][r1]。专业权威：[Decision Provider](../../world-simulator/llm/decision-provider-contract.prd.md#4-technical-specifications)、[双轨观察](../../world-simulator/llm/provider-agent-dual-mode.prd.md#provider-execution-user-flows)。
-- 验收：[AC-EXT-003](#ac-ext-003)。
+- 上位承诺：[根 SC-6 / SC-7 / SC-14][r1]。专业权威：[Decision Provider][r14]、[双轨观察](../../world-simulator/llm/provider-agent-dual-mode.prd.md#provider-execution-user-flows)。
+- 验收：[AC-EXT-003][r33]。
 
 <a id="req-ext-004"></a>
 ### REQ-EXT-004：接入必须支持 Runtime 自主推进多轮任务
@@ -299,8 +299,8 @@ Trace ID: O7-REQ-bd792456-4b98-4891-b5e3-e24b1de4f1a1
 
 - 要求：在有效授权内，Runtime 必须能够利用其声明保留的规划、会话上下文和工具编排能力自主形成后续决策；接入方式及能力裁剪必须明示，不能要求用户逐动作重新输入任务。世界事实与 Runtime 的计划、推测和私有记忆必须可区分。
 - 理由：接入保留已有 Runtime 的使用价值，任务能跨多轮连贯推进。
-- 上位承诺：[根 SC-2 / SC-14][r1]。专业权威：[Harness 权威边界](../../world-simulator/llm/continuous-agent-harness.prd.md#3-权威边界)。
-- 验收：[AC-EXT-004](#ac-ext-004)。
+- 上位承诺：[根 SC-2 / SC-14][r1]。专业权威：[Harness 权威边界][r18]。
+- 验收：[AC-EXT-004][r58]。
 
 <a id="req-ext-005"></a>
 ### REQ-EXT-005：权威结果必须进入后续认知
@@ -308,17 +308,17 @@ Trace ID: O7-REQ-bd792456-4b98-4891-b5e3-e24b1de4f1a1
 Trace ID: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[原操作与权威反馈](../../world-simulator/llm/external-agent-game-api.design.md#api-result-feedback)、[实际 Runtime 输入接续](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-result-feedback)和[玩家同源投影](../../world-simulator/viewer/external-agent-world-view.design.md#view-runtime-results)共同承接成功/拒绝/失败/待决与恢复未知、原主体和请求关联、序列/持久接收、实际输入交付、同代恢复及有界完整性；原结果已确认、Runtime 已接收、下一决策与新世界成果分别成立，不把 ACK 或模型文字代签后两者。
+- 系统设计依据：[原操作与权威反馈](../../world-simulator/llm/external-agent-game-api.design.md#api-result-feedback)、[实际 Runtime 输入接续](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-result-feedback)和[玩家同源投影][r15]共同承接成功/拒绝/失败/待决与恢复未知、原主体和请求关联、序列/持久接收、实际输入交付、同代恢复及有界完整性；原结果已确认、Runtime 已接收、下一决策与新世界成果分别成立，不把 ACK 或模型文字代签后两者。
 - 验证方法：[对应合同验收](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-result-feedback)。
 - 实现状态：部分实现
 - 实现与验证依据：同[基线 `B-ef28`（`client.rs#L389`）](#ext-shared-review-baselines)（原签名缓存、lookup/replay 及同回执恢复，含历史两次实际移动）；剩余全部拒绝/失败组合及玩家反馈端到端未闭合。
-- 核对日期与基线：2026-11-05 `B-cca8` / 2026-10-15 `B-ef28` 及 loopback `4e94163a`（[共同基线](#ext-shared-review-baselines)）。
+- 核对日期与基线：2026-11-05 `B-cca8` / 2026-10-15 `B-ef28` 及 loopback `4e94163a`（[共同基线][r19]）。
 - 剩余范围：完整 Game API 反馈投影、两外部 driver 的持久交付与原 run 核对、Viewer/pure_api 实际消费和成功反馈进入后续决策仍须接通并逐组合验收。既有 native/loopback/历史 prepared-world 证据只保留原范围。
 
 - 要求：行动结果必须关联到正确 Agent 与任务，已结算成功、拒绝、失败和待决的真实含义必须进入后续决策及玩家反馈；模型自报、请求接受或超时不能代替世界结算，也不能隐式触发另一轮重复执行。
 - 理由：Runtime 能根据真实后果继续，玩家能确认成果和安全下一步。
-- 上位承诺：[根 SC-2 / SC-5 / SC-14][r1]。专业权威：[反馈隔离](../../world-simulator/llm/continuous-agent-harness.prd.md#7-feedback-correlation-与-isolation)、[世界恢复规则][r9]。
-- 验收：[AC-EXT-005](#ac-ext-005)。
+- 上位承诺：[根 SC-2 / SC-5 / SC-14][r1]。专业权威：[反馈隔离][r22]、[世界恢复规则][r9]。
+- 验收：[AC-EXT-005][r53]。
 
 <a id="req-ext-006"></a>
 ### REQ-EXT-006：高层目标调整必须可确认生效
@@ -334,7 +334,7 @@ Trace ID: O7-REQ-091d6c22-fca5-4284-91dd-2edce9ef440b
 - 要求：玩家必须能够对合法绑定的 Agent 调整持续目标或提示词，并区分草稿、已接受、已应用和被阻塞；后续决策必须消费当时有效的目标与委托。停止后续委托不自动取消或抹去已有待决行动。
 - 理由：玩家能持续引导自主 Agent，并知道系统何时采用了新的方向。
 - 上位承诺：[根 SC-9 / SC-11 / SC-14][r1]。消费主责：[Prompt 与目标](agent-conversation-and-prompt-control.prd.md#23-agent-prompt-与目标调整)、[在途意图][r10]。
-- 验收：[AC-EXT-006](#ac-ext-006)。
+- 验收：[AC-EXT-006][r46]。
 
 <a id="req-ext-007"></a>
 ### REQ-EXT-007：执行与观战的在线状态必须分开
@@ -342,17 +342,17 @@ Trace ID: O7-REQ-091d6c22-fca5-4284-91dd-2edce9ef440b
 Trace ID: O7-REQ-c5c90e09-ae74-4d77-9858-a4769562b01e
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[四层存续与独立执行](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-liveness)、[玩家状态消费](../../world-simulator/viewer/external-agent-world-view.design.md#view-runtime-results)承接观察连接、实际 Runtime run、当前任务/委托与原世界结果的来源、时效和独立失效；明确无 GUI 的实际宿主/网络/预算/独立授权条件、两 primary mode 回访、执行停止和原结果读取。
+- 系统设计依据：[四层存续与独立执行](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-liveness)、[玩家状态消费][r15]承接观察连接、实际 Runtime run、当前任务/委托与原世界结果的来源、时效和独立失效；明确无 GUI 的实际宿主/网络/预算/独立授权条件、两 primary mode 回访、执行停止和原结果读取。
 - 验证方法：[对应合同验收](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-liveness)。
 - 实现状态：部分实现
-- 实现与验证依据：[真实启动者](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L85-L136)在 `bab8990c` 历史切片中曾将 SessionModelProvider 交给后台 NativeTaskRunner（该本地托管模型执行已随 [#10018](https://github.com/nil-studio/oasis7/pull/10018) / `ba35057e7` 退役为 `management_only`，且经 [#10131][r7] / `2eb7700df` 与 [#10140][r8] / `1bb09ddba` 移除原执行栈及 Launcher 对 `oasis7_model_provider` 的依赖）；[页面续期](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L116-L134)与[服务端过期/资格重验](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_model_provider/src/connection.rs#L604-L636)说明这是第一方BYOK会话执行切片，不能用线程不随HTTP返回退出证明外部Runtime独立委托。当前 `main`（`453132a1`）已落地执行传输控制与只读观战投影的物理分离底座：[`oasis7_game_client/executor_gateway.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/executor_gateway.rs)（绑定 `GameTaskFenceV1` 与 `ExecutorControlStore` 的独立执行网关，不依赖浏览器会话存活）、[`oasis7_game_client/verified_task_view.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/verified_task_view.rs)（仅承载经服务端认证的只读 `VerifiedTaskWorldView` 观战投影，不授予执行准入或本地动作权限）及 [`oasis7_agent_harness/native_task.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_agent_harness/src/native_task.rs)（`NativeTaskRunner` 独立轮询 `current_control()` 与停止原因）；OpenClaw/Codex 独立外部进程断连回访与四层状态消费者端到端验收仍属剩余范围。
-- 核对日期与基线：2026-11-05 `B-cca8` / 2026-10-17 实现固定 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5`（[共同基线](#ext-shared-review-baselines)，历史记录不代签断连/停止验收）；2026-12-20 主干 `453132a1` 拆包后源码复核。
+- 实现与验证依据：[真实启动者](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L85-L136)在 `bab8990c` 历史切片中曾将 SessionModelProvider 交给后台 NativeTaskRunner（该本地托管模型执行已随 [#10018][r23] / `ba35057e7` 退役为 `management_only`，且经 [#10131][r7] / `2eb7700df` 与 [#10140][r8] / `1bb09ddba` 移除原执行栈及 Launcher 对 `oasis7_model_provider` 的依赖）；[页面续期](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L116-L134)与[服务端过期/资格重验](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_model_provider/src/connection.rs#L604-L636)说明这是第一方BYOK会话执行切片，不能用线程不随HTTP返回退出证明外部Runtime独立委托。当前 `main`（`453132a1`）已落地执行传输控制与只读观战投影的物理分离底座：[`oasis7_game_client/executor_gateway.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/executor_gateway.rs)（绑定 `GameTaskFenceV1` 与 `ExecutorControlStore` 的独立执行网关，不依赖浏览器会话存活）、[`oasis7_game_client/verified_task_view.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/verified_task_view.rs)（仅承载经服务端认证的只读 `VerifiedTaskWorldView` 观战投影，不授予执行准入或本地动作权限）及 [`oasis7_agent_harness/native_task.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_agent_harness/src/native_task.rs)（`NativeTaskRunner` 独立轮询 `current_control()` 与停止原因）；OpenClaw/Codex 独立外部进程断连回访与四层状态消费者端到端验收仍属剩余范围。
+- 核对日期与基线：2026-11-05 `B-cca8` / 2026-10-17 实现固定 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5`（[共同基线][r19]，历史记录不代签断连/停止验收）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：真实 Codex/OpenClaw 独立进程、活动 run/control sync、四层状态消费者及 viewer/pure_api 各自关闭/回访、Stop/资格失效和原结果组合仍待实现及实际验收。现有页面续期和 first-party NativeTaskRunner 不代签独立外部 Runtime。
 
 - 要求：无 GUI 的 Runtime 执行路径必须可用；关闭或断开观战界面时，只要 Runtime、所需连接、预算和独立委托仍有效，任务应继续。Runtime 停止或执行资格失效时必须如实表达，不能承诺继续产生新决策，也不能暂停世界或伪造既有行动取消。
 - 理由：用户能够离开界面，并准确理解持续运行所需条件。
-- 上位承诺：[根 SC-4 / SC-14][r1]。专业权威：[双轨执行](../../world-simulator/llm/provider-agent-dual-mode.prd.md#1-executive-summary)；消费主责：[玩家接入与发行中的会话与委托连续性][r11]。
-- 验收：[AC-EXT-007](#ac-ext-007)。
+- 上位承诺：[根 SC-4 / SC-14][r1]。专业权威：[双轨执行][r27]；消费主责：[玩家接入与发行中的会话与委托连续性][r11]。
+- 验收：[AC-EXT-007][r45]。
 
 <a id="req-ext-008"></a>
 ### REQ-EXT-008：断连和重启必须在原世界历史上恢复
@@ -364,14 +364,14 @@ Trace ID: O7-REQ-4a8be58c-bcda-4efe-b199-1cf9bd9b3330
 - 产品表达与验证方法：[私有上下文恢复体验](external-agent-runtime-play.design.md#private-context-recovery-experience)区分未知、接续、未接续、重规划及世界成果；[专业验证场景](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-private-context-recovery)按实际入口和 Runtime 分别核对。方法存在不表示实际通过。
 - 实现状态：部分实现
 - 实现与验证依据：同[基线 `B-ef28`（`client.rs#L322`）](#ext-shared-review-baselines)（持久原 prepare/行动与未知结果只查询原请求）；剩余完整断连/重启、私有记忆丢失提示和旧授权负例未闭合。
-- 核对日期与基线：2026-11-04 设计补核 `c3862d479ba835bddde3539e8e8e97c5cb563166` / 2026-10-15 `B-ef28`（[共同基线](#ext-shared-review-baselines)）。
+- 核对日期与基线：2026-11-04 设计补核 `c3862d479ba835bddde3539e8e8e97c5cb563166` / 2026-10-15 `B-ef28`（[共同基线][r19]）。
 - 状态适用版本：[认知生命周期承接及验证表](../../world-runtime/runtime/agent-cognition-lifecycle.design.md#1-boundary-map)中基于 `9b6a7674458cd0b7a61fcca2fabbe1a5377ab737` 源码审读所记的 `EXT remains partial design/implementation` 不包含本次新增适配设计；当前整体设计状态以本条此次补核为准。其有限 Runtime 依赖、未实跑结论及原 journal/profile 合同继续有效，不能将此处设计状态更新解释为补齐了其实现或运行证据。
 - 剩余范围：实现/验证仍须交付完整断连/重启、实际 driver 的私有上下文报告、玩家告知与可信重规划、双 Agent 隔离及旧授权/迟到结果负例；同候选下分别证明受支持 Runtime 与 Viewer/pure API。长期人格、跨 Runtime 私有记忆迁移不是本条已采纳范围，不以本次设计覆盖扩张承诺。
 
 - 要求：受支持的断连/Runtime 重启恢复必须重新核对世界、Agent、权限、有效目标与未决结果；已结算结果不得重做，未知提交先核对，失效授权不得自动复活。无法恢复的 Runtime 私有上下文必须明示，并提供从可信世界事实重新规划的路径。
 - 理由：玩家可以继续已有任务，恢复不会复制成果或悄悄丢失重要义务。
 - 上位承诺：[根 SC-5 / SC-14][r1]。专业权威：[Runtime recovery][r9]；消费主责：[Provider 切换窗口][r10]。
-- 验收：[AC-EXT-008](#ac-ext-008)。
+- 验收：[AC-EXT-008][r57]。
 
 <a id="req-ext-009"></a>
 ### REQ-EXT-009：持续执行的成本和预算边界必须可理解
@@ -379,17 +379,17 @@ Trace ID: O7-REQ-4a8be58c-bcda-4efe-b199-1cf9bd9b3330
 Trace ID: O7-REQ-cb69c2a7-f13a-42ea-a929-214fa7ff9d43
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[预算与两类成本来源](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-budget)、[执行停止后的当前读权](../../world-simulator/llm/external-agent-game-api.design.md#api-result-feedback)和[费用/权限玩家投影](../../world-simulator/viewer/external-agent-world-view.design.md#view-runtime-results)共同承接可强制限制与 partial enforcement、实际/估计/未知、世界消费/占用来源、原成本去重与同代恢复；模型/行动预算和有界 Stop/原结果读取独立，失去读取权时不泄漏历史。
+- 系统设计依据：[预算与两类成本来源](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-budget)、[执行停止后的当前读权](../../world-simulator/llm/external-agent-game-api.design.md#api-result-feedback)和[费用/权限玩家投影][r15]共同承接可强制限制与 partial enforcement、实际/估计/未知、世界消费/占用来源、原成本去重与同代恢复；模型/行动预算和有界 Stop/原结果读取独立，失去读取权时不泄漏历史。
 - 验证方法：[对应合同验收](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-budget)。
 - 实现状态：部分实现
 - 实现与验证依据：[实际预算生产接线](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_agent_harness/src/native_task_sdk.rs#L65-L99)将config/world/agent/task_fence绑定到[持久物理调用预算](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_client_storage/src/native_run_budget.rs#L28-L190)；每次provider调用前持久预留，重启不恢复余额，缺失/损坏/改限额拒绝，非Unix明确unsupported。5d503f→e27f的native_run_budget逐字节相同；operation_store仅公开feedback存取函数并注明调用者validator责任。实际上游仍Hosted BYOK→SessionModelProvider→NativeTaskRunner；该run物理调用数不是Runtime内部子调用UsageMeasurement计量，更不是CapabilityExecution授权额度或世界资源账。第一方UI仍明确未知费用≠0、预算占用及已受理世界作业独立。
-- 核对日期与基线：2026-11-05 `B-cca8` / 2026-10-17 状态卡 `09019271`（源码 `e27f4d99` 22 处 blob 校验对比 `5d503f0c`；[同本节共同基线](#ext-shared-review-baselines)）；2026-12-20 主干 `453132a1` 拆包后源码复核。
+- 核对日期与基线：2026-11-05 `B-cca8` / 2026-10-17 状态卡 `09019271`（源码 `e27f4d99` 22 处 blob 校验对比 `5d503f0c`；[同本节共同基线][r19]）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：两个实际 driver 的计量与执行能力、世界资源 receipt 归因、分层成本读面及预算/执行失权/读取失权交错恢复仍须接通并验收。既有 native 物理模型调用预算不代签外部 Runtime 内部全链路费用或世界预算。
 
 - 要求：开始和持续执行时必须区分外部推理/工具开销与世界资源成本，说明可执行的预算限制、估计值和未知值；达到可执行限制或授权失效后停止新的受限请求或提交，并保留已有结果的处理路径。无法保证的下游硬上限不得被显示为已强制生效，未知开销不得按零处理。
 - 理由：玩家能够判断是否继续委托，并理解 Runtime 内部调用对开销的影响。
-- 上位承诺：[根 SC-7 / SC-12 / SC-14][r1]。专业权威：[Harness 有界调用预算](../../world-simulator/llm/continuous-agent-harness.prd.md#request-bound-call-budget)；世界经济与固定节奏消费[长期主责](provider-learning-intelligence-and-cadence.prd.md#21-认证-provider-与固定权威-cadence)。
-- 验收：[AC-EXT-009](#ac-ext-009)。
+- 上位承诺：[根 SC-7 / SC-12 / SC-14][r1]。专业权威：[Harness 有界调用预算][r26]；世界经济与固定节奏消费[长期主责](provider-learning-intelligence-and-cadence.prd.md#21-认证-provider-与固定权威-cadence)。
+- 验收：[AC-EXT-009][r52]。
 
 <a id="req-ext-010"></a>
 ### REQ-EXT-010：首期完成必须由真实 Runtime 的完整游戏任务证明
@@ -405,8 +405,8 @@ Trace ID: O7-REQ-7283b901-ea06-49e3-956d-2bad46b6c89d
 
 - 要求：OpenClaw 与 Codex 必须分别在声明组合内完成 §2.2 的首局闭环，并提供可追溯的权威结果、目标调整、阻塞与恢复证据。旧 P0 smoke、单次调用、累计动作数量或另一 Runtime 的成功均不能代签。
 - 理由：产品完成对应用户能持续玩起来，而支持范围可以准确评估。
-- 上位承诺：[根 SC-7 / SC-14][r1]。消费主责：[首局工业结果](../world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；专业权威：[parity](../../world-simulator/llm/provider-agent-experience-parity.prd.md#1-executive-summary)。
-- 验收：[AC-EXT-010](#ac-ext-010)。
+- 上位承诺：[根 SC-7 / SC-14][r1]。消费主责：[首局工业结果](../world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；专业权威：[parity][r24]。
+- 验收：[AC-EXT-010][r32]。
 
 <a id="req-ext-011"></a>
 ### REQ-EXT-011：官方 Skill 必须让真实外部 Runtime 独立上手
@@ -422,7 +422,7 @@ Trace ID: O7-REQ-a5bbf6e4-3e71-4d48-9eba-68c50867c95c
 - 要求：首批 OpenClaw、Codex 均必须有来源和适用版本可核对的官方 Skill 使用路径，能指导 Runtime 发现受授权游戏 API、完成接入和首个合法游戏动作，并提供版本不兼容、安装/调用失败的修复说明；不能将仓库内部 Bridge、静态假能力或原始脚本维护经验当作用户必要前置。
 - 理由：用户可以带来已有 Runtime，不需要先理解 oasis7 内部 Provider 工程。
 - 上位承诺：[根 SC-14][r1]。消费主责：[现有公开 Skill][r6]、[Runtime 支持范围][r3]。
-- 验收：[AC-EXT-011](#ac-ext-011)。
+- 验收：[AC-EXT-011][r31]。
 
 <a id="req-ext-012"></a>
 ### REQ-EXT-012：对外游戏网络 API 必须独立形成完整行动闭环
@@ -439,7 +439,7 @@ Trace ID: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b
 - 要求：无需特定 Provider Bridge 或内置模型进程，具有有效游戏权限的普通网络客户端必须能够协商版本、读取授权世界观察、查询对象和合法能力、提交意图、区分受理与结算、追读权威 receipt/状态并以可恢复增量方式继续。首局工业链需要的合法行动必须在此通道上可发现且实际可调用；MCP/CLI 包装不得改变业务语义。
 - 理由：Agent Runtime 可以主动使用游戏能力，而非被迫伪装成被调用的模型 Provider。
 - 上位承诺：[根 SC-2 / SC-7 / SC-14][r1]。专业权威：[Decision Provider 与能力边界][r3]、[Runtime 行动生命周期][ext-url-4]；网络游戏入口的接口合同由后续对应专业设计承接。
-- 验收：[AC-EXT-012](#ac-ext-012)。
+- 验收：[AC-EXT-012][r29]。
 
 <a id="req-ext-013"></a>
 ### REQ-EXT-013：直接网络调用必须守住认证、幂等与安全恢复
@@ -455,8 +455,8 @@ Trace ID: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458
 
 - 要求：本地与远程 Game API 都必须基于可信身份、明确的游戏 Agent 委托和适用读写范围授予能力；不接受仅凭公开身份/路由字符串、模型密钥或 Skill 内容取得其他主体的权限。延迟、重试、并发、预算/限流、权限变化及未知提交必须有结构化可恢复结果；已结算行动只能被核对，不能通过新连接产生第二次世界效果。
 - 理由：开放网络入口不能以方便为名制造越权或重复世界效果。
-- 上位承诺：[根 SC-5 / SC-11 / SC-14][r1]。专业权威：[Agent 自治委托](agent-authority-ownership-and-accountability.prd.md)、[Runtime 最终性][ext-url-4]、[玩家身份与会话][r11]。
-- 验收：[AC-EXT-013](#ac-ext-013)。
+- 上位承诺：[根 SC-5 / SC-11 / SC-14][r1]。专业权威：[Agent 自治委托][r20]、[Runtime 最终性][ext-url-4]、[玩家身份与会话][r11]。
+- 验收：[AC-EXT-013][r36]。
 
 <a id="req-ext-014"></a>
 ### REQ-EXT-014：外部 Runtime 产品完成不得依赖旧 Provider Bridge 的兼容
@@ -472,7 +472,7 @@ Trace ID: O7-REQ-68ffc843-8679-4ad9-8cef-10a239a29c73
 - 要求：首期默认体验和代表性首局的实际运行证据必须由 Skill 引导并经独立 Game API 完成；旧 Provider callback、mock/直接模型调用、旧 CLI 兼容名或共享 DTO 存在不能替代。若新路径满足功能与权威前置，可废弃旧 Bridge 的非必要业务/文档/脚本，不把兼容负担强加给新产品；必须保留仍有真实依赖的世界历史、委托与其他主责能力。
 - 理由：目标是让外部 Runtime 自己玩游戏，不是永久维护多套难理解的代理通道。
 - 上位承诺：[根 SC-14][r1]。专业权威：[旧 Local Provider 专题](../../world-simulator/llm/provider-loopback-http-contract.prd.md)、[Continuous Harness][r5]和 [Runtime lifecycle][ext-url-4]。
-- 验收：[AC-EXT-014](#ac-ext-014)。
+- 验收：[AC-EXT-014][r65]。
 
 <a id="req-ext-015"></a>
 ### REQ-EXT-015：网页和桌面客户端必须真实可视化大世界
@@ -488,7 +488,7 @@ Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；本条在外部 Runtim
 
 - 要求：外部 Runtime 首期必须有 Web 浏览器和受支持桌面客户端各自可交互的世界视图；客户端可嵌入 Web 技术，但只有 API/日志、静态截图或外部浏览器跳转不能替代客户端内世界体验。
 - 上位承诺：[根 SC-13/14][r2]。消费主责：[世界舞台双表面](player-readable-world-stage.prd.md#req-agent-stage-004)。
-- 验收：[AC-EXT-015](#ac-ext-015)。
+- 验收：[AC-EXT-015][r51]。
 
 <a id="req-ext-016"></a>
 ### REQ-EXT-016：用户可在大世界中浏览定位和检查
@@ -504,7 +504,7 @@ Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；本条在外部 Runtim
 
 - 要求：用户应能从有权观看的世界总览进入区域/Fragment，平移/缩放、搜索定位 Agent/设施/路线，选中对象或事件并查看身份、来源时效及下一步；未知/权限外的世界不能伪装全图实时情报。
 - 上位承诺：[根 SC-13/14][r2]。消费主责：[世界探索](player-readable-world-stage.prd.md#req-agent-stage-003)。
-- 验收：[AC-EXT-016](#ac-ext-016)。
+- 验收：[AC-EXT-016][r35]。
 
 <a id="req-ext-017"></a>
 ### REQ-EXT-017：可视化关联 Agent 指导和权威结果
@@ -516,30 +516,30 @@ Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；本条在外部 Runtim
 - 验证方法：[对应合同验收](../../testing/manual/external-agent-runtime-contract-validation.manual.md#viewer-guidance)。
 - 实现状态：部分实现
 - 实现与验证依据：[只读对象/路线选择][ext-url-2]不提交世界动作；[权限约束指导入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3530-L3568)沿当前可控Agent能力启用Prompt；[原回执主体读取](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L231-L273)显示receipt状态/置信度/target_agent_id，[图形失效停止旧会话](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L967-L985)与[Web世界host与图形失败文本/恢复][ext-url-1]保留获准文本和回执后显式重试。[主体绑定与恢复交付摘要][ext-url-3]列PR #4825及独立验证缺口。
-- 核对日期与基线：2026-11-05 `B-cca8` / 2026-10-17 `B-3c0a`（[共同基线](#ext-shared-review-baselines)）。
+- 核对日期与基线：2026-11-05 `B-cca8` / 2026-10-17 `B-3c0a`（[共同基线][r19]）。
 - 剩余范围：设计：renderer 故障可信文本及安全恢复的精确关系已核清，本条原范围由上述两条承接。实现/验证：Web 只读选择、权限约束指导表面、回执主体及 renderer 失效恢复保持既有直接子范围；两个外部 Runtime 与 native 实际指导→执行→权威结果链，以及双主体迟到结果、撤权、图形失效的组合验收仍未闭合，guidance accepted 不等于世界效果。
 
 - 要求：选中自己有权的 Agent 可查看目标、行为、主要 blocker、pending/committed 并进入合法高层 Prompt/目标/委托；选中其他 Agent、点击工厂/地形或拖移地图不直接执行世界动作。Renderer 失败时提供可信文本与安全恢复。
 - 上位承诺：[根 SC-9/11/14][r2]。消费主责：[世界舞台间接指导](player-readable-world-stage.prd.md#req-agent-stage-005)。
-- 验收：[AC-EXT-017](#ac-ext-017)。
+- 验收：[AC-EXT-017][r50]。
 
 <a id="req-ext-018"></a>
 ### REQ-EXT-018：外部 Agent 可像人类玩家一样零额外干预合法自主入场自玩
 
 Trace ID: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196
 
-- 功能点：[EXT-F-071](#req-ext-018)；首期闭环目标，覆盖无预置 Agent/task/grant 且无额外人工干预的自有机器主体自主入场、自设/更新目标、持续游玩及原身份恢复。
+- 功能点：[EXT-F-071][r54]；首期闭环目标，覆盖无预置 Agent/task/grant 且无额外人工干预的自有机器主体自主入场、自设/更新目标、持续游玩及原身份恢复。
 - 系统设计状态：已覆盖
-- 系统设计依据：[Game API bootstrap](../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry)承接公开发现、机器注册/准入对等开放策略、恢复和发布边界；[适配器入场编排](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-autonomous-entry)与[客户端边界](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-002)承接零人工干预自有主体本地凭据生成/封装、自主目标演进与人类受托角色隔离。
+- 系统设计依据：[Game API bootstrap][r16]承接公开发现、机器注册/准入对等开放策略、恢复和发布边界；[适配器入场编排](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-autonomous-entry)与[客户端边界](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-002)承接零人工干预自有主体本地凭据生成/封装、自主目标演进与人类受托角色隔离。
 - 消费约束：角色分配仍复用[逐账号注册/绑定][ext-url-6]，不新增经济规则；该玩法条款是既有依赖，不独立证明本条新增公开入场组合已被设计覆盖。
 - 实现状态：部分实现
-- 实现与验证依据：[身份事务](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#machine-registration)、[首次角色主责][ext-url-6]与[受保护接续](../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry)已由 [#4954](https://github.com/nil-studio/oasis7/pull/4954) 合入基础协议与面向人类本机控制面的分阶段 `cold-entry` 源码（覆盖机器注册、canonical 唯一绑定、starter、task/goal/delegation 与原件恢复）；但现行 `cold-entry` 仍要求人工预写 `owner_approved` 计划文件与交互式 `stdin` 口令且未向外部 Runtime 默认主流程开放。合入事实、部署与真实 Runtime 结果分别判定。
+- 实现与验证依据：[身份事务](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#machine-registration)、[首次角色主责][ext-url-6]与[受保护接续][r16]已由 [#4954](https://github.com/nil-studio/oasis7/pull/4954) 合入基础协议与面向人类本机控制面的分阶段 `cold-entry` 源码（覆盖机器注册、canonical 唯一绑定、starter、task/goal/delegation 与原件恢复）；但现行 `cold-entry` 仍要求人工预写 `owner_approved` 计划文件与交互式 `stdin` 口令且未向外部 Runtime 默认主流程开放。合入事实、部署与真实 Runtime 结果分别判定。
 - 核对日期与基线：2026-12-14；静态核对基线 `c7f5217fa14447e9a297486864d4a810c241d5fc`（延续 [#4946](https://github.com/nil-studio/oasis7/issues/4946) / [#4954](https://github.com/nil-studio/oasis7/pull/4954) 既有交付事实），本轮刷新零额外干预自主入场口径，未新增线上开放或真实模型运行验收。确定性 HTTP/执行与故障回归不代签实际 Runtime 冷入场。
 - 剩余范围：客户端免人工计划文件/免交互口令的自有主体零干预自主入场与自设目标更新命令、开放玩家注册环境下机器入场开关对等配置、正式 `skills/oasis7-play/SKILL.md` 默认自主入场引导，以及获准隔离环境内 OpenClaw/Codex 各自仅凭公开入口 URL 完成零人工干预冷入场与断连/重启验收仍待实现与取证（既有受控人工启动器参考见[冷入场参考](../../../skills/oasis7-play/references/cold-entry.md)及[身份快照导出](../../testing/manual/identity-snapshot-export.manual.md)）。未完成的必需场景保持 blocked/not_run；部署开放与真实 Runtime 支持按实际授权及验收判定，不从代码合入推定已上线。
 - 要求：在开放普通玩家注册与入场的世界中，外部 Agent（机器客户端/外部 Runtime）仅从可信 Skill 与公开发现入口 URL 出发，必须能像人类玩家一样在**不做任何额外人工干预**（无需人工预建 Agent/task/grant，也无需人工预写本地计划文件、交互输入解锁口令或点击额外批准仪式）的情况下，自主完成机器注册/登录、世界准入、按现行规则取得自己的游戏 Agent、核对 canonical owner 与必要 starter 条件、创建或恢复持久任务、自主选择并在游玩过程中更新自身目标、绑定执行会话，随后观察、行动、读取权威回执并安全恢复。已有身份必须恢复原归属，不能因换设备、清缓存或重试而再次建号、占用他人 Agent 或重复领取初始资产。
 - 约束：服务端自动化准入策略、速率/配额限制、容量上限与防女巫/反滥用规则对外部 Agent 与人类玩家同等生效（不承诺绕过配额的无限注册或无限免费角色），但正常开放世界入场不得因主体为外部 Agent 而强加额外人类确认停点；仅当人类玩家将自有角色委托给外部 Runtime 代控，或触及需外部人类主体另行付费/授权的受限服务时，才保留对应主人授权隔离。官方与外部客户端使用同一接入协议；世界信任规则由部署管理者先行建立，DevLocal 可使用显式本地管理来源，正式网络继续使用适用治理来源，客户端不承担治理初始化。正常注册/初始绑定与经济 ClaimAgent、starter 领取分别满足各自主责，不额外收费、不绕过费用或反滥用。
 - 上位承诺：[根 SC-14][r1]；消费[逐账号首次入场](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#req-agc-entry-001)和[账号/世界准入分离](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#native)。
-- 验收：[AC-EXT-018](#ac-ext-018)；与 [AC-EXT-002](#ac-ext-002)共同证明自有零干预自玩与受人类委托代控两种权限关系可并存。
+- 验收：[AC-EXT-018][r64]；与 [AC-EXT-002][r30]共同证明自有零干预自玩与受人类委托代控两种权限关系可并存。
 
 ## 5. 验收与证据
 
@@ -668,7 +668,7 @@ Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；承接[REQ-EXT-013](#r
 Trace refs: O7-REQ-68ffc843-8679-4ad9-8cef-10a239a29c73；承接[REQ-EXT-014](#req-ext-014)。
 
 - 给定：已声明的两个外部 Runtime 组合和新的 Skill + Game API，另将旧 Local Provider 回调桥 `oasis7_provider_local_bridge` 视为不可用。
-- 当：用户按新推荐路径完成 [AC-EXT-010](#ac-ext-010) 的代表性首局与恢复样例，并评估旧通道剩余真实使用者。
+- 当：用户按新推荐路径完成 [AC-EXT-010][r32] 的代表性首局与恢复样例，并评估旧通道剩余真实使用者。
 - 则：新首局、合法世界提交、权限、回执与恢复不依赖旧桥；可以在完成独立依赖与公开口径核查后退役不必要的兼容脚本/协议，不丢失世界历史或破坏内置 Agent。若新路径未通过，不因宣称弃用就视作已交付。本 AC 是目标性淘汰判据，本 PR 不执行部署/代码删除。
 
 <a id="ac-ext-015"></a>
@@ -716,25 +716,25 @@ Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接[REQ-EXT-018](#r
 
 | REQ / AC 关系 | 专业 owner | 专业权威 | 验证证据（应提供） | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-EXT-001](#req-ext-001) / [AC-EXT-001](#ac-ext-001) | 默认双角色 | [Local Provider 使用路径](../../world-simulator/llm/provider-loopback-http-contract.prd.md#local-provider-user-flows) | Runtime 版本、适配方式、实际会话与接入正负例 | test_tier_full |
-| [REQ-EXT-002](#req-ext-002) / [AC-EXT-002](#ac-ext-002) | 默认双角色 + runtime_engineer | [Runtime 权威边界](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md#6-agentintentv2-与-authoritycapability-边界) | 合法委托、错误身份/Agent/费用路由与资格变化负例 | test_tier_required |
-| [REQ-EXT-003](#req-ext-003) / [AC-EXT-003](#ac-ext-003) | agent_engineer / gameplay_designer / runtime_engineer | [Decision Provider 能力合同](../../world-simulator/llm/decision-provider-contract.prd.md#4-technical-specifications) | 首局能力的公布、解析、裁决与可见性一致性 | test_tier_required |
-| [REQ-EXT-004](#req-ext-004) / [AC-EXT-004](#ac-ext-004) | 默认双角色 | [Harness 生命周期](../../world-simulator/llm/continuous-agent-harness.prd.md#3-权威边界) | 真实 Runtime 的多轮目标、上下文和行动结果关联 | test_tier_full |
-| [REQ-EXT-005](#req-ext-005) / [AC-EXT-005](#ac-ext-005) | 默认双角色 + runtime_engineer | [反馈关联](../../world-simulator/llm/continuous-agent-harness.prd.md#7-feedback-correlation-与-isolation) | 真实成功反馈及拒绝、未知、迟到和重复反馈对账 | test_tier_full |
-| [REQ-EXT-006](#req-ext-006) / [AC-EXT-006](#ac-ext-006) | 默认双角色 + viewer_engineer | [目标与 continuation](../../world-simulator/llm/continuous-agent-harness.prd.md#9-goal-与-continuation-边界) | 目标接受/应用、新决策及旧待决请求的各自结果 | test_tier_full |
-| [REQ-EXT-007](#req-ext-007) / [AC-EXT-007](#ac-ext-007) | 默认双角色 + viewer_engineer | [无 GUI 执行](../../world-simulator/llm/provider-agent-dual-mode.prd.md#1-executive-summary) | Viewer 关闭/回访、执行停止和授权失效的区别 | test_tier_full |
-| [REQ-EXT-008](#req-ext-008) / [AC-EXT-008](#ac-ext-008) | 默认双角色 + runtime_engineer | [Runtime 恢复](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md#42-recovery-rules) | 连接与进程故障、旧结果不重做和权限重验 | test_tier_full |
-| [REQ-EXT-009](#req-ext-009) / [AC-EXT-009](#ac-ext-009) | 默认双角色 + runtime_engineer | [有界调用预算](../../world-simulator/llm/continuous-agent-harness.prd.md#request-bound-call-budget) | 限制生效、未知开销及两类成本归因 | test_tier_required |
-| [REQ-EXT-010](#req-ext-010) / [AC-EXT-010](#ac-ext-010) | 默认双角色 + producer_system_designer / gameplay_designer | [parity 证据范围](../../world-simulator/llm/provider-agent-experience-parity.prd.md#1-executive-summary) | 两个 Runtime 各自的代表性首局与恢复完整记录 | test_tier_full |
-| [REQ-EXT-011](#req-ext-011) / [AC-EXT-011](#ac-ext-011) | 默认双角色 + liveops_community | [Local Provider 现行操作文档](../../world-simulator/llm/provider-loopback-http-contract.prd.md#local-provider-user-flows); [公开 Skill](../../../site/skills/oasis7.md) | OpenClaw/Codex 分别安装加载、可信来源与真实 Game API 初次使用及失败修复 | test_tier_full |
-| [REQ-EXT-012](#req-ext-012) / [AC-EXT-012](#ac-ext-012) | 默认双角色 + runtime_engineer | [Decision Provider](../../world-simulator/llm/decision-provider-contract.prd.md#4-technical-specifications) | 不依赖桥的普通 HTTP(S)/JSON 客户端观察、查询、提交、回执与增量恢复契约 | test_tier_required + test_tier_full |
-| [REQ-EXT-013](#req-ext-013) / [AC-EXT-013](#ac-ext-013) | 默认双角色 + runtime_engineer | [Agent 委托](agent-authority-ownership-and-accountability.prd.md#agent-delegation-boundary); [玩家接入](../player-entry-distribution/prd.md) | 本地/远程认证与授权、路由冒用、幂等、预算限流、重连和世界单次效果负例 | test_tier_full |
-| [REQ-EXT-014](#req-ext-014) / [AC-EXT-014](#ac-ext-014) | 默认双角色 + producer_system_designer / runtime_engineer | [Local Provider 专题](../../world-simulator/llm/provider-loopback-http-contract.prd.md#local-provider-user-flows) | 新路径在无旧桥时完成首局和恢复、仍用旧实现的独立依赖清点、旧公开指引切换核查 | test_tier_full |
-| [REQ-EXT-015](#req-ext-015) / [AC-EXT-015](#ac-ext-015) | producer_system_designer / viewer_engineer / game_visual_interaction_designer / qa_engineer | [Web/native 世界舞台](player-readable-world-stage.prd.md#req-agent-stage-004); [Viewer](../../world-simulator/viewer/README.md); [Launcher](../../world-simulator/launcher/README.md) | 浏览器与原生客户端分别操作、回访真实世界，无外部浏览器代签 | test_tier_full |
-| [REQ-EXT-016](#req-ext-016) / [AC-EXT-016](#ac-ext-016) | viewer_engineer / game_visual_interaction_designer / qa_engineer | [世界探索](player-readable-world-stage.prd.md#req-agent-stage-003); [Fragment LOD](../../world-simulator/viewer/viewer-pixel-world-fragment-lod.prd.md) | 总览、区域、缩放、对象搜索选择、来源/权限负例 | test_tier_full |
-| [REQ-EXT-017](#req-ext-017) / [AC-EXT-017](#ac-ext-017) | 默认双角色 + viewer_engineer / runtime_engineer | [间接指导](player-readable-world-stage.prd.md#req-agent-stage-005); [Prompt](agent-conversation-and-prompt-control.prd.md) | 地图选中、目标应用、权威结果、无权直接动作与故障恢复 | test_tier_full |
-| [REQ-EXT-018](#req-ext-018) / [AC-EXT-018](#ac-ext-018) | 默认双角色 + runtime_engineer / gameplay_designer | [Game API 入场](../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry); [逐账号初始绑定](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001) | 无预置 Agent/task/grant 的冷入场、准入/权限负例、幂等恢复及两种关系共存 | test_tier_required + test_tier_full |
-| [REQ-EXT-018](#req-ext-018) / [AC-EXT-002](#ac-ext-002) | 默认双角色 + runtime_engineer | [资源关系隔离](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-relationship-isolation) | 自主入场后的自有/受托资源共存、目标与预算隔离及单份委托撤销负例；不代签冷入场 | test_tier_required |
+| [REQ-EXT-001][r42] / [AC-EXT-001][r37] | 默认双角色 | [Local Provider 使用路径][r13] | Runtime 版本、适配方式、实际会话与接入正负例 | test_tier_full |
+| [REQ-EXT-002][r41] / [AC-EXT-002][r30] | 默认双角色 + runtime_engineer | [Runtime 权威边界](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md#6-agentintentv2-与-authoritycapability-边界) | 合法委托、错误身份/Agent/费用路由与资格变化负例 | test_tier_required |
+| [REQ-EXT-003][r34] / [AC-EXT-003][r33] | agent_engineer / gameplay_designer / runtime_engineer | [Decision Provider 能力合同][r14] | 首局能力的公布、解析、裁决与可见性一致性 | test_tier_required |
+| [REQ-EXT-004][r63] / [AC-EXT-004][r58] | 默认双角色 | [Harness 生命周期][r18] | 真实 Runtime 的多轮目标、上下文和行动结果关联 | test_tier_full |
+| [REQ-EXT-005][r56] / [AC-EXT-005][r53] | 默认双角色 + runtime_engineer | [反馈关联][r22] | 真实成功反馈及拒绝、未知、迟到和重复反馈对账 | test_tier_full |
+| [REQ-EXT-006][r48] / [AC-EXT-006][r46] | 默认双角色 + viewer_engineer | [目标与 continuation](../../world-simulator/llm/continuous-agent-harness.prd.md#9-goal-与-continuation-边界) | 目标接受/应用、新决策及旧待决请求的各自结果 | test_tier_full |
+| [REQ-EXT-007][r47] / [AC-EXT-007][r45] | 默认双角色 + viewer_engineer | [无 GUI 执行][r27] | Viewer 关闭/回访、执行停止和授权失效的区别 | test_tier_full |
+| [REQ-EXT-008][r62] / [AC-EXT-008][r57] | 默认双角色 + runtime_engineer | [Runtime 恢复][r9] | 连接与进程故障、旧结果不重做和权限重验 | test_tier_full |
+| [REQ-EXT-009][r55] / [AC-EXT-009][r52] | 默认双角色 + runtime_engineer | [有界调用预算][r26] | 限制生效、未知开销及两类成本归因 | test_tier_required |
+| [REQ-EXT-010][r61] / [AC-EXT-010][r32] | 默认双角色 + producer_system_designer / gameplay_designer | [parity 证据范围][r24] | 两个 Runtime 各自的代表性首局与恢复完整记录 | test_tier_full |
+| [REQ-EXT-011][r40] / [AC-EXT-011][r31] | 默认双角色 + liveops_community | [Local Provider 现行操作文档][r13]; [公开 Skill][r6] | OpenClaw/Codex 分别安装加载、可信来源与真实 Game API 初次使用及失败修复 | test_tier_full |
+| [REQ-EXT-012][r25] / [AC-EXT-012][r29] | 默认双角色 + runtime_engineer | [Decision Provider][r14] | 不依赖桥的普通 HTTP(S)/JSON 客户端观察、查询、提交、回执与增量恢复契约 | test_tier_required + test_tier_full |
+| [REQ-EXT-013][r39] / [AC-EXT-013][r36] | 默认双角色 + runtime_engineer | [Agent 委托][r17]; [玩家接入][r11] | 本地/远程认证与授权、路由冒用、幂等、预算限流、重连和世界单次效果负例 | test_tier_full |
+| [REQ-EXT-014](#req-ext-014) / [AC-EXT-014][r65] | 默认双角色 + producer_system_designer / runtime_engineer | [Local Provider 专题][r13] | 新路径在无旧桥时完成首局和恢复、仍用旧实现的独立依赖清点、旧公开指引切换核查 | test_tier_full |
+| [REQ-EXT-015][r60] / [AC-EXT-015][r51] | producer_system_designer / viewer_engineer / game_visual_interaction_designer / qa_engineer | [Web/native 世界舞台](player-readable-world-stage.prd.md#req-agent-stage-004); [Viewer](../../world-simulator/viewer/README.md); [Launcher](../../world-simulator/launcher/README.md) | 浏览器与原生客户端分别操作、回访真实世界，无外部浏览器代签 | test_tier_full |
+| [REQ-EXT-016][r38] / [AC-EXT-016][r35] | viewer_engineer / game_visual_interaction_designer / qa_engineer | [世界探索](player-readable-world-stage.prd.md#req-agent-stage-003); [Fragment LOD](../../world-simulator/viewer/viewer-pixel-world-fragment-lod.prd.md) | 总览、区域、缩放、对象搜索选择、来源/权限负例 | test_tier_full |
+| [REQ-EXT-017][r59] / [AC-EXT-017][r50] | 默认双角色 + viewer_engineer / runtime_engineer | [间接指导](player-readable-world-stage.prd.md#req-agent-stage-005); [Prompt][r43] | 地图选中、目标应用、权威结果、无权直接动作与故障恢复 | test_tier_full |
+| [REQ-EXT-018][r54] / [AC-EXT-018][r64] | 默认双角色 + runtime_engineer / gameplay_designer | [Game API 入场][r16]; [逐账号初始绑定][ext-url-6] | 无预置 Agent/task/grant 的冷入场、准入/权限负例、幂等恢复及两种关系共存 | test_tier_required + test_tier_full |
+| [REQ-EXT-018][r54] / [AC-EXT-002][r30] | 默认双角色 + runtime_engineer | [资源关系隔离][r21] | 自主入场后的自有/受托资源共存、目标与预算隔离及单份委托撤销负例；不代签冷入场 | test_tier_required |
 
 ### 5.3 证据范围与判定
 
@@ -749,12 +749,12 @@ OpenClaw 与 Codex 分别逐项给出结论；一个组合可以先形成其有�
 | 本文组合的语义 | 唯一主责与边界 |
 | --- | --- |
 | 外部 Runtime 首次接入至持续游玩的完整体验 | 本 PRD；同名 design 负责体验组织。 |
-| 认领、维护、生产成果、资源与经营恢复 | [玩法产品](../world-rules-core-gameplay/prd.md)与其首局/所有权分册；本文不新增经济权利或完成定义。 |
-| 自治、委托、提示词与 provider 切换 | [自治与责任](agent-authority-ownership-and-accountability.prd.md)、[Prompt](agent-conversation-and-prompt-control.prd.md)、[体验连续性](provider-agent-experience-continuity.prd.md)；本文消费其规则，新增外部 Runtime 路径的可用性要求。 |
-| 账户、会话、访问模式和公开 claim | [玩家接入与发行](../player-entry-distribution/prd.md)；Runtime 接入不产生新玩家模式或默认发行资格。 |
-| 游戏 Skill 来源、能力引导与外部 Game API 的产品体验 | 本文拥有可被外部 Runtime 使用的组合承诺；[公开旧 Skill](../../../site/skills/oasis7.md)是当前操作材料，产品层不把其桥接操作固定为目标形态。 |
+| 认领、维护、生产成果、资源与经营恢复 | [玩法产品][r49]与其首局/所有权分册；本文不新增经济权利或完成定义。 |
+| 自治、委托、提示词与 provider 切换 | [自治与责任][r20]、[Prompt][r43]、[体验连续性][r44]；本文消费其规则，新增外部 Runtime 路径的可用性要求。 |
+| 账户、会话、访问模式和公开 claim | [玩家接入与发行][r11]；Runtime 接入不产生新玩家模式或默认发行资格。 |
+| 游戏 Skill 来源、能力引导与外部 Game API 的产品体验 | 本文拥有可被外部 Runtime 使用的组合承诺；[公开旧 Skill][r6]是当前操作材料，产品层不把其桥接操作固定为目标形态。 |
 | 观察/决策/反馈、适配、记忆策略与持续调度 | [LLM/provider 专业入口](../../world-simulator/llm/README.md)及对应合同；协议、网络鉴权、动作能力和状态机由后续专业系统设计决定。 |
-| 世界提交、持久化、恢复与最终性 | [权威世界基础设施](../world-infrastructure/prd.md)与 [Runtime lifecycle](../../world-runtime/runtime/agent-cognition-lifecycle.prd.md)；Runtime 自述不产生世界事实。 |
+| 世界提交、持久化、恢复与最终性 | [权威世界基础设施](../world-infrastructure/prd.md)与 [Runtime lifecycle][ext-url-4]；Runtime 自述不产生世界事实。 |
 | 具体组合的行为、时延与发布条件 | [parity 权威](../../world-simulator/llm/provider-agent-experience-parity.prd.md)及 QA 证据；旧 P0、Harness 验证和本文首局各自保留其范围。 |
 
 ## 7. 设计取舍与后续细化
@@ -782,3 +782,56 @@ OpenClaw 与 Codex 分别逐项给出结论；一个组合可以先形成其有�
 [r10]: provider-agent-experience-continuity.prd.md#21-切换窗口与在途意图
 [r11]: ../player-entry-distribution/prd.md
 [r12]: player-readable-world-stage.prd.md#stage-implementation-status
+[r13]: ../../world-simulator/llm/provider-loopback-http-contract.prd.md#local-provider-user-flows
+[r14]: ../../world-simulator/llm/decision-provider-contract.prd.md#4-technical-specifications
+[r15]: ../../world-simulator/viewer/external-agent-world-view.design.md#view-runtime-results
+[r16]: ../../world-simulator/llm/external-agent-game-api.design.md#api-autonomous-entry
+[r17]: agent-authority-ownership-and-accountability.prd.md#agent-delegation-boundary
+[r18]: ../../world-simulator/llm/continuous-agent-harness.prd.md#3-权威边界
+[r19]: #ext-shared-review-baselines
+[r20]: agent-authority-ownership-and-accountability.prd.md
+[r21]: ../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-relationship-isolation
+[r22]: ../../world-simulator/llm/continuous-agent-harness.prd.md#7-feedback-correlation-与-isolation
+[r23]: https://github.com/nil-studio/oasis7/pull/10018
+[r24]: ../../world-simulator/llm/provider-agent-experience-parity.prd.md#1-executive-summary
+[r25]: #req-ext-012
+[r26]: ../../world-simulator/llm/continuous-agent-harness.prd.md#request-bound-call-budget
+[r27]: ../../world-simulator/llm/provider-agent-dual-mode.prd.md#1-executive-summary
+[r28]: ../world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#1-产品承诺
+[r29]: #ac-ext-012
+[r30]: #ac-ext-002
+[r31]: #ac-ext-011
+[r32]: #ac-ext-010
+[r33]: #ac-ext-003
+[r34]: #req-ext-003
+[r35]: #ac-ext-016
+[r36]: #ac-ext-013
+[r37]: #ac-ext-001
+[r38]: #req-ext-016
+[r39]: #req-ext-013
+[r40]: #req-ext-011
+[r41]: #req-ext-002
+[r42]: #req-ext-001
+[r43]: agent-conversation-and-prompt-control.prd.md
+[r44]: provider-agent-experience-continuity.prd.md
+[r45]: #ac-ext-007
+[r46]: #ac-ext-006
+[r47]: #req-ext-007
+[r48]: #req-ext-006
+[r49]: ../world-rules-core-gameplay/prd.md
+[r50]: #ac-ext-017
+[r51]: #ac-ext-015
+[r52]: #ac-ext-009
+[r53]: #ac-ext-005
+[r54]: #req-ext-018
+[r55]: #req-ext-009
+[r56]: #req-ext-005
+[r57]: #ac-ext-008
+[r58]: #ac-ext-004
+[r59]: #req-ext-017
+[r60]: #req-ext-015
+[r61]: #req-ext-010
+[r62]: #req-ext-008
+[r63]: #req-ext-004
+[r64]: #ac-ext-018
+[r65]: #ac-ext-014
