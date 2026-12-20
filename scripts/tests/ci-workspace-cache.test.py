@@ -1501,7 +1501,7 @@ class RealCargoCompact(unittest.TestCase):
 
             def fail_after_copy(cmd, **kwargs):
                 rc, out, err = real_spawn(cmd, **kwargs)
-                if 'target-restore' in cmd:
+                if 'target-restore' in cmd and '--root' in cmd:
                     self.assertTrue(library.is_file())
                     return 0, json.dumps({
                         'restored': False,
