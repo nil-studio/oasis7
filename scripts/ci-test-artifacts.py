@@ -354,14 +354,43 @@ def preview_provider_required(manifest):
     return bool(expanded and ordinary and provider_consumer)
 
 
+_DEFAULT_STRUCTURAL_ARTIFACT_POLICY = {
+    'shards': ('runtime-protocol', 'world-history', 'healthy-set', 'storage-recovery', 'lifecycle-cli'),
+    'default_snapshot_regressions': (('viewer-snapshot-tests', 'snapshot_progress::'),),
+    'formal_components': ('formal-debug', 'formal-endpoint'),
+    'storage_components': {
+        'storage-required': ('formal-required',),
+        'storage-executables': ('runtime', 'endpoint'),
+        'storage-tests': ('distfs-tests', 'storage-libs'),
+    },
+    'harness_timeouts_seconds': {
+        'ordinary_fast_native': 600,
+        'ordinary_medium_partition': 1500,
+        'formal_process': 1500,
+        'default': 2400,
+        'slow_runtime': 1200,
+    },
+    'slow_runtime_scheduling_floor_ms': 85000,
+}
+
+
+def _load_artifact_policy(config_path=None):
+    p = Path(config_path) if config_path is not None else Path(__file__).resolve().with_name('ci-formal-process-suites.json')
+    if not p.is_file():
+        return dict(_DEFAULT_STRUCTURAL_ARTIFACT_POLICY)
+    raw = json.loads(p.read_text(encoding='utf-8'))
+    pol = raw.get('artifact_policy') if isinstance(raw, dict) else None
+    return {**_DEFAULT_STRUCTURAL_ARTIFACT_POLICY, **pol} if isinstance(pol, dict) else dict(_DEFAULT_STRUCTURAL_ARTIFACT_POLICY)
+
+
+_ARTIFACT_POLICY = _load_artifact_policy()
+_POLICY_TIMEOUTS = _ARTIFACT_POLICY.get('harness_timeouts_seconds') if isinstance(_ARTIFACT_POLICY.get('harness_timeouts_seconds'), dict) else {}
 ROOT = Path(__file__).resolve().parent.parent
 ORDINARY_HOST_CHECKOUT = Path('/home/runner/work/oasis7/oasis7')
 CONFIG = ROOT / 'scripts/ci-formal-process-suites.json'
 FORMAL_AUTHORITY = None
-SHARDS = ('runtime-protocol', 'world-history', 'healthy-set', 'storage-recovery', 'lifecycle-cli')
-DEFAULT_SNAPSHOT_REGRESSIONS = (
-    ('viewer-snapshot-tests', 'snapshot_progress::'),
-)
+SHARDS = tuple(_ARTIFACT_POLICY.get('shards') or ())
+DEFAULT_SNAPSHOT_REGRESSIONS = tuple(tuple(pair) for pair in (_ARTIFACT_POLICY.get('default_snapshot_regressions') or ()))
 PORTABLE_REQUIRED_PACKAGES = tuple(
     pkg for pkg, cap in _DEFAULT_CAPS.items()
     if isinstance(cap, dict) and cap.get('required_wasm_build') is True
@@ -399,6 +428,7 @@ _REAL_TEMPFILE_MKDTEMP = tempfile.mkdtemp
 _REAL_TEMPFILE_GETTEMPDIR = tempfile.gettempdir
 _REAL_SHUTIL_RMTREE = shutil.rmtree
 _REAL_GETUID = os.getuid
+_REAL_OS_UTIME = os.utime
 _REAL_SIGNAL_SIGNAL = signal.signal
 _REAL_PATH_OPEN = Path.open
 _REAL_PATH_GLOB = Path.glob
@@ -560,17 +590,44 @@ def _is_native_binary_file(path: Path) -> bool:
         return False
 
 
+_INITIAL_ENV_PATH = os.environ.get('PATH', '')
+_INITIAL_ENV_HOME = os.environ.get('HOME', '')
+_INITIAL_CARGO_HOME = os.environ.get('CARGO_HOME', '')
+
+
 def _resolve_real_cargo_and_env() -> tuple[str, dict[str, str]]:
-    cands = [Path(e) / 'cargo' for e in os.environ.get('PATH', '').split(os.pathsep) if e] + [Path.home() / '.cargo/bin/cargo', Path('/usr/bin/cargo')]
+    raw_home = os.environ.get('HOME') or _INITIAL_ENV_HOME
+    if raw_home:
+        home_dir: Path | None = Path(raw_home)
+    else:
+        try:
+            home_dir = Path.home()
+        except RuntimeError:
+            home_dir = None
+    cargo_home = os.environ.get('CARGO_HOME') or _INITIAL_CARGO_HOME
+    path_entries = [e for e in (os.environ.get('PATH', '') + os.pathsep + _INITIAL_ENV_PATH).split(os.pathsep) if e]
+    cands = (
+        [Path(e) / 'cargo' for e in dict.fromkeys(path_entries)]
+        + ([Path(cargo_home) / 'bin/cargo'] if cargo_home else [])
+        + ([home_dir / '.cargo/bin/cargo'] if home_dir is not None else [])
+        + [Path('/usr/local/cargo/bin/cargo'), Path('/root/.cargo/bin/cargo'), Path('/usr/bin/cargo')]
+    )
     cargo_bin = next((str(c) for c in cands if c.is_file() and os.access(c, os.X_OK) and _is_native_binary_file(c)), 'cargo')
     b_env = {k: v for k, v in os.environ.items() if k not in ('CARGO_BUILD_TARGET', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CFLAGS')
              and not (k.startswith('CARGO_TARGET_') and k.endswith('_RUSTFLAGS'))}
+    base_path = b_env.get('PATH') or _INITIAL_ENV_PATH
     c_path = Path(cargo_bin)
     if c_path.is_absolute():
-        b_env['PATH'] = str(c_path.parent) + os.pathsep + b_env.get('PATH', '')
+        b_env['PATH'] = str(c_path.parent) + (os.pathsep + base_path if base_path else '')
         rustc_cand = c_path.with_name('rustc')
         if rustc_cand.is_file() and os.access(rustc_cand, os.X_OK) and _is_native_binary_file(rustc_cand):
             b_env['RUSTC'] = str(rustc_cand)
+    elif base_path:
+        b_env['PATH'] = base_path
+    if 'HOME' not in b_env and 'CARGO_HOME' not in b_env:
+        if cargo_home:
+            b_env['CARGO_HOME'] = cargo_home
+        b_env['HOME'] = str(home_dir) if home_dir is not None else _REAL_TEMPFILE_GETTEMPDIR()
     return cargo_bin, b_env
 
 
@@ -596,7 +653,10 @@ def _is_usable_test_bundle_bin(cand: Path) -> bool:
     if not cand.is_file() or not os.access(cand, os.X_OK):
         return False
     try:
-        return _spawn_real_process([str(cand), 'test-bundle', '--help'])[0] == 0
+        if _spawn_real_process([str(cand), 'test-bundle', '--help'])[0] != 0:
+            return False
+        _, out, err = _spawn_real_process([str(cand), 'cache-archive', 'target-restore'])
+        return '--root <dir> is required' in f'{out}\n{err}'
     except OSError:
         return False
 
@@ -608,10 +668,14 @@ def _resolve_test_bundle_bin() -> Path:
         cached = _TEST_BUNDLE_BIN_CACHE.get(cache_key)
         if cached is not None and cached.is_file() and os.access(cached, os.X_OK):
             return cached
-        temp_target_dir = Path(runner_tmp or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-1.4.0-{_REAL_GETUID()}'
+        temp_target_dir = Path(runner_tmp or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-1.5.0-{_REAL_GETUID()}'
         roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
+        prebuilt_rel = ('third_party/oasis7-ci/bin/linux-x86_64/oasis7-ci'
+                        if sys.platform == 'linux' and os.uname().machine in ('x86_64', 'amd64') else None)
         candidates = ([Path(env_val)] if env_val else []) + [
-            Path('/opt/oasis7-ci/1.4.0/bin/oasis7-ci'), temp_target_dir / 'release/oasis7-ci',
+            Path('/opt/oasis7-ci/1.5.0/bin/oasis7-ci'),
+            *(base / prebuilt_rel for base in roots if prebuilt_rel),
+            temp_target_dir / 'release/oasis7-ci',
             *(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug')),
         ]
         for cand in candidates:
@@ -641,10 +705,10 @@ def _resolve_oasis7_ci_bin() -> Path:
     cached = _OASIS7_CI_BIN_CACHE.get(cache_key)
     if cached is not None and cached.is_file():
         return cached
-    temp_target_dir = Path(os.environ.get('RUNNER_TEMP') or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-1.4.0-{_REAL_GETUID()}'
+    temp_target_dir = Path(os.environ.get('RUNNER_TEMP') or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-1.5.0-{_REAL_GETUID()}'
     roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
     candidates = ([Path(env_val)] if env_val else []) + [
-        *(Path(f'/opt/oasis7-ci/{ver}/bin/oasis7-ci') for ver in ('1.4.0', '1.3.0')),
+        *(Path(f'/opt/oasis7-ci/{ver}/bin/oasis7-ci') for ver in ('1.5.0', '1.4.0', '1.3.0')),
         temp_target_dir / 'release/oasis7-ci',
         *(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug')),
     ]
@@ -872,10 +936,10 @@ def _ordinary_cost_variants(variant, *, full_tier=False):
     if variant == 'required' and full_tier:
         return (ORDINARY_FULL_TIER_COST_VARIANT, 'required')
     return (variant,)
-ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS = 600
-ORDINARY_MEDIUM_PARTITION_HARNESS_TIMEOUT_SECONDS = 1500
-FORMAL_PROCESS_HARNESS_TIMEOUT_SECONDS = 1500
-DEFAULT_HARNESS_TIMEOUT_SECONDS = 2400
+ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS = int(_POLICY_TIMEOUTS.get('ordinary_fast_native', 600))
+ORDINARY_MEDIUM_PARTITION_HARNESS_TIMEOUT_SECONDS = int(_POLICY_TIMEOUTS.get('ordinary_medium_partition', 1500))
+FORMAL_PROCESS_HARNESS_TIMEOUT_SECONDS = int(_POLICY_TIMEOUTS.get('formal_process', 1500))
+DEFAULT_HARNESS_TIMEOUT_SECONDS = int(_POLICY_TIMEOUTS.get('default', 2400))
 def ordinary_harness_timeout_seconds(plan, ordinary_partition, binary=None):
     if not isinstance(plan, dict) or plan.get('ordinary_execution') == 'inline':
         return DEFAULT_HARNESS_TIMEOUT_SECONDS
@@ -1796,9 +1860,8 @@ def resolve_shards(config, suites):
     if used != set(overrides):
         raise ValueError(f'shard override does not name an actual case: {set(overrides) - used}')
     return result
-FORMAL_COMPONENTS = ('formal-debug', 'formal-endpoint')
-STORAGE_COMPONENTS = {'storage-required': ('formal-required',), 'storage-executables': ('runtime', 'endpoint'),
-    'storage-tests': ('distfs-tests', 'storage-libs'),}
+FORMAL_COMPONENTS = tuple(_ARTIFACT_POLICY.get('formal_components') or ())
+STORAGE_COMPONENTS = {k: tuple(v) for k, v in (_ARTIFACT_POLICY.get('storage_components') or {}).items()}
 BUILD_COMPONENTS = (*FORMAL_COMPONENTS, *STORAGE_COMPONENTS)
 ORDINARY_CANDIDATE_SHARDS = ('runtime', 'workspace')
 ORDINARY_CANDIDATE_SHARD_SCOPES = frozenset('ordinary-candidate-' + shard for shard in ORDINARY_CANDIDATE_SHARDS)
@@ -4088,114 +4151,34 @@ def selected_entries(manifest, config, suite=None, shard=None):
     if suite not in selected:
         raise ValueError('logical suite was not selected: ' + str(suite))
     return [dict(entry, suite=suite) for entry in manifest['suites'][suite]]
-def _scan_rust_test_cargo_bin_exe_deps(root_rs):
-    visited, used, uncertain = set(), set(), False
-    base_dir = root_rs.resolve().parent
-    stack = [root_rs.resolve()]
-    while stack:
-        path = stack.pop()
-        if path in visited:
-            continue
-        if not path.is_file():
-            uncertain = True
-            continue
-        visited.add(path)
-        text = path.read_text(encoding='utf-8', errors='replace')
-        for match in re.finditer(r'CARGO_BIN_EXE_([A-Za-z0-9_-]+)', text):
-            used.add(match.group(1))
-        if 'CARGO_BIN_EXE_' in re.sub(r'CARGO_BIN_EXE_[A-Za-z0-9_-]+', '', text):
-            uncertain = True
-        if re.search(r'\binclude!\s*\((?!\s*"[^"]+"\s*\))', text):
-            uncertain = True
-        for inc in re.finditer(r'\binclude!\s*\(\s*"([^"]+)"\s*\)', text):
-            stack.append((path.parent / inc.group(1)).resolve())
-        covered_mod_ends = set()
-        for pmatch in re.finditer(r'#\[path\s*=\s*"([^"]+)"\s*\](?:\s*#\[[^\]]*\])*\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*;',
-                text):
-            rel = pmatch.group(1)
-            covered_mod_ends.add(pmatch.end())
-            cands = (path.parent / rel, path.with_suffix('') / rel, base_dir / rel)
-            hits = [c.resolve() for c in cands if c.is_file()]
-            if not hits:
-                uncertain = True
-            else:
-                stack.extend(hits)
-        for mmatch in re.finditer(r'\bmod\s+([A-Za-z0-9_]+)\s*;', text):
-            if mmatch.end() in covered_mod_ends:
-                continue
-            mname = mmatch.group(1)
-            stem_dir = path.with_suffix('')
-            cands = (path.parent / f'{mname}.rs', path.parent / mname / 'mod.rs', stem_dir / f'{mname}.rs', stem_dir / mname / 'mod.rs',
-                base_dir / f'{mname}.rs', base_dir / mname / 'mod.rs',)
-            hits = [c.resolve() for c in cands if c.is_file()]
-            if not hits:
-                uncertain = True
-            else:
-                stack.extend(hits)
-    return used, uncertain
 def annotate_ordinary_companion_executables(binaries):
-    """Record per-integration-test CARGO_BIN_EXE_* usage and mark unreferenced companion [[bin]]s."""
-    companions_by_pkg, tests_by_pkg = {}, {}
+    """Delegate per-integration-test CARGO_BIN_EXE_* lexical scanning to oasis7-ci cache-archive scan-bin-deps."""
+    scan_input = {k: v for k, v in (binaries or {}).items() if not (_WASM_WORKER_LOGICAL and k == _WASM_WORKER_LOGICAL)}
+    if not scan_input:
+        return
+    req_companions = _load_scope_config().get('ordinary_required_companions', {})
+    viewer = scan_input.get('viewer')
+    extra_args = (['--companion-logical', 'viewer']
+                  if isinstance(viewer, dict) and viewer.get('target') == 'oasis7_local_server'
+                  and viewer.get('target_kind') == ['bin'] and not viewer.get('test') else [])
+    scratch = Path(_REAL_TEMPFILE_MKDTEMP(prefix='o7-scan-bin-deps-'))
+    try:
+        in_p, req_p = scratch / 'binaries.json', scratch / 'required.json'
+        in_p.write_text(json.dumps(scan_input), encoding='utf-8')
+        req_p.write_text(json.dumps(req_companions if isinstance(req_companions, dict) else {}), encoding='utf-8')
+        rc, out, err = _spawn_real_process([
+            str(_resolve_test_bundle_bin()), 'cache-archive', 'scan-bin-deps',
+            '--root', str(ROOT), '--input', str(in_p), '--required-companions', str(req_p),
+            '--allow-missing-companions', *extra_args,
+        ])
+    finally:
+        _REAL_SHUTIL_RMTREE(scratch, True)
+    if rc != 0:
+        raise ValueError((err or out or 'scan-bin-deps failed').strip().removeprefix('ci-cache-archive: '))
+    updated = json.loads(out)
     for logical, entry in binaries.items():
-        pkg = entry.get('package')
-        if not isinstance(pkg, str) or not pkg:
-            continue
-        viewer_companion = (logical == 'viewer' and entry.get('target') == 'oasis7_local_server' and entry.get('target_kind') == ['bin'])
-        if ((logical.startswith('required-executable-') or viewer_companion) and logical != _WASM_WORKER_LOGICAL and not entry.get('test')):
-            companions_by_pkg.setdefault(pkg, []).append((logical, entry))
-        elif (entry.get('ordinary') and entry.get('test') and entry.get('target_kind') == ['test']
-                and (set(entry.get('tests', ())) - set(entry.get('ignored_tests', ())))):
-            tests_by_pkg.setdefault(pkg, []).append((logical, entry))
-    required_companions = _load_scope_config().get('ordinary_required_companions', {})
-    for pkg, tests in tests_by_pkg.items():
-        available = {entry.get('target') for _, entry in companions_by_pkg.get(pkg, ())}
-        for _, test in tests:
-            required = required_companions.get(pkg, {}).get(test.get('target'), ())
-            if missing := set(required) - available:
-                raise ValueError(f"missing Cargo companion for {pkg}/{test['target']}: {', '.join(sorted(missing))}")
-    for pkg, companions in companions_by_pkg.items():
-        cwd_rel = companions[0][1].get('cwd')
-        if not isinstance(cwd_rel, str):
-            continue
-        pkg_dir = ROOT / cwd_rel
-        manifest_path = pkg_dir / 'Cargo.toml'
-        if not manifest_path.is_file():
-            continue
-        try:
-            manifest_data = tomllib.loads(manifest_path.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            continue
-        explicit_paths = {t['name']: pkg_dir / t['path'] for t in manifest_data.get('test', ())
-            if isinstance(t, dict) and isinstance(t.get('name'), str) and isinstance(t.get('path'), str)}
-        comp_names = {entry.get('target') for _, entry in companions if isinstance(entry.get('target'), str)}
-        pkg_used = set()
-        pkg_uncertain = False
-        for _, t_entry in tests_by_pkg.get(pkg, ()):
-            tname = t_entry.get('target')
-            if not isinstance(tname, str):
-                pkg_uncertain = True
-                continue
-            root_rs = explicit_paths.get(tname)
-            if root_rs is None:
-                for cand in (pkg_dir / 'tests' / f'{tname}.rs', pkg_dir / 'tests' / tname / 'main.rs'):
-                    if cand.is_file():
-                        root_rs = cand
-                        break
-            if root_rs is None or not root_rs.is_file():
-                pkg_uncertain = True
-                continue
-            used, uncertain = _scan_rust_test_cargo_bin_exe_deps(root_rs)
-            if uncertain:
-                pkg_uncertain = True
-                t_entry['cargo_bin_exe_deps'] = sorted(comp_names)
-            else:
-                deps = sorted(comp_names & used)
-                t_entry['cargo_bin_exe_deps'] = deps
-                pkg_used.update(deps)
-        if not pkg_uncertain:
-            for _, comp_entry in companions:
-                if comp_entry.get('target') not in pkg_used:
-                    comp_entry['unused_companion_executable'] = True
+        if isinstance(entry, dict) and isinstance(updated.get(logical), dict):
+            entry.update(updated[logical])
 def dependency_closure(manifest, config, suite=None, shard=None):
     binaries = manifest['binaries']
     if suite == 'ordinary':
@@ -4364,9 +4347,15 @@ def packed_manifest(bundle, suite=None, shard=None, plan=None, *, allow_deferred
             manifest.pop('builtin_test_resources', None)
     if suite == 'ordinary' and not shard:
         manifest['snapshot_regressions'] = [list(pair) for pair in snapshot_regressions(manifest)]
-        manifest['binaries'] = {k: ({**v, **{}} if k not in included or k.startswith('required-executable-')
-                                    else {bk: bv for bk, bv in v.items() if bk != 'unused_companion_executable'})
-                                for k, v in manifest['binaries'].items()}
+        norm_bins = {}
+        for k, v in manifest['binaries'].items():
+            b = dict(v) if k not in included or k.startswith('required-executable-') else {bk: bv for bk, bv in v.items() if bk != 'unused_companion_executable'}
+            if 'tests' in b:
+                b['tests'] = sorted(set(b.get('tests') or ()))
+            if 'ignored_tests' in b:
+                b['ignored_tests'] = sorted(set(b.get('ignored_tests') or ()) & set(b.get('tests') or ()))
+            norm_bins[k] = b
+        manifest['binaries'] = norm_bins
     file_map = {}
     for name, sha in files:
         if name in file_map and file_map[name] != sha:
@@ -4430,7 +4419,7 @@ def pack(bundle, archive_path, suite=None, shard=None, plan=None):
 ORDINARY_DELIVERY_RECEIPTS = ('ordinary-delivery-common.json', 'ordinary-delivery-partition.json')
 
 
-def _resolve_host_docker_targets(effective_plan) -> list[dict]:
+def _resolve_host_docker_targets(effective_plan, manifest=None) -> list[dict]:
     raw = effective_plan.get('ordinary_host_docker_targets') if isinstance(effective_plan, dict) and 'ordinary_host_docker_targets' in effective_plan else None
     if raw is None and (ROOT / 'scripts/ci-required-scope.json').is_file():
         try:
@@ -4440,23 +4429,38 @@ def _resolve_host_docker_targets(effective_plan) -> list[dict]:
             raw = None
     if raw is None:
         raw = _DEFAULT_SCOPE_CONFIG.get('ordinary_host_docker_targets', ())
-    return [{'package': r['package'], 'target_kind': r['target_kind'], 'target_name': r['target_name']}
-            for r in (raw or ()) if isinstance(r, dict) and all(isinstance(r.get(k), str) and r[k] for k in ('package', 'target_kind', 'target_name'))]
+    items = [{'package': r['package'], 'target_kind': r['target_kind'], 'target_name': r['target_name']}
+             for r in (raw or ()) if isinstance(r, dict) and all(isinstance(r.get(k), str) and r[k] for k in ('package', 'target_kind', 'target_name'))]
+    if isinstance(effective_plan, dict) and 'ordinary_environment_placement' in effective_plan and isinstance(manifest, dict):
+        seen = {(r['package'], r['target_kind'], r['target_name']) for r in items}
+        for b in (manifest.get('binaries') or {}).values():
+            if not isinstance(b, dict):
+                continue
+            pkg, kinds, tname = b.get('package'), b.get('target_kind') or (), b.get('target')
+            if (isinstance(pkg, str) and len(kinds) == 1 and isinstance(kinds[0], str) and isinstance(tname, str)
+                    and _DEFAULT_CAPS.get(pkg, {}).get('full_tier_requires_host_docker') is True
+                    and 'test_tier_full' in (b.get('features') or ()) and (pkg, kinds[0], tname) not in seen):
+                seen.add((pkg, kinds[0], tname))
+                items.append({'package': pkg, 'target_kind': kinds[0], 'target_name': tname})
+    return items
 
 
 def _build_test_bundle_policy(plan=None, *, manifest=None, include_exclusive=True, include_slow=False, extra=None) -> dict:
+    eff_plan = (manifest or {}).get('execution_plan') if plan is None and isinstance(manifest, dict) else plan
     inc = set((manifest or {}).get('included_binaries') or (manifest or {}).get('binaries') or ())
     bins = (manifest or {}).get('binaries') if isinstance((manifest or {}).get('binaries'), dict) else {}
     untyped_comp = any(n.startswith('required-executable-') and not isinstance(bins[n].get('package'), str) for n in inc if n in bins)
     pol = {
         'splittable_packages': sorted(_SPLITTABLE_LIB_PACKAGES), 'companion_prefix': '' if untyped_comp else 'required-executable-',
         'excluded_partitions': ['controls'], 'receipt_names': list(ORDINARY_DELIVERY_RECEIPTS),
-        'host_docker_targets': _resolve_host_docker_targets(plan),
+        'host_docker_targets': _resolve_host_docker_targets(eff_plan, manifest=manifest),
         'exclusive_cases': ({_PRIMARY_RUNTIME_PACKAGE: sorted(ORDINARY_EXCLUSIVE_RUNTIME_CASES)}
                             if include_exclusive and _PRIMARY_RUNTIME_PACKAGE and ORDINARY_EXCLUSIVE_RUNTIME_CASES else {}),
         'slow_cases': ({SLOW_RUNTIME_PACKAGE: sorted(SLOW_RUNTIME_CASES)} if include_slow and SLOW_RUNTIME_PACKAGE and SLOW_RUNTIME_CASES else {}),
         'slow_timeout_seconds': SLOW_RUNTIME_TIMEOUT_SECONDS, 'slow_scheduling_floor_ms': SLOW_RUNTIME_SCHEDULING_FLOOR_MS,
         'default_timeout_seconds': DEFAULT_HARNESS_TIMEOUT_SECONDS, 'formal_timeout_seconds': FORMAL_PROCESS_HARNESS_TIMEOUT_SECONDS,
+        'full_tier_feature': 'test_tier_full',
+        'plan_full_tier': bool(isinstance(eff_plan, dict) and eff_plan.get('test_policy_changed') and not _required_tier_only_policy_plan(eff_plan)),
     }
     if _PRIMARY_RUNTIME_PACKAGE:
         pol['primary_runtime_target'] = {'package': _PRIMARY_RUNTIME_PACKAGE, 'target': _PRIMARY_RUNTIME_PACKAGE, 'target_kind': 'lib', 'variant': 'required'}
@@ -4464,6 +4468,8 @@ def _build_test_bundle_policy(plan=None, *, manifest=None, include_exclusive=Tru
         pol['worker_companion_binary'] = _WASM_WORKER_LOGICAL
     if _WORKER_OWNER:
         pol['worker_consumer_packages'] = [_WORKER_OWNER]
+    if bins:
+        pol['worker_consumer_binaries'] = sorted(n for n, b in bins.items() if isinstance(b, dict) and runtime_worker_harness(b))
     if extra:
         pol.update(extra)
     return pol
@@ -4508,126 +4514,49 @@ def _validate_ordinary_delivery_resources(manifest):
     return resources
 
 
-def _v2_has_case_cost_or_env_skew(manifest: dict, plan: dict) -> bool:
-    if 'ordinary_environment_placement' in plan:
-        return True
-    if plan.get('ordinary_artifact_partition_version') != 2:
-        return False
-    if (plan.get('ordinary_harness_costs') is not None
-            or (manifest.get('execution_plan') or {}).get('ordinary_harness_costs') is not None):
-        return True
-    owners = tuple(native_ordinary_partitions(plan))
-    if owners not in (COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:], TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:]):
-        return True
-    inc = set(manifest.get('included_binaries') or ())
-    bins = manifest.get('binaries') if isinstance(manifest.get('binaries'), dict) else {}
-    if _WASM_WORKER_LOGICAL and _WASM_WORKER_LOGICAL in inc:
-        pkg_ord = {n for n in inc if n in bins and bins[n].get('package') == _WORKER_OWNER and bins[n].get('ordinary')}
-        worker_ord = {n for n in inc if n in bins and runtime_worker_harness(bins[n])}
-        if not worker_ord or pkg_ord != worker_ord:
-            return True
-    splittable = set(_SPLITTABLE_LIB_PACKAGES) if plan.get('ordinary_universal_sharding_version') == 1 else set()
-    if plan.get('ordinary_universal_sharding_version') == 1 and isinstance(plan.get('ordinary_execution_contract'), dict):
-        splittable.update(plan['ordinary_execution_contract'].get('logical_harness_aliases') or ())
-    split_libs = [
-        n for n in inc
-        if n in bins and bins[n].get('ordinary') and bins[n].get('target_kind') == ['lib'] and bins[n].get('variant') == 'required'
-        and ((bins[n].get('package'), bins[n].get('target')) == (_PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE)
-             or bins[n].get('package') in splittable)
-    ]
-    return len(split_libs) != 1
-
-
-def _fallback_ordinary_delivery_layout(manifest, plan, version, included, resources):
-    owners, layout, ownership, entries = native_ordinary_partitions(plan), {}, {}, []
-    for partition in owners:
-        selected = ordinary_artifact_entries(manifest, plan, partition)
-        owned = {entry['binary'] for entry in selected}
+def _validate_patched_ordinary_entries(manifest, plan, version, included):
+    owners, ownership, entries = native_ordinary_partitions(plan), {}, []
+    for part in owners:
+        sel = ordinary_artifact_entries(manifest, plan, part)
+        owned = {e['binary'] for e in sel}
         if not owned <= included:
             raise ValueError('ordinary delivery has missing harness owners')
-        layout[partition] = owned
-        for name in owned:
-            ownership.setdefault(name, set()).add(partition)
-        entries.extend(selected)
-    shared = {name for name, parts in ownership.items() if len(parts) > 1}
+        for n in owned:
+            ownership.setdefault(n, set()).add(part)
+        entries.extend(sel)
+    shared = {n for n, ps in ownership.items() if len(ps) > 1}
     if version == 1:
-        key = lambda entry: json.dumps(entry, sort_keys=True)
-        if shared or sorted(map(key, entries)) != sorted(map(key, ordinary_entries(manifest))):
+        kfn = lambda e: json.dumps(e, sort_keys=True)
+        if shared or sorted(map(kfn, entries)) != sorted(map(kfn, ordinary_entries(manifest))):
             raise ValueError('ordinary delivery does not cover the complete execution inventory')
-    else:
-        runtime = {n for n in included if (manifest['binaries'][n].get('package'), manifest['binaries'][n].get('target'),
-                   manifest['binaries'][n].get('target_kind'), manifest['binaries'][n].get('variant')) == (_PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE, ['lib'], 'required')}
-        if plan.get('ordinary_universal_sharding_version') == 1:
-            expanded = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
-            split_entries = targeted_ordinary_split_entries(manifest, plan, expanded, owners)
-            env_req = ordinary_environment_requirements(manifest, plan, expanded, owners)
-            if env_req is not None and any(not assigned <= set(ordinary_environment_lanes(plan, owners, env_req, n)) for n, assigned in ownership.items()):
-                raise ValueError('ordinary delivery violates authorized environment lanes')
-            split_owners = {e['binary']: set(ordinary_environment_lanes(plan, owners, env_req, e['binary'])) for e in split_entries}
-            if shared != {n for n, el in split_owners.items() if len(el) > 1} or any(ownership.get(n) != el for n, el in split_owners.items()):
-                raise ValueError('universal ordinary delivery must share exactly the authorized complete batch targets across all owners')
-            if any(manifest['binaries'][n].get('ordinary') is not True for n in shared):
-                raise ValueError('universal ordinary delivery shared binary must be an ordinary test target')
-        elif len(runtime) != 1 or shared != runtime or any(ownership[n] != set(owners) for n in shared):
-            raise ValueError('ordinary delivery may share only the complete required runtime')
-
-        def coverage(items):
-            cases = []
-            for e in items:
-                b = manifest['binaries'][e['binary']]
-                names = set(b['tests']) - set(b['ignored_tests'])
-                names = (names - set(e.get('skip', ())) - set(e.get('skip_exact', ()))) if e.get('batch') else (
-                    {n for n in names if e['filter'] in n} if 'filter' in e else (names & {e['name']}))
-                if not names or ('count' in e and e['count'] != len(names)):
-                    raise ValueError('ordinary delivery has empty or inconsistent case inventory')
-                cases.extend((e['binary'], n) for n in names)
-            if len(cases) != len(set(cases)):
-                raise ValueError('ordinary delivery has duplicate case owners')
-            return set(cases)
-
-        if coverage(entries) != coverage(ordinary_entries(manifest)):
-            raise ValueError('ordinary delivery does not cover the complete case inventory')
-    unowned = sorted(included - set(ownership))
-    common_companions = set(unowned) if version == 1 else set()
-    if version != 1:
-        for name in unowned:
-            entry = manifest['binaries'][name]
-            if name == _WASM_WORKER_LOGICAL:
-                consumers = {o for o in owners if any(runtime_worker_harness(manifest['binaries'][b]) for b in layout[o])}
-            elif name.startswith('required-executable-') and isinstance(entry.get('package'), str):
-                pkg, tbin = entry['package'], entry.get('target')
-                consumers = {o for o in owners for b in layout[o]
-                             if manifest['binaries'][b].get('package') == pkg and manifest['binaries'][b].get('target_kind') == ['test']
-                             and (not isinstance(manifest['binaries'][b].get('cargo_bin_exe_deps'), list) or tbin in manifest['binaries'][b]['cargo_bin_exe_deps'])}
-            else:
-                consumers = set(owners)
-            if len(consumers) == 1:
-                layout[next(iter(consumers))].add(name)
-            elif not consumers and name.startswith('required-executable-') and isinstance(entry.get('package'), str):
-                layout[min(owners, key=lambda o: (sum(manifest['binaries'][b].get('bytes', 0) for b in layout[o]), o))].add(name)
-            else:
-                common_companions.add(name)
-    layout = {'common': sorted(common_companions | shared), **{o: sorted(ns - shared) for o, ns in layout.items()}}
-    files, paths = {o: {} for o in layout}, set()
-    for owner, names in layout.items():
-        for name in names:
-            p = manifest['binaries'][name]['path']
-            if p in paths:
-                raise ValueError('ordinary delivery binary paths must have unique owners')
-            paths.add(p)
-            files[owner][p] = manifest['binaries'][name]['sha256']
-    for name, sha in resources:
-        if name in paths or (name in files['common'] and files['common'][name] != sha):
-            raise ValueError('ordinary delivery resource path overlaps another role')
-        files['common'][name] = sha
-    for vals in files.values():
-        for name, sha in vals.items():
-            p = Path(name)
-            if (not isinstance(name, str) or not name or p.is_absolute() or p.as_posix() != name or '..' in p.parts
-                    or '\\' in name or name in ('manifest.json', *ORDINARY_DELIVERY_RECEIPTS)
-                    or not isinstance(sha, str) or re.fullmatch('[0-9a-f]{64}', sha) is None):
-                raise ValueError('invalid ordinary delivery file identity')
-    return layout, files
+        return
+    runtime = {n for n in included if (manifest['binaries'][n].get('package'), manifest['binaries'][n].get('target'),
+               manifest['binaries'][n].get('target_kind'), manifest['binaries'][n].get('variant')) == (_PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE, ['lib'], 'required')}
+    if plan.get('ordinary_universal_sharding_version') == 1:
+        expanded = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
+        split_entries = targeted_ordinary_split_entries(manifest, plan, expanded, owners)
+        split_owners = {e['binary']: set(owners) for e in split_entries}
+        if shared != {n for n, el in split_owners.items() if len(el) > 1} or any(ownership.get(n) != el for n, el in split_owners.items()):
+            raise ValueError('universal ordinary delivery must share exactly the authorized complete batch targets across all owners')
+        if any(manifest['binaries'][n].get('ordinary') is not True for n in shared):
+            raise ValueError('universal ordinary delivery shared binary must be an ordinary test target')
+    elif len(runtime) != 1 or shared != runtime or any(ownership[n] != set(owners) for n in shared):
+        raise ValueError('ordinary delivery may share only the complete required runtime')
+    def _cov(items):
+        cases = []
+        for e in items:
+            b = manifest['binaries'][e['binary']]
+            names = set(b['tests']) - set(b['ignored_tests'])
+            names = (names - set(e.get('skip', ())) - set(e.get('skip_exact', ()))) if e.get('batch') else (
+                {n for n in names if e['filter'] in n} if 'filter' in e else (names & {e['name']}))
+            if not names or ('count' in e and e['count'] != len(names)):
+                raise ValueError('ordinary delivery has empty or inconsistent case inventory')
+            cases.extend((e['binary'], n) for n in names)
+        if len(cases) != len(set(cases)):
+            raise ValueError('ordinary delivery has duplicate case owners')
+        return set(cases)
+    if _cov(entries) != _cov(ordinary_entries(manifest)):
+        raise ValueError('ordinary delivery does not cover the complete case inventory')
 
 
 def ordinary_delivery_layout(manifest, plan, diagnostic=False):
@@ -4643,15 +4572,17 @@ def ordinary_delivery_layout(manifest, plan, diagnostic=False):
     if manifest.get('included_binaries') != sorted(included):
         raise ValueError('ordinary delivery requires the complete parent closure')
     resources = _validate_ordinary_delivery_resources(manifest)
-    if ordinary_artifact_entries is _DEFAULT_ORDINARY_ARTIFACT_ENTRIES and not _v2_has_case_cost_or_env_skew(manifest, plan):
-        res = _exec_test_bundle_json(
-            'delivery-layout', ['--diagnostic'] if diagnostic else [],
-            plan=plan, policy=_build_test_bundle_policy(plan, manifest=manifest, extra={'partitions': list(native_ordinary_partitions(plan))}),
-            manifest_obj=_normalize_manifest_for_test_bundle(manifest),
-        )
-        ordered = ['common', *native_ordinary_partitions(plan)]
-        return {k: res['layout'][k] for k in ordered}, {k: res['files'][k] for k in ordered}
-    return _fallback_ordinary_delivery_layout(manifest, plan, version, included, resources)
+    if ordinary_artifact_entries is not _DEFAULT_ORDINARY_ARTIFACT_ENTRIES:
+        _validate_patched_ordinary_entries(manifest, plan, version, included)
+    norm_mf = dict(_normalize_manifest_for_test_bundle(manifest), resources=dict(resources))
+    res = _exec_test_bundle_json(
+        'delivery-layout', ['--diagnostic'] if diagnostic else [],
+        plan=plan,
+        policy=_build_test_bundle_policy(plan, manifest=manifest, include_slow=(version == 2), extra={'partitions': list(native_ordinary_partitions(plan))}),
+        manifest_obj=norm_mf,
+    )
+    ordered = ['common', *native_ordinary_partitions(plan)]
+    return {k: res['layout'][k] for k in ordered}, {k: res['files'][k] for k in ordered}
 
 
 def delivery_receipt(parent_bytes, owner, included, diagnostic=False):
@@ -4673,11 +4604,17 @@ def pack_ordinary_delivery(bundle, directory, plan, *, diagnostic=False):
         raise ValueError('ordinary delivery changes the original file closure')
     parent = (json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode()
     directory.mkdir(parents=True, exist_ok=True)
+    workers = min(len(layout), max(1, native_cpu_budget()))
+    raw_payload_bytes = sum(
+        b.get('bytes', 0) for b in (manifest.get('binaries') or {}).values()
+        if isinstance(b, dict) and isinstance(b.get('bytes'), int) and b.get('bytes', 0) > 0
+    )
     if (write_artifact_archive is _DEFAULT_WRITE_ARTIFACT_ARCHIVE
             and ordinary_artifact_entries is _DEFAULT_ORDINARY_ARTIFACT_ENTRIES
             and ('snapshot_regressions' in manifest or not snapshot_regressions(manifest))
-            and not _v2_has_case_cost_or_env_skew(manifest, plan)):
-        scratch = Path(_REAL_TEMPFILE_MKDTEMP(prefix='o7-pack-deliv-'))
+            and (workers <= 1 or raw_payload_bytes < 64 * 1024 ** 2)):
+        scratch_base = directory.parent if directory.parent.is_dir() and os.access(directory.parent, os.W_OK) else None
+        scratch = Path(_REAL_TEMPFILE_MKDTEMP(prefix='o7-pack-deliv-', dir=str(scratch_base) if scratch_base else None))
         try:
             staged_bundle, staged_out = scratch / 'bundle', scratch / 'out'
             staged_bundle.mkdir()
@@ -4691,7 +4628,7 @@ def pack_ordinary_delivery(bundle, directory, plan, *, diagnostic=False):
                     shutil.copy2(src_p, dst_p)
             report = _exec_test_bundle_json(
                 'pack-delivery', ['--bundle', str(staged_bundle), '--out-dir', str(staged_out), *(['--diagnostic'] if diagnostic else [])],
-                plan=plan, policy=_build_test_bundle_policy(plan, manifest=manifest, extra={'partitions': list(native_ordinary_partitions(plan))}),
+                plan=plan, policy=_build_test_bundle_policy(plan, manifest=manifest, include_slow=(plan.get('ordinary_artifact_partition_version') == 2), extra={'partitions': list(native_ordinary_partitions(plan))}),
             )
             for item in staged_out.iterdir():
                 shutil.move(str(item), str(directory / item.name))
@@ -4711,7 +4648,6 @@ def pack_ordinary_delivery(bundle, directory, plan, *, diagnostic=False):
             row = write_artifact_archive(bundle, directory / (owner + '.tar.gz'), metadata, list(files[owner].items()))
             return dict(row, **rcpt, binaries=artifact_binary_sizes(bundle, manifest, names))
 
-        workers = min(len(layout), max(1, native_cpu_budget()))
         if workers <= 1:
             reports = {owner: pack_one(owner) for owner in layout}
         else:
@@ -4835,14 +4771,17 @@ def unpack_ordinary_delivery(common, payload, bundle, plan, partition, *, diagno
     if partition not in native_ordinary_partitions(plan):
         raise ValueError('unknown ordinary delivery native partition')
     use_native = (ordinary_artifact_entries is _DEFAULT_ORDINARY_ARTIFACT_ENTRIES
-                  and 'snapshot_regressions' in peek_manifest and not _v2_has_case_cost_or_env_skew(peek_manifest, plan))
+                  and ('snapshot_regressions' in peek_manifest or not snapshot_regressions(peek_manifest))
+                  and all(b.get('tests', []) == sorted(set(b.get('tests', [])))
+                          and b.get('ignored_tests', []) == sorted(set(b.get('ignored_tests', [])) & set(b.get('tests', [])))
+                          for b in peek_manifest.get('binaries', {}).values()))
     try:
         if use_native:
             _exec_test_bundle_json(
                 'unpack-delivery',
                 ['--common', str(common), '--payload', str(payload), '--bundle', str(bundle),
                  '--partition', partition, *(['--diagnostic'] if diagnostic else [])],
-                plan=plan, policy=_build_test_bundle_policy(plan, manifest=peek_manifest, extra={'partitions': list(native_ordinary_partitions(plan))}),
+                plan=plan, policy=_build_test_bundle_policy(plan, manifest=peek_manifest, include_slow=(plan.get('ordinary_artifact_partition_version') == 2), extra={'partitions': list(native_ordinary_partitions(plan))}),
             )
             raw = (bundle / 'manifest.json').read_bytes()
             manifest = json.loads(raw)
@@ -5650,254 +5589,94 @@ def cache_stage(state, cache, maximum=8 * 1024 ** 3, measure_only=False):
     finally:
         report['elapsed_seconds'] = round(time.monotonic() - started, 3)
     return report
-def _cache_input_refresh(root, inputs, current, owners, report, unrelated_members=None):
-    """Preserve unaffected mtimes; make path changes visible to Cargo itself."""
-    for name in inputs:
-        _cache_path(root, name)
-        if Path(name).parts[0] in ('.git', 'target'):
-            raise ValueError('invalid cache source input: ' + name)
-    added, removed = set(current) - set(inputs), set(inputs) - set(current)
-    report['input_path_changes'] = {key: dict(count=len(paths), paths=sorted(paths)[:50], truncated=len(paths) > 50)
-        for key, paths in (('added', added), ('removed', removed))}
-    if not added and not removed:
-        return set(), set()
-    if not isinstance(owners, dict) or not owners:
-        raise ValueError('path changes require Cargo input ownership metadata')
-    roots, generators = set(), set()
-    for manifest, sources in owners.items():
-        _cache_path(root, manifest)
-        if (Path(manifest).name != 'Cargo.toml' or manifest not in inputs or manifest not in current or not isinstance(sources, list)):
-            raise ValueError('invalid or changed Cargo input owner: ' + manifest)
-        roots.add(Path(manifest).parent)
-        for source in sources:
-            _cache_path(root, source)
-            if source not in inputs:
-                raise ValueError('unrecorded Cargo generator input: ' + source)
-            generators.add(source)
-    delta = added | removed
-    old_dirs = {parent for name in inputs for parent in Path(name).parents}
-    new_dirs = {parent for name in current for parent in Path(name).parents}
-    new_members = set()
-    if unrelated_members and any(Path(name).name == 'Cargo.toml' for name in added):
-        for name in added & unrelated_members():
-            directory = Path(name).parent
-            if directory not in old_dirs and not any(directory.is_relative_to(owner) for owner in roots):
-                new_members.add(directory)
-    if any((Path(name).name == 'Cargo.toml' and Path(name).parent not in new_members)
-           or Path(name).name in ('Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml') or '.cargo' in Path(name).parts for name in delta):
-        raise ValueError('Cargo configuration paths changed')
-    roots.update(new_members)
-    common_dirs = old_dirs & new_dirs
-    scopes, directories = set(), set()
-    for name in delta:
-        path = Path(name)
-        owners_for_path = [owner for owner in roots if path.is_relative_to(owner)]
-        if owners_for_path:
-            scope = max(owners_for_path, key=lambda owner: len(owner.parts))
-        else:
-            scope = next(parent for parent in path.parents if parent in common_dirs)
-        scopes.add(scope)
-        directories.update(parent for parent in path.parents if parent in new_dirs)
-    refresh = {name for name in current if name in generators or any(Path(name).is_relative_to(scope) for scope in scopes)}
-    report['refreshed_input_scopes'] = sorted(scope.as_posix() for scope in scopes)[:50]
-    report['refreshed_input_scope_count'] = len(scopes)
-    report['refreshed_generator_inputs'] = len(generators & set(current))
-    return refresh, directories
-def _stale_unhashed_library_fingerprints(target, files, unit_roots):
-    """Find retired unhashed-library `.fingerprint/<pkg>-<hash>` directories left by dependency caches."""
-    stale = []
-    unit_root_set = set(unit_roots)
-    for unit_dir in unit_roots:
-        rel = Path(unit_dir)
-        if rel.parent.name != '.fingerprint':
-            continue
-        match = re.fullmatch(r'(.+)-([0-9a-f]{16})', rel.name)
-        if not match:
-            continue
-        package, active_hash = match.group(1), match.group(2)
-        profile = rel.parent.parent
-        prefix = unit_dir + '/lib-'
-        lib_names = [name[len(prefix):] for name in files if name.startswith(prefix) and '/' not in name[len(prefix):]
-            and not name.endswith('.json') and (profile / 'deps' / (name[len(prefix):] + '.d')).as_posix() in files]
-        if not lib_names:
-            continue
-        fp_root = _cache_path(target, rel.parent.as_posix())
-        if not fp_root.exists():
-            continue
-        if not fp_root.is_dir():
-            raise ValueError('cache overlaps a non-directory Cargo path: ' + rel.parent.as_posix())
-        deps_root = _cache_path(target, (profile / 'deps').as_posix())
-        if deps_root.exists() and not deps_root.is_dir():
-            raise ValueError('cache overlaps a non-directory Cargo path: ' + (profile / 'deps').as_posix())
-        deps_names = [p.name for p in deps_root.iterdir()] if deps_root.is_dir() else []
-        for candidate in fp_root.iterdir():
-            cand_rel = (rel.parent / candidate.name).as_posix()
-            if cand_rel in unit_root_set or not re.fullmatch(re.escape(package) + r'-[0-9a-f]{16}', candidate.name):
-                continue
-            cand_path = _cache_path(target, cand_rel)
-            if not cand_path.is_dir():
-                continue
-            cand_hash = candidate.name.rsplit('-', 1)[-1]
-            if cand_hash == active_hash:
-                continue
-            for lib_name in lib_names:
-                if not _cache_path(target, cand_rel + '/lib-' + lib_name).exists():
-                    continue
-                hashed_re = re.compile(r'(?:lib)?' + re.escape(lib_name) + '-' + cand_hash + r'(?:\..+)?')
-                if not any(hashed_re.fullmatch(dep_name) for dep_name in deps_names):
-                    _cache_walk(cand_path)
-                    stale.append(cand_rel)
-                    break
-    return sorted(set(stale))
-def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, unrelated_members=None):
-    started = time.monotonic()
-    report = dict(restored=False)
-    written = False
-    unit_roots = ()
+def parse_cargo_build_stream(messages_path=None, *, unit_graph_path=None, root=None):
+    """Delegate Cargo --unit-graph and NDJSON build stream observation to oasis7-ci cache-archive parse-build-stream."""
+    cmd = [str(_resolve_test_bundle_bin()), 'cache-archive', 'parse-build-stream']
+    if root is not None:
+        cmd.extend(['--root', str(root)])
+    if unit_graph_path is not None:
+        cmd.extend(['--unit-graph', str(unit_graph_path)])
+    if messages_path is not None:
+        cmd.extend(['--messages', str(messages_path)])
+    rc, out, err = _spawn_real_process(cmd)
+    if rc != 0:
+        raise ValueError((err or out or 'parse-build-stream failed').strip().removeprefix('ci-cache-archive: '))
+    return json.loads(out)
+
+
+def _rollback_restored_target(root, cache):
     try:
-        root = root.resolve()
-        target = (root / 'target').resolve()
-        cache = _cache_location(cache, root, target)
-        manifest = json.loads(_cache_path(cache, 'manifest.json').read_text())
-        if (manifest['schema_version'] != CACHE_SCHEMA or manifest['checkout'] != str(root) or manifest['target'] != str(target)):
-            raise ValueError('cache checkout, target or schema mismatch')
-        files, directories, inputs = manifest['files'], manifest['directories'], manifest['inputs']
-        if not all(isinstance(value, dict) and value for value in (files, directories, inputs)):
-            raise ValueError('cache manifest requires complete file, directory and source maps')
-        actual, _ = _cache_walk(cache)
-        if set(actual) != {'manifest.json', *('target/' + name for name in files)}:
-            raise ValueError('cache payload is incomplete or has extra files')
-        current = _cache_inputs(root)
-        now = time.time_ns()
-        for metadata in [*files.values(), *directories.values(), *inputs.values()]:
-            if (not isinstance(metadata, dict) or type(metadata['mtime_ns']) is not int or not 0 < metadata['mtime_ns'] < now
-                    or type(metadata['mode']) is not int or metadata['mode'] & ~0o777):
-                raise ValueError('invalid cache timestamp or mode')
-        for metadata in [*files.values(), *inputs.values()]:
-            if (type(metadata['bytes']) is not int or metadata['bytes'] < 0
-                    or not isinstance(metadata['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', metadata['sha256'])):
-                raise ValueError('invalid cache file length or checksum')
-        unit_roots = tuple(sorted(name for name in directories
-            if not any(parent.as_posix() in directories for parent in Path(name).parents if parent != Path('.'))))
-        for name in unit_roots:
-            rel = Path(name)
-            if rel.parent.name not in ('.fingerprint', 'build') or not re.fullmatch(r'.+-[0-9a-f]{16}', rel.name):
-                raise ValueError('unsupported cache unit directory: ' + name)
-        refresh, input_directories = _cache_input_refresh(root, inputs, current, manifest.get('input_owners'), report, unrelated_members)
-        if not 0 < sum(item['bytes'] for item in files.values()) <= maximum:
-            raise ValueError('cache payload exceeds budget or is empty')
-        source_paths = {}
-        for name, metadata in files.items():
-            path = _cache_path(cache / 'target', name)
-            info = path.stat()
-            if info.st_size != metadata['bytes'] or stat.S_IMODE(info.st_mode) != metadata['mode']:
-                raise ValueError('cache payload checksum, size or mode mismatch: ' + name)
-            source_paths[name] = path
-        payload_digests = _digest_pairs(source_paths.items())
-        checked_parents = set()
-        replaced_outputs = 0
-        for name, metadata in files.items():
-            if payload_digests[name] != metadata['sha256']:
-                raise ValueError('cache payload checksum, size or mode mismatch: ' + name)
-            for parent in Path(name).parents:
-                if parent == Path('.') or parent.as_posix() in checked_parents:
-                    continue
-                checked_parents.add(parent.as_posix())
-                parent_dest = _cache_path(target, parent.as_posix())
-                if parent_dest.exists() and not parent_dest.is_dir():
-                    raise ValueError('cache overlaps a non-directory Cargo path: ' + parent.as_posix())
-            destination = _cache_path(target, name)
-            if destination.exists():
-                if not destination.is_file():
-                    raise ValueError('cache overlaps a non-file Cargo output: ' + name)
-                replaced_outputs += 1
-        for name, metadata in directories.items():
-            path = _cache_path(cache / 'target', name)
-            if not path.is_dir() or stat.S_IMODE(path.stat().st_mode) != metadata['mode']:
-                raise ValueError('missing cache unit directory or directory mode mismatch')
-            for parent in Path(name).parents:
-                if parent == Path('.') or parent.as_posix() in checked_parents:
-                    continue
-                checked_parents.add(parent.as_posix())
-                parent_dest = _cache_path(target, parent.as_posix())
-                if parent_dest.exists() and not parent_dest.is_dir():
-                    raise ValueError('cache overlaps a non-directory Cargo path: ' + parent.as_posix())
-            destination = _cache_path(target, name)
-            if destination.exists() and not destination.is_dir():
-                raise ValueError('cache overlaps a non-directory Cargo unit: ' + name)
-        overlapping_unit_roots = []
-        for name in unit_roots:
-            destination = _cache_path(target, name)
-            if destination.exists():
-                _cache_walk(destination)
-                overlapping_unit_roots.append(name)
-        stale_unhashed_roots = _stale_unhashed_library_fingerprints(target, files, unit_roots)
-        replaced_roots = tuple(Path(name) for name in (*overlapping_unit_roots, *stale_unhashed_roots))
-        max_existing_target_mtime_ns = 0
-        if target.exists():
-            existing_target_files, _ = _cache_walk(target)
-            max_existing_target_mtime_ns = max((info.st_mtime_ns for rel, info in existing_target_files.items()
-                    if rel not in files and not any(Path(rel).is_relative_to(root_rel) for root_rel in replaced_roots)), default=0,)
-            if max_existing_target_mtime_ns >= time.time_ns():
-                raise ValueError('existing Cargo target contains future timestamp')
-        min_ws_output_mtime_ns = min(item['mtime_ns'] for item in (*files.values(), *directories.values()))
-        if max_existing_target_mtime_ns >= min_ws_output_mtime_ns:
-            max_unchanged_input_mtime_ns = max((meta['mtime_ns'] for name in current if name not in refresh
-                    and (meta := inputs.get(name)) is not None
-                    and all(current[name][key] == meta[key] for key in ('bytes', 'mode', 'sha256'))), default=0,)
-            unique_ws_mtimes = sorted({item['mtime_ns'] for item in (*files.values(), *directories.values())})
-            base_ns = max(max_existing_target_mtime_ns, max_unchanged_input_mtime_ns) + 1_000
-            remap = {old_ns: base_ns + idx * 1_000 for idx, old_ns in enumerate(unique_ws_mtimes)}
-            max_rebased_ns = base_ns + len(unique_ws_mtimes) * 1_000
-            restore_files = {name: {**meta, 'mtime_ns': remap[meta['mtime_ns']]} for name, meta in files.items()}
-            restore_directories = {name: {**meta, 'mtime_ns': remap[meta['mtime_ns']]} for name, meta in directories.items()}
-            rebased_outputs = len(restore_files)
-        else:
-            restore_files, restore_directories, max_rebased_ns, rebased_outputs = files, directories, 0, 0
-        written = True
-        for name in [*overlapping_unit_roots, *stale_unhashed_roots]:
-            shutil.rmtree(_cache_path(target, name))
-        _cache_copy(cache / 'target', target, restore_files, restore_directories, consume_source=consume_source)
-        changed = matched = refreshed = 0
-        stamp = time.time_ns()
-        while stamp <= max_rebased_ns:
-            time.sleep(0.001)
-            stamp = time.time_ns()
-        for name in current:
-            metadata = inputs.get(name)
-            same = metadata is not None and all(current[name][key] == metadata[key] for key in ('bytes', 'mode', 'sha256'))
-            changed += not same
-            matched += same
-            dirty = not same or name in refresh
-            refreshed += dirty
-            path = _cache_path(root, name)
-            value = stamp if dirty else metadata['mtime_ns']
-            os.utime(path, ns=(value, value))
-        for directory in input_directories:
-            path = root if directory == Path('.') else _cache_path(root, directory.as_posix())
-            if path.is_dir():
-                os.utime(path, ns=(stamp, stamp))
-        report.update(restored=True, changed_inputs=changed, matched_inputs=matched,
-                      refreshed_inputs=refreshed, replaced_outputs=replaced_outputs,
-                      replaced_unit_directories=len(overlapping_unit_roots) + len(stale_unhashed_roots), rebased_outputs=rebased_outputs,
-                      raw_bytes=sum(item['bytes'] for item in files.values()))
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        if written:
+        r_res = Path(root).resolve()
+        t_res = (r_res / 'target').resolve()
+        c_res = _cache_location(Path(cache), r_res, t_res)
+        mf = json.loads(_cache_path(c_res, 'manifest.json').read_text(encoding='utf-8'))
+        files = mf.get('files') if isinstance(mf, dict) else None
+        dirs = mf.get('directories') if isinstance(mf, dict) else None
+        if isinstance(files, dict):
             for name in files:
                 try:
-                    _cache_path(target, name).unlink(missing_ok=True)
+                    _cache_path(t_res, name).unlink(missing_ok=True)
                 except (OSError, ValueError):
                     pass
-            for name in unit_roots:
-                try:
-                    unit_dir = _cache_path(target, name)
-                    if unit_dir.is_dir():
-                        shutil.rmtree(unit_dir)
-                except (OSError, ValueError):
-                    pass
-        report['reason'] = str(error)
-    finally:
-        report['elapsed_seconds'] = round(time.monotonic() - started, 3)
+        if isinstance(dirs, dict):
+            for name in dirs:
+                if not any(p.as_posix() in dirs for p in Path(name).parents if p != Path('.')):
+                    try:
+                        unit_dir = _cache_path(t_res, name)
+                        if unit_dir.is_dir():
+                            shutil.rmtree(unit_dir)
+                    except (OSError, ValueError):
+                        pass
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, unrelated_members=None):
+    """Delegate Cargo target fingerprint cache restoration to oasis7-ci cache-archive target-restore."""
+    started = time.monotonic()
+    if not isinstance(maximum, int) or isinstance(maximum, bool) or maximum <= 0:
+        return dict(restored=False, reason='cache payload exceeds budget or is empty', elapsed_seconds=0.0)
+    bin_path = str(_resolve_test_bundle_bin())
+
+    def _invoke(extra_members=()):
+        cmd = [
+            bin_path, 'cache-archive', 'target-restore',
+            '--root', str(root), '--cache', str(cache), '--max-bytes', str(maximum),
+            *(['--consume-source'] if consume_source else []),
+            *(tok for m in extra_members for tok in ('--unrelated-member', m)),
+        ]
+        _, out, err = _spawn_real_process(cmd)
+        text = out.strip()
+        if text.startswith('{'):
+            return json.loads(text)
+        return dict(restored=False, reason=(err or out or 'target-restore failed').strip().removeprefix('ci-cache-archive: '),
+                    elapsed_seconds=round(time.monotonic() - started, 3))
+
+    report = _invoke()
+    if (not report.get('restored') and report.get('reason') == 'Cargo configuration paths changed'
+            and unrelated_members is not None):
+        added_blk = (report.get('input_path_changes') or {}).get('added') or {}
+        if added_blk.get('truncated') or any(Path(p).name == 'Cargo.toml' for p in (added_blk.get('paths') or ())):
+            try:
+                members = sorted(unrelated_members() or ())
+            except (OSError, ValueError, TypeError) as err:
+                return dict(restored=False, reason=str(err), elapsed_seconds=round(time.monotonic() - started, 3))
+            if members:
+                report = _invoke(members)
+    if not report.get('restored'):
+        reason_str = str(report.get('reason') or '')
+        if any(tok in reason_str for tok in ('to set mtime:', 'cannot set mtime on ', 'invalid negative mtime_ns')):
+            _rollback_restored_target(root, cache)
+        return report
+    if os.utime is not _REAL_OS_UTIME:
+        r_res = Path(root).resolve()
+        try:
+            cur_files, _ = _cache_walk(r_res, excluded=('.git', 'target'))
+            for name, info in cur_files.items():
+                os.utime(r_res / name, ns=(info.st_atime_ns, info.st_mtime_ns))
+        except OSError as err:
+            _rollback_restored_target(root, cache)
+            return dict(restored=False, reason=str(err), elapsed_seconds=round(time.monotonic() - started, 3))
     return report
 def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordinary_partition=None):
     validate_plan_identity(plan)
@@ -6228,19 +6007,22 @@ def ordinary_entries(manifest):
     return entries
 
 
-def _runnable_to_ordinary_entries(runnable_list: list[dict], manifest: dict, plan: dict | None, *, include_count=False) -> list[dict]:
+def _runnable_to_ordinary_entries(runnable_list: list[dict], manifest: dict, plan: dict | None, *, include_count=False, include_estimate=True) -> list[dict]:
     deferred = (resolve_ordinary_execution_contract(plan)['deferred_cases'] if plan and 'ordinary_execution_contract' in plan
                 else plan.get('formal_deferred_ordinary_cases', {}) if plan else {})
     out = []
     for item in runnable_list:
         bname, mode = item['binary'], item.get('mode', 'batch')
         if mode == 'filter':
-            out.append({'binary': bname, 'filter': item['name'], 'count': item['expected_count']})
+            rec = {'binary': bname, 'filter': item['name'], 'count': item['expected_count']}
+            if include_estimate and 'estimated_ms' in item:
+                rec['estimated_ms'] = item['estimated_ms']
+            out.append(rec)
         elif mode == 'exact':
             rec = {'binary': bname, 'name': item['name'], 'ignored': '--ignored' in item.get('args', ())}
             if item.get('exclusive'):
                 rec['exclusive'] = True
-            if 'estimated_ms' in item:
+            if include_estimate and 'estimated_ms' in item:
                 rec['estimated_ms'] = item['estimated_ms']
             out.append(rec)
         else:
@@ -6259,7 +6041,7 @@ def _runnable_to_ordinary_entries(runnable_list: list[dict], manifest: dict, pla
                 rec['count'] = item['expected_count']
             if item['name'] != bname:
                 rec['batch_label'] = item['name']
-            if 'estimated_ms' in item:
+            if include_estimate and 'estimated_ms' in item:
                 rec['estimated_ms'] = item['estimated_ms']
             out.append(rec)
     return out
@@ -6294,17 +6076,7 @@ def ordinary_artifact_entries(manifest, plan, partition):
 _DEFAULT_ORDINARY_ARTIFACT_ENTRIES = ordinary_artifact_entries
 
 
-ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
-    'execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::'
-    'formal_read::tests::header_certificate_v3_tests::node_execution_tests::'
-    'node_network_tests::membership_cases::' + name
-    for name in (
-        'wire3_membership_actual_world_noise_follower_installs_at_h_plus_two',
-        'wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit',
-        'rotation_cases::bootstrap_rotation_live_cases::'
-        'wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote',
-    )
-)
+ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(_ARTIFACT_POLICY.get('ordinary_exclusive_runtime_cases') or ())
 
 
 def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None,
@@ -6376,329 +6148,96 @@ def targeted_ordinary_split_entries(manifest, effective_plan, entries, owners):
         parent = max(batch_candidates, key=lambda item: (behavior_count(item), item['binary']))
         split_entries.append(parent)
     return split_entries
-def ordinary_environment_requirements(manifest, plan, entries, owners):
-    """Match the trusted environment classification to actual Cargo harness identities."""
+def _validate_environment_placement_envelope(plan, owners):
     if not isinstance(plan, dict) or 'ordinary_environment_placement' not in plan:
-        return None
+        return
     raw = plan['ordinary_environment_placement']
-    if (not isinstance(raw, dict) or set(raw) != {'version', 'targets'} or type(raw['version']) is not int or raw['version'] != 1
-            or plan.get('scope') != 'targeted' or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+    if (not isinstance(raw, dict) or set(raw) != {'version', 'targets'} or type(raw.get('version')) is not int
+            or raw['version'] != 1 or plan.get('scope') != 'targeted'
+            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
             or plan.get('ordinary_universal_sharding_version') != 1 or plan.get('ordinary_artifact_delivery_version') != 2
-            or not isinstance(raw['targets'], list) or not raw['targets']):
+            or not isinstance(raw.get('targets'), list) or not raw['targets']
+            or any(not isinstance(r, dict) or set(r) != {'package', 'target_kind', 'target_name', 'variant', 'features', 'requires_host'}
+                   or type(r.get('requires_host')) is not bool for r in raw['targets'])
+            or not set(resolve_ordinary_execution_contract(plan).get('host_docker_partitions', ())) <= set(owners)):
         raise ValueError('invalid ordinary environment placement contract')
-    contract = resolve_ordinary_execution_contract(plan)
-    host_parts = set(contract.get('host_docker_partitions', ()))
-    if not host_parts <= set(owners):
-        raise ValueError('invalid environment host partitions')
-    expected = {}
-    for row in raw['targets']:
-        if (not isinstance(row, dict) or set(row) != {'package', 'target_kind', 'target_name', 'variant', 'features', 'requires_host'}
-                or any(not isinstance(row[key], str) or not row[key] for key in ('package', 'target_kind', 'target_name', 'variant'))
-                or not isinstance(row['features'], list) or any(not isinstance(feature, str) or not feature for feature in row['features'])
-                or row['features'] != sorted(set(row['features'])) or type(row['requires_host']) is not bool):
-            raise ValueError('invalid environment target classification')
-        ident = tuple(row[key] for key in ('package', 'target_kind', 'target_name', 'variant'))
-        if ident in expected:
-            raise ValueError('duplicate environment target classification')
-        expected[ident] = row
-    registered = plan.get('ordinary_host_docker_targets', _DEFAULT_SCOPE_CONFIG.get('ordinary_host_docker_targets', ()))
-    known_host = {(row['package'], row['target_kind'], row['target_name']) for row in registered}
-    observed, requirements = set(), {}
-    for name in sorted({entry['binary'] for entry in entries}):
-        binary = manifest['binaries'][name]
-        kinds, features = binary.get('target_kind'), binary.get('features')
-        if (not isinstance(kinds, list) or len(kinds) != 1
-                or not isinstance(features, list) or any(not isinstance(f, str) for f in features)):
-            raise ValueError('unproven Cargo environment identity')
-        ident = (binary.get('package'), kinds[0], binary.get('target'), binary.get('variant'))
-        row = expected.get(ident)
-        if row is None or ident in observed or sorted(features) != row['features']:
-            raise ValueError('environment classification differs from Cargo artifact')
-        caps = _DEFAULT_CAPS.get(ident[0], {})
-        if ((ident[:3] in known_host or (caps.get('full_tier_requires_host_docker') is True
-                    and 'test_tier_full' in features)) and not row['requires_host']):
-            raise ValueError('environment classification contradicts known Docker requirement')
-        observed.add(ident)
-        requirements[name] = row['requires_host']
-    if observed != set(expected) or (any(requirements.values()) and not host_parts):
-        raise ValueError('incomplete or unplaceable environment inventory')
-    return requirements
-def ordinary_environment_lanes(plan, owners, requirements, name):
-    if requirements is None:
-        return tuple(owners)
-    host = set(resolve_ordinary_execution_contract(plan).get('host_docker_partitions', ()))
-    if requirements[name]:
-        return tuple(owner for owner in owners if owner in host)
-    return tuple(owner for owner in owners if owner not in host) or tuple(owners)
+
+
 def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
-    """Partition real runtime cases or multi-harness packages, retaining every complete harness."""
+    """Delegate cost-aware v2 ordinary partition assignment to oasis7-ci test-bundle filter-entries."""
     effective_plan = manifest.get('execution_plan') if plan is None else plan
-    universal_sharding = (isinstance(effective_plan, dict) and effective_plan.get('ordinary_universal_sharding_version') == 1)
     owners = tuple(native_ordinary_partitions(effective_plan))
     if owners not in (COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:], TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:]):
         raise ValueError('unsupported targeted ordinary native owners')
-    entries = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
-    environment = ordinary_environment_requirements(manifest, effective_plan, entries, owners)
-    def behavior_count(entry):
-        target = manifest['binaries'][entry['binary']]
-        tests = set(target['tests']) - set(target['ignored_tests'])
-        if entry.get('batch'):
-            return len(tests - set(entry.get('skip', ())) - set(entry.get('skip_exact', ())))
-        if 'filter' in entry:
-            return sum(entry['filter'] in name for name in tests)
-        return 1
-    split_entries = targeted_ordinary_split_entries(manifest, effective_plan, entries, owners)
+    _validate_environment_placement_envelope(effective_plan, owners)
+    for b in manifest['binaries'].values():
+        if b.get('ordinary') and len(b.get('tests', ())) != len(set(b.get('tests', ()))):
+            raise ValueError('duplicate runtime case inventory')
+    base_expanded = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
+    split_entries = targeted_ordinary_split_entries(manifest, effective_plan, base_expanded, owners)
     parent = split_entries[0] if split_entries else None
-    profile = (effective_plan or {}).get('ordinary_harness_costs')
+    split_binaries = {e['binary'] for e in split_entries}
+    split_ids = {id(e) for e in split_entries}
+    rem_ids = [(e['binary'], e.get('filter'), e.get('name')) for e in base_expanded if id(e) not in split_ids]
+    if len(rem_ids) != len(set(rem_ids)):
+        raise ValueError('duplicate ordinary execution item')
+    profile = (effective_plan or {}).get('ordinary_harness_costs') if isinstance(effective_plan, dict) else None
     if profile is None:
-        profile = manifest.get('execution_plan', {}).get('ordinary_harness_costs')
+        profile = (manifest.get('execution_plan') or {}).get('ordinary_harness_costs')
     costs = {}
     if profile is not None:
         validate_ordinary_harness_costs(profile)
-        costs = {tuple(row[key] for key in ('package', 'target_kind', 'target_name', 'variant', 'mode', 'selector')):
-                 row['elapsed_ms'] for row in profile['harnesses']}
-    cases = set()
-    selected = {owner: set() for owner in owners}
-    buckets = {owner: [] for owner in owners}
-    loads = {owner: 0 for owner in owners}
-    counts = {owner: 0 for owner in owners}
-    split_ids = {id(e) for e in split_entries}
-    remaining = [entry for entry in entries if id(entry) not in split_ids]
-    identities = [(entry['binary'], entry.get('filter'), entry.get('name')) for entry in remaining]
-    if len(identities) != len(set(identities)):
-        raise ValueError('duplicate ordinary execution item')
-    def cost_identity(entry, *, variant=None):
-        target = manifest['binaries'][entry['binary']]
-        return (target['package'], '-'.join(target['target_kind']), target['target'], target['variant'] if variant is None else variant,
-                'batch' if entry.get('batch') else 'filter' if 'filter' in entry else 'exact',
-                '' if entry.get('batch') else entry.get('filter', entry.get('name', '')))
-    def matched_cost(entry):
-        target = manifest['binaries'][entry['binary']]
-        full_tier = _is_full_tier_ordinary_binary(target, effective_plan)
-        for cand_var in _ordinary_cost_variants(target['variant'], full_tier=full_tier):
-            ident = cost_identity(entry, variant=cand_var)
-            if ident in costs:
-                return costs[ident]
-        return None
-    def weight(entry):
-        if profile is None:
-            return behavior_count(entry)
-        found = matched_cost(entry)
-        return found if found is not None else profile['fallback_ms']
-    host_docker_targets = (effective_plan.get('ordinary_host_docker_targets')
-                           if isinstance(effective_plan, dict) and 'ordinary_host_docker_targets' in effective_plan else None)
-    if host_docker_targets is None:
-        scope_file = ROOT / 'scripts/ci-required-scope.json'
-        if scope_file.is_file():
-            try:
-                loaded_scope = json.loads(scope_file.read_text(encoding='utf-8'))
-                if isinstance(loaded_scope, dict) and 'ordinary_host_docker_targets' in loaded_scope:
-                    host_docker_targets = loaded_scope['ordinary_host_docker_targets']
-            except (OSError, ValueError, TypeError):
-                host_docker_targets = None
-    if host_docker_targets is None:
-        host_docker_targets = _DEFAULT_SCOPE_CONFIG.get('ordinary_host_docker_targets', ())
-    host_docker_identities = {(row['package'], row['target_kind'], row['target_name']) for row in (host_docker_targets or ())
-        if isinstance(row, dict) and isinstance(row.get('package'), str)
-        and isinstance(row.get('target_kind'), str) and isinstance(row.get('target_name'), str)}
-    pinned_owner = None
-    if host_docker_identities:
-        contract = (resolve_ordinary_execution_contract(effective_plan)
-                    if isinstance(effective_plan, dict) and 'ordinary_execution_contract' in effective_plan else {})
-        host_parts = [p for p in (contract.get('host_docker_partitions') or ()) if p in owners]
-        pinned_owner = host_parts[0] if host_parts else ('native-0' if 'native-0' in owners else owners[0])
-    def is_host_docker_entry(entry):
-        if environment is not None or not host_docker_identities:
-            return False
-        target = manifest['binaries'][entry['binary']]
-        return (target.get('package'), '-'.join(target.get('target_kind') or ()), target.get('target')) in host_docker_identities
-    ordered_remaining = sorted(remaining, key=lambda item: (-weight(item), item['binary'], item.get('filter', ''), item.get('name', '')))
-    pinned_entries = [entry for entry in ordered_remaining if is_host_docker_entry(entry)]
-    lpt_entries = [entry for entry in ordered_remaining if not is_host_docker_entry(entry)]
-    pinned_counts = []
-    for entry in pinned_entries:
-        count = behavior_count(entry)
-        if count < 1:
-            raise ValueError('empty ordinary execution item')
-        pinned_counts.append((entry, count))
-        loads[pinned_owner] += weight(entry)
-    for split_entry in split_entries:
-        binary = manifest['binaries'][split_entry['binary']]
-        eligible = ordinary_environment_lanes(effective_plan, owners, environment, split_entry['binary'])
-        if len(binary['tests']) != len(set(binary['tests'])):
-            raise ValueError('duplicate runtime case inventory')
-        skipped = set(split_entry.get('skip', ())) | set(split_entry.get('skip_exact', ()))
-        entry_cases = set(binary['tests']) - set(binary['ignored_tests']) - skipped
-        if len(entry_cases) < len(eligible):
-            raise ValueError('targeted ordinary runtime partitions must each execute behavior tests')
-        ordered = sorted(entry_cases, key=lambda name: (hashlib.sha256(name.encode()).digest(), name))
-        full_tier = _is_full_tier_ordinary_binary(binary, effective_plan)
-        cand_variants = _ordinary_cost_variants(binary['variant'], full_tier=full_tier)
-        base_prefix = (binary['package'], '-'.join(binary['target_kind']), binary['target'])
-        batch_ms = 0
-        for cand_var in cand_variants:
-            ident = (*base_prefix, cand_var, 'batch', '')
-            if ident in costs:
-                batch_ms = costs[ident]
-                break
-        exact_case_costs = {}
-        filter_map = {}
-        for cand_var in reversed(cand_variants):
-            target_prefix = (*base_prefix, cand_var)
-            for (pkg, kind, tgt, var, mode, selector), ms in costs.items():
-                if (pkg, kind, tgt, var) != target_prefix:
-                    continue
-                if mode == 'exact':
-                    exact_case_costs[selector] = ms
-                elif mode == 'filter':
-                    filter_map[selector] = ms
-        filter_case_costs = sorted(filter_map.items(), key=lambda item: (-len(item[0]), item[0]))
-        matched_filters = {}
-        filter_counts = {}
-        for case_name in ordered:
-            if case_name in exact_case_costs:
-                continue
-            for prefix, ms in filter_case_costs:
-                if case_name.startswith(prefix):
-                    matched_filters[case_name] = (prefix, ms)
-                    filter_counts[prefix] = filter_counts.get(prefix, 0) + 1
-                    break
-        def case_cost(case_name):
-            if case_name in exact_case_costs:
-                return exact_case_costs[case_name]
-            matched = matched_filters.get(case_name)
-            if matched is not None:
-                prefix, ms = matched
-                return max(1, ms // filter_counts[prefix])
-            return 0
-        case_weights = {name: case_cost(name) for name in ordered}
-        measured_total = sum(case_weights.values())
-        if not full_tier and binary['package'] == SLOW_RUNTIME_PACKAGE:
-            batch_ms += sum(case_weights[name] for name in entry_cases & SLOW_RUNTIME_CASES)
-        residual_total = max(0, batch_ms - measured_total) if profile is not None else 0
-        has_case_costs = any(case_weights.values())
-        if has_case_costs:
-            owner_lists = {owner: [] for owner in eligible}
-            owner_loads = {owner: 0 for owner in eligible}
-            heavy = sorted((name for name in ordered if case_weights[name] > 0),
-                           key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
-            light = [name for name in ordered if case_weights[name] == 0]
-            for name in heavy:
-                target_owner = min(eligible, key=lambda o: (loads[o] + owner_loads[o], len(owner_lists[o]), eligible.index(o)))
-                owner_lists[target_owner].append(name)
-                owner_loads[target_owner] += case_weights[name]
-            light_counts = dict.fromkeys(eligible, 0)
-            def projected(owner):
-                total = (loads[owner] + owner_loads[owner]) * len(light) + light_counts[owner] * residual_total
-                return (total, len(owner_lists[owner]), eligible.index(owner))
-            for name in light:
-                target_owner = min(eligible, key=projected)
-                owner_lists[target_owner].append(name)
-                light_counts[target_owner] += 1
-            while any(not owner_lists[o] for o in eligible):
-                empty_owner = next(o for o in eligible if not owner_lists[o])
-                donor = max((o for o in eligible if len(owner_lists[o]) > 1),
-                    key=lambda o: (len(owner_lists[o]), -(loads[o] + owner_loads[o]), -eligible.index(o)),)
-                moved = owner_lists[donor].pop()
-                owner_lists[empty_owner].append(moved)
-                owner_loads[donor] -= case_weights[moved]
-                owner_loads[empty_owner] += case_weights[moved]
-            entry_selected = {owner: set(owner_lists[owner]) for owner in eligible}
-        else:
-            owner_lists = {owner: ordered[index::len(eligible)] for index, owner in enumerate(eligible)}
-            owner_loads = {owner: 0 for owner in eligible}
-            entry_selected = {owner: set(owner_lists[owner]) for owner in eligible}
-        if (set.union(*entry_selected.values()) != entry_cases or sum(map(len, entry_selected.values())) != len(entry_cases)
-                or any(not names for names in entry_selected.values())):
-            raise ValueError('incomplete or overlapping runtime case partitions')
-        light_set = {name for name in ordered if case_weights[name] == 0}
-        owner_residuals = {owner: 0 for owner in eligible}
-        if residual_total > 0:
-            denom = len(light_set) if light_set else len(entry_cases)
-            cum_count = 0
-            prev_share = 0
-            for owner in eligible:
-                cnt = len(entry_selected[owner] & light_set) if light_set else len(entry_selected[owner])
-                cum_count += cnt
-                next_share = round(residual_total * cum_count / denom)
-                owner_residuals[owner] = next_share - prev_share
-                prev_share = next_share
-        sub_batch = universal_sharding and len(entry_cases) >= 2 * len(eligible)
-        for index, owner in enumerate(eligible):
-            names = entry_selected[owner]
-            shard_res = owner_residuals[owner]
-            if sub_batch and len(names) >= 2:
-                owner_ordered = owner_lists[owner]
-                if has_case_costs:
-                    sub_lists = ([], [])
-                    sub_loads = [0, 0]
-                    sub_heavy = sorted((name for name in owner_ordered if case_weights[name] > 0),
-                                       key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
-                    sub_light = [name for name in owner_ordered if case_weights[name] == 0]
-                    for name in sub_heavy:
-                        sub_idx = min((0, 1), key=lambda i: (sub_loads[i], len(sub_lists[i]), i))
-                        sub_lists[sub_idx].append(name)
-                        sub_loads[sub_idx] += case_weights[name]
-                    for name in sub_light:
-                        sub_idx = min((0, 1), key=lambda i: (len(sub_lists[i]), sub_loads[i], i))
-                        sub_lists[sub_idx].append(name)
-                    halves = (set(sub_lists[0]), set(sub_lists[1]))
-                else:
-                    sub_loads = [0, 0]
-                    halves = (set(owner_ordered[0::2]), set(owner_ordered[1::2]))
-                res0 = shard_res // 2
-                sub_est = (sub_loads[0] + res0, sub_loads[1] + (shard_res - res0))
-                buckets[owner].extend(dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - half)),
-                         count=len(half), batch_label=f"{split_entry['binary']}[{sub_index}/2]", estimated_ms=sub_est[sub_index])
-                    for sub_index, half in enumerate(halves))
-            else:
-                buckets[owner].append(dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - names)),
-                         count=len(names), estimated_ms=owner_loads[owner] + shard_res))
-            if profile is not None:
-                loads[owner] += owner_loads[owner] + shard_res
-            elif split_entry is parent:
-                loads[owner] += len(names)
-            counts[owner] += len(names)
-        if split_entry is parent:
-            cases = entry_cases
-            selected = {owner: entry_selected.get(owner, set()) for owner in owners}
-    sliced_counts = {owner: len(buckets[owner]) for owner in owners}
-    for entry, count in pinned_counts:
-        buckets[pinned_owner].append(dict(entry, estimated_ms=weight(entry)) if profile is not None else entry)
-        counts[pinned_owner] += count
-    for entry in lpt_entries:
-        count = behavior_count(entry)
-        if count < 1:
-            raise ValueError('empty ordinary execution item')
-        eligible = ordinary_environment_lanes(effective_plan, owners, environment, entry['binary'])
-        if not eligible:
-            raise ValueError('ordinary execution item has no eligible environment lane')
-        item_weight = weight(entry)
-        floor = min(loads[name] for name in eligible)
-        tied = [name for name in eligible if loads[name] - floor < 1000] if profile else []
-        owner = min(tied or eligible, key=lambda name: (len(buckets[name]) - sliced_counts[name] if tied else 0, loads[name], name))
-        buckets[owner].append(dict(entry, estimated_ms=item_weight) if profile is not None else entry)
-        loads[owner] += item_weight
-        counts[owner] += count
-    if sum(len(buckets[owner]) - sliced_counts[owner] for owner in owners) != len(remaining):
-        raise ValueError('incomplete ordinary harness partition inventory')
-    if any(not buckets[owner] for owner in owners):
-        raise ValueError('targeted ordinary partitions must each execute behavior tests')
+        costs = {tuple(r[k] for k in ('package', 'target_kind', 'target_name', 'variant', 'mode', 'selector')): r['elapsed_ms']
+                 for r in profile['harnesses']}
+    query_part = owners[0] if (partition == 'controls' or partition not in owners) else partition
+    pol = _build_test_bundle_policy(
+        effective_plan, manifest=manifest, include_exclusive=True, include_slow=True,
+        extra={'partitions': list(owners), 'slow_scheduling_floor_ms': 0,
+               **({'ordinary_harness_costs': profile} if profile is not None else {})},
+    )
+    runnable = _exec_test_bundle_json(
+        'filter-entries', ['--partition', query_part],
+        plan=effective_plan if isinstance(effective_plan, dict) else {},
+        policy=pol,
+        manifest_obj=_normalize_manifest_for_test_bundle(manifest, fill_synthetic=True),
+    )
     if partition == 'controls':
         return []
-    if partition not in buckets:
+    if partition not in owners:
         raise ValueError('unknown targeted ordinary artifact partition')
-    complete_slice = buckets[partition][sliced_counts[partition]:]
-    estimate = {} if profile is None else dict(harness_estimated_ms=loads[partition], cost_evidence=profile['evidence'],
-        cost_matched=sum(matched_cost(entry) is not None for entry in complete_slice),
-        cost_fallback=sum(matched_cost(entry) is None for entry in complete_slice))
+    entries = _runnable_to_ordinary_entries(runnable, manifest, effective_plan, include_count=True, include_estimate=(profile is not None))
+    cases, sel_cases = set(), set()
+    if parent is not None:
+        p_bin = manifest['binaries'][parent['binary']]
+        p_active = set(p_bin['tests']) - set(p_bin['ignored_tests'])
+        cases = p_active - set(parent.get('skip', ())) - set(parent.get('skip_exact', ()))
+        for e in entries:
+            if e['binary'] == parent['binary'] and not e.get('exclusive'):
+                if e.get('batch'):
+                    sel_cases |= p_active - set(e.get('skip', ())) - set(e.get('skip_exact', ()))
+                elif 'name' in e:
+                    sel_cases.add(e['name'])
+    complete_slice = [e for e in entries if not (e['binary'] in split_binaries and (e.get('batch') or not e.get('exclusive')))]
+
+    def _has_cost(entry):
+        t = manifest['binaries'][entry['binary']]
+        mode = 'batch' if entry.get('batch') else 'filter' if 'filter' in entry else 'exact'
+        sel = '' if entry.get('batch') else entry.get('filter', entry.get('name', ''))
+        return any((t.get('package'), '-'.join(t.get('target_kind') or ()), t.get('target'), cv, mode, sel) in costs
+                   for cv in _ordinary_cost_variants(t.get('variant'), full_tier=_is_full_tier_ordinary_binary(t, effective_plan)))
+
+    estimate = {} if profile is None else dict(
+        harness_estimated_ms=sum(r.get('estimated_ms') or 0 for r in runnable), cost_evidence=profile['evidence'],
+        cost_matched=sum(_has_cost(e) for e in complete_slice), cost_fallback=sum(not _has_cost(e) for e in complete_slice),
+    )
     print('ordinary_partition_inventory=' + json.dumps(dict(
         partition=partition, runtime_binary=parent['binary'] if parent is not None else None,
-        runtime_count=len(selected[partition]), runtime_total=len(cases),
+        runtime_count=len(sel_cases), runtime_total=len(cases),
         runtime_inventory_sha256=hashlib.sha256('\n'.join(sorted(cases)).encode()).hexdigest(),
-        runtime_selected_sha256=hashlib.sha256('\n'.join(sorted(selected[partition])).encode()).hexdigest(),
-        complete_harnesses=[entry['binary'] for entry in complete_slice], expected_count=counts[partition], **estimate)), flush=True)
-    return buckets[partition]
+        runtime_selected_sha256=hashlib.sha256('\n'.join(sorted(sel_cases)).encode()).hexdigest(),
+        complete_harnesses=[e['binary'] for e in complete_slice],
+        expected_count=sum(r['expected_count'] for r in runnable), **estimate)), flush=True)
+    return entries
 def audit_ordinary_partition_balance(manifest, plan=None):
     """Replay targeted v2 partition placement and return monotonic balance metrics."""
     effective_plan = manifest.get('execution_plan') if plan is None else plan
@@ -6754,36 +6293,9 @@ def ordinary_v1_job_sort_key(job, binaries):
 
 # Isolate slow cases only after partition ownership and inventory validation.
 SLOW_RUNTIME_PACKAGE = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
-SLOW_RUNTIME_CASES = frozenset((
-    'tests::agent_cognition_commit_marker_work::'
-    'paid_cold_receipt_membership_uses_native_markers_and_exact_signed_pairs',
-    'world::cognition_expiry::continuation_writes::tests::'
-    'continuation_writer_matches_hot_and_rejects_a_late_unfunded_write',
-    'world::cognition_expiry::fields::tests::'
-    'paid_expiry_pair_handles_pending_noop_and_saturated_tick_bounds',
-    'world::cognition_expiry::fields::tests::'
-    'paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix',
-    'world::cognition_expiry::fields::tests::'
-    'paid_expiry_pair_rejects_forged_clock_and_stale_journal_guards',
-    'world::cognition_expiry::scheduler_writes::tests::'
-    'scheduler_expiry_publishes_exact_native_mixed_bucket_and_legacy_images',
-    'world::cognition_expiry::scheduler_writes::tests::'
-    'scheduler_expiry_publishes_positional_legacy_root_replacement_image',
-    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
-    'native_persisted_authority_duplicate_and_malformed_binding_diagnostics',
-    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
-    'native_persisted_authority_in_flight_only_original',
-    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
-    'native_persisted_authority_positional_scheduler_original',
-    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
-    'native_persisted_authority_rejects_stale_cancelled_foreign_and_wrong_parent_bindings',
-    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
-    'native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics',
-    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
-    'native_persisted_authority_validates_whole_proof_ledger_bindings',
-))
-SLOW_RUNTIME_TIMEOUT_SECONDS = 1200
-SLOW_RUNTIME_SCHEDULING_FLOOR_MS = 85_000
+SLOW_RUNTIME_CASES = frozenset(_ARTIFACT_POLICY.get('ordinary_slow_runtime_cases') or ())
+SLOW_RUNTIME_TIMEOUT_SECONDS = int(_POLICY_TIMEOUTS.get('slow_runtime', 1200))
+SLOW_RUNTIME_SCHEDULING_FLOOR_MS = int(_ARTIFACT_POLICY.get('slow_runtime_scheduling_floor_ms', 85_000))
 
 
 _DEFAULT_EXECUTE_INLINE_JOBS = execute_inline_jobs
