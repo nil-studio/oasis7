@@ -323,8 +323,18 @@ fn paged_and_ordinary_shadow_parity_cover_fifo_823500_event_ids_41_43_duplicates
         assert!(rep_b1.business_equivalent);
         assert_eq!(rep_b4.provenance_delta.wasm_calls, 1);
         assert_eq!(rep_b1.provenance_delta.wasm_calls, 2);
+        assert_eq!(rep_b4.factory_durabilities, rep_b1.factory_durabilities);
         assert_eq!(rep_b4.events.len(), 2);
-        assert_eq!(rep_b4.events, rep_b1.events);
+        assert_eq!(rep_b1.events.len(), 2);
+        let h1_base_id = dup_fx.world_at(1).journal.events.len() as u64 + 1;
+        let h2_base_id = dup_fx.world_at(2).journal.events.len() as u64 + 1;
+        for (idx, (ev_b4, ev_b1)) in rep_b4.events.iter().zip(&rep_b1.events).enumerate() {
+            assert_eq!(ev_b4.id, h1_base_id + idx as u64);
+            assert_eq!(ev_b1.id, h2_base_id + idx as u64);
+            assert_eq!(ev_b4.time, ev_b1.time);
+            assert_eq!(ev_b4.caused_by, ev_b1.caused_by);
+            assert_eq!(ev_b4.body, ev_b1.body);
+        }
 
         // 3. 4-tick `1000 / 1500 / 1000 / 1000 = 4500` ppm vector in BOTH paged & ordinary shadow modes!
         let mut rolling = World::new();
