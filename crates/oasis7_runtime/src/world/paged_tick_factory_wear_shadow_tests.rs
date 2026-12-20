@@ -919,12 +919,13 @@ fn governed_upgrade_v0_rollback_stage_s1_resume_replay_and_fail_closed_non_fallb
             });
         }
 
-        // 5e. Paid workload collection budget shortfall: 1 eligible factory + 2,048 pending
-        //     recipe jobs under a tight `ControlPageContext` visit cap fails closed with
-        //     `PortError::Limit` during `freeze_group` instead of bypassing paid metering!
+        // 5e. Paid workload collection budget shortfall: 1 eligible factory + 16,384 pending
+        //     recipe jobs under a tight `CanonicalCborWorkV1` visit cap (`30_000` visits)
+        //     leaves `prepare_verified_plan_groups` well above `floor.visits` (`1_000`) and
+        //     fails closed with `PortError::Limit` on `add_pending_workload` (`walk_visits > 32_768`)!
         {
             let mut heavy_workload = fx.world_at(2).clone();
-            for i in 0..2_048u64 {
+            for i in 0..16_384u64 {
                 let job_id = 10_000 + i;
                 heavy_workload
                     .state
@@ -934,7 +935,10 @@ fn governed_upgrade_v0_rollback_stage_s1_resume_replay_and_fail_closed_non_fallb
             let (owner_heavy, p_heavy) = bootstrap_paged_owner(heavy_workload, memory);
             let mut sink = p_heavy.clone();
             let mut q = quota();
-            let mut ctx = ControlPageContext::new(memory, &mut q, work(), 1_400, no_stop).unwrap();
+            let mut tight_work = work();
+            tight_work.visits_remaining = 30_000;
+            let mut ctx =
+                ControlPageContext::new(memory, &mut q, tight_work, 100_000, no_stop).unwrap();
             let mut tx = ExecutionTransaction::begin(
                 parent(owner_heavy.roots().clone()),
                 [8; 32],
