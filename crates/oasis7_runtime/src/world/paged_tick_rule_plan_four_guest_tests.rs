@@ -552,7 +552,7 @@ fn recovery_resume_committed_journal_replay_and_historical_stage_s1_reexecution_
         //    non-advancing Stage S1 / committed replay (`advance_tick == false` / `replaying == true`)
         //    must invoke ZERO WASM calls and ZERO domain freeze/stage even when artifacts are absent!
         {
-            let binding_h1 = fx.mint_binding_at(memory, 1, 1);
+            let binding_h1 = fx.mint_binding(memory, 1);
             let mut stripped_world = (*fx.target_world).clone();
             stripped_world
                 .module_artifact_bytes
@@ -613,7 +613,7 @@ fn recovery_resume_committed_journal_replay_and_historical_stage_s1_reexecution_
         //    `PagedActionWorld::prepare_replay`): execute the 4-guest tick at height 2,
         //    record the committed journal suffix, then replay from the pre-tick baseline
         //    snapshot with ZERO WASM worker and prove identical state & journal!
-        let binding_h2 = fx.mint_binding_at(memory, 2, 2);
+        let binding_h2 = fx.mint_binding(memory, 2);
         assert!(matches!(binding_h2, ActiveRuleBinding::GovernedPlan(_)));
 
         let baseline_world = (*fx.target_world).clone();
@@ -743,18 +743,19 @@ fn recovery_resume_committed_journal_replay_and_historical_stage_s1_reexecution_
             );
         }
 
-        // 3. Governance advances to height 3 (`RulePlanV1 -> NativeV0` rollback), yet
-        //    crash / Stage S1 physical re-execution of historical height 2 from predecessor
-        //    height 1 (`target = 2, covered_through = 3`) stays pinned to historical
-        //    Activation V1 (`fx.activation_id`) and reproduces `digest_h2` & `root_h2`!
-        let binding_h3 = fx.mint_binding_at(memory, 3, 3);
+        // 3. Governance announces a `RulePlanV1 -> NativeV0` rollback included at height 2
+        //    and effective at height 3: height 3 resolves to `NativeV0`, while crash / Stage S1
+        //    physical re-execution of historical height 2 (with the rollback transition already
+        //    present in history!) stays pinned to historical Activation V1 (`fx.activation_id`)
+        //    and reproduces `digest_h2` & `root_h2`!
+        let binding_h3 = fx.mint_binding(memory, 3);
         assert!(matches!(
             binding_h3,
             ActiveRuleBinding::NativeV0 { activation_id, .. }
                 if Some(activation_id) == fx.rollback_activation_id()
         ));
 
-        let historical_binding_h2 = fx.mint_binding_at(memory, 2, 3);
+        let historical_binding_h2 = fx.mint_binding(memory, 2);
         match &historical_binding_h2 {
             ActiveRuleBinding::GovernedPlan(plan) => {
                 assert_eq!(plan.activation_id(), fx.activation_id);

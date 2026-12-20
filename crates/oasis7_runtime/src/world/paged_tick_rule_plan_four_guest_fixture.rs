@@ -197,15 +197,15 @@ fn plan_limits() -> RulePlanLimitsV1 {
     RulePlanLimitsV1 {
         groups: 2,
         nodes: 5,
-        edges: 12,
-        chain: 3,
-        fanout: 3,
+        edges: 16,
+        chain: 4,
+        fanout: 4,
         rows: 8,
-        calls: 16,
-        input_bytes: 131_072,
-        request_bytes: 8_388_608,
-        output_bytes: 65_536,
-        fuel: 32_000_000,
+        calls: 24,
+        input_bytes: 262_144,
+        request_bytes: 16_777_216,
+        output_bytes: 131_072,
+        fuel: 64_000_000,
         work: 2_000_000,
         live_bytes: 262_144,
         original_events: 16,
@@ -224,12 +224,12 @@ pub(super) fn four_guest_prologue_budget() -> RulePlanPrologueBudget {
             operations: 16,
         },
         logical_limit: LogicalUsage {
-            calls: 24,
-            fuel: 64_000_000,
+            calls: 32,
+            fuel: 128_000_000,
             work: 4_000_000,
-            input_bytes: 262_144,
-            request_bytes: 16_777_216,
-            output_bytes: 131_072,
+            input_bytes: 524_288,
+            request_bytes: 33_554_432,
+            output_bytes: 262_144,
             live_bytes: 524_288,
             original_events: 24,
         },
@@ -643,7 +643,7 @@ impl FourGuestPowerGovernedWorld {
         let rollback = cfg.with_rollback_at_h3.then(|| {
             let mut rb_before = wasm_after.clone();
             let (rb_pid, rb_receipt, rb_after, rb_applied) =
-                finalize_proposal(&mut rb_before, json!({ "rollback": "native-v0" }), 3);
+                finalize_proposal(&mut rb_before, json!({ "rollback": "native-v0" }), 2);
             let rb_target_world = rb_after.clone();
             let rb_core = Core {
                 schema_version: "VersionActivationV1".into(),
@@ -708,15 +708,6 @@ impl FourGuestPowerGovernedWorld {
         memory: &MemoryBudget,
         target_height: u64,
     ) -> ActiveRuleBinding {
-        self.mint_binding_at(memory, target_height, target_height)
-    }
-
-    pub(super) fn mint_binding_at(
-        &self,
-        memory: &MemoryBudget,
-        target_height: u64,
-        covered_through_height: u64,
-    ) -> ActiveRuleBinding {
         let mut io = quota();
         let mut ctx = ControlPageContext::new(memory, &mut io, work(), 8_000_000, no_stop).unwrap();
         let scope = GovernedRuleScope {
@@ -727,11 +718,15 @@ impl FourGuestPowerGovernedWorld {
         let cut = |h: u64| GovernedRuleCut {
             scope,
             height: h,
-            block_hash: [u8::try_from(h + 1).unwrap(); 32],
+            block_hash: match h {
+                1 => [0xaa; 32],
+                2 if self.rollback.is_some() => [0xbb; 32],
+                _ => [u8::try_from(h + 1).unwrap(); 32],
+            },
         };
         let anchor = cut(0);
         let target = cut(target_height);
-        let covered_through = cut(covered_through_height);
+        let covered_through = target;
         let genesis_hash = Hash32::hex(&self.genesis_world.current_manifest_hash().unwrap())
             .unwrap()
             .0;
@@ -741,7 +736,7 @@ impl FourGuestPowerGovernedWorld {
             metering_schedule_hash: [0x22; 32],
         };
         let mut transitions = Vec::new();
-        if covered_through_height >= 1 {
+        if target_height >= 1 {
             transitions.push(GovernedActivationInput {
                 inclusion_height: 1,
                 inclusion_block_hash: [0xaa; 32],
@@ -753,11 +748,11 @@ impl FourGuestPowerGovernedWorld {
                 plan_bytes: Some(&self.plan_bytes),
             });
         }
-        if covered_through_height >= 3
+        if target_height >= 2
             && let Some(rb) = &self.rollback
         {
             transitions.push(GovernedActivationInput {
-                inclusion_height: 3,
+                inclusion_height: 2,
                 inclusion_block_hash: [0xbb; 32],
                 core_bytes: &rb.core_bytes,
                 activation_id: rb.activation_id,
@@ -886,7 +881,7 @@ impl FourGuestPowerGovernedWorld {
         let mk_nr = |node_id: &'static str, instance_id: &'static str| NodeResourceBound {
             node_id,
             instance_id,
-            batches: 3,
+            batches: 4,
             input_per_call: 8192,
             request_per_call: 524_288,
             output_per_call: 4096,
@@ -965,12 +960,12 @@ impl FourGuestPowerGovernedWorld {
                     compile: target_is_wasm.then_some(GovernedCompileContracts {
                         host_limits: &limits,
                         host_usage: LogicalUsage {
-                            calls: 24,
-                            fuel: 64_000_000,
+                            calls: 32,
+                            fuel: 128_000_000,
                             work: 4_000_000,
-                            input_bytes: 262_144,
-                            request_bytes: 16_777_216,
-                            output_bytes: 131_072,
+                            input_bytes: 524_288,
+                            request_bytes: 33_554_432,
+                            output_bytes: 262_144,
                             live_bytes: 524_288,
                             original_events: 24,
                         },
