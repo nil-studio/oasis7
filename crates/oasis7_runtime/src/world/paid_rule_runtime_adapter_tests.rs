@@ -559,7 +559,8 @@ fn protected_rule_plan_threads_one_context_hands_off_ordinary_reservation_and_re
             original_events: 2,
         };
 
-        let mut external_pool_drains: Vec<MemoryReservation> = Vec::with_capacity(4);
+        let mut rules_pool_drain: Option<MemoryReservation> = None;
+        let mut tail_pool_drains: Vec<MemoryReservation> = Vec::with_capacity(3);
         let mut tail_splits = Vec::with_capacity(3);
 
         let outcome = execute_protected_rule_plan_with_tail(
@@ -644,8 +645,7 @@ fn protected_rule_plan_threads_one_context_hands_off_ordinary_reservation_and_re
                 // Drain 100% of remaining unlocked pool while `floor.ordinary_bytes` is already locked!
                 let spare = total - memory.used();
                 if spare > 0 {
-                    external_pool_drains
-                        .push(memory.reserve(spare, MemoryClass::Ordinary).unwrap());
+                    rules_pool_drain = Some(memory.reserve(spare, MemoryClass::Ordinary).unwrap());
                 }
                 assert!(memory.reserve_ordinary(1).is_err());
                 Ok((staged_rows, receipts))
@@ -657,8 +657,7 @@ fn protected_rule_plan_threads_one_context_hands_off_ordinary_reservation_and_re
                 // `held_ordinary` (`floor.ordinary_bytes`) remained continuously held across the handoff!
                 let spare = total - memory.used();
                 if spare > 0 {
-                    external_pool_drains
-                        .push(memory.reserve(spare, MemoryClass::Ordinary).unwrap());
+                    tail_pool_drains.push(memory.reserve(spare, MemoryClass::Ordinary).unwrap());
                 }
                 assert!(memory.reserve_ordinary(1).is_err());
                 let slice = held_ordinary.split(2048).expect("split protected floor");
@@ -682,7 +681,8 @@ fn protected_rule_plan_threads_one_context_hands_off_ordinary_reservation_and_re
         )
         .unwrap();
 
-        drop(external_pool_drains);
+        drop(tail_pool_drains);
+        drop(rules_pool_drain);
         let (staged, receipts) = outcome.value;
         assert_eq!(staged, vec![vec![5, 5]]);
         assert_eq!(receipts.len(), 2);
