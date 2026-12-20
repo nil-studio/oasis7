@@ -74,9 +74,9 @@ Trace ID: O7-REQ-21f1c7b1-8be0-438e-8f92-d4d1b34be0e6
 - 系统设计状态：已覆盖
 - 系统设计依据：[场景与证据身份](../../world-simulator/llm/provider-agent-experience-parity.design.md#parity-scope-evidence)、[受限结论与扩面边界](../../world-simulator/llm/provider-agent-experience-parity.design.md#parity-rollout-boundary)及[可信声明发布与逐入口消费](../../world-simulator/llm/provider-agent-experience-parity.design.md#parity-declaration-consumption)组合承接正式发布来源/版本、精确组合匹配、撤回/过期和 Launcher/Viewer/`pure_api` 的受限/退化/阻塞与真实下一步（parity、实际可用性及发行阶段分别判断）。
 - 设计验证方法：[PD01–08 声明消费](../../testing/manual/external-agent-runtime-contract-validation.manual.md#parity-declaration-consumption-validation)核来源、范围、单维漂移、错误结论、64KiB 边界、原请求和真实入口；原 paired/scorecard 仍各自取证。
-- 实现状态：未核实
+- 实现状态：部分实现
 - 实现与验证依据：[实际 bench 证据身份](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_provider_tools/src/bin/oasis7_provider_parity_bench.rs#L50-L53)固定 `simulator_world_kernel`/`not_certified`；[报告输入校验](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/scripts/provider-parity-p0.sh#L269-L288)拒绝 smoke 冒充认证，[聚合与输出](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/scripts/provider-parity-p0.sh#L884-L978)区分 benchmark/parity/release 并输出 blocked（属专业报告防过度 claim 能力，尚未成为产品支持声明发布源）；[正式模型配置](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/config.rs#L10-L22)明确非 public support attestation，[玩家表面](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L146-L180)仅消费部署 preset/技术状态，尚未建立声明 provider 组合/场景/权限/证据窗口→玩家受限表达消费者。
-- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-17 实现 `B-8a9d`（[同本节共同基线](#parity-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-17 实现 `B-8a9d`（[同本节共同基线](#parity-shared-review-baselines)，静态审读环境，未执行验收）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：落实可信 release/support manifest 的发布/校验和真实入口消费接线，取得同候选/实际组合的 PD01–08 及原 parity 证据；声明、一次探测或实验模型界面不证明正式支持、默认或发布就绪。
 - 要求：provider 切换的连续性只能在专业 authority 已声明的 provider 组合、玩家场景、权限和证据范围内作出产品承诺；技术接通、一次成功或历史样本不能扩大当前支持、默认或发布结论。
 - 验收：[AC-AGENT-PARITY-001](#ac-agent-parity-001)。

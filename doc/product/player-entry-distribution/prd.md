@@ -237,9 +237,10 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff, O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[官网编辑/发布/纠正](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-publishing)明确事实核对、同步与部署分离。
-- 实现状态：未核实
+- 实现状态：部分实现
 - 实现与验证依据：原 SC-4 的直接义务是公开 claim 变更可追踪到专业 PRD-ID、QA 结论与 LiveOps 同步 owner。已核实 Pages 消费真实网站 claim gate 后才 upload/deploy，网站纠正检查核对正文、双语状态、摘要/RSS；这些属于网站检查及交付子链。[.github/workflows/pages.yml:23–42](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/.github/workflows/pages.yml#L23-L42)；[scripts/site-homepage-claim-check.sh:392–460](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/site-homepage-claim-check.sh#L392-L460)；[scripts/site-discovery-check.py:145–168](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/site-discovery-check.py#L145-L168)。发布模板分开 reviewed/publish_ready 与实际 channel/time/URL/owner，但仍为 TBD 模板；历史 PR #4697 记录网站实现、局部验证并明确未部署，不是当前公开审核授权。[doc/readme/governance/readme-release-communication-template.md:37–43](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/doc/readme/governance/readme-release-communication-template.md#L37-L43)；[PR #4697](https://github.com/nil-studio/oasis7/pull/4697)。
-- 剩余范围：尚未取得具体当前 claim 变更→专业 PRD-ID→同窗 QA 结论→LiveOps 同步 owner 的实际追踪链，以及适用的 publish_ready/正式发布记录；因此本卡保留未核实，不判已知未实现。构建、上传、部署成功和模板字段均不代签审核或发布授权；亦不新增自动化 gate、DTO 或其他原需求未规定的实现要求。
+- 核对日期与基线：2026-12-20 主干 [`453132a1`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/Cargo.toml) 拆包后源码复核（保留原静态核对基线，未执行终态现场验收）。
+- 剩余范围：尚未取得具体当前 claim 变更→专业 PRD-ID→同窗 QA 结论→LiveOps 同步 owner 的实际追踪链，以及适用的 publish_ready/正式发布记录；网站检查及交付子链已落地（部分实现），上述跨角色发布追踪记录仍待闭合。构建、上传、部署成功和模板字段均不代签审核或发布授权；亦不新增自动化 gate、DTO 或其他原需求未规定的实现要求。
 
 <a id="sc-entry-005"></a>
 #### SC-5：成功标准与状态
@@ -292,8 +293,9 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - Trace refs: O7-REQ-2f44d108-4588-46f4-8c96-63b79983a15f；[SC-8 唯一声明](#sc-entry-008)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[首写预检与三类结果](../../site/design.md#manual-upgrade-first-write)、逐平台验证矩阵已明确原状态清点、写入方静止、备份关联、未知首写禁止降级及权威非回退。
-- 实现状态：未核实
+- 实现状态：部分实现
 - 实现与验证依据：已重核 Windows 直接 File /r 覆盖边界与共享桌面 Launcher 的 UX 读取/保存：前者未消费兼容三分结论；后者读取/解析失败回默认，交互保存直接写原相对路径，不能保证先完成原状态清点和不可逆首写预检。[Windows 实际覆盖及版本登记][ped-url-7]；[桌面 UX 读取失败回默认与直接写入](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_launcher/src/self_guided_storage.rs#L8-L44)；[启动时读取 UX](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_launcher/src/main.rs#L1067-L1074)；[交互保存生产调用](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/crates/oasis7_client_launcher/src/self_guided.rs#L226-L261)；[公开手动覆盖、备份和卸载限制](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/site/index.html#L271-L282)。Linux/macOS 的发行打包与启动分支已读：[Linux .deb 打包与启动链接][ped-url-8]；[macOS .dmg 复制布局][ped-url-9]；[Unix/Windows/macOS bundle 启动包装器][ped-url-4]。这些分支及备份文案不证明 compatible/blocked_unchanged/recovery_required 已在玩家入口接通；也不把 Windows 缺口外推为所有平台及 runtime 无兼容保护。
+- 核对日期与基线：2026-12-20 主干 [`453132a1`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/Cargo.toml) 拆包后源码复核（保留原静态核对基线，未执行终态现场验收）。
 - 剩余范围：三类旧状态 config/UX/execution-world 的版本化兼容判定、写入方静止与可信备份、首写标记、明确旧资产回退和未知写入禁止降级，仍需逐平台/实际状态路径核清并验证。已定位的 Windows/共享 UX 缺口保留；Linux/macOS 的 OS 安装/替换保护和 runtime 格式/代际首次写入闭包未全核，故不清零为全范围未实现。公共测试网节点升级及 local signer 安装具有独立对象/授权边界，不能代签本卡玩家三类状态。
 
 <a id="sc-entry-009"></a>
@@ -321,8 +323,9 @@ SC-1～SC-7 复用叶子要求的 Trace refs，只作为组合验收，不重复
 - Trace refs: O7-REQ-2c381c11-8004-4efb-bc82-b04958b7eec5；[SC-10 唯一声明](#sc-entry-010)。
 - 系统设计状态：部分覆盖
 - 系统设计依据：[资产校验至使用及首写合同](../../site/design.md#manual-upgrade-first-write)、逐平台完整性负例矩阵已规定缺失/不可验/不匹配停止，以及对象替换重验。
-- 实现状态：未核实
+- 实现状态：部分实现
 - 实现与验证依据：官网生产 gate 只核候选资产与 checksum URL 是否存在且匹配可信来源；页面缺资产会停推荐，但不是读入安装字节后验证。[同候选可信下载元数据][ped-url-1]；[平台选择、unsupported 与缺资产说明的生产消费者][ped-url-2]；[发布时生成最终 checksum](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/.github/workflows/release-packages.yml#L632-L652)；[Windows 实际覆盖及版本登记][ped-url-7]。Windows 覆盖 section 未消费该外部候选摘要；Linux/macOS 已定位包生成及启动边界：[Linux .deb 打包与启动链接][ped-url-8]；[macOS .dmg 复制布局][ped-url-9]；[Unix/Windows/macOS bundle 启动包装器][ped-url-4]。构建时摘要、包格式/OS 检查与安装前缺失/不可验/不匹配三类阻断不同，尚未取得本卡任一平台完整生产闭包。
+- 核对日期与基线：2026-12-20 主干 [`453132a1`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/Cargo.toml) 拆包后源码复核（保留原静态核对基线，未执行终态现场验收）。
 - 剩余范围：各实际受支持平台在覆盖既有状态前重算并绑定推荐资产字节、校验到使用的同一对象保护、对象替换后独立重验、预期/实际失败说明与安全下一步仍待逐入口核清/验证。Windows 已读安装链存在缺口；其他平台的系统级保护未验证，不能据此宣称全仓或所有平台无校验，也不能把页面缺 checksum 停推荐计作本卡安装前完整性失败样例。重新下载不得被当作 identity/session/Agent authority 或 receipt 恢复。
 
 <a id="sc-entry-011"></a>

@@ -231,10 +231,10 @@ Trace ID: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34
 - 系统设计状态：已覆盖
 - 系统设计依据：[入口与内容取舍](../../world-simulator/viewer/viewer-audio-content-delivery.design.md#audio-surface-scope)、[事件与原操作关联](../../world-simulator/viewer/viewer-audio-content-delivery.design.md#audio-event-contract)、[设置、播放与生命周期](../../world-simulator/viewer/viewer-audio-content-delivery.design.md#audio-settings-lifecycle)及[有界提示调度](../../world-simulator/viewer/viewer-audio-content-delivery.design.md#audio-mix-budget)共同承接 Web/native 的默认静音与显式开启、当前身份与原操作匹配、先展示完整文字再提示、重复/历史不补播、失活/切换/退出停止旧提示及局部播放失败；不由声音改变原权限、反馈或世界请求。
 - 验证方法：[AU-EVENT AE01～13](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-event-cases)、[AU-STATE AS01～12](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-state-cases)及[AU-EQUIVALENCE](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-equivalence-cases)核事实、归属、重复/迟到、设备失败及静音/双语/输入等价；[AU-ASSET](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-asset-check)、[AU-RUNTIME](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-runtime-cases)与[AU-CANDIDATE](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-candidate-binding)分别核实际声波、同候选 Web/native 播放和内容消费。
-- 实现状态：未核实
+- 实现状态：未实现
 - 实现与验证依据：固定源码 `f4f8e1bb1be6cb9746ea767af3bdf71204e347e3` 的 Viewer、pixel-world bridge、Launcher 和官网入口审读未定位到本条可选音频接入；所审路径和检索边界见[音频当前基线](../../world-simulator/viewer/viewer-audio-content-delivery.design.md#audio-current-baseline)。这不证明全部部署、第三方依赖或未经审读入口没有声音。
-- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-11-04 实现 `B-f4f8`。
-- 剩余范围：实际生成器/参考声波、反馈与设置/播放接入、身份/世界切换及重连恢复组合、目标设备试听、静音等价和真人理解仍须分别交付核验；既有页面布局无这些控件，设计覆盖不改变未核实状态。
+- 核对日期与基线：2026-11-06 设计 `B-4c80` / 2026-11-04 实现 `B-f4f8`；2026-12-20 主干 `453132a1` 拆包后源码复核。
+- 剩余范围：实际生成器/参考声波、反馈与设置/播放接入、身份/世界切换及重连恢复组合、目标设备试听、静音等价和真人理解仍须分别交付核验；既有页面布局无这些控件，设计覆盖不改变未实现状态。
 - 验收：[AC-AGENT-SURFACE-006](#ac-agent-surface-006)。
 
 <a id="ac-agent-surface-006"></a>

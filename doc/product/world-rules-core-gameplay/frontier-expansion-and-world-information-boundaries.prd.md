@@ -130,10 +130,10 @@ tenure 的续期、转让、收回、迁移、补偿或申诉请求必须绑定�
 Trace ID: O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636
 
 - 系统设计状态：部分覆盖
-- 实现状态：未核实
+- 实现状态：部分实现
 - 系统设计依据：[Viewer 治理目标 frontier 扩展读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-07-fi-001)已建立探索、物流与 charter 组合前置及拒绝恢复提示的目标 UI/UX 承接；Runtime/Game/P2P 领域 frontier 权威扩展与同世界结算设计仍同本节共同审读结论 `B-97ce` 待立项。
-- 实现与验证依据：复核探索+物流+charter 组合前置路径：当前 dispatcher 的物流、工业、普通治理动作分开路由（[event_processing.rs#L423-L477](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/event_processing.rs#L423-L477)）；源码命中 frontier 的 economy 入口仅将目标词归为 `Expansion` 生产队列优先级（[economy.rs#L1128-L1154][r1]），未定位绑定 frontier 实体、相邻资格及同世界扩展 receipt 的生产消费者（检索仅作线索，不由普通 Move/物流/世界身份升为部分实现）。
-- 核对日期与基线：2026-10-18（[基线 `B-97ce`][r4]）。
+- 实现与验证依据：复核探索+物流+charter 组合前置路径：当前 dispatcher 的物流、工业、普通治理动作分开路由（[event_processing.rs#L423-L477](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/event_processing.rs#L423-L477)）；源码命中 frontier 的 economy 入口仅将目标词归为 `Expansion` 生产队列优先级（[economy.rs#L1128-L1154][r1]），未定位绑定 frontier 实体、相邻资格及同世界扩展 receipt 的生产消费者（当前仅具备通用物流/工业/治理分发与 Expansion 队列优先级底座，故标为部分实现，不代签 frontier 领域扩展闭环）。
+- 核对日期与基线：2026-10-18（[基线 `B-97ce`][r4]）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：frontier 身份/邻接 producer、探索/物流/charter 组合准入与拒绝、同世界时间线/经济/历史接入，以及玩家/Agent 可读原因与恢复入口（原 FI-1 及 AC-WR-FI-001 不变）。
 - 适用条件：玩家、Agent 或组织尝试进入未知相邻区域。
 - 要求：产品必须把探索、物流和 charter 作为可读的组合前置，并将新区域接入同一世界时间线、经济与历史；任一跳跃、私有副本或旁路不得制造独立世界结果。
@@ -146,10 +146,10 @@ Trace ID: O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636
 Trace ID: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2
 
 - 系统设计状态：部分覆盖
-- 实现状态：未核实
+- 实现状态：部分实现
 - 系统设计依据：[Viewer 治理目标 pioneer priority 读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-07-fi-002)已建立 priority 期限/范围/里程碑与 tenure 分离及到期下一步的目标 UI/UX 承接；Runtime/Game 领域机会实体、受让资格复核与单次消费 receipt 权威设计仍同本节共同审读结论 `B-97ce` 待立项。
 - 实现与验证依据：原生授权 grant 含动作范围、期限、预算与撤销检查（[agent_delegation.rs#L319-L383](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/agent_delegation.rs#L319-L383)），`Expansion` 仅属生产队列分类（[economy.rs#L1128-L1154][r1]）；均非 pioneer priority 开发机会权威，尚未定位机会实体→受让资格复核→单次归属/消费 receipt→玩家/Agent 状态的直接链（不以一般授权幂等性代签）。
-- 核对日期与基线：2026-10-18（[基线 `B-97ce`][r4]）。
+- 核对日期与基线：2026-10-18（[基线 `B-97ce`][r4]）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：priority 原期限与剩余范围/里程碑、当前受让资格与待决变动原子处理、并发/重试/关联倒手/历史 receipt 重放、争议安全披露不冻结、独立 tenure 不被追溯没收，以及 §2.3 charter 状态转换下待决 tenure 请求非跨越确认/单一处置与下一步消费者。
 - 适用条件：探索或开发里程碑产生先行机会、转让或到期。
 - 要求：产品必须区分 priority 与 tenure/主权，说明地点/用途、未完成里程碑、剩余期限、受让人资格结果和到期/撤销后的下一步；重连、重复、关联倒手或历史 receipt 重放不得产生第二次机会。
@@ -162,10 +162,10 @@ Trace ID: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2
 Trace ID: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e
 
 - 系统设计状态：部分覆盖
-- 实现状态：未核实
+- 实现状态：部分实现
 - 系统设计依据：[Viewer 治理目标信息分层读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-07-fi-003)已建立公共事实、最低安全披露与授权实时信息分层及 freshness/不确定性展示的目标 UI/UX 承接；Runtime/Game/Simulator 领域信息分层 producer 与失权恢复权威设计仍同本节共同审读结论 `B-97ce` 待立项。
 - 实现与验证依据：M1 `QueryObservation` 按距离筛选其他 Agent 并带 `time`/`visibility_range`（[lib.rs#L162-L220](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_builtin_wasm_modules/m1_rule_visibility/src/lib.rs#L162-L220)），formal read 按 public/agent 及当前签名授权构造投影（[formal_read_service.rs#L108-L129](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_world_service/src/formal_read_service.rs#L108-L129)），客户端校验 tick、world/branch/finality 与 scope（[world_read_observation.rs#L94-L153](https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_client_api/src/world_read_observation.rs#L94-L153)）；均属通用空间观察与读取可信边界，尚未核到同一 frontier 的公共事实/最低安全披露/有界商业私有期/授权 live inventory 与 routes 分类 producer 及 freshness/失权恢复消费者。
-- 核对日期与基线：2026-10-18（[基线 `B-97ce`][r4]）。
+- 核对日期与基线：2026-10-18（[基线 `B-97ce`][r4]）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：探索数据有界私用→最低安全/通行披露→最终公共 baseline、公共事实可审计与实时库存/路线等侦察/关系/购买/合同/授权分类、每项来源/范围/freshness 与不确定性，以及授权失效/冲突/过期时刷新、替代、等待或停止消费链。
 - 适用条件：玩家或 Agent 读取探索数据、公共事实或实时运营信息。
 - 要求：产品必须让玩家区分可审计公共事实、最低公共安全披露和需要侦察/关系/购买/授权取得的实时信息，并显示来源、范围、freshness 与不确定性；证据不足时不得把局部观察包装成完整实时真值。

@@ -187,9 +187,9 @@ Trace ID: O7-REQ-b100c55e-5c35-46dc-aaf6-e66c02b323d8
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-content)覆盖报告来源/更新时间/证据与真实完成判定。
-- 实现状态：未核实
-- 实现与验证依据：[执行诊断投影](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L166-L170)虽明确 `goal_completion_verified=false`，但属第一方 run 诊断，未绑定 TaskReport 的 `reported_at`/`received_at`、`next_actor` 与证据；结合[共同存储/读面链 `B-e27f`](#collab-shared-review-baselines)，新存储抽取未增加任务报告生产或双方恢复读取。
-- 基线：`B-e27f`（[共同基线](#collab-shared-review-baselines)）。
+- 实现状态：部分实现
+- 实现与验证依据：[执行诊断投影](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L166-L170)虽明确 `goal_completion_verified=false`，但属第一方 run 诊断，未绑定 TaskReport 的 `reported_at`/`received_at`、`next_actor` 与证据；结合[共同存储/读面链 `B-e27f`](#collab-shared-review-baselines)，新存储抽取未增加任务报告生产或双方恢复读取。 当前 `main`（`453132a1`）已在客户端读面落地权威世界成果与任务原始记录的受验投影子链：[`oasis7_game_client/verified_task_view.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/verified_task_view.rs)（`VerifiedTaskWorldView` 与 `AuthorizedFeedbackRecord` 权威结果核验投影）、[`oasis7_game_client/task_original_view.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/task_original_view.rs) 及 [`oasis7_game_client/task_lifecycle.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/task_lifecycle.rs)（`GoalExecutionSnapshotV1` 与权威提交/回执对账，确保未验证汇报不冒充权威完成）；双外部 Runtime `TaskReport` 持久写入与跨端读取仍属剩余范围。
+- 基线：`B-e27f`（[共同基线](#collab-shared-review-baselines)）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：两 Runtime 各自 TaskReport 写入/持久身份、目标 revision/来源/时间/证据核验、Web 与桌面同任务读取及过时报告处理尚未闭包；不以第一方诊断的诚实完成标记代签本条报告义务。
 
 - 要求：Runtime 必须可汇报任务相关计划摘要、阶段状态、阻塞及需要谁处理，并关联适用目标和证据；玩家能区分 Runtime 报告、估计、最后更新时间与世界已确认结果，不得仅凭自报完成标记游戏目标完成。
@@ -214,9 +214,9 @@ Trace ID: O7-REQ-2f463269-c3c0-4da1-95f8-90011c35799a
 - 系统设计状态：已覆盖
 - 系统设计依据：[逐条问答交付](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-question-delivery)、[Game API 问答合同](../../world-simulator/llm/external-agent-game-api.design.md#api-question-delivery)与[执行器消费](../../world-simulator/llm/external-agent-runtime-adapter.design.md#adapter-question-delivery)定义双向角色、服务保存/接收报告/处理报告、竞答与幂等、当前归属和失效，并承接未完线程恢复与消费者。
 - 产品表达与验证方法：[玩家问答表达](player-runtime-collaboration.design.md#collaboration-question-delivery)与[逐条交付核验](../../testing/manual/external-agent-runtime-contract-validation.manual.md#collab-question-delivery)分别承接界面正文和成功/失败/恢复方法；当前态恢复同时消费 COLLAB-006 的[同切点分页](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-snapshot-pages)。
-- 实现状态：未核实
+- 实现状态：未实现
 - 实现与验证依据：按[共同存储/读面链 `B-e27f`](#collab-shared-review-baselines)，既有 `GoalExecutionSnapshot` 为控制/完整目标/授权观察，未承载 `question_id`/`message_id`/`in_reply_to` 集合，保留原 prepare 签名及操作恢复而非协作 inbox；两 Runtime 声明 profile 各自仍需绑定到实际问答 producer/consumer，普通 chat、PromptControl ack 与 Skill 自然语言汇报不充当该链。
-- 核对日期与基线：2026-11-04 设计 `a23bc41943893da72dbbd78df65214a8a0ae964c` / 2026-10-17 实现 `B-e27f`（[同本节共同基线](#collab-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-11-04 设计 `a23bc41943893da72dbbd78df65214a8a0ae964c` / 2026-10-17 实现 `B-e27f`（[同本节共同基线](#collab-shared-review-baselines)，静态审读环境，未执行验收）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：仍需两个 Runtime 各自问题/回答生产、持久 inbox 与回执、完整未完线程快照、旧消息隔离和 Web/桌面读取闭包。
 
 - 要求：玩家与 Runtime 必须能围绕同一任务提出问题、回复并核对接收/后续处理；回答绑定原问题及适用目标，已过时问题或普通聊天不得自动改写目标、批准权限或产生世界动作。
@@ -242,9 +242,9 @@ Trace ID: O7-REQ-f5341eef-d8f6-42ae-b7b6-751803abd588
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-approval)覆盖精确申请、明确 owner 决定、累计授权和执行时重验。
-- 实现状态：未核实
+- 实现状态：未实现
 - 实现与验证依据：按[共同存储/读面链 `B-e27f`](#collab-shared-review-baselines)，分派与实际记录类型未增加 `ApprovalRequest`/`Decision`，现有 task 控制和 grant 消费不能代替申请→owner 明确决定的生产端；已交付 Skill 要求缺 grant 时询问 owner 或停止而不提供正式接口，两 Runtime profile 区分 Codex 本机 sandbox 审批、OpenClaw 会话权限与游戏授权，共享 operation cache 重导出不产生新 grant 或世界写权。
-- 基线：`B-e27f`（[共同基线](#collab-shared-review-baselines)）。
+- 基线：`B-e27f`（[共同基线](#collab-shared-review-baselines)）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：两个 Runtime 分别需申请身份/proposal digest/goal revision→当前 owner 批准拒绝或调整→grant→累计额度/有效期/撤销及执行重验→双方当前状态读取的闭包；底层授权与本机工具审批均不代签游戏审批协作。
 
 - 要求：Runtime 必须能提出符合既有授权规则的申请，玩家能够批准、拒绝或调整范围；只有当前有权主体对适用目标、对象、累计额度、风险和有效期的明确决定可用于后续行动，拒绝、超时、撤销和条件漂移不能默认为继续。
