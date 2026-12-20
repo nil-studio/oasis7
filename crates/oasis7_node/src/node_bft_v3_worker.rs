@@ -466,7 +466,13 @@ impl Worker {
         let mut work = raw.len().saturating_mul(4).saturating_add(4096);
         let paid =
             decode_paid_committed_actions(&value, &private, raw, &memory, &mut work, &mut || false)
-                .map_err(|_| error("wire-3 committed private bytes rejected"))?;
+                .map_err(|err| {
+                    match err {
+                        PaidWorkerCommitError::Binding(msg) => drop(msg),
+                        PaidWorkerCommitError::Actions(decode_err) => drop(decode_err),
+                    }
+                    error("wire-3 committed private bytes rejected")
+                })?;
         let actions = paid.actions().to_vec();
         drop(paid);
         if let Some(network) = &self.selected.network {

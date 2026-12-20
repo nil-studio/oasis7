@@ -296,7 +296,10 @@ pub(super) fn validate_private_with_originals(
         )
         .map_err(|err| match err {
             PaidStartupError::Policy(err) => err,
-            PaidStartupError::Actions(_) => error("wire-3 private payload rejected"),
+            PaidStartupError::Actions(decode_err) => {
+                drop(decode_err);
+                error("wire-3 private payload rejected")
+            }
         })?;
         drop(raw);
         hook.validate_bft_v3_action_batch(schedule, paid.actions())
