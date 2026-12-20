@@ -62,12 +62,21 @@ fn held_noise_consumers_share_both_directions_and_keep_original_deadline() {
         })
         .collect();
     let clone = c.clone();
-    assert!(clone.retain_transport_memory(Inbound, usize::MAX).is_err());
-    assert!(clone.retain_transport_memory(Inbound, LIMIT + 1).is_err());
+    assert!(matches!(
+        clone.retain_transport_memory(Inbound, usize::MAX),
+        Err(WorldError::NetworkRequestFailed { .. })
+    ));
+    assert!(matches!(
+        clone.retain_transport_memory(Inbound, LIMIT + 1),
+        Err(WorldError::NetworkRequestFailed { .. })
+    ));
     let full_in = c.retain_transport_memory(Inbound, LIMIT).unwrap();
     let full_out = clone.retain_transport_memory(Outbound, LIMIT).unwrap();
     assert_eq!(c.transport_memory_usage(), [LIMIT, LIMIT]);
-    assert!(clone.retain_transport_memory(Inbound, 1).is_err());
+    assert!(matches!(
+        clone.retain_transport_memory(Inbound, 1),
+        Err(WorldError::NetworkRequestFailed { .. })
+    ));
     drop((full_in, full_out));
     let material = c
         .retain_transport_memory(Inbound, LIMIT - RPC_INBOUND_BYTES)
@@ -86,45 +95,59 @@ fn held_noise_consumers_share_both_directions_and_keep_original_deadline() {
     let candidate = fetch(protocols[0], b"candidate").unwrap();
     assert_eq!(candidate.as_slice(), b"candidate");
     assert_eq!(c.transport_memory_usage(), [LIMIT, LIMIT]);
-    assert!(fetch(protocols[1], b"original").is_err());
+    assert!(matches!(
+        fetch(protocols[1], b"original"),
+        Err(WorldError::NetworkRequestFailed { .. })
+    ));
     drop(candidate);
     wait(|| c.transport_memory_usage() == [LIMIT - RPC_INBOUND_BYTES, LIMIT - RPC_OUTBOUND_BYTES]);
     let original = fetch(protocols[1], b"original").unwrap();
     assert_eq!(original.as_slice(), b"original");
     drop((original, material, outbound));
     wait(|| c.transport_memory_usage() == [0, 0]);
-    assert!(fetch(protocols[0], &vec![0; 64 * 1024 + 1]).is_err());
-    assert!(fetch(&"x".repeat(129), b"bad").is_err());
-    assert!(
-        c.request_authenticated_held_to_peer_before(protocols[0], b"expired", peer, Instant::now())
-            .is_err()
-    );
+    assert!(matches!(
+        fetch(protocols[0], &vec![0; 64 * 1024 + 1]),
+        Err(WorldError::NetworkRequestFailed {
+            reason,
+            ..
+        }) if reason.contains("authenticated held request namespace/byte bound")
+    ));
+    assert!(matches!(
+        fetch(&"x".repeat(129), b"bad"),
+        Err(WorldError::NetworkRequestFailed {
+            reason,
+            ..
+        }) if reason.contains("authenticated held request namespace/byte bound")
+    ));
+    assert!(matches!(
+        c.request_authenticated_held_to_peer_before(protocols[0], b"expired", peer, Instant::now()),
+        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+    ));
     assert_eq!(c.transport_memory_usage(), [0, 0]);
     // Both networks use legacy resource_budget=None; the new absolute bound must still reach IO.
-    assert!(
+    assert!(matches!(
         c.request_authenticated_held_to_peer_before(
             protocols[0],
             b"slow",
             peer,
             Instant::now() + Duration::from_millis(20)
-        )
-        .is_err()
-    );
+        ),
+        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+    ));
     wait(|| c.transport_memory_usage() == [0, 0]);
     let mut closed = c.clone();
     let (tx, rx) = futures::channel::mpsc::channel(1);
     closed.command_tx = tx;
     drop(rx);
-    assert!(
-        closed
-            .request_authenticated_held_to_peer_before(
-                protocols[0],
-                b"closed",
-                peer,
-                Instant::now() + Duration::from_secs(1)
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        closed.request_authenticated_held_to_peer_before(
+            protocols[0],
+            b"closed",
+            peer,
+            Instant::now() + Duration::from_secs(1)
+        ),
+        Err(WorldError::NetworkProtocolUnavailable { .. } | WorldError::NetworkRequestFailed { .. })
+    ));
     assert_eq!(c.transport_memory_usage(), [0, 0]);
 }
 
@@ -133,10 +156,10 @@ fn authenticated_noise_context_is_remote_peer_and_original_cancellation() {
     let s = server();
     let c = client(&s);
     let expected = c.peer_id();
-    assert!(
-        s.register_handler(PROTOCOL, Box::new(|_| Ok(Vec::new())))
-            .is_err()
-    );
+    assert!(matches!(
+        s.register_handler(PROTOCOL, Box::new(|_| Ok(Vec::new()))),
+        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+    ));
     let calls = Arc::new(AtomicUsize::new(0));
     let observed = calls.clone();
     let cancelled = Arc::new(AtomicUsize::new(0));
@@ -163,27 +186,27 @@ fn authenticated_noise_context_is_remote_peer_and_original_cancellation() {
             }),
         )
         .unwrap();
-    assert!(
-        s.register_handler(PROTOCOL, Box::new(|_| Ok(b"replacement".to_vec())))
-            .is_err()
-    );
-    assert!(
+    assert!(matches!(
+        s.register_handler(PROTOCOL, Box::new(|_| Ok(b"replacement".to_vec()))),
+        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+    ));
+    assert!(matches!(
         s.register_context_handler_with_admission(
             PROTOCOL,
             Box::new(|_| Ok(())),
             Box::new(|_, _| Ok(Vec::new()))
-        )
-        .is_err()
-    );
-    assert!(
+        ),
+        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+    ));
+    assert!(matches!(
         s.register_authenticated_context_handler_with_admission(
             PROTOCOL,
             16,
             Box::new(|_, _| Ok(())),
             Box::new(|_, _| Ok(Vec::new()))
-        )
-        .is_err()
-    );
+        ),
+        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+    ));
     assert_eq!(
         c.request_authenticated_to_peer_with_timeout(
             PROTOCOL,
@@ -258,14 +281,20 @@ fn authenticated_budget_uses_peer_not_payload_and_is_shared() {
     for _ in 0..16 {
         budget.admit(peer).unwrap();
     }
-    assert!(budget.admit(peer).is_err());
+    assert!(matches!(
+        budget.admit(peer),
+        Err(WorldError::NetworkRequestFailed { .. })
+    ));
     for _ in 0..7 {
         let peer = libp2p::PeerId::random();
         for _ in 0..16 {
             budget.admit(peer).unwrap();
         }
     }
-    assert!(budget.admit(libp2p::PeerId::random()).is_err());
+    assert!(matches!(
+        budget.admit(libp2p::PeerId::random()),
+        Err(WorldError::NetworkRequestFailed { .. })
+    ));
 }
 
 #[test]
@@ -349,15 +378,15 @@ fn authenticated_owner_reclaims_only_closed_registration_and_fences_inflight() {
             }),
         )
         .unwrap();
-    assert!(
+    assert!(matches!(
         s.register_authenticated_context_handler_with_admission(
             PROTOCOL,
             16,
             Box::new(|_, _| Ok(())),
             Box::new(|_, _| Ok(Vec::new()))
-        )
-        .is_err()
-    );
+        ),
+        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+    ));
     let caller = c.clone();
     let peer = s.peer_id();
     let request = std::thread::spawn(move || {
@@ -384,7 +413,10 @@ fn authenticated_owner_reclaims_only_closed_registration_and_fences_inflight() {
         .unwrap();
     old.close();
     release.send(()).unwrap();
-    assert!(request.join().unwrap().is_err());
+    assert!(matches!(
+        request.join().unwrap(),
+        Err(WorldError::NetworkRequestFailed { .. } | WorldError::NetworkProtocolUnavailable { .. })
+    ));
     assert_eq!(
         c.request_authenticated_to_peer_with_timeout(
             PROTOCOL,

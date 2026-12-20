@@ -87,15 +87,18 @@ fn native_bootstrap_proofs_bind_source_domains_and_cold_exact_results() {
     let (provider, server) = native(&binding, &snapshot, None);
     let mut lease = provider.acquire(&binding).unwrap();
     let initial = lease.checkpoint().unwrap();
+    let err = lease
+        .sign_bootstrap_finality_rotation_proof(
+            initial.state.revision,
+            &initial.state.state_digest,
+            &body,
+            BootstrapFinalityKeyRotationRoleV1::OldKeyAuthorization,
+        )
+        .unwrap_err()
+        .to_string();
     assert!(
-        lease
-            .sign_bootstrap_finality_rotation_proof(
-                initial.state.revision,
-                &initial.state.state_digest,
-                &body,
-                BootstrapFinalityKeyRotationRoleV1::OldKeyAuthorization
-            )
-            .is_err()
+        err.contains("BFT V3 rotation proofs require explicit membership enable"),
+        "{err}"
     );
     assert_eq!(lease.checkpoint().unwrap().state, initial.state);
     let enabled = lease
@@ -145,28 +148,28 @@ fn native_bootstrap_proofs_bind_source_domains_and_cold_exact_results() {
         BootstrapFinalityKeyRotationRoleV1::NewKeyPossession,
     )
     .unwrap();
-    assert!(
-        verify_proof(
-            &body,
-            &old,
-            BootstrapFinalityKeyRotationRoleV1::NewKeyPossession
-        )
-        .is_err()
-    );
+    let role_err = verify_proof(
+        &body,
+        &old,
+        BootstrapFinalityKeyRotationRoleV1::NewKeyPossession,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(role_err.contains("role"), "{role_err}");
     let admitted = admitted_body(&binding);
     let signature =
         ed25519_dalek::Signature::from_slice(&hex::decode(&old.signature_hex).unwrap()).unwrap();
-    assert!(
-        key(31)
-            .verifying_key()
-            .verify_strict(
-                &admitted
-                    .signing_bytes(FinalityKeyRotationRoleV1::OldKeyAuthorization)
-                    .unwrap(),
-                &signature
-            )
-            .is_err()
-    );
+    let cross_domain_err = key(31)
+        .verifying_key()
+        .verify_strict(
+            &admitted
+                .signing_bytes(FinalityKeyRotationRoleV1::OldKeyAuthorization)
+                .unwrap(),
+            &signature,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(!cross_domain_err.is_empty(), "{cross_domain_err}");
     for field in 0..3 {
         let mut wrong = body.clone();
         match field {
@@ -174,29 +177,33 @@ fn native_bootstrap_proofs_bind_source_domains_and_cold_exact_results() {
             1 => wrong.bootstrap_public_key_hex = public(32),
             _ => wrong.authorization.nonce += 1,
         }
+        let reuse_err = lease
+            .sign_bootstrap_finality_rotation_proof(
+                completed.state.revision,
+                &completed.state.state_digest,
+                &wrong,
+                BootstrapFinalityKeyRotationRoleV1::OldKeyAuthorization,
+            )
+            .unwrap_err()
+            .to_string();
         assert!(
-            lease
-                .sign_bootstrap_finality_rotation_proof(
-                    completed.state.revision,
-                    &completed.state.state_digest,
-                    &wrong,
-                    BootstrapFinalityKeyRotationRoleV1::OldKeyAuthorization
-                )
-                .is_err()
+            reuse_err
+                .contains("BFT V3 original rotation ID/role was reused with different body/key"),
+            "{reuse_err}"
         );
     }
     let mut conflict = admitted.clone();
     conflict.rotation_id = body.rotation_id.clone();
-    assert!(
-        lease
-            .sign_finality_rotation_proof(
-                completed.state.revision,
-                &completed.state.state_digest,
-                &conflict,
-                FinalityKeyRotationRoleV1::OldKeyAuthorization
-            )
-            .is_err()
-    );
+    let conflict_err = lease
+        .sign_finality_rotation_proof(
+            completed.state.revision,
+            &completed.state.state_digest,
+            &conflict,
+            FinalityKeyRotationRoleV1::OldKeyAuthorization,
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(conflict_err.contains("BFT V3"), "{conflict_err}");
     let (_, mixed) = lease
         .sign_finality_rotation_proof(
             completed.state.revision,
@@ -207,15 +214,18 @@ fn native_bootstrap_proofs_bind_source_domains_and_cold_exact_results() {
         .unwrap();
     let mut conflict = body.clone();
     conflict.rotation_id = admitted.rotation_id;
+    let mixed_conflict_err = lease
+        .sign_bootstrap_finality_rotation_proof(
+            mixed.state.revision,
+            &mixed.state.state_digest,
+            &conflict,
+            BootstrapFinalityKeyRotationRoleV1::NewKeyPossession,
+        )
+        .unwrap_err()
+        .to_string();
     assert!(
-        lease
-            .sign_bootstrap_finality_rotation_proof(
-                mixed.state.revision,
-                &mixed.state.state_digest,
-                &conflict,
-                BootstrapFinalityKeyRotationRoleV1::NewKeyPossession
-            )
-            .is_err()
+        mixed_conflict_err.contains("BFT V3"),
+        "{mixed_conflict_err}"
     );
     let mut corrupt = mixed.state.clone();
     corrupt
@@ -225,13 +235,22 @@ fn native_bootstrap_proofs_bind_source_domains_and_cold_exact_results() {
         .records[0]
         .body
         .bootstrap_registry_digest_hex = hash(74);
-    assert!(validate_archive(&binding, &corrupt).is_err());
+    let corrupt_err = validate_archive(&binding, &corrupt)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        corrupt_err.contains("BFT V3 rotation proof signature rejected"),
+        "{corrupt_err}"
+    );
     let mut erased = mixed.state.candidate();
     erased.bootstrap_finality_rotation_proofs = None;
+    let erase_err = lease
+        .advance(mixed.state.revision, &mixed.state.state_digest, erased)
+        .unwrap_err()
+        .to_string();
     assert!(
-        lease
-            .advance(mixed.state.revision, &mixed.state.state_digest, erased)
-            .is_err()
+        erase_err.contains("BFT V3 finality proof archive cannot be removed"),
+        "{erase_err}"
     );
     assert_eq!(lease.checkpoint().unwrap().state, mixed.state);
     drop(lease);
@@ -294,21 +313,39 @@ fn mixed_archives_share_count_bytes_ids_and_revision_capacity() {
     };
     validate_shared_archives(&Some(admitted.clone()), &Some(bootstrap.clone())).unwrap();
     bootstrap.records.push(record(&binding, "overflow", 65));
-    assert!(validate_shared_archives(&Some(admitted.clone()), &Some(bootstrap.clone())).is_err());
+    let count_err = validate_shared_archives(&Some(admitted.clone()), &Some(bootstrap.clone()))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        count_err.contains("BFT V3 shared finality proof count capacity"),
+        "{count_err}"
+    );
     bootstrap.records.pop();
     bootstrap.records[0].body.rotation_id = admitted.records[0].body.rotation_id.clone();
-    assert!(validate_shared_archives(&Some(admitted.clone()), &Some(bootstrap.clone())).is_err());
+    let id_err = validate_shared_archives(&Some(admitted.clone()), &Some(bootstrap.clone()))
+        .unwrap_err()
+        .to_string();
+    assert!(id_err.contains("BFT V3"), "{id_err}");
     bootstrap.records[0].body.rotation_id = "bootstrap-0".into();
     bootstrap.records[0].recorded_revision = 1;
-    assert!(validate_shared_archives(&Some(admitted.clone()), &Some(bootstrap.clone())).is_err());
+    let rev_err = validate_shared_archives(&Some(admitted.clone()), &Some(bootstrap.clone()))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        rev_err.contains("BFT V3 duplicate auxiliary proof revision"),
+        "{rev_err}"
+    );
     bootstrap.records[0].recorded_revision = 33;
     admitted.records.truncate(1);
     bootstrap.records.truncate(1);
     admitted.records[0].body.rotation_id = "a".repeat(600_000);
     bootstrap.records[0].body.rotation_id = "b".repeat(600_000);
+    let byte_err = validate_shared_archives(&Some(admitted), &Some(bootstrap))
+        .unwrap_err()
+        .to_string();
     assert!(
-        validate_shared_archives(&Some(admitted), &Some(bootstrap)).is_err(),
-        "two individually bounded archives must not get separate byte budgets"
+        byte_err.contains("BFT V3 shared finality proof byte capacity"),
+        "two individually bounded archives must not get separate byte budgets: {byte_err}"
     );
 }
 
@@ -328,7 +365,11 @@ fn bootstrap_archive_declared_count_and_empty_extension_fail_closed() {
         schema_version: 1,
         records: Vec::new(),
     });
-    assert!(validate_archive(&binding, &state).is_err());
+    let empty_err = validate_archive(&binding, &state).unwrap_err().to_string();
+    assert!(
+        empty_err.contains("BFT V3 finality proof archive schema/capacity/enable"),
+        "{empty_err}"
+    );
 }
 
 // Before-bootstrap reader shape: new nonempty state must not be silently dropped.
@@ -366,9 +407,10 @@ fn absent_extension_preserves_old_state_bytes_and_digest_and_old_reader_rejects_
             schema_version: 1,
             records: vec![record(&binding, "nonempty", 1)],
         });
-    assert!(
-        serde_cbor::from_slice::<LegacyState>(&serde_cbor::to_vec(&nonempty).unwrap()).is_err()
-    );
+    let legacy_err = serde_cbor::from_slice::<LegacyState>(&serde_cbor::to_vec(&nonempty).unwrap())
+        .unwrap_err()
+        .to_string();
+    assert!(legacy_err.contains("unknown field"), "{legacy_err}");
     let mut explicit_none = serde_cbor::value::to_value(&roundtrip).unwrap();
     let serde_cbor::Value::Map(ref mut map) = explicit_none else {
         panic!("state map")
@@ -377,11 +419,14 @@ fn absent_extension_preserves_old_state_bytes_and_digest_and_old_reader_rejects_
         serde_cbor::Value::Text("bootstrap_finality_rotation_proofs".into()),
         serde_cbor::Value::Null,
     );
+    let canonical_err = crate::protected_bft_v3::crypto::decode_bounded::<BftSignerStateV3>(
+        &serde_cbor::to_vec(&explicit_none).unwrap(),
+        crate::protected_bft_v3::crypto::BFT_SIGNER_MAX_FRAME_BYTES_V3,
+    )
+    .unwrap_err()
+    .to_string();
     assert!(
-        crate::protected_bft_v3::crypto::decode_bounded::<BftSignerStateV3>(
-            &serde_cbor::to_vec(&explicit_none).unwrap(),
-            crate::protected_bft_v3::crypto::BFT_SIGNER_MAX_FRAME_BYTES_V3
-        )
-        .is_err()
+        canonical_err.contains("BFT V3 payload is not canonical CBOR"),
+        "{canonical_err}"
     );
 }
