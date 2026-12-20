@@ -1,3 +1,4 @@
+use super::synced_rollback_hook::MismatchingRollbackExecutionHook;
 use super::*;
 
 #[test]

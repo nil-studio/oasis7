@@ -52,7 +52,6 @@ impl NodeExecutionHook for RecordingExecutionHook {
 
 #[path = "tests_synced_rollback_hook.rs"]
 mod synced_rollback_hook;
-pub(super) use synced_rollback_hook::MismatchingRollbackExecutionHook;
 
 pub(super) struct FailingCheckpointExportExecutionHook {
     pub(super) commits: Arc<Mutex<Vec<u64>>>,
