@@ -411,7 +411,7 @@ class WorkflowCorePart3(unittest.TestCase):
         release = workflow_jobs((ROOT / '.github/workflows/release-packages.yml').read_text())
         ecs = workflow_jobs((ROOT / '.github/workflows/ecs-packages.yml').read_text())
         images = tomllib.loads((ROOT / 'ci/policy.toml').read_text())['images']
-        planner_image = 'ghcr.io/nil-studio/oasis7/ci-runtime@sha256:76f486b77387c5ffe006ab8d758d207937acff4589cde51163035ef0ff32c2db'
+        planner_image = images['ci_rust_build']
         # Rust workflows roll forward in the separate, generated CI release.
         rust_image = images.get('ci_cache_maintenance', images['ci_runtime'])
         maintenance_jobs = (
@@ -430,8 +430,7 @@ class WorkflowCorePart3(unittest.TestCase):
                 self.assertIn('image: ' + expected, job)
                 if not generated or 'ci_cache_maintenance' in images:
                     self.assertEqual(expected, planner_image)
-                    self.assertIn('OASIS7_CI_BIN: /opt/oasis7-ci/1.4.0/bin/oasis7-ci', job.split('    steps:', 1)[0])
-                    probe = '"$OASIS7_CI_BIN" workspace-cache plan-maintenance --help'
+                    probe = 'python3 scripts/ci-cache-maintenance.py --check-planner'
                     self.assertLess(job.index(probe), job.index('CACHE_MAINTENANCE_TOKEN:'))
                 self.assertIn('options: --user 1001:1001 --init', job)
                 self.assertIn('packages: read', job)
