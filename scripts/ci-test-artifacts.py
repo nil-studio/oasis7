@@ -4604,10 +4604,17 @@ def pack_ordinary_delivery(bundle, directory, plan, *, diagnostic=False):
         raise ValueError('ordinary delivery changes the original file closure')
     parent = (json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode()
     directory.mkdir(parents=True, exist_ok=True)
+    workers = min(len(layout), max(1, native_cpu_budget()))
+    raw_payload_bytes = sum(
+        b.get('bytes', 0) for b in (manifest.get('binaries') or {}).values()
+        if isinstance(b, dict) and isinstance(b.get('bytes'), int) and b.get('bytes', 0) > 0
+    )
     if (write_artifact_archive is _DEFAULT_WRITE_ARTIFACT_ARCHIVE
             and ordinary_artifact_entries is _DEFAULT_ORDINARY_ARTIFACT_ENTRIES
-            and ('snapshot_regressions' in manifest or not snapshot_regressions(manifest))):
-        scratch = Path(_REAL_TEMPFILE_MKDTEMP(prefix='o7-pack-deliv-'))
+            and ('snapshot_regressions' in manifest or not snapshot_regressions(manifest))
+            and (workers <= 1 or raw_payload_bytes < 64 * 1024 ** 2)):
+        scratch_base = directory.parent if directory.parent.is_dir() and os.access(directory.parent, os.W_OK) else None
+        scratch = Path(_REAL_TEMPFILE_MKDTEMP(prefix='o7-pack-deliv-', dir=str(scratch_base) if scratch_base else None))
         try:
             staged_bundle, staged_out = scratch / 'bundle', scratch / 'out'
             staged_bundle.mkdir()
@@ -4641,7 +4648,6 @@ def pack_ordinary_delivery(bundle, directory, plan, *, diagnostic=False):
             row = write_artifact_archive(bundle, directory / (owner + '.tar.gz'), metadata, list(files[owner].items()))
             return dict(row, **rcpt, binaries=artifact_binary_sizes(bundle, manifest, names))
 
-        workers = min(len(layout), max(1, native_cpu_budget()))
         if workers <= 1:
             reports = {owner: pack_one(owner) for owner in layout}
         else:
