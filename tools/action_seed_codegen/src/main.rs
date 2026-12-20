@@ -7,6 +7,7 @@ use std::{
 };
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
 mod action_json_profile;
+mod action_serialize_gen;
 mod bindings;
 mod bounded_debug;
 mod emitter;
@@ -679,6 +680,7 @@ fn produce_all(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
         action_json_profile::produce(root, check)?;
         rule_json::produce(root, check)?;
         legacy_correlation_seed::produce(root, check)?;
+        action_serialize_gen::produce(root, check)?;
     }
     Ok(())
 }

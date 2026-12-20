@@ -694,3 +694,93 @@ fn legacy_action_cbor_acceptance_is_not_strict_storage_canonicality() {
     trailing.push(0);
     assert!(serde_cbor::from_slice::<Action>(&trailing).is_err());
 }
+
+#[test]
+fn generated_action_serialize_matches_all_92_variants_and_traces() {
+    struct GeneratedAction<'a>(&'a Action);
+
+    impl serde::Serialize for GeneratedAction<'_> {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            super::generated_action_serialize::serialize_action_generated(self.0, serializer)
+        }
+    }
+
+    let tags = super::generated_action_serialize::ACTION_TAGS;
+    assert_eq!(
+        tags.len(),
+        92,
+        "generated ACTION_TAGS must cover all 92 variants"
+    );
+    for (pos, tag) in tags.iter().enumerate() {
+        assert_eq!(tag.index, pos as u32, "stable tag index at position {pos}");
+    }
+
+    for (name, json, cbor, packed_cbor, trace) in [
+        (
+            "all 90 Action variants",
+            ALL_VARIANTS_JSON,
+            ALL_VARIANTS_CBOR,
+            ALL_VARIANTS_PACKED_CBOR,
+            ALL_VARIANTS_TRACE,
+        ),
+        (
+            "four optional-present Action cases",
+            OPTIONAL_PRESENT_JSON,
+            OPTIONAL_PRESENT_CBOR,
+            OPTIONAL_PRESENT_PACKED_CBOR,
+            OPTIONAL_PRESENT_TRACE,
+        ),
+    ] {
+        let actions: Vec<Action> = serde_json::from_slice(json).unwrap();
+        let wrapped: Vec<GeneratedAction<'_>> = actions.iter().map(GeneratedAction).collect();
+        assert_eq!(
+            serde_json::to_vec(&wrapped).unwrap(),
+            json,
+            "generated JSON parity: {name}"
+        );
+        assert_eq!(
+            serde_cbor::to_vec(&wrapped).unwrap(),
+            cbor,
+            "generated ordinary-CBOR parity: {name}"
+        );
+        assert_eq!(
+            serde_cbor::ser::to_vec_packed(&wrapped).unwrap(),
+            packed_cbor,
+            "generated packed-CBOR parity: {name}"
+        );
+        let traces = wrapped
+            .iter()
+            .map(record_public_serde_calls)
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            serde_json::to_vec_pretty(&traces).unwrap(),
+            trace,
+            "generated public Serde trace parity: {name}"
+        );
+    }
+
+    let oracle: Value = serde_json::from_slice(ROTATION_ORACLE_V2).unwrap();
+    for sample in oracle["samples"].as_array().unwrap() {
+        let json = sample["wire_json"].as_str().unwrap();
+        let action: Action = serde_json::from_str(json).unwrap();
+        let wrapped = GeneratedAction(&action);
+        assert_eq!(serde_json::to_string(&wrapped).unwrap(), json);
+        assert_eq!(
+            hex::encode(serde_cbor::to_vec(&wrapped).unwrap()),
+            sample["ordinary_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(serde_cbor::ser::to_vec_packed(&wrapped).unwrap()),
+            sample["packed_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(oasis7_wasm_abi::encode_canonical_cbor(&wrapped).unwrap()),
+            sample["canonical_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(record_public_serde_calls(&wrapped).unwrap()).unwrap(),
+            sample["trace"]
+        );
+    }
+}
