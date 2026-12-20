@@ -1,4 +1,5 @@
-//! Dark #8337. Budgeted V3 private store candidate decode & catalog bridge.
+//! Budgeted V3 private store candidate decode & catalog bridge.
+#[cfg(test)]
 use super::super::super::super::super::super::super::super::super::driver_replicated_input::borrowed_catalog;
 use super::*;
 
@@ -6,7 +7,7 @@ use super::*;
 pub(in super::super) enum PaidStoreError {
     Record(String),
     Actions(oasis7_consensus::private_actions_budget_v3::DecodeError),
-    #[allow(dead_code)] // dark: #8337
+    #[cfg(test)]
     Catalog(borrowed_catalog::Error),
 }
 
@@ -50,10 +51,10 @@ impl Data {
         .map_err(PaidStoreError::Actions)
     }
 
-    /// Dark #8337. Bridge a budgeted V3 candidate directly into `OwnedBatch`:
+    /// Bridge a budgeted V3 candidate directly into `OwnedBatch`:
     /// `raw_actions` is dropped before catalog retention so decoded actions stay
     /// continuously covered by `MemoryBudget` across wire-buffer release.
-    #[allow(dead_code)] // dark: #8337
+    #[cfg(test)]
     pub(in super::super) fn retain_paid_catalog(
         &self,
         raw_actions: oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
