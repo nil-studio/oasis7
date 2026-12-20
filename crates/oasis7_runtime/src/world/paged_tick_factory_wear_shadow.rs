@@ -735,11 +735,14 @@ pub(in crate::world) fn encode_canonical_factory_wear_plan_bytes(
         fanout: 1,
         rows: max_rows.max(16),
         calls: max_batches.max(16),
-        input_bytes: 262_144,
+        input_bytes: max_batches.saturating_mul(16_384).max(262_144),
         request_bytes: max_batches.saturating_mul(524_288).max(4_194_304),
-        output_bytes: 262_144,
+        output_bytes: max_batches.saturating_mul(4_096).max(262_144),
         fuel: max_batches.saturating_mul(2_000_000).max(8_000_000),
-        work: max_batches.saturating_mul(50_000).max(500_000),
+        work: max_batches
+            .saturating_mul(50_000)
+            .saturating_add(50_000)
+            .max(500_000),
         live_bytes: 524_288,
         original_events: max_rows.max(16),
     };

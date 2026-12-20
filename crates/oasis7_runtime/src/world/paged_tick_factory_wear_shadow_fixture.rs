@@ -417,7 +417,7 @@ impl GovernedFactoryWearFixture {
                 let payload = GovernanceFinalityCertificate::signing_payload_v1(
                     pid,
                     &approved,
-                    0,
+                    1,
                     0,
                     &snap.validator_set_hash,
                     &snap.stake_root,
@@ -433,7 +433,7 @@ impl GovernedFactoryWearFixture {
                 Ok(GovernanceFinalityCertificate {
                     proposal_id: pid,
                     manifest_hash: approved,
-                    consensus_height: 0,
+                    consensus_height: 1,
                     epoch_id: 0,
                     min_unique_signers: snap.effective_min_unique_signers(),
                     threshold: snap.threshold,
@@ -599,13 +599,14 @@ impl GovernedFactoryWearFixture {
         let h2_core_bytes = encode_canonical_cbor(&h2_core).unwrap();
         let h2_activation_id = domain_hash(b"oasis7/version-activation/v1", &h2_core_bytes);
 
-        // H=3: Governed rollback `RulePlanV1 -> NativeV0` (`"v0"`).
+        // H=3: Governed rollback `RulePlanV1 -> NativeV0` (`"v0"`), finalized/included
+        // at canonical height 2 and effective at height 3.
         let mut h3_before = h2_after.clone();
         let (h3_pid, h3_receipt, h3_after, h3_applied) = finalize_manifest_proposal(
             &mut h3_before,
             &gov_key,
             json!({ "rollback": EXECUTION_VERSION_NATIVE_V0 }),
-            3,
+            2,
         );
         let h3_core = Core {
             schema_version: "VersionActivationV1".into(),
@@ -698,8 +699,14 @@ impl GovernedFactoryWearFixture {
         let cut = |h: u64| GovernedRuleCut {
             scope,
             height: h,
-            block_hash: [u8::try_from(h + 1).unwrap(); 32],
+            block_hash: match h {
+                1 => [0xa1; 32],
+                2 => [0xa2; 32],
+                3 => [0xa3; 32],
+                _ => [u8::try_from(h + 1).unwrap(); 32],
+            },
         };
+        let target_cut = cut(target_height);
         let origin = GovernedAnchorOrigin::GenesisNativeV0 {
             activation_id: GENESIS_ACTIVATION,
             governing_manifest_hash: Hash32::hex(
@@ -710,7 +717,7 @@ impl GovernedFactoryWearFixture {
             metering_schedule_hash: [0x21; 32],
         };
         let mut transitions = Vec::new();
-        if covered_through_height >= 1 {
+        if target_height >= 1 {
             transitions.push(GovernedActivationInput {
                 inclusion_height: 1,
                 inclusion_block_hash: [0xa1; 32],
@@ -722,7 +729,7 @@ impl GovernedFactoryWearFixture {
                 plan_bytes: self.h1.plan_bytes.as_deref(),
             });
         }
-        if covered_through_height >= 2 {
+        if target_height >= 2 {
             transitions.push(GovernedActivationInput {
                 inclusion_height: 2,
                 inclusion_block_hash: [0xa2; 32],
@@ -734,10 +741,10 @@ impl GovernedFactoryWearFixture {
                 plan_bytes: self.h2.plan_bytes.as_deref(),
             });
         }
-        if covered_through_height >= 3 {
+        if target_height >= 2 && covered_through_height >= 3 {
             transitions.push(GovernedActivationInput {
-                inclusion_height: 3,
-                inclusion_block_hash: [0xa3; 32],
+                inclusion_height: 2,
+                inclusion_block_hash: [0xa2; 32],
                 core_bytes: &self.h3_rollback.core_bytes,
                 activation_id: self.h3_rollback.activation_id,
                 before: &self.h3_rollback.before,
@@ -766,8 +773,8 @@ impl GovernedFactoryWearFixture {
                             GovernedRuleResolutionRequest {
                                 anchor: cut(0),
                                 origin,
-                                target: cut(target_height),
-                                covered_through: cut(covered_through_height),
+                                target: target_cut,
+                                covered_through: target_cut,
                                 transitions: &transitions,
                                 limits: GovernedActivationLimits {
                                     core_bytes: 65_536,
@@ -793,8 +800,8 @@ impl GovernedFactoryWearFixture {
                     GovernedRuleResolutionRequest {
                         anchor: cut(0),
                         origin,
-                        target: cut(target_height),
-                        covered_through: cut(covered_through_height),
+                        target: target_cut,
+                        covered_through: target_cut,
                         transitions: &transitions,
                         limits: GovernedActivationLimits {
                             core_bytes: 65_536,
