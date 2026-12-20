@@ -198,21 +198,6 @@ impl<C> SpawnedMeteredWorkerV1<C> {
         Some(outcome)
     }
 
-    pub fn wait_v1(
-        mut self,
-        host_cancelled: &AtomicBool,
-        sink: &mut dyn ModuleRawOutputSinkV1,
-        cancelled: &mut impl FnMut() -> bool,
-        work: &mut impl FnMut(u64, u64) -> bool,
-    ) -> MeteredWorkerOutcomeV1 {
-        loop {
-            if let Some(outcome) = self.try_poll_v1(host_cancelled, sink, cancelled, work) {
-                return outcome;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-    }
-
     fn consume_exited_response(
         &self,
         status: std::process::ExitStatus,
@@ -269,7 +254,7 @@ impl<C> SpawnedMeteredWorkerV1<C> {
         }
         let mut result = OpenOptions::new()
             .read(true)
-            .custom_flags(0x20000)
+            .custom_flags(O_NOFOLLOW_LINUX)
             .open(&self.result_path)
             .map_err(|_| {
                 host_failure(failure(
@@ -382,28 +367,28 @@ impl<C> SpawnedMeteredWorkerV1<C> {
                 return Err(host_failure(failure(
                     r,
                     ModuleCallErrorCode::Interrupted,
-                    "worker failure decode work",
+                    "worker failure text work",
                 )));
             }
             let text = String::from_utf8(detail).map_err(|_| {
                 host_failure(failure(
                     r,
                     ModuleCallErrorCode::InvalidOutput,
-                    "worker failure utf8",
+                    "worker failure UTF8",
                 ))
             })?;
             if host_cancelled.load(Ordering::Acquire) || cancelled() {
                 return Err(host_failure(failure(
                     r,
                     ModuleCallErrorCode::Interrupted,
-                    "worker failure cancellation",
+                    "worker final cancellation",
                 )));
             }
             return Err(WorkerExecutionErrorV1::Vm(ModuleCallFailure {
                 module_id: short(&r.module_id),
                 trace_id: short(&r.trace_id),
                 code,
-                detail: short(&text),
+                detail: text,
             }));
         }
         receiver
@@ -458,6 +443,23 @@ impl<C> SpawnedMeteredWorkerV1<C> {
             undelivered: None,
             trap_fuel: None,
         }))
+    }
+}
+
+impl<C> SpawnedMeteredWorkerV1<C> {
+    pub fn wait_v1(
+        mut self,
+        host_cancelled: &AtomicBool,
+        sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+        work: &mut impl FnMut(u64, u64) -> bool,
+    ) -> MeteredWorkerOutcomeV1 {
+        loop {
+            if let Some(outcome) = self.try_poll_v1(host_cancelled, sink, cancelled, work) {
+                return outcome;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
     }
 }
 
@@ -678,7 +680,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         };
         let Ok(stdin_file) = OpenOptions::new()
             .read(true)
-            .custom_flags(0x20000)
+            .custom_flags(O_NOFOLLOW_LINUX)
             .open(&request_path)
         else {
             return fail(
@@ -802,5 +804,105 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             ModuleCallErrorCode::SandboxUnavailable,
             "usage worker unsupported on this platform",
         ))
+    }
+}
+
+#[cfg(all(
+    test,
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+mod tests {
+    use super::*;
+    use oasis7_wasm_abi::ModuleLimits;
+    use std::{
+        io::Write,
+        os::unix::process::ExitStatusExt,
+        process::ExitStatus,
+        sync::Arc,
+        time::{Duration, Instant},
+    };
+
+    struct DummySink;
+    impl ModuleRawOutputSinkV1 for DummySink {
+        fn consume_output(&mut self, _bytes: &[u8]) -> Result<(), ModuleCallFailure> {
+            panic!("unexpected success frame");
+        }
+    }
+
+    #[test]
+    fn read_usage_file_preserves_non_trap_vm_failure_detail_above_256_bytes() {
+        let dir_path = std::env::temp_dir().join(format!(
+            "oasis7-spawned-unit-{}-long-detail",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir_path);
+        std::fs::create_dir_all(&dir_path).unwrap();
+        let directory = SpawnTempDir(Some(dir_path.clone()));
+        let result_path = dir_path.join("result");
+        let long_detail = "vm-non-trap-failure-".to_owned() + &"d".repeat(330);
+        assert_eq!(long_detail.len(), 350);
+
+        {
+            let mut file = std::fs::File::create(&result_path).unwrap();
+            let mut header = [0u8; 9];
+            header[0] = super::encode_failure(&ModuleCallErrorCode::OutOfFuel);
+            header[1..].copy_from_slice(&(long_detail.len() as u64).to_be_bytes());
+            file.write_all(&header).unwrap();
+            file.write_all(long_detail.as_bytes()).unwrap();
+            file.flush().unwrap();
+        }
+
+        let worker = SpawnedMeteredWorkerV1 {
+            process: None,
+            directory,
+            result_path,
+            response_max: 4096,
+            request_hash: [0x11; 32],
+            meta_request: ModuleCallRequest {
+                module_id: "mod-unit".into(),
+                wasm_hash: "00".repeat(32),
+                trace_id: "trace-unit".into(),
+                entrypoint: String::new(),
+                input: Vec::new(),
+                wasm_bytes: Arc::from(&[][..]),
+                limits: ModuleLimits {
+                    max_mem_bytes: 1 << 20,
+                    max_gas: 4096,
+                    max_output_bytes: 4096,
+                    max_effects: 8,
+                    max_emits: 8,
+                    max_call_rate: 8,
+                },
+            },
+            wall_time: Duration::from_secs(5),
+            started_at: Instant::now(),
+            _charge: (),
+        };
+
+        let stop = AtomicBool::new(false);
+        let mut sink = DummySink;
+        let outcome = worker.consume_exited_response(
+            ExitStatus::from_raw(0),
+            &stop,
+            &mut sink,
+            &mut || false,
+            &mut |_, _| true,
+        );
+        match outcome {
+            MeteredWorkerOutcomeV1::Failed(MeteredWorkerFailureV1 {
+                cause: WorkerExecutionErrorV1::Vm(vm),
+                trap_fuel: None,
+                undelivered: None,
+            }) => {
+                assert_eq!(vm.code, ModuleCallErrorCode::OutOfFuel);
+                assert_eq!(vm.detail.len(), 350);
+                assert_eq!(vm.detail, long_detail);
+            }
+            other => panic!("expected Vm failure with 350-byte detail, got {other:?}"),
+        }
+        drop(worker);
+        assert!(!dir_path.exists());
     }
 }

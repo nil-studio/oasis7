@@ -10,8 +10,9 @@ use oasis7_wasm_abi::{
     ModuleCallRequest, ModuleLimits, module_raw_output::ModuleRawOutputSinkV1,
 };
 use oasis7_wasm_executor::bounded_worker::{
-    BoundedWorkerSandboxV1, MeteredWorkerOutcomeV1, SpawnedMeteredWorkerStartV1,
-    SpawnedMeteredWorkerV1, WorkerExecutableV1, WorkerExecutionErrorV1, WorkerLimitsV1,
+    BoundedWorkerSandboxV1, MeteredWorkerFailureV1, MeteredWorkerOutcomeV1,
+    SpawnedMeteredWorkerStartV1, SpawnedMeteredWorkerV1, WorkerExecutableV1,
+    WorkerExecutionErrorV1, WorkerLimitsV1,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -365,5 +366,180 @@ fn abort_drop_timeout_and_fixture_rejection_reap_children_and_free_reservations(
     // Dropping the untouched in-flight sibling kills & reaps its OS child before releasing charge.
     drop(dropped_sibling);
     assert!(!pid_alive(pid_dropped));
+    assert_eq!(pool.used.load(Ordering::Acquire), baseline);
+}
+
+#[test]
+fn replay_mismatch_trap_long_vm_detail_saturation_and_tempdir_cleanup() {
+    let pool = Pool {
+        used: AtomicUsize::new(0),
+        limit: 2 << 30,
+    };
+    let alloc = Allocator(&pool);
+    let (file, _bin_charge) = sealed_fixture(&alloc);
+    let baseline = pool.used.load(Ordering::Acquire);
+    let stop = AtomicBool::new(false);
+    let mut sandbox = BoundedWorkerSandboxV1 {
+        executable: WorkerExecutableV1::SealedFd(&file),
+        allocator: &alloc,
+        limits: limits(10_000),
+        cancelled: &stop,
+    };
+
+    // 1. Replay digest mismatch fails closed before spawning any OS child.
+    {
+        let req = build_request("replay-mismatch", 0xa0, 0, 1024);
+        let err = match sandbox.spawn_replayed_usage_v1(
+            &req,
+            [0xff; 32],
+            &mut || false,
+            &mut |_, _| true,
+        ) {
+            SpawnedMeteredWorkerStartV1::Failed(err) => err,
+            SpawnedMeteredWorkerStartV1::Spawned(_) => panic!("wrong replay digest must fail"),
+        };
+        match err.cause {
+            WorkerExecutionErrorV1::Host(h) => {
+                assert_eq!(
+                    h.legacy_failure().code,
+                    ModuleCallErrorCode::SandboxUnavailable
+                );
+            }
+            other => panic!("expected Host failure, got {other:?}"),
+        }
+        assert_eq!(pool.used.load(Ordering::Acquire), baseline);
+    }
+
+    // 2. TRAP_TAG (`unreachable`) preserves exact `trap_fuel` and `Vm` failure parity with serial.
+    {
+        let trap_wasm = wat::parse_str(
+            r#"(module (memory (export "memory") 1)
+            (func (export "alloc") (param i32) (result i32) i32.const 1024)
+            (func (export "call") (param i32 i32) (result i32 i32)
+              unreachable))"#,
+        )
+        .unwrap();
+        let req = ModuleCallRequest {
+            module_id: "mod.trap".into(),
+            wasm_hash: Sha256::digest(&trap_wasm)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+            trace_id: "trap-parity".into(),
+            entrypoint: "call".into(),
+            input: vec![0xa0],
+            wasm_bytes: Arc::from(trap_wasm),
+            limits: ModuleLimits {
+                max_mem_bytes: 1 << 20,
+                max_gas: 4096,
+                max_output_bytes: 4096,
+                max_effects: 0,
+                max_emits: 0,
+                max_call_rate: 1,
+            },
+        };
+        let mut s1 = Sink::default();
+        let serial =
+            sandbox.call_to_audited_usage_v1(&req, &mut s1, &mut || false, &mut |_, _| true);
+        let mut s2 = Sink::default();
+        let spawned =
+            expect_spawned(sandbox.spawn_audited_usage_v1(&req, &mut || false, &mut |_, _| true))
+                .wait_v1(&stop, &mut s2, &mut || false, &mut |_, _| true);
+        let (
+            MeteredWorkerOutcomeV1::Failed(serial_err),
+            MeteredWorkerOutcomeV1::Failed(spawned_err),
+        ) = (serial, spawned)
+        else {
+            panic!("expected trap failure on both paths");
+        };
+        assert!(serial_err.trap_fuel.is_some());
+        assert_eq!(spawned_err.trap_fuel, serial_err.trap_fuel);
+        match (serial_err.cause, spawned_err.cause) {
+            (WorkerExecutionErrorV1::Vm(a), WorkerExecutionErrorV1::Vm(b)) => {
+                assert_eq!(a, b);
+            }
+            other => panic!("expected matching Vm failures, got {other:?}"),
+        }
+    }
+
+    // 3. Non-TRAP_TAG VM failure (OutOfFuel) preserves exact Vm error classification and detail
+    // byte-for-byte with serial `call_to_audited_usage_v1` (with `trap_fuel == None`).
+    {
+        let req = build_request("out-of-fuel-parity", 0xa0, 10_000, 32);
+        let mut s1 = Sink::default();
+        let serial =
+            sandbox.call_to_audited_usage_v1(&req, &mut s1, &mut || false, &mut |_, _| true);
+        let mut s2 = Sink::default();
+        let spawned =
+            expect_spawned(sandbox.spawn_audited_usage_v1(&req, &mut || false, &mut |_, _| true))
+                .wait_v1(&stop, &mut s2, &mut || false, &mut |_, _| true);
+        match (serial, spawned) {
+            (
+                MeteredWorkerOutcomeV1::Failed(MeteredWorkerFailureV1 {
+                    cause: WorkerExecutionErrorV1::Vm(a),
+                    trap_fuel: None,
+                    undelivered: None,
+                }),
+                MeteredWorkerOutcomeV1::Failed(MeteredWorkerFailureV1 {
+                    cause: WorkerExecutionErrorV1::Vm(b),
+                    trap_fuel: None,
+                    undelivered: None,
+                }),
+            ) => {
+                assert_eq!(a.code, ModuleCallErrorCode::OutOfFuel);
+                assert_eq!(a, b);
+            }
+            other => panic!("expected matching OutOfFuel Vm failures, got {other:?}"),
+        }
+    }
+
+    // 4. Exact fuel saturation (`fuel_used == fuel_limit`) is rejected before calling `sink`.
+    {
+        let probe_req = build_request("sat-probe", 0xa5, 4, 4096);
+        let mut probe_sink = Sink::default();
+        let exact_fuel = match expect_spawned(sandbox.spawn_audited_usage_v1(
+            &probe_req,
+            &mut || false,
+            &mut |_, _| true,
+        ))
+        .wait_v1(&stop, &mut probe_sink, &mut || false, &mut |_, _| true)
+        {
+            MeteredWorkerOutcomeV1::Delivered(f) => f.usage.fuel_used,
+            other => panic!("probe failed: {other:?}"),
+        };
+        assert!(exact_fuel > 0);
+        let sat_req = build_request("sat-probe", 0xa5, 4, exact_fuel);
+        let mut sat_sink = Sink::default();
+        let sat_outcome =
+            expect_spawned(
+                sandbox.spawn_audited_usage_v1(&sat_req, &mut || false, &mut |_, _| true),
+            )
+            .wait_v1(&stop, &mut sat_sink, &mut || false, &mut |_, _| true);
+        assert_eq!(sat_sink.calls, 0);
+        match sat_outcome {
+            MeteredWorkerOutcomeV1::Failed(err) => {
+                assert!(err.undelivered.is_none());
+                match err.cause {
+                    WorkerExecutionErrorV1::Host(h) => {
+                        assert_eq!(
+                            h.legacy_failure().code,
+                            ModuleCallErrorCode::SandboxUnavailable
+                        );
+                    }
+                    other => panic!("expected Host SandboxUnavailable, got {other:?}"),
+                }
+            }
+            other => panic!("saturated fuel must fail closed, got {other:?}"),
+        }
+    }
+
+    // 5. Verify zero `/tmp/oasis7-spawned-worker-<pid>-*` directories remain leaked.
+    let prefix = format!("oasis7-spawned-worker-{}-", std::process::id());
+    let leaked: Vec<_> = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+        .collect();
+    assert!(leaked.is_empty(), "leaked worker tempdirs: {leaked:?}");
     assert_eq!(pool.used.load(Ordering::Acquire), baseline);
 }
