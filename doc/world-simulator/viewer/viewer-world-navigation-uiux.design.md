@@ -21,65 +21,65 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） |
 | --- | --- | --- |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 锚点导航；打开目标面板并管理返回焦点，不赋予控制权 | [R-NAV-01](viewer-world-navigation-uiux.design.md#r-nav-01) |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 锚点导航；打开目标面板并管理返回焦点，不赋予控制权 | [R-NAV-01](viewer-world-navigation-uiux.design.md#r-nav-01) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 只打开已有 Diagnostics；不是第四个主玩法页 | [R-NAV-02](viewer-world-navigation-uiux.design.md#r-nav-02) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 现有入口和 en/zh；不新增世界选择器或设置中心 | [R-NAV-03](viewer-world-navigation-uiux.design.md#r-nav-03) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 现有入口和 en/zh；不新增世界选择器或设置中心 | [R-NAV-03](viewer-world-navigation-uiux.design.md#r-nav-03) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | entity-search 过滤现有获准对象；空快照/同步中/无匹配分开 | [R-TARGET-01](viewer-world-navigation-uiux.design.md#r-target-01) |
-| [REQ-ENTRY-PERFORMANCE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-performance-001)；Trace refs: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251 | entity-search 过滤现有获准对象；空快照/同步中/无匹配分开 | [R-TARGET-01](viewer-world-navigation-uiux.design.md#r-target-01) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | applySelection 仅改变观察目标；对象身份不授予控制权 | [R-TARGET-02](viewer-world-navigation-uiux.design.md#r-target-02) |
-| [REQ-ENTRY-PERFORMANCE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-performance-001)；Trace refs: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251 | 有限挂载条目，scope 变化重置页；分页不删除源对象或改世界事实 | [R-TARGET-03](viewer-world-navigation-uiux.design.md#r-target-03) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 连接、hello、snapshot、auth sync 与可见计数分别说明；不制造 Agent | [R-TARGET-04](viewer-world-navigation-uiux.design.md#r-target-04) |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 连接、hello、snapshot、auth sync 与可见计数分别说明；不制造 Agent | [R-TARGET-04](viewer-world-navigation-uiux.design.md#r-target-04) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | lazy disclosure；缺明细/授权收窄/lastError 分开，raw JSON 不成为完整字段承诺 | [R-TARGET-05](viewer-world-navigation-uiux.design.md#r-target-05) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | lazy disclosure；缺明细/授权收窄/lastError 分开，raw JSON 不成为完整字段承诺 | [R-TARGET-05](viewer-world-navigation-uiux.design.md#r-target-05) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | world/stage、尺度、连接、目标与反馈分别显示；未知位置不伪造 | [R-WORLD-01](viewer-world-navigation-uiux.design.md#r-world-01) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | world/stage、尺度、连接、目标与反馈分别显示；未知位置不伪造 | [R-WORLD-01](viewer-world-navigation-uiux.design.md#r-world-01) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 推荐只提示；direct actions 仅已映射现有种类；控制与busy gate 必须成立 | [R-WORLD-02](viewer-world-navigation-uiux.design.md#r-world-02) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 推荐只提示；direct actions 仅已映射现有种类；控制与busy gate 必须成立 | [R-WORLD-02](viewer-world-navigation-uiux.design.md#r-world-02) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 保留原主体/阶段/原因/下一步；观察 B 不把 A 结果改给 B | [R-WORLD-03](viewer-world-navigation-uiux.design.md#r-world-03) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 保留原主体/阶段/原因/下一步；观察 B 不把 A 结果改给 B | [R-WORLD-03](viewer-world-navigation-uiux.design.md#r-world-03) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 图形就绪/真实 hit target 受 renderer contract 限定；不把装饰位置当权威 | [R-WORLD-04](viewer-world-navigation-uiux.design.md#r-world-04) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 图形就绪/真实 hit target 受 renderer contract 限定；不把装饰位置当权威 | [R-WORLD-04](viewer-world-navigation-uiux.design.md#r-world-04) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 显式 focus mode；保留 Command/Diagnostics/退出与当前决策上下文 | [R-WORLD-05](viewer-world-navigation-uiux.design.md#r-world-05) |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 显式 focus mode；保留 Command/Diagnostics/退出与当前决策上下文 | [R-WORLD-05](viewer-world-navigation-uiux.design.md#r-world-05) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 按需打开；聊天仍服从当前主体与控制边界，不是第二权限模式 | [R-WORLD-06](viewer-world-navigation-uiux.design.md#r-world-06) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 按需打开；聊天仍服从当前主体与控制边界，不是第二权限模式 | [R-WORLD-06](viewer-world-navigation-uiux.design.md#r-world-06) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | keyboard/hover/focus restoration；热点仅描述获准对象 | [R-WORLD-07](viewer-world-navigation-uiux.design.md#r-world-07) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | keyboard/hover/focus restoration；热点仅描述获准对象 | [R-WORLD-07](viewer-world-navigation-uiux.design.md#r-world-07) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | authoritative projection 与同锚点偏移；选择不产生世界动作 | [R-WORLD-08](viewer-world-navigation-uiux.design.md#r-world-08) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 关系必须有当前 runtime authority；fixture overlay 与正式世界绘制分开 | [R-WORLD-09](viewer-world-navigation-uiux.design.md#r-world-09) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 关系必须有当前 runtime authority；fixture overlay 与正式世界绘制分开 | [R-WORLD-09](viewer-world-navigation-uiux.design.md#r-world-09) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | world_view capability；complete/partial/unknown、budget_limited 和 source_frozen 显示 | [R-SPACE-01](viewer-world-navigation-uiux.design.md#r-space-01) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | world_view capability；complete/partial/unknown、budget_limited 和 source_frozen 显示 | [R-SPACE-01](viewer-world-navigation-uiux.design.md#r-space-01) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 只有当前获准可信位置才能 locate/follow；失去位置自动停止跟随 | [R-SPACE-02](viewer-world-navigation-uiux.design.md#r-space-02) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 只有当前获准可信位置才能 locate/follow；失去位置自动停止跟随 | [R-SPACE-02](viewer-world-navigation-uiux.design.md#r-space-02) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | geometry_source 与 freshness；无可信位置不提供地图定位 | [R-SPACE-03](viewer-world-navigation-uiux.design.md#r-space-03) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 现有关系与有效端点；route inspection 不提交移动/转运 | [R-SPACE-04](viewer-world-navigation-uiux.design.md#r-space-04) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 授权 aggregate/member_count；范围汇总不代表拥有或可操作 | [R-SPACE-05](viewer-world-navigation-uiux.design.md#r-space-05) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | event source_cut/world/reorg 与可信位置匹配；非完整历史 | [R-SPACE-06](viewer-world-navigation-uiux.design.md#r-space-06) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | event source_cut/world/reorg 与可信位置匹配；非完整历史 | [R-SPACE-06](viewer-world-navigation-uiux.design.md#r-space-06) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | world feed 是环境上下文，不是个人行动结果；状态区分 replay/reorg/gap/unavailable | [R-FEED-01](viewer-world-navigation-uiux.design.md#r-feed-01) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | world feed 是环境上下文，不是个人行动结果；状态区分 replay/reorg/gap/unavailable | [R-FEED-01](viewer-world-navigation-uiux.design.md#r-feed-01) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | gap 重载与 unavailable 重试分开；不改 Live/Playback profile、不补造成功 | [R-FEED-02](viewer-world-navigation-uiux.design.md#r-feed-02) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 仅 explicit receipt_ref 链接回执；模块需当前授权实体解析成功 | [R-FEED-03](viewer-world-navigation-uiux.design.md#r-feed-03) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 仅 explicit receipt_ref 链接回执；模块需当前授权实体解析成功 | [R-FEED-03](viewer-world-navigation-uiux.design.md#r-feed-03) |
-| [REQ-ENTRY-PERFORMANCE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-performance-002)；Trace refs: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae | descriptor/download/verify/compile/prepare/ready 分层；retry graphics 不重发玩法动作 | [R-DIAG-01](viewer-world-navigation-uiux.design.md#r-diag-01) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | descriptor/download/verify/compile/prepare/ready 分层；retry graphics 不重发玩法动作 | [R-DIAG-01](viewer-world-navigation-uiux.design.md#r-diag-01) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 原始诊断次级；DTO 动态字段不声称枚举穷尽；scope 变化清理旧私有图形 | [R-DIAG-02](viewer-world-navigation-uiux.design.md#r-diag-02) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 原始诊断次级；DTO 动态字段不声称枚举穷尽；scope 变化清理旧私有图形 | [R-DIAG-02](viewer-world-navigation-uiux.design.md#r-diag-02) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | phase-1 期望 contract 与 provider actual check 分列 | [R-DIAG-03](viewer-world-navigation-uiux.design.md#r-diag-03) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | account/session/admission/runtime/control 各自状态，不合并成已完成 | [R-DIAG-04](viewer-world-navigation-uiux.design.md#r-diag-04) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | action capability/reason 与 prompt/chat feedback 分开；事件不代签本人动作 | [R-DIAG-05](viewer-world-navigation-uiux.design.md#r-diag-05) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | action capability/reason 与 prompt/chat feedback 分开；事件不代签本人动作 | [R-DIAG-05](viewer-world-navigation-uiux.design.md#r-diag-05) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | server-validated capability，pending/refused/expired/revoked 分开；失败关闭不变权威 | [R-DIRECTOR-01](viewer-world-navigation-uiux.design.md#r-director-01) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | server-validated capability，pending/refused/expired/revoked 分开；失败关闭不变权威 | [R-DIRECTOR-01](viewer-world-navigation-uiux.design.md#r-director-01) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 显式展开；外点或 Escape 关闭，说明不是可执行世界按钮 | [R-NAV-04](viewer-world-navigation-uiux.design.md#r-nav-04) |
-| [REQ-PROMPT-006](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-006)；Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07 | Escape 先关抽屉再退出；IME composing/229 不截断输入，焦点返回原 invoker | [R-WORLD-10](viewer-world-navigation-uiux.design.md#r-world-10) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | Escape 先关抽屉再退出；IME composing/229 不截断输入，焦点返回原 invoker | [R-WORLD-10](viewer-world-navigation-uiux.design.md#r-world-10) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 动态生成路径由 finalize-software-safe-build.mjs 将此源复制至 webgl2/pixel_world_bridge.js；pointer/click/drag/wheel 只委托 WASM 图形交互，不提交世界动作；生成产物和运行未验证 | [R-WORLD-11](viewer-world-navigation-uiux.design.md#r-world-11) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 动态生成路径由 finalize-software-safe-build.mjs 将此源复制至 webgl2/pixel_world_bridge.js；pointer/click/drag/wheel 只委托 WASM 图形交互，不提交世界动作；生成产物和运行未验证 | [R-WORLD-11](viewer-world-navigation-uiux.design.md#r-world-11) |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 锚点导航；打开目标面板并管理返回焦点，不赋予控制权 | [R-NAV-01][r42] |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 锚点导航；打开目标面板并管理返回焦点，不赋予控制权 | [R-NAV-01][r42] |
+| [REQ-AGENT-STAGE-001][r9]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 只打开已有 Diagnostics；不是第四个主玩法页 | [R-NAV-02][r61] |
+| [REQ-ENTRY-MODE-001][r19]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 现有入口和 en/zh；不新增世界选择器或设置中心 | [R-NAV-03][r43] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 现有入口和 en/zh；不新增世界选择器或设置中心 | [R-NAV-03][r43] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | entity-search 过滤现有获准对象；空快照/同步中/无匹配分开 | [R-TARGET-01][r20] |
+| [REQ-ENTRY-PERFORMANCE-001][r10]；Trace refs: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251 | entity-search 过滤现有获准对象；空快照/同步中/无匹配分开 | [R-TARGET-01][r20] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | applySelection 仅改变观察目标；对象身份不授予控制权 | [R-TARGET-02][r52] |
+| [REQ-ENTRY-PERFORMANCE-001][r10]；Trace refs: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251 | 有限挂载条目，scope 变化重置页；分页不删除源对象或改世界事实 | [R-TARGET-03][r53] |
+| [REQ-ENTRY-MODE-002][r12]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 连接、hello、snapshot、auth sync 与可见计数分别说明；不制造 Agent | [R-TARGET-04][r21] |
+| [REQ-AGENT-SURFACE-004][r18]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 连接、hello、snapshot、auth sync 与可见计数分别说明；不制造 Agent | [R-TARGET-04][r21] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | lazy disclosure；缺明细/授权收窄/lastError 分开，raw JSON 不成为完整字段承诺 | [R-TARGET-05][r22] |
+| [REQ-AGENT-SURFACE-003][r7]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | lazy disclosure；缺明细/授权收窄/lastError 分开，raw JSON 不成为完整字段承诺 | [R-TARGET-05][r22] |
+| [REQ-AGENT-STAGE-001][r9]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | world/stage、尺度、连接、目标与反馈分别显示；未知位置不伪造 | [R-WORLD-01][r23] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | world/stage、尺度、连接、目标与反馈分别显示；未知位置不伪造 | [R-WORLD-01][r23] |
+| [REQ-AGENT-STAGE-001][r9]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 推荐只提示；direct actions 仅已映射现有种类；控制与busy gate 必须成立 | [R-WORLD-02][r24] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 推荐只提示；direct actions 仅已映射现有种类；控制与busy gate 必须成立 | [R-WORLD-02][r24] |
+| [REQ-AGENT-SURFACE-003][r7]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 保留原主体/阶段/原因/下一步；观察 B 不把 A 结果改给 B | [R-WORLD-03][r25] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 保留原主体/阶段/原因/下一步；观察 B 不把 A 结果改给 B | [R-WORLD-03][r25] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 图形就绪/真实 hit target 受 renderer contract 限定；不把装饰位置当权威 | [R-WORLD-04][r26] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 图形就绪/真实 hit target 受 renderer contract 限定；不把装饰位置当权威 | [R-WORLD-04][r26] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 显式 focus mode；保留 Command/Diagnostics/退出与当前决策上下文 | [R-WORLD-05][r27] |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 显式 focus mode；保留 Command/Diagnostics/退出与当前决策上下文 | [R-WORLD-05][r27] |
+| [REQ-AGENT-STAGE-001][r9]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 按需打开；聊天仍服从当前主体与控制边界，不是第二权限模式 | [R-WORLD-06][r28] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 按需打开；聊天仍服从当前主体与控制边界，不是第二权限模式 | [R-WORLD-06][r28] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | keyboard/hover/focus restoration；热点仅描述获准对象 | [R-WORLD-07][r29] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | keyboard/hover/focus restoration；热点仅描述获准对象 | [R-WORLD-07][r29] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | authoritative projection 与同锚点偏移；选择不产生世界动作 | [R-WORLD-08][r54] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 关系必须有当前 runtime authority；fixture overlay 与正式世界绘制分开 | [R-WORLD-09][r30] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 关系必须有当前 runtime authority；fixture overlay 与正式世界绘制分开 | [R-WORLD-09][r30] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | world_view capability；complete/partial/unknown、budget_limited 和 source_frozen 显示 | [R-SPACE-01][r31] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | world_view capability；complete/partial/unknown、budget_limited 和 source_frozen 显示 | [R-SPACE-01][r31] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 只有当前获准可信位置才能 locate/follow；失去位置自动停止跟随 | [R-SPACE-02][r32] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 只有当前获准可信位置才能 locate/follow；失去位置自动停止跟随 | [R-SPACE-02][r32] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | geometry_source 与 freshness；无可信位置不提供地图定位 | [R-SPACE-03][r55] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 现有关系与有效端点；route inspection 不提交移动/转运 | [R-SPACE-04][r56] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 授权 aggregate/member_count；范围汇总不代表拥有或可操作 | [R-SPACE-05][r57] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | event source_cut/world/reorg 与可信位置匹配；非完整历史 | [R-SPACE-06][r33] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | event source_cut/world/reorg 与可信位置匹配；非完整历史 | [R-SPACE-06][r33] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | world feed 是环境上下文，不是个人行动结果；状态区分 replay/reorg/gap/unavailable | [R-FEED-01][r37] |
+| [REQ-AGENT-SURFACE-002][r8]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | world feed 是环境上下文，不是个人行动结果；状态区分 replay/reorg/gap/unavailable | [R-FEED-01][r37] |
+| [REQ-AGENT-SURFACE-002][r8]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | gap 重载与 unavailable 重试分开；不改 Live/Playback profile、不补造成功 | [R-FEED-02][r58] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 仅 explicit receipt_ref 链接回执；模块需当前授权实体解析成功 | [R-FEED-03][r38] |
+| [REQ-AGENT-SURFACE-003][r7]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 仅 explicit receipt_ref 链接回执；模块需当前授权实体解析成功 | [R-FEED-03][r38] |
+| [REQ-ENTRY-PERFORMANCE-002][r16]；Trace refs: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae | descriptor/download/verify/compile/prepare/ready 分层；retry graphics 不重发玩法动作 | [R-DIAG-01][r39] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | descriptor/download/verify/compile/prepare/ready 分层；retry graphics 不重发玩法动作 | [R-DIAG-01][r39] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 原始诊断次级；DTO 动态字段不声称枚举穷尽；scope 变化清理旧私有图形 | [R-DIAG-02][r40] |
+| [REQ-AGENT-SURFACE-003][r7]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 原始诊断次级；DTO 动态字段不声称枚举穷尽；scope 变化清理旧私有图形 | [R-DIAG-02][r40] |
+| [REQ-AGENT-SURFACE-002][r8]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | phase-1 期望 contract 与 provider actual check 分列 | [R-DIAG-03][r59] |
+| [REQ-ENTRY-MODE-002][r12]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | account/session/admission/runtime/control 各自状态，不合并成已完成 | [R-DIAG-04][r60] |
+| [REQ-AGENT-SURFACE-002][r8]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | action capability/reason 与 prompt/chat feedback 分开；事件不代签本人动作 | [R-DIAG-05][r41] |
+| [REQ-AGENT-SURFACE-003][r7]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | action capability/reason 与 prompt/chat feedback 分开；事件不代签本人动作 | [R-DIAG-05][r41] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | server-validated capability，pending/refused/expired/revoked 分开；失败关闭不变权威 | [R-DIRECTOR-01][r17] |
+| [REQ-AGENT-SURFACE-002][r8]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | server-validated capability，pending/refused/expired/revoked 分开；失败关闭不变权威 | [R-DIRECTOR-01][r17] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 显式展开；外点或 Escape 关闭，说明不是可执行世界按钮 | [R-NAV-04][r62] |
+| [REQ-PROMPT-006][r36]；Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07 | Escape 先关抽屉再退出；IME composing/229 不截断输入，焦点返回原 invoker | [R-WORLD-10][r34] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | Escape 先关抽屉再退出；IME composing/229 不截断输入，焦点返回原 invoker | [R-WORLD-10][r34] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | 动态生成路径由 finalize-software-safe-build.mjs 将此源复制至 webgl2/pixel_world_bridge.js；pointer/click/drag/wheel 只委托 WASM 图形交互，不提交世界动作；生成产物和运行未验证 | [R-WORLD-11][r35] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | 动态生成路径由 finalize-software-safe-build.mjs 将此源复制至 webgl2/pixel_world_bridge.js；pointer/click/drag/wheel 只委托 WASM 图形交互，不提交世界动作；生成产物和运行未验证 | [R-WORLD-11][r35] |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -146,7 +146,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 适用条件：entity-search 过滤现有获准对象；空快照/同步中/无匹配分开。
 
 - 表示：`normal_frame`。
-- [具体frame](assets/ui-ux/full-function/world-diagnostics/W01-world-targets.svg#targets)；区域：targets。
+- [具体frame][r15]；区域：targets。
 - 已画状态：location selected。
 - 字段：getSelectedSearch, lists.agents, lists.locations。
 - 动作：filter。
@@ -159,7 +159,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 适用条件：applySelection 仅改变观察目标；对象身份不授予控制权。
 
 - 表示：`normal_frame`。
-- [具体frame](assets/ui-ux/full-function/world-diagnostics/W01-world-targets.svg#targets)；区域：targets。
+- [具体frame][r15]；区域：targets。
 - 已画状态：selected location。
 - 字段：location.name/id, profile.radius_cm, resources, selectedKind/id。
 - 动作：applySelection。
@@ -171,7 +171,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[target_list_window.jsx:1–52](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/target_list_window.jsx#L1-L52)。
 - 适用条件：有限挂载条目，scope 变化重置页；分页不删除源对象或改世界事实。
 
-- [具体frame](assets/ui-ux/full-function/world-diagnostics/W01-world-targets.svg#targets)；区域：targets。
+- [具体frame][r15]；区域：targets。
 - 已画状态：first of multiple pages。
 - 字段：PAGE_SIZE=50, filterKey, scopeKey, page, items.length。
 - 动作：Previous, Next。
@@ -248,7 +248,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[pixel_world_host.jsx:39–217](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L39-L217)。
 - 适用条件：图形就绪/真实 hit target 受 renderer contract 限定；不把装饰位置当权威。
 
-- [具体frame](assets/ui-ux/full-function/world-diagnostics/W10-renderer-states.svg#ready)；区域：ready。
+- [具体frame][r49]；区域：ready。
 - 已画状态：ready region。
 - 字段：renderState, cameraState, selection。
 - 动作：canvas input。
@@ -401,10 +401,10 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - [具体frame](assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#loading)；区域：loading。
 - [具体frame](assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#empty)；区域：empty。
-- [具体frame](assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#ready)；区域：ready。
+- [具体frame][r50]；区域：ready。
 - [具体frame](assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#replay)；区域：replay。
-- [具体frame](assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#gap)；区域：gap。
-- [具体frame](assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#unavailable)；区域：unavailable。
+- [具体frame][r51]；区域：gap。
+- [具体frame][r47]；区域：unavailable。
 - 已画状态：loading, empty, ready, replay, gap, unavailable。
 - 字段：status, events, worldId, reorgEpoch, event_seq, summary, kind, major_event。
 - 动作：fold/unfold。
@@ -416,8 +416,8 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[world_feed_panel.jsx:175–197](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx#L175-L197)。
 - 实现/条件：`conditional_current`；gap 重载与 unavailable 重试分开；不改 Live/Playback profile、不补造成功。
 
-- [具体frame](assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#gap)；区域：gap。
-- [具体frame](assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#unavailable)；区域：unavailable。
+- [具体frame][r51]；区域：gap。
+- [具体frame][r47]；区域：unavailable。
 - 已画状态：gap reload, unavailable retry。
 - 字段：snapshotReloadRequired, gapReason, unavailableReason。
 - 动作：Reload authoritative snapshot, Retry World Feed。
@@ -429,7 +429,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[world_feed_panel.jsx:198–272](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx#L198-L272)。
 - 实现/条件：`conditional_current`；仅 explicit receipt_ref 链接回执；模块需当前授权实体解析成功。
 
-- [具体frame](assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#ready)；区域：ready。
+- [具体frame][r50]；区域：ready。
 - 已画状态：both conditional actions supplied。
 - 字段：receipt_ref, resolved module.id。
 - 动作：View explicit receipt, Locate module。
@@ -442,7 +442,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 适用条件：descriptor/download/verify/compile/prepare/ready 分层；retry graphics 不重发玩法动作。
 
 - [具体frame](assets/ui-ux/full-function/world-diagnostics/W10-renderer-states.svg#loading)；区域：loading。
-- [具体frame](assets/ui-ux/full-function/world-diagnostics/W10-renderer-states.svg#ready)；区域：ready。
+- [具体frame][r49]；区域：ready。
 - [具体frame](assets/ui-ux/full-function/world-diagnostics/W10-renderer-states.svg#unavailable)；区域：unavailable。
 - 已画状态：loading, ready, unavailable。
 - 字段：rendererStatus, rendererFatal.code/message, asset state。
@@ -573,11 +573,11 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 
 | 原条款 | 完整画面及具体区域 | 此次补齐与边界 |
 | --- | --- | --- |
-| [R-WORLD-02](#r-world-02)、[R-WORLD-03](#r-world-03)、[R-WORLD-07](#r-world-07)、[R-WORLD-10](#r-world-10) | [16 · 844×390 Command 展开](assets/ui-ux/16-low-height-command-expanded.svg#command-drawer)，同视口保留 `original-receipt` | 观察 B、C 的未提交草稿、A 的未知原结果分离；正文 16 px、44 px 控件、关闭/原因/发送与恢复可达。关闭不取消 A；非模态抽屉不锁 Tab，回到 Command 导航。图示 Chat 服务未配置，不从渲染成功或对象选择推出可发送 |
+| [R-WORLD-02](#r-world-02)、[R-WORLD-03][r63]、[R-WORLD-07](#r-world-07)、[R-WORLD-10](#r-world-10) | [16 · 844×390 Command 展开](assets/ui-ux/16-low-height-command-expanded.svg#command-drawer)，同视口保留 `original-receipt` | 观察 B、C 的未提交草稿、A 的未知原结果分离；正文 16 px、44 px 控件、关闭/原因/发送与恢复可达。关闭不取消 A；非模态抽屉不锁 Tab，回到 Command 导航。图示 Chat 服务未配置，不从渲染成功或对象选择推出可发送 |
 | [R-TARGET-02](#r-target-02)、[R-TARGET-03](#r-target-03)、[R-WORLD-09](#r-world-09)、[R-SPACE-02](#r-space-02)、[R-SPACE-03](#r-space-03) | [17 · 1440×900 同位候选与未知位置](assets/ui-ux/17-dense-and-unknown-targets.svg#targets-drawer)，`selected-unknown-c` 与 `unknown-target-context` | A/B/D 同位候选合并为一个集合标记；已选 C 未知位置只有获准文字，无假坐标、定位或跟随。“已加载 4 个”限于当前获准的部分范围。候选移除、位置失效/冲突与键盘逐项选择仍需真实验证；不把地点锚点当 Agent 精确位置 |
-| [R-DIAG-01](#r-diag-01)、[R-WORLD-03](#r-world-03)、[R-SPACE-03](#r-space-03) | [18 · 390×844 图形失败文本路径](assets/ui-ux/18-renderer-text-recovery.svg#viewport)，`renderer-unavailable`、`authorized-text-target` 与 `next-move-original-receipt` | 世界连接可用、图形不可用、B 位置未知、A 原结果未知并存。只保留当前获准的文本与安全控制，显式图形重试不重放世界请求；恢复前重新核验授权，不保留旧图命中或绘制 JS 替代世界 |
+| [R-DIAG-01](#r-diag-01)、[R-WORLD-03][r63]、[R-SPACE-03](#r-space-03) | [18 · 390×844 图形失败文本路径](assets/ui-ux/18-renderer-text-recovery.svg#viewport)，`renderer-unavailable`、`authorized-text-target` 与 `next-move-original-receipt` | 世界连接可用、图形不可用、B 位置未知、A 原结果未知并存。只保留当前获准的文本与安全控制，显式图形重试不重放世界请求；恢复前重新核验授权，不保留旧图命中或绘制 JS 替代世界 |
 
-16–18 的“查询原结果”是查询确实获准时的 shell 恢复设计目标；现有 Action Receipt 的字段/控件仍以 [R-WORLD-03](#r-world-03) 为准，不能据稿新增当前组件查询按钮、`next_step` 字段或读取权限。16/17 沿用侧向按需展开，18 沿用窄屏单路线；没有引入第二默认布局或 Player/Director 混用。200% 文字、长 CJK、软键盘、焦点、真实渲染失败及恢复竞态不由静态几何证明。
+16–18 的“查询原结果”是查询确实获准时的 shell 恢复设计目标；现有 Action Receipt 的字段/控件仍以 [R-WORLD-03][r63] 为准，不能据稿新增当前组件查询按钮、`next_step` 字段或读取权限。16/17 沿用侧向按需展开，18 沿用窄屏单路线；没有引入第二默认布局或 Player/Director 混用。200% 文字、长 CJK、软键盘、焦点、真实渲染失败及恢复竞态不由静态几何证明。
 
 ## 10. 兼容、迁移与回滚
 
@@ -593,65 +593,65 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID |
 | --- | --- | --- | --- |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-NAV-01](viewer-world-navigation-uiux.design.md#r-nav-01) | 锚点导航；打开目标面板并管理返回焦点，不赋予控制权 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [R-NAV-01](viewer-world-navigation-uiux.design.md#r-nav-01) | 锚点导航；打开目标面板并管理返回焦点，不赋予控制权 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-NAV-02](viewer-world-navigation-uiux.design.md#r-nav-02) | 只打开已有 Diagnostics；不是第四个主玩法页 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-NAV-03](viewer-world-navigation-uiux.design.md#r-nav-03) | 现有入口和 en/zh；不新增世界选择器或设置中心 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-NAV-03](viewer-world-navigation-uiux.design.md#r-nav-03) | 现有入口和 en/zh；不新增世界选择器或设置中心 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-TARGET-01](viewer-world-navigation-uiux.design.md#r-target-01) | entity-search 过滤现有获准对象；空快照/同步中/无匹配分开 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-ENTRY-PERFORMANCE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-performance-001)；Trace refs: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251 | [R-TARGET-01](viewer-world-navigation-uiux.design.md#r-target-01) | entity-search 过滤现有获准对象；空快照/同步中/无匹配分开 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-TARGET-02](viewer-world-navigation-uiux.design.md#r-target-02) | applySelection 仅改变观察目标；对象身份不授予控制权 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-ENTRY-PERFORMANCE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-performance-001)；Trace refs: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251 | [R-TARGET-03](viewer-world-navigation-uiux.design.md#r-target-03) | 有限挂载条目，scope 变化重置页；分页不删除源对象或改世界事实 | [target_list_window.test.jsx](../../../crates/oasis7_viewer/software_safe_src/target_list_window.test.jsx) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-TARGET-04](viewer-world-navigation-uiux.design.md#r-target-04) | 连接、hello、snapshot、auth sync 与可见计数分别说明；不制造 Agent | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [R-TARGET-04](viewer-world-navigation-uiux.design.md#r-target-04) | 连接、hello、snapshot、auth sync 与可见计数分别说明；不制造 Agent | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-TARGET-05](viewer-world-navigation-uiux.design.md#r-target-05) | lazy disclosure；缺明细/授权收窄/lastError 分开，raw JSON 不成为完整字段承诺 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-TARGET-05](viewer-world-navigation-uiux.design.md#r-target-05) | lazy disclosure；缺明细/授权收窄/lastError 分开，raw JSON 不成为完整字段承诺 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-WORLD-01](viewer-world-navigation-uiux.design.md#r-world-01) | world/stage、尺度、连接、目标与反馈分别显示；未知位置不伪造 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-WORLD-01](viewer-world-navigation-uiux.design.md#r-world-01) | world/stage、尺度、连接、目标与反馈分别显示；未知位置不伪造 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-WORLD-02](viewer-world-navigation-uiux.design.md#r-world-02) | 推荐只提示；direct actions 仅已映射现有种类；控制与busy gate 必须成立 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-WORLD-02](viewer-world-navigation-uiux.design.md#r-world-02) | 推荐只提示；direct actions 仅已映射现有种类；控制与busy gate 必须成立 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-WORLD-03](viewer-world-navigation-uiux.design.md#r-world-03) | 保留原主体/阶段/原因/下一步；观察 B 不把 A 结果改给 B | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-WORLD-03](viewer-world-navigation-uiux.design.md#r-world-03) | 保留原主体/阶段/原因/下一步；观察 B 不把 A 结果改给 B | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-WORLD-04](viewer-world-navigation-uiux.design.md#r-world-04) | 图形就绪/真实 hit target 受 renderer contract 限定；不把装饰位置当权威 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-WORLD-04](viewer-world-navigation-uiux.design.md#r-world-04) | 图形就绪/真实 hit target 受 renderer contract 限定；不把装饰位置当权威 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-WORLD-05](viewer-world-navigation-uiux.design.md#r-world-05) | 显式 focus mode；保留 Command/Diagnostics/退出与当前决策上下文 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [R-WORLD-05](viewer-world-navigation-uiux.design.md#r-world-05) | 显式 focus mode；保留 Command/Diagnostics/退出与当前决策上下文 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-WORLD-06](viewer-world-navigation-uiux.design.md#r-world-06) | 按需打开；聊天仍服从当前主体与控制边界，不是第二权限模式 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-WORLD-06](viewer-world-navigation-uiux.design.md#r-world-06) | 按需打开；聊天仍服从当前主体与控制边界，不是第二权限模式 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-WORLD-07](viewer-world-navigation-uiux.design.md#r-world-07) | keyboard/hover/focus restoration；热点仅描述获准对象 | [pixel_world_hotspot.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_hotspot.test.jsx) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-WORLD-07](viewer-world-navigation-uiux.design.md#r-world-07) | keyboard/hover/focus restoration；热点仅描述获准对象 | [pixel_world_hotspot.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_hotspot.test.jsx) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-WORLD-08](viewer-world-navigation-uiux.design.md#r-world-08) | authoritative projection 与同锚点偏移；选择不产生世界动作 | [pixel_world_renderer_targets.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_renderer_targets.test.jsx) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-WORLD-09](viewer-world-navigation-uiux.design.md#r-world-09) | 关系必须有当前 runtime authority；fixture overlay 与正式世界绘制分开 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-WORLD-09](viewer-world-navigation-uiux.design.md#r-world-09) | 关系必须有当前 runtime authority；fixture overlay 与正式世界绘制分开 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-SPACE-01](viewer-world-navigation-uiux.design.md#r-space-01) | world_view capability；complete/partial/unknown、budget_limited 和 source_frozen 显示 | [pixel_world_world_view_explorer.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_world_view_explorer.test.jsx) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-SPACE-01](viewer-world-navigation-uiux.design.md#r-space-01) | world_view capability；complete/partial/unknown、budget_limited 和 source_frozen 显示 | [pixel_world_world_view_explorer.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_world_view_explorer.test.jsx) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-SPACE-02](viewer-world-navigation-uiux.design.md#r-space-02) | 只有当前获准可信位置才能 locate/follow；失去位置自动停止跟随 | [pixel_world_world_view_explorer.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_world_view_explorer.test.jsx) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-SPACE-02](viewer-world-navigation-uiux.design.md#r-space-02) | 只有当前获准可信位置才能 locate/follow；失去位置自动停止跟随 | [pixel_world_world_view_explorer.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_world_view_explorer.test.jsx) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-SPACE-03](viewer-world-navigation-uiux.design.md#r-space-03) | geometry_source 与 freshness；无可信位置不提供地图定位 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-SPACE-04](viewer-world-navigation-uiux.design.md#r-space-04) | 现有关系与有效端点；route inspection 不提交移动/转运 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-SPACE-05](viewer-world-navigation-uiux.design.md#r-space-05) | 授权 aggregate/member_count；范围汇总不代表拥有或可操作 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-SPACE-06](viewer-world-navigation-uiux.design.md#r-space-06) | event source_cut/world/reorg 与可信位置匹配；非完整历史 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-SPACE-06](viewer-world-navigation-uiux.design.md#r-space-06) | event source_cut/world/reorg 与可信位置匹配；非完整历史 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-FEED-01](viewer-world-navigation-uiux.design.md#r-feed-01) | world feed 是环境上下文，不是个人行动结果；状态区分 replay/reorg/gap/unavailable | [world_feed_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.test.jsx) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-FEED-01](viewer-world-navigation-uiux.design.md#r-feed-01) | world feed 是环境上下文，不是个人行动结果；状态区分 replay/reorg/gap/unavailable | [world_feed_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.test.jsx) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-FEED-02](viewer-world-navigation-uiux.design.md#r-feed-02) | gap 重载与 unavailable 重试分开；不改 Live/Playback profile、不补造成功 | [world_feed_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.test.jsx) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-FEED-03](viewer-world-navigation-uiux.design.md#r-feed-03) | 仅 explicit receipt_ref 链接回执；模块需当前授权实体解析成功 | [world_feed_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.test.jsx) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-FEED-03](viewer-world-navigation-uiux.design.md#r-feed-03) | 仅 explicit receipt_ref 链接回执；模块需当前授权实体解析成功 | [world_feed_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.test.jsx) |
-| [REQ-ENTRY-PERFORMANCE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-performance-002)；Trace refs: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae | [R-DIAG-01](viewer-world-navigation-uiux.design.md#r-diag-01) | descriptor/download/verify/compile/prepare/ready 分层；retry graphics 不重发玩法动作 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-DIAG-01](viewer-world-navigation-uiux.design.md#r-diag-01) | descriptor/download/verify/compile/prepare/ready 分层；retry graphics 不重发玩法动作 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-DIAG-02](viewer-world-navigation-uiux.design.md#r-diag-02) | 原始诊断次级；DTO 动态字段不声称枚举穷尽；scope 变化清理旧私有图形 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-DIAG-02](viewer-world-navigation-uiux.design.md#r-diag-02) | 原始诊断次级；DTO 动态字段不声称枚举穷尽；scope 变化清理旧私有图形 | [pixel_world_host.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-DIAG-03](viewer-world-navigation-uiux.design.md#r-diag-03) | phase-1 期望 contract 与 provider actual check 分列 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-DIAG-04](viewer-world-navigation-uiux.design.md#r-diag-04) | account/session/admission/runtime/control 各自状态，不合并成已完成 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-DIAG-05](viewer-world-navigation-uiux.design.md#r-diag-05) | action capability/reason 与 prompt/chat feedback 分开；事件不代签本人动作 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-DIAG-05](viewer-world-navigation-uiux.design.md#r-diag-05) | action capability/reason 与 prompt/chat feedback 分开；事件不代签本人动作 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-DIRECTOR-01](viewer-world-navigation-uiux.design.md#r-director-01) | server-validated capability，pending/refused/expired/revoked 分开；失败关闭不变权威 | [director_capability_controller.test.js](../../../crates/oasis7_viewer/software_safe_src/director_capability_controller.test.js) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-DIRECTOR-01](viewer-world-navigation-uiux.design.md#r-director-01) | server-validated capability，pending/refused/expired/revoked 分开；失败关闭不变权威 | [director_capability_controller.test.js](../../../crates/oasis7_viewer/software_safe_src/director_capability_controller.test.js) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-NAV-04](viewer-world-navigation-uiux.design.md#r-nav-04) | 显式展开；外点或 Escape 关闭，说明不是可执行世界按钮 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-006](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-006)；Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07 | [R-WORLD-10](viewer-world-navigation-uiux.design.md#r-world-10) | Escape 先关抽屉再退出；IME composing/229 不截断输入，焦点返回原 invoker | [pixel_world_focus_controller.test.js](../../../crates/oasis7_viewer/software_safe_src/pixel_world_focus_controller.test.js) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-WORLD-10](viewer-world-navigation-uiux.design.md#r-world-10) | Escape 先关抽屉再退出；IME composing/229 不截断输入，焦点返回原 invoker | [pixel_world_focus_controller.test.js](../../../crates/oasis7_viewer/software_safe_src/pixel_world_focus_controller.test.js) |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003)；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-WORLD-11](viewer-world-navigation-uiux.design.md#r-world-11) | 动态生成路径由 finalize-software-safe-build.mjs 将此源复制至 webgl2/pixel_world_bridge.js；pointer/click/drag/wheel 只委托 WASM 图形交互，不提交世界动作；生成产物和运行未验证 | [pixel_world_runtime_module_wasm.test.js](../../../crates/oasis7_viewer/software_safe_src/pixel_world_runtime_module_wasm.test.js) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-WORLD-11](viewer-world-navigation-uiux.design.md#r-world-11) | 动态生成路径由 finalize-software-safe-build.mjs 将此源复制至 webgl2/pixel_world_bridge.js；pointer/click/drag/wheel 只委托 WASM 图形交互，不提交世界动作；生成产物和运行未验证 | [pixel_world_runtime_module_wasm.test.js](../../../crates/oasis7_viewer/software_safe_src/pixel_world_runtime_module_wasm.test.js) |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-NAV-01][r42] | 锚点导航；打开目标面板并管理返回焦点，不赋予控制权 | [Viewer Target QA][r4] |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [R-NAV-01][r42] | 锚点导航；打开目标面板并管理返回焦点，不赋予控制权 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-001][r9]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-NAV-02][r61] | 只打开已有 Diagnostics；不是第四个主玩法页 | [Viewer Target QA][r4] |
+| [REQ-ENTRY-MODE-001][r19]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-NAV-03][r43] | 现有入口和 en/zh；不新增世界选择器或设置中心 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-NAV-03][r43] | 现有入口和 en/zh；不新增世界选择器或设置中心 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-TARGET-01][r20] | entity-search 过滤现有获准对象；空快照/同步中/无匹配分开 | [Viewer Target QA][r4] |
+| [REQ-ENTRY-PERFORMANCE-001][r10]；Trace refs: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251 | [R-TARGET-01][r20] | entity-search 过滤现有获准对象；空快照/同步中/无匹配分开 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-TARGET-02][r52] | applySelection 仅改变观察目标；对象身份不授予控制权 | [Viewer Target QA][r4] |
+| [REQ-ENTRY-PERFORMANCE-001][r10]；Trace refs: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251 | [R-TARGET-03][r53] | 有限挂载条目，scope 变化重置页；分页不删除源对象或改世界事实 | [target_list_window.test.jsx](../../../crates/oasis7_viewer/software_safe_src/target_list_window.test.jsx) |
+| [REQ-ENTRY-MODE-002][r12]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-TARGET-04][r21] | 连接、hello、snapshot、auth sync 与可见计数分别说明；不制造 Agent | [Viewer Target QA][r4] |
+| [REQ-AGENT-SURFACE-004][r18]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [R-TARGET-04][r21] | 连接、hello、snapshot、auth sync 与可见计数分别说明；不制造 Agent | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-TARGET-05][r22] | lazy disclosure；缺明细/授权收窄/lastError 分开，raw JSON 不成为完整字段承诺 | [Viewer Target QA][r4] |
+| [REQ-AGENT-SURFACE-003][r7]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-TARGET-05][r22] | lazy disclosure；缺明细/授权收窄/lastError 分开，raw JSON 不成为完整字段承诺 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-001][r9]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-WORLD-01][r23] | world/stage、尺度、连接、目标与反馈分别显示；未知位置不伪造 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-WORLD-01][r23] | world/stage、尺度、连接、目标与反馈分别显示；未知位置不伪造 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-001][r9]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-WORLD-02][r24] | 推荐只提示；direct actions 仅已映射现有种类；控制与busy gate 必须成立 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-WORLD-02][r24] | 推荐只提示；direct actions 仅已映射现有种类；控制与busy gate 必须成立 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-SURFACE-003][r7]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-WORLD-03][r25] | 保留原主体/阶段/原因/下一步；观察 B 不把 A 结果改给 B | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-WORLD-03][r25] | 保留原主体/阶段/原因/下一步；观察 B 不把 A 结果改给 B | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-WORLD-04][r26] | 图形就绪/真实 hit target 受 renderer contract 限定；不把装饰位置当权威 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-WORLD-04][r26] | 图形就绪/真实 hit target 受 renderer contract 限定；不把装饰位置当权威 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-WORLD-05][r27] | 显式 focus mode；保留 Command/Diagnostics/退出与当前决策上下文 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [R-WORLD-05][r27] | 显式 focus mode；保留 Command/Diagnostics/退出与当前决策上下文 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-STAGE-001][r9]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-WORLD-06][r28] | 按需打开；聊天仍服从当前主体与控制边界，不是第二权限模式 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-WORLD-06][r28] | 按需打开；聊天仍服从当前主体与控制边界，不是第二权限模式 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-WORLD-07][r29] | keyboard/hover/focus restoration；热点仅描述获准对象 | [pixel_world_hotspot.test.jsx][r48] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-WORLD-07][r29] | keyboard/hover/focus restoration；热点仅描述获准对象 | [pixel_world_hotspot.test.jsx][r48] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-WORLD-08][r54] | authoritative projection 与同锚点偏移；选择不产生世界动作 | [pixel_world_renderer_targets.test.jsx](../../../crates/oasis7_viewer/software_safe_src/pixel_world_renderer_targets.test.jsx) |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-WORLD-09][r30] | 关系必须有当前 runtime authority；fixture overlay 与正式世界绘制分开 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-WORLD-09][r30] | 关系必须有当前 runtime authority；fixture overlay 与正式世界绘制分开 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-SPACE-01][r31] | world_view capability；complete/partial/unknown、budget_limited 和 source_frozen 显示 | [pixel_world_world_view_explorer.test.jsx][r14] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-SPACE-01][r31] | world_view capability；complete/partial/unknown、budget_limited 和 source_frozen 显示 | [pixel_world_world_view_explorer.test.jsx][r14] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-SPACE-02][r32] | 只有当前获准可信位置才能 locate/follow；失去位置自动停止跟随 | [pixel_world_world_view_explorer.test.jsx][r14] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-SPACE-02][r32] | 只有当前获准可信位置才能 locate/follow；失去位置自动停止跟随 | [pixel_world_world_view_explorer.test.jsx][r14] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-SPACE-03][r55] | geometry_source 与 freshness；无可信位置不提供地图定位 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-SPACE-04][r56] | 现有关系与有效端点；route inspection 不提交移动/转运 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-SPACE-05][r57] | 授权 aggregate/member_count；范围汇总不代表拥有或可操作 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-SPACE-06][r33] | event source_cut/world/reorg 与可信位置匹配；非完整历史 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-SPACE-06][r33] | event source_cut/world/reorg 与可信位置匹配；非完整历史 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-FEED-01][r37] | world feed 是环境上下文，不是个人行动结果；状态区分 replay/reorg/gap/unavailable | [world_feed_panel.test.jsx][r13] |
+| [REQ-AGENT-SURFACE-002][r8]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-FEED-01][r37] | world feed 是环境上下文，不是个人行动结果；状态区分 replay/reorg/gap/unavailable | [world_feed_panel.test.jsx][r13] |
+| [REQ-AGENT-SURFACE-002][r8]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-FEED-02][r58] | gap 重载与 unavailable 重试分开；不改 Live/Playback profile、不补造成功 | [world_feed_panel.test.jsx][r13] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-FEED-03][r38] | 仅 explicit receipt_ref 链接回执；模块需当前授权实体解析成功 | [world_feed_panel.test.jsx][r13] |
+| [REQ-AGENT-SURFACE-003][r7]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-FEED-03][r38] | 仅 explicit receipt_ref 链接回执；模块需当前授权实体解析成功 | [world_feed_panel.test.jsx][r13] |
+| [REQ-ENTRY-PERFORMANCE-002][r16]；Trace refs: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae | [R-DIAG-01][r39] | descriptor/download/verify/compile/prepare/ready 分层；retry graphics 不重发玩法动作 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-DIAG-01][r39] | descriptor/download/verify/compile/prepare/ready 分层；retry graphics 不重发玩法动作 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-STAGE-002][r3]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-DIAG-02][r40] | 原始诊断次级；DTO 动态字段不声称枚举穷尽；scope 变化清理旧私有图形 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-SURFACE-003][r7]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-DIAG-02][r40] | 原始诊断次级；DTO 动态字段不声称枚举穷尽；scope 变化清理旧私有图形 | [pixel_world_host.test.jsx][r6] |
+| [REQ-AGENT-SURFACE-002][r8]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-DIAG-03][r59] | phase-1 期望 contract 与 provider actual check 分列 | [Viewer Target QA][r4] |
+| [REQ-ENTRY-MODE-002][r12]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-DIAG-04][r60] | account/session/admission/runtime/control 各自状态，不合并成已完成 | [Viewer Target QA][r4] |
+| [REQ-AGENT-SURFACE-002][r8]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-DIAG-05][r41] | action capability/reason 与 prompt/chat feedback 分开；事件不代签本人动作 | [Viewer Target QA][r4] |
+| [REQ-AGENT-SURFACE-003][r7]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-DIAG-05][r41] | action capability/reason 与 prompt/chat feedback 分开；事件不代签本人动作 | [Viewer Target QA][r4] |
+| [REQ-AGENT-STAGE-005][r5]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-DIRECTOR-01][r17] | server-validated capability，pending/refused/expired/revoked 分开；失败关闭不变权威 | [director_capability_controller.test.js][r45] |
+| [REQ-AGENT-SURFACE-002][r8]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-DIRECTOR-01][r17] | server-validated capability，pending/refused/expired/revoked 分开；失败关闭不变权威 | [director_capability_controller.test.js][r45] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-NAV-04][r62] | 显式展开；外点或 Escape 关闭，说明不是可执行世界按钮 | [Viewer Target QA][r4] |
+| [REQ-PROMPT-006][r36]；Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07 | [R-WORLD-10][r34] | Escape 先关抽屉再退出；IME composing/229 不截断输入，焦点返回原 invoker | [pixel_world_focus_controller.test.js][r46] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-WORLD-10][r34] | Escape 先关抽屉再退出；IME composing/229 不截断输入，焦点返回原 invoker | [pixel_world_focus_controller.test.js][r46] |
+| [REQ-AGENT-STAGE-003][r1]；Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf | [R-WORLD-11][r35] | 动态生成路径由 finalize-software-safe-build.mjs 将此源复制至 webgl2/pixel_world_bridge.js；pointer/click/drag/wheel 只委托 WASM 图形交互，不提交世界动作；生成产物和运行未验证 | [pixel_world_runtime_module_wasm.test.js][r44] |
+| [REQ-AGENT-STAGE-004][r2]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-WORLD-11][r35] | 动态生成路径由 finalize-software-safe-build.mjs 将此源复制至 webgl2/pixel_world_bridge.js；pointer/click/drag/wheel 只委托 WASM 图形交互，不提交世界动作；生成产物和运行未验证 | [pixel_world_runtime_module_wasm.test.js][r44] |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -659,3 +659,67 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 - 本主题的具体frame及字段/动作/状态关系见随稿覆盖目录；未画状态明确保留text_spec_only，不能从概览推导。
 - 动态DTO、未知action集合、部署能力、原生桌面及真实世界结果链仍待各专业owner在获准环境验证。
 - 需求设计关系只覆盖表中适用范围，不自动将产品状态升为已覆盖；未核实的专业协议或目标CRUD保持明确缺口。
+
+[r1]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003
+[r2]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004
+[r3]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002
+[r4]: viewer-manual.manual.md#target-qa-evidence-checklist
+[r5]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005
+[r6]: ../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.test.jsx
+[r7]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003
+[r8]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002
+[r9]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001
+[r10]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-performance-001
+[r11]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001
+[r12]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002
+[r13]: ../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.test.jsx
+[r14]: ../../../crates/oasis7_viewer/software_safe_src/pixel_world_world_view_explorer.test.jsx
+[r15]: assets/ui-ux/full-function/world-diagnostics/W01-world-targets.svg#targets
+[r16]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-performance-002
+[r17]: viewer-world-navigation-uiux.design.md#r-director-01
+[r18]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004
+[r19]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001
+[r20]: viewer-world-navigation-uiux.design.md#r-target-01
+[r21]: viewer-world-navigation-uiux.design.md#r-target-04
+[r22]: viewer-world-navigation-uiux.design.md#r-target-05
+[r23]: viewer-world-navigation-uiux.design.md#r-world-01
+[r24]: viewer-world-navigation-uiux.design.md#r-world-02
+[r25]: viewer-world-navigation-uiux.design.md#r-world-03
+[r26]: viewer-world-navigation-uiux.design.md#r-world-04
+[r27]: viewer-world-navigation-uiux.design.md#r-world-05
+[r28]: viewer-world-navigation-uiux.design.md#r-world-06
+[r29]: viewer-world-navigation-uiux.design.md#r-world-07
+[r30]: viewer-world-navigation-uiux.design.md#r-world-09
+[r31]: viewer-world-navigation-uiux.design.md#r-space-01
+[r32]: viewer-world-navigation-uiux.design.md#r-space-02
+[r33]: viewer-world-navigation-uiux.design.md#r-space-06
+[r34]: viewer-world-navigation-uiux.design.md#r-world-10
+[r35]: viewer-world-navigation-uiux.design.md#r-world-11
+[r36]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-006
+[r37]: viewer-world-navigation-uiux.design.md#r-feed-01
+[r38]: viewer-world-navigation-uiux.design.md#r-feed-03
+[r39]: viewer-world-navigation-uiux.design.md#r-diag-01
+[r40]: viewer-world-navigation-uiux.design.md#r-diag-02
+[r41]: viewer-world-navigation-uiux.design.md#r-diag-05
+[r42]: viewer-world-navigation-uiux.design.md#r-nav-01
+[r43]: viewer-world-navigation-uiux.design.md#r-nav-03
+[r44]: ../../../crates/oasis7_viewer/software_safe_src/pixel_world_runtime_module_wasm.test.js
+[r45]: ../../../crates/oasis7_viewer/software_safe_src/director_capability_controller.test.js
+[r46]: ../../../crates/oasis7_viewer/software_safe_src/pixel_world_focus_controller.test.js
+[r47]: assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#unavailable
+[r48]: ../../../crates/oasis7_viewer/software_safe_src/pixel_world_hotspot.test.jsx
+[r49]: assets/ui-ux/full-function/world-diagnostics/W10-renderer-states.svg#ready
+[r50]: assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#ready
+[r51]: assets/ui-ux/full-function/world-diagnostics/W06-feed-states.svg#gap
+[r52]: viewer-world-navigation-uiux.design.md#r-target-02
+[r53]: viewer-world-navigation-uiux.design.md#r-target-03
+[r54]: viewer-world-navigation-uiux.design.md#r-world-08
+[r55]: viewer-world-navigation-uiux.design.md#r-space-03
+[r56]: viewer-world-navigation-uiux.design.md#r-space-04
+[r57]: viewer-world-navigation-uiux.design.md#r-space-05
+[r58]: viewer-world-navigation-uiux.design.md#r-feed-02
+[r59]: viewer-world-navigation-uiux.design.md#r-diag-03
+[r60]: viewer-world-navigation-uiux.design.md#r-diag-04
+[r61]: viewer-world-navigation-uiux.design.md#r-nav-02
+[r62]: viewer-world-navigation-uiux.design.md#r-nav-04
+[r63]: #r-world-03

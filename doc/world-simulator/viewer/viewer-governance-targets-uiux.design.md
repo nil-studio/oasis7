@@ -21,47 +21,47 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） |
 | --- | --- | --- |
-| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | 条件目标读面：类别 policy / treasury / charter, 目标对象与规范化效果集合, 事项身份 / 修订 / payload digest, 授权者、grant 与来源 receipt；玩家或受权 Agent 声明 intent；分类器确认规范化效果、保护索引和 authority 来源。 | [GCB-001](#t-gov-01-gcb-001) |
-| [REQ-WR-GCB-002](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002)；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | 条件目标读面：审议与影响说明, 延迟 / 复核的权威时间, 超多数与独立资格快照, 受影响主体独立确认；各独立 producer 分别供审议、延迟、超多数、独立确认、审计、申诉和当前授权；执行者须具本案当前执行权限。 | [GCB-002](#t-gov-01-gcb-002) |
-| [REQ-WR-GCB-003](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003)；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | 条件目标读面：原 matter / approved revision, 通过时目标、范围与允许效果, 当前授权、保护与前置检查, 唯一 ExecutionSlot / payload；当前有 ExecuteGovernedMatter 权限的主体；执行器固定 ExecutionSlot，非任意 operator 或普通投票者。 | [GCB-003](#t-gov-01-gcb-003) |
-| [REQ-WR-GCB-004](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-004)；Trace refs: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd | 条件目标读面：经验证游戏账户, 已批准身份 / signer / wallet 绑定摘要, 锁定 OC / 有界可撤销委托, 控制人聚合资格结果（最小披露）。 | [GCB-004](#t-gov-01-gcb-004) |
-| [REQ-WR-GCB-005](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-005)；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5 | 条件目标读面：外部 OC 转让事实, 事项范围内 lock / snapshot, 退出或解除绑定的当前结果, 有效窗口内原计票历史。 | [GCB-005](#t-gov-01-gcb-005) |
-| [REQ-WR-GCB-006](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-006)；Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8 | 条件目标读面：保护动作与受影响对象, 授权主体 / 来源 / 当前范围, 理由与可公开证据, 生效期限与失效边界。 | [GCB-006](#t-gov-01-gcb-006) |
-| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001)；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | 条件目标读面：区域压力与设施对象, 报价成本 / 取舍 / 快照, 提交与权威设施结果, 有限库存 / 服务消耗；设施动作的当前 capability actor；限 micro_depot 合同，不推广全部区域设施。 | [GR-001](#t-gov-02-gr-001) |
-| [REQ-WR-GR-004](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004)；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | 条件目标读面：proposal / revision / operation, 空间锚定 scope 与前身 charter, 设施 / 物流 / 服务能力证据, 需求交付 / Agent / 资源 / bond；提案者提交证据；local/neighbor/global 各自当前 reviewer；激活器重验 required_review_set。 | [GR-004](#t-gov-02-gr-004) |
-| [REQ-WR-GR-005](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005)；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | 条件目标读面：charter / authority revision, 事项与地方规则适用 scope, OC / 委托 / 控制人资格来源, 持续本地贡献来源与窗口；LocalEligibility producer 供双来源结果；本地决策主体必须满足该 matter/scope 的现行政策。 | [GR-005](#t-gov-02-gr-005) |
-| [REQ-WR-GR-006](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006)；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | 条件目标读面：active / observing / suspended / dissolved, 触发证据与权威观察窗口, 能力收缩、恢复条件与异议, bond 与设施、Agent 处置；授权阶段裁决者；各资产 owner 执行独立子处置，不由汇总页面代签。 | [GR-006](#t-gov-02-gr-006) |
-| [REQ-WR-GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 条件目标读面：地点 / 用途 / 建设权范围, 原取得依据与维护续期, 到期、闲置、违约或公共必要性, 通知、理由、申诉状态。 | [GR-007](#t-gov-02-gr-007) |
-| [REQ-WR-GR-008](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-008)；Trace refs: O7-REQ-17536c7e-c59a-464a-90e8-c36f0330c8f7 | 条件目标读面：service_fee / public_levy 类型, charter 预授权与专项目的, 受益范围、征收依据与主体, 金额 / 资源 / 上限 / 有效期；合法治理/筹资 authority 提供 LevyAuthority；结算主体在当前专项范围内执行，付款方不能自发升级服务合同。 | [GR-008](#t-gov-02-gr-008) |
-| [REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | 条件目标读面：release / artifact 精确身份, 完整 profile payload 承诺, 当前 owner 与审批角色, 能力范围与世界前置；当前 owner 与审批角色分别复核完整 payload；只承接已读 player publication 子范围。 | [GR-002](#t-gov-03-gr-002) |
-| [REQ-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | 条件目标读面：被移除 FROM artifact tuple, 恢复 TO artifact / rollback 来源, 新准入冻结 marker 与理由, 既有 profile / instance 保留；合法 rollback authority；仅停止 exact FROM artifact 新准入，不推导一般撤销/替代。 | [GR-003](#t-gov-03-gr-003) |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 条件目标读面：能力提案与不可变输入, 确定性模拟来源与结果, 试点 scope / 期限 / 资源上限, 试点退出条件与实际结果。 | [GR-009](#t-gov-03-gr-009) |
-| [REQ-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 条件目标读面：能力 / 用途 / 区域, 期限与到期开放条件, 许可 / 版税 / 收益权依据, 维护责任与审计。 | [GR-010](#t-gov-03-gr-010) |
-| [SC32-institution](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-institution)；Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3 | 条件目标读面：Alliance — Compatibility keep, War — Defer, Governance — Kernel keep, EconomicContract — Compatibility keep。 | [SC32-institution](#t-gov-03-sc32-institution) |
-| [SC32-pilot](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-pilot)；Trace refs: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a | 条件目标读面：Alliance 或 EconomicContract 唯一候选, 另一制度保持兼容, 治理批准 manifest / activation, L0 / L1 不可绕过。 | [SC32-pilot](#t-gov-03-sc32-pilot) |
-| [SC32-budgetread](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-budgetread)；Trace refs: O7-REQ-96cb1655-2ca3-445f-af2e-9f113e6f3e8e | 条件目标读面：Agent / Module / System owner, payer 与绑定来源, 能力 scope / 是否计费, quote units 与预算影响。 | [SC32-budgetread](#t-gov-03-sc32-budgetread) |
-| [SC32-budgetcommit](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-budgetcommit)；Trace refs: O7-REQ-70e55a1f-7087-41e8-918d-7d1989c0155a | 条件目标读面：原操作身份与 grant, 执行前预算 / 当前 owner, actual effect 与 debit 关联, authorization receipt / effect completion。 | [SC32-budgetcommit](#t-gov-03-sc32-budgetcommit) |
-| [SC33-extscope](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extscope)；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244 | 条件目标读面：industrial_externality / operational_mitigation, recipe / factory profile 与版本, scope、authority 与有效期, 容量与已有 obligation；profile 声明动作与当前 mitigation authority 同时适用的 owner/scope 主体；不授地方治理权。 | [SC33-extscope](#t-gov-03-sc33-extscope) |
-| [SC33-extdispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extdispose)；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | 条件目标读面：原 root / revision / child, WIP / transit / buffer / terminal, production result 与 disposition refs, contained / held_pending_disposition；原工业/外部性义务的当前合法处置主体；依 profile 支持动作和阶段 sink 边界逐次校验。 | [SC33-extdispose](#t-gov-03-sc33-extdispose) |
-| [REQ-WR-CR-001](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-001)；Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f | 条件目标读面：沟通 / 草稿 / 未接受提议, 各方主体与受权范围, 完整条款与明确接受, 权威校验与 receipt。 | [CR-001](#t-gov-04-cr-001) |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 条件目标读面：服务身份 / 原合同, 已完成 checkpoint 与结果, 未履行范围与责任方, 修复或重新履行。 | [CR-002](#t-gov-04-cr-002) |
-| [REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 条件目标读面：actor / subject / object / action kind, claim summary / confidence / stake risk, 受影响关系与 social surfaces, cooperation / dispute / governance relevance；受当前事实 scope 与共享资格校验的 actor；这里只设计已有 Simulator 只读预览子范围，不启用完整发布/R&D。 | [CR-003](#t-gov-04-cr-003) |
-| [REQ-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-001)；Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | 条件目标读面：organization / case / policy / manifest, Inventory → Obligations → CustodyReturn, Claims → BusinessDisposition → Residual, 每项 owner / held-in-trust contributor；原 appointment authority 且当前治理通过；首版仅 Disposition/CustodyReturn 或明确合格 successor scope 的完整 held-in-trust 返还。 | [OC-001](#t-gov-05-oc-001) |
-| [REQ-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002)；Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | 条件目标读面：Operating / Notified / Protected / Restricted, availability / activity coverage 分列, 权威 C 窗口与暂停原因, 通知记录与保护期；具权利来源的 reclaim/appeal 申请人；独立救济裁决者判定支持范围，不由申请人自行复权。 | [OC-002](#t-gov-05-oc-002) |
-| [REQ-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003)；Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | 条件目标读面：旧 grant / 新候选资格绑定, object / right / action / quantity scope, 重叠范围与 stay / quarantine, 原请求绑定 grant / scope version；当前任命 authority 与通过当前控制绑定/顺位核验并接受的 successor；重叠旧授权原子终止。 | [OC-003](#t-gov-05-oc-003) |
-| [REQ-WR-CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | 条件目标读面：charter 与冲突授权, 参战主体 / 区域范围, 暴露资产与时间窗口, 非参与者保护。 | [CC-001](#t-gov-06-cc-001) |
-| [REQ-WR-CC-002](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002)；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | 条件目标读面：受损对象与损失范围, 保留的玩家 / Agent 身份, 历史 receipt 与原能力, repair / rebuild / pivot / 撤离。 | [CC-002](#t-gov-06-cc-002) |
-| [REQ-WR-CC-003](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 条件目标读面：project / containment / policy / revision, 参与资格与 source claim, contribution accepted / waiting_evidence, milestone 决定与 target revision；有权 owner 开项目；contributor 提供 source claim；受权 evaluator 判证据；项目 authority 应用 milestone；独立复核处理申诉。 | [CC-003](#t-gov-06-cc-003) |
-| [REQ-WR-CC-004](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004)；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d | 条件目标读面：contested occupation 的授权范围, 持续占有与到期冻结, 已成立权利及其 receipt, 物理提取与在途物品。 | [CC-004](#t-gov-06-cc-004) |
-| [REQ-WR-CC-005](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-005)；Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339 | 条件目标读面：刷新竞争机会与区域资格, 生效条件、对象及边界, 同一世界时间线, 玩家 / Agent 身份与核心能力。 | [CC-005](#t-gov-06-cc-005) |
-| [REQ-WR-FI-001](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-001)；Trace refs: O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636 | 条件目标读面：相邻区域身份与空间来源, 探索前置, 物流连通前置, charter 组合准入。 | [FI-001](#t-gov-07-fi-001) |
-| [REQ-WR-FI-002](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-002)；Trace refs: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2 | 条件目标读面：地点 / 用途 / 当前持有人, 未完成开发里程碑, 原期限与剩余范围, 受让人当前资格。 | [FI-002](#t-gov-07-fi-002) |
-| [REQ-WR-FI-003](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-003)；Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e | 条件目标读面：公共规则 / 已结算事实, 最低安全与通行披露, 有界私用 → 公共 baseline, live inventory / routes 的取得依据。 | [FI-003](#t-gov-07-fi-003) |
-| [SC8-dataread](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-dataread)；Trace refs: O7-REQ-6bd89114-455c-490b-9b21-425fa90df866 | 条件目标读面：owner 与 recipient, purpose 与 scope, 当前 grant / 有效性, 来源与预览身份。 | [SC8-dataread](#t-gov-07-sc8-dataread) |
-| [SC8-datacommit](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-datacommit)；Trace refs: O7-REQ-ebcc34f8-5db5-46f7-85fb-30b44b8b797f | 条件目标读面：原提交 / grant / scope, 提交至结算间有效性, 拒绝或待决原因, 实际使用 / 转移。 | [SC8-datacommit](#t-gov-07-sc8-datacommit) |
-| [SC8-datareplay](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-datareplay)；Trace refs: O7-REQ-c549ec3e-5dc6-4e27-9285-4e326b0fc5d3 | 条件目标读面：历史合法使用 / 转移 receipt, 原 owner / recipient / purpose, 当前 grant 撤销状态, 原请求与重复结果。 | [SC8-datareplay](#t-gov-07-sc8-datareplay) |
-| [REQ-WR-GCB-005](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-005)；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5 | 条件目标读面：外部 OC 转让事实, 事项范围内 lock / snapshot, 退出或解除绑定的当前结果, 有效窗口内原计票历史。 | [GCB-005](#t-gov-08-gcb-005) |
-| [REQ-WR-GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 条件目标读面：链上转让规则与链上成本, 世界内资源 / 信用 / 库存 / 合同, 地方 charter 的适用双资格, 工业准入 / 市场 / 紧急保供各自门禁。 | [GR-011](#t-gov-08-gr-011) |
+| [REQ-WR-GCB-001][r23]；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | 条件目标读面：类别 policy / treasury / charter, 目标对象与规范化效果集合, 事项身份 / 修订 / payload digest, 授权者、grant 与来源 receipt；玩家或受权 Agent 声明 intent；分类器确认规范化效果、保护索引和 authority 来源。 | [GCB-001][r61] |
+| [REQ-WR-GCB-002][r24]；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | 条件目标读面：审议与影响说明, 延迟 / 复核的权威时间, 超多数与独立资格快照, 受影响主体独立确认；各独立 producer 分别供审议、延迟、超多数、独立确认、审计、申诉和当前授权；执行者须具本案当前执行权限。 | [GCB-002][r77] |
+| [REQ-WR-GCB-003][r25]；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | 条件目标读面：原 matter / approved revision, 通过时目标、范围与允许效果, 当前授权、保护与前置检查, 唯一 ExecutionSlot / payload；当前有 ExecuteGovernedMatter 权限的主体；执行器固定 ExecutionSlot，非任意 operator 或普通投票者。 | [GCB-003][r78] |
+| [REQ-WR-GCB-004][r26]；Trace refs: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd | 条件目标读面：经验证游戏账户, 已批准身份 / signer / wallet 绑定摘要, 锁定 OC / 有界可撤销委托, 控制人聚合资格结果（最小披露）。 | [GCB-004][r79] |
+| [REQ-WR-GCB-005][r19]；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5 | 条件目标读面：外部 OC 转让事实, 事项范围内 lock / snapshot, 退出或解除绑定的当前结果, 有效窗口内原计票历史。 | [GCB-005][r62] |
+| [REQ-WR-GCB-006][r27]；Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8 | 条件目标读面：保护动作与受影响对象, 授权主体 / 来源 / 当前范围, 理由与可公开证据, 生效期限与失效边界。 | [GCB-006][r80] |
+| [REQ-WR-GR-001][r34]；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | 条件目标读面：区域压力与设施对象, 报价成本 / 取舍 / 快照, 提交与权威设施结果, 有限库存 / 服务消耗；设施动作的当前 capability actor；限 micro_depot 合同，不推广全部区域设施。 | [GR-001][r66] |
+| [REQ-WR-GR-004][r35]；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | 条件目标读面：proposal / revision / operation, 空间锚定 scope 与前身 charter, 设施 / 物流 / 服务能力证据, 需求交付 / Agent / 资源 / bond；提案者提交证据；local/neighbor/global 各自当前 reviewer；激活器重验 required_review_set。 | [GR-004][r81] |
+| [REQ-WR-GR-005][r36]；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | 条件目标读面：charter / authority revision, 事项与地方规则适用 scope, OC / 委托 / 控制人资格来源, 持续本地贡献来源与窗口；LocalEligibility producer 供双来源结果；本地决策主体必须满足该 matter/scope 的现行政策。 | [GR-005][r82] |
+| [REQ-WR-GR-006][r37]；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | 条件目标读面：active / observing / suspended / dissolved, 触发证据与权威观察窗口, 能力收缩、恢复条件与异议, bond 与设施、Agent 处置；授权阶段裁决者；各资产 owner 执行独立子处置，不由汇总页面代签。 | [GR-006][r83] |
+| [REQ-WR-GR-007][r38]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 条件目标读面：地点 / 用途 / 建设权范围, 原取得依据与维护续期, 到期、闲置、违约或公共必要性, 通知、理由、申诉状态。 | [GR-007][r84] |
+| [REQ-WR-GR-008][r39]；Trace refs: O7-REQ-17536c7e-c59a-464a-90e8-c36f0330c8f7 | 条件目标读面：service_fee / public_levy 类型, charter 预授权与专项目的, 受益范围、征收依据与主体, 金额 / 资源 / 上限 / 有效期；合法治理/筹资 authority 提供 LevyAuthority；结算主体在当前专项范围内执行，付款方不能自发升级服务合同。 | [GR-008][r85] |
+| [REQ-WR-GR-002][r40]；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | 条件目标读面：release / artifact 精确身份, 完整 profile payload 承诺, 当前 owner 与审批角色, 能力范围与世界前置；当前 owner 与审批角色分别复核完整 payload；只承接已读 player publication 子范围。 | [GR-002][r67] |
+| [REQ-WR-GR-003][r41]；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | 条件目标读面：被移除 FROM artifact tuple, 恢复 TO artifact / rollback 来源, 新准入冻结 marker 与理由, 既有 profile / instance 保留；合法 rollback authority；仅停止 exact FROM artifact 新准入，不推导一般撤销/替代。 | [GR-003][r86] |
+| [REQ-WR-GR-009][r42]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 条件目标读面：能力提案与不可变输入, 确定性模拟来源与结果, 试点 scope / 期限 / 资源上限, 试点退出条件与实际结果。 | [GR-009][r87] |
+| [REQ-WR-GR-010][r43]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 条件目标读面：能力 / 用途 / 区域, 期限与到期开放条件, 许可 / 版税 / 收益权依据, 维护责任与审计。 | [GR-010][r88] |
+| [SC32-institution][r51]；Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3 | 条件目标读面：Alliance — Compatibility keep, War — Defer, Governance — Kernel keep, EconomicContract — Compatibility keep。 | [SC32-institution][r60] |
+| [SC32-pilot][r58]；Trace refs: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a | 条件目标读面：Alliance 或 EconomicContract 唯一候选, 另一制度保持兼容, 治理批准 manifest / activation, L0 / L1 不可绕过。 | [SC32-pilot][r76] |
+| [SC32-budgetread][r52]；Trace refs: O7-REQ-96cb1655-2ca3-445f-af2e-9f113e6f3e8e | 条件目标读面：Agent / Module / System owner, payer 与绑定来源, 能力 scope / 是否计费, quote units 与预算影响。 | [SC32-budgetread][r64] |
+| [SC32-budgetcommit][r50]；Trace refs: O7-REQ-70e55a1f-7087-41e8-918d-7d1989c0155a | 条件目标读面：原操作身份与 grant, 执行前预算 / 当前 owner, actual effect 与 debit 关联, authorization receipt / effect completion。 | [SC32-budgetcommit][r59] |
+| [SC33-extscope][r56]；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244 | 条件目标读面：industrial_externality / operational_mitigation, recipe / factory profile 与版本, scope、authority 与有效期, 容量与已有 obligation；profile 声明动作与当前 mitigation authority 同时适用的 owner/scope 主体；不授地方治理权。 | [SC33-extscope][r74] |
+| [SC33-extdispose][r53]；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | 条件目标读面：原 root / revision / child, WIP / transit / buffer / terminal, production result 与 disposition refs, contained / held_pending_disposition；原工业/外部性义务的当前合法处置主体；依 profile 支持动作和阶段 sink 边界逐次校验。 | [SC33-extdispose][r65] |
+| [REQ-WR-CR-001][r28]；Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f | 条件目标读面：沟通 / 草稿 / 未接受提议, 各方主体与受权范围, 完整条款与明确接受, 权威校验与 receipt。 | [CR-001][r68] |
+| [REQ-WR-CR-002][r29]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 条件目标读面：服务身份 / 原合同, 已完成 checkpoint 与结果, 未履行范围与责任方, 修复或重新履行。 | [CR-002][r89] |
+| [REQ-WR-CR-003][r30]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 条件目标读面：actor / subject / object / action kind, claim summary / confidence / stake risk, 受影响关系与 social surfaces, cooperation / dispute / governance relevance；受当前事实 scope 与共享资格校验的 actor；这里只设计已有 Simulator 只读预览子范围，不启用完整发布/R&D。 | [CR-003][r90] |
+| [REQ-WR-OC-001][r20]；Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | 条件目标读面：organization / case / policy / manifest, Inventory → Obligations → CustodyReturn, Claims → BusinessDisposition → Residual, 每项 owner / held-in-trust contributor；原 appointment authority 且当前治理通过；首版仅 Disposition/CustodyReturn 或明确合格 successor scope 的完整 held-in-trust 返还。 | [OC-001][r69] |
+| [REQ-WR-OC-002][r21]；Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | 条件目标读面：Operating / Notified / Protected / Restricted, availability / activity coverage 分列, 权威 C 窗口与暂停原因, 通知记录与保护期；具权利来源的 reclaim/appeal 申请人；独立救济裁决者判定支持范围，不由申请人自行复权。 | [OC-002][r91] |
+| [REQ-WR-OC-003][r22]；Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | 条件目标读面：旧 grant / 新候选资格绑定, object / right / action / quantity scope, 重叠范围与 stay / quarantine, 原请求绑定 grant / scope version；当前任命 authority 与通过当前控制绑定/顺位核验并接受的 successor；重叠旧授权原子终止。 | [OC-003][r92] |
+| [REQ-WR-CC-001][r45]；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | 条件目标读面：charter 与冲突授权, 参战主体 / 区域范围, 暴露资产与时间窗口, 非参与者保护。 | [CC-001][r70] |
+| [REQ-WR-CC-002][r46]；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | 条件目标读面：受损对象与损失范围, 保留的玩家 / Agent 身份, 历史 receipt 与原能力, repair / rebuild / pivot / 撤离。 | [CC-002][r93] |
+| [REQ-WR-CC-003][r47]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 条件目标读面：project / containment / policy / revision, 参与资格与 source claim, contribution accepted / waiting_evidence, milestone 决定与 target revision；有权 owner 开项目；contributor 提供 source claim；受权 evaluator 判证据；项目 authority 应用 milestone；独立复核处理申诉。 | [CC-003][r94] |
+| [REQ-WR-CC-004][r48]；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d | 条件目标读面：contested occupation 的授权范围, 持续占有与到期冻结, 已成立权利及其 receipt, 物理提取与在途物品。 | [CC-004][r95] |
+| [REQ-WR-CC-005][r49]；Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339 | 条件目标读面：刷新竞争机会与区域资格, 生效条件、对象及边界, 同一世界时间线, 玩家 / Agent 身份与核心能力。 | [CC-005][r96] |
+| [REQ-WR-FI-001][r31]；Trace refs: O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636 | 条件目标读面：相邻区域身份与空间来源, 探索前置, 物流连通前置, charter 组合准入。 | [FI-001][r71] |
+| [REQ-WR-FI-002][r32]；Trace refs: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2 | 条件目标读面：地点 / 用途 / 当前持有人, 未完成开发里程碑, 原期限与剩余范围, 受让人当前资格。 | [FI-002][r97] |
+| [REQ-WR-FI-003][r33]；Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e | 条件目标读面：公共规则 / 已结算事实, 最低安全与通行披露, 有界私用 → 公共 baseline, live inventory / routes 的取得依据。 | [FI-003][r98] |
+| [SC8-dataread][r57]；Trace refs: O7-REQ-6bd89114-455c-490b-9b21-425fa90df866 | 条件目标读面：owner 与 recipient, purpose 与 scope, 当前 grant / 有效性, 来源与预览身份。 | [SC8-dataread][r75] |
+| [SC8-datacommit][r54]；Trace refs: O7-REQ-ebcc34f8-5db5-46f7-85fb-30b44b8b797f | 条件目标读面：原提交 / grant / scope, 提交至结算间有效性, 拒绝或待决原因, 实际使用 / 转移。 | [SC8-datacommit][r72] |
+| [SC8-datareplay][r55]；Trace refs: O7-REQ-c549ec3e-5dc6-4e27-9285-4e326b0fc5d3 | 条件目标读面：历史合法使用 / 转移 receipt, 原 owner / recipient / purpose, 当前 grant 撤销状态, 原请求与重复结果。 | [SC8-datareplay][r73] |
+| [REQ-WR-GCB-005][r19]；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5 | 条件目标读面：外部 OC 转让事实, 事项范围内 lock / snapshot, 退出或解除绑定的当前结果, 有效窗口内原计票历史。 | [GCB-005][r63] |
+| [REQ-WR-GR-011][r44]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 条件目标读面：链上转让规则与链上成本, 世界内资源 / 信用 / 库存 / 合同, 地方 charter 的适用双资格, 工业准入 / 市场 / 紧急保供各自门禁。 | [GR-011][r99] |
 
 > 卡片默认缩写：`A-CT` = `complete_target`；`A-RO` = `read_boundary_only`；`A-PS` = `partial_subscope`；`D✓/I✗` = 源设计 `已覆盖` / 源实现 `未实现`；`D?/I✗` = 源设计 `未核实` / 源实现 `未实现`；`D?/I?` = 源设计 `未核实` / 源实现 `未核实`；`D~/I~` = 源设计 `部分覆盖` / 源实现 `部分实现`。
 
@@ -95,7 +95,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-01-gcb-001"></a>
 ### 条款 T-GOV-01 / GCB-001
 
-- 唯一上游：[REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b。
+- 唯一上游：[REQ-WR-GCB-001][r23]；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b。
 - 状态：`D✓/I✗`。
 - 角色/条件：玩家或受权 Agent 声明 intent；分类器确认规范化效果、保护索引和 authority 来源。
 - 字段：类别 policy / treasury / charter；目标对象与规范化效果集合；事项身份 / 修订 / payload digest；授权者、grant 与来源 receipt；目标范围 / 能力范围 / 有效区间；route、保护条款、缺项
@@ -110,7 +110,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-01-gcb-002"></a>
 ### 条款 T-GOV-01 / GCB-002
 
-- 唯一上游：[REQ-WR-GCB-002](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002)；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06。
+- 唯一上游：[REQ-WR-GCB-002][r24]；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06。
 - 状态：`D✓/I✗`。
 - 角色/条件：各独立 producer 分别供审议、延迟、超多数、独立确认、审计、申诉和当前授权；执行者须具本案当前执行权限。
 - 字段：审议与影响说明；延迟 / 复核的权威时间；超多数与独立资格快照；受影响主体独立确认；审计主体与结论；申诉处理 / 当前授权 / 连续记录
@@ -125,7 +125,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-01-gcb-003"></a>
 ### 条款 T-GOV-01 / GCB-003
 
-- 唯一上游：[REQ-WR-GCB-003](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003)；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595。
+- 唯一上游：[REQ-WR-GCB-003][r25]；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595。
 - 角色/条件：当前有 ExecuteGovernedMatter 权限的主体；执行器固定 ExecutionSlot，非任意 operator 或普通投票者。
 - 字段：原 matter / approved revision；通过时目标、范围与允许效果；当前授权、保护与前置检查；唯一 ExecutionSlot / payload；已知提交点 / execution receipt；实际效果与后继申诉引用
 - 轴：`A-CT`。
@@ -139,7 +139,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-01-gcb-004"></a>
 ### 条款 T-GOV-01 / GCB-004
 
-- 唯一上游：[REQ-WR-GCB-004](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-004)；Trace refs: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd。
+- 唯一上游：[REQ-WR-GCB-004][r26]；Trace refs: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd。
 - 状态：`D?/I✗`。
 - 字段：经验证游戏账户；已批准身份 / signer / wallet 绑定摘要；锁定 OC / 有界可撤销委托；控制人聚合资格结果（最小披露）；challenge / review / correction 链；原计票、最终结果与 appeal
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B04-GCB-004.svg)。
@@ -151,7 +151,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-01-gcb-005"></a>
 ### 条款 T-GOV-01 / GCB-005
 
-- 唯一上游：[REQ-WR-GCB-005](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-005)；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5。
+- 唯一上游：[REQ-WR-GCB-005][r19]；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5。
 - 字段：外部 OC 转让事实；事项范围内 lock / snapshot；退出或解除绑定的当前结果；有效窗口内原计票历史；独立外部模型服务状态；服务消费与历史记录（非治理）
 - 轴：`A-RO`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B05-GCB-005.svg)。
@@ -162,7 +162,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-01-gcb-006"></a>
 ### 条款 T-GOV-01 / GCB-006
 
-- 唯一上游：[REQ-WR-GCB-006](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-006)；Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8。
+- 唯一上游：[REQ-WR-GCB-006][r27]；Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8。
 - 字段：保护动作与受影响对象；授权主体 / 来源 / 当前范围；理由与可公开证据；生效期限与失效边界；原请求 / 唯一效果 receipt；恢复、复核与申诉入口
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B06-GCB-006.svg)。
 - 动作「执行保护动作」：`contract_blocked`；无精确专业动作与授权合同，不开放冻结/否决/处罚。
@@ -174,7 +174,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-02-gr-001"></a>
 ### 条款 T-GOV-02 / GR-001
 
-- 唯一上游：[REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001)；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8。
+- 唯一上游：[REQ-WR-GR-001][r34]；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8。
 - 状态：`D~/I~`。
 - 角色/条件：设施动作的当前 capability actor；限 micro_depot 合同，不推广全部区域设施。
 - 字段：区域压力与设施对象；报价成本 / 取舍 / 快照；提交与权威设施结果；有限库存 / 服务消耗；维护、耗尽与回收状态；下一次可用恢复或退役选择
@@ -188,7 +188,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-02-gr-004"></a>
 ### 条款 T-GOV-02 / GR-004
 
-- 唯一上游：[REQ-WR-GR-004](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004)；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e。
+- 唯一上游：[REQ-WR-GR-004][r35]；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e。
 - 状态：`D✓/I✗`。
 - 角色/条件：提案者提交证据；local/neighbor/global 各自当前 reviewer；激活器重验 required_review_set。
 - 字段：proposal / revision / operation；空间锚定 scope 与前身 charter；设施 / 物流 / 服务能力证据；需求交付 / Agent / 资源 / bond；本地 / 邻区 / 全局 review set；payload 与唯一创建 receipt
@@ -203,7 +203,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-02-gr-005"></a>
 ### 条款 T-GOV-02 / GR-005
 
-- 唯一上游：[REQ-WR-GR-005](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005)；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb。
+- 唯一上游：[REQ-WR-GR-005][r36]；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb。
 - 状态：`D✓/I✗`。
 - 角色/条件：LocalEligibility producer 供双来源结果；本地决策主体必须满足该 matter/scope 的现行政策。
 - 字段：charter / authority revision；事项与地方规则适用 scope；OC / 委托 / 控制人资格来源；持续本地贡献来源与窗口；eligible / ineligible / unknown 原因；基本通行与独立恢复保护
@@ -218,7 +218,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-02-gr-006"></a>
 ### 条款 T-GOV-02 / GR-006
 
-- 唯一上游：[REQ-WR-GR-006](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006)；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c。
+- 唯一上游：[REQ-WR-GR-006][r37]；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c。
 - 状态：`D✓/I✗`。
 - 角色/条件：授权阶段裁决者；各资产 owner 执行独立子处置，不由汇总页面代签。
 - 字段：active / observing / suspended / dissolved；触发证据与权威观察窗口；能力收缩、恢复条件与异议；bond 与设施、Agent 处置；tenure / 合同 / 身份保留；每对象 pending / applied / child receipt
@@ -233,7 +233,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-02-gr-007"></a>
 ### 条款 T-GOV-02 / GR-007
 
-- 唯一上游：[REQ-WR-GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186。
+- 唯一上游：[REQ-WR-GR-007][r38]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186。
 - 状态：`D?/I✗`。
 - 字段：地点 / 用途 / 建设权范围；原取得依据与维护续期；到期、闲置、违约或公共必要性；通知、理由、申诉状态；迁移 / 回收 / 补偿适用结果；原资产、身份、合同与通行
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B11-GR-007.svg)。
@@ -246,7 +246,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-02-gr-008"></a>
 ### 条款 T-GOV-02 / GR-008
 
-- 唯一上游：[REQ-WR-GR-008](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-008)；Trace refs: O7-REQ-17536c7e-c59a-464a-90e8-c36f0330c8f7。
+- 唯一上游：[REQ-WR-GR-008][r39]；Trace refs: O7-REQ-17536c7e-c59a-464a-90e8-c36f0330c8f7。
 - 状态：源设计 `已覆盖`；源实现 `部分实现`。
 - 角色/条件：合法治理/筹资 authority 提供 LevyAuthority；结算主体在当前专项范围内执行，付款方不能自发升级服务合同。
 - 字段：service_fee / public_levy 类型；charter 预授权与专项目的；受益范围、征收依据与主体；金额 / 资源 / 上限 / 有效期；专项账目、复核与关闭处置；原 assessment / settlement receipt
@@ -261,7 +261,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-03-gr-002"></a>
 ### 条款 T-GOV-03 / GR-002
 
-- 唯一上游：[REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911。
+- 唯一上游：[REQ-WR-GR-002][r40]；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911。
 - 状态：`D~/I~`。
 - 角色/条件：当前 owner 与审批角色分别复核完整 payload；只承接已读 player publication 子范围。
 - 字段：release / artifact 精确身份；完整 profile payload 承诺；当前 owner 与审批角色；能力范围与世界前置；发布 / 激活各自结果；权威 publication receipt
@@ -276,7 +276,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-03-gr-003"></a>
 ### 条款 T-GOV-03 / GR-003
 
-- 唯一上游：[REQ-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965。
+- 唯一上游：[REQ-WR-GR-003][r41]；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965。
 - 状态：`D~/I~`。
 - 角色/条件：合法 rollback authority；仅停止 exact FROM artifact 新准入，不推导一般撤销/替代。
 - 字段：被移除 FROM artifact tuple；恢复 TO artifact / rollback 来源；新准入冻结 marker 与理由；既有 profile / instance 保留；重叠能力与现行授权；历史 receipt / 失败原状态
@@ -291,7 +291,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-03-gr-009"></a>
 ### 条款 T-GOV-03 / GR-009
 
-- 唯一上游：[REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313。
+- 唯一上游：[REQ-WR-GR-009][r42]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313。
 - 字段：能力提案与不可变输入；确定性模拟来源与结果；试点 scope / 期限 / 资源上限；试点退出条件与实际结果；治理准入范围与来源；当前可用能力与历史
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B15-GR-009.svg)。
 - 动作「申请下一阶段」：`contract_blocked`；单一阶段不授世界写入权；完整阶段合同未核清。
@@ -302,7 +302,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-03-gr-010"></a>
 ### 条款 T-GOV-03 / GR-010
 
-- 唯一上游：[REQ-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47。
+- 唯一上游：[REQ-WR-GR-010][r43]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47。
 - 状态：`D?/I✗`。
 - 字段：能力 / 用途 / 区域；期限与到期开放条件；许可 / 版税 / 收益权依据；维护责任与审计；争议和公共保护边界；范围变更及重新准入
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B16-GR-010.svg)。
@@ -314,7 +314,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-03-sc32-institution"></a>
 ### 条款 T-GOV-03 / SC32-institution
 
-- 唯一上游：[SC32-institution](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-institution)；Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3。
+- 唯一上游：[SC32-institution][r51]；Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3。
 - 状态：`D?/I?`。
 - 字段：Alliance — Compatibility keep；War — Defer；Governance — Kernel keep；EconomicContract — Compatibility keep；未互斥分类不得新增 native action/state；分类为工程约束，不是玩家管理权限
 - 专业动作合同轴：`non_ui`。
@@ -327,7 +327,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-03-sc32-pilot"></a>
 ### 条款 T-GOV-03 / SC32-pilot
 
-- 唯一上游：[SC32-pilot](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-pilot)；Trace refs: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a。
+- 唯一上游：[SC32-pilot][r58]；Trace refs: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a。
 - 状态：`D?/I?`。
 - 字段：Alliance 或 EconomicContract 唯一候选；另一制度保持兼容；治理批准 manifest / activation；L0 / L1 不可绕过；旧 snapshot / replay / ABI 连续性；同世界玩家结果与失败恢复
 - 轴：`A-RO`。
@@ -340,7 +340,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-03-sc32-budgetread"></a>
 ### 条款 T-GOV-03 / SC32-budgetread
 
-- 唯一上游：[SC32-budgetread](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-budgetread)；Trace refs: O7-REQ-96cb1655-2ca3-445f-af2e-9f113e6f3e8e。
+- 唯一上游：[SC32-budgetread][r52]；Trace refs: O7-REQ-96cb1655-2ca3-445f-af2e-9f113e6f3e8e。
 - 字段：Agent / Module / System owner；payer 与绑定来源；能力 scope / 是否计费；quote units 与预算影响；affordable / insufficient / unknown / degraded；Data / Electricity 资源费单列
 - 轴：`A-RO`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B19-SC32-budgetread.svg)。
@@ -353,7 +353,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-03-sc32-budgetcommit"></a>
 ### 条款 T-GOV-03 / SC32-budgetcommit
 
-- 唯一上游：[SC32-budgetcommit](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-budgetcommit)；Trace refs: O7-REQ-70e55a1f-7087-41e8-918d-7d1989c0155a。
+- 唯一上游：[SC32-budgetcommit][r50]；Trace refs: O7-REQ-70e55a1f-7087-41e8-918d-7d1989c0155a。
 - 字段：原操作身份与 grant；执行前预算 / 当前 owner；actual effect 与 debit 关联；authorization receipt / effect completion；preview / stale / deny 无效果分支；已提交 / 未提交 / unknown
 - 轴：`A-RO`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B20-SC32-budgetcommit.svg)。
@@ -366,7 +366,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-03-sc33-extscope"></a>
 ### 条款 T-GOV-03 / SC33-extscope
 
-- 唯一上游：[SC33-extscope](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extscope)；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244。
+- 唯一上游：[SC33-extscope][r56]；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244。
 - 状态：`D✓/I✗`。
 - 角色/条件：profile 声明动作与当前 mitigation authority 同时适用的 owner/scope 主体；不授地方治理权。
 - 字段：industrial_externality / operational_mitigation；recipe / factory profile 与版本；scope、authority 与有效期；容量与已有 obligation；支持的 run / reduce / defer 选择；legacy 未声明分支
@@ -381,7 +381,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-03-sc33-extdispose"></a>
 ### 条款 T-GOV-03 / SC33-extdispose
 
-- 唯一上游：[SC33-extdispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extdispose)；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3。
+- 唯一上游：[SC33-extdispose][r53]；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3。
 - 状态：`D✓/I✗`。
 - 角色/条件：原工业/外部性义务的当前合法处置主体；依 profile 支持动作和阶段 sink 边界逐次校验。
 - 字段：原 root / revision / child；WIP / transit / buffer / terminal；production result 与 disposition refs；contained / held_pending_disposition；保留容量、成本与后继义务；quality / custody / W 各自历史
@@ -396,7 +396,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-04-cr-001"></a>
 ### 条款 T-GOV-04 / CR-001
 
-- 唯一上游：[REQ-WR-CR-001](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-001)；Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
+- 唯一上游：[REQ-WR-CR-001][r28]；Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 - 字段：沟通 / 草稿 / 未接受提议；各方主体与受权范围；完整条款与明确接受；权威校验与 receipt；已绑定义务与实际效果；修订及原条款 provenance
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B23-CR-001.svg)。
 - 动作「接受明确条款」：`contract_blocked`；完整绑定合同专业写合同未核清；chat 不是确认。
@@ -408,7 +408,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-04-cr-002"></a>
 ### 条款 T-GOV-04 / CR-002
 
-- 唯一上游：[REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
+- 唯一上游：[REQ-WR-CR-002][r29]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 - 状态：`D?/I✗`。
 - 字段：服务身份 / 原合同；已完成 checkpoint 与结果；未履行范围与责任方；修复或重新履行；终止结清 / 最小争议保全；显式继受与关联 receipt
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B24-CR-002.svg)。
@@ -421,7 +421,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-04-cr-003"></a>
 ### 条款 T-GOV-04 / CR-003
 
-- 唯一上游：[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
+- 唯一上游：[REQ-WR-CR-003][r30]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
 - 角色/条件：受当前事实 scope 与共享资格校验的 actor；这里只设计已有 Simulator 只读预览子范围，不启用完整发布/R&D。
 - 字段：actor / subject / object / action kind；claim summary / confidence / stake risk；受影响关系与 social surfaces；cooperation / dispute / governance relevance；声誉主体、情境与到期 / 申诉；R&D charter 贡献份额 / Agent provenance
 - 轴：`A-PS`。
@@ -435,7 +435,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-05-oc-001"></a>
 ### 条款 T-GOV-05 / OC-001
 
-- 唯一上游：[REQ-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-001)；Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a。
+- 唯一上游：[REQ-WR-OC-001][r20]；Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a。
 - 状态：源设计 `已覆盖`；源实现 `部分实现`。
 - 角色/条件：原 appointment authority 且当前治理通过；首版仅 Disposition/CustodyReturn 或明确合格 successor scope 的完整 held-in-trust 返还。
 - 字段：organization / case / policy / manifest；Inventory → Obligations → CustodyReturn；Claims → BusinessDisposition → Residual；每项 owner / held-in-trust contributor；原义务、占用、已返还与剩余；effect key 与子 receipt
@@ -450,7 +450,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-05-oc-002"></a>
 ### 条款 T-GOV-05 / OC-002
 
-- 唯一上游：[REQ-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002)；Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3。
+- 唯一上游：[REQ-WR-OC-002][r21]；Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3。
 - 状态：`D✓/I✗`。
 - 角色/条件：具权利来源的 reclaim/appeal 申请人；独立救济裁决者判定支持范围，不由申请人自行复权。
 - 字段：Operating / Notified / Protected / Restricted；availability / activity coverage 分列；权威 C 窗口与暂停原因；通知记录与保护期；reclaim / appeal / 独立 stay；裁决支持范围与剩余义务
@@ -465,7 +465,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-05-oc-003"></a>
 ### 条款 T-GOV-05 / OC-003
 
-- 唯一上游：[REQ-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003)；Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268。
+- 唯一上游：[REQ-WR-OC-003][r22]；Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268。
 - 状态：`D✓/I✗`。
 - 角色/条件：当前任命 authority 与通过当前控制绑定/顺位核验并接受的 successor；重叠旧授权原子终止。
 - 字段：旧 grant / 新候选资格绑定；object / right / action / quantity scope；重叠范围与 stay / quarantine；原请求绑定 grant / scope version；新授权 receipt 与旧授权终止；未确认请求与剩余义务
@@ -480,7 +480,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-06-cc-001"></a>
 ### 条款 T-GOV-06 / CC-001
 
-- 唯一上游：[REQ-WR-CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3。
+- 唯一上游：[REQ-WR-CC-001][r45]；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3。
 - 状态：`D~/I~`。
 - 字段：charter 与冲突授权；参战主体 / 区域范围；暴露资产与时间窗口；非参与者保护；成本与结果预览来源；当前可用谈判 / 暂缓路径
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B29-CC-001.svg)。
@@ -494,7 +494,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-06-cc-002"></a>
 ### 条款 T-GOV-06 / CC-002
 
-- 唯一上游：[REQ-WR-CC-002](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002)；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c。
+- 唯一上游：[REQ-WR-CC-002][r46]；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c。
 - 字段：受损对象与损失范围；保留的玩家 / Agent 身份；历史 receipt 与原能力；repair / rebuild / pivot / 撤离；每路径投入、代价与限制；当前可用路径及结果
 - 轴：`A-RO`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B30-CC-002.svg)。
@@ -506,7 +506,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-06-cc-003"></a>
 ### 条款 T-GOV-06 / CC-003
 
-- 唯一上游：[REQ-WR-CC-003](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168。
+- 唯一上游：[REQ-WR-CC-003][r47]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168。
 - 状态：`D✓/I✗`。
 - 角色/条件：有权 owner 开项目；contributor 提供 source claim；受权 evaluator 判证据；项目 authority 应用 milestone；独立复核处理申诉。
 - 字段：project / containment / policy / revision；参与资格与 source claim；contribution accepted / waiting_evidence；milestone 决定与 target revision；applied receipt 与实际资源义务；退出 / 到期 / 申诉剩余
@@ -521,7 +521,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-06-cc-004"></a>
 ### 条款 T-GOV-06 / CC-004
 
-- 唯一上游：[REQ-WR-CC-004](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004)；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d。
+- 唯一上游：[REQ-WR-CC-004][r48]；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d。
 - 状态：`D?/I✗`。
 - 字段：contested occupation 的授权范围；持续占有与到期冻结；已成立权利及其 receipt；物理提取与在途物品；受保护目的地入库与安全交割；仍在风险中的权利 / 物品
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B32-CC-004.svg)。
@@ -534,7 +534,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-06-cc-005"></a>
 ### 条款 T-GOV-06 / CC-005
 
-- 唯一上游：[REQ-WR-CC-005](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-005)；Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339。
+- 唯一上游：[REQ-WR-CC-005][r49]；Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339。
 - 状态：`D?/I✗`。
 - 字段：刷新竞争机会与区域资格；生效条件、对象及边界；同一世界时间线；玩家 / Agent 身份与核心能力；可迁移价值 / 历史 receipt / 因果；恢复与申诉路径
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B33-CC-005.svg)。
@@ -547,7 +547,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-07-fi-001"></a>
 ### 条款 T-GOV-07 / FI-001
 
-- 唯一上游：[REQ-WR-FI-001](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-001)；Trace refs: O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636。
+- 唯一上游：[REQ-WR-FI-001][r31]；Trace refs: O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636。
 - 状态：`D?/I?`。
 - 字段：相邻区域身份与空间来源；探索前置；物流连通前置；charter 组合准入；同世界时间线 / 经济 / 历史；拒绝原因与可用恢复
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B34-FI-001.svg)。
@@ -560,7 +560,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-07-fi-002"></a>
 ### 条款 T-GOV-07 / FI-002
 
-- 唯一上游：[REQ-WR-FI-002](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-002)；Trace refs: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2。
+- 唯一上游：[REQ-WR-FI-002][r32]；Trace refs: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2。
 - 状态：`D?/I?`。
 - 字段：地点 / 用途 / 当前持有人；未完成开发里程碑；原期限与剩余范围；受让人当前资格；priority 与独立 tenure 状态；到期 / 撤销 / 争议与 receipt
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B35-FI-002.svg)。
@@ -573,7 +573,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-07-fi-003"></a>
 ### 条款 T-GOV-07 / FI-003
 
-- 唯一上游：[REQ-WR-FI-003](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-003)；Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e。
+- 唯一上游：[REQ-WR-FI-003][r33]；Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e。
 - 状态：`D?/I?`。
 - 字段：公共规则 / 已结算事实；最低安全与通行披露；有界私用 → 公共 baseline；live inventory / routes 的取得依据；每项来源 / 范围 / freshness；不确定性与授权当前状态
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B36-FI-003.svg)。
@@ -586,7 +586,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-07-sc8-dataread"></a>
 ### 条款 T-GOV-07 / SC8-dataread
 
-- 唯一上游：[SC8-dataread](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-dataread)；Trace refs: O7-REQ-6bd89114-455c-490b-9b21-425fa90df866。
+- 唯一上游：[SC8-dataread][r57]；Trace refs: O7-REQ-6bd89114-455c-490b-9b21-425fa90df866。
 - 字段：owner 与 recipient；purpose 与 scope；当前 grant / 有效性；来源与预览身份；将使用或转移的内容边界；授权缺项和可用替代
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B37-SC8-dataread.svg)。
 - 动作「请求数据授权（不可用）」：`contract_blocked`；完整跨主体 DTO/producer 未核清；self_collection 不代签。
@@ -598,7 +598,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-07-sc8-datacommit"></a>
 ### 条款 T-GOV-07 / SC8-datacommit
 
-- 唯一上游：[SC8-datacommit](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-datacommit)；Trace refs: O7-REQ-ebcc34f8-5db5-46f7-85fb-30b44b8b797f。
+- 唯一上游：[SC8-datacommit][r54]；Trace refs: O7-REQ-ebcc34f8-5db5-46f7-85fb-30b44b8b797f。
 - 字段：原提交 / grant / scope；提交至结算间有效性；拒绝或待决原因；实际使用 / 转移；sink / 收益 / 隐性义务检查；唯一合法结算 receipt
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B38-SC8-datacommit.svg)。
 - 动作「核对原 Data 请求」：`contract_blocked`；失效或无法证明有效须拒绝或待决；不得先消费后补授权。
@@ -610,7 +610,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-07-sc8-datareplay"></a>
 ### 条款 T-GOV-07 / SC8-datareplay
 
-- 唯一上游：[SC8-datareplay](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-datareplay)；Trace refs: O7-REQ-c549ec3e-5dc6-4e27-9285-4e326b0fc5d3。
+- 唯一上游：[SC8-datareplay][r55]；Trace refs: O7-REQ-c549ec3e-5dc6-4e27-9285-4e326b0fc5d3。
 - 字段：历史合法使用 / 转移 receipt；原 owner / recipient / purpose；当前 grant 撤销状态；原请求与重复结果；保留 provenance；重新授权 / 替代的实际入口
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B39-SC8-datareplay.svg)。
 - 动作「查看原 provenance」：`contract_blocked`；历史 receipt 不复活 grant；未核清重新授权写合同。
@@ -622,13 +622,13 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-gov-08-gcb-005"></a>
 ### 条款 T-GOV-08 / GCB-005
 
-- 唯一上游：[REQ-WR-GCB-005](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-005)；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5。
-- 字段、专业动作合同轴（`read_boundary_only`）、同帧 `B05-GCB-005.svg` 表示、动作、状态规范与原剩余范围：同 [T-GOV-01 / GCB-005](#t-gov-01-gcb-005)。
+- 唯一上游：[REQ-WR-GCB-005][r19]；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5。
+- 字段、专业动作合同轴（`read_boundary_only`）、同帧 `B05-GCB-005.svg` 表示、动作、状态规范与原剩余范围：同 [T-GOV-01 / GCB-005][r62]。
 
 <a id="t-gov-08-gr-011"></a>
 ### 条款 T-GOV-08 / GR-011
 
-- 唯一上游：[REQ-WR-GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2。
+- 唯一上游：[REQ-WR-GR-011][r44]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2。
 - 字段：链上转让规则与链上成本；世界内资源 / 信用 / 库存 / 合同；地方 charter 的适用双资格；工业准入 / 市场 / 紧急保供各自门禁；治理 / tenure / levy 的独立授权；两侧独立 receipt 与失败状态
 - 轴：`A-RO`。
 - 具体表示：[具体目标稿](assets/ui-ux/full-function/governance-targets/frames/B40-GR-011.svg)。
@@ -641,21 +641,21 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 ### 6.1 规划组导航
 
 <a id="t-gov-01"></a>
-- T-GOV-01：[该组首条具体义务](#t-gov-01-gcb-001)。
+- T-GOV-01：[该组首条具体义务][r61]。
 <a id="t-gov-02"></a>
-- T-GOV-02：[该组首条具体义务](#t-gov-02-gr-001)。
+- T-GOV-02：[该组首条具体义务][r66]。
 <a id="t-gov-03"></a>
-- T-GOV-03：[该组首条具体义务](#t-gov-03-gr-002)。
+- T-GOV-03：[该组首条具体义务][r67]。
 <a id="t-gov-04"></a>
-- T-GOV-04：[该组首条具体义务](#t-gov-04-cr-001)。
+- T-GOV-04：[该组首条具体义务][r68]。
 <a id="t-gov-05"></a>
-- T-GOV-05：[该组首条具体义务](#t-gov-05-oc-001)。
+- T-GOV-05：[该组首条具体义务][r69]。
 <a id="t-gov-06"></a>
-- T-GOV-06：[该组首条具体义务](#t-gov-06-cc-001)。
+- T-GOV-06：[该组首条具体义务][r70]。
 <a id="t-gov-07"></a>
-- T-GOV-07：[该组首条具体义务](#t-gov-07-fi-001)。
+- T-GOV-07：[该组首条具体义务][r71]。
 <a id="t-gov-08"></a>
-- T-GOV-08：[该组首条具体义务](#t-gov-08-gcb-005)。
+- T-GOV-08：[该组首条具体义务][r63]。
 
 
 ### 6.2 条件写面：用户选择与系统只读绑定
@@ -724,47 +724,47 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID |
 | --- | --- | --- | --- |
-| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | [GCB-001](#t-gov-01-gcb-001) | 条件目标读面：类别 policy / treasury / charter, 目标对象与规范化效果集合, 事项身份 / 修订 / payload digest, 授权者、grant 与来源 receipt；玩家或受权 Agent 声明 intent；分类器确认规范化效果、保护索引和 authority 来源。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GCB-002](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002)；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | [GCB-002](#t-gov-01-gcb-002) | 条件目标读面：审议与影响说明, 延迟 / 复核的权威时间, 超多数与独立资格快照, 受影响主体独立确认；各独立 producer 分别供审议、延迟、超多数、独立确认、审计、申诉和当前授权；执行者须具本案当前执行权限。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GCB-003](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003)；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | [GCB-003](#t-gov-01-gcb-003) | 条件目标读面：原 matter / approved revision, 通过时目标、范围与允许效果, 当前授权、保护与前置检查, 唯一 ExecutionSlot / payload；当前有 ExecuteGovernedMatter 权限的主体；执行器固定 ExecutionSlot，非任意 operator 或普通投票者。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GCB-004](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-004)；Trace refs: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd | [GCB-004](#t-gov-01-gcb-004) | 条件目标读面：经验证游戏账户, 已批准身份 / signer / wallet 绑定摘要, 锁定 OC / 有界可撤销委托, 控制人聚合资格结果（最小披露）。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GCB-005](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-005)；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5 | [GCB-005](#t-gov-01-gcb-005) | 条件目标读面：外部 OC 转让事实, 事项范围内 lock / snapshot, 退出或解除绑定的当前结果, 有效窗口内原计票历史。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GCB-006](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-006)；Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8 | [GCB-006](#t-gov-01-gcb-006) | 条件目标读面：保护动作与受影响对象, 授权主体 / 来源 / 当前范围, 理由与可公开证据, 生效期限与失效边界。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001)；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [GR-001](#t-gov-02-gr-001) | 条件目标读面：区域压力与设施对象, 报价成本 / 取舍 / 快照, 提交与权威设施结果, 有限库存 / 服务消耗；设施动作的当前 capability actor；限 micro_depot 合同，不推广全部区域设施。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GR-004](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004)；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | [GR-004](#t-gov-02-gr-004) | 条件目标读面：proposal / revision / operation, 空间锚定 scope 与前身 charter, 设施 / 物流 / 服务能力证据, 需求交付 / Agent / 资源 / bond；提案者提交证据；local/neighbor/global 各自当前 reviewer；激活器重验 required_review_set。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GR-005](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005)；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | [GR-005](#t-gov-02-gr-005) | 条件目标读面：charter / authority revision, 事项与地方规则适用 scope, OC / 委托 / 控制人资格来源, 持续本地贡献来源与窗口；LocalEligibility producer 供双来源结果；本地决策主体必须满足该 matter/scope 的现行政策。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GR-006](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006)；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | [GR-006](#t-gov-02-gr-006) | 条件目标读面：active / observing / suspended / dissolved, 触发证据与权威观察窗口, 能力收缩、恢复条件与异议, bond 与设施、Agent 处置；授权阶段裁决者；各资产 owner 执行独立子处置，不由汇总页面代签。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [GR-007](#t-gov-02-gr-007) | 条件目标读面：地点 / 用途 / 建设权范围, 原取得依据与维护续期, 到期、闲置、违约或公共必要性, 通知、理由、申诉状态。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GR-008](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-008)；Trace refs: O7-REQ-17536c7e-c59a-464a-90e8-c36f0330c8f7 | [GR-008](#t-gov-02-gr-008) | 条件目标读面：service_fee / public_levy 类型, charter 预授权与专项目的, 受益范围、征收依据与主体, 金额 / 资源 / 上限 / 有效期；合法治理/筹资 authority 提供 LevyAuthority；结算主体在当前专项范围内执行，付款方不能自发升级服务合同。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | [GR-002](#t-gov-03-gr-002) | 条件目标读面：release / artifact 精确身份, 完整 profile payload 承诺, 当前 owner 与审批角色, 能力范围与世界前置；当前 owner 与审批角色分别复核完整 payload；只承接已读 player publication 子范围。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | [GR-003](#t-gov-03-gr-003) | 条件目标读面：被移除 FROM artifact tuple, 恢复 TO artifact / rollback 来源, 新准入冻结 marker 与理由, 既有 profile / instance 保留；合法 rollback authority；仅停止 exact FROM artifact 新准入，不推导一般撤销/替代。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [GR-009](#t-gov-03-gr-009) | 条件目标读面：能力提案与不可变输入, 确定性模拟来源与结果, 试点 scope / 期限 / 资源上限, 试点退出条件与实际结果。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [GR-010](#t-gov-03-gr-010) | 条件目标读面：能力 / 用途 / 区域, 期限与到期开放条件, 许可 / 版税 / 收益权依据, 维护责任与审计。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [SC32-institution](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-institution)；Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3 | [SC32-institution](#t-gov-03-sc32-institution) | 条件目标读面：Alliance — Compatibility keep, War — Defer, Governance — Kernel keep, EconomicContract — Compatibility keep。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [SC32-pilot](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-pilot)；Trace refs: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a | [SC32-pilot](#t-gov-03-sc32-pilot) | 条件目标读面：Alliance 或 EconomicContract 唯一候选, 另一制度保持兼容, 治理批准 manifest / activation, L0 / L1 不可绕过。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [SC32-budgetread](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-budgetread)；Trace refs: O7-REQ-96cb1655-2ca3-445f-af2e-9f113e6f3e8e | [SC32-budgetread](#t-gov-03-sc32-budgetread) | 条件目标读面：Agent / Module / System owner, payer 与绑定来源, 能力 scope / 是否计费, quote units 与预算影响。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [SC32-budgetcommit](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-budgetcommit)；Trace refs: O7-REQ-70e55a1f-7087-41e8-918d-7d1989c0155a | [SC32-budgetcommit](#t-gov-03-sc32-budgetcommit) | 条件目标读面：原操作身份与 grant, 执行前预算 / 当前 owner, actual effect 与 debit 关联, authorization receipt / effect completion。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [SC33-extscope](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extscope)；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244 | [SC33-extscope](#t-gov-03-sc33-extscope) | 条件目标读面：industrial_externality / operational_mitigation, recipe / factory profile 与版本, scope、authority 与有效期, 容量与已有 obligation；profile 声明动作与当前 mitigation authority 同时适用的 owner/scope 主体；不授地方治理权。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [SC33-extdispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extdispose)；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | [SC33-extdispose](#t-gov-03-sc33-extdispose) | 条件目标读面：原 root / revision / child, WIP / transit / buffer / terminal, production result 与 disposition refs, contained / held_pending_disposition；原工业/外部性义务的当前合法处置主体；依 profile 支持动作和阶段 sink 边界逐次校验。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-CR-001](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-001)；Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f | [CR-001](#t-gov-04-cr-001) | 条件目标读面：沟通 / 草稿 / 未接受提议, 各方主体与受权范围, 完整条款与明确接受, 权威校验与 receipt。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [CR-002](#t-gov-04-cr-002) | 条件目标读面：服务身份 / 原合同, 已完成 checkpoint 与结果, 未履行范围与责任方, 修复或重新履行。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [CR-003](#t-gov-04-cr-003) | 条件目标读面：actor / subject / object / action kind, claim summary / confidence / stake risk, 受影响关系与 social surfaces, cooperation / dispute / governance relevance；受当前事实 scope 与共享资格校验的 actor；这里只设计已有 Simulator 只读预览子范围，不启用完整发布/R&D。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-001)；Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | [OC-001](#t-gov-05-oc-001) | 条件目标读面：organization / case / policy / manifest, Inventory → Obligations → CustodyReturn, Claims → BusinessDisposition → Residual, 每项 owner / held-in-trust contributor；原 appointment authority 且当前治理通过；首版仅 Disposition/CustodyReturn 或明确合格 successor scope 的完整 held-in-trust 返还。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002)；Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | [OC-002](#t-gov-05-oc-002) | 条件目标读面：Operating / Notified / Protected / Restricted, availability / activity coverage 分列, 权威 C 窗口与暂停原因, 通知记录与保护期；具权利来源的 reclaim/appeal 申请人；独立救济裁决者判定支持范围，不由申请人自行复权。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003)；Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | [OC-003](#t-gov-05-oc-003) | 条件目标读面：旧 grant / 新候选资格绑定, object / right / action / quantity scope, 重叠范围与 stay / quarantine, 原请求绑定 grant / scope version；当前任命 authority 与通过当前控制绑定/顺位核验并接受的 successor；重叠旧授权原子终止。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [CC-001](#t-gov-06-cc-001) | 条件目标读面：charter 与冲突授权, 参战主体 / 区域范围, 暴露资产与时间窗口, 非参与者保护。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-CC-002](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002)；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | [CC-002](#t-gov-06-cc-002) | 条件目标读面：受损对象与损失范围, 保留的玩家 / Agent 身份, 历史 receipt 与原能力, repair / rebuild / pivot / 撤离。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-CC-003](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [CC-003](#t-gov-06-cc-003) | 条件目标读面：project / containment / policy / revision, 参与资格与 source claim, contribution accepted / waiting_evidence, milestone 决定与 target revision；有权 owner 开项目；contributor 提供 source claim；受权 evaluator 判证据；项目 authority 应用 milestone；独立复核处理申诉。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-CC-004](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004)；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d | [CC-004](#t-gov-06-cc-004) | 条件目标读面：contested occupation 的授权范围, 持续占有与到期冻结, 已成立权利及其 receipt, 物理提取与在途物品。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-CC-005](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-005)；Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339 | [CC-005](#t-gov-06-cc-005) | 条件目标读面：刷新竞争机会与区域资格, 生效条件、对象及边界, 同一世界时间线, 玩家 / Agent 身份与核心能力。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-FI-001](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-001)；Trace refs: O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636 | [FI-001](#t-gov-07-fi-001) | 条件目标读面：相邻区域身份与空间来源, 探索前置, 物流连通前置, charter 组合准入。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-FI-002](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-002)；Trace refs: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2 | [FI-002](#t-gov-07-fi-002) | 条件目标读面：地点 / 用途 / 当前持有人, 未完成开发里程碑, 原期限与剩余范围, 受让人当前资格。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-FI-003](../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-003)；Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e | [FI-003](#t-gov-07-fi-003) | 条件目标读面：公共规则 / 已结算事实, 最低安全与通行披露, 有界私用 → 公共 baseline, live inventory / routes 的取得依据。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [SC8-dataread](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-dataread)；Trace refs: O7-REQ-6bd89114-455c-490b-9b21-425fa90df866 | [SC8-dataread](#t-gov-07-sc8-dataread) | 条件目标读面：owner 与 recipient, purpose 与 scope, 当前 grant / 有效性, 来源与预览身份。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [SC8-datacommit](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-datacommit)；Trace refs: O7-REQ-ebcc34f8-5db5-46f7-85fb-30b44b8b797f | [SC8-datacommit](#t-gov-07-sc8-datacommit) | 条件目标读面：原提交 / grant / scope, 提交至结算间有效性, 拒绝或待决原因, 实际使用 / 转移。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [SC8-datareplay](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-datareplay)；Trace refs: O7-REQ-c549ec3e-5dc6-4e27-9285-4e326b0fc5d3 | [SC8-datareplay](#t-gov-07-sc8-datareplay) | 条件目标读面：历史合法使用 / 转移 receipt, 原 owner / recipient / purpose, 当前 grant 撤销状态, 原请求与重复结果。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GCB-005](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-005)；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5 | [GCB-005](#t-gov-08-gcb-005) | 条件目标读面：外部 OC 转让事实, 事项范围内 lock / snapshot, 退出或解除绑定的当前结果, 有效窗口内原计票历史。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
-| [REQ-WR-GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [GR-011](#t-gov-08-gr-011) | 条件目标读面：链上转让规则与链上成本, 世界内资源 / 信用 / 库存 / 合同, 地方 charter 的适用双资格, 工业准入 / 市场 / 紧急保供各自门禁。 | [Web UI闭环场景](../../../testing-manual.md#testing-web-ui-closed-loop-smoke) |
+| [REQ-WR-GCB-001][r23]；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | [GCB-001][r61] | 条件目标读面：类别 policy / treasury / charter, 目标对象与规范化效果集合, 事项身份 / 修订 / payload digest, 授权者、grant 与来源 receipt；玩家或受权 Agent 声明 intent；分类器确认规范化效果、保护索引和 authority 来源。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GCB-002][r24]；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | [GCB-002][r77] | 条件目标读面：审议与影响说明, 延迟 / 复核的权威时间, 超多数与独立资格快照, 受影响主体独立确认；各独立 producer 分别供审议、延迟、超多数、独立确认、审计、申诉和当前授权；执行者须具本案当前执行权限。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GCB-003][r25]；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | [GCB-003][r78] | 条件目标读面：原 matter / approved revision, 通过时目标、范围与允许效果, 当前授权、保护与前置检查, 唯一 ExecutionSlot / payload；当前有 ExecuteGovernedMatter 权限的主体；执行器固定 ExecutionSlot，非任意 operator 或普通投票者。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GCB-004][r26]；Trace refs: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd | [GCB-004][r79] | 条件目标读面：经验证游戏账户, 已批准身份 / signer / wallet 绑定摘要, 锁定 OC / 有界可撤销委托, 控制人聚合资格结果（最小披露）。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GCB-005][r19]；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5 | [GCB-005][r62] | 条件目标读面：外部 OC 转让事实, 事项范围内 lock / snapshot, 退出或解除绑定的当前结果, 有效窗口内原计票历史。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GCB-006][r27]；Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8 | [GCB-006][r80] | 条件目标读面：保护动作与受影响对象, 授权主体 / 来源 / 当前范围, 理由与可公开证据, 生效期限与失效边界。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GR-001][r34]；Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [GR-001][r66] | 条件目标读面：区域压力与设施对象, 报价成本 / 取舍 / 快照, 提交与权威设施结果, 有限库存 / 服务消耗；设施动作的当前 capability actor；限 micro_depot 合同，不推广全部区域设施。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GR-004][r35]；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | [GR-004][r81] | 条件目标读面：proposal / revision / operation, 空间锚定 scope 与前身 charter, 设施 / 物流 / 服务能力证据, 需求交付 / Agent / 资源 / bond；提案者提交证据；local/neighbor/global 各自当前 reviewer；激活器重验 required_review_set。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GR-005][r36]；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | [GR-005][r82] | 条件目标读面：charter / authority revision, 事项与地方规则适用 scope, OC / 委托 / 控制人资格来源, 持续本地贡献来源与窗口；LocalEligibility producer 供双来源结果；本地决策主体必须满足该 matter/scope 的现行政策。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GR-006][r37]；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | [GR-006][r83] | 条件目标读面：active / observing / suspended / dissolved, 触发证据与权威观察窗口, 能力收缩、恢复条件与异议, bond 与设施、Agent 处置；授权阶段裁决者；各资产 owner 执行独立子处置，不由汇总页面代签。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GR-007][r38]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [GR-007][r84] | 条件目标读面：地点 / 用途 / 建设权范围, 原取得依据与维护续期, 到期、闲置、违约或公共必要性, 通知、理由、申诉状态。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GR-008][r39]；Trace refs: O7-REQ-17536c7e-c59a-464a-90e8-c36f0330c8f7 | [GR-008][r85] | 条件目标读面：service_fee / public_levy 类型, charter 预授权与专项目的, 受益范围、征收依据与主体, 金额 / 资源 / 上限 / 有效期；合法治理/筹资 authority 提供 LevyAuthority；结算主体在当前专项范围内执行，付款方不能自发升级服务合同。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GR-002][r40]；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | [GR-002][r67] | 条件目标读面：release / artifact 精确身份, 完整 profile payload 承诺, 当前 owner 与审批角色, 能力范围与世界前置；当前 owner 与审批角色分别复核完整 payload；只承接已读 player publication 子范围。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GR-003][r41]；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | [GR-003][r86] | 条件目标读面：被移除 FROM artifact tuple, 恢复 TO artifact / rollback 来源, 新准入冻结 marker 与理由, 既有 profile / instance 保留；合法 rollback authority；仅停止 exact FROM artifact 新准入，不推导一般撤销/替代。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GR-009][r42]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [GR-009][r87] | 条件目标读面：能力提案与不可变输入, 确定性模拟来源与结果, 试点 scope / 期限 / 资源上限, 试点退出条件与实际结果。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GR-010][r43]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [GR-010][r88] | 条件目标读面：能力 / 用途 / 区域, 期限与到期开放条件, 许可 / 版税 / 收益权依据, 维护责任与审计。 | [Web UI闭环场景][r18] |
+| [SC32-institution][r51]；Trace refs: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3 | [SC32-institution][r60] | 条件目标读面：Alliance — Compatibility keep, War — Defer, Governance — Kernel keep, EconomicContract — Compatibility keep。 | [Web UI闭环场景][r18] |
+| [SC32-pilot][r58]；Trace refs: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a | [SC32-pilot][r76] | 条件目标读面：Alliance 或 EconomicContract 唯一候选, 另一制度保持兼容, 治理批准 manifest / activation, L0 / L1 不可绕过。 | [Web UI闭环场景][r18] |
+| [SC32-budgetread][r52]；Trace refs: O7-REQ-96cb1655-2ca3-445f-af2e-9f113e6f3e8e | [SC32-budgetread][r64] | 条件目标读面：Agent / Module / System owner, payer 与绑定来源, 能力 scope / 是否计费, quote units 与预算影响。 | [Web UI闭环场景][r18] |
+| [SC32-budgetcommit][r50]；Trace refs: O7-REQ-70e55a1f-7087-41e8-918d-7d1989c0155a | [SC32-budgetcommit][r59] | 条件目标读面：原操作身份与 grant, 执行前预算 / 当前 owner, actual effect 与 debit 关联, authorization receipt / effect completion。 | [Web UI闭环场景][r18] |
+| [SC33-extscope][r56]；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244 | [SC33-extscope][r74] | 条件目标读面：industrial_externality / operational_mitigation, recipe / factory profile 与版本, scope、authority 与有效期, 容量与已有 obligation；profile 声明动作与当前 mitigation authority 同时适用的 owner/scope 主体；不授地方治理权。 | [Web UI闭环场景][r18] |
+| [SC33-extdispose][r53]；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | [SC33-extdispose][r65] | 条件目标读面：原 root / revision / child, WIP / transit / buffer / terminal, production result 与 disposition refs, contained / held_pending_disposition；原工业/外部性义务的当前合法处置主体；依 profile 支持动作和阶段 sink 边界逐次校验。 | [Web UI闭环场景][r18] |
+| [REQ-WR-CR-001][r28]；Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f | [CR-001][r68] | 条件目标读面：沟通 / 草稿 / 未接受提议, 各方主体与受权范围, 完整条款与明确接受, 权威校验与 receipt。 | [Web UI闭环场景][r18] |
+| [REQ-WR-CR-002][r29]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [CR-002][r89] | 条件目标读面：服务身份 / 原合同, 已完成 checkpoint 与结果, 未履行范围与责任方, 修复或重新履行。 | [Web UI闭环场景][r18] |
+| [REQ-WR-CR-003][r30]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [CR-003][r90] | 条件目标读面：actor / subject / object / action kind, claim summary / confidence / stake risk, 受影响关系与 social surfaces, cooperation / dispute / governance relevance；受当前事实 scope 与共享资格校验的 actor；这里只设计已有 Simulator 只读预览子范围，不启用完整发布/R&D。 | [Web UI闭环场景][r18] |
+| [REQ-WR-OC-001][r20]；Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | [OC-001][r69] | 条件目标读面：organization / case / policy / manifest, Inventory → Obligations → CustodyReturn, Claims → BusinessDisposition → Residual, 每项 owner / held-in-trust contributor；原 appointment authority 且当前治理通过；首版仅 Disposition/CustodyReturn 或明确合格 successor scope 的完整 held-in-trust 返还。 | [Web UI闭环场景][r18] |
+| [REQ-WR-OC-002][r21]；Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | [OC-002][r91] | 条件目标读面：Operating / Notified / Protected / Restricted, availability / activity coverage 分列, 权威 C 窗口与暂停原因, 通知记录与保护期；具权利来源的 reclaim/appeal 申请人；独立救济裁决者判定支持范围，不由申请人自行复权。 | [Web UI闭环场景][r18] |
+| [REQ-WR-OC-003][r22]；Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | [OC-003][r92] | 条件目标读面：旧 grant / 新候选资格绑定, object / right / action / quantity scope, 重叠范围与 stay / quarantine, 原请求绑定 grant / scope version；当前任命 authority 与通过当前控制绑定/顺位核验并接受的 successor；重叠旧授权原子终止。 | [Web UI闭环场景][r18] |
+| [REQ-WR-CC-001][r45]；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [CC-001][r70] | 条件目标读面：charter 与冲突授权, 参战主体 / 区域范围, 暴露资产与时间窗口, 非参与者保护。 | [Web UI闭环场景][r18] |
+| [REQ-WR-CC-002][r46]；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | [CC-002][r93] | 条件目标读面：受损对象与损失范围, 保留的玩家 / Agent 身份, 历史 receipt 与原能力, repair / rebuild / pivot / 撤离。 | [Web UI闭环场景][r18] |
+| [REQ-WR-CC-003][r47]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [CC-003][r94] | 条件目标读面：project / containment / policy / revision, 参与资格与 source claim, contribution accepted / waiting_evidence, milestone 决定与 target revision；有权 owner 开项目；contributor 提供 source claim；受权 evaluator 判证据；项目 authority 应用 milestone；独立复核处理申诉。 | [Web UI闭环场景][r18] |
+| [REQ-WR-CC-004][r48]；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d | [CC-004][r95] | 条件目标读面：contested occupation 的授权范围, 持续占有与到期冻结, 已成立权利及其 receipt, 物理提取与在途物品。 | [Web UI闭环场景][r18] |
+| [REQ-WR-CC-005][r49]；Trace refs: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339 | [CC-005][r96] | 条件目标读面：刷新竞争机会与区域资格, 生效条件、对象及边界, 同一世界时间线, 玩家 / Agent 身份与核心能力。 | [Web UI闭环场景][r18] |
+| [REQ-WR-FI-001][r31]；Trace refs: O7-REQ-3013b8cf-e3db-4506-a30a-db34e25ed636 | [FI-001][r71] | 条件目标读面：相邻区域身份与空间来源, 探索前置, 物流连通前置, charter 组合准入。 | [Web UI闭环场景][r18] |
+| [REQ-WR-FI-002][r32]；Trace refs: O7-REQ-066843dd-9e40-4148-8933-d369d16b55a2 | [FI-002][r97] | 条件目标读面：地点 / 用途 / 当前持有人, 未完成开发里程碑, 原期限与剩余范围, 受让人当前资格。 | [Web UI闭环场景][r18] |
+| [REQ-WR-FI-003][r33]；Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e | [FI-003][r98] | 条件目标读面：公共规则 / 已结算事实, 最低安全与通行披露, 有界私用 → 公共 baseline, live inventory / routes 的取得依据。 | [Web UI闭环场景][r18] |
+| [SC8-dataread][r57]；Trace refs: O7-REQ-6bd89114-455c-490b-9b21-425fa90df866 | [SC8-dataread][r75] | 条件目标读面：owner 与 recipient, purpose 与 scope, 当前 grant / 有效性, 来源与预览身份。 | [Web UI闭环场景][r18] |
+| [SC8-datacommit][r54]；Trace refs: O7-REQ-ebcc34f8-5db5-46f7-85fb-30b44b8b797f | [SC8-datacommit][r72] | 条件目标读面：原提交 / grant / scope, 提交至结算间有效性, 拒绝或待决原因, 实际使用 / 转移。 | [Web UI闭环场景][r18] |
+| [SC8-datareplay][r55]；Trace refs: O7-REQ-c549ec3e-5dc6-4e27-9285-4e326b0fc5d3 | [SC8-datareplay][r73] | 条件目标读面：历史合法使用 / 转移 receipt, 原 owner / recipient / purpose, 当前 grant 撤销状态, 原请求与重复结果。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GCB-005][r19]；Trace refs: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5 | [GCB-005][r63] | 条件目标读面：外部 OC 转让事实, 事项范围内 lock / snapshot, 退出或解除绑定的当前结果, 有效窗口内原计票历史。 | [Web UI闭环场景][r18] |
+| [REQ-WR-GR-011][r44]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [GR-011][r99] | 条件目标读面：链上转让规则与链上成本, 世界内资源 / 信用 / 库存 / 合同, 地方 charter 的适用双资格, 工业准入 / 市场 / 紧急保供各自门禁。 | [Web UI闭环场景][r18] |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -790,3 +790,85 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 [r15]: assets/ui-ux/full-function/governance-targets/states/S07.svg
 [r16]: assets/ui-ux/full-function/governance-targets/states/S06.svg
 [r17]: assets/ui-ux/full-function/governance-targets/states/S15.svg
+[r18]: ../../../testing-manual.md#testing-web-ui-closed-loop-smoke
+[r19]: ../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-005
+[r20]: ../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-001
+[r21]: ../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002
+[r22]: ../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003
+[r23]: ../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001
+[r24]: ../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002
+[r25]: ../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003
+[r26]: ../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-004
+[r27]: ../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-006
+[r28]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-001
+[r29]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002
+[r30]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003
+[r31]: ../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-001
+[r32]: ../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-002
+[r33]: ../../product/world-rules-core-gameplay/frontier-expansion-and-world-information-boundaries.prd.md#req-wr-fi-003
+[r34]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001
+[r35]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004
+[r36]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005
+[r37]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006
+[r38]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007
+[r39]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-008
+[r40]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002
+[r41]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003
+[r42]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009
+[r43]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010
+[r44]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011
+[r45]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001
+[r46]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002
+[r47]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003
+[r48]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004
+[r49]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-005
+[r50]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-budgetcommit
+[r51]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-institution
+[r52]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-budgetread
+[r53]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extdispose
+[r54]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-datacommit
+[r55]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-datareplay
+[r56]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extscope
+[r57]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc8-dataread
+[r58]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc32-pilot
+[r59]: #t-gov-03-sc32-budgetcommit
+[r60]: #t-gov-03-sc32-institution
+[r61]: #t-gov-01-gcb-001
+[r62]: #t-gov-01-gcb-005
+[r63]: #t-gov-08-gcb-005
+[r64]: #t-gov-03-sc32-budgetread
+[r65]: #t-gov-03-sc33-extdispose
+[r66]: #t-gov-02-gr-001
+[r67]: #t-gov-03-gr-002
+[r68]: #t-gov-04-cr-001
+[r69]: #t-gov-05-oc-001
+[r70]: #t-gov-06-cc-001
+[r71]: #t-gov-07-fi-001
+[r72]: #t-gov-07-sc8-datacommit
+[r73]: #t-gov-07-sc8-datareplay
+[r74]: #t-gov-03-sc33-extscope
+[r75]: #t-gov-07-sc8-dataread
+[r76]: #t-gov-03-sc32-pilot
+[r77]: #t-gov-01-gcb-002
+[r78]: #t-gov-01-gcb-003
+[r79]: #t-gov-01-gcb-004
+[r80]: #t-gov-01-gcb-006
+[r81]: #t-gov-02-gr-004
+[r82]: #t-gov-02-gr-005
+[r83]: #t-gov-02-gr-006
+[r84]: #t-gov-02-gr-007
+[r85]: #t-gov-02-gr-008
+[r86]: #t-gov-03-gr-003
+[r87]: #t-gov-03-gr-009
+[r88]: #t-gov-03-gr-010
+[r89]: #t-gov-04-cr-002
+[r90]: #t-gov-04-cr-003
+[r91]: #t-gov-05-oc-002
+[r92]: #t-gov-05-oc-003
+[r93]: #t-gov-06-cc-002
+[r94]: #t-gov-06-cc-003
+[r95]: #t-gov-06-cc-004
+[r96]: #t-gov-06-cc-005
+[r97]: #t-gov-07-fi-002
+[r98]: #t-gov-07-fi-003
+[r99]: #t-gov-08-gr-011

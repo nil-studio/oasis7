@@ -56,7 +56,7 @@ following sections specify their contract and boundaries.
 | Cargo target isolation | Each current/baseline checkout has a separate run-owned external check target. Cold and warm checks reuse that target within the same checkout; release builds use a separate target. `CARGO_HOME` may be shared for registry/source data. | Reuse stays within one checkout; current and baseline never share target outputs. |
 | Measurement environment | Cargo calls normalize `CARGO_INCREMENTAL=0`, development/test debug settings, and an unset `RUSTC_WRAPPER`. Timed check/build commands run `--offline --locked` after host-target prefetch. | The warm check must use the same normalization and must not introduce network or wrapper-dependent timing. |
 | `.github/workflows/compile-metrics.yml` | Retired. The standalone three-platform manual workflow was removed; local CLI invocations (`scripts/ci-compile-metrics.sh` + `scripts/ci-compile-metrics-gate.py`) remain the supported on-demand entrypoints. | Warm measurement remains local, manual, and opt-in. It does not add an automatic PR trigger or required check. |
-| `ci-compile-metrics-gate.py` | Validates V2 warm identity/value fields and metric rows fail-closed. It evaluates a warm threshold only when explicitly supplied with a baseline; without a baseline, the summary reports that the threshold was skipped. | Warm reporting has no default threshold; selected thresholds retain fail-closed validation and comparison. |
+| `ci-compile-metrics-gate.py` | Thin CLI wrapper (`oasis7-ci compile-metrics-gate`) validating V2 warm identity/value fields and metric rows fail-closed. It evaluates a warm threshold only when explicitly supplied with a baseline; without a baseline, the summary reports that the threshold was skipped. | Warm reporting has no default threshold; selected thresholds retain fail-closed validation and comparison. |
 | Performance matrix | Compile metrics remain `on-demand`; warm/no-op collection is opt-in and report-only unless a caller explicitly supplies a warm threshold. | Keep this manual path separate from required-gate and do not infer a default threshold. |
 
 The current harness has no touched-source incremental scenario. A warm/no-op
@@ -68,8 +68,8 @@ in Section 11.
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [Testing technical specifications](../prd.md#4-technical-specifications) | Keep compile measurements scoped to their selected surface and distinguish manual performance evidence from required-gate or release claims. | [Warm measurement rollout](#9-rollout-and-rollback) | `qa_engineer`; compile-metrics workflow maintainers | No touched-source incremental claim, live hosted-runner baseline, or release-readiness claim follows from a warm/no-op sample. |
-| Trace refs: O7-REQ-a1babf5b-78ec-4c34-8daf-3546abcacc7b；[跨入口构建复用测量](../prd.md#compile-reuse-measurement) | 固定入口兼容身份、有限对照与真实 Cargo 单元，核算全部复用成本及退出结论 | [跨入口有界测量](#cross-entry-build-reuse-measurement) | QA 与构建维护者；引用既有 ECS 缓存和 hosted CI 验收 | 产品适用性：N/A；reason=工程编译成本诊断；scope=本节入口及样本。当前仅方法设计，跨入口数据与采用结论尚未取得 |
+| [Testing technical specifications][r3] | Keep compile measurements scoped to their selected surface and distinguish manual performance evidence from required-gate or release claims. | [Warm measurement rollout][r5] | `qa_engineer`; compile-metrics workflow maintainers | No touched-source incremental claim, live hosted-runner baseline, or release-readiness claim follows from a warm/no-op sample. |
+| Trace refs: O7-REQ-a1babf5b-78ec-4c34-8daf-3546abcacc7b；[跨入口构建复用测量][r1] | 固定入口兼容身份、有限对照与真实 Cargo 单元，核算全部复用成本及退出结论 | [跨入口有界测量][r4] | QA 与构建维护者；引用既有 ECS 缓存和 hosted CI 验收 | 产品适用性：N/A；reason=工程编译成本诊断；scope=本节入口及样本。当前仅方法设计，跨入口数据与采用结论尚未取得 |
 
 ## 3. Non-goals and invariants
 
@@ -571,8 +571,8 @@ updating this authority.
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [Testing technical specifications](../prd.md#4-technical-specifications) | [Warm measurement rollout](#9-rollout-and-rollback) | Verify that the default run records cold-only metrics, opt-in mode records a separate no-op warm check, and only an explicit supported threshold can evaluate a paired warm comparison. | Run `bash ./scripts/tests/ci-compile-metrics-contract.test.sh` ([contract test](../../../scripts/tests/ci-compile-metrics-contract.test.sh)); its fake-Cargo fixtures cover the disabled default, command/target identity, report-only output, selected threshold, and failure behavior on this candidate. | The implementation PR and actual checks for the tested source; Issue #4065 is historical provenance, not a required task or receipt. | Does not establish hosted-runner performance, platform noise bounds, or release readiness. |
-| Trace refs: O7-REQ-a1babf5b-78ec-4c34-8daf-3546abcacc7b；[跨入口构建复用测量](../prd.md#compile-reuse-measurement) | [跨入口有界测量](#cross-entry-build-reuse-measurement) | 配置/兼容矩阵、计划到实际编译单元、失效正反例、总成本与采用/不采用/补证结论 | 按 §11.4 的固定候选、缓存状态与成对协议人工核对真实工件；ECS 的既有执行入口见 [测试手册](../../../testing-manual.md#ecs-缓存与完整-native-构建测量)，其他场景保留确切 argv 与采集缺口 | 实际测量 PR/任务中的原始日志、单元/字节、样本条件与计算；本次文档没有运行数据 | 工具 fixture 不代签性能；ECS consumer、hosted 十分钟/P95 与发布验证仍须各自完成 |
+| [Testing technical specifications][r3] | [Warm measurement rollout][r5] | Verify that the default run records cold-only metrics, opt-in mode records a separate no-op warm check, and only an explicit supported threshold can evaluate a paired warm comparison. | Run `bash ./scripts/tests/ci-compile-metrics-contract.test.sh` ([contract test](../../../scripts/tests/ci-compile-metrics-contract.test.sh)); its fake-Cargo fixtures cover the disabled default, command/target identity, report-only output, selected threshold, and failure behavior on this candidate. | The implementation PR and actual checks for the tested source; Issue #4065 is historical provenance, not a required task or receipt. | Does not establish hosted-runner performance, platform noise bounds, or release readiness. |
+| Trace refs: O7-REQ-a1babf5b-78ec-4c34-8daf-3546abcacc7b；[跨入口构建复用测量][r1] | [跨入口有界测量][r4] | 配置/兼容矩阵、计划到实际编译单元、失效正反例、总成本与采用/不采用/补证结论 | 按 §11.4 的固定候选、缓存状态与成对协议人工核对真实工件；ECS 的既有执行入口见 [测试手册](../../../testing-manual.md#ecs-缓存与完整-native-构建测量)，其他场景保留确切 argv 与采集缺口 | 实际测量 PR/任务中的原始日志、单元/字节、样本条件与计算；本次文档没有运行数据 | 工具 fixture 不代签性能；ECS consumer、hosted 十分钟/P95 与发布验证仍须各自完成 |
 
 Warm/no-op is a prerequisite observation, not the final developer inner-loop
 metric. A later Compile Metrics V2 slice may add these independent scenarios:
@@ -635,7 +635,7 @@ Cache-hit, successful build, test execution and package verification are distinc
 
 ### 11.3 Executable ECS native build and Viewer experiment (Retired)
 
-The historical `ci-ecs-build-metrics.py` harness and `ecs-build-metrics.yml` workflow (which implemented the full three-binary native closure and Viewer row independently of the V2 check schema) have been retired under `#8043` with zero workflow runs. Run the separate [ECS package workflow](../../../.github/workflows/ecs-packages.yml) for Web/native deliverable validation. No automatic PR trigger, timing threshold or cache writer is added.
+The historical `ci-ecs-build-metrics.py` harness and `ecs-build-metrics.yml` workflow (which implemented the full three-binary native closure and Viewer row independently of the V2 check schema) have been retired under `#8043` with zero workflow runs. Run the separate [ECS package workflow][r2] for Web/native deliverable validation. No automatic PR trigger, timing threshold or cache writer is added.
 
 Resolve baseline and current revisions to immutable commits before any measurement. The workflow fetches only the requested baseline; the harness never fetches or changes the canonical task checkout. It creates separate detached checkouts and empty run-owned external targets, prefetches locked dependencies outside the timing interval, and executes offline builds with Rust 1.96.0, `ecs`, native host, default features, fixed jobs and incremental disabled. Current and baseline never share compiled targets.
 
@@ -648,11 +648,11 @@ Report the actual state/projection freshness and all rebuilt downstream units fo
 <a id="cross-entry-build-reuse-measurement"></a>
 ### 11.4 跨入口构建复用的有界测量
 
-Trace refs: O7-REQ-a1babf5b-78ec-4c34-8daf-3546abcacc7b；承接 [跨入口构建复用测量](../prd.md#compile-reuse-measurement)。本节是测量设计，跨入口对照尚未执行，不宣称新的缓存机制已实施或已有净收益。产品适用性：N/A；reason=开发和 CI 编译成本诊断；scope=普通 PR、Formal 测试产物、ECS 包与本地开发的配置、复用及失效对照。
+Trace refs: O7-REQ-a1babf5b-78ec-4c34-8daf-3546abcacc7b；承接 [跨入口构建复用测量][r1]。本节是测量设计，跨入口对照尚未执行，不宣称新的缓存机制已实施或已有净收益。产品适用性：N/A；reason=开发和 CI 编译成本诊断；scope=普通 PR、Formal 测试产物、ECS 包与本地开发的配置、复用及失效对照。
 
 #### 入口与兼容矩阵
 
-执行前以固定候选的 [Rust workflow](../../../.github/workflows/rust.yml)、[测试产物入口](../../../scripts/ci-test-artifacts.py)、[ECS workflow](../../../.github/workflows/ecs-packages.yml)、[Cargo profiles](../../../Cargo.toml) 与 [本地 wrapper](../../../scripts/cargo-dev.sh) 重建下表；表述相同不等于实际编译单元相同。
+执行前以固定候选的 [Rust workflow](../../../.github/workflows/rust.yml)、[测试产物入口](../../../scripts/ci-test-artifacts.py)、[ECS workflow][r2]、[Cargo profiles](../../../Cargo.toml) 与 [本地 wrapper](../../../scripts/cargo-dev.sh) 重建下表；表述相同不等于实际编译单元相同。
 
 | 入口 | 当前命令与主要配置 | 已有复用及适用边界 |
 | --- | --- | --- |
@@ -742,3 +742,9 @@ slice in place.
 ## 范围、结构边界与风险
 
 本设计范围是 cold/warm/no-op 编译量测、已有 ECS 原生构建实验及 §11.4 的跨入口复用测量方法；结构、采样身份、缓存条件、rollout 与验证沿用各节。主要风险是把不同候选、缓存或 runner 条件的样本混比，或把 no-op 改善当作触源码增量、hosted 性能或发布就绪证明；必须保留原始测量及未证明范围，跨入口方法不代表已经取得对照数据。
+
+[r1]: ../prd.md#compile-reuse-measurement
+[r2]: ../../../.github/workflows/ecs-packages.yml
+[r3]: ../prd.md#4-technical-specifications
+[r4]: #cross-entry-build-reuse-measurement
+[r5]: #9-rollout-and-rollback
