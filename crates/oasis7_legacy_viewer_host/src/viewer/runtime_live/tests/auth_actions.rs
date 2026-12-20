@@ -29,53 +29,13 @@ pub(super) static SHARED_SCRIPT_MINIMAL_SERVER: std::sync::LazyLock<
     )
 });
 
-static SHARED_UNCONFIGURED_LLM_MINIMAL_SERVER: std::sync::LazyLock<
-    std::sync::Mutex<ViewerRuntimeLiveServer>,
-> = std::sync::LazyLock::new(|| {
-    std::sync::Mutex::new(
-        ViewerRuntimeLiveServer::new(
-            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                .with_decision_mode(ViewerLiveDecisionMode::Llm),
-        )
-        .expect("shared unconfigured llm minimal runtime server"),
-    )
-});
-
-pub(super) struct FeedbackReset<'a>(pub(super) std::sync::MutexGuard<'a, ViewerRuntimeLiveServer>);
-
-impl std::ops::Deref for FeedbackReset<'_> {
-    type Target = ViewerRuntimeLiveServer;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl std::ops::DerefMut for FeedbackReset<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
-
-impl Drop for FeedbackReset<'_> {
-    fn drop(&mut self) {
-        self.0.latest_player_gameplay_feedback = None;
-    }
-}
-
-pub(super) fn lock_shared_script_minimal_server() -> FeedbackReset<'static> {
+pub(super) fn lock_shared_script_minimal_server() -> SharedServerFeedbackReset<'static> {
     let mut guard = SHARED_SCRIPT_MINIMAL_SERVER
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     guard.latest_player_gameplay_feedback = None;
-    FeedbackReset(guard)
-}
-
-fn lock_shared_unconfigured_llm_minimal_server() -> FeedbackReset<'static> {
-    let mut guard = SHARED_UNCONFIGURED_LLM_MINIMAL_SERVER
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.latest_player_gameplay_feedback = None;
-    FeedbackReset(guard)
+    guard.confirmed_player_gameplay_progress_time = None;
+    SharedServerFeedbackReset(guard)
 }
 
 #[cfg(feature = "test_tier_full")]

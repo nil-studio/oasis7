@@ -53,9 +53,11 @@ fn canonical_world_authority_and_exact_registered_certificate_are_required() {
         *blake3::hash(&original).as_bytes()
     );
     for path in ["/wrong-route", ControlKind::Resume.path()] {
-        assert!(
+        assert_eq!(
             a.authorize_blob(&raw(path, &request, 8), &f.cert.encode())
-                .is_err()
+                .err()
+                .unwrap(),
+            "invalid private goal owner signature"
         );
     }
     for field in [
@@ -72,46 +74,60 @@ fn canonical_world_authority_and_exact_registered_certificate_are_required() {
             "nonce" => serde_json::json!("0"),
             _ => serde_json::json!(99),
         };
-        assert!(
+        let expected_err = match field {
+            "actor_pubkey" => "unregistered actor",
+            "world_wire_id" | "session_epoch" => "registered session differs",
+            _ => "presign metadata invalid",
+        };
+        assert_eq!(
             a.authorize_blob(
                 &raw(
                     PRESIGN_PATH,
                     serde_json::from_value::<PresignRequest>(changed).unwrap(),
-                    8
+                    8,
                 ),
-                &f.cert.encode()
+                &f.cert.encode(),
             )
-            .is_err(),
+            .err()
+            .unwrap(),
+            expected_err,
             "{field}"
         );
     }
     let mut other = f.cert.clone();
     other.max_quota_spend += 1;
     other.sign(&SigningKey::from_bytes(&[7; 32])).unwrap();
-    assert!(a.authorize_blob(&original, &other.encode()).is_err());
+    assert_eq!(
+        a.authorize_blob(&original, &other.encode()).err().unwrap(),
+        "registered session differs"
+    );
     let mut forged: serde_json::Value = serde_json::from_slice(&original).unwrap();
     forged["signature_hex"] = "00".repeat(64).into();
-    assert!(
-        a.authorize_blob(&serde_json::to_vec(&forged).unwrap(), &f.cert.encode())
-            .is_err()
-    );
+    let forged_sig_err = a
+        .authorize_blob(&serde_json::to_vec(&forged).unwrap(), &f.cert.encode())
+        .err()
+        .unwrap();
+    assert!(forged_sig_err.contains("private goal"), "{forged_sig_err}");
     forged["subject_public_key"] = format!("01{}", "00".repeat(31)).into();
     forged["signature_hex"] = format!("01{}", "00".repeat(63)).into();
-    assert!(
-        a.authorize_blob(&serde_json::to_vec(&forged).unwrap(), &f.cert.encode())
-            .is_err()
-    );
+    let weak_key_err = a
+        .authorize_blob(&serde_json::to_vec(&forged).unwrap(), &f.cert.encode())
+        .err()
+        .unwrap();
+    assert!(weak_key_err.contains("private goal"), "{weak_key_err}");
     assert!(
         WorldAuthority::at_host_tick(&f.world, 100)
             .unwrap()
             .refresh_blob(&authorized)
             .is_ok()
     );
-    assert!(
+    assert_eq!(
         WorldAuthority::at_host_tick(&f.world, 101)
             .unwrap()
             .authorize_blob(&original, &f.cert.encode())
-            .is_err()
+            .err()
+            .unwrap(),
+        "registered session differs"
     );
     let mut revoke = SessionRevocation {
         world_id: f.cert.world_id,
@@ -128,17 +144,20 @@ fn canonical_world_authority_and_exact_registered_certificate_are_required() {
             host_tick: 3,
         },
     );
-    assert!(
+    assert_eq!(
         WorldAuthority::at_host_tick(&f.world, 3)
             .unwrap()
             .authorize_blob(&original, &f.cert.encode())
-            .is_err()
+            .err()
+            .unwrap(),
+        "registered session differs"
     );
-    assert!(
+    assert_eq!(
         WorldAuthority::at_host_tick(&f.world, 3)
             .unwrap()
             .refresh_blob(&authorized)
-            .is_err()
+            .unwrap_err(),
+        "registered session differs"
     );
 }
 
@@ -158,22 +177,29 @@ fn resume_requires_current_read_authority_and_queries_do_not_invent_historical_p
         a.authorize_resume(&original, &f.cert.encode()).unwrap(),
         request
     );
-    assert!(
+    assert_eq!(
         a.authorize_resume(
             &raw(ControlKind::Resume.path(), &request, 7),
             &f.cert.encode()
         )
-        .is_err()
+        .unwrap_err(),
+        "resume subject differs"
     );
     request.requested_session_epoch = 1;
-    assert!(
+    assert_eq!(
         a.authorize_resume(
             &raw(ControlKind::Resume.path(), request, 8),
             &f.cert.encode()
         )
-        .is_err()
+        .unwrap_err(),
+        "resume subject differs"
     );
-    assert!(WorldAuthority::at_host_tick(&World::new(), 0).is_err());
+    assert_eq!(
+        WorldAuthority::at_host_tick(&World::new(), 0)
+            .err()
+            .unwrap(),
+        "missing World genesis"
+    );
     for scope in [SCOPE_BLOB_UPLOAD, SCOPE_PROJECTION_READ] {
         let f = Fixture::with_scope(scope);
         let a = WorldAuthority::at_host_tick(&f.world, 2).unwrap();
@@ -238,7 +264,7 @@ fn master_query_returns_bound_signed_canonical_counters_without_mutation() {
     assert_eq!(*next_registration_epoch, Some(1));
     assert_eq!(next_revocation_nonce.unwrap().get(), 1);
     assert_eq!(f.world.snapshot(), before);
-    assert!(
+    assert_eq!(
         a.authority_response(
             &raw(
                 ControlKind::Authority.path(),
@@ -252,7 +278,8 @@ fn master_query_returns_bound_signed_canonical_counters_without_mutation() {
             &service,
             &hex::encode([9; 32])
         )
-        .is_err()
+        .unwrap_err(),
+        "authority subject differs"
     );
     for (tick, seed, next, active) in [(2, 6, 0, None), (101, 7, 1, Some(false))] {
         let a = WorldAuthority::at_host_tick(&f.world, tick).unwrap();
@@ -307,22 +334,23 @@ fn session_resource_query_requires_projection_scope_live_epoch_and_view_domain()
             current.authorize_session_view(&query, &cert).is_ok(),
             scope == SCOPE_PROJECTION_READ
         );
-        assert!(
+        assert_eq!(
             current
                 .authorize_session_view(&raw(ControlKind::Resume.path(), &request, 8), &cert)
-                .is_err()
+                .unwrap_err(),
+            "invalid private goal owner signature"
         );
-        assert!(
-            WorldAuthority::at_host_tick(&f.world, 101)
-                .unwrap()
-                .authorize_session_view(&query, &cert)
-                .is_err()
-        );
+        let expired_view_err = WorldAuthority::at_host_tick(&f.world, 101)
+            .unwrap()
+            .authorize_session_view(&query, &cert)
+            .unwrap_err();
+        assert_eq!(expired_view_err, "registered session differs");
         request.session_epoch += 1;
-        assert!(
+        assert_eq!(
             current
                 .authorize_session_view(&raw(VIEW_PATH, &request, 8), &cert)
-                .is_err()
+                .unwrap_err(),
+            "registered session differs"
         );
     }
 }

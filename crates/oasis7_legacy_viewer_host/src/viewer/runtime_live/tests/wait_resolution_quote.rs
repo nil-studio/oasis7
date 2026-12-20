@@ -5,11 +5,7 @@ const SNAPSHOT_PLAYER_ID: &str = "player-snapshot";
 #[test]
 fn compat_snapshot_quotes_when_a_queued_intent_can_be_safely_waited_on() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_unconfigured_llm_minimal_server();
     server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
         request_auth_nonce: None,
         action: "gameplay_action:build_factory_smelter_mk1".to_string(),
@@ -80,11 +76,7 @@ fn compat_snapshot_quotes_when_a_queued_intent_can_be_safely_waited_on() {
 #[test]
 fn compat_snapshot_omits_wait_resolution_quote_for_blocked_feedback() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_unconfigured_llm_minimal_server();
     server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
         request_auth_nonce: None,
         action: "gameplay_action:build_factory_smelter_mk1".to_string(),

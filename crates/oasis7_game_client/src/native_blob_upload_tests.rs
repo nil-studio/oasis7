@@ -508,7 +508,14 @@ fn native_upload_source_proof_cid_length_and_tail_are_checked() {
             Instant::now() + Duration::from_secs(1),
             complete.clone(),
         );
-        assert!(io::copy(&mut reader, &mut io::sink()).is_err());
+        let copy_err = io::copy(&mut reader, &mut io::sink()).unwrap_err();
+        assert!(
+            matches!(
+                copy_err.kind(),
+                io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+            ),
+            "{copy_err}"
+        );
         assert!(!complete.load(Ordering::Acquire));
     }
 }
@@ -551,8 +558,11 @@ fn native_upload_reply_full_binding_closed_shapes_and_strict_keys() {
             &hex::encode(key(9).to_bytes()),
         )
         .unwrap();
-        assert!(
-            e.verify(&serde_json::to_vec(&signed).unwrap()).is_err(),
+        assert_eq!(
+            e.verify(&serde_json::to_vec(&signed).unwrap())
+                .err()
+                .unwrap(),
+            "storage reply binding",
             "resigned mode {mode}"
         );
     }
@@ -563,9 +573,11 @@ fn native_upload_reply_full_binding_closed_shapes_and_strict_keys() {
         &hex::encode(key(9).to_bytes()),
     )
     .unwrap();
-    assert!(
+    assert_eq!(
         e.verify(&serde_json::to_vec(&wrong_route).unwrap())
-            .is_err()
+            .err()
+            .unwrap(),
+        "invalid private goal owner signature"
     );
     for field in [
         "schema_revision",
@@ -577,15 +589,25 @@ fn native_upload_reply_full_binding_closed_shapes_and_strict_keys() {
     ] {
         let mut value = serde_json::to_value(&good).unwrap();
         value["payload"][field] = Value::Null;
-        assert!(
-            e.verify(&serde_json::to_vec(&value).unwrap()).is_err(),
+        assert_eq!(
+            e.verify(&serde_json::to_vec(&value).unwrap())
+                .err()
+                .unwrap(),
+            "storage reply JSON",
             "{field}"
         );
     }
     let mut value = serde_json::to_value(&good).unwrap();
     value["extra"] = json!(1);
-    assert!(e.verify(&serde_json::to_vec(&value).unwrap()).is_err());
+    let extra_err = e
+        .verify(&serde_json::to_vec(&value).unwrap())
+        .err()
+        .unwrap();
     assert!(
+        extra_err == "unknown storage field" || extra_err == "storage reply JSON",
+        "{extra_err}"
+    );
+    assert_eq!(
         e.verify(
             format!(
                 "{{\"request_digest\":\"x\",{}",
@@ -593,10 +615,24 @@ fn native_upload_reply_full_binding_closed_shapes_and_strict_keys() {
             )
             .as_bytes()
         )
-        .is_err()
+        .err()
+        .unwrap(),
+        "storage reply JSON"
     );
-    assert!(expected(b"different", &r, None).verify(&bytes).is_err());
-    assert!(expected(raw, &r, Some(ticket())).verify(&bytes).is_err());
+    assert_eq!(
+        expected(b"different", &r, None)
+            .verify(&bytes)
+            .err()
+            .unwrap(),
+        "storage request digest"
+    );
+    assert_eq!(
+        expected(raw, &r, Some(ticket()))
+            .verify(&bytes)
+            .err()
+            .unwrap(),
+        "storage request digest"
+    );
     let mut other = ticket();
     other.token = [6; 32];
     let stored = expected(raw, &r, Some(ticket()))
@@ -606,15 +642,22 @@ fn native_upload_reply_full_binding_closed_shapes_and_strict_keys() {
             &hex::encode(key(9).to_bytes()),
         )
         .unwrap();
-    assert!(
+    assert_eq!(
         expected(raw, &r, Some(other))
             .verify(&serde_json::to_vec(&stored).unwrap())
-            .is_err()
+            .err()
+            .unwrap(),
+        "storage reply phase/token"
     );
-    assert!(
-        ExpectedStorageReply::new(world(), hex::encode([0; 32]), raw, r.clone(), None).is_err()
+    let weak_svc_err =
+        ExpectedStorageReply::new(world(), hex::encode([0; 32]), raw, r.clone(), None)
+            .err()
+            .unwrap();
+    assert_eq!(weak_svc_err, "service key");
+    assert_eq!(
+        e.verify(&vec![b' '; MAX_DATA_REPLY + 1]).err().unwrap(),
+        "storage reply JSON"
     );
-    assert!(e.verify(&vec![b' '; MAX_DATA_REPLY + 1]).is_err());
 }
 
 #[test]
@@ -669,8 +712,13 @@ fn native_upload_strict_verification_cannot_return_after_deadline() {
         thread::sleep(Duration::from_millis(20));
         Ok(verified)
     });
-    assert!(result.is_err());
-    assert!(before_deadline(Instant::now(), || e.verify(&bytes)).is_err());
+    assert_eq!(result.err().unwrap(), "upload deadline");
+    assert_eq!(
+        before_deadline(Instant::now(), || e.verify(&bytes))
+            .err()
+            .unwrap(),
+        "upload deadline"
+    );
 }
 
 #[test]
@@ -702,8 +750,11 @@ fn native_upload_transport_ticket_timeout_is_independent_of_operation_timeout() 
             &hex::encode(key(9).to_bytes()),
         )
         .unwrap();
-        assert!(
-            e.verify(&serde_json::to_vec(&signed).unwrap()).is_err(),
+        assert_eq!(
+            e.verify(&serde_json::to_vec(&signed).unwrap())
+                .err()
+                .unwrap(),
+            "invalid transport ticket",
             "ticket {mode}"
         );
     }

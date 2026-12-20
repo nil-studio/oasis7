@@ -5,34 +5,31 @@ const SNAPSHOT_PLAYER_ID: &str = "player-snapshot";
 #[test]
 fn compat_snapshot_serializes_stalled_and_blocked_fallback_tradeoff_previews() {
     let _guard = lock_test_llm_env();
-    let mut stalled_server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
-    stalled_server.confirmed_player_gameplay_progress_time =
-        Some(stalled_server.world.state().time);
-    stalled_server.latest_player_gameplay_feedback =
-        Some(crate::simulator::PlayerGameplayRecentFeedback {
-            request_auth_nonce: None,
-            action: "play".to_string(),
-            stage: "completed_no_progress".to_string(),
-            effect: "no visible world delta: logicalTime +0, eventSeq +0".to_string(),
-            intent_summary: None,
-            target_agent_id: None,
-            reason: Some("latest command did not create forward progress".to_string()),
-            hint: Some("inspect blockers before retrying play".to_string()),
-            delta_logical_time: 0,
-            delta_event_seq: 0,
-        });
-    let mut blocked_server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let stalled_snapshot = {
+        let mut stalled_server = lock_shared_unconfigured_llm_minimal_server();
+        stalled_server.confirmed_player_gameplay_progress_time =
+            Some(stalled_server.world.state().time);
+        stalled_server.latest_player_gameplay_feedback =
+            Some(crate::simulator::PlayerGameplayRecentFeedback {
+                request_auth_nonce: None,
+                action: "play".to_string(),
+                stage: "completed_no_progress".to_string(),
+                effect: "no visible world delta: logicalTime +0, eventSeq +0".to_string(),
+                intent_summary: None,
+                target_agent_id: None,
+                reason: Some("latest command did not create forward progress".to_string()),
+                hint: Some("inspect blockers before retrying play".to_string()),
+                delta_logical_time: 0,
+                delta_event_seq: 0,
+            });
+        stalled_server.compat_snapshot(None)
+    };
+    let blocked_snapshot = {
+        let mut blocked_server = super::auth_actions::lock_shared_script_minimal_server();
+        blocked_server.compat_snapshot(Some(SNAPSHOT_PLAYER_ID))
+    };
 
-    for snapshot in [
-        stalled_server.compat_snapshot(None),
-        blocked_server.compat_snapshot(Some(SNAPSHOT_PLAYER_ID)),
-    ] {
+    for snapshot in [stalled_snapshot, blocked_snapshot] {
         let serialized = serde_json::to_value(&snapshot).expect("compat snapshot serializes");
         let preview = serialized
             .pointer("/player_gameplay/fallback_tradeoff_preview")

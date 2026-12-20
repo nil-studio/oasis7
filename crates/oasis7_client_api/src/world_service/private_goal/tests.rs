@@ -62,7 +62,12 @@ fn private_goal_prepare_owner_signature_exact_body_and_domain() {
     let c = control(&r);
     let signed = sign_goal_prepare(r.clone(), &key()).unwrap();
     signed.validate_against(&c).unwrap();
-    assert!(sign_goal_prepare(r.clone(), &hex::encode([8; 32])).is_err());
+    assert_eq!(
+        sign_goal_prepare(r.clone(), &hex::encode([8; 32]))
+            .err()
+            .unwrap(),
+        "private goal signer differs from declared owner"
+    );
     for field in 0..6 {
         let mut bad = signed.clone();
         match field {
@@ -89,8 +94,10 @@ fn private_goal_prepare_owner_signature_exact_body_and_domain() {
             4 => bad.request.goal_digest.0 = "blake3:".to_owned() + &"00".repeat(32),
             _ => bad.signature_hex = "00".repeat(64),
         }
-        assert!(bad.verify().is_err());
-        assert!(bad.validate_against(&c).is_err());
+        let verify_err = bad.verify().unwrap_err();
+        assert!(!verify_err.is_empty(), "{verify_err}");
+        let validate_err = bad.validate_against(&c).unwrap_err();
+        assert!(!validate_err.is_empty(), "{validate_err}");
     }
     for domain in ["game_task_create", "game_goal_publish/v1", "/v1/world/view"] {
         let other = sign_read_request(domain, r.clone(), &key()).unwrap();
@@ -99,24 +106,31 @@ fn private_goal_prepare_owner_signature_exact_body_and_domain() {
             subject_public_key: other.subject_public_key,
             signature_hex: other.signature_hex,
         };
-        assert!(forged.verify().is_err());
+        assert_eq!(
+            forged.verify().unwrap_err(),
+            "invalid private goal owner signature"
+        );
     }
     let mut bad = signed.clone();
     bad.subject_public_key = sign_read_request("fixture", (), &hex::encode([8; 32]))
         .unwrap()
         .subject_public_key;
-    assert!(bad.verify().is_err());
+    assert_eq!(
+        bad.verify().unwrap_err(),
+        "invalid private goal signature envelope"
+    );
     let mut uppercase = signed.clone();
     uppercase.signature_hex = uppercase.signature_hex.to_uppercase();
-    assert!(uppercase.verify().is_err());
+    let upper_err = uppercase.verify().unwrap_err();
+    assert!(upper_err.contains("signature"), "{upper_err}");
     let mut value = serde_json::to_value(&signed).unwrap();
     value["extra"] = serde_json::json!(true);
-    assert!(
-        oasis7_agent_api::game::parse_request::<SignedGoalPrepareV1>(
-            &serde_json::to_vec(&value).unwrap()
-        )
-        .is_err()
-    );
+    let parse_err = oasis7_agent_api::game::parse_request::<SignedGoalPrepareV1>(
+        &serde_json::to_vec(&value).unwrap(),
+    )
+    .err()
+    .expect("extra JSON field must be rejected");
+    assert!(!parse_err.to_string().is_empty(), "{parse_err}");
 }
 #[test]
 fn private_goal_prepare_valid_signature_does_not_grant_foreign_or_stale_control() {
@@ -139,7 +153,10 @@ fn private_goal_prepare_valid_signature_does_not_grant_foreign_or_stale_control(
             _ => c.schema_revision += 1,
         }
         assert!(signed.verify().is_ok());
-        assert!(signed.validate_against(&c).is_err());
+        assert_eq!(
+            signed.validate_against(&c).unwrap_err(),
+            "private goal differs from trusted current control"
+        );
     }
     let bytes = serde_json::to_vec(&signed).unwrap();
     let decoded: SignedGoalPrepareV1 = oasis7_agent_api::game::parse_request(&bytes).unwrap();
@@ -213,7 +230,8 @@ fn private_goal_prepare_all_metadata_fields_are_signed_and_envelope_has_no_debug
         if field != 12 {
             r.validate().unwrap();
         }
-        assert!(changed.verify().is_err());
+        let changed_err = changed.verify().unwrap_err();
+        assert!(!changed_err.is_empty(), "{changed_err}");
     }
     // Shape and the old signature still match this new declared signer; only
     // cryptographic verification rejects the substitution.
@@ -223,7 +241,10 @@ fn private_goal_prepare_all_metadata_fields_are_signed_and_envelope_has_no_debug
         .subject_public_key;
     substituted.request.owner_public_key = substituted.subject_public_key.clone();
     substituted.request.validate().unwrap();
-    assert!(substituted.verify().is_err());
+    assert_eq!(
+        substituted.verify().unwrap_err(),
+        "invalid private goal owner signature"
+    );
     trait AmbiguousIfDebug<A> {
         fn marker() {}
     }
@@ -254,11 +275,15 @@ fn private_goal_prepare_rejects_low_order_owner_and_identity_signature() {
             subject_public_key: identity.clone(),
             signature_hex: signature.clone(),
         };
+        let low_order_err = forged
+            .verify()
+            .expect_err("low-order owner must not authenticate arbitrary goal bodies");
+        assert!(low_order_err.contains("private goal"), "{low_order_err}");
+        let low_order_ctrl_err = forged.validate_against(&trusted).unwrap_err();
         assert!(
-            forged.verify().is_err(),
-            "low-order owner must not authenticate arbitrary goal bodies"
+            low_order_ctrl_err.contains("private goal"),
+            "{low_order_ctrl_err}"
         );
-        assert!(forged.validate_against(&trusted).is_err());
     }
 }
 
@@ -282,8 +307,15 @@ fn private_goal_prepare_rejects_small_order_r_for_nonweak_owner() {
     // This negative vector also fails ordinary verification. The separate
     // weak-owner regression demonstrates the original acceptance bug; the
     // production verify_strict call additionally rejects all small-order R.
-    assert!(forged.verify().is_err());
-    assert!(forged.validate_against(&control(&forged.request)).is_err());
+    let small_r_err = forged.verify().unwrap_err();
+    assert!(small_r_err.contains("private goal"), "{small_r_err}");
+    let small_r_ctrl_err = forged
+        .validate_against(&control(&forged.request))
+        .unwrap_err();
+    assert!(
+        small_r_ctrl_err.contains("private goal"),
+        "{small_r_ctrl_err}"
+    );
 }
 
 #[test]
@@ -334,10 +366,10 @@ fn scoped_goal_chain_nested_repeats_crypto_but_never_skips_receipt_semantics() {
         &service,
     )
     .unwrap();
-    assert!(
+    let semantic_err =
         verify_prepare_response_with_signature_scope(&original, &semantic, &pin, &mut scope)
-            .is_err()
-    );
+            .unwrap_err();
+    assert!(!semantic_err.is_empty(), "{semantic_err}");
     // The newly signed packet and its owner proof are cryptographically valid;
     // the repeated semantic commitment check must nevertheless reject it.
     assert_eq!(scope.summary().failures, 0);
