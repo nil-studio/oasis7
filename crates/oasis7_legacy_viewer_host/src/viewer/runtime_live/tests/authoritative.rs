@@ -1,7 +1,7 @@
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::*;
 use crate::viewer::protocol::{
-    RollbackApprovalSignature, RollbackAuthorityRole, RollbackAuthorizationEnvelope, RollbackIntent,
+    AuthoritativeRollbackRequest, RollbackApprovalSignature, RollbackAuthorityRole,
 };
 use crate::viewer::runtime_live::authoritative::{
     RuntimeBatchChallengeState, compute_runtime_snapshot_hash, is_valid_root_hash,
@@ -11,7 +11,6 @@ use oasis7_proto::viewer::{
     AuthoritativeRollbackV2Request, RollbackAuthorizationEnvelopeV2, RollbackCheckpointRef,
     RollbackIntentV2, RollbackReplayTarget,
 };
-use sha2::{Digest, Sha256};
 
 #[path = "authoritative_receipt.rs"]
 mod receipt_tests;
@@ -62,93 +61,76 @@ fn configure_rollback_authorities(
     (on_call, governance)
 }
 
-fn signed_rollback_envelope(
+fn signed_rollback_request(
     server: &ViewerRuntimeLiveServer,
     batch_id: &str,
     reason: &str,
     nonce: &str,
     on_call: &SigningKey,
     governance: &SigningKey,
-) -> RollbackAuthorizationEnvelope {
-    let checkpoint = server
+) -> AuthoritativeRollbackV2Request {
+    let index = server
         .stable_checkpoints
         .iter()
-        .find(|checkpoint| checkpoint.batch_id == batch_id)
-        .expect("stable checkpoint");
-    let snapshot = &checkpoint.snapshot;
-    let target_state_root = crate::runtime::World::from_snapshot(
-        checkpoint.snapshot.clone(),
-        checkpoint.journal.clone(),
+        .position(|entry| entry.batch_id == batch_id)
+        .expect("stable replay target");
+    let checkpoint = &server.stable_checkpoints[index.checked_sub(1).expect("prior checkpoint")];
+    let target = &server.stable_checkpoints[index];
+    rollback_v2_exact_retry_tests::signed_v2_request(
+        server,
+        &checkpoint.batch_id,
+        batch_id,
+        &compute_runtime_snapshot_hash(&target.snapshot).expect("target snapshot hash"),
+        reason,
+        nonce,
+        on_call,
+        governance,
     )
-    .expect("reconstruct authoritative target")
-    .execution_state_identity()
-    .expect("target state root")
-    .state_root_hash;
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock")
-        .as_millis() as u64;
-    let intent = RollbackIntent {
-        schema_version: 1,
-        rollback_ticket: "ROLLBACK-2313".to_string(),
-        snapshot_hash: hex::encode(Sha256::digest(
-            serde_json::to_vec(snapshot).expect("snapshot json"),
-        )),
-        snapshot_journal_len: snapshot.journal_len,
-        target_journal_len: checkpoint.journal.len(),
-        expected_target_state_root: target_state_root,
-        target_batch_id: Some(batch_id.to_string()),
-        reason: reason.to_string(),
-        issued_at_ms: now_ms.saturating_sub(1_000),
-        expires_at_ms: now_ms.saturating_add(60_000),
-        nonce: nonce.to_string(),
-        rollback_checkpoint: None,
-        replay_target: None,
-        expected_reorg_epoch: None,
-        max_replay_events: None,
-        max_replay_bytes: None,
-    };
-    let runtime_intent = crate::runtime::RollbackIntent {
-        schema_version: intent.schema_version,
-        rollback_ticket: intent.rollback_ticket.clone(),
-        snapshot_hash: intent.snapshot_hash.clone(),
-        snapshot_journal_len: intent.snapshot_journal_len,
-        target_journal_len: intent.target_journal_len,
-        target_journal_commitment: None,
-        expected_target_state_root: intent.expected_target_state_root.clone(),
-        target_batch_id: intent.target_batch_id.clone(),
-        reason: intent.reason.clone(),
-        issued_at_ms: intent.issued_at_ms,
-        expires_at_ms: intent.expires_at_ms,
-        nonce: intent.nonce.clone(),
-    };
-    let payload = runtime_intent
-        .canonical_signing_payload()
-        .expect("signing payload");
-    RollbackAuthorizationEnvelope {
-        intent,
-        signatures: vec![
-            RollbackApprovalSignature {
-                authority_id: "on-call-alice".to_string(),
-                role: RollbackAuthorityRole::OnCall,
-                signature_scheme: "ed25519".to_string(),
-                signature_hex: hex::encode(on_call.sign(&payload).to_bytes()),
-            },
-            RollbackApprovalSignature {
-                authority_id: "governance-bob".to_string(),
-                role: RollbackAuthorityRole::Governance,
-                signature_scheme: "ed25519".to_string(),
-                signature_hex: hex::encode(governance.sign(&payload).to_bytes()),
-            },
-        ],
+}
+
+struct TemporaryRecoveryDir(std::path::PathBuf);
+
+impl Drop for TemporaryRecoveryDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+fn prepare_replay_target(
+    server: &mut ViewerRuntimeLiveServer,
+) -> (AuthoritativeBatchFinality, Option<TemporaryRecoveryDir>) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = server.authoritative_recovery_dir().is_none().then(|| {
+        let path = std::env::temp_dir().join(format!(
+            "oasis7-viewer-v2-{}-{}-{}",
+            std::process::id(),
+            super::super::recovery_receipt::current_unix_time_ms(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&path).expect("fresh recovery dir");
+        server.set_authoritative_recovery_dir_override(Some(path.clone()));
+        TemporaryRecoveryDir(path)
+    });
+    let checkpoint = commit_single_authoritative_batch(server);
+    server
+        .advance_authoritative_batch_finality(checkpoint.final_height)
+        .expect("finalize replay base");
+    // Replay a real tick without adding a player action to the fork census.
+    (commit_tick(server, false), dir)
 }
 
 fn commit_single_authoritative_batch(
     server: &mut ViewerRuntimeLiveServer,
 ) -> AuthoritativeBatchFinality {
+    commit_tick(server, true)
+}
+
+fn commit_tick(server: &mut ViewerRuntimeLiveServer, scripted: bool) -> AuthoritativeBatchFinality {
     let journal_start = server.world.journal().events.len();
-    server.script.enqueue(&mut server.world);
+    if scripted {
+        server.script.enqueue(&mut server.world);
+    }
     server.world.step().expect("runtime step");
 
     let mut mapped_events = Vec::new();
@@ -418,14 +400,13 @@ fn runtime_authoritative_challenge_duplicate_resolve_is_rejected() {
     assert_eq!(err.code, "challenge_already_resolved");
 }
 
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_recovery_rollback_prunes_fork_batches() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
 
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     let updates = server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize first batch");
@@ -433,11 +414,11 @@ fn runtime_authoritative_recovery_rollback_prunes_fork_batches() {
         batch.batch_id == first.batch_id
             && batch.finality_state == AuthoritativeFinalityState::Final
     }));
-    assert_eq!(server.stable_checkpoints.len(), 1);
+    assert_eq!(server.stable_checkpoints.len(), 2);
 
     let second = commit_single_authoritative_batch(&mut server);
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "test_reorg",
@@ -445,18 +426,11 @@ fn runtime_authoritative_recovery_rollback_prunes_fork_batches() {
         &on_call,
         &governance,
     );
-    assert_eq!(server.authoritative_batches.len(), 2);
-    assert_eq!(server.authoritative_batches[1].batch_id, second.batch_id);
+    assert_eq!(server.authoritative_batches.len(), 3);
+    assert_eq!(server.authoritative_batches[2].batch_id, second.batch_id);
 
     let (ack, emit_snapshot_after_ack) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id.clone()),
-                reason: "test_reorg".to_string(),
-                requested_by: Some("ops".to_string()),
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback to first stable batch");
     assert!(emit_snapshot_after_ack);
     assert_eq!(ack.status, AuthoritativeRecoveryStatus::RolledBack);
@@ -465,11 +439,10 @@ fn runtime_authoritative_recovery_rollback_prunes_fork_batches() {
         Some(first.batch_id.as_str())
     );
     assert_eq!(server.reorg_epoch, 1);
-    assert_eq!(server.authoritative_batches.len(), 1);
-    assert_eq!(server.authoritative_batches[0].batch_id, first.batch_id);
+    assert_eq!(server.authoritative_batches.len(), 2);
+    assert_eq!(server.authoritative_batches[1].batch_id, first.batch_id);
 }
 
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_recovery_receipt_is_immutable_after_later_progress() {
     let recovery_dir = std::env::temp_dir().join(format!(
@@ -481,14 +454,14 @@ fn runtime_authoritative_recovery_receipt_is_immutable_after_later_progress() {
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize first batch");
     let _second = commit_single_authoritative_batch(&mut server);
     let (on_call, governance) = configure_rollback_authorities(&mut server);
     let nonce = "viewer-immutable-receipt-1";
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "immutable-receipt",
@@ -497,19 +470,51 @@ fn runtime_authoritative_recovery_receipt_is_immutable_after_later_progress() {
         &governance,
     );
     let (committed, _) = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "immutable-receipt".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("commit rollback");
     let committed_receipt = committed
         .rollback_receipt
         .expect("committed rollback receipt");
 
+    let restored =
+        oasis7_runtime_host::world::load_authoritative_recovery_generation(&recovery_dir)
+            .expect("read committed generation")
+            .expect("durable generation");
+    let mut generation: crate::viewer::runtime_live::recovery_receipt::RuntimeAuthoritativeRecoveryGeneration =
+        serde_json::from_slice(&restored.recovery_metadata).expect("decode recovery metadata");
+    generation
+        .validate_rollback_history(&restored.world)
+        .expect("signed intent matches durable outcome");
+    let mut intent = generation
+        .rollback_intents
+        .remove(nonce)
+        .expect("signed intent");
+    assert!(
+        generation
+            .validate_rollback_history(&restored.world)
+            .is_err()
+    );
+    intent.reason.push('!');
+    generation
+        .rollback_intents
+        .insert(nonce.into(), intent.clone());
+    assert!(
+        generation
+            .validate_rollback_history(&restored.world)
+            .is_err()
+    );
+    intent.reason.pop();
+    generation.rollback_intents.insert(nonce.into(), intent);
+    server.world = oasis7_runtime_host::install_runtime_capabilities(restored.world);
+    server.rollback_intents = generation.rollback_intents;
+    assert_eq!(
+        server
+            .get_rollback_receipt(nonce.into())
+            .expect("receipt after reload")
+            .rollback_receipt
+            .as_ref(),
+        Some(&committed_receipt)
+    );
     server.world.step().expect("later world progress");
     let now_ms = crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms();
     let mut request = crate::viewer::protocol::RollbackReceiptAccessRequest {
@@ -544,14 +549,12 @@ fn runtime_authoritative_recovery_receipt_is_immutable_after_later_progress() {
     let _ = std::fs::remove_dir_all(recovery_dir);
 }
 
-#[cfg(feature = "test_tier_full")]
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capability() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize first batch");
@@ -566,38 +569,45 @@ fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capabil
         .collect::<Vec<_>>();
     let reorg_epoch_before = server.reorg_epoch;
 
-    // 1. Missing approval is rejected before any authority or world mutation.
-    let err = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id.clone()),
-                reason: "missing-approval".to_string(),
-                requested_by: Some("ops".to_string()),
-                approval: None,
-            },
-        })
-        .expect_err("viewer recovery must require rollback approval evidence");
-    assert_eq!(err.code, "rollback_approval_required");
-    assert_eq!(server.world.state(), &state_before);
-    assert_eq!(server.world.journal(), &journal_before);
+    let legacy = AuthoritativeRecoveryCommand::Rollback {
+        request: AuthoritativeRollbackRequest {
+            target_batch_id: Some(first.batch_id.clone()),
+            reason: "legacy".into(),
+            requested_by: None,
+            approval: None,
+        },
+    };
+    let v1 = crate::viewer::protocol::NegotiatedViewerProtocol::v1_without_capabilities();
     assert_eq!(
         server
-            .authoritative_batches
-            .iter()
-            .map(|batch| batch.batch_id.clone())
-            .collect::<Vec<_>>(),
-        batch_ids_before
+            .handle_authoritative_recovery_for_protocol(legacy.clone(), &v1)
+            .unwrap_err()
+            .code,
+        "protocol_upgrade_required"
     );
-    assert_eq!(server.reorg_epoch, reorg_epoch_before);
-    assert_eq!(server.authoritative_batches[1].batch_id, second.batch_id);
+    assert_eq!(
+        server
+            .handle_authoritative_recovery(legacy)
+            .unwrap_err()
+            .code,
+        "rollback_shape_unsupported"
+    );
+    assert!(
+        serde_json::from_value::<AuthoritativeRollbackV2Request>(
+            serde_json::json!({"reason":"missing-approval"})
+        )
+        .is_err()
+    );
+    assert_eq!(server.world.snapshot(), world_before);
+    assert_eq!(server.world.state(), &state_before);
+    assert_eq!(server.world.journal(), &journal_before);
+    assert_eq!(server.authoritative_batches[2].batch_id, second.batch_id);
 
     let (on_call, governance) = configure_rollback_authorities(&mut server);
     let world_before = server.world.snapshot();
     let state_before = server.world.state().clone();
     let journal_before = server.world.journal().clone();
-
-    // 2. Protocol v1 without negotiated signed rollback capability fails closed.
-    let v2_approval = signed_rollback_envelope(
+    let signed = signed_rollback_request(
         &server,
         &first.batch_id,
         "protocol-v2-required",
@@ -605,125 +615,72 @@ fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capabil
         &on_call,
         &governance,
     );
-    let v1_err = server
-        .handle_authoritative_recovery_for_protocol(
-            AuthoritativeRecoveryCommand::Rollback {
-                request: AuthoritativeRollbackRequest {
-                    target_batch_id: Some(first.batch_id.clone()),
-                    reason: "protocol-v2-required".to_string(),
-                    requested_by: Some("ops".to_string()),
-                    approval: Some(v2_approval),
-                },
-            },
-            &crate::viewer::protocol::NegotiatedViewerProtocol::v1_without_capabilities(),
-        )
-        .expect_err("v1 session must not reach signed rollback execution");
-    assert_eq!(v1_err.code, "protocol_upgrade_required");
+    let command = |request| AuthoritativeRecoveryCommand::RollbackV2 { request };
+    assert_eq!(
+        server
+            .handle_authoritative_recovery_for_protocol(command(signed.clone()), &v1)
+            .unwrap_err()
+            .code,
+        "protocol_upgrade_required"
+    );
+    let mut reject = |request, code: &str| {
+        let error = server
+            .handle_authoritative_recovery(command(request))
+            .expect_err("invalid replay must fail");
+        assert_eq!(error.code, code, "{error:?}");
+        assert_eq!(server.world.snapshot(), world_before);
+        assert_eq!(server.world.state(), &state_before);
+        assert_eq!(server.world.journal(), &journal_before);
+        assert_eq!(
+            server
+                .authoritative_batches
+                .iter()
+                .map(|batch| batch.batch_id.clone())
+                .collect::<Vec<_>>(),
+            batch_ids_before
+        );
+        assert_eq!(server.reorg_epoch, reorg_epoch_before);
+        assert!(server.rollback_intents.is_empty());
+    };
+    let mut bad = signed.clone();
+    bad.reason = "changed-after-signing".into();
+    bad.approval.intent.reason = bad.reason.clone();
+    reject(bad, "rollback_authorization_invalid");
+    let mut bad = signed.clone();
+    bad.approval.intent.replay_target.batch_id = second.batch_id.clone();
+    reject(bad, "stable_checkpoint_not_found");
+    let mut bad = signed.clone();
+    bad.approval.intent.replay_target.batch_id =
+        bad.approval.intent.rollback_checkpoint.batch_id.clone();
+    reject(bad, "rollback_target_precedes_checkpoint");
+    let mut bad = signed.clone();
+    bad.approval.intent.replay_target.target_journal_len += 1;
+    reject(bad, "rollback_authorization_invalid");
+    let mut bad = signed.clone();
+    bad.approval.intent.replay_target.expected_target_state_root = "f".repeat(64);
+    reject(bad, "rollback_authorization_invalid");
+    let mut bad = signed.clone();
+    bad.approval.intent.max_replay_bytes = 0;
+    reject(bad, "rollback_replay_bounds_exceeded");
+    let mut bad = signed.clone();
+    bad.approval.intent.replay_target.journal_commitment = "f".repeat(64);
+    reject(bad, "rollback_replay_commitment_mismatch");
+
+    let target = &mut server.stable_checkpoints[1];
+    let original = target.snapshot.journal_len;
+    target.snapshot.journal_len = target.journal.len().saturating_add(1);
+    let mismatch = server
+        .handle_authoritative_recovery(command(signed))
+        .unwrap_err();
+    assert_eq!(mismatch.code, "rollback_authorization_invalid");
+    server.stable_checkpoints[1].snapshot.journal_len = original;
     assert_eq!(server.world.snapshot(), world_before);
-    assert_eq!(server.authoritative_batches.len(), batch_ids_before.len());
-    assert_eq!(server.reorg_epoch, reorg_epoch_before);
-
-    // 3. Tampered signed envelope reason is rejected before mutation.
-    let mut tampered = signed_rollback_envelope(
-        &server,
-        &first.batch_id,
-        "tampered-approval",
-        "viewer-tampered-1",
-        &on_call,
-        &governance,
-    );
-    tampered.intent.reason = "changed-after-signing".to_string();
-    let tampered_err = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id.clone()),
-                reason: "changed-after-signing".to_string(),
-                requested_by: Some("ops".to_string()),
-                approval: Some(tampered),
-            },
-        })
-        .expect_err("tampered signed intent must fail closed");
-    assert_eq!(tampered_err.code, "rollback_authorization_invalid");
-    assert_eq!(server.world.state(), &state_before);
-    assert_eq!(server.world.journal(), &journal_before);
-    assert_eq!(server.authoritative_batches.len(), batch_ids_before.len());
-    assert_eq!(server.reorg_epoch, reorg_epoch_before);
-
-    // 4. Tampered signed replay target fields fail closed.
-    let signed_target = signed_rollback_envelope(
-        &server,
-        &first.batch_id,
-        "tampered-replay-target",
-        "viewer-tampered-target-1",
-        &on_call,
-        &governance,
-    );
-    for (index, mut approval) in [signed_target.clone(), signed_target]
-        .into_iter()
-        .enumerate()
-    {
-        if index == 0 {
-            approval.intent.target_journal_len =
-                approval.intent.target_journal_len.saturating_add(1);
-        } else {
-            approval.intent.expected_target_state_root = "f".repeat(64);
-        }
-        let target_err = server
-            .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-                request: AuthoritativeRollbackRequest {
-                    target_batch_id: Some(first.batch_id.clone()),
-                    reason: "tampered-replay-target".to_string(),
-                    requested_by: Some("ops".to_string()),
-                    approval: Some(approval),
-                },
-            })
-            .expect_err("signed replay target tampering must fail closed");
-        assert_eq!(target_err.code, "rollback_authorization_invalid");
-    }
-    assert_eq!(server.world.snapshot(), world_before);
-    assert_eq!(server.authoritative_batches.len(), batch_ids_before.len());
-    assert_eq!(server.reorg_epoch, reorg_epoch_before);
-
-    // 5. Journal length drift is classified separately from authorization failure.
-    let mismatch_approval = signed_rollback_envelope(
-        &server,
-        &first.batch_id,
-        "journal-mismatch",
-        "viewer-journal-mismatch-1",
-        &on_call,
-        &governance,
-    );
-    let checkpoint = server
-        .stable_checkpoints
-        .iter_mut()
-        .find(|checkpoint| checkpoint.batch_id == first.batch_id)
-        .expect("stable checkpoint");
-    let original_journal_len = checkpoint.snapshot.journal_len;
-    checkpoint.snapshot.journal_len = checkpoint.journal.len().saturating_add(1);
-    let mismatch_err = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id.clone()),
-                reason: "journal-mismatch".to_string(),
-                requested_by: Some("ops".to_string()),
-                approval: Some(mismatch_approval),
-            },
-        })
-        .expect_err("journal mismatch must fail before mutation");
-    assert_eq!(mismatch_err.code, "rollback_journal_mismatch");
-    let checkpoint = server
-        .stable_checkpoints
-        .iter_mut()
-        .find(|checkpoint| checkpoint.batch_id == first.batch_id)
-        .expect("stable checkpoint");
-    checkpoint.snapshot.journal_len = original_journal_len;
     assert_eq!(server.world.state(), &state_before);
     assert_eq!(server.world.journal(), &journal_before);
     assert_eq!(server.authoritative_batches.len(), batch_ids_before.len());
     assert_eq!(server.reorg_epoch, reorg_epoch_before);
 }
 
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_recovery_prepare_faults_are_atomic_and_classified() {
     use crate::viewer::runtime_live::recovery::RuntimeRecoveryFaultInjection;
@@ -731,7 +688,7 @@ fn runtime_authoritative_recovery_prepare_faults_are_atomic_and_classified() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize first batch");
@@ -764,7 +721,7 @@ fn runtime_authoritative_recovery_prepare_faults_are_atomic_and_classified() {
             "rollback_ack_encode_failed",
         ),
     ] {
-        let approval = signed_rollback_envelope(
+        let request = signed_rollback_request(
             &server,
             &first.batch_id,
             "atomic-prepare-fault",
@@ -775,14 +732,7 @@ fn runtime_authoritative_recovery_prepare_faults_are_atomic_and_classified() {
         server.set_recovery_fault_injection(Some(fault));
 
         let err = server
-            .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-                request: AuthoritativeRollbackRequest {
-                    target_batch_id: Some(first.batch_id.clone()),
-                    reason: "atomic-prepare-fault".to_string(),
-                    requested_by: Some("ops".to_string()),
-                    approval: Some(approval),
-                },
-            })
+            .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
             .expect_err("injected prepare fault must fail");
         server.set_recovery_fault_injection(None);
 
@@ -808,7 +758,6 @@ fn runtime_authoritative_recovery_prepare_faults_are_atomic_and_classified() {
     }
 }
 
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_recovery_does_not_swap_or_ack_before_persistence_commit() {
     let recovery_dir = std::env::temp_dir().join(format!(
@@ -830,13 +779,13 @@ fn runtime_authoritative_recovery_does_not_swap_or_ack_before_persistence_commit
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize first batch");
     let _second = commit_single_authoritative_batch(&mut server);
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "persistence-pre-commit",
@@ -848,14 +797,7 @@ fn runtime_authoritative_recovery_does_not_swap_or_ack_before_persistence_commit
     let epoch_before = server.reorg_epoch;
 
     let err = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "persistence-pre-commit".to_string(),
-                requested_by: Some("ops".to_string()),
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect_err("persistence failure must prevent acknowledgment");
 
     assert_eq!(err.code, "rollback_persistence_commit_failed");
@@ -870,20 +812,19 @@ fn runtime_authoritative_recovery_does_not_swap_or_ack_before_persistence_commit
     let _ = std::fs::remove_dir_all(recovery_dir);
 }
 
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_recovery_reconnect_detects_reorg_epoch_mismatch() {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("runtime server");
 
-    let first = commit_single_authoritative_batch(&mut server);
+    let (first, _recovery_dir) = prepare_replay_target(&mut server);
     let _ = server
         .advance_authoritative_batch_finality(first.final_height)
         .expect("finalize first batch");
     let initial_cursor = latest_runtime_event_seq(&server.world);
     let (on_call, governance) = configure_rollback_authorities(&mut server);
-    let approval = signed_rollback_envelope(
+    let request = signed_rollback_request(
         &server,
         &first.batch_id,
         "force_reorg",
@@ -910,14 +851,7 @@ fn runtime_authoritative_recovery_reconnect_detects_reorg_epoch_mismatch() {
     assert_eq!(initial_ack.message.as_deref(), Some("delta_replay_allowed"));
 
     let _ = server
-        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::Rollback {
-            request: AuthoritativeRollbackRequest {
-                target_batch_id: Some(first.batch_id),
-                reason: "force_reorg".to_string(),
-                requested_by: None,
-                approval: Some(approval),
-            },
-        })
+        .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RollbackV2 { request })
         .expect("rollback");
     assert_eq!(server.reorg_epoch, 1);
 

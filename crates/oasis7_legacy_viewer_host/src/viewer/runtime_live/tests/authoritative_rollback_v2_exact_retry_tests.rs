@@ -4,7 +4,7 @@ use super::*;
     clippy::too_many_arguments,
     reason = "Rollback test signing helper mirrors the stable authorization payload"
 )]
-fn signed_v2_request(
+pub(super) fn signed_v2_request(
     server: &ViewerRuntimeLiveServer,
     checkpoint_batch_id: &str,
     target_batch_id: &str,
@@ -33,7 +33,7 @@ fn signed_v2_request(
     let now_ms = crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms();
     let intent = RollbackIntentV2 {
         schema_version: 2,
-        rollback_ticket: "ROLLBACK-V2-EXACT-RETRY-OUTER-REASON".to_string(),
+        rollback_ticket: "ROLLBACK-2313".to_string(),
         rollback_checkpoint: RollbackCheckpointRef {
             batch_id: checkpoint_batch_id.to_string(),
             snapshot_hash: compute_runtime_snapshot_hash(&checkpoint.snapshot)

@@ -1,7 +1,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
-pub(super) const RECOVERY_SCHEMA: u32 = 3;
+pub(super) const RECOVERY_SCHEMA: u32 = 4;
 
 // Startup and fenced reconciliation must both reject stale generations before
 // installing session policy, nonce history or any world state.
@@ -28,6 +28,8 @@ pub(super) struct RuntimeAuthoritativeRecoveryGeneration {
     pub(super) reorg_epoch: u64,
     pub(super) session_policy: RuntimeSessionPolicy,
     pub(super) session_revoke_metadata: Vec<RuntimePersistedSessionRevokeMetadata>,
+    // Retained signed snapshot references differ from Runtime's execution roots.
+    pub(super) rollback_intents: BTreeMap<String, oasis7_proto::viewer::RollbackIntentV2>,
     pub(super) rollback_readiness: BTreeMap<String, RuntimeRollbackReadinessRecord>,
     pub(super) consumed_strict_audit_nonces: BTreeSet<String>,
     pub(super) runtime_action_players: BTreeMap<u64, String>,
@@ -213,6 +215,7 @@ impl ViewerRuntimeLiveServer {
                     }
                 })
                 .collect(),
+            rollback_intents: self.rollback_intents.clone(),
             rollback_readiness: self.rollback_readiness.clone(),
             consumed_strict_audit_nonces: self.consumed_strict_audit_nonces.clone(),
             runtime_action_players: self.runtime_action_players.clone(),
@@ -284,6 +287,25 @@ impl ViewerRuntimeLiveServer {
                 None,
             )
         })?;
+        let intent = self
+            .rollback_intents
+            .get(&authorization_nonce)
+            .filter(|intent| {
+                matches_committed_intent(
+                    intent,
+                    &authorization_nonce,
+                    &outcome.canonical_intent_hash,
+                )
+            })
+            .ok_or_else(|| {
+                recovery_error(
+                    "rollback_receipt_incomplete",
+                    "committed rollback intent missing or mismatched",
+                    Some(target_batch_id.clone()),
+                    None,
+                    None,
+                )
+            })?;
         let now_ms = current_unix_time_ms();
         let current_state_root = self
             .world
@@ -357,17 +379,8 @@ impl ViewerRuntimeLiveServer {
                 authorization_nonce: authorization_nonce.clone(),
                 rollback_ticket: outcome.rollback_ticket.clone(),
                 canonical_intent_digest: outcome.canonical_intent_hash.clone(),
-                rollback_checkpoint: Some(crate::viewer::protocol::RollbackCheckpointRef {
-                    batch_id: receipt.rollback_checkpoint_batch_id.clone(),
-                    snapshot_hash: receipt.rollback_checkpoint_snapshot_hash.clone(),
-                    snapshot_journal_len: receipt.rollback_checkpoint_journal_len,
-                }),
-                replay_target: Some(crate::viewer::protocol::RollbackReplayTarget {
-                    batch_id: receipt.replay_target_batch_id.clone(),
-                    target_journal_len: receipt.replay_target_journal_len,
-                    expected_target_state_root: receipt.replay_target_state_root.clone(),
-                    journal_commitment: receipt.replay_target_journal_commitment.clone(),
-                }),
+                rollback_checkpoint: Some(intent.rollback_checkpoint.clone()),
+                replay_target: Some(intent.replay_target.clone()),
                 journal_commitment: outcome.target_journal_commitment.clone(),
                 target_state_root: outcome.target_state_root.clone(),
                 affected_event_census: outcome
@@ -597,6 +610,7 @@ impl ViewerRuntimeLiveServer {
                     }
                 })
                 .collect(),
+            rollback_intents: self.rollback_intents.clone(),
             rollback_readiness: candidate_readiness.clone(),
             consumed_strict_audit_nonces: candidate_consumed_strict_audit_nonces.clone(),
             runtime_action_players: self.runtime_action_players.clone(),
@@ -777,4 +791,62 @@ pub(super) fn viewer_dispositions(
             }
         })
         .collect()
+}
+
+fn matches_committed_intent(
+    intent: &oasis7_proto::viewer::RollbackIntentV2,
+    nonce: &str,
+    digest: &str,
+) -> bool {
+    intent.schema_version == 2
+        && intent.nonce == nonce
+        && intent
+            .canonical_signing_payload()
+            .is_ok_and(|bytes| hex::encode(Sha256::digest(bytes)) == digest)
+}
+
+impl RuntimeAuthoritativeRecoveryGeneration {
+    pub(super) fn validate_rollback_history(
+        &self,
+        world: &RuntimeWorld,
+    ) -> Result<(), ViewerRuntimeLiveServerError> {
+        let mismatch = || {
+            ViewerRuntimeLiveServerError::Init(
+                "authoritative recovery generation metadata/world integrity mismatch".to_string(),
+            )
+        };
+        // A receipt query may acknowledge a previous rollback. Bind the generation
+        // to the newest committed epoch and the receipt to its own original epoch.
+        let mut epochs = BTreeSet::new();
+        for (nonce, intent) in &self.rollback_intents {
+            let outcome = world.rollback_nonce_outcome(nonce).ok_or_else(mismatch)?;
+            if !matches_committed_intent(intent, nonce, &outcome.canonical_intent_hash)
+                || intent.expected_reorg_epoch != outcome.prior_reorg_epoch
+                || outcome.prior_reorg_epoch.checked_add(1) != Some(outcome.committed_reorg_epoch)
+                || outcome.committed_reorg_epoch > self.reorg_epoch
+                || !epochs.insert(outcome.committed_reorg_epoch)
+            {
+                return Err(mismatch());
+            }
+        }
+        if epochs.len() as u64 != self.reorg_epoch {
+            return Err(mismatch());
+        }
+        if let Some(receipt) = &self.ack.rollback_receipt {
+            let nonce = &receipt.authorization_nonce;
+            let intent = self.rollback_intents.get(nonce).ok_or_else(mismatch)?;
+            let outcome = world.rollback_nonce_outcome(nonce).ok_or_else(mismatch)?;
+            if receipt.canonical_intent_digest != outcome.canonical_intent_hash
+                || receipt.rollback_checkpoint.as_ref() != Some(&intent.rollback_checkpoint)
+                || receipt.replay_target.as_ref() != Some(&intent.replay_target)
+                || receipt.committed_reorg_epoch != outcome.committed_reorg_epoch
+                || self.ack.reorg_epoch != outcome.committed_reorg_epoch
+            {
+                return Err(mismatch());
+            }
+        } else if self.ack.reorg_epoch != self.reorg_epoch {
+            return Err(mismatch());
+        }
+        Ok(())
+    }
 }

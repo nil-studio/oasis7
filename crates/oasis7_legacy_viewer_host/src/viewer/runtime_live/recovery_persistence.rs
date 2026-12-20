@@ -17,11 +17,7 @@ impl ViewerRuntimeLiveServer {
         let generation: super::recovery_receipt::RuntimeAuthoritativeRecoveryGeneration =
             serde_json::from_slice(&committed.recovery_metadata)
                 .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
-        if generation.ack.reorg_epoch != generation.reorg_epoch {
-            return Err(ViewerRuntimeLiveServerError::Init(
-                "authoritative recovery fenced generation epoch mismatch".to_string(),
-            ));
-        }
+        generation.validate_rollback_history(&committed.world)?;
         self.world = oasis7_runtime_host::install_runtime_capabilities(committed.world);
         self.authoritative_batches = generation.authoritative_batches;
         self.next_authoritative_batch_id = generation.next_authoritative_batch_id;
@@ -43,6 +39,7 @@ impl ViewerRuntimeLiveServer {
                 )
             })
             .collect();
+        self.rollback_intents = generation.rollback_intents;
         self.rollback_readiness = generation.rollback_readiness;
         self.consumed_strict_audit_nonces = generation.consumed_strict_audit_nonces;
         self.runtime_action_players = generation.runtime_action_players;
