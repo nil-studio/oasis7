@@ -96,9 +96,32 @@ Trace refs: {OTHER}
                 self.assertEqual(self.ids(self.parse(f'Trace ID: {ID}\n', path)), [])
 
     def test_backtick_formatted_value_and_label_are_formal(self):
-        for line in [f'Trace ID: `{ID}`', f'`Trace ID:` {ID}']:
+        for line in [
+            f'Trace ID: `{ID}`',
+            f'`Trace ID:` {ID}',
+            f'`Trace ID`: {ID}',
+            f'Trace-ID: `{ID}`',
+            f'**Trace ID:** {ID}',
+            f'**Trace-ID**: {ID}',
+        ]:
             with self.subTest(line=line):
                 self.assertEqual(self.ids(self.parse(line), 'declaration'), [ID])
+
+    def test_hyphenated_and_capitalized_trace_refs_variants_are_formal(self):
+        for line in [
+            f'- Trace-Refs: {ID}, {OTHER}',
+            f'- Trace-refs: `{ID}`, `{OTHER}`',
+            f'- Trace Refs: {ID}; {OTHER}',
+            f'- **Trace-Refs:** `{ID}`, `{OTHER}`',
+            f'- **Trace-Refs**: {ID}, {OTHER}',
+            f'- `Trace-Refs:` {ID} {OTHER}',
+            f'| Trace-Refs |\n| --- |\n| {ID}, {OTHER} |',
+        ]:
+            with self.subTest(line=line):
+                result = self.parse(line)
+                self.assertEqual(self.ids(result, 'declaration'), [])
+                self.assertEqual(set(self.ids(result, 'reference')), {ID, OTHER})
+                self.assertEqual(result['diagnostics'], [])
 
     def test_template_manual_prose_can_carry_real_reference(self):
         text = f'# Product documentation templates\n## Requirement cards\nTrace refs: {ID}; this section implements [governance](governance.md#rule).\n```text\nTrace ID: {OTHER}\n```\n'
@@ -290,6 +313,60 @@ class IndexTests(Base):
     def test_github_comments_and_title_are_not_formal_task_body(self):
         item = self.issue(body='No formal refs here.', title=f'Trace refs: {ID}', comments=[{'body': f'Trace refs: {ID}'}])
         self.assertEqual(self.ids(self.build(self.snapshot([item]))), [])
+
+    def test_github_pr_trace_refs_template_variants_and_trace_id_echo_are_references(self):
+        self.put('doc/req.md', f'# Requirement A\nTrace ID: {ID}\n# Requirement B\nTrace ID: {THIRD}\n')
+        prs = [
+            self.issue(
+                n=101,
+                kind='pull_request',
+                body=f'## Boundary Metadata\n- Slice-Type: Dark\n- Trace-Refs: {ID}, {THIRD}\n',
+            ),
+            self.issue(
+                n=102,
+                kind='pull_request',
+                body=f'- **Trace-Refs:** `{ID}`\n- Trace ID: `{THIRD}`\n',
+            ),
+            self.issue(
+                n=103,
+                kind='pull_request',
+                body=f'Trace-ID: {ID}, {THIRD}\n',
+            ),
+            self.issue(
+                n=104,
+                kind='pull_request',
+                body=(
+                    f'- Requirement trace: Trace-Refs: {ID} (doc/req.md)\n'
+                    f'- Trace refs, requirement declaration and applicable design links: {THIRD}\n'
+                ),
+            ),
+            self.issue(
+                n=105,
+                kind='issue',
+                body=f'| Item | Trace ID |\n| --- | --- |\n| Scope | {ID} |\n',
+            ),
+        ]
+        index = self.build(self.snapshot(prs))
+        diag_codes = [d['code'] for d in index['diagnostics']]
+        self.assertNotIn('duplicate_declaration', diag_codes)
+        self.assertNotIn('ambiguous_declaration', diag_codes)
+        self.assertNotIn('ambiguous_field', diag_codes)
+
+        q_id = self.m.query_index(index, trace_id=ID)
+        self.assertEqual(len(q_id['groups']['declarations']), 1)
+        self.assertEqual(q_id['groups']['declarations'][0]['source']['kind'], 'document')
+        self.assertEqual(
+            sorted(r['source']['number'] for r in q_id['groups']['tasks']),
+            [101, 102, 103, 104, 105],
+        )
+        self.assertTrue(all(r['role'] == 'reference' for r in q_id['groups']['tasks']))
+
+        q_third = self.m.query_index(index, trace_id=THIRD)
+        self.assertEqual(len(q_third['groups']['declarations']), 1)
+        self.assertEqual(
+            sorted(r['source']['number'] for r in q_third['groups']['tasks']),
+            [101, 102, 103, 104],
+        )
 
 
 class CacheCliTests(Base):
@@ -597,6 +674,8 @@ class TrackedCheckTests(Base):
             ('duplicate_declaration', 'doc/dup.md', f'Trace ID: {ID}\n'),
             ('example_id_used', 'doc/bad.md', f'Trace refs: {OTHER}\n'),
             ('example_id_used', 'doc/bad.md', f'Trace ID: {OTHER}\n'),
+            ('example_id_used', 'doc/bad.md', f'Trace-Refs: {OTHER}\n'),
+            ('duplicate_declaration', 'doc/dup.md', f'Trace-ID: {ID}\n'),
         ]
         for expected_code, rel, content in cases:
             with self.subTest(code=expected_code, content=content.strip()):
