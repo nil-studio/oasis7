@@ -252,7 +252,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                         return Err("hosted provider decision has no supported phase".into());
                     };
                     let cognition = decision.cognition.ok_or("hosted Act cognition missing")?;
-                    let runtime_action = simulator_action_to_runtime(&action, &self.world)
+                    let runtime_action = simulator_action_to_runtime(&action)
                         .ok_or("hosted Agent action has no registered codec")?;
                     let (pending, existed) = profiled!(
                         66,

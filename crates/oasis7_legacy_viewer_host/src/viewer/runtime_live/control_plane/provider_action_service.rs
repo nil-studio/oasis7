@@ -263,14 +263,13 @@ impl ViewerRuntimeLiveServer {
                         "canonical Agent action lacks signed cognition context".into(),
                     )
                 })?;
-                let runtime_action =
-                    simulator_action_to_runtime(&action, &self.world).ok_or_else(|| {
-                        wake_handoff_error_trace(
-                            &decision.agent_id,
-                            tick,
-                            "canonical Agent action is unsupported by the registered codec".into(),
-                        )
-                    })?;
+                let runtime_action = simulator_action_to_runtime(&action).ok_or_else(|| {
+                    wake_handoff_error_trace(
+                        &decision.agent_id,
+                        tick,
+                        "canonical Agent action is unsupported by the registered codec".into(),
+                    )
+                })?;
                 self.commit_provider_runtime_action(&runtime_action, &cognition, action)
                     .map_err(|error| {
                         wake_handoff_error_trace(&decision.agent_id, tick, error.reason())

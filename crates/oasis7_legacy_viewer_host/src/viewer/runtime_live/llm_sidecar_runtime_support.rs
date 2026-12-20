@@ -169,7 +169,6 @@ pub(in crate::viewer::runtime_live) fn simulator_action_label(action: &Simulator
 
 pub(in crate::viewer::runtime_live) fn simulator_action_to_runtime(
     action: &SimulatorAction,
-    world: &RuntimeWorld,
 ) -> Option<RuntimeAction> {
     match action {
         SimulatorAction::RegisterAgent {
@@ -177,11 +176,11 @@ pub(in crate::viewer::runtime_live) fn simulator_action_to_runtime(
             location_id,
         } => Some(RuntimeAction::RegisterAgent {
             agent_id: agent_id.clone(),
-            pos: resolve_runtime_location(world, location_id)?,
+            pos: parse_runtime_location_id(location_id)?,
         }),
         SimulatorAction::MoveAgent { agent_id, to } => Some(RuntimeAction::MoveAgent {
             agent_id: agent_id.clone(),
-            to: resolve_runtime_location(world, to)?,
+            to: parse_runtime_location_id(to)?,
         }),
         SimulatorAction::TransferResource {
             from,
@@ -450,18 +449,6 @@ pub(in crate::viewer::runtime_live) fn simulator_action_to_runtime(
         }),
         _ => None,
     }
-}
-
-fn resolve_runtime_location(world: &RuntimeWorld, location_id: &str) -> Option<GeoPos> {
-    if let Some(pos) = parse_runtime_location_id(location_id) {
-        return Some(pos);
-    }
-    world
-        .state()
-        .agents
-        .values()
-        .map(|cell| cell.state.pos)
-        .find(|pos| location_id_for_pos(*pos) == location_id)
 }
 
 fn parse_runtime_location_id(location_id: &str) -> Option<GeoPos> {

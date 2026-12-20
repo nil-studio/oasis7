@@ -1,6 +1,5 @@
 use super::*;
 use crate::runtime::{AgentIntentV2, WorldEventBody as RuntimeWorldEventBody};
-use crate::simulator::WorldKernel;
 use oasis7_simulator::ChunkRuntimeConfig;
 
 fn canonical_player_intent_status(status: &str) -> Option<&'static str> {
@@ -488,9 +487,6 @@ impl ViewerRuntimeLiveServer {
             }
         }
 
-        let projection_kernel = WorldKernel::with_model(self.snapshot_config.clone(), model);
-        let model = projection_kernel.model();
-        let micro_depot_facilities = projection_kernel.micro_depot_player_facility_snapshots();
         // A shared runtime/provider fault remains visible even when this
         // connection also has a rejected private request. Successful world
         // progress is the fallback when there is no scoped request feedback.
@@ -663,7 +659,7 @@ impl ViewerRuntimeLiveServer {
                 ),
             );
         }
-        player_gameplay.micro_depot_facilities = micro_depot_facilities;
+        player_gameplay.micro_depot_facilities = model.micro_depot_player_facility_snapshots();
         if self.config.uses_world_service() {
             player_gameplay.available_actions.retain(|a| {
                 !super::player_gameplay::is_capability_backpressure_action_id(&a.action_id)
@@ -729,7 +725,7 @@ impl ViewerRuntimeLiveServer {
             chunk_generation_schema_version: CHUNK_GENERATION_SCHEMA_VERSION,
             time: snapshot_time,
             config: self.snapshot_config.clone(),
-            model: projection_kernel.into_model(),
+            model,
             player_gameplay: Some(player_gameplay),
             // Publication selection already checked the embedded snapshot.
             // Copy only the fields also required by the outer wire format.

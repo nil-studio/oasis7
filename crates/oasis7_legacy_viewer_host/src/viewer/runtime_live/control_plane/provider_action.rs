@@ -284,7 +284,7 @@ impl ViewerRuntimeLiveServer {
         }
 
         match decision.decision.clone() {
-            AgentDecision::Act(action) => match simulator_action_to_runtime(&action, &self.world) {
+            AgentDecision::Act(action) => match simulator_action_to_runtime(&action) {
                 Some(runtime_action) => {
                     if let Some(cognition) = decision.cognition {
                         match self.commit_provider_runtime_action(

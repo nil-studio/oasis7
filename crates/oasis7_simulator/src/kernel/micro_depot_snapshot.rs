@@ -5,13 +5,14 @@ use super::micro_depot_validation::measured_micro_depot_inventory_depleted;
 
 impl WorldKernel {
     pub fn micro_depot_player_facility_snapshots(&self) -> Vec<MicroDepotPlayerFacilitySnapshot> {
-        Self::micro_depot_player_facility_snapshots_from_model(&self.model)
+        self.model.micro_depot_player_facility_snapshots()
     }
+}
 
-    pub(crate) fn micro_depot_player_facility_snapshots_from_model(
-        model: &WorldModel,
-    ) -> Vec<MicroDepotPlayerFacilitySnapshot> {
-        let mut snapshots: Vec<_> = model
+impl WorldModel {
+    /// Project player-visible facilities in facility ID order without running a kernel.
+    pub fn micro_depot_player_facility_snapshots(&self) -> Vec<MicroDepotPlayerFacilitySnapshot> {
+        let mut snapshots: Vec<_> = self
             .regional_infrastructure
             .values()
             .filter(|facility| facility.kind == "micro_depot")
