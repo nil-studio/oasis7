@@ -810,6 +810,9 @@ where
                 _ => BTreeMap::new(),
             };
             let last_tick = progress.get(&war.war_id).copied();
+            let pend_key = format!("pending:{}", war.war_id);
+            m.more(pend_key.len() + 32)?;
+            let pending_tick = progress.get(&pend_key).copied();
             let auto_fb = auto_parts.map(|direct_participants| {
                 oasis7_world_state::AutoGovernedWarFallbackV1 {
                     world_branch_id: "main",
@@ -823,6 +826,7 @@ where
             let (res, inst) = oasis7_world_state::settle_due_war_in_conflict_registry(
                 &mut reg,
                 last_tick,
+                pending_tick,
                 &war.war_id,
                 war.declared_at,
                 now,

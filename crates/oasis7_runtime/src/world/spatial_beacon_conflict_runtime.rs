@@ -282,7 +282,7 @@ impl World {
                 .is_some_and(|w| self.governed_war_participants(w).is_some())
     }
 
-    fn last_conflict_window_tick(&self, cid: &str) -> Option<WorldTime> {
+    fn read_conflict_progress_map(&self) -> BTreeMap<String, WorldTime> {
         self.state
             .module_states
             .get(CONFLICT_WINDOW_PROGRESS_STATE_KEY)
@@ -291,33 +291,35 @@ impl World {
                     .or_else(|_| serde_cbor::from_slice(b))
                     .ok()
             })
-            .and_then(|m| m.get(cid).copied())
+            .unwrap_or_default()
     }
 
-    fn sync_uncovered_conflict_windows(&mut self, cid: &str) -> Res<()> {
-        let now = self.state.time;
-        let base_tick = self
-            .last_conflict_window_tick(cid)
-            .or_else(|| self.state.wars.get(cid).map(|w| w.declared_at))
-            .unwrap_or(now);
-        let elapsed = now.saturating_sub(base_tick);
-        if elapsed > 1 {
-            let skipped = elapsed.saturating_sub(1).min(u32::MAX as u64) as u32;
-            if let Some(enc) = self
-                .state
-                .clone()
-                .expire_uncovered_checkpoint_windows(cid, skipped)?
-            {
-                self.append_key_reg(
-                    CONFLICT_LOGISTICS_STATE_KEY,
-                    format!("conflict-gap-reset-{cid}-{now}"),
-                    enc,
-                    None,
-                )?;
-                self.record_window_tick(cid, now.saturating_sub(1))?;
-            }
+    fn conflict_window_progress(&self, cid: &str) -> (Option<WorldTime>, Option<WorldTime>) {
+        let m = self.read_conflict_progress_map();
+        let pend_key = format!("pending:{cid}");
+        (m.get(cid).copied(), m.get(&pend_key).copied())
+    }
+
+    fn write_conflict_window_progress(
+        &mut self,
+        cid: &str,
+        last_closed: WorldTime,
+        pending_tick: Option<WorldTime>,
+    ) -> Res<()> {
+        let mut m = self.read_conflict_progress_map();
+        m.insert(cid.into(), last_closed);
+        let pend_key = format!("pending:{cid}");
+        match pending_tick {
+            Some(pt) => _ = m.insert(pend_key, pt),
+            None => _ = m.remove(&pend_key),
         }
-        Ok(())
+        let enc = serde_json::to_vec(&m).unwrap_or_default();
+        self.append_key_reg(
+            CONFLICT_WINDOW_PROGRESS_STATE_KEY,
+            format!("conflict-window-tick-{cid}-{}", self.state.time),
+            enc,
+            None,
+        )
     }
 
     pub fn open_governed_conflict_for_war(
@@ -358,29 +360,39 @@ impl World {
             enc,
             None,
         )?;
-        self.record_window_tick(war_id, self.state.time)?;
+        self.write_conflict_window_progress(war_id, self.state.time, None)?;
         Ok(inst)
     }
 
-    fn record_window_tick(&mut self, cid: &str, tick: WorldTime) -> Res<()> {
-        let mut m: BTreeMap<String, WorldTime> = self
-            .state
+    fn stage_rollover_on_state(
+        state: &mut crate::WorldState,
+        cid: &str,
+        last_closed: WorldTime,
+        pending_tick: Option<WorldTime>,
+        target_closed: WorldTime,
+    ) -> Res<(WorldTime, Option<WorldTime>, Option<Vec<u8>>)> {
+        let mut reg = state.conflict_logistics_registry()?;
+        let Some(mut inst) = reg.instances.get(cid).cloned() else {
+            return Ok((last_closed, pending_tick, None));
+        };
+        let (next_closed, next_pending, changed) =
+            oasis7_world_state::rollover_checkpoint_windows_through_tick(
+                &mut inst,
+                last_closed,
+                pending_tick,
+                target_closed,
+            );
+        if !changed {
+            return Ok((next_closed, next_pending, None));
+        }
+        inst.validate_byte_budgets()
+            .map_err(|e| inv(format!("checkpoint rollover budget invalid: {e}")))?;
+        reg.instances.insert(cid.to_string(), inst);
+        let enc = reg.encode_bytes();
+        state
             .module_states
-            .get(CONFLICT_WINDOW_PROGRESS_STATE_KEY)
-            .and_then(|b| {
-                serde_json::from_slice(b)
-                    .or_else(|_| serde_cbor::from_slice(b))
-                    .ok()
-            })
-            .unwrap_or_default();
-        m.insert(cid.into(), tick);
-        let enc = serde_json::to_vec(&m).unwrap_or_default();
-        self.append_key_reg(
-            CONFLICT_WINDOW_PROGRESS_STATE_KEY,
-            format!("conflict-window-tick-{cid}-{tick}"),
-            enc,
-            None,
-        )
+            .insert(CONFLICT_LOGISTICS_STATE_KEY.into(), enc.clone());
+        Ok((next_closed, next_pending, Some(enc)))
     }
 
     #[expect(
@@ -402,36 +414,62 @@ impl World {
         if rcpt_id.trim().is_empty() {
             return Err(inv("delivery_receipt_id cannot be empty"));
         }
-        if self
-            .state
+        let now = self.state.time;
+        let mut cand = self.state.clone();
+        let (saved_closed, mut pending_tick) = self.conflict_window_progress(cid);
+        let mut last_closed = saved_closed
+            .or_else(|| cand.wars.get(cid).map(|w| w.declared_at))
+            .unwrap_or(now);
+        let mut progress_dirty = false;
+        if cand
             .active_conflict_settlement_profile()
             .is_checkpoint_logistics_v1()
-            && !self
-                .state
+            && !cand
                 .conflict_logistics_registry()?
                 .instances
                 .contains_key(cid)
-            && let Some(war) = self.state.wars.get(cid).filter(|w| w.active).cloned()
+            && let Some(war) = cand.wars.get(cid).filter(|w| w.active).cloned()
         {
-            let _ = self.open_governed_conflict_for_war(
+            let mut parts = BTreeSet::new();
+            for aid in [&war.aggressor_alliance_id, &war.defender_alliance_id] {
+                if let Some(a) = cand.alliances.get(aid) {
+                    parts.extend(a.members.iter().cloned());
+                }
+            }
+            let _ = cand.open_governed_conflict_instance(
                 cid,
                 "main",
+                &war.aggressor_alliance_id,
+                &war.defender_alliance_id,
+                war.intensity,
                 1,
+                parts,
                 &[cp_id.to_string()],
                 DEFAULT_DEFENDER_HOLD_THRESHOLD_UNITS,
             )?;
-            let base = self.state.time.saturating_sub(1).max(war.declared_at);
-            self.record_window_tick(cid, base)?;
+            last_closed = war.declared_at;
+            pending_tick = None;
+            progress_dirty = true;
         }
-        self.sync_uncovered_conflict_windows(cid)?;
-        let reg = self.state.conflict_logistics_registry()?;
+        let (rolled_closed, rolled_pending, rolled_enc) = Self::stage_rollover_on_state(
+            &mut cand,
+            cid,
+            last_closed,
+            pending_tick,
+            now.saturating_sub(1),
+        )?;
+        if rolled_enc.is_some() {
+            last_closed = rolled_closed;
+            pending_tick = rolled_pending;
+            progress_dirty = true;
+        }
+        let reg = cand.conflict_logistics_registry()?;
         let inst = reg
             .instances
             .get(cid)
             .ok_or_else(|| inv(format!("governed conflict `{cid}` not found")))?;
         let in_all = |aid: &str| {
-            self.state
-                .alliances
+            cand.alliances
                 .get(aid)
                 .is_some_and(|a| a.members.iter().any(|m| m == agent))
         };
@@ -445,7 +483,7 @@ impl World {
         let LedgerSpatialEndpoint::Active {
             location_id: cp_loc,
             ..
-        } = resolve_ledger_spatial_endpoint(&self.state, &MaterialLedgerId::site(cp_id))
+        } = resolve_ledger_spatial_endpoint(&cand, &MaterialLedgerId::site(cp_id))
         else {
             return Err(inv("checkpoint lacks spatial endpoint"));
         };
@@ -454,18 +492,17 @@ impl World {
             owner_agent_id,
             authorized_agent_ids,
             ..
-        } = resolve_ledger_spatial_endpoint(&self.state, from_ledger)
+        } = resolve_ledger_spatial_endpoint(&cand, from_ledger)
         else {
             return Err(inv("source ledger lacks spatial endpoint"));
         };
         if owner_agent_id != agent && !authorized_agent_ids.iter().any(|id| id == agent) {
             return Err(inv("missing source ledger write authority"));
         }
-        let aloc = self
-            .state
+        let aloc = cand
             .agent_location_authorities
             .get(agent)
-            .filter(|a| a.active && a.effective_at <= self.state.time)
+            .filter(|a| a.active && a.effective_at <= now)
             .map(|a| a.location_id.as_str());
         if src_loc != cp_loc || aloc != Some(cp_loc.as_str()) || alloy < 0 || parts < 0 || elec < 0
         {
@@ -512,8 +549,7 @@ impl World {
             };
             caller_evs.push(mk_ev(format!("{rcpt_id}:elec"), p, supplier.clone()));
         }
-        let drone_evs: Vec<_> = self
-            .state
+        let drone_evs: Vec<_> = cand
             .active_mounted_logistics_drone_slot_ids(agent, cp_id)
             .into_iter()
             .map(|slot_id| {
@@ -564,7 +600,7 @@ impl World {
             let d0 = z.canonical_delivery_digest(cp_id);
             (vec![z], d0, true)
         };
-        let (mut cand, mut debits) = (self.state.clone(), Vec::new());
+        let mut debits = Vec::new();
         if !consumed {
             let custody =
                 MaterialLedgerId::site(format!("__conflict_checkpoint_supply__:{cid}:{cp_id}"));
@@ -587,7 +623,7 @@ impl World {
                         priority: MaterialTransitPriority::Urgent,
                         route_id: None,
                     };
-                    cand.apply_domain_event(&ev, self.state.time)?;
+                    cand.apply_domain_event(&ev, now)?;
                     debits.push(ev);
                 }
             }
@@ -598,7 +634,7 @@ impl World {
                         agent_id: CUSTODY_AGENT.into(),
                         pos: GeoPos::new(0, 0, 0),
                     };
-                    cand.apply_domain_event(&reg_ev, self.state.time)?;
+                    cand.apply_domain_event(&reg_ev, now)?;
                     debits.push(reg_ev);
                 }
                 let ev = DomainEvent::ResourceTransferred {
@@ -607,7 +643,7 @@ impl World {
                     kind: ResourceKind::Electricity,
                     amount: elec,
                 };
-                cand.apply_domain_event(&ev, self.state.time)?;
+                cand.apply_domain_event(&ev, now)?;
                 debits.push(ev);
             }
         }
@@ -637,6 +673,10 @@ impl World {
             }
             enc = step_enc;
         }
+        if total_credited > 0 && pending_tick != Some(now) {
+            pending_tick = Some(now);
+            progress_dirty = true;
+        }
         for ev in debits {
             self.append_event(WorldEventBody::Domain(ev), None)?;
         }
@@ -646,6 +686,9 @@ impl World {
             enc,
             None,
         )?;
+        if progress_dirty {
+            self.write_conflict_window_progress(cid, last_closed, pending_tick)?;
+        }
         Ok(out)
     }
 
@@ -653,15 +696,27 @@ impl World {
         &mut self,
         cid: &str,
     ) -> Res<BTreeMap<String, CheckpointWindowStatusV1>> {
-        self.sync_uncovered_conflict_windows(cid)?;
-        let (outcomes, enc) = self.state.clone().record_checkpoint_control_window(cid)?;
+        let now = self.state.time;
+        let mut cand = self.state.clone();
+        let (saved_closed, pending_tick) = self.conflict_window_progress(cid);
+        let last_closed = saved_closed
+            .or_else(|| cand.wars.get(cid).map(|w| w.declared_at))
+            .unwrap_or(now);
+        let _ = Self::stage_rollover_on_state(
+            &mut cand,
+            cid,
+            last_closed,
+            pending_tick,
+            now.saturating_sub(1),
+        )?;
+        let (outcomes, enc) = cand.record_checkpoint_control_window(cid)?;
         self.append_key_reg(
             CONFLICT_LOGISTICS_STATE_KEY,
-            format!("conflict-window-{cid}-{}", self.state.time),
+            format!("conflict-window-{cid}-{now}"),
             enc,
             None,
         )?;
-        self.record_window_tick(cid, self.state.time)?;
+        self.write_conflict_window_progress(cid, now, None)?;
         Ok(outcomes)
     }
 
@@ -689,7 +744,7 @@ impl World {
             return Ok(false);
         };
         let mut reg = self.state.conflict_logistics_registry()?;
-        let last_tick = self.last_conflict_window_tick(war_id);
+        let (last_tick, pending_tick) = self.conflict_window_progress(war_id);
         let auto_fb = (!reg.instances.contains_key(war_id))
             .then(|| self.governed_war_participants(&war))
             .flatten()
@@ -706,6 +761,7 @@ impl World {
         let Some((res, inst)) = oasis7_world_state::settle_due_war_in_conflict_registry(
             &mut reg,
             last_tick,
+            pending_tick,
             war_id,
             war.declared_at,
             now,

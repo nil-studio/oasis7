@@ -556,4 +556,43 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
             .as_deref(),
         Some("alliance.red")
     );
+
+    // Regression 1 (PRRT_kwDORHhWec7GqHyB): mistyped checkpoint on lazy first delivery must NOT persist conflict admission.
+    set_res(&mut w, "a1", 250, 250);
+    set_mat(&mut w, L::agent("a1"), "alloy_plate", 40);
+    decl_war(&mut w, "a1:war.lazy.atomic:alliance.red:alliance.blue");
+    w.step().unwrap();
+    assert!(
+        w.deliver_physical_supply_to_conflict_checkpoint(
+            "war.lazy.atomic",
+            "site-typo-nonexistent",
+            "r-typo",
+            "a1",
+            &L::agent("a1"),
+            8,
+            0,
+            0,
+            None,
+        )
+        .is_err()
+    );
+    assert!(
+        !w.state()
+            .conflict_logistics_registry()
+            .unwrap()
+            .instances
+            .contains_key("war.lazy.atomic")
+    );
+    // Subsequent early delivery on valid checkpoint succeeds, AND Regression 2 (PRRT_kwDORHhWec7GqHyA):
+    // early delivery in H=1 without further deliveries before expiry expires across unsupplied ticks -> DefenderHoldsStatusQuo!
+    deliv(&mut w, "war.lazy.atomic:r-early:a1", (8, 0, 0), None).unwrap();
+    while w.state().wars["war.lazy.atomic"].active {
+        w.step().unwrap();
+    }
+    assert_eq!(
+        w.state().wars["war.lazy.atomic"]
+            .winner_alliance_id
+            .as_deref(),
+        Some("alliance.blue")
+    );
 }

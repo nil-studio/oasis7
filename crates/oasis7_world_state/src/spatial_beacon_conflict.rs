@@ -831,29 +831,82 @@ impl WorldState {
         self.active_mounted_logistics_drone_slot_ids(agent_id, cp_site_id)
             .len() as u32
     }
-    pub fn expire_uncovered_checkpoint_windows(
-        &mut self,
-        conflict_id: &str,
-        skipped_windows: u32,
-    ) -> Result<Option<Vec<u8>>, WorldError> {
-        if skipped_windows == 0 {
-            return Ok(None);
-        }
-        let mut reg = self.conflict_logistics_registry()?;
-        let Some(mut inst) = reg.instances.get(conflict_id).cloned() else {
-            return Ok(None);
-        };
-        if !inst.active {
-            return Ok(None);
-        }
-        for pool in inst.checkpoints.values_mut() {
+}
+
+fn eval_checkpoint_window(inst: &mut GovernedConflictInstanceV1) {
+    for pool in inst.checkpoints.values_mut() {
+        let def_eff = pool
+            .defender_delivered_units
+            .max(pool.defender_hold_threshold);
+        if pool.attacker_delivered_units < pool.required_offensive_upkeep
+            || pool.attacker_delivered_units <= def_eff
+        {
             pool.consecutive_attacker_windows = 0;
-            pool.window_index = pool.window_index.saturating_add(skipped_windows);
+        } else {
+            pool.consecutive_attacker_windows = pool.consecutive_attacker_windows.saturating_add(1);
         }
-        inst.validate_byte_budgets().map_err(invalid_state)?;
-        reg.instances.insert(conflict_id.to_string(), inst);
-        Ok(Some(self.store_conflict_logistics_registry(&reg)))
+        pool.window_index = pool.window_index.saturating_add(1);
+        pool.attacker_delivered_units = 0;
+        pool.defender_delivered_units = 0;
     }
+}
+
+fn skip_starved_windows(inst: &mut GovernedConflictInstanceV1, count: u64) {
+    if count == 0 {
+        return;
+    }
+    let add = count.min(u32::MAX as u64) as u32;
+    for pool in inst.checkpoints.values_mut() {
+        pool.consecutive_attacker_windows = 0;
+        pool.window_index = pool.window_index.saturating_add(add);
+        pool.attacker_delivered_units = 0;
+        pool.defender_delivered_units = 0;
+    }
+}
+
+pub fn rollover_checkpoint_windows_through_tick(
+    inst: &mut GovernedConflictInstanceV1,
+    last_closed_tick: WorldTime,
+    pending_tick: Option<WorldTime>,
+    target_closed_tick: WorldTime,
+) -> (WorldTime, Option<WorldTime>, bool) {
+    if !inst.active {
+        return (last_closed_tick, pending_tick, false);
+    }
+    let has_pending = inst
+        .checkpoints
+        .values()
+        .any(|p| p.attacker_delivered_units > 0 || p.defender_delivered_units > 0);
+    let eff_pending = if has_pending {
+        Some(
+            pending_tick
+                .unwrap_or_else(|| last_closed_tick.saturating_add(1))
+                .max(last_closed_tick),
+        )
+    } else {
+        None
+    };
+    let mut cursor = last_closed_tick;
+    if let Some(pt) = eff_pending {
+        if pt <= target_closed_tick {
+            if pt > cursor.saturating_add(1) {
+                skip_starved_windows(inst, pt - cursor - 1);
+            }
+            eval_checkpoint_window(inst);
+            cursor = pt.max(cursor);
+            if target_closed_tick > cursor {
+                skip_starved_windows(inst, target_closed_tick - cursor);
+                cursor = target_closed_tick;
+            }
+            return (cursor, None, true);
+        }
+        return (cursor, Some(pt), false);
+    }
+    if target_closed_tick > cursor {
+        skip_starved_windows(inst, target_closed_tick - cursor);
+        return (target_closed_tick, None, true);
+    }
+    (cursor, None, false)
 }
 
 pub struct AutoGovernedWarFallbackV1<'a> {
@@ -868,6 +921,7 @@ pub struct AutoGovernedWarFallbackV1<'a> {
 pub fn settle_due_war_in_conflict_registry(
     reg: &mut ConflictLogisticsRegistryV1,
     last_window_tick: Option<WorldTime>,
+    pending_delivery_tick: Option<WorldTime>,
     war_id: &str,
     declared_at: WorldTime,
     now: WorldTime,
@@ -920,36 +974,16 @@ pub fn settle_due_war_in_conflict_registry(
             }
         }
     };
-    let pending = inst
-        .checkpoints
-        .values()
-        .any(|p| p.attacker_delivered_units > 0 || p.defender_delivered_units > 0);
-    let elapsed = now.saturating_sub(last_window_tick.unwrap_or(declared_at));
-    if inst.active && elapsed > 1 {
-        let skipped = elapsed.saturating_sub(1).min(u32::MAX as u64) as u32;
-        for pool in inst.checkpoints.values_mut() {
-            pool.consecutive_attacker_windows = 0;
-            pool.window_index = pool.window_index.saturating_add(skipped);
-        }
-    }
-    if inst.active && (pending || elapsed >= 1) {
-        for pool in inst.checkpoints.values_mut() {
-            let def_eff = pool
-                .defender_delivered_units
-                .max(pool.defender_hold_threshold);
-            if pool.attacker_delivered_units < pool.required_offensive_upkeep
-                || pool.attacker_delivered_units <= def_eff
-            {
-                pool.consecutive_attacker_windows = 0;
-            } else {
-                pool.consecutive_attacker_windows =
-                    pool.consecutive_attacker_windows.saturating_add(1);
-            }
-            pool.window_index = pool.window_index.saturating_add(1);
-            pool.attacker_delivered_units = 0;
-            pool.defender_delivered_units = 0;
-        }
-    }
+    let last_closed = last_window_tick.unwrap_or(declared_at);
+    let end_tick = pending_delivery_tick
+        .filter(|&pt| pt >= now)
+        .unwrap_or_else(|| now.saturating_sub(1).max(declared_at));
+    let _ = rollover_checkpoint_windows_through_tick(
+        &mut inst,
+        last_closed,
+        pending_delivery_tick,
+        end_tick,
+    );
     let res = match inst.resolution {
         Some(existing) => existing,
         None => {
