@@ -13,16 +13,16 @@
 - 适用入口：具有历史保留承诺的正式持久世界及其受权读取、恢复、迁移和节点运维；玩家、Agent、Viewer 与 pure API 通过既有世界服务消费结果。
 - 专业域权威：[P2P 权威与持久条件](../../p2p/prd.md#p2p-authority-profiles)、[Runtime 恢复与服务](../../world-runtime/design.md#runtime-recovery-design)、[新格式增量状态与历史][r5]、[既有格式的存储效率](../../world-runtime/runtime/formal-world-storage-efficiency.design.md)、[验证规范](../../testing/prd.md)。
 - 初始设计基线：`nil-studio/oasis7@4220622fde069346a828d42572eea61c0073d95e`；其静态审读属于初始文档证据，不能代替后续实现验收。
-- 初始实现审读基线：`nil-studio/oasis7@2676c835cc50f12d7fd16a762eaa21f026ae79d4`；2026-10-17 静态源码审查。下列状态卡区分既有基础与新格式剩余范围；当前实现范围与接受边界见[效果与证据范围](#lws-evidence-scope)，后续 main 前进不自动扩大旧证据。
+- 初始实现审读基线：`nil-studio/oasis7@2676c835cc50f12d7fd16a762eaa21f026ae79d4`；2026-10-17 静态源码审查。下列状态卡区分既有基础与新格式剩余范围；当前实现范围与接受边界见[效果与证据范围][r9]，后续 main 前进不自动扩大旧证据。
 
 本文定义“在完整历史、原世界身份和合法资产连续的前提下减少存储”的产品结果。压缩编码、对象分块、索引、事务、协议、具体预算与测试命令由专业设计拥有；本专题不新增玩家收费、世界规则或公开能力声明。
 
 ### 设计适用性与生命周期闭合
 
 - 设计判定：`simple-topic-exemption`（`PRD-only-sufficient`）。
-- 设计适用性理由：本专题复用既有世界可用性、原请求核对和恢复语义；无独立玩家信息架构、配置流程或新交互入口，必要体验说明已在[使用者体验与决策](#lws-experience)展开。
+- 设计适用性理由：本专题复用既有世界可用性、原请求核对和恢复语义；无独立玩家信息架构、配置流程或新交互入口，必要体验说明已在[使用者体验与决策][r10]展开。
 - 适用边界：仅不另建重复的产品体验 design；九项技术义务仍由专业系统设计逐项承接。若后续新增独立存储管理界面或跨入口恢复流程，须重新审视该判定。
-- 结构裁剪：理由：产品体验可在本 PRD 内完整表达；范围：只合并体验说明，不裁剪要求与验收；风险：新增 UI 时可能需要配对体验设计；映射：[体验与决策](#lws-experience)、[验收与证据](#lws-acceptance)、[取舍与未决问题](#lws-decisions)。
+- 结构裁剪：理由：产品体验可在本 PRD 内完整表达；范围：只合并体验说明，不裁剪要求与验收；风险：新增 UI 时可能需要配对体验设计；映射：[体验与决策][r10]、[验收与证据](#lws-acceptance)、[取舍与未决问题](#lws-decisions)。
 
 ## 1. 使用者问题与目标
 
@@ -50,7 +50,7 @@
 
 ### 1.3 已知基础与待验证假设
 
-静态审读已看到通用本地内容存储的压缩、正式路径的共享保存、部分业务历史归档和正式双端持久接口。[既有复制检查点的存储放大证据](https://github.com/nil-studio/oasis7/issues/5196)说明，局部能力尚未覆盖所有运行路径。它们可作为新设计的基础，不能代替新格式下完整历史、持续运行和恢复成本的验收。各项来源与剩余范围见[要求状态卡](#lws-requirements)及[证据边界](#lws-evidence-scope)。
+静态审读已看到通用本地内容存储的压缩、正式路径的共享保存、部分业务历史归档和正式双端持久接口。[既有复制检查点的存储放大证据](https://github.com/nil-studio/oasis7/issues/5196)说明，局部能力尚未覆盖所有运行路径。它们可作为新设计的基础，不能代替新格式下完整历史、持续运行和恢复成本的验收。各项来源与剩余范围见[要求状态卡](#lws-requirements)及[证据边界][r9]。
 
 设计假设：去掉相邻状态、执行阶段和目录之间可证明的物理重复，能在保持历史不变的情况下减少用量。反证信号包括唯一内容占绝大部分、压缩收益小于新增开销、恢复成本超过适用预算或维护峰值无法承受；`runtime_engineer` 与 `qa_engineer` 按相同业务历史和负载对照验证，未测量前不承诺节省比例。
 
@@ -139,7 +139,7 @@
 - 系统设计状态：已覆盖
 - 系统设计依据：[完整性与依赖闭包](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-001)承接保留范围、历史版本、必要内容与缺证拒绝；[新格式历史读取与恢复](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-read-recovery)承接首次接受后的全部历史位置及恢复依赖。
 - 实现状态：部分实现
-- 实现与验证依据：[正式已发布记录](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer_published.rs)及[正式归档读取](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention.rs)有局部实现；初始设计交付只形成目标合同，尚无本要求完整运行证据。
+- 实现与验证依据：[正式已发布记录](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer_published.rs)及[正式归档读取][r7]有局部实现；初始设计交付只形成目标合同，尚无本要求完整运行证据。
 - 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为上述固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的静态持久/归档审读，未执行新格式 AC。
 - 剩余范围：设计目标已承接；新格式从首次接受起的完整范围依赖清单、长期规模及逐历史位置恢复待实现验证；既有格式的多版本恢复继续按原范围验收。
 
@@ -158,7 +158,7 @@
 - 系统设计依据：[无损共享、编码与兼容](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-002)规定已接受内容的物理转换和错误边界；[新格式对象模型](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-object-model)承接当前状态、追加历史与检查点的独立保存及跨代共享。
 - 实现状态：部分实现
 - 实现与验证依据：[正式路径物理共享](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_distfs/src/controlled_authority/formal/physical.rs)已有按原内容读回的局部能力；[复制检查点存储](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_node/src/replication_checkpoint.rs)仍保存完整对象。它们不构成新格式当前状态与追加历史分离的交付或验收。
-- 核对日期与基线：2026-10-28；需求为 `112a627e889cb0601ed368b2c0be204e39e7554a` 上新格式设计候选；实现为同一固定版本的上述路径，静态审查，未运行新格式场景。
+- 核对日期与基线：2026-10-28；实现为同一固定版本的上述路径，静态审查，未运行新格式场景。
 - 剩余范围：设计目标已承接；新格式独立状态与历史、跨代共享及其自身原内容/证明完整性待实现验证，旧格式转换不在新格式创建范围。
 
 <a id="req-lws-003"></a>
@@ -175,7 +175,7 @@
 - 系统设计状态：已覆盖
 - 系统设计依据：[归档和恢复加速边界](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-003)承接长期索引与历史定位；[新格式工作集](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-runtime-state)和[历史读取与恢复](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-read-recovery)承接当前状态与累计历史分离、独立热策略及检查点之间的恢复。
 - 实现状态：部分实现
-- 实现与验证依据：[正式保留规划](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention_planning.rs)及[归档应用](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention.rs)已覆盖部分结果、nonce、Agent intent 和事件；本 PR 不认定全部历史类别与角色分层已实现。
+- 实现与验证依据：[正式保留规划][r6]及[归档应用](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention.rs)已覆盖部分结果、nonce、Agent intent 和事件；本 PR 不认定全部历史类别与角色分层已实现。
 - 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的静态归档审读，无新格式长期或跨角色运行。
 - 剩余范围：设计目标已承接；新格式常驻工作集、独立热策略、全历史类别及检查点之间的恢复待实现和规模验证；所列既有归档实现不代签这些新增范围。
 
@@ -194,7 +194,7 @@
 - 系统设计依据：[终态核对、读者与回收事务](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-004)承接删除前证明、并发/未知保护与失败后的保留语义；[新格式提交发布](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-commit-publication)和[保留与回收](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-retention-gc)承接新格式根与未决材料的生命周期。
 - 实现状态：部分实现
 - 实现与验证依据：[既有正式物理回收](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_distfs/src/controlled_authority/formal/physical_gc.rs)已保护原逻辑对象并校验回收闭包；新格式提交、检查点、读者和未决材料的联合生命周期尚未交付。
-- 核对日期与基线：2026-10-28；需求为 `112a627e889cb0601ed368b2c0be204e39e7554a` 上新格式设计候选；实现静态审读为同一固定版本的上述回收入口，未执行新格式删除或故障测试。
+- 核对日期与基线：2026-10-28；实现静态审读为同一固定版本的上述回收入口，未执行新格式删除或故障测试。
 - 剩余范围：设计目标已承接；新格式临时材料与冗余表示回收、读者保护、崩溃恢复和长期收敛待实现验证。
 
 <a id="req-lws-005"></a>
@@ -230,7 +230,7 @@
 - 系统设计依据：[新格式创建与恢复](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-activation-recovery)承接首次创建后的同世界重开、未知结果和受支持范围；[迁移事务与原身份续做](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-006)继续承接实际既有世界迁移的切换与回退边界。
 - 实现状态：部分实现
 - 实现与验证依据：[既有正式物理代](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_distfs/src/controlled_authority/formal/physical_generation.rs)提供分批维护与选择的局部基础；新格式首次创建后的身份核对、恢复与维护闭环尚未交付，已有物理代不证明旧数据导入能力。
-- 核对日期与基线：2026-10-28；需求为 `112a627e889cb0601ed368b2c0be204e39e7554a` 上新格式设计候选；实现静态审读为同一固定版本的上述存储路径，无新格式恢复或迁移运行。
+- 核对日期与基线：2026-10-28；实现静态审读为同一固定版本的上述存储路径，无新格式恢复或迁移运行。
 - 剩余范围：设计目标已承接；新格式创建后的同世界重开、未决核对和维护中断待实现验证；旧世界迁移与旧程序回退为独立范围。
 
 <a id="req-lws-007"></a>
@@ -265,7 +265,7 @@
 - 系统设计状态：已覆盖
 - 系统设计依据：[容量预留、降级与有界查询](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-008)承接未知保护和可观察结果；[新格式资源预算](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-resource-budgets)和[执行工作集](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-runtime-state)分别约束范围读取、同步、完整恢复与运行态开销。入口呈现复用既有 DCS 语义。
 - 实现状态：部分实现
-- 实现与验证依据：[正式材料读取](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_distfs/src/controlled_authority/formal/endpoint_committed_material.rs)和[保留规划](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention_planning.rs)有局部容量边界；统一写入/迁移/恢复与消费者结果尚未完成，无本条整体运行记录。
+- 实现与验证依据：[正式材料读取](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_distfs/src/controlled_authority/formal/endpoint_committed_material.rs)和[保留规划][r6]有局部容量边界；统一写入/迁移/恢复与消费者结果尚未完成，无本条整体运行记录。
 - 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的局部预算静态审读，无新格式满盘或消费者验证。
 - 剩余范围：设计目标已承接；新格式按读取范围及执行工作集划分的预算、满盘/读取受限、续做与消费者反馈待实现验证；现有局部预算不证明新格式已支持相同或更大规模。
 
@@ -443,3 +443,7 @@
 [r4]: prd.md#sc-infra-002
 [r5]: ../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-scope
 [r8]: ../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-009
+[r6]: https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention_planning.rs
+[r7]: https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention.rs
+[r9]: #lws-evidence-scope
+[r10]: #lws-experience

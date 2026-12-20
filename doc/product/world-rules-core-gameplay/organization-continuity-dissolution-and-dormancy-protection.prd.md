@@ -117,18 +117,18 @@ Trace ID: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a
 - 实现状态：部分实现
 - 系统设计依据：[DES-WR-OC-001](../../world-runtime/runtime/organization-continuity-and-disposition.design.md#des-wr-oc-001) 承接 estate 白名单、冻结点、清偿/变现回流、跨业务占用和不足分配；[DES-WR-OC-004](../../world-runtime/runtime/organization-continuity-and-disposition.design.md#des-wr-oc-004) 承接跨请求/跨 case 去重、恢复与权利读面。覆盖首版明确范围及未知/不支持对象的拒绝边界，不代表接口已实现。
 - 实现与验证依据：联盟解散有真实DissolveAlliance→AllianceDissolved→sparse prepare/install链：校验成员身份与无active war，clone成员仅更新last_active，删除联盟映射而不删除成员独立资源、Agent身份或existing economic_contracts；事件保留reason/former_members，replay复用同一prepare。直接满足本条不静默删除的窄负边界，但未实现风险冻结→义务/托管/债权→持续业务→剩余分配的多阶段处置。 [dissolve](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/event_processing/action_to_event_gameplay.rs#L619-L690)；[dissolve-write](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/alliance_war_publication.rs#L139-L175)；[dissolve-install](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/alliance_war_publication.rs#L323-L337)；[member-preserve](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/alliance_war_publication.rs#L437-L459)；[builtin-war][oc-url-1]；[dissolve-replay](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/state/apply_domain_event_gameplay.rs#L37-L48)；[publication][oc-url-2]；[snapshot](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/persistence.rs#L306-L380)；[dissolve-test](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/tests/alliance_war_publication_transaction_regressions.rs#L145-L176)。
-- 基线：[`B-e4bf` / `B-8a9d`](#oc-shared-review-baselines)。
-- 剩余范围：设计已由本次 v1 政策和专业接口承接；实现仍须接通组织 case、白名单权属、原业务事务 adapter、多阶段处置、来源守恒与 receipt/恢复读面，并执行复杂资产、外部结算及跨节点验收。已有静态证据只保留独立成员资源/身份/合同的窄负边界，不能覆盖本次新政策。[实现任务 #4868][r3] 保持未完成。
+- 基线：[`B-e4bf` / `B-8a9d`][r7]。
+- 剩余范围：设计已由本次 v1 政策和专业接口承接；实现仍须接通组织 case、白名单权属、原业务事务 adapter、多阶段处置、来源守恒与 receipt/恢复读面，并执行复杂资产、外部结算及跨节点验收。已有静态证据只保留独立成员资源/身份/合同的窄负边界，不能覆盖本次新政策。
 
 - 要求：组织解散或重组按风险冻结、合同/托管/债权与责任处理、Agent/设施/持续业务处置、剩余分配的顺序推进；成员独立资产、已有合同、身份来源和历史 receipt 不得被静默没收、删除或追溯改写。
 - 专业权威：[`doc/game/prd.md`][r6]、[`doc/world-runtime/prd.md`][r1]
 - 验收：[AC-WR-OC-001](#ac-wr-oc-001)
-- 技术承接：[DES-WR-OC-001][r4]（及[本节共同恢复承接](#oc-shared-review-baselines)）。
+- 技术承接：[DES-WR-OC-001][r4]（及[本节共同恢复承接][r7]）。
 
 <a id="ac-wr-oc-001"></a>
 ### AC-WR-OC-001：解散阶段保留可审计的后果顺序
 
-Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a；声明：[REQ-WR-OC-001](#req-wr-oc-001)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a；声明：[REQ-WR-OC-001](#req-wr-oc-001)。
 
 - 给定：一个包含独立资产、未完成合同、托管资产和持续 Agent/设施业务的组织进入解散或重组。
 - 当：世界推进处置阶段。
@@ -144,18 +144,18 @@ Trace ID: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3
 - 实现状态：未实现
 - 系统设计依据：[DES-WR-OC-002](../../world-runtime/runtime/organization-continuity-and-disposition.design.md#des-wr-oc-002) 承接有效活动、单调权威时钟/暂停/截止、基础阶段、通知、独立 reclaim/appeal 及范围救济；[DES-WR-OC-004](../../world-runtime/runtime/organization-continuity-and-disposition.design.md#des-wr-oc-004) 承接重复请求、证据恢复和真实读面。不把 policy v1 或设计覆盖当作运行证据。
 - 实现与验证依据：当前组织状态仅联盟成员/charter/成立信息及解散动作，native/builtin没有组织不活跃通知→保护→受限持续状态机、estate授权或reclaim/申诉二维请求consumer。AgentClaimIdleWarning/Grace/Reclaimed与玩家Agent delegation属于其他对象，未接入组织连续性，不代本条。 [action][oc-url-3]；[event][oc-url-4]；[bootstrap](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/bootstrap_gameplay.rs#L15-L100)；[lifecycle](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/gameplay_loop.rs#L25-L237)；[native](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/gameplay_loop.rs#L283-L505)；[state][oc-url-5]；[alliance-state][oc-url-6]；[agent-delegation][oc-url-7]；[service](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_client_api/src/world_service_wire.rs#L30-L47)；[oc-design][oc-url-8]。
-- 基线：[`B-e4bf` / `B-8a9d`](#oc-shared-review-baselines)。
-- 剩余范围：首版活动/期限/资格与请求合同已明确；仍须实现组织基础阶段、可核验可用性计时、通知、受限 estate/delegation、reclaim/申诉 consumer，并按边界、暂停、重复与恢复场景验证。不能借 Agent claim 或普通 grant 验收代签。[实现任务 #4868][r3] 保持未完成。
+- 基线：[`B-e4bf` / `B-8a9d`][r7]。
+- 剩余范围：首版活动/期限/资格与请求合同已明确；仍须实现组织基础阶段、可核验可用性计时、通知、受限 estate/delegation、reclaim/申诉 consumer，并按边界、暂停、重复与恢复场景验证。不能借 Agent claim 或普通 grant 验收代签。
 
 - 要求：长期不活跃必须经过可读通知和保护期；estate 或可撤销 delegation 只能在明确维护/风险隔离需要下以有限、可撤销范围生效，reclaim/申诉待决不能自动取回控制或解除全部义务。
 - 专业权威：[`doc/world-runtime/prd.md`][r1]、[`doc/p2p/prd.md`][r2]
 - 验收：[AC-WR-OC-002](#ac-wr-oc-002)
-- 技术承接：[DES-WR-OC-002](../../world-runtime/runtime/organization-continuity-and-disposition.design.md#des-wr-oc-002)（及[本节共同恢复承接](#oc-shared-review-baselines)）。
+- 技术承接：[DES-WR-OC-002](../../world-runtime/runtime/organization-continuity-and-disposition.design.md#des-wr-oc-002)（及[本节共同恢复承接][r7]）。
 
 <a id="ac-wr-oc-002"></a>
 ### AC-WR-OC-002：不活跃保护与恢复请求不越级
 
-Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3；声明：[REQ-WR-OC-002](#req-wr-oc-002)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3；声明：[REQ-WR-OC-002](#req-wr-oc-002)。
 
 - 给定：一个组织满足不活跃事实，但通知、保护、受限持续和 reclaim/申诉请求处于不同阶段。
 - 当：主体查看状态、提交恢复或重复请求。
@@ -171,18 +171,18 @@ Trace ID: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268
 - 实现状态：未实现
 - 系统设计依据：[DES-WR-OC-003](../../world-runtime/runtime/organization-continuity-and-disposition.design.md#des-wr-oc-003) 承接资格顺位、对象/权利/动作 scope、冲突归一化、可/不可分交接和原子撤权；[DES-WR-OC-004](../../world-runtime/runtime/organization-continuity-and-disposition.design.md#des-wr-oc-004) 承接旧请求绑定、跨 case/value 去重及读面，关联 §6–10 命令、outbox、快照和版本合同。技术接口与验证为未来实现要求。
 - 实现与验证依据：当前typed组织动作仅形成/加入/退出/解散，M5 war builtin消费联盟事实；不存在组织对象/权利/动作scope的替代授权producer、重叠唯一索引、旧新授权原子交接或旧待决请求不迁移consumer。通用capability nonce/receipt及原子publication已有实现，但缺少本组织交接合同接线，不能推导已满足跨request唯一处分。 [action][oc-url-3]；[event][oc-url-4]；[builtin-war][oc-url-1]；[agent-delegation][oc-url-7]；[capability](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_authorization_command.rs#L31-L94)；[capability-write](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_authorization_command_projection.rs#L12-L36)；[publication][oc-url-2]；[state][oc-url-5]；[alliance-state][oc-url-6]；[oc-design][oc-url-8]。
-- 基线：[`B-e4bf` / `B-8a9d`](#oc-shared-review-baselines)。
-- 剩余范围：scope/部分交接、政策/schema 和接口已由本次设计承接；仍须实现唯一授权索引、资格 consumer、新旧原子切换、原业务占用及跨 request/value 去重，验证旧新竞态、冻结/截止 tick、snapshot/replay 和外部 effect 的事务/恢复边界。[实现任务 #4868][r3] 保持未完成。
+- 基线：[`B-e4bf` / `B-8a9d`][r7]。
+- 剩余范围：scope/部分交接、政策/schema 和接口已由本次设计承接；仍须实现唯一授权索引、资格 consumer、新旧原子切换、原业务占用及跨 request/value 去重，验证旧新竞态、冻结/截止 tick、snapshot/replay 和外部 effect 的事务/恢复边界。
 
 - 要求：同一时刻的重叠处置范围最多一个可执行授权；同一交接请求或权威 effect 的重复提交/恢复只返回一个权威 receipt 结果。合法多阶段处置仍逐步记录关联 receipt，跨请求 ID 也不得重复处分同一份价值；替代授权确认时旧授权在重叠范围原子终止或收缩，旧授权未确认请求不得自动迁移、继承优先级或产生第二次效果。
 - 专业权威：[`doc/world-runtime/prd.md`][r1]、[`doc/p2p/prd.md`][r2]、[`doc/testing/prd.md`][r5]
 - 验收：[AC-WR-OC-003](#ac-wr-oc-003)
-- 技术承接：[DES-WR-OC-003](../../world-runtime/runtime/organization-continuity-and-disposition.design.md#des-wr-oc-003)（及[本节共同恢复承接](#oc-shared-review-baselines)）。
+- 技术承接：[DES-WR-OC-003](../../world-runtime/runtime/organization-continuity-and-disposition.design.md#des-wr-oc-003)（及[本节共同恢复承接][r7]）。
 
 <a id="ac-wr-oc-003"></a>
 ### AC-WR-OC-003：交接竞态保持单一有效授权
 
-Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268；声明：[REQ-WR-OC-003](#req-wr-oc-003)；适用范围沿用本 AC 原覆盖条件。
+Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268；声明：[REQ-WR-OC-003](#req-wr-oc-003)。
 
 - 给定：同范围替代 delegation、部分交接、旧授权待决请求与 reclaim/申诉同时存在。
 - 当：旧、新授权及重连/重试请求抵达权威世界。
@@ -250,3 +250,4 @@ Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268；声明：[REQ-WR-OC-00
 [r4]: ../../world-runtime/runtime/organization-continuity-and-disposition.design.md#des-wr-oc-001
 [r5]: ../../testing/prd.md
 [r6]: ../../game/prd.md
+[r7]: #oc-shared-review-baselines

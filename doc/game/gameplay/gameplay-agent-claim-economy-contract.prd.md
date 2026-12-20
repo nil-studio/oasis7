@@ -102,7 +102,7 @@ Reputation Cap 的目标来源按[情境消费者政策](gameplay-contextual-rep
   - AC-10: 本机制不得被表述为现实货币付费解锁、公开售卖 agent 或永久产权出售；它是 gameplay 内部的 main token 承诺成本机制与受限启动资助工具。
   - AC-11: 当玩家处于 PostOnboarding、当前 `owned_claim_count=0` 且 `next_claim_quote.slot_index=1` 时，Viewer 必须展示专用 `slot-1` 认领引导卡；该卡必须直接复用 canonical quote / blocker，并要求玩家完成“选目标 -> Prepare -> Confirm”的显式确认链路，不允许静默自动认领。
   - AC-12: 当玩家处于首个 `slot-1` claim、没有 active restricted grant、账户也没有现成 restricted starter balance，且 dedicated pool 能覆盖 upfront 缺口时，`ClaimAgent` 必须原子完成 auto-funding + claim；若 dedicated pool 仍不足，则 runtime / viewer / pure API 只返回资金不足 blocker，不再生成 pending/operator-review 状态。
-  - AC-13: 新账号进入已有 Agent 的共享世界时，Viewer / pure API 必须把 `其他账号已绑定 Agent`、`未绑定/数据不完整 Agent`、`当前 session bound Agent` 与 `claim_owner_id/owned_claims` 分开表达；Viewer 默认 Agent 控制列表不得展示其他账号已绑定 Agent 或未绑定 Agent。若当前账号没有 bound Agent 或 canonical claimer，不得显示为“我的 Agent”、不得作为 ready chat/command 主目标，也不得展示可执行经济 `ClaimAgent` CTA；显式首次注册不受“先有 claimer”这一经济动作前提限制，但仍须通过当前账号/世界准入。chat / prompt / actor gameplay action 不得隐式绑定。空世界首次进入、已有世界新账号及原账号返回分别按 [AC-AGC-ENTRY-001](#ac-agc-entry-001) 验收。
+  - AC-13: 新账号进入已有 Agent 的共享世界时，Viewer / pure API 必须把 `其他账号已绑定 Agent`、`未绑定/数据不完整 Agent`、`当前 session bound Agent` 与 `claim_owner_id/owned_claims` 分开表达；Viewer 默认 Agent 控制列表不得展示其他账号已绑定 Agent 或未绑定 Agent。若当前账号没有 bound Agent 或 canonical claimer，不得显示为“我的 Agent”、不得作为 ready chat/command 主目标，也不得展示可执行经济 `ClaimAgent` CTA；显式首次注册不受“先有 claimer”这一经济动作前提限制，但仍须通过当前账号/世界准入。chat / prompt / actor gameplay action 不得隐式绑定。空世界首次进入、已有世界新账号及原账号返回分别按 [AC-AGC-ENTRY-001][r4] 验收。
   - AC-14: 首个 `slot-1` onboarding quote 必须展示候选 agent 的最小差异条：初始位置、擅长能力或当前任务、对首个工业目标的帮助、主要风险和推荐理由；若只展示费用、余额、cap、cooldown，则该 claim 引导只能算成本确认，不能算路线选择。
   - AC-15: Claim Quote 在玩家确认前必须展示 `upkeep_runway_epochs / next_upkeep_due_epoch / projected_grace_entry_epoch / low_runway_warning`；若 eligible balance 扣除 upfront 后只能覆盖少于 runway 阈值的 upkeep，必须提示推荐下一步（补足余额、等待或降低扩张节奏），不得把持续成本包装成一次性解锁。
 - Non-Goals:
@@ -132,7 +132,7 @@ Reputation Cap 的目标来源按[情境消费者政策](gameplay-contextual-rep
 | 已有其他 Agent 的同一世界，新账号尚无绑定 | 同样使用该账号的显式首次注册/绑定；已有他人 Agent 不替代注册，也不要求先执行依赖 claimer 的经济 ClaimAgent | 新结果与其他账号身份、Agent、库存和目标隔离；不得占用他人 Agent、借用全局 starter ID 或清空世界。原账号与新账号各自只能操作当前授权对象 |
 | 原账号回到同一世界 | 按现行身份恢复合同重新认证并读取已有 binding、归属和原请求结果；身份或控制权不能确认时先恢复/补证 | 恢复原 Agent 与已保存成果，不重新注册、不重复领取、不重新认领；换设备、断线或未收到 ACK 不构成新的首次资格 |
 
-注册/绑定、`claim_starter_oc` 与经济 `ClaimAgent` 是三个独立受理与结算边界。前一步成功不能代签后一步；首聊通过也不能代签 canonical owner goal 所需的身份/控制授权。重复和结果未知时沿原账户、世界及请求身份查询已有结果；已提交结果只恢复一次，冲突身份或不完整旧记录不升级为新资格。具体投影、提交与兼容边界见配对设计 [DES-CLAIM-ENTRY-001](gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)。
+注册/绑定、`claim_starter_oc` 与经济 `ClaimAgent` 是三个独立受理与结算边界。前一步成功不能代签后一步；首聊通过也不能代签 canonical owner goal 所需的身份/控制授权。重复和结果未知时沿原账户、世界及请求身份查询已有结果；已提交结果只恢复一次，冲突身份或不完整旧记录不升级为新资格。具体投影、提交与兼容边界见配对设计 [DES-CLAIM-ENTRY-001][r2]。
 
 <a id="req-agc-entry-001"></a>
 #### REQ-AGC-ENTRY-001：同世界逐账号首次控制身份与恢复
@@ -145,7 +145,7 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 
 - 性质与范围：后继目标；承接 PRD-GAME-011F / AC-13 及[首次绑定与经济认领的区分](#player-session-first-agent-entry)，不表示当前入口已支持多账号。
 - 要求：上述三种情境均有明确的合法路径或实际 blocker；新账号无需借用已有 claimer 完成自身注册，原账号不能以重连重新获得首次资格。注册不创建经济 claim，不替代 OC 领取或 owner/control grant。
-- 验收：[AC-AGC-ENTRY-001](#ac-agc-entry-001)；系统承接：[DES-CLAIM-ENTRY-001](gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)。
+- 验收：[AC-AGC-ENTRY-001][r4]；系统承接：[DES-CLAIM-ENTRY-001][r2]。
 
 <a id="ac-agc-entry-001"></a>
 #### AC-AGC-ENTRY-001：第二位玩家进入与原账号返回
@@ -200,7 +200,7 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 - 性质与范围：目标要求；适用于 Viewer、pure API 与 Agent 适用读面的首聊预览和解锁状态说明；service 权威投影仍是后继目标。
 - 要求：`resource_boundary` 必须独立说明 OR 条件、余额用尽但领取记录仍有效，以及与经济 claim/upkeep 的分离。同一已认证主体/Agent/世界的适用权威事实中，正余额或已领取任一为真即可通过该 gate；只有已知零余额且已知无记录才阻塞，其余保持未知并提供刷新/补证路径。缺失、裁剪或失效输入不得补成零；规则说明与预览不替代最终提交校验。
 - 上位承诺：[`Agent 所有权与持续经营`](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)；规则权威为本专题 2.2、2.3 节。
-- 验收：[AC-AGC-CHAT-001](#ac-agc-chat-001)；系统承接：[既有首聊 gate 投影](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-002)、[service 权威输入后继合同](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-005)。
+- 验收：[AC-AGC-CHAT-001](#ac-agc-chat-001)；系统承接：[既有首聊 gate 投影](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-002)、[service 权威输入后继合同][r3]。
 
 <a id="req-agc-chat-002"></a>
 #### REQ-AGC-CHAT-002：维护责任只来自真实经济认领
@@ -216,7 +216,7 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 - 性质与范围：目标要求；适用于 Viewer 中英文、pure API、Agent 适用读面及旧预览兼容回读。
 - 要求：同一权威预览在不同入口和语言中必须保留相同 gate 条件、义务范围与下一步；旧版缺失或不可验证的状态保持未知。身份切换、断线或来源失效不得沿用旧可执行结论；能力/权限不同的入口可以保持 unavailable，但不能伪造零余额或另一套门禁。语言转换与显示不改变资格或虚构维护责任。
 - 上位承诺：[`Agent 所有权与持续经营`](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)；规则权威为本专题 2.3 节。
-- 验收：[AC-AGC-CHAT-003](#ac-agc-chat-003)；系统承接：[显示与兼容边界](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-004)、[service 权威输入后继合同](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-005)。
+- 验收：[AC-AGC-CHAT-003](#ac-agc-chat-003)；系统承接：[显示与兼容边界](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-004)、[service 权威输入后继合同][r3]。
 
 <a id="agent-manufacturing-v1"></a>
 ### 2.4 额外 Agent 工业制造首版专业政策
@@ -252,7 +252,7 @@ Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928；承接产品 [REQ-WR-A
 
 采用情境来源后，本节与普通 claim 消费[同一取得用途](#agent-acquisition-context-source)的当前已验证档位，不建立制造专用声誉值或第二份额度。报价、确认预留与最终交付均重验同一主体/用途来源及上面的去重集合；旧全局分数、缺失默认值、换 Agent 或组织代表不能增加容量。资格失效时沿本节原有待交付、截止、报废与退款规则处理，已投入、原责任和既有 Agent 保持可追溯。
 
-制造报价的 `slot_index = 已有去重 Agent 数 + 未终结制造预留数 + 1`，至少为 `2`。使用既有逐项向上取整规则时，slot-2 为激活费 `150`、押金 `300`、首期/每期 upkeep `38`，确认需预留 `488` liquid OC；slot-3 分别为 `200/400/50`，预留 `650`。这些金额由[现有 claim 计价函数](../../../crates/oasis7_world_state/src/agent_claims.rs)派生，不另调现有基础费率；制造适配器必须将本节有效经营规模交给它，不能直接沿用只统计经济 claim 的旧调用。受限 starter bucket 与自动补足恒为零。
+制造报价的 `slot_index = 已有去重 Agent 数 + 未终结制造预留数 + 1`，至少为 `2`。使用既有逐项向上取整规则时，slot-2 为激活费 `150`、押金 `300`、首期/每期 upkeep `38`，确认需预留 `488` liquid OC；slot-3 分别为 `200/400/50`，预留 `650`。这些金额由[现有 claim 计价函数][r1]派生，不另调现有基础费率；制造适配器必须将本节有效经营规模交给它，不能直接沿用只统计经济 claim 的旧调用。受限 starter bucket 与自动补足恒为零。
 
 冻结的槽位和价格不会因为另一份 claim 释放而降价、重开 slot-1 支持或自动换受益人。交付时以当前集合和原预留再检查 cap；声誉降档、控制关系丢失或禁止取得时进入有期限的待交付，而非越限创建。启用本政策后，制造确认、普通 ClaimAgent 及所有新增取得入口必须使用同一个“主绑定 Agent ∪ 经济 claim targets ∪ 在途制造目标”的去重容量守卫，以本次取得后的集合核对 cap；制造交付将预留替换为真实 Agent，不释放一个可被重复认领占用的名额。对集合内同一既有目标建立经济 claim 不重复计人数，但仍需其原有资格和经济规则。普通 claim 的既有计价与历史义务不在此迁移；新容量守卫必须独立存在，不能只修报价函数或在预留期起效。
 
@@ -289,11 +289,11 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；O7-REQ-be254f99-9b66-4
 
 首版价款只采用同 world 的原可转让 liquid MainToken/OC 单位；双方可明确约定零价赠与，但取得费用仍非零。外部 OC tracker、服务 quota、restricted starter、贡献或治理票权不能支付价款。接收方的新 activation、bond 与首个未覆盖 upkeep 使用原当前取得用途、共享容量和 slot quote；这条转让路径的价款及新费用只用其真实获授权、原可转让 liquid，不消费 restricted，也不触发自动首次补足或新增/重领首聊赠款。已经合法记入普通 liquid 的资金沿原可转让语义，不因历史首聊来源另造受限标签。已有主 Agent 和全部未终结取得预留进入同一去重容量，不因转让另给 slot-1 优惠。
 
-本版不新增转让佣金；原 activation 的 burn/treasury 比例、实际 Runtime Data/E、适用 capability budget、保管/履约费用分别按原来源发生，不把“没有佣金”当作免费执行。原 [claim 计价](../../../crates/oasis7_world_state/src/agent_claims.rs)不改：当前 slot-2 的 activation/bond/每期 upkeep 为 `150/300/38`，slot-3 为 `200/400/50`；生产候选仍消费其准确政策版本、当前资格和完整 quote，不从本例跳过授权或资源检查。
+本版不新增转让佣金；原 activation 的 burn/treasury 比例、实际 Runtime Data/E、适用 capability budget、保管/履约费用分别按原来源发生，不把“没有佣金”当作免费执行。原 [claim 计价][r1]不改：当前 slot-2 的 activation/bond/每期 upkeep 为 `150/300/38`，slot-3 为 `200/400/50`；生产候选仍消费其准确政策版本、当前资格和完整 quote，不从本例跳过授权或资源检查。
 
 最终提交在同一当前 epoch `c` 结算以下完整集合：
 
-1. 原持有人对截至 `c` 已成立的旧 upkeep 与原责任负责。本新处置合同可用原已锁 bond 抵扣真实欠费，沿 [原 restricted-first / liquid provenance](../../../crates/oasis7_world_state/src/agent_claims.rs)计算；不足部分须原责任人以合法来源补足或取得原债权合同允许的完整处置，否则不交割。其他处罚只能来自其本来有权决定，不能因普通出售、退休或报价失败新增罚款。
+1. 原持有人对截至 `c` 已成立的旧 upkeep 与原责任负责。本新处置合同可用原已锁 bond 抵扣真实欠费，沿 [原 restricted-first / liquid provenance][r1]计算；不足部分须原责任人以合法来源补足或取得原债权合同允许的完整处置，否则不交割。其他处罚只能来自其本来有权决定，不能因普通出售、退休或报价失败新增罚款。
 2. 旧 bond 扣除本来可抵扣金额后，只按原资金来源及真实 `refund_sink` 返回原持有人或原来源池。仍有效的受限退款保持 restricted；过期/撤销等情形沿原精确 treasury source 回流，绝不变成新持有人的押金、售价、可转让余额或新补贴。尚未释放的退款、预期售价或其他人的资金不能补接收方当前付款缺口。
 3. 固定旧记录真实 `upkeep_paid_through_epoch=e`，并在上述结算后确保 `e>=c`。已付期间不退款、不重收，也不把维护水位倒退到转让时点。接收方以自己的新 slot rate 预付**第一个未覆盖期间 `e+1`**一次，生效记录因此付至 `e+1`，下次是 `e+2`；不能沿旧 rate 免费延长，也不能在 `e` 再收一遍。缺原支付记录、overflow 或不完整期间无法推定已付。
 4. 价款、新 activation/bond/upkeep、原欠费及退款、容量、所有权/控制来源与原责任结果必须随唯一交割一起确认。任一当前资格、容量、资源、治理或反滥用条件失败，不能部分付钱、先放押金、先换控制或给新 owner 旧授权。未知先查原处置，不换 request 再买或再退款。
@@ -469,3 +469,8 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；O7-REQ-be254f99-9b66-4
 - 给定：同一权威预览的 Viewer 中英文、pure API 与获准 Agent 读面，以及旧版文案/DTO、缺失说明、新预览、断线和身份切换样本。
 - 当：切换语言或入口、回读旧资料、重新连接或刷新权威状态。
 - 则：当前 gate、义务、未知原因和下一步同义；无权或未实现的读面明确 unavailable，不泄露他人资格。旧值不得跨身份复用，旧 DTO/缺失说明不被转写成零余额或无责任；恢复当前合法投影后才重新提供适用动作。语言兼容通过仅证明显示含义，真实 service 输入、最终提交及跨入口闭环仍需独立验证。
+
+[r1]: ../../../crates/oasis7_world_state/src/agent_claims.rs
+[r2]: gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001
+[r3]: gameplay-agent-claim-economy-contract.design.md#des-claim-chat-005
+[r4]: #ac-agc-entry-001

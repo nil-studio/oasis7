@@ -13,11 +13,11 @@ use std::{
     os::fd::{AsRawFd, FromRawFd},
     sync::atomic::AtomicBool,
 };
-pub(super) struct InstalledWorker {
-    pub(super) file: File,
+pub(in crate::world) struct InstalledWorker {
+    pub(in crate::world) file: File,
     _fee: MemoryReservation,
 }
-pub(super) fn binary() -> (File, usize) {
+pub(in crate::world) fn binary() -> (File, usize) {
     let path = std::env::var_os("OASIS7_WASM_WORKER_TEST_BIN")
         .expect("Linux Runtime raw-worker banks require OASIS7_WASM_WORKER_TEST_BIN");
     assert!(
@@ -29,7 +29,11 @@ pub(super) fn binary() -> (File, usize) {
     assert!(length > 0);
     (file, length)
 }
-pub(super) fn install(file: File, length: usize, memory: &MemoryBudget) -> InstalledWorker {
+pub(in crate::world) fn install(
+    file: File,
+    length: usize,
+    memory: &MemoryBudget,
+) -> InstalledWorker {
     let fee = memory
         .reserve(length.checked_add(4096).unwrap(), MemoryClass::Ordinary)
         .unwrap();

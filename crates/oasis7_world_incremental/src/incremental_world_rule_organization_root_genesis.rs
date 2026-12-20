@@ -1,6 +1,7 @@
 //! Borrowed complete genesis records, streamed into bounded inner COW steps.
 //! The caller owns the frozen World and discards all emitted outer writes on error.
 use super::*;
+use crate::incremental_world_rule_root_support::world_rule_genesis_body_v1;
 use oasis7_formal_protocol::{
     incremental_execution::ExecutionWriteV1,
     incremental_state::{StateDeltaV1, StatePageWriter, StateWriteV1},
@@ -14,53 +15,17 @@ fn body<W: ValueNodeReader + StatePageWriter, C: FnMut() -> bool>(
     remaining: &mut u64,
     max_pending: usize,
 ) -> Result<MemberRecordV1, MemberRecordError> {
-    let _operation = context
-        .memory
-        .reserve(16 << 10, MemoryClass::Ordinary)
-        .map_err(ValueTreeError::Memory)?;
-    let mut root = StateRootV1::empty(StateNamespaceV1::Authorization)
-        .map_err(|_| MemberRecordError::Invalid("organization genesis empty tree"))?;
-    visit_relative_body(source, &mut |record, path, payload| {
-        if (context.cancelled)() {
-            return Err(ValueTreeError::Cancelled.into());
-        }
-        *remaining = remaining
-            .checked_sub(1)
-            .ok_or(ValueTreeError::ResourceLimited(
-                "organization genesis cells",
-            ))?;
-        let row = record.write_path(path, payload, context)?;
-        let admission = inner_tree::workspace(context.memory, 1)?;
-        let delta = {
-            let source = inner_tree::Source {
-                source: &*context.sink,
-                memory: context.memory,
-                class: MemoryClass::Ordinary,
-                io: RefCell::new(&mut *context.io),
-                cancelled: RefCell::new(&mut context.cancelled),
-                error: RefCell::new(None),
-            };
-            // Every original relative path is unique in the closed visitor;
-            // previous inner pages are already durable and readable by this sink.
-            admission.retain(source.finish(StateDeltaV1::build(
-                root.clone(),
-                vec![StateWriteV1 {
-                    key: row.field_key.as_bytes().to_vec(),
-                    before: None,
-                    after: Some(row.value_root),
-                }],
-                &source,
-                max_pending,
-            ))?)
-        };
-        inner_tree::persist(&delta, context)?;
-        root = delta.after.clone();
-        if (context.cancelled)() {
-            return Err(ValueTreeError::Cancelled.into());
-        }
-        Ok(())
-    })?;
-    write_organization_root_reference_v1(owner, &root, context)
+    world_rule_genesis_body_v1! {
+        owner: owner,
+        source: source,
+        context: context,
+        remaining: remaining,
+        max_pending: max_pending,
+        empty_label: "organization genesis empty tree",
+        cells_label: "organization genesis cells",
+        visit: |step| visit_relative_body(source, step),
+        write_ref: |root| write_organization_root_reference_v1(owner, root, context),
+    }
 }
 /// Emits only the original outer Case/Estate keys, each bound to its own inner
 /// root. Dynamic members are independent leaves; no Case or collection clone.

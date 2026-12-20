@@ -1,5 +1,4 @@
 # Indirect Control Agency Execution and Continuation — Runtime System Design
-
 - 设计 ID：`DES-WR-IA`
 - 状态：`active`
 - Owner role：`runtime_engineer`
@@ -15,9 +14,7 @@
 补充的 Agent authority 承接范围是授权来源与范围复核、有效期内累计额度、控制权变化后对未生效行动的重新评估，以及异议/override 到权威结果的因果归因。runtime 需要持久化这些事实的最小身份、版本和引用以支持幂等提交与恢复；玩家/组织授权语义、组织治理规则、经济条件和责任含义仍由产品与玩法 authority 冻结。玩家/组织授权不等同 WASM capability grant；本文定义共享因果链如何关联现有 intent 与领域结算 receipt，不取代领域 receipt，也不建立并行的 player-facing receipt schema、状态机或授权来源。
 
 ## 1. 问题、目标与非目标
-
 ### 1.1 问题与目标
-
 间接控制同时跨越产品、gameplay、runtime、Agent、Viewer/API 与 QA。若缺少系统设计层，产品要求只能直接跳到实现或任务，容易出现 `accepted` 被误写成 `applied`、各入口自行推导状态、回流只恢复日志、记忆纠正无法关联后续结果等漂移。
 
 本设计目标是：
@@ -29,7 +26,6 @@
 - 将要求、设计条款、验证方法和实际 PR 验证记录串成可查询链路。
 
 ### 1.2 非目标
-
 - 不改变产品的间接控制方向，不新增第一人称逐帧控制承诺。
 - 不在本文冻结具体 UI 布局、API payload、runtime enum、Agent prompt/model/provider 或记忆算法。
 - 不把 Agent 输出、请求接受、队列入列、界面计数或 world tick 单独当作权威世界效果。
@@ -37,11 +33,9 @@
 - 不以文档建档证明实现完成、跨入口 parity 或 release readiness。
 
 ### 1.3 裁剪说明
-
 本主题跨 runtime、Agent、Viewer/API、持久化、恢复与验证边界，适用完整十二段系统设计视图。安全与容量不新增数值目标，但保留权限、隐私、资源与未验证边界。
 
 ## 2. 上游约束与相关角色
-
 ### 2.1 需求承接与分配表
 
 > <a id="ia-d"></a>**本表共用跨域依赖与明确排除边界：**
@@ -98,7 +92,6 @@
 角色边界：`producer_system_designer` 维护跨域取舍与产品授权/责任语义；`gameplay_designer` 维护 guarantee、资产经济和失败签名；`runtime_engineer` 维护 canonical 状态、校验、提交、receipt、回放和恢复；`agent_engineer` 维护解释、计划与记忆处理；`viewer_engineer` 维护玩家表面投影；`qa_engineer` 维护实际候选的验证与阻断判断。组织代表权和 Agent 授权的具体凭据/规则由其专业 owner 决定，不从 WASM module grant 推导。
 
 ## 3. 当前状态、目标状态与差距
-
 | 对象/能力 | 当前状态（基线） | 目标状态 | 差距/假设 | 证据或 owner |
 | --- | --- | --- | --- | --- |
 | 产品/玩法要求 | 已有产品 REQ/AC 与 `PRD-GAME-014` guarantee、字段和失败签名及本设计映射 | 稳定映射到设计条款 | 映射不代替各要求的实际组合验收 | product PRD / gameplay PRD |
@@ -111,7 +104,6 @@
 “目标状态”是设计合同，不等于当前实现。只有固定候选、环境与实际 evidence 同时存在时，某条能力才可被报告为 proven。
 
 ### 3.1 已核对的当前 runtime 事实
-
 - 当前 canonical intent 是 [`AgentIntentV2`](../../../crates/oasis7_world_state/src/agent_cell.rs)，由 [`DomainEvent`](../../../crates/oasis7_world_state/src/events/domain_event.rs) 驱动 proposal、submission、acceptance、transition 和 replacement；具体状态与校验仍以源码和 runtime authority 为准。
 - retry identity、request digest 与 replacement 校验见 [`agent_intent.rs`](../../../crates/oasis7_runtime/src/world/agent_intent.rs)：身份绑定玩家、Agent、世界、reorg、authority 和 replacement 上下文；相同 durable digest 可重放，冲突 fail closed，新意图替换 active intent 时必须精确引用被替换 intent。
 - completion 校验见 [`agent_intent_terminal.rs`](../../../crates/oasis7_runtime/src/world/agent_intent_terminal.rs)：需要 accepted intent、完整 authority tuple、绑定 effect intent 以及先前已提交的匹配 receipt；provider/UI ack 不能产生 completion。
@@ -121,7 +113,6 @@
 - 可复用的 cognition commit/recovery 接缝是 [`WorldCommitRecordV1`](../../../crates/oasis7_world_state/src/cognition_recovery.rs) 与 [`cognition_persistence.rs`](../../../crates/oasis7_runtime/src/world/cognition_persistence.rs)：它们绑定 cognition envelope、staged root 与 receipt 并恢复已提交前缀；这不自动证明所有工业/治理 domain settlement 都已接入该路径。共享 receipt 是引用各领域权威结算证据的语义读模型。
 
 ### 3.2 当前 native lane 与目标合同的边界
-
 - 当前 owner source 是 `starter_oc_claims`；issuer 必须等于当前 owner，并精确绑定 claim source。组织成员关系不等于组织代表授权；现有 native lane 缺少组织 issuer resolver，返回 `organization_source_unsupported`，不能凭组织 ID 或 WASM capability 开通。
 - 当前额度只使用 native electricity accounting，支持 `MoveAgent`（零电力报价）、`TransferMaterial`（native tariff）、`ScheduleRecipe`（accepted native plan power）与受限的 `BuildFactory`（可信 construction power profile 的建设电力义务）。其他 action（包括尚未接入此 lane 的 module-backed action）、resource/right source 与 risk accounting 仍保持拒绝；扩大范围必须接入对应领域 authority 与原子 effect/debit/receipt，而不是仅放宽 allowlist。
 - `BuildFactory` 要求有效且绑定目标工厂的 construction power profile、按其 kind 重算并精确匹配的 canonical factory spec，以及匹配的 factory profile；仍须通过 grant 的 action/object scope、有效期与累计 electricity budget 复核和建设领域准入。已提交的 `FactoryBuildStarted` 是开工及扣账依据，不等于工厂建成。正式客户端的内置 Smelter/Assembler、已授权场地与位置、报价和原请求恢复边界见 [oasis7-play Skill](../../../skills/oasis7-play/SKILL.md)及[建厂到首批生产切片](../../world-simulator/llm/external-agent-game-api.design.md#当前实施候选建厂到首批生产)；该切片不证明冷启动、Viewer 或全部入口的完整首局。
@@ -129,7 +120,6 @@
 - 在有效授权和世界前置条件内，Agent dissent 只是 receipt evidence，不要求玩家额外提交 override 才能执行。显式 override 仍必须来自已认证当前 owner、绑定 exact intent/grant revision 并至多消费一次；若显式声明 override，却缺少或伪造其 evidence，则拒绝效果；授权失效和 hard boundary 仍阻止效果。
 
 ## 4. 边界与结构
-
 ```text
 owner / organization authority
   -> runtime validation + canonical transition (提供授权依据，不直接提交世界)
@@ -144,39 +134,32 @@ player intent
 
 <a id="des-wr-ia-001"></a>
 ### DES-WR-IA-001：accepted intent 身份与接受/生效边界
-
 每个受支持的玩家意图必须有可关联的身份。入口可以确认请求已收到或已进入权威处理，但只有 runtime authority 能证明校验、提交或拒绝；`accepted`、`applied`、`persisted`、`published` 必须分别由对应 receipt/state 证明，不能互相推导。Agent 的解释与建议是输入数据，不得直接成为 world authority。
 
 高后果授权路径的身份至少关联 authenticated actor、目标 Agent、canonical intent/request digest、world/reorg/authority context、被替换意图、effect intent 和授权来源/revision。可复用 `AgentIntentV2` 已有 `actor_id`、`agent_id`、`intent_id`、`request_digest`、world/time/scope、`replaces_intent_id` 与 `effect_intent_id`；grant 引用要经 durable digest 或经过验证的 authority-decision reference 绑定，不能从 caller 文本或日志重建。缺少专业 authority 规定的必要身份时保持 unavailable/unsupported 并拒绝该高后果路径；legacy snapshot 可读，但不自动证明 delegation。当前实现中的 canonical intent identity、player-facing feedback action 与投影字段可能是不同身份；消费者必须保留显式映射，不得因为字段名包含 `intent` 就视为同一主键。
 
 <a id="des-wr-ia-002"></a>
 ### DES-WR-IA-002：execution status、主因果与世界效果
-
 agency surface 必须把玩法语义映射到当前 runtime authority，而不是在本文发明新枚举。`overridden`、`completed_no_progress`、`completed_with_progress` 等 gameplay 分类可以由权威 disposition、世界差异与 receipt 组合推导，但映射规则必须版本化、可测试，并保留原始 authoritative disposition。无可验证世界差异时不得报告 progress。
 
 <a id="des-wr-ia-003"></a>
 ### DES-WR-IA-003：bounded response、阻塞与 fallback
-
 阻塞事实、复查触发与恢复资格由权威组件产生。表面在 bounded-response 窗口后必须从弱等待升级到 `stalled`、`blocked`、`reprioritize_recommended` 或 `fallback_ready` 等玩法分类。进入 `fallback_ready` 时，现有 wait/repair/reroute 选项要带可比较的成本、保留进度、机会成本和推荐理由；`safe_wait` 必须带完整 `wait_resolution_quote`（resolution trigger、expected wait class、next recheck tick/event、expected state change、unresolved risk、alternative unlock condition）。触发到期而未见预期变化，或前置条件改变时，权威投影重新分类为既有 repair/reroute/no-safe-fallback 类别，不静默续等；没有安全 fallback 时必须返回新的决策面，不能形成静默死端。该合同只映射 `PRD-GAME-014` AC-3B/3C，不新增玩法选项或阈值。
 
 <a id="des-wr-ia-004"></a>
 ### DES-WR-IA-004：interrupt、reprioritize 与意图交接
-
 新意图替换、裁剪或改道旧意图时，交接必须保留旧意图引用、请求者、原因、接受结果和 earliest effective point。提交 interrupt/reprioritize 只证明请求已进入处理；只有权威结果能证明旧意图已停止或新意图已生效。并发冲突按 runtime authority 拒绝、排序或 supersede，入口不得私自选择赢家。
 
 <a id="des-wr-ia-005"></a>
 ### DES-WR-IA-005：有界后果可读性
-
 投影层必须能从权威事实解释每个关键结果的 `cost`、`progress/world change`、`primary reason` 与 `next step`。这是足以支持下一决策的摘要，不是完整预测器；原始日志、调试字段和次级事件不能取代主因果，也不能遮蔽无进展。
 
 <a id="des-wr-ia-006"></a>
 ### DES-WR-IA-006：resume anchor 与回流恢复
-
 回流恢复以可验证 snapshot、journal、receipt 或 continuation identity 为输入，重建最近有效意图、主阻塞、最近后果和下一步。旧意图失效时必须带原因进入重新决策；raw history 只能辅助审计，不能成为恢复 agency 的唯一入口。恢复不得把未提交的本地/UI 状态升级为 canonical truth。
 
 <a id="des-wr-ia-007"></a>
 ### DES-WR-IA-007：causal-decision receipt 与记忆纠正
-
 记忆驱动、社交、治理、冲突以及工业 gather/refine/move/schedule 恢复决策共用一条语义因果链。对 `PRD-GAME-014 AC-13`，链上至少要关联：canonical accepted intent；Agent reason 与可读 evidence；stakes 和 expected consequence；alternative；interrupt/correction；最早可能生效的权威点；以及纠正后的实际结果或尚未生效、stale/ignored 的可读原因。状态区分 request received/accepted、processing/blocked 与 authoritative applied/not-applied；没有对应领域结算 receipt 时，不得从 accepted、Agent 解释或 projection 推导应用。
 
 这条链复用现有 `AgentIntentV2` identity 与领域结算 receipt 的 durable reference，不另造一套并行世界效果 receipt。实现要能稳定关联 authenticated actor、Agent、intent/request digest、world/reorg/authority context、替换关系、作用域版本、具体 effect intent 和领域 receipt ID/digest；具体 wire schema 可由实现增补，但同一因果主键和校验关系不得分叉。工业 gather/refine/move/schedule 若因资源、地点、世界约束或 guardrail 改道、裁剪、等待或拒绝，保留原 intent、替换动作及原因、成本/进度、expected consequence 与实际结果、primary blocker 和现有 wait/repair/reroute/reprioritize 恢复面。debug/probe 资源注入只能作为测试夹具，不产生玩家奖励、结算结果或正式样本。
@@ -185,17 +168,14 @@ Agent authority 决定记忆如何选择、纠正和解释；每个认知 turn �
 
 <a id="des-wr-ia-008"></a>
 ### DES-WR-IA-008：Viewer / pure API parity、权限与隐私
-
 Viewer 与 pure API 可以使用不同布局和 payload，但对同一候选、身份与时间点，必须从相同 `WorldSnapshot.player_gameplay` 权威投影表达 accepted intent、execution status、primary reason、next step。Web 本地 queued/error/gate 状态只能是带来源和 freshness 的临时 overlay；ack arrival、reload、timer、空 mailbox 或 local snapshot 不得推进 `logicalTime`/`eventSeq`，也不得推导 applied/completed。入口只显示调用者有权访问的脱敏意图与记忆摘要，不暴露其他玩家私有信息、prompt 全文或内部 chain trace。任何入口不得以本地推断覆盖 canonical status。
 
 <a id="des-wr-ia-009"></a>
 ### DES-WR-IA-009：稳定追踪与证据绑定
-
 长期设计只保存各产品 `REQ/AC -> 对应专业 PRD/authority（适用时包含 PRD-GAME-014 guarantee）-> DES-WR-IA-* -> 验证方法`。Agent authority 与 Agent asset economy 可直接映射到其专业 authority，不经由 PRD-GAME-014 代行。每次实现由 PR、Git、实际 CI 与独立评审记录绑定 source/integration/tested tree 和验证产物；任务状态、动态 HEAD 和 verdict 不回写本文。Issue 按跟踪需要使用，`TASK-GAME-071~075` 是玩法工作包标签，不构成开发准入。
 
 <a id="des-wr-ia-010"></a>
 ### DES-WR-IA-010：当前授权范围与高后果行动
-
 对 Agent authority `REQ/AC-AGENT-AUTH-001` 与 §6.2 AC-1/2/9，runtime 在 intent submission 与权威接受/效果提交前读取当前有效 grant view。有效 issuer 是对目标 Agent 当前具有有效控制权的玩家/owner，或其现行治理授权覆盖该主体与范围的组织；必须保留该 grant 的来源身份、来源权限作用域和 revision。Grant 至少约束目标 Agent、action/target/object scope、适用资源或经济权利的 source 与 object subject、有效期内累计 budget/quantity/risk 类别、到期与撤销效力。Agent 建议、WASM/module capability、一次 receipt 和旧 owner grant 都不能作为新的 player delegation。
 
 累计使用以同一 grant identity + resource/right source + object scope + effective period 为唯一计量域；不跨独立 grants 新设全局账户或聚合额度。拆分、并发、重试、重连、Agent/owner 切换共享这一个 durable usage ledger。提交检查与扣账必须在 world effect、domain settlement receipt、usage update 和 intent terminal outcome 的同一序列化提交边界内完成：在边界读取最新授权 revision 与余额，精确验证 source/object/target/action，写入一次 usage delta 和一次 effect receipt。相同 durable request/effect identity 的重试只返回原结果；冲突 identity fail closed。仅 intent 被接受或进入队列不扣实际额度，也不代表效果已发生；若有界内 reservation 被现有执行路径需要，它必须是该 usage ledger 上可恢复、可见、可释放且不代表资源/权利已对外暴露的暂态。
@@ -206,7 +186,6 @@ Viewer 与 pure API 可以使用不同布局和 payload，但对同一候选、�
 
 <a id="des-wr-ia-011"></a>
 ### DES-WR-IA-011：授权变化与转让边界上的待决行动
-
 对 Agent authority `AC-AGENT-AUTH-002`、§6.2 AC-4/8 与 asset economy `AC-WR-AOS-005`，撤销/到期生效、转让通过现有五项门槛并到达 gameplay 定义的生效点、或新世界/安全硬边界出现时，runtime 在任何后续 world effect 前使受影响的 pending intent 按新 authority revision 重评。处理必须读取新 owner/control identity、现行 grant 与完整前置条件；该请求只能按既有合同继续、明确拒绝/取消/过期，或在新 authority 下由有权主体重新确认。重新确认是新 request/cause edge，不把旧 owner 的批准身份复制给新 owner。
 
 授权 revision 与每个 pending intent 的“最近完成重评 revision”必须可从 canonical event/state 确定。授权变化进入同一 event order 后，之前 accepted/submitted 但无权威效果的请求先变为需重评；下一次提交和最终效果提交若发现 revision 不匹配，必须同步重评或终止，不能先应用效果后补审计。重评无效果，且不得改变旧的 intent/receipt；已提交结果、旧配置 provenance 与责任归因保持只追加可追溯。经济转让须消费 AOS-005 的资格、容量、资源、治理、反滥用前置条件且不能部分生效；转让本身不授予额外自治权。工业供给消费 AOS-004，不得以治理 quota 或 debug/probe 路径代替正式供给。
@@ -215,13 +194,10 @@ Viewer 与 pure API 可以使用不同布局和 payload，但对同一候选、�
 
 <a id="des-wr-ia-012"></a>
 ### DES-WR-IA-012：异议、owner override 与因果归因
-
 对 Agent authority §6.2 AC-5/6，权威结果及其 receipt reference 必须分别关联适用的 grant issuer/source、owner confirmation/override、组织 policy/instruction/实质受益、Agent 建议/执行、实际设施/执行载体和 domain outcome。Agent preference/objection 是 evidence，不单独构成世界拒绝。Owner override 必须绑定当前 owner/组织代表的有效授权及当前 grant revision；它可覆盖 Agent objection，但仍重新经过世界规则、资源、治理、竞争和安全 hard-block 校验。硬阻断优先于 override，任何授权/来源失效或 hard-block 均无世界效果。责任投影遵循产品责任语义：有效 owner override 的 owner 承担主要责任；组织在授权、强制或实质受益时承担相应共同责任；Agent 不作为 owner/组织的替罪对象。该归因是产品承诺的可审计结果，不制定法律责任制度。投影要区分异议、授权不足/无效、世界/安全硬阻断、有效 override 与实际执行结果，保留阻断后的可恢复动作；不得把多种原因合并为“Agent refused”。复用 DES-WR-IA-007/008 的提交、隐私和同源投影边界，不暴露私有 prompt 或内部 trace。
 
 ## 5. 关键运行流程
-
 ### 5.1 接受、执行与结果
-
 1. 玩家通过受支持入口提交带调用者和请求身份的意图。
 2. 入口返回 request/validation outcome；尚无权威 receipt 时不得显示世界已应用。
 3. Agent 可以产生解释或计划；runtime 依据当前世界、权限和规则接受、拒绝或阻塞。
@@ -229,7 +205,6 @@ Viewer 与 pure API 可以使用不同布局和 payload，但对同一候选、�
 5. Viewer/API 投影相同的主意图、状态、主因果与下一步；无 progress 时明确表达。
 
 ### 5.2 阻塞、重排与恢复
-
 1. 权威状态报告 blocker 或 bounded window 内无可验证推进。
 2. projection 提供 wait/repair/reroute/reprioritize 或返回目标选择的适用集合及 tradeoff。
 3. 玩家提交 interrupt/correction/new intent；系统保留旧新身份和 handoff reason。
@@ -237,11 +212,9 @@ Viewer 与 pure API 可以使用不同布局和 payload，但对同一候选、�
 5. 重连从 snapshot/journal/receipt 恢复同一因果链；身份不匹配或证据缺失时降级为重新决策，不伪造 continuation。
 
 ### 5.3 重试、并发与取消
-
 重复请求必须依据明确 identity/idempotency 规则去重或成为新意图；当前 runtime 使用确定性 intent identity 与 request digest，未来变更必须保持冲突 fail closed。超时只证明当前观察窗口无结果。并发修改由 authority 决定顺序、拒绝或 supersede；取消只有收到权威结果后才可呈现为已停止。
 
 ### 5.4 Agent authority 变化与高后果结果
-
 1. Authenticated submission resolves the current owner/organization authority source and grant revision, then checks Agent, action, target/object, resource/right source, cumulative budget, risk and validity. The request keeps its canonical intent/request identity and the resolved authority reference; Agent output and module capability are never grant sources.
 2. At authoritative acceptance and again at the effect commit boundary, runtime re-reads current grant, balance and applicable world/governance/safety preconditions. Budget check and debit serialize on the same grant/source/object/period key as the domain effect and receipt. A stale revision, insufficient balance or failed hard boundary yields a durable not-applied outcome and recovery surface, with no partial effect or hidden debt.
 3. A revocation/expiry, transfer effective event or new hard boundary advances the canonical authority revision. Pending requests with no authoritative world effect become recheck-required in event order. Before any later effect, the executor either rechecks against the new owner/grant, explicitly terminates the request, or requires an authorized new request. A changed revision cannot be bypassed by retry, reconnect, actor switch or an accepted status.
@@ -251,7 +224,6 @@ Viewer 与 pure API 可以使用不同布局和 payload，但对同一候选、�
 This contract consumes current governance grant and ownership-transfer sources; it adds no organization role model or transfer/economy rule. Economic transfer must meet the five AOS-005 prerequisites without partial effect, while AOS-004 industrial supply remains the only source of its gameplay-defined supply result. A governance quota, debug/probe injection or module permission cannot substitute for those domain outcomes.
 
 ## 6. 接口与数据合同
-
 | 接口/条款 | producer -> consumer | identity/version | ordering/idempotency | success/error | compatibility |
 | --- | --- | --- | --- | --- | --- |
 | intent submission / DES-WR-IA-001 | Viewer/API -> Agent/runtime | caller + request/intent identity；具体 schema 由专业 authority 定义 | 重试规则必须显式 | accepted/rejected/pending 与 applied 分离 | 新字段不得改变旧状态含义 |
@@ -264,10 +236,8 @@ This contract consumes current governance grant and ownership-transfer sources; 
 | effect commit / DES-WR-IA-010/011 | runtime authority -> domain settlement + durable ledger | effect identity, validated authority revision, source/object/period budget key and domain receipt ref | one serialized commit binds world effect, one usage delta, intent outcome and receipt; duplicate identity returns original | committed once or durable not-applied/blocker; no partial world effect/debit | technical fields may be added to existing records; no second receipt/state machine |
 | attribution / DES-WR-IA-012 | Agent reason + owner/organization decision + runtime result -> receipt/projection | 既有意图、authority 来源与权威结果 | 与结果保持同一因果关联 | 区分异议、override、硬阻断和执行结果 | 遵守 DES-WR-IA-007/008 隐私边界 |
 
-
 <a id="owner-delegation-result-replay-contract"></a>
 ### 6.0 本地 owner delegation 的结果、重试与 profile
-
 Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad；承接 [REQ-AGENT-AUTH-001](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001) 及 DES-WR-IA-010 的同一授权/预算责任，不新增玩家权限或产品动作。本节只收敛 install/revoke 用例；memory correction、task fence、signer delegation、interrupt/override 的既有接口及 effect-time 重验不借此重构。
 
 **现状与 owner。** [`owner_control_admission.rs`](../../../crates/oasis7_runtime/src/world/owner_control_admission.rs) 负责完整 signed request 与当前 host/owner 认证；[`owner_delegation_control.rs`](../../../crates/oasis7_runtime/src/world/owner_delegation_control.rs) 实现下述 typed result/read 接缝，并唯一拥有 command→grant、同 ID equality、scope reservation、revision transition 和 exact-replay matching。[`agent_memory_correction.rs`](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/control_plane/agent_memory_correction.rs) 消费该结果，只拥有入口 profile、transport、session/nonce/write-fence 及既有 JSON/error 映射。列表读取可用于显示，不得用于 Viewer 再裁决 mutation。无需新增 crate、服务、账本或通用 capability registry。
@@ -321,7 +291,6 @@ Profile 判定可保留为小型具名 policy，独立于 grant 业务身份/生
 
 <a id="canonical-owner-native-delegation"></a>
 #### 6.0.1 正式 owner native action grant（#6100）
-
 普通账号沿 owner gateway → `/v1/world/submit` → canonical commit → `/v1/world/lookup` 使用 `game_native_delegation`，不切回 Viewer 本地 lane。`GameNativeDelegationControlV1` 由当前 owner 以 `game_native_delegation/v1` 签名，携带 `client_operation_id` 和完整 `GameTaskFenceV1`。install 明确 grant/object/action/period、起止 tick 和 electricity 上限；revoke 指定原 grant 与 expected revision。grant issuer、owner、source 由当前 canonical ownership 推导，不接受调用者自报。此业务 grant 与 executor signer delegation 分开，不以模型 Key 或模型运行状态作为签发前提。
 
 正式 admission 和 commit 均校验 world/genesis/branch/reorg、当前 owner/generation、Agent、task/revision、goal 与 executor fence；同块前序 Task 变化也使旧 fence 失效。提交 key 使用当前签名主体、该签名域、`task:{task_id}` 和 `client_operation_id`；相同 key/原件沿用原结果，改正文拒绝。原件查询仍核当前 owner 与签名身份，但可读取原 Task fence 已过期的既有结果，不把它当作新写权。安装/撤销的唯一生命周期由 Runtime 共享：相同 grant 精确重放不重复写，已存在 grant 的异体身份拒绝，同源、同对象、动作范围重叠且未撤销的旧授权不可换 ID 隐式替代；撤销保留原 revision/累计 usage，旧范围须显式撤销后才能重授。期限和额度仍在真实报价及 effect commit 处重验，安装不产生工业效果。
@@ -333,7 +302,6 @@ receipt、scope 与当前 owner/task 不能跨读拼接；历史 grants 保留�
 正式 native profile 包括 `MoveAgent`、`TransferMaterial`、`BuildFactory`、`ScheduleRecipe` 和当前已实现的 `WorldRule`；`BuildFactory` 通过同一 object/action/累计 electricity 规则及建设领域校验。grant 不限制具体 recipe、batches 或执行次数；Browser 的一次明确直接操作或代办许可另约束这些参数和原件。发送前保存签名原件，只有原件 committed 且权威当前投影匹配才开放依赖动作；unknown 只查询原件。验收覆盖真实 service 安装、原件查询、报价/效果消费、撤销、exact retry、同 key 异体、旧 fence/旧 owner、超限/过期和恢复，不以 test grant 或关闭 chain mode 充当正式可达证据。
 
 ### 6.1 实现落点与分片建议
-
 现有实现按以下三片绑定真实调用点；后续补齐继续复用 canonical intent、domain receipt 与 gameplay snapshot，不建立脱离入口的辅助状态或平行世界效果 receipt store。产品/玩法权限与资产结果仍由现有 authority 提供，字段名与 serializer 由 runtime 实现确定。
 
 | 实现片 | 主要文件与现有接口 | 实现责任 | 最小回归落点 |
@@ -346,7 +314,6 @@ receipt、scope 与当前 owner/task 不能跨读拼接；历史 grants 保留�
 
 <a id="agent-authority-adopted-profiles"></a>
 ### 6.2 已采纳授权 profile 与同一累计责任
-
 Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad；承接 [REQ-AGENT-AUTH-001](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-001)。本节接收已有来源和方法；实现是否具备相应 adapter、正式入口和同候选证据单独判定。
 
 | 适用组合 | 唯一来源与消费合同 | 生效、累计和可读结果 | 方法与适用边界 |
@@ -365,11 +332,9 @@ Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad；承接 [REQ-AGENT-AUTH
 
 <a id="agent-disposition-control-history-consumer"></a>
 ### 6.3 处置生效后的控制、配置与历史消费者
-
 Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a；O7-REQ-42168149-c979-4211-9777-2d72f7050147。承接 [REQ-AGENT-AUTH-002](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002) 和 [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)。经济/生命周期裁决、五门槛、资产/责任和费用仍归[唯一处置 producer](agent-economic-transfer-and-disposition.design.md#ad-effective-owner-generation)；本文拥有其对 Agent、配置和各入口的接收。以下是正式目标适配，不声称现有本地 Prompt 或 owner helper 已完成经济处置。
 
 #### 6.3.1 实际来源及不可互换的版本
-
 | 实际来源/消费者 | 当前可复用事实 | 目标接收义务 |
 | --- | --- | --- |
 | [当前 owner 与正式 signer](../../../crates/oasis7_runtime/src/service_admission/agent_authority.rs)、[本地 signed owner admission](../../../crates/oasis7_runtime/src/world/owner_control_admission.rs) | 正式 signer 同时核 current owner 与 capability identity 的 owner_binding；delegate 还核 identity generation、delegate generation 和 world/branch。本地 host 另核当前注册 key 与 Agent binding | 当前 owner resolver 只能消费领域提交的新合法来源；旧注册、制造/claim 来源和旧责任保留。不得用单次 AgentIdentityInstalled 或本地绑定替代经济交割 |
@@ -381,7 +346,6 @@ Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a；O7-REQ-42168149-c979-4
 owner/source revision、Agent identity generation、grant revision、task_revision、executor_epoch、Prompt version 及本地 binding/authority epoch 不互相替代，也不要求数值相等。消费方逐项比对来源声明的预期版本和实际提交结果；不能仅凭某个计数更大认定整条链已经追平。身份根更新若影响关联 Agent 的技术 fence，按 producer 的完整受影响集合处理；这不表示关联 Agent 一起转让。
 
 #### 6.3.2 同根控制变化与未决请求
-
 处置输出复用原事务 receipt 的 typed payload/索引，至少可验证：world/branch 与提交位置、原 request/business identity、Agent 稳定身份、处置类型/范围、旧新经济主体、旧新控制来源及各自 generation/revision、当前 disposition-plan guard 及其范围/状态、受影响 task/executor/grant fence、已提交结果/未决义务和配置历史引用；逐阶段保留实际前后值，Begin 不伪造这些未变化的控制版本。它不创造第二份成功 authority；收到 ACK、preview 或准备记录不能切换 owner。
 
 [原处置政策](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-disposition-policy)区分 Begin 与 Finalized：已权威提交的 Begin 启动原等待窗并安装本件持久 disposition-plan admission guard；它由 canonical 当前 plan/root 提供，具有精确作用范围和当前状态，不是本地 UI 暂停标记。旧经济 owner/source、identity generation、task_revision、executor_epoch、context 和 Prompt V 均保持，容量与退款不按最终转让处理。全部真实新 effect writer 在效果提交前重读该 guard；旧请求即使签名或 accepted 早于 Begin，也不能越过禁止的新风险。原已获权的窄 drain、原件查询及本件允许的取消/停止仍各走原权限，不把 guard 当作对全部原 grant 的撤销。仅领域 Finalized 的完整经济/控制提交才推进所需 owner/generation 与全体 fence。Abort/Expire 或失败后的合法结束只撤本件 guard、释放本案可释放部分，不自动派发旧 pending 或 Resume；原 context 仍有效时显式恢复沿原规则，另已失效才要求新的 current context/授权，不能复活失效 grant。
@@ -396,7 +360,6 @@ owner/source revision、Agent identity generation、grant revision、task_revisi
 新 owner 的默认接收状态没有继承的私有 override、激活目标、批准、executor 或可重用旧授权；可保留当前规则允许的非私有基础配置和公开世界事实。新目标/角色策略/Prompt 使用当前主体的原合法版本接口显式配置，从新提交点生效。新 owner 不自动取得旧 memory、模型账户、API key、设备密钥、私有 outbox 或私有目标。退休/报废没有新 owner 的执行上下文；历史读取、未决义务和原领域允许的救济/结清保持，不把任务 context retirement 混同 Agent 生命周期终态。 退休终态退出 active，保留 estate/原责任且不自动 reactivate 或变成可 Claim 的对象；报废保留稳定 identity/history 及不可执行的终态。reader 必须读取实际生命周期和 estate 状态，不能仅因仍有 owner/identity 记录就开放控制，也不能因无 active task 将其显示为未被认领。
 
 #### 6.3.3 不可变配置、来源与受众
-
 配置历史保存原 source kind、Agent、world/history binding、当时 owner/control generation、原 request/operation、版本/有效区间、内容引用及其授权可见性，并与已使用它的 decision/领域 receipt 相互引用。Prompt profile、canonical GoalVersion 与 Harness GoalSnapshot/MemoryContextSnapshot 分别保留自己的身份和摘要；不得把它们合成一个“目标版本”或用模型解释代替原配置。公开处置结果只给可公开的版本、作用范围和原不透明引用；私有正文、盐、proof 和可枚举正文摘要不复制进公共 World/CAS/事件流。
 
 当前 owner 的配置写权限不自动包含旧私有版本的读取或重用权；rollback 在解析旧版本正文之前必须验证该版本的当前读权和可重用范围，再按当前 control/binding 与 expected_version 处理。缺该权限则拒绝，不能借旧版本号或历史列表把旧 owner 的配置装入新 context。
@@ -414,14 +377,12 @@ owner/source revision、Agent identity generation、grant revision、task_revisi
 三端均从当前授权投影读取，不能各自重算生效时间、责任或 owner。缺正式 reader 时报告对应未实现/未执行；图稿、ACK、mock 或局部 API 结果不代签完整三端组合。
 
 #### 6.3.4 恢复与独立预期
-
 沿[处置恢复](agent-economic-transfer-and-disposition.design.md#ad-transaction-recovery)及原 [G1 generation 合同](../prd.md#runtime-generation-persistence-contract)：NotCommitted 丢弃本次 staged 候选并保留全部原状态；Committed 先核原结果，再幂等追平 sidecar/缓存/历史投影，不重交割、不重扣费用、不复活旧执行；StatusUnknown 保留完整 candidate/base generation，隔离整个旧 World/writer，停止后续 mutator、tick、save 和依赖派发，直到精确持久决定及匹配内存恢复。普通请求超时/查询 unknown 不自动等同 G1 StatusUnknown；仍按原请求合同保留原件。ordinary generation 的 Committed 不单独证明 canonical authority 或 serving 已恢复。 每次 Begin、Finalize 或 Abort 的 base 都是该次实际 parent；Finalize 的 NotCommitted 不能撤销先前已提交的 Begin 保全、已确认费用或原责任，投影也不能跳回整个处置开始前的旧控制版本。
 
 独立组合预期为：旧 owner 的已提交结果 R 在处置后仍引用原配置 V 与原责任；同一切点仅 accepted 的请求 P 不因新 owner 到来自动执行；新 owner 的配置 V2 从其合法提交点起生效，不覆盖 V，也不回填旧 memory。旧方合法历史查询可返回 R/V，旧方新写拒绝；新方无额外授权读取 V 的私有正文被拒绝，仍可读取必要公开责任与当前控制。原处置丢响应只查同一原件；投影落后只能追平一次，不能执行第二次处置。完整方法由[处置历史验收](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-history)与其 owner/recovery 场景维护。
 
 <a id="agency-domain-causal-reception"></a>
 ### 6.4 已采纳领域的意图、纠正与原结果接收
-
 Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63；O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376。
 
 本节把下表已采纳领域接回 DES-WR-IA-001/003/006/007/008；具体动作、窗口、费用、授权和结算继续由原专业合同决定。共同读面须能关联原[七类因果信息](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#21-reusable-causal-decision-receipt)：被接受意图；Agent 理由/证据；stakes 与预期后果；真实替代；打断/纠正；最早可能生效点；实际结果或尚未生效、stale/ignored 的原因。领域正常、拒绝和恢复路径都消费原件，不能只展示一个通用 completed 标签。
@@ -444,7 +405,6 @@ Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185；O7-REQ-ebb0248c-1dca-4
 
 <a id="des-wr-ia-013"></a>
 ### 6.4 DES-WR-IA-013：`StandingPolicyV1` 运行时硬护栏、累计预算联动与确定性升级合同（代码与双入口切流已实现，同候选 L4/L5 待验）
-
 Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad; O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185; O7-REQ-036e47a9-59dd-4ef7-a99b-a942544d723a；接收 gameplay [`DES-ADOPT-007`](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-007)（已随 `#9838`：`#9885` `e6d053c5`、`#9920` `8a5cbac1`、`#10094` `6c44d05c` 合入 `main`）。
 
 1. **权威状态结构与授权绑定**：
@@ -459,7 +419,6 @@ Trace refs: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad; O7-REQ-e3193bfb-799b-4a
 
 <a id="des-wr-ia-014"></a>
 ### 6.5 DES-WR-IA-014：`DilemmaInboxView` 回访聚合投影与原请求优先对账合同（代码与双入口切流已实现，同候选 L4/L5 待验）
-
 Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3; O7-REQ-890efa7a-b296-4d48-8b11-7199ad4e200e；接收 gameplay [`DES-ADOPT-008`](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-008)（已随 `#9838`：`#10043` `8e07d083`、`#10094` `6c44d05c` 合入 `main`）。
 
 1. **共享只读投影 DTO（Viewer 与 pure API 同源）**：
@@ -471,7 +430,6 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 2. **重放与隐私边界**：`DilemmaInboxView` 为纯确定性派生读模型，不在 snapshot 中冗余存储可变副本；跨会话或切 owner 后按当前受权 `caller_audience` 过滤，新 owner 不可通过 `DilemmaCardV1` 读取前任私有备注或未公开记忆摘要。
 
 ## 7. 状态、事务与持久化
-
 - 状态身份：玩法分类保留对应 authoritative disposition、canonical intent/effect identity 与 producer/version；`accepted_intent_id`、feedback action ID、effect intent ID 和 domain receipt ID 之间需要显式、验证过的引用映射，禁止按字段名猜测等价。
 - 提交点：世界效果只在 runtime 与领域 authority 的正式提交点成立；同一提交边界内关联 effect、适用累计额度 usage delta、权威 disposition 和已有领域 settlement receipt。UI ack、Agent plan、grant lookup 与 queue admission 不是提交点。
 - 原子性：高后果路径在最新 grant revision 下读取累计余量并于 effect commit 序列化。成功时只写一次 effect、一次对应额度 delta 和一条可核验 receipt lineage；失败时不得遗留 effect、额度扣减或不可见债务。若真实领域无法合并事务，必须以同一 durable intent/effect identity 写出 recoverable pending marker，并在可证明的中间状态恢复；不能靠 UI/local reservation 假装提交。
@@ -482,7 +440,6 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 - 生命周期用词：`accepted`、`applied`、`persisted`、`published` 分别需要权威接受结果、世界提交、持久化确认和可消费发布边界；任一缺失都保持 pending/unknown。既有权威世界结果与归因历史保持可审计且不得追溯改写。
 
 ## 8. 部署、安全与运行约束
-
 - 玩家只能读取和修改自己有权控制的意图面；组织/治理/冲突动作继续受各自 authority 校验。
 - Viewer/API 不持有 world write authority；Agent 不绕过 runtime 权限与世界规则。
 - owner/组织只能在当前有效范围内授权或 override Agent；WASM module grant、provider capability、Viewer session 与 Agent 自述均不等同此授权，也不能绕过硬边界。
@@ -491,7 +448,6 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 - 超时、资源预算和最大 payload 由具体接口 authority 定义。缺少对应证据时，本设计只要求结构化失败与可恢复下一步，不承诺性能。
 
 ## 9. 质量与容量
-
 | 场景 | 环境、规模与资源 | 预期响应 | 指标/阈值来源 | 验证入口 | 当前范围 |
 | --- | --- | --- | --- | --- | --- |
 | accepted vs applied | 受支持意图、固定候选 | 任一入口不把 ack 当作 world effect | [`PRD-GAME-014` acceptance](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#ac-13) | contract + integration test | 具体入口 coverage 未验证 |
@@ -503,7 +459,6 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 确定性、长期运行、真实 provider、浏览器和跨入口组合能力都必须以对应环境证据判断；文档检查不证明这些能力。
 
 ## 10. 兼容、迁移与回滚
-
 - 新设计条款先建立映射，不自动改变现有 runtime enum、schema 或 transport。
 - 实现若新增字段，应保持旧消费者能够读到明确 unavailable/unknown，而不是推导伪值；删除/重命名必须提供版本迁移与 consumer 验证。
 - 旧快照或 journal 缺少 agency 字段时，恢复面应回退为 replan-required 或有界的 legacy summary，不能声称完整 continuation。
@@ -511,7 +466,6 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 - 回滚回到已知实现基线时，必须同时撤回不再成立的 capability claim；已经产生的权威世界效果不可由 UI/文档回滚。
 
 ## 11. 验证设计与可追溯性
-
 稳定链路为：
 
 ```text
@@ -584,11 +538,9 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 | DES-WR-IA-014 | [`dilemma_inbox_tests.rs`](../../../crates/oasis7_world_projection/src/dilemma_inbox_tests.rs)、[`starter_cognitive_folding_tests.rs`](../../../crates/oasis7_world_projection/src/starter_cognitive_folding_tests.rs)、[`standing_policy_dilemma_surface.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/standing_policy_dilemma_surface.test.jsx) | `DilemmaInboxView` 排序、`SnapshotFallbackWithGap`、`PriorOutcomeUnknown` 唯一原请求对账与 Viewer/pure API `player_summary` 切流；不替代真人回访验收 |
 
 ### 11.2 本次交付连接
-
 设计文件是长期系统合同，不固定到某次 delivery 的 Issue、HEAD、PR 或 verdict。每次实现由 PR 绑定具体 source/integration/tested tree、验收证据与评审结果，不依赖 Project 或额外任务标识。
 
 ## 12. 决策、长期风险与未决问题
-
 | 决策 ID | 选择 | 未选择 | 理由与失效触发 |
 | --- | --- | --- | --- |
 | ADR-GAME-IA-001 | 以统一 causal chain 串联多组件 | 各入口自行组装控制叙事 | 防止 accepted/applied 和主因果漂移；authority 模型改变时复核 |

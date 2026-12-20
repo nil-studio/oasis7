@@ -1,11 +1,12 @@
 use super::*;
 use crate::{
-    incremental_field_presence::*,
+    incremental_record_genesis_shared::{
+        build_record_genesis_body_v1, emit_metadata_and_format_marker, write_record_root,
+    },
     incremental_record_tree::{self, RecordTreeLabelsV1, RecordTreeWritePolicyV1},
 };
 use oasis7_formal_protocol::{
     incremental_execution::ExecutionWriteV1,
-    incremental_record_root::RecordRootRefV1,
     incremental_state::{StatePageWriter, StateRootV1},
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
@@ -36,47 +37,22 @@ pub(super) const LABELS: RecordTreeLabelsV1 = RecordTreeLabelsV1 {
     page: "main token policy page",
     write_allowance: "main token policy write allowance",
 };
-pub(super) fn metadata<W: ValueNodeWriter, C: FnMut() -> bool>(
-    kind: MainTokenPolicyKindV1,
-    ctx: &mut MemberRecordWriteContext<'_, W, C>,
-) -> Result<PresenceRecordV1, MemberRecordError> {
-    write_field_metadata_v1(
-        kind.descriptor()?,
-        &mut PresenceRecordWriteContext {
-            sink: &mut *ctx.sink,
-            memory: ctx.memory,
-            io: &mut *ctx.io,
-            key_work: &mut *ctx.key_work,
-            limits: PresenceRecordLimitsV1 {
-                semantic_bytes: ctx.limits.semantic_bytes,
-                record_bytes: ctx.limits.record_bytes,
-            },
-            cancelled: &mut ctx.cancelled,
-        },
-    )
-}
 pub(super) fn root<W: ValueNodeWriter, C: FnMut() -> bool>(
     key: MainTokenPolicyKeyV1<'_>,
     child: StateRootV1,
     ctx: &mut MemberRecordWriteContext<'_, W, C>,
 ) -> Result<MemberRecordV1, MemberRecordError> {
-    let _scratch = ctx
-        .memory
-        .reserve(8192, MemoryClass::Ordinary)
-        .map_err(ValueTreeError::Memory)?;
-    let semantic =
-        with_policy_key!(key,original=>crate::incremental_semantic_key::hash_semantic_key_v1(
+    with_policy_key!(
+        key,
+        original => write_record_root(
+            key.kind().descriptor()?,
+            key.kind().schema(),
             original,
-            ctx.memory,
-            MemoryClass::Ordinary,
-            ctx.key_work,
-            &mut ctx.cancelled,
-        ))
-        .map_err(MemberRecordError::Key)?;
-    let reference = RecordRootRefV1::new(key.kind().schema(), semantic.digest, child)
-        .map_err(|_| MemberRecordError::Invalid("main token policy root"))?;
-    with_policy_key!(key,original=>write_member_record_v1(
-        key.kind().descriptor()?, WorldFieldRecordKindV1::Entry, original, MemberPayloadRefV1::RecordRoot(&reference), ctx))
+            child,
+            ctx,
+            "main token policy root",
+        )
+    )
 }
 pub(super) fn body<W: ValueNodeReader + StatePageWriter, C: FnMut() -> bool>(
     key: MainTokenPolicyKeyV1<'_>,
@@ -87,35 +63,22 @@ pub(super) fn body<W: ValueNodeReader + StatePageWriter, C: FnMut() -> bool>(
     if source.kind() != key.kind() {
         return Err(MemberRecordError::Invalid("main token policy source kind"));
     }
-    let _scratch = ctx
-        .memory
-        .reserve(16 << 10, MemoryClass::Ordinary)
-        .map_err(ValueTreeError::Memory)?;
-    let mut child = StateRootV1::empty(key.kind().namespace())
-        .map_err(|_| MemberRecordError::Invalid("main token policy namespace"))?;
     let policy = RecordTreeWritePolicyV1 {
         max_pending_node_bytes: work.max_pending_node_bytes,
         labels: LABELS,
     };
-    work.cell()?;
-    let row = metadata(key.kind(), ctx)?;
-    child = incremental_record_tree::append(child, &row.field_key, row.value_root, ctx, policy)?;
-    visit_main_token_policy_record_v1(source, |cell, payload| -> Result<(), MemberRecordError> {
-        work.cell()?;
-        let row = write_cell(key.kind(), cell, payload, ctx)?;
-        child = incremental_record_tree::append(
-            child.clone(),
-            &row.field_key,
-            row.value_root,
-            ctx,
-            policy,
-        )?;
-        Ok(())
-    })?;
-    if (ctx.cancelled)() {
-        return Err(ValueTreeError::Cancelled.into());
+    build_record_genesis_body_v1! {
+        descriptor: key.kind().descriptor()?,
+        namespace: key.kind().namespace(),
+        namespace_error: "main token policy namespace",
+        policy: policy,
+        ctx: ctx,
+        spend: || work.cell(),
+        poll_cancel_before_spend: false,
+        reserve_scratch: true,
+        visit: |on_cell| visit_main_token_policy_record_v1(source, on_cell),
+        write_cell: |cell, payload, wc_ctx| write_cell(key.kind(), cell, payload, wc_ctx),
     }
-    Ok(child)
 }
 /// Complete provisional GEN; original outer keys and embedded identities are independent.
 pub fn prepare_main_token_policy_genesis_v1<
@@ -136,18 +99,13 @@ pub fn prepare_main_token_policy_genesis_v1<
         .reserve(16 << 10, MemoryClass::Ordinary)
         .map_err(ValueTreeError::Memory)?;
     for kind in MainTokenPolicyKindV1::ALL {
-        work.cell()?;
-        let row = metadata(kind, ctx)?;
-        crate::incremental_field_write::emit(row.field_key, row.value_root, ctx, sink)?;
-        work.cell()?;
-        let row = write_member_record_v1(
+        emit_metadata_and_format_marker(
             kind.descriptor()?,
-            WorldFieldRecordKindV1::Entry,
-            &(FORMAT, ()),
-            MemberPayloadRefV1::Unit,
+            FORMAT,
             ctx,
+            &mut || work.cell(),
+            sink,
         )?;
-        crate::incremental_field_write::emit(row.field_key, row.value_root, ctx, sink)?;
     }
     let mut emit = |key, value| -> Result<(), MemberRecordError> {
         let child = body(key, value, ctx, work)?;

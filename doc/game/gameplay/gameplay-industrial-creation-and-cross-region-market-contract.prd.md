@@ -24,7 +24,7 @@
 
 工业创建、许可、OC 隔离、跨区结算与紧急保供的产品消费均已闭合到上列 active `GR-009..011`、`SC31-009/010/011` 与 `ES-004` `REQ/AC` 锚点。普通治理的事项快照与外部服务隔离由 [`PRD-GAME-019`](gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md) 的 [`AC-GAME-019-04`](gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#ac-game-019-04) / [`AC-GAME-019-05`](gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#ac-game-019-05) 承接，不在本工业/市场合同中重复定义。产品层的“工业规则、市场边界和不作实现/合规承诺”仍优先于本合同，本合同不把紧急保供扩展为新玩法系统。
 
-`GR-002/003` 的当前授权、收缩、替代和退出另由 [§3.3](#governed-recipe-lifecycle-policy-v1) 与 [AC-GAME-018-07..14](#ac-game-018-07) 承接 `governed_recipe_factory_v1` 子范围。一般 product/factory 能力、其他 profile 与所有入口的完整落实仍是原产品义务；本文的有限首版不下调这些义务，也不将其整体标为完成。
+`GR-002/003` 的当前授权、收缩、替代和退出另由 [§3.3][r4] 与 [AC-GAME-018-07..14](#ac-game-018-07) 承接 `governed_recipe_factory_v1` 子范围。一般 product/factory 能力、其他 profile 与所有入口的完整落实仍是原产品义务；本文的有限首版不下调这些义务，也不将其整体标为完成。
 
 OC 与世界资格分离现在有明确的 active 产品接收边界：工业/世界资格消费 [`REQ-WR-GR-011`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011) / [`AC-WR-GR-011`](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-011)。治理快照与外部服务隔离 [`REQ-WR-GCB-005`](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-005) / [`AC-WR-GCB-005`](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#ac-wr-gcb-005) 由 [`AC-GAME-019-04`](gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#ac-game-019-04) / [`AC-GAME-019-05`](gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#ac-game-019-05) 承接；GAME-018 在此保留 GR-011 的工业/世界资格隔离，不把 GCB-005 的快照/外部服务隔离验收重新定义为工业或市场规则。本合同只定义目标玩法隔离和失败可读性，不把产品锚点写成当前实现、当前可用或 release 证据；执行与实现仍由对应专业 authority 收口。
 
@@ -67,13 +67,13 @@ OC 与世界资格分离现在有明确的 active 产品接收边界：工业/�
 <a id="governed-recipe-lifecycle-policy-v1"></a>
 ### 3.3 受治理 recipe 授权与有限退出首版政策
 
-本政策消费[受治理扩展产品 §2.2](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#2-玩家边界与组合关系)及 `GR-002/003`，拥有首版的经营选择、期限/范围、有限处置与玩家结果。它以 §3.1 的四阶段准入为前提；[PPE 发布](../../world-runtime/module/player-published-entities.design.md#ppe-publication-authority)、[recipe 六态和六类工作处置](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition)、§4 许可及工厂原控制权继续合取适用。授权状态不替代 recipe 状态，PPE exact-artifact admission freeze 也不自动停止所有既有实例。
+本政策消费[受治理扩展产品 §2.2](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#2-玩家边界与组合关系)及 `GR-002/003`，拥有首版的经营选择、期限/范围、有限处置与玩家结果。它以 §3.1 的四阶段准入为前提；[PPE 发布](../../world-runtime/module/player-published-entities.design.md#ppe-publication-authority)、[recipe 六态和六类工作处置][r1]、§4 许可及工厂原控制权继续合取适用。授权状态不替代 recipe 状态，PPE exact-artifact admission freeze 也不自动停止所有既有实例。
 
 #### 3.3.1 有限能力范围与授予条件
 
 `governed_recipe_factory_v1` 只接受单个 exact `Pure` recipe/artifact 与不可变 recipe/Profile 内容，在最多 **2 个明确列举的既有工厂** 上消费；每厂最多 **1 个未闭合 job**，每 job 最多 **2 批**。本首版没有物流、转换、迁移或付费许可；许可 authority 必须明确给出合法零费或 `not_required`，缺许可事实不视为免费。`Pure` 只约束模块执行形式，不授予生产、资产访问或治理权。本次替代仅更换同一内容的授权；新行为、artifact、因果版本或扩张范围重新经过原适用四阶段与发布准入，不能继承旧证据或原工作的输入/产物。
 
-首个执行接收器仅支持[配套 Runtime §9.2](../../world-runtime/runtime/governed-extension-lifecycle.design.md)的铁锭候选及其明确产品验证闭包；其他 Pure recipe 不能仅因满足工厂/批次数上限就推定适用，仍须补足对应的来源、原准入、真实消费者与有限退出设计。这个接收器范围不代表一般 recipe 或其他扩展类型已经支持。
+首个执行接收器仅支持[配套 Runtime §9.2][r2]的铁锭候选及其明确产品验证闭包；其他 Pure recipe 不能仅因满足工厂/批次数上限就推定适用，仍须补足对应的来源、原准入、真实消费者与有限退出设计。这个接收器范围不代表一般 recipe 或其他扩展类型已经支持。
 
 授予时必须同时说明原 authority、不可变能力内容、由合法 authority 认可的稳定能力范围身份、具体工厂、允许操作、世界 tick 半开有效区间 `[start_tick,end_tick)`、复查条件和到期处置。稳定范围不因新 module/Profile ID、安装实例、别名、请求 ID 或访问入口改变；调用者不能自报一个新范围身份绕过重叠。其他权利或许可仍受其原边界约束，当前工厂 owner 的同意不能代替治理准入。
 
@@ -103,7 +103,7 @@ OC 与世界资格分离现在有明确的 active 产品接收边界：工业/�
 
 正常设计算例为：`G0=[10,30)` 覆盖 `F1/F2`，`G1=[20,40)` 申请同一 exact recipe/artifact 的 `F1` 范围；tick 18 先合法开始 `F1/J1`，再通过完整处分关闭 `F1` 新排程，只保留原 `J1` 的有限合法 finish，tick 19 `J1` 完成并结清全部义务；tick 20 一次提交使 `G1/F1` 生效、从 `G0` 移除 `F1`，`G0/F2` 继续原合法运行。三个演示 job 各 1 批：`J1` 属于旧 `F1`；tick 20 替代后开始的 `J2` 属于保留的旧 `F2`，`J3` 属于新 `F1`，均在 tick 21 结清，从不复制同一批投入或历史。`G1` 在提交前始终 pending；若 `J1` 未结清、scope/authority 漂移或越过原期限，替代拒绝并返回具体 blocker。此例是待实现合同，不是当前 world/artifact 或运行结果。
 
-玩家应能比较等待原有限处置、停止新增投入、补证/复查、显式重提、申请替代与使用已有独立路线。读面同时说明原 authority、变化原因、当前允许/移除范围、期限、原工作责任、替代 pending/生效事实、`next_action` 和 `next_recheck`。关闭请求不等于已停止，技术发布不等于当前可用，替代待决不等于新能力就绪；缺事实时展示 `incomplete/unknown/blocked`。完整消费者、有限闭包、提交和恢复的具体合同由[Runtime 设计](../../world-runtime/runtime/governed-extension-lifecycle.design.md)与[核验手册](../../testing/manual/governed-extension-lifecycle.manual.md)承接。
+玩家应能比较等待原有限处置、停止新增投入、补证/复查、显式重提、申请替代与使用已有独立路线。读面同时说明原 authority、变化原因、当前允许/移除范围、期限、原工作责任、替代 pending/生效事实、`next_action` 和 `next_recheck`。关闭请求不等于已停止，技术发布不等于当前可用，替代待决不等于新能力就绪；缺事实时展示 `incomplete/unknown/blocked`。完整消费者、有限闭包、提交和恢复的具体合同由[Runtime 设计][r2]与[核验手册][r3]承接。
 
 <a id="ordinary-product-factory-lifecycle-policy"></a>
 ### 3.4 普通 product / factory 的授权、采用与退出
@@ -219,7 +219,7 @@ lineage 必须有可核验的初次准入和来源链；同一规范内容和已
 <a id="industrial-license-policy-exit"></a>
 ### 4.3 到期、公开、维护和存量工作
 
-完成 tick 在旧费权范围内的合法收益，即使晚回读或晚支付仍沿旧已验证义务结算。到期/公开时尚未完成的批次不预先赚取，也不凭旧许可继续生产或自动收尾；必须沿[工业工作处置](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition)及当前准入、执行权限重新判定。
+完成 tick 在旧费权范围内的合法收益，即使晚回读或晚支付仍沿旧已验证义务结算。到期/公开时尚未完成的批次不预先赚取，也不凭旧许可继续生产或自动收尾；必须沿[工业工作处置][r1]及当前准入、执行权限重新判定。
 
 允许在公开零费条件下完成的存量工作，必须以显式原子换绑保留原 root、已 sink 投入、已完成批次与旧收益账；后续合法完成量为零版税，旧未赚取费用返原来源。不得重建 root 再领材料、清掉旧债权或借换绑跳过安全处置。不能安全继续时明确停止、保留 custody/责任和原请求恢复路径；已消费材料和真实损失不自动退回。
 
@@ -369,7 +369,7 @@ Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1, O7-REQ-18fe18ca-4920-4f
 - `escrow_bypass`：报价、链上转账或客户端 receipt 直接触发交付奖励/最终结算。
 - `route_multiplication`：重连、重试、并发争议或旧 receipt 重复释放资金、库存、奖励或需求减少。
 
-验证样例必须证明创造路线不会成为首局唯一解，跨区物流不会取代本地专业化，失败后仍有独立可选路线，且玩家能判断继续投入是否值得。受治理 recipe 的首版范围、普通期限与有限处置采用 [§3.3](#governed-recipe-lifecycle-policy-v1)；紧急保供的首版阈值、份额和资金限制只采用 [§6.4](#emergency-supply-policy-v1)；有限版税与开放只采用 [§4.1](#industrial-license-policy-v1)及其收益/处置规则；其他成本、常态价格和奖励数值仍由相应专业 authority 定义。
+验证样例必须证明创造路线不会成为首局唯一解，跨区物流不会取代本地专业化，失败后仍有独立可选路线，且玩家能判断继续投入是否值得。受治理 recipe 的首版范围、普通期限与有限处置采用 [§3.3][r4]；紧急保供的首版阈值、份额和资金限制只采用 [§6.4](#emergency-supply-policy-v1)；有限版税与开放只采用 [§4.1](#industrial-license-policy-v1)及其收益/处置规则；其他成本、常态价格和奖励数值仍由相应专业 authority 定义。
 
 ## 8. 专业验收
 
@@ -469,7 +469,7 @@ Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911, O7-REQ-ac12295b-63a5-44
 
 同一权威状态下，Viewer/API/Agent 展示等义的原 authority、理由、当前允许/移除范围、期限、存量责任、替代 pending/有效事实、blocker、`next_action` 与 `next_recheck`。发布成功、许可成立、当前可执行、旧工作完成和替代生效分别对应其原证据，不能互相推断。处置待决不写成安全停止，新授权 pending 不写成 ready；缺事实统一显示 `incomplete/unknown/blocked`，保留合法等待、重提、申诉或独立路线。
 
-以上验收是目标玩法合同，不是当前实现或 release 证据。`test_tier_required` 应覆盖每一阶段的可读预览、fresh revalidation、原子拒绝、替代路径、OC/资格隔离、情报过期、路线失败、escrow 里程碑与重复请求；受治理 recipe 还须覆盖完整处分、普通期限终点、原有限处置、先结清后替代、真实消费者闭包及其独立正常/反例。`test_tier_full` 再覆盖跨节点授权、持久化、并发、replay、争议恢复和跨 surface parity；AC-GAME-018-07..14 的具体记录按[生命周期核验手册](../../testing/manual/governed-extension-lifecycle.manual.md)逐项区分设计、当前实现和未运行/blocked。
+以上验收是目标玩法合同，不是当前实现或 release 证据。`test_tier_required` 应覆盖每一阶段的可读预览、fresh revalidation、原子拒绝、替代路径、OC/资格隔离、情报过期、路线失败、escrow 里程碑与重复请求；受治理 recipe 还须覆盖完整处分、普通期限终点、原有限处置、先结清后替代、真实消费者闭包及其独立正常/反例。`test_tier_full` 再覆盖跨节点授权、持久化、并发、replay、争议恢复和跨 surface parity；AC-GAME-018-07..14 的具体记录按[生命周期核验手册][r3]逐项区分设计、当前实现和未运行/blocked。
 
 ## 9. 权威边界与证据切线
 
@@ -493,3 +493,8 @@ Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911, O7-REQ-ac12295b-63a5-44
 - 不把模型生成、投票、链上持有、客户端 receipt、报价或历史先例变成世界写入、玩家资格、最终交付或 reward 旁路。
 - 不新增第五产品模块、不改变现有目录 slug 或产品 PRD-ID，不扩展 `PRD-GAME-015`/`016` 的 authority，也不替代常态市场与紧急保供产品专题。
 - 不宣称外部兑换、支付服务、OC 价值、投资收益、合规资格、当前可用性、发行或 release readiness。
+
+[r1]: ../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition
+[r2]: ../../world-runtime/runtime/governed-extension-lifecycle.design.md
+[r3]: ../../testing/manual/governed-extension-lifecycle.manual.md
+[r4]: #governed-recipe-lifecycle-policy-v1

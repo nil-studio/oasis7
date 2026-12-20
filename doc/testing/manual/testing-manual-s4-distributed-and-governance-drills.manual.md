@@ -3,7 +3,7 @@
 - 主测试手册：[`testing-manual.md`](../../../testing-manual.md)
 - 本分册按 #6507 原样承接 `testing-manual.md` 中的 `S4：分布式子系统套件（L3）` 与 `S4B：Governance Registry Drill（L4 前置 / L4）`，保留原验收层级和边界。
 
-### S4：分布式子系统套件（L3）
+## S4：分布式子系统套件（L3）
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_node
 env -u RUSTC_WRAPPER cargo test -p oasis7_distfs
@@ -13,13 +13,13 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib
 
 - Net 默认已启用 `libp2p`，上述原生测试只需运行一次；vendor 和 WASM 检查仍走各自的入口。
 
-#### 固定集合 NodeRuntime BFT 工程路径
+### 固定集合 NodeRuntime BFT 工程路径
 
 当改动触及显式 `engineering_tendermint_v1` 路径时，在同一 source tree 串行执行：
 
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_proto --lib distributed_bft
-env -u RUSTC_WRAPPER cargo test -p oasis7_consensus --lib tendermint_v1
+env -u RUSTC_WRAPPER cargo test -p oasis7_consensus_tendermint --lib tendermint_v1
 env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib node_bft
 env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib node_bft_integration_tests::node_runtime_needs_quorum_and_late_fourth_node_catches_up_then_reopens -- --exact --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib four_node_runtime_commits_and_replays_through_real_execution_drivers -- --test-threads=1
@@ -27,13 +27,13 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib four_node_runtime_
 
 这些过滤器必须实际选中测试；零匹配不构成证据。覆盖固定集合上的 Alg1 proposer/lock/valid/nil/quorum 与 round 证据、任意值 unique-power phase timeout（同值 q 仍单独决定 lock/commit）、持久签名前意图和 exact-slot 重开、genesis-anchor 完整 QC 历史恢复、pending commit 与执行侧已提交的精确崩溃接续、持久高度计时基点、bounded gossip cursor 和 NodeRuntime 接线。`node_bft_integration_tests` 使用真实 loopback UDP/quorum/catch-up/restart 与明确标注的确定性 test execution hook；chain-runtime 的四节点过滤器再覆盖真实 execution driver 和运行时动作，二者不可互相代签。四节点/q=3 是集成 fixture，不是算法硬编码。BFT gossip 使用外层 `kind=bft` 与内层 BFT `kind`/`message`；容量判定针对完整 JSON envelope 的 65,507-byte 单 UDP datagram，不把协议的 16 MiB 或历史 256 MiB 上限当作 UDP 传输能力。HistoryRequest 仅为未授权 hint；`raw_bft_commit_history_page` 返回的 QC 与 `bft_status` 的 phase/lock/valid/计数/传输诊断均不能替代从固定 genesis 重验完整 QC 链；status 计数不是受保护或持久证据。以上本机测试不证明正式 authority profile、磁盘回滚抵抗、生产 signer custody、独立故障域或无分片大证书传输。
 
-#### 动态集合 NodeRuntime BFT V2 工程路径
+### 动态集合 NodeRuntime BFT V2 工程路径
 
 V2 修改须在同一 source tree 串行运行以下最小回归，并按实际影响完成相应 crate、required/full tier 与独立评审；过滤器零匹配不构成通过：
 
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_proto --lib distributed_bft::v2 -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test -p oasis7_consensus --lib tendermint_v2 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test -p oasis7_consensus_tendermint --lib tendermint_v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib governance_bft_parent -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib candidate_projection -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_protected_bft --lib protected_bft_v2 -- --test-threads=1
@@ -46,14 +46,14 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib driver_bft_v2 -- -
 Node 的 loopback UDP/TCP 用例验证真实 worker、remote signer service 和网络接线，其 test hook/内存 backend 不证明磁盘耐久性、实际 World 或硬件隔离。`driver_bft_v2` 另用真实 Runtime World、OS 生命周期锁与持久 execution ledger 验证 build/preview/commit/replay；冷重启用例须核对原证书前缀和已安装记录字节不变，并通过真实 Node 再提交新高度。两类用例的证明范围分别记录，不能互相代签。正式 profile、H/H+1 权威交接、checkpoint 消费者、长期可信 checkpoint 与跨故障域 custody 的整体验收仍须单独完成，不能据这些工程回归宣称 #4975 完成。
 
 
-#### 公开 header V3 身份与私有载荷基础
+### 公开 header V3 身份与私有载荷基础
 
 合同见 [des-p2p-bft-header-identity-v3](../../../doc/p2p/design.md#des-p2p-bft-header-identity-v3)。运行 `env -u RUSTC_WRAPPER cargo test --locked -p oasis7_proto --lib distributed_bft::v3 -- --test-threads=1` 和 `env -u RUSTC_WRAPPER cargo test --locked -p oasis7_consensus --lib formal_bft_payload_v3 -- --test-threads=1`。核对独立身份域、公开编码不携带原始输入、精确原始字节摘要、1 MiB 边界、canonical header、版本拒绝和动作数组声明超限前置拒绝。确定性 hash 不提供隐藏性；这些测试不能证明低熵输入不可推断。
 
 实际 World 非空动作回归另由 `driver_bft_v2_formal_header_identity_tests` 验证：已有 V2 execution preimage 绑定新 header 后，动作摘要、action root 与执行承诺任一不符必须拒绝。新类型不签名、不生产 QC、不改变 Node 或旧 wire=2 handoff；不能据此解除现有读取发布限制或宣布正式 profile ready。
 
 
-#### Wire 3 公开 header QC 与独立 H 准入
+### Wire 3 公开 header QC 与独立 H 准入
 
 合同见 [des-p2p-bft-header-certificates-v3](../../../doc/p2p/design.md#des-p2p-bft-header-certificates-v3)。执行以下 canonical 命令，过滤器必须实际选中测试：
 
@@ -66,7 +66,7 @@ env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_re
 
 H fixture 在冻结与签名前选择并嵌入真实 target schema 2/wire 3 摘要，验证 qualified H 承诺的精确目标，拒绝旧 wire 2 target。后继 commitment 的根和集合转换是明确的协议向量：核对三高度 QC/valid-round、h/h+1 旧集与 h+2 新 key/成员、权重不足/重复/错 key/策略/轮次/phase、父 semantic root/activation/header ID、旧域签名移植，以及声明超限的 validator/vote 数组前置拒绝。它们不证明 V3 World 重执行、实际治理转换、Node canonical 提交、protected provider 安装或生产私有权限；这些接线与原始动作读取发布限制仍待后续闭环。旧 `formal_read` 回归同时核对重用 H fixture 与共享 schedule 数学未改变 V2 路径。
 
-#### Wire 3 actual World execution preview
+### Wire 3 actual World execution preview
 
 Trace refs: `O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46`; `O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39`. Contract: [des-p2p-bft-header-execution-v3](../../../doc/p2p/design.md#des-p2p-bft-header-execution-v3).
 
@@ -82,7 +82,7 @@ Every filter must select tests. The new `execution_tests` and `cli_execution_tes
 
 The earlier standalone QC/transition cases still use explicit protocol vectors; they do not claim actual governance transitions. Preview is not durable canonical publication, WorldServiceIntent execution, signer/provider installation, Node wire-3 production, latest freshness or public reading of ordinary actions. Those remaining paths must retain their existing gates.
 
-#### Wire 3 private durable header-prefix import
+### Wire 3 private durable header-prefix import
 
 Trace refs: `O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46`; `O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39`. Contract: [des-p2p-bft-header-durable-prefix-v3](../../../doc/p2p/design.md#des-p2p-bft-header-durable-prefix-v3).
 
@@ -97,7 +97,7 @@ Require actual selected tests. The durable cases execute a nonempty private acti
 
 The CLI fixture dispatches both `bft-header install --config ABS --history ABS` and `bft-header verify --config ABS` using private absolute files and an independently fixed exact target. Config fields and bounds are defined in the linked design. Output is an `oasis7.formal_bft_header_local_ledger.v1` local report with a public-only prefix. It does not grant canonical Node, validator or public HTTP read authority. Physical power loss, protected signer/provider custody and WorldServiceIntent remain separate obligations.
 
-#### Header-only fixed-cut read contract 4
+### Header-only fixed-cut read contract 4
 
 Trace refs: `O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46`; `O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39`. Contract: [des-p2p-bft-header-read-v4](../../../doc/p2p/design.md#des-p2p-bft-header-read-v4). Read version 4 and consensus wire 3 identify distinct contracts.
 
@@ -113,7 +113,7 @@ The actual shipping case installs a real nonempty-action three-height private le
 
 The independent current-authorization fixture verifies delegated read success, busy/unavailable 503, journalled revocation 403, owner success and a lock held across reply construction/signing/socket release. The CLI supplies no current authority and returns 503 for private scopes. Reuse the existing bounded HTTP writer tests for responses above the old 8 MiB limit, absolute write deadlines and oversized-body rejection before any header. These are local historical-read and authorization-boundary results; they do not prove current Node readiness, checkpoint freshness, protected provider installation or physical fault domains.
 
-#### Wire-3 singleton Node and protected-provider integration
+### Wire-3 singleton Node and protected-provider integration
 
 Trace refs: `O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46`; `O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39`. Contract: [des-p2p-bft-header-node-v3](../../../doc/p2p/design.md#des-p2p-bft-header-node-v3).
 
@@ -155,7 +155,7 @@ For first use, run `bft-header node --config ABS --print-binding` without `--act
 The shipping CLI regression first prints this binding without a provider, then preserves an original private candidate before any provider WAL and submits a different new action. It requires the original candidate to commit first with unchanged bytes and the new action to finish afterward. The publication-failure case injects an error after canonical pins are durable, checks that no applied batch or new World is exposed, and cold-opens with an empty external reader to complete the same QC before a second write. A separate real Node/native-TCP/provider regression uses an explicit deterministic test execution hook: 1025 prequeued action IDs must produce independently decoded protocol-valid batches across multiple heights without loss or duplicate delivery. It exercises production queue selection and consumption, not 1025 actual World executions; the actual World, CLI and durable recovery cases above cover that execution boundary. Other regressions test exact CBOR framing and one-element admission boundaries, and require the original completion after both same-Runtime restart and a provider confirmation that commits before returning an unknown result. Fully applied history with no matching pending operation must not be replayed; notification-budget or lock failures must retain the original queue and eligibility. The uncertain-CAS test explicitly fences the old lease generation in its memory backend after the failed provider session ends, without changing committed protocol state; automatic production backend recovery is not supplied. These are local software paths with object-level failure injection, not physical power-loss evidence.
 
 <a id="full-sync-operation-consumer-acceptance"></a>
-#### 整次 full-sync operation 的真实消费者验收
+### 整次 full-sync operation 的真实消费者验收
 
 Trace refs: `O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4`、`O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3`、`O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b`。合同：[des-p2p-full-sync-operation-budget-v1](../../../doc/p2p/design.md#des-p2p-full-sync-operation-budget-v1)；运行入口：[local node lifecycle](../../../doc/p2p/blockchain/local-node-lifecycle.runbook.md)。
 
@@ -183,7 +183,7 @@ env -u RUSTC_WRAPPER OASIS7_FORMAL_NODE_TEST_BIN="$PWD/target/debug/oasis7_chain
 
 Net 生产接口的调用方必须提供原 operation 的持久准入、预留、可信结算、活性检查和结束语义。当前 codec 的 EOF framing 不额外虚构长度前缀；受测 bytes 包含实际 `NetworkRequest`／`NetworkResponse` 的完整外层。HTTP adapter 仍只计签名 JSON 正文，两者是明确分开的版本映射。软件 Ledger adapter 不授予 BFT FullReadOnly，也不提供 protected 4 GiB no-refund reservation、minimum/get/adopt 权限或真实 checkpoint 安装；这些组合由对应 wire-3 消费者和受保护后端验收。
 
-#### 原 covered H 与首个 Local/Received 的独立归档验证（既有 `wire=3` 兼容回归）
+### 原 covered H 与首个 Local/Received 的独立归档验证（既有 `wire=3` 兼容回归）
 
 本入口用于既有 `wire=3` 代码路径与 [原私有候选保留合同](../../../doc/p2p/design.md#des-p2p-bft-header-node-v3) 的兼容拒绝/只读安全回归（不代表现行 M5 生产交付目标；M5 定序与 KMS 目标见 [`doc/p2p/bft-sequencer-and-kms.design.md`](../../../doc/p2p/bft-sequencer-and-kms.design.md) 与 #7866）。它使用显式准备、原 Fresh activation 和首个 Pending Reserve，不启用普通 Node 的 covered-source 签名。`bft-header node --config ABS --source-config ABS` 的源配置为 schema 1，要求独立固定的 `creation_identity` 与 `attestor`；准备模式 `--prepare-private-source` 可先输出供独立 provision 审查的 binding/marker，`--activate-private-source` 再通过已配置的原生 provider 保留原 activation。后续 `archive_directory` 必须是与 live CAS、records、replication 分离的已有私有目录。
 
@@ -202,15 +202,15 @@ env -u RUSTC_WRAPPER cargo test --locked -p oasis7_protected_bft --lib protected
 
 这些结果只覆盖原 H 到首个 Local/Received Pending 的软件消费链。完整 alternatives、Ready、唯一 Selection、Seal、跨段 carry 和 active successor 的 actual Runtime 消费均未由本节完成（原旧 wire-3 交付来源 #5516 与 #5518 均已按 `not_planned` 关闭，不再作为在途生产交付；本节不猜测未完义务的统一去向，也不触碰 #4975 执行）。测试 backend 是明确的软件事务替身，进程内对象重开与故障注入不证明真实保护载体、不可导出密钥、反回滚或物理故障域验收。
 
-#### 本地 CAS retention 与 GC 协调
+### 本地 CAS retention 与 GC 协调
 
 合同见 [des-dh-local-retention-coordination](../../../doc/p2p/distfs/distfs-production-hardening.design.md#des-dh-local-retention-coordination)。执行 `env -u RUSTC_WRAPPER cargo test -p oasis7_cas --lib retention_tests` 和 `env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_full_sync::cas_lifecycle::tests`。覆盖独立进程等待同一 OS 锁、pin 发布后 quota/orphan/delete 的原字节保留、并发 global pin 无丢失、杀进程后在原载体上重获锁、GC 先行时 pin 明确 missing、显式 unpin 后允许回收和非法载体拒绝。子进程等待测试使用启动标记和有界观察窗口，须先确认删去锁时同一回归判红，不将时间等待本身当作进入临界区的证明。
 
 同步验证 `oasis7_node` 的 `replication::tests`、Runtime sidecar 回收以及正式 writer 的 `published_attempt_reclamation_retries_independent_readback_and_partial_unlink`：损坏修复不删已正确且 pinned 的对象，引用中的 attempt 输出不进入 Reclaimed，释放 pin 后原操作继续回收。仅本地合作进程/文件系统证据，不证明完整历史 GC 资格、远端故障域或掉电耐久性。
 
-#### 正式 BFT 固定 H+1 读取交接
+### 正式 BFT 固定 H+1 读取交接
 
-合同见 [des-p2p-formal-bft-read-handoff-v1](../../../doc/p2p/design.md#des-p2p-formal-bft-read-handoff-v1)。本切片只验证由外部固定 H 与 H+1 block ID 选择的历史读取，不把工程 V2 历史或服务自报 head 升级为正式信任。
+合同见 [des-p2p-formal-bft-read-handoff-v1][r1]。本切片只验证由外部固定 H 与 H+1 block ID 选择的历史读取，不把工程 V2 历史或服务自报 head 升级为正式信任。
 
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_formal_protocol --lib bft:: -- --test-threads=1
@@ -226,7 +226,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_game_client --lib bft_transport_tests 
 
 固定 cut 的读取证据不证明最新状态、自动追随、正式写入接线、完整 checkpoint/full-sync 消费者或真实 signer custody。缺少独立当前授权 World 时私有读取必须拒绝，不能使用历史 World 代替。#4975 的其余实施与验收义务保持独立。
 
-#### 正式 BFT 连续前缀与后继候选
+### 正式 BFT 连续前缀与后继候选
 
 沿用上述正式交接合同，额外运行：
 
@@ -242,7 +242,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_prefix -- -
 
 这些候选执行证据不增加固定 H+1 ledger 或 `/v2/world/read` 的范围，也不证明多高度持久前缀、后继读取版本、正式 signer/provider/Node 写入接线或部署 readiness。候选 World 不得被包装为未持久化的 committed cut。
 
-#### 正式 BFT 多高度持久 prefix 导入与恢复
+### 正式 BFT 多高度持久 prefix 导入与恢复
 
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_cas --lib pin_store::tests -- --test-threads=1
@@ -264,9 +264,9 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_prefix_v3_s
 该用例通过真实 `bft-prefix install` 安装三高度原前缀、GC 后以 `bft-prefix serve` 重开，并由实际 HTTP V3 客户端验证完整前缀、精确高度、public inclusion 和 World tick；再重开显式较早 cut。负例包括错误目标、缺高中间前缀、伪造 view/root、旧 V2 路由与签名域、没有当前授权源的 private scope，以及缺 pin 后反复 serve 不补造凭据。现有 V2 block ID 认证原始动作，因此当前 V2/V3 light-read publication 只支持每高精确规范空动作；实际私有 ledger 接受并重放带动作块后，两个 publication 与 V3 verifier 仍须拒绝泄露这些输入。V3 DTO 另核对 H 后 64 高度范围和 40 MiB 编码计数提前停止；16 MiB CBOR prefix 的 hex 及 JSON 传输各有明确预算。HTTP 组件另以真实 TCP 传输 9 MiB JSON body、检查超限零写入以及不读数据的客户端在绝对截止处失败。`v3_private_read_holds_and_rechecks_the_current_delegation` 用真实 Agent/owner/delegation 与独立当前 World 检查私有正向读取、实际撤权后 403、授权锁忙 503 及写入前暂停时 guard 不释放。CLI 默认没有独立当前授权源，因此 private 仍阻断；本例不证明当前 private provider/正式 Node 接线、fresh/latest、硬件 signer 或物理故障域 readiness。
 
 
-CLI 配置/角色边界见 [P2P 正式交接](../../../doc/p2p/design.md#des-p2p-formal-bft-read-handoff-v1)。多高度本机安装 receipt 不代表新读取服务、当前私有授权、自动追随或正式 validator 写入已接线。
+CLI 配置/角色边界见 [P2P 正式交接][r1]。多高度本机安装 receipt 不代表新读取服务、当前私有授权、自动追随或正式 validator 写入已接线。
 
-#### 本机身份发布回归（NIR bootstrap）
+### 本机身份发布回归（NIR bootstrap）
 
 针对普通启动 ensure 与专用身份 helper 的本机持久化修改，运行：
 
@@ -294,7 +294,7 @@ OASIS7_FORMAL_ENDPOINT_TEST_BIN=<absolute physical path to oasis7_durability_end
 
 <a name="s4b：governance-registry-drill（l4-前置-l4）"></a>
 
-### S4B：Governance Registry Drill（L4 前置 / L4）
+## S4B：Governance Registry Drill（L4 前置 / L4）
 - 适用场景：
   - 治理 signer rotation / revocation / failover runbook 首轮验证
   - `MAINNET-2` / `BENCH-G1` 需要留下 `pass + block` 审计证据时
@@ -384,3 +384,5 @@ OASIS7_FORMAL_ENDPOINT_TEST_BIN=<absolute physical path to oasis7_durability_end
   - controller slot 可保持原 `signer_id` 仅替换公钥；`governance.finality.v1` 不行，必须显式传入新的 `--replacement-signer-id`
   - `--block-remove-signer-id` 可重复使用；当 block manifest 让 `finality signer_count < threshold` 时，默认预期是 `import_policy_reject`
   - 若对 finality slot 复用原 `signer_id`，真实导入会命中 `GovernancePolicyInvalid`，因为 finality signer 绑定到现有 node identity
+
+[r1]: ../../../doc/p2p/design.md#des-p2p-formal-bft-read-handoff-v1

@@ -6,18 +6,18 @@
 
 - 所属产品模块：智能体、世界模拟与交互
 - 上位产品 PRD：[`doc/product/agents-world-simulation/prd.md`](prd.md)
-- 配对产品设计：[`doc/product/agents-world-simulation/agent-conversation-and-prompt-control.design.md`](agent-conversation-and-prompt-control.design.md)
+- 配对产品设计：[`doc/product/agents-world-simulation/agent-conversation-and-prompt-control.design.md`][r5]
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-17
-- 专业域权威：[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`Viewer 手册`](../../world-simulator/viewer/viewer-manual.manual.md)
+- 专业域权威：[`doc/world-simulator/prd.md`][r2]、[`Viewer 手册`][r1]
 
 本文承载玩家与 Agent 对话、复用 Prompt 草稿以及在受支持时调整 Agent Prompt/目标的长期产品承诺。它不绑定早期旧客户端面板，也不拥有协议字段、前端状态、patch 算法、鉴权、持久化或测试步骤。
 
 ## 设计适用性与生命周期闭合
 
 - 设计判定：`paired-design`。
-- 配对关系：[agent-conversation-and-prompt-control.design.md](agent-conversation-and-prompt-control.design.md) 承接本 PRD 的玩家经历、信息层级、状态反馈与恢复解释；产品真值仍由本 PRD 拥有。
+- 配对关系：[agent-conversation-and-prompt-control.design.md][r5] 承接本 PRD 的玩家经历、信息层级、状态反馈与恢复解释；产品真值仍由本 PRD 拥有。
 - 设计适用性理由：对话、草稿、控制权和提交反馈由同名 design 承接信息层级、状态模型与恢复路径。
 ## 1. 目标
 
@@ -88,7 +88,7 @@
 >   - `V-SOURCE`（[来源/恢复及输入验证方法](../../world-simulator/viewer/viewer-manual.manual.md#prompt-source-clear-stale-validation)）：固定独立 expected 与适用真实表面核对。
 >   - `V-S6-WEB`（[原 S6](../../../testing-manual.md)、[Web 原结果闭环](../../testing/manual/web-ui-agent-browser-closure-manual.manual.md#qa-infrastructure-receiver-evidence-boundary) 联合 `V-SOURCE`）：原 authority/协议与可见输入分别核对。
 > - **共同静态审读基线**：
->   - **默认基线 `B-ef28`（2026-10-15）**：未单独标注`核对日期与基线`的卡片默认固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`、[prompt_control_enhanced.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs) 对应行号与 [实现任务 PR #3686](https://github.com/nil-studio/oasis7/pull/3686)（只读静态核对生产代码与测试源码，未运行真实 Runtime、浏览器或真人验收）。
+>   - **默认基线 `B-ef28`（2026-10-15）**：未单独标注`核对日期与基线`的卡片默认固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`、[prompt_control_enhanced.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs) 对应行号与 [实现任务 PR #3686][r6]（只读静态核对生产代码与测试源码，未运行真实 Runtime、浏览器或真人验收）。
 >   - **基线 `B-3c0a`（2026-10-17）**：需求、设计与静态实现固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`（只读静态核查环境，未运行测试、模型、浏览器、IME、Runtime 或部署，不作当前 `main` 组合验证；其中 `003`/`006` 由固定生产源码支持对应子范围，尚无精确实现交付 PR 归属，`#4694` 为文档任务不作实现交付依据）。
 
 <a id="req-prompt-001"></a>
@@ -107,7 +107,7 @@ Trace ID: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36
 - 适用条件：玩家进入对话或 Prompt/目标调整入口。
 - 要求：入口必须明确当前目标 Agent 和玩家当前控制/授权结果；选中、可见或共享世界中的 Agent 不得被呈现为因此可控制。
 - 上位承诺：2.1 单一、可辨识的交互路径。
-- 专业权威：[`world-simulator` Agent/鉴权合同](../../world-simulator/prd.md)。
+- 专业权威：[`world-simulator` Agent/鉴权合同][r2]。
 - 验收：AC-PROMPT-001。
 
 <a id="req-prompt-002"></a>
@@ -119,7 +119,7 @@ Trace ID: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293
 - 系统设计依据：[逐入口的内容与动作范围](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#prompt-command-entry-applicability)、[一次Chat及其草稿](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#r-cmd-02)和[持续Prompt编辑](../../world-simulator/viewer/viewer-account-agent-uiux.design.md#r-cmd-09)区分一次消息、实际存在的preset、本地draft和权威profile；填充/编辑不变成发送、Apply或持久化。
 - 设计验证方法：`V-ENTRY`（PV14 内容来源、PV01/02 本地与权威值）。
 - 实现状态：部分实现
-- 实现与验证依据：[software-safe聊天、草稿与独立预览/应用入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3450-L3606)及[草稿与权威刷新隔离](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_prompt_control_module.js#L139-L166)确认聊天输入和Prompt草稿分开，编辑只置dirty，预览/应用由独立操作触发；[权威snapshot后刷新测试](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_prompt_control_protocol.test.jsx#L412)为测试定义；[历史runtime交付#3686](https://github.com/nil-studio/oasis7/pull/3686)仅证明原 runtime/Agent 子集。
+- 实现与验证依据：[software-safe聊天、草稿与独立预览/应用入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3450-L3606)及[草稿与权威刷新隔离](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_prompt_control_module.js#L139-L166)确认聊天输入和Prompt草稿分开，编辑只置dirty，预览/应用由独立操作触发；[权威snapshot后刷新测试](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_prompt_control_protocol.test.jsx#L412)为测试定义；[历史runtime交付#3686][r6]仅证明原 runtime/Agent 子集。
 - 核对日期与基线：2026-10-17（`B-3c0a`）。
 - 剩余范围：已确认的聊天/Prompt草稿及预览/应用分离切片保留；仍须接通各真实入口的来源、目标绑定与显式动作，并按PV14和原Chat方法验证玩家区分。未提供preset/持续配置的包装准确说明缺项，不据设计补造当前能力。
 
@@ -145,7 +145,7 @@ Trace ID: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d
 - 适用条件：当前内容来自默认值、当前生效值、override、草稿或预设。
 - 要求：入口必须让玩家分辨这些来源；恢复默认或清除 override 必须在提交前表达真实含义，清空输入不得无说明地同时表示空值和恢复默认。
 - 上位承诺：2.2、2.3。
-- 专业权威：[`world-simulator` 专业 PRD](../../world-simulator/prd.md) 与 [`Viewer 手册`](../../world-simulator/viewer/viewer-manual.manual.md)。
+- 专业权威：[`world-simulator` 专业 PRD][r2] 与 [`Viewer 手册`][r1]。
 - 验收：AC-PROMPT-003。
 
 <a id="req-prompt-004"></a>
@@ -163,7 +163,7 @@ Trace ID: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111
 - 适用条件：入口或 authority 返回请求接受，但没有实际应用结果。
 - 要求：入口必须保持 `accepted/pending` 或等价语义；只有 authority 确认实际应用时才可以显示 `applied`。
 - 上位承诺：2.3、4 接口/数据。
-- 专业权威：[`world-simulator` 专业 PRD](../../world-simulator/prd.md) 与 [`world-runtime` 专业 PRD](../../world-runtime/prd.md)。
+- 专业权威：[`world-simulator` 专业 PRD][r2] 与 [`world-runtime` 专业 PRD][r4]。
 - 验收：AC-PROMPT-004。
 
 <a id="req-prompt-005"></a>
@@ -181,7 +181,7 @@ Trace ID: O7-REQ-b6140b6c-ca2c-4734-84ce-7963f9385fff
 - 适用条件：某 surface 不支持 preview、rollback、持久化或完整回执。
 - 要求：该 surface 必须明确收窄能力，不得以加载配置、请求已发送或表面成功暗示未被 authority 支持的恢复或持久性保证。
 - 上位承诺：2.3、3 范围。
-- 专业权威：[`Viewer 手册`](../../world-simulator/viewer/viewer-manual.manual.md) 与 [`world-simulator` 专业 PRD](../../world-simulator/prd.md)。
+- 专业权威：[`Viewer 手册`][r1] 与 [`world-simulator` 专业 PRD][r2]。
 - 验收：AC-PROMPT-005。
 
 <a id="req-prompt-006"></a>
@@ -200,7 +200,7 @@ Trace ID: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07
 - 适用条件：受支持的窗口、设备尺寸和文本输入场景。
 - 要求：目标 Agent、草稿、主动作、结果和恢复路径必须可达；输入法、焦点、换行、发送和高影响配置动作不得互相误触。未验证的历史快捷键或布局不得被写成当前保证。
 - 上位承诺：2.4。
-- 专业权威：[`Viewer 手册`](../../world-simulator/viewer/viewer-manual.manual.md) 与 [`world-simulator` 专业 PRD](../../world-simulator/prd.md)。
+- 专业权威：[`Viewer 手册`][r1] 与 [`world-simulator` 专业 PRD][r2]。
 - 验收：AC-PROMPT-006。
 
 <a id="req-prompt-007"></a>
@@ -218,7 +218,7 @@ Trace ID: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd
 - 适用条件：编辑期间 Agent 绑定、转让、撤销、owner/组织授权或玩家控制资格发生变化。
 - 要求：入口必须先按 `blocked/control-lost` 或等价语义处理；草稿只能保持未提交并显示 authority-safe 原因，不得展示最新权威值/差异，也不得提供提交、重放或转移旧草稿的路径。
 - 上位承诺：2.5 并发变更与过期草稿。
-- 专业权威：[`world-simulator` Agent/鉴权合同](../../world-simulator/prd.md) 与 [`world-runtime` 专业 PRD](../../world-runtime/prd.md)。
+- 专业权威：[`world-simulator` Agent/鉴权合同][r2] 与 [`world-runtime` 专业 PRD][r4]。
 - 验收：AC-PROMPT-007。
 
 <a id="req-prompt-008"></a>
@@ -236,7 +236,7 @@ Trace ID: O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159
 - 适用条件：控制/授权仍有效，但当前生效 Prompt/目标被其他合法 authority 改变。
 - 要求：入口必须保留本地草稿并明确 stale/needs-refresh，展示允许披露的最新值和变化原因，提供受支持的差异、刷新/重载、重新编辑或放弃路径；不得静默合并、覆盖、自动重试或把草稿表示为 applied。
 - 上位承诺：2.5。
-- 专业权威：[`world-simulator` 专业 PRD](../../world-simulator/prd.md)、[`world-runtime` 专业 PRD](../../world-runtime/prd.md)。
+- 专业权威：[`world-simulator` 专业 PRD][r2]、[`world-runtime` 专业 PRD][r4]。
 - 验收：AC-PROMPT-008。
 
 <a id="req-prompt-009"></a>
@@ -254,7 +254,7 @@ Trace ID: O7-REQ-92124092-6021-49e4-8def-33038e20b637
 - 适用条件：玩家提交编辑草稿，或提交期间再次发生竞态。
 - 要求：提交必须重新校验目标、控制资格、当前生效值和适用授权；竞态只能呈现 authority 的一个真实 accepted/applied/rejected/blocked/stale 结果，不得乐观显示成功、静默重试或重复提交。
 - 上位承诺：2.5。
-- 专业权威：[`world-runtime` 专业 PRD](../../world-runtime/prd.md) 与 [`testing` 专业 PRD](../../testing/prd.md)。
+- 专业权威：[`world-runtime` 专业 PRD][r4] 与 [`testing` 专业 PRD](../../testing/prd.md)。
 - 验收：AC-PROMPT-009。
 
 <a id="req-prompt-010"></a>
@@ -272,7 +272,7 @@ Trace ID: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245
 - 适用条件：出现非 `control-lost` 的 rejected/blocked 或受支持恢复失败。
 - 要求：入口必须保留玩家可理解的原因摘要和真实下一步，例如重新鉴权、刷新、修正输入、选择受支持模式或稍后重试；不得用静默 fallback、假成功或无边界等待代替恢复。
 - 上位承诺：2.3、2.5。
-- 专业权威：[`Viewer 手册`](../../world-simulator/viewer/viewer-manual.manual.md)、[`world-runtime` 专业 PRD](../../world-runtime/prd.md) 与 [`world-simulator` 专业 PRD](../../world-simulator/prd.md)。
+- 专业权威：[`Viewer 手册`][r1]、[`world-runtime` 专业 PRD][r4] 与 [`world-simulator` 专业 PRD][r2]。
 - 验收：AC-PROMPT-010。
 
 <a id="req-prompt-011"></a>
@@ -290,7 +290,7 @@ Trace ID: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c
 - 适用条件：专业 authority 已确认本次 Prompt/目标变更实际应用，但没有另行确认永久保存或其他入口同步。
 - 要求：入口可以显示 `applied`，但必须把它限定为当前 authority 声明的本次应用范围；除非有对应 authority 证据，不得把 applied 外推为永久保存、跨会话持久化或跨入口同步。
 - 上位承诺：2.3、3 范围。
-- 专业权威：[`world-simulator` 专业 PRD](../../world-simulator/prd.md)、[`world-runtime` 专业 PRD](../../world-runtime/prd.md)。
+- 专业权威：[`world-simulator` 专业 PRD][r2]、[`world-runtime` 专业 PRD][r4]。
 - 验收：AC-PROMPT-011。
 
 ## 3. 范围
@@ -477,7 +477,7 @@ Trace refs: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c；承接[REQ-PROMPT-011]
 
 ## 全量语义追踪
 
-> **表注：** 下表各行除主责切点外均共同联合 [`Viewer 手册`](../../world-simulator/viewer/viewer-manual.manual.md) 与 [§9 验收追踪](#9-验收追踪) 对应专业 authority 取证；`验证证据` 列标“同表首追踪要求”的行均核对本专题对应 REQ、AC、配对 design 与专业 authority 的可导航追踪证据。
+> **表注：** 下表各行除主责切点外均共同联合 [`Viewer 手册`][r1] 与 [§9 验收追踪](#9-验收追踪) 对应专业 authority 取证；`验证证据` 列标“同表首追踪要求”的行均核对本专题对应 REQ、AC、配对 design 与专业 authority 的可导航追踪证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -494,3 +494,8 @@ Trace refs: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c；承接[REQ-PROMPT-011]
 | [REQ-PROMPT-011](#req-prompt-011) / [AC-PROMPT-011](#ac-prompt-011) | `producer_system_designer` | [world-simulator/prd](../../world-simulator/prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
 
 [acpc-url-1]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3551-L3636
+[r1]: ../../world-simulator/viewer/viewer-manual.manual.md
+[r2]: ../../world-simulator/prd.md
+[r4]: ../../world-runtime/prd.md
+[r5]: agent-conversation-and-prompt-control.design.md
+[r6]: https://github.com/nil-studio/oasis7/pull/3686

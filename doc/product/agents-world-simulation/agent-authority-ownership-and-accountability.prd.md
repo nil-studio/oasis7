@@ -8,11 +8,11 @@
 - 上位产品 PRD：[prd.md](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)
+- 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`][r4]、[`doc/world-simulator/prd.md`][r3]
 - 配套专业系统设计：[`Indirect Control Agency Execution and Continuation`](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-010)（DES-WR-IA-010..012，授权范围、待决行动复核与责任因果映射）
 - Last reviewed：2026-12-17
 
-本文定义玩家或组织如何为 Agent 设定并持续管理自治与委托：授权如何持续、待决行动如何受授权变化影响、Agent 如何提出异议，以及结果如何归因。Agent 的取得、维护、容量、转让条件与关联经济权利由[世界规则与玩法系统的 Agent 资产专题](../world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#agent-asset-economy)负责；本专题不重新规定这些经济条件，也不定义 runtime 状态机、授权字段、签名、模型行为、界面、数值成本或测试步骤。跨组件 technical authority、pending-action recheck 与 receipt 因果边界见配套专业系统设计。
+本文定义玩家或组织如何为 Agent 设定并持续管理自治与委托：授权如何持续、待决行动如何受授权变化影响、Agent 如何提出异议，以及结果如何归因。Agent 的取得、维护、容量、转让条件与关联经济权利由[世界规则与玩法系统的 Agent 资产专题][r1]负责；本专题不重新规定这些经济条件，也不定义 runtime 状态机、授权字段、签名、模型行为、界面、数值成本或测试步骤。跨组件 technical authority、pending-action recheck 与 receipt 因果边界见配套专业系统设计。
 
 ## 设计适用性与生命周期闭合
 
@@ -26,7 +26,7 @@
 
 玩家经营的不是只能逐项等待确认的遥控单位，也不是无法纠正的黑箱。一个 Agent 可在玩家选择的高自治或有界授权模式下持续推进世界目标；玩家始终能理解授权范围、主要风险、实际结果与下一次纠正或撤销机会。
 
-Agent 的稳定身份、来源和已影响世界的历史不能被交易、组织重组或竞争损失洗除。授权、控制权变化和责任必须在同一条可审计世界因果链中表达；经济转让的条件与持续义务由[世界规则与玩法系统的 Agent 资产专题](../world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#agent-asset-economy)拥有。
+Agent 的稳定身份、来源和已影响世界的历史不能被交易、组织重组或竞争损失洗除。授权、控制权变化和责任必须在同一条可审计世界因果链中表达；经济转让的条件与持续义务由[世界规则与玩法系统的 Agent 资产专题][r1]拥有。
 
 ## 2. 授权与自治边界
 
@@ -65,7 +65,7 @@ Agent 的稳定身份、来源和已影响世界的历史不能被交易、组�
 
 ## 5. 范围与权威边界
 
-产品层定义 `自治或授权范围 -> Agent 建议/异议 -> owner 或组织决定 -> 权威世界校验 -> receipt 与责任归因 -> 纠正、撤销或恢复` 的玩家和制度语义；资产取得、团队扩张、经济转让和持续经营由[世界规则与玩法系统的 Agent 资产专题](../world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#agent-asset-economy)提供组合前提。
+产品层定义 `自治或授权范围 -> Agent 建议/异议 -> owner 或组织决定 -> 权威世界校验 -> receipt 与责任归因 -> 纠正、撤销或恢复` 的玩家和制度语义；资产取得、团队扩张、经济转让和持续经营由[世界规则与玩法系统的 Agent 资产专题][r1]提供组合前提。
 
 `game` 拥有玩法成长、团队成本与反支配平衡；`world-runtime` 拥有授权、转让、执行、receipt、审计与恢复的确定性规则；`world-simulator` 拥有 Agent 行为、Prompt、provider 与玩家 surface；QA 拥有具体证据和验证方法。产品层不以本承诺声称任何机制当前已实现或可对外发布。
 
@@ -88,7 +88,7 @@ Trace ID: O7-REQ-bd548350-7fce-4026-aeec-5b26a10b86ad
 - 设计验证方法：[AD01 授权与额度方法](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-authority)连接原 CF 方法验证拆分、并发、重试、重连及 owner 切换。
 - 实现状态：部分实现
 - 实现与验证依据：[grant/source/object/period 累计键](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/agent_delegation.rs#L95-L103)、[来源与不重置额度约束](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/agent_delegation.rs#L159-L245)及[剩余额度投影](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/agent_delegation.rs#L640-L662)确认 starter-owner native 电力 grant 子集（`organization_source_unsupported` 明确拒绝组织 issuer）；[扣账/重试及失效复核与并发测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/agent_delegation.rs#L275-L397)（含同文件 L548）已审读，相关交付溯源见 [#4349](https://github.com/nil-studio/oasis7/issues/4349)；并随 [#9838](https://github.com/nil-studio/oasis7/issues/9838)（[#9885](https://github.com/nil-studio/oasis7/pull/9885) `e6d053c5`、[#9920](https://github.com/nil-studio/oasis7/pull/9920) `8a5cbac1`、[#10094](https://github.com/nil-studio/oasis7/pull/10094) `6c44d05c`）落地工业 `StandingPolicyV1` 提交边界与关联 `CapabilityGrantV2` 累计余量/硬护栏原子联检及零扣费 `StandingPolicyEscalated` 升级。
-- 核对日期与基线：2026-11-05 设计 `B-b365` / 2026-10-17 实现 `B-3c0a`（[同本节共同基线](#auth-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-11-05 设计 `B-b365` / 2026-10-17 实现 `B-3c0a`（[同本节共同基线][r2]，静态审读环境，未执行验收）。
 - 剩余范围：接入真实个人/组织 issuer 与代表原件、全部来源 resolver 与效果写者、原累计账和当前读面，取得同候选跨入口与拆分/并发/重连/切换实际证据；新来源须先有原专业 authority 与适配，不通过字符串或通用额度旁路。
 - 要求：当玩家或组织提前授权会消耗资源、占用容量、转移权利或累积风险的行动时，产品必须让玩家知道授权的对象范围、来源、有效期和剩余额度；拆分、并发、重试、重连或控制权切换不得扩大同一授权。
 - 验收：[AC-AGENT-AUTH-001](#ac-agent-auth-001)。
@@ -111,7 +111,7 @@ Trace ID: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a
 - 设计验证方法：[AD04–AD07 处置与历史方法](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-owner)覆盖转让、退休/报废、未知恢复及三端连续性。
 - 实现状态：未核实
 - 实现与验证依据：[真实 claim 终态核验与退款](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/agent_claim_terminal_publication.rs#L30-L78)及[终态安装移除当前 claim](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/agent_claim_terminal_publication.rs#L225-L244)、[不可回退 generation identity 安装](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/capability_authorization_admin.rs#L136-L183)不能将释放/重认领等同于经济转让或退休/报废；[重配置 ack](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/viewer/runtime_live/control_plane/prompt_control_enhanced.rs#L590-L635)虽有版本与更新主体/时点但属 runtime-instance（`persistence/sync=None`），尚未核到处置后旧配置、来源、责任和既有结果的玩家历史 reader。
-- 核对日期与基线：2026-11-05 设计 `B-b365` / 2026-10-17 实现 `B-8a9d`（[同本节共同基线](#auth-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-11-05 设计 `B-b365` / 2026-10-17 实现 `B-8a9d`（[同本节共同基线][r2]，静态审读环境，未执行验收）。
 - 剩余范围：按首版经济政策候选与领域合同（待原 owner 评审采纳）实施正式入口、完整资产/义务来源、权威 Begin guard 与 Final 控制来源/全部 fence、原配置受控持久归档与三端当前历史 reader，同候选证明原私有记录不泄漏、既有结果与责任不改写且未实现入口如实不可用。
 - 要求：Agent 转让、重配置、退休或报废后，产品必须把新 owner 的生效点与既有身份、来源、审计历史和已生效世界结果区分呈现，不得以处置抹除责任或历史。
 - 验收：[AC-AGENT-AUTH-002](#ac-agent-auth-002)。
@@ -126,7 +126,7 @@ Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a；承接[REQ-AGENT-AUTH-
 
 ### 6.1 叶级 owner、authority、evidence 与 test tier 追踪
 
-> **表注：** 下表不将产品语义等同于当前实现、支持或发布结论；各行均共同关联 [`world-runtime PRD`](../../world-runtime/prd.md)（`PRD-WORLD_RUNTIME-001/031/033`）、[`world-simulator PRD`](../../world-simulator/prd.md)（`PRD-WORLD_SIMULATOR-016`）与 [`testing PRD`](../../testing/prd.md)（`PRD-TESTING-003`），测试层级均为 `test_tier_full`。后两行仅追踪 §6.2 组合验收中的对应叶级切片，完整组合的其他义务仍按 §6.2 与 §7 取得证据，不以叶级切片代签整个组合。
+> **表注：** 下表不将产品语义等同于当前实现、支持或发布结论；各行均共同关联 [`world-runtime PRD`][r4]（`PRD-WORLD_RUNTIME-001/031/033`）、[`world-simulator PRD`][r3]（`PRD-WORLD_SIMULATOR-016`）与 [`testing PRD`](../../testing/prd.md)（`PRD-TESTING-003`），测试层级均为 `test_tier_full`。后两行仅追踪 §6.2 组合验收中的对应叶级切片，完整组合的其他义务仍按 §6.2 与 §7 取得证据，不以叶级切片代签整个组合。
 
 | REQ / AC 关系 | 专业 owner 与真实边界 | 附加 PRD-ID | 专业权威（可导航） | 验证证据（应提供，不预示当前结果） | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
@@ -137,7 +137,7 @@ Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a；承接[REQ-AGENT-AUTH-
 
 ### 6.2 组合验收
 
-> **本节组合验收共同边界：** 各 `AC-*` 的“叶级关联”仅定位本组合中的相应叶级义务，完整组合仍以各条验收正文、本专题产品条款及 [§7 验收追踪](#7-验收追踪) 为准，不缩减异议、override、责任或恢复范围；涉及团队扩张、工业供给与经济转让的条目统一消费[世界规则与玩法系统的 Agent 资产专题](../world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#agent-asset-economy)的对应经济条件。
+> **本节组合验收共同边界：** 各 `AC-*` 的“叶级关联”仅定位本组合中的相应叶级义务，完整组合仍以各条验收正文、本专题产品条款及 [§7 验收追踪](#7-验收追踪) 为准，不缩减异议、override、责任或恢复范围；涉及团队扩张、工业供给与经济转让的条目统一消费[世界规则与玩法系统的 Agent 资产专题][r1]的对应经济条件。
 
 <a id="ac-1"></a>
 ### AC-1：两种自治模式的可读范围
@@ -213,3 +213,8 @@ Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a；承接[REQ-AGENT-AUTH-
 - 不定义 Agent 的模型架构、价值判断、记忆存储、Prompt patch、训练算法或 provider 准入。
 - 不决定具体战争、市场、组织或设施玩法平衡，也不将 owner override 扩张为越过世界规则、安全边界或他人权利的能力。
 - 不实现 Viewer 控件、告警、审批流、审计界面或测试脚本，也不声明当前发布或可玩性结论。
+
+[r1]: ../world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#agent-asset-economy
+[r2]: #auth-shared-review-baselines
+[r3]: ../../world-simulator/prd.md
+[r4]: ../../world-runtime/prd.md
