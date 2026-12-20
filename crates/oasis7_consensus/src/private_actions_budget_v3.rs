@@ -559,15 +559,13 @@ fn paid_private_actions_decode_unbound_matches_canonical_and_recovers() {
         .unwrap()
         .retain(wire.clone());
     assert_eq!(
-        PaidPrivateActions::decode_unbound(&raw, &other, &mut (4 * raw.len()), &mut || false)
-            .unwrap_err(),
-        DecodeError::WrongOwner
+        PaidPrivateActions::decode_unbound(&raw, &other, &mut (4 * raw.len()), &mut || false).err(),
+        Some(DecodeError::WrongOwner)
     );
     assert_eq!(other.used(), 0);
     assert_eq!(
-        PaidPrivateActions::decode_unbound(&raw, &pool, &mut (4 * raw.len()), &mut || true)
-            .unwrap_err(),
-        DecodeError::Cancelled
+        PaidPrivateActions::decode_unbound(&raw, &pool, &mut (4 * raw.len()), &mut || true).err(),
+        Some(DecodeError::Cancelled)
     );
     assert_eq!(pool.used(), raw.reserved_bytes());
 
