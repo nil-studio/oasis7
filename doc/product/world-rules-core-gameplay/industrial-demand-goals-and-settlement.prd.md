@@ -4,7 +4,7 @@
 
 - 所属产品模块：世界规则与玩法系统
 - 上位产品 PRD：[`prd.md`](prd.md)
-- 配套专业系统设计：[需求目标、承诺与匹配结算](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-authority)承接 REQ-SC31-001..008 / AC-SC31-001..009 的目标技术合同；[跨区物流与 escrow 结算](../../world-runtime/runtime/cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-001)承接 REQ-SC31-009 / AC-SC31-010..011；不代表实现或发布。
+- 配套专业系统设计：[需求目标、承诺与匹配结算][r14]承接 REQ-SC31-001..008 / AC-SC31-001..009 的目标技术合同；[跨区物流与 escrow 结算](../../world-runtime/runtime/cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-001)承接 REQ-SC31-009 / AC-SC31-010..011；不代表实现或发布。
 - 配对产品 design：[`industrial-demand-goals-and-settlement.design.md`][r5]
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
@@ -104,7 +104,7 @@ Trace ID: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[唯一目标与分层数量](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-authority)、[同切点预览及正常量子例](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-preview)明确目标 producer、原用途/current authority、T/累计承诺/C/P/D/X/F/R、原资源成本/容量和 `next_recheck`；未知保持具体来源边界，目标 claim 不成为第二物理余额。
+- 系统设计依据：[唯一目标与分层数量][r14]、[同切点预览及正常量子例](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-preview)明确目标 producer、原用途/current authority、T/累计承诺/C/P/D/X/F/R、原资源成本/容量和 `next_recheck`；未知保持具体来源边界，目标 claim 不成为第二物理余额。
 - 系统设计验证方法：[DG-M01](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m01)：固定同候选原生配方与真实输入用途，分别验证低于/等于/高于一个 quantum、完整资源费用来源、同 cut 与 preview 前后无效果。
 - 实现与验证依据：独立 goal authority、六数量层及 goal-specific 占用/机会成本/`next_recheck` 尚未实现（见[共同 `B-e908` 链（authority-root/private-goal/task-snapshot/task-quote-schema）](#sc31-shared-review-baselines)）。
 - 剩余范围：独立目标 producer、分层投影、原 quote/容量与正式来源接线及适用验收仍须交付。
@@ -122,7 +122,7 @@ Trace ID: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[目标支持矩阵](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-profile)与[fresh 接受](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-commit)定义普通输入交付的 full/reduced、准备/调运、hold、stop/defer 和显式补产；有限 G/U 维持原 2 iron 不可拆分政策，不将未声明能力写成当前可选。
+- 系统设计依据：[目标支持矩阵][r9]与[fresh 接受](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-commit)定义普通输入交付的 full/reduced、准备/调运、hold、stop/defer 和显式补产；有限 G/U 维持原 2 iron 不可拆分政策，不将未声明能力写成当前可选。
 - 系统设计验证方法：[DG-M02](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m02)：分别检查普通与 finite G/U 支持集、显式 full/reduced、同目标/异目标资源争用、原接受和无副作用拒绝。
 - 实现与验证依据：goal-scoped full/reduced/hold/stop/defer/supplemental 支持矩阵与选择尚未实现：[module-recipe-command](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/economy.rs#L129-L370)、[m4-plan-output](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs#L126-L150) 及[共同 `B-e908` 链（native-recipe-command/task-quote）](#sc31-shared-review-baselines)。
 - 剩余范围：目标能力发布、生产/物流与 goal allocation 同根接受、各入口支持集及适用验收仍须交付。
@@ -194,7 +194,7 @@ Trace ID: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[fresh 提交](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-commit)、[事务与恢复](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-recovery)逐边界重验目标、用途、库存、合法单位、产率、输出/物流/适用 terminal 容量；本 profile 采用 requote/原子拒绝，不新增隐式 pending 队列。
+- 系统设计依据：[fresh 提交](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-commit)、[事务与恢复][r15]逐边界重验目标、用途、库存、合法单位、产率、输出/物流/适用 terminal 容量；本 profile 采用 requote/原子拒绝，不新增隐式 pending 队列。
 - 系统设计验证方法：[DG-M06](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m06)：逐项漂移和 first-sink/arrival 竞态，核原世界/义务保留、无新 effect，目标恢复只 fresh 比较。
 - 实现与验证依据：goal/target/quantum/yield/terminal capacity 的专业报价承诺与重验尚未实现（见[共同 `B-e908` 链（authority-root/task-quote/task-quote-schema/native-recipe-command）](#sc31-shared-review-baselines)）。
 - 剩余范围：fresh source/authority 接入、所有执行边界的原子拒绝及适用验收仍须交付。
@@ -212,7 +212,7 @@ Trace ID: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[matching 单次键](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-matching)与[完整 generation 恢复](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-recovery)覆盖原 intent、source 归属、parent/child、处置、索引、journal/outbox；`commit_unknown` 查询原结果，replay 不调用业务或重复费用/结算。
+- 系统设计依据：[matching 单次键](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-matching)与[完整 generation 恢复][r15]覆盖原 intent、source 归属、parent/child、处置、索引、journal/outbox；`commit_unknown` 查询原结果，replay 不调用业务或重复费用/结算。
 - 系统设计验证方法：[DG-M07](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m07)：prepare/commit/响应/outbox 故障点、snapshot 加非空 journal、同/异 key、乱序及受支持 linked compensation；对账原账、目标量、closure 和 world root。
 - 实现与验证依据：同一工业 goal root/revision 的生产/交付/需求减少/surplus/reward/capacity-release 账本尚未实现：[restore](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/persistence.rs#L732-L766) 及[共同 `B-e908` 链（authority-root/recipe-write/logistics-write）](#sc31-shared-review-baselines)。
 - 剩余范围：共同事务/索引/schema/persistence/replay 实现及全部并发/恢复/补偿验收仍须交付。
@@ -230,7 +230,7 @@ Trace ID: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[正式消费者](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-consumers)与[共享预算](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-budget)将 World Service scoped source、Viewer E10、pure API 和 Agent 同源语义/当前读权/原请求恢复具体连接；实现时须发布真实 capability，不由 DTO 或静态图代签。
+- 系统设计依据：[正式消费者][r13]与[共享预算](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-budget)将 World Service scoped source、Viewer E10、pure API 和 Agent 同源语义/当前读权/原请求恢复具体连接；实现时须发布真实 capability，不由 DTO 或静态图代签。
 - 系统设计验证方法：[DG-M08][r10]：同 candidate/goal/cut 的真实三入口请求与世界结果、权限切换、limit/limit+1 和嵌套共享预算。
 - 实现与验证依据：同一专业 demand-goal 状态/六数量层/动作/blocker/recheck 的三入口权威投影尚未实现：[api-projection](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/world_service/projection.rs#L10-L140)、[viewer-projection](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L291-L375) 及[共同 `B-e908` 链（authority-root/private-goal/task-snapshot/task-quote-schema）](#sc31-shared-review-baselines)。
 - 剩余范围：正式 World Service/API reference/Agent skill/Viewer 接线、资源量测、全适用 parity 和玩家验收仍须交付。
@@ -399,7 +399,7 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2；声明：[REQ-SC31-009
 
 - 目标设计采用：[普通工业输入交付支持矩阵][r9]明确 full/reduced、partial matching、surplus hold、stop/defer 与一次显式 parent-linked supplemental；PR 采纳后作为该 profile 的实现输入。此前已采用的 native_regional_supply_use_v1 仍只有原不可拆分 2 iron 供应，不从普通 profile 继承新增动作。决策 owner 为 gameplay_designer、producer_system_designer 与原专业 owner；其他未声明 profile 的支持范围由其原 authority 独立确定。
 - 目标设计采用：普通 profile 的合法整数 batch、主/副产物及 recipe power 来自[原 recipe authority](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-preview)；费用/维护/物流/有限容量来自原正式来源，目标窗口来自受权用途与接受记录，漂移采用 fresh requote/原子拒绝且不新建 pending 队列。本次没有另定价格、产率、损耗、terminal admission、奖励或未来服务窗口数值。新领域政策尚未声明时保持对应能力不支持；现行 profile 的原 authority 缺失则 unknown/blocked。
-- 目标设计采用：[正式消费者与恢复合同](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-consumers)确定同源 World Service 读取、Viewer E10、pure API 和正式 Agent Skill 的状态/动作/current audience。编码、已发布 capability、各 writer/入口接线和[DG-M08 同候选验证][r10]是实施交付；本次专业设计存在不代表当前三入口可调用。
+- 目标设计采用：[正式消费者与恢复合同][r13]确定同源 World Service 读取、Viewer E10、pure API 和正式 Agent Skill 的状态/动作/current audience。编码、已发布 capability、各 writer/入口接线和[DG-M08 同候选验证][r10]是实施交付；本次专业设计存在不代表当前三入口可调用。
 
 [#3650](https://github.com/nil-studio/oasis7/issues/3650)及其配对设计工作只作为原产品文档提炼的历史来源，不作为上述专业选择已获批准或实现完成的证据。本批次新选择由本 PR 的目标设计评审/采纳承载；原 REQ/AC 和全部适用 required/full 保持不变。未来新增 profile、matching 边界、制度效果或经济政策时，须由原 authority 在该能力进入实现输入前另行决定，不能以本次普通输入交付覆盖其范围。
 
@@ -418,15 +418,15 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2；声明：[REQ-SC31-009
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-SC31-001](#req-sc31-001) / [AC-SC31-001](#ac-sc31-001) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-SC31-002](#req-sc31-002) / [AC-SC31-002](#ac-sc31-002) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-SC31-003](#req-sc31-003) / [AC-SC31-003](#ac-sc31-003) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-SC31-004](#req-sc31-004) / [AC-SC31-004](#ac-sc31-004) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-SC31-004](#req-sc31-004) / [AC-SC31-005](#ac-sc31-005) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-SC31-005](#req-sc31-005) / [AC-SC31-006](#ac-sc31-006) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required`；`test_tier_full` 覆盖 revision 链、部分匹配和持久化（沿用 §5.1） |
-| [REQ-SC31-006](#req-sc31-006) / [AC-SC31-007](#ac-sc31-007) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-SC31-007](#req-sc31-007) / [AC-SC31-008](#ac-sc31-008) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required`；`test_tier_full` 覆盖并发、跨窗口、恢复/replay/补偿（沿用 §5.1） |
-| [REQ-SC31-008](#req-sc31-008) / [AC-SC31-009](#ac-sc31-009) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-SC31-001](#req-sc31-001) / [AC-SC31-001](#ac-sc31-001) | `producer_system_designer` | [game/prd][r12] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-SC31-002](#req-sc31-002) / [AC-SC31-002](#ac-sc31-002) | `producer_system_designer` | [game/prd][r12] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-SC31-003](#req-sc31-003) / [AC-SC31-003](#ac-sc31-003) | `producer_system_designer` | [game/prd][r12] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-SC31-004](#req-sc31-004) / [AC-SC31-004](#ac-sc31-004) | `producer_system_designer` | [game/prd][r12] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-SC31-004](#req-sc31-004) / [AC-SC31-005](#ac-sc31-005) | `producer_system_designer` | [game/prd][r12] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-SC31-005](#req-sc31-005) / [AC-SC31-006](#ac-sc31-006) | `producer_system_designer` | [game/prd][r12] | 同表首追踪要求 | `test_tier_required`；`test_tier_full` 覆盖 revision 链、部分匹配和持久化（沿用 §5.1） |
+| [REQ-SC31-006](#req-sc31-006) / [AC-SC31-007](#ac-sc31-007) | `producer_system_designer` | [game/prd][r12] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-SC31-007](#req-sc31-007) / [AC-SC31-008](#ac-sc31-008) | `producer_system_designer` | [game/prd][r12] | 同表首追踪要求 | `test_tier_required`；`test_tier_full` 覆盖并发、跨窗口、恢复/replay/补偿（沿用 §5.1） |
+| [REQ-SC31-008](#req-sc31-008) / [AC-SC31-009](#ac-sc31-009) | `producer_system_designer` | [game/prd][r12] | 同表首追踪要求 | `test_tier_required` |
 | [REQ-SC31-009](#req-sc31-009) / [AC-SC31-010](#ac-sc31-010)、[AC-SC31-011](#ac-sc31-011) | `producer_system_designer` | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-04) | 同表首追踪要求 | `test_tier_full` |
 
 [r1]: ../../world-runtime/prd.md
@@ -440,3 +440,7 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2；声明：[REQ-SC31-009
 [r9]: ../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-profile
 [r10]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m08
 [r11]: ../../p2p/prd.md
+[r12]: ../../game/prd.md#3-player-facing-authority-boundary
+[r13]: ../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-consumers
+[r14]: ../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-authority
+[r15]: ../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-recovery

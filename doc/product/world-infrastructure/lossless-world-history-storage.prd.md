@@ -70,7 +70,7 @@
 
 新格式入口收到既有旧格式或不受支持的格式输入时，必须在任何写入前明确拒绝，并保持源目录与原材料不变；不能通过初始化、清空或替换目录消除不兼容。
 
-下列九项要求按上述范围适用。新格式自身的物理维护、历史读取、恢复和故障处理仍遵守相应要求；[同世界迁移](#req-lws-006)在后续实际变更已有世界时适用，旧格式导入与旧程序回退不作为新格式创建的前置条件。格式选择不改变原权威、独立故障域或服务资格。
+下列九项要求按上述范围适用。新格式自身的物理维护、历史读取、恢复和故障处理仍遵守相应要求；[同世界迁移][r28]在后续实际变更已有世界时适用，旧格式导入与旧程序回退不作为新格式创建的前置条件。格式选择不改变原权威、独立故障域或服务资格。
 
 按 [产品总纲](../../core/prd.md) 的分阶段演进基线，新格式世界的物理承载采用热/温/冷三层分离：Stage S1 单权威阶段中，在线热态仅维护当前有效世界快照与受控热窗口（已完成历史离开常驻内存工作集，不在状态树内重复维护双份历史或逐动作专用叶子存储），温态顺序提交与崩溃恢复由单一权威运行时闭环承载，冷态完整历史由检查点后台将已封存的提交与事件段无损压缩归档至内容寻址冷存储并建立区间清单索引；跨独立故障域的多副本共识持久（REQ-LWS-005 的多节点故障域能力）归入 Stage S2 多验证者阶段交付，不阻塞 Stage S1 单权威无损历史闭环。
 
@@ -134,10 +134,10 @@
 - 要求：任何存储优化后，系统必须保留足以恢复、解释和验证该范围全部世界事实与原请求处置的原始内容及依赖；状态、证明、控制安排、未完成工作或历史执行依赖缺失时不得声明完备。
 - 理由：玩家成果、历史责任和继续运行能力具有共同的保留边界，单一最新状态不能代表全部历史。
 - 上位承诺：[SC-3][r1]、[SC-6][r3]、[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)。
-- 专业权威：[完整保留集合](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-001)。
+- 专业权威：[完整保留集合][r26]。
 - 验收：[AC-LWS-001](#ac-lws-001)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[完整性与依赖闭包](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-001)承接保留范围、历史版本、必要内容与缺证拒绝；[新格式历史读取与恢复](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-read-recovery)承接首次接受后的全部历史位置及恢复依赖。
+- 系统设计依据：[完整性与依赖闭包](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-001)承接保留范围、历史版本、必要内容与缺证拒绝；[新格式历史读取与恢复][r11]承接首次接受后的全部历史位置及恢复依赖。
 - 实现状态：部分实现
 - 实现与验证依据：[正式已发布记录](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer_published.rs)及[正式归档读取][r7]有局部实现；初始设计交付只形成目标合同，尚无本要求完整运行证据。
 - 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为上述固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的静态持久/归档审读，未执行新格式 AC。
@@ -152,10 +152,10 @@
 - 要求：系统必须保留该世界已经接受的原始内容及世界、对象、请求、提交、签名与证明身份；后续物理优化须精确读回原字节，不能以语义近似、重新序列化、重签或摘要替换原内容，不能因共享扩大读写权限。新格式创建可以采用新的初始表示与标识；相邻检查点和事务的共同内容必须可共享，少量变化无需反复保存全部累计历史。
 - 理由：节省的是物理重复，使用者原来持有的证据和结果仍然有效。
 - 上位承诺：[SC-3][r1]、[SC-6][r3]。
-- 专业权威：[原字节与物理布局](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-002)。
+- 专业权威：[原字节与物理布局][r25]。
 - 验收：[AC-LWS-002](#ac-lws-002)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[无损共享、编码与兼容](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-002)规定已接受内容的物理转换和错误边界；[新格式对象模型](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-object-model)承接当前状态、追加历史与检查点的独立保存及跨代共享。
+- 系统设计依据：[无损共享、编码与兼容](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-002)规定已接受内容的物理转换和错误边界；[新格式对象模型][r18]承接当前状态、追加历史与检查点的独立保存及跨代共享。
 - 实现状态：部分实现
 - 实现与验证依据：[正式路径物理共享](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_distfs/src/controlled_authority/formal/physical.rs)已有按原内容读回的局部能力；[复制检查点存储](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_node/src/replication_checkpoint.rs)仍保存完整对象。它们不构成新格式当前状态与追加历史分离的交付或验收。
 - 核对日期与基线：2026-10-28；实现为同一固定版本的上述路径，静态审查，未运行新格式场景。
@@ -170,10 +170,10 @@
 - 要求：策略变化只能改变保存位置、访问成本和恢复加速程度，必须保持全部承诺历史的合法可读取与可重建性；旧请求、控制链和已确认结果不因离开热窗口变成不存在、失效或可重复执行。新格式必须支持将已完成历史移出常驻执行工作集，同时保留当前授权、去重和未完成工作；近期历史的热访问范围与恢复检查点的数量、密度分别控制和核对。新格式普通提交与保存不得因累计历史变长而无条件展开、扫描或深拷贝全部已提交历史；必要的去重和前驱核对仍可按所查记录有界读取冷历史。
 - 理由：运营者可以交换空间与时间，玩家的历史权益不随本机档位改变。
 - 上位承诺：[SC-2][r4]、[SC-3][r1]、[REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)。
-- 专业权威：[冷热分层与完整增量](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-003)。
+- 专业权威：[冷热分层与完整增量][r24]。
 - 验收：[AC-LWS-003](#ac-lws-003)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[归档和恢复加速边界](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-003)承接长期索引与历史定位；[新格式工作集](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-runtime-state)和[历史读取与恢复](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-read-recovery)承接当前状态与累计历史分离、独立热策略及检查点之间的恢复。
+- 系统设计依据：[归档和恢复加速边界](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-003)承接长期索引与历史定位；[新格式工作集][r12]和[历史读取与恢复][r11]承接当前状态与累计历史分离、独立热策略及检查点之间的恢复。
 - 实现状态：部分实现
 - 实现与验证依据：[正式保留规划][r6]及[归档应用](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention.rs)已覆盖部分结果、nonce、Agent intent 和事件；本 PR 不认定全部历史类别与角色分层已实现。
 - 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的静态归档审读，无新格式长期或跨角色运行。
@@ -188,10 +188,10 @@
 - 要求：系统仅可回收已证明不再被任何适用恢复、历史验证、正在进行的操作或合法读取依赖的表示；未确认提交、冻结/准备输入、回滚安全材料和未完成迁移必须保持可用。固定数量、文件年龄、TTL 或空间压力不能代替该证明。
 - 理由：正常维护应收敛多余占用，失败过程中应优先保住已确认成果与原请求的恢复路径。
 - 上位承诺：[SC-3][r1]、[SC-6][r3]、[SC-7][r2]。
-- 专业权威：[保护根与安全回收](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-004)。
+- 专业权威：[保护根与安全回收][r23]。
 - 验收：[AC-LWS-004](#ac-lws-004)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[终态核对、读者与回收事务](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-004)承接删除前证明、并发/未知保护与失败后的保留语义；[新格式提交发布](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-commit-publication)和[保留与回收](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-retention-gc)承接新格式根与未决材料的生命周期。
+- 系统设计依据：[终态核对、读者与回收事务](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-004)承接删除前证明、并发/未知保护与失败后的保留语义；[新格式提交发布][r16]和[保留与回收][r13]承接新格式根与未决材料的生命周期。
 - 实现状态：部分实现
 - 实现与验证依据：[既有正式物理回收](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_distfs/src/controlled_authority/formal/physical_gc.rs)已保护原逻辑对象并校验回收闭包；新格式提交、检查点、读者和未决材料的联合生命周期尚未交付。
 - 核对日期与基线：2026-10-28；实现静态审读为同一固定版本的上述回收入口，未执行新格式删除或故障测试。
@@ -205,11 +205,11 @@
 - 适用条件：共享数据、减少副本、调整节点角色或迁移持久内容。
 - 要求：优化后必须继续满足合法提交 profile 的独立故障域持久条件和旧写者隔离；共享物理内容不得把独立副本合并成同一失效点，归档、缓存或提供字节的服务不得取得新的提交/投票权。
 - 理由：较小的账面容量不能以更容易丢失已确认效果或产生双权威为代价。
-- 上位承诺：[SC-1](prd.md#sc-infra-001)、[SC-2][r4]、[REQ-DCS-003](distributed-consensus-and-state-availability.prd.md#req-dcs-003)。
-- 专业权威：[故障域与角色](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-005)。
+- 上位承诺：[SC-1][r30]、[SC-2][r4]、[REQ-DCS-003](distributed-consensus-and-state-availability.prd.md#req-dcs-003)。
+- 专业权威：[故障域与角色][r22]。
 - 验收：[AC-LWS-005](#ac-lws-005)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[单域优化与独立副本验证](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-005)承接共享范围、独立性与服务资格条件；[新格式保留与回收](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-retention-gc)保持原必要持久域和权威边界。
+- 系统设计依据：[单域优化与独立副本验证](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-005)承接共享范围、独立性与服务资格条件；[新格式保留与回收][r13]保持原必要持久域和权威边界。
 - 实现状态：部分实现
 - 实现与验证依据：[正式双端接口](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_distfs/src/controlled_authority/formal/endpoint.rs)提供现有基础；[生命周期记录](../../p2p/blockchain/persistent-world-node-lifecycle.runbook.md#存储与恢复边界)不代表本次优化后真实独立故障域验收。
 - 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 正式端点的静态审读，未执行新格式真实部署验收。
@@ -224,10 +224,10 @@
 - 要求：新格式世界重开后必须沿原身份核对已确认历史与未完成请求，不能自动重新初始化。实际迁移必须可核对原世界的完整历史和正在进行的操作；切换前保留可用旧表示，结果未知时续查同一迁移。回退只回到能理解全部已确认历史的受支持实现，不能撤销确认结果、重签旧证据、丢弃新历史或另建世界。
 - 理由：容量优化应是原世界的维护，不要求玩家重新获得资产或重做委托。
 - 上位承诺：[SC-3][r1]、[SC-6][r3]、[SC-7][r2]。
-- 专业权威：[兼容迁移与回退](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-006)。
+- 专业权威：[兼容迁移与回退][r21]。
 - 验收：[AC-LWS-006](#ac-lws-006)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[新格式创建与恢复](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-activation-recovery)承接首次创建后的同世界重开、未知结果和受支持范围；[迁移事务与原身份续做](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-006)继续承接实际既有世界迁移的切换与回退边界。
+- 系统设计依据：[新格式创建与恢复][r15]承接首次创建后的同世界重开、未知结果和受支持范围；[迁移事务与原身份续做](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-006)继续承接实际既有世界迁移的切换与回退边界。
 - 实现状态：部分实现
 - 实现与验证依据：[既有正式物理代](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_distfs/src/controlled_authority/formal/physical_generation.rs)提供分批维护与选择的局部基础；新格式首次创建后的身份核对、恢复与维护闭环尚未交付，已有物理代不证明旧数据导入能力。
 - 核对日期与基线：2026-10-28；实现静态审读为同一固定版本的上述存储路径，无新格式恢复或迁移运行。
@@ -242,10 +242,10 @@
 - 要求：在相同合法权威、版本、权限、资源和后续输入条件下，恢复必须延续与不中断分支一致的新请求、任务身份、模块行动时点和结算；历史读取/恢复只消费原已记录模型或外部结果，不重新请求模型、重复收费或重复派发已确认效果。尚未收敛的外部交付沿原幂等身份核对。新格式的执行优化必须保持每次提交的业务与控制状态一致，并区分未提交、已提交和结果未知；提交后的维护失败不撤销已确认结果。
 - 理由：可读旧状态之外，玩家还需要原委托继续执行；“至多一次”不能用全部拒绝来满足。
 - 上位承诺：[SC-7][r2]、[AC-DCS-002](distributed-consensus-and-state-availability.prd.md#ac-dcs-002)。
-- 专业权威：[恢复与继续运行](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-007)。
+- 专业权威：[恢复与继续运行][r20]。
 - 验收：[AC-LWS-007](#ac-lws-007)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[恢复路径及后续效果对照](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-007)承接原外部结果与续跑边界；[新格式历史恢复](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-read-recovery)、[提交发布](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-commit-publication)和[执行工作集](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-runtime-state)承接完整变化、未决状态与恢复后继续工作。
+- 系统设计依据：[恢复路径及后续效果对照](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-007)承接原外部结果与续跑边界；[新格式历史恢复][r11]、[提交发布][r16]和[执行工作集][r12]承接完整变化、未决状态与恢复后继续工作。
 - 实现状态：部分实现
 - 实现与验证依据：[正式恢复](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer_recovery.rs)已有精确候选/快照路径；[非空事件后缀合同](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)仍要求独立控制状态与续跑验证，本次未执行。
 - 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的静态恢复审读，无新格式业务/模块/外部交付运行。
@@ -260,10 +260,10 @@
 - 要求：系统必须区分未能开始、仍在进行、已完成但维护失败、结果未知与材料不可验证，保留适用原操作身份、已确认事实和真实下一步；不能把读限额解释为历史缺失，把写限额解释为已知未提交，或通过自动删历史解除限制。新格式的历史范围读取、同步和完整恢复分别受明确的工作量与峰值内存预算约束；较长操作可按已验证进度续做，不能因读取一小段历史而要求一次加载全部累计历史。新格式普通执行、保存与导出同样受预算约束；预算须在分配、解码或扩大并发前生效，覆盖单条大记录与并发叠加。取消或失败应释放不再需要的临时资源，同时保留原操作核对与恢复所需材料。
 - 理由：运营者能处理容量压力，玩家与 Agent 不会因错误反馈重做操作或误用陈旧状态。
 - 上位承诺：[SC-7][r2]、[REQ-DCS-005](distributed-consensus-and-state-availability.prd.md#req-dcs-005)。
-- 专业权威：[预算、背压与读取边界](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-008)。
+- 专业权威：[预算、背压与读取边界][r19]。
 - 验收：[AC-LWS-008](#ac-lws-008)。
 - 系统设计状态：已覆盖
-- 系统设计依据：[容量预留、降级与有界查询](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-008)承接未知保护和可观察结果；[新格式资源预算](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-resource-budgets)和[执行工作集](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-runtime-state)分别约束范围读取、同步、完整恢复与运行态开销。入口呈现复用既有 DCS 语义。
+- 系统设计依据：[容量预留、降级与有界查询](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-008)承接未知保护和可观察结果；[新格式资源预算][r17]和[执行工作集][r12]分别约束范围读取、同步、完整恢复与运行态开销。入口呈现复用既有 DCS 语义。
 - 实现状态：部分实现
 - 实现与验证依据：[正式材料读取](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_distfs/src/controlled_authority/formal/endpoint_committed_material.rs)和[保留规划][r6]有局部容量边界；统一写入/迁移/恢复与消费者结果尚未完成，无本条整体运行记录。
 - 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为固定 `2676c835cc50f12d7fd16a762eaa21f026ae79d4` 的局部预算静态审读，无新格式满盘或消费者验证。
@@ -279,9 +279,9 @@
 - 理由：运营者需要知道实际节省、代价和适用规模，避免容量被转移到未统计的目录或副本。
 - 上位承诺：[SC-2][r4]、[SC-3][r1]、[SC-7][r2]。
 - 专业权威：[度量与组合验证][r8]。
-- 验收：[AC-LWS-009](#ac-lws-009)。
+- 验收：[AC-LWS-009][r31]。
 - 系统设计状态：已覆盖
-- 系统设计依据：[容量、性能与证据范围](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-009)承接全生命周期口径；[新格式验证](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-validation)承接不同初始格式的同业务历史对照、增长、范围读取、执行工作集和恢复成本的独立判定。
+- 系统设计依据：[容量、性能与证据范围](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-009)承接全生命周期口径；[新格式验证][r14]承接不同初始格式的同业务历史对照、增长、范围读取、执行工作集和恢复成本的独立判定。
 - 实现状态：部分实现
 - 实现与验证依据：[现有存储 metrics](https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/storage_metrics.rs)提供部分尺寸与引用信息；[本地物理计量](../../../crates/oasis7_distfs/src/storage_inventory.rs)与[容量操作入口](../../world-runtime/runtime/formal-world-storage-efficiency.manual.md#v-lws-capacity)补充静止树的分域 inode 去重、allocated bytes 和不完整扫描报告；[离线 shadow 打包](../../world-runtime/runtime/formal-world-storage-efficiency.manual.md#v-lws-codec)可构建并精确读回相同对象命名空间的紧凑候选，提供源/目标 allocated 比较；它不激活、不删除源，不证明净释放。完整生命周期、真实独立端点与同业务历史容量收益仍未验证。
 - 核对日期与基线：2026-10-28；候选基线见 §4 注；既有实现依据仍为上述 metrics 与物理计量的固定审读范围，无新格式基准执行。
@@ -308,7 +308,7 @@
 - 给定：多阶段重复内容、大小不同的对象及受不同读权限保护的正式材料；新格式场景含多次少量状态变化及相邻检查点。
 - 当：共享、压缩、打包、重开并通过所有受影响的受权读面读取。
 - 则：相对于该世界已接受的材料，原字节、对象与提交身份、签名/证明校验相同；新格式的小变化场景减少重复保存的共同内容，全部历史仍可读取。损坏、截断、错配或不支持的表示被拒绝；共享不授予原无权限的读取。无收益内容保留原合法表示也可通过。
-- 证据边界：新格式以自身首次接受的历史为基线；旧数据导入和旧程序兼容不在新格式创建的验收范围，实际节省按 [AC-LWS-009](#ac-lws-009) 判定。
+- 证据边界：新格式以自身首次接受的历史为基线；旧数据导入和旧程序兼容不在新格式创建的验收范围，实际节省按 [AC-LWS-009][r31] 判定。
 
 <a id="ac-lws-003"></a>
 ### AC-LWS-003：越过热窗口后仍可核对原历史
@@ -380,15 +380,15 @@
 
 | 叶子要求 REQ | 上位承诺 | 专业 owner 与权威 | 验收场景 AC | 验证证据与测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-LWS-001](#req-lws-001) | [SC-3/完整恢复](prd.md#sc-infra-003) | `runtime_engineer`；[DES-LWS-001](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-001)；[新格式](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-read-recovery) | [AC-LWS-001](#ac-lws-001) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 完整历史恢复；新格式待执行。 |
-| [REQ-LWS-002](#req-lws-002) | [SC-6/同世界历史](prd.md#sc-infra-006) | `runtime_engineer`；[DES-LWS-002](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-002)；[新格式](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-object-model) | [AC-LWS-002](#ac-lws-002) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 原内容/身份及新格式共享；新格式待执行。 |
-| [REQ-LWS-003](#req-lws-003) | [SC-2/存储角色](prd.md#sc-infra-002)、[SC-3](prd.md#sc-infra-003) | `runtime_engineer`；[DES-LWS-003](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-003)；[新格式](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-runtime-state) | [AC-LWS-003](#ac-lws-003) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 独立热策略、工作集与深历史；新格式待执行。 |
-| [REQ-LWS-004](#req-lws-004) | [SC-3](prd.md#sc-infra-003)、[SC-7/服务恢复](prd.md#sc-infra-007) | `runtime_engineer`；[DES-LWS-004](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-004)；[新格式](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-retention-gc) | [AC-LWS-004](#ac-lws-004) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 实际崩溃、并发与安全回收；新格式待执行。 |
-| [REQ-LWS-005](#req-lws-005) | [SC-1/正式提交](prd.md#sc-infra-001)、[SC-2](prd.md#sc-infra-002) | `runtime_engineer`、`blockchain_ops_engineer`；[DES-LWS-005](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-005)；[新格式](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-retention-gc) | [AC-LWS-005](#ac-lws-005) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 真实独立故障域；新格式待执行。 |
-| [REQ-LWS-006](#req-lws-006) | [SC-6](prd.md#sc-infra-006)、[SC-7](prd.md#sc-infra-007) | `runtime_engineer`；[DES-LWS-006](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-006)；[新格式](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-activation-recovery) | [AC-LWS-006](#ac-lws-006) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 创建后重开及未知核对；既有世界迁移另按实际范围验证；新格式待执行。 |
-| [REQ-LWS-007](#req-lws-007) | [AC-DCS-002](distributed-consensus-and-state-availability.prd.md#ac-dcs-002) | `runtime_engineer`；[DES-LWS-007](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-007)；[新格式](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-read-recovery) | [AC-LWS-007](#ac-lws-007) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 业务、模块与外部效果续跑；新格式待执行。 |
-| [REQ-LWS-008](#req-lws-008) | [SC-7](prd.md#sc-infra-007) | `runtime_engineer`；[DES-LWS-008](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-008)；[新格式](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-resource-budgets) | [AC-LWS-008](#ac-lws-008) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 范围读取、同步、完整恢复及消费者；新格式待执行。 |
-| [REQ-LWS-009](#req-lws-009) | [SC-2](prd.md#sc-infra-002)、[SC-3](prd.md#sc-infra-003) | `runtime_engineer`、`blockchain_ops_engineer`、`qa_engineer`；[DES-LWS-009](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-009)；[新格式](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-validation) | [AC-LWS-009](#ac-lws-009) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 同业务历史容量与资源对照；新格式待执行。 |
+| [REQ-LWS-001](#req-lws-001) | [SC-3/完整恢复][r1] | `runtime_engineer`；[DES-LWS-001][r26]；[新格式][r11] | [AC-LWS-001](#ac-lws-001) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 完整历史恢复；新格式待执行。 |
+| [REQ-LWS-002][r29] | [SC-6/同世界历史][r3] | `runtime_engineer`；[DES-LWS-002][r25]；[新格式][r18] | [AC-LWS-002](#ac-lws-002) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 原内容/身份及新格式共享；新格式待执行。 |
+| [REQ-LWS-003](#req-lws-003) | [SC-2/存储角色][r4]、[SC-3][r1] | `runtime_engineer`；[DES-LWS-003][r24]；[新格式][r12] | [AC-LWS-003](#ac-lws-003) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 独立热策略、工作集与深历史；新格式待执行。 |
+| [REQ-LWS-004](#req-lws-004) | [SC-3][r1]、[SC-7/服务恢复][r2] | `runtime_engineer`；[DES-LWS-004][r23]；[新格式][r13] | [AC-LWS-004](#ac-lws-004) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 实际崩溃、并发与安全回收；新格式待执行。 |
+| [REQ-LWS-005](#req-lws-005) | [SC-1/正式提交][r30]、[SC-2][r4] | `runtime_engineer`、`blockchain_ops_engineer`；[DES-LWS-005][r22]；[新格式][r13] | [AC-LWS-005](#ac-lws-005) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 真实独立故障域；新格式待执行。 |
+| [REQ-LWS-006][r28] | [SC-6][r3]、[SC-7][r2] | `runtime_engineer`；[DES-LWS-006][r21]；[新格式][r15] | [AC-LWS-006](#ac-lws-006) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 创建后重开及未知核对；既有世界迁移另按实际范围验证；新格式待执行。 |
+| [REQ-LWS-007](#req-lws-007) | [AC-DCS-002](distributed-consensus-and-state-availability.prd.md#ac-dcs-002) | `runtime_engineer`；[DES-LWS-007][r20]；[新格式][r11] | [AC-LWS-007](#ac-lws-007) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 业务、模块与外部效果续跑；新格式待执行。 |
+| [REQ-LWS-008](#req-lws-008) | [SC-7][r2] | `runtime_engineer`；[DES-LWS-008][r19]；[新格式][r17] | [AC-LWS-008](#ac-lws-008) | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 范围读取、同步、完整恢复及消费者；新格式待执行。 |
+| [REQ-LWS-009][r27] | [SC-2][r4]、[SC-3][r1] | `runtime_engineer`、`blockchain_ops_engineer`、`qa_engineer`；[DES-LWS-009][r8]；[新格式][r14] | [AC-LWS-009][r31] | 两份适用设计的验证映射；`test_tier_required` 局部、`test_tier_full` 同业务历史容量与资源对照；新格式待执行。 |
 
 <a id="lws-evidence-scope"></a>
 ### 5.2 效果与证据范围
@@ -397,7 +397,7 @@
 
 既有复制检查点的运行世界证据与新格式世界的验收分开记录；前者不证明数据已迁移，后者不要求旧数据兼容。本专题尚无新格式完整业务与真实独立故障域的组合验收证据。原始命令、source/tested tree、配置、平台、实际结果和未覆盖项保存在实现 PR/验证记录；本地双目录、测试签名者、进程 SIGKILL 或合成执行环境分别只证明其实际范围。原生环境不完整的平台须报告不可用，不能用另一环境替代原工件来完成验收。
 
-容量比较至少覆盖状态变化少但提交多、活跃实体持续增长、长业务与控制历史、大型执行工件、归档边界和适用维护中断等不同数据形态。必须统计完整节点与独立持久端的真实物理范围；同域复用只计一次，独立副本分别计入，缺失数据保留不可用状态。具体计量、规模和阈值分别由[新格式验证](../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-validation)与[既有格式验证][r8]确定。
+容量比较至少覆盖状态变化少但提交多、活跃实体持续增长、长业务与控制历史、大型执行工件、归档边界和适用维护中断等不同数据形态。必须统计完整节点与独立持久端的真实物理范围；同域复用只计一次，独立副本分别计入，缺失数据保留不可用状态。具体计量、规模和阈值分别由[新格式验证][r14]与[既有格式验证][r8]确定。
 
 完备性、存储收益、读取/恢复性能、故障域保障和消费者体验分别判定。局部 required 通过不降低上位 `test_tier_full`、真实部署或服务资格要求；终止进程不等于掉电实验，本机端点模拟不等于独立故障域。公开 claim 继续由[根 README](../../../README.md)与发行权威决定。
 
@@ -431,10 +431,10 @@
 
 | 尚需确定的问题 | 影响与决策 role | 所需信息、解决触发和临时边界 |
 | --- | --- | --- |
-| 各实际世界的必要内容占比与重复来源是多少？ | [REQ-LWS-002](#req-lws-002)、[REQ-LWS-009](#req-lws-009)；runtime/ops/QA。 | 在选择默认策略前测量同负载全路径；未测量不公布节省比例或扩大默认范围。 |
+| 各实际世界的必要内容占比与重复来源是多少？ | [REQ-LWS-002][r29]、[REQ-LWS-009][r27]；runtime/ops/QA。 | 在选择默认策略前测量同负载全路径；未测量不公布节省比例或扩大默认范围。 |
 | 哪些旧版本可提供完整控制状态和原历史工件？ | [REQ-LWS-001](#req-lws-001)、[REQ-LWS-003](#req-lws-003)、[REQ-LWS-007](#req-lws-007)；runtime/WASM 专业 owner 与 QA。 | 减少完整快照前逐版本验证依赖与续跑；不完整旧区间保留可证明的材料，不推断补齐。 |
-| 哪些新旧程序与存储表示组合可安全迁移/回退？ | [REQ-LWS-002](#req-lws-002)、[REQ-LWS-006](#req-lws-006)；runtime/发行专业 owner 与 QA。 | 仅在实际既有世界迁移范围内，开放前完成兼容和中断矩阵；新格式创建不依赖该独立范围。 |
-| 生产容量预留、冷读取和恢复目标怎样设定？ | [REQ-LWS-008](#req-lws-008)、[REQ-LWS-009](#req-lws-009)；ops/runtime/QA。 | 根据实际世界、设备和业务负载确定预算；默认值不构成所有规模 SLO，不通过删历史满足目标。 |
+| 哪些新旧程序与存储表示组合可安全迁移/回退？ | [REQ-LWS-002][r29]、[REQ-LWS-006][r28]；runtime/发行专业 owner 与 QA。 | 仅在实际既有世界迁移范围内，开放前完成兼容和中断矩阵；新格式创建不依赖该独立范围。 |
+| 生产容量预留、冷读取和恢复目标怎样设定？ | [REQ-LWS-008](#req-lws-008)、[REQ-LWS-009][r27]；ops/runtime/QA。 | 根据实际世界、设备和业务负载确定预算；默认值不构成所有规模 SLO，不通过删历史满足目标。 |
 | 真实独立故障域和归档位置如何获得同窗口证据？ | [REQ-LWS-005](#req-lws-005)；ops/P2P 专业 owner 与 QA。 | 降低本机保存量或切换实际部署前完成独立取回及隔离验证；本机模拟仅作为局部协议证据。 |
 
 [r1]: prd.md#sc-infra-003
@@ -447,3 +447,24 @@
 [r7]: https://github.com/nil-studio/oasis7/blob/2676c835cc50f12d7fd16a762eaa21f026ae79d4/crates/oasis7/src/runtime/world/formal_retention.rs
 [r9]: #lws-evidence-scope
 [r10]: #lws-experience
+[r11]: ../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-read-recovery
+[r12]: ../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-runtime-state
+[r13]: ../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-retention-gc
+[r14]: ../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-validation
+[r15]: ../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-activation-recovery
+[r16]: ../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-commit-publication
+[r17]: ../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-resource-budgets
+[r18]: ../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-object-model
+[r19]: ../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-008
+[r20]: ../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-007
+[r21]: ../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-006
+[r22]: ../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-005
+[r23]: ../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-004
+[r24]: ../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-003
+[r25]: ../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-002
+[r26]: ../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-001
+[r27]: #req-lws-009
+[r28]: #req-lws-006
+[r29]: #req-lws-002
+[r30]: prd.md#sc-infra-001
+[r31]: #ac-lws-009

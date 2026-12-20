@@ -35,8 +35,8 @@ SC-25 的 capability/cutover/五类旧工作补充条款在排版上紧随 SC-26
 | [SC-4](prd.md#sc-4) | 无复用相邻叶子（见表注）。 | 追踪验收判据：要求到专业 PRD-ID 与真实证据可回链，由 §5.1 owner 负责；不是新增玩法功能。 |
 | [SC-5](prd.md#sc-5) | [REQ-WR-IA-001](indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)（Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185）；[REQ-WR-IA-003](indirect-control-agency-and-continuation.prd.md#req-wr-ia-003)（Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376） | [canonical 替代比较](#root-sc5-altcompare)；[替代的明确授权与无效果预览](#root-sc5-altauth)；[替代失效与单次结果](#root-sc5-altrepeat)。|
 | [SC-6](prd.md#sc-6) | [REQ-WR-IA-001](indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)（Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185）；[REQ-WR-IA-002](indirect-control-agency-and-continuation.prd.md#req-wr-ia-002)（Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63）；[REQ-WR-IA-003](indirect-control-agency-and-continuation.prd.md#req-wr-ia-003)（Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376）；[REQ-WR-PE-002](playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002)（Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1） | 同表首默认组合验收。 |
-| [SC-7](prd.md#sc-7) | 无复用相邻叶子（见表注）。 | [持续的单一权威时间线](#root-sc7-time)；[跨粒度物理真值一致](#root-sc7-scale)。|
-| [SC-8](prd.md#sc-8) | 无复用相邻叶子（见表注）。 | [Data 授权的可读预览](#root-sc8-dataread)；[Data 中途失效与合法结算](#root-sc8-datacommit)；[Data 重试与历史 provenance](#root-sc8-datareplay)。|
+| [SC-7][r17] | 无复用相邻叶子（见表注）。 | [持续的单一权威时间线](#root-sc7-time)；[跨粒度物理真值一致](#root-sc7-scale)。|
+| [SC-8][r12] | 无复用相邻叶子（见表注）。 | [Data 授权的可读预览](#root-sc8-dataread)；[Data 中途失效与合法结算](#root-sc8-datacommit)；[Data 重试与历史 provenance](#root-sc8-datareplay)。|
 | [SC-9](prd.md#sc-9) | [REQ-WR-MW-001](mature-world-progression.prd.md#req-wr-mw-001)（Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce）；[REQ-WR-MW-002](mature-world-progression.prd.md#req-wr-mw-002)（Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182）；[REQ-WR-MW-004](mature-world-progression.prd.md#req-wr-mw-004)（Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026） | 同表首默认组合验收。 |
 | [SC-10](prd.md#sc-10) | [REQ-WR-MW-001](mature-world-progression.prd.md#req-wr-mw-001)（Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce）；[REQ-WR-PE-001](playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001)（Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3）；[REQ-FIRST-INDUSTRIAL-008](first-session-and-continuation.prd.md#req-first-industrial-008)（Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3） | 同表首默认组合验收。 |
 | [SC-11](prd.md#sc-11) | [REQ-FIRST-BRANCH-001](first-session-and-continuation.prd.md#req-first-branch-001)（Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1）；[REQ-FIRST-BRANCH-002](first-session-and-continuation.prd.md#req-first-branch-002)（Trace refs: O7-REQ-2e82fef6-bbb5-43b6-a7d0-833905e8e8a3）；[REQ-WR-IA-002](indirect-control-agency-and-continuation.prd.md#req-wr-ia-002)（Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63） | 同表首默认组合验收（含外推边界）。 |
@@ -50,17 +50,17 @@ SC-25 的 capability/cutover/五类旧工作补充条款在排版上紧随 SC-26
 | [SC-19](prd.md#sc-19) | [REQ-WR-CC-003](chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003)（Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168）；[REQ-WR-GCB-006](governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-006)（Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8） | 复用 CC-003 的 [AC-6](chartered-conflict-soft-seasons-and-recovery.prd.md#ac-6)（containment、禁止 reset/历史重写/选择性 bailout）与 [AC-7](chartered-conflict-soft-seasons-and-recovery.prd.md#ac-7)（恢复结果与下一步），并保留 GCB-006 的高影响动作边界；不另发危机身份。 |
 | [SC-20](prd.md#sc-20) | [REQ-FIRST-INDUSTRIAL-005](first-session-and-continuation.prd.md#req-first-industrial-005)（Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48） | [工业任务的投入与结果处置](#root-sc20-jobdispose)；[工业任务续接与因果换向](#root-sc20-jobcontinue)。|
 | [SC-21](prd.md#sc-21) | [REQ-FIRST-INDUSTRIAL-003](first-session-and-continuation.prd.md#req-first-industrial-003)（Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51）；[REQ-SC31-002](industrial-demand-goals-and-settlement.prd.md#req-sc31-002)（Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060）；[REQ-SC31-003](industrial-demand-goals-and-settlement.prd.md#req-sc31-003)（Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0）；[REQ-SC31-004](industrial-demand-goals-and-settlement.prd.md#req-sc31-004)（Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3） | [批次适用与已到达输入](#root-sc21-batch)；[多输入 join 与 partial kit](#root-sc21-join)；[共享容量公平分配与重评](#root-sc21-capacity)；[端到端 service window](#root-sc21-service)；[冻结计划与实际诊断归因](#root-sc21-diagnostic)；[合法执行单位与 partial recipe](#root-sc21-quantum)；[同 cycle 多输出原子结算](#root-sc21-fanout)；[有限缓冲与背压](#root-sc21-backpressure)；[工业 cutover 的旧工作处置](#root-sc21-cutover)；[有限终端账本与失效处置](#root-sc21-terminal)。source/refinement→handoff 的既有准备义务复用 FIRST-INDUSTRIAL-003；跨阶段组合仍须全部满足。 |
-| [SC-22](prd.md#sc-22) | 无复用相邻叶子（见表注）。 | [维护与停机的受支持选择](#root-sc22-maintchoice)；[维护 unknown 的提交边界](#root-sc22-maintunknown)。|
+| [SC-22][r16] | 无复用相邻叶子（见表注）。 | [维护与停机的受支持选择](#root-sc22-maintchoice)；[维护 unknown 的提交边界](#root-sc22-maintunknown)。|
 | [SC-23](prd.md#sc-23) | [REQ-FIRST-INDUSTRIAL-002](first-session-and-continuation.prd.md#req-first-industrial-002)（Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95）；[REQ-FIRST-INDUSTRIAL-005](first-session-and-continuation.prd.md#req-first-industrial-005)（Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48） | [建设报价身份与承诺包](#root-sc23-buildquote)；[四类建设 power mode 边界](#root-sc23-buildpower)。|
 | [SC-24](prd.md#sc-24) | [REQ-FIRST-INDUSTRIAL-005](first-session-and-continuation.prd.md#req-first-industrial-005)（Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48） | [六状态配方准入](#root-sc24-recipestate)；[任务不可变配方版本与绑定](#root-sc24-recipeversion)；[配方生命周期六类工作处置](#root-sc24-recipedispose)。|
-| [SC-25](prd.md#sc-25) | 无复用相邻叶子（见表注）。 | [已建成工厂能力选择](#root-sc25-factorychoice)；[工业任务续接与因果换向](#root-sc20-jobcontinue) + [工业 cutover 的旧工作处置](#root-sc21-cutover)（组合复用，未新发工厂 cutover 身份）；[五类存量工作合法处置](#root-sc25-factorydispose)；[工厂状态与单次变更](#root-sc25-factorystate)。|
+| [SC-25][r11] | 无复用相邻叶子（见表注）。 | [已建成工厂能力选择](#root-sc25-factorychoice)；[工业任务续接与因果换向](#root-sc20-jobcontinue) + [工业 cutover 的旧工作处置](#root-sc21-cutover)（组合复用，未新发工厂 cutover 身份）；[五类存量工作合法处置](#root-sc25-factorydispose)；[工厂状态与单次变更](#root-sc25-factorystate)。|
 | [SC-26](prd.md#sc-26) | [REQ-FIRST-INDUSTRIAL-001](first-session-and-continuation.prd.md#req-first-industrial-001)（Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502）；[REQ-FIRST-INDUSTRIAL-002](first-session-and-continuation.prd.md#req-first-industrial-002)（Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95）；[REQ-FIRST-INDUSTRIAL-003](first-session-and-continuation.prd.md#req-first-industrial-003)（Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51）；[REQ-FIRST-INDUSTRIAL-004](first-session-and-continuation.prd.md#req-first-industrial-004)（Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2）；[REQ-FIRST-INDUSTRIAL-005](first-session-and-continuation.prd.md#req-first-industrial-005)（Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48）；[REQ-FIRST-INDUSTRIAL-006](first-session-and-continuation.prd.md#req-first-industrial-006)（Trace refs: O7-REQ-d0041aa9-1dfb-46a0-95e0-67417b39bfa3）；[REQ-FIRST-INDUSTRIAL-007](first-session-and-continuation.prd.md#req-first-industrial-007)（Trace refs: O7-REQ-df0617cf-2ab6-40ca-934b-f050d6a66812）；[REQ-FIRST-INDUSTRIAL-008](first-session-and-continuation.prd.md#req-first-industrial-008)（Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3） | 同表首默认组合验收。 |
 | [SC-27](prd.md#sc-27) | [REQ-FIRST-INDUSTRIAL-001](first-session-and-continuation.prd.md#req-first-industrial-001)（Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502）；[REQ-FIRST-INDUSTRIAL-005](first-session-and-continuation.prd.md#req-first-industrial-005)（Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48） | [同快照配方候选发现](#root-sc27-discover)。|
 | [SC-28](prd.md#sc-28) | [REQ-FIRST-INDUSTRIAL-002](first-session-and-continuation.prd.md#req-first-industrial-002)（Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95）；[REQ-FIRST-INDUSTRIAL-004](first-session-and-continuation.prd.md#req-first-industrial-004)（Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2）；[REQ-FIRST-INDUSTRIAL-005](first-session-and-continuation.prd.md#req-first-industrial-005)（Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48）；[REQ-WR-PE-002](playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002)（Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1）；[REQ-WR-PE-003](playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003)（Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07） | [完整代表性执行档案](#root-sc28-profile)。原 deterministic fixture 及正负情境为组合验收，未新发“测试样本功能”身份。 |
-| [SC-29](prd.md#sc-29) | 无复用相邻叶子（见表注）。 | [同目标双站点比较](#root-sc29-sitecompare)；[advisory topology 与建造前置分离](#root-sc29-siteadvisory)。因果换站点及五类旧工作还须满足本根的工业续接、能力cutover/存量保护；不因重连而绕过。 |
-| [SC-30](prd.md#sc-30) | 无复用相邻叶子（见表注）。 | [合法替代与 no_legal_substitute](#root-sc30-subchoice)；[替代决定与实际 conversion 分离](#root-sc30-subsettle)；[替代因果与防套利](#root-sc30-subcause)。|
+| [SC-29][r14] | 无复用相邻叶子（见表注）。 | [同目标双站点比较](#root-sc29-sitecompare)；[advisory topology 与建造前置分离](#root-sc29-siteadvisory)。因果换站点及五类旧工作还须满足本根的工业续接、能力cutover/存量保护；不因重连而绕过。 |
+| [SC-30][r10] | 无复用相邻叶子（见表注）。 | [合法替代与 no_legal_substitute](#root-sc30-subchoice)；[替代决定与实际 conversion 分离](#root-sc30-subsettle)；[替代因果与防套利](#root-sc30-subcause)。|
 | [SC-31](prd.md#sc-31) | [REQ-SC31-001](industrial-demand-goals-and-settlement.prd.md#req-sc31-001)（Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f）；[REQ-SC31-002](industrial-demand-goals-and-settlement.prd.md#req-sc31-002)（Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060）；[REQ-SC31-003](industrial-demand-goals-and-settlement.prd.md#req-sc31-003)（Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0）；[REQ-SC31-004](industrial-demand-goals-and-settlement.prd.md#req-sc31-004)（Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3）；[REQ-SC31-005](industrial-demand-goals-and-settlement.prd.md#req-sc31-005)（Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d）；[REQ-SC31-006](industrial-demand-goals-and-settlement.prd.md#req-sc31-006)（Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf）；[REQ-SC31-007](industrial-demand-goals-and-settlement.prd.md#req-sc31-007)（Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd）；[REQ-SC31-008](industrial-demand-goals-and-settlement.prd.md#req-sc31-008)（Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3）；[REQ-SC31-009](industrial-demand-goals-and-settlement.prd.md#req-sc31-009)（Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2） | 同表首默认组合验收。 |
-| [SC-32](prd.md#sc-32) | 无复用相邻叶子（见表注）。 | [native 制度互斥分类与冻结](#root-sc32-institution)；[唯一治理批准的制度试点](#root-sc32-pilot)；[owner-bound budget 玩家读面](#root-sc32-budgetread)；[预算与世界效果原子单次提交](#root-sc32-budgetcommit)。|
+| [SC-32][r9] | 无复用相邻叶子（见表注）。 | [native 制度互斥分类与冻结](#root-sc32-institution)；[唯一治理批准的制度试点](#root-sc32-pilot)；[owner-bound budget 玩家读面](#root-sc32-budgetread)；[预算与世界效果原子单次提交](#root-sc32-budgetcommit)。|
 | [SC-33](prd.md#sc-33) | [REQ-WR-PE-002](playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002)（Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1）；[REQ-WR-PE-003](playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003)（Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07） | [可选外部性 profile 与 legacy 边界](#root-sc33-extscope)；[外部性处置与其他事实隔离](#root-sc33-extdispose)。|
 | [SC-34](prd.md#sc-34) | [REQ-WR-GCB-001](governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)（Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b）；[REQ-WR-GCB-002](governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002)（Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06）；[REQ-WR-GCB-003](governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003)（Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595）；[REQ-WR-GCB-006](governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-006)（Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8）；[REQ-WR-ES-003](market-normal-state-and-emergency-supply.prd.md#req-wr-es-003)（Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1）；[REQ-WR-ES-004](market-normal-state-and-emergency-supply.prd.md#req-wr-es-004)（Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3）；[REQ-WR-MW-005](mature-world-progression.prd.md#req-wr-mw-005)（Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5）；[REQ-WR-PE-002](playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002)（Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1）；[REQ-WR-PE-003](playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003)（Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07）；[REQ-ENTRY-CANDIDATE-001](../player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001)（Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b）；[REQ-ENTRY-CLAIM-001](../player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001)（Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff）；[REQ-ENTRY-CLAIM-003](../player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003)（Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385） | 同表首默认组合验收。原 AR-4、MW-10/MW-12 为组合来源；公开 claim 服从 entry 主责和同候选专业证据。 |
 
@@ -72,7 +72,7 @@ SC-25 的 capability/cutover/五类旧工作补充条款在排版上紧随 SC-26
 > **本节状态卡共同基线与默认约定：**
 > - **未核实卡默认设计核对与基线日期约定**：凡标 `系统设计状态：未核实` 且未单列补充说明的卡片，其系统设计依据按所属 SC 固定对应下述共同设计核对——`SC-7`～`SC-8` 对应 `核对 A`、`SC-12` 对应 `核对 C`、`SC-16` 对应 `核对 A2`、`SC-20`～`SC-29` 对应 `核对 B`、`SC-32` 对应 `核对 D`。除 `B-d0b1` / `B-97ce`（`2026-10-18`）与 `B-197d`（`2026-11-17`，历史基线 `2026-10-17` `B-4844-e908`）外，其余各 `B-*` 静态审读基线核对日期均为 `2026-10-17`；已在`实现与验证依据`显式点明所属 `B-*` 共同链的卡片不再重复单列`核对日期与基线`行。
 > - **共同主责与任务边界**：各卡验收均沿用原 SC 适用条件、成败边界与 §5.1 测试层级，不创建新 AC 或缩小原文；精确专业分配/验证关系与实际验收由 §5.1 对应 owner 核定，不以根 SC 局部或历史结果代签。标 `系统设计状态：已覆盖` 的卡片（除另注日期外均为 `2026-10-19` 设计核对），对应专题 `§2.1` 与 `§11.1` 均按原 Trace ID 承接并列出目标验证（仅为设计覆盖，不提升实现状态）。各轮静态审读均限当前仓库默认/内置及已审正式路径（不含未提供的线上自定义 adapter/artifact），均为只读静态审读环境、未运行业务测试、模型、Runtime、GUI 或部署验收，测试定义与历史/skipped CI 不代签验收；`未实现` 与 `部分实现` 卡剩余范围均须在本卡完整适用范围内交付并验证，所列跟踪任务（`SC-5` 三卡对应 [#4867](https://github.com/nil-studio/oasis7/issues/4867)、`SC-21`/`SC-24` 工业工作图与配方生命周期十卡对应 [#4856](https://github.com/nil-studio/oasis7/issues/4856)、`SC-30` 替代三卡对应 [#4858](https://github.com/nil-studio/oasis7/issues/4858)）均为待安排实施，本状态审查不关闭对应任务。
-> - **共同设计核对（`未核实` 卡的系统设计依据）**：`核对 A`（[Runtime 事务模型](../../world-runtime/design.md#621-explicit-transaction-and-typed-delta-model)、[处置与幂等](../../world-runtime/design.md#622-disposition-and-idempotency-contract)、[M4 预览到承诺](../../world-simulator/m4/industrial-resource-flow-contract.design.md#64-预览到承诺的关联)；通用机制不自动构成跨粒度或 purpose/scope 精确承接）；`核对 A2`（[M4 预览到承诺](../../world-simulator/m4/industrial-resource-flow-contract.design.md#64-预览到承诺的关联)、[报价计算](../../world-simulator/m4/industrial-resource-flow-contract.design.md#industrial-quote-calculation-design)；区分预览/pending/Runtime 承诺并定位 owner 电力与账本计算，但尚无全资源/设施入队无 hold/顺位或全 quote 消费者 runway/风险恢复解释的精确反向分配与验证关系，不由相邻叶子或泛 SC-32 文字提升设计状态）；`核对 B`（[M4 工业设计 §6](../../world-simulator/m4/industrial-resource-flow-contract.design.md#industrial-quote-calculation-design)、[方案绑定](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)、[恢复映射](../../world-simulator/m4/industrial-resource-flow-contract.design.md#request-outcome-observation-separation)；分配表显式排除完整工业执行系统，未直接锚定对应 root SC）；`核对 C`（[玩法总纲设计](../../game/gameplay/gameplay-top-level-design.design.md#2-设计结构)、[间接控制设计](../../game/gameplay/gameplay-indirect-control-agency-contract.design.md#agency-interruption-hooks)；局部导航与恢复保证不构成该独立范围的精确反向分配与验证闭环）；`核对 D`（[Runtime 制度迁移](../../world-runtime/design.md#61-institution-migration-test)、[事务模型](../../world-runtime/design.md#621-explicit-transaction-and-typed-delta-model)；架构 current 不等于四类分类、唯一 pilot、owner/payer 读面与 budget 单次结算已获完整反向承接，泛 SC-32 条款不提升设计状态）。
+> - **共同设计核对（`未核实` 卡的系统设计依据）**：`核对 A`（[Runtime 事务模型][r7]、[处置与幂等](../../world-runtime/design.md#622-disposition-and-idempotency-contract)、[M4 预览到承诺][r6]；通用机制不自动构成跨粒度或 purpose/scope 精确承接）；`核对 A2`（[M4 预览到承诺][r6]、[报价计算][r3]；区分预览/pending/Runtime 承诺并定位 owner 电力与账本计算，但尚无全资源/设施入队无 hold/顺位或全 quote 消费者 runway/风险恢复解释的精确反向分配与验证关系，不由相邻叶子或泛 SC-32 文字提升设计状态）；`核对 B`（[M4 工业设计 §6][r3]、[方案绑定](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)、[恢复映射](../../world-simulator/m4/industrial-resource-flow-contract.design.md#request-outcome-observation-separation)；分配表显式排除完整工业执行系统，未直接锚定对应 root SC）；`核对 C`（[玩法总纲设计](../../game/gameplay/gameplay-top-level-design.design.md#2-设计结构)、[间接控制设计](../../game/gameplay/gameplay-indirect-control-agency-contract.design.md#agency-interruption-hooks)；局部导航与恢复保证不构成该独立范围的精确反向分配与验证闭环）；`核对 D`（[Runtime 制度迁移](../../world-runtime/design.md#61-institution-migration-test)、[事务模型][r7]；架构 current 不等于四类分类、唯一 pilot、owner/payer 读面与 budget 单次结算已获完整反向承接，泛 SC-32 条款不提升设计状态）。
 > - **`B-8a9d` / `B-6463` / `B-e27f`（2026-10-17）**：分别固定 `main` `8a9d6b78c6fc94f1676cb29537c7af97665c3d0d`（不含 `#4865` 未合入代码）、`6463975178f3d32ef6d8e19e14f0b24f1c7f9471`，或 PR #4844 `5d03f1fcda523b071c2d75f634165af344ca7b6b` + `main` `e27f4d990bc4d481097c003ff75afc582fd8f65d` 逐 Git blob 校验。其中：`B-8a9d` 下 SC-5 三卡范围均为正式 canonical/legacy chat 与第一方 native SDK（跨入口并发、权限收缩/替换、原请求到唯一 receipt 关联尚无专业实现闭包），共同审读链为 [chain-entry](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/viewer/runtime_live/control_plane/canonical_agent_chat.rs#L8-L131)、[private-route](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_private_goal.rs#L389-L431)、[sdk-tools](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_agent_harness/src/native_task_tools.rs#L41-L155)、[goal-ui](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_viewer/software_safe_src/viewer_canonical_goal_module.js#L1-L75)、[owner-admission](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/world_service/agent_chat.rs#L15-L140)、[chat-lifecycle](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/agent_intent.rs#L382-L639)、[intent-writer](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/world/agent_intent_publication.rs#L10-L48)；SC-32 两未核实卡共同审读链为 [contract](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/doc/product/world-rules-core-gameplay/prd.md#L549-L582)、[migration](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/doc/world-runtime/design.md#L125-L176)、[native-writer](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7/src/runtime/state/apply_domain_event_gameplay.rs#L7-L50)（未核范围具体保留，不把政策/设计/通用能力提升为制度迁移事实，需按实际变更批准记录或已选 pilot manifest/activation 及旧结果连续性证据重核，不以缺运行证据单独否定源码）；`B-e27f` 下 SC-33 两卡共同审读链为 [profiles](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_wasm_abi/src/economy.rs#L75-L122)、[recipe-template](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs#L27-L84)、[publication](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/event_processing/publication.rs#L170-L221)、[externality-authority](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/game/gameplay/gameplay-industrial-externality-contract.prd.md#L1-L53)、[restore](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/persistence.rs#L735-L785)。
 > - **`B-4844-148` / `B-4844-e908`（2026-10-17）**：需求 PR #4844 `278eab5ead2a5fceb67a0e27a38303bbb3a1459d` + 实现 `main` `8bbce1b1252a98366ba3dfa8abb3f46c881e2375`（`B-4844-148` 为 148 源逐 blob 核对、250/250 runtime 与 37 内置 producer 同版，既有普通 quote、维护/回收、profile 治理、job 去重或文档治理 PR 不代签本卡子义务；`B-4844-e908` 与前轮 `e90829da59bb8a064820d4e4ce3688018a351fb8` 逐 blob 复验一致，均对当前默认/内置模块生产路径做静态闭合）。共同工业审读链路：[authority-root](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/doc/world-runtime/prd.md#L398-L409)、[m4-authority](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/doc/world-simulator/m4/industrial-resource-flow-contract.prd.md#L78-L110)、[abi-profile](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_wasm_abi/src/economy.rs#L48-L127)、[abi-plan](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_wasm_abi/src/economy.rs#L209-L244)、[job-schema](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L189-L220)、[action-family](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_agent_api/src/world_action/action.rs#L486-L560)、[recipe-quote](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_agent_api/src/world_quote/recipe.rs#L2-L78)、[factory-quote](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_agent_api/src/world_quote/factory.rs#L2-L112)、[quote-producer](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/builtin_recipe_quote.rs#L11-L119)、[viewer-dto](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_proto/src/viewer/schedule_recipe_quote.rs#L5-L40)、[viewer-consumer](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_card.jsx#L10-L28)、[api-projection](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/world_service/projection.rs#L10-L140)、[viewer-projection](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L291-L375)、[native-recipe-command](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_economy.rs#L435-L584)、[recipe-producer](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/economy.rs#L373-L433)、[recipe-pause](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/recipe_lifecycle.rs#L15-L75)、[recipe-start](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/recipe_lifecycle.rs#L183-L220)、[recipe-sink](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/recipe_lifecycle.rs#L270-L350)、[recipe-write](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/recipe_lifecycle.rs#L325-L577)、[recipe-complete](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/recipe_lifecycle.rs#L369-L577)、[output-capacity](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/apply_domain_event_industry_helpers.rs#L87-L119)、[transit-admission](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_core.rs#L553-L610)、[transit-reserve](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/material_transit.rs#L44-L115)、[logistics-write](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/material_transit.rs#L151-L271)、[profile-schema](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_wasm_abi/src/economy.rs#L75-L86)、[profile-write](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/module_release_transition.rs#L605-L623)、[profile-release](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L512-L532)、[profile-projection](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/projection.rs#L730-L748)、[restore](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/persistence.rs#L732-L766)。
 > - **`B-3c0a` / `B-3c0a-0ec1` / `B-3c0a-bab8`（2026-10-17）**：固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`（`B-3c0a-0ec1` 含 `0ec10379419b0aaedb9d16157b81c92f4e6e3495` 同源续核；`B-3c0a-bab8` 含 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5` / `aca7acec18d23ebc1d6ac444d7fdf4630380b389` 第四轮生产链静态复核，基于直接实现子范围判定且交付 PR 映射待核清）。共同出版/报价与建厂回执链：[publication.rs:198–220][rsc-url-2]、[publication.rs:398–446][rsc-url-3]、[recipe_lifecycle.rs:369–577][rsc-url-4]、[schedule_recipe_quote.rs:19–40](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_proto/src/viewer/schedule_recipe_quote.rs#L19-L40)、[schedule_recipe_quote.rs:196–230](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/schedule_recipe_quote.rs#L196-L230)、[schedule_recipe_quote_card.jsx:3–19][rsc-url-5]、[builtin_factory_quote.rs:10–100](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/builtin_factory_quote.rs#L10-L100)、[receipts.rs:1–90][rsc-url-6]。
@@ -83,7 +83,7 @@ SC-25 的 capability/cutover/五类旧工作补充条款在排版上紧随 SC-26
 
 Trace ID: O7-REQ-d76b49a6-01a7-46db-968b-23bfd35fc295
 
-- 主责范围：仅 [SC-5](prd.md#sc-5) 的“未支持细粒度请求的单个或多个安全 canonical 候选必须可比较目标/范围、成本、风险、后果、可撤回性与推荐理由；没有安全替代时停止”。
+- 主责范围：仅 [SC-5][r18] 的“未支持细粒度请求的单个或多个安全 canonical 候选必须可比较目标/范围、成本、风险、后果、可撤回性与推荐理由；没有安全替代时停止”。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[原请求与候选](../../world-runtime/runtime/safe-canonical-alternative-confirmation.design.md#alternative-candidates)。
@@ -95,7 +95,7 @@ Trace ID: O7-REQ-d76b49a6-01a7-46db-968b-23bfd35fc295
 
 Trace ID: O7-REQ-7326a105-57ef-4cf4-823c-2755c539671b
 
-- 主责范围：仅 [SC-5](prd.md#sc-5) 的“确认前无世界效果；新增承诺或不可逆后果取得对应范围明确授权，不能隐式继承越界权限”。
+- 主责范围：仅 [SC-5][r18] 的“确认前无世界效果；新增承诺或不可逆后果取得对应范围明确授权，不能隐式继承越界权限”。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[明确确认协议](../../world-runtime/runtime/safe-canonical-alternative-confirmation.design.md#alternative-confirmation)。
@@ -107,7 +107,7 @@ Trace ID: O7-REQ-7326a105-57ef-4cf4-823c-2755c539671b
 
 Trace ID: O7-REQ-ea9640b0-fb39-4fde-9ec1-69e25c448ba5
 
-- 主责范围：仅 [SC-5](prd.md#sc-5) 的“拒绝、过期、权限变化、并发确认、重连或重试不静默执行或重复结果；原请求、替代和结果保持可审计关联”。
+- 主责范围：仅 [SC-5][r18] 的“拒绝、过期、权限变化、并发确认、重连或重试不静默执行或重复结果；原请求、替代和结果保持可审计关联”。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[唯一执行与结果协议](../../world-runtime/runtime/safe-canonical-alternative-confirmation.design.md#alternative-consumption)。
@@ -119,7 +119,7 @@ Trace ID: O7-REQ-ea9640b0-fb39-4fde-9ec1-69e25c448ba5
 
 Trace ID: O7-REQ-83d8d112-36ea-4481-9fcc-47ee0c0dcbd4
 
-- 主责范围：仅 [SC-7](prd.md#sc-7) 的“没有直接玩家输入时仍按世界规则推进；不冻结 tick 时长或产生第二条时间线”。
+- 主责范围：仅 [SC-7][r17] 的“没有直接玩家输入时仍按世界规则推进；不冻结 tick 时长或产生第二条时间线”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Runtime 单一权威时间线与空队列推进边界](../../world-runtime/design.md#runtime-authoritative-timeline-continuity)承接 formal successor 父状态/前进高度唯一绑定与空玩家输入下的到期工业任务/周期结算（无人输入的正式网络持续出块调度与暂停时长细化仍待补齐）。
@@ -132,7 +132,7 @@ Trace ID: O7-REQ-83d8d112-36ea-4481-9fcc-47ee0c0dcbd4
 
 Trace ID: O7-REQ-5514d066-856a-49e9-9c34-ad0ea3408c99
 
-- 主责范围：仅 [SC-7](prd.md#sc-7) 的“同一行动在 gameplay/runtime/Agent/Viewer 的粗粒度与表现映射保持距离、顺序、成本、持久化结果一致”。
+- 主责范围：仅 [SC-7][r17] 的“同一行动在 gameplay/runtime/Agent/Viewer 的粗粒度与表现映射保持距离、顺序、成本、持久化结果一致”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[拒绝移动结算边界](../../world-runtime/design.md#rejected-movement-settlement)已承接失败移动零距离费且不推进电池位置子合同；其余跨层距离、顺序与扣费对账仍同 `核对 A` 待扩展。
@@ -146,7 +146,7 @@ Trace ID: O7-REQ-5514d066-856a-49e9-9c34-ad0ea3408c99
 
 Trace ID: O7-REQ-6bd89114-455c-490b-9b21-425fa90df866
 
-- 主责范围：仅 [SC-8](prd.md#sc-8) 的“预览不授予访问或收益；owner、recipient/使用主体、purpose、scope、授权状态可读”。
+- 主责范围：仅 [SC-8][r12] 的“预览不授予访问或收益；owner、recipient/使用主体、purpose、scope、授权状态可读”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 治理目标 Data 授权预览读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-07-sc8-dataread)已承接 owner/recipient/purpose/scope 与无效果预览展示；Runtime 跨主体授权预览权威协议仍同 `核对 A` 待扩展。
@@ -159,7 +159,7 @@ Trace ID: O7-REQ-6bd89114-455c-490b-9b21-425fa90df866
 
 Trace ID: O7-REQ-ebcc34f8-5db5-46f7-85fb-30b44b8b797f
 
-- 主责范围：仅 [SC-8](prd.md#sc-8) 的“提交至结算间授权失效或不能证明有效时原子拒绝或可读待决，无 sink、收益或隐性义务；合法结算只产生一次 receipt 支持的使用/转移”。
+- 主责范围：仅 [SC-8][r12] 的“提交至结算间授权失效或不能证明有效时原子拒绝或可读待决，无 sink、收益或隐性义务；合法结算只产生一次 receipt 支持的使用/转移”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 治理目标 Data 结算与失效读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-07-sc8-datacommit)已承接中途失权拒绝/待决与单次 receipt 展示；Runtime 跨主体 purpose/scope 原子结算协议仍同 `核对 A` 待扩展。
@@ -172,7 +172,7 @@ Trace ID: O7-REQ-ebcc34f8-5db5-46f7-85fb-30b44b8b797f
 
 Trace ID: O7-REQ-c549ec3e-5dc6-4e27-9285-4e326b0fc5d3
 
-- 主责范围：仅 [SC-8](prd.md#sc-8) 的“重试、重连、重复提交、历史 receipt 重放不复活授权或复制结果；后续撤销保留既有合法 provenance，提供重新授权或替代路径”。
+- 主责范围：仅 [SC-8][r12] 的“重试、重连、重复提交、历史 receipt 重放不复活授权或复制结果；后续撤销保留既有合法 provenance，提供重新授权或替代路径”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 治理目标 Data 重试与 provenance 读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-07-sc8-datareplay)已承接撤销后历史 provenance 保留与重授权引导展示；Runtime 通用防重放与重授权协议仍同 `核对 A` 待扩展。
@@ -211,7 +211,7 @@ Trace ID: O7-REQ-890efa7a-b296-4d48-8b11-7199ad4e200e
 
 Trace ID: O7-REQ-67149303-7f84-47ad-830f-8d655b6a64c7
 
-- 主责范围：仅 [SC-16](prd.md#sc-16) 与[原跨资源阶段表/条件报价](prd.md#跨资源承诺、失效与重复提交边界) 的“尚未通过所属专业域当前资源/规则校验的请求送达、入队或 pending，不产生资源 hold、sink、设施、生产顺位或持续义务；不把 transport 的 accepted 命名当成领域承诺”。
+- 主责范围：仅 [SC-16](prd.md#sc-16) 与[原跨资源阶段表/条件报价][r13] 的“尚未通过所属专业域当前资源/规则校验的请求送达、入队或 pending，不产生资源 hold、sink、设施、生产顺位或持续义务；不把 transport 的 accepted 命名当成领域承诺”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Runtime 待决持久化与恢复重审](../../world-runtime/design.md#runtime-pending-design)规定入队、重连与读取不扣资源、不授资格且不推进工业顺位，恢复须从当前权威快照重审（全入口 pre-submit 与跨资源域公平顺序细化仍待扩展）。
@@ -224,7 +224,7 @@ Trace ID: O7-REQ-67149303-7f84-47ad-830f-8d655b6a64c7
 
 Trace ID: O7-REQ-84a63552-d68d-48eb-80dc-23cff7531242
 
-- 主责范围：仅 [SC-16](prd.md#sc-16) 与[原跨资源阶段表/条件报价](prd.md#跨资源承诺、失效与重复提交边界) 的“electricity_after 仅为当次报价预计扣减后余额，不等同 Agent 或设施运行 runway，也不能单独保证持续生产或不停机；两者影响当前决定时分别说明余额、runway/风险及真实恢复或暂缓路径”。
+- 主责范围：仅 [SC-16](prd.md#sc-16) 与[原跨资源阶段表/条件报价][r13] 的“electricity_after 仅为当次报价预计扣减后余额，不等同 Agent 或设施运行 runway，也不能单独保证持续生产或不停机；两者影响当前决定时分别说明余额、runway/风险及真实恢复或暂缓路径”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[配方排产报价的电力风险投影](../../world-simulator/m4/industrial-resource-flow-contract.design.md#quote-power-risk-projection)已规定 `electricity_after` 资源账本余额与 Agent idle battery `runway_*_ticks` 分离及 `low / elevated`、`restore_power_before_scheduling` 词表（非排产类跨资源 quote 与 formal 全入口恢复路径仍待扩展）。
@@ -262,7 +262,7 @@ Trace ID: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452
 
 Trace ID: O7-REQ-93f437ea-48eb-4f07-9af2-751faac09ec7
 
-- 主责范围：仅 [SC-21](prd.md#sc-21) 的“下游只消费已结算且到达适用账本、满足规格/品质的中间品；未知/不兼容在 sink/进度前 fail closed，不推断、降级、混料或免费 salvage”。
+- 主责范围：仅 [SC-21][r5] 的“下游只消费已结算且到达适用账本、满足规格/品质的中间品；未知/不兼容在 sink/进度前 fail closed，不推断、降级、混料或免费 salvage”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 经济目标批次与已到达输入读面](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-01-root-sc21-batch)已承接批次 provenance、品质/保管三态与 fail-closed 读面；Runtime/M4 跨阶段品质与保管权威判定协议仍同 `核对 B` 待扩展。
@@ -275,7 +275,7 @@ Trace ID: O7-REQ-93f437ea-48eb-4f07-9af2-751faac09ec7
 
 Trace ID: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea
 
-- 主责范围：仅 [SC-21](prd.md#sc-21) 的“canonical join 绑定完整 parent-edge/receipt set；默认齐套前无 sink/WIP/进度；显式 staged intake 逐 parent 单次消费并保留 remaining obligations，缺失/换线不得隐藏 partial kit 或复用 receipt”。
+- 主责范围：仅 [SC-21][r5] 的“canonical join 绑定完整 parent-edge/receipt set；默认齐套前无 sink/WIP/进度；显式 staged intake 逐 parent 单次消费并保留 remaining obligations，缺失/换线不得隐藏 partial kit 或复用 receipt”。
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
 - 系统设计依据：[join](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-join)。
@@ -287,7 +287,7 @@ Trace ID: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea
 
 Trace ID: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf
 
-- 主责范围：仅 [SC-21](prd.md#sc-21) 的“同一权威快照为争用意图给完整/部分/延期/拒绝；不超额 hold、不靠提交/重试插队，释放/过期单次重评且有效意图不被无说明无限跳过”。
+- 主责范围：仅 [SC-21][r5] 的“同一权威快照为争用意图给完整/部分/延期/拒绝；不超额 hold、不靠提交/重试插队，释放/过期单次重评且有效意图不被无说明无限跳过”。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[分配](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-allocation)。
@@ -299,7 +299,7 @@ Trace ID: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf
 
 Trace ID: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253
 
-- 主责范围：仅 [SC-21](prd.md#sc-21) 的“绑定 stage/edge/buffer/terminal reservation chain、权威时界与 none/soft/hard；每边界重验，expiry/release/renewal 不重复或靠 replay 延长，production on-time 不冒充 delivery”。
+- 主责范围：仅 [SC-21][r5] 的“绑定 stage/edge/buffer/terminal reservation chain、权威时界与 none/soft/hard；每边界重验，expiry/release/renewal 不重复或靠 replay 延长，production on-time 不冒充 delivery”。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[服务窗口](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-window)。
@@ -311,7 +311,7 @@ Trace ID: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253
 
 Trace ID: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252
 
-- 主责范围：仅 [SC-21](prd.md#sc-21) 的“diagnostic window 绑定 candidate/config epoch 与 journal/state-root；accepted 原子冻结 baseline，replan 链接 revision，actual 不跨 revision 回填，互斥 bucket、损耗补偿和主/派生 blocker 不重计，缺证据 unknown”。
+- 主责范围：仅 [SC-21][r5] 的“diagnostic window 绑定 candidate/config epoch 与 journal/state-root；accepted 原子冻结 baseline，replan 链接 revision，actual 不跨 revision 回填，互斥 bucket、损耗补偿和主/派生 blocker 不重计，缺证据 unknown”。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[诊断](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-diagnostic)。
@@ -323,21 +323,21 @@ Trace ID: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252
 
 Trace ID: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c
 
-- 主责范围：仅 [SC-21](prd.md#sc-21) 的“recipe/factory profile 明示执行单位、full/partial、量化和 residual；requested/committed/executed/unmet 可追溯，不足合法单位不扣料、产半批或计稳定进度”。
+- 主责范围：仅 [SC-21][r5] 的“recipe/factory profile 明示执行单位、full/partial、量化和 residual；requested/committed/executed/unmet 可追溯，不足合法单位不扣料、产半批或计稳定进度”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：[已知产物 stack 超限准入](../../world-simulator/m4/industrial-resource-flow-contract.design.md#known-product-stack-admission)与 [Viewer 经济目标能力投影](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-01-root-sc21-quantum)已承接正整数整批执行单位、首个 sink/slot 前已知主/副产物超限拒绝及消费者能力读面（通用 custom/partial recipe 的 `requested/committed/executed/unmet` 残余对账仍待扩展）。
+- 系统设计依据：[已知产物 stack 超限准入][r4]与 [Viewer 经济目标能力投影](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-01-root-sc21-quantum)已承接正整数整批执行单位、首个 sink/slot 前已知主/副产物超限拒绝及消费者能力读面（通用 custom/partial recipe 的 `requested/committed/executed/unmet` 残余对账仍待扩展）。
 - 实现与验证依据：内置 native 路径用 canonical recipe ID 和正 u32 批数构造整批配比，输入/主副产物/电力按相同整数缩放；零批在 plan 构造和实际 ScheduleRecipe/reducer 均拒绝，入料不足先拒绝而非偷偷执行半批。Viewer 请求拒绝非正整数并展示批数、成品与电力，实际 action 使用同一 builtin plan。 精确源码：[recipe_catalog.rs:7–24](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs#L7-L24)；[recipe_catalog.rs:127–136](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs#L127-L136)；[gameplay_actions.rs:225–239](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/gameplay_actions.rs#L225-L239)；[action_to_event_economy.rs:490–520](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_economy.rs#L490-L520)；[action_to_event_economy.rs:703–735](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_economy.rs#L703-L735)；[recipe_lifecycle.rs:217–260](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/state/industry_transition/recipe_lifecycle.rs#L217-L260)；[schedule_recipe_quote_request.js:1–8](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_request.js#L1-L8)；[`B-3c0a` 共同排产报价读面链](#root-sc-shared-baselines)。
 - 基线：`B-3c0a-bab8`。
 - 剩余范围：只确认内置 native 整批子范围，不将其泛化为所有 module/custom profile。专业 full-only/partial 声明、requested/committed/executed/unmet 全层对账和 residual 处置及其跨入口投影仍未闭合；模块模板的整数减批不等于完整 profile 策略。
-- 本次明确的目标子合同：[已知产物 stack 超限准入](../../world-simulator/m4/industrial-resource-flow-contract.design.md#known-product-stack-admission)。系统设计已覆盖本子合同，整体状态仍按上列；候选代码 `cf8834a81e1ac71ca1c2e2faf23a8390535961c8` 已接通 quote、native 与 module 排产的投入前检查，仅对当前 active 内置标准 validator 的精确代码摘要所绑定的已知上限拒绝，缺失、自定义或摘要变化的规则仍保留未知。真实标准铁 WASM 的166批结算、回执与恢复已验证，167批提前拒绝及模块排产接线有回归覆盖；其他标准 validator 的完整实测、正式 Skill 实玩与整体跨入口验收仍未完成，不据候选实现宣称已交付、部署或本卡整体已验证。
+- 本次明确的目标子合同：[已知产物 stack 超限准入][r4]。系统设计已覆盖本子合同，整体状态仍按上列；候选代码 `cf8834a81e1ac71ca1c2e2faf23a8390535961c8` 已接通 quote、native 与 module 排产的投入前检查，仅对当前 active 内置标准 validator 的精确代码摘要所绑定的已知上限拒绝，缺失、自定义或摘要变化的规则仍保留未知。真实标准铁 WASM 的166批结算、回执与恢复已验证，167批提前拒绝及模块排产接线有回归覆盖；其他标准 validator 的完整实测、正式 Skill 实玩与整体跨入口验收仍未完成，不据候选实现宣称已交付、部署或本卡整体已验证。
 
 <a id="root-sc21-fanout"></a>
 #### 功能状态卡：同 cycle 多输出原子结算
 
 Trace ID: O7-REQ-885f0bc7-d049-49f2-bff4-a372ee06489c
 
-- 主责范围：仅 [SC-21](prd.md#sc-21) 的“主/副产物属于同 output bundle，默认全部 branch 原子预检/结算；只有显式 split fan-out 可逐 branch 单次结算并保留 failed-leg pending/residual，不丢失复制或伪造完成”。
+- 主责范围：仅 [SC-21][r5] 的“主/副产物属于同 output bundle，默认全部 branch 原子预检/结算；只有显式 split fan-out 可逐 branch 单次结算并保留 failed-leg pending/residual，不丢失复制或伪造完成”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 经济目标多输出结算读面](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-01-root-sc21-fanout)已承接同 output bundle 与显式 split fan-out 残余分支读面；Runtime/M4 多目的地物理终端与 split fan-out 权威协议仍同 `核对 B` 待扩展。
@@ -350,7 +350,7 @@ Trace ID: O7-REQ-885f0bc7-d049-49f2-bff4-a372ee06489c
 
 Trace ID: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a
 
-- 主责范围：仅 [SC-21](prd.md#sc-21) 的“下游不可用或缓冲满按声明规则保持、入缓冲或原子拒绝，不静默丢弃、瞬移、无限堆积或伪造完成”。
+- 主责范围：仅 [SC-21][r5] 的“下游不可用或缓冲满按声明规则保持、入缓冲或原子拒绝，不静默丢弃、瞬移、无限堆积或伪造完成”。
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
 - 系统设计依据：[背压](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)与 [Viewer 经济目标背压投影](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-01-root-sc21-backpressure)。
@@ -362,7 +362,7 @@ Trace ID: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a
 
 Trace ID: O7-REQ-38521519-d028-4768-abc5-723e239192c4
 
-- 主责范围：仅 [SC-21](prd.md#sc-21) 的“单一 cutover 为旧 hold、在制、在途和缓冲批次产生一次显式处置；不支持的迁移 fail closed，支持的 handoff/conversion 保留父 receipt、数量与损耗”。
+- 主责范围：仅 [SC-21][r5] 的“单一 cutover 为旧 hold、在制、在途和缓冲批次产生一次显式处置；不支持的迁移 fail closed，支持的 handoff/conversion 保留父 receipt、数量与损耗”。
 - 共同因果条件：见 [SC-20 工业任务续接](#root-sc20-jobcontinue)（Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452）。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
@@ -375,7 +375,7 @@ Trace ID: O7-REQ-38521519-d028-4768-abc5-723e239192c4
 
 Trace ID: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798
 
-- 主责范围：仅 [SC-21](prd.md#sc-21) 的“最终产物仅进入 owner-bound 有限账本、明确交付承诺或受支持的 hold/quarantine；终端失效保持有界 blocked/待交付或原子拒绝，不产生无限库存”。
+- 主责范围：仅 [SC-21][r5] 的“最终产物仅进入 owner-bound 有限账本、明确交付承诺或受支持的 hold/quarantine；终端失效保持有界 blocked/待交付或原子拒绝，不产生无限库存”。
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
 - 系统设计依据：[终端](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal)。
@@ -387,7 +387,7 @@ Trace ID: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798
 
 Trace ID: O7-REQ-cfbe031b-99ce-419b-a3b4-bc63e066e085
 
-- 主责范围：仅 [SC-22](prd.md#sc-22) 的“排产前比较 maintain_before_run/run_at_risk/reduce_load/defer 中实际支持者，并说明成本/占用、产出/复查、风险、可撤回性与推荐理由”。
+- 主责范围：仅 [SC-22][r16] 的“排产前比较 maintain_before_run/run_at_risk/reduce_load/defer 中实际支持者，并说明成本/占用、产出/复查、风险、可撤回性与推荐理由”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 经济目标维护与停机选择读面](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-02-root-sc22-maintchoice)已承接维护/带险运行/降载/延期候选比较读面；Runtime/M4 多候选比较 producer 与副作用权威边界仍同 `核对 B` 待扩展。
@@ -400,7 +400,7 @@ Trace ID: O7-REQ-cfbe031b-99ce-419b-a3b4-bc63e066e085
 
 Trace ID: O7-REQ-2684e207-9424-41df-93a5-80bd8f541251
 
-- 主责范围：仅 [SC-22](prd.md#sc-22) 的“maintenance_not_tracked 不伪造安全；unknown 时不可逆候选不得 selectable，原子拒绝或无隐式 hold 的有界 pending；只有明确 profile 支持的 at-risk/unknown 路径可显示”。
+- 主责范围：仅 [SC-22][r16] 的“maintenance_not_tracked 不伪造安全；unknown 时不可逆候选不得 selectable，原子拒绝或无隐式 hold 的有界 pending；只有明确 profile 支持的 at-risk/unknown 路径可显示”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 经济目标维护 unknown 边界读面](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-02-root-sc22-maintunknown)已承接 `maintenance_not_tracked` 非安全提示与不可逆候选门控读面；Runtime/M4 提交准入消费维护 unknown 权威协议仍同 `核对 B` 待扩展。
@@ -439,7 +439,7 @@ Trace ID: O7-REQ-8931e5de-af90-4c6a-8c2e-d21930e1a4ef
 
 Trace ID: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1
 
-- 主责范围：仅 [SC-24](prd.md#sc-24) 的“pending_validation/validated_pending_admission/active/restricted/retiring/retired 及转换可读；blocker reason 不新增状态，生效前无效果，Agent 只在授权内提议确认”。
+- 主责范围：仅 [SC-24][r15] 的“pending_validation/validated_pending_admission/active/restricted/retiring/retired 及转换可读；blocker reason 不新增状态，生效前无效果，Agent 只在授权内提议确认”。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[配方转换](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#recipe-lifecycle)。
@@ -451,7 +451,7 @@ Trace ID: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1
 
 Trace ID: O7-REQ-70481f2f-9b55-4b99-afde-b4d451843d1d
 
-- 主责范围：仅 [SC-24](prd.md#sc-24) 的“每个 accepted 任务固定不可变 recipe version/authority，并与 factory capability、输入批次、物流路径、output bundle 和 terminal purpose 关联”。
+- 主责范围：仅 [SC-24][r15] 的“每个 accepted 任务固定不可变 recipe version/authority，并与 factory capability、输入批次、物流路径、output bundle 和 terminal purpose 关联”。
 - 共同因果条件：见 [SC-20 工业任务续接](#root-sc20-jobcontinue)（Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452）。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
@@ -465,7 +465,7 @@ Trace ID: O7-REQ-70481f2f-9b55-4b99-afde-b4d451843d1d
 
 Trace ID: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d
 
-- 主责范围：仅 [SC-24](prd.md#sc-24) 的“新排程、accepted未sink、WIP、transit、buffer、terminal-pending 分别按状态和 profile 处置；retiring/retired 禁止新排程保留历史，successor 不自动迁移，terminal义务不静默改绑或提前结算”。
+- 主责范围：仅 [SC-24][r15] 的“新排程、accepted未sink、WIP、transit、buffer、terminal-pending 分别按状态和 profile 处置；retiring/retired 禁止新排程保留历史，successor 不自动迁移，terminal义务不静默改绑或提前结算”。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[动作矩阵](../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition)。
@@ -477,7 +477,7 @@ Trace ID: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d
 
 Trace ID: O7-REQ-8a215d9f-cefc-4d06-82f3-935c44454558
 
-- 主责范围：仅 [SC-25](prd.md#sc-25) 的“比较真实 upgrade/reconfigure/run_current/reduce_or_defer/retire_and_rebuild/defer，明确成本、占用、产出、时延、风险、可撤回性及推荐理由”。
+- 主责范围：仅 [SC-25][r11] 的“比较真实 upgrade/reconfigure/run_current/reduce_or_defer/retire_and_rebuild/defer，明确成本、占用、产出、时延、风险、可撤回性及推荐理由”。
 - 系统设计状态：部分覆盖
 - 实现状态：未实现
 - 系统设计依据：[Viewer 经济目标工厂能力选择读面](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-02-root-sc25-factorychoice)已承接升级/重构/现行运行/降载/退役重建候选比较读面；Runtime/M4 能力选择 producer 与提交权威协议仍同 `核对 B` 待扩展。
@@ -489,7 +489,7 @@ Trace ID: O7-REQ-8a215d9f-cefc-4d06-82f3-935c44454558
 
 Trace ID: O7-REQ-aa02140c-4e3d-411e-97ba-28ad19830c5b
 
-- 主责范围：仅 [SC-25](prd.md#sc-25) 的“accepted-unstarted/WIP/transit/buffer/terminal-pending 各仅 profile支持的单次处置；retiring/retired 禁新排程，successor需授权fresh conversion，不静默退款/销毁/复制或提前terminal settlement”。
+- 主责范围：仅 [SC-25][r11] 的“accepted-unstarted/WIP/transit/buffer/terminal-pending 各仅 profile支持的单次处置；retiring/retired 禁新排程，successor需授权fresh conversion，不静默退款/销毁/复制或提前terminal settlement”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 经济目标五类存量工作处置读面](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-02-root-sc25-factorydispose)已承接五类存量工作处置与 retiring/retired 禁新排程读面；Runtime/M4 五类存量 profile 处置与 successor 转换协议仍同 `核对 B` 待扩展。
@@ -502,7 +502,7 @@ Trace ID: O7-REQ-aa02140c-4e3d-411e-97ba-28ad19830c5b
 
 Trace ID: O7-REQ-df369b38-4338-4207-b6e0-60cfba3f12cb
 
-- 主责范围：仅 [SC-25](prd.md#sc-25) 的“operational/reconfiguration_pending/reconfiguring/degraded/retiring/retired 产品状态可读；degraded 新工作须 profile at-risk；upgrade/retire/release/cutover/replay 不重复或复活旧candidate”。
+- 主责范围：仅 [SC-25][r11] 的“operational/reconfiguration_pending/reconfiguring/degraded/retiring/retired 产品状态可读；degraded 新工作须 profile at-risk；upgrade/retire/release/cutover/replay 不重复或复活旧candidate”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 经济目标工厂状态与单次变更读面](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-02-root-sc25-factorystate)已承接六类工厂能力状态与 degraded/retiring 提示读面；Runtime/M4 六状态生命周期与 canonical cutover 协议仍同 `核对 B` 待扩展。
@@ -541,7 +541,7 @@ Trace ID: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117
 
 Trace ID: O7-REQ-982fc046-c8dc-43d1-bc0c-8b6bd3e0244b
 
-- 主责范围：仅 [SC-29](prd.md#sc-29) 的“至少两个合法site比较输入/输出路径、容量损耗、电力、terminal、建设成本、交付风险和扩张机会成本，available/blocked/unknown可分”。
+- 主责范围：仅 [SC-29][r14] 的“至少两个合法site比较输入/输出路径、容量损耗、电力、terminal、建设成本、交付风险和扩张机会成本，available/blocked/unknown可分”。
 - 系统设计状态：部分覆盖
 - 实现状态：未实现
 - 系统设计依据：[Viewer 经济目标双站点比较读面](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-03-root-sc29-sitecompare)已承接同工业目标多站点拓扑、容量损耗、电力与机会成本三态比较读面；Runtime/M4 站点候选比较 producer 权威协议仍同 `核对 B` 待扩展。
@@ -553,7 +553,7 @@ Trace ID: O7-REQ-982fc046-c8dc-43d1-bc0c-8b6bd3e0244b
 
 Trace ID: O7-REQ-328d5c5c-24d4-4bf6-bfd5-d1f968c9fdd2
 
-- 主责范围：仅 [SC-29](prd.md#sc-29) 的“未固定recipe的特定topology仅advisory；只有site facts/profile construction prerequisite进入BuildFactory重验，advisory漂移不阻断建厂而在recipe discovery/ScheduleRecipe重读”。
+- 主责范围：仅 [SC-29][r14] 的“未固定recipe的特定topology仅advisory；只有site facts/profile construction prerequisite进入BuildFactory重验，advisory漂移不阻断建厂而在recipe discovery/ScheduleRecipe重读”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 经济目标 advisory 拓扑与建造前置分离读面](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-03-root-sc29-siteadvisory)已承接未固定配方 advisory 拓扑与建造硬前置分离读面；Runtime/M4 权威分类与跨阶段重读协议仍同 `核对 B` 待扩展。
@@ -565,7 +565,7 @@ Trace ID: O7-REQ-328d5c5c-24d4-4bf6-bfd5-d1f968c9fdd2
 
 Trace ID: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868
 
-- 主责范围：仅 [SC-30](prd.md#sc-30) 的“区分同料换来源、显式异料替代、换配方；比较数量/ratio/rounding/residual、损耗、power/物流/terminal、value、风险/W/复查；默认禁止异料，未知不伪装degraded安全”。
+- 主责范围：仅 [SC-30][r10] 的“区分同料换来源、显式异料替代、换配方；比较数量/ratio/rounding/residual、损耗、power/物流/terminal、value、风险/W/复查；默认禁止异料，未知不伪装degraded安全”。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[候选与规则](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-candidates)、[接口](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-model)。
@@ -577,10 +577,10 @@ Trace ID: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868
 
 Trace ID: O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0
 
-- 主责范围：仅 [SC-30](prd.md#sc-30) 的“preview无效果，确认fresh后一次decision；decision-only无sink/credit/conversion/W/reward；实际conversion须profile支持且有linked exactly-once settlement/provenance”。
+- 主责范围：仅 [SC-30][r10] 的“preview无效果，确认fresh后一次decision；decision-only无sink/credit/conversion/W/reward；实际conversion须profile支持且有linked exactly-once settlement/provenance”。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[明确确认](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-decision)、[转换](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-conversion)、[事务恢复](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-persistence)。
+- 系统设计依据：[明确确认](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-decision)、[转换][r2]、[事务恢复][r1]。
 - 实现与验证依据：当前readonly quote只有ScheduleRecipe preview，实际动作产RecipeStarted直接sink；没有替代决定的持久记录或consumer。 现有生产启动/完成是sink/credit路径，不是无效果替代decision；不能将普通报价幂等视为替代确认。 profile没有substitution/conversion政策，当前per-job写点无该linked receipt；通用回放不补造字段。 正向入口与实际写点见 [`B-4844` 共同工业链（authority-root/abi-profile/job-schema/action-family/quote-producer/recipe-write/native-recipe-command）](#root-sc-shared-baselines)。
 - 剩余范围：替代preview无效果→确认fresh后唯一decision-only；decision-only无sink/credit/conversion/W/reward；仅profile支持实际conversion且独立linked exactly-once settlement/provenance。 跟踪 `#4858`。
 
@@ -589,10 +589,10 @@ Trace ID: O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0
 
 Trace ID: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152
 
-- 主责范围：仅 [SC-30](prd.md#sc-30) 的“仅全产出因果不变的profile替代保留pinned recipe并建child decision，其余新candidate W=0；首sink后仅支持的单次处置，重试/切换/拆分不复制或套利”。
+- 主责范围：仅 [SC-30][r10] 的“仅全产出因果不变的profile替代保留pinned recipe并建child decision，其余新candidate W=0；首sink后仅支持的单次处置，重试/切换/拆分不复制或套利”。
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[因果与存量](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-causality)、[转换](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-conversion)、[恢复](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-persistence)。
+- 系统设计依据：[因果与存量](../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-causality)、[转换][r2]、[恢复][r1]。
 - 实现与验证依据：当前plan固定产出、电力、时长，不提供质量/terminal/value-class全因果等价判定或替代child身份。 Runtime正面说明当前无root/revision/parent-child，ordinary committed_recipe_origin不是专业替代candidate lineage。 当前recipe/transit各自settle去重；无替代policy、lineage与互斥conversion/处置consumer，故不能代签替代套利边界。 正向入口与实际写点见 [`B-4844` 共同工业链（authority-root/abi-profile/abi-plan/job-schema/action-family/recipe-write/logistics-write）](#root-sc-shared-baselines)。
 - 剩余范围：全产出因果等价判定才保留pinned recipe和child decision；其他替代/换配方parent-linked新candidate W=0；首sink后按profile单次rework/conversion/return/hold/salvage并防切换拆分套利。 跟踪 `#4858`。
 
@@ -601,7 +601,7 @@ Trace ID: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152
 
 Trace ID: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3
 
-- 主责范围：仅 [SC-32](prd.md#sc-32) 的“Alliance=Compatibility keep、War=Defer、Governance=Kernel keep、EconomicContract=Compatibility keep；未完成互斥分类不得新增native制度action/state”。
+- 主责范围：仅 [SC-32][r9] 的“Alliance=Compatibility keep、War=Defer、Governance=Kernel keep、EconomicContract=Compatibility keep；未完成互斥分类不得新增native制度action/state”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 治理目标 native 制度分类与冻结读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-03-sc32-institution)已承接四类 native 制度互斥分类与冻结边界读面；Runtime/治理层完整 Action/State 归属与新增冻结确认机制仍同 `核对 D` 待扩展。
@@ -614,7 +614,7 @@ Trace ID: O7-REQ-90614e34-bbc7-42df-b355-7ce0b34ccdc3
 
 Trace ID: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a
 
-- 主责范围：仅 [SC-32](prd.md#sc-32) 的“Alliance或EconomicContract择一于合法activation转Module candidate，另一保持兼容；不绕过L0/L1，旧snapshot/replay/玩家结果/单世界连续，版本ABI和失败恢复须验证”。
+- 主责范围：仅 [SC-32][r9] 的“Alliance或EconomicContract择一于合法activation转Module candidate，另一保持兼容；不绕过L0/L1，旧snapshot/replay/玩家结果/单世界连续，版本ABI和失败恢复须验证”。
 - 系统设计状态：部分覆盖
 - 实现状态：未核实
 - 系统设计依据：[Viewer 治理目标唯一制度试点读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-03-sc32-pilot)已承接唯一受治理制度试点激活与另一制度兼容态读面；Runtime/Module 正式试点 manifest 激活与旧快照连续性协议仍同 `核对 D` 待扩展。
@@ -626,7 +626,7 @@ Trace ID: O7-REQ-f081f96d-f95a-4538-b0b7-3edf23ff772a
 
 Trace ID: O7-REQ-96cb1655-2ca3-445f-af2e-9f113e6f3e8e
 
-- 主责范围：仅 [SC-32](prd.md#sc-32) 的“owner/payer、quote、affordability、unknown/degraded可解释；执行预算与Electricity/Data等资源分离，不隐式转移payer或预算”。这里的 execution budget 是能力执行计量，不替代玩家委托给 Agent 的授权累计额度。
+- 主责范围：仅 [SC-32][r9] 的“owner/payer、quote、affordability、unknown/degraded可解释；执行预算与Electricity/Data等资源分离，不隐式转移payer或预算”。这里的 execution budget 是能力执行计量，不替代玩家委托给 Agent 的授权累计额度。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 治理目标 owner-bound 预算读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-03-sc32-budgetread)已承接 owner/payer、affordability 四态与 Electricity/Data 资源费分离读面；Runtime/API 全主体预算目录投影协议仍同 `核对 D` 待扩展。
@@ -639,7 +639,7 @@ Trace ID: O7-REQ-96cb1655-2ca3-445f-af2e-9f113e6f3e8e
 
 Trace ID: O7-REQ-70e55a1f-7087-41e8-918d-7d1989c0155a
 
-- 主责范围：仅 [SC-32](prd.md#sc-32) 的“preview/stale/deny/无效果失败不debit，actual effect+debit+receipt原子一次；retry/replay不重复扣费/credit，owner失配或unknown不能透支”。
+- 主责范围：仅 [SC-32][r9] 的“preview/stale/deny/无效果失败不debit，actual effect+debit+receipt原子一次；retry/replay不重复扣费/credit，owner失配或unknown不能透支”。
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
 - 系统设计依据：[Viewer 治理目标预算与效果单次提交读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-03-sc32-budgetcommit)已承接预览零扣费与单次效果+扣账 receipt 读面；Runtime 全生产入口免费门与持久恢复协议仍同 `核对 D` 待扩展。
@@ -657,7 +657,7 @@ Trace ID: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244
 - 实现状态：未实现
 - 系统设计依据：[Profile与授权模型](../../world-runtime/runtime/industrial-externality-and-mitigation.design.md#externality-profile)。
 - 实现与验证依据：已读当前default/builtin profile→plan→recipe写链；没有工业外部性scope/authority分支。radiation source、crisis containment和标签不能代替该可选facet。 [dispatcher](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/event_processing.rs#L379-L478) 及 [`B-e27f` SC-33 共同外部性链](#root-sc-shared-baselines)。
-- 剩余范围：明确industrial_externality/operational_mitigation profile才启用：实际RecipeProfile/FactoryProfile及内置M4 plan没有此facet与启用consumer；legacy无profile不变：现有legacy仍运行是邻域既有事实；没有引入新facet后的分支/兼容合同，不能用未实施即未变化作partial；scope/authority缺失过期unknown/blocked且不授区域治理权：当前排程guard处理普通工厂/配方/材料/电力，不读取mitigation authority，无法对声明该profile的case作要求的判断。 跟踪：[Refs #4862](https://github.com/nil-studio/oasis7/issues/4862)。
+- 剩余范围：明确industrial_externality/operational_mitigation profile才启用：实际RecipeProfile/FactoryProfile及内置M4 plan没有此facet与启用consumer；legacy无profile不变：现有legacy仍运行是邻域既有事实；没有引入新facet后的分支/兼容合同，不能用未实施即未变化作partial；scope/authority缺失过期unknown/blocked且不授区域治理权：当前排程guard处理普通工厂/配方/材料/电力，不读取mitigation authority，无法对声明该profile的case作要求的判断。 跟踪：[Refs #4862][r8]。
 
 <a id="root-sc33-extdispose"></a>
 #### 功能状态卡：外部性处置与其他事实隔离
@@ -669,7 +669,7 @@ Trace ID: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3
 - 实现状态：未实现
 - 系统设计依据：[联合结果及处置协议](../../world-runtime/runtime/industrial-externality-and-mitigation.design.md#externality-commit)。
 - 实现与验证依据：外部性disposition与生产/终端的独立事实链尚未建立；工业recipe/transit普通恢复只承接自身合同。 [loss-write](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/state/industry_transition/recipe_lifecycle.rs#L580-L700)、[logistics-write](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/state/industry_transition/material_transit.rs#L44-L115)、[snapshot](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/persistence.rs#L306-L380) 及 [`B-e27f` SC-33 共同外部性链](#root-sc-shared-baselines)。
-- 剩余范围：preview只读、submit fresh、linked production/externality各一次：普通quote与生产receipt存在，但没有externality intent/disposition身份及linked写点；不把通用只读和job exactly-once当外部性完成；quality/custody/byproduct/maintenance/settlement/W互不改写：不存在外部性处置producer可证明隔离；当前材料/维护/物流分别写不等同新facet隔离已交付；WIP/transit/buffer/terminal保持root/revision和既有义务单次处置：普通pending job/transit有独立结算，没有externality profile变化的root/revision/WIP及terminal处置consumer。 跟踪：[Refs #4862](https://github.com/nil-studio/oasis7/issues/4862)。
+- 剩余范围：preview只读、submit fresh、linked production/externality各一次：普通quote与生产receipt存在，但没有externality intent/disposition身份及linked写点；不把通用只读和job exactly-once当外部性完成；quality/custody/byproduct/maintenance/settlement/W互不改写：不存在外部性处置producer可证明隔离；当前材料/维护/物流分别写不等同新facet隔离已交付；WIP/transit/buffer/terminal保持root/revision和既有义务单次处置：普通pending job/transit有独立结算，没有externality profile变化的root/revision/WIP及terminal处置consumer。 跟踪：[Refs #4862][r8]。
 
 [rsc-url-1]: https://github.com/nil-studio/oasis7/blob/197de1b2f2a29afc60ff192530bd34bde8640fc3/crates/oasis7_world_state/src/world_rules/industrial_work_start.rs
 [rsc-url-2]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/publication.rs#L198-L220
@@ -679,3 +679,21 @@ Trace ID: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3
 [rsc-url-6]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/economy_factory_lifecycle/receipts.rs#L1-L90
 [rsc-url-7]: https://github.com/nil-studio/oasis7/blob/197de1b2f2a29afc60ff192530bd34bde8640fc3/crates/oasis7_world_state/src/world_rules/industrial_completion.rs
 [rsc-url-8]: https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_agent_harness/src/native_task_sdk.rs#L271-L303
+[r1]: ../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-persistence
+[r2]: ../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-conversion
+[r3]: ../../world-simulator/m4/industrial-resource-flow-contract.design.md#industrial-quote-calculation-design
+[r4]: ../../world-simulator/m4/industrial-resource-flow-contract.design.md#known-product-stack-admission
+[r5]: prd.md#sc-21
+[r6]: ../../world-simulator/m4/industrial-resource-flow-contract.design.md#64-预览到承诺的关联
+[r7]: ../../world-runtime/design.md#621-explicit-transaction-and-typed-delta-model
+[r8]: https://github.com/nil-studio/oasis7/issues/4862
+[r9]: prd.md#sc-32
+[r10]: prd.md#sc-30
+[r11]: prd.md#sc-25
+[r12]: prd.md#sc-8
+[r13]: prd.md#跨资源承诺、失效与重复提交边界
+[r14]: prd.md#sc-29
+[r15]: prd.md#sc-24
+[r16]: prd.md#sc-22
+[r17]: prd.md#sc-7
+[r18]: prd.md#sc-5
