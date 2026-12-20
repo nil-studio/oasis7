@@ -521,7 +521,7 @@ impl WorldKernel {
             return WorldEventKind::ActionRejected { reason };
         }
 
-        let Some(plan) = self.recipe_plan(recipe_id.as_str()) else {
+        let Some(plan) = self.config.economy.recipe_plan(recipe_id.as_str()) else {
             return WorldEventKind::ActionRejected {
                 reason: RejectReason::RuleDenied {
                     notes: vec![format!("unsupported recipe_id: {recipe_id}")],

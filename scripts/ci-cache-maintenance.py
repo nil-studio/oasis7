@@ -1167,6 +1167,8 @@ def render_summary(report):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check-planner', action='store_true',
+                        help='prepare the native planner and verify an empty inventory without contacting GitHub')
     parser.add_argument('--apply', action='store_true', help='delete only after trusted main run and recovery/anchor verification')
     parser.add_argument('--bootstrap', action='store_true',
                         help='prune known retired workspace and compatible dependency redundancy without a new saved key')
@@ -1178,6 +1180,14 @@ def main(argv=None):
     parser.add_argument('--repository', default=os.environ.get('GITHUB_REPOSITORY'))
     parser.add_argument('--summary', default=os.environ.get('GITHUB_STEP_SUMMARY'))
     args = parser.parse_args(argv)
+    if args.check_planner:
+        if args.apply or args.recover or args.bootstrap or args.current_key:
+            parser.error('--check-planner cannot be combined with maintenance operations')
+        # Warm the same runner-local executable used by the later token-bearing step.
+        summary = inventory_summary([])
+        if summary.get('total_count') != 0 or summary.get('total_bytes') != 0:
+            raise MaintenanceError('native cache planner returned an invalid empty inventory')
+        return 0
     report = empty_report(args.apply, bootstrap=args.bootstrap, recover=args.recover)
     try:
         if args.bootstrap and args.recover:

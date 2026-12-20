@@ -11,7 +11,8 @@ pub enum ScheduleResourceScope {
     /// The host checks its own ledger separately, including again during execution.
     HostLedgers,
 }
-impl WorldKernel {
+impl EconomyConfig {
+    /// Estimate recipe inputs without checking inventory or action admission.
     pub fn recipe_resource_cost(
         &self,
         recipe_id: &str,
@@ -25,6 +26,16 @@ impl WorldKernel {
             electricity_cost: plan.electricity_per_batch.saturating_mul(batches),
             data_cost: plan.hardware_per_batch.saturating_mul(batches),
         })
+    }
+}
+
+impl WorldKernel {
+    pub fn recipe_resource_cost(
+        &self,
+        recipe_id: &str,
+        batches: i64,
+    ) -> Option<RecipeResourceCost> {
+        self.config.economy.recipe_resource_cost(recipe_id, batches)
     }
 
     pub fn quote_schedule_recipe(
@@ -78,7 +89,7 @@ impl WorldKernel {
         };
         self.ensure_colocated(owner, &site_owner)?;
 
-        let Some(plan) = self.recipe_plan(recipe_id) else {
+        let Some(plan) = self.config.economy.recipe_plan(recipe_id) else {
             return Err(RejectReason::RuleDenied {
                 notes: vec![format!("unsupported recipe_id: {recipe_id}")],
             });
@@ -228,5 +239,45 @@ impl WorldKernel {
             maintenance_pressure_delta: maintenance_pressure_delta.to_string(),
             recommended_maintenance_action: recommended_maintenance_action.to_string(),
         })
+    }
+}
+
+#[cfg(test)]
+mod recipe_cost_tests {
+    use super::*;
+
+    #[test]
+    fn economy_estimates_match_configured_kernel_and_preserve_recipe_rules() {
+        let economy = EconomyConfig {
+            recipe_electricity_cost_per_batch: 11,
+            recipe_hardware_cost_per_batch: 3,
+            ..Default::default()
+        };
+        let kernel = WorldKernel::with_config(crate::WorldConfig {
+            economy: economy.clone(),
+            ..Default::default()
+        });
+        for (id, batches, electricity_cost, data_cost) in [
+            ("recipe.smelter.iron_ingot", 2, 22, 6),
+            ("  ReCiPe.IrOn_InGoT ", 2, 22, 6),
+            ("recipe.alloy_plate", 3, 42, 18),
+            ("recipe.miner.extract_iron_ore", 2, 10, 0),
+            ("recipe.assembler.motor_mk1", i64::MAX, i64::MAX, i64::MAX),
+        ] {
+            let expected = Some(RecipeResourceCost {
+                electricity_cost,
+                data_cost,
+            });
+            assert_eq!(economy.recipe_resource_cost(id, batches), expected, "{id}");
+            assert_eq!(kernel.recipe_resource_cost(id, batches), expected, "{id}");
+        }
+        for (id, batches) in [
+            ("recipe.unknown", 1),
+            ("recipe.iron_ingot", 0),
+            ("recipe.iron_ingot", -1),
+        ] {
+            assert_eq!(economy.recipe_resource_cost(id, batches), None);
+            assert_eq!(kernel.recipe_resource_cost(id, batches), None);
+        }
     }
 }

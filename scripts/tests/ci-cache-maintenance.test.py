@@ -1585,6 +1585,22 @@ class ApiTests(unittest.TestCase):
                 self.assertNotIn('accepted_permissions', failure.diagnostics)
                 self.assertNotIn('request_id', failure.diagnostics)
                 self.assertNotIn('secret', str(failure) + json.dumps(failure.diagnostics))
+class PlannerPreflightTests(unittest.TestCase):
+    def test_preflight_runs_native_inventory_without_api_or_credentials(self):
+        with patch.object(maintenance, 'GitHubApi', side_effect=AssertionError), \
+                patch.object(maintenance, 'inventory_summary', wraps=maintenance.inventory_summary) as summary:
+            self.assertEqual(maintenance.main(['--check-planner']), 0)
+            summary.assert_called_once_with([])
+
+    def test_preflight_rejects_invalid_output_and_cannot_apply(self):
+        with patch.object(maintenance, 'inventory_summary', return_value={'total_count': 1}):
+            with self.assertRaises(maintenance.MaintenanceError):
+                maintenance.main(['--check-planner'])
+        with patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit) as error:
+            maintenance.main(['--check-planner', '--apply', '--recover'])
+        self.assertEqual(error.exception.code, 2)
+
+
 class TrustTests(unittest.TestCase):
     def test_rust_component_anchors_need_the_same_current_main_source(self):
         api = Mock(repository='nil-studio/oasis7')
