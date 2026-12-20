@@ -66,7 +66,11 @@ pub(crate) fn emit_metadata_and_format_marker<
     Ok(())
 }
 
-pub(crate) fn write_record_root<K: SemanticKeyV1, W: ValueNodeWriter, C: FnMut() -> bool>(
+pub(crate) fn write_record_root<
+    K: SemanticKeyV1 + ?Sized,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
     descriptor: FieldDescriptor,
     schema: [u8; 32],
     key: &K,
@@ -109,7 +113,13 @@ pub(crate) fn append_metadata_row<W: StatePageWriter + ValueNodeReader, C: FnMut
         StateRootV1::empty(namespace).map_err(|_| MemberRecordError::Invalid(namespace_error))?;
     spend()?;
     let meta = write_record_metadata(descriptor, ctx)?;
-    incremental_record_tree::append(root, &meta.field_key, meta.value_root, ctx, policy)
+    Ok(incremental_record_tree::append(
+        root,
+        &meta.field_key,
+        meta.value_root,
+        ctx,
+        policy,
+    )?)
 }
 
 /// Shared body loop for record-family genesis builders.

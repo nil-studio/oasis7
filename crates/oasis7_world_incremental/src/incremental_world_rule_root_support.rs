@@ -188,44 +188,45 @@ macro_rules! world_rule_genesis_body_v1 {
             .map_err(ValueTreeError::Memory)?;
         let mut root = StateRootV1::empty(StateNamespaceV1::Authorization)
             .map_err(|_| MemberRecordError::Invalid($empty_label))?;
-        let mut step = |record: RecordPathV1, path, payload| {
-            if ($context.cancelled)() {
-                return Err(ValueTreeError::Cancelled.into());
-            }
-            *$remaining = $remaining
-                .checked_sub(1)
-                .ok_or(ValueTreeError::ResourceLimited($cells_label))?;
-            let row = record.write_path(path, payload, $context)?;
-            let admission = inner_tree::workspace($context.memory, 1)?;
-            let delta = {
-                let source = inner_tree::Source {
-                    source: &*$context.sink,
-                    memory: $context.memory,
-                    class: MemoryClass::Ordinary,
-                    io: RefCell::new(&mut *$context.io),
-                    cancelled: RefCell::new(&mut $context.cancelled),
-                    error: RefCell::new(None),
+        let mut step =
+            |record: crate::incremental_world_rule_record::SupplyRecordKeyV1<'_>, path, payload| {
+                if ($context.cancelled)() {
+                    return Err(ValueTreeError::Cancelled.into());
+                }
+                *$remaining = $remaining
+                    .checked_sub(1)
+                    .ok_or(ValueTreeError::ResourceLimited($cells_label))?;
+                let row = record.write_path(path, payload, $context)?;
+                let admission = inner_tree::workspace($context.memory, 1)?;
+                let delta = {
+                    let source = inner_tree::Source {
+                        source: &*$context.sink,
+                        memory: $context.memory,
+                        class: MemoryClass::Ordinary,
+                        io: RefCell::new(&mut *$context.io),
+                        cancelled: RefCell::new(&mut $context.cancelled),
+                        error: RefCell::new(None),
+                    };
+                    // Every original relative path is unique in the closed visitor;
+                    // previous inner pages are already durable and readable by this sink.
+                    admission.retain(source.finish(StateDeltaV1::build(
+                        root.clone(),
+                        vec![StateWriteV1 {
+                            key: row.field_key.as_bytes().to_vec(),
+                            before: None,
+                            after: Some(row.value_root),
+                        }],
+                        &source,
+                        $max_pending,
+                    ))?)
                 };
-                // Every original relative path is unique in the closed visitor;
-                // previous inner pages are already durable and readable by this sink.
-                admission.retain(source.finish(StateDeltaV1::build(
-                    root.clone(),
-                    vec![StateWriteV1 {
-                        key: row.field_key.as_bytes().to_vec(),
-                        before: None,
-                        after: Some(row.value_root),
-                    }],
-                    &source,
-                    $max_pending,
-                ))?)
+                inner_tree::persist(&delta, $context)?;
+                root = delta.after.clone();
+                if ($context.cancelled)() {
+                    return Err(ValueTreeError::Cancelled.into());
+                }
+                Ok(())
             };
-            inner_tree::persist(&delta, $context)?;
-            root = delta.after.clone();
-            if ($context.cancelled)() {
-                return Err(ValueTreeError::Cancelled.into());
-            }
-            Ok(())
-        };
         let $visitor = &mut step;
         $visit_call?;
         let $root_ref = &root;
