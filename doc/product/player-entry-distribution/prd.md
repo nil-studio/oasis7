@@ -11,7 +11,7 @@
 - Owner role：`producer_system_designer`
 - Last reviewed：`2026-12-01`
 - 后继文档：`无`
-- 下层专业域：[`README.md`](../../../README.md)、[`doc/world-simulator/prd.md`][r3]、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/game/prd.md`][r4]、[`doc/p2p/prd.md`][r1]、[`doc/testing/prd.md`][r5]
+- 下层专业域：[`README.md`](../../../README.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
 
 本文只组合玩家从了解产品到进入、安装、验证受支持技术预览的路径。根 `README.md` 是公开当前状态与 claim envelope 的唯一权威；Viewer、Launcher、发行资产与访问模式的实现合同由 `world-simulator` 专业域拥有。
 
@@ -73,7 +73,7 @@
 
 - 技术预览期唯一正式玩家主验收面为 SolidJS Web `viewer`，L4A/L4B/L5 只在该主验收面取证；`pure_api` 为无 UI 协议契约、L1–L3 自动化回归与实验性扩展，不再独立互锁玩家候选放行。兼容 alias、execution lane、provider、deployment 和 session context 都不会产生新的玩家访问模式。
 - `hosted_public_join` 是 `viewer` 下的 deployment/session context，不是独立模式，也不表示更高的可用性或发布就绪。每份 claim 与 evidence 必须绑定一个 primary mode；`viewer` 与 `pure_api` 的证据不得互相代签。
-- `pure_api` 保留专业域的能力、权限、恢复和结果契约；其 L1–L3 证据不支持正式玩家可玩性结论，observer 或 blocked 仍是受限结果分类。具体 Viewer/provider 实现、玩法 parity、hosted session/custody 与测试证据分别由 [`doc/world-simulator/prd.md`][r3]、[`doc/game/prd.md`][r4]、[`doc/p2p/prd.md`][r1] 与 [`doc/testing/prd.md`][r5] 维护。
+- `pure_api` 保留专业域的能力、权限、恢复和结果契约；其 L1–L3 证据不支持正式玩家可玩性结论，observer 或 blocked 仍是受限结果分类。具体 Viewer/provider 实现、玩法 parity、hosted session/custody 与测试证据分别由 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/p2p/prd.md`][r1] 与 [`doc/testing/prd.md`](../../testing/prd.md) 维护。
 
 ### Hosted 玩家进入与会话边界
 
@@ -359,7 +359,4 @@ Trace ID: O7-REQ-6cbda46f-bba2-423f-8197-2a15a4b1d5a6
 [ped-url-9]: https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/package-native-installer.sh#L276-L290
 [r1]: ../../p2p/prd.md
 [r2]: ../../site/prd.md#prd-site-012
-[r3]: ../../world-simulator/prd.md
-[r4]: ../../game/prd.md
-[r5]: ../../testing/prd.md
 [r6]: ../../../testing-manual.md#release-candidate-reception-validation
