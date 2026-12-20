@@ -14,7 +14,7 @@
 
 ## 全功能细节导航
 
-本页保持总体层级与既有authority/trace；逐字段、动作、状态和具体frame请读[派生覆盖目录](viewer-full-function-coverage-catalog.md)及其六个professional companion。当前源码、条件目标与未覆盖状态分开；原14张稿仍为概览，不代签所有功能。
+本页保持总体层级与既有authority/trace；逐字段、动作、状态和具体frame请读[派生覆盖目录][r63]及其六个professional companion。当前源码、条件目标与未覆盖状态分开；原14张稿仍为概览，不代签所有功能。
 
 <a id="1-purpose"></a>
 
@@ -48,7 +48,7 @@ new gameplay semantics.
 原第 2 节（Overall Page Design）与第 3 节（Module Design）已按 #6507 拆分至同目录分册 [`viewer-page-and-module-structure-2026-06-18.md`](viewer-page-and-module-structure-2026-06-18.md)，不改变既有契约与验证边界。
 
 ## 4. State Model
-This table summarizes visual treatments; the [detailed feedback contract](#uiux-state-feedback)
+This table summarizes visual treatments; the [detailed feedback contract][r32]
 separately defines draft, accepted, pending, rejected, unknown, and confirmed outcomes.
 Modules use the applicable states without collapsing their authority or causality:
 
@@ -335,7 +335,7 @@ module-state verification are still required before any completion claim.
 | 文本放大/长 CJK | 按内容换行，允许面板纵向滚动；尽量不截断核心状态 | 不缩小文本来适配；完整名称/原因有键盘可达路线 |
 | 移动软键盘 | 使用可见视口安排 Command 输入和当前编辑行；滚动目标为输入上下文 | 不让粘性 rail 遮住输入或发送；键盘关闭恢复可预测位置 |
 
-[平板与文字放大组合稿](assets/ui-ux/15-tablet-text-reflow.svg)给出 1024×768 按需详情与独立的 200% 文字重排目标，非整图等比缩放；上图保留世界身份、唯一 Next Move、原回执和实际关闭控件，关闭后焦点回到仍存在的 Command 导航；下图为详情已关闭的 shell，分别画出导航与获准的原结果查询恢复目标，不声称展示展开后的滚动/关闭几何。查询控件属于 shell 恢复设计目标，不是现有只读回执组件的能力声明。它不证明浏览器实际重排、软键盘或平板触控已通过。
+[平板与文字放大组合稿][r66]给出 1024×768 按需详情与独立的 200% 文字重排目标，非整图等比缩放；上图保留世界身份、唯一 Next Move、原回执和实际关闭控件，关闭后焦点回到仍存在的 Command 导航；下图为详情已关闭的 shell，分别画出导航与获准的原结果查询恢复目标，不声称展示展开后的滚动/关闭几何。查询控件属于 shell 恢复设计目标，不是现有只读回执组件的能力声明。它不证明浏览器实际重排、软键盘或平板触控已通过。
 
 <a id="uiux-complete-layout-combinations"></a>
 #### 10.4.1 低高度、密集候选与图形失败的完整组合稿
@@ -362,7 +362,7 @@ module-state verification are still required before any completion claim.
 - 真正模态确认开启时，Tab / Shift+Tab 只在当前模态可用控件内循环，背景不得通过键盘或指针触发；提供可命名的取消/关闭路径，关闭后解除隔离并按上述规则返回焦点。非模态 Targets/Command 不套用模态焦点锁；账号强制 gate 的关闭资格仍依账号合同。本条是交互目标，不宣称当前所有弹层已实现隔离。
 - Escape 先关闭最内层 surface，再退出 Focus；compositionstart 至 compositionend 期间及 keyCode 229 的兼容输入不触发发送或关闭。Enter / Shift+Enter 按多行编辑处理，均不发送；只有显式 Send Chat 提交。组合输入与连续键入不得重复插入或提交。
 - 舞台快捷键只在舞台适用焦点内响应；文本输入、contenteditable、浏览器快捷键和 IME 不被截获。控件 disabled 的原因紧邻显示，不能要求点击 disabled 才知道原因。
-- 指针事件归属沿 [Chat 输入验收](viewer-manual.manual.md#当前-agent-chat-与高级-prompt-设置)：输入区、Targets/Command 抽屉及控件内的点击、拖拽、滚轮不能穿透到世界相机或拾取，正文仍可选择复制。舞台平移拖动与点击选择必须区分，拖动结束不再追加一次选择；指针取消或捕获丢失后结束本次手势，不沿用旧拖动状态。后续验证覆盖鼠标、触控、抽屉滚动、拖出边界与取消后再次点击；本稿不设新的手势像素阈值，也不声明当前实现已通过。
+- 指针事件归属沿 [Chat 输入验收][r50]：输入区、Targets/Command 抽屉及控件内的点击、拖拽、滚轮不能穿透到世界相机或拾取，正文仍可选择复制。舞台平移拖动与点击选择必须区分，拖动结束不再追加一次选择；指针取消或捕获丢失后结束本次手势，不沿用旧拖动状态。后续验证覆盖鼠标、触控、抽屉滚动、拖出边界与取消后再次点击；本稿不设新的手势像素阈值，也不声明当前实现已通过。
 - 拖动/双指缩放不是唯一操作：提供等价的缩放、总览、定位、退出跟随和候选选择。触控目标优先 44×44 CSS px 的可用点击区，相邻控件有间隔；小符号可扩大命中但不伪装物理面积。
 - 普通文字按 4.5:1、大字按 3:1、重要图形边界/焦点按 3:1 检查设计配色；这些是验收目标，不是本稿的认证。颜色状态同时带短文本、图形或位置。
 - 世界 canvas 的可访问替代为同一授权模型的 Targets/只读检查与原回执，不再画独立语义世界。动态加载只通报相关状态变化，不逐帧播报所有 Agent。
@@ -375,7 +375,7 @@ module-state verification are still required before any completion claim.
 
 详细符号、尺寸、图层、LOD、材质与密集场景交接见[玩家可读渲染设计 §13](viewer-pixel-world-player-readable-rendering.design.md#bevy-detailed-visual-handoff)；本节只维护与页面阅读顺序的接口。
 
-本轮世界美术采用[二维俯视像素方向](viewer-visual-design-spec-2026-06-05.design.md#pixel-world-art-direction)：图 16／17、工业方案／结果与互动原型共用[320×180 场景及图集](viewer-world-visual-content-delivery.design.md#pixel-world-design-assets)。世界图块、设施和 Agent 使用离散整数像素；HUD、中文、选择边界及原回执使用独立清晰图层。图 18 的 RendererUnavailable 继续不绘制世界，不用像素底图冒充仍然可用的场景。图块规格是制作单位，不能由此生成未知目标坐标或可建设网格。
+本轮世界美术采用[二维俯视像素方向](viewer-visual-design-spec-2026-06-05.design.md#pixel-world-art-direction)：图 16／17、工业方案／结果与互动原型共用[320×180 场景及图集][r52]。世界图块、设施和 Agent 使用离散整数像素；HUD、中文、选择边界及原回执使用独立清晰图层。图 18 的 RendererUnavailable 继续不绘制世界，不用像素底图冒充仍然可用的场景。图块规格是制作单位，不能由此生成未知目标坐标或可建设网格。
 
 | 层 | 视觉表达 | 显示条件/语义限制 |
 | --- | --- | --- |
@@ -426,26 +426,26 @@ module-state verification are still required before any completion claim.
 
 | 文件 | 设计范围 | 文档条款 |
 | --- | --- | --- |
-| [01-desktop-world-first.svg](assets/ui-ux/01-desktop-world-first.svg) | 1440×900 默认 Player；主动作/原回执/折叠 Feed | [分区](#uiux-screen-regions) |
-| [02-narrow-world-targets.svg](assets/ui-ux/02-narrow-world-targets.svg) | 390×844 世界和 Targets 路线 | [响应式](#uiux-responsive) |
-| [03-panels-ime-focus.svg](assets/ui-ux/03-panels-ime-focus.svg) | 独立面板状态、Chat/IME/焦点解剖，不是同时展开布局 | [输入](#uiux-input-access) |
-| [04-receipts-selection-identity.svg](assets/ui-ux/04-receipts-selection-identity.svg) | 原主体/观察/草稿分离及回执状态 | [身份](#uiux-context-identity) |
-| [05-bevy-layers-lod-provenance.svg](assets/ui-ux/05-bevy-layers-lod-provenance.svg) | 图层、LOD 与来源的示意及标注；未绘制完整密集/未知状态变体 | [Bevy 层](#uiux-bevy-layer-sheet) |
-| [06-renderer-recovery-privacy.svg](assets/ui-ux/06-renderer-recovery-privacy.svg) | 启动/运行中失败、授权清理、合法文本恢复 | [恢复](#uiux-state-feedback) |
-| [07-low-height-layout.svg](assets/ui-ux/07-low-height-layout.svg) | 1024×600 单一低高度画面构图；不含抽屉展开或方案对比 | [响应式](#uiux-responsive) |
-| [08-tokens-components-focus.svg](assets/ui-ux/08-tokens-components-focus.svg) | token/组件状态、文本与焦点 | [输入](#uiux-input-access) |
-| [09-account-passkey-return-recovery.svg](assets/ui-ux/09-account-passkey-return-recovery.svg) | Passkey/账号/准入/控制分层及恢复；状态画板 | [账号与世界](#uiux-entry-session-world) |
-| [10-target-search-binding-readonly.svg](assets/ui-ux/10-target-search-binding-readonly.svg) | 原绑定、Targets查找/只读、首读与重入；互斥场景 | [首次与重入](#uiux-first-return-targets) |
-| [11-byok-consent-budget-stop-forget.svg](assets/ui-ux/11-byok-consent-budget-stop-forget.svg) | 任务/执行身份/模型/开始分开；费用/存储/停止忘记 | [模型连接](#uiux-byok-control-flow) |
-| [12-command-quote-original-receipt.svg](assets/ui-ux/12-command-quote-original-receipt.svg) | 只读报价、条件性确认说明与原结果未知；Chat沿原03/04，不新增提交能力 | [Command](#uiux-command-form-result) |
-| [13-live-playback-feed-return.svg](assets/ui-ux/13-live-playback-feed-return.svg) | Live、离线Playback、Feed追平；非新模式选择器 | [模式语义](#uiux-live-playback-context) |
-| [14-more-help-text-director-gate.svg](assets/ui-ux/14-more-help-text-director-gate.svg) | 语言/帮助/Prompt/Director次级披露及安全返回；不新增设置中心 | [次级工具](#uiux-secondary-help-privacy) |
-| [15-tablet-text-reflow.svg](assets/ui-ux/15-tablet-text-reflow.svg) | 1024×768 按需 Command/经济替代方案待确认；独立 200% 文字重排目标，不是设备通过证据 | [响应式](#uiux-responsive)、[Command](#uiux-command-form-result) |
-| [16-low-height-command-expanded.svg](assets/ui-ux/16-low-height-command-expanded.svg) | 844×390 完整画面；Command 展开、C 草稿/Chat 不可用、B 观察、A 原结果未知并存 | [完整组合稿](#uiux-complete-layout-combinations) |
-| [17-dense-and-unknown-targets.svg](assets/ui-ux/17-dense-and-unknown-targets.svg) | 1440×900 完整画面；同位候选列表、已选对象未知位置、部分范围与原回执并存 | [完整组合稿](#uiux-complete-layout-combinations)、[Bevy 层](#uiux-bevy-layer-sheet) |
-| [18-renderer-text-recovery.svg](assets/ui-ux/18-renderer-text-recovery.svg) | 390×844 完整画面；图形不可用但获准文本/原结果可读，显式重试与单一主恢复动作 | [完整组合稿](#uiux-complete-layout-combinations)、[恢复](#uiux-state-feedback) |
+| [01-desktop-world-first.svg](assets/ui-ux/01-desktop-world-first.svg) | 1440×900 默认 Player；主动作/原回执/折叠 Feed | [分区][r67] |
+| [02-narrow-world-targets.svg](assets/ui-ux/02-narrow-world-targets.svg) | 390×844 世界和 Targets 路线 | [响应式][r64] |
+| [03-panels-ime-focus.svg](assets/ui-ux/03-panels-ime-focus.svg) | 独立面板状态、Chat/IME/焦点解剖，不是同时展开布局 | [输入][r61] |
+| [04-receipts-selection-identity.svg](assets/ui-ux/04-receipts-selection-identity.svg) | 原主体/观察/草稿分离及回执状态 | [身份][r48] |
+| [05-bevy-layers-lod-provenance.svg](assets/ui-ux/05-bevy-layers-lod-provenance.svg) | 图层、LOD 与来源的示意及标注；未绘制完整密集/未知状态变体 | [Bevy 层][r62] |
+| [06-renderer-recovery-privacy.svg](assets/ui-ux/06-renderer-recovery-privacy.svg) | 启动/运行中失败、授权清理、合法文本恢复 | [恢复][r32] |
+| [07-low-height-layout.svg](assets/ui-ux/07-low-height-layout.svg) | 1024×600 单一低高度画面构图；不含抽屉展开或方案对比 | [响应式][r64] |
+| [08-tokens-components-focus.svg](assets/ui-ux/08-tokens-components-focus.svg) | token/组件状态、文本与焦点 | [输入][r61] |
+| [09-account-passkey-return-recovery.svg](assets/ui-ux/09-account-passkey-return-recovery.svg) | Passkey/账号/准入/控制分层及恢复；状态画板 | [账号与世界][r51] |
+| [10-target-search-binding-readonly.svg](assets/ui-ux/10-target-search-binding-readonly.svg) | 原绑定、Targets查找/只读、首读与重入；互斥场景 | [首次与重入][r15] |
+| [11-byok-consent-budget-stop-forget.svg](assets/ui-ux/11-byok-consent-budget-stop-forget.svg) | 任务/执行身份/模型/开始分开；费用/存储/停止忘记 | [模型连接][r19] |
+| [12-command-quote-original-receipt.svg](assets/ui-ux/12-command-quote-original-receipt.svg) | 只读报价、条件性确认说明与原结果未知；Chat沿原03/04，不新增提交能力 | [Command][r10] |
+| [13-live-playback-feed-return.svg](assets/ui-ux/13-live-playback-feed-return.svg) | Live、离线Playback、Feed追平；非新模式选择器 | [模式语义][r37] |
+| [14-more-help-text-director-gate.svg](assets/ui-ux/14-more-help-text-director-gate.svg) | 语言/帮助/Prompt/Director次级披露及安全返回；不新增设置中心 | [次级工具][r58] |
+| [15-tablet-text-reflow.svg][r66] | 1024×768 按需 Command/经济替代方案待确认；独立 200% 文字重排目标，不是设备通过证据 | [响应式][r64]、[Command][r10] |
+| [16-low-height-command-expanded.svg](assets/ui-ux/16-low-height-command-expanded.svg) | 844×390 完整画面；Command 展开、C 草稿/Chat 不可用、B 观察、A 原结果未知并存 | [完整组合稿][r45] |
+| [17-dense-and-unknown-targets.svg](assets/ui-ux/17-dense-and-unknown-targets.svg) | 1440×900 完整画面；同位候选列表、已选对象未知位置、部分范围与原回执并存 | [完整组合稿][r45]、[Bevy 层][r62] |
+| [18-renderer-text-recovery.svg](assets/ui-ux/18-renderer-text-recovery.svg) | 390×844 完整画面；图形不可用但获准文本/原结果可读，显式重试与单一主恢复动作 | [完整组合稿][r45]、[恢复][r32] |
 
-09–14 扩展既有 Viewer 外围旅程；多帧/多栏均为互斥状态与说明，不是运行时常驻布局。01–08 继续提供世界舞台、输入、图层和组件母版。设计补充不代签能力开关、真实设备/供应商、权限竞态、浏览器可访问性或玩家理解；覆盖与真实证据分工见[整体状态矩阵](#uiux-whole-viewer-state-matrix)。
+09–14 扩展既有 Viewer 外围旅程；多帧/多栏均为互斥状态与说明，不是运行时常驻布局。01–08 继续提供世界舞台、输入、图层和组件母版。设计补充不代签能力开关、真实设备/供应商、权限竞态、浏览器可访问性或玩家理解；覆盖与真实证据分工见[整体状态矩阵][r60]。
 
 后续若调整按需上下文占位，应比较侧向与下沿抽屉，保持 Player/Director、操作权限和信息真值不变。本轮未交付该对比图；16 延续侧向展开，17/18 补充指定状态组合。桌面侧抽屉有利于保留纵向舞台与回执阅读；下沿抽屉适合横向长回执但低高度占用较大；窄屏保留单路线覆盖。取舍和最终尺寸须由真实候选验证，不将此分析写成已完成比较或第二默认。17 已绘制同位候选与未知位置并存的完整画面；其他密度、权限变化、来源冲突与实际拾取仍按图层条款和专项手册验证，不由一张静态稿推定通过。
 
@@ -458,19 +458,19 @@ module-state verification are still required before any completion claim.
 | 模块/状态 | 本次呈现与交互约定 | 权威与未覆盖范围 |
 | --- | --- | --- |
 | Web 入口/兼容 alias | viewer 为正式入口；兼容入口不形成第二品牌/世界；当前世界与会话身份清楚 | [Web entry](viewer-web-entry-compatibility.prd.md)；不新增世界选择器或 URL/权限合同 |
-| 登录/退出与账号安全 | hosted_public_join 依当前 capability 呈现推荐 Passkey、可选邮箱与受限导入；账号/准入/控制分开，退出和撤权清理旧私有内容 | [账号与世界](#uiux-entry-session-world)、[多凭证 authority](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#viewer)；不新增账号协议、准入或资产权限 |
+| 登录/退出与账号安全 | hosted_public_join 依当前 capability 呈现推荐 Passkey、可选邮箱与受限导入；账号/准入/控制分开，退出和撤权清理旧私有内容 | [账号与世界][r51]、[多凭证 authority][r49]；不新增账号协议、准入或资产权限 |
 | 本地/正式世界 | 本地 standalone/provider test、observer/debug和正式共享世界不混淆；本地成果不宣传为正式成果 | [本地测试](viewer-manual.manual.md#本地真实-llm-游戏测试)、[证据边界](viewer-manual.manual.md#证据边界)；不恢复 retired trusted_local_only 用户流程 |
-| QA 专用登录 | 不出现在普通 Player 稿；现有 QA 入口保持限制 | [页面能力](viewer-manual.manual.md#页面能力)；不绕过 loopback、显式启用或生产账号验证 |
-| 认领/绑定/只读权限 | 当前无控制权时区分待登记、原绑定待确认和只读；已有绑定复用，未知/owner mismatch不替换Agent | [首次与重入](#uiux-first-return-targets)、[Chat/Prompt](viewer-manual.manual.md#当前-agent-chat-与高级-prompt-设置)；不改变身份/认领/任务authority |
+| QA 专用登录 | 不出现在普通 Player 稿；现有 QA 入口保持限制 | [页面能力][r68]；不绕过 loopback、显式启用或生产账号验证 |
+| 认领/绑定/只读权限 | 当前无控制权时区分待登记、原绑定待确认和只读；已有绑定复用，未知/owner mismatch不替换Agent | [首次与重入][r15]、[Chat/Prompt][r50]；不改变身份/认领/任务authority |
 | Agent Context/Details | Command/chat 优先，只读上下文按需展开；观察、推荐、原结果分开 | [模块设计](#3-module-design)；不新增资源、生产事实或完整产业面板 |
-| Chat/provider | 多行草稿与显式 Send Chat；provider 不可达、未配置、权限与原结果未知分开 | [Command](#uiux-command-form-result)；Chat结果不证明世界执行，不借模型Key授予游戏权限 |
-| 浏览器模型连接 | 核对原绑定/任务→授权执行身份→保存Key→明确付费检查→确认开始；停止/忘记/只读原件恢复分开 | [模型连接](#uiux-byok-control-flow)、[BYOK authority](../llm/self-supplied-model-connection.design.md#des-byok-001)；不宣称OpenRouter、后台续跑、供应商账单封顶或迁移全量完成 |
-| Advanced Prompt Settings | operator-level 默认收起；override、preview、apply、rollback与反馈分开 | [Chat/Prompt](viewer-manual.manual.md#当前-agent-chat-与高级-prompt-设置)；rollback仅为既有Prompt能力，不是世界回滚；strong_auth由后端决定 |
+| Chat/provider | 多行草稿与显式 Send Chat；provider 不可达、未配置、权限与原结果未知分开 | [Command][r10]；Chat结果不证明世界执行，不借模型Key授予游戏权限 |
+| 浏览器模型连接 | 核对原绑定/任务→授权执行身份→保存Key→明确付费检查→确认开始；停止/忘记/只读原件恢复分开 | [模型连接][r19]、[BYOK authority][r57]；不宣称OpenRouter、后台续跑、供应商账单封顶或迁移全量完成 |
+| Advanced Prompt Settings | operator-level 默认收起；override、preview、apply、rollback与反馈分开 | [Chat/Prompt][r50]；rollback仅为既有Prompt能力，不是世界回滚；strong_auth由后端决定 |
 | 报价/玩法表单 | 真实存在的情境表单留在Command；字段错误就地说明，保留安全输入与主体；Quote不是主导航 | [控制面](viewer-control-plane-split-live-playback.prd.md)；不新增资产转账或未发布玩法 |
-| 连接/重放 | 连接恢复不等于世界结果；Feed gap/replay/reorg分开；恢复查询原操作 | [状态恢复](#uiux-state-feedback)、[连续性](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；不建立新幂等协议 |
-| 语言/复制/文本缩放 | en/zh切换、正文选择复制、浏览器放大不丢主动作 | [页面能力](viewer-manual.manual.md#页面能力)、[输入](#uiux-input-access)；未确认应用独立字号设置，不画新设置页 |
+| 连接/重放 | 连接恢复不等于世界结果；Feed gap/replay/reorg分开；恢复查询原操作 | [状态恢复][r32]、[连续性][r9]；不建立新幂等协议 |
+| 语言/复制/文本缩放 | en/zh切换、正文选择复制、浏览器放大不丢主动作 | [页面能力][r68]、[输入][r61]；未确认应用独立字号设置，不画新设置页 |
 | 音量/音效/通用偏好 | 不新增控件或声音成功信号；减少动态效果不依赖声音替代 | [视觉规范](viewer-visual-design-spec-2026-06-05.design.md#12-accessibility-and-robustness)；已审读authority未确认音量/音效设置，属于未覆盖，不宣称不存在 |
-| Director/Diagnostics | 默认Player，诊断次级，Director能力受限；拒绝/失效安全返回 | [shell](viewer-gameplay-release-experience-overhaul.prd.md#current-implementation-boundary)；不增加issuer或生产成功路径 |
+| Director/Diagnostics | 默认Player，诊断次级，Director能力受限；拒绝/失效安全返回 | [shell][r23]；不增加issuer或生产成功路径 |
 | 原生/发布 | 概念路径可复用，实际逐平台验证 | [原生权威](external-agent-world-view.design.md#view-native)；本次不提供原生实现、发行或支持认证 |
 
 
@@ -479,7 +479,7 @@ module-state verification are still required before any completion claim.
 
 玩家首先确认“正在使用哪个入口、当前账号是否登录、是否能进入这个世界”，而不是一次读完认证和底层协议。入口延续 [canonical Viewer](viewer-web-entry-compatibility.prd.md#41-entry-contract)，`software_safe` 仅是兼容 alias，不作为第二个世界或版本选项。世界由当前入口和权威配置确定；画面显示已确认的世界名称、必要环境标签及当前状态，不新增世界目录、服务器选择器、新建世界或跨世界迁移。离线示例、本地观察与正式共享世界不得混用品牌承诺。
 
-账号表面承接[多凭证账号 PRD](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#prd-keyauth-001)和[Viewer 身份状态](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#viewer)。部署启用 identity v2 时，支持环境推荐通行密钥，邮箱为可选通道；新注册是否开放、其他凭证是否可用都由当前 capability 决定。注册关闭不关闭已有账号登录；邮箱不可用不伪装为所有登录不可用。legacy 邮箱路径只在专业合同允许的兼容部署存在，不能作为当前唯一产品默认。
+账号表面承接[多凭证账号 PRD](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#prd-keyauth-001)和[Viewer 身份状态][r49]。部署启用 identity v2 时，支持环境推荐通行密钥，邮箱为可选通道；新注册是否开放、其他凭证是否可用都由当前 capability 决定。注册关闭不关闭已有账号登录；邮箱不可用不伪装为所有登录不可用。legacy 邮箱路径只在专业合同允许的兼容部署存在，不能作为当前唯一产品默认。
 
 主入口按当前任务突出“使用通行密钥登录”或已开放的“免邮箱创建账号”，不自动唤起系统认证器。用户主动选择后，原按钮附近说明当前阶段；账号创建、账号 session、世界准入、runtime 控制绑定分别显示，不共用一个绿色“完成”。账号已创建而世界受阻时保留账号，下一步沿既有入场流程，不要求重新注册。`registration_pending` 不等于 `bound`；连接成功或看到世界也不等于获得控制权。当前 surface 仅在 capabilities 返回 HTTP 404 时显示 legacy 表单；其他错误保持能力检查失败，不能静默降级。
 
@@ -496,7 +496,7 @@ module-state verification are still required before any completion claim.
 
 <a id="uiux-imported-key-entry"></a>
 
-[已绑定密钥的网页导入](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#imported-key-login)保持默认收起，展开前说明仅本页内存使用、不是 Passkey 导入、不要输入钱包或节点私钥。公私钥输入提交后清空；截图仅显示空字段或掩码，不能展示真实材料。此入口不延伸为本地密钥生成、加密备份或账号自动创建。认证反馈只使用安全阶段和诊断编号，不把原始异常、Cookie、OTP 或完整响应写进 UI。
+[已绑定密钥的网页导入][r44]保持默认收起，展开前说明仅本页内存使用、不是 Passkey 导入、不要输入钱包或节点私钥。公私钥输入提交后清空；截图仅显示空字段或掩码，不能展示真实材料。此入口不延伸为本地密钥生成、加密备份或账号自动创建。认证反馈只使用安全阶段和诊断编号，不把原始异常、Cookie、OTP 或完整响应写进 UI。
 
 <a id="uiux-first-return-targets"></a>
 #### 10.9.2 从首次观察到再次进入
@@ -511,12 +511,12 @@ module-state verification are still required before any completion claim.
 
 **再次进入先恢复阅读链，不恢复旧权限。** 沿 §10.2 J10，重新核对当前账号、世界、目标、主要 blocker、最近可信原结果与下一步；本地旧画面或最近选中不能替代权威读取。当前账号切换先清理旧账号私有字段和可安全清理的草稿；不能把 P1 的 pending 贴到 P2 身上。原游戏请求按[原请求回读](viewer-control-plane-split-live-playback.design.md#gameplay-original-result-lookup)恢复，查询错误不是原操作 rejected；无相应协议能力或权限时保持未知。可靠记录证明 `not_sent` 的原件才可按既有合同明确继续同一原件，可能已发送的原件不能换 nonce/主体/目标重提。
 
-首产物、后继候选和可执行下一动作依[当前方案交互](viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction)分别表达。已确认成果引用唯一 Action Receipt；不强制领奖、不重新庆祝旧回执、不生成离线收益。用户可以自然离场；若当前页面承载模型执行，离场影响按下一节说明，世界已受理作业的继续不被写成页面在后台代跑。
+首产物、后继候选和可执行下一动作依[当前方案交互][r46]分别表达。已确认成果引用唯一 Action Receipt；不强制领奖、不重新庆祝旧回执、不生成离线收益。用户可以自然离场；若当前页面承载模型执行，离场影响按下一节说明，世界已受理作业的继续不被写成页面在后台代跑。
 
 <a id="uiux-byok-control-flow"></a>
 #### 10.9.3 模型连接 执行授权与停止忘记
 
-模型连接属于 Command 的上下文能力，不是第四项 Dock 或独立管理后台。本节只承接[网页自带模型产品要求](../../product/agents-world-simulation/self-supplied-model-connection.prd.md)及[客户端侧系统设计](../llm/self-supplied-model-connection.design.md#des-byok-001)。`BrowserByokSurface` 和 `BrowserModelConnectionPanel` 是当前源码接缝；它们的存在不证明部署已开启、实际供应商可用或整条游戏链已验收。
+模型连接属于 Command 的上下文能力，不是第四项 Dock 或独立管理后台。本节只承接[网页自带模型产品要求](../../product/agents-world-simulation/self-supplied-model-connection.prd.md)及[客户端侧系统设计][r57]。`BrowserByokSurface` 和 `BrowserModelConnectionPanel` 是当前源码接缝；它们的存在不证明部署已开启、实际供应商可用或整条游戏链已验收。
 
 沿当前表面使用以下步骤，始终把模型状态、执行方权限和世界结果分开：
 
@@ -536,7 +536,7 @@ module-state verification are still required before any completion claim.
 
 Command 仍以获准 Chat/高层指导为主，所选上下文、Gameplay Details、Advanced Prompt Settings 和诊断渐进披露；Quote 只属于此情境，不增加导航。§10.3 的观察主体、草稿主体、原操作主体三种身份贯穿所有表单：正在看 B 不将 A 的草稿和原请求改为 B；改变草稿收件人必须显式。多行 Chat 使用明确的 Send Chat，Enter/Shift+Enter 均不提交；IME 合成不触发发送、快捷键或关闭。
 
-情境表单沿[当前方案交互](viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction)显示对象、实际方案、主要成本/阻塞、下一动作和可展开依据。世界修改字段只有在既有真实提交能力下才开放；独立只读预估查询参数仍可编辑，但必须明确不会修改 Next Move 或提交世界动作。报价和 action 各有等待状态；quote 错误不清 action pending，普通 snapshot 不无条件清已收到报价。相关条件变化后旧报价可说明缘由但失去执行资格，不能由旧 `allowed` 恢复按钮。未知成本显示“未确认”而非 0。
+情境表单沿[当前方案交互][r46]显示对象、实际方案、主要成本/阻塞、下一动作和可展开依据。世界修改字段只有在既有真实提交能力下才开放；独立只读预估查询参数仍可编辑，但必须明确不会修改 Next Move 或提交世界动作。报价和 action 各有等待状态；quote 错误不清 action pending，普通 snapshot 不无条件清已收到报价。相关条件变化后旧报价可说明缘由但失去执行资格，不能由旧 `allowed` 恢复按钮。未知成本显示“未确认”而非 0。
 
 当前不同 Quote 的可执行性不能合并：`schedule_recipe` / `transfer_material` 报价是只读估算，不预留资源、不构成 accepted 或 Action Receipt；当前宣战提交禁用、governance vote 的 `submission_allowed=false` 必须保持。不得为了完成统一表单旅程，把这些报价画成已开放的提交。
 
@@ -586,7 +586,7 @@ Director 仍是次级入口、显式选择、短时服务端能力；没有可�
 <a id="uiux-whole-viewer-state-matrix"></a>
 #### 10.9.7 屏幕状态覆盖与验证分工
 
-以下是补充设计覆盖，不是已运行的测试结果。表中图号与文字条款共同承接状态要求，不表示每个状态都有独立完整画板；09–14 均为 1600×1200 说明页，实际画面及旁注范围见[设计稿索引](#uiux-design-sheets)。Chat/IME 仍由原03/04和本文承接，12不新增独立Chat画板；15 补充平板及 200% 文字重排目标，16–18 补充低高度展开、密集/未知位置与图形失败的[完整组合稿](#uiux-complete-layout-combinations)。16 的草稿/不可用组合不证明 IME 时序；真实文字缩放、软键盘与焦点仍是待验证状态。状态按身份/权限、连接、资料新鲜度、renderer、原操作结果正交描述；例如世界连接可用、renderer 不可用、获准文本可读、原结果未知可以同时成立，不能压成一个“离线”。当多个 blocker 共存，主提示解释当前任务最先需要解决的条件，其他独立状态仍可查；不提供通用“一键修复”。
+以下是补充设计覆盖，不是已运行的测试结果。表中图号与文字条款共同承接状态要求，不表示每个状态都有独立完整画板；09–14 均为 1600×1200 说明页，实际画面及旁注范围见[设计稿索引](#uiux-design-sheets)。Chat/IME 仍由原03/04和本文承接，12不新增独立Chat画板；15 补充平板及 200% 文字重排目标，16–18 补充低高度展开、密集/未知位置与图形失败的[完整组合稿][r45]。16 的草稿/不可用组合不证明 IME 时序；真实文字缩放、软键盘与焦点仍是待验证状态。状态按身份/权限、连接、资料新鲜度、renderer、原操作结果正交描述；例如世界连接可用、renderer 不可用、获准文本可读、原结果未知可以同时成立，不能压成一个“离线”。当多个 blocker 共存，主提示解释当前任务最先需要解决的条件，其他独立状态仍可查；不提供通用“一键修复”。
 
 | 屏幕或旅程 | 必须覆盖的状态 | 图示 / 文字承接 | 后续真实证据 |
 | --- | --- | --- | --- |
@@ -606,9 +606,9 @@ Director 仍是次级入口、显式选择、短时服务端能力；没有可�
 <a id="uiux-interactive-prototype"></a>
 ### 10.10 三条可操作设计旅程（#5527）
 
-这一交付在既有深绿世界、金色单一主动作和按需 drawer 方向上补稿，不改变品牌 token 或生产 Viewer。原稿合同核对基线为 `7df3d7d289789ee844c7486587fb49fd611968d4`；[源目录](viewer-full-function-coverage-catalog.md)继续固定在 `113868200d1f91bef1008babb689bd257f241428`，105 条源码条目的统计口径不变。本节另补[截至合入版本的玩家入口差异](#uiux-prototype-source-delta)，不将新设计稿计作新增已实现功能；当前生产页面截图尚未取得。
+这一交付在既有深绿世界、金色单一主动作和按需 drawer 方向上补稿，不改变品牌 token 或生产 Viewer。原稿合同核对基线为 `7df3d7d289789ee844c7486587fb49fd611968d4`；[源目录][r63]继续固定在 `113868200d1f91bef1008babb689bd257f241428`，105 条源码条目的统计口径不变。本节另补[截至合入版本的玩家入口差异](#uiux-prototype-source-delta)，不将新设计稿计作新增已实现功能；当前生产页面截图尚未取得。
 
-可编辑原件为 [HTML 入口](assets/ui-ux/interactive/index.html)、[布局与组件 CSS](assets/ui-ux/interactive/prototype.css)、[本地交互状态 JavaScript](assets/ui-ux/interactive/prototype.js)和[中英文展示文案](assets/ui-ux/interactive/prototype-i18n.js)，世界层加载相邻 `pixel-world/` 的 [scene.png](assets/ui-ux/pixel-world/scene.png) 与 [agent.png](assets/ui-ux/pixel-world/agent.png)。离线复制时完整保留 `interactive/` 与 `pixel-world/` 两个相邻目录，再打开 `interactive/index.html`；运行不需要构建、依赖安装或后端。共享素材的编辑／导出依赖和整数倍率规则见[像素设计源交接](viewer-world-visual-content-delivery.design.md#pixel-world-design-assets)。
+可编辑原件为 [HTML 入口](assets/ui-ux/interactive/index.html)、[布局与组件 CSS](assets/ui-ux/interactive/prototype.css)、[本地交互状态 JavaScript](assets/ui-ux/interactive/prototype.js)和[中英文展示文案](assets/ui-ux/interactive/prototype-i18n.js)，世界层加载相邻 `pixel-world/` 的 [scene.png](assets/ui-ux/pixel-world/scene.png) 与 [agent.png](assets/ui-ux/pixel-world/agent.png)。离线复制时完整保留 `interactive/` 与 `pixel-world/` 两个相邻目录，再打开 `interactive/index.html`；运行不需要构建、依赖安装或后端。共享素材的编辑／导出依赖和整数倍率规则见[像素设计源交接][r52]。
 
 也可从仓库根执行 `python3 -m http.server 8765 --directory doc/world-simulator/viewer/assets/ui-ux`，在同一机器访问 `http://127.0.0.1:8765/interactive/`。HTTP 根必须覆盖两个相邻目录，不能只服务 `interactive/`。页面顶部的旅程、评审情境、语言、文案模式、示例回读和供给读回属于设计评审工具，不进入玩家产品界面。
 
@@ -620,11 +620,11 @@ Director 仍是次级入口、显式选择、短时服务端能力；没有可�
 | [Prompt 与恢复](assets/ui-ux/interactive/index.html#prompt) | 选空覆盖，clear 后 Apply 保持 v7/B；已有 C 覆盖清除后，profile 更新与执行器读回分开；system-D 草稿即显示完整 profile 的间接 B→A。stale 可比较/继续编辑/确认丢弃重读；重读再失败保留 D；unknown 当前读成功仍未知。切 C 须确认放弃未提交编辑，A 的原请求独立保留。 | [七个具体状态画面](viewer-account-agent-uiux.design.md#prompt-state-sheets)；[五源合同与方法](viewer-account-agent-uiux.design.md#prompt-source-clear-stale-consumer)；生产 Prompt control 沿既有 API/权限，不新增预览 token 门槛。 |
 | [首局生产](assets/ui-ux/interactive/index.html#industry) | blocked 的只读重查仍 fuel 2。评审工具先将外部供给设为 3，再重查，才释放明确提交。提交后查同一 job；回读设为不可用/其他 job 时保持 unknown；匹配回读才结算。结果只声明本笔产出，副产物缺投影仍未知。关闭/World/Escape 返回后重入均显示历史原件。 | [完整 native 三批 fixture](first-session-content-delivery.design.md#native-three-batch-fixture)、[P1–P6 方法](first-session-content-delivery.manual.md#fs-content-prototype)与 [R-GAME-18](viewer-gameplay-details-uiux.design.md#r-game-18)；结算消费者沿既有摘要与完整原件边界。 |
 
-**布局与输入走查。** 同一原型先走 `1440×900`、`1280×720`、`1024×768`、`390×844`，再走 `844×390` 的 Command 展开。分别选普通、A/C 原件分离、密集/未知位置、RendererUnavailable、生产 unknown/成果；检查世界/面板切换、关闭、主动作、错误与原结果在一个可滚动内容面内可达。`文字 200%` 只改变原型根字号，真实浏览器 200% zoom、软键盘和字体回退另验。关键正文基准 16px、动作至少 44px；缺图形时停用旧画面，文字路径使用可重排布局。已有[三张组合稿](#uiux-complete-layout-combinations)提供对应目标，不能以缩放 SVG 替代实际布局检查。
+**布局与输入走查。** 同一原型先走 `1440×900`、`1280×720`、`1024×768`、`390×844`，再走 `844×390` 的 Command 展开。分别选普通、A/C 原件分离、密集/未知位置、RendererUnavailable、生产 unknown/成果；检查世界/面板切换、关闭、主动作、错误与原结果在一个可滚动内容面内可达。`文字 200%` 只改变原型根字号，真实浏览器 200% zoom、软键盘和字体回退另验。关键正文基准 16px、动作至少 44px；缺图形时停用旧画面，文字路径使用可重排布局。已有[三张组合稿][r45]提供对应目标，不能以缩放 SVG 替代实际布局检查。
 
 仅用 Tab/Shift+Tab 走进入、发送、查询、关闭、丢弃确认及取消；非模态 drawer 不锁焦点，确认使用原生 dialog。输入 CJK 多行、Enter/Shift+Enter、组合输入 Escape/229，核对没有误发送、误关面板和状态更新夺焦点。跳到游戏界面的链接只转焦点，不重置旅程或草稿。原回执按钮有稳定焦点位置；实际浏览器、原生输入法和辅助技术仍须分别取得证据。
 
-**验证入口与证据边界。** [原型状态回归](assets/ui-ux/interactive/prototype.test.cjs)和[操作手册](viewer-manual.manual.md#uiux-design-prototype-walkthrough)分别承接源码状态与真实浏览器验证。运行结果、固定候选、截图和未验证项目归 [#5527](https://github.com/nil-studio/oasis7/issues/5527) 及对应 PR；[#5543](https://github.com/nil-studio/oasis7/pull/5543) 的 SVG 渲染、旧版 DOM 检查与当时的浏览器阻断只属于该版本，不证明后续英文或布局已通过。JSDOM 不计算真实布局，其模拟 dialog 回调不证明原生模态、IME 或辅助技术；整数相机检查、SVG 栅格目检和 HTTP 可达也各自保留证明范围。
+**验证入口与证据边界。** [原型状态回归](assets/ui-ux/interactive/prototype.test.cjs)和[操作手册][r14]分别承接源码状态与真实浏览器验证。运行结果、固定候选、截图和未验证项目归 [#5527](https://github.com/nil-studio/oasis7/issues/5527) 及对应 PR；[#5543](https://github.com/nil-studio/oasis7/pull/5543) 的 SVG 渲染、旧版 DOM 检查与当时的浏览器阻断只属于该版本，不证明后续英文或布局已通过。JSDOM 不计算真实布局，其模拟 dialog 回调不证明原生模态、IME 或辅助技术；整数相机检查、SVG 栅格目检和 HTTP 可达也各自保留证明范围。
 
 生产 Bevy 接入、真实账号/供应商/世界执行仍沿原实现任务验收，不新增为本设计任务的关闭条件，也不由 #5387 的生产回归设施代签本原型走查。经济/治理仍沿[条件目标](viewer-economic-targets-uiux.design.md)及[治理目标](viewer-governance-targets-uiux.design.md)，不在此原型启用；#4966、#5166、#5167、#5116 的原有主责、前置与暂停条件保持原记录。
 
@@ -640,7 +640,7 @@ Director 仍是次级入口、显式选择、短时服务端能力；没有可�
 | `#copy-mode`：`long` | 加长虚构世界名称、Targets 的 A/B/C 显示名、指导说明、Prompt 第五种来源说明及产业方案说明，用于暴露换行与遮挡 | 不加长或改写身份、配方、数量和用户输入；长名称仍对应同一对象 |
 | `#copy-mode`：`missing` | 在 Prompt 第五种来源说明处固定演示缺译：显示“修改或清除只改变下面的草稿，明确应用后才提交。”及缺译提示，原文标记 `lang="zh-CN"` | 不显示翻译 key 或空白，不把缺译转成成功状态；只覆盖该演示文案，不声称全产品缺译检查完成 |
 
-语言与帮助继续承接[既有 More、语言入口和就地帮助](#uiux-secondary-help-privacy)。需要解释的操作在所在面板保留说明；本原型不新增玩家 Help 导航或设置中心。
+语言与帮助继续承接[既有 More、语言入口和就地帮助][r58]。需要解释的操作在所在面板保留说明；本原型不新增玩家 Help 导航或设置中心。
 
 长标题与回执按实际内容高度排布，不能依靠固定顶部坐标或卡片底部偏移保持间距。普通字号的面板布局为标题、内容和导航分区；窄屏与低高度采用单列。200% 文字模式下，标题、状态、原回执、drawer、导航与通知按自然文档流纵向排列；面板开闭与原操作状态保持不变。真实浏览器缩放、软键盘与辅助技术仍另验。
 
@@ -651,7 +651,7 @@ Director 仍是次级入口、显式选择、短时服务端能力；没有可�
 | Prompt 控制权失效后打开 Targets | A/C 不再显示为可指导，也不提供为其新建指导草稿的动作；获准观察路径与已隐藏私有值的边界保持一致 |
 | 退出本地示例，再恢复已有示例会话 | 工具栏情境分别同步到实际 `first`、`return`，旅程、示例回读与供给读回也与当前状态一致；该演示重置不宣称真实跨会话持久化 |
 
-上述预期与中英文、长文、缺译操作统一按[UP-01–UP-07](viewer-manual.manual.md#uiux-design-prototype-walkthrough)走查。源级操作验证、真实浏览器画面、原生输入和非作者理解分别记录，未执行的项目保留待核。
+上述预期与中英文、长文、缺译操作统一按[UP-01–UP-07][r14]走查。源级操作验证、真实浏览器画面、原生输入和非作者理解分别记录，未执行的项目保留待核。
 
 <a id="uiux-prototype-source-delta"></a>
 #### 10.10.2 截至 4a477f8 的玩家入口差异
@@ -660,9 +660,9 @@ Director 仍是次级入口、显式选择、短时服务端能力；没有可�
 
 | 变化与实际消费者 | 本设计承接 | 能力边界 |
 | --- | --- | --- |
-| [LiveControlStatus](../../../crates/oasis7_viewer/software_safe_src/viewer_live_control_status.jsx) 接入 [AppShell](../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx)；状态来自 [当前连接的控制观察](../../../crates/oasis7_viewer/software_safe_src/viewer_live_control_state.js) | [Live / Playback 与动态追平](#uiux-live-playback-context)：区分新决策已暂停、已启用、状态未确认及等待原请求确认 | 仅 `controlProfile=live` 显示；当前连接的观察不等于世界进展回执。暂停新决策不会暂停世界或取消已在途作业 |
-| [动态可用动作](../../../crates/oasis7_viewer/software_safe_src/viewer_feedback_actions.js) 与 [WorldSummaryPanel](../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx) 已接入 `live_control.pause` | [Live 语义](#uiux-live-playback-context)：现有“暂停/恢复实时推进”按钮按 Viewer 新决策作用域阅读 | 动作仍受当前连接/控制策略约束；不据此增加普通 Player 的全局世界暂停、Seek 或回滚 |
-| [目标同步进度](../../../crates/oasis7_viewer/software_safe_src/viewer_target_sync_progress.js) 从 `viewer_app.jsx` 提取并由 `EntityListPendingState` 调用 | [首次与重入](#uiux-first-return-targets)：继续区分连接、握手、快照、会话及可见范围 | 属于既有呈现逻辑的提取，不计新增功能，不以同步中推导拥有控制权 |
+| [LiveControlStatus](../../../crates/oasis7_viewer/software_safe_src/viewer_live_control_status.jsx) 接入 [AppShell][r55]；状态来自 [当前连接的控制观察](../../../crates/oasis7_viewer/software_safe_src/viewer_live_control_state.js) | [Live / Playback 与动态追平][r37]：区分新决策已暂停、已启用、状态未确认及等待原请求确认 | 仅 `controlProfile=live` 显示；当前连接的观察不等于世界进展回执。暂停新决策不会暂停世界或取消已在途作业 |
+| [动态可用动作](../../../crates/oasis7_viewer/software_safe_src/viewer_feedback_actions.js) 与 [WorldSummaryPanel][r55] 已接入 `live_control.pause` | [Live 语义][r37]：现有“暂停/恢复实时推进”按钮按 Viewer 新决策作用域阅读 | 动作仍受当前连接/控制策略约束；不据此增加普通 Player 的全局世界暂停、Seek 或回滚 |
+| [目标同步进度](../../../crates/oasis7_viewer/software_safe_src/viewer_target_sync_progress.js) 从 `viewer_app.jsx` 提取并由 `EntityListPendingState` 调用 | [首次与重入][r15]：继续区分连接、握手、快照、会话及可见范围 | 属于既有呈现逻辑的提取，不计新增功能，不以同步中推导拥有控制权 |
 
 同一区间的 custody owner setup 变更仍沿其原实现任务及账号/执行授权主责处理。本表没有验收该完整流程，也不把它或生产像素渲染接入转为 #5527 的新增关闭条件。对照源码只证明接线和语义；生产页面几何、英文呈现与真实控制结果仍需相应候选的实际证据。
 
@@ -680,49 +680,49 @@ Director 仍是次级入口、显式选择、短时服务端能力；没有可�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003) | Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；原型位置状态跟随当前观察对象，集合选中态只表示成员选择 | [原型展示与状态](#uiux-prototype-presentation) | Viewer 设计原型；空间投影主责不变 | 不补造未知坐标，不证明生产 GPU 命中或高密度性能 |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；中英文、长文、指定缺译点与完整画面重排 | [原型展示与状态](#uiux-prototype-presentation) | Viewer 设计/翻译；原生输入与辅助技术另验 | 不把设计英文与 DOM 检查计作正式翻译、浏览器或平台验收 |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005) | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；展示切换保留观察/草稿/原请求身份，失权不出现可指导 | [原型展示与状态](#uiux-prototype-presentation) | Viewer 设计原型；Runtime 权限主责不变 | 不新增权限或世界动作，不改写用户输入与原请求 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001) | Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef；原型退出/重入后工具栏与实际演示情境同步 | [原型展示与状态](#uiux-prototype-presentation) | Viewer 设计原型；会话恢复沿原消费者 | 不证明真实跨会话草稿、授权或原结果持久化 |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001) | Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；目的/下一步/原结果首读，原主体与选择分离 | [屏幕分区](#uiux-screen-regions) | visual / Viewer；Runtime 原结果 | 不创造因果或宣称真实理解通过 |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001) | Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；目的/下一步/原结果首读，原主体与选择分离 | [首次与重入](#uiux-first-return-targets) | visual / Viewer；Runtime 原结果 | 不创造因果或宣称真实理解通过 |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001) | Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；目的/下一步/原结果首读，原主体与选择分离 | [身份](#uiux-context-identity) | visual / Viewer；Runtime 原结果 | 不创造因果或宣称真实理解通过 |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002) | Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3；未知、来源、时效、冲突与撤权可辨 | [状态反馈](#uiux-state-feedback) | Runtime 授权投影；Viewer | 不自定 TTL、权限或重新提交语义 |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003) | Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；合法探索、重叠候选、返回目标与密度可读 | [旅程](#uiux-primary-journeys) | Viewer / Rust bridge；空间投影 | 不声称全世界覆盖或新增关系权威 |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003) | Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；合法探索、重叠候选、返回目标与密度可读 | [Targets与重入](#uiux-first-return-targets) | Viewer / Rust bridge；空间投影 | 不声称全世界覆盖或新增关系权威 |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003) | Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；合法探索、重叠候选、返回目标与密度可读 | [Bevy 层](#uiux-bevy-layer-sheet) | Viewer / Rust bridge；空间投影 | 不声称全世界覆盖或新增关系权威 |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；受影响 Web 视口、输入和图形恢复呈现 | [响应式](#uiux-responsive) | Viewer / QA；现有平台合同 | 同 [`E-WEB`](#vpm-demand-defaults) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；受影响 Web 视口、输入和图形恢复呈现 | [输入](#uiux-input-access) | Viewer / QA；现有平台合同 | 同 [`E-WEB`](#vpm-demand-defaults) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；受影响 Web 视口、输入和图形恢复呈现 | [次级工具](#uiux-secondary-help-privacy) | Viewer / QA；现有平台合同 | 同 [`E-WEB`](#vpm-demand-defaults) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；受影响 Web 视口、输入和图形恢复呈现 | [恢复](#uiux-state-feedback) | Viewer / QA；现有平台合同 | 同 [`E-WEB`](#vpm-demand-defaults) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005) | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；只读观察与合法间接指导、草稿/预览/生效区分 | [旅程](#uiux-primary-journeys) | 同 [`O-AUTH`](#vpm-demand-defaults) | 同 [`E-NOACT`](#vpm-demand-defaults) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005) | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；只读观察与合法间接指导、草稿/预览/生效区分 | [首次与重入](#uiux-first-return-targets) | 同 [`O-AUTH`](#vpm-demand-defaults) | 同 [`E-NOACT`](#vpm-demand-defaults) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005) | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；只读观察与合法间接指导、草稿/预览/生效区分 | [身份](#uiux-context-identity) | 同 [`O-AUTH`](#vpm-demand-defaults) | 同 [`E-NOACT`](#vpm-demand-defaults) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005) | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；只读观察与合法间接指导、草稿/预览/生效区分 | [Command原结果](#uiux-command-form-result) | 同 [`O-AUTH`](#vpm-demand-defaults) | 同 [`E-NOACT`](#vpm-demand-defaults) |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001) | Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef；退出再入/刷新后重找目标、blocker、可信原结果和下一决策，失败时有安全入口 | [旅程 J10](#uiux-primary-journeys) | Viewer / Runtime 当前身份与读取资格 | 不新增会话、草稿持久化或原结果查询协议 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001) | Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef；退出再入/刷新后重找目标、blocker、可信原结果和下一决策，失败时有安全入口 | [首次与重入](#uiux-first-return-targets) | Viewer / Runtime 当前身份与读取资格 | 不新增会话、草稿持久化或原结果查询协议 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003) | Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6；个人反馈只属于当前玩家；匿名/其他玩家不污染本人结果 | [身份](#uiux-context-identity) | Runtime / Viewer 反馈隔离 | 不通过当前选择、Feed 或客户端缓存推导归属 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003) | Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6；个人反馈只属于当前玩家；匿名/其他玩家不污染本人结果 | [Command原结果](#uiux-command-form-result) | Runtime / Viewer 反馈隔离 | 不通过当前选择、Feed 或客户端缓存推导归属 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003) | Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6；个人反馈只属于当前玩家；匿名/其他玩家不污染本人结果 | [状态](#uiux-state-feedback) | Runtime / Viewer 反馈隔离 | 不通过当前选择、Feed 或客户端缓存推导归属 |
-| [Player shell 当前布局](viewer-gameplay-release-experience-overhaul.prd.md#current-implementation-boundary) | 单一 Next Move 主区、Objective / Player Leverage 从属上下文；窄屏主区第一行 | [本设计布局条款](#33-command-strip) | viewer_engineer；game_visual_interaction_designer | 不新增布局决策、DTO、玩法或发布承诺；未扩展 target 合同 |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001) | Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；入口模式、账号/准入/控制及demo/live分开 | [账号](#uiux-entry-session-world) | identity / runtime authority；Viewer呈现 | 不新增世界选择器、准入、生产能力或发行结论 |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001) | Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；入口模式、账号/准入/控制及demo/live分开 | [模式](#uiux-live-playback-context) | identity / runtime authority；Viewer呈现 | 不新增世界选择器、准入、生产能力或发行结论 |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) | Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；认证/绑定/列表失败和原尝试未知有阶段与安全恢复 | [账号](#uiux-entry-session-world) | identity及原仪式查询；Viewer焦点与文案 | 不以fallback或重新认证复活旧authority |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001) | Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；导入密钥服从当前入口primary mode，账号认证与世界准入/控制分开 | [受限导入](#uiux-imported-key-entry) | entry产品与identity能力 | 仅当前native_key入口；不新增世界权限或资产signer |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) | Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；native_key入口失败仍保留原账号/资格，明确错误与恢复；次级披露、安全告知和输入清空遵守专业依赖 | [受限导入](#uiux-imported-key-entry) | [Flow-KEYAUTH-008](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#imported-key-login)；identity native-key authority | 不新增密钥生成/备份、Passkey导入或资产signer，不扩大世界权限 |
-| [REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001) | Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8；部署前置不足不收Key，连接/检查/开始分开 | [模型](#uiux-byok-control-flow) | agent Game Client /部署capability | 不宣称尚未支持供应商可用，不替代真实部署 |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002) | Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca；本机保存/接收方/费用知情、Stop/Forget与删除失败可读 | [模型](#uiux-byok-control-flow) | 本地存储/多页管理和供应商费用authority | 不承诺加密隔离、跨设备同步、账户账单硬封顶或退款 |
-| [REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003) | Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464；实际任务、executor授权、模型就绪、运行和世界结果分开 | [模型](#uiux-byok-control-flow) | owner/executor/task/fence与浏览器许可 | 不以Key授予权限、不承诺后台或关页续跑 |
-| [REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004) | Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34；停止后旧输出无新权限，未知原件先查不盲重投 | [模型](#uiux-byok-control-flow) | 原签名/持久原件与Stop generation | 不取消已受理世界作业，不以新运行替代原结果 |
-| [REQ-BYOK-005](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005) | Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d；按供应商/模型组合表达支持和失败 | [模型](#uiux-byok-control-flow) | preset/协议适配与实际供应商证据 | 当前DeepSeek源码不证明OpenRouter、全部模型或真实可玩 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002) | Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64；模式不支持、连接和原件未知分开，Live不Seek | [模式](#uiux-live-playback-context) | 控制profile/Runtime反馈与Viewer | 不增加Web Seek或自动重试能力 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002) | Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64；模式不支持、连接和原件未知分开，Live不Seek | [状态矩阵](#uiux-whole-viewer-state-matrix) | 控制profile/Runtime反馈与Viewer | 不增加Web Seek或自动重试能力 |
-| [REQ-PROMPT-004](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004) | Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111；Preview/accepted/applied分开 | [Command](#uiux-command-form-result) | PromptControl原结果authority | 不以UI受理或模型解释确认世界效果 |
-| [REQ-PROMPT-007](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007) | Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd；控制丢失优先，hidden值不重现，旧草稿不迁移/提交 | [Command](#uiux-command-form-result) | PromptControl权限与visibility | 不增加恢复授权或借缓存披露最新值 |
-| [REQ-PROMPT-011](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-011) | Trace refs: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c；applied只陈述authority声明的应用范围 | [Command](#uiux-command-form-result) | Runtime instance与scope tuple | 不推导持久化、跨会话/入口同步或世界目标完成 |
-| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002) | Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95；对象/查询参数/实际方案/成本与提交范围不混同 | [Command](#uiux-command-form-result) | 发行设计§8与M4同方案报价 | 不把只读Quote或禁用的宣战/治理提交画成可执行 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005) | Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48；stale报价与迟到结果保留原请求归属 | [Command](#uiux-command-form-result) | M4/Runtime identity及原结果查询 | 不换nonce重提，不用退出UI取消已提交动作 |
-| [REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008) | Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3；成果、后继候选与下一动作分开，离场和重入保留真实义务 | [首次与重入](#uiux-first-return-targets) | 发行设计§8与Runtime原成果 | 不把候选当建成，不生成离线收益或复活旧授权 |
+| [REQ-AGENT-STAGE-003][r3] | Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；原型位置状态跟随当前观察对象，集合选中态只表示成员选择 | [原型展示与状态][r28] | Viewer 设计原型；空间投影主责不变 | 不补造未知坐标，不证明生产 GPU 命中或高密度性能 |
+| [REQ-AGENT-STAGE-004][r1] | Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；中英文、长文、指定缺译点与完整画面重排 | [原型展示与状态][r28] | Viewer 设计/翻译；原生输入与辅助技术另验 | 不把设计英文与 DOM 检查计作正式翻译、浏览器或平台验收 |
+| [REQ-AGENT-STAGE-005][r2] | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；展示切换保留观察/草稿/原请求身份，失权不出现可指导 | [原型展示与状态][r28] | Viewer 设计原型；Runtime 权限主责不变 | 不新增权限或世界动作，不改写用户输入与原请求 |
+| [REQ-AGENT-SURFACE-001][r4] | Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef；原型退出/重入后工具栏与实际演示情境同步 | [原型展示与状态][r28] | Viewer 设计原型；会话恢复沿原消费者 | 不证明真实跨会话草稿、授权或原结果持久化 |
+| [REQ-AGENT-STAGE-001][r8] | Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；目的/下一步/原结果首读，原主体与选择分离 | [屏幕分区][r67] | visual / Viewer；Runtime 原结果 | 不创造因果或宣称真实理解通过 |
+| [REQ-AGENT-STAGE-001][r8] | Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；目的/下一步/原结果首读，原主体与选择分离 | [首次与重入][r15] | visual / Viewer；Runtime 原结果 | 不创造因果或宣称真实理解通过 |
+| [REQ-AGENT-STAGE-001][r8] | Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616；目的/下一步/原结果首读，原主体与选择分离 | [身份][r48] | visual / Viewer；Runtime 原结果 | 不创造因果或宣称真实理解通过 |
+| [REQ-AGENT-STAGE-002][r38] | Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3；未知、来源、时效、冲突与撤权可辨 | [状态反馈][r32] | Runtime 授权投影；Viewer | 不自定 TTL、权限或重新提交语义 |
+| [REQ-AGENT-STAGE-003][r3] | Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；合法探索、重叠候选、返回目标与密度可读 | [旅程][r53] | Viewer / Rust bridge；空间投影 | 不声称全世界覆盖或新增关系权威 |
+| [REQ-AGENT-STAGE-003][r3] | Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；合法探索、重叠候选、返回目标与密度可读 | [Targets与重入][r15] | Viewer / Rust bridge；空间投影 | 不声称全世界覆盖或新增关系权威 |
+| [REQ-AGENT-STAGE-003][r3] | Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；合法探索、重叠候选、返回目标与密度可读 | [Bevy 层][r62] | Viewer / Rust bridge；空间投影 | 不声称全世界覆盖或新增关系权威 |
+| [REQ-AGENT-STAGE-004][r1] | Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；受影响 Web 视口、输入和图形恢复呈现 | [响应式][r64] | Viewer / QA；现有平台合同 | 同 [`E-WEB`][r26] |
+| [REQ-AGENT-STAGE-004][r1] | Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；受影响 Web 视口、输入和图形恢复呈现 | [输入][r61] | Viewer / QA；现有平台合同 | 同 [`E-WEB`][r26] |
+| [REQ-AGENT-STAGE-004][r1] | Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；受影响 Web 视口、输入和图形恢复呈现 | [次级工具][r58] | Viewer / QA；现有平台合同 | 同 [`E-WEB`][r26] |
+| [REQ-AGENT-STAGE-004][r1] | Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；受影响 Web 视口、输入和图形恢复呈现 | [恢复][r32] | Viewer / QA；现有平台合同 | 同 [`E-WEB`][r26] |
+| [REQ-AGENT-STAGE-005][r2] | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；只读观察与合法间接指导、草稿/预览/生效区分 | [旅程][r53] | 同 [`O-AUTH`][r26] | 同 [`E-NOACT`][r26] |
+| [REQ-AGENT-STAGE-005][r2] | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；只读观察与合法间接指导、草稿/预览/生效区分 | [首次与重入][r15] | 同 [`O-AUTH`][r26] | 同 [`E-NOACT`][r26] |
+| [REQ-AGENT-STAGE-005][r2] | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；只读观察与合法间接指导、草稿/预览/生效区分 | [身份][r48] | 同 [`O-AUTH`][r26] | 同 [`E-NOACT`][r26] |
+| [REQ-AGENT-STAGE-005][r2] | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；只读观察与合法间接指导、草稿/预览/生效区分 | [Command原结果][r10] | 同 [`O-AUTH`][r26] | 同 [`E-NOACT`][r26] |
+| [REQ-AGENT-SURFACE-001][r4] | Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef；退出再入/刷新后重找目标、blocker、可信原结果和下一决策，失败时有安全入口 | [旅程 J10][r53] | Viewer / Runtime 当前身份与读取资格 | 不新增会话、草稿持久化或原结果查询协议 |
+| [REQ-AGENT-SURFACE-001][r4] | Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef；退出再入/刷新后重找目标、blocker、可信原结果和下一决策，失败时有安全入口 | [首次与重入][r15] | Viewer / Runtime 当前身份与读取资格 | 不新增会话、草稿持久化或原结果查询协议 |
+| [REQ-AGENT-SURFACE-003][r5] | Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6；个人反馈只属于当前玩家；匿名/其他玩家不污染本人结果 | [身份][r48] | Runtime / Viewer 反馈隔离 | 不通过当前选择、Feed 或客户端缓存推导归属 |
+| [REQ-AGENT-SURFACE-003][r5] | Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6；个人反馈只属于当前玩家；匿名/其他玩家不污染本人结果 | [Command原结果][r10] | Runtime / Viewer 反馈隔离 | 不通过当前选择、Feed 或客户端缓存推导归属 |
+| [REQ-AGENT-SURFACE-003][r5] | Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6；个人反馈只属于当前玩家；匿名/其他玩家不污染本人结果 | [状态][r32] | Runtime / Viewer 反馈隔离 | 不通过当前选择、Feed 或客户端缓存推导归属 |
+| [Player shell 当前布局][r23] | 单一 Next Move 主区、Objective / Player Leverage 从属上下文；窄屏主区第一行 | [本设计布局条款][r69] | viewer_engineer；game_visual_interaction_designer | 不新增布局决策、DTO、玩法或发布承诺；未扩展 target 合同 |
+| [REQ-ENTRY-MODE-001][r6] | Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；入口模式、账号/准入/控制及demo/live分开 | [账号][r51] | identity / runtime authority；Viewer呈现 | 不新增世界选择器、准入、生产能力或发行结论 |
+| [REQ-ENTRY-MODE-001][r6] | Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；入口模式、账号/准入/控制及demo/live分开 | [模式][r37] | identity / runtime authority；Viewer呈现 | 不新增世界选择器、准入、生产能力或发行结论 |
+| [REQ-ENTRY-MODE-002][r11] | Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；认证/绑定/列表失败和原尝试未知有阶段与安全恢复 | [账号][r51] | identity及原仪式查询；Viewer焦点与文案 | 不以fallback或重新认证复活旧authority |
+| [REQ-ENTRY-MODE-001][r6] | Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；导入密钥服从当前入口primary mode，账号认证与世界准入/控制分开 | [受限导入][r59] | entry产品与identity能力 | 仅当前native_key入口；不新增世界权限或资产signer |
+| [REQ-ENTRY-MODE-002][r11] | Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；native_key入口失败仍保留原账号/资格，明确错误与恢复；次级披露、安全告知和输入清空遵守专业依赖 | [受限导入][r59] | [Flow-KEYAUTH-008][r44]；identity native-key authority | 不新增密钥生成/备份、Passkey导入或资产signer，不扩大世界权限 |
+| [REQ-BYOK-001][r39] | Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8；部署前置不足不收Key，连接/检查/开始分开 | [模型][r19] | agent Game Client /部署capability | 不宣称尚未支持供应商可用，不替代真实部署 |
+| [REQ-BYOK-002][r40] | Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca；本机保存/接收方/费用知情、Stop/Forget与删除失败可读 | [模型][r19] | 本地存储/多页管理和供应商费用authority | 不承诺加密隔离、跨设备同步、账户账单硬封顶或退款 |
+| [REQ-BYOK-003][r41] | Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464；实际任务、executor授权、模型就绪、运行和世界结果分开 | [模型][r19] | owner/executor/task/fence与浏览器许可 | 不以Key授予权限、不承诺后台或关页续跑 |
+| [REQ-BYOK-004][r42] | Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34；停止后旧输出无新权限，未知原件先查不盲重投 | [模型][r19] | 原签名/持久原件与Stop generation | 不取消已受理世界作业，不以新运行替代原结果 |
+| [REQ-BYOK-005][r43] | Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d；按供应商/模型组合表达支持和失败 | [模型][r19] | preset/协议适配与实际供应商证据 | 当前DeepSeek源码不证明OpenRouter、全部模型或真实可玩 |
+| [REQ-AGENT-SURFACE-002][r9] | Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64；模式不支持、连接和原件未知分开，Live不Seek | [模式][r37] | 控制profile/Runtime反馈与Viewer | 不增加Web Seek或自动重试能力 |
+| [REQ-AGENT-SURFACE-002][r9] | Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64；模式不支持、连接和原件未知分开，Live不Seek | [状态矩阵][r60] | 控制profile/Runtime反馈与Viewer | 不增加Web Seek或自动重试能力 |
+| [REQ-PROMPT-004][r34] | Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111；Preview/accepted/applied分开 | [Command][r10] | PromptControl原结果authority | 不以UI受理或模型解释确认世界效果 |
+| [REQ-PROMPT-007][r35] | Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd；控制丢失优先，hidden值不重现，旧草稿不迁移/提交 | [Command][r10] | PromptControl权限与visibility | 不增加恢复授权或借缓存披露最新值 |
+| [REQ-PROMPT-011][r36] | Trace refs: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c；applied只陈述authority声明的应用范围 | [Command][r10] | Runtime instance与scope tuple | 不推导持久化、跨会话/入口同步或世界目标完成 |
+| [REQ-FIRST-INDUSTRIAL-002][r29] | Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95；对象/查询参数/实际方案/成本与提交范围不混同 | [Command][r10] | 发行设计§8与M4同方案报价 | 不把只读Quote或禁用的宣战/治理提交画成可执行 |
+| [REQ-FIRST-INDUSTRIAL-005][r30] | Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48；stale报价与迟到结果保留原请求归属 | [Command][r10] | M4/Runtime identity及原结果查询 | 不换nonce重提，不用退出UI取消已提交动作 |
+| [REQ-FIRST-INDUSTRIAL-008][r31] | Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3；成果、后继候选与下一动作分开，离场和重入保留真实义务 | [首次与重入][r15] | 发行设计§8与Runtime原成果 | 不把候选当建成，不生成离线收益或复活旧授权 |
 
 ### 11.1 验证映射表
 
@@ -732,46 +732,116 @@ Director 仍是次级入口、显式选择、短时服务端能力；没有可�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003) | [原型展示与状态](#uiux-prototype-presentation) | 当前位置与集合成员选择分别正确 | [原型手册 UP-04/05](viewer-manual.manual.md#uiux-design-prototype-walkthrough)；同候选 DOM 操作与实际浏览器分别记录 | 当前 PR 的操作结果及画面 | 不证明真实世界坐标、GPU 命中或容量 |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | [原型展示与状态](#uiux-prototype-presentation) | 中英文、长文、指定缺译点可读且动作可达 | [原型手册 UP-01/02/03](viewer-manual.manual.md#uiux-design-prototype-walkthrough)；同候选视口、语言、文案模式与输入 | 当前 PR 的浏览器截图、操作及未验证项 | 不证明全产品翻译、原生 IME、辅助技术或正式发行 |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005) | [原型展示与状态](#uiux-prototype-presentation) | 展示切换保留身份/草稿/原请求；失权不恢复可指导 | [原型手册 UP-01/06](viewer-manual.manual.md#uiux-design-prototype-walkthrough)；同候选状态前后对照 | 当前 PR 的操作与身份记录 | 不证明服务器授权或世界效果 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001) | [原型展示与状态](#uiux-prototype-presentation) | 演示退出/重入工具栏同步 | [原型手册 UP-07](viewer-manual.manual.md#uiux-design-prototype-walkthrough)；同候选实际点击与情境读回 | 当前 PR 的操作与工具栏状态 | 不证明真实会话持久化或恢复 |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001) | [屏幕分区](#uiux-screen-regions) | [AC-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001)；单一 Next Move；A 在途切 B，原结果仍属 A；无回执不补造 | 本稿检查桌面/窄屏静态稿；实现候选另执行 [PW-READABILITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-readability) 及该手册 PW-IDENTITY 场景 | 当前 PR 的稿件核对；后续同候选浏览器/结果记录 | 静态稿不证明真实因果、输入或五秒理解 |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001) | [身份](#uiux-context-identity) | [AC-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001)；单一 Next Move；A 在途切 B，原结果仍属 A；无回执不补造 | 本稿检查桌面/窄屏静态稿；实现候选另执行 [PW-READABILITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-readability) 及该手册 PW-IDENTITY 场景 | 当前 PR 的稿件核对；后续同候选浏览器/结果记录 | 静态稿不证明真实因果、输入或五秒理解 |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002) | [状态反馈](#uiux-state-feedback) | [AC-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-002)；未知/冲突/撤权与最近已知不混同，未知结果不盲重做 | [PW-FRESHNESS](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-freshness)；静态逐状态审读；后续专项手册 PW-FRESHNESS，注入旧响应/撤权/断连并对账原操作 | PR 状态稿；后续权限与原结果证据 | 不证明真实 Runtime 重验、TTL 或恢复 |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003) | [旅程](#uiux-primary-journeys) | [AC-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-003)；稀疏/密集、缺位置/关系、重叠候选与返回目标 | [PW-EXPLORATION](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-exploration)；稿件核对层次及无虚构关系；后续专项手册 PW-EXPLORATION/PERFORMANCE，真实同候选高密度与输入 | PR 图层稿；后续浏览器/Rust 及容量结果 | 不证明 GPU 命中、容量或跨端能力 |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003) | [Bevy 层](#uiux-bevy-layer-sheet) | [AC-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-003)；稀疏/密集、缺位置/关系、重叠候选与返回目标 | [PW-EXPLORATION](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-exploration)；稿件核对层次及无虚构关系；后续专项手册 PW-EXPLORATION/PERFORMANCE，真实同候选高密度与输入 | PR 图层稿；后续浏览器/Rust 及容量结果 | 不证明 GPU 命中、容量或跨端能力 |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | [响应式](#uiux-responsive) | [AC-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-004)；Web 桌面/平板/窄屏/低高度、CJK/键盘/IME、启动和 ready 后失败 | [PW-ACCESSIBILITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-accessibility)（同表首 `V-A11Y`） | 同 [`V-A11Y`](#vpm-val-defaults) | 同 [`V-A11Y`](#vpm-val-defaults) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | [输入](#uiux-input-access) | [AC-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-004)；Web 桌面/平板/窄屏/低高度、CJK/键盘/IME、启动和 ready 后失败 | [PW-ACCESSIBILITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-accessibility)（同表首 `V-A11Y`） | 同 [`V-A11Y`](#vpm-val-defaults) | 同 [`V-A11Y`](#vpm-val-defaults) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | [恢复](#uiux-state-feedback) | [AC-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-004)；Web 桌面/平板/窄屏/低高度、CJK/键盘/IME、启动和 ready 后失败 | [PW-ACCESSIBILITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-accessibility)（同表首 `V-A11Y`） | 同 [`V-A11Y`](#vpm-val-defaults) | 同 [`V-A11Y`](#vpm-val-defaults) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005) | [旅程](#uiux-primary-journeys) | [AC-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-005)；观察不执行；明确主体；拒绝/重验不自动批准新方案 | [PW-IDENTITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-identity)（同表首 `V-ID`） | 同 [`V-ID`](#vpm-val-defaults) | 同 [`V-ID`](#vpm-val-defaults) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005) | [身份](#uiux-context-identity) | [AC-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-005)；观察不执行；明确主体；拒绝/重验不自动批准新方案 | [PW-IDENTITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-identity)（同表首 `V-ID`） | 同 [`V-ID`](#vpm-val-defaults) | 同 [`V-ID`](#vpm-val-defaults) |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001) | [旅程 J10](#uiux-primary-journeys) | [AC-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#ac-agent-surface-001)；退出/刷新/再入后四个决策锚点可读，查询受阻不猜测原结果 | 本稿逐步审读 J10；后续 [PW-FRESHNESS](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-freshness) 及上游恢复场景，覆盖重新认证成功/失败、权限收窄与原结果未知 | 当前 PR 静态旅程核对；后续同候选会话/授权/原结果记录 | 不证明跨会话恢复实现、实际读取资格或幂等 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003) | [身份](#uiux-context-identity) | [AC-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#ac-agent-surface-003)；两名玩家和匿名失败相互隔离；切换身份清理旧反馈 | [PW-IDENTITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-identity)；静态状态与标注审读；后续按上游 AC 的两玩家/匿名、刷新/重连/身份切换组合，以真实权限和反馈读取核对 | PR 设计稿；后续同候选反馈隔离测试及真实结果 | 不证明多人 Runtime、匿名失败路由或授权恢复 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003) | [状态](#uiux-state-feedback) | [AC-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#ac-agent-surface-003)；两名玩家和匿名失败相互隔离；切换身份清理旧反馈 | [PW-IDENTITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-identity)；静态状态与标注审读；后续按上游 AC 的两玩家/匿名、刷新/重连/身份切换组合，以真实权限和反馈读取核对 | PR 设计稿；后续同候选反馈隔离测试及真实结果 | 不证明多人 Runtime、匿名失败路由或授权恢复 |
-| [Player shell 当前布局](viewer-gameplay-release-experience-overhaul.prd.md#current-implementation-boundary) | [本设计布局条款](#33-command-strip) | 当前操作条款与主合同一致，不能要求恢复三张平级卡片或 Next Move 第二行 | 对同候选主合同与 `crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx`、`crates/oasis7_viewer/viewer_terminal_shell.css` 做静态对照；未来可见改动另按 [Viewer S6 手册](../../testing/manual/web-ui-agent-browser-closure-manual.manual.md) 的视觉矩阵取得真实桌面/窄屏及输入证据 | 本 PR 的 source/diff 与限定静态核对；没有新增浏览器证据 | 源码接线不证明新 S6、真实玩家体验、完整 renderer/a11y 或发布通过 |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001) | [账号](#uiux-entry-session-world) | 注册/账号/准入/控制分别确认；取消/未知/404与其他失败不混同 | 后续按[多凭证手册](../../testing/manual/hosted-passkey-account.manual.md#real-device)检查真实设备、返回焦点、账号列表局部失败、原仪式查询及多设备接管 | 同候选阶段/原attempt/当前session与UI记录 | 静态稿、虚拟认证器不代签真实设备/云后端/准入 |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) | [账号](#uiux-entry-session-world) | 注册/账号/准入/控制分别确认；取消/未知/404与其他失败不混同 | 后续按[多凭证手册](../../testing/manual/hosted-passkey-account.manual.md#real-device)检查真实设备、返回焦点、账号列表局部失败、原仪式查询及多设备接管 | 同候选阶段/原attempt/当前session与UI记录 | 静态稿、虚拟认证器不代签真实设备/云后端/准入 |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001) | [受限导入](#uiux-imported-key-entry) | native_key只服务当前primary mode，账号认证不等于准入或控制 | 后续按[网页导入验收](../../testing/manual/hosted-passkey-account.manual.md#网页导入密钥登录)核对当前模式与账号/世界阶段；本次仅静态审读 | 同候选入口与状态证据 | 不证明其他部署、发行或世界准入已开放 |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) | [受限导入](#uiux-imported-key-entry) | 错误key不改原owner，导入输入清空与安全范围；遵守Flow-KEYAUTH-008 | 后续按[网页导入验收](../../testing/manual/hosted-passkey-account.manual.md#网页导入密钥登录)走同候选真实页面，核对network/storage/日志及错误账号；当前未执行 | 同候选脱敏页面与安全证据 | 不证明WebCrypto、真实代理路由或完整权限验收 |
-| [REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001) | [模型](#uiux-byok-control-flow) | 无前置不收Key，当前支持组合真实，检查不自动启动 | 后续按[模型验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-01)，按 BYOK-01 核对浏览器部署 capability、任务前置、凭证接收方与显式检查/开始；当前未支持组合保持禁用；该手册旧托管步骤须沿其浏览器适用范围修订，不用旧通过记录代签 | 同候选供应商/模型/协议/费用授权与界面状态 | 一个组合成功不代签OpenRouter或完整游戏 |
-| [REQ-BYOK-005](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005) | [模型](#uiux-byok-control-flow) | 无前置不收Key，当前支持组合真实，检查不自动启动 | 后续按[模型验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-07)，按 BYOK-07/08 分 provider/model/protocol 检查实际 CSP/CORS、工具往返和获授权有限付费调用；一个组合不代签另一个；该手册旧托管步骤须沿其浏览器适用范围修订，不用旧通过记录代签 | 同候选供应商/模型/协议/费用授权与界面状态 | 一个组合成功不代签OpenRouter或完整游戏 |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002) | [模型](#uiux-byok-control-flow) | 保存/检查/授权/开始分开，Stop/Forget删除失败可读，旧输出不重放 | 后续按[模型验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-02)，按 BYOK-02/03 核对账号隔离、保存/删除失败、双页配置与 Forget 冲突、存储拒绝及未知计费；检查 localStorage、脱敏网络与预算连续性；该手册旧托管步骤须沿其浏览器适用范围修订，不用旧通过记录代签 | 同候选实际点击、原签名/lookup零submit、存储及预算记录 | 静态源码/模拟响应不证明供应商费用或真实世界效果 |
-| [REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003) | [模型](#uiux-byok-control-flow) | 保存/检查/授权/开始分开，Stop/Forget删除失败可读，旧输出不重放 | 后续按[模型验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-04)，按 BYOK-04/05 核对实际任务、owner/executor fence、明确授权与开始；覆盖隐藏/断网/重开、另一页运行和世界结果分离；该手册旧托管步骤须沿其浏览器适用范围修订，不用旧通过记录代签 | 同候选实际点击、原签名/lookup零submit、存储及预算记录 | 静态源码/模拟响应不证明供应商费用或真实世界效果 |
-| [REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004) | [模型](#uiux-byok-control-flow) | 保存/检查/授权/开始分开，Stop/Forget删除失败可读，旧输出不重放 | 后续按[模型验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-06)，按 BYOK-06 核对 Stop/Forget、双页/换号、迟到输出与只读原件查询；对账原 signer/fence，无重复 submit、不取消已受理世界作业；该手册旧托管步骤须沿其浏览器适用范围修订，不用旧通过记录代签 | 同候选实际点击、原签名/lookup零submit、存储及预算记录 | 静态源码/模拟响应不证明供应商费用或真实世界效果 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002) | [模式](#uiux-live-playback-context) | Live不Seek、offline不代签Live、Feed replay不改profile/不补回执 | 后续按[Viewer 验收手册](viewer-manual.manual.md#target-qa-evidence-checklist)的同候选桌面/窄屏与 Feed 状态场景，核对 unknown/live/playback、unsupported-before-send、empty increment 及 profile/连接/原件结果各自表达；无实际入口保留未验证 | profile/消息/请求结果与对应UI证据 | 文案不证明Runtime路由或完整timeline |
-| [REQ-PROMPT-004](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004) | [Command](#uiux-command-form-result) | 原结果/visibility/scope不扩大，控制丢失安全退出 | 后续按[Web UI 闭环手册](../../testing/manual/web-ui-agent-browser-closure-manual.manual.md#qa-infrastructure-receiver-evidence-boundary)，固定同候选授权/原请求与 before→pending→fresh recovery→final 证据；验证 A 迟到/切 B/正确 ACK、撤权隐藏、应用 scope、控制丢失安全退出和真实焦点；API oracle 与可见输入分别核对 | 原request、授权结果与真实界面/输入记录 | 图稿不证明authority幂等、持久化或原世界效果 |
-| [REQ-PROMPT-007](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007) | [Command](#uiux-command-form-result) | 原结果/visibility/scope不扩大，控制丢失安全退出 | 后续按[Web UI 闭环手册](../../testing/manual/web-ui-agent-browser-closure-manual.manual.md#qa-infrastructure-receiver-evidence-boundary)，固定同候选授权/原请求与 before→pending→fresh recovery→final 证据；验证 A 迟到/切 B/正确 ACK、撤权隐藏、应用 scope、控制丢失安全退出和真实焦点；API oracle 与可见输入分别核对 | 原request、授权结果与真实界面/输入记录 | 图稿不证明authority幂等、持久化或原世界效果 |
-| [REQ-PROMPT-011](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-011) | [Command](#uiux-command-form-result) | 原结果/visibility/scope不扩大，控制丢失安全退出 | 后续按[Web UI 闭环手册](../../testing/manual/web-ui-agent-browser-closure-manual.manual.md#qa-infrastructure-receiver-evidence-boundary)，固定同候选授权/原请求与 before→pending→fresh recovery→final 证据；验证 A 迟到/切 B/正确 ACK、撤权隐藏、应用 scope、控制丢失安全退出和真实焦点；API oracle 与可见输入分别核对 | 原request、授权结果与真实界面/输入记录 | 图稿不证明authority幂等、持久化或原世界效果 |
-| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002) | [Command](#uiux-command-form-result) | 只读估算/合法提交不混同；参数变更、stale、原结果未知可恢复 | 后续按[测试手册](../../../testing-manual.md)选择同候选适用 S6 场景，沿真实表单/quote/action 消费者对账对象、参数与原 receipt；覆盖只读估算、当前禁用提交负例、参数变化、stale、原结果未知、IME/缩放，缺真实消费者保留未验证 | 同候选对象/参数/quote/提交与原receipt；真实输入截图 | 不代签未开放玩法或真人理解 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005) | [Command](#uiux-command-form-result) | 只读估算/合法提交不混同；参数变更、stale、原结果未知可恢复 | 后续按[测试手册](../../../testing-manual.md)选择同候选适用 S6 场景，沿真实表单/quote/action 消费者对账对象、参数与原 receipt；覆盖只读估算、当前禁用提交负例、参数变化、stale、原结果未知、IME/缩放，缺真实消费者保留未验证 | 同候选对象/参数/quote/提交与原receipt；真实输入截图 | 不代签未开放玩法或真人理解 |
-| [REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008) | [首次与重入](#uiux-first-return-targets) | 实际成果/后继候选/可执行动作分开；自然离场不改原结果 | 后续按[测试手册](../../../testing-manual.md)的同候选适用 S6 场景核对成果回看、后继受阻、自然离场与重入、旧成功不重复播报和授权不复活；无提示续玩观察单独记录 | 原成果、当前条件与同候选真实页面证据 | 静态稿不证明留存、主体感或离线收益 |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001) | [首次与重入](#uiux-first-return-targets) | [AC-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001)；单一 Next Move；A 在途切 B，原结果仍属 A；无回执不补造 | 本稿检查桌面/窄屏静态稿；实现候选另执行 [PW-READABILITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-readability) 及该手册 PW-IDENTITY 场景 | 当前 PR 的稿件核对；后续同候选浏览器/结果记录 | 静态稿不证明真实因果、输入或五秒理解 |
-| [REQ-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003) | [Targets与重入](#uiux-first-return-targets) | [AC-AGENT-STAGE-003](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-003)；稀疏/密集、缺位置/关系、重叠候选与返回目标 | [PW-EXPLORATION](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-exploration)；稿件核对层次及无虚构关系；后续专项手册 PW-EXPLORATION/PERFORMANCE，真实同候选高密度与输入 | PR 图层稿；后续浏览器/Rust 及容量结果 | 不证明 GPU 命中、容量或跨端能力 |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004) | [次级工具](#uiux-secondary-help-privacy) | [AC-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-004)；Web 桌面/平板/窄屏/低高度、CJK/键盘/IME、启动和 ready 后失败 | [PW-ACCESSIBILITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-accessibility)（同表首 `V-A11Y`） | 同 [`V-A11Y`](#vpm-val-defaults) | 同 [`V-A11Y`](#vpm-val-defaults) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005) | [首次与重入](#uiux-first-return-targets) | [AC-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-005)；观察不执行；明确主体；拒绝/重验不自动批准新方案 | [PW-IDENTITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-identity)（同表首 `V-ID`） | 同 [`V-ID`](#vpm-val-defaults) | 同 [`V-ID`](#vpm-val-defaults) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005) | [Command原结果](#uiux-command-form-result) | [AC-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-005)；观察不执行；明确主体；拒绝/重验不自动批准新方案 | [PW-IDENTITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-identity)（同表首 `V-ID`） | 同 [`V-ID`](#vpm-val-defaults) | 同 [`V-ID`](#vpm-val-defaults) |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001) | [首次与重入](#uiux-first-return-targets) | [AC-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#ac-agent-surface-001)；退出/刷新/再入后四个决策锚点可读，查询受阻不猜测原结果 | 本稿逐步审读 J10；后续 [PW-FRESHNESS](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-freshness) 及上游恢复场景，覆盖重新认证成功/失败、权限收窄与原结果未知 | 当前 PR 静态旅程核对；后续同候选会话/授权/原结果记录 | 不证明跨会话恢复实现、实际读取资格或幂等 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003) | [Command原结果](#uiux-command-form-result) | [AC-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#ac-agent-surface-003)；两名玩家和匿名失败相互隔离；切换身份清理旧反馈 | [PW-IDENTITY](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-identity)；静态状态与标注审读；后续按上游 AC 的两玩家/匿名、刷新/重连/身份切换组合，以真实权限和反馈读取核对 | PR 设计稿；后续同候选反馈隔离测试及真实结果 | 不证明多人 Runtime、匿名失败路由或授权恢复 |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001) | [模式](#uiux-live-playback-context) | 入口来源、正式 Live 与离线示例分开；账号/准入/控制不由示例画面推导，profile 未知不赋予能力 | 后续按[Viewer 验收手册](viewer-manual.manual.md#target-qa-evidence-checklist)的同候选页面状态采样，并按该手册证据边界核对正式入口、离线示例与控制 profile；来源未确认时不能标正式 Live，静态/QA 入口不能代签生产准入 | 同候选入口/部署来源、profile 消息与页面标签；正式与离线证据分列 | 静态稿、虚拟认证器不代签真实设备/云后端/准入 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002) | [状态矩阵](#uiux-whole-viewer-state-matrix) | Live不Seek、offline不代签Live、Feed replay不改profile/不补回执；按状态矩阵分别核对连接、renderer、新鲜度、权限和原结果，不能合并成单一离线 | 后续按[Viewer 验收手册](viewer-manual.manual.md#target-qa-evidence-checklist)的同候选桌面/窄屏与 Feed 状态场景，核对 unknown/live/playback、unsupported-before-send、empty increment 及 profile/连接/原件结果各自表达；无实际入口保留未验证 | profile/消息/请求结果与对应UI证据 | 文案不证明Runtime路由或完整timeline |
+| [REQ-AGENT-STAGE-003][r3] | [原型展示与状态][r28] | 当前位置与集合成员选择分别正确 | [原型手册 UP-04/05][r14]；同候选 DOM 操作与实际浏览器分别记录 | 当前 PR 的操作结果及画面 | 不证明真实世界坐标、GPU 命中或容量 |
+| [REQ-AGENT-STAGE-004][r1] | [原型展示与状态][r28] | 中英文、长文、指定缺译点可读且动作可达 | [原型手册 UP-01/02/03][r14]；同候选视口、语言、文案模式与输入 | 当前 PR 的浏览器截图、操作及未验证项 | 不证明全产品翻译、原生 IME、辅助技术或正式发行 |
+| [REQ-AGENT-STAGE-005][r2] | [原型展示与状态][r28] | 展示切换保留身份/草稿/原请求；失权不恢复可指导 | [原型手册 UP-01/06][r14]；同候选状态前后对照 | 当前 PR 的操作与身份记录 | 不证明服务器授权或世界效果 |
+| [REQ-AGENT-SURFACE-001][r4] | [原型展示与状态][r28] | 演示退出/重入工具栏同步 | [原型手册 UP-07][r14]；同候选实际点击与情境读回 | 当前 PR 的操作与工具栏状态 | 不证明真实会话持久化或恢复 |
+| [REQ-AGENT-STAGE-001][r8] | [屏幕分区][r67] | [AC-AGENT-STAGE-001][r20]；单一 Next Move；A 在途切 B，原结果仍属 A；无回执不补造 | 本稿检查桌面/窄屏静态稿；实现候选另执行 [PW-READABILITY][r24] 及该手册 PW-IDENTITY 场景 | 当前 PR 的稿件核对；后续同候选浏览器/结果记录 | 静态稿不证明真实因果、输入或五秒理解 |
+| [REQ-AGENT-STAGE-001][r8] | [身份][r48] | [AC-AGENT-STAGE-001][r20]；单一 Next Move；A 在途切 B，原结果仍属 A；无回执不补造 | 本稿检查桌面/窄屏静态稿；实现候选另执行 [PW-READABILITY][r24] 及该手册 PW-IDENTITY 场景 | 当前 PR 的稿件核对；后续同候选浏览器/结果记录 | 静态稿不证明真实因果、输入或五秒理解 |
+| [REQ-AGENT-STAGE-002][r38] | [状态反馈][r32] | [AC-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-002)；未知/冲突/撤权与最近已知不混同，未知结果不盲重做 | [PW-FRESHNESS][r27]；静态逐状态审读；后续专项手册 PW-FRESHNESS，注入旧响应/撤权/断连并对账原操作 | PR 状态稿；后续权限与原结果证据 | 不证明真实 Runtime 重验、TTL 或恢复 |
+| [REQ-AGENT-STAGE-003][r3] | [旅程][r53] | [AC-AGENT-STAGE-003][r21]；稀疏/密集、缺位置/关系、重叠候选与返回目标 | [PW-EXPLORATION][r25]；稿件核对层次及无虚构关系；后续专项手册 PW-EXPLORATION/PERFORMANCE，真实同候选高密度与输入 | PR 图层稿；后续浏览器/Rust 及容量结果 | 不证明 GPU 命中、容量或跨端能力 |
+| [REQ-AGENT-STAGE-003][r3] | [Bevy 层][r62] | [AC-AGENT-STAGE-003][r21]；稀疏/密集、缺位置/关系、重叠候选与返回目标 | [PW-EXPLORATION][r25]；稿件核对层次及无虚构关系；后续专项手册 PW-EXPLORATION/PERFORMANCE，真实同候选高密度与输入 | PR 图层稿；后续浏览器/Rust 及容量结果 | 不证明 GPU 命中、容量或跨端能力 |
+| [REQ-AGENT-STAGE-004][r1] | [响应式][r64] | [AC-AGENT-STAGE-004][r12]；Web 桌面/平板/窄屏/低高度、CJK/键盘/IME、启动和 ready 后失败 | [PW-ACCESSIBILITY][r16]（同表首 `V-A11Y`） | 同 [`V-A11Y`][r22] | 同 [`V-A11Y`][r22] |
+| [REQ-AGENT-STAGE-004][r1] | [输入][r61] | [AC-AGENT-STAGE-004][r12]；Web 桌面/平板/窄屏/低高度、CJK/键盘/IME、启动和 ready 后失败 | [PW-ACCESSIBILITY][r16]（同表首 `V-A11Y`） | 同 [`V-A11Y`][r22] | 同 [`V-A11Y`][r22] |
+| [REQ-AGENT-STAGE-004][r1] | [恢复][r32] | [AC-AGENT-STAGE-004][r12]；Web 桌面/平板/窄屏/低高度、CJK/键盘/IME、启动和 ready 后失败 | [PW-ACCESSIBILITY][r16]（同表首 `V-A11Y`） | 同 [`V-A11Y`][r22] | 同 [`V-A11Y`][r22] |
+| [REQ-AGENT-STAGE-005][r2] | [旅程][r53] | [AC-AGENT-STAGE-005][r13]；观察不执行；明确主体；拒绝/重验不自动批准新方案 | [PW-IDENTITY][r7]（同表首 `V-ID`） | 同 [`V-ID`][r22] | 同 [`V-ID`][r22] |
+| [REQ-AGENT-STAGE-005][r2] | [身份][r48] | [AC-AGENT-STAGE-005][r13]；观察不执行；明确主体；拒绝/重验不自动批准新方案 | [PW-IDENTITY][r7]（同表首 `V-ID`） | 同 [`V-ID`][r22] | 同 [`V-ID`][r22] |
+| [REQ-AGENT-SURFACE-001][r4] | [旅程 J10][r53] | [AC-AGENT-SURFACE-001][r33]；退出/刷新/再入后四个决策锚点可读，查询受阻不猜测原结果 | 本稿逐步审读 J10；后续 [PW-FRESHNESS][r27] 及上游恢复场景，覆盖重新认证成功/失败、权限收窄与原结果未知 | 当前 PR 静态旅程核对；后续同候选会话/授权/原结果记录 | 不证明跨会话恢复实现、实际读取资格或幂等 |
+| [REQ-AGENT-SURFACE-003][r5] | [身份][r48] | [AC-AGENT-SURFACE-003][r18]；两名玩家和匿名失败相互隔离；切换身份清理旧反馈 | [PW-IDENTITY][r7]；静态状态与标注审读；后续按上游 AC 的两玩家/匿名、刷新/重连/身份切换组合，以真实权限和反馈读取核对 | PR 设计稿；后续同候选反馈隔离测试及真实结果 | 不证明多人 Runtime、匿名失败路由或授权恢复 |
+| [REQ-AGENT-SURFACE-003][r5] | [状态][r32] | [AC-AGENT-SURFACE-003][r18]；两名玩家和匿名失败相互隔离；切换身份清理旧反馈 | [PW-IDENTITY][r7]；静态状态与标注审读；后续按上游 AC 的两玩家/匿名、刷新/重连/身份切换组合，以真实权限和反馈读取核对 | PR 设计稿；后续同候选反馈隔离测试及真实结果 | 不证明多人 Runtime、匿名失败路由或授权恢复 |
+| [Player shell 当前布局][r23] | [本设计布局条款][r69] | 当前操作条款与主合同一致，不能要求恢复三张平级卡片或 Next Move 第二行 | 对同候选主合同与 `crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx`、`crates/oasis7_viewer/viewer_terminal_shell.css` 做静态对照；未来可见改动另按 [Viewer S6 手册](../../testing/manual/web-ui-agent-browser-closure-manual.manual.md) 的视觉矩阵取得真实桌面/窄屏及输入证据 | 本 PR 的 source/diff 与限定静态核对；没有新增浏览器证据 | 源码接线不证明新 S6、真实玩家体验、完整 renderer/a11y 或发布通过 |
+| [REQ-ENTRY-MODE-001][r6] | [账号][r51] | 注册/账号/准入/控制分别确认；取消/未知/404与其他失败不混同 | 后续按[多凭证手册][r54]检查真实设备、返回焦点、账号列表局部失败、原仪式查询及多设备接管 | 同候选阶段/原attempt/当前session与UI记录 | 静态稿、虚拟认证器不代签真实设备/云后端/准入 |
+| [REQ-ENTRY-MODE-002][r11] | [账号][r51] | 注册/账号/准入/控制分别确认；取消/未知/404与其他失败不混同 | 后续按[多凭证手册][r54]检查真实设备、返回焦点、账号列表局部失败、原仪式查询及多设备接管 | 同候选阶段/原attempt/当前session与UI记录 | 静态稿、虚拟认证器不代签真实设备/云后端/准入 |
+| [REQ-ENTRY-MODE-001][r6] | [受限导入][r59] | native_key只服务当前primary mode，账号认证不等于准入或控制 | 后续按[网页导入验收][r56]核对当前模式与账号/世界阶段；本次仅静态审读 | 同候选入口与状态证据 | 不证明其他部署、发行或世界准入已开放 |
+| [REQ-ENTRY-MODE-002][r11] | [受限导入][r59] | 错误key不改原owner，导入输入清空与安全范围；遵守Flow-KEYAUTH-008 | 后续按[网页导入验收][r56]走同候选真实页面，核对network/storage/日志及错误账号；当前未执行 | 同候选脱敏页面与安全证据 | 不证明WebCrypto、真实代理路由或完整权限验收 |
+| [REQ-BYOK-001][r39] | [模型][r19] | 无前置不收Key，当前支持组合真实，检查不自动启动 | 后续按[模型验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-01)，按 BYOK-01 核对浏览器部署 capability、任务前置、凭证接收方与显式检查/开始；当前未支持组合保持禁用；该手册旧托管步骤须沿其浏览器适用范围修订，不用旧通过记录代签 | 同候选供应商/模型/协议/费用授权与界面状态 | 一个组合成功不代签OpenRouter或完整游戏 |
+| [REQ-BYOK-005][r43] | [模型][r19] | 无前置不收Key，当前支持组合真实，检查不自动启动 | 后续按[模型验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-07)，按 BYOK-07/08 分 provider/model/protocol 检查实际 CSP/CORS、工具往返和获授权有限付费调用；一个组合不代签另一个；该手册旧托管步骤须沿其浏览器适用范围修订，不用旧通过记录代签 | 同候选供应商/模型/协议/费用授权与界面状态 | 一个组合成功不代签OpenRouter或完整游戏 |
+| [REQ-BYOK-002][r40] | [模型][r19] | 保存/检查/授权/开始分开，Stop/Forget删除失败可读，旧输出不重放 | 后续按[模型验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-02)，按 BYOK-02/03 核对账号隔离、保存/删除失败、双页配置与 Forget 冲突、存储拒绝及未知计费；检查 localStorage、脱敏网络与预算连续性；该手册旧托管步骤须沿其浏览器适用范围修订，不用旧通过记录代签 | 同候选实际点击、原签名/lookup零submit、存储及预算记录 | 静态源码/模拟响应不证明供应商费用或真实世界效果 |
+| [REQ-BYOK-003][r41] | [模型][r19] | 保存/检查/授权/开始分开，Stop/Forget删除失败可读，旧输出不重放 | 后续按[模型验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-04)，按 BYOK-04/05 核对实际任务、owner/executor fence、明确授权与开始；覆盖隐藏/断网/重开、另一页运行和世界结果分离；该手册旧托管步骤须沿其浏览器适用范围修订，不用旧通过记录代签 | 同候选实际点击、原签名/lookup零submit、存储及预算记录 | 静态源码/模拟响应不证明供应商费用或真实世界效果 |
+| [REQ-BYOK-004][r42] | [模型][r19] | 保存/检查/授权/开始分开，Stop/Forget删除失败可读，旧输出不重放 | 后续按[模型验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-06)，按 BYOK-06 核对 Stop/Forget、双页/换号、迟到输出与只读原件查询；对账原 signer/fence，无重复 submit、不取消已受理世界作业；该手册旧托管步骤须沿其浏览器适用范围修订，不用旧通过记录代签 | 同候选实际点击、原签名/lookup零submit、存储及预算记录 | 静态源码/模拟响应不证明供应商费用或真实世界效果 |
+| [REQ-AGENT-SURFACE-002][r9] | [模式][r37] | Live不Seek、offline不代签Live、Feed replay不改profile/不补回执 | 后续按[Viewer 验收手册][r47]的同候选桌面/窄屏与 Feed 状态场景，核对 unknown/live/playback、unsupported-before-send、empty increment 及 profile/连接/原件结果各自表达；无实际入口保留未验证 | profile/消息/请求结果与对应UI证据 | 文案不证明Runtime路由或完整timeline |
+| [REQ-PROMPT-004][r34] | [Command][r10] | 原结果/visibility/scope不扩大，控制丢失安全退出 | 后续按[Web UI 闭环手册][r17]，固定同候选授权/原请求与 before→pending→fresh recovery→final 证据；验证 A 迟到/切 B/正确 ACK、撤权隐藏、应用 scope、控制丢失安全退出和真实焦点；API oracle 与可见输入分别核对 | 原request、授权结果与真实界面/输入记录 | 图稿不证明authority幂等、持久化或原世界效果 |
+| [REQ-PROMPT-007][r35] | [Command][r10] | 原结果/visibility/scope不扩大，控制丢失安全退出 | 后续按[Web UI 闭环手册][r17]，固定同候选授权/原请求与 before→pending→fresh recovery→final 证据；验证 A 迟到/切 B/正确 ACK、撤权隐藏、应用 scope、控制丢失安全退出和真实焦点；API oracle 与可见输入分别核对 | 原request、授权结果与真实界面/输入记录 | 图稿不证明authority幂等、持久化或原世界效果 |
+| [REQ-PROMPT-011][r36] | [Command][r10] | 原结果/visibility/scope不扩大，控制丢失安全退出 | 后续按[Web UI 闭环手册][r17]，固定同候选授权/原请求与 before→pending→fresh recovery→final 证据；验证 A 迟到/切 B/正确 ACK、撤权隐藏、应用 scope、控制丢失安全退出和真实焦点；API oracle 与可见输入分别核对 | 原request、授权结果与真实界面/输入记录 | 图稿不证明authority幂等、持久化或原世界效果 |
+| [REQ-FIRST-INDUSTRIAL-002][r29] | [Command][r10] | 只读估算/合法提交不混同；参数变更、stale、原结果未知可恢复 | 后续按[测试手册][r65]选择同候选适用 S6 场景，沿真实表单/quote/action 消费者对账对象、参数与原 receipt；覆盖只读估算、当前禁用提交负例、参数变化、stale、原结果未知、IME/缩放，缺真实消费者保留未验证 | 同候选对象/参数/quote/提交与原receipt；真实输入截图 | 不代签未开放玩法或真人理解 |
+| [REQ-FIRST-INDUSTRIAL-005][r30] | [Command][r10] | 只读估算/合法提交不混同；参数变更、stale、原结果未知可恢复 | 后续按[测试手册][r65]选择同候选适用 S6 场景，沿真实表单/quote/action 消费者对账对象、参数与原 receipt；覆盖只读估算、当前禁用提交负例、参数变化、stale、原结果未知、IME/缩放，缺真实消费者保留未验证 | 同候选对象/参数/quote/提交与原receipt；真实输入截图 | 不代签未开放玩法或真人理解 |
+| [REQ-FIRST-INDUSTRIAL-008][r31] | [首次与重入][r15] | 实际成果/后继候选/可执行动作分开；自然离场不改原结果 | 后续按[测试手册][r65]的同候选适用 S6 场景核对成果回看、后继受阻、自然离场与重入、旧成功不重复播报和授权不复活；无提示续玩观察单独记录 | 原成果、当前条件与同候选真实页面证据 | 静态稿不证明留存、主体感或离线收益 |
+| [REQ-AGENT-STAGE-001][r8] | [首次与重入][r15] | [AC-AGENT-STAGE-001][r20]；单一 Next Move；A 在途切 B，原结果仍属 A；无回执不补造 | 本稿检查桌面/窄屏静态稿；实现候选另执行 [PW-READABILITY][r24] 及该手册 PW-IDENTITY 场景 | 当前 PR 的稿件核对；后续同候选浏览器/结果记录 | 静态稿不证明真实因果、输入或五秒理解 |
+| [REQ-AGENT-STAGE-003][r3] | [Targets与重入][r15] | [AC-AGENT-STAGE-003][r21]；稀疏/密集、缺位置/关系、重叠候选与返回目标 | [PW-EXPLORATION][r25]；稿件核对层次及无虚构关系；后续专项手册 PW-EXPLORATION/PERFORMANCE，真实同候选高密度与输入 | PR 图层稿；后续浏览器/Rust 及容量结果 | 不证明 GPU 命中、容量或跨端能力 |
+| [REQ-AGENT-STAGE-004][r1] | [次级工具][r58] | [AC-AGENT-STAGE-004][r12]；Web 桌面/平板/窄屏/低高度、CJK/键盘/IME、启动和 ready 后失败 | [PW-ACCESSIBILITY][r16]（同表首 `V-A11Y`） | 同 [`V-A11Y`][r22] | 同 [`V-A11Y`][r22] |
+| [REQ-AGENT-STAGE-005][r2] | [首次与重入][r15] | [AC-AGENT-STAGE-005][r13]；观察不执行；明确主体；拒绝/重验不自动批准新方案 | [PW-IDENTITY][r7]（同表首 `V-ID`） | 同 [`V-ID`][r22] | 同 [`V-ID`][r22] |
+| [REQ-AGENT-STAGE-005][r2] | [Command原结果][r10] | [AC-AGENT-STAGE-005][r13]；观察不执行；明确主体；拒绝/重验不自动批准新方案 | [PW-IDENTITY][r7]（同表首 `V-ID`） | 同 [`V-ID`][r22] | 同 [`V-ID`][r22] |
+| [REQ-AGENT-SURFACE-001][r4] | [首次与重入][r15] | [AC-AGENT-SURFACE-001][r33]；退出/刷新/再入后四个决策锚点可读，查询受阻不猜测原结果 | 本稿逐步审读 J10；后续 [PW-FRESHNESS][r27] 及上游恢复场景，覆盖重新认证成功/失败、权限收窄与原结果未知 | 当前 PR 静态旅程核对；后续同候选会话/授权/原结果记录 | 不证明跨会话恢复实现、实际读取资格或幂等 |
+| [REQ-AGENT-SURFACE-003][r5] | [Command原结果][r10] | [AC-AGENT-SURFACE-003][r18]；两名玩家和匿名失败相互隔离；切换身份清理旧反馈 | [PW-IDENTITY][r7]；静态状态与标注审读；后续按上游 AC 的两玩家/匿名、刷新/重连/身份切换组合，以真实权限和反馈读取核对 | PR 设计稿；后续同候选反馈隔离测试及真实结果 | 不证明多人 Runtime、匿名失败路由或授权恢复 |
+| [REQ-ENTRY-MODE-001][r6] | [模式][r37] | 入口来源、正式 Live 与离线示例分开；账号/准入/控制不由示例画面推导，profile 未知不赋予能力 | 后续按[Viewer 验收手册][r47]的同候选页面状态采样，并按该手册证据边界核对正式入口、离线示例与控制 profile；来源未确认时不能标正式 Live，静态/QA 入口不能代签生产准入 | 同候选入口/部署来源、profile 消息与页面标签；正式与离线证据分列 | 静态稿、虚拟认证器不代签真实设备/云后端/准入 |
+| [REQ-AGENT-SURFACE-002][r9] | [状态矩阵][r60] | Live不Seek、offline不代签Live、Feed replay不改profile/不补回执；按状态矩阵分别核对连接、renderer、新鲜度、权限和原结果，不能合并成单一离线 | 后续按[Viewer 验收手册][r47]的同候选桌面/窄屏与 Feed 状态场景，核对 unknown/live/playback、unsupported-before-send、empty increment 及 profile/连接/原件结果各自表达；无实际入口保留未验证 | profile/消息/请求结果与对应UI证据 | 文案不证明Runtime路由或完整timeline |
+
+[r1]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004
+[r2]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005
+[r3]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-003
+[r4]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001
+[r5]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003
+[r6]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001
+[r7]: ../../testing/manual/pixel-world-visualization-validation.manual.md#pw-identity
+[r8]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001
+[r9]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002
+[r10]: #uiux-command-form-result
+[r11]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002
+[r12]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-004
+[r13]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-005
+[r14]: viewer-manual.manual.md#uiux-design-prototype-walkthrough
+[r15]: #uiux-first-return-targets
+[r16]: ../../testing/manual/pixel-world-visualization-validation.manual.md#pw-accessibility
+[r17]: ../../testing/manual/web-ui-agent-browser-closure-manual.manual.md#qa-infrastructure-receiver-evidence-boundary
+[r18]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#ac-agent-surface-003
+[r19]: #uiux-byok-control-flow
+[r20]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-001
+[r21]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#ac-agent-stage-003
+[r22]: #vpm-val-defaults
+[r23]: viewer-gameplay-release-experience-overhaul.prd.md#current-implementation-boundary
+[r24]: ../../testing/manual/pixel-world-visualization-validation.manual.md#pw-readability
+[r25]: ../../testing/manual/pixel-world-visualization-validation.manual.md#pw-exploration
+[r26]: #vpm-demand-defaults
+[r27]: ../../testing/manual/pixel-world-visualization-validation.manual.md#pw-freshness
+[r28]: #uiux-prototype-presentation
+[r29]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002
+[r30]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005
+[r31]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008
+[r32]: #uiux-state-feedback
+[r33]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#ac-agent-surface-001
+[r34]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004
+[r35]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007
+[r36]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-011
+[r37]: #uiux-live-playback-context
+[r38]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002
+[r39]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001
+[r40]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002
+[r41]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003
+[r42]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004
+[r43]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005
+[r44]: ../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#imported-key-login
+[r45]: #uiux-complete-layout-combinations
+[r46]: viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction
+[r47]: viewer-manual.manual.md#target-qa-evidence-checklist
+[r48]: #uiux-context-identity
+[r49]: ../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#viewer
+[r50]: viewer-manual.manual.md#当前-agent-chat-与高级-prompt-设置
+[r51]: #uiux-entry-session-world
+[r52]: viewer-world-visual-content-delivery.design.md#pixel-world-design-assets
+[r53]: #uiux-primary-journeys
+[r54]: ../../testing/manual/hosted-passkey-account.manual.md#real-device
+[r55]: ../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx
+[r56]: ../../testing/manual/hosted-passkey-account.manual.md#网页导入密钥登录
+[r57]: ../llm/self-supplied-model-connection.design.md#des-byok-001
+[r58]: #uiux-secondary-help-privacy
+[r59]: #uiux-imported-key-entry
+[r60]: #uiux-whole-viewer-state-matrix
+[r61]: #uiux-input-access
+[r62]: #uiux-bevy-layer-sheet
+[r63]: viewer-full-function-coverage-catalog.md
+[r64]: #uiux-responsive
+[r65]: ../../../testing-manual.md
+[r66]: assets/ui-ux/15-tablet-text-reflow.svg
+[r67]: #uiux-screen-regions
+[r68]: viewer-manual.manual.md#页面能力
+[r69]: #33-command-strip

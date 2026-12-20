@@ -25,41 +25,41 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-ENTRY-PREVIEW-FEEDBACK-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-001)；Trace refs: O7-REQ-bafbce55-b1f3-414c-98e8-2cb5e70e6d1e | 反馈入口如实说明可用性、实际结果和有依据的下一步 | [入口与结果](#support-entry-results) | Launcher / LiveOps / QA；当前声明入口与专业门控 | 不承诺尚未支持的修复 CTA、必达、人工接单或其他入口成功 |
-| [REQ-ENTRY-PREVIEW-FEEDBACK-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-002)；Trace refs: O7-REQ-9bd3819f-e0fa-489c-9f36-6dd2f415f9ef | 有效信号分桶、owner/处置/下一步及可复现 blocker 回同候选 gate | [分流与复核](#support-triage-review) | LiveOps / QA / 对应专业 owner / producer | 人工方法不等于当前轮次已执行，不新增工单协议或回复时限 |
-| [REQ-ENTRY-PREVIEW-FEEDBACK-003](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-003)；Trace refs: O7-REQ-eb290f7e-b49e-42dc-ba88-016ed9c87808 | 只索取必要信息，按实际渠道说明公开、保留和误传处置边界 | [数据边界](#support-data-boundaries) | Launcher / DistFS / 安全与实际平台 owner；原数据合同 | 不承诺私密收件、全面清洗、自动隐藏或全副本删除 |
-| [REQ-ENTRY-CLAIM-001](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001)；Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff | 支持说明发布前绑定候选、primary mode、入口与同窗证据 | [事实与发布状态](#support-claim-source) | 产品 / QA / LiveOps；根 README 与真实发布记录 | 仅支持内容；不代签全渠道或统一发行 gate |
-| [REQ-ENTRY-CLAIM-002](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-002)；Trace refs: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c | 事实漂移时纠正受影响说明，分开消息撤回与事故恢复 | [事故与纠正](#support-incident) | 技术 owner 确认影响与恢复，QA 复核，产品决定范围 | 不赋予技术回滚、上线或补偿权限 |
-| [REQ-ENTRY-CLAIM-003](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003)；Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385 | 可复用文案和每次实填候选分别保留事实、目标、假设、证据边界 | [事实与发布状态](#support-claim-source) | 产品 / QA / LiveOps 的同窗口审核 | 完成本文不表示任何候选已 publish_ready 或已发布 |
-| [REQ-ENTRY-LAUNCH-001](../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001)；Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1 | 本地包、远端 receipt、Web 代理成功只说明反馈路径结果 | [入口与结果](#support-entry-results) | Launcher 的当前门控与传输合同 | 不覆盖全部会话、配置、世界行动或可玩性 |
-| [REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001)；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | 说明便利服务中断不自动撤销世界权利、结果或有效义务 | [暂停与结束](#support-pause-close) | 产品及实际 hosting/storage/support、runtime authority | 仅内容边界；不声明付费服务存在，不定义订单、导出、迁移或退款 |
-| [REQ-WR-CC-002](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002)；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | 损失说明区分规则内结果、身份历史与当前真实恢复选择 | [损失与举报分流](#support-competition-reports) | gameplay / runtime / QA 确认规则和证据 | 不认定所有损失合法，不实现或代签战损恢复 |
-| [REQ-WR-CC-003](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 事故说明不把支持回复或临时援助当成已确认恢复效果 | [事故与纠正](#support-incident) | 世界恢复项目与 receipt 的原专业 authority | 不提供新恢复项目、免费资源或选择性补偿 |
-| [REQ-ENTRY-RELEASE-MATERIALS-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-release-materials-001)；Trace refs: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544 | 实际渠道、受众、地区和数据用途决定材料适用性；缺项限制相应发布范围 | [发行材料](#support-release-materials) | producer / LiveOps / 素材与相应平台、地区专业主责 | 不声明已获分级、平台审核或地区许可 |
-| [REQ-ENTRY-CANDIDATE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001)；Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b | 发行内容、入口和材料使用同候选/模式/窗口 | [发行材料](#support-release-materials) | 原发行资产、Runtime/P2P 和 QA authority | 本文只承接内容与材料输入，不代签统一 release gate |
-| [REQ-ENTRY-COMMUNITY-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-community-001)；Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79 | 按行为与实际权限采取最小适当动作，保留理由和复核 | [社区规则](#support-community-rules) | 实际渠道管理者 / 无利益冲突的复核者 / producer | 不授予跨平台或世界处罚权，不虚构敏感举报入口 |
-| [REQ-ENTRY-SUPPORT-DATA-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-support-data-001)；Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9 | 按用途与可控制副本执行有限保留、请求核对和结果告知 | [保留与数据请求](#support-retention-requests) | 实际数据/平台权限 owner；原技术数据合同 | 不覆盖不可控历史、凭据或世界状态的删除实现，不代签地区法定义务 |
-| [REQ-ENTRY-SERVICE-EXIT-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | 具体服务 profile、采用范围、个体终止与整体退出、历史事实和旧义务 | [服务范围政策](#support-service-profile-policy) | producer / 服务提供者 / 数据、身份、Runtime 和账务 owner | 新政策不追认历史 SLA，不证明服务上线、实际导出/退款或全产品退出已经完成 |
-| [REQ-ENTRY-SERVICE-EXIT-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | 30/30/90 窗口、逐对象有效通知、通知/读取失败、紧急停止和未结责任 | [窗口](#support-service-exit-policy) | producer / 服务提供者 / 数据、身份、Runtime 和账务 owner | 新政策不追认历史 SLA，不证明服务上线、实际导出/退款或全产品退出已经完成 |
-| [REQ-ENTRY-SERVICE-EXIT-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | 非秘密便利副本的完整材料接收、读取/交接、失败与原义务 | [副本交接](#support-storage-copy-handoff) | producer / 服务提供者 / 数据、身份、Runtime 和账务 owner | 新政策不追认历史 SLA，不证明服务上线、实际导出/退款或全产品退出已经完成 |
-| [REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001)；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | 降级、到期、取消、续费失败、重购/换商只改变便利交付，基础身份/同世界正常链和原件保持独立 | [具体消费者与正常链](#support-service-profile-policy) | 服务提供者 / 原身份、入口与 Runtime authority | 不以 GET-only、新身份或安全停止代替正常独立读写，不授予退款、补偿或世界写权限 |
-| [REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001)；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | 个体 D/R 与整体 T0–T3 仅约束便利交付，通知/读取失败不消耗承诺窗口，也不终止基础身份、原件或世界历史 | [窗口边界](#support-service-exit-policy) | 服务提供者 / 原身份、入口与 Runtime authority | 不以 GET-only、新身份或安全停止代替正常独立读写，不授予退款、补偿或世界写权限 |
-| [REQ-ENTRY-COMMUNITY-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-community-001)；Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79 | 受理与复核安排对应实际可用人力；能力不足时保留待核而非虚报完成 | [运营容量与成本](#support-capacity-cost) | LiveOps / QA / producer / 渠道 owner | 不新增统一回复时限，不以信号数量代替处置质量 |
-| [REQ-ENTRY-SERVICE-EXIT-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | 支持与退出窗口对应实际人员、完整副本和持续成本，通知/交接顺延与旧责任不因预算不足消失 | [运营容量与成本](#support-capacity-cost) | producer / 服务提供者 / 各执行 owner | 固定退出窗口只适用明确采用的新承诺；不定义商业价格、统一回复时限或全项目制作预算 |
-| [REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001)；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | 对既有身份/会话、反馈和旧额度桥表面，分开正常独立路径、原结果读取与无法安全继续时的停止，不从便利状态推出世界权利 | [既有技术表面接收](#support-existing-surface-reception) | 各原身份、World Service、Launcher/DistFS、bridge producer 与 LiveOps/QA | 三表面不代完整免费成长或同身份独立迁移；缺实际服务/能力事实不改为 N/A |
-| [REQ-ENTRY-SERVICE-EXIT-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | 技术表面停止时按原权限和非原子结果承接旧请求、历史与未结责任，给当前合法下一步及真实接手方 | [既有技术表面接收](#support-existing-surface-reception) | 实际入口/存储/身份/bridge owner、提供者和 producer | 不把技术停用或开发 hold 当商业取消，不新增退款、导出、迁移或服务期限 |
+| [REQ-ENTRY-PREVIEW-FEEDBACK-001][r6]；Trace refs: O7-REQ-bafbce55-b1f3-414c-98e8-2cb5e70e6d1e | 反馈入口如实说明可用性、实际结果和有依据的下一步 | [入口与结果][r33] | Launcher / LiveOps / QA；当前声明入口与专业门控 | 不承诺尚未支持的修复 CTA、必达、人工接单或其他入口成功 |
+| [REQ-ENTRY-PREVIEW-FEEDBACK-002][r7]；Trace refs: O7-REQ-9bd3819f-e0fa-489c-9f36-6dd2f415f9ef | 有效信号分桶、owner/处置/下一步及可复现 blocker 回同候选 gate | [分流与复核][r41] | LiveOps / QA / 对应专业 owner / producer | 人工方法不等于当前轮次已执行，不新增工单协议或回复时限 |
+| [REQ-ENTRY-PREVIEW-FEEDBACK-003][r8]；Trace refs: O7-REQ-eb290f7e-b49e-42dc-ba88-016ed9c87808 | 只索取必要信息，按实际渠道说明公开、保留和误传处置边界 | [数据边界][r39] | Launcher / DistFS / 安全与实际平台 owner；原数据合同 | 不承诺私密收件、全面清洗、自动隐藏或全副本删除 |
+| [REQ-ENTRY-CLAIM-001][r11]；Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff | 支持说明发布前绑定候选、primary mode、入口与同窗证据 | [事实与发布状态][r35] | 产品 / QA / LiveOps；根 README 与真实发布记录 | 仅支持内容；不代签全渠道或统一发行 gate |
+| [REQ-ENTRY-CLAIM-002][r12]；Trace refs: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c | 事实漂移时纠正受影响说明，分开消息撤回与事故恢复 | [事故与纠正][r36] | 技术 owner 确认影响与恢复，QA 复核，产品决定范围 | 不赋予技术回滚、上线或补偿权限 |
+| [REQ-ENTRY-CLAIM-003][r13]；Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385 | 可复用文案和每次实填候选分别保留事实、目标、假设、证据边界 | [事实与发布状态][r35] | 产品 / QA / LiveOps 的同窗口审核 | 完成本文不表示任何候选已 publish_ready 或已发布 |
+| [REQ-ENTRY-LAUNCH-001][r9]；Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1 | 本地包、远端 receipt、Web 代理成功只说明反馈路径结果 | [入口与结果][r33] | Launcher 的当前门控与传输合同 | 不覆盖全部会话、配置、世界行动或可玩性 |
+| [REQ-ENTRY-FREE-001][r2]；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | 说明便利服务中断不自动撤销世界权利、结果或有效义务 | [暂停与结束][r42] | 产品及实际 hosting/storage/support、runtime authority | 仅内容边界；不声明付费服务存在，不定义订单、导出、迁移或退款 |
+| [REQ-WR-CC-002][r14]；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | 损失说明区分规则内结果、身份历史与当前真实恢复选择 | [损失与举报分流][r37] | gameplay / runtime / QA 确认规则和证据 | 不认定所有损失合法，不实现或代签战损恢复 |
+| [REQ-WR-CC-003][r15]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 事故说明不把支持回复或临时援助当成已确认恢复效果 | [事故与纠正][r36] | 世界恢复项目与 receipt 的原专业 authority | 不提供新恢复项目、免费资源或选择性补偿 |
+| [REQ-ENTRY-RELEASE-MATERIALS-001][r5]；Trace refs: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544 | 实际渠道、受众、地区和数据用途决定材料适用性；缺项限制相应发布范围 | [发行材料][r32] | producer / LiveOps / 素材与相应平台、地区专业主责 | 不声明已获分级、平台审核或地区许可 |
+| [REQ-ENTRY-CANDIDATE-001][r16]；Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b | 发行内容、入口和材料使用同候选/模式/窗口 | [发行材料][r32] | 原发行资产、Runtime/P2P 和 QA authority | 本文只承接内容与材料输入，不代签统一 release gate |
+| [REQ-ENTRY-COMMUNITY-001][r3]；Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79 | 按行为与实际权限采取最小适当动作，保留理由和复核 | [社区规则][r40] | 实际渠道管理者 / 无利益冲突的复核者 / producer | 不授予跨平台或世界处罚权，不虚构敏感举报入口 |
+| [REQ-ENTRY-SUPPORT-DATA-001][r10]；Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9 | 按用途与可控制副本执行有限保留、请求核对和结果告知 | [保留与数据请求][r38] | 实际数据/平台权限 owner；原技术数据合同 | 不覆盖不可控历史、凭据或世界状态的删除实现，不代签地区法定义务 |
+| [REQ-ENTRY-SERVICE-EXIT-001][r1]；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | 具体服务 profile、采用范围、个体终止与整体退出、历史事实和旧义务 | [服务范围政策][r19] | producer / 服务提供者 / 数据、身份、Runtime 和账务 owner | 新政策不追认历史 SLA，不证明服务上线、实际导出/退款或全产品退出已经完成 |
+| [REQ-ENTRY-SERVICE-EXIT-001][r1]；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | 30/30/90 窗口、逐对象有效通知、通知/读取失败、紧急停止和未结责任 | [窗口][r25] | producer / 服务提供者 / 数据、身份、Runtime 和账务 owner | 新政策不追认历史 SLA，不证明服务上线、实际导出/退款或全产品退出已经完成 |
+| [REQ-ENTRY-SERVICE-EXIT-001][r1]；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | 非秘密便利副本的完整材料接收、读取/交接、失败与原义务 | [副本交接][r31] | producer / 服务提供者 / 数据、身份、Runtime 和账务 owner | 新政策不追认历史 SLA，不证明服务上线、实际导出/退款或全产品退出已经完成 |
+| [REQ-ENTRY-FREE-001][r2]；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | 降级、到期、取消、续费失败、重购/换商只改变便利交付，基础身份/同世界正常链和原件保持独立 | [具体消费者与正常链][r19] | 服务提供者 / 原身份、入口与 Runtime authority | 不以 GET-only、新身份或安全停止代替正常独立读写，不授予退款、补偿或世界写权限 |
+| [REQ-ENTRY-FREE-001][r2]；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | 个体 D/R 与整体 T0–T3 仅约束便利交付，通知/读取失败不消耗承诺窗口，也不终止基础身份、原件或世界历史 | [窗口边界][r25] | 服务提供者 / 原身份、入口与 Runtime authority | 不以 GET-only、新身份或安全停止代替正常独立读写，不授予退款、补偿或世界写权限 |
+| [REQ-ENTRY-COMMUNITY-001][r3]；Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79 | 受理与复核安排对应实际可用人力；能力不足时保留待核而非虚报完成 | [运营容量与成本][r34] | LiveOps / QA / producer / 渠道 owner | 不新增统一回复时限，不以信号数量代替处置质量 |
+| [REQ-ENTRY-SERVICE-EXIT-001][r1]；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | 支持与退出窗口对应实际人员、完整副本和持续成本，通知/交接顺延与旧责任不因预算不足消失 | [运营容量与成本][r34] | producer / 服务提供者 / 各执行 owner | 固定退出窗口只适用明确采用的新承诺；不定义商业价格、统一回复时限或全项目制作预算 |
+| [REQ-ENTRY-FREE-001][r2]；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | 对既有身份/会话、反馈和旧额度桥表面，分开正常独立路径、原结果读取与无法安全继续时的停止，不从便利状态推出世界权利 | [既有技术表面接收][r26] | 各原身份、World Service、Launcher/DistFS、bridge producer 与 LiveOps/QA | 三表面不代完整免费成长或同身份独立迁移；缺实际服务/能力事实不改为 N/A |
+| [REQ-ENTRY-SERVICE-EXIT-001][r1]；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | 技术表面停止时按原权限和非原子结果承接旧请求、历史与未结责任，给当前合法下一步及真实接手方 | [既有技术表面接收][r26] | 实际入口/存储/身份/bridge owner、提供者和 producer | 不把技术停用或开发 hold 当商业取消，不新增退款、导出、迁移或服务期限 |
 
 ### 2.2 反馈与数据的准确依赖
 
-[受控 Limited Preview](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#61-受控-limited-preview)已有的正式反馈可用性、真实提交结果、`Blocking / Opportunity / Idea`、owner/处置/下一步、blocker 回到同候选 gate，以及最小信息义务均继续有效，由下文入口、分流、数据和手册中的对应场景实际承接。该条款明确不承诺公开反馈账本、必达、保存期限、调解、人工支持或逐条答复；底层存在公开账本也不能把它改写成产品承诺。
+[受控 Limited Preview][r17]已有的正式反馈可用性、真实提交结果、`Blocking / Opportunity / Idea`、owner/处置/下一步、blocker 回到同候选 gate，以及最小信息义务均继续有效，由下文入口、分流、数据和手册中的对应场景实际承接。该条款明确不承诺公开反馈账本、必达、保存期限、调解、人工支持或逐条答复；底层存在公开账本也不能把它改写成产品承诺。
 
 | 原 authority | 本设计依赖的事实或限制 |
 | --- | --- |
-| [Launcher 当前合同](../../world-simulator/launcher/game-client-launcher-feedback.prd.md#当前合同)与[结果边界](../../world-simulator/launcher/game-client-launcher-feedback.design.md#feedback-result-boundary) | native Ready 后远端优先、失败本地回落；未就绪不落盘；Web 无本地包；各结果不确认世界成功 |
+| [Launcher 当前合同](../../world-simulator/launcher/game-client-launcher-feedback.prd.md#当前合同)与[结果边界][r18] | native Ready 后远端优先、失败本地回落；未就绪不落盘；Web 无本地包；各结果不确认世界成功 |
 | [最小自动诊断](../../world-simulator/launcher/game-client-launcher-feedback.prd.md#feedback-diagnostic-minimum) | allowlist 摘要、最近最多 200 行自动日志及清洗目标；手写文本不在清洗保证内，现有未验证项保持可见 |
-| [DistFS 接口与数据](../../p2p/distfs/distfs-feedback-ledger-and-replication.prd.md#feedback-interface-data)与[公开读取](../../p2p/distfs/distfs-feedback-ledger-and-replication.design.md#des-feedback-public-read) | 公开读、只追加、tombstone 保历史、IP/public-key 基础限流；不提供分级读取或内容审核 |
-| [DistFS outbox](../../p2p/distfs/distfs-feedback-ledger-and-replication.design.md#des-feedback-outbox) | 本地写入、入队、复制与全网交付不同；部分错误可能发生在记录已写入之后 |
-| [会话与待决请求连续性](../../product/player-entry-distribution/prd.md#player-session-authorization-continuity) | 停止、断线、重新认证不自动取消或重放已接受请求；未知结果先核原请求，不能从未收到回执推导未生效 |
+| [DistFS 接口与数据](../../p2p/distfs/distfs-feedback-ledger-and-replication.prd.md#feedback-interface-data)与[公开读取][r20] | 公开读、只追加、tombstone 保历史、IP/public-key 基础限流；不提供分级读取或内容审核 |
+| [DistFS outbox][r22] | 本地写入、入队、复制与全网交付不同；部分错误可能发生在记录已写入之后 |
+| [会话与待决请求连续性][r21] | 停止、断线、重新认证不自动取消或重放已接受请求；未知结果先核原请求，不能从未收到回执推导未生效 |
 | [Moltbook 升级矩阵](readme-moltbook-liveops-runbook.md#8-升级矩阵) | 对外承诺归产品、缺陷归 QA 与对应工程 owner；渠道评论回流 GitHub，不形成额外客服入口 |
 
 [历史 invite pack](readme-limited-preview-invite-pack-2026-03-22.md#meta)仅是原轮次资料。复用其中分桶或字段时替换真实候选和当前授权，不恢复旧邀请、旧监测时间、旧 owner push 或旧开放状态。
@@ -67,9 +67,9 @@
 <a id="support-entry-results"></a>
 ## 3. 入口与结果
 
-Trace refs: O7-REQ-bafbce55-b1f3-414c-98e8-2cb5e70e6d1e。承接[反馈入口与真实结果](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-001)；真实可用性、未完成不报成功和有依据的下一步适用于本节每条路径。
+Trace refs: O7-REQ-bafbce55-b1f3-414c-98e8-2cb5e70e6d1e。承接[反馈入口与真实结果][r6]；真实可用性、未完成不报成功和有依据的下一步适用于本节每条路径。
 
-Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。承接[本地 session 结果边界](../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001)的反馈子义务。
+Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。承接[本地 session 结果边界][r9]的反馈子义务。
 
 | 玩家所在入口 | 现有动作与消费者 | 可说明的结果 | 失败或未完成后的内容 |
 | --- | --- | --- | --- |
@@ -84,7 +84,7 @@ Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。承接[本地 session 
 <a id="support-triage-review"></a>
 ## 4. 最小反馈、人工分流与复核
 
-Trace refs: O7-REQ-9bd3819f-e0fa-489c-9f36-6dd2f415f9ef。承接[有效反馈的处置与下一步](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-002)。
+Trace refs: O7-REQ-9bd3819f-e0fa-489c-9f36-6dd2f415f9ef。承接[有效反馈的处置与下一步][r7]。
 
 <a id="support-feedback-minimum"></a>
 ### 4.1 玩家内容与内部字段
@@ -122,7 +122,7 @@ Trace refs: O7-REQ-9bd3819f-e0fa-489c-9f36-6dd2f415f9ef。承接[有效反馈的
 <a id="support-competition-reports"></a>
 ### 4.4 规则内损失与疑似滥用
 
-Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c。承接[损失与恢复路径](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002)的解释子义务。
+Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c。承接[损失与恢复路径][r14]的解释子义务。
 
 先核对当时规则、授权范围、权威结果与适用版本，再解释资源损失或竞争后果；玩家不满意不自动等于 bug，规则允许竞争也不能证明所有骚扰或越权合法。疑似行为越界单独核查，不能以“这是竞争游戏”直接结案。
 
@@ -131,7 +131,7 @@ Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c。承接[损失与恢复
 <a id="support-community-rules"></a>
 ### 4.5 项目社区的行为、处置与复核
 
-Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79。承接[项目社区处置](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-community-001)。本节是公开规则的可编辑源；采用时说明适用的仓库、讨论或渠道、管理者角色及真实复核入口。文件存在不表示规则已经展示给参与者或平台权限已经就绪。
+Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79。承接[项目社区处置][r3]。本节是公开规则的可编辑源；采用时说明适用的仓库、讨论或渠道、管理者角色及真实复核入口。文件存在不表示规则已经展示给参与者或平台权限已经就绪。
 
 规则评价可观察行为及其影响，不按是否赞同项目、投入金额、游戏内阵营或输赢作判断。允许批评规则、报告缺陷和要求解释；不得公开他人敏感资料或凭据、实施具体威胁/持续定向骚扰、冒充官方或他人收集秘密、传播钓鱼/恶意下载、重复灌水以阻碍正常讨论。善意误传与恶意散布可以采用同样的即时防扩散动作，但责任结论须分别核查。
 
@@ -154,7 +154,7 @@ Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79。承接[项目社区处
 <a id="support-data-boundaries"></a>
 ## 5. 数据边界：用途、公开范围与保留限制
 
-Trace refs: O7-REQ-eb290f7e-b49e-42dc-ba88-016ed9c87808。承接[最小反馈与公开资料保护](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-003)，具体索取范围见[最小字段](#support-feedback-minimum)；本节规定其用途、可见性、保留限制和误传处理。
+Trace refs: O7-REQ-eb290f7e-b49e-42dc-ba88-016ed9c87808。承接[最小反馈与公开资料保护][r8]，具体索取范围见[最小字段](#support-feedback-minimum)；本节规定其用途、可见性、保留限制和误传处理。
 
 ### 5.1 按实际数据路径说明
 
@@ -182,7 +182,7 @@ Trace refs: O7-REQ-eb290f7e-b49e-42dc-ba88-016ed9c87808。承接[最小反馈与
 <a id="support-retention-requests"></a>
 ### 5.3 支持资料的保留与数据请求
 
-Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9。承接[按用途和控制范围保留支持资料](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-support-data-001)。本节新增的是项目可控运营副本的内容政策与人工处置方法，不改变 §5.1 中任何技术记录的权限、保存、复制或删除语义。
+Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9。承接[按用途和控制范围保留支持资料][r10]。本节新增的是项目可控运营副本的内容政策与人工处置方法，不改变 §5.1 中任何技术记录的权限、保存、复制或删除语义。
 
 **默认不另存原件。** 优先在原记录处理，内部协作只留必要的脱敏摘要和定位。确需保存最小复现片段时，接收 owner 先确认用途、具体字段、实际存储位置、可访问人员及到期规则；缺少受限存储或受理权限时，不让玩家换一个公开渠道补发秘密。资料不用于营销、跨渠道身份拼接、建立个人档案或模型训练。新增用途必须先回到其产品和数据主责，不能从“用于支持”推导任意复用。
 
@@ -209,12 +209,12 @@ Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9。承接[按用途和控
 
 GitHub 评论的敏感内容须分别核对当前正文与编辑历史；当前文件删除也不清除 Git 历史、克隆和其他引用。仓库历史的清理由实际仓库/安全 owner 另行核对授权、影响与恢复，不在普通支持操作中执行重写，见 [GitHub 敏感资料移除说明](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)。凭据暴露时先由持有人通过原账户/提供者流程撤销或轮换，删除文字不能证明凭据已失效。
 
-收到公开世界历史或私密 Agent 数据的删除请求时，分别引用[会话和世界结果连续性](../../product/player-entry-distribution/prd.md#player-session-authorization-continuity)与[认知数据权威边界](../../world-runtime/runtime/agent-cognition-lifecycle.design.md#1-boundary-map)，不能让社区管理员获得新的读写权限。请求、转交和已执行各自保留真实状态，没有实际私密通道时不索取详细材料。
+收到公开世界历史或私密 Agent 数据的删除请求时，分别引用[会话和世界结果连续性][r21]与[认知数据权威边界](../../world-runtime/runtime/agent-cognition-lifecycle.design.md#1-boundary-map)，不能让社区管理员获得新的读写权限。请求、转交和已执行各自保留真实状态，没有实际私密通道时不索取详细材料。
 
 <a id="support-claim-source"></a>
 ## 6. 可发布内容的事实与状态
 
-Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff、O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385。分别承接[同窗 claim](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001)和[四层分离](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003)的支持内容范围。
+Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff、O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385。分别承接[同窗 claim][r11]和[四层分离][r13]的支持内容范围。
 
 每次实填文案在已有简报或 PR/Task 中分别写当前事实、产品目标、假设、证据边界，再核对候选、模式、入口、更新时间与根 README。只把已确认事实和真实下一步发布给玩家；目标和假设出现时明示身份。`draft / reviewed / publish_ready / published / stale / withdrawn` 沿原沟通合同使用，批准草稿不能当发布证据。
 
@@ -223,7 +223,7 @@ Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff、O7-REQ-f9218cff-4a0e-4
 <a id="support-incident"></a>
 ### 6.1 事故、纠正与恢复说明
 
-Trace refs: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c、O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168。分别承接[纠正与撤回](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-002)及[有界恢复效果](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003)的说明边界。
+Trace refs: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c、O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168。分别承接[纠正与撤回][r12]及[有界恢复效果][r15]的说明边界。
 
 | 对外说明所处阶段 | 需要确认的内容 | 玩家下一步与转换条件 |
 | --- | --- | --- |
@@ -238,7 +238,7 @@ Trace refs: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c、O7-REQ-eedaa5cf-e91e-4
 <a id="support-pause-close"></a>
 ### 6.2 暂停与轮次结束
 
-Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898。承接[便利服务中断边界](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001)的内容子义务。
+Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898。承接[便利服务中断边界][r2]的内容子义务。
 
 说明先明确暂停的是渠道活动、候选入口、本地会话还是便利服务。渠道停止收集不等于世界停止运行；停止本地 session 不等于取消已接受的 intent；有独立有效授权的 Agent 是否继续，仍由其原合同决定。
 
@@ -249,7 +249,7 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898。承接[便利服务中
 <a id="support-service-exit"></a>
 ### 6.3 具体持续服务的退出
 
-Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f、O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898。分别承接[可选服务退出](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)和[服务状态与世界权力分离](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001)。下表规定退出内容及责任交接，不是当前服务清单或已经提供服务的证明。
+Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f、O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898。分别承接[可选服务退出][r1]和[服务状态与世界权力分离][r2]。下表规定退出内容及责任交接，不是当前服务清单或已经提供服务的证明。
 
 提供一项持续服务前，提供者必须能说明服务对象、实际支持者、运行/支持窗口、停止新增受理的条件、通知方式、退出时可读取或取得的数据、未结义务、资料政策和退出后可用的联系/复核方式。普通计划退出先核该服务已经接受的真实条款；下述首版政策为明确采用它的新承诺选定范围和窗口，不追认历史服务采用，也不替付款、退款或地区专业主责决定条款。实际提供前仍须核对执行能力，不能以设计政策已经具体化宣称服务已就绪。
 
@@ -282,7 +282,7 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898、O7-REQ-c95314c6-feb1-4
 | 服务范围 | 便利交付与实际消费者 | 保持独立的基础对象与退出交接 | 原专业主责 |
 | --- | --- | --- | --- |
 | Hosted 便利入口 | 明确的一组附加托管页面、连接协助或入口部署；服务状态只决定该附加入口是否继续接收新的便利请求，不作为世界动作授权或费用减免条件 | 免费基础 identity authority、原 store/issuer/RP-origin、同身份必要 gateway/WorldService 与用户受保护的原请求材料必须独立于该便利范围。按[同身份正常链](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#hosted-independent-continuation)、[原请求恢复](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#hosted-independent-request-recovery)及[独立入口消费](../../world-simulator/llm/external-agent-game-api.design.md#api-independent-entry-continuation)继续同 account/player/world 的合法读写、receipt 与重入；不以新 issuer、DevLocal、GET-only 或单纯安全停止代替正例 | identity/hosted、WorldService/Runtime 与原入口 owner；提供者只处置自身附加部署 |
-| 独立便利存储副本 | 代保管已获准独立持有、复制且可公开分发的非秘密具体文件或内容包的额外副本；接收对象逐路径/hash/size 明列。它独立于反馈受理，不以一个反馈包代表全部存档或历史 | 玩家原本独立持有或合法读取材料的路径保留；按[副本接收与交接](#support-storage-copy-handoff)取得 manifest 和全部受诺字节。首版不接收身份/凭据、Agent 私密认知、WorldService 权威根、journal/checkpoint、用户原请求原件或其唯一副本；不提供这些对象的存档迁移或恢复 authority | 原 DistFS/FileStore/CAS 的本地索引、材料验证和 retention 合同；数据/权利 owner 核具体对象；提供者承担额外副本承诺 |
+| 独立便利存储副本 | 代保管已获准独立持有、复制且可公开分发的非秘密具体文件或内容包的额外副本；接收对象逐路径/hash/size 明列。它独立于反馈受理，不以一个反馈包代表全部存档或历史 | 玩家原本独立持有或合法读取材料的路径保留；按[副本接收与交接][r31]取得 manifest 和全部受诺字节。首版不接收身份/凭据、Agent 私密认知、WorldService 权威根、journal/checkpoint、用户原请求原件或其唯一副本；不提供这些对象的存档迁移或恢复 authority | 原 DistFS/FileStore/CAS 的本地索引、材料验证和 retention 合同；数据/权利 owner 核具体对象；提供者承担额外副本承诺 |
 | 项目反馈与支持受理 | 在已声明的 Launcher/原 Issue 渠道接收安全摘要、分流、说明与复核；接收记录、远端反馈写入、人工承接和问题解决分别表示 | 停新受理不关闭仍有效的世界读写，不把已有 Issue、DistFS root/event 或本地包改成服务所有的可任意删除材料。已接受反馈/复核按原记录和当前权限继续或由明确接手者承接，公开历史仍归原平台/DistFS authority | LiveOps、Launcher/DistFS、对应问题 owner 与独立复核者；不能从反馈能力推导已售 support |
 | 已退役额度桥存量责任接收 | 只承接确有原件的旧 binding、订单、receipt、对账与争议；不新增发售、续费、退款或迁移能力 | 实际获准运行停止时停新 route、停自动 reconcile、保全状态与链上证据；Credited 目标只继续原权限下 verification，未知原单不换 ID、不重扣或重建。其他合法 Provider/BYOK 路径独立判断，不能要求重购旧服务才恢复世界权利 | 原 bridge/账务 operator 与 Runtime authority；旧条款逐项保持，新服务窗口不追溯套给旧订单 |
 
@@ -332,14 +332,14 @@ T1/T2/T3 **不限制**免费基础 identity/store/issuer、原 RP/origin 与账�
 <a id="support-existing-surface-reception"></a>
 ### 6.4 既有技术表面的正常路径、停止与责任接收
 
-Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898、O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f。承接 [FREE001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001) 与 [SERVICE-EXIT001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001) 的既有技术消费者；输入固定为 `69f8483182d3427bbd5964f1b8d655a8583ec450`。下表接收已经成文的技术合同，不认定它们是当前已销售、已公开提供或准备结束的商业服务，也不是全项目服务清单。目标设计、当前实现和本次实际运行证据继续分列。
+Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898、O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f。承接 [FREE001][r2] 与 [SERVICE-EXIT001][r1] 的既有技术消费者；输入固定为 `69f8483182d3427bbd5964f1b8d655a8583ec450`。下表接收已经成文的技术合同，不认定它们是当前已销售、已公开提供或准备结束的商业服务，也不是全项目服务清单。目标设计、当前实现和本次实际运行证据继续分列。
 
 **先核正常独立路径。** 原 FREE001 要求便利服务不能成为基本成长、独立恢复或读取已确认历史的唯一正常路径；安全停止只是无法安全继续时的处理，不能代替这个正义务。对每个真实候选固定原 primary mode、入口/适配版本、world/身份范围和当前能力：已有合法 Viewer/pure_api 读写仍由原世界 authority 决定，反馈接收、客服答复和额度桥状态不成为它们的附加授权条件。按 [API 入口适用合同](../../world-simulator/llm/external-agent-game-api.design.md#api-primary-entry-applicability)，Provider 失败只阻断依赖它的组合；普通 HTTP 无模型读取、已有合法动作与目标完整协议闭环分别核对，当前 GET-only / `writes_available=false` 不被说成已支持成长写动作。替代入口必须真实支持同一所需能力、当前身份/权限与原操作恢复；新身份、新 issuer、另一世界或一个健康演示均不能代签原玩家的独立恢复。
 
 | 已有技术表面与原 producer | 正常消费及可停止对象 | 失败、原历史与未结接收 | 责任及真实下一步 |
 | --- | --- | --- | --- |
 | `hosted_public_join` 的[账号与世界会话](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#world-sessions)、[重入与原件](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#viewer) | 账号登录、world join/接管、设备 release、凭证撤销各由原操作授权；同账号备用凭证可按原规则登录/恢复，登录另一设备不自动接管世界。停止新注册、一个账号 session、一个世界控制会话或托管入口须分别说明，不能称全部账号/世界已取消 | 保留原 account/player/world 映射、join attempt、当前 world/session epoch 及已接受世界请求的原关联。当前账号、来源凭证、session 与 proof 新鲜度分别校验；IdentityStore 不可读时不能用缓存延长授权，超出原新鲜度即停止新的受认证动作。已确认 receipt 和独立 Agent 授权仍依原合同，不因服务停止撤销或因重登续期 | 身份/hosted owner 核账号和 session，Runtime/world owner 核控制与原结果；按原 `/session`、原 join attempt 和实际支持的结果查询恢复。只有原权限允许时才提供 guest observation；没有可用的同身份合法替代路径则明确受阻，不能指向 DevLocal、新账号或凭空迁移。公开支持只留安全定位，不复制 cookie、release token、密钥或私密认知 |
-| [Launcher 反馈结果](../../world-simulator/launcher/game-client-launcher-feedback.design.md#feedback-result-boundary) → [DistFS 原记录](../../p2p/distfs/distfs-feedback-ledger-and-replication.design.md#des-feedback-public-read)；或现有 GitHub Issue | 反馈是世界行动之外的旁路：仍有效的世界入口可按原权限继续读取/执行，GitHub 只接问题摘要而非世界历史。native 必须先 Ready，远端失败后才可能有实际本地包；未 Ready/禁用不生成包，Web 无 native 本地回落。停止反馈受理或关闭窗口不取消世界请求 | `feedback_id/event_id`、本地路径和 Issue URL 分别只证明其实际阶段。DistFS 先 mutation 后 audit/入队，错误可能在记录写入之后；[内存 outbox](../../p2p/distfs/distfs-feedback-ledger-and-replication.design.md#des-feedback-outbox) 不保证重启不丢或最终复制。保留已有定位，按原公开读取/实际存储核对；找不到或读取失败不证明从未写入。tombstone 不删除原文和追加历史 | Launcher/DistFS owner 核传输、记录与复制，LiveOps 沿原记录把缺陷交 QA/技术 owner；没有回执/定位时明确未确认，不编造 lookup 或自动重复提交。可由玩家在仍可用的原 Issue 入口提供脱敏摘要与已知关联；本地包不得自动全量上传，Issue 关闭不证明反馈交付、世界修复或全部副本清理 |
+| [Launcher 反馈结果][r18] → [DistFS 原记录][r20]；或现有 GitHub Issue | 反馈是世界行动之外的旁路：仍有效的世界入口可按原权限继续读取/执行，GitHub 只接问题摘要而非世界历史。native 必须先 Ready，远端失败后才可能有实际本地包；未 Ready/禁用不生成包，Web 无 native 本地回落。停止反馈受理或关闭窗口不取消世界请求 | `feedback_id/event_id`、本地路径和 Issue URL 分别只证明其实际阶段。DistFS 先 mutation 后 audit/入队，错误可能在记录写入之后；[内存 outbox][r22] 不保证重启不丢或最终复制。保留已有定位，按原公开读取/实际存储核对；找不到或读取失败不证明从未写入。tombstone 不删除原文和追加历史 | Launcher/DistFS owner 核传输、记录与复制，LiveOps 沿原记录把缺陷交 QA/技术 owner；没有回执/定位时明确未确认，不编造 lookup 或自动重复提交。可由玩家在仍可用的原 Issue 入口提供脱敏摘要与已知关联；本地包不得自动全量上传，Issue 关闭不证明反馈交付、世界修复或全部副本清理 |
 | 已有外部服务额度桥存量订单/对账 | 确有授权的运行停止时，按原顺序停止新 route、停止自动 reconcile，并保留状态/链上证据；不在本文执行。原已支持的其他 Runtime/Provider/BYOK 组合仍按自身配置、能力和授权判定，不要求玩家重购旧服务才可走那些路径 | 原 binding/project、`external_order_id`、入账 receipt、审计和未结责任不随停用或切 Provider 消失。首次绑定未知保持原外部身份并按原合同核对；已持久 Credited 只可继续 verification，不因前置失败回到 topup。外部成功但本地未记成功仍是原订单 unknown，不能建新单、重扣、换 project 或删除重建 | bridge/账务 operator 按当前原权限核同订单及实际持久事实；无当前可用来源则保留待核和责任，不保证自动完成。原 operator review 的 `mark_resolved` / `close` 只具有其原状态语义，不能证明退款、补额度或改变世界结果。LiveOps/producer 接受未结清单和说明，既有实现差距仍由原 owner 保留 |
 
 **会话释放的真实失败切点。** 当前底层兼容 [hosted release](../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_player_session.rs) 可先 `release_slot_for_player_with_reason` 再 `persist_ledger`；持久化失败返回 `ok=false / session_ledger_persist_failed` 时，内存 slot 可能已经释放。这不证明“仍有控制”或“持久释放完成”。原 owner 以当前受支持状态、ledger 与 world 控制事实核对；玩家不能以新的 grant/player 或重放世界动作修复此不确定性。新版账号/设备适配仍须遵循原 current-only epoch 与明确接管合同，不把这条兼容失败事实推广成新 API 已提供完整查询。身份登录的原 operation receipt、world join、反馈 ID 和 bridge order 各用自己的原关联，不能混用为统一成功凭证。
@@ -348,7 +348,7 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898、O7-REQ-c95314c6-feb1-4
 
 **具体接收与交接。** 沿 §4 的既有记录保留实际候选/表面、原身份与操作的安全定位、最后已证阶段、当前读权限/阻塞、停止了什么、仍有效的义务、原执行 owner 和接手者的确认。一次支持答复、换入口或新的配置不产生原业务 receipt；原件未知时先按当前合法读权核对，无法核对就保持未确认并停止依赖它的新副作用。成功事实与历史不因超时、迟到错误或旧投影被回退；失效权限也不因保留历史而恢复。没有接手确认的事项仍归原责任方，按 §9.1 实际容量/窗口安排，不能以入口关闭或成本未知结案。对私有材料只交原受众获权的内容，不以支持交接开新读权。
 
-**旧有限接收与新增目标分开。** 上述三技术表面及 EX07–EX13 单独不代签完整免费成长、同身份跨托管恢复、全部历史读取或商业服务退出；安全停止仍不能消解 FREE001。新增目标由[明确服务 profile](#support-service-profile-policy)、[窗口政策](#support-service-exit-policy)、[独立副本交接](#support-storage-copy-handoff)与原身份/API 的同身份正常链共同承接，按[新政策方法](player-support-and-service-lifecycle.manual.md#verify-service-profile-policy)另审具体性，不能继续把尚未实际运营或退出一次一概当作目标设计未完成。每项实际采用/缩减仍须真实提供者、用户/对象、条款版本、旧义务、通知/读取能力与执行责任；这些部署和历史事实不能由目标方案代填。§5 的运营副本规则与 slot/session TTL 均不是商业取消期限，旧义务和本节已记实现差距保留；未核事实不改成 N/A/Future 或上线/运行通过。
+**旧有限接收与新增目标分开。** 上述三技术表面及 EX07–EX13 单独不代签完整免费成长、同身份跨托管恢复、全部历史读取或商业服务退出；安全停止仍不能消解 FREE001。新增目标由[明确服务 profile][r19]、[窗口政策][r25]、[独立副本交接][r31]与原身份/API 的同身份正常链共同承接，按[新政策方法][r4]另审具体性，不能继续把尚未实际运营或退出一次一概当作目标设计未完成。每项实际采用/缩减仍须真实提供者、用户/对象、条款版本、旧义务、通知/读取能力与执行责任；这些部署和历史事实不能由目标方案代填。§5 的运营副本规则与 slot/session TTL 均不是商业取消期限，旧义务和本节已记实现差距保留；未核事实不改成 N/A/Future 或上线/运行通过。
 
 <a id="support-copy"></a>
 ## 7. 可复用中文文案
@@ -425,7 +425,7 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898、O7-REQ-c95314c6-feb1-4
 >
 > 此次调整只影响上述服务。它不会自动取消已接受的世界动作、撤销其他有效授权、删除世界历史或保证第三方副本消失。结果未知的请求请通过当前有权使用的入口核对；未结服务义务及资料处置为〈逐项真实状态〉。后续说明和复核通过〈实际可用入口；没有时明确说明及责任安排〉。紧急停止时另说明已确认原因、受影响范围和下一次可信信息更新。
 
-对已明确采用[首版服务政策](#support-service-profile-policy)的范围，补充以下段落；日期使用逐对象有效通知后的实际计划，不能把模板中的最低值当作已经送达或执行：
+对已明确采用[首版服务政策][r19]的范围，补充以下段落；日期使用逐对象有效通知后的实际计划，不能把模板中的最低值当作已经送达或执行：
 
 > 本次计划调整于〈该对象有效通知日期〉起停止新增〈具体便利承诺〉，主要交付不早于〈实际确定日期〉结束。原权限下的〈明确材料与实际取得方式〉将保持到至少〈适用读取/交接结束日期〉；说明与联系/复核保持到至少〈适用日期〉。如果通知未按约送达或读取/交接不可用，我们会说明影响并重新核定相应窗口。你的基础身份、合法世界入口、原请求和已确认历史不因这些服务日期失效；未结事项仍由〈原 owner 或已确认接手者〉承担。
 >
@@ -436,14 +436,14 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898、O7-REQ-c95314c6-feb1-4
 <a id="support-release-materials"></a>
 ## 8. 发行材料与适用范围
 
-Trace refs: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544、O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b。分别承接[材料对应真实渠道和受众](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-release-materials-001)及[同候选跨域输入](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001)的内容子范围。制作人先写清实际要提供给谁、通过什么入口、使用哪个候选，再选择材料；不能先复制商店模板后倒推项目已支持这些范围。
+Trace refs: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544、O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b。分别承接[材料对应真实渠道和受众][r5]及[同候选跨域输入][r16]的内容子范围。制作人先写清实际要提供给谁、通过什么入口、使用哪个候选，再选择材料；不能先复制商店模板后倒推项目已支持这些范围。
 
 ### 8.1 现有表面与发行选择
 
 | 表面或选择 | 已核对的来源与本设计输入 | 采用前还须确认的内容 |
 | --- | --- | --- |
 | 开源仓库、README 与 CN/EN 官网 | 根 README 给出受限技术预览、源码与正式 Skill 入口；[官网设计](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-download)要求下载来源、资产与 checksum 同候选 | 当前实际页面、推荐资产、平台/语言及证据窗口；仓库可访问与 MIT 许可不证明品牌、所有素材或所有地区发行均已获许可 |
-| 本地 Native/Web 预览与受控邀请 | [访问模式](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#2-玩家访问模式)及[受控预览](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#61-受控-limited-preview)定义已声明入口与有限范围 | 本轮候选、primary mode、支持环境、实际受众与开放授权；历史 invite pack 不自动恢复为新轮次 |
+| 本地 Native/Web 预览与受控邀请 | [访问模式](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#2-玩家访问模式)及[受控预览][r17]定义已声明入口与有限范围 | 本轮候选、primary mode、支持环境、实际受众与开放授权；历史 invite pack 不自动恢复为新轮次 |
 | Moltbook、小红书等已授权传播渠道 | 各自现有 runbook 规定发布、巡检和回流 | 当前账号权限、授权、可见性和可公开材料；帖子、账号或认证不成为游戏下载、账户互通或合作证明 |
 | 新商店、新地区、特定年龄受众或收费服务 | 不能从现有公开页面推导已经选择；须有明确产品决定 | 渠道/地区/受众范围、运营主体、适用专业材料与真实平台能力；未选定保持未选定，不填“已支持” |
 
@@ -482,7 +482,7 @@ Trace refs: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544、O7-REQ-6b906d19-8858-4
 <a id="support-capacity-cost"></a>
 ### 9.1 运营容量、持续成本与调整
 
-Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79、O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f。分别承接[真实社区处置与复核](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-community-001)和[服务退出的支持安排](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)。本节只核运营投入，内容制作、美术或软件开发预算仍归其制作 authority。
+Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79、O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f。分别承接[真实社区处置与复核][r3]和[服务退出的支持安排][r1]。本节只核运营投入，内容制作、美术或软件开发预算仍归其制作 authority。
 
 使用实际安排的同一检查窗口，分别统计新的有效信号、重复记录、当前未结项及等待时间、已完成的实际处置和复核、事故/误传、平台不可用、文案纠正及参与者重复误解。按候选、入口、语言和原反馈分类汇总；不记录为追踪个人而新增的身份画像。帖文数、互动量、关闭数和零投诉不能单独表示问题已解决、满意或发行就绪。
 
@@ -509,29 +509,29 @@ producer 据此决定维持范围、减少新邀请/新渠道、调整实际责�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-ENTRY-PREVIEW-FEEDBACK-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-001)；Trace refs: O7-REQ-bafbce55-b1f3-414c-98e8-2cb5e70e6d1e | [入口与结果](#support-entry-results) | 所声明反馈入口的可用性、拒绝、受理与本地结果各自真实 | [入口结果检查](player-support-and-service-lifecycle.manual.md#support-entry-check)：固定候选源码及各路径桌面结果，运行另取证 | 实际 PR 的输入、文案选择与判定 | 不证明实际入口在线、UI 或可靠交付 |
-| [REQ-ENTRY-PREVIEW-FEEDBACK-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-002)；Trace refs: O7-REQ-9bd3819f-e0fa-489c-9f36-6dd2f415f9ef | [分流与复核](#support-triage-review) | 每条有效信号有分类、当前 owner、处置和下一步；blocker 重验 | [分流检查](player-support-and-service-lifecycle.manual.md#support-triage-check)：同候选阻断/摩擦/建议与新证据复核桌面案例 | 实际 PR 的案例处置与 owner 承接判定 | 不证明真实受理、专业修复或 gate 已重跑 |
-| [REQ-ENTRY-PREVIEW-FEEDBACK-003](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-003)；Trace refs: O7-REQ-eb290f7e-b49e-42dc-ba88-016ed9c87808 | [数据边界](#support-data-boundaries) | 最小索取、公开说明和误传处理不虚构清洗/保留/删除能力 | [数据检查](player-support-and-service-lifecycle.manual.md#support-data-check)：实际字段/源码与虚构误传反例逐项对照 | 实际 PR 的字段、文案与反例检查结果 | 不证明隐私算法完善、实际删除或私密受理能力 |
-| [REQ-ENTRY-CLAIM-001](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001)；Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff | [事实与发布状态](#support-claim-source) | 每份支持文案只使用同候选/模式/入口的证据 | [口径检查](player-support-and-service-lifecycle.manual.md#verify-claim-evidence)：固定输入下比较事实漂移、跨候选和单语言负例 | 实际 PR 的实填文案、来源对照与判定 | 不证明已发布、完整发行或全渠道审核 |
-| [REQ-ENTRY-CLAIM-002](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-002)；Trace refs: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c | [事故与纠正](#support-incident) | 事故后旧表述及时失效，纠正不冒充技术恢复 | [事故演练](player-support-and-service-lifecycle.manual.md#verify-incident-communication)：调查、暂停、核验和限定恢复桌面案例 | 实际 PR 的状态文案及未结事项 | 不证明实际事故处置、技术回滚或生产恢复 |
-| [REQ-ENTRY-CLAIM-003](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003)；Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385 | [事实与发布状态](#support-claim-source) | 文案源和真实发布状态分离，目标/假设不写成事实 | [口径检查](player-support-and-service-lifecycle.manual.md#verify-claim-evidence)：四层对照及发布记录缺失负例 | 实际 PR 的可发布范围判定 | 不证明候选 publish_ready 或真实外发 |
-| [REQ-ENTRY-LAUNCH-001](../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001)；Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1 | [入口与结果](#support-entry-results) | 本地、远端和 Web 结果不升级为世界成功 | [入口结果检查](player-support-and-service-lifecycle.manual.md#support-entry-check)：逐路径对照源码与虚构返回 | 实际 PR 的文案/结果对应和未验证项 | 不运行或代签 native/Web 闭环、网络或世界行动 |
-| [REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001)；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | [暂停与结束](#support-pause-close) | 停止便利交付不撤销世界权利或产生退款/迁移承诺 | [暂停结束演练](player-support-and-service-lifecycle.manual.md#verify-pause-and-close)：未结反馈、未知动作、本地/公开资料分别交接 | 实际 PR 的结束文案与交接推演 | 不证明付费服务、世界恢复、数据导出或商业政策 |
-| [REQ-WR-CC-002](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002)；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | [损失与举报分流](#support-competition-reports) | 保留损失、身份历史与真实恢复边界，不先行判无滥用 | [损失与举报检查](player-support-and-service-lifecycle.manual.md#verify-world-boundaries)：规则内损失与未知越权分开 | 实际 PR 的分类、文案和准确依赖 | 不代签战争/恢复实现或正式举报裁决 |
-| [REQ-WR-CC-003](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [事故与纠正](#support-incident) | 回复、修复或重新进入不等于恢复效果已确认 | [损失与举报检查](player-support-and-service-lifecycle.manual.md#verify-world-boundaries)：缺 receipt 的恢复与补偿负例 | 实际 PR 的结果边界判定 | 不证明有界恢复项目、贡献结算或补偿能力 |
-| [REQ-ENTRY-RELEASE-MATERIALS-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-release-materials-001)；Trace refs: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544 | [发行材料](#support-release-materials) | 以真实渠道/受众/地区/内容/数据判定适用材料，缺项不升级 | [发行材料核对](player-support-and-service-lifecycle.manual.md#verify-release-materials)：RM01–RM05 固定候选的渠道扩张、素材缺权、数据变化及分级未知桌面案例 | 原 PR 中逐项适用判断、材料缺口和发布范围判定 | 不证明实际平台审核、地区法律适用、分级、上线或完整发行 |
-| [REQ-ENTRY-CANDIDATE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001)；Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b | [发行材料](#support-release-materials) | 选定材料与模式/入口对应同候选；跨渠道和跨版本不得借证 | [发行材料核对](player-support-and-service-lifecycle.manual.md#verify-release-materials)：RM01/RM05 比较同候选与混版反例 | 原 PR 的来源对应、错误输入拒绝与未覆盖范围 | 仅内容组合，不代签 Runtime/P2P、经济、QA 或统一 gate |
-| [REQ-ENTRY-COMMUNITY-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-community-001)；Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79 | [社区规则](#support-community-rules) | 内容处置有行为依据、实际权限、最小范围和可达复核，世界权威分离 | [社区处置核对](player-support-and-service-lifecycle.manual.md#verify-community-disposition)：CM01–CM07 的正常批评、骚扰、敏感曝光、证据不足、冲突和权限失败 | 原 PR 的规则/动作/理由/下一步对照与负例判定 | 不证明平台已配置、人员可用或真实处置完成 |
-| [REQ-ENTRY-SUPPORT-DATA-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-support-data-001)；Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9 | [保留与数据请求](#support-retention-requests) | 不同控制者/副本适用不同保留规则，例外有限复核，实际删除结果分开告知 | [保留与请求核对](player-support-and-service-lifecycle.manual.md#verify-retention-requests)：DR01–DR07 固定日期的正常到期、争议、第三方/历史、身份不足和逾期案例 | 原 PR 的对象/时间/权限/结果分类及改进项 | 不证明真实资料清理、自动能力、私密入口或法定期限成立 |
-| [REQ-ENTRY-SERVICE-EXIT-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | [服务范围](#support-service-profile-policy) | 具体消费者、采用范围、个体终止与旧义务逐对象核对，不把新政策当历史事实 | [具体政策方法](player-support-and-service-lifecycle.manual.md#verify-service-profile-policy) EX14/EX17/EX20/EX22/EX23 核 profile、旧条款与真实责任；同手册保留 EX01–EX06 原退出判定 | 固定设计候选的逐对象算例、独立材料 oracle、旧条款优先与未结分配；实际采用/执行另记 | 不证明已售服务、历史条款、真实通知/退款或全部服务退出；无真实运营事件不阻止目标设计本身接受审查 |
-| [REQ-ENTRY-SERVICE-EXIT-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | [窗口](#support-service-exit-policy) | 普通/紧急退出、个体终止、通知失败、完整读取和未结窗口逐项闭合 | [具体政策方法](player-support-and-service-lifecycle.manual.md#verify-service-profile-policy) EX15–EX17/EX24 独立核日期、通知与读取中断、顺延和未结承接 | 固定设计候选的逐对象算例、独立材料 oracle、旧条款优先与未结分配；实际采用/执行另记 | 不证明已售服务、历史条款、真实通知/退款或全部服务退出；无真实运营事件不阻止目标设计本身接受审查 |
-| [REQ-ENTRY-SERVICE-EXIT-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | [副本交接](#support-storage-copy-handoff) | 完整材料、实际可读、源与接收端保留、失败和旧义务分别核实 | [具体政策方法](player-support-and-service-lifecycle.manual.md#verify-service-profile-policy) EX18–EX20/EX24 核文件集合、独立根、保留、旧对象与交接失败 | 固定设计候选的逐对象算例、独立材料 oracle、旧条款优先与未结分配；实际采用/执行另记 | 不证明已售服务、历史条款、真实通知/退款或全部服务退出；无真实运营事件不阻止目标设计本身接受审查 |
-| [REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001)；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | [具体消费者与正常链](#support-service-profile-policy) | 服务状态、个体取消/续费失败、重购/换商不改身份、权限、原件和世界历史；正常独立链有可核输入 | [具体政策方法](player-support-and-service-lifecycle.manual.md#verify-service-profile-policy) EX14/EX17/EX21–EX23 对接原 hosted/API 正常链方法；同手册保留 EX02/EX04/EX06 原判定 | 同主体/同世界/原请求的设计走查、服务状态前后对应与原权限拒绝 | GET-only、新 issuer、反馈链接或安全停止不代正例；设计走查不代实现、同候选运行或玩家理解 |
-| [REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001)；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | [基础对象窗口边界](#support-service-exit-policy) | D/R 与 T0–T3 不终止基础能力，通知失败与窗口补足不要求重购或恢复已撤销权限 | [具体政策方法](player-support-and-service-lifecycle.manual.md#verify-service-profile-policy) EX15–EX17/EX21/EX24 核服务时点、原权限与独立链边界 | 同主体/同世界/原请求的设计走查、服务状态前后对应与原权限拒绝 | GET-only、新 issuer、反馈链接或安全停止不代正例；设计走查不代实现、同候选运行或玩家理解 |
-| [REQ-ENTRY-COMMUNITY-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-community-001)；Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79 | [运营容量与成本](#support-capacity-cost) | 真实受理/复核能力不足时如实保留待核并收窄新收集 | [容量核对](player-support-and-service-lifecycle.manual.md#verify-support-capacity)：CP01/CP02 的角色瓶颈、交接与父范围未结量 | 原 PR 的手算、调度理由和真实缺口 | 不证明现有人员、产能、回复 SLA 或满意度 |
-| [REQ-ENTRY-SERVICE-EXIT-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | [运营容量与成本](#support-capacity-cost) | 新政策各窗口及顺延对应支持、读取、完整副本和未结责任，未知成本不记零 | [容量核对](player-support-and-service-lifecycle.manual.md#verify-support-capacity)：CP01/CP03 与服务窗口分段核算；同手册 EX16/EX19/EX24 的顺延、保留和未接手反例 | 原 PR 的容量/成本判定与承接安排 | 不证明商业定价、实际人时费用或服务已可交付 |
-| [REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001)；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | [既有技术表面接收](#support-existing-surface-reception) | 分别核正常独立路径、当前权限、原结果读取和故障安全停止；新身份/GET-only/反馈链接均不能代完整成长或历史恢复 | [技术表面组合方法](player-support-and-service-lifecycle.manual.md#verify-existing-service-surfaces)：EX07–EX13 对照原 hosted、反馈、bridge 方法与独立说明 | 同候选实际能力/原件、正常与失败的不同判定、当前缺项和责任 | 静态/离线方法不代服务运行、全部免费路径、同身份迁移或玩家体验通过 |
-| [REQ-ENTRY-SERVICE-EXIT-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001)；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | [既有技术表面接收](#support-existing-surface-reception) | release/反馈部分副作用、Credited/unknown 和旧义务按原 producer 保留，停止对象/接手/窗口分别核实 | [技术表面组合方法](player-support-and-service-lifecycle.manual.md#verify-existing-service-surfaces)：EX08–EX13 逐失败切点与正常交接反例 | 实际原状态、停止范围、接手确认与尚未具备的提供者事实 | 不执行取消/付款/退款/导出，不代签具体商业服务退出 |
+| [REQ-ENTRY-PREVIEW-FEEDBACK-001][r6]；Trace refs: O7-REQ-bafbce55-b1f3-414c-98e8-2cb5e70e6d1e | [入口与结果][r33] | 所声明反馈入口的可用性、拒绝、受理与本地结果各自真实 | [入口结果检查][r30]：固定候选源码及各路径桌面结果，运行另取证 | 实际 PR 的输入、文案选择与判定 | 不证明实际入口在线、UI 或可靠交付 |
+| [REQ-ENTRY-PREVIEW-FEEDBACK-002][r7]；Trace refs: O7-REQ-9bd3819f-e0fa-489c-9f36-6dd2f415f9ef | [分流与复核][r41] | 每条有效信号有分类、当前 owner、处置和下一步；blocker 重验 | [分流检查](player-support-and-service-lifecycle.manual.md#support-triage-check)：同候选阻断/摩擦/建议与新证据复核桌面案例 | 实际 PR 的案例处置与 owner 承接判定 | 不证明真实受理、专业修复或 gate 已重跑 |
+| [REQ-ENTRY-PREVIEW-FEEDBACK-003][r8]；Trace refs: O7-REQ-eb290f7e-b49e-42dc-ba88-016ed9c87808 | [数据边界][r39] | 最小索取、公开说明和误传处理不虚构清洗/保留/删除能力 | [数据检查](player-support-and-service-lifecycle.manual.md#support-data-check)：实际字段/源码与虚构误传反例逐项对照 | 实际 PR 的字段、文案与反例检查结果 | 不证明隐私算法完善、实际删除或私密受理能力 |
+| [REQ-ENTRY-CLAIM-001][r11]；Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff | [事实与发布状态][r35] | 每份支持文案只使用同候选/模式/入口的证据 | [口径检查][r29]：固定输入下比较事实漂移、跨候选和单语言负例 | 实际 PR 的实填文案、来源对照与判定 | 不证明已发布、完整发行或全渠道审核 |
+| [REQ-ENTRY-CLAIM-002][r12]；Trace refs: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c | [事故与纠正][r36] | 事故后旧表述及时失效，纠正不冒充技术恢复 | [事故演练](player-support-and-service-lifecycle.manual.md#verify-incident-communication)：调查、暂停、核验和限定恢复桌面案例 | 实际 PR 的状态文案及未结事项 | 不证明实际事故处置、技术回滚或生产恢复 |
+| [REQ-ENTRY-CLAIM-003][r13]；Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385 | [事实与发布状态][r35] | 文案源和真实发布状态分离，目标/假设不写成事实 | [口径检查][r29]：四层对照及发布记录缺失负例 | 实际 PR 的可发布范围判定 | 不证明候选 publish_ready 或真实外发 |
+| [REQ-ENTRY-LAUNCH-001][r9]；Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1 | [入口与结果][r33] | 本地、远端和 Web 结果不升级为世界成功 | [入口结果检查][r30]：逐路径对照源码与虚构返回 | 实际 PR 的文案/结果对应和未验证项 | 不运行或代签 native/Web 闭环、网络或世界行动 |
+| [REQ-ENTRY-FREE-001][r2]；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | [暂停与结束][r42] | 停止便利交付不撤销世界权利或产生退款/迁移承诺 | [暂停结束演练](player-support-and-service-lifecycle.manual.md#verify-pause-and-close)：未结反馈、未知动作、本地/公开资料分别交接 | 实际 PR 的结束文案与交接推演 | 不证明付费服务、世界恢复、数据导出或商业政策 |
+| [REQ-WR-CC-002][r14]；Trace refs: O7-REQ-19ea1035-2d0a-43fc-a3a8-b0309030273c | [损失与举报分流][r37] | 保留损失、身份历史与真实恢复边界，不先行判无滥用 | [损失与举报检查][r27]：规则内损失与未知越权分开 | 实际 PR 的分类、文案和准确依赖 | 不代签战争/恢复实现或正式举报裁决 |
+| [REQ-WR-CC-003][r15]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [事故与纠正][r36] | 回复、修复或重新进入不等于恢复效果已确认 | [损失与举报检查][r27]：缺 receipt 的恢复与补偿负例 | 实际 PR 的结果边界判定 | 不证明有界恢复项目、贡献结算或补偿能力 |
+| [REQ-ENTRY-RELEASE-MATERIALS-001][r5]；Trace refs: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544 | [发行材料][r32] | 以真实渠道/受众/地区/内容/数据判定适用材料，缺项不升级 | [发行材料核对][r24]：RM01–RM05 固定候选的渠道扩张、素材缺权、数据变化及分级未知桌面案例 | 原 PR 中逐项适用判断、材料缺口和发布范围判定 | 不证明实际平台审核、地区法律适用、分级、上线或完整发行 |
+| [REQ-ENTRY-CANDIDATE-001][r16]；Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b | [发行材料][r32] | 选定材料与模式/入口对应同候选；跨渠道和跨版本不得借证 | [发行材料核对][r24]：RM01/RM05 比较同候选与混版反例 | 原 PR 的来源对应、错误输入拒绝与未覆盖范围 | 仅内容组合，不代签 Runtime/P2P、经济、QA 或统一 gate |
+| [REQ-ENTRY-COMMUNITY-001][r3]；Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79 | [社区规则][r40] | 内容处置有行为依据、实际权限、最小范围和可达复核，世界权威分离 | [社区处置核对](player-support-and-service-lifecycle.manual.md#verify-community-disposition)：CM01–CM07 的正常批评、骚扰、敏感曝光、证据不足、冲突和权限失败 | 原 PR 的规则/动作/理由/下一步对照与负例判定 | 不证明平台已配置、人员可用或真实处置完成 |
+| [REQ-ENTRY-SUPPORT-DATA-001][r10]；Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9 | [保留与数据请求][r38] | 不同控制者/副本适用不同保留规则，例外有限复核，实际删除结果分开告知 | [保留与请求核对](player-support-and-service-lifecycle.manual.md#verify-retention-requests)：DR01–DR07 固定日期的正常到期、争议、第三方/历史、身份不足和逾期案例 | 原 PR 的对象/时间/权限/结果分类及改进项 | 不证明真实资料清理、自动能力、私密入口或法定期限成立 |
+| [REQ-ENTRY-SERVICE-EXIT-001][r1]；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | [服务范围][r19] | 具体消费者、采用范围、个体终止与旧义务逐对象核对，不把新政策当历史事实 | [具体政策方法][r4] EX14/EX17/EX20/EX22/EX23 核 profile、旧条款与真实责任；同手册保留 EX01–EX06 原退出判定 | 固定设计候选的逐对象算例、独立材料 oracle、旧条款优先与未结分配；实际采用/执行另记 | 不证明已售服务、历史条款、真实通知/退款或全部服务退出；无真实运营事件不阻止目标设计本身接受审查 |
+| [REQ-ENTRY-SERVICE-EXIT-001][r1]；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | [窗口][r25] | 普通/紧急退出、个体终止、通知失败、完整读取和未结窗口逐项闭合 | [具体政策方法][r4] EX15–EX17/EX24 独立核日期、通知与读取中断、顺延和未结承接 | 固定设计候选的逐对象算例、独立材料 oracle、旧条款优先与未结分配；实际采用/执行另记 | 不证明已售服务、历史条款、真实通知/退款或全部服务退出；无真实运营事件不阻止目标设计本身接受审查 |
+| [REQ-ENTRY-SERVICE-EXIT-001][r1]；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | [副本交接][r31] | 完整材料、实际可读、源与接收端保留、失败和旧义务分别核实 | [具体政策方法][r4] EX18–EX20/EX24 核文件集合、独立根、保留、旧对象与交接失败 | 固定设计候选的逐对象算例、独立材料 oracle、旧条款优先与未结分配；实际采用/执行另记 | 不证明已售服务、历史条款、真实通知/退款或全部服务退出；无真实运营事件不阻止目标设计本身接受审查 |
+| [REQ-ENTRY-FREE-001][r2]；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | [具体消费者与正常链][r19] | 服务状态、个体取消/续费失败、重购/换商不改身份、权限、原件和世界历史；正常独立链有可核输入 | [具体政策方法][r4] EX14/EX17/EX21–EX23 对接原 hosted/API 正常链方法；同手册保留 EX02/EX04/EX06 原判定 | 同主体/同世界/原请求的设计走查、服务状态前后对应与原权限拒绝 | GET-only、新 issuer、反馈链接或安全停止不代正例；设计走查不代实现、同候选运行或玩家理解 |
+| [REQ-ENTRY-FREE-001][r2]；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | [基础对象窗口边界][r25] | D/R 与 T0–T3 不终止基础能力，通知失败与窗口补足不要求重购或恢复已撤销权限 | [具体政策方法][r4] EX15–EX17/EX21/EX24 核服务时点、原权限与独立链边界 | 同主体/同世界/原请求的设计走查、服务状态前后对应与原权限拒绝 | GET-only、新 issuer、反馈链接或安全停止不代正例；设计走查不代实现、同候选运行或玩家理解 |
+| [REQ-ENTRY-COMMUNITY-001][r3]；Trace refs: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79 | [运营容量与成本][r34] | 真实受理/复核能力不足时如实保留待核并收窄新收集 | [容量核对][r28]：CP01/CP02 的角色瓶颈、交接与父范围未结量 | 原 PR 的手算、调度理由和真实缺口 | 不证明现有人员、产能、回复 SLA 或满意度 |
+| [REQ-ENTRY-SERVICE-EXIT-001][r1]；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | [运营容量与成本][r34] | 新政策各窗口及顺延对应支持、读取、完整副本和未结责任，未知成本不记零 | [容量核对][r28]：CP01/CP03 与服务窗口分段核算；同手册 EX16/EX19/EX24 的顺延、保留和未接手反例 | 原 PR 的容量/成本判定与承接安排 | 不证明商业定价、实际人时费用或服务已可交付 |
+| [REQ-ENTRY-FREE-001][r2]；Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898 | [既有技术表面接收][r26] | 分别核正常独立路径、当前权限、原结果读取和故障安全停止；新身份/GET-only/反馈链接均不能代完整成长或历史恢复 | [技术表面组合方法][r23]：EX07–EX13 对照原 hosted、反馈、bridge 方法与独立说明 | 同候选实际能力/原件、正常与失败的不同判定、当前缺项和责任 | 静态/离线方法不代服务运行、全部免费路径、同身份迁移或玩家体验通过 |
+| [REQ-ENTRY-SERVICE-EXIT-001][r1]；Trace refs: O7-REQ-c95314c6-feb1-40cd-8c0f-499830f09c3f | [既有技术表面接收][r26] | release/反馈部分副作用、Credited/unknown 和旧义务按原 producer 保留，停止对象/接手/窗口分别核实 | [技术表面组合方法][r23]：EX08–EX13 逐失败切点与正常交接反例 | 实际原状态、停止范围、接手确认与尚未具备的提供者事实 | 不执行取消/付款/退款/导出，不代签具体商业服务退出 |
 
 ## 12. 决策、风险与未覆盖范围
 
@@ -547,3 +547,46 @@ producer 据此决定维持范围、减少新邀请/新渠道、调整实际责�
 | 持续支持的实际人员、成本及玩家理解效果 | §9.1 提供可核算方法；实际窗口和单价未知不记零，文字推演不证明人力、实测产能或真实满意度 | LiveOps / QA / producer；新邀请、服务承诺、容量不足和退出交接时 |
 
 本文件交付规则、内容源和可执行的检查方法；未取得的实际采用、专业核定与运行证据保持可见。当前必要内容一旦与实现、入口或证据冲突，先收窄该内容并修正原主责，不以未决参数为由继续传播错误保证。
+
+[r1]: ../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-service-exit-001
+[r2]: ../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001
+[r3]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-community-001
+[r4]: player-support-and-service-lifecycle.manual.md#verify-service-profile-policy
+[r5]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-release-materials-001
+[r6]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-001
+[r7]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-002
+[r8]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-003
+[r9]: ../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001
+[r10]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-support-data-001
+[r11]: ../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001
+[r12]: ../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-002
+[r13]: ../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003
+[r14]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-002
+[r15]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003
+[r16]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001
+[r17]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#61-受控-limited-preview
+[r18]: ../../world-simulator/launcher/game-client-launcher-feedback.design.md#feedback-result-boundary
+[r19]: #support-service-profile-policy
+[r20]: ../../p2p/distfs/distfs-feedback-ledger-and-replication.design.md#des-feedback-public-read
+[r21]: ../../product/player-entry-distribution/prd.md#player-session-authorization-continuity
+[r22]: ../../p2p/distfs/distfs-feedback-ledger-and-replication.design.md#des-feedback-outbox
+[r23]: player-support-and-service-lifecycle.manual.md#verify-existing-service-surfaces
+[r24]: player-support-and-service-lifecycle.manual.md#verify-release-materials
+[r25]: #support-service-exit-policy
+[r26]: #support-existing-surface-reception
+[r27]: player-support-and-service-lifecycle.manual.md#verify-world-boundaries
+[r28]: player-support-and-service-lifecycle.manual.md#verify-support-capacity
+[r29]: player-support-and-service-lifecycle.manual.md#verify-claim-evidence
+[r30]: player-support-and-service-lifecycle.manual.md#support-entry-check
+[r31]: #support-storage-copy-handoff
+[r32]: #support-release-materials
+[r33]: #support-entry-results
+[r34]: #support-capacity-cost
+[r35]: #support-claim-source
+[r36]: #support-incident
+[r37]: #support-competition-reports
+[r38]: #support-retention-requests
+[r39]: #support-data-boundaries
+[r40]: #support-community-rules
+[r41]: #support-triage-review
+[r42]: #support-pause-close

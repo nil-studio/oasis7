@@ -23,54 +23,54 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） |
 | --- | --- | --- |
-| [root-sc20-jobdispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc20-jobdispose)；Trace refs: O7-REQ-eacc6e2c-a75b-4c2b-b32b-f24e15832f95 | 条件目标读面：未消费 hold, WIP, in-transit, buffer-held。 | [root-sc20-jobdispose](#t-eco-01-root-sc20-jobdispose) |
-| [root-sc20-jobcontinue](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc20-jobcontinue)；Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452 | 条件目标读面：原料 A → join, 原料 B → join, join → WIP, WIP → transit → buffer。 | [root-sc20-jobcontinue](#t-eco-01-root-sc20-jobcontinue) |
-| [root-sc21-batch](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-batch)；Trace refs: O7-REQ-93f437ea-48eb-4f07-9af2-751faac09ec7 | 条件目标读面：原料 A → join, 原料 B → join, join → WIP, WIP → transit → buffer。 | [root-sc21-batch](#t-eco-01-root-sc21-batch) |
-| [root-sc21-join](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-join)；Trace refs: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea | 条件目标读面：原料 A → join, 原料 B → join, join → WIP, WIP → transit → buffer。 | [root-sc21-join](#t-eco-01-root-sc21-join) |
-| [root-sc21-capacity](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-capacity)；Trace refs: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf | `R-CAP` | [root-sc21-capacity](#t-eco-01-root-sc21-capacity) |
-| [root-sc21-service](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-service)；Trace refs: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253 | `R-CAP` | [root-sc21-service](#t-eco-01-root-sc21-service) |
-| [root-sc21-diagnostic](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-diagnostic)；Trace refs: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252 | `R-CAP` | [root-sc21-diagnostic](#t-eco-01-root-sc21-diagnostic) |
-| [root-sc21-quantum](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-quantum)；Trace refs: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c | `R-CAP` | [root-sc21-quantum](#t-eco-01-root-sc21-quantum) |
-| [root-sc21-fanout](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-fanout)；Trace refs: O7-REQ-885f0bc7-d049-49f2-bff4-a372ee06489c | `R-CAP` | [root-sc21-fanout](#t-eco-01-root-sc21-fanout) |
-| [root-sc21-backpressure](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-backpressure)；Trace refs: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a | `R-CAP` | [root-sc21-backpressure](#t-eco-01-root-sc21-backpressure) |
-| [root-sc21-cutover](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-cutover)；Trace refs: O7-REQ-38521519-d028-4768-abc5-723e239192c4 | 条件目标读面：未消费 hold, WIP, in-transit, buffer-held。 | [root-sc21-cutover](#t-eco-01-root-sc21-cutover) |
-| [root-sc21-terminal](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-terminal)；Trace refs: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798 | 条件目标读面：未消费 hold, WIP, in-transit, buffer-held。 | [root-sc21-terminal](#t-eco-01-root-sc21-terminal) |
-| [root-sc22-maintchoice](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc22-maintchoice)；Trace refs: O7-REQ-cfbe031b-99ce-419b-a3b4-bc63e066e085 | 条件目标读面：maintain_before_run, run_at_risk / reduce_load, upgrade / reconfigure, retire_and_rebuild。 | [root-sc22-maintchoice](#t-eco-02-root-sc22-maintchoice) |
-| [root-sc22-maintunknown](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc22-maintunknown)；Trace refs: O7-REQ-2684e207-9424-41df-93a5-80bd8f541251 | 条件目标读面：maintain_before_run, run_at_risk / reduce_load, upgrade / reconfigure, retire_and_rebuild。 | [root-sc22-maintunknown](#t-eco-02-root-sc22-maintunknown) |
-| [root-sc25-factorychoice](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorychoice)；Trace refs: O7-REQ-8a215d9f-cefc-4d06-82f3-935c44454558 | 条件目标读面：maintain_before_run, run_at_risk / reduce_load, upgrade / reconfigure, retire_and_rebuild。 | [root-sc25-factorychoice](#t-eco-02-root-sc25-factorychoice) |
-| [root-sc25-factorydispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorydispose)；Trace refs: O7-REQ-aa02140c-4e3d-411e-97ba-28ad19830c5b | 条件目标读面：未消费 hold, WIP, in-transit, buffer-held。 | [root-sc25-factorydispose](#t-eco-02-root-sc25-factorydispose) |
-| [root-sc25-factorystate](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorystate)；Trace refs: O7-REQ-df369b38-4338-4207-b6e0-60cfba3f12cb | 条件目标读面：maintain_before_run, run_at_risk / reduce_load, upgrade / reconfigure, retire_and_rebuild。 | [root-sc25-factorystate](#t-eco-02-root-sc25-factorystate) |
-| [root-sc23-buildquote](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc23-buildquote)；Trace refs: O7-REQ-4507fa71-95c4-404a-969a-c15c08dbeccc | 条件目标读面：site / location / owner, access / chunk / active, construction inputs, owner-held electricity。 | [root-sc23-buildquote](#t-eco-03-root-sc23-buildquote) |
-| [root-sc23-buildpower](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc23-buildpower)；Trace refs: O7-REQ-8931e5de-af90-4c6a-8c2e-d21930e1a4ef | 条件目标读面：start-only sink, held-through-completion/arrival, boundary-revalidated conditional, non-reserved。 | [root-sc23-buildpower](#t-eco-03-root-sc23-buildpower) |
-| [root-sc29-sitecompare](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc29-sitecompare)；Trace refs: O7-REQ-982fc046-c8dc-43d1-bc0c-8b6bd3e0244b | 条件目标读面：site / location / owner, access / chunk / active, construction inputs, owner-held electricity。 | [root-sc29-sitecompare](#t-eco-03-root-sc29-sitecompare) |
-| [root-sc29-siteadvisory](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc29-siteadvisory)；Trace refs: O7-REQ-328d5c5c-24d4-4bf6-bfd5-d1f968c9fdd2 | 条件目标读面：site / location / owner, access / chunk / active, construction inputs, owner-held electricity。 | [root-sc29-siteadvisory](#t-eco-03-root-sc29-siteadvisory) |
-| [root-sc24-recipestate](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipestate)；Trace refs: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1 | 条件目标读面：pending_validation, validated_pending_admission, active / restricted, retiring。 | [root-sc24-recipestate](#t-eco-04-root-sc24-recipestate) |
-| [root-sc24-recipeversion](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipeversion)；Trace refs: O7-REQ-70481f2f-9b55-4b99-afde-b4d451843d1d | 条件目标读面：pending_validation, validated_pending_admission, active / restricted, retiring。 | [root-sc24-recipeversion](#t-eco-04-root-sc24-recipeversion) |
-| [root-sc24-recipedispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipedispose)；Trace refs: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d | 条件目标读面：pending_validation, validated_pending_admission, active / restricted, retiring。 | [root-sc24-recipedispose](#t-eco-04-root-sc24-recipedispose) |
-| [root-sc27-discover](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc27-discover)；Trace refs: O7-REQ-d0c8d71e-dae0-405f-8b01-c6d573eaf719 | 条件目标读面：candidate A, candidate B, candidate C, 代表性档案。 | [root-sc27-discover](#t-eco-04-root-sc27-discover) |
-| [root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | 条件目标读面：candidate A, candidate B, candidate C, 代表性档案。 | [root-sc28-profile](#t-eco-04-root-sc28-profile) |
-| [root-sc30-subchoice](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subchoice)；Trace refs: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868 | 条件目标读面：same_material_source, profile_substitute, new_recipe, decision → conversion WIP。 | [root-sc30-subchoice](#t-eco-05-root-sc30-subchoice) |
-| [root-sc30-subsettle](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subsettle)；Trace refs: O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0 | 条件目标读面：same_material_source, profile_substitute, new_recipe, decision → conversion WIP。 | [root-sc30-subsettle](#t-eco-05-root-sc30-subsettle) |
-| [root-sc30-subcause](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subcause)；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | 条件目标读面：same_material_source, profile_substitute, new_recipe, decision → conversion WIP。 | [root-sc30-subcause](#t-eco-05-root-sc30-subcause) |
-| [REQ-SC31-001](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-001)；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f | `R-GOAL` | [req-sc31-001](#t-eco-06-req-sc31-001) |
-| [REQ-SC31-002](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-002)；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060 | `R-GOAL` | [req-sc31-002](#t-eco-06-req-sc31-002) |
-| [REQ-SC31-003](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-003)；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0 | `R-GOAL` | [req-sc31-003](#t-eco-06-req-sc31-003) |
-| [REQ-SC31-004](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-004)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | `R-GOAL` | [req-sc31-004](#t-eco-06-req-sc31-004) |
-| [REQ-SC31-005](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-005)；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d | `R-GOAL` | [req-sc31-005](#t-eco-06-req-sc31-005) |
-| [REQ-SC31-006](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-006)；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf | `R-GOAL` | [req-sc31-006](#t-eco-06-req-sc31-006) |
-| [REQ-SC31-007](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-007)；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | `R-GOAL` | [req-sc31-007](#t-eco-06-req-sc31-007) |
-| [REQ-SC31-008](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-008)；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | `R-GOAL` | [req-sc31-008](#t-eco-06-req-sc31-008) |
-| [REQ-SC31-009](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-009)；Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2 | 条件目标读面：需求发现, 运输 / arrival, 接收验收, ownership / escrow。 | [req-sc31-009](#t-eco-06-req-sc31-009) |
-| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001)；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | 条件目标读面：危机证据, authorization, 冻结分配, 数量追踪。 | [req-wr-es-001](#t-eco-07-req-wr-es-001) |
-| [REQ-WR-ES-002](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-002)；Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | 条件目标读面：危机证据, authorization, 冻结分配, 数量追踪。 | [req-wr-es-002](#t-eco-07-req-wr-es-002) |
-| [REQ-WR-ES-003](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-003)；Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | 条件目标读面：危机证据, authorization, 冻结分配, 数量追踪。 | [req-wr-es-003](#t-eco-07-req-wr-es-003) |
-| [REQ-WR-ES-004](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-004)；Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | 条件目标读面：危机证据, authorization, 冻结分配, 数量追踪。 | [req-wr-es-004](#t-eco-07-req-wr-es-004) |
-| [REQ-WR-AOS-003](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-003)；Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465 | `R-AUDIT` | [req-wr-aos-003](#t-eco-08-req-wr-aos-003) |
-| [REQ-WR-AOS-004](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-004)；Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928 | 条件目标读面：只读 quote, 确认 / 预留, 开工 / 完成, 交付。 | [req-wr-aos-004](#t-eco-08-req-wr-aos-004) |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | `R-AUDIT` | [req-wr-aos-005](#t-eco-08-req-wr-aos-005) |
-| [REQ-WR-MW-003](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-003)；Trace refs: O7-REQ-7e2cd84b-9145-4e2f-b3c2-f9c451cec6c5 | `R-AUDIT` | [req-wr-mw-003](#t-eco-08-req-wr-mw-003) |
-| [REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)；Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026 | `R-AUDIT` | [req-wr-mw-004](#t-eco-08-req-wr-mw-004) |
-| [REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)；Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5 | `R-AUDIT` | [req-wr-mw-005](#t-eco-08-req-wr-mw-005) |
+| [root-sc20-jobdispose][r50]；Trace refs: O7-REQ-eacc6e2c-a75b-4c2b-b32b-f24e15832f95 | 条件目标读面：未消费 hold, WIP, in-transit, buffer-held。 | [root-sc20-jobdispose][r10] |
+| [root-sc20-jobcontinue][r46]；Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452 | 条件目标读面：原料 A → join, 原料 B → join, join → WIP, WIP → transit → buffer。 | [root-sc20-jobcontinue][r19] |
+| [root-sc21-batch][r68]；Trace refs: O7-REQ-93f437ea-48eb-4f07-9af2-751faac09ec7 | 条件目标读面：原料 A → join, 原料 B → join, join → WIP, WIP → transit → buffer。 | [root-sc21-batch][r95] |
+| [root-sc21-join][r69]；Trace refs: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea | 条件目标读面：原料 A → join, 原料 B → join, join → WIP, WIP → transit → buffer。 | [root-sc21-join][r96] |
+| [root-sc21-capacity][r56]；Trace refs: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf | `R-CAP` | [root-sc21-capacity][r86] |
+| [root-sc21-service][r60]；Trace refs: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253 | `R-CAP` | [root-sc21-service][r90] |
+| [root-sc21-diagnostic][r51]；Trace refs: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252 | `R-CAP` | [root-sc21-diagnostic][r83] |
+| [root-sc21-quantum][r61]；Trace refs: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c | `R-CAP` | [root-sc21-quantum][r91] |
+| [root-sc21-fanout][r67]；Trace refs: O7-REQ-885f0bc7-d049-49f2-bff4-a372ee06489c | `R-CAP` | [root-sc21-fanout][r94] |
+| [root-sc21-backpressure][r33]；Trace refs: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a | `R-CAP` | [root-sc21-backpressure][r78] |
+| [root-sc21-cutover][r62]；Trace refs: O7-REQ-38521519-d028-4768-abc5-723e239192c4 | 条件目标读面：未消费 hold, WIP, in-transit, buffer-held。 | [root-sc21-cutover][r92] |
+| [root-sc21-terminal][r57]；Trace refs: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798 | 条件目标读面：未消费 hold, WIP, in-transit, buffer-held。 | [root-sc21-terminal][r87] |
+| [root-sc22-maintchoice][r47]；Trace refs: O7-REQ-cfbe031b-99ce-419b-a3b4-bc63e066e085 | 条件目标读面：maintain_before_run, run_at_risk / reduce_load, upgrade / reconfigure, retire_and_rebuild。 | [root-sc22-maintchoice][r4] |
+| [root-sc22-maintunknown][r34]；Trace refs: O7-REQ-2684e207-9424-41df-93a5-80bd8f541251 | 条件目标读面：maintain_before_run, run_at_risk / reduce_load, upgrade / reconfigure, retire_and_rebuild。 | [root-sc22-maintunknown][r79] |
+| [root-sc25-factorychoice][r30]；Trace refs: O7-REQ-8a215d9f-cefc-4d06-82f3-935c44454558 | 条件目标读面：maintain_before_run, run_at_risk / reduce_load, upgrade / reconfigure, retire_and_rebuild。 | [root-sc25-factorychoice][r74] |
+| [root-sc25-factorydispose][r29]；Trace refs: O7-REQ-aa02140c-4e3d-411e-97ba-28ad19830c5b | 条件目标读面：未消费 hold, WIP, in-transit, buffer-held。 | [root-sc25-factorydispose][r73] |
+| [root-sc25-factorystate][r35]；Trace refs: O7-REQ-df369b38-4338-4207-b6e0-60cfba3f12cb | 条件目标读面：maintain_before_run, run_at_risk / reduce_load, upgrade / reconfigure, retire_and_rebuild。 | [root-sc25-factorystate][r80] |
+| [root-sc23-buildquote][r52]；Trace refs: O7-REQ-4507fa71-95c4-404a-969a-c15c08dbeccc | 条件目标读面：site / location / owner, access / chunk / active, construction inputs, owner-held electricity。 | [root-sc23-buildquote][r12] |
+| [root-sc23-buildpower][r53]；Trace refs: O7-REQ-8931e5de-af90-4c6a-8c2e-d21930e1a4ef | 条件目标读面：start-only sink, held-through-completion/arrival, boundary-revalidated conditional, non-reserved。 | [root-sc23-buildpower][r84] |
+| [root-sc29-sitecompare][r48]；Trace refs: O7-REQ-982fc046-c8dc-43d1-bc0c-8b6bd3e0244b | 条件目标读面：site / location / owner, access / chunk / active, construction inputs, owner-held electricity。 | [root-sc29-sitecompare][r82] |
+| [root-sc29-siteadvisory][r36]；Trace refs: O7-REQ-328d5c5c-24d4-4bf6-bfd5-d1f968c9fdd2 | 条件目标读面：site / location / owner, access / chunk / active, construction inputs, owner-held electricity。 | [root-sc29-siteadvisory][r81] |
+| [root-sc24-recipestate][r49]；Trace refs: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1 | 条件目标读面：pending_validation, validated_pending_admission, active / restricted, retiring。 | [root-sc24-recipestate][r14] |
+| [root-sc24-recipeversion][r31]；Trace refs: O7-REQ-70481f2f-9b55-4b99-afde-b4d451843d1d | 条件目标读面：pending_validation, validated_pending_admission, active / restricted, retiring。 | [root-sc24-recipeversion][r75] |
+| [root-sc24-recipedispose][r32]；Trace refs: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d | 条件目标读面：pending_validation, validated_pending_admission, active / restricted, retiring。 | [root-sc24-recipedispose][r76] |
+| [root-sc27-discover][r58]；Trace refs: O7-REQ-d0c8d71e-dae0-405f-8b01-c6d573eaf719 | 条件目标读面：candidate A, candidate B, candidate C, 代表性档案。 | [root-sc27-discover][r88] |
+| [root-sc28-profile][r63]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | 条件目标读面：candidate A, candidate B, candidate C, 代表性档案。 | [root-sc28-profile][r93] |
+| [root-sc30-subchoice][r54]；Trace refs: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868 | 条件目标读面：same_material_source, profile_substitute, new_recipe, decision → conversion WIP。 | [root-sc30-subchoice][r16] |
+| [root-sc30-subsettle][r55]；Trace refs: O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0 | 条件目标读面：same_material_source, profile_substitute, new_recipe, decision → conversion WIP。 | [root-sc30-subsettle][r85] |
+| [root-sc30-subcause][r59]；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | 条件目标读面：same_material_source, profile_substitute, new_recipe, decision → conversion WIP。 | [root-sc30-subcause][r89] |
+| [REQ-SC31-001][r37]；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f | `R-GOAL` | [req-sc31-001][r77] |
+| [REQ-SC31-002][r38]；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060 | `R-GOAL` | [req-sc31-002][r105] |
+| [REQ-SC31-003][r39]；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0 | `R-GOAL` | [req-sc31-003][r106] |
+| [REQ-SC31-004][r40]；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | `R-GOAL` | [req-sc31-004][r107] |
+| [REQ-SC31-005][r41]；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d | `R-GOAL` | [req-sc31-005][r108] |
+| [REQ-SC31-006][r42]；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf | `R-GOAL` | [req-sc31-006][r109] |
+| [REQ-SC31-007][r43]；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | `R-GOAL` | [req-sc31-007][r110] |
+| [REQ-SC31-008][r44]；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | `R-GOAL` | [req-sc31-008][r111] |
+| [REQ-SC31-009][r45]；Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2 | 条件目标读面：需求发现, 运输 / arrival, 接收验收, ownership / escrow。 | [req-sc31-009][r112] |
+| [REQ-WR-ES-001][r25]；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | 条件目标读面：危机证据, authorization, 冻结分配, 数量追踪。 | [req-wr-es-001][r6] |
+| [REQ-WR-ES-002][r26]；Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | 条件目标读面：危机证据, authorization, 冻结分配, 数量追踪。 | [req-wr-es-002][r99] |
+| [REQ-WR-ES-003][r27]；Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | 条件目标读面：危机证据, authorization, 冻结分配, 数量追踪。 | [req-wr-es-003][r100] |
+| [REQ-WR-ES-004][r28]；Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | 条件目标读面：危机证据, authorization, 冻结分配, 数量追踪。 | [req-wr-es-004][r101] |
+| [REQ-WR-AOS-003][r64]；Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465 | `R-AUDIT` | [req-wr-aos-003][r8] |
+| [REQ-WR-AOS-004][r65]；Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928 | 条件目标读面：只读 quote, 确认 / 预留, 开工 / 完成, 交付。 | [req-wr-aos-004][r97] |
+| [REQ-WR-AOS-005][r66]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | `R-AUDIT` | [req-wr-aos-005][r98] |
+| [REQ-WR-MW-003][r70]；Trace refs: O7-REQ-7e2cd84b-9145-4e2f-b3c2-f9c451cec6c5 | `R-AUDIT` | [req-wr-mw-003][r102] |
+| [REQ-WR-MW-004][r71]；Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026 | `R-AUDIT` | [req-wr-mw-004][r103] |
+| [REQ-WR-MW-005][r72]；Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5 | `R-AUDIT` | [req-wr-mw-005][r104] |
 
 > 状态缩写默认：`D✓/I✗` = 源设计 `已覆盖` / 源实现 `未实现`；`D?/I~` = 源设计 `未核实` / 源实现 `部分实现`；`D?/I✗` = 源设计 `未核实` / 源实现 `未实现`；`D✓/I~` = 源设计 `已覆盖` / 源实现 `部分实现`。 `ST-DEF` = pending：无 root/顺位/隐式 hold；查原 intent；partial kit：已消费 parent、未消费 hold、remaining 分列；capacity deferred：显示原接受身份、policy reason、next recheck；commit_unknown：查询原 root / receipt，不重建请求；terminal failure：保留 production 与有限占用，不自动退款。
 
@@ -105,7 +105,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-01-root-sc20-jobdispose"></a>
 ### 条款 T-ECO-01 / root-sc20-jobdispose
-- 唯一上游：[root-sc20-jobdispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc20-jobdispose)；Trace refs: O7-REQ-eacc6e2c-a75b-4c2b-b32b-f24e15832f95。
+- 唯一上游：[root-sc20-jobdispose][r50]；Trace refs: O7-REQ-eacc6e2c-a75b-4c2b-b32b-f24e15832f95。
 - 状态：`D?/I~`。
 - 字段：未消费 hold / hold / release / replan：依 profile / 数量、原 reservation；WIP / finish / pause / rework / salvage：依 profile / 已消费量、损失、parent receipt；in-transit / finish / hold / return / reroute：依 profile / 原 route、destination、损耗；buffer-held / hold / handoff / conversion：依 profile / custody、容量占用；terminal-pending / 原承诺 / hold / return：依 profile / recipient、admission、未结义务
 - 动作：展开处置差异；确认换线（禁用：缺执行合同）。
@@ -114,7 +114,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-01-root-sc20-jobcontinue"></a>
 ### 条款 T-ECO-01 / root-sc20-jobcontinue
-- 唯一上游：[root-sc20-jobcontinue](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc20-jobcontinue)；Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452。
+- 唯一上游：[root-sc20-jobcontinue][r46]；Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452。
 - 状态：`D✓/I✗`。
 - 字段：原料 A → join / 已到达 · applicability 待核 / 到达 receipt ≠ 可消费；原料 B → join / missing_parent · 数量待权威 / atomic kit 齐套前不 sink；join → WIP / 未开始 · 不计稳定进度 / staged 仅支持整 parent slot；WIP → transit → buffer / 各自保留原 ledger / lineage / 容量与 custody 独立核验；buffer → terminal / 生产已结算仍可待交付 / 匹配 delivery receipt 才减需求
 - 动作：查看原请求（只读目标）；续接（合同能力待发布）。
@@ -124,14 +124,14 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-01-root-sc21-batch"></a>
 ### 条款 T-ECO-01 / root-sc21-batch
-- 唯一上游：[root-sc21-batch](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-batch)；Trace refs: O7-REQ-93f437ea-48eb-4f07-9af2-751faac09ec7。
+- 唯一上游：[root-sc21-batch][r68]；Trace refs: O7-REQ-93f437ea-48eb-4f07-9af2-751faac09ec7。
 - 状态：`D?/I~`。
 - 复用基线：[T-ECO-01 / root-sc20-jobcontinue][r19]。
 - 具体表示：[具体目标稿][r9]；`normal_frame`；区域 `rows 1–2 batch applicability`。
 
 <a id="t-eco-01-root-sc21-join"></a>
 ### 条款 T-ECO-01 / root-sc21-join
-- 唯一上游：[root-sc21-join](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-join)；Trace refs: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea。
+- 唯一上游：[root-sc21-join][r69]；Trace refs: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea。
 - 状态：`D✓/I✗`。
 - 复用基线：[T-ECO-01 / root-sc20-jobcontinue][r19]。
 - 具体表示：[具体目标稿][r9]；`normal_frame`；区域 `rows 1–3 canonical join`。
@@ -139,7 +139,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-01-root-sc21-capacity"></a>
 ### 条款 T-ECO-01 / root-sc21-capacity
-- 唯一上游：[root-sc21-capacity](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-capacity)；Trace refs: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf。
+- 唯一上游：[root-sc21-capacity][r56]；Trace refs: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf。
 - 状态：`D✓/I✗`。
 - 字段：stage slot / available / held / consumed：待权威单位 / full / partial / deferred / denied；edge throughput / 请求 / 合法 / 已分配 / executable 分开 / unmet / residual 不计产出；buffer / finite limit / occupied / held / peak / 满额：上游 hold 或拒绝；terminal / owner / recipient / admission / held / 生产及时 ≠ 终端按期；service window / start / target / end：world tick / none / soft / hard；未预留不保证
 - 动作：查看 reservation chain；续期（权限和能力待核）。
@@ -149,7 +149,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-01-root-sc21-service"></a>
 ### 条款 T-ECO-01 / root-sc21-service
-- 唯一上游：[root-sc21-service](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-service)；Trace refs: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253。
+- 唯一上游：[root-sc21-service][r60]；Trace refs: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253。
 - 状态：`D✓/I✗`。
 - 复用基线：`B-CAP`。
 - 具体表示：[具体目标稿][r1]；`normal_frame`；区域 `row 5 service window`。
@@ -157,7 +157,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-01-root-sc21-diagnostic"></a>
 ### 条款 T-ECO-01 / root-sc21-diagnostic
-- 唯一上游：[root-sc21-diagnostic](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-diagnostic)；Trace refs: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252。
+- 唯一上游：[root-sc21-diagnostic][r51]；Trace refs: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252。
 - 状态：`D✓/I✗`。
 - 复用基线：`B-CAP`。
 - 具体表示：[具体目标稿][r1]；`normal_frame`；区域 `R1 attribution`。
@@ -165,21 +165,21 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-01-root-sc21-quantum"></a>
 ### 条款 T-ECO-01 / root-sc21-quantum
-- 唯一上游：[root-sc21-quantum](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-quantum)；Trace refs: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c。
+- 唯一上游：[root-sc21-quantum][r61]；Trace refs: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c。
 - 状态：`D?/I~`。
 - 复用基线：`B-CAP`。
 - 具体表示：[具体目标稿][r1]；`text_spec_only`；区域 `row 2 / R3 quantum`。
 
 <a id="t-eco-01-root-sc21-fanout"></a>
 ### 条款 T-ECO-01 / root-sc21-fanout
-- 唯一上游：[root-sc21-fanout](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-fanout)；Trace refs: O7-REQ-885f0bc7-d049-49f2-bff4-a372ee06489c。
+- 唯一上游：[root-sc21-fanout][r67]；Trace refs: O7-REQ-885f0bc7-d049-49f2-bff4-a372ee06489c。
 - 状态：`D?/I~`。
 - 复用基线：`B-CAP`。
 - 具体表示：[具体目标稿][r1]；`text_spec_only`；区域 `R3 output bundle`。
 
 <a id="t-eco-01-root-sc21-backpressure"></a>
 ### 条款 T-ECO-01 / root-sc21-backpressure
-- 唯一上游：[root-sc21-backpressure](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-backpressure)；Trace refs: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a。
+- 唯一上游：[root-sc21-backpressure][r33]；Trace refs: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a。
 - 状态：`D✓/I✗`。
 - 复用基线：`B-CAP`。
 - 具体表示：[具体目标稿][r1]；`normal_frame`；区域 `row 3 buffer`。
@@ -187,7 +187,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-01-root-sc21-cutover"></a>
 ### 条款 T-ECO-01 / root-sc21-cutover
-- 唯一上游：[root-sc21-cutover](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-cutover)；Trace refs: O7-REQ-38521519-d028-4768-abc5-723e239192c4。
+- 唯一上游：[root-sc21-cutover][r62]；Trace refs: O7-REQ-38521519-d028-4768-abc5-723e239192c4。
 - 状态：`D✓/I✗`。
 - 复用基线：[T-ECO-01 / root-sc20-jobdispose][r10]。
 - 具体表示：[具体目标稿][r2]；`normal_frame`；区域 `rows 1–5`。
@@ -195,7 +195,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-01-root-sc21-terminal"></a>
 ### 条款 T-ECO-01 / root-sc21-terminal
-- 唯一上游：[root-sc21-terminal](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-terminal)；Trace refs: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798。
+- 唯一上游：[root-sc21-terminal][r57]；Trace refs: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798。
 - 状态：`D✓/I✗`。
 - 复用基线：[T-ECO-01 / root-sc20-jobdispose][r10]。
 - 具体表示：[具体目标稿][r2]；`normal_frame`；区域 `row 5 / R2`。
@@ -203,7 +203,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-02-root-sc22-maintchoice"></a>
 ### 条款 T-ECO-02 / root-sc22-maintchoice
-- 唯一上游：[root-sc22-maintchoice](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc22-maintchoice)；Trace refs: O7-REQ-cfbe031b-99ce-419b-a3b4-bc63e066e085。
+- 唯一上游：[root-sc22-maintchoice][r47]；Trace refs: O7-REQ-cfbe031b-99ce-419b-a3b4-bc63e066e085。
 - 状态：`D?/I~`。
 - 字段：maintain_before_run / 追加资源、停机时延：待权威 / 维护范围、失败损失与撤回性；run_at_risk / reduce_load / 仍占用、预期产出：待权威 / 只有 profile 明示 at-risk 才可选；upgrade / reconfigure / 新能力 / recipe fit / throughput / fresh owner、power、物流、terminal；retire_and_rebuild / 旧工作五 bucket 逐项处置 / 不继承旧 W / reservation；defer / current capability / 保留原任务与未结算状态 / 不创建维护或能力效果
 - 动作：查看五类旧工作；确认变更（禁用：专业合同未闭合）。
@@ -212,21 +212,21 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-02-root-sc22-maintunknown"></a>
 ### 条款 T-ECO-02 / root-sc22-maintunknown
-- 唯一上游：[root-sc22-maintunknown](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc22-maintunknown)；Trace refs: O7-REQ-2684e207-9424-41df-93a5-80bd8f541251。
+- 唯一上游：[root-sc22-maintunknown][r34]；Trace refs: O7-REQ-2684e207-9424-41df-93a5-80bd8f541251。
 - 状态：`D?/I~`。
 - 复用基线：[T-ECO-02 / root-sc22-maintchoice][r4]。
 - 具体表示：[具体目标稿][r3]；`normal_frame`；区域 `R2 / R3`。
 
 <a id="t-eco-02-root-sc25-factorychoice"></a>
 ### 条款 T-ECO-02 / root-sc25-factorychoice
-- 唯一上游：[root-sc25-factorychoice](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorychoice)；Trace refs: O7-REQ-8a215d9f-cefc-4d06-82f3-935c44454558。
+- 唯一上游：[root-sc25-factorychoice][r30]；Trace refs: O7-REQ-8a215d9f-cefc-4d06-82f3-935c44454558。
 - 状态：`D?/I✗`。
 - 复用基线：[T-ECO-02 / root-sc22-maintchoice][r4]。
 - 具体表示：[具体目标稿][r3]；`normal_frame`；区域 `rows 3–5`。
 
 <a id="t-eco-02-root-sc25-factorydispose"></a>
 ### 条款 T-ECO-02 / root-sc25-factorydispose
-- 唯一上游：[root-sc25-factorydispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorydispose)；Trace refs: O7-REQ-aa02140c-4e3d-411e-97ba-28ad19830c5b。
+- 唯一上游：[root-sc25-factorydispose][r29]；Trace refs: O7-REQ-aa02140c-4e3d-411e-97ba-28ad19830c5b。
 - 状态：`D?/I~`。
 - 字段：未消费 hold / hold / release / replan：依 profile / 数量、原 reservation；WIP / finish / pause / rework / salvage：依 profile / 已消费量、损失、parent receipt；in-transit / finish / hold / return / reroute：依 profile / 原 route、destination、损耗；buffer-held / hold / handoff / conversion：依 profile / custody、容量占用；terminal-pending / 原承诺 / hold / return：依 profile / recipient、admission、未结义务
 - 动作：展开处置差异；确认换线（禁用：缺执行合同）。
@@ -235,14 +235,14 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-02-root-sc25-factorystate"></a>
 ### 条款 T-ECO-02 / root-sc25-factorystate
-- 唯一上游：[root-sc25-factorystate](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorystate)；Trace refs: O7-REQ-df369b38-4338-4207-b6e0-60cfba3f12cb。
+- 唯一上游：[root-sc25-factorystate][r35]；Trace refs: O7-REQ-df369b38-4338-4207-b6e0-60cfba3f12cb。
 - 状态：`D?/I~`。
 - 复用基线：[T-ECO-02 / root-sc22-maintchoice][r4]。
 - 具体表示：[具体目标稿][r3]；`normal_frame`；区域 `R1`。
 
 <a id="t-eco-03-root-sc23-buildquote"></a>
 ### 条款 T-ECO-03 / root-sc23-buildquote
-- 唯一上游：[root-sc23-buildquote](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc23-buildquote)；Trace refs: O7-REQ-4507fa71-95c4-404a-969a-c15c08dbeccc。
+- 唯一上游：[root-sc23-buildquote][r52]；Trace refs: O7-REQ-4507fa71-95c4-404a-969a-c15c08dbeccc。
 - 状态：`D?/I~`。
 - 字段：site / location / owner / site_available：仅示例状态 / site_unknown：缺 authority；access / chunk / active / 按权威版本核对 / unknown 不等于公开访问；construction inputs / kind / quantity / ledger / before / after / 不足须原子拒绝；owner-held electricity / exact factory_id profile / revision / 不能用全世界电量付款；recipe topology（advisory） / 未 pin recipe：路线/损耗是估计 / 此漂移不单独阻止建厂
 - 动作：比较成本（只读目标）；BuildFactory（禁用：未核发布能力）。
@@ -251,7 +251,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-03-root-sc23-buildpower"></a>
 ### 条款 T-ECO-03 / root-sc23-buildpower
-- 唯一上游：[root-sc23-buildpower](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc23-buildpower)；Trace refs: O7-REQ-8931e5de-af90-4c6a-8c2e-d21930e1a4ef。
+- 唯一上游：[root-sc23-buildpower][r53]；Trace refs: O7-REQ-8931e5de-af90-4c6a-8c2e-d21930e1a4ef。
 - 状态：`D?/I~`。
 - 字段：start-only sink / 接受时 owner-held electricity 单次消费 / 不是 completion hold；held-through-completion/arrival / 按 profile 持有、消费、释放 / 未发布能力时不可选择；boundary-revalidated conditional / 声明的边界重新验证 / 当前余额不是未来保障；non-reserved / 明确 power-best-effort / 不是 hard service window；PowerPlant output boundary / construction complete 或 activation 唯一选定 / quote / pending 不发电
 - 动作：查看 profile 来源；切换 mode（禁用：非用户自定）。
@@ -260,21 +260,21 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-03-root-sc29-sitecompare"></a>
 ### 条款 T-ECO-03 / root-sc29-sitecompare
-- 唯一上游：[root-sc29-sitecompare](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc29-sitecompare)；Trace refs: O7-REQ-982fc046-c8dc-43d1-bc0c-8b6bd3e0244b。
+- 唯一上游：[root-sc29-sitecompare][r48]；Trace refs: O7-REQ-982fc046-c8dc-43d1-bc0c-8b6bd3e0244b。
 - 状态：`D?/I✗`。
 - 复用基线：[T-ECO-03 / root-sc23-buildquote][r12]。
 - 具体表示：[具体目标稿][r11]；`normal_frame`；区域 `two site columns`。
 
 <a id="t-eco-03-root-sc29-siteadvisory"></a>
 ### 条款 T-ECO-03 / root-sc29-siteadvisory
-- 唯一上游：[root-sc29-siteadvisory](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc29-siteadvisory)；Trace refs: O7-REQ-328d5c5c-24d4-4bf6-bfd5-d1f968c9fdd2。
+- 唯一上游：[root-sc29-siteadvisory][r36]；Trace refs: O7-REQ-328d5c5c-24d4-4bf6-bfd5-d1f968c9fdd2。
 - 状态：`D?/I~`。
 - 复用基线：[T-ECO-03 / root-sc23-buildquote][r12]。
 - 具体表示：[具体目标稿][r11]；`normal_frame`；区域 `row 5 / R3`。
 
 <a id="t-eco-04-root-sc24-recipestate"></a>
 ### 条款 T-ECO-04 / root-sc24-recipestate
-- 唯一上游：[root-sc24-recipestate](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipestate)；Trace refs: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1。
+- 唯一上游：[root-sc24-recipestate][r49]；Trace refs: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1。
 - 状态：`D✓/I✗`。
 - 字段：pending_validation / 禁止 / 历史异常保留并核 authority；validated_pending_admission / 禁止 / 验证通过不产生运行权；active / restricted / fresh 校验 / 仅允许 scope / accepted、WIP、transit 分别核验；retiring / 禁止 / buffer、terminal-pending 也需处置；retired / 禁止 / 仅历史读取；不能重新生产
 - 动作：查看 version 与授权；生命周期转换（禁用：无发布能力）。
@@ -284,14 +284,14 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-04-root-sc24-recipeversion"></a>
 ### 条款 T-ECO-04 / root-sc24-recipeversion
-- 唯一上游：[root-sc24-recipeversion](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipeversion)；Trace refs: O7-REQ-70481f2f-9b55-4b99-afde-b4d451843d1d。
+- 唯一上游：[root-sc24-recipeversion][r31]；Trace refs: O7-REQ-70481f2f-9b55-4b99-afde-b4d451843d1d。
 - 状态：`D?/I~`。
 - 复用基线：[T-ECO-04 / root-sc24-recipestate][r14]。
 - 具体表示：[具体目标稿][r13]；`normal_frame`；区域 `R2/R3`。
 
 <a id="t-eco-04-root-sc24-recipedispose"></a>
 ### 条款 T-ECO-04 / root-sc24-recipedispose
-- 唯一上游：[root-sc24-recipedispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipedispose)；Trace refs: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d。
+- 唯一上游：[root-sc24-recipedispose][r32]；Trace refs: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d。
 - 状态：`D✓/I✗`。
 - 复用基线：[T-ECO-04 / root-sc24-recipestate][r14]。
 - 具体表示：[具体目标稿][r13]；`normal_frame`；区域 `old work column / R1`。
@@ -299,7 +299,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-04-root-sc27-discover"></a>
 ### 条款 T-ECO-04 / root-sc27-discover
-- 唯一上游：[root-sc27-discover](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc27-discover)；Trace refs: O7-REQ-d0c8d71e-dae0-405f-8b01-c6d573eaf719。
+- 唯一上游：[root-sc27-discover][r58]；Trace refs: O7-REQ-d0c8d71e-dae0-405f-8b01-c6d573eaf719。
 - 状态：`D?/I✗`。
 - 字段：candidate A / pinned recipe / factory capability / candidate_available（示意）；candidate B / 缺 batch quality / custody / candidate_unknown，不补零；candidate C / 路线或 terminal 不适用 / candidate_blocked，保留原因；代表性档案 / 两类原料、cycle、power、主/副产物 / 任何必需 authority 缺失 → incomplete；下一用途 / production-only / terminal-admission / 选择 ≠ 排程 ≠ 生产 ≠ 交付
 - 动作：打开完整档案；排程（禁用：仅条件目标）。
@@ -308,7 +308,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-04-root-sc28-profile"></a>
 ### 条款 T-ECO-04 / root-sc28-profile
-- 唯一上游：[root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117。
+- 唯一上游：[root-sc28-profile][r63]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117。
 - 状态：代表档案已具体化为本 PR 提议的 RIE-IRON-1/v1；设计接收以原产品卡为准，源实现仍为未实现。文本表示不证明当前 DTO、提交能力或真实体验已接通。
 - 角色/条件：观察者只读；执行者必须有当前 recipe/factory/material scope；配方准入、工业执行与 terminal recipient/admission 分别核权。A、L、V及S/I/T从授权原件解析，不以界面别名授予权限。
 - 档案源：[RI-01完整profile](../../world-runtime/runtime/representative-industrial-execution-profile.design.md#rie-profile)。同一read-anchor展示candidate/profile/version、exact Smelter/iron recipe、ore与fuel的真实批次/quality/custody、effective route、sent/received/loss与共享容量、full-only一批、power/validator费用、iron3与mandatory slag1、owner有限库存用途；每个数值保留单位、ledger和authority来源。
@@ -324,7 +324,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-05-root-sc30-subchoice"></a>
 ### 条款 T-ECO-05 / root-sc30-subchoice
-- 唯一上游：[root-sc30-subchoice](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subchoice)；Trace refs: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868。
+- 唯一上游：[root-sc30-subchoice][r54]；Trace refs: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868。
 - 状态：`D✓/I✗`。
 - 字段：same_material_source / 新 ledger/path/owner/custody 重验 / 不继承旧 hold 或顺位；profile_substitute / 准确 input edge / 比例及单位 / quantum / unknown 不默认为 1:1；new_recipe / 全部输入、输出、power、terminal 重验 / 新 candidate；原 W 不继承；decision → conversion WIP / 明确授权上限、已 sink、remaining / start receipt 不是产物；conversion settlement / 实际输出/副产物/损耗/residual / matching receipt 才成为 join 来源
 - 动作：查看当前替代方案（对应 R-GAME-21 读面）；确认替代（禁用：执行能力待核）。
@@ -335,7 +335,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-05-root-sc30-subsettle"></a>
 ### 条款 T-ECO-05 / root-sc30-subsettle
-- 唯一上游：[root-sc30-subsettle](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subsettle)；Trace refs: O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0。
+- 唯一上游：[root-sc30-subsettle][r55]；Trace refs: O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0。
 - 状态：`D✓/I✗`。
 - 复用基线：[T-ECO-05 / root-sc30-subchoice][r16]。
 - 具体表示：[具体目标稿][r15]；`normal_frame`；区域 `rows 4–5 / R2`。
@@ -345,7 +345,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-05-root-sc30-subcause"></a>
 ### 条款 T-ECO-05 / root-sc30-subcause
-- 唯一上游：[root-sc30-subcause](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subcause)；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152。
+- 唯一上游：[root-sc30-subcause][r59]；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152。
 - 状态：`D✓/I✗`。
 - 复用基线：[T-ECO-05 / root-sc30-subchoice][r16]。
 - 具体表示：[具体目标稿][r15]；`normal_frame`；区域 `row 3 / R3`。
@@ -355,7 +355,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-06-req-sc31-001"></a>
 ### 条款 T-ECO-06 / req-sc31-001
-- 唯一上游：[REQ-SC31-001](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-001)；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f。
+- 唯一上游：[REQ-SC31-001][r37]；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f。
 - 状态：`D?/I✗`。
 - 字段：target / committed / 各自由目标与承诺 authority 发布 / 整批 / 减量 / 补料：依 profile；produced / 仅 production receipt 的实际量 / 保留 produced / undelivered；delivery / terminal settled / 只统计匹配目标的 receipt / 不匹配的交付不减少需求；remaining / shortage / 缺证显示 demand_unknown / 受支持时 parent-linked 补产；matched / surplus / 盈余仍有 owner 与有限存储 / 停止 / 延期；不自动倾销
 - 动作：比较计划（只读目标）；确认补产（禁用：合同待闭合）。
@@ -364,50 +364,50 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-06-req-sc31-002"></a>
 ### 条款 T-ECO-06 / req-sc31-002
-- 唯一上游：[REQ-SC31-002](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-002)；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060。
+- 唯一上游：[REQ-SC31-002][r38]；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060。
 - 状态：`D?/I✗`。
 - 复用基线：`B-GOAL`。
   - 专业字段语义依赖：[gameplay-top-level-design.prd.md](../../game/gameplay/gameplay-top-level-design.prd.md#25-前期工业引导成就闭环)。
 
 <a id="t-eco-06-req-sc31-003"></a>
 ### 条款 T-ECO-06 / req-sc31-003
-- 唯一上游：[REQ-SC31-003](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-003)；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0。
+- 唯一上游：[REQ-SC31-003][r39]；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0。
 - 状态：`D?/I✗`。
 - 复用基线：`B-GOAL`。
 
 <a id="t-eco-06-req-sc31-004"></a>
 ### 条款 T-ECO-06 / req-sc31-004
-- 唯一上游：[REQ-SC31-004](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-004)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3。
+- 唯一上游：[REQ-SC31-004][r40]；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3。
 - 状态：`D?/I✗`。
 - 复用基线：`B-GOAL`。
 
 <a id="t-eco-06-req-sc31-005"></a>
 ### 条款 T-ECO-06 / req-sc31-005
-- 唯一上游：[REQ-SC31-005](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-005)；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d。
+- 唯一上游：[REQ-SC31-005][r41]；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d。
 - 状态：`D?/I✗`。
 - 复用基线：`B-GOAL`。
 
 <a id="t-eco-06-req-sc31-006"></a>
 ### 条款 T-ECO-06 / req-sc31-006
-- 唯一上游：[REQ-SC31-006](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-006)；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf。
+- 唯一上游：[REQ-SC31-006][r42]；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf。
 - 状态：`D?/I✗`。
 - 复用基线：`B-GOAL`。
 
 <a id="t-eco-06-req-sc31-007"></a>
 ### 条款 T-ECO-06 / req-sc31-007
-- 唯一上游：[REQ-SC31-007](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-007)；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd。
+- 唯一上游：[REQ-SC31-007][r43]；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd。
 - 状态：`D?/I✗`。
 - 复用基线：`B-GOAL`。
 
 <a id="t-eco-06-req-sc31-008"></a>
 ### 条款 T-ECO-06 / req-sc31-008
-- 唯一上游：[REQ-SC31-008](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-008)；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3。
+- 唯一上游：[REQ-SC31-008][r44]；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3。
 - 状态：`D?/I✗`。
 - 复用基线：`B-GOAL`。
 
 <a id="t-eco-06-req-sc31-009"></a>
 ### 条款 T-ECO-06 / req-sc31-009
-- 唯一上游：[REQ-SC31-009](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-009)；Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2。
+- 唯一上游：[REQ-SC31-009][r45]；Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2。
 - 状态：源设计 `部分覆盖`；源实现 `未实现`。
 - 字段：需求发现 / 同目标用途、数量、期限与 recipient / 接受订单或取得独占权；运输 / arrival / source、route、destination、实际损耗 / storage acceptance / 产权结算；接收验收 / 规格/数量/用途/有权 recipient / escrow 无条件释放；ownership / escrow / 匹配条件和各方 receipt / production receipt 自动付款；partial / dispute / unknown / 保留已交付、待验、未结金额 / 全额退款或整单完成
 - 动作：展开收据链；请求结算（禁用：未核发布能力）。
@@ -420,7 +420,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-07-req-wr-es-001"></a>
 ### 条款 T-ECO-07 / req-wr-es-001
-- 唯一上游：[REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001)；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1。
+- 唯一上游：[REQ-WR-ES-001][r25]；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1。
 - 状态：`D✓/I~`。
 - 字段：危机证据 / normal / effective coverage 分开 / 样本、义务和来源不可混合；authorization / issuer、scope、starts/expires、policy、review / 缺失 / 过期不准新承诺；冻结分配 / request / need / snapshot / requested maxima / 不靠重复请求插队；数量追踪 / committed / transit / received / fulfilled / released / lost 单列；两维结果 / allocated / partial / denied / expired + stage / allocated 不等于已履行
 - 动作：查看正常市场 q06；申请 / 复核（禁用：权限未核）。
@@ -430,7 +430,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-07-req-wr-es-002"></a>
 ### 条款 T-ECO-07 / req-wr-es-002
-- 唯一上游：[REQ-WR-ES-002](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-002)；Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7。
+- 唯一上游：[REQ-WR-ES-002][r26]；Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7。
 - 状态：`D✓/I✗`。
 - 复用基线：[T-ECO-07 / req-wr-es-001][r6]。
 - 具体表示：[具体目标稿][r5]；`normal_frame`；区域 `authority and quantity table / R2`。
@@ -438,7 +438,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-07-req-wr-es-003"></a>
 ### 条款 T-ECO-07 / req-wr-es-003
-- 唯一上游：[REQ-WR-ES-003](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-003)；Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1。
+- 唯一上游：[REQ-WR-ES-003][r27]；Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1。
 - 状态：`D✓/I✗`。
 - 复用基线：[T-ECO-07 / req-wr-es-001][r6]。
 - 具体表示：[具体目标稿][r5]；`normal_frame`；区域 `authority and quantity table / R3`。
@@ -446,7 +446,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-07-req-wr-es-004"></a>
 ### 条款 T-ECO-07 / req-wr-es-004
-- 唯一上游：[REQ-WR-ES-004](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-004)；Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3。
+- 唯一上游：[REQ-WR-ES-004][r28]；Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3。
 - 状态：`D✓/I~`。
 - 复用基线：[T-ECO-07 / req-wr-es-001][r6]。
 - 具体表示：[具体目标稿][r5]；`normal_frame`；区域 `authority and quantity table / R3`。
@@ -455,7 +455,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-08-req-wr-aos-003"></a>
 ### 条款 T-ECO-08 / req-wr-aos-003
-- 唯一上游：[REQ-WR-AOS-003](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-003)；Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465。
+- 唯一上游：[REQ-WR-AOS-003][r64]；Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465。
 - 状态：`D?/I~`。
 - 字段：Agent 经济转让 / 资格、容量、资源、治理、反滥用五门槛 / 保留来源、身份、历史、未决义务；费用 / levy / 自愿服务费与有界 levy 分开 / 用途、受益、上限、到期、复核；有限机会 / 来源、scope、用途、期限与 receipt / preview / pending 无顺位；长期经济审计 / 同候选 / 窗口 source/sink + 关键变化 / 含非 levy 资源、治理因果链；缺失 / 冲突 / 过期 / blocked / hold；保留原缺口 / 补证重核不是新结算或 release verdict
 - 动作：查看责任与历史；转让 / 申领（禁用：合同未闭合）。
@@ -464,7 +464,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-08-req-wr-aos-004"></a>
 ### 条款 T-ECO-08 / req-wr-aos-004
-- 唯一上游：[REQ-WR-AOS-004](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-004)；Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928。
+- 唯一上游：[REQ-WR-AOS-004][r65]；Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928。
 - 状态：`D✓/I✗`。
 - 字段：只读 quote / world/chain/genesis、buyer、owner、factory / quote id/digest、expires_at；确认 / 预留 / 材料、电力、费用、slot 与工厂容量 / 接受不是生产；开工 / 完成 / consumed / held / refundable / loss / 完成不是交付身份安装；交付 / 原地点、upfront、未来 upkeep / 身份、claim、控制事实原子安装；unknown / failure / order、commit point、blocker、recheck tick / 查原请求，不重复制造
 - 动作：查看原订单（只读目标）；制造确认（禁用：发布能力待核）。
@@ -475,7 +475,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-08-req-wr-aos-005"></a>
 ### 条款 T-ECO-08 / req-wr-aos-005
-- 唯一上游：[REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147。
+- 唯一上游：[REQ-WR-AOS-005][r66]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147。
 - 状态：源设计 `部分覆盖`；源实现 `未实现`。
 - 复用基线（含 `E14-transfer-audit.svg` `row 1 / R1` 表示）：[T-ECO-08 / req-wr-aos-003][r8]。
   - 专业字段语义依赖：[indirect-control-agency-execution-and-continuation.design.md](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-011)。
@@ -483,7 +483,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-08-req-wr-mw-003"></a>
 ### 条款 T-ECO-08 / req-wr-mw-003
-- 唯一上游：[REQ-WR-MW-003](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-003)；Trace refs: O7-REQ-7e2cd84b-9145-4e2f-b3c2-f9c451cec6c5。
+- 唯一上游：[REQ-WR-MW-003][r70]；Trace refs: O7-REQ-7e2cd84b-9145-4e2f-b3c2-f9c451cec6c5。
 - 状态：`D✓/I~`。
 - 复用基线：[T-ECO-08 / req-wr-aos-003][r8]。
 - 具体表示：[具体目标稿][r7]；`normal_frame`；区域 `row 2 / R2–R3`。
@@ -492,7 +492,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-08-req-wr-mw-004"></a>
 ### 条款 T-ECO-08 / req-wr-mw-004
-- 唯一上游：[REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)；Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026。
+- 唯一上游：[REQ-WR-MW-004][r71]；Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026。
 - 状态：源设计 `未核实`；源实现 `未核实`。
 - 字段：Agent 经济转让 / 资格、容量、资源、治理、反滥用五门槛 / 保留来源、身份、历史、未决义务；费用 / levy / 自愿服务费与有界 levy 分开 / 用途、受益、上限、到期、复核；有限机会 / 来源、scope、用途、期限与 receipt / preview / pending 无顺位；长期经济审计 / 同候选 / 窗口 source/sink + 关键变化 / 含非 levy 资源、治理因果链；缺失 / 冲突 / 过期 / blocked / hold；保留原缺口 / 补证重核不是新结算或 release verdict
 - 动作：查看责任与历史；转让 / 申领（禁用：合同未闭合）。
@@ -502,7 +502,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 <a id="t-eco-08-req-wr-mw-005"></a>
 ### 条款 T-ECO-08 / req-wr-mw-005
-- 唯一上游：[REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)；Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5。
+- 唯一上游：[REQ-WR-MW-005][r72]；Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5。
 - 状态：源设计 `未核实`；源实现 `未核实`。
 - 复用基线：[T-ECO-08 / req-wr-aos-003][r8]。
 - 具体表示：[具体目标稿][r7]；`normal_frame`；区域 `row 4 / R2–R3`。
@@ -521,7 +521,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="t-eco-05"></a>
 - T-ECO-05：[该组首条具体义务][r16]。
 <a id="t-eco-06"></a>
-- T-ECO-06：[该组首条具体义务](#t-eco-06-req-sc31-001)。
+- T-ECO-06：[该组首条具体义务][r77]。
 <a id="t-eco-07"></a>
 - T-ECO-07：[该组首条具体义务][r6]。
 <a id="t-eco-08"></a>
@@ -553,54 +553,54 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID |
 | --- | --- | --- | --- |
-| [root-sc20-jobdispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc20-jobdispose)；Trace refs: O7-REQ-eacc6e2c-a75b-4c2b-b32b-f24e15832f95 | [root-sc20-jobdispose](#t-eco-01-root-sc20-jobdispose) | 核对 `S-DISP` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc20-jobcontinue](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc20-jobcontinue)；Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452 | [root-sc20-jobcontinue](#t-eco-01-root-sc20-jobcontinue) | 核对 `S-GRAPH` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc21-batch](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-batch)；Trace refs: O7-REQ-93f437ea-48eb-4f07-9af2-751faac09ec7 | [root-sc21-batch](#t-eco-01-root-sc21-batch) | 核对 `S-GRAPH` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc21-join](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-join)；Trace refs: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea | [root-sc21-join](#t-eco-01-root-sc21-join) | 核对 `S-GRAPH` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc21-capacity](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-capacity)；Trace refs: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf | [root-sc21-capacity](#t-eco-01-root-sc21-capacity) | `O-CAP` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc21-service](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-service)；Trace refs: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253 | [root-sc21-service](#t-eco-01-root-sc21-service) | `O-CAP` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc21-diagnostic](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-diagnostic)；Trace refs: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252 | [root-sc21-diagnostic](#t-eco-01-root-sc21-diagnostic) | `O-CAP` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc21-quantum](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-quantum)；Trace refs: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c | [root-sc21-quantum](#t-eco-01-root-sc21-quantum) | `O-CAP` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc21-fanout](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-fanout)；Trace refs: O7-REQ-885f0bc7-d049-49f2-bff4-a372ee06489c | [root-sc21-fanout](#t-eco-01-root-sc21-fanout) | `O-CAP` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc21-backpressure](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-backpressure)；Trace refs: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a | [root-sc21-backpressure](#t-eco-01-root-sc21-backpressure) | `O-CAP` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc21-cutover](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-cutover)；Trace refs: O7-REQ-38521519-d028-4768-abc5-723e239192c4 | [root-sc21-cutover](#t-eco-01-root-sc21-cutover) | 核对 `S-DISP` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc21-terminal](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-terminal)；Trace refs: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798 | [root-sc21-terminal](#t-eco-01-root-sc21-terminal) | 核对 `S-DISP` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc22-maintchoice](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc22-maintchoice)；Trace refs: O7-REQ-cfbe031b-99ce-419b-a3b4-bc63e066e085 | [root-sc22-maintchoice](#t-eco-02-root-sc22-maintchoice) | 核对 `S-MAINT` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc22-maintunknown](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc22-maintunknown)；Trace refs: O7-REQ-2684e207-9424-41df-93a5-80bd8f541251 | [root-sc22-maintunknown](#t-eco-02-root-sc22-maintunknown) | 核对 `S-MAINT` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc25-factorychoice](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorychoice)；Trace refs: O7-REQ-8a215d9f-cefc-4d06-82f3-935c44454558 | [root-sc25-factorychoice](#t-eco-02-root-sc25-factorychoice) | 核对 `S-MAINT` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc25-factorydispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorydispose)；Trace refs: O7-REQ-aa02140c-4e3d-411e-97ba-28ad19830c5b | [root-sc25-factorydispose](#t-eco-02-root-sc25-factorydispose) | 核对 `S-DISP` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc25-factorystate](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorystate)；Trace refs: O7-REQ-df369b38-4338-4207-b6e0-60cfba3f12cb | [root-sc25-factorystate](#t-eco-02-root-sc25-factorystate) | 核对 `S-MAINT` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc23-buildquote](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc23-buildquote)；Trace refs: O7-REQ-4507fa71-95c4-404a-969a-c15c08dbeccc | [root-sc23-buildquote](#t-eco-03-root-sc23-buildquote) | 核对 `S-SITE` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc23-buildpower](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc23-buildpower)；Trace refs: O7-REQ-8931e5de-af90-4c6a-8c2e-d21930e1a4ef | [root-sc23-buildpower](#t-eco-03-root-sc23-buildpower) | 核对 `S-POWER` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc29-sitecompare](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc29-sitecompare)；Trace refs: O7-REQ-982fc046-c8dc-43d1-bc0c-8b6bd3e0244b | [root-sc29-sitecompare](#t-eco-03-root-sc29-sitecompare) | 核对 `S-SITE` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc29-siteadvisory](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc29-siteadvisory)；Trace refs: O7-REQ-328d5c5c-24d4-4bf6-bfd5-d1f968c9fdd2 | [root-sc29-siteadvisory](#t-eco-03-root-sc29-siteadvisory) | 核对 `S-SITE` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc24-recipestate](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipestate)；Trace refs: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1 | [root-sc24-recipestate](#t-eco-04-root-sc24-recipestate) | 核对 `S-RECIPE` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc24-recipeversion](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipeversion)；Trace refs: O7-REQ-70481f2f-9b55-4b99-afde-b4d451843d1d | [root-sc24-recipeversion](#t-eco-04-root-sc24-recipeversion) | 核对 `S-RECIPE` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc24-recipedispose](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipedispose)；Trace refs: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d | [root-sc24-recipedispose](#t-eco-04-root-sc24-recipedispose) | 核对 `S-RECIPE` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc27-discover](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc27-discover)；Trace refs: O7-REQ-d0c8d71e-dae0-405f-8b01-c6d573eaf719 | [root-sc27-discover](#t-eco-04-root-sc27-discover) | 核对 `S-DISC` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | [root-sc28-profile](#t-eco-04-root-sc28-profile) | 核对 `S-DISC` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc30-subchoice](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subchoice)；Trace refs: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868 | [root-sc30-subchoice](#t-eco-05-root-sc30-subchoice) | 核对 `S-SUB` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc30-subsettle](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subsettle)；Trace refs: O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0 | [root-sc30-subsettle](#t-eco-05-root-sc30-subsettle) | 核对 `S-SUB` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [root-sc30-subcause](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subcause)；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | [root-sc30-subcause](#t-eco-05-root-sc30-subcause) | 核对 `S-SUB` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-SC31-001](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-001)；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f | [req-sc31-001](#t-eco-06-req-sc31-001) | `O-GOAL` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-SC31-002](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-002)；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060 | [req-sc31-002](#t-eco-06-req-sc31-002) | `O-GOAL` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-SC31-003](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-003)；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0 | [req-sc31-003](#t-eco-06-req-sc31-003) | `O-GOAL` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-SC31-004](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-004)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [req-sc31-004](#t-eco-06-req-sc31-004) | `O-GOAL` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-SC31-005](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-005)；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d | [req-sc31-005](#t-eco-06-req-sc31-005) | `O-GOAL` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-SC31-006](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-006)；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf | [req-sc31-006](#t-eco-06-req-sc31-006) | `O-GOAL` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-SC31-007](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-007)；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | [req-sc31-007](#t-eco-06-req-sc31-007) | `O-GOAL` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-SC31-008](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-008)；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | [req-sc31-008](#t-eco-06-req-sc31-008) | `O-GOAL` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-SC31-009](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-009)；Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2 | [req-sc31-009](#t-eco-06-req-sc31-009) | 核对 `S-XREG` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001)；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | [req-wr-es-001](#t-eco-07-req-wr-es-001) | 核对 `S-EMERG` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-WR-ES-002](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-002)；Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | [req-wr-es-002](#t-eco-07-req-wr-es-002) | 核对 `S-EMERG` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-WR-ES-003](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-003)；Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | [req-wr-es-003](#t-eco-07-req-wr-es-003) | 核对 `S-EMERG` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-WR-ES-004](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-004)；Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | [req-wr-es-004](#t-eco-07-req-wr-es-004) | 核对 `S-EMERG` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-WR-AOS-003](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-003)；Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465 | [req-wr-aos-003](#t-eco-08-req-wr-aos-003) | `O-AUDIT` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-WR-AOS-004](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-004)；Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928 | [req-wr-aos-004](#t-eco-08-req-wr-aos-004) | 核对 `S-ORDER` 读面与原请求恢复边界 | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [req-wr-aos-005](#t-eco-08-req-wr-aos-005) | `O-AUDIT` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-WR-MW-003](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-003)；Trace refs: O7-REQ-7e2cd84b-9145-4e2f-b3c2-f9c451cec6c5 | [req-wr-mw-003](#t-eco-08-req-wr-mw-003) | `O-AUDIT` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-WR-MW-004](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004)；Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026 | [req-wr-mw-004](#t-eco-08-req-wr-mw-004) | `O-AUDIT` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
-| [REQ-WR-MW-005](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005)；Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5 | [req-wr-mw-005](#t-eco-08-req-wr-mw-005) | `O-AUDIT` | [原请求恢复场景](../../../testing-manual.md#request-recovery-regression) |
+| [root-sc20-jobdispose][r50]；Trace refs: O7-REQ-eacc6e2c-a75b-4c2b-b32b-f24e15832f95 | [root-sc20-jobdispose][r10] | 核对 `S-DISP` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc20-jobcontinue][r46]；Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452 | [root-sc20-jobcontinue][r19] | 核对 `S-GRAPH` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc21-batch][r68]；Trace refs: O7-REQ-93f437ea-48eb-4f07-9af2-751faac09ec7 | [root-sc21-batch][r95] | 核对 `S-GRAPH` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc21-join][r69]；Trace refs: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea | [root-sc21-join][r96] | 核对 `S-GRAPH` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc21-capacity][r56]；Trace refs: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf | [root-sc21-capacity][r86] | `O-CAP` | [原请求恢复场景][r24] |
+| [root-sc21-service][r60]；Trace refs: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253 | [root-sc21-service][r90] | `O-CAP` | [原请求恢复场景][r24] |
+| [root-sc21-diagnostic][r51]；Trace refs: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252 | [root-sc21-diagnostic][r83] | `O-CAP` | [原请求恢复场景][r24] |
+| [root-sc21-quantum][r61]；Trace refs: O7-REQ-baa1e6b2-1a46-47a3-b75c-a0e9cf8b154c | [root-sc21-quantum][r91] | `O-CAP` | [原请求恢复场景][r24] |
+| [root-sc21-fanout][r67]；Trace refs: O7-REQ-885f0bc7-d049-49f2-bff4-a372ee06489c | [root-sc21-fanout][r94] | `O-CAP` | [原请求恢复场景][r24] |
+| [root-sc21-backpressure][r33]；Trace refs: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a | [root-sc21-backpressure][r78] | `O-CAP` | [原请求恢复场景][r24] |
+| [root-sc21-cutover][r62]；Trace refs: O7-REQ-38521519-d028-4768-abc5-723e239192c4 | [root-sc21-cutover][r92] | 核对 `S-DISP` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc21-terminal][r57]；Trace refs: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798 | [root-sc21-terminal][r87] | 核对 `S-DISP` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc22-maintchoice][r47]；Trace refs: O7-REQ-cfbe031b-99ce-419b-a3b4-bc63e066e085 | [root-sc22-maintchoice][r4] | 核对 `S-MAINT` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc22-maintunknown][r34]；Trace refs: O7-REQ-2684e207-9424-41df-93a5-80bd8f541251 | [root-sc22-maintunknown][r79] | 核对 `S-MAINT` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc25-factorychoice][r30]；Trace refs: O7-REQ-8a215d9f-cefc-4d06-82f3-935c44454558 | [root-sc25-factorychoice][r74] | 核对 `S-MAINT` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc25-factorydispose][r29]；Trace refs: O7-REQ-aa02140c-4e3d-411e-97ba-28ad19830c5b | [root-sc25-factorydispose][r73] | 核对 `S-DISP` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc25-factorystate][r35]；Trace refs: O7-REQ-df369b38-4338-4207-b6e0-60cfba3f12cb | [root-sc25-factorystate][r80] | 核对 `S-MAINT` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc23-buildquote][r52]；Trace refs: O7-REQ-4507fa71-95c4-404a-969a-c15c08dbeccc | [root-sc23-buildquote][r12] | 核对 `S-SITE` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc23-buildpower][r53]；Trace refs: O7-REQ-8931e5de-af90-4c6a-8c2e-d21930e1a4ef | [root-sc23-buildpower][r84] | 核对 `S-POWER` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc29-sitecompare][r48]；Trace refs: O7-REQ-982fc046-c8dc-43d1-bc0c-8b6bd3e0244b | [root-sc29-sitecompare][r82] | 核对 `S-SITE` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc29-siteadvisory][r36]；Trace refs: O7-REQ-328d5c5c-24d4-4bf6-bfd5-d1f968c9fdd2 | [root-sc29-siteadvisory][r81] | 核对 `S-SITE` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc24-recipestate][r49]；Trace refs: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1 | [root-sc24-recipestate][r14] | 核对 `S-RECIPE` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc24-recipeversion][r31]；Trace refs: O7-REQ-70481f2f-9b55-4b99-afde-b4d451843d1d | [root-sc24-recipeversion][r75] | 核对 `S-RECIPE` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc24-recipedispose][r32]；Trace refs: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d | [root-sc24-recipedispose][r76] | 核对 `S-RECIPE` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc27-discover][r58]；Trace refs: O7-REQ-d0c8d71e-dae0-405f-8b01-c6d573eaf719 | [root-sc27-discover][r88] | 核对 `S-DISC` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc28-profile][r63]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | [root-sc28-profile][r93] | 核对 `S-DISC` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc30-subchoice][r54]；Trace refs: O7-REQ-8a79f47e-f132-4467-8d09-d0ceacaac868 | [root-sc30-subchoice][r16] | 核对 `S-SUB` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc30-subsettle][r55]；Trace refs: O7-REQ-300c6cbb-49f5-4858-a749-309991d5a5d0 | [root-sc30-subsettle][r85] | 核对 `S-SUB` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [root-sc30-subcause][r59]；Trace refs: O7-REQ-84ea0d88-f33b-4ac1-9722-ca4892df9152 | [root-sc30-subcause][r89] | 核对 `S-SUB` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [REQ-SC31-001][r37]；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f | [req-sc31-001][r77] | `O-GOAL` | [原请求恢复场景][r24] |
+| [REQ-SC31-002][r38]；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060 | [req-sc31-002][r105] | `O-GOAL` | [原请求恢复场景][r24] |
+| [REQ-SC31-003][r39]；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0 | [req-sc31-003][r106] | `O-GOAL` | [原请求恢复场景][r24] |
+| [REQ-SC31-004][r40]；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [req-sc31-004][r107] | `O-GOAL` | [原请求恢复场景][r24] |
+| [REQ-SC31-005][r41]；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d | [req-sc31-005][r108] | `O-GOAL` | [原请求恢复场景][r24] |
+| [REQ-SC31-006][r42]；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf | [req-sc31-006][r109] | `O-GOAL` | [原请求恢复场景][r24] |
+| [REQ-SC31-007][r43]；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | [req-sc31-007][r110] | `O-GOAL` | [原请求恢复场景][r24] |
+| [REQ-SC31-008][r44]；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | [req-sc31-008][r111] | `O-GOAL` | [原请求恢复场景][r24] |
+| [REQ-SC31-009][r45]；Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2 | [req-sc31-009][r112] | 核对 `S-XREG` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [REQ-WR-ES-001][r25]；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | [req-wr-es-001][r6] | 核对 `S-EMERG` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [REQ-WR-ES-002][r26]；Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | [req-wr-es-002][r99] | 核对 `S-EMERG` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [REQ-WR-ES-003][r27]；Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | [req-wr-es-003][r100] | 核对 `S-EMERG` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [REQ-WR-ES-004][r28]；Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | [req-wr-es-004][r101] | 核对 `S-EMERG` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [REQ-WR-AOS-003][r64]；Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465 | [req-wr-aos-003][r8] | `O-AUDIT` | [原请求恢复场景][r24] |
+| [REQ-WR-AOS-004][r65]；Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928 | [req-wr-aos-004][r97] | 核对 `S-ORDER` 读面与原请求恢复边界 | [原请求恢复场景][r24] |
+| [REQ-WR-AOS-005][r66]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [req-wr-aos-005][r98] | `O-AUDIT` | [原请求恢复场景][r24] |
+| [REQ-WR-MW-003][r70]；Trace refs: O7-REQ-7e2cd84b-9145-4e2f-b3c2-f9c451cec6c5 | [req-wr-mw-003][r102] | `O-AUDIT` | [原请求恢复场景][r24] |
+| [REQ-WR-MW-004][r71]；Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026 | [req-wr-mw-004][r103] | `O-AUDIT` | [原请求恢复场景][r24] |
+| [REQ-WR-MW-005][r72]；Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5 | [req-wr-mw-005][r104] | `O-AUDIT` | [原请求恢复场景][r24] |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -632,3 +632,92 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 [r21]: assets/ui-ux/full-function/economic-targets/frames/E07-recipe-discovery.svg
 [r22]: ../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-conversion
 [r23]: ../../world-runtime/runtime/recipe-substitution-decision-and-conversion.design.md#substitution-persistence
+[r24]: ../../../testing-manual.md#request-recovery-regression
+[r25]: ../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001
+[r26]: ../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-002
+[r27]: ../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-003
+[r28]: ../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-004
+[r29]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorydispose
+[r30]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorychoice
+[r31]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipeversion
+[r32]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipedispose
+[r33]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-backpressure
+[r34]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc22-maintunknown
+[r35]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc25-factorystate
+[r36]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc29-siteadvisory
+[r37]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-001
+[r38]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-002
+[r39]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-003
+[r40]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-004
+[r41]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-005
+[r42]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-006
+[r43]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-007
+[r44]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-008
+[r45]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-009
+[r46]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc20-jobcontinue
+[r47]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc22-maintchoice
+[r48]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc29-sitecompare
+[r49]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipestate
+[r50]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc20-jobdispose
+[r51]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-diagnostic
+[r52]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc23-buildquote
+[r53]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc23-buildpower
+[r54]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subchoice
+[r55]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subsettle
+[r56]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-capacity
+[r57]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-terminal
+[r58]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc27-discover
+[r59]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc30-subcause
+[r60]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-service
+[r61]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-quantum
+[r62]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-cutover
+[r63]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile
+[r64]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-003
+[r65]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-004
+[r66]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005
+[r67]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-fanout
+[r68]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-batch
+[r69]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-join
+[r70]: ../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-003
+[r71]: ../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-004
+[r72]: ../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-005
+[r73]: #t-eco-02-root-sc25-factorydispose
+[r74]: #t-eco-02-root-sc25-factorychoice
+[r75]: #t-eco-04-root-sc24-recipeversion
+[r76]: #t-eco-04-root-sc24-recipedispose
+[r77]: #t-eco-06-req-sc31-001
+[r78]: #t-eco-01-root-sc21-backpressure
+[r79]: #t-eco-02-root-sc22-maintunknown
+[r80]: #t-eco-02-root-sc25-factorystate
+[r81]: #t-eco-03-root-sc29-siteadvisory
+[r82]: #t-eco-03-root-sc29-sitecompare
+[r83]: #t-eco-01-root-sc21-diagnostic
+[r84]: #t-eco-03-root-sc23-buildpower
+[r85]: #t-eco-05-root-sc30-subsettle
+[r86]: #t-eco-01-root-sc21-capacity
+[r87]: #t-eco-01-root-sc21-terminal
+[r88]: #t-eco-04-root-sc27-discover
+[r89]: #t-eco-05-root-sc30-subcause
+[r90]: #t-eco-01-root-sc21-service
+[r91]: #t-eco-01-root-sc21-quantum
+[r92]: #t-eco-01-root-sc21-cutover
+[r93]: #t-eco-04-root-sc28-profile
+[r94]: #t-eco-01-root-sc21-fanout
+[r95]: #t-eco-01-root-sc21-batch
+[r96]: #t-eco-01-root-sc21-join
+[r97]: #t-eco-08-req-wr-aos-004
+[r98]: #t-eco-08-req-wr-aos-005
+[r99]: #t-eco-07-req-wr-es-002
+[r100]: #t-eco-07-req-wr-es-003
+[r101]: #t-eco-07-req-wr-es-004
+[r102]: #t-eco-08-req-wr-mw-003
+[r103]: #t-eco-08-req-wr-mw-004
+[r104]: #t-eco-08-req-wr-mw-005
+[r105]: #t-eco-06-req-sc31-002
+[r106]: #t-eco-06-req-sc31-003
+[r107]: #t-eco-06-req-sc31-004
+[r108]: #t-eco-06-req-sc31-005
+[r109]: #t-eco-06-req-sc31-006
+[r110]: #t-eco-06-req-sc31-007
+[r111]: #t-eco-06-req-sc31-008
+[r112]: #t-eco-06-req-sc31-009

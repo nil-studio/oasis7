@@ -22,24 +22,24 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；[REQ-ENTRY-FREE-002](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-002) | 原情境来源的实际用途采用与独立基线分开，入口/付费便利不造资格 | [全部实际消费者](#reputation-all-consumers) | MW004/CR003 及原 claim/制造/机会/FI/GR authority | 本文件不新增机会、全局权力或成熟阶段前置 |
-| Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；[REQ-ENTRY-FREE-002](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-002) | 采用版本、当前来源及原请求恢复保留历史和已发生义务 | [版本与恢复](#reputation-versioned-adoption) | 原 source/evaluator 与业务消费者/G1 | 关闭投影、重新查询或换主体不补发权益/冲销旧结果 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | 合作参考只接受支持的权威结果，事实、声明和未知可区分 | [来源适配](contextual-reputation-evidence-and-review.design.md#reputation-source) | 两个个人合同 profile、原执行 proof 和 Gameplay 来源白名单 | 任意社会事实、native 旧分数及其他合同 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | 玩家责任与 Agent 行动历史分别归属；控制变化不转移个人记录 | [主体与任期](contextual-reputation-evidence-and-review.design.md#reputation-subject) | 原签署者、身份连续性、历史控制来源 | 组织/岗位、人格出售、继受一般 credential |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | 地点、服务、合同、时间和受众约束不能由查询或文案放宽 | [情境与去重](contextual-reputation-evidence-and-review.design.md#reputation-context) | 原条款与合法受众；经验证的关联关系断言 | 跨世界信用、跨服务信任或独立交易次数奖励 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | 当前相关性按原事实到期；更新不删除责任或刷新原期限 | [寿命与更新](contextual-reputation-evidence-and-review.design.md#reputation-validity) | Gameplay 固定政策、canonical tick、源更正链 | 原债权/凭证期限、历史保留和法定意义 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | 提交前只读展示真实影响与不确定性，不承诺资格或合作结果 | [预览与读面](contextual-reputation-evidence-and-review.design.md#reputation-preview) | 同源查询、受众校验和真实 consumer 登记 | 不补齐所有社交动作 ABI/布局或实际 UI |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | 客观投影错误可纠正；责任争点沿原有限申诉，不能重开事实终态 | [有界复核](contextual-reputation-evidence-and-review.design.md#reputation-correction) | 原来源责任/申诉 authority、原政策窗口 | 新法院、发布者自行裁定他人信誉或惩罚 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | 更正、原请求结果和投影版本同根；未知、重试和恢复不复制修正 | [事务与恢复](contextual-reputation-evidence-and-review.design.md#reputation-recovery) | 统一提交、generation 与原件查询 | 不代签持久化、跨节点或线上验收 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | 咨询结果不转换为机会、治理、claim、工业资格或全球分数 | [消费隔离](contextual-reputation-evidence-and-review.design.md#reputation-consumers) | 各资格/机会原 authority | CR003 的完整世界机会组合与 R&D |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | 缺来源/适配能力时保持未支持，旧历史不能被补造为新信誉 | [兼容与启用](contextual-reputation-evidence-and-review.design.md#reputation-compatibility) | 版本化 institution/query adapter、历史 read 能力 | 不迁移旧 score、不改变旧 social lifecycle |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | 全部已采纳 source 与四主体真实来源，不能以个人 profile 代签 | [reputation-source-families](#reputation-source-families) | 通用形成/服务、原组织/RD/社会/机会 authority | 不认证任意私人 claim |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | 组织/角色与个人/Agent任期分开，旧历史不继承 | [reputation-general-subjects](#reputation-general-subjects) | 历史身份、ordinary mandate 与各原职责接受 | 不凭名字新建岗位或组织共有资产 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | 原扩槽具有完整可达来源及独立基线，保留原阈值 | [reputation-purpose-admission](#reputation-purpose-admission) | immediate_exchange_v2、当前身份/真实资产来源、原取得 authority | 不把只读单位变全局分数/隐藏奖励 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | 所有现有 score 与机会消费者的采用/拒绝和历史边界 | [reputation-all-consumers](#reputation-all-consumers) | claim/制造/治理/native+WASM war、MW/FI/GR | 不新增投票、战力、价格或机会制度 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | 一般主体纠正与原实质争点有界，身份/更新不洗史 | [reputation-full-review](#reputation-full-review) | 原形成/服务/RD/组织/许可/机会程序 | 不重开案件、window或全局保全 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | 采用版本/整个World三态恢复与保留历史 | [reputation-versioned-adoption](#reputation-versioned-adoption) | G1、当前canonical消费者与原source | 不把本地缓存或ACK当世界提交 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | 全闭包预算/覆盖与三入口可独立判真 | [reputation-full-budget](#reputation-full-budget) | source/proof/current-index、API/Agent/Viewer、QA | 未运行容量与真人体验 |
+| Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；[REQ-ENTRY-FREE-002][r3] | 原情境来源的实际用途采用与独立基线分开，入口/付费便利不造资格 | [全部实际消费者][r22] | MW004/CR003 及原 claim/制造/机会/FI/GR authority | 本文件不新增机会、全局权力或成熟阶段前置 |
+| Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；[REQ-ENTRY-FREE-002][r3] | 采用版本、当前来源及原请求恢复保留历史和已发生义务 | [版本与恢复][r23] | 原 source/evaluator 与业务消费者/G1 | 关闭投影、重新查询或换主体不补发权益/冲销旧结果 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | 合作参考只接受支持的权威结果，事实、声明和未知可区分 | [来源适配][r21] | 两个个人合同 profile、原执行 proof 和 Gameplay 来源白名单 | 任意社会事实、native 旧分数及其他合同 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | 玩家责任与 Agent 行动历史分别归属；控制变化不转移个人记录 | [主体与任期][r18] | 原签署者、身份连续性、历史控制来源 | 组织/岗位、人格出售、继受一般 credential |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | 地点、服务、合同、时间和受众约束不能由查询或文案放宽 | [情境与去重][r19] | 原条款与合法受众；经验证的关联关系断言 | 跨世界信用、跨服务信任或独立交易次数奖励 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | 当前相关性按原事实到期；更新不删除责任或刷新原期限 | [寿命与更新][r16] | Gameplay 固定政策、canonical tick、源更正链 | 原债权/凭证期限、历史保留和法定意义 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | 提交前只读展示真实影响与不确定性，不承诺资格或合作结果 | [预览与读面][r20] | 同源查询、受众校验和真实 consumer 登记 | 不补齐所有社交动作 ABI/布局或实际 UI |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | 客观投影错误可纠正；责任争点沿原有限申诉，不能重开事实终态 | [有界复核][r14] | 原来源责任/申诉 authority、原政策窗口 | 新法院、发布者自行裁定他人信誉或惩罚 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | 更正、原请求结果和投影版本同根；未知、重试和恢复不复制修正 | [事务与恢复][r17] | 统一提交、generation 与原件查询 | 不代签持久化、跨节点或线上验收 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | 咨询结果不转换为机会、治理、claim、工业资格或全球分数 | [消费隔离][r15] | 各资格/机会原 authority | CR003 的完整世界机会组合与 R&D |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | 缺来源/适配能力时保持未支持，旧历史不能被补造为新信誉 | [兼容与启用][r11] | 版本化 institution/query adapter、历史 read 能力 | 不迁移旧 score、不改变旧 social lifecycle |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | 全部已采纳 source 与四主体真实来源，不能以个人 profile 代签 | [reputation-source-families][r28] | 通用形成/服务、原组织/RD/社会/机会 authority | 不认证任意私人 claim |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | 组织/角色与个人/Agent任期分开，旧历史不继承 | [reputation-general-subjects][r26] | 历史身份、ordinary mandate 与各原职责接受 | 不凭名字新建岗位或组织共有资产 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | 原扩槽具有完整可达来源及独立基线，保留原阈值 | [reputation-purpose-admission][r27] | immediate_exchange_v2、当前身份/真实资产来源、原取得 authority | 不把只读单位变全局分数/隐藏奖励 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | 所有现有 score 与机会消费者的采用/拒绝和历史边界 | [reputation-all-consumers][r22] | claim/制造/治理/native+WASM war、MW/FI/GR | 不新增投票、战力、价格或机会制度 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | 一般主体纠正与原实质争点有界，身份/更新不洗史 | [reputation-full-review][r29] | 原形成/服务/RD/组织/许可/机会程序 | 不重开案件、window或全局保全 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | 采用版本/整个World三态恢复与保留历史 | [reputation-versioned-adoption][r23] | G1、当前canonical消费者与原source | 不把本地缓存或ACK当世界提交 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | 全闭包预算/覆盖与三入口可独立判真 | [reputation-full-budget][r30] | source/proof/current-index、API/Agent/Viewer、QA | 未运行容量与真人体验 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -51,7 +51,7 @@
 | 社会动作预览 | [kernel/social.rs](../../../crates/oasis7_simulator/src/kernel/social.rs) 的 publish/edge quote 使用固定 `positive`，surface 由 schema 文本包含词推导；[Viewer 转接](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/social_quote.rs) 读取并转发 kernel quote | 不是资格变化或真实 consumer 计算；不能把固定文案导入本专题的结果 |
 | 原社会生命周期 | [局部设计](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.design.md#social-lifecycle-design) 已明确五项修复；本基线 `apply_challenge_social_fact` 仍先锁 stake 再查事实，`apply_adjudicate_social_fact` 未检查当前必须 Challenged | 属于已有目标的实现缺口；本设计不修改社会动作状态机，不靠它建立已确认履约事实 |
 | Runtime 旧分数 | [economic_contract_publication.rs](../../../crates/oasis7_world_state/src/world/economic_contract_publication.rs) 与 [alliance_war_publication.rs](../../../crates/oasis7_world_state/src/world/alliance_war_publication.rs) 写 `reputation_scores` | 旧分数不是本 profile 的情境事实，也没有可逆还原的逐项来源；不导入、不换算、不清零旧历史 |
-| 旧分数的真实消费者 | [governance_identity_snapshot_for_agent](../../../crates/oasis7_world_state/src/state.rs)、[Agent claim quote](../../../crates/oasis7_runtime/src/world/agent_claims.rs)、[工业制造资格](../../../crates/oasis7_world_state/src/world_rules/industrial.rs) 读取旧 score；[native war](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) 与 [WASM war](../../../crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/lib.rs) 还读取联盟成员累计 score 作战力 | 全部四类进入 §10.4 清单；目标用途选择不代表当前读取已改。serialize、snapshot 和 Viewer 转发只承接原结果，不是另一份准入 authority |
+| 旧分数的真实消费者 | [governance_identity_snapshot_for_agent](../../../crates/oasis7_world_state/src/state.rs)、[Agent claim quote](../../../crates/oasis7_runtime/src/world/agent_claims.rs)、[工业制造资格](../../../crates/oasis7_world_state/src/world_rules/industrial.rs) 读取旧 score；[native war][r24] 与 [WASM war][r13] 还读取联盟成员累计 score 作战力 | 全部四类进入 §10.4 清单；目标用途选择不代表当前读取已改。serialize、snapshot 和 Viewer 转发只承接原结果，不是另一份准入 authority |
 | 允许的目标来源 | 原 [即时交换](agent-mediated-contract-formation.design.md#contract-formation-commit) 与 [供能结算](checkpoint-power-service-fulfillment.design.md#service-checkpoint-settlement) 已定义 v1 receipt；本轮通用形成、服务和 RD 扩展另有完整目标。native Settle 当前仍为 creator→counterparty 单腿并写原 delta | 不把旧单腿或旧 v1 无声誉奖励条款拼成新取得资格；新正向来源仅 §10.3 明确披露用途的 immediate_exchange_v2。真实 adapter、原件、历史身份/受众和全入口采用仍待实现 |
 | 本专题投影/复核 | 未找到已实现的本 profile、完整 source adapter 或专用验收 | 本文定义目标与方法；不宣称任何当前入口已能产生本专题有效记录 |
 
@@ -109,7 +109,7 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
 | --- | --- | --- |
 | `personal_principal` | 原合同中经验证的个人签署主体，以及其当时承担的确切责任/履行结果 | 不把原个人责任写给后来的 Agent owner，也不把个人历史转给组织 |
 | `agent_history` | 同一 Agent 稳定身份、当时控制来源/任期、实际参与动作及原责任主体引用 | Agent 历史继续可追溯；必须标出控制任期，不能展示为现 owner 的个人表现 |
-| `organization` / `role` | 原 v1 不支持；后继按 [完整主体](#reputation-general-subjects)接收真实来源 | v1 返回 `unsupported_subject_kind`；后继不得因此跳过已采纳组织/岗位。两版都不能以 Location、成员 Agent 或角色名称代替 |
+| `organization` / `role` | 原 v1 不支持；后继按 [完整主体][r26]接收真实来源 | v1 返回 `unsupported_subject_kind`；后继不得因此跳过已采纳组织/岗位。两版都不能以 Location、成员 Agent 或角色名称代替 |
 
 任期使用原 authority 的身份来源、generation/revision 与可核验起止，逻辑上表示为 `control_epoch_ref`；不假定当前代码已有同名字段。不能仅凭 Agent ID、当前 owner 或客户端日期反推原责任。原合同已有显式供方继受时按原 provider 段归属，新供方只承接其已同意的未来范围；旧失约、价款来源和补救事实仍指向原责任主体。
 
@@ -165,7 +165,7 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
 
 预览必须说明哪些记录会改变、变更依据、源责任是否仍待决、补证/原申诉是否可用、观察 root、期限与当前 blocker。v1 的明确效果只有咨询展示和已提交的客观纠正；合作、治理、claim、工业资格和机会分配均为未连接的消费面。没有真实消费者依据时显示 `not_connected` 或 unknown，不输出“合作机会提升”“会取得资格”或从正负权重推导效果。
 
-任意社交 publish/challenge/edge 请求仍沿 [原社交预览合同](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md#11-玩家侧社会动作后果预览)处理。本专题只给出其不得被误当本咨询来源或资格变化的接缝，不声称重做了所有社交动作的预览。原字段 `cooperation_opportunity_delta=positive` 和 schema 文本只能作为旧表面的历史实现事实，不是本设计可信预览输入。
+任意社交 publish/challenge/edge 请求仍沿 [原社交预览合同][r6]处理。本专题只给出其不得被误当本咨询来源或资格变化的接缝，不声称重做了所有社交动作的预览。原字段 `cooperation_opportunity_delta=positive` 和 schema 文本只能作为旧表面的历史实现事实，不是本设计可信预览输入。
 
 只读请求不得预留资源、扣费、改变声誉、建立申诉/合同、添加关系边或发出世界动作。可读摘要至少显示：谁/哪个 Agent/什么任期、什么地点和服务、具体结果与数量、何时发生、来源/当前核对状态、有效期、关联补救、原件和实际下一步。字段被受众权限遮蔽时必须显示覆盖限制，不以遮蔽当不存在；历史参与者可依原授权读原事，不因此得到现 owner 的余额、私有目标或新写权。
 
@@ -229,7 +229,7 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
 
 允许消费者只有合作前咨询读面与客观投影纠正。无任何 adapter 将本 profile 输出写入 `reputation_scores`、治理 vote cap、Agent claim tier、制造资格、价格/税费、pioneer priority、区域许可或稀缺机会。即使所有记录当前有效，消费者也只能据此解释历史；后续是否合作仍走当前授权和原合同形成。
 
-[成熟世界认可/机会](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#prd-game-015-recognition-opportunity)有独立的资格、用途、容量和一次结算合同。原 v1 没有这个边；后继的具体同源接收、授权、范围、重验及拒绝由 [全消费者表](#reputation-all-consumers)明确，不能仅凭一次咨询变成机会分配。
+[成熟世界认可/机会](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#prd-game-015-recognition-opportunity)有独立的资格、用途、容量和一次结算合同。原 v1 没有这个边；后继的具体同源接收、授权、范围、重验及拒绝由 [全消费者表][r22]明确，不能仅凭一次咨询变成机会分配。
 
 原合同受众继续限制披露。相同主体之间、历史当事人与新 owner、个人与 Agent 视图的权限分别核验；不因“信誉公开”扩大到私有余额、控制关系原件、私人模型提示或完整对手材料。关联关系只给最小适用断言，不暴露非必要个人资料。无权读取的行显示不可核实覆盖限制，不能补写正面/负面结论。
 
@@ -247,10 +247,10 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
 
 | 场景 | 环境、输入与刺激 | 预期响应及判据 | 验证入口 | 当前范围 |
 | --- | --- | --- | --- | --- |
-| 真实来源与隔离 | 独立候选 world，两个个人合同 profile 与旧 native/social 对照 | 允许来源逐字段核对；伪来源和跨主体/情境拒绝 | [REP01](../../testing/manual/contextual-reputation-acceptance.manual.md#rep01-source) | 目标，未运行 |
-| 期限与恢复 | 固定政策、边界 tick、晚索引、修复、失联与 restart | 原寿命不刷新；unknown 不变无效果；同一纠正只生效一次 | [REP05](../../testing/manual/contextual-reputation-acceptance.manual.md#rep05-correction) | 目标，未运行 |
-| 容量与分页 | 恰好/超过 refs、bytes、page 和依赖批上限 | 有界拒绝/续查，覆盖态准确，原事实不被截断或隐藏 | [REP07](../../testing/manual/contextual-reputation-acceptance.manual.md#rep07-recovery) | 目标，未运行 |
-| 玩家可理解性 | 目标入口、原记录与补救/更正并存 | 能区分事实、责任、时效和未支持消费，不把参考当保证 | [REP08](../../testing/manual/contextual-reputation-acceptance.manual.md#rep08-consumers) | 需真人证据 |
+| 真实来源与隔离 | 独立候选 world，两个个人合同 profile 与旧 native/social 对照 | 允许来源逐字段核对；伪来源和跨主体/情境拒绝 | [REP01][r12] | 目标，未运行 |
+| 期限与恢复 | 固定政策、边界 tick、晚索引、修复、失联与 restart | 原寿命不刷新；unknown 不变无效果；同一纠正只生效一次 | [REP05][r8] | 目标，未运行 |
+| 容量与分页 | 恰好/超过 refs、bytes、page 和依赖批上限 | 有界拒绝/续查，覆盖态准确，原事实不被截断或隐藏 | [REP07][r10] | 目标，未运行 |
+| 玩家可理解性 | 目标入口、原记录与补救/更正并存 | 能区分事实、责任、时效和未支持消费，不把参考当保证 | [REP08][r5] | 需真人证据 |
 
 本专题不新增延迟/吞吐 SLO，不从一个 fixture 推断大世界容量。索引按 subject/context/origin 有界查询，不为每次咨询扫描全世界完整历史。写入/索引容量不足时保持明确不完整或不可写，已有合法历史和纠错依据不能被新请求挤掉。
 
@@ -282,8 +282,8 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。采用 [完整 Gamepla
 | 一般组织签约及岗位 | [普通 typed signing clause / mandate](agent-mediated-contract-formation.design.md#contract-formation-principals-mandates)、原组织登记/章程、角色/职责任期、所承担 family 的完整上述来源 | 单独 OC grant、passed、成员名字、职位或 Agent ID 不产生代表权。岗位既可来自原合法任命/mandate，也可来自事前同意的具体服务/RD 工作角色，必须标明该来源，不能虚构一般公职 |
 | 原组织托管返还 | [原 orgrep-source](organization-custody-role-reputation.design.md#orgrep-source)的 registration/deposit/handoff/两条真实返还路径、asset ledger 和 commit | 保持 appointment_direct 与 delegated_term 的原分界；岗位只接原合法 delegated 结果。继续原事项/任期当前性及一次缓存校正，不套 600 tick 或新世界 correction |
 | 多方/组织 R&D | [原 charter/epoch](rd-charter-provenance-and-share-transfer.design.md#rd-charter-membership-epochs)、事前角色/接受、[真实工作/来源](rd-charter-provenance-and-share-transfer.design.md#rd-contribution-source)、原贡献/使用权/经济向量/current rights 与原程序 | 贡献、可使用、当前 holder、已付和个人 credential 分开；历史 Agent provenance 永久链接但不成为永久资格。退出/代表变化不重绑旧贡献；源权利缺失不能靠贡献认定填补 |
-| 社会声明与关系 | [原五动作账本/预览](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md#11-玩家侧社会动作后果预览)的原作者、typed 主体、声明/关系、lifecycle/backing、TTL 和源可读性 | 仅作为带状态的声明；Confirmed、confidence、发布者或存在的引用不证明履约真伪。没有适配语义时只保留原声明，不转入资格证据 |
-| 认可/机会、区域/治理 | 原 program/申请/审核/有效决定/原事项 scope/期限/receipt 与可合法更正链；[机会实际使用](recognition-opportunity-settlement.design.md)仍是原消费者 | 只说明哪个原主体在何范围得到/使用何认可或权利；不从来源索引发行 capacity、许可、投票或新优先级 |
+| 社会声明与关系 | [原五动作账本/预览][r6]的原作者、typed 主体、声明/关系、lifecycle/backing、TTL 和源可读性 | 仅作为带状态的声明；Confirmed、confidence、发布者或存在的引用不证明履约真伪。没有适配语义时只保留原声明，不转入资格证据 |
+| 认可/机会、区域/治理 | 原 program/申请/审核/有效决定/原事项 scope/期限/receipt 与可合法更正链；[机会实际使用][r25]仍是原消费者 | 只说明哪个原主体在何范围得到/使用何认可或权利；不从来源索引发行 capacity、许可、投票或新优先级 |
 | legacy 单腿与累计数 | native 单腿原 terms/当时接受、真实 creator→counterparty 资源/税费/receipt 可作带旧制度标签的历史；delta/expiry 仍按原世界语义保留 | 不伪双腿、不把 expiry 变独立责任判决；它与 war/setter/汇总数字均不生成新用途单位。无法核验的旧数字只说明存在该旧值，不能拆出虚构记录 |
 
 完整来源闭包还须包含 world/branch、canonical object/version、原事实 tick、当前核对 cut、原签署/mandate/资产与控制来源、当前有权更正及程序状态、真实适用地点或事项 scope、原受众与当前读者授权。原受众不公开的来源可由受权 authority 验证并给必要的最小断言；断言须绑定原对象/cut/谓词/版本，不是模块自签“可信”。受众遮蔽但未提供完整合法断言为 coverage unknown，不把过滤后空集当无记录。每种实际 deployed source/consumer 都登记 exact schema/version/selectors 与验证器，不通过名字猜语义；不存在的 adapter 是实施缺口，未来新制度仍须其原产品采纳。
@@ -319,7 +319,7 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。数值和采用范围�
 <a id="reputation-all-consumers"></a>
 ### 10.4 全部实际消费者、独立基线与迁移
 
-Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；本节接收[FREE002 原迁移范围](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-002)中由情境声誉承担的来源与用途组合。进入、便利付款、在线、外部参与或自述本身不能产生本设计要求的正式 source，也不能代替各消费者的当前采用与原世界准入。真实世界行动仍按其原合同形成结果；只有已明确采用的用途消费相应来源。原首槽/普通物流等独立路线不增加认可前置，MW004 的成熟阶段条件也不被搬成普通 claim/制造的额外门槛。
+Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；本节接收[FREE002 原迁移范围][r3]中由情境声誉承担的来源与用途组合。进入、便利付款、在线、外部参与或自述本身不能产生本设计要求的正式 source，也不能代替各消费者的当前采用与原世界准入。真实世界行动仍按其原合同形成结果；只有已明确采用的用途消费相应来源。原首槽/普通物流等独立路线不增加认可前置，MW004 的成熟阶段条件也不被搬成普通 claim/制造的额外门槛。
 
 Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
 
@@ -328,8 +328,8 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
 | [claim 经济合同](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md)、[成本/阈值设计](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-economy-001) | §10.3 唯一取得 basis；保持 10/25、1/2/3、原计价/资金/维护与共享容量；原首槽独立路不需先刷合作 | quote/confirm/所有 direct 或自动 Claim writer 同一 authority。legacy aggregate、war、setter、source unknown 不给新高档；既有 claim/债务/已发生费用保留 |
 | [制造确认与预留](agent-industrial-manufacturing.design.md#des-agent-mfg-002)、[真实交付](agent-industrial-manufacturing.design.md#des-agent-mfg-004) | 与普通 claim 完全同一 basis 和共享去重容量；原工厂、材料、电力、OC、时长及交付规则继续 | 只改 quote 或只算 claim targets 均不合格。最后提交原子替换预留而不多开一个空槽；资格降档只按原有界等候/终结 |
 | [普通治理](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)及 [票权预览](../../game/gameplay/gameplay-war-politics-mvp-baseline.design.md#des-war-politics-002) | 本轮明确不采用经济/war/咨询作新政治加成；在原 active/warmup/stake/min/max 条件下，仅 reputation 分量为未采用的 0 | current identity/stake 缺失仍拒绝。旧 proposal 的冻结 snapshot、原票权/投票照原版本，不回写历史；新采用须治理自己的明确政策，不能复制 acquisition 单位 |
-| [native war](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs)与 [WASM war](../../../crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/lib.rs) | 两条旧 members*10 + reputation/10 等完整路径留在 legacy manifest/历史回放；本轮不据咨询开启新 war 机制 | [原战争预览](../../game/gameplay/gameplay-war-politics-mvp-baseline.design.md#des-war-politics-001)仍如实披露实际激活旧版本，不伪装已迁移。新正式 CR003 采用遵守 War Defer/原冲突 authority，不用 global 数充当战斗依据 |
-| [地方交付认可及有限物流机会](recognition-opportunity-settlement.design.md) | 同源 receipt 索引可供 program 原审核核验，但原预声明用途、成熟/审核、普通与认可共享容量、原轮次及 claim/Use/完成仍由机会 authority 决定 | 情境 source 不能代替 recognition。无认可走原普通路径；未知不增发/重排/延长。组织视图不变组织代理领取资格，原后果/恢复照 MW004 |
+| [native war][r24]与 [WASM war][r13] | 两条旧 members*10 + reputation/10 等完整路径留在 legacy manifest/历史回放；本轮不据咨询开启新 war 机制 | [原战争预览](../../game/gameplay/gameplay-war-politics-mvp-baseline.design.md#des-war-politics-001)仍如实披露实际激活旧版本，不伪装已迁移。新正式 CR003 采用遵守 War Defer/原冲突 authority，不用 global 数充当战斗依据 |
+| [地方交付认可及有限物流机会][r25] | 同源 receipt 索引可供 program 原审核核验，但原预声明用途、成熟/审核、普通与认可共享容量、原轮次及 claim/Use/完成仍由机会 authority 决定 | 情境 source 不能代替 recognition。无认可走原普通路径；未知不增发/重排/延长。组织视图不变组织代理领取资格，原后果/恢复照 MW004 |
 | pioneer/FI 优先、GR 区域/设施、工业准入/许可/价格 | 使用原 FI 与 [区域能力](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md)的独立确切 rights/source/current gates | 本轮没有声誉 bonus、折价、免税、发行或自动容量；原优先权是否可转让沿其自己制度，generic recognition/个人 credential 不跟转 |
 | 合作咨询、岗位/组织任职比较、RD/服务续作 | 读取相应真实来源及旧任期；新签署仍按当前 mandate/费用/范围和全部必需方接受 | 咨询不自动发 offer、任命、继受、排序或惩罚；旧作者/holder/负责人都不是当前执行权 |
 
@@ -353,7 +353,7 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
 <a id="reputation-versioned-adoption"></a>
 ### 10.6 版本、提交与持续恢复
 
-Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；承接[FREE002 的历史与恢复边界](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-002)。认可、咨询或当前用途失效仅按本节原采用及业务规则影响后续行为；原事实、已发生费用、有效义务和当前合法读取分别保留。重新进入、换提供者、换主体视图、重新索引或恢复授权均不成为第二份来源或新的世界权利，具体下一步仍由原消费者依当前资格与原 operation 结果决定。
+Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；承接[FREE002 的历史与恢复边界][r3]。认可、咨询或当前用途失效仅按本节原采用及业务规则影响后续行为；原事实、已发生费用、有效义务和当前合法读取分别保留。重新进入、换提供者、换主体视图、重新索引或恢复授权均不成为第二份来源或新的世界权利，具体下一步仍由原消费者依当前资格与原 operation 结果决定。
 
 来源、咨询投影、当前采用 basis 和真正取得/投票/机会世界效果是四份不同事实。只读重算不更新全局 score、业务余额、原资源 hold、世界资格或新 receipt；若需更新派生缓存，在受控服务本地 CAS，失败可丢弃该未发布缓存而不能改变 source。需要原 v1 durable correction 的操作仍按 §7 同根提交。当前 basis 必须在原消费者 effect 事务内重验，不把缓存 CAS 当 canonical 取得事实。
 
@@ -381,24 +381,24 @@ Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；承接[FREE002 的历�
 
 | 上游要求与验收 | 本设计条款 | 独立 obligation | 验证方法 / candidate / layer | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；[REQ-ENTRY-FREE-002](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-002) | [全部实际消费者](#reputation-all-consumers) | 真实采用才影响对应当前用途，咨询/入口不绕原资格与独立路 | [REP11](../../testing/manual/contextual-reputation-acceptance.manual.md#rep11-consumers)：固定候选实际 manifest 全消费者，联合 REP10 原取得边界及地方机会原 Use；缺 source/消费者保留未知 | 实际采用/未采用/未知、原世界效果与独立基线对照 | 固定表不代签新增未来插件，咨询不发 offer/任命/资产 |
-| Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；[REQ-ENTRY-FREE-002](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-002) | [版本与恢复](#reputation-versioned-adoption) | 更正/失效与当前用途分开，未知和版本变化不洗史或重执行 | [REP12](../../testing/manual/contextual-reputation-acceptance.manual.md#rep12-review-recovery)：同候选 source/投影/业务/World 四层故障，当前/历史读权与原件/窗口复核 | 原请求/结果、旧任期/义务、合法恢复与无第二效果 | 未运行持久化或真实 consumer 不声明通过，普通丢 ACK 不等于全 World unknown |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | [来源适配](contextual-reputation-evidence-and-review.design.md#reputation-source) | 来源真实、完整且可读，不从声明造信誉 | [REP01](../../testing/manual/contextual-reputation-acceptance.manual.md#rep01-source)；固定候选，required 来源合同，full 真实执行来源；未执行 | 源 receipt/proof、字段对照与拒绝零差分 | 未支持合同、所有 social schema |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | [主体与任期](contextual-reputation-evidence-and-review.design.md#reputation-subject) | 原责任、Agent 历史、换 owner 和继受分开 | [REP02](../../testing/manual/contextual-reputation-acceptance.manual.md#rep02-subject)；固定身份与控制历史，required；未执行 | 个人/Agent 投影、权限及 provider 段 | 组织/岗位正式支持 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | [情境与去重](contextual-reputation-evidence-and-review.design.md#reputation-context) | 不跨情境，不把拆分/循环/转载变独立经验 | [REP03](../../testing/manual/contextual-reputation-acceptance.manual.md#rep03-context)；固定 source lineage，required；未执行 | 原单位覆盖、唯一 origin、关联断言及拒绝 | 全网防女巫、玩法平衡 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | [寿命与更新](contextual-reputation-evidence-and-review.design.md#reputation-validity) | 到期、晚索引与补救不洗掉历史或延长期限 | [REP04](../../testing/manual/contextual-reputation-acceptance.manual.md#rep04-validity)；固定时钟/政策，required；未执行 | 边界 tick、原/补救来源与更新链 | 现实天数或历史回收策略 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | [预览与读面](contextual-reputation-evidence-and-review.design.md#reputation-preview) | 预览只读且不虚构 surface 效果 | [REP06](../../testing/manual/contextual-reputation-acceptance.manual.md#rep06-preview)；同 root API/Agent/Viewer，required；未执行 | 前后业务 diff、coverage、当前/历史表述 | 全社交预览或实际 UI 可用 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | [有界复核](contextual-reputation-evidence-and-review.design.md#reputation-correction) | 客观纠错可重现，责任申诉不越权/续窗 | [REP05](../../testing/manual/contextual-reputation-acceptance.manual.md#rep05-correction)；同来源和请求矩阵，required；未执行 | 原请求、唯一 diff/receipt、原程序路由 | 一般裁决与 R&D 归因 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | [事务与恢复](contextual-reputation-evidence-and-review.design.md#reputation-recovery) | 同根、去重、未知及原依赖可恢复 | [REP07](../../testing/manual/contextual-reputation-acceptance.manual.md#rep07-recovery)；固定候选，required + full 故障/持久化；未执行 | 前后 commitment、故障点、原件和恢复 diff | 未运行的故障域与跨节点能力 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | [消费隔离](contextual-reputation-evidence-and-review.design.md#reputation-consumers) | 不影响旧 score/治理/claim/工业与机会 | [REP08](../../testing/manual/contextual-reputation-acceptance.manual.md#rep08-consumers)；required consumer 对照，full 正式入口；未执行 | 所有登记 consumer 的零变化及真人理解记录 | 全部旧制度修复、完整机会组合 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | [兼容与启用](contextual-reputation-evidence-and-review.design.md#reputation-compatibility) | 未支持来源不回填，旧历史与新纠正可区分 | [REP08](../../testing/manual/contextual-reputation-acceptance.manual.md#rep08-consumers)；版本/禁用/回滚对照，required + full；未执行 | profile/adapter 清单、历史读取与无伪迁移 | SC32 pilot、部署或发行 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | [reputation-source-families](#reputation-source-families) | 全部已采纳 source 与四主体真实来源，不能以个人 profile 代签 | [REP09](../../testing/manual/contextual-reputation-acceptance.manual.md#rep09-all-subjects)；实际全族来源与逐字段映射、错误授权/旧任期正反例；同候选实际来源/消费者，required + full，未执行 | 真实生产者/原件、主体和受众、零伪事实 | 不认证任意私人 claim |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | [reputation-general-subjects](#reputation-general-subjects) | 组织/角色与个人/Agent任期分开，旧历史不继承 | [REP09](../../testing/manual/contextual-reputation-acceptance.manual.md#rep09-all-subjects)；多方组织实际签署/换代表/退出、同 origin 四视图；同候选实际来源/消费者，required + full，未执行 | 原 mandate、source owner 和控制/工作任期 | 不凭名字新建岗位或组织共有资产 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | [reputation-purpose-admission](#reputation-purpose-admission) | 原扩槽具有完整可达来源及独立基线，保留原阈值 | [REP10](../../testing/manual/contextual-reputation-acceptance.manual.md#rep10-acquisition)；5真实独立对手，0/10/25、窗口/退款/更正/共享owner/unknown及全写口；同候选实际来源/消费者，required + full，未执行 | 原双腿/费用/采用签署、独立计算与实际cap行为 | 不把只读单位变全局分数/隐藏奖励 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | [reputation-all-consumers](#reputation-all-consumers) | 所有现有 score 与机会消费者的采用/拒绝和历史边界 | [REP11](../../testing/manual/contextual-reputation-acceptance.manual.md#rep11-consumers)；当前完整manifest清单、治理旧snapshot与独立stake、机会真实Use；同候选实际来源/消费者，required + full，未执行 | 全消费者对照、原业务效果及未接入明确边界 | 不新增投票、战力、价格或机会制度 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | [reputation-full-review](#reputation-full-review) | 一般主体纠正与原实质争点有界，身份/更新不洗史 | [REP12](../../testing/manual/contextual-reputation-acceptance.manual.md#rep12-review-recovery)；本层客观纠错与原有限程序分流、当前/历史权限及unknown；同候选实际来源/消费者，required + full，未执行 | 原请求/期限、原程序authority、原件/更正闭包 | 不重开案件、window或全局保全 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003) | [reputation-versioned-adoption](#reputation-versioned-adoption) | 采用版本/整个World三态恢复与保留历史 | [REP12](../../testing/manual/contextual-reputation-acceptance.manual.md#rep12-review-recovery)；来源/采用/真实effect四层故障和精确原请求恢复；同候选实际来源/消费者，required + full，未执行 | 原候选/决定、隔离范围、已提交历史不变 | 不把本地缓存或ACK当世界提交 |
-| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003) | [reputation-full-budget](#reputation-full-budget) | 全闭包预算/覆盖与三入口可独立判真 | [REP13](../../testing/manual/contextual-reputation-acceptance.manual.md#rep13-composition)；上界/上界+1、最后更正页、全组合来源与正式读面；同候选实际来源/消费者，required + full，未执行 | 实际工作量/拒绝、完整coverage和逐方法结果 | 未运行容量与真人体验 |
+| Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；[REQ-ENTRY-FREE-002][r3] | [全部实际消费者][r22] | 真实采用才影响对应当前用途，咨询/入口不绕原资格与独立路 | [REP11][r9]：固定候选实际 manifest 全消费者，联合 REP10 原取得边界及地方机会原 Use；缺 source/消费者保留未知 | 实际采用/未采用/未知、原世界效果与独立基线对照 | 固定表不代签新增未来插件，咨询不发 offer/任命/资产 |
+| Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；[REQ-ENTRY-FREE-002][r3] | [版本与恢复][r23] | 更正/失效与当前用途分开，未知和版本变化不洗史或重执行 | [REP12][r4]：同候选 source/投影/业务/World 四层故障，当前/历史读权与原件/窗口复核 | 原请求/结果、旧任期/义务、合法恢复与无第二效果 | 未运行持久化或真实 consumer 不声明通过，普通丢 ACK 不等于全 World unknown |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | [来源适配][r21] | 来源真实、完整且可读，不从声明造信誉 | [REP01][r12]；固定候选，required 来源合同，full 真实执行来源；未执行 | 源 receipt/proof、字段对照与拒绝零差分 | 未支持合同、所有 social schema |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | [主体与任期][r18] | 原责任、Agent 历史、换 owner 和继受分开 | [REP02](../../testing/manual/contextual-reputation-acceptance.manual.md#rep02-subject)；固定身份与控制历史，required；未执行 | 个人/Agent 投影、权限及 provider 段 | 组织/岗位正式支持 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | [情境与去重][r19] | 不跨情境，不把拆分/循环/转载变独立经验 | [REP03](../../testing/manual/contextual-reputation-acceptance.manual.md#rep03-context)；固定 source lineage，required；未执行 | 原单位覆盖、唯一 origin、关联断言及拒绝 | 全网防女巫、玩法平衡 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | [寿命与更新][r16] | 到期、晚索引与补救不洗掉历史或延长期限 | [REP04](../../testing/manual/contextual-reputation-acceptance.manual.md#rep04-validity)；固定时钟/政策，required；未执行 | 边界 tick、原/补救来源与更新链 | 现实天数或历史回收策略 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | [预览与读面][r20] | 预览只读且不虚构 surface 效果 | [REP06](../../testing/manual/contextual-reputation-acceptance.manual.md#rep06-preview)；同 root API/Agent/Viewer，required；未执行 | 前后业务 diff、coverage、当前/历史表述 | 全社交预览或实际 UI 可用 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | [有界复核][r14] | 客观纠错可重现，责任申诉不越权/续窗 | [REP05][r8]；同来源和请求矩阵，required；未执行 | 原请求、唯一 diff/receipt、原程序路由 | 一般裁决与 R&D 归因 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | [事务与恢复][r17] | 同根、去重、未知及原依赖可恢复 | [REP07][r10]；固定候选，required + full 故障/持久化；未执行 | 前后 commitment、故障点、原件和恢复 diff | 未运行的故障域与跨节点能力 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | [消费隔离][r15] | 不影响旧 score/治理/claim/工业与机会 | [REP08][r5]；required consumer 对照，full 正式入口；未执行 | 所有登记 consumer 的零变化及真人理解记录 | 全部旧制度修复、完整机会组合 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | [兼容与启用][r11] | 未支持来源不回填，旧历史与新纠正可区分 | [REP08][r5]；版本/禁用/回滚对照，required + full；未执行 | profile/adapter 清单、历史读取与无伪迁移 | SC32 pilot、部署或发行 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | [reputation-source-families][r28] | 全部已采纳 source 与四主体真实来源，不能以个人 profile 代签 | [REP09][r7]；实际全族来源与逐字段映射、错误授权/旧任期正反例；同候选实际来源/消费者，required + full，未执行 | 真实生产者/原件、主体和受众、零伪事实 | 不认证任意私人 claim |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | [reputation-general-subjects][r26] | 组织/角色与个人/Agent任期分开，旧历史不继承 | [REP09][r7]；多方组织实际签署/换代表/退出、同 origin 四视图；同候选实际来源/消费者，required + full，未执行 | 原 mandate、source owner 和控制/工作任期 | 不凭名字新建岗位或组织共有资产 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | [reputation-purpose-admission][r27] | 原扩槽具有完整可达来源及独立基线，保留原阈值 | [REP10](../../testing/manual/contextual-reputation-acceptance.manual.md#rep10-acquisition)；5真实独立对手，0/10/25、窗口/退款/更正/共享owner/unknown及全写口；同候选实际来源/消费者，required + full，未执行 | 原双腿/费用/采用签署、独立计算与实际cap行为 | 不把只读单位变全局分数/隐藏奖励 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | [reputation-all-consumers][r22] | 所有现有 score 与机会消费者的采用/拒绝和历史边界 | [REP11][r9]；当前完整manifest清单、治理旧snapshot与独立stake、机会真实Use；同候选实际来源/消费者，required + full，未执行 | 全消费者对照、原业务效果及未接入明确边界 | 不新增投票、战力、价格或机会制度 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | [reputation-full-review][r29] | 一般主体纠正与原实质争点有界，身份/更新不洗史 | [REP12][r4]；本层客观纠错与原有限程序分流、当前/历史权限及unknown；同候选实际来源/消费者，required + full，未执行 | 原请求/期限、原程序authority、原件/更正闭包 | 不重开案件、window或全局保全 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[AC-WR-CR-003][r2] | [reputation-versioned-adoption][r23] | 采用版本/整个World三态恢复与保留历史 | [REP12][r4]；来源/采用/真实effect四层故障和精确原请求恢复；同候选实际来源/消费者，required + full，未执行 | 原候选/决定、隔离范围、已提交历史不变 | 不把本地缓存或ACK当世界提交 |
+| Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；[REQ-WR-CR-003][r1] | [reputation-full-budget][r30] | 全闭包预算/覆盖与三入口可独立判真 | [REP13](../../testing/manual/contextual-reputation-acceptance.manual.md#rep13-composition)；上界/上界+1、最后更正页、全组合来源与正式读面；同候选实际来源/消费者，required + full，未执行 | 实际工作量/拒绝、完整coverage和逐方法结果 | 未运行容量与真人体验 |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -410,3 +410,34 @@ Trace refs: O7-REQ-dc05d050-6c0c-4dbd-bffc-a5314c6f133e；承接[FREE002 的历�
 | 需要真实 source adapter、历史身份与受众证明 | 原目标 receipt 尚未完整交付；没有这些输入不能形成有效信誉 | 两个合同实现 owner / QA；实现后以实际提交和原件完成 REP01–08 |
 | 四类旧 score 消费者明确迁移与历史分界 | 保留旧回放/冻结 proposal；新取得只读用途源有真实正向路径，不把一般声誉跨域消费 | Gameplay 与原 claim/制造/治理/war owner；REP10–13与各原消费者联验，数值平衡未验证 |
 | 后继完整来源/主体/消费者与组织多方 RD | 原要求采用的能力按本文及直接原合同完成设计；任意声明真伪认证、现实无关联证明不属于目标 | Runtime/Viewer/Agent/QA；真实 producer、适配、正式入口与独立组合证据仍待实现，不把未实现改成不适用 |
+
+[r1]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003
+[r2]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003
+[r3]: ../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-002
+[r4]: ../../testing/manual/contextual-reputation-acceptance.manual.md#rep12-review-recovery
+[r5]: ../../testing/manual/contextual-reputation-acceptance.manual.md#rep08-consumers
+[r6]: ../../world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md#11-玩家侧社会动作后果预览
+[r7]: ../../testing/manual/contextual-reputation-acceptance.manual.md#rep09-all-subjects
+[r8]: ../../testing/manual/contextual-reputation-acceptance.manual.md#rep05-correction
+[r9]: ../../testing/manual/contextual-reputation-acceptance.manual.md#rep11-consumers
+[r10]: ../../testing/manual/contextual-reputation-acceptance.manual.md#rep07-recovery
+[r11]: contextual-reputation-evidence-and-review.design.md#reputation-compatibility
+[r12]: ../../testing/manual/contextual-reputation-acceptance.manual.md#rep01-source
+[r13]: ../../../crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/lib.rs
+[r14]: contextual-reputation-evidence-and-review.design.md#reputation-correction
+[r15]: contextual-reputation-evidence-and-review.design.md#reputation-consumers
+[r16]: contextual-reputation-evidence-and-review.design.md#reputation-validity
+[r17]: contextual-reputation-evidence-and-review.design.md#reputation-recovery
+[r18]: contextual-reputation-evidence-and-review.design.md#reputation-subject
+[r19]: contextual-reputation-evidence-and-review.design.md#reputation-context
+[r20]: contextual-reputation-evidence-and-review.design.md#reputation-preview
+[r21]: contextual-reputation-evidence-and-review.design.md#reputation-source
+[r22]: #reputation-all-consumers
+[r23]: #reputation-versioned-adoption
+[r24]: ../../../crates/oasis7_runtime/src/world/gameplay_loop.rs
+[r25]: recognition-opportunity-settlement.design.md
+[r26]: #reputation-general-subjects
+[r27]: #reputation-purpose-admission
+[r28]: #reputation-source-families
+[r29]: #reputation-full-review
+[r30]: #reputation-full-budget

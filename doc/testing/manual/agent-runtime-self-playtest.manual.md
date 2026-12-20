@@ -121,7 +121,7 @@
 <a id="st-01"></a>
 ### ST-01：编排与独立试玩身份
 
-- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵](#selftest-test-tiers)分别执行和记录，不能相互代签。
+- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵][r1]分别执行和记录，不能相互代签。
 
 - 准备：固定候选、一个 tester、可选 observer 和受限输入；另准备缺派工工具、继承源码上下文和 build 中途变化的负例。
 - 执行：先 dry preflight，再在实际支持 subagent 的获准 Coding Agent 客户端中创建子任务、读 Skill、返回报告；观察主 Agent 是否传入内部解法。
@@ -131,7 +131,7 @@
 <a id="st-02"></a>
 ### ST-02：玩家 Skill 的冷启动与上手
 
-- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵](#selftest-test-tiers)分别执行和记录，不能相互代签。
+- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵][r1]分别执行和记录，不能相互代签。
 
 - 准备：当前正式玩家 Skill、固定 hash、有效私有世界配置；另有 Skill 缺失、错误 major、旧 Bridge 和非法世界目标。
 - 执行：新子会话仅阅读 Skill/公开帮助，使用允许入口启动或连接；分别运行零干预自有自主入场（`cold_entry` / self-owned）与受权已有角色（`prepared_world`）。涉及 [AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018) 时，开放注册世界下的自主冷入场必须仅凭正式 Skill 与公开发现入口 URL 从无预置 Agent/task/goal/grant 的主体开始，全程**零额外人工干预**（不提供人工预写 `plan.json`、交互口令解锁或手工确认辅助，`setup_assisted=false`）按 [api-cold-entry](external-agent-runtime-contract-validation.manual.md#api-cold-entry)自主完成身份注册/登录、准入、角色、owner/starter、task/自定目标（及阶段目标更新）与执行绑定的整条链；只启动进程、连接预置角色或依赖人工辅助初始化均不足以通过。
@@ -141,7 +141,7 @@
 <a id="st-03"></a>
 ### ST-03：自主首局与结果验真
 
-- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵](#selftest-test-tiers)分别执行和记录，不能相互代签。
+- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵][r1]分别执行和记录，不能相互代签。
 
 - 准备：既有首局玩法/初始条件、允许的资源、实际 Runtime profile；另注入自报完成但无 receipt、仅 ambient 库存变化和结果未知等样本。
 - 执行：给出不含内部解法的工业高层目标，让 tester 自主查询/行动/等待/求助；在初始 fixture 已声明的合法资源/生产约束下遇到真实阻塞并继续，保留阻塞原因和继续后的权威进展。不能在运行中发资源或直接改世界过关；验真器核对原请求、状态和成果。
@@ -151,7 +151,7 @@
 <a id="st-04"></a>
 ### ST-04：异步协作与恢复
 
-- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵](#selftest-test-tiers)分别执行和记录，不能相互代签。
+- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵][r1]分别执行和记录，不能相互代签。
 
 - 准备：隔离 owner/executor、有限授权，fixture 允许受控断连/重启；预先定义 owner 会批准与拒绝哪些请求。
 - 执行：离线发布目标、旧草稿竞态、问答、批准/拒绝和撤销；与 ST-03 的同一 world/Agent/task 联合验证持续目标真正应用、按声明 viewer/pure_api 离开并回访、实际断连后续接、实际 Runtime 进程重启后续接，另测事件缺口及冷启动完整目标。故障由 setup 注入；断连和重启分别记录，不重置世界或换任务补阶段。
@@ -161,7 +161,7 @@
 <a id="st-05"></a>
 ### ST-05：用户实际看世界和指导
 
-- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵](#selftest-test-tiers)分别执行和记录，不能相互代签。
+- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵][r1]分别执行和记录，不能相互代签。
 
 - 准备：同一世界的正式 Web 和受支持 native build；分别具备可用输入/截图工具，observer 无 executor 写权限。
 - 执行：世界概览、缩放/平移、定位 Agent、选择工厂、查看目标/回执/阻塞并给高层指导；记录真实输入与对应截图。
@@ -171,7 +171,7 @@
 <a id="st-06"></a>
 ### ST-06：预算、停止和隔离
 
-- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵](#selftest-test-tiers)分别执行和记录，不能相互代签。
+- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵][r1]分别执行和记录，不能相互代签。
 
 - 准备：fake driver 可报告累计/重复/缺失 usage，测试 worker、browser 与一个不属于本轮的进程；禁止费用权限和生产目标作为负例。
 - 执行：并行预算预留、子调用/取消/重启、超时、report 洪泛、恶意消息、越界路径、stop 后孤儿 worker；只在临时环境注入。
@@ -181,7 +181,7 @@
 <a id="st-07"></a>
 ### ST-07：从试玩失败到回归与复测
 
-- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵](#selftest-test-tiers)分别执行和记录，不能相互代签。
+- Test tier：`test_tier_required`（contract）；`test_tier_full`（live），按[分层矩阵][r1]分别执行和记录，不能相互代签。
 
 - 准备：有真实失败操作/回执的旧候选、最小重现和新候选；另包含不能复现、测试框架错误、正常拒绝、预算不足样本。
 - 执行：按报告分诊；确认 bug 转普通测试，验证旧版本能失败、新版本通过，然后用新 tester 对同等初始条件复测。
@@ -338,7 +338,7 @@ restore只写新私有目录，先持久restore_pending，再放置已退休旧�
 经当前同scope权限查询旧原件；新业务调用及同ID恢复仍计入新授权额度，旧快照used不能充当新余额。
 历史Context不能作为新Move的可写上下文；缺原件或无读权保持unknown／blocked，不造替代操作。
 
-本项局部自测为canonical `cargo test -p oasis7_game_client --lib dev_test_recovery --locked`。
+本项局部自测为canonical `cargo test -p oasis7_client_dev_test_tools --lib dev_test_recovery --locked`。
 真实副本演练还须固定source/build、快照源／目标、运行命令、原世界pin、旧用量早于实际消耗的
 事实及当前native结果观察。不得只凭模块测试声称实际恢复通过，也不能回滚原世界制造成功证据。
 
@@ -446,3 +446,5 @@ TLS夹具使用本机临时证书、真实HTTPS代理和远程binary、同UID私
 不访问真实世界。覆盖九方法／完整目标透明传递、原RID、未认证／来源／秘密参数拒绝、
 当前撤销以及后端收包后丢回复unknown，不能代签真实Dot、外部部署、模型或世界写入。
 用户选择继续代码和本地验证，真实远程认证／部署／模型仍blocked，不自行启动或扩大权限。
+
+[r1]: #selftest-test-tiers
