@@ -442,14 +442,54 @@ fn runtime_live_agent_chat_echo_flushes_virtual_event_immediately_over_socket() 
 }
 
 #[test]
+fn runtime_location_actions_accept_signed_coordinates_and_reject_invalid_ids() {
+    use control_plane::simulator_action_to_runtime;
+    use oasis7_simulator::Action;
+    let boundary = GeoPos::new(i64::MIN, 0, i64::MAX);
+    let canonical = location_id_for_pos(boundary);
+    for (id, expected) in [
+        (canonical.as_str(), Some(boundary)),
+        ("runtime:+1:-02:03", Some(GeoPos::new(1, -2, 3))),
+        ("loc-1", None),
+        ("runtime:1:2", None),
+        ("runtime:1:2:3:4", None),
+        ("runtime:1::3", None),
+        ("runtime:1:2:x", None),
+        ("runtime:9223372036854775808:0:0", None),
+    ] {
+        let register = Action::RegisterAgent {
+            agent_id: "agent-1".into(),
+            location_id: id.into(),
+        };
+        let movement = Action::MoveAgent {
+            agent_id: "agent-1".into(),
+            to: id.into(),
+        };
+        assert_eq!(
+            simulator_action_to_runtime(&register),
+            expected.map(|pos| RuntimeAction::RegisterAgent {
+                agent_id: "agent-1".into(),
+                pos
+            }),
+            "registration at {id}"
+        );
+        assert_eq!(
+            simulator_action_to_runtime(&movement),
+            expected.map(|to| RuntimeAction::MoveAgent {
+                agent_id: "agent-1".into(),
+                to
+            }),
+            "movement to {id}"
+        );
+    }
+}
+
+#[test]
 fn runtime_simulator_action_mapping_equivalence_covers_core_module_and_industrial_actions() {
-    let server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
-    assert_simulator_action_mapping_covers_module_artifact_actions(&server);
-    assert_simulator_action_mapping_includes_industrial_actions(&server);
+    assert_simulator_action_mapping_covers_module_artifact_actions();
+    assert_simulator_action_mapping_includes_industrial_actions();
     let assert_mapped = |action: oasis7_simulator::Action, expected: RuntimeAction| {
-        let mapped = control_plane::simulator_action_to_runtime(&action, &server.world)
+        let mapped = control_plane::simulator_action_to_runtime(&action)
             .expect("action should map to runtime");
         assert_eq!(mapped, expected);
     };
@@ -643,9 +683,7 @@ fn runtime_decision_trace_reads_provider_retryable_flag() {
     assert_provider_gateway_timeout_recovery_hint();
 }
 
-fn assert_simulator_action_mapping_covers_module_artifact_actions(
-    server: &ViewerRuntimeLiveServer,
-) {
+fn assert_simulator_action_mapping_covers_module_artifact_actions() {
     let mut source_files = std::collections::BTreeMap::new();
     source_files.insert("module.toml".to_string(), b"manifest".to_vec());
     source_files.insert("src/lib.rs".to_string(), b"pub fn run() {}".to_vec());
@@ -656,8 +694,8 @@ fn assert_simulator_action_mapping_covers_module_artifact_actions(
         manifest_path: "module.toml".to_string(),
         source_files: source_files.clone(),
     };
-    let compile_mapped = control_plane::simulator_action_to_runtime(&compile, &server.world)
-        .expect("compile action should map");
+    let compile_mapped =
+        control_plane::simulator_action_to_runtime(&compile).expect("compile action should map");
     assert_eq!(
         compile_mapped,
         RuntimeAction::CompileModuleArtifactFromSource {
@@ -676,8 +714,8 @@ fn assert_simulator_action_mapping_covers_module_artifact_actions(
         wasm_bytes: vec![0xAA, 0xBB],
         module_id_hint: Some("module.alpha".to_string()),
     };
-    let deploy_mapped = control_plane::simulator_action_to_runtime(&deploy, &server.world)
-        .expect("deploy action should map");
+    let deploy_mapped =
+        control_plane::simulator_action_to_runtime(&deploy).expect("deploy action should map");
     assert_eq!(
         deploy_mapped,
         RuntimeAction::DeployModuleArtifact {
@@ -693,8 +731,8 @@ fn assert_simulator_action_mapping_covers_module_artifact_actions(
         price_kind: ResourceKind::Data,
         price_amount: 9,
     };
-    let list_mapped = control_plane::simulator_action_to_runtime(&list, &server.world)
-        .expect("list action should map");
+    let list_mapped =
+        control_plane::simulator_action_to_runtime(&list).expect("list action should map");
     assert_eq!(
         list_mapped,
         RuntimeAction::ListModuleArtifactForSale {
@@ -709,8 +747,8 @@ fn assert_simulator_action_mapping_covers_module_artifact_actions(
         buyer_agent_id: "agent-2".to_string(),
         wasm_hash: "hash.alpha".to_string(),
     };
-    let buy_mapped = control_plane::simulator_action_to_runtime(&buy, &server.world)
-        .expect("buy action should map");
+    let buy_mapped =
+        control_plane::simulator_action_to_runtime(&buy).expect("buy action should map");
     assert_eq!(
         buy_mapped,
         RuntimeAction::BuyModuleArtifact {
@@ -720,7 +758,7 @@ fn assert_simulator_action_mapping_covers_module_artifact_actions(
     );
 }
 
-fn assert_simulator_action_mapping_includes_industrial_actions(server: &ViewerRuntimeLiveServer) {
+fn assert_simulator_action_mapping_includes_industrial_actions() {
     let build_factory = oasis7_simulator::Action::BuildFactory {
         owner: ResourceOwner::Agent {
             agent_id: "agent-1".to_string(),
@@ -729,7 +767,7 @@ fn assert_simulator_action_mapping_includes_industrial_actions(server: &ViewerRu
         factory_id: "factory.alpha".to_string(),
         factory_kind: "factory.assembler.mk1".to_string(),
     };
-    let build_mapped = control_plane::simulator_action_to_runtime(&build_factory, &server.world)
+    let build_mapped = control_plane::simulator_action_to_runtime(&build_factory)
         .expect("build factory action should map");
     assert_eq!(
         build_mapped,
@@ -763,9 +801,8 @@ fn assert_simulator_action_mapping_includes_industrial_actions(server: &ViewerRu
         recipe_id: "recipe.assembler.control_chip".to_string(),
         batches: 3,
     };
-    let schedule_mapped =
-        control_plane::simulator_action_to_runtime(&schedule_recipe, &server.world)
-            .expect("schedule recipe action should map");
+    let schedule_mapped = control_plane::simulator_action_to_runtime(&schedule_recipe)
+        .expect("schedule recipe action should map");
     assert_eq!(
         schedule_mapped,
         RuntimeAction::ScheduleRecipe {
@@ -798,9 +835,7 @@ fn assert_simulator_action_mapping_includes_industrial_actions(server: &ViewerRu
         kind: ResourceKind::Electricity,
         amount: 1,
     };
-    assert!(
-        control_plane::simulator_action_to_runtime(&transfer_to_location, &server.world).is_none()
-    );
+    assert!(control_plane::simulator_action_to_runtime(&transfer_to_location).is_none());
 }
 
 fn assert_provider_bridge_5xx_recovery_hint() {

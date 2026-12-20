@@ -101,7 +101,6 @@ mod snapshot_fallback;
 mod snapshot_first_chat_unlock_preview;
 #[cfg(feature = "test_tier_full")]
 mod snapshot_generated_world;
-#[cfg(feature = "test_tier_full")]
 mod snapshot_micro_depot;
 mod snapshot_progress;
 #[cfg(feature = "test_tier_full")]
