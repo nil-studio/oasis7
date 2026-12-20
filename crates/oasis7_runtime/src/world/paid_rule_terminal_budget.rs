@@ -94,6 +94,22 @@ impl<'s, B: PaidControlBacking> TerminalBudget<'_, 's, '_, B> {
         kind
     }
 
+    pub(in crate::world) fn latch_budget_error(&mut self, error: PaidRuleBudgetError) -> PortError {
+        self.latch(error)
+    }
+
+    /// Unconditional cleanup reborrow so `ParallelNodeRunner::abort_in_flight`
+    /// and `discard_completed` always release outstanding reservations even
+    /// after `stop` is set or an earlier error has been latched.
+    pub(in crate::world) fn with_cleanup(
+        &mut self,
+        cleanup: impl FnOnce(&mut PaidRuleBudgetScope<'_, B>),
+    ) {
+        if self.active.is_some() {
+            cleanup(self.scope);
+        }
+    }
+
     // Only the private host runner reborrows the paid scope. A live ticket
     // cannot be used as an invocation or as evidence of actual fuel.
     pub(in crate::world) fn with_call(
@@ -106,6 +122,24 @@ impl<'s, B: PaidControlBacking> TerminalBudget<'_, 's, '_, B> {
                 return Err(PortError::Refused.into());
             }
             invoke(self.scope)?;
+            self.check()
+        })();
+        result.map_err(|error| self.latch(error))
+    }
+
+    /// Reborrows the paid scope for topological settlement without pre-polling
+    /// `self.stop` on entry, so `PaidParallelRuleRunner::settle` can inspect an
+    /// already captured deterministic VM trap or worker failure before checking
+    /// concurrent post-delivery cancellation.
+    pub(in crate::world) fn with_settle(
+        &mut self,
+        settle: impl FnOnce(&mut PaidRuleBudgetScope<'_, B>) -> Result<(), PaidRuleBudgetError>,
+    ) -> Result<(), PortError> {
+        let result = (|| {
+            if self.first.is_some() || self.active.is_none() {
+                return Err(PortError::Refused.into());
+            }
+            settle(self.scope)?;
             self.check()
         })();
         result.map_err(|error| self.latch(error))
