@@ -1028,6 +1028,69 @@ impl World {
             })),
         })
     }
+
+    /// Paid authority & pre-deployed artifact continuity check between an
+    /// archive-verified `predecessor` world (`prev_step.after_state_root`) and
+    /// an in-step pre-publication `self` world immediately before
+    /// `apply_proposal_with_finality`.
+    pub fn matches_pre_publication_authority_and_artifacts<C: FnMut() -> bool>(
+        &self,
+        predecessor: &Self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool, ControlPageError> {
+        let visits = 16u64
+            .saturating_add(self.module_artifacts.len() as u64)
+            .saturating_add(self.module_artifact_bytes.len() as u64)
+            .saturating_add(self.proposals.len() as u64)
+            .saturating_add(self.state.governance_validator_admissions.len() as u64)
+            .saturating_add(self.state.governance_finality_key_rotations.len() as u64)
+            .saturating_add(self.state.governance_bootstrap_finality_key_rotations.len() as u64);
+        ctx.charge_work(visits, visits.saturating_mul(64))?;
+
+        if self.release_security_policy != predecessor.release_security_policy
+            || self.chain_resource_manifest != predecessor.chain_resource_manifest
+            || self.governance_execution_policy != predecessor.governance_execution_policy
+            || self.governance_finality_epoch_snapshots
+                != predecessor.governance_finality_epoch_snapshots
+            || self.governance_emergency_brake_until_tick
+                != predecessor.governance_emergency_brake_until_tick
+            || self.proposals != predecessor.proposals
+            || self.next_proposal_id != predecessor.next_proposal_id
+            || self.next_proposal_id_era != predecessor.next_proposal_id_era
+            || self.module_limits_max != predecessor.module_limits_max
+            || self.module_registry != predecessor.module_registry
+            || self.module_artifacts != predecessor.module_artifacts
+            || self.module_artifact_bytes.len() != predecessor.module_artifact_bytes.len()
+            || self.state.governance_finality_signer_registry
+                != predecessor.state.governance_finality_signer_registry
+            || self.state.governance_validator_admissions
+                != predecessor.state.governance_validator_admissions
+            || self.state.governance_finality_key_rotations
+                != predecessor.state.governance_finality_key_rotations
+            || self.state.governance_bootstrap_finality_key_rotations
+                != predecessor
+                    .state
+                    .governance_bootstrap_finality_key_rotations
+            || self.state.module_admission_freezes != predecessor.state.module_admission_freezes
+            || self.state.node_identity_bindings != predecessor.state.node_identity_bindings
+            || self.state.time < predecessor.state.time
+        {
+            return Ok(false);
+        }
+
+        for ((hash_a, bytes_a), (hash_b, bytes_b)) in self
+            .module_artifact_bytes
+            .iter()
+            .zip(&predecessor.module_artifact_bytes)
+        {
+            let cmp_bytes = (hash_a.len() + bytes_a.len()) as u64;
+            ctx.charge_work(1 + cmp_bytes.div_ceil(64), cmp_bytes)?;
+            if hash_a != hash_b || bytes_a.as_ref() != bytes_b.as_ref() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
 }
 
 #[cfg(test)]

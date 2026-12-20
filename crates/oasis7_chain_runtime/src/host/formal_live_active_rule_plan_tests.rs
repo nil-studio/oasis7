@@ -565,55 +565,79 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
     }
     assert_eq!(memory.used(), 0);
 
-    // Pre-publication `before` World authority drift (with valid `predecessor`) fails closed.
+    // Pre-publication `before` World authority or artifact drift (with valid `predecessor`)
+    // fails closed across policy, emergency brake, finality admissions/rotations, and WASM artifacts.
     {
-        let mut tampered_before = pre_publication_world.clone();
-        let mut altered_before_policy = tampered_before.governance_execution_policy().clone();
+        let mut policy_drift = pre_publication_world.clone();
+        let mut altered_before_policy = policy_drift.governance_execution_policy().clone();
         altered_before_policy.timelock_ticks += 1;
-        tampered_before
+        policy_drift
             .set_governance_execution_policy(altered_before_policy)
             .unwrap();
-        let mut io = ValueIoBudget {
-            nodes_remaining: 65_536,
-            read_bytes_remaining: 64 << 20,
-            write_bytes_remaining: 64 << 20,
-        };
-        let mut ctx = control_context(&memory, &mut io);
-        let tampered_step = [StepActivationMaterial {
-            core_bytes: &core_bytes,
-            activation_id: step_activation_id,
-            predecessor: &approved_point.world,
-            before: &tampered_before,
-            after: &published_point.world,
-            plan_bytes: None,
-        }];
-        let err = pub_archive
-            .resolver
-            .resolve_active_rule_binding(
-                ActiveRuleBindingQuery {
-                    target: &pub_target,
-                    history_limits: LIMITS,
-                    inventory: Inventory {
-                        receipts: &[pin],
-                        submissions: &[sub],
+
+        let mut snap = pre_publication_world.snapshot();
+        snap.governance_emergency_brake_until_tick = Some(999);
+        let brake_drift = World::from_snapshot_with_release_security_policy(
+            snap,
+            pre_publication_world.journal().clone(),
+            pre_publication_world.release_security_policy().clone(),
+        )
+        .unwrap();
+
+        let mut raw_world = serde_json::to_value(&pre_publication_world).unwrap();
+        raw_world["state"]["governance_validator_admissions"]["forged-signer"] =
+            serde_json::json!({});
+        let admission_drift: World = serde_json::from_value(raw_world).unwrap();
+
+        let mut artifact_drift = pre_publication_world.clone();
+        let fake_wasm = b"\0asm\x01\0\0\0";
+        artifact_drift
+            .register_module_artifact(hex::encode(Sha256::digest(fake_wasm)), fake_wasm)
+            .unwrap();
+
+        for tampered_before in [policy_drift, brake_drift, admission_drift, artifact_drift] {
+            let mut io = ValueIoBudget {
+                nodes_remaining: 65_536,
+                read_bytes_remaining: 64 << 20,
+                write_bytes_remaining: 64 << 20,
+            };
+            let mut ctx = control_context(&memory, &mut io);
+            let tampered_step = [StepActivationMaterial {
+                core_bytes: &core_bytes,
+                activation_id: step_activation_id,
+                predecessor: &approved_point.world,
+                before: &tampered_before,
+                after: &published_point.world,
+                plan_bytes: None,
+            }];
+            let err = pub_archive
+                .resolver
+                .resolve_active_rule_binding(
+                    ActiveRuleBindingQuery {
+                        target: &pub_target,
+                        history_limits: LIMITS,
+                        inventory: Inventory {
+                            receipts: &[pin],
+                            submissions: &[sub],
+                        },
+                        input_query: pub_q,
+                        publications: &tampered_step,
+                        target_world: &published_point.world,
+                        activation_limits: activation_limits(),
+                        compile: None,
                     },
-                    input_query: pub_q,
-                    publications: &tampered_step,
-                    target_world: &published_point.world,
-                    activation_limits: activation_limits(),
-                    compile: None,
-                },
-                deadline(),
-                || false,
-                &mut ctx,
-            )
-            .unwrap_err();
-        assert!(
-            err.to_string().contains(
-                "transition pre-publication world drifts from archive predecessor governance authority"
-            ),
-            "{err}"
-        );
+                    deadline(),
+                    || false,
+                    &mut ctx,
+                )
+                .unwrap_err();
+            assert!(
+                err.to_string().contains(
+                    "transition pre-publication world drifts from archive predecessor governance authority"
+                ),
+                "{err}"
+            );
+        }
     }
     assert_eq!(memory.used(), 0);
 

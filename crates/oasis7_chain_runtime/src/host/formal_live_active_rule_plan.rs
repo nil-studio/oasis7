@@ -314,21 +314,10 @@ impl NativeHistoryResolver {
                 "transition before world manifest continuity mismatch",
             )?;
             if material.before.release_security_policy() != &self.release
-                || material.before.chain_resource_manifest()
-                    != material.predecessor.chain_resource_manifest()
-                || material.before.governance_execution_policy()
-                    != material.predecessor.governance_execution_policy()
-                || material.before.governance_finality_signer_registry()
-                    != material.predecessor.governance_finality_signer_registry()
-                || material.before.governance_finality_epoch_snapshots()
-                    != material.predecessor.governance_finality_epoch_snapshots()
-                || material.before.proposals() != material.predecessor.proposals()
-                || material.before.module_registry() != material.predecessor.module_registry()
-                || material.before.state().module_admission_freezes
-                    != material.predecessor.state().module_admission_freezes
-                || material.before.state().node_identity_bindings
-                    != material.predecessor.state().node_identity_bindings
-                || material.before.state().time < material.predecessor.state().time
+                || !material
+                    .before
+                    .matches_pre_publication_authority_and_artifacts(material.predecessor, ctx)
+                    .map_err(map_control_error)?
             {
                 return Err(invalid(
                     "transition pre-publication world drifts from archive predecessor governance authority",
