@@ -5,19 +5,19 @@
 - 所属产品模块：世界规则与玩法系统
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 配套专业系统设计：[需求目标、承诺与匹配结算](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-authority)承接 REQ-SC31-001..008 / AC-SC31-001..009 的目标技术合同；[跨区物流与 escrow 结算](../../world-runtime/runtime/cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-001)承接 REQ-SC31-009 / AC-SC31-010..011；不代表实现或发布。
-- 配对产品 design：[`industrial-demand-goals-and-settlement.design.md`](industrial-demand-goals-and-settlement.design.md)
+- 配对产品 design：[`industrial-demand-goals-and-settlement.design.md`][r5]
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-17
-- 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/game/gameplay/gameplay-top-level-design.prd.md`](../../game/gameplay/gameplay-top-level-design.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/m4/industrial-resource-flow-contract.prd.md`](../../world-simulator/m4/industrial-resource-flow-contract.prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 专业域权威：[`doc/game/prd.md`][r2]、[`doc/game/gameplay/gameplay-top-level-design.prd.md`][r6]、[`doc/world-runtime/prd.md`][r1]、[`doc/world-simulator/m4/industrial-resource-flow-contract.prd.md`][r4]、[`doc/testing/prd.md`][r3]
 - 适用入口：Viewer、pure API、Agent 代办所共享的工业需求目标读面
 
-本文把需求目标变成玩家可以比较、提交、复盘和继续规划的工业循环。它承载玩家可观察的目标、数量层次、机会成本、结算边界和恢复选择；正式配方、批量、产率、价格、物流、电力、终端容量、receipt、runtime schema、队列和 UI 由上列专业权威负责。首局工业 walkthrough 仍由[`首局与持续游玩`](first-session-and-continuation.prd.md)负责；本专题定义可在首局之后反复使用的 demand-goal 语义，不重复首局引导。
+本文把需求目标变成玩家可以比较、提交、复盘和继续规划的工业循环。它承载玩家可观察的目标、数量层次、机会成本、结算边界和恢复选择；正式配方、批量、产率、价格、物流、电力、终端容量、receipt、runtime schema、队列和 UI 由上列专业权威负责。首局工业 walkthrough 仍由[`首局与持续游玩`][r7]负责；本专题定义可在首局之后反复使用的 demand-goal 语义，不重复首局引导。
 
 ## 设计适用性与生命周期闭合
 
 - 设计判定：`paired-design`。
-- 配对关系：[industrial-demand-goals-and-settlement.design.md](industrial-demand-goals-and-settlement.design.md) 承接本 PRD 的玩家经历、信息层级、状态反馈与恢复解释；产品真值仍由本 PRD 拥有。
+- 配对关系：[industrial-demand-goals-and-settlement.design.md][r5] 承接本 PRD 的玩家经历、信息层级、状态反馈与恢复解释；产品真值仍由本 PRD 拥有。
 - 设计适用性理由：需求比较、结算分层、补产、漂移和多入口同义由同名 design 承接。
 
 ## 1. 玩家问题与目标
@@ -33,13 +33,13 @@
 ### 1.3 依据与假设
 
 - 已采纳产品承诺：根 PRD 的 SC-31 要求比较需求、数量分层、批量与资源占用，区分生产和匹配结算，处理盈余、缺口、漂移、重复执行并保持多入口同义。
-- 专业约束：[`PRD-GAME-012`](../../game/prd.md) / [`PRD-GAME-014`](../../game/prd.md) 负责玩家决策和间接控制语义；[`PRD-WORLD_RUNTIME-019`](../../world-runtime/prd.md) / [`PRD-WORLD_RUNTIME-043`](../../world-runtime/prd.md) 负责工业状态、root/revision、receipt、持久化和幂等目标；[`PRD-WORLD_SIMULATOR-047`](../../world-simulator/prd.md) 负责批次、路径、终端和守恒合同；[`PRD-TESTING-003`](../../testing/prd.md) 负责组合证据。
+- 专业约束：[`PRD-GAME-012`][r2] / [`PRD-GAME-014`][r2] 负责玩家决策和间接控制语义；[`PRD-WORLD_RUNTIME-019`][r1] / [`PRD-WORLD_RUNTIME-043`][r1] 负责工业状态、root/revision、receipt、持久化和幂等目标；[`PRD-WORLD_SIMULATOR-047`][r8] 负责批次、路径、终端和守恒合同；[`PRD-TESTING-003`][r3] 负责组合证据。
 - 设计假设：区分“生产中”“已生产”“已匹配交付”和“终端已结算”，能让玩家把投入与目的地结果归因到具体选择。该假设需要适用入口的玩法证据验证；本专题采纳不等于实现或可玩性结论。
 
 ### 1.4 未决问题与决策条件
 
 - 产品级未决问题：无未决的工业需求目标行为义务；本专题的 REQ/AC 已表达当前产品边界。
-- 仍需专业 authority 确认的条件：本批次[目标设计支持矩阵](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-profile)选择普通工业输入交付及既有有限 G/U 适配；该选择随本 PR 由相应 owner 采纳，不代表 #3650 已批准或当前已实现。正式配方、批量、产率、价格、物流、电力、容量、receipt 与窗口仍读原 authority；新 profile 不继承未声明的 terminal、奖励或制度能力。具体编码、全部 writer 与正式入口接线及同候选证据是实现交付，缺失、冲突或过期时保持 unknown/blocked。
+- 仍需专业 authority 确认的条件：本批次[目标设计支持矩阵][r9]选择普通工业输入交付及既有有限 G/U 适配；该选择随本 PR 由相应 owner 采纳，不代表 #3650 已批准或当前已实现。正式配方、批量、产率、价格、物流、电力、容量、receipt 与窗口仍读原 authority；新 profile 不继承未声明的 terminal、奖励或制度能力。具体编码、全部 writer 与正式入口接线及同候选证据是实现交付，缺失、冲突或过期时保持 unknown/blocked。
 - 接收 owner 与触发条件：对应 gameplay、runtime、world-simulator、Viewer 和 QA owner 在该能力进入本专题承诺范围或发生专业合同变化时更新 task evidence；产品正文保留语义回链，不复制执行台账。
 
 ## 2. 范围与 Non-Goals
@@ -75,7 +75,7 @@
 
 <a id="sc31-shared-review-baselines"></a>
 > **本节要求卡共同属性、复核基线与 `e90829da` 负向定位链：**
-> - **共同要求属性与上位承诺**：`REQ-SC31-001`～`009` 性质均为`已采纳目标`，上位承诺均为根 `SC-31`；各卡目标能力在当前默认/内置模块与正式入口均尚未实现，原卡全部适用 required/full 运行及玩家验收仍须交付。九张要求卡的核对日期与基线均统一为 `2026-11-06` 设计 `B-4c80` / `2026-10-17` 实现 `B-e908`（静态审读环境，未执行验收）。`001`～`008` 各卡专业权威除卡内所列条款外，均共同联合 [PRD-WORLD_SIMULATOR-047](../../world-simulator/prd.md)（批次、路径、终端与守恒合同）。
+> - **共同要求属性与上位承诺**：`REQ-SC31-001`～`009` 性质均为`已采纳目标`，上位承诺均为根 `SC-31`；各卡目标能力在当前默认/内置模块与正式入口均尚未实现，原卡全部适用 required/full 运行及玩家验收仍须交付。九张要求卡的核对日期与基线均统一为 `2026-11-06` 设计 `B-4c80` / `2026-10-17` 实现 `B-e908`（静态审读环境，未执行验收）。`001`～`008` 各卡专业权威除卡内所列条款外，均共同联合 [PRD-WORLD_SIMULATOR-047][r8]（批次、路径、终端与守恒合同）。
 > - **共同设计接收与静态源码基线**：`B-4c80` 设计接收口径（`2026-11-06`）基于 `4c80cd131adb1b3a37323a42bad847c2d7836ce2` 接收目标技术条款与独立验证方法（待相应 owner 随 PR 采纳，原实现判断、历史源码证据及核对日期保留，无新运行或实玩证明；`009` 亦按此口径独立复核既有 CR 专业设计、持续服务依赖与验收手册）；`B-e908` 静态审读基线（`2026-10-17`）固定源码生产链与专业权威 `e90829da59bb8a064820d4e4ce3688018a351fb8`（复用 `6463975` Runtime 生产树 `250/250` 同 blob 并补核 WorldService/内置模块，仅静态审读环境，未运行业务测试、正式入口或真人验收，不覆盖未提供的线上自定义 artifact）。
 > - **共同实现负审读与定位代码链**：`REQ-SC31-001`～`008` 当前仍为 per-action/job，无工业 root/revision/segment 与独立 delivery/terminal finality；现有通用 Task/recipe 报价、生产、物理物流及去重均保留且不作为各卡目标合同的直接已实现子集。共同审读链：[authority-root](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/doc/world-runtime/prd.md#L398-L409)、[private-goal](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7_agent_api/src/game/goal.rs#L1-L60)、[task-snapshot](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_private_task_context.rs#L187-L245)、[task-quote](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/world_service_private_recipe_quote.rs#L5-L78)、[task-quote-schema](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7_client_api/src/world_service/task_recipe_quote.rs#L14-L89)、[native-recipe-command](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/event_processing/action_to_event_economy.rs#L435-L584)、[recipe-write](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/state/industry_transition/recipe_lifecycle.rs#L325-L577)、[logistics-write](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/state/industry_transition/material_transit.rs#L151-L271)、[economic-write](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/economic_contract_publication.rs#L41-L319)。
 
@@ -112,7 +112,7 @@ Trace ID: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f
 - 适用条件：玩家在 demand goal 提交前比较一个有 `goal_authority_ref` 的目标。
 - 要求：产品读面必须（MUST）从同一份当前权威快照分别显示 target、committed、produced、delivery-settled、terminal-settled、remaining 数量，canonical batch quantum，预计 shortage/matched/surplus，输入/电力/物流/buffer/terminal 占用，机会成本和 `next_recheck`；任何缺失、过期或冲突 authority 必须显示为 `unknown/blocked`，不得补成安全或零成本。
 - 理由：玩家需要知道一次计划消耗了什么、已推进到哪里以及还有什么选择。
-- 专业权威：[PRD-GAME-012](../../game/prd.md)、[PRD-WORLD_RUNTIME-019](../../world-runtime/prd.md)。
+- 专业权威：[PRD-GAME-012][r2]、[PRD-WORLD_RUNTIME-019][r1]。
 - 验收：[AC-SC31-001](#ac-sc31-001)。
 
 <a id="req-sc31-002"></a>
@@ -130,7 +130,7 @@ Trace ID: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060
 - 适用条件：目标报价存在可继续、受限或不可用的候选路径。
 - 要求：产品读面必须（MUST）只呈现专业合同真实支持的 full、reduced、补料/调运、hold surplus、stop/defer 或 parent-linked supplemental 路径，并为每个可选路径说明作用范围、追加成本或仍占用价值、预计结果/复查点、主要风险和 opportunity cost；preview 与 recommendation 不得创建世界效果。
 - 理由：不同批量和恢复路径应当是有代价的玩家决策，而不是后台自动选择。
-- 专业权威：[`gameplay` 需求目标计划规则](../../game/gameplay/gameplay-top-level-design.prd.md#25-前期工业引导成就闭环)、[PRD-GAME-012](../../game/prd.md)、[PRD-GAME-014](../../game/prd.md)。
+- 专业权威：[`gameplay` 需求目标计划规则](../../game/gameplay/gameplay-top-level-design.prd.md#25-前期工业引导成就闭环)、[PRD-GAME-012][r2]、[PRD-GAME-014][r2]。
 - 验收：[AC-SC31-002](#ac-sc31-002)。
 
 <a id="req-sc31-003"></a>
@@ -148,7 +148,7 @@ Trace ID: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0
 - 适用条件：目标链路产生 production receipt、delivery receipt 或 terminal settlement。
 - 要求：产品读面必须（MUST）把 production receipt 表达为生产结果，而只让 profile 声明的 matching delivery 或 terminal settlement receipt 更新目标满足量和交付奖励；非 matching settlement 不得减少目标，亦不得二次减少同一需求。
 - 理由：玩家需要知道“做出来了”与“交到正确目的地并结算了”是两个不同结果。
-- 专业权威：[PRD-GAME-014](../../game/prd.md)、[PRD-WORLD_RUNTIME-019](../../world-runtime/prd.md)、[PRD-WORLD_RUNTIME-043](../../world-runtime/prd.md)。
+- 专业权威：[PRD-GAME-014][r2]、[PRD-WORLD_RUNTIME-019][r1]、[PRD-WORLD_RUNTIME-043][r1]。
 - 验收：[AC-SC31-003](#ac-sc31-003)。
 
 <a id="req-sc31-004"></a>
@@ -166,7 +166,7 @@ Trace ID: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3
 - 适用条件：目标已由匹配结算满足，或合法 batch 产出超过 remaining。
 - 要求：产品读面必须（MUST）在目标满足后把旧 schedule、后台循环和 Agent retry 解释为停止追加该目标；对合法 batch 产生的 surplus，系统不得自动倾销、销毁、伪造成交或计为成长，玩家只能看到其真实状态和专业合同支持的后续处置。
 - 理由：完成目标应关闭该目标的追加生产动机，同时保留批量造成的真实机会成本和资产结果。
-- 专业权威：[PRD-GAME-012](../../game/prd.md)、[PRD-WORLD_RUNTIME-019](../../world-runtime/prd.md)。
+- 专业权威：[PRD-GAME-012][r2]、[PRD-WORLD_RUNTIME-019][r1]。
 - 验收：[AC-SC31-004](#ac-sc31-004)、[AC-SC31-005](#ac-sc31-005)。
 
 <a id="req-sc31-005"></a>
@@ -184,7 +184,7 @@ Trace ID: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d
 - 适用条件：matching settlement 只满足部分目标，或玩家主动选择停止/延期。
 - 要求：产品读面必须（MUST）允许玩家在专业合同支持时选择一次 parent-linked supplemental revision，并保留原 baseline、actual、实际损耗、已满足量和 remaining shortage；若玩家选择 stop/defer，必须保留 shortage 且不得创建 supplemental revision。
 - 理由：补产应是明确的新因果选择，停止或延期应保留真实缺口而不是伪造完成。
-- 专业权威：[PRD-GAME-014](../../game/prd.md)、[PRD-WORLD_RUNTIME-043](../../world-runtime/prd.md)。
+- 专业权威：[PRD-GAME-014][r2]、[PRD-WORLD_RUNTIME-043][r1]。
 - 验收：[AC-SC31-006](#ac-sc31-006)。
 
 <a id="req-sc31-006"></a>
@@ -202,7 +202,7 @@ Trace ID: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf
 - 适用条件：报价或承诺后目标、库存、batch quantum、产率或 terminal capacity 发生变化。
 - 要求：产品读面必须（MUST）把漂移导向当前条件重报价、无副作用原子拒绝或 profile 明示的有界 pending；不得静默沿用旧数量、旧容量、旧风险或旧目标承诺，也不得在拒绝时产生新的 sink、义务或奖励。
 - 理由：玩家应能分辨“条件改变”与“计划失败”，并获得真实的重规划入口。
-- 专业权威：[PRD-GAME-012](../../game/prd.md)、[PRD-WORLD_RUNTIME-001](../../world-runtime/prd.md)、[PRD-WORLD_RUNTIME-019](../../world-runtime/prd.md)。
+- 专业权威：[PRD-GAME-012][r2]、[PRD-WORLD_RUNTIME-001][r1]、[PRD-WORLD_RUNTIME-019][r1]。
 - 验收：[AC-SC31-007](#ac-sc31-007)。
 
 <a id="req-sc31-007"></a>
@@ -220,7 +220,7 @@ Trace ID: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd
 - 适用条件：同一 submit、delivery、恢复处置或其事件发生重复、乱序、重连、恢复或 replay。
 - 要求：产品读面必须（MUST）保持同一 root/revision 的一次性世界结果：重复操作不得复制 production、delivery、需求减少、surplus 处置、奖励或容量释放；历史实际损耗和已占用价值必须继续可追溯。
 - 理由：重试和回流是恢复手段，不应成为复制进度或奖励的套利手段。
-- 专业权威：[PRD-WORLD_RUNTIME-043](../../world-runtime/prd.md)、[PRD-TESTING-003](../../testing/prd.md)。
+- 专业权威：[PRD-WORLD_RUNTIME-043][r1]、[PRD-TESTING-003][r3]。
 - 验收：[AC-SC31-008](#ac-sc31-008)。
 
 <a id="req-sc31-008"></a>
@@ -231,14 +231,14 @@ Trace ID: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：[正式消费者](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-consumers)与[共享预算](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-budget)将 World Service scoped source、Viewer E10、pure API 和 Agent 同源语义/当前读权/原请求恢复具体连接；实现时须发布真实 capability，不由 DTO 或静态图代签。
-- 系统设计验证方法：[DG-M08](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m08)：同 candidate/goal/cut 的真实三入口请求与世界结果、权限切换、limit/limit+1 和嵌套共享预算。
+- 系统设计验证方法：[DG-M08][r10]：同 candidate/goal/cut 的真实三入口请求与世界结果、权限切换、limit/limit+1 和嵌套共享预算。
 - 实现与验证依据：同一专业 demand-goal 状态/六数量层/动作/blocker/recheck 的三入口权威投影尚未实现：[api-projection](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/world_service/projection.rs#L10-L140)、[viewer-projection](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/viewer/runtime_live/gameplay_snapshot.rs#L291-L375) 及[共同 `B-e908` 链（authority-root/private-goal/task-snapshot/task-quote-schema）](#sc31-shared-review-baselines)。
 - 剩余范围：正式 World Service/API reference/Agent skill/Viewer 接线、资源量测、全适用 parity 和玩家验收仍须交付。
 
 - 适用条件：同一 demand goal 从 Viewer、pure API 或 Agent 读面查看、推荐或恢复。
 - 要求：三类入口必须（MUST）对 demand 状态、target/committed/produced/delivery-settled/terminal-settled/remaining 分层、shortage/matched/surplus/unknown、primary blocker、允许动作和 `next_recheck` 保持同义；入口形式可以不同，但不得制造不同的目标满足、奖励或恢复真值。
 - 理由：玩家切换入口或授权 Agent 代办时仍应拥有同一条世界因果链。
-- 专业权威：[PRD-GAME-014](../../game/prd.md)、[PRD-WORLD_RUNTIME-019](../../world-runtime/prd.md)、[PRD-TESTING-003](../../testing/prd.md)。
+- 专业权威：[PRD-GAME-014][r2]、[PRD-WORLD_RUNTIME-019][r1]、[PRD-TESTING-003][r3]。
 - 验收：[AC-SC31-009](#ac-sc31-009)。
 
 <a id="req-sc31-009"></a>
@@ -256,7 +256,7 @@ Trace ID: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2
 - 适用条件：玩家查看跨区供给/需求并从报价或合同进入物理交付、目的地存储和 ownership/escrow 结算。
 - 要求：产品读面必须（MUST）标明情报来源、时间戳/新鲜度、可见范围、不确定性、报价/合同状态、路线/时间/损耗、目的地准入与容量，并分别表达发现、承诺、出发、在途、到达、storage acceptance、ownership settlement 和 escrow 里程碑。发现或报价不等于出发/到达/需求满足；到达不等于目的地接收或所有权结算；只有合同声明的物理/接收事实与里程碑条件均验证后才可产生一次对应 settlement。
 - 失败与恢复：延误、损耗、拒收、路线失效、条件漂移、争议、重连、重复投递和 replay 必须保留已占用/已损失价值、证据、primary blocker、下一复查与合法的等待、补救、退回、改道、重谈、争议或安全停止路径，不得静默换货、换路、提前结算或复制资金/库存/奖励/需求减少。
-- 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-04)、[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/m4/industrial-resource-flow-contract.prd.md`](../../world-simulator/m4/industrial-resource-flow-contract.prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)。
+- 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-04)、[`doc/game/prd.md`][r2]、[`doc/world-runtime/prd.md`][r1]、[`doc/world-simulator/m4/industrial-resource-flow-contract.prd.md`][r4]、[`doc/p2p/prd.md`][r11]、[`doc/testing/prd.md`][r3]。
 - 验收：[AC-SC31-010](#ac-sc31-010)、[AC-SC31-011](#ac-sc31-011)。
 
 ## 5. 验收与证据
@@ -364,7 +364,7 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2；声明：[REQ-SC31-009
 
 ### 5.1 追踪
 
-> **表注：** 下表各叶子要求上位承诺均为根 `SC-31`；共同依托 [`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`M4 工业资源流转合同`](../../world-simulator/m4/industrial-resource-flow-contract.prd.md)（对应 `PRD-WORLD_SIMULATOR-047`）及 [`doc/testing/prd.md`](../../testing/prd.md)，表中仅列各行主责 `PRD-*` 条款与附加专项合同。
+> **表注：** 下表各叶子要求上位承诺均为根 `SC-31`；共同依托 [`doc/game/prd.md`][r2]、[`doc/world-runtime/prd.md`][r1]、[`M4 工业资源流转合同`][r4]（对应 `PRD-WORLD_SIMULATOR-047`）及 [`doc/testing/prd.md`][r3]，表中仅列各行主责 `PRD-*` 条款与附加专项合同。
 
 | 叶子要求 | 专业权威 / PRD-ID | 验收场景 | 验证入口 |
 | --- | --- | --- | --- |
@@ -385,7 +385,7 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2；声明：[REQ-SC31-009
 ## 6. 权威与相邻专题
 
 - `game` 拥有目标选择、机会成本、玩家动作和玩法平衡；`world-runtime` 拥有执行顺序、状态、持久化、root/revision、receipt 和 replay；M4 拥有批次、物流、终端、守恒和 profile 合同；QA 拥有组合验证。
-- [`首局与持续游玩`](first-session-and-continuation.prd.md) 拥有首局工业 walkthrough 与首次持续能力；本专题只接收其已建立的目标/生产/交付边界，面向可重复的 ongoing demand goal。
+- [`首局与持续游玩`][r7] 拥有首局工业 walkthrough 与首次持续能力；本专题只接收其已建立的目标/生产/交付边界，面向可重复的 ongoing demand goal。
 - [`成熟世界成长与区域参与`](mature-world-progression.prd.md) 使用交付和区域需求作为长期方向；本专题不把库存或生产量直接计为成熟成长。
 - [`可玩性证据与承诺边界`](playability-evidence-and-claim-boundaries.prd.md) 拥有玩家杠杆、继续理由和证据层级；本专题不自行升级产品 verdict。
 
@@ -397,9 +397,9 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2；声明：[REQ-SC31-009
 
 ### 7.2 本次目标设计选择与后续条件
 
-- 目标设计采用：[普通工业输入交付支持矩阵](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-profile)明确 full/reduced、partial matching、surplus hold、stop/defer 与一次显式 parent-linked supplemental；PR 采纳后作为该 profile 的实现输入。此前已采用的 native_regional_supply_use_v1 仍只有原不可拆分 2 iron 供应，不从普通 profile 继承新增动作。决策 owner 为 gameplay_designer、producer_system_designer 与原专业 owner；其他未声明 profile 的支持范围由其原 authority 独立确定。
+- 目标设计采用：[普通工业输入交付支持矩阵][r9]明确 full/reduced、partial matching、surplus hold、stop/defer 与一次显式 parent-linked supplemental；PR 采纳后作为该 profile 的实现输入。此前已采用的 native_regional_supply_use_v1 仍只有原不可拆分 2 iron 供应，不从普通 profile 继承新增动作。决策 owner 为 gameplay_designer、producer_system_designer 与原专业 owner；其他未声明 profile 的支持范围由其原 authority 独立确定。
 - 目标设计采用：普通 profile 的合法整数 batch、主/副产物及 recipe power 来自[原 recipe authority](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-preview)；费用/维护/物流/有限容量来自原正式来源，目标窗口来自受权用途与接受记录，漂移采用 fresh requote/原子拒绝且不新建 pending 队列。本次没有另定价格、产率、损耗、terminal admission、奖励或未来服务窗口数值。新领域政策尚未声明时保持对应能力不支持；现行 profile 的原 authority 缺失则 unknown/blocked。
-- 目标设计采用：[正式消费者与恢复合同](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-consumers)确定同源 World Service 读取、Viewer E10、pure API 和正式 Agent Skill 的状态/动作/current audience。编码、已发布 capability、各 writer/入口接线和[DG-M08 同候选验证](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m08)是实施交付；本次专业设计存在不代表当前三入口可调用。
+- 目标设计采用：[正式消费者与恢复合同](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-consumers)确定同源 World Service 读取、Viewer E10、pure API 和正式 Agent Skill 的状态/动作/current audience。编码、已发布 capability、各 writer/入口接线和[DG-M08 同候选验证][r10]是实施交付；本次专业设计存在不代表当前三入口可调用。
 
 [#3650](https://github.com/nil-studio/oasis7/issues/3650)及其配对设计工作只作为原产品文档提炼的历史来源，不作为上述专业选择已获批准或实现完成的证据。本批次新选择由本 PR 的目标设计评审/采纳承载；原 REQ/AC 和全部适用 required/full 保持不变。未来新增 profile、matching 边界、制度效果或经济政策时，须由原 authority 在该能力进入实现输入前另行决定，不能以本次普通输入交付覆盖其范围。
 
@@ -414,7 +414,7 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2；声明：[REQ-SC31-009
 
 本表汇总 REQ/AC 的关系，不替代 [§5.1 追踪](#51-追踪)与 [§5.2 产品效果与证据范围](#52-产品效果与证据范围)的分层验收；同一要求的 required 与 full 适用义务分别保留，导航关系本身不证明任一层级已通过。
 
-> **表注：** 下表各行除主责切点外，均共同联合 [`gameplay-top-level-design.prd.md`](../../game/gameplay/gameplay-top-level-design.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`M4 工业资源流转合同`](../../world-simulator/m4/industrial-resource-flow-contract.prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 取证（`REQ-SC31-009` 另含 [`doc/p2p/prd.md`](../../p2p/prd.md)）；`验证证据` 列标“同表首追踪要求”的行均核对本专题对应要求、验收、配对 design 与专业 authority 的可导航追踪证据。
+> **表注：** 下表各行除主责切点外，均共同联合 [`gameplay-top-level-design.prd.md`][r6]、[`doc/world-runtime/prd.md`][r1]、[`M4 工业资源流转合同`][r4] 与 [`doc/testing/prd.md`][r3] 取证（`REQ-SC31-009` 另含 [`doc/p2p/prd.md`][r11]）；`验证证据` 列标“同表首追踪要求”的行均核对本专题对应要求、验收、配对 design 与专业 authority 的可导航追踪证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -428,3 +428,15 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2；声明：[REQ-SC31-009
 | [REQ-SC31-007](#req-sc31-007) / [AC-SC31-008](#ac-sc31-008) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required`；`test_tier_full` 覆盖并发、跨窗口、恢复/replay/补偿（沿用 §5.1） |
 | [REQ-SC31-008](#req-sc31-008) / [AC-SC31-009](#ac-sc31-009) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
 | [REQ-SC31-009](#req-sc31-009) / [AC-SC31-010](#ac-sc31-010)、[AC-SC31-011](#ac-sc31-011) | `producer_system_designer` | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-04) | 同表首追踪要求 | `test_tier_full` |
+
+[r1]: ../../world-runtime/prd.md
+[r2]: ../../game/prd.md
+[r3]: ../../testing/prd.md
+[r4]: ../../world-simulator/m4/industrial-resource-flow-contract.prd.md
+[r5]: industrial-demand-goals-and-settlement.design.md
+[r6]: ../../game/gameplay/gameplay-top-level-design.prd.md
+[r7]: first-session-and-continuation.prd.md
+[r8]: ../../world-simulator/prd.md
+[r9]: ../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-profile
+[r10]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m08
+[r11]: ../../p2p/prd.md

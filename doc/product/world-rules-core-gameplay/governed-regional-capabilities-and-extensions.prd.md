@@ -7,7 +7,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-17
-- 专业域权威：[`区域 charter/tenure/融资玩法合同`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md)、[`区域设施合同`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md)、[`玩家发布实体合同`](../../world-runtime/module/player-published-entities.prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 专业域权威：[`区域 charter/tenure/融资玩法合同`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md)、[`区域设施合同`][r7]、[`玩家发布实体合同`][r4]、[`doc/p2p/prd.md`][r1]、[`doc/testing/prd.md`][r3]
 
 本文承载区域 charter、地点 tenure、公共融资、受治理的区域设施与工业能力扩展的长期产品承诺：玩家以有限、可读和可审计的方式改变局部世界，授权创作者也只能经治理把新的可用能力接入同一权威世界。它不把每项设施或每个制成品写成独立产品入口，也不冻结实现合同、数值或当前可用性。
 
@@ -42,13 +42,13 @@
 
 区域不是任意圈地、组织标签或全局主权，而是由可审计的空间边界、设施/物流关系、持续服务能力及共同维护责任支撑的局部 charter。任何玩家或组织可以提案成立、合并或调整区域，但须提供持续能力、可验证需求或交付、Agent/资源、边界理由和可因虚假、放弃或违约按规则处理的 bond；不能仅凭提案人自报边界、短时资本持有或一次到访取得资格。本地运营者与受影响服务关系参与审查，邻区可就边界、外部性和通行提出异议；全局层只复核宪制底线、反圈地与跨区域权利，不替代本地日常经营判断。提案或审查通过不预留地点、资源、资格或权力；生效必须按当前事实取得一次权威结果。
 
-成熟区域的 charter 日常事项受两类资格共同约束：锁定 OC、可撤回委托与实际控制人封顶形成的受限治理资格，以及持续运营、维护或交付形成的本地贡献资格。资本、短时到访或历史头衔均不能单独形成无限地方控制。权限只覆盖已声明的本地公共项目、服务、许可和受限竞争；普通事项依[共同决策边界](governed-common-decisions-and-constitutional-boundaries.prd.md)执行，触及受保护权利时拒绝或进入独立宪制轨道，不能取得任意排他、跨区控制或全局解释权。基本通行与独立恢复路线始终可用；稀缺容量只可采用透明可审计的结算或替代/重建路径，不能借 charter 拒绝、驱逐或封锁玩家。charter 不是首局进入或独立成长的强制门槛。
+成熟区域的 charter 日常事项受两类资格共同约束：锁定 OC、可撤回委托与实际控制人封顶形成的受限治理资格，以及持续运营、维护或交付形成的本地贡献资格。资本、短时到访或历史头衔均不能单独形成无限地方控制。权限只覆盖已声明的本地公共项目、服务、许可和受限竞争；普通事项依[共同决策边界][r5]执行，触及受保护权利时拒绝或进入独立宪制轨道，不能取得任意排他、跨区控制或全局解释权。基本通行与独立恢复路线始终可用；稀缺容量只可采用透明可审计的结算或替代/重建路径，不能借 charter 拒绝、驱逐或封锁玩家。charter 不是首局进入或独立成长的强制门槛。
 
-持续失去服务、维护、能力、正当性或 charter 条件时，区域依次进入观察与恢复、暂停高影响权限，再在无法恢复时解散并回归未成熟区域；一次短时失败不抹去合法历史。受影响者须看到触发事实、当前限制、恢复条件、异议/申诉与下一决策点。适用 bond 按已公开规则处理；设施、Agent、tenure、个人/组织身份、合同和历史 receipt 保留可审计身份，经规则化迁移、回收、重建或权利处理，不得静默没收或删除。技术停机、未审计处罚和运维便利不得伪装成有效 charter 解除；组织资产的连续性顺序另见[组织连续性](organization-continuity-dissolution-and-dormancy-protection.prd.md)。
+持续失去服务、维护、能力、正当性或 charter 条件时，区域依次进入观察与恢复、暂停高影响权限，再在无法恢复时解散并回归未成熟区域；一次短时失败不抹去合法历史。受影响者须看到触发事实、当前限制、恢复条件、异议/申诉与下一决策点。适用 bond 按已公开规则处理；设施、Agent、tenure、个人/组织身份、合同和历史 receipt 保留可审计身份，经规则化迁移、回收、重建或权利处理，不得静默没收或删除。技术停机、未审计处罚和运维便利不得伪装成有效 charter 解除；组织资产的连续性顺序另见[组织连续性][r8]。
 
 地点是公共世界与通行权之上的可审计经营/建设 tenure，而不是可永续主权化的土地。玩家或组织可以取得、依维护和实际使用续期、按规则转让；取得与续期时须能读到建设/服务用途、维护及实际使用条件、可规划的时间范围、续期/转让边界和改变条件，使长期经营计划可理解，但不保证未来资源、收益或永久排他权。仅到期、长期闲置、明确违约或预定义公共必要性可触发收回，且须有通知、理由、申诉，以及适用的迁移、可回收拆除或规则化补偿。竞争、区域退化或公共必要性不能自动取消未经规则化处理的资产、身份、合同和历史；地点与设施不得用于囤地、驱逐或封路。
 
-可排他设施/服务主要由透明的使用费、服务费、维护费或自愿合约筹资，付费人可读收益对象、用途、成本、服务范围和退出/替代路径。只有明确不可排他、跨受益范围的公共品才可使用 charter 预授权的区域 levy，并同时受目的绑定、受益范围、预算/费率上限、期限、公开账目和定期复核约束。levy 不是一般财富征收、隐蔽补贴、加入组织/专业化/独立路线的默认前置；无效、过期、越界或未经审计的征费不产生扣减、欠费、资格或通行限制等世界效果。常态与紧急市场边界另见[市场专题](market-normal-state-and-emergency-supply.prd.md)，后者不代替区域 levy 的主责。
+可排他设施/服务主要由透明的使用费、服务费、维护费或自愿合约筹资，付费人可读收益对象、用途、成本、服务范围和退出/替代路径。只有明确不可排他、跨受益范围的公共品才可使用 charter 预授权的区域 levy，并同时受目的绑定、受益范围、预算/费率上限、期限、公开账目和定期复核约束。levy 不是一般财富征收、隐蔽补贴、加入组织/专业化/独立路线的默认前置；无效、过期、越界或未经审计的征费不产生扣减、欠费、资格或通行限制等世界效果。常态与紧急市场边界另见[市场专题][r10]，后者不代替区域 levy 的主责。
 
 以上是产品结果，不规定空间算法、投票/OC 公式、bond/费率/补偿数值、土地登记、签名、状态机或界面。`game` 拥有区域服务、竞争、经济和玩家动作；`world-runtime` 拥有空间、资格、bond、tenure、费用、receipt 与恢复的确定性执行；`p2p` 拥有身份、治理签名与分布式状态；QA 拥有实际候选验证。提案、授权或文档接收不证明功能已实现或已发行。
 
@@ -68,7 +68,7 @@
 
 <a id="gr-shared-review-baselines"></a>
 > **本节状态卡共同设计覆盖、审读基线与共同负向闭合链：**
-> - **共同设计覆盖与任务边界**：各 `REQ-WR-GR-*` 标 `系统设计状态：已覆盖` 时，对应专业设计专题 `§2.1` 与 `§11.1` 均按原 Trace ID 承接本条义务并列出目标验证（结论仅属目标设计覆盖，不改变现有实现或准入状态，验证方法未运行不计通过）；各 `AC-WR-GR-*` 适用范围均沿用本 AC 原覆盖条件。`REQ-WR-GR-004`～`006` 关联任务 [Refs #4857](https://github.com/nil-studio/oasis7/issues/4857) 实施待安排，本状态审查不关闭该任务。
+> - **共同设计覆盖与任务边界**：各 `REQ-WR-GR-*` 标 `系统设计状态：已覆盖` 时，对应专业设计专题 `§2.1` 与 `§11.1` 均按原 Trace ID 承接本条义务并列出目标验证（结论仅属目标设计覆盖，不改变现有实现或准入状态，验证方法未运行不计通过）；各 `AC-WR-GR-*` 适用范围均沿用本 AC 原覆盖条件。`REQ-WR-GR-004`～`006` 关联任务 [Refs #4857][r6] 实施待安排，本状态审查不关闭该任务。
 > - **`B-ef28 / B-25b3` 设施切片基线（`REQ-WR-GR-001`）**：历史实现静态审读（2026-10-15）固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`（只读源码和断言，未运行 Rust、正式入口或真人验收；[核对任务 #4698](https://github.com/nil-studio/oasis7/issues/4698) 仅记录审查）；设计接收补核（2026-11-05）固定 `25b3e4d658616e453f2773c34b5b3e56a6729597` 及专业条款/方法增量（无业务运行结果）。
 > - **`B-8bbce` 静态审读与共同负向闭合链（`REQ-WR-GR-004`～`008`、`010`，2026-10-17）**：需求卡基于 PR #4844 head `278eab5ead2a5fceb67a0e27a38303bbb3a1459d`，源码固定 `main` `8bbce1b1252a98366ba3dfa8abb3f46c881e2375`（所引源逐 Git blob 复算匹配完整 tree；仅静态审读环境，测试源码不是运行记录，未运行业务测试、模型、世界或正式端到端验收；不涵盖未提供的外部部署/WASM）。共同负向闭合链：[PRD-GAME-017 合同范围声明](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/doc/game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#L1-L31)、[WorldEventBody 分派](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing.rs#L801-L900)、[DomainEvent 具型 reducer 路由](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L1008-L1140)、[builtin 治理程序票局事件消费](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/lib.rs#L13-L227)、[active Gameplay Tick 五类具型 directive 反序列化](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L25-L254)、[AllianceFormed 成员与文本写入](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/alliance_war_publication.rs#L29-L75)、[gameplay_state Alliance/治理状态结构](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/gameplay_state.rs#L23-L175)、[command grant 父链/scope 收缩与期限检查](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/capability_authorization_validation.rs#L83-L160)。其中 `007` 另于 2026-11-05 对照 `main` `cca8cda97cf121ebc1e25e96d6b0204a421323ea`（`B-cca8`）补核设计。
 > - **`B-bab8 / B-4f6f` 扩展生命周期审读与设计对照基线（`REQ-WR-GR-002`、`003`）**：历史实现核对（2026-10-17）固定 `bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5`（24 个完整来源文件与 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9` tree 逐 Git blob 一致，共同走 [governance_publication.rs#L240-L371](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/governance_publication.rs#L240-L371) prepared publication；只读源码与测试定义，未运行验收，历史交付 PR 未精确归属）。设计及静态消费者对照（2026-11-05）固定 `main` `4f6f20ece923c5705e26ef879c2b83e0e637b3f9`，并补核 `9f332f2973c31f5948269b970c7aa5d4e7a6fe82`（[模块排程映射](https://github.com/nil-studio/oasis7/blob/9f332f2973c31f5948269b970c7aa5d4e7a6fe82/crates/oasis7_runtime/src/world/economy.rs)目前返回普通 `ScheduleRecipe` 尚未保留通用扩展 grant/工件来源，[后继完成守卫](https://github.com/nil-studio/oasis7/blob/9f332f2973c31f5948269b970c7aa5d4e7a6fe82/crates/oasis7_runtime/src/world/industrial_completion.rs)不等于通用授权适配；玩法规则消费[普通 product/factory 生命周期政策](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ordinary-product-factory-lifecycle-policy)，未运行验收）。
@@ -88,7 +88,7 @@ Trace ID: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8
 - 剩余范围：仅 `micro_depot` 单次消耗型设施有代码核对；区域压力仍为 opaque reference，当前正式 adapter、持久原操作关联及玩家入口仍待核验；正式压力生产者、补货/epoch reset 与其他设施沿原专业 PRD 后续范围管理。
 
 - 要求：设施从区域压力发现到报价、明确提交、有限服务、维护/耗尽、恢复或退役，每一步都要让玩家看到成本、取舍、失败边界和下一步；报价不预留资源、容量、资格或排队顺位。
-- 专业权威：[`区域设施合同`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)
+- 专业权威：[`区域设施合同`][r7]、[`doc/world-runtime/prd.md`][r2]
 - 验收：[AC-WR-GR-001](#ac-wr-gr-001)
 
 <a id="ac-wr-gr-001"></a>
@@ -109,13 +109,13 @@ Trace ID: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911
 - 实现状态：部分实现
 - 系统设计依据：[玩家发布 authority](../../world-runtime/module/player-published-entities.design.md#ppe-publication-authority)保留完整 payload、当前 owner/审批角色与权威提交；[普通类型与稳定身份](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-identity)、[授权合取](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-authority)、[实际消费者](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-consumers)共同承接已采纳 Recipe/Product/Factory 的发布、安装、激活及实际能力使用；不能用验证结果、registry active 或旧批准代签实际世界效果。
 - 相关专业依赖：合取 GR-010 的[许可使用边界](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-license)（主责及验证沿原合同）。
-- 验证方法：[GEL-PF01](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-publication)、[GEL-PF02](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-factory)、[GEL-PF03](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-product)、[GEL-PF04](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-license)及[恢复/预算](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-recovery-budget)分别核真实类型、原身份/资金、当前消费者和拒绝零效果。
+- 验证方法：[GEL-PF01](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-publication)、[GEL-PF02](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-factory)、[GEL-PF03](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-product)、[GEL-PF04](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-license)及[恢复/预算][r11]分别核真实类型、原身份/资金、当前消费者和拒绝零效果。
 - 实现与验证依据：已核玩家发布闭环的实际 Apply 路径（重读 exact artifact 当前 owner 与审批人当前 role binding，复核 reviewed manifest/profile commitment 与 append-only profile 前置后提交 module/profile/release）：[release_support.rs#L129-L444](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L129-L444)；测试定义：[module_action_loop_regressions.rs#L346-L560](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/tests/module_action_loop_regressions.rs#L346-L560)（共同 prepared publication 与 `9f332f29` 消费者补核见[`B-bab8 / B-4f6f`](#gr-shared-review-baselines)）。
 - 基线：[`B-4f6f` / `B-bab8`](#gr-shared-review-baselines)。
 - 剩余范围：实际 grant/binding、全入口当前守卫、完整来源/索引、许可及原生效果适配、正式消费者与同候选组合仍须实现和验证；任何新增工业类型须沿原四阶段明确支持，不能以未知类型名称取得能力。
 
 - 要求：扩展批准只提供受限准入资格；每次发布或激活都必须按当前授权、能力范围和世界前置重新校验，不能以技术构建成功、旧 receipt 或本地缓存替代权威生效。
-- 专业权威：[`player-published-entities.prd.md`](../../world-runtime/module/player-published-entities.prd.md)、[GAME-018 有限 recipe 政策](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#governed-recipe-lifecycle-policy-v1)、[`doc/p2p/prd.md`](../../p2p/prd.md)
+- 专业权威：[`player-published-entities.prd.md`][r4]、[GAME-018 有限 recipe 政策][r9]、[`doc/p2p/prd.md`][r1]
 - 验收：[AC-WR-GR-002](#ac-wr-gr-002)
 
 <a id="ac-wr-gr-002"></a>
@@ -136,13 +136,13 @@ Trace ID: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965
 - 实现状态：部分实现
 - 系统设计依据：[玩家发布有限回滚](../../world-runtime/module/player-published-entities.design.md#ppe-rollback-disposition)保留 exact artifact 冻结新准入，[工业许可生命周期](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-lifecycle)拥有许可和已发生收益；[普通类型处分](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-disposition)、[升级与单次替代](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-upgrade)、[原请求与同代恢复](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-recovery)承接已采纳类型的期限、限制、退出与原义务；无已声明合法最小路径时保留真实 blocked/未知责任，不没收资产、重做旧完成/付款或并行复活重叠授权。
 - 相关专业依赖：[完整影响闭包预算](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-budget)约束实际处分/替代（沿 GR-002 接收及原主责）。
-- 验证方法：[GEL-PF05](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-exit-upgrade)与[GEL-PF06](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-recovery-budget)并联 `GEL-PF02`/`PF03` 的独立资产/工作账，核单一原结果、当前授权、存量义务与无双重价值。
+- 验证方法：[GEL-PF05](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-exit-upgrade)与[GEL-PF06][r11]并联 `GEL-PF02`/`PF03` 的独立资产/工作账，核单一原结果、当前授权、存量义务与无双重价值。
 - 实现与验证依据：已核有限 rollback 选择“仅停止新的发布/激活”（恢复目标 instance 与 FROM exact module/version/hash 的 durable admission-freeze marker 同批发布，拒绝对应新准入并保留既有 profile、资产与历史）：[module_instance_transition.rs#L337-L392](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/state/module_instance_transition.rs#L337-L392)、[module_admission_freeze.rs#L6-L41](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/module_admission_freeze.rs#L6-L41)；测试定义：[rollback_admission_freeze_test.rs#L3-L164](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/rollback_admission_freeze_test.rs#L3-L164)（共同 prepared publication 与 `9f332f29` 消费者补核见[`B-bab8 / B-4f6f`](#gr-shared-review-baselines)）。
 - 基线：[`B-4f6f` / `B-bab8`](#gr-shared-review-baselines)。
 - 剩余范围：全量当前效果守卫、原生资源/资产适配、稳定范围索引、单次 CAS、完整持久化及当前 Viewer/API/Agent 仍须实现和同候选验收；原 rollback 仅冻结 exact marker 覆盖的新准入，不使既有实例自动停用或自动结清原责任。
 
 - 要求：撤销、到期、收缩或替代必须声明对既有能力的后续结果；历史 receipt 保留，同一重叠范围最多一个可执行授权，限制/退出期间只允许声明范围内的最小安全、价值保全或既有义务动作。
-- 专业权威：[GAME-018 有限 recipe 政策](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#governed-recipe-lifecycle-policy-v1)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 专业权威：[GAME-018 有限 recipe 政策][r9]、[`doc/world-runtime/prd.md`][r2]、[`doc/testing/prd.md`][r3]
 - 验收：[AC-WR-GR-003](#ac-wr-gr-003)
 
 <a id="ac-wr-gr-003"></a>
@@ -164,10 +164,10 @@ Trace ID: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e
 - 系统设计依据：2026-10-19 设计核对：[证据与审查](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-formation)、[接口](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-authority-interfaces)、[原子提交](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-persistence)。
 - 实现与验证依据：当前区域 charter 成立/合并/调整合同未实现；既有 Alliance 只接成员和 charter 字符串（[FormAlliance 写 AllianceFormed](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_gameplay.rs#L321-L418)），不能生成空间证据、bond、分层审查及 charter receipt；其余见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)。
 - 基线：2026-10-17 [`B-8bbce`](#gr-shared-review-baselines)。
-- 剩余范围：实现空间锚定能力/需求/资源/bond 证据 producer、本地/邻区/全局独立权限审查、当前条件重验和唯一 charter receipt；缺项/自报/异议/漂移原子拒绝或待补且不产生部分权力（跟踪 [Refs #4857](https://github.com/nil-studio/oasis7/issues/4857)）。
+- 剩余范围：实现空间锚定能力/需求/资源/bond 证据 producer、本地/邻区/全局独立权限审查、当前条件重验和唯一 charter receipt；缺项/自报/异议/漂移原子拒绝或待补且不产生部分权力（跟踪 [Refs #4857][r6]）。
 
 - 要求：提案人提供空间锚定边界、持续设施/物流/服务能力、需求/交付、Agent/资源、边界理由及 bond；本地审查、邻区异议和全局宪制/反圈地复核各守其作用范围。批准不预留权力，当前条件失效时不得部分成立。
-- 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-01)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)
+- 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-01)、[`doc/world-runtime/prd.md`][r2]、[`doc/p2p/prd.md`][r1]
 - 验收：[AC-WR-GR-004](#ac-wr-gr-004)
 
 <a id="ac-wr-gr-004"></a>
@@ -189,10 +189,10 @@ Trace ID: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb
 - 系统设计依据：2026-10-19 设计核对：[双资格](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-dual-qualification)、[接口](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-authority-interfaces)。
 - 实现与验证依据：当前成熟区域日常治理双资格合同未实现；Agent 票权/Alliance 成员与路线 owner 管理非受限 OC/控制人资格加持续本地贡献的合取执行器：[snapshot 取 Agent reputation 与 profile/stake/status](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L903-L1006)、[路线 owner/capacity/available/tariff 结构][gr-url-1]；其余见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)。
 - 基线：2026-10-17 [`B-8bbce`](#gr-shared-review-baselines)。
-- 剩余范围：实现持续本地贡献 producer、受限 OC/可撤回委托/控制人上限合取 gate、成熟区域事项边界及独立宪制路由，并在该区域权利上下文验证通行、容量结算、替代路线和独立恢复（跟踪 [Refs #4857](https://github.com/nil-studio/oasis7/issues/4857)）。
+- 剩余范围：实现持续本地贡献 producer、受限 OC/可撤回委托/控制人上限合取 gate、成熟区域事项边界及独立宪制路由，并在该区域权利上下文验证通行、容量结算、替代路线和独立恢复（跟踪 [Refs #4857][r6]）。
 
 - 要求：受限 OC/委托/控制人资格和持续本地贡献共同约束 charter 日常决策；任何一侧都不能凭短时资本、到访或头衔独揽控制，基本通行与独立恢复不受任意排他。受保护事项遵守独立宪制轨道。
-- 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-02)、[`共同决策边界`](governed-common-decisions-and-constitutional-boundaries.prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)
+- 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-02)、[`共同决策边界`][r5]、[`doc/p2p/prd.md`][r1]
 - 验收：[AC-WR-GR-005](#ac-wr-gr-005)
 
 <a id="ac-wr-gr-005"></a>
@@ -214,10 +214,10 @@ Trace ID: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c
 - 系统设计依据：2026-10-19 设计核对：[阶段与处置](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-degradation)、[原子提交与恢复](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-persistence)。
 - 实现与验证依据：当前区域持续退化→观察恢复→高影响权限暂停→解散合同未实现；Alliance 的成员/文本状态和设施磨损非 charter 阶段状态机及相关资产历史处置（见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)）。
 - 基线：2026-10-17 [`B-8bbce`](#gr-shared-review-baselines)。
-- 剩余范围：实现退化事实/时钟、阶段状态与恢复/暂停/解散 producer、bond/设施/Agent/tenure/身份/合同历史的规则化处置及 receipt、迁移/回收/申诉读面；短时失败或停机不得静默清除（跟踪 [Refs #4857](https://github.com/nil-studio/oasis7/issues/4857)）。
+- 剩余范围：实现退化事实/时钟、阶段状态与恢复/暂停/解散 producer、bond/设施/Agent/tenure/身份/合同历史的规则化处置及 receipt、迁移/回收/申诉读面；短时失败或停机不得静默清除（跟踪 [Refs #4857][r6]）。
 
 - 要求：持续退化先观察与恢复、再暂停高影响权限，无法恢复才解散回归未成熟；bond、设施、Agent、tenure、身份、合同和 receipt 依已公开规则处理，提供触发、限制、恢复、异议/申诉和下一步，不因短时失败或技术停机静默清除。
-- 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-03)、[`组织连续性`](organization-continuity-dissolution-and-dormancy-protection.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)
+- 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-03)、[`组织连续性`][r8]、[`doc/world-runtime/prd.md`][r2]、[`doc/p2p/prd.md`][r1]
 - 验收：[AC-WR-GR-006](#ac-wr-gr-006)
 
 <a id="ac-wr-gr-006"></a>
@@ -243,7 +243,7 @@ Trace ID: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186
 - 剩余范围：实现地点权利身份、规划 horizon 与维护/使用条件、规则化转让/续期、预定义收回触发、通知理由/申诉、迁移回收/适用补偿及实际参数平衡与组合验收；保持公共通行和既有资产身份合同，不重复转让/没收。
 
 - 要求：tenure 支持建设、服务和可读的长期规划；取得、维护续期、规则化转让和限定触发的收回均可审计，规划不构成资源/收益保证或永久主权；到期、长期闲置、违约或预定义公共必要性下的收回须通知、理由、申诉及适用迁移/回收/补偿，公共通行和既有资产身份合同不能静默取消。
-- 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-04)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)
+- 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-04)、[`doc/world-runtime/prd.md`][r2]、[`doc/p2p/prd.md`][r1]
 - 验收：[AC-WR-GR-007](#ac-wr-gr-007)
 
 <a id="ac-wr-gr-007"></a>
@@ -268,7 +268,7 @@ Trace ID: O7-REQ-17536c7e-c59a-464a-90e8-c36f0330c8f7
 - 剩余范围：实现不可排他公共品 levy 的 charter 预授权、目的/受益 scope、预算费率上限/期限、公开账目与复核合取 gate 及到期处置（无效 levy 不得扣费、欠费或改资格/通行），补齐服务费/levy 比较读面及同候选重复/恢复验证。
 
 - 要求：可排他服务以透明使用/维护费或自愿合同为主；不可排他公共品 levy 仅在 charter 预授权、目的与受益范围、上限、期限、公开账目和复核均有效时成立；无效征费不得扣减、产生欠费或限制资格/通行。
-- 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-05)、[`共同决策边界`](governed-common-decisions-and-constitutional-boundaries.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 专业权威：[`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-05)、[`共同决策边界`][r5]、[`doc/world-runtime/prd.md`][r2]、[`doc/testing/prd.md`][r3]
 - 验收：[AC-WR-GR-008](#ac-wr-gr-008)
 
 <a id="ac-wr-gr-008"></a>
@@ -294,7 +294,7 @@ Trace ID: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313
 - 剩余范围：实现完整模拟 evaluator、受限真实试点/资源/退出适配器、creation/admission schema 与所有消费者 gate、持久恢复及成本/失败/下一步读面并取得同候选验证；`required-role` 不代签法定治理，未支持类型保持明确拒绝，缺材料不回退手工批准。
 
 - 要求：玩家或 Agent 提出的配方、材料、设施、模块或等价工业能力，必须依次经过可审计提案、同一权威输入下的确定性模拟、明确 scope/期限/资源上限/退出条件的原型或受限试点，以及有范围的治理准入。任何单一阶段都不取得世界写入权、默认全局可用性、永久许可或治理资格。
-- 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-01)、[`玩家发布实体合同`](../../world-runtime/module/player-published-entities.prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-01)、[`玩家发布实体合同`][r4]、[`doc/world-runtime/prd.md`][r2]、[`doc/testing/prd.md`][r3]
 - 验收：[AC-WR-GR-009](#ac-wr-gr-009)
 
 <a id="ac-wr-gr-009"></a>
@@ -320,7 +320,7 @@ Trace ID: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47
 - 剩余范围：实现有限许可身份、来源/分配及权限、真实使用适配器、受保护版税/执行/闭合资金、同根 notice、收益池、当前本地 review authority、到期开放及跨入口恢复并取得同候选运行与平衡证据；其他收费单位须明确政策和适配器后开放，整个一般 R&D 制度不因本许可切片而完成。
 
 - 要求：获准工业能力的许可/版税/收益权必须声明适用能力、用途、区域、期限、维护责任、审计/争议和到期或开放条件；超出范围须重新准入，到期或公开条件达成后按规则开放。许可不能永久封锁、覆盖公共安全、玩家独立资产/身份或其他受保护权利。
-- 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-02)、[`玩家发布实体合同`](../../world-runtime/module/player-published-entities.prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-02)、[`玩家发布实体合同`][r4]、[`doc/p2p/prd.md`][r1]、[`doc/testing/prd.md`][r3]
 - 验收：[AC-WR-GR-010](#ac-wr-gr-010)
 
 <a id="ac-wr-gr-010"></a>
@@ -346,7 +346,7 @@ Trace ID: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2
 - 剩余范围：全部已采纳世界消费者的来源/当前 gate 接线、双向隔离、单侧失败保留事实、各自一次效果及正式读面仍需同候选实现与运行验收；Phase 1 quote metadata 与实际费用分开核对，未采用的 Phase 2 fee/auth 仍由原 P2P gate 决定，无实际 producer 的信用来源保持不支持或未知。
 
 - 要求：OC 的链上转让依链上资产规则处理，不因世界资格额外施加世界内转让限制；这不表示免手续费、免链上结算成本或宣称当前具备完整 fee execution，费用语义由 p2p/执行专业权威决定。锁定 OC、可撤回委托和实际控制人快照只能作为声明范围内的治理输入之一，仅当已声明的区域 charter/地方治理规则要求时，才与持续运营、维护或交付形成的本地贡献共同评估；工业提案/准入、普通市场合同和紧急保供不自动继承该双资格门槛，各依其 active 要求判断。OC 持有/转让不得自动取得世界资源、服务信用、库存、合同、市场信誉、工业作者身份、准入、区域 charter、tenure、levy、竞争、治理或紧急保供资格；反向地，世界内资源、信用、合同和资格也不自动成为 OC、可链上转让资产或可赎回外部价值。
-- 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-03)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 专业权威：[`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-03)、[`doc/p2p/prd.md`][r1]、[`doc/world-runtime/prd.md`][r2]、[`doc/testing/prd.md`][r3]
 - 验收：[AC-WR-GR-011](#ac-wr-gr-011)
 
 <a id="ac-wr-gr-011"></a>
@@ -367,9 +367,9 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2；声明：[REQ-WR-GR-01
 | 持久世界 | 结果可审计、可恢复且不形成第二世界 | `world-runtime` 与 `p2p` 拥有状态、回放、复制和恢复证明 |
 | 验证 | 组合证据证明玩家可读价值和权威结果一致 | `testing` 与 QA 拥有测试矩阵、样本和当前 verdict |
 
-区域 charter、地点 tenure 与公共融资的产品主责仅在本专题；[共同决策](governed-common-decisions-and-constitutional-boundaries.prd.md)、[组织连续性](organization-continuity-dissolution-and-dormancy-protection.prd.md)与[市场边界](market-normal-state-and-emergency-supply.prd.md)是消费或支撑条款，不重复定义区域成立、地点收回和 levy 的有效条件。
+区域 charter、地点 tenure 与公共融资的产品主责仅在本专题；[共同决策][r5]、[组织连续性][r8]与[市场边界][r10]是消费或支撑条款，不重复定义区域成立、地点收回和 levy 的有效条件。
 
-专业入口分别是 [`gameplay-regional-infrastructure-micro-depot-contract.prd.md`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md) 与 [`player-published-entities.prd.md`](../../world-runtime/module/player-published-entities.prd.md)。本分册不复制资源数值、设施库存、WASM/ABI、module hash、profile schema、审批角色、签名、SLA、状态机、receipt 字段或任务证据。
+专业入口分别是 [`gameplay-regional-infrastructure-micro-depot-contract.prd.md`][r7] 与 [`player-published-entities.prd.md`][r4]。本分册不复制资源数值、设施库存、WASM/ABI、module hash、profile schema、审批角色、签名、SLA、状态机、receipt 字段或任务证据。
 
 ## 4. 组合验收
 
@@ -415,7 +415,7 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2；声明：[REQ-WR-GR-01
 
 ## 全量语义追踪
 
-> **表注：** 下表各行除主责切点外，均共同联合 [`doc/testing/prd.md`](../../testing/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)（`008` 除外）、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)（`004`、`006`～`009`、`011`）及 [`玩家发布实体合同`](../../world-runtime/module/player-published-entities.prd.md)（`001`～`003`、`009`～`010`）取证。其中 `002` 与 `003` 共同消费[`区域设施合同`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md#目标)、[有限 recipe 政策](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#governed-recipe-lifecycle-policy-v1)、[授权执行设计](../../world-runtime/runtime/governed-extension-lifecycle.design.md#des-wr-gr-lifecycle-001)，验证证据均为原产品 AC 与 [AC-GAME-018-07](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-07)～[AC-GAME-018-14](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-14) 适用子集及[扩展生命周期验收方法](../../testing/manual/governed-extension-lifecycle.manual.md)（运行证据另取，表中简称 `同表首扩展生命周期证据`）；标“同表首追踪要求”表示核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
+> **表注：** 下表各行除主责切点外，均共同联合 [`doc/testing/prd.md`][r3]、[`doc/p2p/prd.md`][r1]（`008` 除外）、[`doc/world-runtime/prd.md`][r2]（`004`、`006`～`009`、`011`）及 [`玩家发布实体合同`][r4]（`001`～`003`、`009`～`010`）取证。其中 `002` 与 `003` 共同消费[`区域设施合同`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md#目标)、[有限 recipe 政策][r9]、[授权执行设计](../../world-runtime/runtime/governed-extension-lifecycle.design.md#des-wr-gr-lifecycle-001)，验证证据均为原产品 AC 与 [AC-GAME-018-07](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-07)～[AC-GAME-018-14](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-14) 适用子集及[扩展生命周期验收方法](../../testing/manual/governed-extension-lifecycle.manual.md)（运行证据另取，表中简称 `同表首扩展生命周期证据`）；标“同表首追踪要求”表示核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -438,3 +438,14 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2；声明：[REQ-WR-GR-01
 核对责任由本文 Owner role 联合所列专业 owner 承担；解除触发是相应功能进入实现或对外 claim 评审前，按本条 REQ/AC 核定专业承接、固定候选与实际证据。未核清前保留上列缺口，不用结构检查推导完成。
 
 [gr-url-1]: https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/logistics_topology.rs#L9-L77
+[r1]: ../../p2p/prd.md
+[r2]: ../../world-runtime/prd.md
+[r3]: ../../testing/prd.md
+[r4]: ../../world-runtime/module/player-published-entities.prd.md
+[r5]: governed-common-decisions-and-constitutional-boundaries.prd.md
+[r6]: https://github.com/nil-studio/oasis7/issues/4857
+[r7]: ../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md
+[r8]: organization-continuity-dissolution-and-dormancy-protection.prd.md
+[r9]: ../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#governed-recipe-lifecycle-policy-v1
+[r10]: market-normal-state-and-emergency-supply.prd.md
+[r11]: ../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-recovery-budget
