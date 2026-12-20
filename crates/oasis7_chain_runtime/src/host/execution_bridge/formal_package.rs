@@ -16,15 +16,15 @@ use std::collections::{BTreeMap, BTreeSet};
 mod frozen_snapshot;
 #[cfg(target_os = "linux")]
 #[path = "formal_native_worker_handoff.rs"]
-#[allow(dead_code)] // Dark prerequisite for #9169, without a production caller.
-pub(super) mod native_worker_handoff;
+#[allow(dead_code)] // dark: #9410, wired to Stage S1 FactoryHost frozen handoff.
+pub(crate) mod native_worker_handoff;
 #[cfg(unix)]
 #[path = "formal_original_input.rs"]
 pub(crate) mod original_input;
 #[cfg(test)]
 #[path = "formal_package_tests.rs"]
 pub(crate) mod tests;
-pub(super) use frozen_snapshot::VerifiedFrozenSnapshot;
+pub(crate) use frozen_snapshot::VerifiedFrozenSnapshot;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

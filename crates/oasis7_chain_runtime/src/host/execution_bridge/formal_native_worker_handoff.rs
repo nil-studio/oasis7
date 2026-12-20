@@ -35,7 +35,8 @@ impl NativeInput<'_> {
 /// The trusted consumer gets a temporary executable borrow, never the
 /// owning lease. Cloning a file or copying descriptor bytes would not
 /// grant permission to dispatch. This does not select a frame or a plan.
-pub(super) fn with_native_input<T, C: FnMut() -> bool, E: From<ControlPageError>>(
+// dark: #9410
+pub(crate) fn with_native_input<T, C: FnMut() -> bool, E: From<ControlPageError>>(
     snapshot: &VerifiedFrozenSnapshot<'_>,
     frozen: &ExecutableFormalFrozenV1,
     authority: &VerifiedAuthorityV1,
@@ -56,6 +57,33 @@ pub(super) fn with_native_input<T, C: FnMut() -> bool, E: From<ControlPageError>
         Ok((value, input))
     })
     .map(|(value, _input)| value)
+}
+
+/// Scoped native worker borrow for operations whose `consume` callback crosses
+/// an irreversible durable commit boundary (such as Stage S1 `BatchCut::transfer`,
+/// which enforces `"Last cancellation point. Never poll cancellation after confirmation"`).
+///
+/// `prepare` runs inside `ctx.contribute` (polling cancellation after `memfd`
+/// sealing and before dispatch), while `consume` owns its last cancellation
+/// point and `NativeInput` (`memfd` + `MemoryReservation`) drops without a
+/// post-commit `ctx.check()` poll once `consume` returns.
+// dark: #9410
+pub(crate) fn with_native_input_for_commit<T, C: FnMut() -> bool, E: From<ControlPageError>>(
+    snapshot: &VerifiedFrozenSnapshot<'_>,
+    frozen: &ExecutableFormalFrozenV1,
+    authority: &VerifiedAuthorityV1,
+    parent: &VerifiedFormalCommitV1,
+    image_limit: u64,
+    ctx: &mut ControlPageContext<'_, C>,
+    consume: impl for<'op, 'io> FnOnce(
+        WorkerExecutableV1<'op>,
+        &'op mut ControlPageContext<'io, C>,
+    ) -> std::result::Result<T, E>,
+) -> std::result::Result<T, E> {
+    let input = prepare(snapshot, frozen, authority, parent, image_limit, ctx)?;
+    let result = consume(input.executable(), ctx);
+    drop(input);
+    result
 }
 
 fn prepare<'a, C: FnMut() -> bool>(
