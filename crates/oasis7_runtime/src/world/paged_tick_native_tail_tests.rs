@@ -388,17 +388,15 @@ fn paid_tick_starter_claim_then_site_beacon_post_in_same_fifo_matches_hot() {
         GeoPos, ORDINARY_STARTER_FACTORY_KIND as KIND, WorldRuleCommandV1 as Rule,
     };
     use oasis7_world_state::agent_state::AgentState;
-    let (mut w, (owner, reg)) = (
-        fixture(),
-        request("ordinary-account", "participant-registration"),
-    );
+    let mut w = fixture();
+    let (owner, reg) = request("ordinary-account", "participant-registration");
     w.install_private_participant_fixture_policy(policy())
         .unwrap();
     let m = w
         .apply_participant_registration(&owner, &reg, "main", 0)
         .unwrap();
     let (a, pk) = (
-        m.agent_id.clone(),
+        m.agent_id,
         serde_json::to_string(&m.owner_public_key).unwrap(),
     );
     let clm = format!(
@@ -433,24 +431,19 @@ fn paid_tick_starter_claim_then_site_beacon_post_in_same_fifo_matches_hot() {
         .unwrap();
     w.set_agent_resource_balance(&a, ResourceKind::Electricity, 100)
         .unwrap();
-    let (bind, sl) = (
-        w.world_rule_binding().unwrap(),
-        [j(
-            r#"{"slot_id":"s0","site_id":"site-0","factory_id":"f0"}"#,
-        )],
-    );
+    let bind = w.world_rule_binding().unwrap();
+    let sl = [j(
+        r#"{"slot_id":"s0","site_id":"site-0","factory_id":"f0"}"#,
+    )];
+    let t0 = w.state.time;
     let offer = w
         .state
-        .ordinary_starter_offer("starter-v1", "sup", &bind, &sl, w.state.time)
+        .ordinary_starter_offer("starter-v1", "sup", &bind, &sl, t0)
         .unwrap();
     let od = oasis7_world_state::world_rules::ordinary_starter_offer_digest(&offer).unwrap();
     w.publish_ordinary_starter_offer(offer.clone()).unwrap();
-    let (oid, orev, ob, og) = (
-        offer.offer_id,
-        offer.revision,
-        m.owner_binding,
-        m.owner_generation.0,
-    );
+    let (oid, orev) = (offer.offer_id, offer.revision);
+    let (ob, og) = (m.owner_binding, m.owner_generation.0);
     let command = Rule::OrdinaryStarter {
         command: Box::new(j(&format!(
             r#"{{"op":"claim","offer_id":"{oid}","offer_revision":{orev},"slot_id":"s0","offer_digest":"{od}","owner_binding":"{ob}","owner_generation":{og}}}"#

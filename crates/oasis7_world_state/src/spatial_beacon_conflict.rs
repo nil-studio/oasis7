@@ -602,27 +602,26 @@ impl WorldState {
         self.module_states.contains_key(M4_SPATIAL_BEACON_STATE_KEY)
     }
     pub fn site_ambient_wear_factor_bps(&self, site_id: &str, now: WorldTime) -> u32 {
-        (|| {
-            self.has_spatial_beacon_registry().then_some(())?;
-            let reg = self.spatial_beacon_registry().ok()?;
-            let b = reg.site_environments.get(site_id)?;
-            let mut wear = 10_000u32;
-            for c in reg.spatial_crises_v2.values() {
-                if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == b.chunk_coord) {
-                    wear = wear.max(
-                        c.effective_modifier_at_tick(now)
-                            .ambient_wear_multiplier_bps,
-                    );
-                }
+        let reg = self
+            .has_spatial_beacon_registry()
+            .then(|| self.spatial_beacon_registry().ok());
+        let Some(reg) = reg.flatten() else {
+            return 10_000;
+        };
+        let Some(b) = reg.site_environments.get(site_id) else {
+            return 10_000;
+        };
+        let mut wear = 10_000u32;
+        for c in reg.spatial_crises_v2.values() {
+            if matches!(c.anchor, SpatialCrisisAnchor::Chunk(ch) if ch == b.chunk_coord) {
+                let m = c
+                    .effective_modifier_at_tick(now)
+                    .ambient_wear_multiplier_bps;
+                wear = wear.max(m);
             }
-            Some(
-                b.material
-                    .ambient_decay_multiplier_m()
-                    .saturating_mul(wear)
-                    .max(10_000),
-            )
-        })()
-        .unwrap_or(10_000)
+        }
+        let base = b.material.ambient_decay_multiplier_m();
+        base.saturating_mul(wear).max(10_000)
     }
     pub fn ledger_spatial_chunk_at(
         &self,
