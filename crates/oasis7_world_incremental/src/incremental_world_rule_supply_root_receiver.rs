@@ -127,7 +127,7 @@ pub fn accept_supply_transition_v1<
             invalid,
             owner_index: index,
             owner_schema: SupplyRootKeyV1::schema,
-            reject_whole_delete: |_owner, before, after| after.is_some() || before.is_some(),
+            reject_whole_delete: |_owner, has_before, has_after| has_after || has_before,
             advanced: family::advanced,
         },
         crate::incremental_world_rule_receiver_support::WorldRuleParentQualification {

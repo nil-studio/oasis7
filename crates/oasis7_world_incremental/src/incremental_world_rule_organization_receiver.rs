@@ -196,7 +196,7 @@ pub fn accept_organization_transition_v1<
             invalid,
             owner_index: index,
             owner_schema: OrganizationRootKeyV1::schema,
-            reject_whole_delete: |owner, _before, after| after.is_some() || index(owner) == 0,
+            reject_whole_delete: |owner, _has_before, has_after| has_after || index(owner) == 0,
             advanced: family::advanced,
         },
         crate::incremental_world_rule_receiver_support::WorldRuleParentQualification {

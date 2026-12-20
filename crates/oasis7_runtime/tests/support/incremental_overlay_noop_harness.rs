@@ -20,15 +20,17 @@ macro_rules! run_noop_calibration_modes {
             &$fresh
         }
     }};
-    (@output true, $memory:expr, $expected_bytes:expr) => {{
-        let charge = $memory
+    (@with_output true, $memory:expr, $expected_bytes:expr, $out:ident => $body:block) => {{
+        let _output_charge = $memory
             .reserve($expected_bytes.len(), MemoryClass::Ordinary)
             .unwrap();
-        (charge, Vec::with_capacity($expected_bytes.len()))
+        let mut $out = Vec::with_capacity($expected_bytes.len());
+        $body
     }};
-    (@output false, $memory:expr, $expected_bytes:expr) => {
-        ((), Vec::new())
-    };
+    (@with_output false, $memory:expr, $expected_bytes:expr, $out:ident => $body:block) => {{
+        let mut $out = Vec::new();
+        $body
+    }};
     (
         label: $label:literal,
         store: $store:expr,
@@ -127,20 +129,20 @@ macro_rules! run_noop_calibration_modes {
             active.set(true);
             let guard = overlay.transaction.guard();
             if mode == 0 {
-                let (_output_charge, mut output) =
-                    run_noop_calibration_modes!(@output $reserve_output, $memory, $expected_bytes);
-                let value = {
-                    let $r_overlay = &mut overlay;
-                    let $r_proof = &proof;
-                    let $r_output = &mut output;
-                    let $r_guard = guard;
-                    $read_cell
-                };
-                assert_eq!(value, $expected_value);
-                assert_eq!(output, $expected_bytes.as_bytes());
-                assert_eq!(writes.get(), 0);
-                assert!(reads.get() > 1);
-                getter_n.set(reads.get());
+                run_noop_calibration_modes!(@with_output $reserve_output, $memory, $expected_bytes, output => {
+                    let value = {
+                        let $r_overlay = &mut overlay;
+                        let $r_proof = &proof;
+                        let $r_output = &mut output;
+                        let $r_guard = guard;
+                        $read_cell
+                    };
+                    assert_eq!(value, $expected_value);
+                    assert_eq!(output, $expected_bytes.as_bytes());
+                    assert_eq!(writes.get(), 0);
+                    assert!(reads.get() > 1);
+                    getter_n.set(reads.get());
+                });
             } else {
                 let result = {
                     let $n_overlay = &mut overlay;

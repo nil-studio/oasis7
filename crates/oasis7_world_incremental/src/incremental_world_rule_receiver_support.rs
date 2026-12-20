@@ -151,6 +151,16 @@ pub(crate) fn read_world_rule_edge_v1<
     Ok(Some((owner, retained.retain(child.clone()))))
 }
 
+pub(crate) type WorldRuleRejectWholeDeleteFn<K> = fn(K, bool, bool) -> bool;
+pub(crate) type WorldRuleAdvancedQualificationFn<Q> =
+    fn(
+        [u8; 32],
+        [u64; 2],
+        bool,
+        &MemoryBudget,
+        MemoryClass,
+    ) -> Result<ReservedValue<Q>, ValueTreeError>;
+
 pub(crate) struct WorldRuleReceiverOps<K, Q> {
     pub pool_class_error: &'static str,
     pub outer_cells_error: &'static str,
@@ -158,14 +168,8 @@ pub(crate) struct WorldRuleReceiverOps<K, Q> {
     pub invalid: fn() -> ValueTreeError,
     pub owner_index: fn(K) -> usize,
     pub owner_schema: fn(K) -> [u8; 32],
-    pub reject_whole_delete: fn(K, Option<[u8; 32]>, Option<[u8; 32]>) -> bool,
-    pub advanced: fn(
-        [u8; 32],
-        [u64; 2],
-        bool,
-        &MemoryBudget,
-        MemoryClass,
-    ) -> Result<ReservedValue<Q>, ValueTreeError>,
+    pub reject_whole_delete: WorldRuleRejectWholeDeleteFn<K>,
+    pub advanced: WorldRuleAdvancedQualificationFn<Q>,
 }
 
 pub(crate) struct WorldRuleParentQualification<F> {
@@ -258,7 +262,11 @@ pub(crate) fn accept_world_rule_transition_v1<
         match (old, new) {
             (None, None) => {}
             (Some((owner, _)), None) => {
-                if (ops.reject_whole_delete)(owner, write.mutation.before, write.mutation.after) {
+                if (ops.reject_whole_delete)(
+                    owner,
+                    write.mutation.before.is_some(),
+                    write.mutation.after.is_some(),
+                ) {
                     return Err(ValueTreeError::Invalid(ops.whole_delete_error).into());
                 }
                 counts[(ops.owner_index)(owner)] = counts[(ops.owner_index)(owner)]
