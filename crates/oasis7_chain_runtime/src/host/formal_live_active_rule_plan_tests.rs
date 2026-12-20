@@ -278,7 +278,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
     // - Authentic `VersionActivationV1` ("v0" -> "v0" metering rotation) over the signed
     //   archive publication step succeeds and rotates activation_id & metering_schedule_hash.
     let (pub_archive, pub_first) = initial();
-    let (approved_point, published_point, cert) = {
+    let (approved_point, pre_publication_world, published_point, cert) = {
         use ed25519_dalek::{Signer, SigningKey};
         use oasis7_runtime::{GovernanceFinalitySignerRegistry, ProposalDecision};
         use std::collections::BTreeMap;
@@ -358,6 +358,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let mut after_world = approved_point.world.clone();
         governance::begin(&mut after_world);
         governance::execute(&mut after_world).unwrap();
+        let pre_publication_world = after_world.clone();
         after_world
             .apply_proposal_with_finality(proposal_id, &cert)
             .unwrap();
@@ -368,7 +369,7 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
             vec![action(41, &cert)],
             after_world,
         );
-        (approved_point, published_point, cert)
+        (approved_point, pre_publication_world, published_point, cert)
     };
     let pub_target = requested(&published_point);
     let pin = receipt(&pub_target, &cert, &memory);
@@ -425,7 +426,8 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let bad_step = [StepActivationMaterial {
             core_bytes: b"not-valid-activation-cbor",
             activation_id: [0x33; 32],
-            before: &approved_point.world,
+            predecessor: &approved_point.world,
+            before: &pre_publication_world,
             after: &published_point.world,
             plan_bytes: None,
         }];
@@ -511,13 +513,13 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         .finalize()
         .into();
 
-    // Historical `before` World state-root tamper fails closed before runtime inspection.
+    // Historical `predecessor` World state-root tamper fails closed before runtime inspection.
     {
-        let mut tampered_before = approved_point.world.clone();
-        let mut altered_before_policy = tampered_before.governance_execution_policy().clone();
-        altered_before_policy.timelock_ticks += 1;
-        tampered_before
-            .set_governance_execution_policy(altered_before_policy)
+        let mut tampered_pred = approved_point.world.clone();
+        let mut altered_pred_policy = tampered_pred.governance_execution_policy().clone();
+        altered_pred_policy.timelock_ticks += 1;
+        tampered_pred
+            .set_governance_execution_policy(altered_pred_policy)
             .unwrap();
         let mut io = ValueIoBudget {
             nodes_remaining: 65_536,
@@ -528,7 +530,8 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let tampered_step = [StepActivationMaterial {
             core_bytes: &core_bytes,
             activation_id: step_activation_id,
-            before: &tampered_before,
+            predecessor: &tampered_pred,
+            before: &pre_publication_world,
             after: &published_point.world,
             plan_bytes: None,
         }];
@@ -562,6 +565,58 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
     }
     assert_eq!(memory.used(), 0);
 
+    // Pre-publication `before` World authority drift (with valid `predecessor`) fails closed.
+    {
+        let mut tampered_before = pre_publication_world.clone();
+        let mut altered_before_policy = tampered_before.governance_execution_policy().clone();
+        altered_before_policy.timelock_ticks += 1;
+        tampered_before
+            .set_governance_execution_policy(altered_before_policy)
+            .unwrap();
+        let mut io = ValueIoBudget {
+            nodes_remaining: 65_536,
+            read_bytes_remaining: 64 << 20,
+            write_bytes_remaining: 64 << 20,
+        };
+        let mut ctx = control_context(&memory, &mut io);
+        let tampered_step = [StepActivationMaterial {
+            core_bytes: &core_bytes,
+            activation_id: step_activation_id,
+            predecessor: &approved_point.world,
+            before: &tampered_before,
+            after: &published_point.world,
+            plan_bytes: None,
+        }];
+        let err = pub_archive
+            .resolver
+            .resolve_active_rule_binding(
+                ActiveRuleBindingQuery {
+                    target: &pub_target,
+                    history_limits: LIMITS,
+                    inventory: Inventory {
+                        receipts: &[pin],
+                        submissions: &[sub],
+                    },
+                    input_query: pub_q,
+                    publications: &tampered_step,
+                    target_world: &published_point.world,
+                    activation_limits: activation_limits(),
+                    compile: None,
+                },
+                deadline(),
+                || false,
+                &mut ctx,
+            )
+            .unwrap_err();
+        assert!(
+            err.to_string().contains(
+                "transition pre-publication world drifts from archive predecessor governance authority"
+            ),
+            "{err}"
+        );
+    }
+    assert_eq!(memory.used(), 0);
+
     // Authentic signed-archive publication transition succeeds end-to-end.
     {
         let mut io = ValueIoBudget {
@@ -573,7 +628,8 @@ fn active_rule_binding_joins_strict_archive_series_and_rejects_state_or_budget_d
         let valid_step = [StepActivationMaterial {
             core_bytes: &core_bytes,
             activation_id: step_activation_id,
-            before: &approved_point.world,
+            predecessor: &approved_point.world,
+            before: &pre_publication_world,
             after: &published_point.world,
             plan_bytes: None,
         }];
