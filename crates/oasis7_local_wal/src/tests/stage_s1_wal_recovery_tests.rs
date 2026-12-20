@@ -1,5 +1,17 @@
 use crate::stage_s1::command_wal::*;
 use crate::stage_s1::crc32c::crc32c;
+
+#[track_caller]
+fn assert_err_any<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, expected: &[&str]) {
+    let Some(err) = result.err() else {
+        panic!("expected error matching {expected:?}");
+    };
+    let rendered = format!("{err:?}");
+    assert!(
+        expected.iter().any(|needle| rendered.contains(needle)),
+        "expected error containing one of {expected:?}, got {rendered}"
+    );
+}
 #[test]
 fn wal_standard_crc_and_corruption_policy() {
     assert_eq!(crc32c(&[b"123456789"]), 0xe3069283);
@@ -32,20 +44,44 @@ fn wal_standard_crc_and_corruption_policy() {
         );
         assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
         std::fs::write(&path, &bytes[..len]).unwrap();
-        assert!(recover_segment(&path, true, 1, 0, |_| Ok(())).is_err());
+        assert_err_any(
+            recover_segment(&path, true, 1, 0, |_| Ok(())),
+            &[
+                "CorruptCommittedTailFrame",
+                "WAL",
+                "InvalidData",
+                "InvalidInput",
+            ],
+        );
         assert_eq!(std::fs::metadata(&path).unwrap().len(), len as u64);
     }
     for index in 0..32 {
         let mut corrupt = bytes.clone();
         corrupt[index] ^= 1;
         std::fs::write(&path, &corrupt).unwrap();
-        assert!(recover_segment(&path, true, 0, 0, |_| Ok(())).is_err());
+        assert_err_any(
+            recover_segment(&path, true, 0, 0, |_| Ok(())),
+            &[
+                "CorruptCommittedTailFrame",
+                "WAL",
+                "InvalidData",
+                "InvalidInput",
+            ],
+        );
         assert_eq!(std::fs::read(&path).unwrap(), corrupt);
     }
     let mut bad = bytes.clone();
     bad[40] ^= 1;
     std::fs::write(&path, &bad).unwrap();
-    assert!(recover_segment(&path, true, 0, 0, |_| Ok(())).is_err());
+    assert_err_any(
+        recover_segment(&path, true, 0, 0, |_| Ok(())),
+        &[
+            "CorruptCommittedTailFrame",
+            "WAL",
+            "InvalidData",
+            "InvalidInput",
+        ],
+    );
     assert_eq!(std::fs::read(&path).unwrap(), bad);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -55,7 +91,16 @@ fn wal_append_lock_and_epoch_fence() {
     use crate::stage_s1::sequencer::*;
     let dir = std::env::temp_dir().join(format!("o7-fence-{}", std::process::id()));
     let guard = LocalFlockSequencer::acquire(&dir).unwrap();
-    assert!(LocalFlockSequencer::acquire(&dir).is_err());
+    assert_err_any(
+        LocalFlockSequencer::acquire(&dir),
+        &[
+            "WouldBlock",
+            "lock",
+            "Resource temporarily unavailable",
+            "AlreadyExists",
+            "fence",
+        ],
+    );
     drop(guard);
     let _guard = LocalFlockSequencer::acquire(&dir).unwrap();
     let epoch_dir = dir.join("epoch-owner");
@@ -63,7 +108,17 @@ fn wal_append_lock_and_epoch_fence() {
     let path = epoch_dir.join("LEASE");
     let old = EpochFencedSequencer::acquire(&path, [1; 16], 0, 10).unwrap();
     assert_eq!(old.lease().encode().len(), 32);
-    assert!(EpochFencedSequencer::acquire(&path, [1; 16], 5, 20).is_err());
+    assert_err_any(
+        EpochFencedSequencer::acquire(&path, [1; 16], 5, 20),
+        &[
+            "WAL",
+            "lease",
+            "fence",
+            "StaleEpochRejected",
+            "InvalidData",
+            "InvalidInput",
+        ],
+    );
     let mut wal = CommandWal::create(&epoch_dir, 1, 0).unwrap();
     let frame = WalFrame {
         epoch: 1,
@@ -77,7 +132,17 @@ fn wal_append_lock_and_epoch_fence() {
         tick: 2,
         payload: vec![2],
     };
-    assert!(old.commit(&mut wal, &frame, 11).is_err());
+    assert_err_any(
+        old.commit(&mut wal, &frame, 11),
+        &[
+            "WAL",
+            "lease",
+            "fence",
+            "StaleEpochRejected",
+            "InvalidData",
+            "InvalidInput",
+        ],
+    );
     frame.epoch = 2;
     new.commit(&mut wal, &frame, 12).unwrap();
     drop(wal);
@@ -92,7 +157,7 @@ fn wal_directory_ancestors_are_durable_before_segment_publication() {
         .join("new")
         .join("wal");
     let mut seen = Vec::new();
-    assert!(
+    assert_err_any(
         CommandWal::create_with_sync_for_test(&path, 1, 0, |directory| {
             seen.push(directory.to_path_buf());
             if seen.len() == 2 {
@@ -100,8 +165,8 @@ fn wal_directory_ancestors_are_durable_before_segment_publication() {
             } else {
                 Ok(())
             }
-        })
-        .is_err()
+        }),
+        &["injected parent fsync failure"],
     );
     assert_eq!(
         seen,
@@ -115,7 +180,7 @@ fn wal_directory_ancestors_are_durable_before_segment_publication() {
     assert!(!path.join("wal_00000000000000000001.seg").exists());
     let parent_count = path.canonicalize().unwrap().ancestors().count();
     let mut calls = 0;
-    assert!(
+    assert_err_any(
         CommandWal::create_with_sync_for_test(&path, 1, 0, |_| {
             calls += 1;
             if calls > parent_count {
@@ -125,8 +190,8 @@ fn wal_directory_ancestors_are_durable_before_segment_publication() {
             } else {
                 Ok(())
             }
-        })
-        .is_err()
+        }),
+        &["injected segment directory fsync failure"],
     );
     assert!(!path.join("wal_00000000000000000001.seg").exists());
     let mut seen = Vec::new();
@@ -155,7 +220,10 @@ fn wal_recovery_never_follows_a_segment_symlink() {
     std::fs::write(&target, b"untouched").unwrap();
     let link = path.join("segment");
     symlink(&target, &link).unwrap();
-    assert!(recover_segment(&link, true, 0, 0, |_| Ok(())).is_err());
+    assert_err_any(
+        recover_segment(&link, true, 0, 0, |_| Ok(())),
+        &["FilesystemLoop", "Too many levels of symbolic links"],
+    );
     assert_eq!(std::fs::read(target).unwrap(), b"untouched");
     std::fs::remove_dir_all(path).unwrap();
 }
@@ -176,7 +244,15 @@ fn newest_segment_cannot_finish_below_the_confirmed_tick() {
         .unwrap(),
     ] {
         std::fs::write(&path, &bytes).unwrap();
-        assert!(recover_segment(&path, true, 2, 0, |_| Ok(())).is_err());
+        assert_err_any(
+            recover_segment(&path, true, 2, 0, |_| Ok(())),
+            &[
+                "CorruptCommittedTailFrame",
+                "WAL",
+                "InvalidData",
+                "InvalidInput",
+            ],
+        );
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         let expected = if bytes.is_empty() { 0 } else { 1 };
         assert_eq!(
@@ -214,9 +290,16 @@ fn wal_epoch_fence_rejects_unrelated_directory() {
         },
         1,
     );
-    assert!(
-        result.is_err(),
-        "unrelated directory was written under another owner's lease"
+    assert_err_any(
+        result,
+        &[
+            "WAL",
+            "lease",
+            "fence",
+            "StaleEpochRejected",
+            "InvalidData",
+            "InvalidInput",
+        ],
     );
     assert_eq!(std::fs::read(path).unwrap(), before);
     std::fs::remove_dir_all(root).unwrap();
@@ -235,18 +318,17 @@ fn wal_epoch_fence_rejects_symlink_lease_name() {
     symlink(root.join("saved-lease"), &path).unwrap();
     let segment = root.join("wal_00000000000000000001.seg");
     let before = std::fs::read(&segment).unwrap();
-    assert!(
-        lease
-            .commit(
-                &mut wal,
-                &WalFrame {
-                    epoch: 1,
-                    tick: 1,
-                    payload: vec![7]
-                },
-                1
-            )
-            .is_err()
+    assert_err_any(
+        lease.commit(
+            &mut wal,
+            &WalFrame {
+                epoch: 1,
+                tick: 1,
+                payload: vec![7],
+            },
+            1,
+        ),
+        &["FilesystemLoop", "Too many levels of symbolic links"],
     );
     assert_eq!(std::fs::read(segment).unwrap(), before);
     std::fs::remove_dir_all(root).unwrap();
@@ -272,7 +354,16 @@ fn wal_fence_retains_real_lock_through_sync_and_rejects_replacement() {
                 .read(true)
                 .write(true)
                 .open(&path)?;
-            assert!(other.try_lock().is_err());
+            assert_err_any(
+                other.try_lock(),
+                &[
+                    "WouldBlock",
+                    "lock",
+                    "Resource temporarily unavailable",
+                    "AlreadyExists",
+                    "fence",
+                ],
+            );
             assert_eq!(file.metadata()?.len(), frame.encode()?.len() as u64);
             syncs += 1;
             file.sync_data()
@@ -280,28 +371,53 @@ fn wal_fence_retains_real_lock_through_sync_and_rejects_replacement() {
         .unwrap();
     assert_eq!(syncs, 1);
     let next = WalFrame { tick: 2, ..frame };
-    assert!(lease.commit(&mut wal, &next, 11).is_err());
-    assert!(
-        lease
-            .commit_with_sync(&mut wal, &next, 1, |_| Err(std::io::Error::other(
-                "unknown sync"
-            )))
-            .is_err()
+    assert_err_any(
+        lease.commit(&mut wal, &next, 11),
+        &[
+            "WAL",
+            "lease",
+            "fence",
+            "StaleEpochRejected",
+            "InvalidData",
+            "InvalidInput",
+        ],
+    );
+    assert_err_any(
+        lease.commit_with_sync(&mut wal, &next, 1, |_| {
+            Err(std::io::Error::other("unknown sync"))
+        }),
+        &["unknown sync", "WAL", "lease"],
     );
     let after_unknown = std::fs::read(root.join("wal_00000000000000000001.seg")).unwrap();
-    assert!(lease.commit(&mut wal, &next, 1).is_err());
+    assert_err_any(
+        lease.commit(&mut wal, &next, 1),
+        &[
+            "WAL",
+            "lease",
+            "fence",
+            "StaleEpochRejected",
+            "InvalidData",
+            "InvalidInput",
+        ],
+    );
     assert_eq!(
         std::fs::read(root.join("wal_00000000000000000001.seg")).unwrap(),
         after_unknown
     );
-    assert!(
-        lease
-            .with_wal_write(1, |permit| {
-                std::fs::rename(&path, root.join("old-lease"))?;
-                std::fs::write(&path, lease.lease().encode())?;
-                permit.check(&root, [1; 16], Some(1))
-            })
-            .is_err()
+    assert_err_any(
+        lease.with_wal_write(1, |permit| {
+            std::fs::rename(&path, root.join("old-lease"))?;
+            std::fs::write(&path, lease.lease().encode())?;
+            permit.check(&root, [1; 16], Some(1))
+        }),
+        &[
+            "WAL",
+            "lease",
+            "fence",
+            "StaleEpochRejected",
+            "InvalidData",
+            "InvalidInput",
+        ],
     );
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -316,16 +432,32 @@ fn wal_local_fence_rejects_foreign_directory_and_replaced_lock() {
         tick: 1,
         payload: vec![7],
     };
-    assert!(local.commit(&mut foreign, &frame).is_err());
+    assert_err_any(
+        local.commit(&mut foreign, &frame),
+        &[
+            "WAL",
+            "lease",
+            "fence",
+            "StaleEpochRejected",
+            "InvalidData",
+            "InvalidInput",
+        ],
+    );
     let mut own = CommandWal::create(&root.join("owner"), 1, 0).unwrap();
     local.commit(&mut own, &frame).unwrap();
     let before = std::fs::read(root.join("owner/wal_00000000000000000001.seg")).unwrap();
     std::fs::rename(root.join("owner/LOCK"), root.join("owner/old-lock")).unwrap();
     std::fs::write(root.join("owner/LOCK"), []).unwrap();
-    assert!(
-        local
-            .commit(&mut own, &WalFrame { tick: 2, ..frame })
-            .is_err()
+    assert_err_any(
+        local.commit(&mut own, &WalFrame { tick: 2, ..frame }),
+        &[
+            "WAL",
+            "lease",
+            "fence",
+            "StaleEpochRejected",
+            "InvalidData",
+            "InvalidInput",
+        ],
     );
     assert_eq!(
         std::fs::read(root.join("owner/wal_00000000000000000001.seg")).unwrap(),
@@ -344,18 +476,24 @@ fn wal_epoch_fence_rejects_identical_lease_in_a_replaced_inode() {
     let mut wal = CommandWal::create(&root, 1, 0).unwrap();
     std::fs::rename(&path, root.join("old-lease")).unwrap();
     std::fs::write(&path, lease.lease().encode()).unwrap();
-    assert!(
-        lease
-            .commit(
-                &mut wal,
-                &WalFrame {
-                    epoch: 1,
-                    tick: 1,
-                    payload: vec![7]
-                },
-                1
-            )
-            .is_err()
+    assert_err_any(
+        lease.commit(
+            &mut wal,
+            &WalFrame {
+                epoch: 1,
+                tick: 1,
+                payload: vec![7],
+            },
+            1,
+        ),
+        &[
+            "WAL",
+            "lease",
+            "fence",
+            "StaleEpochRejected",
+            "InvalidData",
+            "InvalidInput",
+        ],
     );
     assert!(
         std::fs::read(root.join("wal_00000000000000000001.seg"))
