@@ -92,12 +92,12 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；跨层要求按[追踪
 开发者随 PR 完成适用单测及无外部依赖集成测试（覆成功/拒绝/恢复，预期来自需求/合同/独立基线，不凭成功日志或同源生成预期判定）；命令与构建复用见 [testing-manual.md](../../../testing-manual.md) 与[本地 Rust 反馈](../../../testing-manual.md#local-rust-feedback)。
 
 <a id="local-rust-validation"></a>
-**普通开发任务的本地 Rust 验证：** 普通开发默认不在本地跑重型 Rust 构建（大依赖 `cargo check/test/build/clippy`、全量 workspace 或 required/full 套件），交由当前 PR CI 验证；开发者负责补齐测试、核对 CI 选测覆盖并修复失败。本地优先做源码/diff 自检、格式与轻量检查；仅复现定位、验证 CI 无法覆盖的环境或用户明确要求时在最小范围内本地构建。CI 未完成不得宣称通过。
+**普通开发任务的本地 Rust 验证：** 普通开发默认不在本地跑重型 Rust 构建（大依赖 `cargo check/test/build/clippy`、不带 `--dry-run` 的 `check-local.py --profile affected`、全量 workspace 或 required/full 套件，尤其在新建或云端冷 `target/` 工作区），交由当前 PR CI 验证；开发者负责补齐测试、通过 `check-local.py --profile affected --dry-run` 核对 CI 选测覆盖并修复失败。本地优先做源码/diff 自检、格式与轻量预检（`check-local.py --profile quick`、适用文档与边界检查）；仅最小定向复现定位、验证 CI 无法覆盖的环境或用户明确要求时在最小包/目标范围内本地构建。CI 未完成不得宣称通过。
 
 **CI 分层、选测与安全边界：**
 - **分层与精确选测：** 普通 PR 快速反馈、关键改动定向加测、`main` 每四小时完整回归（[CI 专业要求](../../testing/ci/ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)）。选测覆盖增删改、重命名两端、依赖、features、生成输入、共享配置与锁文件；未登记路径按[未登记路径门禁](../../testing/ci/ci-tiered-execution.prd.md#ci-unknown-inputs)直接失败。`required-gate` 以 `always` 汇总所有选中必要任务，全部真实成功才通过。
 - **版本绑定、只读权限与镜像：** CI 结果须对应实际 source HEAD 及合并树身份。普通 PR CI 只读且无生产凭据，特权验证走固定版本受控入口，PR 缓存/产物不得作特权可执行输入。Linux CI 镜像从[共用底座](../../testing/ci/ci-base-images.design.md)选最小目标，先可信构建验证再独立固定 digest。
-- **强制独立评审：** 权限、凭据、共识、持久化兼容、不可逆迁移、关键安全边界、CI workflow/选测规则及开发门禁变更必须经对应能力独立评审（评审者不得批准自己编写的部分）；普通变更自检并按需安排独立评审。
+- **强制独立评审：** 权限、凭据、共识、持久化兼容、不可逆迁移、关键安全边界、CI workflow/选测规则及开发门禁变更必须经对应能力独立评审（评审者不得批准自己编写的部分）；普通变更在当前会话自检，不为常规代码检索、文档阅读或普通自检派生 subagent。确需派独立评审或试玩 subagent 时，仅传递精确范围、路径与适用条款摘要，避免全仓重复盲扫。
 
 <a id="evidence-based-review"></a>
 **有依据的评审：** 先读要求与 diff，沿调用/状态核对消费者，按“正确性/安全/数据保护/实际负载 → 验证/性能/简化”排序。缺陷给具体位置、触发条件/可达路径、影响及依据；真实正确性/安全/数据风险须修复或证伪，无风险纯简化/风格建议按非阻断处理。修改后仅复审实际变化及受影响部分。方法见 [requesting-repo-owned-review](../../../.agents/skills/requesting-repo-owned-review/SKILL.md)。
@@ -126,7 +126,7 @@ Trace refs: O7-REQ-45815c91-fc25-43b0-b91b-e0ec221b6a20；本节落实[语言与
 
 暂停合入限制须在 PR/入口可见（PR 带有 `do-not-merge` / `hold` / `implementation:paused` 标签或正文 `Merge-Hold: active` 时由 `scripts/check-pr-boundaries.sh` 物理阻断且不被 `pr-boundary-override` 绕过），仅用户或已授权主体可解除。合入前核对当前 source HEAD、全部必需检查（`required-gate` 与 `Slice, Scope-Lock & Architecture Ring Gate`）、已解决的评审线程、适用评审、冲突与用户限制；走受保护 Squash 路径并绑定 `--match-head-commit`，禁止 `--admin` 或伪造成功绕过门禁。
 
-CI 等待可单次调用[静默等待器](../../scripts/design.md)，按返回状态继续任务，避免模型循环查询或转发进度。该工具不代替本节的合入前核对。
+CI 等待单次调用[静默等待器](../../scripts/design.md)，按返回状态继续任务（若宿主将长耗时命令转入后台任务，立即结束当前轮等待完成通知，禁止循环调用 `gh pr checks`、`sleep` 或任务状态轮询）；失败时优先依据其有界 `log_excerpt` 诊断，确需补查日志时按错误关键字截取片段，禁止拉取或转发全量原始日志。该工具不代替本节的合入前核对。
 
 <a id="ci-priority-label"></a>
 ### 4.3 受控 CI 快车道标签（`ci-priority` 与 `ci-hotfix`）

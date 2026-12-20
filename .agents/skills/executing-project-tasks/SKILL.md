@@ -15,15 +15,15 @@ description: Use when implementing and finishing an authorized oasis7 change.
 
 ## 2. 最小完整实现与范围变化
 
-1. **读源码再改动：** 沿调用和数据流确认消费者，按[最小完整改动](../../../doc/engineering/workflow/source-of-truth.md#minimal-complete-change)完成必要消费者、测试、配置和文档。新增能力前优先复用仓库已有实现与标准库，不为未确认的未来用途预留抽象。
+1. **读源码再改动：** 定向检索目标目录、按标题/行号分段读取大文档与源码（不为常规检索、读文档或普通自检派生 subagent；触发强制独评或 §3.1 试玩时仅向 subagent 传精确路径与范围摘要），沿调用和数据流确认消费者，按[最小完整改动](../../../doc/engineering/workflow/source-of-truth.md#minimal-complete-change)完成必要消费者、测试、配置和文档。新增能力前优先复用仓库已有实现与标准库，不为未确认的未来用途预留抽象。
 2. **根因修复与追踪：** 缺陷先按[设计检查与修复](../../../doc/engineering/workflow/source-of-truth.md#root-cause-design-check)核对设计（有缺陷先补受影响文档再修实现，同 PR 完成）；跨层要求变更按[要求追踪规范](../../../doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md)复用既有 Trace ID 并更新本次涉及的关系。
 3. **连续提交与范围变更：** 独立会话在单分支用清晰本地 commit 连续推进并成批推送，不默认转派 subagent。发现范围/依赖偏离计划时，按[范围变化的处置](../../../doc/engineering/workflow/source-of-truth.md#task-scope-change)先更新原 Issue/PR 计划与剩余承接（不自动扩大已锁定的 `Allowed-Crates`）；触发[熔断条件](../../../doc/engineering/workflow/pr-slicing-and-circuit-breaker.md#4-自动熔断阈值与只读拆骨止损协议salvage-protocol)立即停写并转只读拆骨。
 
 ## 3. 自测、PR 与收尾
 
-先按范围执行 quick、边界和轻量测试。affected --dry-run 仅规划范围。收敛后批量推送，单次调用 python3 scripts/governance/wait-pr-ci.py --pr NUMBER --head-sha SHA --json。不要循环查询或转发全量日志。
+本地默认执行 `quick`、适用文档/边界预检及 `affected --dry-run` 选测核对。收敛后批量推送，单次调用 `python3 scripts/governance/wait-pr-ci.py --pr NUMBER --head-sha SHA --json`（命令转入后台异步任务后立即结束当前回合等完成通知，禁止轮询任务状态/`gh pr checks`；失败优先用其 `log_excerpt` 或按错误模式截取片段，禁止拉取/转发全量日志）。
 
-1. **验证：** 按[验证与评审](../../../doc/engineering/workflow/source-of-truth.md#3-验证与评审)与[本地 Rust 验证分工](../../../doc/engineering/workflow/source-of-truth.md#local-rust-validation)完成适用单测、无外部依赖集成测试及本地预检（`./scripts/cargo-dev.sh`、`scripts/check-local.py`、`./scripts/check-pr-boundaries.sh --slice <Type> --allowed-crates <csv>`）；重型 Rust 构建由 PR CI 验证。可复现缺陷先观察失败再修复。
+1. **验证：** 按[验证与评审](../../../doc/engineering/workflow/source-of-truth.md#3-验证与评审)与[本地 Rust 验证分工](../../../doc/engineering/workflow/source-of-truth.md#local-rust-validation)补齐适用单测及无外部依赖集成测试代码，完成本地轻量预检（`python3 scripts/check-local.py --profile quick`、`python3 scripts/check-local.py --profile affected --dry-run --format json`、适用 `./scripts/doc-governance-check.sh` 与 `./scripts/check-pr-boundaries.sh --slice <Type> --allowed-crates <csv>`）；重型 Rust 构建与套件执行默认由 PR CI 验证（仅最小定向复现、CI 未覆盖环境或用户明确要求时按需调用 `./scripts/cargo-dev.sh` 或实跑 `affected`，冷 `target/` 禁跑大包编译）。
 2. **PR 交付与清单同步：** 按[PR 描述要求](../../../doc/engineering/workflow/source-of-truth.md#pr-description)与[默认模板](../../../.github/pull_request_template.md)先写正文文件再用 `gh pr create --title '<English title>' --body-file <path>` 提交并回读确认。对照[前置事实与剩余承接](../../../doc/engineering/workflow/source-of-truth.md#decomposition-evidence-and-remainder)和[PR 实施 checklist](../../../doc/engineering/workflow/source-of-truth.md#planned-pr-checklist)回链实际 PR，仅实际合入且本片验收满足后才勾选 `[x]`。
 3. **合入与清理：** 合入前核对 HEAD、required checks、适用评审、冲突、权限与 hold，绑定预期 HEAD 执行合入。按[生命周期](../../../doc/engineering/workflow/source-of-truth.md#issue-lifecycle)完成转测或结项。清理独立进行，保留 dirty、未推送、使用中及身份不明资源。
 
