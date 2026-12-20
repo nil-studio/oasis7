@@ -16,6 +16,7 @@ members = [
     "crates/oasis7_world_incremental",
     "crates/oasis7_world_projection",
     "crates/oasis7_world_service",
+    "crates/oasis7_world_service_orthogonal_blob",
     "crates/oasis7_transport_storage",
     # oasis7_local_server owns both Viewer profiles. The legacy host below remains a library.
     "crates/oasis7_chain_runtime",

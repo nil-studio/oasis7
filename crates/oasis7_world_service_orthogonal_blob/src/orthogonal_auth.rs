@@ -10,10 +10,9 @@ use oasis7_client_api::{
     },
 };
 use oasis7_proto::orthogonal_intent::{
-    SCOPE_BLOB_UPLOAD, SCOPE_PROJECTION_READ, SessionDelegationCert, world_wire_id,
+    OrthogonalSessionLoan, OrthogonalSessionWorld, SCOPE_BLOB_UPLOAD, SCOPE_PROJECTION_READ,
+    SessionAuthorityView, SessionDelegationCert, world_wire_id,
 };
-use oasis7_runtime::stage_s1::intent_wire::SessionReader;
-use oasis7_runtime::{World, stage_s1::host_contract::SessionAuthorityView};
 use serde::{Serialize, de::DeserializeOwned};
 type Result<T> = std::result::Result<T, String>;
 /// Decode directly into the closed resume schema. A bounded byte slice
@@ -40,7 +39,7 @@ pub(crate) fn decode_resume(raw: &[u8]) -> Result<SignedReadRequest<ResumeReques
 
 /// The owner must supply its durable Host commit tick, never WorldTime or request claims.
 pub struct WorldAuthority<'a> {
-    world: SessionReader<'a>,
+    world: OrthogonalSessionLoan<'a>,
     identity: WorldIdentity,
     tick: u64,
 }
@@ -77,12 +76,19 @@ impl AuthorizedBlob {
     }
 }
 impl<'a> WorldAuthority<'a> {
-    pub fn at_host_tick(world: &'a World, tick: u64) -> Result<Self> {
-        Self::from_session_reader(SessionReader::at_host_tick(world, tick))
+    pub fn at_host_tick<W: OrthogonalSessionWorld + ?Sized>(
+        world: &'a W,
+        tick: u64,
+    ) -> Result<Self> {
+        Self::from_session_reader(OrthogonalSessionLoan::new(
+            world.as_dyn_session_world(),
+            tick,
+        ))
     }
 
     // dark: #8601
-    pub fn from_session_reader(world: SessionReader<'a>) -> Result<Self> {
+    pub fn from_session_reader(world: impl Into<OrthogonalSessionLoan<'a>>) -> Result<Self> {
+        let world = world.into();
         let tick = world.tick();
         let (name, genesis) = world.identity();
         let identity = WorldIdentity {
@@ -106,9 +112,7 @@ impl<'a> WorldAuthority<'a> {
         world_wire_id(&self.identity.world_id, &self.identity.genesis_digest)
     }
     fn view(&self, actor: [u8; 32]) -> Result<Option<SessionAuthorityView>> {
-        self.world
-            .view(self.wire_id(), actor)
-            .map_err(|e| format!("{e:?}"))
+        self.world.session_authority_view(self.wire_id(), actor)
     }
     fn session(
         &self,
