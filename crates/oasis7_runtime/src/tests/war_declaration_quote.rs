@@ -354,22 +354,38 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_tie_and_c
     assert_eq!(
         (
             sq.settlement_path.as_str(),
+            sq.minimum_winning_intensity,
             sq.estimated_supply_runway_windows,
             sq.defender_hold_threshold,
+            sq.aggressor_score_estimate,
+            sq.defender_score_estimate,
+            sq.victory_margin_estimate,
             sq.projected_outcome.as_str(),
             sq.likely_winner_before_action.as_str(),
             sq.recommended_war_action.as_str(),
+            sq.alternative_action.as_str(),
             sq.settlement_risk_code.as_str(),
         ),
         (
             "checkpoint_logistics_v1",
+            None,
             Some(0),
             Some(15),
+            0,
+            0,
+            0,
             "defender_holds_status_quo",
             "alliance.blue",
             "stage_checkpoint_supply",
+            "negotiate",
             "loss_resource_and_reputation",
         )
+    );
+    assert!(
+        !sq.why_this_war_is_worth_or_risky.contains("recruit")
+            && !sq
+                .why_this_war_is_worth_or_risky
+                .contains("minimum winning intensity")
     );
     assert_eq!(
         sq.conflict_logistics_preview
@@ -394,21 +410,39 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_tie_and_c
     w.step().unwrap();
     let edge = w.state().logistics_routes.keys().next().cloned().unwrap();
     let pq = q(&w, 2);
+    let atk_rw = pq.estimated_supply_runway_windows.unwrap();
+    assert!(atk_rw > 0);
     assert_eq!(
         (
+            pq.minimum_winning_intensity,
+            pq.aggressor_score_estimate,
+            pq.defender_score_estimate,
+            pq.victory_margin_estimate,
             pq.projected_outcome.as_str(),
             pq.recommended_war_action.as_str(),
+            pq.alternative_action.as_str(),
             pq.settlement_risk_code.as_str(),
         ),
         (
+            None,
+            i64::from(atk_rw),
+            0,
+            i64::from(atk_rw),
             "attacker_wins_control",
             "declare_war",
+            "negotiate",
             "resource_and_reputation_change",
         )
     );
+    assert!(
+        !pq.why_this_war_is_worth_or_risky.contains("recruit")
+            && !pq
+                .why_this_war_is_worth_or_risky
+                .contains("minimum winning intensity")
+            && !pq.expected_narrative_or_module_reward.contains("Core ")
+            && q(&w, 8).estimated_supply_runway_windows < pq.estimated_supply_runway_windows
+    );
     // Exact runway tie (rw == drw > 0) must still project defender_holds_status_quo.
-    let atk_rw = pq.estimated_supply_runway_windows.unwrap();
-    assert!(atk_rw > 0);
     w.set_ledger_material_balance(
         MaterialLedgerId::agent("d"),
         "hardware_part",
@@ -420,15 +454,19 @@ fn war_declaration_quote_exposes_versioned_checkpoint_logistics_runway_tie_and_c
         (
             tq.estimated_supply_runway_windows,
             tq.defender_estimated_supply_runway_windows,
+            tq.victory_margin_estimate,
             tq.projected_outcome.as_str(),
             tq.recommended_war_action.as_str(),
+            tq.alternative_action.as_str(),
             tq.settlement_risk_code.as_str(),
         ),
         (
             Some(atk_rw),
             Some(atk_rw),
+            0,
             "defender_holds_status_quo",
             "stage_checkpoint_supply",
+            "negotiate",
             "loss_resource_and_reputation",
         )
     );

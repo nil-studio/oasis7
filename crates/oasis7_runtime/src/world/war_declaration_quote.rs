@@ -108,8 +108,8 @@ impl World {
         let aggressor_reputation = self.alliance_reputation_total(aggressor_alliance_id);
         let defender_reputation = self.alliance_reputation_total(defender_alliance_id);
         let aggressor_base_score = core_score(aggressor.members.len(), aggressor_reputation);
-        let defender_score = core_score(defender.members.len(), defender_reputation);
-        let aggressor_score = aggressor_base_score.saturating_add(i64::from(intensity));
+        let mut defender_score = core_score(defender.members.len(), defender_reputation);
+        let mut aggressor_score = aggressor_base_score.saturating_add(i64::from(intensity));
         let (mobilization_electricity_required, mobilization_data_required) =
             Self::war_mobilization_costs(intensity);
         let initiator = self
@@ -132,10 +132,10 @@ impl World {
         let mobilization_affordable = mobilization_electricity_current
             >= mobilization_electricity_required
             && mobilization_data_current >= mobilization_data_required;
-        let minimum_winning_intensity = (1..=WAR_MAX_INTENSITY).find(|candidate| {
+        let mut minimum_winning_intensity = (1..=WAR_MAX_INTENSITY).find(|candidate| {
             aggressor_base_score.saturating_add(i64::from(*candidate)) >= defender_score
         });
-        let victory_margin_estimate = aggressor_score.saturating_sub(defender_score);
+        let mut victory_margin_estimate = aggressor_score.saturating_sub(defender_score);
         let aggressor_wins = victory_margin_estimate >= 0;
         let active_wars = self
             .state
@@ -270,11 +270,11 @@ impl World {
             }
         } else {
             (
-                    "none".to_string(),
-                    "recruit".to_string(),
-                    "recruit".to_string(),
-                    "no winning intensity is reachable within the authoritative maximum; recruit before declaring war.".to_string(),
-                )
+                "none".to_string(),
+                "recruit".to_string(),
+                "recruit".to_string(),
+                "no winning intensity is reachable within the authoritative maximum; recruit before declaring war.".to_string(),
+            )
         };
         let (settlement_risk, settlement_risk_code) = if aggressor_wins {
             (
@@ -321,6 +321,8 @@ impl World {
             "defender_wins"
         }
         .to_string();
+        let mut expected_narrative_or_module_reward =
+            "Core guarantees a recorded winner, loser, and war-history outcome; no module reward is guaranteed by this quote.".to_string();
         let mut settlement_risk = settlement_risk;
         let mut settlement_risk_code = settlement_risk_code;
         let mut alternative_action = alternative_action;
@@ -336,6 +338,12 @@ impl World {
             );
             let wins = rw > drw;
             settlement_path = "checkpoint_logistics_v1".into();
+            minimum_winning_intensity = None;
+            aggressor_score = i64::from(rw);
+            defender_score = i64::from(drw);
+            victory_margin_estimate = aggressor_score.saturating_sub(defender_score);
+            expected_narrative_or_module_reward =
+                "checkpoint_logistics_v1 settles control from physical checkpoint supply windows (ties and starvation hold defender status quo); no module reward is guaranteed by this quote.".into();
             likely_winner_before_action = if wins {
                 aggressor_alliance_id
             } else {
@@ -360,16 +368,23 @@ impl World {
                 )
             };
             if active_blocker.is_none() && pending_conflicts.is_empty() && mobilization_affordable {
+                alternative_action = "negotiate".into();
                 if wins {
                     recommended_war_action = "declare_war".into();
-                    alternative_action = "negotiate".into();
+                    why_this_war_is_worth_or_risky = format!(
+                        "projected attacker supply runway ({rw} windows) exceeds defender hold runway ({drw} windows) at intensity {intensity} (upkeep={upk}/window, defender_hold_threshold={th}, route_loss_sensitivity_bps={sens}) on checkpoint_logistics_v1; higher intensity increases checkpoint upkeep."
+                    );
                 } else {
                     recommended_war_action = "stage_checkpoint_supply".into();
+                    why_this_war_is_worth_or_risky = format!(
+                        "projected attacker supply runway ({rw} windows) does not exceed defender hold runway ({drw} windows; ties and starvation hold defender status quo) at intensity {intensity} (upkeep={upk}/window, defender_hold_threshold={th}, route_loss_sensitivity_bps={sens}) on checkpoint_logistics_v1; stage physical supply before declaring war (higher intensity increases checkpoint upkeep)."
+                    );
                 }
+            } else {
+                why_this_war_is_worth_or_risky = format!(
+                    "{why_this_war_is_worth_or_risky} [checkpoint_logistics_v1: runway_windows={rw} defender_runway_windows={drw} route_loss_sensitivity_bps={sens} defender_hold_threshold={th} required_offensive_upkeep={upk}]"
+                );
             }
-            why_this_war_is_worth_or_risky = format!(
-                "{why_this_war_is_worth_or_risky} [checkpoint_logistics_v1: runway_windows={rw} defender_runway_windows={drw} route_loss_sensitivity_bps={sens} defender_hold_threshold={th}]"
-            );
             state_fingerprint = sha256_hex(
                 format!("{state_fingerprint}|checkpoint_logistics_v1:{rw}:{drw}:{sens}:{th}:{upk}")
                     .as_bytes(),
@@ -394,8 +409,7 @@ impl World {
             reentry_cooldown_or_active_conflict_blocker: active_blocker.unwrap_or_else(|| {
                 "no active war blocks either alliance at this quoted tick".to_string()
             }),
-            expected_narrative_or_module_reward:
-                "Core guarantees a recorded winner, loser, and war-history outcome; no module reward is guaranteed by this quote.".to_string(),
+            expected_narrative_or_module_reward,
             settlement_risk,
             settlement_risk_code,
             alternative_action,
@@ -410,7 +424,9 @@ impl World {
             mobilization_affordable,
             quoted_at_tick: self.state.time,
             state_fingerprint,
-            estimated_supply_runway_windows: ext.as_ref().map(|e| e.estimated_supply_runway_windows),
+            estimated_supply_runway_windows: ext
+                .as_ref()
+                .map(|e| e.estimated_supply_runway_windows),
             defender_estimated_supply_runway_windows: ext
                 .as_ref()
                 .map(|e| e.defender_estimated_supply_runway_windows),
