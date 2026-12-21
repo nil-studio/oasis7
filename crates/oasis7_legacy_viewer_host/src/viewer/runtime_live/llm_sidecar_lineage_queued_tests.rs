@@ -218,10 +218,10 @@ fn assert_queued_provider_decision_survives_restore(decision: AgentDecision) {
     runner.register(behavior).expect("register provider actor");
     restored.runner = Some(RuntimeDecisionRunner::ProviderBacked(runner));
     let mut world = recovery_world;
-    let facts = AgentObservationView::empty();
+    let mut kernel = WorldKernel::new();
 
     let delivered = restored
-        .next_async_provider_decision(&mut world, &facts, "world")
+        .next_async_provider_decision(&mut world, &mut kernel, "world")
         .expect("queued completion must be delivered after restore");
     assert_eq!(delivered.agent_id, agent_id);
     assert_eq!(delivered.decision, decision);
@@ -357,11 +357,11 @@ fn assert_hosted_raw_completion_escrow(fail_checkpoint: bool, known_failure: boo
         .expect("restore actual Runtime-owned feedback history before actor admission");
         let request = cognition.request.clone();
         owner
-            .refresh_observation_view(&world, &WorldConfig::default())
+            .sync_shadow_kernel(&world, &WorldConfig::default())
             .unwrap();
         let observation = owner
-            .observation_view
-            .as_ref()
+            .shadow_kernel
+            .as_mut()
             .unwrap()
             .observe(agent)
             .unwrap();

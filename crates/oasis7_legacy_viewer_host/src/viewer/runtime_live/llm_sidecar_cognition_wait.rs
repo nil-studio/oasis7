@@ -469,11 +469,11 @@ fn retry_pending_provider_wait_compensation(
 pub(in crate::viewer::runtime_live::control_plane::llm_sidecar) fn admit_provider_wait_continuation(
     sidecar: &mut RuntimeLlmSidecar,
     world: &mut RuntimeWorld,
-    facts: &AgentObservationView,
+    kernel: &mut WorldKernel,
     cognition: &RuntimeProviderActionContext,
 ) -> Result<(), String> {
     let request = &cognition.request.request_context;
-    let observation = facts
+    let observation = kernel
         .observe(request.agent_subject.as_str())
         .map_err(|error| format!("provider Wait observation failed: {error:?}"))?;
     let (simulator, runtime, current) =
@@ -818,10 +818,10 @@ impl RuntimeLlmSidecar {
     pub(in crate::viewer::runtime_live::control_plane::llm_sidecar) fn admit_provider_wait_continuation(
         &mut self,
         world: &mut RuntimeWorld,
-        facts: &AgentObservationView,
+        kernel: &mut WorldKernel,
         cognition: &RuntimeProviderActionContext,
     ) -> Result<(), String> {
-        admit_provider_wait_continuation(self, world, facts, cognition)
+        admit_provider_wait_continuation(self, world, kernel, cognition)
     }
 }
 

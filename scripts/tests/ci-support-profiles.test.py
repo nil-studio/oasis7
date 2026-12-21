@@ -1459,14 +1459,27 @@ run_selected_workspace_support
         hosted_env = dict(os.environ, GITHUB_ACTIONS='true', RUNNER_OS='Linux',
                           RUNNER_ENVIRONMENT='github-hosted')
         hosted_env.pop('OASIS7_LOCAL_CHECK', None)
+        parts = ['native-0', 'native-1', 'native-2', 'native-3']
+        valid_costs = {
+            'version': 1,
+            'fallback_ms': 1000,
+            'evidence': {
+                'run_id': 1,
+                'run_attempt': 1,
+                'source_sha': 'a' * 40,
+                'tested_sha': 'b' * 40,
+                'policy_sha': 'c' * 40,
+            },
+            'harnesses': [{'package': 'oasis7_cas', 'target_kind': 'lib', 'target_name': 'oasis7_cas', 'variant': 'required', 'mode': 'batch', 'selector': '', 'elapsed_ms': 1000}],
+        }
         valid_ordinary_contract = {
             'version': 1,
             'mode': 'artifact-v2',
-            'candidate_container_eligible': True,
-            'supports_universal_v2': False,
+            'candidate_container_eligible': False,
+            'supports_universal_v2': True,
             'logical_harness_aliases': {},
-            'artifact_partitions': ['component-libs'],
-            'partitions': ['component-libs'],
+            'artifact_partitions': parts,
+            'partitions': parts,
             'required_wasm_packages': [],
             'required_host_docker_wasm_fixtures': [],
             'delegated_clippy': [],
@@ -1482,11 +1495,13 @@ run_selected_workspace_support
             oasis7_required_wasm_packages=[],
             ordinary_artifact_delivery_version=2,
             ordinary_artifact_partition_version=2,
-            ordinary_artifact_partitions=['component-libs'],
+            ordinary_universal_sharding_version=1,
+            ordinary_harness_costs=valid_costs,
+            ordinary_artifact_partitions=parts,
             ordinary_controls_in_rust_baseline_version=1,
             ordinary_clippy_group='rust_baseline',
             ordinary_wasm_group='rust_baseline',
-            ordinary_partitions=['component-libs'],
+            ordinary_partitions=parts,
             ordinary_execution_contract=valid_ordinary_contract,
             workspace_support_profile_version=1,
             workspace_support_profiles=[
@@ -1503,11 +1518,13 @@ run_selected_workspace_support
             groups=['oasis7_required', 'rust_baseline', 'pixel_world_bridge', 'workspace_support'],
             ordinary_artifact_delivery_version=2,
             ordinary_artifact_partition_version=2,
-            ordinary_artifact_partitions=['component-libs'],
+            ordinary_universal_sharding_version=1,
+            ordinary_harness_costs=valid_costs,
+            ordinary_artifact_partitions=parts,
             ordinary_controls_in_rust_baseline_version=1,
             ordinary_clippy_group='rust_baseline',
             ordinary_wasm_group='rust_baseline',
-            ordinary_partitions=['component-libs'],
+            ordinary_partitions=parts,
             ordinary_execution_contract=valid_ordinary_contract,
             workspace_support_profile_version=1,
             workspace_support_profiles=['oasis7_agent_api'],
@@ -1547,12 +1564,12 @@ run_selected_workspace_support
     def test_same_plan_deduplication_fails_closed_when_peer_coverage_is_incomplete_or_local(self):
         base_env = dict(os.environ, GITHUB_ACTIONS='')
         base_env.pop('OASIS7_LOCAL_CHECK', None)
-        parts = ['runtime', 'component-libs', 'integrations-0', 'integrations-1']
+        parts = ['native-0', 'native-1', 'native-2', 'native-3']
         valid_ordinary_contract = {
             'version': 1,
-            'mode': 'artifact-v1',
+            'mode': 'artifact-v2',
             'candidate_container_eligible': False,
-            'supports_universal_v2': False,
+            'supports_universal_v2': True,
             'logical_harness_aliases': {},
             'artifact_partitions': parts,
             'partitions': parts,
@@ -1567,10 +1584,23 @@ run_selected_workspace_support
             scope='targeted',
             test_policy_changed=False,
             groups=['oasis7_required', 'rust_baseline', 'pixel_world_bridge', 'workspace_support'],
-            oasis7_required_packages=['oasis7_browser_game_client', 'oasis7_game_client'],
+            oasis7_required_packages=['oasis7_chain_runtime', 'oasis7_browser_game_client', 'oasis7_game_client'],
             oasis7_required_wasm_packages=[],
-            ordinary_artifact_delivery_version=1,
-            ordinary_artifact_partition_version=1,
+            ordinary_artifact_delivery_version=2,
+            ordinary_artifact_partition_version=2,
+            ordinary_universal_sharding_version=1,
+            ordinary_harness_costs={
+                'version': 1,
+                'fallback_ms': 1000,
+                'evidence': {
+                    'run_id': 1,
+                    'run_attempt': 1,
+                    'source_sha': 'a' * 40,
+                    'tested_sha': 'b' * 40,
+                    'policy_sha': 'c' * 40,
+                },
+                'harnesses': [{'package': 'oasis7_cas', 'target_kind': 'lib', 'target_name': 'oasis7_cas', 'variant': 'required', 'mode': 'batch', 'selector': '', 'elapsed_ms': 1000}],
+            },
             ordinary_artifact_partitions=parts,
             ordinary_controls_in_rust_baseline_version=1,
             ordinary_clippy_group='rust_baseline',
@@ -1595,7 +1625,7 @@ run_selected_workspace_support
             ('case_prefix_v1', {'ordinary_case_prefix_contract_version': 1}),
             ('unit_test_v1', {'ordinary_unit_test_contract_version': 1}),
             ('missing_clippy_owner', {'ordinary_clippy_group': 'oasis7_required',
-                                      'ordinary_partitions': ['component-libs']}),
+                                      'ordinary_partitions': ['native-0']}),
             ('missing_baseline_controls_v1', {'ordinary_controls_in_rust_baseline_version': 0}),
             ('inline_contract', {'ordinary_execution_contract': dict(valid_ordinary_contract, mode='inline')}),
             ('deferred_pkg', {'ordinary_execution_contract': dict(

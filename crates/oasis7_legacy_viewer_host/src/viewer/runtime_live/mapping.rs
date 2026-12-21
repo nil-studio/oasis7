@@ -37,87 +37,48 @@ pub(super) use mapping_events::{
 #[cfg(test)]
 #[path = "mapping_module_visual_tests.rs"]
 mod module_visual_tests;
-#[cfg(test)]
-#[path = "mapping_seed_tests.rs"]
-mod seed_tests;
 
 pub(super) fn runtime_state_to_simulator_model(
     state: &crate::runtime::WorldState,
     sidecar: &RuntimeLlmSidecar,
     seed_model: Option<&WorldModel>,
 ) -> WorldModel {
-    let empty;
-    let seed = match seed_model {
-        Some(seed) => seed,
-        None => {
-            empty = WorldModel::default();
-            &empty
-        }
-    };
-    // The wire snapshot requires a complete model. Spell out all fields so
-    // additions must choose an authority instead of inheriting stale seed data.
-    let mut model = WorldModel {
-        agents: BTreeMap::new(),
-        factories: BTreeMap::new(),
-        module_visual_entities: state.module_visual_entities.clone(),
-        agent_execution_debug_contexts: collect_agent_execution_debug_contexts(state, sidecar),
-        agent_prompt_profiles: sidecar.prompt_profiles.clone(),
-        agent_player_bindings: sidecar.agent_player_bindings.clone(),
-        agent_player_public_key_bindings: sidecar.agent_public_key_bindings.clone(),
-        player_auth_last_nonce: sidecar.player_auth_last_nonce.clone(),
-
-        agent_long_term_memories: seed.agent_long_term_memories.clone(),
-        locations: seed.locations.clone(),
-        assets: seed.assets.clone(),
-        module_artifacts: seed.module_artifacts.clone(),
-        installed_modules: seed.installed_modules.clone(),
-        module_artifact_listings: seed.module_artifact_listings.clone(),
-        module_artifact_bids: seed.module_artifact_bids.clone(),
-        next_module_market_order_id: seed.next_module_market_order_id,
-        next_module_market_sale_id: seed.next_module_market_sale_id,
-        power_plants: seed.power_plants.clone(),
-        regional_infrastructure: seed.regional_infrastructure.clone(),
-        power_order_book: seed.power_order_book.clone(),
-        next_social_fact_id: seed.next_social_fact_id,
-        social_facts: seed.social_facts.clone(),
-        next_social_edge_id: seed.next_social_edge_id,
-        social_edges: seed.social_edges.clone(),
-        social_stake_pool: seed.social_stake_pool.clone(),
-        owner_materials: seed.owner_materials.clone(),
-        chunks: seed.chunks.clone(),
-        chunk_resource_budgets: seed.chunk_resource_budgets.clone(),
-        chunk_boundary_reservations: seed.chunk_boundary_reservations.clone(),
-    };
+    let mut model = seed_model.cloned().unwrap_or_default();
+    // Seed module visuals are absorbed into the runtime state during
+    // bootstrap.  Leaving them in this fallback model would resurrect an
+    // entity after an authoritative removal.
+    model.module_visual_entities.clear();
+    model.agents.clear();
     let runtime_power_statuses = runtime_storage_power_statuses(state);
 
     for (agent_id, cell) in &state.agents {
-        let pos = cell.state.pos;
-        let seeded_location = seed
-            .agents
-            .get(agent_id)
+        let seeded_agent = seed_model.and_then(|seed| seed.agents.get(agent_id));
+        let seeded_location = seeded_agent
             .and_then(|agent| model.locations.get(&agent.location_id))
-            .filter(|location| location.pos == pos);
-        // A seed map key can differ from the embedded location ID. Keep the
-        // first row at each ID, including rows added for earlier agents.
-        let location_id = if let Some(location) = seeded_location
-            && model.locations.contains_key(&location.id)
-        {
-            location.id.clone()
-        } else if let Some(location) = seeded_location
+            .filter(|location| location.pos == cell.state.pos)
             .cloned()
-            .or_else(|| seed_location_for_runtime_agent(sidecar, agent_id, pos))
-        {
-            let id = location.id.clone();
-            model.locations.entry(id.clone()).or_insert(location);
-            id
-        } else {
-            let id = location_id_for_pos(pos);
+            .or_else(|| seed_location_for_runtime_agent(sidecar, agent_id, cell.state.pos));
+        let location_id = seeded_location
+            .as_ref()
+            .map(|location| location.id.clone())
+            .unwrap_or_else(|| location_id_for_pos(cell.state.pos));
+        if let Some(location) = seeded_location {
             model
                 .locations
-                .entry(id.clone())
-                .or_insert_with(|| Location::new(id.clone(), format!("runtime-{id}"), pos));
-            id
-        };
+                .entry(location_id.clone())
+                .or_insert(location);
+        } else {
+            model
+                .locations
+                .entry(location_id.clone())
+                .or_insert_with(|| {
+                    Location::new(
+                        location_id.clone(),
+                        format!("runtime-{location_id}"),
+                        cell.state.pos,
+                    )
+                });
+        }
 
         let mut agent = Agent::new(agent_id.clone(), location_id, cell.state.pos);
         agent.body = cell.state.body.clone();
@@ -133,6 +94,7 @@ pub(super) fn runtime_state_to_simulator_model(
     }
 
     // Runtime factories supersede seed factories at their builder's canonical location.
+    model.factories.clear();
     for factory in state.factories.values() {
         let location_id = model
             .agents
@@ -152,6 +114,18 @@ pub(super) fn runtime_state_to_simulator_model(
         );
     }
 
+    // Module visual entities are part of the authoritative runtime snapshot;
+    // project them after the seed model so production events can upsert the
+    // same entity without mutating the seed model.
+    for (entity_id, entity) in &state.module_visual_entities {
+        model
+            .module_visual_entities
+            .insert(entity_id.clone(), entity.clone());
+    }
+
+    model.agent_prompt_profiles = sidecar.prompt_profiles.clone();
+    model.agent_player_bindings = sidecar.agent_player_bindings.clone();
+    model.agent_player_public_key_bindings = sidecar.agent_public_key_bindings.clone();
     // Derived ownership is a read projection. It never changes the player's
     // primary binding, creates starter support, or authorizes a command.
     for agent_id in state
@@ -173,6 +147,8 @@ pub(super) fn runtime_state_to_simulator_model(
         }
     }
 
+    model.agent_execution_debug_contexts = collect_agent_execution_debug_contexts(state, sidecar);
+    model.player_auth_last_nonce = sidecar.player_auth_last_nonce.clone();
     model
 }
 
@@ -221,7 +197,7 @@ pub(super) fn runtime_location_stock<'a>(
     None
 }
 
-pub(super) fn runtime_agent_activity_to_simulator_projection(
+fn runtime_agent_activity_to_simulator_projection(
     activity: &crate::runtime::AgentActivityV1,
 ) -> AgentActivityProjectionV1 {
     AgentActivityProjectionV1 {

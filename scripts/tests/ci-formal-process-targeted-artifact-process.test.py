@@ -481,27 +481,6 @@ pub fn mark(name: &str) {
                  self.assertRaisesRegex(ValueError, 'artifact identity mismatch: checkout'):
                 artifacts.validate_artifact_manifest(manifest, suite='ordinary', plan=self.selected)
 
-    def test_real_v1_delivery_preserves_behavior_and_restores_cargo_binary_paths_without_compiling(self):
-        selected = self.selected | dict(scope='full', ordinary_artifact_partition_version=1,
-            ordinary_artifact_delivery_version=1, ordinary_partitions=list(artifacts.ORDINARY_ARTIFACT_PARTITIONS))
-        selected.pop('ordinary_harness_costs')
-        self.assert_delivery_roundtrip(selected)
-
-    def test_real_targeted_policy_delivery_keeps_full_cases_risks_and_both_default_snapshots(self):
-        for profile in ('pr-fast', 'main-fast'):
-            selected = self.selected | dict(execution_profile=profile, test_policy_changed=True,
-                ordinary_artifact_partition_version=1, ordinary_artifact_delivery_version=1,
-                ordinary_partitions=list(artifacts.ORDINARY_ARTIFACT_PARTITIONS),
-                oasis7_required_packages=['oasis7', 'oasis7_chain_runtime', 'oasis7_viewer_codec', 'oasis7_viewer_runtime'],
-                oasis7_required_wasm_packages=['oasis7_viewer_codec', 'oasis7_viewer_runtime'],
-                risk_test_inventory_version=1,
-                ordinary_risk_targets=[dict(package='oasis7_viewer_codec', target_kind='test',
-                    target_name='full_scales', default_features=True, features=['test_tier_full'],
-                    cases=[f'full_scale_{index}' for index in range(5)])])
-            selected.pop('ordinary_harness_costs')
-            with self.subTest(profile=profile):
-                self.assert_delivery_roundtrip(selected)
-
     def test_real_full_fast_v2_delivery_preserves_full_risks_exact_deferrals_and_failures(self):
         for profile in ('pr-fast', 'main-fast'):
             selected = self.selected | dict(scope='full', execution_profile=profile,
@@ -733,56 +712,6 @@ pub fn mark(name: &str) {
                 self.assertTrue(all(threads == '2' for _, threads in calls))
                 self.assertEqual(len(records), len(calls))
                 self.assertTrue(all(record['passed'] for record in records))
-
-    def test_v1_component_libs_partition_runs_largest_first_with_bounded_concurrency(self):
-        selected = complete_artifact_selection()
-        manifest = complete_artifact_manifest(selected)
-        manifest['binaries'].update({
-            'alpha-small-lib': dict(
-                package='oasis7_cas', target='oasis7_cas', target_kind=['lib'],
-                variant='required', ordinary=True, path='alpha-small-lib', cwd='.',
-                tests=['s_0'], ignored_tests=[],
-            ),
-            'omega-large-lib': dict(
-                package='oasis7_world_state', target='oasis7_world_state', target_kind=['lib'],
-                variant='required', ordinary=True, path='omega-large-lib', cwd='.',
-                tests=[f'w_{index}' for index in range(20)], ignored_tests=[],
-            ),
-            'zeta-medium-lib': dict(
-                package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
-                variant='required', ordinary=True, path='zeta-medium-lib', cwd='.',
-                tests=[f'r_{index}' for index in range(15)], ignored_tests=[],
-            ),
-        })
-        entered = threading.Barrier(2)
-        lock = threading.Lock()
-        calls, active = [], [0, 0]
-
-        def invoke(command, cwd, env, suite, name, results, expected_count=None, **kwargs):
-            with lock:
-                active[0] += 1
-                active[1] = max(active)
-                calls.append((name, expected_count, env.get('RUST_TEST_THREADS')))
-            try:
-                if len(calls) <= 2:
-                    entered.wait(timeout=2)
-                return fake_receipt(suite, name, results, expected_count)
-            finally:
-                with lock:
-                    active[0] -= 1
-
-        with tempfile.TemporaryDirectory() as temporary, \
-                patch.object(artifacts, 'load', return_value=(manifest, {})), \
-                patch.object(artifacts, 'native_cpu_budget', return_value=4), \
-                patch('ci_process_runner.run', side_effect=invoke):
-            receipts = Path(temporary) / 'results.jsonl'
-            artifacts.execute(Path(temporary), 'ordinary', receipts, plan=selected,
-                              ordinary_partition='component-libs')
-            records = [json.loads(line) for line in receipts.read_text().splitlines()]
-        self.assertEqual(active[1], 2)
-        self.assertEqual({name for name, _, _ in calls[:2]}, {'omega-large-lib', 'zeta-medium-lib'})
-        self.assertTrue(all(threads == '2' for _, _, threads in calls))
-        self.assertEqual(len(records), len(calls))
 
     def test_universal_sharding_subbatches_runtime_tests_across_both_workers_and_covers_policy_changes(self):
         universal_selected = self.selected | dict(

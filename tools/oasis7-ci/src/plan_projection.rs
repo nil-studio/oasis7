@@ -25,13 +25,6 @@ use crate::plan_schema::{PackagePlanSpec, PlanRequest};
 use crate::planner_cache_dedup::PlanResult;
 use crate::sha256::json_escape;
 
-pub const LEGACY_V1_ARTIFACT_PARTITIONS: &[&str] = &[
-    "controls",
-    "runtime",
-    "component-libs",
-    "integrations-0",
-    "integrations-1",
-];
 pub const FULL_TARGETED_ARTIFACT_PARTITIONS: &[&str] =
     &["controls", "native-0", "native-1", "native-2", "native-3"];
 pub const COMPACT_TARGETED_ARTIFACT_PARTITIONS: &[&str] = &["controls", "native-0", "native-1"];
@@ -406,18 +399,20 @@ pub fn build_selection_projection(
         && chosen_groups.contains("rust_baseline")
         && ord_selected_in_groups;
 
-    let universal_v2 = !is_full_profile
-        && proj.ordinary_universal_sharding_version == Some(1)
+    let universal_v2 = proj.ordinary_universal_sharding_version == Some(1)
         && proj.ordinary_artifact_delivery_version == Some(2)
         && proj.harness_costs.is_some()
-        && matches!(effective_scope.as_str(), "targeted" | "full")
+        && matches!(
+            effective_scope.as_str(),
+            "targeted" | "full" | "explicit-full"
+        )
         && supports_universal_v2(&selected_ord_set, &anchor_pkgs, harnesses, 4);
 
     let use_art_v2 = ord_selected_in_groups
         && proj.ordinary_artifact_partition_version == Some(2)
-        && !is_full_profile
         && (((effective_scope == "targeted"
-            || (effective_scope == "full" && proj.ordinary_artifact_delivery_version == Some(2)))
+            || (matches!(effective_scope.as_str(), "full" | "explicit-full")
+                && proj.ordinary_artifact_delivery_version == Some(2)))
             && !eff_test_policy_changed
             && selected_ord_set.iter().any(|p| anchor_pkgs.contains(p)))
             || universal_v2);
@@ -427,61 +422,42 @@ pub fn build_selection_projection(
     let mut eff_dyn_part_ver: Option<i64> = None;
     let mut eff_univ_v2_ver: Option<i64> = None;
     let mut ordinary_partitions: Vec<String> = Vec::new();
-    // Narrow test-policy migrations do not satisfy the consumer's sharded v1
-    // migration contract. Keep the existing required-tier artifact owner.
-    let single_package_policy_migration = effective_scope == "targeted"
-        && eff_test_policy_changed
-        && policy_stays_req
-        && proj.ordinary_required_tier_lock_version == Some(1)
-        && selected_ord_set.len() == 1;
 
-    if ord_selected_in_groups {
-        if use_art_v2 {
-            eff_art_part_ver = Some(2);
-            eff_art_deliv_ver = Some(2);
-            if universal_v2 {
-                eff_univ_v2_ver = Some(1);
-            }
-            let full_parts = compute_artifact_partitions(
+    if ord_selected_in_groups && use_art_v2 {
+        eff_art_part_ver = Some(2);
+        eff_art_deliv_ver = Some(2);
+        if universal_v2 {
+            eff_univ_v2_ver = Some(1);
+        }
+        let full_parts = compute_artifact_partitions(
+            &selected_ord_set,
+            &compact_excluded,
+            &anchor_pkgs,
+            harnesses,
+            false,
+            has_controls_in_rb,
+            compact_budget_ms,
+        );
+        let dyn_allowed = proj.ordinary_dynamic_partition_version == Some(1)
+            && effective_scope == "targeted"
+            && (!eff_test_policy_changed || policy_stays_req)
+            && proj.harness_costs.is_some();
+        if dyn_allowed {
+            let candidate_parts = compute_artifact_partitions(
                 &selected_ord_set,
                 &compact_excluded,
                 &anchor_pkgs,
                 harnesses,
-                false,
+                true,
                 has_controls_in_rb,
                 compact_budget_ms,
             );
-            let dyn_allowed = proj.ordinary_dynamic_partition_version == Some(1)
-                && effective_scope == "targeted"
-                && (!eff_test_policy_changed || policy_stays_req)
-                && proj.harness_costs.is_some();
-            if dyn_allowed {
-                let candidate_parts = compute_artifact_partitions(
-                    &selected_ord_set,
-                    &compact_excluded,
-                    &anchor_pkgs,
-                    harnesses,
-                    true,
-                    has_controls_in_rb,
-                    compact_budget_ms,
-                );
-                if candidate_parts != full_parts {
-                    eff_dyn_part_ver = Some(1);
-                }
-                ordinary_partitions = candidate_parts;
-            } else {
-                ordinary_partitions = full_parts;
+            if candidate_parts != full_parts {
+                eff_dyn_part_ver = Some(1);
             }
-        } else if !single_package_policy_migration {
-            eff_art_part_ver = Some(1);
-            if proj.ordinary_artifact_delivery_version.is_some() {
-                eff_art_deliv_ver = Some(1);
-            }
-            ordinary_partitions = LEGACY_V1_ARTIFACT_PARTITIONS
-                .iter()
-                .filter(|&&p| !has_controls_in_rb || p != "controls")
-                .map(|s| (*s).to_string())
-                .collect();
+            ordinary_partitions = candidate_parts;
+        } else {
+            ordinary_partitions = full_parts;
         }
     }
 
@@ -582,23 +558,15 @@ pub fn build_selection_projection(
         Vec::new()
     };
 
-    let deferred_hd_fixtures: Vec<String> = if can_defer_docker_fx {
-        if effective_scope == "full" && eff_main_fast_writer_ver.is_none() {
-            req_hd_fixtures.clone()
-        } else if !inline_build_eligible {
-            let mut def_set = BTreeSet::new();
-            if (policy_needs_builtin || risk_needs_builtin) && req_hd_fixtures.contains(builtin_fx)
-            {
-                def_set.insert(builtin_fx.clone());
-            }
-            if (policy_needs_preview || risk_needs_preview) && req_hd_fixtures.contains(preview_fx)
-            {
-                def_set.insert(preview_fx.clone());
-            }
-            def_set.into_iter().collect()
-        } else {
-            Vec::new()
+    let deferred_hd_fixtures: Vec<String> = if build_container_eligible && !inline_build_eligible {
+        let mut def_set = BTreeSet::new();
+        if (policy_needs_builtin || risk_needs_builtin) && req_hd_fixtures.contains(builtin_fx) {
+            def_set.insert(builtin_fx.clone());
         }
+        if (policy_needs_preview || risk_needs_preview) && req_hd_fixtures.contains(preview_fx) {
+            def_set.insert(preview_fx.clone());
+        }
+        def_set.into_iter().collect()
     } else {
         Vec::new()
     };
@@ -843,12 +811,8 @@ pub fn build_selection_projection(
     let art_partitions = if eff_art_part_ver.is_some() {
         ordinary_partitions.clone()
     } else if ord_selected_in_groups {
-        // Unversioned v1 keeps the available artifact families but schedules
-        // one owner to build and test the entire selected package inventory.
-        LEGACY_V1_ARTIFACT_PARTITIONS
-            .iter()
-            .map(|&part| part.to_string())
-            .collect()
+        // Narrow non-universal policy migrations keep a single unpartitioned owner.
+        vec!["all".to_string()]
     } else {
         Vec::new()
     };

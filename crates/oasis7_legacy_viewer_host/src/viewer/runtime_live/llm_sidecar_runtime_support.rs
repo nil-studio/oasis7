@@ -75,27 +75,32 @@ impl RuntimeLlmSidecar {
         Ok(())
     }
 
-    /// Hosted observations must come from the authorized service projection.
-    pub(in crate::viewer::runtime_live) fn refresh_observation_view(
+    /// Rebuild the simulator shadow from the authoritative Runtime snapshot
+    /// before provider-backed cognition reads or queues any decision.
+    pub(in crate::viewer::runtime_live) fn sync_shadow_kernel(
         &mut self,
         world: &RuntimeWorld,
         config: &WorldConfig,
     ) -> Result<(), String> {
-        self.observation_view = None;
-        let state = if self.provider_service_required {
-            &self
+        let (state, runtime_snapshot) = if self.provider_service_required {
+            let projection = self
                 .provider_service_projection
                 .as_ref()
-                .ok_or("canonical Agent observation unavailable")?
-                .state
+                .ok_or("canonical Agent observation unavailable")?;
+            (&projection.state, None)
         } else {
-            world.state()
+            (world.state(), Some(world.snapshot()))
         };
-        self.observation_view = Some(AgentObservationView {
-            time: state.time,
-            visibility_range_cm: config.visibility_range_cm,
-            model: runtime_state_to_simulator_model(state, self, self.runtime_seed_model.as_ref()),
-        });
+        let model = runtime_state_to_simulator_model(state, self, self.runtime_seed_model.as_ref());
+        self.shadow_kernel = Some(
+            WorldKernel::from_runtime_observation(
+                state.time,
+                config.clone(),
+                model,
+                runtime_snapshot,
+            )
+            .map_err(|err| format!("runtime live shadow kernel rebuild failed: {err:?}"))?,
+        );
         Ok(())
     }
 }

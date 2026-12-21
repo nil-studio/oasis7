@@ -186,14 +186,14 @@ fn async_poll_delivers_completed_result_then_skips_only_fenced_session() {
     sidecar.provider_agent_ids.insert(blocked_agent.to_string());
     sidecar.provider_agent_ids.insert(allowed_agent.to_string());
     sidecar
-        .refresh_observation_view(&world, &WorldConfig::default())
-        .expect("sync provider observation view");
-    let facts = sidecar
-        .observation_view
+        .sync_shadow_kernel(&world, &WorldConfig::default())
+        .expect("sync provider shadow kernel");
+    let mut kernel = sidecar
+        .shadow_kernel
         .take()
-        .expect("provider observation view");
+        .expect("provider shadow kernel");
     sidecar
-        .prepare_provider_request_contexts(&mut world, &facts, world_id)
+        .prepare_provider_request_contexts(&mut world, &mut kernel, world_id)
         .expect("prepare current Agent/session identities");
     let blocked_session = sidecar
         .provider_contexts
@@ -209,7 +209,7 @@ fn async_poll_delivers_completed_result_then_skips_only_fenced_session() {
         enqueue_acknowledged_feedback(&mut world, feedback);
     }
     sidecar.provider_contexts.remove(blocked_agent);
-    sidecar.observation_view = Some(facts);
+    sidecar.shadow_kernel = Some(kernel);
     let runner = sidecar
         .runner
         .as_ref()

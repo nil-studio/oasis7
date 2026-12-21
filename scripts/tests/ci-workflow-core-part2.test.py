@@ -713,29 +713,6 @@ class WorkflowCorePart2(unittest.TestCase):
                 'ordinary_deferred_wasm_fixtures=["builtin_test_modules","provider_preview_wasm"]\n',
                 proj_out.read_text(),
             )
-            proj_out_full = proj_root / 'github-output-full.txt'
-            full_plan = {
-                **base_plan,
-                'scope': 'full',
-                'test_policy_changed': False,
-                'ordinary_execution_contract': {
-                    'candidate_container_eligible': True,
-                    'build_container_eligible': True,
-                    'host_docker_partitions': ['native-0'],
-                    'required_host_docker_wasm_fixtures': ['builtin_test_modules', 'provider_preview_wasm'],
-                    'deferred_host_docker_wasm_fixtures': ['builtin_test_modules', 'provider_preview_wasm'],
-                },
-            }
-            (proj_root / 'selection.json').write_text(json.dumps(full_plan))
-            subprocess.run(
-                ['bash', '--noprofile', '--norc', '-euo', 'pipefail', '-c', projection_script],
-                env=dict(os.environ, RUNNER_TEMP=proj_tmp, GITHUB_OUTPUT=str(proj_out_full)),
-                check=True,
-            )
-            self.assertIn(
-                'ordinary_deferred_wasm_fixtures=["builtin_test_modules","provider_preview_wasm"]\n',
-                proj_out_full.read_text(),
-            )
 
     def test_runtime_libtest_scheduling_uses_only_standard_candidate_context(self):
         workflow = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()

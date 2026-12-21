@@ -366,8 +366,8 @@ impl RuntimeLlmSidecar {
             sequence,
         )?;
         let observation = self
-            .observation_view
-            .as_ref()
+            .shadow_kernel
+            .as_mut()
             .ok_or("hosted Resume observation missing")?
             .observe(&wake.agent_id)
             .map_err(|error| format!("{error:?}"))?;

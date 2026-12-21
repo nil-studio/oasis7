@@ -77,7 +77,7 @@ impl ViewerRuntimeLiveServer {
         );
         self.configure_service_provider();
         self.llm_sidecar
-            .refresh_observation_view(&self.world, &self.snapshot_config)?;
+            .sync_shadow_kernel(&self.world, &self.snapshot_config)?;
         self.llm_sidecar.make_service_test_context(agent_id, action)
     }
     #[cfg(any(test, feature = "test_tier_required"))]

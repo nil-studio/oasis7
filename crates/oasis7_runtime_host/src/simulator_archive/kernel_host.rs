@@ -168,6 +168,44 @@ impl WorldKernel {
         )
     }
 
+    /// Prepare the Agent runner's projection without constructing a combined
+    /// archive. Only offline observations carry an embedded Runtime snapshot.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_runtime_observation(
+        time: WorldTime,
+        config: WorldConfig,
+        model: WorldModel,
+        runtime_snapshot: Option<oasis7_runtime::Snapshot>,
+    ) -> Result<Self, PersistError> {
+        let next_action_id = runtime_snapshot
+            .as_ref()
+            .map_or(1, |snapshot| snapshot.next_action_id.max(1));
+        let native = KernelSnapshot {
+            version: SNAPSHOT_VERSION,
+            chunk_generation_schema_version: CHUNK_GENERATION_SCHEMA_VERSION,
+            time,
+            config,
+            model,
+            chunk_runtime: ChunkRuntimeConfig::default(),
+            intel_ttl_ticks: 0,
+            next_event_id: 0,
+            next_action_id,
+            pending_actions: Vec::new(),
+            journal_len: 0,
+        };
+        let extensions = WorldSnapshotExtensions {
+            runtime_snapshot,
+            player_gameplay: None,
+            chain_resource_manifest: Default::default(),
+            latest_chain_resource_delta: Default::default(),
+        };
+        let journal = KernelJournal {
+            version: JOURNAL_VERSION,
+            events: Vec::new(),
+        };
+        Self::restore_parts(native, extensions, journal, Default::default())
+    }
+
     pub fn from_snapshot(
         snapshot: WorldSnapshot,
         journal: WorldJournal,

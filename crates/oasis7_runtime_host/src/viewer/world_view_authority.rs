@@ -163,15 +163,14 @@ impl SourceAuthority {
         let Some(state) = snapshot.state else {
             return false;
         };
-        let mut agents = snapshot.records.agents();
         snapshot.time == state.time
             && spatial_state_digest(state).as_ref() == Some(expected)
-            && agents.len() == state.agents.len()
-            && agents.all(|(id, agent)| {
+            && snapshot.model.agents.len() == state.agents.len()
+            && snapshot.model.agents.iter().all(|(id, agent)| {
                 state.agents.get(id).is_some_and(|cell| {
-                    agent.id == id
+                    agent.id == *id
                         && agent.pos == cell.state.pos
-                        && agent.resources == &cell.state.resources
+                        && agent.resources == cell.state.resources
                 })
             })
     }

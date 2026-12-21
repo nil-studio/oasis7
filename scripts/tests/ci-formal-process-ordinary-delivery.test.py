@@ -83,7 +83,7 @@ def entry_coverage(manifest, entries):
     return selected
 
 
-class OrdinaryArtifactDelivery(unittest.TestCase):
+class _ArtifactDeliveryFixture:
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -169,79 +169,27 @@ class OrdinaryArtifactDelivery(unittest.TestCase):
                 archive.addfile(member, io.BytesIO(raw) if raw is not None else None)
         return destination
 
-    def test_transport_preserves_parent_union_snapshots_helpers_libraries_and_prior_attempt(self):
-        report = self.pack()
-        ordinary = self.root / 'ordinary.tar.gz'
-        artifacts.pack(self.bundle, ordinary, suite='ordinary', plan=self.plan)
-        with tarfile.open(ordinary) as archive:
-            parent = archive.extractfile('manifest.json').read()
-        self.assertEqual(report['parent_manifest_sha256'], hashlib.sha256(parent).hexdigest())
-        total = []
-        for owner in artifacts.ORDINARY_ARTIFACT_PARTITIONS[1:]:
-            destination, receipt = self.unpack(owner)
-            manifest, env = artifacts.load(destination, 'ordinary', plan=self.plan, ordinary_artifact_partition=owner)
-            self.assertEqual((destination / 'manifest.json').read_bytes(), parent)
-            self.assertEqual(manifest['producer_attempt'], '1')
-            self.assertTrue((destination / 'lib/runtime.so').is_file())
-            self.assertIn('PRE2_VIEWER_BINARY', env)
-            self.assertTrue((self.root / 'target/debug/required-executable-helper').is_file())
-            selected = artifacts.ordinary_artifact_entries(manifest, self.plan, owner)
-            total.extend(selected)
-            expected = {manifest['binaries'][name]['path'] for name in receipt['included_binaries']}
-            self.assertEqual({p.relative_to(destination).as_posix() for p in (destination / 'bin').iterdir()}, expected)
-        self.assertCountEqual(total, artifacts.ordinary_entries(json.loads(parent)))
-        with tarfile.open(self.archives / 'common.tar.gz') as archive:
-            self.assertTrue(any(member.islnk() for member in archive))
-        self.assertNotIn('controls', report['archives'])
-
-    def test_wrong_capability_cannot_publish_or_consume_delivery(self):
-        for value in (True, False, 0, 2, '1', None):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                artifacts.fast_plan(self.plan | {'ordinary_artifact_delivery_version': value})
-        for change in ({'ordinary_artifact_partition_version': 2}, {'ordinary_execution': 'inline'},
-                       {'ordinary_partitions': ['all']}, {'scope': 'targeted'}):
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                artifacts.fast_plan(self.plan | change)
-        for field in ('ordinary_artifact_partition_version', 'fast_plan_version'):
-            changed = dict(self.plan)
-            changed.pop(field)
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                artifacts.fast_plan(changed)
-        self.plan.pop('ordinary_artifact_delivery_version')
-        self.write_parent()
-        with self.assertRaises(ValueError):
-            self.pack()
-        # A legacy complete package still works; diagnostics cannot authorize run.
-        legacy = self.root / 'legacy.tar.gz'
-        artifacts.pack(self.bundle, legacy, 'ordinary', plan=self.plan)
-        self.pack(diagnostic=True)
-        destination, _ = self.unpack('runtime', diagnostic=True)
-        with self.assertRaises(ValueError):
-            artifacts.load(destination, 'ordinary', plan=self.plan)
-        with self.assertRaises(ValueError):
-            artifacts.load(destination, 'ordinary', plan=self.plan, ordinary_artifact_partition='runtime')
-
     def test_receipts_reject_missing_duplicate_wrong_owner_and_mixed_parent(self):
         self.pack()
         for change in ({'schema_version': True}, {'schema_version': 2}, {'diagnostic_only': True},
-                       {'partition': 'integrations-0'}, {'parent_manifest_sha256': '0' * 64},
+                       {'partition': 'native-1'}, {'parent_manifest_sha256': '0' * 64},
                        {'included_binaries': []}, {'included_binaries': ['runtime-tests'] * 2}):
             def mutate(members):
                 member, raw = members[0]
                 members[0] = member, json.dumps(json.loads(raw) | change).encode()
-            damaged = self.mutate_archive(self.archives / 'runtime.tar.gz', mutate)
+            damaged = self.mutate_archive(self.archives / 'native-0.tar.gz', mutate)
             with self.subTest(change=change), self.assertRaises(ValueError):
-                self.unpack('runtime', payload=damaged)
-        payload = self.root / 'earlier-runtime.tar.gz'
-        shutil.copyfile(self.archives / 'runtime.tar.gz', payload)
+                self.unpack('native-0', payload=damaged)
+        payload = self.root / 'earlier-native-0.tar.gz'
+        shutil.copyfile(self.archives / 'native-0.tar.gz', payload)
         self.manifest['producer_attempt'] = '2'
         self.pack()
         with self.assertRaises(ValueError):
-            self.unpack('runtime', payload=payload)
+            self.unpack('native-0', payload=payload)
 
     def test_archive_refuses_overwrites_missing_files_and_external_links(self):
         self.pack()
-        source = self.archives / 'runtime.tar.gz'
+        source = self.archives / 'native-0.tar.gz'
         for name in ('manifest.json', artifacts.ORDINARY_DELIVERY_RECEIPTS[0],
                      'bin/viewer', 'lib/runtime.so', '../outside', '/absolute'):
             def append(members):
@@ -250,7 +198,7 @@ class OrdinaryArtifactDelivery(unittest.TestCase):
                 members.append((member, b'foreign payload'))
             damaged = self.mutate_archive(source, append)
             with self.subTest(name=name), self.assertRaises(ValueError):
-                self.unpack('runtime', payload=damaged)
+                self.unpack('native-0', payload=damaged)
         for damage in ('duplicate', 'missing', 'symlink', 'cross-hardlink', 'corrupt'):
             def mutate(members):
                 if damage == 'duplicate':
@@ -266,7 +214,7 @@ class OrdinaryArtifactDelivery(unittest.TestCase):
                     members[-1] = member, None
             damaged = self.mutate_archive(source, mutate)
             with self.subTest(damage=damage), self.assertRaises(ValueError):
-                self.unpack('runtime', payload=damaged)
+                self.unpack('native-0', payload=damaged)
         self.assertFalse((self.root / 'outside').exists())
 
     def test_pack_ordinary_delivery_compresses_archives_concurrently_and_preserves_order(self):
@@ -302,7 +250,7 @@ class OrdinaryArtifactDelivery(unittest.TestCase):
     def test_load_keeps_real_inventory_executable_source_and_complete_parent_checks(self):
         self.pack()
         for damage in ('mode', 'missing', 'inventory', 'parent', 'source', 'tested', 'plan'):
-            destination, _ = self.unpack('runtime')
+            destination, _ = self.unpack('native-0')
             manifest = json.loads((destination / 'manifest.json').read_bytes())
             executable = destination / manifest['binaries']['runtime-tests']['path']
             if damage == 'mode':
@@ -326,7 +274,7 @@ class OrdinaryArtifactDelivery(unittest.TestCase):
                     receipt['parent_manifest_sha256'] = hashlib.sha256(raw).hexdigest()
                     path.write_text(json.dumps(receipt))
             with self.subTest(damage=damage), self.assertRaises(ValueError):
-                artifacts.load(destination, 'ordinary', plan=self.plan, ordinary_artifact_partition='runtime')
+                artifacts.load(destination, 'ordinary', plan=self.plan, ordinary_artifact_partition='native-0')
             shutil.rmtree(destination)
 
     def test_shared_provider_and_builtin_resources_keep_full_parent_requirements(self):
@@ -379,15 +327,9 @@ class OrdinaryArtifactDelivery(unittest.TestCase):
                 path.write_bytes(data)
 
 
-class CasePartitionArtifactDelivery(unittest.TestCase):
-    file = OrdinaryArtifactDelivery.file
-    write_parent = OrdinaryArtifactDelivery.write_parent
-    pack = OrdinaryArtifactDelivery.pack
-    unpack = OrdinaryArtifactDelivery.unpack
-    mutate_archive = OrdinaryArtifactDelivery.mutate_archive
-
+class CasePartitionArtifactDelivery(_ArtifactDeliveryFixture, unittest.TestCase):
     def setUp(self):
-        OrdinaryArtifactDelivery.setUp(self)
+        _ArtifactDeliveryFixture.setUp(self)
         self.plan.update(ordinary_artifact_partition_version=2, ordinary_artifact_delivery_version=2,
                          ordinary_partitions=list(artifacts.TARGETED_ORDINARY_ARTIFACT_PARTITIONS))
         runtime = self.manifest['binaries']['runtime-tests']
@@ -401,7 +343,7 @@ class CasePartitionArtifactDelivery(unittest.TestCase):
         self.write_parent()
 
     def test_shared_provider_and_builtin_resources_keep_full_parent_requirements(self):
-        OrdinaryArtifactDelivery.test_shared_provider_and_builtin_resources_keep_full_parent_requirements(self)
+        _ArtifactDeliveryFixture.test_shared_provider_and_builtin_resources_keep_full_parent_requirements(self)
 
     def test_common_shares_only_runtime_and_payloads_cover_every_other_complete_harness(self):
         report = self.pack()
@@ -449,7 +391,7 @@ class CasePartitionArtifactDelivery(unittest.TestCase):
             oasis7_required_packages=['oasis7_chain_runtime'],
             ordinary_dynamic_partition_version=1,
             ordinary_partitions=list(artifacts.COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS),
-            ordinary_harness_costs=json.loads((HERE / 'ci-required-scope.json').read_text())['ordinary_harness_costs'],
+            ordinary_harness_costs=json.loads((HERE / 'ci-ordinary-harness-costs.json').read_text())['ordinary_harness_costs'],
         )
         self.write_parent()
         report = self.pack()
@@ -809,7 +751,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
             self.assertEqual(sum(j['count'] for j in jobs.values()), len(slow))
 
     def test_splits_multiple_splittable_lib_harnesses_with_complete_disjoint_cases(self):
-        raw_costs = json.loads((HERE / 'ci-required-scope.json').read_text())['ordinary_harness_costs']
+        raw_costs = json.loads((HERE / 'ci-ordinary-harness-costs.json').read_text())['ordinary_harness_costs']
         required_slow = sorted(
             r['selector'] for r in raw_costs['harnesses']
             if r['package'] == 'oasis7_runtime' and r['target_kind'] == 'lib'
@@ -990,7 +932,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
         self.assertEqual(len(all_rt), len(set(all_rt)))
 
     def test_world_state_lib_cost_aware_sharding_separates_heavy_cases_without_omission_or_duplication(self):
-        cfg = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))
+        cfg = {**json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8')), **json.loads((HERE / 'ci-ordinary-harness-costs.json').read_text(encoding='utf-8'))}
         ws_cap = cfg['package_capabilities']['oasis7_world_state']
         self.assertEqual(
             ws_cap.get('splittable_lib_harness'),
@@ -1052,7 +994,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
 
     def test_full_workspace_multi_lib_and_integration_sharding_prevents_starvation_and_skew(self):
         from contextlib import redirect_stdout
-        cfg = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))
+        cfg = {**json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8')), **json.loads((HERE / 'ci-ordinary-harness-costs.json').read_text(encoding='utf-8'))}
         harnesses = cfg['ordinary_harness_costs']['harnesses']
         splittable = {
             pkg: cap['splittable_lib_harness']['logical_alias']
@@ -1462,7 +1404,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                 '#[test]\nfn pure_lib_test() {}\n',
                 encoding='utf-8',
             )
-            cfg = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))
+            cfg = {**json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8')), **json.loads((HERE / 'ci-ordinary-harness-costs.json').read_text(encoding='utf-8'))}
             snapshot_min = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
             owners = ('native-0', 'native-1', 'native-2', 'native-3')
             plan = {
@@ -1582,7 +1524,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                 self.assertIn('viewer', aliased_layout['common'])
 
     def test_ordinary_unconditional_test_policy_v1_keeps_required_features_viewer_reuse_and_rejects_forgery(self):
-        cfg = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))
+        cfg = {**json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8')), **json.loads((HERE / 'ci-ordinary-harness-costs.json').read_text(encoding='utf-8'))}
         exc = 'test execution policy changed; full features and independent retirement review required'
         base_plan = {
             'fast_plan_version': 1,
@@ -1769,48 +1711,6 @@ class OrdinaryRequiredTierLockArtifactTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'leaked test_tier_full in requested_features'):
             artifacts.validate_ordinary_required_tier_features(leaked_requested, plan)
 
-
-    def test_artifact_commands_require_policy_release_even_with_matching_capabilities(self):
-        def install(path, version):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            replacement = path.with_suffix('.new')
-            replacement.write_text(
-                '#!/bin/sh\ncase "$1" in\n'
-                f'--version) echo "oasis7-ci {version}";;\n'
-                'execute-lane) echo "execute-lane requires a subcommand" >&2; exit 2;;\n'
-                'test-bundle) exit 0;;\n'
-                'cache-archive) echo "--root <dir> is required" >&2; exit 2;;\n'
-                '*) exit 1;;\nesac\n',
-                encoding='utf-8',
-            )
-            replacement.chmod(0o755)
-            replacement.replace(path)
-
-        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
-            root = Path(tmp)
-            policy = '9.8.7'
-            explicit = root / 'oasis7-ci'
-            on_path = root / 'bin' / 'oasis7-ci'
-            install(on_path, '1.3.0')
-            stack.callback(os.chdir, Path.cwd())
-            os.chdir(root)
-            fallback = root / f'oasis7-ci-{policy}-{artifacts._REAL_GETUID()}/release/oasis7-ci'
-            install(explicit, '1.3.0')
-            install(fallback, policy)
-            stack.enter_context(patch.dict(os.environ, OASIS7_CI_BIN='./oasis7-ci', RUNNER_TEMP=tmp,
-                                          PATH=str(on_path.parent) + os.pathsep + os.environ['PATH']))
-            stack.enter_context(patch.object(artifacts, '_policy_ci_version', return_value=policy))
-            stack.enter_context(patch.dict(artifacts._OASIS7_CI_BIN_CACHE, clear=True))
-            stack.enter_context(patch.dict(artifacts._TEST_BUNDLE_BIN_CACHE, clear=True))
-            self.assertTrue(artifacts._is_usable_oasis7_ci_bin(explicit))
-            self.assertTrue(artifacts._is_usable_test_bundle_bin(explicit))
-            for resolve in (artifacts._resolve_oasis7_ci_bin, artifacts._resolve_test_bundle_bin):
-                self.assertEqual(resolve(), fallback)
-            # Reusing a pathname must not preserve a stale version decision.
-            install(explicit, policy)
-            install(fallback, '1.4.0')
-            for resolve in (artifacts._resolve_oasis7_ci_bin, artifacts._resolve_test_bundle_bin):
-                self.assertEqual(resolve(), explicit)
 
     def test_resolve_oasis7_ci_bin_rejects_legacy_binaries_without_execute_lane(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -298,15 +298,17 @@ impl crate::viewer::ViewerRuntimeLiveServer {
             .ok_or("canonical binding missing")?
             .world_id
             .clone();
-        let facts = self
+        let mut kernel = self
             .llm_sidecar
-            .observation_view
+            .shadow_kernel
             .take()
-            .ok_or("authenticated observation view missing")?;
-        let prepared =
-            self.llm_sidecar
-                .prepare_provider_request_contexts(&mut self.world, &facts, &world_id);
-        self.llm_sidecar.observation_view = Some(facts);
+            .ok_or("authenticated observation kernel missing")?;
+        let prepared = self.llm_sidecar.prepare_provider_request_contexts(
+            &mut self.world,
+            &mut kernel,
+            &world_id,
+        );
+        self.llm_sidecar.shadow_kernel = Some(kernel);
         prepared?;
         cognition.request = self
             .llm_sidecar
@@ -591,13 +593,13 @@ impl RuntimeLlmSidecar {
         let Some(cognition) = pending else {
             return Ok(false);
         };
-        self.refresh_observation_view(world, config)?;
-        let facts = self
-            .observation_view
+        self.sync_shadow_kernel(world, config)?;
+        let mut kernel = self
+            .shadow_kernel
             .take()
             .ok_or("canonical Wait recovery observation missing")?;
-        let result = self.admit_provider_wait_continuation(world, &facts, &cognition);
-        self.observation_view = Some(facts);
+        let result = self.admit_provider_wait_continuation(world, &mut kernel, &cognition);
+        self.shadow_kernel = Some(kernel);
         result?;
         let agent_id = &cognition.request.request_context.agent_subject;
         let held = self
@@ -641,9 +643,9 @@ impl RuntimeLlmSidecar {
             .clone()
             .ok_or("test requires canonical binding")?;
         let observation = self
-            .observation_view
-            .as_ref()
-            .ok_or("test requires projection observation view")?
+            .shadow_kernel
+            .as_mut()
+            .ok_or("test requires projection observation kernel")?
             .observe(agent_id)
             .map_err(|error| format!("{error:?}"))?;
         let session = authority
@@ -904,9 +906,9 @@ impl RuntimeLlmSidecar {
         }
 
         let observation = self
-            .observation_view
-            .as_ref()
-            .ok_or("canonical observation view missing")?
+            .shadow_kernel
+            .as_mut()
+            .ok_or("canonical observation kernel missing")?
             .observe(&request.agent_subject)
             .map_err(|error| format!("{error:?}"))?;
         let current = crate::simulator::ContinuationCurrentContextV1::from_observation(

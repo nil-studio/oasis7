@@ -14,7 +14,7 @@ impl RuntimeLlmSidecar {
             player_chat_intent_acks: BTreeMap::new(),
             llm_decision_mailbox: 0,
             runner: None,
-            observation_view: None,
+            shadow_kernel: None,
             pending_actions: BTreeMap::new(),
             pending_provider_agent_chats: VecDeque::new(),
             provider_check_snapshot: None,

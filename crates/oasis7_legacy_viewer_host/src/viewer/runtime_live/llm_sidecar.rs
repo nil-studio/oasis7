@@ -16,7 +16,7 @@ use crate::simulator::ProviderOriginalMaterialStore;
 use crate::simulator::{
     ContinuousAgentResponseContextV1, LlmAgentBehavior, LlmAgentConfig, MemoryWriteStore,
     OpenAiChatCompletionClient, ProviderBackedAgentBehavior, ProviderLoopbackAdapter,
-    ProviderLoopbackHttpClient, WorldEvent,
+    ProviderLoopbackHttpClient, WorldEvent, WorldKernel,
 };
 use crate::viewer::ViewerLiveDecisionMode;
 use crate::viewer::protocol::{AgentChatAck, AgentChatError};
@@ -30,34 +30,6 @@ use oasis7_simulator::{
     ChunkRuntimeConfig, Location, ResourceOwner, WorldConfig, WorldEventKind, WorldModel,
 };
 use sha2::{Digest, Sha256};
-
-/// A fresh, read-only view for one runner cycle. It carries no action queue,
-/// archive, journal, or Runtime snapshot.
-#[derive(Debug)]
-pub(in crate::viewer::runtime_live) struct AgentObservationView {
-    time: oasis7_simulator::WorldTime,
-    visibility_range_cm: i64,
-    model: WorldModel,
-}
-
-impl AgentObservationView {
-    fn observe(
-        &self,
-        agent_id: &str,
-    ) -> Result<oasis7_simulator::Observation, oasis7_simulator::RejectReason> {
-        self.model
-            .observe_agent_at(agent_id, self.time, self.visibility_range_cm)
-    }
-
-    #[cfg(all(test, feature = "test_tier_full"))]
-    fn empty() -> Self {
-        Self {
-            time: 0,
-            visibility_range_cm: WorldConfig::default().visibility_range_cm,
-            model: WorldModel::default(),
-        }
-    }
-}
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct RuntimePendingAction {
@@ -260,7 +232,7 @@ pub(in crate::viewer::runtime_live) struct RuntimeLlmSidecar {
         BTreeMap<(String, String, u64), RuntimeChatIntentAckRecord>,
     llm_decision_mailbox: u64,
     runner: Option<RuntimeDecisionRunner>,
-    observation_view: Option<AgentObservationView>,
+    shadow_kernel: Option<WorldKernel>,
     pending_actions: BTreeMap<u64, RuntimePendingAction>,
     pending_provider_agent_chats: VecDeque<RuntimePendingProviderAgentChat>,
     provider_check_snapshot: Option<RuntimeProviderCheckSnapshot>,
@@ -452,8 +424,8 @@ impl RuntimeLlmSidecar {
         self.ensure_canonical_agent_durable_admission()?;
         let agent_id = cognition.request.request_context.agent_subject.clone();
         let observation = self
-            .observation_view
-            .as_ref()
+            .shadow_kernel
+            .as_mut()
             .ok_or("test requires authenticated projection observation")?
             .observe(&agent_id)
             .map_err(|error| format!("{error:?}"))?;

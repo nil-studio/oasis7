@@ -369,7 +369,7 @@ impl RuntimeLlmSidecar {
     pub(in crate::viewer::runtime_live) fn next_async_provider_decision(
         &mut self,
         world: &mut RuntimeWorld,
-        facts: &AgentObservationView,
+        kernel: &mut WorldKernel,
         world_id: &str,
     ) -> Option<RuntimeLlmDecision> {
         // Retry notifications that survived a previous chain-link tick or
@@ -421,7 +421,7 @@ impl RuntimeLlmSidecar {
                 );
                 continue;
             }
-            let decision = self.provider_decision_from_async_outcome(world, facts, outcome);
+            let decision = self.provider_decision_from_async_outcome(world, kernel, outcome);
             self.provider_completed_decisions.push_back(decision);
         }
         if !self.provider_completed_decisions.is_empty() {
@@ -459,7 +459,7 @@ impl RuntimeLlmSidecar {
             return None;
         }
 
-        if let Err(message) = self.prepare_provider_request_contexts(world, facts, world_id) {
+        if let Err(message) = self.prepare_provider_request_contexts(world, kernel, world_id) {
             return Some(RuntimeLlmDecision::from_error(world, message));
         }
         let now = world.state().time;
@@ -518,7 +518,7 @@ impl RuntimeLlmSidecar {
             if let Err(error) = self.ensure_canonical_agent_durable_admission() {
                 return Some(RuntimeLlmDecision::from_agent_error(world, agent_id, error));
             }
-            let observation = match facts.observe(agent_id.as_str()) {
+            let observation = match kernel.observe(agent_id.as_str()) {
                 Ok(observation) => observation,
                 Err(error) => {
                     return Some(RuntimeLlmDecision::from_agent_error(
@@ -650,7 +650,7 @@ impl RuntimeLlmSidecar {
     pub(super) fn provider_decision_from_async_outcome(
         &mut self,
         world: &mut RuntimeWorld,
-        facts: &AgentObservationView,
+        kernel: &mut WorldKernel,
         mut outcome: AsyncAgentTurnOutcome,
     ) -> RuntimeLlmDecision {
         let agent_id = outcome.agent_id.clone();
@@ -756,7 +756,7 @@ impl RuntimeLlmSidecar {
                 match &decision {
                     AgentDecision::Wait => {
                         continuation_admitted =
-                            match self.admit_provider_wait_continuation(world, facts, cognition) {
+                            match self.admit_provider_wait_continuation(world, kernel, cognition) {
                                 Ok(()) => true,
                                 Err(error) => {
                                     tracing::warn!(
@@ -796,7 +796,7 @@ impl RuntimeLlmSidecar {
                     }
                     AgentDecision::WaitTicks(ticks) => {
                         if self.provider_service_required {
-                            match self.admit_provider_wait_continuation(world, facts, cognition) {
+                            match self.admit_provider_wait_continuation(world, kernel, cognition) {
                                 Ok(()) => continuation_admitted = true,
                                 Err(error) => {
                                     let mut trace = AgentDecisionTrace {
@@ -874,7 +874,7 @@ impl RuntimeLlmSidecar {
                             continuation_admitted,
                         };
                     }
-                    let retry_result = facts
+                    let retry_result = kernel
                         .observe(agent_id.as_str())
                         .map_err(|error| format!("provider retry observation failed: {error:?}"))
                         .and_then(|observation| {

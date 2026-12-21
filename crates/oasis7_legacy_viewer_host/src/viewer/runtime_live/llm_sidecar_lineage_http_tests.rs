@@ -241,12 +241,12 @@ fn provider_dispatch_http_restart_fence_issues_one_request() {
     first.runner = Some(make_runner());
     first.provider_agent_ids.insert("agent-0".to_string());
     first
-        .refresh_observation_view(&world, &WorldConfig::default())
-        .expect("sync provider HTTP observation view");
-    let facts = first
-        .observation_view
+        .sync_shadow_kernel(&world, &WorldConfig::default())
+        .expect("sync provider HTTP shadow kernel");
+    let mut kernel = first
+        .shadow_kernel
         .take()
-        .expect("provider HTTP observation view");
+        .expect("provider HTTP shadow kernel");
     crate::viewer::runtime_live::llm_sidecar_feedback_recovery::restore_agent_feedback_history(
         &world,
         first
@@ -258,7 +258,7 @@ fn provider_dispatch_http_restart_fence_issues_one_request() {
     .expect("restore Runtime feedback history before first HTTP dispatch");
     assert!(
         first
-            .next_async_provider_decision(&mut world, &facts, world_id)
+            .next_async_provider_decision(&mut world, &mut kernel, world_id)
             .is_none(),
         "first provider HTTP request should remain in flight"
     );
@@ -280,8 +280,8 @@ fn provider_dispatch_http_restart_fence_issues_one_request() {
         .expect("restore HTTP dispatch marker");
     restarted.runner = Some(make_runner());
     restarted
-        .refresh_observation_view(&world, &WorldConfig::default())
-        .expect("sync restarted provider HTTP observation view");
+        .sync_shadow_kernel(&world, &WorldConfig::default())
+        .expect("sync restarted provider HTTP shadow kernel");
     crate::viewer::runtime_live::llm_sidecar_feedback_recovery::restore_agent_feedback_history(
         &world,
         restarted
@@ -291,13 +291,13 @@ fn provider_dispatch_http_restart_fence_issues_one_request() {
             .expect("restarted native provider runner"),
     )
     .expect("restore Runtime feedback history before restarted HTTP dispatch");
-    let restarted_view = restarted
-        .observation_view
+    let mut restarted_kernel = restarted
+        .shadow_kernel
         .take()
-        .expect("restarted provider HTTP observation view");
+        .expect("restarted provider HTTP shadow kernel");
     assert!(
         restarted
-            .next_async_provider_decision(&mut world, &restarted_view, world_id)
+            .next_async_provider_decision(&mut world, &mut restarted_kernel, world_id)
             .is_none(),
         "restart fence must not return a duplicate provider decision"
     );

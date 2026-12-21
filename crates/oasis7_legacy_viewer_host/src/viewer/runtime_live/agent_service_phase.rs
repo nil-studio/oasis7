@@ -986,7 +986,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                     // Viewer cursor or a replacement for its verified snapshot.
                     self.llm_sidecar.provider_service_projection = Some(view.projection().clone());
                     self.llm_sidecar
-                        .refresh_observation_view(&self.world, &self.snapshot_config)?;
+                        .sync_shadow_kernel(&self.world, &self.snapshot_config)?;
                 }
                 self.llm_sidecar.hosted_service_phase = Some(HostedServicePhase::Finalize {
                     pending,
@@ -1016,7 +1016,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
         self.llm_sidecar.provider_service_projection = Some(view.projection().clone());
         self.replace_working_service_view(view);
         self.llm_sidecar
-            .refresh_observation_view(&self.world, &self.snapshot_config)
+            .sync_shadow_kernel(&self.world, &self.snapshot_config)
     }
     fn mark_hosted_feedback_delivered(
         &mut self,

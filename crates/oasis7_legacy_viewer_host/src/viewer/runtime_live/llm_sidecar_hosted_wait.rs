@@ -419,8 +419,8 @@ impl RuntimeLlmSidecar {
             .validate_response_artifact_identity(&cognition.response.response_artifact_identity())
             .map_err(|error| error.to_string())?;
         let observation = self
-            .observation_view
-            .as_ref()
+            .shadow_kernel
+            .as_mut()
             .ok_or("hosted Wait observation missing")?
             .observe(&request.agent_subject)
             .map_err(|error| format!("{error:?}"))?;

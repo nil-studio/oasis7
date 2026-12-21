@@ -819,7 +819,7 @@ pub fn validate_ordinary_partition_selection(
         && matches!(
             p.get("ordinary_artifact_partition_version")
                 .and_then(JsonValue::as_int),
-            Some(1 | 2)
+            Some(2)
         )
     {
         if !partitions.iter().any(|x| x == partition) {

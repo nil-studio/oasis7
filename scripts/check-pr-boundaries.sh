@@ -928,6 +928,7 @@ classify_ci_control_plane_surface() {
       echo "surface-5:boundary-gate-self"
       ;;
     tools/oasis7-ci|tools/oasis7-ci/*|\
+    scripts/ci-ordinary-harness-costs.json|\
     .github/workflows|.github/workflows/*|\
     .github/actions|.github/actions/*)
       if [[ "$slice_type" == "Chore" ]]; then

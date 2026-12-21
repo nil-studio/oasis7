@@ -1,7 +1,5 @@
 //! Dispatches one Viewer protocol request within its connection session.
 use super::*;
-#[path = "published_spatial_records.rs"]
-mod published_spatial_records;
 
 impl ViewerRuntimeLiveServer {
     #[cfg(test)]
@@ -419,10 +417,10 @@ impl ViewerRuntimeLiveServer {
                         &mut cache,
                         |authority, _| {
                             use crate::viewer::world_view::projection::{
-                                SpatialReadInput, SpatialRecords, prepare,
+                                SpatialReadInput, prepare,
                             };
                             let state = &source.projection().state;
-                            let records = published_spatial_records::project(
+                            let model = super::mapping::runtime_state_to_simulator_model(
                                 state,
                                 &self.llm_sidecar,
                                 self.seed_model.as_ref(),
@@ -430,7 +428,7 @@ impl ViewerRuntimeLiveServer {
                             let input = SpatialReadInput {
                                 time: source.logical_tick(),
                                 space: &self.snapshot_config.space,
-                                records: SpatialRecords::Published(&records),
+                                model: &model,
                                 state: Some(state),
                             };
                             if !authority.validate_spatial_input(input) {

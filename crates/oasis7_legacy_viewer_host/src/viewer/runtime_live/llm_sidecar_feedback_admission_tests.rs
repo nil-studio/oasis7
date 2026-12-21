@@ -139,7 +139,7 @@ fn service_test_queue_blocks_restored_session_fence_before_actor_or_lease_regist
     let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
     sidecar.provider_service_projection = Some(projection);
     sidecar
-        .refresh_observation_view(&world, &WorldConfig::default())
+        .sync_shadow_kernel(&world, &WorldConfig::default())
         .expect("sync authoritative test observation");
     let action = SimulatorAction::MoveAgent {
         agent_id: "agent-a".into(),

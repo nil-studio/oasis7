@@ -2,7 +2,7 @@ use super::*;
 
 enum RegistrationSource<'a> {
     Offline(&'a RuntimeWorld),
-    Projected,
+    Shadow,
 }
 
 // The observation mapper replaces the seed's agents with the Runtime roster
@@ -20,10 +20,10 @@ impl<'a> RunnerRoster<'a> {
         }
     }
 
-    fn projected(facts: &'a AgentObservationView) -> Self {
+    fn projected(kernel: &'a WorldKernel) -> Self {
         Self {
-            ids: facts.model.agents.keys().cloned().collect(),
-            memory_model: Some(&facts.model),
+            ids: kernel.model().agents.keys().cloned().collect(),
+            memory_model: Some(kernel.model()),
         }
     }
 
@@ -49,13 +49,13 @@ impl RuntimeLlmSidecar {
         if !self.hosted_local_mock_test_lane {
             return Ok(());
         }
-        self.refresh_observation_view(world, config)?;
+        self.sync_shadow_kernel(world, config)?;
         self.ensure_runner_initialized()?;
-        let facts = self
-            .observation_view
+        let mut kernel = self
+            .shadow_kernel
             .take()
-            .ok_or_else(|| "Hosted local-mock provider observation view missing".to_string())?;
-        self.prepare_provider_request_contexts(world, &facts, world_id)
+            .ok_or_else(|| "Hosted local-mock provider shadow kernel missing".to_string())?;
+        self.prepare_provider_request_contexts(world, &mut kernel, world_id)
     }
 
     #[cfg(test)]
@@ -95,12 +95,12 @@ impl RuntimeLlmSidecar {
     ) -> Result<(), String> {
         self.replace_provider_backed_runner_for_test(agent_id)?;
         self.provider_contexts.clear();
-        self.refresh_observation_view(world, config)?;
-        let facts = self
-            .observation_view
+        self.sync_shadow_kernel(world, config)?;
+        let mut kernel = self
+            .shadow_kernel
             .take()
-            .ok_or_else(|| "Hosted local-mock provider observation view missing".to_string())?;
-        self.prepare_provider_request_contexts(world, &facts, world_id)
+            .ok_or_else(|| "Hosted local-mock provider shadow kernel missing".to_string())?;
+        self.prepare_provider_request_contexts(world, &mut kernel, world_id)
     }
 
     #[cfg(test)]
@@ -110,12 +110,12 @@ impl RuntimeLlmSidecar {
         config: &WorldConfig,
         world_id: &str,
     ) -> Result<(), String> {
-        self.refresh_observation_view(world, config)?;
-        let facts = self
-            .observation_view
+        self.sync_shadow_kernel(world, config)?;
+        let mut kernel = self
+            .shadow_kernel
             .take()
-            .ok_or_else(|| "Hosted local-mock provider observation view missing".to_string())?;
-        self.prepare_provider_request_contexts(world, &facts, world_id)
+            .ok_or_else(|| "Hosted local-mock provider shadow kernel missing".to_string())?;
+        self.prepare_provider_request_contexts(world, &mut kernel, world_id)
     }
 
     #[cfg(test)]
@@ -266,19 +266,19 @@ impl RuntimeLlmSidecar {
         if self.provider_service_required {
             // Hosted wait/resume consumes this authenticated observation. A
             // local world must never stand in for a missing service projection.
-            self.refresh_observation_view(world, config)?;
+            self.sync_shadow_kernel(world, config)?;
             self.ensure_runner_initialized()
         } else {
             // Drop any previous observation. Decisions refresh after feedback
             // and wake recovery and must not reuse a preflight-time snapshot.
-            self.observation_view = None;
+            self.shadow_kernel = None;
             self.register_runner_agents(RegistrationSource::Offline(world))
         }
         .map_err(registration_error)
     }
 
     pub(super) fn ensure_runner_initialized(&mut self) -> Result<(), String> {
-        self.register_runner_agents(RegistrationSource::Projected)
+        self.register_runner_agents(RegistrationSource::Shadow)
     }
 
     fn register_runner_agents(&mut self, source: RegistrationSource<'_>) -> Result<(), String> {
@@ -286,10 +286,10 @@ impl RuntimeLlmSidecar {
             RegistrationSource::Offline(world) => {
                 RunnerRoster::offline(world, self.runtime_seed_model.as_ref())
             }
-            RegistrationSource::Projected => RunnerRoster::projected(
-                self.observation_view
+            RegistrationSource::Shadow => RunnerRoster::projected(
+                self.shadow_kernel
                     .as_ref()
-                    .ok_or_else(|| "observation view not initialized".to_string())?,
+                    .ok_or_else(|| "shadow kernel not initialized".to_string())?,
             ),
         };
         let provider_settings = provider_settings_from_env()?;
@@ -411,9 +411,9 @@ fn offline_runner_roster_matches_projection_without_admitting_seed_only_agents()
     let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
     sidecar.runtime_seed_model = Some(seed);
     sidecar
-        .refresh_observation_view(&world, &WorldConfig::default())
+        .sync_shadow_kernel(&world, &WorldConfig::default())
         .expect("projection oracle");
-    let projected = RunnerRoster::projected(sidecar.observation_view.as_ref().unwrap());
+    let projected = RunnerRoster::projected(sidecar.shadow_kernel.as_ref().unwrap());
     let mut offline = RunnerRoster::offline(&world, sidecar.runtime_seed_model.as_ref());
     offline.ids.sort();
     assert_eq!(offline.ids, ["agent-a", "agent-b"]);
