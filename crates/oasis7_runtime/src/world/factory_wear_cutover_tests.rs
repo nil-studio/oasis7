@@ -300,7 +300,7 @@ fn governed_cutover_executes_world_and_paged_tick_and_rolls_back_to_v0_while_fai
                 MAX_OWNED,
             )
             .unwrap_or_else(|_| panic!("governed H=2 TickFrame::begin_before_fifo failed"));
-            let Ok(mut drained) = phase.drain_native_fifo(&mut w, MAX_OWNED) else {
+            let Ok(drained) = phase.drain_native_fifo(&mut w, MAX_OWNED) else {
                 panic!("governed H=2 drain_native_fifo failed");
             };
             control.with_io(|_, _, _, c| {

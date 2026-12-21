@@ -79,7 +79,11 @@ fn manifest_matches_expected_hash(
             reason: "failed to allocate manifest hash verification budget".to_owned(),
         }
     })?;
-    let mut io = ValueIoBudget::new(0, 0, 0, 0);
+    let mut io = ValueIoBudget {
+        nodes_remaining: 0,
+        read_bytes_remaining: 0,
+        write_bytes_remaining: 0,
+    };
     let mut ctx = ControlPageContext::new(
         &memory,
         &mut io,
@@ -440,7 +444,11 @@ impl World {
 
         let memory = MemoryBudget::new(64 * 1024 * 1024, 0)
             .map_err(|_| reject("governed factory-wear host memory budget init failed"))?;
-        let mut io = ValueIoBudget::new(0, 0, 0, 0);
+        let mut io = ValueIoBudget {
+            nodes_remaining: 0,
+            read_bytes_remaining: 0,
+            write_bytes_remaining: 0,
+        };
         let mut ctx = ControlPageContext::new(
             &memory,
             &mut io,

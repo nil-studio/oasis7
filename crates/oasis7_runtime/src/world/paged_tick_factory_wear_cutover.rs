@@ -50,6 +50,7 @@ where
         maximum: usize,
     ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, EventRouteFailure> {
         let result = Self::begin(owner, control)
+            .map_err(EventRouteFailure::from)
             .and_then(|f| f.depreciate_native_v0_before_fifo(route, maximum));
         if result.is_err() {
             let failed = || {
@@ -197,14 +198,14 @@ where
         }
     }
 
-    pub(super) fn try_governed_depreciate_before_fifo(
+    pub(super) fn try_governed_depreciate_before_fifo<'a, 'worker>(
         self,
-        route: FactoryDepreciationRoute<'_, '_>,
+        route: FactoryDepreciationRoute<'a, 'worker>,
         maximum: usize,
     ) -> Result<
         Result<
             TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>,
-            (Self, FactoryDepreciationRoute<'_, '_>),
+            (Self, FactoryDepreciationRoute<'a, 'worker>),
         >,
         EventRouteFailure,
     > {
