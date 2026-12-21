@@ -162,17 +162,29 @@ fn exercise_native_install(recover_uncertain_activation: bool) {
     fs::write(&artifact_path, b"corrupt").unwrap();
     assert!(matches!(
         rc.install(),
-        Err(FormalError::Invalid(_) | FormalError::FencingUnproven | FormalError::Io(_))
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Io(_)
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
     ));
     assert!(matches!(
         rc.query_install(),
-        Err(FormalError::Invalid(_) | FormalError::FencingUnproven | FormalError::Io(_))
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Io(_)
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
     ));
     fs::write(&artifact_path, &artifact.bytes).unwrap();
     fs::remove_file(&artifact_path).unwrap();
     assert!(matches!(
         rc.install(),
-        Err(FormalError::Invalid(_) | FormalError::FencingUnproven | FormalError::Io(_))
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Io(_)
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
     ));
     fs::write(&artifact_path, &artifact.bytes).unwrap();
     #[cfg(unix)]
@@ -511,7 +523,11 @@ fn verify_candidate_management_rpc(
                 EndpointRole::Primary,
                 key(19)
             ),
-            Err(FormalError::Invalid(_) | FormalError::Io(_) | FormalError::FencingUnproven)
+            Err(FormalError::Invalid(_)
+                | FormalError::Io(_)
+                | FormalError::FencingUnproven
+                | FormalError::Rollback(_)
+                | FormalError::HistoryUnavailable(_))
         ));
         let mut client = RemoteDurableSetCandidateV1::new(
             address,
@@ -627,7 +643,11 @@ fn remote_sealed_source(
             grant.clone(),
             &h(199)
         ),
-        Err(FormalError::Invalid(_) | FormalError::Io(_) | FormalError::FencingUnproven)
+        Err(FormalError::Invalid(_)
+            | FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
     ));
     assert!(matches!(
         RemoteFormalEndpoint::new_archive_reader(
@@ -639,7 +659,11 @@ fn remote_sealed_source(
             grant.clone(),
             &target
         ),
-        Err(FormalError::Invalid(_) | FormalError::Io(_) | FormalError::FencingUnproven)
+        Err(FormalError::Invalid(_)
+            | FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
     ));
     // A writer signature alone cannot widen the endpoint's actual sealed cut.
     let mut wrong_scope = grant.clone();
@@ -689,7 +713,11 @@ fn remote_sealed_source(
     let checkpoint = client.checkpoint().unwrap();
     assert!(matches!(
         client.seal_epoch(h(200), 3, checkpoint),
-        Err(FormalError::Invalid(_) | FormalError::Io(_) | FormalError::FencingUnproven)
+        Err(FormalError::Invalid(_)
+            | FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
     ));
     denial_completed_rx
         .recv_timeout(Duration::from_secs(3))

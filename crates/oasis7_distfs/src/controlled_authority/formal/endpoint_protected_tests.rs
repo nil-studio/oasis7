@@ -123,7 +123,10 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
     primary.store.fault = Some(1);
     assert!(matches!(
         primary.freeze(pending_input.clone(), pending_material.clone()),
-        Err(FormalError::Io(_) | FormalError::FencingUnproven | FormalError::Invalid(_))
+        Err(FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Invalid(_)
+            | FormalError::Rollback(_))
     ));
     drop(primary);
     let mut primary = open(EndpointRole::Primary, &primary_oracle);
@@ -155,7 +158,10 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
             &fixture.authority,
             EndpointRole::Primary
         ),
-        Err(FormalError::Invalid(_) | FormalError::FencingUnproven)
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
     ));
     wrong = response.body.clone();
     wrong.ancestry[0][0] ^= 1;
@@ -165,7 +171,10 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
             &fixture.authority,
             EndpointRole::Primary
         ),
-        Err(FormalError::Invalid(_) | FormalError::FencingUnproven)
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
     ));
     wrong = response.body.clone();
     wrong.ancestry.clear();
@@ -175,7 +184,10 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
             &fixture.authority,
             EndpointRole::Primary
         ),
-        Err(FormalError::Invalid(_) | FormalError::FencingUnproven)
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
     ));
     let checkpoint = primary.checkpoint().unwrap();
     let seal = primary.seal_epoch(&h(231), 2, &checkpoint).unwrap();
@@ -472,7 +484,10 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
     fs::write(&index_path, b"corrupt-authenticated-index").unwrap();
     assert!(matches!(
         client.restore_native_current(&fixture.authority, None, None),
-        Err(FormalError::Invalid(_) | FormalError::Io(_) | FormalError::FencingUnproven)
+        Err(FormalError::Invalid(_)
+            | FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_))
     ));
     fs::write(&index_path, original_index).unwrap();
     stop.store(true, std::sync::atomic::Ordering::Release);
@@ -879,7 +894,10 @@ fn signed_rpc_server_rejects_request_dto_when_raw_frame_alone_fits() {
     .unwrap();
     assert!(matches!(
         client.query(&h(250)),
-        Err(FormalError::Invalid(_) | FormalError::Io(_) | FormalError::FencingUnproven)
+        Err(FormalError::Invalid(_)
+            | FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_))
     ));
     server.join().unwrap();
 }

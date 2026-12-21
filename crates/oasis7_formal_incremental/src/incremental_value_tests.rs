@@ -649,9 +649,11 @@ fn caught_cancellation_panic_does_not_restore_push_writer() {
         false
     })
     .unwrap();
-    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| writer.write_all(b"x")))
-        .err()
-        .expect("cancel hook must panic");
+    let Err(caught) =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| writer.write_all(b"x")))
+    else {
+        panic!("cancel hook must panic");
+    };
     assert_eq!(caught.downcast_ref::<&str>(), Some(&"cancel hook panic"));
     assert!(matches!(
         writer.finish(),

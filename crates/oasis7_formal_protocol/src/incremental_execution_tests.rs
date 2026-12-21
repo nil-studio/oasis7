@@ -845,11 +845,11 @@ fn caught_reader_panic_cannot_reenable_partial_seal() {
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         txn.read(StateNamespaceV1::Business, b"balance")
     }));
+    let Err(panic_payload) = panic else {
+        panic!("reader must panic");
+    };
     assert_eq!(
-        panic
-            .err()
-            .expect("reader must panic")
-            .downcast_ref::<&str>(),
+        panic_payload.downcast_ref::<&str>(),
         Some(&"injected reader panic")
     );
     let guard = txn.guard();

@@ -8,10 +8,10 @@ fn request_local_record_from_handler(
 ) -> Result<Vec<u8>, crate::error::WorldError> {
     let listening_addrs = Arc::new(Mutex::new(Vec::new()));
     let reachability = Arc::new(Mutex::new(
-        super::super::super::super::reachability::Libp2pReachabilitySnapshot::default(),
+        super::super::super::reachability::Libp2pReachabilitySnapshot::default(),
     ));
-    let cache = super::super::super::super::peer_record_cache::PeerRecordCache::default();
-    super::super::super::super::discovery::handle_request_response_request_with_publisher(
+    let cache = super::super::super::peer_record_cache::PeerRecordCache::default();
+    super::super::super::discovery::handle_request_response_request_with_publisher(
         &oasis7_proto::distributed_net::NetworkRequest {
             protocol: "/aw/rr/1.0.0/get_local_peer_record".into(),
             payload: Vec::new(),
@@ -382,7 +382,7 @@ fn durable_publication_rejects_corrupt_state_and_sequence_overflow() {
     let pending = state.pending.as_mut().expect("pending signed record");
     let materialized: PeerRecord =
         serde_cbor::from_slice(&pending.materialized_record_cbor).expect("decode record");
-    let signed = super::super::super::super::peer_record::sign_peer_record_v2(
+    let signed = super::super::super::peer_record::sign_peer_record_v2(
         &materialized,
         PeerRecordPublicationV2 {
             schema_version: 2,

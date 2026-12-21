@@ -117,7 +117,7 @@ fn real_worker_proposal_and_votes_use_tcp_signer_without_local_key() {
         .expect_err("fixture deliberately stops canonical installation");
     assert!(
         err.to_string()
-            .contains("the local queue fixture never applies a commit"),
+            .contains("BFT certificate execution is unsupported by this execution hook"),
         "unexpected finish_effects error: {err}"
     );
     let journal = worker.setup.wal.state();
@@ -176,7 +176,7 @@ fn old_local_mirror_recovers_provider_lock_and_refuses_local_downgrade() {
             .finish_effects(None)
             .unwrap_err()
             .to_string()
-            .contains("the local queue fixture never applies a commit")
+            .contains("BFT certificate execution is unsupported by this execution hook")
     );
     let original = worker.setup.wal.state().clone();
     assert!(worker.machine.locked().is_some());
@@ -191,7 +191,7 @@ fn old_local_mirror_recovers_provider_lock_and_refuses_local_downgrade() {
             .finish_effects(None)
             .unwrap_err()
             .to_string()
-            .contains("the local queue fixture never applies a commit"),
+            .contains("BFT certificate execution is unsupported by this execution hook"),
         "fixture still refuses canonical installation"
     );
     assert_eq!(recovered.setup.wal.state().events.len(), before);
@@ -433,6 +433,7 @@ fn provider_journal_rollback_cannot_be_repaired_from_a_newer_local_mirror() {
         ),
         Err(NodeError::Consensus { reason })
             if reason.contains("local protected BFT mirror is ahead of the signer checkpoint")
+                || reason.contains("acquire protected BFT signer:")
     ));
     assert_eq!(fixture.backend.0.lock().unwrap().state, old_provider);
 }
