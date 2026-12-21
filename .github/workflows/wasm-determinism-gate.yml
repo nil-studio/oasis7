@@ -315,6 +315,7 @@ jobs:
           test "$(nproc)" -ge 4
           unit="rule-plan-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.service"
           group="/sys/fs/cgroup/system.slice/$unit"
+          echo "AllowedCPUs=$cpus MemoryMax=4G unit=$unit" | tee -a output/rule-plan/environment.txt
           sudo systemd-run --wait --pipe --collect --unit="$unit" --uid="$(id -u)" --gid="$(id -g)" \
             --working-directory="$PWD" --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
             --property="AllowedCPUs=$cpus" --property=MemoryAccounting=yes --property=MemoryMax=4G \
@@ -337,6 +338,9 @@ jobs:
              $e.worker_sha256 == $worker and ($e.artifact_digests | length) > 0) and
             all(.scenarios[]; .rss.exact_tree_peak and .rss.cgroup_memory_peak_bytes > 0 and
                 (.worker_ticks | length) == .steady_state_ticks) and
+            ([.scenarios[] | select(.scenario_id | test("^f8_factory_wear_r(0|256|257)_native_v0$")) |
+              select(.steady_state_ticks == 16 and .batch_rows == 256 and .worker_spawns == 0) |
+              .row_count] | sort) == [0,256,257] and
             ([.scenarios[] | select(.scenario_id | test("^f8_factory_wear_r(0|256|257)_wasm_1mod$")) |
               select(.steady_state_ticks == 16 and .batch_rows == 256) |
               [.row_count, .worker_spawns]] | sort) == [[0,0],[256,16],[257,32]] and
