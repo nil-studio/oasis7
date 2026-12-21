@@ -121,7 +121,7 @@ impl<C> SpawnedMeteredWorkerV1<C> {
         self.process.as_ref().map(std::process::Child::id)
     }
 
-    pub fn temp_dir(&self) -> Option<&Path> {
+    pub fn temp_dir(&self) -> Option<&std::path::Path> {
         self.directory.0.as_deref()
     }
 
