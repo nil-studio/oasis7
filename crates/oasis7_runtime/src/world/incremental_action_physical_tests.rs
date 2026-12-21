@@ -80,7 +80,13 @@ fn readback_digest_stops_mid_stream_on_actual_caller_cancellation() {
         cancelled_during_readback: false,
     };
     assert_eq!(digest.write(&[1, 2, 3]).unwrap(), 3);
-    assert!(digest.write(&[4, 5, 6]).is_err());
+    assert!(
+        digest
+            .write(&[4, 5, 6])
+            .unwrap_err()
+            .to_string()
+            .contains("Action original readback cancelled")
+    );
     assert!(digest.cancelled_during_readback);
     assert_eq!(digest.bytes, 3, "cancelled bytes are not hashed or counted");
     assert_eq!(
@@ -111,7 +117,7 @@ fn physical_action_original_writer_rechecks_real_object_bytes_and_readonly_canno
     let expected = oasis7_wasm_abi::encode_canonical_cbor(&input).unwrap();
     {
         let mut read_only = store.original_reader(&mut io);
-        assert!(
+        assert!(matches!(
             persist_action_original_to_physical_v1(
                 &input,
                 &memory,
@@ -119,9 +125,11 @@ fn physical_action_original_writer_rechecks_real_object_bytes_and_readonly_canno
                 &mut || false,
                 1024,
                 &mut read_only,
-            )
-            .is_err()
-        );
+            ),
+            Err(BodyMutationError::Invalid(
+                "Action original writable session required"
+            ))
+        ));
     }
     let before = memory.used();
     let reference = {
@@ -195,7 +203,7 @@ fn physical_action_original_rejects_foreign_pool_and_cancel_before_publication()
     let mut session = store.provisional_read_write_session(&mut io).unwrap();
     let before = memory.used();
     let foreign = MemoryBudget::new(8 << 20, 0).unwrap();
-    assert!(
+    assert!(matches!(
         persist_action_original_to_physical_v1(
             &action(),
             &foreign,
@@ -203,10 +211,12 @@ fn physical_action_original_rejects_foreign_pool_and_cancel_before_publication()
             &mut || false,
             1024,
             &mut session,
-        )
-        .is_err()
-    );
-    assert!(
+        ),
+        Err(BodyMutationError::Invalid(
+            "Action original source pool/class"
+        ))
+    ));
+    assert!(matches!(
         persist_action_original_to_physical_v1(
             &action(),
             &memory,
@@ -214,10 +224,12 @@ fn physical_action_original_rejects_foreign_pool_and_cancel_before_publication()
             &mut || true,
             1024,
             &mut session,
-        )
-        .is_err()
-    );
-    assert!(
+        ),
+        Err(BodyMutationError::Value(
+            oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled
+        ))
+    ));
+    assert!(matches!(
         persist_action_original_to_physical_v1(
             &action(),
             &memory,
@@ -225,9 +237,13 @@ fn physical_action_original_rejects_foreign_pool_and_cancel_before_publication()
             &mut || false,
             1,
             &mut session,
-        )
-        .is_err()
-    );
+        ),
+        Err(BodyMutationError::Execution(
+            oasis7_formal_protocol::incremental_execution::ExecutionError::ResourceLimited(
+                "original event bytes"
+            )
+        ))
+    ));
     assert_eq!(memory.used(), before);
 }
 
@@ -294,7 +310,7 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
     assert_eq!(memory.used(), before);
 
     let wrong_pool = MemoryBudget::new(4 << 20, 0).unwrap();
-    assert!(
+    assert!(matches!(
         read_pending_action_original_data_v1(
             reference,
             &wrong_pool,
@@ -302,12 +318,14 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
             &mut || false,
             1024,
             &mut reader,
-        )
-        .is_err()
-    );
+        ),
+        Err(BodyMutationError::Invalid(
+            "pending Action original source pool/class"
+        ))
+    ));
     let mut tight = work();
     tight.bytes_remaining = reference.byte_len * 2 - 1;
-    assert!(
+    assert!(matches!(
         read_pending_action_original_data_v1(
             reference,
             &memory,
@@ -315,12 +333,14 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
             &mut || false,
             1024,
             &mut reader,
-        )
-        .is_err()
-    );
+        ),
+        Err(BodyMutationError::Invalid(
+            "pending Action original Work allowance"
+        ))
+    ));
     assert_eq!(tight.bytes_remaining, reference.byte_len * 2 - 1);
 
-    assert!(
+    assert!(matches!(
         read_pending_action_original_data_v1(
             OriginalArtifactRefV1 {
                 id: [9; 32],
@@ -331,10 +351,10 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
             &mut || false,
             1024,
             &mut reader,
-        )
-        .is_err()
-    );
-    assert!(
+        ),
+        Err(BodyMutationError::Original(_) | BodyMutationError::Invalid(_))
+    ));
+    assert!(matches!(
         read_pending_action_original_data_v1(
             OriginalArtifactRefV1 {
                 id: reference.id,
@@ -345,10 +365,10 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
             &mut || false,
             1024,
             &mut reader,
-        )
-        .is_err()
-    );
-    assert!(
+        ),
+        Err(BodyMutationError::Original(_) | BodyMutationError::Invalid(_))
+    ));
+    assert!(matches!(
         read_pending_action_original_data_v1(
             reference,
             &memory,
@@ -356,9 +376,11 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
             &mut || true,
             1024,
             &mut reader,
-        )
-        .is_err()
-    );
+        ),
+        Err(BodyMutationError::Value(
+            oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled
+        ))
+    ));
     assert_eq!(memory.used(), before);
 }
 
@@ -705,7 +727,7 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
     // Exactly the physical byte allowance leaves no Work for the envelope.
     let mut physical_only = work();
     physical_only.bytes_remaining = 2 * a.len() as u64;
-    assert!(
+    assert!(matches!(
         read_rooted_pending_action_original_data_v1(
             &mut ctx,
             PendingActionPositionV1 { era: 0, ordinal: 0 },
@@ -713,9 +735,9 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
             &mut || false,
             1024,
             &mut readonly,
-        )
-        .is_err()
-    );
+        ),
+        Err(BodyMutationError::Invalid(_) | BodyMutationError::Execution(_))
+    ));
     assert_eq!(physical_only.bytes_remaining, 0);
     assert_eq!(memory.used(), before);
 
@@ -735,27 +757,35 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
         .is_none()
     );
     assert!(
-        read_rooted_pending_action_original_data_v1(
-            &mut ctx,
-            PendingActionPositionV1 { era: 0, ordinal: 0 },
-            &mut work(),
-            &mut || false,
-            1,
-            &mut readonly,
-        )
-        .is_err(),
+        matches!(
+            read_rooted_pending_action_original_data_v1(
+                &mut ctx,
+                PendingActionPositionV1 { era: 0, ordinal: 0 },
+                &mut work(),
+                &mut || false,
+                1,
+                &mut readonly,
+            ),
+            Err(BodyMutationError::Invalid(
+                "pending Action original length bound"
+            ))
+        ),
         "a rooted locator cannot override original Work/length admission"
     );
     assert!(
-        read_rooted_pending_action_original_data_v1(
-            &mut ctx,
-            PendingActionPositionV1 { era: 0, ordinal: 0 },
-            &mut work(),
-            &mut || true,
-            1024,
-            &mut readonly,
-        )
-        .is_err(),
+        matches!(
+            read_rooted_pending_action_original_data_v1(
+                &mut ctx,
+                PendingActionPositionV1 { era: 0, ordinal: 0 },
+                &mut work(),
+                &mut || true,
+                1024,
+                &mut readonly,
+            ),
+            Err(BodyMutationError::Value(
+                oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled
+            ))
+        ),
         "cancellation must not return a rooted original DATA value"
     );
     if mixed {
@@ -812,7 +842,12 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
         assert!(legacy.actor_id().is_none());
         assert_eq!(legacy.original().reference().action_id, 11);
         drop(legacy);
-        assert!(recover(0, 1, &mut read_work).is_err());
+        assert!(matches!(
+            recover(0, 1, &mut read_work),
+            Err(BodyMutationError::Value(_)
+                | BodyMutationError::Invalid(_)
+                | BodyMutationError::Execution(_))
+        ));
         assert!(recover(absent, 0, &mut read_work).unwrap().is_none());
         let mut polls = 0;
         let mut untouched = work();

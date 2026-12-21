@@ -194,7 +194,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
     let original_identity = fs::read(&identity_path).unwrap();
     fs::remove_file(&identity_path).unwrap();
     assert!(
-        reconstruct(
+        !reconstruct(
             &options.root,
             &directory.0.join("missing-identity"),
             &options.world_id,
@@ -204,7 +204,8 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             budget(1),
             None
         )
-        .is_err()
+        .expect_err_msg("missing-identity must fail reconstruct")
+        .is_empty()
     );
     assert!(!identity_path.exists());
     fs::write(&identity_path, &original_identity).unwrap();
@@ -213,7 +214,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
     let wrong_identity_bytes = serde_json::to_vec(&wrong_identity).unwrap();
     fs::write(&identity_path, &wrong_identity_bytes).unwrap();
     assert!(
-        reconstruct(
+        !reconstruct(
             &options.root,
             &directory.0.join("wrong-identity"),
             &options.world_id,
@@ -223,7 +224,8 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             budget(1),
             None
         )
-        .is_err()
+        .expect_err_msg("wrong-identity must fail reconstruct")
+        .is_empty()
     );
     assert!(fs::read(&identity_path).unwrap() == wrong_identity_bytes);
     fs::write(&identity_path, &original_identity).unwrap();
@@ -233,7 +235,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
     let mut no_new = publication_budget();
     no_new.max_new_bytes = 0;
     assert!(
-        rehydrate(
+        !rehydrate(
             &options.root,
             &directory.0.join("publication-quota"),
             &options.world_id,
@@ -244,13 +246,14 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             no_new,
             None
         )
-        .is_err()
+        .expect_err_msg("publication-quota must fail rehydrate")
+        .is_empty()
     );
     assert!(!pin_path.exists());
     let mut partial = publication_budget();
     partial.before_pin = Some(|| Err("injected publication stop before pin".into()));
     assert!(
-        rehydrate(
+        !rehydrate(
             &options.root,
             &directory.0.join("publication-partial"),
             &options.world_id,
@@ -261,7 +264,8 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             partial,
             None
         )
-        .is_err()
+        .expect_err_msg("publication-partial must fail rehydrate")
+        .is_empty()
     );
     assert!(!pin_path.exists());
     assert!(
@@ -367,19 +371,24 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
     fs::write(&pin_path, &original_pins).unwrap();
     fs::write(&pin_path, br#"{"pins":[]}"#).unwrap();
     assert!(
-        bridge::world_service_read::pin_retained_at_height(
+        !bridge::world_service_read::pin_retained_at_height(
             &options.root.join("records"),
             &options.root.join("store"),
             &receipt.world,
             target
         )
-        .is_err()
+        .expect_err_msg("empty pin set must fail pin_retained_at_height")
+        .is_empty()
     );
     fs::write(&pin_path, &original_pins).unwrap();
     let mut conflicting: bridge::ExecutionBridgeRecord =
         serde_json::from_slice(&original_header).unwrap();
     conflicting.snapshot_ref = Some("00".repeat(32));
-    assert!(bridge::historical_material::hydrate(&conflicting, &source).is_err());
+    assert!(
+        !bridge::historical_material::hydrate(&conflicting, &source)
+            .expect_err_msg("conflicting snapshot_ref must fail hydrate")
+            .is_empty()
+    );
     assert!(fs::read(&target_path).unwrap() == original_header);
     assert!(fs::read(options.root.join("state.json")).unwrap() == current);
     assert!(
@@ -392,7 +401,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
         .unwrap();
         let stopped_scratch = directory.0.join("writer-still-live");
         assert!(
-            rehydrate(
+            !rehydrate(
                 &options.root,
                 &stopped_scratch,
                 &options.world_id,
@@ -403,7 +412,8 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
                 publication_budget(),
                 None
             )
-            .is_err()
+            .expect_err_msg("stopped rehydrate must fail")
+            .is_empty()
         );
         assert!(!stopped_scratch.exists());
     }
@@ -418,7 +428,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
     .unwrap();
     let policy_scratch = directory.0.join("wrong-restore-policy");
     assert!(
-        reconstruct(
+        !reconstruct(
             &options.root,
             &policy_scratch,
             &options.world_id,
@@ -428,7 +438,8 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             budget(1),
             Some(local)
         )
-        .is_err()
+        .expect_err_msg("mismatched local policy must fail reconstruct")
+        .is_empty()
     );
     assert!(!policy_scratch.exists());
 
@@ -443,7 +454,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
     fs::write(&envelope_path, serde_json::to_vec(&envelope).unwrap()).unwrap();
     let rejected_scratch = directory.0.join("bad-signature");
     assert!(
-        reconstruct(
+        !reconstruct(
             &options.root,
             &rejected_scratch,
             &options.world_id,
@@ -453,12 +464,13 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             budget(1),
             None,
         )
-        .is_err()
+        .expect_err_msg("tampered envelope must fail reconstruct")
+        .is_empty()
     );
     assert!(!rejected_scratch.exists());
     fs::write(envelope_path, envelope_bytes).unwrap();
     assert!(
-        reconstruct(
+        !reconstruct(
             &options.root,
             &directory.0.join("bounded"),
             &options.world_id,
@@ -468,7 +480,8 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             budget(0),
             None,
         )
-        .is_err()
+        .expect_err_msg("zero height budget must fail reconstruct")
+        .is_empty()
     );
     assert!(!directory.0.join("bounded").exists());
 }
@@ -484,12 +497,18 @@ fn preview_history_scratch_rejects_source_and_ancestor_alias_without_writes() {
     let alias = directory.0.join("ancestor-alias");
     symlink(&source, &alias).unwrap();
     for scratch in [source.join("scratch"), alias.join("scratch")] {
-        assert!(create_scratch(&source, &scratch).is_err());
+        assert_eq!(
+            create_scratch(&source, &scratch),
+            Err("preview history scratch must be independent".into())
+        );
         assert!(!scratch.exists());
     }
     // Even when the source spelling has an aliased ancestor, comparison uses
     // the physical canonical source, not its supplied lexical prefix.
-    assert!(create_scratch(&alias, &source.join("scratch")).is_err());
+    assert_eq!(
+        create_scratch(&alias, &source.join("scratch")),
+        Err("preview history scratch must be independent".into())
+    );
     assert!(!source.join("scratch").exists());
     assert_eq!(fs::read(source.join("original")).unwrap(), b"unchanged");
     assert_eq!(fs::read_dir(&source).unwrap().count(), 1);
@@ -550,8 +569,7 @@ fn preview_history_pin_namespace_symlinks_refuse_reads_and_publication() {
             &identity,
             17,
         )
-        .err()
-        .expect("reader must reject the namespace before parsing external bytes");
+        .expect_err_msg("reader must reject the namespace before parsing external bytes");
         assert_eq!(error, expected_error);
         assert_eq!(
             bridge::historical_material::protected_heights(&root.join("records"), &source)
@@ -702,15 +720,30 @@ fn exercise_verify_cli(directory: &Directory, options: &Options, pin: &str, heig
     );
     args.truncate(args.len() - 2); // Existing diagnostic cannot be overwritten on another attempt.
     assert!(
-        super::super::super::preview_world_history::verify_run(args.iter().map(String::as_str))
-            .is_err()
+        !super::super::super::preview_world_history::verify_run(args.iter().map(String::as_str))
+            .expect_err_msg("existing diagnostic path must fail verify_run")
+            .is_empty()
     );
     assert!(!directory.0.join("verify-wrong-height").exists());
     set(&mut args, "--height", height.to_string());
     set(&mut args, "--max-replay-heights", "0".into());
     assert!(
-        super::super::super::preview_world_history::verify_run(args.iter().map(String::as_str))
-            .is_err()
+        !super::super::super::preview_world_history::verify_run(args.iter().map(String::as_str))
+            .expect_err_msg("zero max-replay-heights must fail verify_run")
+            .is_empty()
     );
     assert_eq!(source_business_bytes(&options.root), before);
+}
+
+trait ExpectErrNoDebug<E> {
+    fn expect_err_msg(self, msg: &str) -> E;
+}
+
+impl<T, E> ExpectErrNoDebug<E> for Result<T, E> {
+    fn expect_err_msg(self, msg: &str) -> E {
+        match self {
+            Err(err) => err,
+            Ok(_) => panic!("{msg}"),
+        }
+    }
 }
