@@ -80,7 +80,7 @@
 
 <a id="surface-shared-review-baselines"></a>
 > **本节状态卡共同适用范围、上位承诺与审读基线：**
-> - **共同适用边界与证据口径**：`REQ-AGENT-SURFACE-001`～`006` 均为目标要求，适用范围均沿本条原条件与对应 `AC-AGENT-SURFACE-*`，不扩大入口或阶段；验证方法或测试定义存在不等于运行通过，设计覆盖不升级实现状态，既有部分实现仅证明其固定子范围（`003`、`004` 共同细化[根成功标准 SC-3 / SC-10](prd.md#5-done：成功标准与验收)，`005` 细化[根成功标准 SC-3 / SC-5 / SC-6](prd.md#5-done：成功标准与验收)）。
+> - **共同适用边界与证据口径**：`REQ-AGENT-SURFACE-001`～`006` 均为目标要求，适用范围均沿本条原条件与对应 `AC-AGENT-SURFACE-*`，不扩大入口或阶段；验证方法或测试定义存在不等于运行通过，设计覆盖不升级实现状态，既有部分实现仅证明其固定子范围（`003`、`004` 共同细化[根成功标准 SC-3 / SC-10][r1]，`005` 细化[根成功标准 SC-3 / SC-5 / SC-6][r1]）。
 > - **共同设计与静态实现审读基线（均仅做静态审读，未运行测试、模型、Runtime、浏览器、部署或真人产品验收）**：
 >   - **设计复核基线 `B-4f6f`（2026-11-05，`001`～`005`）**：固定已合入 `main` `4f6f20ece923c5705e26ef879c2b83e0e637b3f9` 及各条所列专业条款。
 >   - **静态实现基线 `B-3c0a`（2026-10-17，`001`、`002`、`004`、`005`）**：需求、设计与静态实现固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`，源码逐文件 Git blob 校验；既有 PR 历史执行候选、入口和环境分别按各条记录独立限定。
@@ -169,7 +169,7 @@ Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6；承接[REQ-AGENT-SURFA
 Trace ID: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[typed 错误保真](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#gameplay-error-code-preservation)、[H03 不能提交](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#help-submit-blocked)及 [H05 原结果核对](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#help-original-result)共同承接输入、身份/权限、世界条件、不支持、等待及结果未知的具体下一步；未知原因安全降级不反推世界效果。
+- 系统设计依据：[typed 错误保真](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#gameplay-error-code-preservation)、[H03 不能提交][r2]及 [H05 原结果核对](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#help-original-result)共同承接输入、身份/权限、世界条件、不支持、等待及结果未知的具体下一步；未知原因安全降级不反推世界效果。
 - 验证方法：控制面合法鉴权后的精确 builder code 矩阵，结合 [LH-REVIEW H03a/H05][surf-lh-rev]、[LH-OUTCOME O3][surf-lh-out]及 [LH-PLAYER](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-player)的真实原因/下一步独立对照；所有实际 surface 均按同候选取证。
 - 实现状态：部分实现
 - 实现与验证依据：[合法鉴权后builder错误码保真](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/gameplay_submit_api.rs#L275-L295)当前直接返回 `err.code`/`err.message`，不再把该分支统一改写为 `invalid_request`（属 HTTP adapter 切片，非所有失败类型的玩家恢复体验）；历史 [PR #2485 review](https://github.com/nil-studio/oasis7/pull/2485#discussion_r3614431998) 保留原问题语境。
@@ -197,7 +197,7 @@ Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4；承接[REQ-AGENT-SURFA
 Trace ID: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[CollectData 共同资格](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#collect-data-preflight-consistency)与[全部现有预检的适用性](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#preflight-family-applicability)明确当前 backend/authority、actor/参数/来源绑定、逐入口共享判断、估计/实际提交能力和漂移/未知恢复；[H03 解释](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#help-submit-blocked)承接玩家可读语义。
+- 系统设计依据：[CollectData 共同资格](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#collect-data-preflight-consistency)与[全部现有预检的适用性](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#preflight-family-applicability)明确当前 backend/authority、actor/参数/来源绑定、逐入口共享判断、估计/实际提交能力和漂移/未知恢复；[H03 解释][r2]承接玩家可读语义。
 - 验证方法：[PF-01～06](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#preflight-applicability-validation)要求独立导出全入口清单、固定同 cut 对照真实准入、非 canonical/估计反例、漂移/乱序、无玩法/实际配置写入、认证/控制元数据按原合同独立核验与原请求未知；依 [LH-REVIEW H03b][surf-lh-rev]核文本，不将文案核对代签真实资格一致。
 - 实现状态：部分实现
 - 实现与验证依据：[CollectData共同授权和资格计算](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/collect_data.rs#L113-L164)确认 Preflight/Submit 消费同一请求及 `data_collection_preflight`，blocked 时拒绝；[精确签名请求测试](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/tests/auth_actions_collect_data.rs#L855)为已读测试定义；[原交付 #2485](https://github.com/nil-studio/oasis7/pull/2485) 在 source `cac54892196bfd304401cebc6bb70d2b3ea3d681` 报告局部测试通过，不能代签当前全部受支持行动。
@@ -312,3 +312,6 @@ Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34；承接[REQ-AGENT-SURFA
 
 [surf-lh-out]: ../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-outcome
 [surf-lh-rev]: ../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-review
+
+[r1]: prd.md#5-done：成功标准与验收
+[r2]: ../../world-simulator/viewer/viewer-localization-and-context-help.design.md#help-submit-blocked

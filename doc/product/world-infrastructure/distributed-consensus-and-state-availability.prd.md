@@ -285,7 +285,7 @@ BFT 实现样例证明符合产品最终性条件的 commit certificate 才能�
 
 - Trace ID: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b
 - 系统设计状态：部分覆盖
-- 系统设计依据：[p2p 承接条款](../../p2p/design.md#des-p2p-target-service-gate)；服务闸门已有目标设计；结构化附件、正向续跑、同窗口故障与消费者完整范围仍须核对。 节点部署子范围由 [观测新鲜度](../../p2p/node/node-triad-operations-observability.design.md#report-freshness)、[按角色解释就绪](../../p2p/node/node-triad-operations-observability.design.md#report-profile-readiness) 承接。
+- 系统设计依据：[p2p 承接条款](../../p2p/design.md#des-p2p-target-service-gate)；服务闸门已有目标设计；结构化附件、正向续跑、同窗口故障与消费者完整范围仍须核对。 节点部署子范围由 [观测新鲜度](../../p2p/node/node-triad-operations-observability.design.md#report-freshness)、[按角色解释就绪][r13] 承接。
 - 实现状态：部分实现
 - 实现与验证依据：formal HTTP 准入在 ready=false 时于入队前拒绝，degraded 仅保留最后 qualified CommitRef 的精确只读；writer 经正式 proof 校验后才推进并发布 cut。 [准入与只读](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L594-L634)、[准入](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L784-L861)、[提交发布](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer.rs#L965-L1081)。 [C06 定义](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_protected_availability_tests.rs#L38-L226)覆盖副本失联、原 GameTaskCreate 恢复及重试同结果；测试 ignored、本轮未运行，不是 full 或合法新配方通过；本轮未核清这些实现的精确交付 PR/Task，[#4838][r11] 仅承接剩余恢复验收。
 - 核对日期与基线：2026-10-17 `B-bab8` / 2026-10-21 节点部署子范围 `B-b42a`（[同本节共同基线][r9]）。
@@ -308,7 +308,7 @@ Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；唯一要求声明：[
 
 重新进入可服务的正向结果须同时满足 [AC-DCS-002](#ac-dcs-002) 的新请求连续性与模块行动连续性：固定有效条件下与不中断运行对照结果一致，且至少一条合法新配方正常完成一次。新 intent 的 receipt 上限为 `1` 仍须遵守，但全部无效果、误拒绝或丢失应有行动不能作为恢复可服务的通过证据。
 
-观测子范围覆盖成功后持续失败、全部节点失败、单节点失败而其他节点继续采集、并发采集目录冲突及显式历史窗口重算。报告须说明当前尝试、最近成功、窗口截止和缺失/陈旧原因；上一轮成功不能充当本轮采集或窗口覆盖证据，但可单独标注为有明确年龄的历史成功。不同节点角色的就绪与阻断字段由 [运维设计](../../p2p/node/node-triad-operations-observability.design.md#report-profile-readiness) 承接，现有 triad 工具不因此升级为任意拓扑监控平台。
+观测子范围覆盖成功后持续失败、全部节点失败、单节点失败而其他节点继续采集、并发采集目录冲突及显式历史窗口重算。报告须说明当前尝试、最近成功、窗口截止和缺失/陈旧原因；上一轮成功不能充当本轮采集或窗口覆盖证据，但可单独标注为有明确年龄的历史成功。不同节点角色的就绪与阻断字段由 [运维设计][r13] 承接，现有 triad 工具不因此升级为任意拓扑监控平台。
 
 - 对应需求：[REQ-DCS-005](#req-dcs-005)。
 
@@ -404,3 +404,5 @@ DC-1..6 与各 REQ/AC 分别保留独立义务。恢复与服务 feedback 的消
 [r10]: ../../p2p/prd.md
 [r11]: https://github.com/nil-studio/oasis7/issues/4838
 [r12]: ../../world-simulator/prd.md
+
+[r13]: ../../p2p/node/node-triad-operations-observability.design.md#report-profile-readiness

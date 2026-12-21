@@ -147,7 +147,7 @@ Trace ID: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385
 - 验收：[AC-ENTRY-CLAIM-003](#ac-entry-claim-003)
 - 适用范围：每个拟发布 claim 的事实、目标、假设、证据边界与可发布条件。
 - 系统设计状态：部分覆盖
-- 系统设计依据：[官网专业设计](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-evidence)承接 `concept`/`illustrative`/`runtime_capture` 与小说类型分离（目标/概念不冒充真实运行来源）；[认领经济四层边界](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#public-claim-boundary)保留原接收；[测试 benchmark 局部边界](../../testing/benchmarks/mainstream-public-chain-testing-benchmark.design.md#des-bench-public-categories)承接历史事实、目标、假设与证据范围分离。
+- 系统设计依据：[官网专业设计](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-evidence)承接 `concept`/`illustrative`/`runtime_capture` 与小说类型分离（目标/概念不冒充真实运行来源）；[认领经济四层边界][r1]保留原接收；[测试 benchmark 局部边界](../../testing/benchmarks/mainstream-public-chain-testing-benchmark.design.md#des-bench-public-categories)承接历史事实、目标、假设与证据范围分离。
 - 实现状态：部分实现
 - 实现与验证依据：受控首炉公开网页案例将事实、概念配图和证据边界分开，标明预置世界、非公共实况、source/build/window 并链接同窗 QA 报告且 source/client hash 可对账（[site/index.html#L106-L118](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/site/index.html#L106-L118)、[bounded-retry/README.md#L3-L9](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/doc/testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/README.md#L3-L9)、[source-manifest.json#L2-L14](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/doc/testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/source-manifest.json#L2-L14)）；provenance/可见披露由静态 gate 消费，下载候选 tag 改变时 JS 消费者收窄旧试玩记录不续签新候选（[site-homepage-claim-check.sh#L392-L460](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/scripts/site-homepage-claim-check.sh#L392-L460)、[site/assets/app.js#L1051-L1065](https://github.com/nil-studio/oasis7/blob/bca169a97393da6cb9b8c0a28246a4efc6d813db/site/assets/app.js#L1051-L1065)）。
 - 核对日期与基线：2026-10-15 设计复核 `B-dffd` / 2026-10-18 实现 `B-bca1`（[同本节共同基线](#claim-shared-review-baselines)，静态审读环境，未执行验收）。
@@ -204,10 +204,12 @@ Trace ID: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385
 
 ## 全量语义追踪
 
-> **表注：** 下表各行除表内认领经济公开口径主锚点外，均共同联合 [`readme 产品与治理 PRD`](../../readme/prd.md)、[`testing PRD`](../../testing/prd.md)、[`Gameplay Agent 认领经济合同 design`](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#public-claim-boundary)、[`restricted grant LiveOps runbook`](../../game/gameplay/gameplay-agent-claim-restricted-grant-liveops-runbook-2026-03-29.md#public-claim-boundary) 与 [`README.md`](../../../README.md) 取证；所列验证均为待执行方法，导航关系不等于通过证据。
+> **表注：** 下表各行除表内认领经济公开口径主锚点外，均共同联合 [`readme 产品与治理 PRD`](../../readme/prd.md)、[`testing PRD`](../../testing/prd.md)、[`Gameplay Agent 认领经济合同 design`][r1]、[`restricted grant LiveOps runbook`](../../game/gameplay/gameplay-agent-claim-restricted-grant-liveops-runbook-2026-03-29.md#public-claim-boundary) 与 [`README.md`](../../../README.md) 取证；所列验证均为待执行方法，导航关系不等于通过证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
 | [REQ-ENTRY-CLAIM-001](#req-entry-claim-001) / [AC-ENTRY-CLAIM-001](#ac-entry-claim-001) | `producer_system_designer` | [认领经济公开口径边界](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary) | 按 AC 抽样同候选文案与 README/QA/专业证据，对比历史或局部 green 负例（待取得审核记录） | `test_tier_required` |
 | [REQ-ENTRY-CLAIM-002](#req-entry-claim-002) / [AC-ENTRY-CLAIM-002](#ac-entry-claim-002) | `producer_system_designer` | [认领经济公开口径边界](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary) | 按 AC 演练事实漂移，核对所有活跃 surface 的纠正/撤回及实际发布定位（待取得同步记录） | `test_tier_required` |
 | [REQ-ENTRY-CLAIM-003](#req-entry-claim-003) / [AC-ENTRY-CLAIM-003](#ac-entry-claim-003) | `producer_system_designer` | [认领经济公开口径边界](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary) | 按 AC 审核四层字段与可发布条件；专业认领边界仅为一项输入，待取得完整公开 claim 审核记录 | `test_tier_required` |
+
+[r1]: ../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#public-claim-boundary
