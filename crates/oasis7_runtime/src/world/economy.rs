@@ -185,27 +185,17 @@ impl World {
                     &request,
                     sandbox,
                 )?;
-                if !decision.accepted {
-                    return Ok(EconomyActionResolution::Rejected(
-                        RejectReason::RuleDenied {
-                            notes: vec![format!(
-                                "factory module denied: {}",
-                                decision
-                                    .reject_reason
-                                    .as_deref()
-                                    .unwrap_or("build rejected")
-                            )],
-                        },
-                    ));
-                }
-
-                let mut resolved_spec = spec.clone();
-                if !decision.consume.is_empty() {
-                    resolved_spec.build_cost = decision.consume;
-                }
-                if decision.duration_ticks > 0 {
-                    resolved_spec.build_time_ticks = decision.duration_ticks;
-                }
+                let resolved_spec =
+                    match super::industrial_factory_decision::interpret_factory_build_decision(
+                        spec, decision,
+                    ) {
+                        super::industrial_factory_decision::FactoryBuildModuleOutcome::Rejected(
+                            reason,
+                        ) => return Ok(EconomyActionResolution::Rejected(reason)),
+                        super::industrial_factory_decision::FactoryBuildModuleOutcome::CandidateSpec(
+                            resolved_spec,
+                        ) => resolved_spec,
+                    };
 
                 if let WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) =
                     module_staged.build_factory_to_event(
@@ -765,19 +755,10 @@ impl World {
     ) -> Result<FactoryBuildDecision, WorldError> {
         let trace_id = format!("action-{action_id}-{module_id}-factory");
         let output = self.execute_economy_module_call(module_id, &trace_id, request, sandbox)?;
-        if !output.effects.is_empty() {
-            return self.economy_module_output_invalid(
-                module_id,
-                &trace_id,
-                "factory module output must not contain effects",
-            );
+        match super::industrial_factory_decision::decode_factory_build_decision(&output) {
+            Ok(decision) => Ok(decision),
+            Err(detail) => self.economy_module_output_invalid(module_id, &trace_id, &detail),
         }
-        self.extract_economy_emit(
-            module_id,
-            &trace_id,
-            &output,
-            FACTORY_BUILD_DECISION_EMIT_KIND,
-        )
     }
 
     fn evaluate_recipe_with_module(
