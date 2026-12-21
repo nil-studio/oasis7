@@ -103,6 +103,24 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
                      {'contains': lambda collection, item: item in collection}))
 
 
+class RulePlanShortTests(unittest.TestCase):
+    def test_short_probe_is_opt_in_and_keeps_measurement_isolated(self):
+        raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
+        job = workflow_jobs(raw)['rule-plan-short']
+        guard, steps = job.split('    steps:', 1)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.rule_plan_short", guard)
+        self.assertIn("github.event.action == 'ready_for_review'", guard)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", guard)
+        self.assertIn("contains(github.event.pull_request.body, '[run-rule-plan-short]')", guard)
+        self.assertIn("persist-credentials: false", steps)
+        self.assertIn("github.event.pull_request.head.sha || github.sha", steps)
+        self.assertIn("--steady-ticks 16 --long-steady-ticks 64", steps)
+        self.assertLess(steps.rindex('cargo build'), steps.index('sudo systemd-run'))
+        self.assertLess(steps.index('sudo systemd-run'), steps.index('summarize-rule-plan-bench'))
+        self.assertIn('OASIS7_WORKER_CGROUP_PEAK_PATH=', steps)
+        self.assertIn('if: always()', steps)
+
+
 class StablePrJobTimeoutContractTests(unittest.TestCase):
     PACKAGING_WORKFLOWS = frozenset({
         '.github/workflows/_reusable-package-web-dist.yml',
@@ -204,6 +222,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             '.github/workflows/wasm-determinism-gate.yml': {
                 'plan-wasm-determinism-scope': 5,
                 'collect-wasm-summaries': 22,
+                'rule-plan-short': 120,
             },
             '.github/workflows/daily-github-release.yml': {
                 'create-release': 5,
