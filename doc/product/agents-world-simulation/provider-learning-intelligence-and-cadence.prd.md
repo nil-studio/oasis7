@@ -8,7 +8,7 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- 专业域权威：[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 专业域权威：[`doc/world-simulator/prd.md`][r4]、[`doc/world-runtime/prd.md`][r1]、[`doc/testing/prd.md`][r2]
 - Last reviewed：2026-12-17
 
 本文是长期产品分册，定义 provider 选择、准入与固定权威节奏，及 Agent 学习/认证和情报连续性的产品边界。它不定义模型、profile 字段、评测方法或阈值、训练算法、模块 ABI、情报分类技术、action slot 实现、当前 provider 支持矩阵或 readiness verdict。
@@ -149,7 +149,7 @@ Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；承接[REQ-AGENT-LEARN
 ### 5.1 验收追踪
 
 <a id="pl-acceptance-trace-defaults"></a>
-> **表注：** 下表各标准均共同由 `producer_system_designer / agent_engineer / qa_engineer` 参与，依托 [`world-simulator PRD`](../../world-simulator/prd.md)（`PRD-WORLD_SIMULATOR-016`）与 [`testing PRD`][r2]（`PRD-TESTING-003`）；除 `PL-5` 外均另含 `runtime_engineer` 与 [`world-runtime PRD`][r1]（`PRD-WORLD_RUNTIME-001`）。
+> **表注：** 下表各标准均共同由 `producer_system_designer / agent_engineer / qa_engineer` 参与，依托 [`world-simulator PRD`][r4]（`PRD-WORLD_SIMULATOR-016`）与 [`testing PRD`][r2]（`PRD-TESTING-003`）；除 `PL-5` 外均另含 `runtime_engineer` 与 [`world-runtime PRD`][r1]（`PRD-WORLD_RUNTIME-001`）。
 
 | 成功标准 | 附加专业 owner | 专业域 PRD-ID 组合 | 附加权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
@@ -179,3 +179,4 @@ Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；承接[REQ-AGENT-LEARN
 [r1]: ../../world-runtime/prd.md
 [r2]: ../../testing/prd.md
 [r3]: ../../world-simulator/prd.md#目标
+[r4]: ../../world-simulator/prd.md

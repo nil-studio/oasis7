@@ -4,12 +4,12 @@
 
 - 所属产品模块：玩家接入与发行
 - 上位产品 PRD：[`prd.md`](prd.md)
-- 配对产品设计：[`local-launch-session-continuity-and-recovery.design.md`](local-launch-session-continuity-and-recovery.design.md)
+- 配对产品设计：[`local-launch-session-continuity-and-recovery.design.md`][r3]
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-17
 - 公开状态权威：[`README.md`](../../../README.md)
-- 专业域权威：[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`Launcher 子域入口`](../../world-simulator/launcher/README.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)
+- 专业域权威：[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`Launcher 子域入口`](../../world-simulator/launcher/README.md)、[`doc/world-runtime/prd.md`][r4]、[`doc/testing/prd.md`](../../testing/prd.md)
 
 本文承载受支持本地 Launcher 路径的会话连续性与恢复产品承诺。本地 Launcher 路径由无头进程编排与 HTTP JSON 控制面（`oasis7_launcher_backend`）及其服务的 Web `viewer` / `pure_api` 入口组成。本文补充[访问模式与发行就绪](access-modes-and-release-readiness.prd.md)，不创建第三种玩家访问模式，也不定义启动器、链运行时、持久化或 Web/WASM 的实现合同。
 
@@ -18,7 +18,7 @@
 ## 设计适用性与生命周期闭合
 
 - 设计判定：`paired-design`。
-- 配对关系：[local-launch-session-continuity-and-recovery.design.md](local-launch-session-continuity-and-recovery.design.md) 承接本 PRD 的玩家经历、信息层级、状态反馈与恢复解释；产品真值仍由本 PRD 拥有。
+- 配对关系：[local-launch-session-continuity-and-recovery.design.md][r3] 承接本 PRD 的玩家经历、信息层级、状态反馈与恢复解释；产品真值仍由本 PRD 拥有。
 - 设计适用性理由：本地 session 的状态优先级、恢复动作和 blocked 边界由同名 design 承接。
 
 ## 1. 目标
@@ -161,7 +161,7 @@ Trace ID: O7-REQ-1d9a996e-dd9d-4d59-9b3b-b79191f17676
 ## 全量语义追踪
 
 <a id="entry-launch-trace-defaults"></a>
-> **表注：** 下表各行除表内会话重新验证主设计锚点外，均共同联合 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md#目标)、[验证映射](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#111-验证映射表)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md) 与 [`doc/testing/prd.md`](../../testing/prd.md) 取证；所列验证均为待执行方法，导航关系不等于通过证据。
+> **表注：** 下表各行除表内会话重新验证主设计锚点外，均共同联合 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md#目标)、[验证映射](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#111-验证映射表)、[`doc/world-runtime/prd.md`][r4] 与 [`doc/testing/prd.md`](../../testing/prd.md) 取证；所列验证均为待执行方法，导航关系不等于通过证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -173,3 +173,5 @@ Trace ID: O7-REQ-1d9a996e-dd9d-4d59-9b3b-b79191f17676
 
 [r1]: ../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-request-result
 [r2]: ../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation
+[r3]: local-launch-session-continuity-and-recovery.design.md
+[r4]: ../../world-runtime/prd.md

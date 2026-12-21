@@ -7,7 +7,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-17
-- 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)
+- 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`][r2]、[`doc/p2p/prd.md`](../../p2p/prd.md)
 
 - 配套专业系统设计：[紧急保供授权、冻结分配与结算][r1]（DES-WR-ES-001..004；目标技术合同，不代表已实现）。
 
@@ -250,7 +250,7 @@ Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3；声明：[REQ-WR-ES-00
 ## 全量语义追踪
 
 <a id="es-semantic-trace-defaults"></a>
-> **表注：** 下表各行均由 `producer_system_designer` 主责（标 `同表首`），除表内专项设计锚点外均共同联合 [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md) 与 [`doc/p2p/prd.md`](../../p2p/prd.md) 取证（`004` 另并入 [`doc/testing/prd.md`](../../testing/prd.md)）；`验证证据` 列标 `同表首追踪要求` 的行均核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
+> **表注：** 下表各行均由 `producer_system_designer` 主责（标 `同表首`），除表内专项设计锚点外均共同联合 [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`doc/world-runtime/prd.md`][r2] 与 [`doc/p2p/prd.md`](../../p2p/prd.md) 取证（`004` 另并入 [`doc/testing/prd.md`](../../testing/prd.md)）；`验证证据` 列标 `同表首追踪要求` 的行均核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -268,3 +268,4 @@ Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3；声明：[REQ-WR-ES-00
 [es-pol-v1]: ../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#emergency-supply-policy-v1
 [d1]: #es-shared-review-baselines
 [r1]: ../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001
+[r2]: ../../world-runtime/prd.md
