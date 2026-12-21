@@ -85,11 +85,13 @@ describe("ordinary first-session native consumer", () => {
   await waitFor(() => expect(f.driver.operationId).toHaveBeenCalledWith("first-session-starter-claim", { fence, owner: "owner", offer: "offer", slot: "slot" }));
   expect(f.driver.start).not.toHaveBeenCalled(); expect(f.driver.directAction).not.toHaveBeenCalled();
  });
- it.each(["zh-CN", "en"])("submits the first batch manually without a model or paid consent in %s", async (locale) => {
+ it.each([["zh-CN", false], ["en", false], ["zh-CN", true], ["en", true]])("submits manually in %s with no key (BYOK %s)", async (locale, byokEnabled) => {
   const f = fixture({ locale, modelReady: false }), zh = locale === "zh-CN";
+  if (!byokEnabled) f.driver.modelSession = null;
   fireEvent.click(await screen.findByRole("button", { name: zh ? "核对单批权限与完整报价" : "Review one-batch authority and full quote" }));
   const submit = await screen.findByRole("button", { name: zh ? "由我提交这次操作" : "Submit this action myself" });
   expect(submit).toBeDisabled();
+  expect(Boolean(screen.queryByText(/请先配置并检查模型连接|configure and check a model connection/))).toBe(byokEnabled);
   expect(screen.queryByText(/模型代办会在我的供应商账号计费|model delegation charges/)).toBeNull();
   expect(screen.queryByRole("button", { name: zh ? "让 Agent 只代办这一批" : "Let the Agent handle only this batch" })).toBeNull();
   expect(f.driver.directAction).not.toHaveBeenCalled();

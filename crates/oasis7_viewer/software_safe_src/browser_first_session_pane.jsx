@@ -227,7 +227,7 @@ export function BrowserFirstSessionPane(props) {
     <h4>{tr("正式报价", "Authenticated quote")}</h4>
     <p>{preview()?.selection.kind === "first_production" ? tr("这座冶炼厂：铁锭 1 批", "This smelter: one iron-ingot batch") : tr("建造这座冶炼厂", "Build this smelter")}<br />{tr("完整投入上限", "Full input limit")}: {readable(preview()?.selection.maxConsume)} · {tr("电力上限", "Electricity limit")}: {preview()?.selection.maxElectricity}</p>
     <Show when={preview()?.selection.kind === "first_production"}><p>{tr("本次仅铁锭配方 1 批。原件一旦保存就消耗这次许可；等待、未知或拒绝都不会改造另一批。世界回执确认后继续看产品结算。", "This permits one iron-ingot batch. Saving the original spends this permission. Pending, unknown or rejected results never create another batch. Check product settlement after the request receipt.")}</p></Show>
-    <Show when={firstBatch()}>
+    <Show when={firstBatch() && driver()?.modelSession}>
      <Show when={canDelegate()} fallback={<p>{tr("可以自己提交首批。若想委托 Agent，请先配置并检查模型连接。", "You can submit this batch yourself. To delegate, configure and check a model connection first.")}</p>}>
       <label>{tr("本批执行方式", "Batch execution")}<select value={delegateBatch() ? "agent" : "player"} disabled={disabled()} onChange={(event) => changeExecution(event.currentTarget.value === "agent")}>
        <option value="player">{tr("自己提交", "Submit myself")}</option>

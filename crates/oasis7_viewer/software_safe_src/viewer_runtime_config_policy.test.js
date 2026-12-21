@@ -29,3 +29,18 @@ it("allows Continue only with explicit immutable hosted pins, never a custom end
     { ...pins, servicePublicKey: "A".repeat(64) }, { ...pins, endpoint: "https://other.example" },
     { ...pins, world: { ...world, actor: "another" } }]) expect(() => parse(bad)).toThrow();
 });
+
+it("distinguishes authenticated gameplay pins from explicit browser BYOK", () => {
+  expect(() => parseViewerRuntimeConfig({
+    querySelectorAll: () => [{ type: "application/json", textContent: JSON.stringify({
+      deploymentMode: "trusted_local_only", viewerWsEndpoint: "ws://localhost", browserGameClient: config(),
+    }) }],
+  })).toThrow();
+  expect(parseBrowserGameConfig(config()).byokEnabled).toBe(false);
+  for (const byokEnabled of [false, true]) {
+    expect(parseBrowserGameConfig({ ...config(), byokEnabled }).byokEnabled).toBe(byokEnabled);
+  }
+  for (const byokEnabled of [1, "true", null, {}]) {
+    expect(() => parseBrowserGameConfig({ ...config(), byokEnabled })).toThrow();
+  }
+});

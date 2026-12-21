@@ -124,7 +124,9 @@ pub(super) fn hosted_html_security_headers(
         ));
     }
     let scripts = hashes.into_iter().collect::<Vec<_>>().join(" ");
-    let model_origin = if config.get("browserGameClient").is_some() {
+    let model_origin = if config["deploymentMode"] == "hosted_public_join"
+        && config["browserGameClient"]["byokEnabled"].as_bool() == Some(true)
+    {
         " https://api.deepseek.com"
     } else {
         ""
@@ -259,9 +261,32 @@ mod tests {
             hosted_html_security_headers(b"", r#"{"viewerWsEndpoint":"wss://trusted.example"}"#)
                 .unwrap();
         assert!(!disabled.contains("deepseek"));
+        for (mode, client) in [
+            ("hosted_public_join", serde_json::json!({})),
+            (
+                "hosted_public_join",
+                serde_json::json!({"byokEnabled":false}),
+            ),
+            (
+                "hosted_public_join",
+                serde_json::json!({"byokEnabled":"true"}),
+            ),
+            (
+                "trusted_local_only",
+                serde_json::json!({"byokEnabled":true}),
+            ),
+        ] {
+            let config = serde_json::json!({
+                "viewerWsEndpoint":"wss://trusted.example",
+                "deploymentMode":mode,
+                "browserGameClient":client,
+            });
+            let headers = hosted_html_security_headers(b"", &config.to_string()).unwrap();
+            assert!(!headers.contains("deepseek"));
+        }
         let enabled = hosted_html_security_headers(
             b"",
-            r#"{"viewerWsEndpoint":"wss://trusted.example","browserGameClient":{}}"#,
+            r#"{"viewerWsEndpoint":"wss://trusted.example","deploymentMode":"hosted_public_join","browserGameClient":{"byokEnabled":true}}"#,
         )
         .unwrap();
         assert!(
