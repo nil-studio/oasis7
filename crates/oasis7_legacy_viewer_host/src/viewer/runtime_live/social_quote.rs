@@ -4,7 +4,6 @@ use super::control_plane::{
 use super::session_policy::map_session_policy_error_code;
 use super::support::send_response;
 use super::*;
-use crate::simulator::WorldKernel;
 use crate::viewer::auth::{
     verify_adjudicate_social_fact_quote_auth_proof, verify_declare_social_edge_quote_auth_proof,
     verify_publish_social_fact_quote_auth_proof, verify_revoke_social_fact_quote_auth_proof,
@@ -18,7 +17,10 @@ use crate::viewer::protocol::{
     SocialContactQuotePreflight, SocialContactQuoteRequest,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_simulator::{ResourceOwner, SocialFactImpactQuote, SocialStake};
+use oasis7_simulator::{
+    ResourceOwner, ResourceStock, SocialFactImpactQuote, SocialQuoteView, SocialStake,
+};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 // Runtime IDs may be sparse or reused. Only the latest occurrence in the
@@ -107,6 +109,26 @@ fn runtime_publish_quote(
     .map_err(|reason| reject(format!("{reason:?}")))
 }
 
+fn runtime_social_quotes<'a>(
+    state: &'a crate::runtime::WorldState,
+    sidecar: &'a RuntimeLlmSidecar,
+    seed: Option<&'a WorldModel>,
+) -> SocialQuoteView<'a, impl Fn(&ResourceOwner) -> Option<Cow<'a, ResourceStock>>> {
+    SocialQuoteView::new(seed, move |owner| match owner {
+        ResourceOwner::Agent { agent_id } => state
+            .agents
+            .get(agent_id)
+            .map(|cell| Cow::Borrowed(&cell.state.resources)),
+        ResourceOwner::Location { location_id } => {
+            super::mapping::runtime_location_stock(state, sidecar, seed, location_id)
+        }
+    })
+}
+
+#[cfg(test)]
+#[path = "social_view_tests.rs"]
+mod view_tests;
+
 #[cfg(test)]
 #[path = "social_publish_tests.rs"]
 mod publish_tests;
@@ -194,11 +216,6 @@ impl ViewerRuntimeLiveServer {
             target_agent_id: err.agent_id,
         })?;
 
-        let model = super::mapping::runtime_state_to_simulator_model(
-            self.world.state(),
-            &self.llm_sidecar,
-            self.seed_model.as_ref(),
-        );
         let decision = match request.decision {
             SocialAdjudicationDecision::Confirm => {
                 oasis7_simulator::SocialAdjudicationDecision::Confirm
@@ -207,7 +224,12 @@ impl ViewerRuntimeLiveServer {
                 oasis7_simulator::SocialAdjudicationDecision::Retract
             }
         };
-        let quote = WorldKernel::with_model(self.snapshot_config.clone(), model)
+        let social = runtime_social_quotes(
+            self.world.state(),
+            &self.llm_sidecar,
+            self.seed_model.as_ref(),
+        );
+        let quote = social
             .quote_adjudicate_social_fact(
                 &ResourceOwner::Agent {
                     agent_id: adjudicator_agent_id.to_string(),
@@ -374,12 +396,12 @@ impl ViewerRuntimeLiveServer {
             action_id: Some("quote_declare_social_edge".to_string()),
             target_agent_id: err.agent_id,
         })?;
-        let model = super::mapping::runtime_state_to_simulator_model(
+        let social = runtime_social_quotes(
             self.world.state(),
             &self.llm_sidecar,
             self.seed_model.as_ref(),
         );
-        let quote = WorldKernel::with_model(self.snapshot_config.clone(), model)
+        let quote = social
             .quote_declare_social_edge(
                 &ResourceOwner::Agent {
                     agent_id: declarer_agent_id.to_string(),
@@ -553,12 +575,12 @@ impl ViewerRuntimeLiveServer {
             target_agent_id: err.agent_id,
         })?;
 
-        let model = super::mapping::runtime_state_to_simulator_model(
+        let social = runtime_social_quotes(
             self.world.state(),
             &self.llm_sidecar,
             self.seed_model.as_ref(),
         );
-        let quote = WorldKernel::with_model(self.snapshot_config.clone(), model)
+        let quote = social
             .quote_revoke_social_fact(
                 &ResourceOwner::Agent {
                     agent_id: publisher_agent_id.to_string(),
