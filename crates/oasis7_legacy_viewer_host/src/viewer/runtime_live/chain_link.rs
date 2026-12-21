@@ -117,6 +117,9 @@ impl PublishedRecoveryProjection {
         let next = next.projection();
         std::ptr::eq(old, next)
             || (old.canonical_agent_owner == next.canonical_agent_owner
+                && old.canonical_agent_chat == next.canonical_agent_chat
+                && old.game_task_control == next.game_task_control
+                && old.world_rule_status == next.world_rule_status
                 && old.formal_commit_header == next.formal_commit_header
                 && old.runtime_binding == next.runtime_binding
                 && old.events == next.events
@@ -347,11 +350,14 @@ impl ViewerRuntimeLiveServer {
                 .published_recovery_projection
                 .as_ref()
                 .is_some_and(|published| {
-                    PublishedRecoveryProjection::same_cut(&published.view, &prepared.verified_view)
-                        && !PublishedRecoveryProjection::same_publication_inputs(
+                    published.view.continuation() == prepared.verified_view.continuation()
+                        && (!PublishedRecoveryProjection::same_cut(
                             &published.view,
                             &prepared.verified_view,
-                        )
+                        ) || !PublishedRecoveryProjection::same_publication_inputs(
+                            &published.view,
+                            &prepared.verified_view,
+                        ))
                 })
         {
             return Ok(ChainLinkedRuntimeDispatch {

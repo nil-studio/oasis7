@@ -506,30 +506,42 @@ fn same_cursor_with_different_playable_state_cannot_replace_the_published_cut() 
     use super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate;
     let mut server = fixture_bound(41, 1, false);
     let published = server.published_verified_service_view().unwrap().clone();
-    let conflicting = super::public_history::edited_view(&server, |reply| {
-        reply.view.state.reputation_scores.insert("drift".into(), 1);
-    });
-    let prepared = PreparedChainLinkedRuntimeUpdate::service_read(
-        server.configured_service_reader(),
-        Some(&published),
-        conflicting,
-        vec![],
-        vec![],
-    );
-    let batch = server.next_authoritative_batch_id;
-    let result = server
-        .apply_chain_linked_runtime_update(prepared, &mut RuntimeLiveSession::new())
-        .unwrap();
-    assert!(!result.advanced && result.responses.is_empty());
-    assert_eq!(server.next_authoritative_batch_id, batch);
-    assert!(std::ptr::eq(
-        server
-            .published_verified_service_view()
-            .unwrap()
-            .projection(),
-        published.projection()
-    ));
-    assert!(!server.world.state().reputation_scores.contains_key("drift"));
+    for conflicting in [
+        super::public_history::edited_view(&server, |reply| {
+            reply.view.state.reputation_scores.insert("drift".into(), 1);
+        }),
+        super::public_history::edited_view(&server, |reply| {
+            reply.logical_tick += 1;
+            reply.view.state.time = reply.logical_tick;
+        }),
+        super::public_history::edited_view(&server, |reply| {
+            reply.version.projection_revision.push_str("-changed");
+            reply.view.state.reputation_scores.insert("drift".into(), 1);
+        }),
+    ] {
+        let prepared = PreparedChainLinkedRuntimeUpdate::service_read(
+            server.configured_service_reader(),
+            Some(&published),
+            conflicting,
+            vec![],
+            vec![],
+        );
+        let batch = server.next_authoritative_batch_id;
+        let result = server
+            .apply_chain_linked_runtime_update(prepared, &mut RuntimeLiveSession::new())
+            .unwrap();
+        assert!(!result.advanced && result.responses.is_empty());
+        assert_eq!(server.next_authoritative_batch_id, batch);
+        assert!(std::ptr::eq(
+            server
+                .published_verified_service_view()
+                .unwrap()
+                .projection(),
+            published.projection()
+        ));
+        assert!(!server.world.state().reputation_scores.contains_key("drift"));
+        assert_eq!(server.world.state().time, published.logical_tick());
+    }
 }
 
 #[test]
