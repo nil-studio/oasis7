@@ -641,6 +641,32 @@ pub(crate) fn relative_to_target(root: &Path, target: &Path, raw: &str) -> Resul
     Ok(name)
 }
 
+fn copy_path_preserve_all(src: &Path, dst: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(src).map_err(|e| format!("cannot stat '{}': {e}", src.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("refusing to copy symlink '{}'", src.display()));
+    }
+    let mode = meta.permissions().mode() & 0o777;
+    let mtime_ns = metadata_mtime_ns(&meta);
+    if meta.is_dir() {
+        fs::create_dir_all(dst).map_err(|e| format!("cannot create backup dir '{}': {e}", dst.display()))?;
+        for ent in fs::read_dir(src).map_err(|e| format!("cannot read dir '{}': {e}", src.display()))? {
+            let ent = ent.map_err(|e| format!("dir entry error: {e}"))?;
+            copy_path_preserve_all(&ent.path(), &dst.join(ent.file_name()))?;
+        }
+        fs::set_permissions(dst, fs::Permissions::from_mode(mode)).map_err(|e| format!("cannot chmod '{}': {e}", dst.display()))?;
+        let _ = set_dir_mtime_ns(dst, mtime_ns);
+        Ok(())
+    } else if meta.is_file() {
+        fs::copy(src, dst).map_err(|e| format!("cannot copy '{}': {e}", src.display()))?;
+        fs::set_permissions(dst, fs::Permissions::from_mode(mode)).map_err(|e| format!("cannot chmod '{}': {e}", dst.display()))?;
+        let _ = set_mtime_ns(dst, mtime_ns);
+        Ok(())
+    } else {
+        Err(format!("unsupported non-regular file '{}'", src.display()))
+    }
+}
+
 pub fn move_path_preserve(src: &Path, dst: &Path) -> Result<(), String> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("cannot create backup parent '{}': {e}", parent.display()))?;
@@ -648,22 +674,20 @@ pub fn move_path_preserve(src: &Path, dst: &Path) -> Result<(), String> {
     if fs::rename(src, dst).is_ok() {
         return Ok(());
     }
-    let meta = fs::symlink_metadata(src).map_err(|e| format!("cannot stat '{}': {e}", src.display()))?;
-    let mode = meta.permissions().mode() & 0o777;
-    let mtime_ns = metadata_mtime_ns(&meta);
-    if meta.is_dir() {
-        fs::create_dir_all(dst).map_err(|e| format!("cannot create backup dir '{}': {e}", dst.display()))?;
-        for ent in fs::read_dir(src).map_err(|e| format!("cannot read dir '{}': {e}", src.display()))? {
-            let ent = ent.map_err(|e| format!("dir entry error: {e}"))?;
-            move_path_preserve(&ent.path(), &dst.join(ent.file_name()))?;
+    let is_dir = fs::symlink_metadata(src)
+        .map_err(|e| format!("cannot stat '{}': {e}", src.display()))?
+        .is_dir();
+    if let Err(err) = copy_path_preserve_all(src, dst) {
+        if is_dir {
+            let _ = fs::remove_dir_all(dst);
+        } else {
+            let _ = fs::remove_file(dst);
         }
-        fs::set_permissions(dst, fs::Permissions::from_mode(mode)).map_err(|e| format!("cannot chmod '{}': {e}", dst.display()))?;
-        let _ = set_dir_mtime_ns(dst, mtime_ns);
+        return Err(err);
+    }
+    if is_dir {
         fs::remove_dir_all(src).map_err(|e| format!("cannot remove original dir '{}': {e}", src.display()))
     } else {
-        fs::copy(src, dst).map_err(|e| format!("cannot copy '{}': {e}", src.display()))?;
-        fs::set_permissions(dst, fs::Permissions::from_mode(mode)).map_err(|e| format!("cannot chmod '{}': {e}", dst.display()))?;
-        let _ = set_mtime_ns(dst, mtime_ns);
         fs::remove_file(src).map_err(|e| format!("cannot remove original file '{}': {e}", src.display()))
     }
 }

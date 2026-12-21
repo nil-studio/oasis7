@@ -463,11 +463,11 @@ fn stage_inner(
                 .cloned()
                 .unwrap_or(JsonValue::Null),
         );
-        if !explicit_excluded_dirs.is_empty() {
+        if !refreshed_excluded.is_empty() {
             manifest.insert(
                 "excluded_dirs".to_string(),
                 JsonValue::Array(
-                    explicit_excluded_dirs
+                    refreshed_excluded
                         .iter()
                         .cloned()
                         .map(JsonValue::Str)

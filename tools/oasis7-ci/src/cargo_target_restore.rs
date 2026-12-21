@@ -811,29 +811,40 @@ where
     let mut created_target_dirs: Vec<String> = created_target_dirs_set.into_iter().collect();
     created_target_dirs.sort_by_key(|d| std::cmp::Reverse(d.split('/').count()));
 
-    let backup_dir = create_sibling_temp_dir(&cache, "restore-bak")?;
+    let needs_target_backup = target_existed
+        && (replaced_roots.iter().any(|rr| target.join(rr).is_dir())
+            || restore_files.keys().any(|n| target.join(n).is_file()));
+    let backup_dir = if needs_target_backup {
+        Some(create_sibling_temp_dir(&target.join("restore"), "bak")?)
+    } else {
+        None
+    };
     let mut backed_up_roots: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut backed_up_files: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut touched_inputs: Vec<(PathBuf, i64)> = Vec::new();
+    let mut copy_started = false;
 
     let apply_res: Result<(usize, usize, usize), String> = (|| {
-        for (idx, rr) in replaced_roots.iter().enumerate() {
-            let p = validate_cache_path(&target, rr)?;
-            if p.is_dir() {
-                let bak = backup_dir.join("roots").join(idx.to_string());
-                move_path_preserve(&p, &bak)?;
-                backed_up_roots.push((p, bak));
+        if let Some(ref bdir) = backup_dir {
+            for (idx, rr) in replaced_roots.iter().enumerate() {
+                let p = validate_cache_path(&target, rr)?;
+                if p.is_dir() {
+                    let bak = bdir.join("roots").join(idx.to_string());
+                    move_path_preserve(&p, &bak)?;
+                    backed_up_roots.push((p, bak));
+                }
             }
-        }
-        for (idx, name) in restore_files.keys().enumerate() {
-            let p = validate_cache_path(&target, name)?;
-            if p.is_file() {
-                let bak = backup_dir.join("files").join(idx.to_string());
-                move_path_preserve(&p, &bak)?;
-                backed_up_files.push((p, bak));
+            for (idx, name) in restore_files.keys().enumerate() {
+                let p = validate_cache_path(&target, name)?;
+                if p.is_file() {
+                    let bak = bdir.join("files").join(idx.to_string());
+                    move_path_preserve(&p, &bak)?;
+                    backed_up_files.push((p, bak));
+                }
             }
         }
 
+        copy_started = true;
         copy_cache_tree(
             &cache_target,
             &target,
@@ -885,34 +896,38 @@ where
 
     let (changed, matched, refreshed) = match apply_res {
         Ok(counts) => {
-            let _ = fs::remove_dir_all(&backup_dir);
+            if let Some(ref bdir) = backup_dir {
+                let _ = fs::remove_dir_all(bdir);
+            }
             counts
         }
         Err(err) => {
             for (p, orig_ns) in touched_inputs.into_iter().rev() {
                 let _ = set_mtime_ns(&p, orig_ns);
             }
-            for name in restore_files.keys() {
-                if let Ok(p) = validate_cache_path(&target, name) {
-                    if consume_source
-                        && p.is_file()
-                        && let Ok(cache_p) = validate_cache_path(&cache_target, name)
-                        && !cache_p.exists()
-                    {
-                        let _ = move_path_preserve(&p, &cache_p);
+            if copy_started {
+                for name in restore_files.keys() {
+                    if let Ok(p) = validate_cache_path(&target, name) {
+                        if consume_source
+                            && p.is_file()
+                            && let Ok(cache_p) = validate_cache_path(&cache_target, name)
+                            && !cache_p.exists()
+                        {
+                            let _ = move_path_preserve(&p, &cache_p);
+                        }
+                        let _ = fs::remove_file(&p);
                     }
-                    let _ = fs::remove_file(&p);
                 }
-            }
-            for name in &unit_roots {
-                if let Ok(p) = validate_cache_path(&target, name)
-                    && p.is_dir()
-                {
-                    let _ = fs::remove_dir_all(&p);
+                for name in &unit_roots {
+                    if let Ok(p) = validate_cache_path(&target, name)
+                        && p.is_dir()
+                    {
+                        let _ = fs::remove_dir_all(&p);
+                    }
                 }
-            }
-            for rel_dir in &created_target_dirs {
-                let _ = fs::remove_dir(target.join(rel_dir));
+                for rel_dir in &created_target_dirs {
+                    let _ = fs::remove_dir(target.join(rel_dir));
+                }
             }
             for (orig_p, bak_p) in backed_up_files.into_iter().rev() {
                 if bak_p.exists() {
@@ -927,7 +942,9 @@ where
             if !target_existed {
                 let _ = fs::remove_dir(&target);
             }
-            let _ = fs::remove_dir_all(&backup_dir);
+            if let Some(ref bdir) = backup_dir {
+                let _ = fs::remove_dir_all(bdir);
+            }
             return Err(err);
         }
     };

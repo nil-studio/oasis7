@@ -21,7 +21,8 @@ use oasis7_ci::cache_archive::cargo_target_restore::{
 };
 use oasis7_ci::cache_archive_tar::{build_ustar_reg_header, write_tar_padding};
 use oasis7_ci::cargo_target_fs::{
-    file_sha256_hex, metadata_mtime_ns, parallel_map_try, path_to_posix, set_mtime_ns,
+    file_sha256_hex, metadata_mtime_ns, move_path_preserve, parallel_map_try, path_to_posix,
+    set_mtime_ns,
 };
 use oasis7_ci::json_lite::{JsonValue, parse_json_strict};
 use oasis7_ci::sha256::{Sha256, digest_to_hex, sha256_hex};
@@ -266,6 +267,47 @@ fn target_stage_canonical_manifests_and_atomic_sibling_preserve() {
             .join(format!("target/debug/deps/libalpha_pkg-{uh}.rlib"))
             .is_file()
     );
+
+    // 2b. Restore from staged cache with sub_wasm/target STILL present AND read-only cache parent (0o555):
+    // must exclude sub_wasm/target (changed_inputs == 0) and place backups on writable target side!
+    let ro_parent = tmp.path.join("ro_cache_holder");
+    fs::create_dir_all(&ro_parent).unwrap();
+    let ro_cache = ro_parent.join("cache_copy");
+    move_path_preserve(&cache, &ro_cache).unwrap();
+    // Copy ro_cache back to cache too for later checks, then lock ro_parent as 0o555
+    fs::create_dir_all(cache.join("target")).unwrap();
+    let _ = fs::remove_dir_all(&cache);
+    let cp_status = Command::new("cp").args(["-a", ro_cache.to_str().unwrap(), cache.to_str().unwrap()]).status().unwrap();
+    assert!(cp_status.success());
+    fs::set_permissions(&ro_parent, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let rest_out = run_cli(&[
+        "cache-archive",
+        "target-restore",
+        "--root",
+        root.to_str().unwrap(),
+        "--cache",
+        ro_cache.to_str().unwrap(),
+    ]);
+    fs::set_permissions(&ro_parent, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        rest_out.status.success(),
+        "restore from 0555 parent failed: {} {}",
+        String::from_utf8_lossy(&rest_out.stdout),
+        String::from_utf8_lossy(&rest_out.stderr)
+    );
+    let rest_rep = parse_json_strict(std::str::from_utf8(&rest_out.stdout).unwrap()).unwrap();
+    assert_eq!(rest_rep.as_object().unwrap()["restored"].as_bool(), Some(true));
+    assert_eq!(
+        rest_rep.as_object().unwrap()["changed_inputs"].as_int(),
+        Some(0),
+        "generated_cargo_targets must remain excluded on restore: {}",
+        String::from_utf8_lossy(&rest_out.stdout)
+    );
+    // Reset input mtimes back to 30s ago so step 3 tests staged manifest preservation cleanly
+    for rel in ["Cargo.toml", "src/lib.rs", "sub_wasm/Cargo.toml"] {
+        set_past_secs(&root.join(rel), 30);
+    }
 
     // 3. Failing stage (omitting --canonical-manifest or mutating source input) MUST preserve existing cache!
     let fail_unauth = run_cli(&[
@@ -842,4 +884,31 @@ fn pack_delivery_multicore_and_all_or_nothing_cleanup_on_corrupted_role() {
         "failed pack-delivery must leave 0 files in out_dir, found {entries:?}"
     );
     let _ = JsonValue::Null;
+}
+
+#[test]
+fn move_path_preserve_fallback_keeps_originals_intact_on_mid_copy_failure() {
+    let tmp = TempDirGuard::new("move_preserve");
+    let src = tmp.path.join("src_tree");
+    write_text(&src.join("a_first.txt"), "alpha-original");
+    write_text(&src.join("z_second.txt"), "zeta-original");
+
+    // Pre-create dst as a non-empty directory so fs::rename(&src, &dst) fails with ENOTEMPTY/EEXIST
+    // and exercises copy_path_preserve_all; make dst/z_second.txt a directory so copying a_first.txt
+    // succeeds and copying z_second.txt fails mid-tree!
+    let dst = tmp.path.join("dst_tree");
+    write_text(&dst.join("z_second.txt/blocker"), "dir-blocks-file-copy");
+
+    let res = move_path_preserve(&src, &dst);
+    assert!(res.is_err(), "expected mid-copy failure when file collides with dir");
+    assert_eq!(
+        fs::read_to_string(src.join("a_first.txt")).unwrap(),
+        "alpha-original",
+        "first child in src must remain intact when later child copy fails"
+    );
+    assert_eq!(
+        fs::read_to_string(src.join("z_second.txt")).unwrap(),
+        "zeta-original",
+        "second child in src must remain intact"
+    );
 }
