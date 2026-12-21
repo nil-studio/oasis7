@@ -521,7 +521,7 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 1150000
+        "elapsed_ms": 330000
       },
       {
         "package": "oasis7_runtime",
@@ -791,7 +791,7 @@
         "variant": "required-risk-0",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 276147
+        "elapsed_ms": 110000
       },
       {
         "package": "oasis7_runtime",
@@ -935,7 +935,7 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 296000
+        "elapsed_ms": 220000
       },
       {
         "package": "oasis7_world_incremental",
@@ -1007,7 +1007,7 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 45000
+        "elapsed_ms": 232869
       },
       {
         "package": "oasis7_world_state",
