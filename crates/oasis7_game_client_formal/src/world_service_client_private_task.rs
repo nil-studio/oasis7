@@ -2,9 +2,21 @@
 use super::*;
 use oasis7_agent_api::game::GameTaskFenceV1;
 use oasis7_client_api::world_service::task_context::*;
-fn assurance(_: String) -> WorldServiceClientError {
+use oasis7_client_api::world_service::task_factory_quote::{
+    TASK_FACTORY_QUOTE_PATH, TaskFactoryQuoteRequestV1, TaskFactoryQuoteV1,
+    verify_factory_quote_request,
+};
+use oasis7_client_api::world_service::task_recipe_quote::{
+    TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteRequestV1, TaskRecipeQuoteV1,
+    verify_recipe_quote_request,
+};
+
+/// Uniform confidential-channel verification error so private task payload
+/// mismatches never leak sensitive details into client error messages.
+fn unverified_private_task_response() -> WorldServiceClientError {
     WorldServiceClientError::Assurance("private task response not verified".into())
 }
+
 impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
     fn task_scope(&self, fence: &GameTaskFenceV1) -> Result<(), WorldServiceClientError> {
         self.private_scope(
@@ -15,134 +27,106 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
             &fence.agent_id,
         )
     }
+
+    fn private_task_call<Req, Resp>(
+        &self,
+        path: &str,
+        original: &SignedReadRequest<Req>,
+        verify_request: fn(&SignedReadRequest<Req>) -> Result<(), String>,
+        fence_of: fn(&Req) -> &GameTaskFenceV1,
+        validate_payload: fn(&Resp, &SignedReadRequest<Req>) -> Result<(), String>,
+    ) -> Result<Resp, WorldServiceClientError>
+    where
+        Req: Serialize,
+        Resp: Serialize + DeserializeOwned,
+    {
+        verify_request(original).map_err(|_| unverified_private_task_response())?;
+        self.task_scope(fence_of(&original.request))?;
+        let response: SignedServiceResponse<Resp> =
+            self.private_call_bounded(path, original, MAX_PRIVATE_CONTEXT_BYTES)?;
+        verify_private_reply(
+            path,
+            original,
+            &response,
+            &self.reader.config.trusted_service_public_key,
+        )
+        .map_err(|_| unverified_private_task_response())?;
+        validate_payload(&response.payload, original)
+            .map_err(|_| unverified_private_task_response())?;
+        Ok(response.payload)
+    }
+
     pub fn prepare_task_context(
         &self,
         original: &SignedReadRequest<TaskContextPrepareV1>,
     ) -> Result<PreparedTaskContextV1, WorldServiceClientError> {
-        verify_prepare(original).map_err(assurance)?;
-        self.task_scope(&original.request.fence)?;
-        let response: SignedServiceResponse<PreparedTaskContextV1> = self.private_call_bounded(
+        self.private_task_call(
             TASK_CONTEXT_PREPARE_PATH,
             original,
-            MAX_PRIVATE_CONTEXT_BYTES,
-        )?;
-        verify_private_reply(
-            TASK_CONTEXT_PREPARE_PATH,
-            original,
-            &response,
-            &self.reader.config.trusted_service_public_key,
+            verify_prepare,
+            |request| &request.fence,
+            PreparedTaskContextV1::validate_against,
         )
-        .map_err(assurance)?;
-        response
-            .payload
-            .validate_against(original)
-            .map_err(assurance)?;
-        Ok(response.payload)
     }
+
     pub fn read_task_context(
         &self,
         original: &SignedReadRequest<TaskContextGetV1>,
     ) -> Result<CapturedTaskContextV1<H::Chat, H::Scheduler>, WorldServiceClientError> {
-        verify_get(original).map_err(assurance)?;
-        self.task_scope(&original.request.context.fence)?;
-        let response: SignedServiceResponse<CapturedTaskContextV1<H::Chat, H::Scheduler>> =
-            self.private_call_bounded(TASK_CONTEXT_READ_PATH, original, MAX_PRIVATE_CONTEXT_BYTES)?;
-        verify_private_reply(
+        self.private_task_call(
             TASK_CONTEXT_READ_PATH,
             original,
-            &response,
-            &self.reader.config.trusted_service_public_key,
+            verify_get,
+            |request| &request.context.fence,
+            H::validate_captured_task_context,
         )
-        .map_err(assurance)?;
-        H::validate_captured_task_context(&response.payload, original).map_err(assurance)?;
-        Ok(response.payload)
     }
+
     pub fn read_task_goal_snapshot(
         &self,
         original: &SignedReadRequest<TaskGoalSnapshotRequestV1>,
     ) -> Result<GoalExecutionSnapshotV1, WorldServiceClientError> {
-        verify_snapshot_request(original).map_err(assurance)?;
-        self.task_scope(&original.request.fence)?;
-        let response: SignedServiceResponse<GoalExecutionSnapshotV1> =
-            self.private_call_bounded(TASK_SNAPSHOT_PATH, original, MAX_PRIVATE_CONTEXT_BYTES)?;
-        verify_private_reply(
+        self.private_task_call(
             TASK_SNAPSHOT_PATH,
             original,
-            &response,
-            &self.reader.config.trusted_service_public_key,
+            verify_snapshot_request,
+            |request| &request.fence,
+            |payload, req| {
+                if payload.authority_mode()? != req.request.authority_mode {
+                    return Err(String::new());
+                }
+                payload.validate()?;
+                if GameTaskFenceV1::from_control(&payload.control) != req.request.fence {
+                    return Err(String::new());
+                }
+                Ok(())
+            },
         )
-        .map_err(assurance)?;
-        if response.payload.authority_mode().map_err(assurance)? != original.request.authority_mode
-        {
-            return Err(assurance("snapshot authority mode differs".to_owned()));
-        }
-        response.payload.validate().map_err(assurance)?;
-        if GameTaskFenceV1::from_control(&response.payload.control) != original.request.fence {
-            return Err(assurance("snapshot fence differs".into()));
-        }
-        Ok(response.payload)
     }
-}
 
-impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
     pub fn quote_task_recipe(
         &self,
-        original: &SignedReadRequest<
-            oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteRequestV1,
-        >,
-    ) -> Result<
-        oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteV1,
-        WorldServiceClientError,
-    > {
-        use oasis7_client_api::world_service::task_recipe_quote::*;
-        verify_recipe_quote_request(original).map_err(assurance)?;
-        self.task_scope(&original.request.context_proof.request.context.fence)?;
-        let response: SignedServiceResponse<TaskRecipeQuoteV1> =
-            self.private_call_bounded(TASK_RECIPE_QUOTE_PATH, original, MAX_PRIVATE_CONTEXT_BYTES)?;
-        verify_private_reply(
+        original: &SignedReadRequest<TaskRecipeQuoteRequestV1>,
+    ) -> Result<TaskRecipeQuoteV1, WorldServiceClientError> {
+        self.private_task_call(
             TASK_RECIPE_QUOTE_PATH,
             original,
-            &response,
-            &self.reader.config.trusted_service_public_key,
+            verify_recipe_quote_request,
+            |request| &request.context_proof.request.context.fence,
+            TaskRecipeQuoteV1::validate_against,
         )
-        .map_err(assurance)?;
-        response
-            .payload
-            .validate_against(original)
-            .map_err(assurance)?;
-        Ok(response.payload)
     }
-}
 
-impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
     pub fn quote_task_factory(
         &self,
-        original: &SignedReadRequest<
-            oasis7_client_api::world_service::task_factory_quote::TaskFactoryQuoteRequestV1,
-        >,
-    ) -> Result<
-        oasis7_client_api::world_service::task_factory_quote::TaskFactoryQuoteV1,
-        WorldServiceClientError,
-    > {
-        use oasis7_client_api::world_service::task_factory_quote::*;
-        verify_factory_quote_request(original).map_err(assurance)?;
-        self.task_scope(&original.request.context_proof.request.context.fence)?;
-        let response: SignedServiceResponse<TaskFactoryQuoteV1> = self.private_call_bounded(
+        original: &SignedReadRequest<TaskFactoryQuoteRequestV1>,
+    ) -> Result<TaskFactoryQuoteV1, WorldServiceClientError> {
+        self.private_task_call(
             TASK_FACTORY_QUOTE_PATH,
             original,
-            MAX_PRIVATE_CONTEXT_BYTES,
-        )?;
-        verify_private_reply(
-            TASK_FACTORY_QUOTE_PATH,
-            original,
-            &response,
-            &self.reader.config.trusted_service_public_key,
+            verify_factory_quote_request,
+            |request| &request.context_proof.request.context.fence,
+            TaskFactoryQuoteV1::validate_against,
         )
-        .map_err(assurance)?;
-        response
-            .payload
-            .validate_against(original)
-            .map_err(assurance)?;
-        Ok(response.payload)
     }
 }
