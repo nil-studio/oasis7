@@ -75,7 +75,6 @@ mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;
 mod action_to_event_policy_contract;
 pub(in crate::world) mod action_to_event_policy_contract_rejection;
-#[allow(dead_code)] // dark: #8339
 mod collect_data_command;
 mod core_policy_root;
 mod main_token;
