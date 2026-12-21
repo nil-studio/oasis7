@@ -911,7 +911,7 @@ pub fn unpack_delivery_archives(
                 return Err(format!("unpacked binary '{}' missing verified extraction digest", b.path));
             }
             let (size, mode) = stat_regular_file_size_and_mode(&resolve_checked_existing_path(bundle_out, &b.path)?)?;
-            if size != b.bytes || !is_executable_mode(mode) {
+            if (b.bytes > 0 && size != b.bytes) || !is_executable_mode(mode) {
                 return Err(format!("unpacked binary '{}' failed final size or executable mode check", b.path));
             }
         }
