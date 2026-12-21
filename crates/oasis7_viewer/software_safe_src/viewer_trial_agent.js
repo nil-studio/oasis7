@@ -15,7 +15,7 @@ export function supportsTrialByok() {
   if (!globalThis.isSecureContext) return false;
   try {
     const config = viewerRuntimeConfig();
-    return config.deploymentMode === "hosted_public_join" && !!config.browserGameClient;
+    return config.deploymentMode === "hosted_public_join" && config.browserGameClient?.byokEnabled === true;
   } catch { return false; }
 }
 

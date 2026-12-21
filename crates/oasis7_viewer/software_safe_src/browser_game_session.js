@@ -21,8 +21,9 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
   protocolLoader = loadBrowserGameProtocol, identityStore = createBrowserExecutorIdentity(),
   participantFactory = createBrowserParticipantEntry, clientFactory = createBrowserGameClient,
   recoveryFactory = createBrowserGameRecovery, runnerFactory = createBrowserAgentRunner,
-  legacyGuard = assertNoLegacyRun, modelSession = createBrowserModelSession({ accountId }) } = {}) {
+  legacyGuard = assertNoLegacyRun, modelSession: injectedModel } = {}) {
   if (!config || !accountId || !agentId || !ownerSigner) fail("game_configuration_invalid");
+  const modelSession = config.byokEnabled === true ? (injectedModel ?? createBrowserModelSession({ accountId })) : null;
   const listeners = new Set();
   let status = { phase: "unprepared", ready: false, code: null, fence: null };
   let codec, client, recovery, runner, credential, credentialRevision, runGeneration, operationController;
@@ -31,7 +32,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
   let lastWall = now();
   const notify = () => { for (const listener of listeners) listener(); };
   const publish = (value) => { status = { ...status, ...(Object.hasOwn(value, "code") ? { diagnostic: undefined } : {}), ...value }; notify(); };
-  const unsubscribe = modelSession.subscribe(() => {
+  const unsubscribe = modelSession?.subscribe(() => {
     if (runGeneration === generation && credential && credentialRevision !== undefined) {
       let current;
       try { current = modelSession.snapshot(); } catch { stop("storage_unavailable"); return; }
@@ -75,7 +76,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     const stoppedGeneration = ++generation;
     operationController?.abort(); preparing = false; starting = null; runGeneration = null; playerPermit = null;
     runner?.stop(code); credential = null; credentialRevision = undefined;
-    void modelSession.stop().catch(() => {
+    void modelSession?.stop().catch(() => {
       if (generation === stoppedGeneration && !disposed) publish({ code: "storage_write_failed" });
     });
     publish({ phase: "stopped", ready: false, code });
@@ -191,7 +192,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
           if (error) throw error;
         },
       };
-      localRunner = runnerFactory({ gameClient: localClient, recovery: localRecovery, budget,
+      if (modelSession) localRunner = runnerFactory({ gameClient: localClient, recovery: localRecovery, budget,
         getCredential: async () => { checked(); if (runGeneration !== expected || !credential) fail("stopped"); const key = await credential(); checked(); return key; },
         visibility: () => documentRef?.visibilityState === "visible" && isCurrent(), online: () => navigatorRef?.onLine !== false,
         onState: (next) => { if (generation === expected && !controller.signal.aborted) publish(next); } });
@@ -207,6 +208,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
   }
   async function start({ delegation } = {}) {
     lastWall = now(); assertCurrent();
+    if (!modelSession) fail("run_confirmation_required");
     const modelState = modelSession.snapshot();
     if (!status.ready || !runner || !modelState.hasKey || modelState.checked !== true || operationController?.signal.aborted) fail("run_confirmation_required");
     if (starting === generation || runner.state().phase === "running") fail("already_running");
@@ -310,10 +312,10 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
       publish({ phase: unknown ? "blocked" : "inspected", ready: false, code: unknown ? "recovery_required" : null, goal: null });
       return !unknown;
     },
-    async forget() { stop(); return modelSession.forget(); },
-    async logout() { stop(); return modelSession.logout(); },
+    async forget() { stop(); return modelSession?.forget(); },
+    async logout() { stop(); return modelSession?.logout(); },
     dispose() {
-      disposed = true; stop(); unsubscribe(); modelSession.dispose(); clearInterval(clock); listeners.clear();
+      disposed = true; stop(); unsubscribe?.(); modelSession?.dispose(); clearInterval(clock); listeners.clear();
       documentRef?.removeEventListener("visibilitychange", pause); documentRef?.removeEventListener("freeze", wake); documentRef?.removeEventListener("resume", wake);
       windowRef?.removeEventListener("pagehide", wake); windowRef?.removeEventListener("offline", wake);
     },

@@ -13,7 +13,7 @@ const flush = async () => { for (let i = 0; i < 30; i += 1) await Promise.resolv
 const failure = (code) => Object.assign(new Error(code), { code });
 const executor = "ee".repeat(32);
 function setup({ bound = false, unknown = false, operations = [] } = {}) {
-  const config = { world: { world_id: "world", genesis_digest: "genesis" } };
+  const config = { byokEnabled: true, world: { world_id: "world", genesis_digest: "genesis" } };
   const initial = { task_id: "task", world_id: "world", genesis_digest: "genesis", owner_public_key: "owner",
     executor_epoch: bound ? "1" : "0", executor_binding: bound ? { executor_public_key: executor } : null };
   let fence = clone(initial), effectCount = 0;
@@ -126,6 +126,35 @@ async function ready(env) {
 }
 
 describe("browser game session authorization", () => {
+  it.each([false, undefined, "1"])("uses only manual permissions when BYOK is not explicitly enabled (%s)", async byokEnabled => {
+    const env = setup({ bound: true });
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({
+      ok: true, enabled: false, authenticated: false, executor_available: false, reason: "deployment_unavailable", presets: [],
+    }) }));
+    const client = createViewerModelConnectionClient({ fetch });
+    env.hooks.legacy = ({ signal }) => assertNoLegacyRun({ client, signal });
+    const session = env.create({ config: { byokEnabled, world: { world_id: "world", genesis_digest: "genesis" } } });
+    const inspected = await session.prepare({ inspectOnly: true });
+    await session.prepare({ confirmedFence: inspected.fence });
+    expect(session.modelSession).toBeNull();
+    expect(env.runners).toHaveLength(0);
+    await expect(session.start()).rejects.toMatchObject({ code: "run_confirmation_required" });
+    const preview = await session.preview({ confirmedFence: session.snapshot().fence, permitId: "first", kind: "schedule",
+      selection: { factory: "factory", recipe: "recipe.smelter.iron_ingot", batches: 1 } });
+    const args = { confirmedFence: preview.confirmedFence, contextOperationId: preview.contextOperationId,
+      permitId: "player-first", selection: preview.selection };
+    expect(await session.directAction(args)).toMatchObject({ phase: "settled", submissionState: "committed", agentDelegated: false });
+    await session.directAction(args);
+    expect(env.clients.at(-1).action).toHaveBeenCalledTimes(1);
+    expect(env.clients.at(-1).action).toHaveBeenCalledWith("preview:first", expect.any(Object),
+      expect.objectContaining({ type: "ScheduleRecipe" }), expect.objectContaining({ permitId: "player-first" }));
+    expect(env.legacyGuard).toHaveBeenCalled();
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual(Array(env.legacyGuard.mock.calls.length).fill("/v1/agent-client/capabilities"));
+    await session.logout();
+    expect(env.modelSession.beginExecution).not.toHaveBeenCalled();
+    expect(env.modelSession.reserveExecution).not.toHaveBeenCalled();
+    expect(env.modelSession.stop).not.toHaveBeenCalled();
+  });
   const claimSelection = () => directActionSelection({ type: "WorldRule", data: { actor_id: "agent", request_id: "claim-request",
     command: { type: "ClaimOrdinaryIndustrialStarter", data: { offer_id: "fixture-offer" } } } }, "agent");
   it("executes one explicit player action without a model Key and labels it as player work", async () => {

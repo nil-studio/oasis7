@@ -17,6 +17,7 @@ export function BrowserByokSurface(props) {
   const [entryConsent, setEntryConsent] = createSignal(false), [projectionPending, setProjectionPending] = createSignal(false);
   let contextKey, entryKey, entryIdentityKey, entryController, previousAccount, unsubscribe, alive = true, entryGeneration = 0;
   const config = () => read(props.config);
+  const byokEnabled = () => config()?.byokEnabled === true;
   const goalBytes = () => new TextEncoder().encode(goal().trim()).byteLength;
   const entryLabel = () => ({ needs_participant: tr("账号绑定待核对", "Account binding needs verification"), needs_task: tr("需要创建任务", "Task needs preparation"), needs_goal: tr("需要发布目标", "Goal needs publication"), ready: tr("账号任务已就绪", "Account task ready"), pending: browserGameDiagnostic(entryState()).category === "pending" ? tr("原件结果待确认", "Original result pending") : browserGameDiagnostic(entryState()).category === "history_unavailable" ? tr("原件历史暂不可核对", "Original history unavailable") : tr("原件结果尚未确认", "Original result unconfirmed"), unsent: tr("保留原件确定尚未发送", "Retained original has not been sent"), owner_mismatch: tr("玩家身份与原绑定不符", "Owner identity mismatch"), failed: tr("入口核对失败", "Entry inspection failed"), stopped: tr("入口准备已停止，请先只读核对原件", "Entry preparation stopped; inspect originals before continuing") })[entryState()?.state] || "—";
   const reason = (code) => {
@@ -120,7 +121,7 @@ export function BrowserByokSurface(props) {
       // The first-session screen disposes this driver before it can know
       // whether re-verification is a logout, an account change or a refresh.
       const model = session.modelSession;
-      props.onModelLogoutReady?.(() => model.logout());
+      if (model) props.onModelLogoutReady?.(() => model.logout());
       setDriver(session); unsubscribe = session.subscribe(refresh); refresh();
     } catch { showFailure({ code: "game_configuration_invalid" }, "game_session"); }
   });
@@ -131,7 +132,7 @@ export function BrowserByokSurface(props) {
     catch (failure) { if (alive && captured === entryKey) showFailure(failure, "entry_prepare"); }
     finally { if (alive && captured === entryKey) setEntryBusy(false); }
   };
-  const modelReady = () => { state(); return driver()?.modelSession.snapshot().checked === true; };
+  const modelReady = () => { state(); return driver()?.modelSession?.snapshot().checked === true; };
   const act = async (action, operation = "game_session") => {
     const captured = contextKey, current = driver(); setError(""); setRunConsent(false);
     let failure;
@@ -139,10 +140,10 @@ export function BrowserByokSurface(props) {
     finally { if (alive && captured === contextKey) { refresh(); if (failure) showFailure(failure, operation); } }
   };
   onCleanup(() => { alive = false; contextKey = null; entryKey = null; entryController?.abort(); entry()?.dispose?.(); unsubscribe?.(); driver()?.dispose(); });
-  return <section class="stack" style="overflow-wrap:anywhere;min-width:0" aria-label={tr("浏览器自带模型 Agent", "Browser BYOK Agent")}>
+  return <section class="stack" style="overflow-wrap:anywhere;min-width:0" aria-label={byokEnabled() ? tr("浏览器自带模型 Agent", "Browser BYOK Agent") : tr("浏览器游戏", "Browser game")}>
     <Show when={config()} fallback={<p role="status">{tr("此部署尚未启用浏览器 Game Client。不会收集本地模型 Key。", "This deployment has not enabled the browser Game Client. Model keys are not collected.")}</p>}>
       <Show when={read(props.accountId) && read(props.ownerSigner)} fallback={<p role="status">{tr("先登录并恢复本机玩家身份，才能准备游戏任务。", "Sign in and restore your browser owner identity before preparing a game task.")}</p>}>
-        <p>{tr("先准备本账号的合法游戏入口，再设置模型 Key。首次登记才创建玩家和 Agent；已有绑定由世界核对并复用，身份不符时停止。不会自动登记执行方或启动模型。", "Prepare this account's authorized game entry before adding a model key. First registration creates the player and Agent; the world reuses an existing binding and rejects a different owner. This does not register an executor or start a model.")}</p>
+        <p>{tr("先核对本账号的游戏权限。首次登记才创建玩家和 Agent；已有绑定由世界核对并复用，身份不符时停止。不会自动登记执行方或启动模型。", "Verify this account's game permissions. First registration creates the player and Agent; the world reuses an existing binding and rejects a different owner. This does not register an executor or start a model.")}</p>
         <p role="status">{tr("账号入口状态", "Account entry state")}: {entryBusy() ? tr("只读核对或处理原件中", "Checking entry or original operation") : entryLabel()}</p>
         <button type="button" onClick={stopEntry}>{tr("停止入口准备", "Stop entry preparation")}</button>
         <Show when={entryState()?.state === "stopped"}><p role="status">{tr("已取消后续入口写入。已经发送的原件仍可能生效；重新打开后仅只读核对，不自动重发或继续准备。", "Further entry writes are cancelled. Already submitted originals may still commit. Reopen with read-only inspection; preparation is never automatically resumed or resubmitted.")}</p><button type="button" onClick={resumeEntryReadOnly}>{tr("重新打开并只读核对入口原件", "Reopen and inspect entry originals")}</button></Show>
@@ -167,8 +168,10 @@ export function BrowserByokSurface(props) {
         <label><input type="checkbox" checked={confirm()} onChange={(event) => setConfirm(event.currentTarget.checked)} disabled={!state()?.fence || ["running", "preparing"].includes(state()?.phase)} />{tr("确认核对既有任务并授权此浏览器执行身份；若已有其他执行方，明确同意切换。", "Confirm the existing task and authorize this browser executor; explicitly switch if another executor is bound.")}</label>
         <button type="button" disabled={!state()?.fence || !confirm() || ["running", "preparing"].includes(state()?.phase)} onClick={() => { const confirmedFence = state()?.fence; setConfirm(false); void act((session) => session.prepare({ takeover: true, confirmedFence }), "executor_prepare"); }}>{tr("核对任务并登记执行身份", "Check task and register executor")}</button>
         <Show when={props.firstSession}><BrowserFirstSessionPane locale={props.locale} driver={driver} state={state} /></Show>
-        <BrowserModelConnectionPanel locale={props.locale} accountId={props.accountId} executionReady={() => state()?.ready === true} session={() => driver()?.modelSession} onStop={() => driver()?.stop()} />
-        <Show when={!props.firstSession}>
+        <Show when={byokEnabled()}>
+          <BrowserModelConnectionPanel locale={props.locale} accountId={props.accountId} executionReady={() => state()?.ready === true} session={() => driver()?.modelSession} onStop={() => driver()?.stop()} />
+        </Show>
+        <Show when={byokEnabled() && !props.firstSession}>
         <label><input type="checkbox" checked={runConsent()} onChange={(event) => setRunConsent(event.currentTarget.checked)} disabled={!state()?.ready || state()?.phase === "running"} />{tr("确认上述实际 Agent、任务和目标；开始后供应商账户计费。检查与执行共享本站账号最多 8 次调用、131072 token；每次执行输出最多 512 token，本轮 120 秒。", "Confirm the actual Agent, Task and goal above. Starting charges your provider account. Checks and execution share an account limit of 8 calls and 131072 reserved tokens. Each execution call allows 512 output tokens; this run lasts 120 seconds.")}</label>
         <div class="model-connection-panel__actions">
           <button type="button" disabled={!runConsent() || !state()?.ready || !modelReady() || state()?.phase === "running"} onClick={() => void act((session) => session.start(), "executor_start")}>{tr("确认开始 Agent", "Confirm Agent start")}</button>
@@ -176,7 +179,7 @@ export function BrowserByokSurface(props) {
         <div class="model-connection-panel__actions">
           <button type="button" onClick={() => driver()?.stop()}>{tr("停止新决策", "Stop new decisions")}</button>
           <button type="button" disabled={state()?.phase === "running"} onClick={() => void act((session) => session.recover(), "executor_recover")}>{tr("只读核对原件", "Look up original operations")}</button>
-          <button type="button" onClick={() => void act((session) => session.forget(), "executor_forget")}>{tr("忘记本机 Key", "Forget local key")}</button>
+          <Show when={byokEnabled()}><button type="button" onClick={() => void act((session) => session.forget(), "executor_forget")}>{tr("忘记本机 Key", "Forget local key")}</button></Show>
         </div>
         <p role="status">{tr("运行状态", "Execution state")}: {state()?.phase || "—"}</p>
       </Show>

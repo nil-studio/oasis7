@@ -1,53 +1,82 @@
-//! Browser BYOK and orthogonal Continue deployment gates and public trust pins for the Viewer.
+//! Browser gameplay, optional BYOK and orthogonal Continue deployment gates and public trust pins.
 //! The issuer seed stays zeroized here; only its public key reaches the config.
 
 pub(super) fn configure_browser_game(config: String) -> Result<String, String> {
     let config = configure_continue(config, |key| std::env::var(key))?;
-    match std::env::var("OASIS7_BROWSER_BYOK_ENABLED").as_deref() {
-        Err(std::env::VarError::NotPresent) | Ok("0") => Ok(config),
-        Ok("1") => {
-            for flag in [
-                "OASIS7_HOSTED_PARTICIPANT_ENTRY_ENABLED",
-                "OASIS7_HOSTED_OWNER_CONTROL_ENABLED",
-                "OASIS7_HOSTED_EXECUTOR_CONTROL_ENABLED",
-            ] {
-                if std::env::var(flag).as_deref() != Ok("1") {
-                    return Err(format!("browser BYOK requires {flag}=1"));
-                }
-            }
-            let trust = std::env::var("OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST")
-                .map_err(|_| "browser BYOK requires participant trust")?;
-            let config = super::super::viewer_runtime_config::enable_browser_game(&config, &trust)?;
-            let mut value: serde_json::Value =
-                serde_json::from_str(&config).map_err(|_| "invalid viewer config")?;
-            let required =
-                |name| std::env::var(name).map_err(|_| format!("browser BYOK requires {name}"));
-            let epoch = required("OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH")?
-                .parse::<u64>()
-                .map_err(|_| "invalid browser identity epoch")?;
-            if epoch == 0 {
-                return Err("invalid browser identity epoch".into());
-            }
-            let issuer =
-                zeroize::Zeroizing::new(required("OASIS7_HOSTED_PARTICIPANT_ISSUER_PRIVATE_KEY")?);
-            let seed = zeroize::Zeroizing::new(
-                hex::decode(issuer.as_str()).map_err(|_| "invalid browser issuer")?,
-            );
-            let seed: &[u8; 32] = seed
-                .as_slice()
-                .try_into()
-                .map_err(|_| "invalid browser issuer")?;
-            value["browserGameClient"]["participantIssuerPublicKey"] =
-                serde_json::json!(hex::encode(
-                    ed25519_dalek::SigningKey::from_bytes(seed)
-                        .verifying_key()
-                        .to_bytes()
-                ));
-            value["browserGameClient"]["identity"] = serde_json::json!({"service_id":required("OASIS7_HOSTED_IDENTITY_SERVICE_ID")?,"environment_id":required("OASIS7_HOSTED_IDENTITY_ENVIRONMENT")?,"instance_epoch":epoch.to_string()});
-            serde_json::to_string(&value).map_err(|_| "invalid viewer config".into())
+    configure_game_client(config, |key| std::env::var(key))
+}
+
+// Manual play signs the same commands via the existing participant, owner
+// and browser executor gateways. These pins never enable any of the routes.
+fn configure_game_client(
+    config: String,
+    get: impl Fn(&str) -> Result<String, std::env::VarError>,
+) -> Result<String, String> {
+    let byok = match get("OASIS7_BROWSER_BYOK_ENABLED").as_deref() {
+        Err(std::env::VarError::NotPresent) | Ok("0") => false,
+        Ok("1") => true,
+        _ => return Err("OASIS7_BROWSER_BYOK_ENABLED must be 0 or 1".into()),
+    };
+    for flag in [
+        "OASIS7_HOSTED_IDENTITY_V2_ENABLED",
+        "OASIS7_HOSTED_PARTICIPANT_ENTRY_ENABLED",
+        "OASIS7_HOSTED_OWNER_CONTROL_ENABLED",
+        "OASIS7_HOSTED_EXECUTOR_CONTROL_ENABLED",
+    ] {
+        if get(flag).as_deref() != Ok("1") {
+            return if byok {
+                Err(format!("browser BYOK requires {flag}=1"))
+            } else {
+                Ok(config)
+            };
         }
-        _ => Err("OASIS7_BROWSER_BYOK_ENABLED must be 0 or 1".into()),
     }
+    let initial: serde_json::Value =
+        serde_json::from_str(&config).map_err(|_| "invalid viewer config")?;
+    if initial["deploymentMode"] != "hosted_public_join" {
+        return if byok {
+            Err("browser BYOK requires hosted public join".into())
+        } else {
+            Ok(config)
+        };
+    }
+    let required = |name: &str| get(name).map_err(|_| format!("browser game requires {name}"));
+    let trust = required("OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST")?;
+    let config = super::super::viewer_runtime_config::enable_browser_game(&config, &trust)?;
+    let mut value: serde_json::Value =
+        serde_json::from_str(&config).map_err(|_| "invalid viewer config")?;
+    match get("OASIS7_HOSTED_WORLD_ID") {
+        Err(std::env::VarError::NotPresent) => {}
+        Ok(id) if value["browserGameClient"]["world"]["world_id"] == id => {}
+        _ => return Err("browser game world mismatch".into()),
+    }
+    let epoch = required("OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH")?
+        .parse::<u64>()
+        .map_err(|_| "invalid browser identity epoch")?;
+    if epoch == 0 {
+        return Err("invalid browser identity epoch".into());
+    }
+    let issuer = zeroize::Zeroizing::new(required("OASIS7_HOSTED_PARTICIPANT_ISSUER_PRIVATE_KEY")?);
+    let seed = zeroize::Zeroizing::new(
+        hex::decode(issuer.as_str()).map_err(|_| "invalid browser issuer")?,
+    );
+    let seed: &[u8; 32] = seed
+        .as_slice()
+        .try_into()
+        .map_err(|_| "invalid browser issuer")?;
+    let client = &mut value["browserGameClient"];
+    client["byokEnabled"] = serde_json::json!(byok);
+    client["participantIssuerPublicKey"] = serde_json::json!(hex::encode(
+        ed25519_dalek::SigningKey::from_bytes(seed)
+            .verifying_key()
+            .to_bytes()
+    ));
+    client["identity"] = serde_json::json!({
+        "service_id": required("OASIS7_HOSTED_IDENTITY_SERVICE_ID")?,
+        "environment_id": required("OASIS7_HOSTED_IDENTITY_ENVIRONMENT")?,
+        "instance_epoch": epoch.to_string(),
+    });
+    serde_json::to_string(&value).map_err(|_| "invalid viewer config".into())
 }
 
 /// Pin the same world and signing service as participant entry. The browser
@@ -85,6 +114,75 @@ fn configure_continue(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn browser_manual_play_requires_existing_gateway_pins_without_enabling_byok() {
+        let config = r#"{"deploymentMode":"hosted_public_join"}"#;
+        let local = r#"{"deploymentMode":"trusted_local_only"}"#;
+        let key = hex::encode(
+            ed25519_dalek::SigningKey::from_bytes(&[19; 32])
+                .verifying_key()
+                .to_bytes(),
+        );
+        let trust = serde_json::json!({
+            "endpoint":"http://127.0.0.1:5180",
+            "service_public_key":key,
+            "world":{"world_id":"world","genesis_digest":"genesis"},
+        })
+        .to_string();
+        let issuer = hex::encode([11; 32]);
+        let flags = [
+            "OASIS7_HOSTED_IDENTITY_V2_ENABLED",
+            "OASIS7_HOSTED_PARTICIPANT_ENTRY_ENABLED",
+            "OASIS7_HOSTED_OWNER_CONTROL_ENABLED",
+            "OASIS7_HOSTED_EXECUTOR_CONTROL_ENABLED",
+        ];
+        let run = |base: &str, byok: Option<&str>, change: &str, replacement: &str| {
+            configure_game_client(base.into(), |name| {
+                let missing = std::env::VarError::NotPresent;
+                Ok(match name {
+                    _ if name == change => replacement,
+                    "OASIS7_BROWSER_BYOK_ENABLED" => byok.ok_or(missing)?,
+                    _ if flags.contains(&name) => "1",
+                    "OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST" => trust.as_str(),
+                    "OASIS7_HOSTED_PARTICIPANT_ISSUER_PRIVATE_KEY" => issuer.as_str(),
+                    "OASIS7_HOSTED_IDENTITY_SERVICE_ID" => "identity",
+                    "OASIS7_HOSTED_IDENTITY_ENVIRONMENT" => "test",
+                    "OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH" => "7",
+                    "OASIS7_HOSTED_WORLD_ID" => "world",
+                    _ => return Err(missing),
+                }
+                .to_owned())
+            })
+        };
+        assert_eq!(run(local, None, "", "").unwrap(), local);
+        assert!(run(local, Some("1"), "", "").is_err());
+        assert!(run(config, Some("true"), "", "").is_err());
+        for flag in flags {
+            assert_eq!(run(config, None, flag, "0").unwrap(), config);
+            assert!(run(config, Some("1"), flag, "0").is_err());
+        }
+        for (name, bad) in [
+            ("OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST", "{}"),
+            ("OASIS7_HOSTED_PARTICIPANT_ISSUER_PRIVATE_KEY", ""),
+            ("OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH", "0"),
+            ("OASIS7_HOSTED_WORLD_ID", "different"),
+        ] {
+            assert!(run(config, Some("0"), name, bad).is_err());
+        }
+        for byok in [None, Some("0"), Some("1")] {
+            let raw = run(config, byok, "", "").unwrap();
+            assert!(!raw.contains(&issuer) && !raw.contains("127.0.0.1"));
+            let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            let client = &value["browserGameClient"];
+            assert_eq!(client["byokEnabled"], byok == Some("1"));
+            assert_eq!(client["endpoint"], "/api/public/hosted-account/v2");
+            assert_eq!(client["world"]["world_id"], "world");
+            assert_eq!(client["servicePublicKey"], key);
+            assert_eq!(client["identity"]["instance_epoch"], "7");
+            assert!(value.get("orthogonalContinue").is_none());
+        }
+    }
+
     #[test]
     fn browser_continue_is_opt_in_and_exposes_only_world_and_key() {
         let config = r#"{"deploymentMode":"hosted_public_join"}"#;
