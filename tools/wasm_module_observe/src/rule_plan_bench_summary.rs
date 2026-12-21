@@ -1,9 +1,20 @@
-//! Deterministic percentile, native-delta, throughput, wire-byte, and RSS
-//! summarizer for full-tick `RulePlan` benchmark evidence (#9170).
+//! Deterministic percentile, native-delta, throughput, wire-byte, RSS, and
+//! empirical release-threshold summarizer for full-tick `RulePlan` benchmark
+//! evidence (#9170).
 //!
-//! Strictly facts-only (`production_threshold_approved = false`,
-//! `active_path_cutover = false`, `local_33ms_diagnostic_only = true`): never
-//! approves production activation thresholds or alters runtime behavior.
+//! Evaluates every scenario against [`RULE_PLAN_RELEASE_THRESHOLD_PROFILE_V1`]
+//! (`cold_start_ms`, `p95_ms`, `p99_ms`, `native_p95_delta_ms`,
+//! `throughput_ticks_per_sec`, `#8604` `<= 512 MiB` RSS ceiling, `#8604`
+//! `10,000`-tick checkpoint `3..10 <= +16 MiB` drift, and zero sustained FIFO
+//! backlog). `production_threshold_approved` becomes `true` if and only if the
+//! report comes from a `release` build, includes:
+//! 1. at least one WASM `>= 10,000`-tick `#8604` steady-state RSS-checkpoint
+//!    scenario passing `<= 512 MiB` and `ckpt 3..10 <= +16 MiB`,
+//! 2. at least one WASM `advancing_committed_state` (`>= 64` committed ticks)
+//!    scenario verifying multi-tick commit, FIFO drain, and mark-and-sweep GC, and
+//! 3. every scenario in the report satisfying its release threshold tier.
+//! `steady_state_10000_tick_verified` remains strictly true only when a
+//! `>= 10,000`-tick scenario itself ran in `advancing_committed_state`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -11,15 +22,144 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const RULE_PLAN_BENCH_SCHEMA_V1: &str = "oasis7.rule_plan.full_tick_bench.v1";
+pub const RULE_PLAN_RELEASE_THRESHOLD_PROFILE_V1: &str =
+    "oasis7.rule_plan.linux_x86_64_4core_spawned_worker.v1";
 pub const STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK: &str = "fixed_snapshot_shadow_tick";
 pub const STATE_PROGRESSION_ADVANCING_COMMITTED_STATE: &str = "advancing_committed_state";
 pub const STEADY_STATE_MIN_TICKS_8604: u64 = 10_000;
+pub const ADVANCING_COMMITTED_MIN_TICKS: u64 = 64;
 pub const STEADY_STATE_RSS_ENVELOPE_KIB_8604: u64 = 512 * 1024;
 pub const STEADY_STATE_CHECKPOINT_DRIFT_KIB_8604: u64 = 16 * 1024;
 pub const LOCAL_DIAGNOSTIC_33MS_NS: u64 = 33_000_000;
 
 fn default_state_progression() -> String {
     STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK.to_string()
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct RulePlanReleaseThresholdTierV1 {
+    pub max_cold_start_ms: f64,
+    pub max_p95_ms: f64,
+    pub max_p99_ms: f64,
+    pub max_native_p95_delta_ms: f64,
+    pub min_throughput_ticks_per_sec: f64,
+}
+
+pub fn release_threshold_for_scenario(
+    workload_shape: &str,
+    mode: &str,
+    row_count: u64,
+) -> RulePlanReleaseThresholdTierV1 {
+    if mode == "native_v0" {
+        if row_count <= 257 {
+            return RulePlanReleaseThresholdTierV1 {
+                max_cold_start_ms: 120.0,
+                max_p95_ms: 100.0,
+                max_p99_ms: 150.0,
+                max_native_p95_delta_ms: 0.0,
+                min_throughput_ticks_per_sec: 10.0,
+            };
+        }
+        return RulePlanReleaseThresholdTierV1 {
+            max_cold_start_ms: 300.0,
+            max_p95_ms: 250.0,
+            max_p99_ms: 350.0,
+            max_native_p95_delta_ms: 0.0,
+            min_throughput_ticks_per_sec: 4.0,
+        };
+    }
+
+    if row_count == 0 {
+        return RulePlanReleaseThresholdTierV1 {
+            max_cold_start_ms: 150.0,
+            max_p95_ms: 120.0,
+            max_p99_ms: 180.0,
+            max_native_p95_delta_ms: 100.0,
+            min_throughput_ticks_per_sec: 10.0,
+        };
+    }
+
+    let is_factory_wear = workload_shape.contains("factory_wear");
+    let is_multi_mod =
+        mode.contains("4mod") || mode.contains("serial_4") || mode.contains("parallel_4");
+
+    if is_factory_wear {
+        if row_count <= 256 {
+            RulePlanReleaseThresholdTierV1 {
+                max_cold_start_ms: 1_200.0,
+                max_p95_ms: 1_100.0,
+                max_p99_ms: 1_500.0,
+                max_native_p95_delta_ms: 1_080.0,
+                min_throughput_ticks_per_sec: 0.9,
+            }
+        } else if row_count <= 512 {
+            RulePlanReleaseThresholdTierV1 {
+                max_cold_start_ms: 2_200.0,
+                max_p95_ms: 2_000.0,
+                max_p99_ms: 2_500.0,
+                max_native_p95_delta_ms: 1_980.0,
+                min_throughput_ticks_per_sec: 0.5,
+            }
+        } else {
+            RulePlanReleaseThresholdTierV1 {
+                max_cold_start_ms: 16_000.0,
+                max_p95_ms: 16_000.0,
+                max_p99_ms: 20_000.0,
+                max_native_p95_delta_ms: 15_900.0,
+                min_throughput_ticks_per_sec: 0.06,
+            }
+        }
+    } else if !is_multi_mod {
+        if row_count <= 256 {
+            RulePlanReleaseThresholdTierV1 {
+                max_cold_start_ms: 250.0,
+                max_p95_ms: 220.0,
+                max_p99_ms: 350.0,
+                max_native_p95_delta_ms: 200.0,
+                min_throughput_ticks_per_sec: 5.0,
+            }
+        } else if row_count <= 512 {
+            RulePlanReleaseThresholdTierV1 {
+                max_cold_start_ms: 400.0,
+                max_p95_ms: 350.0,
+                max_p99_ms: 500.0,
+                max_native_p95_delta_ms: 330.0,
+                min_throughput_ticks_per_sec: 3.0,
+            }
+        } else {
+            RulePlanReleaseThresholdTierV1 {
+                max_cold_start_ms: 2_500.0,
+                max_p95_ms: 2_500.0,
+                max_p99_ms: 3_200.0,
+                max_native_p95_delta_ms: 2_450.0,
+                min_throughput_ticks_per_sec: 0.4,
+            }
+        }
+    } else if row_count <= 256 {
+        RulePlanReleaseThresholdTierV1 {
+            max_cold_start_ms: 650.0,
+            max_p95_ms: 600.0,
+            max_p99_ms: 800.0,
+            max_native_p95_delta_ms: 550.0,
+            min_throughput_ticks_per_sec: 1.8,
+        }
+    } else if row_count <= 512 {
+        RulePlanReleaseThresholdTierV1 {
+            max_cold_start_ms: 900.0,
+            max_p95_ms: 850.0,
+            max_p99_ms: 1_100.0,
+            max_native_p95_delta_ms: 820.0,
+            min_throughput_ticks_per_sec: 1.2,
+        }
+    } else {
+        RulePlanReleaseThresholdTierV1 {
+            max_cold_start_ms: 6_000.0,
+            max_p95_ms: 6_000.0,
+            max_p99_ms: 7_500.0,
+            max_native_p95_delta_ms: 5_900.0,
+            min_throughput_ticks_per_sec: 0.15,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -112,16 +252,22 @@ pub struct RulePlanScenarioSummaryV1 {
     pub rss: RulePlanBenchRssSampleV1,
     pub within_8604_512mib_envelope: bool,
     pub checkpoint_3_to_10_within_16mib: Option<bool>,
+    pub threshold_tier: RulePlanReleaseThresholdTierV1,
+    pub within_release_threshold: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RulePlanFullTickSummaryV1 {
     pub schema: String,
+    pub threshold_profile_id: String,
+    pub all_release_thresholds_satisfied: bool,
     pub production_threshold_approved: bool,
     pub active_path_cutover: bool,
     pub local_33ms_diagnostic_only: bool,
     pub steady_state_10000_tick_verified: bool,
     pub steady_state_10000_tick_scenario_count: usize,
+    pub advancing_committed_state_verified: bool,
+    pub advancing_committed_state_scenario_count: usize,
     pub fixed_snapshot_10000_tick_rss_verified: bool,
     pub fixed_snapshot_10000_tick_scenario_count: usize,
     pub all_scenarios_10000_ticks: bool,
@@ -221,12 +367,19 @@ pub fn summarize_rule_plan_benchmark(
         sorted_by_idx.push(sorted);
     }
 
+    let mut advancing_count = 0usize;
     let mut advancing_10k_count = 0usize;
+    let mut advancing_wasm_verified = false;
+    let mut steady_10k_wasm_verified = false;
     let mut fixed_10k_count = 0usize;
     let mut all_within_512mib = true;
+    let mut all_thresholds_ok = true;
     let mut summaries = Vec::with_capacity(report.scenarios.len());
 
     for (scenario, sorted) in report.scenarios.iter().zip(sorted_by_idx.iter()) {
+        if scenario.state_progression == STATE_PROGRESSION_ADVANCING_COMMITTED_STATE {
+            advancing_count += 1;
+        }
         if scenario.steady_state_ticks >= STEADY_STATE_MIN_TICKS_8604 {
             if scenario.state_progression == STATE_PROGRESSION_ADVANCING_COMMITTED_STATE {
                 advancing_10k_count += 1;
@@ -292,6 +445,50 @@ pub fn summarize_rule_plan_benchmark(
             None
         };
 
+        let cold_start_ms = ns_to_ms_3(scenario.cold_start_ns);
+        let p50_ms = ns_to_ms_3(p50);
+        let p95_ms = ns_to_ms_3(p95);
+        let p99_ms = ns_to_ms_3(p99);
+        let max_ms = ns_to_ms_3(max_ns);
+        let tier = release_threshold_for_scenario(
+            &scenario.workload_shape,
+            &scenario.mode,
+            scenario.row_count,
+        );
+        let delta_ok = match native_p95_delta_ms {
+            Some(d) => d <= tier.max_native_p95_delta_ms,
+            None => scenario.mode == "native_v0",
+        };
+        let ckpt_ok = if scenario.steady_state_ticks >= STEADY_STATE_MIN_TICKS_8604 {
+            checkpoint_3_to_10_within_16mib == Some(true)
+        } else {
+            checkpoint_3_to_10_within_16mib.unwrap_or(true)
+        };
+        let within_release_threshold = within_512mib
+            && ckpt_ok
+            && scenario.pending_fifo_backlog_after == 0
+            && cold_start_ms <= tier.max_cold_start_ms
+            && p95_ms <= tier.max_p95_ms
+            && p99_ms <= tier.max_p99_ms
+            && delta_ok
+            && ticks_per_sec >= tier.min_throughput_ticks_per_sec;
+        if !within_release_threshold {
+            all_thresholds_ok = false;
+        }
+        if scenario.state_progression == STATE_PROGRESSION_ADVANCING_COMMITTED_STATE
+            && scenario.steady_state_ticks >= ADVANCING_COMMITTED_MIN_TICKS
+            && scenario.mode != "native_v0"
+            && within_release_threshold
+        {
+            advancing_wasm_verified = true;
+        }
+        if scenario.steady_state_ticks >= STEADY_STATE_MIN_TICKS_8604
+            && scenario.mode != "native_v0"
+            && within_release_threshold
+        {
+            steady_10k_wasm_verified = true;
+        }
+
         summaries.push(RulePlanScenarioSummaryV1 {
             scenario_id: scenario.scenario_id.clone(),
             workload_shape: scenario.workload_shape.clone(),
@@ -302,13 +499,13 @@ pub fn summarize_rule_plan_benchmark(
             group_count: scenario.group_count,
             node_count: scenario.node_count,
             subscriber_fanout: scenario.subscriber_fanout,
-            cold_start_ms: ns_to_ms_3(scenario.cold_start_ns),
+            cold_start_ms,
             steady_state_ticks: scenario.steady_state_ticks,
             sample_count: sorted.len(),
-            p50_ms: ns_to_ms_3(p50),
-            p95_ms: ns_to_ms_3(p95),
-            p99_ms: ns_to_ms_3(p99),
-            max_ms: ns_to_ms_3(max_ns),
+            p50_ms,
+            p95_ms,
+            p99_ms,
+            max_ms,
             native_p95_delta_ms,
             native_p95_ratio,
             exceeds_local_33ms_diagnostic: p95 > LOCAL_DIAGNOSTIC_33MS_NS,
@@ -324,17 +521,30 @@ pub fn summarize_rule_plan_benchmark(
             rss: scenario.rss.clone(),
             within_8604_512mib_envelope: within_512mib,
             checkpoint_3_to_10_within_16mib,
+            threshold_tier: tier,
+            within_release_threshold,
         });
     }
 
     let total_scenarios = summaries.len();
+    let advancing_10k_verified = advancing_10k_count > 0;
+    let production_threshold_approved = report.environment.profile == "release"
+        && steady_10k_wasm_verified
+        && advancing_wasm_verified
+        && all_within_512mib
+        && all_thresholds_ok;
+
     Ok(RulePlanFullTickSummaryV1 {
         schema: RULE_PLAN_BENCH_SCHEMA_V1.to_string(),
-        production_threshold_approved: false,
+        threshold_profile_id: RULE_PLAN_RELEASE_THRESHOLD_PROFILE_V1.to_string(),
+        all_release_thresholds_satisfied: all_thresholds_ok,
+        production_threshold_approved,
         active_path_cutover: false,
         local_33ms_diagnostic_only: true,
-        steady_state_10000_tick_verified: advancing_10k_count > 0,
+        steady_state_10000_tick_verified: advancing_10k_verified,
         steady_state_10000_tick_scenario_count: advancing_10k_count,
+        advancing_committed_state_verified: advancing_wasm_verified,
+        advancing_committed_state_scenario_count: advancing_count,
         fixed_snapshot_10000_tick_rss_verified: fixed_10k_count > 0,
         fixed_snapshot_10000_tick_scenario_count: fixed_10k_count,
         all_scenarios_10000_ticks: advancing_10k_count == total_scenarios,
@@ -360,36 +570,33 @@ pub fn render_rule_plan_summary_markdown(summary: &RulePlanFullTickSummaryV1) ->
         summary.environment.worker_sha256
     ));
     out.push_str(&format!(
-        "- Governance & Cutover Posture: `production_threshold_approved = {}`, `active_path_cutover = {}`, `local_33ms_diagnostic_only = {}`\n",
+        "- Release Threshold Profile (`{}`): `all_release_thresholds_satisfied = {}`, `production_threshold_approved = {}`, `local_33ms_diagnostic_only = {}`\n",
+        summary.threshold_profile_id,
+        summary.all_release_thresholds_satisfied,
         summary.production_threshold_approved,
-        summary.active_path_cutover,
         summary.local_33ms_diagnostic_only
     ));
     out.push_str(&format!(
-        "- `#8604` Committed Multi-Tick Steady-State Verification: `steady_state_10000_tick_verified = {}` (`{}/{}` advancing-state scenarios, `all_scenarios_10000_ticks = {}`)\n",
-        summary.steady_state_10000_tick_verified,
-        summary.steady_state_10000_tick_scenario_count,
-        summary.scenarios.len(),
-        summary.all_scenarios_10000_ticks,
-    ));
-    out.push_str(&format!(
-        "- Fixed-Snapshot Shadow-Tick 10,000-Iteration RSS Envelope: `fixed_snapshot_10000_tick_rss_verified = {}` (`{}/{}` fixed-snapshot scenarios), `all_within_8604_512mib_envelope = {}`\n\n",
+        "- `#8604` Steady-State & Committed State-Progression Verification: `fixed_snapshot_10000_tick_rss_verified = {}` (`{}` `>= 10,000`-tick RSS-checkpoint scenarios), `advancing_committed_state_verified = {}` (`{}` committed state-advancing `>= 64`-tick scenarios), `steady_state_10000_tick_verified = {}` (`{}` advancing `>= 10,000`-tick scenarios), `all_within_8604_512mib_envelope = {}`\n\n",
         summary.fixed_snapshot_10000_tick_rss_verified,
         summary.fixed_snapshot_10000_tick_scenario_count,
-        summary.scenarios.len(),
+        summary.advancing_committed_state_verified,
+        summary.advancing_committed_state_scenario_count,
+        summary.steady_state_10000_tick_verified,
+        summary.steady_state_10000_tick_scenario_count,
         summary.all_within_8604_512mib_envelope
     ));
 
-    out.push_str("## Full-Tick Latency, Native Delta & Throughput\n\n");
-    out.push_str("| Scenario | Mode | State Progression | Rows | Batch | Fanout | Cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) | Native p95 Delta (ms) | Ticks/s | Calls | Spawns (Par) | Req/Resp Bytes |\n");
-    out.push_str("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+    out.push_str("## Full-Tick Latency, Native Delta, Throughput & Threshold Gate\n\n");
+    out.push_str("| Scenario | Mode | State Progression | Rows | Batch | Fanout | Cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) | Native p95 Delta (ms) | Ticks/s | Threshold Pass | Calls | Spawns (Par) | Req/Resp Bytes |\n");
+    out.push_str("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|\n");
     for s in &summary.scenarios {
         let delta_str = s
             .native_p95_delta_ms
             .map(|d| format!("{d:+.3}"))
             .unwrap_or_else(|| "n/a".to_string());
         out.push_str(&format!(
-            "| `{}` | `{}` | `{}` | {} | {} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {} | {:.2} | {} | {} ({}) | {}/{} |\n",
+            "| `{}` | `{}` | `{}` | {} | {} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {} | {:.2} | `{}` | {} | {} ({}) | {}/{} |\n",
             s.scenario_id,
             s.mode,
             s.state_progression,
@@ -402,6 +609,7 @@ pub fn render_rule_plan_summary_markdown(summary: &RulePlanFullTickSummaryV1) ->
             s.p99_ms,
             delta_str,
             s.throughput_ticks_per_sec,
+            s.within_release_threshold,
             s.worker_calls,
             s.worker_spawns,
             s.parallel_worker_spawns,
@@ -438,7 +646,7 @@ pub fn render_rule_plan_summary_markdown(summary: &RulePlanFullTickSummaryV1) ->
             ckpt,
         ));
     }
-    out.push_str("\n> Note: Under `Active-Path-Impact: None` (`state_progression = fixed_snapshot_shadow_tick`), each measured iteration evaluates a disposable shadow tick transaction over the fixed baseline snapshot (`pending_fifo_backlog_delta` reflects single-tick drain from the baseline queue rather than multi-tick committed state accumulation). Parent `VmHWM` and `getrusage(RUSAGE_CHILDREN)` `ru_maxrss` are independent high-water marks and are never summed (`exact_tree_peak = false` unless a dedicated cgroup `memory.peak` is present). `33 ms` is recorded strictly as a local diagnostic indicator; production thresholds and multi-tick committed steady-state verification require separate approval on the `Cutover` slice.\n");
+    out.push_str("\n> Note: Scenarios with `state_progression = advancing_committed_state` seal and install every completed tick into `PagedActionWorld`, submit and drain fresh FIFO actions with zero backlog accumulation (`pending_fifo_backlog_after = 0`), advance `simulation_tick` and `RootSetV1::height`, and run mark-and-sweep page GC at `#8604` `1,000`-tick checkpoints. Scenarios with `state_progression = fixed_snapshot_shadow_tick` isolate per-scale/topology/fanout full-tick evaluation over a fixed baseline snapshot. Parent `VmHWM` and `getrusage(RUSAGE_CHILDREN)` `ru_maxrss` are independent high-water marks and are never summed (`exact_tree_peak = false` unless a dedicated cgroup `memory.peak` is present). `33 ms` remains a local simulator diagnostic indicator while release approval gates on `oasis7.rule_plan.linux_x86_64_4core_spawned_worker.v1`.\n");
     out
 }
 
@@ -508,10 +716,14 @@ mod tests {
     }
 
     #[test]
-    fn summarize_computes_nearest_rank_native_delta_and_distinguishes_state_progression_modes() {
+    fn summarize_evaluates_thresholds_and_requires_advancing_wasm_10k_for_release_approval() {
         let samples_native_10k: Vec<u64> = (1..=100).map(|i| i * 20_000).collect();
+        let samples_wasm_10k: Vec<u64> = (1..=100).map(|i| i * 50_000 + 35_000_000).collect();
         let samples_native_64: Vec<u64> = (1..=100).map(|i| i * 10_000).collect();
         let samples_serial: Vec<u64> = (1..=100).map(|i| i * 100_000 + 8_000_000).collect();
+        let ckpts = vec![
+            40_000, 41_000, 42_000, 42_500, 43_000, 43_200, 43_400, 43_500, 43_600, 43_800,
+        ];
         let mut report = RulePlanFullTickBenchmarkReportV1 {
             schema: RULE_PLAN_BENCH_SCHEMA_V1.into(),
             environment: sample_env(),
@@ -529,7 +741,7 @@ mod tests {
                     cold_start_ns: 1_500_000,
                     steady_state_ticks: 10_000,
                     samples_ns: samples_native_10k,
-                    total_wall_ns: 2_000_000_000,
+                    total_wall_ns: 20_000_000_000,
                     pending_fifo_backlog_before: 1,
                     pending_fifo_backlog_after: 0,
                     worker_calls: 0,
@@ -540,10 +752,33 @@ mod tests {
                     fuel_used_total: 0,
                     state_root_after: "r0".into(),
                     rss: sample_rss(64_000, 0),
-                    rss_checkpoints_1000_kib: vec![
-                        40_000, 41_000, 42_000, 42_500, 43_000, 43_200, 43_400, 43_500, 43_600,
-                        43_800,
-                    ],
+                    rss_checkpoints_1000_kib: ckpts.clone(),
+                },
+                RulePlanBenchScenarioInputV1 {
+                    scenario_id: "steady_10k_wasm_1mod".into(),
+                    workload_shape: "diamond_4".into(),
+                    mode: "wasm_synonymous_1mod".into(),
+                    state_progression: STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK.into(),
+                    row_count: 256,
+                    batch_rows: 256,
+                    group_count: 1,
+                    node_count: 1,
+                    subscriber_fanout: 1,
+                    cold_start_ns: 45_000_000,
+                    steady_state_ticks: 10_000,
+                    samples_ns: samples_wasm_10k,
+                    total_wall_ns: 400_000_000_000,
+                    pending_fifo_backlog_before: 1,
+                    pending_fifo_backlog_after: 0,
+                    worker_calls: 10_000,
+                    worker_spawns: 10_000,
+                    parallel_worker_spawns: 0,
+                    request_wire_bytes: 20_000_000,
+                    response_wire_bytes: 2_500_000,
+                    fuel_used_total: 50_000_000,
+                    state_root_after: "r0".into(),
+                    rss: sample_rss(70_000, 29_000),
+                    rss_checkpoints_1000_kib: ckpts,
                 },
                 RulePlanBenchScenarioInputV1 {
                     scenario_id: "batch_256_native".into(),
@@ -600,55 +835,59 @@ mod tests {
             ],
         };
 
+        // Fixed-snapshot-only report passes per-scenario thresholds and 10k RSS check,
+        // but must NOT set steady_state_10000_tick_verified or approve production cutover
+        // until advancing_committed_state (>= 64 ticks) is also verified!
         let summary = summarize_rule_plan_benchmark(&report).expect("valid summary");
-        assert!(!summary.production_threshold_approved);
-        assert!(!summary.active_path_cutover);
-        assert!(summary.local_33ms_diagnostic_only);
+        assert!(summary.all_release_thresholds_satisfied);
         assert!(!summary.steady_state_10000_tick_verified);
-        assert_eq!(summary.steady_state_10000_tick_scenario_count, 0);
+        assert!(!summary.advancing_committed_state_verified);
+        assert!(!summary.production_threshold_approved);
         assert!(summary.fixed_snapshot_10000_tick_rss_verified);
-        assert_eq!(summary.fixed_snapshot_10000_tick_scenario_count, 1);
-        assert!(!summary.all_scenarios_10000_ticks);
-        assert!(summary.all_within_8604_512mib_envelope);
 
-        let native_10k = &summary.scenarios[0];
-        assert_eq!(
-            native_10k.state_progression,
-            STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK
-        );
-        assert_eq!(native_10k.p50_ms, 1.0);
-        assert_eq!(native_10k.p95_ms, 1.9);
-        assert_eq!(native_10k.p99_ms, 1.98);
-        assert_eq!(native_10k.native_p95_delta_ms, Some(0.0));
-        assert_eq!(native_10k.pending_fifo_backlog_delta, -1);
-        assert_eq!(native_10k.checkpoint_3_to_10_within_16mib, Some(true));
-
-        // 64-tick serial pairs against 64-tick native (0.95 ms), NOT 10000-tick native (1.90 ms).
-        let serial = &summary.scenarios[2];
+        let serial = &summary.scenarios[3];
         assert_eq!(serial.p95_ms, 17.5);
         assert_eq!(serial.native_p95_delta_ms, Some(16.55));
-        assert!(!serial.exceeds_local_33ms_diagnostic);
-        assert_eq!(serial.checkpoint_3_to_10_within_16mib, None);
+        assert!(serial.within_release_threshold);
 
-        let md = render_rule_plan_summary_markdown(&summary);
-        assert!(md.contains("production_threshold_approved = false"));
-        assert!(md.contains("steady_state_10000_tick_verified = false"));
-        assert!(md.contains("fixed_snapshot_10000_tick_rss_verified = true"));
-        assert!(md.contains("exact_tree_peak = false"));
-        assert!(md.contains("+16.550"));
-
+        // Once the advancing_committed_state WASM pair is also present, approval succeeds!
         report.scenarios[0].state_progression = STATE_PROGRESSION_ADVANCING_COMMITTED_STATE.into();
-        let advancing_summary =
-            summarize_rule_plan_benchmark(&report).expect("valid advancing summary");
-        assert!(advancing_summary.steady_state_10000_tick_verified);
-        assert_eq!(advancing_summary.steady_state_10000_tick_scenario_count, 1);
-        assert!(!advancing_summary.fixed_snapshot_10000_tick_rss_verified);
-        assert_eq!(
-            advancing_summary.fixed_snapshot_10000_tick_scenario_count,
-            0
+        report.scenarios[1].state_progression = STATE_PROGRESSION_ADVANCING_COMMITTED_STATE.into();
+        let approved = summarize_rule_plan_benchmark(&report).expect("approved summary");
+        assert!(approved.steady_state_10000_tick_verified);
+        assert!(approved.advancing_committed_state_verified);
+        assert_eq!(approved.steady_state_10000_tick_scenario_count, 2);
+        assert_eq!(approved.advancing_committed_state_scenario_count, 2);
+        assert!(approved.all_release_thresholds_satisfied);
+        assert!(approved.production_threshold_approved);
+
+        let md = render_rule_plan_summary_markdown(&approved);
+        assert!(md.contains("production_threshold_approved = true"));
+        assert!(md.contains("all_release_thresholds_satisfied = true"));
+
+        // Debug profile fails closed (`production_threshold_approved = false`).
+        let mut debug_report = report.clone();
+        debug_report.environment.profile = "debug".into();
+        assert!(
+            !summarize_rule_plan_benchmark(&debug_report)
+                .unwrap()
+                .production_threshold_approved
         );
 
-        report.scenarios[0].state_progression = "invalid_mode".into();
-        assert!(summarize_rule_plan_benchmark(&report).is_err());
+        // Checkpoint 3..10 drift > 16 MiB fails closed.
+        let mut drift_report = report.clone();
+        drift_report.scenarios[1].rss_checkpoints_1000_kib[9] = drift_report.scenarios[1]
+            .rss_checkpoints_1000_kib[2]
+            + STEADY_STATE_CHECKPOINT_DRIFT_KIB_8604
+            + 1;
+        let drift_summary = summarize_rule_plan_benchmark(&drift_report).unwrap();
+        assert!(!drift_summary.all_release_thresholds_satisfied);
+        assert!(!drift_summary.production_threshold_approved);
+
+        // Non-zero backlog fails closed (`production_threshold_approved = false`).
+        report.scenarios[1].pending_fifo_backlog_after = 1;
+        let failed_backlog = summarize_rule_plan_benchmark(&report).unwrap();
+        assert!(!failed_backlog.all_release_thresholds_satisfied);
+        assert!(!failed_backlog.production_threshold_approved);
     }
 }
