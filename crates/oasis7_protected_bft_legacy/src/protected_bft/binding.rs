@@ -2,7 +2,7 @@ use std::fmt;
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use oasis7_bft_protocol::{BFT_MAX_IDENTITY_TEXT_BYTES_V1, BftScopeV1};
-use oasis7_consensus::tendermint_v1::{
+use oasis7_consensus_tendermint::tendermint_v1::{
     BFT_HEIGHT_SCHEDULE_RULESET_V2, BftTimeoutsV1, BftValidatorSetV1, BftValidatorV1,
 };
 use serde::{Deserialize, Serialize};

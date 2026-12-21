@@ -1,6 +1,8 @@
 use super::*;
 use oasis7_bft_protocol::v2::{BftVotePhaseV2, BftVoteValueV2};
-use oasis7_consensus::tendermint_v2::{BftVoteIntentV2, verify_commit_certificate_token_v2};
+use oasis7_consensus_tendermint::tendermint_v2::{
+    BftVoteIntentV2, verify_commit_certificate_token_v2,
+};
 use std::net::TcpStream;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -703,7 +705,7 @@ fn append_removing_transition(
                 public_key_hex: hex::encode(replacement_key.verifying_key().to_bytes()),
                 voting_power: 1,
             };
-            let new_set = oasis7_consensus::tendermint_v2::BftValidatorSetV2::new(
+            let new_set = oasis7_consensus_tendermint::tendermint_v2::BftValidatorSetV2::new(
                 schedule.scope().clone(),
                 vec![replacement.clone()],
             )

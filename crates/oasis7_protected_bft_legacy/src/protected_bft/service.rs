@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oasis7_bft_protocol::{BftProposalHeaderV1, BftProposalV1, BftVoteV1};
-use oasis7_consensus::tendermint_v1::{
+use oasis7_consensus_tendermint::tendermint_v1::{
     BftProposalIntentV1, BftVoteIntentV1, complete_reserved_bft_proposal_v1,
     complete_reserved_bft_vote_v1, replay_bft_signing_journal_v1,
 };
@@ -162,7 +162,10 @@ impl BftSignerServiceV1 {
     fn validate_backend_snapshot(
         &self,
         snapshot: &BftSignerBackendSnapshotV1,
-    ) -> Result<oasis7_consensus::tendermint_v1::BftHeightProposerScheduleV1, BftSignerError> {
+    ) -> Result<
+        oasis7_consensus_tendermint::tendermint_v1::BftHeightProposerScheduleV1,
+        BftSignerError,
+    > {
         let schedule = validate_backend_snapshot(&self.binding, snapshot)?;
         #[cfg(test)]
         self.history_certificate_replays

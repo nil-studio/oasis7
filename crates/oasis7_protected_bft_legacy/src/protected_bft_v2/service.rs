@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use oasis7_bft_protocol::v2::{
     BFT_PROTOCOL_VERSION_V2, BftProposalHeaderV2, BftProposalV2, BftVoteV2,
 };
-use oasis7_consensus::tendermint_v2::{
+use oasis7_consensus_tendermint::tendermint_v2::{
     BftProposalIntentV2, BftVoteIntentV2, complete_reserved_bft_proposal_v2,
     complete_reserved_bft_vote_v2, verify_commit_certificate_token_v2,
 };
@@ -132,7 +132,7 @@ impl BftSignerServiceV2 {
         validate_snapshot_shape(&snapshot, None, None)?;
         let verified = validate_state(&binding, Some(&provider_public_key), &snapshot.state)?;
         let genesis_schedule =
-            oasis7_consensus::tendermint_v2::BftHeightProposerScheduleV2::genesis(
+            oasis7_consensus_tendermint::tendermint_v2::BftHeightProposerScheduleV2::genesis(
                 genesis_set,
                 binding.schedule_policy.clone(),
                 binding.genesis_authority_epoch,

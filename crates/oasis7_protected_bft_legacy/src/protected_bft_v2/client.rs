@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use oasis7_bft_protocol::v2::{BftCommitCertificateV2, BftProposalV2, BftVoteV2};
-use oasis7_consensus::tendermint_v2::{BftProposalIntentV2, BftVoteIntentV2};
+use oasis7_consensus_tendermint::tendermint_v2::{BftProposalIntentV2, BftVoteIntentV2};
 
 use super::binding::{BftSignerBindingV2, BftSignerErrorV2, BftSignerTrustV2, invalid};
 use super::install::{

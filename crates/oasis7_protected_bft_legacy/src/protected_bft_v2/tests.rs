@@ -10,8 +10,8 @@ use oasis7_bft_protocol::v2::{
     BftProposalV2, BftScopeV2, BftValidatorTransitionRefV2, BftValidatorTransitionV2,
     BftValidatorV2, BftVotePhaseV2, BftVoteV2, BftVoteValueV2,
 };
-use oasis7_consensus::tendermint_v1::BftTimeoutsV1;
-use oasis7_consensus::tendermint_v2::{
+use oasis7_consensus_tendermint::tendermint_v1::BftTimeoutsV1;
+use oasis7_consensus_tendermint::tendermint_v2::{
     BftHeightProposerScheduleV2, BftSchedulePolicyV2, BftSigningJournalV2,
     verify_commit_certificate_token_v2,
 };
@@ -412,13 +412,14 @@ fn transition_history(
                 activation_height: 8,
                 old_validator_set_hash: schedule.active_set().set_hash().to_string(),
                 new_validators: vec![validator.clone()],
-                new_validator_set_hash: oasis7_consensus::tendermint_v2::BftValidatorSetV2::new(
-                    schedule.scope().clone(),
-                    vec![validator],
-                )
-                .unwrap()
-                .set_hash()
-                .to_string(),
+                new_validator_set_hash:
+                    oasis7_consensus_tendermint::tendermint_v2::BftValidatorSetV2::new(
+                        schedule.scope().clone(),
+                        vec![validator],
+                    )
+                    .unwrap()
+                    .set_hash()
+                    .to_string(),
                 governance_action_digest: hash(20),
                 projected_registry_digest: hash(21),
             }

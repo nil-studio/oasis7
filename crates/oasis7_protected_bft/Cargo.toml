@@ -12,6 +12,7 @@ oasis7_agent_api = { path = "../oasis7_agent_api" }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_cas = { path = "../oasis7_cas" }
 oasis7_consensus = { path = "../oasis7_consensus" }
+oasis7_protected_bft_legacy = { path = "../oasis7_protected_bft_legacy" }
 oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 serde = { version = "1", features = ["derive"] }
@@ -33,11 +34,6 @@ libc = "0.2"
 oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 sha2 = "0.11"
 
-[target.'cfg(unix)'.dev-dependencies]
-polling = "3.11.0"
-
-[target.'cfg(windows)'.dev-dependencies]
-polling = "3.11.0"
 
 [features]
 protected-bft-luna-key = ["dep:cryptoki"]

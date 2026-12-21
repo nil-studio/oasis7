@@ -6417,14 +6417,29 @@ dependencies = [
  "oasis7_consensus",
  "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
+ "oasis7_protected_bft_legacy",
  "oasis7_proto",
- "polling",
  "postgres",
  "serde",
  "serde_cbor_2",
  "serde_json",
  "sha2 0.11.0",
  "zstd",
+]
+
+[[package]]
+name = "oasis7_protected_bft_legacy"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "hex",
+ "oasis7_bft_protocol",
+ "oasis7_cas",
+ "oasis7_consensus_tendermint",
+ "polling",
+ "serde",
+ "serde_cbor_2",
 ]
 
 [[package]]

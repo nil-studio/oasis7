@@ -57,6 +57,7 @@ members = [
     "crates/pixel_world_bridge",
     "crates/oasis7_bft_protocol",
     "crates/oasis7_protected_bft",
+    "crates/oasis7_protected_bft_legacy",
     "crates/oasis7_proto",
     "crates/oasis7_wasm_build",
     "crates/oasis7_wasm_abi",
