@@ -2,24 +2,12 @@ use super::*;
 
 static SHARED_ENHANCED_READONLY_LLM_SERVER: std::sync::LazyLock<
     std::sync::Mutex<ViewerRuntimeLiveServer>,
-> = std::sync::LazyLock::new(|| {
-    std::sync::Mutex::new(
-        ViewerRuntimeLiveServer::new(
-            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                .with_decision_mode(ViewerLiveDecisionMode::Llm),
-        )
-        .expect("shared enhanced readonly runtime server"),
-    )
-});
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(minimal_llm_runtime_server()));
 
 #[test]
 fn runtime_prompt_control_enhanced_apply_is_idempotent_per_authority_epoch() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let agent_id = server
         .world
         .state()
@@ -277,11 +265,7 @@ fn runtime_prompt_control_result_capability_is_not_advertised_in_script_mode() {
 #[test]
 fn runtime_prompt_control_enhanced_applied_then_stale_is_serialized() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let agent_id = server
         .world
         .state()
@@ -526,11 +510,7 @@ fn runtime_prompt_control_hosted_control_loss_precedes_missing_grant() {
 #[test]
 fn runtime_prompt_control_binding_or_session_loss_is_hidden_and_precedes_authority_version_nonce() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let baseline_authority_epoch = server.prompt_control_authority.authority_epoch.clone();
     let agent_id = server
         .world
@@ -665,11 +645,7 @@ fn runtime_prompt_control_binding_or_session_loss_is_hidden_and_precedes_authori
 #[test]
 fn runtime_prompt_control_conflicting_rebind_precedes_authority_and_version_mismatch() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let agent_id = server
         .world
         .state()
@@ -779,11 +755,7 @@ fn runtime_prompt_control_conflicting_rebind_precedes_authority_and_version_mism
 #[test]
 fn runtime_prompt_control_restart_fences_old_authority_result() {
     let _guard = lock_test_llm_env();
-    let mut old_server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("old runtime server");
+    let mut old_server = minimal_llm_runtime_server();
     let agent_id = old_server
         .world
         .state()
@@ -820,11 +792,7 @@ fn runtime_prompt_control_restart_fences_old_authority_result() {
         public_key.as_str(),
         private_key.as_str(),
     );
-    let mut new_server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("new runtime server");
+    let mut new_server = minimal_llm_runtime_server();
     assert_ne!(
         new_server.prompt_control_authority.authority_epoch,
         old_authority_epoch

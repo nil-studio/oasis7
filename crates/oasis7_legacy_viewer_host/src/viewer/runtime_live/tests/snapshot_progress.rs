@@ -3,15 +3,7 @@ use super::*;
 
 fn with_shared_fresh_llm_server(run: impl FnOnce(&mut ViewerRuntimeLiveServer)) {
     static SHARED_FRESH_LLM_SERVER: std::sync::LazyLock<std::sync::Mutex<ViewerRuntimeLiveServer>> =
-        std::sync::LazyLock::new(|| {
-            std::sync::Mutex::new(
-                ViewerRuntimeLiveServer::new(
-                    ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                        .with_decision_mode(ViewerLiveDecisionMode::Llm),
-                )
-                .expect("shared fresh llm runtime server"),
-            )
-        });
+        std::sync::LazyLock::new(|| std::sync::Mutex::new(minimal_llm_runtime_server()));
     struct FeedbackReset<'a>(&'a mut ViewerRuntimeLiveServer);
     impl Drop for FeedbackReset<'_> {
         fn drop(&mut self) {
@@ -115,11 +107,7 @@ fn runtime_provider_compat_snapshot_exposes_agent_execution_debug_contexts() {
             "player_parity",
         );
     }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
 
     let agent_id = server
         .world
@@ -235,11 +223,7 @@ fn assert_runtime_canonical_provider_snapshot(retired: &str, initialization_dela
             "oasis7_p0_low_freq_npc",
         );
     }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
 
     let agent_id = server
         .world
@@ -320,11 +304,7 @@ fn compat_snapshot_exposes_player_gameplay_snapshot() {
 #[test]
 fn compat_snapshot_requires_starter_oc_before_first_agent_chat() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let primary_agent_id = server
         .world
         .state()
@@ -392,11 +372,7 @@ fn compat_snapshot_does_not_publish_player_bound_actions_without_bound_agent() {
 #[test]
 fn compat_snapshot_with_unbound_starter_only_publishes_first_agent_claim_for_unbound_player() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     if !server
         .world
         .state()
@@ -476,11 +452,7 @@ fn compat_snapshot_surfaces_agent_override_causality_from_runtime_events() {
             "player_parity",
         );
     }
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
 
     let original_action = crate::runtime::Action::MoveAgent {
         agent_id: "agent-primary".to_string(),
@@ -663,9 +635,7 @@ fn compat_snapshot_surfaces_control_feeling_contract_fields_from_gameplay_feedba
 #[test]
 fn compat_snapshot_exposes_player_agent_claim_overview() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     let primary_agent_id = server
         .world
         .state()
@@ -768,9 +738,7 @@ fn compat_snapshot_exposes_player_agent_claim_overview() {
 #[test]
 fn compat_snapshot_flags_restricted_balance_as_ineligible_for_slot_2() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     let primary_agent_id = server
         .world
         .state()
@@ -849,9 +817,7 @@ fn compat_snapshot_flags_restricted_balance_as_ineligible_for_slot_2() {
 #[test]
 fn compat_snapshot_exposes_slot_1_auto_funding_from_dedicated_pool() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     let primary_agent_id = server
         .world
         .state()
@@ -1015,11 +981,7 @@ fn compat_snapshot_keeps_first_session_loop_for_fresh_llm_session() {
 #[test]
 fn compat_snapshot_keeps_first_session_loop_after_bootstrap_tick_blocked_feedback() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     server.world.step().expect("advance world once");
     server.latest_player_gameplay_feedback = Some(crate::simulator::PlayerGameplayRecentFeedback {
         request_auth_nonce: None,
@@ -1066,11 +1028,7 @@ fn compat_snapshot_keeps_first_session_loop_after_bootstrap_tick_blocked_feedbac
 #[test]
 fn compat_snapshot_blocks_first_session_when_chain_sync_is_unavailable() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let unavailable = super::mock_http::spawn_runtime_live_mock_http_server_until_drop(|request| {
         assert_eq!(request.path, crate::world_service::VIEW_PATH);
         super::mock_http::MockHttpResponse {

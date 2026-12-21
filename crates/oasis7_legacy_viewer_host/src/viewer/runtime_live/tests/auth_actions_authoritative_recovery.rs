@@ -14,9 +14,7 @@ fn install_viewer_recovery_precommit_failure(dir: &std::path::Path) {
 fn persist_session_side_effect_projection(
     recovery_dir: &std::path::Path,
 ) -> (ViewerRuntimeLiveServer, String, String, Vec<u8>) {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("server");
+    let mut server = minimal_runtime_server();
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.to_path_buf()));
     let agent_id = server
         .world
@@ -144,9 +142,7 @@ fn recovery_restart_restores_complete_session_side_effect_projection() {
     ));
     let (_source, agent_id, player_id, metadata) =
         persist_session_side_effect_projection(&recovery_dir);
-    let mut restarted =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("restarted server");
+    let mut restarted = minimal_runtime_server();
     restarted.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     restarted.authoritative_recovery_write_fence =
         Some(hex::encode(Sha256::digest(metadata.as_slice())));
@@ -165,9 +161,7 @@ fn session_metadata_status_unknown_installs_write_fence() {
         std::process::id(),
         crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms()
     ));
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("server");
+    let mut server = minimal_runtime_server();
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     let agent_id = server
         .world
@@ -238,9 +232,7 @@ fn session_mutations_roll_back_in_memory_when_recovery_persistence_fails() {
         crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms()
     ));
     install_viewer_recovery_precommit_failure(&register_dir);
-    let mut register_server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut register_server = minimal_runtime_server();
     register_server.set_authoritative_recovery_dir_override(Some(register_dir.clone()));
     let agent_id = register_server
         .world
@@ -300,9 +292,7 @@ fn session_mutations_roll_back_in_memory_when_recovery_persistence_fails() {
         std::process::id(),
         crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms()
     ));
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     server.set_authoritative_recovery_dir_override(Some(mutation_dir.clone()));
     let agent_id = server
         .world
@@ -499,11 +489,7 @@ fn hosted_registration_recovery_not_committed_keeps_grant_retryable_after_restar
     )
     .expect("issue registration grant");
 
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     let agent_id = server
         .world
@@ -547,11 +533,7 @@ fn hosted_registration_recovery_not_committed_keeps_grant_retryable_after_restar
         recovery_dir.join(".distfs-state/sidecar-generations/.test-fail-before-index-commit"),
     )
     .expect("remove precommit failpoint");
-    let mut restarted = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("restarted runtime server");
+    let mut restarted = minimal_llm_runtime_server();
     restarted.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     let (ack, _) = restarted
         .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RegisterSession {
@@ -561,11 +543,7 @@ fn hosted_registration_recovery_not_committed_keeps_grant_retryable_after_restar
     assert_eq!(ack.status, AuthoritativeRecoveryStatus::SessionRegistered);
 
     let other_recovery_dir = runtime_live_temp_dir("hosted-grant-other-recovery-domain");
-    let mut other_server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("other runtime server");
+    let mut other_server = minimal_llm_runtime_server();
     other_server.set_authoritative_recovery_dir_override(Some(other_recovery_dir.clone()));
     let replay = other_server
         .handle_authoritative_recovery(AuthoritativeRecoveryCommand::RegisterSession {
@@ -738,11 +716,7 @@ fn hosted_registration_grant_rotates_reload_key_without_requiring_login() {
 #[test]
 fn runtime_agent_chat_rejects_intent_seq_conflict_on_payload_change() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let agent_id = server
         .world
         .state()
@@ -815,11 +789,7 @@ fn runtime_agent_chat_rejects_intent_seq_conflict_on_payload_change() {
 
 #[test]
 fn runtime_agent_chat_rejects_intent_seq_nonce_mismatch() {
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let agent_id = server
         .world
         .state()
@@ -869,11 +839,7 @@ fn runtime_agent_chat_rejects_intent_seq_nonce_mismatch() {
 #[test]
 fn runtime_authoritative_recovery_rotate_and_revoke_session_enforced_for_agent_chat() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let agent_id = server
         .world
         .state()

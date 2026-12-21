@@ -70,19 +70,9 @@ pub(super) fn stale_replan_exhausted_trace(
     world: &RuntimeWorld,
     agent_id: &str,
 ) -> AgentDecisionTrace {
-    AgentDecisionTrace {
-        agent_id: agent_id.to_string(),
-        time: world.state().time,
-        decision: AgentDecision::Wait,
-        llm_input: None,
-        llm_output: None,
-        llm_error: Some("stale_base replan budget exhausted".to_string()),
-        parse_error: None,
-        llm_diagnostics: None,
-        llm_effect_intents: Vec::new(),
-        llm_effect_receipts: Vec::new(),
-        llm_step_trace: Vec::new(),
-        llm_prompt_section_trace: Vec::new(),
-        llm_chat_messages: Vec::new(),
-    }
+    wake_handoff_error_trace(
+        agent_id,
+        world.state().time,
+        "stale_base replan budget exhausted".to_string(),
+    )
 }

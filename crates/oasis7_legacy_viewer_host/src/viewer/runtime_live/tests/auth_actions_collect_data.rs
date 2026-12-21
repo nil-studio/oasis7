@@ -328,11 +328,7 @@ fn runtime_product_validation_quote_is_signed_read_only_and_advisory_before_subm
 #[test]
 fn runtime_refine_quote_is_signed_deterministic_and_non_mutating() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let agent_id = server
         .world
         .state()
@@ -730,11 +726,7 @@ fn runtime_refine_quote_does_not_require_or_mutate_gameplay_readiness() {
 #[test]
 fn runtime_collect_data_quotes_and_submits_the_exact_authenticated_request() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let agent_id = server
         .world
         .state()
@@ -835,11 +827,7 @@ mod service;
 #[test]
 fn runtime_refine_quote_service_mode_rejects_local_economy_fallback_after_authentication() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .unwrap();
+    let mut server = minimal_llm_runtime_server();
     let agent = server.world.state().agents.keys().next().unwrap().clone();
     let (public, private) = test_signer(208);
     register_runtime_session(
