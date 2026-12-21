@@ -10,7 +10,7 @@ use oasis7_client_api::world_service::{
     request_digest, sign_read_request, verify_service_response,
 };
 use oasis7_client_api::{
-    world_service::{LOOKUP_PATH, SUBMIT_PATH, SubmitIntentRequest, VIEW_JSON_PATH},
+    world_service::{DESCRIBE_PATH, LOOKUP_PATH, SUBMIT_PATH, SubmitIntentRequest, VIEW_JSON_PATH},
     world_service_wire::{AuthenticatedLookup, WorldServicePayloadV1},
 };
 use serde::{Deserialize, Serialize};
@@ -253,6 +253,11 @@ impl ParticipantEntry {
         response_request: &R,
         maximum: usize,
     ) -> Result<Value, StoreError> {
+        use oasis7_client_api::world_service::task_context_projection::*;
+        use oasis7_client_api::world_service::{
+            private_goal::*, private_goal_read::*, task_context::*, task_factory_quote::*,
+            task_recipe_quote::*,
+        };
         // Only explicit pure reads expose fixed failure stages. A failed read
         // is not evidence that a world operation is pending or terminal.
         // Mutation, prepare and original-lookup failures remain unknown.
@@ -260,9 +265,17 @@ impl ParticipantEntry {
             if matches!(
                 path,
                 PARTICIPANT_OWNER_VIEW_PATH
-                    | oasis7_client_api::world_service::task_context::TASK_CONTEXT_READ_PATH
-                    | oasis7_client_api::world_service::task_context::TASK_CONTEXT_LIVE_READ_PATH
-                    | oasis7_client_api::world_service::task_context_projection::CONTEXT_READ_ATTESTED_PATH_V2
+                    | TASK_CONTEXT_READ_PATH
+                    | TASK_CONTEXT_LIVE_READ_PATH
+                    | CONTEXT_READ_ATTESTED_PATH_V2
+                    | TASK_FACTORY_QUOTE_PATH
+                    | TASK_RECIPE_QUOTE_PATH
+                    | TASK_SNAPSHOT_PATH
+                    | VIEW_JSON_PATH
+                    | DESCRIBE_PATH
+                    | GOAL_CURRENT_PATH
+                    | PARTICIPANT_STARTER_ELIGIBILITY_PATH
+                    | CONTEXT_MOVE_PROJECTION_PATH_V2
             ) {
                 reject(code)
             } else {
@@ -288,45 +301,52 @@ impl ParticipantEntry {
             })?;
         if response.status().as_u16() != 200 {
             let status = response.status().as_u16();
+            let status_code = match status {
+                400 => "upstream_invalid_request",
+                403 => "upstream_forbidden",
+                409 => "upstream_conflict",
+                429 => "rate_limited",
+                500..=599 => "upstream_unavailable",
+                _ => "participant_read_http_status",
+            };
             if path == PARTICIPANT_OWNER_VIEW_PATH {
-                return Err(failure("participant_read_http_status"));
+                return Err(failure(status_code));
             }
-            let mut error = Vec::new();
-            response
-                .take(4097)
-                .read_to_end(&mut error)
-                .map_err(|_| failure("participant_read_response_read"))?;
-            if error.len() <= 4096
-                && status == 409
-                && let Ok(value) = parse_request::<Value>(&error)
-            {
-                let code = value["error"].as_str().unwrap_or("");
-                let quote=path==oasis7_client_api::world_service::task_recipe_quote::TASK_RECIPE_QUOTE_PATH || path==oasis7_client_api::world_service::task_factory_quote::TASK_FACTORY_QUOTE_PATH;
-                let allowed = (quote
-                    && ["task_quote_base_drift", "task_quote_delivery_drift"].contains(&code))
-                    || (matches!(path,
-                        oasis7_client_api::world_service::task_context::TASK_CONTEXT_READ_PATH
-                        | oasis7_client_api::world_service::task_context::TASK_CONTEXT_LIVE_READ_PATH)
-                        && code == "task_context_read_delivery_drift");
-                let projection = matches!(
-                    path,
-                    CONTEXT_PREPARE_ATTESTED_PATH_V2
-                        | CONTEXT_READ_ATTESTED_PATH_V2
-                        | CONTEXT_MOVE_PROJECTION_PATH_V2
-                );
-                let allowed = allowed
-                    || (projection
-                        && matches!(
-                            code,
-                            "context_too_large" | "task_context_read_delivery_drift"
-                        ));
-                if allowed {
-                    return Ok(
-                        json!({"api_version":2,"ok":true,"upstream_read_error":{"status":409,"code":code}}),
+            if status == 409 {
+                let mut error = Vec::new();
+                response
+                    .take(4097)
+                    .read_to_end(&mut error)
+                    .map_err(|_| failure("participant_read_response_read"))?;
+                if error.len() <= 4096
+                    && let Ok(value) = parse_request::<Value>(&error)
+                {
+                    let code = value["error"].as_str().unwrap_or("");
+                    let quote = path == TASK_RECIPE_QUOTE_PATH || path == TASK_FACTORY_QUOTE_PATH;
+                    let allowed = (quote
+                        && ["task_quote_base_drift", "task_quote_delivery_drift"].contains(&code))
+                        || (matches!(path, TASK_CONTEXT_READ_PATH | TASK_CONTEXT_LIVE_READ_PATH)
+                            && code == "task_context_read_delivery_drift");
+                    let projection = matches!(
+                        path,
+                        CONTEXT_PREPARE_ATTESTED_PATH_V2
+                            | CONTEXT_READ_ATTESTED_PATH_V2
+                            | CONTEXT_MOVE_PROJECTION_PATH_V2
                     );
+                    let allowed = allowed
+                        || (projection
+                            && matches!(
+                                code,
+                                "context_too_large" | "task_context_read_delivery_drift"
+                            ));
+                    if allowed {
+                        return Ok(
+                            json!({"api_version":2,"ok":true,"upstream_read_error":{"status":409,"code":code}}),
+                        );
+                    }
                 }
             }
-            return Err(failure("participant_read_http_status"));
+            return Err(failure(status_code));
         }
         let mut bytes = Vec::new();
         response
@@ -363,11 +383,6 @@ impl ParticipantEntry {
                 wire
             }};
         }
-        use oasis7_client_api::world_service::task_context_projection::*;
-        use oasis7_client_api::world_service::{
-            private_goal::*, private_goal_read::*, task_context::*, task_factory_quote::*,
-            task_recipe_quote::*,
-        };
         // Private signatures cover typed CBOR, including typed map keys.
         // Never reinterpret that proof as the normalized JSON view profile.
         let response = match response_path {
@@ -404,7 +419,7 @@ impl ParticipantEntry {
             CONTEXT_MOVE_PROJECTION_PATH_V2 => verified!(TaskContextMoveProjectionV2),
             TASK_SNAPSHOT_PATH => verified!(GoalExecutionSnapshotV1),
             TASK_RECIPE_QUOTE_PATH => verified!(TaskRecipeQuoteV1),
-            TASK_FACTORY_QUOTE_PATH => verified!(TaskFactoryQuoteV1),
+            TASK_FACTORY_QUOTE_PATH => verified!(TaskFactoryQuoteResponseV1),
             _ => verified!(Value),
         };
         Ok(json!({"api_version":2,"ok":true,"world_response":response}))
