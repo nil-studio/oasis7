@@ -466,6 +466,85 @@ class Attempts(unittest.TestCase):
                     self.verify()
                 self.assertEqual(self.api.downloads, [])
 
+    def wait(self, seconds=180):
+        spec = importlib.util.spec_from_file_location("ecs_wait", ROOT / "scripts/ecs-preview-wait-full.py")
+        waiter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(waiter)
+        waiter.wait_for_full(lambda: self.api, A, seconds)
+        return self.verify()
+
+    def test_wait_rechecks_receipt_after_matching_run_finishes(self):
+        for early_receipt in (False, True):
+            with self.subTest(early_receipt=early_receipt):
+                self.green.update(status="in_progress", conclusion=None)
+                saved = self.api.artifacts[42]
+                if not early_receipt:
+                    self.api.artifacts[42] = []
+
+                def complete(delay):
+                    self.assertEqual(delay, 60)
+                    self.green.update(status="completed", conclusion="success")
+                    self.api.artifacts[42] = saved
+
+                with mock.patch.object(module.time, "sleep", side_effect=complete) as sleep:
+                    self.assertEqual(self.wait()["context"]["run_id"], 42)
+                    sleep.assert_called_once()
+
+    def test_wait_never_uses_stale_green_or_retries_terminal_errors(self):
+        pending = dict(self.green, id=43, status="in_progress", conclusion=None,
+                       created_at="2026-10-30T11:00:00Z", updated_at="2026-10-30T11:00:00Z")
+        self.api.runs.append(pending)
+        with mock.patch.object(module.time, "sleep", side_effect=lambda _: pending.update(
+                status="completed", conclusion="cancelled")) as sleep:
+            with self.assertRaisesRegex(ValueError, "no successful complete result"):
+                self.wait()
+            sleep.assert_called_once()
+            self.assertEqual(self.api.downloads, [])
+            with self.assertRaises(ValueError):
+                self.wait()
+            sleep.assert_called_once()
+
+    def test_wait_uses_manual_selection_and_rediscovers_superseding_attempt(self):
+        active = dict(self.green, id=43, run_attempt=1, event="workflow_dispatch", head_sha=B,
+                      status="in_progress", conclusion=None, updated_at="2026-10-30T11:00:00Z")
+        self.api.runs.append(active)
+        self.api.artifacts[43] = [{"id": 4301, "name": "ci-selection-43-1", "expired": False}]
+        self.api.jobs[(43, 1)] = [dict(name="select", run_attempt=1, status="completed", conclusion="success")]
+        self.api.payloads[4301] = dict(scope="explicit-full", execution_profile="candidate-full",
+                                       source_sha=A, tested_sha=A, policy_sha=B)
+
+        def supersede(_):
+            active.update(status="completed", conclusion="success")
+            self.api.runs.append(dict(self.green, id=44, conclusion="failure", updated_at="2026-10-30T11:30:00Z"))
+
+        with mock.patch.object(module.time, "sleep", side_effect=supersede) as sleep:
+            with self.assertRaisesRegex(ValueError, "no successful complete result"):
+                self.wait()
+            sleep.assert_called_once()
+        self.assertEqual(self.api.downloads, [(4301, "selection.json")])
+
+    def test_wait_does_not_accept_green_status_without_receipt(self):
+        self.green.update(status="queued", conclusion=None)
+        self.api.artifacts.clear()
+        with mock.patch.object(module.time, "sleep", side_effect=lambda _: self.green.update(
+                status="completed", conclusion="success")):
+            with self.assertRaisesRegex(ValueError, "no successful complete result"):
+                self.wait()
+
+    def test_wait_times_out_and_rejects_unknown_manual_selection(self):
+        self.green.update(status="in_progress", conclusion=None)
+        self.api.artifacts.clear()
+        with mock.patch.object(module.time, "monotonic", side_effect=[0, 61]), \
+             mock.patch.object(module.time, "sleep") as sleep:
+            with self.assertRaisesRegex(ValueError, "timed out"):
+                self.wait(60)
+            sleep.assert_not_called()
+        self.green["event"] = "workflow_dispatch"
+        with mock.patch.object(module.time, "sleep") as sleep:
+            with self.assertRaisesRegex(ValueError, "no source selection"):
+                self.wait()
+            sleep.assert_not_called()
+
     def test_unknown_pending_manual_source_cannot_fall_back_to_old_green(self):
         pending = dict(self.green, id=43, run_attempt=1, event="workflow_dispatch", head_sha=B,
                        status="in_progress", conclusion=None, created_at="2026-10-30T11:00:00Z",

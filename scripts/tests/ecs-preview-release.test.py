@@ -29,11 +29,13 @@ def manifest(source=A, run=1):
 # during normalization. Compare the complete sequence rather than dropping an
 # arbitrary prefix or checking presence of isolated strings.
 ORIGINAL_PUBLISHER = r'''  publish-preview:
-    needs: [package, native-trusted]
+    needs: [package, native-trusted, await-preview-full]
     if: >-
       always() && !cancelled() && inputs.publish_preview && !inputs.canonical_only_web &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+      ((!inputs.rollback_preview && needs.await-preview-full.result == 'success') ||
+       (inputs.rollback_preview && inputs.retained_release != '' && needs.await-preview-full.result == 'skipped')) &&
       ((inputs.retained_release == '' && needs.package.result == 'success' && needs.package.outputs.preview_ready == 'true' && needs.native-trusted.result == 'success') ||
        (inputs.retained_release != '' && needs.package.result == 'skipped' && needs.native-trusted.result == 'skipped'))
     permissions:
@@ -95,17 +97,15 @@ ORIGINAL_PUBLISHER = r'''  publish-preview:
           if [[ "$ROLLBACK" == true ]]; then args+=(--rollback); fi
           python3 scripts/ecs-preview-release.py "${args[@]}"
 '''
-PUBLISHER_CONTAINER = r'''    container:
-      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:c6c9d59e68c10d4b2a6005ae187b7d46aeb75209705c7b76b0de7b7930bc48ec
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-      options: --user 1001:1001 --init
+PUBLISHER_CONTAINER = r'''    container: *ecs-preview-container
     defaults:
       run:
         shell: bash
 '''
-PUBLISHER_PREFLIGHT = r'''      - name: Verify the preinstalled OSS publisher and trusted checkout
+PUBLISHER_PREFLIGHT = r'''      - name: Select the immutable Full verifier
+        if: ${{ !inputs.rollback_preview }}
+        run: bash scripts/ecs-preview-full-result.sh >> "$GITHUB_ENV"
+      - name: Verify the preinstalled OSS publisher and trusted checkout
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
@@ -379,13 +379,33 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("id-token: write", text.split("  publish-preview:\n")[0])
 
 
+    def test_publisher_and_wait_share_trusted_image_without_publication_authority(self):
+        text = (ROOT / '.github/workflows/ecs-packages.yml').read_text()
+        wait = text.split('  await-preview-full:\n')[1].split('  publish-preview:\n')[0]
+        self.assertIn('''    container: &ecs-preview-container
+      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:c6c9d59e68c10d4b2a6005ae187b7d46aeb75209705c7b76b0de7b7930bc48ec
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 1001:1001 --init
+''', wait)
+        self.assertIn('    permissions:\n      contents: read\n      actions: read\n      packages: read\n', wait)
+        self.assertNotIn('environment:', wait)
+        self.assertNotIn('id-token:', wait)
+        self.assertIn('!inputs.rollback_preview', wait)
+        self.assertIn('source="${RETAINED_RELEASE%%/*}"', wait)
+        self.assertIn('python3 scripts/ecs-preview-wait-full.py --source "$source"\n'
+                      '          python3 scripts/ci-full-result.py verify --source "$source"', wait)
+        self.assertLess(wait.index('ecs-preview-full-result.sh'), wait.index('GH_TOKEN:'))
+
     def test_publisher_image_preserves_original_authority_and_every_business_step(self):
         text = (Path(__file__).resolve().parents[2] / '.github/workflows/ecs-packages.yml').read_text()
         validate_publisher_image(text)
         publisher = text.split('  publish-preview:\n', 1)[1]
         for old, new in (
-            ('c6c9d59e68c10d4b2a6005ae187b7d46aeb75209705c7b76b0de7b7930bc48ec', '0' * 64),
-            ('--user 1001:1001 --init', '--privileged'),
+            ('*ecs-preview-container', 'ubuntu:latest'),
+            ("needs.await-preview-full.result == 'success'", 'true'),
+            ('bash scripts/ecs-preview-full-result.sh', 'true'),
             ('packages: read', 'packages: write'),
             ('timeout-minutes: 10', 'timeout-minutes: 11'),
             ("needs.package.outputs.preview_ready == 'true' &&", ""),

@@ -129,7 +129,9 @@ python3 scripts/package-ecs.py assemble --package-profile ecs-hosted --native ou
 gh workflow run ecs-packages.yml --ref main -f publish_preview=true
 ```
 
-CI 先验证已有归档、上传不可变 release 对象、回读确认，最后更新频道。主机预检并安全安装到独立目录，再在统一维护锁中切换选定组件。player-only 不改变 chain 进程/参数/版本，chain 更新按先停 player、更新 chain、再起 player 的顺序。未知兼容条件保持旧服务并报告原因。
+普通发布前确认目标提交已有可信的 Full CI 结果，或已在 `rust-full.yml` 以 `run_mode=full` 和该提交的 `source_ref` 启动验证。打包任务不会自动启动 Full CI。只读任务 `await-preview-full` 对已确认同源且仍在运行的验证最多等待 3 小时，期间不占发布锁，也不申请 OSS 凭据。没有可用结果和匹配的运行、来源不明、验证失败或取消时，发布停止。保留版本晋升核对其原始提交，显式回滚仍须提供 `retained_release`。
+
+等待和发布共用固定摘要的 OSS 镜像，普通发布会预检镜像内只读的 `oasis7-ci full-result` 能力。发布时再次验证最新尝试的完整结果。CI 先验证已有归档、上传不可变 release 对象、回读确认，最后更新频道。主机预检并安全安装到独立目录，再在统一维护锁中切换选定组件。player-only 不改变 chain 进程/参数/版本，chain 更新按先停 player、更新 chain、再起 player 的顺序。未知兼容条件保持旧服务并报告原因。
 
 本机管理命令使用安装器打印的固定 updater 目录和 Python，以下 `<updater>` 替换成该目录：
 

@@ -74,6 +74,8 @@ def dispatch_plan(inputs):
     if optimization == "size" and not programs:
         raise ValueError("size optimization requires a native program")
     preview = optimization == "speed" and set(PRESETS["ecs"]).issubset(selected) and not inputs["canonical_only_web"]
+    if inputs["publish_preview"] and inputs.get("rollback_preview") and not inputs.get("retained_release"):
+        raise ValueError("Preview rollback requires a retained release")
     if inputs["publish_preview"] and not preview:
         raise ValueError("Preview requires speed optimization, all four ECS programs, Web, Skills and non-canonical-only delivery")
     standard = tuple(programs) == CORE and profile != "ecs-hosted" and optimization == "speed"
