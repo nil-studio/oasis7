@@ -27,6 +27,8 @@ pub(in crate::world) struct HostTick {
     preparation_reserves: u64,
     sampled_work_calls: u64,
     sampled_work_ns: u64,
+    evidence_digest: Option<[u8; 32]>,
+    prefix_root: String,
 }
 
 thread_local! {
@@ -37,6 +39,20 @@ thread_local! {
 pub(super) struct Capture(PhantomData<Rc<()>>);
 
 impl Capture {
+    // Read outside the timed interval. The uninstrumented control omits
+    // host_ticks entirely, so it cannot be confused with measured zeros.
+    pub(super) fn for_benchmark() -> Option<Self> {
+        std::env::var_os("OASIS7_BENCH_NO_HOST_TRACE")
+            .is_none()
+            .then(Self::begin)
+    }
+
+    pub(super) fn finish_into(self, ticks: &mut Vec<HostTick>, root: &str) {
+        let mut tick = self.finish();
+        root.clone_into(&mut tick.prefix_root);
+        ticks.push(tick);
+    }
+
     pub(super) fn begin() -> Self {
         ACTIVE.with_borrow_mut(|slot| {
             assert!(slot.is_none(), "overlapping serial benchmark ticks");
@@ -93,6 +109,14 @@ pub(in crate::world) fn batch(artifact: usize, input: usize, canonical: u64) {
     });
 }
 
+pub(in crate::world) fn evidence(digest: impl FnOnce() -> [u8; 32]) {
+    ACTIVE.with_borrow_mut(|slot| {
+        if let Some(tick) = slot {
+            assert!(tick.evidence_digest.replace(digest()).is_none());
+        }
+    });
+}
+
 pub(in crate::world) fn reserve() {
     ACTIVE.with_borrow_mut(|slot| {
         if let Some(tick) = slot {
@@ -120,6 +144,18 @@ pub(in crate::world) fn sample_work() -> Option<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evidence_is_lazy_and_matches_the_captured_tick() {
+        evidence(|| panic!("inactive"));
+        let mut ticks = Vec::new();
+        let capture = Capture::begin();
+        evidence(|| [7; 32]);
+        capture.finish_into(&mut ticks, "root");
+        assert_eq!(ticks[0].evidence_digest, Some([7; 32]));
+        assert_eq!(ticks[0].prefix_root, "root");
+        assert!(Capture::begin().finish().evidence_digest.is_none());
+    }
 
     #[test]
     fn inactive_aborted_and_other_thread_samples_are_excluded() {

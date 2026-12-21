@@ -900,7 +900,7 @@ fn measure_factory_wear_scenario(
     let mut host_ticks = Vec::with_capacity(steady_ticks as usize);
     let wall_start = Instant::now();
     for tick_idx in 1..=steady_ticks {
-        let capture = host::Capture::begin();
+        let capture = host::Capture::for_benchmark();
         let t0 = Instant::now();
         let (root, backlog_after) = execute_one_factory_wear_full_tick(
             &owner,
@@ -912,7 +912,9 @@ fn measure_factory_wear_scenario(
         );
         let dt = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
         samples_ns.push(dt.max(1));
-        host_ticks.push(capture.finish());
+        if let Some(capture) = capture {
+            capture.finish_into(&mut host_ticks, &root);
+        }
         worker_trace.record(obs_guard.delta());
         assert_eq!(root, cold_root);
         assert_eq!(memory.used(), mem_baseline);
