@@ -174,7 +174,7 @@ def classify_ci_control_plane_surface(
     if norm in _SURFACE_5_BOUNDARY_SELF:
         return "surface-5:boundary-gate-self"
     if (
-        norm in ("tools/oasis7-ci", ".github/workflows", ".github/actions")
+        norm in ("tools/oasis7-ci", "scripts/ci-ordinary-harness-costs.json", ".github/workflows", ".github/actions")
         or norm.startswith(("tools/oasis7-ci/", ".github/workflows/", ".github/actions/"))
     ):
         return "" if slice_type == "Chore" else "surface-4:ci-engineering-assets"

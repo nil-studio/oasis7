@@ -6330,13 +6330,16 @@ def _ordinary_bundle_cost_lookup(plan, manifest):
     source = plan if isinstance(plan, dict) else manifest.get('execution_plan')
     profile = source.get('ordinary_harness_costs') if isinstance(source, dict) else None
     if profile is None:
-        scope_file = ROOT / 'scripts/ci-required-scope.json'
-        if scope_file.is_file():
-            try:
-                loaded = json.loads(scope_file.read_text())
-                profile = loaded.get('ordinary_harness_costs') if isinstance(loaded, dict) else None
-            except (OSError, ValueError, TypeError):
-                profile = None
+        for rel_cfg in ('scripts/ci-ordinary-harness-costs.json', 'scripts/ci-required-scope.json'):
+            cfg_file = ROOT / rel_cfg
+            if cfg_file.is_file():
+                try:
+                    loaded = json.loads(cfg_file.read_text())
+                    profile = loaded.get('ordinary_harness_costs') if isinstance(loaded, dict) else None
+                except (OSError, ValueError, TypeError):
+                    profile = None
+                if profile is not None:
+                    break
     if profile is None:
         return {}
     try:
@@ -6345,18 +6348,7 @@ def _ordinary_bundle_cost_lookup(plan, manifest):
         return {}
     return {tuple(row[key] for key in ('package', 'target_kind', 'target_name', 'variant', 'mode', 'selector')):
             row['elapsed_ms'] for row in profile['harnesses']}
-def ordinary_v1_job_sort_key(job, binaries):
-    entry = job['_entry']
-    binary = binaries.get(job.get('binary'), {})
-    elapsed_ms = 0
-    if (binary.get('variant') == 'required' and binary.get('target_kind') == ['test']
-            and entry.get('batch') and not entry.get('skip') and not entry.get('skip_exact')):
-        hints = _DEFAULT_CAPS.get(binary.get('package'), {}).get('ordinary_v1_harness_costs', {})
-        hint = hints.get(binary.get('target'), {}) if isinstance(hints, dict) else {}
-        observed = hint.get('elapsed_ms') if isinstance(hint, dict) else None
-        if type(observed) is int and 0 < observed <= 3600000:
-            elapsed_ms = observed
-    return (-elapsed_ms, -(job['count'] or 0))
+
 
 
 # Isolate slow cases only after partition ownership and inventory validation.
@@ -6514,8 +6506,7 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                 sort_ms = max(est_ms, SLOW_RUNTIME_SCHEDULING_FLOOR_MS) if (not entry.get('batch') and entry.get('name') in SLOW_RUNTIME_CASES and binary.get('package') == SLOW_RUNTIME_PACKAGE and binary.get('target_kind') == ['lib']) else est_ms
                 return (bool(item.get('exclusive')), -sort_ms, -(item['count'] or 0), item['name'])
             jobs.sort(key=_v2_job_sort_key)
-        elif plan.get('ordinary_artifact_partition_version') == 1:
-            jobs.sort(key=lambda item: ordinary_v1_job_sort_key(item, manifest['binaries']))
+
         else:
             jobs.sort(key=lambda item: -(item['count'] or 0))
     can_use_native_runner = (

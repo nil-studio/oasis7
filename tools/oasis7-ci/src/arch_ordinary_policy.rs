@@ -642,7 +642,7 @@ pub(crate) fn verify_ordinary_targets_fast_plan(
             || !matches!(
                 plan.get("ordinary_artifact_partition_version")
                     .and_then(JsonValue::as_int),
-                Some(1 | 2)
+                Some(2)
             )
             || plan
                 .get("ordinary_controls_in_rust_baseline_version")

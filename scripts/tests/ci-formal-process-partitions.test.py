@@ -189,9 +189,9 @@ class CompleteArtifactPartitions(unittest.TestCase):
         self.addCleanup(scoped.stop)
 
     def selection(self):
-        return fast_execution_selection() | dict(
-            scope='full', ordinary_artifact_partition_version=1,
-            ordinary_partitions=['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1'])
+        return fast_execution_selection(packages=('oasis7_chain_runtime', 'oasis7_runtime', 'oasis7')) | dict(
+            scope='full', ordinary_artifact_partition_version=2, ordinary_artifact_delivery_version=2,
+            ordinary_partitions=['controls', 'native-0', 'native-1', 'native-2', 'native-3'])
 
     def policy_selection(self):
         return self.selection() | dict(scope='targeted', test_policy_changed=True,
@@ -216,90 +216,6 @@ class CompleteArtifactPartitions(unittest.TestCase):
                                    ignored_tests=[], path=owner, cwd='.')
         return dict(scope='ordinary', execution_plan=selected, binaries=binaries)
 
-    def test_complete_partition_union_keeps_variants_snapshots_and_new_harnesses(self):
-        selected = self.selection()
-        manifest = self.manifest(selected)
-        groups = {partition: artifacts.ordinary_artifact_entries(manifest, selected, partition)
-                  for partition in selected['ordinary_partitions']}
-        self.assertEqual(groups['controls'], [])
-        self.assertEqual([entry['binary'] for entry in groups['runtime']], ['runtime-tests'])
-        self.assertEqual([entry['binary'] for entry in groups['component-libs']], ['component', 'oasis7-lib-tests', 'supplement'])
-        self.assertEqual(len(groups['integrations-0']), 1)
-        self.assertEqual(len(groups['integrations-1']), 1)
-        self.assertCountEqual([entry for values in groups.values() for entry in values],
-                              artifacts.ordinary_entries(manifest))
-        reordered = copy.deepcopy(manifest)
-        reordered['binaries'] = dict(reversed(list(reordered['binaries'].items())))
-        reordered['binaries']['new-integration']['tests'].append('new_case_same_complete_harness')
-        for partition in selected['ordinary_partitions']:
-            self.assertEqual(artifacts.ordinary_artifact_entries(reordered, selected, partition), groups[partition])
-        original = {key: value for key, value in selected.items()
-                    if key not in ('ordinary_artifact_partition_version', 'ordinary_partitions')}
-        self.assertEqual(artifacts.build_variants('ordinary', selected), artifacts.build_variants('ordinary', original))
-        with self.assertRaises(ValueError):
-            artifacts.build_variants('ordinary', selected, ordinary_partition='runtime')
-
-    def test_complete_partition_rejects_partial_unknown_and_inline_capabilities(self):
-        for key, value in [('ordinary_artifact_partition_version', True),
-                           ('ordinary_artifact_partition_version', 2),
-                           ('ordinary_partitions', ['runtime']), ('ordinary_partitions', ['all']),
-                           ('ordinary_partitions', ['runtime'] * 5), ('scope', 'targeted'),
-                           ('fast_execution_version', 1), ('ordinary_partition_version', 1)]:
-            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                artifacts.ordinary_partitions(self.selection() | {key: value})
-        for field in ('ordinary_artifact_partition_version', 'ordinary_partitions', 'fast_plan_version'):
-            selected = self.selection()
-            del selected[field]
-            with self.subTest(missing=field), self.assertRaises(ValueError):
-                artifacts.ordinary_partitions(selected)
-
-    def test_targeted_policy_partitions_preserve_build_features_and_complete_inventory(self):
-        for profile in ('pr-fast', 'main-fast'):
-            selected = self.policy_selection() | dict(execution_profile=profile, ordinary_artifact_delivery_version=1)
-            manifest = self.manifest(selected)
-            manifest['binaries']['supplement'].update(package='oasis7_viewer_runtime',
-                target='oasis7_viewer_runtime', variant='required', tests=['required_behavior', 'new_full_behavior'])
-            with self.subTest(profile=profile):
-                partitions = artifacts.ordinary_partitions(selected)
-                groups = {owner: artifacts.ordinary_artifact_entries(manifest, selected, owner) for owner in partitions}
-                self.assertEqual(groups['controls'], [])
-                self.assertTrue(all(groups[owner] for owner in partitions[1:]))
-                self.assertCountEqual([entry for entries in groups.values() for entry in entries],
-                                      artifacts.ordinary_entries(manifest))
-                original = {key: value for key, value in selected.items() if key not in (
-                    'ordinary_artifact_partition_version', 'ordinary_partitions', 'ordinary_artifact_delivery_version')}
-                self.assertEqual(artifacts.build_variants('ordinary', selected),
-                                 artifacts.build_variants('ordinary', original))
-                self.assertEqual(artifacts.required_native_commands(selected), artifacts.required_native_commands(original))
-                self.assertEqual(artifacts.snapshot_regressions(manifest), artifacts.DEFAULT_SNAPSHOT_REGRESSIONS)
-                required = next(args for name, args, _ in artifacts.build_variants('ordinary', selected) if name == 'required')
-                self.assertIn('oasis7_chain_runtime/test_tier_full', required[required.index('--features') + 1].split(','))
-
-    def test_targeted_policy_partition_consumer_rejects_incomplete_or_mixed_plans(self):
-        original = self.policy_selection()
-        changes = [
-            ('oasis7_required_packages', [package for package in original['oasis7_required_packages'] if package != missing])
-            for missing in original['oasis7_required_packages']
-        ] + [
-            ('oasis7_required_packages', None), ('oasis7_required_packages', 'oasis7'),
-            ('test_policy_changed', False), ('test_policy_changed', 1),
-            ('execution_profile', 'candidate-full'), ('execution_profile', 'periodic-full'),
-            ('ordinary_fast_targets', []), ('ordinary_full_fast_targets', []),
-            ('ordinary_execution', 'inline'), ('fast_execution_version', 1), ('ordinary_partition_version', 1),
-            ('ordinary_artifact_partition_version', 2), ('ordinary_artifact_delivery_version', 2),
-            ('ordinary_partitions', ['all']), ('ordinary_partitions', ['controls', 'runtime']),
-            ('ordinary_partitions', ['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-0']),
-            ('groups', ['baseline']),
-        ]
-        for key, value in changes:
-            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                artifacts.ordinary_partitions(original | {key: value})
-        for key in ('test_policy_changed', 'oasis7_required_packages'):
-            selected = dict(original)
-            selected.pop(key)
-            with self.subTest(missing=key), self.assertRaises(ValueError):
-                artifacts.ordinary_partitions(selected)
-
     def test_full_parent_still_executes_formal_and_native_failure_is_not_hidden(self):
         selected = self.selection()
         manifest = self.manifest(selected)
@@ -316,7 +232,8 @@ class CompleteArtifactPartitions(unittest.TestCase):
              patch('ci_process_runner.run', side_effect=lambda command, cwd, env, suite, name, results, expected_count=None, **kwargs:
                    parallel_native_receipt(suite, name, results, expected_count, passed=False, exit_code=101, count_ok=False)) as runner:
             with self.assertRaises(RuntimeError):
-                artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'results', plan=selected, ordinary_partition='runtime')
+                with patch.object(artifacts, 'ordinary_artifact_entries', return_value=[dict(binary='runtime-tests', batch=True)]):
+                    artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'results', plan=selected, ordinary_partition='native-0')
             self.assertEqual(runner.call_count, 1)
             self.assertNotIn('OASIS7_FORMAL_TEST', runner.call_args.args[2])
             self.assertNotIn('ordinary_partition', load.call_args.kwargs)
@@ -468,7 +385,7 @@ class TargetedArtifactPartitions(unittest.TestCase):
         for profile in invalid:
             with self.subTest(profile=profile), self.assertRaises(ValueError):
                 artifacts.ordinary_partitions(self.selection() | {'ordinary_harness_costs': profile})
-        for base in (CompleteArtifactPartitions().selection(), {'ordinary_harness_costs': good},
+        for base in ({'ordinary_harness_costs': good},
                      self.selection() | {'ordinary_execution': 'inline'}):
             with self.subTest(base=base), self.assertRaises(ValueError):
                 artifacts.ordinary_partitions(base | {'ordinary_harness_costs': good})
@@ -536,8 +453,6 @@ class TargetedArtifactPartitions(unittest.TestCase):
             with self.subTest(owner=owner), self.assertRaisesRegex(ValueError, 'cannot rebuild'):
                 artifacts.build_variants('ordinary', selected, ordinary_partition=owner)
         self.assertEqual(artifacts.ordinary_partitions(original), ['all'])
-        self.assertEqual(artifacts.ordinary_partitions(CompleteArtifactPartitions().selection()),
-                         list(artifacts.ORDINARY_ARTIFACT_PARTITIONS))
 
     def test_capability_rejects_missing_unknown_duplicate_and_incompatible_owners(self):
         changes = [

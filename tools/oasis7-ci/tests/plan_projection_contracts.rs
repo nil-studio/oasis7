@@ -254,9 +254,23 @@ fn targeted_fast_plan_emits_compact_partitions_and_defers_formal_suites() {
             .contains("\"build_policy\":\"ordinary-targets\""),
         "extra group distfs selected via beta_engine must withhold ordinary-targets v2"
     );
-    let pure_ord_toml = SYNTHETIC_PROJECTION_TOML.replace(
+    let non_anchor_toml = SYNTHETIC_PROJECTION_TOML.replace(
         "changed_files = [\"modules/alpha_core/src/lib.rs\"]",
         "changed_files = [\"modules/delta_heavy/src/lib.rs\"]",
+    );
+    let req_na = parse_plan_request(&non_anchor_toml).expect("parse non-anchor ordinary");
+    let res_na = execute_plan(&req_na, None).expect("exec non-anchor ordinary");
+    let proj_na = build_selection_projection(&req_na, &res_na).expect("proj non-anchor ordinary");
+    assert_eq!(proj_na.ordinary_partitions, Vec::<String>::new());
+    assert!(
+        proj_na
+            .github_outputs_txt
+            .contains("ordinary_partitions=[\"all\"]\n")
+    );
+
+    let pure_ord_toml = non_anchor_toml.replace(
+        "name = \"delta_heavy\"\nuniversal_v2_anchor = false",
+        "name = \"delta_heavy\"\nuniversal_v2_anchor = true",
     );
     let req_ord = parse_plan_request(&pure_ord_toml).expect("parse pure ordinary");
     let res_ord = execute_plan(&req_ord, None).expect("exec pure ordinary");
@@ -328,7 +342,7 @@ fn single_package_targeted_policy_keeps_one_ordinary_owner() {
     assert_eq!(contract["partitions"].to_compact_json(), r#"["all"]"#);
     assert_eq!(
         contract["artifact_partitions"].to_compact_json(),
-        r#"["controls","runtime","component-libs","integrations-0","integrations-1"]"#
+        r#"["all"]"#
     );
     assert!(
         projection
@@ -423,12 +437,15 @@ fn periodic_full_projection_expands_all_groups_formal_shards_and_support_contrac
     assert_eq!(proj.scope, "explicit-full");
     assert_eq!(
         proj.ordinary_partitions,
-        vec![
-            "runtime",
-            "component-libs",
-            "integrations-0",
-            "integrations-1"
-        ]
+        vec!["native-0", "native-1", "native-2", "native-3"]
+    );
+    assert!(
+        proj.selection_json
+            .contains("\"ordinary_artifact_partition_version\":2")
+    );
+    assert!(
+        proj.selection_json
+            .contains("\"ordinary_artifact_delivery_version\":2")
     );
     assert_eq!(proj.formal_suites.len(), 5);
     assert_eq!(proj.formal_shards.len(), 5);

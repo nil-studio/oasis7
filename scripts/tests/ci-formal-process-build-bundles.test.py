@@ -1091,7 +1091,7 @@ class BuildAndBundles(unittest.TestCase):
                 'ordinary_artifact_partition_version': 2,
                 'ordinary_artifact_delivery_version': 2,
                 'ordinary_universal_sharding_version': 1,
-                'ordinary_harness_costs': json.loads((artifacts.ROOT / 'scripts/ci-required-scope.json').read_text())['ordinary_harness_costs'],
+                'ordinary_harness_costs': json.loads((artifacts.ROOT / 'scripts/ci-ordinary-harness-costs.json').read_text())['ordinary_harness_costs'],
                 'ordinary_controls_in_rust_baseline_version': 1,
                 'ordinary_clippy_group': 'rust_baseline',
                 'ordinary_wasm_group': 'rust_baseline',

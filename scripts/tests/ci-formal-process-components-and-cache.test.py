@@ -1066,8 +1066,7 @@ mod family {
                 '#[cfg(not(feature="default"))] #[test] fn newly_added() {}\n', worker=True)
             target = FastTargetInventory().target(target_kind='lib', target_name='oasis7_viewer_codec', cases=['fast_only'])
             selected = FastTargetInventory().selection([target], full=True)
-            selected.update(ordinary_artifact_partition_version=1,
-                            ordinary_partitions=list(artifacts.ORDINARY_ARTIFACT_PARTITIONS))
+
             selected['architecture'] = dict(source=sha, tested=sha)
             # Restrict only the old package inventory to this real tiny workspace;
             # build, Cargo feature resolution, pack, download checks and run stay real.
@@ -1090,7 +1089,7 @@ mod family {
                 artifacts.pack(bundle, archive_path, suite='ordinary', plan=selected)
                 with tarfile.open(archive_path) as archive:
                     archive.extractall(consumer, filter='data')
-                for partition in ('component-libs', None):
+                for partition in (None,):
                     results = root / f'results-{partition}.jsonl'
                     artifacts.execute(consumer, 'ordinary', results, plan=selected, ordinary_partition=partition)
                     records = [json.loads(line) for line in results.read_text().splitlines()]

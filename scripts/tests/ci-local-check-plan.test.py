@@ -50,7 +50,7 @@ class CheckLocal(unittest.TestCase):
         self.git('config', 'user.email', 'test@example.invalid')
         (self.root / 'scripts').mkdir()
         (self.root / 'scripts/plan-rust-required-scope.py').write_text(BASE_PLANNER)
-        for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
+        for name in ('ci-required-scope.json', 'ci-ordinary-harness-costs.json', 'ci-formal-process-suites.json'):
             (self.root / 'scripts' / name).write_text(json.dumps({'groups': ['baseline', 'rust_baseline']}))
         (self.root / 'file').write_text('base')
         self.git('add', '.')

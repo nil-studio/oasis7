@@ -301,8 +301,7 @@ pub fn resolve_ordinary_execution_contract(
     if let Some(ver) = plan
         .get("ordinary_artifact_partition_version")
         .and_then(JsonValue::as_int)
-        && matches!(ver, 1 | 2)
-        && mode != format!("artifact-v{ver}")
+        && (ver != 2 || mode != "artifact-v2")
     {
         return Err(
             "ordinary_execution_contract.mode conflicts with artifact partition version"

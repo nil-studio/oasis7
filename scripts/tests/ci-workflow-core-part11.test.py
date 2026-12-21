@@ -805,7 +805,7 @@ class WorkflowCorePart11(unittest.TestCase):
             git('config', 'user.email', 'fixture@example.invalid')
             import shutil
             (repo / 'scripts').mkdir()
-            for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
+            for name in ('ci-required-scope.json', 'ci-ordinary-harness-costs.json', 'ci-formal-process-suites.json'):
                 if (ROOT / 'scripts' / name).is_file():
                     (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
             for rel in ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance', 'rust-toolchain.toml'):

@@ -229,6 +229,9 @@ jobs:
           for file in ci-required-scope.json ci-formal-process-suites.json; do
             git show "${policy_sha}:scripts/${file}" >"${authority}/${file}"
           done
+          if git cat-file -e "${policy_sha}:scripts/ci-ordinary-harness-costs.json" 2>/dev/null; then
+            git show "${policy_sha}:scripts/ci-ordinary-harness-costs.json" >"${authority}/ci-ordinary-harness-costs.json"
+          fi
           if git cat-file -e "${policy_sha}:scripts/ci_process_runner.py" 2>/dev/null; then
             git show "${policy_sha}:scripts/ci_process_runner.py" >"${authority}/ci_process_runner.py"
           fi
@@ -291,6 +294,8 @@ jobs:
           rust_auth = Path(auth_str) / 'rust-plan'
           rust_auth.mkdir(parents=True, exist_ok=True)
           tree_roots = list(('ci/policy.toml', 'scripts/governance', 'scripts/ci-required-scope.json'))
+          if subprocess.run(['git', 'cat-file', '-e', f'{policy_sha}:scripts/ci-ordinary-harness-costs.json'], capture_output=True, check=False).returncode == 0:
+              tree_roots.append('scripts/ci-ordinary-harness-costs.json')
           if subprocess.run(['git', 'cat-file', '-e', f'{policy_sha}:third_party/oasis7-ci/RELEASE_MANIFEST.json'], capture_output=True, check=False).returncode == 0:
               tree_roots.append('third_party/oasis7-ci')
           for tree_rel in tree_roots:
@@ -864,6 +869,9 @@ jobs:
                   ):
                       fail_closed(json.dumps({'tier2_dual_pool_gate_failed': t2_plan}, sort_keys=True))
                   scope_cfg = json.loads((rust_auth / 'scripts' / 'ci-required-scope.json').read_text(encoding='utf-8'))
+                  _hc_path = rust_auth / 'scripts' / 'ci-ordinary-harness-costs.json'
+                  if 'ordinary_harness_costs' not in scope_cfg and _hc_path.is_file() and not _hc_path.is_symlink():
+                      scope_cfg.update(json.loads(_hc_path.read_text(encoding='utf-8')))
                   exact_by_sid = {}
                   filter_by_sid = {}
                   batch_bin_by_sid = {}
