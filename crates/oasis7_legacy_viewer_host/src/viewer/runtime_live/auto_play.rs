@@ -87,8 +87,7 @@ impl ViewerRuntimeLiveServer {
         if session.explicitly_subscribed_to(ViewerStream::Snapshot)
             && should_emit_runtime_advance_snapshot(session, "play", false)
         {
-            let snapshot = self.compat_snapshot_for_session(session);
-            send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+            self.send_session_snapshot(session, writer, None)?;
         }
         if let Some(response) = runtime_metrics(self, session) {
             send_response(writer, &response)?;

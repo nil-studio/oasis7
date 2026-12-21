@@ -1,7 +1,7 @@
 //! Dispatches one Viewer protocol request within its connection session.
 use super::*;
 #[path = "published_spatial_records.rs"]
-mod published_spatial_records;
+pub(super) mod published_spatial_records;
 
 impl ViewerRuntimeLiveServer {
     #[cfg(test)]
@@ -135,6 +135,16 @@ impl ViewerRuntimeLiveServer {
                             && !self.world.capability_invocation_contexts().is_empty())
                 };
                 if version >= 2 {
+                    // Local mock recovery still inspects the starter binding
+                    // from the previous ephemeral test account.
+                    if self.config.uses_world_service()
+                        && !self.hosted_local_mock_test_lane_active
+                        && offered
+                            .iter()
+                            .any(|capability| capability == super::player_snapshot::CAPABILITY)
+                    {
+                        selected.push(super::player_snapshot::CAPABILITY.into());
+                    }
                     if offered.iter().any(|capability| {
                         capability == crate::viewer::protocol::LIVE_CONTROL_STATE_CAPABILITY
                     }) {
@@ -252,7 +262,11 @@ impl ViewerRuntimeLiveServer {
                 }
                 let without_working_publication = self.config.uses_world_service()
                     && self.published_verified_service_view().is_none();
-                let snapshot = session.wants_initial_snapshot().then(|| {
+                let wants_player =
+                    session.wants_initial_snapshot() && self.player_snapshot_selected(session);
+                let player = (wants_player && !without_working_publication)
+                    .then(|| self.prepare_session_snapshot(session));
+                let snapshot = (session.wants_initial_snapshot() && !wants_player).then(|| {
                     if without_working_publication {
                         // The working read can contain newer private ownership
                         // or chat. Render only public data for a displaced cut.
@@ -264,7 +278,12 @@ impl ViewerRuntimeLiveServer {
                     }
                 });
                 let wants_recovery = session.wants_initial_recovery_metadata();
-                let recovery = if wants_recovery {
+                let recovery = if wants_player {
+                    match player.as_ref().filter(|prepared| prepared.published) {
+                        Some(prepared) => self.initial_player_recovery(&prepared.runtime),
+                        None => Ok(None),
+                    }
+                } else if wants_recovery {
                     self.initial_snapshot_recovery(snapshot.as_ref())
                 } else {
                     Ok(None)
@@ -277,7 +296,9 @@ impl ViewerRuntimeLiveServer {
                         .configured_service_reader()
                         .map(|reader| reader.cache_partition_key().to_owned());
                 }
-                if let Some(snapshot) = snapshot {
+                if let Some(prepared) = player {
+                    self.write_player_snapshot(writer, prepared, None)?;
+                } else if let Some(snapshot) = snapshot {
                     send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
                 }
                 if wants_recovery {
@@ -362,13 +383,7 @@ impl ViewerRuntimeLiveServer {
                         },
                     )?;
                 } else {
-                    send_response(
-                        writer,
-                        &ViewerResponse::ScopeSnapshot {
-                            request_generation,
-                            snapshot: self.compat_snapshot_for_session(session),
-                        },
-                    )?;
+                    self.send_session_snapshot(session, writer, Some(request_generation))?;
                 }
             }
             ViewerRequest::RequestWorldView { query } => {
@@ -592,8 +607,7 @@ impl ViewerRuntimeLiveServer {
                             self.set_gameplay_feedback_session_player(session, ack_player_id);
                         }
                         if session.explicitly_subscribed_to(ViewerStream::Snapshot) {
-                            let snapshot = self.compat_snapshot_for_session(session);
-                            send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+                            self.send_session_snapshot(session, writer, None)?;
                         }
                     }
                     Err(mut error) => {
@@ -606,8 +620,7 @@ impl ViewerRuntimeLiveServer {
                             request_auth_nonce,
                         )?;
                         if session.explicitly_subscribed_to(ViewerStream::Snapshot) {
-                            let snapshot = self.compat_snapshot_for_session(session);
-                            send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+                            self.send_session_snapshot(session, writer, None)?;
                         }
                     }
                 }
@@ -715,8 +728,7 @@ impl ViewerRuntimeLiveServer {
                             }
                         }
                         if emit_snapshot_after_ack {
-                            let snapshot = self.compat_snapshot_for_session(session);
-                            send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+                            self.send_session_snapshot(session, writer, None)?;
                             self.emit_authoritative_batch_snapshot(writer)?;
                             self.emit_authoritative_challenge_snapshot(writer)?;
                         }

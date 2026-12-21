@@ -60,6 +60,8 @@ impl PreparedChainLinkedRuntimeUpdate {
 pub(super) struct ChainLinkedRuntimeDispatch {
     pub(super) advanced: bool,
     pub(super) responses: Vec<ViewerResponse>,
+    /// The presentation frame occupies the original slot after events and before metrics.
+    pub(super) player_snapshot_at: Option<usize>,
 }
 
 /// One synchronous update hashes the candidate once. Move out the recovery
@@ -379,6 +381,7 @@ impl ViewerRuntimeLiveServer {
             return Ok(ChainLinkedRuntimeDispatch {
                 advanced: false,
                 responses: Vec::new(),
+                player_snapshot_at: None,
             });
         }
         if let Some(current) = &self.verified_world_view {
@@ -395,6 +398,7 @@ impl ViewerRuntimeLiveServer {
                 return Ok(ChainLinkedRuntimeDispatch {
                     advanced: false,
                     responses: Vec::new(),
+                    player_snapshot_at: None,
                 });
             }
         }
@@ -405,6 +409,7 @@ impl ViewerRuntimeLiveServer {
             return Ok(ChainLinkedRuntimeDispatch {
                 advanced: false,
                 responses: Vec::new(),
+                player_snapshot_at: None,
             });
         }
         let deferred = prepared.world.is_none();
@@ -436,6 +441,7 @@ impl ViewerRuntimeLiveServer {
             return Ok(ChainLinkedRuntimeDispatch {
                 advanced: false,
                 responses: Vec::new(),
+                player_snapshot_at: None,
             });
         }
         for result in &prepared.intent_results {
@@ -469,6 +475,7 @@ impl ViewerRuntimeLiveServer {
             return Ok(ChainLinkedRuntimeDispatch {
                 advanced: false,
                 responses: Vec::new(),
+                player_snapshot_at: None,
             });
         }
 
@@ -507,6 +514,7 @@ impl ViewerRuntimeLiveServer {
             return Ok(ChainLinkedRuntimeDispatch {
                 advanced: false,
                 responses: Vec::new(),
+                player_snapshot_at: None,
             });
         }
 
@@ -514,6 +522,7 @@ impl ViewerRuntimeLiveServer {
             return Ok(ChainLinkedRuntimeDispatch {
                 advanced: false,
                 responses: Vec::new(),
+                player_snapshot_at: None,
             });
         }
 
@@ -564,9 +573,14 @@ impl ViewerRuntimeLiveServer {
             });
         }
 
+        let mut player_snapshot_at = None;
         if session.explicitly_subscribed_to(ViewerStream::Snapshot) {
-            let snapshot = self.compat_snapshot_for_session(session);
-            responses.push(ViewerResponse::Snapshot { snapshot });
+            if self.player_snapshot_selected(session) {
+                player_snapshot_at = Some(responses.len());
+            } else {
+                let snapshot = self.compat_snapshot_for_session(session);
+                responses.push(ViewerResponse::Snapshot { snapshot });
+            }
         }
 
         if let Some(response) = runtime_metrics(self, session) {
@@ -576,6 +590,7 @@ impl ViewerRuntimeLiveServer {
         Ok(ChainLinkedRuntimeDispatch {
             advanced: true,
             responses,
+            player_snapshot_at,
         })
     }
 }

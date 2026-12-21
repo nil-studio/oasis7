@@ -36,16 +36,14 @@ impl ViewerRuntimeLiveServer {
                     self.set_gameplay_feedback_session_player(session, ack_player_id);
                 }
                 if session.explicitly_subscribed_to(ViewerStream::Snapshot) {
-                    let snapshot = self.compat_snapshot_for_session(session);
-                    send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+                    self.send_session_snapshot(session, writer, None)?;
                 }
             }
             Err(error) => {
                 self.record_session_gameplay_rejection(session, &error, origin);
                 send_response(writer, &ViewerResponse::GameplayActionError { error })?;
                 if session.explicitly_subscribed_to(ViewerStream::Snapshot) {
-                    let snapshot = self.compat_snapshot_for_session(session);
-                    send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+                    self.send_session_snapshot(session, writer, None)?;
                 }
             }
         }

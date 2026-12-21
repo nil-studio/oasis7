@@ -475,11 +475,18 @@ impl ViewerRuntimeLiveServer {
         {
             return agency_error(&request.request_id, "auth_nonce_replay", error);
         }
-        let snapshot = self.compat_snapshot(Some(verified.player_id.as_str()));
-        let current_intent_id = snapshot
-            .player_gameplay
+        let prepared = self.prepare_snapshot_for_player(Some(verified.player_id.as_str()));
+        if self.config.uses_world_service() && !prepared.published {
+            return agency_error(
+                &request.request_id,
+                "source_unavailable",
+                "agency requires a verified publication",
+            );
+        }
+        let current_intent_id = prepared
+            .gameplay
+            .primary_intent
             .as_ref()
-            .and_then(|gameplay| gameplay.primary_intent.as_ref())
             .and_then(|intent| intent.intent_id.clone());
         let agency = super::super::player_agency_projection::project_player_agency_read_model(
             &self.world,
@@ -494,7 +501,7 @@ impl ViewerRuntimeLiveServer {
                 "reorg_epoch": self.reorg_epoch,
                 "agent_id": request.agent_id,
                 "current_intent_id": current_intent_id,
-                "player_gameplay": snapshot.player_gameplay,
+                "player_gameplay": prepared.gameplay,
                 "agency": agency,
             }),
         )

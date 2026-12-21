@@ -13,7 +13,7 @@ use crate::viewer::world_view::projection::{
 use oasis7_simulator::Location;
 use std::borrow::Cow;
 
-pub(super) fn project<'a>(
+pub(in crate::viewer::runtime_live) fn project<'a>(
     state: &'a WorldState,
     sidecar: &RuntimeLlmSidecar,
     seed: Option<&'a WorldModel>,

@@ -244,8 +244,7 @@ impl ViewerRuntimeLiveServer {
             if session.explicitly_subscribed_to(ViewerStream::Snapshot)
                 && should_emit_runtime_advance_snapshot(session, action, emit_while_paused)
             {
-                let snapshot = self.compat_snapshot_for_session(session);
-                send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+                self.send_session_snapshot(session, writer, None)?;
             }
 
             if let Some(response) = runtime_metrics(self, session) {
@@ -282,8 +281,7 @@ impl ViewerRuntimeLiveServer {
                 player_gameplay_causality_from_runtime_events(&runtime_events_for_feedback);
             self.set_latest_player_gameplay_feedback_with_causality(feedback, causality);
             if session.explicitly_subscribed_to(ViewerStream::Snapshot) {
-                let snapshot = self.compat_snapshot_for_session(session);
-                send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+                self.send_session_snapshot(session, writer, None)?;
             }
             send_response(writer, &ViewerResponse::ControlCompletionAck { ack })?;
         }
