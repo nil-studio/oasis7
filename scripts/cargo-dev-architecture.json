@@ -5422,6 +5422,9 @@
           "name": "oasis7"
         },
         {
+          "name": "oasis7_chain_runtime"
+        },
+        {
           "name": "oasis7_runtime"
         },
         {
