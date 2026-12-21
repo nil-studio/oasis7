@@ -370,6 +370,7 @@ JSON.stringify(["oasis7.local-identity.v1", intent, origin, namespace, public_ke
 
 3. `complete` 只接收 `operation_id`、`signature`（64 字节，128 位小写十六进制）。服务端用原存储字段重建消息并验证。写事务重读上下文、版本和一次性状态，验证有效期、限流及来源，原子消费仪式并写回执。相同提交按 §7.4 返回非秘密结果，异参冲突拒绝。验签失败不产生登录、绑定或新账号。
 4. `enroll` 以唯一公钥索引保证同一身份只登记一次。新建时原子写入账号、凭证、索引、会话和回执。并发落败或已登记时不再开户，核对原结果，必要时以同一公钥发起 `resume`。撤销、已保护或其他类型的索引不得重用。按来源、部署和新建预算限流，不能把新设备当作独立自然人。
+   - 若本机已写入凭证但首次登记中断，按原公钥和部署域保存非秘密登记阶段及已有操作引用。回访先核对会话和原结果。可确认尚未发送或原操作已终止且未登记时，玩家可明确选择以同一公钥重试登记。结果未知时仅查询，不能重建公钥或从一次回访失败推定无账号。
 5. `resume` 仅对同域同来源、活动账号及有效本机凭证且处于 `local_only` 的记录发放账号会话。失败不隐式转为 `enroll`。如原响应丢失，先查操作和当前会话，确认未取得登录态才做新鲜证明。凭证更新、部署故障及身份未知均不得隐式创建替代角色。
 
 <a id="credential-management"></a>
@@ -735,7 +736,7 @@ hosted 玩法发送前必须先完成原请求 nonce/签名原件的加密保存
 | JS 内存 | 系统响应的短暂处理材料、CSRF token、页内临时会话 key、进行中请求引用 | 跨页面持久保存标准响应和长期登录私钥 |
 | localStorage | 语言、UI 偏好、非秘密目标 world/operation 引用；继续清理旧 privateKey | 账号 bearer、长期 release token、原生私钥、OTP、恢复完成证明 |
 | sessionStorage | 当前 tab 的短期世界控制 AES-GCM recovery capsule 和非秘密账号/attempt 引用；受 Web Lock 排他约束 | 裸控制私钥、长期登录私钥、账号 bearer、registration grant、OTP |
-| IndexedDB | 短期 capsule 的不可导出随机 AES CryptoKey（退出或切换时删除），以及独立分区的不可导出本机登录 CryptoKey 与必要公开元数据（按本节本机身份生命周期清理） | 裸控制或账号私钥、可导出包裹 key、账号 bearer、长期恢复令牌；禁止与 Owner 或 Executor 混用 |
+| IndexedDB | 短期 capsule 的不可导出随机 AES CryptoKey（退出或切换时删除），以及独立分区的不可导出本机登录 CryptoKey、登记阶段及非秘密操作引用（按本节本机身份生命周期清理） | 裸控制或账号私钥、可导出包裹 key、账号 bearer、长期恢复令牌；禁止与 Owner 或 Executor 混用 |
 | 系统认证器 | Passkey 的认证器管理材料 | 产品不得声称自己可任意导出、备份或删除其私钥 |
 | 原生安全存储（P1） | 明确隔离的登录 key，按本地保护合同访问 | 节点、治理或资产 key 冒充登录身份 |
 CSRF/Origin 防护与 Cookie 安全属性必须同时存在。对来自受信任反向代理的请求才能采纳转发来源，不能信任公网随便提供的 `X-Forwarded-For` 来绕过限流。[W7][W8]
@@ -804,16 +805,16 @@ RP ID 变更是另一个账号可访问性迁移，不由数据库备份恢复�
 下表保留配对 PRD 的全部需求 ID，不发明已存在的 Issue、CI 结果或已实施测试函数。
 | PRD-ID | 本设计主要承接 | 对应 AC | 必须证明的系统结果 |
 | --- | --- | --- | --- |
-| PRD-KEYAUTH-001 | [§6](#webauthn)、[§7.5](#local-identity-protocol)、[§12](#viewer-trial)、[§14](#deployment) | AC-01、AC-16 | 无邮箱、无系统弹窗开始游戏，保护时验证真实通行密钥能力 |
-| PRD-KEYAUTH-002 | [§4](#model)、[§7](#auth-flows)、[§13](#migration) | AC-02 | 退出/刷新/换设备后同账号和原 player；登录失败不开户 |
-| PRD-KEYAUTH-003 | [§5](#storage)、[§8](#credential-management)、[§10](#world-sessions) | AC-03、AC-04、AC-05 | 多凭证唯一绑定、保留 key 证明、原子撤销与最后凭证保护 |
+| PRD-KEYAUTH-001 | [§6](#webauthn)、[§7.5](#local-identity-protocol)、[§12](#viewer-trial)、[§14](#deployment) | AC-01、AC-16、AC-17、AC-18 | 无邮箱、无系统弹窗开始游戏，保护时验证真实通行密钥能力 |
+| PRD-KEYAUTH-002 | [§4](#model)、[§7](#auth-flows)、[§13](#migration) | AC-02、AC-17 | 退出/刷新/换设备后同账号和原 player；登录失败不开户 |
+| PRD-KEYAUTH-003 | [§5](#storage)、[§8](#credential-management)、[§10](#world-sessions) | AC-03、AC-04、AC-05、AC-18 | 多凭证唯一绑定、保留 key 证明、原子撤销与最后凭证保护 |
 | PRD-KEYAUTH-004 | [§7.3](#auth-flows)、[§8](#credential-management)、[§13](#migration) | AC-06、AC-07 | 旧邮箱升级不换号、邮箱可选、既有 key 账号不走首次升级旁路 |
 | PRD-KEYAUTH-005 | [§10](#world-sessions)、[§12](#viewer) | AC-04、AC-08 | 多账号 session 与单世界控制独立；退出不误删同步 Passkey |
 | PRD-KEYAUTH-006 | [§9](#recovery)、[§5](#storage) | AC-05、AC-07、AC-09 | 备用 key、邮箱成熟/等待/批准/取消、最终证明、原子替换 |
 | PRD-KEYAUTH-007 | [§10.3](#world-sessions)、[§16.1](#operations) | AC-10 | 资格/slot/额度独立，邀请原子消费与重复请求安全 |
 | PRD-KEYAUTH-008 | [§1](#scope)、[§3](#architecture)、[§10.5](#world-sessions) | AC-11 | 所有新认证/恢复方式均不能开放资产和 operator 权限 |
-| PRD-KEYAUTH-009 | [§7](#auth-flows)、[§11](#api)、[§12](#viewer) | AC-12 | 取消、超时、未知结果、重试、跨标签页正确反馈 |
-| PRD-KEYAUTH-010 | [§5](#storage)、[§13](#migration)、[§14](#deployment) | AC-13、AC-16 | 验证两后端及旧存储拒绝，关闭注册不关闭登录，回退不遗弃新账号 |
+| PRD-KEYAUTH-009 | [§7](#auth-flows)、[§11](#api)、[§12](#viewer) | AC-12、AC-17 | 取消、超时、未知结果、重试、跨标签页正确反馈 |
+| PRD-KEYAUTH-010 | [§5](#storage)、[§13](#migration)、[§14](#deployment) | AC-13、AC-16、AC-18 | 验证两后端及旧存储拒绝，关闭注册不关闭登录，回退不遗弃新账号 |
 | PRD-KEYAUTH-011 | [§15](#native) | AC-14 | 原生 key 受保护生成、签名、备份/导入、篡改拒绝；仅 P1 |
 | PRD-KEYAUTH-012 | [§6](#webauthn)、[§11](#api)、[§16](#operations) | AC-11、AC-15 | 跨域/跨用途拒绝、隐私最小化、日志不能重放认证 |
 ### 17.2 NFR 承接
