@@ -94,7 +94,7 @@ impl FormalNodeWriter for FakeWriter {
         };
         if original.context.height >= continuation.context.height
             || evidence.formal_record_id != exact_terminal_record_id
-            || matches!(result_for_continuation(original, evidence), Err(_))
+            || matches!(result_for_continuation(original, evidence), Err(ref err) if !err.is_empty())
         {
             return Err("fake writer refuses unrelated terminal replacement".into());
         }
