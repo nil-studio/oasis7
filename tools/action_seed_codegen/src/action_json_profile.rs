@@ -252,8 +252,9 @@ fn render_source(
     source_root: &str,
     constant_prefix: &str,
 ) -> Result<String, String> {
-    let payload_path =
-        Path::new("crates/oasis7_agent_api/src/world_action/action_serialize_payloads.rs");
+    let payload_path = Path::new(
+        "crates/oasis7_agent_api/src/world_action/generated_action_serialize_payloads.rs",
+    );
     let mut roots = vec![source_root.to_owned()];
     roots.extend(
         model
@@ -315,7 +316,7 @@ fn render_source(
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
-        if !name.starts_with("action_serialize")
+        if (name != "action_serialize.rs" && !name.starts_with("generated_action_serialize"))
             || !name.ends_with(".rs")
             || name.contains("test")
             || name.contains("compatibility")

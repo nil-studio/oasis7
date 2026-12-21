@@ -15,7 +15,6 @@ use oasis7_formal_protocol::incremental_execution::TransactionLimits;
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::control_page_cbor::ControlPageError;
 
-// dark: #9410
 pub(crate) struct FrozenStageS1Authority<'a> {
     pub snapshot: &'a VerifiedFrozenSnapshot<'a>,
     pub frozen: &'a ExecutableFormalFrozenV1,
@@ -23,7 +22,6 @@ pub(crate) struct FrozenStageS1Authority<'a> {
     pub parent: &'a VerifiedFormalCommitV1,
 }
 
-// dark: #9410
 pub(crate) struct FrozenWorkerBounds<'a> {
     pub transaction: TransactionLimits,
     pub original: StageS1OriginalLimits,
@@ -91,7 +89,7 @@ impl<'lock> FactoryHost<'lock> {
     /// Execute one live Stage S1 batch using the sealed `memfd` borrowed from
     /// a verified signed Frozen v3 closure under an active epoch-fenced writer,
     /// sampling `clock_ms` both pre-qualification and right before WAL confirmation.
-    // dark: #9410
+    // dark: #8601
     #[allow(dead_code)]
     #[expect(
         clippy::too_many_arguments,
@@ -186,7 +184,7 @@ impl<'lock> FactoryHost<'lock> {
 
     /// Reconstruct a Stage S1 host from physical WAL frames while holding the
     /// scoped `NativeBoundSealedFd` from a verified signed Frozen v3 closure.
-    // dark: #9410
+    // dark: #8601
     #[allow(dead_code)]
     #[expect(
         clippy::too_many_arguments,

@@ -2,7 +2,7 @@
 use super::effect_tests::Repository;
 use super::*;
 
-const ENVELOPE: &str = "crates/oasis7_agent_api/src/world_action/action_serialize.rs";
+const ENVELOPE: &str = "crates/oasis7_agent_api/src/world_action/generated_action_serialize.rs";
 const TRAIT: &str = "mod candidate { pub trait Original:serde::Serialize+Sized { fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { serde::Serialize::serialize(&self,s) } } impl<T:serde::Serialize> Original for T {} }";
 
 fn rejects(repo: &Repository, label: &str) {
@@ -51,7 +51,7 @@ fn inaccessible_imports_are_ignored_but_unproved_external_names_are_rejected() {
         for visibility in [
             "",
             "pub(self)",
-            "pub(in crate::world_action::action::action_serialize::relay)",
+            "pub(in crate::world_action::action::generated_action_serialize::relay)",
         ] {
             let added = format!(
                 "{TRAIT} mod relay {{ {visibility} use super::candidate::Original as _; }} use relay::*;"

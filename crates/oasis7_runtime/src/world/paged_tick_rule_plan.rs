@@ -67,7 +67,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const READ_POINT_DOMAIN: &[u8] = b"oasis7.runtime.rule_plan.read_point.v1";
 
-fn copy_cbor_work(work: &CanonicalCborWorkV1) -> CanonicalCborWorkV1 {
+pub(super) fn copy_cbor_work(work: &CanonicalCborWorkV1) -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: work.visits_remaining,
         bytes_remaining: work.bytes_remaining,
@@ -77,7 +77,7 @@ fn copy_cbor_work(work: &CanonicalCborWorkV1) -> CanonicalCborWorkV1 {
     }
 }
 
-fn clone_raw_worker<'a>(worker: &RawCommandWorker<'a>) -> RawCommandWorker<'a> {
+pub(super) fn clone_raw_worker<'a>(worker: &RawCommandWorker<'a>) -> RawCommandWorker<'a> {
     let executable = match &worker.executable {
         WorkerExecutableV1::FixturePath(p) => WorkerExecutableV1::FixturePath(p),
         WorkerExecutableV1::SealedFd(f) => WorkerExecutableV1::SealedFd(f),
@@ -492,6 +492,67 @@ where
     where
         D: RuntimeRuleDomainPort<R, W, C>,
     {
+        Self::begin_before_fifo_with_rule_binding_and_mode(
+            owner,
+            control,
+            binding,
+            RulePlanPrologueMode::ExecuteAdvancingTick,
+            budget,
+            domain,
+            worker,
+            stop,
+            maximum,
+        )
+    }
+
+    /// Mode-aware [`TickFrame`] prologue entrypoint enforcing zero WASM
+    /// invocations during [`RulePlanPrologueMode::SkipProductValidationResume`]
+    /// and [`RulePlanPrologueMode::SkipNonAdvancingOrCommittedReplay`].
+    #[allow(dead_code, clippy::too_many_arguments)] // dark: #9173, #9175
+    pub(super) fn begin_before_fifo_with_rule_binding_and_mode<D>(
+        owner: &'frame PagedActionWorld<R>,
+        control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
+        binding: &ActiveRuleBinding,
+        mode: RulePlanPrologueMode,
+        budget: &RulePlanPrologueBudget,
+        domain: &mut D,
+        worker: &mut RawCommandWorker<'_>,
+        stop: &AtomicBool,
+        maximum: usize,
+    ) -> Result<TickRulePrologueOutcome<'frame, 'io, 'parent, 'ctx, R, W, C>, RulePlanPrologueFailure>
+    where
+        D: RuntimeRuleDomainPort<R, W, C>,
+    {
+        if !mode.should_execute_prologue() {
+            let res = (|| -> Result<_, RulePlanPrologueFailure> {
+                if stop.load(Ordering::Acquire) || worker.cancelled.load(Ordering::Acquire) {
+                    return Err(PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(
+                        PortError::Cancelled,
+                    ))
+                    .into());
+                }
+                let mut frame = Self::begin(owner, control)?;
+                frame.clock = crate::world::step_staged_clock::TickClockDelta::unchanged(
+                    frame.base.state.time,
+                );
+                let phase = frame.finish_before_fifo(true)?;
+                Ok(TickRulePrologueOutcome {
+                    phase,
+                    evidence: None,
+                    tail_ledger: None,
+                    held_ordinary: None,
+                })
+            })();
+            if res.is_err() {
+                let failed =
+                    || ControlPageError::Invalid("governed rule-plan skip-mode prologue aborted");
+                control.with_io(|tx, _, _, ctx| {
+                    let _ = tx.contribute::<(), _>(|_| Err(failed()));
+                    let _ = ctx.contribute::<(), _>(|_| Err(failed()));
+                });
+            }
+            return res;
+        }
         match binding {
             ActiveRuleBinding::NativeV0 { .. } => {
                 let phase = Self::begin_before_fifo(
@@ -781,6 +842,14 @@ pub(in crate::world) fn verify_replayed_rule_plan_evidence(
     Ok(())
 }
 
+#[allow(dead_code)] // dark: #9175
+#[path = "paged_tick_factory_wear_shadow.rs"]
+pub(in crate::world) mod factory_wear_shadow;
+
 #[cfg(test)]
 #[path = "paged_tick_rule_plan_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "paged_tick_rule_plan_four_guest_tests.rs"]
+mod four_guest_tests;

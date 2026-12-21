@@ -103,8 +103,9 @@ fn actual_custom_effect_changes_cannot_be_approved_by_regeneration() {
         std::fs::write(&approved, contracts).unwrap();
         produce(&repo.0, false, false).unwrap();
         let bytes = std::fs::read(&approved).unwrap();
-        let payload = "crates/oasis7_agent_api/src/world_action/action_serialize_payloads.rs";
-        let envelope = "crates/oasis7_agent_api/src/world_action/action_serialize.rs";
+        let payload =
+            "crates/oasis7_agent_api/src/world_action/generated_action_serialize_payloads.rs";
+        let envelope = "crates/oasis7_agent_api/src/world_action/generated_action_serialize.rs";
         let owner = "crates/oasis7_agent_api/src/lib.rs";
         for (file, extra) in [
             (
@@ -113,7 +114,7 @@ fn actual_custom_effect_changes_cannot_be_approved_by_regeneration() {
             ),
             (
                 envelope,
-                "mod lifecycle { impl<T:serde::Serialize> super::ActionEnvelope<T> { pub(super) fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { let _ = String::from(\"allocated\"); serde::Serialize::serialize(&self,s) } } }",
+                "mod lifecycle { impl<T:serde::Serialize> super::GeneratedActionEnvelope<T> { pub(super) fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { let _ = String::from(\"allocated\"); serde::Serialize::serialize(&self,s) } } }",
             ),
             (
                 owner,
@@ -141,7 +142,7 @@ fn actual_custom_effect_changes_cannot_be_approved_by_regeneration() {
             ),
             (
                 envelope,
-                "macro_rules! effect { () => { impl<T:serde::Serialize> ActionEnvelope<T> { fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { serde::Serialize::serialize(&self,s) } } }; } effect!();",
+                "macro_rules! effect { () => { impl<T:serde::Serialize> GeneratedActionEnvelope<T> { fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { serde::Serialize::serialize(&self,s) } } }; } effect!();",
             ),
             (
                 envelope,
@@ -177,7 +178,7 @@ fn renamed_default_traits_and_macro_import_namespaces_fail_closed() {
         let repo = Repository::new();
         let file = repo
             .0
-            .join("crates/oasis7_agent_api/src/world_action/action_serialize.rs");
+            .join("crates/oasis7_agent_api/src/world_action/generated_action_serialize.rs");
         let original = std::fs::read_to_string(&file).unwrap();
         let trait_body = "mod candidate { pub trait Original:serde::Serialize+Sized { fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { helper(); serde::Serialize::serialize(&self,s) } } impl<T:serde::Serialize> Original for T {} fn helper() { BODY } }";
         for import in [
@@ -225,7 +226,7 @@ fn unrelated_method_traits_and_direct_nominal_import_do_not_change_the_graph() {
         let digest = baseline.graph.digest();
         let file = repo
             .0
-            .join("crates/oasis7_agent_api/src/world_action/action_serialize.rs");
+            .join("crates/oasis7_agent_api/src/world_action/generated_action_serialize.rs");
         let original = std::fs::read_to_string(&file).unwrap();
         let owner = repo.0.join("crates/oasis7_agent_api/src/lib.rs");
         let before = std::fs::read_to_string(&owner).unwrap();

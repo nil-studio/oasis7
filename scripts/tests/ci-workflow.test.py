@@ -515,7 +515,7 @@ pathlib.Path(a.output).write_text(json.dumps(plan)); pathlib.Path(a.github_outpu
                      for group in CONFIG['groups']}
             needs['select'] = {'result': 'success', 'outputs': {'plan': json.dumps(projected)}}
             sys.path.insert(0, str(ROOT / 'scripts/governance')); from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
-            ci_bin = os.environ.get('OASIS7_CI_BIN') or ('/opt/oasis7-ci/1.3.0/bin/oasis7-ci' if Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci').is_file() else str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path))
+            ci_bin = os.environ.get('OASIS7_CI_BIN') or (str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci', prebuilt_bin_dir=Path('/opt/oasis7-ci') if Path('/opt/oasis7-ci').is_dir() else None).binary_path))
             environment = dict(os.environ, RUNNER_TEMP=directory, SOURCE_SHA=plan['source_sha'], OASIS7_CI_BIN=ci_bin,
                 TESTED_SHA=plan['tested_sha'], POLICY_SHA=plan['policy_sha'], WORKFLOW_PLAN=json.dumps(projected), NEEDS=json.dumps(needs))
             def invoke(**changes):
@@ -629,7 +629,7 @@ pathlib.Path(a.output).write_text(json.dumps(plan)); pathlib.Path(a.github_outpu
                 needs['full-regression'] = {'result': 'success' if trusted else 'skipped'}
                 needs['candidate-full-regression'] = {'result': 'skipped' if trusted else 'success'}
                 sys.path.insert(0, str(ROOT / 'scripts/governance')); from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
-                ci_bin = os.environ.get('OASIS7_CI_BIN') or ('/opt/oasis7-ci/1.3.0/bin/oasis7-ci' if Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci').is_file() else str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path))
+                ci_bin = os.environ.get('OASIS7_CI_BIN') or (str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci', prebuilt_bin_dir=Path('/opt/oasis7-ci') if Path('/opt/oasis7-ci').is_dir() else None).binary_path))
                 environment = dict(os.environ, RUNNER_TEMP=directory, GITHUB_WORKSPACE=str(repo), OASIS7_CI_BIN=ci_bin,
                     GITHUB_REPOSITORY='fixture/oasis7', GITHUB_EVENT_NAME=event,
                     GITHUB_REF='refs/heads/main', GITHUB_SHA=policy, GITHUB_WORKFLOW_SHA=policy,

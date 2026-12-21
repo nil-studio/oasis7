@@ -75,10 +75,12 @@ pub(in crate::world) struct PreparedNodeMetadata {
     pub effective_limits: RuleBatchLimitsV1,
     pub module_limits: ModuleLimits,
     pub wasm: Arc<[u8]>,
+    _fee: MemoryReservation,
 }
 
 pub(in crate::world) struct PreparedGroupMetadata {
     pub nodes: Vec<PreparedNodeMetadata>,
+    _fee: MemoryReservation,
 }
 
 struct CtxStreamAllocator<'a, 'ctx, C> {
@@ -173,19 +175,28 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
 
     let node_limits = plan.node_limits();
     let metering_hash = plan.metering_schedule_hash();
+    let _shared_tpl_fee = ctx
+        .memory_budget()
+        .reserve(512, MemoryClass::Ordinary)
+        .map_err(ControlPageError::from)?;
     let world_config_hex = rule_hash_hex_v1(&expected_manifest);
     let dummy_trace = "0".repeat(64);
     let emit_payload: serde_json::Value = serde_json::json!([1, dummy_trace, []]);
 
-    let mut groups_out = Vec::new();
-    groups_out
-        .try_reserve_exact(raw_plan.groups.len())
-        .map_err(|_| bad(PortError::Limit))?;
-    let mut total_bytes = raw_plan
+    let groups_bytes = raw_plan
         .groups
         .len()
         .checked_mul(size_of::<PreparedGroupMetadata>())
         .ok_or_else(|| bad(PortError::Limit))?;
+    let outer_fee = ctx
+        .memory_budget()
+        .reserve(groups_bytes, MemoryClass::Ordinary)
+        .map_err(ControlPageError::from)?;
+    let mut groups_out = Vec::new();
+    groups_out
+        .try_reserve_exact(raw_plan.groups.len())
+        .map_err(|_| bad(PortError::Limit))?;
+    let mut total_bytes = groups_bytes;
 
     for (group, proj_group) in raw_plan.groups.iter().zip(verified_groups) {
         if group.nodes.len() != proj_group.nodes.len()
@@ -193,18 +204,21 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
         {
             return Err(bad(PortError::InvalidData));
         }
+        let nodes_bytes = group
+            .nodes
+            .len()
+            .checked_mul(size_of::<PreparedNodeMetadata>())
+            .ok_or_else(|| bad(PortError::Limit))?;
+        let group_fee = ctx
+            .memory_budget()
+            .reserve(nodes_bytes, MemoryClass::Ordinary)
+            .map_err(ControlPageError::from)?;
         let mut nodes_out = Vec::new();
         nodes_out
             .try_reserve_exact(group.nodes.len())
             .map_err(|_| bad(PortError::Limit))?;
         total_bytes = total_bytes
-            .checked_add(
-                group
-                    .nodes
-                    .len()
-                    .checked_mul(size_of::<PreparedNodeMetadata>())
-                    .ok_or_else(|| bad(PortError::Limit))?,
-            )
+            .checked_add(nodes_bytes)
             .ok_or_else(|| bad(PortError::Limit))?;
 
         for (node, proj_node) in group.nodes.iter().zip(&proj_group.nodes) {
@@ -230,10 +244,25 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
                 .len()
                 .checked_mul(size_of::<ColumnWidth>())
                 .ok_or_else(|| bad(PortError::Limit))?;
-            total_bytes = total_bytes
-                .checked_add(wasm_len)
-                .and_then(|n| n.checked_add(cols_len))
+            let node_bytes = wasm_len
+                .checked_add(cols_len)
                 .ok_or_else(|| bad(PortError::Limit))?;
+            total_bytes = total_bytes
+                .checked_add(node_bytes)
+                .ok_or_else(|| bad(PortError::Limit))?;
+            let tpl_bytes = 1024usize
+                .saturating_add(node.interface_version.len())
+                .saturating_add(node.module_id.len().saturating_mul(2))
+                .saturating_add(node.system_id.len().saturating_mul(2))
+                .saturating_add(node.module_version.len());
+            let node_fee = ctx
+                .memory_budget()
+                .reserve(node_bytes, MemoryClass::Ordinary)
+                .map_err(ControlPageError::from)?;
+            let _tpl_fee = ctx
+                .memory_budget()
+                .reserve(tpl_bytes, MemoryClass::Ordinary)
+                .map_err(ControlPageError::from)?;
 
             let mut input_columns = Vec::new();
             input_columns
@@ -284,7 +313,11 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
                 .min(proj_node.output_per_call)
                 .min(resolved.manifest.limits.max_output_bytes);
             let eff_batches = node.batch_limits.batches.min(proj_node.max_batches);
-            let eff_gas = resolved.manifest.limits.max_gas.min(proj_node.fuel_per_call);
+            let eff_gas = resolved
+                .manifest
+                .limits
+                .max_gas
+                .min(proj_node.fuel_per_call);
             let eff_rate = resolved
                 .manifest
                 .limits
@@ -402,17 +435,17 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
                 effective_limits,
                 module_limits,
                 wasm,
+                _fee: node_fee,
             });
         }
-        groups_out.push(PreparedGroupMetadata { nodes: nodes_out });
+        groups_out.push(PreparedGroupMetadata {
+            nodes: nodes_out,
+            _fee: group_fee,
+        });
     }
 
     ctx.charge_work(1 + (total_bytes as u64).div_ceil(64), total_bytes as u64)?;
-    let fee = ctx
-        .memory_budget()
-        .reserve(total_bytes, MemoryClass::Ordinary)
-        .map_err(ControlPageError::from)?;
-    Ok((groups_out, fee))
+    Ok((groups_out, outer_fee))
 }
 
 /// Callback environment linking a domain-independent source/sink + private
@@ -922,7 +955,10 @@ where
 
     // Compute host scratch vector peak + evidence vector bytes + logical work/event
     // upper bounds BEFORE locking `floor` so 100% of `floor` survives intact.
-    let mut max_host_scratch = 0usize;
+    let mut max_nodes = 0usize;
+    let mut max_cols = 0usize;
+    let mut max_sinks = 0usize;
+    let mut max_gid = 0usize;
     let mut work_upper = 0u64;
     let mut orig_events_upper = 0u64;
     for ((g, proj_g), pre_g) in plan
@@ -943,15 +979,10 @@ where
                     .ok_or_else(|| bad(PortError::Limit))?,
             )
             .ok_or_else(|| bad(PortError::Limit))?;
-        let group_scratch = g
-            .nodes
-            .len()
-            .checked_mul(size_of::<WireNode<'_>>() + size_of::<SerialCallSite<'_>>())
-            .and_then(|n| n.checked_add(cols.checked_mul(size_of::<ColumnSpec<'_>>())?))
-            .and_then(|n| n.checked_add(g.sinks.len().checked_mul(size_of::<TerminalSpec<'_>>())?))
-            .and_then(|n| n.checked_add(g.group_id.len()))
-            .ok_or_else(|| bad(PortError::Limit))?;
-        max_host_scratch = max_host_scratch.max(group_scratch);
+        max_nodes = max_nodes.max(g.nodes.len());
+        max_cols = max_cols.max(cols);
+        max_sinks = max_sinks.max(g.sinks.len());
+        max_gid = max_gid.max(g.group_id.len());
 
         let mut group_work = proj_g.other_work;
         for (proj_n, pre_n) in proj_g.nodes.iter().zip(&pre_g.nodes) {
@@ -971,6 +1002,12 @@ where
             .checked_add(proj_g.original_events)
             .ok_or_else(|| bad(PortError::Limit))?;
     }
+    let max_host_scratch = max_nodes
+        .checked_mul(size_of::<WireNode<'_>>() + size_of::<SerialCallSite<'_>>())
+        .and_then(|n| n.checked_add(max_cols.checked_mul(size_of::<ColumnSpec<'_>>())?))
+        .and_then(|n| n.checked_add(max_sinks.checked_mul(size_of::<TerminalSpec<'_>>())?))
+        .and_then(|n| n.checked_add(max_gid))
+        .ok_or_else(|| bad(PortError::Limit))?;
 
     let evidence_bytes = plan
         .plan()
