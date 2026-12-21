@@ -34,7 +34,7 @@ for _sys_entry in (str(_GOV_DIR), str(_SCRIPTS_DIR)):
     if _sys_entry not in sys.path:
         sys.path.insert(0, _sys_entry)
 
-from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary  # noqa: E402
+from ci_launcher.oasis7_ci_launcher import package_frozen_rust_bundle, resolve_or_bootstrap_binary  # noqa: E402
 
 _RING_LABELS: tuple[str, str, str, str] = ("L0", "L1", "L2", "L3")
 _DEFAULT_REQUIRED_LANES: tuple[str, str] = ("clippy-strict", "unit-tests")
@@ -574,13 +574,23 @@ def _resolve_oasis7_ci_binary(
             pass
     tool_src = repo_root / "tools" / "oasis7-ci"
     if (tool_src / "Cargo.toml").is_file():
-        from ci_admission.release_admission import package_frozen_rust_bundle
-
+        tool_doc = tomllib.loads((tool_src / "Cargo.toml").read_text(encoding="utf-8"))
+        ci_ver = str((tool_doc.get("package") or {}).get("version") or "1.5.0")
         staged_dir = Path(tempfile.mkdtemp(prefix="oasis7-ci-reconcile-bundle-"))
         atexit.register(shutil.rmtree, staged_dir, True)
         bundle_out = staged_dir / "oasis7-ci"
+        clean_src = staged_dir / "clean_src"
+        clean_src.mkdir(parents=True, exist_ok=True)
+        for entry in sorted(tool_src.iterdir(), key=lambda p: p.name):
+            if entry.name in {"target", ".git"}:
+                continue
+            dst = clean_src / entry.name
+            if entry.is_dir():
+                shutil.copytree(entry, dst, symlinks=True)
+            else:
+                shutil.copy2(entry, dst, follow_symlinks=False)
         package_frozen_rust_bundle(
-            tool_src, bundle_out, ci_version="1.5.0", measure_host_binary=False, overwrite=True
+            clean_src, bundle_out, ci_version=ci_ver, measure_host_binary=True, overwrite=True
         )
         eff_cache = cache_root or (Path(tempfile.gettempdir()) / "oasis7-ci-reconcile-cache")
         res = resolve_or_bootstrap_binary(

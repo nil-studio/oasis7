@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -56,6 +57,17 @@ class GitRefReconcileTests(unittest.TestCase):
             with self.assertRaises(ShadowParityError):
                 extract_trusted_baseline_graph_from_git_ref(repo, "deadbeef")
 
+
+    def test_fallback_packaging_when_frozen_bundle_is_absent(self) -> None:
+        from ci_shadow.git_ref_reconcile import _resolve_oasis7_ci_binary
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            shutil.copytree(REPO_ROOT / "tools" / "oasis7-ci", repo / "tools" / "oasis7-ci")
+            if (repo / "tools" / "oasis7-ci" / "target").exists():
+                shutil.rmtree(repo / "tools" / "oasis7-ci" / "target")
+            resolved = _resolve_oasis7_ci_binary(repo, cache_root=repo / "cache", prebuilt_bin_dir=None)
+            self.assertTrue(resolved.is_file())
 
 if __name__ == "__main__":
     unittest.main()
