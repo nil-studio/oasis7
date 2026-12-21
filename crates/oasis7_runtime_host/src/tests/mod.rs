@@ -86,6 +86,7 @@ mod persist;
 mod provider_loopback_adapter;
 mod runner;
 mod runner_query_trace;
+mod runner_runtime_perf;
 #[cfg(not(target_arch = "wasm32"))]
 mod turn_engine;
 

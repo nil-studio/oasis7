@@ -237,6 +237,20 @@ pub(crate) fn build_runtime_perf_observability_status(
         );
     }
 
+    if let Some(runtime_perf) = runtime_perf.filter(|snapshot| snapshot.is_observability_degraded())
+    {
+        push_observability_alert(
+            alerts,
+            "warn",
+            "runtime_perf_llm_latency_observability_degraded",
+            format!(
+                "runtime performance LLM latency decoupling observability degraded: observability_degraded={} llm_diagnostics_missing_latency_total={}",
+                runtime_perf.is_observability_degraded(),
+                runtime_perf.llm_diagnostics_missing_latency_total
+            ),
+        );
+    }
+
     ChainRuntimePerfObservabilityStatus {
         available: runtime_perf.is_some(),
         health,
