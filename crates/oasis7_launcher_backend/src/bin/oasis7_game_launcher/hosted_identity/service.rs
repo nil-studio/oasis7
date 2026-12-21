@@ -63,7 +63,10 @@ fn sid_present(headers: &str) -> bool {
 // storage cleanup; check_ceremony still enforces the original 120-second expiry.
 pub(super) fn ceremony_storage_expiry(ceremony: &CeremonyRecord) -> u64 {
     if ceremony.kind.starts_with("native_")
-        || matches!(ceremony.kind.as_str(), "local_enroll" | "local_resume")
+        || matches!(
+            ceremony.kind.as_str(),
+            "local_enroll" | "local_resume" | "local_first_bind" | "register_first_bind"
+        )
     {
         ceremony.expires_at.saturating_add(600_000)
     } else {
@@ -311,7 +314,15 @@ impl IdentityService {
             relative,
             "/local-identity/options" | "/local-identity/complete"
         );
-        if !local_route && let Some(context) = cookie_value(headers, "__Host-oasis7_recovery") {
+        let first_bind_route = (relative == "/actions" && payload["action_type"] == "first_bind")
+            || (relative == "/passkeys/registration/options" && payload["intent"] == "first_bind");
+        if first_bind_route && cookie_value(headers, PREAUTH).is_none() {
+            return IdentityReply::error(reject("authentication_failed"));
+        }
+        if !local_route
+            && !first_bind_route
+            && let Some(context) = cookie_value(headers, "__Host-oasis7_recovery")
+        {
             if !payload.is_object() {
                 payload = json!({});
             }
@@ -323,6 +334,14 @@ impl IdentityService {
         if writing && let Err(error) = self.validate_json_write(headers, &csrf) {
             return IdentityReply::error(error);
         }
+        let browser = super::local_identity::RequestContext {
+            owner_digest: &owner,
+            origin: header(headers, "origin").unwrap_or(""),
+            source,
+            sid: sid.as_deref(),
+            enrollment_enabled: self.local_registration_enabled,
+            now,
+        };
         if local_route {
             if method != "POST" {
                 return IdentityReply::error(reject("method_not_allowed"));
@@ -338,21 +357,13 @@ impl IdentityService {
             {
                 return IdentityReply::error(error);
             }
-            let ctx = super::local_identity::RequestContext {
-                owner_digest: &owner,
-                origin: header(headers, "origin").unwrap_or(""),
-                source,
-                sid: sid.as_deref(),
-                enrollment_enabled: self.local_registration_enabled,
-                now,
-            };
             return if relative == "/local-identity/options" {
-                match self.local_options(&ctx, payload) {
+                match self.local_options(&browser, payload) {
                     Ok(body) => IdentityReply::ok(body),
                     Err(error) => IdentityReply::error(error),
                 }
             } else {
-                token_reply(self.local_complete(&ctx, payload))
+                token_reply(self.local_complete(&browser, payload))
             };
         }
         #[cfg(feature = "hosted-custody")]
@@ -509,24 +520,58 @@ impl IdentityService {
         ) {
             return token_reply(result);
         }
-        let result:Result<Value,StoreError>=match (method,relative) {
-            ("GET","/capabilities")=>Ok(json!({"api_version":2,"ok":true,"csrf_token":csrf,"registration_enabled":self.config.registration_enabled,"custody_management":self.custody_management_capability(),"passkey":{"available":true},"email":{"available":self.email.available()},"email_recovery":{"available":self.email.recovery_available()},"local_identity":self.local_identity_capabilities(headers),"machine_registration":{"available":self.config.registration_enabled && self.config.machine_registration_enabled,"algorithm":"Ed25519","options_path":format!("{PREFIX}/machine-registration/options"),"complete_path":format!("{PREFIX}/machine-registration/complete")},"native_key":{"available":true,"mode":"import_only","algorithm":"Ed25519","identity_service_id":self.config.namespace.identity_service_id,"environment_id":self.config.namespace.environment_id}})),
-            ("GET","/session")=>self.session(sid.as_deref(),now).map(|(a,s)|json!({"api_version":2,"ok":true,"csrf_token":csrf,"account":{"account_id":a.account_id,"display_name":a.display_name},"authentication":{"state":"authenticated","method":s.auth_method},"world":{"state":"not_requested"}})),
-            ("POST","/passkeys/registration/options")=>self.registration_options(&owner,sid.as_deref(),&payload,source,now),
-            ("POST","/passkeys/authentication/options")=>self.authentication_options(&owner,&payload,source,now),
-            ("POST","/passkeys/registration/complete")|( "POST","/passkeys/authentication/complete")=>{
-                let registering=relative.contains("registration");
-                match self.complete(&owner,sid.as_deref(),&payload,registering,source,now) {
-                    Ok((value,token))=>{let mut reply=IdentityReply::ok(value);if let Some(token)=token{reply.cookies.push(set_cookie(SID,&token,30*86400));}return reply;},
-                    Err(e)=>Err(e),
+        let result: Result<Value, StoreError> = match (method, relative) {
+            ("GET", "/capabilities") => Ok(
+                json!({"api_version":2,"ok":true,"csrf_token":csrf,"registration_enabled":self.config.registration_enabled,"custody_management":self.custody_management_capability(),"passkey":{"available":true},"email":{"available":self.email.available()},"email_recovery":{"available":self.email.recovery_available()},"local_identity":self.local_identity_capabilities(headers),"machine_registration":{"available":self.config.registration_enabled && self.config.machine_registration_enabled,"algorithm":"Ed25519","options_path":format!("{PREFIX}/machine-registration/options"),"complete_path":format!("{PREFIX}/machine-registration/complete")},"native_key":{"available":true,"mode":"import_only","algorithm":"Ed25519","identity_service_id":self.config.namespace.identity_service_id,"environment_id":self.config.namespace.environment_id}}),
+            ),
+            ("GET", "/session") => self.browser_session(sid.as_deref(), now, &csrf),
+            ("POST", "/actions") if payload["action_type"] == "first_bind" => {
+                self.first_bind_action(&browser, &payload)
+            }
+            ("POST", "/passkeys/registration/options") if payload["intent"] == "first_bind" => {
+                self.first_bind_registration(&browser, &payload)
+            }
+            ("POST", "/passkeys/registration/options") => {
+                self.registration_options(&owner, sid.as_deref(), &payload, source, now)
+            }
+            ("POST", "/passkeys/authentication/options") => {
+                self.authentication_options(&owner, &payload, source, now)
+            }
+            ("POST", "/passkeys/registration/complete")
+            | ("POST", "/passkeys/authentication/complete") => {
+                let registering = relative.contains("registration");
+                match self.complete(&browser, &payload, registering) {
+                    Ok((value, token)) => {
+                        let mut reply = IdentityReply::ok(value);
+                        if let Some(token) = token {
+                            let ttl = reply.body["session_max_age"].as_u64().unwrap_or(30 * 86400);
+                            reply.cookies.push(set_cookie(SID, &token, ttl));
+                        }
+                        return reply;
+                    }
+                    Err(e) => Err(e),
                 }
-            },
-            ("POST","/logout")=>self.logout(sid.as_deref(),now),
-            ("GET","/credentials")|("GET","/sessions")=>self.list_account_records(sid.as_deref(),relative,&payload,now),
-            ("POST","/actions")=>self.create_action(sid.as_deref(),&payload,now),
-            ("POST",r) if r.starts_with("/ceremonies/")&&r.ends_with("/cancel")=>self.cancel_ceremony(&owner,r.trim_start_matches("/ceremonies/").trim_end_matches("/cancel"),sid.as_deref(),now),
-            ("GET",r) if r.starts_with("/operations/")=>self.operation_status(&owner,r.trim_start_matches("/operations/"),sid.as_deref(),now),
-            _=>self.handle_credentials(method,relative,sid.as_deref(),&payload,now,&owner),
+            }
+            ("POST", "/logout") => self.logout(sid.as_deref(), now),
+            ("GET", "/credentials") | ("GET", "/sessions") => {
+                self.list_account_records(sid.as_deref(), relative, &payload, now)
+            }
+            ("POST", "/actions") => self.create_action(sid.as_deref(), &payload, now),
+            ("POST", r) if r.starts_with("/ceremonies/") && r.ends_with("/cancel") => self
+                .cancel_ceremony(
+                    &owner,
+                    r.trim_start_matches("/ceremonies/")
+                        .trim_end_matches("/cancel"),
+                    sid.as_deref(),
+                    now,
+                ),
+            ("GET", r) if r.starts_with("/operations/") => self.operation_status(
+                &owner,
+                r.trim_start_matches("/operations/"),
+                sid.as_deref(),
+                now,
+            ),
+            _ => self.handle_credentials(method, relative, sid.as_deref(), &payload, now, &owner),
         };
         let mut reply = match result {
             Ok(body) => IdentityReply::ok(body),
@@ -543,6 +588,7 @@ impl IdentityService {
     fn local_identity_capabilities(&self, headers: &str) -> Value {
         json!({
             "available": true,
+            "first_bind_available": true,
             "enrollment_enabled": self.config.registration_enabled && self.local_registration_enabled,
             "session_cookie_present": sid_present(headers),
             "algorithm": "Ed25519",
@@ -738,13 +784,16 @@ impl IdentityService {
     }
     fn complete(
         &mut self,
-        owner: &str,
-        sid: Option<&str>,
+        browser: &super::local_identity::RequestContext<'_>,
         p: &Value,
         registering: bool,
-        source: &str,
-        now: u64,
     ) -> Result<(Value, Option<String>), StoreError> {
+        let (owner, sid, source, now) = (
+            browser.owner_digest,
+            browser.sid,
+            browser.source,
+            browser.now,
+        );
         let id = p["ceremony_id"]
             .as_str()
             .filter(|v| v.len() == 43)
@@ -782,6 +831,9 @@ impl IdentityService {
         check_ceremony(&ceremony, owner, now)?;
         if registering != ceremony.kind.starts_with("register_") {
             return Err(reject("authentication_failed"));
+        }
+        if ceremony.kind == "register_first_bind" {
+            return self.finish_first_bind(browser, ceremony, &p["response"], &response_digest);
         }
         let response = &p["response"];
         let mut verified_credential_version = None;

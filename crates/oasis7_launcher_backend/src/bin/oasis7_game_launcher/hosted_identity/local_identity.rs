@@ -18,6 +18,9 @@ use serde_json::{Value, json};
 #[path = "local_identity_tests.rs"]
 mod tests;
 
+#[path = "local_identity_first_bind.rs"]
+mod first_bind;
+
 const SCOPE: &str = "browser-local:ed25519:v1";
 const DAY: u64 = 86_400_000;
 
@@ -216,6 +219,9 @@ impl IdentityService {
     ) -> Result<Value, StoreError> {
         let config = &self.config;
         check_origin(config, ctx.origin)?;
+        if body["intent"] == "first_bind" && ctx.sid.is_some() {
+            return self.first_bind_options(ctx, body);
+        }
         if ctx.sid.is_some() {
             return Err(reject("already_authenticated"));
         }
@@ -326,6 +332,15 @@ impl IdentityService {
                 .map_err(|_| StoreError::Corrupt)?,
         );
         let ckey = format!("ceremony:{op}");
+        if ctx.sid.is_some()
+            && self.store.transaction(|tx| {
+                Ok(tx
+                    .get::<CeremonyRecord>(&ckey)?
+                    .is_some_and(|row| row.value.kind == "local_first_bind"))
+            })?
+        {
+            return self.complete_first_proof(ctx, &proof, &request_digest);
+        }
         let original = self.store.transaction(|tx| {
             if is_replay(tx, op, ctx.owner_digest, &request_digest)? {
                 return Ok(None);
@@ -473,8 +488,10 @@ fn is_replay(
         return Ok(false);
     };
     let r = receipt.value;
-    if !matches!(r.kind.as_str(), "local_enroll" | "local_resume")
-        || r.operation_id != op
+    if !matches!(
+        r.kind.as_str(),
+        "local_enroll" | "local_resume" | "local_first_bind"
+    ) || r.operation_id != op
         || r.state != "committed"
         || r.owner_context_digest != owner
         || r.request_digest != request_digest

@@ -351,3 +351,6 @@ fn expired_challenge_keeps_a_short_lookup_window_without_extending_proof() {
     assert_eq!(server.get(&path, "").status, 401);
     assert_eq!(server.post(COMPLETE, &h, &proof).status, 410);
 }
+
+#[path = "local_identity_first_bind_tests.rs"]
+mod first_bind;
