@@ -60,7 +60,11 @@ struct CountingSandbox {
 impl CountingSandbox {
     fn new() -> Self {
         Self {
-            inner: WasmExecutor::new(WasmExecutorConfig::default()).expect("wasm executor"),
+            inner: WasmExecutor::new(WasmExecutorConfig {
+                max_call_ms: 10_000,
+                ..WasmExecutorConfig::default()
+            })
+            .expect("wasm executor"),
             rule_plan_calls: 0,
         }
     }
