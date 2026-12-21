@@ -91,9 +91,9 @@ Trace ID: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3
 - 玩法政策：[原主责政策](../../game/gameplay/gameplay-chartered-conflict-recovery-and-soft-season-contract.prd.md#conflict-enrollment-policy)。
 - 验证方法：[conflict-scope][cc-ref-1] CF-01、CF-02。
 - 历史相邻设计依据：[gameplay-war-politics-mvp-baseline.design / des-war-politics-001](../../game/gameplay/gameplay-war-politics-mvp-baseline.design.md#des-war-politics-001)（承接冲突授权内的战争成本与结果预览，保留原候选和范围）。
-- 实现与验证依据：已交付 core 宣战只读报价（检查主体/联盟、资源与 active conflict；active M5 reducer 缺权威读回时 fail closed）及 `ConflictCheckpointSupplyPool` 结算与 `checkpoint_logistics_v1` 补给跑道窗口预览（`#10234`）。实现定位：[war_declaration_quote.rs#L50-L141](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/war_declaration_quote.rs#L50-L141)、[war_declaration_quote.rs#L48-L49](https://github.com/nil-studio/oasis7/blob/553af0d9297ccce12105ab17edc511b190dfc41f/crates/oasis7_runtime/src/world/war_declaration_quote.rs#L48-L49)；断言/历史样本：[tests/war_declaration_quote.rs#L42-L72](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L42-L72)、[#L144-L157](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L144-L157)。
-- 基线：2026-11-05（设计基线 `B-cca8`）/ 2026-10-15（实现基线 `B-ef28`）/ 2026-12-20（`553af0d9` 补给跑道增量）。
-- 剩余范围：core 宣战报价已有只读、成员/资源检查与补给跑道窗口预览；charter、暴露资产、离线防御及非参与者保护的完整执行链、参数平衡与 `#9840` 组合验收未交付，active M5 reducer 报价明确拒绝。
+- 实现与验证依据：已交付 core 宣战只读报价（检查主体/联盟、资源与 active conflict；active M5 reducer 缺权威读回时 fail closed）、`ConflictCheckpointSupplyPool` 结算与 `checkpoint_logistics_v1` 补给跑道窗口预览（`#10234`），以及站点托管信标宿主派发、`oasis7_pure_api_client` `quote-declare-war` CLI 只读报价对齐（`#10275`）与 `pixel_world_bridge` `RenderInputV1` 信标叠加层桥接（`#10302`）。实现定位：[war_declaration_quote.rs#L50-L141](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/war_declaration_quote.rs#L50-L141)、[war_declaration_quote.rs#L48-L49](https://github.com/nil-studio/oasis7/blob/553af0d9297ccce12105ab17edc511b190dfc41f/crates/oasis7_runtime/src/world/war_declaration_quote.rs#L48-L49)；断言/历史样本：[tests/war_declaration_quote.rs#L42-L72](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L42-L72)、[#L144-L157](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L144-L157)。
+- 基线：2026-11-05（设计基线 `B-cca8`）/ 2026-10-15（实现基线 `B-ef28`）/ 2026-12-20（`553af0d9` 补给跑道增量）/ 2026-12-21（`de8e68322` / `1a91e6148` 站点信标宿主派发、宣战报价 CLI 对齐与渲染桥接）。
+- 剩余范围：core 宣战报价已有只读、成员/资源检查、补给跑道窗口预览及站点信标宿主派发/CLI 对齐/渲染桥接；charter、暴露资产、离线防御及非参与者保护的完整执行链、参数平衡与 `#9840` 终态切流及组合验收未交付，active M5 reducer 报价明确拒绝。
 
 - 适用条件：区域冲突宣战、参战登记和离线防御授权。
 - 要求：产品必须让玩家在承担冲突风险前识别 charter、参战主体、暴露资产、时间窗口和非参与者保护；未被授权的主体或区域不得因邻近、物流或关系自动变成合法目标。
@@ -255,16 +255,16 @@ Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168；声明：[REQ-WR-CC-00
 <a id="9-验收追踪"></a>
 ### 9.1 验收追踪矩阵
 
-> **追踪表共同权威说明：** 各行均按 [§7 范围与权威边界](#7-范围与权威边界) 联合 [`doc/world-runtime/prd.md`][r1]、[`doc/p2p/prd.md`][r2]（AC-2/4 除外）与 [`doc/testing/prd.md`][r3] 共同取证；下表 `authority` 列仅标主责切点（AC-4/6 另含 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md#目标)）。
+> **追踪表共同权威说明：** 各行均按 [§7 范围与权威边界](#7-范围与权威边界) 联合 [`doc/world-runtime/prd.md`][r1]、[`doc/p2p/prd.md`][r2]（AC-2/4 除外）与 [`doc/testing/prd.md`][r3] 共同取证；下表 `authority` 列仅标主责切点（AC-4/6 另含 [`doc/world-simulator/prd.md`][r5]）。
 
 | REQ / AC | owner | authority | evidence | evidence tier |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-CC-001](#req-wr-cc-001) / [AC-1](#ac-1) | gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 宣战、参战主体、暴露资产、时间窗口和非参与者保护均在承担风险前可读，且未授权主体不会因邻近、物流或关系成为合法目标 | test_tier_full |
-| [REQ-WR-CC-001](#req-wr-cc-001) / [AC-2](#ac-2) | agent_engineer / runtime_engineer / viewer_engineer / qa_engineer | [world-simulator/prd](../../world-simulator/prd.md#目标) | 防御 envelope 的范围、到期、撤销、可执行防御和拒绝/升级路径可读；无有效 envelope 时不发生静默自动防御或主动升级 | test_tier_required |
-| [REQ-WR-CC-004](#req-wr-cc-004) / [AC-3](#ac-3) | gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | contested occupation、持续 hold、到期冻结、安全提取、目的地存储和仍在风险/物流中的物品得到分离结算，且没有把短时占有误报为最终权利或战利品 | test_tier_full |
-| [REQ-WR-CC-002](#req-wr-cc-002) / [AC-4](#ac-4) | gameplay_designer / agent_engineer / runtime_engineer / viewer_engineer / qa_engineer | [game/prd](../../game/prd.md#3-player-facing-authority-boundary)、[world-simulator/prd](../../world-simulator/prd.md#目标) | 资产损失、身份/历史连续、世界内重建投入和 repair/rebuild/pivot 恢复选择同时可读，且 chassis 损坏不被表达为身份删除或免费即时复原 | test_tier_full |
-| [REQ-WR-CC-005](#req-wr-cc-005) / [AC-5](#ac-5) | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 竞争窗口、公共项目、排行榜或区域资格可以刷新，同时保留同一时间线、身份、核心能力、历史 receipt 与已确认因果，且无新世界或全局清零 | test_tier_full |
-| [REQ-WR-CC-003](#req-wr-cc-003) / [AC-6](#ac-6) | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / agent_engineer / viewer_engineer / qa_engineer | [game/prd](../../game/prd.md#3-player-facing-authority-boundary)、[world-simulator/prd](../../world-simulator/prd.md#目标) | containment 限制扩散，恢复项目保留审计和申诉，并且不产生 reset、历史重写或选择性 bailout | test_tier_full |
+| [REQ-WR-CC-001](#req-wr-cc-001) / [AC-1](#ac-1) | gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | [game/prd][r4] | 宣战、参战主体、暴露资产、时间窗口和非参与者保护均在承担风险前可读，且未授权主体不会因邻近、物流或关系成为合法目标 | test_tier_full |
+| [REQ-WR-CC-001](#req-wr-cc-001) / [AC-2](#ac-2) | agent_engineer / runtime_engineer / viewer_engineer / qa_engineer | [world-simulator/prd][r5] | 防御 envelope 的范围、到期、撤销、可执行防御和拒绝/升级路径可读；无有效 envelope 时不发生静默自动防御或主动升级 | test_tier_required |
+| [REQ-WR-CC-004](#req-wr-cc-004) / [AC-3](#ac-3) | gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | [game/prd][r4] | contested occupation、持续 hold、到期冻结、安全提取、目的地存储和仍在风险/物流中的物品得到分离结算，且没有把短时占有误报为最终权利或战利品 | test_tier_full |
+| [REQ-WR-CC-002](#req-wr-cc-002) / [AC-4](#ac-4) | gameplay_designer / agent_engineer / runtime_engineer / viewer_engineer / qa_engineer | [game/prd][r4]、[world-simulator/prd][r5] | 资产损失、身份/历史连续、世界内重建投入和 repair/rebuild/pivot 恢复选择同时可读，且 chassis 损坏不被表达为身份删除或免费即时复原 | test_tier_full |
+| [REQ-WR-CC-005](#req-wr-cc-005) / [AC-5](#ac-5) | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / qa_engineer | [game/prd][r4] | 竞争窗口、公共项目、排行榜或区域资格可以刷新，同时保留同一时间线、身份、核心能力、历史 receipt 与已确认因果，且无新世界或全局清零 | test_tier_full |
+| [REQ-WR-CC-003](#req-wr-cc-003) / [AC-6](#ac-6) | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / agent_engineer / viewer_engineer / qa_engineer | [game/prd][r4]、[world-simulator/prd][r5] | containment 限制扩散，恢复项目保留审计和申诉，并且不产生 reset、历史重写或选择性 bailout | test_tier_full |
 | [REQ-WR-CC-003](#req-wr-cc-003) / [AC-7](#ac-7) | producer_system_designer / gameplay_designer / runtime_engineer / blockchain_ops_engineer / agent_engineer / viewer_engineer / qa_engineer | [world-runtime/prd](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix) | 恢复项目生命周期、范围变化、重连/重试/跨入口去重、非参与者保护、失败后的 repair/rebuild/pivot/申诉与至多一次权威效果均有组合证据 | test_tier_full |
 
 ## 10. Non-Goals
@@ -288,3 +288,5 @@ Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168；声明：[REQ-WR-CC-00
 [r2]: ../../p2p/prd.md
 [r3]: ../../testing/prd.md
 [d1]: #cc-shared-review-baselines
+[r4]: ../../game/prd.md#3-player-facing-authority-boundary
+[r5]: ../../world-simulator/prd.md#目标

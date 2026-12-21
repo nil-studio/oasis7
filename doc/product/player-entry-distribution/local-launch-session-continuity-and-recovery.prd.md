@@ -60,7 +60,7 @@
 
 <a id="entry-launch-shared-baselines"></a>
 > **本节状态卡共同系统设计前缀与静态审读基线：**
-> - **共同适用与系统设计前缀**：`REQ-ENTRY-LAUNCH-001`、`002` 均沿用原有阶段和前置条件，共同依托三项专业设计基线——[会话重新验证](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation)已承接当前进程探测、失效快照撤销、停止/失败后重验及响应代次隔离；[配置草稿/确认](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-config-draft-design)承接 Restore 与已接受配置的区分；[Reload 结果](../../world-simulator/launcher/game-client-launcher-cross-surface-action-parity.design.md#action-result-continuity)承接 native/Web 读回失败保草稿与成功后更新。后二者不证明 provider 鉴权、凭据注入或全部配置已应用。
+> - **共同适用与系统设计前缀**：`REQ-ENTRY-LAUNCH-001`、`002` 均沿用原有阶段和前置条件，共同依托三项专业设计基线——[会话重新验证][r2]已承接当前进程探测、失效快照撤销、停止/失败后重验及响应代次隔离；[配置草稿/确认](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-config-draft-design)承接 Restore 与已接受配置的区分；[Reload 结果](../../world-simulator/launcher/game-client-launcher-cross-surface-action-parity.design.md#action-result-continuity)承接 native/Web 读回失败保草稿与成功后更新。后二者不证明 provider 鉴权、凭据注入或全部配置已应用。
 > - **`B-ef28`（实现源码静态审读，2026-10-15）**：需求与实现源码固定 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`（关联 [核验任务 #4696](https://github.com/nil-studio/oasis7/issues/4696)）；仅做 GitHub 固定源码审读，回归定义不等于实际通过，未执行运行、浏览器、部署或真人验收，原验收条件与层级不变。
 > - **`B-dffd`（设计复核，2026-10-15）**：`dffd797f` 文档候选；上述三份专业设计的五/六列表只接收各自子义务，未闭合跨模式/world authority 与凭据接线。
 > - **`B-4f6f`（局部设计核对，2026-11-05）**：已合入源码 `4f6f20ece923c5705e26ef879c2b83e0e637b3f9` 与本次文档候选，仅核 Launcher 引导表面的具体交接；系统设计仍为部分覆盖，完整跨入口/权限/凭据/世界组合须沿原范围逐项核对，原实现状态及历史证据保留，未新增运行或真人验收。
@@ -165,10 +165,11 @@ Trace ID: O7-REQ-1d9a996e-dd9d-4d59-9b3b-b79191f17676
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-ENTRY-LAUNCH-001](#req-entry-launch-001) / [AC-ENTRY-LAUNCH-001](#ac-entry-launch-001) | `producer_system_designer` | [会话重新验证](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation) | 按专业设计 §11.1 的 session 单元回归与 AC 对账；设置结果、世界结果及 Web 表现另取同候选证据（尚未执行） | `test_tier_required` |
-| [REQ-ENTRY-LAUNCH-002](#req-entry-launch-002) / [AC-ENTRY-LAUNCH-002](#ac-entry-launch-002) | `producer_system_designer` | [会话重新验证](../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation) | 按专业设计 §11.1 的停止/失败/退出/陈旧回归与 AC 对账；配置、授权、Web 恢复与世界结果另取证（尚未执行） | `test_tier_required` |
+| [REQ-ENTRY-LAUNCH-001](#req-entry-launch-001) / [AC-ENTRY-LAUNCH-001](#ac-entry-launch-001) | `producer_system_designer` | [会话重新验证][r2] | 按专业设计 §11.1 的 session 单元回归与 AC 对账；设置结果、世界结果及 Web 表现另取同候选证据（尚未执行） | `test_tier_required` |
+| [REQ-ENTRY-LAUNCH-002](#req-entry-launch-002) / [AC-ENTRY-LAUNCH-002](#ac-entry-launch-002) | `producer_system_designer` | [会话重新验证][r2] | 按专业设计 §11.1 的停止/失败/退出/陈旧回归与 AC 对账；配置、授权、Web 恢复与世界结果另取证（尚未执行） | `test_tier_required` |
 
 [llsc-ref-1]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane.rs
 [llsc-ref-2]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs
 
 [r1]: ../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-request-result
+[r2]: ../../world-simulator/launcher/game-client-launcher-runtime-session-continuity.design.md#session-revalidation

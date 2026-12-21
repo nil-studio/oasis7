@@ -317,16 +317,16 @@ Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8；声明：[REQ-WR-GCB-0
 
 ## 全量语义追踪
 
-> **表注：** 下表各行除主责切点 [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary) 外，均共同联合 [`doc/world-runtime/prd.md`][r1]、[`doc/p2p/prd.md`][r5] 与 [`doc/testing/prd.md`][r3] 取证；`验证证据` 列标“同表首追踪要求”的行均核对本专题对应 REQ、AC 与专业 authority 的可导航追踪证据。
+> **表注：** 下表各行除主责切点 [`doc/game/prd.md`][r10] 外，均共同联合 [`doc/world-runtime/prd.md`][r1]、[`doc/p2p/prd.md`][r5] 与 [`doc/testing/prd.md`][r3] 取证；`验证证据` 列标“同表首追踪要求”的行均核对本专题对应 REQ、AC 与专业 authority 的可导航追踪证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-GCB-001](#req-wr-gcb-001) / [AC-WR-GCB-001](#ac-wr-gcb-001) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-GCB-002](#req-wr-gcb-002) / [AC-WR-GCB-002](#ac-wr-gcb-002) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-GCB-003](#req-wr-gcb-003) / [AC-WR-GCB-003](#ac-wr-gcb-003) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-GCB-004](#req-wr-gcb-004) / [AC-WR-GCB-004](#ac-wr-gcb-004) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 治理主体聚合、锁定/委托/控制人影响上限、最小数据公开审计、重复主体 review/merge/revocation/correction/appeal 与历史 receipt 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-GCB-005](#req-wr-gcb-005) / [AC-WR-GCB-005](#ac-wr-gcb-005) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | OC 外部转让与游戏内治理权的锁定/snapshot/退出隔离、不可追溯/不可双投与非治理外部服务负例的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-GCB-006](#req-wr-gcb-006) / [AC-WR-GCB-006](#ac-wr-gcb-006) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 高影响保护动作的授权、理由、证据、范围、期限、唯一 receipt、恢复/复核/申诉与紧急防绕过产品边界；参数、状态机和执行证据仍由专业 authority 拥有 | `test_tier_full` |
+| [REQ-WR-GCB-001](#req-wr-gcb-001) / [AC-WR-GCB-001](#ac-wr-gcb-001) | `producer_system_designer` | [game/prd][r10] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-GCB-002](#req-wr-gcb-002) / [AC-WR-GCB-002](#ac-wr-gcb-002) | `producer_system_designer` | [game/prd][r10] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-GCB-003](#req-wr-gcb-003) / [AC-WR-GCB-003](#ac-wr-gcb-003) | `producer_system_designer` | [game/prd][r10] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-GCB-004](#req-wr-gcb-004) / [AC-WR-GCB-004](#ac-wr-gcb-004) | `producer_system_designer` | [game/prd][r10] | 治理主体聚合、锁定/委托/控制人影响上限、最小数据公开审计、重复主体 review/merge/revocation/correction/appeal 与历史 receipt 的可导航追踪证据 | `test_tier_required` |
+| [REQ-WR-GCB-005](#req-wr-gcb-005) / [AC-WR-GCB-005](#ac-wr-gcb-005) | `producer_system_designer` | [game/prd][r10] | OC 外部转让与游戏内治理权的锁定/snapshot/退出隔离、不可追溯/不可双投与非治理外部服务负例的可导航追踪证据 | `test_tier_required` |
+| [REQ-WR-GCB-006](#req-wr-gcb-006) / [AC-WR-GCB-006](#ac-wr-gcb-006) | `producer_system_designer` | [game/prd][r10] | 高影响保护动作的授权、理由、证据、范围、期限、唯一 receipt、恢复/复核/申诉与紧急防绕过产品边界；参数、状态机和执行证据仍由专业 authority 拥有 | `test_tier_full` |
 
 ## 未决问题与证据边界
 
@@ -344,3 +344,4 @@ Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8；声明：[REQ-WR-GCB-0
 [r7]: ../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit
 [r8]: ../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-persistence
 [r9]: ../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-transaction-recovery
+[r10]: ../../game/prd.md#3-player-facing-authority-boundary

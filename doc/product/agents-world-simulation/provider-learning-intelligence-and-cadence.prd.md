@@ -166,8 +166,8 @@ Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；承接[REQ-AGENT-LEARN
 
 | REQ / AC 关系 | 专业 owner 与真实边界 | 专业权威（可导航） | 验证证据（应提供，不预示当前结果） | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-AGENT-LEARNING-001](#req-agent-learning-001) / [AC-AGENT-LEARNING-001](#ac-agent-learning-001) | `producer_system_designer`（准入范围/固定 cadence/公平语义）、`agent_engineer`（profile/Agent 意图与状态反馈）、`runtime_engineer`（资格/slot/请求再评估与权威提交）、`qa_engineer`（准入/暂停/撤销/恢复证据）；不把局部演示或性能优势提升为额外世界权力 | [`world-simulator PRD`](../../world-simulator/prd.md#目标) | 未来 full-tier 对相同 eligible actor、场景和 slot 输入覆盖证据不足/超范围拒绝、暂停/撤销阻断、恢复范围和重新确认；对账 slot 数量/排序、无额外世界效果与玩家可读原因 | `test_tier_full` |
-| [REQ-AGENT-LEARNING-002](#req-agent-learning-002) / [AC-AGENT-LEARNING-002](#ac-agent-learning-002) | `producer_system_designer`（能力范围/历史/成本边界）、`agent_engineer`（训练/认证 provenance 与反馈）、`wasm_platform_engineer`（受治理模块工件/能力边界）、`runtime_engineer`（有效 scope/待决请求/committed receipt）、`qa_engineer`（重训/撤销/失败/恢复证据）；产品层不裁定实现字段或 readiness | [`world-simulator PRD`](../../world-simulator/prd.md#目标) | 未来 full-tier 覆盖复核/重训、到期/撤销/失败期间的当前有效 scope、guardrail/catalog/fallback 检查、待决请求重新评估、已结算 provenance 保留、重新确认或关联新请求，以及无重复世界效果/额外 slot | `test_tier_full` |
+| [REQ-AGENT-LEARNING-001](#req-agent-learning-001) / [AC-AGENT-LEARNING-001](#ac-agent-learning-001) | `producer_system_designer`（准入范围/固定 cadence/公平语义）、`agent_engineer`（profile/Agent 意图与状态反馈）、`runtime_engineer`（资格/slot/请求再评估与权威提交）、`qa_engineer`（准入/暂停/撤销/恢复证据）；不把局部演示或性能优势提升为额外世界权力 | [`world-simulator PRD`][r3] | 未来 full-tier 对相同 eligible actor、场景和 slot 输入覆盖证据不足/超范围拒绝、暂停/撤销阻断、恢复范围和重新确认；对账 slot 数量/排序、无额外世界效果与玩家可读原因 | `test_tier_full` |
+| [REQ-AGENT-LEARNING-002](#req-agent-learning-002) / [AC-AGENT-LEARNING-002](#ac-agent-learning-002) | `producer_system_designer`（能力范围/历史/成本边界）、`agent_engineer`（训练/认证 provenance 与反馈）、`wasm_platform_engineer`（受治理模块工件/能力边界）、`runtime_engineer`（有效 scope/待决请求/committed receipt）、`qa_engineer`（重训/撤销/失败/恢复证据）；产品层不裁定实现字段或 readiness | [`world-simulator PRD`][r3] | 未来 full-tier 覆盖复核/重训、到期/撤销/失败期间的当前有效 scope、guardrail/catalog/fallback 检查、待决请求重新评估、已结算 provenance 保留、重新确认或关联新请求，以及无重复世界效果/额外 slot | `test_tier_full` |
 
 ## 6. Non-Goals
 
@@ -178,3 +178,4 @@ Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；承接[REQ-AGENT-LEARN
 
 [r1]: ../../world-runtime/prd.md
 [r2]: ../../testing/prd.md
+[r3]: ../../world-simulator/prd.md#目标

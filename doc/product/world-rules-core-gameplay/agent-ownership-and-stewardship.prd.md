@@ -308,11 +308,11 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；声明：[REQ-WR-AOS-0
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-AOS-001](#req-wr-aos-001) / [AC-WR-AOS-001](#ac-wr-aos-001) | `producer_system_designer` | [`Agent claim 经济合同`](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
-| [REQ-WR-AOS-002](#req-wr-aos-002) / [AC-WR-AOS-002](#ac-wr-aos-002) | `producer_system_designer` | [`Agent claim 经济合同`](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary) | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
+| [REQ-WR-AOS-001](#req-wr-aos-001) / [AC-WR-AOS-001](#ac-wr-aos-001) | `producer_system_designer` | [`Agent claim 经济合同`][r9] | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
+| [REQ-WR-AOS-002](#req-wr-aos-002) / [AC-WR-AOS-002](#ac-wr-aos-002) | `producer_system_designer` | [`Agent claim 经济合同`][r9] | 本专题对应要求、验收与专业 authority 的可导航追踪证据 | `test_tier_required` |
 | [REQ-WR-AOS-003](#req-wr-aos-003) / [AC-WR-AOS-003](#ac-wr-aos-003) | 五角色联审 | [`game PRD`](../../game/prd.md#3-player-facing-authority-boundary)、[`团队成长接收`](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#manufacturing-team-growth-reception) | 主 Agent 到团队的扩张样例；额外 Agent 的取得/维护/授权/协调约束、非静默权力与小规模独立路线；Agent 专题只消费自治/责任结果 | `test_tier_required` |
-| [REQ-WR-AOS-004](#req-wr-aos-004) / [AC-WR-AOS-004](#ac-wr-aos-004) | 五角色联审 | [`制造首版经济政策`](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-manufacturing-v1) | 世界内工业订单的资源/产能/交付、治理 quota 非直接供给、交付后的维护/授权/协调与早期单 Agent 锚点 | `test_tier_full` |
-| [REQ-WR-AOS-005](#req-wr-aos-005) / [AC-WR-AOS-005](#ac-wr-aos-005) | 五角色联审 + `viewer_engineer` | [`Agent claim 经济合同`](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary)、[`转让生效设计`](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-transfer-gates) | 资格、容量、资源、治理、反滥用五门槛逐项重评；通过/失败/过期/待决 blocker、下一步、非部分生效与不可重放；转让生效点、身份、来源、审计历史、已生效结果和未决义务连续性；Agent 专题消费自治/授权/责任结果而不重复立法 | `test_tier_full` |
+| [REQ-WR-AOS-004](#req-wr-aos-004) / [AC-WR-AOS-004](#ac-wr-aos-004) | 五角色联审 | [`制造首版经济政策`][r6] | 世界内工业订单的资源/产能/交付、治理 quota 非直接供给、交付后的维护/授权/协调与早期单 Agent 锚点 | `test_tier_full` |
+| [REQ-WR-AOS-005](#req-wr-aos-005) / [AC-WR-AOS-005](#ac-wr-aos-005) | 五角色联审 + `viewer_engineer` | [`Agent claim 经济合同`][r9]、[`转让生效设计`](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-transfer-gates) | 资格、容量、资源、治理、反滥用五门槛逐项重评；通过/失败/过期/待决 blocker、下一步、非部分生效与不可重放；转让生效点、身份、来源、审计历史、已生效结果和未决义务连续性；Agent 专题消费自治/授权/责任结果而不重复立法 | `test_tier_full` |
 
 ## 未决问题与证据边界
 
@@ -329,3 +329,4 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；声明：[REQ-WR-AOS-0
 [r7]: https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/agent_claim_terminal_publication.rs#L221-L234
 
 [r8]: ../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-current-recovery
+[r9]: ../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary

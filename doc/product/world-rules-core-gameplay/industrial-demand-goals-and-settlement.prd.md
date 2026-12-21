@@ -376,7 +376,7 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2；声明：[REQ-SC31-009
 | REQ-SC31-006 | `PRD-GAME-012`；`PRD-WORLD_RUNTIME-001`、`019` | AC-SC31-007 | `test_tier_required`：drift 重报价/拒绝/pending |
 | REQ-SC31-007 | `PRD-WORLD_RUNTIME-043`；`PRD-TESTING-003` | AC-SC31-008 | `test_tier_required`；`test_tier_full` 覆盖并发、跨窗口、恢复/replay/补偿 |
 | REQ-SC31-008 | `PRD-GAME-014`；`PRD-WORLD_RUNTIME-019`；`PRD-TESTING-003` | AC-SC31-009 | `test_tier_required`：Viewer/pure API/Agent parity |
-| REQ-SC31-009 | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md) 及表首四域基线 | AC-SC31-010、AC-SC31-011 | `test_tier_full`：新鲜度/来源、发现→报价→路线→到达→存储→ownership/escrow 里程碑、失败恢复、争议与 exactly-once |
+| REQ-SC31-009 | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md)、[`doc/p2p/prd.md`][r11] 及表首四域基线 | AC-SC31-010、AC-SC31-011 | `test_tier_full`：新鲜度/来源、发现→报价→路线→到达→存储→ownership/escrow 里程碑、失败恢复、争议与 exactly-once |
 
 ### 5.2 产品效果与证据范围
 

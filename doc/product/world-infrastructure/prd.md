@@ -128,7 +128,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 工厂、配方、原材料和物流不是四条可以各自结算、最后再拼成“生产完成”的本地流程。只有在同一条可验证世界历史中形成一条因果流水线，它们才能产生玩家或 Agent 可据此行动的工业结果。本节只定义基础设施与工业消费者之间的组合边界，不定义配方比例、产能、价格、物流算法、排队或玩家体验；工业生命周期与材料适用性仍由 [`世界规则与玩法系统`][r4] 及其链接的 M4 / runtime 专业合同拥有。
 
-- **单一流水线身份：** 在工业动作跨过“已接受”边界时，权威世界必须为该次操作建立一个不可变的 root identity，并将它绑定到同一 `world_id`、当前版本化执行规则和 parent committed state。工厂能力/位置、配方版本、原料来源与目标账本、物流 path/edge 以及其 revision/segment 只作为该 root 的可追溯上下文；具体字段、事件和 receipt schema 由 [`world-runtime industrial execution status and authority matrix`](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix) 定义，产品层不复制 schema。
+- **单一流水线身份：** 在工业动作跨过“已接受”边界时，权威世界必须为该次操作建立一个不可变的 root identity，并将它绑定到同一 `world_id`、当前版本化执行规则和 parent committed state。工厂能力/位置、配方版本、原料来源与目标账本、物流 path/edge 以及其 revision/segment 只作为该 root 的可追溯上下文；具体字段、事件和 receipt schema 由 [`world-runtime industrial execution status and authority matrix`][r5] 定义，产品层不复制 schema。
 - **跨阶段守恒：** 工厂启动、配方输入 join、原料 handoff、运输/到达、buffer 或产物交付等 child effect 必须保留 root、所属 revision/segment 与直接 parent/child 关系。首个不可逆 input sink、运输/目的账本 credit 或产出进度前，root、版本、来源/目的地或 parent 关系缺失、冲突或无法验证时，必须原子 fail closed；预览、推荐、pending 或本地排队不得产生上述世界效果。
 - **容量承诺与有界背压：** “已接受”只建立该次工业意图的 root，不等同于已经取得阶段槽位、边吞吐、目的地 buffer/terminal 容量或原材料预留。任何 hold/reservation 必须数量有界、不可被多个下游同时承诺，并绑定 root、revision/segment、阶段/边、批次、消费主体和生命周期；预览、报价、计划、accepted-pending 或本地排队不得生成 hold。每条中间边与目的地 buffer 必须有确定性的容量上限和满载处置：保留未消费的上游投入、仅在仍有容量时接收已结算产出，或原子拒绝/延期新的上游承诺。不得静默丢弃、瞬移、无限堆积、自动改道或伪造下游完成；同一过期、撤销、重规划、容量释放或到达事件对同一 hold 的释放，以及该事件触发的 fresh authoritative snapshot 重评，各最多产生一次效果。后续不同的权威事件可以再次重评仍有效意图的未满足部分，但不得复制 hold/库存/进度、回滚已消费量或靠 replay 重复同一效果。
 - **因果变更与恢复：** 在同一因果计划内恢复只能继续原 root；若改变工厂、配方、输入/输出、物流边或终端等会改变产出因果的条件，必须建立与旧 root 可读关联的新 revision/child root，重新校验输入、容量、权限和世界版本，不能静默迁移旧任务。重试、重连、snapshot restore 与 replay 只重读同一 root 的 disposition；同一阶段/边/批次不得复制 sink、credit、进度、receipt 或奖励。
@@ -138,7 +138,7 @@ Stage S1 退出条件聚焦于：单写者排他（本地 `flock` 或云端单�
 
 现有的通用 finality 规则只能说明“待决 intent 尚无世界效果”，而工业流水线还必须区分**尚未形成 root 的待决请求**、**权威执行链已形成 root 但暂时无法推进 child effect**与**非权威读面暂时不可用**。本节的 service outage 只在明确的权威边界下改变工业处置；Viewer、pure API、hosting 或其他便利读面不可用不能被包装成世界暂停，也不能由缓存或本地 accepted ack 代签世界结果。
 
-- **W 与窗口/租约的语义边界：** `W` 仅引用 [`gameplay stable-line contract`](../../game/gameplay/gameplay-top-level-design.prd.md) 所拥有的稳定产线 candidate/window 计数与 progression 语义，不是基础设施资源、材料数量、receipt 数值、扣款、奖励或可由 endpoint/重试写入的计数器。相关 `window identity` 分别识别适用的 canonical service、measurement 或 stable-line candidate window；`lease` 识别该窗口内的容量/义务持有、有效期与 release/expiry lineage。它们可以按专业合同关联，但都不等同于 `W`，也不能从 lease TTL、停机时长或 receipt 数量推导 `W`。基础设施只携带这些 gameplay disposition 与可追溯锚点，不新增或重算稳定窗口进度。
+- **W 与窗口/租约的语义边界：** `W` 仅引用 [`gameplay stable-line contract`][r6] 所拥有的稳定产线 candidate/window 计数与 progression 语义，不是基础设施资源、材料数量、receipt 数值、扣款、奖励或可由 endpoint/重试写入的计数器。相关 `window identity` 分别识别适用的 canonical service、measurement 或 stable-line candidate window；`lease` 识别该窗口内的容量/义务持有、有效期与 release/expiry lineage。它们可以按专业合同关联，但都不等同于 `W`，也不能从 lease TTL、停机时长或 receipt 数量推导 `W`。基础设施只携带这些 gameplay disposition 与可追溯锚点，不新增或重算稳定窗口进度。
 - **提交前权威不可用：** finality/append/execution 尚未取得 committed 证据的工业 intent 不创建 root、hold、reservation、input sink、WIP、物流 credit、产出或稳定产线 candidate 进度；玩家只能看到仍待决、被拒绝/过期或需要重新规划的真实结果。重连、重复提交和本地排队不能把它升级为已接受工业操作，且此时没有可重置的 `W`。
 - **提交后权威执行中断：** 已有 committed root 的流水线若在 stage finish、transit、buffer admission 或 terminal settlement 前遇到 finality、append、execution 或其权威 industrial service outage，已提交的 hold、sink、WIP、在途或已到达状态保持原 root/lineage 与实际数量；中断本身不产生新 child effect、额外扣减、物流/交付 credit 或奖励。中断本身也不由基础设施直接改写 `W`；恢复时若 gameplay authority 针对**当前未完成 candidate**产生一次 canonical interruption disposition，该 disposition 可以按稳定产线规则将该候选的 `W` 重置一次，而不删除 root、已消费/仍占用投入、WIP、既有 receipts 或历史里程碑。相同 disposition 的 retry、reconnect、restore 与 replay 不得再次重置；若因果变更建立 linked revision/child root，则新 candidate/window 按 gameplay contract 重新计数。
 - **非权威读面/便利服务中断：** Viewer、pure API、hosting 或明确不拥有 world state/finality 的 read surface 不可用时，只能将观察标记为 `stale/unknown` 或等价的未仲裁状态；不得改变 canonical world effect、root、投入/数量、W、window/lease lineage、receipt、历史里程碑或 progression。重连后先从同一 `world_id` 的 authoritative snapshot/journal 重建并 reconcile 已提交 receipt；若权威世界在读面中断期间继续推进，surface 只补读真实 committed 结果，不制造第二次效果；若没有权威效果，则不因读面恢复而重置、补发或续租。注意：若 storage/hosting 本身是该世界的权威 append/execution 依赖，应归入上一个权威中断类别，而不是按便利读面处理。
@@ -547,8 +547,8 @@ node-side attestation submit 返回结构化成功或失败响应；无效请求
 | SC-5 | committed-only 消费；待决无资格或效果；恢复按当前条件重审且 receipt 才改变结论；互斥 lineage 首个有效 receipt 唯一胜出并原子终止其余成员；拒绝/过期仅终止自身，独立 intent 可并发；原请求与撤回/替代真实关联可读 | [REQ-DWE-002](deterministic-world-execution.prd.md#req-dwe-002)、[REQ-DWE-003](deterministic-world-execution.prd.md#req-dwe-003)及 DE-2；runtime/P2P 拥有顺序、去重和回执，Agent/Viewer/入口拥有消费与反馈，QA 核对竞态及独立请求负例 |
 | SC-6 | 同一世界 checkpoint/snapshot、replay、root 验证链；缺失、冲突、错误世界隔离且不接受新权威 intent；已提交历史保留，未 final 请求不被静默确认、取消、重放或迁移；替代世界不是恢复副作用 | [REQ-DCS-002](distributed-consensus-and-state-availability.prd.md#req-dcs-002)、DE-3 与根恢复身份边界；P2P/runtime/运维负责连续性与隔离，Viewer 负责恢复表述，跨世界迁移须独立产品决策，QA 核对身份负例 |
 | SC-7 | 同候选只读、可服务、受阻/隔离与闸门回退；历史验证不足以开放写入，追加/finality/版本/head 同时成立；不成立时 receipt 为 0；成立后 pending 当前条件重审、无期限/优先级继承且至多一次效果；合法检查点加非空事件历史恢复后的新请求与模块行动分别通过不中断对照，合法新配方完成一次；回退不改已确认历史；blocker/下一步可读 | [AC-DCS-002](distributed-consensus-and-state-availability.prd.md#ac-dcs-002)、[AC-DCS-005](distributed-consensus-and-state-availability.prd.md#ac-dcs-005)及 DC-5；P2P/runtime 拥有服务闸门，运维捕获恢复窗口，消费者投影真实等级，QA 核对状态转换、正向续跑及每个 intent 的 receipt |
-| SC-8 | 同世界/版本/immutable root 的代表性工业流水线；child identity 在首个不可逆效果前校验；accepted 不等于预留；有界独占 hold 与满载背压；同一事件释放与 fresh snapshot 重评各一次；因果变化 linked revision/child；retry/restore/replay 无第二效果；数量、最早 blocker、复查边界可读 | 根工业跨域边界及 [runtime 工业权威矩阵](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix)、[工业资源流合同][r2]；runtime 拥有跨阶段因果与单次效果，玩法 authority 拥有资源/容量规则，Agent/Viewer/API 拥有投影，QA 判定整条流水线 |
-| SC-9 | 四个边界分别成对注入权威与非权威 outage；提交前无效果，提交后保留实际数量与 lineage；恢复 fresh snapshot 重评与 disposition 各一次；只有 gameplay canonical interruption 可将当前未完成 candidate 的 W reset 一次；读面仅 stale/unknown/reconcile 且不改世界/W；Agent/Viewer/API 同义；固定 baseline、真实 provider 与 required/full 环境限制全部保留 | 根工业 outage 边界、[工业资源流合同][r2]及 [gameplay 稳定产线合同](../../game/gameplay/gameplay-top-level-design.prd.md)；runtime 判定权威依赖与恢复效果，gameplay 拥有 W/window 处置，消费者拥有跨入口一致性，QA 拥有四边界成对矩阵与真实环境证据 |
+| SC-8 | 同世界/版本/immutable root 的代表性工业流水线；child identity 在首个不可逆效果前校验；accepted 不等于预留；有界独占 hold 与满载背压；同一事件释放与 fresh snapshot 重评各一次；因果变化 linked revision/child；retry/restore/replay 无第二效果；数量、最早 blocker、复查边界可读 | 根工业跨域边界及 [runtime 工业权威矩阵][r5]、[工业资源流合同][r2]；runtime 拥有跨阶段因果与单次效果，玩法 authority 拥有资源/容量规则，Agent/Viewer/API 拥有投影，QA 判定整条流水线 |
+| SC-9 | 四个边界分别成对注入权威与非权威 outage；提交前无效果，提交后保留实际数量与 lineage；恢复 fresh snapshot 重评与 disposition 各一次；只有 gameplay canonical interruption 可将当前未完成 candidate 的 W reset 一次；读面仅 stale/unknown/reconcile 且不改世界/W；Agent/Viewer/API 同义；固定 baseline、真实 provider 与 required/full 环境限制全部保留 | 根工业 outage 边界、[工业资源流合同][r2]及 [gameplay 稳定产线合同][r6]；runtime 判定权威依赖与恢复效果，gameplay 拥有 W/window 处置，消费者拥有跨入口一致性，QA 拥有四边界成对矩阵与真实环境证据 |
 | SC-10 | 提交前识别 global 与隔离 local 的目标身份；intent/receipt/result 同世界；local receipt 不证明 global effect；身份缺失或不匹配不得接受或呈现为 global effect | 根世界身份边界及 [消费者专业 PRD](../../world-simulator/prd.md)；runtime 拥有身份校验，Agent/Viewer/API 各自拥有 scope 表达，QA 核对跨世界提交、replay 与 receipt reuse 负例 |
 
 表中的分配不改变 §5 成功标准的测试层级。专题局部检查不能替代根 SC 的同候选组合证据；SC-9 的 `test_tier_required` 确定性矩阵与真实 provider API parity、以及 `test_tier_full` 增加的真实浏览器和 provider-backed Agent parity 是分别适用的义务，不能互相代签。
@@ -557,13 +557,13 @@ node-side attestation submit 返回结构化成功或失败响应；无效请求
 
 | SC | 已有专业设计接收条款 | 实际 QA 接收场景 |
 | --- | --- | --- |
-| SC-1 | [`profile/持久提交/交接设计`](../../p2p/design.md#des-p2p-authority-profiles)、[`P2P 设计`](../../p2p/design.md#des-p2p-target-bft)、[`runtime 设计`](../../world-runtime/design.md#runtime-deterministic-design) | `V-FINALITY` |
+| SC-1 | [`profile/持久提交/交接设计`](../../p2p/design.md#des-p2p-authority-profiles)、[`P2P 设计`](../../p2p/design.md#des-p2p-target-bft)、[`runtime 设计`][r3] | `V-FINALITY` |
 | SC-2 | [`P2P 设计`](../../p2p/design.md#des-p2p-layer-authority)、[`P2P 设计`](../../p2p/design.md#des-p2p-replication-scope) | `V-FINALITY` |
-| SC-3 | [`P2P 设计`](../../p2p/design.md#des-p2p-target-recovery)、[`runtime 设计`](../../world-runtime/design.md#runtime-recovery-design) | `V-RECOVERY` |
-| SC-4 | [`runtime 设计`](../../world-runtime/design.md#runtime-deterministic-design)、[`runtime 设计`](../../world-runtime/design.md#runtime-version-design) | `V-EXECUTION` |
+| SC-3 | [`P2P 设计`][r7]、[`runtime 设计`][r1] | `V-RECOVERY` |
+| SC-4 | [`runtime 设计`][r3]、[`runtime 设计`](../../world-runtime/design.md#runtime-version-design) | `V-EXECUTION` |
 | SC-5 | [`runtime 设计`](../../world-runtime/design.md#runtime-pending-design)、[`runtime 设计`](../../world-runtime/design.md#runtime-lineage-design) | `V-EXECUTION / V-CONSUMER` |
-| SC-6 | [`runtime 设计`](../../world-runtime/design.md#runtime-recovery-design)、[`P2P 设计`](../../p2p/design.md#des-p2p-target-recovery) | `V-RECOVERY` |
-| SC-7 | [`P2P 设计`](../../p2p/design.md#des-p2p-target-service-gate)、[`runtime 设计`](../../world-runtime/design.md#runtime-recovery-design)、[`日志恢复与续跑设计`](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)、[`GWSC 目标场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-semantic-validator) | `V-RECOVERY / V-CONSUMER`；[正向续跑独立判定](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-journal-suffix-recovery) |
+| SC-6 | [`runtime 设计`][r1]、[`P2P 设计`][r7] | `V-RECOVERY` |
+| SC-7 | [`P2P 设计`](../../p2p/design.md#des-p2p-target-service-gate)、[`runtime 设计`][r1]、[`日志恢复与续跑设计`](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)、[`GWSC 目标场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-semantic-validator) | `V-RECOVERY / V-CONSUMER`；[正向续跑独立判定](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-journal-suffix-recovery) |
 | SC-8 | [`runtime 设计`](../../world-runtime/design.md#runtime-industrial-design) | `V-INDUSTRIAL / V-CONSUMER` |
 | SC-9 | [`runtime 设计`](../../world-runtime/design.md#runtime-industrial-outage-design)、[`GWSC 目标场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-sc9-eight-cells) | `V-OUTAGE / V-CONSUMER` |
 | SC-10 | [`runtime 设计`](../../world-runtime/design.md#runtime-world-scope-design) | `V-WORLD-SCOPE / V-CONSUMER` |
@@ -609,3 +609,6 @@ SC-5/7/8/9/10 的跨读面合同还由 [`Agent 消费`](../../world-simulator/ll
 [d2]: https://github.com/nil-studio/oasis7/issues/4838
 [d3]: https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/Cargo.toml
 [d4]: https://github.com/nil-studio/oasis7/issues/4102
+[r5]: ../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix
+[r6]: ../../game/gameplay/gameplay-top-level-design.prd.md
+[r7]: ../../p2p/design.md#des-p2p-target-recovery

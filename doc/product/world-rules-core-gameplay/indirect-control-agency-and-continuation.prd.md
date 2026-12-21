@@ -175,13 +175,13 @@ Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376；声明：[REQ-WR-IA-00
 
 ## 全量语义追踪
 
-> **表注：** 下表各行除 [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary) 外，均共同联合 [`doc/world-runtime/prd.md`][r2]、[`doc/world-simulator/prd.md`][r3] 与 [`doc/testing/prd.md`][r5] 取证；`验证证据` 均核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
+> **表注：** 下表各行除 [`PRD-GAME-014`][r9] 外，均共同联合 [`doc/world-runtime/prd.md`][r2]、[`doc/world-simulator/prd.md`][r3] 与 [`doc/testing/prd.md`][r5] 取证；`验证证据` 均核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-IA-001](#req-wr-ia-001) / [AC-WR-IA-001](#ac-wr-ia-001) | `producer_system_designer` | [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-IA-002](#req-wr-ia-002) / [AC-WR-IA-002](#ac-wr-ia-002) | `producer_system_designer` | [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-IA-003](#req-wr-ia-003) / [AC-WR-IA-003](#ac-wr-ia-003) | `producer_system_designer` | [`PRD-GAME-014`](../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-IA-001](#req-wr-ia-001) / [AC-WR-IA-001](#ac-wr-ia-001) | `producer_system_designer` | [`PRD-GAME-014`][r9] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-IA-002](#req-wr-ia-002) / [AC-WR-IA-002](#ac-wr-ia-002) | `producer_system_designer` | [`PRD-GAME-014`][r9] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-IA-003](#req-wr-ia-003) / [AC-WR-IA-003](#ac-wr-ia-003) | `producer_system_designer` | [`PRD-GAME-014`][r9] | 同表首追踪要求 | `test_tier_required` |
 
 [r1]: ../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md
 [r2]: ../../world-runtime/prd.md
@@ -192,3 +192,4 @@ Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376；声明：[REQ-WR-IA-00
 
 [r7]: ../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#agency-domain-causal-reception
 [r8]: https://github.com/nil-studio/oasis7/issues/9838
+[r9]: ../../game/gameplay/gameplay-indirect-control-agency-contract.prd.md#1-executive-summary

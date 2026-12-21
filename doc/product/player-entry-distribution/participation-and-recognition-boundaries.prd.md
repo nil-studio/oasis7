@@ -143,8 +143,8 @@ Trace ID: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-ENTRY-PART-001](#req-entry-part-001) / [AC-ENTRY-PART-001](#ac-entry-part-001) | `producer_system_designer` | [`readme 产品与治理 PRD`](../../readme/prd.md#目标) | 按 AC 抽样 intake、核验、记录、批准及执行，逐项对账适用治理状态（待取得审核和玩家反馈记录） | `test_tier_required` |
-| [REQ-ENTRY-PART-002](#req-entry-part-002) / [AC-ENTRY-PART-002](#ac-entry-part-002) | `producer_system_designer` | [`readme 产品与治理 PRD`](../../readme/prd.md#目标) | 按 AC 核对跨渠道重复、撤回、失效及窗口关闭负例，检查不可变来源和处置（待取得实际去重/审核记录） | `test_tier_required` |
+| [REQ-ENTRY-PART-001](#req-entry-part-001) / [AC-ENTRY-PART-001](#ac-entry-part-001) | `producer_system_designer` | [`readme 产品与治理 PRD`][r11] | 按 AC 抽样 intake、核验、记录、批准及执行，逐项对账适用治理状态（待取得审核和玩家反馈记录） | `test_tier_required` |
+| [REQ-ENTRY-PART-002](#req-entry-part-002) / [AC-ENTRY-PART-002](#ac-entry-part-002) | `producer_system_designer` | [`readme 产品与治理 PRD`][r11] | 按 AC 核对跨渠道重复、撤回、失效及窗口关闭负例，检查不可变来源和处置（待取得实际去重/审核记录） | `test_tier_required` |
 
 [r1]: ../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-05-distribution
 [r2]: ../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-04-decisions
@@ -157,3 +157,4 @@ Trace ID: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a
 [r8]: ../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-decision-lifecycle
 [r9]: ../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-distribution-consumer
 [r10]: ../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-feedback-recovery
+[r11]: ../../readme/prd.md#目标
