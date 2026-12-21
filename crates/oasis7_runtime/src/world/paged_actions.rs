@@ -533,7 +533,7 @@ pub(in crate::world) mod raw_command_worker_tests;
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-// dark: #9173, #9175. Capability-gated runtime rule-plan budget adapter source before production cutover.
+// dark: #9175. Capability-gated runtime rule-plan budget adapter source before production cutover.
 #[allow(dead_code)]
 #[path = "paid_rule_call_budget.rs"]
 pub(in crate::world) mod rule_call_budget;

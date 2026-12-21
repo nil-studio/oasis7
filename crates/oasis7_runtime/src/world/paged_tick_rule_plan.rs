@@ -508,7 +508,7 @@ where
     /// Mode-aware [`TickFrame`] prologue entrypoint enforcing zero WASM
     /// invocations during [`RulePlanPrologueMode::SkipProductValidationResume`]
     /// and [`RulePlanPrologueMode::SkipNonAdvancingOrCommittedReplay`].
-    #[allow(dead_code, clippy::too_many_arguments)] // dark: #9173, #9175
+    #[allow(dead_code, clippy::too_many_arguments)] // dark: #9175
     pub(super) fn begin_before_fifo_with_rule_binding_and_mode<D>(
         owner: &'frame PagedActionWorld<R>,
         control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,

@@ -422,7 +422,7 @@ impl Source<'_> {
             .0
     }
 
-    // dark: #9173, #9175. Only initial private candidate execution retains columns;
+    // dark: #9175. Only initial private candidate execution retains columns;
     // replay continues to compare receipts and retire all decoded columns.
     pub(in crate::world) fn execute<B: PaidControlBacking>(
         self,

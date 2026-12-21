@@ -11,10 +11,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const RULE_PLAN_BENCH_SCHEMA_V1: &str = "oasis7.rule_plan.full_tick_bench.v1";
+pub const STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK: &str = "fixed_snapshot_shadow_tick";
+pub const STATE_PROGRESSION_ADVANCING_COMMITTED_STATE: &str = "advancing_committed_state";
 pub const STEADY_STATE_MIN_TICKS_8604: u64 = 10_000;
 pub const STEADY_STATE_RSS_ENVELOPE_KIB_8604: u64 = 512 * 1024;
 pub const STEADY_STATE_CHECKPOINT_DRIFT_KIB_8604: u64 = 16 * 1024;
 pub const LOCAL_DIAGNOSTIC_33MS_NS: u64 = 33_000_000;
+
+fn default_state_progression() -> String {
+    STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK.to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RulePlanBenchEnvironmentV1 {
@@ -41,6 +47,8 @@ pub struct RulePlanBenchScenarioInputV1 {
     pub scenario_id: String,
     pub workload_shape: String,
     pub mode: String,
+    #[serde(default = "default_state_progression")]
+    pub state_progression: String,
     pub row_count: u64,
     pub batch_rows: u64,
     pub group_count: u32,
@@ -76,6 +84,7 @@ pub struct RulePlanScenarioSummaryV1 {
     pub scenario_id: String,
     pub workload_shape: String,
     pub mode: String,
+    pub state_progression: String,
     pub row_count: u64,
     pub batch_rows: u64,
     pub group_count: u32,
@@ -113,6 +122,8 @@ pub struct RulePlanFullTickSummaryV1 {
     pub local_33ms_diagnostic_only: bool,
     pub steady_state_10000_tick_verified: bool,
     pub steady_state_10000_tick_scenario_count: usize,
+    pub fixed_snapshot_10000_tick_rss_verified: bool,
+    pub fixed_snapshot_10000_tick_scenario_count: usize,
     pub all_scenarios_10000_ticks: bool,
     pub all_within_8604_512mib_envelope: bool,
     pub environment: RulePlanBenchEnvironmentV1,
@@ -167,10 +178,19 @@ pub fn summarize_rule_plan_benchmark(
         return Err("benchmark report contains zero scenarios".to_string());
     }
 
-    let mut native_p95_by_shape: BTreeMap<(String, u64, u64, u32, u32, u64), u64> = BTreeMap::new();
+    let mut native_p95_by_shape: BTreeMap<(String, String, u64, u64, u32, u32, u64), u64> =
+        BTreeMap::new();
     let mut sorted_by_idx: Vec<Vec<u64>> = Vec::with_capacity(report.scenarios.len());
 
     for scenario in &report.scenarios {
+        if scenario.state_progression != STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK
+            && scenario.state_progression != STATE_PROGRESSION_ADVANCING_COMMITTED_STATE
+        {
+            return Err(format!(
+                "scenario '{}' has unsupported state_progression '{}'",
+                scenario.scenario_id, scenario.state_progression
+            ));
+        }
         if scenario.samples_ns.is_empty() {
             return Err(format!(
                 "scenario '{}' has empty samples_ns",
@@ -189,6 +209,7 @@ pub fn summarize_rule_plan_benchmark(
         if scenario.mode == "native_v0" {
             let key = (
                 scenario.workload_shape.clone(),
+                scenario.state_progression.clone(),
                 scenario.row_count,
                 scenario.batch_rows,
                 scenario.group_count,
@@ -200,13 +221,18 @@ pub fn summarize_rule_plan_benchmark(
         sorted_by_idx.push(sorted);
     }
 
-    let mut steady_10k_count = 0usize;
+    let mut advancing_10k_count = 0usize;
+    let mut fixed_10k_count = 0usize;
     let mut all_within_512mib = true;
     let mut summaries = Vec::with_capacity(report.scenarios.len());
 
     for (scenario, sorted) in report.scenarios.iter().zip(sorted_by_idx.iter()) {
         if scenario.steady_state_ticks >= STEADY_STATE_MIN_TICKS_8604 {
-            steady_10k_count += 1;
+            if scenario.state_progression == STATE_PROGRESSION_ADVANCING_COMMITTED_STATE {
+                advancing_10k_count += 1;
+            } else {
+                fixed_10k_count += 1;
+            }
         }
         let p50 = nearest_rank_ns(sorted, 50, 100)?;
         let p95 = nearest_rank_ns(sorted, 95, 100)?;
@@ -215,6 +241,7 @@ pub fn summarize_rule_plan_benchmark(
 
         let native_key = (
             scenario.workload_shape.clone(),
+            scenario.state_progression.clone(),
             scenario.row_count,
             scenario.batch_rows,
             scenario.group_count,
@@ -269,6 +296,7 @@ pub fn summarize_rule_plan_benchmark(
             scenario_id: scenario.scenario_id.clone(),
             workload_shape: scenario.workload_shape.clone(),
             mode: scenario.mode.clone(),
+            state_progression: scenario.state_progression.clone(),
             row_count: scenario.row_count,
             batch_rows: scenario.batch_rows,
             group_count: scenario.group_count,
@@ -305,9 +333,11 @@ pub fn summarize_rule_plan_benchmark(
         production_threshold_approved: false,
         active_path_cutover: false,
         local_33ms_diagnostic_only: true,
-        steady_state_10000_tick_verified: steady_10k_count > 0,
-        steady_state_10000_tick_scenario_count: steady_10k_count,
-        all_scenarios_10000_ticks: steady_10k_count == total_scenarios,
+        steady_state_10000_tick_verified: advancing_10k_count > 0,
+        steady_state_10000_tick_scenario_count: advancing_10k_count,
+        fixed_snapshot_10000_tick_rss_verified: fixed_10k_count > 0,
+        fixed_snapshot_10000_tick_scenario_count: fixed_10k_count,
+        all_scenarios_10000_ticks: advancing_10k_count == total_scenarios,
         all_within_8604_512mib_envelope: all_within_512mib,
         environment: report.environment.clone(),
         scenarios: summaries,
@@ -336,26 +366,33 @@ pub fn render_rule_plan_summary_markdown(summary: &RulePlanFullTickSummaryV1) ->
         summary.local_33ms_diagnostic_only
     ));
     out.push_str(&format!(
-        "- `#8604` Steady-State Verification: `steady_state_10000_tick_verified = {}` (`{}/{}` scenarios, `all_scenarios_10000_ticks = {}`), `all_within_8604_512mib_envelope = {}`\n\n",
+        "- `#8604` Committed Multi-Tick Steady-State Verification: `steady_state_10000_tick_verified = {}` (`{}/{}` advancing-state scenarios, `all_scenarios_10000_ticks = {}`)\n",
         summary.steady_state_10000_tick_verified,
         summary.steady_state_10000_tick_scenario_count,
         summary.scenarios.len(),
         summary.all_scenarios_10000_ticks,
+    ));
+    out.push_str(&format!(
+        "- Fixed-Snapshot Shadow-Tick 10,000-Iteration RSS Envelope: `fixed_snapshot_10000_tick_rss_verified = {}` (`{}/{}` fixed-snapshot scenarios), `all_within_8604_512mib_envelope = {}`\n\n",
+        summary.fixed_snapshot_10000_tick_rss_verified,
+        summary.fixed_snapshot_10000_tick_scenario_count,
+        summary.scenarios.len(),
         summary.all_within_8604_512mib_envelope
     ));
 
     out.push_str("## Full-Tick Latency, Native Delta & Throughput\n\n");
-    out.push_str("| Scenario | Mode | Rows | Batch | Fanout | Cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) | Native p95 Delta (ms) | Ticks/s | Calls | Spawns (Par) | Req/Resp Bytes |\n");
-    out.push_str("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+    out.push_str("| Scenario | Mode | State Progression | Rows | Batch | Fanout | Cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) | Native p95 Delta (ms) | Ticks/s | Calls | Spawns (Par) | Req/Resp Bytes |\n");
+    out.push_str("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
     for s in &summary.scenarios {
         let delta_str = s
             .native_p95_delta_ms
             .map(|d| format!("{d:+.3}"))
             .unwrap_or_else(|| "n/a".to_string());
         out.push_str(&format!(
-            "| `{}` | `{}` | {} | {} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {} | {:.2} | {} | {} ({}) | {}/{} |\n",
+            "| `{}` | `{}` | `{}` | {} | {} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {} | {:.2} | {} | {} ({}) | {}/{} |\n",
             s.scenario_id,
             s.mode,
+            s.state_progression,
             s.row_count,
             s.batch_rows,
             s.subscriber_fanout,
@@ -374,8 +411,8 @@ pub fn render_rule_plan_summary_markdown(summary: &RulePlanFullTickSummaryV1) ->
     }
 
     out.push_str("\n## Process & Child RSS Observation (KiB)\n\n");
-    out.push_str("| Scenario | Steady Ticks | Backlog Delta | Parent VmRSS | Parent VmHWM | Waited Child MaxRSS | Cgroup Peak (B) | Exact Tree Peak | `<= 512 MiB` (#8604) | Ckpt 3..10 `<= +16 MiB` |\n");
-    out.push_str("|---|---:|---:|---:|---:|---:|---:|---|---|---|\n");
+    out.push_str("| Scenario | State Progression | Ticks | Backlog Delta | Parent VmRSS | Parent VmHWM | Waited Child MaxRSS | Cgroup Peak (B) | Exact Tree Peak | `<= 512 MiB` (#8604) | Ckpt 3..10 `<= +16 MiB` |\n");
+    out.push_str("|---|---|---:|---:|---:|---:|---:|---:|---|---|---|\n");
     for s in &summary.scenarios {
         let cg = s
             .rss
@@ -387,8 +424,9 @@ pub fn render_rule_plan_summary_markdown(summary: &RulePlanFullTickSummaryV1) ->
             .map(|v| format!("`{v}`"))
             .unwrap_or_else(|| "n/a".to_string());
         out.push_str(&format!(
-            "| `{}` | {} | {} | {} | {} | {} | {} | `{}` | `{}` | {} |\n",
+            "| `{}` | `{}` | {} | {} | {} | {} | {} | {} | `{}` | `{}` | {} |\n",
             s.scenario_id,
+            s.state_progression,
             s.steady_state_ticks,
             s.pending_fifo_backlog_delta,
             s.rss.parent_vm_rss_kib,
@@ -400,7 +438,7 @@ pub fn render_rule_plan_summary_markdown(summary: &RulePlanFullTickSummaryV1) ->
             ckpt,
         ));
     }
-    out.push_str("\n> Note: Parent `VmHWM` and `getrusage(RUSAGE_CHILDREN)` `ru_maxrss` are independent high-water marks and are never summed (`exact_tree_peak = false` unless a dedicated cgroup `memory.peak` is present). `33 ms` is recorded strictly as a local diagnostic indicator; production thresholds require separate approval prior to any `Cutover` slice.\n");
+    out.push_str("\n> Note: Under `Active-Path-Impact: None` (`state_progression = fixed_snapshot_shadow_tick`), each measured iteration evaluates a disposable shadow tick transaction over the fixed baseline snapshot (`pending_fifo_backlog_delta` reflects single-tick drain from the baseline queue rather than multi-tick committed state accumulation). Parent `VmHWM` and `getrusage(RUSAGE_CHILDREN)` `ru_maxrss` are independent high-water marks and are never summed (`exact_tree_peak = false` unless a dedicated cgroup `memory.peak` is present). `33 ms` is recorded strictly as a local diagnostic indicator; production thresholds and multi-tick committed steady-state verification require separate approval on the `Cutover` slice.\n");
     out
 }
 
@@ -470,11 +508,11 @@ mod tests {
     }
 
     #[test]
-    fn summarize_computes_nearest_rank_native_delta_and_8604_steady_state_flags() {
+    fn summarize_computes_nearest_rank_native_delta_and_distinguishes_state_progression_modes() {
         let samples_native_10k: Vec<u64> = (1..=100).map(|i| i * 20_000).collect();
         let samples_native_64: Vec<u64> = (1..=100).map(|i| i * 10_000).collect();
         let samples_serial: Vec<u64> = (1..=100).map(|i| i * 100_000 + 8_000_000).collect();
-        let report = RulePlanFullTickBenchmarkReportV1 {
+        let mut report = RulePlanFullTickBenchmarkReportV1 {
             schema: RULE_PLAN_BENCH_SCHEMA_V1.into(),
             environment: sample_env(),
             scenarios: vec![
@@ -482,6 +520,7 @@ mod tests {
                     scenario_id: "steady_10k_native".into(),
                     workload_shape: "diamond_4".into(),
                     mode: "native_v0".into(),
+                    state_progression: STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK.into(),
                     row_count: 256,
                     batch_rows: 256,
                     group_count: 1,
@@ -510,6 +549,7 @@ mod tests {
                     scenario_id: "batch_256_native".into(),
                     workload_shape: "diamond_4".into(),
                     mode: "native_v0".into(),
+                    state_progression: STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK.into(),
                     row_count: 256,
                     batch_rows: 256,
                     group_count: 1,
@@ -535,6 +575,7 @@ mod tests {
                     scenario_id: "batch_256_serial_4".into(),
                     workload_shape: "diamond_4".into(),
                     mode: "serial_4_wasm".into(),
+                    state_progression: STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK.into(),
                     row_count: 256,
                     batch_rows: 256,
                     group_count: 1,
@@ -563,12 +604,18 @@ mod tests {
         assert!(!summary.production_threshold_approved);
         assert!(!summary.active_path_cutover);
         assert!(summary.local_33ms_diagnostic_only);
-        assert!(summary.steady_state_10000_tick_verified);
-        assert_eq!(summary.steady_state_10000_tick_scenario_count, 1);
+        assert!(!summary.steady_state_10000_tick_verified);
+        assert_eq!(summary.steady_state_10000_tick_scenario_count, 0);
+        assert!(summary.fixed_snapshot_10000_tick_rss_verified);
+        assert_eq!(summary.fixed_snapshot_10000_tick_scenario_count, 1);
         assert!(!summary.all_scenarios_10000_ticks);
         assert!(summary.all_within_8604_512mib_envelope);
 
         let native_10k = &summary.scenarios[0];
+        assert_eq!(
+            native_10k.state_progression,
+            STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK
+        );
         assert_eq!(native_10k.p50_ms, 1.0);
         assert_eq!(native_10k.p95_ms, 1.9);
         assert_eq!(native_10k.p99_ms, 1.98);
@@ -585,7 +632,23 @@ mod tests {
 
         let md = render_rule_plan_summary_markdown(&summary);
         assert!(md.contains("production_threshold_approved = false"));
+        assert!(md.contains("steady_state_10000_tick_verified = false"));
+        assert!(md.contains("fixed_snapshot_10000_tick_rss_verified = true"));
         assert!(md.contains("exact_tree_peak = false"));
         assert!(md.contains("+16.550"));
+
+        report.scenarios[0].state_progression = STATE_PROGRESSION_ADVANCING_COMMITTED_STATE.into();
+        let advancing_summary =
+            summarize_rule_plan_benchmark(&report).expect("valid advancing summary");
+        assert!(advancing_summary.steady_state_10000_tick_verified);
+        assert_eq!(advancing_summary.steady_state_10000_tick_scenario_count, 1);
+        assert!(!advancing_summary.fixed_snapshot_10000_tick_rss_verified);
+        assert_eq!(
+            advancing_summary.fixed_snapshot_10000_tick_scenario_count,
+            0
+        );
+
+        report.scenarios[0].state_progression = "invalid_mode".into();
+        assert!(summarize_rule_plan_benchmark(&report).is_err());
     }
 }

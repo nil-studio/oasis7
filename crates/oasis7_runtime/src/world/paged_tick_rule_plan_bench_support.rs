@@ -363,11 +363,14 @@ pub(super) struct BenchRssSampleJson {
     pub(super) exact_tree_peak: bool,
 }
 
+pub(super) const STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK: &str = "fixed_snapshot_shadow_tick";
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub(super) struct BenchScenarioJson {
     pub(super) scenario_id: String,
     pub(super) workload_shape: String,
     pub(super) mode: String,
+    pub(super) state_progression: String,
     pub(super) row_count: u64,
     pub(super) batch_rows: u64,
     pub(super) group_count: u32,

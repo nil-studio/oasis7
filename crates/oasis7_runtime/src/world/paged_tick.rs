@@ -149,7 +149,7 @@ mod rule_frame;
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-// dark: #9173, #9175. Capability-gated multi-group serial RulePlan pre-FIFO prologue.
+// dark: #9175. Capability-gated multi-group serial RulePlan pre-FIFO prologue.
 #[allow(dead_code)]
 #[path = "paged_tick_rule_plan.rs"]
 pub(in crate::world) mod rule_plan;
@@ -159,7 +159,7 @@ pub(in crate::world) mod rule_plan;
     feature = "wasmtime",
     any(test, feature = "test-support")
 ))]
-// dark: #9170, #9175. Deterministic full-tick RulePlan Release benchmark harness.
+// dark: #9175. Deterministic full-tick RulePlan Release benchmark harness.
 #[allow(dead_code)]
 #[path = "paged_tick_rule_plan_bench.rs"]
 pub(in crate::world) mod rule_plan_bench;

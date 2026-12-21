@@ -9,8 +9,10 @@
 //!   `factory_wear_v1` (`182,572`-byte `rule_factory_wear_v0_1_0.bin`)
 //! - Scales: `0`, `1`, `255`, `256`, `257`, `4096` rows (`batch_rows = 256`)
 //! - Subscriber fanout: `0`, `1`, `2` (+ non-matching active subscriptions)
-//! - Cold-start separated from steady-state, plus `10,000`-tick `#8604` steady-state
-//!   runs with `1,000`-tick RSS checkpoints (`Active-Path-Impact: None`).
+//! - Cold-start separated from repeated fixed-snapshot disposable shadow-tick
+//!   runs (`state_progression = "fixed_snapshot_shadow_tick"`), plus `10,000`-tick
+//!   parent/worker RSS & ephemeral-node reclamation runs with `1,000`-tick RSS
+//!   checkpoints (`Active-Path-Impact: None`).
 
 #[path = "paged_tick_rule_plan_bench_guests.rs"]
 mod guests;
@@ -73,7 +75,8 @@ use std::{
     time::Instant,
 };
 use support::{
-    BenchRssSampleJson, BenchScenarioJson, clone_worker, copy_work, write_bench_report_json,
+    BenchRssSampleJson, BenchScenarioJson, STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK,
+    clone_worker, copy_work, write_bench_report_json,
 };
 
 pub const RULE_PLAN_BENCH_SCHEMA_V1: &str = "oasis7.rule_plan.full_tick_bench.v1";
@@ -812,6 +815,7 @@ fn measure_power_scenario(
         scenario_id,
         workload_shape: topology.label().into(),
         mode: mode.label().into(),
+        state_progression: STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK.into(),
         row_count: row_count as u64,
         batch_rows,
         group_count: 1,
@@ -911,6 +915,7 @@ fn measure_factory_wear_scenario(
         } else {
             "native_v0".into()
         },
+        state_progression: STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK.into(),
         row_count: factory_count as u64,
         batch_rows,
         group_count: 1,
