@@ -33,7 +33,7 @@ No field may be added merely as an optional string. `fee_payer` requires separat
 
 ## Rollout and residual risk
 
-Phase 1 implementation status is limited to the signed-metadata/API scope. It does not close UI quote-label or actual-rendering acceptance: native/wasm and Chinese/English consumers still need surface-specific evidence under [itx-surface](#itx-surface). The residual risk is semantic, not an operational shortcut: presenting fee quote fields as charged fees, or future fields as supported sponsor/priority execution, is false. This design cannot be used as mainnet readiness, external-custody, or token-economics authority.
+Phase 1 implementation status is limited to the signed-metadata/API scope. It does not close UI quote-label or actual-rendering acceptance: native/wasm and Chinese/English consumers still need surface-specific evidence under [itx-surface][r1]. The residual risk is semantic, not an operational shortcut: presenting fee quote fields as charged fees, or future fields as supported sponsor/priority execution, is false. This design cannot be used as mainnet readiness, external-custody, or token-economics authority.
 
 ## 追踪范围与未验收风险
 
@@ -43,45 +43,55 @@ Phase 1 implementation status is limited to the signed-metadata/API scope. It do
 
 | 上游 requirement / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [PRD-P2P-ITX-001](mainchain-token-ideal-transaction.prd.md#itx-001) | Phase 1 metadata 字段进入签名 payload，node-local 重建同形 | [Phase 1 metadata 字段进入签名 payload，node-local 重建同形](#itx-signed-metadata) | Runtime signed payload 与 Node local re-verification 主责；`consensus_action_payload.rs::main_token_transfer_from_runtime_action` / `node_runtime_core.rs::build_local_main_token_action_signing_action` | 产品层不适用；reason=本关系仅追踪既有专业内部合同，不承接玩家价值、治理资格或世界权利；scope=Phase 1 metadata 字段进入签名 payload，node-local 重建同形，不覆盖端到端产品验收 |
-| [PRD-P2P-ITX-001](mainchain-token-ideal-transaction.prd.md#itx-001) | v2 context、expiry 与 quote metadata 的结构校验 | [v2 context、expiry 与 quote metadata 的结构校验](#itx-validation) | Chain-runtime transfer submit parsing / preflight 主责；`transfer_submit_api.rs::parse_transfer_submit_request` / `preflight_validate_transfer_request` | 产品层不适用；reason=本关系仅追踪既有专业内部合同，不承接玩家价值、治理资格或世界权利；scope=v2 context、expiry 与 quote metadata 的结构校验，不覆盖端到端产品验收 |
-| [PRD-P2P-ITX-001](mainchain-token-ideal-transaction.prd.md#itx-001) | 提交 metadata 的 audit 展示及 quote 标识 | [提交 metadata 的 audit 展示及 quote 标识](#itx-surface) | Chain-runtime explorer metadata 投影及 launcher 展示主责；`transfer_submit_api.rs` tracker 与 `transfer_submit_api_explorer_tests.rs` JSON 契约；UI 呈现独立验收 | 产品层不适用；reason=本关系仅追踪既有专业内部合同，不承接玩家价值、治理资格或世界权利；scope=提交 metadata 的 audit 展示及 quote 标识，不覆盖端到端产品验收 |
-| [PRD-P2P-ITX-002](mainchain-token-ideal-transaction.prd.md#itx-002) | live chain/network identity 与签名前 fail-fast | [live chain/network identity 与签名前 fail-fast](#itx-live-identity) | Client launcher snapshot ingestion / chain status / interactive transfer 主责；`main_tests.rs` snapshot 用例、`main_chain_status.rs` 失联失效、`transfer_window.rs::submit_transfer` guard 分别核验 | 产品层不适用；reason=本关系仅追踪既有专业内部合同，不承接玩家价值、治理资格或世界权利；scope=live chain/network identity 与签名前 fail-fast，不覆盖端到端产品验收 |
-| [PRD-P2P-ITX-003](mainchain-token-ideal-transaction.prd.md#itx-003) | Phase 2+ 独立 fee/auth 执行设计审批边界 | [Phase 2+ 独立 fee/auth 执行设计审批边界](#itx-phase2-gate) | 配对 PRD `PRD-P2P-ITX-003` 的独立 fee/auth execution 设计主责；本文件不授权未来 payer/sponsor/priority 执行 | 产品层不适用；reason=本关系仅追踪既有专业内部合同，不承接玩家价值、治理资格或世界权利；scope=Phase 2+ 独立 fee/auth 执行设计审批边界，不覆盖端到端产品验收 |
+| [PRD-P2P-ITX-001][r2] | Phase 1 metadata 字段进入签名 payload，node-local 重建同形 | [Phase 1 metadata 字段进入签名 payload，node-local 重建同形][r3] | Runtime signed payload 与 Node local re-verification 主责；`consensus_action_payload.rs::main_token_transfer_from_runtime_action` / `node_runtime_core.rs::build_local_main_token_action_signing_action` | 产品层不适用；reason=本关系仅追踪既有专业内部合同，不承接玩家价值、治理资格或世界权利；scope=Phase 1 metadata 字段进入签名 payload，node-local 重建同形，不覆盖端到端产品验收 |
+| [PRD-P2P-ITX-001][r2] | v2 context、expiry 与 quote metadata 的结构校验 | [v2 context、expiry 与 quote metadata 的结构校验][r4] | Chain-runtime transfer submit parsing / preflight 主责；`transfer_submit_api.rs::parse_transfer_submit_request` / `preflight_validate_transfer_request` | 产品层不适用；reason=本关系仅追踪既有专业内部合同，不承接玩家价值、治理资格或世界权利；scope=v2 context、expiry 与 quote metadata 的结构校验，不覆盖端到端产品验收 |
+| [PRD-P2P-ITX-001][r2] | 提交 metadata 的 audit 展示及 quote 标识 | [提交 metadata 的 audit 展示及 quote 标识][r1] | Chain-runtime explorer metadata 投影及 launcher 展示主责；`transfer_submit_api.rs` tracker 与 `transfer_submit_api_explorer_tests.rs` JSON 契约；UI 呈现独立验收 | 产品层不适用；reason=本关系仅追踪既有专业内部合同，不承接玩家价值、治理资格或世界权利；scope=提交 metadata 的 audit 展示及 quote 标识，不覆盖端到端产品验收 |
+| [PRD-P2P-ITX-002][r5] | live chain/network identity 与签名前 fail-fast | [live chain/network identity 与签名前 fail-fast][r6] | Client launcher snapshot ingestion / chain status / interactive transfer 主责；`main_tests.rs` snapshot 用例、`main_chain_status.rs` 失联失效、`transfer_window.rs::submit_transfer` guard 分别核验 | 产品层不适用；reason=本关系仅追踪既有专业内部合同，不承接玩家价值、治理资格或世界权利；scope=live chain/network identity 与签名前 fail-fast，不覆盖端到端产品验收 |
+| [PRD-P2P-ITX-003][r7] | Phase 2+ 独立 fee/auth 执行设计审批边界 | [Phase 2+ 独立 fee/auth 执行设计审批边界][r8] | 配对 PRD `PRD-P2P-ITX-003` 的独立 fee/auth execution 设计主责；本文件不授权未来 payer/sponsor/priority 执行 | 产品层不适用；reason=本关系仅追踪既有专业内部合同，不承接玩家价值、治理资格或世界权利；scope=Phase 2+ 独立 fee/auth 执行设计审批边界，不覆盖端到端产品验收 |
 
 ## 冻结设计条款与验证边界
 
 <a id="itx-signed-metadata"></a>
 ### Phase 1 metadata 字段进入签名 payload，node-local 重建同形
 
-承接 [PRD-P2P-ITX-001](mainchain-token-ideal-transaction.prd.md#itx-001)。签名字段一致性；不将 client_request_id 提升为 consensus dedupe。验证限界：`build_transfer_submit_action_payload_carries_v2_context_fields` 断言填入的 metadata 并验证 auth；`consensus_action_payload.rs::legacy_runtime_wrapper_preserves_contextual_v2_vector` 另有固定向量，不证明每字段变异拒绝矩阵。
+承接 [PRD-P2P-ITX-001][r2]。签名字段一致性；不将 client_request_id 提升为 consensus dedupe。验证限界：`build_transfer_submit_action_payload_carries_v2_context_fields` 断言填入的 metadata 并验证 auth；`consensus_action_payload.rs::legacy_runtime_wrapper_preserves_contextual_v2_vector` 另有固定向量，不证明每字段变异拒绝矩阵。
 
 <a id="itx-validation"></a>
 ### v2 context、expiry 与 quote metadata 的结构校验
 
-承接 [PRD-P2P-ITX-001](mainchain-token-ideal-transaction.prd.md#itx-001)。tx_version=2、tx_type=asset_transfer；非正/过期 expiry、max_fee=0、缺 fee_asset_id 的拒绝边界。验证限界：`preflight_transfer_rejects_expired_v2_request` 断言 expired；`parse_transfer_submit_request_rejects_non_main_token_asset_id` 断言非法 asset；其余结构边界须单独核对源码/补证。
+承接 [PRD-P2P-ITX-001][r2]。tx_version=2、tx_type=asset_transfer；非正/过期 expiry、max_fee=0、缺 fee_asset_id 的拒绝边界。验证限界：`preflight_transfer_rejects_expired_v2_request` 断言 expired；`parse_transfer_submit_request_rejects_non_main_token_asset_id` 断言非法 asset；其余结构边界须单独核对源码/补证。
 
 <a id="itx-surface"></a>
 ### 提交 metadata 的 audit 展示及 quote 标识
 
-承接 [PRD-P2P-ITX-001](mainchain-token-ideal-transaction.prd.md#itx-001)。复用原 Surface contract；max_fee/fee_asset_id 仅报价，无自动扣款或结算。验证限界：现有 explorer p0/p1 测试断言 JSON metadata；UI label/quote wording/真实渲染仍未由此验收。
+承接 [PRD-P2P-ITX-001][r2]。复用原 Surface contract；max_fee/fee_asset_id 仅报价，无自动扣款或结算。验证限界：现有 explorer p0/p1 测试断言 JSON metadata；UI label/quote wording/真实渲染仍未由此验收。
 
 <a id="itx-live-identity"></a>
 ### live chain/network identity 与签名前 fail-fast
 
-承接 [PRD-P2P-ITX-002](mainchain-token-ideal-transaction.prd.md#itx-002)。原字段模型明确 identity 不可 launcher-local fallback；不可用即拒绝签名。验证限界：`main_tests.rs::apply_web_snapshot_marks_control_plane_snapshot_received` 仅断言 snapshot identity 入 app；`main_chain_status.rs` 内联 tests 断失联清除及 stale poll；`transfer_window.rs::submit_transfer` 缺 identity 的签名前 guard 仅静态核查，直接缺失值提交测试尚未定位，仍为 planned 待补验证，不视为通过。
+承接 [PRD-P2P-ITX-002][r5]。原字段模型明确 identity 不可 launcher-local fallback；不可用即拒绝签名。验证限界：`main_tests.rs::apply_web_snapshot_marks_control_plane_snapshot_received` 仅断言 snapshot identity 入 app；`main_chain_status.rs` 内联 tests 断失联清除及 stale poll；`transfer_window.rs::submit_transfer` 缺 identity 的签名前 guard 仅静态核查，直接缺失值提交测试尚未定位，仍为 planned 待补验证，不视为通过。
 
 <a id="itx-phase2-gate"></a>
 ### Phase 2+ 独立 fee/auth 执行设计审批边界
 
-承接 [PRD-P2P-ITX-003](mainchain-token-ideal-transaction.prd.md#itx-003)。保留 payer authorization/debit、sponsor allowance/revocation/abuse/audit、priority policy 与真实费用结算的独立前置设计。验证限界：人工核对 Explicit non-goals and future gate；未批准、未执行未来 payer/sponsor/priority 或结算行为。
+承接 [PRD-P2P-ITX-003][r7]。保留 payer authorization/debit、sponsor allowance/revocation/abuse/audit、priority policy 与真实费用结算的独立前置设计。验证限界：人工核对 Explicit non-goals and future gate；未批准、未执行未来 payer/sponsor/priority 或结算行为。
 
 ### 11.1 验证映射表
 
 | 上游 requirement / professional acceptance | 本设计条款 | 独立义务与失败边界 | 验证 source / 方法 | 本次结果与证据边界 | 未覆盖范围 |
 | --- | --- | --- | --- | --- | --- |
-| [PRD-P2P-ITX-001](mainchain-token-ideal-transaction.prd.md#itx-001) | [Phase 1 metadata 字段进入签名 payload，node-local 重建同形](#itx-signed-metadata) | Phase 1 metadata 字段进入签名 payload，node-local 重建同形 | [静态核对定位](../../../crates/oasis7_chain_runtime/src/host/transfer_submit_api_tests.rs)；`build_transfer_submit_action_payload_carries_v2_context_fields` 断言填入的 metadata 并验证 auth；`consensus_action_payload.rs::legacy_runtime_wrapper_preserves_contextual_v2_vector` 另有固定向量，不证明每字段变异拒绝矩阵 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
-| [PRD-P2P-ITX-001](mainchain-token-ideal-transaction.prd.md#itx-001) | [v2 context、expiry 与 quote metadata 的结构校验](#itx-validation) | v2 context、expiry 与 quote metadata 的结构校验 | [静态核对定位](../../../crates/oasis7_chain_runtime/src/host/transfer_submit_api_tests.rs)；`preflight_transfer_rejects_expired_v2_request` 断言 expired；`parse_transfer_submit_request_rejects_non_main_token_asset_id` 断言非法 asset；其余结构边界须单独核对源码/补证 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
-| [PRD-P2P-ITX-001](mainchain-token-ideal-transaction.prd.md#itx-001) | [提交 metadata 的 audit 展示及 quote 标识](#itx-surface) | 提交 metadata 的 audit 展示及 quote 标识 | [静态核对定位](../../../crates/oasis7_chain_runtime/src/host/transfer_submit_api_explorer_tests.rs)；`explorer_p0_blocks_txs_tx_search_queries_return_expected_payloads` 与 `explorer_p1_endpoints_return_expected_payloads` 断言 JSON metadata；UI label/quote wording/真实渲染仍未由此验收 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
-| [PRD-P2P-ITX-002](mainchain-token-ideal-transaction.prd.md#itx-002) | [live chain/network identity 与签名前 fail-fast](#itx-live-identity) | live chain/network identity 与签名前 fail-fast | planned；[客户端测试分层入口](../../../testing-manual.md) 与 [链端验签对照](../../../crates/oasis7_chain_runtime/src/host/transfer_submit_api_tests.rs)；原 egui 桌面端 `crates/oasis7_client_launcher/src/{main_tests.rs,main_chain_status.rs,transfer_window.rs}` 已随 #7419 移除，不再作为当前 `main` 实现或测试入口；当前 `main` 尚无等价客户端 UI 身份缓存与签名前缺身份 fail-fast 自动化回归（标记为未验证，要求仍保留，链端验签不代签客户端 UI/重启验收） | 未验证（原 egui 路径仅作历史追溯，须针对现行客户端入口补齐等价验证并绑定实际候选） | 不证明当前客户端 UI 身份刷新/签名前 fail-fast、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
-| [PRD-P2P-ITX-003](mainchain-token-ideal-transaction.prd.md#itx-003) | [Phase 2+ 独立 fee/auth 执行设计审批边界](#itx-phase2-gate) | Phase 2+ 独立 fee/auth 执行设计审批边界 | N/A；reason=本条只冻结尚未批准的 Phase 2+ 范围，当前不存在本条承诺的 payer/sponsor/priority 执行能力可验收；scope=仅未来 fee/auth execution 审批前置边界，不豁免 Phase 1 metadata 验证；owner_role=fee/auth 执行设计主责；evidence_ref=[既有 Phase 2+ gate](mainchain-token-ideal-transaction.prd.md#explicit-non-goals-and-future-gate)；re-evaluate=单独 fee/auth 执行模型获批或提出新增执行支持时重新建立实际测试映射 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
+| [PRD-P2P-ITX-001][r2] | [Phase 1 metadata 字段进入签名 payload，node-local 重建同形][r3] | Phase 1 metadata 字段进入签名 payload，node-local 重建同形 | [静态核对定位][r9]；`build_transfer_submit_action_payload_carries_v2_context_fields` 断言填入的 metadata 并验证 auth；`consensus_action_payload.rs::legacy_runtime_wrapper_preserves_contextual_v2_vector` 另有固定向量，不证明每字段变异拒绝矩阵 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
+| [PRD-P2P-ITX-001][r2] | [v2 context、expiry 与 quote metadata 的结构校验][r4] | v2 context、expiry 与 quote metadata 的结构校验 | [静态核对定位][r9]；`preflight_transfer_rejects_expired_v2_request` 断言 expired；`parse_transfer_submit_request_rejects_non_main_token_asset_id` 断言非法 asset；其余结构边界须单独核对源码/补证 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
+| [PRD-P2P-ITX-001][r2] | [提交 metadata 的 audit 展示及 quote 标识][r1] | 提交 metadata 的 audit 展示及 quote 标识 | [静态核对定位](../../../crates/oasis7_chain_runtime/src/host/transfer_submit_api_explorer_tests.rs)；`explorer_p0_blocks_txs_tx_search_queries_return_expected_payloads` 与 `explorer_p1_endpoints_return_expected_payloads` 断言 JSON metadata；UI label/quote wording/真实渲染仍未由此验收 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
+| [PRD-P2P-ITX-002][r5] | [live chain/network identity 与签名前 fail-fast][r6] | live chain/network identity 与签名前 fail-fast | planned；[客户端测试分层入口](../../../testing-manual.md) 与 [链端验签对照][r9]；原 egui 桌面端 `crates/oasis7_client_launcher/src/{main_tests.rs,main_chain_status.rs,transfer_window.rs}` 已随 #7419 移除，不再作为当前 `main` 实现或测试入口；当前 `main` 尚无等价客户端 UI 身份缓存与签名前缺身份 fail-fast 自动化回归（标记为未验证，要求仍保留，链端验签不代签客户端 UI/重启验收） | 未验证（原 egui 路径仅作历史追溯，须针对现行客户端入口补齐等价验证并绑定实际候选） | 不证明当前客户端 UI 身份刷新/签名前 fail-fast、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
+| [PRD-P2P-ITX-003][r7] | [Phase 2+ 独立 fee/auth 执行设计审批边界][r8] | Phase 2+ 独立 fee/auth 执行设计审批边界 | N/A；reason=本条只冻结尚未批准的 Phase 2+ 范围，当前不存在本条承诺的 payer/sponsor/priority 执行能力可验收；scope=仅未来 fee/auth execution 审批前置边界，不豁免 Phase 1 metadata 验证；owner_role=fee/auth 执行设计主责；evidence_ref=[既有 Phase 2+ gate](mainchain-token-ideal-transaction.prd.md#explicit-non-goals-and-future-gate)；re-evaluate=单独 fee/auth 执行模型获批或提出新增执行支持时重新建立实际测试映射 | 只读静态复核；未执行行为回归或验收，结果须绑定实际候选与场景 | 不证明当前在途实现、完整恢复、mainnet readiness、外部 custody 或产品端到端闭环 |
+
+[r1]: #itx-surface
+[r2]: mainchain-token-ideal-transaction.prd.md#itx-001
+[r3]: #itx-signed-metadata
+[r4]: #itx-validation
+[r5]: mainchain-token-ideal-transaction.prd.md#itx-002
+[r6]: #itx-live-identity
+[r7]: mainchain-token-ideal-transaction.prd.md#itx-003
+[r8]: #itx-phase2-gate
+[r9]: ../../../crates/oasis7_chain_runtime/src/host/transfer_submit_api_tests.rs
