@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::sha256::{Sha256, digest_to_hex};
+use crate::sha256::{Sha256, digest_to_hex, sha256_regular_file_fast};
 
 static STAGING_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -328,6 +328,9 @@ pub fn validate_cache_path(root: &Path, name: &str) -> Result<PathBuf, String> {
 }
 
 pub fn file_sha256_hex(path: &Path) -> Result<String, String> {
+    if let Some(digest) = sha256_regular_file_fast(path, None) {
+        return Ok(digest);
+    }
     let mut f = File::open(path).map_err(|e| format!("cannot open '{}': {e}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];

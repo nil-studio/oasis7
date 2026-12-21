@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::cargo_target_fs::parallel_map_try;
 use crate::json_lite::{JsonValue, jput, jput_str, parse_json_strict};
-use crate::sha256::{Sha256, digest_to_hex, json_escape, sha256_hex};
+use crate::sha256::{Sha256, digest_to_hex, json_escape, sha256_hex, sha256_regular_file_fast};
 use crate::test_bundle_delivery::{cmd_delivery_layout, cmd_pack_delivery, cmd_unpack_delivery};
 use crate::test_bundle_partition::ParsedBundle;
 use crate::test_bundle_runner::{cmd_filter_entries, cmd_run_shard};
@@ -312,6 +312,9 @@ pub(crate) fn stat_regular_file_size_and_mode(path: &Path) -> Result<(u64, u32),
 
 pub(crate) fn sha256_file_and_size(path: &Path) -> Result<(String, u64, u32), String> {
     let (expected_len, mode) = stat_regular_file_size_and_mode(path)?;
+    if let Some(digest) = sha256_regular_file_fast(path, Some(expected_len)) {
+        return Ok((digest, expected_len, mode));
+    }
     let mut file = File::open(path).map_err(|e| format!("cannot open '{}': {e}", path.display()))?;
     let (mut hasher, mut buf, mut total) = (Sha256::new(), [0u8; 64 * 1024], 0u64);
     loop {
