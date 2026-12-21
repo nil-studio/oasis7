@@ -136,6 +136,82 @@ fn native_exports_match_the_kernel_portion_of_the_legacy_archive() {
 }
 
 #[test]
+fn chunk_generation_inputs_are_required_even_when_the_world_uses_defaults() {
+    fn check<T>(value: &T)
+    where
+        T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let mut current = serde_json::to_value(value).unwrap();
+        assert_eq!(
+            current["chunk_runtime"],
+            serde_json::json!({
+                "world_seed": 0,
+                "asteroid_fragment_enabled": false,
+                "asteroid_fragment_seed_offset": 1,
+                "min_fragment_spacing_cm": null
+            })
+        );
+        current["chunk_runtime"]
+            .as_object_mut()
+            .unwrap()
+            .remove("min_fragment_spacing_cm");
+        assert_eq!(
+            &serde_json::from_value::<T>(current.clone()).unwrap(),
+            value
+        );
+        let cbor = serde_cbor::to_vec(&current).unwrap();
+        assert_eq!(&serde_cbor::from_slice::<T>(&cbor).unwrap(), value);
+
+        for field in [
+            "world_seed",
+            "asteroid_fragment_enabled",
+            "asteroid_fragment_seed_offset",
+        ] {
+            let mut missing = current.clone();
+            missing["chunk_runtime"]
+                .as_object_mut()
+                .unwrap()
+                .remove(field)
+                .unwrap();
+            let cbor = serde_cbor::to_vec(&missing).unwrap();
+            let json_error = serde_json::from_value::<T>(missing).unwrap_err();
+            let cbor_error = serde_cbor::from_slice::<T>(&cbor).unwrap_err();
+            assert!(json_error.to_string().contains(field), "{json_error}");
+            assert!(cbor_error.to_string().contains(field), "{cbor_error}");
+        }
+    }
+
+    let host = WorldKernel::new();
+    check(&host.snapshot());
+    check(&host.kernel_snapshot());
+    check(&host);
+    check(&host.state());
+    check(&oasis7_simulator::WorldKernel::new());
+}
+
+#[test]
+fn explicit_zero_offset_and_spacing_survive_chunk_restoration() {
+    let settings = oasis7_simulator::ChunkRuntimeConfig {
+        world_seed: 37,
+        asteroid_fragment_enabled: true,
+        asteroid_fragment_seed_offset: 0,
+        min_fragment_spacing_cm: Some(0),
+    };
+    let host = WorldKernel::with_model_and_chunk_runtime(
+        Default::default(),
+        Default::default(),
+        settings.clone(),
+    );
+    let json = host.snapshot().to_json().unwrap();
+    let snapshot = WorldSnapshot::from_json(&json).unwrap();
+    let restored = WorldKernel::from_snapshot(snapshot, host.journal_snapshot()).unwrap();
+    assert_eq!(restored.kernel_snapshot().chunk_runtime, settings);
+    let cbor = serde_cbor::to_vec(&restored).unwrap();
+    let direct: WorldKernel = serde_cbor::from_slice(&cbor).unwrap();
+    assert_eq!(direct.kernel_snapshot().chunk_runtime, settings);
+}
+
+#[test]
 fn direct_state_requires_explicit_chunk_and_ttl_in_all_readers() {
     use oasis7_simulator::{KernelState, WorldKernel as NativeKernel};
 
