@@ -49,8 +49,8 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
   let recoveryCancelOperation = null;
   const pendingCeremonies = new Map();
   const pendingActions = new Map();
-  async function request(path, body, method = body === undefined ? "GET" : "POST") {
-    if (body !== undefined) { const capabilities = await request("/capabilities"); csrf = capabilities.csrf_token; }
+  async function request(path, body, method = body === undefined ? "GET" : "POST", checkWrite) {
+    if (body !== undefined) { const capabilities = await request("/capabilities"); checkWrite?.(capabilities); csrf = capabilities.csrf_token; }
     const headers = { Accept: "application/json" };
     if (body !== undefined) { headers["Content-Type"] = "application/json"; headers["X-Oasis7-CSRF"] = csrf || ""; }
     let response;
@@ -246,6 +246,8 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
   return {
     clearImportedKey,
     async capabilities() { const result = await request("/capabilities"); csrf = result.csrf_token; return result; },
+    localOptions: (body, guard) => request("/local-identity/options", body, "POST", guard),
+    localComplete: (body, guard) => request("/local-identity/complete", body, "POST", guard),
     session: () => request("/session"),
     operation: (id) => request(`/operations/${encodeURIComponent(id)}`),
     credentials: () => listAll("/credentials", "credentials"),
