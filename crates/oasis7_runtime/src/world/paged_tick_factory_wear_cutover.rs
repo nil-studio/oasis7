@@ -330,7 +330,7 @@ where
                 .map_err(|err| match err {
                     RulePlanPrologueFailure::EventRoute(r) => r,
                     RulePlanPrologueFailure::Control(c) => EventRouteFailure::Fatal(c),
-                    RulePlanPrologueFailure::RuleAdapter(a) => match a.budget {
+                    RulePlanPrologueFailure::RuleAdapter(a) => match (*a).budget {
                         PaidRuleBudgetError::Control(c) => {
                             EventRouteFailure::Fatal(PagedActionError::Page(c))
                         }
