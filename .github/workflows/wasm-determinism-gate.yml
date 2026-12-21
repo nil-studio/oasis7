@@ -343,10 +343,16 @@ jobs:
               .parallel_worker_spawns == 0 and
               (. as $s | all(range(0; .steady_state_ticks);
                 . as $i | $s.host_ticks[$i] as $h |
+                ($h | [.resolve_ns, .envelope_ns, .recheck_ns, .read_point_ns, .freeze_ns,
+                       .prepare_call_ns, .decode_ns, .stage_ns, .fifo_ns, .settle_ns,
+                       .output_ns, .commit_ns, .batches, .artifact_bytes, .input_bytes,
+                       .canonical_request_bytes, .preparation_work_calls, .preparation_reserves,
+                       .sampled_work_calls, .sampled_work_ns] |
+                  all(.[]; type == "number" and . >= 0 and . == floor)) and
                 $h.batches == $s.worker_ticks[$i].calls and
                 $h.sampled_work_calls == ($h.preparation_work_calls / 1021 | floor) and
                 (if $h.batches == 0 then $h.prepare_call_ns == 0
-                 else $h.prepare_call_ns > 0 and $h.preparation_work_calls > 0 and
+                 else $h.prepare_call_ns > 0 and $h.artifact_bytes > 0 and $h.preparation_work_calls > 0 and
                       $h.canonical_request_bytes > $h.artifact_bytes end)))) and
             ([.scenarios[] | select(.scenario_id | test("^f8_factory_wear_r(0|256|257)_native_v0$")) |
               select(.steady_state_ticks == 16 and .batch_rows == 256 and .worker_spawns == 0) |
