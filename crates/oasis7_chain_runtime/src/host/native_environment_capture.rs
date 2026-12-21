@@ -95,5 +95,5 @@ mod tests;
 
 #[cfg(target_os = "linux")]
 #[path = "native_environment_capture_worker.rs"]
-#[cfg_attr(not(test), allow(dead_code))] // Awaiting the authorized Stage S1 worker entry (#9169).
+#[cfg_attr(not(test), allow(dead_code))] // Awaiting the authorized Stage S1 worker entry (#8601).
 pub(crate) mod worker;

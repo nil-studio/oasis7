@@ -3,7 +3,7 @@ use super::*;
 use crate::incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1};
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, PreparedGuard},
-    incremental_state::{StatePageWriter, StateWriteV1},
+    incremental_state::StatePageWriter,
 };
 fn invalid() -> ValueTreeError {
     ValueTreeError::Invalid("diplomacy scalar column/domain")
@@ -87,13 +87,10 @@ pub struct DiplomacyScalarChangeV1<'a> {
     pub max_current_payload_bytes: u64,
     pub max_pending_node_bytes: usize,
 }
-type Projection<'a> = (
-    [Option<Path>; 2],
-    [Option<MemberPayloadRefV1<'a>>; 2],
-    [Option<MemberPayloadRefV1<'a>>; 2],
-);
 impl<'a> DiplomacyScalarChangeV1<'a> {
-    fn project(&self) -> Result<Projection<'a>, WorldFieldOverlayErrorV1> {
+    fn project(
+        &self,
+    ) -> Result<super::members::ProjectedPathsAndPayloads<'a, 2>, WorldFieldOverlayErrorV1> {
         let spec = &profile::specs(self.field)[self.column.slot(self.field)?];
         if spec.dynamic {
             return Err(invalid().into());
@@ -134,155 +131,19 @@ pub fn change_qualified_diplomacy_scalar_v1<
     guard: &PreparedGuard,
     live: &ExecutionFence,
 ) -> Result<Option<ReservedValue<DiplomacyRecordQualificationV1>>, WorldFieldOverlayErrorV1> {
-    let field = change.field;
-    let cancel = &mut context.cancelled;
-    let error = &mut context.take_state_error;
-    context.transaction.contribute(|tx| {
-        tx.validate_guard(guard, live)?;
-        let (paths, old, new) = change.project()?;
-        if !tx.uses_budget(write.memory) {
-            return Err(invalid().into());
-        }
-        let _operation = write
-            .memory
-            .reserve(32 << 10, MemoryClass::Ordinary)
-            .map_err(ValueTreeError::Memory)?;
-        let mut keys: [Option<(WorldFieldKeyV1, u64)>; 2] = std::array::from_fn(|_| None);
-        let mut roots = [None; 2];
-        let (outer, child) = {
-            let mut combined = || cancel() || (write.cancelled)();
-            let mut records = InventoryValueReader {
-                values: &mut context.values,
-                key_work: context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: &mut combined,
-            };
-            let (outer, child) = access::current(
-                field,
-                change.id,
-                change.qualification,
-                tx,
-                &mut records,
-                error,
-            )?;
-            for (i, path) in paths.iter().enumerate() {
-                let Some(path) = path else { continue };
-                let key = path.overlay(field, &mut records)?;
-                let root = inner_tree::lookup(child, &key.0, &mut records)?;
-                match (old[i], root) {
-                    (Some(payload), Some(value)) => scalars::expected(
-                        payload,
-                        &value,
-                        &key,
-                        &mut records,
-                        change.max_current_payload_bytes,
-                    )?,
-                    (None, None) => {}
-                    _ => return Err(invalid().into()),
-                }
-                keys[i] = Some(key);
-                roots[i] = root;
-            }
-            (outer, child)
-        };
-        let mut mutations = Vec::with_capacity(2);
-        for (i, path) in paths.iter().enumerate() {
-            let Some(path) = path else { continue };
-            let unchanged = scalars::equal(old[i], new[i]);
-            if cancel() || (write.cancelled)() {
-                return Err(ValueTreeError::Cancelled.into());
-            }
-            if unchanged {
-                continue;
-            }
-            let key = keys[i].as_ref().unwrap();
-            let after = if let Some(payload) = new[i] {
-                let mut combined = MemberRecordWriteContext {
-                    sink: &mut *write.sink,
-                    memory: write.memory,
-                    io: &mut *write.io,
-                    key_work: &mut *write.key_work,
-                    limits: write.limits,
-                    cancelled: || cancel() || (write.cancelled)(),
-                };
-                let row = path.write(field, payload, &mut combined)?;
-                if row.field_key != key.0 {
-                    return Err(invalid().into());
-                }
-                Some(row.value_root)
-            } else {
-                None
-            };
-            if cancel() || (write.cancelled)() {
-                return Err(ValueTreeError::Cancelled.into());
-            }
-            mutations.push(StateWriteV1 {
-                key: key.0.as_bytes().to_vec(),
-                before: roots[i],
-                after,
-            });
-        }
-        if cancel() || (write.cancelled)() {
-            return Err(ValueTreeError::Cancelled.into());
-        }
-        if mutations.is_empty() {
-            return Ok(None);
-        }
-        mutations.sort_by(|a, b| a.key.cmp(&b.key));
-        let mut after = child.clone();
-        for mutation in mutations {
-            let key =
-                WorldFieldKeyV1::from_bytes(&mutation.key).map_err(ValueTreeError::Invalid)?;
-            let key = WorldFieldKeyV1::new(field.descriptor()?, key.kind, key.semantic_key)
-                .map_err(ValueTreeError::Invalid)?;
-            if key.as_bytes() != mutation.key {
-                return Err(invalid().into());
-            }
-            after = crate::incremental_record_tree::edit(
-                after,
-                &key,
-                (mutation.before, mutation.after),
-                &mut context.values,
-                write,
-                cancel,
-                crate::incremental_record_tree::RecordTreeWritePolicyV1 {
-                    max_pending_node_bytes: change.max_pending_node_bytes,
-                    labels: inner_tree::LABELS,
-                },
-            )?;
-        }
-        let row = {
-            let mut combined = MemberRecordWriteContext {
-                sink: &mut *write.sink,
-                memory: write.memory,
-                io: &mut *write.io,
-                key_work: &mut *write.key_work,
-                limits: write.limits,
-                cancelled: || cancel() || (write.cancelled)(),
-            };
-            let row = write_diplomacy_root_reference_v1(field, change.id, &after, &mut combined)?;
-            if row.field_key != outer {
-                return Err(invalid().into());
-            }
-            row
-        };
-        if cancel() || (write.cancelled)() {
-            return Err(ValueTreeError::Cancelled.into());
-        }
-        tx.write(
-            StateNamespaceV1::Business,
-            outer.as_bytes(),
-            Some(row.value_root),
-        )?;
-        let digest = WorldFieldKeyV1::from_bytes(outer.as_bytes())
-            .map_err(ValueTreeError::Invalid)?
-            .semantic_key
-            .ok_or_else(invalid)?;
-        let proof = access::mint(field, digest, &after, write.memory, MemoryClass::Ordinary)?;
-        if cancel() || (write.cancelled)() {
-            return Err(ValueTreeError::Cancelled.into());
-        }
-        Ok(Some(proof))
-    })
+    super::members::apply_qualified_diplomacy_projection_v1::<2, _, _, _, _, _, _, _>(
+        super::members::DiplomacyProjectedWriteSpecV1 {
+            field: change.field,
+            id: change.id,
+            qualification: change.qualification,
+            max_current_payload_bytes: change.max_current_payload_bytes,
+            max_pending_node_bytes: change.max_pending_node_bytes,
+            invalid,
+        },
+        || change.project(),
+        context,
+        write,
+        guard,
+        live,
+    )
 }
