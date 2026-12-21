@@ -69,7 +69,7 @@
 这些叶子将本专题的四类可独立失败义务映射到现有 DE 汇总标准，只表达产品可观察结果和证据边界，不复制 runtime/P2P 的字段、状态机或 schema。
 
 <a id="dwe-review-env"></a>
-> **共享缩写：** 三域权威 = [`world-runtime`](../../world-runtime/prd.md)/[`p2p`](../../p2p/prd.md)/[`testing`](../../testing/prd.md) PRD；`#5492` = 2026-11-06 `4c80cd13`。
+> **共享缩写：** 三域权威 = [`world-runtime`][r1]/[`p2p`][r2]/[`testing`][r3] PRD；`#5492` = 2026-11-06 `4c80cd13`。
 > **本节状态卡共同静态审读约定：** 四张状态卡均为 GitHub 固定源码只读静态审读（未运行业务、故障注入、模型、浏览器、部署或真人验收，测试/回归定义及 CI 汇总不代签执行通过），各卡入口、原验收条件与测试层级均保持原文不变。
 
 <a id="req-dwe-001"></a>
@@ -104,7 +104,7 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；唯一要求声明：[
 - Trace ID: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405
 - 适用范围：本条要求及对应 AC-DWE-002，保留原文入口、前置条件及测试层级。
 - 系统设计状态：已覆盖
-- 系统设计依据：[Runtime 待决接收](../../world-runtime/design.md#runtime-pending-design)已定义完整签名原件、admitted 身份、持久 owner/去重与保存边界，区分已知无效果、固定 continuation 和未知提交，并在恢复后按当前权限/资源/期限/manifest 重审；[API 目标映射](../../world-simulator/llm/external-agent-game-api.design.md#api-intent-results)与 [Viewer 接收](../../world-simulator/viewer/external-agent-world-view.design.md#view-intent-results)逐项保留真实处置和合法下一步。
+- 系统设计依据：[Runtime 待决接收](../../world-runtime/design.md#runtime-pending-design)已定义完整签名原件、admitted 身份、持久 owner/去重与保存边界，区分已知无效果、固定 continuation 和未知提交，并在恢复后按当前权限/资源/期限/manifest 重审；[API 目标映射][r4]与 [Viewer 接收][r5]逐项保留真实处置和合法下一步。
 - 设计依赖：Runtime 接收继续使用 [SR2 原件/准入/决定的持久合同](../../world-runtime/module/module-lifecycle.md#sr2-pending-admission-recovery)；通用字段/编码与原件 authority 不迁移到产品卡。
 - 设计验证方法：[GWSC PL01–03/07–09][dwe-ref-2]及 [IR01–03/06][dwe-ref-3]核持久前后、恢复条件变化/有效正例、固定原决定、未知、实际消费者与协议未支持；保留原 required/full 和根组合边界。
 - 设计核对出处：同 `#5492`（[审读约定](#dwe-review-env)）。
@@ -116,7 +116,7 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；唯一要求声明：[
 签名 intent 在 finality 不可用、陈旧或无法验证时必须保持可读的无效果待决；恢复后按当时有效权限和前置条件重新裁决，只有 committed receipt 才能更新玩家、Agent 或入口的世界结论。
 
 - 对应验收：[AC-DWE-002](#ac-dwe-002)。
-- 专业域权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)。
+- 专业域权威：[`doc/world-runtime/prd.md`][r1]、[`doc/p2p/prd.md`][r2]、[`doc/world-simulator/prd.md`][r6]、[`doc/testing/prd.md`][r3]。
 
 <a id="ac-dwe-002"></a>
 ### AC-DWE-002：待决请求恢复重审
@@ -133,7 +133,7 @@ finality 中断样例能区分仍待决、被拒绝/过期、须重新规划和�
 - Trace ID: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6
 - 适用范围：本条要求及对应 AC-DWE-003，保留原文入口、前置条件及测试层级。
 - 系统设计状态：已覆盖
-- 系统设计依据：[Runtime lineage 接收](../../world-runtime/design.md#runtime-lineage-design)已定义显式互斥与前驱校验、原 canonical 次序、winner 与已登记且仍待决成员的 loser 处置同事务发表、迟到成员不能再生效、拒绝/过期/无效果撤回只终止自身及独立并发；[API 原关系](../../world-simulator/llm/external-agent-game-api.design.md#api-intent-results)与 [Viewer 逐成员结果](../../world-simulator/viewer/external-agent-world-view.design.md#view-intent-results)保留当前读权、缺历史和原件归属。
+- 系统设计依据：[Runtime lineage 接收](../../world-runtime/design.md#runtime-lineage-design)已定义显式互斥与前驱校验、原 canonical 次序、winner 与已登记且仍待决成员的 loser 处置同事务发表、迟到成员不能再生效、拒绝/过期/无效果撤回只终止自身及独立并发；[API 原关系][r4]与 [Viewer 逐成员结果][r5]保留当前读权、缺历史和原件归属。
 - 设计依赖：Runtime 接收继续使用 [SR2 领域关系与原子发表合同](../../world-runtime/module/module-lifecycle.md#sr2-lineage-publication)；关系、字段和持久边界仍由原专业合同拥有。
 - 设计验证方法：[GWSC PL04–09][dwe-ref-2]及 [IR02–06][dwe-ref-3]核双序/同块、已知与迟到成员、独立有效正例、重复/冲突/重启及各消费者关系；保留原 LIN-01..04、required/full 和根组合边界。
 - 设计核对出处：同 `#5492`（[审读约定](#dwe-review-env)）。
@@ -162,7 +162,7 @@ Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；唯一要求声明：[
 - Trace ID: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc
 - 适用范围：本条要求及对应 AC-DWE-004，保留原文入口、前置条件及测试层级。
 - 系统设计状态：已覆盖
-- 系统设计依据：[Runtime 版本组合](../../world-runtime/design.md#runtime-version-design)已定义激活链及工件闭包、首次正式包含选版、普通 pending 与原决定恢复、跨版本互斥及历史原绑定；[GWSC 激活窗口方法](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-activation-combination)逐项给出可区分版本的独立预期、故障与消费者读回，保留最终 `test_tier_full`。补充局部依据：[builtin 工件身份](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)、[identity 完整性](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-identity-contract)；它们只承担原工件子范围。设计覆盖不表示真实激活、持久恢复、跨版本仲裁或 full 组合已经实现和运行。
+- 系统设计依据：[Runtime 版本组合](../../world-runtime/design.md#runtime-version-design)已定义激活链及工件闭包、首次正式包含选版、普通 pending 与原决定恢复、跨版本互斥及历史原绑定；[GWSC 激活窗口方法][dwe-ref-1]逐项给出可区分版本的独立预期、故障与消费者读回，保留最终 `test_tier_full`。补充局部依据：[builtin 工件身份](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)、[identity 完整性](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-identity-contract)；它们只承担原工件子范围。设计覆盖不表示真实激活、持久恢复、跨版本仲裁或 full 组合已经实现和运行。
 - 实现状态：部分实现
 - 实现与验证依据：FormalReadPublication 将当前 runtime manifest digest 与 canonical record 的 governing_manifest_digest 对照，不一致拒绝发布读面；版本/manifest 绑定已有真实局部实现。 [crates/oasis7/src/world_service/formal_read_service.rs L20-L49](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/world_service/formal_read_service.rs#L20-L49)；[crates/oasis7/src/runtime/world/release_manifest.rs L148-L259](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/release_manifest.rs#L148-L259)。测试定义：[crates/oasis7/src/world_service/formal_read_adapter_tests.rs L11-L74](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/world_service/formal_read_adapter_tests.rs#L11-L74)。[相关历史交付/跟踪 #4683](https://github.com/nil-studio/oasis7/pull/4683)；本轮仅静态审读，测试定义不等于执行通过，未取得本条全部适用验收的实际运行记录。
 - 基线：2026-10-17 `3c0a31a6`（[审读约定](#dwe-review-env)）。
@@ -215,7 +215,7 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 [`Agent 消费`](../../world-simulator/llm/continuous-agent-harness.prd.md#harness-infrastructure-consumer-matrix)、[`Agent join`](../../world-simulator/llm/continuous-agent-harness.design.md#harness-infrastructure-evidence-join)、[`Viewer 读回`](../../world-simulator/viewer/viewer-control-plane-split-live-playback.prd.md#viewer-infrastructure-readback-contract)、[`Viewer 捕获`](../../world-simulator/viewer/viewer-manual.manual.md#viewer-infrastructure-capture-receiver)、[`Viewer join`](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#viewer-infrastructure-evidence-join)接收跨读面结果；[equal-version MIG-01](../../testing/prd.md#qa-infrastructure-equal-version-negative)仅是已合并 H3 设计下 shape-valid `1→1` 的 planned/unexecuted semantic negative，预期拒绝、保持旧状态及零部分效果。它不代替四组 DWE、DE 或根 SC 的完整回链。
 
 <a id="dwe-trace-defaults"></a>
-> **表注（共同专业权威与 QA 证据约束）：** 下表四行均共同依托 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、Agent 与入口/Viewer 的 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md) 及 [`客户端启动器跨表面受控动作契约`](../../world-simulator/launcher/game-client-launcher-cross-surface-action-parity.prd.md)（其中 `REQ-DWE-001`～`003` 另共同联合 [`GWSC 负向矩阵`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-qa-negative-matrix) 与 [`GWSC 运行场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-runtime-scenarios)）；`验证证据` 列各 QA 场景族均指向 [`QA 场景`](../../testing/prd.md#qa-infrastructure-scene-families)，并统一由 [`QA 方法`](../../testing/design.md#qa-infrastructure-evidence-method) 与 [`环境与 verdict`](../../testing/prd.md#qa-infrastructure-tier-boundaries) 固定同候选 oracle/artifact/环境及未证明边界（原正文验收条件全部保留，链接不是执行证明）。
+> **表注（共同专业权威与 QA 证据约束）：** 下表四行均共同依托 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix)、[`doc/p2p/prd.md`][r2]、[`doc/testing/prd.md`][r3]、Agent 与入口/Viewer 的 [`doc/world-simulator/prd.md`][r6] 及 [`客户端启动器跨表面受控动作契约`](../../world-simulator/launcher/game-client-launcher-cross-surface-action-parity.prd.md)（其中 `REQ-DWE-001`～`003` 另共同联合 [`GWSC 负向矩阵`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-qa-negative-matrix) 与 [`GWSC 运行场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-runtime-scenarios)）；`验证证据` 列各 QA 场景族均指向 [`QA 场景`](../../testing/prd.md#qa-infrastructure-scene-families)，并统一由 [`QA 方法`](../../testing/design.md#qa-infrastructure-evidence-method) 与 [`环境与 verdict`](../../testing/prd.md#qa-infrastructure-tier-boundaries) 固定同候选 oracle/artifact/环境及未证明边界（原正文验收条件全部保留，链接不是执行证明）。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -227,3 +227,10 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 [dwe-ref-1]: ../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-activation-combination
 [dwe-ref-2]: ../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-pending-lineage-combination
 [dwe-ref-3]: ../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results
+
+[r1]: ../../world-runtime/prd.md
+[r2]: ../../p2p/prd.md
+[r3]: ../../testing/prd.md
+[r4]: ../../world-simulator/llm/external-agent-game-api.design.md#api-intent-results
+[r5]: ../../world-simulator/viewer/external-agent-world-view.design.md#view-intent-results
+[r6]: ../../world-simulator/prd.md

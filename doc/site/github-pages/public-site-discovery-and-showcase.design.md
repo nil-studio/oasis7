@@ -5,8 +5,8 @@
 - 文档审读基线：2026-10-16；`a8c7c97984839d32d6dac6013b16b307735482d2`；远程文档与首页源码阅读，无线上浏览器结论
 - 视觉补充基线：`62e1314368752726e85a050794c8f9b0dcebe123`；设计规格核对，无页面截图或动效实测
 - 历史设计起点：2026-10-14；`116c2e6d4f4891c316b305764a1f755a3005d3ae`
-- 上游产品：[`官网发现、玩法展示与持续关注 PRD`](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md)
-- 产品体验设计：[`配对产品 design`](../../product/player-entry-distribution/public-site-discovery-and-showcase.design.md)
+- 上游产品：[`官网发现、玩法展示与持续关注 PRD`][r7]
+- 产品体验设计：[`配对产品 design`][r8]
 - 专业入口：[`site PRD`](../prd.md)、[`当前布局与页面覆盖合同`](../design.md#homepage-layout-authority)、[`文件级索引`](../prd.index.md)
 
 <a id="paired-document-navigation"></a>
@@ -16,7 +16,7 @@
 
 | 产品需求 | 产品体验与视觉设计（设计师首读） | 系统实现设计（开发首读） |
 | --- | --- | --- |
-| [目标、范围与验收](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md) | [文案、布局、素材、分镜与交付物](../../product/player-entry-distribution/public-site-discovery-and-showcase.design.md) | [结构、状态、资源与验证](public-site-discovery-and-showcase.design.md) |
+| [目标、范围与验收][r7] | [文案、布局、素材、分镜与交付物][r8] | [结构、状态、资源与验证](public-site-discovery-and-showcase.design.md) |
 
 设计师从产品体验与视觉设计开始，再按需核对产品要求；开发者从系统实现设计开始，并回查上游体验。文件位置不改变上述职责，文档存在不表示实现或验收完成。
 
@@ -38,29 +38,29 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19；[REQ-SITE-DISCOVERY-001](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-001) | 首页解释玩家收益、Agent、资源压力及有效下一步 | [DES-SITE-ENTRY](#des-site-entry) | 产品/视觉；root 布局 | 不证明真人理解或游戏可玩 |
-| Trace refs: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19；[REQ-SITE-DISCOVERY-001](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-001) | 各决策位置有真实主次动作与适合读者的下一步 | [价值路径](#des-site-value-path) | 产品/视觉；root 布局 | 不证明真人理解或游戏可玩 |
-| Trace refs: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822；[REQ-SITE-DISCOVERY-002](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-002) | 同一案例的四步与素材性质一致；来源缺失不补假事实 | [DES-SITE-EVIDENCE](#des-site-evidence) | QA/玩法 owner；可公开原始材料 | 不接实时世界写/读服务 |
-| Trace refs: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822；[REQ-SITE-DISCOVERY-002](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-002) | 四步语义、行动主体及结果共用同一案例身份与来源 | [案例语义](#des-site-value-path) | QA/玩法 owner；可公开原始材料 | 不接实时世界写/读服务 |
-| Trace refs: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04；[REQ-SITE-DISCOVERY-003](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-003) | 稳定列表/详情/RSS、回访入口与纠正，分享不丢范围 | [DES-SITE-PUBLISHING](#des-site-publishing) | 内容 owner；公开口径 authority | 不做 CMS、订阅账户或投稿 |
-| Trace refs: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04；[REQ-SITE-DISCOVERY-003](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-003) | 文章直达、继续阅读及分享摘要与撤回状态一致 | [回访与分享](#des-site-return-sharing) | 内容 owner；公开口径 authority | 不做 CMS、订阅账户或投稿 |
-| Trace refs: O7-REQ-d23033f5-0d4d-40b6-8745-1374374af0c3；[REQ-SITE-DISCOVERY-004](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-004) | 版本、平台、成本及限制一致；下载与源码案例分流 | [DES-SITE-DOWNLOAD](#des-site-download) | 发行/Launcher；root 下载合同 | 不改安装器、签名或资产校验机制 |
-| Trace refs: O7-REQ-d23033f5-0d4d-40b6-8745-1374374af0c3；[REQ-SITE-DISCOVERY-004](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-004) | 下载候选与源码案例的条件、来源和已验证范围分离 | [预览适配](#des-site-preview-fit) | 发行/Launcher；root 下载合同 | 不改安装器、签名或资产校验机制 |
-| Trace refs: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae；[REQ-SITE-DISCOVERY-005](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005) | 小说导读与真实记录分离，失败/语言目标及分享身份正确 | [DES-SITE-STORY](#des-site-story) | 小说 owner；现有 reader 合同 | 不翻译或重写正文 |
-| Trace refs: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae；[REQ-SITE-DISCOVERY-005](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005) | 小说分享保留虚构性质与实际语言，并提供有效回链 | [回访与分享](#des-site-return-sharing) | 小说 owner；现有 reader 合同 | 不翻译或重写正文 |
-| Trace refs: O7-REQ-de38c7a9-3a48-418d-be60-2c527bc1e8eb；[REQ-SITE-DISCOVERY-006](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-006) | 双语、无 JS、窄屏/中宽/键盘/动效降级不丢主路径 | [DES-SITE-ACCESSIBILITY](#des-site-accessibility) | 视觉/QA；现有 S6 | 概念稿不代签浏览器/性能证据 |
-| Trace refs: O7-REQ-de38c7a9-3a48-418d-be60-2c527bc1e8eb；[REQ-SITE-DISCOVERY-006](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-006) | 页面局部样式、媒体预算及中宽适配保持可读性 | [视觉交付](#des-site-visual-delivery) | 视觉/QA；现有 S6 | 概念稿不代签浏览器/性能证据 |
-| Trace refs: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401；[REQ-SITE-DISCOVERY-007](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-007) | 原创静态主视觉、多屏连续感与可控制的轻量增强；效果及代价分别验证 | [沉浸交付](#des-site-immersion) | 视觉/产品/QA；原创素材及同候选浏览器 | 不保证主观转化、不新增 3D 引擎或游戏控制、不把概念接续当实机 |
-| Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[REQ-ENTRY-CANDIDATE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001) | 版本、日期、Release 说明、实际资产与 checksum 以同一候选快照原子更新；失败不混版 | [已有设计](#des-site-download) | 发行/QA/LiveOps 与对应产品 owner | 两 primary mode、跨域 QA/经济/恢复及完整 release gate 不由网站下载片段覆盖 |
-| Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff；[REQ-ENTRY-CLAIM-001](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001) | runtime_capture 绑定版本/场景/证据窗口与可公开来源；来源不足不背书运行事实 | [已有设计](#des-site-evidence) | 发行/QA/LiveOps 与对应产品 owner | 全渠道专业事实、QA verdict 和 LiveOps 审核闭包仍外部 |
-| Trace refs: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c；[REQ-ENTRY-CLAIM-002](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-002) | 同 URL 纠正/撤回同步 CN/EN、详情/摘要/RSS，回滚不复活错误正文 | [已有设计](#des-site-publishing) | 发行/QA/LiveOps 与对应产品 owner | 其他 active public surfaces、自动漂移检测与第三方缓存收回不在本设计 |
-| Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385；[REQ-ENTRY-CLAIM-003](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003) | concept/illustrative/runtime_capture 与小说类型分离，目标/概念不冒充真实运行来源 | [已有设计](#des-site-evidence) | 发行/QA/LiveOps 与对应产品 owner | 其他专业领域、非官网渠道及全部公开审核仍外部 |
+| Trace refs: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19；[REQ-SITE-DISCOVERY-001][r9] | 首页解释玩家收益、Agent、资源压力及有效下一步 | [DES-SITE-ENTRY](#des-site-entry) | 产品/视觉；root 布局 | 不证明真人理解或游戏可玩 |
+| Trace refs: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19；[REQ-SITE-DISCOVERY-001][r9] | 各决策位置有真实主次动作与适合读者的下一步 | [价值路径](#des-site-value-path) | 产品/视觉；root 布局 | 不证明真人理解或游戏可玩 |
+| Trace refs: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822；[REQ-SITE-DISCOVERY-002][r10] | 同一案例的四步与素材性质一致；来源缺失不补假事实 | [DES-SITE-EVIDENCE](#des-site-evidence) | QA/玩法 owner；可公开原始材料 | 不接实时世界写/读服务 |
+| Trace refs: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822；[REQ-SITE-DISCOVERY-002][r10] | 四步语义、行动主体及结果共用同一案例身份与来源 | [案例语义](#des-site-value-path) | QA/玩法 owner；可公开原始材料 | 不接实时世界写/读服务 |
+| Trace refs: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04；[REQ-SITE-DISCOVERY-003][r11] | 稳定列表/详情/RSS、回访入口与纠正，分享不丢范围 | [DES-SITE-PUBLISHING](#des-site-publishing) | 内容 owner；公开口径 authority | 不做 CMS、订阅账户或投稿 |
+| Trace refs: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04；[REQ-SITE-DISCOVERY-003][r11] | 文章直达、继续阅读及分享摘要与撤回状态一致 | [回访与分享](#des-site-return-sharing) | 内容 owner；公开口径 authority | 不做 CMS、订阅账户或投稿 |
+| Trace refs: O7-REQ-d23033f5-0d4d-40b6-8745-1374374af0c3；[REQ-SITE-DISCOVERY-004][r12] | 版本、平台、成本及限制一致；下载与源码案例分流 | [DES-SITE-DOWNLOAD](#des-site-download) | 发行/Launcher；root 下载合同 | 不改安装器、签名或资产校验机制 |
+| Trace refs: O7-REQ-d23033f5-0d4d-40b6-8745-1374374af0c3；[REQ-SITE-DISCOVERY-004][r12] | 下载候选与源码案例的条件、来源和已验证范围分离 | [预览适配](#des-site-preview-fit) | 发行/Launcher；root 下载合同 | 不改安装器、签名或资产校验机制 |
+| Trace refs: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae；[REQ-SITE-DISCOVERY-005][r13] | 小说导读与真实记录分离，失败/语言目标及分享身份正确 | [DES-SITE-STORY](#des-site-story) | 小说 owner；现有 reader 合同 | 不翻译或重写正文 |
+| Trace refs: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae；[REQ-SITE-DISCOVERY-005][r13] | 小说分享保留虚构性质与实际语言，并提供有效回链 | [回访与分享](#des-site-return-sharing) | 小说 owner；现有 reader 合同 | 不翻译或重写正文 |
+| Trace refs: O7-REQ-de38c7a9-3a48-418d-be60-2c527bc1e8eb；[REQ-SITE-DISCOVERY-006][r14] | 双语、无 JS、窄屏/中宽/键盘/动效降级不丢主路径 | [DES-SITE-ACCESSIBILITY](#des-site-accessibility) | 视觉/QA；现有 S6 | 概念稿不代签浏览器/性能证据 |
+| Trace refs: O7-REQ-de38c7a9-3a48-418d-be60-2c527bc1e8eb；[REQ-SITE-DISCOVERY-006][r14] | 页面局部样式、媒体预算及中宽适配保持可读性 | [视觉交付](#des-site-visual-delivery) | 视觉/QA；现有 S6 | 概念稿不代签浏览器/性能证据 |
+| Trace refs: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401；[REQ-SITE-DISCOVERY-007][r2] | 原创静态主视觉、多屏连续感与可控制的轻量增强；效果及代价分别验证 | [沉浸交付](#des-site-immersion) | 视觉/产品/QA；原创素材及同候选浏览器 | 不保证主观转化、不新增 3D 引擎或游戏控制、不把概念接续当实机 |
+| Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[REQ-ENTRY-CANDIDATE-001][r15] | 版本、日期、Release 说明、实际资产与 checksum 以同一候选快照原子更新；失败不混版 | [已有设计](#des-site-download) | 发行/QA/LiveOps 与对应产品 owner | 两 primary mode、跨域 QA/经济/恢复及完整 release gate 不由网站下载片段覆盖 |
+| Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff；[REQ-ENTRY-CLAIM-001][r16] | runtime_capture 绑定版本/场景/证据窗口与可公开来源；来源不足不背书运行事实 | [已有设计](#des-site-evidence) | 发行/QA/LiveOps 与对应产品 owner | 全渠道专业事实、QA verdict 和 LiveOps 审核闭包仍外部 |
+| Trace refs: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c；[REQ-ENTRY-CLAIM-002][r17] | 同 URL 纠正/撤回同步 CN/EN、详情/摘要/RSS，回滚不复活错误正文 | [已有设计](#des-site-publishing) | 发行/QA/LiveOps 与对应产品 owner | 其他 active public surfaces、自动漂移检测与第三方缓存收回不在本设计 |
+| Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385；[REQ-ENTRY-CLAIM-003][r18] | concept/illustrative/runtime_capture 与小说类型分离，目标/概念不冒充真实运行来源 | [已有设计](#des-site-evidence) | 发行/QA/LiveOps 与对应产品 owner | 其他专业领域、非官网渠道及全部公开审核仍外部 |
 
 现行[公开事实四层模型](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#public-claim-four-layer-model)和[下载完整性/升级](../../product/player-entry-distribution/prd.md#download-integrity-and-upgrade)被消费，不在本设计重新定义。
 
 ## 3. 历史设计起点与现行状态入口
 
-下表保留 2026-10-14 的问题基线，不是当前待办清单。既有静态实现及其未验证范围读取[产品功能状态](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-001)；本轮细化读取[单独范围][r1]，不把历史缺口、新设计与已实现能力混列为同一当前状态。
+下表保留 2026-10-14 的问题基线，不是当前待办清单。既有静态实现及其未验证范围读取[产品功能状态][r9]；本轮细化读取[单独范围][r1]，不把历史缺口、新设计与已实现能力混列为同一当前状态。
 
 | 对象/能力 | 当前状态（历史基线） | 目标状态 | 差距/假设 | 证据或 owner |
 | --- | --- | --- | --- | --- |
@@ -221,29 +221,29 @@ Release 元数据 -> 现有下载刷新层 -> 同候选版本/资产展示
 ## 11. 验证设计与可追溯性
 
 <a id="verification"></a>
-下表是验证方法与证据目标，不是执行结果。沿用 [testing-manual](../../../testing-manual.md) 的 Site/S6 和现有站点脚本；操作方法见[官网发现验证手册](public-site-discovery-validation.manual.md)。静态检查与故障回归分别由现有站点门禁和 `scripts/tests/site-discovery-browser.test.cjs` 承担；实际运行结果只在实施 PR 记录。本轮新增细化另按[补充验证](#refinement-verification)覆盖；007 按[沉浸验证](#immersion-verification)覆盖，不以既有脚本存在宣称新断言已实现。
+下表是验证方法与证据目标，不是执行结果。沿用 [testing-manual](../../../testing-manual.md) 的 Site/S6 和现有站点脚本；操作方法见[官网发现验证手册][r19]。静态检查与故障回归分别由现有站点门禁和 `scripts/tests/site-discovery-browser.test.cjs` 承担；实际运行结果只在实施 PR 记录。本轮新增细化另按[补充验证](#refinement-verification)覆盖；007 按[沉浸验证](#immersion-verification)覆盖，不以既有脚本存在宣称新断言已实现。
 
 ### 11.1 验证映射表
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-SITE-DISCOVERY-001](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-001) / AC-SITE-DISCOVERY-001 | [ENTRY](#des-site-entry) | 主路径/旧锚点/CNEN可达，玩家位置可理解 | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-01：同候选静态服务器，点开主次 CTA 和五个旧锚点；另做陌生访客观察并记录原话 | 实施 PR：浏览器/访客记录，绑定 source HEAD、语言和入口 | 自动化不能证明理解或可玩 |
-| [REQ-SITE-DISCOVERY-002](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-002) / AC-SITE-DISCOVERY-002 | [EVIDENCE](#des-site-evidence) | 类型/内容同属一案例，来源错误不升级，切换无世界写 | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-02：concept/illustrative/runtime_capture/缺来源样本；破坏图片、快速切步骤、延迟旧媒体；核对网络无世界/模型调用 | 实施 PR：fixture、断言、脱敏来源审查、当前版本截图 | fixture 不证明素材真实或运行结果 |
-| [REQ-SITE-DISCOVERY-003](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-003) / AC-SITE-DISCOVERY-003 | [PUBLISHING](#des-site-publishing) | 零/一/多/同时间排序、双语更正、撤回旧 URL/RSS | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-03：静态 fixture 和 XML 解析；核对 id/日期/范围/状态，撤回后详情/首页/列表/RSS同步 | 实施 PR：内容检查输出与页面证据 | 不证明外部缓存清除或活跃留存 |
-| [REQ-SITE-DISCOVERY-004](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-004) / AC-SITE-DISCOVERY-004 | [DOWNLOAD](#des-site-download) | 版本与实际资产同候选，不支持/超时有安全出口 | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-04：模拟 Release 成功/超时/缺asset/缺checksum/错误平台；核对无混版链接、last-known不称最新、无凭据框 | 实施 PR：同候选 mock API 与浏览器记录；实际资产另核实 | 不证明安装器安全、签名或发行就绪 |
-| [REQ-SITE-DISCOVERY-005](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005) / AC-SITE-DISCOVERY-005 | [STORY](#des-site-story) | 小说/运行记录区分，语言目标与 reader 恢复有效 | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-05：英文首访到中文小说；正常/空/404/超时/A→B迟到成功与失败；复用 root reader 用例 | 实施 PR：准确路由、请求身份与当前状态截图 | 不证明小说质量或具身玩法 |
-| [REQ-SITE-DISCOVERY-006](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-006) / AC-SITE-DISCOVERY-006 | [ACCESSIBILITY](#des-site-accessibility) | CN/EN/三视口/键盘/缩放/无JS/reduced-motion可用 | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-06：同候选按上述矩阵验证首页、两类列表/详情、小说入口；对比度与资源加载单独记录 | 实施 PR：真实浏览器截图、键盘路径、网络/性能结果 | 概念图不证明像素/无障碍/性能达标 |
-| [REQ-SITE-DISCOVERY-001](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-001) / AC-SITE-DISCOVERY-001 | [价值路径](#des-site-value-path) | 各决策位置有真实主次动作与适合读者的下一步 | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-01 的细化场景：同候选静态服务器，验证首页/案例/预览/文章直达的主次链接、旧锚点和项目子路径；关闭 JS 后重复任务，另记录访客原话 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | 自动化不证明理解或吸引力 |
-| [REQ-SITE-DISCOVERY-002](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-002) / AC-SITE-DISCOVERY-002 | [案例语义](#des-site-value-path) | 四步语义、行动主体及结果共用同一案例身份与来源 | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-02 的细化场景：同候选设置跨 record/版本混用、缺结果和未执行分支负例；检查四步次序及主体；网络不出现模型/世界请求 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | fixture 不证明原始材料真实 |
-| [REQ-SITE-DISCOVERY-003](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-003) / AC-SITE-DISCOVERY-003 | [回访与分享](#des-site-return-sharing) | 文章直达、继续阅读及分享摘要与撤回状态一致 | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-03 的细化场景：同候选测试空列表、文章直达、RSS 与相关回链；撤回后核对正文/OG/封面，模拟分享取消或复制失败 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | 不证明第三方缓存清除或回访增长 |
-| [REQ-SITE-DISCOVERY-004](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-004) / AC-SITE-DISCOVERY-004 | [预览适配](#des-site-preview-fit) | 下载候选与源码案例的条件、来源和已验证范围分离 | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-04 的细化场景：同候选 mock Release：旧版有验证而新版无验证、案例版本不同、缺资产/未知平台；核对 unknown 与条件分流 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | 不代签安装或游戏目标 |
-| [REQ-SITE-DISCOVERY-005](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005) / AC-SITE-DISCOVERY-005 | [回访与分享](#des-site-return-sharing) | 小说分享保留虚构性质与实际语言，并提供有效回链 | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-05 的细化场景：同候选从英文入口进入中文小说；检查正文/分享身份、无译文处理、reader 失败与返回路径 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | 不证明小说质量或新增翻译 |
-| [REQ-SITE-DISCOVERY-006](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-006) / AC-SITE-DISCOVERY-006 | [视觉交付](#des-site-visual-delivery) | 页面局部样式、媒体预算及中宽适配保持可读性 | [官网发现验证手册](public-site-discovery-validation.manual.md)：S6-DISC-06 的细化场景：同候选核对三视口及 768–1024px、中英/200% 缩放/键盘/无 JS/减少动效/损坏图片；记录实际资源传输 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | 概念稿不证明性能或无障碍达标 |
-| [REQ-SITE-DISCOVERY-007](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-007) / AC-SITE-DISCOVERY-007 | [IMMERSION](#des-site-immersion) | 静态冲击、连续视觉身份、可控增强与资源代价 | [官网发现验证手册](public-site-discovery-validation.manual.md)：复用外部浏览器环境和真人观察方法，按本设计第 13.3 节扩充同候选静态/增强/暂停/失败、多屏录像与性能对比；不声明现有脚本已覆盖新增场景 | 实施 PR：版本、素材身份、截图、录像、网络/性能和原话分别记录 | 不证明主观转化或运行世界 |
-| Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[REQ-ENTRY-CANDIDATE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001) | [已有设计](#des-site-download) | 版本、日期、Release 说明、实际资产与 checksum 以同一候选快照原子更新；失败不混版 | [官网验证手册](public-site-discovery-validation.manual.md)：S6-DISC-04，按原 fixture/同候选浏览器方法核对；仅本行网站子范围 | PR 记录来源审查与适用页面/负例结果，不由链接代替执行 | 两 primary mode、跨域 QA/经济/恢复及完整 release gate 不由网站下载片段覆盖；本次未运行 |
-| Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff；[REQ-ENTRY-CLAIM-001](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001) | [已有设计](#des-site-evidence) | runtime_capture 绑定版本/场景/证据窗口与可公开来源；来源不足不背书运行事实 | [官网验证手册](public-site-discovery-validation.manual.md)：S6-DISC-02，按原 fixture/同候选浏览器方法核对；仅本行网站子范围 | PR 记录来源审查与适用页面/负例结果，不由链接代替执行 | 全渠道专业事实、QA verdict 和 LiveOps 审核闭包仍外部；本次未运行 |
-| Trace refs: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c；[REQ-ENTRY-CLAIM-002](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-002) | [已有设计](#des-site-publishing) | 同 URL 纠正/撤回同步 CN/EN、详情/摘要/RSS，回滚不复活错误正文 | [官网验证手册](public-site-discovery-validation.manual.md)：S6-DISC-03，按原 fixture/同候选浏览器方法核对；仅本行网站子范围 | PR 记录来源审查与适用页面/负例结果，不由链接代替执行 | 其他 active public surfaces、自动漂移检测与第三方缓存收回不在本设计；本次未运行 |
-| Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385；[REQ-ENTRY-CLAIM-003](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003) | [已有设计](#des-site-evidence) | concept/illustrative/runtime_capture 与小说类型分离，目标/概念不冒充真实运行来源 | [官网验证手册](public-site-discovery-validation.manual.md)：S6-DISC-02，按原 fixture/同候选浏览器方法核对；仅本行网站子范围 | PR 记录来源审查与适用页面/负例结果，不由链接代替执行 | 其他专业领域、非官网渠道及全部公开审核仍外部；本次未运行 |
+| [REQ-SITE-DISCOVERY-001][r9] / AC-SITE-DISCOVERY-001 | [ENTRY](#des-site-entry) | 主路径/旧锚点/CNEN可达，玩家位置可理解 | [官网发现验证手册][r19]：S6-DISC-01：同候选静态服务器，点开主次 CTA 和五个旧锚点；另做陌生访客观察并记录原话 | 实施 PR：浏览器/访客记录，绑定 source HEAD、语言和入口 | 自动化不能证明理解或可玩 |
+| [REQ-SITE-DISCOVERY-002][r10] / AC-SITE-DISCOVERY-002 | [EVIDENCE](#des-site-evidence) | 类型/内容同属一案例，来源错误不升级，切换无世界写 | [官网发现验证手册][r19]：S6-DISC-02：concept/illustrative/runtime_capture/缺来源样本；破坏图片、快速切步骤、延迟旧媒体；核对网络无世界/模型调用 | 实施 PR：fixture、断言、脱敏来源审查、当前版本截图 | fixture 不证明素材真实或运行结果 |
+| [REQ-SITE-DISCOVERY-003][r11] / AC-SITE-DISCOVERY-003 | [PUBLISHING](#des-site-publishing) | 零/一/多/同时间排序、双语更正、撤回旧 URL/RSS | [官网发现验证手册][r19]：S6-DISC-03：静态 fixture 和 XML 解析；核对 id/日期/范围/状态，撤回后详情/首页/列表/RSS同步 | 实施 PR：内容检查输出与页面证据 | 不证明外部缓存清除或活跃留存 |
+| [REQ-SITE-DISCOVERY-004][r12] / AC-SITE-DISCOVERY-004 | [DOWNLOAD](#des-site-download) | 版本与实际资产同候选，不支持/超时有安全出口 | [官网发现验证手册][r19]：S6-DISC-04：模拟 Release 成功/超时/缺asset/缺checksum/错误平台；核对无混版链接、last-known不称最新、无凭据框 | 实施 PR：同候选 mock API 与浏览器记录；实际资产另核实 | 不证明安装器安全、签名或发行就绪 |
+| [REQ-SITE-DISCOVERY-005][r13] / AC-SITE-DISCOVERY-005 | [STORY](#des-site-story) | 小说/运行记录区分，语言目标与 reader 恢复有效 | [官网发现验证手册][r19]：S6-DISC-05：英文首访到中文小说；正常/空/404/超时/A→B迟到成功与失败；复用 root reader 用例 | 实施 PR：准确路由、请求身份与当前状态截图 | 不证明小说质量或具身玩法 |
+| [REQ-SITE-DISCOVERY-006][r14] / AC-SITE-DISCOVERY-006 | [ACCESSIBILITY](#des-site-accessibility) | CN/EN/三视口/键盘/缩放/无JS/reduced-motion可用 | [官网发现验证手册][r19]：S6-DISC-06：同候选按上述矩阵验证首页、两类列表/详情、小说入口；对比度与资源加载单独记录 | 实施 PR：真实浏览器截图、键盘路径、网络/性能结果 | 概念图不证明像素/无障碍/性能达标 |
+| [REQ-SITE-DISCOVERY-001][r9] / AC-SITE-DISCOVERY-001 | [价值路径](#des-site-value-path) | 各决策位置有真实主次动作与适合读者的下一步 | [官网发现验证手册][r19]：S6-DISC-01 的细化场景：同候选静态服务器，验证首页/案例/预览/文章直达的主次链接、旧锚点和项目子路径；关闭 JS 后重复任务，另记录访客原话 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | 自动化不证明理解或吸引力 |
+| [REQ-SITE-DISCOVERY-002][r10] / AC-SITE-DISCOVERY-002 | [案例语义](#des-site-value-path) | 四步语义、行动主体及结果共用同一案例身份与来源 | [官网发现验证手册][r19]：S6-DISC-02 的细化场景：同候选设置跨 record/版本混用、缺结果和未执行分支负例；检查四步次序及主体；网络不出现模型/世界请求 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | fixture 不证明原始材料真实 |
+| [REQ-SITE-DISCOVERY-003][r11] / AC-SITE-DISCOVERY-003 | [回访与分享](#des-site-return-sharing) | 文章直达、继续阅读及分享摘要与撤回状态一致 | [官网发现验证手册][r19]：S6-DISC-03 的细化场景：同候选测试空列表、文章直达、RSS 与相关回链；撤回后核对正文/OG/封面，模拟分享取消或复制失败 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | 不证明第三方缓存清除或回访增长 |
+| [REQ-SITE-DISCOVERY-004][r12] / AC-SITE-DISCOVERY-004 | [预览适配](#des-site-preview-fit) | 下载候选与源码案例的条件、来源和已验证范围分离 | [官网发现验证手册][r19]：S6-DISC-04 的细化场景：同候选 mock Release：旧版有验证而新版无验证、案例版本不同、缺资产/未知平台；核对 unknown 与条件分流 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | 不代签安装或游戏目标 |
+| [REQ-SITE-DISCOVERY-005][r13] / AC-SITE-DISCOVERY-005 | [回访与分享](#des-site-return-sharing) | 小说分享保留虚构性质与实际语言，并提供有效回链 | [官网发现验证手册][r19]：S6-DISC-05 的细化场景：同候选从英文入口进入中文小说；检查正文/分享身份、无译文处理、reader 失败与返回路径 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | 不证明小说质量或新增翻译 |
+| [REQ-SITE-DISCOVERY-006][r14] / AC-SITE-DISCOVERY-006 | [视觉交付](#des-site-visual-delivery) | 页面局部样式、媒体预算及中宽适配保持可读性 | [官网发现验证手册][r19]：S6-DISC-06 的细化场景：同候选核对三视口及 768–1024px、中英/200% 缩放/键盘/无 JS/减少动效/损坏图片；记录实际资源传输 | 实施 PR：source HEAD、语言、入口、fixture 与实际结果；未执行项如实保留 | 概念稿不证明性能或无障碍达标 |
+| [REQ-SITE-DISCOVERY-007][r2] / AC-SITE-DISCOVERY-007 | [IMMERSION](#des-site-immersion) | 静态冲击、连续视觉身份、可控增强与资源代价 | [官网发现验证手册][r19]：复用外部浏览器环境和真人观察方法，按本设计第 13.3 节扩充同候选静态/增强/暂停/失败、多屏录像与性能对比；不声明现有脚本已覆盖新增场景 | 实施 PR：版本、素材身份、截图、录像、网络/性能和原话分别记录 | 不证明主观转化或运行世界 |
+| Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；[REQ-ENTRY-CANDIDATE-001][r15] | [已有设计](#des-site-download) | 版本、日期、Release 说明、实际资产与 checksum 以同一候选快照原子更新；失败不混版 | [官网验证手册][r19]：S6-DISC-04，按原 fixture/同候选浏览器方法核对；仅本行网站子范围 | PR 记录来源审查与适用页面/负例结果，不由链接代替执行 | 两 primary mode、跨域 QA/经济/恢复及完整 release gate 不由网站下载片段覆盖；本次未运行 |
+| Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff；[REQ-ENTRY-CLAIM-001][r16] | [已有设计](#des-site-evidence) | runtime_capture 绑定版本/场景/证据窗口与可公开来源；来源不足不背书运行事实 | [官网验证手册][r19]：S6-DISC-02，按原 fixture/同候选浏览器方法核对；仅本行网站子范围 | PR 记录来源审查与适用页面/负例结果，不由链接代替执行 | 全渠道专业事实、QA verdict 和 LiveOps 审核闭包仍外部；本次未运行 |
+| Trace refs: O7-REQ-f71ac2e9-1586-44af-89b7-e98ff364e70c；[REQ-ENTRY-CLAIM-002][r17] | [已有设计](#des-site-publishing) | 同 URL 纠正/撤回同步 CN/EN、详情/摘要/RSS，回滚不复活错误正文 | [官网验证手册][r19]：S6-DISC-03，按原 fixture/同候选浏览器方法核对；仅本行网站子范围 | PR 记录来源审查与适用页面/负例结果，不由链接代替执行 | 其他 active public surfaces、自动漂移检测与第三方缓存收回不在本设计；本次未运行 |
+| Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385；[REQ-ENTRY-CLAIM-003][r18] | [已有设计](#des-site-evidence) | concept/illustrative/runtime_capture 与小说类型分离，目标/概念不冒充真实运行来源 | [官网验证手册][r19]：S6-DISC-02，按原 fixture/同候选浏览器方法核对；仅本行网站子范围 | PR 记录来源审查与适用页面/负例结果，不由链接代替执行 | 其他专业领域、非官网渠道及全部公开审核仍外部；本次未运行 |
 
 文档阶段适用的现有命令为 `./scripts/doc-governance-check.sh`、`./scripts/readme-link-check.sh` 与 `git diff --check`；实际是否运行、范围和结果只写 PR。若环境无法克隆或运行全仓门禁，如实保留未执行，而不是用局部链接检查冒充全量 PASS。
 
@@ -408,3 +408,17 @@ canonical 使用已配置的公开站点与真实路由；同语言详情有自�
 [r4]: ../design.md#story-reader-design
 [r5]: #des-site-return-sharing
 [r6]: #des-site-value-path
+
+[r7]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md
+[r8]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.design.md
+[r9]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-001
+[r10]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-002
+[r11]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-003
+[r12]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-004
+[r13]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005
+[r14]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-006
+[r15]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001
+[r16]: ../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001
+[r17]: ../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-002
+[r18]: ../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003
+[r19]: public-site-discovery-validation.manual.md

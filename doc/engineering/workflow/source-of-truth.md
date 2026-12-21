@@ -92,7 +92,7 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；跨层要求按[追踪
 开发者随 PR 完成适用单测及无外部依赖集成测试（覆成功/拒绝/恢复，预期来自需求/合同/独立基线，不凭成功日志或同源生成预期判定）；命令与构建复用见 [testing-manual.md](../../../testing-manual.md) 与[本地 Rust 反馈](../../../testing-manual.md#local-rust-feedback)。
 
 <a id="local-rust-validation"></a>
-**普通开发任务的本地 Rust 验证：** 普通开发默认不在本地跑重型 Rust 构建（大依赖 `cargo check/test/build/clippy`、不带 `--dry-run` 的 `check-local.py --profile affected`、全量 workspace 或 required/full 套件，尤其在新建或云端冷 `target/` 工作区），交由当前 PR CI 验证；开发者负责补齐测试、通过 `check-local.py --profile affected --dry-run` 核对 CI 选测覆盖并修复失败。本地优先做源码/diff 自检、格式与轻量预检（`check-local.py --profile quick`、适用文档与边界检查）；仅最小定向复现定位、验证 CI 无法覆盖的环境或用户明确要求时在最小包/目标范围内本地构建。CI 未完成不得宣称通过。
+**普通开发任务的本地 Rust 验证：** 普通开发默认不在本地跑重型 Rust 构建或耗时 `> 5 min`（`300s`）的测试脚本与构建（含大依赖 `cargo check/test/build/clippy`、不带 `--dry-run` 的 `check-local.py --profile affected`、全量 workspace 或 required/full 套件，尤其在新建或云端冷 `target/` 工作区），统一交由当前 PR CI 验证；开发者负责补齐测试、通过 `check-local.py --profile affected --dry-run` 核对 CI 选测覆盖并修复失败。本地优先做源码/diff 自检、格式与轻量预检（`check-local.py --profile quick`、适用文档与边界检查）；仅最小定向复现定位、验证 CI 无法覆盖的环境或用户明确要求时在最小包/单测过滤器范围内按需本地运行（除用户明确要求或普通 CI 无法提供的专项真实环境验收外，单次本地测试脚本与构建严禁超过 `5 min`）。CI 未完成不得宣称通过。
 
 **CI 分层、选测与安全边界：**
 - **分层与精确选测：** 普通 PR 快速反馈、关键改动定向加测、`main` 每四小时完整回归（[CI 专业要求](../../testing/ci/ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)）。选测覆盖增删改、重命名两端、依赖、features、生成输入、共享配置与锁文件；未登记路径按[未登记路径门禁](../../testing/ci/ci-tiered-execution.prd.md#ci-unknown-inputs)直接失败。`required-gate` 以 `always` 汇总所有选中必要任务，全部真实成功才通过。
@@ -126,7 +126,7 @@ Trace refs: O7-REQ-45815c91-fc25-43b0-b91b-e0ec221b6a20；本节落实[语言与
 
 暂停合入限制须在 PR/入口可见（PR 带有 `do-not-merge` / `hold` / `implementation:paused` 标签或正文 `Merge-Hold: active` 时由 `scripts/check-pr-boundaries.sh` 物理阻断且不被 `pr-boundary-override` 绕过），仅用户或已授权主体可解除。合入前核对当前 source HEAD、全部必需检查（`required-gate` 与 `Slice, Scope-Lock & Architecture Ring Gate`）、已解决的评审线程、适用评审、冲突与用户限制；走受保护 Squash 路径并绑定 `--match-head-commit`，禁止 `--admin` 或伪造成功绕过门禁。
 
-CI 等待单次调用[静默等待器](../../scripts/design.md)，按返回状态继续任务（若宿主将长耗时命令转入后台任务，立即结束当前轮等待完成通知，禁止循环调用 `gh pr checks`、`sleep` 或任务状态轮询）；失败时优先依据其有界 `log_excerpt` 诊断，确需补查日志时按错误关键字截取片段，禁止拉取或转发全量原始日志。该工具不代替本节的合入前核对。
+CI 等待强制统一单次调用[静默等待器](../../scripts/design.md)（`python3 scripts/governance/wait-pr-ci.py --pr <PR> --head-sha <SHA> --json`），按返回状态继续任务（若宿主将长耗时命令转入后台任务，立即结束当前轮等待完成通知；严禁使用 `gh run watch` 与 `gh pr checks --watch` 刷屏重绘，严禁循环调用 `gh pr checks`、`sleep` 或任务状态轮询）；失败时优先依据其有界 `log_excerpt` 诊断，确需补查日志时按错误关键字截取片段，禁止拉取或转发全量原始日志。该工具不代替本节的合入前核对。
 
 <a id="ci-priority-label"></a>
 ### 4.3 受控 CI 快车道标签（`ci-priority` 与 `ci-hotfix`）

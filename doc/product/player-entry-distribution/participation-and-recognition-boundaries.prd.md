@@ -73,7 +73,7 @@ Trace ID: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5
 - 验收：[AC-ENTRY-PART-001](#ac-entry-part-001)
 - 适用范围：贡献信号从收到、核验到记录/关闭与批准/执行的独立状态。
 - 系统设计状态：已覆盖
-- 系统设计依据：[各实际渠道的受理与独立状态](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-intake-source)、[不可变决定与当前资格](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-decision-lifecycle)、[批准到原执行的唯一接收](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-distribution-consumer)及[玩家反馈/回访](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-feedback-recovery)组合承接原范围、证据/无证据、状态、blocker 和下一步；收到、审核、批准、对外签发与真实执行分别表达，入口和标签不授予世界权益。
+- 系统设计依据：[各实际渠道的受理与独立状态](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-intake-source)、[不可变决定与当前资格][r8]、[批准到原执行的唯一接收][r9]及[玩家反馈/回访][r10]组合承接原范围、证据/无证据、状态、blocker 和下一步；收到、审核、批准、对外签发与真实执行分别表达，入口和标签不授予世界权益。
 - 设计验证方法：[RI01 受理](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-01-intake)、[RI03 评分边界](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-03-scoring)、[RI04 决定][r2]、[RI05 执行][r1]及[RI06 反馈][r3]保留独立 expected 与真正结果。
 - 实现状态：部分实现
 - 实现与验证依据：PR intake 导入已交付（显式请求进入 `ready`/`deferred` 等导入状态，`ready` 仅生成 draft、缺字段为 `deferred`，未填批准/实际发放字段，未自动付款或授予世界权益）：[intake 独立状态与 draft/deferred 输出](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/readme_reward_pr_intake_lib.py#L150-L232)、[ready 只生成 draft 的回归定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/scripts/readme-reward-pr-intake-import-smoke.sh#L20-L64)、[审查/批准/实际分发列独立](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/readme/governance/readme-limited-preview-contributor-reward-ledger.md#L20-L26)。
@@ -95,7 +95,7 @@ Trace ID: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a
 - 验收：[AC-ENTRY-PART-002](#ac-entry-part-002)
 - 适用范围：重复、跨渠道、重试、撤回、失效及窗口关闭时的来源、去重和处置。
 - 系统设计状态：已覆盖
-- 系统设计依据：[同成果稳定主项与归属](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-contribution-identity)、[失证后的当前决定与历史](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-decision-lifecycle)、[同一有效分配族/在途原件](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-distribution-consumer)、[反馈与关闭后回访](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-feedback-recovery)及[完整有限读取](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-bounds)承接跨渠道/重连/换 handle/窗口去重、不可变 trace、证据可用性、当前 hold 与无隐性债务；本地 hold 不虚构撤回已可能外发的付款原件。
+- 系统设计依据：[同成果稳定主项与归属](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-contribution-identity)、[失证后的当前决定与历史][r8]、[同一有效分配族/在途原件][r9]、[反馈与关闭后回访][r10]及[完整有限读取](../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-bounds)承接跨渠道/重连/换 handle/窗口去重、不可变 trace、证据可用性、当前 hold 与无隐性债务；本地 hold 不虚构撤回已可能外发的付款原件。
 - 设计验证方法：[RI02 去重](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-02-dedup)、[RI04 失证与决定][r2]、[RI05 原执行恢复][r1]及[RI06 窗口/反馈/容量][r3]分别核正常、单变量反例与恢复。
 - 实现状态：部分实现
 - 实现与验证依据：已核 `PR/body → build_result → 逐 entry ledger row → stdout` 及历史人工 approved/pending round（程序保留来源和部分处置原因，但每 entry append、PR 号命名不具同贡献跨渠道唯一性，人工 unique/exclusion 只证明该轮决定，不以普通 auth nonce 或合同去重冒充参与认可去重）：[import-entry](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-import.py#L67-L114)、[intake](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme_reward_pr_intake_lib.py#L150-L232)、[scan](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L104-L153)、[scan-output](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/scripts/readme-reward-pr-intake-round-scan.py#L204-L361)、[actual-round](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-ledger-round-2026-04-13.md#L3-L24)、[actual-pending](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/doc/readme/governance/readme-limited-preview-contributor-reward-distribution-closure-round-2026-04-13.md#L3-L30)。
@@ -153,3 +153,7 @@ Trace ID: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a
 [r5]: #entry-part-shared-baselines
 [r6]: ../../testing/prd.md
 [r7]: ../../../README.md
+
+[r8]: ../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-decision-lifecycle
+[r9]: ../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-distribution-consumer
+[r10]: ../../readme/governance/contributor-recognition-intake-and-review.design.md#recognition-feedback-recovery

@@ -1,12 +1,13 @@
 use crate::social::{
     SocialAdjudicationDecision, SocialChallengeState, SocialEdgeLifecycleState, SocialEdgeState,
-    SocialFactImpactQuote, SocialFactLifecycleState, SocialFactState, SocialStake,
+    SocialFactImpactQuote, SocialFactLifecycleState, SocialFactState, SocialQuoteView, SocialStake,
 };
 
 use super::super::types::{PPM_BASE, ResourceOwner, ResourceStock, WorldEventId, WorldTime};
 use super::WorldKernel;
 use super::types::{RejectReason, WorldEventKind};
 
+mod native_quotes;
 mod publish_quote;
 mod stake_returns;
 
@@ -96,6 +97,33 @@ impl WorldKernel {
                 .to_string(),
         })
     }
+}
+
+impl<'a, F> SocialQuoteView<'a, F>
+where
+    F: Fn(&ResourceOwner) -> Option<std::borrow::Cow<'a, ResourceStock>>,
+{
+    pub fn new(model: Option<&'a crate::WorldModel>, owner_stock: F) -> Self {
+        Self {
+            facts: model.map(|model| &model.social_facts),
+            edges: model.map(|model| &model.social_edges),
+            owner_stock,
+        }
+    }
+
+    fn require_stock(
+        &self,
+        owner: &ResourceOwner,
+    ) -> Result<std::borrow::Cow<'a, ResourceStock>, RejectReason> {
+        (self.owner_stock)(owner).ok_or_else(|| match owner {
+            ResourceOwner::Agent { agent_id } => RejectReason::AgentNotFound {
+                agent_id: agent_id.clone(),
+            },
+            ResourceOwner::Location { location_id } => RejectReason::LocationNotFound {
+                location_id: location_id.clone(),
+            },
+        })
+    }
 
     pub fn quote_adjudicate_social_fact(
         &self,
@@ -107,13 +135,13 @@ impl WorldKernel {
         // Keep the quote validation in the same order as the production action:
         // owner, notes, fact, challenge, and party authorization.  The quote
         // only borrows state, so it cannot consume or settle either stake.
-        self.ensure_owner_exists(adjudicator)?;
+        self.require_stock(adjudicator)?;
         let notes = notes.trim();
         if notes.is_empty() {
             return social_rule_denied("social adjudication notes cannot be empty");
         }
 
-        let Some(fact) = self.model.social_facts.get(&fact_id) else {
+        let Some(fact) = self.facts.and_then(|facts| facts.get(&fact_id)) else {
             return social_rule_denied(format!("social fact not found: {fact_id}"));
         };
         let Some(challenge) = fact.challenge.as_ref() else {
@@ -183,13 +211,13 @@ impl WorldKernel {
         fact_id: u64,
         reason: &str,
     ) -> Result<SocialFactImpactQuote, RejectReason> {
-        self.ensure_owner_exists(actor)?;
+        self.require_stock(actor)?;
         let reason = reason.trim();
         if reason.is_empty() {
             return social_rule_denied("social revoke reason cannot be empty");
         }
 
-        let Some(fact) = self.model.social_facts.get(&fact_id) else {
+        let Some(fact) = self.facts.and_then(|facts| facts.get(&fact_id)) else {
             return social_rule_denied(format!("social fact not found: {fact_id}"));
         };
         if fact.actor != *actor {
@@ -221,7 +249,7 @@ impl WorldKernel {
             social_affected_relationships(&fact.schema_id, &fact.subject, fact.object.as_ref());
         let mut active_edge_ids = Vec::new();
         let mut inactive_edge_ids = Vec::new();
-        for edge in self.model.social_edges.values() {
+        for edge in self.edges.into_iter().flat_map(|edges| edges.values()) {
             if !edge.backing_fact_ids.contains(&fact_id) {
                 continue;
             }
@@ -295,9 +323,9 @@ impl WorldKernel {
         backing_fact_ids: &[u64],
         ttl_ticks: Option<u64>,
     ) -> Result<SocialFactImpactQuote, RejectReason> {
-        self.ensure_owner_exists(declarer)?;
-        self.ensure_owner_exists(from)?;
-        self.ensure_owner_exists(to)?;
+        self.require_stock(declarer)?;
+        self.require_stock(from)?;
+        self.require_stock(to)?;
 
         let schema_id = schema_id.trim();
         let relation_kind = relation_kind.trim();
@@ -314,7 +342,7 @@ impl WorldKernel {
             return social_rule_denied("social edge backing_fact_ids cannot be empty");
         }
         for fact_id in backing_fact_ids {
-            let Some(fact) = self.model.social_facts.get(fact_id) else {
+            let Some(fact) = self.facts.and_then(|facts| facts.get(fact_id)) else {
                 return social_rule_denied(format!("social backing fact missing: {fact_id}"));
             };
             if !fact.supports_backing() {
@@ -349,6 +377,9 @@ impl WorldKernel {
             ),
         })
     }
+}
+
+impl WorldKernel {
     #[expect(clippy::too_many_arguments, reason = "stable social seam")]
     pub(super) fn apply_publish_social_fact(
         &mut self,
@@ -581,7 +612,10 @@ impl WorldKernel {
             ));
         }
 
-        if let Err(reason) = self.ensure_social_fact_stake_returns_fit(&fact) {
+        let stake_returns = self
+            .social_quotes()
+            .ensure_social_fact_stake_returns_fit(&fact);
+        if let Err(reason) = stake_returns {
             self.model.social_facts.insert(fact_id, fact);
             return WorldEventKind::ActionRejected { reason };
         }

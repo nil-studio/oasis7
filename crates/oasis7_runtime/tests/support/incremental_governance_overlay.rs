@@ -5,8 +5,10 @@ use oasis7_runtime::incremental_field_overlay::{
 #[macro_use]
 #[path = "incremental_overlay_noop_harness.rs"]
 mod noop_harness;
-fn state_error(e: oasis7_distfs::incremental_page_store::PageStoreError) -> ValueTreeError {
-    use oasis7_distfs::incremental_page_store::PageStoreError as E;
+fn state_error(
+    e: oasis7_distfs_incremental::incremental_page_store::PageStoreError,
+) -> ValueTreeError {
+    use oasis7_distfs_incremental::incremental_page_store::PageStoreError as E;
     match e {
         E::Memory(error) => ValueTreeError::Memory(error),
         E::ResourceLimited(reason) => ValueTreeError::ResourceLimited(reason),

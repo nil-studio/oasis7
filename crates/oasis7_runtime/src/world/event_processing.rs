@@ -75,6 +75,7 @@ mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;
 mod action_to_event_policy_contract;
 pub(in crate::world) mod action_to_event_policy_contract_rejection;
+mod collect_data_command;
 mod core_policy_root;
 mod main_token;
 pub(in crate::world) use main_token::evaluate_monetary;

@@ -1,6 +1,6 @@
 //! Shared literal-key/source-Serde oracle verification helpers.
 //! Never calls the visitor, schema enum, semantic encoder, ledger encoder, or member writer under test.
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
+use oasis7_distfs_incremental::incremental_page_store::{IncrementalPageStore, PageIoBudget};
 use oasis7_formal_protocol::{
     incremental_execution::RootSetV1,
     incremental_record_root::RecordRootRefV1,

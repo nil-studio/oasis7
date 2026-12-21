@@ -152,6 +152,51 @@ pub(super) fn runtime_state_to_simulator_model(
     model
 }
 
+/// Follow the same first-insertion rule as runtime_state_to_simulator_model.
+/// A location stake may belong to the seed, a sidecar location, or a location
+/// synthesized by the first Runtime agent at that position.
+pub(super) fn runtime_location_stock<'a>(
+    state: &crate::runtime::WorldState,
+    sidecar: &RuntimeLlmSidecar,
+    seed_model: Option<&'a WorldModel>,
+    location_id: &str,
+) -> Option<std::borrow::Cow<'a, oasis7_simulator::ResourceStock>> {
+    use std::borrow::Cow;
+    let seeded = |id: &str| seed_model.and_then(|model| model.locations.get(id));
+    if let Some(location) = seeded(location_id) {
+        return Some(Cow::Borrowed(&location.resources));
+    }
+    // A later seeded agent can point at an ID first supplied by an earlier
+    // agent. Retain only those positions, never a second copy of their stock.
+    let mut added = BTreeMap::new();
+    for (agent_id, cell) in &state.agents {
+        let pos = cell.state.pos;
+        let seed_id = seed_model
+            .and_then(|model| model.agents.get(agent_id))
+            .map(|agent| &agent.location_id);
+        if seed_id.is_some_and(|id| added.get(id) == Some(&pos)) {
+            continue;
+        }
+        let assigned = seed_id
+            .and_then(|id| seeded(id))
+            .filter(|location| location.pos == pos);
+        let (id, stock) = if let Some(location) = assigned {
+            (location.id.clone(), Cow::Borrowed(&location.resources))
+        } else if let Some(location) = seed_location_for_runtime_agent(sidecar, agent_id, pos) {
+            (location.id, Cow::Owned(location.resources))
+        } else {
+            (location_id_for_pos(pos), Cow::Owned(Default::default()))
+        };
+        if id == location_id {
+            return Some(stock);
+        }
+        if seeded(&id).is_none() {
+            added.entry(id).or_insert(pos);
+        }
+    }
+    None
+}
+
 fn runtime_agent_activity_to_simulator_projection(
     activity: &crate::runtime::AgentActivityV1,
 ) -> AgentActivityProjectionV1 {
@@ -174,7 +219,7 @@ fn runtime_agent_activity_to_simulator_projection(
     }
 }
 
-fn seed_location_for_runtime_agent(
+pub(super) fn seed_location_for_runtime_agent(
     sidecar: &RuntimeLlmSidecar,
     agent_id: &str,
     pos: crate::geometry::GeoPos,

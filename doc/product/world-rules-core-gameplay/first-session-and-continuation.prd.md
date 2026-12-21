@@ -229,7 +229,7 @@
 > - **基线 `B-e27f`（2026-10-17）**：需求固定 PR #4844 `5d03f1fcda523b071c2d75f634165af344ca7b6b`、实现固定 `main` `e27f4d990bc4d481097c003ff75afc582fd8f65d` 逐 Git blob 复验（仅当前仓库默认/内置及已审正式路径，不含未提供的线上自定义 artifact）。
 > - **基线 `B-d0b1`（2026-10-18）**：固定 `d0b1a039c2056c2f13703093862582984c7c3601` 逐文件 Git blob 与行号核对（core 拆分与存储合入不作为业务完成证明）。
 > - **基线 `B-4c80`（2026-11-06）**：固定 `4c80cd131adb1b3a37323a42bad847c2d7836ce2` 核对目标设计增量，原实现与历史证据保持不变。
-> - **基线 `B-68fc`（2026-12-19）**：固定可玩性飞轮设计（[#9825](https://github.com/nil-studio/oasis7/pull/9825) `0ac84a5d`、[#9832](https://github.com/nil-studio/oasis7/pull/9832) `ebd251c9`）及已合入 `main` 的五项子单交付（[#9835][r10] `3801f568`、[#9836][r11] `bfca99aa`、[#9837][r4] `ecfcf94e`、[#9838][r5] `6c44d05c`、[#9839](https://github.com/nil-studio/oasis7/issues/9839) `68fc13ec`），仅同步已落库代码与 CI 确定性回归子范围，不代签剩余子单（#9840）或 L4/L5 体验验收。
+> - **基线 `B-68fc`（2026-12-19）**：固定可玩性飞轮设计（[#9825](https://github.com/nil-studio/oasis7/pull/9825) `0ac84a5d`、[#9832](https://github.com/nil-studio/oasis7/pull/9832) `ebd251c9`）及已合入 `main` 的五项子单交付（[#9835][r10] `3801f568`、[#9836][r11] `bfca99aa`、[#9837][r4] `ecfcf94e`、[#9838][r5] `6c44d05c`、[#9839](https://github.com/nil-studio/oasis7/issues/9839) `68fc13ec`），仅同步已落库代码与 CI 确定性回归子范围（#9840 中 #10234 `553af0d9` 已落冲突检查点补给池与宣战跑道报价，仍不代签 #9840 剩余范围或 L4/L5 体验验收）。
 
 <a id="req-first-industrial-001"></a>
 #### REQ-FIRST-INDUSTRIAL-001：推荐前的安全可行性

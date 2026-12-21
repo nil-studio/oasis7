@@ -130,7 +130,7 @@ canonical 替代不是对原请求的静默自动执行。存在一个或多个�
 
 替代动作只能继承原请求中仍有效且覆盖该替代目标、作用范围与后果的授权；超出部分必须取得新的明确授权。若候选已过期、授权或世界前置发生变化、玩家拒绝，或不存在安全候选，原请求与候选均保持无世界效果，并返回变化原因和下一次可决策点。并发确认、重连或重试至多产生一次 receipt 支持的结果；原请求、所选替代与最终结果之间保留可审计关联，但该关联不是重复执行或扩大权限的凭据。
 
-本产品层只定义上述玩家承诺和端到端边界；玩法动作粒度由 [`doc/game/prd.md`](../../game/prd.md) 与其核心玩法骨架拥有，物理/执行真值由 `world-runtime`，表现真值由 `world-simulator` 的对应专业域文档拥有。
+本产品层只定义上述玩家承诺和端到端边界；玩法动作粒度由 [`doc/game/prd.md`][r1] 与其核心玩法骨架拥有，物理/执行真值由 `world-runtime`，表现真值由 `world-simulator` 的对应专业域文档拥有。
 
 <a id="measurable-physical-truth-contract"></a>
 
@@ -240,7 +240,7 @@ depletion 与 replenishment 必须延续同一 source 历史，而不是把客�
 
 #### 从采集/补充到首个可消费账本输入的 handoff
 
-首个可消费账本输入必须沿一条可追溯的来源链形成：`extraction/replenishment → refinement → source-to-ledger handoff → first canonical consumable ledger input`。这里的“形成”不是把采集结果、精炼结果或一条推荐直接当作下游库存；只有来源/精炼效果已按专业合同结算、handoff 按适用的账本与物流规则完成、实际数量和损耗可对账，并取得当前阶段的适用性结论后，批次才可作为下游 canonical input。产品层只冻结这条玩家可理解的因果边界；这些权威边界由 [`M4 industrial resource flow contract`](../../world-simulator/m4/industrial-resource-flow-contract.prd.md)、`world-runtime` 与相关 Recipe/Product/Factory 专业合同联合界定：M4 负责材料账本/类型标签、handoff 与领域适用性语义，world-runtime 负责 receipt/event/schema、转移/结算顺序与当前实现状态，Recipe/Product/Factory 合同负责各自 profile 的输入/输出适用性及能力声明；本节不新增字段或实现完成声明。
+首个可消费账本输入必须沿一条可追溯的来源链形成：`extraction/replenishment → refinement → source-to-ledger handoff → first canonical consumable ledger input`。这里的“形成”不是把采集结果、精炼结果或一条推荐直接当作下游库存；只有来源/精炼效果已按专业合同结算、handoff 按适用的账本与物流规则完成、实际数量和损耗可对账，并取得当前阶段的适用性结论后，批次才可作为下游 canonical input。产品层只冻结这条玩家可理解的因果边界；这些权威边界由 [`M4 industrial resource flow contract`][r2]、`world-runtime` 与相关 Recipe/Product/Factory 专业合同联合界定：M4 负责材料账本/类型标签、handoff 与领域适用性语义，world-runtime 负责 receipt/event/schema、转移/结算顺序与当前实现状态，Recipe/Product/Factory 合同负责各自 profile 的输入/输出适用性及能力声明；本节不新增字段或实现完成声明。
 
 玩家可以在提交前比较当前专业合同真实支持的采集/补充、减量、换来源/地点、等待补充、先恢复电力、精炼至目标或最小合法量、调运/等待容量和延期路径，并读到来源、预计实际产出/损耗、成本、目标账本/用途、第一配方关联、主要 blocker 与下一次复查点；确认后仍须按当前权威状态重新校验。玩家不能把 preview、推荐、已接受、精炼中、来源账本中的库存或在途承诺当作已到达、适用或已消耗的 canonical input，不能直接写入/改写目标账本、绕过 owner/权限/规格/容量、按材料名称猜测适用性，或以客户端/Agent 重试复制采集、精炼、转移、到达和首个 input sink。没有专业合同支持的自动补充、免费转换、静默降级、隐式改道或全额退款不得作为可选动作。
 
@@ -265,7 +265,7 @@ depletion 与 replenishment 必须延续同一 source 历史，而不是把客�
 
 #### 调运（`TransferMaterial`）的报价、在途与到达边界
 
-当来源账本中的材料需要跨站点、跨区域或跨账本支撑当前配方/稳定产线时，产品层把 `TransferMaterial` 收束为一条可追溯的 source → edge → destination handoff；玩家承诺、可比较动作与反馈边界由产品层和 [`gameplay top-level design`](../../game/gameplay/gameplay-top-level-design.prd.md) 拥有，M4 拥有材料账本、handoff、适用性与物流等工业领域语义，`world-runtime` 拥有 event/receipt/job/replay、identity/schema 以及当前执行事实。提交前的 `logistics_transfer_quote` / `transfer_impact_preview` 必须是只读、确定且带条件的当前快照，至少让玩家看见 `submission_feasible`、可调运上限、来源前后可用量、目的地预计到达量、预计损耗/预计收到量、到达 tick/`ready_at`、在途量与容量、有效优先级及理由；当前配方缺口和推荐动作只能作为上下文派生读面，不新增第二套 runtime quote authority。
+当来源账本中的材料需要跨站点、跨区域或跨账本支撑当前配方/稳定产线时，产品层把 `TransferMaterial` 收束为一条可追溯的 source → edge → destination handoff；玩家承诺、可比较动作与反馈边界由产品层和 [`gameplay top-level design`][r3] 拥有，M4 拥有材料账本、handoff、适用性与物流等工业领域语义，`world-runtime` 拥有 event/receipt/job/replay、identity/schema 以及当前执行事实。提交前的 `logistics_transfer_quote` / `transfer_impact_preview` 必须是只读、确定且带条件的当前快照，至少让玩家看见 `submission_feasible`、可调运上限、来源前后可用量、目的地预计到达量、预计损耗/预计收到量、到达 tick/`ready_at`、在途量与容量、有效优先级及理由；当前配方缺口和推荐动作只能作为上下文派生读面，不新增第二套 runtime quote authority。
 
 玩家必须能在确认前比较专业合同真实支持的 `submit_transfer`、`wait_for_transit_capacity`、`reduce_amount_or_source_materials`、改走本地/替代来源与延期/重新规划。报价不预留材料、不占用吞吐、不推进 tick 或账本；提交时按当前权威库存、距离/路线、容量、权限、优先级与目标账本重新校验。任一前置漂移、报价过期或无可执行容量都只能原子拒绝且不扣材料、不生成部分在途货物，并说明旧报价失效与下一次可决策点；不得静默降额、后台重试或自动改道。
 
@@ -275,7 +275,7 @@ depletion 与 replenishment 必须延续同一 source 历史，而不是把客�
 
 #### 原材料批次时效、质量漂移与仓储保管
 
-材料到达目的账本不等于其质量永远有效。每个材料/产品 profile 必须声明自身属于 `stable` 或 `time/environment-sensitive`：`stable` 批次在等待、运输和有界 buffer 保管期间不因时间自动失效，但仍受新的权威规格、owner、账本或污染/损坏事实约束；`time/environment-sensitive` 批次则必须声明适用的有效性边界、保管/运输条件与重新验证点。材料批次、profile、质量/规格适用性与 custody 语义的专业 authority 是 [`M4 industrial resource flow contract`](../../world-simulator/m4/industrial-resource-flow-contract.prd.md)；`world-runtime` 继续拥有事件、schema、权威状态、时间与当前实现状态，产品层只冻结玩家承诺，不成为第二套 schema authority。未声明或 legacy profile 在完成显式 admission/backfill 前一律视为 `unknown`，并在首个 input sink、WIP、稳定进度或奖励前 fail closed；不能由本段文字、材料名称、客户端缓存或 Agent 推断为 `stable`、可用或已完成 backfill。该分类只定义产品结果语义，不规定所有材料都要衰减。
+材料到达目的账本不等于其质量永远有效。每个材料/产品 profile 必须声明自身属于 `stable` 或 `time/environment-sensitive`：`stable` 批次在等待、运输和有界 buffer 保管期间不因时间自动失效，但仍受新的权威规格、owner、账本或污染/损坏事实约束；`time/environment-sensitive` 批次则必须声明适用的有效性边界、保管/运输条件与重新验证点。材料批次、profile、质量/规格适用性与 custody 语义的专业 authority 是 [`M4 industrial resource flow contract`][r2]；`world-runtime` 继续拥有事件、schema、权威状态、时间与当前实现状态，产品层只冻结玩家承诺，不成为第二套 schema authority。未声明或 legacy profile 在完成显式 admission/backfill 前一律视为 `unknown`，并在首个 input sink、WIP、稳定进度或奖励前 fail closed；不能由本段文字、材料名称、客户端缓存或 Agent 推断为 `stable`、可用或已完成 backfill。该分类只定义产品结果语义，不规定所有材料都要衰减。
 
 材料在 source/refinement settlement 时必须保留可追溯的质量 provenance：批次身份、材料 profile、实际数量、规格/品质证据、owner/账本、结算与当前 custody 的权威锚点，以及与 parent receipt 的 lineage。运输、转入/转出 buffer、保管条件改变或重新验证都不能就地改写 parent receipt；只能在声明的 custody segment 上产生链接的状态/decision 或处置 receipt，并保留已发生的数量、损耗和责任。仓储容量、占用和保管义务属于真实的 batch/custody 状态，不能因 surface 显示、重连或“等待”而免费释放或隐藏。
 
@@ -458,7 +458,7 @@ Checkpoint 只关闭一次 immutable review segment，不追加、不重开，�
 
 无副作用的 ScheduleRecipe 排程预览始终可以解释已识别候选的 available/blocked/unknown 前置、缺失事实与恢复路径；未知投入、产出或耗时只能标为 unknown，不伪造可执行报价。只有取得权威的 active/作用域内 restricted recipe 结果，并在 fresh state 证明 factory fit、原料适用、物流、power 与 terminal 前置后，才可提交并形成排程承诺或不可逆结果；首次排产接受仍不等于首次生产，任何生产奖励/能力里程碑都必须至少等待一次 production receipt。目标随后只按 profile 声明的完成边界推进：`production-only` 的首产物目标由匹配 production receipt 完成一次，稳定窗口只推进独立的 `production-stable` 里程碑，terminal-admission/delivery 还须取得匹配的 delivery/terminal settlement receipt。缺少可用 recipe 或其准入证据时必须保持 blocked/unknown，不能自动挑选同名配方、把建设成本当作 recipe 解锁，或以“工厂已建成”打开下一目标。
 
-当前目标必须按 profile 声明的完成边界判定：`production-only` 的匹配 production receipt 完成一次首产物目标并标为 `produced/undelivered`；独立稳定条件成立后才升级为 `production-stable/undelivered`，不得重复目标完成或奖励，不得减少交付需求或发放 delivery/terminal 奖励；声明 terminal admission/delivery 为因果条件的目标，只有其 purpose/recipient、数量与适用性由匹配的 delivery/settlement receipt 结算后才可完成。结算后若存在多个真实可达方向，玩家可以比较继续稳定当前能力、扩展/服务需求、合法换线或延期中的候选；候选的节奏、价值和数值取舍由 [`gameplay top-level design`](../../game/gameplay/gameplay-top-level-design.prd.md) 拥有，本产品层只要求每个候选说明第一动作、关键输入/工厂/物流前置、机会成本、主要风险、预计新选择或区域用途与回退路径。没有安全候选时必须明确停止并给出下一次决策点，不能自动生成新目标或把重复生产包装成成长。
+当前目标必须按 profile 声明的完成边界判定：`production-only` 的匹配 production receipt 完成一次首产物目标并标为 `produced/undelivered`；独立稳定条件成立后才升级为 `production-stable/undelivered`，不得重复目标完成或奖励，不得减少交付需求或发放 delivery/terminal 奖励；声明 terminal admission/delivery 为因果条件的目标，只有其 purpose/recipient、数量与适用性由匹配的 delivery/settlement receipt 结算后才可完成。结算后若存在多个真实可达方向，玩家可以比较继续稳定当前能力、扩展/服务需求、合法换线或延期中的候选；候选的节奏、价值和数值取舍由 [`gameplay top-level design`][r3] 拥有，本产品层只要求每个候选说明第一动作、关键输入/工厂/物流前置、机会成本、主要风险、预计新选择或区域用途与回退路径。没有安全候选时必须明确停止并给出下一次决策点，不能自动生成新目标或把重复生产包装成成长。
 
 若原料适用性、工厂能力、配方授权、物流边/容量、电力、终端 owner/资格或交付条件阻塞当前目标，目标保持 blocked 并沿同一 root 显示最早根因、仍占用/已损失价值和真实可用的恢复动作；不得静默换配方、改道、降规格或转移终端。改变 factory、recipe、输入来源、边或 terminal purpose 等产出因果内容时，必须建立 parent-linked 新目标/候选并从 `W=0` 重新计数；同一计划的修复只保留 root continuation。每次处置、交付或目标完成至多生效一次，重连、Agent retry、重复提交和 replay 只能返回相同结果。
 
@@ -609,7 +609,7 @@ Checkpoint 只关闭一次 immutable review segment，不追加、不重开，�
 - 社会关系、组织、市场与制度可以在权限、治理和 anti-abuse 边界内产生有限涌现，但不会因此获得绕过权威规则的能力。世界保持持久、开放式演化，不要求强制终局。
 - 系统性危机只能在受治理、可审计的 containment 边界内限制扩散并保护基本连续性；恢复必须留在同一权威世界时间线中，由玩家、Agent、组织或区域项目按既有资源、权限、治理、反滥用与申诉边界推进。containment 或恢复不得 reset 世界、追溯改写已确认因果、跳过申诉、选择性 bailout，或把局部运维/管理员操作包装成世界恢复；受影响主体必须能读到触发事实、作用范围、当前限制、恢复/申诉路径与下一步。
 - 玩家前台始终围绕一个当前主目标：系统基于权威世界状态给出可达推荐与“继续”路径，玩家只在阶段性方向、主动换向或实际影响共同资源/权限的事项上作出必要选择。目标作用域、canonical 转译、资源/权限校验、共同治理、反支配与审计是后台护栏，只在实质改变当前选择时以原因和替代路径出现；不得把它们扩张为逐动作的表单或确认负担。
-- 当前不支持的细粒度请求必须转换为 canonical 可执行替代动作；没有安全替代时明确停止并说明下一次可决策点。具体规则、确定性执行、Agent 行为与网络/治理合同分别由 [`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md) 与 [`doc/p2p/prd.md`](../../p2p/prd.md) 维护。
+- 当前不支持的细粒度请求必须转换为 canonical 可执行替代动作；没有安全替代时明确停止并说明下一次可决策点。具体规则、确定性执行、Agent 行为与网络/治理合同分别由 [`doc/game/prd.md`][r1]、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/world-simulator/prd.md`](../../world-simulator/prd.md) 与 [`doc/p2p/prd.md`](../../p2p/prd.md) 维护。
 
 ### Kernel、治理参数、制度模块与 Agent strategy 的分层边界
 
@@ -687,7 +687,7 @@ Trace ID: O7-REQ-112440b1-da55-4443-b513-58dbf9056511
 - 系统设计依据：[固定派生](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#32-seed-派生)、[双级预算核对](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#53-resource-ledger)；覆盖同一生成上下文和现有 fragment/chunk 账本，初始几何与消费后余额分别恢复。
 - 实现状态：部分实现
 - 实现与验证依据：2026-10-18固定源码只读复核：Simulator真实生成fragment/profile/budget并写入chunk total/remaining，Simulator manifest读取现有账本；generated sidecar能加载此模型。Runtime普通资源manifest仍使用独立runtime-starter预算与runtime-agent引用；正式外部检查点可保留已有资源材料，故不能仅凭普通派生或Simulator局部测试认定全部正式来源已统一或全部未实现。 定位：[Simulator生成与预算写入](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_simulator/src/init.rs#L584-L725)；[Simulator账本投影](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_simulator/src/chain_resource.rs#L23-L128)；[sidecar加载](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7/src/viewer/runtime_live/support.rs#L435-L458)；[Runtime资源派生](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/chain_resource.rs#L21-L103)；[独立starter预算](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/chain_resource.rs#L196-L248)；[外部资源上下文保留][wrcg-url-1]。本次未执行业务测试或现场验收；测试定义不等于通过。（2026-12-20 拆包后当前代码落点：[`oasis7_legacy_viewer_host/support.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/support.rs)）。
-- 核对日期与基线：2026-12-20 主干 [`453132a1`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/Cargo.toml) 拆包后源码复核（保留原静态核对基线，未执行终态现场验收）。
+- 核对日期与基线：2026-12-20 主干 [`453132a1`][r4] 拆包后源码复核（保留原静态核对基线，未执行终态现场验收）。
 - 剩余范围：只接收R2原来源和可采量承诺，不改随机根/公式/采矿前置。待追实际正式工件producer如何把Simulator预算送入正式写端，以及非零消费后fragment/chunk remaining在runtime、Viewer、testnet replay中的同源读数；当前本地/sidecar接线不证明正式可采量没有重算。
 
 <a id="committed-resource-continuity"></a>
@@ -702,7 +702,7 @@ Trace ID: O7-REQ-2b3769ae-078a-4123-a0de-e20405b42c7c
 - 系统设计依据：[原正式业务记录](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-resource-record)、[余额恢复](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#43-资源变更权威)；覆盖初始及后继资源经原正式执行链承诺，完整变化、provisional 拒绝和余额连续性。
 - 实现状态：部分实现
 - 实现与验证依据：2026-10-18固定源码只读复核：正式初始与冻结包校验身份和typed checkpoint恢复一致；Runtime snapshot对已外部绑定资源manifest/delta保留并在restore恢复。status校验manifest/delta/schema/高度，但这些是承载与完整性边界，尚未闭合自然资源生成/消费写端、provisional拒绝与跨消费者readiness；不能把#4870无损存储升级为本卡业务验收，也不能宣称恢复必然重新生成预算。 定位：[正式初始检查点边界](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_initial.rs#L182-L215)；[正式冻结包保留](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_package.rs#L171-L225)；[外部资源上下文保留][wrcg-url-1]；[资源字段恢复](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_runtime/src/world/persistence.rs#L790-L802)；[status完整性检查](https://github.com/nil-studio/oasis7/blob/d0b1a039c2056c2f13703093862582984c7c3601/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/status_payload_world_resource.rs#L75-L155)。本次未执行业务测试或现场验收；测试定义不等于通过。（2026-12-20 拆包后当前代码落点：[`oasis7_chain_runtime/formal_initial.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_chain_runtime/src/host/execution_bridge/formal_initial.rs), [`oasis7_chain_runtime/formal_package.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_chain_runtime/src/host/execution_bridge/formal_package.rs), [`oasis7_chain_runtime/status_payload_world_resource.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_chain_runtime/src/host/status_payload_world_resource.rs)）。
-- 核对日期与基线：2026-12-20 主干 [`453132a1`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/Cargo.toml) 拆包后源码复核（保留原静态核对基线，未执行终态现场验收）。
+- 核对日期与基线：2026-12-20 主干 [`453132a1`][r4] 拆包后源码复核（保留原静态核对基线，未执行终态现场验收）。
 - 剩余范围：R6 的原 action/result/commit 承载及分层恢复已由专业设计选定；需实际正式seed/生成记录→非零资源消费delta→commit→refresh/replay余额及同provenance输出，另核provisional在采矿、生产、Provider和交易的拒绝。外部工件内容与正式资源写端尚未核清，不据搜不到或历史关闭判未实现。
 
 ## 4. 路线图
@@ -929,3 +929,8 @@ Trace ID: O7-REQ-1c30e45e-99f4-4353-8f80-380f23243cbe
 [wrcg-url-2]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/fragment_refill_quote.rs#L11-L107
 [wrcg-url-3]: https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/replay.rs#L429-L484
 [wrcg-url-4]: ../../world-simulator/scenario/unified-world-seed-fragment-runtime.prd.md#5-acceptance-criteria
+
+[r1]: ../../game/prd.md
+[r2]: ../../world-simulator/m4/industrial-resource-flow-contract.prd.md
+[r3]: ../../game/gameplay/gameplay-top-level-design.prd.md
+[r4]: https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/Cargo.toml

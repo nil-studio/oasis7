@@ -69,7 +69,7 @@ oasis7_client_api = { path = "../oasis7_client_api" }
 oasis7_local_wal = { path = "../oasis7_local_wal" }
 oasis7_bft_protocol = { path = "../oasis7_bft_protocol" }
 oasis7_proto = { path = "../oasis7_proto" }
-oasis7_consensus = { path = "../oasis7_consensus" }
+oasis7_consensus_tendermint = { path = "../oasis7_consensus_tendermint" }
 oasis7_domain_types = { path = "../oasis7_domain_types" }
 oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
 oasis7_cas = { path = "../oasis7_cas" }
@@ -105,7 +105,7 @@ oasis7_world_incremental = { path = "../oasis7_world_incremental", features = ["
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
-oasis7_distfs = { path = "../oasis7_distfs" }
+oasis7_distfs_incremental = { path = "../oasis7_distfs_incremental" }
 
 [package.metadata.ci]
 schema_version = 1

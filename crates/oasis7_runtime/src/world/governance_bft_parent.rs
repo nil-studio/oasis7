@@ -4,10 +4,12 @@
 use super::{World, WorldError};
 use crate::{GovernanceMainTokenControllerRegistry, RuntimeCommittedTickContext};
 use header_parent::FormalBftHeaderHandoffBindingV2;
-use oasis7_consensus::tendermint_v2::{BftHeightProposerScheduleV2, VerifiedBftHandoffTargetV1};
+use oasis7_bft_protocol::v2::BftScopeV2;
+use oasis7_consensus_tendermint::tendermint_v2::{
+    BftHeightProposerScheduleV2, VerifiedBftHandoffTargetV1,
+};
 use oasis7_formal_protocol::bft::BftHeaderHeightScheduleV3;
 use oasis7_formal_protocol::controlled_authority::formal::FormalHeadRefV1;
-use oasis7_bft_protocol::v2::BftScopeV2;
 
 #[cfg(test)]
 #[path = "governance_bft_parent_tests.rs"]
@@ -23,7 +25,8 @@ mod header_parent;
 pub(super) struct BftGovernanceParentV2 {
     pub(super) schedule: BftGovernanceSchedule,
     pub(super) controller_registry: Option<GovernanceMainTokenControllerRegistry>,
-    pub(super) rotation_parent: super::governance_finality_key_rotation::FinalityKeyRotationParentV1,
+    pub(super) rotation_parent:
+        super::governance_finality_key_rotation::FinalityKeyRotationParentV1,
     pub(super) formal_handoff: Option<FormalBftHandoffBinding>,
     execution: Option<(RuntimeCommittedTickContext, bool)>,
 }
@@ -87,7 +90,9 @@ impl BftGovernanceSchedule {
         }
     }
 
-    pub(super) fn policy(&self) -> &oasis7_consensus::tendermint_v2::BftSchedulePolicyV2 {
+    pub(super) fn policy(
+        &self,
+    ) -> &oasis7_consensus_tendermint::tendermint_v2::BftSchedulePolicyV2 {
         match self {
             Self::V2(schedule) => schedule.policy(),
             Self::HeaderV3(schedule) => schedule.policy(),

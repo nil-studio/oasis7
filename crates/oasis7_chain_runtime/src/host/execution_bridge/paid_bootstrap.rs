@@ -50,7 +50,7 @@ fn authority(f: &mut DecodeFrame<'_, '_>, span: CborSpan, depth: usize) -> Decod
     )
 }
 
-// Dark #8337 until the canonical producer and committed input scan cut over.
+// dark: #8285 — until the canonical producer and committed input scan cut over.
 #[allow(dead_code)]
 pub(super) fn decode(
     raw: &ReservedValue<Vec<u8>>,

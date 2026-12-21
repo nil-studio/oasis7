@@ -3,13 +3,13 @@
 - 主设计文档：[`design.md`](design.md)
 - 本分册按 #6507 原样承接 `doc/p2p/design.md` 第 4 节中 `des-p2p-layer-authority` 至 `新预览世界初始化` 的正文，不改变既有权威边界、Trace 归属或验收义务。
 
-### des-p2p-layer-authority
+## des-p2p-layer-authority
 
 治理validator与permissionless服务、light/archive角色隔离；验证材料而非operator身份；prune重建+archive条件。
 
 net 拥有 transport/peer/DHT；consensus 拥有 proposer/attestation/action-root；存储域由 cas/distfs 分担本地 CAS/challenge 与分布式 replication；node/chain-runtime拥有commit后执行/恢复接线；proto仅共享wire；wasm_abi是manifest/runtime ABI单一来源。公开服务只能供应hash/proof材料，不能投票或写canonical。
 
-### des-p2p-target-service-gate
+## des-p2p-target-service-gate
 
 verified-serving→stale/catching-up→readonly→serving；proof冲突→isolated；非serving新intent receipt0、历史不改。
 
@@ -22,19 +22,19 @@ verified-serving→stale/catching-up→readonly→serving；proof冲突→isolat
 
 组合执行 lane 见 [Game World State Sync and Commit Closure](../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.prd.md)；evidence envelope 见 [topology/node truth](../testing/templates/state-sync-closure-evidence-packet-template.md#topology-and-node-truth)、[peer-head/gap sync](../testing/templates/state-sync-closure-evidence-packet-template.md#peer-heads-and-gap-sync) 与 [bundle/blob closure](../testing/templates/state-sync-closure-evidence-packet-template.md#state-sync-bundle-and-blob-closure)。DC-5 的 [target attachment/schema](../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-attachment)已有定义，仍需要真实 linked 材料和语义验证，逐项含状态转换、manifest/head 负例、每 intent receipt0/1、consumer blocker/next-step；[PL01–09](../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-pending-lineage-combination)补齐本次 pending/lineage 组合方法，模板或方法本身不闭合实际证明。Ops同窗口事实、runtime根/receipt和消费者反馈由QA组合，缺任何适用字段不通过。
 
-### des-p2p-replication-scope
+## des-p2p-replication-scope
 
 writer/epoch从seq1及guard不污染；权威恢复错误与qualified storage-challenge fallback区分。
 
 net 拥有 transport/peer/DHT；consensus 拥有 proposer/attestation/action-root；存储域由 cas/distfs 分担本地 CAS/challenge 与分布式 replication；node/chain-runtime拥有commit后执行/恢复接线；proto仅共享wire；wasm_abi是manifest/runtime ABI单一来源。公开服务只能供应hash/proof材料，不能投票或写canonical。
 
-### des-p2p-authority-profiles
+## des-p2p-authority-profiles
 
 承接 [合法 profiles](prd.md#p2p-authority-profiles)、[单权威持久提交](prd.md#p2p-single-authority-durable-commit) 与 [H/H+1 交接](prd.md#p2p-authority-handoff)。同一世界/执行/receipt 协议按各高度合法 profile 验证，固定 world/chain/genesis 身份与可演进 manifest/profile/epoch 分开；受控单权威不宣称 distributed consensus，threshold prototype 不取得正式权威。
 
 单权威追加先在最终存储原子检查 epoch、预期 parent/head、顺序；signer 在 fenced epoch 下核对完整 prepare 的本机与独立副本持久确认后生成提交决定/证明；最终证明和决定再按同一协议复制持久化。prepare 不发布世界效果；本机与独立故障域完整记录和正式提交决定/证明确认后才回 committed。单调 guard 与本机锁不能替代旧 writer fencing。未知结果保留原 identity 查询，独立副本不可用时暂停确认；人工恢复先隔离旧 signer/追加权，无法证明则停写。
 
-#### des-p2p-local-authority-journal-prerequisite
+### des-p2p-local-authority-journal-prerequisite
 
 本地持久日志仅承接 [单权威持久提交](prd.md#p2p-single-authority-durable-commit) 中的本机原子记录、请求去重及恢复查询前置。固定 trusted world/chain/genesis、signer 与 epoch；在本地独占进程锁内检查预期 parent/head 与原请求 payload digest，将签名 local decision、完整日志与派生的 head/request index 作为同一持久事务保存。同 identity 同 payload 查询原本地结果，异 payload 冲突；任何不确定写入沿原 identity 返回 unknown。
 
@@ -42,7 +42,7 @@ net 拥有 transport/peer/DHT；consensus 拥有 proposer/attestation/action-roo
 
 恢复核对 trusted identity 与外部保留的最低 head anchor，重建日志/head/request index 并拒绝截断、签名或链接冲突；本地 snapshot 单独无法证明未被回滚，丢失外部 anchor 不自动降格为可信恢复。固定 epoch 不支持自行提升、signer 轮换或 H/H+1 激活。首次实现仅在支持文件和目录持久同步的 Unix 本地文件系统开放；Windows 或不支持目录同步的平台明确拒绝该新入口，既有 DistFS 路径不改变。回归入口为 `cargo test -p oasis7_distfs controlled_authority`，覆盖竞争写者、stale epoch/parent、相同请求与 payload 冲突、持久阶段故障与 proof 篡改（原跟踪单 [#4363](https://github.com/nil-studio/oasis7/issues/4363) 已按 `not_planned` 关闭，[#4636](https://github.com/nil-studio/oasis7/issues/4636) 仅承接规范，运行结果须绑定实际候选 PR/CI）。本切片不关闭跨故障域灾备、正式提交及消费者接线义务。
 
-#### des-p2p-replicated-durability-prerequisite
+### des-p2p-replicated-durability-prerequisite
 
 `controlled_authority::replicated_protocol` 承接同一单权威持久提交义务中的两端记录协议，使用独立 `replicated_durability_prerequisite` 签名范围。固定 trust 绑定 world/chain/genesis、writer、epoch 与不同身份/密钥的 primary、replica；它不转换 local proof，也不接入正式 CommitRef、runtime、profile 激活或自动接管。
 
@@ -58,7 +58,7 @@ prepare、primary decision 与 replica decision 分别使用签名域。接收�
 
 交接停写排空后，新集合同步 H−1；旧 authority 在 H 正式记录新集合/profile/epoch/H+1 边界及结果根。H 提交前可取消，提交后接续权不可撤回，入口/存储/signer/proof verifier 均拒绝 H+1 旧 profile；新集合启动失败保持停写。历史仍按各阶段合法 profile 验证。演练覆盖 H 已提交而 H+1 未提交时宕机/取消、重启拒绝旧 writer，以及无资产重发/断链/失效 pending 自动生效。该设计尚需协议、消费者与故障域实证，不是当前 readiness。
 
-#### des-p2p-formal-bft-read-handoff-v1
+### des-p2p-formal-bft-read-handoff-v1
 
 Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39、O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46。首个正式 BFT 消费切片承接只读历史从受控 H 接续到 BFT H+1；本节是实现合同，不表示该路径已经交付。它不授予新的 Submit、Lookup、Changes、私有完整同步或 validator 签写权限，也不取消这些消费者及真实 custody 的后续义务。
 
@@ -124,7 +124,7 @@ V3 客户端必须先从本地已认证 H 验证整条前缀及所有集合/sche
 
 回归必须包含真实 qualified 受控 H、实际 World driver 执行的 H+1，以及正式读取 producer 到客户端 verifier 的正向结果；同一场景拒绝 H+1 受控追加、错误目标配置/父引用/根/manifest、未认证闭包和冒充正式历史的 engineering V2。H 已提交而 H+1 未提交的停启保留同一交接和旧写入拒绝；H+1 安装后重开保留精确 cut，后继合法只读请求可继续。未执行的消费者、签写和真实环境义务保持未完成，不由该只读切片关闭 #4975。
 
-#### des-p2p-controlled-history-reexecution-prerequisite
+### des-p2p-controlled-history-reexecution-prerequisite
 
 execution bridge 的历史 capture 为显式 opt-in（`--capture-schedule-recipe-history`，默认关闭），只支持每高度恰好一个带既有已验证 ingress origin 的 `ScheduleRecipe`。它在真实执行前保存原始 Snapshot、Journal、上下文及实际 security policy，将该引用绑定进首次 product-validation intent 原子发布；执行后封闭包保存九角色真实字节、typed module registry 所声明的全部 WASM 和前缀关联。启用时材料持久或校验失败阻止记录发布并回滚内存执行；旧记录的 None 不反填，普通/BFT 默认路径不改变。
 
@@ -135,7 +135,7 @@ execution bridge 的历史 capture 为显式 opt-in（`--capture-schedule-recipe
 连续性保留完整 Snapshot/Journal 字节约束，仅两个已验证资源注解允许既有缓存、重开或按实际 manifest hash/journal 长度生成的默认完整 pair 演进；delta 必须绑定相同 manifest，不能混合 pair 或任意去字段归一化 root。真实 pre/post roots 始终绑定原始材料。当前 driver 的 diagnostic resource context 使用 chain_id=world_id、genesis_ref=None，这些注解不证明正式 genesis；外部 fixed trust 不补写历史身份。
 
 文件输入有界、拒绝观察到的祖先/末端 symlink，支持范围为 Unix 操作员受控目录；不承诺防同权限恶意进程替换祖先。合格输出仅为本地持久协议与重执行前置验证，不转换正式 CommitRef、不激活 planned profile、不改变 BFT、开放全路径 nonce 共持久或创建新世界。Rules 角色保存实际前后 World Manifest 配置，原生配置绑定在 Snapshot，security policy 与操作员配置核对；原 Runtime 没有可历史加载的 native Rust 规则二进制工件，本入口仅证明同候选 Runtime 语义下重执行，不宣称任意旧 native 版本的可移植 replay。真实候选须显式打开 capture 生成新材料；既有未 capture 世界不能通过补造 sidecar 获得此证明。回归入口为 `cargo test -p oasis7_chain_runtime --bin oasis7_chain_runtime --no-default-features --features node-libp2p,wasmtime controlled_history`；当次命令、候选与结果另由工程 evidence 维护。
-#### des-p2p-initial-activation-verifier-prerequisite
+### des-p2p-initial-activation-verifier-prerequisite
 
 `controlled_authority::activation` provides an offline initial-activation prerequisite. It does not change manifest v2 planned status, startup readiness, legacy finality, or CommitRef. The caller independently authenticates an issuer key and fixes world/chain/genesis, initial epoch, writer/P/R, initial state root, execution manifest root, activation height, and the external genesis head. Certificate declarations, self-signatures, and configuration hashes cannot establish this authority. Writer/P/R keys must be pairwise distinct.
 
@@ -143,7 +143,7 @@ A dedicated-domain strict schema v1 signature binds `controlled_single_authority
 
 Only successful verification constructs opaque `VerifiedInitialActivation`. It is not yet connected to execution-semantic verification, formal CommitRef, durable epoch publication, handoff, or runtime activation. Real FileEndpoint/coordinator fixtures exercise the local synchronous filesystem contract; they do not prove retained-world issuer authorization, independent deployment fault domains, or a formal opening. Upgrades require an explicit old-profile transition action and evidence chain; this initial-only verifier rejects them. Regression: `cargo test -p oasis7_distfs --lib activation`.
 
-#### des-p2p-certificate-bound-bootstrap-anchor-prerequisite
+### des-p2p-certificate-bound-bootstrap-anchor-prerequisite
 
 The read-only execution bridge `controlled_bootstrap_anchor` consumes an opaque `VerifiedInitialActivation` and its exact original ClosedRecord. It checks Input digest, all eight signed roots and state roots before decoding. Version 1 accepts a no-state-change bootstrap marker only: before/after roots equal the complete original runtime Snapshot digest. It does not prove or apply an execution transition. No caller can deserialize or construct the opaque validated bootstrap output directly.
 
@@ -153,7 +153,7 @@ Snapshot and Journal use existing Observer decoding budgets and World::from_snap
 
 Runtime Snapshot has no separate canonical world/chain/genesis authority field. Authority therefore comes from the independently authorized activation certificate and its pre-pinned manifest; ChainResourceManifest identity annotations are consistency checks, including regenerated manifest/delta equality with the restored state. Absent genesis annotations and existing diagnostic history using genesis_ref=None fail closed and are never rewritten. This is a certificate-bound restored checkpoint prerequisite, not independent canonical-genesis lineage, runtime activation, readiness, CommitRef, a new journal or automatic takeover. Original historical Snapshot/Journal remain unchanged. Regression: `cargo test -p oasis7_chain_runtime --bin oasis7_chain_runtime --no-default-features --features node-libp2p,wasmtime controlled_bootstrap_anchor`.
 
-#### des-p2p-offline-bootstrap-cli
+### des-p2p-offline-bootstrap-cli
 
 `oasis7_chain_runtime verify-controlled-bootstrap --trusted-config <external-json> --evidence <original-proof-json>` is an offline consumer of the initial-certificate and typed bootstrap verifiers. Dispatch occurs before startup-option parsing, Node construction and services. It has no signer, key/world creation, provider, directory persistence, readiness transition or manifest-v2 planned-profile relaxation. It reads the original Input envelope from the supplied single DurabilityEvidence record, then validates the independently fixed policy, external minimum head and exact original typed closure. Files are never repaired or rewritten.
 
@@ -163,7 +163,7 @@ Config is limited to 64 KiB and original proof JSON to 64 MiB; the existing clos
 
 Ordinary process regression seals an isolated engineering fixture before invocation, exercises early dispatch in a child process for success and failures, and verifies unchanged input bytes and directory contents. The same regression also invokes the actual built chain binary when `OASIS7_BOOTSTRAP_CLI_TEST_BINARY` is explicitly provided during final verification. The internal ignored child helper is invoked by the always-running parent; it is not an omitted acceptance test. Run `cargo test -p oasis7_chain_runtime --bin oasis7_chain_runtime --no-default-features --features node-libp2p,wasmtime,test_tier_required controlled_bootstrap_cli`.
 
-#### des-p2p-devlocal-retained-commit-recovery
+### des-p2p-devlocal-retained-commit-recovery
 
 Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607 ([AC-DWE-001](../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-001)).
 
@@ -171,7 +171,7 @@ An ordinary DevLocal local decision can outlive the Node acknowledgement after i
 
 This narrow ordinary local recovery seam does not authorize network history, checkpoint-install records, legacy records, or guarded/formal continuations. Those keep their existing explicit original-context and proof contracts. It repairs continuation of an already durable matching decision; it does not make execution and Node persistence a single atomic transaction or certify an online repair.
 
-#### des-p2p-guarded-local-initial-execution-prerequisite
+### des-p2p-guarded-local-initial-execution-prerequisite
 
 Deployment is deferred by the user. The explicit `dev guarded-world --config <external-json>` engineering command installs the existing NodeRuntime execution hook and existing signed WorldService HTTP protocol. It does not activate the planned manifest-v2 formal profile, claim independent hardware fault domains, create an issuer/world/genesis identity, or enable Viewer/production-launcher consumption. Ordinary startup and ordinary client assurance retain their existing fail-closed boundaries.
 
@@ -189,7 +189,7 @@ All signed Describe, IntentResponse, ReadView and Changes responses bind optiona
 
 Focused fixtures use real local FileEndpoints, actual NodeRuntime decisions and signed WorldService requests, with endpoint-file unavailability and restart recovery; two local directories do not prove independent hardware. Verification command: `cargo test -p oasis7_chain_runtime --bin oasis7_chain_runtime --no-default-features --features node-libp2p,wasmtime,test_tier_required controlled_live`.
 
-#### des-p2p-formal-rpc-frame-preparation
+### des-p2p-formal-rpc-frame-preparation
 
 现有 formal TCP 客户端须在建立连接前完成原签名请求的 CBOR 帧编码及既有 64 MiB 大小检查，避免本地编码空窗消耗端点已经开始等待首字节的 socket read 期限。此顺序不改变请求、签名域、挑战、minimum、帧字节或响应验证。每次调用仍在原位置确定一次 effective absolute deadline；编码后先核对剩余时间，再连接、写入已编码帧和读取响应，所有步骤消费同一 deadline，不在编码或连接后重新给满预算。编码失败、超限或编码期间到期须在零连接、零发送下失败；已有调用方提供的跨 RPC absolute deadline 继续覆盖其准备工作，不能通过局部帧准备续期。同步编码本身不声称可抢占，返回后到期仍必须拒绝连接。
 
@@ -197,14 +197,14 @@ Focused fixtures use real local FileEndpoints, actual NodeRuntime decisions and 
 
 原生 monotonic Oracle 在同一 TCP 连接上保有 exclusive lease，并顺序交换长度前缀与 CBOR body 分写的请求和响应。客户端各连接入口复用同一配置，客户端与响应端均启用 `TCP_NODELAY`，避免持续小帧交互等待小包合并。此连接仍使用 Oracle 原有的 1 MiB 帧界、阻塞 I/O 和读写 timeout，保持原 canonical 字节、签名域、challenge、lease、断连失败和物理存储语义；配置失败按 I/O 错误传播，不增加重连、自动重试或续期。共享测试 Oracle 使用相同的及时发送配置，并继续执行真实签名、checkpoint、落盘和恢复场景；本机模拟仍不证明独立故障域或真实防回滚部署。
 
-### des-p2p-original-candidate-recovery-v1
+## des-p2p-original-candidate-recovery-v1
 
 本节选择“同原请求、同原决定输入的确定性 candidate 重建”，作为正式受控权威的目标协议。
 它不是当前 guarded-local 的自动重放开关：现有完整 candidate 落盘前崩溃仍按
 [工程边界](#des-p2p-guarded-local-initial-execution-prerequisite) 停写。
 只有本节闭包、正式激活与故障验证全部实现后，新入口才可声明支持此恢复能力。
 
-#### 执行前持久闭包
+### 执行前持久闭包
 
 每个世界最多有一个已固定但尚未完成提交的 execution slot；未收敛前不选择或执行后继 slot。
 选定输入只是不可替换的执行决定，不等于世界已经 committed。
@@ -228,7 +228,7 @@ continuation 使用独立的非最终性签名域；签名只承诺选定输入�
 native 历史工件不可用、平台不能复现原语义或原执行需要未冻结的外部输入时，进入
 `recovery_required`，不能用当前 Runtime、mock provider 或补造 sidecar 继续。
 
-#### 恢复顺序与写入一次
+### 恢复顺序与写入一次
 
 重启先核对两端持久状态、原请求索引、已发布 checkpoint、正式证明和外部最低 head 锚。
 单端 `NotRecorded`、超时或本地 marker 不能证明请求未提交。
@@ -257,14 +257,14 @@ put-if-absent：同 key 同完整结果返回既有对象，任一 digest/root �
 重试次数、经过时间、用户换 nonce 或恢复后权限变化都不能把已固定决定变成失败或新动作。
 恢复任务按世界串行，有界占用既有预算；没有新材料或状态变化时不无限自动重放。
 
-### des-p2p-formal-controlled-authority-v1
+## des-p2p-formal-controlled-authority-v1
 
 本节规定 `controlled_single_authority` profile version 1 的正式发行与消费协议；
 已有 native formal 子范围按[持久节点手册](blockchain/persistent-world-node-lifecycle.runbook.md#正式合同层与准入边界)核对，完整部署与各消费面的实现状态分别取证。它沿用两端完整持久判定，规定正式激活链、proof 编码、不可绕过的 signer/storage
 admission 和普通客户端验证，不能通过删掉 `execution_evidence_scope` 升级工程记录。
 此 profile 仍信任运营权威的执行正确性，不声称独立验证者 BFT。
 
-#### 初次激活与证明编码
+### 初次激活与证明编码
 
 初次 issuer 来自部署前独立认证并固定的创世授权；不能由待验文件自行提供可信 issuer。
 `FormalAuthorityActivationV1` 固定世界/chain/genesis、初始状态与执行工件、profile/version、
@@ -327,7 +327,7 @@ writer 不能直接读出 signer key、替换最终存储文件或绕过接收�
 恢复写入必须先恢复完整双端条件。独立域和实际 fsync 能力另须部署事实证明，不能由签名
 或两个目录推导。首次正式开放及单故障域演练仍由现有运行验收闸门控制。
 
-#### des-p2p-controlled-fault-domain-acceptance-v1
+### des-p2p-controlled-fault-domain-acceptance-v1
 
 Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39、O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4。P/R 的双端回执证明受信端点作出持久声明；实际抗故障能力由部署事实及故障注入共同证明。inventory 记录 P/R 的主机、存储、恢复/回滚边界和依赖的 signer/provider、单调 floor、issuer witness；至少证明声明中的一个主机或存储域失效不能同时毁损两份完整 qualified 历史。共享电源、区域、管理凭据及备份体系的相关风险须披露；未声称覆盖的同时多域毁损不外推为已保障。
 
@@ -345,7 +345,7 @@ nonexportable key custody、签名决定/epoch floor 的防回滚和独立 issue
 该矩阵扩充既有 CA-R1/R2/R3、CA-F1/F2、CA-B1，不建立第二套提交规则。Ops 负责真实故障边界与注入，Runtime/P2P 负责原候选、proof/root 和拒绝事实，QA 按同一 world/配置/工件/窗口判定；本机协议测试与真实域演练分别出证。安全与可用性分开：单域故障后已确认结果不丢失可以成立，同时新写入因双端条件不全而暂停。本文不预填 RTO、实际 provider 能力或运行通过结论。
 
 <a id="formal-replica-staging-content-reuse"></a>
-#### 健康 Replica 归档安装中的内容复用
+### 健康 Replica 归档安装中的内容复用
 
 健康集合安装仍先验证 archive transfer 的签名 checkpoint、seal 和新绑定，再遍历完整认证闭包。copy walk 内的共享索引路径及已验证 Result envelope 的 business delta node writes 可以重复引用相同内容；每次引用不必再次进行远端签名 chunk 传输。
 
@@ -353,7 +353,7 @@ nonexportable key custody、签名决定/epoch floor 的防回滚和独立 issue
 
 provider 的 `copy=false` 独立本地 descriptor 读回不使用该内容缓存；目的端原文件校验、fsync、绑定与持久安装顺序保持。实际读取或接纳的源 bytes 与 digest 不符、缺边、错误 manifest/authority 及目的端已有对象损坏继续拒绝；已认证 inline Result 中完整的相同 digest bytes 可以用于重建目的逻辑对象，但不能据此声称原源副本完整或可用。分别记录 transfer 验证、closure copy、binding/persist 的单调耗时及源对象读取次数/字节、缓存命中/未命中；源对象读取数不冒充 chunk RPC 帧数，不记录 payload 或凭据。回归使用真实闭包与计数源证明重复读取减少，并验证容量退化、坏 hash、每条边校验、跨 operation 隔离和独立 provider 篡改拒绝。
 
-#### 普通 WorldService / client 消费
+### 普通 WorldService / client 消费
 
 目标正式服务固定使用 `WorldService contract_version=2`；v1 原 wire/signature 和工程策略保持
 现状。v2 签名响应新增 `formal_authority_ref`；凡声明 committed view/result 的响应另必需
@@ -374,7 +374,7 @@ v2 不接受 `execution_evidence_scope`。签名域必须包含 contract version
 | ReadView | 独立验证精确 CommitRef 的 profile/proof 与 root，再验证服务签名对该 root 和授权投影的绑定；公开证明不扩大 owner/private 投影权限。 |
 | Changes | 每个 cursor 推进绑定连续的 CommitRef/proof；跨 epoch/profile 验证 activation 链。缺页、缺 proof、错误 genesis 或回退保留旧 cursor 并阻断推进，不混拼缓存视图。 |
 
-#### Proof 字节交付与公开边界
+### Proof 字节交付与公开边界
 
 上述引用必须可解析为完整公开证明。目标另设固定只读入口 `POST /v2/world/proofs`，
 复用配置中已认证的 WorldService origin 与 v2 读请求/响应签名，不接受响应内任意 URL、
@@ -415,7 +415,7 @@ owner 读取权、原始账本读取权或重建 private projection 的能力。
 | v2 且完整已知正式 proof/activation | 版本不支持，拒绝 | 全部身份、历史、root、签名和路由授权验证通过才接受。 |
 | v2 缺该响应必需的 proof/activation、混工程 scope、未知 profile/版本/签名域，或未知 wire version | 拒绝 | 拒绝且保留原请求/cursor，不回退旧 verifier；真实 pending 无 committed 声称时不要求结果 proof。 |
 
-### des-p2p-controlled-epoch-takeover-v1
+## des-p2p-controlled-epoch-takeover-v1
 
 目标 v1 采用人工停写与硬隔离，不使用 timeout/lease 推选新 authority。
 创世授权只允许恢复 issuer 为同世界 controlled epoch 指定受限恢复器及唯一 E+1 绑定，
@@ -423,7 +423,7 @@ owner 读取权、原始账本读取权或重建 private projection 的能力。
 旧机器从硬隔离完成起即不能新增任何签名或存储写入；旧 key 在排空原请求期间仅由受限
 恢复器使用，封 epoch 后才彻底退役，避免原决定已冻结却无人能完成其正式签名的死锁。
 
-#### 权限与持久状态
+### 权限与持久状态
 
 `RecoveryPlanV1` 绑定固定世界身份、唯一 `recovery_id`、E/E+1、先前 activation、两端
 可确认 head/外部最低锚、冻结原请求集合的 commitment、受限恢复器公钥、
@@ -469,7 +469,7 @@ identity 的 canonical 编码排序，在 `pending_handoff` 域计算 `pending_h
 原决定；seal 后的新 epoch activation 由创世预授权证书闭合，不再要求已经退役的旧 key
 签新记录。新 activation 沿 C 接续同一历史，不执行游戏动作或制造新资产。
 
-#### 单域丢失、半完成 epoch 与旧盘
+### 单域丢失、半完成 epoch 与旧盘
 
 单域失效时先硬隔离失效角色的旧实例，再从幸存端完整 qualified 前缀、可确认 head、
 未决 continuation/decision 与外部最低锚恢复；不能只取 snapshot。
@@ -492,7 +492,7 @@ writer、signer 或最高 head 的来源。
 不把恢复失败当作旧机器重新上线的授权。
 
 <a id="des-p2p-fresh-preview-bootstrap"></a>
-### 新预览世界初始化
+## 新预览世界初始化
 
 `initialize-preview-world` 是普通新建 DevLocal 技术预览的显式初始化入口。
 它消费操作员固定的 world/node ID、已有受保护 node key directory、全新绝对 root、

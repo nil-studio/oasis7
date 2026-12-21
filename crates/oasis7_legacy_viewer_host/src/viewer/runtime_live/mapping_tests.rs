@@ -10,9 +10,7 @@ use crate::simulator::WorldEvent;
 use crate::simulator::WorldKernel;
 use crate::viewer::ViewerResponse;
 use crate::viewer::runtime_live::support::FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID;
-use crate::viewer::runtime_live::{ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig};
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_simulator::WorldScenario;
 
 fn serialized_mapped_agent_activity(activity: Option<AgentActivityV1>) -> serde_json::Value {
     let mut state = crate::runtime::WorldState::default();
@@ -629,8 +627,7 @@ fn fallback_non_empty_trims_values_and_labels_empty_summaries() {
 #[test]
 fn runtime_live_snapshot_includes_runtime_snapshot_payload() {
     let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+        crate::viewer::runtime_live::tests::tests_support::lock_shared_script_minimal_server();
     let snapshot = server.compat_snapshot(None);
     assert!(snapshot.runtime_snapshot.is_some());
     assert_eq!(

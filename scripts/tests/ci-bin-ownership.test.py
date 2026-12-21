@@ -927,7 +927,7 @@ class Ownership(unittest.TestCase):
         self.assertFalse(any(name.startswith('native_') for name in codec_features))
         backend = {'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_simulator',
                    'oasis7_chain_runtime', 'oasis7_world_state', 'oasis7_world_incremental', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob',
-                   'oasis7_world_projection', 'oasis7_node', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint'}
+                   'oasis7_world_projection', 'oasis7_node', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint', 'oasis7_protected_bft', 'oasis7_protected_bft_legacy'}
         for spec in [codec_manifest, *codec_manifest.get('target', {}).values()]:
             for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):
                 self.assertTrue(backend.isdisjoint(spec.get(section, {})), section)
@@ -935,7 +935,7 @@ class Ownership(unittest.TestCase):
         self.assertEqual(manifest('oasis7_runtime_host')['features'].get('default', []), [])
 
     def test_storage_and_protocol_consumers_have_direct_owners(self):
-        for package in ('oasis7_consensus', 'oasis7_wasm_materializer'):
+        for package in ('oasis7_consensus', 'oasis7_wasm_materializer', 'oasis7_protected_bft_legacy'):
             data = manifest(package)
             dependencies = dict(data.get('dependencies', {}))
             for target in data.get('target', {}).values():

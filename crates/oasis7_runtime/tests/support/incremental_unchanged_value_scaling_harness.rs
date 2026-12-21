@@ -3,7 +3,7 @@
 //! recovery reopen) verification protocols without homogenizing their budgets.
 #![allow(dead_code)]
 use super::scaling_harness::{CountState, ForbidValue, test_parent};
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore as Store, PageCompression, PageIoBudget, PageStoreError,
     StatePageSession as StateSess, ValuePageSession as ValSess,
 };

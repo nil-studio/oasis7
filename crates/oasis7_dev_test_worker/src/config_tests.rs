@@ -16,7 +16,12 @@ fn accepted(value: &Value) -> Config {
     Config::parse(&value.to_string()).unwrap()
 }
 fn rejected(value: &Value) {
-    assert!(Config::parse(&value.to_string()).is_err());
+    let err = Config::parse(&value.to_string()).err().unwrap();
+    assert!(
+        err == "configuration_unavailable"
+            || err == "resource_configuration_changed_new_session_required",
+        "{err}"
+    );
 }
 #[test]
 fn valid_config_and_authentication_require_current_trusted_secret() {
@@ -29,31 +34,30 @@ fn valid_config_and_authentication_require_current_trusted_secret() {
         }),
         Ok("caller")
     );
-    assert!(
-        c.authenticate(&token, 900, |_| Some(token.clone()))
-            .is_err()
+    assert_eq!(
+        c.authenticate(&token, 900, |_| Some(token.clone())),
+        Err("unauthorized")
     );
-    assert!(
-        c.authenticate(&token, 1000, |_| Some(token.clone()))
-            .is_err()
+    assert_eq!(
+        c.authenticate(&token, 1000, |_| Some(token.clone())),
+        Err("unauthorized")
     );
-    assert!(c.authenticate(&token, 1, |_| None).is_err());
-    assert!(
-        c.authenticate(&token, 1, |_| Some("78".repeat(32)))
-            .is_err()
+    assert_eq!(c.authenticate(&token, 1, |_| None), Err("unauthorized"));
+    assert_eq!(
+        c.authenticate(&token, 1, |_| Some("78".repeat(32))),
+        Err("unauthorized")
     );
     for invalid in ["short".to_string(), "AB".repeat(32), "56".repeat(33)] {
-        assert!(
-            c.authenticate(&invalid, 1, |_| Some(token.clone()))
-                .is_err()
+        assert_eq!(
+            c.authenticate(&invalid, 1, |_| Some(token.clone())),
+            Err("unauthorized")
         );
     }
     let mut disabled = fixture();
     disabled["credentials"][0]["revoked"] = json!(true);
-    assert!(
-        accepted(&disabled)
-            .authenticate(&token, 1, |_| Some(token.clone()))
-            .is_err()
+    assert_eq!(
+        accepted(&disabled).authenticate(&token, 1, |_| Some(token.clone())),
+        Err("unauthorized")
     );
 }
 #[test]
@@ -143,27 +147,42 @@ fn private_material_is_closed_and_cookie_cannot_inject_headers() {
     ] {
         let mut m = base.clone();
         m["identity_cookie"] = json!(cookie);
-        assert!(Material::parse(&m.to_string()).is_err());
+        assert_eq!(
+            Material::parse(&m.to_string()).err().unwrap(),
+            "private_material_unavailable"
+        );
     }
     let mut m = base.clone();
     m["host_path"] = json!("/tmp/auth");
-    assert!(Material::parse(&m.to_string()).is_err());
+    assert_eq!(
+        Material::parse(&m.to_string()).err().unwrap(),
+        "private_material_unavailable"
+    );
     let mut m = base;
     m["executor_seed"] = json!("invalid");
-    assert!(Material::parse(&m.to_string()).is_err());
+    assert_eq!(
+        Material::parse(&m.to_string()).err().unwrap(),
+        "private_material_unavailable"
+    );
 }
 
 #[test]
 fn duplicate_policy_and_private_material_keys_fail_closed() {
     let mut raw = fixture().to_string();
     raw.insert_str(1, r#""generation":2,"#);
-    assert!(Config::parse(&raw).is_err());
+    assert_eq!(
+        Config::parse(&raw).err().unwrap(),
+        "configuration_unavailable"
+    );
     let raw = format!(
         r#"{{"executor_seed":"{}","executor_seed":"{}","identity_cookie":"__Host-oasis7_sid=x"}}"#,
         "17".repeat(32),
         "18".repeat(32)
     );
-    assert!(Material::parse(&raw).is_err());
+    assert_eq!(
+        Material::parse(&raw).err().unwrap(),
+        "private_material_unavailable"
+    );
 }
 
 /// Explicit opt-in export for local Wasm routing/auth/budget tests only.
@@ -235,7 +254,10 @@ fn operator_policy_pins_alias_and_rejects_changed_pins_or_raw_credentials() {
     assert_eq!(crate::prepare_operator_policy(&policy).unwrap(), policy);
     let mut wrong: Value = serde_json::from_str(&policy).unwrap();
     wrong["resources"]["resource"]["identity_audience"] = json!("https://changed.example.test");
-    assert!(crate::prepare_operator_policy(&wrong.to_string()).is_err());
+    assert_eq!(
+        crate::prepare_operator_policy(&wrong.to_string()).unwrap_err(),
+        "resource_configuration_changed_new_session_required"
+    );
     for bad in [
         "http://original.example.test",
         "https://original.example.test/path",
@@ -243,8 +265,14 @@ fn operator_policy_pins_alias_and_rejects_changed_pins_or_raw_credentials() {
     ] {
         let mut bad_value = value.clone();
         bad_value["resources"]["resource"]["identity_audience"] = json!(bad);
-        assert!(crate::prepare_operator_policy(&bad_value.to_string()).is_err());
+        assert_eq!(
+            crate::prepare_operator_policy(&bad_value.to_string()).unwrap_err(),
+            "configuration_unavailable"
+        );
     }
     value["credentials"][0]["token"] = json!("must-not-be-output");
-    assert!(crate::prepare_operator_policy(&value.to_string()).is_err());
+    assert_eq!(
+        crate::prepare_operator_policy(&value.to_string()).unwrap_err(),
+        "configuration_unavailable"
+    );
 }

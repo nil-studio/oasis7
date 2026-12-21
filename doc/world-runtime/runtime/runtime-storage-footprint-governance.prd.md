@@ -28,9 +28,9 @@
 
 ### 目标与适用范围
 
-新格式世界直接以增量执行、完整历史及有界读取为目标。该分支不读取、迁移或重建既有旧格式世界，不承诺新旧快照字节、编码或状态根相等。新格式入口遇到旧格式必须在写入前明确拒绝并保留原数据，不自动重置、清理或替换运行世界；格式识别与启动合同由[新格式边界](incremental-world-state-storage.design.md#iws-activation-recovery)拥有。
+新格式世界直接以增量执行、完整历史及有界读取为目标。该分支不读取、迁移或重建既有旧格式世界，不承诺新旧快照字节、编码或状态根相等。新格式入口遇到旧格式必须在写入前明确拒绝并保留原数据，不自动重置、清理或替换运行世界；格式识别与启动合同由[新格式边界][r5]拥有。
 
-新格式首次提交后的原记录、请求、结果、证明和恢复依赖必须完整保留。允许改变后续物理布局，仍须精确取回该格式已提交的原内容。未来若开放既有旧世界迁移，再独立满足[同世界迁移要求](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-006)；旧格式兼容不是本分支实现前置，新格式交付也不自动证明原运行世界缺陷已修复。
+新格式首次提交后的原记录、请求、结果、证明和恢复依赖必须完整保留。允许改变后续物理布局，仍须精确取回该格式已提交的原内容。未来若开放既有旧世界迁移，再独立满足[同世界迁移要求][r6]；旧格式兼容不是本分支实现前置，新格式交付也不自动证明原运行世界缺陷已修复。
 
 | 运行活动 | 本分支要求 | 使用者收益与边界 |
 | --- | --- | --- |
@@ -41,18 +41,18 @@
 | 导出、复制与全量验证 | 全链路按字节和并发预算分批消费固定根；完整工作量可以随历史增长，临时内存不能要求全历史同时驻留 | 长历史可暂停/续传；预算不足保留材料并给出进度，不静默返回不完整成功 |
 | 资源观测 | 分开显示当前业务规模、热/冷历史计数、有效工作集、临时分配、进程占用、预算和受阻结果 | 能区分合法状态增长、重复历史放大与分配器保留；文件大小和 RSS 均不单独代签有界工作集 |
 
-当前状态包含仍有效的业务、权限、去重与控制信息；不能为了让内存曲线变平而把当前义务删去。归档内容及索引页、共享对象、读者持有的旧代、事务和编解码临时空间共同受预算约束，不能将成本移到无上限缓存或并发队列。技术结构与参数分别见[历史工作集](incremental-world-state-storage.design.md#iws-read-recovery)、[事务](incremental-world-state-storage.design.md#iws-commit-publication)、[增量持久化](incremental-world-state-storage.design.md#iws-object-model)和[预算](incremental-world-state-storage.design.md#iws-resource-budgets)。
+当前状态包含仍有效的业务、权限、去重与控制信息；不能为了让内存曲线变平而把当前义务删去。归档内容及索引页、共享对象、读者持有的旧代、事务和编解码临时空间共同受预算约束，不能将成本移到无上限缓存或并发队列。技术结构与参数分别见[历史工作集][r7]、[事务][r8]、[增量持久化][r9]和[预算][r10]。
 
 ### 要求承接与状态
 
 | 现有要求及 Trace refs | 本节承接义务 | 系统设计依据 |
 | --- | --- | --- |
-| [REQ-LWS-002](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-002)；O7-REQ-0ca67e20-ffdf-4741-aa8f-b7d827a8f11c | 新格式已提交内容的原字节、身份与证明保持 | [对象身份](incremental-world-state-storage.design.md#iws-object-model) |
-| [REQ-LWS-003](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-003)；O7-REQ-46fb6d36-e9c9-41d5-98df-200b93d68670 | 完整历史与运行工作集分离，日常增量处理和按范围读取 | [历史](incremental-world-state-storage.design.md#iws-read-recovery)、[存储](incremental-world-state-storage.design.md#iws-object-model) |
-| [REQ-LWS-006](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-006)；O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0 | 显式新格式创建、旧输入无写入拒绝及同格式原操作恢复 | [启用边界](incremental-world-state-storage.design.md#iws-activation-recovery) |
-| [REQ-LWS-007](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-007)；O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709 | 原请求、回滚、unknown、非空增量恢复与后续工作连续 | [事务](incremental-world-state-storage.design.md#iws-commit-publication)、[恢复](incremental-world-state-storage.design.md#iws-read-recovery) |
-| [REQ-LWS-008](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-008)；O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c | 工作集、临时字节、单条大记录与并发预算共同生效 | [预算](incremental-world-state-storage.design.md#iws-resource-budgets) |
-| [REQ-LWS-009](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-009)；O7-REQ-cb320711-af0a-44f3-98d4-bc7e8c1d0916 | 同负载多历史规模下，成本、完备性和续跑共同验证 | [验证矩阵](incremental-world-state-storage.design.md#iws-validation) |
+| [REQ-LWS-002](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-002)；O7-REQ-0ca67e20-ffdf-4741-aa8f-b7d827a8f11c | 新格式已提交内容的原字节、身份与证明保持 | [对象身份][r9] |
+| [REQ-LWS-003][r11]；O7-REQ-46fb6d36-e9c9-41d5-98df-200b93d68670 | 完整历史与运行工作集分离，日常增量处理和按范围读取 | [历史][r7]、[存储][r9] |
+| [REQ-LWS-006][r6]；O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0 | 显式新格式创建、旧输入无写入拒绝及同格式原操作恢复 | [启用边界][r5] |
+| [REQ-LWS-007](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-007)；O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709 | 原请求、回滚、unknown、非空增量恢复与后续工作连续 | [事务][r8]、[恢复][r7] |
+| [REQ-LWS-008](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-008)；O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c | 工作集、临时字节、单条大记录与并发预算共同生效 | [预算][r10] |
+| [REQ-LWS-009](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-009)；O7-REQ-cb320711-af0a-44f3-98d4-bc7e8c1d0916 | 同负载多历史规模下，成本、完备性和续跑共同验证 | [验证矩阵][r12] |
 
 - 系统设计状态：已覆盖；依据为上表各精确条款，新格式的编码、根、事务、恢复与预算不由旧格式合同推断。
 - 实现状态：未实现；2026-10-28 对基线 `112a627e889cb0601ed368b2c0be204e39e7554a` 的静态核对中，[持久格式选择器](../../../crates/oasis7_runtime/src/world/persistence_format.rs)仍为现行格式，[World 历史字段](../../../crates/oasis7_runtime/src/world/mod.rs)仍使用既有表示。当前交付仅为设计，未执行新格式代码或资源基准；现有 formal 归档、物理共享及局部恢复能力不能代签本分支。
@@ -61,7 +61,7 @@
 <a id="storage-incremental-world-acceptance"></a>
 ### 新格式的独立验收
 
-下列场景细化既有产品 AC，不替换下文旧样本的 SC/AC/NFR。准确 fixture、参数和命令由[系统验证矩阵](incremental-world-state-storage.design.md#iws-validation)维护；所有目标当前均待执行。
+下列场景细化既有产品 AC，不替换下文旧样本的 SC/AC/NFR。准确 fixture、参数和命令由[系统验证矩阵][r12]维护；所有目标当前均待执行。
 
 | 适用产品验收 | 给定与操作 | 独立通过条件 |
 | --- | --- | --- |
@@ -143,11 +143,11 @@
   - 不修改共识协议、区块语义或 DistFS challenge 计费语义。
   - 不对 `target/`、打包产物或 third-party 工具链缓存做统一清理策略。
   - 不在本阶段引入远端对象存储、外部数据库或跨节点历史归档服务。
-  - 不要求默认开发 profile 永久逐高度保留展开的完整 `snapshot_ref`；本文 legacy/bootstrap 路径的回放验收仍限于其原保留范围。正式世界不以 `soak_forensics` 为深历史保留的前提，全部合法历史及依赖持续保留；减少展开快照须先具备已验证的等价重建路径，具体由[完整历史目标](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-003)承接。
+  - 不要求默认开发 profile 永久逐高度保留展开的完整 `snapshot_ref`；本文 legacy/bootstrap 路径的回放验收仍限于其原保留范围。正式世界不以 `soak_forensics` 为深历史保留的前提，全部合法历史及依赖持续保留；减少展开快照须先具备已验证的等价重建路径，具体由[完整历史目标][r11]承接。
 
 ### Generation 保存与恢复的独立合同（目标）
 
-以下条款细化 PRD-WORLD_RUNTIME-013/014/015 的本地持久化与恢复要求，承接[根 runtime generation 合同](../prd.md#runtime-generation-persistence-contract)。它们不授予正式链提交权，也不替代[合法 authority profile 的证明与独立故障域持久条件](../prd.md#runtime-authority-profile-commit)。`runtime_engineer` 负责保存/恢复语义，`qa_engineer` 分别判定各组验收；具体故障矩阵见[配对设计](runtime-storage-footprint-governance.design.md#storage-generation-validation-matrix)。合同定义、实现与实际验证结果分别成立。
+以下条款细化 PRD-WORLD_RUNTIME-013/014/015 的本地持久化与恢复要求，承接[根 runtime generation 合同][r13]。它们不授予正式链提交权，也不替代[合法 authority profile 的证明与独立故障域持久条件](../prd.md#runtime-authority-profile-commit)。`runtime_engineer` 负责保存/恢复语义，`qa_engineer` 分别判定各组验收；具体故障矩阵见[配对设计](runtime-storage-footprint-governance.design.md#storage-generation-validation-matrix)。合同定义、实现与实际验证结果分别成立。
 
 <a id="storage-generation-g1"></a>
 #### G1：普通保存结果、内存安装与重试保持一致
@@ -164,7 +164,7 @@
 
 **独立验收 G1：** 分别覆盖 index 提交前失败、提交后错误、GC 结果重写与兼容镜像失败、持久结果无法确认；对账返回结果、活 World、重启 World 和原 lease/receipt。已提交结果不能被旧内存的后续无关操作覆盖，同身份重试无第二效果；未知期间后续写入被阻断，核对并安装后才恢复。对应[设计 G1](runtime-storage-footprint-governance.design.md#storage-generation-g1-design)。
 
-Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) 经 [root generation 合同](../prd.md#runtime-generation-persistence-contract) 与 [root generation receiver](../design.md#runtime-generation-persistence-design)，仅承接持久结果与普通调用方一致、已提交或未知时不伪造无效果终态。本地 generation durable commit 不是网络正式 authority 提交。
+Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；[REQ-DWE-001][r14] 经 [root generation 合同][r13] 与 [root generation receiver][r15]，仅承接持久结果与普通调用方一致、已提交或未知时不伪造无效果终态。本地 generation durable commit 不是网络正式 authority 提交。
 
 <a id="storage-generation-g2"></a>
 #### G2：替代 index 提交前保留当前恢复集合
@@ -173,7 +173,7 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；[REQ-DWE-001](../../pr
 
 **独立验收 G2：** 在已有 A/B 的第三代保存中，使替代 index 的写入或持久确认失败，旧 index 未替换时其字节与 A/B 完整闭包保持不变；B 原已损坏时，A 的可恢复性不能因尝试 C 而丢失。C 已提交后保留 C/B，只有确认不再引用的 A 才可回收；回收失败不改判 C 未提交。对应[设计 G2](runtime-storage-footprint-governance.design.md#storage-generation-g2-design)。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root generation 合同](../prd.md#runtime-generation-persistence-contract) 与 [root generation receiver](../design.md#runtime-generation-persistence-design)，仅承接替代 index 确认前保护旧恢复材料闭包及未知期间保护旧、新材料。不证明真实独立故障域持久性或重新 serving。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root generation 合同][r13] 与 [root generation receiver][r15]，仅承接替代 index 确认前保护旧恢复材料闭包及未知期间保护旧、新材料。不证明真实独立故障域持久性或重新 serving。
 
 <a id="storage-generation-g3"></a>
 #### G3：候选选择覆盖完整同代恢复
@@ -184,7 +184,7 @@ Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../pr
 
 **独立验收 G3：** 普通与 authoritative 两入口分别覆盖 latest 独占的 snapshot/journal CAS 对象缺失或损坏、后续装配/World 构造失败；健康 latest 优先，健康 rollback-safe 能被完整选中且 metadata 同代，候选探测无写入或业务副作用。共享必要对象损坏、两代皆坏及不可解释 index/identity 冲突仍失败关闭；保留既有 archive 与兼容读取负例。对应[设计 G3](runtime-storage-footprint-governance.design.md#storage-generation-g3-design)。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root generation 合同](../prd.md#runtime-generation-persistence-contract) 与 [root generation receiver](../design.md#runtime-generation-persistence-design)，仅承接完整同代候选的只读材料校验与恢复连续性。材料可读不等于恢复到当前 head、非空事件后缀续跑或重新 serving。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root generation 合同][r13] 与 [root generation receiver][r15]，仅承接完整同代候选的只读材料校验与恢复连续性。材料可读不等于恢复到当前 head、非空事件后缀续跑或重新 serving。
 
 <a id="storage-generation-cross-boundary"></a>
 #### 提交判定与恢复材料选择不可互相代替
@@ -193,7 +193,7 @@ G1 回答“本次精确候选是否提交”，G3 回答“哪一代材料现�
 
 **交叉验收 G1×G3：** 构造新代已提交但只能回退旧代的样例，保存判定不得因回退结果变为 `NotCommitted`，调用方不得从旧业务状态继续写；恢复材料可读、只读恢复与可服务分别呈现，未通过既有闸门时不产生新权威效果。对应[交叉设计](runtime-storage-footprint-governance.design.md#storage-generation-cross-boundary-design)。G1/G2/G3 的确定性故障与交叉断言进入 `test_tier_required`，`test_tier_full` 保留进程重启/中断与实际存储环境的组合验证；文档检查不代签这些执行结果。
 
-Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)、[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root generation 合同](../prd.md#runtime-generation-persistence-contract) 与 [root generation receiver](../design.md#runtime-generation-persistence-design)，仅承接提交判定与恢复材料选择独立、已知提交/未知状态不被健康旧候选替代。本地保存与只读候选不代签正式提交证明或同世界服务闸门。
+Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DWE-001][r14]、[REQ-DCS-002][r16] 经 [root generation 合同][r13] 与 [root generation receiver][r15]，仅承接提交判定与恢复材料选择独立、已知提交/未知状态不被健康旧候选替代。本地保存与只读候选不代签正式提交证明或同世界服务闸门。
 
 ## 3. AI System Requirements (If Applicable)
 - Tool Requirements: 不适用（本专题不引入新的 AI 推理链路）。
@@ -297,8 +297,8 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4
 
 ## 当前合同、历史样本与上游接受
 2102 heights 的 2026-03-08 占用和 2026-05-15 压缩补充保留为历史 diagnosis/decision，不能当本轮当前测量；SC/AC/NFR 的 2500 heights、budget、p95/CPU/频率仍是独立有条件目标，§6 旧 tasks/decisions 是 provenance，不刷新为新执行证据。
-本合同接受 [DCS-002 同世界恢复](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 的本地 material/replay 子义务、[DWE-004 历史版本](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004) 的 retained manifest/artifact 支持，以及产品根 SC-2/3/6/7 的 pin/reconstruction 子义务。保留高度 H 的 canonical log、checkpoint、原版本/hash/module binding 必须唯一解析，依赖未验证不能 aggressive sweep。准确设计见 [storage history](runtime-storage-footprint-governance.design.md#storage-history-dependency)。
-schema v3+V1/V2 compatibility、last_applied 连续性/current local binding 与 R0 latest/R1 retained 保证分开；这些本地能力不证明正式全部历史，root equality/启动也不证明 finalized checkpoint、redundant archive、light proof/DA 或可投票/写入。重新服务另走 [root gate](../design.md#runtime-recovery-design)，ops/P2P 提供同窗口 proof/role/archive evidence；本地存储 profile 不改变产品 world identity 或迁移权限。正式保留范围与优化后的完整证据按[新产品要求](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-001)及[专业设计][r1]承接。各 SC/AC/NFR 的独立验证及未运行范围见配对 design 的新增 §11.1，旧 §16/历史 trace 保留。
+本合同接受 [DCS-002 同世界恢复][r16] 的本地 material/replay 子义务、[DWE-004 历史版本][r17] 的 retained manifest/artifact 支持，以及产品根 SC-2/3/6/7 的 pin/reconstruction 子义务。保留高度 H 的 canonical log、checkpoint、原版本/hash/module binding 必须唯一解析，依赖未验证不能 aggressive sweep。准确设计见 [storage history](runtime-storage-footprint-governance.design.md#storage-history-dependency)。
+schema v3+V1/V2 compatibility、last_applied 连续性/current local binding 与 R0 latest/R1 retained 保证分开；这些本地能力不证明正式全部历史，root equality/启动也不证明 finalized checkpoint、redundant archive、light proof/DA 或可投票/写入。重新服务另走 [root gate][r18]，ops/P2P 提供同窗口 proof/role/archive evidence；本地存储 profile 不改变产品 world identity 或迁移权限。正式保留范围与优化后的完整证据按[新产品要求](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-001)及[专业设计][r1]承接。各 SC/AC/NFR 的独立验证及未运行范围见配对 design 的新增 §11.1，旧 §16/历史 trace 保留。
 
 R1 的 committed-input log 重执行与 `WorldJournal` 事件后缀归约分别取证；完整 snapshot 往返也不能代替后者。
 恢复结果拟用于继续执行时，另须满足 [事件后缀与续跑合同](../prd.md#runtime-journal-suffix-recovery) 对适用路径的控制状态完备性和正向对照；AC-3 的 root/journal_len/registry 与 AC-5 的 retained root 检查仍保留，不能单独证明 allocator/schedule 已正确续接。
@@ -310,31 +310,31 @@ R1 的 committed-input log 重执行与 `WorldJournal` 事件后缀归约分别�
 ### AC-1：体积预算与引用完整性
 - AC-1/SC-1：2500 committed heights llm_bootstrap dev/launcher store≤256 MiB，record引用无dangling。该独立条件由配对设计 storage-case-ac1 与其验证场景承接。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接record 引用与 retained material 不 dangling 的材料完整性子义务。2500 heights 与256 MiB是本专题独立工程预算，不是产品恢复验收通过的替代。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root recovery receiver][r18]，仅承接record 引用与 retained material 不 dangling 的材料完整性子义务。2500 heights 与256 MiB是本专题独立工程预算，不是产品恢复验收通过的替代。
 
 <a id="storage-accept-ac2"></a>
 #### AC-2：清理收敛与暂态材料保护
 - AC-2/SC-2：提交确认且清理成功后收敛到latest+rollback-safe及外部pin引用集合，sidecar≤16 MiB，orphan=0；暂态/降级保护额外数据。该独立条件由配对设计 storage-case-ac2 与其验证场景承接，保存结果与预算收敛分别判定。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接确认提交后 retained/pin 材料保护及暂态/未知不提前删除的子义务。16 MiB/orphan稳态预算与清理收敛仍独立判定，不代签全部恢复链。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root recovery receiver][r18]，仅承接确认提交后 retained/pin 材料保护及暂态/未知不提前删除的子义务。16 MiB/orphan稳态预算与清理收敛仍独立判定，不代签全部恢复链。
 
 <a id="storage-accept-ac3"></a>
 #### AC-3：GC 后 latest restart 对账
 - AC-3/SC-4：GC后latest restart，execution root/journal_len/module_registry相同。该独立条件由配对设计 storage-case-ac3 与其验证场景承接。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接GC 后 latest restart 的 execution root/journal_len/module_registry 对账子义务。不代签非空事件后缀控制状态续跑或重新 serving。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root recovery receiver][r18]，仅承接GC 后 latest restart 的 execution root/journal_len/module_registry 对账子义务。不代签非空事件后缀控制状态续跑或重新 serving。
 
 <a id="storage-accept-ac4"></a>
 #### AC-4：故障与未知状态保护
 - AC-4：GC中断/partialwrite/pin失败保当前index的latest+rollback-safe完整闭包，degraded保恢复；提交未知还保护候选并隔离旧World写入。该独立条件由配对设计 storage-case-ac4 与其验证场景承接。
 
-Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)、[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root generation 合同](../prd.md#runtime-generation-persistence-contract) 与 [root generation receiver](../design.md#runtime-generation-persistence-design)，仅承接G1未知保护与调用方fence、当前index及候选材料保护的子义务。满盘/中断/pin失败等独立故障仍分别验收，不以单一恢复成功代签。
+Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DWE-001][r14]、[REQ-DCS-002][r16] 经 [root generation 合同][r13] 与 [root generation receiver][r15]，仅承接G1未知保护与调用方fence、当前index及候选材料保护的子义务。满盘/中断/pin失败等独立故障仍分别验收，不以单一恢复成功代签。
 
 <a id="storage-accept-ac5"></a>
 #### AC-5：保留高度重建
 - AC-5/SC-6：每 policy-retained H 由 nearest C<=H + canonical log 重建原 root；正式世界的 H 为全部合法高度，本地窗口样本仍只证明原局部范围。该独立条件由配对设计 storage-case-ac5 与其验证场景承接。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接policy-retained H 的 checkpoint 与 canonical committed-input log 重建子义务。committed-input 重执行不是非空 WorldJournal 事件后缀正向续跑。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root recovery receiver][r18]，仅承接policy-retained H 的 checkpoint 与 canonical committed-input log 重建子义务。committed-input 重执行不是非空 WorldJournal 事件后缀正向续跑。
 
 <a id="storage-accept-ac6"></a>
 #### AC-6：存储观测字段
@@ -348,13 +348,13 @@ Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../pr
 #### AC-7：快照预算与归档校验
 - AC-7/SC-3：2500 heights snapshot≤512KiB，archive区间读取+链路校验。该独立条件由配对设计 storage-case-ac7 与其验证场景承接。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接热窗口外历史材料经archive读取并校验链路的子义务。2500 heights与512 KiB快照预算仍为独立工程条件，不扩大为完整恢复。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root recovery receiver][r18]，仅承接热窗口外历史材料经archive读取并校验链路的子义务。2500 heights与512 KiB快照预算仍为独立工程条件，不扩大为完整恢复。
 
 <a id="storage-accept-ac8"></a>
 #### AC-8：独立验证矩阵
 - AC-8：required/full分别含footprint/restart/failsafe/profile/archive/retained replay矩阵，并独立判定G1/G2/G3及交叉边界。该独立条件由配对设计 storage-case-ac8 与其验证场景承接。
 
-Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)、[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root generation 合同](../prd.md#runtime-generation-persistence-contract) 与 [root generation receiver](../design.md#runtime-generation-persistence-design)，仅承接本行独立G1/G2/G3及交叉矩阵所对应的持久结果/调用方一致性与同代材料恢复子义务。footprint/profile/archive及required/full其余矩阵仍独立；引用不是整组产品验收或回归通过。
+Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DWE-001][r14]、[REQ-DCS-002][r16] 经 [root generation 合同][r13] 与 [root generation receiver][r15]，仅承接本行独立G1/G2/G3及交叉矩阵所对应的持久结果/调用方一致性与同代材料恢复子义务。footprint/profile/archive及required/full其余矩阵仍独立；引用不是整组产品验收或回归通过。
 
 <a id="storage-accept-sc7"></a>
 #### SC-7：hot/checkpoint 保留密度
@@ -376,13 +376,13 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4
 #### NFR-4：优化不降低恢复确定性
 - NFR-4：优化不能降低replay/recovery确定性，相关回归100%。该独立条件由配对设计 storage-case-nfr4 与其验证场景承接。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接体积优化不降低已有replay/recovery确定性的子义务。相关回归100%仍需同候选实际执行，不由静态关系证明。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root recovery receiver][r18]，仅承接体积优化不降低已有replay/recovery确定性的子义务。相关回归100%仍需同候选实际执行，不由静态关系证明。
 
 <a id="storage-accept-nfr5"></a>
 #### NFR-5：保留高度回放完整率
 - NFR-5：所有 policy-retained heights replay 成功 100% 且原 root 相等；正式世界包括全部合法高度，不能由 storage profile 缩窄。该独立条件由配对设计 storage-case-nfr5 与其验证场景承接。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接 policy-retained heights 重建原 root 的子义务。100% 与每个保留目标 H 仍独立验证；legacy/bootstrap 局部证据不外推为深历史或 serving，正式完整历史承诺仍按[适用边界](#storage-profile-history-boundary)成立。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root recovery receiver][r18]，仅承接 policy-retained heights 重建原 root 的子义务。100% 与每个保留目标 H 仍独立验证；legacy/bootstrap 局部证据不外推为深历史或 serving，正式完整历史承诺仍按[适用边界](#storage-profile-history-boundary)成立。
 
 <a id="storage-accept-nfr6"></a>
 #### NFR-6：采样频率与 CPU 预算
@@ -396,25 +396,25 @@ Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../pr
 #### 原始内容与透明压缩
 - 原payload content_hash不变，compressed header后更小才压缩，读回rawbytes。该独立条件由配对设计 storage-case-compression 与其验证场景承接。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接压缩前后原始payload内容hash不变且读回原bytes的hash-bound材料完整性子义务。是否采用压缩及header后更小的编码策略仍为工程条件，不代签恢复正确性。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root recovery receiver][r18]，仅承接压缩前后原始payload内容hash不变且读回原bytes的hash-bound材料完整性子义务。是否采用压缩及header后更小的编码策略仍为工程条件，不代签恢复正确性。
 
 <a id="storage-accept-cold-range"></a>
 #### 冷热范围与归档索引兼容
 - continuous latest hot range/shared coldanchor scan seek同边界，pack len/offset/hash与canonical/legacy别名回填。该独立条件由配对设计 storage-case-cold-range 与其验证场景承接。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接retained历史材料的连续范围、anchor及pack读取校验子义务。scan/seek同边界和canonical/legacy别名回填各自独立，目录或索引一致不证明完整恢复。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root recovery receiver][r18]，仅承接retained历史材料的连续范围、anchor及pack读取校验子义务。scan/seek同边界和canonical/legacy别名回填各自独立，目录或索引一致不证明完整恢复。
 
 <a id="storage-accept-legacy-height"></a>
 #### record 兼容与高度连续性
 - v3新写/V1V2兼容，stale/noncontiguous heightfailclosed；legacy仅latest-safe无aggressiveGC。该独立条件由配对设计 storage-case-legacy-height 与其验证场景承接。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接本地retained record兼容读取与stale/noncontiguous高度失败关闭的连续性子义务。v3/V1V2兼容与legacy仅latest-safe不获得完整authority/readiness。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root recovery receiver][r18]，仅承接本地retained record兼容读取与stale/noncontiguous高度失败关闭的连续性子义务。v3/V1V2兼容与legacy仅latest-safe不获得完整authority/readiness。
 
 <a id="storage-accept-save-failure"></a>
 #### 保存故障与提交三态
 - save满盘/新generation中断按G1区分未提交、已提交和未知；保护恢复材料不恢复旧写权，维护失败不撤销提交；pin/latestmissing停止，replay mismatch阻aggressiveGC。该独立条件由配对设计 storage-case-save-failure 与其验证场景承接。
 
-Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)、[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root generation 合同](../prd.md#runtime-generation-persistence-contract) 与 [root generation receiver](../design.md#runtime-generation-persistence-design)，仅承接G1保存三态/调用方fence与恢复材料保护的子义务。保存、维护、恢复结果分别判定；不抹去满盘、未知、pin缺失或replay mismatch的独立失败条件。
+Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DWE-001][r14]、[REQ-DCS-002][r16] 经 [root generation 合同][r13] 与 [root generation receiver][r15]，仅承接G1保存三态/调用方fence与恢复材料保护的子义务。保存、维护、恢复结果分别判定；不抹去满盘、未知、pin缺失或replay mismatch的独立失败条件。
 
 <a id="storage-accept-single-writer"></a>
 #### 写者、目录与敏感数据边界
@@ -424,15 +424,30 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；O7-REQ-3f7d612d-5a6a-4
 #### 历史版本依赖保护
 - retained原manifest/artifact/moduleanchor唯一解析，missing/hashconflict停止unsafe sweep/不称matched。该独立条件由配对设计 storage-case-version-dependency 与其验证场景承接。
 
-Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004) 经 [root version receiver](../design.md#runtime-version-design)，仅承接retained原manifest/artifact/module binding唯一解析及缺失/冲突时停止unsafe sweep的子义务。完整activation ledger/proof、跨版本replacement及版本窗口组合仍未证明。
+Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；[REQ-DWE-004][r17] 经 [root version receiver](../design.md#runtime-version-design)，仅承接retained原manifest/artifact/module binding唯一解析及缺失/冲突时停止unsafe sweep的子义务。完整activation ledger/proof、跨版本replacement及版本窗口组合仍未证明。
 
 <a id="storage-accept-service-boundary"></a>
 #### 本地恢复与服务权限边界
 - localroot/restart仅历史条件，append/finality/version/head与redundantarchive仍外部。该独立条件由配对设计 storage-case-service-boundary 与其验证场景承接。
 
-Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002) 经 [root recovery receiver](../design.md#runtime-recovery-design)，仅承接本地root/restart仅是恢复材料条件以及外部root gate的证据边界。同世界服务、追加/最终性/version/head和redundant archive仍由既有外部receiver与ops/runtime/QA按原test_tier_full同窗口判定。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；[REQ-DCS-002][r16] 经 [root recovery receiver][r18]，仅承接本地root/restart仅是恢复材料条件以及外部root gate的证据边界。同世界服务、追加/最终性/version/head和redundant archive仍由既有外部receiver与ops/runtime/QA按原test_tier_full同窗口判定。
 
 [r1]: formal-world-storage-efficiency.design.md#des-lws-001
 [r2]: #storage-generation-g1
 [r3]: #storage-profile-history-boundary
 [r4]: #storage-generation-g3
+
+[r5]: incremental-world-state-storage.design.md#iws-activation-recovery
+[r6]: ../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-006
+[r7]: incremental-world-state-storage.design.md#iws-read-recovery
+[r8]: incremental-world-state-storage.design.md#iws-commit-publication
+[r9]: incremental-world-state-storage.design.md#iws-object-model
+[r10]: incremental-world-state-storage.design.md#iws-resource-budgets
+[r11]: ../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-003
+[r12]: incremental-world-state-storage.design.md#iws-validation
+[r13]: ../prd.md#runtime-generation-persistence-contract
+[r14]: ../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001
+[r15]: ../design.md#runtime-generation-persistence-design
+[r16]: ../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002
+[r17]: ../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004
+[r18]: ../design.md#runtime-recovery-design

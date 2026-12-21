@@ -1,7 +1,7 @@
 //! Physical original -> rooted Scheduler DATA row -> independent readback.
 //! No FIFO/Accepted/GEN credentials are produced by this fixture.
 use oasis7_agent_api::world_action::Action;
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget,
     objects::{IncrementalObjectStore, ObjectIo},
 };

@@ -636,6 +636,15 @@
         "elapsed_ms": 20
       },
       {
+        "package": "oasis7_protected_bft_legacy",
+        "target_kind": "lib",
+        "target_name": "oasis7_protected_bft_legacy",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 4000
+      },
+      {
         "package": "oasis7_protocol_tools",
         "target_kind": "bin",
         "target_name": "oasis7_chain_transfer_submit_client",
@@ -2022,6 +2031,7 @@
     "oasis7_consensus",
     "oasis7_consensus_membership",
     "oasis7_consensus_tendermint",
+    "oasis7_protected_bft_legacy",
     "oasis7_node",
     "oasis7_custody_core"
   ],
@@ -2094,6 +2104,7 @@
         "crates/oasis7_protected_bft/src/**",
         "crates/oasis7_protected_bft/tests/**",
         "crates/oasis7_protected_bft/examples/**",
+        "crates/oasis7_protected_bft_legacy/src/**",
         "crates/oasis7_cas/src/**",
         "crates/oasis7_cas/tests/**",
         "crates/oasis7_formal_protocol/src/**",
@@ -3871,6 +3882,9 @@
     "oasis7_protected_bft": {
       "ordinary_package": false
     },
+    "oasis7_protected_bft_legacy": {
+      "ordinary_package": true
+    },
     "oasis7_proto": {
       "ordinary_package": false,
       "support_profile": {
@@ -4190,6 +4204,10 @@
     ],
     "oasis7_protected_bft": [
       "distfs",
+      "formal_process"
+    ],
+    "oasis7_protected_bft_legacy": [
+      "oasis7_required",
       "formal_process"
     ],
     "oasis7_node": [

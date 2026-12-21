@@ -9,7 +9,7 @@ use crate::{
     },
     incremental_semantic_key::SemanticKeyBudget,
 };
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageCompression};
+use oasis7_distfs_incremental::incremental_page_store::{IncrementalPageStore, PageCompression};
 use oasis7_formal_fixture_support::fixtures::incremental;
 use oasis7_formal_protocol::{
     controlled_authority::formal::bounded_context::FormalBoundedWorkV1,

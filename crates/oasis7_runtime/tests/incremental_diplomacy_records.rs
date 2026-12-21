@@ -1,7 +1,7 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget, PageStoreError,
 };
 use oasis7_formal_protocol::{

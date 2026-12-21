@@ -20,7 +20,9 @@
 
 宿主通过显式拆分、重组方法保存内核值与归档扩展；拆出原生内核状态不是删除扩展的授权。完整归档的读取、编辑和回写必须同时保留扩展，不能把原生快照或裁剪的读取视图当作完整归档。内核导出/恢复只消费自身字段，旧归档适配承担扩展所有权，持久化兼容回归覆盖非空 Runtime、player、chain 字段及关联事件。
 
-内核 journal、step 和 replay 使用原生事件。宿主 `WorldKernel` 只长期持有原生 journal 和按事件位置对应的 Runtime event sidecar，不再深复制原生事件 payload。`journal()` 返回零分配的借用组合视图，提供 `len/iter/get/last`；调用者需要独立 owned 事件时显式 `to_owned()`，完整归档导出才组合 owned 历史事件。视图不提供可变内核引用；旧规则回调仍读取完整宿主日志。直接 `WorldKernel` serde 保留原有顶层字段布局及 `chunk_runtime`、`intel_ttl_ticks` 的缺省值，进程内 hook/compiler 不进入编码。
+内核 journal、step 和 replay 使用原生事件。宿主 `WorldKernel` 只长期持有原生 journal 和按事件位置对应的 Runtime event sidecar，不再深复制原生事件 payload。`journal()` 返回零分配的借用组合视图，提供 `len/iter/get/last`；调用者需要独立 owned 事件时显式 `to_owned()`，完整归档导出才组合 owned 历史事件。视图不提供可变内核引用；旧规则回调仍读取完整宿主日志。
+
+原生与宿主 `WorldKernel` 直接编码时使用同一字段顺序，宿主通过借用日志视图写出含 Runtime event 的组合事件。直接读取与 `KernelState` 一样，要求显式包含 `chunk_runtime` 和 `intel_ttl_ticks`，缺少任一字段即拒绝。TTL 为零仍表示禁用缓存，分块最小间距可省略。恢复时按原值安装内核状态并拆出事件扩展，进程内缓存、hook 和 compiler 不进入编码。
 
 加载后普通保存保留宿主提供的 Runtime/player 扩展及原 committed-cut chain 证据，不按缺省链身份重建或伪造新提交；显式 `snapshot_with_chain_resource_context` 才负责按调用者提供的上下文重新派生 chain 字段。原本完全由纯内核缺省上下文生成的归档继续随内核状态更新派生字段。
 

@@ -16,10 +16,10 @@ mod locked;
 mod lookup;
 use lookup::{LookupHitCache, LookupMissDepsCache};
 mod bounded_debug;
-// dark: #8337 — concrete identity is not yet used by emitters.
+// dark: #8341 — concrete arguments are not yet used by emitters.
 #[allow(dead_code)]
 mod concrete_arguments;
-// dark: #8337 — concrete identity is not yet used by emitters.
+// dark: #8341 — concrete identity is not yet used by emitters.
 #[allow(dead_code)]
 mod concrete_identity;
 mod key_sources;

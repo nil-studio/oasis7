@@ -121,7 +121,7 @@ Trace ID: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：2026-10-19 设计核对：[分类与来源](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-classification)、[提交边界](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit)。
+- 系统设计依据：2026-10-19 设计核对：[分类与来源](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-classification)、[提交边界][r7]。
 - 实现与验证依据：当前普通治理入口未实现事项分类白名单合同，自由文本提案仍直接进入普通票局，既有字段检查与只读预览非类别/目标/范围/授权及保护边界分类交付：[OpenGovernanceProposal arm 仅核 Agent、唯一 key、非空文本、窗口/阈值范围及至少两选项](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_gameplay.rs#L913-L1035)、[普通治理输入为 proposer/key/自由 title/description/options/窗口与票权](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_agent_api/src/world_action/action.rs#L387-L402)；其余见[共同负向闭合链 `B-8bbce`][r4]。
 - 核对日期与基线：2026-10-17（`B-8bbce`）。
 - 剩余范围：实现普通事项声明、白名单/保护边界分类与普通/财库/charter/紧急/升级/复合路由；执行前重验并原子拒绝越界且不占用资金/权限，提供缺项和下一步（跟踪 [Refs #4855][r2]）。
@@ -146,7 +146,7 @@ Trace ID: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：2026-10-19 设计核对：[宪制合取](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#constitutional-conjunction)、[提交边界](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit)、[恢复](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-persistence)。
+- 系统设计依据：2026-10-19 设计核对：[宪制合取](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#constitutional-conjunction)、[提交边界][r7]、[恢复][r8]。
 - 实现与验证依据：当前普通票局及技术 manifest 治理均未实现本条独立宪制合取程序（票局只记结果，技术 timelock/finality 不具受影响主体独立确认、宪制申诉及连续 receipt 语义）：[native 票局按期限/quorum/最高选项阈值结算](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/gameplay_loop.rs#L376-L427)、[技术 manifest 提案执行条件/timelock/finality](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/governance_publication.rs#L50-L132)；其余见[共同负向闭合链 `B-8bbce`][r4]。
 - 核对日期与基线：2026-10-17（`B-8bbce`）。
 - 剩余范围：实现宪制影响说明、延迟/复核、独立确认、审计、申诉/receipt 及当前授权合取闸门；缺任一待决/过期/原子拒绝并显示缺项，不产生部分规则或资产效果（跟踪 [Refs #4855][r2]）。
@@ -171,7 +171,7 @@ Trace ID: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[精确批准、当前重验与唯一执行槽](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit)、[政策/财库/既有 charter 的实际消费者](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-execution-consumers)及[完整状态与恢复](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-persistence)共同承接本案授权、完整 typed 效果、原领域条件、ExecutionSlotV1 和同根 receipt；原 distribution 去重或任一 Passed 不代签事项一次执行，普通丢响应与真实 G1 持久化未知分别恢复。
+- 系统设计依据：[精确批准、当前重验与唯一执行槽](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit)、[政策/财库/既有 charter 的实际消费者](../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-execution-consumers)及[完整状态与恢复][r8]共同承接本案授权、完整 typed 效果、原领域条件、ExecutionSlotV1 和同根 receipt；原 distribution 去重或任一 Passed 不代签事项一次执行，普通丢响应与真实 G1 持久化未知分别恢复。
 - 设计验证方法：[GOV-M01 精确批准](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-01-approved-execution)、[GOV-M02 当前重验](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-02-current-revalidation)联合本节 `GOV-M09`/`GOV-M10` 补充既有 GOV-VERIFY-003/004。
 - 实现与验证依据：政策执行切片在执行时重核操作者现存且具任一 Passed 提案、当前税率/合同配额边界及被列 Agent 存在后生成 `GameplayPolicyUpdated`；专用 OC 财库切片重验批准状态、`distribution_id` 唯一性及当前桶余额（边界旁证）：[政策执行当前参数/对象重验](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_policy_contract.rs#L15-L128)、[任一 Passed 提案授权边界](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing.rs#L89-L96)、[政策状态实际写入准备](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/state/core_policy_transition.rs#L119-L145)、[财库批准/余额与 distribution 去重](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/event_processing/action_to_event_core_main_token.rs#L111-L276)。未核到原事项→执行拒绝/成功 receipt 的完整玩家读面。
 - 核对日期与基线：2026-11-05 设计补核 `B-2731` / 2026-10-17 实现 `B-3c0a`。
@@ -197,7 +197,7 @@ Trace ID: O7-REQ-b584b2ab-bc38-43a1-a8fd-1b89dc3d20cd
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[账户、批准绑定与完整控制来源](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-subject-source)、[线性额度、可撤代表与两侧上限](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-lock-delegation-cap)、[独立审查、纠错及申诉](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-subject-review)、[当前读权与最小披露](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-read-model)、[同根事务与恢复](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-transaction-recovery)及[完整容量与费用](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-bounds)按原 Trace 接收本条；正式 issuer/grant 与原制度批准、固定来源、当前限制及旧票占用分别校验，纠错保留原 receipt 和已确认世界结果，未决程序有界结束。
+- 系统设计依据：[账户、批准绑定与完整控制来源](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-subject-source)、[线性额度、可撤代表与两侧上限](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-lock-delegation-cap)、[独立审查、纠错及申诉](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-subject-review)、[当前读权与最小披露](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-read-model)、[同根事务与恢复][r9]及[完整容量与费用](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-bounds)按原 Trace 接收本条；正式 issuer/grant 与原制度批准、固定来源、当前限制及旧票占用分别校验，纠错保留原 receipt 和已确认世界结果，未决程序有界结束。
 - 设计验证方法：[GOV-M03 主体来源](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-03-subject-aggregation)、[GOV-M04 线性份额及代表占位](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-04-lock-delegation-cap)、[GOV-M05 两阶段纠错](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-05-subject-review)联合本节 `GOV-M09`/`GOV-M10` 保留独立来源、67/33/93 与当前 cap 算例、全部当事方和申诉/关闭保留。
 - 实现与验证依据：当前计票主体为 Agent，未实现经验证账户聚合 bindings、按实际控制人限权的治理主体及 duplicate challenge 纠错合同：[Alliance charter 为 String 且 governance profile/snapshot 以 Agent 为键](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/gameplay_state.rs#L23-L175)；其余见[共同负向闭合链 `B-8bbce`][r4]。
 - 核对日期与基线：2026-11-05 设计补核 `B-2731` / 2026-10-17 实现 `B-8bbce`。
@@ -223,7 +223,7 @@ Trace ID: O7-REQ-4b64b7c5-9819-4932-a1ad-3cdb09fa82e5
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[同事项来源切点、原钱包分配、快照与退出](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-snapshot-transfer-exit)、[OC、事项与外部服务结果的独立状态](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-quota-isolation)及[原请求和全写集恢复](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-transaction-recovery)按原 Trace 接收转让前后不双计、有效窗口内不改旧票、退出不重开来源、额度不授治理权；锁定是本事项权利分配而不冻结外部 OC。
+- 系统设计依据：[同事项来源切点、原钱包分配、快照与退出](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-snapshot-transfer-exit)、[OC、事项与外部服务结果的独立状态](../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-quota-isolation)及[原请求和全写集恢复][r9]按原 Trace 接收转让前后不双计、有效窗口内不改旧票、退出不重开来源、额度不授治理权；锁定是本事项权利分配而不冻结外部 OC。
 - 设计验证方法：[GOV-M06 同切点、转让与退出](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-06-snapshot-transfer-exit)、[GOV-M07 三侧隔离](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-07-quota-isolation)联合本节 `GOV-M09`/`GOV-M10` 分别记录外部转账、原事项权利与服务结果（旧订单仅作历史原件核对，不发起旧桥新交易）。
 - 实现与验证依据：已实现的直接子范围仅限当前 chain transfer 入口 OC→本 World 既有票局隔离（货币写点只改余额与 nonce，治理依提案冻结的 Agent snapshot 计票）：[chain transfer HTTP 入口仅支持 main_token](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/transfer_submit_api.rs#L838-L884)、[构造鉴权 TransferMainToken](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/transfer_submit_api_support.rs#L152-L180)、[monetary prepare 预验 MainTokenTransferred](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_core_main_token.rs#L16-L96)、[原生重验账号/余额/nonce](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/main_token_monetary_publication.rs#L310-L387)、[production main-token symbol=OC](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/main_token.rs#L3-L29)；其余见[共同负向闭合链 `B-8bbce`][r4]。
 - 核对日期与基线：2026-11-05 设计补核 `B-2731` / 2026-10-17 实现 `B-8bbce`。
@@ -340,3 +340,7 @@ Trace refs: O7-REQ-c3d848a8-0668-408a-99ca-ef08a7c64be8；声明：[REQ-WR-GCB-0
 [r4]: #gcb-shared-review-baselines
 [r5]: ../../p2p/prd.md
 [r6]: ../../game/prd.md
+
+[r7]: ../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-commit
+[r8]: ../../world-runtime/runtime/governance-classification-and-constitutional-execution.design.md#governance-persistence
+[r9]: ../../world-runtime/runtime/ordinary-governance-subject-and-oc-rights.design.md#og-transaction-recovery

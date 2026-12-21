@@ -1,6 +1,6 @@
 use super::fixture::{Directory, logical};
 use super::incremental_factory_authority_fixture::{physical_scope, scan, source, state_error};
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageCompression};
+use oasis7_distfs_incremental::incremental_page_store::{IncrementalPageStore, PageCompression};
 use oasis7_formal_protocol::{
     incremental_execution::*, incremental_state::*, incremental_value::*,
 };

@@ -114,10 +114,8 @@ mod tests {
         let player_key = hex::encode(SigningKey::from_bytes(&[88; 32]).verifying_key().to_bytes());
         let agent = "agent-0";
         let player = "fixture-player";
-        let server = ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(
-            WorldScenario::Minimal,
-        ))
-        .unwrap();
+        let server =
+            crate::viewer::runtime_live::tests::tests_support::lock_shared_script_minimal_server();
 
         let mut apply = PromptControlApplyRequest {
             agent_id: agent.into(),

@@ -19,8 +19,7 @@ fn test_world_service() -> crate::world_service::client::WorldServiceClientConfi
 #[test]
 fn canonical_provider_summary_is_stable_without_io_events() {
     let server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .unwrap();
+        crate::viewer::runtime_live::tests::tests_support::lock_shared_script_minimal_server();
     let before = server.test_canonical_provider_summary();
     std::thread::sleep(std::time::Duration::from_millis(10));
     assert_eq!(server.test_canonical_provider_summary(), before);
@@ -36,8 +35,7 @@ fn canonical_wait_notification_without_harness_preserves_world_and_sends_no_http
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .unwrap();
+        crate::viewer::runtime_live::tests::tests_support::lock_shared_script_minimal_server();
     server.llm_sidecar.provider_service_required = true;
     let before = serde_json::to_value(server.world.snapshot()).unwrap();
     let memory_before = serde_json::to_value(server.llm_sidecar.provider_memory_store()).unwrap();
@@ -109,8 +107,7 @@ fn canonical_chat_unsigned_refusal_precedes_binding_and_world_mutation() {
 #[test]
 fn offline_provider_idle_pass_preserves_world_without_service() {
     let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("offline server");
+        crate::viewer::runtime_live::tests::tests_support::lock_shared_script_minimal_server();
     server.config.world_service = None;
     assert!(!server.chain_link_enabled());
     let before = serde_json::to_value(server.world.snapshot()).unwrap();

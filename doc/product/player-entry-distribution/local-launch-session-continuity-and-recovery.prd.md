@@ -74,7 +74,7 @@ Trace ID: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1
 - 验收：[AC-ENTRY-LAUNCH-001](#ac-entry-launch-001)
 - 适用范围：受支持 native/Web Launcher 的 session、配置、primary mode 与世界结果区分。
 - 系统设计状态：部分覆盖
-- 系统设计依据：除本节共同三项专业设计前缀外，[本地交付合同](../../world-simulator/llm/provider-loopback-http-contract.design.md#local-provider-delivery-contract)补充配置输入与实际应用的区分及停止不撤销已接受世界请求（产物选择和进程清理本身不算本要求覆盖，不证明 provider 鉴权或世界结果）；[配置四层](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-config-states)及[当前请求与旧结果](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-request-result)补齐 Launcher 具体信息层级、已有动作与结果呈现（桌面/窄屏目标稿和方法属设计交付，不是运行截图或世界结果）。
+- 系统设计依据：除本节共同三项专业设计前缀外，[本地交付合同](../../world-simulator/llm/provider-loopback-http-contract.design.md#local-provider-delivery-contract)补充配置输入与实际应用的区分及停止不撤销已接受世界请求（产物选择和进程清理本身不算本要求覆盖，不证明 provider 鉴权或世界结果）；[配置四层](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-config-states)及[当前请求与旧结果][r1]补齐 Launcher 具体信息层级、已有动作与结果呈现（桌面/窄屏目标稿和方法属设计交付，不是运行截图或世界结果）。
 - 反馈结果局部设计依据：[反馈结果边界](../../world-simulator/launcher/game-client-launcher-feedback.design.md#feedback-result-boundary)仅承接本条本地保存/请求受理不代签世界成功的子义务；Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。native 本地包、distributed receipt 与 Web proxy 结果不证明可玩性、配置应用或完整 session/权限；F1–F5 专业算法不作为本条全量覆盖（静态复核基线 2026-10-15 `b57e30eaaa0f3eb48c273eb62363d2ac2ada8981`，未新增行为验收）。
 - 实现状态：部分实现
 - 实现与验证依据：控制面 `clear_chain_session_evidence` 与客户端 `invalidate_chain_session_evidence`/`clear_chain_session_evidence` 清除 identity/P2P/observability/replication，`spawn` 只进 `Starting`、状态探测后才 `Ready`：[control_plane.rs][llsc-ref-1]、[control_plane/tests.rs][llsc-ref-2]、[main_chain_status.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_client_launcher/src/main_chain_status.rs)、[chain_status_probe.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/chain_status_probe.rs)。
@@ -96,7 +96,7 @@ Trace ID: O7-REQ-1d9a996e-dd9d-4d59-9b3b-b79191f17676
 - 验收：[AC-ENTRY-LAUNCH-002](#ac-entry-launch-002)
 - 适用范围：本地停止、重启、清理、陈旧及失败后 authority/session/配置/模式的重新验证。
 - 系统设计状态：部分覆盖
-- 系统设计依据：除本节共同三项专业设计前缀外，[失败恢复旅程](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-recovery)及[原请求结果表达](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-request-result)补齐旧结果、陈旧快照、停止/失败后的可见处置与重验动作（不改变下层原决定、权限或自动重试合同）。
+- 系统设计依据：除本节共同三项专业设计前缀外，[失败恢复旅程](../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-recovery)及[原请求结果表达][r1]补齐旧结果、陈旧快照、停止/失败后的可见处置与重验动作（不改变下层原决定、权限或自动重试合同）。
 - 实现状态：部分实现
 - 实现与验证依据：停止、失败启动、缺进程、退出清空证据并有 `session_*` 回归，客户端代次拒绝 late poll/queued action 恢复旧快照：[control_plane.rs][llsc-ref-1]、[control_plane/tests.rs][llsc-ref-2]、[main_chain_status.rs](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_client_launcher/src/main_chain_status.rs)。
 - 核对日期与基线：2026-10-15 `B-ef28` / `B-dffd`、2026-11-05 `B-4f6f`（[同本节共同基线](#entry-launch-shared-baselines)）。
@@ -170,3 +170,5 @@ Trace ID: O7-REQ-1d9a996e-dd9d-4d59-9b3b-b79191f17676
 
 [llsc-ref-1]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane.rs
 [llsc-ref-2]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs
+
+[r1]: ../../world-simulator/launcher/game-client-launcher-guided-configuration-and-usability.design.md#launcher-uiux-request-result

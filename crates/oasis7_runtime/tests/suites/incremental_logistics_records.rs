@@ -1,5 +1,7 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageCompression, PageIoBudget};
+use oasis7_distfs_incremental::incremental_page_store::{
+    IncrementalPageStore, PageCompression, PageIoBudget,
+};
 use oasis7_formal_protocol::{
     incremental_execution::*, incremental_state::*, incremental_value::*,
 };
@@ -666,7 +668,7 @@ fn exercise_logistics_point_create_delete_and_typed_transfer(compressions: &[Pag
                 .map(|()| transferred.qualification());
             assert!(matches!(
                 rejected_acceptance,
-                Err(oasis7_distfs::incremental_page_store::PageStoreError::Cancelled)
+                Err(oasis7_distfs_incremental::incremental_page_store::PageStoreError::Cancelled)
             ));
             assert!(
                 std::fs::read_dir(cancelled_store.root().join("recipes"))

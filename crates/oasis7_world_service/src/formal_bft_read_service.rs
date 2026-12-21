@@ -31,6 +31,165 @@ use oasis7_formal_protocol::controlled_authority::formal::{
 };
 use oasis7_runtime::{World, blake3_hex};
 
+/// Shared verified publication core across formal BFT prefix/header read services.
+pub(crate) struct VerifiedBftPrefixPublicationCore {
+    pub(crate) handoff_anchor: FormalReadAnchorRefV1,
+    pub(crate) target_config_digest: String,
+    pub(crate) activation_digest: String,
+    pub(crate) world_identity: WorldIdentity,
+    pub(crate) chain_id: String,
+    pub(crate) projection_root: String,
+    pub(crate) committed_world: World,
+    pub(crate) projection_tree: ProjectionCommitmentsV1,
+}
+
+pub(crate) struct VerifiedBftCutSpec<'a> {
+    pub(crate) handoff_anchor: &'a VerifiedFormalReadAnchorV1,
+    pub(crate) target_digest: &'a str,
+    pub(crate) activation_digest: &'a str,
+    pub(crate) committed_world: &'a World,
+    pub(crate) result_tree: &'a FormalBusinessResultTreeV1,
+    pub(crate) height: u64,
+    pub(crate) state_root: &'a str,
+    pub(crate) execution_state_root: &'a str,
+    pub(crate) post_manifest_hash: &'a str,
+    pub(crate) certified_projection_root: &'a str,
+    pub(crate) certified_result_root: &'a str,
+}
+
+pub(crate) struct CommittedWorldProjectionContext<'a> {
+    pub(crate) committed_world: &'a World,
+    pub(crate) world_identity: &'a WorldIdentity,
+    pub(crate) chain_id: &'a str,
+    pub(crate) projection_tree: &'a ProjectionCommitmentsV1,
+    pub(crate) projection_root: &'a str,
+}
+
+impl VerifiedBftPrefixPublicationCore {
+    pub(crate) fn verify(spec: VerifiedBftCutSpec<'_>) -> FormalReadResult<Self> {
+        let record = spec.handoff_anchor.head().record();
+        validate_committed_world(
+            spec.committed_world,
+            &record.world,
+            spec.height,
+            spec.state_root,
+            spec.execution_state_root,
+            spec.post_manifest_hash,
+        )?;
+        let projection_tree = crate::formal_projection::commitments_for_world(spec.committed_world)
+            .map_err(FormalReadError::Integrity)?;
+        let projection_root = projection_tree.root().map_err(FormalReadError::Integrity)?;
+        if projection_root != spec.certified_projection_root
+            || spec
+                .result_tree
+                .root()
+                .map_err(FormalReadError::Integrity)?
+                != spec.certified_result_root
+        {
+            return Err(FormalReadError::Integrity(
+                "formal BFT prefix World/result tree differs from certified roots".into(),
+            ));
+        }
+        let authority_id = spec
+            .handoff_anchor
+            .authority()
+            .authority_id()
+            .map_err(|error| FormalReadError::Integrity(error.to_string()))?;
+        let handoff_anchor = FormalReadAnchorRefV1 {
+            position: record.position,
+            record_id: spec.handoff_anchor.head().head().record_id.clone(),
+            active_authority_id: authority_id,
+        };
+        let world_identity = WorldIdentity {
+            world_id: record.world.world_id.clone(),
+            genesis_digest: record.world.genesis_digest.clone(),
+        };
+        Ok(Self {
+            handoff_anchor,
+            target_config_digest: spec.target_digest.to_owned(),
+            activation_digest: spec.activation_digest.to_owned(),
+            world_identity,
+            chain_id: record.world.chain_id.clone(),
+            projection_root,
+            committed_world: spec.committed_world.clone(),
+            projection_tree,
+        })
+    }
+
+    pub(crate) fn matches_request_envelope(
+        &self,
+        world: &WorldIdentity,
+        handoff_anchor: &FormalReadAnchorRefV1,
+        target_config_digest: &str,
+        activation_digest: &str,
+    ) -> bool {
+        world == &self.world_identity
+            && handoff_anchor == &self.handoff_anchor
+            && target_config_digest == self.target_config_digest
+            && activation_digest == self.activation_digest
+    }
+
+    pub(crate) fn authorize_and_project(
+        &self,
+        scope_id: &str,
+        subject_public_key: &str,
+        current_auth: Option<&World>,
+    ) -> FormalReadResult<(FormalProjectionInclusionV1, WorldServiceProjection)> {
+        authorize_and_project_committed_world(
+            CommittedWorldProjectionContext {
+                committed_world: &self.committed_world,
+                world_identity: &self.world_identity,
+                chain_id: &self.chain_id,
+                projection_tree: &self.projection_tree,
+                projection_root: &self.projection_root,
+            },
+            scope_id,
+            subject_public_key,
+            current_auth,
+        )
+    }
+}
+
+pub(crate) fn authorize_and_project_committed_world(
+    ctx: CommittedWorldProjectionContext<'_>,
+    scope_id: &str,
+    subject_public_key: &str,
+    current_auth: Option<&World>,
+) -> FormalReadResult<(FormalProjectionInclusionV1, WorldServiceProjection)> {
+    let authorized_agent = if scope_id == "public" {
+        None
+    } else {
+        let current_auth = current_auth.ok_or_else(|| {
+            FormalReadError::NotReady(
+                "current authorization World is unavailable for private BFT read".into(),
+            )
+        })?;
+        validate_world_identity(current_auth, ctx.world_identity, Some(ctx.chain_id))
+            .map_err(FormalReadError::GrantRejected)?;
+        authorized_formal_agent_in_world(current_auth, scope_id, subject_public_key)?
+    };
+    let view = projection::from_formal_committed_world(
+        ctx.committed_world,
+        authorized_agent,
+        subject_public_key,
+    )
+    .map_err(FormalReadError::Integrity)?;
+    let audience = if let Some(agent) = authorized_agent {
+        ProjectionAudienceV1::agent(agent, subject_public_key.to_owned())
+            .map_err(FormalReadError::Integrity)?
+    } else {
+        ProjectionAudienceV1::public()
+    };
+    let inclusion = ctx
+        .projection_tree
+        .inclusion(&audience)
+        .map_err(FormalReadError::Integrity)?;
+    inclusion
+        .verify(&audience, &view, ctx.projection_root)
+        .map_err(FormalReadError::Integrity)?;
+    Ok((to_wire_inclusion(inclusion), view))
+}
+
 /// Inputs supplied by the route adapter from operator pins and the durable
 /// execution driver's exact committed-cut reread. No network field is used
 /// to select the target or the World.
@@ -214,41 +373,18 @@ impl FormalBftReadPublicationV2 {
             ));
         }
 
-        let authorized_agent = if request.scope_id == "public" {
-            None
-        } else {
-            let current_auth = current_auth.ok_or_else(|| {
-                FormalReadError::NotReady(
-                    "current authorization World is unavailable for private BFT read".into(),
-                )
-            })?;
-            validate_world_identity(current_auth, &self.world_identity, Some(&self.chain_id))
-                .map_err(FormalReadError::GrantRejected)?;
-            authorized_formal_agent_in_world(
-                current_auth,
-                &request.scope_id,
-                &signed_request.subject_public_key,
-            )?
-        };
-        let view = projection::from_formal_committed_world(
-            &self.committed_world,
-            authorized_agent,
+        let (projection, view) = authorize_and_project_committed_world(
+            CommittedWorldProjectionContext {
+                committed_world: &self.committed_world,
+                world_identity: &self.world_identity,
+                chain_id: &self.chain_id,
+                projection_tree: &self.projection_tree,
+                projection_root: &self.head.projection_root,
+            },
+            &request.scope_id,
             &signed_request.subject_public_key,
-        )
-        .map_err(FormalReadError::Integrity)?;
-        let audience = if let Some(agent) = authorized_agent {
-            ProjectionAudienceV1::agent(agent, signed_request.subject_public_key.clone())
-                .map_err(FormalReadError::Integrity)?
-        } else {
-            ProjectionAudienceV1::public()
-        };
-        let inclusion = self
-            .projection_tree
-            .inclusion(&audience)
-            .map_err(FormalReadError::Integrity)?;
-        inclusion
-            .verify(&audience, &view, &self.head.projection_root)
-            .map_err(FormalReadError::Integrity)?;
+            current_auth,
+        )?;
         let response = FormalBftReadResponseV2 {
             schema_version: 2,
             contract_version: 2,
@@ -263,7 +399,7 @@ impl FormalBftReadPublicationV2 {
             head: self.head.clone(),
             certificate_cbor_hex: self.certificate_cbor_hex.clone(),
             execution_commitment_cbor_hex: self.commitment_cbor_hex.clone(),
-            projection: to_wire_inclusion(inclusion),
+            projection,
             view,
         };
         response

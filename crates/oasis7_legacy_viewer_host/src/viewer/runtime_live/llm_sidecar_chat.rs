@@ -17,14 +17,7 @@ impl RuntimeLlmSidecar {
                 agent_id: Some(agent_id.to_string()),
             });
         }
-        if let Err(message) = self.sync_shadow_kernel(world, config) {
-            return Err(AgentChatError {
-                code: "llm_init_failed".to_string(),
-                message,
-                agent_id: Some(agent_id.to_string()),
-            });
-        }
-        if let Err(message) = self.ensure_runner_initialized() {
+        if let Err(message) = self.ensure_player_runner(world, config, std::convert::identity) {
             return Err(AgentChatError {
                 code: "llm_init_failed".to_string(),
                 message,

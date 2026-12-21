@@ -3363,6 +3363,9 @@
           "name": "oasis7_protected_bft"
         },
         {
+          "name": "oasis7_protected_bft_legacy"
+        },
+        {
           "name": "wasmtime"
         }
       ],
@@ -3592,6 +3595,9 @@
         },
         {
           "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_protected_bft_legacy"
         }
       ],
       "kinds": [
@@ -4375,6 +4381,9 @@
         },
         {
           "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_protected_bft_legacy"
         }
       ],
       "kinds": [
@@ -4615,6 +4624,9 @@
         },
         {
           "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_protected_bft_legacy"
         }
       ],
       "kinds": [
@@ -4867,6 +4879,9 @@
         },
         {
           "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_protected_bft_legacy"
         }
       ],
       "kinds": [
@@ -5229,6 +5244,9 @@
         },
         {
           "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_protected_bft_legacy"
         }
       ],
       "kinds": [
@@ -5438,6 +5456,9 @@
         },
         {
           "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_protected_bft_legacy"
         }
       ],
       "kinds": [
@@ -5785,6 +5806,84 @@
       ]
     },
     {
+      "key": "protected-bft-legacy-distfs-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#compile-topology-governance",
+      "roots": [
+        {
+          "name": "oasis7_protected_bft_legacy",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_private_fs"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "default_test",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "Protected BFT backends and key-rotation state machines stay isolated from oasis7_distfs, oasis7_world_state, oasis7_private_fs, oasis7_node, oasis7_chain_runtime, and retired oasis7 umbrella"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "default_test"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
       "key": "distfs-protected-bft-isolation",
       "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#compile-topology-governance",
       "roots": [
@@ -5807,6 +5906,9 @@
       "forbidden": [
         {
           "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_protected_bft_legacy"
         },
         {
           "name": "oasis7_consensus"
@@ -5988,6 +6090,9 @@
         },
         {
           "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_protected_bft_legacy"
         },
         {
           "name": "wasmtime"
@@ -6190,6 +6295,11 @@
         },
         {
           "name": "oasis7_protected_bft",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_protected_bft_legacy",
           "source": null,
           "version": "0.1.0"
         },

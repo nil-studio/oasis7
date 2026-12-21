@@ -1,6 +1,6 @@
 use super::support;
-use oasis7_distfs::incremental_page_store::IncrementalPageStore;
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::IncrementalPageStore;
+use oasis7_distfs_incremental::incremental_page_store::{
     PageCompression, PageIoBudget,
     objects::{IncrementalObjectStore, ObjectIo},
 };
@@ -68,7 +68,7 @@ fn module_event(id: u64, time: u64, state: Vec<u8>) -> WorldEvent {
 fn seed_module_state(
     world: &World,
     parent: &mut ExecutionParent,
-    store: &oasis7_distfs::incremental_page_store::IncrementalPageStore,
+    store: &oasis7_distfs_incremental::incremental_page_store::IncrementalPageStore,
     memory: &MemoryBudget,
 ) -> [u8; 32] {
     let mut writes = Vec::new();

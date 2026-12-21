@@ -59,7 +59,7 @@ fn unchanged_cursor_is_not_read_by_scalar_sender_or_complete_receiver_across_val
 
 #[test]
 fn scalar_receiver_cost_excludes_unchanged_proposal_description_across_value_chunks() {
-    use oasis7_distfs::incremental_page_store::PageCompression;
+    use oasis7_distfs_incremental::incremental_page_store::PageCompression;
 
     let sizes = [
         8_000,
@@ -70,7 +70,7 @@ fn scalar_receiver_cost_excludes_unchanged_proposal_description_across_value_chu
 
 #[test]
 fn scalar_receiver_cost_excludes_unchanged_intent_text_across_value_chunks() {
-    use oasis7_distfs::incremental_page_store::PageCompression;
+    use oasis7_distfs_incremental::incremental_page_store::PageCompression;
 
     let sizes = [
         8_000,

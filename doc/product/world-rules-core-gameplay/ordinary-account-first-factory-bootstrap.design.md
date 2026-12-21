@@ -18,7 +18,7 @@
 
 ### 1.1 首局真正要完成什么
 
-首局目标、知识预算及各项成果的分判统一沿[最小可独立游玩](first-session-and-continuation.prd.md#minimum-independent-play)。本文将它应用到普通账号的地点和建材缺口：玩家理解当前目标、自己与 Agent 的分工、主要承诺和真实结果，并能独立决定补足条件、改道或停止；取得地点、建厂和首产物分别记录，不能代替该能力的观察。
+首局目标、知识预算及各项成果的分判统一沿[最小可独立游玩][r1]。本文将它应用到普通账号的地点和建材缺口：玩家理解当前目标、自己与 Agent 的分工、主要承诺和真实结果，并能独立决定补足条件、改道或停止；取得地点、建厂和首产物分别记录，不能代替该能力的观察。
 
 ### 1.2 本情境的成果边界
 
@@ -175,7 +175,7 @@ Gate 和准备方案预览都只读，不产生 reservation、权利、资金 ho
 
 公共 build-kit 必须来自真实库存，其来源可以是世界创生、区域资本采购、实际生产或受治理的运维初始化。普通玩家只消费公开 offer/contract；内部 `/bootstrap`、`/grant` 或等价能力不可见、不可调用，也不能作为玩家步骤或普通账号试玩证据。
 
-入场的 `starter OC` / LLM 帮助、只服务 slot-1 claim/upkeep 的受限余额、世界可采资源、玩家可消费材料分别沿[原资源边界](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#22-cold-start-resource-boundary)与[first claim 来源](../agents-world-simulation/prd.md#first-claim-generated-context)读取。只有合同允许的真实余额可支付该报价；OC 领取或矿点可见都不直接生成建材。公共库存若来自初始化，仍须有合法世界来源和普通玩家可消费的公开合同，不能用给指定账号追加物料代替该链。
+入场的 `starter OC` / LLM 帮助、只服务 slot-1 claim/upkeep 的受限余额、世界可采资源、玩家可消费材料分别沿[原资源边界](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#22-cold-start-resource-boundary)与[first claim 来源][r2]读取。只有合同允许的真实余额可支付该报价；OC 领取或矿点可见都不直接生成建材。公共库存若来自初始化，仍须有合法世界来源和普通玩家可消费的公开合同，不能用给指定账号追加物料代替该链。
 
 报价中的 available、世界总库存和矿点剩余量都不是玩家已拥有材料。材料须实际到达正确消费账本；受权保管或原建设请求预留只有在当前专业合同允许建设消费时才满足该前置。在途和未结算采购保留其状态，不作为当前可用投入。
 
@@ -255,7 +255,7 @@ Viewer、pure API 和适用 Agent 可以采用不同呈现，但必须对目标�
 
 ### 9.1 最小独立游玩观察
 
-按主 PRD 的[最小独立游玩](first-session-and-continuation.prd.md#minimum-independent-play)及原真人方法，不给按钮路径和专业术语答案，只给真实目标与必要情境。完成当前决定后，观察玩家能否自行说明并继续：
+按主 PRD 的[最小独立游玩][r1]及原真人方法，不给按钮路径和专业术语答案，只给真实目标与必要情境。完成当前决定后，观察玩家能否自行说明并继续：
 
 - 当前目标是什么；
 - 哪部分由自己决定，哪部分由 Agent 代办；
@@ -360,7 +360,7 @@ owner-control 授权写入不依赖模型 Key 或模型运行状态。公开领�
 
 本普通账号组合的实现与玩家验证尚未核实；已有 starter 局部实现与历史样本仍按原专业来源理解。首版方案和事务边界沿 §10，具体支持世界的固定场地清单、电力额度和总库存必须在正式初始化中发布并测试；未发布前不宣称方案可用。补货、长期 tenure、跨客户端精确次数硬授权及其他世界/入口的采用不在首版默认能力中。任何后续扩展都不能削弱首局知识预算、真实权利/材料、无特权路径、幂等和无假成功要求。
 
-相邻 authority：[`first claim / generated context`](../agents-world-simulation/prd.md#first-claim-generated-context)拥有入场和 Context；[`REQ-WR-GR-007`](governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)及区域治理专业设计拥有地点权利；[`工业原生内容交付设计`](../../game/gameplay/industrial-native-content-delivery.design.md)拥有工业内容和 bootstrap 专业边界；配对首局 PRD 与其主设计拥有首产物、持续能力和回访；runtime、账本、空间/建设与持久化 authority 拥有事务、receipt 和 replay；testing/QA 拥有实际方法和 verdict。
+相邻 authority：[`first claim / generated context`][r2]拥有入场和 Context；[`REQ-WR-GR-007`](governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)及区域治理专业设计拥有地点权利；[`工业原生内容交付设计`](../../game/gameplay/industrial-native-content-delivery.design.md)拥有工业内容和 bootstrap 专业边界；配对首局 PRD 与其主设计拥有首产物、持续能力和回访；runtime、账本、空间/建设与持久化 authority 拥有事务、receipt 和 replay；testing/QA 拥有实际方法和 verdict。
 
 ## PRD REQ/AC fragment mapping
 
@@ -378,3 +378,6 @@ owner-control 授权写入不依赖模型 Key 或模型运行状态。公开领�
 | [REQ-FIRST-INDUSTRIAL-008](first-session-and-continuation.prd.md#req-first-industrial-008) Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | §3.5、§8、§9 | [AC-FIRST-INDUSTRIAL-004](first-session-and-continuation.prd.md#ac-first-industrial-004) |
 | [REQ-FIRST-BRANCH-001](first-session-and-continuation.prd.md#req-first-branch-001) Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1 | §2、§3.2、§6.2、§7.2 | [AC-FIRST-BRANCH-001](first-session-and-continuation.prd.md#ac-first-branch-001) |
 | [REQ-FIRST-BRANCH-002](first-session-and-continuation.prd.md#req-first-branch-002) Trace refs: O7-REQ-2e82fef6-bbb5-43b6-a7d0-833905e8e8a3 | §3.5、§7、§9.1 | [AC-FIRST-BRANCH-002](first-session-and-continuation.prd.md#ac-first-branch-002) |
+
+[r1]: first-session-and-continuation.prd.md#minimum-independent-play
+[r2]: ../agents-world-simulation/prd.md#first-claim-generated-context

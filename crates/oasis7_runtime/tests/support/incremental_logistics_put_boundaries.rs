@@ -30,7 +30,7 @@ impl<W: ValueNodeWriter> ValueNodeWriter for FinalPut<'_, W> {
             &std::sync::atomic::AtomicBool::new(false),
         );
         assert!(
-            matches!(before, Err(oasis7_distfs::incremental_page_store::PageStoreError::Missing(missing)) if missing == id)
+            matches!(before, Err(oasis7_distfs_incremental::incremental_page_store::PageStoreError::Missing(missing)) if missing == id)
         );
         let copy = self
             .memory

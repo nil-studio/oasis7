@@ -1,6 +1,6 @@
 //! Independent schema/failure/constant-delta acceptance boundaries.
 use super::*;
-use oasis7_distfs::incremental_page_store::PageStoreError;
+use oasis7_distfs_incremental::incremental_page_store::PageStoreError;
 use oasis7_formal_protocol::incremental_record_root::RecordRootRefV1;
 use oasis7_runtime::incremental_field_overlay::{
     WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1,
