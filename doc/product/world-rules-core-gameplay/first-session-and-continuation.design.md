@@ -249,6 +249,15 @@
 
 Viewer 与 pure API 共享权威事实和玩家语义；每个入口分别证明 cold start、进行中、重连/续玩以及空/阻塞状态仍有有效动作或真实恢复动作。设计不冻结控件位置、字段 schema、提示文案或窄屏布局。入口需让状态接受、执行、失败、等待和恢复可辨识，并避免用原始枚举、日志或隐藏字段要求玩家猜测。
 
+<a id="first-session-hosted-world"></a>
+### 8.1 从本机身份进入同一场游戏
+
+承接[普通账号起步](first-session-and-continuation.prd.md#ordinary-account-start)与[REQ-ENTRY-MODE-001](../player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264。入口先区分登录、核实原玩家归属、获得当前世界控制权。返回同一账号时取回原世界的目标、成果和待决请求。未取得控制时，先说明还需完成的步骤，禁止借新角色、同名工厂或旧教学结果继续。
+
+获准控制后，画面先回答“我的机器人在哪里，我现在能做什么”。例如，场地可申请时，在地图上选中候选场地，查看建设条件和领取代价。已有工厂时，直接定位它并显示眼下缺少的投入。玩家可以先看再决定，选中对象不提交动作。报价明确后，玩家可自行确认一批，或在模型与授权可用时交给 Agent。两者都回到同一座工厂查看实际状态。
+
+原地绑定提供随时可用的账号保护入口。取消后回到当前选择，按最新世界事实更新方案。换设备时恢复已确认的世界结果和仍需处理的事项，过期报价和旧设备的执行许可不可沿用。交互与异常恢复见 [Viewer 正式首局](../../world-simulator/viewer/first-session-content-delivery.design.md#hosted-world-first-session)。
+
 ## 9. 取舍、验证与证据边界
 
 选择“先通过可行性 Gate、再逐节点推进、最后按 profile 独立结算 production 或 delivery”，保留资源守恒、失败恢复和玩家归因；`production_only` 的交付后置与 `terminal-admission` 的交付前置都必须在结果和下一动力中可读，且生产与交付仍由独立 receipt 表达。
@@ -280,6 +289,7 @@ Viewer 与 pure API 共享权威事实和玩家语义；每个入口分别证明
 
 | 独立问题 | 上游条款 | 验证与接收方 | 不可替代的边界 |
 | --- | --- | --- | --- |
+| 本机身份能否玩完整首局 | [普通账号起步](first-session-and-continuation.prd.md#ordinary-account-start)、[回流验收](first-session-and-continuation.prd.md#ac-first-industrial-004) | Viewer/QA：从空浏览器和无模型配置起步，自行生产首批；同机重启、取消绑定、绑定后异机续玩，核对相同世界、玩家、机器人、工厂、产出和未决请求 | 分别记录登录、归属、实际控制、可操作画面及生产结算；手动通过不能证明模型代办 |
 | 操作是否正确 | [AC-FIRST-INDUSTRIAL-001](first-session-and-continuation.prd.md#ac-first-industrial-001)、[003](first-session-and-continuation.prd.md#ac-first-industrial-003) | Runtime/M4/Viewer：同参数 quote→submit→实际 ledger/receipt；输入变化、旧响应迟到、在途失效、权限变化、重试与部分结算对照 | 静态合同、mock 与固定操作脚本不证明真实入口已经通过 |
 | 玩家是否形成最小独立理解 | [学习目标](first-session-and-continuation.prd.md#minimum-independent-play)、FS-1/2/8/9/12 | gameplay/QA：从普通账号真实初态核对目标、分工、主要承诺、结果/阻塞及一个自主下一决定；首厂前受阻也可观察 | 没有主持协助不等于没有逐步答案；正常帮助保留，产品提示与代操作的影响分别记录；不代签首厂或首产物 |
 | 成功后的理解是否迁移 | FS-16 / [单约束迁移](first-session-and-continuation.prd.md#first-decision-transfer) | gameplay/QA：完成基线后只改变一个受支持约束；记录玩家能否解释实际所得、保留价值与下一条件 | 缺匹配完成基线或无法隔离变化时，此场景未覆盖；不以首厂前的正确恢复替代 |

@@ -15,7 +15,7 @@
 
 本文只组合玩家从了解产品到进入、安装、验证受支持技术预览的路径。根 `README.md` 是公开当前状态与 claim envelope 的唯一权威；Viewer、Launcher、发行资产与访问模式的实现合同由 `world-simulator` 专业域拥有。
 
-账号接入组合依赖[免邮箱注册与多凭证账号合同](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md)：推荐通行密钥，邮箱保持可选；账号创建、世界准入与运行时绑定分别验收。实现候选与虚拟认证器证据不自动升级公开就绪结论。
+托管网页按[账号与玩家身份合同](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)以本机身份开始正式游戏，已有账号可直接登录。推荐用通行密钥保护当前账号，邮箱可选。分别验收本机回访、世界准入、原玩家归属、控制接续和实际操作。单凭账号登录或虚拟认证器验证不得开放换机续玩的承诺。
 
 ### 活跃产品专题
 
