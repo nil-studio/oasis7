@@ -55,7 +55,10 @@ fn replay_rejects_receipt_committed_for_a_different_effect_intent() {
         body: WorldEventBody::Domain(DomainEvent::AgentIntentTransitioned { intent: completed }),
     });
 
-    assert!(World::from_snapshot(snapshot, journal).is_err());
+    assert_intent_lifecycle_err(
+        World::from_snapshot(snapshot, journal),
+        "World::from_snapshot(snapshot, journal)",
+    );
 }
 
 #[test]
@@ -190,15 +193,14 @@ fn provider_chat_response_does_not_synthesize_world_effect_or_completion() {
     // effect identity or complete the player intent on its own.
     assert_eq!(accepted.status, "accepted");
     assert!(accepted.effect_intent_id.is_none());
-    assert!(
-        world
-            .complete_agent_intent_with_receipt_exact(
-                AGENT_ID,
-                accepted.intent_id.as_str(),
-                accepted.request_digest.as_str(),
-                0,
-            )
-            .is_err()
+    assert_intent_lifecycle_err(
+        world.complete_agent_intent_with_receipt_exact(
+            AGENT_ID,
+            accepted.intent_id.as_str(),
+            accepted.request_digest.as_str(),
+            0,
+        ),
+        "world .complete_agent_intent_with_receipt_exact( AGENT_ID, accepted.inte",
     );
     assert_eq!(world.journal().events.len(), journal_len);
     assert_eq!(
@@ -265,17 +267,15 @@ fn durable_digest_binds_intent_tick_world_reorg_and_authority_scope() {
             replaces_intent_id: None,
         },
     ] {
-        assert!(
-            world
-                .record_agent_chat_intent_with_authority(
-                    "player-digest",
-                    AGENT_ID,
-                    1,
-                    "Start recipe",
-                    changed_context,
-                )
-                .is_err(),
-            "same intent identity with changed authority binding must conflict"
+        assert_intent_lifecycle_err(
+            world.record_agent_chat_intent_with_authority(
+                "player-digest",
+                AGENT_ID,
+                1,
+                "Start recipe",
+                changed_context,
+            ),
+            "same intent identity with changed authority binding must conflict",
         );
     }
 }
@@ -424,25 +424,23 @@ fn provider_failure_identity_mismatch_has_no_state_effect() {
         .clone()
         .expect("accepted runtime intent");
     let before = serde_json::to_vec(world.state()).expect("encode state before mismatch");
-    assert!(
-        world
-            .transition_agent_chat_provider_failure_exact(
-                "other-agent",
-                accepted.intent_id.as_str(),
-                accepted.request_digest.as_str(),
-                AgentIntentProviderFailureDisposition::Rejected,
-            )
-            .is_err()
+    assert_intent_lifecycle_err(
+        world.transition_agent_chat_provider_failure_exact(
+            "other-agent",
+            accepted.intent_id.as_str(),
+            accepted.request_digest.as_str(),
+            AgentIntentProviderFailureDisposition::Rejected,
+        ),
+        "world .transition_agent_chat_provider_failure_exact( \"other-agent\", acce",
     );
-    assert!(
-        world
-            .transition_agent_chat_provider_failure_exact(
-                AGENT_ID,
-                accepted.intent_id.as_str(),
-                "wrong-request-digest",
-                AgentIntentProviderFailureDisposition::Rejected,
-            )
-            .is_err()
+    assert_intent_lifecycle_err(
+        world.transition_agent_chat_provider_failure_exact(
+            AGENT_ID,
+            accepted.intent_id.as_str(),
+            "wrong-request-digest",
+            AgentIntentProviderFailureDisposition::Rejected,
+        ),
+        "world .transition_agent_chat_provider_failure_exact( AGENT_ID, accepted.",
     );
     assert_eq!(
         serde_json::to_vec(world.state()).expect("encode state after mismatch"),
@@ -459,11 +457,9 @@ fn provider_advisory_intent_cannot_become_runtime_accepted() {
     state
         .agents
         .insert(AGENT_ID.to_string(), legacy_agent_cell());
-    assert!(
-        state
-            .apply_domain_event(&intent_event("AgentIntentAccepted", advisory), 7)
-            .is_err(),
-        "provider advisory output must not enter the accepted runtime lifecycle"
+    assert_intent_lifecycle_err(
+        state.apply_domain_event(&intent_event("AgentIntentAccepted", advisory), 7),
+        "provider advisory output must not enter the accepted runtime lifecycle",
     );
 }
 
@@ -475,11 +471,9 @@ fn accepted_domain_event_requires_submitted_predecessor_but_exact_replay_is_idem
         .agents
         .insert(AGENT_ID.to_string(), legacy_agent_cell());
 
-    assert!(
-        state
-            .apply_domain_event(&intent_event("AgentIntentAccepted", accepted.clone()), 7)
-            .is_err(),
-        "an accepted event cannot create or promote an intent without submitted state"
+    assert_intent_lifecycle_err(
+        state.apply_domain_event(&intent_event("AgentIntentAccepted", accepted.clone()), 7),
+        "an accepted event cannot create or promote an intent without submitted state",
     );
     assert!(state.agent_intent_ledger.is_empty());
 
@@ -510,11 +504,9 @@ fn replacement_and_superseded_transition_require_explicit_accepted_or_blocked_so
     state
         .apply_domain_event(&intent_event("AgentIntentProposed", proposed), 7)
         .expect("persist proposed source");
-    assert!(
-        state
-            .apply_domain_event(&intent_event("AgentIntentReplaced", superseded.clone()), 8)
-            .is_err(),
-        "proposed intent cannot be replaced"
+    assert_intent_lifecycle_err(
+        state.apply_domain_event(&intent_event("AgentIntentReplaced", superseded.clone()), 8),
+        "proposed intent cannot be replaced",
     );
 
     let accepted = canonical_intent("intent-replace-accepted", "accepted", "Start recipe", None);
@@ -528,11 +520,10 @@ fn replacement_and_superseded_transition_require_explicit_accepted_or_blocked_so
     missing_link["summary"] = serde_json::json!(lifecycle_summary("superseded"));
     missing_link["event_seq"] = serde_json::json!(20);
     missing_link["updated_at"] = serde_json::json!(9);
-    assert!(
+    assert_intent_lifecycle_err(
         accepted_state
-            .apply_domain_event(&intent_event("AgentIntentTransitioned", missing_link), 9)
-            .is_err(),
-        "superseded transition requires a replacement identity"
+            .apply_domain_event(&intent_event("AgentIntentTransitioned", missing_link), 9),
+        "superseded transition requires a replacement identity",
     );
 }
 
@@ -605,11 +596,9 @@ fn blocked_transition_rejects_forged_replacement_link_and_receipt_reference() {
             .insert(AGENT_ID.to_string(), legacy_agent_cell());
         apply_accepted_lifecycle(&mut state, accepted);
 
-        assert!(
-            state
-                .apply_domain_event(&intent_event("AgentIntentTransitioned", blocked), 8)
-                .is_err(),
-            "{forged_field} must be rejected on a blocked intent transition"
+        assert_intent_lifecycle_err(
+            state.apply_domain_event(&intent_event("AgentIntentTransitioned", blocked), 8),
+            &format!("{forged_field} must be rejected on a blocked intent transition"),
         );
     }
 }
@@ -629,11 +618,9 @@ fn intent_updated_at_cannot_rewind_during_transition() {
     rejected["reason_summary"] = serde_json::json!("This instruction is not permitted");
     rejected["event_seq"] = serde_json::json!(12);
     rejected["updated_at"] = serde_json::json!(6);
-    assert!(
-        state
-            .apply_domain_event(&intent_event("AgentIntentTransitioned", rejected), 6)
-            .is_err(),
-        "a later lifecycle event cannot rewind updated_at"
+    assert_intent_lifecycle_err(
+        state.apply_domain_event(&intent_event("AgentIntentTransitioned", rejected), 6),
+        "a later lifecycle event cannot rewind updated_at",
     );
 }
 
@@ -674,5 +661,18 @@ fn replay_rejects_journal_events_with_decreasing_world_time() {
     assert!(
         matches!(error, WorldError::ResourceBalanceInvalid { ref reason } if reason.contains("journal event time 7 cannot precede prior event time 8")),
         "unexpected replay error: {error:?}"
+    );
+}
+
+fn assert_intent_lifecycle_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected agent intent v2 lifecycle rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }
