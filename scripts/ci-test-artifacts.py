@@ -672,7 +672,7 @@ def _policy_ci_version(roots: list[Path]) -> str:
                 continue
             if isinstance(ver, str) and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', ver):
                 return ver
-    return '1.5.0'
+    return '1.6.0'
 
 
 @lru_cache(maxsize=32)

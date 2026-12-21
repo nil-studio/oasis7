@@ -2582,7 +2582,7 @@ run_rust_baseline() {
         check_args+=(--architecture-supplement "$supplement_tmp")
       fi
       ci_ver=$(sed -n 's/^ci_version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' "$repo_root/ci/policy.toml" 2>/dev/null | head -n 1 || true)
-      [[ -n "$ci_ver" ]] || ci_ver="1.5.0"
+      [[ -n "$ci_ver" ]] || ci_ver="1.6.0"
       if [[ -n "${OASIS7_CI_BIN:-}" && -x "$OASIS7_CI_BIN" ]]; then
         run "$OASIS7_CI_BIN" check-graph "${check_args[@]}" "${architecture_args[@]}"
       elif [[ -x "/opt/oasis7-ci/${ci_ver}/bin/oasis7-ci" ]]; then
