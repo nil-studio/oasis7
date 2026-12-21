@@ -134,9 +134,6 @@ impl Client {
         let action = self.cached_intent(ClientStateKind::Action, operation)?;
         let outcome = self.cached_intent(ClientStateKind::Outcome, operation)?;
         let prefix = self.cached_intent(ClientStateKind::Prefix, operation)?;
-        if action.is_some() && outcome.is_some() {
-            return Err("context has conflicting original action and outcome; retain both".into());
-        }
         let originals = [
             (OriginalKind::Prefix, &prefix),
             (OriginalKind::Action, &action),
@@ -151,21 +148,46 @@ impl Client {
             })
         })
         .collect();
-        let selected = action
-            .as_ref()
-            .map(|r| (OriginalKind::Action, r))
-            .or_else(|| outcome.as_ref().map(|r| (OriginalKind::Outcome, r)))
-            .or_else(|| prefix.as_ref().map(|r| (OriginalKind::Prefix, r)));
-        let (observed, response) = if let Some((kind, original)) = selected {
-            let reason = if kind == OriginalKind::Outcome {
-                Some(outcome_reason(original)?)
-            } else {
-                None
-            };
-            let response = self.poll_original(original)?;
-            (disposition(kind, reason, &response), Some(response))
-        } else {
-            (OperationDisposition::Vacant, None)
+        let (observed, response) = match (action.as_ref(), outcome.as_ref(), prefix.as_ref()) {
+            (Some(action), Some(outcome), _) => {
+                let action_response = self.poll_original(action)?;
+                if matches!(action_response.outcome, IntentOutcome::Rejected { .. }) {
+                    let reason = Some(outcome_reason(outcome)?);
+                    let outcome_response = self.poll_original(outcome)?;
+                    (
+                        disposition(OriginalKind::Outcome, reason, &outcome_response),
+                        Some(outcome_response),
+                    )
+                } else {
+                    (
+                        disposition(OriginalKind::Action, None, &action_response),
+                        Some(action_response),
+                    )
+                }
+            }
+            (Some(action), None, _) => {
+                let response = self.poll_original(action)?;
+                (
+                    disposition(OriginalKind::Action, None, &response),
+                    Some(response),
+                )
+            }
+            (None, Some(outcome), _) => {
+                let reason = Some(outcome_reason(outcome)?);
+                let response = self.poll_original(outcome)?;
+                (
+                    disposition(OriginalKind::Outcome, reason, &response),
+                    Some(response),
+                )
+            }
+            (None, None, Some(prefix)) => {
+                let response = self.poll_original(prefix)?;
+                (
+                    disposition(OriginalKind::Prefix, None, &response),
+                    Some(response),
+                )
+            }
+            (None, None, None) => (OperationDisposition::Vacant, None),
         };
         Ok(observation(operation, originals, observed, response))
     }
@@ -179,12 +201,7 @@ impl Client {
         initial_fence: &GameTaskFenceV1,
         intent: ContextTermination,
     ) -> Result<Option<OperationObservation>, String> {
-        if self
-            .cached_intent(ClientStateKind::Action, operation)?
-            .is_some()
-        {
-            return Err("context has an original action; recover that result instead".into());
-        }
+        let verified_rejected_action = self.ensure_no_unsettled_or_committed_action(operation)?;
         if let Some(original) = self.cached_intent(ClientStateKind::Outcome, operation)? {
             if intent == ContextTermination::Abort
                 && outcome_reason(&original)? != "executor_aborted"
@@ -246,20 +263,26 @@ impl Client {
         let original = self
             .cached_intent(ClientStateKind::Outcome, operation)?
             .ok_or("original context outcome unavailable")?;
+        let mut originals = vec![OriginalIdentity {
+            kind: OriginalKind::Prefix,
+            cache_operation: operation.into(),
+            correlation: prefix.correlation,
+        }];
+        if let Some(action) = verified_rejected_action {
+            originals.push(OriginalIdentity {
+                kind: OriginalKind::Action,
+                cache_operation: operation.into(),
+                correlation: action.correlation,
+            });
+        }
+        originals.push(OriginalIdentity {
+            kind: OriginalKind::Outcome,
+            cache_operation: operation.into(),
+            correlation: original.correlation,
+        });
         Ok(Some(observation(
             operation,
-            vec![
-                OriginalIdentity {
-                    kind: OriginalKind::Prefix,
-                    cache_operation: operation.into(),
-                    correlation: prefix.correlation,
-                },
-                OriginalIdentity {
-                    kind: OriginalKind::Outcome,
-                    cache_operation: operation.into(),
-                    correlation: original.correlation,
-                },
-            ],
+            originals,
             disposition(OriginalKind::Outcome, Some(reason), &response),
             Some(response),
         )))
