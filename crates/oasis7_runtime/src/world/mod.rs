@@ -79,6 +79,9 @@ mod cognition_lifecycle_event;
 mod cognition_orchestration;
 mod cognition_persistence;
 mod cognition_persistence_validation;
+// dark: #10374
+#[allow(dead_code)]
+mod data_permission_admission;
 mod economic_contract_admission;
 mod economic_contract_settlement;
 mod economy;
