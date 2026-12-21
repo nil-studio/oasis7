@@ -1,4 +1,7 @@
 import { createViewerModelConnectionClient, hostedRunState } from "./viewer_model_connection_client.js";
+export function browserAgentLockName(world, accountId, agentId) {
+ return 'oasis7:browser-agent:' + JSON.stringify([world.world_id, world.genesis_digest, accountId, agentId]);
+}
 export class LegacyRunGuardError extends Error {
  constructor(code) { super(code); this.name = "LegacyRunGuardError"; this.code = code; }
 }

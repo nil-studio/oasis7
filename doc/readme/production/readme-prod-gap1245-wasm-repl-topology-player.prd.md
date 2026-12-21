@@ -47,9 +47,9 @@
   - [退役前的 Viewer 源码快照](https://github.com/nil-studio/oasis7/blob/8de6475fed1191477bca915498318fad945b1ce6/crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs)
     - 新增跨主机 triad 拓扑模式（单进程单节点角色，三角色静态组网）。
     - 保持现有 `triad`（本机嵌入式）与 `single`（手工）兼容。
-  - `crates/oasis7_node/src/types.rs`
+  - `crates/oasis7_node_replication/src/types.rs`
   - `crates/oasis7_consensus/src/node_consensus_action.rs`
-  - `crates/oasis7_node/src/gossip_udp.rs`
+  - `crates/oasis7_node_replication/src/gossip_udp.rs`
   - `crates/oasis7_node/src/lib.rs`
   - Viewer 的旧内嵌共识桥已退役。现行 `crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/chain_link.rs` 只消费已验证的服务视图。
     - 玩家身份字段与校验链路由上游节点和服务负责。

@@ -1,3 +1,4 @@
+use super::actions::PaidProposalCandidateExt;
 use super::startup::{self, Hook, lock_hook};
 use super::{NodeBftStatusV3, SelectedNodeBftConfigV3, error};
 use crate::{

@@ -108,9 +108,7 @@ fn readiness_reevaluation_stays_blocked_without_fresh_strict_audit_evidence() {
         std::process::id(),
         crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms()
     ));
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
@@ -266,9 +264,7 @@ fn readiness_reevaluation_stays_blocked_without_fresh_strict_audit_evidence() {
             .expect("persisted generation");
     let generation: RuntimeAuthoritativeRecoveryGeneration =
         serde_json::from_slice(&restored.recovery_metadata).expect("decode generation");
-    let mut restarted_server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("restarted server");
+    let mut restarted_server = minimal_runtime_server();
     restarted_server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     restarted_server.world = restored.world;
     restarted_server.rollback_intents = generation.rollback_intents;
@@ -296,9 +292,7 @@ fn forged_unsigned_strict_audit_evidence_cannot_authorize_all_clear() {
         std::process::id(),
         crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms()
     ));
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
@@ -339,9 +333,7 @@ fn forged_unsigned_strict_audit_evidence_cannot_authorize_all_clear() {
 
 #[test]
 fn receipt_retrieval_expires_stale_readiness_and_rechecks_current_evidence() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
@@ -423,9 +415,7 @@ fn durable_receipt_does_not_fabricate_player_compensation_for_system_events() {
         std::process::id(),
         crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms()
     ));
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
@@ -559,9 +549,7 @@ fn durable_receipt_does_not_fabricate_player_compensation_for_system_events() {
     assert!(restored.system_authored);
     assert!(restored.player_id.is_none());
     assert!(restored.compensation.is_none());
-    let mut restarted =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("restart server");
+    let mut restarted = minimal_runtime_server();
     restarted.world = restored_generation.world;
     restarted.rollback_intents = generation.rollback_intents;
     restarted.reorg_epoch = generation.reorg_epoch;
@@ -697,9 +685,7 @@ fn compensation_projection_redacts_arbitrary_restored_owner_and_ticket_values() 
 
 #[test]
 fn missing_attribution_receipt_preserves_remediable_source_and_action_identity() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
@@ -747,9 +733,7 @@ fn authorized_rejected_compensation_transition_survives_restart() {
         crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms()
     ));
     let recovery_dir = recovery_root.join("runtime-live-authoritative-recovery");
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
@@ -914,9 +898,7 @@ fn authorized_rejected_compensation_transition_survives_restart() {
             .expect("durable generation");
     let restored_generation: RuntimeAuthoritativeRecoveryGeneration =
         serde_json::from_slice(&restored.recovery_metadata).expect("decode generation");
-    let mut restarted =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("restart server");
+    let mut restarted = minimal_runtime_server();
     restarted.world = restored.world.clone();
     restarted.rollback_intents = restored_generation.rollback_intents;
     restarted.reorg_epoch = restored_generation.reorg_epoch;
@@ -957,9 +939,7 @@ fn authorized_rejected_compensation_transition_survives_restart() {
 
 #[test]
 fn rejected_attributed_actions_create_accountable_public_compensation_cases() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
@@ -1039,9 +1019,7 @@ fn missing_action_attribution_is_explicit_fail_closed_census_evidence() {
         std::process::id(),
         crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms()
     ));
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server

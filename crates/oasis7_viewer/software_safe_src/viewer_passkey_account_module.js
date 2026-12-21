@@ -62,6 +62,9 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
     try { result = await response.json(); }
     catch { throw Object.assign(new Error("account_response_invalid"), { code: "account_response_invalid", status: response.status, endpoint: path }); }
     if (!result || typeof result !== "object" || Array.isArray(result)) throw Object.assign(new Error("account_response_invalid"), { code: "account_response_invalid", status: response.status, endpoint: path });
+    if (result.phase === "enrollment_retry_available" && response.status !== 200) {
+      throw Object.assign(new Error("account_response_invalid"), { code: "account_response_invalid", status: response.status, endpoint: path });
+    }
     if (!response.ok || result.ok === false || result.phase === "operation_pending" || result.error_code === "operation_pending") {
       const error = new Error(result.error_code || "account_request_failed");
       error.code = result.error_code || (result.phase === "operation_pending" ? "operation_pending" : undefined);
@@ -384,7 +387,7 @@ export const isInvalidAccountSession = error => ["session_expired", "session_rev
 
 /** No authenticator UI is opened until an explicit button click. No bearer is persisted. */
 export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(), onAuthenticated = () => {},
-  gateLocale, beginHandoff, onJoinWorld, onSessionInvalidated = () => {}, onAccountState = () => {} } = {}) {
+  gateLocale, existingOnly = false, beginHandoff, onJoinWorld, onSessionInvalidated = () => {}, onAccountState = () => {} } = {}) {
   let disposed = false;
   let busy = false;
   let generation = 0;
@@ -448,9 +451,10 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     if (disposed) return;
     root.replaceChildren(); root.setAttribute("aria-busy", String(busy));
     if (account || !gateLocale) root.append(element("h2", account ? "账号与安全" : "进入 Oasis7"));
-    const status = element("p", notice || (account ? "账号已登录。进入世界后才会申请玩家资格和控制会话。" : label(
-      "使用通行密钥，通过指纹、面容或设备解锁创建账号，无需填写邮箱。",
-      "Use your fingerprint, face or device unlock. No email required.")));
+    const signInCopy = existingOnly
+      ? label("请使用账号已绑定的通行密钥登录。", "Use a passkey linked to your account.")
+      : label("使用通行密钥，通过指纹、面容或设备解锁创建账号，无需填写邮箱。", "Use your fingerprint, face or device unlock. No email required.");
+    const status = element("p", notice || (account ? "账号已登录。进入世界后才会申请玩家资格和控制会话。" : signInCopy));
     status.setAttribute("role", "status"); root.append(status);
     if (pendingOperation) {
       root.append(element("p", `待核对操作：${pendingOperation}`));
@@ -481,14 +485,15 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
         }
         await finishPasskey(result, handoff, "authenticated");
       }, !capabilities.passkey?.available);
-      if (awaitingLogin) root.append(loginButton, registerButton);
+      if (existingOnly) root.append(loginButton);
+      else if (awaitingLogin) root.append(loginButton, registerButton);
       else root.append(registerButton, loginButton);
       if (capabilities.native_key?.available) renderImportedKey(root, { account, busy, client, run, isActive: () => !disposed, onAuthenticated: () => refresh(true) });
       renderAccountEmailRecovery(root, { state: emailRecoveryState, account, credentials: credentialList, capabilities, client, run, render });
       return;
     }
     root.append(element("p", account.display_name || "玩家"));
-    if (onJoinWorld) root.append(button("进入世界", () => onJoinWorld(account)));
+    if (onJoinWorld) root.append(button(existingOnly ? label("继续游戏", "Continue playing") : "进入世界", () => onJoinWorld(account)));
     if (takeover && onJoinWorld) {
       root.append(button("确认在此设备继续，替换原世界控制", async () => {
         await onJoinWorld(account, { takeover: true, expectedEpoch: takeover.world_session_epoch ?? takeover.expected_epoch }); takeover = null;

@@ -100,7 +100,8 @@ export function DetailsPanel(props) {
           "Browser gameplay is unavailable here. Ask the operator to verify the world configuration, participant entry, owner and executor permissions.")}</p>
       </Show>
       <Show when={viewerRuntimeConfig().browserGameClient}>
-        <BrowserCanonicalEntry locale={locale} config={() => viewerRuntimeConfig().browserGameClient} />
+        <BrowserCanonicalEntry locale={locale} config={() => viewerRuntimeConfig().browserGameClient}
+          delegationPins={viewerRuntimeConfig().orthogonalContinue} />
       </Show>
       <Show
         when={!hiddenSelectedAgent() && core.state.selectedKind !== "module_visual"}

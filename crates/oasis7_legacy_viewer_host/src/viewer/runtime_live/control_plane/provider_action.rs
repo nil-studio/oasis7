@@ -17,6 +17,10 @@ mod canonical_service_fencing_tests;
 mod service_provider;
 
 impl ViewerRuntimeLiveServer {
+    fn wake_error_trace(&self, agent_id: &str, error: impl Into<String>) -> AgentDecisionTrace {
+        wake_handoff_error_trace(agent_id, self.world.state().time, error.into())
+    }
+
     /// Report a stale parent only if a bounded replacement was actually queued.
     pub(in crate::viewer::runtime_live) fn schedule_provider_stale_replan_disposition(
         &mut self,
@@ -51,17 +55,14 @@ impl ViewerRuntimeLiveServer {
             if self.config.world_service.is_some() {
                 return self.enqueue_service_provider_action();
             }
-            return Err(wake_handoff_error_trace(
+            return Err(self.wake_error_trace(
                 "world_service",
-                self.world.state().time,
                 "canonical Agent cognition service is unavailable; provider turn remains pending"
                     .to_string(),
             ));
         }
         self.recover_checkpoint_terminal_feedback()
-            .map_err(|error| {
-                wake_handoff_error_trace("runtime-feedback", self.world.state().time, error)
-            })?;
+            .map_err(|error| self.wake_error_trace("runtime-feedback", error))?;
         self.drain_provider_feedback_outbox();
         // A failed wake retry fences only its own Agent. Keep the error for
         // an actionable no-decision result while allowing a healthy sibling
@@ -111,9 +112,8 @@ impl ViewerRuntimeLiveServer {
         if let Some((_, agent_id, _)) = self.llm_sidecar.pending_provider_action_for_recovery()
             && let Err(error) = self.retry_committed_provider_action()
         {
-            return Err(wake_handoff_error_trace(
+            return Err(self.wake_error_trace(
                 agent_id.as_str(),
-                self.world.state().time,
                 format!("Runtime receipt finalization recovery remains pending: {error}"),
             ));
         }
@@ -130,17 +130,15 @@ impl ViewerRuntimeLiveServer {
         self.drain_provider_feedback_outbox();
         let Some(decision) = decision else {
             if let Some((agent_id, error)) = wake_recovery_error {
-                return Err(wake_handoff_error_trace(
+                return Err(self.wake_error_trace(
                     agent_id.as_str(),
-                    self.world.state().time,
                     format!("Runtime wake recovery remains pending: {error}"),
                 ));
             }
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(agent_id) = self.llm_sidecar.provider_wait_recovery_requires_attention() {
-                return Err(wake_handoff_error_trace(
+                return Err(self.wake_error_trace(
                     agent_id.as_str(),
-                    self.world.state().time,
                     "provider Wait continuation recovery remains pending".to_string(),
                 ));
             }
@@ -186,13 +184,7 @@ impl ViewerRuntimeLiveServer {
                             .as_ref()
                             .map(|cognition| &cognition.request.request_context),
                     )
-                    .map_err(|error| {
-                        wake_handoff_error_trace(
-                            decision.agent_id.as_str(),
-                            self.world.state().time,
-                            error,
-                        )
-                    })?;
+                    .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
                     if let Some(feedback) = self
                         .llm_sidecar
                         .fail_provider_turn_with_feedback(
@@ -203,13 +195,7 @@ impl ViewerRuntimeLiveServer {
                                 .clone()
                                 .unwrap_or_else(|| "provider decision failed".to_string()),
                         )
-                        .map_err(|error| {
-                            wake_handoff_error_trace(
-                                decision.agent_id.as_str(),
-                                self.world.state().time,
-                                error,
-                            )
-                        })?
+                        .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?
                     {
                         self.deliver_provider_feedback_best_effort(feedback);
                     }
@@ -240,13 +226,7 @@ impl ViewerRuntimeLiveServer {
                         .as_ref()
                         .map(|cognition| &cognition.request.request_context),
                 )
-                .map_err(|error| {
-                    wake_handoff_error_trace(
-                        decision.agent_id.as_str(),
-                        self.world.state().time,
-                        error,
-                    )
-                })?;
+                .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
                 if let Some(feedback) = self
                     .llm_sidecar
                     .fail_provider_turn_with_feedback(
@@ -254,13 +234,7 @@ impl ViewerRuntimeLiveServer {
                         "rejected",
                         message.clone(),
                     )
-                    .map_err(|error| {
-                        wake_handoff_error_trace(
-                            decision.agent_id.as_str(),
-                            self.world.state().time,
-                            error,
-                        )
-                    })?
+                    .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?
                 {
                     self.deliver_provider_feedback_best_effort(feedback);
                 }
@@ -295,16 +269,14 @@ impl ViewerRuntimeLiveServer {
                             Ok(()) => {}
                             Err(error) => {
                                 if error.is_wake_handoff() {
-                                    return Err(wake_handoff_error_trace(
+                                    return Err(self.wake_error_trace(
                                         cognition.request.request_context.agent_subject.as_str(),
-                                        self.world.state().time,
                                         error.reason(),
                                     ));
                                 }
                                 if error.is_post_commit() {
-                                    return Err(wake_handoff_error_trace(
+                                    return Err(self.wake_error_trace(
                                         cognition.request.request_context.agent_subject.as_str(),
-                                        self.world.state().time,
                                         error.reason(),
                                     ));
                                 }
@@ -314,9 +286,8 @@ impl ViewerRuntimeLiveServer {
                                     Some(&cognition.request.request_context),
                                 )
                                 .map_err(|release_error| {
-                                    wake_handoff_error_trace(
+                                    self.wake_error_trace(
                                         cognition.request.request_context.agent_subject.as_str(),
-                                        self.world.state().time,
                                         release_error,
                                     )
                                 })?;
@@ -341,13 +312,12 @@ impl ViewerRuntimeLiveServer {
                                         reason.clone(),
                                     )
                                     .map_err(|error| {
-                                        wake_handoff_error_trace(
+                                        self.wake_error_trace(
                                             cognition
                                                 .request
                                                 .request_context
                                                 .agent_subject
                                                 .as_str(),
-                                            self.world.state().time,
                                             error,
                                         )
                                     })?
@@ -378,9 +348,8 @@ impl ViewerRuntimeLiveServer {
                                     handoff_status,
                                     handoff_reason,
                                 ) {
-                                    return Err(wake_handoff_error_trace(
+                                    return Err(self.wake_error_trace(
                                         cognition.request.request_context.agent_subject.as_str(),
-                                        self.world.state().time,
                                         error,
                                     ));
                                 }
@@ -412,13 +381,7 @@ impl ViewerRuntimeLiveServer {
                             .as_ref()
                             .map(|cognition| &cognition.request.request_context),
                     )
-                    .map_err(|error| {
-                        wake_handoff_error_trace(
-                            decision.agent_id.as_str(),
-                            self.world.state().time,
-                            error,
-                        )
-                    })?;
+                    .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
                     self.llm_sidecar
                         .fail_provider_cognition_turn(
                             &mut self.world,
@@ -426,11 +389,7 @@ impl ViewerRuntimeLiveServer {
                             "cognition_failed",
                         )
                         .map_err(|error| {
-                            wake_handoff_error_trace(
-                                decision.agent_id.as_str(),
-                                self.world.state().time,
-                                error,
-                            )
+                            self.wake_error_trace(decision.agent_id.as_str(), error)
                         })?;
                     if let Some(feedback) = self
                         .llm_sidecar
@@ -439,13 +398,7 @@ impl ViewerRuntimeLiveServer {
                             "rejected",
                             reason.clone(),
                         )
-                        .map_err(|error| {
-                            wake_handoff_error_trace(
-                                decision.agent_id.as_str(),
-                                self.world.state().time,
-                                error,
-                            )
-                        })?
+                        .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?
                     {
                         self.deliver_provider_feedback_best_effort(feedback);
                     }
@@ -459,21 +412,7 @@ impl ViewerRuntimeLiveServer {
                         crate::runtime::ContinuationStatusV1::Rejected,
                         "provider_action_unmappable",
                     )
-                    .map_err(|error| AgentDecisionTrace {
-                        agent_id: decision.agent_id.clone(),
-                        time: self.world.state().time,
-                        decision: AgentDecision::Wait,
-                        llm_input: None,
-                        llm_output: None,
-                        llm_error: Some(error),
-                        parse_error: None,
-                        llm_diagnostics: None,
-                        llm_effect_intents: Vec::new(),
-                        llm_effect_receipts: Vec::new(),
-                        llm_step_trace: Vec::new(),
-                        llm_prompt_section_trace: Vec::new(),
-                        llm_chat_messages: Vec::new(),
-                    })?;
+                    .map_err(|error| self.wake_error_trace(&decision.agent_id, error))?;
                 }
             },
             AgentDecision::Wait | AgentDecision::WaitTicks(_) => {
@@ -504,13 +443,7 @@ impl ViewerRuntimeLiveServer {
                         }
                         settlement
                     }
-                    .map_err(|error| {
-                        wake_handoff_error_trace(
-                            decision.agent_id.as_str(),
-                            self.world.state().time,
-                            error,
-                        )
-                    })?;
+                    .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
                     let ticks = match &decision.decision {
                         AgentDecision::Wait => 1,
                         AgentDecision::WaitTicks(ticks) => (*ticks).max(1),
@@ -554,21 +487,7 @@ impl ViewerRuntimeLiveServer {
                             crate::runtime::ContinuationStatusV1::Rejected,
                             "provider_wait_compatibility_terminal",
                         )
-                        .map_err(|error| AgentDecisionTrace {
-                            agent_id: decision.agent_id.clone(),
-                            time: self.world.state().time,
-                            decision: AgentDecision::Wait,
-                            llm_input: None,
-                            llm_output: None,
-                            llm_error: Some(error),
-                            parse_error: None,
-                            llm_diagnostics: None,
-                            llm_effect_intents: Vec::new(),
-                            llm_effect_receipts: Vec::new(),
-                            llm_step_trace: Vec::new(),
-                            llm_prompt_section_trace: Vec::new(),
-                            llm_chat_messages: Vec::new(),
-                        })?;
+                        .map_err(|error| self.wake_error_trace(&decision.agent_id, error))?;
                     }
                 }
             }
@@ -579,13 +498,7 @@ impl ViewerRuntimeLiveServer {
                         cognition.cognition_lease.clone(),
                         Some(&cognition.request.request_context),
                     )
-                    .map_err(|error| {
-                        wake_handoff_error_trace(
-                            decision.agent_id.as_str(),
-                            self.world.state().time,
-                            error,
-                        )
-                    })?;
+                    .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
                     self.llm_sidecar
                         .fail_provider_cognition_turn(
                             &mut self.world,
@@ -593,11 +506,7 @@ impl ViewerRuntimeLiveServer {
                             "cognition_failed",
                         )
                         .map_err(|error| {
-                            wake_handoff_error_trace(
-                                decision.agent_id.as_str(),
-                                self.world.state().time,
-                                error,
-                            )
+                            self.wake_error_trace(decision.agent_id.as_str(), error)
                         })?;
                     let feedback = self.llm_sidecar.provider_feedback(
                         &cognition,
@@ -618,21 +527,7 @@ impl ViewerRuntimeLiveServer {
                         crate::runtime::ContinuationStatusV1::Rejected,
                         "provider_query_not_executable",
                     )
-                    .map_err(|error| AgentDecisionTrace {
-                        agent_id: decision.agent_id.clone(),
-                        time: self.world.state().time,
-                        decision: AgentDecision::Wait,
-                        llm_input: None,
-                        llm_output: None,
-                        llm_error: Some(error),
-                        parse_error: None,
-                        llm_diagnostics: None,
-                        llm_effect_intents: Vec::new(),
-                        llm_effect_receipts: Vec::new(),
-                        llm_step_trace: Vec::new(),
-                        llm_prompt_section_trace: Vec::new(),
-                        llm_chat_messages: Vec::new(),
-                    })?;
+                    .map_err(|error| self.wake_error_trace(&decision.agent_id, error))?;
                 }
             }
             AgentDecision::ModuleCommand { .. } => {
@@ -642,13 +537,7 @@ impl ViewerRuntimeLiveServer {
                         cognition.cognition_lease.clone(),
                         Some(&cognition.request.request_context),
                     )
-                    .map_err(|error| {
-                        wake_handoff_error_trace(
-                            decision.agent_id.as_str(),
-                            self.world.state().time,
-                            error,
-                        )
-                    })?;
+                    .map_err(|error| self.wake_error_trace(decision.agent_id.as_str(), error))?;
                     self.llm_sidecar
                         .fail_provider_cognition_turn(
                             &mut self.world,
@@ -656,11 +545,7 @@ impl ViewerRuntimeLiveServer {
                             "cognition_failed",
                         )
                         .map_err(|error| {
-                            wake_handoff_error_trace(
-                                decision.agent_id.as_str(),
-                                self.world.state().time,
-                                error,
-                            )
+                            self.wake_error_trace(decision.agent_id.as_str(), error)
                         })?;
                     let feedback = self.llm_sidecar.provider_feedback(
                         &cognition,
@@ -678,21 +563,7 @@ impl ViewerRuntimeLiveServer {
                         crate::runtime::ContinuationStatusV1::Rejected,
                         "provider_module_command_not_executable",
                     )
-                    .map_err(|error| AgentDecisionTrace {
-                        agent_id: decision.agent_id.clone(),
-                        time: self.world.state().time,
-                        decision: AgentDecision::Wait,
-                        llm_input: None,
-                        llm_output: None,
-                        llm_diagnostics: None,
-                        llm_error: Some(error),
-                        parse_error: None,
-                        llm_effect_intents: Vec::new(),
-                        llm_effect_receipts: Vec::new(),
-                        llm_step_trace: Vec::new(),
-                        llm_prompt_section_trace: Vec::new(),
-                        llm_chat_messages: Vec::new(),
-                    })?;
+                    .map_err(|error| self.wake_error_trace(&decision.agent_id, error))?;
                 }
             }
         }

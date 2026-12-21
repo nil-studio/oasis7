@@ -297,7 +297,7 @@ unknown, publication stays fenced until the exact attempt is reconciled; if
 commit is confirmed, its result remains authoritative.
 
 Ordinary indexed saves
-follow the [generation outcome contract](#runtime-generation-persistence-design).
+follow the [generation outcome contract][r1].
 An audit record for
 a rejection or fault, when required, is part of that same root commit and is
 never appended by a second best-effort transaction.
@@ -447,7 +447,7 @@ consume existing canonical events. It validates event id/era, logical time,
 parent, commitment, and order; it never creates an event or calls a sandbox,
 LLM, effect adapter, or dispatcher. The complete journal suffix commits once;
 validation or reconstruction failure before publication discards every reconstructed delta.
-Persistence outcomes follow the [generation contract](#runtime-generation-persistence-design).
+Persistence outcomes follow the [generation contract][r1].
 Effect events only rebuild ledger/outbox state.
 
 Persistence publishes an immutable generation containing the snapshot,
@@ -495,18 +495,18 @@ The runtime owns the recovery projection and its installation. The two control r
 | J2 | Successful host tick outcome → one stable instance's final absolute wake tick or explicit clear, even with no new module state. | [Module tick journal replay](runtime/runtime-integration.md#module-tick-journal-replay). |
 
 Recovery validates the checkpoint, journal prefix/target binding, record version and required control-record coverage before it can expose a candidate.
-C and its suffix must belong to the selected candidate's explicitly bound complete recovery material. Verified `C<T` recovery does not require a complete T snapshot; [G3 candidate reads](runtime/runtime-storage-footprint-governance.design.md#storage-generation-g3-design) forbid assembling independently selected disk generations and remain detached and read-only.
+C and its suffix must belong to the selected candidate's explicitly bound complete recovery material. Verified `C<T` recovery does not require a complete T snapshot; [G3 candidate reads][r2] forbid assembling independently selected disk generations and remain detached and read-only.
 It stages C's business and control projections, consumes the suffix in canonical order, and validates each control transition with the same pure transition semantics used by its producer.
 Allocation provenance is applied once per allocation, not once per emitted event; a preallocated ID is checked against its original allocation boundary.
 Tick outcomes install their recorded final schedule, not a newly computed result from invoking the guest.
 Each control record publishes with the mutations owned by its declared transaction; incomplete or conflicting groups fail without partial installation.
 A prior allocation/enqueue transaction and later action consumption/fees remain separate boundaries, joined by provenance; a later step failure must not undo an already durable allocation.
 The entire suffix follows the existing single-commit replay target. Validation or reconstruction failure before publication retains the original live world, checkpoint and journal for diagnosis.
-If recovery also publishes a durable generation, [G1 outcome handling](#runtime-generation-persistence-design) governs confirmed commit and uncertainty; postcommit maintenance failure cannot restore the old World, and an unknown attempt stays fenced until reconciled.
+If recovery also publishes a durable generation, [G1 outcome handling][r1] governs confirmed commit and uncertainty; postcommit maintenance failure cannot restore the old World, and an unknown attempt stays fenced until reconciled.
 
 Matching the current WorldState/tick root alone does not establish control-state completeness: action cursors and module schedules live outside that projection.
 Recovery must also validate their provenance, transition continuity and target projection. This does not redefine the existing consensus state-root schema or assign serving authority to a new local digest.
-Only a complete candidate can proceed to the existing [recovery service gates](design.md#runtime-recovery-design); historical reconstruction does not renew authority or reinterpret pending business requests.
+Only a complete candidate can proceed to the existing [recovery service gates][r3]; historical reconstruction does not renew authority or reinterpret pending business requests.
 Ordinary `World::from_snapshot`/load, supported signed rollback v2 and `oasis7_world_repair_rebuild --source-world-dir` share this contract.
 The repair tool's generated-world bootstrap mode is a separate creation path; a repaired directory merely loading successfully does not prove J1 continuation.
 
@@ -570,12 +570,12 @@ recovery 和认知生命周期的局部合同不证明这些普通入口已经�
 
 [G2 保留闭包](runtime/runtime-storage-footprint-governance.design.md#storage-generation-g2-design)
 保护替代 index 提交前旧 index 的全部恢复依赖；
-[G3 完整候选读取](runtime/runtime-storage-footprint-governance.design.md#storage-generation-g3-design)
+[G3 完整候选读取][r2]
 让 snapshot/journal 组装和同代 metadata 校验共同决定候选是否可用；涉及事件后缀时还须满足
 [J1/J2 控制状态完整性](#runtime-journal-suffix-recovery-design)，不能以材料可读代签重建，也不据此推断 G1 提交事实。
 [提交核对与回退选择](runtime/runtime-storage-footprint-governance.design.md#storage-generation-cross-boundary-design)
 分别回答是否提交、何者可读；后者不能代替前者，也不能绕过
-[同世界恢复服务闸门](design.md#runtime-recovery-design)。这只细化本地 single-writer generation seam，
+[同世界恢复服务闸门][r3]。这只细化本地 single-writer generation seam，
 复用既有格式、root 和 operation key，不新增正式 authority、业务 ledger 或网络持久性承诺。
 具体验证见 [G1/G2/G3 及交叉矩阵](runtime/runtime-storage-footprint-governance.design.md#storage-generation-validation-matrix)。
 
@@ -851,23 +851,23 @@ flowchart TB
 | `oasis7_agent_api` | 公开 Action 与现有借用 Serialize | 唯一强类型定义及明确稳定 wire name/index、字段顺序、Serde 行为和必要 metadata；生成等价 serializer，不新增对 Proto 的依赖 |
 | `oasis7_proto`、`oasis7_wasm_abi`、`oasis7_domain_types` | 预检、MemoryBudget、canonical stream/compare、领域纯类型 | Proto 提供业务无关的受控 frame/游标，WASM ABI 保有 canonical codec，原类型 owner 提供同源纯校验/default hook |
 | `oasis7_client_api` | 共用网络信封语法，但仍有整包 Value | native 完整共享 Action seed、实际需要的布局/元数据和借用 grammar；不拥有 WorldState 持久信封，不依赖 WorldState/Runtime |
-| `oasis7_world_state` | 已合入 [控制页原件 DATA reader](runtime/incremental-world-state-storage.design.md#iws-action-original-reader)，局部递归生成 | 保留本地 ActionEnvelope、CommittedRecipeOrigin、页/slot/root/IO 与保费 raw owner；同帧组合共享 seed；不恢复逐 Action 持久 leaf，不授予执行/GC 权力 |
-| `oasis7_world_service` | 现行普通 Serde 网络 adapter | 真实请求使用共享 seed 与自身 DTO/信封，遵循 [网络协议边界](design.md#des-runtime-orthogonal-wire-v2) 的严格 canonical 准入及版本、签名、资源和错误合同，不兼容旧网络编码 |
-| `oasis7_runtime` | ordinary 与 module tick 有不同编排，原 staged transaction 已有权威边界 | 内部类型化领域命令/已验证上下文，复用原 prepare/install/commit；业务 handler 不另建权威；[模块订阅](module/module-subscription-filters.design.md#des-filter-001) 与 [Guest ABI](wasm/wasm-sdk.design.md#sdk-wire-owner) 不变 |
+| `oasis7_world_state` | 已合入 [控制页原件 DATA reader][r4]，局部递归生成 | 保留本地 ActionEnvelope、CommittedRecipeOrigin、页/slot/root/IO 与保费 raw owner；同帧组合共享 seed；不恢复逐 Action 持久 leaf，不授予执行/GC 权力 |
+| `oasis7_world_service` | 现行普通 Serde 网络 adapter | 真实请求使用共享 seed 与自身 DTO/信封，遵循 [网络协议边界][r5] 的严格 canonical 准入及版本、签名、资源和错误合同，不兼容旧网络编码 |
+| `oasis7_runtime` | ordinary 与 module tick 有不同编排，原 staged transaction 已有权威边界 | 内部类型化领域命令/已验证上下文，复用原 prepare/install/commit；业务 handler 不另建权威；[模块订阅][r6] 与 [Guest ABI](wasm/wasm-sdk.design.md#sdk-wire-owner) 不变 |
 
 实际编译依赖沿现有 WorldState(native)→Client API→Agent API/Proto/WASM ABI，WorldService 复用 Client API；不引入反向业务依赖或为解决 orphan rule 搬迁持久信封。共享层不反向了解状态记录、服务 DTO 或执行资格。架构环与 PR 白名单按[现行切片规范](../engineering/workflow/pr-slicing-and-circuit-breaker.md)独立核对，不能由 Cargo 边合法性推导任意跨环同片修改。
 
 **普通 Rule 路由的同源 JSON 与发布顺序（target）**：完整 `ActionEnvelope` 的窄 paid JSON producer 复用原 Serialize/Model 绑定；sizing pass 必须审计 custom Serialize 和 `collect_str`，以不分配的计数 writer 或事前准入的临时峰替代默认先格式化 String。完整目的 Value 图、序列化临时峰和原 Serde 错误须先付，不裸构造后 adopt，不把错误降成固定 Invalid。JSON 原件在 invocation 选择前生成，供整个 phase 共用；同一语法/自定义行为变化由原模型资格检查拒绝或复审，不维护第二份 Action 字段名单。
 
-Rule 模块的原选择、订阅验证及[过滤拒绝次序](module/module-subscription-filters.design.md#des-filter-001)保持。phase 必须先完成所有 invocation 的原输出 suffix 与调用接受边界，再按捕获次序解析 Rule 输出并记录审计；不能在单个调用后提前解析而改变后续调用、head/hash 或首错。Move 的 General phase 完成调用、解析和审计后，才按原 Modify 结果构造保留元数据的 Pricing 输入；最后真正执行 override 时按原规则清理授权/recipe origin。持费原输出、trace 和 invocation 源 owner 必须活过借读，资源/取消不降成 Rule Deny。该接线不另建 World/事务或提交 owner，不代替全部动作、尾链、TC/cognition 或最终 Ready。
+Rule 模块的原选择、订阅验证及[过滤拒绝次序][r6]保持。phase 必须先完成所有 invocation 的原输出 suffix 与调用接受边界，再按捕获次序解析 Rule 输出并记录审计；不能在单个调用后提前解析而改变后续调用、head/hash 或首错。Move 的 General phase 完成调用、解析和审计后，才按原 Modify 结果构造保留元数据的 Pricing 输入；最后真正执行 override 时按原规则清理授权/recipe origin。持费原输出、trace 和 invocation 源 owner 必须活过借读，资源/取消不降成 Rule Deny。该接线不另建 World/事务或提交 owner，不代替全部动作、尾链、TC/cognition 或最终 Ready。
 
 **共享受控解码的安全合同（target）**：
 
 - 选定 Proto 私有字段/构造的 `DecodeFrame` + 无捕获函数指针根构造，Client API 使用私有 seed trait 或本地 seed 类型处理孤儿规则；不把 Proto trait 交给下游任意实现外部类型。根入口借用 caller 同一 MemoryBudget、连续 Work 与取消，不另建预算池；WorldState 保留自己的 operation/IO/poison 与本地信封组合。
 - 根 frame 先建立，逐次分配前预留并同池累加 reservation；中间 typed child 仅在受审根构造链内构造，全部校验成功后整棵值一次 retain 为 `ReservedValue<T>`。原 raw、部分 typed、索引与 compare scratch 实际重叠时累计收费；Err、取消、panic unwind 时先析构值再返费。具体可见性、签名及可信根集合须经跨 crate 编译和反例确认后才可成为共享接口。
 - 无捕获 `fn` 只消除局部捕获外部容器的直接逃逸，不证明任意安全 Rust 回调无全局副作用、`mem::forget`、clone/内部可变性或通过 verify/cancel 转移对象。公开普通消费入口仅返回保费 owner；封闭构造/验证调用链须限制和审查，verify 只读无未计费复制或缓存，取消仅提供检查能力。不公开任意 T/closure 生产扩展、裸 child 脱离 frame、unchecked unreserve 或通用 into_inner；无法证明组合安全则收窄具体 owner 根函数并复审，不改走移动持久信封的方案。
-- 物理 root/range/hash、IO 与资格检查仍在原 owner；借用 CBOR span 预检、tag/data（含 data-first）、typed 构造、适用 canonical/协议校验后才返回 DATA。资源耗尽/取消为 fatal，不能降级成格式失败触发不计费重试；未知 schema/custom/目标资格 fail closed。[存储严格合同](runtime/incremental-world-state-storage.design.md#iws-action-original-reader) 保持不变；[网络准入合同](design.md#des-runtime-orthogonal-wire-v2) 同样要求精确 typed canonical CBOR。共享现有受控根，不新增兼容 scanner 或 compare bypass；实际 producer 与完整 typed consumer 联合验收后才切流，保留历史已签名/已提交原件身份，不用忽略 side DTO 的投影比较完整原件。
-- 预算只覆盖受管理内存分配和已规定的 Work/IO，非 allocator 元数据、栈、TLS/内核或全进程 RSS。具体容量/容器与工具链资格见[控制页 reader 合同](runtime/incremental-world-state-storage.design.md#iws-action-original-reader)；共享 native 资格不能推断 wasm32 资格。
+- 物理 root/range/hash、IO 与资格检查仍在原 owner；借用 CBOR span 预检、tag/data（含 data-first）、typed 构造、适用 canonical/协议校验后才返回 DATA。资源耗尽/取消为 fatal，不能降级成格式失败触发不计费重试；未知 schema/custom/目标资格 fail closed。[存储严格合同][r4] 保持不变；[网络准入合同][r5] 同样要求精确 typed canonical CBOR。共享现有受控根，不新增兼容 scanner 或 compare bypass；实际 producer 与完整 typed consumer 联合验收后才切流，保留历史已签名/已提交原件身份，不用忽略 side DTO 的投影比较完整原件。
+- 预算只覆盖受管理内存分配和已规定的 Work/IO，非 allocator 元数据、栈、TLS/内核或全进程 RSS。具体容量/容器与工具链资格见[控制页 reader 合同][r4]；共享 native 资格不能推断 wasm32 资格。
 
 **多根组合与收费归属（target）**：共享的是类型闭包和受控构造基元，而不是所有持久根或一个跨层提交 owner。WorldState 当前四种根使用同一局部 typed reader；另外的 Grant JSON 与 ModuleOutput wire profile 保持各自 grammar 和资格，不随 Action 闭包搬迁。
 
@@ -894,3 +894,10 @@ Rule 模块的原选择、订阅验证及[过滤拒绝次序](module/module-subs
 4. 在已证领域样板上推进实际普通/模块管线等价与恢复验收；最后核实无消费方的旧映射和过渡层才退役。用实际普通新增变体/嵌套字段变更演练记录人工基础设施触点（目标 0）、人工/生成 LOC 与 PR/CI 成本，保留独立历史 oracle，不把估算或分支绿当集成结果。
 
 已有证据范围：完整递归 WorldState opt-in Reader 已实现；独立历史样本与现行网络入口差分已有 [WorldService 回归](../../crates/oasis7_world_service/src/action_schema_pilot_consumers.rs)。两入口通过不证明同一共享生产 decoder、全嵌套独立 oracle、物理 CAS/Host 切流、旧 WASM 二进制等价或全量执行恢复。后继必须分别在实际候选执行 A) compile-fail 与运行反例（foreign pool、N/N−1、先 Drop 后返费、连续 Work/IO、取消/Err/unwind、并存峰值），B) 原 JSON/ordinary CBOR/packed/canonical/trace/签名及全递归分支的独立 oracle，C) 真实 SnapshotView/WorldService/Runtime 消费与旧 guest、权限、费用、事件、故障恢复轨迹。Stage S1 现有主航道不被本收敛任务暂停、替代或改变 authority；触及共享执行写入面先协调当前 owner。实施证据与当前切片归属在 [#8285](https://github.com/nil-studio/oasis7/issues/8285) 及其任务记录维护，不在本设计复制过程状态。
+
+[r1]: #runtime-generation-persistence-design
+[r2]: runtime/runtime-storage-footprint-governance.design.md#storage-generation-g3-design
+[r3]: design.md#runtime-recovery-design
+[r4]: runtime/incremental-world-state-storage.design.md#iws-action-original-reader
+[r5]: design.md#des-runtime-orthogonal-wire-v2
+[r6]: module/module-subscription-filters.design.md#des-filter-001

@@ -987,6 +987,7 @@
     "oasis7_consensus_tendermint",
     "oasis7_protected_bft_legacy",
     "oasis7_node",
+    "oasis7_node_replication",
     "oasis7_custody_core"
   ],
   "oasis7_required_wasm_packages": [
@@ -3071,6 +3072,9 @@
         "extra_features": [],
         "wasm_compile_feature_sets": []
       }
+    },
+    "oasis7_node_replication": {
+      "ordinary_package": true
     }
   },
   "package_groups": {
@@ -3309,6 +3313,10 @@
     "oasis7_browser_game_client": [
       "workspace_support",
       "viewer_js_required"
+    ],
+    "oasis7_node_replication": [
+      "oasis7_required",
+      "formal_process"
     ]
   },
   "workspace_support_profile_paths": {

@@ -70,7 +70,7 @@
 
 F1/F2 均已合法建成，工厂 ID/标签和阶段匹配，实际 input/output ledger 分别属于原设施，容量足够。物料在 checkpoint 前已真实送达，准备成本与 receipt 独立记录；试验中无物流、替换或额外维护输入。由于排产使用各自本地 input ledger，[Runtime 消费者](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)的 world-fallback scarcity delay 不触发，实际 duration 仍为 1；以 `RecipeStarted` 中的真实 duration/ready_at 再核，不凭模板忽略 Runtime。
 
-pin 实际铁锭 product validator 的 module/version/hash 和合法技术准入；其来源可核对[铁锭 validator](../../../crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/lib.rs)与[product 模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_product_module_template.rs)。对 slag，必须由原产品 authority 明确 `not_required`，并确认当前 resolver 没有适用 `.product.*.slag` 候选；“查不到模块”单独不构成免验证许可。实际多 validator/hook/tick/module 回路时不得沿用本例六次调用。
+pin 实际铁锭 product validator 的 module/version/hash 和合法技术准入；其来源可核对[铁锭 validator][r1]与[product 模板][r2]。对 slag，必须由原产品 authority 明确 `not_required`，并确认当前 resolver 没有适用 `.product.*.slag` 候选；“查不到模块”单独不构成免验证许可。实际多 validator/hook/tick/module 回路时不得沿用本例六次调用。
 
 ### 4.2 初态与顺序
 
@@ -104,9 +104,9 @@ pin 实际铁锭 product validator 的 module/version/hash 和合法技术准入
 
 | 必须覆盖的路径 | 独立预期 |
 | --- | --- |
-| `ScheduleRecipeWithModule` → 普通 `ScheduleRecipe` → `RecipeStarted` | 正式来源绑定一路保留；[当前 economy 转换](../../../crates/oasis7_runtime/src/world/economy.rs)只返回普通 plan，其 `LegacyUnspecified` caller 本身不证明目标 grant 已接通；不能只保护第一层 handler |
+| `ScheduleRecipeWithModule` → 普通 `ScheduleRecipe` → `RecipeStarted` | 正式来源绑定一路保留；[当前 economy 转换][r3]只返回普通 plan，其 `LegacyUnspecified` caller 本身不证明目标 grant 已接通；不能只保护第一层 handler |
 | 原生/直接 ScheduleRecipe、内部或受权 effect、恢复后待处理 action、缓存计划、自动 producer | 使用该扩展依赖时必须同一 current-effect gate；没有可信匹配不能装成 legacy 绕过；独立内置 canonical 能力按原规则继续 |
-| due completion、product validation、`RecipeCompleted`、prepared/root publication 与实际 reducer | 在产生新验证/结算效果前重验；[当前自动完成路径](../../../crates/oasis7_runtime/src/world/economy.rs)和[原生命周期 reducer](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs)均须被目标 adapter 覆盖，不能只拦玩家点击 |
+| due completion、product validation、`RecipeCompleted`、prepared/root publication 与实际 reducer | 在产生新验证/结算效果前重验；[当前自动完成路径][r3]和[原生命周期 reducer](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs)均须被目标 adapter 覆盖，不能只拦玩家点击 |
 | 原 artifact 仍技术 active、旧 module cache/旧 approved request、另一个节点 | 技术可用不代替当前工厂 grant；F1 拒绝而 F2 原 grant 有权时仍可执行；一般 scope 收缩不得擅自变成全局卸载 |
 
 | 边界 | 期望及恢复 |
@@ -144,7 +144,7 @@ pin 实际铁锭 product validator 的 module/version/hash 和合法技术准入
 
 冻结实际 manifest：完整 canonical CBOR `ModuleCallInput` 至多 4096 bytes，`max_output_bytes=1024`、`max_effects=0`、`max_emits=1`、Pure/no new state、`max_gas=1,000,000`、`max_mem_bytes=16 MiB`、每 module 每 world tick `max_call_rate=2`。这些是目标 profile 上限，不是本轮测得的 fuel/内存/时延；实际工件做不到则拒绝该 profile，不改 limits 后沿用原批准。
 
-独立读[费用函数](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)、[当前 payer 选择](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)与[实际 WASM 输出计量](../../../crates/oasis7_wasm_executor/src/lib.rs)。令 `u(x)=ceil(x/1024)`，0 bytes 为 0；实际每次用 trace 的 `I_c/O_c`。模板写的 `output_bytes=512` 会被真实 executor 的 CBOR buffer 长度覆盖，不能当实测值。
+独立读[费用函数][r4]、[当前 payer 选择](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)与[实际 WASM 输出计量](../../../crates/oasis7_wasm_executor/src/lib.rs)。令 `u(x)=ceil(x/1024)`，0 bytes 为 0；实际每次用 trace 的 `I_c/O_c`。模板写的 `output_bytes=512` 会被真实 executor 的 CBOR buffer 长度覆盖，不能当实测值。
 
 | 账项 | 独立计算与判据 |
 | --- | --- |
@@ -203,9 +203,9 @@ pin 实际铁锭 product validator 的 module/version/hash 和合法技术准入
 | --- | --- | --- |
 | [M4 ABI](../../../crates/oasis7_wasm_abi/src/economy.rs)与[Profile reader](../../../crates/oasis7_runtime/src/world/resources.rs) | Recipe/Product/Factory 正向类型；产品维护/可交易/stage 和工厂 tier/slots/tags 等字段 | 原不可变内容/绑定与当前权限，不能从 upsert 辅助函数取得外部发布权 |
 | [smelter 源](../../../crates/oasis7_builtin_wasm_modules/m4_factory_smelter_mk1/src/lib.rs)及[工厂模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_factory_module_template.rs) | 12 structural_frame、4 heat_coil、6 refractory_brick；最低可用电力6；计划工期1 | 新候选若用新 factory ID，实际源码、build proof、受审 spec/Profile 与工件必须匹配；内置模板本身不证明新增扩展已发布 |
-| [iron 产品源](../../../crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/lib.rs)及[产品模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_product_module_template.rs) | iron_ingot 的 positive amount、stack_limit=500、可交易和 quality 输出 | 实际 exact validator/输入来源/用途/当前 grant；沿源派生新 ID 必须重新真实发布 |
+| [iron 产品源][r1]及[产品模板][r2] | iron_ingot 的 positive amount、stack_limit=500、可交易和 quality 输出 | 实际 exact validator/输入来源/用途/当前 grant；沿源派生新 ID 必须重新真实发布 |
 | [建设准入](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy_factory.rs)、[建设 reducer](../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs) | actual construction-power profile 与 site/owner/投入；维护、建成与回收有不同原身份 | 完整当前 extension gate、建设退出与原物理权，不能把最低电力6当建设电费 |
-| [产品恢复](../../../crates/oasis7_runtime/src/world/economy_product_validation.rs)、[due 与解析](../../../crates/oasis7_runtime/src/world/economy.rs) | 原 attempt/decision/delivery 的真实路径，with/no-modules、名称 resolver 和普通完成均存在 | 精确行为来源、全入口最终 gate、完整调用/费用与原义务索引 |
+| [产品恢复](../../../crates/oasis7_runtime/src/world/economy_product_validation.rs)、[due 与解析][r3] | 原 attempt/decision/delivery 的真实路径，with/no-modules、名称 resolver 和普通完成均存在 | 精确行为来源、全入口最终 gate、完整调用/费用与原义务索引 |
 
 test_tier_required 对同一实现候选逐一做正常、拒绝、同 tick 顺序、原始/自动入口、重复与事务故障；test_tier_full 再核真实 G1 保存/重启/多节点、最大合法工作图、依赖组合和三面读者。保存每阶段当前 read-set 与索引 cut、实际调用/计量、原 work/node/source-lot、前后账、receipt/generation/journal；独立按原 quantity 与 effect role 对账，不能只看 active 标签或最终 root 发生变化。业务拒绝若发生在合法实际计算之后，只应拒绝非法业务，已获准真实计算仍须单次计费。
 
@@ -298,7 +298,7 @@ test_tier_required 对同一实现候选逐一做正常、拒绝、同 tick 顺�
 <a id="gel-pf-recovery-budget"></a>
 ### 10.6 GEL-PF06：完整预算、故障与原结果恢复
 
-独立读取[原费用公式](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)，再用真实候选 executor 的完整 I/O 与计量复算；不用 factory/product 模板的 output_bytes=512。制度上界input/output各512KiB、effect=1/emit=1，Pure上界64/16KiB、effect=0/emit≤1/no-state；world、manifest、executor、command及transport的更严限额继续生效。制度完整输入由目标host适配检查；现有ModuleLimits没有max_input_bytes字段，旧工件和公开请求额度不因本文改变。
+独立读取[原费用公式][r4]，再用真实候选 executor 的完整 I/O 与计量复算；不用 factory/product 模板的 output_bytes=512。制度上界input/output各512KiB、effect=1/emit=1，Pure上界64/16KiB、effect=0/emit≤1/no-state；world、manifest、executor、command及transport的更严限额继续生效。制度完整输入由目标host适配检查；现有ModuleLimits没有max_input_bytes字段，旧工件和公开请求额度不因本文改变。
 
 | 独立复算 | 期望 |
 | --- | --- |
@@ -341,3 +341,8 @@ test_tier_required 对同一实现候选逐一做正常、拒绝、同 tick 顺�
 在4个普通准备槽和1个控制槽持续受干扰时，检查2个独立原结果读取槽及已接受closure的保留份额仍服务原责任；队列ACK不能伪造canonical入窗，超时不延长业务期限。full层须证明最大合法输入/调用/保存图在已接受边界内可处理，记录真实peak/fuel/延迟，不能将304MiB准备/sandbox或306MiB含结果槽算式、2/5s目标写成实测成绩。
 
 **本节结束报告。** 按PF01～06列正常、独立负例、真实入口、前后账和明确证据层；分别列设计已有、代码仍缺、真实producer/部署未激活、业务/持久化/玩家验证未运行。不以现有函数名、fixture签名、静态trace通过或一个成功类型代签其余 Recipe/Product/Factory 及全部当前消费者。
+
+[r1]: ../../../crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/lib.rs
+[r2]: ../../../crates/oasis7_builtin_wasm_modules/_templates/m4_product_module_template.rs
+[r3]: ../../../crates/oasis7_runtime/src/world/economy.rs
+[r4]: ../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs

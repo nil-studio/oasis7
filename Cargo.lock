@@ -6391,6 +6391,29 @@ dependencies = [
  "oasis7_consensus",
  "oasis7_distfs",
  "oasis7_net",
+ "oasis7_node_replication",
+ "oasis7_protected_bft",
+ "oasis7_proto",
+ "oasis7_wasm_abi",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "oasis7_node_replication"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "hex",
+ "oasis7_agent_api",
+ "oasis7_bft_protocol",
+ "oasis7_client_api",
+ "oasis7_consensus",
+ "oasis7_distfs",
  "oasis7_protected_bft",
  "oasis7_proto",
  "oasis7_wasm_abi",

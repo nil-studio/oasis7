@@ -256,5 +256,19 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
    throw error;
   });
  }
- return { inspect, prepare: (options) => prepare(options), continueOriginal: (options) => prepare(options, true), recover: inspect, dispose: () => { disposed = true; } };
+ async function verifyFirstDelegation(approved) {
+  const fresh = await inspect();
+  if (approved?.state !== "ready" || fresh.state !== "ready" || approved.agentId !== fresh.agentId
+   || scopeStamp("taskRaw", approved.ownerControl.rawJson) !== scopeStamp("taskRaw", fresh.ownerControl.rawJson)) {
+   fail("owner_original_scope_changed");
+  }
+  // Use the signed player's binding. Compare the original decimal generation,
+  // epoch and Task through the protocol codec, not lossy JS numbers.
+  const owner = name => decoded(field(fresh.ownerControl.rawJson, ["view", "canonical_agent_owner", name]));
+  const playerId = owner("player_id");
+  if (owner("agent_id") !== approved.agentId || owner("public_key") !== ownerSigner.publicKeyHex
+    || owner("world_id") !== config.world.world_id || typeof playerId !== "string" || !playerId.trim()) fail("owner_mismatch");
+  return playerId;
+ }
+ return { inspect, verifyFirstDelegation, prepare: (options) => prepare(options), continueOriginal: (options) => prepare(options, true), recover: inspect, dispose: () => { disposed = true; } };
 }

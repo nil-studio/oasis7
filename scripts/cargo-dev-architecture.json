@@ -3585,6 +3585,9 @@
           "name": "oasis7_node"
         },
         {
+          "name": "oasis7_node_replication"
+        },
+        {
           "name": "oasis7_distfs"
         },
         {
@@ -4134,6 +4137,9 @@
           "name": "oasis7_node"
         },
         {
+          "name": "oasis7_node_replication"
+        },
+        {
           "name": "oasis7_net"
         },
         {
@@ -4300,6 +4306,9 @@
         },
         {
           "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_replication"
         },
         {
           "name": "oasis7_observability"
@@ -4546,6 +4555,9 @@
         },
         {
           "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_replication"
         },
         {
           "name": "oasis7_observability"
@@ -4807,6 +4819,9 @@
         },
         {
           "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_replication"
         },
         {
           "name": "oasis7_observability"
@@ -5231,6 +5246,9 @@
           "name": "oasis7_node"
         },
         {
+          "name": "oasis7_node_replication"
+        },
+        {
           "name": "oasis7_distfs"
         },
         {
@@ -5450,6 +5468,9 @@
         },
         {
           "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_replication"
         },
         {
           "name": "oasis7_distfs"
@@ -5780,6 +5801,9 @@
           "name": "oasis7_node"
         },
         {
+          "name": "oasis7_node_replication"
+        },
+        {
           "name": "oasis7_chain_runtime"
         },
         {
@@ -5869,6 +5893,9 @@
         },
         {
           "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_replication"
         },
         {
           "name": "oasis7_chain_runtime"
@@ -6376,6 +6403,11 @@
         },
         {
           "name": "oasis7_node",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_node_replication",
           "source": null,
           "version": "0.1.0"
         }

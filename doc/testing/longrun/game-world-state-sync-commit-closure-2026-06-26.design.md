@@ -76,7 +76,7 @@
 
 主要集成接点：
 - 手册与上游规格：`testing-manual.md#s9a链上大世界状态底座自闭环`、`doc/testing/longrun/p2p-longrun-soak-and-chaos.prd.md`、`doc/testing/longrun/s10-five-node-real-game-soak.prd.md`、`doc/p2p/blockchain/public-testnet-governed-bootstrap.runbook.md`（runtime signed V2 checkpoint recovery contract）。
-- 源码 authority：`crates/oasis7_node/src/replication_checkpoint.rs`（checkpoint descriptor、签名 replication message 与 blob closure authority）、`crates/oasis7_node/src/node_engine_replication_checkpoint.rs`（network head/checkpoint identity binding 与 provider publication）。
+- 源码 authority：`crates/oasis7_node_replication/src/replication_checkpoint.rs`（checkpoint descriptor、签名 replication message 与 blob closure authority）、`crates/oasis7_node/src/node_engine_replication_checkpoint.rs`（network head/checkpoint identity binding 与 provider publication）。
 - 脚本与模板：`scripts/game-world-state-sync-commit-module-required.sh`、`scripts/p2p-mixed-topology-matrix.sh`、`scripts/p2p-longrun-soak.sh`、`scripts/p2p-verify-state-sync-closure.sh`、`scripts/s10-five-node-game-soak.sh`（及 `scripts/tests/s10-five-node-game-soak-summary.test.sh`）、`scripts/network-tier-public-testnet-readiness.sh`、`doc/testing/templates/state-sync-closure-evidence-packet-template.md`、`doc/testing/templates/public-testnet-readiness-lanes.example.tsv`。
 
 ## 5. 关键运行流程

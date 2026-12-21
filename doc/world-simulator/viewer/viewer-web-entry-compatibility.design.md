@@ -21,10 +21,10 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [Entry Contract](viewer-web-entry-compatibility.prd.md#41-entry-contract) | Keep the public `software_safe.html` / `software_safe.js` paths and evidence route generated from canonical HTML and claim fixture. | [Compatibility static entry output](#compat-static-entry-output) | Viewer build/finalize generates all aliases. | Does not change the default entry, URL query semantics, bundle behavior, or player-facing flow. |
-| [Entry Contract](viewer-web-entry-compatibility.prd.md#41-entry-contract) | Keep each generated compatibility route in delivery copies. | [Compatibility dist copy](#compat-dist-copy-contract) | Viewer dist copy and delivery scripts. | Does not alter generated contents or URL semantics. |
-| [Freshness](viewer-web-entry-compatibility.prd.md#43-freshness) | Keep compatibility routes available after stale-dist browser rebuild. | [Stale-dist browser fallback](#compat-browser-fallback) | Agent-browser rebuild helper and generated dist. | Does not prove production hosting/CDN delivery or headed browser rendering. |
-| [L4 入口兼容](../../testing/prd.md#l4-entry-compatibility) | canonical/compat 在 release/test 中保留兼容路由；测试 API 仅在显式测试产物及 opt-in 下可用。 | [构建类型与 API 安装](#compat-build-profile-boundary) | Viewer 编译/finalize/copy/freshness；testing 拥有 L4 driver 与会话编排。 | 不新增 release 测试 API，不证明 runner 修复、Hosted 登录或自主试玩。 |
+| [Entry Contract][r1] | Keep the public `software_safe.html` / `software_safe.js` paths and evidence route generated from canonical HTML and claim fixture. | [Compatibility static entry output][r2] | Viewer build/finalize generates all aliases. | Does not change the default entry, URL query semantics, bundle behavior, or player-facing flow. |
+| [Entry Contract][r1] | Keep each generated compatibility route in delivery copies. | [Compatibility dist copy][r3] | Viewer dist copy and delivery scripts. | Does not alter generated contents or URL semantics. |
+| [Freshness][r4] | Keep compatibility routes available after stale-dist browser rebuild. | [Stale-dist browser fallback][r5] | Agent-browser rebuild helper and generated dist. | Does not prove production hosting/CDN delivery or headed browser rendering. |
+| [L4 入口兼容][r6] | canonical/compat 在 release/test 中保留兼容路由；测试 API 仅在显式测试产物及 opt-in 下可用。 | [构建类型与 API 安装][r7] | Viewer 编译/finalize/copy/freshness；testing 拥有 L4 driver 与会话编排。 | 不新增 release 测试 API，不证明 runner 修复、Hosted 登录或自主试玩。 |
 
 ## 3. 设计结构
 <a id="compat-static-entry-output"></a>
@@ -61,7 +61,7 @@
 <a id="compat-build-profile-boundary"></a>
 ### 3.6 构建类型与 API 安装
 
-承接 [L4 入口兼容](../../testing/prd.md#l4-entry-compatibility) 中 primary-mode 证据独立性与同候选/适用环境的比较边界；alias 不增加模式，opt-in 不证明玩家体验。此处不是产品 N/A；不覆盖 pure_api 独立验收，也不升级产品卡现有设计/实现状态。
+承接 [L4 入口兼容][r6] 中 primary-mode 证据独立性与同候选/适用环境的比较边界；alias 不增加模式，opt-in 不证明玩家体验。此处不是产品 N/A；不覆盖 pure_api 独立验收，也不升级产品卡现有设计/实现状态。
 
 | 条件 | 构建与安装行为 | canonical/compat 一致性 |
 | --- | --- | --- |
@@ -101,7 +101,15 @@ L4 的默认 release/UI、实际 session 登录和结果判定由 [testing 设�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source or ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [Entry Contract](viewer-web-entry-compatibility.prd.md#41-entry-contract) | [Compatibility static entry output](#compat-static-entry-output) | Prove canonical inputs generate the public compatibility aliases and evidence route with current claim fields. | Run [`viewer-compat-aliases.test.mjs`](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs); its isolated fixture checks each generated alias and current claim field. | Current task evidence and generated alias fixture output. | Does not prove delivery copy or production hosting. |
-| [Entry Contract](viewer-web-entry-compatibility.prd.md#41-entry-contract) | [Compatibility dist copy](#compat-dist-copy-contract) | Prove copy packaging retains each generated public compatibility path. | Run [`copy-viewer-web-dist.test.sh`](../../../scripts/tests/copy-viewer-web-dist.test.sh); its fixture checks copied `software_safe.html`, `software_safe.js`, and claim evidence output. | Current task evidence and copied dist fixture output. | Does not prove production hosting/CDN delivery or headed browser rendering. |
-| [Freshness](viewer-web-entry-compatibility.prd.md#43-freshness) | [Stale-dist browser fallback](#compat-browser-fallback) | Prove the stale-dist rebuild fallback serves the public compatibility route and current claim fields. | Run [`agent-browser-viewer-dist-freshness-test.sh`](../../../scripts/agent-browser-viewer-dist-freshness-test.sh); its isolated rebuild fixture uses stub npm to check compatibility HTML/JS/evidence routes, missing-runtime rebuild and failure reporting, without a real Vite/WASM build. | Current task evidence and rebuilt dist fixture output. | Does not prove production hosting/CDN delivery or headed browser rendering. |
-| [L4 入口兼容](../../testing/prd.md#l4-entry-compatibility) | [构建类型与 API 安装](#compat-build-profile-boundary) | 证明 canonical/compat × release/test 四格中 alias、构建身份与 opt-in 行为一致，复制和 rebuild 不跨类型。 | [主手册 L4-C05](../../../testing-manual.md#l4-toolchain-validation)：固定同候选四格产物，分别核验 test opt-in 开/关、release 加参数负例及现有 copy/freshness 回归；实际构建/浏览器结果单列。 | 四格构建/入口结果、API 存在性和接口合同检查，以及本次 alias/copy/freshness 证据。 | 文档一致性不证明 runner 已修复、线上部署、Hosted 登录或 release 试玩。 |
+| [Entry Contract][r1] | [Compatibility static entry output][r2] | Prove canonical inputs generate the public compatibility aliases and evidence route with current claim fields. | Run [`viewer-compat-aliases.test.mjs`](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs); its isolated fixture checks each generated alias and current claim field. | Current task evidence and generated alias fixture output. | Does not prove delivery copy or production hosting. |
+| [Entry Contract][r1] | [Compatibility dist copy][r3] | Prove copy packaging retains each generated public compatibility path. | Run [`copy-viewer-web-dist.test.sh`](../../../scripts/tests/copy-viewer-web-dist.test.sh); its fixture checks copied `software_safe.html`, `software_safe.js`, and claim evidence output. | Current task evidence and copied dist fixture output. | Does not prove production hosting/CDN delivery or headed browser rendering. |
+| [Freshness][r4] | [Stale-dist browser fallback][r5] | Prove the stale-dist rebuild fallback serves the public compatibility route and current claim fields. | Run [`agent-browser-viewer-dist-freshness-test.sh`](../../../scripts/agent-browser-viewer-dist-freshness-test.sh); its isolated rebuild fixture uses stub npm to check compatibility HTML/JS/evidence routes, missing-runtime rebuild and failure reporting, without a real Vite/WASM build. | Current task evidence and rebuilt dist fixture output. | Does not prove production hosting/CDN delivery or headed browser rendering. |
+| [L4 入口兼容][r6] | [构建类型与 API 安装][r7] | 证明 canonical/compat × release/test 四格中 alias、构建身份与 opt-in 行为一致，复制和 rebuild 不跨类型。 | [主手册 L4-C05](../../../testing-manual.md#l4-toolchain-validation)：固定同候选四格产物，分别核验 test opt-in 开/关、release 加参数负例及现有 copy/freshness 回归；实际构建/浏览器结果单列。 | 四格构建/入口结果、API 存在性和接口合同检查，以及本次 alias/copy/freshness 证据。 | 文档一致性不证明 runner 已修复、线上部署、Hosted 登录或 release 试玩。 |
+
+[r1]: viewer-web-entry-compatibility.prd.md#41-entry-contract
+[r2]: #compat-static-entry-output
+[r3]: #compat-dist-copy-contract
+[r4]: viewer-web-entry-compatibility.prd.md#43-freshness
+[r5]: #compat-browser-fallback
+[r6]: ../../testing/prd.md#l4-entry-compatibility
+[r7]: #compat-build-profile-boundary

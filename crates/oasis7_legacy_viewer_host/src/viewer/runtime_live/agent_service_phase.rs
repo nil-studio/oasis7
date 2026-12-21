@@ -357,6 +357,12 @@ impl crate::viewer::ViewerRuntimeLiveServer {
             }
             HostedServicePhase::ActView {
                 pending, commit, ..
+            }
+            | HostedServicePhase::HandoffView {
+                pending, commit, ..
+            }
+            | HostedServicePhase::FeedbackAckView {
+                pending, commit, ..
             } => AgentServiceIoOperation::View(ReadWorldViewRequest {
                 observation_nonce: None,
                 formal_anchor: None,
@@ -417,18 +423,6 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                 )?;
                 original_intent_io(&checkpoint.correlation, &checkpoint.payload, *submit)
             }
-            HostedServicePhase::HandoffView {
-                pending, commit, ..
-            } => AgentServiceIoOperation::View(ReadWorldViewRequest {
-                observation_nonce: None,
-                formal_anchor: None,
-                contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-                world: pending.correlation.key.world.clone(),
-                scope_id: client.config().scope_id.clone(),
-                min_commit: Some(commit.clone()),
-                fixed_commit: None,
-                deadline_unix_ms: None,
-            }),
             HostedServicePhase::Feedback {
                 pending,
                 receipt: _,
@@ -455,18 +449,6 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                     .ok_or("feedback ACK checkpoint missing")?;
                 original_intent_io(&ack.correlation, &ack.payload, *submit)
             }
-            HostedServicePhase::FeedbackAckView {
-                pending, commit, ..
-            } => AgentServiceIoOperation::View(ReadWorldViewRequest {
-                observation_nonce: None,
-                formal_anchor: None,
-                contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-                world: pending.correlation.key.world.clone(),
-                scope_id: client.config().scope_id.clone(),
-                min_commit: Some(commit.clone()),
-                fixed_commit: None,
-                deadline_unix_ms: None,
-            }),
             HostedServicePhase::Finalize { .. } => unreachable!(),
         };
         #[cfg(any(test, feature = "test_tier_required"))]

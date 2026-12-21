@@ -21,16 +21,16 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [canonical 替代比较](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc5-altcompare)；Trace refs: O7-REQ-d76b49a6-01a7-46db-968b-23bfd35fc295 | 不支持原细粒度请求时比较安全单/多候选的目标、范围、成本、风险、后果、可撤回性和理由；无安全候选停止。 | [原请求与候选](#alternative-candidates) | Agent 候选建议、runtime 受支持能力和领域只读校验、Viewer/API | 不新增动作、不静默改写原目标、不用 Wait 假装替代能力。 |
-| [替代的明确授权与无效果预览](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc5-altauth)；Trace refs: O7-REQ-7326a105-57ef-4cf4-823c-2755c539671b | 确认前无效果；新增承诺或不可逆后果取得精确范围授权。 | [明确确认协议](#alternative-confirmation) | 当前玩家/控制权、原 domain authority、各入口独立确认 producer | 普通 chat owner 签名、旧 grant、模型建议和 test-only proposed 不代签。 |
-| [替代失效与单次结果](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc5-altrepeat)；Trace refs: O7-REQ-ea9640b0-fb39-4fde-9ec1-69e25c448ba5 | 拒绝、过期、权限收缩/替换、并发确认、重连、重试不静默执行或重复，原请求到唯一结果可审计。 | [唯一执行与结果协议](#alternative-consumption) | canonical request/intent/domain receipt；当前权限与持久化；跨入口 QA | 不重做普通原 operation 恢复、不宣称未提供的外部 adapter 已兼容。 |
+| [canonical 替代比较][r1]；Trace refs: O7-REQ-d76b49a6-01a7-46db-968b-23bfd35fc295 | 不支持原细粒度请求时比较安全单/多候选的目标、范围、成本、风险、后果、可撤回性和理由；无安全候选停止。 | [原请求与候选][r2] | Agent 候选建议、runtime 受支持能力和领域只读校验、Viewer/API | 不新增动作、不静默改写原目标、不用 Wait 假装替代能力。 |
+| [替代的明确授权与无效果预览][r3]；Trace refs: O7-REQ-7326a105-57ef-4cf4-823c-2755c539671b | 确认前无效果；新增承诺或不可逆后果取得精确范围授权。 | [明确确认协议][r4] | 当前玩家/控制权、原 domain authority、各入口独立确认 producer | 普通 chat owner 签名、旧 grant、模型建议和 test-only proposed 不代签。 |
+| [替代失效与单次结果][r5]；Trace refs: O7-REQ-ea9640b0-fb39-4fde-9ec1-69e25c448ba5 | 拒绝、过期、权限收缩/替换、并发确认、重连、重试不静默执行或重复，原请求到唯一结果可审计。 | [唯一执行与结果协议][r6] | canonical request/intent/domain receipt；当前权限与持久化；跨入口 QA | 不重做普通原 operation 恢复、不宣称未提供的外部 adapter 已兼容。 |
 
 ## 3. 当前状态、目标状态与差距
 
 | 对象 | 当前基线与证据 | 目标及缺口 |
 | --- | --- | --- |
 | 正式 chat | [canonical owner admission](../../../crates/oasis7_runtime/src/service_admission/agent_chat.rs)校验 owner、world/branch、nonce 和 replacement；[intent 写入](../../../crates/oasis7_runtime/src/world/agent_intent.rs)记录生命周期。 | 必须增加“原请求不支持 → 候选 → 另一次明确确认”的真实 producer/consumer，连续记录 proposed/submitted/accepted 不能替代确认。 |
-| Native SDK | [工具选择](../../../crates/oasis7_agent_harness/src/native_task_tools.rs)按既有授权使用工具并保留只读 quote；[SDK recover](../../../crates/oasis7_agent_harness/src/native_task_sdk.rs)先核对原 operation。 | 受本合同约束的新替代不能直接当作旧授权工具执行；需绑定候选确认及唯一执行。 |
+| Native SDK | [工具选择](../../../crates/oasis7_agent_harness/src/native_task_tools.rs)按既有授权使用工具并保留只读 quote；[SDK recover][r7]先核对原 operation。 | 受本合同约束的新替代不能直接当作旧授权工具执行；需绑定候选确认及唯一执行。 |
 | 建议与结果 | [provider advisory](../../../crates/oasis7_runtime/src/world/agent_intent_terminal.rs)的 proposed producer 仍为测试路径；普通 receipt/恢复机制已有自身范围。 | 目标需要生产可用的候选与独立确认，不把 fixture 或普通幂等当作本专题完成。 |
 
 以上为固定版本静态事实，不是业务测试或正式玩家验收。本文不改写现有正向能力，也不推断未知外部部署。
@@ -76,11 +76,11 @@
 
 接受确认的同一事务锁定该 lineage 的选定候选，并创建唯一 `AlternativeAuthorizationV1`；此时仍不产生玩法效果。两个并发确认选择不同候选时，只有第一个有效提交可锁定选择，另一项明确返回冲突和原选择。对同候选的不同确认 ID 也不生成第二份授权；相同 confirmation identity 且同内容返回原结果，异内容冲突。
 
-若需要改选，只有尚未绑定 execution 的 lineage 才可通过显式取消旧授权、新 generation 和新确认处理；已绑定者只能恢复原执行，确知无效果后的新尝试遵循[新请求边界](#alternative-consumption)，不能覆盖原绑定。
+若需要改选，只有尚未绑定 execution 的 lineage 才可通过显式取消旧授权、新 generation 和新确认处理；已绑定者只能恢复原执行，确知无效果后的新尝试遵循[新请求边界][r6]，不能覆盖原绑定。
 
 拒绝整组替代记录原请求下的拒绝，不自动选其他候选。候选有效期和确认授权期限使用权威世界时间 `[from, until)`，并且授权不能比被确认候选或基础 authority 的期限更长。尚未开始或已失效的权限都不能被确认补签。
 
-确认只产生本次范围授权，实际执行必须继续经过[唯一执行与授权消费](#alternative-consumption)；候选生成与[模型身份](#alternative-model)也不能被同一入口合并成隐含确认。
+确认只产生本次范围授权，实际执行必须继续经过[唯一执行与授权消费][r6]；候选生成与[模型身份](#alternative-model)也不能被同一入口合并成隐含确认。
 
 <a id="alternative-consumption"></a>
 ### 5.3 一次性授权消费与唯一执行
@@ -170,10 +170,10 @@ snapshot/journal 共同保留原 request/digest、eligibility/no-effect 证明�
 
 | 场景 | 环境 / 输入或刺激 | 预期响应 / 判定指标 | 验证入口 | 当前范围 |
 | --- | --- | --- | --- | --- |
-| 比较与只读 | 固定 canonical 能力、单/多/零安全候选、缺成本/风险/权限 | 全部比较字段可读；确认前 sink/hold/世界顺位变化为零 | [ALT-VERIFY-001](#alt-verify-001) | 目标 required，未运行。 |
+| 比较与只读 | 固定 canonical 能力、单/多/零安全候选、缺成本/风险/权限 | 全部比较字段可读；确认前 sink/hold/世界顺位变化为零 | [ALT-VERIFY-001][r8] | 目标 required，未运行。 |
 | 明确确认 | 不同签名语义、旧集/摘要篡改、权限漂移、并发确认 | 只有独立有效确认产生一个授权；未确认执行为零 | [ALT-VERIFY-002](#alt-verify-002) | 目标 required 与原 full 跨入口组合。 |
 | 恢复与唯一结果 | admission/效果提交前后丢响应、重连、并发、取消、restore/replay | 原 lineage 最多一执行链、每个原子效果一次；未知不重建新请求 | [ALT-VERIFY-003](#alt-verify-003) | 目标 required/full，未运行。 |
-| 有界评估 | 协议上限内/外候选与解释，模型/证据超时 | 明确失败或有界结果，不截去授权信息；失败无世界动作 | [ALT-VERIFY-001](#alt-verify-001) | 数值上限由实际协议版本声明，无延迟/吞吐承诺。 |
+| 有界评估 | 协议上限内/外候选与解释，模型/证据超时 | 明确失败或有界结果，不截去授权信息；失败无世界动作 | [ALT-VERIFY-001][r8] | 数值上限由实际协议版本声明，无延迟/吞吐承诺。 |
 
 ## 10. 兼容、迁移与回滚
 
@@ -190,15 +190,15 @@ snapshot/journal 共同保留原 request/digest、eligibility/no-effect 证明�
 **ALT-VERIFY-002（确认及消费）**：在 [canonical admission 测试](../../../crates/oasis7_runtime/src/service_admission/agent_chat_tests.rs)、[intent 生命周期测试](../../../crates/oasis7_runtime/src/tests/agent_intent_v2/lifecycle.rs)与 native SDK 的实际消费边界扩展专用测试。分别验证普通 chat 签名、同次 proposed/accepted、模型“同意”、错误摘要、旧 generation 均不能确认；当前有效独立确认才创建授权。并发同/不同候选、拒绝、到期、权限收缩/替换与 owner 变化后消费，断言每 lineage 一授权绑定、一 canonical 执行且当前预算守恒。多阶段任务在首效果前后分别发生权限收缩或确认时界到期；后者保留 consumed 与原 receipt，较宽 domain grant 不能允许后继 sink 超出已确认范围、累计费用、风险/后果或时界，原范围内合法步骤继续逐步提交，另有当前受权收尾时仍链接原 execution/义务。
 
 <a id="alt-verify-003"></a>
-**ALT-VERIFY-003（原件及跨入口恢复）**：沿 [receipt reconciliation](../../../crates/oasis7_runtime/src/tests/agent_intent_v2/receipt_reconciliation.rs)、[持久化恢复](../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs)和 [SDK 原 operation 恢复](../../../crates/oasis7_agent_harness/src/native_task_sdk.rs)的生产边界注入确认提交、admission 绑定、首效果和最终结果各阶段响应丢失。恢复、重试、并发取消和 replay 后核对完整原请求→候选→确认→授权→execution→唯一结果链及真实资源变化；原请求未知不得另起替代。已绑定后无效果终结再提交旧请求或新 generation，必须仍返回原结果或冲突；用户明确新请求才产生 predecessor-linked 新 lineage，旧 receipt 不改。required 覆盖比较、确认前无效果、拒绝/过期/权限/重试；full 按 SC-5 覆盖跨入口并发确认、权限收缩/替换与唯一 receipt 关联，固定各入口构建和授权环境，正式 Viewer/API/Agent 分别留证。
+**ALT-VERIFY-003（原件及跨入口恢复）**：沿 [receipt reconciliation](../../../crates/oasis7_runtime/src/tests/agent_intent_v2/receipt_reconciliation.rs)、[持久化恢复](../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs)和 [SDK 原 operation 恢复][r7]的生产边界注入确认提交、admission 绑定、首效果和最终结果各阶段响应丢失。恢复、重试、并发取消和 replay 后核对完整原请求→候选→确认→授权→execution→唯一结果链及真实资源变化；原请求未知不得另起替代。已绑定后无效果终结再提交旧请求或新 generation，必须仍返回原结果或冲突；用户明确新请求才产生 predecessor-linked 新 lineage，旧 receipt 不改。required 覆盖比较、确认前无效果、拒绝/过期/权限/重试；full 按 SC-5 覆盖跨入口并发确认、权限收缩/替换与唯一 receipt 关联，固定各入口构建和授权环境，正式 Viewer/API/Agent 分别留证。
 
 ### 11.1 验证映射表
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [canonical 替代比较](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc5-altcompare)；Trace refs: O7-REQ-d76b49a6-01a7-46db-968b-23bfd35fc295 | [原请求与候选](#alternative-candidates) | 单/多候选全部比较维度、安全未知和无安全候选停止。 | `ALT-VERIFY-001`；原 required 固定候选与各入口真实 producer/reader；按[测试手册](../../../testing-manual.md)扩展本节定义的真实提交/恢复场景。 | 实施 PR 的只读前后状态、比较数据和真实 surface captures。 | 文档和模型 fixture 不证明生产接入或真人理解。 |
-| [替代的明确授权与无效果预览](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc5-altauth)；Trace refs: O7-REQ-7326a105-57ef-4cf4-823c-2755c539671b | [明确确认协议](#alternative-confirmation) | 精确范围独立确认，首效果前当前授权及单次消费。 | `ALT-VERIFY-001`、`002`；required 正负例及原 full 权限收缩/替换；按[测试手册](../../../testing-manual.md)扩展本节定义的真实提交/恢复场景。 | 实施 PR 的真实确认消息、授权/执行绑定、原子前后差分。 | 普通 owner 签名、quote、test-only proposed 不代签。 |
-| [替代失效与单次结果](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc5-altrepeat)；Trace refs: O7-REQ-ea9640b0-fb39-4fde-9ec1-69e25c448ba5 | [唯一执行与结果协议](#alternative-consumption) | 重连/并发/拒绝/失效无重复或隐式执行；完整原请求因果可读。 | `ALT-VERIFY-002`、`003`；required 恢复与 full 跨入口关联，固定实际 candidate/runtime/authority；按[测试手册](../../../testing-manual.md)扩展本节定义的真实提交/恢复场景。 | 实施 PR 的唯一执行/receipt、资源及持久化对账和各入口观察。 | 本文没有运行证据；不证明未知外部 adapter、全部间接控制或发布。 |
+| [canonical 替代比较][r1]；Trace refs: O7-REQ-d76b49a6-01a7-46db-968b-23bfd35fc295 | [原请求与候选][r2] | 单/多候选全部比较维度、安全未知和无安全候选停止。 | `ALT-VERIFY-001`；原 required 固定候选与各入口真实 producer/reader；按[测试手册][r9]扩展本节定义的真实提交/恢复场景。 | 实施 PR 的只读前后状态、比较数据和真实 surface captures。 | 文档和模型 fixture 不证明生产接入或真人理解。 |
+| [替代的明确授权与无效果预览][r3]；Trace refs: O7-REQ-7326a105-57ef-4cf4-823c-2755c539671b | [明确确认协议][r4] | 精确范围独立确认，首效果前当前授权及单次消费。 | `ALT-VERIFY-001`、`002`；required 正负例及原 full 权限收缩/替换；按[测试手册][r9]扩展本节定义的真实提交/恢复场景。 | 实施 PR 的真实确认消息、授权/执行绑定、原子前后差分。 | 普通 owner 签名、quote、test-only proposed 不代签。 |
+| [替代失效与单次结果][r5]；Trace refs: O7-REQ-ea9640b0-fb39-4fde-9ec1-69e25c448ba5 | [唯一执行与结果协议][r6] | 重连/并发/拒绝/失效无重复或隐式执行；完整原请求因果可读。 | `ALT-VERIFY-002`、`003`；required 恢复与 full 跨入口关联，固定实际 candidate/runtime/authority；按[测试手册][r9]扩展本节定义的真实提交/恢复场景。 | 实施 PR 的唯一执行/receipt、资源及持久化对账和各入口观察。 | 本文没有运行证据；不证明未知外部 adapter、全部间接控制或发布。 |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -210,3 +210,13 @@ snapshot/journal 共同保留原 request/digest、eligibility/no-effect 证明�
 | 候选构造可迭代，合法性与已发布摘要必须确定 | 保留模型建议价值且不让模型成为 authority；无可验证候选时停止。gameplay / Agent / runtime。 | 扩展可支持 canonical 行为或风险分类时先提供真实能力及验收样例。 |
 
 本设计已确定逻辑协议，具体 wire 编码、资源限额和接入 API 版本需在实现中保持这些合同并验证兼容；未完成入口不得宣称已支持。权限和持久化实现变更按[开发流程规范](../../engineering/workflow/source-of-truth.md)接受独立评审，文档补齐不替代实际验证。
+
+[r1]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc5-altcompare
+[r2]: #alternative-candidates
+[r3]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc5-altauth
+[r4]: #alternative-confirmation
+[r5]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc5-altrepeat
+[r6]: #alternative-consumption
+[r7]: ../../../crates/oasis7_agent_harness/src/native_task_sdk.rs
+[r8]: #alt-verify-001
+[r9]: ../../../testing-manual.md

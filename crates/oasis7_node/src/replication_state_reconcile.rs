@@ -1,56 +1,15 @@
 use super::*;
 #[path = "replication_local_recovery.rs"]
 mod local_recovery;
-use oasis7_proto::distributed_checkpoint_lineage::CheckpointLineageEnvelopeV1;
-
-#[derive(Debug, Clone, Deserialize)]
-pub(super) struct ReplicationCommitPayloadView {
-    pub(super) height: u64,
-    pub(super) block_hash: String,
-    pub(super) committed_at_ms: i64,
-    #[serde(default)]
-    pub(super) execution_block_hash: Option<String>,
-    #[serde(default)]
-    pub(super) execution_state_root: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub(super) struct ReplicationCommitPayload {
-    pub(super) world_id: String,
-    pub(super) node_id: String,
-    #[serde(default)]
-    pub(super) proposer_id: Option<String>,
-    pub(super) height: u64,
-    pub(super) slot: u64,
-    pub(super) epoch: u64,
-    pub(super) block_hash: String,
-    pub(super) action_root: String,
-    pub(super) actions: Vec<NodeConsensusAction>,
-    pub(super) committed_at_ms: i64,
-    #[serde(default)]
-    pub(super) execution_block_hash: Option<String>,
-    #[serde(default)]
-    pub(super) execution_state_root: Option<String>,
-    #[serde(default)]
-    pub(super) execution_checkpoint: Option<NodeExecutionCheckpointDescriptor>,
-    #[serde(default)]
-    pub(super) lineage_envelope: Option<CheckpointLineageEnvelopeV1>,
-}
+pub use oasis7_node_replication::replication_commit_payload::{
+    ReplicationCommitPayload, ReplicationCommitPayloadView, parse_replication_commit_payload,
+    parse_replication_commit_payload_view,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct NodeEngineTickResult {
     pub(super) consensus_snapshot: NodeConsensusSnapshot,
     pub(super) committed_action_batch: Option<NodeCommittedActionBatch>,
-}
-
-pub(super) fn parse_replication_commit_payload_view(
-    payload: &[u8],
-) -> Option<ReplicationCommitPayloadView> {
-    serde_json::from_slice::<ReplicationCommitPayloadView>(payload).ok()
-}
-
-pub(super) fn parse_replication_commit_payload(payload: &[u8]) -> Option<ReplicationCommitPayload> {
-    serde_json::from_slice::<ReplicationCommitPayload>(payload).ok()
 }
 
 pub(super) fn reconcile_engine_with_persisted_replication(

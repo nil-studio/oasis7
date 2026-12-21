@@ -17,7 +17,9 @@ fn verified_service_commit_can_advance_without_advancing_clock_or_events() {
             .unwrap();
     let projected_world = server.world.clone();
     let clock = projected_world.state().time;
-    let event_sequence = latest_runtime_event_seq(&projected_world);
+    let event_sequence = latest_runtime_event_seq(&oasis7_runtime_host::world::new_with_state(
+        projected_world.state().clone(),
+    ));
     let mut projection =
         oasis7_world_service::projection::from_world(&projected_world, None).unwrap();
     projection.runtime_binding = None;
@@ -86,8 +88,7 @@ fn verified_service_commit_can_advance_without_advancing_clock_or_events() {
         )
         .unwrap();
         PreparedChainLinkedRuntimeUpdate {
-            committed_height: position,
-            world: projected_world.clone().into(),
+            repeated_read: false,
             verified_view: VerifiedWorldView::verify_service_assertion(
                 response,
                 &request,

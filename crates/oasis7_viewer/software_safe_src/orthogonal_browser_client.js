@@ -44,7 +44,13 @@ export async function executeBrowserIntent(config, master, session, lifecycle) {
     await storage("rememberCertificate", authorityRequest, authorityResponse, certificate);
     if (config.action !== undefined) {
       const sequence = await storage("nextSequence", epoch);
+      // An interrupted first action is reconciled via Continue only. Never
+      // issue a replacement after a lost reply, including after a reload.
+      if (config.firstOnly && (epoch !== "0" || sequence !== "1" || (await storage("pendingEpochs")).length)) {
+        throw Object.assign(new Error("first action already issued"), { code: "action_exists" });
+      }
       if (typeof sequence !== "string") throw new Error("sequence exhausted");
+      if (config.firstOnly) await bounded(() => lifecycle.beforeSend("intent"));
       const unsigned = signer.prepare_intent(sequence, config.maxTickExpiry, JSON.stringify(config.action));
       const signature = await bounded(() => session.sign(signer.intent_signing_bytes(unsigned)));
       const original = signer.finish_intent(unsigned, signature);

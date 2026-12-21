@@ -140,27 +140,40 @@ pub(super) fn check_preparation(
         let mut altered = status.clone();
         altered[field] = invalid;
         write_status(altered, 118);
-        assert!(with_status().is_err(), "{field}");
+        assert!(
+            !with_status()
+                .expect_err_msg("tampered status must fail")
+                .is_empty(),
+            "{field}"
+        );
     }
     let prepared =
         BftCheckpointTrustConfigV1::decode_and_prepare(&bytes, &policy_pin, &pin, &c0_pin).unwrap();
     assert_eq!(prepared.config(), &config);
-    assert!(
+    assert_eq!(
         BftCheckpointTrustConfigV1::decode_and_prepare(&bytes, &fixtures::h(44), &pin, &c0_pin)
-            .is_err()
+            .expect_err_msg("wrong policy pin must fail"),
+        "checkpoint configuration does not match independent pins"
     );
-    assert!(
+    assert_eq!(
         BftCheckpointTrustConfigV1::decode_and_prepare(
             &bytes,
             &policy_pin,
             &fixtures::h(45),
             &c0_pin
         )
-        .is_err()
+        .expect_err_msg("wrong binding pin must fail"),
+        "checkpoint configuration does not match independent pins"
     );
     assert!(
-        BftCheckpointTrustConfigV1::decode_and_prepare(&bytes, &policy_pin, &pin, &fixtures::h(47))
-            .is_err()
+        !BftCheckpointTrustConfigV1::decode_and_prepare(
+            &bytes,
+            &policy_pin,
+            &pin,
+            &fixtures::h(47)
+        )
+        .expect_err_msg("wrong c0 pin must fail")
+        .is_empty()
     );
     let mut foreign_source = value.clone();
     foreign_source["initial_anchor"]["source"]["binding_digest"] =
@@ -183,19 +196,28 @@ pub(super) fn check_preparation(
     let mut trailing = bytes.clone();
     trailing.push(0);
     assert!(
-        BftCheckpointTrustConfigV1::decode_and_prepare(&trailing, &policy_pin, &pin, &c0_pin)
-            .is_err()
+        !BftCheckpointTrustConfigV1::decode_and_prepare(&trailing, &policy_pin, &pin, &c0_pin)
+            .expect_err_msg("trailing bytes must fail")
+            .is_empty()
     );
     assert!(
-        BftCheckpointTrustConfigV1::decode_and_prepare(
+        !BftCheckpointTrustConfigV1::decode_and_prepare(
             &serde_json::to_vec(&config).unwrap(),
             &policy_pin,
             &pin,
             &c0_pin
         )
-        .is_err()
+        .expect_err_msg("JSON bytes must fail CBOR framing")
+        .is_empty()
     );
-    assert!(serde_json::from_value::<oasis7_game_client::remote_world_service::FormalReadTrustConfigV1>(value.clone()).is_err());
+    assert!(
+        !serde_json::from_value::<
+            oasis7_game_client::remote_world_service::FormalReadTrustConfigV1,
+        >(value.clone())
+        .expect_err_msg("checkpoint trust config must not deserialize as FormalReadTrustConfigV1")
+        .to_string()
+        .is_empty()
+    );
     for (field, replacement) in [
         ("initial_expires_at_unix_ms", serde_json::json!(91)),
         ("schema_version", serde_json::json!(2)),
@@ -203,13 +225,14 @@ pub(super) fn check_preparation(
         let mut bad = value.clone();
         bad[field] = replacement;
         assert!(
-            BftCheckpointTrustConfigV1::decode_and_prepare(
+            !BftCheckpointTrustConfigV1::decode_and_prepare(
                 &canonical(&bad),
                 &policy_pin,
                 &pin,
                 &c0_pin
             )
-            .is_err()
+            .expect_err_msg("invalid top-level config field must fail")
+            .is_empty()
         );
     }
     for (field, replacement) in [
@@ -227,13 +250,14 @@ pub(super) fn check_preparation(
         let changed_pin = digest("policy", &bad["policy"]);
         bad["policy_digest"] = serde_json::json!(changed_pin);
         assert!(
-            BftCheckpointTrustConfigV1::decode_and_prepare(
+            !BftCheckpointTrustConfigV1::decode_and_prepare(
                 &canonical(&bad),
                 &changed_pin,
                 &pin,
                 &c0_pin
             )
-            .is_err()
+            .expect_err_msg("invalid policy field must fail")
+            .is_empty()
         );
     }
     // The portable policy decoder must reject an origin from two different
@@ -258,7 +282,9 @@ pub(super) fn check_preparation(
         );
         let decoded = BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&altered));
         assert!(
-            decoded.is_err(),
+            decoded
+                .expect_err_msg("portable canonical decode must also reject")
+                .contains("origin world/chain mismatch"),
             "{field}: portable canonical decode must also reject"
         );
     }
@@ -278,8 +304,9 @@ pub(super) fn check_preparation(
         let error = policy.validate_configuration().unwrap_err();
         assert!(error.contains("status windows do not overlap"), "{error}");
         assert!(
-            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy)).is_err(),
-            "portable decode must reject disjoint root/policy status windows"
+            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy))
+                .expect_err_msg("portable decode must reject disjoint root/policy status windows")
+                .contains("status windows do not overlap")
         );
     }
     // One millisecond of overlap is still a legitimate half-open interval;
@@ -319,8 +346,9 @@ pub(super) fn check_preparation(
             "{error}"
         );
         assert!(
-            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy)).is_err(),
-            "portable decoder accepted a disjoint security window"
+            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy))
+                .expect_err_msg("portable decoder accepted a disjoint security window")
+                .contains("security and authorization windows do not overlap")
         );
         let error = match BftCheckpointTrustConfigV1::decode_and_prepare(
             &canonical(&disjoint),
@@ -373,8 +401,9 @@ pub(super) fn check_preparation(
         let error = policy.validate_configuration().unwrap_err();
         assert!(error.contains("no common authorization window"), "{error}");
         assert!(
-            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy)).is_err(),
-            "portable decoder accepted quorum entirely outside safety"
+            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy))
+                .expect_err_msg("portable decoder accepted quorum entirely outside safety")
+                .contains("no common authorization window")
         );
         let error = match BftCheckpointTrustConfigV1::decode_and_prepare(
             &canonical(&disjoint),
@@ -427,15 +456,18 @@ pub(super) fn check_preparation(
             serde_json::from_value(disjoint["policy"].clone()).unwrap();
         let error = policy.validate_configuration().unwrap_err();
         assert!(error.contains("no common authorization window"), "{error}");
-        assert!(BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy)).is_err());
+        assert!(
+            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy))
+                .expect_err_msg("disjoint clock window must fail")
+                .contains("no common authorization window")
+        );
         let error = BftCheckpointTrustConfigV1::decode_and_prepare(
             &canonical(&disjoint),
             &updated_pin,
             &pin,
             &c0_pin,
         )
-        .err()
-        .expect("SDK accepted a clock signer disjoint from the issuer quorum");
+        .expect_err_msg("SDK accepted a clock signer disjoint from the issuer quorum");
         assert!(error.contains("no common authorization window"), "{error}");
     }
     // Half-open clock validity meeting safety only on [89,90) remains a
@@ -513,7 +545,11 @@ pub(super) fn check_preparation(
         serde_json::from_value(quorum_policy.clone()).unwrap();
     let err = impossible.validate_configuration().unwrap_err();
     assert!(err.contains("no common authorization window"), "{err}");
-    assert!(BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&impossible)).is_err());
+    assert!(
+        BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&impossible))
+            .expect_err_msg("impossible quorum window must fail")
+            .contains("no common authorization window")
+    );
 
     // A one-millisecond shared interval [39,40) must be accepted. Preserve
     // all original independent config pins when taking the SDK preparation
@@ -575,8 +611,7 @@ pub(super) fn check_preparation(
             &pin,
             &c0_pin,
         )
-        .err()
-        .expect("colliding renewal roles must be rejected");
+        .expect_err_msg("colliding renewal roles must be rejected");
         assert!(
             failure.contains("root, issuer, and time signing keys must be distinct"),
             "{collision}: {failure}"
@@ -588,4 +623,17 @@ pub(super) fn check_preparation(
     assert!(prepare().unwrap_err().contains("closure/schedule"));
     private_file(&path, &bytes);
     prepare().unwrap();
+}
+
+trait ExpectErrNoDebug<E> {
+    fn expect_err_msg(self, msg: &str) -> E;
+}
+
+impl<T, E> ExpectErrNoDebug<E> for Result<T, E> {
+    fn expect_err_msg(self, msg: &str) -> E {
+        match self {
+            Err(err) => err,
+            Ok(_) => panic!("{msg}"),
+        }
+    }
 }

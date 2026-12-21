@@ -1,4 +1,5 @@
 //! Identity ceremony failures, result lookup and cancellation.
+use super::super::local_identity::recovery;
 use super::*;
 
 impl IdentityService {
@@ -55,6 +56,10 @@ impl IdentityService {
                 let local = matches!(receipt.value.kind.as_str(), "local_enroll" | "local_resume");
                 if !first_bind && receipt.value.owner_context_digest != owner {
                     return Err(reject("authentication_failed"));
+                }
+                if receipt.value.kind==recovery::RETRY_KIND {
+                    if receipt.value.operation_id != id { return Err(StoreError::Corrupt); }
+                    return recovery::response(&receipt.value, now);
                 }
                 let mut result = json!({
                     "api_version": 2, "ok": true, "phase": "consumed",

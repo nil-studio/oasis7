@@ -88,8 +88,7 @@ impl ViewerRuntimeLiveServer {
             {
                 let view = view.clone();
                 let prepared = PreparedChainLinkedRuntimeUpdate {
-                    committed_height: view.version().commit.position,
-                    world: materialize(&view).into(),
+                    repeated_read: false,
                     verified_view: view,
                     // No new cursor, event or intent disposition is observed.
                     service_events: Vec::new(),

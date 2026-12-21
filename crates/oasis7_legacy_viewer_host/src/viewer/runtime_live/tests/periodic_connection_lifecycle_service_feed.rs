@@ -61,7 +61,7 @@ fn ordinary_refresh_defers_only_repeats_and_rechecks_the_installed_world() {
     };
     let mut session = RuntimeLiveSession::new();
     let changed = fetch(&server);
-    assert!(changed.world.is_some());
+    assert!(!changed.repeated_read);
     assert!(
         server
             .apply_chain_linked_runtime_update(changed, &mut session)
@@ -71,7 +71,7 @@ fn ordinary_refresh_defers_only_repeats_and_rechecks_the_installed_world() {
     let batch = server.next_authoritative_batch_id;
     for _ in 0..2 {
         let repeat = fetch(&server);
-        assert!(repeat.world.is_none());
+        assert!(repeat.repeated_read);
         assert!(server.can_reuse_service_refresh(&repeat).unwrap());
         let dispatch = server
             .apply_chain_linked_runtime_update(repeat, &mut session)

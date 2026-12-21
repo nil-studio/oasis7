@@ -28,14 +28,14 @@
 
 | 上游 requirement / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [bench-layer-model](mainstream-public-chain-testing-benchmark.prd.md#bench-layer-model) | SC-1 / AC-1 / NFR-2：六层 mainstream expectation 与 oasis7 equivalent；单实现不伪造第二客户端 | [des-bench-layers](#des-bench-layers) | QA / runtime | 不证明任何运行层或独立客户端已通过；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
-| [bench-historical-snapshot](mainstream-public-chain-testing-benchmark.prd.md#bench-historical-snapshot) | SC-2..4 / AC-2..4 / NFR-1：原日期基础与缺口，不更新为今天 | [des-bench-snapshot](#des-bench-snapshot) | QA / network-tier owners | 命令存在不等于已执行；不更新 current fleet；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
-| [ac-p2p-bench-005](mainstream-public-chain-testing-benchmark.prd.md#ac-p2p-bench-005) | AC-5：三份 finality pass/block/restore 独立样本，保留更广缺口 | [DES-BENCH-G1 scope](#des-bench-g1-scope) | QA / runtime / custody / ceremony owners | 未重放 live drill；不证明完整 custody/ceremony/slot/failover；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
-| [ac-p2p-bench-006](mainstream-public-chain-testing-benchmark.prd.md#ac-p2p-bench-006) | AC-6：带日期矩阵供 producer 排序；动态状态回 formal authority | [DES-BENCH-L5 boundary](#des-bench-l5-boundary) | producer / network-tier owners | 不证明当前 public launch、fleet 或 mainnet；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
-| [bench-producer-priority](mainstream-public-chain-testing-benchmark.prd.md#bench-producer-priority) | SC-5 / NFR-3：G1–G4 的严重度、owner、next action 与既有顺序 | [des-bench-gaps](#des-bench-gaps) | producer / QA / runtime / LiveOps | 不启动或完成这些 workstreams；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
-| [bench-manual-entry](mainstream-public-chain-testing-benchmark.prd.md#bench-manual-entry) | AC-7：共享 testing-manual 中存在本专题入口 | [des-bench-gaps](#des-bench-gaps) | QA / shared manual owner | 不修改共享手册或测试 tier；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
-| [REQ-ENTRY-CLAIM-001](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001) | 历史/局部 green 不得生成当前公开事实；Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff | [des-bench-public-window](#des-bench-public-window) | QA 提供受限输入；producer / LiveOps 审核公开 claims | 不覆盖全渠道发布、撤回、LiveOps 审核、软件回滚或四层全域验收 |
-| [REQ-ENTRY-CLAIM-003](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003) | 事实、目标、假设、证据边界分开；Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385 | [des-bench-public-categories](#des-bench-public-categories) | QA 提供受限输入；producer / LiveOps 审核公开 claims | 不覆盖全渠道发布、撤回、LiveOps 审核、软件回滚或四层全域验收 |
+| [bench-layer-model][r1] | SC-1 / AC-1 / NFR-2：六层 mainstream expectation 与 oasis7 equivalent；单实现不伪造第二客户端 | [des-bench-layers][r2] | QA / runtime | 不证明任何运行层或独立客户端已通过；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
+| [bench-historical-snapshot][r3] | SC-2..4 / AC-2..4 / NFR-1：原日期基础与缺口，不更新为今天 | [des-bench-snapshot][r4] | QA / network-tier owners | 命令存在不等于已执行；不更新 current fleet；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
+| [ac-p2p-bench-005](mainstream-public-chain-testing-benchmark.prd.md#ac-p2p-bench-005) | AC-5：三份 finality pass/block/restore 独立样本，保留更广缺口 | [DES-BENCH-G1 scope][r5] | QA / runtime / custody / ceremony owners | 未重放 live drill；不证明完整 custody/ceremony/slot/failover；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
+| [ac-p2p-bench-006](mainstream-public-chain-testing-benchmark.prd.md#ac-p2p-bench-006) | AC-6：带日期矩阵供 producer 排序；动态状态回 formal authority | [DES-BENCH-L5 boundary][r6] | producer / network-tier owners | 不证明当前 public launch、fleet 或 mainnet；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
+| [bench-producer-priority][r7] | SC-5 / NFR-3：G1–G4 的严重度、owner、next action 与既有顺序 | [des-bench-gaps][r8] | producer / QA / runtime / LiveOps | 不启动或完成这些 workstreams；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
+| [bench-manual-entry][r9] | AC-7：共享 testing-manual 中存在本专题入口 | [des-bench-gaps][r8] | QA / shared manual owner | 不修改共享手册或测试 tier；产品适用性 N/A，reason=历史对标资料维护，scope=本行专业机制，公开边界另列 |
+| [REQ-ENTRY-CLAIM-001](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001) | 历史/局部 green 不得生成当前公开事实；Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff | [des-bench-public-window][r10] | QA 提供受限输入；producer / LiveOps 审核公开 claims | 不覆盖全渠道发布、撤回、LiveOps 审核、软件回滚或四层全域验收 |
+| [REQ-ENTRY-CLAIM-003](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003) | 事实、目标、假设、证据边界分开；Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385 | [des-bench-public-categories][r11] | QA 提供受限输入；producer / LiveOps 审核公开 claims | 不覆盖全渠道发布、撤回、LiveOps 审核、软件回滚或四层全域验收 |
 
 
 <a id="des-bench-layers"></a>
@@ -80,7 +80,7 @@
 
 ## 原始缺口经后续证据收窄后的剩余范围
 
-SC-5 的内部排序沿用下方 [Producer 结论](#des-bench-l5-boundary) 的四项顺序；本节保留 G1–G4 的 severity、owner 和 next action。AC-7 的专题入口在 [testing-manual](../../../testing-manual.md) 中只读核对，不改共享手册、tier 或执行选择。
+SC-5 的内部排序沿用下方 [Producer 结论][r6] 的四项顺序；本节保留 G1–G4 的 severity、owner 和 next action。AC-7 的专题入口在 [testing-manual][r12] 中只读核对，不改共享手册、tier 或执行选择。
 
 | Gap ID | 缺口 | 严重度 | owner | 下一步 |
 | --- | --- | --- | --- | --- |
@@ -130,14 +130,14 @@ Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385
 
 | 上游 requirement / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source、scenario/layer、candidate/environment | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [bench-layer-model](mainstream-public-chain-testing-benchmark.prd.md#bench-layer-model) | [des-bench-layers](#des-bench-layers) | SC-1 / AC-1 / NFR-2：六层 mainstream expectation 与 oasis7 equivalent；单实现不伪造第二客户端 | 逐层核对六行及 PRD evidence limits；S0 静态  [testing-manual](../../../testing-manual.md)；| 六层映射与单实现限制逐项记录 | 不证明任何运行层或独立客户端已通过 |
-| [bench-historical-snapshot](mainstream-public-chain-testing-benchmark.prd.md#bench-historical-snapshot) | [des-bench-snapshot](#des-bench-snapshot) | SC-2..4 / AC-2..4 / NFR-1：原日期基础与缺口，不更新为今天 | 逐项核对命令、手册和 dated snapshot；S0 静态  [testing-manual](../../../testing-manual.md)；| 六层历史状态、来源路径与日期 | 命令存在不等于已执行；不更新 current fleet |
-| [ac-p2p-bench-005](mainstream-public-chain-testing-benchmark.prd.md#ac-p2p-bench-005) | [DES-BENCH-G1 scope](#des-bench-g1-scope) | AC-5：三份 finality pass/block/restore 独立样本，保留更广缺口 | 逐读三个 2026-03-24 evidence，核对 rotation、dual-loss、signer02 rejoin 各 outcome；S0 静态  [testing-manual](../../../testing-manual.md)；| 三份 linked drill summaries 与措辞复核 | 未重放 live drill；不证明完整 custody/ceremony/slot/failover |
-| [ac-p2p-bench-006](mainstream-public-chain-testing-benchmark.prd.md#ac-p2p-bench-006) | [DES-BENCH-L5 boundary](#des-bench-l5-boundary) | AC-6：带日期矩阵供 producer 排序；动态状态回 formal authority | 核对 2026-07-06 runbook packet 的 controlled/resettable/non-mainnet 边界；S0 静态  [testing-manual](../../../testing-manual.md)；| 历史六层和当前 authority 分离记录 | 不证明当前 public launch、fleet 或 mainnet |
-| [bench-producer-priority](mainstream-public-chain-testing-benchmark.prd.md#bench-producer-priority) | [des-bench-gaps](#des-bench-gaps) | SC-5 / NFR-3：G1–G4 的严重度、owner、next action 与既有顺序 | 逐项核对四 gap 与 Producer 四项顺序；S0 静态  [testing-manual](../../../testing-manual.md)；| 原 owner、优先级与独立残余清单 | 不启动或完成这些 workstreams |
-| [bench-manual-entry](mainstream-public-chain-testing-benchmark.prd.md#bench-manual-entry) | [des-bench-gaps](#des-bench-gaps) | AC-7：共享 testing-manual 中存在本专题入口 | 只读检索 testing-manual.md 的 mainstream-public-chain-testing-benchmark 入口；S0 静态  [testing-manual](../../../testing-manual.md)；| 入口定位及目标路径记录 | 不修改共享手册或测试 tier |
-| [REQ-ENTRY-CLAIM-001](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001) | [des-bench-public-window](#des-bench-public-window) | 历史/局部 green 不得生成当前公开事实；Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff | 按 AC-ENTRY-CLAIM-001 静态核对历史 snapshot / dated candidate / 示例措辞负例；S0 文档候选  [testing-manual](../../../testing-manual.md)；| 同 Trace 局部审核记录；五 MD inventory 与文档检查结果 | 不覆盖全渠道发布、撤回、LiveOps 审核、软件回滚或四层全域验收；没有实际发布验收 |
-| [REQ-ENTRY-CLAIM-003](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003) | [des-bench-public-categories](#des-bench-public-categories) | 事实、目标、假设、证据边界分开；Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385 | 按 AC-ENTRY-CLAIM-003 静态核对历史 snapshot / dated candidate / 示例措辞负例；S0 文档候选  [testing-manual](../../../testing-manual.md)；| 同 Trace 局部审核记录；五 MD inventory 与文档检查结果 | 不覆盖全渠道发布、撤回、LiveOps 审核、软件回滚或四层全域验收；没有实际发布验收 |
+| [bench-layer-model][r1] | [des-bench-layers][r2] | SC-1 / AC-1 / NFR-2：六层 mainstream expectation 与 oasis7 equivalent；单实现不伪造第二客户端 | 逐层核对六行及 PRD evidence limits；S0 静态  [testing-manual][r12]；| 六层映射与单实现限制逐项记录 | 不证明任何运行层或独立客户端已通过 |
+| [bench-historical-snapshot][r3] | [des-bench-snapshot][r4] | SC-2..4 / AC-2..4 / NFR-1：原日期基础与缺口，不更新为今天 | 逐项核对命令、手册和 dated snapshot；S0 静态  [testing-manual][r12]；| 六层历史状态、来源路径与日期 | 命令存在不等于已执行；不更新 current fleet |
+| [ac-p2p-bench-005](mainstream-public-chain-testing-benchmark.prd.md#ac-p2p-bench-005) | [DES-BENCH-G1 scope][r5] | AC-5：三份 finality pass/block/restore 独立样本，保留更广缺口 | 逐读三个 2026-03-24 evidence，核对 rotation、dual-loss、signer02 rejoin 各 outcome；S0 静态  [testing-manual][r12]；| 三份 linked drill summaries 与措辞复核 | 未重放 live drill；不证明完整 custody/ceremony/slot/failover |
+| [ac-p2p-bench-006](mainstream-public-chain-testing-benchmark.prd.md#ac-p2p-bench-006) | [DES-BENCH-L5 boundary][r6] | AC-6：带日期矩阵供 producer 排序；动态状态回 formal authority | 核对 2026-07-06 runbook packet 的 controlled/resettable/non-mainnet 边界；S0 静态  [testing-manual][r12]；| 历史六层和当前 authority 分离记录 | 不证明当前 public launch、fleet 或 mainnet |
+| [bench-producer-priority][r7] | [des-bench-gaps][r8] | SC-5 / NFR-3：G1–G4 的严重度、owner、next action 与既有顺序 | 逐项核对四 gap 与 Producer 四项顺序；S0 静态  [testing-manual][r12]；| 原 owner、优先级与独立残余清单 | 不启动或完成这些 workstreams |
+| [bench-manual-entry][r9] | [des-bench-gaps][r8] | AC-7：共享 testing-manual 中存在本专题入口 | 只读检索 testing-manual.md 的 mainstream-public-chain-testing-benchmark 入口；S0 静态  [testing-manual][r12]；| 入口定位及目标路径记录 | 不修改共享手册或测试 tier |
+| [REQ-ENTRY-CLAIM-001](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001) | [des-bench-public-window][r10] | 历史/局部 green 不得生成当前公开事实；Trace refs: O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff | 按 AC-ENTRY-CLAIM-001 静态核对历史 snapshot / dated candidate / 示例措辞负例；S0 文档候选  [testing-manual][r12]；| 同 Trace 局部审核记录；五 MD inventory 与文档检查结果 | 不覆盖全渠道发布、撤回、LiveOps 审核、软件回滚或四层全域验收；没有实际发布验收 |
+| [REQ-ENTRY-CLAIM-003](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003) | [des-bench-public-categories][r11] | 事实、目标、假设、证据边界分开；Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385 | 按 AC-ENTRY-CLAIM-003 静态核对历史 snapshot / dated candidate / 示例措辞负例；S0 文档候选  [testing-manual][r12]；| 同 Trace 局部审核记录；五 MD inventory 与文档检查结果 | 不覆盖全渠道发布、撤回、LiveOps 审核、软件回滚或四层全域验收；没有实际发布验收 |
 
 
 ## 决策、风险与结构边界
@@ -149,3 +149,16 @@ Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385
 源码/文档定位基线为 `a0b6ab12ad14c6c881e48cecdb4adbdb322dd30e`。S0、`scripts/doc-governance-check.sh`、`scripts/ci-tests.sh`、`scripts/main-token-regression.sh` 和 `testing-manual.md` 的 benchmark 入口已定位；本次只核读源字节与文档静态结构，不执行这些运行套件。三个 2026-03-24 drill 的各自 pass/block/restore 保持原日期；2026-07-03 verifier 观察与 2026-07-06 network packet 仍是历史输入，不是新的验证日期或当前安全结论。
 
 剩余风险由原 gap owners 处理：更广 custody/ceremony/slot/failover、fuzz/property gate、独立实现差分与当前 release-train readiness 均不能因文档规范化关闭。当前网络判断只回正式 PRD/runbook，不在本历史矩阵改状态。
+
+[r1]: mainstream-public-chain-testing-benchmark.prd.md#bench-layer-model
+[r2]: #des-bench-layers
+[r3]: mainstream-public-chain-testing-benchmark.prd.md#bench-historical-snapshot
+[r4]: #des-bench-snapshot
+[r5]: #des-bench-g1-scope
+[r6]: #des-bench-l5-boundary
+[r7]: mainstream-public-chain-testing-benchmark.prd.md#bench-producer-priority
+[r8]: #des-bench-gaps
+[r9]: mainstream-public-chain-testing-benchmark.prd.md#bench-manual-entry
+[r10]: #des-bench-public-window
+[r11]: #des-bench-public-categories
+[r12]: ../../../testing-manual.md
