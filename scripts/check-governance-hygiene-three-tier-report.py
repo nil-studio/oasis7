@@ -556,12 +556,14 @@ def audit_github_governance(
         has_override = "pr-boundary-override" in labels_lower
         slice_type = _extract_slice_type(title, visible_body)
 
-        combined_visible = title + "\n" + visible_body
-        all_tokens = sorted({m.lower() for m in ANY_TRACE_TOKEN_RE.findall(combined_visible)})
+        # Match check-pr-boundaries.sh validate_pr_body_trace_refs(): only PR body carries formal Trace-Refs.
+        all_body_tokens = sorted({m.lower() for m in ANY_TRACE_TOKEN_RE.findall(visible_body)})
+        has_invalid_body_token = False
         if not is_draft and not has_override:
-            for tid in all_tokens:
+            for tid in all_body_tokens:
                 if tid == RESERVED_EXAMPLE_ID or not TRACE_ID_RE.fullmatch(tid) or tid not in declared_ids:
                     undeclared_pr_refs.append({"number": num, "id": tid})
+                    has_invalid_body_token = True
 
         if slice_type.lower() in BUSINESS_SLICE_TYPES:
             if is_draft:
@@ -573,10 +575,10 @@ def audit_github_governance(
             biz_active_total += 1
             valid_found = {
                 m.lower()
-                for m in TRACE_ID_RE.findall(combined_visible)
+                for m in TRACE_ID_RE.findall(visible_body)
                 if m.lower() != RESERVED_EXAMPLE_ID and m.lower() in declared_ids
             }
-            if valid_found:
+            if valid_found and not has_invalid_body_token:
                 biz_active_compliant += 1
             else:
                 biz_missing_trace.append(num)

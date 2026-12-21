@@ -337,6 +337,13 @@ class ThreeTierGovernanceReportTests(unittest.TestCase):
                             "labels": [],
                             "body": f"- Slice-Type: Chore\n- Trace-Refs: {ID_UNDECLARED}\n",
                         },
+                        {
+                            "number": 24,
+                            "title": f"[Slice: Cutover] Title-only trace {ID_PROD_1} must still fail body check",
+                            "isDraft": False,
+                            "labels": [],
+                            "body": "- Slice-Type: Cutover\n- Trace-Refs: N/A\n",
+                        },
                     ]
                 ),
                 encoding="utf-8",
@@ -375,6 +382,9 @@ class ThreeTierGovernanceReportTests(unittest.TestCase):
             }
             observed_codes = {item.split(" ", 1)[0] for item in report["blocking_findings"]}
             self.assertTrue(expected_codes.issubset(observed_codes), report["blocking_findings"])
+            gh_bad = report["layer3_execution_and_code"]["github_governance"]
+            self.assertEqual(gh_bad["open_business_prs_active_compliant"], 0)
+            self.assertEqual(gh_bad["open_business_prs_missing_trace"], [22, 24])
 
             out_advisory = io.StringIO()
             with redirect_stdout(out_advisory):
