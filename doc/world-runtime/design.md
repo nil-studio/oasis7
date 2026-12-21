@@ -612,6 +612,18 @@ admission 前验证 target world 身份，receipt 与 parent/history/result 保�
 
 持久化边界的目标收敛方向见 §4.2 的 `CommandWal` + `DedupTable` + `SnapshotView` 异步检查点架构（兼容过渡期仍维持 §6.2.3 generation pointer 与 canonical replay 不调 LLM/sandbox/dispatcher、不重发外部效果的不变量）。现有 ingest_receipt DTO 缺完整 receipt-domain descriptor ledger，at-least-once external dispatch 不声称物理 exactly-once。字段、schema/migration 未落地前保留 target gap，不从目标状态图推导当前已实现。
 
+<a id="participant-control-handover"></a>
+### 已绑定参与者换机时的控制交接（目标）
+
+承接[同世界原身份恢复](../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)与[世界准入及受托控制](../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#world-sessions)。Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270。世界保留原主体和规范 Owner。交接只改变特定世界的当前操作权，不轮换归属，不改现有会话证书或历史签名。
+
+1. **来源与范围。** 原 Owner 对当前目标设备逐次批准，或预先明确指定可信身份签发方、环境、账号、世界及创世摘要、参与者及归属代次、有效区间、允许操作和额度。预授权须限制到本人经正式认证的新设备。授权与撤销使用世界认可的独立操作和原 Owner 证明。限制不得宽于现有权限，禁止转授、变更 Owner、治理或扩大资产权限。
+2. **接管。** 预授权情形由可信身份服务为本次确认提供短期证明，绑定同一身份域、账号、预授权引用、目标公钥、原控制版本与请求标识。逐次批准直接绑定目标公钥与本次请求。两条路径都验证新设备持有证明、正式新鲜认证、当前准入、原世界归属和有效授权。账号 Cookie、托管控制租约或客户端投影不能充当 Owner 签名。不支持该授权类型的节点明确拒绝。
+3. **唯一提交。** 在同一权威提交边界比较预期控制版本，复核授权有效性，消费单次批准或记录本次预授权使用，推进控制代次并持久化受托设备、限制和原请求回执。操作标识与内容一致的重试查回原结果，不再增加代次。内容冲突拒绝。竞争失败者重新核对当前控制，不自动重试接管。持久提交前不能开放新控制或提前废掉旧控制。
+4. **操作与恢复。** 手动提交和读取均核对当前受托设备、控制代次、范围与剩余额度。同一预授权的消耗跨设备累计，接管不能重置额度。原 Owner 直签、已绑定 Executor 和既有会话在交接范围内新增业务操作时都须核对世界当前控制代次，不能凭旧会话或任务仍有效而放行旧控制者。原 Owner 仍可撤销授权，并按当前读取权限查询已受理操作。执行时按真实动作、任务权限、报价和有效期取交集。撤销、到期、主体变更或新交接后不再接纳旧授权的新操作。原先已受理的生产按原件继续结算。超时先查询原操作，不补发生产请求。恢复以世界持久记录重建当前控制版本、撤销及额度，禁止从浏览器缓存或旧快照复活旧控制。
+
+回归按原授权、接管和首笔操作三个持久提交点分别覆盖提交前中断、已提交丢回执与重启查回。核对相同请求恢复同一结果、并发设备至多一个取得当前控制、接管与撤销按实际提交顺序生效、旧设备无法再新增操作。仅通过原会话委托验证不能替代此项。
+
 <a id="des-runtime-orthogonal-wire-v2"></a>
 ### 南北向正交协议、带外 CAS 预上传与跨会话恢复（目标）
 `world_id[16B]` 由唯一L0 `world_wire_id` 映射：BLAKE3 derive-key域 `oasis7.orthogonal.world-id.v1`，按顺序输入现有权威 `(world_id, genesis_digest)` 两字段，每字段为LE64 UTF-8字节长度后接原字节，取摘要前16B。正式签名describe同时绑定原tuple及wire ID，host与客户端重算并核对，拒绝错genesis/错世界，不接受客户端自选映射。16B空间仅提供128bit定向匹配边界（一般碰撞约64bit），不能替代原256bit genesis身份核对。
