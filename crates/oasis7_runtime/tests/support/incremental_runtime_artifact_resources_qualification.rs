@@ -9,7 +9,7 @@ use oasis7_agent_api::{
         ChainResourceReplayStatus, FragmentElementKind,
     },
 };
-use oasis7_distfs::incremental_page_store::PageIoBudget;
+use oasis7_distfs_incremental::incremental_page_store::PageIoBudget;
 use oasis7_formal_protocol::{
     incremental_execution::{
         AuthorityBinding, ExecutionParent, ExecutionTransaction, RootSetV1, TransactionLimits,

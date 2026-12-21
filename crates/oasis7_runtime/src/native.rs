@@ -63,6 +63,7 @@ mod node_points_runtime;
 mod operability;
 pub use oasis7_world_state::policy;
 pub use oasis7_world_state::reward_asset;
+mod rule_builtin_wasm_artifact;
 mod rules;
 mod segmenter;
 mod signer;
@@ -367,6 +368,16 @@ pub(crate) use m5_builtin_wasm_artifact::m5_builtin_manifest_hash_tokens;
 pub(crate) use m5_builtin_wasm_artifact::m5_builtin_module_artifact_identity;
 #[cfg(all(test, feature = "wasmtime", feature = "test_tier_full"))]
 pub(crate) use m5_builtin_wasm_artifact::m5_builtin_module_ids_manifest;
+pub use rule_builtin_wasm_artifact::{
+    RULE_FACTORY_WEAR_RELEASE_SIGNER_NODE_ID, RULE_FACTORY_WEAR_RELEASE_SIGNER_PUBLIC_KEY_HEX,
+    RULE_FACTORY_WEAR_V0_1_0_VERSION, RULE_FACTORY_WEAR_V1_MODULE_ID, RULE_PLAN_BUILTIN_MODULE_SET,
+    RuleBuiltinDistfsReport, build_rule_factory_wear_v0_1_0_module_manifest,
+    hydrate_rule_factory_wear_v0_1_0_to_distfs, register_rule_factory_wear_v0_1_0_inactive,
+    register_rule_factory_wear_v0_1_0_inactive_with_finality, rule_builtin_manifest_hash_tokens,
+    rule_builtin_module_artifact_identity, rule_factory_wear_v0_1_0_expected_sha256,
+    rule_factory_wear_v0_1_0_module_ids, stage_rule_factory_wear_v0_1_0_inactive_proposal,
+    verify_rule_factory_wear_v0_1_0_in_distfs,
+};
 #[cfg(all(test, feature = "wasmtime", feature = "test_tier_full"))]
 pub(crate) use world::m4_bootstrap_module_ids;
 
@@ -655,3 +666,19 @@ pub use world::{
     PagedCommandLimits, PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand,
     ReadyPagedCommandInstall,
 };
+
+pub use world::{
+    ActiveRuleBinding, CandidatePublicationInput, CandidateRulePublicationReport,
+    GovernedActivationInput, GovernedActivationLimits, GovernedAnchorOrigin,
+    GovernedCompileContracts, GovernedNodeContract, GovernedNodeLimits, GovernedNodeSummary,
+    GovernedRuleBindingError, GovernedRuleCut, GovernedRuleResolutionRequest, GovernedRuleScope,
+    VerifiedActiveRulePlan,
+};
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime",
+    any(test, feature = "test-support")
+))]
+pub use world::paged_actions::{RulePlanBenchRunConfig, run_full_tick_rule_plan_benchmark_to_json};

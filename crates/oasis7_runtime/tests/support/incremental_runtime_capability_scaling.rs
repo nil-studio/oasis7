@@ -5,15 +5,12 @@ mod scaling_harness;
 #[allow(clippy::duplicate_mod)]
 #[path = "incremental_unchanged_value_scaling_harness.rs"]
 mod unchanged_harness;
-use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
-use scaling_harness::{CountState, ForbidValue};
-use std::cell::Cell;
+
 fn exercise_unchanged_grant(sizes: &[usize]) {
     let mut samples = Vec::new();
     for &length in sizes {
         let directory = Directory::new();
         let path = directory.0.join("scale");
-        // Borrow an original source; storage never clones or serializes the whole grant.
         let (nonces, mut budgets, effect_links) = sources();
         budgets.get_mut("agent-key").unwrap().grant_id = "g".repeat(length);
         let memory = MemoryBudget::new(24 << 20, 4 << 20).unwrap();
@@ -34,8 +31,7 @@ fn exercise_unchanged_grant(sizes: &[usize]) {
             .state_session(physical(), MemoryClass::Recovery)
             .unwrap();
         let recovered_values = store.value_session(physical());
-        let mut io = logical();
-        let mut keys = unchanged_harness::default_key_budget();
+        let (mut io, mut keys) = (logical(), unchanged_harness::default_key_budget());
         let mut bootstrap = read_ctx!(
             roots
                 .state
@@ -73,202 +69,67 @@ fn exercise_unchanged_grant(sizes: &[usize]) {
         let record =
             readmit_runtime_capability_record_ordinary_v1(&record, &roots, &memory, || false)
                 .unwrap();
-        // Independent relative key tuple(Unit, original grant_id field).
-        let mut h = blake3::Hasher::new();
-        h.update(b"oasis7.iws.semantic-key.v1\0");
-        h.update(&[5, 0, 1]);
-        h.update(&8u64.to_be_bytes());
-        h.update(b"grant_id");
-        let field = FieldDescriptor {
-            owner: FieldOwner::Runtime,
-            name: "capability_budget_accounts",
-            shape: FieldShape::Map,
-            destination: FieldDestination::State(StateNamespaceV1::Authorization),
-        };
-        let oldkey = WorldFieldKeyV1::new(
-            field,
-            WorldFieldRecordKindV1::Entry,
-            Some(*h.finalize().as_bytes()),
-        )
-        .unwrap();
+        let oldkey = unchanged_harness::relative_text_entry_key(
+            FieldDescriptor {
+                owner: FieldOwner::Runtime,
+                name: "capability_budget_accounts",
+                shape: FieldShape::Map,
+                destination: FieldDestination::State(StateNamespaceV1::Authorization),
+            },
+            "grant_id",
+        );
         let old = record
             .root()
             .get(oldkey.as_bytes(), &recovery)
             .unwrap()
             .unwrap();
-        let parent = scaling_harness::test_parent(roots.clone());
-        let live = parent.fence().unwrap();
-        let state_backend = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        let state = CountState {
-            source: &state_backend,
-            calls: Cell::new(0),
-        };
-        let values = store.value_session(physical());
-        let hits = Cell::new(0);
-        let max = Cell::new(0);
-        let forbid = ForbidValue {
-            source: &values,
-            forbidden_id: old,
-            error: "unchanged grant root read forbidden",
-            hits: &hits,
-            calls: None,
-            max_read: Some(&max),
-        };
-        let mut tx = unchanged_harness::begin_scaling_tx(
-            parent.clone(),
-            &state,
-            &memory,
-            TransactionLimits {
-                max_reads: 16,
-                max_writes: 4,
-                max_facts: 1,
-                max_pending_node_bytes: 4 << 20,
+
+        let (sender, recv, max_read, _) = unchanged_harness::run_structural_unchanged_step(
+            (&store, &memory, &roots),
+            (
+                StateNamespaceV1::Authorization,
+                old,
+                "unchanged grant root read forbidden",
+            ),
+            ("capability", "grant", length),
+            (physical(), logical(), limits(), state_error),
+            |overlay, write, guard, live| {
+                change_qualified_runtime_capability_cell_v1(
+                    RuntimeCapabilityPointChangeV1 {
+                        request: RuntimeCapabilityPointRequestV1 {
+                            key,
+                            column: RuntimeCapabilityColumnV1::RemainingUnits,
+                            qualification: &record,
+                        },
+                        expected: RuntimeCapabilityValueRefV1::Signed(i64::MIN),
+                        after: RuntimeCapabilityValueRefV1::Signed(17),
+                        max_current_payload_bytes: 165,
+                        max_pending_node_bytes: 4 << 20,
+                    },
+                    overlay,
+                    write,
+                    guard,
+                    live,
+                )
+                .unwrap()
+                .unwrap();
+            },
+            |verifier, record, ctx| {
+                accept_runtime_capability_transition_v1(
+                    &family,
+                    verifier,
+                    record,
+                    ctx,
+                    &mut scan(),
+                    &mut (1 + 257),
+                    165,
+                )
+                .unwrap()
+                .validate_binding(&record.after.digest().unwrap())
+                .unwrap();
             },
         );
-        let base_io = logical();
-        let mut io = unchanged_harness::scaling_io(
-            base_io.clone(),
-            base_io.nodes_remaining,
-            base_io.read_bytes_remaining,
-            None,
-        );
-        let mut keys = unchanged_harness::default_key_budget();
-        let mut overlay = WorldFieldOverlayContextV1 {
-            transaction: &mut tx,
-            values: ValueReadContext {
-                source: &forbid,
-                memory: &memory,
-                class: MemoryClass::Ordinary,
-                io: &mut io,
-            },
-            key_work: &mut keys,
-            semantic_bytes: 1024,
-            record_bytes: 4096,
-            take_state_error: || state.take_read_error().map(state_error),
-            cancelled: || false,
-        };
-        let mut writer = store.value_session(physical());
-        let mut write_io = logical();
-        let mut write_keys = unchanged_harness::default_key_budget();
-        let mut write = MemberRecordWriteContext {
-            sink: &mut writer,
-            memory: &memory,
-            io: &mut write_io,
-            key_work: &mut write_keys,
-            limits: limits(),
-            cancelled: || false,
-        };
-        let guard = overlay.transaction.guard();
-        change_qualified_runtime_capability_cell_v1(
-            RuntimeCapabilityPointChangeV1 {
-                request: RuntimeCapabilityPointRequestV1 {
-                    key,
-                    column: RuntimeCapabilityColumnV1::RemainingUnits,
-                    qualification: &record,
-                },
-                expected: RuntimeCapabilityValueRefV1::Signed(i64::MIN),
-                after: RuntimeCapabilityValueRefV1::Signed(17),
-                max_current_payload_bytes: 165,
-                max_pending_node_bytes: 4 << 20,
-            },
-            &mut overlay,
-            &mut write,
-            &guard,
-            &live,
-        )
-        .unwrap()
-        .unwrap();
-        let guard = overlay.transaction.guard();
-        let sealed = tx.seal(&guard, &live, 1).unwrap();
-        assert_eq!(sealed.record.writes.len(), 1);
-        let state2_backend = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        let state2 = CountState {
-            source: &state2_backend,
-            calls: Cell::new(0),
-        };
-        let values2 = store.value_session(physical());
-        let forbid2 = ForbidValue {
-            source: &values2,
-            forbidden_id: old,
-            error: "unchanged grant root read forbidden",
-            hits: &hits,
-            calls: None,
-            max_read: Some(&max),
-        };
-        let mut rio = logical();
-        let mut rkeys = unchanged_harness::default_key_budget();
-        let mut ctx = read_ctx!(
-            sealed
-                .record
-                .after
-                .state
-                .iter()
-                .find(|r| r.namespace == StateNamespaceV1::Authorization)
-                .unwrap(),
-            &state2,
-            &forbid2,
-            &memory,
-            MemoryClass::Ordinary,
-            &mut rio,
-            &mut rkeys
-        );
-        let verifier = unchanged_harness::scaling_verifier(&parent, &state2, &memory);
-        let accepted = accept_runtime_capability_transition_v1(
-            &family,
-            &verifier,
-            &sealed.record,
-            &mut ctx,
-            &mut scan(),
-            // Exactly one outer write plus one changed 256-bit leaf path.
-            &mut (1 + 257),
-            165,
-        )
-        .unwrap();
-        accepted
-            .validate_binding(&sealed.record.after.digest().unwrap())
-            .unwrap();
-        let structural_bound =
-            (sealed.record.reads.len() + 2 * sealed.record.writes.len()) as u64 * 257;
-        assert!(
-            state.calls.get() <= structural_bound,
-            "sender logical State paths"
-        );
-        assert!(
-            state2.calls.get() <= structural_bound,
-            "full generic+typed State paths"
-        );
-        eprintln!(
-            "capability logical State sender={} generic+typed={} structuralbound={structural_bound}",
-            state.calls.get(),
-            state2.calls.get()
-        );
-        assert_eq!(hits.get(), 0);
-        assert!(max.get() <= VALUE_MAX_NODE_BYTES);
-        let sender = (
-            logical().nodes_remaining - io.nodes_remaining,
-            logical().read_bytes_remaining - io.read_bytes_remaining,
-        );
-        let owner_receiver = (
-            logical().nodes_remaining - rio.nodes_remaining,
-            logical().read_bytes_remaining - rio.read_bytes_remaining,
-        );
-        // State source counters include the actual generic replay inside typed accept.
-        // Physical recipe lookup paths depend on content hashes; report them separately
-        // rather than asserting byte-for-byte equality of physical index work.
-        let sender_state = state.remaining_io().unwrap();
-        let receiver_state = state2.remaining_io().unwrap();
-        let source_values = values.remaining_io().unwrap();
-        let receiver_values = values2.remaining_io().unwrap();
-        let counts = (sender, owner_receiver, max.get());
-        eprintln!(
-            "capability grant={length} max={}; senderLogical={sender:?} ownerReceiverLogical={owner_receiver:?} senderState={sender_state:?} genericAndTypedState={receiver_state:?} senderValues={source_values:?} receiverValues={receiver_values:?}",
-            max.get()
-        );
-        samples.push(counts);
+        samples.push((sender, recv, max_read));
     }
     unchanged_harness::assert_uniform_samples(&samples, "fixed logical delta");
 }

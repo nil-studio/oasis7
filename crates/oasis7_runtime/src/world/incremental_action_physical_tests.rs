@@ -1,6 +1,6 @@
 use super::*;
 use oasis7_agent_api::world_action::Action;
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget,
     objects::{IncrementalObjectStore, ObjectIo},
 };
@@ -59,7 +59,9 @@ fn action() -> ActionEnvelope {
         governance_authorization: None,
         committed_recipe_origin: None,
         id: 11,
-        action: Action::QueryObservation { agent_id: "alice".into() },
+        action: Action::QueryObservation {
+            agent_id: "alice".into(),
+        },
     }
 }
 
@@ -92,7 +94,9 @@ fn readback_digest_stops_mid_stream_on_actual_caller_cancellation() {
 fn physical_action_original_writer_rechecks_real_object_bytes_and_readonly_cannot_write() {
     let dir = Directory::new();
     let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
-    let pages = IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw).unwrap();
+    let pages =
+        IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw)
+            .unwrap();
     let cancelled = AtomicBool::new(false);
     let mut physical = physical();
     let mut logical = logical();
@@ -107,9 +111,17 @@ fn physical_action_original_writer_rechecks_real_object_bytes_and_readonly_canno
     let expected = oasis7_wasm_abi::encode_canonical_cbor(&input).unwrap();
     {
         let mut read_only = store.original_reader(&mut io);
-        assert!(persist_action_original_to_physical_v1(
-            &input, &memory, &mut work(), &mut || false, 1024, &mut read_only,
-        ).is_err());
+        assert!(
+            persist_action_original_to_physical_v1(
+                &input,
+                &memory,
+                &mut work(),
+                &mut || false,
+                1024,
+                &mut read_only,
+            )
+            .is_err()
+        );
     }
     let before = memory.used();
     let reference = {
@@ -118,15 +130,32 @@ fn physical_action_original_writer_rechecks_real_object_bytes_and_readonly_canno
         let previous_work = work().bytes_remaining;
         let mut budget = work();
         let refid = persist_action_original_to_physical_v1(
-            &input, &memory, &mut budget, &mut || false, 1024, &mut session,
-        ).unwrap();
+            &input,
+            &memory,
+            &mut budget,
+            &mut || false,
+            1024,
+            &mut session,
+        )
+        .unwrap();
         assert!(budget.bytes_remaining < previous_work);
         assert_eq!(refid.original_id(), *blake3::hash(&expected).as_bytes());
         assert_eq!(refid.original_bytes(), expected.len() as u64);
-        assert_eq!(memory.used(), current, "all transient readback charges released");
+        assert_eq!(
+            memory.used(),
+            current,
+            "all transient readback charges released"
+        );
         let mut output = Vec::new();
         assert_eq!(
-            session.stream_original(&refid.original_id(), refid.original_bytes(), &memory, &mut output).unwrap(),
+            session
+                .stream_original(
+                    &refid.original_id(),
+                    refid.original_bytes(),
+                    &memory,
+                    &mut output
+                )
+                .unwrap(),
             refid.original_bytes()
         );
         assert_eq!(output, expected);
@@ -135,7 +164,14 @@ fn physical_action_original_writer_rechecks_real_object_bytes_and_readonly_canno
     assert_eq!(memory.used(), before);
     let mut reread = store.original_reader(&mut io);
     let mut output = Vec::new();
-    reread.stream_original(&reference.original_id(), reference.original_bytes(), &memory, &mut output).unwrap();
+    reread
+        .stream_original(
+            &reference.original_id(),
+            reference.original_bytes(),
+            &memory,
+            &mut output,
+        )
+        .unwrap();
     assert_eq!(output, expected);
 }
 
@@ -143,7 +179,9 @@ fn physical_action_original_writer_rechecks_real_object_bytes_and_readonly_canno
 fn physical_action_original_rejects_foreign_pool_and_cancel_before_publication() {
     let dir = Directory::new();
     let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
-    let pages = IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw).unwrap();
+    let pages =
+        IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw)
+            .unwrap();
     let cancelled = AtomicBool::new(false);
     let mut physical = physical();
     let mut logical = logical();
@@ -157,15 +195,39 @@ fn physical_action_original_rejects_foreign_pool_and_cancel_before_publication()
     let mut session = store.provisional_read_write_session(&mut io).unwrap();
     let before = memory.used();
     let foreign = MemoryBudget::new(8 << 20, 0).unwrap();
-    assert!(persist_action_original_to_physical_v1(
-        &action(), &foreign, &mut work(), &mut || false, 1024, &mut session,
-    ).is_err());
-    assert!(persist_action_original_to_physical_v1(
-        &action(), &memory, &mut work(), &mut || true, 1024, &mut session,
-    ).is_err());
-    assert!(persist_action_original_to_physical_v1(
-        &action(), &memory, &mut work(), &mut || false, 1, &mut session,
-    ).is_err());
+    assert!(
+        persist_action_original_to_physical_v1(
+            &action(),
+            &foreign,
+            &mut work(),
+            &mut || false,
+            1024,
+            &mut session,
+        )
+        .is_err()
+    );
+    assert!(
+        persist_action_original_to_physical_v1(
+            &action(),
+            &memory,
+            &mut work(),
+            &mut || true,
+            1024,
+            &mut session,
+        )
+        .is_err()
+    );
+    assert!(
+        persist_action_original_to_physical_v1(
+            &action(),
+            &memory,
+            &mut work(),
+            &mut || false,
+            1,
+            &mut session,
+        )
+        .is_err()
+    );
     assert_eq!(memory.used(), before);
 }
 
@@ -174,12 +236,9 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
     use oasis7_formal_protocol::incremental_artifacts::OriginalArtifactRefV1;
     let dir = Directory::new();
     let memory = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
-    let pages = IncrementalPageStore::create(
-        &dir.0.join("pages"),
-        memory.clone(),
-        PageCompression::Raw,
-    )
-    .unwrap();
+    let pages =
+        IncrementalPageStore::create(&dir.0.join("pages"), memory.clone(), PageCompression::Raw)
+            .unwrap();
     let cancelled = AtomicBool::new(false);
     let mut physical = physical();
     let mut logical = logical();
@@ -226,7 +285,10 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
     assert_eq!(data.original(), reference);
     assert_eq!(data.as_bytes(), expected);
     assert!(data.uses_budget(&memory));
-    assert!(memory.used() > before, "raw original DATA retains its caller fee");
+    assert!(
+        memory.used() > before,
+        "raw original DATA retains its caller fee"
+    );
     assert!(read_work.bytes_remaining < previous_work);
     drop(data);
     assert_eq!(memory.used(), before);
@@ -300,7 +362,6 @@ fn cold_pending_action_reader_consumes_real_original_and_refuses_unpaid_sources(
     assert_eq!(memory.used(), before);
 }
 
-
 #[test]
 fn real_rooted_pending_action_data_joins_scheduler_merkle_and_independent_objectstore() {
     check_rooted_pending_actions(false, None);
@@ -315,7 +376,9 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
     use oasis7_formal_protocol::{
         incremental_artifacts::OriginalArtifactRefV1,
         incremental_execution::ExecutionWriteV1,
-        incremental_state::{StateDeltaV1, StateNamespaceV1, StatePageWriter, StateRootV1, StateScanBudget},
+        incremental_state::{
+            StateDeltaV1, StateNamespaceV1, StatePageWriter, StateRootV1, StateScanBudget,
+        },
         incremental_value::{ValueReadContext, ValueTreeError},
     };
     use oasis7_proto::memory_budget::ReservedValue;
@@ -323,8 +386,8 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
         incremental_field_member::{MemberRecordLimitsV1, MemberRecordWriteContext},
         incremental_field_read::WorldFieldReadContextV1,
         incremental_pending_action_reference::{
-            PendingActionPositionV1, prepare_pending_action_references_genesis_v1,
-            prepare_mixed_pending_action_references_genesis_v1,
+            PendingActionPositionV1, prepare_mixed_pending_action_references_genesis_v1,
+            prepare_pending_action_references_genesis_v1,
         },
         incremental_semantic_key::SemanticKeyBudget,
     };
@@ -355,25 +418,38 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
     let mut actions = VecDeque::from([action(), other, wrong_id]);
     if mixed {
         let grant = |points| Action::GrantMetaProgress {
-            operator_agent_id: " bob ".into(), target_agent_id: "target".into(),
-            track: "science".into(), points, achievement_id: Some("earned".into()),
+            operator_agent_id: " bob ".into(),
+            target_agent_id: "target".into(),
+            track: "science".into(),
+            points,
+            achievement_id: Some("earned".into()),
         };
         actions[1].action = grant(i64::MIN);
         actions.push_back(ActionEnvelope {
-            action: Action::QueryObservation { agent_id: "other".into() },
+            action: Action::QueryObservation {
+                agent_id: "other".into(),
+            },
             ..action()
         });
         actions.push_back(ActionEnvelope {
-            action: Action::WorldServiceIntent { request: serde_json::json!({"agent_id":"legacy"}) },
+            action: Action::WorldServiceIntent {
+                request: serde_json::json!({"agent_id":"legacy"}),
+            },
             ..action()
         });
-        actions.push_back(ActionEnvelope { action: grant(i64::MIN + 1), ..action() });
+        actions.push_back(ActionEnvelope {
+            action: grant(i64::MIN + 1),
+            ..action()
+        });
     }
     if let Some(case) = fixed {
         actions = case.inputs();
     }
     let fixed_expected = fixed.map(|_| {
-        actions.iter().map(|row| oasis7_wasm_abi::encode_canonical_cbor(row).unwrap()).collect::<Vec<_>>()
+        actions
+            .iter()
+            .map(|row| oasis7_wasm_abi::encode_canonical_cbor(row).unwrap())
+            .collect::<Vec<_>>()
     });
     let a = oasis7_wasm_abi::encode_canonical_cbor(&actions[0]).unwrap();
     let b = oasis7_wasm_abi::encode_canonical_cbor(&actions[1]).unwrap();
@@ -396,7 +472,13 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
     let mut prepare = |source: &_, ctx: &mut _, rows: &mut _, persist: &mut _, emit: &mut _| {
         if mixed {
             prepare_mixed_pending_action_references_genesis_v1(
-                source, ctx, rows, &mut cells, 4 << 20, persist, emit,
+                source,
+                ctx,
+                rows,
+                &mut cells,
+                4 << 20,
+                persist,
+                emit,
             )
         } else {
             prepare_pending_action_references_genesis_v1(source, ctx, rows, persist, emit)
@@ -428,7 +510,9 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
                 (None, 5) => &actions[1],     // same actor and ID, distinct signed payload
                 _ => row_action,
             };
-            let mut writer = objects.provisional_read_write_session(&mut object_io).unwrap();
+            let mut writer = objects
+                .provisional_read_write_session(&mut object_io)
+                .unwrap();
             let received = persist_action_original_to_physical_v1(
                 action,
                 &memory,
@@ -452,9 +536,16 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
     if fixed.is_some_and(|case| case.cells + 1 == case.complete_cells()) {
         use oasis7_world_incremental::incremental_field_member::MemberRecordError;
         assert!(matches!(
-            prepared, Err(MemberRecordError::Value(ValueTreeError::ResourceLimited("pending scalar cells")))
+            prepared,
+            Err(MemberRecordError::Value(ValueTreeError::ResourceLimited(
+                "pending scalar cells"
+            )))
         ));
-        assert_eq!(rows.len(), actions.len(), "only metadata and the complete prefix were emitted");
+        assert_eq!(
+            rows.len(),
+            actions.len(),
+            "only metadata and the complete prefix were emitted"
+        );
         assert_eq!((remaining, cells), (0, 0));
         return;
     }
@@ -469,7 +560,9 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
     assert_eq!(rows.len(), row_count);
     let mut mutations: Vec<_> = rows.iter().map(|r| r.mutation.clone()).collect();
     mutations.sort_by(|a, b| a.key.cmp(&b.key));
-    let state = pages.state_session(physical(), MemoryClass::Ordinary).unwrap();
+    let state = pages
+        .state_session(physical(), MemoryClass::Ordinary)
+        .unwrap();
     // StatePageWriter accepts only a caller-paid delta; the candidate's
     // physical publication must retain this Ordinary fee until the write.
     let delta_fee = memory.reserve(4 << 20, MemoryClass::Ordinary).unwrap();
@@ -486,12 +579,17 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
 
     let row_cost = fixed.map(|_| {
         let remaining = values.remaining_io().unwrap();
-        (row_io.reads_remaining - remaining.reads_remaining, row_io.read_bytes_remaining - remaining.read_bytes_remaining)
+        (
+            row_io.reads_remaining - remaining.reads_remaining,
+            row_io.read_bytes_remaining - remaining.read_bytes_remaining,
+        )
     });
     if fixed.is_some() {
         row_io.reads_remaining = 800_000;
     }
-    let state = pages.state_session(row_io.clone(), MemoryClass::Ordinary).unwrap();
+    let state = pages
+        .state_session(row_io.clone(), MemoryClass::Ordinary)
+        .unwrap();
     let values = pages.value_session(physical());
     let mut state_io = logical();
     let mut state_work = SemanticKeyBudget {
@@ -509,40 +607,64 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
         key_work: &mut state_work,
         semantic_bytes: 4096,
         record_bytes: 1 << 20,
-        take_state_error: || state.take_read_error().map(|error| {
-            use oasis7_distfs::incremental_page_store::PageStoreError as Page;
-            match error {
-                Page::ResourceLimited(s) => ValueTreeError::ResourceLimited(s),
-                Page::Memory(e) => ValueTreeError::Memory(e),
-                Page::Io(e) => ValueTreeError::Io(e),
-                Page::Cancelled => ValueTreeError::Cancelled,
-                _ => ValueTreeError::Invalid("physical pending Scheduler page"),
-            }
-        }),
+        take_state_error: || {
+            state.take_read_error().map(|error| {
+                use oasis7_distfs_incremental::incremental_page_store::PageStoreError as Page;
+                match error {
+                    Page::ResourceLimited(s) => ValueTreeError::ResourceLimited(s),
+                    Page::Memory(e) => ValueTreeError::Memory(e),
+                    Page::Io(e) => ValueTreeError::Io(e),
+                    Page::Cancelled => ValueTreeError::Cancelled,
+                    _ => ValueTreeError::Invalid("physical pending Scheduler page"),
+                }
+            })
+        },
         cancelled: || false,
     };
     let mut readonly = objects.original_reader(&mut object_io);
     let before = memory.used();
-    if let (Some(case), Some(expected), Some((row_reads, row_bytes))) = (fixed, fixed_expected, row_cost) {
+    if let (Some(case), Some(expected), Some((row_reads, row_bytes))) =
+        (fixed, fixed_expected, row_cost)
+    {
         case.verify(&expected, &memory, |ordinal, scan, heap, mut cancel| {
             read_rooted_pending_action_record_data_v1(
-                &mut ctx, PendingActionPositionV1 { era: 0, ordinal }, scan,
-                heap, &mut work(), &mut cancel, 1024, &mut readonly,
+                &mut ctx,
+                PendingActionPositionV1 { era: 0, ordinal },
+                scan,
+                heap,
+                &mut work(),
+                &mut cancel,
+                1024,
+                &mut readonly,
             )
         });
         ctx.values.io.nodes_remaining = 0;
-        let mut scan = StateScanBudget { nodes_remaining: 200_000, read_bytes_remaining: 512 << 20, leaves_remaining: 200 };
+        let mut scan = StateScanBudget {
+            nodes_remaining: 200_000,
+            read_bytes_remaining: 512 << 20,
+            leaves_remaining: 200,
+        };
         assert!(matches!(
             read_rooted_pending_action_record_data_v1(
-                &mut ctx, PendingActionPositionV1 { era: 0, ordinal: 0 }, &mut scan,
-                32 << 10, &mut work(), &mut || false, 1024, &mut readonly,
+                &mut ctx,
+                PendingActionPositionV1 { era: 0, ordinal: 0 },
+                &mut scan,
+                32 << 10,
+                &mut work(),
+                &mut || false,
+                1024,
+                &mut readonly,
             ),
-            Err(BodyMutationError::Value(ValueTreeError::ResourceLimited("node/IO allowance")))
+            Err(BodyMutationError::Value(ValueTreeError::ResourceLimited(
+                "node/IO allowance"
+            )))
         ));
         let remaining = state.remaining_io().unwrap();
         let reads = row_io.reads_remaining - remaining.reads_remaining;
         let bytes = row_io.read_bytes_remaining - remaining.read_bytes_remaining;
-        println!("typed fixture physical reads: writer={row_reads}/{row_bytes} bytes, cold state={reads}/{bytes} bytes");
+        println!(
+            "typed fixture physical reads: writer={row_reads}/{row_bytes} bytes, cold state={reads}/{bytes} bytes"
+        );
         return;
     }
     let mut read_work = work();
@@ -560,10 +682,7 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
         assert_eq!(result.reference().action_id, 11);
         assert_eq!(result.reference().position.ordinal, ordinal);
         assert_eq!(result.reference().original.id, source_ids[ordinal as usize]);
-        assert_eq!(
-            result.as_bytes(),
-            expected[ordinal as usize]
-        );
+        assert_eq!(result.as_bytes(), expected[ordinal as usize]);
         assert!(result.uses_budget(&memory));
         assert!(memory.used() > before);
         drop(result);
@@ -579,26 +698,34 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
             1024,
             &mut readonly,
         ),
-        Err(BodyMutationError::Invalid("rooted pending Action business ID mismatch"))
+        Err(BodyMutationError::Invalid(
+            "rooted pending Action business ID mismatch"
+        ))
     ));
     // Exactly the physical byte allowance leaves no Work for the envelope.
     let mut physical_only = work();
     physical_only.bytes_remaining = 2 * a.len() as u64;
-    assert!(read_rooted_pending_action_original_data_v1(
-        &mut ctx,
-        PendingActionPositionV1 { era: 0, ordinal: 0 },
-        &mut physical_only,
-        &mut || false,
-        1024,
-        &mut readonly,
-    ).is_err());
+    assert!(
+        read_rooted_pending_action_original_data_v1(
+            &mut ctx,
+            PendingActionPositionV1 { era: 0, ordinal: 0 },
+            &mut physical_only,
+            &mut || false,
+            1024,
+            &mut readonly,
+        )
+        .is_err()
+    );
     assert_eq!(physical_only.bytes_remaining, 0);
     assert_eq!(memory.used(), before);
 
     assert!(
         read_rooted_pending_action_original_data_v1(
             &mut ctx,
-            PendingActionPositionV1 { era: 0, ordinal: absent },
+            PendingActionPositionV1 {
+                era: 0,
+                ordinal: absent
+            },
             &mut read_work,
             &mut || false,
             1024,
@@ -640,13 +767,21 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
         };
         let mut recover = |ordinal, heap, work: &mut CanonicalCborWorkV1| {
             read_rooted_pending_action_record_data_v1(
-                &mut ctx, PendingActionPositionV1 { era: 0, ordinal }, &mut scan,
-                heap, work, &mut || false, 1024, &mut readonly,
+                &mut ctx,
+                PendingActionPositionV1 { era: 0, ordinal },
+                &mut scan,
+                heap,
+                work,
+                &mut || false,
+                1024,
+                &mut readonly,
             )
         };
         for (ordinal, actor) in ["alice", " bob "].into_iter().enumerate() {
             let before_work = read_work.bytes_remaining;
-            let recovered = recover(ordinal as u64, 32 << 10, &mut read_work).unwrap().unwrap();
+            let recovered = recover(ordinal as u64, 32 << 10, &mut read_work)
+                .unwrap()
+                .unwrap();
             assert_eq!(recovered.original().as_bytes(), expected[ordinal]);
             assert_eq!(recovered.actor_id(), Some(actor));
             assert_eq!(recovered.envelope().unwrap().id, 11);
@@ -655,14 +790,22 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
             if ordinal == 0 {
                 let mut short = work();
                 short.bytes_remaining = before_work - read_work.bytes_remaining - 1;
-                assert!(matches!(recover(0, 32 << 10, &mut short),
-                    Err(BodyMutationError::Execution(ExecutionError::ResourceLimited("encoded bytes")))));
+                assert!(matches!(
+                    recover(0, 32 << 10, &mut short),
+                    Err(BodyMutationError::Execution(
+                        ExecutionError::ResourceLimited("encoded bytes")
+                    ))
+                ));
             }
             assert_eq!(memory.used(), before);
         }
         for ordinal in [3, 5] {
-            assert!(matches!(recover(ordinal, 32 << 10, &mut read_work),
-                Err(BodyMutationError::Invalid("rooted pending Action canonical mismatch"))));
+            assert!(matches!(
+                recover(ordinal, 32 << 10, &mut read_work),
+                Err(BodyMutationError::Invalid(
+                    "rooted pending Action canonical mismatch"
+                ))
+            ));
         }
         let legacy = recover(4, 0, &mut read_work).unwrap().unwrap();
         assert!(legacy.envelope().is_none());
@@ -675,9 +818,17 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
         let mut untouched = work();
         assert!(matches!(
             read_rooted_pending_action_record_data_v1(
-                &mut ctx, PendingActionPositionV1 { era: 0, ordinal: 0 }, &mut scan,
-                32 << 10, &mut untouched, &mut || { polls += 1; polls == 10 },
-                1024, &mut readonly,
+                &mut ctx,
+                PendingActionPositionV1 { era: 0, ordinal: 0 },
+                &mut scan,
+                32 << 10,
+                &mut untouched,
+                &mut || {
+                    polls += 1;
+                    polls == 10
+                },
+                1024,
+                &mut readonly,
             ),
             Err(BodyMutationError::Value(ValueTreeError::Cancelled))
         ));

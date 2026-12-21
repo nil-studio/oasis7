@@ -3,7 +3,7 @@
 #[path = "support/incremental_main_token_policy_fixture.rs"]
 mod incremental_main_token_policy_fixture;
 use incremental_main_token_policy_fixture::{ctx, physical, scan, source, state_error};
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageCompression};
+use oasis7_distfs_incremental::incremental_page_store::{IncrementalPageStore, PageCompression};
 use oasis7_formal_protocol::{
     incremental_execution::*, incremental_state::*, incremental_value::*,
 };

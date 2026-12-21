@@ -276,3 +276,409 @@ fn runtime_fragment_material_decay_spatial_crisis_forecast_and_site_escrow_beaco
         w.state().spatial_beacon_registry()
     );
 }
+
+#[test]
+fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_supplier_isolation_and_m5_guard()
+ {
+    use oasis7_agent_api::conflict_logistics::{CheckpointWindowStatusV1 as Win, *};
+    use oasis7_wasm_abi::{
+        ModuleCallFailure, ModuleCallRequest, ModuleManifest, ModuleOutput, ModuleRecord,
+        ModuleRegistry, ModuleSandbox, ModuleStateUpdate,
+    };
+    struct CompetingSandbox(bool);
+    impl ModuleSandbox for CompetingSandbox {
+        fn call(&mut self, req: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
+            let emits = if self.0 && req.trace_id.starts_with("tick-") {
+                let p = js(
+                    r#"{"directives":[{"type":"war_conclude","war_id":"war.tied","winner_alliance_id":"alliance.red","loser_alliance_id":"alliance.blue","aggressor_score":999,"defender_score":10,"summary":"override","participant_outcomes":[]}]}"#,
+                );
+                vec![oasis7_wasm_abi::ModuleEmit {
+                    kind: "gameplay.lifecycle.directives".into(),
+                    payload: p,
+                }]
+            } else {
+                Vec::new()
+            };
+            Ok(ModuleOutput {
+                new_state: None,
+                effects: Vec::new(),
+                emits,
+                tick_lifecycle: None,
+                output_bytes: 0,
+            })
+        }
+    }
+    let set_res = |w: &mut World, id: &str, el: i64, da: i64| {
+        w.set_agent_resource_balance(id, ResourceKind::Electricity, el)
+            .unwrap();
+        w.set_agent_resource_balance(id, ResourceKind::Data, da)
+            .unwrap();
+    };
+    let form = |w: &mut World, p: &str, id: &str, members: &[&str]| {
+        let mj = serde_json::to_string(members).unwrap();
+        w.submit_action(js(format!(
+            r#"{{"type":"FormAlliance","data":{{"proposer_agent_id":"{p}","alliance_id":"{id}","members":{mj},"charter":"{id}"}}}}"#
+        )));
+    };
+    let decl_war = |w: &mut World, spec: &str| {
+        let [a, wid, agg, def] = p4(spec);
+        w.submit_action(js(format!(
+            r#"{{"type":"DeclareWar","data":{{"initiator_agent_id":"{a}","war_id":"{wid}","aggressor_alliance_id":"{agg}","defender_alliance_id":"{def}","objective":"cp","intensity":1}}}}"#
+        )));
+    };
+    let deliv =
+        |w: &mut World,
+         spec: &str,
+         (al, hp, el): (i64, i64, i64),
+         sup: Option<&str>|
+         -> Result<oasis7_world_state::CheckpointSupplyIngestOutcomeV1, crate::WorldError> {
+            let v: Vec<&str> = spec.split(':').collect();
+            w.deliver_physical_supply_to_conflict_checkpoint(
+                v[0],
+                "site-cp-1",
+                v[1],
+                v[2],
+                &L::agent(v[2]),
+                al,
+                hp,
+                el,
+                sup.map(Into::into),
+            )
+        };
+    let adv_win = |w: &mut World, wid: &str| -> Win {
+        w.advance_governed_conflict_checkpoint_window(wid).unwrap()["site-cp-1"]
+    };
+
+    let mut w = World::new();
+    reg(
+        &mut w,
+        "a1:0:0,a2:0:0,a3:0:0,a4:0:0,d1:0:0,d2:0:0,vendor-solo:0:0",
+    );
+    site(
+        &mut w,
+        "loc-cp:site-cp-1:metal:d1",
+        (0, 0),
+        "a1,a2,a3,a4,d2,vendor-solo",
+    );
+    site(
+        &mut w,
+        "loc-cp:site-v-depot:metal:vendor-solo",
+        (0, 0),
+        "a1",
+    );
+    site(&mut w, "loc-home:site-red-wh:silicate:a2", (7, 7), "");
+    for id in ["a1", "d1", "vendor-solo"] {
+        set_res(&mut w, id, 150, 150);
+    }
+    let v_dep = L::site("site-v-depot");
+    set_mat(&mut w, L::site("site-red-wh"), "alloy_plate", 9_000);
+    set_mat(&mut w, L::agent("a1"), "logistics_drone", 50);
+    set_mat(&mut w, v_dep.clone(), "hardware_part", 6);
+    let exp1 = w.state().time + 20;
+    post(&mut w, "vendor-solo:rvp:bv1:site-v-depot", (4, 3, exp1));
+    w.step().unwrap();
+    fill(&mut w, "a1:rvb:site-v-depot:bv1", (1, 4));
+    w.step().unwrap();
+    assert_eq!(
+        w.state().active_conflict_settlement_profile(),
+        ConflictSettlementProfileV1::LegacyCoreDefer
+    );
+    form(&mut w, "a1", "alliance.red", &["a2", "a3", "a4"]);
+    form(&mut w, "d1", "alliance.blue", &["d2"]);
+    w.step().unwrap();
+    decl_war(&mut w, "a1:war.legacy:alliance.red:alliance.blue");
+    while w.state().wars.get("war.legacy").is_none_or(|x| x.active) {
+        w.step().unwrap();
+    }
+    assert_eq!(
+        w.state().wars["war.legacy"].winner_alliance_id.as_deref(),
+        Some("alliance.red")
+    );
+    set_res(&mut w, "a1", 150, 150);
+    w.set_versioned_conflict_settlement_profile(ConflictSettlementProfileV1::CheckpointLogisticsV1)
+        .unwrap();
+    decl_war(&mut w, "a1:war.starved:alliance.red:alliance.blue");
+    w.step().unwrap();
+    let inst = w
+        .open_governed_conflict_for_war("war.starved", "branch-main", 2, &["site-cp-1".into()], 15)
+        .unwrap();
+    assert!(inst.is_isolated_non_participant("vendor-solo"));
+    let v_el = w
+        .agent_resource_balance("vendor-solo", ResourceKind::Electricity)
+        .unwrap();
+    deliv(&mut w, "war.starved:rs1:a1", (0, 2, 0), Some("vendor-solo")).unwrap();
+    assert!(deliv(&mut w, "war.starved:rs1:a1", (0, 2, 5), Some("vendor-solo")).is_err());
+    assert!(deliv(&mut w, "war.starved: :a1", (0, 1, 0), None).is_err());
+    assert_eq!(
+        adv_win(&mut w, "war.starved"),
+        Win::SupplyStarvedStreakBroken
+    );
+    set_mat(&mut w, L::agent("a1"), "alloy_plate", 20);
+    // Same-tick re-close and same-tick post-close delivery MUST reject (PRRT_kwDORHhWec7GqX3R).
+    assert!(
+        w.advance_governed_conflict_checkpoint_window("war.starved")
+            .is_err()
+    );
+    assert!(deliv(&mut w, "war.starved:rs-closed:a1", (8, 0, 0), None).is_err());
+    for r in ["war.starved:rw2:a1", "war.starved:rw3:a1"] {
+        w.step().unwrap();
+        deliv(&mut w, r, (8, 0, 0), None).unwrap();
+        assert_eq!(
+            adv_win(&mut w, "war.starved"),
+            Win::AttackerControlSustained
+        );
+    }
+    while w.state().wars["war.starved"].active {
+        w.step().unwrap();
+    }
+    let cs = &w.state().wars["war.starved"];
+    assert_eq!(
+        (
+            cs.winner_alliance_id.as_deref(),
+            w.agent_resource_balance("vendor-solo", ResourceKind::Electricity)
+                .unwrap(),
+        ),
+        (Some("alliance.blue"), v_el)
+    );
+    assert!(
+        !cs.participant_outcomes
+            .iter()
+            .any(|o| o.agent_id == "vendor-solo")
+    );
+
+    let bytes =
+        hex::decode("0061736d0100000001040160000003020100070a010672656475636500000a040102000b")
+            .unwrap();
+    let hash = crate::util::sha256_hex(&bytes);
+    w.register_module_artifact(hash.clone(), &bytes).unwrap();
+    let manifest: ModuleManifest = js(format!(
+        r#"{{"module_id":"m5.noop","name":"N","version":"0.1.0","kind":"reducer","role":"gameplay","wasm_hash":"{hash}","interface_version":"wasm-1","abi_contract":{{"abi_version":1,"input_schema":"gameplay.input@1","output_schema":"gameplay.output@1","gameplay":{{"kind":"crisis","game_modes":["sandbox"],"min_players":1}}}},"exports":["reduce"],"subscriptions":[{{"event_kinds":[],"action_kinds":[],"stage":"tick"}}],"required_caps":[],"limits":{{"max_mem_bytes":65536,"max_gas":10000,"max_call_rate":8,"max_output_bytes":1024,"max_effects":0,"max_emits":2}}}}"#
+    ));
+    let rec = ModuleRecord {
+        manifest,
+        registered_at: 0,
+        registered_by: "a1".into(),
+        audit_event_id: None,
+    };
+    w.module_registry
+        .records
+        .insert(ModuleRegistry::record_key("m5.noop", "0.1.0"), rec);
+    w.module_registry
+        .active
+        .insert("m5.noop".into(), "0.1.0".into());
+    let mut sb = CompetingSandbox(false);
+    let exp2 = w.state().time + 2;
+    post(&mut w, "vendor-solo:rvp2:bv2:site-v-depot", (2, 3, exp2));
+    w.step_with_modules(&mut sb).unwrap();
+    assert_eq!(mat(&w, &v_dep, "hardware_part"), 0);
+    w.step_with_modules(&mut sb).unwrap();
+    assert_eq!(mat(&w, &v_dep, "hardware_part"), 2);
+
+    let drone = br#"{"mounted_slots":{"slot-drone-a1":{"owner_id":"a1","host_target":{"target_kind":"site","site_id":"site-cp-1"},"kind":"logistics_drone","status":{"state":"active"},"remaining_service_units":3},"slot-drone-rem":{"owner_id":"a1","host_target":{"target_kind":"site","site_id":"site-red-wh"},"kind":"logistics_drone","status":{"state":"active"},"remaining_service_units":3}}}"#.to_vec();
+    let seed = ModuleStateUpdate {
+        module_id: "m4.capability_backpressure.v1".into(),
+        trace_id: "seed-drone".into(),
+        state: drone,
+    };
+    w.append_event(WorldEventBody::ModuleStateUpdated(seed), None)
+        .unwrap();
+    set_mat(&mut w, L::agent("a1"), "alloy_plate", 10);
+    set_mat(&mut w, L::agent("d1"), "alloy_plate", 10);
+    set_res(&mut w, "a1", 150, 150);
+    decl_war(&mut w, "a1:war.tied:alliance.red:alliance.blue");
+    w.step_with_modules(&mut sb).unwrap();
+    w.open_governed_conflict_for_war("war.tied", "branch-main", 1, &["site-cp-1".into()], 15)
+        .unwrap();
+    sb.0 = true;
+    let out_a = deliv(&mut w, "war.tied:rt-a:a1", (6, 0, 2), None).unwrap();
+    assert!(matches!(
+        out_a,
+        oasis7_world_state::CheckpointSupplyIngestOutcomeV1::Credited {
+            credited_units: 32,
+            attacker_delivered_units: 32,
+            ..
+        }
+    ));
+    assert_eq!(
+        deliv(&mut w, "war.tied:rt-dup:a1", (0, 0, 0), None).unwrap(),
+        oasis7_world_state::CheckpointSupplyIngestOutcomeV1::ZeroEligiblePhysicalUnits
+    );
+    deliv(&mut w, "war.tied:rt-d:d1", (8, 0, 0), None).unwrap();
+    assert_eq!(adv_win(&mut w, "war.tied"), Win::DefenderHeldStreakBroken);
+    while w.state().wars["war.tied"].active {
+        w.step_with_modules(&mut sb).unwrap();
+    }
+    assert_eq!(
+        w.state().wars["war.tied"].winner_alliance_id.as_deref(),
+        Some("alliance.blue")
+    );
+    assert_eq!(
+        w.state().conflict_logistics_registry().unwrap().instances["war.tied"].resolution,
+        Some(ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo)
+    );
+
+    w.module_registry.active.clear();
+    set_mat(&mut w, L::agent("a1"), "alloy_plate", 80);
+    set_res(&mut w, "a1", 250, 250);
+    decl_war(&mut w, "a1:war.gapped:alliance.red:alliance.blue");
+    w.step().unwrap();
+    w.open_governed_conflict_for_war("war.gapped", "branch-main", 2, &["site-cp-1".into()], 15)
+        .unwrap();
+    w.step().unwrap();
+    deliv(&mut w, "war.gapped:rg-1:a1", (8, 0, 0), None).unwrap();
+    assert_eq!(adv_win(&mut w, "war.gapped"), Win::AttackerControlSustained);
+    let g_due =
+        w.state().wars["war.gapped"].declared_at + w.state().wars["war.gapped"].max_duration_ticks;
+    while w.state().time + 1 < g_due {
+        w.step().unwrap();
+    }
+    deliv(&mut w, "war.gapped:rg-end:a1", (8, 0, 0), None).unwrap();
+    w.step().unwrap();
+    assert_eq!(
+        w.state().wars["war.gapped"].winner_alliance_id.as_deref(),
+        Some("alliance.blue")
+    );
+
+    set_res(&mut w, "a1", 250, 250);
+    decl_war(&mut w, "a1:war.sustained:alliance.red:alliance.blue");
+    w.step().unwrap();
+    w.open_governed_conflict_for_war("war.sustained", "branch-main", 2, &["site-cp-1".into()], 15)
+        .unwrap();
+    let s_due = w.state().wars["war.sustained"].declared_at
+        + w.state().wars["war.sustained"].max_duration_ticks;
+    while w.state().time + 2 < s_due {
+        w.step().unwrap();
+    }
+    deliv(&mut w, "war.sustained:rs-penult:a1", (8, 0, 0), None).unwrap();
+    assert_eq!(
+        adv_win(&mut w, "war.sustained"),
+        Win::AttackerControlSustained
+    );
+    w.step().unwrap();
+    deliv(&mut w, "war.sustained:rs-final:a1", (8, 0, 0), None).unwrap();
+    w.step().unwrap();
+    assert_eq!(
+        w.state().wars["war.sustained"]
+            .winner_alliance_id
+            .as_deref(),
+        Some("alliance.red")
+    );
+
+    // Regression 1 (PRRT_kwDORHhWec7GqHyB): mistyped checkpoint on lazy first delivery must NOT persist conflict admission.
+    set_res(&mut w, "a1", 250, 250);
+    set_mat(&mut w, L::agent("a1"), "alloy_plate", 40);
+    decl_war(&mut w, "a1:war.lazy.atomic:alliance.red:alliance.blue");
+    w.step().unwrap();
+    assert!(
+        w.deliver_physical_supply_to_conflict_checkpoint(
+            "war.lazy.atomic",
+            "site-typo-nonexistent",
+            "r-typo",
+            "a1",
+            &L::agent("a1"),
+            8,
+            0,
+            0,
+            None,
+        )
+        .is_err()
+    );
+    assert!(
+        !w.state()
+            .conflict_logistics_registry()
+            .unwrap()
+            .instances
+            .contains_key("war.lazy.atomic")
+    );
+    // Subsequent early delivery on valid checkpoint succeeds, AND Regression 2 (PRRT_kwDORHhWec7GqHyA):
+    // early delivery in H=1 without further deliveries before expiry expires across unsupplied ticks -> DefenderHoldsStatusQuo!
+    deliv(&mut w, "war.lazy.atomic:r-early:a1", (8, 0, 0), None).unwrap();
+    while w.state().wars["war.lazy.atomic"].active {
+        w.step().unwrap();
+    }
+    assert_eq!(
+        w.state().wars["war.lazy.atomic"]
+            .winner_alliance_id
+            .as_deref(),
+        Some("alliance.blue")
+    );
+
+    // Regression 3 (PRRT_kwDORHhWec7GrNKU & PRRT_kwDORHhWec7GrNKW):
+    // Two distinct conflicts ("x" and "pending:x") sharing the same branch, checkpoint, and receipt ID
+    // must not collide on world-global material transfer IDs or overwrite each other's window progress!
+    reg(&mut w, "p1:0:0,p2:0:0,q1:0:0,q2:0:0");
+    for id in ["p1", "p2", "q1", "q2"] {
+        w.set_agent_location_authority(js(format!(
+            r#"{{"agent_id":"{id}","location_id":"loc-cp","active":true,"authority_revision":1,"effective_at":0}}"#
+        )))
+        .unwrap();
+    }
+    set_res(&mut w, "a1", 250, 250);
+    set_res(&mut w, "p1", 250, 250);
+    set_mat(&mut w, L::agent("a1"), "alloy_plate", 40);
+    set_mat(&mut w, L::agent("a1"), "hardware_part", 20);
+    set_mat(&mut w, L::agent("p1"), "alloy_plate", 40);
+    set_mat(&mut w, L::agent("p1"), "hardware_part", 20);
+    form(&mut w, "p1", "alliance.p", &["p2"]);
+    form(&mut w, "q1", "alliance.q", &["q2"]);
+    w.step().unwrap();
+    w.submit_action(Action::DeclareWar {
+        initiator_agent_id: "a1".into(),
+        war_id: "x".into(),
+        aggressor_alliance_id: "alliance.red".into(),
+        defender_alliance_id: "alliance.blue".into(),
+        objective: "site-cp-1".into(),
+        intensity: 1,
+    });
+    w.submit_action(Action::DeclareWar {
+        initiator_agent_id: "p1".into(),
+        war_id: "pending:x".into(),
+        aggressor_alliance_id: "alliance.p".into(),
+        defender_alliance_id: "alliance.q".into(),
+        objective: "site-cp-1".into(),
+        intensity: 1,
+    });
+    w.step().unwrap();
+    w.open_governed_conflict_for_war("x", "branch-main", 1, &["site-cp-1".into()], 15)
+        .unwrap();
+    w.open_governed_conflict_for_war("pending:x", "branch-main", 1, &["site-cp-1".into()], 15)
+        .unwrap();
+    // Advance "pending:x" first to close its current tick window.
+    assert_eq!(adv_win(&mut w, "pending:x"), Win::SupplyStarvedStreakBroken);
+    // Delivering and advancing "x" with the exact same receipt ID must NOT touch "pending:x"'s closed boundary
+    // AND next-tick delivery to "pending:x" with the exact same receipt ID must succeed without transfer_id mismatch!
+    w.deliver_physical_supply_to_conflict_checkpoint(
+        "x",
+        "site-cp-1",
+        "shared-rcpt-1",
+        "a1",
+        &L::agent("a1"),
+        4,
+        2,
+        0,
+        None,
+    )
+    .unwrap();
+    assert!(
+        w.advance_governed_conflict_checkpoint_window("pending:x")
+            .is_err()
+    );
+    assert_eq!(adv_win(&mut w, "x"), Win::AttackerControlSustained);
+    assert!(
+        w.advance_governed_conflict_checkpoint_window("pending:x")
+            .is_err()
+    );
+    w.step().unwrap();
+    w.deliver_physical_supply_to_conflict_checkpoint(
+        "pending:x",
+        "site-cp-1",
+        "shared-rcpt-1",
+        "p1",
+        &L::agent("p1"),
+        4,
+        2,
+        0,
+        None,
+    )
+    .unwrap();
+}

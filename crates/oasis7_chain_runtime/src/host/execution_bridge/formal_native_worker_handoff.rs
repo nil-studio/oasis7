@@ -35,7 +35,6 @@ impl NativeInput<'_> {
 /// The trusted consumer gets a temporary executable borrow, never the
 /// owning lease. Cloning a file or copying descriptor bytes would not
 /// grant permission to dispatch. This does not select a frame or a plan.
-// dark: #9410
 pub(crate) fn with_native_input<T, C: FnMut() -> bool, E: From<ControlPageError>>(
     snapshot: &VerifiedFrozenSnapshot<'_>,
     frozen: &ExecutableFormalFrozenV1,
@@ -67,7 +66,6 @@ pub(crate) fn with_native_input<T, C: FnMut() -> bool, E: From<ControlPageError>
 /// sealing and before dispatch), while `consume` owns its last cancellation
 /// point and `NativeInput` (`memfd` + `MemoryReservation`) drops without a
 /// post-commit `ctx.check()` poll once `consume` returns.
-// dark: #9410
 pub(crate) fn with_native_input_for_commit<T, C: FnMut() -> bool, E: From<ControlPageError>>(
     snapshot: &VerifiedFrozenSnapshot<'_>,
     frozen: &ExecutableFormalFrozenV1,

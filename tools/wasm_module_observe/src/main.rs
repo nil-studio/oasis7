@@ -1,6 +1,8 @@
 use std::env;
 use std::path::PathBuf;
-use wasm_module_observe::{ObserveRunRequest, run_observe};
+use wasm_module_observe::{
+    ObserveRunRequest, SummarizeRulePlanBenchRequest, run_observe, run_summarize_rule_plan_bench,
+};
 
 fn main() {
     if let Err(err) = run_cli() {
@@ -28,6 +30,20 @@ fn run_cli() -> Result<(), String> {
             println!("summary_md={}", output.summary_md_path.to_string_lossy());
             println!("module_id={}", output.summary.module_id);
             println!("wasm_hash_sha256={}", output.summary.wasm_hash_sha256);
+            Ok(())
+        }
+        "summarize-rule-plan-bench" => {
+            let request = parse_summarize_rule_plan_bench_args(args.collect())?;
+            let summary = run_summarize_rule_plan_bench(&request)?;
+            println!("scenarios={}", summary.scenarios.len());
+            println!(
+                "production_threshold_approved={}",
+                summary.production_threshold_approved
+            );
+            println!(
+                "steady_state_10000_tick_verified={}",
+                summary.steady_state_10000_tick_verified
+            );
             Ok(())
         }
         "--help" | "-h" | "help" => {
@@ -68,10 +84,51 @@ fn parse_observe_args(args: Vec<String>) -> Result<ObserveRunRequest, String> {
     })
 }
 
+fn parse_summarize_rule_plan_bench_args(
+    args: Vec<String>,
+) -> Result<SummarizeRulePlanBenchRequest, String> {
+    let mut input_path: Option<PathBuf> = None;
+    let mut out_json_path: Option<PathBuf> = None;
+    let mut out_md_path: Option<PathBuf> = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--input" => {
+                index += 1;
+                input_path = Some(required_arg_value(&args, index, "--input")?);
+            }
+            "--out-json" => {
+                index += 1;
+                out_json_path = Some(required_arg_value(&args, index, "--out-json")?);
+            }
+            "--out-md" => {
+                index += 1;
+                out_md_path = Some(required_arg_value(&args, index, "--out-md")?);
+            }
+            "--help" | "-h" => {
+                print_usage();
+                std::process::exit(0);
+            }
+            other => {
+                return Err(format!(
+                    "unknown option for summarize-rule-plan-bench: {other}"
+                ));
+            }
+        }
+        index += 1;
+    }
+    Ok(SummarizeRulePlanBenchRequest {
+        input_path: input_path.ok_or_else(|| "--input is required".to_string())?,
+        out_json_path,
+        out_md_path,
+    })
+}
+
 fn print_usage() {
-    println!("wasm_module_observe observe --spec <path> [options]");
-    println!("options:");
-    println!("  --out-dir <path>      default: .tmp/wasm_module_observe/<module_id>");
+    println!("wasm_module_observe observe --spec <path> [--out-dir <path>]");
+    println!(
+        "wasm_module_observe summarize-rule-plan-bench --input <path> [--out-json <path>] [--out-md <path>]"
+    );
 }
 
 fn required_arg_value(args: &[String], index: usize, flag: &str) -> Result<PathBuf, String> {
@@ -103,5 +160,21 @@ mod tests {
         ])
         .expect_err("out-dir should fail");
         assert_eq!(err, "--out-dir requires a value");
+    }
+
+    #[test]
+    fn parse_summarize_rule_plan_bench_args_parses_all_flags() {
+        let req = parse_summarize_rule_plan_bench_args(vec![
+            "--input".into(),
+            "m.json".into(),
+            "--out-json".into(),
+            "s.json".into(),
+            "--out-md".into(),
+            "README.md".into(),
+        ])
+        .expect("valid summarize args");
+        assert_eq!(req.input_path, PathBuf::from("m.json"));
+        assert_eq!(req.out_json_path, Some(PathBuf::from("s.json")));
+        assert_eq!(req.out_md_path, Some(PathBuf::from("README.md")));
     }
 }

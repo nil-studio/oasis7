@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 #[path = "action_serialize.rs"]
 mod action_serialize;
+#[path = "generated_action_serialize.rs"]
+mod generated_action_serialize;
 
 /// Actions that can be submitted to the world.
 #[derive(Debug, Clone, PartialEq, Deserialize)]

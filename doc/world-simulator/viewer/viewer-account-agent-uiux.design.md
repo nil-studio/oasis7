@@ -17,79 +17,79 @@
 
 ### 2.1 需求承接与分配表
 
-> **本表共用外部依赖与排除边界：** ① **默认外部 owner / dependency：** 各 `R-AUTH-*`、`R-BYOK-*`、`R-CMD-*` 行统一为 `对应产品 owner；当前 runtime/identity 权限与发布字段`（其中 `R-AUTH-07` 的 `REQ-ENTRY-MODE-002` 行另依赖 `identity native-key` 与技术依赖 [Flow-KEYAUTH-008](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#imported-key-login)）；② **默认排除范围：** 各 `R-*` 行统一为 `仅承接此表面读写边界，不覆盖该 REQ 其他入口或全部运行组合`；③ **Prompt 专项条款补充边界：** `[五源与恢复](#prompt-source-clear-stale-consumer)` 两行依赖 `原授权值投影/patch authority；Viewer；QA`、排除 `仅实际支持的 Prompt 表面；不升级旧稿/实现或跨会话保存`；`[输入与失败接收](#prompt-input-and-failure-consumer)` 两行依赖 `原整体布局/输入、请求生命周期和权限；Viewer/QA`、排除 `不新增快捷键/模式/写权，不以旧输入测试或安全替代单例代签全部`。
+> **本表共用外部依赖与排除边界：** ① **默认外部 owner / dependency：** 各 `R-AUTH-*`、`R-BYOK-*`、`R-CMD-*` 行统一为 `对应产品 owner；当前 runtime/identity 权限与发布字段`（其中 `R-AUTH-07` 的 `REQ-ENTRY-MODE-002` 行另依赖 `identity native-key` 与技术依赖 [Flow-KEYAUTH-008][r63]）；② **默认排除范围：** 各 `R-*` 行统一为 `仅承接此表面读写边界，不覆盖该 REQ 其他入口或全部运行组合`；③ **Prompt 专项条款补充边界：** `[五源与恢复](#prompt-source-clear-stale-consumer)` 两行依赖 `原授权值投影/patch authority；Viewer；QA`、排除 `仅实际支持的 Prompt 表面；不升级旧稿/实现或跨会话保存`；`[输入与失败接收](#prompt-input-and-failure-consumer)` 两行依赖 `原整体布局/输入、请求生命周期和权限；Viewer/QA`、排除 `不新增快捷键/模式/写权，不以旧输入测试或安全替代单例代签全部`。
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） |
 | --- | --- | --- |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | registration_enabled 与 passkey.available；创建账号不等于世界准入 | [R-AUTH-01](viewer-account-agent-uiux.design.md#r-auth-01) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | registration_enabled 与 passkey.available；创建账号不等于世界准入 | [R-AUTH-01](viewer-account-agent-uiux.design.md#r-auth-01) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 用户显式点击启动认证；已登记凭证与当前 session 分开 | [R-AUTH-02](viewer-account-agent-uiux.design.md#r-auth-02) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 用户显式点击启动认证；已登记凭证与当前 session 分开 | [R-AUTH-02](viewer-account-agent-uiux.design.md#r-auth-02) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 已登录账号；control_elsewhere 时保留原控制或按 expected epoch 明确接管 | [R-AUTH-03](viewer-account-agent-uiux.design.md#r-auth-03) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 已登录账号；control_elsewhere 时保留原控制或按 expected epoch 明确接管 | [R-AUTH-03](viewer-account-agent-uiux.design.md#r-auth-03) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 列表失败局部重试；凭证不等于设备会话；安全操作由当前 authority 验证 | [R-AUTH-04](viewer-account-agent-uiux.design.md#r-auth-04) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | session.current 与其他会话区分；失效时清除私有上下文和导入 signer | [R-AUTH-05](viewer-account-agent-uiux.design.md#r-auth-05) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | session.current 与其他会话区分；失效时清除私有上下文和导入 signer | [R-AUTH-05](viewer-account-agent-uiux.design.md#r-auth-05) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | operation_pending 保留 operation ID；核对原操作而非新建账号/替换候选 | [R-AUTH-06](viewer-account-agent-uiux.design.md#r-auth-06) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | operation_pending 保留 operation ID；核对原操作而非新建账号/替换候选 | [R-AUTH-06](viewer-account-agent-uiux.design.md#r-auth-06) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | native_key capability；公钥和私钥种子在显式点击后导入，原输入清空，只在页内存签名，不是钱包密钥 | [R-AUTH-07](viewer-account-agent-uiux.design.md#r-auth-07) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | native_key capability；公钥和私钥种子在显式点击后导入，原输入清空，只在页内存签名，不是钱包密钥 | [R-AUTH-07](viewer-account-agent-uiux.design.md#r-auth-07) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | email capability；OTP 按指定用途；账号/邮箱/通行密钥状态分开 | [R-AUTH-08](viewer-account-agent-uiux.design.md#r-auth-08) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | email_recovery capability；原绑定邮箱资格、候选 digest、等待/到期时间；完成再验证邮箱与候选 | [R-AUTH-09](viewer-account-agent-uiux.design.md#r-auth-09) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 仅 HTTP 404 回退 legacyForm；其他错误保持能力检查失败 | [R-AUTH-10](viewer-account-agent-uiux.design.md#r-auth-10) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 仅 HTTP 404 回退 legacyForm；其他错误保持能力检查失败 | [R-AUTH-10](viewer-account-agent-uiux.design.md#r-auth-10) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 仅既有兼容部署；不是普通入口唯一默认 | [R-AUTH-11](viewer-account-agent-uiux.design.md#r-auth-11) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | hosted public join 需要登录时；背景不可交互，登录与世界进入分阶段 | [R-AUTH-12](viewer-account-agent-uiux.design.md#r-auth-12) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | hosted public join 需要登录时；背景不可交互，登录与世界进入分阶段 | [R-AUTH-12](viewer-account-agent-uiux.design.md#r-auth-12) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | showPlayerSessionSurface；session registration/control truth 分离 | [R-AUTH-13](viewer-account-agent-uiux.design.md#r-auth-13) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 显式测试 capability/适用环境；排除普通 Player 功能分母 | [R-AUTH-QA](viewer-account-agent-uiux.design.md#r-auth-qa) |
-| [REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001)；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | browser game client 前置；owner mismatch 停止；unsent 保留原件；目标 UTF-8 字节上限 8192 | [R-BYOK-01](viewer-account-agent-uiux.design.md#r-byok-01) |
-| [REQ-COLLAB-001](../../product/agents-world-simulation/player-runtime-collaboration.prd.md#req-collab-001)；Trace refs: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069 | browser game client 前置；owner mismatch 停止；unsent 保留原件；目标 UTF-8 字节上限 8192 | [R-BYOK-01](viewer-account-agent-uiux.design.md#r-byok-01) |
-| [REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003)；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | 先只读 inspect 再显式 takeover；核对 fence，不因保存 Key 获得游戏控制 | [R-BYOK-02](viewer-account-agent-uiux.design.md#r-byok-02) |
-| [REQ-COLLAB-001](../../product/agents-world-simulation/player-runtime-collaboration.prd.md#req-collab-001)；Trace refs: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069 | 先只读 inspect 再显式 takeover；核对 fence，不因保存 Key 获得游戏控制 | [R-BYOK-02](viewer-account-agent-uiux.design.md#r-byok-02) |
-| [REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001)；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [R-BYOK-03](viewer-account-agent-uiux.design.md#r-byok-03) |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002)；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [R-BYOK-03](viewer-account-agent-uiux.design.md#r-byok-03) |
-| [REQ-BYOK-005](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005)；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [R-BYOK-03](viewer-account-agent-uiux.design.md#r-byok-03) |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002)；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | hasKey 与独立 probe consent；有限两请求工具检查，不写世界 | [R-BYOK-04](viewer-account-agent-uiux.design.md#r-byok-04) |
-| [REQ-BYOK-005](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005)；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | hasKey 与独立 probe consent；有限两请求工具检查，不写世界 | [R-BYOK-04](viewer-account-agent-uiux.design.md#r-byok-04) |
-| [REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003)；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | run consent + ready + model ready；实际 Agent/任务、预算和 phase 明确；停止不撤销已受理世界动作 | [R-BYOK-05](viewer-account-agent-uiux.design.md#r-byok-05) |
-| [REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004)；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | run consent + ready + model ready；实际 Agent/任务、预算和 phase 明确；停止不撤销已受理世界动作 | [R-BYOK-05](viewer-account-agent-uiux.design.md#r-byok-05) |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002)；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [R-BYOK-06](viewer-account-agent-uiux.design.md#r-byok-06) |
-| [REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004)；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [R-BYOK-06](viewer-account-agent-uiux.design.md#r-byok-06) |
-| [REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001)；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [R-BYOK-07](viewer-account-agent-uiux.design.md#r-byok-07) |
-| [REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003)；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [R-BYOK-07](viewer-account-agent-uiux.design.md#r-byok-07) |
-| [REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004)；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [R-BYOK-07](viewer-account-agent-uiux.design.md#r-byok-07) |
-| [REQ-PROMPT-001](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-001)；Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36 | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [R-CMD-01](viewer-account-agent-uiux.design.md#r-cmd-01) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [R-CMD-01](viewer-account-agent-uiux.design.md#r-cmd-01) |
-| [REQ-PROMPT-002](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002)；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | 当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离 | [R-CMD-02](viewer-account-agent-uiux.design.md#r-cmd-02) |
-| [REQ-PROMPT-004](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004)；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | 当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离 | [R-CMD-02](viewer-account-agent-uiux.design.md#r-cmd-02) |
-| [REQ-COLLAB-002](../../product/agents-world-simulation/player-runtime-collaboration.prd.md#req-collab-002)；Trace refs: O7-REQ-edd52061-73c0-433c-9531-30d86b1db459 | 只显示 authenticatedCanonicalGoal；pending 提交不写成应用 | [R-CMD-03](viewer-account-agent-uiux.design.md#r-cmd-03) |
-| [REQ-PROMPT-004](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004)；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | 只显示 authenticatedCanonicalGoal；pending 提交不写成应用 | [R-CMD-03](viewer-account-agent-uiux.design.md#r-cmd-03) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 活动 kind、target、operation、blocked reason 来自显示模型；unknown/idle 不捏造工作 | [R-CMD-04](viewer-account-agent-uiux.design.md#r-cmd-04) |
-| [REQ-PROMPT-004](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004)；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [R-CMD-05](viewer-account-agent-uiux.design.md#r-cmd-05) |
-| [REQ-PROMPT-007](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007)；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [R-CMD-05](viewer-account-agent-uiux.design.md#r-cmd-05) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [R-CMD-05](viewer-account-agent-uiux.design.md#r-cmd-05) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 只读当前 Agent 上下文，字段缺失保持 unavailable，不推导执行成功 | [R-CMD-06](viewer-account-agent-uiux.design.md#r-cmd-06) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 只读当前 Agent 上下文，字段缺失保持 unavailable，不推导执行成功 | [R-CMD-06](viewer-account-agent-uiux.design.md#r-cmd-06) |
-| [REQ-PROMPT-010](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-010)；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [R-CMD-07](viewer-account-agent-uiux.design.md#r-cmd-07) |
-| [REQ-PROMPT-011](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-011)；Trace refs: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [R-CMD-07](viewer-account-agent-uiux.design.md#r-cmd-07) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [R-CMD-07](viewer-account-agent-uiux.design.md#r-cmd-07) |
-| [REQ-PROMPT-007](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007)；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | operator/strong auth 条件由后端裁定，不把本地填写视为授权 | [R-CMD-08](viewer-account-agent-uiux.design.md#r-cmd-08) |
-| [REQ-PROMPT-002](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002)；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | system/short/long 与聊天草稿分开；preview 不是 applied | [R-CMD-09](viewer-account-agent-uiux.design.md#r-cmd-09) |
-| [REQ-PROMPT-003](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-003)；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | system/short/long 与聊天草稿分开；preview 不是 applied | [R-CMD-09](viewer-account-agent-uiux.design.md#r-cmd-09) |
-| [REQ-PROMPT-005](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-005)；Trace refs: O7-REQ-b6140b6c-ca2c-4734-84ce-7963f9385fff | system/short/long 与聊天草稿分开；preview 不是 applied | [R-CMD-09](viewer-account-agent-uiux.design.md#r-cmd-09) |
-| [REQ-PROMPT-004](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004)；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | control lost 安全停止，refresh binding 不自动重发原修改 | [R-CMD-10](viewer-account-agent-uiux.design.md#r-cmd-10) |
-| [REQ-PROMPT-007](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007)；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | control lost 安全停止，refresh binding 不自动重发原修改 | [R-CMD-10](viewer-account-agent-uiux.design.md#r-cmd-10) |
-| [REQ-PROMPT-003](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-003)；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [R-CMD-11](viewer-account-agent-uiux.design.md#r-cmd-11) |
-| [REQ-PROMPT-008](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-008)；Trace refs: O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159 | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [R-CMD-11](viewer-account-agent-uiux.design.md#r-cmd-11) |
-| [REQ-PROMPT-009](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-009)；Trace refs: O7-REQ-92124092-6021-49e4-8def-33038e20b637 | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [R-CMD-11](viewer-account-agent-uiux.design.md#r-cmd-11) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 现有按钮禁用，仅可读边界；不计为资产转账/治理提交已实现 | [R-CMD-12](viewer-account-agent-uiux.design.md#r-cmd-12) |
-| [REQ-PROMPT-007](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007)；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | 仅 feedback.code=control_lost 且提供真实 recoveryAction；恢复不隐式重发 | [R-CMD-13](viewer-account-agent-uiux.design.md#r-cmd-13) |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 仅 feedback.code=control_lost 且提供真实 recoveryAction；恢复不隐式重发 | [R-CMD-13](viewer-account-agent-uiux.design.md#r-cmd-13) |
-| [REQ-PROMPT-003](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-003)；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | 五源标识、clear/no-op与完整三字段影响的提交前解释 | [五源与恢复](#prompt-source-clear-stale-consumer) |
-| [REQ-PROMPT-008](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-008)；Trace refs: O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159 | 仍有控制时保草稿、读取/比较最新值及显式重编，失败不自动提交 | [五源与恢复](#prompt-source-clear-stale-consumer) |
-| [REQ-PROMPT-006](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-006)；Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07 | Chat/Prompt 的窄屏、低高度、IME/焦点和主动作/结果可达 | [输入与失败接收](#prompt-input-and-failure-consumer) |
-| [REQ-PROMPT-010](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-010)；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | 非 control_lost 的真实拒绝、有限下一步及恢复再次失败 | [输入与失败接收](#prompt-input-and-failure-consumer) |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | registration_enabled 与 passkey.available；创建账号不等于世界准入 | [R-AUTH-01][r42] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | registration_enabled 与 passkey.available；创建账号不等于世界准入 | [R-AUTH-01][r42] |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 用户显式点击启动认证；已登记凭证与当前 session 分开 | [R-AUTH-02][r43] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 用户显式点击启动认证；已登记凭证与当前 session 分开 | [R-AUTH-02][r43] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 已登录账号；control_elsewhere 时保留原控制或按 expected epoch 明确接管 | [R-AUTH-03][r44] |
+| [REQ-AGENT-STAGE-005][r19]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 已登录账号；control_elsewhere 时保留原控制或按 expected epoch 明确接管 | [R-AUTH-03][r44] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | 列表失败局部重试；凭证不等于设备会话；安全操作由当前 authority 验证 | [R-AUTH-04][r74] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | session.current 与其他会话区分；失效时清除私有上下文和导入 signer | [R-AUTH-05][r45] |
+| [REQ-AGENT-SURFACE-003][r15]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | session.current 与其他会话区分；失效时清除私有上下文和导入 signer | [R-AUTH-05][r45] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | operation_pending 保留 operation ID；核对原操作而非新建账号/替换候选 | [R-AUTH-06][r46] |
+| [REQ-AGENT-SURFACE-002][r5]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | operation_pending 保留 operation ID；核对原操作而非新建账号/替换候选 | [R-AUTH-06][r46] |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | native_key capability；公钥和私钥种子在显式点击后导入，原输入清空，只在页内存签名，不是钱包密钥 | [R-AUTH-07][r47] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | native_key capability；公钥和私钥种子在显式点击后导入，原输入清空，只在页内存签名，不是钱包密钥 | [R-AUTH-07][r47] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | email capability；OTP 按指定用途；账号/邮箱/通行密钥状态分开 | [R-AUTH-08][r75] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | email_recovery capability；原绑定邮箱资格、候选 digest、等待/到期时间；完成再验证邮箱与候选 | [R-AUTH-09][r76] |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 仅 HTTP 404 回退 legacyForm；其他错误保持能力检查失败 | [R-AUTH-10][r48] |
+| [REQ-AGENT-SURFACE-002][r5]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 仅 HTTP 404 回退 legacyForm；其他错误保持能力检查失败 | [R-AUTH-10][r48] |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 仅既有兼容部署；不是普通入口唯一默认 | [R-AUTH-11][r77] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | hosted public join 需要登录时；背景不可交互，登录与世界进入分阶段 | [R-AUTH-12][r49] |
+| [REQ-AGENT-STAGE-004][r40]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | hosted public join 需要登录时；背景不可交互，登录与世界进入分阶段 | [R-AUTH-12][r49] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | showPlayerSessionSurface；session registration/control truth 分离 | [R-AUTH-13][r78] |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 显式测试 capability/适用环境；排除普通 Player 功能分母 | [R-AUTH-QA][r79] |
+| [REQ-BYOK-001][r10]；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | browser game client 前置；owner mismatch 停止；unsent 保留原件；目标 UTF-8 字节上限 8192 | [R-BYOK-01][r50] |
+| [REQ-COLLAB-001][r22]；Trace refs: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069 | browser game client 前置；owner mismatch 停止；unsent 保留原件；目标 UTF-8 字节上限 8192 | [R-BYOK-01][r50] |
+| [REQ-BYOK-003][r11]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | 先只读 inspect 再显式 takeover；核对 fence，不因保存 Key 获得游戏控制 | [R-BYOK-02][r51] |
+| [REQ-COLLAB-001][r22]；Trace refs: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069 | 先只读 inspect 再显式 takeover；核对 fence，不因保存 Key 获得游戏控制 | [R-BYOK-02][r51] |
+| [REQ-BYOK-001][r10]；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [R-BYOK-03][r24] |
+| [REQ-BYOK-002][r12]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [R-BYOK-03][r24] |
+| [REQ-BYOK-005][r23]；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [R-BYOK-03][r24] |
+| [REQ-BYOK-002][r12]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | hasKey 与独立 probe consent；有限两请求工具检查，不写世界 | [R-BYOK-04][r52] |
+| [REQ-BYOK-005][r23]；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | hasKey 与独立 probe consent；有限两请求工具检查，不写世界 | [R-BYOK-04][r52] |
+| [REQ-BYOK-003][r11]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | run consent + ready + model ready；实际 Agent/任务、预算和 phase 明确；停止不撤销已受理世界动作 | [R-BYOK-05][r53] |
+| [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | run consent + ready + model ready；实际 Agent/任务、预算和 phase 明确；停止不撤销已受理世界动作 | [R-BYOK-05][r53] |
+| [REQ-BYOK-002][r12]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [R-BYOK-06][r54] |
+| [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [R-BYOK-06][r54] |
+| [REQ-BYOK-001][r10]；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [R-BYOK-07][r25] |
+| [REQ-BYOK-003][r11]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [R-BYOK-07][r25] |
+| [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [R-BYOK-07][r25] |
+| [REQ-PROMPT-001][r35]；Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36 | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [R-CMD-01][r55] |
+| [REQ-AGENT-STAGE-005][r19]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [R-CMD-01][r55] |
+| [REQ-PROMPT-002][r16]；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | 当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离 | [R-CMD-02][r56] |
+| [REQ-PROMPT-004][r6]；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | 当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离 | [R-CMD-02][r56] |
+| [REQ-COLLAB-002][r57]；Trace refs: O7-REQ-edd52061-73c0-433c-9531-30d86b1db459 | 只显示 authenticatedCanonicalGoal；pending 提交不写成应用 | [R-CMD-03][r58] |
+| [REQ-PROMPT-004][r6]；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | 只显示 authenticatedCanonicalGoal；pending 提交不写成应用 | [R-CMD-03][r58] |
+| [REQ-AGENT-STAGE-002][r20]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 活动 kind、target、operation、blocked reason 来自显示模型；unknown/idle 不捏造工作 | [R-CMD-04][r80] |
+| [REQ-PROMPT-004][r6]；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [R-CMD-05][r26] |
+| [REQ-PROMPT-007][r7]；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [R-CMD-05][r26] |
+| [REQ-AGENT-SURFACE-003][r15]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [R-CMD-05][r26] |
+| [REQ-AGENT-STAGE-001][r41]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 只读当前 Agent 上下文，字段缺失保持 unavailable，不推导执行成功 | [R-CMD-06][r59] |
+| [REQ-AGENT-STAGE-002][r20]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 只读当前 Agent 上下文，字段缺失保持 unavailable，不推导执行成功 | [R-CMD-06][r59] |
+| [REQ-PROMPT-010][r17]；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [R-CMD-07][r27] |
+| [REQ-PROMPT-011][r36]；Trace refs: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [R-CMD-07][r27] |
+| [REQ-AGENT-SURFACE-002][r5]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [R-CMD-07][r27] |
+| [REQ-PROMPT-007][r7]；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | operator/strong auth 条件由后端裁定，不把本地填写视为授权 | [R-CMD-08][r81] |
+| [REQ-PROMPT-002][r16]；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | system/short/long 与聊天草稿分开；preview 不是 applied | [R-CMD-09][r28] |
+| [REQ-PROMPT-003][r9]；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | system/short/long 与聊天草稿分开；preview 不是 applied | [R-CMD-09][r28] |
+| [REQ-PROMPT-005][r37]；Trace refs: O7-REQ-b6140b6c-ca2c-4734-84ce-7963f9385fff | system/short/long 与聊天草稿分开；preview 不是 applied | [R-CMD-09][r28] |
+| [REQ-PROMPT-004][r6]；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | control lost 安全停止，refresh binding 不自动重发原修改 | [R-CMD-10][r60] |
+| [REQ-PROMPT-007][r7]；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | control lost 安全停止，refresh binding 不自动重发原修改 | [R-CMD-10][r60] |
+| [REQ-PROMPT-003][r9]；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [R-CMD-11][r29] |
+| [REQ-PROMPT-008][r18]；Trace refs: O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159 | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [R-CMD-11][r29] |
+| [REQ-PROMPT-009][r38]；Trace refs: O7-REQ-92124092-6021-49e4-8def-33038e20b637 | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [R-CMD-11][r29] |
+| [REQ-AGENT-SURFACE-002][r5]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 现有按钮禁用，仅可读边界；不计为资产转账/治理提交已实现 | [R-CMD-12][r82] |
+| [REQ-PROMPT-007][r7]；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | 仅 feedback.code=control_lost 且提供真实 recoveryAction；恢复不隐式重发 | [R-CMD-13][r61] |
+| [REQ-AGENT-SURFACE-004][r34]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 仅 feedback.code=control_lost 且提供真实 recoveryAction；恢复不隐式重发 | [R-CMD-13][r61] |
+| [REQ-PROMPT-003][r9]；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | 五源标识、clear/no-op与完整三字段影响的提交前解释 | [五源与恢复][r67] |
+| [REQ-PROMPT-008][r18]；Trace refs: O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159 | 仍有控制时保草稿、读取/比较最新值及显式重编，失败不自动提交 | [五源与恢复][r67] |
+| [REQ-PROMPT-006][r39]；Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07 | Chat/Prompt 的窄屏、低高度、IME/焦点和主动作/结果可达 | [输入与失败接收][r68] |
+| [REQ-PROMPT-010][r17]；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | 非 control_lost 的真实拒绝、有限下一步及恢复再次失败 | [输入与失败接收][r68] |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -116,7 +116,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_passkey_account_module.js:438–446](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.js#L438-L446)。
 - 适用条件：registration_enabled 与 passkey.available；创建账号不等于世界准入。
 
-- [具体frame](assets/ui-ux/full-function/account-agent/01-account.svg#entry)；精确区域 `entry`。
+- [具体frame][r72]；精确区域 `entry`。
 - account-entry：字段 无输入；动作 create passkey account；existing passkey login；状态规范 registration closed；passkey unavailable；signed out。
 
 <a id="r-auth-02"></a>
@@ -125,7 +125,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_passkey_account_module.js:447–454](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.js#L447-L454)。
 - 适用条件：用户显式点击启动认证；已登记凭证与当前 session 分开。
 
-- 共用具体稿：共用 [R-AUTH-01](#r-auth-01) 的 [01-account.svg#entry](assets/ui-ux/full-function/account-agent/01-account.svg#entry) 区域映射，本条聚焦 `existing passkey login` 显式点击触发及凭证与当前 session 分离。
+- 共用具体稿：共用 [R-AUTH-01](#r-auth-01) 的 [01-account.svg#entry][r72] 区域映射，本条聚焦 `existing passkey login` 显式点击触发及凭证与当前 session 分离。
 
 <a id="r-auth-03"></a>
 ### R-AUTH-03 世界进入与显式接管
@@ -142,7 +142,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_passkey_account_module.js:470–487](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.js#L470-L487)。
 - 适用条件：列表失败局部重试；凭证不等于设备会话；安全操作由当前 authority 验证。
 
-- [具体frame](assets/ui-ux/full-function/account-agent/01-account.svg#management)；精确区域 `management`。
+- [具体frame][r70]；精确区域 `management`。
 - account-management：字段 credential label；session current/device；动作 add passkey；remove credential；revoke other/current session；logout；retry independent lists；状态规范 signed in；list failure；last credential protected；reauth required。
 
 <a id="r-auth-05"></a>
@@ -151,7 +151,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_passkey_account_module.js:488–501](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.js#L488-L501)。
 - 适用条件：session.current 与其他会话区分；失效时清除私有上下文和导入 signer。
 
-- 共用具体稿：共用 [R-AUTH-04](#r-auth-04) 的 [01-account.svg#management](assets/ui-ux/full-function/account-agent/01-account.svg#management) 区域映射，本条聚焦 `session current/device` 展示、`revoke other/current session` 与 `logout` 及其失效清理。
+- 共用具体稿：共用 [R-AUTH-04](#r-auth-04) 的 [01-account.svg#management][r70] 区域映射，本条聚焦 `session current/device` 展示、`revoke other/current session` 与 `logout` 及其失效清理。
 
 <a id="r-auth-06"></a>
 ### R-AUTH-06 未知认证原操作只读核对
@@ -165,7 +165,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 <a id="r-auth-07"></a>
 ### R-AUTH-07 导入 Ed25519 账号密钥登录、绑定及确认
 
-技术依赖：[Flow-KEYAUTH-008](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#imported-key-login)（原专业声明 O7-REQ-45c9a6e2-d624-4a57-bced-b96b6aa78f69）；默认次级披露、安全告知、显式gesture、输入清空与内存signer范围仍完整适用。此专业依赖不冒称拥有独立产品声明；产品关系由本节ENTRY-MODE两行承接，无产品N/A。
+技术依赖：[Flow-KEYAUTH-008][r63]（原专业声明 O7-REQ-45c9a6e2-d624-4a57-bced-b96b6aa78f69）；默认次级披露、安全告知、显式gesture、输入清空与内存signer范围仍完整适用。此专业依赖不冒称拥有独立产品声明；产品关系由本节ENTRY-MODE两行承接，无产品N/A。
 
 - 固定来源：[viewer_imported_key.js:49–73](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_imported_key.js#L49-L73)。
 - 适用条件：native_key capability；公钥和私钥种子在显式点击后导入，原输入清空，只在页内存签名，不是钱包密钥。
@@ -179,7 +179,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_account_email_recovery.js:1–52](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_account_email_recovery.js#L1-L52)。
 - 适用条件：email capability；OTP 按指定用途；账号/邮箱/通行密钥状态分开。
 
-- [具体frame](assets/ui-ux/full-function/account-agent/02-recovery.svg#eligibility)；精确区域 `eligibility`。
+- [具体frame][r69]；精确区域 `eligibility`。
 - [具体frame](assets/ui-ux/full-function/account-agent/02-recovery.svg#code)；精确区域 `code`。
 - email-address：字段 email；动作 send operation OTP；状态规范 login_address；binding_address。
 - email-code：字段 OTP max6 numeric；动作 confirm operation；状态规范 login_code；binding_code；upgrade_code。
@@ -191,7 +191,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 适用条件：email_recovery capability；原绑定邮箱资格、候选 digest、等待/到期时间；完成再验证邮箱与候选。
 
 - [具体frame](assets/ui-ux/full-function/account-agent/11-recovery-lookup.svg#lookup)；精确区域 `lookup`。
-- [具体frame](assets/ui-ux/full-function/account-agent/02-recovery.svg#eligibility)；精确区域 `eligibility`。
+- [具体frame][r69]；精确区域 `eligibility`。
 - [具体frame](assets/ui-ux/full-function/account-agent/02-recovery.svg#candidate)；精确区域 `candidate`。
 - [具体frame](assets/ui-ux/full-function/account-agent/02-recovery.svg#status)；精确区域 `status`。
 - [具体frame](assets/ui-ux/full-function/account-agent/02-recovery.svg#complete)；精确区域 `complete`。
@@ -325,7 +325,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:3189–3443](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3189-L3443)。
 - 实现/条件：`current`；选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现。
 
-- [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#chat)；精确区域 `chat`。
+- [具体frame][r73]；精确区域 `chat`。
 - chat-authority：字段 selected Agent；capability；binding；in-flight；动作 send only when capability and control valid；状态规范 unselected；location selected；binding pending；other Agent；in-flight。
 
 <a id="r-cmd-02"></a>
@@ -334,8 +334,8 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:3444–3497](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3444-L3497)。
 - 适用条件：当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离。
 
-- [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#chat)；精确区域 `chat`。
-- [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#history)；精确区域 `history`。
+- [具体frame][r73]；精确区域 `chat`。
+- [具体frame][r71]；精确区域 `history`。
 - chat-compose：字段 message multiline；动作 explicit Send Chat；状态规范 draft；no feedback；pending；blocked；rejected；accepted/applied as returned。
 - chat-history：字段 Agent-filtered history max12；tick；feedback；动作 expand diagnostics；refresh authority and binding；状态规范 empty；history available。
 
@@ -394,7 +394,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:3534–3548](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3534-L3548)。
 - 适用条件：operator/strong auth 条件由后端裁定，不把本地填写视为授权。
 
-- [具体frame](assets/ui-ux/full-function/account-agent/03-command.svg#prompt)；精确区域 `prompt`。
+- [具体frame][r30]；精确区域 `prompt`。
 - prompt-overrides：字段 system override；short term goal；long term goal；approval code when eligible；rollback version；动作 show/hide overrides；preview；apply；rollback；状态规范 hidden default；no authority；preview not apply；accepted not applied；stale/blocked。
 
 <a id="r-cmd-09"></a>
@@ -402,18 +402,18 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 
 - 固定来源：[viewer_app.jsx:3498–3600](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3498-L3600)。
 - 适用条件：system/short/long 与聊天草稿分开；preview 不是 applied。
-- 新增设计目标：[五源、清除与完整影响状态稿](#prompt-state-sheets)；该交付不改变本条固定源码的实现判断。
+- 新增设计目标：[五源、清除与完整影响状态稿][r84]；该交付不改变本条固定源码的实现判断。
 
-- 共用具体稿：共用 [R-CMD-08](#r-cmd-08) 的 [03-command.svg#prompt](assets/ui-ux/full-function/account-agent/03-command.svg#prompt) 区域映射，本条聚焦 `system override / short term goal / long term goal` 草稿编辑、`show/hide overrides` 与 `preview`（`preview not apply`）。
+- 共用具体稿：共用 [R-CMD-08][r85] 的 [03-command.svg#prompt][r30] 区域映射，本条聚焦 `system override / short term goal / long term goal` 草稿编辑、`show/hide overrides` 与 `preview`（`preview not apply`）。
 
 <a id="r-cmd-10"></a>
 ### R-CMD-10 Prompt apply 与反馈恢复
 
 - 固定来源：[viewer_app.jsx:3588–3651](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3588-L3651)。
 - 适用条件：control lost 安全停止，refresh binding 不自动重发原修改。
-- 新增设计目标：[执行器待读回、stale、读取再失败、unknown 与失权状态稿](#prompt-state-sheets)；仅表列场景已有具体画面。
+- 新增设计目标：[执行器待读回、stale、读取再失败、unknown 与失权状态稿][r84]；仅表列场景已有具体画面。
 
-- 共用具体稿：共用 [R-CMD-08](#r-cmd-08) 的 [03-command.svg#prompt](assets/ui-ux/full-function/account-agent/03-command.svg#prompt) 区域映射，本条聚焦 `apply` 提交与 `accepted not applied`、`stale/blocked` 及失权恢复边界。
+- 共用具体稿：共用 [R-CMD-08][r85] 的 [03-command.svg#prompt][r30] 区域映射，本条聚焦 `apply` 提交与 `accepted not applied`、`stale/blocked` 及失权恢复边界。
 
 <a id="r-cmd-11"></a>
 ### R-CMD-11 Prompt 版本回滚
@@ -421,12 +421,12 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 - 固定来源：[viewer_app.jsx:3601–3626](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L3601-L3626)。
 - 适用条件：只回滚 Prompt 版本，不回滚世界、资产或回执。
 
-- 共用具体稿：共用 [R-CMD-08](#r-cmd-08) 的 [03-command.svg#prompt](assets/ui-ux/full-function/account-agent/03-command.svg#prompt) 区域映射，本条聚焦 `rollback version` 选择与 `rollback` 版本回滚动作。
+- 共用具体稿：共用 [R-CMD-08][r85] 的 [03-command.svg#prompt][r30] 区域映射，本条聚焦 `rollback version` 选择与 `rollback` 版本回滚动作。
 
 <a id="prompt-source-clear-stale-consumer"></a>
 ### Prompt 五种来源、清除与过期草稿的具体接收
 
-Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d；O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159。本节是 R-CMD-09/11 对 REQ-PROMPT-003/008 的目标补充，消费[授权值投影](viewer-control-plane-split-live-playback.design.md#prompt-authorized-value-projection)。现有 `03-command.svg#prompt` 只画出了三项 override 与动作框架；新增五源、clear/no-change、完整影响及 stale/失败恢复的具体图稿见[Prompt 状态稿](#prompt-state-sheets)，由[交互原型的 Prompt 入口](assets/ui-ux/interactive/index.html#prompt)承接完整布局与操作路径。图稿和原型均为 `target_only` 设计交付，不将旧 SVG、固定源码或生产页面升级为已实现。不增加新的主导航、持续存储承诺或所有入口的 Prompt 修改能力。
+Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d；O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159。本节是 R-CMD-09/11 对 REQ-PROMPT-003/008 的目标补充，消费[授权值投影](viewer-control-plane-split-live-playback.design.md#prompt-authorized-value-projection)。现有 `03-command.svg#prompt` 只画出了三项 override 与动作框架；新增五源、clear/no-change、完整影响及 stale/失败恢复的具体图稿见[Prompt 状态稿][r84]，由[交互原型的 Prompt 入口][r83]承接完整布局与操作路径。图稿和原型均为 `target_only` 设计交付，不将旧 SVG、固定源码或生产页面升级为已实现。不增加新的主导航、持续存储承诺或所有入口的 Prompt 修改能力。
 
 **展开后的结构。** 沿 R-CMD-01 保持当前 Agent/控制资格在前，接当前来源与三字段编辑，之后才是完整变化、Preview/Apply/Rollback、结果和恢复。每项字段的来源与值相邻；默认/当前值在输入框外只读显示，不能将 placeholder 当当前配置。宽屏可并列来源与草稿，窄屏按同一顺序堆叠；长文本折叠/内部滚动仍须提供可达的全文和复制，按钮、原因及恢复路径保持可见。键盘、IME 与多行输入继续沿原整体设计，不新增 Enter 提交。
 
@@ -449,12 +449,12 @@ Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d；O7-REQ-a9797fdb-39f7-4
 
 读取失败时显示具体可披露原因及“重新读取 / Read again”或安全退出；保持本地 D、将旧值标为先前记录，不虚构最新值或差异。恢复动作本身失败时继续明确保留该失败与下一步，不回到无限 pending。control_lost/session 失效优先：隐藏无权再见的 default/profile/effective 与差异，只保留原规则允许的未提交安全草稿和重新认证/重新选择或放弃；不提供重放/转移。账号切换清除旧私有读回，迟到旧响应不更新新表面。ProviderBacked production 不支持、canonical 私有目标不可由 snapshot 取得等情况，均使用原明确边界，不借新来源区绕过它们。
 
-**方法与交付接点。** 当前读 producer、runtime/runner 关联和原写规则由上游投影设计拥有；本表提供具体位置、字段、文案、动作和状态，不再定义第二份计算规则。按[来源/清除/恢复验收](viewer-manual.manual.md#prompt-source-clear-stale-validation)在同一候选的真实表面核对 PV01–PV10，保留桌面与窄屏的前态、完整预告、结果和失败恢复。以下 SVG 证明具体状态已落稿；交互原型只证明其本地示例交互，生产实现、真实授权读回与各平台输入仍须独立留证。
+**方法与交付接点。** 当前读 producer、runtime/runner 关联和原写规则由上游投影设计拥有；本表提供具体位置、字段、文案、动作和状态，不再定义第二份计算规则。按[来源/清除/恢复验收][r21]在同一候选的真实表面核对 PV01–PV10，保留桌面与窄屏的前态、完整预告、结果和失败恢复。以下 SVG 证明具体状态已落稿；交互原型只证明其本地示例交互，生产实现、真实授权读回与各平台输入仍须独立留证。
 
 <a id="prompt-state-sheets"></a>
 #### Prompt 状态稿与原型接点
 
-两份可编辑 SVG 沿用 [03-command.svg](assets/ui-ux/full-function/account-agent/03-command.svg) 的暗色面板、金色主动作及错误语义。每帧均为独立的 1440×1024「高级 Prompt 已展开」状态；12 号稿高 3072，13 号稿高 4096，多帧纵排只用于设计文件浏览，不是实际界面的同时展开布局，也不代替默认 Player 的世界舞台。可操作组合入口为 [index.html#prompt](assets/ui-ux/interactive/index.html#prompt)，窄屏、低高度、软键盘与 200% 文本状态继续按 PV10/PV11 核对。
+两份可编辑 SVG 沿用 [03-command.svg](assets/ui-ux/full-function/account-agent/03-command.svg) 的暗色面板、金色主动作及错误语义。每帧均为独立的 1440×1024「高级 Prompt 已展开」状态；12 号稿高 3072，13 号稿高 4096，多帧纵排只用于设计文件浏览，不是实际界面的同时展开布局，也不代替默认 Player 的世界舞台。可操作组合入口为 [index.html#prompt][r83]，窄屏、低高度、软键盘与 200% 文本状态继续按 PV10/PV11 核对。
 
 | 实际 SVG / frame | 已画字段、状态与显式动作 | 对应既有方法与边界 |
 | --- | --- | --- |
@@ -486,7 +486,7 @@ Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07；O7-REQ-3bbcade1-3f73-4
 | runner/模式不支持、尚未初始化或真实依赖失败 | 显示具体能力边界；已有配置/检查/授权读取可用时提供，或安全退出 | 不自动启动模型、切 Provider、转旧通道或合造成功；原独立可读能力保留 |
 | 原结果未知、读取失败或 result ledger/容量受限 | 当前仍有读权时核对原身份；没有该协议的安全原结果读取就明确保持未知并停止本件新提交，可查看当前合法状态 | 读当前 profile 成功不证明旧请求结果；重连/重载不清原 nonce/ledger，不用新键绕过缓存满或 unknown。错误与安全停止持续可见，不能永久转圈 |
 
-结果区始终区分原请求失败和本次恢复失败，并保留原对象、可披露原因与下一步；accepted/applied 及 scope 仍由原 authority 结果决定。具体执行沿[来源与输入/失败方法](viewer-manual.manual.md#prompt-source-clear-stale-validation)的 PV06–PV12；原 S6/Chat IME 方法继续适用，真实输入、低高度和失败恢复没有运行时保持未验证。
+结果区始终区分原请求失败和本次恢复失败，并保留原对象、可披露原因与下一步；accepted/applied 及 scope 仍由原 authority 结果决定。具体执行沿[来源与输入/失败方法][r21]的 PV06–PV12；原 S6/Chat IME 方法继续适用，真实输入、低高度和失败恢复没有运行时保持未验证。
 
 <a id="r-cmd-12"></a>
 ### R-CMD-12 资产 / 治理后置通道占位
@@ -504,7 +504,7 @@ Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07；O7-REQ-3bbcade1-3f73-4
 - 固定来源：[viewer_app.jsx:488–528](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L488-L528)。
 - 适用条件：仅 feedback.code=control_lost 且提供真实 recoveryAction；恢复不隐式重发。
 
-- 共用具体稿：共用 [R-CMD-02](#r-cmd-02) 的 [03-command.svg#history](assets/ui-ux/full-function/account-agent/03-command.svg#history)（`chat-history`）区域映射，本条聚焦 `feedback` 命中 `control_lost` 且存在真实 `recoveryAction` 时的 `refresh authority and binding` 恢复动作。
+- 共用具体稿：共用 [R-CMD-02](#r-cmd-02) 的 [03-command.svg#history][r71]（`chat-history`）区域映射，本条聚焦 `feedback` 命中 `control_lost` 且存在真实 `recoveryAction` 时的 `refresh authority and binding` 恢复动作。
 
 ## 7. 状态、事务与持久化
 
@@ -532,79 +532,165 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID |
 | --- | --- | --- | --- |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-01](viewer-account-agent-uiux.design.md#r-auth-01) | registration_enabled 与 passkey.available；创建账号不等于世界准入 | [viewer_passkey_account_module.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-01](viewer-account-agent-uiux.design.md#r-auth-01) | registration_enabled 与 passkey.available；创建账号不等于世界准入 | [viewer_passkey_account_module.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-02](viewer-account-agent-uiux.design.md#r-auth-02) | 用户显式点击启动认证；已登记凭证与当前 session 分开 | [viewer_passkey_account_module.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-02](viewer-account-agent-uiux.design.md#r-auth-02) | 用户显式点击启动认证；已登记凭证与当前 session 分开 | [viewer_passkey_account_module.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-03](viewer-account-agent-uiux.design.md#r-auth-03) | 已登录账号；control_elsewhere 时保留原控制或按 expected epoch 明确接管 | [viewer_passkey_account_module.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-AUTH-03](viewer-account-agent-uiux.design.md#r-auth-03) | 已登录账号；control_elsewhere 时保留原控制或按 expected epoch 明确接管 | [viewer_passkey_account_module.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-04](viewer-account-agent-uiux.design.md#r-auth-04) | 列表失败局部重试；凭证不等于设备会话；安全操作由当前 authority 验证 | [viewer_passkey_account_module.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-05](viewer-account-agent-uiux.design.md#r-auth-05) | session.current 与其他会话区分；失效时清除私有上下文和导入 signer | [viewer_passkey_account_module.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-AUTH-05](viewer-account-agent-uiux.design.md#r-auth-05) | session.current 与其他会话区分；失效时清除私有上下文和导入 signer | [viewer_passkey_account_module.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-06](viewer-account-agent-uiux.design.md#r-auth-06) | operation_pending 保留 operation ID；核对原操作而非新建账号/替换候选 | [viewer_passkey_account_module.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-AUTH-06](viewer-account-agent-uiux.design.md#r-auth-06) | operation_pending 保留 operation ID；核对原操作而非新建账号/替换候选 | [viewer_passkey_account_module.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-07](viewer-account-agent-uiux.design.md#r-auth-07) | native_key capability；公钥和私钥种子在显式点击后导入，原输入清空，只在页内存签名，不是钱包密钥 | [viewer_imported_key.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_imported_key.test.js) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-07](viewer-account-agent-uiux.design.md#r-auth-07) | native_key capability；公钥和私钥种子在显式点击后导入，原输入清空，只在页内存签名，不是钱包密钥 | [网页导入密钥登录](../../testing/manual/hosted-passkey-account.manual.md#网页导入密钥登录)；同候选具native_key能力的获准环境核对错误key/原owner/输入清空/storage边界；静态源关系不代替真实环境验收 |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-08](viewer-account-agent-uiux.design.md#r-auth-08) | email capability；OTP 按指定用途；账号/邮箱/通行密钥状态分开 | [viewer_account_email_recovery.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_account_email_recovery.test.js) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-09](viewer-account-agent-uiux.design.md#r-auth-09) | email_recovery capability；原绑定邮箱资格、候选 digest、等待/到期时间；完成再验证邮箱与候选 | [viewer_account_email_recovery.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_account_email_recovery.test.js) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-10](viewer-account-agent-uiux.design.md#r-auth-10) | 仅 HTTP 404 回退 legacyForm；其他错误保持能力检查失败 | [viewer_passkey_account_surface.test.jsx](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_surface.test.jsx) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-AUTH-10](viewer-account-agent-uiux.design.md#r-auth-10) | 仅 HTTP 404 回退 legacyForm；其他错误保持能力检查失败 | [viewer_passkey_account_surface.test.jsx](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_surface.test.jsx) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-11](viewer-account-agent-uiux.design.md#r-auth-11) | 仅既有兼容部署；不是普通入口唯一默认 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-12](viewer-account-agent-uiux.design.md#r-auth-12) | hosted public join 需要登录时；背景不可交互，登录与世界进入分阶段 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-004](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-AUTH-12](viewer-account-agent-uiux.design.md#r-auth-12) | hosted public join 需要登录时；背景不可交互，登录与世界进入分阶段 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002)；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-13](viewer-account-agent-uiux.design.md#r-auth-13) | showPlayerSessionSurface；session registration/control truth 分离 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-QA](viewer-account-agent-uiux.design.md#r-auth-qa) | 显式测试 capability/适用环境；排除普通 Player 功能分母 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001)；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | [R-BYOK-01](viewer-account-agent-uiux.design.md#r-byok-01) | browser game client 前置；owner mismatch 停止；unsent 保留原件；目标 UTF-8 字节上限 8192 | [browser_byok_surface.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_byok_surface.test.jsx) |
-| [REQ-COLLAB-001](../../product/agents-world-simulation/player-runtime-collaboration.prd.md#req-collab-001)；Trace refs: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069 | [R-BYOK-01](viewer-account-agent-uiux.design.md#r-byok-01) | browser game client 前置；owner mismatch 停止；unsent 保留原件；目标 UTF-8 字节上限 8192 | [browser_byok_surface.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_byok_surface.test.jsx) |
-| [REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003)；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | [R-BYOK-02](viewer-account-agent-uiux.design.md#r-byok-02) | 先只读 inspect 再显式 takeover；核对 fence，不因保存 Key 获得游戏控制 | [browser_byok_surface.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_byok_surface.test.jsx) |
-| [REQ-COLLAB-001](../../product/agents-world-simulation/player-runtime-collaboration.prd.md#req-collab-001)；Trace refs: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069 | [R-BYOK-02](viewer-account-agent-uiux.design.md#r-byok-02) | 先只读 inspect 再显式 takeover；核对 fence，不因保存 Key 获得游戏控制 | [browser_byok_surface.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_byok_surface.test.jsx) |
-| [REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001)；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | [R-BYOK-03](viewer-account-agent-uiux.design.md#r-byok-03) | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [browser_model_connection_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.test.jsx) |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002)；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [R-BYOK-03](viewer-account-agent-uiux.design.md#r-byok-03) | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [browser_model_connection_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.test.jsx) |
-| [REQ-BYOK-005](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005)；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | [R-BYOK-03](viewer-account-agent-uiux.design.md#r-byok-03) | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [browser_model_connection_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.test.jsx) |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002)；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [R-BYOK-04](viewer-account-agent-uiux.design.md#r-byok-04) | hasKey 与独立 probe consent；有限两请求工具检查，不写世界 | [browser_model_connection_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.test.jsx) |
-| [REQ-BYOK-005](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005)；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | [R-BYOK-04](viewer-account-agent-uiux.design.md#r-byok-04) | hasKey 与独立 probe consent；有限两请求工具检查，不写世界 | [browser_model_connection_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.test.jsx) |
-| [REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003)；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | [R-BYOK-05](viewer-account-agent-uiux.design.md#r-byok-05) | run consent + ready + model ready；实际 Agent/任务、预算和 phase 明确；停止不撤销已受理世界动作 | [browser_byok_surface.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_byok_surface.test.jsx) |
-| [REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004)；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [R-BYOK-05](viewer-account-agent-uiux.design.md#r-byok-05) | run consent + ready + model ready；实际 Agent/任务、预算和 phase 明确；停止不撤销已受理世界动作 | [browser_byok_surface.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_byok_surface.test.jsx) |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002)；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [R-BYOK-06](viewer-account-agent-uiux.design.md#r-byok-06) | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [browser_model_connection_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.test.jsx) |
-| [REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004)；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [R-BYOK-06](viewer-account-agent-uiux.design.md#r-byok-06) | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [browser_model_connection_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.test.jsx) |
-| [REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001)；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | [R-BYOK-07](viewer-account-agent-uiux.design.md#r-byok-07) | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [model_connection_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/model_connection_panel.test.jsx) |
-| [REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003)；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | [R-BYOK-07](viewer-account-agent-uiux.design.md#r-byok-07) | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [model_connection_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/model_connection_panel.test.jsx) |
-| [REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004)；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [R-BYOK-07](viewer-account-agent-uiux.design.md#r-byok-07) | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [model_connection_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/model_connection_panel.test.jsx) |
-| [REQ-PROMPT-001](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-001)；Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36 | [R-CMD-01](viewer-account-agent-uiux.design.md#r-cmd-01) | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-CMD-01](viewer-account-agent-uiux.design.md#r-cmd-01) | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-002](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002)；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | [R-CMD-02](viewer-account-agent-uiux.design.md#r-cmd-02) | 当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-004](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004)；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | [R-CMD-02](viewer-account-agent-uiux.design.md#r-cmd-02) | 当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-COLLAB-002](../../product/agents-world-simulation/player-runtime-collaboration.prd.md#req-collab-002)；Trace refs: O7-REQ-edd52061-73c0-433c-9531-30d86b1db459 | [R-CMD-03](viewer-account-agent-uiux.design.md#r-cmd-03) | 只显示 authenticatedCanonicalGoal；pending 提交不写成应用 | [canonical_agent_goal.test.jsx](../../../crates/oasis7_viewer/software_safe_src/canonical_agent_goal.test.jsx) |
-| [REQ-PROMPT-004](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004)；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | [R-CMD-03](viewer-account-agent-uiux.design.md#r-cmd-03) | 只显示 authenticatedCanonicalGoal；pending 提交不写成应用 | [canonical_agent_goal.test.jsx](../../../crates/oasis7_viewer/software_safe_src/canonical_agent_goal.test.jsx) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-CMD-04](viewer-account-agent-uiux.design.md#r-cmd-04) | 活动 kind、target、operation、blocked reason 来自显示模型；unknown/idle 不捏造工作 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-004](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004)；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | [R-CMD-05](viewer-account-agent-uiux.design.md#r-cmd-05) | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [agent_intent_surface.test.jsx](../../../crates/oasis7_viewer/software_safe_src/agent_intent_surface.test.jsx) |
-| [REQ-PROMPT-007](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007)；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | [R-CMD-05](viewer-account-agent-uiux.design.md#r-cmd-05) | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [agent_intent_surface.test.jsx](../../../crates/oasis7_viewer/software_safe_src/agent_intent_surface.test.jsx) |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-CMD-05](viewer-account-agent-uiux.design.md#r-cmd-05) | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [agent_intent_surface.test.jsx](../../../crates/oasis7_viewer/software_safe_src/agent_intent_surface.test.jsx) |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-CMD-06](viewer-account-agent-uiux.design.md#r-cmd-06) | 只读当前 Agent 上下文，字段缺失保持 unavailable，不推导执行成功 | [agent_context_lite.test.jsx](../../../crates/oasis7_viewer/software_safe_src/agent_context_lite.test.jsx) |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-CMD-06](viewer-account-agent-uiux.design.md#r-cmd-06) | 只读当前 Agent 上下文，字段缺失保持 unavailable，不推导执行成功 | [agent_context_lite.test.jsx](../../../crates/oasis7_viewer/software_safe_src/agent_context_lite.test.jsx) |
-| [REQ-PROMPT-010](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-010)；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | [R-CMD-07](viewer-account-agent-uiux.design.md#r-cmd-07) | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [safe_alternative_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/safe_alternative_panel.test.jsx) |
-| [REQ-PROMPT-011](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-011)；Trace refs: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c | [R-CMD-07](viewer-account-agent-uiux.design.md#r-cmd-07) | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [safe_alternative_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/safe_alternative_panel.test.jsx) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-CMD-07](viewer-account-agent-uiux.design.md#r-cmd-07) | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [safe_alternative_panel.test.jsx](../../../crates/oasis7_viewer/software_safe_src/safe_alternative_panel.test.jsx) |
-| [REQ-PROMPT-007](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007)；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | [R-CMD-08](viewer-account-agent-uiux.design.md#r-cmd-08) | operator/strong auth 条件由后端裁定，不把本地填写视为授权 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-002](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002)；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | [R-CMD-09](viewer-account-agent-uiux.design.md#r-cmd-09) | system/short/long 与聊天草稿分开；preview 不是 applied | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-003](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-003)；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | [R-CMD-09](viewer-account-agent-uiux.design.md#r-cmd-09) | system/short/long 与聊天草稿分开；preview 不是 applied | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-005](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-005)；Trace refs: O7-REQ-b6140b6c-ca2c-4734-84ce-7963f9385fff | [R-CMD-09](viewer-account-agent-uiux.design.md#r-cmd-09) | system/short/long 与聊天草稿分开；preview 不是 applied | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-004](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004)；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | [R-CMD-10](viewer-account-agent-uiux.design.md#r-cmd-10) | control lost 安全停止，refresh binding 不自动重发原修改 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-007](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007)；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | [R-CMD-10](viewer-account-agent-uiux.design.md#r-cmd-10) | control lost 安全停止，refresh binding 不自动重发原修改 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-003](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-003)；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | [R-CMD-11](viewer-account-agent-uiux.design.md#r-cmd-11) | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-008](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-008)；Trace refs: O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159 | [R-CMD-11](viewer-account-agent-uiux.design.md#r-cmd-11) | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-009](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-009)；Trace refs: O7-REQ-92124092-6021-49e4-8def-33038e20b637 | [R-CMD-11](viewer-account-agent-uiux.design.md#r-cmd-11) | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-CMD-12](viewer-account-agent-uiux.design.md#r-cmd-12) | 现有按钮禁用，仅可读边界；不计为资产转账/治理提交已实现 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-007](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007)；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | [R-CMD-13](viewer-account-agent-uiux.design.md#r-cmd-13) | 仅 feedback.code=control_lost 且提供真实 recoveryAction；恢复不隐式重发 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [R-CMD-13](viewer-account-agent-uiux.design.md#r-cmd-13) | 仅 feedback.code=control_lost 且提供真实 recoveryAction；恢复不隐式重发 | [Viewer Target QA](viewer-manual.manual.md#target-qa-evidence-checklist) |
-| [REQ-PROMPT-003](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-003)；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | [五源与恢复](#prompt-source-clear-stale-consumer) | 五源标识、clear/no-op与完整三字段影响的提交前解释 | [来源/清除/恢复方法](viewer-manual.manual.md#prompt-source-clear-stale-validation)：PV01–PV10，同候选真实桌面/窄屏及原协议接点 |
-| [REQ-PROMPT-008](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-008)；Trace refs: O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159 | [五源与恢复](#prompt-source-clear-stale-consumer) | 仍有控制时保草稿、读取/比较最新值及显式重编，失败不自动提交 | [来源/清除/恢复方法](viewer-manual.manual.md#prompt-source-clear-stale-validation)：PV01–PV10，同候选真实桌面/窄屏及原协议接点 |
-| [REQ-PROMPT-006](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-006)；Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07 | [输入与失败接收](#prompt-input-and-failure-consumer) | Chat/Prompt 的窄屏、低高度、IME/焦点和主动作/结果可达 | [输入/失败方法](viewer-manual.manual.md#prompt-source-clear-stale-validation)：PV10–PV11，真实声明表面与受控异步故障分别核对 |
-| [REQ-PROMPT-010](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-010)；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | [输入与失败接收](#prompt-input-and-failure-consumer) | 非 control_lost 的真实拒绝、有限下一步及恢复再次失败 | [输入/失败方法](viewer-manual.manual.md#prompt-source-clear-stale-validation)：PV06–PV12，真实声明表面与受控异步故障分别核对 |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-01][r42] | registration_enabled 与 passkey.available；创建账号不等于世界准入 | [viewer_passkey_account_module.test.js][r4] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-01][r42] | registration_enabled 与 passkey.available；创建账号不等于世界准入 | [viewer_passkey_account_module.test.js][r4] |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-02][r43] | 用户显式点击启动认证；已登记凭证与当前 session 分开 | [viewer_passkey_account_module.test.js][r4] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-02][r43] | 用户显式点击启动认证；已登记凭证与当前 session 分开 | [viewer_passkey_account_module.test.js][r4] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-03][r44] | 已登录账号；control_elsewhere 时保留原控制或按 expected epoch 明确接管 | [viewer_passkey_account_module.test.js][r4] |
+| [REQ-AGENT-STAGE-005][r19]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-AUTH-03][r44] | 已登录账号；control_elsewhere 时保留原控制或按 expected epoch 明确接管 | [viewer_passkey_account_module.test.js][r4] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-04][r74] | 列表失败局部重试；凭证不等于设备会话；安全操作由当前 authority 验证 | [viewer_passkey_account_module.test.js][r4] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-05][r45] | session.current 与其他会话区分；失效时清除私有上下文和导入 signer | [viewer_passkey_account_module.test.js][r4] |
+| [REQ-AGENT-SURFACE-003][r15]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-AUTH-05][r45] | session.current 与其他会话区分；失效时清除私有上下文和导入 signer | [viewer_passkey_account_module.test.js][r4] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-06][r46] | operation_pending 保留 operation ID；核对原操作而非新建账号/替换候选 | [viewer_passkey_account_module.test.js][r4] |
+| [REQ-AGENT-SURFACE-002][r5]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-AUTH-06][r46] | operation_pending 保留 operation ID；核对原操作而非新建账号/替换候选 | [viewer_passkey_account_module.test.js][r4] |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-07][r47] | native_key capability；公钥和私钥种子在显式点击后导入，原输入清空，只在页内存签名，不是钱包密钥 | [viewer_imported_key.test.js](../../../crates/oasis7_viewer/software_safe_src/viewer_imported_key.test.js) |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-07][r47] | native_key capability；公钥和私钥种子在显式点击后导入，原输入清空，只在页内存签名，不是钱包密钥 | [网页导入密钥登录](../../testing/manual/hosted-passkey-account.manual.md#网页导入密钥登录)；同候选具native_key能力的获准环境核对错误key/原owner/输入清空/storage边界；静态源关系不代替真实环境验收 |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-08][r75] | email capability；OTP 按指定用途；账号/邮箱/通行密钥状态分开 | [viewer_account_email_recovery.test.js][r64] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-09][r76] | email_recovery capability；原绑定邮箱资格、候选 digest、等待/到期时间；完成再验证邮箱与候选 | [viewer_account_email_recovery.test.js][r64] |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-10][r48] | 仅 HTTP 404 回退 legacyForm；其他错误保持能力检查失败 | [viewer_passkey_account_surface.test.jsx][r62] |
+| [REQ-AGENT-SURFACE-002][r5]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-AUTH-10][r48] | 仅 HTTP 404 回退 legacyForm；其他错误保持能力检查失败 | [viewer_passkey_account_surface.test.jsx][r62] |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-11][r77] | 仅既有兼容部署；不是普通入口唯一默认 | [Viewer Target QA][r3] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-12][r49] | hosted public join 需要登录时；背景不可交互，登录与世界进入分阶段 | [Viewer Target QA][r3] |
+| [REQ-AGENT-STAGE-004][r40]；Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a | [R-AUTH-12][r49] | hosted public join 需要登录时；背景不可交互，登录与世界进入分阶段 | [Viewer Target QA][r3] |
+| [REQ-ENTRY-MODE-002][r1]；Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270 | [R-AUTH-13][r78] | showPlayerSessionSurface；session registration/control truth 分离 | [Viewer Target QA][r3] |
+| [REQ-ENTRY-MODE-001][r2]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [R-AUTH-QA][r79] | 显式测试 capability/适用环境；排除普通 Player 功能分母 | [Viewer Target QA][r3] |
+| [REQ-BYOK-001][r10]；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | [R-BYOK-01][r50] | browser game client 前置；owner mismatch 停止；unsent 保留原件；目标 UTF-8 字节上限 8192 | [browser_byok_surface.test.jsx][r14] |
+| [REQ-COLLAB-001][r22]；Trace refs: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069 | [R-BYOK-01][r50] | browser game client 前置；owner mismatch 停止；unsent 保留原件；目标 UTF-8 字节上限 8192 | [browser_byok_surface.test.jsx][r14] |
+| [REQ-BYOK-003][r11]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | [R-BYOK-02][r51] | 先只读 inspect 再显式 takeover；核对 fence，不因保存 Key 获得游戏控制 | [browser_byok_surface.test.jsx][r14] |
+| [REQ-COLLAB-001][r22]；Trace refs: O7-REQ-62007da5-b12a-4b8c-98bb-82ab53a35069 | [R-BYOK-02][r51] | 先只读 inspect 再显式 takeover；核对 fence，不因保存 Key 获得游戏控制 | [browser_byok_surface.test.jsx][r14] |
+| [REQ-BYOK-001][r10]；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | [R-BYOK-03][r24] | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [browser_model_connection_panel.test.jsx][r8] |
+| [REQ-BYOK-002][r12]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [R-BYOK-03][r24] | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [browser_model_connection_panel.test.jsx][r8] |
+| [REQ-BYOK-005][r23]；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | [R-BYOK-03][r24] | 当前 DeepSeek；localStorage 告知、账号隔离与 explicit consent；不自动开始 | [browser_model_connection_panel.test.jsx][r8] |
+| [REQ-BYOK-002][r12]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [R-BYOK-04][r52] | hasKey 与独立 probe consent；有限两请求工具检查，不写世界 | [browser_model_connection_panel.test.jsx][r8] |
+| [REQ-BYOK-005][r23]；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | [R-BYOK-04][r52] | hasKey 与独立 probe consent；有限两请求工具检查，不写世界 | [browser_model_connection_panel.test.jsx][r8] |
+| [REQ-BYOK-003][r11]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | [R-BYOK-05][r53] | run consent + ready + model ready；实际 Agent/任务、预算和 phase 明确；停止不撤销已受理世界动作 | [browser_byok_surface.test.jsx][r14] |
+| [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [R-BYOK-05][r53] | run consent + ready + model ready；实际 Agent/任务、预算和 phase 明确；停止不撤销已受理世界动作 | [browser_byok_surface.test.jsx][r14] |
+| [REQ-BYOK-002][r12]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [R-BYOK-06][r54] | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [browser_model_connection_panel.test.jsx][r8] |
+| [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [R-BYOK-06][r54] | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [browser_model_connection_panel.test.jsx][r8] |
+| [REQ-BYOK-001][r10]；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | [R-BYOK-07][r25] | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [model_connection_panel.test.jsx][r31] |
+| [REQ-BYOK-003][r11]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | [R-BYOK-07][r25] | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [model_connection_panel.test.jsx][r31] |
+| [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [R-BYOK-07][r25] | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [model_connection_panel.test.jsx][r31] |
+| [REQ-PROMPT-001][r35]；Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36 | [R-CMD-01][r55] | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [Viewer Target QA][r3] |
+| [REQ-AGENT-STAGE-005][r19]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-CMD-01][r55] | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [Viewer Target QA][r3] |
+| [REQ-PROMPT-002][r16]；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | [R-CMD-02][r56] | 当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离 | [Viewer Target QA][r3] |
+| [REQ-PROMPT-004][r6]；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | [R-CMD-02][r56] | 当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离 | [Viewer Target QA][r3] |
+| [REQ-COLLAB-002][r57]；Trace refs: O7-REQ-edd52061-73c0-433c-9531-30d86b1db459 | [R-CMD-03][r58] | 只显示 authenticatedCanonicalGoal；pending 提交不写成应用 | [canonical_agent_goal.test.jsx][r65] |
+| [REQ-PROMPT-004][r6]；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | [R-CMD-03][r58] | 只显示 authenticatedCanonicalGoal；pending 提交不写成应用 | [canonical_agent_goal.test.jsx][r65] |
+| [REQ-AGENT-STAGE-002][r20]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-CMD-04][r80] | 活动 kind、target、operation、blocked reason 来自显示模型；unknown/idle 不捏造工作 | [Viewer Target QA][r3] |
+| [REQ-PROMPT-004][r6]；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | [R-CMD-05][r26] | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [agent_intent_surface.test.jsx][r33] |
+| [REQ-PROMPT-007][r7]；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | [R-CMD-05][r26] | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [agent_intent_surface.test.jsx][r33] |
+| [REQ-AGENT-SURFACE-003][r15]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [R-CMD-05][r26] | read_only/control_lost/unauthorized/unavailable 隐去私有详情，反馈仍属原主体 | [agent_intent_surface.test.jsx][r33] |
+| [REQ-AGENT-STAGE-001][r41]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [R-CMD-06][r59] | 只读当前 Agent 上下文，字段缺失保持 unavailable，不推导执行成功 | [agent_context_lite.test.jsx][r66] |
+| [REQ-AGENT-STAGE-002][r20]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [R-CMD-06][r59] | 只读当前 Agent 上下文，字段缺失保持 unavailable，不推导执行成功 | [agent_context_lite.test.jsx][r66] |
+| [REQ-PROMPT-010][r17]；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | [R-CMD-07][r27] | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [safe_alternative_panel.test.jsx][r32] |
+| [REQ-PROMPT-011][r36]；Trace refs: O7-REQ-36cc9e9d-eaa7-436f-b16b-6f6af089b04c | [R-CMD-07][r27] | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [safe_alternative_panel.test.jsx][r32] |
+| [REQ-AGENT-SURFACE-002][r5]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-CMD-07][r27] | 当前 authenticated owner；waypoint/timed request 不支持；preview/confirmation/execution 分离；unknown 只恢复原签名命令 | [safe_alternative_panel.test.jsx][r32] |
+| [REQ-PROMPT-007][r7]；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | [R-CMD-08][r81] | operator/strong auth 条件由后端裁定，不把本地填写视为授权 | [Viewer Target QA][r3] |
+| [REQ-PROMPT-002][r16]；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | [R-CMD-09][r28] | system/short/long 与聊天草稿分开；preview 不是 applied | [Viewer Target QA][r3] |
+| [REQ-PROMPT-003][r9]；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | [R-CMD-09][r28] | system/short/long 与聊天草稿分开；preview 不是 applied | [Viewer Target QA][r3] |
+| [REQ-PROMPT-005][r37]；Trace refs: O7-REQ-b6140b6c-ca2c-4734-84ce-7963f9385fff | [R-CMD-09][r28] | system/short/long 与聊天草稿分开；preview 不是 applied | [Viewer Target QA][r3] |
+| [REQ-PROMPT-004][r6]；Trace refs: O7-REQ-59fca4ef-cd56-44ee-b982-b5eb9e15a111 | [R-CMD-10][r60] | control lost 安全停止，refresh binding 不自动重发原修改 | [Viewer Target QA][r3] |
+| [REQ-PROMPT-007][r7]；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | [R-CMD-10][r60] | control lost 安全停止，refresh binding 不自动重发原修改 | [Viewer Target QA][r3] |
+| [REQ-PROMPT-003][r9]；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | [R-CMD-11][r29] | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [Viewer Target QA][r3] |
+| [REQ-PROMPT-008][r18]；Trace refs: O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159 | [R-CMD-11][r29] | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [Viewer Target QA][r3] |
+| [REQ-PROMPT-009][r38]；Trace refs: O7-REQ-92124092-6021-49e4-8def-33038e20b637 | [R-CMD-11][r29] | 只回滚 Prompt 版本，不回滚世界、资产或回执 | [Viewer Target QA][r3] |
+| [REQ-AGENT-SURFACE-002][r5]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-CMD-12][r82] | 现有按钮禁用，仅可读边界；不计为资产转账/治理提交已实现 | [Viewer Target QA][r3] |
+| [REQ-PROMPT-007][r7]；Trace refs: O7-REQ-458146d9-d3c2-4e14-935d-29a91594e8dd | [R-CMD-13][r61] | 仅 feedback.code=control_lost 且提供真实 recoveryAction；恢复不隐式重发 | [Viewer Target QA][r3] |
+| [REQ-AGENT-SURFACE-004][r34]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [R-CMD-13][r61] | 仅 feedback.code=control_lost 且提供真实 recoveryAction；恢复不隐式重发 | [Viewer Target QA][r3] |
+| [REQ-PROMPT-003][r9]；Trace refs: O7-REQ-395be972-59c0-4cd2-babc-f582ae659c5d | [五源与恢复][r67] | 五源标识、clear/no-op与完整三字段影响的提交前解释 | [来源/清除/恢复方法][r21]：PV01–PV10，同候选真实桌面/窄屏及原协议接点 |
+| [REQ-PROMPT-008][r18]；Trace refs: O7-REQ-a9797fdb-39f7-48fb-9202-9700d9d86159 | [五源与恢复][r67] | 仍有控制时保草稿、读取/比较最新值及显式重编，失败不自动提交 | [来源/清除/恢复方法][r21]：PV01–PV10，同候选真实桌面/窄屏及原协议接点 |
+| [REQ-PROMPT-006][r39]；Trace refs: O7-REQ-6f348a2d-cb87-4838-8447-21c8eebf6d07 | [输入与失败接收][r68] | Chat/Prompt 的窄屏、低高度、IME/焦点和主动作/结果可达 | [输入/失败方法][r21]：PV10–PV11，真实声明表面与受控异步故障分别核对 |
+| [REQ-PROMPT-010][r17]；Trace refs: O7-REQ-3bbcade1-3f73-4899-b324-f857fd27b245 | [输入与失败接收][r68] | 非 control_lost 的真实拒绝、有限下一步及恢复再次失败 | [输入/失败方法][r21]：PV06–PV12，真实声明表面与受控异步故障分别核对 |
 
 ## 12. 决策、长期风险与未决问题
 
 - 图稿仅代表实际映射区域/状态；没有对应frame的项保持text_spec_only，未公布提交合同保持contract_blocked。图稿完备性不得用页面数判定。
-- 本主题的具体frame及字段/动作/状态关系见随稿覆盖目录及[新增 Prompt 状态稿](#prompt-state-sheets)；未画状态明确保留text_spec_only，不能从概览推导。
+- 本主题的具体frame及字段/动作/状态关系见随稿覆盖目录及[新增 Prompt 状态稿][r84]；未画状态明确保留text_spec_only，不能从概览推导。
 - 动态DTO、未知action集合、部署能力、原生桌面及真实世界结果链仍待各专业owner在获准环境验证。
 - 需求设计关系只覆盖表中适用范围，不自动将产品状态升为已覆盖；未核实的专业协议或目标CRUD保持明确缺口。
+
+[r1]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002
+[r2]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001
+[r3]: viewer-manual.manual.md#target-qa-evidence-checklist
+[r4]: ../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js
+[r5]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002
+[r6]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-004
+[r7]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-007
+[r8]: ../../../crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.test.jsx
+[r9]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-003
+[r10]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001
+[r11]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003
+[r12]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002
+[r13]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004
+[r14]: ../../../crates/oasis7_viewer/software_safe_src/browser_byok_surface.test.jsx
+[r15]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003
+[r16]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002
+[r17]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-010
+[r18]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-008
+[r19]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005
+[r20]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002
+[r21]: viewer-manual.manual.md#prompt-source-clear-stale-validation
+[r22]: ../../product/agents-world-simulation/player-runtime-collaboration.prd.md#req-collab-001
+[r23]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005
+[r24]: viewer-account-agent-uiux.design.md#r-byok-03
+[r25]: viewer-account-agent-uiux.design.md#r-byok-07
+[r26]: viewer-account-agent-uiux.design.md#r-cmd-05
+[r27]: viewer-account-agent-uiux.design.md#r-cmd-07
+[r28]: viewer-account-agent-uiux.design.md#r-cmd-09
+[r29]: viewer-account-agent-uiux.design.md#r-cmd-11
+[r30]: assets/ui-ux/full-function/account-agent/03-command.svg#prompt
+[r31]: ../../../crates/oasis7_viewer/software_safe_src/model_connection_panel.test.jsx
+[r32]: ../../../crates/oasis7_viewer/software_safe_src/safe_alternative_panel.test.jsx
+[r33]: ../../../crates/oasis7_viewer/software_safe_src/agent_intent_surface.test.jsx
+[r34]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004
+[r35]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-001
+[r36]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-011
+[r37]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-005
+[r38]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-009
+[r39]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-006
+[r40]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004
+[r41]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001
+[r42]: viewer-account-agent-uiux.design.md#r-auth-01
+[r43]: viewer-account-agent-uiux.design.md#r-auth-02
+[r44]: viewer-account-agent-uiux.design.md#r-auth-03
+[r45]: viewer-account-agent-uiux.design.md#r-auth-05
+[r46]: viewer-account-agent-uiux.design.md#r-auth-06
+[r47]: viewer-account-agent-uiux.design.md#r-auth-07
+[r48]: viewer-account-agent-uiux.design.md#r-auth-10
+[r49]: viewer-account-agent-uiux.design.md#r-auth-12
+[r50]: viewer-account-agent-uiux.design.md#r-byok-01
+[r51]: viewer-account-agent-uiux.design.md#r-byok-02
+[r52]: viewer-account-agent-uiux.design.md#r-byok-04
+[r53]: viewer-account-agent-uiux.design.md#r-byok-05
+[r54]: viewer-account-agent-uiux.design.md#r-byok-06
+[r55]: viewer-account-agent-uiux.design.md#r-cmd-01
+[r56]: viewer-account-agent-uiux.design.md#r-cmd-02
+[r57]: ../../product/agents-world-simulation/player-runtime-collaboration.prd.md#req-collab-002
+[r58]: viewer-account-agent-uiux.design.md#r-cmd-03
+[r59]: viewer-account-agent-uiux.design.md#r-cmd-06
+[r60]: viewer-account-agent-uiux.design.md#r-cmd-10
+[r61]: viewer-account-agent-uiux.design.md#r-cmd-13
+[r62]: ../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_surface.test.jsx
+[r63]: ../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#imported-key-login
+[r64]: ../../../crates/oasis7_viewer/software_safe_src/viewer_account_email_recovery.test.js
+[r65]: ../../../crates/oasis7_viewer/software_safe_src/canonical_agent_goal.test.jsx
+[r66]: ../../../crates/oasis7_viewer/software_safe_src/agent_context_lite.test.jsx
+[r67]: #prompt-source-clear-stale-consumer
+[r68]: #prompt-input-and-failure-consumer
+[r69]: assets/ui-ux/full-function/account-agent/02-recovery.svg#eligibility
+[r70]: assets/ui-ux/full-function/account-agent/01-account.svg#management
+[r71]: assets/ui-ux/full-function/account-agent/03-command.svg#history
+[r72]: assets/ui-ux/full-function/account-agent/01-account.svg#entry
+[r73]: assets/ui-ux/full-function/account-agent/03-command.svg#chat
+[r74]: viewer-account-agent-uiux.design.md#r-auth-04
+[r75]: viewer-account-agent-uiux.design.md#r-auth-08
+[r76]: viewer-account-agent-uiux.design.md#r-auth-09
+[r77]: viewer-account-agent-uiux.design.md#r-auth-11
+[r78]: viewer-account-agent-uiux.design.md#r-auth-13
+[r79]: viewer-account-agent-uiux.design.md#r-auth-qa
+[r80]: viewer-account-agent-uiux.design.md#r-cmd-04
+[r81]: viewer-account-agent-uiux.design.md#r-cmd-08
+[r82]: viewer-account-agent-uiux.design.md#r-cmd-12
+[r83]: assets/ui-ux/interactive/index.html#prompt
+[r84]: #prompt-state-sheets
+[r85]: #r-cmd-08

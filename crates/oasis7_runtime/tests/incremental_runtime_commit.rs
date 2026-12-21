@@ -1,6 +1,6 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
 //! Physical candidate persistence and body continuation, no canonical acceptance.
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore, PageCompression,
     objects::{IncrementalObjectStore, ObjectIo},
 };

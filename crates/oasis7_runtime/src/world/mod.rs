@@ -102,7 +102,7 @@ mod effect_publication;
 // dark: #8600 — ordinary Tick paid Rule worker integration.
 #[allow(dead_code)]
 mod paid_rule_worker;
-// dark: #9169, scoped candidate accounting before full host integration.
+// dark: #9175, scoped candidate accounting before full host integration.
 #[allow(dead_code)]
 mod paid_rule_budget_scope;
 // The sole paged Effects owner consumes this private stage.
@@ -129,7 +129,7 @@ pub(crate) use runtime_support::SharedFormalHistoryReader;
 mod gameplay_layer;
 mod gameplay_loop;
 mod governance;
-// dark: #9415, evidence consistency only.
+// dark: #9175, evidence consistency only.
 #[allow(dead_code)]
 mod activation_evidence;
 mod governance_authorization;
@@ -235,15 +235,18 @@ mod restricted_claim_grants;
 mod rollback;
 pub use rollback::{rollback_affected_census_digest, rollback_journal_commitment};
 mod movement_plan;
-// dark: #9415, candidate projection awaiting the canonical history reader.
+// dark: #9175, candidate projection awaiting the canonical history reader.
 #[allow(dead_code)]
 mod rule_plan_activation_history;
-// dark: #9171, consumed by the governed rule-plan adapter.
+// dark: #9175, consumed by the governed rule-plan adapter.
 #[allow(dead_code)]
 mod rule_plan_candidate;
-// dark: #9171, candidate-only compiler adapter until governed activation.
+// dark: #9175, candidate-only compiler adapter until governed activation.
 #[allow(dead_code)]
 mod rule_plan_compile_candidate;
+// dark: #9175 — governed VerifiedActiveRulePlan capability token & ActiveRuleBinding.
+pub mod governed_rule_plan_binding;
+pub use governed_rule_plan_binding::*;
 mod rules;
 mod scheduling;
 mod snapshot;
@@ -1163,7 +1166,7 @@ mod incremental_scheduler_controls;
 #[cfg(test)]
 mod incremental_module_instance_tests;
 
-mod paged_actions;
+pub(crate) mod paged_actions;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "paged_stage_s1_batch.rs"]
 pub mod stage_s1_batch;

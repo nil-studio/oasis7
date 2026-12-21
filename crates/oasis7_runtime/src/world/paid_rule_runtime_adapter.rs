@@ -47,6 +47,10 @@ use std::{
 pub(in crate::world) struct RetainedRuleRows(ReservedValue<FrozenRows>);
 
 impl RetainedRuleRows {
+    pub(super) fn new(inner: ReservedValue<FrozenRows>) -> Self {
+        Self(inner)
+    }
+
     pub(in crate::world) fn reserved_bytes(&self) -> usize {
         self.0.reserved_bytes()
     }
@@ -132,31 +136,31 @@ impl From<PaidRuleBudgetError> for PaidRuleAdapterError {
     }
 }
 
-struct InstanceRateEntry {
-    instance_id: String,
-    calls: u32,
-    _fee: MemoryReservation,
+pub(super) struct InstanceRateEntry {
+    pub(super) instance_id: String,
+    pub(super) calls: u32,
+    pub(super) _fee: MemoryReservation,
 }
 
-struct CapturedFailureAudit {
-    kind: PaidRuleFailureKind,
-    delivery_audit: Option<VerifiedUsageFrameV1>,
-    failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
+pub(super) struct CapturedFailureAudit {
+    pub(super) kind: PaidRuleFailureKind,
+    pub(super) delivery_audit: Option<VerifiedUsageFrameV1>,
+    pub(super) failure_audit: Option<ReservedValue<MeteredWorkerFailureV1>>,
 }
 
-struct PrepareStreamBacking<'a, 'b, B> {
-    scope: RefCell<&'a mut PaidRuleBudgetScope<'b, B>>,
-    stop: &'a AtomicBool,
-    worker_stop: &'a AtomicBool,
-    first: RefCell<Option<PaidRuleBudgetError>>,
+pub(super) struct PrepareStreamBacking<'a, 'b, B> {
+    pub(super) scope: RefCell<&'a mut PaidRuleBudgetScope<'b, B>>,
+    pub(super) stop: &'a AtomicBool,
+    pub(super) worker_stop: &'a AtomicBool,
+    pub(super) first: RefCell<Option<PaidRuleBudgetError>>,
 }
 
 impl<B: PaidControlBacking> PrepareStreamBacking<'_, '_, B> {
-    fn is_stopped(&self) -> bool {
+    pub(super) fn is_stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire) || self.worker_stop.load(Ordering::Acquire)
     }
 
-    fn record<T>(&self, res: Result<T, PaidRuleBudgetError>) -> Option<T> {
+    pub(super) fn record<T>(&self, res: Result<T, PaidRuleBudgetError>) -> Option<T> {
         match res {
             Ok(val) => Some(val),
             Err(err) => {
@@ -201,9 +205,9 @@ impl<B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'_, 
     }
 }
 
-struct PrepareCancel<'a, 'c, 'b, B> {
-    backing: &'a PrepareStreamBacking<'a, 'b, B>,
-    inner: &'c mut dyn CancellationPort,
+pub(super) struct PrepareCancel<'a, 'c, 'b, B> {
+    pub(super) backing: &'a PrepareStreamBacking<'a, 'b, B>,
+    pub(super) inner: &'c mut dyn CancellationPort,
 }
 
 impl<B: PaidControlBacking> CancellationPort for PrepareCancel<'_, '_, '_, B> {
@@ -219,12 +223,35 @@ impl<B: PaidControlBacking> CancellationPort for PrepareCancel<'_, '_, '_, B> {
     }
 }
 
-fn try_alloc_string(src: &str) -> Result<String, PortError> {
+pub(super) fn try_alloc_string(src: &str) -> Result<String, PortError> {
     let mut out = String::new();
     out.try_reserve_exact(src.len())
         .map_err(|_| PortError::Limit)?;
     out.push_str(src);
     Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn prepare_paid_rule_call<'s, B: PaidControlBacking>(
+    worker: &RawCommandWorker<'_>,
+    cbor_work: &CanonicalCborWorkV1,
+    scope: &mut PaidRuleBudgetScope<'_, B>,
+    stop: &AtomicBool,
+    site: &'s SerialCallSite<'s>,
+    batch: BatchRange,
+    inputs: &[&[u64]],
+    cancellation: &mut dyn CancellationPort,
+) -> Result<(PreparedSerialCall<'s>, MemoryReservation), PaidRuleBudgetError> {
+    PaidSerialRuleRunner::prepare_paid_call_shared(
+        worker,
+        cbor_work,
+        scope,
+        stop,
+        site,
+        batch,
+        inputs,
+        cancellation,
+    )
 }
 
 /// Capability-gated serial rule-plan runner over an authenticated kernel-sealed worker.
@@ -273,8 +300,8 @@ impl<'a> PaidSerialRuleRunner<'a> {
     /// receipt extraction.
     pub(in crate::world) fn poison(&mut self) {
         self.poisoned = true;
-        self.instance_rates.clear();
-        self.receipts.clear();
+        let _ = std::mem::take(&mut self.instance_rates);
+        let _ = std::mem::take(&mut self.receipts);
     }
 
     pub(in crate::world) fn receipts(&self) -> &[ReservedValue<RecordedRuleCallReceipt>] {
@@ -385,9 +412,15 @@ impl<'a> PaidSerialRuleRunner<'a> {
         let fee_bytes = size_of::<InstanceRateEntry>()
             .checked_add(instance_id.len())
             .ok_or(PortError::Limit)?;
+        let overlap_bytes = self
+            .instance_rates
+            .capacity()
+            .checked_mul(size_of::<InstanceRateEntry>())
+            .ok_or(PortError::Limit)?;
         let fee = scope.reserve_host_ordinary(stop, fee_bytes)?;
+        let _realloc_overlap = scope.reserve_host_ordinary(stop, overlap_bytes)?;
         self.instance_rates
-            .try_reserve(1)
+            .try_reserve_exact(1)
             .map_err(|_| PortError::Limit)?;
         let owned_id = try_alloc_string(instance_id)?;
         self.instance_rates.push(InstanceRateEntry {
@@ -398,8 +431,10 @@ impl<'a> PaidSerialRuleRunner<'a> {
         Ok(())
     }
 
-    fn prepare_paid_call<'s, B: PaidControlBacking>(
-        &self,
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn prepare_paid_call_shared<'s, B: PaidControlBacking>(
+        worker: &RawCommandWorker<'_>,
+        cbor_work: &CanonicalCborWorkV1,
         scope: &mut PaidRuleBudgetScope<'_, B>,
         stop: &AtomicBool,
         site: &'s SerialCallSite<'s>,
@@ -407,7 +442,9 @@ impl<'a> PaidSerialRuleRunner<'a> {
         inputs: &[&[u64]],
         cancellation: &mut dyn CancellationPort,
     ) -> Result<(PreparedSerialCall<'s>, MemoryReservation), PaidRuleBudgetError> {
-        if self.is_cancelled(stop) {
+        let is_stopped =
+            || stop.load(Ordering::Acquire) || worker.cancelled.load(Ordering::Acquire);
+        if is_stopped() {
             return Err(PortError::Cancelled.into());
         }
         if inputs.len() != site.node.inputs.len() {
@@ -470,17 +507,17 @@ impl<'a> PaidSerialRuleRunner<'a> {
         let _scratch_fee = scope.reserve_host_ordinary(stop, scratch_bytes)?;
 
         let local_work = CanonicalCborWorkV1 {
-            visits_remaining: self.cbor_work.visits_remaining,
-            bytes_remaining: self.cbor_work.bytes_remaining,
-            max_depth: self.cbor_work.max_depth,
-            max_map_keys: self.cbor_work.max_map_keys,
-            max_key_bytes: self.cbor_work.max_key_bytes,
+            visits_remaining: cbor_work.visits_remaining,
+            bytes_remaining: cbor_work.bytes_remaining,
+            max_depth: cbor_work.max_depth,
+            max_map_keys: cbor_work.max_map_keys,
+            max_key_bytes: cbor_work.max_key_bytes,
         };
         let restricted_work = scope.restrict_cbor_structure(stop, local_work)?;
         let backing = PrepareStreamBacking {
             scope: RefCell::new(scope),
             stop,
-            worker_stop: self.worker.cancelled,
+            worker_stop: worker.cancelled,
             first: RefCell::new(None),
         };
         let prepared = {
@@ -497,10 +534,31 @@ impl<'a> PaidSerialRuleRunner<'a> {
         if let Some(first) = first_err {
             return Err(first);
         }
-        if self.is_cancelled(stop) {
+        if is_stopped() {
             return Err(PortError::Cancelled.into());
         }
         Ok((prepared?, retained_call_fee))
+    }
+
+    fn prepare_paid_call<'s, B: PaidControlBacking>(
+        &self,
+        scope: &mut PaidRuleBudgetScope<'_, B>,
+        stop: &AtomicBool,
+        site: &'s SerialCallSite<'s>,
+        batch: BatchRange,
+        inputs: &[&[u64]],
+        cancellation: &mut dyn CancellationPort,
+    ) -> Result<(PreparedSerialCall<'s>, MemoryReservation), PaidRuleBudgetError> {
+        Self::prepare_paid_call_shared(
+            self.worker,
+            &self.cbor_work,
+            scope,
+            stop,
+            site,
+            batch,
+            inputs,
+            cancellation,
+        )
     }
 
     fn dispatch_prepared<B: PaidControlBacking>(
@@ -519,8 +577,16 @@ impl<'a> PaidSerialRuleRunner<'a> {
             .and_then(|n| n.checked_add(site.node.node_id.len()))
             .and_then(|n| n.checked_add(site.node.instance_id.len()))
             .ok_or(PortError::Limit)?;
+        let overlap_bytes = self
+            .receipts
+            .capacity()
+            .checked_mul(size_of::<ReservedValue<RecordedRuleCallReceipt>>())
+            .ok_or(PortError::Limit)?;
         let receipt_fee = scope.reserve_host_ordinary(stop, receipt_bytes)?;
-        self.receipts.try_reserve(1).map_err(|_| PortError::Limit)?;
+        let _realloc_overlap = scope.reserve_host_ordinary(stop, overlap_bytes)?;
+        self.receipts
+            .try_reserve_exact(1)
+            .map_err(|_| PortError::Limit)?;
 
         let source = Source::from_authenticated_worker(self.worker).map_err(|err| {
             self.last_audit = Some(CapturedFailureAudit {

@@ -1,8 +1,9 @@
 //! Cargo `target/` fingerprint cache recording (`target-record`) and shared
-//! dep-info / SHA-256 / path-validation utilities for `target-restore`.
+//! dep-info / SHA-256 / path-validation utilities for `target-restore` and `target-stage`.
 //!
 //! Implements schema-v2 JSON/directory compatibility with strict symlink,
-//! traversal, and source-input mutation checks using `std` only (`R1`, `R2`).
+//! traversal, source-input mutation checks, multi-core hashing, and sibling
+//! temp-dir atomic swaps using `std` only (`R1`, `R2`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -712,31 +713,11 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
     }
 
     let root_str = path_to_posix(&state.root);
-    let mut rec_files = BTreeMap::new();
-    let mut inodes_src = BTreeMap::new();
     let now_ns = now_epoch_ns();
-    for (name, fm) in &sel_file_metas {
+    for fm in sel_file_metas.values() {
         if fm.mtime_ns >= now_ns {
             return Err("future cache timestamp".to_string());
         }
-        let fp = validate_cache_path(&state.target, name)?;
-        if !cargo_roots.is_empty()
-            && name.ends_with(".d")
-            && let Ok(text) = fs::read_to_string(&fp)
-        {
-            let _ = validate_and_rewrite_dep_info(&text, &root_str, &root_str, &cargo_roots)?;
-        }
-        let sha = file_sha256_hex(&fp)?;
-        rec_files.insert(
-            name.clone(),
-            RecordedFile {
-                bytes: fm.bytes,
-                mode: fm.mode,
-                mtime_ns: fm.mtime_ns,
-                sha256: sha,
-            },
-        );
-        inodes_src.insert(name.clone(), (fm.dev, fm.ino));
     }
     for dm in dirs_meta.values() {
         if dm.mtime_ns >= now_ns {
@@ -749,62 +730,97 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
         }
     }
 
-    if cache_abs.exists() {
-        fs::remove_dir_all(&cache_abs)
-            .map_err(|e| format!("cannot clear cache dir '{}': {e}", cache_abs.display()))?;
-    }
-    fs::create_dir_all(&cache_abs)
-        .map_err(|e| format!("cannot create cache dir '{}': {e}", cache_abs.display()))?;
-    copy_cache_tree(
-        &state.target,
-        &cache_abs.join("target"),
-        &rec_files,
-        &dirs_meta,
-        false,
-        &inodes_src,
-    )?;
+    let sel_entries: Vec<(&String, &FileMeta)> = sel_file_metas.iter().collect();
+    let jobs = if sel_entries.len() >= 4 { None } else { Some(1) };
+    let hashed = parallel_map_try(&sel_entries, jobs, |(name, fm)| {
+        let fp = validate_cache_path(&state.target, name)?;
+        if !cargo_roots.is_empty()
+            && name.ends_with(".d")
+            && let Ok(text) = fs::read_to_string(&fp)
+        {
+            let _ = validate_and_rewrite_dep_info(&text, &root_str, &root_str, &cargo_roots)?;
+        }
+        let sha = file_sha256_hex(&fp)?;
+        Ok((
+            (*name).clone(),
+            RecordedFile {
+                bytes: fm.bytes,
+                mode: fm.mode,
+                mtime_ns: fm.mtime_ns,
+                sha256: sha,
+            },
+            (fm.dev, fm.ino),
+        ))
+    })?;
 
-    if snapshot_inputs(&state.root, &state.excluded_dirs)? != state.inputs {
-        return Err("source inputs changed while staging".to_string());
+    let mut rec_files = BTreeMap::new();
+    let mut inodes_src = BTreeMap::new();
+    for (name, rec, ino) in hashed {
+        rec_files.insert(name.clone(), rec);
+        inodes_src.insert(name, ino);
     }
 
-    let mut manifest = BTreeMap::new();
-    manifest.insert("schema_version".to_string(), JsonValue::Int(CACHE_SCHEMA));
-    manifest.insert("checkout".to_string(), JsonValue::Str(root_str));
-    manifest.insert(
-        "target".to_string(),
-        JsonValue::Str(path_to_posix(&state.target)),
-    );
-    manifest.insert("inputs".to_string(), recorded_files_to_json(&state.inputs));
-    manifest.insert("files".to_string(), recorded_files_to_json(&rec_files));
-    manifest.insert("directories".to_string(), dirs_to_json(&dirs_meta));
-    let mut owners_obj = BTreeMap::new();
-    for (k, v) in &state.input_owners {
-        owners_obj.insert(
-            k.clone(),
-            JsonValue::Array(v.iter().cloned().map(JsonValue::Str).collect()),
-        );
-    }
-    manifest.insert("input_owners".to_string(), JsonValue::Object(owners_obj));
-    if !state.excluded_dirs.is_empty() {
+    let stage_dir = create_sibling_temp_dir(&cache_abs, "record")?;
+    let stage_res = (|| -> Result<(), String> {
+        copy_cache_tree(
+            &state.target,
+            &stage_dir.join("target"),
+            &rec_files,
+            &dirs_meta,
+            false,
+            &inodes_src,
+        )?;
+
+        if snapshot_inputs(&state.root, &state.excluded_dirs)? != state.inputs {
+            return Err("source inputs changed while staging".to_string());
+        }
+
+        let mut manifest = BTreeMap::new();
+        manifest.insert("schema_version".to_string(), JsonValue::Int(CACHE_SCHEMA));
+        manifest.insert("checkout".to_string(), JsonValue::Str(root_str));
         manifest.insert(
-            "excluded_dirs".to_string(),
-            JsonValue::Array(
-                state
-                    .excluded_dirs
-                    .iter()
-                    .cloned()
-                    .map(JsonValue::Str)
-                    .collect(),
-            ),
+            "target".to_string(),
+            JsonValue::Str(path_to_posix(&state.target)),
         );
-    }
+        manifest.insert("inputs".to_string(), recorded_files_to_json(&state.inputs));
+        manifest.insert("files".to_string(), recorded_files_to_json(&rec_files));
+        manifest.insert("directories".to_string(), dirs_to_json(&dirs_meta));
+        let mut owners_obj = BTreeMap::new();
+        for (k, v) in &state.input_owners {
+            owners_obj.insert(
+                k.clone(),
+                JsonValue::Array(v.iter().cloned().map(JsonValue::Str).collect()),
+            );
+        }
+        manifest.insert("input_owners".to_string(), JsonValue::Object(owners_obj));
+        if !state.excluded_dirs.is_empty() {
+            manifest.insert(
+                "excluded_dirs".to_string(),
+                JsonValue::Array(
+                    state
+                        .excluded_dirs
+                        .iter()
+                        .cloned()
+                        .map(JsonValue::Str)
+                        .collect(),
+                ),
+            );
+        }
 
-    let manifest_bytes = format!("{}\n", to_python_sorted_json(&JsonValue::Object(manifest)));
-    let mut mf = File::create(cache_abs.join("manifest.json"))
-        .map_err(|e| format!("cannot write manifest.json: {e}"))?;
-    mf.write_all(manifest_bytes.as_bytes())
-        .map_err(|e| format!("cannot write manifest.json: {e}"))?;
+        let manifest_bytes = format!("{}\n", to_python_sorted_json(&JsonValue::Object(manifest)));
+        let mut mf = File::create(stage_dir.join("manifest.json"))
+            .map_err(|e| format!("cannot write manifest.json: {e}"))?;
+        mf.write_all(manifest_bytes.as_bytes())
+            .and_then(|()| mf.flush())
+            .map_err(|e| format!("cannot write manifest.json: {e}"))?;
+
+        atomic_swap_staged_dir(&stage_dir, &cache_abs)
+    })();
+
+    if let Err(err) = stage_res {
+        let _ = fs::remove_dir_all(&stage_dir);
+        return Err(err);
+    }
 
     report.insert("save".to_string(), JsonValue::Bool(true));
     report.insert("elapsed_seconds".to_string(), elapsed_json(&started));
@@ -812,7 +828,7 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn u64_map_to_json(m: &BTreeMap<String, u64>) -> JsonValue {
+pub(crate) fn u64_map_to_json(m: &BTreeMap<String, u64>) -> JsonValue {
     let mut obj = BTreeMap::new();
     for (k, v) in m {
         obj.insert(

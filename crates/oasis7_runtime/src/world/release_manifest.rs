@@ -1,10 +1,14 @@
+use std::path::Path;
+
 use super::super::m1_builtin_wasm_artifact::m1_builtin_wasm_module_artifact_bytes;
 use super::super::m4_builtin_wasm_artifact::m4_builtin_wasm_module_artifact_bytes;
 use super::super::m5_builtin_wasm_artifact::m5_builtin_wasm_module_artifact_bytes;
+use super::super::rule_builtin_wasm_artifact::rule_builtin_wasm_module_artifact_bytes;
 use super::super::{
     ModuleArtifactIdentity, WorldError, builtin_wasm_materializer::builtin_wasm_distfs_root,
     load_builtin_wasm_with_fetch_fallback, m1_builtin_module_artifact_identity,
     m4_builtin_module_artifact_identity, m5_builtin_module_artifact_identity,
+    rule_builtin_module_artifact_identity,
 };
 use super::{BuiltinReleaseManifestEntry, World};
 const FAULT_SIG_BUILTIN_RELEASE_MANIFEST_UNREACHABLE: &str = "builtin_release_manifest_unreachable";
@@ -54,6 +58,7 @@ fn fallback_builtin_artifact_identity(
         "m1" => m1_builtin_module_artifact_identity(module_id, wasm_hash),
         "m4" => m4_builtin_module_artifact_identity(module_id, wasm_hash),
         "m5" => m5_builtin_module_artifact_identity(module_id, wasm_hash),
+        "rule_plan" => rule_builtin_module_artifact_identity(module_id, wasm_hash),
         other => Err(WorldError::ModuleChangeInvalid {
             reason: format!("unsupported builtin module_set={other} for module_id={module_id}"),
         }),
@@ -150,14 +155,43 @@ impl World {
         module_set: &str,
         module_id: &str,
     ) -> Result<Vec<u8>, WorldError> {
+        let distfs_root = builtin_wasm_distfs_root();
+        self.load_builtin_wasm_artifact_for_module_from_distfs(module_set, module_id, &distfs_root)
+    }
+
+    pub(crate) fn load_builtin_wasm_artifact_for_module_from_distfs(
+        &self,
+        module_set: &str,
+        module_id: &str,
+        distfs_root: &Path,
+    ) -> Result<Vec<u8>, WorldError> {
         let module_set = normalize_module_set(module_set);
         let module_id = normalize_module_id(module_id);
         if let Some(hashes) =
             self.online_builtin_hashes_for_module(module_set.as_str(), module_id.as_str())
         {
             let hash_refs: Vec<&str> = hashes.iter().map(String::as_str).collect();
-            let distfs_root = builtin_wasm_distfs_root();
-            return load_builtin_wasm_with_fetch_fallback(module_id.as_str(), &hash_refs, &distfs_root)
+            if module_set == "rule_plan" {
+                return super::super::rule_builtin_wasm_artifact::load_verified_rule_plan_wasm_from_distfs_cas(
+                    distfs_root,
+                    module_id.as_str(),
+                    &hash_refs,
+                )
+                .map_err(|error| WorldError::ModuleChangeInvalid {
+                    reason: with_fault_signature(
+                        FAULT_SIG_BUILTIN_RELEASE_MANIFEST_UNREACHABLE,
+                        format!(
+                            "failed to verify rule_plan builtin wasm artifact in DistFS module_set={} module_id={} hashes=[{}] distfs_root={} err={:?}",
+                            module_set,
+                            module_id,
+                            hashes.join(","),
+                            distfs_root.display(),
+                            error
+                        ),
+                    ),
+                });
+            }
+            return load_builtin_wasm_with_fetch_fallback(module_id.as_str(), &hash_refs, distfs_root)
                 .map_err(|error| WorldError::ModuleChangeInvalid {
                     reason: with_fault_signature(
                         FAULT_SIG_BUILTIN_RELEASE_MANIFEST_UNREACHABLE,
@@ -189,13 +223,14 @@ impl World {
             "m1" => m1_builtin_wasm_module_artifact_bytes(module_id.as_str()),
             "m4" => m4_builtin_wasm_module_artifact_bytes(module_id.as_str()),
             "m5" => m5_builtin_wasm_module_artifact_bytes(module_id.as_str()),
+            "rule_plan" => rule_builtin_wasm_module_artifact_bytes(module_id.as_str()),
             other => Err(WorldError::ModuleChangeInvalid {
                 reason: format!("unsupported builtin module_set={other} for module_id={module_id}"),
             }),
         }
     }
 
-    pub(super) fn resolve_builtin_module_artifact_identity(
+    pub(crate) fn resolve_builtin_module_artifact_identity(
         &self,
         module_set: &str,
         module_id: &str,

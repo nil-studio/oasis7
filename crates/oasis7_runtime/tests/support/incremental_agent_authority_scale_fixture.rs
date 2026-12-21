@@ -3,7 +3,7 @@
 #[path = "incremental_scaling_and_genesis_harness.rs"]
 mod scaling_harness;
 pub(crate) use crate::fixture::{Directory, physical};
-pub(crate) use oasis7_distfs::incremental_page_store::{
+pub(crate) use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget,
 };
 pub(crate) use oasis7_formal_protocol::{

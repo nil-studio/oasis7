@@ -1,6 +1,6 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
 //! Physical allocator roots and positive continuation without a World snapshot.
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageCompression};
+use oasis7_distfs_incremental::incremental_page_store::{IncrementalPageStore, PageCompression};
 use oasis7_formal_protocol::{
     incremental_execution::{
         AuthorityBinding, ExecutionParent, ExecutionTransaction, RootSetV1, TransactionLimits,

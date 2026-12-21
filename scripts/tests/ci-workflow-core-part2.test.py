@@ -292,8 +292,8 @@ class WorkflowCorePart2(unittest.TestCase):
             self.assertIn('save-if: false', rust_cache_steps(job)[0])
             return
         allowed_images = (
-            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb',
-            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:098efa0b715c5ff6dcd6ca3f445bba5803954c04b92176264fd833f733383188',
+            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c',
+            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:ec707b5b4b78e77e3e04e199aba71887330910776da56b642f498e85be5d25e3',
         )
         image = re.search(r'^      image: (\S+)$', job, re.M)[1]
         self.assertIn(image, allowed_images)
@@ -565,7 +565,7 @@ class WorkflowCorePart2(unittest.TestCase):
                 'formal-test-build', 'formal-test-build-trusted', 'formal-process-tests')})
             script = workflow_step_script(JOBS['formal-process'], 'Validate all formal process results')
             import sys as _sys; _sys.path.insert(0, str(ROOT / 'scripts/governance')); from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary
-            ci_bin = os.environ.get('OASIS7_CI_BIN') or ('/opt/oasis7-ci/1.3.0/bin/oasis7-ci' if Path('/opt/oasis7-ci/1.3.0/bin/oasis7-ci').is_file() else str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci').binary_path))
+            ci_bin = os.environ.get('OASIS7_CI_BIN') or (str(resolve_or_bootstrap_binary(ROOT / 'third_party/oasis7-ci', prebuilt_bin_dir=Path('/opt/oasis7-ci') if Path('/opt/oasis7-ci').is_dir() else None).binary_path))
             environment = dict(os.environ, RUNNER_TEMP=directory, SELECTED='false', NEEDS=json.dumps(needs), OASIS7_CI_BIN=ci_bin)
             result = subprocess.run(['bash', '-euc', script], env=environment, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)

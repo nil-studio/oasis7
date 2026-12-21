@@ -28,7 +28,7 @@ mod recovery;
 mod paid_gameplay_host;
 #[path = "stage_s1_paid_gameplay_root.rs"]
 mod paid_gameplay_root;
-// dark: #8601, #9410
+// dark: #8601
 #[path = "stage_s1_factory_runtime.rs"]
 pub(crate) mod factory_runtime;
 
@@ -60,7 +60,6 @@ impl std::ops::Deref for BoundStreams {
 }
 
 impl StageS1IntentOwner {
-    // dark: #9410
     pub(crate) fn checkpoint_binding(&self) -> DedupCheckpointBinding {
         self.watermarks.binding
     }

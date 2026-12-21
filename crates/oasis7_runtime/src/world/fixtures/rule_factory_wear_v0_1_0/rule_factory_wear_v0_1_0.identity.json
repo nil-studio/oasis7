@@ -1,0 +1,70 @@
+{
+  "schema_version": 2,
+  "module_set": "rule_plan",
+  "build_recipe": {
+    "profile": "release",
+    "wasm_toolchain": "1.96.0",
+    "wasm_target": "wasm32-unknown-unknown",
+    "wasm_build_std": "0",
+    "wasm_build_std_components": "",
+    "wasm_build_std_features": "",
+    "wasm_deterministic_guard": "1",
+    "canonicalizer_version": "strip-custom-sections-v1",
+    "container_platform": "linux-x86_64",
+    "builder_image_ref": "sha256:5d95ded750fb6d16d8e8b87da687600af9e34cc52b7e1176ff68a3b01031a99f",
+    "builder_image_digest": "sha256:5d95ded750fb6d16d8e8b87da687600af9e34cc52b7e1176ff68a3b01031a99f",
+    "build_suite_version": "0.1.0",
+    "canonical_platforms": [
+      "linux-x86_64"
+    ]
+  },
+  "modules": [
+    {
+      "module_id": "module.rule_plan.factory_wear_v1",
+      "hash_tokens": [
+        "linux-x86_64=e1f0dca0c7e94ba9e4a0b605873eac07a2bffeeb31b666cffd3583e917c51b9c"
+      ],
+      "source_input_rule_version": 2,
+      "source_inputs": [
+        {
+          "kind": "source-file",
+          "path": "crates/oasis7_builtin_wasm_modules/_templates/factory_wear_v1_template.rs",
+          "sha256": "9124a9c430bec6c34a3d206d289928522ca1b70885f262f56c5d00fe171b97e4"
+        },
+        {
+          "kind": "source-file",
+          "path": "crates/oasis7_wasm_rule_sdk/Cargo.toml",
+          "sha256": "623be19ded4efc57e2c1959cf9d19a0102d35a15806e03b73041f62a70271618"
+        },
+        {
+          "kind": "source-file",
+          "path": "crates/oasis7_wasm_rule_sdk/src/lib.rs",
+          "sha256": "90ee96e0457a174fd631669d466398d2f9eb33fcd5048396b0915ed6aa579435"
+        },
+        {
+          "kind": "source-file",
+          "path": "crates/oasis7_wasm_rule_sdk/src/rule_batch.rs",
+          "sha256": "3916b063a9d5bd52abe6509fc27cd88ba4122975f715282dda965d483324344e"
+        },
+        {
+          "kind": "source-file",
+          "path": "crates/oasis7_wasm_sdk/Cargo.toml",
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
+        },
+        {
+          "kind": "source-file",
+          "path": "crates/oasis7_wasm_sdk/src/lib.rs",
+          "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
+        }
+      ],
+      "source_hash": "830e6e8c64bf4ff4ea145a21343569aed21ba00ced8486aa67144e3b0e382960",
+      "build_manifest_hash": "26f584c58de4a95c4b4f65b8ef79f7602d91a107cc2999420e9bdc9946dec7ce",
+      "identity_hash": "ce58742f1381d24b01d20101ac345f292dcf125f7569ab4196403ff3cfe5b9c8",
+      "signer_node_id": "builtin.rule_plan.release.signer.v1",
+      "signature_scheme": "ed25519",
+      "artifact_signatures": {
+        "e1f0dca0c7e94ba9e4a0b605873eac07a2bffeeb31b666cffd3583e917c51b9c": "modsig:ed25519:v1:f7203d6ab7aec440f3ae01a3e50a4751a756629caa0fd81e731bc60a0c81b1b5a2d9d3933e22a15ee93805708e90f9eeb3bb54e8d475758c33f0034c53750a06"
+      }
+    }
+  ]
+}

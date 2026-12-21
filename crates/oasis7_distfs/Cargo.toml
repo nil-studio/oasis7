@@ -25,8 +25,10 @@ hex = "0.4"
 zstd = { version = "0.14.3", default-features = false }
 ed25519-dalek = "3"
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 oasis7_wasm_materializer = { path = "../oasis7_wasm_materializer" }
+
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 polling = "3.11.0"
 

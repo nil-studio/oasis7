@@ -1,6 +1,6 @@
 # 首局与持续游玩
 
-首局的学习目标是让玩家形成[最小可独立游玩的心智模型](#minimum-independent-play)：理解自己的目标与决定、Agent 的实际代办范围、主要承诺、真实结果或阻塞，并能自主作出下一次决定。首厂和首产物是承载这套学习的代表性经历；学习、世界成果、持续能力和继续意愿分别判断。
+首局的学习目标是让玩家形成[最小可独立游玩的心智模型][r22]：理解自己的目标与决定、Agent 的实际代办范围、主要承诺、真实结果或阻塞，并能自主作出下一次决定。首厂和首产物是承载这套学习的代表性经历；学习、世界成果、持续能力和继续意愿分别判断。
 
 当前阶段唯一代表性链采用产品根选定的 `starter-industrial-smelter-to-assembler-v1` / `production_only`：合法地点建成 `factory.smelter.mk1`，以 `recipe.smelter.iron_ingot` 完成合法 cycle，在 owner-bound output ledger 形成首笔匹配正量 `iron_ingot` 结算，保留对应持久首产物里程碑，再开放 Assembler 候选。排程、资源扣减、入列和普通库存变化不能替代该结算；首产物不要求建成 Assembler，也不代签稳定能力、交付或需求满足。
 
@@ -24,11 +24,11 @@
 
 | 玩家问题 | 先读什么 | 读完应能分清 |
 | --- | --- | --- |
-| 我正在追求什么？ | [学习目标与分工](#minimum-independent-play)、[具体决策样本](#first-session-concrete-sample)与 §2.2 目标清晰度 | 我决定目标和主要承诺，Agent 在实际有效授权内代办；首笔铁锭、持续能力、后继候选不是同一个目标 |
+| 我正在追求什么？ | [学习目标与分工][r22]、[具体决策样本](#first-session-concrete-sample)与 §2.2 目标清晰度 | 我决定目标和主要承诺，Agent 在实际有效授权内代办；首笔铁锭、持续能力、后继候选不是同一个目标 |
 | 系统是否接受？ | §2 首局微循环与 §2.1.1 状态置信度 | 计划、正式提交、接受、拒绝与结果未知；未知不等于失败重提 |
-| 世界发生了什么？ | [生产与交付边界](#req-first-industrial-004) | 实际付出、所得与归因；生产不代签稳定、交付或需求满足 |
-| 为什么被阻塞？ | [阻塞与恢复](#req-first-industrial-006)与 §2.3 信息仲裁 | 当前主要原因、仍占用/已损失价值，而不是从日志猜测 |
-| 下一步怎样继续？ | [成果承接](#req-first-industrial-008)、§3 阶段承接与 §5 恢复 | 当前合法动作、代价、下一复查条件及自然离场；推荐不是承诺 |
+| 世界发生了什么？ | [生产与交付边界][r27] | 实际付出、所得与归因；生产不代签稳定、交付或需求满足 |
+| 为什么被阻塞？ | [阻塞与恢复][r26]与 §2.3 信息仲裁 | 当前主要原因、仍占用/已损失价值，而不是从日志猜测 |
+| 下一步怎样继续？ | [成果承接][r25]、§3 阶段承接与 §5 恢复 | 当前合法动作、代价、下一复查条件及自然离场；推荐不是承诺 |
 
 ## 设计适用性与生命周期闭合
 
@@ -100,7 +100,7 @@
 
 声明支持普通账号工业起步的世界，应让普通玩家通过已开放、合法且有界的路径取得首厂前置，并能自主继续至首厂；不保证每个账号在任意资源争用或权限条件下立即成功。入场、Agent/Task 绑定与有效 Context 本身不产生厂址、建设权或玩家可支配建材，starter OC、世界可采资源和玩家材料分别核对。已有合法工厂可复用，租用既有产能等替代目标也可成立，但不能记为自己的首厂已建成。
 
-缺前置时沿 [REQ-FIRST-INDUSTRIAL-001](#req-first-industrial-001) 返回 `no_safe_starter_chain`，同时给出当前真实支持的地点/建材准备、补资格、改道或停止决定；准备动作按自身权威条件、已披露成本和有效授权执行，不要求先通过整条生产链 Gate 才能取得前置。取得条件后重新评估至所选 profile 完成边界的整链；仅建设可达不构成首产物链的 `candidate_available`。
+缺前置时沿 [REQ-FIRST-INDUSTRIAL-001][r28] 返回 `no_safe_starter_chain`，同时给出当前真实支持的地点/建材准备、补资格、改道或停止决定；准备动作按自身权威条件、已披露成本和有效授权执行，不要求先通过整条生产链 Gate 才能取得前置。取得条件后重新评估至所选 profile 完成边界的整链；仅建设可达不构成首产物链的 `candidate_available`。
 
 具体取得步骤、来源、资格、建设权适用性、结算与重复/失败恢复见[普通账号首厂专项设计](ordinary-account-first-factory-bootstrap.design.md#ordinary-bootstrap-journey)。学习可在真实受阻后继续形成，但只有拒绝与退出不能证明普通账号首厂正向路径已交付；该路径的实现和实玩缺口仍须单独保留。
 
@@ -197,7 +197,7 @@
 
 `preview` 无世界效果，领域 receipt 只证明它声明的取得/转换结果，`ready_for_logistics` 只证明运输准备，`in-transit` 不等于到达，`arrived` 不等于 applicable。获取和物流各在自己的提交边界 fresh revalidate；后续事实漂移保留既有结果及最早 blocker，只用受支持的等待、补料/补电、改源、减量、送检/隔离、复验、返还或延期路径恢复。重连、重试、乱序和 replay 不复制任何库存、来源结果、到达 credit、适用资格或进度。
 
-该子循环按[适用范围](#starter-profile-applicability)进入所选链路后，`test_tier_required` 至少覆盖：采集/精炼形成 ready 批次的正向链；profile 支持的已持有/购买/回收直接获取不被采集门槛阻断；批次需目的地检验且允许送检时可合法到达、检验通过前无消费/join，检验失败保持隔离；运输自身必需证据不足仍拒绝；耗尽无补充、争用、低电力、未结算和无安全恢复各保留明确状态。preview、取得、ready、运输、到达和 applicable 分层，重复/重连/replay 不复制结果。`test_tier_full` 再覆盖适用的多来源/多批次、跨账本损耗、乱序、持久化与 Viewer/pure API/Agent 同义性；这些后续子循环样例不自动成为 canonical Smelter 首产物的前置。
+该子循环按[适用范围][r20]进入所选链路后，`test_tier_required` 至少覆盖：采集/精炼形成 ready 批次的正向链；profile 支持的已持有/购买/回收直接获取不被采集门槛阻断；批次需目的地检验且允许送检时可合法到达、检验通过前无消费/join，检验失败保持隔离；运输自身必需证据不足仍拒绝；耗尽无补充、争用、低电力、未结算和无安全恢复各保留明确状态。preview、取得、ready、运输、到达和 applicable 分层，重复/重连/replay 不复制结果。`test_tier_full` 再覆盖适用的多来源/多批次、跨账本损耗、乱序、持久化与 Viewer/pure API/Agent 同义性；这些后续子循环样例不自动成为 canonical Smelter 首产物的前置。
 
 本 walkthrough 的反馈按适用范围区分实际发生的状态与尚未满足的边界：**已接受但未开始**、**正在执行/适用的在途**、**已生产但未交付**、**已交付并产生目的地后果**。其中交付部分，当前 production_only 验证尚未交付的负边界；已交付的正向完成留给 terminal-admission 专题。生产 receipt 与交付 receipt 是两个独立完成窗口；重复提交、重连、重排或回放不能复制任一世界效果，也不能把前一个 receipt 代替后一个 receipt。若链路在任一节点停下，玩家看到的主 blocker 应是当前最早且可行动的未满足条件，后续影响可作为次要后果呈现。
 
@@ -207,7 +207,7 @@
 
 系统将预设工业目标作为首局引导脊柱或当前主推荐交给玩家前，必须先运行产品根 PRD 定义的 `Starter Industrial Feasibility Gate`。本分册将其表达为一张玩家可读的 feasibility card：闸门顶层结果只有 `candidate_available` 或 `no_safe_starter_chain`，不把内部 job、ledger、target contract 或旧缓存当成可行性证明；闸门本身不创建目标、不锁定库存/容量、不扣资源、不排程，也不保证产量、价格、ETA 或长期稳定。
 
-`candidate_available` 只表示同一份 fresh authority snapshot 已证明一条代表性 starter chain 能到达其 profile 声明的完成边界。卡片至少说明稳定的 starter-chain/candidate identity（或等价的不可变上下文摘要）、绑定的 authority snapshot/version、当前工厂/地点、可用 recipe candidate、合法输入、电力与输出前置、主要风险、completion boundary、首个可验证成果、即时收益、`progression_effect`、`next_action`、`next_recheck` 与完成后打开的下一 beat；来源/精炼结果、handoff、物流路径、多输入和终端前置仅按[适用范围](#starter-profile-applicability)纳入。identity 必须覆盖实际改变本候选产出因果的工厂、配方、输入来源、适用物流与完成边界。如果有多个候选，不得静默选定，推荐必须能说明来自当前事实的理由。只有已被专业 evidence 证明的 current path 才能通过；多输入 join、多阶段 root/window、output bundle、terminal settlement 或 maintenance 等 target-only 能力不能借 walkthrough 文本直接当作当前前置。首个可验证成果只能证明该链真实产生了声明的第一个世界结果，不能提前发放稳定/交付成长；即时收益必须是本次选择保住的能力、用途或下一选择，而不是后台完成或免费资源。
+`candidate_available` 只表示同一份 fresh authority snapshot 已证明一条代表性 starter chain 能到达其 profile 声明的完成边界。卡片至少说明稳定的 starter-chain/candidate identity（或等价的不可变上下文摘要）、绑定的 authority snapshot/version、当前工厂/地点、可用 recipe candidate、合法输入、电力与输出前置、主要风险、completion boundary、首个可验证成果、即时收益、`progression_effect`、`next_action`、`next_recheck` 与完成后打开的下一 beat；来源/精炼结果、handoff、物流路径、多输入和终端前置仅按[适用范围][r20]纳入。identity 必须覆盖实际改变本候选产出因果的工厂、配方、输入来源、适用物流与完成边界。如果有多个候选，不得静默选定，推荐必须能说明来自当前事实的理由。只有已被专业 evidence 证明的 current path 才能通过；多输入 join、多阶段 root/window、output bundle、terminal settlement 或 maintenance 等 target-only 能力不能借 walkthrough 文本直接当作当前前置。首个可验证成果只能证明该链真实产生了声明的第一个世界结果，不能提前发放稳定/交付成长；即时收益必须是本次选择保住的能力、用途或下一选择，而不是后台完成或免费资源。
 
 `no_safe_starter_chain` 不是永久失败。卡片必须指出最早且可行动的 blocker、证据分类（`current-evidence-backed`、`target-contract` 或 `unknown/not_tracked`）、已保留/已消费的价值、真实可用的补料、补证、等待、修复、改道、改候选或重新定目标路径，以及下一次复查边界；该结果不产生工业成长奖励、`progression_effect` 或下一 beat，只有恢复后从 fresh authority snapshot 重新通过闸门，才能再次进入目标。没有安全恢复时，系统应安全停止并交回其他当前可达目标；不得无限等待、自动补料、后台改道、发放免费输入，或把 target/unknown 填成“可达”。
 
@@ -257,7 +257,7 @@ Trace ID: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95
 
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / starter-plan-interaction](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction)；[industrial-resource-flow-contract.design / starter-quote-submit-binding](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)；[industrial-resource-flow-contract.design / m4-colocated-direct-handoff-and-power-loop](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-colocated-direct-handoff-and-power-loop)。已承接：同一方案的查询/提交、共址零距离 `DirectColocated` 差额账本咬合与采矿发电 `owner Electricity` 隔离结算。
+- 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / starter-plan-interaction][r21]；[industrial-resource-flow-contract.design / starter-quote-submit-binding](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)；[industrial-resource-flow-contract.design / m4-colocated-direct-handoff-and-power-loop](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-colocated-direct-handoff-and-power-loop)。已承接：同一方案的查询/提交、共址零距离 `DirectColocated` 差额账本咬合与采矿发电 `owner Electricity` 隔离结算。
 - 实现与验证依据：在既有 canonical owner-bound 首产物投影与 milestone→Assembler 候选承接（[代码][fs-url-1]、[代码][fs-url-2]、[证据][fs-url-3]、[历史 prepared-world 样本](https://github.com/nil-studio/oasis7/pull/4662#issuecomment-6162409087)、[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/doc/testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/README.md#L3-L11)）基础上，已随 [#9835][r10]（[#9928](https://github.com/nil-studio/oasis7/pull/9928) `3801f568`）合入共址零距离 `HandoffMode::DirectColocated` 与 `StarterBootstrapLedgerMode` 差额铁锭因果咬合，并随 [#9837][r4]（[#10023][r13] `ecfcf94e`）合入首产后 `m4_factory_miner_mk1` + `PowerPlant` 的 `owner Electricity` 再生结算与双入口读面。
 - 基线：2026-12-19 [`B-68fc/B-ef28`](#first-session-status-baselines)。
 - 剩余范围：已核对 canonical 首产物投影与历史 prepared-world 构建/供料/生产样本；需按适用 profile 另核来源精炼、handoff、物流/多输入与 terminal-admission，不能将 produced 写成交付。
@@ -314,7 +314,7 @@ Trace ID: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48
 
 - 系统设计状态：部分覆盖
 - 实现状态：部分实现
-- 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / starter-plan-interaction](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction)；[industrial-resource-flow-contract.design / starter-quote-submit-binding](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)；[industrial-resource-flow-contract.design / request-outcome-observation-separation](../../world-simulator/m4/industrial-resource-flow-contract.design.md#request-outcome-observation-separation)。已承接：同一方案的查询/提交、事实漂移/未知结果或成果后继交互。
+- 系统设计依据：[viewer-gameplay-release-experience-overhaul.design / starter-plan-interaction][r21]；[industrial-resource-flow-contract.design / starter-quote-submit-binding](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)；[industrial-resource-flow-contract.design / request-outcome-observation-separation](../../world-simulator/m4/industrial-resource-flow-contract.design.md#request-outcome-observation-separation)。已承接：同一方案的查询/提交、事实漂移/未知结果或成果后继交互。
 - 实现与验证依据：已交付 canonical 首产物投影的 owner/origin 重验及缺失历史事实不回填；局部 prerequisite 拒绝断言核对资源和待建队列不变。实现定位：[代码][fs-url-1]；断言/历史样本：[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/starter_industrial_outcome.rs#L152-L197)、[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/tests/industrial_progression_readiness/starter_chain_prerequisite.rs#L77-L130)。
 - 基线：2026-10-15 [`B-ef28`](#first-session-status-baselines)。
 - 剩余范围：已有 intent 原请求去重、首产物归属和拒绝无副作用的局部断言；工业所有 action/profile 在漂移、乱序、restore/replay 下材料/资格/奖励不复制未核清。
@@ -436,7 +436,7 @@ Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2；声明：[REQ-FIRST-IN
 <a id="first-decision-transfer"></a>
 #### 2.2.5 首局决策理解迁移
 
-学习观察分为两个范围。首先按[最小独立游玩目标](#minimum-independent-play)，在当前真实初态观察目标、分工、主要承诺、结果/阻塞与自主下一决定；普通账号首厂前受阻也可进入此观察，不以生产成功为前置。没有主持人帮助与没有逐步答案是不同事实，产品自带引导、公开帮助和主持提示分别记录。
+学习观察分为两个范围。首先按[最小独立游玩目标][r22]，在当前真实初态观察目标、分工、主要承诺、结果/阻塞与自主下一决定；普通账号首厂前受阻也可进入此观察，不以生产成功为前置。没有主持人帮助与没有逐步答案是不同事实，产品自带引导、公开帮助和主持提示分别记录。
 
 其次，FS-16 的成功后单约束迁移保留严格的完成基线：先沿声明的 `starter_completion_profile` 取得匹配 receipt，再在该链路的下一次受支持行动中只改变一个已知约束；保持其余条件可比，记录变化前后 authority 与完成边界。若前一链路未完成、变化不受支持或同时存在无法隔离的其他变化，应记录该迁移场景未覆盖，不能把首厂前的正确恢复选择冒充这一场景通过；也不因此抹去已经取得的其他学习证据。
 
@@ -497,7 +497,7 @@ Trace ID: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1
 - 要求：主指引、分支收益、后续两步、风险和回访动作必须表达同一阶段的可达用途。模块、工厂核心或合金等真实可用的生产选择应说明它们服务的本地需求；不得仅凭内部阶段名称暗示治理、投票、领土或冲突机制已经开放。
 - 上位承诺：3.1、FS-5、FS-10；合法工业动作和地理意义上的区域需求仍可作为专业化路径。
 - 专业权威：[`Viewer 分支投影设计`][r18]。
-- 验收：[AC-FIRST-BRANCH-001](#ac-first-branch-001)。
+- 验收：[AC-FIRST-BRANCH-001][r31]。
 
 - 局部专业设计导航：[玩法总纲的分支解释与阶段](../../game/gameplay/gameplay-top-level-design.design.md#branch-explanation)仅接收分支收益、风险/锁定、两个后续 beat 与回访第一动作按既有专业合同解释；当前阶段与真实合法动作保持同义。
 
@@ -526,7 +526,7 @@ Trace ID: O7-REQ-2e82fef6-bbb5-43b6-a7d0-833905e8e8a3
 - 要求：玩家比较、进入下一阶段或完成恢复后，回退可用性、截止条件和解释必须一致。窗口关闭后说明不可回退的原因，保留真实可用的修复、重排或重新定目标路径；已兑现的收益和既有义务不因回退失效或换向而被抹去。状态不足或冲突时不能继续承诺可回退。
 - 上位承诺：3.1、3.2、FS-10、FS-13；路线各自拥有截止条件，本分册不统一所有路线的截止时点。
 - 专业权威：[`Viewer 回退样例与状态边界`][r18]。
-- 验收：[AC-FIRST-BRANCH-002](#ac-first-branch-002)。
+- 验收：[AC-FIRST-BRANCH-002][r30]。
 
 - 局部专业设计导航：[玩法总纲的回退窗口边界](../../game/gameplay/gameplay-top-level-design.design.md#rollback-window)仅接收适用时回退期限、成本与保留/损失收益同义；不可回退或无安全路径必须显式说明。
 
@@ -583,14 +583,14 @@ Trace refs: O7-REQ-2e82fef6-bbb5-43b6-a7d0-833905e8e8a3；声明：[REQ-FIRST-BR
 - FS-5：阶段成果后的方向选择至少说明收益、体验变化、风险或约束和继续游玩的 hook。
 - FS-6：Viewer 与 pure API 分别提供自身入口证据，且二者对权威事实、动作能力和主要因果保持一致。
 - FS-7：首局入口样例能证明主目标包含动作、完成条件和时间或阶段预期，次要目标不干扰当前决策；推荐首个资源目标时可解释其粗粒度价值、可达性与首次持续能力关联而不承诺产出，资源阻塞样例能比较等待、转移与替代路线的主要成本，结束后能进入后引导主目标。
-- FS-8：组合证据分别证明首局信任、最小独立游玩理解、继续游玩的动机与首次持续能力；学习观察按[统一目标](#minimum-independent-play)覆盖分工、主要承诺、结果/阻塞和自主下一决定，不由首厂/首产物或界面教程进度代签。持续能力样例包含可恢复阻塞和后续路线，路线样例说明收益、体验变化、风险或约束、回访理由及适用时的可逆取舍。确定性或模拟性证据可以验证规则和体验结构，但不能单独替代真实留存或受控 provider readiness 的专业验证。
+- FS-8：组合证据分别证明首局信任、最小独立游玩理解、继续游玩的动机与首次持续能力；学习观察按[统一目标][r22]覆盖分工、主要承诺、结果/阻塞和自主下一决定，不由首厂/首产物或界面教程进度代签。持续能力样例包含可恢复阻塞和后续路线，路线样例说明收益、体验变化、风险或约束、回访理由及适用时的可逆取舍。确定性或模拟性证据可以验证规则和体验结构，但不能单独替代真实留存或受控 provider readiness 的专业验证。
 - FS-9：Viewer 与 pure API 分别在 cold start、进行中、重连/续玩以及空快照或被阻塞快照证明同一状态感知的“现在做什么”语义：有效动作，合理但不可用动作的原因，以及解锁或恢复路径；空/阻塞快照必须仍保留可作出的恢复、替代或重新定目标决策。
 - FS-10：首次持续能力后的样例提供 2 至 3 个当前可达的分支类别，并为每项证明即时收益、实质不同的后续两个 beat、约束/风险/锁定与下次会话第一动作；可回退项还证明窗口、代价、保留价值与失去价值。
 - FS-11：代表性早期 quote/preview 样例围绕一个当前主要决策突出一个主导 blocker 或成本，并保留可恢复细节的回看路径；任何损失、锁定、权威移交、不可逆行动或恢复可用性变化均被提升，不会因信息仲裁而遗漏或改变语义。
 - FS-12：首局至首次持续能力的样例以预设引导脊柱建立一个当前主目标和可执行“继续”路径；达成阶段成果后只在 2 至 3 个实质不同方向或玩家主动换向时请求选择，后台作用域/转译/校验/治理/审计只在实质影响当前选择时提供原因和替代路径。
 - <a id="fs-13"></a>FS-13：代表性主动换向样例区分预览、已接受的承诺 / 待决请求与 receipt 支持的已结算结果。无适用权威证据的原请求保持结果尚未确认，不从缺回执推断未生效或确定失败，提交、接受、hold 或排队不能代签目标结算；部分结果已结算时，剩余部分仍按其承诺或待决范围判断。换向、重连、并发或重试不会追溯取消已结算结果、自动迁移旧请求或产生第二次 receipt。新目标独立形成，玩家能读到旧目标的已生效结果、未决义务/风险及取消、等待、恢复或重新规划下一步，且正式入口不会把旧、新目标同时表达为当前主线。
 - FS-14：空、陈旧或冲突状态，以及同时存在多个 blocker 的代表性样例，证明 Viewer 与 pure API 采用相同的状态置信度闸门和主要 blocker 优先级：状态未确认时不提供会改变世界的猜测动作，至少保留真实的复核、恢复、安全停止或重新定目标路径；状态一致时先呈现安全/权利/授权与不可逆后果，再处理可恢复前置和可选信息；同级安全路径可比较且不会被静默合并。状态在展示后变化时，旧动作必须按当前状态重新判断，不得沿用旧资格/成本、静默改道或产生第二次世界效果。
-- FS-15：代表性首局工业 walkthrough 在展示为当前主推荐前，必须先通过 `Starter Industrial Feasibility Gate`，并按[所选 profile 的实际前置](#starter-profile-applicability)，沿工厂就绪、合法输入/电力、排程与实际生产结算逐节点证明玩家动作、完成边界、主 blocker、反馈与恢复；来源获取/精炼、handoff、物流抵达和多输入齐套仅在该配方/profile 明确依赖时验证，不增加 canonical Smelter 的隐藏前置。当前 `production_only` 核验匹配 production receipt、owner-bound 正量铁锭结算、持久首产物里程碑与 Assembler 候选一致，首产物完成仍保持 `produced/undelivered`。闸门只返回 `candidate_available` 或 `no_safe_starter_chain`，后者必须保留 current/target/unknown 证据分类、可行动 blocker、下一动作和复查边界，不得发放免费输入或静默改道。walkthrough 区分 accepted-unstarted、active、produced-but-not-delivered 与适用的 in-transit/delivered/terminal-settled；当前 required 证据保留 production-only 完成不等于交付用途、需求减少或终端奖励，以及重连/重复提交/回放不复制任一 receipt、里程碑或产出的负向验证。当前选定 `production_only` 的正向路径与可恢复阻塞需要 `test_tier_required` 证据；arrival reorder 仅在实际物流前置适用时验证。`terminal-admission` 专题启动后独立核验正向与 production 成功但 delivery 失败/未确认情形，不阻断首产物完成；跨窗口/争用/损耗/适用终端故障与两入口一致性进入 `test_tier_full`。
+- FS-15：代表性首局工业 walkthrough 在展示为当前主推荐前，必须先通过 `Starter Industrial Feasibility Gate`，并按[所选 profile 的实际前置][r20]，沿工厂就绪、合法输入/电力、排程与实际生产结算逐节点证明玩家动作、完成边界、主 blocker、反馈与恢复；来源获取/精炼、handoff、物流抵达和多输入齐套仅在该配方/profile 明确依赖时验证，不增加 canonical Smelter 的隐藏前置。当前 `production_only` 核验匹配 production receipt、owner-bound 正量铁锭结算、持久首产物里程碑与 Assembler 候选一致，首产物完成仍保持 `produced/undelivered`。闸门只返回 `candidate_available` 或 `no_safe_starter_chain`，后者必须保留 current/target/unknown 证据分类、可行动 blocker、下一动作和复查边界，不得发放免费输入或静默改道。walkthrough 区分 accepted-unstarted、active、produced-but-not-delivered 与适用的 in-transit/delivered/terminal-settled；当前 required 证据保留 production-only 完成不等于交付用途、需求减少或终端奖励，以及重连/重复提交/回放不复制任一 receipt、里程碑或产出的负向验证。当前选定 `production_only` 的正向路径与可恢复阻塞需要 `test_tier_required` 证据；arrival reorder 仅在实际物流前置适用时验证。`terminal-admission` 专题启动后独立核验正向与 production 成功但 delivery 失败/未确认情形，不阻断首产物完成；跨窗口/争用/损耗/适用终端故障与两入口一致性进入 `test_tier_full`。
 
 - FS-16：首局成功基线后的单约束配对样例按 2.2.5 记录匹配完成 receipt、变化前后权威事实与未变化条件，分别给出主要 blocker、保留/占用/消费/损失价值、下一安全动作及条件的观察证据；链路完成、理解迁移、继续意愿与提示介入分别判定。缺少适用观察时保持未验证，不以 fixture、代操作或重复确认宣称独立理解。
 
@@ -621,7 +621,7 @@ Trace ID: O7-REQ-f6aebb85-7a07-4e0b-a3cf-f23655f293a2
 | FS-12 | producer_system_designer / gameplay_designer / agent_engineer / runtime_engineer / viewer_engineer / qa_engineer | PRD-GAME-004 / PRD-GAME-007 / PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 单一主目标、预设引导脊柱、继续/分支/换向及仅在实质相关时出现的后台护栏 S6 组合证据 | test_tier_required |
 | FS-13 | producer_system_designer / gameplay_designer / runtime_engineer / agent_engineer / viewer_engineer / qa_engineer | PRD-GAME-004 / PRD-GAME-014 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 换向、重连、并发与重试下的预览/已接受承诺或待决/receipt 支持的已结算结果分类，缺适用证据保持结果尚未确认而非未生效、部分结算不冒充整体完成、旧请求不自动迁移、已结算结果不追溯取消、单次 receipt、新目标独立形成，以及旧义务/风险与下一步的玩家可读性组合证据 | test_tier_full |
 | FS-14 | `五角色联审` | PRD-GAME-004 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_SIMULATOR-001 / PRD-TESTING-003 | `四域基线` | 空/陈旧/冲突状态与多 blocker 的状态置信度闸门、稳定优先级、同级路径比较、展示后重新判断，以及无猜测动作/无静默改道/无第二次效果的 Viewer + pure API 组合证据 | test_tier_full |
-| FS-15 | `五角色联审` | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_RUNTIME-019 / PRD-WORLD_SIMULATOR-047 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/world-simulator/m4/industrial-resource-flow-contract.prd.md`; `doc/testing/prd.md` | 按[profile 适用性](#starter-profile-applicability)固定 Gate 两结果、candidate/snapshot identity、current/target/unknown 与 blocker/恢复/复查；当前 required 核验 Smelter 正向/阻塞、matching receipt/正量铁锭/持久里程碑/Assembler 候选一致、不得伪造 delivery/reward，以及重复/重连/回放单次结果。来源/handoff/物流/多输入及 arrival-order 仅在所选依赖成立时追加；terminal-admission 正向及交付失败/未确认在后续专题独立取证；适用 full 证据核验跨窗口、持久化恢复与 Viewer/pure API 同义。fresh composite runtime + QA evidence 前不作 current claim | test_tier_required + test_tier_full（按 profile 适用性） |
+| FS-15 | `五角色联审` | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_RUNTIME-019 / PRD-WORLD_SIMULATOR-047 / PRD-TESTING-003 | `doc/game/prd.md`; `doc/world-runtime/prd.md`; `doc/world-simulator/m4/industrial-resource-flow-contract.prd.md`; `doc/testing/prd.md` | 按[profile 适用性][r20]固定 Gate 两结果、candidate/snapshot identity、current/target/unknown 与 blocker/恢复/复查；当前 required 核验 Smelter 正向/阻塞、matching receipt/正量铁锭/持久里程碑/Assembler 候选一致、不得伪造 delivery/reward，以及重复/重连/回放单次结果。来源/handoff/物流/多输入及 arrival-order 仅在所选依赖成立时追加；terminal-admission 正向及交付失败/未确认在后续专题独立取证；适用 full 证据核验跨窗口、持久化恢复与 Viewer/pure API 同义。fresh composite runtime + QA evidence 前不作 current claim | test_tier_required + test_tier_full（按 profile 适用性） |
 | FS-16 | `四角色联审` | PRD-GAME-007 / PRD-GAME-012 / PRD-WORLD_RUNTIME-001 / PRD-TESTING-003 | `doc/game/gameplay/gameplay-industrial-representative-execution-walkthrough.prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 2.2.5 单约束配对样例的完成基线、权威变化与保留价值/安全动作合同证据；入口观察分别记录理解、续玩意愿与提示介入，沿 testing 既有层级独立给出结论 | test_tier_required（合同） + test_tier_full（适用入口组合）；playability 独立 |
 
 具体字段矩阵、测试命令与历史 verdict 不复制到本分册。当前样本按[配对设计的分项验证](first-session-and-continuation.design.md#val-first-decision-sample)分别记录操作正确性、玩家理解、经营选择、Agent 主体感与继续/回访意愿；给玩家目标和必要情境，不给按钮名称或点击路径，提示/代操作前后分别记录。固定脚本、fixture、内容量和 Agent 自报不代签自主理解或真人留存。
@@ -632,7 +632,7 @@ Trace ID: O7-REQ-f6aebb85-7a07-4e0b-a3cf-f23655f293a2
 | --- | --- | --- | --- |
 | REQ-FIRST-INDUSTRIAL-001 | 2.2.2、FS-7、FS-15 | AC-FIRST-INDUSTRIAL-001/002 | 根 PRD starter feasibility、`doc/game`、M4 |
 | REQ-FIRST-INDUSTRIAL-002 | 2.2.1、FS-1、FS-15、profile completion boundary | AC-FIRST-INDUSTRIAL-001 | gameplay industrial walkthrough、starter completion profile |
-| REQ-FIRST-INDUSTRIAL-003 | 按[profile 依赖](#starter-profile-applicability)适用的原料准备子循环、FS-15 | AC-FIRST-INDUSTRIAL-001/002（适用时） | M4 工业资源流转合同 |
+| REQ-FIRST-INDUSTRIAL-003 | 按[profile 依赖][r20]适用的原料准备子循环、FS-15 | AC-FIRST-INDUSTRIAL-001/002（适用时） | M4 工业资源流转合同 |
 | REQ-FIRST-INDUSTRIAL-004 | walkthrough 四类阶段、profile completion boundary、FS-3/4/15 | AC-FIRST-INDUSTRIAL-001/005 | gameplay/runtime 结算合同 |
 | REQ-FIRST-INDUSTRIAL-005 | 子循环、Gate、FS-13/15 | AC-FIRST-INDUSTRIAL-003 | runtime/Agent/Viewer authority |
 | REQ-FIRST-INDUSTRIAL-006 | 2.2.1/2.2.2、FS-2/7/15 | AC-FIRST-INDUSTRIAL-002 | gameplay/M4/runtime authority |
@@ -652,20 +652,20 @@ Trace ID: O7-REQ-f6aebb85-7a07-4e0b-a3cf-f23655f293a2
 ## 全量语义追踪
 
 <a id="first-session-semantic-trace-defaults"></a>
-> **表注：** 下表 `REQ-FIRST-INDUSTRIAL-001`～`008` 各行默认由 `producer_system_designer` 主责（标 `同表首`），以 [game/prd](../../game/prd.md#3-player-facing-authority-boundary) 为主责切点并共同联合 [`gameplay-top-level-design.prd.md`][r1] 及各 REQ 所列专业权威取证；`验证证据` 列标 `同表首追踪要求` 的行均核对本专题对应 REQ、AC、配对 design 与专业 authority 的可导航追踪证据。`REQ-FIRST-BRANCH-*` 各行默认由 `gameplay_designer` / `viewer_engineer` / `qa_engineer` 联审。
+> **表注：** 下表 `REQ-FIRST-INDUSTRIAL-001`～`008` 各行默认由 `producer_system_designer` 主责（标 `同表首`），以 [game/prd][r19] 为主责切点并共同联合 [`gameplay-top-level-design.prd.md`][r1] 及各 REQ 所列专业权威取证；`验证证据` 列标 `同表首追踪要求` 的行均核对本专题对应 REQ、AC、配对 design 与专业 authority 的可导航追踪证据。`REQ-FIRST-BRANCH-*` 各行默认由 `gameplay_designer` / `viewer_engineer` / `qa_engineer` 联审。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-FIRST-INDUSTRIAL-001](#req-first-industrial-001) / [AC-FIRST-INDUSTRIAL-001](#ac-first-industrial-001)、[AC-FIRST-INDUSTRIAL-002](#ac-first-industrial-002) | 同表首 | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-FIRST-INDUSTRIAL-002](#req-first-industrial-002) / [AC-FIRST-INDUSTRIAL-001](#ac-first-industrial-001) | 同表首 | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-FIRST-INDUSTRIAL-003](#req-first-industrial-003) / [AC-FIRST-INDUSTRIAL-001](#ac-first-industrial-001)、[AC-FIRST-INDUSTRIAL-002](#ac-first-industrial-002) | 同表首 | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-FIRST-INDUSTRIAL-004](#req-first-industrial-004) / [AC-FIRST-INDUSTRIAL-001](#ac-first-industrial-001)、[AC-FIRST-INDUSTRIAL-005](#ac-first-industrial-005) | 同表首 | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-FIRST-INDUSTRIAL-005](#req-first-industrial-005) / [AC-FIRST-INDUSTRIAL-003](#ac-first-industrial-003) | 同表首 | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-FIRST-INDUSTRIAL-006](#req-first-industrial-006) / [AC-FIRST-INDUSTRIAL-002](#ac-first-industrial-002) | 同表首 | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-FIRST-INDUSTRIAL-007](#req-first-industrial-007) / [AC-FIRST-INDUSTRIAL-004](#ac-first-industrial-004) | 同表首 | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-FIRST-INDUSTRIAL-008](#req-first-industrial-008) / [AC-FIRST-INDUSTRIAL-004](#ac-first-industrial-004) | 同表首 | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-FIRST-BRANCH-001](#req-first-branch-001) / [AC-FIRST-BRANCH-001](#ac-first-branch-001) | 同表首三角色 | [`Viewer 分支投影设计`](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#branch-preview-consistency) | 主指引与各分支的阶段同义、真实动作过滤及本地用途回归；各入口体验证据独立 | `test_tier_required`；适用入口体验 `test_tier_full` |
-| [REQ-FIRST-BRANCH-002](#req-first-branch-002) / [AC-FIRST-BRANCH-002](#ac-first-branch-002) | 同表首三角色 | [`Viewer 回退状态设计`](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#branch-preview-consistency) | 同一路线截止前、边界、修复后与完成态的正反例；样例与真实世界证据分开 | `test_tier_required`；真实入口适用时 `test_tier_full` |
+| [REQ-FIRST-INDUSTRIAL-001][r28] / [AC-FIRST-INDUSTRIAL-001][r23]、[AC-FIRST-INDUSTRIAL-002][r24] | 同表首 | [game/prd][r19] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-FIRST-INDUSTRIAL-002](#req-first-industrial-002) / [AC-FIRST-INDUSTRIAL-001][r23] | 同表首 | [game/prd][r19] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-FIRST-INDUSTRIAL-003](#req-first-industrial-003) / [AC-FIRST-INDUSTRIAL-001][r23]、[AC-FIRST-INDUSTRIAL-002][r24] | 同表首 | [game/prd][r19] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-FIRST-INDUSTRIAL-004][r27] / [AC-FIRST-INDUSTRIAL-001][r23]、[AC-FIRST-INDUSTRIAL-005](#ac-first-industrial-005) | 同表首 | [game/prd][r19] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-FIRST-INDUSTRIAL-005](#req-first-industrial-005) / [AC-FIRST-INDUSTRIAL-003](#ac-first-industrial-003) | 同表首 | [game/prd][r19] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-FIRST-INDUSTRIAL-006][r26] / [AC-FIRST-INDUSTRIAL-002][r24] | 同表首 | [game/prd][r19] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-FIRST-INDUSTRIAL-007](#req-first-industrial-007) / [AC-FIRST-INDUSTRIAL-004][r29] | 同表首 | [game/prd][r19] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-FIRST-INDUSTRIAL-008][r25] / [AC-FIRST-INDUSTRIAL-004][r29] | 同表首 | [game/prd][r19] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-FIRST-BRANCH-001](#req-first-branch-001) / [AC-FIRST-BRANCH-001][r31] | 同表首三角色 | [`Viewer 分支投影设计`](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#branch-preview-consistency) | 主指引与各分支的阶段同义、真实动作过滤及本地用途回归；各入口体验证据独立 | `test_tier_required`；适用入口体验 `test_tier_full` |
+| [REQ-FIRST-BRANCH-002](#req-first-branch-002) / [AC-FIRST-BRANCH-002][r30] | 同表首三角色 | [`Viewer 回退状态设计`](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#branch-preview-consistency) | 同一路线截止前、边界、修复后与完成态的正反例；样例与真实世界证据分开 | `test_tier_required`；真实入口适用时 `test_tier_full` |
 
 [fs-url-1]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/starter_industrial_outcome.rs#L11-L58
 [fs-url-2]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/state/starter_industrial.rs#L155-L200
@@ -688,3 +688,16 @@ Trace ID: O7-REQ-f6aebb85-7a07-4e0b-a3cf-f23655f293a2
 [r16]: https://github.com/nil-studio/oasis7/pull/10094
 [r17]: ../player-entry-distribution/prd.md#player-session-authorization-continuity
 [r18]: ../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#branch-preview-consistency
+[r19]: ../../game/prd.md#3-player-facing-authority-boundary
+[r20]: #starter-profile-applicability
+[r21]: ../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#starter-plan-interaction
+[r22]: #minimum-independent-play
+[r23]: #ac-first-industrial-001
+[r24]: #ac-first-industrial-002
+[r25]: #req-first-industrial-008
+[r26]: #req-first-industrial-006
+[r27]: #req-first-industrial-004
+[r28]: #req-first-industrial-001
+[r29]: #ac-first-industrial-004
+[r30]: #ac-first-branch-002
+[r31]: #ac-first-branch-001

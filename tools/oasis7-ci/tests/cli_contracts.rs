@@ -22,6 +22,7 @@ mod test_bundle_contracts;
 mod verify_gate_contracts;
 mod cargo_target_cache_cli;
 mod maint_and_compile_gate;
+mod phase4_atomic_multicore;
 mod workspace_cache_contracts;
 
 use std::fs;

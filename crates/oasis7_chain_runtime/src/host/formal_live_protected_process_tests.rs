@@ -6,15 +6,6 @@
 //! oracle is a test simulation and does not prove HSM custody or fault domains.
 use super::*;
 use ed25519_dalek::{Signature, SigningKey, Verifier, VerifyingKey};
-use oasis7_world_service::{
-    authority::sign_read_request,
-    client::{
-        FormalReadTrustConfigV1, RemoteWorldServiceClient, WorldServiceClientConfig,
-        WorldServicePort,
-    },
-    correlation, game_task,
-    wire::WorldServicePayloadV1,
-};
 use oasis7_agent_api::game::{DecimalU64, GAME_TASK_CREATE_DOMAIN, GameTaskCreateV1};
 use oasis7_client_api::world_service::{
     ReadWorldViewRequest, SubmitIntentRequest, SubmitObservation, WORLD_SERVICE_CONTRACT_VERSION,
@@ -32,6 +23,15 @@ use oasis7_runtime::{
     ModuleLimits, ModuleManifest, ModuleRole, ModuleSubscription, ModuleSubscriptionStage,
     PolicySet, ProposalDecision, SchedulerPolicyV1, WorldState, blake3_hex,
 };
+use oasis7_world_service::{
+    authority::sign_read_request,
+    client::{
+        FormalReadTrustConfigV1, RemoteWorldServiceClient, WorldServiceClientConfig,
+        WorldServicePort,
+    },
+    correlation, game_task,
+    wire::WorldServicePayloadV1,
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -45,7 +45,7 @@ use std::{
 mod attempt_release_tests;
 #[path = "formal_live_protected_availability_tests.rs"]
 mod availability_tests;
-#[path = "../../../oasis7_runtime/tests/common/mod.rs"]
+#[path = "formal_live_test_artifact_identity.rs"]
 pub(crate) mod common;
 #[path = "formal_live_protected_crash_tests.rs"]
 mod crash_tests;
@@ -424,8 +424,13 @@ fn run_protected_runtime_fixture(
     )?;
     let (mut world, module_emits_initial) =
         snapshot_and_restore_fixture_world(world, &identity, genesis_mode)?;
-    if matches!(fixture_case, FixtureCase::GovernedParticipant | FixtureCase::RegisteredSurvivor) {
-        oracle_support::survivor_tests::governed_participant::install_genesis_policy(&mut world, &identity)?;
+    if matches!(
+        fixture_case,
+        FixtureCase::GovernedParticipant | FixtureCase::RegisteredSurvivor
+    ) {
+        oracle_support::survivor_tests::governed_participant::install_genesis_policy(
+            &mut world, &identity,
+        )?;
     }
 
     let mut definition = seed_anchor.authority().definition().clone();
@@ -689,7 +694,10 @@ fn run_protected_runtime_fixture(
         genesis_digest: identity.genesis_digest.clone(),
     };
     let owner_request = if fixture_case == FixtureCase::RegisteredSurvivor {
-        oracle_support::survivor_tests::governed_participant::registration_request(&world, &world_identity)?
+        oracle_support::survivor_tests::governed_participant::registration_request(
+            &world,
+            &world_identity,
+        )?
     } else if genesis_mode {
         request_for_first_agent(&owner_key, &world_identity)?
     } else {
@@ -708,8 +716,12 @@ fn run_protected_runtime_fixture(
         max_response_bytes: 16 * 1024 * 1024,
     };
     let registered_scope = if fixture_case == FixtureCase::RegisteredSurvivor {
-        Some(oracle_support::survivor_tests::governed_participant::registered_scope(&owner_request)?)
-    } else { None };
+        Some(
+            oracle_support::survivor_tests::governed_participant::registered_scope(&owner_request)?,
+        )
+    } else {
+        None
+    };
     let owner_client_config = || {
         let mut config = client_config();
         config.scope_id = if genesis_mode {
@@ -748,7 +760,10 @@ fn run_protected_runtime_fixture(
             &owner_request,
             module_emits_initial,
             oracle_support::survivor_tests::SurvivorResources {
-                governed_participant: matches!(fixture_case, FixtureCase::GovernedParticipant | FixtureCase::RegisteredSurvivor),
+                governed_participant: matches!(
+                    fixture_case,
+                    FixtureCase::GovernedParticipant | FixtureCase::RegisteredSurvivor
+                ),
                 primary_child,
                 replica_child,
                 pdir,

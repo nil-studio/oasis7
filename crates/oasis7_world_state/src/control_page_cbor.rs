@@ -725,7 +725,6 @@ pub use reader::{ControlPageData, ControlRecordDataCompletion};
 #[path = "control_page_tests.rs"]
 mod tests;
 
-// dark: #9169
 #[path = "control_page_protected.rs"]
 mod protected;
 pub use protected::{ControlBudgetFloor, RestrictedControlWork};

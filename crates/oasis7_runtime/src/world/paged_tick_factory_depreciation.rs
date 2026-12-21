@@ -874,6 +874,73 @@ fn prepare_batch<'a, C: FnMut() -> bool>(
     Ok(batch)
 }
 
+/// Metered active-job collector over [`ControlPageContext`] for `factory-wear`
+/// rule-plan shadow freezing (#9175), preserving identical work and memory
+/// accounting to [`prepare_batch`]'s `add_pending_workload` and
+/// `add_manufacturing_workload`.
+#[allow(dead_code)] // dark: #9175
+pub(in crate::world) fn collect_paid_active_jobs_by_embedded_factory_id<'a, C: FnMut() -> bool>(
+    world: &'a World,
+    factories: &FactoryRows<'a>,
+    now: u64,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(BTreeMap<String, i64>, MemoryReservation), PagedActionError> {
+    ctx.qualify_owned_control_allocations()?;
+    ctx.charge_work(2, 0)?;
+    let pending_count = world
+        .state
+        .pending_recipe_jobs
+        .len()
+        .checked_add(factories.recipes.pending_len())
+        .ok_or_else(invalid)?;
+    let order_count = world
+        .state
+        .world_rules
+        .as_ref()
+        .map_or(0, |rules| rules.agent_orders.len());
+    let maximum_entries = pending_count
+        .checked_add(order_count)
+        .ok_or(PagedActionError::Invalid("tick workload entries"))?;
+    let mut jobs = ActiveJobs::new(maximum_entries, ctx)?;
+    add_pending_workload(
+        &mut jobs,
+        maximum_entries,
+        &world.state,
+        &factories.recipes,
+        ctx,
+    )?;
+    add_manufacturing_workload(world, factories, &mut jobs, maximum_entries, now, ctx)?;
+
+    let string_bytes = jobs
+        .counts
+        .keys()
+        .try_fold(0usize, |acc, k| acc.checked_add(k.len()))
+        .ok_or_else(invalid)?;
+    let node_bytes = if jobs.counts.is_empty() {
+        0
+    } else {
+        requested_btree_bytes::<String, i64>(jobs.counts.len()).ok_or_else(invalid)?
+    };
+    let owned_bytes = size_of::<BTreeMap<String, i64>>()
+        .checked_add(node_bytes)
+        .and_then(|n| n.checked_add(string_bytes))
+        .ok_or_else(invalid)?;
+    ctx.charge_work(
+        checked_u64(jobs.counts.len().saturating_add(1))?,
+        checked_u64(owned_bytes)?,
+    )?;
+    let owned_fee = ctx
+        .memory_budget()
+        .reserve(owned_bytes, MemoryClass::Ordinary)?;
+    let mut owned = BTreeMap::new();
+    for (&factory_id, &count) in &jobs.counts {
+        owned.insert(factory_id.to_owned(), count);
+    }
+    jobs.prepay_drop(ctx)?;
+    drop(jobs);
+    Ok((owned, owned_fee))
+}
+
 /// Provenance for the indexed journal port: only the paid prologue constructs it.
 // dark: #8600
 pub(in crate::world) struct NativeFactoryDepreciationEvent(OwnedTickEvent);
@@ -958,7 +1025,6 @@ where
         maximum: usize,
     ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, EventRouteFailure> {
         let mut frame = self;
-        let control = frame.control;
         let start = frame
             .commands
             .stage
@@ -999,16 +1065,25 @@ where
 
         // The existing continuing context polls on both sides. An empty
         // prologue goes through the same last check, not an inferred phase.
-        frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
+        frame.finish_before_fifo(with_modules).map_err(Into::into)
+    }
+
+    pub(super) fn finish_before_fifo(
+        self,
+        with_modules: bool,
+    ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, PagedActionError> {
+        let control = self.control;
+        self.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
         let guard = control.with_io(|tx, _, _, _| tx.guard());
         Ok(TickBeforeFifo {
-            frame,
+            frame: self,
             with_modules,
             guard,
         })
     }
 
-    fn publish_depreciation(
+    #[allow(dead_code)] // dark: #9175
+    pub(super) fn publish_depreciation(
         &mut self,
         body: OwnedTickDomainEvent,
         maximum: usize,

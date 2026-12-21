@@ -471,6 +471,74 @@ impl<'a, B: PaidControlBacking> PaidRuleBudgetScope<'a, B> {
         self.ledger = next;
         Ok(actual)
     }
+
+    /// Attempt to reserve `upper` on the shared logical ledger for a parallel
+    /// wave call. When `has_unsettled_earlier` is true and logical capacity is
+    /// temporarily held by an earlier unsettled call (`PortError::Limit`),
+    /// returns `Ok(false)` without poisoning the continuing control context so
+    /// the scheduler can return `ParallelAdmit::WaitForEarlier`.
+    pub(in crate::world) fn try_reserve_parallel_logical(
+        &mut self,
+        stop: &AtomicBool,
+        upper: LogicalUsage,
+        has_unsettled_earlier: bool,
+    ) -> Result<bool, PaidRuleBudgetError> {
+        if stop.load(Ordering::Acquire) {
+            return self.ctx.contribute(|_| Err(PortError::Cancelled.into()));
+        }
+        self.ctx.charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
+        let _scratch = self.ctx.reserve_ordinary(COUNTER_BYTES)?;
+        if stop.load(Ordering::Acquire) {
+            return self.ctx.contribute(|_| Err(PortError::Cancelled.into()));
+        }
+        let mut next = self.ledger;
+        match next.reserve(upper) {
+            Ok(()) => {
+                self.ledger = next;
+                Ok(true)
+            }
+            Err(PortError::Limit) if has_unsettled_earlier => Ok(false),
+            Err(err) => self.ctx.contribute(|_| Err(err.into())),
+        }
+    }
+
+    /// Settle a previously admitted parallel call's `upper` reservation with
+    /// verified `actual` usage in strict declaration order.
+    pub(in crate::world) fn settle_parallel_logical(
+        &mut self,
+        stop: &AtomicBool,
+        upper: LogicalUsage,
+        actual: LogicalUsage,
+    ) -> Result<(), PaidRuleBudgetError> {
+        if stop.load(Ordering::Acquire) {
+            return self.ctx.contribute(|_| Err(PortError::Cancelled.into()));
+        }
+        let mut next = self.ledger;
+        self.ctx.contribute(|ctx| {
+            ctx.charge_work(COUNTER_WORK, 0)?;
+            next.settle(upper, actual)?;
+            Ok::<_, PaidRuleBudgetError>(())
+        })?;
+        if stop.load(Ordering::Acquire) {
+            return self.ctx.contribute(|_| Err(PortError::Cancelled.into()));
+        }
+        self.ledger = next;
+        Ok(())
+    }
+
+    /// Release an unspent or aborted parallel call's `upper` reservation
+    /// (`outstanding -= upper`, `used += 0`) during failure cleanup.
+    pub(in crate::world) fn release_parallel_logical(&mut self, upper: LogicalUsage) {
+        let _ = self.ctx.charge_work(COUNTER_WORK, 0);
+        let mut next = self.ledger;
+        if next.settle(upper, LogicalUsage::default()).is_ok() {
+            self.ledger = next;
+        }
+    }
+
+    pub(in crate::world) fn backing_mut(&mut self) -> &mut B {
+        self.ctx
+    }
 }
 
 #[path = "paid_rule_terminal_budget.rs"]
@@ -481,10 +549,50 @@ pub(in crate::world) mod terminal;
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-// dark: #9173. Capability-gated runtime rule-plan budget adapter before F5 pre-FIFO wiring.
+// dark: #9175. Capability-gated runtime rule-plan budget adapter before production cutover.
 #[allow(dead_code)]
 #[path = "paid_rule_runtime_adapter.rs"]
 pub(in crate::world) mod runtime_adapter;
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #9175. Capability-gated multi-group serial RulePlan evidence and floor backing.
+#[allow(dead_code)]
+#[path = "paid_rule_plan_evidence.rs"]
+pub(in crate::world) mod plan_evidence;
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #9175. Capability-gated multi-group serial RulePlan host before production cutover.
+#[allow(dead_code)]
+#[path = "paid_rule_plan_host.rs"]
+pub(in crate::world) mod plan_host;
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #9175. Capability-gated bounded parallel rule-plan runner over SpawnedMeteredWorkerV1.
+#[allow(dead_code)]
+#[path = "paid_rule_parallel_adapter.rs"]
+pub(in crate::world) mod parallel_adapter;
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #9175. Capability-gated multi-group parallel RulePlan host for full-tick benchmarking and cutover readiness.
+#[allow(dead_code)]
+#[path = "paid_rule_plan_parallel_host.rs"]
+pub(in crate::world) mod parallel_plan_host;
 
 #[cfg(test)]
 mod tests {

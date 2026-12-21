@@ -25,7 +25,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 
 try:
     import tomllib
@@ -45,6 +45,15 @@ ATTR_KEEP_DEAD_CODE_RE = re.compile(
 PLACEHOLDER_KEEP_REASONS = frozenset(
     {"todo", "tbd", "fixme", "none", "n/a", "na", "wip", "temp", "temporary"}
 )
+POST_MERGE_CLOSED_ISSUE_WARN_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
+
+
+def resolve_closed_issue_policy(policy: str, event_name: str = "") -> str:
+    if policy in ("error", "warn"):
+        return policy
+    if policy != "auto":
+        raise RustHygieneError(f"invalid closed-issue policy `{policy}` (expected auto, error, or warn)")
+    return "warn" if event_name.strip().lower() in POST_MERGE_CLOSED_ISSUE_WARN_EVENTS else "error"
 
 
 def _is_meaningful_keep_reason(raw_reason: str) -> bool:
@@ -392,7 +401,10 @@ def check_allow_dead_code_comments(
     github_repo: str = "",
     github_token: str | None = None,
     issue_fetcher: Callable[[str, int, str | None], tuple[str, str]] | None = None,
+    closed_issue_policy: str = "error",
 ) -> list[str]:
+    if closed_issue_policy not in ("error", "warn"):
+        raise RustHygieneError(f"invalid closed_issue_policy `{closed_issue_policy}` (expected error or warn)")
     for rev in (base, head):
         verify = subprocess.run(
             ["git", "-C", str(repo_root), "rev-parse", "--verify", f"{rev}^{{commit}}"],
@@ -539,12 +551,20 @@ def check_allow_dead_code_comments(
                 statuses.append((num, status, detail))
             if any(st in ("open", "warn") for _, st, _ in statuses):
                 continue
-            code_map = {
-                "not_found": f"{prefix}_ISSUE_NOT_FOUND",
-                "closed": f"{prefix}_ISSUE_CLOSED",
-                "is_pr": f"{prefix}_REF_IS_PR",
-            }
-            first_num, first_st, first_detail = statuses[0]
+            if closed_issue_policy == "warn" and all(st == "closed" for _, st, _ in statuses):
+                c_num, _, c_detail = statuses[0]
+                print(
+                    f"check-rust-hygiene: WARN: {rel_file}:{line_no} | {prefix}_ISSUE_CLOSED | "
+                    f"Post-merge range retains #{c_num} ({c_detail}); retire or replace with an OPEN tracking issue.",
+                    file=sys.stderr,
+                )
+                continue
+            code_map = {"not_found": f"{prefix}_ISSUE_NOT_FOUND", "closed": f"{prefix}_ISSUE_CLOSED", "is_pr": f"{prefix}_REF_IS_PR"}
+            first_num, first_st, first_detail = (
+                next(((n, s, d) for n, s, d in statuses if s != "closed"), statuses[0])
+                if closed_issue_policy == "warn"
+                else statuses[0]
+            )
             err_code = code_map.get(first_st, f"{prefix}_INVALID_ISSUE")
             violations.append(
                 f"{rel_file}:{line_no} | {err_code} | "
@@ -732,31 +752,23 @@ def check_workspace_allow_dead_code(
     return violations
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = None) -> int:
+    env = os.environ if environ is None else environ
     parser = argparse.ArgumentParser(description="Check Rust workspace hygiene.")
     parser.add_argument("--repo-root", default=".", help="Repository root directory")
     parser.add_argument("--base", default=None, help="Optional git base ref for diff checks")
     parser.add_argument("--head", default=None, help="Optional git head ref for diff checks")
+    parser.add_argument("--check-github-issues", action="store_true", help="Verify `#<issue>` references via GitHub API")
+    parser.add_argument("--github-repo", default=None, help="GitHub owner/repo slug (defaults to $GITHUB_REPOSITORY)")
     parser.add_argument(
-        "--check-github-issues",
-        action="store_true",
-        help="Verify that newly added allow(dead_code) `#<issue>` references are OPEN non-PR issues via GitHub API",
+        "--closed-issue-policy",
+        choices=("auto", "error", "warn"),
+        default="auto",
+        help="Closed-issue policy for --base..--head diffs: auto blocks PR/local checks and warns on push/schedule/workflow_dispatch",
     )
-    parser.add_argument(
-        "--github-repo",
-        default=os.environ.get("GITHUB_REPOSITORY", ""),
-        help="GitHub owner/repo slug for --check-github-issues (defaults to $GITHUB_REPOSITORY)",
-    )
-    parser.add_argument(
-        "--audit-dark-markers",
-        action="store_true",
-        help="Audit all non-test workspace `// dark:` markers and `#[allow(dead_code)]` issue references (verifying OPEN state when --check-github-issues is set)",
-    )
-    parser.add_argument(
-        "--audit-allow-dead-code",
-        action="store_true",
-        help="Audit all non-test workspace `#[allow(...dead_code...)]` attributes (verifying OPEN state when --check-github-issues is set)",
-    )
+    parser.add_argument("--event-name", default=None, help="CI event name override for --closed-issue-policy=auto (defaults to $GITHUB_EVENT_NAME)")
+    parser.add_argument("--audit-dark-markers", action="store_true", help="Audit all non-test workspace `// dark:` markers")
+    parser.add_argument("--audit-allow-dead-code", action="store_true", help="Audit all non-test workspace `#[allow(...dead_code...)]` attributes")
     args = parser.parse_args(argv)
 
     if bool(args.base) != bool(args.head):
@@ -768,35 +780,39 @@ def main(argv: list[str] | None = None) -> int:
         print(f"check-rust-hygiene: ERROR: repository root does not exist: {repo_root}", file=sys.stderr)
         return 2
 
+    github_repo = args.github_repo if args.github_repo is not None else env.get("GITHUB_REPOSITORY", "")
+    event_name = args.event_name if args.event_name is not None else env.get("GITHUB_EVENT_NAME", "")
+    token = env.get("GITHUB_TOKEN") or env.get("GH_TOKEN")
     orphans = check_orphan_rust_files(repo_root)
     violations: list[str] = []
     if args.base and args.head:
         try:
+            closed_policy = resolve_closed_issue_policy(args.closed_issue_policy, event_name)
             violations = check_allow_dead_code_comments(
                 repo_root,
                 args.base,
                 args.head,
                 check_github_issues=args.check_github_issues,
-                github_repo=args.github_repo,
-                github_token=os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+                github_repo=github_repo,
+                github_token=token,
+                closed_issue_policy=closed_policy,
             )
         except RustHygieneError as exc:
             print(f"check-rust-hygiene: ERROR: {exc}", file=sys.stderr)
             return 2
 
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if args.audit_dark_markers:
         violations.extend(
             check_workspace_dark_markers(
                 repo_root,
-                github_repo=args.github_repo if args.check_github_issues else "",
+                github_repo=github_repo if args.check_github_issues else "",
                 github_token=token,
             )
         )
     ws_dead_code_violations = check_workspace_allow_dead_code(
         repo_root,
         github_repo=(
-            args.github_repo
+            github_repo
             if (args.check_github_issues and (args.audit_dark_markers or args.audit_allow_dead_code))
             else ""
         ),

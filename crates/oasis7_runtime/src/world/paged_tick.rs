@@ -144,6 +144,25 @@ pub(in crate::world) enum SystemTailEvent {
 }
 #[path = "paged_tick_rule_frame.rs"]
 mod rule_frame;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+// dark: #9175. Capability-gated multi-group serial RulePlan pre-FIFO prologue.
+#[allow(dead_code)]
+#[path = "paged_tick_rule_plan.rs"]
+pub(in crate::world) mod rule_plan;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime",
+    any(test, feature = "test-support")
+))]
+// dark: #9175. Deterministic full-tick RulePlan Release benchmark harness.
+#[allow(dead_code)]
+#[path = "paged_tick_rule_plan_bench.rs"]
+pub(in crate::world) mod rule_plan_bench;
 #[path = "paged_tick_rule_settlement.rs"]
 mod rule_settlement;
 #[path = "paged_tick_starter_claims.rs"]

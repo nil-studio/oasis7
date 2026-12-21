@@ -45,6 +45,11 @@ _POL_MOD = importlib.util.module_from_spec(_POL_SPEC)
 _POL_SPEC.loader.exec_module(_POL_MOD)
 
 
+_BIN_RES_SPEC = importlib.util.spec_from_file_location('_oasis7_bin_resolver', _REPO_ROOT / 'scripts/governance/ci_gate/binary_resolver.py')
+_BIN_RES_MOD = importlib.util.module_from_spec(_BIN_RES_SPEC)
+_BIN_RES_SPEC.loader.exec_module(_BIN_RES_MOD)
+
+
 def _oasis7_ci_bin() -> Path:
     global _BIN_CACHE
     env_bin = os.environ.get('OASIS7_CI_BIN')
@@ -52,16 +57,7 @@ def _oasis7_ci_bin() -> Path:
         return Path(env_bin)
     if _BIN_CACHE is not None and _BIN_CACHE.is_file():
         return _BIN_CACHE
-    for cand in (*(Path(f'/opt/oasis7-ci/{v}/bin/oasis7-ci') for v in ('1.5.0', '1.4.0', '1.3.0')),
-                 _REPO_ROOT / 'tools/oasis7-ci/target/release/oasis7-ci',
-                 _REPO_ROOT / 'tools/oasis7-ci/target/debug/oasis7-ci'):
-        if cand.is_file():
-            _BIN_CACHE = cand
-            return cand
-    _SUBPROCESS_RUN(['cargo', 'build', '--manifest-path', str(_REPO_ROOT / 'tools/oasis7-ci/Cargo.toml'),
-                     '--target-dir', str(_REPO_ROOT / 'tools/oasis7-ci/target'),
-                     '--locked', '--offline'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    _BIN_CACHE = _REPO_ROOT / 'tools/oasis7-ci/target/debug/oasis7-ci'
+    _BIN_CACHE = _BIN_RES_MOD.resolve_policy_oasis7_ci_bin(_REPO_ROOT, subprocess_run=_SUBPROCESS_RUN)
     return _BIN_CACHE
 
 

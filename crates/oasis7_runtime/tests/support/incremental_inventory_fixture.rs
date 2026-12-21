@@ -1,7 +1,7 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
 #![allow(dead_code, unused_imports)]
 
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
+use oasis7_distfs_incremental::incremental_page_store::{IncrementalPageStore, PageIoBudget};
 use oasis7_formal_protocol::incremental_state::STATE_ROOT_BYTES;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use oasis7_world_incremental::incremental_inventory_genesis::InventoryGenesisSummaryV1;

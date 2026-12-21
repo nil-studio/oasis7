@@ -533,7 +533,7 @@ pub(in crate::world) mod raw_command_worker_tests;
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-// dark: #9173. Capability-gated runtime rule-plan budget adapter source before production cutover.
+// dark: #9175. Capability-gated runtime rule-plan budget adapter source before production cutover.
 #[allow(dead_code)]
 #[path = "paid_rule_call_budget.rs"]
 pub(in crate::world) mod rule_call_budget;
@@ -541,3 +541,13 @@ pub(in crate::world) mod rule_call_budget;
 #[cfg(test)]
 #[path = "paged_mixed_frame_tests.rs"]
 mod mixed_frame_tests;
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime",
+    any(test, feature = "test-support")
+))]
+pub use commands::authorization::tick::rule_plan_bench::{
+    RulePlanBenchRunConfig, run_full_tick_rule_plan_benchmark_to_json,
+};

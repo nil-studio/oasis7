@@ -59,6 +59,13 @@ pub use regex_batch::{
     REGEX_RESPONSE_HEADER_BYTES_V2, RegexDiagnosticV2, RegexProbeV1, RegexResultsV1,
     RegexWorkerErrorV1, RegexWorkerErrorV2,
 };
+#[path = "bounded_worker_observation.rs"]
+pub mod observation;
+pub use observation::{
+    BoundedWorkerObservationGuardV1, BoundedWorkerObservationSnapshotV1,
+    LinuxWorkerRssObservationV1, enable_bounded_worker_observation_v1, sample_linux_process_rss_v1,
+    snapshot_bounded_worker_observation_v1, try_reset_self_vm_hwm_v1,
+};
 
 pub struct WorkerLimitsV1 {
     pub address_space_bytes: u64,
@@ -607,6 +614,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
+    let obs_prep_start = observation::is_enabled().then(Instant::now);
     let directory = Directory(std::env::temp_dir().join(format!(
         "oasis7-worker-{}-{}",
         std::process::id(),
@@ -671,6 +679,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
             "worker request flush",
         )
     })?;
+    let req_wire_bytes = request_max.saturating_sub(writer.left);
     #[cfg(feature = "wasmtime")]
     let request_hash: Option<[u8; 32]> =
         writer.digest.take().map(|digest| digest.finalize().into());
@@ -780,7 +789,10 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
             let _ = self.0.wait();
         }
     }
-    let mut process = Process(command.spawn().map_err(|_| {
+    let spawn_res = command.spawn();
+    let prep_ns = obs_prep_start.map_or(0, |t| t.elapsed().as_nanos() as u64);
+    observation::record_spawn(false, spawn_res.is_ok(), req_wire_bytes, prep_ns);
+    let mut process = Process(spawn_res.map_err(|_| {
         failure(
             r,
             ModuleCallErrorCode::SandboxUnavailable,
@@ -788,161 +800,104 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         )
     })?);
     let start = Instant::now();
-    let status = loop {
-        if !work(1, 0) {
+    let mut resp_wire_bytes = 0u64;
+    let post_spawn = (|| -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
+        let status =
+            loop {
+                if !work(1, 0) {
+                    return Err(failure(
+                        r,
+                        ModuleCallErrorCode::Interrupted,
+                        "worker poll work",
+                    ));
+                }
+                if host.cancelled.load(Ordering::Acquire) || cancelled() {
+                    return Err(failure(
+                        r,
+                        ModuleCallErrorCode::Interrupted,
+                        "worker cancelled",
+                    ));
+                }
+                if start.elapsed() >= Duration::from_millis(host.limits.wall_time_ms) {
+                    return Err(failure(
+                        r,
+                        ModuleCallErrorCode::Timeout,
+                        "worker wall deadline",
+                    ));
+                }
+                if let Some(status) = process.0.try_wait().map_err(|_| {
+                    failure(r, ModuleCallErrorCode::SandboxUnavailable, "worker wait")
+                })? {
+                    break status;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            };
+        if !status.success() {
             return Err(failure(
                 r,
-                ModuleCallErrorCode::Interrupted,
-                "worker poll work",
+                ModuleCallErrorCode::SandboxUnavailable,
+                "worker failed within hard limit",
             ));
         }
-        if host.cancelled.load(Ordering::Acquire) || cancelled() {
-            return Err(failure(
+        let mut result = OpenOptions::new()
+            .read(true)
+            .custom_flags(O_NOFOLLOW_LINUX)
+            .open(&result_path)
+            .map_err(|_| failure(r, ModuleCallErrorCode::InvalidOutput, "worker result"))?;
+        let metadata = result.metadata().map_err(|_| {
+            failure(
                 r,
-                ModuleCallErrorCode::Interrupted,
-                "worker cancelled",
-            ));
-        }
-        if start.elapsed() >= Duration::from_millis(host.limits.wall_time_ms) {
-            return Err(failure(
-                r,
-                ModuleCallErrorCode::Timeout,
-                "worker wall deadline",
-            ));
-        }
-        if let Some(status) = process
-            .0
-            .try_wait()
-            .map_err(|_| failure(r, ModuleCallErrorCode::SandboxUnavailable, "worker wait"))?
+                ModuleCallErrorCode::InvalidOutput,
+                "worker result metadata",
+            )
+        })?;
+        if !metadata.is_file()
+            || metadata.len() < 9
+            || metadata.len() > response_max.max(4096).saturating_add(9)
         {
-            break status;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    };
-    if !status.success() {
-        return Err(failure(
-            r,
-            ModuleCallErrorCode::SandboxUnavailable,
-            "worker failed within hard limit",
-        ));
-    }
-    let mut result = OpenOptions::new()
-        .read(true)
-        .custom_flags(O_NOFOLLOW_LINUX)
-        .open(&result_path)
-        .map_err(|_| failure(r, ModuleCallErrorCode::InvalidOutput, "worker result"))?;
-    let metadata = result.metadata().map_err(|_| {
-        failure(
-            r,
-            ModuleCallErrorCode::InvalidOutput,
-            "worker result metadata",
-        )
-    })?;
-    if !metadata.is_file()
-        || metadata.len() < 9
-        || metadata.len() > response_max.max(4096).saturating_add(9)
-    {
-        return Err(failure(
-            r,
-            ModuleCallErrorCode::InvalidOutput,
-            "worker result file bound",
-        ));
-    }
-    let mut header = [0; 9];
-    if !work(1, header.len() as u64) {
-        return Err(failure(
-            r,
-            ModuleCallErrorCode::Interrupted,
-            "worker header work",
-        ));
-    }
-    result.read_exact(&mut header).map_err(|_| {
-        failure(
-            r,
-            ModuleCallErrorCode::InvalidOutput,
-            "worker truncated result",
-        )
-    })?;
-    let length = u64::from_be_bytes(header[1..].try_into().unwrap());
-    if length > if header[0] == 0 { response_max } else { 4096 }
-        || result
-            .metadata()
-            .map_err(|_| {
-                failure(
-                    r,
-                    ModuleCallErrorCode::InvalidOutput,
-                    "worker result metadata",
-                )
-            })?
-            .len()
-            .checked_sub(9)
-            != Some(length)
-    {
-        return Err(failure(
-            r,
-            ModuleCallErrorCode::InvalidOutput,
-            "worker rejected or invalid result",
-        ));
-    }
-    if host.cancelled.load(Ordering::Acquire) || cancelled() {
-        return Err(failure(
-            r,
-            ModuleCallErrorCode::Interrupted,
-            "worker final cancellation",
-        ));
-    }
-    #[cfg(feature = "wasmtime")]
-    if header[0] == usage_transport::TRAP_TAG {
-        let (WorkerResponseTarget::Usage(receiver), Some(hash)) = (target, request_hash) else {
             return Err(failure(
                 r,
                 ModuleCallErrorCode::InvalidOutput,
-                "unexpected metered trap",
+                "worker result file bound",
             ));
-        };
-        return receiver
-            .receive_trap(
-                &mut result,
-                length,
-                hash,
-                &mut || host.cancelled.load(Ordering::Acquire) || cancelled(),
-                work,
-            )
-            .map(Some);
-    }
-    if header[0] != 0 {
-        let code = decode_failure(header[0]).ok_or_else(|| {
-            failure(
-                r,
-                ModuleCallErrorCode::InvalidOutput,
-                "worker unknown failure",
-            )
-        })?;
-        if !work(2, length * 2) {
+        }
+        resp_wire_bytes = metadata.len();
+        let mut header = [0; 9];
+        if !work(1, header.len() as u64) {
             return Err(failure(
                 r,
                 ModuleCallErrorCode::Interrupted,
-                "worker failure buffer work",
+                "worker header work",
             ));
         }
-        let mut detail = vec![0; length as usize];
-        result.read_exact(&mut detail).map_err(|_| {
+        result.read_exact(&mut header).map_err(|_| {
             failure(
                 r,
                 ModuleCallErrorCode::InvalidOutput,
-                "worker failure frame read",
+                "worker truncated result",
             )
         })?;
-        if !work(2, length * 2) {
+        let length = u64::from_be_bytes(header[1..].try_into().unwrap());
+        if length > if header[0] == 0 { response_max } else { 4096 }
+            || result
+                .metadata()
+                .map_err(|_| {
+                    failure(
+                        r,
+                        ModuleCallErrorCode::InvalidOutput,
+                        "worker result metadata",
+                    )
+                })?
+                .len()
+                .checked_sub(9)
+                != Some(length)
+        {
             return Err(failure(
                 r,
-                ModuleCallErrorCode::Interrupted,
-                "worker failure text work",
+                ModuleCallErrorCode::InvalidOutput,
+                "worker rejected or invalid result",
             ));
         }
-        let detail = std::str::from_utf8(&detail)
-            .map_err(|_| failure(r, ModuleCallErrorCode::InvalidOutput, "worker failure UTF8"))?
-            .to_owned();
         if host.cancelled.load(Ordering::Acquire) || cancelled() {
             return Err(failure(
                 r,
@@ -950,84 +905,151 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
                 "worker final cancellation",
             ));
         }
-        return Ok(Some(ModuleCallFailure {
-            module_id: short(&r.module_id),
-            trace_id: short(&r.trace_id),
-            code,
-            detail,
-        }));
-    }
-    #[cfg(feature = "wasmtime")]
-    let sink = match target {
-        WorkerResponseTarget::Framed(receiver) => {
-            return receiver
-                .receive(&mut result, length, cancelled, work)
-                .map(|()| None);
-        }
-        WorkerResponseTarget::Usage(receiver) => {
-            let hash = request_hash.ok_or_else(|| {
-                failure(
+        #[cfg(feature = "wasmtime")]
+        if header[0] == usage_transport::TRAP_TAG {
+            let (WorkerResponseTarget::Usage(receiver), Some(hash)) = (target, request_hash) else {
+                return Err(failure(
                     r,
                     ModuleCallErrorCode::InvalidOutput,
-                    "missing request digest",
-                )
-            })?;
+                    "unexpected metered trap",
+                ));
+            };
             return receiver
-                .receive(
+                .receive_trap(
                     &mut result,
                     length,
                     hash,
                     &mut || host.cancelled.load(Ordering::Acquire) || cancelled(),
                     work,
                 )
-                .map(|()| None);
+                .map(Some);
         }
-        WorkerResponseTarget::Raw(sink) => sink,
-    };
-    #[cfg(not(feature = "wasmtime"))]
-    let WorkerResponseTarget::Raw(sink) = target;
-    if !work(1, length) {
-        return Err(failure(
-            r,
-            ModuleCallErrorCode::Interrupted,
-            "worker output buffer work",
-        ));
-    }
-    let mut bytes = vec![
-        0;
-        usize::try_from(length).map_err(|_| failure(
-            r,
-            ModuleCallErrorCode::OutputTooLarge,
-            "worker output size"
-        ))?
-    ];
-    for part in bytes.chunks_mut(64 << 10) {
+        if header[0] != 0 {
+            let code = decode_failure(header[0]).ok_or_else(|| {
+                failure(
+                    r,
+                    ModuleCallErrorCode::InvalidOutput,
+                    "worker unknown failure",
+                )
+            })?;
+            if !work(2, length * 2) {
+                return Err(failure(
+                    r,
+                    ModuleCallErrorCode::Interrupted,
+                    "worker failure buffer work",
+                ));
+            }
+            let mut detail = vec![0; length as usize];
+            result.read_exact(&mut detail).map_err(|_| {
+                failure(
+                    r,
+                    ModuleCallErrorCode::InvalidOutput,
+                    "worker failure frame read",
+                )
+            })?;
+            if !work(2, length * 2) {
+                return Err(failure(
+                    r,
+                    ModuleCallErrorCode::Interrupted,
+                    "worker failure text work",
+                ));
+            }
+            let detail = std::str::from_utf8(&detail)
+                .map_err(|_| failure(r, ModuleCallErrorCode::InvalidOutput, "worker failure UTF8"))?
+                .to_owned();
+            if host.cancelled.load(Ordering::Acquire) || cancelled() {
+                return Err(failure(
+                    r,
+                    ModuleCallErrorCode::Interrupted,
+                    "worker final cancellation",
+                ));
+            }
+            return Ok(Some(ModuleCallFailure {
+                module_id: short(&r.module_id),
+                trace_id: short(&r.trace_id),
+                code,
+                detail,
+            }));
+        }
+        #[cfg(feature = "wasmtime")]
+        let sink = match target {
+            WorkerResponseTarget::Framed(receiver) => {
+                return receiver
+                    .receive(&mut result, length, cancelled, work)
+                    .map(|()| None);
+            }
+            WorkerResponseTarget::Usage(receiver) => {
+                let hash = request_hash.ok_or_else(|| {
+                    failure(
+                        r,
+                        ModuleCallErrorCode::InvalidOutput,
+                        "missing request digest",
+                    )
+                })?;
+                return receiver
+                    .receive(
+                        &mut result,
+                        length,
+                        hash,
+                        &mut || host.cancelled.load(Ordering::Acquire) || cancelled(),
+                        work,
+                    )
+                    .map(|()| None);
+            }
+            WorkerResponseTarget::Raw(sink) => sink,
+        };
+        #[cfg(not(feature = "wasmtime"))]
+        let WorkerResponseTarget::Raw(sink) = target;
+        if !work(1, length) {
+            return Err(failure(
+                r,
+                ModuleCallErrorCode::Interrupted,
+                "worker output buffer work",
+            ));
+        }
+        let mut bytes = vec![
+            0;
+            usize::try_from(length).map_err(|_| failure(
+                r,
+                ModuleCallErrorCode::OutputTooLarge,
+                "worker output size"
+            ))?
+        ];
+        for part in bytes.chunks_mut(64 << 10) {
+            if host.cancelled.load(Ordering::Acquire) || cancelled() {
+                return Err(failure(
+                    r,
+                    ModuleCallErrorCode::Interrupted,
+                    "worker result cancellation",
+                ));
+            }
+            if !work(1, part.len() as u64) {
+                return Err(failure(
+                    r,
+                    ModuleCallErrorCode::Interrupted,
+                    "worker result read work",
+                ));
+            }
+            result.read_exact(part).map_err(|_| {
+                failure(r, ModuleCallErrorCode::InvalidOutput, "worker result read")
+            })?;
+        }
         if host.cancelled.load(Ordering::Acquire) || cancelled() {
             return Err(failure(
                 r,
                 ModuleCallErrorCode::Interrupted,
-                "worker result cancellation",
+                "worker final cancellation",
             ));
         }
-        if !work(1, part.len() as u64) {
-            return Err(failure(
-                r,
-                ModuleCallErrorCode::Interrupted,
-                "worker result read work",
-            ));
-        }
-        result
-            .read_exact(part)
-            .map_err(|_| failure(r, ModuleCallErrorCode::InvalidOutput, "worker result read"))?;
-    }
-    if host.cancelled.load(Ordering::Acquire) || cancelled() {
-        return Err(failure(
-            r,
-            ModuleCallErrorCode::Interrupted,
-            "worker final cancellation",
-        ));
-    }
-    sink.consume_output(&bytes).map(|_| None)
+        sink.consume_output(&bytes).map(|_| None)
+    })();
+    observation::record_completion(
+        matches!(post_spawn, Ok(None)),
+        resp_wire_bytes,
+        0,
+        start.elapsed().as_nanos() as u64,
+    );
+    post_spawn
 }
 
 #[cfg(all(

@@ -119,6 +119,7 @@ impl World {
 
         let mut emitted = Vec::new();
         self.process_spatial_beacon_tick_lifecycle(&mut emitted)?;
+        let _ = self.try_conclude_due_governed_conflict_wars(&mut emitted)?;
         for module_emit in self.collect_gameplay_tick_emits(journal_start_event_id) {
             let directives = self.parse_gameplay_directives(&module_emit)?;
             for directive in directives {
@@ -236,6 +237,11 @@ impl World {
                 crisis_id,
                 penalty_impact,
             }),
+            GameplayLifecycleDirective::WarConclude { war_id, .. }
+                if self.is_governed_conflict_war(&war_id) =>
+            {
+                None
+            }
             GameplayLifecycleDirective::WarConclude {
                 war_id,
                 winner_alliance_id,
@@ -485,7 +491,24 @@ impl World {
     }
 
     fn process_war_lifecycle(&mut self, emitted: &mut Vec<WorldEvent>) -> Result<(), WorldError> {
-        while let Some(event) = self.prepare_next_due_war_event_at(self.state.time) {
+        loop {
+            let now = self.state.time;
+            let Some(wid) = self
+                .state
+                .wars
+                .values()
+                .filter(|war| war_settlement::due(war, now))
+                .min_by(|a, b| a.war_id.cmp(&b.war_id))
+                .map(|w| w.war_id.clone())
+            else {
+                break;
+            };
+            if self.try_conclude_due_governed_conflict_war(&wid, emitted)? {
+                continue;
+            }
+            let Some(event) = self.prepare_next_due_war_event_at(now) else {
+                break;
+            };
             self.append_gameplay_domain_event(event, emitted)?;
         }
         Ok(())

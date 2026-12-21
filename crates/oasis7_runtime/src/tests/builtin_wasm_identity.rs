@@ -120,3 +120,32 @@ fn builtin_identity_manifest_rejects_missing_module() {
         other => panic!("unexpected error: {other:?}"),
     }
 }
+
+#[test]
+fn builtin_identity_manifest_resolves_rule_plan_factory_wear_entry() {
+    use super::super::{
+        RULE_FACTORY_WEAR_RELEASE_SIGNER_NODE_ID, RULE_FACTORY_WEAR_V1_MODULE_ID,
+        rule_builtin_manifest_hash_tokens, rule_builtin_module_artifact_identity,
+    };
+
+    let hashes = rule_builtin_manifest_hash_tokens(RULE_FACTORY_WEAR_V1_MODULE_ID)
+        .expect("rule_plan factory_wear hash tokens");
+    let identity = rule_builtin_module_artifact_identity(
+        RULE_FACTORY_WEAR_V1_MODULE_ID,
+        first_hash_token_value(&hashes),
+    )
+    .expect("resolve rule_plan factory_wear identity");
+    assert!(identity.is_complete());
+    assert_eq!(
+        identity.signer_node_id,
+        RULE_FACTORY_WEAR_RELEASE_SIGNER_NODE_ID
+    );
+    assert_eq!(identity.signature_scheme, "ed25519");
+    assert!(
+        identity
+            .artifact_signature
+            .starts_with("modsig:ed25519:v1:"),
+        "unexpected signature: {}",
+        identity.artifact_signature
+    );
+}
