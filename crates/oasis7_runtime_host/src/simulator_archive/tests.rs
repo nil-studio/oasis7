@@ -136,6 +136,115 @@ fn native_exports_match_the_kernel_portion_of_the_legacy_archive() {
 }
 
 #[test]
+fn direct_state_requires_explicit_chunk_and_ttl_in_all_readers() {
+    use oasis7_simulator::{KernelState, WorldKernel as NativeKernel};
+
+    let host = WorldKernel::new();
+    let state = host.state();
+    let native = NativeKernel::from_state(state.clone());
+    let json = serde_json::to_vec(&host).unwrap();
+    let cbor = serde_cbor::to_vec(&host).unwrap();
+    assert_eq!(json, serde_json::to_vec(&state).unwrap());
+    assert_eq!(json, serde_json::to_vec(&native).unwrap());
+    assert_eq!(cbor, serde_cbor::to_vec(&state).unwrap());
+    assert_eq!(cbor, serde_cbor::to_vec(&native).unwrap());
+    assert_eq!(state.intel_ttl_ticks, 0);
+    assert_eq!(serde_json::from_slice::<WorldKernel>(&json).unwrap(), host);
+    assert_eq!(
+        serde_cbor::from_slice::<NativeKernel>(&cbor).unwrap(),
+        native
+    );
+
+    let mut current = serde_json::to_value(&host).unwrap();
+    current["chunk_runtime"]
+        .as_object_mut()
+        .unwrap()
+        .remove("min_fragment_spacing_cm");
+    assert_eq!(
+        serde_json::from_value::<KernelState>(current.clone()).unwrap(),
+        state
+    );
+    let cbor = serde_cbor::to_vec(&current).unwrap();
+    assert_eq!(serde_cbor::from_slice::<WorldKernel>(&cbor).unwrap(), host);
+    assert_eq!(
+        serde_cbor::from_slice::<NativeKernel>(&cbor).unwrap(),
+        native
+    );
+    for field in ["chunk_runtime", "intel_ttl_ticks"] {
+        let mut missing = current.clone();
+        missing.as_object_mut().unwrap().remove(field).unwrap();
+        let cbor = serde_cbor::to_vec(&missing).unwrap();
+        assert!(serde_json::from_value::<KernelState>(missing.clone()).is_err());
+        assert!(serde_json::from_value::<NativeKernel>(missing.clone()).is_err());
+        assert!(serde_json::from_value::<WorldKernel>(missing).is_err());
+        assert!(serde_cbor::from_slice::<KernelState>(&cbor).is_err());
+        assert!(serde_cbor::from_slice::<NativeKernel>(&cbor).is_err());
+        assert!(serde_cbor::from_slice::<WorldKernel>(&cbor).is_err());
+    }
+}
+
+#[test]
+fn direct_state_restores_pending_work_and_replays_with_original_sidecar_bytes() {
+    let mut base = WorldKernel::new().snapshot();
+    base.chunk_runtime.world_seed = 37;
+    base.intel_ttl_ticks = 19;
+    let world = runtime_fixture();
+    let journal = WorldJournal {
+        version: oasis7_simulator::JOURNAL_VERSION,
+        events: vec![WorldEvent {
+            id: 0,
+            time: 9,
+            kind: WorldEventKind::RuntimeEvent {
+                kind: "runtime.fixture".into(),
+                domain_kind: Some("original-domain".into()),
+            },
+            runtime_event: Some(world.journal().events.last().unwrap().clone()),
+        }],
+    };
+    let mut host = WorldKernel::replay_from_snapshot(base, journal.clone()).unwrap();
+    host.submit_action(oasis7_simulator::Action::RegisterLocation {
+        location_id: "persist".into(),
+        name: "Pending location".into(),
+        pos: GeoPos::new(1, 2, 3),
+        profile: Default::default(),
+    });
+
+    // Compare the borrowed writer against the complete owned event layout.
+    let native = host.state();
+    let complete = oasis7_simulator::KernelState {
+        time: native.time,
+        config: native.config,
+        next_event_id: native.next_event_id,
+        next_action_id: native.next_action_id,
+        pending_actions: native.pending_actions,
+        journal: journal.events,
+        model: native.model,
+        chunk_runtime: native.chunk_runtime,
+        intel_ttl_ticks: native.intel_ttl_ticks,
+    };
+    let json = serde_json::to_vec(&host).unwrap();
+    let cbor = serde_cbor::to_vec(&host).unwrap();
+    assert_eq!(json, serde_json::to_vec(&complete).unwrap());
+    assert_eq!(cbor, serde_cbor::to_vec(&complete).unwrap());
+    let mut restored: WorldKernel = serde_cbor::from_slice(&cbor).unwrap();
+    assert_eq!(
+        restored,
+        serde_json::from_slice::<WorldKernel>(&json).unwrap()
+    );
+    assert_eq!(restored, host);
+    assert_eq!(restored.kernel_snapshot().chunk_runtime.world_seed, 37);
+    assert_eq!(restored.intel_ttl_ticks(), 19);
+    assert_eq!(restored.pending_actions(), 1);
+    host.step().unwrap();
+    restored.step().unwrap();
+    assert_eq!(restored, host);
+    assert_eq!(
+        serde_cbor::to_vec(&restored.journal().get(0).unwrap()).unwrap(),
+        serde_cbor::to_vec(&complete.journal[0]).unwrap()
+    );
+}
+
+#[test]
 fn native_replay_keeps_original_host_event_bytes_on_archive_rewrite() {
     let world = runtime_fixture();
     let snapshot = WorldKernel::new().snapshot();
