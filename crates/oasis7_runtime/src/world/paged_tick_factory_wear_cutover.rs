@@ -36,6 +36,24 @@ fn map_plan_candidate_error(
     }
 }
 
+pub(super) enum GovernedBeforeFifoOutcome<
+    'frame,
+    'io,
+    'parent,
+    'ctx,
+    'a,
+    'worker,
+    R: MerkleNodeReader,
+    W,
+    C,
+> {
+    Executed(TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>),
+    Native(
+        TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+        FactoryDepreciationRoute<'a, 'worker>,
+    ),
+}
+
 impl<'frame, 'io, 'parent, 'ctx, R, W, C> TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
@@ -71,11 +89,12 @@ where
         route: FactoryDepreciationRoute<'_, '_>,
         maximum: usize,
     ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, EventRouteFailure> {
-        let (frame, route) = match self.try_governed_depreciate_before_fifo(route, maximum)? {
-            Ok(phase) => return Ok(phase),
-            Err(native) => native,
-        };
-        frame.depreciate_native_v0_before_fifo(route, maximum)
+        match self.try_governed_depreciate_before_fifo(route, maximum)? {
+            GovernedBeforeFifoOutcome::Executed(phase) => Ok(phase),
+            GovernedBeforeFifoOutcome::Native(frame, route) => {
+                frame.depreciate_native_v0_before_fifo(route, maximum)
+            }
+        }
     }
 
     pub(super) fn validate_stage_s1_module_profile(
@@ -203,10 +222,7 @@ where
         route: FactoryDepreciationRoute<'a, 'worker>,
         maximum: usize,
     ) -> Result<
-        Result<
-            TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>,
-            (Self, FactoryDepreciationRoute<'a, 'worker>),
-        >,
+        GovernedBeforeFifoOutcome<'frame, 'io, 'parent, 'ctx, 'a, 'worker, R, W, C>,
         EventRouteFailure,
     > {
         let base = self.base;
@@ -247,7 +263,7 @@ where
         })?;
 
         if !has_carrier {
-            return Ok(Err((self, route)));
+            return Ok(GovernedBeforeFifoOutcome::Native(self, route));
         }
 
         let FactoryDepreciationRoute::WithModules(worker) = route else {
@@ -344,7 +360,7 @@ where
                         )),
                     },
                 })?;
-            Ok(Ok(outcome.phase))
+            Ok(GovernedBeforeFifoOutcome::Executed(outcome.phase))
         }
 
         #[cfg(not(all(

@@ -140,6 +140,7 @@ pub(super) struct Evidence<'a> {
 pub(super) struct Candidate {
     pub core: oasis7_proto::memory_budget::ReservedValue<Core>,
     pub activation_id: RuleHashV1,
+    #[allow(dead_code)] // keep(dead_code): retained for governance activation audit & unit tests
     pub approved_hash: RuleHashV1,
     pub plan: oasis7_proto::memory_budget::ReservedValue<RulePlanV1>,
     pub plan_hash: RuleHashV1,
@@ -288,6 +289,7 @@ pub(super) fn inspect_governed<C: FnMut() -> bool>(
     .map(|(spec, candidate)| GovernedCandidate { spec, candidate })
 }
 
+#[allow(dead_code)] // keep(dead_code): single-reader activation evidence entrypoint used by unit tests
 pub(super) fn inspect<C: FnMut() -> bool>(
     reader: &'static PlanReader,
     input: Evidence<'_>,
