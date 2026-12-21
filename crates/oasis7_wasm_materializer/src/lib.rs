@@ -610,3 +610,6 @@ mod tests;
 
 #[cfg(unix)]
 pub mod builtin_identity_sync;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod builtin_rule_release;

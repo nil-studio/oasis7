@@ -3,7 +3,7 @@
 #[path = "../support/incremental_agent_event.rs"]
 mod support;
 use oasis7_agent_api::world_action::GeoPos;
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore, PageCompression,
     objects::{IncrementalObjectStore, ObjectIo},
 };

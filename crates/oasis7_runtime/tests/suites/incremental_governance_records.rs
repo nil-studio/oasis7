@@ -240,8 +240,10 @@ fn exercise_original_governance_three_families_cold_recover(compressions: &[Page
         }
     }
 }
-fn state_error(e: oasis7_distfs::incremental_page_store::PageStoreError) -> ValueTreeError {
-    use oasis7_distfs::incremental_page_store::PageStoreError as E;
+fn state_error(
+    e: oasis7_distfs_incremental::incremental_page_store::PageStoreError,
+) -> ValueTreeError {
+    use oasis7_distfs_incremental::incremental_page_store::PageStoreError as E;
     match e {
         E::Memory(e) => ValueTreeError::Memory(e),
         E::ResourceLimited(e) => ValueTreeError::ResourceLimited(e),

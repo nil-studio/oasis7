@@ -1,6 +1,8 @@
 use super::support::{original_limits as limits, whole_logical, whole_physical};
 use super::*;
-use oasis7_distfs::incremental_page_store::{PageStoreError, objects::ObjectStreamWriteError};
+use oasis7_distfs_incremental::incremental_page_store::{
+    PageStoreError, objects::ObjectStreamWriteError,
+};
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionError, ExecutionTransaction},
     incremental_value::ValueTreeError,

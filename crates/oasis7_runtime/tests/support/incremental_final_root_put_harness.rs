@@ -1,5 +1,5 @@
 use super::{Directory, logical, physical_scope, state_error};
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore as Store, PageCompression, PageStoreError, StatePageSession as StateSess,
     ValuePageSession as ValSess,
 };

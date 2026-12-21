@@ -1,7 +1,7 @@
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::fixture::{Directory, logical};
 use super::incremental_runtime_effect_fixture::{limits, physical};
-use oasis7_distfs::incremental_page_store::*;
+use oasis7_distfs_incremental::incremental_page_store::*;
 use oasis7_formal_protocol::{
     incremental_execution::*, incremental_state::*, incremental_value::*,
 };

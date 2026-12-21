@@ -5,7 +5,7 @@ use carriers_harness::{
     CarrierTransferCtx, SourceCarriersTransfer, run_source_carriers_case,
     run_typed_transfer_state_contract_case,
 };
-use oasis7_distfs::incremental_page_store::ValuePageSession;
+use oasis7_distfs_incremental::incremental_page_store::ValuePageSession;
 
 struct GovernanceCarriers;
 

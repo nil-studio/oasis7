@@ -1,7 +1,7 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
 #![allow(dead_code)]
 
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
+use oasis7_distfs_incremental::incremental_page_store::{IncrementalPageStore, PageIoBudget};
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionWriteV1, RootSetV1},
     incremental_state::{
@@ -360,7 +360,7 @@ pub(crate) fn verify_generic_root_values(
 }
 
 pub(crate) fn qualified_factory_create_receiver_and_typed_transfer_preserve_cold_child(
-    compressions: &[oasis7_distfs::incremental_page_store::PageCompression],
+    compressions: &[oasis7_distfs_incremental::incremental_page_store::PageCompression],
 ) {
     use super::{
         assert_literal_child_value, execution_parent, factory_work, limits, logical, physical,
@@ -368,7 +368,7 @@ pub(crate) fn qualified_factory_create_receiver_and_typed_transfer_preserve_cold
     };
     use FactoryColumnV1 as C;
     use FactoryValueRefV1 as V;
-    use oasis7_distfs::incremental_page_store::PageCompression;
+    use oasis7_distfs_incremental::incremental_page_store::PageCompression;
     use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
     use oasis7_runtime::{
         incremental_factory_records::{
@@ -733,7 +733,7 @@ pub(crate) fn qualified_factory_create_receiver_and_typed_transfer_preserve_cold
                 .map(|()| transferred.qualification());
             assert!(matches!(
                 rejected_acceptance,
-                Err(oasis7_distfs::incremental_page_store::PageStoreError::Cancelled)
+                Err(oasis7_distfs_incremental::incremental_page_store::PageStoreError::Cancelled)
             ));
             assert!(
                 std::fs::read_dir(cancelled_store.root().join("recipes"))
@@ -848,7 +848,7 @@ pub(crate) fn qualified_factory_create_receiver_and_typed_transfer_preserve_cold
 /// Isolate ordinary scalar acceptance from the deliberately full new-record
 /// scan in the create/transfer scenario. The public provider counts real reads.
 pub(crate) fn scalar_receiver_cost_does_not_follow_unchanged_text_and_vector_size(
-    compressions: &[oasis7_distfs::incremental_page_store::PageCompression],
+    compressions: &[oasis7_distfs_incremental::incremental_page_store::PageCompression],
 ) {
     use super::{
         execution_parent, factory_work, limits, qualify_factory_roots, transaction_limits, typed,

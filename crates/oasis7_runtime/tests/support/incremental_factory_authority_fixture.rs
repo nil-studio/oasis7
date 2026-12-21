@@ -1,14 +1,14 @@
 use super::fixture::physical;
-use oasis7_distfs::incremental_page_store::PageIoBudget;
+use oasis7_distfs_incremental::incremental_page_store::PageIoBudget;
 use oasis7_formal_protocol::{
     incremental_state::StateScanBudget, incremental_value::ValueTreeError,
 };
 use oasis7_runtime::WorldState;
 
 pub(crate) fn state_error(
-    error: oasis7_distfs::incremental_page_store::PageStoreError,
+    error: oasis7_distfs_incremental::incremental_page_store::PageStoreError,
 ) -> ValueTreeError {
-    use oasis7_distfs::incremental_page_store::PageStoreError as E;
+    use oasis7_distfs_incremental::incremental_page_store::PageStoreError as E;
     match error {
         E::Memory(e) => ValueTreeError::Memory(e),
         E::ResourceLimited(reason) => ValueTreeError::ResourceLimited(reason),

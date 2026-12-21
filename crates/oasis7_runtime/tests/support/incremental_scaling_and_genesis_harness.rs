@@ -1,5 +1,5 @@
 #![allow(dead_code, unused_imports)]
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     ChargedMerklePage, IncrementalPageStore, PageCompression, PageIoBudget, PageStoreError,
     StatePageSession,
 };
@@ -108,7 +108,7 @@ pub(super) fn run_genesis_limits_and_emit_cancellation<F, T, D, FDir>(
     F: FnMut(
         &mut MemberRecordWriteContext<
             '_,
-            oasis7_distfs::incremental_page_store::ValuePageSession<'_>,
+            oasis7_distfs_incremental::incremental_page_store::ValuePageSession<'_>,
             &dyn Fn() -> bool,
         >,
         u64,
