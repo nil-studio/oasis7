@@ -1169,7 +1169,7 @@ for profile in sorted(profiles):
             contract_ok = (
                 ord_contract is None
                 or (isinstance(ord_contract, dict)
-                    and ord_contract.get('mode') in ('artifact-v1', 'artifact-v2')
+                    and ord_contract.get('mode') == 'artifact-v2'
                     and profile not in (ord_contract.get('deferred_cases') or {}))
             )
             if clippy_covered and ord_covered and contract_ok:
@@ -2582,7 +2582,7 @@ run_rust_baseline() {
         check_args+=(--architecture-supplement "$supplement_tmp")
       fi
       ci_ver=$(sed -n 's/^ci_version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' "$repo_root/ci/policy.toml" 2>/dev/null | head -n 1 || true)
-      [[ -n "$ci_ver" ]] || ci_ver="1.5.0"
+      [[ -n "$ci_ver" ]] || ci_ver="1.6.0"
       if [[ -n "${OASIS7_CI_BIN:-}" && -x "$OASIS7_CI_BIN" ]]; then
         run "$OASIS7_CI_BIN" check-graph "${check_args[@]}" "${architecture_args[@]}"
       elif [[ -x "/opt/oasis7-ci/${ci_ver}/bin/oasis7-ci" ]]; then
@@ -2627,7 +2627,7 @@ run_group() {
         "$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase partition --ordinary-partition "$ordinary_partition" || return
       fi
       case "${ordinary_partition:-all}" in
-        runtime|component-libs|integrations-0|integrations-1|native-[0-3])
+        native-[0-3])
           [[ -n "${OASIS7_CI_TEST_BUNDLE:-}" ]] || { echo 'Complete ordinary partition requires the shared artifact' >&2; return 2; }
           run "$ci_python" "$driver_dir/ci-test-artifacts.py" run --repo-root "$repo_root" \
             --bundle "$OASIS7_CI_TEST_BUNDLE" --suite ordinary --plan "$required_plan" --ordinary-partition "$ordinary_partition"

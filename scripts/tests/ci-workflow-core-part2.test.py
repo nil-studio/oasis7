@@ -100,8 +100,8 @@ def project_selection(directory, plan=None):
 
 def large_transport_plan():
     return dict(scope='targeted', execution_profile='pr-fast', fast_plan_version=1,
-        fast_execution_version=1, ordinary_execution='artifact', ordinary_artifact_delivery_version=1,
-        ordinary_artifact_partition_version=1, oasis7_required_packages=['oasis7_runtime'],
+        fast_execution_version=1, ordinary_execution='artifact', ordinary_artifact_delivery_version=2,
+        ordinary_artifact_partition_version=2, oasis7_required_packages=['oasis7_runtime'],
         custody_execution_version=1, custody_node_shards=[0, 1, 2, 3], python_control_contract_version=1,
         groups=['baseline', 'workspace_support'], source_sha='a' * 40, tested_sha='b' * 40,
         policy_sha='c' * 40, check_inventory_version=1, fast_plan_exceptions=['preserve every exception'],
@@ -292,8 +292,8 @@ class WorkflowCorePart2(unittest.TestCase):
             self.assertIn('save-if: false', rust_cache_steps(job)[0])
             return
         allowed_images = (
-            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c',
-            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:ec707b5b4b78e77e3e04e199aba71887330910776da56b642f498e85be5d25e3',
+            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:ff2732361897cd00a0bc1d75a13e7b1489c8d96546abdf091a94a59594138d5c',
+            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:32f38de00f83c916db0bdbf2ab87a4d4ffcb4f2f7b06a91bcc6a2bd7820fc1ae',
         )
         image = re.search(r'^      image: (\S+)$', job, re.M)[1]
         self.assertIn(image, allowed_images)
@@ -825,7 +825,7 @@ class WorkflowCorePart2(unittest.TestCase):
                 role == 'candidate'
                 and ((build_img or cand_img) == 'true')
                 and (event != 'pull_request' or head_repo == base_repo)
-                and plan.get('ordinary_artifact_delivery_version') in (1, 2)
+                and plan.get('ordinary_artifact_delivery_version') == 2
                 and not plan.get('fast_execution_version')
                 and plan.get('ordinary_execution') != 'inline'
                 and isinstance(pkgs, list) and 'oasis7_runtime' in pkgs

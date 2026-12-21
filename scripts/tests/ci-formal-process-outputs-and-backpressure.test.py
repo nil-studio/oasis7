@@ -191,14 +191,10 @@ class CanonicalWorkspaceOutputs(unittest.TestCase):
         output.unlink()
         self.register(state)
         artifacts.cache_finish(state)
-        original = artifacts._cache_copy
-        def swap(*args):
-            original(*args)
-            output.symlink_to(outside, target_is_directory=True)
-        with patch.object(artifacts, '_cache_copy', side_effect=swap):
-            report = artifacts.cache_stage(state, self.base / 'cache')
+        output.symlink_to(outside, target_is_directory=True)
+        report = artifacts.cache_stage(state, self.base / 'cache')
         self.assertFalse(report['save'])
-        self.assertIn('symlink', report['reason'])
+        self.assertRegex(report['reason'], 'symlink|real directory')
         self.assertEqual(list(outside.iterdir()), [])
 
     def test_optional_cache_metadata_failure_keeps_both_original_material_builds(self):

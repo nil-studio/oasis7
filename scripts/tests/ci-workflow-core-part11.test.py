@@ -163,11 +163,10 @@ class WorkflowCorePart11(unittest.TestCase):
         steps = [step for step in self.steps('oasis7-required')
                  if 'name: native-tests-' in step or 'name: Unpack ' in step]
         self.assertEqual(len(steps), 5)
-        for delivery, inline, owner in itertools.product((None, 1, 2), (False, True),
-                ('controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1', 'all', 'native-0', 'native-1', 'native-2', 'native-3')):
+        for delivery, inline, owner in itertools.product((None, 2), (False, True),
+                ('controls', 'all', 'native-0', 'native-1', 'native-2', 'native-3')):
             if delivery is not None and (inline or owner == 'all'
-                    or delivery == 1 and owner.startswith('native-')
-                    or delivery == 2 and owner not in ('controls', 'native-0', 'native-1', 'native-2', 'native-3')):
+                    or owner not in ('controls', 'native-0', 'native-1', 'native-2', 'native-3')):
                 continue  # Independently rejected by the plan consumer.
             values = {'fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version': delivery,
                       'fromJSON(needs.select.outputs.plan).fast_execution_version': 1 if inline else None,
@@ -204,15 +203,14 @@ class WorkflowCorePart11(unittest.TestCase):
                     self.assertEqual(len(lines), 1 if failed == 'build' else 2)
                     self.assertIn('build --scope ordinary --plan', lines[0])
                     if len(lines) == 2:
-                        self.assertEqual('--split-ordinary' in lines[1], version in ('1', '2'))
+                        self.assertEqual('--split-ordinary' in lines[1], version == '2')
         uploads = [step for step in steps if 'uses: actions/upload-artifact@' in step and 'name: native-tests-' in step]
         self.assertEqual(len(uploads), 6)
         for version, compact, baseline_controls in (
-                (None, False, None), (1, False, None), (1, False, 1),
+                (None, False, None),
                 (2, False, None), (2, False, 1), (2, True, None), (2, True, 1)):
             native_owners = (
                 [] if version is None
-                else ['runtime', 'component-libs', 'integrations-0', 'integrations-1'] if version == 1
                 else ['native-0', 'native-1'] if compact
                 else ['native-0', 'native-1', 'native-2', 'native-3']
             )
@@ -231,7 +229,7 @@ class WorkflowCorePart11(unittest.TestCase):
             }
             selected = [step for step in uploads if effective_job_condition(self.condition(step), partition_values, [])]
             self.assertEqual(len(selected), 1 if version is None else 1 + len(native_owners))
-            if version in (1, 2):
+            if version == 2:
                 sharded_values = partition_values | {'steps.ordinary-build.outputs.sharded_runtime': 'true'}
                 self.assertEqual(
                     [step for step in uploads if effective_job_condition(self.condition(step), sharded_values, [])],
@@ -367,8 +365,7 @@ class WorkflowCorePart11(unittest.TestCase):
             wf_cases = {}
             for execution, owner, host_parts, policy_changed, deferred in itertools.product(
                 (None, 'inline'),
-                ('controls', 'all', 'runtime', 'component-libs', 'integrations-0', 'integrations-1',
-                 'native-0', 'native-1', 'native-2', 'native-3'),
+                ('controls', 'all', 'native-0', 'native-1', 'native-2', 'native-3'),
                 host_cases,
                 policy_cases,
                 deferred_cases,
@@ -393,10 +390,8 @@ class WorkflowCorePart11(unittest.TestCase):
                     and (policy_changed is not False
                          or (has_host_docker and (deferred != '[]' or 'native-1' in host_parts)))
                 )
-                if execution == 'inline' or owner in ('all', 'component-libs') or cold_native_fallback:
+                if execution == 'inline' or owner == 'all' or cold_native_fallback:
                     expected = 50
-                elif owner in ('runtime', 'integrations-0'):
-                    expected = 30
                 elif has_host_docker and owner in host_parts:
                     expected = 20
                 else:
@@ -532,7 +527,7 @@ class WorkflowCorePart11(unittest.TestCase):
                     'oasis7_required_packages': ['oasis7_runtime', 'oasis7_world_state']}, False),
             (True, {'test_policy_changed': True}, False),
             (True, {'oasis7_required_wasm_packages': ['oasis7_world_state']}, False),
-            (True, {'ordinary_artifact_delivery_version': 1}, False),
+            (True, {'ordinary_artifact_delivery_version': 2}, False),
             (True, {'ordinary_execution_contract': None}, False),
             *[(True, {'ordinary_execution_contract': contract | change}, False) for change in (
                 {'host_docker_partitions': ['all']}, {'deferred_host_docker_wasm_fixtures': ['builtin']},
@@ -623,8 +618,7 @@ class WorkflowCorePart11(unittest.TestCase):
             ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3']),
             (False, True, None),
             ('[]', '["builtin_test_modules"]'),
-            ('controls', 'all', 'runtime', 'component-libs', 'integrations-0', 'integrations-1',
-             'native-0', 'native-1', 'native-2', 'native-3'),
+            ('controls', 'all', 'native-0', 'native-1', 'native-2', 'native-3'),
         ):
             plan = {
                 'ordinary_execution': execution,

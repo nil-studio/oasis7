@@ -13,7 +13,7 @@ import subprocess
 import tomllib
 
 IMAGE = ('ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:'
-         'ec707b5b4b78e77e3e04e199aba71887330910776da56b642f498e85be5d25e3')
+         '32f38de00f83c916db0bdbf2ab87a4d4ffcb4f2f7b06a91bcc6a2bd7820fc1ae')
 CHECKOUT = Path('/home/runner/work/oasis7/oasis7')
 SHA = re.compile(r'[0-9a-f]{40}')
 TOOLCHAIN = dict(channel='1.96.0', components=['rustfmt', 'clippy'],

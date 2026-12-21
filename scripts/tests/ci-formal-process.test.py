@@ -43,11 +43,10 @@ def with_ordinary_contract(plan):
     version = plan.get('ordinary_artifact_partition_version')
     partitions = plan.get('ordinary_partitions', ['all'])
     return dict(plan, ordinary_execution_contract=dict(
-        version=1, mode='inline' if plan.get('ordinary_execution') == 'inline' else
-        'artifact-v2' if version == 2 else 'artifact-v1',
+        version=1, mode='inline' if plan.get('ordinary_execution') == 'inline' else 'artifact-v2',
         supports_universal_v2=plan.get('ordinary_universal_sharding_version') == 1,
         candidate_container_eligible=False, selected_packages=sorted(plan.get('oasis7_required_packages', [])),
-        artifact_partitions=list(partitions) if version in (1, 2) else [],
+        artifact_partitions=list(partitions) if version == 2 else [],
         partitions=list(partitions), logical_harness_aliases={},
         required_wasm_packages=sorted(plan.get('oasis7_required_wasm_packages', [])),
         required_host_docker_wasm_fixtures=[], deferred_cases=plan.get('formal_deferred_ordinary_cases', {}),

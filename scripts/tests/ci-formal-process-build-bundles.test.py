@@ -454,7 +454,7 @@ class BuildAndBundles(unittest.TestCase):
 
             plan_file = Path(temporary) / 'selection.json'
             base_plan['ordinary_execution_contract'] = dict(
-                version=1, mode='artifact-v1', supports_universal_v2=False,
+                version=1, mode='artifact-v2', supports_universal_v2=False,
                 candidate_container_eligible=True, selected_packages=base_plan['oasis7_required_packages'],
                 artifact_partitions=[], partitions=['all'], logical_harness_aliases={},
                 required_wasm_packages=[], required_host_docker_wasm_fixtures=[],

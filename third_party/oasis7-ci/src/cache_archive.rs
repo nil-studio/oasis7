@@ -2,7 +2,8 @@
 //!
 //! Implements bounded workspace-cache archive manifest validation, inode-alias deduplicated
 //! USTAR packing/unpacking (`zstd` compact & `gzip`), RFC 8878 single-frame validation,
-//! and GNU tar/gzip outer `actions/cache` wrapper `upload-bound` measurement.
+//! atomic extraction failure cleanup, and GNU tar/gzip outer `actions/cache` wrapper
+//! `upload-bound` measurement.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, FileTimes, OpenOptions};
@@ -17,7 +18,7 @@ use crate::cache_archive_tar::{
     verify_tar_record_termination, write_tar_padding, write_tar_record_termination,
 };
 use crate::json_lite::{JsonValue, parse_json_strict};
-use crate::sha256::Sha256;
+use crate::sha256::{Sha256, digest_to_hex};
 use crate::workspace_cache::to_python_sorted_json;
 use crate::workspace_cache_units::validate_cache_rel_path;
 
@@ -32,15 +33,6 @@ pub const DEFAULT_STAGING_BYTES: u64 = 6 * 1024 * 1024 * 1024;
 pub const MANIFEST_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_FILES: usize = 20_000;
 
-fn digest_to_hex(d: &[u8; 32]) -> String {
-    use std::fmt::Write as _;
-    let mut s = String::with_capacity(64);
-    for b in d {
-        let _ = write!(s, "{b:02x}");
-    }
-    s
-}
-
 fn is_hex64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -49,6 +41,23 @@ fn now_epoch_ns() -> i128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i128::try_from(d.as_nanos()).unwrap_or(i128::MAX))
+}
+
+fn clear_dir_entries(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for ent in entries.flatten() {
+        let p = ent.path();
+        if let Ok(meta) = fs::symlink_metadata(&p)
+            && meta.is_dir()
+            && !meta.file_type().is_symlink()
+        {
+            let _ = fs::remove_dir_all(&p);
+        } else {
+            let _ = fs::remove_file(&p);
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -712,10 +721,15 @@ pub fn unpack_workspace_archive(
 
     let parsed = match unpack_res {
         Ok(p) => {
-            let status = child
-                .wait()
-                .map_err(|e| format!("decompressor wait failed: {e}"))?;
+            let status = match child.wait() {
+                Ok(st) => st,
+                Err(e) => {
+                    clear_dir_entries(destination);
+                    return Err(format!("decompressor wait failed: {e}"));
+                }
+            };
             if !status.success() {
+                clear_dir_entries(destination);
                 return Err(
                     "compact workspace archive decompression or checksum failed".to_string()
                 );
@@ -725,6 +739,7 @@ pub fn unpack_workspace_archive(
         Err(err) => {
             let _ = child.kill();
             let _ = child.wait();
+            clear_dir_entries(destination);
             return Err(err);
         }
     };
@@ -944,6 +959,7 @@ pub fn measure_upload_bound(archive: &Path, root: &Path) -> Result<JsonValue, St
 pub fn cmd_cache_archive(args: &[String]) -> i32 {
     let result = match args.first().map(String::as_str) {
         Some("target-record") => cargo_target_cache::run_target_record(&args[1..]),
+        Some("target-stage") => crate::cargo_target_stage::run_target_stage(&args[1..]),
         Some("target-restore") => cargo_target_restore::run_target_restore(&args[1..]),
         Some("scan-bin-deps") => cargo_build_observer::run_scan_bin_deps(&args[1..]),
         Some("parse-build-stream") => cargo_build_observer::run_parse_build_stream(&args[1..]),
@@ -961,7 +977,7 @@ pub fn cmd_cache_archive(args: &[String]) -> i32 {
 fn run_cache_archive(args: &[String]) -> Result<(), String> {
     let Some(subcmd) = args.first().map(String::as_str) else {
         return Err(
-            "missing subcommand (expected validate-manifest|validate-zstd-frame|pack|unpack|upload-bound)"
+            "missing subcommand (expected validate-manifest|validate-zstd-frame|pack|unpack|upload-bound|target-record|target-stage|target-restore|scan-bin-deps|parse-build-stream)"
                 .to_string(),
         );
     };

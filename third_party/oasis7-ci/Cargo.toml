@@ -2,7 +2,7 @@
 
 [package]
 name = "oasis7-ci"
-version = "1.5.0"
+version = "1.6.0"
 edition = "2024"
 license = "MIT"
 autotests = false
@@ -20,3 +20,4 @@ path = "tests/cli_contracts.rs"
 [profile.release]
 opt-level = 0
 debug = false
+overflow-checks = false

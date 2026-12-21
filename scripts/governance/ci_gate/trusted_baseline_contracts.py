@@ -484,7 +484,7 @@ def _execute_one_baseline_suite(root: Path, snapshot: Path, path: str, kind: str
         if not env.get("OASIS7_CI_BIN"):
             import tomllib
             pol = root / "ci/policy.toml"
-            ci_ver = tomllib.loads(pol.read_text(encoding="utf-8")).get("ci_version", "1.5.0") if pol.is_file() else "1.5.0"
+            ci_ver = tomllib.loads(pol.read_text(encoding="utf-8")).get("ci_version", "1.6.0") if pol.is_file() else "1.6.0"
             prebuilt = Path("/opt/oasis7-ci") / str(ci_ver) / "bin/oasis7-ci"
             if prebuilt.is_file():
                 env["OASIS7_CI_BIN"] = str(prebuilt)

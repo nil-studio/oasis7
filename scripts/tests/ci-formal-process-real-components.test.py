@@ -257,7 +257,7 @@ fn rendezvous(name: &str, peer: &str) {
             formal_shards=['runtime-protocol', 'storage-recovery'],
             architecture=dict(source=self.sha, tested=self.sha))
         selected['ordinary_execution_contract'] = dict(
-            version=1, mode='artifact-v1', supports_universal_v2=False,
+            version=1, mode='artifact-v2', supports_universal_v2=False,
             candidate_container_eligible=False, selected_packages=[],
             artifact_partitions=[], partitions=['all'], logical_harness_aliases={},
             required_wasm_packages=[], required_host_docker_wasm_fixtures=[],

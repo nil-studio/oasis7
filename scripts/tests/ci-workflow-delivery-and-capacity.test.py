@@ -552,7 +552,7 @@ class TargetedOrdinaryArtifactWorkflow(unittest.TestCase):
         cand_choices = ('true', 'false', '') if inline_builder_pin else ('false',)
         for execution, partition_version, delivery_version, owner, eligible, cand_eligible, host_parts in itertools.product(
                 (None, 'inline'), (None, 1, 2), (None, 1, 2),
-                ('controls', 'all', 'oasis7_runtime', 'runtime', 'component-libs', 'integrations-0',
+                ('controls', 'all', 'oasis7_runtime',
                  'native-0', 'native-1', 'native-2', 'native-3', 'native-4'),
                 ('true', 'false', ''),
                 cand_choices,
@@ -640,18 +640,16 @@ class TargetedOrdinaryArtifactWorkflow(unittest.TestCase):
             'name: Install pinned Rust toolchains', 'name: Stabilize Rust cache toolchains',
             'uses: Swatinem/rust-cache@'))]
         self.assertEqual(len(prepared), 3)
-        named_bundle_owners = ('runtime', 'component-libs', 'integrations-0', 'integrations-1',
-                               'native-0', 'native-1', 'native-2', 'native-3')
+        named_bundle_owners = ('native-0', 'native-1', 'native-2', 'native-3')
         for step in prepared:
             is_toolchain = 'name: Install pinned Rust toolchains' in step
             condition = re.search(r'^        if: >-\n(.*?)(?=^        \w|\Z)', step, re.M | re.S)[1]
             for execution in (None, 'inline'):
-                for version in (None, 1, 2):
+                for version in (None, 2):
                     if execution == 'inline' and version == 2:
                         continue
                     for owner in ('controls', 'native-0', 'native-1', 'native-2', 'native-3',
-                                  'all', 'runtime', 'component-libs', 'integrations-0', 'integrations-1',
-                                  'oasis7_runtime', 'unknown'):
+                                  'all', 'oasis7_runtime', 'unknown'):
                         for packages in (['oasis7_chain_runtime'], ['oasis7_chain_runtime', 'oasis7_game_client'],
                                          ['oasis7_wasm_materializer'], ['oasis7_game_client'], []):
                             values = {
@@ -664,7 +662,7 @@ class TargetedOrdinaryArtifactWorkflow(unittest.TestCase):
                             must_run = (
                                 execution == 'inline'
                                 or owner not in named_bundle_owners
-                                or (is_toolchain and owner != 'runtime' and (
+                                or (is_toolchain and (
                                     version != 2
                                     or not packages
                                     or 'oasis7_game_client' in packages
@@ -700,8 +698,7 @@ class TargetedOrdinaryArtifactWorkflow(unittest.TestCase):
             (root / 'scripts/ci-tests.sh').write_text(
                 '#!/usr/bin/env bash\nprintf "%s\\0" "$@" > "$ARGV_LOG"\nexit "$DRIVER_EXIT"\n')
             for owner in ('controls', 'native-0', 'native-1', 'native-2', 'native-3',
-                          'all', 'runtime', 'component-libs', 'integrations-0', 'integrations-1',
-                          'oasis7_runtime', 'oasis7_world_state'):
+                          'all', 'oasis7_runtime', 'oasis7_world_state'):
                 for code in (0, 19):
                     result = subprocess.run(['bash', '-c', script], cwd=root,
                         text=True, capture_output=True, env=dict(os.environ,

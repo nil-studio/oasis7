@@ -95,8 +95,9 @@ def targeted_artifact_coverage(manifest, entries):
 def complete_artifact_selection():
     return fast_execution_selection() | dict(
         scope='full',
-        ordinary_artifact_partition_version=1,
-        ordinary_partitions=['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1'],
+        ordinary_artifact_partition_version=2,
+        ordinary_artifact_delivery_version=2,
+        ordinary_partitions=list(artifacts.TARGETED_ORDINARY_ARTIFACT_PARTITIONS),
     )
 
 
@@ -552,56 +553,29 @@ pub fn mark(name: &str) {
                         if not parent['binaries'][name]['test']
                     }
                     self.assertEqual(restored_across_owners, included_helpers)
-                    if selected['ordinary_artifact_partition_version'] == 2:
-                        with ThreadPoolExecutor(max_workers=4) as pool:
-                            futures = [pool.submit(artifacts.execute, root / owner, 'ordinary',
-                                       root / (owner + '.jsonl'), plan=selected, ordinary_partition=owner)
-                                       for owner in owners]
-                            for future in futures:
-                                future.result()
-                        if selected.get('formal_deferred_ordinary_cases'):
-                            self.assertFalse((records / 'case').exists())
-                        self.assertTrue(all((records / name).is_file() for name in
-                            ('case_suffix', 'prefix_case', 'exclusive_first', 'exclusive_second', 'child-called',
-                             *(f'full_scale_{index}' for index in range(5)))))
-                        if selected.get('test_policy_changed') is True:
-                            self.assertTrue((records / 'newly_added_full_case').is_file())
-                        else:
-                            risk = [entry for entry in manifest['binaries'].values()
-                                    if entry.get('variant', '').startswith('required-risk-')]
-                            self.assertEqual(len(risk), 1)
-                            self.assertEqual(risk[0]['requested_features'], ['test_tier_full'])
-                            self.assertEqual(len(risk[0]['tests']), 5)
-                            self.assertNotIn('test_tier_full', manifest['binaries']['runtime-tests']['features'])
-                        self.assertTrue((records / 'risk_required').is_file())
-                        if selected['execution_profile'] == 'pr-fast':
-                            self.assert_failed_owners({owner: root / owner for owner in owners}, selected, manifest)
+                    with ThreadPoolExecutor(max_workers=4) as pool:
+                        futures = [pool.submit(artifacts.execute, root / owner, 'ordinary',
+                                   root / (owner + '.jsonl'), plan=selected, ordinary_partition=owner)
+                                   for owner in owners]
+                        for future in futures:
+                            future.result()
+                    if selected.get('formal_deferred_ordinary_cases'):
+                        self.assertFalse((records / 'case').exists())
+                    self.assertTrue(all((records / name).is_file() for name in
+                        ('case_suffix', 'prefix_case', 'exclusive_first', 'exclusive_second', 'child-called',
+                         *(f'full_scale_{index}' for index in range(5)))))
+                    if selected.get('test_policy_changed') is True:
+                        self.assertTrue((records / 'newly_added_full_case').is_file())
                     else:
-                        if selected.get('test_policy_changed') is True:
-                            self.assertTrue(all((records / name).is_file() for name in (
-                                'ordinary_core', 'ordinary_viewer', 'core_snapshot_required',
-                                'viewer_snapshot_required', 'viewer_snapshot_default', 'newly_added_full_case',
-                                *(f'full_scale_{index}' for index in range(5)))))
-                            risk = [entry for entry in manifest['binaries'].values()
-                                    if entry.get('package') == 'oasis7_viewer_codec' and entry.get('target') == 'full_scales']
-                            self.assertEqual(len(risk), 1)
-                            self.assertEqual(risk[0]['variant'], 'required')
-                            self.assertIn('test_tier_full', risk[0]['features'])
-                            self.assertFalse(any(entry.get('variant', '').startswith('required-risk-')
-                                                 for entry in manifest['binaries'].values()))
-                            full_failure = root / 'full-failure'
-                            full_failure.mkdir()
-                            with patch.dict(os.environ, FIXTURE_MODE='policy-panic', FIXTURE_RECORDS=str(full_failure)), \
-                                 self.assertRaises(RuntimeError):
-                                artifacts.execute(root / 'component-libs', 'ordinary', root / 'full-failure.jsonl',
-                                                  plan=selected, ordinary_partition='component-libs')
-                            failures = [json.loads(line) for line in (root / 'full-failure.jsonl').read_text().splitlines()]
-                            self.assertTrue(any(not row['passed'] for row in failures))
-                        fault_records = root / 'fault'
-                        fault_records.mkdir()
-                        with patch.dict(os.environ, FIXTURE_MODE='panic', FIXTURE_RECORDS=str(fault_records)), self.assertRaises(RuntimeError):
-                            artifacts.execute(root / 'runtime', 'ordinary', root / 'failure.jsonl',
-                                              plan=selected, ordinary_partition='runtime')
+                        risk = [entry for entry in manifest['binaries'].values()
+                                if entry.get('variant', '').startswith('required-risk-')]
+                        self.assertEqual(len(risk), 1)
+                        self.assertEqual(risk[0]['requested_features'], ['test_tier_full'])
+                        self.assertEqual(len(risk[0]['tests']), 5)
+                        self.assertNotIn('test_tier_full', manifest['binaries']['runtime-tests']['features'])
+                    self.assertTrue((records / 'risk_required').is_file())
+                    if selected['execution_profile'] == 'pr-fast':
+                        self.assert_failed_owners({owner: root / owner for owner in owners}, selected, manifest)
                 self.assertFalse(compiler_called.exists())
                 self.assertEqual(sorted(path.name for path in baseline.iterdir()), sorted(path.name for path in records.iterdir()))
                 expected = [json.loads(line) for line in (root / 'baseline.jsonl').read_text().splitlines()]

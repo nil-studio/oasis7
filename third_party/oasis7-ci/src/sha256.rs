@@ -2,6 +2,8 @@
 
 use std::fmt::Write as _;
 
+const HEX_LOWER: &[u8; 16] = b"0123456789abcdef";
+
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -61,16 +63,16 @@ impl Sha256 {
             data = &data[needed..];
         }
 
-        while data.len() >= 64 {
-            let mut block = [0u8; 64];
-            block.copy_from_slice(&data[..64]);
-            self.compress_block(&block);
-            data = &data[64..];
+        let (chunks, rem) = data.as_chunks::<64>();
+        let mut idx = 0;
+        while idx < chunks.len() {
+            self.compress_block(&chunks[idx]);
+            idx += 1;
         }
 
-        if !data.is_empty() {
-            self.buffer[..data.len()].copy_from_slice(data);
-            self.buffer_len = data.len();
+        if !rem.is_empty() {
+            self.buffer[..rem.len()].copy_from_slice(rem);
+            self.buffer_len = rem.len();
         }
     }
 
@@ -92,41 +94,56 @@ impl Sha256 {
         self.compress_block(&final_block);
 
         let mut out = [0u8; 32];
-        for (idx, word) in self.state.iter().enumerate() {
-            out[idx * 4..(idx + 1) * 4].copy_from_slice(&word.to_be_bytes());
+        let mut idx = 0;
+        while idx < 8 {
+            out[idx * 4..(idx + 1) * 4].copy_from_slice(&self.state[idx].to_be_bytes());
+            idx += 1;
         }
         out
     }
 
     fn compress_block(&mut self, block: &[u8; 64]) {
         let mut w = [0u32; 64];
-        for (i, slot) in w.iter_mut().take(16).enumerate() {
-            let offset = i * 4;
-            *slot = u32::from_be_bytes([
-                block[offset],
-                block[offset + 1],
-                block[offset + 2],
-                block[offset + 3],
-            ]);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+        w[0] = u32::from_be_bytes([block[0], block[1], block[2], block[3]]);
+        w[1] = u32::from_be_bytes([block[4], block[5], block[6], block[7]]);
+        w[2] = u32::from_be_bytes([block[8], block[9], block[10], block[11]]);
+        w[3] = u32::from_be_bytes([block[12], block[13], block[14], block[15]]);
+        w[4] = u32::from_be_bytes([block[16], block[17], block[18], block[19]]);
+        w[5] = u32::from_be_bytes([block[20], block[21], block[22], block[23]]);
+        w[6] = u32::from_be_bytes([block[24], block[25], block[26], block[27]]);
+        w[7] = u32::from_be_bytes([block[28], block[29], block[30], block[31]]);
+        w[8] = u32::from_be_bytes([block[32], block[33], block[34], block[35]]);
+        w[9] = u32::from_be_bytes([block[36], block[37], block[38], block[39]]);
+        w[10] = u32::from_be_bytes([block[40], block[41], block[42], block[43]]);
+        w[11] = u32::from_be_bytes([block[44], block[45], block[46], block[47]]);
+        w[12] = u32::from_be_bytes([block[48], block[49], block[50], block[51]]);
+        w[13] = u32::from_be_bytes([block[52], block[53], block[54], block[55]]);
+        w[14] = u32::from_be_bytes([block[56], block[57], block[58], block[59]]);
+        w[15] = u32::from_be_bytes([block[60], block[61], block[62], block[63]]);
+
+        let mut i = 16;
+        while i < 64 {
+            let w15 = w[i - 15];
+            let w2 = w[i - 2];
+            let s0 = w15.rotate_right(7) ^ w15.rotate_right(18) ^ (w15 >> 3);
+            let s1 = w2.rotate_right(17) ^ w2.rotate_right(19) ^ (w2 >> 10);
             w[i] = w[i - 16]
                 .wrapping_add(s0)
                 .wrapping_add(w[i - 7])
                 .wrapping_add(s1);
+            i += 1;
         }
 
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
-        for i in 0..64 {
+        let mut r = 0;
+        while r < 64 {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
             let temp1 = h
                 .wrapping_add(s1)
                 .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
+                .wrapping_add(K[r])
+                .wrapping_add(w[r]);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let temp2 = s0.wrapping_add(maj);
@@ -139,24 +156,40 @@ impl Sha256 {
             c = b;
             b = a;
             a = temp1.wrapping_add(temp2);
+            r += 1;
         }
 
-        for (slot, delta) in self.state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-            *slot = slot.wrapping_add(delta);
-        }
+        self.state[0] = self.state[0].wrapping_add(a);
+        self.state[1] = self.state[1].wrapping_add(b);
+        self.state[2] = self.state[2].wrapping_add(c);
+        self.state[3] = self.state[3].wrapping_add(d);
+        self.state[4] = self.state[4].wrapping_add(e);
+        self.state[5] = self.state[5].wrapping_add(f);
+        self.state[6] = self.state[6].wrapping_add(g);
+        self.state[7] = self.state[7].wrapping_add(h);
     }
+}
+
+#[must_use]
+pub fn digest_to_hex(digest: &[u8; 32]) -> String {
+    let mut out = [0u8; 64];
+    let mut i = 0;
+    while i < 32 {
+        let byte = digest[i];
+        out[i * 2] = HEX_LOWER[(byte >> 4) as usize];
+        out[i * 2 + 1] = HEX_LOWER[(byte & 0x0f) as usize];
+        i += 1;
+    }
+    std::str::from_utf8(&out)
+        .expect("hex digits are ASCII")
+        .to_owned()
 }
 
 #[must_use]
 pub fn sha256_hex(data: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(data);
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(hex, "{byte:02x}");
-    }
-    hex
+    digest_to_hex(&hasher.finalize())
 }
 
 #[must_use]

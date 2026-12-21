@@ -918,12 +918,9 @@ elif mode == "bad_drop_host_docker":
             self.assertEqual(full_res["returncode"], 0)
             full_sel = full_res["selection_projection"]["selection"]
             self.assertEqual(full_sel["scope"], "explicit-full")
-            self.assertIn(
+            self.assertEqual(
                 full_sel["ordinary_partitions"],
-                (
-                    ["runtime", "component-libs", "integrations-0", "integrations-1"],
-                    ["native-0", "native-1", "native-2", "native-3"],
-                ),
+                ["native-0", "native-1", "native-2", "native-3"],
             )
             self.assertTrue(full_sel["formal_shards"])
             self.assertTrue(full_sel["command_center_package"])

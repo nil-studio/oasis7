@@ -1495,23 +1495,14 @@ class RealCargoCompact(unittest.TestCase):
             self.assertTrue(cache.units.cache_stage(state, staged_dir)['save'])
             shutil.rmtree(root / 'target')
             unrelated = root / 'target/debug/keep-unrelated.txt'
-            unrelated.parent.mkdir(parents=True, exist_ok=True)
+            deps_dir = root / 'target/debug/deps'
+            deps_dir.mkdir(parents=True, exist_ok=True)
             unrelated.write_text('keep', encoding='utf-8')
-            real_spawn = cache.units._spawn_real_process
-
-            def fail_after_copy(cmd, **kwargs):
-                rc, out, err = real_spawn(cmd, **kwargs)
-                if 'target-restore' in cmd and '--root' in cmd:
-                    self.assertTrue(library.is_file())
-                    return 0, json.dumps({
-                        'restored': False,
-                        'reason': f"cannot set mtime on '{root / 'src/lib.rs'}': Operation not permitted",
-                        'elapsed_seconds': 0.01,
-                    }), err
-                return rc, out, err
-
-            with patch.object(cache.units, '_spawn_real_process', side_effect=fail_after_copy):
+            deps_dir.chmod(0o555)
+            try:
                 rep = cache.units.cache_restore(root, staged_dir)
+            finally:
+                deps_dir.chmod(0o755)
             self.assertFalse(rep['restored'])
             self.assertFalse(library.exists())
             self.assertFalse((root / 'target/debug/.fingerprint/tiny-1234567890abcdef').exists())

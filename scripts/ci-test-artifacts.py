@@ -355,33 +355,22 @@ def preview_provider_required(manifest):
     return bool(expanded and ordinary and provider_consumer)
 
 
-_DEFAULT_STRUCTURAL_ARTIFACT_POLICY = {
-    'shards': ('runtime-protocol', 'world-history', 'healthy-set', 'storage-recovery', 'lifecycle-cli'),
-    'default_snapshot_regressions': (('viewer-snapshot-tests', 'snapshot_progress::'),),
-    'formal_components': ('formal-debug', 'formal-endpoint'),
-    'storage_components': {
-        'storage-required': ('formal-required',),
-        'storage-executables': ('runtime', 'endpoint'),
-        'storage-tests': ('distfs-tests', 'storage-libs'),
-    },
-    'harness_timeouts_seconds': {
-        'ordinary_fast_native': 600,
-        'ordinary_medium_partition': 1500,
-        'formal_process': 1500,
-        'default': 2400,
-        'slow_runtime': 1200,
-    },
-    'slow_runtime_scheduling_floor_ms': 85000,
-}
+_AUTHORITATIVE_SUITES_PATH = Path(__file__).resolve().with_name('ci-formal-process-suites.json')
 
 
 def _load_artifact_policy(config_path=None):
-    p = Path(config_path) if config_path is not None else Path(__file__).resolve().with_name('ci-formal-process-suites.json')
+    base_raw = json.loads(_AUTHORITATIVE_SUITES_PATH.read_text(encoding='utf-8'))
+    base_pol = base_raw.get('artifact_policy') if isinstance(base_raw, dict) else None
+    if not isinstance(base_pol, dict):
+        raise RuntimeError(f'missing artifact_policy in {_AUTHORITATIVE_SUITES_PATH}')
+    if config_path is None:
+        return dict(base_pol)
+    p = Path(config_path)
     if not p.is_file():
-        return dict(_DEFAULT_STRUCTURAL_ARTIFACT_POLICY)
+        return dict(base_pol)
     raw = json.loads(p.read_text(encoding='utf-8'))
     pol = raw.get('artifact_policy') if isinstance(raw, dict) else None
-    return {**_DEFAULT_STRUCTURAL_ARTIFACT_POLICY, **pol} if isinstance(pol, dict) else dict(_DEFAULT_STRUCTURAL_ARTIFACT_POLICY)
+    return {**base_pol, **pol} if isinstance(pol, dict) else dict(base_pol)
 
 
 _ARTIFACT_POLICY = _load_artifact_policy()
@@ -409,7 +398,6 @@ UNIT_TEST_CONTRACT_FIELDS = frozenset((
 ))
 
 
-ORDINARY_ARTIFACT_PARTITIONS = ('controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1')
 TARGETED_ORDINARY_ARTIFACT_PARTITIONS = ('controls', 'native-0', 'native-1', 'native-2', 'native-3')
 COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS = ('controls', 'native-0', 'native-1')
 COMPACT_ORDINARY_NON_RUNTIME_BUDGET_MS = 60000
@@ -447,16 +435,6 @@ _PARTITIONED_PLAN_KEYS = frozenset((
     'ordinary_artifact_delivery_version', 'ordinary_harness_costs', 'ordinary_dynamic_partition_version',
     'ordinary_universal_sharding_version', 'ordinary_controls_in_rust_baseline_version', 'ordinary_wasm_group',
 ))
-_FALLBACK_EXECUTE_LANE_POLICY = {
-    'schema_version': 1, 'required_group': 'oasis7_required', 'required_packages_key': 'oasis7_required_packages',
-    'required_wasm_packages_key': 'oasis7_required_wasm_packages', 'umbrella_root_package': 'oasis7',
-    'baseline_group': 'rust_baseline', 'distfs_group': 'distfs', 'workspace_support_group': 'workspace_support',
-    'formal_group': 'formal_process', 'formal_core_groups': ['rust_baseline', 'oasis7_required', 'consensus', 'distfs', 'node', 'net'],
-    'formal_shards': list(SHARDS), 'formal_select_job': 'select',
-    'formal_builder_jobs': ['formal-test-build', 'formal-test-build-trusted'], 'formal_runner_job': 'formal-process-tests',
-    'default_baseline_checks': list(RUST_BASELINE_CHECKS), 'deferred_formal_binaries': ['runtime-tests'],
-    'expanded_policy_features': ['wasmtime', 'viewer_live_integration'],
-}
 
 
 def _spawn_real_process(cmd: list[str], *, env: dict[str, str] | None = None) -> tuple[int, str, str]:
@@ -672,7 +650,7 @@ def _policy_ci_version(roots: list[Path]) -> str:
                 continue
             if isinstance(ver, str) and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', ver):
                 return ver
-    return '1.5.0'
+    return '1.6.0'
 
 
 @lru_cache(maxsize=32)
@@ -787,7 +765,7 @@ def _ensure_lane_scratch() -> tuple[Path, Path]:
                 spec.loader.exec_module(mod)
                 pol_json = mod.dump_execute_lane_policy_json()
             else:
-                pol_json = json.dumps(_FALLBACK_EXECUTE_LANE_POLICY, sort_keys=True) + '\n'
+                raise RuntimeError('missing lane_policy.json and scripts/governance/ci_gate/execute_lane_policy.py')
         pol_file = scratch / 'lane_policy.json'
         pol_file.write_text(pol_json, encoding='utf-8')
         _LANE_SCRATCH_STATE.update(pid=pid, dir=scratch, policy=pol_file, scopes={})
@@ -900,10 +878,10 @@ def _prepare_plan_for_lane(plan: dict, *, for_wasm: bool = False) -> dict:
     prepared = dict(plan)
     ver = 3 if 'ordinary_default_production_binary' in plan else 2 if 'ordinary_production_binary' in plan else 1
     part_ver = plan.get('ordinary_artifact_partition_version')
-    mode = 'inline' if plan.get('ordinary_execution') == 'inline' else ('artifact-v2' if part_ver == 2 else 'artifact-v1')
+    mode = 'inline' if plan.get('ordinary_execution') == 'inline' else 'artifact-v2'
     artifact_parts, parts = [], ['all']
-    if type(part_ver) is int and part_ver in (1, 2):
-        base_parts = ORDINARY_ARTIFACT_PARTITIONS if part_ver == 1 else targeted_ordinary_artifact_partitions(plan)
+    if type(part_ver) is int and part_ver == 2:
+        base_parts = targeted_ordinary_artifact_partitions(plan)
         expected_parts = [p for p in base_parts if p != 'controls' or plan.get('ordinary_controls_in_rust_baseline_version') != 1]
         artifact_parts, parts = list(expected_parts), list(expected_parts)
         prepared.setdefault('ordinary_partitions', [])
@@ -992,9 +970,7 @@ DEFAULT_HARNESS_TIMEOUT_SECONDS = int(_POLICY_TIMEOUTS.get('default', 2400))
 def ordinary_harness_timeout_seconds(plan, ordinary_partition, binary=None):
     if not isinstance(plan, dict) or plan.get('ordinary_execution') == 'inline':
         return DEFAULT_HARNESS_TIMEOUT_SECONDS
-    if ordinary_partition in ('runtime', 'integrations-0'):
-        return ORDINARY_MEDIUM_PARTITION_HARNESS_TIMEOUT_SECONDS
-    if ordinary_partition in ('controls', 'integrations-1'):
+    if ordinary_partition == 'controls':
         return ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS
     contract = plan.get('ordinary_execution_contract')
     if (isinstance(ordinary_partition, str) and ordinary_partition in ('native-0', 'native-1', 'native-2', 'native-3')
@@ -1134,7 +1110,7 @@ def ordinary_partition_targets(plan=None, partition=None):
         return targets
     if partition not in ordinary_partitions(plan):
         raise ValueError('unknown ordinary partition for the complete parent plan')
-    if plan is not None and plan.get('ordinary_artifact_partition_version') in (1, 2):
+    if plan is not None and plan.get('ordinary_artifact_partition_version') == 2:
         raise ValueError('complete artifact partitions cannot rebuild or narrow Cargo targets')
     if partition == 'all':
         return targets
@@ -1162,7 +1138,7 @@ def resolve_ordinary_execution_contract(plan):
     raw = plan.get('ordinary_execution_contract')
     if raw is None:
         raise ValueError('missing required ordinary_execution_contract v1 (S2 plans are unsupported in S5)')
-    if not isinstance(raw, dict) or not _check_strict_json_value(raw) or raw.get('mode') not in ('inline', 'artifact-v1', 'artifact-v2'):
+    if not isinstance(raw, dict) or not _check_strict_json_value(raw) or raw.get('mode') not in ('inline', 'artifact-v2'):
         raise ValueError('invalid or unsupported ordinary_execution_contract')
     probe = dict(raw, mode='artifact-v2')
     if type(probe.get('supports_universal_v2')) is bool:
@@ -1191,7 +1167,7 @@ def resolve_ordinary_execution_contract(plan):
     if (plan.get('ordinary_execution') == 'inline') != (raw['mode'] == 'inline'):
         raise ValueError('ordinary_execution_contract.mode conflicts with ordinary_execution')
     ver = plan.get('ordinary_artifact_partition_version')
-    if type(ver) is int and ver in (1, 2) and raw['mode'] != f'artifact-v{ver}':
+    if type(ver) is int and ver == 2 and raw['mode'] != 'artifact-v2':
         raise ValueError('ordinary_execution_contract.mode conflicts with artifact partition version')
     return raw
 def portable_required_packages(scope_config=None):
@@ -4612,7 +4588,7 @@ def ordinary_delivery_layout(manifest, plan, diagnostic=False):
     """Delegate ordinary partition delivery layout computation to oasis7-ci test-bundle delivery-layout."""
     fast_plan(plan)
     version = plan.get('ordinary_artifact_partition_version') if isinstance(plan, dict) else None
-    if (version not in (1, 2) or (diagnostic and version != 1) or (not diagnostic and plan.get('ordinary_artifact_delivery_version') != version)
+    if (version != 2 or diagnostic or plan.get('ordinary_artifact_delivery_version') != 2
             or manifest.get('scope') != 'ordinary' or manifest.get('execution_plan') != plan
             or manifest.get('ordinary_partition') is not None or manifest.get('selection') != {'suite': 'ordinary'}):
         raise ValueError('ordinary delivery requires a complete authorized parent')
@@ -4654,14 +4630,9 @@ def pack_ordinary_delivery(bundle, directory, plan, *, diagnostic=False):
     parent = (json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode()
     directory.mkdir(parents=True, exist_ok=True)
     workers = min(len(layout), max(1, native_cpu_budget()))
-    raw_payload_bytes = sum(
-        b.get('bytes', 0) for b in (manifest.get('binaries') or {}).values()
-        if isinstance(b, dict) and isinstance(b.get('bytes'), int) and b.get('bytes', 0) > 0
-    )
     if (write_artifact_archive is _DEFAULT_WRITE_ARTIFACT_ARCHIVE
             and ordinary_artifact_entries is _DEFAULT_ORDINARY_ARTIFACT_ENTRIES
-            and ('snapshot_regressions' in manifest or not snapshot_regressions(manifest))
-            and (workers <= 1 or raw_payload_bytes < 64 * 1024 ** 2)):
+            and ('snapshot_regressions' in manifest or not snapshot_regressions(manifest))):
         scratch_base = directory.parent if directory.parent.is_dir() and os.access(directory.parent, os.W_OK) else None
         scratch = Path(_REAL_TEMPFILE_MKDTEMP(prefix='o7-pack-deliv-', dir=str(scratch_base) if scratch_base else None))
         try:
@@ -4676,8 +4647,8 @@ def pack_ordinary_delivery(bundle, directory, plan, *, diagnostic=False):
                 except OSError:
                     shutil.copy2(src_p, dst_p)
             report = _exec_test_bundle_json(
-                'pack-delivery', ['--bundle', str(staged_bundle), '--out-dir', str(staged_out), *(['--diagnostic'] if diagnostic else [])],
-                plan=plan, policy=_build_test_bundle_policy(plan, manifest=manifest, include_slow=(plan.get('ordinary_artifact_partition_version') == 2), extra={'partitions': list(native_ordinary_partitions(plan))}),
+                'pack-delivery', ['--bundle', str(staged_bundle), '--out-dir', str(staged_out), '--jobs', str(workers), *(['--diagnostic'] if diagnostic else [])],
+                plan=plan, policy=_build_test_bundle_policy(plan, manifest=manifest, include_slow=True, extra={'partitions': list(native_ordinary_partitions(plan))}),
             )
             for item in staged_out.iterdir():
                 shutil.move(str(item), str(directory / item.name))
@@ -5602,61 +5573,36 @@ def _cache_location(cache, root, target):
         raise ValueError('cache staging must be outside checkout and target')
     return cache
 def cache_stage(state, cache, maximum=8 * 1024 ** 3, measure_only=False):
+    """Delegate Cargo target fingerprint cache staging to oasis7-ci cache-archive target-stage."""
     started = time.monotonic()
-    report = dict(save=False, max_bytes=maximum, measure_only=measure_only)
+    if not isinstance(state, dict):
+        return dict(save=False, max_bytes=maximum, measure_only=measure_only,
+                    reason='Cargo cache state must be a JSON object', elapsed_seconds=0.0)
+    if not isinstance(maximum, int) or isinstance(maximum, bool) or maximum < 0:
+        return dict(save=False, max_bytes=maximum, measure_only=measure_only,
+                    selection=state.get('selection', 'all'),
+                    reason='workspace selection exceeds budget or is empty', elapsed_seconds=0.0)
     try:
-        report['selection'] = state.get('selection', 'all')
-        if report['selection'] not in ('all', 'libraries'):
-            raise ValueError('unknown Cargo cache selection')
-        root, target = Path(state['checkout']), Path(state['target'])
-        cache = _cache_location(cache, root, target)
-        all_files, _ = _cache_walk(target)
-        target_sizes = _cache_sizes(all_files)
-        report.update({'target_' + key: value for key, value in target_sizes.items()})
-        if state['schema_version'] != CACHE_SCHEMA or not state.get('complete'):
-            raise ValueError(state.get('error', 'incomplete Cargo cache state'))
-        generated_targets = _cache_generated_targets(state)
-        if not measure_only and _cache_inputs(root, generated_targets) != state['inputs']:
-            raise ValueError('source inputs changed since the build')
-        selected = set(state['files'])
-        directories = {}
-        for name in state['directories']:
-            path = _cache_path(target, name)
-            if not path.is_dir():
-                raise ValueError('missing Cargo unit directory: ' + name)
-            files, children = _cache_walk(path)
-            selected.update((Path(name) / child).as_posix() for child in files)
-            for child, info in {name: path.stat(), **{(Path(name) / child).as_posix(): info for child, info in children.items()}}.items():
-                directories[child] = dict(mode=stat.S_IMODE(info.st_mode), mtime_ns=info.st_mtime_ns)
-        sizes = _cache_sizes({name: all_files[name] for name in sorted(selected)})
-        report.update(sizes, local_packages=len(state['packages']), cargo_unit_directories=len(state['directories']),
-                      file_count=len(selected), eligible=0 < sizes['raw_bytes'] <= maximum)
-        if measure_only:
-            return report
-        if not report['eligible']:
-            report['reason'] = 'workspace selection exceeds budget or is empty'
-            return report
-        selected_names = sorted(selected)
-        staged_digests = _digest_pairs((name, _cache_path(target, name)) for name in selected_names)
-        files = {name: dict(bytes=all_files[name].st_size, mode=stat.S_IMODE(all_files[name].st_mode),
-                            mtime_ns=all_files[name].st_mtime_ns, sha256=staged_digests[name]) for name in selected_names}
-        if max(item['mtime_ns'] for item in [*files.values(), *directories.values(), *state['inputs'].values()]) >= time.time_ns():
-            raise ValueError('future cache timestamp')
-        if cache.exists():
-            shutil.rmtree(cache)
-        cache.mkdir(parents=True)
-        _cache_copy(target, cache / 'target', files, directories)
-        if _cache_inputs(root, _cache_generated_targets(state)) != state['inputs']:
-            raise ValueError('source inputs changed while staging')
-        manifest = dict(schema_version=CACHE_SCHEMA, checkout=str(root), target=str(target),
-                        inputs=state['inputs'], files=files, directories=directories, input_owners=state.get('input_owners'))
-        (cache / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True) + '\n')
-        report['save'] = True
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        report['reason'] = str(error)
-    finally:
-        report['elapsed_seconds'] = round(time.monotonic() - started, 3)
-    return report
+        state_json = json.dumps(state)
+    except (TypeError, ValueError) as error:
+        return dict(save=False, max_bytes=maximum, measure_only=measure_only,
+                    selection=state.get('selection', 'all'), reason=str(error),
+                    elapsed_seconds=round(time.monotonic() - started, 3))
+    cmd = [
+        str(_resolve_test_bundle_bin()), 'cache-archive', 'target-stage',
+        '--state', '-', '--cache', str(cache), '--max-bytes', str(maximum),
+        *(['--measure-only'] if measure_only else []),
+        *(tok for m in sorted(_cache_canonical_manifests()) for tok in ('--canonical-manifest', m)),
+    ]
+    with _REAL_SUBPROCESS_POPEN(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+        out, err = proc.communicate(state_json)
+    text = out.strip()
+    if text.startswith('{'):
+        return json.loads(text)
+    return dict(save=False, max_bytes=maximum, measure_only=measure_only,
+                selection=state.get('selection', 'all'),
+                reason=(err or out or 'target-stage failed').strip().removeprefix('ci-cache-archive: '),
+                elapsed_seconds=round(time.monotonic() - started, 3))
 def parse_cargo_build_stream(messages_path=None, *, unit_graph_path=None, root=None):
     """Delegate Cargo --unit-graph and NDJSON build stream observation to oasis7-ci cache-archive parse-build-stream."""
     cmd = [str(_resolve_test_bundle_bin()), 'cache-archive', 'parse-build-stream']
@@ -5670,33 +5616,6 @@ def parse_cargo_build_stream(messages_path=None, *, unit_graph_path=None, root=N
     if rc != 0:
         raise ValueError((err or out or 'parse-build-stream failed').strip().removeprefix('ci-cache-archive: '))
     return json.loads(out)
-
-
-def _rollback_restored_target(root, cache):
-    try:
-        r_res = Path(root).resolve()
-        t_res = (r_res / 'target').resolve()
-        c_res = _cache_location(Path(cache), r_res, t_res)
-        mf = json.loads(_cache_path(c_res, 'manifest.json').read_text(encoding='utf-8'))
-        files = mf.get('files') if isinstance(mf, dict) else None
-        dirs = mf.get('directories') if isinstance(mf, dict) else None
-        if isinstance(files, dict):
-            for name in files:
-                try:
-                    _cache_path(t_res, name).unlink(missing_ok=True)
-                except (OSError, ValueError):
-                    pass
-        if isinstance(dirs, dict):
-            for name in dirs:
-                if not any(p.as_posix() in dirs for p in Path(name).parents if p != Path('.')):
-                    try:
-                        unit_dir = _cache_path(t_res, name)
-                        if unit_dir.is_dir():
-                            shutil.rmtree(unit_dir)
-                    except (OSError, ValueError):
-                        pass
-    except (OSError, ValueError, TypeError):
-        pass
 
 
 def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, unrelated_members=None):
@@ -5731,20 +5650,6 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, u
                 return dict(restored=False, reason=str(err), elapsed_seconds=round(time.monotonic() - started, 3))
             if members:
                 report = _invoke(members)
-    if not report.get('restored'):
-        reason_str = str(report.get('reason') or '')
-        if any(tok in reason_str for tok in ('to set mtime:', 'cannot set mtime on ', 'invalid negative mtime_ns')):
-            _rollback_restored_target(root, cache)
-        return report
-    if os.utime is not _REAL_OS_UTIME:
-        r_res = Path(root).resolve()
-        try:
-            cur_files, _ = _cache_walk(r_res, excluded=('.git', 'target'))
-            for name, info in cur_files.items():
-                os.utime(r_res / name, ns=(info.st_atime_ns, info.st_mtime_ns))
-        except OSError as err:
-            _rollback_restored_target(root, cache)
-            return dict(restored=False, reason=str(err), elapsed_seconds=round(time.monotonic() - started, 3))
     return report
 def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordinary_partition=None):
     validate_plan_identity(plan)
@@ -6116,29 +6021,11 @@ def _runnable_to_ordinary_entries(runnable_list: list[dict], manifest: dict, pla
 
 
 def ordinary_artifact_entries(manifest, plan, partition):
-    """Delegate ordinary partition entry filtering to oasis7-ci test-bundle filter-entries (v1) or cost-aware v2."""
+    """Delegate cost-aware v2 ordinary partition entry filtering to oasis7-ci test-bundle."""
     fast_plan(plan)
-    if plan.get('ordinary_artifact_partition_version') not in (1, 2) or partition not in ordinary_partitions(plan):
+    if plan.get('ordinary_artifact_partition_version') != 2 or partition not in ordinary_partitions(plan):
         raise ValueError('unknown complete ordinary artifact partition')
-    if plan['ordinary_artifact_partition_version'] == 2:
-        return targeted_ordinary_artifact_entries(manifest, partition, plan=plan)
-    entries = ordinary_entries(manifest)
-    identities = [(entry['binary'], entry.get('filter')) for entry in entries]
-    if len(identities) != len(set(identities)):
-        raise ValueError('duplicate ordinary execution item')
-    if partition == 'controls' or not entries:
-        return []
-    try:
-        runnable = _exec_test_bundle_json(
-            'filter-entries', ['--partition', partition], plan=plan,
-            policy=_build_test_bundle_policy(plan, manifest=manifest, include_exclusive=False, include_slow=False),
-            manifest_obj=_normalize_manifest_for_test_bundle(manifest, fill_synthetic=True),
-        )
-    except ValueError as err:
-        if '0 runnable test entries' in str(err):
-            return []
-        raise
-    return _runnable_to_ordinary_entries(runnable, manifest, plan)
+    return targeted_ordinary_artifact_entries(manifest, partition, plan=plan)
 
 
 _DEFAULT_ORDINARY_ARTIFACT_ENTRIES = ordinary_artifact_entries
@@ -6399,10 +6286,10 @@ def _emit_ordinary_partition_telemetry(results: Path, results_offset: int, wall_
 def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=None, *, parallel_ordinary=False):
     import ci_process_runner as _cpr
     run = _cpr.run
-    artifact_partition = bool(suite == 'ordinary' and not shard and plan and plan.get('ordinary_artifact_partition_version') in (1, 2) and ordinary_partition is not None)
+    artifact_partition = bool(suite == 'ordinary' and not shard and plan and plan.get('ordinary_artifact_partition_version') == 2 and ordinary_partition is not None)
     if artifact_partition and (suite != 'ordinary' or shard or ordinary_partition not in native_ordinary_partitions(plan)):
         raise ValueError('complete ordinary execution requires its native artifact partition')
-    if artifact_partition and plan.get('ordinary_artifact_delivery_version') in (1, 2):
+    if artifact_partition and plan.get('ordinary_artifact_delivery_version') == 2:
         manifest, env = load(bundle, suite, plan=plan, ordinary_artifact_partition=ordinary_partition)
     elif ordinary_partition is not None and not artifact_partition:
         manifest, env = load(bundle, suite if not shard else None, shard, plan, ordinary_partition=ordinary_partition)
@@ -6474,7 +6361,7 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
         jobs.append(job)
     parallel_bundle_ordinary = bool(parallel_ordinary and suite == 'ordinary' and not shard and not artifact_partition
                                     and not inline and os.environ.get('OASIS7_LOCAL_CHECK') != '1' and all('script' not in e for e in entries))
-    parallel_artifact_partition = artifact_partition and (plan.get('ordinary_artifact_partition_version') == 2 or ordinary_partition in ('component-libs', 'integrations-0', 'integrations-1'))
+    parallel_artifact_partition = bool(artifact_partition)
     job_estimates = {}
     if parallel_bundle_ordinary:
         costs = _ordinary_bundle_cost_lookup(plan, manifest)
@@ -6487,7 +6374,7 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                                      '' if entry.get('batch') else entry.get('filter', entry.get('name', '')))) in costs), 0)
             return (-est, -(item['count'] or 0), item['name'])
         jobs.sort(key=_job_sort_key)
-    elif parallel_artifact_partition and plan.get('ordinary_artifact_partition_version') in (1, 2):
+    elif parallel_artifact_partition:
         if plan.get('ordinary_universal_sharding_version') == 1:
             costs = _ordinary_bundle_cost_lookup(plan, manifest)
             def _v2_job_sort_key(item):

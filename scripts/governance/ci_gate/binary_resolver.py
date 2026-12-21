@@ -17,7 +17,7 @@ import tempfile
 import tomllib
 from typing import Callable
 
-DEFAULT_FALLBACK_CI_VERSION = "1.5.0"
+DEFAULT_FALLBACK_CI_VERSION = "1.6.0"
 _SEMVER_RE = re.compile(r"\A[0-9]+\.[0-9]+\.[0-9]+\Z", re.ASCII)
 
 
