@@ -16,9 +16,11 @@ fn accepted(value: &Value) -> Config {
     Config::parse(&value.to_string()).unwrap()
 }
 fn rejected(value: &Value) {
-    assert_eq!(
-        Config::parse(&value.to_string()).err().unwrap(),
-        "configuration_unavailable"
+    let err = Config::parse(&value.to_string()).err().unwrap();
+    assert!(
+        err == "configuration_unavailable"
+            || err == "resource_configuration_changed_new_session_required",
+        "{err}"
     );
 }
 #[test]

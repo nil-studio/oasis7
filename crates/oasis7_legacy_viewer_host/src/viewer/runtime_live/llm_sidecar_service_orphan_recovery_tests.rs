@@ -445,7 +445,8 @@ fn hosted_orphan_unknown_terminal_replays_same_signed_original_and_rejection_fen
                 consumed,
                 AgentServiceIoResponse::Intent(response(rejected)),
             )
-            .unwrap_err(),
+            .err()
+            .unwrap(),
         "orphan original canonical operation rejected; immutable original retained"
     );
     assert_eq!(
@@ -496,7 +497,8 @@ fn hosted_orphan_failed_checkpoint_write_never_authorizes_undurable_submit() {
         let prep_err = server
             .llm_sidecar
             .hosted_orphan_operation(&phase)
-            .expect_err("the first operation must expose failed durable preparation");
+            .err()
+            .expect("the first operation must expose failed durable preparation");
         assert!(!prep_err.is_empty(), "{prep_err}");
         // Same process, unchanged failing storage. A verified Unknown cannot
         // turn an in-memory-only capsule into permission to send that capsule.
@@ -710,7 +712,7 @@ fn expired_orphan_without_proof_can_only_lookup_exact_original() {
     assert_eq!(original, sidecar.provider_scheduler_pending[&id].payload);
     assert_eq!(minimum, proof.read_commit);
     let failure = sidecar.test_orphan_phase("agent-a", "failure", Some(id));
-    let fail_op_err = sidecar.hosted_orphan_operation(&failure).unwrap_err();
+    let fail_op_err = sidecar.hosted_orphan_operation(&failure).err().unwrap();
     assert!(
         fail_op_err.contains("orphan")
             || fail_op_err.contains("settled")

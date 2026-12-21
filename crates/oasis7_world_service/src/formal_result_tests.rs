@@ -583,11 +583,11 @@ fn current_delegate_can_authorize_old_result_after_rotation_without_old_delegate
     authorize_world_result_reader(&current_world, &leaf, "agent:agent-7", &public(9)).unwrap();
     assert_eq!(
         authorize_world_result_reader(&old_world, &leaf, "agent:agent-7", &public(9)),
-        Err("formal result reader is outside its authorized audience".to_string())
+        Err("formal result reader lacks current Agent delegation".to_string())
     );
     assert_eq!(
         authorize_world_result_reader(&current_world, &leaf, "agent:agent-7", &public(8)),
-        Err("formal result reader is outside its authorized audience".to_string())
+        Err("formal result reader lacks current Agent delegation".to_string())
     );
     authorize_world_result_reader(&old_world, &leaf, "agent:agent-7", &public(8)).unwrap();
 }

@@ -10,9 +10,7 @@ use crate::simulator::WorldEvent;
 use crate::simulator::WorldKernel;
 use crate::viewer::ViewerResponse;
 use crate::viewer::runtime_live::support::FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID;
-use crate::viewer::runtime_live::{ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig};
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_simulator::WorldScenario;
 
 fn serialized_mapped_agent_activity(activity: Option<AgentActivityV1>) -> serde_json::Value {
     let mut state = crate::runtime::WorldState::default();

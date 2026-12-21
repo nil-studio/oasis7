@@ -90,14 +90,16 @@ fn history_rejects_declared_overflow_duplicates_wrong_ids_and_non_rotation_actio
     let dup_err = serde_json::from_str::<History>(&format!(
         "{{\"rotation-one\":{json},\"rotation-one\":{json}}}"
     ))
-    .unwrap_err()
+    .err()
+    .unwrap()
     .to_string();
     assert!(
         dup_err.contains("duplicate") || dup_err.contains("rotation"),
         "{dup_err}"
     );
     let key_mismatch_err = serde_json::from_str::<History>(&format!("{{\"different-id\":{json}}}"))
-        .unwrap_err()
+        .err()
+        .unwrap()
         .to_string();
     assert!(
         key_mismatch_err.contains("rotation")
@@ -126,7 +128,8 @@ fn history_rejects_declared_overflow_duplicates_wrong_ids_and_non_rotation_actio
     );
     let invalid_json = serde_json::to_string(&invalid).unwrap();
     let hist_err = serde_json::from_str::<History>(&format!("{{\"rotation-one\":{invalid_json}}}"))
-        .unwrap_err()
+        .err()
+        .unwrap()
         .to_string();
     assert!(
         hist_err.contains("tick") || hist_err.contains("rotation") || hist_err.contains("applied"),
