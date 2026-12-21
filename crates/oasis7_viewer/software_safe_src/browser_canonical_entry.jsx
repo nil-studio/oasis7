@@ -77,7 +77,7 @@ export function BrowserCanonicalEntry(props) {
     <Show when={!binding() && !busy() && !error()}><p role="status">{tr("在账号面板登录后，点击上方按钮继续。", "Sign in through the account panel, then use the button above to continue.")}</p></Show>
     <Show when={error()}><p role="alert">{error()}</p></Show>
     <Show keyed when={binding()}>{verified =>
-      <BrowserByokSurface {...props.surfaceProps} firstSession={true} locale={props.locale} config={verified.config}
+      <BrowserByokSurface {...props.surfaceProps} firstSession={true} delegationPins={props.delegationPins} locale={props.locale} config={verified.config}
         accountId={verified.account} ownerSigner={verified.owner} agentId={agentId}
         onModelLogoutReady={logout => { previousModel = { account: verified.account, logout }; }}
         onCanonicalAgent={id => { setAgentId(id); return true; }} />

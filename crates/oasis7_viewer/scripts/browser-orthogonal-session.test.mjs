@@ -479,3 +479,56 @@ test("Continue retains an original across a running worker, failed lookup and mi
   assert.equal(guardReads, 4);
   assert.deepEqual(submitted, [original, original]);
 });
+
+const first = operation => page.evaluate(async operation => {
+  const { submitFirstBrowserOperation } = await import("/src/browser_orthogonal_recovery.js");
+  const scope = JSON.parse(s.config.partitionJson);
+  return submitFirstBrowserOperation(new AbortController().signal, {
+    config: { world: scope.world, servicePublicKey: scope.service },
+    agentId: "builder", accountId: "player", ownerKey: s.master.publicKeyHex, verify: async () => "signed-player",
+  }, operation);
+}, operation);
+
+test("explicit registration retries a committed first certificate interrupted before POST", { timeout: 30000 }, async () => {
+  await page.evaluate(() => persistOwner());
+  await assert.rejects(page.evaluate(() => {
+    let checks = 0;
+    return s.session.registerFirst(async kind => {
+      if (kind === "delegate" && ++checks === 2) throw new Error("interrupted before POST");
+    });
+  }), /interrupted before POST/);
+  const original = await page.evaluate(() => sessionCommits[0]);
+  assert.ok(original);
+  await boot(false);
+  assert.equal(await continueFailureCode(), "delegate_pending");
+  assert.equal(originals.length, 0);
+  assert.equal(await first("delegate"), "registered");
+  assert.deepEqual(originals, [original]);
+  assert.equal(submitted.length, 0);
+});
+
+test("first delegation resolves a lost ACK without rotating, and only Continue retries sequence one", { timeout: 30000 }, async () => {
+  await page.evaluate(() => persistOwner());
+  mode = "lost-delegate";
+  await assert.rejects(page.evaluate(() => s.session.registerFirst(async () => {})));
+  assert.ok(originals.length);
+  const count = originals.length;
+  await boot(false);
+  mode = "normal";
+  assert.equal(await first("delegate"), "registered");
+  assert.equal(await first("delegate"), "registered");
+  assert.equal(originals.length, count);
+  assert.equal(submitted.length, 0);
+  mode = "intent-unavailable";
+  await assert.rejects(first("intent"));
+  assert.equal(submitted.length, 1);
+  const original = submitted[0];
+  mode = "normal";
+  await boot(false);
+  await assert.rejects(first("intent"));
+  assert.equal(submitted.length, 1);
+  assert.equal(await continueSaved(), "reconciled");
+  assert.deepEqual(submitted, [original, original]);
+  await assert.rejects(first("intent"));
+  assert.equal(submitted.length, 2);
+});

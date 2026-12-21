@@ -210,3 +210,13 @@ describe("owner diagnostics preserve originals", () => {
   await expect(f.create().prepare({ goal: "Goal", consent: true })).rejects.toMatchObject({ code, diagnostic: { stage: "owner_task_lookup", category: outcome } });
  });
 });
+
+it.each(["changeOwnerEpoch", "changeTaskFence"])("checks the signed player and refuses %s before delegation", async change => {
+ const f = fixture(); f.existing();
+ const entry = f.create();
+ const ready = await entry.prepare({ goal: "Existing", consent: true });
+ await expect(entry.verifyFirstDelegation(ready)).resolves.toBe("player");
+ f[change]();
+ await expect(entry.verifyFirstDelegation(ready)).rejects.toMatchObject({ code: "owner_original_scope_changed" });
+ expect(f.calls.some(call => call.body?.operation?.kind === "submit")).toBe(false);
+});

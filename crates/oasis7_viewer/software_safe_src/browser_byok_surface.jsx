@@ -5,6 +5,7 @@ import { createBrowserGameSession } from "./browser_game_session.js";
 import { ModelConnectionPanel } from "./model_connection_panel.jsx";
 import { createBrowserOwnerEntry } from "./browser_owner_entry.js";
 import { loadBrowserGameProtocol } from "./browser_game_protocol.js";
+import { BrowserFirstDelegation } from "./browser_first_delegation.jsx";
 import { BrowserFirstSessionPane } from "./browser_first_session_pane.jsx";
 
 export function BrowserByokSurface(props) {
@@ -160,6 +161,10 @@ export function BrowserByokSurface(props) {
           </Show>
           <button type="button" disabled={entryBusy()} onClick={() => { const captured = entryKey; setEntryBusy(true); void entry().inspect().then((value) => acceptEntry(value, captured, "entry_lookup")).catch((failure) => { if (alive && captured === entryKey) showFailure(failure, "entry_lookup"); }).finally(() => { if (alive && captured === entryKey) setEntryBusy(false); }); }}>{tr("只读核对账号入口原件", "Look up account entry originals")}</button>
         </Show>
+      </Show>
+      <Show keyed when={props.firstSession && props.delegationPins && entryState()?.state === "ready" && entryState()}>
+        {ready => <BrowserFirstDelegation tr={tr} accountId={read(props.accountId)} config={config()}
+          ownerKey={read(props.ownerSigner).publicKey} entry={entry()} approved={ready} />}
       </Show>
       <Show when={driver()}>
         <p>{tr("实际执行入口：当前浏览器。模型 Key 不授予游戏权限；下面的执行身份登记仅复用上方已确认的玩家/Agent/Task，不创建新的 Agent。", "Execution location: this browser. A model key grants no game authority. Executor registration below reuses the confirmed player, Agent and Task above; it creates no Agent.")}</p>
