@@ -79,6 +79,12 @@ export function LocalGameGate(props) {
     enrolling = action === "enroll";
     try {
       if (action === "continue") return await admit(expected);
+      // The database caches its open promise, including an initial access denial.
+      // Reopen on explicit inspection after permissions change. Never clear the store.
+      if (action === "inspect" && phase() === "indexeddb_unavailable") {
+        entry?.close();
+        entry = undefined;
+      }
       entry ??= createViewerLocalEntry({ client: localClient });
       const next = await entry.run(action);
       if (signal.aborted) return;

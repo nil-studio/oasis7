@@ -99,6 +99,20 @@ describe("opt-in hosted game entry", () => {
     expect(admit).not.toHaveBeenCalled();
     expect(posts).toHaveLength(0);
   });
+  it("reopens a failed database on explicit inspection without registering or discarding local progress", async () => {
+    run.mockResolvedValueOnce({ phase: "indexeddb_unavailable" })
+      .mockResolvedValueOnce({ phase: "resume_available" });
+    render(() => <HostedLoginGate requestAdmission={admit} />);
+    await next("重新核对");
+    expect(createViewerLocalEntry).toHaveBeenCalledTimes(1);
+    click("重新核对");
+    await next("继续游戏");
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(createViewerLocalEntry).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls.map(([action]) => action)).toEqual(["inspect", "inspect"]);
+    expect(posts).toHaveLength(0);
+    expect(admit).not.toHaveBeenCalled();
+  });
   it("rechecks a returning session, blocking a tab that changed accounts", async () => {
     active = "initial";
     run.mockResolvedValue({ phase: "existing_session" });
