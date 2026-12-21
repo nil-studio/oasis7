@@ -62,8 +62,9 @@ fn healthy_durable_set_transition_binds_exact_qualified_boundary_and_competing_p
     let verified =
         verify_normal_durable_set_transition(&signed, &authority, &parent, &boundary).unwrap();
     assert_eq!(verified.boundary().head(), boundary.head());
-    assert!(
-        super::super::proof::verify_normal_parent_continuity(&authority, &boundary, 3).is_err()
+    assert_durable_set_formal_err(
+        super::super::proof::verify_normal_parent_continuity(&authority, &boundary, 3),
+        "super::super::proof::verify_normal_parent_continuity(&authority, &bounda",
     );
     let mut competing = signed.clone();
     competing.body.operation_id = h(125);
@@ -75,11 +76,13 @@ fn healthy_durable_set_transition_binds_exact_qualified_boundary_and_competing_p
         competing.body.digest().unwrap(),
         signed.body.digest().unwrap()
     );
-    assert!(
-        verify_normal_durable_set_transition(&competing, &authority, &parent, &boundary).is_err()
+    assert_durable_set_formal_err(
+        verify_normal_durable_set_transition(&competing, &authority, &parent, &boundary),
+        "verify_normal_durable_set_transition(&competing, &authority, &parent, &b",
     );
-    assert!(
-        verify_normal_durable_set_transition(&signed, &authority, &boundary, &boundary).is_err()
+    assert_durable_set_formal_err(
+        verify_normal_durable_set_transition(&signed, &authority, &boundary, &boundary),
+        "verify_normal_durable_set_transition(&signed, &authority, &boundary, &bo",
     );
     for change in 0..5 {
         let mut bad = signed.clone();
@@ -90,7 +93,10 @@ fn healthy_durable_set_transition_binds_exact_qualified_boundary_and_competing_p
             3 => bad.body.world.world_id.push_str("-fork"),
             _ => bad.body.successor.valid_from_position += 1,
         }
-        assert!(bad.body.validate(&authority).is_err());
+        assert_durable_set_formal_err(
+            bad.body.validate(&authority),
+            "bad.body.validate(&authority)",
+        );
     }
 }
 #[test]
@@ -111,13 +117,13 @@ fn healthy_durable_set_record_version_is_strict_and_legacy_bytes_unchanged() {
     assert_eq!(serde_cbor::to_vec(&restored).unwrap(), encoded);
     let mut invalid = record.clone();
     invalid.durable_set_transition_digest = Some(h(130));
-    assert!(invalid.validate().is_err());
+    assert_durable_set_formal_err(invalid.validate(), "invalid.validate()");
     invalid.schema_version = 2;
-    assert!(invalid.validate().is_err()); // InitialActivation is never transition.
+    assert_durable_set_formal_err(invalid.validate(), "invalid.validate()"); // InitialActivation is never transition.
     let (_, _, _, boundary) = transition_fixture();
     let mut missing = boundary.record().clone();
     missing.durable_set_transition_digest = None;
-    assert!(missing.validate().is_err());
+    assert_durable_set_formal_err(missing.validate(), "missing.validate()");
 }
 
 #[test]
@@ -332,7 +338,10 @@ fn healthy_durable_set_signed_activation_and_first_normal_commit() {
     );
     let mut stripped = successor.clone();
     stripped.durable_set_activation_digest = None;
-    assert!(super::super::proof::verify_normal_parent_continuity(&stripped, &boundary, 3).is_err());
+    assert_durable_set_formal_err(
+        super::super::proof::verify_normal_parent_continuity(&stripped, &boundary, 3),
+        "super::super::proof::verify_normal_parent_continuity(&stripped, &boundar",
+    );
 
     let mut freeze = frozen(successor, &boundary, None);
     // The generic recovery fixture uses new writer/P keys. Healthy replacement
@@ -362,19 +371,25 @@ fn healthy_durable_set_signed_activation_and_first_normal_commit() {
     let committed = verify_formal_qualified(&qualified, successor, Some(&boundary), None).unwrap();
     assert_eq!(committed.record(), &record);
     assert_eq!(committed.head().position, boundary.head().position + 1);
-    assert!(verify_formal_qualified(&qualified, &old, Some(&boundary), None).is_err());
-    assert!(verify_formal_qualified(&qualified, successor, Some(&parent), None).is_err());
+    assert_durable_set_formal_err(
+        verify_formal_qualified(&qualified, &old, Some(&boundary), None),
+        "verify_formal_qualified(&qualified, &old, Some(&boundary), None)",
+    );
+    assert_durable_set_formal_err(
+        verify_formal_qualified(&qualified, successor, Some(&parent), None),
+        "verify_formal_qualified(&qualified, successor, Some(&parent), None)",
+    );
     let mut wrong = installs.clone();
     wrong[1].body.successor_authority_id = old.authority_id().unwrap();
-    assert!(
-        verify_durable_set_activation(&transition, [&seals[0], &seals[1]], [&wrong[0], &wrong[1]])
-            .is_err()
+    assert_durable_set_formal_err(
+        verify_durable_set_activation(&transition, [&seals[0], &seals[1]], [&wrong[0], &wrong[1]]),
+        "verify_durable_set_activation(&transition, [&seals[0], &seals[1]], [&wro",
     );
     wrong = installs.clone();
     wrong[1].body.boundary = parent.head();
-    assert!(
-        verify_durable_set_activation(&transition, [&seals[0], &seals[1]], [&wrong[0], &wrong[1]])
-            .is_err()
+    assert_durable_set_formal_err(
+        verify_durable_set_activation(&transition, [&seals[0], &seals[1]], [&wrong[0], &wrong[1]]),
+        "verify_durable_set_activation(&transition, [&seals[0], &seals[1]], [&wro",
     );
     // A second independently signed proposal does not verify against the first
     // committed child as parent: no same-position append authorized by activation.
@@ -390,8 +405,25 @@ fn healthy_durable_set_signed_activation_and_first_normal_commit() {
         5,
         12,
     );
-    assert!(verify_formal_qualified(&second, successor, Some(&committed), None).is_err());
+    assert_durable_set_formal_err(
+        verify_formal_qualified(&second, successor, Some(&committed), None),
+        "verify_formal_qualified(&second, successor, Some(&committed), None)",
+    );
 }
 
 #[path = "durable_set_bootstrap_tests.rs"]
 mod bootstrap_tests;
+
+fn assert_durable_set_formal_err<T>(result: Result<T, FormalError>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected FormalError ({context}), got Ok");
+    };
+    match err {
+        FormalError::Invalid(msg)
+        | FormalError::Conflict(msg)
+        | FormalError::Rollback(msg)
+        | FormalError::HistoryUnavailable(msg)
+        | FormalError::Io(msg) => assert!(!msg.is_empty(), "{context}: empty FormalError message"),
+        FormalError::FencingUnproven | FormalError::IssuerUnproven => {}
+    }
+}

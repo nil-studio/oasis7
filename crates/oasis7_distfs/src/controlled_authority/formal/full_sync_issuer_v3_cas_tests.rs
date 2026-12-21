@@ -432,7 +432,7 @@ fn competing_migrations_fixture(
     let mut witness = RacingWitness::new(old.clone(), new.clone(), prefix);
     witness.v2_winner_before_migration = Some(v2_issue_command(&old, &original_state, 17, 234));
 
-    assert!(
+    assert_formal_issuer_err(
         DurableFullSyncIssuerV3::migrate_from_v2(
             migration_config(
                 a_directory.path(),
@@ -444,8 +444,8 @@ fn competing_migrations_fixture(
             ),
             migration_a.clone(),
             &mut witness,
-        )
-        .is_err()
+        ),
+        "DurableFullSyncIssuerV3::migrate_from_v2( migration_config( a_directory.",
     );
     assert!(a_directory.path().join(PENDING_FILE).is_file());
     assert_eq!(witness.inner.old_entries.len(), 2);
@@ -564,7 +564,7 @@ fn v2_commit_and_migration_races_use_one_compare_and_swap_fence() {
     let mut witness = RacingWitness::new(old.clone(), new.clone(), prefix);
     witness.v2_winner_before_migration = Some(winner);
 
-    assert!(
+    assert_formal_issuer_err(
         DurableFullSyncIssuerV3::migrate_from_v2(
             migration_config(
                 directory.path(),
@@ -576,8 +576,8 @@ fn v2_commit_and_migration_races_use_one_compare_and_swap_fence() {
             ),
             migration.clone(),
             &mut witness,
-        )
-        .is_err()
+        ),
+        "DurableFullSyncIssuerV3::migrate_from_v2( migration_config( directory.pa",
     );
     assert_eq!(witness.inner.old_entries.len(), 2);
     assert!(witness.inner.new_entries.is_empty());
@@ -645,13 +645,13 @@ fn v2_commit_and_migration_races_use_one_compare_and_swap_fence() {
     .unwrap();
     let v2_count = witness.inner.old_entries.len();
     let v3_history = witness.inner.new_entries.clone();
-    assert!(
+    assert_formal_issuer_err(
         <RacingWitness as FullSyncIssuerWitnessV2>::commit(
             &mut witness,
             &stale_observation,
             &stale_record,
-        )
-        .is_err()
+        ),
+        "<RacingWitness as FullSyncIssuerWitnessV2>::commit( &mut witness, &stale",
     );
     assert_eq!(witness.inner.old_entries.len(), v2_count);
     assert_eq!(witness.inner.new_entries, v3_history);
@@ -695,13 +695,19 @@ fn lease_revoke_cas_races_preserve_overlapping_incarnations_and_history() {
     );
     let lease_b = provider_request(&new, state.anchor(), active_target.clone(), 234, 236, 238);
     witness.v3_winner_before_event = Some(V3RaceWinner::Lease(lease_b));
-    assert!(issuer.manage(revoke_a.clone(), &mut witness).is_err());
+    assert_formal_issuer_err(
+        issuer.manage(revoke_a.clone(), &mut witness),
+        "issuer.manage(revoke_a.clone(), &mut witness)",
+    );
     assert!(directory.path().join(PENDING_FILE).is_file());
     assert_eq!(witness.inner.event_commits, 3); // grant, lease A, lease B
     drop(issuer);
 
     let mut issuer = open_issuer(&directory, &old, &new, &migration_entry, &mut witness);
-    assert!(issuer.manage(revoke_a, &mut witness).is_err());
+    assert_formal_issuer_err(
+        issuer.manage(revoke_a, &mut witness),
+        "issuer.manage(revoke_a, &mut witness)",
+    );
     assert!(!directory.path().join(PENDING_FILE).exists());
     let state = issuer.synchronize_v3(&mut witness).unwrap();
     assert!(state.target_state(&active_target).unwrap().active);
@@ -750,13 +756,19 @@ fn lease_revoke_cas_races_preserve_overlapping_incarnations_and_history() {
         246,
     );
     witness.v3_winner_before_event = Some(V3RaceWinner::Management(revoke_b));
-    assert!(issuer.issue_lease(lease_c.clone(), &mut witness).is_err());
+    assert_formal_issuer_err(
+        issuer.issue_lease(lease_c.clone(), &mut witness),
+        "issuer.issue_lease(lease_c.clone(), &mut witness)",
+    );
     assert!(directory.path().join(PENDING_FILE).is_file());
     assert_eq!(witness.inner.event_commits, 4);
     drop(issuer);
 
     let mut issuer = open_issuer(&directory, &old, &new, &migration_entry, &mut witness);
-    assert!(issuer.issue_lease(lease_c, &mut witness).is_err());
+    assert_formal_issuer_err(
+        issuer.issue_lease(lease_c, &mut witness),
+        "issuer.issue_lease(lease_c, &mut witness)",
+    );
     assert!(!directory.path().join(PENDING_FILE).exists());
     let final_state = issuer.synchronize_v3(&mut witness).unwrap();
     assert!(!final_state.target_state(&active_target).unwrap().active);
@@ -777,7 +789,7 @@ fn migration_resume_rejects_stale_v2_and_v3_mode_bundles() {
     let migration = super::migration(&old, &new, state.anchor().clone(), 248);
     let mut witness = RacingWitness::new(old.clone(), new.clone(), prefix);
     witness.v2_winner_before_migration = Some(v2_issue_command(&old, &state, 15, 250));
-    assert!(
+    assert_formal_issuer_err(
         DurableFullSyncIssuerV3::migrate_from_v2(
             migration_config(
                 directory.path(),
@@ -789,8 +801,8 @@ fn migration_resume_rejects_stale_v2_and_v3_mode_bundles() {
             ),
             migration.clone(),
             &mut witness,
-        )
-        .is_err()
+        ),
+        "DurableFullSyncIssuerV3::migrate_from_v2( migration_config( directory.pa",
     );
     let original_v2_query = pending_migration_v2_query(&directory);
     let stale = stale_resume_bundle(
@@ -813,9 +825,9 @@ fn migration_resume_rejects_stale_v2_and_v3_mode_bundles() {
         migration,
         &mut witness,
     );
-    assert!(
-        result.is_err(),
-        "a V2-mode response for an old nonce is replayed"
+    assert_formal_issuer_err(
+        result,
+        &format!("a V2-mode response for an old nonce is replayed"),
     );
     assert_ne!(witness.resume_queries.last(), Some(&stale_query));
     assert_eq!(
@@ -838,7 +850,7 @@ fn migration_resume_rejects_stale_v2_and_v3_mode_bundles() {
     let migration = super::migration(&old, &new, state.anchor().clone(), 254);
     let mut witness = RacingWitness::new(old.clone(), new.clone(), prefix);
     witness.inner.lose_next_migration_reply = true;
-    assert!(
+    assert_formal_issuer_err(
         DurableFullSyncIssuerV3::migrate_from_v2(
             migration_config(
                 directory.path(),
@@ -850,8 +862,8 @@ fn migration_resume_rejects_stale_v2_and_v3_mode_bundles() {
             ),
             migration.clone(),
             &mut witness,
-        )
-        .is_err()
+        ),
+        "DurableFullSyncIssuerV3::migrate_from_v2( migration_config( directory.pa",
     );
     let original_v2_query = pending_migration_v2_query(&directory);
     let stale = stale_resume_bundle(
@@ -874,9 +886,9 @@ fn migration_resume_rejects_stale_v2_and_v3_mode_bundles() {
         migration,
         &mut witness,
     );
-    assert!(
-        result.is_err(),
-        "a V3-mode committed response for an old nonce is replayed"
+    assert_formal_issuer_err(
+        result,
+        &format!("a V3-mode committed response for an old nonce is replayed"),
     );
     assert_ne!(witness.resume_queries.last(), Some(&stale_query));
     assert_eq!(
@@ -986,7 +998,7 @@ fn competing_migration_with_non_prefix_history_does_not_clear_pending() {
     .unwrap();
     let migration_a = super::migration(&old, &new, a_state.anchor().clone(), 240);
     witness.fail_next_migration_before_commit = true;
-    assert!(
+    assert_formal_issuer_err(
         DurableFullSyncIssuerV3::migrate_from_v2(
             migration_config(
                 a_directory.path(),
@@ -998,8 +1010,8 @@ fn competing_migration_with_non_prefix_history_does_not_clear_pending() {
             ),
             migration_a.clone(),
             &mut witness,
-        )
-        .is_err()
+        ),
+        "DurableFullSyncIssuerV3::migrate_from_v2( migration_config( a_directory.",
     );
     let pending_before = fs::read(a_directory.path().join(PENDING_FILE)).unwrap();
     let ledger_before = fs::read(a_directory.path().join(LEDGER_FILE)).unwrap();
@@ -1040,7 +1052,7 @@ fn competing_migration_with_non_prefix_history_does_not_clear_pending() {
         migration_a,
         &mut witness,
     );
-    assert!(outcome.is_err(), "A's non-prefix V2 head must fail closed");
+    assert_formal_issuer_err(outcome, &format!("A's non-prefix V2 head must fail closed"));
     assert_eq!(
         fs::read(a_directory.path().join(PENDING_FILE)).unwrap(),
         pending_before
@@ -1071,9 +1083,9 @@ fn competing_migration_does_not_clear_a_corrupt_original_pending_record() {
         migration_a,
         &mut witness,
     );
-    assert!(
-        outcome.is_err(),
-        "corrupt pending evidence must stop recovery"
+    assert_formal_issuer_err(
+        outcome,
+        &format!("corrupt pending evidence must stop recovery"),
     );
     assert_eq!(
         fs::read(a_directory.path().join(PENDING_FILE)).unwrap(),
@@ -1112,3 +1124,17 @@ mod rotation_tests;
 #[cfg(test)]
 #[path = "full_sync_issuer_v3_serving_tests.rs"]
 mod serving_tests;
+
+fn assert_formal_issuer_err<T>(result: Result<T, FormalError>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected FormalError ({context}), got Ok");
+    };
+    match err {
+        FormalError::Invalid(msg)
+        | FormalError::Conflict(msg)
+        | FormalError::Rollback(msg)
+        | FormalError::HistoryUnavailable(msg)
+        | FormalError::Io(msg) => assert!(!msg.is_empty(), "{context}: empty FormalError message"),
+        FormalError::FencingUnproven | FormalError::IssuerUnproven => {}
+    }
+}
