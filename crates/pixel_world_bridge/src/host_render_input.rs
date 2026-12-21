@@ -84,7 +84,18 @@ pub(super) fn derive(raw: &str) -> Result<Value, String> {
     {
         return Err("pixel world display profile mismatch or capacity exceeded".into());
     }
-    if dto.lists.agents.len() + dto.lists.locations.len() > profile.markers() {
+    let gp_count = |k: &str| {
+        dto.gameplay
+            .get(k)
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len)
+    };
+    if dto.lists.agents.len()
+        + dto.lists.locations.len()
+        + gp_count("visible_spatial_crises")
+        + gp_count("readable_site_beacons")
+        > profile.markers()
+    {
         return Err("pixel world display capacity exceeded".into());
     }
     if let Some(view) = dto.world_view.as_ref() {

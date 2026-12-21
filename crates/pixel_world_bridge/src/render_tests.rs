@@ -118,6 +118,8 @@ pub(super) fn sample_render_state(fragment_footprint_cm: f64) -> RenderState {
         visual_hotspots: vec![],
         industry_aggregates: vec![],
         world_events: vec![],
+        spatial_crises: vec![],
+        site_beacons: vec![],
         selection: Some(Selection {
             kind: "agent".to_string(),
             id: "agent-0".to_string(),

@@ -62,6 +62,8 @@ fn available(state: &RenderState, target: &FocusTarget) -> bool {
             .iter()
             .any(|location| location.id == target.id),
         "world_event" => state.world_events.iter().any(|event| event.id == target.id),
+        "spatial_crisis" => state.spatial_crises.iter().any(|c| c.id == target.id),
+        "site_beacon" => state.site_beacons.iter().any(|b| b.id == target.id),
         "module_visual" => state
             .module_visual_entities
             .iter()

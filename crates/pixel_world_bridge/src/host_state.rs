@@ -1045,15 +1045,14 @@ pub(crate) fn build_render_state(input: &Value) -> Value {
             })
         })
         .collect();
-    // Persisted module visuals are display-only: keep their anchor resolution
-    // faithful to the already-projected world and suppress unresolved anchors.
     let module_visual_entities = build_module_visual_entities(input, &locations, &agents);
-
     let selection = match (str_key(input, "selectedKind"), str_key(input, "selectedId")) {
         (Some(kind), Some(id)) => json!({ "kind": kind, "id": id }),
         _ => Value::Null,
     };
     let (industry_aggregates, world_events) = spatial_overlays::project(input, &world_bounds);
+    let (spatial_crises, site_beacons) =
+        spatial_overlays::project_gameplay(input, &world_bounds, &location_by_id);
     let links = if input.get("worldView").is_some() {
         spatial_routes::project(
             input,
@@ -1134,8 +1133,6 @@ pub(crate) fn build_render_state(input: &Value) -> Value {
                 .then(|| json!({ "agent_id": agent_id, "state": state }))
         })
         .unwrap_or(Value::Null);
-    // This is a display-only projection of the runtime-gated recommendation.
-    // Do not rank, replace, or otherwise interpret actions in the renderer.
     let recommended_target = {
         let recommended_action = obj(gameplay, "recommendedAction");
         str_key(recommended_action, "targetAgentId")
@@ -1151,7 +1148,6 @@ pub(crate) fn build_render_state(input: &Value) -> Value {
     let active_intent_target =
         intent_projection::project_active_intent_target(input, &world_bounds, &agents);
     let presentation = obj(input, "presentation");
-
     json!({
         "locale": locale,
         "exploration_mode": input.get("worldView").is_some(),
@@ -1170,6 +1166,8 @@ pub(crate) fn build_render_state(input: &Value) -> Value {
         "recent_event_hotspots": recent_event_hotspots,
         "industry_aggregates": industry_aggregates,
         "world_events": world_events,
+        "spatial_crises": spatial_crises,
+        "site_beacons": site_beacons,
         "visual_hotspots": visual_hotspots,
         "receipt_target": receipt_target,
         "recommended_target": recommended_target,

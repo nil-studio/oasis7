@@ -68,7 +68,7 @@ pub(crate) fn enforce_label_budget(
     {
         // Preserve any producer's intentional visibility. Only labels hidden
         // by this budget may be restored here.
-        if *visibility == Visibility::Hidden && hidden.is_none() {
+        if text.0.is_empty() || (*visibility == Visibility::Hidden && hidden.is_none()) {
             continue;
         }
         let identity = agent
@@ -138,10 +138,6 @@ pub(crate) fn enforce_label_budget(
             *visibility = Visibility::Hidden;
         }
     }
-    // The passive backing belongs to the label, not to the facility marker.
-    // Keep it in the same visibility budget so capped text cannot leave empty
-    // opaque strips behind. Stock runways, marker sprites and hit regions are
-    // separate components and never participate in this filter.
     for (entity, backing, mut visibility, hidden) in queries.throughput_backings.iter_mut() {
         if visible_throughput_ids.contains(&backing.id) {
             if let Some(hidden) = hidden {
