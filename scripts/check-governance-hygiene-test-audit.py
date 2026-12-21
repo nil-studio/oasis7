@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only test-value clue scanner and targeted pure-logic mutation/ablation runner (#8194).
+"""Read-only test-value clue scanner and targeted pure-logic mutation/ablation runner (#8194, #8331).
 
 Design guarantees:
 1. Strictly read-only diagnostic tool — NEVER wired as a PR CI lexical gate,
@@ -13,7 +13,12 @@ Design guarantees:
      `oasis7_signer_protocol`, `roundtrip` / `wire` / `codec` / `compat` / `golden`).
    - Marks security, consensus, custody, and crash-recovery regressions as
      protected safety nets (`protected_safety_regression = True`).
-3. Optional `cargo-mutants` wrapper degrades cleanly to `status: "skipped"` when
+3. Fixed-commit `--base/--head` diff audits read both changed line ranges and
+   Rust source snapshots strictly from the resolved `head` Git commit object
+   (never from mutable worktree files), distinguish `selected_files`,
+   `scanned_files`, `excluded_files`, and `unreadable_files`, and fail closed
+   if any required `head` object cannot be read (#8331).
+4. Optional `cargo-mutants` wrapper degrades cleanly to `status: "skipped"` when
    uninstalled; controlled single-mutant & ablation pilot restores original file
    bytes in `finally` and records `killed`, `survived`, `equivalent_suspected`,
    `unviable`, and `timeout` with wall-clock timings.
@@ -81,10 +86,15 @@ CLIENT_SURFACE_RE = re.compile(
 )
 LINE_COMMENT_RE = re.compile(r"//[^\n]*")
 BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+POLICY_EXCLUDED_PREFIXES = ("third_party/", "vendor/", "target/")
 
 
 class TestAuditError(RuntimeError):
-    """Raised on invalid repository paths, git revisions, or malformed pilot specs."""
+    """Raised on invalid repository paths, git revisions, unreadable objects, or malformed pilot specs."""
+
+    def __init__(self, message: str, *, partial_clues: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.partial_clues = partial_clues
 
 
 def _strip_comments(src: str) -> str:
@@ -160,28 +170,41 @@ def _parse_test_functions(cleaned_source: str) -> list[dict[str, Any]]:
     return tests
 
 
-def _diff_touched_rust_lines(repo_root: Path, base: str, head: str) -> dict[str, set[int]]:
-    for rev in (base, head):
-        chk = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "--verify", f"{rev}^{{commit}}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if chk.returncode != 0:
-            raise TestAuditError(f"Invalid git revision `{rev}`: {chk.stderr.strip()}")
+def _resolve_commit_oid(repo_root: Path, rev: str) -> str:
+    chk = subprocess.run(
+        ["git", "-C", str(repo_root), "rev-parse", "--verify", f"{rev}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if chk.returncode != 0:
+        raise TestAuditError(f"Invalid git revision `{rev}`: {chk.stderr.strip()}")
+    return chk.stdout.strip()
+
+
+def _diff_touched_rust_lines(
+    repo_root: Path, base: str, head: str
+) -> tuple[str, str, dict[str, set[int]]]:
+    resolved_base = _resolve_commit_oid(repo_root, base)
+    resolved_head = _resolve_commit_oid(repo_root, head)
 
     res = subprocess.run(
         [
             "git",
             "-C",
             str(repo_root),
+            "-c",
+            "core.quotePath=false",
             "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
             "--unified=0",
-            "--diff-filter=AM",
+            "--diff-filter=AMR",
             "--no-color",
-            base,
-            head,
+            resolved_base,
+            resolved_head,
             "--",
             "*.rs",
         ],
@@ -207,7 +230,82 @@ def _diff_touched_rust_lines(repo_root: Path, base: str, head: str) -> dict[str,
         if cur_file and raw.startswith("+") and not raw.startswith("+++"):
             touched.setdefault(cur_file, set()).add(cur_line)
             cur_line += 1
-    return touched
+    return resolved_base, resolved_head, touched
+
+
+def _read_git_commit_blob_text(
+    repo_root: Path, commit_oid: str, rel_path: str
+) -> tuple[str | None, str | None]:
+    ls_proc = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "ls-tree",
+            "-z",
+            "--full-tree",
+            commit_oid,
+            "--",
+            rel_path,
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if ls_proc.returncode != 0:
+        err_txt = ls_proc.stderr.decode("utf-8", errors="replace").strip()
+        return None, err_txt or f"git ls-tree failed for `{commit_oid}:{rel_path}`"
+    entries = [entry for entry in ls_proc.stdout.split(b"\x00") if entry]
+    matched_meta: str | None = None
+    for entry in entries:
+        if b"\t" not in entry:
+            continue
+        meta_b, path_b = entry.split(b"\t", 1)
+        if path_b.decode("utf-8", errors="replace") == rel_path:
+            matched_meta = meta_b.decode("ascii", errors="replace")
+            break
+    if matched_meta is None:
+        return None, f"missing path `{rel_path}` in tree `{commit_oid}`"
+    parts = matched_meta.split()
+    if len(parts) != 3:
+        return None, f"malformed tree entry `{matched_meta}` for `{rel_path}`"
+    mode, obj_type, blob_oid = parts
+    if obj_type != "blob" or mode not in ("100644", "100755"):
+        return (
+            None,
+            f"expected regular file blob at `{commit_oid}:{rel_path}`, got `{mode} {obj_type}`",
+        )
+
+    blob_proc = subprocess.run(
+        ["git", "-C", str(repo_root), "cat-file", "blob", blob_oid],
+        capture_output=True,
+        check=False,
+    )
+    if blob_proc.returncode != 0:
+        err_txt = blob_proc.stderr.decode("utf-8", errors="replace").strip()
+        return None, err_txt or f"git cat-file blob failed for `{blob_oid}` (`{rel_path}`)"
+    return blob_proc.stdout.decode("utf-8", errors="replace"), None
+
+
+def _normalize_diff_scan_prefixes(repo_root: Path, paths: list[str]) -> list[str]:
+    """Normalize `--scan-path` filters lexically without following worktree symlinks."""
+    root_str = os.path.normpath(os.path.abspath(str(repo_root)))
+    prefixes: list[str] = []
+    for raw_p in paths:
+        if not raw_p or not raw_p.strip():
+            raise TestAuditError("Scan path must not be empty")
+        if os.path.isabs(raw_p):
+            cand_norm = os.path.normpath(raw_p)
+        else:
+            cand_norm = os.path.normpath(os.path.join(root_str, raw_p))
+        if cand_norm == root_str:
+            prefixes.append("")
+            continue
+        rel_os = os.path.relpath(cand_norm, root_str)
+        rel_posix = rel_os.replace(os.sep, "/")
+        if rel_posix == ".." or rel_posix.startswith("../"):
+            raise TestAuditError(f"Scan path escapes repository root: {raw_p}")
+        prefixes.append(rel_posix.rstrip("/"))
+    return prefixes
 
 
 def scan_test_value_clues(
@@ -222,22 +320,41 @@ def scan_test_value_clues(
         raise TestAuditError(f"Repository root does not exist: {repo_root}")
 
     touched_lines_map: dict[str, set[int]] | None = None
+    resolved_base: str | None = None
+    resolved_head: str | None = None
     if base is not None or head is not None:
         if not base or not head:
             raise TestAuditError("Both --base and --head are required for diff scanning")
-        touched_lines_map = _diff_touched_rust_lines(repo_root, base, head)
-        target_rel_paths = sorted(touched_lines_map.keys())
+        resolved_base, resolved_head, touched_lines_map = _diff_touched_rust_lines(
+            repo_root, base, head
+        )
+        diff_paths = sorted(touched_lines_map.keys())
+        if paths:
+            prefixes = _normalize_diff_scan_prefixes(repo_root, paths)
+            target_rel_paths = [
+                rel
+                for rel in diff_paths
+                if any(not pfx or rel == pfx or rel.startswith(f"{pfx}/") for pfx in prefixes)
+            ]
+        else:
+            target_rel_paths = diff_paths
     elif paths:
         collected: list[str] = []
         for raw_p in paths:
             target = (repo_root / raw_p).resolve()
+            try:
+                target.relative_to(repo_root)
+            except ValueError as exc:
+                raise TestAuditError(f"Scan path escapes repository root: {raw_p}") from exc
             if not target.exists():
                 raise TestAuditError(f"Scan path does not exist: {raw_p}")
             if target.is_file() and target.suffix == ".rs":
                 collected.append(target.relative_to(repo_root).as_posix())
             elif target.is_dir():
                 for rs in sorted(target.rglob("*.rs")):
-                    collected.append(rs.relative_to(repo_root).as_posix())
+                    rel_rs = rs.relative_to(repo_root).as_posix()
+                    if not rel_rs.startswith(".git/"):
+                        collected.append(rel_rs)
         target_rel_paths = sorted(set(collected))
     else:
         collected = []
@@ -253,17 +370,36 @@ def scan_test_value_clues(
     protected_wire_compat_count = 0
     protected_safety_regression_count = 0
     scanned_test_fn_count = 0
+    scanned_file_count = 0
+    excluded_file_count = 0
+    unreadable_files: list[str] = []
+    unreadable_reasons: dict[str, str] = {}
 
     for rel in target_rel_paths:
-        if rel.startswith(("third_party/", "vendor/")):
+        if rel.startswith(POLICY_EXCLUDED_PREFIXES):
+            excluded_file_count += 1
             continue
-        rs_path = repo_root / rel
-        if not rs_path.is_file():
-            continue
-        try:
-            raw_src = rs_path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
+
+        if resolved_head is not None:
+            raw_src, read_err = _read_git_commit_blob_text(repo_root, resolved_head, rel)
+            if raw_src is None:
+                unreadable_files.append(rel)
+                unreadable_reasons[rel] = read_err or "unreadable git blob"
+                continue
+        else:
+            rs_path = repo_root / rel
+            if not rs_path.is_file():
+                unreadable_files.append(rel)
+                unreadable_reasons[rel] = "not a regular file in worktree"
+                continue
+            try:
+                raw_src = rs_path.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                unreadable_files.append(rel)
+                unreadable_reasons[rel] = str(exc)
+                continue
+
+        scanned_file_count += 1
         if "#[" not in raw_src:
             continue
 
@@ -330,14 +466,32 @@ def scan_test_value_clues(
                         }
                     )
 
-    return {
-        "scanned_files": len(target_rel_paths),
+    result = {
+        "scan_source": "git_commit" if resolved_head is not None else "worktree",
+        "resolved_base": resolved_base,
+        "resolved_head": resolved_head,
+        "complete": len(unreadable_files) == 0,
+        "selected_files": len(target_rel_paths),
+        "scanned_files": scanned_file_count,
+        "excluded_files": excluded_file_count,
+        "unreadable_files": unreadable_files,
         "scanned_test_functions": scanned_test_fn_count,
         "protected_wire_compatibility_tests": protected_wire_compat_count,
         "protected_safety_or_incident_regressions": protected_safety_regression_count,
         "zero_assertion_candidates": zero_assertion_candidates,
         "fake_self_playtest_candidates": fake_self_playtest_candidates,
     }
+    if unreadable_files:
+        first_rel = unreadable_files[0]
+        source_desc = (
+            f"head commit `{resolved_head}`" if resolved_head is not None else "worktree"
+        )
+        raise TestAuditError(
+            f"Incomplete test clue scan: failed to read {len(unreadable_files)} file(s) from "
+            f"{source_desc} (first `{first_rel}`: {unreadable_reasons[first_rel]})",
+            partial_clues=result,
+        )
+    return result
 
 
 BUILTIN_PILOT_PRESETS: dict[str, dict[str, Any]] = {
@@ -571,15 +725,27 @@ def run_optional_cargo_mutants(
 
 def _render_text(report: dict[str, Any]) -> str:
     clues = report["test_value_clues"]
+    source_label = clues.get("scan_source", "worktree")
+    if clues.get("resolved_head"):
+        source_label = (
+            f"{source_label} (base={clues.get('resolved_base')}, head={clues.get('resolved_head')})"
+        )
     lines = [
         "=== Governance Test Value & Mutation Pilot Report (Read-Only) ===",
+        f"Scan source                   : {source_label}",
+        f"Scan completeness             : {'complete' if clues.get('complete', True) else 'INCOMPLETE'}",
+        f"Selected Rust files           : {clues.get('selected_files', clues['scanned_files'])}",
         f"Scanned Rust files            : {clues['scanned_files']}",
+        f"Policy-excluded Rust files    : {clues.get('excluded_files', 0)}",
+        f"Unreadable Rust files         : {len(clues.get('unreadable_files', []))}",
         f"Scanned #[test] functions     : {clues['scanned_test_functions']}",
         f"Protected wire-compat tests   : {clues['protected_wire_compatibility_tests']}",
         f"Protected safety regressions  : {clues['protected_safety_or_incident_regressions']}",
         f"Zero-assertion clues          : {len(clues['zero_assertion_candidates'])}",
         f"Fake self_playtest clues      : {len(clues['fake_self_playtest_candidates'])}",
     ]
+    for rel in clues.get("unreadable_files", [])[:20]:
+        lines.append(f"  - UNREADABLE: {rel}")
     for item in clues["zero_assertion_candidates"][:20]:
         lines.append(
             f"  - {item['path']}:{item['line']} | {item['rule_id']} | `{item['test_name']}` (safety_net={item['protected_safety_regression']})"
@@ -636,17 +802,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     repo_root = Path(args.repo_root)
+    cargo_mutants_info = (
+        run_optional_cargo_mutants(repo_root)
+        if args.with_cargo_mutants and repo_root.is_dir()
+        else {"status": "not_requested"}
+    )
     try:
         clues = scan_test_value_clues(
             repo_root,
             paths=args.scan_path or None,
             base=args.base,
             head=args.head,
-        )
-        cargo_mutants_info = (
-            run_optional_cargo_mutants(repo_root)
-            if args.with_cargo_mutants
-            else {"status": "not_requested"}
         )
         pilot_result: dict[str, Any] | None = None
         if args.mutant_spec_json:
@@ -661,6 +827,17 @@ def main(argv: list[str] | None = None) -> int:
                 repo_root, BUILTIN_PILOT_PRESETS[args.pilot_preset]
             )
     except TestAuditError as exc:
+        if exc.partial_clues is not None:
+            incomplete_report = {
+                "test_value_clues": exc.partial_clues,
+                "cargo_mutants": cargo_mutants_info,
+                "controlled_pilot": None,
+                "error": str(exc),
+            }
+            if args.format == "json":
+                print(json.dumps(incomplete_report, ensure_ascii=False, indent=2))
+            else:
+                print(_render_text(incomplete_report))
         print(f"check-governance-hygiene-test-audit: ERROR: {exc}", file=sys.stderr)
         return 2
 

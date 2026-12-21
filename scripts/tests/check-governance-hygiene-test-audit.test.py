@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/check-governance-hygiene-test-audit.py (#8194)."""
+"""Unit tests for scripts/check-governance-hygiene-test-audit.py (#8194, #8331)."""
 
 from __future__ import annotations
 
 import importlib.util
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 
 def _load_module():
@@ -23,6 +26,23 @@ def _load_module():
 
 
 test_audit = _load_module()
+
+
+def _git(repo: Path, *args: str) -> str:
+    res = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return res.stdout.strip()
+
+
+def _init_git_repo(repo: Path) -> None:
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.name", "Test Audit Fixture")
+    _git(repo, "config", "user.email", "test-audit@example.invalid")
+    _git(repo, "config", "diff.noprefix", "true")
 
 
 class TestValueCluesAndMutationPilotTests(unittest.TestCase):
@@ -61,6 +81,10 @@ class TestValueCluesAndMutationPilotTests(unittest.TestCase):
                 "        let _ = 42;\n"
                 "    }\n\n"
                 "    #[test]\n"
+                "    fn security_recovery_regression_flagged_as_safety_net() {\n"
+                "        let _ = 7;\n"
+                "    }\n\n"
+                "    #[test]\n"
                 "    fn self_playtest_bypasses_client() {\n"
                 "        let _w = World::new();\n"
                 "        assert_eq!(1, 1);\n"
@@ -80,11 +104,248 @@ class TestValueCluesAndMutationPilotTests(unittest.TestCase):
             )
 
             res = test_audit.scan_test_value_clues(root)
-            zero_names = [c["test_name"] for c in res["zero_assertion_candidates"]]
-            self.assertEqual(zero_names, ["empty_smoke_runs_without_assertions"])
+            self.assertEqual(res["scan_source"], "worktree")
+            self.assertIsNone(res["resolved_base"])
+            self.assertIsNone(res["resolved_head"])
+            self.assertTrue(res["complete"])
+            self.assertEqual(res["selected_files"], 3)
+            self.assertEqual(res["scanned_files"], 3)
+            self.assertEqual(res["excluded_files"], 0)
+            self.assertEqual(res["unreadable_files"], [])
+            by_name = {c["test_name"]: c for c in res["zero_assertion_candidates"]}
+            self.assertEqual(
+                sorted(by_name.keys()),
+                [
+                    "empty_smoke_runs_without_assertions",
+                    "security_recovery_regression_flagged_as_safety_net",
+                ],
+            )
+            self.assertFalse(by_name["empty_smoke_runs_without_assertions"]["protected_safety_regression"])
+            self.assertTrue(
+                by_name["security_recovery_regression_flagged_as_safety_net"]["protected_safety_regression"]
+            )
+            self.assertEqual(res["protected_safety_or_incident_regressions"], 1)
             fake_play = [c["test_name"] for c in res["fake_self_playtest_candidates"]]
             self.assertEqual(fake_play, ["self_playtest_bypasses_client"])
             self.assertGreaterEqual(res["protected_wire_compatibility_tests"], 2)
+
+    def test_diff_mode_reads_resolved_head_commit_consistently_across_dirty_and_missing_worktree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init_git_repo(repo)
+
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+            _git(repo, "add", "README.md")
+            _git(repo, "commit", "-qm", "base")
+            base_oid = _git(repo, "rev-parse", "HEAD")
+
+            rs_file = repo / "crates/demo_audit/src/lib.rs"
+            rs_file.parent.mkdir(parents=True)
+            rs_file.write_text(
+                "#[cfg(test)]\nmod tests {\n"
+                "    #[test]\n"
+                "    fn zero_assertion_in_committed_head() {\n"
+                "        let v = 10 + 20;\n"
+                "        let _ = v;\n"
+                "    }\n\n"
+                "    #[test]\n"
+                "    fn custody_recovery_regression_without_assert() {\n"
+                "        let _ = 99;\n"
+                "    }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            excluded_vendor = repo / "third_party/ext_crate/src/lib.rs"
+            excluded_vendor.parent.mkdir(parents=True)
+            excluded_vendor.write_text(
+                "#[test]\nfn vendor_zero_assert_ignored_by_policy() {\n    let _ = 1;\n}\n",
+                encoding="utf-8",
+            )
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-qm", "head with test clues and excluded third_party rust file")
+            head_oid = _git(repo, "rev-parse", "HEAD")
+            _git(repo, "tag", "audit-head-tag", head_oid)
+
+            # 1. Clean worktree scan using symbolic ref (`audit-head-tag`)
+            clean_res = test_audit.scan_test_value_clues(
+                repo, base="HEAD~1", head="audit-head-tag"
+            )
+            self.assertEqual(clean_res["scan_source"], "git_commit")
+            self.assertEqual(clean_res["resolved_base"], base_oid)
+            self.assertEqual(clean_res["resolved_head"], head_oid)
+            self.assertTrue(clean_res["complete"])
+            self.assertEqual(clean_res["selected_files"], 2)
+            self.assertEqual(clean_res["scanned_files"], 1)
+            self.assertEqual(clean_res["excluded_files"], 1)
+            self.assertEqual(clean_res["unreadable_files"], [])
+            self.assertEqual(clean_res["scanned_test_functions"], 2)
+            self.assertEqual(clean_res["protected_safety_or_incident_regressions"], 1)
+            self.assertEqual(
+                [c["test_name"] for c in clean_res["zero_assertion_candidates"]],
+                [
+                    "zero_assertion_in_committed_head",
+                    "custody_recovery_regression_without_assert",
+                ],
+            )
+
+            # 2. Mutate worktree file to appear completely assertion-clean (or empty):
+            # diff scan for the fixed base/head MUST still report the committed head clues.
+            rs_file.write_text(
+                "#[cfg(test)]\nmod tests {\n"
+                "    #[test]\n"
+                "    fn zero_assertion_in_committed_head() {\n"
+                "        assert_eq!(2 + 2, 4);\n"
+                "    }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            dirty_res = test_audit.scan_test_value_clues(
+                repo, base=base_oid, head="audit-head-tag"
+            )
+            self.assertEqual(dirty_res, clean_res)
+
+            # 3. Remove the committed Rust files from worktree entirely (#8331 exact repro):
+            # diff scan MUST remain identical rather than silently dropping to 0 functions / 0 clues.
+            rs_file.unlink()
+            excluded_vendor.unlink()
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = test_audit.main(
+                    [
+                        "--repo-root",
+                        str(repo),
+                        "--base",
+                        base_oid,
+                        "--head",
+                        "audit-head-tag",
+                        "--format",
+                        "json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            cli_clues = json.loads(out.getvalue())["test_value_clues"]
+            self.assertEqual(cli_clues, clean_res)
+
+            # 4. Scoped `--scan-path` in diff mode filters without requiring worktree presence
+            scoped_res = test_audit.scan_test_value_clues(
+                repo,
+                paths=["crates/demo_audit"],
+                base=base_oid,
+                head="audit-head-tag",
+            )
+            self.assertEqual(scoped_res["selected_files"], 1)
+            self.assertEqual(scoped_res["scanned_files"], 1)
+            self.assertEqual(scoped_res["excluded_files"], 0)
+            self.assertEqual(
+                [c["test_name"] for c in scoped_res["zero_assertion_candidates"]],
+                [
+                    "zero_assertion_in_committed_head",
+                    "custody_recovery_regression_without_assert",
+                ],
+            )
+
+            # 5. Replacing `crates/demo_audit` with a worktree symlink to another directory
+            # must NOT redirect lexical `--scan-path` in fixed-commit diff mode.
+            other_dir = repo / "crates/other_target"
+            other_dir.mkdir(parents=True)
+            demo_dir = repo / "crates/demo_audit"
+            (demo_dir / "src").rmdir()
+            demo_dir.rmdir()
+            demo_dir.symlink_to(other_dir, target_is_directory=True)
+            symlink_scoped_res = test_audit.scan_test_value_clues(
+                repo,
+                paths=["crates/demo_audit"],
+                base=base_oid,
+                head="audit-head-tag",
+            )
+            self.assertEqual(symlink_scoped_res, scoped_res)
+            with self.assertRaisesRegex(test_audit.TestAuditError, "escapes repository root"):
+                test_audit.scan_test_value_clues(
+                    repo,
+                    paths=["../outside"],
+                    base=base_oid,
+                    head="audit-head-tag",
+                )
+
+    def test_diff_mode_fails_closed_when_head_object_is_unreadable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init_git_repo(repo)
+
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+            _git(repo, "add", "README.md")
+            _git(repo, "commit", "-qm", "base")
+            base_oid = _git(repo, "rev-parse", "HEAD")
+
+            rs_rel = "crates/demo_broken/src/lib.rs"
+            rs_file = repo / rs_rel
+            rs_file.parent.mkdir(parents=True)
+            rs_file.write_text(
+                "#[test]\nfn clue_must_not_silently_vanish() {\n    let _ = 1;\n}\n",
+                encoding="utf-8",
+            )
+            _git(repo, "add", rs_rel)
+            _git(repo, "commit", "-qm", "head")
+            head_oid = _git(repo, "rev-parse", "HEAD")
+
+            # Case A: blob read fails after diff selection -> structured incomplete report + exit 2
+            with mock.patch.object(
+                test_audit,
+                "_read_git_commit_blob_text",
+                return_value=(None, "simulated corrupt head blob"),
+            ):
+                out = io.StringIO()
+                err = io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    rc = test_audit.main(
+                        [
+                            "--repo-root",
+                            str(repo),
+                            "--base",
+                            base_oid,
+                            "--head",
+                            head_oid,
+                            "--format",
+                            "json",
+                        ]
+                    )
+                self.assertEqual(rc, 2)
+                self.assertIn("Incomplete test clue scan", err.getvalue())
+                payload = json.loads(out.getvalue())
+                clues = payload["test_value_clues"]
+                self.assertFalse(clues["complete"])
+                self.assertEqual(clues["resolved_head"], head_oid)
+                self.assertEqual(clues["selected_files"], 1)
+                self.assertEqual(clues["scanned_files"], 0)
+                self.assertEqual(clues["excluded_files"], 0)
+                self.assertEqual(clues["unreadable_files"], [rs_rel])
+
+            # Case B: real missing loose blob object in `.git/objects` -> fails closed with exit 2
+            blob_oid = _git(repo, "rev-parse", f"{head_oid}:{rs_rel}")
+            loose_obj = repo / ".git" / "objects" / blob_oid[:2] / blob_oid[2:]
+            self.assertTrue(loose_obj.is_file())
+            os.chmod(loose_obj, 0o644)
+            loose_obj.unlink()
+
+            out2 = io.StringIO()
+            err2 = io.StringIO()
+            with redirect_stdout(out2), redirect_stderr(err2):
+                rc2 = test_audit.main(
+                    [
+                        "--repo-root",
+                        str(repo),
+                        "--base",
+                        base_oid,
+                        "--head",
+                        head_oid,
+                        "--format",
+                        "json",
+                    ]
+                )
+            self.assertEqual(rc2, 2)
+            self.assertIn("ERROR:", err2.getvalue())
 
     def test_controlled_mutation_pilot_records_all_five_states_and_restores_worktree(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
