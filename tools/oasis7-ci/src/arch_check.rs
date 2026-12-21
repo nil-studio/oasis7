@@ -9,9 +9,11 @@ use std::path::Path;
 use std::time::Instant;
 
 use crate::arch_check_helpers::{
-    allowed_test_path, build_witness, dep_location_json, evaluate_anchor_reference_rule,
+    allowed_test_path, build_cargo_check_command, build_cargo_tree_command, build_witness,
+    cargo_has_configured_build_target, dep_location_json, evaluate_anchor_reference_rule,
     evaluate_feature_unification_rule, expanded_paths, extract_metadata_packages, matches_identity,
-    parse_tree_nodes, resolved_declaration, run_vec_cmd, str_slice_json,
+    parse_tree_nodes, prefetch_cargo_tree_commands, resolved_declaration, run_vec_cmd,
+    str_slice_json,
 };
 use crate::arch_feature_policy::{parse_feature_policy_entries, run_clean_cmd};
 use crate::arch_ordinary_policy::{
@@ -476,9 +478,69 @@ pub fn inspect_architecture(
     let mut deduplicated_build_profiles: i64 = 0;
     let mut completed_checks: BTreeMap<Vec<String>, BTreeMap<String, JsonValue>> = BTreeMap::new();
     let mut results: Vec<JsonValue> = Vec::new();
+    let cargo_build_target_set = cargo_has_configured_build_target(&root);
 
     let cfg_obj = config.as_object().unwrap();
     let rules = cfg_obj.get("rules").and_then(JsonValue::as_array).unwrap();
+
+    // Prefetch all unique read-only `cargo tree` queries concurrently across up to 4 workers
+    // while keeping rule/root/profile evaluation and JSON output strictly deterministic.
+    let mut unique_tree_cmds: BTreeSet<Vec<String>> = BTreeSet::new();
+    for rule_val in rules {
+        let rule = rule_val.as_object().unwrap();
+        let roots = rule.get("roots").and_then(JsonValue::as_array).unwrap();
+        let kinds = json_str_vec(rule.get("kinds"))?;
+        let profiles = rule.get("profiles").and_then(JsonValue::as_array).unwrap();
+        for ident_val in roots {
+            let ident = ident_val.as_object().unwrap();
+            let matched_roots: Vec<&MetaPackage> = members
+                .iter()
+                .copied()
+                .filter(|m| matches_identity(ident, m))
+                .collect();
+            if matched_roots.len() != 1 {
+                continue;
+            }
+            let pkg = matched_roots[0];
+            for prof_val in profiles {
+                let prof = prof_val.as_object().unwrap();
+                let pid = prof.get("id").and_then(JsonValue::as_str).unwrap();
+                if let Some(sel) = selected_profiles
+                    && !sel.contains(pid)
+                {
+                    continue;
+                }
+                let pfeats = json_str_vec(prof.get("features"))?;
+                if pfeats.iter().any(|f| !pkg.features.contains(f)) {
+                    continue;
+                }
+                let ptgt_raw = prof.get("target").and_then(JsonValue::as_str).unwrap();
+                let target = if ptgt_raw == "host" {
+                    host.as_str()
+                } else {
+                    ptgt_raw
+                };
+                let pmode = prof.get("mode").and_then(JsonValue::as_str).unwrap();
+                let def_feats = prof
+                    .get("default_features")
+                    .and_then(JsonValue::as_bool)
+                    .unwrap();
+                let tree_cmd =
+                    build_cargo_tree_command(&pkg.name, target, def_feats, &pfeats, &kinds, pmode);
+                if pmode == "test" {
+                    let mut prod_cmd = tree_cmd.clone();
+                    if let Some(pos) = prod_cmd.iter().position(|x| x == "--edges") {
+                        prod_cmd[pos + 1] = "normal,build".to_string();
+                    }
+                    unique_tree_cmds.insert(prod_cmd);
+                }
+                unique_tree_cmds.insert(tree_cmd);
+            }
+        }
+    }
+    let prefetch_started = Instant::now();
+    let prefetched_trees = prefetch_cargo_tree_commands(&root, unique_tree_cmds);
+    graph_ms += prefetch_started.elapsed().as_millis();
 
     for rule_val in rules {
         let rule = rule_val.as_object().unwrap();
@@ -663,42 +725,16 @@ pub fn inspect_architecture(
                     continue;
                 }
 
-                let mut flags = vec![
-                    "--offline".to_string(),
-                    "--locked".to_string(),
-                    "--package".to_string(),
-                    pkg.name.clone(),
-                    "--target".to_string(),
-                    target.to_string(),
-                ];
-                if !def_feats {
-                    flags.push("--no-default-features".to_string());
-                }
-                if !pfeats.is_empty() {
-                    flags.push("--features".to_string());
-                    flags.push(pfeats.join(","));
-                }
-                let mut edge_kinds = kinds.clone();
-                if pmode == "test" && !edge_kinds.iter().any(|k| k == "dev") {
-                    edge_kinds.push("dev".to_string());
-                }
-                let mut tree_cmd = vec!["cargo".to_string(), "tree".to_string()];
-                tree_cmd.extend(flags.iter().cloned());
-                tree_cmd.extend([
-                    "--edges".to_string(),
-                    edge_kinds.join(","),
-                    "--prefix".to_string(),
-                    "depth".to_string(),
-                    "--format".to_string(),
-                    "{p}|{f}".to_string(),
-                    "--charset".to_string(),
-                    "ascii".to_string(),
-                ]);
+                let tree_cmd =
+                    build_cargo_tree_command(&pkg.name, target, def_feats, &pfeats, &kinds, pmode);
                 commands.push(tree_cmd.clone());
 
                 let started = Instant::now();
-                let tree_res =
-                    run_vec_cmd(&root, &tree_cmd).and_then(|out| parse_tree_nodes(&out, &packages));
+                let tree_raw = match prefetched_trees.get(&tree_cmd) {
+                    Some(res) => res.clone(),
+                    None => run_vec_cmd(&root, &tree_cmd),
+                };
+                let tree_res = tree_raw.and_then(|out| parse_tree_nodes(&out, &packages));
                 let nodes = match tree_res {
                     Ok(n) => n,
                     Err(err) => {
@@ -719,9 +755,11 @@ pub fn inspect_architecture(
                         prod_cmd[pos + 1] = "normal,build".to_string();
                     }
                     commands.push(prod_cmd.clone());
-                    match run_vec_cmd(&root, &prod_cmd)
-                        .and_then(|out| parse_tree_nodes(&out, &packages))
-                    {
+                    let prod_raw = match prefetched_trees.get(&prod_cmd) {
+                        Some(res) => res.clone(),
+                        None => run_vec_cmd(&root, &prod_cmd),
+                    };
+                    match prod_raw.and_then(|out| parse_tree_nodes(&out, &packages)) {
                         Ok(pnodes) => {
                             for (p_idx, path, _) in &pnodes {
                                 if path.len() == 2 {
@@ -813,15 +851,17 @@ pub fn inspect_architecture(
                     results.push(JsonValue::Object(m));
                 }
 
-                let mut build_cmd = vec!["cargo".to_string(), "check".to_string()];
-                build_cmd.extend(flags);
-                if pmode == "test" {
-                    build_cmd.push("--tests".to_string());
-                } else if pkg.has_lib_target || !pkg.has_bin_target {
-                    build_cmd.push("--lib".to_string());
-                } else {
-                    build_cmd.push("--bins".to_string());
-                }
+                let build_cmd = build_cargo_check_command(
+                    &pkg.name,
+                    target,
+                    &host,
+                    def_feats,
+                    &pfeats,
+                    pmode,
+                    pkg.has_lib_target,
+                    pkg.has_bin_target,
+                    cargo_build_target_set,
+                );
 
                 if !builds {
                     let mut m = make_scope();
