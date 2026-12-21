@@ -145,7 +145,10 @@ fn all_header_codecs_roundtrip_original_bytes_and_reject_other_domains() {
         CommitBodyV1::from_canonical_bytes(&bytes).unwrap(),
         value.body
     );
-    assert!(HistoryPrefixV1::from_canonical_bytes(&bytes).is_err());
+    assert_history_execution_err(
+        HistoryPrefixV1::from_canonical_bytes(&bytes),
+        "HistoryPrefixV1::from_canonical_bytes(&bytes)",
+    );
     let bytes = value.prefix.canonical_bytes().unwrap();
     assert_eq!(
         HistoryPrefixV1::from_canonical_bytes(&bytes).unwrap(),
@@ -168,10 +171,16 @@ fn all_header_codecs_roundtrip_original_bytes_and_reject_other_domains() {
     );
     let mut trailing = value.body.canonical_bytes().unwrap();
     trailing.push(0);
-    assert!(CommitBodyV1::from_canonical_bytes(&trailing).is_err());
+    assert_history_execution_err(
+        CommitBodyV1::from_canonical_bytes(&trailing),
+        "CommitBodyV1::from_canonical_bytes(&trailing)",
+    );
     let mut wrong_version = value.prefix.canonical_bytes().unwrap();
     wrong_version[0] ^= 1;
-    assert!(HistoryPrefixV1::from_canonical_bytes(&wrong_version).is_err());
+    assert_history_execution_err(
+        HistoryPrefixV1::from_canonical_bytes(&wrong_version),
+        "HistoryPrefixV1::from_canonical_bytes(&wrong_version)",
+    );
 }
 
 #[test]
@@ -240,10 +249,10 @@ fn real_transition_is_bound_to_original_facts_roots_parent_and_history() {
         Some(*blake3::hash(value.transition_bytes.as_ref().unwrap()).as_bytes())
     );
     preparation.operation = [99; 32];
-    assert!(preparation.prepare(&memory).is_err());
+    assert_history_execution_err(preparation.prepare(&memory), "preparation.prepare(&memory)");
     preparation.operation = [7; 32];
     preparation.authority.epoch += 1;
-    assert!(preparation.prepare(&memory).is_err());
+    assert_history_execution_err(preparation.prepare(&memory), "preparation.prepare(&memory)");
 }
 
 #[test]
@@ -369,10 +378,9 @@ fn incomplete_catalog_and_wrong_proof_queries_cannot_claim_absence() {
     pages.catalog(&delta, &memory);
     let query = CatalogQueryV1::Height(0);
     let proof = delta.after.prove(query, &pages, &memory).unwrap();
-    assert!(
-        proof
-            .verify(&delta.after, CatalogQueryV1::Height(1), &memory)
-            .is_err()
+    assert_history_execution_err(
+        proof.verify(&delta.after, CatalogQueryV1::Height(1), &memory),
+        "proof .verify(&delta.after, CatalogQueryV1::Height(1), &memory)",
     );
     for mutation in 0..4 {
         let mut bad = (*proof).clone();
@@ -384,21 +392,27 @@ fn incomplete_catalog_and_wrong_proof_queries_cannot_claim_absence() {
             2 => bad.nodes.push(bad.nodes[0].clone()),
             _ => bad.nodes[0].bytes[0] ^= 1,
         }
-        assert!(bad.verify(&delta.after, query, &memory).is_err());
+        assert_history_execution_err(
+            bad.verify(&delta.after, query, &memory),
+            "bad.verify(&delta.after, query, &memory)",
+        );
     }
     let encoded = proof.canonical_bytes(&memory).unwrap();
-    assert!(
+    assert_history_execution_err(
         CatalogProofV1::from_canonical_bytes(
             &encoded,
             &delta.after,
             CatalogQueryV1::Height(1),
-            &memory
-        )
-        .is_err()
+            &memory,
+        ),
+        "CatalogProofV1::from_canonical_bytes( &encoded, &delta.after, CatalogQue",
     );
     let mut wrong_world = delta.after.clone();
     wrong_world.scope.world_id.push('x');
-    assert!(proof.verify(&wrong_world, query, &memory).is_err());
+    assert_history_execution_err(
+        proof.verify(&wrong_world, query, &memory),
+        "proof.verify(&wrong_world, query, &memory)",
+    );
     for mutation in 0..4 {
         let mut bad = (*delta).clone();
         match mutation {
@@ -409,26 +423,32 @@ fn incomplete_catalog_and_wrong_proof_queries_cannot_claim_absence() {
             }
             _ => bad.entry.commit[0] ^= 1,
         }
-        assert!(
+        assert_history_execution_err(
             bad.verify(
                 &value.body.catalog_before,
                 &value.body,
                 &Pages::default(),
                 &memory,
-                2 * 1024 * 1024
-            )
-            .is_err()
+                2 * 1024 * 1024,
+            ),
+            "bad.verify( &value.body.catalog_before, &value.body, &Pages::default(), ",
         );
     }
     pages.values.remove(&delta.after.node_root);
-    assert!(delta.after.lookup(query, &pages).is_err());
-    assert!(
+    assert_history_execution_err(
+        delta.after.lookup(query, &pages),
+        "delta.after.lookup(query, &pages)",
+    );
+    assert_history_execution_err(
         delta
             .after
-            .lookup(CatalogQueryV1::Commit(value.body.digest().unwrap()), &pages)
-            .is_err()
+            .lookup(CatalogQueryV1::Commit(value.body.digest().unwrap()), &pages),
+        "delta .after .lookup(CatalogQueryV1::Commit(value.body.digest().unwrap()",
     );
-    assert!(delta.after.prove(query, &pages, &memory).is_err());
+    assert_history_execution_err(
+        delta.after.prove(query, &pages, &memory),
+        "delta.after.prove(query, &pages, &memory)",
+    );
 }
 
 #[test]
@@ -493,4 +513,22 @@ fn header_and_catalog_profile_vectors_and_counter_overflow_are_fixed() {
             .extend(&value.body, &Pages::default(), &tiny, 2 * 1024 * 1024),
         Err(ExecutionError::Memory(_))
     ));
+}
+
+fn assert_history_execution_err<T>(result: Result<T, ExecutionError>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected ExecutionError ({context}), got Ok");
+    };
+    match err {
+        ExecutionError::Invalid(reason) | ExecutionError::ResourceLimited(reason) => {
+            assert!(!reason.is_empty(), "{context}: empty ExecutionError reason");
+        }
+        ExecutionError::Tree(reason) => {
+            assert!(!reason.is_empty(), "{context}: empty tree error");
+        }
+        ExecutionError::Memory(_)
+        | ExecutionError::StaleGuard
+        | ExecutionError::ParentConflict
+        | ExecutionError::Aborted => {}
+    }
 }

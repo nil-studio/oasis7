@@ -52,41 +52,41 @@ fn rejects_manifest_disagreement_and_path_traversal() {
     let mut s = fixture();
     assert_eq!(s.validate().unwrap().entry_count, 1);
     s.entries[0].byte_length += 1;
-    assert!(s.validate().is_err());
+    assert_eq!(s.validate().unwrap_err().code, "SNAPSHOT_INVALID");
     let mut s = fixture();
     s.entries[0].sha256 = "0".repeat(64);
-    assert!(s.validate().is_err());
+    assert_eq!(s.validate().unwrap_err().code, "SNAPSHOT_INVALID");
     let mut s = fixture();
     s.scope.entry_ids.clear();
-    assert!(s.validate().is_err());
+    assert_eq!(s.validate().unwrap_err().code, "SNAPSHOT_INVALID");
     let mut s = fixture();
     s.entries[0].id = "../secret".into();
     s.scope.entry_ids = vec!["../secret".into()];
-    assert!(s.validate().is_err());
+    assert_eq!(s.validate().unwrap_err().code, "SNAPSHOT_INVALID");
     let mut s = fixture();
     s.store.project_id = "other".into();
-    assert!(s.validate().is_err());
+    assert_eq!(s.validate().unwrap_err().code, "SNAPSHOT_INVALID");
     let mut s = fixture();
     s.source.git_history_included = true;
-    assert!(s.validate().is_err());
+    assert_eq!(s.validate().unwrap_err().code, "SNAPSHOT_INVALID");
 }
 #[test]
 fn rejects_duplicate_unknown_and_deep_json() {
     let bytes = serde_json::to_vec(&fixture()).unwrap();
     let mut v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     v["secret_extra"] = "forbidden".into();
-    assert!(
+    assert_snapshot_context_err(
         crate::format::strict_json_bounded::<Snapshot>(
             &serde_json::to_vec(&v).unwrap(),
-            MAX_PLAINTEXT_BYTES
-        )
-        .is_err()
+            MAX_PLAINTEXT_BYTES,
+        ),
+        "crate::format::strict_json_bounded::<Snapshot>( &serde_json::to_vec(&v).",
     );
     let mut bytes = String::from_utf8(bytes).unwrap();
     bytes.insert_str(1, "\"schema_version\":\"oasis7.context_snapshot.v1\",");
-    assert!(
-        crate::format::strict_json_bounded::<Snapshot>(bytes.as_bytes(), MAX_PLAINTEXT_BYTES)
-            .is_err()
+    assert_snapshot_context_err(
+        crate::format::strict_json_bounded::<Snapshot>(bytes.as_bytes(), MAX_PLAINTEXT_BYTES),
+        "crate::format::strict_json_bounded::<Snapshot>(bytes.as_bytes(), MAX_PLA",
     );
 }
 #[test]
@@ -105,13 +105,19 @@ fn export_creates_only_external_envelope_and_holds_store_identity() {
         )
         .unwrap();
     let pass = b"synthetic snapshot passphrase";
-    assert!(export(&root, &root.join("leak.enc"), &[], pass, 0).is_err());
+    assert_snapshot_context_err(
+        export(&root, &root.join("leak.enc"), &[], pass, 0),
+        "export(&root, &root.join(\"leak.enc\"), &[], pass, 0)",
+    );
     assert!(!root.join("leak.enc").exists());
     let output = base_path.join("snapshot.enc");
     let summary = export(&root, &output, &[], pass, 0).unwrap();
     assert_eq!(summary.store_id, store.config.store_id);
     let original = std::fs::read(&output).unwrap();
-    assert!(export(&root, &output, &[], pass, 0).is_err());
+    assert_snapshot_context_err(
+        export(&root, &output, &[], pass, 0),
+        "export(&root, &output, &[], pass, 0)",
+    );
     assert_eq!(std::fs::read(&output).unwrap(), original);
     assert_eq!(
         inspect(&output, pass).unwrap().entry_ids,
@@ -167,9 +173,15 @@ fn restored_store_preserves_identity_and_excludes_local_state() {
         "RESTORE_TARGET_EXISTS"
     );
     let invalid_target = base.join("invalid");
-    assert!(restore(&input, &invalid_target, Some("other"), None, pass).is_err());
+    assert_snapshot_context_err(
+        restore(&input, &invalid_target, Some("other"), None, pass),
+        "restore(&input, &invalid_target, Some(\"other\"), None, pass)",
+    );
     assert!(!invalid_target.exists());
-    assert!(inspect(&input, b"wrong test passphrase").is_err());
+    assert_eq!(
+        inspect(&input, b"wrong test passphrase").unwrap_err().code,
+        "CRYPTO_ERROR"
+    );
     std::fs::remove_dir_all(base).unwrap();
 }
 
@@ -224,7 +236,7 @@ fn held_export_parent_and_source_ancestry_survive_path_replacement() {
     let original = base.join("original-output");
     std::fs::rename(&parent, &original).unwrap();
     std::fs::create_dir(&parent).unwrap();
-    assert!(
+    assert_snapshot_context_err(
         export_to_directory(
             &store,
             &parent.join("backup.enc"),
@@ -232,9 +244,9 @@ fn held_export_parent_and_source_ancestry_survive_path_replacement() {
             b"held-boundary-password",
             0,
             None,
-            &held
-        )
-        .is_err()
+            &held,
+        ),
+        "export_to_directory( &store, &parent.join(\"backup.enc\"), &[], b\"held-bou",
     );
     assert!(original.join("backup.enc").is_file());
     assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 0);
@@ -244,7 +256,7 @@ fn held_export_parent_and_source_ancestry_survive_path_replacement() {
     let inside = moved_store.join("inside");
     std::fs::create_dir(&inside).unwrap();
     let held_inside = crate::fs::Directory::open(&inside).unwrap();
-    assert!(
+    assert_snapshot_context_err(
         export_to_directory(
             &store,
             &inside.join("leak.enc"),
@@ -252,9 +264,9 @@ fn held_export_parent_and_source_ancestry_survive_path_replacement() {
             b"held-boundary-password",
             0,
             None,
-            &held_inside
-        )
-        .is_err()
+            &held_inside,
+        ),
+        "export_to_directory( &store, &inside.join(\"leak.enc\"), &[], b\"held-bound",
     );
     assert!(!inside.join("leak.enc").exists());
 }
@@ -393,4 +405,17 @@ fn actual_restore_write_and_publication_failures_keep_applied_staging() {
             assert!(!target.exists());
         }
     }
+}
+
+fn assert_snapshot_context_err<T>(
+    result: std::result::Result<T, crate::error::ContextError>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected ContextError ({context}), got Ok");
+    };
+    assert!(
+        !err.code.is_empty() && !err.message.is_empty(),
+        "{context}: empty ContextError code/message"
+    );
 }
