@@ -58,6 +58,8 @@ pub(super) fn sample_render_state_for_camera(selection_kind: &str) -> RenderStat
         visual_hotspots: vec![],
         industry_aggregates: vec![],
         world_events: vec![],
+        spatial_crises: vec![],
+        site_beacons: vec![],
         selection: Some(Selection {
             kind: selection_kind.to_string(),
             id: if selection_kind == "location" {

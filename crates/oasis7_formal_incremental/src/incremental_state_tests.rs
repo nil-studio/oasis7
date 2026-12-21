@@ -341,32 +341,32 @@ fn batch_and_sequential_updates_have_same_root_and_cas_hits_do_not_change_writes
 fn wrong_preconditions_parent_duplicate_and_noncanonical_deltas_are_rejected() {
     let root = StateRootV1::empty(StateNamespaceV1::Effects).unwrap();
     let pages = Pages::default();
-    assert!(
+    assert_eq!(
         StateDeltaV1::build(
             root.clone(),
             vec![write(b"a", Some(1), Some(2))],
             &pages,
             QUOTA
-        )
-        .is_err()
+        ),
+        Err("state write precondition mismatch".into())
     );
-    assert!(
+    assert_eq!(
         StateDeltaV1::build(
             root.clone(),
             vec![write(b"a", None, Some(1)); 2],
             &pages,
             QUOTA
-        )
-        .is_err()
+        ),
+        Err("state writes must be sorted and unique".into())
     );
-    assert!(
+    assert_eq!(
         StateDeltaV1::build(
             root.clone(),
             vec![write(b"b", None, Some(1)), write(b"a", None, Some(1))],
             &pages,
             QUOTA
-        )
-        .is_err()
+        ),
+        Err("state writes must be sorted and unique".into())
     );
     let delta = StateDeltaV1::build(
         root.clone(),
@@ -375,7 +375,10 @@ fn wrong_preconditions_parent_duplicate_and_noncanonical_deltas_are_rejected() {
         QUOTA,
     )
     .unwrap();
-    assert!(delta.verify(&"00".repeat(32), &pages, QUOTA).is_err());
+    assert_eq!(
+        delta.verify(&"00".repeat(32), &pages, QUOTA),
+        Err("state delta wrong parent".into())
+    );
     for mutation in 0..5 {
         let mut bad = delta.clone();
         match mutation {
@@ -387,7 +390,10 @@ fn wrong_preconditions_parent_duplicate_and_noncanonical_deltas_are_rejected() {
             3 => bad.new_nodes[0].bytes[0] ^= 1,
             _ => bad.after.leaf_count += 1,
         }
-        assert!(bad.verify(&root.digest().unwrap(), &pages, QUOTA).is_err());
+        assert_eq!(
+            bad.verify(&root.digest().unwrap(), &pages, QUOTA),
+            Err("state delta does not reproduce canonical final writes".into())
+        );
     }
     assert!(
         StateDeltaV1::build(root, vec![write(b"a", None, Some(1))], &pages, 1)
@@ -423,15 +429,18 @@ fn authenticated_seek_and_absence_are_bounded_and_incomplete_proofs_fail() {
         );
         let mut truncated = path.clone();
         truncated.nodes.pop();
-        assert!(truncated.verify(&head, &key).is_err());
+        assert_eq!(
+            truncated.verify(&head, &key),
+            Err("state proof path incomplete".into())
+        );
         let mut extra = path.clone();
         extra.nodes.push(path.nodes[0].clone());
-        assert!(extra.verify(&head, &key).is_err());
+        assert!(extra.verify(&head, &key).unwrap_err().starts_with("state "));
     }
     let mut damaged = pages;
     damaged.nodes.remove(&head.node_root);
-    assert!(head.get(&[0], &damaged).is_err());
-    assert!(head.get(&[250], &damaged).is_err());
+    assert!(head.get(&[0], &damaged).unwrap_err().contains("missing"));
+    assert!(head.get(&[250], &damaged).unwrap_err().contains("missing"));
 }
 
 #[test]
@@ -462,15 +471,18 @@ fn namespace_format_and_key_bounds_are_enforced() {
         .bytes
         .clone();
     corrupt[0] ^= 1;
-    assert!(StateCodec::decode(&corrupt).is_err());
-    assert!(
+    assert_eq!(
+        StateCodec::decode(&corrupt).err().as_deref(),
+        Some("state page format/byte bound")
+    );
+    assert_eq!(
         StateDeltaV1::build(
             root,
             vec![write(&vec![0; STATE_MAX_KEY_BYTES + 1], None, Some(1))],
             &pages,
             QUOTA
-        )
-        .is_err()
+        ),
+        Err("state key byte bound".into())
     );
 }
 
@@ -528,7 +540,7 @@ fn state_entry_key_digest_matches_codec_and_binds_namespace_and_key_bounds() {
         key: vec![0; STATE_MAX_KEY_BYTES + 1],
         ..entry
     };
-    assert!(oversized.key_digest().is_err());
+    assert_eq!(oversized.key_digest(), Err("state key byte bound".into()));
 }
 
 #[test]
@@ -540,14 +552,22 @@ fn canonical_root_roundtrip_rejects_unknown_versions_types_lengths_and_counts() 
         let mut bad = bytes.clone();
         bad[index] ^= 1;
         assert!(
-            StateRootV1::from_canonical_bytes(&bad).is_err(),
+            StateRootV1::from_canonical_bytes(&bad)
+                .unwrap_err()
+                .starts_with("state "),
             "index={index}"
         );
     }
-    assert!(StateRootV1::from_canonical_bytes(&bytes[..bytes.len() - 1]).is_err());
+    assert_eq!(
+        StateRootV1::from_canonical_bytes(&bytes[..bytes.len() - 1]),
+        Err("state root format/length".into())
+    );
     let mut extra = bytes;
     extra.push(0);
-    assert!(StateRootV1::from_canonical_bytes(&extra).is_err());
+    assert_eq!(
+        StateRootV1::from_canonical_bytes(&extra),
+        Err("state root format/length".into())
+    );
 }
 
 #[test]
@@ -626,7 +646,10 @@ fn typed_page_edges_bind_hash_and_reject_wrong_domain_length_or_unknown_namespac
         // Rehash to ensure the format parser, rather than only hash binding,
         // detects corrupt domain, length, tag and namespace.
         bad.digest = blake3::hash(&bad.bytes).to_hex().to_string();
-        assert!(bad.verified_links().is_err(), "index={index}");
+        assert!(
+            bad.verified_links().unwrap_err().starts_with("state "),
+            "index={index}"
+        );
     }
 }
 

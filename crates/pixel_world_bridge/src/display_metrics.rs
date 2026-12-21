@@ -99,6 +99,8 @@ fn observe(
             + state.micro_depot_facilities.len()
             + state.industry_aggregates.len()
             + state.world_events.len()
+            + state.spatial_crises.len()
+            + state.site_beacons.len()
     });
     COUNTS.with(|counts| {
         *counts.borrow_mut() = json!({

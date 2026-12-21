@@ -16,9 +16,11 @@ const entity = {
   profile: fields("radius_cm"), fragment_profile: { blocks: { blocks: true } },
 };
 const moduleVisual = { ...fields("entity_id module_id kind factory_kind label"), anchor: true };
+const spatialCrisis = { ...fields("crisis_id id kind severity phase status forecast_tick active_from_tick active_until_tick remaining_lead_ticks expected_active_duration_ticks current_tick_inflicts_loss visibility_source location_id label"), pos: position, position, chunk_coord: fields("x y z"), anchor: true, future_or_active_modifier: true, local_stop_loss_preflight: true };
+const siteBeacon = { ...fields("beacon_id id site_id location_id is_micro_depot maker_owner_id side material_kind remaining_qty unit_price_electricity_or_oc settlement_currency revision expires_at_tick remaining_ttl_ticks observer_colocated co_located_fulfillable label"), pos: position, position, chunk_coord: fields("x y z") };
 const gameplay = {
   ...fields("acceptedIntentDetail acceptedIntentId acceptedIntentScope acceptedIntentSummary acceptedIntentTarget blockerDetail blockerKind blockerLabel executionCauseDetail executionCauseKind executionState executionStateLabel executionSummary goalKind goalTitle lastWorldChange narrativeBlockerDetail narrativeNextStep nextStepHint objective progressDetail progressPercent receiptTargetAgentId"),
-  availableActions: true, recentFeedback: true, recommendedAction: true,
+  availableActions: true, dilemmaTargetAgentIds: true, recentFeedback: true, recommendedAction: true,
   microDepotFacilities: true, micro_depot_facilities: true,
 };
 
@@ -60,7 +62,9 @@ function projectOnce(input, markerLimit) {
   const source = raw(input) || {};
   const snapshot = raw(source.snapshot) || {};
   const model = raw(snapshot.model) || {};
-  const facilities = raw(source.gameplay)?.microDepotFacilities || raw(source.gameplay)?.micro_depot_facilities || [];
+  const gpSource = raw(source.gameplay) || {};
+  const pgSource = raw(snapshot.player_gameplay) || {};
+  const facilities = gpSource.microDepotFacilities || gpSource.micro_depot_facilities || [];
   const reserve = Array.isArray(raw(facilities)) ? raw(facilities).length : 0;
   const budget = budgetPixelWorldDisplay(source, Math.max(0,markerLimit-reserve));
   const pick = group => budget.selected.filter(item=>item.group===group);
@@ -70,11 +74,54 @@ function projectOnce(input, markerLimit) {
     lists.locations = pick("locations").map(item=>copy(item.get(),entity));
   }
   const moduleVisuals = source.worldView ? {} : Object.fromEntries(pick("modules").map(item=>[item.id,copy(item.get(),moduleVisual)]));
+  let overlayLabels = 0;
+  const capLabel = (row, fallbackKey) => {
+    const candidate = typeof row?.label === "string" && row.label.trim() ? row.label : typeof row?.[fallbackKey] === "string" && row[fallbackKey].trim() ? row[fallbackKey] : "";
+    let bounded = "", scalars = 0;
+    for (const scalar of candidate) { if (scalars++ === 128) break; bounded += scalar; }
+    if (!bounded) { delete row.label; return row; }
+    if (overlayLabels < profile.labels) { overlayLabels++; row.label = bounded; }
+    else row.label = "";
+    return row;
+  };
+  const crisisRoutes = new Set();
+  const withEdgePos = row => {
+    if (row.anchor?.anchor_kind === "logistics_edge" && typeof row.anchor.target === "string") {
+      crisisRoutes.add(row.anchor.target);
+      crisisRoutes.add(`logistics_route:${row.anchor.target}`);
+      crisisRoutes.add(`route:${row.anchor.target}`);
+      if (!source.worldView && !row.pos && !row.position) {
+        const mid = budget.edgeMidpoint(row.anchor.target);
+        if (mid) row.pos = copy(mid, position);
+      }
+    }
+    return row;
+  };
+  const priorityOverlayKeys = new Set();
+  if ((source.selectedKind === "spatial_crisis" || source.selectedKind === "site_beacon") && typeof source.selectedId === "string" && source.selectedId) {
+    priorityOverlayKeys.add(`${source.selectedKind}:${source.selectedId}`);
+  }
+  const navTarget = raw(source.navigation?.target);
+  if ((navTarget?.kind === "spatial_crisis" || navTarget?.kind === "site_beacon") && typeof navTarget?.id === "string" && navTarget.id) {
+    priorityOverlayKeys.add(`${navTarget.kind}:${navTarget.id}`);
+  }
+  const crisisRows = pick("spatial_crises").map(item => [item.key, withEdgePos(copy(item.get(), spatialCrisis))]);
+  const beaconRows = pick("site_beacons").map(item => [item.key, copy(item.get(), siteBeacon)]);
+  for (const [k, row] of crisisRows) if (priorityOverlayKeys.has(k)) capLabel(row, "kind");
+  for (const [k, row] of beaconRows) if (priorityOverlayKeys.has(k)) capLabel(row, "material_kind");
+  for (const [k, row] of crisisRows) if (!priorityOverlayKeys.has(k)) capLabel(row, "kind");
+  for (const [k, row] of beaconRows) if (!priorityOverlayKeys.has(k)) capLabel(row, "material_kind");
+  const crisesOut = crisisRows.map(([, row]) => row);
+  const beaconsOut = beaconRows.map(([, row]) => row);
+  const hasCrises = (gpSource.visibleSpatialCrises ?? gpSource.visible_spatial_crises ?? pgSource.visible_spatial_crises) !== undefined;
+  const hasBeacons = (gpSource.readableSiteBeacons ?? gpSource.readable_site_beacons ?? pgSource.readable_site_beacons) !== undefined;
   const provenance = fields("geometry_source freshness valid_at_source_cut");
   const identity = fields("world_id reorg_epoch event_seq");
   const relationEndpoint = fields("kind id");
   const relations = raw(source.worldView?.relations) || [];
   if (!Array.isArray(relations) || relations.length > 10000) capacity();
+  const retainedRelations = source.worldView ? relations.filter(item=>budget.retained.has(`${item.from?.kind}:${item.from?.id}`) && budget.retained.has(`${item.to?.kind}:${item.to?.id}`)) : [];
+  if (crisisRoutes.size > 0) retainedRelations.sort((a,b)=>(crisisRoutes.has(b?.relation_id)?1:0)-(crisisRoutes.has(a?.relation_id)?1:0));
   const worldView = source.worldView ? {
     ...copy(source.worldView,fields("schema_version world_id scope_id source_cut request_generation completeness reorg_epoch source_frozen")),
     ...source.worldView.source_binding && {source_binding:copy(source.worldView.source_binding,{version:{
@@ -84,7 +131,7 @@ function projectOnce(input, markerLimit) {
     entities: budget.selected.filter(item=>["agents","locations","modules"].includes(item.group)).map(item=>copy(item.get(),{...fields("entity_id kind"),render_record:entity,provenance})),
     aggregates:pick("aggregates").map(item=>copy(item.get(),{...fields("aggregate_id label member_count"),position,bounds:fields("min_x_cm max_x_cm min_y_cm max_y_cm min_z_cm max_z_cm"),provenance})),
     events:pick("events").map(item=>copy(item.get(),{...fields("event_id source_class source_cut freshness label"),identity,feed_ref:identity,position})),
-    relations: copy(relations.filter(item=>budget.retained.has(`${item.from?.kind}:${item.from?.id}`) && budget.retained.has(`${item.to?.kind}:${item.to?.id}`)).slice(0,profile.markers),{...fields("relation_id kind source_class status freshness valid_at_source_cut label route_count"),from:relationEndpoint,to:relationEndpoint}),
+    relations: copy(retainedRelations.slice(0,profile.markers),{...fields("relation_id kind source_class status freshness valid_at_source_cut label route_count"),from:relationEndpoint,to:relationEndpoint}),
   } : null;
   const social = raw(model.social_edges) || {};
   const socialKeys = Object.keys(social).sort();
@@ -103,6 +150,11 @@ function projectOnce(input, markerLimit) {
     if (Object.keys(socialEdges).length >= MAX_ITEMS) break;
     socialEdges[id] = copy(edge,{...fields("edge_id lifecycle expires_at_tick relation_kind schema_id weight_bps"),from:owner,to:owner});
   }
+  const gameplayDto = copy(gpSource, gameplay);
+  if (hasCrises) gameplayDto.visible_spatial_crises = crisesOut;
+  if (hasBeacons) gameplayDto.readable_site_beacons = beaconsOut;
+  const budgetMeta = copy(budget.metadata);
+  if (hasCrises || hasBeacons) budgetMeta.projected_overlay_labels = overlayLabels;
   const dto = {
     schema_version: PIXEL_WORLD_RENDER_INPUT_VERSION,
     display_profile: profile.name,
@@ -117,14 +169,15 @@ function projectOnce(input, markerLimit) {
       ...snapshot.player_gameplay && { player_gameplay: copy(snapshot.player_gameplay, { primary_intent: fields("schema_version source_class freshness control_state status intent_id agent_id world_id reorg_epoch logical_time event_seq updated_at") }) },
     },
     lists,
-    display_budget: copy(budget.metadata),
-    gameplay: copy(source.gameplay || {}, gameplay),
+    display_budget: budgetMeta,
+    gameplay: gameplayDto,
     ...source.selected && { selected: copy(source.selected, entity) },
     ...source.presentation && { presentation: copy(source.presentation, fields("world_bounds_label marker_truth_note")) },
     ...worldView && { worldView },
     ...source.navigation && { navigation: copy(source.navigation) },
   };
-  if (dto.lists.agents.length + dto.lists.locations.length > MAX_ITEMS) capacity();
+  const markerCount = dto.lists.agents.length + dto.lists.locations.length + (worldView?.entities.length || 0) + crisesOut.length + beaconsOut.length;
+  if (markerCount > profile.markers) capacity();
   // Validate before crossing WASM; encoded byte count also bounds Unicode data.
   if (new TextEncoder().encode(JSON.stringify(dto)).byteLength > profile.bytes) {
     throw new RangeError("pixel world projection budget exceeded");

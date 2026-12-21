@@ -31,6 +31,8 @@ pub(super) fn click_selection(
                         .iter()
                         .any(|entity| entity.id == *id),
                     "world_event" => state.world_events.iter().any(|entity| entity.id == *id),
+                    "spatial_crisis" => state.spatial_crises.iter().any(|entity| entity.id == *id),
+                    "site_beacon" => state.site_beacons.iter().any(|entity| entity.id == *id),
                     _ => false,
                 })
     })

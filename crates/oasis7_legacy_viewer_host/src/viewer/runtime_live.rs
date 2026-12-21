@@ -226,7 +226,7 @@ pub struct ViewerRuntimeLiveServer {
     )>,
     confirmed_player_gameplay_progress_time: Option<u64>,
     snapshot_config: WorldConfig,
-    seed_model: Option<WorldModel>,
+    seed_model: Option<std::sync::Arc<WorldModel>>,
     script: RuntimeLiveScript,
     llm_sidecar: Box<RuntimeLlmSidecar>,
     agent_service_pump_started: bool,
@@ -367,10 +367,10 @@ impl ViewerRuntimeLiveServer {
         let initial_world_time = world.state().time;
         let world_service_query_state =
             crate::world_service::client::WorldServiceQueryState::default();
+        let seed_model = seed_model.map(std::sync::Arc::new);
         let mut llm_sidecar = Box::new(match seed_model.as_ref() {
-            Some(model) => {
-                RuntimeLlmSidecar::new(config.decision_mode).with_runtime_seed_model(model)
-            }
+            Some(model) => RuntimeLlmSidecar::new(config.decision_mode)
+                .with_runtime_seed_model(std::sync::Arc::clone(model)),
             None => RuntimeLlmSidecar::new(config.decision_mode),
         });
         llm_sidecar.provider_service_required = chain_linked;

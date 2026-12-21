@@ -972,6 +972,7 @@
     "oasis7_viewer_codec",
     "oasis7_distfs_feedback",
     "oasis7_distfs_incremental",
+    "oasis7_distfs_replicated",
     "oasis7_observability",
     "oasis7_hosted_access",
     "oasis7_wasm_materializer",
@@ -1054,6 +1055,7 @@
       "match": [
         "crates/oasis7_distfs/src/**",
         "crates/oasis7_distfs/tests/**",
+        "crates/oasis7_distfs_replicated/src/**",
         "crates/oasis7_protected_bft/src/**",
         "crates/oasis7_protected_bft/tests/**",
         "crates/oasis7_protected_bft/examples/**",
@@ -2714,6 +2716,9 @@
     "oasis7_distfs_incremental": {
       "ordinary_package": true
     },
+    "oasis7_distfs_replicated": {
+      "ordinary_package": true
+    },
     "oasis7_domain_types": {
       "ordinary_package": false,
       "support_profile": {
@@ -3083,6 +3088,10 @@
     ],
     "oasis7_distfs_incremental": [
       "oasis7_required"
+    ],
+    "oasis7_distfs_replicated": [
+      "oasis7_required",
+      "formal_process"
     ],
     "scenario_test_runner": [
       "oasis7_required"

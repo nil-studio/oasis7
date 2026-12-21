@@ -37,6 +37,8 @@ pub(super) fn reconcile(
     for (kind, visuals) in [
         ("industry_aggregate", &state.industry_aggregates),
         ("world_event", &state.world_events),
+        ("spatial_crisis", &state.spatial_crises),
+        ("site_beacon", &state.site_beacons),
     ] {
         for visual in visuals {
             let Some((x, y)) = to_canvas_point(&visual.pos, bounds, width, height, &runtime.camera)
@@ -47,7 +49,17 @@ pub(super) fn reconcile(
                 continue;
             }
             let aggregate = kind == "industry_aggregate";
-            let half = if aggregate { 11.0 } else { 7.0 };
+            let crisis = kind == "spatial_crisis";
+            let beacon = kind == "site_beacon";
+            let half = if aggregate {
+                11.0
+            } else if crisis {
+                9.0
+            } else if beacon {
+                8.0
+            } else {
+                7.0
+            };
             if rebuild_hits {
                 runtime.hit_regions.push(HitRegion {
                     kind,
@@ -60,12 +72,29 @@ pub(super) fn reconcile(
             }
             let color = if aggregate {
                 Color::srgb_u8(34, 211, 238)
+            } else if crisis {
+                if visual.historical {
+                    Color::srgb_u8(249, 115, 22)
+                } else {
+                    Color::srgb_u8(239, 68, 68)
+                }
+            } else if beacon {
+                if visual.historical {
+                    Color::srgb_u8(45, 212, 191)
+                } else {
+                    Color::srgb_u8(52, 211, 153)
+                }
             } else if visual.historical {
                 Color::srgb_u8(148, 163, 184)
             } else {
                 Color::srgb_u8(251, 191, 36)
             };
-            for part in 0..3 {
+            let parts = if visual.label.is_empty() && visual.member_count.is_none() {
+                2
+            } else {
+                3
+            };
+            for part in 0..parts {
                 let key = (kind, visual.id.clone(), part);
                 active.insert(key.clone());
                 let marker = SpatialOverlayVisual {
@@ -106,34 +135,30 @@ pub(super) fn reconcile(
                 } else {
                     let mut t = transform;
                     let sprite = if part == 0 {
-                        if !aggregate {
+                        if !aggregate && !beacon {
                             t.rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_4);
                         }
-                        sprite_for_rect(
-                            color,
-                            if aggregate { 20.0 } else { 10.0 },
-                            if aggregate { 14.0 } else { 10.0 },
-                        )
+                        let (w, h) = if aggregate {
+                            (20.0, 14.0)
+                        } else if crisis {
+                            (14.0, 14.0)
+                        } else if beacon {
+                            (12.0, 14.0)
+                        } else {
+                            (10.0, 10.0)
+                        };
+                        sprite_for_rect(color, w, h)
                     } else {
-                        // Aggregate bars and historical event dashes are shape cues,
-                        // independent of marker color and unrelated to business state.
-                        sprite_for_rect(
-                            Color::srgb_u8(15, 23, 42),
-                            if aggregate {
-                                12.0
-                            } else if visual.historical {
-                                7.0
-                            } else {
-                                2.0
-                            },
-                            if aggregate {
-                                3.0
-                            } else if visual.historical {
-                                2.0
-                            } else {
-                                7.0
-                            },
-                        )
+                        let (w, h) = if aggregate {
+                            (12.0, 3.0)
+                        } else if beacon {
+                            (6.0, 6.0)
+                        } else if visual.historical {
+                            (7.0, 2.0)
+                        } else {
+                            (2.0, 7.0)
+                        };
+                        sprite_for_rect(Color::srgb_u8(15, 23, 42), w, h)
                     };
                     commands.entity(entity).insert((marker, sprite, t));
                 }

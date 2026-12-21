@@ -425,7 +425,7 @@ impl ViewerRuntimeLiveServer {
                             let records = published_spatial_records::project(
                                 state,
                                 &self.llm_sidecar,
-                                self.seed_model.as_ref(),
+                                self.seed_model.as_deref(),
                             );
                             let input = SpatialReadInput {
                                 time: source.logical_tick(),

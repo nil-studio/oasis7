@@ -9,7 +9,12 @@ pub(crate) struct SpatialVisual {
     pub member_count: Option<String>,
 }
 pub(super) fn hash(hasher: &mut DefaultHasher, state: &RenderState, text: bool) {
-    for visuals in [&state.industry_aggregates, &state.world_events] {
+    for visuals in [
+        &state.industry_aggregates,
+        &state.world_events,
+        &state.spatial_crises,
+        &state.site_beacons,
+    ] {
         visuals.len().hash(hasher);
         for visual in visuals {
             visual.id.hash(hasher);

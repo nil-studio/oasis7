@@ -136,8 +136,8 @@ fn runtime_state_to_simulator_model_recomputes_seeded_location_after_agent_moves
         "a1".to_string(),
         Agent::new("a1", "frag-from".to_string(), from_pos),
     );
-    let sidecar =
-        RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Script).with_runtime_seed_model(&seed_model);
+    let sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Script)
+        .with_runtime_seed_model(seed_model.clone().into());
 
     let model = runtime_state_to_simulator_model(world.state(), &sidecar, Some(&seed_model));
     let agent = model.agents.get("a1").expect("mapped agent");

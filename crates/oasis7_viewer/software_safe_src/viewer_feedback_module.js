@@ -1137,6 +1137,9 @@ export function createViewerFeedbackModule({
         agents: agents.length,
         locations: locations.length,
       },
+      dilemmaTargetAgentIds: Array.isArray((gameplay.dilemma_inbox ?? gameplay.dilemmaInbox)?.cards)
+        ? [...new Set((gameplay.dilemma_inbox ?? gameplay.dilemmaInbox).cards.map((c) => c?.agent_id ?? c?.agentId ?? c?.escalation_cause?.agent_id ?? c?.escalationCause?.agentId).filter((id) => typeof id === "string" && id.length > 0))]
+        : [],
       availableActions: enrichedAvailableActions,
       recommendedAction: enrichedRecommendedAction,
       recentFeedback,

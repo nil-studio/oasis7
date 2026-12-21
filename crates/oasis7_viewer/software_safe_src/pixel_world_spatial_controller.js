@@ -8,6 +8,7 @@ let selectionIntentGeneration = 0;
 let navigationIntentGeneration = 0;
 const nextNavigationId = () => String(++navigationIntentGeneration);
 const refKey = ref => `${ref.kind}:${ref.id}`;
+const isGameplayOverlayKind = kind => kind === 'spatial_crisis' || kind === 'site_beacon';
 function viewportBounds(value) {
   if (!value || !['min_x_cm','max_x_cm','min_y_cm','max_y_cm'].every(key => typeof value[key] === 'string' && /^-?(0|[1-9]\d*)$/.test(value[key]))) return null;
   if (BigInt(value.min_x_cm) > BigInt(value.max_x_cm) || BigInt(value.min_y_cm) > BigInt(value.max_y_cm)) return null;
@@ -20,6 +21,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
   const [navigation,setNavigation] = createSignal(null);
   const [pauseVersion,setPauseVersion] = createSignal(0);
   const [spatialSelection,setSpatialSelection] = createSignal(null);
+  const [overlaySelectionPresent,setOverlaySelectionPresent] = createSignal(true);
   const [selectionStatus,setSelectionStatus] = createSignal(null);
   const [selectionFeedback,setSelectionFeedback] = createSignal(null);
   const [overviewStatus,setOverviewStatus] = createSignal(null);
@@ -80,8 +82,32 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
   }
   const requestBinding = view => JSON.stringify([worldViewAuthorityKey(view),view?.source_cut,view?.request_generation]);
   const canonicalRef = ref => ref?.kind === 'module_visual' ? {kind:'factory',id:ref.id} : ref;
+  function hasGameplayOverlay(ref, sceneOverride = undefined) {
+    if (!isGameplayOverlayKind(ref?.kind) || typeof ref?.id !== 'string' || !ref.id) return false;
+    return untrack(() => {
+      const scene = sceneOverride === undefined ? getRenderState?.() : sceneOverride;
+      const sceneRows = ref.kind === 'spatial_crisis' ? scene?.spatial_crises : scene?.site_beacons;
+      if (Array.isArray(sceneRows)) return sceneRows.some(v => v?.id === ref.id);
+      const gp = core.buildGameplaySummary?.(getLocale()) || {};
+      const pg = core.state.snapshot?.player_gameplay || {};
+      const rows = ref.kind === 'spatial_crisis'
+        ? (gp.visibleSpatialCrises ?? gp.visible_spatial_crises ?? pg.visible_spatial_crises)
+        : (gp.readableSiteBeacons ?? gp.readable_site_beacons ?? pg.readable_site_beacons);
+      const idKey = ref.kind === 'spatial_crisis' ? 'crisis_id' : 'beacon_id';
+      return Array.isArray(rows) && rows.some(v => (v?.[idKey] ?? v?.id) === ref.id
+        && !['resolved','expired','cancelled','closed'].includes(v?.phase ?? v?.status));
+    });
+  }
+  function pruneGameplayOverlaySelection(sceneOverride = undefined) {
+    const selected = untrack(spatialSelection);
+    if (!isGameplayOverlayKind(selected?.kind)) return;
+    const present = hasGameplayOverlay(selected, sceneOverride);
+    setOverlaySelectionPresent(present);
+    if (!present && isGameplayOverlayKind(untrack(selectionFeedback)?.ref?.kind)) setSelectionFeedback(null);
+  }
   function proved(ref, view) {
     ref = canonicalRef(ref);
+    if (isGameplayOverlayKind(ref?.kind)) return hasGameplayOverlay(ref) ? ref : null;
     if (ref?.kind === 'world_event') return view?.events?.some(v=>v.event_id === ref.id) ? ref : null;
     if (ref?.kind === 'industry_aggregate') return view?.aggregates?.some(v=>v.aggregate_id === ref.id) ? ref : null;
     return view?.entities?.some(v=>v.kind === ref?.kind && v.entity_id === ref.id) ? ref : null;
@@ -104,8 +130,10 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       feedbackAuthority = authority;setSelectionFeedback(null);
     }
     if (!pending) {
+      pruneGameplayOverlaySelection();
       if (selectionFeedback()?.phase === 'selected' && (disposed || pixelWorldScope(core.state) !== scope
-        || selectedCoreKey !== coreKey() || next.error || next.stale || (next.view && !proved(selectionFeedback().ref,next.view)))) setSelectionFeedback(null);
+        || selectedCoreKey !== coreKey() || next.error || next.stale
+        || ((next.view || isGameplayOverlayKind(selectionFeedback().ref.kind)) && !proved(selectionFeedback().ref,next.view)))) setSelectionFeedback(null);
       return;
     }
     const view = next.view;
@@ -117,7 +145,9 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
     const selected = proved(pending.ref,view);
     if (selected) {
       const feedback = selectionFeedback();
-      cancelPending();selectedCoreKey = coreKey();setSpatialSelection(selected);
+      cancelPending();selectedCoreKey = coreKey();
+      if (isGameplayOverlayKind(selected.kind)) setOverlaySelectionPresent(true);
+      setSpatialSelection(selected);
       if (feedback) setSelectionFeedback(Object.freeze({...feedback,phase:'selected'}));
     } else if (!next.loading || view.completeness === 'complete') cancelPending('unavailable');
   }
@@ -128,6 +158,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
   const selection = () => {
     if (untrack(() => pixelWorldScope(core.state)) !== scope) return null;
     const selected = spatialSelection();
+    if (isGameplayOverlayKind(selected?.kind)) return overlaySelectionPresent() && hasGameplayOverlay(selected) ? selected : null;
     if (selected?.kind === 'world_event') return state().view?.events?.some(value=>value.event_id === selected.id) ? selected : null;
     if (selected?.kind === 'industry_aggregate') return state().view?.aggregates?.some(value=>value.aggregate_id === selected.id) ? selected : null;
     if (selected) return state().view?.entities?.some(entity => entity.kind === selected.kind && entity.entity_id === selected.id) ? selected : null;
@@ -198,6 +229,11 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
     cancelOverview(null,true);
     if (pixelWorldScope(core.state) !== scope) return null;
     command += 1;
+    if (isGameplayOverlayKind(ref?.kind)) {
+      if (!hasGameplayOverlay(ref)) return null;
+      const selected = {kind:ref.kind,id:ref.id};
+      selectedCoreKey = coreKey();setOverlaySelectionPresent(true);setSpatialSelection(selected);beginFeedback(selected,'selected');return selected;
+    }
     const view = state().view;
     if (view) {
       if (ref?.kind === 'industry_aggregate' && view.aggregates?.some(value=>value.aggregate_id === ref.id)
@@ -241,6 +277,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
     // never the previous scene's entity facts or coordinates.
     present(view, scene, presentedScope = scope) {
       presented = null;
+      if (scene) pruneGameplayOverlaySelection(scene);
       if (!view || !scene) {
         cancelPending();
         if (pendingOverview) cancelOverview('unavailable',true);
@@ -258,6 +295,9 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       for (const [field,kind] of [['agents','agent'],['locations','location'],['module_visual_entities','factory'],['industry_aggregates','industry_aggregate'],['world_events','world_event']]) {
         for (const value of scene[field] || []) if (authorized.has(`${kind}:${value.id}`)) refs.add(`${kind}:${value.id}`);
       }
+      for (const [field,kind] of [['spatial_crises','spatial_crisis'],['site_beacons','site_beacon']]) {
+        for (const value of scene[field] || []) if (typeof value?.id === 'string' && value.id) refs.add(`${kind}:${value.id}`);
+      }
       if (refs.size <= 1000) presented = {scope,authority:worldViewAuthorityKey(view),cut:view.source_cut,request:view.request_generation,refs};
     },
     selectPresented(ref) {
@@ -273,7 +313,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       }
       if (!enabled()) {cancelPending();return null;}
       ref = canonicalRef(ref);
-      if (!ref || typeof ref.id !== 'string' || !['agent','location','factory','industry_aggregate','world_event'].includes(ref.kind)) return null;
+      if (!ref || typeof ref.id !== 'string' || !['agent','location','factory','industry_aggregate','world_event','spatial_crisis','site_beacon'].includes(ref.kind)) return null;
       if (proved(ref,view)) return select(ref);
       cancelPending();command += 1;
       if (disposed || pixelWorldScope(core.state) !== scope || !next.loading || next.error || next.stale
@@ -354,13 +394,15 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       cancelOverview();queryToken += 1;readStartViews = new WeakSet();
       scope = pixelWorldScope(core.state);feedbackScopeGeneration += 1;feedbackAuthority = null;cancelScheduled();command += 1;
       dirty = false;deferredCamera=false;lastSnapshot = null;lastPins = '';cameraBounds = null;cameraKey = '';currentQuery = {};following = null;selectedCoreKey = null;
-      setSpatialSelection(null);setNavigation(null);client.reset(scope,core.state.worldId);
+      setOverlaySelectionPresent(true);setSpatialSelection(null);setNavigation(null);client.reset(scope,core.state.worldId);
     },
     refresh(snapshot) {
       checkPending(state());
       checkOverview(state());
-      if (!snapshot || !enabled() || disposed) return;
+      if (!snapshot || disposed) return;
       if (spatialSelection() && selectedCoreKey !== coreKey()) setSpatialSelection(null);
+      pruneGameplayOverlaySelection();
+      if (!enabled()) return;
       const pinKey = JSON.stringify(pins());
       if (snapshot === lastSnapshot && pinKey === lastPins) return;
       lastSnapshot = snapshot;

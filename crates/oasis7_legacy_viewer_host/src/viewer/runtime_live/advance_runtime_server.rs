@@ -165,7 +165,7 @@ impl ViewerRuntimeLiveServer {
                 let event = map_runtime_event(
                     runtime_event,
                     &self.snapshot_config,
-                    self.seed_model.as_ref(),
+                    self.seed_model.as_deref(),
                 );
                 if matches!(runtime_event.body, RuntimeWorldEventBody::Domain(_)) {
                     self.llm_sidecar
