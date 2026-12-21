@@ -3,16 +3,128 @@ use super::control_plane::{
 };
 use super::session_policy::map_session_policy_error_code;
 use super::*;
-use crate::simulator::WorldKernel;
 use crate::viewer::auth::verify_power_sale_quote_auth_proof;
 use crate::viewer::protocol::{
     GameplayActionError, PowerSaleQuotePreflight, PowerSaleQuoteRequest,
 };
-use oasis7_simulator::ResourceOwner;
+use oasis7_simulator::{Agent, Location, PowerQuoteView, ResourceOwner};
+use std::borrow::Cow;
+
+/// Only project the requested participants. Harvest also needs the complete
+/// radiation field in location-key order, including runtime-only locations.
+pub(super) struct RuntimePowerFacts<'a> {
+    config: WorldConfig,
+    agents: BTreeMap<String, Agent>,
+    locations: BTreeMap<String, Cow<'a, Location>>,
+}
+
+impl<'a> RuntimePowerFacts<'a> {
+    pub(super) fn new(
+        state: &crate::runtime::WorldState,
+        sidecar: &RuntimeLlmSidecar,
+        seed: Option<&'a WorldModel>,
+        config: &WorldConfig,
+        actor: &str,
+        counterparty: Option<&str>,
+    ) -> Self {
+        let mut agents = BTreeMap::new();
+        let power = super::power_projection::runtime_storage_power_statuses(state);
+        // A dangling seed location may resolve to a location inserted by an
+        // earlier runtime agent. Preserve that first-writer order when needed.
+        let needs_locations = counterparty.is_none()
+            || seed.is_some_and(|model| {
+                [Some(actor), counterparty].into_iter().flatten().any(|id| {
+                    model
+                        .agents
+                        .get(id)
+                        .is_some_and(|agent| !model.locations.contains_key(&agent.location_id))
+                })
+            });
+        let mut locations: BTreeMap<String, Cow<'a, Location>> = BTreeMap::new();
+        if let Some(seed) = seed.filter(|_| needs_locations) {
+            locations.extend(
+                seed.locations
+                    .iter()
+                    .map(|(id, location)| (id.clone(), Cow::Borrowed(location))),
+            );
+        }
+
+        let mut visit = |id: &str, cell: &crate::runtime::AgentCell| {
+            let pos = cell.state.pos;
+            let known = seed
+                .and_then(|model| {
+                    let key = &model.agents.get(id)?.location_id;
+                    model
+                        .locations
+                        .get(key)
+                        .map(Cow::Borrowed)
+                        .or_else(|| locations.get(key).cloned())
+                })
+                .filter(|location| location.pos == pos);
+            let location = known.or_else(|| {
+                super::mapping::seed_location_for_runtime_agent(sidecar, id, pos).map(Cow::Owned)
+            });
+            let location_id = location
+                .as_ref()
+                .map(|location| location.id.clone())
+                .unwrap_or_else(|| location_id_for_pos(pos));
+            if needs_locations {
+                locations.entry(location_id.clone()).or_insert_with(|| {
+                    location.unwrap_or_else(|| {
+                        Cow::Owned(Location::new(
+                            location_id.clone(),
+                            format!("runtime-{location_id}"),
+                            pos,
+                        ))
+                    })
+                });
+            }
+            if id == actor || Some(id) == counterparty {
+                let mut agent = Agent::new(id, location_id, pos);
+                agent.resources = cell.state.resources.clone();
+                if let Some(status) = power.get(id) {
+                    agent.power = status.clone();
+                }
+                agents.insert(id.to_owned(), agent);
+            }
+        };
+        if needs_locations {
+            for (id, cell) in &state.agents {
+                visit(id, cell);
+            }
+        } else {
+            for id in [Some(actor), counterparty.filter(|id| *id != actor)]
+                .into_iter()
+                .flatten()
+            {
+                if let Some(cell) = state.agents.get(id) {
+                    visit(id, cell);
+                }
+            }
+        }
+        Self {
+            config: config.clone().sanitized(),
+            agents,
+            locations,
+        }
+    }
+
+    pub(super) fn view(&self) -> PowerQuoteView<'_, Cow<'a, Location>> {
+        PowerQuoteView {
+            config: &self.config,
+            agents: &self.agents,
+            locations: &self.locations,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "power_quote_facts_tests.rs"]
+mod facts_tests;
 
 impl ViewerRuntimeLiveServer {
     /// Computes the kernel's `SellPower` preflight for the seller bound to the signed session.
-    /// This path only projects state into a fresh kernel and never records an action or event.
+    /// Only the trading pair is needed for the read-only preflight.
     pub(in crate::viewer::runtime_live) fn handle_power_sale_quote(
         &mut self,
         request: PowerSaleQuoteRequest,
@@ -62,13 +174,16 @@ impl ViewerRuntimeLiveServer {
             action_id: Some("quote_power_sale".to_string()),
             target_agent_id: err.agent_id,
         })?;
-        let model = super::mapping::runtime_state_to_simulator_model(
+        let facts = RuntimePowerFacts::new(
             self.world.state(),
             &self.llm_sidecar,
             self.seed_model.as_ref(),
+            &self.snapshot_config,
+            seller_agent_id,
+            Some(&request.buyer_agent_id),
         );
-        let kernel = WorldKernel::with_model(self.snapshot_config.clone(), model);
-        let quote = kernel
+        let quote = facts
+            .view()
             .quote_power_sale(
                 &ResourceOwner::Agent {
                     agent_id: seller_agent_id.to_string(),

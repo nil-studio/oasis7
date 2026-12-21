@@ -174,7 +174,7 @@ fn runtime_agent_activity_to_simulator_projection(
     }
 }
 
-fn seed_location_for_runtime_agent(
+pub(super) fn seed_location_for_runtime_agent(
     sidecar: &RuntimeLlmSidecar,
     agent_id: &str,
     pos: crate::geometry::GeoPos,
