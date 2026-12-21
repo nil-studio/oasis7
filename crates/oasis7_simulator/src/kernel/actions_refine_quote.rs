@@ -4,12 +4,34 @@ impl WorldKernel {
         owner: &ResourceOwner,
         compound_mass_g: i64,
     ) -> Result<RefineQuote, RejectReason> {
+        self.config
+            .economy
+            .quote_refine_from_stock(owner, self.owner_stock(owner), compound_mass_g)
+    }
+}
+
+impl EconomyConfig {
+    /// Read-only estimate. Missing owners are checked after the requested mass,
+    /// and before yield, stock and headroom checks.
+    pub fn quote_refine_from_stock(
+        &self,
+        owner: &ResourceOwner,
+        stock: Option<&crate::ResourceStock>,
+        compound_mass_g: i64,
+    ) -> Result<RefineQuote, RejectReason> {
         if compound_mass_g <= 0 {
             return Err(RejectReason::InvalidAmount {
                 amount: compound_mass_g,
             });
         }
-        self.ensure_owner_exists(owner)?;
+        let stock = stock.ok_or_else(|| match owner {
+            ResourceOwner::Agent { agent_id } => RejectReason::AgentNotFound {
+                agent_id: agent_id.clone(),
+            },
+            ResourceOwner::Location { location_id } => RejectReason::LocationNotFound {
+                location_id: location_id.clone(),
+            },
+        })?;
 
         let (electricity_cost, hardware_output) =
             self.compute_refine_compound_outputs(compound_mass_g);
@@ -19,9 +41,6 @@ impl WorldKernel {
             });
         }
 
-        let stock = self
-            .owner_stock(owner)
-            .expect("owner exists after ensure_owner_exists");
         let available_compound = stock.get(ResourceKind::Data);
         if available_compound < compound_mass_g {
             return Err(RejectReason::InsufficientResource {
@@ -48,7 +67,7 @@ impl WorldKernel {
             .ok_or(RejectReason::InvalidAmount {
                 amount: hardware_output,
             })?;
-        let first_goal_hardware = self.config.economy.factory_build_hardware_cost.max(0);
+        let first_goal_hardware = self.factory_build_hardware_cost.max(0);
         let current_goal_progress = available_compound.saturating_sub(compound_mass_g);
         let hardware_shortfall_before = first_goal_hardware
             .saturating_sub(current_goal_progress.max(0))
@@ -99,7 +118,7 @@ impl WorldKernel {
         if target_hardware <= 0 {
             return 0;
         }
-        let yield_ppm = self.config.economy.refine_hardware_yield_ppm;
+        let yield_ppm = self.refine_hardware_yield_ppm;
         if yield_ppm <= 0 {
             return requested_mass_g;
         }
