@@ -20,8 +20,9 @@
 | 产品文档全量治理（standalone execution design） | `doc/engineering/doc-governance/product-documentation-full-corpus-governance.design.md` | PR、实际 CI 与评审记录（Issue 按需） |
 | 系统设计写作规范（standalone content standard） | `doc/engineering/doc-governance/system-design-writing-standard.design.md` | PR、实际 CI 与评审记录（Issue 按需） |
 | 项目管理记录规范（standalone content standard） | `doc/engineering/doc-governance/project-management-record-standard.design.md` | PR、实际 CI 与评审记录（Issue 按需） |
-| 跨层要求追踪规范（standalone content standard） | [cross-layer-requirements-traceability.design.md](doc-governance/cross-layer-requirements-traceability.design.md) | PR、实际 CI 与评审记录（Issue 按需） |
-| `doc/engineering/rust-governance/rust-1200-line-root-cause-governance-2026-03-29.prd.md` | 不另建 design：单一文件扫描与结构切片合同由该专业 PRD 完整承载 | 当前 PR、扫描与定向测试结果；旧批次见 Git history |
+| [交付治理、代码卫生与三层度量需求](workflow/delivery-governance-and-hygiene.prd.md)（PRD-ENGINEERING-037） | [交付治理、代码卫生与三层度量系统设计](workflow/delivery-governance-and-hygiene.design.md) | 承接切片门禁、代码卫生分层阻断、三层全景报表及 `workflow/` 各分册要求的验证映射 |
+| [跨层要求追踪产品需求](doc-governance/cross-layer-requirements-traceability.prd.md)（PRD-ENGINEERING-038） | [跨层要求与验证映射](doc-governance/cross-layer-requirements-traceability.design.md) | 全局 `O7-REQ-*` 声明/引用门禁与查询工具契约；交付事实见 PR 与实际 CI |
+| [Rust 1200 行与结构切片治理需求](rust-governance/rust-1200-line-root-cause-governance-2026-03-29.prd.md)（REQ-RUST-008） | [Rust 1200 行与结构切片治理系统设计](rust-governance/rust-1200-line-root-cause-governance-2026-03-29.design.md) | 当前 PR、`scripts/check-rust-file-size.sh` 扫描与单测结果；旧批次见 Git history |
 | Historical document-governance triplets | Current organization and consumption rules: `doc/engineering/doc-governance/doc-structure-standard.design.md`; inventory and maintenance-cost routing: `doc/engineering/governance/README.md` | Historical decision/rollout evidence: Git history and GitHub task issue evidence comments |
 | Historical self-evolution / memory / borrowing / skill-surface triplets | Current task/evidence rules: `doc/engineering/workflow/source-of-truth.md`; current pending work: PR and optional Issue; professional scope: `doc/engineering/prd.md`; default-vs-library skill reachability: `.agents/skills/README.md` | Historical decision and rollout evidence: Git history and PR、实际 CI 与评审记录（Issue 按需） |
 

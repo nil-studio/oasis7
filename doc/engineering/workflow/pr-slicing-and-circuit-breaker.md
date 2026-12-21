@@ -1,6 +1,6 @@
 # PR Slicing, Scope-Lock & Circuit-Breaker Specification（暗发布切片、契约锁边界与熔断规范）
 
-本分册由[开发流程规范](source-of-truth.md#small-complete-pr)挂接，定义跨层与中大型改动的**前置契约 Draft 锁边界**、**三段式暗发布切片（Dark / Adapter / Cutover）**、**L0–L3 架构环上限**及**自动熔断与只读拆骨协议**，由 `scripts/check-pr-boundaries.sh`（`.github/workflows/pr-boundary-gate.yml`）执行机器校验；通用授权、评审与合入规则以 `source-of-truth.md` 为准。
+本分册由[开发流程规范](source-of-truth.md#small-complete-pr)挂接，定义跨层与中大型改动的**前置契约 Draft 锁边界**、**三段式暗发布切片（Dark / Adapter / Cutover）**、**L0–L3 架构环上限**及**自动熔断与只读拆骨协议**，由 `scripts/check-pr-boundaries.sh`（`.github/workflows/pr-boundary-gate.yml`）执行机器校验（对应工程需求与门禁系统设计见[交付治理、代码卫生与三层度量 PRD](delivery-governance-and-hygiene.prd.md#req-gov-slice-001) 与[配对系统设计](delivery-governance-and-hygiene.design.md#pr-boundary-and-ring-gate)）；通用授权、评审与合入规则以 `source-of-truth.md` 为准。
 
 ## 1. 前置契约 Draft PR 工作流（Scope-Lock Before Coding）
 

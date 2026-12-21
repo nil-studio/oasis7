@@ -5,7 +5,7 @@
 ## 首读路径
 - 专业系统设计的可选阅读视图、需求—设计—验证关系与证据边界：`doc/engineering/doc-governance/system-design-writing-standard.design.md`
 - GitHub-backed 项目执行记录、任务范围与组合验收：`doc/engineering/doc-governance/project-management-record-standard.design.md`
-- 产品/专业要求、系统设计与项目执行记录的全局 ID 追踪：[`cross-layer-requirements-traceability.design.md`](cross-layer-requirements-traceability.design.md) 与 [`workflow source of truth`](../workflow/source-of-truth.md)
+- 产品/专业要求、系统设计与项目执行记录的全局 ID 追踪：[`cross-layer-requirements-traceability.prd.md`](cross-layer-requirements-traceability.prd.md)、[`cross-layer-requirements-traceability.design.md`](cross-layer-requirements-traceability.design.md) 与 [`workflow source of truth`](../workflow/source-of-truth.md)
 - 文档组织规则、后缀职责、模块 README 边界：`doc/engineering/doc-governance/doc-structure-standard.design.md`
 - 产品文档内容要求、四模块边界与三类采纳试点：`doc/engineering/doc-governance/product-documentation-standard.design.md`
 - 产品文档存量全量治理、外部语义迁移与 full-corpus 验证：`doc/engineering/doc-governance/product-documentation-full-corpus-governance.design.md`
@@ -26,7 +26,7 @@
 | 完整游戏的哪些设计领域必须考虑、何时算设计/内容或阶段完成 | [领域覆盖与阶段证据](product-documentation-standard.design.md#game-design-coverage) | 全领域导航、适用性、最低内容、实际素材和增量评审；继续复用四模块及原权威 |
 | 美术、音频、叙事、配置与素材如何写设计、组织和交付 | [非代码设计与交付物](doc-structure-standard.design.md#non-code-design-deliverables) | 内容设计、生产交接、实际候选、验证分配与规模化证据沿原专业合同承接；模板及真实入口示例见模板分册 §8～10 |
 | 产品文档如何套用结构、迁移代表性主题 | `product-documentation-standard.templates.md` | 提供根/专题/design 模板、需求/验收卡和 Prompt/首局/SC-31 迁移模式 |
-| 用同一全局 ID 查找要求、设计和项目执行记录 | `cross-layer-requirements-traceability.design.md` | 全长 UUID 的一次声明、多层引用与生命周期；已有只读查询/有界索引，结果仍需按来源范围人工核对 |
+| 用同一全局 ID 查找要求、设计和项目执行记录 | [`cross-layer-requirements-traceability.prd.md`](cross-layer-requirements-traceability.prd.md) / [`cross-layer-requirements-traceability.design.md`](cross-layer-requirements-traceability.design.md) | 配对 PRD 维护跨层追踪能力状态卡与验收条款，规范正文定义全长 UUID 的一次声明、多层引用与生命周期 |
 | 已采纳规范如何覆盖全部存量产品文档 | `product-documentation-full-corpus-governance.design.md` | 定义 active/retired 内容闭合、外部语义迁移、配对 design 判定与全量检查 |
 | 专业系统设计如何承接需求、表达合同并映射验证 | `system-design-writing-standard.design.md` | 按风险组织内容，允许单份需求—设计—验证映射；不替代实际证据 |
 | 任务范围、实际版本和组合验收如何留证 | `project-management-record-standard.design.md` | 复用 PR 与实际验证记录，Issue/Project 按需；不新增本地台账或状态机 |
