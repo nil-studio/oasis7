@@ -524,5 +524,36 @@ class TargetedArtifactPartitions(unittest.TestCase):
         self.assertCountEqual(calls, ['runtime-tests', 'integration', 'new-integration'])
 
 
+    def test_unpartitioned_single_owner_planner_contract_stays_compatible_while_partitioned_v1_rejects(self):
+        unpartitioned = {
+            'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
+            'groups': ['baseline', 'rust_baseline', 'oasis7_required', 'workspace_support'],
+            'oasis7_required_packages': ['oasis7_browser_game_client'],
+            'oasis7_required_wasm_packages': [],
+            'test_policy_changed': False,
+            'ordinary_execution_contract': {
+                'version': 1, 'mode': 'artifact-v1', 'supports_universal_v2': False,
+                'candidate_container_eligible': False,
+                'selected_packages': ['oasis7_browser_game_client'],
+                'artifact_partitions': ['all'], 'partitions': ['all'],
+                'logical_harness_aliases': {}, 'required_wasm_packages': [],
+                'required_host_docker_wasm_fixtures': [], 'delegated_clippy': [],
+                'deferred_cases': {},
+            },
+        }
+        self.assertEqual(artifacts.resolve_ordinary_execution_contract(unpartitioned)['mode'], 'artifact-v1')
+        self.assertEqual(artifacts.ordinary_partitions(unpartitioned), ['all'])
+        for retired_v1 in (
+            dict(unpartitioned, ordinary_artifact_partition_version=1),
+            dict(unpartitioned,
+                 ordinary_execution_contract=dict(
+                     unpartitioned['ordinary_execution_contract'],
+                     artifact_partitions=['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1'],
+                     partitions=['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1'])),
+        ):
+            with self.assertRaises(ValueError):
+                artifacts.resolve_ordinary_execution_contract(retired_v1)
+
+
 if __name__ == '__main__':
     unittest.main()

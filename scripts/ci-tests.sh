@@ -1169,7 +1169,7 @@ for profile in sorted(profiles):
             contract_ok = (
                 ord_contract is None
                 or (isinstance(ord_contract, dict)
-                    and ord_contract.get('mode') == 'artifact-v2'
+                    and ord_contract.get('mode') in ('artifact-v1', 'artifact-v2')
                     and profile not in (ord_contract.get('deferred_cases') or {}))
             )
             if clippy_covered and ord_covered and contract_ok:

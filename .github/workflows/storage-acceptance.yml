@@ -53,7 +53,7 @@ env:
   OASIS7_WASM_BUILD_STD: '1'
   OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
   SOURCE_SHA: ${{ github.sha }}
-  STORAGE_BUILD_IMAGE: &storage-build-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:ff2732361897cd00a0bc1d75a13e7b1489c8d96546abdf091a94a59594138d5c
+  STORAGE_BUILD_IMAGE: &storage-build-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1
   STORAGE_ARTIFACT_CHECKOUT: /__w/oasis7/oasis7
   ImageOS: ubuntu24
   OASIS7_STORAGE_MAX_LOGICAL_BYTES: '4294967296'
@@ -70,7 +70,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:ec0c2a96e4ac511eeafdbae35b44792febeccf1d72fa644e0bbc4ba6681d62c6
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:983e0e0a381e9f0c66457314aac5519aba18f8c862f239b913a72a3f866190ec
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -206,7 +206,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-components-ff2732361897cd00a0bc1d75a13e7b1489c8d96546abdf091a94a59594138d5c
+          shared-key: ci-rust-build-components-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -282,7 +282,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ matrix.group != 'disk' && matrix.group != 'network' && 'ghcr.io/nil-studio/oasis7/ci-build@sha256:744de5d3a211a4bb0fe1d53c196d550b13e4cd303902d8d2e7b48ca181cc581b' || '' }}
+      image: ${{ matrix.group != 'disk' && matrix.group != 'network' && 'ghcr.io/nil-studio/oasis7/ci-build@sha256:443b89d9a4dfa4eb95f58b6797f4ed2d64f59c8d7f946297b8574076647c1842' || '' }}
       options: --user 1001:1001 --init
       credentials: &storage-consumer-credentials
         username: ${{ github.actor }}
@@ -448,7 +448,7 @@ jobs:
     timeout-minutes: 360
     permissions: *storage-consumer-permissions
     container: &storage-long-consumer
-      image: ghcr.io/nil-studio/oasis7/ci-build@sha256:744de5d3a211a4bb0fe1d53c196d550b13e4cd303902d8d2e7b48ca181cc581b
+      image: ghcr.io/nil-studio/oasis7/ci-build@sha256:443b89d9a4dfa4eb95f58b6797f4ed2d64f59c8d7f946297b8574076647c1842
       options: --user 1001:1001 --init
       credentials: *storage-consumer-credentials
     defaults: *storage-consumer-defaults
@@ -490,7 +490,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:ec0c2a96e4ac511eeafdbae35b44792febeccf1d72fa644e0bbc4ba6681d62c6
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:983e0e0a381e9f0c66457314aac5519aba18f8c862f239b913a72a3f866190ec
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}

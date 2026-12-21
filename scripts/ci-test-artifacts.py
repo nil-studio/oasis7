@@ -355,14 +355,35 @@ def preview_provider_required(manifest):
     return bool(expanded and ordinary and provider_consumer)
 
 
+_DEFAULT_STRUCTURAL_ARTIFACT_POLICY = {
+    'shards': ('runtime-protocol', 'world-history', 'healthy-set', 'storage-recovery', 'lifecycle-cli'),
+    'default_snapshot_regressions': (('viewer-snapshot-tests', 'snapshot_progress::'),),
+    'formal_components': ('formal-debug', 'formal-endpoint'),
+    'storage_components': {
+        'storage-required': ('formal-required',),
+        'storage-executables': ('runtime', 'endpoint'),
+        'storage-tests': ('distfs-tests', 'storage-libs'),
+    },
+    'harness_timeouts_seconds': {
+        'ordinary_fast_native': 600,
+        'ordinary_medium_partition': 1500,
+        'formal_process': 1500,
+        'default': 2400,
+        'slow_runtime': 1200,
+    },
+    'slow_runtime_scheduling_floor_ms': 85000,
+}
 _AUTHORITATIVE_SUITES_PATH = Path(__file__).resolve().with_name('ci-formal-process-suites.json')
 
 
 def _load_artifact_policy(config_path=None):
-    base_raw = json.loads(_AUTHORITATIVE_SUITES_PATH.read_text(encoding='utf-8'))
-    base_pol = base_raw.get('artifact_policy') if isinstance(base_raw, dict) else None
-    if not isinstance(base_pol, dict):
-        raise RuntimeError(f'missing artifact_policy in {_AUTHORITATIVE_SUITES_PATH}')
+    if _AUTHORITATIVE_SUITES_PATH.is_file():
+        base_raw = json.loads(_AUTHORITATIVE_SUITES_PATH.read_text(encoding='utf-8'))
+        base_pol = base_raw.get('artifact_policy') if isinstance(base_raw, dict) else None
+        if not isinstance(base_pol, dict):
+            raise RuntimeError(f'missing artifact_policy in {_AUTHORITATIVE_SUITES_PATH}')
+    else:
+        base_pol = dict(_DEFAULT_STRUCTURAL_ARTIFACT_POLICY)
     if config_path is None:
         return dict(base_pol)
     p = Path(config_path)
@@ -765,7 +786,21 @@ def _ensure_lane_scratch() -> tuple[Path, Path]:
                 spec.loader.exec_module(mod)
                 pol_json = mod.dump_execute_lane_policy_json()
             else:
-                raise RuntimeError('missing lane_policy.json and scripts/governance/ci_gate/execute_lane_policy.py')
+                pol_json = json.dumps({
+                    'schema_version': 1, 'required_group': 'oasis7_required',
+                    'required_packages_key': 'oasis7_required_packages',
+                    'required_wasm_packages_key': 'oasis7_required_wasm_packages',
+                    'umbrella_root_package': 'oasis7', 'baseline_group': 'rust_baseline',
+                    'distfs_group': 'distfs', 'workspace_support_group': 'workspace_support',
+                    'formal_group': 'formal_process',
+                    'formal_core_groups': ['rust_baseline', 'oasis7_required', 'consensus', 'distfs', 'node', 'net'],
+                    'formal_shards': list(SHARDS), 'formal_select_job': 'select',
+                    'formal_builder_jobs': ['formal-test-build', 'formal-test-build-trusted'],
+                    'formal_runner_job': 'formal-process-tests',
+                    'default_baseline_checks': list(RUST_BASELINE_CHECKS),
+                    'deferred_formal_binaries': ['runtime-tests'],
+                    'expanded_policy_features': ['wasmtime', 'viewer_live_integration'],
+                }, sort_keys=True) + '\n'
         pol_file = scratch / 'lane_policy.json'
         pol_file.write_text(pol_json, encoding='utf-8')
         _LANE_SCRATCH_STATE.update(pid=pid, dir=scratch, policy=pol_file, scopes={})
@@ -878,7 +913,7 @@ def _prepare_plan_for_lane(plan: dict, *, for_wasm: bool = False) -> dict:
     prepared = dict(plan)
     ver = 3 if 'ordinary_default_production_binary' in plan else 2 if 'ordinary_production_binary' in plan else 1
     part_ver = plan.get('ordinary_artifact_partition_version')
-    mode = 'inline' if plan.get('ordinary_execution') == 'inline' else 'artifact-v2'
+    mode = 'inline' if plan.get('ordinary_execution') == 'inline' else ('artifact-v2' if part_ver == 2 else 'artifact-v1')
     artifact_parts, parts = [], ['all']
     if type(part_ver) is int and part_ver == 2:
         base_parts = targeted_ordinary_artifact_partitions(plan)
@@ -1138,9 +1173,11 @@ def resolve_ordinary_execution_contract(plan):
     raw = plan.get('ordinary_execution_contract')
     if raw is None:
         raise ValueError('missing required ordinary_execution_contract v1 (S2 plans are unsupported in S5)')
-    if not isinstance(raw, dict) or not _check_strict_json_value(raw) or raw.get('mode') not in ('inline', 'artifact-v2'):
+    if not isinstance(raw, dict) or not _check_strict_json_value(raw) or raw.get('mode') not in ('inline', 'artifact-v1', 'artifact-v2'):
         raise ValueError('invalid or unsupported ordinary_execution_contract')
-    probe = dict(raw, mode='artifact-v2')
+    if raw['mode'] == 'artifact-v1' and (raw.get('partitions') != ['all'] or raw.get('artifact_partitions') not in ([], ['all'])):
+        raise ValueError('invalid or unsupported ordinary_execution_contract')
+    probe = dict(raw, mode='artifact-v1' if raw['mode'] == 'inline' else raw['mode'])
     if type(probe.get('supports_universal_v2')) is bool:
         probe['supports_universal_v2'] = False
     envelope = {'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
@@ -1167,7 +1204,7 @@ def resolve_ordinary_execution_contract(plan):
     if (plan.get('ordinary_execution') == 'inline') != (raw['mode'] == 'inline'):
         raise ValueError('ordinary_execution_contract.mode conflicts with ordinary_execution')
     ver = plan.get('ordinary_artifact_partition_version')
-    if type(ver) is int and ver == 2 and raw['mode'] != 'artifact-v2':
+    if ver is not None and (type(ver) is not int or type(ver) is bool or ver != 2 or raw['mode'] != 'artifact-v2'):
         raise ValueError('ordinary_execution_contract.mode conflicts with artifact partition version')
     return raw
 def portable_required_packages(scope_config=None):
