@@ -175,7 +175,7 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；声明：[REQ-WR-CR-00
 
 | 产品层拥有 | 专业与执行权威 |
 | --- | --- |
-| 沟通与绑定合同的结果分层、atomic/持续服务区别、有限争端程序、情境声誉、社交事实决策预览、转让披露边界与 R&D 归因/份额的组合产品语义 | `doc/game/prd.md` 拥有玩家行为、经济和玩法平衡；[`gameplay-top-level-design.prd.md`](../../game/gameplay/gameplay-top-level-design.prd.md) 拥有社交动作的玩法呈现边界；[`social-fact-ledger-declarative-reputation.prd.md`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md) 与配对 [`design`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.design.md) 拥有社交事实/关系声明的技术 schema、权限、证据/质押校验、生命周期、事件与回放；`doc/world-runtime/prd.md` 拥有合同/资产/receipt 的权威执行、确定性和恢复；`doc/p2p/prd.md` 拥有身份、签名、治理和安全技术边界；`doc/testing/prd.md` 拥有证据与当前 verdict |
+| 沟通与绑定合同的结果分层、atomic/持续服务区别、有限争端程序、情境声誉、社交事实决策预览、转让披露边界与 R&D 归因/份额的组合产品语义 | `doc/game/prd.md` 拥有玩家行为、经济和玩法平衡；[`gameplay-top-level-design.prd.md`][r12] 拥有社交动作的玩法呈现边界；[`social-fact-ledger-declarative-reputation.prd.md`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md) 与配对 [`design`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.design.md) 拥有社交事实/关系声明的技术 schema、权限、证据/质押校验、生命周期、事件与回放；`doc/world-runtime/prd.md` 拥有合同/资产/receipt 的权威执行、确定性和恢复；`doc/p2p/prd.md` 拥有身份、签名、治理和安全技术边界；`doc/testing/prd.md` 拥有证据与当前 verdict |
 
 本分册不扩大当前社交事实 adjudication 或工业专业合同，也不定义合同/仲裁/声誉/R&D 的实现、数值或法律效果。与 Agent 授权、组织 charter、区域治理或安全保护冲突时，以更窄的授权、权利与安全边界为准，并由相关专业 owner 显式裁决。
 
@@ -223,9 +223,9 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；声明：[REQ-WR-CR-00
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-CR-001](#req-wr-cr-001) / [AC-WR-CR-001](#ac-wr-cr-001) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`合同形成条款`](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-terms) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-CR-002](#req-wr-cr-002) / [AC-WR-CR-002](#ac-wr-cr-002) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`持续服务救济`](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-scoped-recovery) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-CR-003](#req-wr-cr-003) / [AC-WR-CR-003](#ac-wr-cr-003) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`gameplay-top-level-design.prd.md`](../../game/gameplay/gameplay-top-level-design.prd.md)、[`社交事实预览`][cr-soc-con]、[`预览设计`][cr-soc-src] | 提交前 preview 的受影响主体/合作/治理/claim/争端/质押风险与无 entitlement/readiness 承诺；同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-CR-001](#req-wr-cr-001) / [AC-WR-CR-001](#ac-wr-cr-001) | 同表首 | [`doc/game/prd.md`][r11]、[`合同形成条款`](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-terms) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-CR-002](#req-wr-cr-002) / [AC-WR-CR-002](#ac-wr-cr-002) | 同表首 | [`doc/game/prd.md`][r11]、[`持续服务救济`](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-scoped-recovery) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-CR-003](#req-wr-cr-003) / [AC-WR-CR-003](#ac-wr-cr-003) | 同表首 | [`doc/game/prd.md`][r11]、[`gameplay-top-level-design.prd.md`][r12]、[`社交事实预览`][cr-soc-con]、[`预览设计`][cr-soc-src] | 提交前 preview 的受影响主体/合作/治理/claim/争端/质押风险与无 entitlement/readiness 承诺；同表首追踪要求 | `test_tier_required` |
 
 ## 未决问题与证据边界
 
@@ -245,3 +245,5 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；声明：[REQ-WR-CR-00
 [r8]: ../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-purpose-admission
 [r9]: ../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-charter-membership-epochs
 [r10]: ../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-general-subjects
+[r11]: ../../game/prd.md#3-player-facing-authority-boundary
+[r12]: ../../game/gameplay/gameplay-top-level-design.prd.md

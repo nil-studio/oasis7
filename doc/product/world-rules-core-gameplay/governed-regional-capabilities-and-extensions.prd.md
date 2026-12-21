@@ -415,11 +415,11 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2；声明：[REQ-WR-GR-01
 
 ## 全量语义追踪
 
-> **表注：** 下表各行除主责切点外，均共同联合 [`doc/testing/prd.md`][r3]、[`doc/p2p/prd.md`][r1]（`008` 除外）、[`doc/world-runtime/prd.md`][r2]（`004`、`006`～`009`、`011`）及 [`玩家发布实体合同`][r4]（`001`～`003`、`009`～`010`）取证。其中 `002` 与 `003` 共同消费[`区域设施合同`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md#目标)、[有限 recipe 政策][r9]、[授权执行设计][r12]，验证证据均为原产品 AC 与 [AC-GAME-018-07](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-07)～[AC-GAME-018-14](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-14) 适用子集及[扩展生命周期验收方法](../../testing/manual/governed-extension-lifecycle.manual.md)（运行证据另取，表中简称 `同表首扩展生命周期证据`）；标“同表首追踪要求”表示核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
+> **表注：** 下表各行除主责切点外，均共同联合 [`doc/testing/prd.md`][r3]、[`doc/p2p/prd.md`][r1]（`008` 除外）、[`doc/world-runtime/prd.md`][r2]（`004`、`006`～`009`、`011`）及 [`玩家发布实体合同`][r4]（`001`～`003`、`009`～`010`）取证。其中 `002` 与 `003` 共同消费[`区域设施合同`][r29]、[有限 recipe 政策][r9]、[授权执行设计][r12]，验证证据均为原产品 AC 与 [AC-GAME-018-07](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-07)～[AC-GAME-018-14](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-14) 适用子集及[扩展生命周期验收方法](../../testing/manual/governed-extension-lifecycle.manual.md)（运行证据另取，表中简称 `同表首扩展生命周期证据`）；标“同表首追踪要求”表示核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-001](#req-wr-gr-001) / [AC-WR-GR-001](#ac-wr-gr-001) | `producer_system_designer` | [`区域设施合同`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-GR-001](#req-wr-gr-001) / [AC-WR-GR-001](#ac-wr-gr-001) | `producer_system_designer` | [`区域设施合同`][r29] | 同表首追踪要求 | `test_tier_required` |
 | [REQ-WR-GR-002](#req-wr-gr-002) / [AC-WR-GR-002](#ac-wr-gr-002) | `producer_system_designer` | [授权执行设计][r12] | 同表首扩展生命周期证据 | `test_tier_required` |
 | [REQ-WR-GR-003](#req-wr-gr-003) / [AC-WR-GR-003](#ac-wr-gr-003) | `producer_system_designer` | [授权执行设计][r12] | 同表首扩展生命周期证据 | `test_tier_required` |
 | [REQ-WR-GR-004](#req-wr-gr-004) / [AC-WR-GR-004][r28] | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-01) | 原区域 charter 成立项的能力/边界/bond 与分层审查、异议及失效负例 | `test_tier_full` |
@@ -466,3 +466,4 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2；声明：[REQ-WR-GR-01
 [r26]: #ac-wr-gr-006
 [r27]: #ac-wr-gr-005
 [r28]: #ac-wr-gr-004
+[r29]: ../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md#目标

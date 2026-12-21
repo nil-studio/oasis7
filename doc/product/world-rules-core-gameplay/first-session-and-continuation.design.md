@@ -26,7 +26,7 @@
 <a id="des-first-concrete-sample"></a>
 ### 1.1 当前 Smelter 样本：先做成一笔可解释的生产
 
-本样本承接 [PRD 具体样本与决策边界](first-session-and-continuation.prd.md#first-session-concrete-sample)，是当前 canonical 链的首读路径；后文通用节点只按 profile 的真实依赖展开，不反过来增加当前门槛。
+本样本承接 [PRD 具体样本与决策边界][r6]，是当前 canonical 链的首读路径；后文通用节点只按 profile 的真实依赖展开，不反过来增加当前门槛。
 
 **处境与用途。** 玩家进入可控制世界后，先确认自己实际可用的地点、控制/授权、材料与电力。目标是用合法 Smelter 生产第一笔铁锭，再评估后继生产能力。打开 Assembler 候选与取得其建设材料分开：新产铁锭保留在实际输出账本，只有合法转移与适用证据成立后才能算下一动作的可用材料。缺少合法地点、建材或控制权时，从[普通账号起步路径](ordinary-account-first-factory-bootstrap.design.md)的真实 blocker 和准备动作开始；已有合法 Smelter 可直接核对，不要求重复建厂。
 
@@ -63,7 +63,7 @@
 | 体验目标 | 设计方案 | 对应产品要求 | 范围边界 |
 | --- | --- | --- | --- |
 | 有机会成本的经营 | 比较真实投入、余量、占用、形成能力及后续两个决策 | [REQ-FIRST-BRANCH-001](first-session-and-continuation.prd.md#req-first-branch-001)、[002](first-session-and-continuation.prd.md#req-first-branch-002) | 不以更多批量按钮、隐藏惩罚或必经升级顺序代替策略 |
-| 默认代办、逐步开放定制 | 玩家给目标与支持的边界，Agent 执行授权内步骤，需要新增判断时再请示 | [具体样本](first-session-and-continuation.prd.md#first-session-concrete-sample)、[间接控制](indirect-control-agency-and-continuation.prd.md#req-wr-ia-003) | 不要求新人先编程，不把软偏好当强制授权 |
+| 默认代办、逐步开放定制 | 玩家给目标与支持的边界，Agent 执行授权内步骤，需要新增判断时再请示 | [具体样本][r6]、[间接控制](indirect-control-agency-and-continuation.prd.md#req-wr-ia-003) | 不要求新人先编程，不把软偏好当强制授权 |
 | 因果可预测、失败可纠正 | 当前方案、投入、主要阻塞和真实下一步放在同一决策面 | [REQ-FIRST-INDUSTRIAL-002](first-session-and-continuation.prd.md#req-first-industrial-002)、[005](first-session-and-continuation.prd.md#req-first-industrial-005)、[006](first-session-and-continuation.prd.md#req-first-industrial-006) | 不另建诊断系统，不让玩家从原始日志拼接结果 |
 | 值得记住的成果与回访 | 按原意图与权威结果组织进展摘要，帮助恢复下一次决定 | [REQ-FIRST-INDUSTRIAL-008](first-session-and-continuation.prd.md#req-first-industrial-008) | 不强制制造事故，不用生成叙事补齐缺失事实 |
 | 真实需求带来合作 | 当前区分潜在用途与已确认需求，后续验证一笔真实合作 | [生产/交付边界](first-session-and-continuation.prd.md#req-first-industrial-004)、[工业需求专题](industrial-demand-goals-and-settlement.prd.md) | 不先搭建完整市场、政府或强制全体协作终局 |
@@ -338,3 +338,4 @@ This design delegates product requirements and acceptance semantics to its paire
 [r3]: ../../world-simulator/m4/industrial-resource-flow-contract.prd.md#4-technical-specifications
 [r4]: ../../world-runtime/prd.md#consumer-compatibility-industrial-profile-and-stage-execution
 [r5]: ../../testing/prd.md#6-validation-decision-record
+[r6]: first-session-and-continuation.prd.md#first-session-concrete-sample

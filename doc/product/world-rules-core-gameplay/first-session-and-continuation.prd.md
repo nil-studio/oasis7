@@ -229,7 +229,7 @@
 > - **基线 `B-e27f`（2026-10-17）**：需求固定 PR #4844 `5d03f1fcda523b071c2d75f634165af344ca7b6b`、实现固定 `main` `e27f4d990bc4d481097c003ff75afc582fd8f65d` 逐 Git blob 复验（仅当前仓库默认/内置及已审正式路径，不含未提供的线上自定义 artifact）。
 > - **基线 `B-d0b1`（2026-10-18）**：固定 `d0b1a039c2056c2f13703093862582984c7c3601` 逐文件 Git blob 与行号核对（core 拆分与存储合入不作为业务完成证明）。
 > - **基线 `B-4c80`（2026-11-06）**：固定 `4c80cd131adb1b3a37323a42bad847c2d7836ce2` 核对目标设计增量，原实现与历史证据保持不变。
-> - **基线 `B-68fc`（2026-12-19）**：固定可玩性飞轮设计（[#9825](https://github.com/nil-studio/oasis7/pull/9825) `0ac84a5d`、[#9832](https://github.com/nil-studio/oasis7/pull/9832) `ebd251c9`）及已合入 `main` 的五项子单交付（[#9835][r10] `3801f568`、[#9836][r11] `bfca99aa`、[#9837][r4] `ecfcf94e`、[#9838][r5] `6c44d05c`、[#9839](https://github.com/nil-studio/oasis7/issues/9839) `68fc13ec`），仅同步已落库代码与 CI 确定性回归子范围（#9840 中 #10234 `553af0d9` 已落冲突检查点补给池与宣战跑道报价，仍不代签 #9840 剩余范围或 L4/L5 体验验收）。
+> - **基线 `B-68fc`（2026-12-19）**：固定可玩性飞轮设计（[#9825](https://github.com/nil-studio/oasis7/pull/9825) `0ac84a5d`、[#9832](https://github.com/nil-studio/oasis7/pull/9832) `ebd251c9`）及已合入 `main` 的五项子单交付（[#9835][r10] `3801f568`、[#9836][r11] `bfca99aa`、[#9837][r4] `ecfcf94e`、[#9838][r5] `6c44d05c`、[#9839](https://github.com/nil-studio/oasis7/issues/9839) `68fc13ec`），仅同步已落库代码与 CI 确定性回归子范围（#9840 中 #10234 `553af0d9` 已落冲突检查点补给池与宣战跑道报价，#10275 `de8e68322` 与 #10302 `1a91e6148` 已落站点托管信标宿主派发、宣战报价 pure-API CLI 对齐及 `RenderInputV1` 信标桥接，仍不代签 #9840 剩余切流或 L4/L5 体验验收）。
 
 <a id="req-first-industrial-001"></a>
 #### REQ-FIRST-INDUSTRIAL-001：推荐前的安全可行性
@@ -664,8 +664,8 @@ Trace ID: O7-REQ-f6aebb85-7a07-4e0b-a3cf-f23655f293a2
 | [REQ-FIRST-INDUSTRIAL-006][r26] / [AC-FIRST-INDUSTRIAL-002][r24] | 同表首 | [game/prd][r19] | 同表首追踪要求 | `test_tier_required` |
 | [REQ-FIRST-INDUSTRIAL-007](#req-first-industrial-007) / [AC-FIRST-INDUSTRIAL-004][r29] | 同表首 | [game/prd][r19] | 同表首追踪要求 | `test_tier_required` |
 | [REQ-FIRST-INDUSTRIAL-008][r25] / [AC-FIRST-INDUSTRIAL-004][r29] | 同表首 | [game/prd][r19] | 同表首追踪要求 | `test_tier_required` |
-| [REQ-FIRST-BRANCH-001](#req-first-branch-001) / [AC-FIRST-BRANCH-001][r31] | 同表首三角色 | [`Viewer 分支投影设计`](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#branch-preview-consistency) | 主指引与各分支的阶段同义、真实动作过滤及本地用途回归；各入口体验证据独立 | `test_tier_required`；适用入口体验 `test_tier_full` |
-| [REQ-FIRST-BRANCH-002](#req-first-branch-002) / [AC-FIRST-BRANCH-002][r30] | 同表首三角色 | [`Viewer 回退状态设计`](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#branch-preview-consistency) | 同一路线截止前、边界、修复后与完成态的正反例；样例与真实世界证据分开 | `test_tier_required`；真实入口适用时 `test_tier_full` |
+| [REQ-FIRST-BRANCH-001](#req-first-branch-001) / [AC-FIRST-BRANCH-001][r31] | 同表首三角色 | [`Viewer 分支投影设计`][r18] | 主指引与各分支的阶段同义、真实动作过滤及本地用途回归；各入口体验证据独立 | `test_tier_required`；适用入口体验 `test_tier_full` |
+| [REQ-FIRST-BRANCH-002](#req-first-branch-002) / [AC-FIRST-BRANCH-002][r30] | 同表首三角色 | [`Viewer 回退状态设计`][r18] | 同一路线截止前、边界、修复后与完成态的正反例；样例与真实世界证据分开 | `test_tier_required`；真实入口适用时 `test_tier_full` |
 
 [fs-url-1]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/starter_industrial_outcome.rs#L11-L58
 [fs-url-2]: https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/state/starter_industrial.rs#L155-L200

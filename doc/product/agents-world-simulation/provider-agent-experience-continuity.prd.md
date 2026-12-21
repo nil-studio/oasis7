@@ -169,9 +169,9 @@ Trace refs: O7-REQ-d452396d-291d-41a5-a912-6d615b58c29e；承接[REQ-AGENT-PARIT
 
 | REQ / AC 关系 | 专业 owner 与真实边界 | 专项 PRD-ID | 专业权威（可导航） | 验证证据（应提供，不预示当前结果） | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-AGENT-PARITY-001][r11] / [AC-AGENT-PARITY-001][r15] | `producer_system_designer`（场景范围/窄承诺/readiness 边界）、`agent_engineer`（行为与失败反馈）、`viewer_engineer`（受限/退化与下一步表达）、`qa_engineer`（组合 parity 证据） | `PRD-WORLD_SIMULATOR-038/016` | [`provider parity authority`](../../world-simulator/llm/provider-agent-experience-parity.prd.md#1-executive-summary) | 已声明 provider 组合/场景正例及超范围/缺证负例，对比目标、等待、诊断与恢复语义，确认 blocked/limited 不被包装为等价体验或当前支持 | `test_tier_full` |
-| [REQ-AGENT-PARITY-002][r10] / [AC-AGENT-PARITY-002][r14] | `producer_system_designer`（切换窗口边界）、`agent_engineer`（意图 lineage/重试）、`runtime_engineer`（接受/结算/去重/单一效果）、`viewer_engineer`（候选/待决/已结算/拒绝可读性）、`qa_engineer`（切换/重连/退化对账） | `PRD-WORLD_SIMULATOR-038` / `PRD-WORLD_RUNTIME-001/031/033` | [`provider parity authority`](../../world-simulator/llm/provider-agent-experience-parity.prd.md#1-executive-summary)；[`DES-PSW-001..004`](../../world-simulator/llm/provider-switch-intent-continuity.design.md#des-psw-001)；[`world-runtime PRD`](../../world-runtime/prd.md) | 切换窗口覆盖候选不重放、待决请求真实结算/拒绝/过期、重连与退化无第二次提交、撤回/替换仅走专业支持路径，仅 committed receipt 表达世界后果 | `test_tier_full` |
-| [REQ-AGENT-PARITY-003](#req-agent-parity-003) / [AC-AGENT-PARITY-003][r13] | `agent_engineer`（客户端/执行方）、`runtime_engineer`（唯一准入/效果）、`qa_engineer`（同合同与反例） | `PRD-WORLD_SIMULATOR-016` / `PRD-WORLD_RUNTIME-001` | [职责与依赖][r5]、[共享客户端][r4]；[`world-runtime PRD`](../../world-runtime/prd.md) | AGC-01..05、07..09 的实际同候选证据；真实模型另按 AGC-11 | `test_tier_full` |
+| [REQ-AGENT-PARITY-001][r11] / [AC-AGENT-PARITY-001][r15] | `producer_system_designer`（场景范围/窄承诺/readiness 边界）、`agent_engineer`（行为与失败反馈）、`viewer_engineer`（受限/退化与下一步表达）、`qa_engineer`（组合 parity 证据） | `PRD-WORLD_SIMULATOR-038/016` | [`provider parity authority`][r16] | 已声明 provider 组合/场景正例及超范围/缺证负例，对比目标、等待、诊断与恢复语义，确认 blocked/limited 不被包装为等价体验或当前支持 | `test_tier_full` |
+| [REQ-AGENT-PARITY-002][r10] / [AC-AGENT-PARITY-002][r14] | `producer_system_designer`（切换窗口边界）、`agent_engineer`（意图 lineage/重试）、`runtime_engineer`（接受/结算/去重/单一效果）、`viewer_engineer`（候选/待决/已结算/拒绝可读性）、`qa_engineer`（切换/重连/退化对账） | `PRD-WORLD_SIMULATOR-038` / `PRD-WORLD_RUNTIME-001/031/033` | [`provider parity authority`][r16]；[`DES-PSW-001..004`][r2]；[`world-runtime PRD`][r17] | 切换窗口覆盖候选不重放、待决请求真实结算/拒绝/过期、重连与退化无第二次提交、撤回/替换仅走专业支持路径，仅 committed receipt 表达世界后果 | `test_tier_full` |
+| [REQ-AGENT-PARITY-003](#req-agent-parity-003) / [AC-AGENT-PARITY-003][r13] | `agent_engineer`（客户端/执行方）、`runtime_engineer`（唯一准入/效果）、`qa_engineer`（同合同与反例） | `PRD-WORLD_SIMULATOR-016` / `PRD-WORLD_RUNTIME-001` | [职责与依赖][r5]、[共享客户端][r4]；[`world-runtime PRD`][r17] | AGC-01..05、07..09 的实际同候选证据；真实模型另按 AGC-11 | `test_tier_full` |
 | [REQ-AGENT-PARITY-004](#req-agent-parity-004) / [AC-AGENT-PARITY-004][r12] | `agent_engineer`（独立执行）、`viewer_engineer`（状态/选择）、`qa_engineer`（平台与玩家 surface） | `PRD-WORLD_SIMULATOR-016` | [运行约束][r3]、[迁移范围][r1] | AGC-06、09..11：实际启动、断连、停止与预算故障；不代签托管 | `test_tier_full` |
 
 ## 3. 产品验收
@@ -221,3 +221,5 @@ Trace refs: O7-REQ-d452396d-291d-41a5-a912-6d615b58c29e；承接[REQ-AGENT-PARIT
 [r15]: #ac-agent-parity-001
 [d1]: https://github.com/nil-studio/oasis7/pull/10018
 [d2]: #parity-shared-review-baselines
+[r16]: ../../world-simulator/llm/provider-agent-experience-parity.prd.md#1-executive-summary
+[r17]: ../../world-runtime/prd.md

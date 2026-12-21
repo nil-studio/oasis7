@@ -218,9 +218,9 @@ Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；声明：[REQ-WR-PE-00
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-PE-001](#req-wr-pe-001) / [AC-WR-PE-001](#ac-wr-pe-001) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-PE-002](#req-wr-pe-002) / [AC-WR-PE-002](#ac-wr-pe-002) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`L4 独立判断`](../../testing/design.md#l4-judgment-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-PE-003](#req-wr-pe-003) / [AC-WR-PE-003](#ac-wr-pe-003) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`L4 结果记录`](../../testing/design.md#l4-result-record) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-PE-001](#req-wr-pe-001) / [AC-WR-PE-001](#ac-wr-pe-001) | 同表首 | [`doc/game/prd.md`][r9] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-PE-002](#req-wr-pe-002) / [AC-WR-PE-002](#ac-wr-pe-002) | 同表首 | [`doc/game/prd.md`][r9]、[`L4 独立判断`](../../testing/design.md#l4-judgment-boundary) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-PE-003](#req-wr-pe-003) / [AC-WR-PE-003](#ac-wr-pe-003) | 同表首 | [`doc/game/prd.md`][r9]、[`L4 结果记录`](../../testing/design.md#l4-result-record) | 同表首追踪要求 | `test_tier_required` |
 
 ## 未决问题与证据边界
 
@@ -241,3 +241,4 @@ Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；声明：[REQ-WR-PE-00
 [d3]: ../../testing/playability/playability-evidence.design.md#feedback-score-evidence-boundary
 [d4]: ../../game/gameplay/gameplay-top-level-design.design.md#comparison-unit-boundary
 [d5]: ../../testing/playability/playability-evidence.design.md#feedback-score-comparison-boundary
+[r9]: ../../game/prd.md#3-player-facing-authority-boundary

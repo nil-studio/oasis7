@@ -216,9 +216,9 @@ Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e；声明：[REQ-WR-FI-00
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-FI-001](#req-wr-fi-001) / [AC-WR-FI-001](#ac-wr-fi-001) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-FI-002](#req-wr-fi-002) / [AC-WR-FI-002](#ac-wr-fi-002) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-FI-003](#req-wr-fi-003) / [AC-WR-FI-003](#ac-wr-fi-003) | `producer_system_designer` | [game/prd](../../game/prd.md#3-player-facing-authority-boundary) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-FI-001](#req-wr-fi-001) / [AC-WR-FI-001](#ac-wr-fi-001) | `producer_system_designer` | [game/prd][r8] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-FI-002](#req-wr-fi-002) / [AC-WR-FI-002](#ac-wr-fi-002) | `producer_system_designer` | [game/prd][r8] | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-FI-003](#req-wr-fi-003) / [AC-WR-FI-003](#ac-wr-fi-003) | `producer_system_designer` | [game/prd][r8] | 同表首追踪要求 | `test_tier_required` |
 
 [r1]: https://github.com/nil-studio/oasis7/blob/97ceafff06d0a76b79eef8e34fc4c49f470ceb05/crates/oasis7_runtime/src/world/economy.rs#L1128-L1154
 [r2]: ../../world-simulator/prd.md
@@ -227,3 +227,4 @@ Trace refs: O7-REQ-23640893-de22-4940-9b25-ed08c9ab0f7e；声明：[REQ-WR-FI-00
 [r5]: ../../p2p/prd.md
 [r6]: ../../testing/prd.md
 [r7]: ../../game/prd.md
+[r8]: ../../game/prd.md#3-player-facing-authority-boundary
