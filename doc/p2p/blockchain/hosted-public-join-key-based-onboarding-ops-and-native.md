@@ -14,6 +14,7 @@
 | `OASIS7_HOSTED_WEBAUTHN_RP_ID` | 现行 v2 启动即必填（非仅开放 Passkey 前） | 不能从请求 Host 推导 |
 | `OASIS7_HOSTED_WEBAUTHN_ORIGINS` | 现行 v2 启动即必填精确 HTTPS origins；本地开发特例显式隔离 | CORS/Origin/RP 配置 |
 | `OASIS7_HOSTED_ACCOUNT_REGISTRATION_ENABLED` | 初始 false，验收后启用 | 新账号创建；关闭仅停新注册，不影响既有登录且不触发切回旧身份 |
+| `OASIS7_HOSTED_LOCAL_IDENTITY_REGISTRATION_ENABLED` | 默认 `0`，仅接受 `0` 或 `1` | 本机新登记需同时开启此项和账号注册总开关。启动读取，调整后重启。关闭任一项仍允许已登记的有效本机凭证回访。开放前独立验证正式入场与保护账号能力 |
 | `OASIS7_HOSTED_EMAIL_ENABLED` | 未配置 SMTP 时 false | 邮箱发码与普通邮箱登录 |
 | `OASIS7_HOSTED_EMAIL_RECOVERY_ENABLED` | 依赖邮箱与完整恢复能力 | 新恢复申请/完成的局部开关 |
 | `OASIS7_HOSTED_NATIVE_KEY_ENABLED` | P0 不支持，固定 false（置 true 启动拒绝） | P1 入口，不能靠配置绕过平台验收 |
@@ -35,6 +36,8 @@ Launcher 的 `email_account_cannot_refresh_or_release_another_worlds_control` �
 浏览器注册、世界入场、重连、撤销和按世界隔离另用 `scripts/hosted-passkey-world-runtime-smoke.mjs` 与[托管 Passkey 验收手册](../../testing/manual/hosted-passkey-account.manual.md)核验。
 
 本机 Viewer 回归的 `OASIS7_HOSTED_TEST_LOGIN_ENABLED=1` 仍可在未配置 v2 的实际回环监听上使用测试登录及其续期/释放。这条显式测试路径使用原有签名发行器和会话凭据，不初始化 SMTP broker，拒绝转发请求和不同源浏览器请求。`hosted-login-gate-env-lib.sh` 仅在缺少注册签发密钥时生成临时密钥。实际玩家部署须按上表配置 v2，不再注入占位 SMTP 凭据或旧账号文件路径。
+
+在 v2 的 `/capabilities` 检查 `local_identity`。其中 `available` 表示本机证明通道可用，`enrollment_enabled` 才表示允许新登记。`session_cookie_present` 仅说明请求带有账号 cookie，登录有效性须查 `/session`。过期时由玩家明确清理旧会话，使用当前 CSRF 调用 `POST /logout`，再读取新能力和 CSRF 后发起回访。网络或存储异常时保持原状。登记与回访共用 [本机身份协议](hosted-public-join-key-based-onboarding.design.md#local-identity-protocol)，不得将可用性理解成准入成功。
 
 当前 `/capabilities` 返回 `registration_enabled` 及各方式的 `available`，不包含完整分层 readiness 或每通道 `reason` 合同；这些诊断与真实可用性仍须在上线门禁核对。邮件未配置不使公钥认证进程退出。`OASIS7_HOSTED_PASSKEY_LOGIN_ENABLED` / `OASIS7_HOSTED_IDENTITY_SCHEMA_MIN` 并非当前可用开关，不应从旧设计示意复制进部署配置。
 

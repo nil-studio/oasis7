@@ -20,6 +20,7 @@ pub(crate) struct IdentityService {
     #[cfg(not(feature = "hosted-custody"))]
     pub(super) custody: Option<()>,
     pub(super) custody_management_enabled: bool,
+    pub(super) local_registration_enabled: bool,
     pub config: IdentityConfig,
     pub store: IdentityStore,
     pub webauthn: WebAuthnAdapter,
@@ -31,11 +32,37 @@ pub(super) const PREFIX: &str = "/api/public/hosted-account/v2";
 const SID: &str = "__Host-oasis7_sid";
 const PREAUTH: &str = "__Host-oasis7_pre";
 const DAY: u64 = 86_400_000;
+const LOCAL_REGISTRATION_ENV: &str = "OASIS7_HOSTED_LOCAL_IDENTITY_REGISTRATION_ENABLED";
 
-// Keep native challenge status queryable beyond proof expiry. This only controls
+pub(super) fn local_registration_flag(
+    value: Result<String, std::env::VarError>,
+) -> Result<bool, String> {
+    match value {
+        Err(std::env::VarError::NotPresent) => Ok(false),
+        Ok(v) if v == "0" => Ok(false),
+        Ok(v) if v == "1" => Ok(true),
+        _ => Err(format!("{LOCAL_REGISTRATION_ENV} must be 0 or 1")),
+    }
+}
+
+// Do not treat malformed or duplicated account cookies as an anonymous browser.
+fn sid_present(headers: &str) -> bool {
+    headers
+        .lines()
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(k, _)| k.eq_ignore_ascii_case("cookie"))
+        .flat_map(|(_, v)| v.split(';'))
+        .any(|item| item.trim().split_once('=').is_some_and(|(k, _)| k == SID))
+}
+
+// Keep native and browser challenge status queryable beyond proof expiry. This only controls
 // storage cleanup; check_ceremony still enforces the original 120-second expiry.
 pub(super) fn ceremony_storage_expiry(ceremony: &CeremonyRecord) -> u64 {
-    if ceremony.kind.starts_with("native_") {
+    if ceremony.kind.starts_with("native_")
+        || matches!(ceremony.kind.as_str(), "local_enroll" | "local_resume")
+    {
         ceremony.expires_at.saturating_add(600_000)
     } else {
         ceremony.expires_at
@@ -183,6 +210,8 @@ impl IdentityService {
     pub(crate) fn enable_managed_login_test_adapter(&mut self) {}
 
     pub fn new(mut config: IdentityConfig) -> Result<Self, String> {
+        let local_registration_enabled =
+            local_registration_flag(std::env::var(LOCAL_REGISTRATION_ENV))?;
         super::config::reject_legacy_import_settings()?;
         super::config::reject_legacy_account_file()?;
         let webauthn = WebAuthnAdapter::new(&config.rp.rp_id, &config.rp.allowed_origins)
@@ -221,6 +250,7 @@ impl IdentityService {
             .map_err(|e| e.to_string())?;
         Ok(Self {
             custody,
+            local_registration_enabled,
             custody_management_enabled: cfg!(feature = "hosted-custody")
                 && std::env::var("OASIS7_CUSTODY_MANAGEMENT_UI_ENABLED")
                     .ok()
@@ -275,7 +305,11 @@ impl IdentityService {
                 Err(error) => IdentityReply::error(error),
             };
         }
-        if let Some(context) = cookie_value(headers, "__Host-oasis7_recovery") {
+        let local_route = matches!(
+            relative,
+            "/local-identity/options" | "/local-identity/complete"
+        );
+        if !local_route && let Some(context) = cookie_value(headers, "__Host-oasis7_recovery") {
             if !payload.is_object() {
                 payload = json!({});
             }
@@ -286,6 +320,38 @@ impl IdentityService {
         let writing = method != "GET";
         if writing && let Err(error) = self.validate_json_write(headers, &csrf) {
             return IdentityReply::error(error);
+        }
+        if local_route {
+            if method != "POST" {
+                return IdentityReply::error(reject("method_not_allowed"));
+            }
+            // A read such as /capabilities must establish the pre-auth context.
+            if cookie_value(headers, PREAUTH).is_none() {
+                return IdentityReply::error(reject("authentication_failed"));
+            }
+            // Never silently log out an existing browser. An expired SID must
+            // be explicitly cleared via /logout followed by fresh capabilities.
+            if sid_present(headers)
+                && let Err(error) = self.session(sid.as_deref(), now)
+            {
+                return IdentityReply::error(error);
+            }
+            let ctx = super::local_identity::RequestContext {
+                owner_digest: &owner,
+                origin: header(headers, "origin").unwrap_or(""),
+                source,
+                sid: sid.as_deref(),
+                enrollment_enabled: self.local_registration_enabled,
+                now,
+            };
+            return if relative == "/local-identity/options" {
+                match self.local_options(&ctx, payload) {
+                    Ok(body) => IdentityReply::ok(body),
+                    Err(error) => IdentityReply::error(error),
+                }
+            } else {
+                token_reply(self.local_complete(&ctx, payload))
+            };
         }
         #[cfg(feature = "hosted-custody")]
         if relative.starts_with("/custody/managed-bindings/") {
@@ -442,7 +508,7 @@ impl IdentityService {
             return token_reply(result);
         }
         let result:Result<Value,StoreError>=match (method,relative) {
-            ("GET","/capabilities")=>Ok(json!({"api_version":2,"ok":true,"csrf_token":csrf,"registration_enabled":self.config.registration_enabled,"custody_management":self.custody_management_capability(),"passkey":{"available":true},"email":{"available":self.email.available()},"email_recovery":{"available":self.email.recovery_available()},"machine_registration":{"available":self.config.registration_enabled && self.config.machine_registration_enabled,"algorithm":"Ed25519","options_path":format!("{PREFIX}/machine-registration/options"),"complete_path":format!("{PREFIX}/machine-registration/complete")},"native_key":{"available":true,"mode":"import_only","algorithm":"Ed25519","identity_service_id":self.config.namespace.identity_service_id,"environment_id":self.config.namespace.environment_id}})),
+            ("GET","/capabilities")=>Ok(json!({"api_version":2,"ok":true,"csrf_token":csrf,"registration_enabled":self.config.registration_enabled,"custody_management":self.custody_management_capability(),"passkey":{"available":true},"email":{"available":self.email.available()},"email_recovery":{"available":self.email.recovery_available()},"local_identity":self.local_identity_capabilities(headers),"machine_registration":{"available":self.config.registration_enabled && self.config.machine_registration_enabled,"algorithm":"Ed25519","options_path":format!("{PREFIX}/machine-registration/options"),"complete_path":format!("{PREFIX}/machine-registration/complete")},"native_key":{"available":true,"mode":"import_only","algorithm":"Ed25519","identity_service_id":self.config.namespace.identity_service_id,"environment_id":self.config.namespace.environment_id}})),
             ("GET","/session")=>self.session(sid.as_deref(),now).map(|(a,s)|json!({"api_version":2,"ok":true,"csrf_token":csrf,"account":{"account_id":a.account_id,"display_name":a.display_name},"authentication":{"state":"authenticated","method":s.auth_method},"world":{"state":"not_requested"}})),
             ("POST","/passkeys/registration/options")=>self.registration_options(&owner,sid.as_deref(),&payload,source,now),
             ("POST","/passkeys/authentication/options")=>self.authentication_options(&owner,&payload,source,now),
@@ -472,6 +538,20 @@ impl IdentityService {
         }
         reply
     }
+    fn local_identity_capabilities(&self, headers: &str) -> Value {
+        json!({
+            "available": true,
+            "enrollment_enabled": self.config.registration_enabled && self.local_registration_enabled,
+            "session_cookie_present": sid_present(headers),
+            "algorithm": "Ed25519",
+            "protocol_version": 1,
+            "namespace": super::local_identity::browser_namespace(&self.config),
+            "origins": self.config.rp.allowed_origins,
+            "options_path": format!("{PREFIX}/local-identity/options"),
+            "complete_path": format!("{PREFIX}/local-identity/complete")
+        })
+    }
+
     pub(super) fn validate_json_write(&self, headers: &str, csrf: &str) -> Result<(), StoreError> {
         if header(headers, "origin")
             .is_none_or(|v| !self.config.rp.allowed_origins.iter().any(|o| o == v))
@@ -861,16 +941,56 @@ impl IdentityService {
         sid: Option<&str>,
         now: u64,
     ) -> Result<Value, StoreError> {
-        let action_owner = self
-            .session(sid, now)
-            .ok()
-            .map(|(_, s)| digest(&self.config.session_key, "action-owner", &s.session_id));
-        self.store.transaction(|tx|{
-            if let Some(receipt)=tx.get::<OperationReceipt>(&format!("receipt:{id}"))?{if receipt.value.owner_context_digest!=owner{return Err(reject("authentication_failed"));}return Ok(json!({"api_version":2,"ok":true,"phase":"consumed","account_retained":true,"next_action":"fresh_authentication"}));}
-            let c=tx.get::<CeremonyRecord>(&format!("ceremony:{id}"))?.ok_or_else(||reject("authentication_failed"))?;
-            if c.value.owner_context_digest!=owner&&action_owner.as_deref()!=Some(c.value.owner_context_digest.as_str()){return Err(reject("authentication_failed"));}
-            let phase=if c.value.status=="pending"&&c.value.expires_at<=now{"expired"}else{&c.value.status};
-            Ok(json!({"api_version":2,"ok":true,"phase":phase,"next_action":if phase=="consumed"{"fresh_authentication"}else{"retry_original_ceremony"}}))
+        let config = &self.config;
+        let key = sid.map(|token| session_key(&config.session_key, token));
+        self.store.transaction(|tx| {
+            let current = || {
+                let Some(key) = key.as_deref() else {
+                    return Ok(None);
+                };
+                match valid_session(tx, key, config.rp.identity_instance_epoch, now) {
+                    Ok(session) => Ok(Some(session)),
+                    Err(StoreError::Rejected(code)) if code == "session_expired" => Ok(None),
+                    Err(error) => Err(error),
+                }
+            };
+            if let Some(receipt) = tx.get::<OperationReceipt>(&format!("receipt:{id}"))? {
+                if receipt.value.owner_context_digest != owner {
+                    return Err(reject("authentication_failed"));
+                }
+                let mut result = json!({
+                    "api_version": 2, "ok": true, "phase": "consumed",
+                    "account_retained": true, "next_action": "fresh_authentication"
+                });
+                if matches!(receipt.value.kind.as_str(), "local_enroll" | "local_resume") {
+                    let matched = current()?.is_some_and(|(account, _)| {
+                        receipt.value.result_ids.first() == Some(&account.account_id)
+                    });
+                    result["session_matches"] = json!(matched);
+                }
+                return Ok(result);
+            }
+            let c = tx
+                .get::<CeremonyRecord>(&format!("ceremony:{id}"))?
+                .ok_or_else(|| reject("authentication_failed"))?;
+            if c.value.owner_context_digest != owner {
+                let matched = current()?.is_some_and(|(_, session)| {
+                    digest(&config.session_key, "action-owner", &session.session_id)
+                        == c.value.owner_context_digest
+                });
+                if !matched {
+                    return Err(reject("authentication_failed"));
+                }
+            }
+            let phase = if c.value.status == "pending" && c.value.expires_at <= now {
+                "expired"
+            } else {
+                &c.value.status
+            };
+            Ok(json!({
+                "api_version": 2, "ok": true, "phase": phase,
+                "next_action": if phase == "consumed" { "fresh_authentication" } else { "retry_original_ceremony" }
+            }))
         })
     }
     fn cancel_ceremony(
