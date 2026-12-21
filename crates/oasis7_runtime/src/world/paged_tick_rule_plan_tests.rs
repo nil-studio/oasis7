@@ -12,7 +12,9 @@ use crate::{
         paid_rule_budget_scope::runtime_adapter::PaidRuleFailureKind,
     },
 };
-pub(super) use fixture::{MAX_OWNED, bootstrap_paged_owner, raw_worker, with_installed_worker};
+pub(in crate::world) use fixture::{
+    MAX_OWNED, bootstrap_paged_owner, raw_worker, with_installed_worker,
+};
 use fixture::{
     PowerLedgerDomain, RuleGuestKind, SubscriberMode, TwoGroupGovernedWorld,
     default_prologue_budget,

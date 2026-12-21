@@ -10,7 +10,7 @@ use super::super::{
 use super::World;
 use super::module_routing_runtime::MovementRulePhase;
 
-// dark: #9175 — factory-wear v1 RulePlan domain source/sink adapter and plan builder.
+// keep(dead_code): retains canonical factory-wear plan builders and shadow helpers alongside live adapter
 #[allow(dead_code)]
 #[path = "factory_wear_rule_adapter.rs"]
 pub(in crate::world) mod factory_wear_rule_adapter;

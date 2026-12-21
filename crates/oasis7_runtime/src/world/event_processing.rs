@@ -964,6 +964,7 @@ impl World {
             WorldEventBody::SnapshotCreated(_) => {}
             WorldEventBody::ManifestUpdated(update) => {
                 self.manifest = update.manifest.clone();
+                self.active_rule_binding = None;
             }
             WorldEventBody::RollbackApplied(_) => {}
             WorldEventBody::ProductValidationDeliveryCursorUpdated(cursor) => {

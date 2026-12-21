@@ -198,6 +198,7 @@ fn visit_backpressure<S: GenesisFieldVisitor>(
 macro_rules! fields {
     ($($name:ident => $mode:ident, $shape:ident, $destination:expr;)*) => {
         pub const RUNTIME_FIELDS: &[FieldDescriptor] = &[$(FieldDescriptor { owner: FieldOwner::Runtime, name: stringify!($name), destination: $destination, shape: FieldShape::$shape },)*
+            FieldDescriptor { owner: FieldOwner::Runtime, name: "active_rule_binding", destination: FieldDestination::Process, shape: FieldShape::Process },
             FieldDescriptor { owner: FieldOwner::Runtime, name: "bft_governance_parent", destination: FieldDestination::Process, shape: FieldShape::Process },
             FieldDescriptor { owner: FieldOwner::Runtime, name: "devlocal_participant_authority", destination: FieldDestination::Process, shape: FieldShape::Process },
             FieldDescriptor { owner: FieldOwner::Runtime, name: "formal_execution_tick", destination: FieldDestination::Process, shape: FieldShape::Process },
@@ -214,6 +215,7 @@ macro_rules! fields {
             pub fn visit_iws_genesis_fields<S: GenesisFieldVisitor>(&self, sink: &mut S) -> Result<(), ProjectionError<S::Error>> {
                 // No `..`: ordinary and skipped process fields are both covered.
                 let World { $($name: _,)*
+                    active_rule_binding: _,
                     bft_governance_parent: _,
                     devlocal_participant_authority: _,
                     formal_execution_tick: _,
@@ -230,6 +232,7 @@ macro_rules! fields {
                 } = self;
                 $(let _field = FieldDescriptor { owner: FieldOwner::Runtime, name: stringify!($name), destination: $destination, shape: FieldShape::$shape };
                   field_visit!(self, sink, _field, $name, $mode)?;)*
+                sink.process(FieldDescriptor { owner: FieldOwner::Runtime, name: "active_rule_binding", destination: FieldDestination::Process, shape: FieldShape::Process }).map_err(ProjectionError::Sink)?;
                 sink.process(FieldDescriptor { owner: FieldOwner::Runtime, name: "bft_governance_parent", destination: FieldDestination::Process, shape: FieldShape::Process }).map_err(ProjectionError::Sink)?;
                 sink.process(FieldDescriptor { owner: FieldOwner::Runtime, name: "devlocal_participant_authority", destination: FieldDestination::Process, shape: FieldShape::Process }).map_err(ProjectionError::Sink)?;
                 sink.process(FieldDescriptor { owner: FieldOwner::Runtime, name: "formal_execution_tick", destination: FieldDestination::Process, shape: FieldShape::Process }).map_err(ProjectionError::Sink)?;
@@ -253,7 +256,10 @@ macro_rules! field_visit {
         visit_backpressure(&$this.runtime_backpressure_stats, $sink)
     };
     ($this:expr, $sink:expr, $field:expr, $name:ident, state) => {
-        oasis7_world_incremental::incremental_projection::visit_world_state_genesis_fields(&$this.state, $sink)
+        oasis7_world_incremental::incremental_projection::visit_world_state_genesis_fields(
+            &$this.state,
+            $sink,
+        )
     };
     ($this:expr, $sink:expr, $field:expr, $name:ident, cognition) => {
         cognition::visit(&$this.cognition, $sink)

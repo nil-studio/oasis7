@@ -56,6 +56,8 @@ mod expand_actions;
 mod factories;
 #[path = "paged_tick_factory_depreciation.rs"]
 mod factory_depreciation;
+#[path = "paged_tick_factory_wear_cutover.rs"]
+mod factory_wear_cutover;
 pub(in crate::world) use factory_depreciation::NativeFactoryDepreciationEvent;
 #[path = "paged_tick_factory_service.rs"]
 mod factory_service;
@@ -149,7 +151,7 @@ mod rule_frame;
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-// dark: #9175. Capability-gated multi-group serial RulePlan pre-FIFO prologue.
+// keep(dead_code): capability-gated multi-group serial RulePlan pre-FIFO prologue and replay verification
 #[allow(dead_code)]
 #[path = "paged_tick_rule_plan.rs"]
 pub(in crate::world) mod rule_plan;
@@ -159,7 +161,7 @@ pub(in crate::world) mod rule_plan;
     feature = "wasmtime",
     any(test, feature = "test-support")
 ))]
-// dark: #9175. Deterministic full-tick RulePlan Release benchmark harness.
+// keep(dead_code): test-support deterministic full-tick RulePlan Release benchmark harness
 #[allow(dead_code)]
 #[path = "paged_tick_rule_plan_bench.rs"]
 pub(in crate::world) mod rule_plan_bench;

@@ -57,7 +57,7 @@ pub(super) const METERING_H1: RuleHashV1 = [0x51; 32];
 const METERING_H2: RuleHashV1 = [0x52; 32];
 const METERING_H3_ROLLBACK: RuleHashV1 = [0x53; 32];
 
-pub(super) struct TempDistfsDir(PathBuf);
+pub(in crate::world) struct TempDistfsDir(PathBuf);
 
 impl std::ops::Deref for TempDistfsDir {
     type Target = Path;
@@ -73,7 +73,7 @@ impl Drop for TempDistfsDir {
     }
 }
 
-pub(super) fn temp_distfs_dir(tag: &str) -> TempDistfsDir {
+pub(in crate::world) fn temp_distfs_dir(tag: &str) -> TempDistfsDir {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock")
@@ -86,7 +86,7 @@ pub(super) fn temp_distfs_dir(tag: &str) -> TempDistfsDir {
     TempDistfsDir(dir)
 }
 
-pub(super) fn mk_factory(
+pub(in crate::world) fn mk_factory(
     factory_id: &str,
     durability_ppm: i64,
     maintenance_per_tick: i64,
@@ -122,7 +122,11 @@ pub(super) fn mk_factory(
     }
 }
 
-pub(super) fn mk_pending_job(job_id: u64, factory_id: &str, ready_at: u64) -> RecipeJobState {
+pub(in crate::world) fn mk_pending_job(
+    job_id: u64,
+    factory_id: &str,
+    ready_at: u64,
+) -> RecipeJobState {
     RecipeJobState {
         industrial_root_ref: None,
         emergency_power_world_binding: None,
@@ -171,7 +175,7 @@ fn build_audit_subscriber_wasm() -> Vec<u8> {
     .into_bytes()
 }
 
-pub(super) fn attach_factory_durability_subscriber(world: &mut World) {
+pub(in crate::world) fn attach_factory_durability_subscriber(world: &mut World) {
     let sub_wasm = build_audit_subscriber_wasm();
     let sub_hash = crate::util::sha256_hex(&sub_wasm);
     world
@@ -348,14 +352,14 @@ pub(super) fn shadow_prologue_budget() -> RulePlanPrologueBudget {
     }
 }
 
-pub(super) struct GovernedTransitionStep {
+pub(in crate::world) struct GovernedTransitionStep {
     before: Box<World>,
     after: Box<World>,
     core_bytes: Vec<u8>,
-    pub(super) activation_id: RuleHashV1,
+    pub(in crate::world) activation_id: RuleHashV1,
     receipt_bytes: Vec<u8>,
     plan_bytes: Option<Vec<u8>>,
-    pub(super) plan_limits: Option<RulePlanLimitsV1>,
+    pub(in crate::world) plan_limits: Option<RulePlanLimitsV1>,
     max_rows: u64,
     batch_rows: u64,
 }
@@ -365,17 +369,17 @@ pub(super) struct GovernedTransitionStep {
 /// - Height 1: `RulePlanV1` (`module.rule_plan.factory_wear_v1` `0.1.0`, `batch_rows = h1_batch`).
 /// - Height 2: Governed upgrade (`RulePlanV1 -> RulePlanV1`, `batch_rows = h2_batch`).
 /// - Height 3: Governed rollback (`RulePlanV1 -> NativeV0` `"v0"`).
-pub(super) struct GovernedFactoryWearFixture {
-    pub(super) genesis_world: Box<World>,
-    pub(super) h1: GovernedTransitionStep,
-    pub(super) h2: GovernedTransitionStep,
-    pub(super) h3_rollback: GovernedTransitionStep,
-    pub(super) wasm_hash_hex: String,
+pub(in crate::world) struct GovernedFactoryWearFixture {
+    pub(in crate::world) genesis_world: Box<World>,
+    pub(in crate::world) h1: GovernedTransitionStep,
+    pub(in crate::world) h2: GovernedTransitionStep,
+    pub(in crate::world) h3_rollback: GovernedTransitionStep,
+    pub(in crate::world) wasm_hash_hex: String,
     wasm_byte_len: usize,
 }
 
 impl GovernedFactoryWearFixture {
-    pub(super) fn build_from_distfs(
+    pub(in crate::world) fn build_from_distfs(
         base_business_world: &World,
         distfs_root: &Path,
         max_rows: u64,
@@ -674,7 +678,7 @@ impl GovernedFactoryWearFixture {
         }
     }
 
-    pub(super) fn world_at(&self, target_height: u64) -> &World {
+    pub(in crate::world) fn world_at(&self, target_height: u64) -> &World {
         match target_height {
             0 => &self.genesis_world,
             1 => &self.h1.after,
@@ -683,7 +687,7 @@ impl GovernedFactoryWearFixture {
         }
     }
 
-    pub(super) fn mint_binding_at(
+    pub(in crate::world) fn mint_binding_at(
         &self,
         memory: &MemoryBudget,
         target_height: u64,

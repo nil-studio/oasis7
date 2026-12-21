@@ -58,7 +58,6 @@ pub(super) struct PlanReader {
 }
 
 impl PlanReader {
-    // dark: #9175
     pub(super) fn from_spec(spec: &'static ExecutionVersionSpecV1) -> Option<Self> {
         use oasis7_wasm_abi::rule_plan::{RULE_PLAN_PHASE_PRE_FIFO_V1, RulePlanCarrierKindV1};
         match spec.carrier {
@@ -146,7 +145,6 @@ pub(super) struct Candidate {
     pub plan_hash: RuleHashV1,
 }
 
-// dark: #9175
 #[derive(Debug)]
 pub(super) struct GovernedCandidate {
     pub spec: &'static ExecutionVersionSpecV1,
@@ -155,13 +153,12 @@ pub(super) struct GovernedCandidate {
 
 pub(in crate::world) const EXECUTION_VERSION_NATIVE_V0: &str = "v0";
 
-// dark: #9175
 #[derive(Debug)]
 pub(in crate::world) enum GovernedTransition {
     NativeV0 {
         core: oasis7_proto::memory_budget::ReservedValue<Core>,
         activation_id: RuleHashV1,
-        // dark: #9175
+        // keep(dead_code): retained approved manifest digest for governed NativeV0 rollback evidence
         #[allow(dead_code)]
         approved_hash: RuleHashV1,
     },
@@ -211,7 +208,6 @@ fn paid_domain_hash<C: FnMut() -> bool>(
     Ok(hasher.finalize().into())
 }
 
-// dark: #9175
 pub(in crate::world) fn inspect_governed_transition<C: FnMut() -> bool>(
     input: Evidence<'_>,
     limits: &mut Limits,
@@ -278,7 +274,7 @@ pub(in crate::world) fn inspect_governed_transition<C: FnMut() -> bool>(
     })
 }
 
-// dark: #9175
+// keep(dead_code): standalone VersionActivationV1 single-plan consistency inspector for direct verification
 #[allow(dead_code)]
 pub(super) fn inspect_governed<C: FnMut() -> bool>(
     input: Evidence<'_>,

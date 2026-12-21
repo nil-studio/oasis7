@@ -338,20 +338,25 @@ impl GovernedFactoryWearBenchWorld {
         let mut wasm_after = wasm_before.clone();
         let applied_hash = wasm_after.apply_proposal_with_finality(pid, &cert).unwrap();
 
-        let mut target_world = wasm_after.clone();
-        target_world.state.module_instances.insert(
-            "inst.rule_plan.factory_wear_v1".into(),
-            ModuleInstanceState {
-                instance_id: "inst.rule_plan.factory_wear_v1".into(),
-                module_id: RULE_FACTORY_WEAR_V1_MODULE_ID.into(),
-                module_version: RULE_FACTORY_WEAR_V0_1_0_VERSION.into(),
-                wasm_hash: wasm_sha256.clone(),
-                owner_agent_id: "operator".into(),
-                install_target: Default::default(),
-                active: true,
-                installed_at: 0,
-            },
-        );
+        let mut target_world = if wasm_enabled {
+            let mut w = wasm_after.clone();
+            w.state.module_instances.insert(
+                "inst.rule_plan.factory_wear_v1".into(),
+                ModuleInstanceState {
+                    instance_id: "inst.rule_plan.factory_wear_v1".into(),
+                    module_id: RULE_FACTORY_WEAR_V1_MODULE_ID.into(),
+                    module_version: RULE_FACTORY_WEAR_V0_1_0_VERSION.into(),
+                    wasm_hash: wasm_sha256.clone(),
+                    owner_agent_id: "operator".into(),
+                    install_target: Default::default(),
+                    active: true,
+                    installed_at: 0,
+                },
+            );
+            w
+        } else {
+            base.clone()
+        };
         target_world.submit_action(Action::RegisterAgent {
             agent_id: "fifo-fw-bench-alice".into(),
             pos: GeoPos {
