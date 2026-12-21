@@ -105,8 +105,7 @@ impl ViewerRuntimeLiveServer {
             delta_event_seq,
         ));
         if session.explicitly_subscribed_to(ViewerStream::Snapshot) {
-            let snapshot = self.compat_snapshot_for_session(session);
-            send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+            self.send_session_snapshot(session, writer, None)?;
         }
         Ok(true)
     }
@@ -213,8 +212,7 @@ impl ViewerRuntimeLiveServer {
         }
 
         if session.explicitly_subscribed_to(ViewerStream::Snapshot) {
-            let snapshot = self.compat_snapshot_for_session(session);
-            send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+            self.send_session_snapshot(session, writer, None)?;
         }
 
         if let Some(response) = runtime_metrics(self, session) {
@@ -225,26 +223,37 @@ impl ViewerRuntimeLiveServer {
     }
 
     pub(super) fn compat_snapshot(&mut self, current_player_id: Option<&str>) -> WorldSnapshot {
-        self.prune_scoped_gameplay_feedback();
-        let feedback = self.scoped_feedback_for_player(current_player_id);
-        self.compat_snapshot_with_feedback(current_player_id, feedback.as_ref())
+        let prepared = self.prepare_snapshot_for_player(current_player_id);
+        self.complete_snapshot(prepared)
     }
 
+    pub(super) fn prepare_snapshot_for_player(
+        &mut self,
+        current_player_id: Option<&str>,
+    ) -> super::player_snapshot::PreparedPlayerSnapshot {
+        self.prune_scoped_gameplay_feedback();
+        let feedback = self.scoped_feedback_for_player(current_player_id);
+        self.prepare_player_snapshot(current_player_id, feedback.as_ref(), None, true)
+    }
+
+    #[cfg(test)]
     pub(super) fn compat_snapshot_with_feedback(
         &mut self,
         current_player_id: Option<&str>,
         request_feedback: Option<&PlayerGameplayRecentFeedback>,
     ) -> WorldSnapshot {
-        self.compat_snapshot_with_owner_feedback(current_player_id, request_feedback, None, true)
+        let prepared =
+            self.prepare_player_snapshot(current_player_id, request_feedback, None, true);
+        self.complete_snapshot(prepared)
     }
 
-    pub(super) fn compat_snapshot_with_owner_feedback(
+    pub(super) fn prepare_player_snapshot(
         &mut self,
         current_player_id: Option<&str>,
         request_feedback: Option<&PlayerGameplayRecentFeedback>,
         owner_view: Option<&crate::world_service::verified_view::VerifiedWorldView>,
         verified_reader: bool,
-    ) -> WorldSnapshot {
+    ) -> super::player_snapshot::PreparedPlayerSnapshot {
         let mut runtime_snapshot = self.world.snapshot();
         super::snapshot_privacy::omit_private_canonical_chat(&mut runtime_snapshot);
         // The shared Agent service executor refreshes provider metadata outside
@@ -476,17 +485,6 @@ impl ViewerRuntimeLiveServer {
                 })
             }
         });
-        let mut model = runtime_state_to_simulator_model(
-            runtime_state,
-            &self.llm_sidecar,
-            self.seed_model.as_deref(),
-        );
-        if self.config.world_service.is_some() {
-            for profile in model.agent_prompt_profiles.values_mut() {
-                profile.short_term_goal_override = None;
-            }
-        }
-
         // A shared runtime/provider fault remains visible even when this
         // connection also has a rejected private request. Successful world
         // progress is the fallback when there is no scoped request feedback.
@@ -659,7 +657,11 @@ impl ViewerRuntimeLiveServer {
                 ),
             );
         }
-        player_gameplay.micro_depot_facilities = model.micro_depot_player_facility_snapshots();
+        player_gameplay.micro_depot_facilities = self
+            .seed_model
+            .as_deref()
+            .map(WorldModel::micro_depot_player_facility_snapshots)
+            .unwrap_or_default();
         if self.config.uses_world_service() {
             player_gameplay.available_actions.retain(|a| {
                 !super::player_gameplay::is_capability_backpressure_action_id(&a.action_id)
@@ -692,10 +694,13 @@ impl ViewerRuntimeLiveServer {
         }
         apply_runtime_snapshot_empty_entities_blocker(
             &mut player_gameplay,
-            model.agents.is_empty(),
-            model.locations.is_empty(),
+            runtime_state.agents.is_empty(),
+            runtime_state.agents.is_empty()
+                && self
+                    .seed_model
+                    .as_ref()
+                    .is_none_or(|seed| seed.locations.is_empty()),
         );
-        let snapshot_time = runtime_state.time;
         self.attach_snapshot_flywheel_projection(
             runtime_state,
             snapshot_player_id.filter(|_| verified_reader),
@@ -721,6 +726,36 @@ impl ViewerRuntimeLiveServer {
                 }
             }
         }
+        super::player_snapshot::PreparedPlayerSnapshot {
+            runtime: runtime_snapshot,
+            gameplay: player_gameplay,
+            published: publication.is_some() && self.published_verified_service_view().is_some(),
+            owner: snapshot_player_id
+                .zip(snapshot_bound_agent_id)
+                .filter(|_| verified_reader)
+                .map(|(player, agent)| (player.to_owned(), agent.to_owned())),
+        }
+    }
+
+    pub(super) fn complete_snapshot(
+        &self,
+        prepared: super::player_snapshot::PreparedPlayerSnapshot,
+    ) -> WorldSnapshot {
+        let runtime_snapshot = prepared.runtime;
+        let runtime_state = &runtime_snapshot.state;
+        let snapshot_time = runtime_state.time;
+        let player_gameplay = prepared.gameplay;
+        let mut model = runtime_state_to_simulator_model(
+            runtime_state,
+            &self.llm_sidecar,
+            self.seed_model.as_deref(),
+        );
+        if self.config.world_service.is_some() {
+            for profile in model.agent_prompt_profiles.values_mut() {
+                profile.short_term_goal_override = None;
+            }
+        }
+
         WorldSnapshot {
             version: SNAPSHOT_VERSION,
             chunk_generation_schema_version: CHUNK_GENERATION_SCHEMA_VERSION,
@@ -870,8 +905,7 @@ impl ViewerRuntimeLiveServer {
             send_response(writer, &ViewerResponse::ControlCompletionAck { ack })?;
         }
         if emit_snapshot && session.explicitly_subscribed_to(ViewerStream::Snapshot) {
-            let snapshot = self.compat_snapshot_for_session(session);
-            send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+            self.send_session_snapshot(session, writer, None)?;
         }
         Ok(())
     }
@@ -924,8 +958,7 @@ impl ViewerRuntimeLiveServer {
             send_response(writer, &ViewerResponse::ControlCompletionAck { ack })?;
         }
         if emit_snapshot && session.explicitly_subscribed_to(ViewerStream::Snapshot) {
-            let snapshot = self.compat_snapshot_for_session(session);
-            send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+            self.send_session_snapshot(session, writer, None)?;
         }
         Ok(())
     }

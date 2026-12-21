@@ -642,8 +642,7 @@ impl SessionPoll {
                 && current != session.last_world_service_snapshot
             {
                 let _encoding_phase = super::stream_budget_diagnostics::phase(32);
-                let snapshot = server.compat_snapshot_for_session(session);
-                send_response(writer, &ViewerResponse::Snapshot { snapshot })?;
+                server.send_session_snapshot(session, writer, None)?;
             }
         }
         if let Some(receiver) = &self.result {
@@ -773,9 +772,21 @@ impl SessionPoll {
                     }
                     drop(apply_phase);
                     let _encoding_phase = super::stream_budget_diagnostics::phase(34);
-                    for response in dispatch.responses {
-                        let is_snapshot = matches!(&response, ViewerResponse::Snapshot { .. });
-                        if let Err(error) = send_response(writer, &response) {
+                    let mut responses = dispatch.responses.into_iter();
+                    let count =
+                        responses.len() + usize::from(dispatch.player_snapshot_at.is_some());
+                    for index in 0..count {
+                        let (is_snapshot, result) = if dispatch.player_snapshot_at == Some(index) {
+                            (true, server.send_session_snapshot(session, writer, None))
+                        } else {
+                            let response =
+                                responses.next().expect("one response per ordinary slot");
+                            (
+                                matches!(&response, ViewerResponse::Snapshot { .. }),
+                                send_response(writer, &response),
+                            )
+                        };
+                        if let Err(error) = result {
                             if let Some(trace) = trace.as_mut() {
                                 trace.buffer_result = TraceBufferResult::Error;
                             }

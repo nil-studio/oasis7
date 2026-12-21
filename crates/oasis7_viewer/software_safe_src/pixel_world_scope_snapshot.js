@@ -19,11 +19,13 @@ export function createScopeSnapshotTransport({ send, getScope, getConnection, ti
       });
     },
     handle(message) {
-      if (message?.type !== 'scope_snapshot') return false;
+      const failed = message?.type === 'authoritative_recovery_error' && typeof message.request_generation === 'string';
+      if (!failed && message?.type !== 'scope_snapshot') return false;
       const item = pending.get(message.request_generation);
       if (!item) return true;
       clearTimeout(item.timer); pending.delete(message.request_generation);
       if (item.scope !== getScope() || item.connection !== getConnection()) item.reject(Error('Scope snapshot scope changed'));
+      else if (failed) item.reject(Error(message.error?.code || 'Scope snapshot unavailable'));
       else if (!message.snapshot || typeof message.snapshot !== 'object') item.reject(Error('Scope snapshot unavailable'));
       else item.resolve(message.snapshot);
       return true;

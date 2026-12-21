@@ -114,6 +114,7 @@ mod module_visual_driver;
 mod owner_read;
 mod player_agency_projection;
 mod player_gameplay;
+mod player_snapshot;
 #[path = "runtime_live/power_projection.rs"]
 mod power_projection;
 mod power_sale_quote;

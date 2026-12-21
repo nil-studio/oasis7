@@ -169,7 +169,7 @@ impl ViewerWebBridge {
         let upstream_shutdown = upstream.try_clone()?;
         let mut upstream_writer = BufWriter::new(upstream);
         let mut upstream_reader = BufReader::new(upstream_reader);
-        let mut upstream_line = String::new();
+        let mut upstream_line = Vec::new();
 
         let session_result = (|| -> Result<(), ViewerWebBridgeError> {
             loop {
@@ -286,14 +286,21 @@ fn is_expected_bridge_disconnect(err: &ViewerWebBridgeError) -> bool {
 
 fn drain_upstream_lines(
     reader: &mut BufReader<TcpStream>,
-    line: &mut String,
+    line: &mut Vec<u8>,
     websocket: &mut tungstenite::WebSocket<TcpStream>,
 ) -> Result<bool, ViewerWebBridgeError> {
     loop {
-        match reader.read_line(line) {
+        // Nonblocking reads may stop inside a multibyte character. Preserve
+        // the bytes across WouldBlock and decode only after the full delimiter.
+        match reader.read_until(b'\n', line) {
             Ok(0) => return Ok(false),
             Ok(_) => {
-                let text = line.trim();
+                if !line.ends_with(b"\n") {
+                    return Ok(false);
+                }
+                let text = std::str::from_utf8(line)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
+                    .trim();
                 if text.is_empty() {
                     line.clear();
                     continue;
@@ -517,10 +524,12 @@ mod tests {
             let mut stream = accept_with_timeout(&upstream_listener, Duration::from_secs(2))
                 .expect("accept upstream session");
             stream
-                .write_all(br#"{"kind":"split""#)
+                .write_all(b"{\"kind\":\"split\xe4")
                 .expect("write part one");
             thread::sleep(Duration::from_millis(60));
-            stream.write_all(br#","ok":true}"#).expect("write part two");
+            stream
+                .write_all(b"\xb8\xad\",\"ok\":true}")
+                .expect("write part two");
             stream.write_all(b"\n").expect("write newline");
             release_upstream_rx
                 .recv_timeout(Duration::from_secs(2))
@@ -540,7 +549,7 @@ mod tests {
                 .send(Message::Text("hello-upstream".to_string().into()))
                 .expect("send ws payload");
             match client.read().expect("read split upstream line") {
-                Message::Text(text) => assert_eq!(text.as_str(), r#"{"kind":"split","ok":true}"#),
+                Message::Text(text) => assert_eq!(text.as_str(), r#"{"kind":"split中","ok":true}"#),
                 other => panic!("expected text message, got {other:?}"),
             }
             release_upstream_tx.send(()).expect("release upstream");

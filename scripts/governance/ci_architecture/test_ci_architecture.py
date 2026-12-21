@@ -17,6 +17,71 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 RULES_PATH = REPO_ROOT / "scripts/cargo-dev-architecture.json"
 
 
+def viewer_backend_path(packages, blocked):
+    """Check the union of target and optional edges without fetching crates.
+
+    Cargo resolves aliases and inherited dependencies in --no-deps metadata.
+    A workspace member can enable any feature on a shared intermediate.
+    Only the root's tests introduce dev edges into the Viewer build.
+    """
+    root = "oasis7_viewer_runtime"
+    members = {p["name"]: p["dependencies"] for p in packages}
+    if root not in members:
+        raise ValueError("missing Viewer runtime in Cargo metadata")
+    pending = [(root,)]
+    seen = set()
+    while pending:
+        path = pending.pop()
+        name = path[-1]
+        if name in blocked:
+            return path
+        if name in seen:
+            continue
+        seen.add(name)
+        for dep in members.get(name, ()):
+            if name == root or dep["kind"] != "dev":
+                pending.append((*path, dep["name"]))
+    return None
+
+
+class ViewerRuntimeBoundaryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        rules = json.loads(RULES_PATH.read_text(encoding="utf-8"))["rules"]
+        rule = next(r for r in rules if r["key"] == "viewer-runtime-umbrella-retirement")
+        cls.blocked = {dep["name"] for dep in rule["forbidden"]}
+
+    def test_all_workspace_feature_and_target_edges(self):
+        with tempfile.TemporaryDirectory() as home:
+            metadata = subprocess.check_output(
+                ["cargo", "metadata", "--format-version", "1", "--no-deps",
+                 "--all-features", "--locked", "--offline"],
+                cwd=REPO_ROOT, env=dict(os.environ, CARGO_HOME=home), text=True,
+            )
+        path = viewer_backend_path(json.loads(metadata)["packages"], self.blocked)
+        if path:
+            self.fail("forbidden Viewer dependency via " + " -> ".join(path))
+
+    def test_transitive_backend_edges_fail_even_off_host_or_optional(self):
+        root, middle = "oasis7_viewer_runtime", "viewer_adapter"
+        for backend, kind, target, optional in [
+            ("oasis7_chain_runtime", None, None, True),
+            ("oasis7_runtime_host", "build", "cfg(windows)", False),
+            ("oasis7_legacy_viewer_host", None, "cfg(target_arch = \"wasm32\")", True),
+        ]:
+            with self.subTest(backend=backend):
+                edge = dict(name=backend, rename="alias", kind=kind, target=target, optional=optional)
+                packages = [
+                    dict(name=root, dependencies=[dict(name=middle, kind=None)]),
+                    dict(name=middle, dependencies=[edge]),
+                ]
+                self.assertEqual(viewer_backend_path(packages, self.blocked), (root, middle, backend))
+                edge["kind"] = "dev"
+                self.assertIsNone(viewer_backend_path(packages, self.blocked))
+                packages[0]["dependencies"].append(edge)
+                self.assertEqual(viewer_backend_path(packages, self.blocked), (root, backend))
+
+
 class NativeArchitectureParityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

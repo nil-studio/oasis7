@@ -505,7 +505,7 @@ pub(super) mod tests {
             .accept_view_response(response, signed)
             .unwrap()
     }
-    fn fixture() -> ViewerRuntimeLiveServer {
+    pub(in crate::viewer::runtime_live) fn fixture() -> ViewerRuntimeLiveServer {
         fixture_bound(1, 1, false)
     }
     fn fixture_bound(position: u64, permission: u64, controlled: bool) -> ViewerRuntimeLiveServer {

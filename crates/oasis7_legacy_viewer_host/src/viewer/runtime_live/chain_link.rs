@@ -41,9 +41,12 @@ impl PreparedChainLinkedRuntimeUpdate {
     }
 }
 
+#[derive(Default)]
 pub(super) struct ChainLinkedRuntimeDispatch {
     pub(super) advanced: bool,
     pub(super) responses: Vec<ViewerResponse>,
+    /// The presentation frame occupies the original slot after events and before metrics.
+    pub(super) player_snapshot_at: Option<usize>,
 }
 
 // The installation is still required by legacy execution consumers. Its
@@ -285,10 +288,7 @@ impl ViewerRuntimeLiveServer {
         if (self.config.uses_world_service() || prepared.verified_view.formal_commit().is_some())
             && !self.service_view_matches_config(&prepared.verified_view)
         {
-            return Ok(ChainLinkedRuntimeDispatch {
-                advanced: false,
-                responses: Vec::new(),
-            });
+            return Ok(ChainLinkedRuntimeDispatch::default());
         }
         if let Some(current) = &self.verified_world_view {
             let next = &prepared.verified_view;
@@ -301,20 +301,14 @@ impl ViewerRuntimeLiveServer {
                     .map_err(|e| ViewerRuntimeLiveServerError::Init(e.to_string()))?
             };
             if !caught_up {
-                return Ok(ChainLinkedRuntimeDispatch {
-                    advanced: false,
-                    responses: Vec::new(),
-                });
+                return Ok(ChainLinkedRuntimeDispatch::default());
             }
         }
         if self.can_reuse_service_refresh(&prepared)? {
             self.llm_sidecar
                 .clear_stale_local_test_bindings_for_world(&self.world);
             self.verified_world_view = Some(prepared.verified_view);
-            return Ok(ChainLinkedRuntimeDispatch {
-                advanced: false,
-                responses: Vec::new(),
-            });
+            return Ok(ChainLinkedRuntimeDispatch::default());
         }
         let height = prepared.verified_view.version().commit.position;
         let state = &prepared.verified_view.projection().state;
@@ -337,10 +331,7 @@ impl ViewerRuntimeLiveServer {
                 published.working_is_batch_view = false;
                 self.verified_world_view = Some(prepared.verified_view);
             }
-            return Ok(ChainLinkedRuntimeDispatch {
-                advanced: false,
-                responses: Vec::new(),
-            });
+            return Ok(ChainLinkedRuntimeDispatch::default());
         }
         // A cursor cannot name two different snapshots. Check this before
         // reconciling any pending actions or changing the working cache.
@@ -360,10 +351,7 @@ impl ViewerRuntimeLiveServer {
                         ))
                 })
         {
-            return Ok(ChainLinkedRuntimeDispatch {
-                advanced: false,
-                responses: Vec::new(),
-            });
+            return Ok(ChainLinkedRuntimeDispatch::default());
         }
 
         for result in &prepared.intent_results {
@@ -403,10 +391,7 @@ impl ViewerRuntimeLiveServer {
                 let repair_empty =
                     prepared.repeated_read && published.working_is_batch_view && exact;
                 if !playable && !repair_empty {
-                    return Ok(ChainLinkedRuntimeDispatch {
-                        advanced: false,
-                        responses: Vec::new(),
-                    });
+                    return Ok(ChainLinkedRuntimeDispatch::default());
                 }
                 if exact
                     && compute_runtime_snapshot_hash(&self.world.snapshot())?
@@ -415,23 +400,14 @@ impl ViewerRuntimeLiveServer {
                     self.llm_sidecar
                         .clear_stale_local_test_bindings_for_world(&self.world);
                     self.replace_working_service_view(prepared.verified_view);
-                    return Ok(ChainLinkedRuntimeDispatch {
-                        advanced: false,
-                        responses: Vec::new(),
-                    });
+                    return Ok(ChainLinkedRuntimeDispatch::default());
                 }
             } else if !playable {
-                return Ok(ChainLinkedRuntimeDispatch {
-                    advanced: false,
-                    responses: Vec::new(),
-                });
+                return Ok(ChainLinkedRuntimeDispatch::default());
             }
         }
         if height == 0 && !playable {
-            return Ok(ChainLinkedRuntimeDispatch {
-                advanced: false,
-                responses: Vec::new(),
-            });
+            return Ok(ChainLinkedRuntimeDispatch::default());
         }
         // A new commit can advance without changing state or logical time.
         // Retain the execution adapter only if its entire snapshot is intact.
@@ -459,10 +435,7 @@ impl ViewerRuntimeLiveServer {
             if height == self.last_chain_committed_height
                 && candidate.state_root == compute_runtime_snapshot_hash(&self.world.snapshot())?
             {
-                return Ok(ChainLinkedRuntimeDispatch {
-                    advanced: false,
-                    responses: Vec::new(),
-                });
+                return Ok(ChainLinkedRuntimeDispatch::default());
             }
             self.world = world;
             candidate
@@ -515,9 +488,14 @@ impl ViewerRuntimeLiveServer {
             });
         }
 
+        let mut player_snapshot_at = None;
         if session.explicitly_subscribed_to(ViewerStream::Snapshot) {
-            let snapshot = self.compat_snapshot_for_session(session);
-            responses.push(ViewerResponse::Snapshot { snapshot });
+            if self.player_snapshot_selected(session) {
+                player_snapshot_at = Some(responses.len());
+            } else {
+                let snapshot = self.compat_snapshot_for_session(session);
+                responses.push(ViewerResponse::Snapshot { snapshot });
+            }
         }
 
         if let Some(response) = runtime_metrics(self, session) {
@@ -527,6 +505,7 @@ impl ViewerRuntimeLiveServer {
         Ok(ChainLinkedRuntimeDispatch {
             advanced: true,
             responses,
+            player_snapshot_at,
         })
     }
 }

@@ -192,7 +192,7 @@ export function createViewerWsTransportModule({
       clearHelloAckTimer(); clearInitialSnapshotRetryTimer();
       sendJson({
         type: "hello_v2", client: "viewer", version: 2,
-        capabilities: [promptControlResultCapability, LIVE_CONTROL_STATE_CAPABILITY, "gameplay_result_lookup_v1", "canonical_agent_chat_v1", "world_view", "world_view_pins_v1", "world_view_delta_v1", "world_view_aggregate_v1", "world_view_event_anchor_v1"],
+        capabilities: [promptControlResultCapability, LIVE_CONTROL_STATE_CAPABILITY, "gameplay_result_lookup_v1", "canonical_agent_chat_v1", "world_view", "world_view_pins_v1", "world_view_delta_v1", "world_view_aggregate_v1", "world_view_event_anchor_v1", "player_snapshot_v1"],
       });
       scheduleHelloAckTimeout(ws);
       syncHostedSessionRefreshLoop();
