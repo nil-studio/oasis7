@@ -137,7 +137,7 @@ impl PartialEq for RuleHookRegistry {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct WorldKernel {
     time: WorldTime,
     config: WorldConfig,
@@ -146,17 +146,11 @@ pub struct WorldKernel {
     pending_actions: VecDeque<ActionEnvelope>,
     journal: Vec<WorldEvent>,
     model: WorldModel,
-    #[serde(default)]
     chunk_runtime: ChunkRuntimeConfig,
-    #[serde(default)]
     intel_ttl_ticks: WorldTime,
-    #[serde(skip, default)]
     intel_cache: BTreeMap<AgentId, IntelCacheEntry>,
-    #[serde(skip, default)]
     last_intent_batch_report: Option<IntentBatchReport>,
-    #[serde(skip, default)]
     rule_hooks: RuleHookRegistry,
-    #[serde(skip, default)]
     source_compiler: super::source_compiler::KernelSourceCompiler,
 }
 
