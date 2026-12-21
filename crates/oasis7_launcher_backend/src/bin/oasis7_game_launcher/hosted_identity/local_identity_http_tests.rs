@@ -354,3 +354,250 @@ fn expired_challenge_keeps_a_short_lookup_window_without_extending_proof() {
 
 #[path = "local_identity_first_bind_tests.rs"]
 mod first_bind;
+
+fn preauth(server: &Server) -> (String, String) {
+    let caps = server.get("/capabilities", "");
+    let cookie = caps.cookie.unwrap();
+    let h = headers(&cookie, &caps.body);
+    (cookie, h)
+}
+
+fn recover(key: &SigningKey, original: &Value) -> Value {
+    let mut body = options(key, "resume");
+    body["enrollment_operation_id"] = original["operation_id"].clone();
+    body
+}
+
+#[test]
+fn verified_recovery_fences_all_old_attempts_and_replays_only_a_non_login_receipt() {
+    let fixture = IdentityService::model_executor_test_fixture();
+    let server = Server::new(fixture.service);
+    server.registration(true, true);
+    let key = SigningKey::from_bytes(&[81; 32]);
+    let (pre, h) = preauth(&server);
+    let enroll = options(&key, "enroll");
+    let old = sign(&key, server.post(OPTIONS, &h, &enroll));
+    let other = sign(&key, server.post(OPTIONS, &h, &enroll));
+    let (fresh, new_h) = preauth(&server);
+    let query = sign(&key, server.post(OPTIONS, &new_h, &recover(&key, &old)));
+    let path = format!("/operations/{}", query["operation_id"].as_str().unwrap());
+    let expected = json!({"api_version":2,"ok":true,"phase":"enrollment_retry_available",
+        "account_retained":false,"operation_id":query["operation_id"],
+        "enrollment_operation_id":old["operation_id"]});
+    server.registration(false, false);
+    for r in [
+        server.post(COMPLETE, &new_h, &query),
+        server.get(&path, &fresh),
+        server.post(COMPLETE, &new_h, &query),
+    ] {
+        assert_eq!(r.status, 200);
+        assert_eq!(r.body, expected);
+        assert!(r.cookie.is_none());
+    }
+    assert_eq!(server.get(&path, &pre).status, 401);
+    assert_eq!(server.get("/session", &fresh).status, 401);
+    let mut altered = query.clone();
+    altered["signature"] = json!("00".repeat(64));
+    assert_eq!(
+        server.post(COMPLETE, &new_h, &altered).body["error_code"],
+        "idempotency_conflict"
+    );
+    assert_eq!(server.post(OPTIONS, &new_h, &enroll).status, 403);
+    server.registration(true, true);
+    let retry = sign(&key, server.post(OPTIONS, &new_h, &enroll));
+    let concurrent = sign(&key, server.post(OPTIONS, &h, &enroll));
+    for original in [old, other] {
+        assert_eq!(
+            server.post(COMPLETE, &h, &original).body["error_code"],
+            "state_changed"
+        );
+    }
+    assert!(server.post(COMPLETE, &new_h, &retry).cookie.is_some());
+    assert_eq!(
+        server.post(COMPLETE, &h, &concurrent).body["error_code"],
+        "credential_conflict"
+    );
+    assert_eq!(server.get(&path, &fresh).body, expected);
+
+    // Even when GC lags, neither lookup nor signed replay may extend the window.
+    {
+        let mut guard = server.config.identity.lock().unwrap();
+        let service = guard.as_mut().unwrap();
+        service
+            .store
+            .transaction(|tx| {
+                let key = format!("receipt:{}", query["operation_id"].as_str().unwrap());
+                let mut r = tx.get::<super::model::OperationReceipt>(&key)?.unwrap();
+                let expired = super::now_ms() - 1;
+                r.value.result_ids = vec![r.value.result_ids[0].clone(), expired.to_string()];
+                tx.replace(
+                    &key,
+                    r.row_version,
+                    "receipt",
+                    None,
+                    Some(expired),
+                    &r.value,
+                )
+            })
+            .unwrap();
+    }
+    for denied in [
+        server.get(&path, &fresh),
+        server.post(COMPLETE, &new_h, &query),
+    ] {
+        assert_eq!(denied.status, 401);
+        assert!(denied.cookie.is_none());
+    }
+}
+
+#[test]
+fn recovery_does_not_invalidate_later_enrollments_or_report_account_absence_on_races() {
+    let fixture = IdentityService::model_executor_test_fixture();
+    let server = Server::new(fixture.service);
+    server.registration(true, true);
+    let (_, h) = preauth(&server);
+    let key = SigningKey::from_bytes(&[82; 32]);
+    let old = sign(&key, server.post(OPTIONS, &h, &options(&key, "enroll")));
+    let opts = recover(&key, &old);
+    let stale = sign(&key, server.post(OPTIONS, &h, &opts));
+    let newer = sign(&key, server.post(OPTIONS, &h, &options(&key, "enroll")));
+    assert_eq!(
+        server.post(COMPLETE, &h, &stale).body["error_code"],
+        "state_changed"
+    );
+    let race = sign(&key, server.post(OPTIONS, &h, &opts));
+    let created = server.post(COMPLETE, &h, &newer);
+    assert!(created.cookie.is_some());
+    assert_eq!(server.post(COMPLETE, &h, &race).status, 401);
+    let proof = sign(&key, server.post(OPTIONS, &h, &opts));
+    let restored = server.post(COMPLETE, &h, &proof);
+    assert!(restored.cookie.is_some());
+    assert_eq!(restored.body["account"], created.body["account"]);
+}
+
+#[test]
+fn ordinary_resume_bad_proofs_and_unrelated_ceremonies_never_grant_retry() {
+    let fixture = IdentityService::model_executor_test_fixture();
+    let server = Server::new(fixture.service);
+    server.registration(true, true);
+    let (_, h) = preauth(&server);
+    let key = SigningKey::from_bytes(&[83; 32]);
+    let foreign = SigningKey::from_bytes(&[84; 32]);
+    let old = sign(&key, server.post(OPTIONS, &h, &options(&key, "enroll")));
+    let login = sign(&key, server.post(OPTIONS, &h, &options(&key, "resume")));
+    assert_eq!(server.post(COMPLETE, &h, &login).status, 401);
+    let mut invalid = recover(&key, &old);
+    invalid["intent"] = json!("enroll");
+    assert_eq!(server.post(OPTIONS, &h, &invalid).status, 400);
+    for invalid_id in [Value::Null, json!("a".repeat(42)), json!("!".repeat(43))] {
+        let mut malformed = recover(&key, &old);
+        malformed["enrollment_operation_id"] = invalid_id;
+        assert_eq!(server.post(OPTIONS, &h, &malformed).status, 400);
+    }
+    for (signer, req) in [
+        (&foreign, recover(&key, &old)),
+        (&foreign, recover(&foreign, &old)),
+        (&key, recover(&key, &login)),
+    ] {
+        let denied = sign(signer, server.post(OPTIONS, &h, &req));
+        assert_eq!(server.post(COMPLETE, &h, &denied).status, 401);
+    }
+    assert!(server.post(COMPLETE, &h, &old).cookie.is_some());
+}
+
+#[test]
+fn explicit_recovery_checks_the_raw_index_even_when_local_login_is_disabled() {
+    use super::model::{AccountRecord, CredentialLookup};
+    let fixture = IdentityService::model_executor_test_fixture();
+    let server = Server::new(fixture.service);
+    server.registration(true, true);
+    let (_, h) = preauth(&server);
+    for seed in 85..89 {
+        let key = SigningKey::from_bytes(&[seed; 32]);
+        let original = sign(&key, server.post(OPTIONS, &h, &options(&key, "enroll")));
+        let created = server.post(COMPLETE, &h, &original);
+        assert!(created.cookie.is_some());
+        let id = created.body["account"]["account_id"].as_str().unwrap();
+        let lookup = super::native_key::lookup_key(&key.verifying_key().to_bytes());
+        server
+            .config
+            .identity
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .store
+            .transaction(|tx| match seed {
+                85 => {
+                    let k = format!("account:{id}");
+                    let mut a = tx.get::<AccountRecord>(&k)?.unwrap();
+                    a.value.status = "frozen".into();
+                    tx.replace(&k, a.row_version, "account", Some(id), None, &a.value)
+                }
+                86 => {
+                    let k = format!("local-only:{id}");
+                    let marker = tx.get::<Value>(&k)?.unwrap();
+                    tx.delete(&k, marker.row_version)
+                }
+                _ => {
+                    let mut index = tx.get::<CredentialLookup>(&lookup)?.unwrap();
+                    if seed == 87 {
+                        index.value.state = "revoked".into();
+                    } else {
+                        index.value.scope = "foreign".into();
+                    }
+                    tx.replace(
+                        &lookup,
+                        index.row_version,
+                        "lookup",
+                        Some(id),
+                        None,
+                        &index.value,
+                    )
+                }
+            })
+            .unwrap();
+        // Unknown operation simulates a collected ceremony, so the index is the only evidence.
+        let missing = json!({"operation_id":super::random_token()});
+        let query = sign(&key, server.post(OPTIONS, &h, &recover(&key, &missing)));
+        assert_eq!(server.post(COMPLETE, &h, &query).status, 401);
+    }
+}
+
+#[test]
+fn recovery_after_collection_never_fences_a_new_generation_from_an_absent_snapshot() {
+    let fixture = IdentityService::model_executor_test_fixture();
+    let server = Server::new(fixture.service);
+    server.registration(true, true);
+    let key = SigningKey::from_bytes(&[89; 32]);
+    let (_, h) = preauth(&server);
+    let old = sign(&key, server.post(OPTIONS, &h, &options(&key, "enroll")));
+    server
+        .config
+        .identity
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .store
+        .cleanup_expired(super::now_ms() + 900_000)
+        .unwrap();
+    let (pre, h) = preauth(&server);
+    assert_eq!(
+        server.get("/capabilities", &pre).body["local_identity"]["enrollment_recovery"],
+        true
+    );
+    let check = recover(&key, &old);
+    let query = sign(&key, server.post(OPTIONS, &h, &check));
+    let stale = sign(&key, server.post(OPTIONS, &h, &check));
+    assert_eq!(
+        server.post(COMPLETE, &h, &query).body["phase"],
+        "enrollment_retry_available"
+    );
+    let new = sign(&key, server.post(OPTIONS, &h, &options(&key, "enroll")));
+    assert_eq!(
+        server.post(COMPLETE, &h, &stale).body["error_code"],
+        "state_changed"
+    );
+    assert!(server.post(COMPLETE, &h, &new).cookie.is_some());
+}

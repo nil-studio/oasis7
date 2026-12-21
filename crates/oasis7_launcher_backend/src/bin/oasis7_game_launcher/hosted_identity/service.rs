@@ -589,6 +589,7 @@ impl IdentityService {
         json!({
             "available": true,
             "first_bind_available": true,
+            "enrollment_recovery": true,
             "enrollment_enabled": self.config.registration_enabled && self.local_registration_enabled,
             "session_cookie_present": sid_present(headers),
             "algorithm": "Ed25519",

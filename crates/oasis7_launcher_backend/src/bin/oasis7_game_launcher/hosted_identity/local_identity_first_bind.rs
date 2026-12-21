@@ -400,8 +400,8 @@ impl IdentityService {
         let id = &p.operation_id;
         let config = &self.config;
         let result = self.store.transaction(|tx| {
-            if is_replay(tx, id, ctx.owner_digest, request_digest)? {
-                return Ok(committed());
+            if let Some(response) = replay(tx, id, ctx.owner_digest, request_digest, ctx.now)? {
+                return Ok((response, None));
             }
             let ctx = &RequestContext {
                 now: ctx.now.max(super::super::now_ms()),

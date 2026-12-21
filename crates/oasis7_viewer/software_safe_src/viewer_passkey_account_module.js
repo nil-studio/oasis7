@@ -62,6 +62,9 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
     try { result = await response.json(); }
     catch { throw Object.assign(new Error("account_response_invalid"), { code: "account_response_invalid", status: response.status, endpoint: path }); }
     if (!result || typeof result !== "object" || Array.isArray(result)) throw Object.assign(new Error("account_response_invalid"), { code: "account_response_invalid", status: response.status, endpoint: path });
+    if (result.phase === "enrollment_retry_available" && response.status !== 200) {
+      throw Object.assign(new Error("account_response_invalid"), { code: "account_response_invalid", status: response.status, endpoint: path });
+    }
     if (!response.ok || result.ok === false || result.phase === "operation_pending" || result.error_code === "operation_pending") {
       const error = new Error(result.error_code || "account_request_failed");
       error.code = result.error_code || (result.phase === "operation_pending" ? "operation_pending" : undefined);

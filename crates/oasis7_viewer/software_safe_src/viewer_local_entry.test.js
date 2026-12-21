@@ -5,7 +5,7 @@ import { createViewerLocalEntry } from "./viewer_local_entry.js";
 
 const origin = "https://game.example";
 const root = "/api/public/hosted-account/v2";
-const operation = "S".repeat(43);
+const operation = "Q".repeat(43);
 
 function setup() {
   const entries = new Map();
@@ -51,13 +51,15 @@ function setup() {
     }
     if (route === "/local-identity/options") {
       await server.onOptions?.();
-      return json({ challenge: { ...body, operation_id: server.operation || operation, nonce: "ef".repeat(32),
+      return json({ challenge: { intent: body.intent, public_key: body.public_key,
+        operation_id: server.operation || operation, nonce: "ef".repeat(32),
         origin, namespace: "preview", ...server.invalidChallenge }, expires_at: Date.now() + 120000 });
     }
     if (route === "/local-identity/complete") {
       server.stageAtWrite = structuredClone(server.current());
       server.onComplete?.();
       if (server.rejection) return json({ error_code: server.rejection[1] }, server.rejection[0]);
+      if (server.completeReceipt) return json(server.completeReceipt, server.receiptStatus);
       if (server.complete === "lost") throw new Error("offline");
       if (server.complete === "conflict") return json({ error_code: "credential_conflict" }, 409);
       if (server.complete === "revoked") return json({ error_code: "authentication_failed" }, 401);
@@ -66,6 +68,7 @@ function setup() {
       return json({ phase: "authenticated", account: { account_id: "player-a" } });
     }
     if (route.startsWith("/operations/")) {
+      if (server.recoveredReceipt) return json(server.recoveredReceipt, server.receiptStatus);
       if (server.lookupFailure) return json({ error_code: server.lookupFailure[1] }, server.lookupFailure[0]);
       if (server.denied) return json({ error_code: "authentication_failed" }, 401);
       return json({ phase: server.receipt, session_matches: server.matches, account_retained: server.receipt === "consumed" });
@@ -316,5 +319,180 @@ describe("viewer local entry", () => {
       assert.equal(s.entries.size, 0);
       assert.equal(s.writes().length, 0);
     }
+  });
+});
+
+const verification = "I".repeat(43);
+const retryReceipt = {
+  api_version: 2, ok: true, phase: "enrollment_retry_available", account_retained: false,
+  operation_id: verification, enrollment_operation_id: operation,
+};
+async function interrupted() {
+  const s = Object.assign(setup(), { complete: "lost", override: { enrollment_recovery: true } });
+  assert.equal((await s.reopen().run("enroll")).phase, "outcome_unknown");
+  Object.assign(s, { denied: true, operation: verification, completeReceipt: retryReceipt });
+  return s;
+}
+
+describe("interrupted initial enrollment", () => {
+  it("reconciles a missing write and waits for another explicit click, using the original key", async () => {
+    const s = await interrupted();
+    assert.deepEqual(await s.reopen().run("inspect"), { phase: "outcome_unknown", nextAction: "resume" });
+    assert.equal((await s.reopen().run("enroll")).phase, "outcome_unknown");
+    assert.equal(s.writes().length, 2);
+    assert.deepEqual(await s.reopen().run("resume"), { phase: "enroll_retry" });
+    const key = s.writes()[0].body.public_key;
+    assert.deepEqual(s.writes()[2].body, { intent: "resume", public_key: key, enrollment_operation_id: operation });
+    assert.deepEqual(Object.keys(s.writes()[3].body).sort(), ["operation_id", "signature"]);
+    assert.equal(s.stageAtWrite.original_intent, "enroll");
+    assert.equal(s.stageAtWrite.original_operation_id, operation);
+    assert.equal(s.history.at(-1).route, "/session");
+    assert.equal((await s.reopen().run("inspect")).phase, "enroll_retry");
+    assert.equal((await s.reopen().run("resume")).phase, "enroll_retry");
+    assert.equal(s.writes().length, 4);
+    Object.assign(s, { completeReceipt: null, complete: "ok", operation: "U".repeat(43) });
+    assert.equal((await s.reopen().run("enroll")).phase, "account_ready");
+    assert.deepEqual(s.writes()[4].body, { intent: "enroll", public_key: key });
+    assert.equal(s.writes().length, 6);
+  });
+
+  it("recovers a lost negative receipt by querying the latest operation, without another POST", async () => {
+    const s = await interrupted();
+    s.completeReceipt = null;
+    assert.equal((await s.reopen().run("resume")).phase, "outcome_unknown");
+    s.recoveredReceipt = retryReceipt;
+    assert.equal((await s.reopen().run("enroll")).phase, "enroll_retry");
+    assert.equal(s.history.filter(r => r.route.startsWith("/operations/")).at(-1).route, "/operations/" + verification);
+    assert.equal(s.writes().length, 4);
+  });
+
+  it("keeps the first enrollment reference when even the verification context expires", async () => {
+    const s = await interrupted();
+    s.completeReceipt = null;
+    assert.equal((await s.reopen().run("resume")).phase, "outcome_unknown");
+    s.operation = "U".repeat(43);
+    s.completeReceipt = { ...retryReceipt, operation_id: s.operation };
+    assert.equal((await s.reopen().run("resume")).phase, "enroll_retry");
+    assert.equal(s.writes()[4].body.enrollment_operation_id, operation);
+    assert.equal(s.writes()[4].body.public_key, s.writes()[0].body.public_key);
+  });
+
+  it("refuses non-200 and mismatched recovery results on both paths", async () => {
+    for (const flags of [
+      { operation_id: operation }, { enrollment_operation_id: verification }, { account_retained: true },
+      { api_version: 1 }, { ok: false }, { session_matches: true }, { account: {} },
+      { operation_id: undefined }, { enrollment_operation_id: undefined }, { account_retained: undefined },
+      { status: 201 }, { status: 202 }, { status: 206 },
+    ]) {
+      const s = await interrupted();
+      const { status, ...body } = flags;
+      s.receiptStatus = status;
+      s.completeReceipt = { ...retryReceipt, ...body };
+      assert.equal((await s.reopen().run("resume")).phase, "outcome_unknown");
+      s.recoveredReceipt = s.completeReceipt;
+      assert.equal((await s.reopen().run("enroll")).phase, "outcome_unknown");
+      assert.equal(s.current().phase, "outcome_unknown");
+      assert.equal(s.writes().length, 4);
+    }
+  });
+
+  it("never infers initial enrollment from ordinary resume, a legacy journal or an unadvertised capability", async () => {
+    for (const scenario of ["resume", "legacy", "unsupported", "noncanonical"]) {
+      const s = await interrupted();
+      if (scenario === "resume") s.current().intent = "resume";
+      if (scenario === "legacy") Object.assign(s.current(), {
+        intent: "resume", original_operation_id: operation, operation_id: "U".repeat(43),
+      });
+      if (scenario === "unsupported") s.override = {};
+      if (scenario === "noncanonical") s.current().operation_id = "S".repeat(43);
+      assert.equal((await s.reopen().run("resume")).phase, "outcome_unknown");
+      assert.equal(s.writes()[2].body.enrollment_operation_id, undefined);
+      s.recoveredReceipt = retryReceipt;
+      assert.equal((await s.reopen().run("enroll")).phase, "outcome_unknown");
+      assert.equal(s.writes().length, 4);
+    }
+  });
+
+  it("checks the capability, identity, session and journal again before granting an explicit retry", async () => {
+    for (const scenario of ["local_key", "namespace", "account", "cookie", "busy", "feature", "race"]) {
+      const s = await interrupted();
+      s.onComplete = () => {
+        if (scenario === "local_key") s.entries.delete([...s.entries.keys()].find(k => k.startsWith("local-identity-v1:")));
+        if (scenario === "namespace") s.override.namespace = "other";
+        if (scenario === "account") s.session = "other";
+        if (scenario === "cookie") s.cookie = true;
+        if (scenario === "busy") s.sessionError = true;
+        if (scenario === "feature") s.override.enrollment_recovery = false;
+        if (scenario === "race") s.current().revision++;
+      };
+      assert.notEqual((await s.reopen().run("resume")).phase, "enroll_retry");
+      assert.equal(s.current().phase, "outcome_unknown");
+      assert.equal(s.writes().length, 4);
+    }
+  });
+
+  it("does not reopen registration when closed or when the key already has an account", async () => {
+    const s = await interrupted();
+    s.enabled = false;
+    assert.equal((await s.reopen().run("resume")).phase, "registration_closed");
+    assert.equal((await s.reopen().run("inspect")).phase, "registration_closed");
+    assert.equal((await s.reopen().run("enroll")).phase, "registration_closed");
+    assert.equal(s.writes().length, 4);
+    const other = await interrupted();
+    Object.assign(other, { completeReceipt: null, complete: "ok", enabled: false });
+    assert.equal((await other.reopen().run("resume")).phase, "account_ready");
+    other.cookie = false; other.session = "";
+    assert.equal((await other.reopen().run("enroll")).phase, "resume_available");
+    other.completeReceipt = retryReceipt;
+    assert.equal((await other.reopen().run("resume")).phase, "outcome_unknown");
+    assert.equal(other.writes()[4].body.enrollment_operation_id, undefined);
+  });
+
+  it("rejects an already registered journal with a spurious pending enrollment", async () => {
+    const s = await interrupted();
+    Object.assign(s.current(), { phase: "registered", intent: "resume", operation_id: verification,
+      original_intent: "enroll", original_operation_id: operation });
+    assert.equal((await s.reopen().run("resume")).phase, "local_identity_corrupt");
+    assert.equal(s.writes().length, 2);
+  });
+
+  it("refuses to start a new identity when a displayed retry no longer belongs to the current key", async () => {
+    for (const change of ["cleared", "replaced", "deployment"]) {
+      const s = await interrupted(), entry = s.reopen();
+      assert.equal((await entry.run("resume")).phase, "enroll_retry");
+      if (change === "cleared") s.entries.clear();
+      if (change === "deployment") s.override.namespace = "other";
+      if (change === "replaced") {
+        const other = await interrupted();
+        const local = [...s.entries.keys()].find(k => k.startsWith("local-identity-v1:"));
+        s.entries.set(local, other.entries.get(local));
+      }
+      assert.equal((await entry.run("enroll")).phase, "local_identity_changed");
+      assert.equal(s.writes().length, 4);
+      if (change === "cleared") assert.equal(s.entries.size, 0);
+    }
+  });
+
+  it("requires verified absence when the enrollment proof was denied after losing the pre-auth context", async () => {
+    const s = Object.assign(setup(), { complete: "revoked", override: { enrollment_recovery: true } });
+    assert.equal((await s.reopen().run("enroll")).phase, "authentication_failed");
+    assert.equal((await s.reopen().run("enroll")).phase, "resume_available");
+    Object.assign(s, { operation: verification, completeReceipt: retryReceipt });
+    assert.equal((await s.reopen().run("resume")).phase, "enroll_retry");
+    assert.equal(s.writes()[2].body.enrollment_operation_id, operation);
+    assert.equal(s.writes().length, 4);
+  });
+
+  it("allows one local proof when two tabs explicitly retry after a verified absence", async () => {
+    const s = await interrupted();
+    assert.equal((await s.reopen().run("resume")).phase, "enroll_retry");
+    let unblock;
+    const barrier = new Promise(resolve => { unblock = resolve; });
+    s.onOptions = () => { if (s.writes().length === 6) unblock(); return barrier; };
+    Object.assign(s, { completeReceipt: null, complete: "ok", operation: "U".repeat(43) });
+    const results = await Promise.all([s.reopen().run("enroll"), s.reopen().run("enroll")]);
+    assert.deepEqual(results.map(r => r.phase).sort(), ["account_ready", "local_identity_changed"]);
+    assert.equal(s.writes().length, 7);
+    assert.equal(s.writes()[4].body.public_key, s.writes()[5].body.public_key);
   });
 });
