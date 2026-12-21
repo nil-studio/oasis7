@@ -73,7 +73,7 @@
 ## 8. 产品要求与组合验收
 
 <a id="cc-shared-review-baselines"></a>
-> **四域权威：** [`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)。
+> **四域权威：** [`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`][r1]、[`doc/p2p/prd.md`][r2]、[`doc/testing/prd.md`][r3]。
 > **本节共同要求性质、审读基线与验证边界：**
 > - **共同契约**：本节各 `REQ-WR-CC-*` 均为`目标要求`。所列独立组合验证方法统一按[冲突与软赛季验收手册][cc-ref-1]对应编号核对真实资产、授权、并发及恢复（本轮均未运行）。
 > - **基线 `B-cca8`（设计对照，2026-11-05 Asia/Shanghai，适用 `001`/`002`/`004`/`005`）**：固定 `main` `cca8cda97cf121ebc1e25e96d6b0204a421323ea`；专业设计的需求分配与验证表反向承接各条原 Trace/AC，结论只属目标设计覆盖，不改变现有实现或战争重启条件；正式实现、参数平衡与组合验收仍未交付（未运行世界、业务或玩家验收）。
@@ -91,9 +91,9 @@ Trace ID: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3
 - 玩法政策：[原主责政策](../../game/gameplay/gameplay-chartered-conflict-recovery-and-soft-season-contract.prd.md#conflict-enrollment-policy)。
 - 验证方法：[conflict-scope][cc-ref-1] CF-01、CF-02。
 - 历史相邻设计依据：[gameplay-war-politics-mvp-baseline.design / des-war-politics-001](../../game/gameplay/gameplay-war-politics-mvp-baseline.design.md#des-war-politics-001)（承接冲突授权内的战争成本与结果预览，保留原候选和范围）。
-- 实现与验证依据：已交付 core 宣战只读报价：检查主体/联盟、资源和 active conflict；active M5 reducer 缺权威读回时 fail closed。实现定位：[war_declaration_quote.rs#L50-L141](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/war_declaration_quote.rs#L50-L141)；断言/历史样本：[tests/war_declaration_quote.rs#L42-L72](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L42-L72)、[#L144-L157](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L144-L157)。
-- 基线：2026-11-05（设计基线 `B-cca8`）/ 2026-10-15（实现基线 `B-ef28`）。
-- 剩余范围：core 宣战报价已有只读、成员与资源检查；charter、暴露资产、离线防御及非参与者保护的完整执行链、参数平衡与组合验收未交付，active M5 reducer 报价明确拒绝。
+- 实现与验证依据：已交付 core 宣战只读报价（检查主体/联盟、资源与 active conflict；active M5 reducer 缺权威读回时 fail closed）及 `ConflictCheckpointSupplyPool` 结算与 `checkpoint_logistics_v1` 补给跑道窗口预览（`#10234`）。实现定位：[war_declaration_quote.rs#L50-L141](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/war_declaration_quote.rs#L50-L141)、[war_declaration_quote.rs#L48-L49](https://github.com/nil-studio/oasis7/blob/553af0d9297ccce12105ab17edc511b190dfc41f/crates/oasis7_runtime/src/world/war_declaration_quote.rs#L48-L49)；断言/历史样本：[tests/war_declaration_quote.rs#L42-L72](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L42-L72)、[#L144-L157](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L144-L157)。
+- 基线：2026-11-05（设计基线 `B-cca8`）/ 2026-10-15（实现基线 `B-ef28`）/ 2026-12-20（`553af0d9` 补给跑道增量）。
+- 剩余范围：core 宣战报价已有只读、成员/资源检查与补给跑道窗口预览；charter、暴露资产、离线防御及非参与者保护的完整执行链、参数平衡与 `#9840` 组合验收未交付，active M5 reducer 报价明确拒绝。
 
 - 适用条件：区域冲突宣战、参战登记和离线防御授权。
 - 要求：产品必须让玩家在承担冲突风险前识别 charter、参战主体、暴露资产、时间窗口和非参与者保护；未被授权的主体或区域不得因邻近、物流或关系自动变成合法目标。
@@ -255,7 +255,7 @@ Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168；声明：[REQ-WR-CC-00
 <a id="9-验收追踪"></a>
 ### 9.1 验收追踪矩阵
 
-> **追踪表共同权威说明：** 各行均按 [§7 范围与权威边界](#7-范围与权威边界) 联合 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)（AC-2/4 除外）与 [`doc/testing/prd.md`](../../testing/prd.md) 共同取证；下表 `authority` 列仅标主责切点（AC-4/6 另含 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md#目标)）。
+> **追踪表共同权威说明：** 各行均按 [§7 范围与权威边界](#7-范围与权威边界) 联合 [`doc/world-runtime/prd.md`][r1]、[`doc/p2p/prd.md`][r2]（AC-2/4 除外）与 [`doc/testing/prd.md`][r3] 共同取证；下表 `authority` 列仅标主责切点（AC-4/6 另含 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md#目标)）。
 
 | REQ / AC | owner | authority | evidence | evidence tier |
 | --- | --- | --- | --- | --- |
@@ -283,3 +283,7 @@ Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168；声明：[REQ-WR-CC-00
 [cc-url-2]: https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7/src/runtime/world/gameplay_loop.rs#L28-L109
 [cc-url-3]: https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_builtin_wasm_modules/m5_gameplay_crisis_cycle/src/lib.rs#L78-L206
 [cc-ref-1]: ../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#conflict-scope
+
+[r1]: ../../world-runtime/prd.md
+[r2]: ../../p2p/prd.md
+[r3]: ../../testing/prd.md
