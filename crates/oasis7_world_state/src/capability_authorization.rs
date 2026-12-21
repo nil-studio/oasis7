@@ -223,6 +223,11 @@ pub struct CapabilityRevocationState {
     /// journal a binding before the subject can execute.
     #[serde(default)]
     pub system_identities: BTreeMap<String, u64>,
+    /// dark: #10349. Keep this outside the signed participant registry.
+    /// Appended and omitted when empty to preserve existing checkpoints and roots.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub participant_controls:
+        BTreeMap<String, crate::service_admission::participant_control::ParticipantControlV1>,
 }
 
 /// A durable record for the complete authorization nonce tuple.

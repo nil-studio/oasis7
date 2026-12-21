@@ -33,4 +33,5 @@ pub mod correlation {
 }
 
 pub mod participant;
+pub mod participant_control;
 pub mod participant_policy;
