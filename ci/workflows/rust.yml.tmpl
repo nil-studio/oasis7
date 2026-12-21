@@ -370,7 +370,7 @@ jobs:
       - id: workflow-plan
         name: Publish workflow scheduling projection
         env:
-          POLICY_SHA: ${{ steps.select.outputs.policy_sha }}
+          SELECT_TRUSTED_AUTHORITY: ${{ runner.temp }}/ci-authority/rust-plan
           STANDARD_PR_RUNNER: ${{ github.event_name == 'pull_request' && !(github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority')) && 'true' || 'false' }}
         run: |
           python3 -I - <<'PY'
@@ -389,10 +389,11 @@ jobs:
           capability = 'custody_policy_tests_version'
 
           runner_temp = Path(os.environ['RUNNER_TEMP'])
-          auth_gov = runner_temp / 'ci-authority' / 'rust-plan' / 'scripts' / 'governance'
+          expected_auth = runner_temp / 'ci-authority' / 'rust-plan'
+          auth_gov = expected_auth / 'scripts' / 'governance'
           if (auth_gov / 'ci_replay' / 'workflow_select.py').is_file():
               sys.path.insert(0, str(auth_gov))
-          elif not os.environ.get('POLICY_SHA'):
+          elif os.environ.get('SELECT_TRUSTED_AUTHORITY') != str(expected_auth):
               _cands = [Path.cwd()]
               if os.environ.get('GITHUB_WORKSPACE'):
                   _cands.append(Path(os.environ['GITHUB_WORKSPACE']))
@@ -472,7 +473,7 @@ jobs:
           auth_gov = runner_temp / 'ci-authority' / 'rust-plan' / 'scripts' / 'governance'
           if (auth_gov / 'ci_replay' / 'workflow_select.py').is_file():
               sys.path.insert(0, str(auth_gov))
-          elif not os.environ.get('POLICY_SHA') and not (runner_temp / 'ci-authority' / 'rust-plan').exists():
+          elif os.environ.get('SELECT_TRUSTED_AUTHORITY') != str(runner_temp / 'ci-authority' / 'rust-plan') and not (runner_temp / 'ci-authority' / 'rust-plan').exists():
               sys.path.insert(0, str(Path.cwd() / 'scripts' / 'governance'))
           else:
               raise SystemExit('missing trusted workflow_select.py in ci-authority/rust-plan')
