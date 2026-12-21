@@ -62,7 +62,7 @@ fn claim_state(target_agent_id: &str, claim_owner_id: &str) -> AgentClaimState {
 
 static SHARED_CLAIM_CHOICE_FIXTURE: std::sync::LazyLock<(
     std::sync::Mutex<ViewerRuntimeLiveServer>,
-    crate::models::WorldState,
+    crate::runtime::WorldState,
     String,
 )> = std::sync::LazyLock::new(|| {
     let server =
