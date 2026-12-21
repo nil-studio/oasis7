@@ -34,7 +34,7 @@ WASM proposes, runtime validates / applies / signs.
 2. 系统建议部署 `micro_depot`。
 3. 玩家查看 canonical quote：部署成本、upkeep、覆盖范围、预期收益、仍然存在的 blocker。
 4. 玩家查看最小 ROI 条：预计覆盖的后续 blocker 数、break-even uses、upkeep horizon、低使用率警告和推荐理由。
-5. 玩家确认安装，按 [Measured Supply Contract](#micro-depot-measured-lifecycle) 支付 `10 Data`（`2 Data` deployment sink + `8 Data` commissioned inventory），并占用局部设施压力；不消费认领受限余额或以首聊 OC 代付。
+5. 玩家确认安装，按 [Measured Supply Contract][r1] 支付 `10 Data`（`2 Data` deployment sink + `8 Data` commissioned inventory），并占用局部设施压力；不消费认领受限余额或以首聊 OC 代付。
 6. Runtime 调用 `micro_depot.wasm` 评估后续 repair / logistics quote。
 7. Runtime 校验 proposal，生成 before / after preview。
 8. 玩家执行行动，receipt 说明 depot 对本次行动的贡献。
@@ -52,10 +52,10 @@ WASM proposes, runtime validates / applies / signs.
 
 | 上游 requirement / product AC | 具体 obligation 与适用条件 | 本设计条款 | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | micro_depot 的报价无预留、明确提交、有限库存服务、维护/耗尽与回收恢复切片。 | [有限库存生命周期](#micro-depot-measured-lifecycle) | gameplay / Simulator / runtime / Viewer / QA | 不承接全部区域设施；区域压力引用仍是 opaque，非真实 provenance 认证；不承诺补货、epoch reset 或独立吞吐耗尽玩法。 |
-| [AC-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | 受支持 micro_depot 同步服务按当前 owner、upkeep、库存、范围及 module proposal 校验，拒绝不得部分扣减。 | [有限库存生命周期](#micro-depot-measured-lifecycle) | Simulator/runtime effect 与玩家读面 | 不证明独立 preview-confirm 并发协议、其他设施或完整区域资格。 |
-| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | 当前设施动作的原请求、领域结果与合法下一步相连；结果未知沿原操作核对。 | [提交与结果接收](#micro-depot-current-submission-recovery) | 原入口/操作 authority、Simulator/runtime、Viewer/API、QA | 正式 adapter 按实际能力适用；不把内核动作、最新快照或字符串 ID 当成远端原结果查询。 |
-| [AC-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | 提交始终重验当前条件；proposal hash 仅校验身份，拒绝、待决与已确认领域结果分别表达。 | [提交与结果接收](#micro-depot-current-submission-recovery) | 原准入/提交与当前读取授权 | 不新增报价预留、独立预览并发或无关 revision 变化的拒绝规则。 |
+| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | micro_depot 的报价无预留、明确提交、有限库存服务、维护/耗尽与回收恢复切片。 | [有限库存生命周期][r1] | gameplay / Simulator / runtime / Viewer / QA | 不承接全部区域设施；区域压力引用仍是 opaque，非真实 provenance 认证；不承诺补货、epoch reset 或独立吞吐耗尽玩法。 |
+| [AC-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | 受支持 micro_depot 同步服务按当前 owner、upkeep、库存、范围及 module proposal 校验，拒绝不得部分扣减。 | [有限库存生命周期][r1] | Simulator/runtime effect 与玩家读面 | 不证明独立 preview-confirm 并发协议、其他设施或完整区域资格。 |
+| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | 当前设施动作的原请求、领域结果与合法下一步相连；结果未知沿原操作核对。 | [提交与结果接收][r2] | 原入口/操作 authority、Simulator/runtime、Viewer/API、QA | 正式 adapter 按实际能力适用；不把内核动作、最新快照或字符串 ID 当成远端原结果查询。 |
+| [AC-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | 提交始终重验当前条件；proposal hash 仅校验身份，拒绝、待决与已确认领域结果分别表达。 | [提交与结果接收][r2] | 原准入/提交与当前读取授权 | 不新增报价预留、独立预览并发或无关 revision 变化的拒绝规则。 |
 
 ## 3. 解锁阶段与准入流程
 
@@ -457,10 +457,10 @@ Runtime 必须：
 
 | 上游 requirement / product AC | 本设计条款 | 独立 obligation 与适用条件 | 准确验证方法、source / scenario / layer | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [有限库存生命周期](#micro-depot-measured-lifecycle) | micro_depot 单次 commissioning、有限服务、耗尽、upkeep 拒绝及 destructive reclaim/reinstall 的真实成本。 | 以 [measured supply 回归](../../../crates/oasis7_simulator/src/tests/micro_depot_measured_supply.rs) 的 service debit/receipt 为局部基础，按本设计 §11–12 在固定候选执行 install→库存耗尽→upkeep 无收费拒绝→reclaim→全额新装并对账。 | 实施 PR 的同候选事件、库存与资源前后值、实际玩家入口结果。 | 本映射为验证方法；本次文档审查未运行测试，不证明 refill、长期可玩性或全部设施。 |
-| [AC-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [有限库存生命周期](#micro-depot-measured-lifecycle) | 当前同步服务失效时无部分库存/吞吐扣减；quote 不 reserve/debit。 | [同一 measured supply 回归](../../../crates/oasis7_simulator/src/tests/micro_depot_measured_supply.rs)中的 insufficient inventory 负例与本设计 §7.1.1/§10 的 owner、range、upkeep、module/schema/proposal 各自负例；按 §8 分别核 Viewer/API。 | 实施 PR 的拒绝前后状态、receipt 与各入口 captures。 | fixture 注入的 throughput exhaustion 只是内部防御，不是自然可达玩家 blocker；独立 preview-confirm 并发合同不在当前切片。 |
-| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [提交与结果接收](#micro-depot-current-submission-recovery) | Install / Service / Upkeep / Reclaim 的原请求与领域结果相连，unknown 沿原操作核对。 | [设施操作验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#micro-depot-operation-validation)的 MD01、MD03、MD04；先核设计与独立对账，再按实际支持的 adapter 分别执行 contract / live 层。 | 固定候选的原请求、提交/事件关联、领域结果及库存/资源独立对账；恢复样本保留最后已证阶段。 | 方法定义不证明已运行；未接入的正式 adapter 不以裸内核动作或最新快照补证。 |
-| [AC-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [提交与结果接收](#micro-depot-current-submission-recovery) | hash 不能代替当前校验；当前无效条件原子拒绝，已确认结果与 unknown 分别接收。 | [设施操作验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#micro-depot-operation-validation)的 MD02、MD04，逐个改变当前条件并独立核拒绝前后状态与原结果恢复；设计 / contract / live 证据分别记录。 | 当前条件、拒绝与扣减前后值，以及丢回复、失权或缺查询能力时的原请求与可用下一步。 | 不新增无关 revision 的 stale gate，不证明独立 preview-confirm 并发、跨协议重投或未声明支持的入口。 |
+| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [有限库存生命周期][r1] | micro_depot 单次 commissioning、有限服务、耗尽、upkeep 拒绝及 destructive reclaim/reinstall 的真实成本。 | 以 [measured supply 回归][r3] 的 service debit/receipt 为局部基础，按本设计 §11–12 在固定候选执行 install→库存耗尽→upkeep 无收费拒绝→reclaim→全额新装并对账。 | 实施 PR 的同候选事件、库存与资源前后值、实际玩家入口结果。 | 本映射为验证方法；本次文档审查未运行测试，不证明 refill、长期可玩性或全部设施。 |
+| [AC-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [有限库存生命周期][r1] | 当前同步服务失效时无部分库存/吞吐扣减；quote 不 reserve/debit。 | [同一 measured supply 回归][r3]中的 insufficient inventory 负例与本设计 §7.1.1/§10 的 owner、range、upkeep、module/schema/proposal 各自负例；按 §8 分别核 Viewer/API。 | 实施 PR 的拒绝前后状态、receipt 与各入口 captures。 | fixture 注入的 throughput exhaustion 只是内部防御，不是自然可达玩家 blocker；独立 preview-confirm 并发合同不在当前切片。 |
+| [REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [提交与结果接收][r2] | Install / Service / Upkeep / Reclaim 的原请求与领域结果相连，unknown 沿原操作核对。 | [设施操作验证方法][r4]的 MD01、MD03、MD04；先核设计与独立对账，再按实际支持的 adapter 分别执行 contract / live 层。 | 固定候选的原请求、提交/事件关联、领域结果及库存/资源独立对账；恢复样本保留最后已证阶段。 | 方法定义不证明已运行；未接入的正式 adapter 不以裸内核动作或最新快照补证。 |
+| [AC-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-001) Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [提交与结果接收][r2] | hash 不能代替当前校验；当前无效条件原子拒绝，已确认结果与 unknown 分别接收。 | [设施操作验证方法][r4]的 MD02、MD04，逐个改变当前条件并独立核拒绝前后状态与原结果恢复；设计 / contract / live 证据分别记录。 | 当前条件、拒绝与扣减前后值，以及丢回复、失权或缺查询能力时的原请求与可用下一步。 | 不新增无关 revision 的 stale gate，不证明独立 preview-confirm 并发、跨协议重投或未声明支持的入口。 |
 
 ## 12. Post-first-capability 10 分钟验证切片
 
@@ -501,3 +501,8 @@ Runtime 必须：
 - 若 upkeep 太早压迫新手，会削弱 starter funding 的引导价值。
 - 若 module governance 提前开放玩家上传，会把 MVP 变成安全平台问题。
 - 若后续设施扩展太快，oasis7 会被误读成建造游戏，而不是间接控制文明模拟。
+
+[r1]: #micro-depot-measured-lifecycle
+[r2]: #micro-depot-current-submission-recovery
+[r3]: ../../../crates/oasis7_simulator/src/tests/micro_depot_measured_supply.rs
+[r4]: ../../testing/manual/agent-runtime-self-playtest.manual.md#micro-depot-operation-validation

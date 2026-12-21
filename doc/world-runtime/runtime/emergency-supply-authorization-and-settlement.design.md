@@ -22,14 +22,14 @@ Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1, O7-REQ-18fe18ca-4920-4f
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001) Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | 仅完整、有效且权威确认的危机授权可进入紧急执行；缺项不产生部分效果。 | [DES-WR-ES-001](#des-wr-es-001) | GAME-018 §6.4 的首版危机政策；blockchain_ops_engineer 的授权合同 | 消费 GAME-018 首版阈值；不改既有治理签名格式。 |
-| [AC-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-001) Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | 仅完整、有效且权威确认的危机授权可进入紧急执行；缺项不产生部分效果。 | [DES-WR-ES-001](#des-wr-es-001) | GAME-018 §6.4 的首版危机政策；blockchain_ops_engineer 的授权合同 | 消费 GAME-018 首版阈值；不改既有治理签名格式。 |
-| [REQ-WR-ES-002](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-002) Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | 冻结资格、需求、范围、资源、政策；等价重排序与重复投递保持结果；漂移原子拒绝。 | [DES-WR-ES-002](#des-wr-es-002) | GAME-018 §6.4 的固定分配政策；runtime_engineer 的提交与资源合同 | 执行 GAME-018 确定性比例/余数规则；首版不使用 lottery。 |
-| [AC-WR-ES-002](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-002) Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | 冻结资格、需求、范围、资源、政策；等价重排序与重复投递保持结果；漂移原子拒绝。 | [DES-WR-ES-002](#des-wr-es-002) | GAME-018 §6.4 的固定分配政策；runtime_engineer 的提交与资源合同 | 执行 GAME-018 确定性比例/余数规则；首版不使用 lottery。 |
-| [REQ-WR-ES-003](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-003) Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | 到期、撤销与续期不迁移旧请求；保留历史且同一需求不重复获益。 | [DES-WR-ES-003](#des-wr-es-003) | runtime_engineer 的时间与恢复；GAME-018 §6.4 的在途处置合同 | 不以新授权修改既有交付或所有权。 |
-| [AC-WR-ES-003](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-003) Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | 到期、撤销与续期不迁移旧请求；保留历史且同一需求不重复获益。 | [DES-WR-ES-003](#des-wr-es-003) | runtime_engineer 的时间与恢复；GAME-018 §6.4 的在途处置合同 | 不以新授权修改既有交付或所有权。 |
-| [REQ-WR-ES-004](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-004) Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | 介入限于声明范围，资格不可交易；交付、存储、结算与 receipt 不可旁路，结果有真实下一步。 | [DES-WR-ES-004](#des-wr-es-004) | runtime_engineer 的物流/结算；viewer_engineer 的投影 | 不代签正式 surface、跨节点与发布验证。 |
-| [AC-WR-ES-004](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-004) Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | 介入限于声明范围，资格不可交易；交付、存储、结算与 receipt 不可旁路，结果有真实下一步。 | [DES-WR-ES-004](#des-wr-es-004) | runtime_engineer 的物流/结算；viewer_engineer 的投影 | 不代签正式 surface、跨节点与发布验证。 |
+| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001) Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | 仅完整、有效且权威确认的危机授权可进入紧急执行；缺项不产生部分效果。 | [DES-WR-ES-001][r1] | GAME-018 §6.4 的首版危机政策；blockchain_ops_engineer 的授权合同 | 消费 GAME-018 首版阈值；不改既有治理签名格式。 |
+| [AC-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-001) Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | 仅完整、有效且权威确认的危机授权可进入紧急执行；缺项不产生部分效果。 | [DES-WR-ES-001][r1] | GAME-018 §6.4 的首版危机政策；blockchain_ops_engineer 的授权合同 | 消费 GAME-018 首版阈值；不改既有治理签名格式。 |
+| [REQ-WR-ES-002](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-002) Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | 冻结资格、需求、范围、资源、政策；等价重排序与重复投递保持结果；漂移原子拒绝。 | [DES-WR-ES-002][r2] | GAME-018 §6.4 的固定分配政策；runtime_engineer 的提交与资源合同 | 执行 GAME-018 确定性比例/余数规则；首版不使用 lottery。 |
+| [AC-WR-ES-002](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-002) Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | 冻结资格、需求、范围、资源、政策；等价重排序与重复投递保持结果；漂移原子拒绝。 | [DES-WR-ES-002][r2] | GAME-018 §6.4 的固定分配政策；runtime_engineer 的提交与资源合同 | 执行 GAME-018 确定性比例/余数规则；首版不使用 lottery。 |
+| [REQ-WR-ES-003](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-003) Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | 到期、撤销与续期不迁移旧请求；保留历史且同一需求不重复获益。 | [DES-WR-ES-003][r3] | runtime_engineer 的时间与恢复；GAME-018 §6.4 的在途处置合同 | 不以新授权修改既有交付或所有权。 |
+| [AC-WR-ES-003](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-003) Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | 到期、撤销与续期不迁移旧请求；保留历史且同一需求不重复获益。 | [DES-WR-ES-003][r3] | runtime_engineer 的时间与恢复；GAME-018 §6.4 的在途处置合同 | 不以新授权修改既有交付或所有权。 |
+| [REQ-WR-ES-004](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-004) Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | 介入限于声明范围，资格不可交易；交付、存储、结算与 receipt 不可旁路，结果有真实下一步。 | [DES-WR-ES-004][r4] | runtime_engineer 的物流/结算；viewer_engineer 的投影 | 不代签正式 surface、跨节点与发布验证。 |
+| [AC-WR-ES-004](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-004) Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | 介入限于声明范围，资格不可交易；交付、存储、结算与 receipt 不可旁路，结果有真实下一步。 | [DES-WR-ES-004][r4] | runtime_engineer 的物流/结算；viewer_engineer 的投影 | 不代签正式 surface、跨节点与发布验证。 |
 
 <a id="es-implementation-baseline"></a>
 ## 3. 当前状态、目标状态与差距
@@ -41,7 +41,7 @@ Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1, O7-REQ-18fe18ca-4920-4f
 | 普通市场/物流 | [报价](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy_support.rs)、[生产排程](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)、[运输](../../../crates/oasis7_runtime/src/world/logistics.rs)、[到达结算](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs)具有其原来的资源校验和事实链。 | 复用真实资源/物流条件；普通运输 receipt 不代表本业务需求已经履行。 |
 | 通用危机/治理 | [CrisisState](../../../crates/oasis7_world_state/src/gameplay_state.rs) 只有普通生命周期；[native tick](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) 和 [builtin crisis](../../../crates/oasis7_builtin_wasm_modules/m5_gameplay_crisis_cycle/src/lib.rs)生产原危机事件；[治理入口](../../../crates/oasis7_runtime/src/world/governance.rs)有 brake/veto。 | 仍缺保供专用最小授权包、需求来源证明与冻结分配，不把这些现有能力升级解释为保供。 |
 | 业务入口/持久状态 | [Action](../../../crates/oasis7_agent_api/src/world_action/action.rs)、[DomainEvent](../../../crates/oasis7_world_state/src/events/domain_event.rs)、[WorldState](../../../crates/oasis7_world_state/src/state.rs)、[bootstrap](../../../crates/oasis7_runtime/src/world/bootstrap_gameplay.rs)及 native/builtin producer 尚不承载本文授权/批次/累计需求/补偿状态。 | 实现 §§5–7 的类型、producer、reducer、receipt、投影及版本兼容。 |
-| 原子发布/恢复 | [publication](../../../crates/oasis7_runtime/src/world/event_processing/publication.rs)已有 prepare → 单次安装，现有 economic/claim/industry 等域保留各自 prepared delta；[persistence](../../../crates/oasis7_runtime/src/world/persistence.rs)提供 snapshot/replay。 | 只接入保供业务 compound delta 与恢复依赖，不增加独立账本服务或重做 TransitionBuffer。 |
+| 原子发布/恢复 | [publication][r5]已有 prepare → 单次安装，现有 economic/claim/industry 等域保留各自 prepared delta；[persistence](../../../crates/oasis7_runtime/src/world/persistence.rs)提供 snapshot/replay。 | 只接入保供业务 compound delta 与恢复依赖，不增加独立账本服务或重做 TransitionBuffer。 |
 | 玩家与验收 | 无本设计专用分配/部分/退出读面及完整验收证据。 | 接通同源 Viewer/API/Agent，按手册分别证明各阶段；文档变更不会升级实现状态。 |
 
 ## 4. 边界与结构
@@ -161,7 +161,7 @@ Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1, O7-REQ-18fe18ca-4920-4f
 
 授权为 `proposed → scheduled → active → draining → closed`，另有 `rejected`；到期/撤销使有效性立即为假，即使物化状态尚未前进。`closed` 只有全部旧义务处置、未用预算解除且申诉终结后成立。批次为 `collecting → frozen → committed`，失败为 `rejected/expired/overflowed`，旧 revision 不可重新打开。请求与承诺的履行阶段独立，部分量按 quantity interval 记录，不能用单一 success 标志覆盖。
 
-所有原子步骤复用 [publication](../../../crates/oasis7_runtime/src/world/event_processing/publication.rs) 的 pure prepare、完整事件绑定和单次 install：先准备授权/需求/承诺、真实库存、路线、存储、escrow、预算、受限使用、费用和 receipt 的完整后继，再算 prospective root 并发布。任一校验、算术、prepare、日志/共识记录安装失败，均保留原状态；不能先改库存后补写业务账本，也不使用事后退款模拟原子性。action preview、实际 apply 与 replay 消费同一业务 reducer。
+所有原子步骤复用 [publication][r5] 的 pure prepare、完整事件绑定和单次 install：先准备授权/需求/承诺、真实库存、路线、存储、escrow、预算、受限使用、费用和 receipt 的完整后继，再算 prospective root 并发布。任一校验、算术、prepare、日志/共识记录安装失败，均保留原状态；不能先改库存后补写业务账本，也不使用事后退款模拟原子性。action preview、实际 apply 与 replay 消费同一业务 reducer。
 
 分配、出发、分段接收和最终付款可以相隔多个 ticks，是多个分别原子的事务；每个阶段均携带原 commitment/quantity interval 和独立 effect id。对账至少满足：原货物 = 来源库存/预留 + 在途/保管 + 已接收/受限使用 + 真实损失；原锁款 = 剩余 escrow + 已支付 + 已退回；服务总需求 ≥ 已履行 + 活跃承诺。到期解除预算时只释放未承担任何旧义务的部分，旧 escrow 不得因新授权到来而重新可花。
 
@@ -183,10 +183,10 @@ checkpoint 包含政策 artifact 引用、授权状态及撤销序、冻结输�
 
 | 场景 | 环境 / 刺激 | 预期响应 / 判定指标 | 验证入口 | 当前范围 |
 | --- | --- | --- | --- | --- |
-| 公平与回放 | 同一政策与冻结集合，重排投递/Map 遍历/节点回放，控制主体拆多请求 | 每主体分配向量和 receipt 一致，分配总量不超冻结供给；隐藏顺序影响为零 | [ES-VERIFY-002](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-002) | 未来验收，未执行。 |
-| 原子与守恒 | 普通制造/保供争资源、并发授权、预算冲突、提交故障、响应丢失 | 失败经济 delta 为零；每费用/数量区间一次；资源/需求/资金对账差为零 | [ES-VERIFY-002](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-002) | 未验证。 |
-| 自动退出 | 边界 tick、撤销/出发/结算竞态，清理延迟，保供覆盖充足但常态未恢复 | 无新增临时效果；旧合同只按已承诺边界结清；不因救助造成自我恢复判定 | [ES-VERIFY-003](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-003) | 未验证。 |
-| 容量与隔离 | 上述各上限及 +1，证据不可取/超预算/落后节点 | 整体明确阻塞、不按先来截断；无关市场继续；各支持节点结果一致 | [ES-VERIFY-004](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-004) | 上限为设计值，无已测吞吐或 SLA。 |
+| 公平与回放 | 同一政策与冻结集合，重排投递/Map 遍历/节点回放，控制主体拆多请求 | 每主体分配向量和 receipt 一致，分配总量不超冻结供给；隐藏顺序影响为零 | [ES-VERIFY-002][r6] | 未来验收，未执行。 |
+| 原子与守恒 | 普通制造/保供争资源、并发授权、预算冲突、提交故障、响应丢失 | 失败经济 delta 为零；每费用/数量区间一次；资源/需求/资金对账差为零 | [ES-VERIFY-002][r6] | 未验证。 |
+| 自动退出 | 边界 tick、撤销/出发/结算竞态，清理延迟，保供覆盖充足但常态未恢复 | 无新增临时效果；旧合同只按已承诺边界结清；不因救助造成自我恢复判定 | [ES-VERIFY-003][r7] | 未验证。 |
+| 容量与隔离 | 上述各上限及 +1，证据不可取/超预算/落后节点 | 整体明确阻塞、不按先来截断；无关市场继续；各支持节点结果一致 | [ES-VERIFY-004][r8] | 上限为设计值，无已测吞吐或 SLA。 |
 
 ## 10. 兼容、迁移与回滚
 
@@ -204,14 +204,14 @@ checkpoint 包含政策 artifact 引用、授权状态及撤销序、冻结输�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001) Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | [DES-WR-ES-001](#des-wr-es-001) | 按首版阈值、权限、预算及新鲜度合取验证；普通波动、缺项和越界无紧急效果。 | [ES-VERIFY-001](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-001)：固定候选的 runtime 状态与资源对账。 | 未来 PR 的测试输出、前后状态与 receipt。 | 尚无专用运行测试，不证明真实危机判据。 |
-| [AC-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-001) Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | [DES-WR-ES-001](#des-wr-es-001) | 按首版阈值、权限、预算及新鲜度合取验证；普通波动、缺项和越界无紧急效果。 | [ES-VERIFY-001](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-001)：固定候选的 runtime 状态与资源对账。 | 未来 PR 的测试输出、前后状态与 receipt。 | 尚无专用运行测试，不证明真实危机判据。 |
-| [REQ-WR-ES-002](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-002) Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | [DES-WR-ES-002](#des-wr-es-002) | 比例/余数分配、跨地点资源计划、冻结/CAS、乱序与换身份不改变公平或复制效果。 | [ES-VERIFY-002](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-002)：确定性 fixture、故障注入与 replay。 | 未来 PR/CI 的分配向量、资源差分与回放结果。 | 不证明经济平衡或规模性能；首版无生产随机性。 |
-| [AC-WR-ES-002](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-002) Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | [DES-WR-ES-002](#des-wr-es-002) | 比例/余数分配、跨地点资源计划、冻结/CAS、乱序与换身份不改变公平或复制效果。 | [ES-VERIFY-002](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-002)：确定性 fixture、故障注入与 replay。 | 未来 PR/CI 的分配向量、资源差分与回放结果。 | 不证明经济平衡或规模性能；首版无生产随机性。 |
-| [REQ-WR-ES-003](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-003) Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | [DES-WR-ES-003](#des-wr-es-003) | 旧请求不迁移、旧已出发义务有限结算，跨授权/接替/竞态保持累计需求。 | [ES-VERIFY-003](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-003)：边界 tick、竞态、部分履行、checkpoint 恢复。 | 未来 PR/CI 的旧新 lineage 与累计履行对账。 | 不证明实际物流退回、跨节点恢复。 |
-| [AC-WR-ES-003](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-003) Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | [DES-WR-ES-003](#des-wr-es-003) | 旧请求不迁移、旧已出发义务有限结算，跨授权/接替/竞态保持累计需求。 | [ES-VERIFY-003](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-003)：边界 tick、竞态、部分履行、checkpoint 恢复。 | 未来 PR/CI 的旧新 lineage 与累计履行对账。 | 不证明实际物流退回、跨节点恢复。 |
-| [REQ-WR-ES-004](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-004) Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | [DES-WR-ES-004](#des-wr-es-004) | 单份 escrow 支撑采购/补偿/配给，物理接收与需求履行无旁路，读面诚实。 | [ES-VERIFY-004](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-004)：同候选 API/Agent/正式 surface 与资源合同组合验收。 | 未来 full-tier 输出、真实浏览器与网络证据。 | 本次未提供实现、玩家或发布证据。 |
-| [AC-WR-ES-004](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-004) Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | [DES-WR-ES-004](#des-wr-es-004) | 单份 escrow 支撑采购/补偿/配给，物理接收与需求履行无旁路，读面诚实。 | [ES-VERIFY-004](../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-004)：同候选 API/Agent/正式 surface 与资源合同组合验收。 | 未来 full-tier 输出、真实浏览器与网络证据。 | 本次未提供实现、玩家或发布证据。 |
+| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001) Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | [DES-WR-ES-001][r1] | 按首版阈值、权限、预算及新鲜度合取验证；普通波动、缺项和越界无紧急效果。 | [ES-VERIFY-001][r9]：固定候选的 runtime 状态与资源对账。 | 未来 PR 的测试输出、前后状态与 receipt。 | 尚无专用运行测试，不证明真实危机判据。 |
+| [AC-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-001) Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | [DES-WR-ES-001][r1] | 按首版阈值、权限、预算及新鲜度合取验证；普通波动、缺项和越界无紧急效果。 | [ES-VERIFY-001][r9]：固定候选的 runtime 状态与资源对账。 | 未来 PR 的测试输出、前后状态与 receipt。 | 尚无专用运行测试，不证明真实危机判据。 |
+| [REQ-WR-ES-002](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-002) Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | [DES-WR-ES-002][r2] | 比例/余数分配、跨地点资源计划、冻结/CAS、乱序与换身份不改变公平或复制效果。 | [ES-VERIFY-002][r6]：确定性 fixture、故障注入与 replay。 | 未来 PR/CI 的分配向量、资源差分与回放结果。 | 不证明经济平衡或规模性能；首版无生产随机性。 |
+| [AC-WR-ES-002](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-002) Trace refs: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7 | [DES-WR-ES-002][r2] | 比例/余数分配、跨地点资源计划、冻结/CAS、乱序与换身份不改变公平或复制效果。 | [ES-VERIFY-002][r6]：确定性 fixture、故障注入与 replay。 | 未来 PR/CI 的分配向量、资源差分与回放结果。 | 不证明经济平衡或规模性能；首版无生产随机性。 |
+| [REQ-WR-ES-003](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-003) Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | [DES-WR-ES-003][r3] | 旧请求不迁移、旧已出发义务有限结算，跨授权/接替/竞态保持累计需求。 | [ES-VERIFY-003][r7]：边界 tick、竞态、部分履行、checkpoint 恢复。 | 未来 PR/CI 的旧新 lineage 与累计履行对账。 | 不证明实际物流退回、跨节点恢复。 |
+| [AC-WR-ES-003](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-003) Trace refs: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1 | [DES-WR-ES-003][r3] | 旧请求不迁移、旧已出发义务有限结算，跨授权/接替/竞态保持累计需求。 | [ES-VERIFY-003][r7]：边界 tick、竞态、部分履行、checkpoint 恢复。 | 未来 PR/CI 的旧新 lineage 与累计履行对账。 | 不证明实际物流退回、跨节点恢复。 |
+| [REQ-WR-ES-004](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-004) Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | [DES-WR-ES-004][r4] | 单份 escrow 支撑采购/补偿/配给，物理接收与需求履行无旁路，读面诚实。 | [ES-VERIFY-004][r8]：同候选 API/Agent/正式 surface 与资源合同组合验收。 | 未来 full-tier 输出、真实浏览器与网络证据。 | 本次未提供实现、玩家或发布证据。 |
+| [AC-WR-ES-004](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#ac-wr-es-004) Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3 | [DES-WR-ES-004][r4] | 单份 escrow 支撑采购/补偿/配给，物理接收与需求履行无旁路，读面诚实。 | [ES-VERIFY-004][r8]：同候选 API/Agent/正式 surface 与资源合同组合验收。 | 未来 full-tier 输出、真实浏览器与网络证据。 | 本次未提供实现、玩家或发布证据。 |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -256,3 +256,13 @@ checkpoint 包含政策 artifact 引用、授权状态及撤销序、冻结输�
 授权明确独立 reviewer；该 reviewer 的控制主体与供应方、受益方和分配执行方分离。受影响主体在分配结果提交后 120 ticks 内登记复核，登记不恢复资格或退款；超过受理后 120 ticks 尚未裁决的争议部分为 `review_blocked`，无争议部分继续。裁决消费 exact-bound 治理批准，只可确认结果或取消尚未交付分配并解除对应占用；不改写既有接收、使用或 receipt，不以该免费路径创建无来源的补偿资金。
 
 受限电力启动的真实 recipe job 同时保存原世界绑定。新消费和原始启动事件均比较当前世界绑定；已经在制的 job 迁入其他世界时不自动完成，也不能通过原始 `RecipeCompleted` 兑付物料，原 job 与占用保留，等待在原世界继续或由既有恢复 authority 处理。普通历史 job 的空来源保持原序列化与完成语义。
+
+[r1]: #des-wr-es-001
+[r2]: #des-wr-es-002
+[r3]: #des-wr-es-003
+[r4]: #des-wr-es-004
+[r5]: ../../../crates/oasis7_runtime/src/world/event_processing/publication.rs
+[r6]: ../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-002
+[r7]: ../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-003
+[r8]: ../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-004
+[r9]: ../../testing/manual/emergency-supply-system-acceptance.manual.md#es-verify-001

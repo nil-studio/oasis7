@@ -18,7 +18,7 @@
 <a id="rd01-activation"></a>
 ## RD01：同版接受、激活与开工顺序
 
-承接 [AC-RD-01](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-01)；目标：[激活与首次工作](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-charter-activation)。Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
+承接 [AC-RD-01](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-01)；目标：[激活与首次工作][r1]。Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。
 
 **输入与刺激。** 用共同 fixture 的 scope、角色/工作单元、精确来源、费用和 RD 管辖取得只读 quote `Q`；各必需方接受相同条款。实际提交激活得到 `T`，再通过源工作消费者开工。分别保留同 tick 不同 canonical 顺序，以及全部时间边界的前一 tick、边界 tick；checked 运算溢出作独立负例。
 
@@ -52,7 +52,7 @@
 <a id="rd03-handoff"></a>
 ## RD03：关闭交接与真实工业许可消费者
 
-承接 [AC-RD-03](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-03)；目标：[冻结交接](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-distribution-handoff)、[直接消费者](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-consumers)。Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905, O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47。
+承接 [AC-RD-03](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-03)；目标：[冻结交接](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-distribution-handoff)、[直接消费者][r2]。Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905, O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47。
 
 **输入与刺激。** 在同一候选中完成真实源工作，保留未开始、成功、失败及结果未知单元。由实际关闭/交接入口产生原目录与 notice，再经实际工业提案、许可激活、首次建池、合法正式用量与付款消费者读取；不得手填一个 `handoff_ready` 或导入伪 pool JSON 代替生产链。许可自身的条款、准入、收费、开放与恢复同时按[许可验收手册](industrial-license-and-royalty-settlement.manual.md)验证。
 
@@ -120,7 +120,7 @@
 <a id="rd06-recovery"></a>
 ## RD06：真实费用、容量、旧预算与持久恢复
 
-承接 [AC-RD-06](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-06)；目标：[资源保护](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-resources)、[组合上界](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-capacity)、[原请求恢复](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-recovery)。Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905, O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47。
+承接 [AC-RD-06](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-06)；目标：[资源保护](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-resources)、[组合上界][r3]、[原请求恢复](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-recovery)。Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905, O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47。
 
 ### 费用与完整闭包
 
@@ -146,7 +146,7 @@
 
 ### 容量与集中输入
 
-原128+64+48+16KiB的raw相加不足以证明256KiB完整输入，现按[修正wire分配](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-capacity)及RD10检验：current body96KiB、普通已编码action24KiB、完整ctx/outer15KiB；下一epoch先有≤8KiB compact head，已编码activation action≤112KiB。ModuleCommandEnvelope.payload与ModuleCallInput.action/state的嵌套Vec整数数组均实际encode，不能漏一层。输出完整new_state/effect/emit/outer合计亦≤256KiB；签署/证明子上限不保证能同时用满。
+原128+64+48+16KiB的raw相加不足以证明256KiB完整输入，现按[修正wire分配][r3]及RD10检验：current body96KiB、普通已编码action24KiB、完整ctx/outer15KiB；下一epoch先有≤8KiB compact head，已编码activation action≤112KiB。ModuleCommandEnvelope.payload与ModuleCallInput.action/state的嵌套Vec整数数组均实际encode，不能漏一层。输出完整new_state/effect/emit/outer合计亦≤256KiB；签署/证明子上限不保证能同时用满。
 
 每案仍完整16方×2阶段×16证据=512项、名册64、工作32、收益槽8；raw96KiB内分额为48/12/4/8/2/16KiB加6KiB余量。第511项后，最后一方最后一个合法槽仍有完整空间和费用。原terms/render、接受/mandate、原256byte引用/正文和旧epoch仍按原audience可取回；不能截断源证明、少计epoch或只留不可解析hash来达标。当前body仅紧凑索引，不把四份current case或无限历史塞进一份invoke。
 
@@ -167,7 +167,7 @@ closure128次的实际对象清单为原108项加一次CompactClosedEpoch共109�
 <a id="rd07-reading"></a>
 ## RD07：Viewer、API 与 Agent 的同义只读体验
 
-承接 [AC-RD-07](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-07)；消费政策 §7 和 [直接消费者](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-consumers)。Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905, O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47。
+承接 [AC-RD-07](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-07)；消费政策 §7 和 [直接消费者][r2]。Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905, O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47。
 
 **输入与刺激。** 使用前述实际案例的同一权威快照/来源版本与同一 audience，分别读取正式 Viewer、API 和 Agent 观察。覆盖未激活、已开工、无发现、部分来源未明、交接受阻、未有收入、已有 E/未付、实际到账、转让后、程序中、硬尾部及恢复未知。入口不存在就标未覆盖，不用 mock UI 或另一入口截图代签。
 
@@ -187,7 +187,7 @@ closure128次的实际对象清单为原108项加一次CompactClosedEpoch共109�
 <a id="rd08-organizations"></a>
 ## RD08：组织、多方与当前代表的完整形成
 
-承接 [AC-RD-08](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-08)及[激活共同合同](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-charter-activation)。固定同候选真实ordinary组织登记/签署附件、原完整批准/当前mandate、自然与组织principal、个人Agent/资产source owner、全部实际费用payer和RD管辖/随机。
+承接 [AC-RD-08](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-08)及[激活共同合同][r1]。固定同候选真实ordinary组织登记/签署附件、原完整批准/当前mandate、自然与组织principal、个人Agent/资产source owner、全部实际费用payer和RD管辖/随机。
 
 **正向。** 组织O与自然P/Q合作；O实际使用个人S的Agent或资源时，S是另一个必需接受主体。加入真实当前holder及两个费用payer，按集合并集形成≤16的完整必需方；可以一主体兼多角色，但组织O与自然S不能合并。每个零收益方明确接受0，原8槽和sum10000不变。先完整接受、实际Activate，再经真实source Begin/结果；所有本金/费用与当前授权由原原件独立核对，不能仅用common validator的accepted标志。
 
@@ -219,7 +219,7 @@ closure128次的实际对象清单为原108项加一次CompactClosedEpoch共109�
 <a id="rd10-encoded-capacity"></a>
 ## RD10：完整canonical封套、512证据与真实闭合预算
 
-承接 [AC-RD-10](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-10)、[完整容量](../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-capacity)。这项同时要求**结构可编码**和真实候选可消费，分层报告，不能把静态字节算术变业务通过。
+承接 [AC-RD-10](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-10)、[完整容量][r3]。这项同时要求**结构可编码**和真实候选可消费，分层报告，不能把静态字节算术变业务通过。
 
 ### 独立编码与负例
 
@@ -305,3 +305,7 @@ actual费用按真实完整input/output与effect/emit/new_state计算；output_b
 compact、历史保留或当前编码失败只有已证NotCommitted才断言原世界不变；Committed读回完整原件/费用和精确head；StatusUnknown fence整个旧World的写/tick/save/依赖派发并恢复原候选。回滚/停用仍须读原v1/后继历史和drain旧责任，不能以新codec无法解释为由吞原证据、款项或接受。
 
 独立结论分别报告：静态算术/完整嵌套编码形状、真实schema与业务合同、同根两消费者/持久恢复、处理容量和真人理解。当前设计只提供规则与方法；这些范围均需实际候选证据才能标已验证。
+
+[r1]: ../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-charter-activation
+[r2]: ../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-consumers
+[r3]: ../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-capacity

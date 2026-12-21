@@ -10,7 +10,7 @@ Trace refs：沿用 [AC-DCS-002](../../product/world-infrastructure/distributed-
 
 ## 恢复优化与后续验证边界
 
-当前 native restore 复用已认证 current/parent Result envelope 的既有有界节点材料，仍核对内容摘要、完整根和最终 head；冷恢复新 RPC 从 777 次降至 6 次，协议期限不变。Business Index 的 257 个空树哈希只依赖固定 codec 与深度，进程内只构建一次；不缓存业务根、对象权威或资格，全部根与证明校验仍逐次执行。完整版本、构建和 CI 结果由 [PR #4683](https://github.com/nil-studio/oasis7/pull/4683)承载。
+当前 native restore 复用已认证 current/parent Result envelope 的既有有界节点材料，仍核对内容摘要、完整根和最终 head；冷恢复新 RPC 从 777 次降至 6 次，协议期限不变。Business Index 的 257 个空树哈希只依赖固定 codec 与深度，进程内只构建一次；不缓存业务根、对象权威或资格，全部根与证明校验仍逐次执行。完整版本、构建和 CI 结果由 [PR #4683][r1]承载。
 
 原生历史读取适配器完整代理既有内容缓存读取与回填，维持共享 64 MiB/16384 项及局部 16 MiB/4096 项上限。读取持久 publication 的 proof 时，每次先按原私有路径和 no-follow/64 MiB 限额读取当前完整文件，再用域分离 BLAKE3 与长度绑定解析 memo；冷 miss 保留完整 CBOR 预算与字段解码，hit 仍核对所请求的位置。memo 仅保留未受信任的解析 proof，最多 256 项和 16 MiB 序列化权重（不是精确堆上限）；不保留 material、authority、Qualified 或失败结论。签名、权限、opaque cursor、历史与切面校验每次照常执行，文件篡改、删除或权限变化不能被旧缓存掩盖。
 
@@ -21,7 +21,7 @@ fixture v87 / production v30 / endpoint release v14 的普通提交/重启、完
 
 ## 冷证明路径读取与部署边界
 
-[代码 PR #4683](https://github.com/nil-studio/oasis7/pull/4683) 已合入 main，本节新路径 RPC 与 runtime 已可在源码中取得；这不表示部署已启用。仅在核实实际已部署的 P/R 端点与节点工件均包含该改动且版本匹配后，下面的运行合同才适用。长历史场景的最新候选、实际验证结果与历史失败处置由该 PR 的验证记录承载，本文旧版“待重测/待验”记录不用于判断当前候选，也不代签其他 TODO、最终 CI、真实部署或整套验收。
+[代码 PR #4683][r1] 已合入 main，本节新路径 RPC 与 runtime 已可在源码中取得；这不表示部署已启用。仅在核实实际已部署的 P/R 端点与节点工件均包含该改动且版本匹配后，下面的运行合同才适用。长历史场景的最新候选、实际验证结果与历史失败处置由该 PR 的验证记录承载，本文旧版“待重测/待验”记录不用于判断当前候选，也不代签其他 TODO、最终 CI、真实部署或整套验收。
 
 冷路径使用有界只读路径 RPC，单条路径最多 257 个节点，沿用原单节点与 64 MiB 总字节限制；每次远端取路径仍验证双端签名上下文、minimum、完整 root/key 路径及合法 absence，缺节点不能充当不存在。验证成功后只回填原有界内容缓存，不缓存资格或负面判定；原 SDK 30 秒及 RPC 期限不变。本机同版本场景验证不能作为生产 SLO。
 
@@ -29,7 +29,7 @@ fixture v87 / production v30 / endpoint release v14 的普通提交/重启、完
 
 ## 本机正式入口验收边界与历史基线
 
-本机代码与管理基础设施已随 [#4683](https://github.com/nil-studio/oasis7/pull/4683)（`da890a9125a435969b82f5a14ab3c9143cc0690e`）合入，文档出处见 [#4721](https://github.com/nil-studio/oasis7/pull/4721) / [#4736](https://github.com/nil-studio/oasis7/pull/4736)。2026-10-14 期间的逐轮串行测试计数、耗时与临时路径记录已冻结于历史提交 [`1b6cb1a0`](https://github.com/nil-studio/oasis7/blob/1b6cb1a019f0bf2fcd7e47f986f43fb4131db9cb/doc/p2p/blockchain/persistent-world-node-lifecycle.runbook.md)（其中仅记录于该版本的独有本机样本范围与限制，如受保护 provider 为本机协议模拟、C10/70 次长期历史为 debug harness + release 端点组合等，以该固定 Git 版本为准，不再在正文维护无法取回的 `/tmp/...` 路径）。
+本机代码与管理基础设施已随 [#4683][r1]（`da890a9125a435969b82f5a14ab3c9143cc0690e`）合入，文档出处见 [#4721](https://github.com/nil-studio/oasis7/pull/4721) / [#4736](https://github.com/nil-studio/oasis7/pull/4736)。2026-10-14 期间的逐轮串行测试计数、耗时与临时路径记录已冻结于历史提交 [`1b6cb1a0`](https://github.com/nil-studio/oasis7/blob/1b6cb1a019f0bf2fcd7e47f986f43fb4131db9cb/doc/p2p/blockchain/persistent-world-node-lifecycle.runbook.md)（其中仅记录于该版本的独有本机样本范围与限制，如受保护 provider 为本机协议模拟、C10/70 次长期历史为 debug harness + release 端点组合等，以该固定 Git 版本为准，不再在正文维护无法取回的 `/tmp/...` 路径）。
 
 本手册现行操作边界保留以下核心不变量：
 - 同版本 P/R 恢复、单副本失联只读、健康集合转换与失败关闭均以固定 C0、原请求身份及独立双端资格核对为准；外部 effect 派发仅接受 Qualified outbox 中明确的 target 与 receiver contract 摘要，本机账本不授予资格，外部回执独立于 World receipt。
@@ -63,11 +63,11 @@ fixture v87 / production v30 / endpoint release v14 的普通提交/重启、完
 
 ## 历史独立评审追溯
 
-2026-10-13 至 2026-10-15 针对 [#4683](https://github.com/nil-studio/oasis7/pull/4683) 的逐轮独立源码评审、文件 SHA-256 与临时日志记录已冻结于历史提交 [`1b6cb1a0`](https://github.com/nil-studio/oasis7/blob/1b6cb1a019f0bf2fcd7e47f986f43fb4131db9cb/doc/p2p/blockchain/persistent-world-node-lifecycle.runbook.md) 及原 PR/评审记录（文档出处见 #4721/#4736）。评审不替代实际组合、真实部署或独立故障域验收。
+2026-10-13 至 2026-10-15 针对 [#4683][r1] 的逐轮独立源码评审、文件 SHA-256 与临时日志记录已冻结于历史提交 [`1b6cb1a0`](https://github.com/nil-studio/oasis7/blob/1b6cb1a019f0bf2fcd7e47f986f43fb4131db9cb/doc/p2p/blockchain/persistent-world-node-lifecycle.runbook.md) 及原 PR/评审记录（文档出处见 #4721/#4736）。评审不替代实际组合、真实部署或独立故障域验收。
 
 ## 端点服务与旧工程配置
 
-`oasis7_durability_endpoint` 同时提供旧 `replicated_durability_prerequisite` 工程协议和本轮 formal native profile 的独立持钥进程。正式 Node 通过经过校验的外部 C0、manifest v2 和完整初始物料运行；恢复必须具有原恢复权限和受保护端点证据。端点不生成世界、密钥或信任材料。正式配置及运行入口见 [本机节点生命周期 runbook](local-node-lifecycle.runbook.md)。下面保留的配置片段仅说明旧工程协议，不能用作正式信任锚或正式开放证据。
+`oasis7_durability_endpoint` 同时提供旧 `replicated_durability_prerequisite` 工程协议和本轮 formal native profile 的独立持钥进程。正式 Node 通过经过校验的外部 C0、manifest v2 和完整初始物料运行；恢复必须具有原恢复权限和受保护端点证据。端点不生成世界、密钥或信任材料。正式配置及运行入口见 [本机节点生命周期 runbook][r2]。下面保留的配置片段仅说明旧工程协议，不能用作正式信任锚或正式开放证据。
 
 构建、运行入口：
 
@@ -153,7 +153,7 @@ fetch requester 正名为 `--replication-fetch-requester-public-key`；wrapper/o
 
 `RuntimeMembershipApplicationView::startup_projection` 只报告配置角色和启动 registry 来源。当前没有安全 runtime install acknowledgement，`supports_safe_runtime_update=false`，`applied_consensus_membership=None`。治理有效不能显示为 BFT 已采用。现已提供 `validator list/status/wait/watch` 诊断入口，使用现有 `OASIS7_WORLD_SERVICE_ENDPOINT`、`PUBLIC_KEY`、`WORLD_ID`、`GENESIS_DIGEST`、`SCOPE`（必须 public）和 `READ_PRIVATE_KEY` 配置，所有字段采用 `OASIS7_WORLD_SERVICE_` 前缀。服务支持已独立证明的正式 public projection；guarded pinned history 只作为显式工程诊断，必须使用 `--allow-controlled-prerequisite`，默认客户端仍拒绝工程 profile。未知 capability/profile 明确拒绝，不读取本地 registry 冒充正式视图。
 
-watch 为有界、只在 commit 变化时输出的 snapshot polling。`--cursor` 是 minimum CommitRef，不保证重放所有中间转换；`first_observed_in_this_run` 与实际首次生效位置区分，后者未证明时为 null。公开 candidate 只包含白名单字段，不返回 operator owner 或自由文本 revocation reason；原 WorldService projection 的私有字段过滤保留。旧 guarded 客户端遇到新的 capability 枚举可能 fail closed，本轮未交付版本协商。独立 node init/start/status/stop 已接通 compatibility observer、formal public observer 和只读 full-state sync；具体身份、grant 与 ready 边界见 [本机节点生命周期 runbook](local-node-lifecycle.runbook.md)。
+watch 为有界、只在 commit 变化时输出的 snapshot polling。`--cursor` 是 minimum CommitRef，不保证重放所有中间转换；`first_observed_in_this_run` 与实际首次生效位置区分，后者未证明时为 null。公开 candidate 只包含白名单字段，不返回 operator owner 或自由文本 revocation reason；原 WorldService projection 的私有字段过滤保留。旧 guarded 客户端遇到新的 capability 枚举可能 fail closed，本轮未交付版本协商。独立 node init/start/status/stop 已接通 compatibility observer、formal public observer 和只读 full-state sync；具体身份、grant 与 ready 边界见 [本机节点生命周期 runbook][r2]。
 
 每次成员读取使用 OS 随机生成的 32-byte observation nonce；调用者与服务签名都绑定包含该 nonce 的原始查询。旧响应不能用于新的查询。没有有效 registry 时，治理有效性保持 unknown/null，不解释为确定的未生效。
 
@@ -163,10 +163,10 @@ watch 为有界、只在 commit 变化时输出的 snapshot polling。`--cursor`
 
 | 范围 | 验收与后续边界 |
 | --- | --- |
-| 已合入本机代码（[#4683](https://github.com/nil-studio/oasis7/pull/4683)） | 健康 durable set 的双安装激活、跨 epoch Normal 读取、原 operation 故障续做；Package stage/promote 与真实失败启动回滚；对应 PR 的 required CI。 |
+| 已合入本机代码（[#4683][r1]） | 健康 durable set 的双安装激活、跨 epoch Normal 读取、原 operation 故障续做；Package stage/promote 与真实失败启动回滚；对应 PR 的 required CI。 |
 | 未完成整体验收 | C01—C20、O01—O19、U01—U10 在真实部署环境中的剩余故障交错、物理故障域与平台组合，以及已明确 blocked 的正式 Skill/executor 自主试玩。历史本机场景保留原版本范围，不外推为完整部署通过。 |
 
-[#4683](https://github.com/nil-studio/oasis7/pull/4683) 已完成上述本机代码与管理基础设施合入（文档出处见 #4721/#4736；2026-10-14 期间的一次性快速合入许可仅适用于当次提交，不适用于当前变更）。合入不表示整套部署方案、生产故障域或完整 formal 玩法验收已完成；未实现的 BFT signer/成员写动作继续明确拒绝，不能以本地配置冒充生效。历史 2026-10-14 的 `site/skills/oasis7.md` 静态预检（见固定提交 `1b6cb1a0`）仅针对私有本机 LocalProvider 世界，不代签正式网络自主试玩。
+[#4683][r1] 已完成上述本机代码与管理基础设施合入（文档出处见 #4721/#4736；2026-10-14 期间的一次性快速合入许可仅适用于当次提交，不适用于当前变更）。合入不表示整套部署方案、生产故障域或完整 formal 玩法验收已完成；未实现的 BFT signer/成员写动作继续明确拒绝，不能以本地配置冒充生效。历史 2026-10-14 的 `site/skills/oasis7.md` 静态预检（见固定提交 `1b6cb1a0`）仅针对私有本机 LocalProvider 世界，不代签正式网络自主试玩。
 
 ## 本机验证命令
 
@@ -183,3 +183,6 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_wasm_executor --features wasmtime
 distfs CI 原 library 测试与 clippy 保留，并包含 endpoint binary。协议故障注入覆盖实际文件同步/rename 边界；多进程测试覆盖独立端点、原身份查询、退出/重启和断连。SIGKILL/进程退出不能证明磁盘断电或真实跨故障域隔离。完整正式游戏路径后续仍须按开发规范执行适用的实际自主试玩与环境验收。
 
 2026-10-12 本机记录：最终端点 canonical 命令通过（library 109 passed / 4 ignored，binary 2 passed）；实际 runtime/Wasmtime 组合测试通过（7 passed / 1 ignored，ignored 为由测试启动的 SIGKILL helper）；WASM executor 30 passed / 1 ignored。此前 runtime 组合测试发现旧 schema-v2 拒绝断言失效及两次轮询等待超时；断言已按新增 v2 支持修正，协调器补充最后 reconciliation error 诊断，避免重负载并行运行后完整组合通过。等待超时的根因尚未独立证实，不能把单次通过解释为已消除所有时序风险。
+
+[r1]: https://github.com/nil-studio/oasis7/pull/4683
+[r2]: local-node-lifecycle.runbook.md

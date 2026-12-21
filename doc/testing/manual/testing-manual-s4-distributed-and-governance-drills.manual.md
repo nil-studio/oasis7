@@ -59,7 +59,7 @@ Node 的 loopback UDP/TCP 用例验证真实 worker、remote signer service 和�
 
 ```bash
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_proto --lib distributed_bft::v3 -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test --locked -p oasis7_formal_protocol --lib header_handoff -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test --locked -p oasis7_formal_bft --lib header_handoff -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib header_certificate_v3_tests -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_read -- --test-threads=1
 ```
@@ -90,7 +90,7 @@ Trace refs: `O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46`; `O7-REQ-0bb14512-622e
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_read -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib header_prefix_namespace -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_bft_header_cli -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test --locked -p oasis7_formal_protocol --lib header_prefix -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test --locked -p oasis7_formal_bft --lib header_prefix -- --test-threads=1
 ```
 
 Require actual selected tests. The durable cases execute a nonempty private action and three real certified World heights, then reread exact historical World ticks/semantic roots/result roots after GC with no external reader. Five independent child-process SIGKILL seams cover initialization staging, reservation staging, pins, intent and record link; recovery must preserve original bytes and exclusive format claims. A different valid QC round for the same header must authenticate as a public prefix yet fail to replace the original pending private record. Missing H receipts, missing per-height pins and corrupt Snapshots must reject both verify and import without repair. The retention callback case separately exercises real CAS pin publication followed by an initialization error, exact original intent recovery and rejection of a different H binding; it is not an extra process-kill test.
@@ -138,7 +138,7 @@ For first use, run `bft-header node --config ABS --print-binding` without `--act
 
 三个外部 pin 必须取自绑定同一 world/H/policy 的原独立部署授权或受保护保留记录，不能从当前候选提取作为“独立”参数。C0 checkpoint pin 不等于 H checkpoint digest 或 initial activation digest。SDK 返回的 preparation 仅表示配置一致性；host 进一步复用原 Node preparation，恢复实际 H 闭包并对照原 binding/material/schedule。该命令和 `--print-binding` 一样可能初始化或恢复私有 Node ledger/namespace，即使后续 source 对照失败也不能声称零文件副作用。它不启动 provider、不提交更新、不签写或服务；输出固定 `current_ready=false`、`renewal_ready=false`。C0→H 完整 lineage、当前 status、可信 protected time 与安装恢复尚非本入口的验收结果。
 
-本切片检查：`env -u RUSTC_WRAPPER cargo test --locked -p oasis7_formal_protocol --lib checkpoint_trust -- --test-threads=1`、`env -u RUSTC_WRAPPER cargo test --locked -p oasis7_game_client --lib checkpoint_trust -- --test-threads=1`，并运行本节真实 shipping Node CLI 用例 `wire3_formal_read_shipping_node_cli_commits_private_input_via_native_provider`。后者在启动 provider 前消费完整新配置，核对外部 policy/binding/C0 错配、改 source 后重算摘要、过期上界、版本、旧入口拒新配置、实际 schedule 错配和修正后重读；不能用这些配置准备断言代签当前用途或 #5525 的完成。
+本切片检查：`env -u RUSTC_WRAPPER cargo test --locked -p oasis7_formal_bft --lib checkpoint_trust -- --test-threads=1`、`env -u RUSTC_WRAPPER cargo test --locked -p oasis7_game_client --lib checkpoint_trust -- --test-threads=1`，并运行本节真实 shipping Node CLI 用例 `wire3_formal_read_shipping_node_cli_commits_private_input_via_native_provider`。后者在启动 provider 前消费完整新配置，核对外部 policy/binding/C0 错配、改 source 后重算摘要、过期上界、版本、旧入口拒新配置、实际 schedule 错配和修正后重读；不能用这些配置准备断言代签当前用途或 #5525 的完成。
 
 | Node config fields | Contract |
 | --- | --- |
@@ -213,7 +213,7 @@ env -u RUSTC_WRAPPER cargo test --locked -p oasis7_protected_bft --lib protected
 合同见 [des-p2p-formal-bft-read-handoff-v1][r1]。本切片只验证由外部固定 H 与 H+1 block ID 选择的历史读取，不把工程 V2 历史或服务自报 head 升级为正式信任。
 
 ```bash
-env -u RUSTC_WRAPPER cargo test -p oasis7_formal_protocol --lib bft:: -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test -p oasis7_formal_bft --lib -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_world_service --lib formal_bft -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_read::tests -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_dependencies::tests -- --test-threads=1
@@ -231,7 +231,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_game_client --lib bft_transport_tests 
 沿用上述正式交接合同，额外运行：
 
 ```bash
-env -u RUSTC_WRAPPER cargo test -p oasis7_formal_protocol --lib prefix_tests -- --nocapture
+env -u RUSTC_WRAPPER cargo test -p oasis7_formal_bft --lib prefix_tests -- --nocapture
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib governance_bft_parent -- --nocapture
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_prefix -- --nocapture
 ```
