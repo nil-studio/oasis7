@@ -139,7 +139,7 @@ class CiControlPlaneLockTests(unittest.TestCase):
             ("Chore", ".github/workflows/rust-cache.yml", "# updated cache maintenance\n", "none"),
             ("Chore", ".github/workflows/_reusable-rust-ordinary-builds.yml", "# updated reusable\n", "none"),
             ("Chore", ".github/actions/setup/action.yml", "name: setup-v2\n", "none"),
-            ("Chore", "scripts/governance/ci_baseline/cost_telemetry.py", "# telemetry helper\n", "none"),
+            ("Chore", "scripts/governance/ci_baseline/tier2_live_bridge.py", "# tier2 bridge helper\n", "none"),
         )
         for idx, (slice_type, rel_path, content, allowed) in enumerate(clean_cases):
             with self.subTest(slice_type=slice_type, rel_path=rel_path):
