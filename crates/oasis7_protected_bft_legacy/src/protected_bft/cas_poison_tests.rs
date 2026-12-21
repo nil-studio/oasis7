@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_consensus::tendermint_v1::{
+use oasis7_consensus_tendermint::tendermint_v1::{
     BftConsensusMachineV1, BftHeightProposerScheduleV1, BftProposalIntentV1,
 };
 

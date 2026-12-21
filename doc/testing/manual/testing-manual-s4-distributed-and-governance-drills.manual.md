@@ -36,7 +36,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_proto --lib distributed_bft::v2 -- --t
 env -u RUSTC_WRAPPER cargo test -p oasis7_consensus_tendermint --lib tendermint_v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib governance_bft_parent -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib candidate_projection -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test -p oasis7_protected_bft --lib protected_bft_v2 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test -p oasis7_protected_bft_legacy --lib protected_bft_v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib node_bft_v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib driver_bft_v2 -- --test-threads=1
 ```

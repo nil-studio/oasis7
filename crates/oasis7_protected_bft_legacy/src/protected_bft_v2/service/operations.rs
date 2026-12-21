@@ -684,7 +684,7 @@ impl BftSignerServiceV2 {
 
     pub(super) fn signing_key_for_active_set(
         &self,
-        set: &oasis7_consensus::tendermint_v2::BftValidatorSetV2,
+        set: &oasis7_consensus_tendermint::tendermint_v2::BftValidatorSetV2,
     ) -> Result<&dyn BftSigningKeyHandleV2, BftSignerErrorV2> {
         let validator = set
             .validator(&self.binding.local_validator_id)

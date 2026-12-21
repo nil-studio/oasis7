@@ -1,6 +1,6 @@
 use ed25519_dalek::{Signer, SigningKey};
 use oasis7_bft_protocol::v2::{BftCommitCertificateV2, BftProposalV2, BftVoteV2};
-use oasis7_consensus::tendermint_v2::BftProposalIntentV2;
+use oasis7_consensus_tendermint::tendermint_v2::BftProposalIntentV2;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::binding::{BftSignerBindingV2, BftSignerErrorV2, invalid};
@@ -51,7 +51,7 @@ pub(crate) enum BftSignerCommandV2 {
     },
     SignVote {
         expected_revision: u64,
-        intent: Box<oasis7_consensus::tendermint_v2::BftVoteIntentV2>,
+        intent: Box<oasis7_consensus_tendermint::tendermint_v2::BftVoteIntentV2>,
     },
     AppendCommittedCertificate {
         expected_revision: u64,
