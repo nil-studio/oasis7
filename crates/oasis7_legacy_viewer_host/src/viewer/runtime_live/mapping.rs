@@ -5,7 +5,7 @@ use super::power_projection::runtime_storage_power_statuses;
 use super::support::{
     FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID, formal_release_default_seed_location_for_pos,
 };
-use crate::geometry::space_distance_cm;
+use crate::geometry::{GeoPos, space_distance_cm};
 #[cfg(test)]
 use crate::runtime::RejectReason as RuntimeRejectReason;
 use crate::runtime::{
@@ -23,6 +23,7 @@ use oasis7_simulator::{
     Agent, AgentActivityProjectionV1, AgentExecutionDebugContext, Factory, Location, ResourceOwner,
     WorldConfig, WorldEventKind, WorldModel,
 };
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 #[path = "mapping_events.rs"]
@@ -91,33 +92,16 @@ pub(super) fn runtime_state_to_simulator_model(
     let runtime_power_statuses = runtime_storage_power_statuses(state);
 
     for (agent_id, cell) in &state.agents {
-        let pos = cell.state.pos;
-        let seeded_location = seed
-            .agents
-            .get(agent_id)
-            .and_then(|agent| model.locations.get(&agent.location_id))
-            .filter(|location| location.pos == pos);
-        // A seed map key can differ from the embedded location ID. Keep the
-        // first row at each ID, including rows added for earlier agents.
-        let location_id = if let Some(location) = seeded_location
-            && model.locations.contains_key(&location.id)
-        {
-            location.id.clone()
-        } else if let Some(location) = seeded_location
-            .cloned()
-            .or_else(|| seed_location_for_runtime_agent(sidecar, agent_id, pos))
-        {
-            let id = location.id.clone();
-            model.locations.entry(id.clone()).or_insert(location);
-            id
-        } else {
-            let id = location_id_for_pos(pos);
-            model
-                .locations
-                .entry(id.clone())
-                .or_insert_with(|| Location::new(id.clone(), format!("runtime-{id}"), pos));
-            id
-        };
+        let (location_id, new_location) = resolve_runtime_location(
+            sidecar,
+            seed_model,
+            agent_id,
+            cell.state.pos,
+            &model.locations,
+        );
+        if let Some(location) = new_location {
+            model.locations.insert(location_id.clone(), location);
+        }
 
         let mut agent = Agent::new(agent_id.clone(), location_id, cell.state.pos);
         agent.body = cell.state.body.clone();
@@ -176,46 +160,102 @@ pub(super) fn runtime_state_to_simulator_model(
     model
 }
 
-/// Follow the same first-insertion rule as runtime_state_to_simulator_model.
-/// A location stake may belong to the seed, a sidecar location, or a location
-/// synthesized by the first Runtime agent at that position.
+/// Resolve the agent's canonical ID before checking whether a row is needed.
+/// An added row is always stored by its embedded ID, so remembering its
+/// position alone suffices to follow a previously dangling seed reference.
+fn runtime_location_source<'a>(
+    sidecar: &RuntimeLlmSidecar,
+    seed: Option<&'a WorldModel>,
+    id: &str,
+    pos: GeoPos,
+    added_pos: impl Fn(&str) -> Option<GeoPos>,
+) -> (String, Option<Cow<'a, Location>>) {
+    if let Some(model) = seed
+        && let Some(agent) = model.agents.get(id)
+    {
+        let key = &agent.location_id;
+        match model.locations.get(key) {
+            Some(location) if location.pos == pos => {
+                return (location.id.clone(), Some(Cow::Borrowed(location)));
+            }
+            None if added_pos(key) == Some(pos) => return (key.clone(), None),
+            _ => {}
+        }
+    }
+    if let Some(location) = seed_location_for_runtime_agent(sidecar, id, pos) {
+        return (location.id.clone(), Some(Cow::Owned(location)));
+    }
+    (location_id_for_pos(pos), None)
+}
+
+fn runtime_location(id: &str, pos: GeoPos) -> Location {
+    Location::new(id, format!("runtime-{id}"), pos)
+}
+
+/// Accept either an incremental map or the wire snapshot's already seeded
+/// destination. Never overwrite a seed key or an earlier agent's insertion.
+pub(super) fn resolve_runtime_location(
+    sidecar: &RuntimeLlmSidecar,
+    seed: Option<&WorldModel>,
+    id: &str,
+    pos: GeoPos,
+    added: &BTreeMap<String, Location>,
+) -> (String, Option<Location>) {
+    let (key, source) =
+        runtime_location_source(sidecar, seed, id, pos, |key| added.get(key).map(|l| l.pos));
+    if added.contains_key(&key) || seed.is_some_and(|model| model.locations.contains_key(&key)) {
+        return (key, None);
+    }
+    let location = source
+        .map(Cow::into_owned)
+        .unwrap_or_else(|| runtime_location(&key, pos));
+    (key, Some(location))
+}
+
+/// Spatial and radiation reads borrow seed rows. A trade with no dangling
+/// references needs only the ID and passes no destination at all.
+pub(super) fn project_runtime_location<'a>(
+    sidecar: &RuntimeLlmSidecar,
+    seed: Option<&'a WorldModel>,
+    id: &str,
+    pos: GeoPos,
+    locations: Option<&mut BTreeMap<String, Cow<'a, Location>>>,
+) -> String {
+    let (key, source) = runtime_location_source(sidecar, seed, id, pos, |key| {
+        locations.as_ref()?.get(key).map(|l| l.pos)
+    });
+    if let Some(locations) = locations {
+        locations
+            .entry(key.clone())
+            .or_insert_with(|| source.unwrap_or_else(|| Cow::Owned(runtime_location(&key, pos))));
+    }
+    key
+}
+
 pub(super) fn runtime_location_stock<'a>(
     state: &crate::runtime::WorldState,
     sidecar: &RuntimeLlmSidecar,
-    seed_model: Option<&'a WorldModel>,
+    seed: Option<&'a WorldModel>,
     location_id: &str,
-) -> Option<std::borrow::Cow<'a, oasis7_simulator::ResourceStock>> {
-    use std::borrow::Cow;
-    let seeded = |id: &str| seed_model.and_then(|model| model.locations.get(id));
+) -> Option<Cow<'a, oasis7_simulator::ResourceStock>> {
+    let seeded = |id: &str| seed.and_then(|model| model.locations.get(id));
     if let Some(location) = seeded(location_id) {
         return Some(Cow::Borrowed(&location.resources));
     }
-    // A later seeded agent can point at an ID first supplied by an earlier
-    // agent. Retain only those positions, never a second copy of their stock.
     let mut added = BTreeMap::new();
     for (agent_id, cell) in &state.agents {
         let pos = cell.state.pos;
-        let seed_id = seed_model
-            .and_then(|model| model.agents.get(agent_id))
-            .map(|agent| &agent.location_id);
-        if seed_id.is_some_and(|id| added.get(id) == Some(&pos)) {
-            continue;
+        let (key, source) =
+            runtime_location_source(sidecar, seed, agent_id, pos, |key| added.get(key).copied());
+        if key == location_id {
+            return Some(match source {
+                Some(Cow::Borrowed(location)) => Cow::Borrowed(&location.resources),
+                Some(Cow::Owned(location)) => Cow::Owned(location.resources),
+                None => Cow::Owned(Default::default()),
+            });
         }
-        let assigned = seed_id
-            .and_then(|id| seeded(id))
-            .filter(|location| location.pos == pos);
-        let (id, stock) = if let Some(location) = assigned {
-            (location.id.clone(), Cow::Borrowed(&location.resources))
-        } else if let Some(location) = seed_location_for_runtime_agent(sidecar, agent_id, pos) {
-            (location.id, Cow::Owned(location.resources))
-        } else {
-            (location_id_for_pos(pos), Cow::Owned(Default::default()))
-        };
-        if id == location_id {
-            return Some(stock);
-        }
-        if seeded(&id).is_none() {
-            added.entry(id).or_insert(pos);
+        if seeded(&key).is_none() {
+            added.entry(key).or_insert(pos);
         }
     }
     None
@@ -243,10 +283,10 @@ pub(super) fn runtime_agent_activity_to_simulator_projection(
     }
 }
 
-pub(super) fn seed_location_for_runtime_agent(
+fn seed_location_for_runtime_agent(
     sidecar: &RuntimeLlmSidecar,
     agent_id: &str,
-    pos: crate::geometry::GeoPos,
+    pos: GeoPos,
 ) -> Option<Location> {
     if let Some(location) = sidecar.seed_location_for_pos(pos) {
         return Some(location);

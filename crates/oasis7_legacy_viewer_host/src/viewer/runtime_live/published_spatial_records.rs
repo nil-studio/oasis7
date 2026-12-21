@@ -1,7 +1,7 @@
 //! Allowlisted inputs for a verified world-service cut. Nothing derived from
 //! player bindings, agent bodies, prompts or execution debug state is needed.
 use super::super::mapping::{
-    runtime_agent_activity_to_simulator_projection, seed_location_for_runtime_agent,
+    project_runtime_location, runtime_agent_activity_to_simulator_projection,
 };
 use super::super::power_projection::runtime_storage_power_statuses;
 use super::*;
@@ -9,6 +9,7 @@ use crate::runtime::WorldState;
 use crate::viewer::world_view::projection::{
     PublishedAgent, PublishedFactory, PublishedSpatialRecords,
 };
+#[cfg(test)]
 use oasis7_simulator::Location;
 use std::borrow::Cow;
 
@@ -28,30 +29,8 @@ pub(super) fn project<'a>(
     let mut power = runtime_storage_power_statuses(state);
     for (id, cell) in &state.agents {
         let pos = cell.state.pos;
-        // A prior agent can fill a dangling seed location. Use the accumulated
-        // locations, preserving the first record inserted for a given ID.
-        let location = seed
-            .and_then(|seed| seed.agents.get(id))
-            .and_then(|agent| records.locations.get(&agent.location_id))
-            .filter(|l| l.pos == pos)
-            .cloned()
-            .or_else(|| seed_location_for_runtime_agent(sidecar, id, pos).map(Cow::Owned));
-        let location_id = location
-            .as_ref()
-            .map(|l| l.id.clone())
-            .unwrap_or_else(|| location_id_for_pos(pos));
-        records
-            .locations
-            .entry(location_id.clone())
-            .or_insert_with(|| {
-                location.unwrap_or_else(|| {
-                    Cow::Owned(Location::new(
-                        location_id.clone(),
-                        format!("runtime-{location_id}"),
-                        pos,
-                    ))
-                })
-            });
+        let location_id =
+            project_runtime_location(sidecar, seed, id, pos, Some(&mut records.locations));
         records.agents.insert(
             id,
             PublishedAgent {

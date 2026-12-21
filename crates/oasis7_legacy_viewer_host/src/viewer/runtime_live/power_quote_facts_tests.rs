@@ -125,7 +125,7 @@ fn harvest_borrows_seed_and_includes_runtime_only_sources_without_writes() {
     for with_source in [false, true] {
         let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Script);
         if with_source {
-            sidecar = sidecar.with_runtime_seed_model(&runtime_seed);
+            sidecar = sidecar.with_runtime_seed_model(runtime_seed.clone().into());
         }
         let model = runtime_state_to_simulator_model(&state, &sidecar, Some(&seed));
         let kernel = NativeKernel::with_model(config.clone(), model);

@@ -263,7 +263,7 @@ fn refresh_observation_view_accepts_empty_runtime() {
 
     let view = sidecar.observation_view.as_ref().expect("observation view");
     assert_eq!(view.time, world.state().time);
-    assert!(view.model.agents.is_empty());
+    assert!(view.roster.agents.is_empty());
 }
 
 fn runtime_with_observation_agent() -> RuntimeWorld {
@@ -310,7 +310,7 @@ fn read_only_observation_matches_archive_without_changing_the_model() {
     let mut archived = WorldKernel::from_snapshot(snapshot, WorldJournal::new()).unwrap();
     sidecar.refresh_observation_view(&world, &config).unwrap();
     let view = sidecar.observation_view.as_ref().unwrap();
-    let before = view.model.clone();
+    let before = view.roster.clone();
     let observation = view.observe("offline-agent").unwrap();
     assert_eq!(observation, archived.observe("offline-agent").unwrap());
     assert_eq!(observation.visibility_range_cm, 0);
@@ -320,7 +320,59 @@ fn read_only_observation_matches_archive_without_changing_the_model() {
     assert_eq!(observation.visible_locations.len(), 1);
     assert_eq!(view.observe("offline-agent").unwrap(), observation);
     assert_eq!(view.observe("missing"), archived.observe("missing"));
-    assert_eq!(view.model, before);
+    assert_eq!(view.roster, before);
+}
+
+#[test]
+fn seeded_decisions_match_wire_observations_with_mixed_location_keys() {
+    use super::super::mapping::runtime_state_to_simulator_model;
+    use oasis7_simulator::{Agent, ModuleArtifactState};
+
+    let mut world = runtime_with_observation_agent();
+    let pos = GeoPos::new(0, 0, 0);
+    world.submit_action(RuntimeAction::RegisterAgent {
+        agent_id: "peer".into(),
+        pos,
+    });
+    world.step().unwrap();
+    let mut seed = WorldModel::default();
+    seed.locations
+        .insert("z".into(), Location::new("a", "alias", pos));
+    seed.locations
+        .insert("m".into(), Location::new("m", "first", pos));
+    seed.agents.insert(
+        "offline-agent".into(),
+        Agent::new("offline-agent", "z", pos),
+    );
+    seed.agents
+        .insert("stale".into(), Agent::new("stale", "m", pos));
+    seed.power_order_book.next_order_id = 42;
+    seed.module_artifacts.insert(
+        "hash".into(),
+        ModuleArtifactState {
+            wasm_hash: "hash".into(),
+            publisher_agent_id: "peer".into(),
+            module_id_hint: None,
+            wasm_bytes: vec![1, 2, 3],
+            deployed_at_tick: 1,
+        },
+    );
+    let seed = std::sync::Arc::new(seed);
+    let mut sidecar =
+        RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm).with_runtime_seed_model(seed.clone());
+    let config = WorldConfig::default();
+    sidecar.refresh_observation_view(&world, &config).unwrap();
+    let view = sidecar.observation_view.as_ref().unwrap();
+    let wire = runtime_state_to_simulator_model(world.state(), &sidecar, Some(&seed));
+    assert_eq!(view.roster.added_locations.len(), 1);
+    assert_eq!(view.roster.agents["peer"].location_id, "m");
+    assert_eq!(view.roster.agents["offline-agent"].location_id, "a");
+    for id in ["offline-agent", "peer", "stale"] {
+        assert_eq!(
+            view.observe(id),
+            wire.observe_agent_at(id, world.state().time, config.visibility_range_cm)
+        );
+    }
 }
 
 #[test]
@@ -343,7 +395,7 @@ fn service_observation_requires_a_current_projection_and_excludes_offline_agents
     sidecar.refresh_observation_view(&world, &config).unwrap();
     let view = sidecar.observation_view.as_ref().unwrap();
     assert_eq!(view.time, service.state().time);
-    assert!(!view.model.agents.contains_key("offline-agent"));
+    assert!(!view.roster.agents.contains_key("offline-agent"));
     sidecar.provider_service_projection = None;
     assert_eq!(
         sidecar
@@ -407,7 +459,7 @@ fn player_preflight_and_chat_skip_offline_projection_and_preserve_service_fencin
         .observation_view
         .as_ref()
         .expect("hosted observation");
-    assert!(!view.model.agents.contains_key("offline-agent"));
+    assert!(!view.roster.agents.contains_key("offline-agent"));
     assert!(view.observe("offline-agent").is_err());
 }
 
@@ -419,8 +471,8 @@ fn refresh_observation_view_preserves_generated_seed_locations() {
         "frag-shadow".to_string(),
         Location::new("frag-shadow", "shadow fragment", seed_pos),
     );
-    let mut sidecar =
-        RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm).with_runtime_seed_model(&seed_model);
+    let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm)
+        .with_runtime_seed_model(seed_model.into());
     let world = RuntimeWorld::default();
 
     sidecar
@@ -428,7 +480,13 @@ fn refresh_observation_view_preserves_generated_seed_locations() {
         .expect("runtime seed view sync");
 
     let view = sidecar.observation_view.as_ref().expect("observation view");
-    assert!(view.model.locations.contains_key("frag-shadow"));
+    assert!(view.roster.added_locations.is_empty());
+    let seed = view.seed.as_ref().unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        seed,
+        sidecar.runtime_seed_model.as_ref().unwrap()
+    ));
+    assert!(seed.locations.contains_key("frag-shadow"));
 }
 #[cfg(feature = "test_tier_full")]
 #[test]

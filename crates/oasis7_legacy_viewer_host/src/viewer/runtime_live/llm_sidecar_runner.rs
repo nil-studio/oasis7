@@ -22,8 +22,8 @@ impl<'a> RunnerRoster<'a> {
 
     fn projected(facts: &'a AgentObservationView) -> Self {
         Self {
-            ids: facts.model.agents.keys().cloned().collect(),
-            memory_model: Some(&facts.model),
+            ids: facts.roster.agents.keys().cloned().collect(),
+            memory_model: facts.seed.as_deref(),
         }
     }
 
@@ -284,7 +284,7 @@ impl RuntimeLlmSidecar {
     fn register_runner_agents(&mut self, source: RegistrationSource<'_>) -> Result<(), String> {
         let mut roster = match source {
             RegistrationSource::Offline(world) => {
-                RunnerRoster::offline(world, self.runtime_seed_model.as_ref())
+                RunnerRoster::offline(world, self.runtime_seed_model.as_deref())
             }
             RegistrationSource::Projected => RunnerRoster::projected(
                 self.observation_view
@@ -409,12 +409,12 @@ fn offline_runner_roster_matches_projection_without_admitting_seed_only_agents()
     seed.agent_long_term_memories
         .insert("agent-a".into(), vec![entry.clone()]);
     let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
-    sidecar.runtime_seed_model = Some(seed);
+    sidecar.runtime_seed_model = Some(seed.into());
     sidecar
         .refresh_observation_view(&world, &WorldConfig::default())
         .expect("projection oracle");
     let projected = RunnerRoster::projected(sidecar.observation_view.as_ref().unwrap());
-    let mut offline = RunnerRoster::offline(&world, sidecar.runtime_seed_model.as_ref());
+    let mut offline = RunnerRoster::offline(&world, sidecar.runtime_seed_model.as_deref());
     offline.ids.sort();
     assert_eq!(offline.ids, ["agent-a", "agent-b"]);
     assert_eq!(offline.ids.len(), projected.ids.len());

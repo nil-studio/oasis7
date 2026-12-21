@@ -227,7 +227,7 @@ impl ViewerRuntimeLiveServer {
         let social = runtime_social_quotes(
             self.world.state(),
             &self.llm_sidecar,
-            self.seed_model.as_ref(),
+            self.seed_model.as_deref(),
         );
         let quote = social
             .quote_adjudicate_social_fact(
@@ -399,7 +399,7 @@ impl ViewerRuntimeLiveServer {
         let social = runtime_social_quotes(
             self.world.state(),
             &self.llm_sidecar,
-            self.seed_model.as_ref(),
+            self.seed_model.as_deref(),
         );
         let quote = social
             .quote_declare_social_edge(
@@ -578,7 +578,7 @@ impl ViewerRuntimeLiveServer {
         let social = runtime_social_quotes(
             self.world.state(),
             &self.llm_sidecar,
-            self.seed_model.as_ref(),
+            self.seed_model.as_deref(),
         );
         let quote = social
             .quote_revoke_social_fact(

@@ -56,7 +56,7 @@ fn compat_snapshot_exposes_micro_depot_facility_state_and_evidence() {
             .insert(entry.facility_id.clone(), entry);
     }
     let original = model.regional_infrastructure.clone();
-    server.seed_model = Some(model);
+    server.seed_model = Some(model.into());
 
     let snapshot = server.compat_snapshot(Some(SNAPSHOT_PLAYER_ID));
     assert_eq!(snapshot.model.regional_infrastructure, original);
