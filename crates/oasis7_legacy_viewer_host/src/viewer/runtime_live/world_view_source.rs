@@ -862,15 +862,13 @@ pub(super) mod tests {
     fn initial_recovery_keeps_matching_service_snapshot_and_offline_cursor() {
         let mut remote = fixture_bound(41, 1, false);
         remote.last_chain_committed_height = 41;
-        let mut offline = ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(
-            WorldScenario::Minimal,
-        ))
-        .unwrap();
+        let mut offline =
+            crate::viewer::runtime_live::tests::tests_support::lock_shared_script_minimal_server();
         let offline_cursor = offline.offline_recovery_cursor().unwrap();
         for (server, expected_root, expected_height, expected_cursor) in [
             (&mut remote, "root", 41, 1),
             (
-                &mut offline,
+                &mut *offline,
                 offline_cursor.snapshot_hash.as_str(),
                 offline_cursor.snapshot_height,
                 offline_cursor.log_cursor,

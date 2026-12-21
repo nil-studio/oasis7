@@ -1,0 +1,207 @@
+//! Typed validated command and orthogonal authorization witness for
+//! `Action::CollectData` and `Action::CollectDataAuthenticated`.
+//!
+//! Public `Action` variants, Guest ABI, distinct `DataCollected` /
+//! `DataCollectedAuthenticated` domain events, and authenticated authorization
+//! obligations remain unchanged. Only the duplicated read-only business
+//! validation (`agent exists -> electricity_cost > 0 -> data_amount > 0 ->
+//! electricity available`) is shared.
+use super::*;
+
+/// Unvalidated read-only business inputs shared by `CollectData` and
+/// `CollectDataAuthenticated`.
+#[derive(Clone, Copy)]
+pub(super) struct CollectDataRequest<'a> {
+    pub(super) collector_agent_id: &'a str,
+    pub(super) electricity_cost: i64,
+    pub(super) data_amount: i64,
+}
+
+/// Business-validated data collection command.
+///
+/// Fields are private so a value can only be constructed through
+/// [`ValidatedCollectDataCommand::validate`].
+pub(super) struct ValidatedCollectDataCommand<'a> {
+    collector_agent_id: &'a str,
+    electricity_cost: i64,
+    data_amount: i64,
+}
+
+impl<'a> ValidatedCollectDataCommand<'a> {
+    pub(super) fn validate(
+        world: &World,
+        request: CollectDataRequest<'a>,
+    ) -> Result<Self, RejectReason> {
+        let Some(collector) = world.state.agents.get(request.collector_agent_id) else {
+            return Err(RejectReason::AgentNotFound {
+                agent_id: request.collector_agent_id.to_string(),
+            });
+        };
+        if request.electricity_cost <= 0 {
+            return Err(RejectReason::InvalidAmount {
+                amount: request.electricity_cost,
+            });
+        }
+        if request.data_amount <= 0 {
+            return Err(RejectReason::InvalidAmount {
+                amount: request.data_amount,
+            });
+        }
+        let available = collector.state.resources.get(ResourceKind::Electricity);
+        if available < request.electricity_cost {
+            return Err(RejectReason::InsufficientResource {
+                agent_id: request.collector_agent_id.to_string(),
+                kind: ResourceKind::Electricity,
+                requested: request.electricity_cost,
+                available,
+            });
+        }
+        Ok(Self {
+            collector_agent_id: request.collector_agent_id,
+            electricity_cost: request.electricity_cost,
+            data_amount: request.data_amount,
+        })
+    }
+
+    pub(super) fn into_unauthenticated_event(self) -> DomainEvent {
+        DomainEvent::DataCollected {
+            collector_agent_id: self.collector_agent_id.to_string(),
+            electricity_cost: self.electricity_cost,
+            data_amount: self.data_amount,
+        }
+    }
+
+    /// Requires a non-optional [`VerifiedCollectDataAuth`] witness so
+    /// authenticated collection can never degrade into an optional-proof path.
+    pub(super) fn into_authenticated_event(self, auth: VerifiedCollectDataAuth<'_>) -> DomainEvent {
+        DomainEvent::DataCollectedAuthenticated {
+            collector_agent_id: self.collector_agent_id.to_string(),
+            electricity_cost: self.electricity_cost,
+            data_amount: self.data_amount,
+            player_id: auth.player_id.to_string(),
+            public_key: auth.public_key.to_string(),
+            nonce: auth.nonce,
+            signature: auth.signature.to_string(),
+        }
+    }
+}
+
+/// Inputs for `Action::CollectDataAuthenticated`, separating the shared
+/// business request from the mandatory signed-authorization obligation.
+pub(super) struct CollectDataAuthRequest<'a> {
+    pub(super) business: CollectDataRequest<'a>,
+    pub(super) player_id: &'a str,
+    pub(super) public_key: &'a str,
+    pub(super) nonce: u64,
+    pub(super) signature: &'a str,
+}
+
+/// Orthogonal authorization witness for `Action::CollectDataAuthenticated`.
+///
+/// Constructible only after passing signature verification, unique starter OC
+/// `(player_id, public_key) -> collector_agent_id` binding, and strictly
+/// monotonic nonce verification in that exact order.
+pub(super) struct VerifiedCollectDataAuth<'a> {
+    player_id: &'a str,
+    public_key: &'a str,
+    nonce: u64,
+    signature: &'a str,
+}
+
+impl<'a> VerifiedCollectDataAuth<'a> {
+    pub(super) fn verify(
+        world: &World,
+        request: &CollectDataAuthRequest<'a>,
+    ) -> Result<Self, RejectReason> {
+        if let Err(error) = oasis7_proto::collect_data_auth::verify_authorization(
+            oasis7_proto::collect_data_auth::COLLECT_DATA_SUBMIT_OPERATION,
+            request.business.electricity_cost,
+            request.business.data_amount,
+            request.player_id,
+            request.public_key,
+            request.nonce,
+            request.signature,
+        ) {
+            return Err(RejectReason::RuleDenied {
+                notes: vec![format!(
+                    "authenticated collect_data signature invalid: {error}"
+                )],
+            });
+        }
+        let matching_claims = world
+            .state
+            .starter_oc_claims
+            .values()
+            .filter(|claim| {
+                claim.player_id == request.player_id
+                    && claim.public_key.as_deref() == Some(request.public_key)
+            })
+            .collect::<Vec<_>>();
+        if matching_claims.len() != 1
+            || matching_claims[0].agent_id != request.business.collector_agent_id
+        {
+            return Err(RejectReason::RuleDenied {
+                notes: vec![format!(
+                    "authenticated collect_data requires exactly one starter OC player/key binding for collector {}; found {}",
+                    request.business.collector_agent_id,
+                    matching_claims.len()
+                )],
+            });
+        }
+        let last_nonce = world
+            .state
+            .authenticated_collect_data_last_nonces
+            .get(request.player_id)
+            .and_then(|by_key| by_key.get(request.public_key))
+            .copied()
+            .unwrap_or(0);
+        if request.nonce == 0 || request.nonce <= last_nonce {
+            return Err(RejectReason::RuleDenied {
+                notes: vec![format!(
+                    "authenticated collect_data nonce replay: expected nonce > {last_nonce}, received {}",
+                    request.nonce
+                )],
+            });
+        }
+        Ok(Self {
+            player_id: request.player_id,
+            public_key: request.public_key,
+            nonce: request.nonce,
+            signature: request.signature,
+        })
+    }
+}
+
+pub(super) fn collect_data_to_event(
+    world: &World,
+    action_id: ActionId,
+    request: CollectDataRequest<'_>,
+) -> WorldEventBody {
+    let event = match ValidatedCollectDataCommand::validate(world, request) {
+        Ok(validated) => validated.into_unauthenticated_event(),
+        Err(reason) => DomainEvent::ActionRejected { action_id, reason },
+    };
+    WorldEventBody::Domain(event)
+}
+
+pub(super) fn authenticated_collect_data_to_event(
+    world: &World,
+    action_id: ActionId,
+    request: CollectDataAuthRequest<'_>,
+) -> WorldEventBody {
+    let auth = match VerifiedCollectDataAuth::verify(world, &request) {
+        Ok(auth) => auth,
+        Err(reason) => {
+            return WorldEventBody::Domain(DomainEvent::ActionRejected { action_id, reason });
+        }
+    };
+    let event = match ValidatedCollectDataCommand::validate(world, request.business) {
+        Ok(validated) => validated.into_authenticated_event(auth),
+        Err(reason) => DomainEvent::ActionRejected { action_id, reason },
+    };
+    WorldEventBody::Domain(event)
+}
+
+#[cfg(test)]
+#[path = "collect_data_command_tests.rs"]
+mod tests;
