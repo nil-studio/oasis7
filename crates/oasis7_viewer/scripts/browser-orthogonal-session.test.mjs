@@ -479,3 +479,37 @@ test("Continue retains an original across a running worker, failed lookup and mi
   assert.equal(guardReads, 4);
   assert.deepEqual(submitted, [original, original]);
 });
+
+test("first delegation resolves a lost ACK without rotating, and only Continue retries sequence one", { timeout: 30000 }, async () => {
+  await page.evaluate(() => persistOwner());
+  mode = "lost-delegate";
+  await assert.rejects(page.evaluate(() => s.session.registerFirst(async () => {})));
+  assert.ok(originals.length);
+  const count = originals.length;
+  await boot(false);
+  mode = "normal";
+  const first = operation => page.evaluate(async operation => {
+    const { submitFirstBrowserOperation } = await import("/src/browser_orthogonal_recovery.js");
+    const scope = JSON.parse(s.config.partitionJson);
+    return submitFirstBrowserOperation(new AbortController().signal, {
+      config: { world: scope.world, servicePublicKey: scope.service },
+      agentId: "builder", accountId: "player", ownerKey: s.master.publicKeyHex, verify: async () => "signed-player",
+    }, operation);
+  }, operation);
+  assert.equal(await first("delegate"), "registered");
+  assert.equal(await first("delegate"), "registered");
+  assert.equal(originals.length, count);
+  assert.equal(submitted.length, 0);
+  mode = "intent-unavailable";
+  await assert.rejects(first("intent"));
+  assert.equal(submitted.length, 1);
+  const original = submitted[0];
+  mode = "normal";
+  await boot(false);
+  await assert.rejects(first("intent"));
+  assert.equal(submitted.length, 1);
+  assert.equal(await continueSaved(), "reconciled");
+  assert.deepEqual(submitted, [original, original]);
+  await assert.rejects(first("intent"));
+  assert.equal(submitted.length, 2);
+});

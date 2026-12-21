@@ -34,6 +34,10 @@ function validate(record, partition) {
   return record;
 }
 
+// Stage S1 starter builder only. The first Smelter debits 22 materials and
+// 10 electricity. Scope 5 permits gameplay and signed Resume, never uploads.
+export const FIRST_DELEGATION = Object.freeze({ lifetimeTicks: "100", scopeMask: "5", maxQuotaSpend: "32" });
+
 /** Explicit lifecycle consumer. No default renderer routing or closed-epoch authority. */
 export async function openBrowserDelegatedSession(config, master, options = {}) {
   const endpoint = browserControlOrigin(config.endpoint), timeout = config.timeoutMs ?? 1500;
@@ -113,7 +117,7 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
     return ctx.update(before, stored => ({ ...stored, pending: null, lastTick: result.current_tick,
       current: pending.kind === "delegate" ? { key: pending.key, certificate: pending.certificate } : null }));
   }
-  async function recoverWith(ctx, existingOnly = false) {
+  async function recoverWith(ctx, { existingOnly = false, inspectOnly = false } = {}) {
     let before = await ctx.read();
     if (existingOnly) {
       // Continue is narrower than SDK recovery. Never finish a pending
@@ -134,6 +138,7 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
     const session = await ctx.signer(current.key);
     if (session.publicKeyHex !== ctx.metadata(current.certificate).sessionKey) fail("session key mismatch");
     before = await ctx.update(before, stored => ({ ...stored, lastTick: payload.current_tick }));
+    if (inspectOnly) return { current, session, payload };
     let createNew = false;
     if (!before.outboxInitialized) {
       if (existingOnly) fail("existing outbox required");
@@ -147,38 +152,88 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
     if (!before.outboxInitialized) before = await ctx.update(before, stored => ({ ...stored, outboxInitialized: true }));
     return { before, payload, current, session, recovery };
   }
-  return Object.freeze({
-    async register({ lifetimeTicks, scopeMask, maxQuotaSpend }) {
-      const lifetime = decimal(lifetimeTicks), scope = decimal(scopeMask); decimal(maxQuotaSpend);
-      if (!lifetime || !scope || (scope & ~7n)) fail("session certificate bounds");
-      return operation(async ctx => {
-        let before = await ctx.read();
-        if (before.pending?.kind === "delegate") {
-          await finishPending(ctx, before);
-          const recovered = await recoverWith(ctx);
-          return { registered: true, recoveredOriginal: true,
-            epoch: String(ctx.metadata(recovered.current.certificate).epoch), recovery: recovered.recovery };
+  function firstCertificate(ctx, payload, certificate) {
+    const info = ctx.active(payload, certificate);
+    if (info.epoch !== 0 || info.scope !== FIRST_DELEGATION.scopeMask || info.quota !== FIRST_DELEGATION.maxQuotaSpend
+      || decimal(info.expires) - decimal(info.issued) !== decimal(FIRST_DELEGATION.lifetimeTicks)) requireExisting("session_exists");
+    if (decimal(payload.result.value.authority.cumulative_quota_spend) !== 0n) requireExisting("action_exists");
+    return info;
+  }
+  async function register({ lifetimeTicks, scopeMask, maxQuotaSpend }, beforeSend) {
+    const lifetime = decimal(lifetimeTicks), scope = decimal(scopeMask); decimal(maxQuotaSpend);
+    if (!lifetime || !scope || (scope & ~7n)) fail("session certificate bounds");
+    return operation(async ctx => {
+      let before = await ctx.read();
+      if (beforeSend) {
+        if (before.pending?.kind === "revoke") requireExisting("revoke_pending");
+        const existing = before.pending ?? before.current;
+        if (existing) {
+          // A lost registration ACK is resolved from signed authority. Never
+          // rotate, resend an uncertain delegation, or heal a missing outbox.
+          if (before.outboxInitialized) {
+            const { current, payload } = await recoverWith(ctx, { existingOnly: true, inspectOnly: true });
+            firstCertificate(ctx, payload, current.certificate);
+            return { registered: true, epoch: "0", existing: true };
+          }
+          const signed = await ctx.authority(before);
+          if (!signed.result.value.authority) requireExisting("delegate_pending");
+          firstCertificate(ctx, signed, existing.certificate);
+          if (before.pending) {
+            if (!equal(existing.original, existing.certificate)) fail("session pending binding");
+            await ctx.update(before, value => ({ ...value, lastTick: signed.current_tick,
+              current: { key: existing.key, certificate: existing.certificate }, pending: null }));
+          }
+          return { registered: true, epoch: "0", recovery: (await recoverWith(ctx)).recovery };
         }
-        if (before.pending) before = await finishPending(ctx, before);
-        const payload = await ctx.authority(before), next = payload.result.value.next_registration_epoch;
-        if (!Number.isInteger(next) || next < 0 || next > 0xffffffff) fail("session epoch exhausted");
-        const issued = decimal(payload.current_tick), expires = issued + lifetime;
-        if (expires > 0xffffffffffffffffn) fail("session certificate expiry");
-        const scopeKey = `${partition}:session:${nonce()}`;
-        const key = await ctx.wait(() => createBrowserSigningKey(scopeKey));
-        const unsigned = ctx.bridge.prepare_certificate(key.publicKeyHex, next, issued.toString(), expires.toString(), scopeMask, maxQuotaSpend);
-        const signed = await ctx.wait(() => master.sign(ctx.bridge.certificate_signing_bytes(unsigned)));
-        const original = ctx.bridge.finish_certificate(unsigned, signed);
-        before = await ctx.update(before, stored => ({ ...stored, lastTick: payload.current_tick,
-          pending: { kind: "delegate", original, certificate: original, key } }));
+        if (before.outboxInitialized) requireExisting("session_missing");
+      }
+      if (before.pending?.kind === "delegate") {
         await finishPending(ctx, before);
         const recovered = await recoverWith(ctx);
-        return { registered: true, epoch: String(ctx.metadata(recovered.current.certificate).epoch), recovery: recovered.recovery };
-      });
+        return { registered: true, recoveredOriginal: true,
+          epoch: String(ctx.metadata(recovered.current.certificate).epoch), recovery: recovered.recovery };
+      }
+      if (before.pending) before = await finishPending(ctx, before);
+      const payload = await ctx.authority(before), next = payload.result.value.next_registration_epoch;
+      if (beforeSend && (next !== 0 || payload.result.value.authority !== null)) requireExisting("session_exists");
+      if (!Number.isInteger(next) || next < 0 || next > 0xffffffff) fail("session epoch exhausted");
+      const issued = decimal(payload.current_tick), expires = issued + lifetime;
+      if (expires > 0xffffffffffffffffn) fail("session certificate expiry");
+      if (beforeSend) await ctx.wait(() => beforeSend("delegate"));
+      const scopeKey = `${partition}:session:${nonce()}`;
+      const key = await ctx.wait(() => createBrowserSigningKey(scopeKey));
+      const unsigned = ctx.bridge.prepare_certificate(key.publicKeyHex, next, issued.toString(), expires.toString(), scopeMask, maxQuotaSpend);
+      const signed = await ctx.wait(() => master.sign(ctx.bridge.certificate_signing_bytes(unsigned)));
+      const original = ctx.bridge.finish_certificate(unsigned, signed);
+      before = await ctx.update(before, stored => ({ ...stored, lastTick: payload.current_tick,
+        pending: { kind: "delegate", original, certificate: original, key } }));
+      await finishPending(ctx, before);
+      const recovered = await recoverWith(ctx);
+      return { registered: true, epoch: String(ctx.metadata(recovered.current.certificate).epoch), recovery: recovered.recovery };
+    }, beforeSend);
+  }
+  return Object.freeze({
+    register(options) { return register(options); },
+    registerFirst(beforeSend) {
+      if (typeof beforeSend !== "function") fail("account guard required");
+      return register(FIRST_DELEGATION, beforeSend);
+    },
+    executeFirst(action, beforeSend) {
+      if (typeof beforeSend !== "function") fail("account guard required");
+      return operation(async ctx => {
+        const { current, session, payload } = await recoverWith(ctx, { existingOnly: true, inspectOnly: true });
+        const info = firstCertificate(ctx, payload, current.certificate);
+        const expiry = decimal(payload.current_tick) + 20n;
+        // Leave a signed recovery window for expired originals.
+        if (expiry >= decimal(info.expires)) requireExisting("session_expiring");
+        return ctx.wait(() => executeBrowserIntent({ endpoint, timeoutMs: ctx.remaining(), partitionJson: partition,
+          certificate: current.certificate, action, maxTickExpiry: expiry.toString(), firstOnly: true },
+          master, session, ctx.lifecycle));
+      }, beforeSend);
     },
     continueExisting(beforeSend) {
       if (typeof beforeSend !== "function") fail("account guard required");
-      return operation(async ctx => (await recoverWith(ctx, true)).recovery, beforeSend);
+      return operation(async ctx => (await recoverWith(ctx, { existingOnly: true })).recovery, beforeSend);
     },
     recover() { return operation(async ctx => {
       const result = await recoverWith(ctx);

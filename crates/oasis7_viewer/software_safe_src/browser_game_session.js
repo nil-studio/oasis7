@@ -6,7 +6,7 @@ import { createBrowserParticipantEntry } from "./browser_participant_entry.js";
 import { createBrowserGameClient, BrowserGameError } from "./browser_game_client.js";
 import { createBrowserAgentRunner } from "./browser_agent_runner.js";
 import { createBrowserModelSession } from "./browser_model_session.js";
-import { assertNoLegacyRun } from "./browser_legacy_run_guard.js";
+import { assertNoLegacyRun, browserAgentLockName } from "./browser_legacy_run_guard.js";
 import { sameBrowserValue } from "./browser_game_permit.js";
 import { executeBrowserDirectAction } from "./browser_direct_executor.js";
 import { readBrowserActionPreview, endBrowserActionPreview, openBrowserPreviews } from "./browser_action_preview.js";
@@ -62,7 +62,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     }
   }
   function withAgentLock(expected, controller, action) {
-    return locks.request(`oasis7:browser-agent:${JSON.stringify([config.world.world_id, config.world.genesis_digest, accountId, agentId])}`,
+    return locks.request(browserAgentLockName(config.world, accountId, agentId),
       { mode: "exclusive", ifAvailable: true }, async (lock) => {
         if (!lock) fail("agent_busy");
         // Preparation cannot authorize subsequent model or player operations.
