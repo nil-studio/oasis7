@@ -62,16 +62,20 @@ impl IdentityReply {
         let (status, code) = match error {
             StoreError::Rejected(code) => (
                 match code.as_str() {
-                    "invalid_request" => 400,
+                    "invalid_request" | "upstream_invalid_request" => 400,
                     "registration_closed"
                     | "csrf_failed"
                     | "origin_rejected"
                     | "passkey_management_session_required"
-                    | "reauth_required" => 403,
+                    | "reauth_required"
+                    | "upstream_forbidden" => 403,
                     "custody_disabled" => 404,
                     "rate_limited" => 429,
                     "ceremony_expired" | "approval_expired" | "intent_expired" => 410,
                     "authentication_failed" | "session_expired" | "service_auth_failed" => 401,
+                    "upstream_unavailable"
+                    | "participant_read_timeout"
+                    | "participant_read_transport" => 503,
                     _ => 409,
                 },
                 code,
