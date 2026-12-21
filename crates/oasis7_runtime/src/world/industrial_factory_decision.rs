@@ -9,7 +9,7 @@ use crate::RejectReason;
 use oasis7_wasm_abi::{FactoryBuildDecision, FactoryModuleSpec, ModuleOutput};
 
 /// Outcome of interpreting a decoded `FactoryBuildDecision` against a base spec.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(in crate::world) enum FactoryBuildModuleOutcome {
     Rejected(RejectReason),
     CandidateSpec(FactoryModuleSpec),
