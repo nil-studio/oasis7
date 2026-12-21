@@ -172,3 +172,21 @@ it('observes a held transport request across invalidation and its late completio
  expect(controller.state().view).toBeNull();
  }finally{transport.clear();await task;}
 });
+
+it('retains spatial_crisis and site_beacon overlay selections through selectPresented and invalidates when resolved',async()=>{
+ let renderScene={spatial_crises:[{id:'c-1'}],site_beacons:[{id:'b-1'}]};
+ const core={state:{worldId:'W',auth:{playerId:'A'},viewerProtocol:{capabilities:['world_view','world_view_pins_v1']},selectedKind:'agent',selectedId:'actor'},requestWorldView:vi.fn(async q=>page(q)),applySelection:vi.fn(),buildGameplaySummary:()=>({})};
+ let controller;createRoot(cleanup=>{dispose=cleanup;controller=createPixelWorldSpatialController({core,enabled:()=>true,getRenderState:()=>renderScene,getLocale:()=>'en',debounceMs:180});});
+ await controller.query({});
+ expect(controller.selectPresented({kind:'spatial_crisis',id:'c-1'})).toEqual({kind:'spatial_crisis',id:'c-1'});
+ expect(controller.selection()).toEqual({kind:'spatial_crisis',id:'c-1'});
+ expect(controller.selectionFeedback()).toMatchObject({ref:{kind:'spatial_crisis',id:'c-1'},phase:'selected'});
+ expect(controller.selectPresented({kind:'site_beacon',id:'b-1'})).toEqual({kind:'site_beacon',id:'b-1'});
+ expect(controller.selection()).toEqual({kind:'site_beacon',id:'b-1'});
+ expect(controller.selectPresented({kind:'site_beacon',id:'missing'})).toBeNull();
+ expect(core.applySelection).not.toHaveBeenCalled();
+ renderScene={spatial_crises:[],site_beacons:[]};
+ controller.refresh({time:9});
+ expect(controller.selection()).toBeNull();
+ expect(controller.selectionFeedback()).toBeNull();
+});

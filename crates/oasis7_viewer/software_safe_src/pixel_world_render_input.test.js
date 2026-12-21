@@ -97,10 +97,10 @@ describe("bounded renderer input", () => {
     expect(projectPixelWorldRenderInput(input).lists.agents).toEqual([]);
     expect(projectPixelWorldRenderInput(input).gameplay.recentFeedback.stage).toBe("committed");
   });
-  it("retains anchored crises and site beacons ahead of 10k ambient entities while ignoring unanchored overlays", () => {
+  it("retains anchored crises and site beacons ahead of 10k ambient entities, synthesizes fallback labels up to 100, and ignores unanchored overlays", () => {
     const agents = Array.from({length: 9850}, (_, i) => ({id: `A${String(i).padStart(5, "0")}`, name: `Ambient ${i}`, pos: {x_cm: i, y_cm: 1, z_cm: 0}}));
-    const crises = Array.from({length: 60}, (_, i) => ({crisis_id: `C${String(i).padStart(3, "0")}`, kind: "solar_storm", severity: 3, phase: i < 20 ? "active" : "forecast", remaining_lead_ticks: i < 20 ? 0 : 4, current_tick_inflicts_loss: i < 20, anchor: {anchor_kind: "chunk", target: {x: i % 4, y: 0, z: 0}}, label: `Crisis ${i}`}));
-    const beacons = Array.from({length: 80}, (_, i) => ({beacon_id: `B${String(i).padStart(3, "0")}`, site_id: "site-depot", location_id: "L-ANCHOR", side: "sell_material", material_kind: "hardware_part", remaining_qty: 5, unit_price_electricity_or_oc: 3, settlement_currency: "electricity", revision: 1, observer_colocated: true, label: `Beacon ${i}`}));
+    const crises = Array.from({length: 60}, (_, i) => ({crisis_id: `C${String(i).padStart(3, "0")}`, kind: "solar_storm", severity: 3, phase: i < 20 ? "active" : "forecast", remaining_lead_ticks: i < 20 ? 0 : 4, current_tick_inflicts_loss: i < 20, anchor: {anchor_kind: "chunk", target: {x: i % 4, y: 0, z: 0}}}));
+    const beacons = Array.from({length: 80}, (_, i) => ({beacon_id: `B${String(i).padStart(3, "0")}`, site_id: "site-depot", location_id: "L-ANCHOR", side: "sell_material", material_kind: "hardware_part", remaining_qty: 5, unit_price_electricity_or_oc: 3, settlement_currency: "electricity", revision: 1, observer_colocated: true}));
     agents[9849].location_id = "L-ANCHOR";
     const source = {
       snapshot: {time: 42, config: {space: {width_cm: 10000000, depth_cm: 10000000, height_cm: 1000000}}, model: {}},
@@ -115,7 +115,10 @@ describe("bounded renderer input", () => {
     expect(dto.lists.agents.some(a => a.id === "A09849") && dto.lists.agents.some(a => a.id === "A09848") && dto.lists.locations.some(l => l.id === "L-ANCHOR")).toBe(true);
     expect(dto.gameplay.visible_spatial_crises).toHaveLength(60);
     expect(dto.gameplay.readable_site_beacons).toHaveLength(80);
-    expect(dto.display_budget.projected_overlay_labels).toBeLessThanOrEqual(100);
+    expect(dto.gameplay.visible_spatial_crises[0].label).toBe("solar_storm");
+    expect(dto.gameplay.readable_site_beacons[0].label).toBe("hardware_part");
+    expect(dto.gameplay.readable_site_beacons[79].label).toBe("");
+    expect(dto.display_budget.projected_overlay_labels).toBe(100);
     const unanchored = Array.from({length: 500}, (_, i) => ({crisis_id: `U${i}`, kind: "solar_storm"}));
     const keepAgents = projectPixelWorldRenderInput({lists: {agents: agents.slice(0, 500), locations: []}, gameplay: {visible_spatial_crises: unanchored}});
     expect(keepAgents.lists.agents).toHaveLength(500);

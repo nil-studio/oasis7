@@ -150,13 +150,33 @@ pub(super) fn project_gameplay(
         gp_point(obj(v, "pos"), world)
             .or_else(|| gp_point(obj(v, "position"), world))
             .or_else(|| chunk_point(obj(v, "chunk_coord"), world))
-            .or_else(|| (str_key(anc, "anchor_kind") == Some("chunk")).then(|| chunk_point(obj(anc, "target"), world)).flatten())
-            .or_else(|| (str_key(anc, "type") == Some("absolute")).then(|| gp_point(obj(obj(anc, "data"), "pos"), world)).flatten())
-            .or_else(|| loc_pt(nonempty(v, "location_id").or_else(|| nonempty(obj(anc, "data"), "location_id")).or_else(|| is_beacon.then(|| fac_loc(nonempty(v, "site_id"))).flatten())))
             .or_else(|| {
-                let (a, b) = (str_key(anc, "anchor_kind") == Some("logistics_edge")).then(|| str_key(anc, "target")?.split_once("->")).flatten()?;
+                (str_key(anc, "anchor_kind") == Some("chunk"))
+                    .then(|| chunk_point(obj(anc, "target"), world))
+                    .flatten()
+            })
+            .or_else(|| {
+                (str_key(anc, "type") == Some("absolute"))
+                    .then(|| gp_point(obj(obj(anc, "data"), "pos"), world))
+                    .flatten()
+            })
+            .or_else(|| {
+                loc_pt(
+                    nonempty(v, "location_id")
+                        .or_else(|| nonempty(obj(anc, "data"), "location_id"))
+                        .or_else(|| is_beacon.then(|| fac_loc(nonempty(v, "site_id"))).flatten()),
+                )
+            })
+            .or_else(|| {
+                let (a, b) = (str_key(anc, "anchor_kind") == Some("logistics_edge"))
+                    .then(|| str_key(anc, "target")?.split_once("->"))
+                    .flatten()?;
                 let (pa, pb) = (loc_pt(Some(a))?, loc_pt(Some(b))?);
-                Some(json!({"x_cm":0.5*(pa["x_cm"].as_f64()?+pb["x_cm"].as_f64()?),"y_cm":0.5*(pa["y_cm"].as_f64()?+pb["y_cm"].as_f64()?),"z_cm":0.5*(pa["z_cm"].as_f64()?+pb["z_cm"].as_f64()?)}))
+                Some(json!({
+                    "x_cm": 0.5 * (pa["x_cm"].as_f64()? + pb["x_cm"].as_f64()?),
+                    "y_cm": 0.5 * (pa["y_cm"].as_f64()? + pb["y_cm"].as_f64()?),
+                    "z_cm": 0.5 * (pa["z_cm"].as_f64()? + pb["z_cm"].as_f64()?),
+                }))
             })
     };
     let cap = if str_key(input, "display_profile") == Some("world_view_v1") {
@@ -164,20 +184,16 @@ pub(super) fn project_gameplay(
     } else {
         100
     };
-    let js_capped = input["display_budget"]
-        .get("projected_overlay_labels")
-        .is_some();
     let mut labels = 0usize;
     let mut take_label = |v: &Value, fallback: Option<&str>| -> String {
-        if let Some(l) = nonempty(v, "label")
-            && labels < cap
-        {
+        if let Some(raw_l) = v.get("label").and_then(Value::as_str) {
+            if raw_l.trim().is_empty() || labels >= cap {
+                return String::new();
+            }
             labels += 1;
-            return l.chars().take(128).collect();
+            return raw_l.chars().take(128).collect();
         }
-        if !js_capped
-            && v.get("label").is_none()
-            && let Some(f) = fallback
+        if let Some(f) = fallback
             && labels < cap
         {
             labels += 1;
@@ -185,14 +201,31 @@ pub(super) fn project_gameplay(
         }
         String::new()
     };
-    let crises = pick(gp, pg, "visible_spatial_crises", "visibleSpatialCrises").iter().filter_map(|c| {
-        let phase = nonempty(c, "phase").or_else(|| nonempty(c, "status")).unwrap_or("active");
-        if matches!(phase, "resolved" | "expired") { return None; }
-        let (id, pos) = (nonempty(c, "crisis_id").or_else(|| nonempty(c, "id"))?, resolve_pos(c, false)?);
-        let label = take_label(c, nonempty(c, "kind"));
-        let lead = (!label.is_empty() && phase != "active").then(|| c["remaining_lead_ticks"].as_u64().filter(|&n| n > 0).map(|n| format!("T-{n}"))).flatten();
-        Some(json!({"id":id,"label":label,"pos":pos,"historical":phase!="active","member_count":lead}))
-    }).collect();
+    let crises = pick(gp, pg, "visible_spatial_crises", "visibleSpatialCrises")
+        .iter()
+        .filter_map(|c| {
+            let phase = nonempty(c, "phase")
+                .or_else(|| nonempty(c, "status"))
+                .unwrap_or("active");
+            if matches!(phase, "resolved" | "expired") {
+                return None;
+            }
+            let (id, pos) = (
+                nonempty(c, "crisis_id").or_else(|| nonempty(c, "id"))?,
+                resolve_pos(c, false)?,
+            );
+            let label = take_label(c, nonempty(c, "kind"));
+            let lead = (!label.is_empty() && phase != "active")
+                .then(|| {
+                    c["remaining_lead_ticks"]
+                        .as_u64()
+                        .filter(|&n| n > 0)
+                        .map(|n| format!("T-{n}"))
+                })
+                .flatten();
+            Some(json!({"id":id,"label":label,"pos":pos,"historical":phase!="active","member_count":lead}))
+        })
+        .collect();
     let beacons = pick(gp, pg, "readable_site_beacons", "readableSiteBeacons")
         .iter()
         .filter_map(|b| {
@@ -206,13 +239,12 @@ pub(super) fn project_gameplay(
                 nonempty(b, "beacon_id").or_else(|| nonempty(b, "id"))?,
                 resolve_pos(b, true)?,
             );
-            let has_custom = nonempty(b, "label").is_some();
             let label = take_label(b, nonempty(b, "material_kind"));
             let colocated = b["observer_colocated"]
                 .as_bool()
                 .or_else(|| b["co_located_fulfillable"].as_bool())
                 .unwrap_or(true);
-            let qty = (!label.is_empty() && !has_custom)
+            let qty = (!label.is_empty() && !label.contains('×'))
                 .then(|| {
                     b["remaining_qty"]
                         .as_i64()

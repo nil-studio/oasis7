@@ -75,12 +75,17 @@ function projectOnce(input, markerLimit) {
   }
   const moduleVisuals = source.worldView ? {} : Object.fromEntries(pick("modules").map(item=>[item.id,copy(item.get(),moduleVisual)]));
   let overlayLabels = 0;
-  const capLabel = row => {
-    if (typeof row?.label === "string" && row.label.length > 0 && ++overlayLabels > profile.labels) { delete row.label; overlayLabels--; }
+  const capLabel = (row, fallbackKey) => {
+    const candidate = typeof row?.label === "string" && row.label.trim() ? row.label : typeof row?.[fallbackKey] === "string" && row[fallbackKey].trim() ? row[fallbackKey] : "";
+    let bounded = "", scalars = 0;
+    for (const scalar of candidate) { if (scalars++ === 128) break; bounded += scalar; }
+    if (!bounded) { delete row.label; return row; }
+    if (overlayLabels < profile.labels) { overlayLabels++; row.label = bounded; }
+    else row.label = "";
     return row;
   };
-  const crisesOut = pick("spatial_crises").map(item=>capLabel(copy(item.get(),spatialCrisis)));
-  const beaconsOut = pick("site_beacons").map(item=>capLabel(copy(item.get(),siteBeacon)));
+  const crisesOut = pick("spatial_crises").map(item=>capLabel(copy(item.get(),spatialCrisis),"kind"));
+  const beaconsOut = pick("site_beacons").map(item=>capLabel(copy(item.get(),siteBeacon),"material_kind"));
   const hasCrises = (gpSource.visibleSpatialCrises ?? gpSource.visible_spatial_crises ?? pgSource.visible_spatial_crises) !== undefined;
   const hasBeacons = (gpSource.readableSiteBeacons ?? gpSource.readable_site_beacons ?? pgSource.readable_site_beacons) !== undefined;
   const provenance = fields("geometry_source freshness valid_at_source_cut");

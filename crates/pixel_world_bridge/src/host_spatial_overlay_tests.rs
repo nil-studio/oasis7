@@ -92,10 +92,18 @@ fn equivalent_event_duplicates_coalesce_but_conflicting_original_points_are_supp
 }
 
 #[test]
-fn bridge_derives_anchored_spatial_crises_and_site_beacons_and_suppresses_unanchored_rows() {
+fn bridge_derives_anchored_spatial_crises_and_site_beacons_and_preserves_fallback_vs_blanked_labels()
+ {
     let input = json!({
         "schema_version": 1,
         "locale": "en",
+        "display_budget": {
+            "source_counts": {"agents": 1, "locations": 1, "spatial_crises": 2, "site_beacons": 2},
+            "projected_markers": 4,
+            "omitted_markers": 0,
+            "required_entities": [],
+            "projected_overlay_labels": 2
+        },
         "snapshot": {
             "time": 12,
             "config": {"space": {"width_cm": 10_000_000, "depth_cm": 10_000_000, "height_cm": 1_000_000}},
@@ -108,22 +116,28 @@ fn bridge_derives_anchored_spatial_crises_and_site_beacons_and_suppresses_unanch
         "gameplay": {
             "visible_spatial_crises": [
                 {"crisis_id": "c-chunk", "kind": "solar_storm", "phase": "forecast", "remaining_lead_ticks": 4, "anchor": {"anchor_kind": "chunk", "target": {"x": 1, "y": 2, "z": 0}}},
+                {"crisis_id": "c-capped", "kind": "solar_storm", "label": "", "phase": "forecast", "remaining_lead_ticks": 3, "anchor": {"anchor_kind": "chunk", "target": {"x": 0, "y": 0, "z": 0}}},
                 {"crisis_id": "c-unanchored", "kind": "dust_squall", "phase": "active"}
             ],
             "readable_site_beacons": [
-                {"beacon_id": "b-depot", "site_id": "site-depot", "location_id": "loc-depot", "material_kind": "hardware_part", "remaining_qty": 4, "observer_colocated": false},
+                {"beacon_id": "b-depot", "site_id": "site-depot", "location_id": "loc-depot", "material_kind": "hardware_part", "label": "hardware_part", "remaining_qty": 4, "observer_colocated": false},
                 {"beacon_id": "b-missing-loc", "site_id": "site-ghost", "location_id": "loc-missing", "material_kind": "slag", "remaining_qty": 2}
             ]
         }
     });
     let state = crate::host_render_input::derive(&input.to_string()).expect("valid bridge state");
-    assert_eq!(state["spatial_crises"].as_array().unwrap().len(), 1);
+    assert_eq!(state["spatial_crises"].as_array().unwrap().len(), 2);
     assert_eq!(state["spatial_crises"][0]["id"], "c-chunk");
+    assert_eq!(state["spatial_crises"][0]["label"], "solar_storm");
     assert_eq!(state["spatial_crises"][0]["pos"]["x_cm"], 3_000_000.0);
     assert_eq!(state["spatial_crises"][0]["historical"], true);
     assert_eq!(state["spatial_crises"][0]["member_count"], "T-4");
+    assert_eq!(state["spatial_crises"][1]["id"], "c-capped");
+    assert_eq!(state["spatial_crises"][1]["label"], "");
+    assert!(state["spatial_crises"][1]["member_count"].is_null());
     assert_eq!(state["site_beacons"].as_array().unwrap().len(), 1);
     assert_eq!(state["site_beacons"][0]["id"], "b-depot");
+    assert_eq!(state["site_beacons"][0]["label"], "hardware_part");
     assert_eq!(state["site_beacons"][0]["pos"]["x_cm"], 40_000.0);
     assert_eq!(state["site_beacons"][0]["historical"], true);
     assert_eq!(state["site_beacons"][0]["member_count"], "×4");
