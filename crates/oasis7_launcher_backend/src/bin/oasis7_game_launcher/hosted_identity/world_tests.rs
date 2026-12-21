@@ -9,16 +9,28 @@ fn encrypted_slot_token_cannot_move_between_accounts_or_be_tampered() {
         open_slot_token(&secret, "control:account:a", &value).unwrap(),
         "private-slot-token"
     );
-    assert!(open_slot_token(&secret, "control:account:b", &value).is_err());
-    assert!(open_slot_token(&[8; 32], "control:account:a", &value).is_err());
+    assert_hosted_world_err(
+        open_slot_token(&secret, "control:account:b", &value),
+        "open_slot_token(&secret, \"control:account:b\", &value)",
+    );
+    assert_hosted_world_err(
+        open_slot_token(&[8; 32], "control:account:a", &value),
+        "open_slot_token(&[8; 32], \"control:account:a\", &value)",
+    );
     let mut tampered = value.clone();
     tampered.push('0');
-    assert!(open_slot_token(&secret, "control:account:a", &tampered).is_err());
+    assert_hosted_world_err(
+        open_slot_token(&secret, "control:account:a", &tampered),
+        "open_slot_token(&secret, \"control:account:a\", &tampered)",
+    );
 }
 
 #[test]
 fn world_rpc_rejects_non_loopback_and_wrong_world_before_issuing_authority() {
-    assert!(runtime::query("192.0.2.1:5023", "world", "player").is_err());
+    assert_hosted_world_err(
+        runtime::query("192.0.2.1:5023", "world", "player"),
+        "runtime::query(\"192.0.2.1:5023\", \"world\", \"player\")",
+    );
     use std::{
         io::{BufRead, BufReader, Write},
         net::TcpListener,
@@ -37,7 +49,10 @@ fn world_rpc_rejects_non_loopback_and_wrong_world_before_issuing_authority() {
         )
         .unwrap();
     });
-    assert!(runtime::query(&addr, "world", "player").is_err());
+    assert_hosted_world_err(
+        runtime::query(&addr, "world", "player"),
+        "runtime::query(&addr, \"world\", \"player\")",
+    );
     server.join().unwrap();
 }
 
@@ -91,16 +106,28 @@ fn takeover_requires_confirmation_fresh_factor_and_exact_epoch_and_preserves_old
     };
     let attempt = random_token();
     let mut p = json!({"join_attempt_id":attempt,"expected_epoch":7});
-    assert!(prepare_join(&mut c, &s, &p, "new-key", &fence, 2000).is_err());
+    assert_hosted_world_err(
+        prepare_join(&mut c, &s, &p, "new-key", &fence, 2000),
+        "prepare_join(&mut c, &s, &p, \"new-key\", &fence, 2000)",
+    );
     p["takeover"] = json!(true);
     p["expected_epoch"] = json!(6);
-    assert!(prepare_join(&mut c, &s, &p, "new-key", &fence, 2000).is_err());
+    assert_hosted_world_err(
+        prepare_join(&mut c, &s, &p, "new-key", &fence, 2000),
+        "prepare_join(&mut c, &s, &p, \"new-key\", &fence, 2000)",
+    );
     p["expected_epoch"] = json!(7);
-    assert!(prepare_join(&mut c, &s, &p, "new-key", &fence, 302_000).is_err());
+    assert_hosted_world_err(
+        prepare_join(&mut c, &s, &p, "new-key", &fence, 302_000),
+        "prepare_join(&mut c, &s, &p, \"new-key\", &fence, 302_000)",
+    );
     prepare_join(&mut c, &s, &p, "new-key", &fence, 2000).unwrap();
     assert_eq!(c.current.as_ref().unwrap().device_session_id, old);
     assert_eq!(c.pending.as_ref().unwrap().world_epoch, 8);
-    assert!(prepare_join(&mut c, &s, &p, "different-key", &fence, 2000).is_err());
+    assert_hosted_world_err(
+        prepare_join(&mut c, &s, &p, "different-key", &fence, 2000),
+        "prepare_join(&mut c, &s, &p, \"different-key\", &fence, 2000)",
+    );
 }
 
 #[test]
@@ -112,7 +139,10 @@ fn stale_release_request_cannot_target_new_controller() {
     assert!(validate_control_request(&c, &s, &request, "old-key").is_ok());
     c.current.as_mut().unwrap().world_epoch = 8;
     c.current.as_mut().unwrap().device_session_id = "new-device".into();
-    assert!(validate_control_request(&c, &s, &request, "old-key").is_err());
+    assert_hosted_world_err(
+        validate_control_request(&c, &s, &request, "old-key"),
+        "validate_control_request(&c, &s, &request, \"old-key\")",
+    );
 }
 
 #[test]
@@ -379,7 +409,7 @@ fn passkey_roundtrip(
     // Pending candidates reconcile only by replaying their original join.
     // Refresh is intentionally current-only, including before runtime registration.
     let pending_refresh = json!({"public_key":key2,"device_session_id":candidate["grant"]["device_session_id"],"expected_epoch":2});
-    assert!(
+    assert_hosted_world_err(
         service
             .world_route(
                 "POST",
@@ -387,10 +417,10 @@ fn passkey_roundtrip(
                 Some(&second_token),
                 &pending_refresh,
                 &mut issuer,
-                now_ms()
+                now_ms(),
             )
-            .unwrap()
-            .is_err()
+            .unwrap(),
+        "service .world_route( \"POST\", \"/world/refresh\", Some(&second_token), &pe",
     );
     let replay = service
         .world_route(
@@ -426,7 +456,7 @@ fn passkey_roundtrip(
         key: Some(key2.clone()),
         epoch: 2,
     };
-    assert!(
+    assert_hosted_world_err(
         service
             .world_route(
                 "POST",
@@ -434,10 +464,10 @@ fn passkey_roundtrip(
                 Some(&token),
                 &refresh1,
                 &mut issuer,
-                now_ms()
+                now_ms(),
             )
-            .unwrap()
-            .is_err()
+            .unwrap(),
+        "service .world_route( \"POST\", \"/world/release\", Some(&token), &refresh1,",
     );
     assert_eq!(state.lock().unwrap().key.as_deref(), Some(key2.as_str()));
     // Lost register ACK: original attempt now reports authoritative bound.
@@ -664,5 +694,15 @@ fn run_adapter_child(mode: &str, world_id: &str, first: Option<FirstWorld>) {
         "{}\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn assert_hosted_world_err<T, E: std::fmt::Display>(result: Result<T, E>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected hosted world identity rejection ({context}), got Ok");
+    };
+    assert!(
+        !err.to_string().is_empty(),
+        "{context}: empty error message"
     );
 }

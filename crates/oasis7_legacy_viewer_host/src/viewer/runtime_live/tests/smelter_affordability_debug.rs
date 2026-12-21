@@ -169,11 +169,7 @@ fn smelter_affordability_debug_seed_does_not_auto_bind_non_local_registration() 
 
 #[test]
 fn default_runtime_session_registration_does_not_auto_bind_local_test_player() {
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Script),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_script_minimal_server();
     let (public_key, private_key) = test_signer(83);
 
     let ack = register_runtime_session(

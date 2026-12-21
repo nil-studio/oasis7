@@ -78,8 +78,14 @@ fn password_vault_preserves_identity_and_fails_closed_on_replacement_or_wrong_un
     let d = directory();
     let c = config(&d);
     let public = IdentityClient::initialize(&c, PASSWORD).unwrap();
-    assert!(IdentityClient::initialize(&c, PASSWORD).is_err());
-    assert!(IdentityClient::new(c.clone(), b"wrong synthetic password").is_err());
+    assert_identity_client_err(
+        IdentityClient::initialize(&c, PASSWORD),
+        "IdentityClient::initialize(&c, PASSWORD)",
+    );
+    assert_identity_client_err(
+        IdentityClient::new(c.clone(), b"wrong synthetic password"),
+        "IdentityClient::new(c.clone(), b\"wrong synthetic password\")",
+    );
     let first = IdentityClient::new(c.clone(), PASSWORD).unwrap();
     assert_eq!(first.public_key(), public);
     let winner: Value = first
@@ -158,11 +164,9 @@ fn client_recomputes_every_trusted_challenge_binding_before_signing() {
     ] {
         let mut bad = good.clone();
         bad["options"][field] = value;
-        assert!(
-            client
-                .proof(&bad, NativeIdentityPurposeV1::Register, http::now_ms())
-                .is_err(),
-            "{field}"
+        assert_identity_client_err(
+            client.proof(&bad, NativeIdentityPurposeV1::Register, http::now_ms()),
+            &format!("case {field}"),
         );
     }
 }
@@ -179,15 +183,24 @@ fn trust_configuration_and_plaintext_credentials_are_rejected_before_unlock_or_n
         "https://identity.example#fragment",
     ] {
         c.endpoint = endpoint.into();
-        assert!(IdentityClient::initialize(&c, PASSWORD).is_err());
+        assert_identity_client_err(
+            IdentityClient::initialize(&c, PASSWORD),
+            "IdentityClient::initialize(&c, PASSWORD)",
+        );
         assert!(!d.0.exists());
     }
     let mut wire = serde_json::to_value(config(&d)).unwrap();
     wire["private_key"] = json!("forbidden");
-    assert!(serde_json::from_value::<IdentityClientConfig>(wire).is_err());
+    assert_identity_client_err(
+        serde_json::from_value::<IdentityClientConfig>(wire),
+        "serde_json::from_value::<IdentityClientConfig>(wire)",
+    );
     let mut wire = serde_json::to_value(config(&d)).unwrap();
     wire["test_loopback"] = json!(true);
-    assert!(serde_json::from_value::<IdentityClientConfig>(wire).is_err());
+    assert_identity_client_err(
+        serde_json::from_value::<IdentityClientConfig>(wire),
+        "serde_json::from_value::<IdentityClientConfig>(wire)",
+    );
 }
 
 #[test]
@@ -285,13 +298,19 @@ fn registration_lost_commit_reply_reuses_exact_original_after_client_restart() {
             write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{}Connection: close\r\n\r\n{}",text.len(),cookie,text).unwrap();
         }
     });
-    assert!(client.register(&id, "自主参与者").is_err());
+    assert_identity_client_err(
+        client.register(&id, "自主参与者"),
+        "client.register(&id, \"自主参与者\")",
+    );
     drop(client);
     let resumed = IdentityClient::new(c, PASSWORD).unwrap();
     let progress = resumed.register(&id, "自主参与者").unwrap();
     assert_eq!(progress.state, "confirmed");
     assert_eq!(progress.account_id.as_deref(), Some("stable-account"));
-    assert!(resumed.register(&id, "different intent").is_err());
+    assert_identity_client_err(
+        resumed.register(&id, "different intent"),
+        "resumed.register(&id, \"different intent\")",
+    );
     server.join().unwrap();
     let log = requests.lock().unwrap();
     assert_eq!(log.len(), 4);
@@ -391,7 +410,10 @@ fn explicit_connect_uses_https_tunnel_for_hosted_discovery() {
     config.connect_proxy = Some(format!("http://{address}"));
     let encoded = serde_json::to_vec(&config).unwrap();
     let reopened: IdentityClientConfig = serde_json::from_slice(&encoded).unwrap();
-    assert!(IdentityClient::discover_entry(&reopened).is_err());
+    assert_identity_client_err(
+        IdentityClient::discover_entry(&reopened),
+        "IdentityClient::discover_entry(&reopened)",
+    );
     proxy.join().unwrap();
 }
 
@@ -407,10 +429,14 @@ fn connect_proxy_rejects_credentials_paths_and_insecure_targets() {
         "http://proxy.example:8080 with space",
         "http://",
     ] {
-        assert!(validate_connect_proxy("https://identity.example", malformed).is_err());
+        assert_identity_client_err(
+            validate_connect_proxy("https://identity.example", malformed),
+            "validate_connect_proxy(\"https://identity.example\", malformed)",
+        );
     }
-    assert!(
-        validate_connect_proxy("http://identity.example", "http://proxy.example:8080").is_err()
+    assert_identity_client_err(
+        validate_connect_proxy("http://identity.example", "http://proxy.example:8080"),
+        "validate_connect_proxy(\"http://identity.example\", \"http://proxy.example:",
     );
     assert!(
         validate_connect_proxy("https://identity.example", "http://proxy.example:8080").is_ok()
@@ -611,5 +637,15 @@ fn discover_entry_reports_actionable_rate_limit_guidance_on_429() {
     assert!(
         err.contains("rate limited (HTTP 429)") && err.contains("12s"),
         "expected actionable 429 guidance, got: {err}"
+    );
+}
+
+fn assert_identity_client_err<T, E: std::fmt::Display>(result: Result<T, E>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected identity client rejection ({context}), got Ok");
+    };
+    assert!(
+        !err.to_string().is_empty(),
+        "{context}: empty error message"
     );
 }

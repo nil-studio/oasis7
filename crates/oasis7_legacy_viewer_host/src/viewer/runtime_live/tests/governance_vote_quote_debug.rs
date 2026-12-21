@@ -40,11 +40,7 @@ fn governance_vote_quote_debug_seed_auto_binds_local_test_registration_without_r
 
 #[test]
 fn default_runtime_session_registration_does_not_auto_bind_governance_local_test_player() {
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Script),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_script_minimal_server();
     let (public_key, private_key) = test_signer(92);
 
     let ack = register_runtime_session(
