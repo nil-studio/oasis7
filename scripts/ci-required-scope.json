@@ -976,6 +976,7 @@
     "oasis7_observability",
     "oasis7_hosted_access",
     "oasis7_wasm_materializer",
+    "oasis7_game_client_formal",
     "oasis7_game_client",
     "oasis7_browser_game_client",
     "oasis7_cas",
@@ -2762,6 +2763,9 @@
     "oasis7_formal_protocol": {
       "ordinary_package": true
     },
+    "oasis7_game_client_formal": {
+      "ordinary_package": true
+    },
     "oasis7_game_client": {
       "ordinary_package": true,
       "no_default_features_production_check": true,
@@ -3209,6 +3213,10 @@
     ],
     "oasis7_client_api": [
       "workspace_support"
+    ],
+    "oasis7_game_client_formal": [
+      "oasis7_required",
+      "formal_process"
     ],
     "oasis7_game_client": [
       "workspace_support"

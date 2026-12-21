@@ -112,7 +112,7 @@ impl VerifiedBusinessOutcome {
             receipt: receipt.clone(),
         })
     }
-    pub(crate) fn into_lookup_reply(self) -> IntentOutcome<Value> {
+    pub fn into_lookup_reply(self) -> IntentOutcome<Value> {
         lookup_reply(self.commit, self.proof.outcome.outcome)
     }
 

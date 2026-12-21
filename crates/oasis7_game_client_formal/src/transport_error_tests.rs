@@ -77,8 +77,24 @@ fn service(reply: Reply, message: String) -> (String, thread::JoinHandle<()>) {
     (endpoint, task)
 }
 
+fn test_config(endpoint: String) -> WorldServiceClientConfig {
+    let key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+    WorldServiceClientConfig {
+        endpoint,
+        trusted_service_public_key: hex::encode(key.verifying_key().to_bytes()),
+        expected_world: WorldIdentity {
+            world_id: "world".into(),
+            genesis_digest: "genesis".into(),
+        },
+        scope_id: "agent:a".into(),
+        read_private_key_hex: hex::encode([7; 32]),
+        timeout: Duration::from_millis(500),
+        max_response_bytes: 4096,
+    }
+}
+
 fn transport(endpoint: String) -> WorldServiceTransport {
-    let mut config = tests::config(endpoint);
+    let mut config = test_config(endpoint);
     config.timeout = Duration::from_secs(5);
     config.max_response_bytes = 16 * 1024;
     WorldServiceTransport::new(config).unwrap()
@@ -111,7 +127,7 @@ fn read_request(stream: &mut std::net::TcpStream) {
 #[test]
 fn private_send_errors_preserve_timeout_classification_and_keep_peer_close_non_timeout() {
     fn short_transport(listener: &TcpListener) -> WorldServiceTransport {
-        let mut config = tests::config(format!("http://{}", listener.local_addr().unwrap()));
+        let mut config = test_config(format!("http://{}", listener.local_addr().unwrap()));
         config.timeout = Duration::from_millis(100);
         WorldServiceTransport::new(config).unwrap()
     }

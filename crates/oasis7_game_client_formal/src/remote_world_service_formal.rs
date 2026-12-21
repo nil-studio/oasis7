@@ -372,7 +372,7 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
         *current = verifier;
         Ok(())
     }
-    pub(super) fn check_signed_formal_anchor(
+    pub fn check_signed_formal_anchor(
         &self,
         request: &ReadWorldViewRequest,
     ) -> Result<(), WorldServiceClientError> {
@@ -469,7 +469,7 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
             .anchor_ref()
             .map_err(WorldServiceClientError::Assurance)
     }
-    pub(crate) fn prepare_formal_request(
+    pub fn prepare_formal_request(
         &self,
         mut request: ReadWorldViewRequest,
     ) -> Result<ReadWorldViewRequest, WorldServiceClientError> {
@@ -509,7 +509,7 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
         }
         Ok(request)
     }
-    pub(super) fn finish_view(
+    pub fn finish_view(
         &self,
         response: ReadWorldViewResponse<P>,
         request: &ReadWorldViewRequest,
@@ -549,7 +549,7 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
         };
         verified.map_err(WorldServiceClientError::Assurance)
     }
-    pub(crate) fn require_unproved_operation_profile(
+    pub fn require_unproved_operation_profile(
         &self,
         profile: Option<&FormalReadProfileV1>,
     ) -> Result<(), WorldServiceClientError> {

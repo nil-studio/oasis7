@@ -46,8 +46,8 @@ impl WorldServiceQueryState {
         Ok(Some(delay))
     }
 
-    #[cfg(test)]
-    pub(super) fn expire_for_test(&self) {
+    #[doc(hidden)]
+    pub fn expire_for_test(&self) {
         if let Some((_, until)) = self.0.lock().unwrap().as_mut() {
             *until = Instant::now() - Duration::from_secs(1);
         }

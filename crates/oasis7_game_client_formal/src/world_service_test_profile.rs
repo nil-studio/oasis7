@@ -1,9 +1,9 @@
 use crate::world_service_client::{CanonicalIntentResultV1, ClientWorldProfile};
 use oasis7_client_api::world_service::*;
 #[derive(Debug, Clone)]
-pub(crate) struct TestProfile;
+pub struct TestProfile;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct TestProjection;
+pub struct TestProjection;
 impl crate::formal_read::FormalReadProjection for TestProjection {
     fn validate_contents(
         response: &ReadWorldViewResponse<Self>,

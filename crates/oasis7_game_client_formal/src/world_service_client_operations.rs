@@ -54,7 +54,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
         )
     }
 
-    pub(super) fn lookup_formal(
+    pub fn lookup_formal(
         &self,
         request: LookupIntentRequest,
         original: Payload<H>,
@@ -187,7 +187,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
         })
     }
 
-    pub(super) fn submit_formal(
+    pub fn submit_formal(
         &self,
         request: SubmitIntentRequest<Payload<H>>,
     ) -> Result<SubmitObservation<Value>, WorldServiceClientError> {

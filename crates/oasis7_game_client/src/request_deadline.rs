@@ -20,6 +20,7 @@ pub struct Scope {
 }
 impl Scope {
     pub fn enter(deadline: Instant) -> Self {
+        oasis7_game_client_formal::install_remaining_deadline_reader(remaining);
         let previous = CURRENT.with(|current| {
             let previous = current.get();
             current.set(Some(
@@ -48,6 +49,7 @@ pub fn remaining() -> Result<Option<Duration>, &'static str> {
             .ok_or("request_deadline_exceeded"),
     })
 }
+#[cfg(unix)]
 pub(crate) fn bound(
     request: reqwest::blocking::RequestBuilder,
     maximum: Duration,

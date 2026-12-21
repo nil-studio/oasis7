@@ -1428,7 +1428,7 @@ jobs:
                    and all(isinstance(p, str) and p for p in packages)
                    and len(packages) == len(set(packages)))
           direct_client_packages = {
-              'oasis7_client_storage', 'oasis7_game_client', 'oasis7_client_cli',
+              'oasis7_client_storage', 'oasis7_game_client_formal', 'oasis7_game_client', 'oasis7_client_cli',
               'oasis7_private_fs', 'oasis7_domain_types', 'oasis7_proto',
               'oasis7_client_api', 'oasis7_agent_api', 'oasis7_wasm_abi',
               'oasis7_bft_protocol', 'oasis7_formal_bft', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
@@ -1455,6 +1455,7 @@ jobs:
                   or path.startswith((
                       '.cargo/',
                       'crates/oasis7_client_storage/',
+                      'crates/oasis7_game_client_formal/',
                       'crates/oasis7_game_client/',
                       'crates/oasis7_client_cli/',
                       'crates/oasis7_private_fs/',
@@ -5096,7 +5097,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           # Compile legacy client-cache consumers without enabling their Unix-only store.
           env -u RUSTC_WRAPPER cargo check -p oasis7_world_service --no-default-features --lib --locked
-          for package in oasis7_client_storage oasis7_game_client oasis7_client_cli; do
+          for package in oasis7_client_storage oasis7_game_client_formal oasis7_game_client oasis7_client_cli; do
             args=(-p "$package" --lib --locked)
             if [ "$package" = oasis7_client_cli ]; then
               args=(-p "$package" --test orthogonal_native_sender --locked)
@@ -5139,6 +5140,10 @@ jobs:
           )
           required = {
               'oasis7_client_storage': {'operation_store::orthogonal_outbox::tests::' + name for name in core},
+              'oasis7_game_client_formal': {
+                  'transport_error_tests::private_send_errors_preserve_timeout_classification_and_keep_peer_close_non_timeout',
+                  'verified_world_view::tests::absent_scope_preserves_original_view_cbor_signing_bytes',
+              },
               'oasis7_game_client': {'request_deadline::tests::' + name for name in (
                   'nested_scopes_take_minimum_restore_and_unwind', 'new_thread_requires_explicit_scope',
                   'manual_clock_is_scoped_restored_and_only_shared_explicitly')},
@@ -5233,6 +5238,7 @@ jobs:
           name: windows-client-qualification-${{ needs.select.outputs.tested_sha }}
           path: |
             ${{ runner.temp }}/oasis7_client_storage-*.txt
+            ${{ runner.temp }}/oasis7_game_client_formal-*.txt
             ${{ runner.temp }}/oasis7_game_client-*.txt
           if-no-files-found: error
           retention-days: 7
@@ -5504,7 +5510,7 @@ jobs:
                       or not re.fullmatch('[0-9a-f]{40}', outputs.get('tested-sha', ''))):
                   raise ValueError('Windows client missing exact tested SHA')
               cases = json.loads(outputs.get('cases', 'null'))
-              minimums = {'oasis7_client_storage': 26, 'oasis7_game_client': 179, 'oasis7_client_cli': 4}
+              minimums = {'oasis7_client_storage': 26, 'oasis7_game_client_formal': 59, 'oasis7_game_client': 120, 'oasis7_client_cli': 4}
               if not isinstance(cases, dict) or set(cases) != set(minimums):
                   raise ValueError('Windows client library inventory differs')
               for package, minimum in minimums.items():

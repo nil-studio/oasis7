@@ -1015,7 +1015,7 @@ crate_to_ring_static() {
     oasis7_hosted_access|oasis7_provider_local_bridge)
       echo 2
       ;;
-    oasis7_agent_*|oasis7_model_provider|oasis7_client_*|oasis7_game_client|\
+    oasis7_agent_*|oasis7_model_provider|oasis7_client_*|oasis7_game_client|oasis7_game_client_formal|\
     oasis7_browser_game_client|oasis7_launcher_*|oasis7_ops_tools|\
     oasis7_protocol_tools|oasis7_provider_tools|oasis7_viewer*|pixel_world_bridge|\
     action_seed_codegen)

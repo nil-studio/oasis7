@@ -880,8 +880,8 @@ class Ownership(unittest.TestCase):
         for root, forbidden in (
             ('oasis7_protocol_tools', {'oasis7', 'oasis7_runtime', 'oasis7_node', 'oasis7_node_replication', 'oasis7_wasm_executor', 'wasmtime'}),
             ('oasis7_simulator', {'oasis7', 'oasis7_ops_tools', 'oasis7_runtime', 'wasmtime'}),
-            ('oasis7_model_provider', {'oasis7_agent_harness', 'oasis7_game_client', 'oasis7_client_api', 'oasis7'}),
-            ('oasis7_agent_api', {'oasis7_agent_harness', 'oasis7_game_client', 'oasis7_model_provider', 'oasis7'}),
+            ('oasis7_model_provider', {'oasis7_agent_harness', 'oasis7_game_client', 'oasis7_game_client_formal', 'oasis7_client_api', 'oasis7'}),
+            ('oasis7_agent_api', {'oasis7_agent_harness', 'oasis7_game_client', 'oasis7_game_client_formal', 'oasis7_model_provider', 'oasis7'}),
         ):
             pending, visited = [root], set()
             while pending:
@@ -949,7 +949,7 @@ class Ownership(unittest.TestCase):
     def test_signer_protocol_and_client_storage_are_independent_foundations(self):
         for root, forbidden in (
             ('oasis7_signer_protocol', {'oasis7_local_signer', 'oasis7_context', 'oasis7_secure_envelope', 'libc', 'nix', 'argon2', 'chacha20poly1305'}),
-            ('oasis7_client_storage', {'oasis7_game_client', 'oasis7', 'oasis7_distfs', 'oasis7_model_provider', 'reqwest'}),
+            ('oasis7_client_storage', {'oasis7_game_client', 'oasis7_game_client_formal', 'oasis7', 'oasis7_distfs', 'oasis7_model_provider', 'reqwest'}),
         ):
             pending, visited = [root], set()
             while pending:

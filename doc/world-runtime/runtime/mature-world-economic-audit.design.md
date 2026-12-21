@@ -48,7 +48,7 @@ gameplay 拥有读者承诺、作用域和解释义务；Runtime 拥有本设计
 | OC 内部审计 | `World::main_token_economy_audit_report` 读取累计 issued/burned、指定 epoch 记录和当前供给；分发财库使用全表 `values()`；缺发行记录返回零 | 保留原子结果的原义，新增独立的同窗口分账结果 | 无候选/根/完整窗口/读权关联，不能直接作为有界来源 reader | [原 helper](../../../crates/oasis7_runtime/src/world/main_token_economy_audit.rs)；Runtime |
 | longrun consumer | 原 `evaluate_longrun_operability_release_gate` 还消费 SLA、backpressure、当前 journal rollback、紧急制动与 OC alerts | 新审计只作为其原 authority 可选择读取的 evidence，不改旧算法/准入 | 调用者 stage/epoch 不绑定完整经济窗口；没有因此获得全域审计 | [原 gate](../../../crates/oasis7_runtime/src/world/operability_release_gate.rs) |
 | 原经济写入 | 原生材料转移/recipe、factory、OC publication 和治理 admission 存在 | 精确引用每次实际 writer 的前后值、原动作、规则和提交 | 原 reducer 不是新的审计 adapter，测试 setter 不证明合法产生路径 | §4.2 实际 writer 表 |
-| 原件读取与历史 | 已有 exact-root OC policy cell 读取、formal business history 及 verified view 的分层合同 | 同 cut 的有界 source adapter，覆盖所有必需字段及完整窗口 | policy cell 只覆盖其原 schema 家族；原世界 journal 会裁前缀；完整经济索引/组合 reader 未接通 | [policy reader](../../../crates/oasis7_world_incremental/src/incremental_main_token_policy_records_read.rs)、[formal history](../../../crates/oasis7_game_client/src/formal_business_history.rs)、[publication](../../../crates/oasis7_runtime/src/world/event_processing/publication.rs) |
+| 原件读取与历史 | 已有 exact-root OC policy cell 读取、formal business history 及 verified view 的分层合同 | 同 cut 的有界 source adapter，覆盖所有必需字段及完整窗口 | policy cell 只覆盖其原 schema 家族；原世界 journal 会裁前缀；完整经济索引/组合 reader 未接通 | [policy reader](../../../crates/oasis7_world_incremental/src/incremental_main_token_policy_records_read.rs)、[formal history](../../../crates/oasis7_game_client_formal/src/formal_business_history.rs)、[publication](../../../crates/oasis7_runtime/src/world/event_processing/publication.rs) |
 | 正式 producer | `/v1/chain/main-token/submit` 当前 main-token command enum 支持 genesis 与 vesting；原 owner/delegation 路径可承接部分 native 动作 | 每项被审实际动作都有当时合法入口及原接纳/执行证明 | 原受控 action 可计算，不代表 issuance/distribution/transfer 均已有该 HTTP producer；提交 ACK 不等于执行 | [main-token submit API](../../../crates/oasis7_chain_runtime/src/host/main_token_submit_api.rs)、[原 delegation 校验](../../../crates/oasis7_runtime/src/world/agent_delegation.rs) |
 | 报告与消费 | 未找到满足本合同的正式审计服务、完整持久报告及玩家/QA 共享入口 | 目标只读报告、不可变版本与受权投影 | 本文接口名是目标职责，不是现有 endpoint 或已实现 schema | Runtime/QA/Viewer/Agent 共同 owner |
 
@@ -186,7 +186,7 @@ P/P2 在 C0 前具有真实原机制所要求的批准/授权原件。以 t1=t0+
 
 ## 6. 接口与数据合同
 
-以下名称表达目标组件合同；目前不存在可据此宣称已提供的 endpoint、wire ABI 或正式入口。实现必须复用原 verified view/history 的 assurance 与 reader binding，不能自造 proof_level 名称替换它们；[VerifiedWorldView](../../../crates/oasis7_game_client/src/verified_world_view.rs) 的 signed service assertion 与独立 qualified formal proof 保持区别。
+以下名称表达目标组件合同；目前不存在可据此宣称已提供的 endpoint、wire ABI 或正式入口。实现必须复用原 verified view/history 的 assurance 与 reader binding，不能自造 proof_level 名称替换它们；[VerifiedWorldView](../../../crates/oasis7_game_client_formal/src/verified_world_view.rs) 的 signed service assertion 与独立 qualified formal proof 保持区别。
 
 | 接口/条款 | producer → consumer | identity/version | ordering/idempotency | success/error | compatibility |
 | --- | --- | --- | --- | --- | --- |
@@ -219,7 +219,7 @@ request 的 scope 至少列真实账本/单位、factory/能力与治理主题�
 <a id="economic-audit-budget"></a>
 ### 8.1 当前权限与最小读面
 
-目标适配部署在现有受权 WorldService/QA 读取路径，不打开未认证全 World 导出。reader 对当前 root 下请求范围的权限，与历史某动作当时的执行权限分别验证；历史成功不授权当前阅读、当前拥有 Agent 也不自动取得其旧主人的私有历史。原 [formal business history](../../../crates/oasis7_game_client/src/formal_business_history.rs) 要求的完整请求/reader/原发布绑定不能被候选文件 hash 或客户端 supplied proof 替代。
+目标适配部署在现有受权 WorldService/QA 读取路径，不打开未认证全 World 导出。reader 对当前 root 下请求范围的权限，与历史某动作当时的执行权限分别验证；历史成功不授权当前阅读、当前拥有 Agent 也不自动取得其旧主人的私有历史。原 [formal business history](../../../crates/oasis7_game_client_formal/src/formal_business_history.rs) 要求的完整请求/reader/原发布绑定不能被候选文件 hash 或客户端 supplied proof 替代。
 
 进入 source 调用前检查 current authority，报告 publication/再次读取前复核相应读权；撤权后中止后续原件读取/披露，已取得的私有数据不能通过错误日志、gap 详情或共享 cache 绕过权限。当前不可取得、原件确认不存在、隐私遮蔽分别记录；不得将无权读取解释成零资产。必要来源不可披露时，报告只给允许的缺失类别和窄结论，不能借 service 权限向用户扩权。
 
