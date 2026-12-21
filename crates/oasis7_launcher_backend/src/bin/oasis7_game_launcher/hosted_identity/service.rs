@@ -9,6 +9,8 @@ use super::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 
+mod operations;
+
 pub(crate) struct IdentityReply {
     pub status: u16,
     pub body: Value,
@@ -888,32 +890,6 @@ impl IdentityService {
             Ok((json!({"api_version":2,"ok":true,"phase":if registering{"account_registered"}else{"authenticated"},"account":{"account_id":account.account_id,"display_name":account.display_name},"world":{"state":"not_requested"}}),session_id.map(|_|token.clone())))
         })
     }
-    pub(super) fn record_ceremony_failure(
-        &mut self,
-        key: &str,
-        owner: &str,
-        now: u64,
-    ) -> Result<(), StoreError> {
-        self.store.transaction(|tx| {
-            let mut c = tx
-                .get::<CeremonyRecord>(key)?
-                .ok_or_else(|| reject("authentication_failed"))?;
-            check_ceremony(&c.value, owner, now)?;
-            c.value.failed_attempts += 1;
-            if c.value.failed_attempts >= 5 {
-                c.value.status = "exhausted".into();
-                c.value.server_state = None;
-            }
-            tx.replace(
-                key,
-                c.row_version,
-                "ceremony",
-                c.value.target_account_id.as_deref(),
-                ceremony_storage_deadline(&c.value),
-                &c.value,
-            )
-        })
-    }
     pub(super) fn logout(&mut self, sid: Option<&str>, now: u64) -> Result<Value, StoreError> {
         if let Some(token) = sid {
             let key = session_key(&self.config.session_key, token);
@@ -933,101 +909,6 @@ impl IdentityService {
             })?;
         }
         Ok(json!({"api_version":2,"ok":true}))
-    }
-    fn operation_status(
-        &mut self,
-        owner: &str,
-        id: &str,
-        sid: Option<&str>,
-        now: u64,
-    ) -> Result<Value, StoreError> {
-        let config = &self.config;
-        let key = sid.map(|token| session_key(&config.session_key, token));
-        self.store.transaction(|tx| {
-            let current = || {
-                let Some(key) = key.as_deref() else {
-                    return Ok(None);
-                };
-                match valid_session(tx, key, config.rp.identity_instance_epoch, now) {
-                    Ok(session) => Ok(Some(session)),
-                    Err(StoreError::Rejected(code)) if code == "session_expired" => Ok(None),
-                    Err(error) => Err(error),
-                }
-            };
-            if let Some(receipt) = tx.get::<OperationReceipt>(&format!("receipt:{id}"))? {
-                if receipt.value.owner_context_digest != owner {
-                    return Err(reject("authentication_failed"));
-                }
-                let mut result = json!({
-                    "api_version": 2, "ok": true, "phase": "consumed",
-                    "account_retained": true, "next_action": "fresh_authentication"
-                });
-                if matches!(receipt.value.kind.as_str(), "local_enroll" | "local_resume") {
-                    let matched = current()?.is_some_and(|(account, _)| {
-                        receipt.value.result_ids.first() == Some(&account.account_id)
-                    });
-                    result["session_matches"] = json!(matched);
-                }
-                return Ok(result);
-            }
-            let c = tx
-                .get::<CeremonyRecord>(&format!("ceremony:{id}"))?
-                .ok_or_else(|| reject("authentication_failed"))?;
-            if c.value.owner_context_digest != owner {
-                let matched = current()?.is_some_and(|(_, session)| {
-                    digest(&config.session_key, "action-owner", &session.session_id)
-                        == c.value.owner_context_digest
-                });
-                if !matched {
-                    return Err(reject("authentication_failed"));
-                }
-            }
-            let phase = if c.value.status == "pending" && c.value.expires_at <= now {
-                "expired"
-            } else {
-                &c.value.status
-            };
-            Ok(json!({
-                "api_version": 2, "ok": true, "phase": phase,
-                "next_action": if phase == "consumed" { "fresh_authentication" } else { "retry_original_ceremony" }
-            }))
-        })
-    }
-    fn cancel_ceremony(
-        &mut self,
-        owner: &str,
-        id: &str,
-        sid: Option<&str>,
-        now: u64,
-    ) -> Result<Value, StoreError> {
-        let action_owner = self
-            .session(sid, now)
-            .ok()
-            .map(|(_, s)| digest(&self.config.session_key, "action-owner", &s.session_id));
-        self.store.transaction(|tx| {
-            let key = format!("ceremony:{id}");
-            let mut c = tx
-                .get::<CeremonyRecord>(&key)?
-                .ok_or_else(|| reject("authentication_failed"))?;
-            if c.value.owner_context_digest != owner
-                && action_owner.as_deref() != Some(c.value.owner_context_digest.as_str())
-            {
-                return Err(reject("authentication_failed"));
-            }
-            if c.value.status == "pending" {
-                c.value.status = "cancelled".into();
-                c.value.server_state = None;
-                tx.replace(
-                    &key,
-                    c.row_version,
-                    "ceremony",
-                    c.value.target_account_id.as_deref(),
-                    ceremony_storage_deadline(&c.value),
-                    &c.value,
-                )?;
-            }
-            Ok(json!({"api_version":2,"ok":true,"phase":c.value.status}))
-        })
     }
 }
 pub(super) fn valid_session(
