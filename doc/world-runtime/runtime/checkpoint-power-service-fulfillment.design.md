@@ -3,7 +3,7 @@
 - 生命周期：`active`；本文定义目标技术合同，不表示实现、治理激活或运行验收完成。
 - Owner role：`runtime_engineer`；玩法、责任与争议政策由 [供能服务玩法合同](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-scope)唯一维护。
 - 固定审读基线：`nil-studio/oasis7@0a967845ba8e0bb33331a91008d2e7471eec1ece`。§3 是该基线的静态事实；下述类型和命令是逻辑目标，不是现有 Rust、HTTP 或 ABI。
-- 上游：[CR001](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-001)、[CR002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；验证入口：[供能服务验收手册](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps01-formation)。
+- 上游：[CR001][r1]、[CR002][r2]；验证入口：[供能服务验收手册][r3]。
 
 ## 1. 问题、目标与非目标
 
@@ -17,22 +17,22 @@
 
 ## 2. 上游约束与相关角色
 
-业务政策来自 [条款](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-terms)、[检查点](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-checkpoints)、[恢复](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-remedies)、[争议](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-disputes)和[继受](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-succession)。本文固定这些规则的身份、权限、资源、事务与恢复接缝，不另设价格、罚金、期限或抽样规则。
+业务政策来自 [条款](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-terms)、[检查点](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-checkpoints)、[恢复][r4]、[争议][r5]和[继受][r6]。本文固定这些规则的身份、权限、资源、事务与恢复接缝，不另设价格、罚金、期限或抽样规则。
 
 ### 2.1 需求承接与分配表
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；[AC-WR-CR-001](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-001) | 提议和同版接受无业务效果；显式激活才建立有限义务及足额占用 | [形成](checkpoint-power-service-fulfillment.design.md#service-formation) | gameplay 条款、当前 owner、零费用协议登记 | 组织签署、通用持续服务；不将旧 Open 当作 offered |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002) | 本金、抵押和费用占用真实余额；仅有权消费者可处分，其他扣减不能侵占 | [资源占用](checkpoint-power-service-fulfillment.design.md#service-resource-holds) | Kernel 通用资源适配器、所有权与受保护 schema | 当前尚无完整通用 hold 实现；不创造第二份余额 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002) | 明示实际 payer、所有费用和有界次数；操作预算耗尽不消费闭合预算 | [费用预算](checkpoint-power-service-fulfillment.design.md#service-fee-budgets) | 合法 fee authority、WASM metering 与治理 drain 兼容 | 不新设生产费率，不许缺 owner 免费执行 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | 部分检查点按不重叠单位结算；due 无罚款、每单位一次效果 | [检查点结算](checkpoint-power-service-fulfillment.design.md#service-checkpoint-settlement) | 世界时间/位置、签署价格、Data 权限和原子资源发布 | 非共址输电、物料/外部交付 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002) | 修复仅剩余范围，终止区分已履行、未履行和已判责任；续期不洗掉历史 | [恢复动作](checkpoint-power-service-fulfillment.design.md#service-recovery-actions) | gameplay 恢复/责任政策、完整 canonical 证据 | 无证据的自动 default、任意补偿或隐式续期 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | 保全精确争议单元，未争议义务可继续；有权裁决及固定尾部处置不清除有效责任 | [争议权威](checkpoint-power-service-fulfillment.design.md#service-dispute-authority) | 有效本地名册、可验证随机来源、最终性、程序复核 | 当前组织救济/社交裁决不自动成为该 panel |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002) | 原供方、买方、新供方同版接受；只交接可证明剩余范围，旧责任与资金不静默转移 | [显式继受](checkpoint-power-service-fulfillment.design.md#service-succession) | 当前身份、合法执行/fee binding、组织连续性边界 | 买方替换、组织/多方继受或 credential 转让 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | 原请求/业务单位去重、同根持久化、unknown 和重放保留占用及责任 | [持久化与恢复](checkpoint-power-service-fulfillment.design.md#service-persistence) | 统一 ExecutionTransaction、G1/G2/G3、authority profile | 本文不代签实际故障域或跨节点运行 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | 各入口同源区分已交付、待履行、待裁、待付款与可做下一步 | [可读结果](checkpoint-power-service-fulfillment.design.md#service-read) | Service/Viewer/Agent 受众投影 | 实际 UI、正式 API 和真人理解度 |
-| Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；[REQ-WR-CR-001](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-001) | 未激活/缺适配器时不建立服务义务；旧协议、原件与合法退出版本可恢复 | [兼容与启用](checkpoint-power-service-fulfillment.design.md#service-compatibility) | Native 分类、governance activation、受保护资源适配器 | 不选择 SC-32 pilot，不增加原生 Service 语义 |
+| Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；[AC-WR-CR-001](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-001) | 提议和同版接受无业务效果；显式激活才建立有限义务及足额占用 | [形成][r7] | gameplay 条款、当前 owner、零费用协议登记 | 组织签署、通用持续服务；不将旧 Open 当作 offered |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002][r2] | 本金、抵押和费用占用真实余额；仅有权消费者可处分，其他扣减不能侵占 | [资源占用][r8] | Kernel 通用资源适配器、所有权与受保护 schema | 当前尚无完整通用 hold 实现；不创造第二份余额 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002][r2] | 明示实际 payer、所有费用和有界次数；操作预算耗尽不消费闭合预算 | [费用预算][r9] | 合法 fee authority、WASM metering 与治理 drain 兼容 | 不新设生产费率，不许缺 owner 免费执行 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | 部分检查点按不重叠单位结算；due 无罚款、每单位一次效果 | [检查点结算][r10] | 世界时间/位置、签署价格、Data 权限和原子资源发布 | 非共址输电、物料/外部交付 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002][r2] | 修复仅剩余范围，终止区分已履行、未履行和已判责任；续期不洗掉历史 | [恢复动作][r11] | gameplay 恢复/责任政策、完整 canonical 证据 | 无证据的自动 default、任意补偿或隐式续期 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | 保全精确争议单元，未争议义务可继续；有权裁决及固定尾部处置不清除有效责任 | [争议权威][r12] | 有效本地名册、可验证随机来源、最终性、程序复核 | 当前组织救济/社交裁决不自动成为该 panel |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002][r2] | 原供方、买方、新供方同版接受；只交接可证明剩余范围，旧责任与资金不静默转移 | [显式继受][r13] | 当前身份、合法执行/fee binding、组织连续性边界 | 买方替换、组织/多方继受或 credential 转让 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | 原请求/业务单位去重、同根持久化、unknown 和重放保留占用及责任 | [持久化与恢复][r14] | 统一 ExecutionTransaction、G1/G2/G3、authority profile | 本文不代签实际故障域或跨节点运行 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | 各入口同源区分已交付、待履行、待裁、待付款与可做下一步 | [可读结果][r15] | Service/Viewer/Agent 受众投影 | 实际 UI、正式 API 和真人理解度 |
+| Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；[REQ-WR-CR-001][r1] | 未激活/缺适配器时不建立服务义务；旧协议、原件与合法退出版本可恢复 | [兼容与启用][r16] | Native 分类、governance activation、受保护资源适配器 | 不选择 SC-32 pilot，不增加原生 Service 语义 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -41,9 +41,9 @@
 | 对象 | 当前事实 | 目标及具体差距 | 依据 |
 | --- | --- | --- | --- |
 | native EconomicContract | `Open/Accepted/Settled/Expired` 与单腿结算字段；Open/Settle 生产入口拒绝 Service，expiry 只处理 AtomicExchange | 本文的检查点、占用、裁决和继受是新目标，不能给旧 enum 补语义 | [状态](../../../crates/oasis7_world_state/src/gameplay_state.rs)、[入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs)、[到期](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) |
-| 即时合同形成 | 已有明确双签、零效果接受、两腿同次结算与原件恢复的目标设计 | 复用形成/摘要/恢复规则；即时 profile 仍不承接未来义务 | [即时形成设计](agent-mediated-contract-formation.design.md#contract-formation-terms) |
+| 即时合同形成 | 已有明确双签、零效果接受、两腿同次结算与原件恢复的目标设计 | 复用形成/摘要/恢复规则；即时 profile 仍不承接未来义务 | [即时形成设计][r17] |
 | 资源转移 | 普通转移检查正数、Agent、canonical 共址和 Data 方向授权；余额为 Agent ResourceStock | 新 hold 必须约束全部扣减、费用与所有权变更，不能只在服务入口检查 | [资源入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)、[余额接口](../../../crates/oasis7_runtime/src/world/resources.rs) |
-| module 费用 | 从 artifact owner Agent 的 Data/Electricity 余额扣除，入世界 treasury；预检与实际计费分别计算 | 必须同时支持受保护可用量与精确 fee hold 消费；缺 owner 的跳过分支不是免费授权 | [metering](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)、[算术](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs) |
+| module 费用 | 从 artifact owner Agent 的 Data/Electricity 余额扣除，入世界 treasury；预检与实际计费分别计算 | 必须同时支持受保护可用量与精确 fee hold 消费；缺 owner 的跳过分支不是免费授权 | [metering][r18]、[算术](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs) |
 | 可复用恢复/争议 | 跨区设计已有里程碑去重；组织救济有特定权利与无冲突校验 | 它们不提供本服务的随机本地 panel、价格/抵押政策或通用 hold | [跨区结算](cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-002)、[组织救济校验](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_helpers.rs) |
 | module namespace/组件 | 目标允许 versioned instance/component；完整通用 component 存储和部分命令实例寻址仍不是已证能力 | 需要受保护 schema、索引、校验与恢复，不能把任意 module state 数字当托管 | [WASM 专业合同](../wasm/wasm-interface.md) |
 
@@ -69,7 +69,7 @@
 Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 
 1. **只读比较。** 返回当前身份、位置、费用来源、每检查点价值、未预存电力的履约风险、全部占用和无合同替代。只读查询、草稿、offered、两方 accepted_pending_validation 不预留、扣款、收费、占用游戏额度、改声誉或建立义务。
-2. **同版接受。** 复用 [不可变条款/确定渲染](agent-mediated-contract-formation.design.md#contract-formation-terms)和[当前签署授权](agent-mediated-contract-formation.design.md#contract-formation-authorization)。使用本 profile 的新版本正文；`record_version` 不进入 terms digest，签署后改数量、价格、期限、预算、处置或执行绑定均使接受失效。
+2. **同版接受。** 复用 [不可变条款/确定渲染][r17]和[当前签署授权](agent-mediated-contract-formation.design.md#contract-formation-authorization)。使用本 profile 的新版本正文；`record_version` 不进入 terms digest，签署后改数量、价格、期限、预算、处置或执行绑定均使接受失效。
 3. **显式 activate。** 任一当前当事 owner 提交两份接受。提交点重验 world/branch、instance/activation、身份来源与 generation、双方完整条款、时间、数据权限、实际 fee payer、所有可用余额和治理依赖。一次建立检查点、各 hold、费用预算、狭义处置权、原请求结果和 active receipt；任一失败全体无业务效果。
 4. **履约与观察。** 供方主动提交原单位区间，按 §6.4 原子交付。到期条件只由 canonical tick 派生；`checkpoint_due` 不单独扣款或判违约。不存在按本地时间执行的自动付款。
 5. **恢复与终结。** 已完成单位保留；只对剩余范围执行修复、终止、争议或继受。闭合须核清全部单位处置、已判债权、占用和费用；终止服务不等于未付债权已付款。
@@ -126,7 +126,7 @@ Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 
 Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 
-fee quote 必须包含适用交易费及强制 Kernel/module metering，分别给出权威来源、资源、接收账、实际 payer、schedule hash、命令上界和 signed cap。实际 module payer 必须由当前 governing manifest 所选 artifact 的 owner authority 解析并属于该范围已签当事方；各交易腿的 payer 由其合法 fee policy 独立决定，不能一律改成 artifact owner。不得指定未签第三方、使用缺 owner 的免费分支或把抵押当执行费。当前 [预检/计费入口](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)尚未支持本节完整 hold 合同。
+fee quote 必须包含适用交易费及强制 Kernel/module metering，分别给出权威来源、资源、接收账、实际 payer、schedule hash、命令上界和 signed cap。实际 module payer 必须由当前 governing manifest 所选 artifact 的 owner authority 解析并属于该范围已签当事方；各交易腿的 payer 由其合法 fee policy 独立决定，不能一律改成 artifact owner。不得指定未签第三方、使用缺 owner 的免费分支或把抵押当执行费。当前 [预检/计费入口][r18]尚未支持本节完整 hold 合同。
 
 激活按每个合法 payer 分别建立 Electricity/Data 的 operational 与 closure hold，内部分开记交易费和 Kernel/module 计量的来源与上界。对每种可接受命令，按合法 [metering schedule](../wasm/wasm-interface.md#sr2-metering-contract)、input/output/effects/emits 和适用访问计数的确定上界计算 `fee_upper_bound`；乘以允许成功次数并 checked 求和，再加入该类交易费的累计最大额。条款披露该向量及命令次数，费用 quote 不可只报本次单个调用。总持有量须覆盖激活本身、全部允许的交付/恢复/争议操作，以及保留的终止/判付/释放路径。实际成功按真实计量消费，余量不按上界直接收费。
 
@@ -143,7 +143,7 @@ operational 不能是一只所有人共用的次数/金额池。程序子预算�
 | 选人/补位 | 原 case 的随机证明接受至多 1 次；初审与复核各按最多 `N` 次候选资格排除/顺延写入预留 | 一个名册位置被合法排除后不在本案重新入列；资格未变化不写入；不得用请求者可选重抽补位 |
 | 程序冻结/结论 | 初审 scope/证据 root、复核程序主张/证据 root 各冻结 1 次，初审结论和复核结论各至多 1 次发布；final 与资产处分归受保护 closure 槽 | 不允许当事方直接消费这些系统槽；不足 quorum 不制造结论，也不通过重复尝试收费 |
 
-上述 `N`、证据数、单案与单轮约束均来自[唯一争议政策](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-disputes)，并非增加成员或申诉机会。manifest 的结构上界必须容纳完整合法程序，不能把较小通用调用 cap 用来删掉已承诺的举证、投票或申诉机会。激活必须按每个分槽的次数乘以对应真实计量上界足额保留，供能、repair、另一 actor 或另一阶段均不能借用；任何一个总额或分槽不足都拒绝激活。资金仍只是原余额中的 `operational_fee` 受保护分项，不另建资产。
+上述 `N`、证据数、单案与单轮约束均来自[唯一争议政策][r5]，并非增加成员或申诉机会。manifest 的结构上界必须容纳完整合法程序，不能把较小通用调用 cap 用来删掉已承诺的举证、投票或申诉机会。激活必须按每个分槽的次数乘以对应真实计量上界足额保留，供能、repair、另一 actor 或另一阶段均不能借用；任何一个总额或分槽不足都拒绝激活。资金仍只是原余额中的 `operational_fee` 受保护分项，不另建资产。
 
 provider/actor 槽总数由原 manifest 与双方签署的有限继受 cap 固定。初始预算按获准最大槽位和写集计算；尚未启用的继受槽不能自行发起程序。继受只有在该已有槽位内、以新的同版授权补足或替换准确合法 payer/source，并保留旧有责主体分槽时才可提交；不能用换人增加槽、重置案例计数或挤占买方和旧方预算。新的资金/执行绑定不能降低已承诺的阶段机会或闭合能力。
 
@@ -185,7 +185,7 @@ Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 
 Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 
-修复窗口、固定尾部时界和责任条件按[玩法恢复规则](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-remedies)消费。共同 `Q` 为已签正整数 canonical world ticks，随当前世界时基说明、原 `due_at_i` 和全部绝对截止一同进入完整正文；不知道时基、Q 不可读或任一 checked 推导溢出时拒绝绑定。所有截止只按唯一玩法公式从原检查点导出，开案、补证、换 ID 或继受不延长；测试用 Q 不成为生产时长。`checkpoint_due` 只读，不能产生新的债务或抵押扣减。
+修复窗口、固定尾部时界和责任条件按[玩法恢复规则][r4]消费。共同 `Q` 为已签正整数 canonical world ticks，随当前世界时基说明、原 `due_at_i` 和全部绝对截止一同进入完整正文；不知道时基、Q 不可读或任一 checked 推导溢出时拒绝绑定。所有截止只按唯一玩法公式从原检查点导出，开案、补证、换 ID 或继受不延长；测试用 Q 不成为生产时长。`checkpoint_due` 只读，不能产生新的债务或抵押扣减。
 
 | 动作/事实 | 可执行结果 | 不能发生 |
 | --- | --- | --- |
@@ -204,7 +204,7 @@ Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 
 Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 
-执行 [panel 与程序政策](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-disputes)，不把现有组织救济者或社交事实 adjudicator 当成本服务的默认法院。每个 `(agreement_lineage, checkpoint_index)` 只有一个 case；请求重试、换 proposal/供方或补证只能关联该 case。保全记录准确未结算单位、所涉 price/collateral/必要不可逆效果、原因、证据、原窗口和 receipt；不冻结其他检查点、无关资产或正常查询。
+执行 [panel 与程序政策][r5]，不把现有组织救济者或社交事实 adjudicator 当成本服务的默认法院。每个 `(agreement_lineage, checkpoint_index)` 只有一个 case；请求重试、换 proposal/供方或补证只能关联该 case。保全记录准确未结算单位、所涉 price/collateral/必要不可逆效果、原因、证据、原窗口和 receipt；不冻结其他检查点、无关资产或正常查询。
 
 `PanelSelectionV1` 固定本地 jurisdiction、治理授权和名册 root、排除后的控制主体、原 case commitment、允许的随机来源/轮次、证明与抽样排列。case/名册先固定，再接收该政策允许且事前不可预选的可验证随机轮次；不能以客户端 nonce、可挑选旧 block hash、本地 PRNG 或换 case ID 重新抽签。当前若无合格随机 authority，标记依赖缺失，不能假造抽样成功。替补与一次程序复核沿原排列和排除规则进行。
 
@@ -221,7 +221,7 @@ Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 
 Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 
-继受只允许[玩法合同](../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-succession)指定的双边交接：一次必须覆盖该合同全部仍可继续履约的未交付范围，不能保留原/新供方的并行新增供给入口。原供方、买方、新供方必须各自当前有效并接受同一完整交接条款；新供方使用不同自有 Agent。proposal/accept 本身无效果。提交时重验三方、全部剩余区间、旧 case/责任/费用、新资金与原继受 cap，在同一根事务中建立新抵押和费用占用、交接允许范围、释放可证明无旧负担的占用、消耗一个已签 provider 槽位、记录 lineage 与 receipt。部分接替、超 cap 或任一不满足时旧合同保持原状。
+继受只允许[玩法合同][r6]指定的双边交接：一次必须覆盖该合同全部仍可继续履约的未交付范围，不能保留原/新供方的并行新增供给入口。原供方、买方、新供方必须各自当前有效并接受同一完整交接条款；新供方使用不同自有 Agent。proposal/accept 本身无效果。提交时重验三方、全部剩余区间、旧 case/责任/费用、新资金与原继受 cap，在同一根事务中建立新抵押和费用占用、交接允许范围、释放可证明无旧负担的占用、消耗一个已签 provider 槽位、记录 lineage 与 receipt。部分接替、超 cap 或任一不满足时旧合同保持原状。
 
 若仍有 stay/未决范围在解除后可能恢复交付，或者无法完整确定哪些单位属于仍可履约范围，则本 v1 保守拒绝整个交接，待原程序给出明确处置后再请求；不能把这些范围暂留旧方而在解冻后恢复双供方。已经合法终止且只有已判未付款责任的范围可留给旧方，其入口限于原资金/证据/救济/结清，不再产生新交付。普通解除保全不改变已提交的 provider 归属。
 
@@ -318,16 +318,16 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；[AC-WR-CR-001](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-001) | [形成](checkpoint-power-service-fulfillment.design.md#service-formation) | 接受零效果，当前同版双签与足额资金才一次 active | [PS01](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps01-formation)；固定已具备前置候选，核正文/签名/摘要、漂移和激活故障 | 原请求、hold/gross/费用差分、唯一 active receipt | 当前 API、消费者和 governance activation |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002) | [资源占用](checkpoint-power-service-fulfillment.design.md#service-resource-holds) | 全路径占用、狭义处分与控制权隔离；无第二份余额 | [PS03](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps03-holds-fees)；同 root 竞争扣减/转让/普通 grant 撤销、篡改 hold/index 与 scope | 逐账户守恒、原权利、拒绝和无效果差分 | 未适配 native/direct/trusted 入口不能由局部成功代签 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002) | [费用预算](checkpoint-power-service-fulfillment.design.md#service-fee-budgets) | 所有实际费用与合法 payer、程序 actor/阶段与闭合隔离、最大退出成本 | [PS03](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps03-holds-fees)；真实计量、累计交易费、个人份额耗尽/对方机会、升级停用和 terminal 最后一笔 | schedule/meter、各 purpose/程序槽、treasury 与关闭 receipt | 不证明生产费率合理或尚未激活 authority |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | [检查点结算](checkpoint-power-service-fulfillment.design.md#service-checkpoint-settlement) | 部分交付的电力/付款/释放/全部费用一次提交；其他检查点可继续 | [PS02](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps02-checkpoints)；非重叠/重叠区间、due、接收阻碍、并发和失败点 | 单位账、完整 receipt、聚合净额及当前条件 | 非共址输电、通用运输/服务 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002) | [恢复动作](checkpoint-power-service-fulfillment.design.md#service-recovery-actions) | 修复原剩余范围；完整归责、终止和中性条件不清有效责任 | [PS04](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps04-repair-termination)；原窗口边界、缺证/接收障碍、有效赔付未付和续期 | 原时界、coverage、责任/资金处置及新旧 lineage | 不推导所有持续服务的归责 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | [争议权威](checkpoint-power-service-fulfillment.design.md#service-dispute-authority) | 有界抽样/回避/统一证据冻结/裁决；申请不洗责任、unknown 不退款 | [PS05](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps05-disputes)；固定合法名册/随机 proof、冻结前后/回避/迟案/缺席、初审/申诉/final/unknown 组合 | 选择证明、typed disposition、保全范围、原时界和付款结果 | 未实现随机/名册 authority、一般法院 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002) | [显式继受](checkpoint-power-service-fulfillment.design.md#service-succession) | 三方同版、新资金/执行绑定、旧责任保留和一次原子交接 | [PS06](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps06-succession)；旧供方仍有责任、未签/授权漂移、payer 不合、交接/履约竞态 | 三方原件、新旧 holds/provider 段、旧 case 与唯一 receipt | 任意主体/组织继受、个人 credential 转让 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | [持久化与恢复](checkpoint-power-service-fulfillment.design.md#service-persistence) | 原请求/单位/费用去重，完整闭包，根未知 fence 与历史重放 | [PS07](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps07-recovery)；固定候选注入 prepare/commit/回复/snapshot 故障，恢复准确原键 | durable 决定、root、writer fence、holds/责任/receipt 一致性 | fixture 不代签未执行故障域/节点 |
-| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | [可读结果](checkpoint-power-service-fulfillment.design.md#service-read) | 各 surface 区分交付/责任/资金/unknown，受限读不泄露 | [PS08](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps08-read-compatibility)；同 root 双方/旧方/旁观者和 stale/reconnect | 原件、各受众投影与可执行下一步 | 未接入 UI、玩家理解度 |
-| Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；[REQ-WR-CR-001](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-001) | [兼容与启用](checkpoint-power-service-fulfillment.design.md#service-compatibility) | 旧 Service/即时合同不改义；缺依赖不激活，升级回滚保留退出与旧原件 | [PS08](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps08-read-compatibility)；旧数据、缺 adapter/随机 authority、破坏性升级及不兼容回滚反例 | legacy 差异、拒绝、原件/占用与 drain 可用性 | 不证明 SC-32 pilot 或整体迁移完成 |
+| Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；[AC-WR-CR-001](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-001) | [形成][r7] | 接受零效果，当前同版双签与足额资金才一次 active | [PS01][r3]；固定已具备前置候选，核正文/签名/摘要、漂移和激活故障 | 原请求、hold/gross/费用差分、唯一 active receipt | 当前 API、消费者和 governance activation |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002][r2] | [资源占用][r8] | 全路径占用、狭义处分与控制权隔离；无第二份余额 | [PS03][r19]；同 root 竞争扣减/转让/普通 grant 撤销、篡改 hold/index 与 scope | 逐账户守恒、原权利、拒绝和无效果差分 | 未适配 native/direct/trusted 入口不能由局部成功代签 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002][r2] | [费用预算][r9] | 所有实际费用与合法 payer、程序 actor/阶段与闭合隔离、最大退出成本 | [PS03][r19]；真实计量、累计交易费、个人份额耗尽/对方机会、升级停用和 terminal 最后一笔 | schedule/meter、各 purpose/程序槽、treasury 与关闭 receipt | 不证明生产费率合理或尚未激活 authority |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | [检查点结算][r10] | 部分交付的电力/付款/释放/全部费用一次提交；其他检查点可继续 | [PS02](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps02-checkpoints)；非重叠/重叠区间、due、接收阻碍、并发和失败点 | 单位账、完整 receipt、聚合净额及当前条件 | 非共址输电、通用运输/服务 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002][r2] | [恢复动作][r11] | 修复原剩余范围；完整归责、终止和中性条件不清有效责任 | [PS04](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps04-repair-termination)；原窗口边界、缺证/接收障碍、有效赔付未付和续期 | 原时界、coverage、责任/资金处置及新旧 lineage | 不推导所有持续服务的归责 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | [争议权威][r12] | 有界抽样/回避/统一证据冻结/裁决；申请不洗责任、unknown 不退款 | [PS05](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps05-disputes)；固定合法名册/随机 proof、冻结前后/回避/迟案/缺席、初审/申诉/final/unknown 组合 | 选择证明、typed disposition、保全范围、原时界和付款结果 | 未实现随机/名册 authority、一般法院 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[REQ-WR-CR-002][r2] | [显式继受][r13] | 三方同版、新资金/执行绑定、旧责任保留和一次原子交接 | [PS06](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps06-succession)；旧供方仍有责任、未签/授权漂移、payer 不合、交接/履约竞态 | 三方原件、新旧 holds/provider 段、旧 case 与唯一 receipt | 任意主体/组织继受、个人 credential 转让 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | [持久化与恢复][r14] | 原请求/单位/费用去重，完整闭包，根未知 fence 与历史重放 | [PS07](../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps07-recovery)；固定候选注入 prepare/commit/回复/snapshot 故障，恢复准确原键 | durable 决定、root、writer fence、holds/责任/receipt 一致性 | fixture 不代签未执行故障域/节点 |
+| Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d；[AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002) | [可读结果][r15] | 各 surface 区分交付/责任/资金/unknown，受限读不泄露 | [PS08][r20]；同 root 双方/旧方/旁观者和 stale/reconnect | 原件、各受众投影与可执行下一步 | 未接入 UI、玩家理解度 |
+| Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f；[REQ-WR-CR-001][r1] | [兼容与启用][r16] | 旧 Service/即时合同不改义；缺依赖不激活，升级回滚保留退出与旧原件 | [PS08][r20]；旧数据、缺 adapter/随机 authority、破坏性升级及不兼容回滚反例 | legacy 差异、拒绝、原件/占用与 drain 可用性 | 不证明 SC-32 pilot 或整体迁移完成 |
 
 <a id="service-read"></a>
 ### 11.2 可读结果的验收对象
@@ -352,3 +352,24 @@ Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d。
 | 其他维护、运输、组织与多方服务仍需设计 | 产品及对应专业 owner | 另按已采纳义务补完整 profile；CR001/CR002 保持部分覆盖 |
 
 本设计的具体技术身份、索引、上界和事务算法属于专业实施选择。正式 institution 分类/激活、生产费用适用权和实际可信随机来源仍须原有 authority 具备；本文既不代签这些运行前置，也不把未知接口当成已经可用。
+
+[r1]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-001
+[r2]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002
+[r3]: ../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps01-formation
+[r4]: ../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-remedies
+[r5]: ../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-disputes
+[r6]: ../../game/gameplay/gameplay-checkpoint-power-service-contract.prd.md#service-policy-succession
+[r7]: checkpoint-power-service-fulfillment.design.md#service-formation
+[r8]: checkpoint-power-service-fulfillment.design.md#service-resource-holds
+[r9]: checkpoint-power-service-fulfillment.design.md#service-fee-budgets
+[r10]: checkpoint-power-service-fulfillment.design.md#service-checkpoint-settlement
+[r11]: checkpoint-power-service-fulfillment.design.md#service-recovery-actions
+[r12]: checkpoint-power-service-fulfillment.design.md#service-dispute-authority
+[r13]: checkpoint-power-service-fulfillment.design.md#service-succession
+[r14]: checkpoint-power-service-fulfillment.design.md#service-persistence
+[r15]: checkpoint-power-service-fulfillment.design.md#service-read
+[r16]: checkpoint-power-service-fulfillment.design.md#service-compatibility
+[r17]: agent-mediated-contract-formation.design.md#contract-formation-terms
+[r18]: ../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs
+[r19]: ../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps03-holds-fees
+[r20]: ../../testing/manual/checkpoint-power-service-acceptance.manual.md#ps08-read-compatibility

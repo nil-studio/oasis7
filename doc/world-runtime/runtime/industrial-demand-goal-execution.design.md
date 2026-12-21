@@ -33,26 +33,26 @@
 
 | 上游 requirement / product AC（path#fragment） | 独立 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-SC31-001](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-001)；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f | 同cut目标、六数量层、资源/容量、机会成本与复查点 | [demand-authority](#demand-authority) | 同 [D1](#sc31-d) | 同 [D1](#sc31-d) |
+| [REQ-SC31-001][r1]；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f | 同cut目标、六数量层、资源/容量、机会成本与复查点 | [demand-authority](#demand-authority) | 同 [D1](#sc31-d) | 同 [D1](#sc31-d) |
 | [AC-SC31-001](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-001)；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f | 同cut目标、六数量层、资源/容量、机会成本与复查点 | [demand-preview](#demand-preview) | 同 [D1](#sc31-d) | 同 [D1](#sc31-d) |
-| [REQ-SC31-002](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-002)；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060 | 真实支持的full/reduced/准备/hold/stop路径，preview无效果 | [demand-profile](#demand-profile) | 同 [D2](#sc31-d) | 同 [D2](#sc31-d) |
+| [REQ-SC31-002][r2]；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060 | 真实支持的full/reduced/准备/hold/stop路径，preview无效果 | [demand-profile](#demand-profile) | 同 [D2](#sc31-d) | 同 [D2](#sc31-d) |
 | [AC-SC31-002](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-002)；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060 | 真实支持的full/reduced/准备/hold/stop路径，preview无效果 | [demand-commit](#demand-commit) | 同 [D2](#sc31-d) | 同 [D2](#sc31-d) |
-| [REQ-SC31-003](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-003)；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0 | production不减需求，只有声明边界matching单次减少 | [demand-matching](#demand-matching) | 同 [D3](#sc31-d) | 同 [D3](#sc31-d) |
+| [REQ-SC31-003][r3]；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0 | production不减需求，只有声明边界matching单次减少 | [demand-matching](#demand-matching) | 同 [D3](#sc31-d) | 同 [D3](#sc31-d) |
 | [AC-SC31-003](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-003)；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0 | production不减需求，只有声明边界matching单次减少 | [demand-matching](#demand-matching) | 同 [D3](#sc31-d) | 同 [D3](#sc31-d) |
-| [REQ-SC31-004](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-004)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | 满足后无新sink；盈余及五类旧工作保持可读处置 | [demand-disposition](#demand-disposition) | 同 [D4](#sc31-d) | 同 [D4](#sc31-d) |
+| [REQ-SC31-004][r4]；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | 满足后无新sink；盈余及五类旧工作保持可读处置 | [demand-disposition](#demand-disposition) | 同 [D4](#sc31-d) | 同 [D4](#sc31-d) |
 | [AC-SC31-004](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-004)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | 目标匹配后所有旧schedule/后台/Agent retry均不得新增生产sink，旧工作仍被正确处置 | [demand-disposition](#demand-disposition) | 同 [D4](#sc31-d) | 同 [D4](#sc31-d) |
 | [AC-SC31-005](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-005)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | 合法batch超过remaining时，surplus实物/容量保留且无自动出售、销毁、伪成交或成长 | [demand-disposition](#demand-disposition) | 同 [D4](#sc31-d) | 同 [D4](#sc31-d) |
-| [REQ-SC31-005](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-005)；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d | partial后显式一次child或停止，保留baseline/actual/loss | [demand-supplement](#demand-supplement) | 同 [D5](#sc31-d) | 同 [D5](#sc31-d) |
+| [REQ-SC31-005][r5]；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d | partial后显式一次child或停止，保留baseline/actual/loss | [demand-supplement](#demand-supplement) | 同 [D5](#sc31-d) | 同 [D5](#sc31-d) |
 | [AC-SC31-006](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-006)；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d | partial后显式一次child或停止，保留baseline/actual/loss | [demand-supplement](#demand-supplement) | 同 [D5](#sc31-d) | 同 [D5](#sc31-d) |
-| [REQ-SC31-006](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-006)；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf | 目标/库存/quantum/yield/capacity/current authority漂移重新裁决 | [demand-commit](#demand-commit) | 同 [D6](#sc31-d) | 同 [D6](#sc31-d) |
+| [REQ-SC31-006][r6]；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf | 目标/库存/quantum/yield/capacity/current authority漂移重新裁决 | [demand-commit](#demand-commit) | 同 [D6](#sc31-d) | 同 [D6](#sc31-d) |
 | [AC-SC31-007](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-007)；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf | 目标/库存/quantum/yield/capacity/current authority漂移重新裁决 | [demand-recovery](#demand-recovery) | 同 [D6](#sc31-d) | 同 [D6](#sc31-d) |
-| [REQ-SC31-007](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-007)；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | 重复、乱序、恢复、处置和补偿各single effect | [demand-recovery](#demand-recovery) | 同 [D7](#sc31-d) | 同 [D7](#sc31-d) |
+| [REQ-SC31-007][r7]；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | 重复、乱序、恢复、处置和补偿各single effect | [demand-recovery](#demand-recovery) | 同 [D7](#sc31-d) | 同 [D7](#sc31-d) |
 | [AC-SC31-008](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-008)；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | 重复、乱序、恢复、处置和补偿各single effect | [demand-recovery](#demand-recovery) | 同 [D7](#sc31-d) | 同 [D7](#sc31-d) |
-| [REQ-SC31-008](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-008)；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [demand-consumers](#demand-consumers) | 同 [D8](#sc31-d) | 同 [D8](#sc31-d) |
+| [REQ-SC31-008][r8]；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [demand-consumers](#demand-consumers) | 同 [D8](#sc31-d) | 同 [D8](#sc31-d) |
 | [AC-SC31-009](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-009)；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [demand-consumers](#demand-consumers) | 同 [D8](#sc31-d) | 同 [D8](#sc31-d) |
-| [REQ-SC31-004](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-004)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | 满足后无新sink；盈余及五类旧工作保持可读处置 | [demand-preview](#demand-preview) | 同 [D4](#sc31-d) | 同 [D4](#sc31-d) |
-| [REQ-SC31-007](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-007)；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | 重复、乱序、恢复、处置和补偿各single effect | [demand-matching](#demand-matching) | 同 [D7](#sc31-d) | 同 [D7](#sc31-d) |
-| [REQ-SC31-008](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-008)；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [demand-budget](#demand-budget) | 同 [D8](#sc31-d) | 同 [D8](#sc31-d) |
+| [REQ-SC31-004][r4]；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | 满足后无新sink；盈余及五类旧工作保持可读处置 | [demand-preview](#demand-preview) | 同 [D4](#sc31-d) | 同 [D4](#sc31-d) |
+| [REQ-SC31-007][r7]；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | 重复、乱序、恢复、处置和补偿各single effect | [demand-matching](#demand-matching) | 同 [D7](#sc31-d) | 同 [D7](#sc31-d) |
+| [REQ-SC31-008][r8]；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [demand-budget](#demand-budget) | 同 [D8](#sc31-d) | 同 [D8](#sc31-d) |
 
 REQ-SC31-009 / AC-SC31-010..011 继续由[跨区发现/交付及 escrow 设计](cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-001)拥有；本设计只消费其经合同声明的 matching 结果，不再次决定商业最终性。
 
@@ -63,7 +63,7 @@ REQ-SC31-009 / AC-SC31-010..011 继续由[跨区发现/交付及 escrow 设计](
 | 目标 | [普通 Goal](../../../crates/oasis7_agent_api/src/game/goal.rs)表达 Agent 目标；产品已规定 SC-31 | 独立需求 authority、接受/修订/取消、六数量层与目标匹配；普通文字目标不自动迁移 |
 | 工业操作 | [工业 admission](../../../crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs)、[工作图目标设计](industrial-work-graph-and-recipe-lifecycle.design.md#industrial-identity)有原生子集与后续合同 | 按实际原 root/operation 关联，跨完整工业/物流/目标事务接通；不声称所有目标 work graph 已实现 |
 | 生产与物流 | [recipe reducer](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs)、[transit reducer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs)拥有真实 effect 与完成去重 | 目标 commitment/matching 与原 writer 同根提交、所有入口的下一 sink gate |
-| 入口 | [Viewer E10 设计](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-06)已有需求表现与未知边界 | 正式源、submit/恢复关联和 Viewer/API/Agent 同候选验收；静态图不算当前能力 |
+| 入口 | [Viewer E10 设计][r9]已有需求表现与未知边界 | 正式源、submit/恢复关联和 Viewer/API/Agent 同候选验收；静态图不算当前能力 |
 | 成熟供应 | [有限 G/U 设计](mature-world-regional-contribution.design.md#contribution-delivery)已固定 2 iron 的原需求依赖 | 通过同一个目标 producer 接入；其后继使用证明仍由原设计拥有 |
 
 本表为静态源码/设计审读。本轮没有运行 Rust、WASM、World Service、游戏、模型、真人或故障注入测试；历史产品实现核查保持原版本。
@@ -220,7 +220,7 @@ replay 仅还原原已提交 delta/决定，不调用模块、不重报价、不
 <a id="demand-consumers"></a>
 ## 8. 正式入口、权限与运行约束
 
-World Service 提供同源的 scoped goal/quote/result 读取和原 intent 提交 adapter。pure API 依正式 API reference/capability 发现调用；Agent 的正式 game skill 只使用同一支持集和 request identity；Viewer 接入已有 [E10 demand goal](../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-06)，展示分层数量、成本、blocker 和显式确认。实现时必须逐入口交付，不能先将未注册命令写入按钮或 prompt。
+World Service 提供同源的 scoped goal/quote/result 读取和原 intent 提交 adapter。pure API 依正式 API reference/capability 发现调用；Agent 的正式 game skill 只使用同一支持集和 request identity；Viewer 接入已有 [E10 demand goal][r9]，展示分层数量、成本、blocker 和显式确认。实现时必须逐入口交付，不能先将未注册命令写入按钮或 prompt。
 
 投影将数量 disposition（shortage/matched/surplus/unknown）与 goal state 分列；produced/undelivered、partial matching、surplus held、stop/defer 和 closed-goal retry 均有同义结果。用户已确认的选择与 Agent 推荐分开；切换入口、刷新或重连不建立新业务意图。
 
@@ -240,9 +240,9 @@ World Service 提供同源的 scoped goal/quote/result 读取和原 intent 提�
 | 质量场景 | 判定指标 | 方法与当前限制 |
 | --- | --- | --- |
 | 数量/并发 | F 单次、C 等于尚未处置量，同资源不超承诺或物理余额 | required 并发两个计划及不同 goal；未运行 |
-| 正常可完成 | 同输入 cut 支持低于/等于/高于 quantum 的明确路径，补产正常返回 | [DG-M01..05](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m01)；不能只有 unknown/deny |
-| 有界读取/写入 | limit 与 limit+1、超大单记录、嵌套读取、当前权限、取消 | [DG-M08](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m08)；量测实际峰值，不承诺未测吞吐 |
-| 恢复/持久 | 崩溃前后同 goal/receipt/world root，无孤立 allocation 和重复 effect | [DG-M07](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m07)；原子底座子测试不代签新链 |
+| 正常可完成 | 同输入 cut 支持低于/等于/高于 quantum 的明确路径，补产正常返回 | [DG-M01..05][r10]；不能只有 unknown/deny |
+| 有界读取/写入 | limit 与 limit+1、超大单记录、嵌套读取、当前权限、取消 | [DG-M08][r11]；量测实际峰值，不承诺未测吞吐 |
+| 恢复/持久 | 崩溃前后同 goal/receipt/world root，无孤立 allocation 和重复 effect | [DG-M07][r12]；原子底座子测试不代签新链 |
 
 ## 10. 兼容、迁移与回滚
 
@@ -263,26 +263,26 @@ World Service 提供同源的 scoped goal/quote/result 读取和原 intent 提�
 
 | 上游 requirement / product AC（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、layer、candidate/environment | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-SC31-001](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-001)；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f | [demand-authority](#demand-authority) | 同cut目标、六数量层、资源/容量、机会成本与复查点 | [DG-M01](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m01)（表首 M1） | 同 [E1](#sc31-v) | 同 [D1](#sc31-d) |
-| [AC-SC31-001](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-001)；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f | [demand-preview](#demand-preview) | 同cut目标、六数量层、资源/容量、机会成本与复查点 | [DG-M01](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m01)（表首 M1） | 同 [E1](#sc31-v) | 同 [D1](#sc31-d) |
-| [REQ-SC31-002](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-002)；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060 | [demand-profile](#demand-profile) | 真实支持的full/reduced/准备/hold/stop路径，preview无效果 | [DG-M02](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m02)（表首 M2） | 同 [E2](#sc31-v) | 同 [D2](#sc31-d) |
-| [AC-SC31-002](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-002)；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060 | [demand-commit](#demand-commit) | 真实支持的full/reduced/准备/hold/stop路径，preview无效果 | [DG-M02](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m02)（表首 M2） | 同 [E2](#sc31-v) | 同 [D2](#sc31-d) |
-| [REQ-SC31-003](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-003)；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0 | [demand-matching](#demand-matching) | production不减需求，只有声明边界matching单次减少 | [DG-M03](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m03)（表首 M3） | 同 [E3](#sc31-v) | 同 [D3](#sc31-d) |
-| [AC-SC31-003](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-003)；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0 | [demand-matching](#demand-matching) | production不减需求，只有声明边界matching单次减少 | [DG-M03](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m03)（表首 M3） | 同 [E3](#sc31-v) | 同 [D3](#sc31-d) |
-| [REQ-SC31-004](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-004)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [demand-disposition](#demand-disposition) | 满足后无新sink；盈余及五类旧工作保持可读处置 | [DG-M04](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m04)（表首 M4） | 同 [E4](#sc31-v) | 同 [D4](#sc31-d) |
-| [AC-SC31-004](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-004)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [demand-disposition](#demand-disposition) | 目标匹配后所有旧schedule/后台/Agent retry均不得新增生产sink，旧工作仍被正确处置 | [DG-M04](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m04)（表首 M4） | 同 [E4](#sc31-v) | 同 [D4](#sc31-d) |
-| [AC-SC31-005](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-005)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [demand-disposition](#demand-disposition) | 合法batch超过remaining时，surplus实物/容量保留且无自动出售、销毁、伪成交或成长 | [DG-M04](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m04)（表首 M4） | 同 [E4](#sc31-v) | 同 [D4](#sc31-d) |
-| [REQ-SC31-005](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-005)；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d | [demand-supplement](#demand-supplement) | partial后显式一次child或停止，保留baseline/actual/loss | [DG-M05](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m05)（表首 M5） | 同 [E5](#sc31-v) | 同 [D5](#sc31-d) |
-| [AC-SC31-006](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-006)；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d | [demand-supplement](#demand-supplement) | partial后显式一次child或停止，保留baseline/actual/loss | [DG-M05](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m05)（表首 M5） | 同 [E5](#sc31-v) | 同 [D5](#sc31-d) |
-| [REQ-SC31-006](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-006)；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf | [demand-commit](#demand-commit) | 目标/库存/quantum/yield/capacity/current authority漂移重新裁决 | [DG-M06](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m06)（表首 M6） | 同 [E6](#sc31-v) | 同 [D6](#sc31-d) |
-| [AC-SC31-007](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-007)；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf | [demand-recovery](#demand-recovery) | 目标/库存/quantum/yield/capacity/current authority漂移重新裁决 | [DG-M06](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m06)（表首 M6） | 同 [E6](#sc31-v) | 同 [D6](#sc31-d) |
-| [REQ-SC31-007](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-007)；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | [demand-recovery](#demand-recovery) | 重复、乱序、恢复、处置和补偿各single effect | [DG-M07](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m07)（表首 M7） | 同 [E7](#sc31-v) | 同 [D7](#sc31-d) |
-| [AC-SC31-008](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-008)；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | [demand-recovery](#demand-recovery) | 重复、乱序、恢复、处置和补偿各single effect | [DG-M07](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m07)（表首 M7） | 同 [E7](#sc31-v) | 同 [D7](#sc31-d) |
-| [REQ-SC31-008](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-008)；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | [demand-consumers](#demand-consumers) | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [DG-M08](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m08)（表首 M8） | 同 [E8](#sc31-v) | 同 [D8](#sc31-d) |
-| [AC-SC31-009](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-009)；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | [demand-consumers](#demand-consumers) | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [DG-M08](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m08)（表首 M8） | 同 [E8](#sc31-v) | 同 [D8](#sc31-d) |
-| [REQ-SC31-004](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-004)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [demand-preview](#demand-preview) | 满足后无新sink；盈余及五类旧工作保持可读处置 | [DG-M04](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m04)（表首 M4） | 同 [E4](#sc31-v) | 同 [D4](#sc31-d) |
-| [REQ-SC31-007](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-007)；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | [demand-matching](#demand-matching) | 重复、乱序、恢复、处置和补偿各single effect | [DG-M07](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m07)（表首 M7） | 同 [E7](#sc31-v) | 同 [D7](#sc31-d) |
-| [REQ-SC31-008](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-008)；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | [demand-budget](#demand-budget) | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [DG-M08](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m08)（表首 M8） | 同 [E8](#sc31-v) | 同 [D8](#sc31-d) |
+| [REQ-SC31-001][r1]；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f | [demand-authority](#demand-authority) | 同cut目标、六数量层、资源/容量、机会成本与复查点 | [DG-M01][r10]（表首 M1） | 同 [E1](#sc31-v) | 同 [D1](#sc31-d) |
+| [AC-SC31-001](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-001)；Trace refs: O7-REQ-bfd4b2f4-6b21-4c4a-961d-387b220e762f | [demand-preview](#demand-preview) | 同cut目标、六数量层、资源/容量、机会成本与复查点 | [DG-M01][r10]（表首 M1） | 同 [E1](#sc31-v) | 同 [D1](#sc31-d) |
+| [REQ-SC31-002][r2]；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060 | [demand-profile](#demand-profile) | 真实支持的full/reduced/准备/hold/stop路径，preview无效果 | [DG-M02][r13]（表首 M2） | 同 [E2](#sc31-v) | 同 [D2](#sc31-d) |
+| [AC-SC31-002](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-002)；Trace refs: O7-REQ-3c8dcb96-cb2b-4ec8-824a-5cb50b75f060 | [demand-commit](#demand-commit) | 真实支持的full/reduced/准备/hold/stop路径，preview无效果 | [DG-M02][r13]（表首 M2） | 同 [E2](#sc31-v) | 同 [D2](#sc31-d) |
+| [REQ-SC31-003][r3]；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0 | [demand-matching](#demand-matching) | production不减需求，只有声明边界matching单次减少 | [DG-M03][r14]（表首 M3） | 同 [E3](#sc31-v) | 同 [D3](#sc31-d) |
+| [AC-SC31-003](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-003)；Trace refs: O7-REQ-ebb96559-33a9-4029-af82-a709c71225e0 | [demand-matching](#demand-matching) | production不减需求，只有声明边界matching单次减少 | [DG-M03][r14]（表首 M3） | 同 [E3](#sc31-v) | 同 [D3](#sc31-d) |
+| [REQ-SC31-004][r4]；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [demand-disposition](#demand-disposition) | 满足后无新sink；盈余及五类旧工作保持可读处置 | [DG-M04][r15]（表首 M4） | 同 [E4](#sc31-v) | 同 [D4](#sc31-d) |
+| [AC-SC31-004](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-004)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [demand-disposition](#demand-disposition) | 目标匹配后所有旧schedule/后台/Agent retry均不得新增生产sink，旧工作仍被正确处置 | [DG-M04][r15]（表首 M4） | 同 [E4](#sc31-v) | 同 [D4](#sc31-d) |
+| [AC-SC31-005](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-005)；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [demand-disposition](#demand-disposition) | 合法batch超过remaining时，surplus实物/容量保留且无自动出售、销毁、伪成交或成长 | [DG-M04][r15]（表首 M4） | 同 [E4](#sc31-v) | 同 [D4](#sc31-d) |
+| [REQ-SC31-005][r5]；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d | [demand-supplement](#demand-supplement) | partial后显式一次child或停止，保留baseline/actual/loss | [DG-M05][r16]（表首 M5） | 同 [E5](#sc31-v) | 同 [D5](#sc31-d) |
+| [AC-SC31-006](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-006)；Trace refs: O7-REQ-62129528-2238-4733-8b8e-d226dc40943d | [demand-supplement](#demand-supplement) | partial后显式一次child或停止，保留baseline/actual/loss | [DG-M05][r16]（表首 M5） | 同 [E5](#sc31-v) | 同 [D5](#sc31-d) |
+| [REQ-SC31-006][r6]；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf | [demand-commit](#demand-commit) | 目标/库存/quantum/yield/capacity/current authority漂移重新裁决 | [DG-M06][r17]（表首 M6） | 同 [E6](#sc31-v) | 同 [D6](#sc31-d) |
+| [AC-SC31-007](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-007)；Trace refs: O7-REQ-544d08be-9d56-4106-bd80-89c46786bfdf | [demand-recovery](#demand-recovery) | 目标/库存/quantum/yield/capacity/current authority漂移重新裁决 | [DG-M06][r17]（表首 M6） | 同 [E6](#sc31-v) | 同 [D6](#sc31-d) |
+| [REQ-SC31-007][r7]；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | [demand-recovery](#demand-recovery) | 重复、乱序、恢复、处置和补偿各single effect | [DG-M07][r12]（表首 M7） | 同 [E7](#sc31-v) | 同 [D7](#sc31-d) |
+| [AC-SC31-008](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-008)；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | [demand-recovery](#demand-recovery) | 重复、乱序、恢复、处置和补偿各single effect | [DG-M07][r12]（表首 M7） | 同 [E7](#sc31-v) | 同 [D7](#sc31-d) |
+| [REQ-SC31-008][r8]；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | [demand-consumers](#demand-consumers) | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [DG-M08][r11]（表首 M8） | 同 [E8](#sc31-v) | 同 [D8](#sc31-d) |
+| [AC-SC31-009](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#ac-sc31-009)；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | [demand-consumers](#demand-consumers) | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [DG-M08][r11]（表首 M8） | 同 [E8](#sc31-v) | 同 [D8](#sc31-d) |
+| [REQ-SC31-004][r4]；Trace refs: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3 | [demand-preview](#demand-preview) | 满足后无新sink；盈余及五类旧工作保持可读处置 | [DG-M04][r15]（表首 M4） | 同 [E4](#sc31-v) | 同 [D4](#sc31-d) |
+| [REQ-SC31-007][r7]；Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | [demand-matching](#demand-matching) | 重复、乱序、恢复、处置和补偿各single effect | [DG-M07][r12]（表首 M7） | 同 [E7](#sc31-v) | 同 [D7](#sc31-d) |
+| [REQ-SC31-008][r8]；Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | [demand-budget](#demand-budget) | Viewer/API/Agent同义、当前权限、完整来源与共享预算 | [DG-M08][r11]（表首 M8） | 同 [E8](#sc31-v) | 同 [D8](#sc31-d) |
 
 ## 12. 设计取舍、风险与后续触发
 
@@ -291,3 +291,21 @@ World Service 提供同源的 scoped goal/quote/result 读取和原 intent 提�
 本设计采用的普通输入 profile、逻辑 producer、匹配/补产和消费者合同须经 owner 随 PR 采纳。其他 profile 的量化/终端/奖励/服务窗口与制度政策仍需各自原 authority 决定，不能通过新 profile 名隐含启用。本范围没有把未来 terminal 支持当成现成能力，也没有用其尚未实施阻断现有输入交付设计。
 
 实施前尚须完成：正式编码与 capability 发布、所有原 writer/目标索引共同事务、同 generation 恢复、三入口接线及上述独立验收；这些是实现与验证交付，不能以本设计存在作完成证明。新增 profile、用途/满足边界、quantity policy、writer/authority 或 ABI 变化触发相应条款和验证复核，不改变既有历史量与产品验收范围。
+
+[r1]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-001
+[r2]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-002
+[r3]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-003
+[r4]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-004
+[r5]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-005
+[r6]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-006
+[r7]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-007
+[r8]: ../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-008
+[r9]: ../../world-simulator/viewer/viewer-economic-targets-uiux.design.md#t-eco-06
+[r10]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m01
+[r11]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m08
+[r12]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m07
+[r13]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m02
+[r14]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m03
+[r15]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m04
+[r16]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m05
+[r17]: ../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m06

@@ -23,24 +23,24 @@ engineering 维护者拥有共性配置与检查工具；crate owner 确认 feat
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-3dae99ae-2b00-4ba4-b5fd-4311965733cf；[AC-RUST-001](rust-engineering-contracts.prd.md#ac-rust-001) | 共性有唯一来源，迁移保持实际 package/feature/target 语义；产品适用性：N/A；reason=开发配置治理；scope=本次迁移涉及的第一方成员 | [Workspace 合同](rust-engineering-contracts.design.md#workspace-policy) | engineering 与成员 crate owner；固定工具链 | 独立 workspace、依赖升级与性能承诺 |
-| Trace refs: O7-REQ-3dae99ae-2b00-4ba4-b5fd-4311965733cf；[AC-RUST-001](rust-engineering-contracts.prd.md#ac-rust-001) | 本地/CI 共用已采纳 lint 定义，新增强规则独立说明；产品适用性：N/A；reason=诊断配置治理；scope=已迁移成员与最小局部例外 | [Lint 继承](rust-engineering-contracts.design.md#lint-policy) | engineering 与成员 crate owner | 不要求全仓立即新增 lint，不把命令强度当规则相同 |
-| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | 按 package identity、kind、target/features 计算声明与激活闭包；产品适用性：N/A；reason=新增结构检查机制；scope=依赖图解析 | [架构规则](rust-engineering-contracts.design.md#architecture-rules) | Cargo 固定工具链与实际支持矩阵 | 不代替权限和运行行为验证 |
-| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | 保留原方向、服务组合与合法测试范围；产品适用性：N/A；reason=结构规则表达；scope=首批边界矩阵 | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | 各模块专业设计与 crate owner | 不按包名统一禁止所有 client/server/dev 关系 |
-| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | 检查不完整与违规区分，诊断可复现；产品适用性：N/A；reason=检查覆盖与结果合同；scope=选定规则和必需组合 | [检查合同](rust-engineering-contracts.design.md#inspection-contract) | engineering；既有 CI scope/required 选择 | 文档采纳不启用新门禁 |
-| Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | 模块内部的 typed 错误事实到实际决策不受诊断措辞支配；产品适用性：N/A；reason=保护已有实现；scope=Node 网络错误分类及其兼容入口 | [模块内部与错误保真](rust-engineering-contracts.design.md#module-error-boundary) | Node/Net owner 与 engineering；已有 typed failure 回归 | 不重做已完成迁移，不拥有 Node capability 或玩家展示重构，不证明线上恢复 |
-| Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | 精确作用域、语法能力、诊断级别与实际执行一致；产品适用性：N/A；reason=开发期检查治理；scope=登记源级规则及接线 | [源级检查接线](rust-engineering-contracts.design.md#source-rule-enforcement) | engineering 与既有 CI scope/required owner | 文档不启用新门禁，不宣称全程序类型/数据流分析 |
-| Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | 按真实领域、无环依赖与真实消费者调整编译单元边界，并实测净收益；产品适用性：N/A；reason=工程编译拓扑治理；scope=已登记候选与试点 | [编译拓扑与领域 crate 边界](rust-engineering-contracts.design.md#compile-topology-governance) | 各 crate owner；#8242 遥测；#8397 CI 选测 | 不重做 CI planner/feature 治理，不切分原子合同，不承诺分钟级 SLA |
-| Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | 跨 Cargo invocation 保持 L0 零膨胀第三方与 host build-dep 下界对齐、native/`wasm32` 隔离及锁文件同步，防止核心 crate 重复编译回退；产品适用性：N/A；reason=工程编译指纹治理；scope=root `[workspace.dependencies]`、L0 底座与独立锁文件 | [跨 Invocation 第三方 Feature 下界](rust-engineering-contracts.design.md#third-party-feature-unification-floor) | engineering 与 L0 crate owner；#8242/#8828 遥测 | 不下沉 `tokio`/`reqwest`/`rustls`/`wasmtime`/`libp2p`/`test-support`，不改变 `required-full-fast-*` 单包缓存契约 |
-| [Runtime 状态与投影边界](../../world-runtime/design.md#状态与服务投影的编译边界) | 下层状态/投影不回拉上层执行，保留 Game Client 验证核心复用；产品适用性：N/A；reason=继承专业编译边界；scope=State/Projection/Runtime 结构 | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | Runtime、State、Projection owner | 不改变 patch、准入、恢复资格或 codec 所有权 |
-| [宿主与轻量入口](../../world-runtime/design.md#1-设计定位) | 轻量生产与真实宿主/测试职责分别表达；产品适用性：N/A；reason=继承宿主编译边界；scope=Launcher、协议工具与组合入口 | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | Launcher、Protocol Tools 与宿主 owner | 不清除实际执行本地世界的合法依赖 |
-| Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-003) | Game Client/Harness 不反向拥有主应用或世界实现 | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | Game Client/Harness/Service owner；DES-AGC-001 | 结构检查不证明完整内外执行方行为等价 |
-| Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-003) | 公共 wire 保持唯一声明，生成物消费原合同 | [协议权威](rust-engineering-contracts.design.md#protocol-authority) | Agent/Client API、Proto 与接口 owner；DES-AGC-002 | 不从 public DTO 推导端点上线或执行权 |
-| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | 生成确定、check 只读、完整集合与冲突恢复明确；产品适用性：N/A；reason=开发期产物治理；scope=已登记 profile | [产物合同](rust-engineering-contracts.design.md#artifact-contract) | 生成工具/profile owner 与真实消费者 | 未登记 profile、自动发布与运行期生成 |
-| Trace refs: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b；[游戏 API 要求](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-012) | 对已实施 bootstrap 提供同版本、编码准确的可发现派生合同 | [协议权威](rust-engineering-contracts.design.md#protocol-authority) | Game API owner；现有 OpenAPI/parser/handler | 仅承接合同一致性子义务，不证明完整行动闭环 |
-| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | 生成不改变整数、字段、canonical JSON/CBOR 或签名语义；产品适用性：N/A；reason=协议产物兼容管理；scope=实际触及的 wire/profile | [Wire 保持](rust-engineering-contracts.design.md#wire-preservation) | 原 wire/codec owner 与新旧消费者 | 未实现 lossless codec 不发布 JS 签名能力 |
-| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | 迁移生成来源前先使唯一 DTO 参与真实 handler；产品适用性：N/A；reason=单一来源与消费者一致性治理；scope=bootstrap ReadError component | [真实 DTO 增量](rust-engineering-contracts.design.md#real-dto-increment) | Agent API、Viewer Runtime 与 protocol generator owner | 不同时迁移所有 envelope、动态世界 schema 或签名 codec |
-| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[安全调用要求](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-013) | 生成/消费不得授予权限、改变原请求或安全恢复 | [运行约束](rust-engineering-contracts.design.md#runtime-constraints) | 原 parser、signer、World Service 与 Runtime | schema/TS 不证明认证、幂等或真实恢复完成 |
+| Trace refs: O7-REQ-3dae99ae-2b00-4ba4-b5fd-4311965733cf；[AC-RUST-001](rust-engineering-contracts.prd.md#ac-rust-001) | 共性有唯一来源，迁移保持实际 package/feature/target 语义；产品适用性：N/A；reason=开发配置治理；scope=本次迁移涉及的第一方成员 | [Workspace 合同][r16] | engineering 与成员 crate owner；固定工具链 | 独立 workspace、依赖升级与性能承诺 |
+| Trace refs: O7-REQ-3dae99ae-2b00-4ba4-b5fd-4311965733cf；[AC-RUST-001](rust-engineering-contracts.prd.md#ac-rust-001) | 本地/CI 共用已采纳 lint 定义，新增强规则独立说明；产品适用性：N/A；reason=诊断配置治理；scope=已迁移成员与最小局部例外 | [Lint 继承][r17] | engineering 与成员 crate owner | 不要求全仓立即新增 lint，不把命令强度当规则相同 |
+| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | 按 package identity、kind、target/features 计算声明与激活闭包；产品适用性：N/A；reason=新增结构检查机制；scope=依赖图解析 | [架构规则][r18] | Cargo 固定工具链与实际支持矩阵 | 不代替权限和运行行为验证 |
+| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | 保留原方向、服务组合与合法测试范围；产品适用性：N/A；reason=结构规则表达；scope=首批边界矩阵 | [方向矩阵][r19] | 各模块专业设计与 crate owner | 不按包名统一禁止所有 client/server/dev 关系 |
+| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | 检查不完整与违规区分，诊断可复现；产品适用性：N/A；reason=检查覆盖与结果合同；scope=选定规则和必需组合 | [检查合同][r20] | engineering；既有 CI scope/required 选择 | 文档采纳不启用新门禁 |
+| Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | 模块内部的 typed 错误事实到实际决策不受诊断措辞支配；产品适用性：N/A；reason=保护已有实现；scope=Node 网络错误分类及其兼容入口 | [模块内部与错误保真][r21] | Node/Net owner 与 engineering；已有 typed failure 回归 | 不重做已完成迁移，不拥有 Node capability 或玩家展示重构，不证明线上恢复 |
+| Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | 精确作用域、语法能力、诊断级别与实际执行一致；产品适用性：N/A；reason=开发期检查治理；scope=登记源级规则及接线 | [源级检查接线][r22] | engineering 与既有 CI scope/required owner | 文档不启用新门禁，不宣称全程序类型/数据流分析 |
+| Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | 按真实领域、无环依赖与真实消费者调整编译单元边界，并实测净收益；产品适用性：N/A；reason=工程编译拓扑治理；scope=已登记候选与试点 | [编译拓扑与领域 crate 边界][r23] | 各 crate owner；#8242 遥测；#8397 CI 选测 | 不重做 CI planner/feature 治理，不切分原子合同，不承诺分钟级 SLA |
+| Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | 跨 Cargo invocation 保持 L0 零膨胀第三方与 host build-dep 下界对齐、native/`wasm32` 隔离及锁文件同步，防止核心 crate 重复编译回退；产品适用性：N/A；reason=工程编译指纹治理；scope=root `[workspace.dependencies]`、L0 底座与独立锁文件 | [跨 Invocation 第三方 Feature 下界][r24] | engineering 与 L0 crate owner；#8242/#8828 遥测 | 不下沉 `tokio`/`reqwest`/`rustls`/`wasmtime`/`libp2p`/`test-support`，不改变 `required-full-fast-*` 单包缓存契约 |
+| [Runtime 状态与投影边界][r1] | 下层状态/投影不回拉上层执行，保留 Game Client 验证核心复用；产品适用性：N/A；reason=继承专业编译边界；scope=State/Projection/Runtime 结构 | [方向矩阵][r19] | Runtime、State、Projection owner | 不改变 patch、准入、恢复资格或 codec 所有权 |
+| [宿主与轻量入口][r6] | 轻量生产与真实宿主/测试职责分别表达；产品适用性：N/A；reason=继承宿主编译边界；scope=Launcher、协议工具与组合入口 | [方向矩阵][r19] | Launcher、Protocol Tools 与宿主 owner | 不清除实际执行本地世界的合法依赖 |
+| Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求][r25] | Game Client/Harness 不反向拥有主应用或世界实现 | [方向矩阵][r19] | Game Client/Harness/Service owner；DES-AGC-001 | 结构检查不证明完整内外执行方行为等价 |
+| Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求][r25] | 公共 wire 保持唯一声明，生成物消费原合同 | [协议权威][r26] | Agent/Client API、Proto 与接口 owner；DES-AGC-002 | 不从 public DTO 推导端点上线或执行权 |
+| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | 生成确定、check 只读、完整集合与冲突恢复明确；产品适用性：N/A；reason=开发期产物治理；scope=已登记 profile | [产物合同][r27] | 生成工具/profile owner 与真实消费者 | 未登记 profile、自动发布与运行期生成 |
+| Trace refs: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b；[游戏 API 要求][r28] | 对已实施 bootstrap 提供同版本、编码准确的可发现派生合同 | [协议权威][r26] | Game API owner；现有 OpenAPI/parser/handler | 仅承接合同一致性子义务，不证明完整行动闭环 |
+| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | 生成不改变整数、字段、canonical JSON/CBOR 或签名语义；产品适用性：N/A；reason=协议产物兼容管理；scope=实际触及的 wire/profile | [Wire 保持][r29] | 原 wire/codec owner 与新旧消费者 | 未实现 lossless codec 不发布 JS 签名能力 |
+| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | 迁移生成来源前先使唯一 DTO 参与真实 handler；产品适用性：N/A；reason=单一来源与消费者一致性治理；scope=bootstrap ReadError component | [真实 DTO 增量][r30] | Agent API、Viewer Runtime 与 protocol generator owner | 不同时迁移所有 envelope、动态世界 schema 或签名 codec |
+| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[安全调用要求][r31] | 生成/消费不得授予权限、改变原请求或安全恢复 | [运行约束][r32] | 原 parser、signer、World Service 与 Runtime | schema/TS 不证明认证、幂等或真实恢复完成 |
 
 <a id="baseline-gap"></a>
 ## 3. 当前状态、目标状态与差距
@@ -53,7 +53,7 @@ engineering 维护者拥有共性配置与检查工具；crate owner 确认 feat
 | Lint | [ci-tests.sh][r15] 使用 `-D warnings`、`-D clippy::correctness`、`-D clippy::suspicious` | 相同规则定义可在本地消费，CI 强度继续明确 | 首批继承保持 correctness=deny、suspicious=warn 的本地级别；CI 继续升级，普通 clippy 不等于所有 CI 组合 |
 | 架构 | [Runtime][r5] 与 [Agent/SDK][r2] 已有边界；[Cargo 检查器][r14]按[当前配置](../../../scripts/cargo-dev-architecture.json)核对声明/闭包及编译（含 `oasis7` 伞包退役禁止边）；[Launcher 检查][r10]保留原范围 | 有作用域的规则、声明与解析闭包检查 | 规则/profile 集合以配置为准，包含后续 custody 边界与已锁定的 `oasis7` 禁止边；现有 Cargo 图不能表达同一 crate 内的错误决策依赖，不证明未登记组合 |
 | 错误事实 | [FormalReadError](../../../crates/oasis7_world_service/src/formal_read_error.rs)已有拒绝/未就绪/历史缺失/内部/完整性分类；[Node 分类][r8]已有 typed facts，[legacy adapter][r11]保留旧文本解释；首条源级规则 `node-network-policy-facts` 已接入[架构检查器][r14] | 保护已完成的类别传播，源级约束只补可定位的内部缺口 | 已有[typed failure 回归](../../../crates/oasis7_node/src/network_bridge_typed_failure_tests.rs)与 `node-network-policy-facts` 正反例回归；不将文本兼容字段列为待删除债务 |
-| HTTP bootstrap | [OpenAPI][r7] 保留人工维护的路由/认证/limits 与其余 schema（API revision 1、read schema revision 5、五条 GET）；`ReadError` 已收敛为真实 handler 使用的唯一 [`ReadBootstrapError`](../../../crates/oasis7_agent_api/src/game.rs) DTO 并经可选 `schema` 导出至 `protocol_codegen/rust_components/ReadError.schema.json`；[handler](../../../crates/oasis7_game_client/src/game_read_api.rs) 按实际能力收窄 | 首版已从此 profile 与受管 Rust component 生成 TS/JSON Schema，真实 handler fixtures 与 TS consumer 校验 profile | `ReadInfo`、`ReadProjection` 与动态 `data` 仍由 `json!` 与人工 OpenAPI 维护，按需再评估迁移 |
+| HTTP bootstrap | [OpenAPI][r7] 保留人工维护的路由/认证/limits 与其余 schema（API revision 1、read schema revision 5、五条 GET）；`ReadError` 已收敛为真实 handler 使用的唯一 [`ReadBootstrapError`][r13] DTO 并经可选 `schema` 导出至 `protocol_codegen/rust_components/ReadError.schema.json`；[handler](../../../crates/oasis7_game_client/src/game_read_api.rs) 按实际能力收窄 | 首版已从此 profile 与受管 Rust component 生成 TS/JSON Schema，真实 handler fixtures 与 TS consumer 校验 profile | `ReadInfo`、`ReadProjection` 与动态 `data` 仍由 `json!` 与人工 OpenAPI 维护，按需再评估迁移 |
 | Rust wire 与测试 | [game.rs][r13]、[World Service wire](../../../crates/oasis7_client_api/src/world_service_wire.rs)、[Viewer](../../../crates/oasis7_proto/src/viewer.rs) 分别拥有合同；已有编码/签名测试 | 明确登记根类型和消费者，未来按需生成共享 components | 现有 DTO 不自动代表 HTTP 能力；仅 signed-read bootstrap 已有生成闭环，其他 profile 未登记 |
 
 ## 4. 边界与结构
@@ -89,7 +89,7 @@ feature 是叠加关系。共享基线只含所有相关消费者确实共同需
 <a id="architecture-rules"></a>
 ### 4.2 架构规则的唯一依据与计算
 
-Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；承接 [REQ-RUST-002](rust-engineering-contracts.prd.md#req-rust-002)。
+Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；承接 [REQ-RUST-002][r33]。
 
 机器规则是现行专业合同的可执行投影，必须带上游路径和 anchor；专业 owner 仍拥有依赖与能力语义。crate 名称、目录层级和图上位置都不能独立推导禁止关系。公共 facade 只重导出唯一声明，优先用模块可见性、typed port 和最小公开 API 表达能力，检查器补充结构回归保护，不证明授权成立。
 
@@ -266,7 +266,7 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](
 | `oasis7_world_state` 拆为 `oasis7_world_state`（model+codec，约 82.5k 行 / 237 文件）与 `oasis7_world_incremental`（incremental core/families，约 156.5k 行） | `main@cdb34e8` 复核：#8285 在途 `world_state` 切片（#8333–#8336）已全部收口，不存在 `model → incremental` 的边；保留 `model+codec`、`Snapshot`/`Journal` 唯一编解码 owner、`action_reader` 生成入口与全部根 `pub use *;` 在 `oasis7_world_state`，使 `world_projection` 生产与测试闭包完整脱离约 156.5k 行增量家族代码，`world_state` 脱离 `distfs` 测试依赖并缩减约 65%（`Cargo.lock` 触发 `world_state/build.rs` 时不再重编 135.6k 行增量代码），且增量家族改动不再重编 `world_state` / `world_projection` 或触发 `action_seed_codegen` | **第三批首选**（已落地，#8559） |
 | `oasis7_distfs` 的 `protected_bft{,_v2,_v3}` → `oasis7_protected_bft` | `main@2a480b0f` 复核共 77 个文件（约 21.4k 生产行、9.8k 测试行），对 `oasis7_distfs` 其余模块零 `crate::` 引用；迁出后 `distfs/Cargo.toml` 移除不再直接使用的 `agent_api`、`consensus`、`bft_protocol`、`postgres` 与 `cryptoki`（其中 `consensus`、`postgres`、`cryptoki` 退出 `distfs` 传递闭包），`distfs`（生产与测试图）及 `runtime`、`world_state`（测试图）不再包含受保护 BFT 代码与 `postgres`，`controlled_authority` 改动也不再重编该单元 | **第二批**（已落地，#8519） |
 | `oasis7_runtime` 中只使用 world_state 重导出的测试套件、`stage_s1` | 这属于测试拓扑调整或叶子模块整理（其中 `stage_s1` 主体已归入 `oasis7_local_wal`） | 可选；待 #8242 逐 unit 耗时就绪及 #8159 稳定后与慢测治理协调 |
-| `oasis7_runtime` 的 `World` 核心 | 188 个 world 文件含 `impl World`；domains、service_admission、world_rules 与 world 双向引用；[单一 commit owner](../../world-runtime/design-architecture-and-migration.md#runtime-action-schema-and-execution) 合同 | **不实施**：任何抽取都不能让 5 个 normal 消费者摆脱 runtime |
+| `oasis7_runtime` 的 `World` 核心 | 188 个 world 文件含 `impl World`；domains、service_admission、world_rules 与 world 双向引用；[单一 commit owner][r34] 合同 | **不实施**：任何抽取都不能让 5 个 normal 消费者摆脱 runtime |
 | `oasis7_chain_runtime` 宿主核心 | execution_bridge、controlled、formal_live、node_lifecycle 等约 92k 生产行处于同一引用环，承载持久化与恢复原子合同 | **不实施**；如有后续，先完成包内整理（取消 `include!("host.rs")` 平铺命名空间） |
 | `oasis7_wasm_abi`、`oasis7_domain_types`、`oasis7_cas`、`oasis7_formal_protocol` 拆 `*_types` | wasm_abi 拆出 codec 后仅 2/38 个消费者受益；domain_types 已是薄类型包；cas、formal_protocol 的消费者都使用实现，且 formal_protocol 的 ca 与 incremental 互相依赖 | **不实施** |
 
@@ -361,7 +361,7 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](
 <a id="protocol-authority"></a>
 ### 4.4 协议权威与首个实施切片
 
-Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc、O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01、O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b；分别承接[产物治理](rust-engineering-contracts.prd.md#req-rust-003)、[唯一共享合同](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-003)和[API 合同一致性](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-012)的适用部分。
+Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc、O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01、O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b；分别承接[产物治理][r35]、[唯一共享合同][r25]和[API 合同一致性][r28]的适用部分。
 
 | 权威源 | 拥有内容 | 可派生范围 | 不能推断 |
 | --- | --- | --- | --- |
@@ -378,7 +378,7 @@ Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc、O7-REQ-ad3ea59c-596c-4
 <a id="action-schema-codegen-contract"></a>
 #### Action 递归生成与受控共享的工程合同（Current / Target）
 
-Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc、O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；承接 [REQ-RUST-003](rust-engineering-contracts.prd.md#req-rust-003)、[REQ-RUST-002](rust-engineering-contracts.prd.md#req-rust-002)。产品适用性：N/A；reason=开发期生成、类型依赖与共享资源接口治理；scope=Action 类型闭包、生成器及其消费者。运行时所有权、协议及业务合同由 [Runtime Action 架构](../../world-runtime/design-architecture-and-migration.md#runtime-action-schema-and-execution) 拥有。
+Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc、O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；承接 [REQ-RUST-003][r35]、[REQ-RUST-002][r33]。产品适用性：N/A；reason=开发期生成、类型依赖与共享资源接口治理；scope=Action 类型闭包、生成器及其消费者。运行时所有权、协议及业务合同由 [Runtime Action 架构][r34] 拥有。
 
 - 现有 `tools/action_seed_codegen` 保留根 Cargo workspace 与受跟踪根 Cargo.lock，独立 `tests/fixtures/json_features` 保持自身 Cargo.lock/standalone 资格验证。生成器是 host 开发期工具，不进入产品 normal/build 或 Guest 构建闭包；native allocation qualification 的 build.rs 只核实适用工具链/锁/表示资格，不运行生成器。
 - 唯一输入是 Rust 类型及原 owner 显式稳定 ABI/语义 metadata，manifest/生成 Rust 为可审、确定性受管输出，不可手改形成第二真源。复用当前实际 `--check`、source_declarations.tsv 与 semantic_contracts.txt（含绑定图和 custom/default 语义摘要；保持现有 BLAKE3 合同，不强改为其他 profile 的 manifest 形式）。原工具按实际 package/module/definition ID、alias/re-export/cfg、宏/derive/source lock 闭合，扫描嵌套敏感 impl/Drop，按属性 site/type kind 拒绝未知语义；再生成不得自动批准 custom/default/绑定变化，未知类型/属性/feature 失败而非猜测。生成检查、绑定/反事实、实际消费者和可信 CI scope/CodeQL/Dependabot 登记均保留。
@@ -392,7 +392,7 @@ Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc、O7-REQ-f2a285fe-6e46-4
 <a id="real-dto-increment"></a>
 #### 真实 DTO 增量：先收敛 bootstrap 错误 envelope
 
-Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；细化 [REQ-RUST-003](rust-engineering-contracts.prd.md#req-rust-003)，以下两个切片均为待实施方案。
+Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；细化 [REQ-RUST-003][r35]，以下两个切片均为待实施方案。
 
 第一片只提取 `game_read_api.rs::render_response` 实际输出的 `ReadError` component：在 Agent API 的 bootstrap 合同位置声明唯一 `ReadBootstrapError`，保留 `code: string`、`retryable: boolean` 的 JSON 字段与类型，handler 的正常错误与 response-limit 分支都构造它，再进入原响应序列化流程。名称用于区分已有通用游戏错误，不改变公开 JSON 字段；不新增错误枚举、HTTP 状态映射或默认重试。当前普通 429/503 为 retryable，`response_limit_exceeded` 即使返回 503 仍为 false；这一差异由 handler 的既有业务判定保留，DTO 不根据 status 自行猜测。`ReadInfo`、`ReadProjection` 和动态 `data` 留在原范围。
 
@@ -490,7 +490,7 @@ Cargo manifest/lock/build script/toolchain、检查器/规则/profile 或 CI 控
 
 Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164。
 
-`oasis7-ci check-graph --architecture-rules`（[`arch_check.rs`](../../../tools/oasis7-ci/src/arch_check.rs)，承接已退役的旧 `cargo-dev-architecture.py`）在 Cargo 声明/图与编译检查之外，已通过 `source_rules` 扩展复用 [`rust_lexer.rs`](../../../tools/oasis7-ci/src/rust_lexer.rs)（与原生选测规划器 [`plan_projection.rs`](../../../tools/oasis7-ci/src/plan_projection.rs) / [`planner_cache_dedup.rs`](../../../tools/oasis7-ci/src/planner_cache_dedup.rs) 共用词法分词能力，能区分注释、字符串和括号，不是 Rust 类型解析器）落地首条源级规则 `node-network-policy-facts`。规则登记精确文件/函数、禁止语法、允许入口、依据与 owner；测试夹具和注释/字符串字面量不会被误判为调用。
+`oasis7-ci check-graph --architecture-rules`（[`arch_check.rs`][r14]，承接已退役的旧 `cargo-dev-architecture.py`）在 Cargo 声明/图与编译检查之外，已通过 `source_rules` 扩展复用 [`rust_lexer.rs`](../../../tools/oasis7-ci/src/rust_lexer.rs)（与原生选测规划器 [`plan_projection.rs`](../../../tools/oasis7-ci/src/plan_projection.rs) / [`planner_cache_dedup.rs`](../../../tools/oasis7-ci/src/planner_cache_dedup.rs) 共用词法分词能力，能区分注释、字符串和括号，不是 Rust 类型解析器）落地首条源级规则 `node-network-policy-facts`。规则登记精确文件/函数、禁止语法、允许入口、依据与 owner；测试夹具和注释/字符串字面量不会被误判为调用。
 
 | 阶段/级别 | 执行与结果 | 是否阻断 |
 | --- | --- | --- |
@@ -500,7 +500,7 @@ Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164。
 
 增量按已登记边界整段核查，不只扫描改动行；旧文本 adapter 的稳定允许范围不是“待修违规”。其他发现先记录 warning 或未覆盖，不借试点全仓清债；临时例外应指向具体符号/用途/owner 与重新判断触发，不能 blanket allow。源级结果与 Cargo 图、行为回归分开呈现。
 
-词法匹配不能证明所有别名、宏展开、跨函数数据流或任意 feature 组合的语义。规则实现必须给出实际支持语法；注册文件/函数消失、重复或无法解析属于检查不完整，不能静默少扫。依赖未支持宏展开才能判断的注册边界报告覆盖缺口；未登记间接 helper 的文本传播仍需行为测试与代码审阅，不宣称全程序证明。首次接入复用[现有 scope/汇总验收](rust-engineering-contracts.manual.md#architecture-scope)，核对源文件、规则、词法 helper 和反例路径都能选择真实执行；尚未生效的候选检查不能自行替代已有门禁。
+词法匹配不能证明所有别名、宏展开、跨函数数据流或任意 feature 组合的语义。规则实现必须给出实际支持语法；注册文件/函数消失、重复或无法解析属于检查不完整，不能静默少扫。依赖未支持宏展开才能判断的注册边界报告覆盖缺口；未登记间接 helper 的文本传播仍需行为测试与代码审阅，不宣称全程序证明。首次接入复用[现有 scope/汇总验收][r36]，核对源文件、规则、词法 helper 和反例路径都能选择真实执行；尚未生效的候选检查不能自行替代已有门禁。
 
 <a id="artifact-contract"></a>
 ### 6.2 Profile 与受管产物
@@ -518,7 +518,7 @@ Manifest 至少包含格式版本、profile、wire 版本、导出根、相关�
 <a id="wire-preservation"></a>
 ### 6.3 Wire、整数与兼容保持
 
-Trace refs: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b、O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；承接[API wire 一致性](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-012)与[安全调用](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-013)，不代替完整产品验收。
+Trace refs: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b、O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；承接[API wire 一致性][r28]与[安全调用][r31]，不代替完整产品验收。
 
 | 合同 | 必须保持 | 生成/消费约束 |
 | --- | --- | --- |
@@ -550,7 +550,7 @@ Workspace 和规则的长期状态由 Git 中的 manifest、锁文件、规则�
 
 不创建在线生成服务，不在 Runtime/Viewer 请求热路径执行 Cargo、schema 导出或网络下载。现有 bundled OpenAPI 与 `include_str!` 可继续使用稳定路径；运行包消费已提交或已打包的完整产物，不要求运行机器有仓库或生成器。工具解析/schema 处理必须有显式容量、递归和超时边界，失败返回检查不完整，不静默输出宽泛类型。
 
-Bootstrap 仍只开放其实际 GET profile；生成 TS 不授予连接身份、Agent 资格、委托或世界写权，不修改原请求标识、重试、签名域和未知结果处理。授权、幂等及恢复的产品义务继续按 [REQ-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-013) 与[接口认证设计](../../world-simulator/llm/external-agent-game-api.design.md#api-auth)验证。
+Bootstrap 仍只开放其实际 GET profile；生成 TS 不授予连接身份、Agent 资格、委托或世界写权，不修改原请求标识、重试、签名域和未知结果处理。授权、幂等及恢复的产品义务继续按 [REQ-EXT-013][r31] 与[接口认证设计](../../world-simulator/llm/external-agent-game-api.design.md#api-auth)验证。
 
 CI 接入复用现有 [scope 选择](../../../scripts/ci-required-scope.json) 和 [required/full 入口][r15]。新增工具、规则、相关 Cargo/lock/toolchain、profile、生成物与 TS 消费样例应有准确触发关系，包含检查器自身和反例；共享控制变化继续遵循原扩大覆盖规则。普通文档修改仍按现行 scope 处理。采用本设计不自动新增 required check 名称、放宽门禁或改变合入权限。
 
@@ -592,24 +592,24 @@ Workspace 归一、边界检查与 Bootstrap 产物可独立或并行推进；�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-3dae99ae-2b00-4ba4-b5fd-4311965733cf；[AC-RUST-001](rust-engineering-contracts.prd.md#ac-rust-001) | [Workspace 合同](rust-engineering-contracts.design.md#workspace-policy) | 归一不改变本次受影响配置语义 | [Workspace 等价验证](rust-engineering-contracts.manual.md#workspace-equivalence)；RG-W01（实施后执行）：固定基线/候选与工具链，生产/测试使用分开的 kind、实际 root/target/features 与真实目标构建核对；覆盖变更涉及的 native/wasm 和 required/full | 实施 PR 的逐配置差异、完整命令与真实 CI | lockfile 无 diff、单次 metadata 或显示过滤不证明所有编译单元或性能 |
-| Trace refs: O7-REQ-3dae99ae-2b00-4ba4-b5fd-4311965733cf；[AC-RUST-001](rust-engineering-contracts.prd.md#ac-rust-001) | [Lint 继承](rust-engineering-contracts.design.md#lint-policy) | 共性规则可继承，例外与告警升级范围明确 | [Lint 验证](rust-engineering-contracts.manual.md#workspace-lints)；RG-W02（实施后执行）：核对已迁移成员、相同 target/features 的本地/CI 诊断和测试局部例外 | 实施 PR 的规则选择、诊断和定向结果 | 不把普通 clippy 视为全 CI，不要求无关成员迁移 |
-| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | [架构规则](rust-engineering-contracts.design.md#architecture-rules) | 直接、间接、host build、alias 与 feature/target 不能绕过 | [架构正反例](rust-engineering-contracts.manual.md#architecture-regressions)；RG-A01（检查器实施后执行）：真实最小 Cargo workspace 注入 normal/中转/build/optional、Windows/wasm、别名与继承边，固定 Cargo 实际解析 | 检查器真实解析测试与候选 CI artifact | fake Cargo 参数测试不证明实际图；未支持组合单列缺口 |
-| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | 合法组合通过，测试互操作不放行生产 | [方向与例外验证](rust-engineering-contracts.manual.md#architecture-regressions)；RG-A02（实施后执行）：核对 Projection/Service/Provider 合法边；Protocol Tools dev 通过而同边 normal 失败；production/test-support 分开 | 规则正反例与真实候选报告 | 不证明服务授权或真实 Runtime 互操作行为 |
-| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | [检查合同](rust-engineering-contracts.design.md#inspection-contract) | 不完整检查不能通过；CI 覆盖工具自身和输入 | [检查覆盖与接线验证](rust-engineering-contracts.manual.md#architecture-scope)；RG-A03/A04（实施后执行）：注入缺 lock/root、解析失败和覆盖缺口，验证非零状态及 scope/required 接线 | 负例、selector/gate 测试与实际检查记录 | 接线 fixture 不代替真实依赖图 |
-| Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | [模块内部与错误保真](rust-engineering-contracts.design.md#module-error-boundary) | typed facts 到实际 fallback 保真，诊断变化不影响策略，合法 legacy 例外保留 | [源级与错误验证](rust-engineering-contracts.manual.md#source-error-regressions)；RG-S02：复用诊断变体、协议/来源冲突、坏快照及实际消费者回归，按缺口补断言 | 实施 PR 的 Node 真实回归与候选结果 | 不重做类型化，不证明线上恢复或玩家展示 |
-| Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | [源级检查接线](rust-engineering-contracts.design.md#source-rule-enforcement) | 支持语法、准确例外、诊断级别及实际执行匹配 | [源级与错误验证](rust-engineering-contracts.manual.md#source-error-regressions)；RG-S01（检查实施后执行）：真实函数违规、注释字符串正例、未解析/缺失范围及 warning/error 接线 | 实施 PR 的源码诊断、scope/required 结果 | 当前无源级门禁；词法扫描不证明全程序或全部宏/别名 |
-| Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | [编译拓扑与领域 crate 边界](rust-engineering-contracts.design.md#compile-topology-governance) | 新成员无环且已登记，真实消费者切换，facade 退役，收益同配置可复核 | [编译拓扑验证](rust-engineering-contracts.manual.md#compile-topology-regressions)；RG-T01（试点实施后执行）：边界反例、登记与 scope 选择、消费者导入对账、同配置前后 Unit Profiler/`--timings` 样本 | 试点 PR 的依赖图、检查器反例、候选 CI 与 #8416 测量记录 | 不证明运行时权限、恢复或世界结果；样本不足时不外推分钟级收益 |
-| Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | [跨 Invocation 第三方 Feature 下界](rust-engineering-contracts.design.md#third-party-feature-unification-floor) | L0 零膨胀下界、`wasm32` 与 native-only 隔离、host `[build-dependencies]` 不改 `build.rs`、独立锁文件同步 | [跨 Invocation 指纹防回退](rust-engineering-contracts.manual.md#rg-f01)；RG-F01：`.fingerprint` 哈希对比、43 独立 lockfile、native/`wasm32` 架构图、`Rust Full` 7 大 L0–L1 单次编译监控 | PR #8847/#8889、`Rust Full 48250150053`（`16260607178`）与 #8828 实测记录 | 不覆盖有意保留的 `test-support`/`wasmtime`/`libp2p`/重型 TLS 隔离边界 |
-| [Runtime 状态与投影边界](../../world-runtime/design.md#状态与服务投影的编译边界) | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | 下层状态、投影与 Runtime 保持原依赖方向 | [架构 owner 复核](rust-engineering-contracts.manual.md#architecture-regressions)；RG-A02：对候选 rule 逐行核对专业合同、实际 manifest、测试归属和支持组合，审阅误报/漏报反例 | 实施 PR 的 Runtime owner 审阅与规则 diff | 不证明 patch 权限、snapshot 恢复资格或重编收益 |
-| [宿主与轻量入口](../../world-runtime/design.md#1-设计定位) | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | 宿主职责与生产/测试例外的范围准确 | [轻量与宿主例外复核](rust-engineering-contracts.manual.md#architecture-regressions)；RG-A02：核对 Launcher、Protocol Tools、Client CLI、Provider tools 的生产/测试图，保留原 Launcher 版本限定 | 实施 PR 的接口/宿主 owner 审阅及依赖报告 | 不声称所有 CLI 都无世界依赖或所有 target 已覆盖 |
-| Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-003) | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | Game Client/Harness 隔离，真实世界测试留在适当 owner | [客户端隔离验证](rust-engineering-contracts.manual.md#architecture-regressions)；RG-A02：按真实 manifest/target/features 构建 SDK/Harness，核对无世界/Viewer 回流和 backend dev 绕路 | 实际构建/边界报告与代码审阅 | 不证明完整内外执行方等价、玩法闭环或全部平台 |
-| Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-003) | [协议权威](rust-engineering-contracts.design.md#protocol-authority) | 共享 wire 唯一声明，未来 typed component 参与真实 handler | [共享 wire 所有权验证](rust-engineering-contracts.manual.md#wire-compatibility)；RG-P04：核对 DTO/codec 来源、兼容再导出和真实调用点，拒绝只为 schema 复制的镜像类型 | 实施 PR 的源定义/消费者 diff 与相关 golden | 静态复用不证明全部业务行为等价 |
-| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | [产物合同](rust-engineering-contracts.design.md#artifact-contract) | 可重现、check 只读、完整集合与失败恢复 | [产物生成验证](rust-engineering-contracts.manual.md#protocol-generation)；RG-P01/P02（生成器实施后执行）：两临时路径比较全字节；增删改、输入冲突、中断、symlink、未知 serde/ref 与容量边界，核对人工源和混合集保护 | 生成器测试、manifest/diff、候选 CI 与首次 scope 接线 | 不证明 wire 兼容、服务可用或多文件原子发布 |
-| Trace refs: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b；[游戏 API 要求](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-012) | [协议权威](rust-engineering-contracts.design.md#protocol-authority) | Bootstrap 类型、版本、数值与实际服务响应一致 | [Bootstrap 一致性验证](rust-engineering-contracts.manual.md#bootstrap-conformance)；RG-P03：复用现有 game_wire/handler tests，验证五 GET、revision/limits、fixed_commit、未知字段与递归投影；真实 TS 消费者编译和正负响应校验 | profile fixtures、消费者测试与候选 CI | TS 编译不证明网络可信；首切片不证明完整 Game API |
-| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | [Wire 保持](rust-engineering-contracts.design.md#wire-preservation) | 原 JSON/CBOR、字段缺省和签名字节保持 | [Wire 兼容验证](rust-engineering-contracts.manual.md#wire-compatibility)；RG-P04：按受影响 profile 运行原 wire/World Service/signing fixtures，覆盖数值边界、旧读新/新读旧和生成表达；未触及 profile 不扩写覆盖 | 固定 golden 字节、消费者版本与真实测试结果 | schema diff 不证明签名/权限，未有 codec 不声明跨语言签名 |
-| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | [真实 DTO 增量](rust-engineering-contracts.design.md#real-dto-increment) | ReadError 唯一结构参与实际 handler，再迁移 component 来源，保留 503 的不同 retryable 语义 | [真实 DTO 迁移验证](rust-engineering-contracts.manual.md#real-dto-regressions)；RG-P06（实施后执行）：提取前后字节/consumer 比较、错误 schema 反例、只读 drift 与完整集检查 | 固定 handler fixtures、Rust/TS 消费者及生成器结果 | 尚未提取/接入 Rust 根，不代表完整游戏 API、世界 schema 或 JS 签名能力 |
-| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[安全调用要求](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-013) | [运行约束](rust-engineering-contracts.design.md#runtime-constraints) | 生成与消费者不改变 parser、认证和原操作恢复 | [安全语义保持验证](rust-engineering-contracts.manual.md#security-preservation)；RG-P05：复用真实 handler 重复 key、未知字段、深度/字节、历史读和签名负例；触及请求/重试时验证原标识、未知结果与拒绝语义 | 接口/客户端实施 PR 的定向行为测试与审阅 | 不由生成成功推导全部鉴权、远程恢复或世界最终性 |
+| Trace refs: O7-REQ-3dae99ae-2b00-4ba4-b5fd-4311965733cf；[AC-RUST-001](rust-engineering-contracts.prd.md#ac-rust-001) | [Workspace 合同][r16] | 归一不改变本次受影响配置语义 | [Workspace 等价验证](rust-engineering-contracts.manual.md#workspace-equivalence)；RG-W01（实施后执行）：固定基线/候选与工具链，生产/测试使用分开的 kind、实际 root/target/features 与真实目标构建核对；覆盖变更涉及的 native/wasm 和 required/full | 实施 PR 的逐配置差异、完整命令与真实 CI | lockfile 无 diff、单次 metadata 或显示过滤不证明所有编译单元或性能 |
+| Trace refs: O7-REQ-3dae99ae-2b00-4ba4-b5fd-4311965733cf；[AC-RUST-001](rust-engineering-contracts.prd.md#ac-rust-001) | [Lint 继承][r17] | 共性规则可继承，例外与告警升级范围明确 | [Lint 验证](rust-engineering-contracts.manual.md#workspace-lints)；RG-W02（实施后执行）：核对已迁移成员、相同 target/features 的本地/CI 诊断和测试局部例外 | 实施 PR 的规则选择、诊断和定向结果 | 不把普通 clippy 视为全 CI，不要求无关成员迁移 |
+| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | [架构规则][r18] | 直接、间接、host build、alias 与 feature/target 不能绕过 | [架构正反例][r37]；RG-A01（检查器实施后执行）：真实最小 Cargo workspace 注入 normal/中转/build/optional、Windows/wasm、别名与继承边，固定 Cargo 实际解析 | 检查器真实解析测试与候选 CI artifact | fake Cargo 参数测试不证明实际图；未支持组合单列缺口 |
+| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | [方向矩阵][r19] | 合法组合通过，测试互操作不放行生产 | [方向与例外验证][r37]；RG-A02（实施后执行）：核对 Projection/Service/Provider 合法边；Protocol Tools dev 通过而同边 normal 失败；production/test-support 分开 | 规则正反例与真实候选报告 | 不证明服务授权或真实 Runtime 互操作行为 |
+| Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | [检查合同][r20] | 不完整检查不能通过；CI 覆盖工具自身和输入 | [检查覆盖与接线验证][r36]；RG-A03/A04（实施后执行）：注入缺 lock/root、解析失败和覆盖缺口，验证非零状态及 scope/required 接线 | 负例、selector/gate 测试与实际检查记录 | 接线 fixture 不代替真实依赖图 |
+| Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | [模块内部与错误保真][r21] | typed facts 到实际 fallback 保真，诊断变化不影响策略，合法 legacy 例外保留 | [源级与错误验证][r38]；RG-S02：复用诊断变体、协议/来源冲突、坏快照及实际消费者回归，按缺口补断言 | 实施 PR 的 Node 真实回归与候选结果 | 不重做类型化，不证明线上恢复或玩家展示 |
+| Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | [源级检查接线][r22] | 支持语法、准确例外、诊断级别及实际执行匹配 | [源级与错误验证][r38]；RG-S01（检查实施后执行）：真实函数违规、注释字符串正例、未解析/缺失范围及 warning/error 接线 | 实施 PR 的源码诊断、scope/required 结果 | 当前无源级门禁；词法扫描不证明全程序或全部宏/别名 |
+| Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | [编译拓扑与领域 crate 边界][r23] | 新成员无环且已登记，真实消费者切换，facade 退役，收益同配置可复核 | [编译拓扑验证](rust-engineering-contracts.manual.md#compile-topology-regressions)；RG-T01（试点实施后执行）：边界反例、登记与 scope 选择、消费者导入对账、同配置前后 Unit Profiler/`--timings` 样本 | 试点 PR 的依赖图、检查器反例、候选 CI 与 #8416 测量记录 | 不证明运行时权限、恢复或世界结果；样本不足时不外推分钟级收益 |
+| Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | [跨 Invocation 第三方 Feature 下界][r24] | L0 零膨胀下界、`wasm32` 与 native-only 隔离、host `[build-dependencies]` 不改 `build.rs`、独立锁文件同步 | [跨 Invocation 指纹防回退][r39]；RG-F01：`.fingerprint` 哈希对比、43 独立 lockfile、native/`wasm32` 架构图、`Rust Full` 7 大 L0–L1 单次编译监控 | PR #8847/#8889、`Rust Full 48250150053`（`16260607178`）与 #8828 实测记录 | 不覆盖有意保留的 `test-support`/`wasmtime`/`libp2p`/重型 TLS 隔离边界 |
+| [Runtime 状态与投影边界][r1] | [方向矩阵][r19] | 下层状态、投影与 Runtime 保持原依赖方向 | [架构 owner 复核][r37]；RG-A02：对候选 rule 逐行核对专业合同、实际 manifest、测试归属和支持组合，审阅误报/漏报反例 | 实施 PR 的 Runtime owner 审阅与规则 diff | 不证明 patch 权限、snapshot 恢复资格或重编收益 |
+| [宿主与轻量入口][r6] | [方向矩阵][r19] | 宿主职责与生产/测试例外的范围准确 | [轻量与宿主例外复核][r37]；RG-A02：核对 Launcher、Protocol Tools、Client CLI、Provider tools 的生产/测试图，保留原 Launcher 版本限定 | 实施 PR 的接口/宿主 owner 审阅及依赖报告 | 不声称所有 CLI 都无世界依赖或所有 target 已覆盖 |
+| Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求][r25] | [方向矩阵][r19] | Game Client/Harness 隔离，真实世界测试留在适当 owner | [客户端隔离验证][r37]；RG-A02：按真实 manifest/target/features 构建 SDK/Harness，核对无世界/Viewer 回流和 backend dev 绕路 | 实际构建/边界报告与代码审阅 | 不证明完整内外执行方等价、玩法闭环或全部平台 |
+| Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求][r25] | [协议权威][r26] | 共享 wire 唯一声明，未来 typed component 参与真实 handler | [共享 wire 所有权验证][r40]；RG-P04：核对 DTO/codec 来源、兼容再导出和真实调用点，拒绝只为 schema 复制的镜像类型 | 实施 PR 的源定义/消费者 diff 与相关 golden | 静态复用不证明全部业务行为等价 |
+| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | [产物合同][r27] | 可重现、check 只读、完整集合与失败恢复 | [产物生成验证][r41]；RG-P01/P02（生成器实施后执行）：两临时路径比较全字节；增删改、输入冲突、中断、symlink、未知 serde/ref 与容量边界，核对人工源和混合集保护 | 生成器测试、manifest/diff、候选 CI 与首次 scope 接线 | 不证明 wire 兼容、服务可用或多文件原子发布 |
+| Trace refs: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b；[游戏 API 要求][r28] | [协议权威][r26] | Bootstrap 类型、版本、数值与实际服务响应一致 | [Bootstrap 一致性验证](rust-engineering-contracts.manual.md#bootstrap-conformance)；RG-P03：复用现有 game_wire/handler tests，验证五 GET、revision/limits、fixed_commit、未知字段与递归投影；真实 TS 消费者编译和正负响应校验 | profile fixtures、消费者测试与候选 CI | TS 编译不证明网络可信；首切片不证明完整 Game API |
+| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | [Wire 保持][r29] | 原 JSON/CBOR、字段缺省和签名字节保持 | [Wire 兼容验证][r40]；RG-P04：按受影响 profile 运行原 wire/World Service/signing fixtures，覆盖数值边界、旧读新/新读旧和生成表达；未触及 profile 不扩写覆盖 | 固定 golden 字节、消费者版本与真实测试结果 | schema diff 不证明签名/权限，未有 codec 不声明跨语言签名 |
+| Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；[AC-RUST-003](rust-engineering-contracts.prd.md#ac-rust-003) | [真实 DTO 增量][r30] | ReadError 唯一结构参与实际 handler，再迁移 component 来源，保留 503 的不同 retryable 语义 | [真实 DTO 迁移验证](rust-engineering-contracts.manual.md#real-dto-regressions)；RG-P06（实施后执行）：提取前后字节/consumer 比较、错误 schema 反例、只读 drift 与完整集检查 | 固定 handler fixtures、Rust/TS 消费者及生成器结果 | 尚未提取/接入 Rust 根，不代表完整游戏 API、世界 schema 或 JS 签名能力 |
+| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[安全调用要求][r31] | [运行约束][r32] | 生成与消费者不改变 parser、认证和原操作恢复 | [安全语义保持验证](rust-engineering-contracts.manual.md#security-preservation)；RG-P05：复用真实 handler 重复 key、未知字段、深度/字节、历史读和签名负例；触及请求/重试时验证原标识、未知结果与拒绝语义 | 接口/客户端实施 PR 的定向行为测试与审阅 | 不由生成成功推导全部鉴权、远程恢复或世界最终性 |
 
 设计/导航变更使用现有 `scripts/doc-governance-check.sh` 与 `git diff --check`，并人工复核 authority、相对路径/anchor、状态措辞和例外范围。实现变化复用仓库现有 required/full 选择，不把文档检查、fixture 或局部编译扩写为端到端交付证据。
 
@@ -623,7 +623,7 @@ Workspace 归一、边界检查与 Bootstrap 产物可独立或并行推进；�
 | 生成与运行分离 | 开发期工具、显式 profile、提交完整产物，运行时无生成依赖 | 增加开发期工具维护；engineering 与接口 owner 在新增 profile/consumer 时评估输入闭包和依赖成本 |
 | 三类证据独立 | 漂移、wire/兼容、服务语义分别验证，禁止以一种成功代替其他 | 测试按受影响合同选择；协议 owner 在编码/消费者变更时复核兼容方向 |
 
-首个 HTTP profile 使用独立 Python 3.12 标准库工具，生成/check 入口及冲突恢复见[生成器说明][r9]；导出根、有限容量/深度/超时及目标配置由 [profile.json](../../../crates/oasis7_agent_api/protocol_codegen/profile.json)登记，实际输入与输出摘要归生成 manifest。TS 消费者使用独立锁定的 TypeScript/Ajv 工具，验证方法见[手册](rust-engineering-contracts.manual.md#protocol-generation)。本节采纳这些稳定入口与职责，不代签一次运行或部署结果；未登记的 Rust components、Viewer/World Service 导出根仍不属于首版承诺。
+首个 HTTP profile 使用独立 Python 3.12 标准库工具，生成/check 入口及冲突恢复见[生成器说明][r9]；导出根、有限容量/深度/超时及目标配置由 [profile.json](../../../crates/oasis7_agent_api/protocol_codegen/profile.json)登记，实际输入与输出摘要归生成 manifest。TS 消费者使用独立锁定的 TypeScript/Ajv 工具，验证方法见[手册][r41]。本节采纳这些稳定入口与职责，不代签一次运行或部署结果；未登记的 Rust components、Viewer/World Service 导出根仍不属于首版承诺。
 
 长期风险包括规则漂移、feature 合并造成误报、custom serde 与 schema 不一致、精确整数在 JS 处理中丢失，以及严格消费者拒绝新增字段。对应控制是原 owner 的单一依据、按真实配置解析、显式 adapter/fixture、lossless 边界和双向兼容验证；无法证明的部分继续显示缺口，不降级为静默成功。
 
@@ -666,7 +666,7 @@ Workspace 归一、边界检查与 Bootstrap 产物可独立或并行推进；�
 
 #### 锁文件与架构门禁联动
 - 变更 `oasis7_proto` 依赖边后，必须同步离线刷新根 `Cargo.lock` 与所有直接/间接依赖 `oasis7_proto` 的独立 workspace 锁文件（例如 `tools/action_seed_codegen/tests/fixtures/json_features/Cargo.lock`），并以 `bash scripts/check-standalone-tool-lockfiles.sh` 全量校验。
-- 配套的诊断与防回退核验流程见 [RG-F01](rust-engineering-contracts.manual.md#rg-f01)。
+- 配套的诊断与防回退核验流程见 [RG-F01][r39]。
 
 #### 已验证基线锚点（#8242 / #8828 结项基线）
 - 落地提交：PR #8847（`a133014`）+ PR #8889（`59236a1b`），合计 34 行有效配置改动。
@@ -691,3 +691,30 @@ Workspace 归一、边界检查与 Bootstrap 产物可独立或并行推进；�
 [r13]: ../../../crates/oasis7_agent_api/src/game.rs
 [r14]: ../../../tools/oasis7-ci/src/arch_check.rs
 [r15]: ../../../scripts/ci-tests.sh
+
+[r16]: rust-engineering-contracts.design.md#workspace-policy
+[r17]: rust-engineering-contracts.design.md#lint-policy
+[r18]: rust-engineering-contracts.design.md#architecture-rules
+[r19]: rust-engineering-contracts.design.md#boundary-matrix
+[r20]: rust-engineering-contracts.design.md#inspection-contract
+[r21]: rust-engineering-contracts.design.md#module-error-boundary
+[r22]: rust-engineering-contracts.design.md#source-rule-enforcement
+[r23]: rust-engineering-contracts.design.md#compile-topology-governance
+[r24]: rust-engineering-contracts.design.md#third-party-feature-unification-floor
+[r25]: ../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-003
+[r26]: rust-engineering-contracts.design.md#protocol-authority
+[r27]: rust-engineering-contracts.design.md#artifact-contract
+[r28]: ../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-012
+[r29]: rust-engineering-contracts.design.md#wire-preservation
+[r30]: rust-engineering-contracts.design.md#real-dto-increment
+[r31]: ../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-013
+[r32]: rust-engineering-contracts.design.md#runtime-constraints
+[r33]: rust-engineering-contracts.prd.md#req-rust-002
+[r34]: ../../world-runtime/design-architecture-and-migration.md#runtime-action-schema-and-execution
+[r35]: rust-engineering-contracts.prd.md#req-rust-003
+[r36]: rust-engineering-contracts.manual.md#architecture-scope
+[r37]: rust-engineering-contracts.manual.md#architecture-regressions
+[r38]: rust-engineering-contracts.manual.md#source-error-regressions
+[r39]: rust-engineering-contracts.manual.md#rg-f01
+[r40]: rust-engineering-contracts.manual.md#wire-compatibility
+[r41]: rust-engineering-contracts.manual.md#protocol-generation

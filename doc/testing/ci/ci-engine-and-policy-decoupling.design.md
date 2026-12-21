@@ -1,9 +1,9 @@
 # CI 控制面通用引擎与业务策略解耦设计
 
-- 状态：active execution contract（主架构已由 [#7344](https://github.com/nil-studio/oasis7/issues/7344) 与 [#7471](https://github.com/nil-studio/oasis7/issues/7471) 合入生效，残余棘轮与退役死代码收口由 [#7563](https://github.com/nil-studio/oasis7/issues/7563) 承接）
+- 状态：active execution contract（主架构已由 [#7344][r1] 与 [#7471][r2] 合入生效，残余棘轮与退役死代码收口由 [#7563][r3] 承接）
 - 专业 owner：`repository_health_engineer`；安全、受信基线与容器隔离边界经独立审读闭环
 - 固定审读基线：`nil-studio/oasis7@e1d796bdc71e42f0627ac2e53e38813c6f8f266c`
-- 上游要求：[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)、[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs)
+- 上游要求：[PR 快速反馈与四小时完整回归][r4]、[未登记路径门禁][r5]
 - 配套设计：[CI 分级执行设计](ci-tiered-execution.design.md)、[PR 快速反馈与周期完整回归分册](ci-pr-fast-and-periodic-full-design.md)、[CI 基础镜像](ci-base-images.design.md)
 - 通用流程权威：[开发流程规范](../../engineering/workflow/source-of-truth.md)、[测试手册](../../../testing-manual.md#local-check-entry)
 
@@ -17,7 +17,7 @@
 | --- | ---: | ---: | --- |
 | 原 v0 Python 规划器（已随 `#10028` 退役，现由 [`tools/oasis7-ci/src/`](../../../tools/oasis7-ci/src/lib.rs) 接管） | `6,017` 行 | `41` 个 | 历史基线单文件混合词法/图引擎与 `ORDINARY_PARTITION_PACKAGES`、`DISTFS_CLIPPY_TARGETS`、`SUPPORT_PROFILES`（27 包硬编码元组）、`WORKSPACE_SUPPORT_HOST_PROFILES`、`new_pixel_platform_statement`、`oasis7_custody_worker` 等包名分支；仅 `changed_test_policy` 单个嵌套函数即达 `1,500+` 行 |
 | [`scripts/ci-test-artifacts.py`](../../../scripts/ci-test-artifacts.py) | `4,321` 行 | `21` 个 | 历史基线作为构建与测试执行器，曾重复硬编码 `ORDINARY_PARTITION_PACKAGES`、`PORTABLE_REQUIRED_PACKAGES`、`oasis7_runtime` / `oasis7_chain_runtime` 宿主 Docker WASM 夹具与容器准入、`runtime-tests` 奇偶切分等策略，与规划器形成双端重复推导 |
-| [`scripts/ci-tests.sh`](../../../scripts/ci-tests.sh) & [`rust.yml`](../../../.github/workflows/rust.yml) | `1,894` / `6,486` 行 | 多处散落 | 历史基线中候选侧 `ci-tests.sh` 曾动态 `importlib` 加载工作区旧 Python 规划器读取 `SUPPORT_PROFILES` 与 `WORKSPACE_SUPPORT_HOST_PROFILES`；`rust.yml` `workflow-plan` 曾重复硬编码 `oasis7_chain_runtime` 裁定 `ordinary_candidate_image` |
+| [`scripts/ci-tests.sh`](../../../scripts/ci-tests.sh) & [`rust.yml`][r6] | `1,894` / `6,486` 行 | 多处散落 | 历史基线中候选侧 `ci-tests.sh` 曾动态 `importlib` 加载工作区旧 Python 规划器读取 `SUPPORT_PROFILES` 与 `WORKSPACE_SUPPORT_HOST_PROFILES`；`rust.yml` `workflow-plan` 曾重复硬编码 `oasis7_chain_runtime` 裁定 `ordinary_candidate_image` |
 | [`scripts/ci-required-scope.json`](../../../scripts/ci-required-scope.json) | `3,200+` 行 | 全仓配置 | 仅承载部分路径与目标列表，同源包级物理能力散落在上述四处，模块拆分/下线极易单侧漏改 |
 
 这种耦合直接引发三类高频工程故障：
@@ -46,11 +46,11 @@
 
 | 上游条款（`path#fragment`） | 本设计条款（`#anchor`） | 具体 obligation 与适用条件 | 验证方法与证据 | 未覆盖范围与产品适用性 |
 | --- | --- | --- | --- | --- |
-| Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | [三层解耦架构](#three-layer-architecture) | 剥离零业务标识的纯机制引擎层（`tools/oasis7-ci/src/`），同时切断 `ci-test-artifacts.py` 与 `ci-tests.sh` 对规划引擎的代码耦合依赖 | 契约集成测试与导入隔离审查：[`tools/oasis7-ci/tests/cli_contracts.rs`](../../../tools/oasis7-ci/tests/cli_contracts.rs)、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`](../../../tools/oasis7-ci/tests/plan_projection_contracts.rs)、[`scripts/tests/ci-support-profiles.test.py`](../../../scripts/tests/ci-support-profiles.test.py) | 产品适用性：N/A；reason=纯 CI 控制面架构分层与通用引擎抽离，不涉及游戏规则、玩家客户端或世界状态；scope=CI 原生 Rust 规划引擎（`tools/oasis7-ci`）、产物执行器与 shell 驱动。Hosted 十分钟 P95 由生产窗口遥测独立验收 |
-| Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | [声明式能力契约](#capability-schema-contract) | 以 `<pkg>` 为唯一主键建立可组合 `package_capabilities` 注册表（保留双域包语义）并定义跨版本包增删改名配对规则 | 双域与包增删改名正反例契约测试：[`tools/oasis7-ci/tests/cli_contracts.rs`](../../../tools/oasis7-ci/tests/cli_contracts.rs)、[`tools/oasis7-ci/tests/planner_r4_replay_contracts.rs`](../../../tools/oasis7-ci/tests/planner_r4_replay_contracts.rs) | 产品适用性：N/A；reason=CI 包级能力声明、双域覆盖与跨版本拓扑配对治理；scope=`scripts/ci-required-scope.json` 与 `tools/oasis7-ci/src/plan_schema.rs` |
-| Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | [显式执行契约](#explicit-execution-contract) | 物化 `ordinary_execution_contract` 与 `workspace_support_execution_contract`，对齐 `rust.yml` 容器路由、`ci-test-artifacts.py` 与 `ci-tests.sh` 并执行独立重放基准校验 | 产物、容器路由与 support 回归测试：[`scripts/tests/ci-formal-process.test.py`](../../../scripts/tests/ci-formal-process.test.py)、[`scripts/tests/ci-workflow.test.py`](../../../scripts/tests/ci-workflow.test.py) | 产品适用性：N/A；reason=CI 规划产物到工作流、产物执行器及 support 驱动的内部契约治理；scope=`selection.json`、`rust.yml`、`ci-test-artifacts.py`、`ci-tests.sh` |
-| Trace refs: `O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df`；[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs) | [权威隔离与完整性](#authority-and-digest-isolation) | 从 `policy_sha` 精确提取 `third_party/oasis7-ci`、`ci/policy.toml` 与 `scripts/governance`（覆盖 `rust.yml`、`check-local.py` 与 `ci-local-check-plan.py`），经 `oasis7_ci_launcher.py` 校验引导阻断候选污染并纳入 `DefinitionDigest` | 跨入口引导、artifact 往返与摘要单测：[`scripts/tests/ci-workflow.test.py`](../../../scripts/tests/ci-workflow.test.py)、[`scripts/tests/ci-local-check.test.py`](../../../scripts/tests/ci-local-check.test.py)、[`scripts/tests/ci-full-result.test.py`](../../../scripts/tests/ci-full-result.test.py)、[`scripts/governance/ci_launcher/test_oasis7_ci_launcher.py`](../../../scripts/governance/ci_launcher/test_oasis7_ci_launcher.py) | 产品适用性：N/A；reason=CI 控制路径登记、跨入口安全提取与受信二进制/脚本隔离；scope=`tools/oasis7-ci/**`、`third_party/oasis7-ci/**`、`scripts/governance/ci_launcher/oasis7_ci_launcher.py`、`check-local.py`、`ci-local-input.py`、`ci-local-check-plan.py`、`ci-full-result.py` |
-| Trace refs: `O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df`；[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs) | [防耦合门禁与演进](#anti-coupling-gate-and-rollout) | 动态解析全仓 `Cargo.toml` 词表执行 L1 `r1-audit` 零业务字面量禁令，补齐完整计划防回退探针，并按显式版本支持矩阵约束回滚顺序与垫片退出条件 | 静态门禁、路由探针与混合版本矩阵单测：[`tools/oasis7-ci/tests/security_regressions.rs`](../../../tools/oasis7-ci/tests/security_regressions.rs)、[`scripts/tests/ci-workflow-cache-and-local-check.test.py`](../../../scripts/tests/ci-workflow-cache-and-local-check.test.py) | 产品适用性：N/A；reason=CI 动态防耦合门禁、混合版本支持矩阵与 Hosted 遥测收口；scope=`tools/oasis7-ci/src/r1_audit.rs`、`scripts/check-ci-scope-paths.py` 及生产验收 |
+| Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归][r4] | [三层解耦架构](#three-layer-architecture) | 剥离零业务标识的纯机制引擎层（`tools/oasis7-ci/src/`），同时切断 `ci-test-artifacts.py` 与 `ci-tests.sh` 对规划引擎的代码耦合依赖 | 契约集成测试与导入隔离审查：[`tools/oasis7-ci/tests/cli_contracts.rs`][r7]、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`][r8]、[`scripts/tests/ci-support-profiles.test.py`][r9] | 产品适用性：N/A；reason=纯 CI 控制面架构分层与通用引擎抽离，不涉及游戏规则、玩家客户端或世界状态；scope=CI 原生 Rust 规划引擎（`tools/oasis7-ci`）、产物执行器与 shell 驱动。Hosted 十分钟 P95 由生产窗口遥测独立验收 |
+| Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归][r4] | [声明式能力契约](#capability-schema-contract) | 以 `<pkg>` 为唯一主键建立可组合 `package_capabilities` 注册表（保留双域包语义）并定义跨版本包增删改名配对规则 | 双域与包增删改名正反例契约测试：[`tools/oasis7-ci/tests/cli_contracts.rs`][r7]、[`tools/oasis7-ci/tests/planner_r4_replay_contracts.rs`][r10] | 产品适用性：N/A；reason=CI 包级能力声明、双域覆盖与跨版本拓扑配对治理；scope=`scripts/ci-required-scope.json` 与 `tools/oasis7-ci/src/plan_schema.rs` |
+| Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归][r4] | [显式执行契约](#explicit-execution-contract) | 物化 `ordinary_execution_contract` 与 `workspace_support_execution_contract`，对齐 `rust.yml` 容器路由、`ci-test-artifacts.py` 与 `ci-tests.sh` 并执行独立重放基准校验 | 产物、容器路由与 support 回归测试：[`scripts/tests/ci-formal-process.test.py`](../../../scripts/tests/ci-formal-process.test.py)、[`scripts/tests/ci-workflow.test.py`][r11] | 产品适用性：N/A；reason=CI 规划产物到工作流、产物执行器及 support 驱动的内部契约治理；scope=`selection.json`、`rust.yml`、`ci-test-artifacts.py`、`ci-tests.sh` |
+| Trace refs: `O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df`；[未登记路径门禁][r5] | [权威隔离与完整性](#authority-and-digest-isolation) | 从 `policy_sha` 精确提取 `third_party/oasis7-ci`、`ci/policy.toml` 与 `scripts/governance`（覆盖 `rust.yml`、`check-local.py` 与 `ci-local-check-plan.py`），经 `oasis7_ci_launcher.py` 校验引导阻断候选污染并纳入 `DefinitionDigest` | 跨入口引导、artifact 往返与摘要单测：[`scripts/tests/ci-workflow.test.py`][r11]、[`scripts/tests/ci-local-check.test.py`][r12]、[`scripts/tests/ci-full-result.test.py`](../../../scripts/tests/ci-full-result.test.py)、[`scripts/governance/ci_launcher/test_oasis7_ci_launcher.py`](../../../scripts/governance/ci_launcher/test_oasis7_ci_launcher.py) | 产品适用性：N/A；reason=CI 控制路径登记、跨入口安全提取与受信二进制/脚本隔离；scope=`tools/oasis7-ci/**`、`third_party/oasis7-ci/**`、`scripts/governance/ci_launcher/oasis7_ci_launcher.py`、`check-local.py`、`ci-local-input.py`、`ci-local-check-plan.py`、`ci-full-result.py` |
+| Trace refs: `O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df`；[未登记路径门禁][r5] | [防耦合门禁与演进](#anti-coupling-gate-and-rollout) | 动态解析全仓 `Cargo.toml` 词表执行 L1 `r1-audit` 零业务字面量禁令，补齐完整计划防回退探针，并按显式版本支持矩阵约束回滚顺序与垫片退出条件 | 静态门禁、路由探针与混合版本矩阵单测：[`tools/oasis7-ci/tests/security_regressions.rs`](../../../tools/oasis7-ci/tests/security_regressions.rs)、[`scripts/tests/ci-workflow-cache-and-local-check.test.py`](../../../scripts/tests/ci-workflow-cache-and-local-check.test.py) | 产品适用性：N/A；reason=CI 动态防耦合门禁、混合版本支持矩阵与 Hosted 遥测收口；scope=`tools/oasis7-ci/src/r1_audit.rs`、`scripts/check-ci-scope-paths.py` 及生产验收 |
 
 ---
 
@@ -147,21 +147,21 @@ flowchart TD
 模块拆分必须严守 `policy_sha` 权威边界，并保证跨全部提取入口、跨 Runner Job、`FIXED_TESTS` 临时仓夹具与既有同目录受信脚本的 100% 启动兼容：
 
 1. **以 `policy_sha` 为权威根的精确树校验、归档解包与全入口覆盖**：
-   - **前置树校验与安全解包**：在 [`.github/workflows/rust.yml`](../../../.github/workflows/rust.yml) `select` 步骤、本地检查入口 [`scripts/check-local.py`](../../../scripts/check-local.py)（支撑 `--profile affected` / `--profile formal`）以及 [`scripts/ci-local-check-plan.py`](../../../scripts/ci-local-check-plan.py) 中，从 `policy_sha` 提取 `ci/policy.toml`、`scripts/governance`、`third_party/oasis7-ci` 及策略 JSON 时必须统一：
+   - **前置树校验与安全解包**：在 [`.github/workflows/rust.yml`][r6] `select` 步骤、本地检查入口 [`scripts/check-local.py`](../../../scripts/check-local.py)（支撑 `--profile affected` / `--profile formal`）以及 [`scripts/ci-local-check-plan.py`](../../../scripts/ci-local-check-plan.py) 中，从 `policy_sha` 提取 `ci/policy.toml`、`scripts/governance`、`third_party/oasis7-ci` 及策略 JSON 时必须统一：
      1) **先**扫描 `git ls-tree -r "${policy_sha}" -- <tree_rel>`，确认全部条目均为 `100644` 或 `100755` regular blob（发现 `120000` symlink 或 `160000` gitlink 在解包前立即硬失败）；
      2) 通过 `git archive --format=tar` 读取并在解包循环中拒绝绝对路径与 `..` 穿越后落盘至隔离 `$authority/rust-plan` 目录；`check-local.py` 与 `ci-local-check-plan.py` 同步记录受信策略与规划器版本/摘要元数据。
-     3) **测试夹具与跨 Job `ci-authority` 往返**：工作流与本地检查测试夹具（[`scripts/tests/ci-workflow.test.py`](../../../scripts/tests/ci-workflow.test.py)、[`scripts/tests/ci-local-check.test.py`](../../../scripts/tests/ci-local-check.test.py)、[`scripts/tests/ci-support-profiles.test.py`](../../../scripts/tests/ci-support-profiles.test.py)）以及跨 Runner Job 的 `ci-authority` artifact 上传/下载均保持同一隔离目录契约（历史 v0 Python 引擎子树解包路径已随 `#10028` 退役）。
+     3) **测试夹具与跨 Job `ci-authority` 往返**：工作流与本地检查测试夹具（[`scripts/tests/ci-workflow.test.py`][r11]、[`scripts/tests/ci-local-check.test.py`][r12]、[`scripts/tests/ci-support-profiles.test.py`][r9]）以及跨 Runner Job 的 `ci-authority` artifact 上传/下载均保持同一隔离目录契约（历史 v0 Python 引擎子树解包路径已随 `#10028` 退役）。
 
 2. **冻结发布包离线引导器 `oasis7_ci_launcher.py` 与受信 Python 契约隔离**：
    - **预置二进制摘要核验与空 `CARGO_HOME` 离线引导**：[`scripts/governance/ci_launcher/oasis7_ci_launcher.py`](../../../scripts/governance/ci_launcher/oasis7_ci_launcher.py) 递归校验 `third_party/oasis7-ci` 非 symlink、`.cargo-checksum.json` 覆盖率、零预编译二进制混入以及 `RELEASE_MANIFEST.json` 的 `source_tree_sha256`；当容器预置 `/opt/oasis7-ci/<ci_version>/bin/oasis7-ci` 或本地内容寻址缓存匹配源码树摘要时 `<10ms` 直接命中，冷未命中时在隔离空 `CARGO_HOME` 下执行 `cargo build --release --locked --offline` 完成引导。
-   - **受信 Python 辅助脚本环境隔离**：`workflow-governance` 与结果汇总等剩余受信 Python 入口（如 [`scripts/governance/ci_gate/trusted_baseline_contracts.py`](../../../scripts/governance/ci_gate/trusted_baseline_contracts.py) 与 [`scripts/ci-full-result.py`](../../../scripts/ci-full-result.py)）统一以 `env -u PYTHONPATH python3 -I` 启动，[`scripts/ci-local-input.py`](../../../scripts/ci-local-input.py) 显式绑定隔离 `policy` 目录配置，彻底阻断候选工作区 `sys.path` 污染（原 v0 Python `-P` 启动器已随 `#10028` 物理移除）。
+   - **受信 Python 辅助脚本环境隔离**：`workflow-governance` 与结果汇总等剩余受信 Python 入口（如 [`scripts/governance/ci_gate/trusted_baseline_contracts.py`](../../../scripts/governance/ci_gate/trusted_baseline_contracts.py) 与 [`scripts/ci-full-result.py`][r13]）统一以 `env -u PYTHONPATH python3 -I` 启动，[`scripts/ci-local-input.py`](../../../scripts/ci-local-input.py) 显式绑定隔离 `policy` 目录配置，彻底阻断候选工作区 `sys.path` 污染（原 v0 Python `-P` 启动器已随 `#10028` 物理移除）。
 
 3. **`DefinitionDigest` 全集哈希绑定**：
-   - [`scripts/ci-full-result.py`](../../../scripts/ci-full-result.py) 与 `oasis7-ci full-result definition-digest` 计算 `DefinitionDigest` 时，除哈希既有策略清单（含 `ci/policy.toml`、`scripts/governance/ci_launcher/oasis7_ci_launcher.py` 等存在性感知）外，通过 `git ls-tree -r "${revision}" -- tools/oasis7-ci third_party/oasis7-ci` 按路径字典序纳入全部原生引擎文件 blob（旧提交无对应目录时树查询为空，历史摘要保持兼容）。
+   - [`scripts/ci-full-result.py`][r13] 与 `oasis7-ci full-result definition-digest` 计算 `DefinitionDigest` 时，除哈希既有策略清单（含 `ci/policy.toml`、`scripts/governance/ci_launcher/oasis7_ci_launcher.py` 等存在性感知）外，通过 `git ls-tree -r "${revision}" -- tools/oasis7-ci third_party/oasis7-ci` 按路径字典序纳入全部原生引擎文件 blob（旧提交无对应目录时树查询为空，历史摘要保持兼容）。
 
 4. **控制面归属与 Rust 集成契约 / Python 治理测试登记**：
-   - `tools/oasis7-ci/**`、`third_party/oasis7-ci/**` 与 `ci/policy.toml` 归入共享总控路径（禁止登记进窄化豁免表 `scoped_control_paths`）；[`tools/oasis7-ci/tests/cli_contracts.rs`](../../../tools/oasis7-ci/tests/cli_contracts.rs)、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`](../../../tools/oasis7-ci/tests/plan_projection_contracts.rs) 等 15 个原生 Rust 集成契约测试套件通过 `cargo test --manifest-path tools/oasis7-ci/Cargo.toml --locked` 校验 CLI 协议、双契约投影、门禁裁决、R1 零业务耦合与路径安全回归。
-   - 活跃 Python 控制脚本继续遵循 `scoped_control_paths` 与 `python_control_contracts` 键集合对齐不变量，并配合 [`scripts/tests/ci-workflow.test.py`](../../../scripts/tests/ci-workflow.test.py) 的 `set(EVOLVING_POLICY_TESTS) <= set(FIXED_TESTS)` 红线执行“固定 BASE 安全红线子集 + 候选完整回归”分层。
+   - `tools/oasis7-ci/**`、`third_party/oasis7-ci/**` 与 `ci/policy.toml` 归入共享总控路径（禁止登记进窄化豁免表 `scoped_control_paths`）；[`tools/oasis7-ci/tests/cli_contracts.rs`][r7]、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`][r8] 等 18 个原生 Rust 集成契约测试套件通过 `cargo test --manifest-path tools/oasis7-ci/Cargo.toml --locked` 校验 CLI 协议、双契约投影、门禁裁决、R1 零业务耦合与路径安全回归。
+   - 活跃 Python 控制脚本继续遵循 `scoped_control_paths` 与 `python_control_contracts` 键集合对齐不变量，并配合 [`scripts/tests/ci-workflow.test.py`][r11] 的 `set(EVOLVING_POLICY_TESTS) <= set(FIXED_TESTS)` 红线执行“固定 BASE 安全红线子集 + 候选完整回归”分层。
 
 5. **配置项双层权限分级与分层同树拓扑配对规则**：
    - **静态配置自洽校验与同树 `Cargo.toml` 对齐分层**：`tools/oasis7-ci/src/plan_schema.rs` 与 `graph_reconcile.rs` 将校验拆为两层：（a）**纯配置结构、字典序与有效归属校验**（在 `oasis7-ci validate-config` 与完整库存展开中无条件执行，不依赖工作区存在根 `Cargo.toml`，兼容合成控制面测试仓）；（b）**同树根 `Cargo.toml` 成员双向全集对齐校验**（在存在根 `Cargo.toml` 的拓扑分析路径校验 `policy_sha` 配置 ↔ `policy_sha` `Cargo.toml`，并在候选 `baseline` 的 `scripts/check-ci-scope-paths.py` 中校验候选配置 ↔ 候选 `Cargo.toml`），绝不拿旧 `policy_sha` 注册表直接硬套候选新 `Cargo.toml`。
@@ -235,13 +235,13 @@ flowchart TD
 1. **动态绑定全仓 `Cargo.toml` 的 L1 零业务标识红线**：`oasis7-ci r1-audit`（[`tools/oasis7-ci/src/r1_audit.rs`](../../../tools/oasis7-ci/src/r1_audit.rs)）直接解析根 `Cargo.toml` 及全部业务 `Cargo.toml`，动态收集**全体业务 package 名、`lib`/`bin`/`test` target 名与 `crates/*` 子目录名**作为实时禁用词表，对 `tools/oasis7-ci/src/**/*.rs` 全部源码执行词法标识符与字符串字面量审计，命中即判红；同时 [`scripts/check-ci-scope-paths.py`](../../../scripts/check-ci-scope-paths.py) 静态强制候选执行侧（`scripts/ci-test-artifacts.py` 及 `scripts/ci-tests.sh` 全部内联 Python）对规划引擎保持直接与传递 **`0`** 导入耦合。
 2. **`package_capabilities` 同树完整性与字典序门禁**：`scripts/check-ci-scope-paths.py` 与 `oasis7-ci validate-config` 对照当前工作区 `Cargo.toml` 校验 `package_capabilities` 全成员覆盖、有效归属不变量与 `<pkg>` 严格字节字典序排列。
 3. **重放语料等价对账与完整计划防回退探针**：
-   - **独立重放语料验证**：通过 [`scripts/governance/ci_replay/replay_runner.py`](../../../scripts/governance/ci_replay/replay_runner.py) 与 [`tools/oasis7-ci/tests/planner_r4_replay_contracts.rs`](../../../tools/oasis7-ci/tests/planner_r4_replay_contracts.rs) 在策展历史样本上核验选测集合、分区、双域 `game_client` 交接、`candidate_container_eligible`、Clippy 委派与 WASM/Docker 夹具归属零覆盖回退；
+   - **独立重放语料验证**：通过 [`scripts/governance/ci_replay/replay_runner.py`](../../../scripts/governance/ci_replay/replay_runner.py) 与 [`tools/oasis7-ci/tests/planner_r4_replay_contracts.rs`][r10] 在策展历史样本上核验选测集合、分区、双域 `game_client` 交接、`candidate_container_eligible`、Clippy 委派与 WASM/Docker 夹具归属零覆盖回退；
    - **完整路由场景探针**：覆盖**单包 inline、双包并行 inline、重型库拆批、宿主 Docker 风险目标回退与严格 Clippy 委派**五类完整计划端到端路由断言。
 4. **L3 执行脚本过渡符号清零与定量 AST 包名上限棘轮**：`check_executor_hardcoded_package_ratchet()` 强制 `scripts/ci-tests.sh` 与 `scripts/ci-test-artifacts.py` 中过渡垫片符号及普通分片/容器/support 路由硬编码集合严格为 **`0`**，并通过 `AST_WORKSPACE_PACKAGE_LITERAL_CEILINGS` 将 `scripts/ci-test-artifacts.py` 所含活跃工作区包名字面量上限锁死为 **`0`**（原生规划器侧由 `oasis7-ci r1-audit` 同步强制 `0` 违规），全部包级路由、构建与能力声明收敛至 `scripts/ci-required-scope.json`。
 
 ### 7.2 历史五切片演进、原生 Rust 接管收口与跨版本支持矩阵
 
-初始解耦按以下五个历史切片串行完成（[#7344](https://github.com/nil-studio/oasis7/issues/7344)、[#7471](https://github.com/nil-studio/oasis7/issues/7471)、[#7563](https://github.com/nil-studio/oasis7/issues/7563)），随后由 [#9769](https://github.com/nil-studio/oasis7/issues/9769)（`#10024` 切换、`#10028` 物理清退 35.3k 行旧 v0 Python/Shell 引擎与单测）完成向独立原生 Rust 基础包 `tools/oasis7-ci` / `third_party/oasis7-ci` 的终态接管：
+初始解耦按以下五个历史切片串行完成（[#7344][r1]、[#7471][r2]、[#7563][r3]），随后由 [#9769](https://github.com/nil-studio/oasis7/issues/9769)（`#10024` 切换、`#10028` 物理清退 35.3k 行旧 v0 Python/Shell 引擎与单测）完成向独立原生 Rust 基础包 `tools/oasis7-ci` / `third_party/oasis7-ci` 的终态接管：
 
 1. **`PR 1/5 [Slice: Docs]`（历史设计基线）**：合入本解耦设计文档并挂接索引，零运行态变更。
 2. **`PR 2/5 [Slice: Dark]`（历史 v0 纯引擎抽离、子树解包与动态门禁）**：在历史 v0 Python 阶段抽离纯机制引擎目录、统一 `-P` 受信启动器与独立引擎单测，在 `rust.yml` `select`、`scripts/check-local.py`、`scripts/ci-local-input.py`、`scripts/ci-local-check-plan.py` 落地 `ls-tree` 无 symlink 校验与隔离解包，并在 `scripts/ci-full-result.py` 纳入 `DefinitionDigest`（上述历史 v0 Python 载体已由 `tools/oasis7-ci`、`third_party/oasis7-ci` 与 `scripts/governance/ci_launcher/oasis7_ci_launcher.py` 完整替代并于 `#10028` 退役）。
@@ -269,3 +269,17 @@ flowchart TD
 
 - **区分开发指标与 Hosted 生产效率证据**：`< 0.5s` 纯内存单测、L1 引擎 `0` 业务包字面量与 L3 定量 AST 上限棘轮属于代码可维护性与快速本地反馈指标，本身不直接证明云端墙钟耗时。
 - **#7344 结项生产遥测口径**：在全部切片收口时，对照迁移前后可比样本窗口（区分热缓存与冷缓存，绑定具体 `source_sha` / `tested_sha` / `policy_sha` 与 GitHub Actions Run ID），核验同类普通代码 PR 的端到端 P95 耗时、单次运行总计费 Runner 分钟数以及慢路径回退原因计数（`test_policy_changed=true` / `full`）无劣化并消除因包名漏改触发的回退。
+
+[r1]: https://github.com/nil-studio/oasis7/issues/7344
+[r2]: https://github.com/nil-studio/oasis7/issues/7471
+[r3]: https://github.com/nil-studio/oasis7/issues/7563
+[r4]: ci-tiered-execution.prd.md#ci-fast-pr-periodic-full
+[r5]: ci-tiered-execution.prd.md#ci-unknown-inputs
+[r6]: ../../../.github/workflows/rust.yml
+[r7]: ../../../tools/oasis7-ci/tests/cli_contracts.rs
+[r8]: ../../../tools/oasis7-ci/tests/plan_projection_contracts.rs
+[r9]: ../../../scripts/tests/ci-support-profiles.test.py
+[r10]: ../../../tools/oasis7-ci/tests/planner_r4_replay_contracts.rs
+[r11]: ../../../scripts/tests/ci-workflow.test.py
+[r12]: ../../../scripts/tests/ci-local-check.test.py
+[r13]: ../../../scripts/ci-full-result.py

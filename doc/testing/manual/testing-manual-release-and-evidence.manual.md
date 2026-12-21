@@ -3,7 +3,7 @@
 本分册承接[仓库级测试手册](../../../testing-manual.md)中的发布验收、网络层级、S11、测试接收、执行与证据规范。命令和反引号中的仓库路径相对仓库根目录；原验收、证据边界及未满足事项不变。
 
 <a id="release-evidence-section-1"></a>
-### 发布门禁一键收口（S0 + S1 + S6 + S9 + S10）
+## 发布门禁一键收口（S0 + S1 + S6 + S9 + S10）
 ```bash
 ./scripts/release-gate.sh
 ./scripts/release-gate.sh --quick
@@ -17,7 +17,7 @@
 
 <a id="release-candidate-reception-validation"></a>
 <a id="release-evidence-section-2"></a>
-#### 同候选整包接收核验（RC01–RC10）
+### 同候选整包接收核验（RC01–RC10）
 
 本方法接收 [QA 候选整包设计](../../../doc/testing/design.md#release-candidate-evidence-reception)，对应 [REQ-ENTRY-CANDIDATE-001 / AC-ENTRY-CANDIDATE-001](../../../doc/product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001)；Trace refs: O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b。上面的 release 脚本仍只执行其声明的工程 steps；命令 exit 0、bundle hash 校验、fixture Web 或 dry-run 均不自动执行本方法，也不能补足经济、恢复、实际发行材料或另一 mode。
 
@@ -45,7 +45,7 @@ QA 只形成原声明范围的证据结论，producer 负责原阶段/claim 决�
 <a id="network-tiers-validation-evidence"></a>
 
 <a id="release-evidence-section-3"></a>
-### Network Tiers / Shared-Network Evidence
+## Network Tiers / Shared-Network Evidence
 - 当前网络层真值统一以 `doc/p2p/blockchain/formal-network-tiers-testnet-mechanism.prd.md` 与对应 project/runbook 为准：
   - operator/runtime network-tier 是 `local_devnet -> public_testnet -> mainnet`，不作为玩家世界模型。
   - `public_testnet_rehearsal` 只作 legacy/rehearsal evidence，不能替代 formal `public_testnet` 的 11-lane readiness，也不代表 live `public_testnet`、`mainnet`、public launch、赛季上线或公开大世界已建立。
@@ -76,7 +76,7 @@ QA 只形成原声明范围的证据结论，producer 负责原阶段/claim 决�
 <a id="testing-decentralized-module-release-runtime-alerts"></a>
 
 <a id="release-evidence-section-4"></a>
-### S11：去中心化模块发布运行与告警（world-runtime）
+## S11：去中心化模块发布运行与告警（world-runtime）
 - 适用范围：线上模块发布（`proposal -> attestation -> apply`）与 builtin 在线清单加载故障分诊。
 - 生产执行边界（强制）：
   - 生产发布写入/激活只能由发布节点提交链上动作（`ModuleReleaseSubmit*` / `ModuleReleaseApply`）完成。

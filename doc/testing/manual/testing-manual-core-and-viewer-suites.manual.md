@@ -3,7 +3,7 @@
 本分册承接[仓库级测试手册](../../../testing-manual.md)中的 S0–S7（S6.5 技术核验仍见总手册）；命令与反引号中的仓库路径相对仓库根目录，保留原证据范围。S4/S4B 沿用既有独立分册。
 
 <a id="core-viewer-suite-1"></a>
-### S0：基础门禁套件（L0）
+## S0：基础门禁套件（L0）
 ```bash
 ./scripts/doc-governance-check.sh
 ./scripts/check-script-executable-bits.sh
@@ -31,7 +31,7 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
   - `CI=true` 不再作为生产发布写入/激活授权条件；CI 产物仅用于开发回归和可审计对账证据。
 
 <a id="core-viewer-suite-2"></a>
-### S0.5：本地提交 commit baseline（L0 + 轻量 support/viewer）
+## S0.5：本地提交 commit baseline（L0 + 轻量 support/viewer）
 ```bash
 ./scripts/ci-tests.sh commit
 ```
@@ -45,7 +45,7 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
   - 这一层也不包含 `cargo test -p pixel_world_bridge --lib` 与 `cargo check -p pixel_world_bridge --target wasm32-unknown-unknown`；若改动命中 `pixel_world_bridge` 或真实 bridge Rust/wasm 构建链路，显式执行 S5。
 
 <a id="core-viewer-suite-3"></a>
-### S1：核心 required 套件（L1）
+## S1：核心 required 套件（L1）
 ```bash
 ./scripts/ci-tests.sh required
 ```
@@ -61,7 +61,7 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
   - 适用场景：PR/CI required gate，以及本地 landing 前需要显式补跑 `oasis7 --tests` required shard 的改动
 
 <a id="core-viewer-suite-4"></a>
-### S2：核心 full 套件（L1 + L2）
+## S2：核心 full 套件（L1 + L2）
 ```bash
 ./scripts/ci-tests.sh full
 ```
@@ -74,7 +74,7 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
   - `llm-baseline-fixture-smoke`（基线加载与离线治理续跑断言）
 
 <a id="core-viewer-suite-5"></a>
-### S3：应用主链定向套件（L1 + L2）
+## S3：应用主链定向套件（L1 + L2）
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib --features test_tier_required tests:: -- --nocapture
 env -u RUSTC_WRAPPER cargo test -p oasis7_simulator --lib --features test_tier_required tests:: -- --nocapture
@@ -102,17 +102,17 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_simulator --lib --features test_tier_f
 <a id="动态集合-noderuntime-bft-v2-工程路径"></a>
 <a id="本地-cas-retention-与-gc-协调"></a>
 <a id="core-viewer-suite-6"></a>
-### S4：分布式子系统套件（L3）
+## S4：分布式子系统套件（L3）
 
 S4 分布式子系统套件正文已按 #6507 拆分至分册 [`doc/testing/manual/testing-manual-s4-distributed-and-governance-drills.manual.md`](../../../doc/testing/manual/testing-manual-s4-distributed-and-governance-drills.manual.md)，不改变既有命令与验收边界。
 
 <a id="core-viewer-suite-7"></a>
-### S4B：Governance Registry Drill（分册入口）
+## S4B：Governance Registry Drill（分册入口）
 
 S4B Governance Registry Drill 正文已按 #6507 拆分至分册 [`doc/testing/manual/testing-manual-s4-distributed-and-governance-drills.manual.md`](../../../doc/testing/manual/testing-manual-s4-distributed-and-governance-drills.manual.md)，不改变既有命令与验收边界。
 
 <a id="core-viewer-suite-8"></a>
-### S5：Pixel World Bridge（Bevy）单测与 wasm 编译套件（L4A 前置）
+## S5：Pixel World Bridge（Bevy）单测与 wasm 编译套件（L4A 前置）
 ```bash
 env -u RUSTC_WRAPPER cargo test -p pixel_world_bridge --lib
 env -u RUSTC_WRAPPER cargo check -p pixel_world_bridge --target wasm32-unknown-unknown
@@ -126,7 +126,7 @@ env -u RUSTC_WRAPPER cargo check -p pixel_world_bridge --target wasm32-unknown-u
 <a id="testing-web-ui-closed-loop-smoke"></a>
 
 <a id="core-viewer-suite-9"></a>
-### S6：Web UI 闭环 smoke 套件（L4A）
+## S6：Web UI 闭环 smoke 套件（L4A）
 - JS-required（结构/反馈/Vitest/freshness/build）：触达 `crates/oasis7_viewer/**` 的 source、生成物边界或 bundle 时，执行 `npm --prefix crates/oasis7_viewer run test:frontend-structure`、`npm --prefix crates/oasis7_viewer run test:feedback-contract`、`npm --prefix crates/oasis7_viewer run test:ui`、`./scripts/agent-browser-viewer-dist-freshness-test.sh` 与 `./scripts/build-viewer-software-safe.sh`。
 - JS-browser（真实浏览器）：WASM bundle ready 后，以真实 browser 验证关键交互、console、desktop 与 narrow viewport；任何 player-visible 改动必须通过此层，不能只以 JS-required 替代。
 - JS-full（release/risk-triggered）：跨模式、恢复路径、长运行与性能验证；发布或风险触发时执行，包含适用的 raster/browser/performance 证据。
@@ -260,7 +260,7 @@ cargo run -q -p oasis7_client_cli --bin oasis7_pure_api_client -- --addr 127.0.0
 
 <a id="browser-functional-regression-validation"></a>
 <a id="core-viewer-suite-10"></a>
-#### 受控浏览器功能回归核验（实施阶段）
+### 受控浏览器功能回归核验（实施阶段）
 
 Trace refs: O7-REQ-d7eec6c8-06c7-4707-8f50-81b19e910c78；对应 [AC-14C / BROWSER-AC-1–5](../../../doc/testing/prd.md#browser-functional-regression)。现有 `npm --prefix crates/oasis7_viewer run test:ui` 是 Vitest/jsdom；原轻量 tooling fixture 预检已随 #7446 移除（当前未覆盖；现存 `scripts/viewer-software-safe-step-regression.sh` 依赖真实 Runtime，不作等价替代）；`node crates/oasis7_viewer/scripts/player-visual-feedback-browser-smoke.mjs` 已使用真实 shell 和固定 bridge/feed 采证。各保留原证明范围，均不能单凭入口存在宣称[全部 BFR-P01–P07](../../../doc/testing/manual/web-ui-playwright-closure-manual.design.md#browser-functional-pilot)已覆盖。统一入口为 `crates/oasis7_viewer/scripts/browser-functional-regression.mjs`（CI 组 `viewer_js_required`）；`--cases`/`--viewports` 是同一矩阵的精确选测，空选择、未知 ID、重复项、零执行、缺产物和自检失败均非零退出（`pr-fast` / `main-fast` 在 `scope=targeted` 且未触及响应式布局与壳层/提示词/传输核心模块时执行覆盖 `BFR-P01..P07` 的 `desktop` 7 例代表子集，触及敏感路径或 `periodic-full` / `candidate-full` / `scope=full` 执行完整 `13 × 2 = 26` 例双视口矩阵）。
 
@@ -279,7 +279,7 @@ node crates/oasis7_viewer/scripts/browser-functional-regression.mjs --skip-build
 6. 将产物与结果留在实施 PR/CI。fixture pass 只证明所测真实前端在合成输入下的行为；真实认证、绑定恢复、Runtime 应用、provider/world delta 仍按原 S6/PWT 及领域验收补证，不能换算成 release、跨浏览器或 L4B/L5 通过。本次文档 PR 未执行上述浏览器核验。
 
 <a id="core-viewer-suite-11"></a>
-### S7：场景矩阵回归套件（L1 + L4）
+## S7：场景矩阵回归套件（L1 + L4）
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_simulator --features test_tier_required scenario_specs_match_ids -- --nocapture
 env -u RUSTC_WRAPPER cargo test -p oasis7_simulator --features test_tier_required scenarios_are_stable -- --nocapture
