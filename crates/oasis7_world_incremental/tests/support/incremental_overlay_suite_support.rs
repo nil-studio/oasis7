@@ -502,6 +502,7 @@ macro_rules! run_field_overlay_poison_case {
     }};
 }
 
+#[cfg(feature = "test_tier_full")]
 macro_rules! assert_absent_rules_noop_and_create_rejection {
     (
         store: $store:expr,
@@ -583,4 +584,6 @@ macro_rules! assert_absent_rules_noop_and_create_rejection {
     }};
 }
 
-pub(crate) use {assert_absent_rules_noop_and_create_rejection, run_field_overlay_poison_case};
+#[cfg(feature = "test_tier_full")]
+pub(crate) use assert_absent_rules_noop_and_create_rejection;
+pub(crate) use run_field_overlay_poison_case;
