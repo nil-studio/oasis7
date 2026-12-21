@@ -7,6 +7,11 @@ use super::{
 use crate::world::capability_authorization_command_stage::module_charge::{
     NativeActorStock, PreparedNativeActorStocks,
 };
+use crate::world::event_processing::collect_data_command::{
+    CollectDataAuthRead, CollectDataAuthRequest, CollectDataBusinessRead,
+    CollectDataBusinessRejection, CollectDataRequest, ValidatedCollectDataCommand,
+    VerifiedCollectDataAuth,
+};
 use crate::world::{
     effect_event_stage::StageError, paged_actions::PagedActionError, paid_diagnostic,
 };
@@ -21,6 +26,8 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::collect_data_auth::{COLLECT_DATA_SUBMIT_OPERATION, CollectDataAuthorizationV1};
+use oasis7_proto::memory_budget::MemoryReservation;
+use oasis7_proto::player_auth::PaidPlayerAuthRefusalV1;
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, DomainEventParts, OwnedTickDomainEvent, OwnedTickEvent, RejectReasonParts,
     TickEventMeta,
@@ -138,7 +145,7 @@ where
                 electricity_cost,
                 data_amount,
             } => (
-                crate::world::event_processing::collect_data_command::CollectDataRequest {
+                CollectDataRequest {
                     collector_agent_id: collector_agent_id.as_str(),
                     electricity_cost: *electricity_cost,
                     data_amount: *data_amount,
@@ -154,23 +161,20 @@ where
                 nonce,
                 signature,
             } => {
-                let business =
-                    crate::world::event_processing::collect_data_command::CollectDataRequest {
-                        collector_agent_id: collector_agent_id.as_str(),
-                        electricity_cost: *electricity_cost,
-                        data_amount: *data_amount,
-                    };
+                let business = CollectDataRequest {
+                    collector_agent_id: collector_agent_id.as_str(),
+                    electricity_cost: *electricity_cost,
+                    data_amount: *data_amount,
+                };
                 (
                     business,
-                    Some(
-                        crate::world::event_processing::collect_data_command::CollectDataAuthRequest {
-                            business,
-                            player_id: player_id.as_str(),
-                            public_key: public_key.as_str(),
-                            nonce: *nonce,
-                            signature: signature.as_str(),
-                        },
-                    ),
+                    Some(CollectDataAuthRequest {
+                        business,
+                        player_id: player_id.as_str(),
+                        public_key: public_key.as_str(),
+                        nonce: *nonce,
+                        signature: signature.as_str(),
+                    }),
                 )
             }
             _ => return Ok(None),
@@ -197,10 +201,7 @@ where
                     collect_data_nonces: &self.collect_data_nonces,
                     ctx,
                 };
-                match crate::world::event_processing::collect_data_command::VerifiedCollectDataAuth::verify_with(
-                    &mut auth_read,
-                    request,
-                )? {
+                match VerifiedCollectDataAuth::verify_with(&mut auth_read, request)? {
                     Ok(witness) => Some(witness),
                     Err(rejected) => {
                         return Ok((
@@ -219,20 +220,20 @@ where
                 retained: None,
                 source: None,
             };
-            let validated = match crate::world::event_processing::collect_data_command::ValidatedCollectDataCommand::validate_with(
+            let validated = match ValidatedCollectDataCommand::validate_with(
                 &mut business_read,
                 business_request,
             )? {
                 Ok(validated) => validated,
                 Err(rejected) => {
                     let reason = match rejected {
-                        crate::world::event_processing::collect_data_command::CollectDataBusinessRejection::AgentNotFound(
-                            agent_id,
-                        ) => RejectReasonParts::AgentNotFound { agent_id },
-                        crate::world::event_processing::collect_data_command::CollectDataBusinessRejection::InvalidAmount(
-                            amount,
-                        ) => RejectReasonParts::InvalidAmount { amount },
-                        crate::world::event_processing::collect_data_command::CollectDataBusinessRejection::InsufficientElectricity {
+                        CollectDataBusinessRejection::AgentNotFound(agent_id) => {
+                            RejectReasonParts::AgentNotFound { agent_id }
+                        }
+                        CollectDataBusinessRejection::InvalidAmount(amount) => {
+                            RejectReasonParts::InvalidAmount { amount }
+                        }
+                        CollectDataBusinessRejection::InsufficientElectricity {
                             agent_id,
                             requested,
                             available,
@@ -388,21 +389,27 @@ where
     }
 }
 
+struct PagedCollectDataSigError(PaidPlayerAuthRefusalV1<MemoryReservation>);
+
+impl std::fmt::Display for PagedCollectDataSigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0.message())
+    }
+}
+
 struct PagedCollectDataAuthRead<'s, 'frame, 'ctx, 'c, C> {
     starter_claims: &'s super::starter_claims::StarterRows<'frame>,
     collect_data_nonces: &'s NonceRows<'frame>,
     ctx: &'ctx mut ControlPageContext<'c, C>,
 }
 
-impl<C: FnMut() -> bool> crate::world::event_processing::collect_data_command::CollectDataAuthRead
-    for PagedCollectDataAuthRead<'_, '_, '_, '_, C>
-{
+impl<C: FnMut() -> bool> CollectDataAuthRead for PagedCollectDataAuthRead<'_, '_, '_, '_, C> {
     type Error = PagedActionError;
-    type SigError = &'static str;
+    type SigError = PagedCollectDataSigError;
 
     fn verify_signature(
         &mut self,
-        request: &crate::world::event_processing::collect_data_command::CollectDataAuthRequest<'_>,
+        request: &CollectDataAuthRequest<'_>,
     ) -> Result<Option<Self::SigError>, Self::Error> {
         let auth = CollectDataAuthorizationV1 {
             operation: COLLECT_DATA_SUBMIT_OPERATION,
@@ -416,7 +423,7 @@ impl<C: FnMut() -> bool> crate::world::event_processing::collect_data_command::C
         Ok(self
             .ctx
             .verify_tick_collect_data_signature(auth)?
-            .map(|refusal| refusal.message()))
+            .map(PagedCollectDataSigError))
     }
 
     fn starter_oc_binding(
@@ -447,8 +454,7 @@ struct PagedCollectDataBusinessRead<'s, 'frame, 'stocks, 'ctx, 'c, C> {
     source: Option<(&'s oasis7_agent_api::world_resource::ResourceStock, bool)>,
 }
 
-impl<'s, 'stocks, C: FnMut() -> bool>
-    crate::world::event_processing::collect_data_command::CollectDataBusinessRead
+impl<'s, 'stocks, C: FnMut() -> bool> CollectDataBusinessRead
     for PagedCollectDataBusinessRead<'s, '_, 'stocks, '_, '_, C>
 where
     'stocks: 's,
