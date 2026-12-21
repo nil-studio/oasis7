@@ -1870,7 +1870,7 @@ class WindowsClientQualification(unittest.TestCase):
         deadline += ['feedback::tests::persisted_acceptance_retains_original_ack_across_restart_and_identity_conflicts']
         poll = []
         for filename, prefix, count in (
-            ('device_client_poll_tests.rs', 'device_client::polling::tests::', 9),
+            ('device_client_poll_tests.rs', 'device_client::polling::tests::', 13),
             ('device_client_lifecycle_tests.rs', 'device_client::polling::tests::lifecycle::', 5),
             ('device_client_stale_rejection_tests.rs', 'device_client::stale_rejection::tests::', 5),
         ):
