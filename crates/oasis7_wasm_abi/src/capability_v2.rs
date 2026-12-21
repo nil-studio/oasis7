@@ -37,22 +37,7 @@ impl CapabilitySubject {
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Result<(), CapabilityAuthorizationValidationError>, E> {
-        let mut first = None;
-        let result = self.validate_with_work_v1(&mut |s, b| match work(s, b) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                if first.is_none() {
-                    first = Some(e)
-                }
-                Err(CapabilityAuthorizationValidationError::EmptyField(
-                    "bounded_work",
-                ))
-            }
-        });
-        match first {
-            Some(e) => Err(e),
-            None => Ok(result),
-        }
+        run_with_fallible_work_v1(work, |bounded| self.validate_with_work_v1(bounded))
     }
     pub fn validate_with_work_v1(
         &self,
@@ -103,22 +88,7 @@ impl CapabilityPresenter {
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Result<(), CapabilityAuthorizationValidationError>, E> {
-        let mut first = None;
-        let result = self.validate_with_work_v1(&mut |s, b| match work(s, b) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                if first.is_none() {
-                    first = Some(e)
-                }
-                Err(CapabilityAuthorizationValidationError::EmptyField(
-                    "bounded_work",
-                ))
-            }
-        });
-        match first {
-            Some(e) => Err(e),
-            None => Ok(result),
-        }
+        run_with_fallible_work_v1(work, |bounded| self.validate_with_work_v1(bounded))
     }
     pub fn validate_with_work_v1(
         &self,
@@ -163,22 +133,7 @@ impl CapabilityAudience {
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Result<(), CapabilityAuthorizationValidationError>, E> {
-        let mut first = None;
-        let result = self.validate_with_work_v1(&mut |s, b| match work(s, b) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                if first.is_none() {
-                    first = Some(e)
-                }
-                Err(CapabilityAuthorizationValidationError::EmptyField(
-                    "bounded_work",
-                ))
-            }
-        });
-        match first {
-            Some(e) => Err(e),
-            None => Ok(result),
-        }
+        run_with_fallible_work_v1(work, |bounded| self.validate_with_work_v1(bounded))
     }
     pub fn validate_with_work_v1(
         &self,
@@ -222,22 +177,7 @@ impl CapabilityIssuer {
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Result<(), CapabilityAuthorizationValidationError>, E> {
-        let mut first = None;
-        let result = self.validate_with_work_v1(&mut |s, b| match work(s, b) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                if first.is_none() {
-                    first = Some(e)
-                }
-                Err(CapabilityAuthorizationValidationError::EmptyField(
-                    "bounded_work",
-                ))
-            }
-        });
-        match first {
-            Some(e) => Err(e),
-            None => Ok(result),
-        }
+        run_with_fallible_work_v1(work, |bounded| self.validate_with_work_v1(bounded))
     }
     pub fn validate_with_work_v1(
         &self,
@@ -296,22 +236,7 @@ impl CapabilityScope {
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Result<(), CapabilityAuthorizationValidationError>, E> {
-        let mut first = None;
-        let result = self.validate_with_work_v1(&mut |s, b| match work(s, b) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                if first.is_none() {
-                    first = Some(e)
-                }
-                Err(CapabilityAuthorizationValidationError::EmptyField(
-                    "bounded_work",
-                ))
-            }
-        });
-        match first {
-            Some(e) => Err(e),
-            None => Ok(result),
-        }
+        run_with_fallible_work_v1(work, |bounded| self.validate_with_work_v1(bounded))
     }
     pub fn validate_with_work_v1(
         &self,
@@ -464,22 +389,7 @@ impl CapabilityGrantV2 {
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Result<(), CapabilityAuthorizationValidationError>, E> {
-        let mut first = None;
-        let result = self.validate_with_work_v1(&mut |s, b| match work(s, b) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                if first.is_none() {
-                    first = Some(e)
-                }
-                Err(CapabilityAuthorizationValidationError::EmptyField(
-                    "bounded_work",
-                ))
-            }
-        });
-        match first {
-            Some(e) => Err(e),
-            None => Ok(result),
-        }
+        run_with_fallible_work_v1(work, |bounded| self.validate_with_work_v1(bounded))
     }
     pub fn validate_with_work_v1(
         &self,
@@ -623,22 +533,7 @@ impl CapabilityCatalogEntry {
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Result<(), CapabilityAuthorizationValidationError>, E> {
-        let mut first = None;
-        let result = self.validate_with_work_v1(&mut |s, b| match work(s, b) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                if first.is_none() {
-                    first = Some(e)
-                }
-                Err(CapabilityAuthorizationValidationError::EmptyField(
-                    "bounded_work",
-                ))
-            }
-        });
-        match first {
-            Some(e) => Err(e),
-            None => Ok(result),
-        }
+        run_with_fallible_work_v1(work, |bounded| self.validate_with_work_v1(bounded))
     }
     pub fn validate_with_work_v1(
         &self,
@@ -694,22 +589,7 @@ impl CapabilityCatalogSnapshot {
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Result<(), CapabilityAuthorizationValidationError>, E> {
-        let mut first = None;
-        let result = self.validate_with_work_v1(&mut |s, b| match work(s, b) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                if first.is_none() {
-                    first = Some(e)
-                }
-                Err(CapabilityAuthorizationValidationError::EmptyField(
-                    "bounded_work",
-                ))
-            }
-        });
-        match first {
-            Some(e) => Err(e),
-            None => Ok(result),
-        }
+        run_with_fallible_work_v1(work, |bounded| self.validate_with_work_v1(bounded))
     }
     pub fn validate_with_work_v1(
         &self,
@@ -823,22 +703,7 @@ impl AgentCommandResponse {
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Result<(), CapabilityAuthorizationValidationError>, E> {
-        let mut first = None;
-        let result = self.validate_with_work_v1(&mut |s, b| match work(s, b) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                if first.is_none() {
-                    first = Some(e)
-                }
-                Err(CapabilityAuthorizationValidationError::EmptyField(
-                    "bounded_work",
-                ))
-            }
-        });
-        match first {
-            Some(e) => Err(e),
-            None => Ok(result),
-        }
+        run_with_fallible_work_v1(work, |bounded| self.validate_with_work_v1(bounded))
     }
     pub fn validate_with_work_v1(
         &self,
@@ -967,6 +832,30 @@ impl fmt::Display for CapabilityAuthorizationValidationError {
 }
 
 impl std::error::Error for CapabilityAuthorizationValidationError {}
+
+fn run_with_fallible_work_v1<E>(
+    work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+    validate: impl FnOnce(
+        &mut dyn FnMut(u64, u64) -> Result<(), CapabilityAuthorizationValidationError>,
+    ) -> Result<(), CapabilityAuthorizationValidationError>,
+) -> Result<Result<(), CapabilityAuthorizationValidationError>, E> {
+    let mut first = None;
+    let result = validate(&mut |s, b| match work(s, b) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            if first.is_none() {
+                first = Some(e);
+            }
+            Err(CapabilityAuthorizationValidationError::EmptyField(
+                "bounded_work",
+            ))
+        }
+    });
+    match first {
+        Some(e) => Err(e),
+        None => Ok(result),
+    }
+}
 
 fn required_with_work_v1(
     field: &'static str,
