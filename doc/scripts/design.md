@@ -88,10 +88,12 @@ Trace refs: O7-REQ-a805d965-b040-44ba-9af1-68ca3c96b2d8；要求声明见[开发
 ### 4.5 PR 评审线程工具与单次静默 CI 等待器
 
 - **PR 评审线程工具（`scripts/pr-review-threads.py`）**：承接 `PRD-SCRIPTS-007B`、`SC-12C` 与 `AC-18C/D`。默认完整分页只读查询 GitHub 原生评审线程并返回 `pr`、`summary`（`total_threads` / `unresolved_threads`）、`threads` 与 `resolved_now`；执行 resolve 必须显式传入目标 PR 与线程范围（`--resolve-thread <id>` 与 `--resolve-all-unresolved` 互斥），先核对线程归属该 PR，写入后强制回读确认状态，任一步失败均非零退出。线程清空不替代合入门禁判定。
-- **PR CI 静默终态等待器（`scripts/governance/wait-pr-ci.py`）**：承接 `PRD-SCRIPTS-007D` 与 `AC-18E`。调用 `python3 scripts/governance/wait-pr-ci.py --pr NUMBER --head-sha SHA --json` 后在等待期内保持零标准输出，避免轮询刷屏；完整分页核对来源仓库、分支、source HEAD、最新有效运行尝试及保护分支必需门禁集合（拒绝以标签空跑冒充正常门禁）。必要上游 Job 确定失败时提前返回，终态单次输出不超过 2048 字节的受限摘要或 JSON（退出码：`0` 通过；`1` 门禁失败并附脱敏去转义 `log_excerpt`；`2` HEAD 被取代；`3` Draft 或取消；`4` 权限或注册异常；`124` 超时并标注 `snapshot_incomplete`）。
+- **PR CI 静默终态等待器（`scripts/governance/wait-pr-ci.py`）**：承接 `PRD-SCRIPTS-007D` 与 `AC-18E`。调用 `python3 scripts/governance/wait-pr-ci.py --pr NUMBER --head-sha SHA --json` 后在等待期内保持零标准输出，避免轮询刷屏；完整分页核对来源仓库、分支、source HEAD、最新有效运行尝试及保护分支必需门禁集合（拒绝以标签空跑冒充正常门禁）。除必要上游 Job 确定失败提前返回外，每次轮询通过同一次 `gh pr view` 快照检查 PR 阻断与增量反馈：对非 `OPEN` 状态（`merged` / `closed`）、确认的合并冲突（`merge_conflict`，`mergeable=CONFLICTING`），以及相对本次等待启动快照新增的暂停标记（`merge_hold`，含 `do-not-merge`/`hold`/`implementation:paused` 标签或正文 `Merge-Hold: active`）和新增/编辑的可操作评论与评审（`changes_requested` / `feedback`，自动过滤无未解决问题的 Codex 汇总/无缺陷回执及纯 `@codex review` 触发指令，并对摘要剥离 HTML 注释与终端转义字符），经二次读取确认后立即提前退出。终态单次输出不超过 2048 字节的受限摘要或 JSON（退出码：`0` 通过；`1` 门禁失败并附脱敏去转义 `log_excerpt`；`2` HEAD 被取代；`3` Draft/取消/已合入关闭/合并冲突/新增 Hold 或新增评论评审反馈；`4` 权限或注册异常；`124` 超时并标注 `snapshot_incomplete`）。
 
     {"code":0,"status":"passed","pr":42,"required_count":2,"pending":[]}
     {"code":1,"status":"failed","pr":42,"job":"fast-preflight","log_excerpt":"error: format","truncated":true}
+    {"code":3,"status":"merge_conflict","pr":42,"head_sha":"..."}
+    {"code":3,"status":"feedback","pr":42,"feedback":{"kind":"review","review_state":"COMMENTED","author":"reviewer","excerpt":"inline review comment"},"feedback_count":1}
 
 <a id="explicit-local-check-and-no-implicit-hook"></a>
 ### 4.6 显式本地检查规划与零隐式 Hook 边界
