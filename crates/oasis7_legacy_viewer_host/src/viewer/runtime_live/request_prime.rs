@@ -38,6 +38,7 @@ impl ViewerRuntimeLiveServer {
             Self::prime_chain_linked_runtime_for_snapshot_minimized_lock(
                 shared,
                 world_service_link::coherence_trace_request_kind(request),
+                session,
             )
             .map(|_| ()),
         ))

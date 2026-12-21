@@ -1,6 +1,25 @@
 use super::*;
-use crate::runtime::{AgentIntentV2, WorldEventBody as RuntimeWorldEventBody};
-use oasis7_simulator::ChunkRuntimeConfig;
+use crate::runtime::{AgentIntentV2, WorldEventBody as RuntimeWorldEventBody, WorldState};
+use crate::world_service::verified_view::VerifiedWorldView;
+use oasis7_simulator::{ChunkRuntimeConfig, PlayerGameplaySnapshot};
+
+pub(super) struct SnapshotAudience<'a> {
+    pub player: Option<&'a str>,
+    pub feedback: Option<PlayerGameplayRecentFeedback>,
+    pub owner_view: Option<&'a VerifiedWorldView>,
+    pub verified: bool,
+}
+
+pub(super) struct PreparedCompatSnapshot {
+    runtime: RuntimeSnapshot,
+    pub gameplay: PlayerGameplaySnapshot,
+    pub published: bool,
+}
+
+pub(super) struct PlayerPresentation {
+    pub gameplay: PlayerGameplaySnapshot,
+    pub owner: Option<(String, String)>,
+}
 
 fn canonical_player_intent_status(status: &str) -> Option<&'static str> {
     match status.trim() {
@@ -230,10 +249,15 @@ impl ViewerRuntimeLiveServer {
     pub(super) fn prepare_snapshot_for_player(
         &mut self,
         current_player_id: Option<&str>,
-    ) -> super::player_snapshot::PreparedPlayerSnapshot {
+    ) -> PreparedCompatSnapshot {
         self.prune_scoped_gameplay_feedback();
         let feedback = self.scoped_feedback_for_player(current_player_id);
-        self.prepare_player_snapshot(current_player_id, feedback.as_ref(), None, true)
+        self.prepare_compat_snapshot(SnapshotAudience {
+            player: current_player_id,
+            feedback,
+            owner_view: None,
+            verified: true,
+        })
     }
 
     #[cfg(test)]
@@ -242,18 +266,19 @@ impl ViewerRuntimeLiveServer {
         current_player_id: Option<&str>,
         request_feedback: Option<&PlayerGameplayRecentFeedback>,
     ) -> WorldSnapshot {
-        let prepared =
-            self.prepare_player_snapshot(current_player_id, request_feedback, None, true);
+        let prepared = self.prepare_compat_snapshot(SnapshotAudience {
+            player: current_player_id,
+            feedback: request_feedback.cloned(),
+            owner_view: None,
+            verified: true,
+        });
         self.complete_snapshot(prepared)
     }
 
-    pub(super) fn prepare_player_snapshot(
+    pub(super) fn prepare_compat_snapshot(
         &mut self,
-        current_player_id: Option<&str>,
-        request_feedback: Option<&PlayerGameplayRecentFeedback>,
-        owner_view: Option<&crate::world_service::verified_view::VerifiedWorldView>,
-        verified_reader: bool,
-    ) -> super::player_snapshot::PreparedPlayerSnapshot {
+        audience: SnapshotAudience<'_>,
+    ) -> PreparedCompatSnapshot {
         let mut runtime_snapshot = self.world.snapshot();
         super::snapshot_privacy::omit_private_canonical_chat(&mut runtime_snapshot);
         // The shared Agent service executor refreshes provider metadata outside
@@ -261,6 +286,52 @@ impl ViewerRuntimeLiveServer {
         if self.config.world_service.is_none() {
             self.llm_sidecar.refresh_provider_check_snapshot();
         }
+        // Only the compatibility wire format carries an execution archive.
+        let publication = self.published_snapshot_view(
+            &mut runtime_snapshot,
+            audience.player.is_none_or(|id| id.trim().is_empty()) && audience.owner_view.is_none(),
+        );
+        let runtime_state = publication
+            .map(|view| &view.projection().state)
+            .unwrap_or(&runtime_snapshot.state);
+        let PlayerPresentation { gameplay, owner } =
+            self.project_player_gameplay(runtime_state, publication, audience);
+        if let Some(config) = &self.config.world_service {
+            // Never expose a second copy of a private intent via the archive.
+            let visible_agent = gameplay
+                .primary_intent
+                .as_ref()
+                .and_then(|intent| intent.agent_id.as_deref())
+                .filter(|agent| {
+                    owner.as_ref().is_some_and(|(_, id)| id == *agent)
+                        && config.scope_id.strip_prefix("agent:") == Some(*agent)
+                });
+            for (agent, cell) in &mut runtime_snapshot.state.agents {
+                if visible_agent != Some(agent.as_str()) {
+                    cell.intent = None;
+                }
+            }
+        }
+        PreparedCompatSnapshot {
+            runtime: runtime_snapshot,
+            gameplay,
+            published: publication.is_some() && self.published_verified_service_view().is_some(),
+        }
+    }
+
+    pub(super) fn project_player_gameplay(
+        &self,
+        runtime_state: &WorldState,
+        publication: Option<&VerifiedWorldView>,
+        audience: SnapshotAudience<'_>,
+    ) -> PlayerPresentation {
+        let SnapshotAudience {
+            player: current_player_id,
+            feedback,
+            owner_view,
+            verified: verified_reader,
+        } = audience;
+        let request_feedback = feedback.as_ref();
         let gameplay_gate = if self.llm_sidecar.is_llm_mode() {
             None
         } else {
@@ -269,16 +340,6 @@ impl ViewerRuntimeLiveServer {
         let snapshot_player_id = current_player_id
             .map(str::trim)
             .filter(|player_id| !player_id.is_empty());
-        // A displaced publication may serve public content only. Without a
-        // matching source, preserve the existing compatibility snapshot and
-        // let recovery refuse its acknowledgement.
-        let publication = self.published_snapshot_view(
-            &mut runtime_snapshot,
-            snapshot_player_id.is_none() && owner_view.is_none(),
-        );
-        let runtime_state = publication
-            .map(|view| &view.projection().state)
-            .unwrap_or(&runtime_snapshot.state);
         let canonical_chat = owner_view
             .and_then(|view| view.projection().canonical_agent_chat.as_ref())
             .or_else(|| {
@@ -707,40 +768,18 @@ impl ViewerRuntimeLiveServer {
             snapshot_bound_agent_id.filter(|_| verified_reader),
             &mut player_gameplay,
         );
-        if let Some(config) = &self.config.world_service {
-            // A scoped service view also embeds the Agent intent in the
-            // recovery state. Never bypass the player projection via that
-            // second copy. A redacted state cannot acknowledge the full cut.
-            let visible_agent = player_gameplay
-                .primary_intent
-                .as_ref()
-                .and_then(|intent| intent.agent_id.as_deref())
-                .filter(|agent| {
-                    verified_reader
-                        && Some(*agent) == canonical_binding.as_deref()
-                        && config.scope_id.strip_prefix("agent:") == Some(*agent)
-                });
-            for (agent, cell) in &mut runtime_snapshot.state.agents {
-                if visible_agent != Some(agent.as_str()) {
-                    cell.intent = None;
-                }
-            }
-        }
-        super::player_snapshot::PreparedPlayerSnapshot {
-            runtime: runtime_snapshot,
+        PlayerPresentation {
             gameplay: player_gameplay,
-            published: publication.is_some() && self.published_verified_service_view().is_some(),
             owner: snapshot_player_id
                 .zip(snapshot_bound_agent_id)
-                .filter(|_| verified_reader)
+                .filter(|(_, agent)| {
+                    verified_reader && canonical_binding.as_deref() == Some(*agent)
+                })
                 .map(|(player, agent)| (player.to_owned(), agent.to_owned())),
         }
     }
 
-    pub(super) fn complete_snapshot(
-        &self,
-        prepared: super::player_snapshot::PreparedPlayerSnapshot,
-    ) -> WorldSnapshot {
+    pub(super) fn complete_snapshot(&self, prepared: PreparedCompatSnapshot) -> WorldSnapshot {
         let runtime_snapshot = prepared.runtime;
         let runtime_state = &runtime_snapshot.state;
         let snapshot_time = runtime_state.time;

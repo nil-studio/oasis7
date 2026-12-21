@@ -77,7 +77,9 @@ fn displaced_snapshot_state_is_only_available_for_public_rendering() {
     let mut server = fixture_owned(41, 1, false, true);
     replace_session_view_from_provider_read(&mut server, "newer-owner-revoked");
     let mut embedded = server.world.snapshot();
-    assert!(server.initial_player_recovery(&embedded).unwrap().is_none());
+    let mut session = RuntimeLiveSession::new();
+    let audience = server.snapshot_audience(&mut session);
+    assert!(server.prepare_session_snapshot(audience).is_none());
     assert!(
         server
             .published_snapshot_view(&mut embedded, false)
@@ -565,15 +567,58 @@ fn commit_only_update_retains_installed_agent_and_advances_player_recovery() {
         .unwrap();
     assert!(result.advanced);
     assert_eq!(agent, std::ptr::from_ref(&server.world.state().agents["a"]));
-    let mut embedded = server.world.snapshot();
-    server
-        .published_snapshot_view(&mut embedded, false)
+    let mut full = server.compat_snapshot(None);
+    let (cursor, tick) = server
+        .initial_snapshot_recovery(Some(&full))
+        .unwrap()
         .unwrap();
-    let (cursor, tick) = server.initial_player_recovery(&embedded).unwrap().unwrap();
     assert_eq!(
         (cursor.snapshot_height, cursor.log_cursor, tick),
         (42, 1, 0)
     );
-    embedded.action_id_era += 1;
-    assert!(server.initial_player_recovery(&embedded).unwrap().is_none());
+    full.runtime_snapshot.as_mut().unwrap().action_id_era += 1;
+    assert!(
+        server
+            .initial_snapshot_recovery(Some(&full))
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn owner_ack_requires_a_visible_event_in_the_active_publication() {
+    let mut server = completed_service_intent("agent:a", "a", "view-world", 7);
+    server.advance_owner_acknowledged_seq("owner", "a");
+    assert!(server.owner_acknowledged_event_seq.is_empty());
+    let view = public_history::edited_view(&server, |reply| {
+        reply.continuation.sequence = 8;
+        reply.view.events = vec![crate::runtime::WorldEvent {
+            id: 3,
+            time: 0,
+            caused_by: None,
+            body: crate::runtime::WorldEventBody::Domain(
+                crate::runtime::DomainEvent::AgentRegistered {
+                    registration_contract_version: 0,
+                    agent_id: "a".into(),
+                    pos: crate::GeoPos::new(1, 2, 3),
+                },
+            ),
+        }];
+    });
+    server.install_test_recovery_view(view);
+    server.advance_owner_acknowledged_seq("other", "a");
+    server.advance_owner_acknowledged_seq("owner", "other");
+    assert!(server.owner_acknowledged_event_seq.is_empty());
+    server.advance_owner_acknowledged_seq("owner", "a");
+    let position = (
+        "view-world".to_owned(),
+        7,
+        "owner".to_owned(),
+        "a".to_owned(),
+    );
+    assert_eq!(server.owner_acknowledged_event_seq.get(&position), Some(&3));
+    server.owner_acknowledged_event_seq.clear();
+    server.last_chain_committed_height += 1;
+    server.advance_owner_acknowledged_seq("owner", "a");
+    assert!(server.owner_acknowledged_event_seq.is_empty());
 }

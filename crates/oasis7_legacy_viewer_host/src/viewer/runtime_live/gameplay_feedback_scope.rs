@@ -654,14 +654,15 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         session: &mut RuntimeLiveSession,
     ) -> WorldSnapshot {
-        let prepared = self.prepare_session_snapshot(session);
+        let audience = self.snapshot_audience(session);
+        let prepared = self.prepare_compat_snapshot(audience);
         self.complete_snapshot(prepared)
     }
 
-    pub(super) fn prepare_session_snapshot(
+    pub(super) fn snapshot_audience<'a>(
         &mut self,
-        session: &mut RuntimeLiveSession,
-    ) -> super::player_snapshot::PreparedPlayerSnapshot {
+        session: &'a mut RuntimeLiveSession,
+    ) -> super::control_blocking::SnapshotAudience<'a> {
         self.prune_scoped_gameplay_feedback();
         if session
             .gameplay_feedback_owner
@@ -723,12 +724,12 @@ impl ViewerRuntimeLiveServer {
         let local = self.config.world_service.is_none();
         let verified = (session.snapshot_owner.is_some() || session.owner_read_view.is_some())
             && (local || self.canonical_binding_source().is_some());
-        self.prepare_player_snapshot(
-            player.filter(|_| local || verified),
-            feedback.as_ref(),
-            session.owner_read_view.as_ref().filter(|_| verified),
+        super::control_blocking::SnapshotAudience {
+            player: player.filter(|_| local || verified),
+            feedback,
+            owner_view: session.owner_read_view.as_ref().filter(|_| verified),
             verified,
-        )
+        }
     }
 }
 

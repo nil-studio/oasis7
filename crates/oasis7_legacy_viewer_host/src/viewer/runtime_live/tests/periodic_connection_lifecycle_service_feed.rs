@@ -7,12 +7,17 @@ fn repeated_snapshot_reuses_only_an_unchanged_published_service_batch() {
         ViewerRuntimeLiveServer::prime_chain_linked_runtime_for_snapshot_minimized_lock(
             &fixture.shared,
             "request_snapshot",
+            &RuntimeLiveSession::new(),
         )
         .unwrap()
     };
     let (height, batches, tick) = {
         let server = fixture.shared.lock().unwrap();
-        assert!(server.can_reuse_published_snapshot().unwrap());
+        assert!(
+            server
+                .can_reuse_published_snapshot(&RuntimeLiveSession::new())
+                .unwrap()
+        );
         (
             server.last_chain_committed_height,
             server.authoritative_batches.len(),
@@ -23,15 +28,46 @@ fn repeated_snapshot_reuses_only_an_unchanged_published_service_batch() {
     {
         let mut server = fixture.shared.lock().unwrap();
         assert_eq!(server.authoritative_batches.len(), batches);
-        assert!(server.can_reuse_published_snapshot().unwrap());
+        assert!(
+            server
+                .can_reuse_published_snapshot(&RuntimeLiveSession::new())
+                .unwrap()
+        );
         // Same height and tick, different snapshot. Rehydrate the authenticated
         // version rather than accepting the locally modified state.
         let mut state = server.world.state().clone();
         state.reputation_scores.insert("mirror-only".into(), 100);
         server.world = oasis7_runtime_host::world::new_with_state(state);
         assert_eq!(server.world.state().time, tick);
-        assert!(!server.can_reuse_published_snapshot().unwrap());
+        assert!(
+            !server
+                .can_reuse_published_snapshot(&RuntimeLiveSession::new())
+                .unwrap()
+        );
     }
+    let mut player = RuntimeLiveSession::new();
+    player
+        .negotiated_protocol
+        .capabilities
+        .push("player_snapshot_v1".into());
+    assert!(
+        !ViewerRuntimeLiveServer::prime_chain_linked_runtime_for_snapshot_minimized_lock(
+            &fixture.shared,
+            "request_snapshot",
+            &player,
+        )
+        .unwrap()
+    );
+    assert!(
+        fixture
+            .shared
+            .lock()
+            .unwrap()
+            .world
+            .state()
+            .reputation_scores
+            .contains_key("mirror-only")
+    );
     assert!(prime());
     let server = fixture.shared.lock().unwrap();
     assert_eq!(server.last_chain_committed_height, height);
@@ -43,7 +79,11 @@ fn repeated_snapshot_reuses_only_an_unchanged_published_service_batch() {
             .contains_key("mirror-only")
     );
     assert_eq!(server.authoritative_batches.len(), batches + 1);
-    assert!(server.can_reuse_published_snapshot().unwrap());
+    assert!(
+        server
+            .can_reuse_published_snapshot(&RuntimeLiveSession::new())
+            .unwrap()
+    );
 }
 
 #[test]
@@ -148,12 +188,20 @@ fn published_snapshot_cannot_skip_pending_gameplay_lookup() {
         Vec::new(),
     );
     assert!(server.can_reuse_service_refresh(&refresh).unwrap());
-    assert!(server.can_reuse_published_snapshot().unwrap());
+    assert!(
+        server
+            .can_reuse_published_snapshot(&RuntimeLiveSession::new())
+            .unwrap()
+    );
     server
         .pending_world_service_gameplay
         .push((correlation, payload));
     assert!(!server.can_reuse_service_refresh(&refresh).unwrap());
-    assert!(!server.can_reuse_published_snapshot().unwrap());
+    assert!(
+        !server
+            .can_reuse_published_snapshot(&RuntimeLiveSession::new())
+            .unwrap()
+    );
     assert_eq!(server.pending_world_service_gameplay.len(), 1);
 }
 
@@ -174,18 +222,30 @@ fn snapshot_reuse_rejects_rotated_reader_and_even_same_cursor_provider_replaceme
         .as_mut()
         .unwrap()
         .read_private_key_hex = test_signer(8).1;
-    assert!(!server.can_reuse_published_snapshot().unwrap());
+    assert!(
+        !server
+            .can_reuse_published_snapshot(&RuntimeLiveSession::new())
+            .unwrap()
+    );
     server
         .config
         .world_service
         .as_mut()
         .unwrap()
         .read_private_key_hex = old;
-    assert!(server.can_reuse_published_snapshot().unwrap());
+    assert!(
+        server
+            .can_reuse_published_snapshot(&RuntimeLiveSession::new())
+            .unwrap()
+    );
     let same = server.verified_world_view.as_ref().unwrap().clone();
     server.replace_working_service_view(same);
     assert!(server.published_verified_service_view().is_some());
-    assert!(!server.can_reuse_published_snapshot().unwrap());
+    assert!(
+        !server
+            .can_reuse_published_snapshot(&RuntimeLiveSession::new())
+            .unwrap()
+    );
 }
 
 #[test]

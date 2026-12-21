@@ -1,18 +1,18 @@
-//! The negotiated browser frame is presentation data. Recovery separately
-//! checks the authorized Runtime snapshot before issuing its cursor.
+//! Negotiated frames and their recovery cursors come from the same signed
+//! publication. The compatibility archive has its own preparation path.
 use super::*;
 use crate::runtime::{MaterialLedgerId, WorldState};
 use crate::simulator::PlayerGameplaySnapshot;
+use crate::world_service::verified_view::VerifiedWorldView;
 use oasis7_agent_api::world_action::{MountedCapabilityStatus, is_industrial_byproduct_kind};
 use oasis7_world_state::ResolvedAgentOwnerV1;
 use serde_json::{Value, json};
 
 pub(super) const CAPABILITY: &str = "player_snapshot_v1";
 
-pub(super) struct PreparedPlayerSnapshot {
-    pub runtime: RuntimeSnapshot,
+pub(super) struct PreparedPlayerSnapshot<'a> {
+    pub view: &'a VerifiedWorldView,
     pub gameplay: PlayerGameplaySnapshot,
-    pub published: bool,
     pub owner: Option<(String, String)>,
 }
 
@@ -26,6 +26,23 @@ impl ViewerRuntimeLiveServer {
                 .any(|cap| cap == CAPABILITY)
     }
 
+    pub(super) fn prepare_session_snapshot(
+        &self,
+        audience: super::control_blocking::SnapshotAudience<'_>,
+    ) -> Option<PreparedPlayerSnapshot<'_>> {
+        let view = self.published_verified_service_view()?;
+        let state = &view.projection().state;
+        if state.time != view.logical_tick() {
+            return None;
+        }
+        let presentation = self.project_player_gameplay(state, Some(view), audience);
+        Some(PreparedPlayerSnapshot {
+            view,
+            gameplay: presentation.gameplay,
+            owner: presentation.owner,
+        })
+    }
+
     pub(super) fn send_session_snapshot(
         &mut self,
         session: &mut RuntimeLiveSession,
@@ -33,8 +50,8 @@ impl ViewerRuntimeLiveServer {
         generation: Option<String>,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
         if self.player_snapshot_selected(session) {
-            let prepared = self.prepare_session_snapshot(session);
-            if !prepared.published {
+            let audience = self.snapshot_audience(session);
+            let Some(prepared) = self.prepare_session_snapshot(audience) else {
                 session.last_world_service_snapshot = None;
                 let error = ViewerResponse::AuthoritativeRecoveryError {
                     error: super::recovery_receipt::recovery_error(
@@ -52,7 +69,7 @@ impl ViewerRuntimeLiveServer {
                     return write_frame(writer, &response);
                 }
                 return send_response(writer, &error);
-            }
+            };
             return self.write_player_snapshot(writer, prepared, generation);
         }
         let snapshot = self.compat_snapshot_for_session(session);
@@ -69,14 +86,9 @@ impl ViewerRuntimeLiveServer {
     pub(super) fn write_player_snapshot(
         &self,
         writer: &mut dyn Write,
-        prepared: PreparedPlayerSnapshot,
+        prepared: PreparedPlayerSnapshot<'_>,
         generation: Option<String>,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
-        // RequestSnapshot reports a failed publication through its ordered
-        // recovery response. Never fall back to the local mirror on the wire.
-        if !prepared.published {
-            return Ok(());
-        }
         let owner = prepared.owner.as_ref().and_then(|(player, agent)| {
             let key = self.session_policy.active_session_public_key(player)?;
             self.session_policy
@@ -88,7 +100,8 @@ impl ViewerRuntimeLiveServer {
                 == Some(agent.as_str()))
             .then_some((player.as_str(), agent.as_str(), key))
         });
-        let snapshot = self.player_frame(&prepared, owner);
+        let snapshot =
+            self.player_frame(&prepared.view.projection().state, &prepared.gameplay, owner);
         type Frame = oasis7_proto::viewer::ViewerResponse<Value, (), (), (), u64>;
         let response = match generation {
             Some(request_generation) => Frame::ScopeSnapshot {
@@ -102,10 +115,10 @@ impl ViewerRuntimeLiveServer {
 
     fn player_frame(
         &self,
-        prepared: &PreparedPlayerSnapshot,
+        state: &WorldState,
+        gameplay: &PlayerGameplaySnapshot,
         owner: Option<(&str, &str, &str)>,
     ) -> Value {
-        let state = &prepared.runtime.state;
         let seed = self.seed_model.as_deref();
         let records = super::request_dispatch::published_spatial_records::project(
             state,
@@ -185,7 +198,7 @@ impl ViewerRuntimeLiveServer {
                 "social_edges":social_edges,
             },
             "runtime_snapshot":{"state":{"product_profiles":products,"industry_progress":{"stage":state.industry_progress.stage}}},
-            "player_gameplay":prepared.gameplay,
+            "player_gameplay":gameplay,
         });
         if let Some(card) = backpressure_card(state, owner.map_or("", |(_, primary, _)| primary)) {
             frame["player_gameplay"]["factory_capability_backpressure"] = card;
