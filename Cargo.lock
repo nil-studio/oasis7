@@ -6100,6 +6100,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_formal_bft"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "hex",
+ "oasis7_bft_protocol",
+ "oasis7_cas",
+ "oasis7_formal_fixture_support",
+ "oasis7_formal_protocol",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+]
+
+[[package]]
 name = "oasis7_formal_fixture_source"
 version = "0.1.0"
 
