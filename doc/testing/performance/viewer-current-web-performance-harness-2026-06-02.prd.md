@@ -1,6 +1,10 @@
 # oasis7 Viewer：当前 Web 性能采集与评测 Harness（2026-06-02）
 
 - 可变 task 状态与历史: PR、实际 CI 与评审记录（Issue 按需）
+- 上游统一性能需求契约: [编译、运行时与前端性能遥测及预算需求](performance-telemetry-and-budgets.prd.md#req-perf-web-001)
+- 配对系统设计: [编译、运行时与前端性能遥测及预算系统设计](performance-telemetry-and-budgets.design.md#viewer-web-perf-probe-and-gate)
+
+Trace refs: O7-REQ-5c2fa480-57b8-4c7b-90ff-cfe74d69cdf8；本专项文档细化 `REQ-PERF-WEB-001` 的浏览器端采样字段、缺样本三态判读与 CLI 用法。
 
 ## 目标
 - Problem Statement: 当前 `crates/oasis7_viewer` canonical `viewer` Web 入口使用时出现卡顿感，而历史 `viewer-owr4-stress` / `perf_probe` 入口已经不再是活跃实现，缺少可执行的当前 viewer 性能门禁。
@@ -71,7 +75,7 @@
 - Long Task support depends on browser `PerformanceObserver`; missing support should not be treated as a pass for frame timing gates.
 
 ## 验证
-- SC-5 定向回归（待补）：在既有 `crates/oasis7_viewer/software_safe_src/performance_metrics.test.js`（`npm --prefix crates/oasis7_viewer run test:perf-harness`）中，分别用省略输入、`[]`、`[0]` 和超阈值有效样本串联统计、评估与 Markdown，核对上表及 optional `skip` 的整体判定边界。
+- SC-5 定向回归：在既有 `crates/oasis7_viewer/software_safe_src/performance_metrics.test.js`（`npm --prefix crates/oasis7_viewer run test:perf-harness`）中，分别用省略输入、`[]`、`[0]` 和超阈值有效样本串联统计、评估与 Markdown，核对上表及 optional `skip` 的整体判定边界。
 - Required narrow checks:
   - `npm --prefix crates/oasis7_viewer run test:ui -- performance_metrics`
   - `./scripts/viewer-performance-probe.sh --profile smoke --duration-ms 1000 --min-frame-samples 20 --min-fps 20`

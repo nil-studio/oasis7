@@ -3,7 +3,7 @@ use super::error;
 use crate::{NodeConsensusAction, NodeError};
 use oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 as MAX_BYTES;
 use oasis7_consensus::formal_bft_payload_v3::BFT_PRIVATE_ACTIONS_MAX_COUNT_V3;
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 struct Counter(usize);
 impl std::io::Write for Counter {
     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
@@ -97,11 +97,7 @@ fn select_prefix(
 // The batch's data drops before its fee, including on the rejection path.
 /// Node-owned proposal copy. Hooks borrow the exact originals and their
 /// accounting pool for synchronous validation. No wire representation.
-pub struct NodeBftPaidProposalV3 {
-    actions: Vec<NodeConsensusAction>,
-    fee: MemoryReservation,
-    memory: MemoryBudget,
-}
+pub use oasis7_node_replication::NodeBftPaidProposalV3;
 
 pub(super) enum LocalCandidate {
     Owned(crate::NodeBftPrivateCandidateV3),
@@ -111,20 +107,17 @@ pub(super) enum LocalCandidate {
     ),
 }
 
-impl NodeBftPaidProposalV3 {
-    pub fn actions(&self) -> &[NodeConsensusAction] {
-        &self.actions
-    }
+pub(super) trait PaidProposalCandidateExt {
+    fn build_candidate(
+        self,
+        hook: &mut dyn crate::NodeExecutionHook,
+        schedule: &oasis7_consensus::tendermint_v3::BftHeaderHeightScheduleV3,
+        expected: &crate::NodeBftExecutionContextV3,
+    ) -> Result<LocalCandidate, NodeError>;
+}
 
-    pub fn memory(&self) -> &MemoryBudget {
-        &self.memory
-    }
-
-    pub fn reserved_bytes(&self) -> usize {
-        self.fee.bytes()
-    }
-
-    pub(super) fn build_candidate(
+impl PaidProposalCandidateExt for NodeBftPaidProposalV3 {
+    fn build_candidate(
         self,
         hook: &mut dyn crate::NodeExecutionHook,
         schedule: &oasis7_consensus::tendermint_v3::BftHeaderHeightScheduleV3,
@@ -135,15 +128,14 @@ impl NodeBftPaidProposalV3 {
         if let Some(result) = hook.try_build_bft_v3_paid_candidate(expected, &self) {
             let candidate =
                 result.map_err(|_| error("wire-3 paid candidate construction failed"))?;
-            if !candidate.uses_budget(&self.memory)
+            if !candidate.uses_budget(self.memory())
                 || candidate.reserved_bytes() < candidate.actions_cbor.capacity()
             {
                 return Err(error("wire-3 candidate output charge mismatch"));
             }
             return Ok(LocalCandidate::Paid(candidate, self));
         }
-        let _fee = self.fee;
-        let actions = self.actions;
+        let (actions, _fee, _memory) = self.into_parts();
         // This is a synchronous local copy. If a hook retains anything beyond
         // this call, its own owner must admit that separate allocation.
         hook.build_bft_v3_candidate(crate::NodeBftBuildContextV3 {
@@ -187,11 +179,11 @@ fn clone_paid_prefix<'a>(
         }
         actions.push(copied);
     }
-    Ok(Some(NodeBftPaidProposalV3 {
+    Ok(Some(NodeBftPaidProposalV3::new(
         actions,
         fee,
-        memory: memory.clone(),
-    }))
+        memory.clone(),
+    )))
 }
 
 // Count and copy the same borrowed prefix, with no intermediate bare vector.

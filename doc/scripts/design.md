@@ -1,91 +1,114 @@
-# scripts 模块设计总览
+# scripts 模块系统设计
 
-审计轮次: 7
+审计轮次: 8
 
-## 设计定位
+- 状态：`active`
+- 主责：`repository_health_engineer`；运行栈与浏览器隔离 Harness 与 `qa_engineer` / `runtime_engineer` 协同维护
+- 配对需求文档：[scripts 模块 PRD](prd.md)、[Pre-commit 与显式本地修复专题 PRD](precommit/pre-commit.prd.md)
+- 上游流程与测试契约：[开发流程规范](../engineering/workflow/source-of-truth.md)、[仓库测试手册](../../testing-manual.md)
+- 审读基线：`nil-studio/oasis7@8842ad4c`
 
-本页描述 scripts 文档树的稳定抽象和阅读关系，不复制专题参数契约、
-任务状态或工程 workflow 规则。
+## 1. 设计定位、问题目标与范围
 
-## 文档分层
+本设计文档定义 `scripts/` 研发自动化与工具链模块的架构分层、跨工具隔离不变量、进程与状态机契约以及需求追踪承接。
+
+核心工程目标：
+1. **多任务/多 Agent 并行零踩踏**：保证同一宿主仓库下的多个 Git worktree 在分支引导、Cargo 开发态构建、本地运行栈端口/产物/浏览器会话以及事后资源回收全生命周期互不干扰；
+2. **显式调用与确定性失败语义**：每个研发意图保留唯一 canonical 主入口，严禁在普通 `git commit` 中植入隐式重型 Hook，严禁将本地加速配置泄漏进确定性 WASM 或发布构建，也严禁在身份或资料不明时强制清理工作区；
+3. **高信噪比机器可读交互**：面向人类开发者与 Coding Agent 的核心工具（worktree bootstrap、harness、PR 评审线程与静默 CI 终态等待器）均输出有界、结构化且经写后回读确认的真实状态。
+
+范围边界：本设计不另行发明工程任务生命周期或合入授权（统一引用 `doc/engineering/workflow/source-of-truth.md`），也不在设计文档中硬编码频繁变动的临时 CLI 默认参数表（以脚本 `--help` 与契约测试为实现权威）。
+
+## 2. 上游约束与需求承接
+
+### 2.1 需求承接与分配表
+
+| 上游条款（`path#fragment`） | 本设计条款（`#anchor`） | 具体 obligation 与适用条件 | 验证方法与证据 | 未覆盖范围与产品适用性 |
+| --- | --- | --- | --- | --- |
+| Trace refs: `O7-REQ-fa1417b8-1bf5-497b-b1cf-8f91b3b823ea`；[REQ-SCR-001](prd.md#req-scr-001) | [任务工作区引导、只读盘点与有条件清理契约](#worktree-bootstrap-and-gc) | 新建分支前显式拉取 `origin/main` 并在 setup 部分失败时保留现场与 `--resume-setup` 恢复指令；`worktree-gc-report.sh` 保持纯只读事实盘点；`resource-cleanup-executor.py` 默认只读且仅在身份/合入/资料/进程全绿后按 CAS 回收 | 工作区创建、只读盘点与清理保护单测：[`scripts/tests/new-task-worktree.test.sh`](../../scripts/tests/new-task-worktree.test.sh)、[`scripts/tests/worktree-gc-report.test.sh`](../../scripts/tests/worktree-gc-report.test.sh)、[`scripts/tests/resource-cleanup-executor.test.py`](../../scripts/tests/resource-cleanup-executor.test.py) | 产品适用性：N/A；reason=研发 Git 工作区创建、状态盘点与安全清理工具链；scope=`scripts/new-task-worktree.sh`、`scripts/worktree-gc-report.sh` 与 `scripts/resource-cleanup-executor.py` |
+| Trace refs: `O7-REQ-a805d965-b040-44ba-9af1-68ca3c96b2d8`；[含子模块工作区有条件清理](../engineering/workflow/source-of-truth.md#submodule-worktree-cleanup) | [子模块工作区清理与进程普查](#submodule-worktree-cleanup-design) | 显式 `--allow-submodules --execute` 下递归校验 gitlink、模块私有 Git 数据、默认模板字节匹配与 30 秒预算内进程/句柄普查，先非强制反初始化再单次移除 | 资源清理执行器子模块与进程普查单测：[`scripts/tests/resource-cleanup-executor.test.py`](../../scripts/tests/resource-cleanup-executor.test.py) | 产品适用性：N/A；reason=含 Git 子模块工作区的有条件安全回收机制；scope=`scripts/resource-cleanup-executor.py`。Windows 主机不执行删除 |
+| Trace refs: `O7-REQ-84facb73-fa1f-4af3-9d4a-a044e1e75b47`；[REQ-SCR-002](prd.md#req-scr-002) | [Worktree 隔离 Harness 启动栈与状态流](#worktree-isolated-harness) | 按解析后的 worktree 路径派生独立端口组、bundle/artifact 目录与浏览器会话命名空间，原子写入 `state.json`/`session.meta`，核验 PID/PGID/leader 身份后终止进程，并以共享绝对超时约束 `smoke` | Harness 契约、生命周期与并发竞态测试：[`scripts/tests/worktree-harness-contract.test.sh`](../../scripts/tests/worktree-harness-contract.test.sh)、[`scripts/tests/worktree-harness-lifecycle.test.sh`](../../scripts/tests/worktree-harness-lifecycle.test.sh)、[`scripts/tests/worktree-harness-lifecycle-races.test.sh`](../../scripts/tests/worktree-harness-lifecycle-races.test.sh) | 产品适用性：N/A；reason=本地多 worktree 并行运行栈与 QA 自动化环境隔离；scope=`scripts/worktree-harness.sh`、`scripts/run-launcher-stack.sh` 与 `scripts/run-producer-playtest.sh`。`ready`/`smoke` 不代签 headed S6 或发布就绪 |
+| Trace refs: `O7-REQ-48e75118-36a3-4cdd-942a-7a6ff9cac485`；[REQ-SCR-003](prd.md#req-scr-003) | [本地开发态 Cargo 包装与确定性构建隔离](#local-cargo-dev-isolation) | `cargo-dev.sh` 与 `cargo-dev-lib.sh` 沿用 Cargo 原生 per-worktree `target/` 解析并叠加开发 profile 与可用 `sccache`；在 `CI` 或 `OASIS7_FORCE_RAW_CARGO=1` 及确定性 WASM/release 链路强制回退原始 Cargo | 开发态 Cargo 包装、sccache 与跨 worktree 隔离测试：[`scripts/tests/cargo-dev-lib.test.sh`](../../scripts/tests/cargo-dev-lib.test.sh)、[`scripts/tests/cargo-dev-sccache.test.sh`](../../scripts/tests/cargo-dev-sccache.test.sh)、[`scripts/tests/cargo-dev-worktree-isolation.test.sh`](../../scripts/tests/cargo-dev-worktree-isolation.test.sh) | 产品适用性：N/A；reason=本地 Rust 开发编译加速与正式确定性构建围栏隔离；scope=`scripts/cargo-dev.sh` 与 `scripts/cargo-dev-lib.sh` |
+| Trace refs: `O7-REQ-757286cb-ab27-40fe-92c2-8cc6c522da8b`；[REQ-SCR-004](prd.md#req-scr-004) | [PR 评审线程工具与单次静默 CI 等待器](#pr-review-and-silent-ci-wait) | `pr-review-threads.py` 默认只读分页查询，显式目标下执行 resolve 并写后回读确认；`wait-pr-ci.py` 静默跟踪指定 PR 与 source HEAD 的完整门禁集合，终态单次输出不超过 2048 字节的结构化摘要 | PR 评审线程与静默等待器分页/竞态/输出预算单测：[`scripts/tests/pr-review-threads.test.py`](../../scripts/tests/pr-review-threads.test.py)、[`scripts/governance/tests/wait-pr-ci.test.py`](../../scripts/governance/tests/wait-pr-ci.test.py) | 产品适用性：N/A；reason=GitHub PR 评审线程维护与 Agent 低噪 CI 终态等待工具；scope=`scripts/pr-review-threads.py` 与 `scripts/governance/wait-pr-ci.py` |
+| Trace refs: `O7-REQ-17f0f7bc-caec-4288-ab0e-ee2f9253bb8a`；[REQ-SCR-005](precommit/pre-commit.prd.md#req-scr-005) | [显式本地检查规划与零隐式 Hook 边界](#explicit-local-check-and-no-implicit-hook) | 普通 `git commit` 零仓库内置 Hook、零暂存区隐式改写；推送前由只读 `check-local.py`（`quick`/`affected`）基于同源变更范围规划最小本地验证并输出非阻断切片规模提醒 | 显式本地检查规划与执行契约单测：[`scripts/tests/ci-local-check.test.py`](../../scripts/tests/ci-local-check.test.py)、[`scripts/tests/ci-local-check-plan.test.py`](../../scripts/tests/ci-local-check-plan.test.py) | 产品适用性：N/A；reason=本地提交流程解耦与按需变更范围预检工具；scope=`scripts/check-local.py` 与 `doc/scripts/precommit/pre-commit.prd.md` |
+
+## 3. 文档分层、能力结构与集成边界
+
+### 3.1 文档分层
 
 | 层级 | 文档 | 职责 |
 | --- | --- | --- |
 | landing | `doc/scripts/README.md` | 按读者意图选择权威入口 |
 | requirements | `doc/scripts/prd.md` | 定义模块边界、能力需求和验收标准 |
-| architecture | `doc/scripts/design.md` | 解释模块结构与文档分层 |
+| architecture | `doc/scripts/design.md` | 定义模块系统结构、隔离状态机与需求承接 |
 | inventory | `doc/scripts/prd.index.md` | 提供仍独立维护专题的精确文件索引 |
 | topic truth | `precommit/`；WASM 发布进入 `doc/world-runtime/wasm/wasm-deterministic-build-pipeline.prd.md` | 仅在需要独立专业权威时承载当前规范；通用治理语义归入模块稳定文档，旧 nightly/build-std 只从 world-runtime WASM evidence 追溯 |
 
-scripts 模块不另行设计工程任务生命周期，统一引用
-`doc/engineering/workflow/source-of-truth.md`。
+### 3.2 能力结构与阅读顺序
 
-## 能力结构
+- **开发与验证入口**：为本地开发、按需检查和测试提供稳定 wrapper（`cargo-dev.sh`、`check-local.py`），并把正式验收边界交给测试规范。
+- **任务与仓库治理 helper**：实现 workflow 规范定义的机械操作（`new-task-worktree.sh`、`worktree-gc-report.sh`、`resource-cleanup-executor.py`、`pr-review-threads.py`、`wait-pr-ci.py`），不自行定义生命周期状态或门禁。
+- **运行支撑入口**：组合 launcher、runtime、provider 与 Viewer 工具（`worktree-harness.sh`、`run-launcher-stack.sh`、`run-producer-playtest.sh`）；稳定边界由模块 PRD/design 持有，可变 CLI 参数由 `--help` 和测试持有。
+- **集成边界**：工程生命周期归 `doc/engineering/workflow/source-of-truth.md`；测试策略与 suite 选择归 `testing-manual.md`；文档结构门禁归 `scripts/doc-governance-check.sh`；跨模块工程需求归 `doc/engineering/prd.md`。
 
-- 开发与验证入口：为本地开发、检查和测试提供稳定 wrapper，并把正式验收边界交给测试规范。
-- 任务与仓库治理 helper：实现 workflow 规范定义的机械操作，但不自行定义生命周期状态或门禁。
-- 运行支撑入口：组合 launcher、runtime、provider 与 WASM 工具；稳定边界由模块 PRD/design 持有，具体参数由脚本 `--help` 和测试持有。
-- 文档治理入口：通过模块索引和治理检查保持脚本、规范与验证证据可追溯。
+阅读顺序：先从 `doc/scripts/README.md` 选择入口，通用契约读本模块 `prd.md` 与 `design.md`，pre-commit 进入 `doc/scripts/precommit/`，WASM 发布进入 world-runtime canonical pipeline。
 
-## 阅读顺序
-
-1. 从 `doc/scripts/README.md` 按目标选择入口。
-2. 需要通用治理规则时读模块 PRD/design；pre-commit 进入本模块专题，WASM 发布进入 world-runtime canonical pipeline，历史背景按 README 分流。
-3. 已知独立专题文件名时使用 `doc/scripts/prd.index.md` 精确定位。
-
-## 稳定脚本契约
-
-- 任务 worktree 新建分支前以显式 refspec fetch origin/main，再解析默认基线 `origin/main` 并执行 `git worktree add`；不对调用方分支执行 pull/merge，避免带入本地提交或改写正在开发的工作区。显式 `--base` 不被替换；失败归入 `refresh_base`，不回退到缓存基线。附加已有分支及恢复 setup 沿用原 HEAD，不依赖网络。`--help` 与非 JSON 人类输出提示先核对已有干净固定开发 worktree 是否可串行复用，并在单分支内经本地提交与显式本地检查收敛后成批推送完整 PR，不引导新建未登记文档目录。
+## 4. 稳定脚本结构与设计条款
 
 - 每个常见意图只有一个推荐稳定入口；辅助或 fallback 路径必须有明确触发条件，且不能替代 canonical 路径。
 - 已发布脚本契约说明最小调用、改变验证范围的选项和失败类别；脚本行为、`--help` 与测试是可变 CLI 细节的实现权威。`dry-run`、`skip-*`、语法或 help 成功都不能证明完整门禁通过。
 
-### PR 评审线程工具
+<a id="worktree-bootstrap-and-gc"></a>
+### 4.1 任务工作区引导、只读盘点与有条件清理契约
 
-`python3 scripts/pr-review-threads.py` 承接 PRD-SCRIPTS-007B、SC-12C 和 AC-18C/D（旧薄包装 `scripts/pr-review-thread-closeout.sh` 已随 `#7446` 移除，不新增薄包装）。工具默认查询 GitHub 原生线程；resolve 要求显式 PR 与线程范围，先核对归属，操作后重新读取并验证目标线程状态。返回 PR 身份、线程及统计和本次已核实的 resolve ID，失败按非零退出处理。
+- **任务 worktree 引导（`new-task-worktree.sh`）**：新建分支前以显式 refspec fetch `origin/main`，再解析默认基线 `origin/main` 并执行 `git worktree add`；不对调用方分支执行 pull/merge，避免带入本地提交或改写正在开发的工作区。显式 `--base` 不被替换；拉取失败归入 `refresh_base` 并直接终止，不回退到缓存基线。附加已有分支及 `--resume-setup` 沿用原 HEAD、不依赖网络且不改写 dirty 文件。setup 步骤部分失败时保留已建 worktree 与分支并返回退出码 `1` 及精确 `recovery_command`；参数或身份冲突返回 `2`。`--json` 模式（含开启 `--init-docs` 或 `--with-harness`）严格保证 stdout 为单一合法 JSON 对象。`--help` 与非 JSON 人类输出提示优先串行复用干净固定工作区，并在单分支经本地提交与显式本地检查收敛后成批推送完整 PR，不引导新建未登记文档目录。
+- **只读盘点与有条件清理（`worktree-gc-report.sh` / `resource-cleanup-executor.py`）**：`worktree-gc-report.sh` 仅汇总 Git 注册状态、HEAD、文件脏净、main 可达性与磁盘体积，不输出删除指令；`resource-cleanup-executor.py` 默认预览只读，仅在显式 `--execute` 且目标路径/分支/`expected_head` 精确匹配、提交已在允许基线（`refs/remotes/origin/main` 或已同步 `main`）可达或具备显式同仓已合入 PR 证明、无未知未跟踪/ignored 材料与改动配置、且有限观察域进程普查无占用时，才顺序移除 worktree 并以 CAS 事务删除分支引用。
 
-这是可选的线程操作工具，合入检查由[开发流程规范](../engineering/workflow/source-of-truth.md#42-评审与合入)拥有。`scripts/tests/pr-review-threads.test.py` 核验分页、查询错误、显式目标及写后确认失败；线程全关闭不证明必要 CI、独立评审或合入授权已满足。
-
-### PR CI 静默等待（PRD-SCRIPTS-007D / AC-18E）
-
-在仓库内运行 python3 scripts/governance/wait-pr-ci.py --pr NUMBER --head-sha SHA --json。需要时以 --repo OWNER/REPO 指定仓库。省略 SHA 时锁定第一次读取的 source HEAD。--run ID 仅核对诊断对象，不缩减门禁。--interval 30、--registration-grace 180、--timeout-seconds 3600 均以秒计。Python 3.11+ 与 gh 即可使用。等待中无输出，终态一次返回文本或 JSON，含换行最多 2048 字节。
-
-按来源仓库、分支和 SHA 核对 PR 运行，允许关联数组为空。检查、运行和指定尝试的 Job 完整分页。各工作流分别选最新有效运行及尝试，合并树可不同。标签空跑不替代正常运行，尚未分类时限时复核。必要 Job 失败可提前返回，未知 Job 等汇总判定。通过前复核 HEAD 与运行。默认 main 双门禁见[开发流程](../engineering/workflow/source-of-truth.md#42-评审与合入)，合并可读保护配置，可重复 --required-check NAME 补充。保护不可读时摘要标明覆盖限制。
-
-退出 0 仅代表当前检查通过。1 按 Job 链接排障（`gh api` 受终端转义保护拦截时自动追加 `--allow-escape-sequences` 读取并剥离全部 ANSI/控制字符后写入 `log_excerpt`，仍不可读则标 `log_unavailable=true`），2 重新核对被取代的任务，3 处理 Draft 或取消，4 核对权限和注册，124 核对超时未完成项（首轮快照未完成即超时会附带 `snapshot_incomplete=true` 与待核对门禁）。日志片段只作诊断。下列为精简字段示例，实际运行还报告各工作流的运行 ID、尝试和耗时。
-
-    {"code":0,"status":"passed","pr":42,"required_count":2,"pending":[]}
-    {"code":1,"status":"failed","pr":42,"job":"fast-preflight","log_excerpt":"error: format","truncated":true}
-
-
-### Harness 启动主链路
-
-- `worktree-harness.sh` 从解析后的当前 worktree 路径派生稳定身份，并把 runtime、artifact、browser、bundle、metadata、日志和 browser session 资源隔离到 `output/harness/<worktree_id>/`。它以 loopback endpoint 启动 lower-level launcher，并把 worktree-specific run ID、输出目录、metadata 文件和 chain node ID 传给 `run-launcher-stack.sh`。
-- Harness 的 `ready` 仅表示 launcher 已发布 `STACK_READY=1` 且 Viewer HTTP/Web bridge probe 成功；`smoke` 仅证明 Viewer 可达并能采集非空 `__AW_TEST__` 状态。二者都不证明 headed S6、玩法可用、持久化、replay/recovery、共识或发布就绪。
-
-### Harness 数据流与状态流
-
-- Harness `state.json` 持有 `worktree_id`、`viewer_url`、PID、runtime/artifact/bundle/browser 路径、`meta_file` 与 `boot_mode` 等机器可读状态；`launch_mode` 属于 launcher `session.meta` / `--json-ready`。`browser_dir` 是 harness 分配路径，当前浏览器隔离权威仅是 worktree-derived `agent-browser` session namespace，不承诺独立 browser profile/cache。
-- `up` 先写 `booting`，随后以 `preparing -> building_bundle|starting_launcher -> waiting_metadata -> ready` 的 phase-coded progress 写入 `state.json`。`--startup-timeout`（默认 300 秒）约束 metadata readiness deadline；状态会保留当前 phase、可跨进程比较的 epoch deadline、最近 progress message 与 poll attempt，避免把固定轮询黑盒化。`status`、`url`、`logs`、`smoke` 读取该状态；`down` 终止记录的 harness/launcher 进程和浏览器 session，但保留 runtime 与 evidence artifacts。端口分配在仓库拥有的 harness 权限范围内由本地锁和 repository-family registry 串行化，并在 bind 前持久化 reservation，避免同一仓库 harness 之间的重复分配；新 reservation 持久化 owner identity，旧的 PID-only state/reservation 仍可读取，但 live identity-less ownership 会 fail-closed 并保留给 operator recovery；只有 owner PID 已死亡或 identity 可证明不匹配时才可回收。这不是 OS 层持续 socket reservation，外部非-harness 进程在 probe 与 bind 之间仍可能发生 probe-to-bind race。
-- `smoke --timeout` 是整个真实 `agent-browser` 操作序列的共享绝对 deadline，而不是仅写入摘要的标签；open、networkidle wait、state eval 和 screenshot 均由可移植 watchdog 约束。内部 watchdog 超时返回 `124`，公开 `smoke`（及 `up` 调用该 smoke 的失败路径）当前归一为退出码 `1`，写入 `phase=smoke_failed`；调用方结合 `last_smoke_error` 区分超时与普通失败，成功才恢复 `phase=ready`。四阶段的离线桩应分别验证公开退出码、原因与清理，helper 的 `124` 测试不证明 CLI 透传。这仍只证明 Viewer 可达与 `__AW_TEST__` 状态采集，不替代 headed S6。
-
-### Wrapper 与运行模式边界
-
-- Launcher wrapper inventory：`run-launcher-stack.sh` 保留为底层 bootstrap；`worktree-harness.sh` 是隔离 QA/subagent API；`run-producer-playtest.sh` 是 bundle-first 制作人/发布前入口；`run-game-test-ab.sh` 是自动化哨兵；`viewer-primary-web-entry-regression.sh`、`viewer-software-safe-step-regression.sh`、`viewer-post-onboarding-qa.sh` 与 headless smoke、chat regression 均有独立的玩家/QA/视觉证据调用。当前没有可由 caller/docs 证明为纯 alias 的 wrapper，因此本轮不删除入口。
-- Chain-enabled 是 launcher 默认模式，并要求执行世界持久化就绪；`--chain-disable` 只是 Viewer/page-play mitigation，不能作为 chain-enabled standalone-world 证据。`trusted_local_only` 是显式本地 playtest 模式，不是 hosted-public 默认值。
-
-## 集成边界
-
-- 工程生命周期：`doc/engineering/workflow/source-of-truth.md`
-- 测试策略与 suite 选择：`testing-manual.md`
-- 文档结构门禁：`scripts/doc-governance-check.sh`
-- 跨模块工程需求：`doc/engineering/prd.md`
-
-新增能力时先确定它属于模块级契约还是专题契约；只有跨多个专题的稳定
-结构才回写本页，参数、端口、临时兼容路径和任务完成明细留在各自 owner 文档。
-
-### 子模块工作区清理
+<a id="submodule-worktree-cleanup-design"></a>
+### 4.2 子模块工作区清理与进程普查
 
 Trace refs: O7-REQ-a805d965-b040-44ba-9af1-68ca3c96b2d8；要求声明见[开发流程规范](../engineering/workflow/source-of-truth.md#submodule-worktree-cleanup)。
 
 `resource-cleanup-executor.py` 复用现有 path/branch/HEAD、交付、材料与进程检查，在显式 `--allow-submodules` 下增加递归 gitlink 与模块 Git 数据核对。只有当前 worktree 私有的模块数据（含当前已声明 gitlink 在 `modules/` 下未落盘时遗留的空父级前缀目录；任何未知文件、非声明目录或符号链接仍阻断）可随它删除；已反初始化的数据仍检查本地历史。预览只读取，执行前重新核对后先非强制 deinit，再单次 force remove，最后按原 ref 事务删除 topic 分支。进程 census 在同一 30 秒绝对预算内持续核验新增或 PID 复用的原生身份，覆盖收敛后才允许清理；原生身份暂时不可读最多短暂重试约 1 秒（仍受总预算限制），只有 ESRCH 才认定退出。Linux 对 `lsof` 报告的匿名管道（`FIFO`/`pipe`）和内核匿名 inode（`a_inode`，如 `epoll`/`eventfd`）统一通过 `/proc/<pid>/fd/<fd>` 原生目标（`pipe:[...]`、`anon_inode:...`）核实，若句柄在采样后已关闭则结合 `/proc/<pid>/cwd` 可读性或进程退出核验，不放宽权限拒绝或未知句柄阻断。Darwin 上 libproc 可能无法读取尚未被父进程回收的 zombie；仅在绝对路径 `/bin/ps` 返回单条精确 PID 与明确 `Z` 状态时，允许将这个已释放文件描述符和 cwd 的内核状态排除出资源持有者 census，而不宣称 PID 已消失。不按进程名称、存在时长、空输出或查询失败作此判断；同一绝对预算内的后续 census 仍核对 PID 复用后的新原生身份。其他持续不可读、覆盖不全或超时均保留。子模块数据或进程可见性不明即保留，失败不会回退到 rm 或双重 force。验证用临时真实 Git 仓库覆盖干净成功、未提交/未推送及并发拒绝路径。
+
+<a id="worktree-isolated-harness"></a>
+### 4.3 Worktree 隔离 Harness 启动栈与状态流
+
+- **Harness 启动主链路**：`worktree-harness.sh` 从解析后的当前 worktree 路径派生稳定身份，并把 runtime、artifact、browser、bundle、metadata、日志和 browser session 资源隔离到 `output/harness/<worktree_id>/`。它以 loopback endpoint 启动底层 launcher，并把 worktree 专属 run ID、输出目录、metadata 文件和 chain node ID 注入 `run-launcher-stack.sh`（`run-producer-playtest.sh` 同样支持按 worktree 隔离 bundle 根目录）。Harness 的 `ready` 仅表示 launcher 已发布 `STACK_READY=1` 且 Viewer HTTP/Web bridge probe 成功；`smoke` 仅证明 Viewer 可达并能采集非空 `__AW_TEST__` 状态，二者均不代签 headed S6、玩法可用、持久化、replay/recovery、共识或发布就绪。
+- **原子状态机与进程归属核验**：`state.json` 与 `session.meta` 统一通过临时文件原子替换发布；`state.json` 持有 `worktree_id`、`viewer_url`、PID、PGID、稳定 leader identity、路径组、`meta_file` 与阶段进度（`booting -> preparing -> building_bundle/starting_launcher -> waiting_metadata -> ready`）。`status`、`url`、重复 `up` 与 `down` 必须核验记录的 PID、PGID 与稳定 leader identity 一致才承认进程归属；旧的缺少稳定身份且进程仍存活的记录必须 fail-closed 拒绝发信号。端口分配由同仓库家族锁与本地 registry 串行化保留，仅在核实原 owner 进程已退出或身份不匹配后才回收过期保留。
+- **共享截止时间与 Wrapper 边界**：`smoke --timeout` 是覆盖 open、networkidle wait、state eval 与 screenshot 全序列的共享绝对 watchdog deadline（内部超时 `124`，公开 CLI 归一返回 `1` 并写入 `phase=smoke_failed` 与 `last_smoke_error`，成功才恢复 `phase=ready`）。`run-launcher-stack.sh`、`worktree-harness.sh`、`run-producer-playtest.sh`、`run-game-test-ab.sh` 及各专项 Viewer 回归脚本各司其职；launcher 默认保持 chain-enabled 模式，`--chain-disable` 与 `trusted_local_only` 仅限显式本地调试/试玩用途。
+
+<a id="local-cargo-dev-isolation"></a>
+### 4.4 本地开发态 Cargo 包装与确定性构建隔离
+
+- **Per-Worktree 原生 Target 与 sccache 加速（`cargo-dev.sh` / `cargo-dev-lib.sh`）**：`scripts/cargo-dev.sh` 为本地开发态 `check/test/run/build` 注入轻量开发 profile 参数并在检测到可用 `sccache` 时自动启用编译缓存复用，其余情况统一清理外部干扰包装器（`env -u RUSTC_WRAPPER cargo ...`）。包装器不篡改 `CARGO_TARGET_DIR`、不建立跨工作区软链接或外部租约表，默认使用各 worktree 自身的 `target/` 以依赖 Cargo 原生文件锁保证隔离。
+- **CI 与确定性发布围栏隔离**：`scripts/cargo-dev-lib.sh` 为本地 smoke/playtest/regression 脚本提供 `oasis7_cargo_dev` helper，但在检测到 `CI=1`、`CI=true` 或 `OASIS7_FORCE_RAW_CARGO=1` 时自动回退到原始 Cargo 语义；所有要求 `CARGO_TARGET_DIR` 为空的 deterministic WASM 与正式 release 构建链路严禁经过 `cargo-dev.sh`。
+
+<a id="pr-review-and-silent-ci-wait"></a>
+### 4.5 PR 评审线程工具与单次静默 CI 等待器
+
+- **PR 评审线程工具（`scripts/pr-review-threads.py`）**：承接 `PRD-SCRIPTS-007B`、`SC-12C` 与 `AC-18C/D`。默认完整分页只读查询 GitHub 原生评审线程并返回 `pr`、`summary`（`total_threads` / `unresolved_threads`）、`threads` 与 `resolved_now`；执行 resolve 必须显式传入目标 PR 与线程范围（`--resolve-thread <id>` 与 `--resolve-all-unresolved` 互斥），先核对线程归属该 PR，写入后强制回读确认状态，任一步失败均非零退出。线程清空不替代合入门禁判定。
+- **PR CI 静默终态等待器（`scripts/governance/wait-pr-ci.py`）**：承接 `PRD-SCRIPTS-007D` 与 `AC-18E`。调用 `python3 scripts/governance/wait-pr-ci.py --pr NUMBER --head-sha SHA --json` 后在等待期内保持零标准输出，避免轮询刷屏；完整分页核对来源仓库、分支、source HEAD、最新有效运行尝试及保护分支必需门禁集合（拒绝以标签空跑冒充正常门禁）。必要上游 Job 确定失败时提前返回，终态单次输出不超过 2048 字节的受限摘要或 JSON（退出码：`0` 通过；`1` 门禁失败并附脱敏去转义 `log_excerpt`；`2` HEAD 被取代；`3` Draft 或取消；`4` 权限或注册异常；`124` 超时并标注 `snapshot_incomplete`）。
+
+    {"code":0,"status":"passed","pr":42,"required_count":2,"pending":[]}
+    {"code":1,"status":"failed","pr":42,"job":"fast-preflight","log_excerpt":"error: format","truncated":true}
+
+<a id="explicit-local-check-and-no-implicit-hook"></a>
+### 4.6 显式本地检查规划与零隐式 Hook 边界
+
+- **零隐式 Commit Hook**：仓库不提供也不安装任何 `.git/hooks/pre-commit` 脚本（历史 `scripts/pre-commit.sh` 与 `scripts/fix-precommit.sh` 已彻底退役），普通 `git commit` 零编译、零格式化、零暂存区隐式修改，保障单分支多步原子提交顺畅演进。
+- **同源变更范围本地预检（`scripts/check-local.py`）**：开发者在成批推送或提 PR 前显式运行 `python3 scripts/check-local.py --profile quick` 或 `--profile affected`。工具只读比对工作区/分支相对基线的变更路径集合，复用与云端 CI 同源的范围分类规则生成最小必跑本地检查计划，同时附带非阻断 `workflow_advisory` 切片体量提示；显式格式修复独立使用 `env -u RUSTC_WRAPPER cargo fmt --all`。
+
+## 5. 验证与回归保护
+
+- **工作区生命周期与资源保护回归**：[`scripts/tests/new-task-worktree.test.sh`](../../scripts/tests/new-task-worktree.test.sh)、[`scripts/tests/worktree-gc-report.test.sh`](../../scripts/tests/worktree-gc-report.test.sh) 与 [`scripts/tests/resource-cleanup-executor.test.py`](../../scripts/tests/resource-cleanup-executor.test.py)（在隔离临时真实 Git 仓库与子模块夹具中覆盖引导失败保留、幂等恢复、只读盘点、未推送/脏文件/并发进程阻断与 CAS 分支删除）。
+- **隔离 Harness 与本地 Cargo 包装回归**：[`scripts/tests/worktree-harness-contract.test.sh`](../../scripts/tests/worktree-harness-contract.test.sh)、[`scripts/tests/worktree-harness-lifecycle.test.sh`](../../scripts/tests/worktree-harness-lifecycle.test.sh)、[`scripts/tests/worktree-harness-lifecycle-races.test.sh`](../../scripts/tests/worktree-harness-lifecycle-races.test.sh)、[`scripts/tests/cargo-dev-lib.test.sh`](../../scripts/tests/cargo-dev-lib.test.sh)、[`scripts/tests/cargo-dev-sccache.test.sh`](../../scripts/tests/cargo-dev-sccache.test.sh) 与 [`scripts/tests/cargo-dev-worktree-isolation.test.sh`](../../scripts/tests/cargo-dev-worktree-isolation.test.sh)。
+- **PR 协同与显式本地检查回归**：[`scripts/tests/pr-review-threads.test.py`](../../scripts/tests/pr-review-threads.test.py)、[`scripts/governance/tests/wait-pr-ci.test.py`](../../scripts/governance/tests/wait-pr-ci.test.py)、[`scripts/tests/ci-local-check.test.py`](../../scripts/tests/ci-local-check.test.py) 与 [`scripts/tests/ci-local-check-plan.test.py`](../../scripts/tests/ci-local-check-plan.test.py)。
+
+## 6. 设计决策、未决边界与长期风险
+
+| 决策 | 选定方案与依据 | 未决边界、风险与缓释措施 |
+| --- | --- | --- |
+| 资源清理坚持“观察不明即保留”与只读默认态 | 宁可延后释放磁盘，也绝不在进程身份不可读、子模块存在本地未达对象或基线未刷新时误删开发者在研工作 | 宿主外部非当前用户不可见进程以及 probe-to-bind 瞬时端口竞争不在用户态锁承诺范围内，已在文档与错误码中显式界定 |
+| 开发态 Cargo 包装保留原生 per-worktree `target/` 而非共享单一全局目录 | 共享单一 `CARGO_TARGET_DIR` 会引发多 worktree 文件锁排队与 feature 缓存抖动；原生 `target/` + `sccache` 兼顾并行无锁与编译单元复用 | 单机多 worktree 长期累积磁盘占用偏高时，结合只读 `worktree-gc-report.sh --footprint` 与合入后 `resource-cleanup-executor.py` 有序回收 |
+| 彻底取消仓库 `pre-commit` Hook，改由 `check-local.py` 显式驱动 | 隐式 commit hook 拖慢内部小步提交且易与暂存区部分暂存状态冲突；显式只读预检让“内部演进”与“推送前自检”职责清晰分离 | 漏跑本地预检的回归仍由云端 `required-gate` 兜底拦截，不允许以此为由恢复隐式 commit hook |

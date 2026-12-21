@@ -206,9 +206,21 @@ impl IdentityService {
                 {
                     return Err(reject("state_changed"));
                 }
-                if !c.value.public_material.is_public_key()
-                    || active_keys(tx, &a.account_id)?.len() <= 1
-                {
+                // An old device credential carries the original session only. A formal
+                // credential is still required to approve its revocation.
+                let remaining = active_keys(tx, &a.account_id)?.len();
+                let retired_device = matches!(
+                    &c.value.public_material,
+                    CredentialMaterial::BrowserLocalEd25519 { .. }
+                ) && tx
+                    .get::<Value>(&format!("local-only:{}", a.account_id))?
+                    .is_none();
+                let can_revoke = if retired_device {
+                    remaining > 0
+                } else {
+                    c.value.public_material.is_public_key() && remaining > 1
+                };
+                if !can_revoke {
                     return Err(reject("last_credential_protected"));
                 }
                 c.value.state = "revoked".into();

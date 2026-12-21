@@ -17,12 +17,18 @@ fn runtime_restart_reconciles_stale_pos_state_from_persisted_replication_height(
     let seed_config = build_config();
     let mut seed_engine = PosNodeEngine::new(&seed_config).expect("seed engine");
     let mut seed_replication = super::super::replication::ReplicationRuntime::new(
-        seed_config.replication.as_ref().expect("seed replication config"),
+        seed_config
+            .replication
+            .as_ref()
+            .expect("seed replication config"),
         &seed_config.node_id,
     )
     .expect("seed replication");
     let seed_store = super::super::pos_state_store::PosNodeStateStore::from_replication(
-        seed_config.replication.as_ref().expect("seed replication config"),
+        seed_config
+            .replication
+            .as_ref()
+            .expect("seed replication config"),
     );
     let mut seed_hook = RecordingExecutionHook::new(Arc::new(Mutex::new(Vec::new())));
     for height in 1..=8 {
@@ -46,7 +52,10 @@ fn runtime_restart_reconciles_stale_pos_state_from_persisted_replication_height(
             .expect("persist seed state");
         thread::sleep(Duration::from_millis(1));
     }
-    let seeded = seed_store.load().expect("load seeded state").expect("seeded state");
+    let seeded = seed_store
+        .load()
+        .expect("load seeded state")
+        .expect("seeded state");
     assert_eq!(seeded.committed_height, 8);
     assert_eq!(seeded.last_execution_height, 8);
     assert_eq!(
