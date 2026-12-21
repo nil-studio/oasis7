@@ -42,15 +42,21 @@ fn query_error(error: &WorldServiceClientError) -> String {
         failure_tag(error)
     )
 }
-pub(super) fn retry_delay(error: &WorldServiceClientError) -> Option<Duration> {
+pub(super) fn retry_delay_with_base(
+    error: &WorldServiceClientError,
+    base_delay: Duration,
+) -> Option<Duration> {
     match error {
         WorldServiceClientError::Transport(_)
-        | WorldServiceClientError::Rejected { status: 503, .. } => Some(POLL_INTERVAL),
+        | WorldServiceClientError::Rejected { status: 503, .. } => Some(base_delay),
         WorldServiceClientError::Cooldown { retry_after, .. } => {
-            Some((*retry_after).max(POLL_INTERVAL))
+            Some((*retry_after).max(base_delay))
         }
         _ => None,
     }
+}
+pub(super) fn retry_delay(error: &WorldServiceClientError) -> Option<Duration> {
+    retry_delay_with_base(error, POLL_INTERVAL)
 }
 impl Client {
     /// Preserve transport versus assurance/configuration failures for bounded
@@ -183,7 +189,8 @@ impl Client {
                     effective_poll_delay(attempt)
                 }
                 Err(error) => {
-                    let Some(delay) = retry_delay(&error) else {
+                    let Some(delay) = retry_delay_with_base(&error, effective_poll_delay(attempt))
+                    else {
                         return Err(query_error(&error));
                     };
                     last_error = Some(error);

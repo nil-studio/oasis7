@@ -903,6 +903,67 @@ fn progressive_poll_backoff_caps_at_1500ms_and_covers_poll_window() {
 }
 
 #[test]
+fn retryable_lookup_errors_use_progressive_backoff_and_preserve_longer_retry_after() {
+    let transport = WorldServiceClientError::Transport("timeout".into());
+    let unavailable = WorldServiceClientError::Rejected {
+        status: 503,
+        message: "upstream_unavailable".into(),
+    };
+    let short_cooldown = WorldServiceClientError::Cooldown {
+        status: 429,
+        retry_after: Duration::from_millis(400),
+    };
+    let long_cooldown = WorldServiceClientError::Cooldown {
+        status: 503,
+        retry_after: Duration::from_secs(5),
+    };
+    for error in [&transport, &unavailable] {
+        assert_eq!(
+            retry_delay_with_base(error, poll_backoff_delay(0)),
+            Some(Duration::from_millis(250))
+        );
+        assert_eq!(
+            retry_delay_with_base(error, poll_backoff_delay(1)),
+            Some(Duration::from_millis(500))
+        );
+        assert_eq!(
+            retry_delay_with_base(error, poll_backoff_delay(2)),
+            Some(Duration::from_millis(1000))
+        );
+        assert_eq!(
+            retry_delay_with_base(error, poll_backoff_delay(3)),
+            Some(Duration::from_millis(1500))
+        );
+        assert_eq!(
+            retry_delay_with_base(error, poll_backoff_delay(10)),
+            Some(Duration::from_millis(1500))
+        );
+    }
+    assert_eq!(
+        retry_delay_with_base(&short_cooldown, poll_backoff_delay(0)),
+        Some(Duration::from_millis(400))
+    );
+    assert_eq!(
+        retry_delay_with_base(&short_cooldown, poll_backoff_delay(2)),
+        Some(Duration::from_millis(1000))
+    );
+    assert_eq!(
+        retry_delay_with_base(&long_cooldown, poll_backoff_delay(3)),
+        Some(Duration::from_secs(5))
+    );
+    assert_eq!(
+        retry_delay_with_base(
+            &WorldServiceClientError::Rejected {
+                status: 403,
+                message: "upstream_forbidden".into(),
+            },
+            poll_backoff_delay(0)
+        ),
+        None
+    );
+}
+
+#[test]
 fn submit_and_poll_until_honors_caller_deadline_beyond_8s() {
     use crate::request_deadline::test_clock::ManualClock;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
