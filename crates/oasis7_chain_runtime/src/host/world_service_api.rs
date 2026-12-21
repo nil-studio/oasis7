@@ -21,6 +21,8 @@ mod membership_operations;
 mod operations;
 #[path = "world_service_participant_api.rs"]
 mod participant_api;
+#[path = "world_service_participant_binding.rs"]
+mod participant_binding;
 #[path = "world_service_private_goal.rs"]
 pub(super) mod private_goal;
 
@@ -368,6 +370,7 @@ fn maybe_handle_configured(
         CHANGES_PATH,
         MEMBERSHIP_PATH,
         participant_api::PARTICIPANT_POLICY_PATH,
+        participant_binding::PARTICIPANT_BINDING_PATH,
         participant_api::PARTICIPANT_OWNER_VIEW_PATH,
         participant_api::PARTICIPANT_STARTER_ELIGIBILITY_PATH,
         executor_api::EXECUTOR_LOOKUP_PATH,
@@ -404,6 +407,9 @@ fn maybe_handle_configured(
         };
         match path {
             DESCRIBE_PATH => operations::describe(&service, parse(body)?),
+            participant_binding::PARTICIPANT_BINDING_PATH => {
+                participant_binding::observe(&service, parse(body)?)
+            }
             participant_api::PARTICIPANT_POLICY_PATH => {
                 participant_api::policy(&service, parse(body)?)
             }

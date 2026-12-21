@@ -2,6 +2,8 @@ use super::super::{IdentityService, model::AccountRecord, now_ms};
 use super::*;
 use oasis7_client_api::world_service::{sign_service_response, verify_read_request};
 use std::{io::Write, net::TcpListener, thread};
+#[path = "participant_binding_read_tests.rs"]
+mod binding_read_tests;
 fn owner(key: u8, operation: &str) -> SignedReadRequest<GameParticipantRegisterV1> {
     let secret = hex::encode([key; 32]);
     let public = sign_read_request("public", (), &secret)
@@ -220,6 +222,22 @@ fn current_account_grant_is_separate_from_owner_signature_and_original_binding_s
         f.service.config.rp.clone(),
     )
     .unwrap();
+    // Even without a /submit or a delivered account response, the previous
+    // grant may have reached the node. A restart preserves the original hint.
+    let world = &f.service.participant_entry.as_ref().unwrap().trust.world;
+    let pending = f
+        .service
+        .store
+        .transaction(|tx| {
+            registration_journal::pending_operation(
+                tx,
+                &r.request.identity_namespace,
+                &r.request.account_id,
+                world,
+            )
+        })
+        .unwrap();
+    assert_eq!(pending.as_deref(), Some("original-op"));
     let server = configure(&mut f.service, |_| {});
     assert!(
         matches!(authorize(&mut f.service,&f.token,&owner(9,"original-op")),Err(StoreError::Rejected(code)) if code=="idempotency_conflict")
