@@ -1,7 +1,9 @@
 //! Resolve industrial originals before subscriptions. Rule overrides still
 //! audit the original wire action, while fees and execution see the result.
 use super::{FrontData, TickFrame, agents::StagedIndustryStock, rule_frame::TickRulePrefix};
-use crate::world::economy::FACTORY_BUILD_DECISION_EMIT_KIND;
+use crate::world::industrial_factory_decision::{
+    FactoryBuildModuleOutcome, resolve_factory_build_output,
+};
 use crate::world::{
     capability_authorization_command_stage::{
         RawCommandWorker,
@@ -20,7 +22,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
-use oasis7_wasm_abi::{FactoryBuildDecision, FactoryBuildRequest, MaterialStack};
+use oasis7_wasm_abi::{FactoryBuildRequest, MaterialStack};
 use oasis7_wasm_abi::{
     ModuleOutput, ProductValidationDecision, RecipeExecutionPlan, RecipeExecutionRequest,
 };
@@ -41,34 +43,16 @@ fn resolve(action: &Action, output: &ModuleOutput) -> Result<Decision, String> {
             site_id,
             spec,
             ..
-        } => {
-            if !output.effects.is_empty() {
-                return Err("factory module output must not contain effects".into());
+        } => match resolve_factory_build_output(spec, output)? {
+            FactoryBuildModuleOutcome::Rejected(reason) => Ok(Decision::Rejected(reason)),
+            FactoryBuildModuleOutcome::CandidateSpec(spec) => {
+                Ok(Decision::Resolved(Action::BuildFactory {
+                    builder_agent_id: builder_agent_id.clone(),
+                    site_id: site_id.clone(),
+                    spec,
+                }))
             }
-            let decision: FactoryBuildDecision =
-                decode_emit(output, FACTORY_BUILD_DECISION_EMIT_KIND)?;
-            if !decision.accepted {
-                return Ok(Decision::Rejected(note(format!(
-                    "factory module denied: {}",
-                    decision
-                        .reject_reason
-                        .as_deref()
-                        .unwrap_or("build rejected")
-                ))));
-            }
-            let mut spec = spec.clone();
-            if !decision.consume.is_empty() {
-                spec.build_cost = decision.consume;
-            }
-            if decision.duration_ticks > 0 {
-                spec.build_time_ticks = decision.duration_ticks;
-            }
-            Ok(Decision::Resolved(Action::BuildFactory {
-                builder_agent_id: builder_agent_id.clone(),
-                site_id: site_id.clone(),
-                spec,
-            }))
-        }
+        },
         Action::ValidateProductWithModule {
             requester_agent_id,
             module_id,
