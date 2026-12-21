@@ -207,3 +207,38 @@ fn read_argument(
     *offset = end;
     Ok(value)
 }
+
+pub(crate) fn is_lower_hex_32(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+pub(crate) fn validate_lease_token(token: &str) -> Result<(), BftSignerErrorV3> {
+    if !is_lower_hex_32(token) {
+        return Err(invalid("BFT V3 lease token is noncanonical"));
+    }
+    Ok(())
+}
+
+pub(crate) fn random_nonce_hex(
+    io_label: &'static str,
+    unsupported_msg: &'static str,
+) -> Result<String, BftSignerErrorV3> {
+    #[cfg(unix)]
+    {
+        let _ = unsupported_msg;
+        use std::io::Read;
+        let mut bytes = [0u8; 32];
+        std::fs::File::open("/dev/urandom")
+            .and_then(|mut file| file.read_exact(&mut bytes))
+            .map_err(|error| invalid(format!("{io_label}: {error}")))?;
+        Ok(hex::encode(bytes))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = io_label;
+        Err(invalid(unsupported_msg))
+    }
+}
