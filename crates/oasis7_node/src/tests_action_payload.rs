@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
 use ed25519_dalek::{Signature, Signer, SigningKey};
-use oasis7_distfs::{
+use oasis7_distfs_feedback::{
     FeedbackCreateRequest, public_key_hex_from_signing_key_hex, sign_feedback_create_request,
 };
 use serde::{Deserialize, Serialize};

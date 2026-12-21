@@ -66,7 +66,7 @@ pub mod starter_cognitive_folding;
 
 /// Independent Game Client evidence specialized for the authoritative value schema.
 pub type VerifiedWorldView =
-    oasis7_game_client::verified_world_view::VerifiedWorldView<WorldServiceProjection>;
+    oasis7_game_client_formal::verified_world_view::VerifiedWorldView<WorldServiceProjection>;
 
 #[cfg(test)]
 mod codec_tests;

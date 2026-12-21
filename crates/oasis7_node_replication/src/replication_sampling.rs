@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use oasis7_distfs::{StorageChallengeProbeConfig, StorageChallengeProbeReport};
+use oasis7_cas::{StorageChallengeProbeConfig, StorageChallengeProbeReport};
 
 use crate::NodeError;
 

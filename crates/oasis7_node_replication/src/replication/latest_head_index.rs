@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use oasis7_distfs::blake3_hex;
+use oasis7_cas::blake3_hex;
 use serde::{Deserialize, Serialize};
 
 use super::commit_retention::{

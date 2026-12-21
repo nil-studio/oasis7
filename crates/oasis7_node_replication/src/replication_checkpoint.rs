@@ -1,4 +1,4 @@
-use oasis7_distfs::{
+use oasis7_cas::{
     BlobStore as _, apply_replication_record, blake3_hex, build_replication_record_with_epoch,
 };
 
@@ -63,7 +63,7 @@ impl ReplicationRuntime {
                 ),
             });
         }
-        let actual_manifest_hash = oasis7_distfs::blake3_hex(manifest_json.as_slice());
+        let actual_manifest_hash = oasis7_cas::blake3_hex(manifest_json.as_slice());
         if actual_manifest_hash != descriptor.manifest_ref {
             return Err(NodeError::Replication {
                 reason: format!(
@@ -87,7 +87,7 @@ impl ReplicationRuntime {
                     ),
                 });
             }
-            let actual_hash = oasis7_distfs::blake3_hex(bytes.as_slice());
+            let actual_hash = oasis7_cas::blake3_hex(bytes.as_slice());
             if actual_hash != blob_ref.content_hash {
                 return Err(NodeError::Replication {
                     reason: format!(

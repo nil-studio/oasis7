@@ -867,7 +867,7 @@ mod tests {
                 version: 1,
                 world_id: "w".to_string(),
                 node_id: "node-a".to_string(),
-                record: oasis7_distfs::FileReplicationRecord {
+                record: oasis7_cas::FileReplicationRecord {
                     world_id: "w".to_string(),
                     writer_id: "writer-a".to_string(),
                     writer_epoch: 1,

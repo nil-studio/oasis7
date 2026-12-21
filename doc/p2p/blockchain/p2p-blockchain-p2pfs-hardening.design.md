@@ -34,7 +34,7 @@
 - `crates/oasis7_consensus_membership/src/ed25519_signer_policy.rs`
 - `crates/oasis7_consensus_membership/src/membership_logic.rs`
 - `crates/oasis7_consensus/src/sequencer_mainloop.rs`
-- `crates/oasis7_distfs/src/replication.rs`
+- `crates/oasis7_cas/src/replication.rs`
 
 ## 历史演进
 
@@ -86,4 +86,4 @@
 
 - [startup reconcile](../../../crates/oasis7_chain_runtime/src/host/startup_reconcile.rs)：`startup_reconcile_advances_stale_pos_state_from_execution_latest`、`startup_reconcile_skips_legacy_latest_without_node_block_hash`、`startup_reconcile_ignores_foreign_world_latest`。缺失/损坏/不可读状态的完整运行证据仍缺，不能用这三个断言代签。
 - [signature](../../../crates/oasis7_consensus_membership/src/signature.rs)：HMAC/ed25519 action/head roundtrip 与 tampered action；[公钥规范化](../../../crates/oasis7_consensus_membership/src/ed25519_signer_policy.rs) 的重复规范化公钥拒绝；[membership](../../../crates/oasis7_consensus_membership/src/membership_tests.rs) 的 keyring roundtrip、unsigned default restore、unaccepted public key、HMAC-with-required-public-key 拒绝；[restore authentication matrix](../../../crates/oasis7_consensus_membership/src/membership_restore_auth_tests.rs) 的 `membership_restore_authentication_policy_matrix` 组合检查四种认证约束、签名/篡改、缺 verifier/有效 signer/有效或空 keyring，并核对拒绝 audit 与 membership/history 不变。
-- [replication](../../../crates/oasis7_distfs/src/replication.rs)：`apply_replication_record_hash_mismatch_does_not_mutate_guard`、`apply_replication_record_write_failure_does_not_mutate_guard`、`replay_replication_records_restores_files_in_order`，以及 epoch/sequence/writer 切换断言。fetch 鉴权、网络饱和与真实故障恢复需要各自额外证据，不由这些局部断言证明。
+- [replication](../../../crates/oasis7_cas/src/replication.rs)：`apply_replication_record_hash_mismatch_does_not_mutate_guard`、`apply_replication_record_write_failure_does_not_mutate_guard`、`replay_replication_records_restores_files_in_order`，以及 epoch/sequence/writer 切换断言。fetch 鉴权、网络饱和与真实故障恢复需要各自额外证据，不由这些局部断言证明。

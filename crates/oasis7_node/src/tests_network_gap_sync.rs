@@ -633,7 +633,7 @@ fn runtime_network_replication_gap_sync_fetch_commit_cache_still_enforces_lane_a
             version: 1,
             world_id: world_id.to_string(),
             node_id: "node-a".to_string(),
-            record: oasis7_distfs::FileReplicationRecord {
+            record: oasis7_cas::FileReplicationRecord {
                 world_id: world_id.to_string(),
                 writer_id: "writer-a".to_string(),
                 writer_epoch: 1,

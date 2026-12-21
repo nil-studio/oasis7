@@ -333,8 +333,7 @@ impl ReplicationRuntime {
                         }
                     })?;
                 verify_replication_message_signature(&message)?;
-                if oasis7_distfs::blake3_hex(message.payload.as_slice())
-                    != message.record.content_hash
+                if oasis7_cas::blake3_hex(message.payload.as_slice()) != message.record.content_hash
                     || message.world_id != message.record.world_id
                     || message.record.writer_id
                         != message.public_key_hex.clone().unwrap_or_default()

@@ -1,21 +1,25 @@
 //! World projection specialization of the independent client proof consumer.
-pub use oasis7_game_client::formal_read::{
+pub use oasis7_game_client_formal::formal_read::{
     FormalNormalDurableSetReadStepV1, FormalReadCheckpointV2, FormalReadFencingEvidenceV1,
     FormalReadHistoryPageV1, FormalReadHistoryV1, FormalReadOriginQualificationV2,
     FormalReadProjection, FormalReadReplayCursorV1, FormalReadStepV1, FormalRecoveryReadStepV1,
     MAX_FORMAL_HISTORY_STEPS,
 };
 pub type FormalReadVerifier =
-    oasis7_game_client::formal_read::FormalReadVerifier<crate::WorldServiceProjection>;
+    oasis7_game_client_formal::formal_read::FormalReadVerifier<crate::WorldServiceProjection>;
 pub type VerifiedFormalProjectionV1 =
-    oasis7_game_client::formal_read::VerifiedFormalProjectionV1<crate::WorldServiceProjection>;
+    oasis7_game_client_formal::formal_read::VerifiedFormalProjectionV1<
+        crate::WorldServiceProjection,
+    >;
 
-impl oasis7_game_client::world_service_client::ProviderProjection
+impl oasis7_game_client_formal::world_service_client::ProviderProjection
     for crate::WorldServiceProjection
 {
 }
 
-impl oasis7_game_client::formal_read::FormalReadProjection for crate::WorldServiceProjection {
+impl oasis7_game_client_formal::formal_read::FormalReadProjection
+    for crate::WorldServiceProjection
+{
     fn decode_signed_view_response(
         bytes: &[u8],
     ) -> Result<
@@ -89,11 +93,12 @@ impl oasis7_game_client::formal_read::FormalReadProjection for crate::WorldServi
     }
     fn verify_changes_page(
         verifier: &mut FormalReadVerifier,
-        source: &oasis7_game_client::formal_business::VerifiedFormalChangesCursorV1,
+        source: &oasis7_game_client_formal::formal_business::VerifiedFormalChangesCursorV1,
         read_authority_digest: &str,
         page: &crate::codec::ChangesPage,
         reader_public_key: &str,
-    ) -> Result<oasis7_game_client::formal_business::VerifiedFormalChangesPageV1, String> {
+    ) -> Result<oasis7_game_client_formal::formal_business::VerifiedFormalChangesPageV1, String>
+    {
         verify_changes_page(
             verifier,
             source,
@@ -200,12 +205,12 @@ pub fn verify_view(
 /// Concrete Changes specialization delegates to the unique shared proof consumer.
 pub fn verify_changes_page(
     verifier: &mut FormalReadVerifier,
-    source: &oasis7_game_client::formal_business::VerifiedFormalChangesCursorV1,
+    source: &oasis7_game_client_formal::formal_business::VerifiedFormalChangesCursorV1,
     read_authority_digest: &str,
     page: &crate::codec::ChangesPage,
     reader_public_key: &str,
-) -> Result<oasis7_game_client::formal_business::VerifiedFormalChangesPageV1, String> {
-    oasis7_game_client::formal_business::verify_formal_changes_page(
+) -> Result<oasis7_game_client_formal::formal_business::VerifiedFormalChangesPageV1, String> {
+    oasis7_game_client_formal::formal_business::verify_formal_changes_page(
         verifier,
         source,
         read_authority_digest,

@@ -670,7 +670,7 @@ impl PosNodeEngine {
                     ),
                 });
             }
-            let actual_hash = oasis7_distfs::blake3_hex(bytes.as_slice());
+            let actual_hash = oasis7_cas::blake3_hex(bytes.as_slice());
             if actual_hash != *content_hash {
                 return Err(NodeError::Replication {
                     reason: format!(

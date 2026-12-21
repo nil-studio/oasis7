@@ -133,7 +133,7 @@ impl PosNodeEngine {
         let vote = CheckpointLineageVoteV1 {
             validator_id: self.local_validator_id.clone(),
             signature_scheme: "ed25519".to_string(),
-            signature_evidence_hash: oasis7_distfs::blake3_hex(payload.as_slice()),
+            signature_evidence_hash: oasis7_cas::blake3_hex(payload.as_slice()),
             signature_hex: signer.sign_domain_payload(payload.as_slice()),
         };
         envelope.votes = vec![vote.clone()];
@@ -195,8 +195,7 @@ impl PosNodeEngine {
                 continue;
             }
             if crate::replication::verify_replication_message_signature(&message).is_err()
-                || oasis7_distfs::blake3_hex(message.payload.as_slice())
-                    != message.record.content_hash
+                || oasis7_cas::blake3_hex(message.payload.as_slice()) != message.record.content_hash
             {
                 continue;
             }
