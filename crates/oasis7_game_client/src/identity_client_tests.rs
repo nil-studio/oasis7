@@ -166,7 +166,7 @@ fn client_recomputes_every_trusted_challenge_binding_before_signing() {
         bad["options"][field] = value;
         assert_identity_client_err(
             client.proof(&bad, NativeIdentityPurposeV1::Register, http::now_ms()),
-            &format!("{field}"),
+            &format!("case {field}"),
         );
     }
 }
