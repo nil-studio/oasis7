@@ -18,7 +18,9 @@ use oasis7_wasm_abi::{
     CanonicalCborWorkV1, ModuleArtifactIdentity,
     rule_plan::{RuleHashV1, RuleWireBoundsV1},
 };
-use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+use oasis7_wasm_executor::bounded_worker::{
+    BoundedWorkerObservationSnapshotV1, WorkerExecutableV1, WorkerLimitsV1,
+};
 use oasis7_wasm_orchestrator::LogicalUsage;
 use oasis7_world_state::control_page_cbor::{ControlBudgetFloor, ControlPageContext};
 use std::{
@@ -475,8 +477,48 @@ pub(super) struct WearProgress {
     pub(super) end_to_end_ns: Vec<u64>,
 }
 
+// Keep per-tick observations aligned with samples_ns. Snapshot after the
+// timed work, outside the latency interval but inside the throughput window.
+#[derive(Debug, Clone, serde::Serialize)]
+pub(super) struct WorkerTick {
+    calls: u64,
+    spawns: u64,
+    request_bytes: u64,
+    response_bytes: u64,
+    prepare_ns: u64,
+    wait_and_verify_ns: u64,
+}
+
+pub(super) struct WorkerTrace {
+    previous: BoundedWorkerObservationSnapshotV1,
+    pub(super) ticks: Vec<WorkerTick>,
+}
+
+impl WorkerTrace {
+    pub(super) fn new(count: u64) -> Self {
+        Self {
+            previous: BoundedWorkerObservationSnapshotV1::default(),
+            ticks: Vec::with_capacity(count as usize),
+        }
+    }
+
+    pub(super) fn record(&mut self, snapshot: BoundedWorkerObservationSnapshotV1) {
+        let d = snapshot.saturating_delta_since(&self.previous);
+        self.previous = snapshot;
+        self.ticks.push(WorkerTick {
+            calls: d.completed_calls,
+            spawns: d.spawns_succeeded,
+            request_bytes: d.request_wire_bytes,
+            response_bytes: d.response_wire_bytes,
+            prepare_ns: d.prepare_stage_ns,
+            wait_and_verify_ns: d.wait_and_verify_stage_ns,
+        });
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub(super) struct BenchScenarioJson {
+    pub(super) worker_ticks: Vec<WorkerTick>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) wear_progress: Option<WearProgress>,
     pub(super) scenario_id: String,

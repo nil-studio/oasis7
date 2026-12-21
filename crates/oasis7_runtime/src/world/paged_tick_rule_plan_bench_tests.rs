@@ -139,7 +139,36 @@ fn smoke_rule_plan_bench_verifies_four_mode_parity_and_json_schema() {
     let arr = parsed["scenarios"].as_array().unwrap();
     assert!(arr.len() >= 20);
     assert_eq!(arr[0]["state_progression"], "fixed_snapshot_shadow_tick");
+    for scenario in arr {
+        let ticks = scenario["worker_ticks"].as_array().unwrap();
+        assert_eq!(
+            ticks.len(),
+            scenario["samples_ns"].as_array().unwrap().len()
+        );
+        for (key, total) in [
+            ("calls", "worker_calls"),
+            ("spawns", "worker_spawns"),
+            ("request_bytes", "request_wire_bytes"),
+            ("response_bytes", "response_wire_bytes"),
+        ] {
+            assert_eq!(
+                ticks.iter().map(|t| t[key].as_u64().unwrap()).sum::<u64>(),
+                scenario[total].as_u64().unwrap()
+            );
+        }
+        if scenario["row_count"] == 0 {
+            for tick in ticks {
+                assert_eq!(tick["prepare_ns"], 0);
+                assert_eq!(tick["wait_and_verify_ns"], 0);
+            }
+        }
+    }
     let last = arr.last().unwrap();
+    for tick in last["worker_ticks"].as_array().unwrap() {
+        assert!(tick["spawns"].as_u64().unwrap() >= 2);
+        assert!(tick["prepare_ns"].as_u64().unwrap() > 0);
+        assert!(tick["wait_and_verify_ns"].as_u64().unwrap() > 0);
+    }
     assert_eq!(last["state_progression"], "advancing_committed_state");
     assert_eq!(last["pending_fifo_backlog_after"], 0);
     let progress = &last["wear_progress"];

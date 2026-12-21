@@ -22,6 +22,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[path = "rule_plan_worker_stages.rs"]
+mod stages;
+pub use stages::{WorkerStageSummary, WorkerTick};
+
 pub const RULE_PLAN_BENCH_SCHEMA_V1: &str = "oasis7.rule_plan.full_tick_bench.v1";
 pub const RULE_PLAN_RELEASE_THRESHOLD_PROFILE_V1: &str =
     "oasis7.rule_plan.linux_x86_64_4core_spawned_worker.v1";
@@ -200,6 +204,8 @@ pub struct WearProgress {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RulePlanBenchScenarioInputV1 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_ticks: Option<Vec<WorkerTick>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wear_progress: Option<WearProgress>,
     pub scenario_id: String,
     pub workload_shape: String,
@@ -238,6 +244,8 @@ pub struct RulePlanFullTickBenchmarkReportV1 {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RulePlanScenarioSummaryV1 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_stages: Option<WorkerStageSummary>,
     /// End-to-end p50, p95 and p99 in ms, including FIFO submission and periodic GC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_to_end_ms: Option<[f64; 3]>,
@@ -603,6 +611,7 @@ pub fn summarize_rule_plan_benchmark(
         }
 
         summaries.push(RulePlanScenarioSummaryV1 {
+            worker_stages: stages::summarize(scenario)?,
             end_to_end_ms: wear_percentiles(scenario)?,
             scenario_id: scenario.scenario_id.clone(),
             workload_shape: scenario.workload_shape.clone(),
@@ -702,6 +711,7 @@ pub fn render_rule_plan_summary_markdown(summary: &RulePlanFullTickSummaryV1) ->
         summary.all_within_8604_512mib_envelope
     ));
 
+    stages::render(&mut out, &summary.scenarios);
     if summary.scenarios.iter().any(|s| s.end_to_end_ms.is_some()) {
         out.push_str(&format!("## Committed factory wear including submission and GC\n\n- `factory_wear_10000_pair_complete = {}` (coverage only, independent of release approval)\n\n",summary.factory_wear_10000_pair_complete));
         out.push_str("| Scenario | p50 (ms) | p95 (ms) | p99 (ms) |\n|---|---:|---:|---:|\n");
@@ -858,6 +868,7 @@ mod tests {
             environment: sample_env(),
             scenarios: vec![
                 RulePlanBenchScenarioInputV1 {
+                    worker_ticks: None,
                     wear_progress: None,
                     scenario_id: "steady_10k_native".into(),
                     workload_shape: "diamond_4".into(),
@@ -885,6 +896,7 @@ mod tests {
                     rss_checkpoints_1000_kib: ckpts.clone(),
                 },
                 RulePlanBenchScenarioInputV1 {
+                    worker_ticks: None,
                     wear_progress: None,
                     scenario_id: "steady_10k_wasm_1mod".into(),
                     workload_shape: "diamond_4".into(),
@@ -912,6 +924,7 @@ mod tests {
                     rss_checkpoints_1000_kib: ckpts,
                 },
                 RulePlanBenchScenarioInputV1 {
+                    worker_ticks: None,
                     wear_progress: None,
                     scenario_id: "batch_256_native".into(),
                     workload_shape: "diamond_4".into(),
@@ -939,6 +952,7 @@ mod tests {
                     rss_checkpoints_1000_kib: Vec::new(),
                 },
                 RulePlanBenchScenarioInputV1 {
+                    worker_ticks: None,
                     wear_progress: None,
                     scenario_id: "batch_256_serial_4".into(),
                     workload_shape: "diamond_4".into(),
@@ -1057,6 +1071,7 @@ mod tests {
                 state_root_after: "root".into(),
                 rss: sample_rss(10_000, 0),
                 rss_checkpoints_1000_kib: vec![10_000; ticks / 1000],
+                worker_ticks: None,
                 wear_progress: Some(WearProgress {
                     route: if wasm {
                         "paged_governed"
@@ -1080,6 +1095,52 @@ mod tests {
             schema: RULE_PLAN_BENCH_SCHEMA_V1.into(),
             environment: sample_env(),
             scenarios: scenarios.into(),
+        }
+    }
+
+    #[test]
+    fn worker_ticks_preserve_empty_batches_and_overlapping_intervals() {
+        let mut r = wear_report(2);
+        let summarize =
+            |r: &RulePlanFullTickBenchmarkReportV1| summarize_rule_plan_benchmark(r).unwrap();
+        assert!(summarize(&r).scenarios[1].worker_stages.is_none());
+        r.scenarios[0].worker_ticks = Some(vec![WorkerTick::default(); 2]);
+        let w = &mut r.scenarios[1];
+        w.worker_spawns = 4;
+        w.parallel_worker_spawns = 4;
+        w.worker_calls = 4;
+        w.request_wire_bytes = 120;
+        w.response_wire_bytes = 40;
+        w.worker_ticks = Some(
+            [1, 2]
+                .map(|i| WorkerTick {
+                    calls: 2,
+                    spawns: 2,
+                    request_bytes: 60,
+                    response_bytes: 20,
+                    prepare_ns: i * 100_000,
+                    wait_and_verify_ns: i * 900_000,
+                })
+                .into(),
+        );
+        let summary = summarize(&r);
+        let stage = |i: usize| summary.scenarios[i].worker_stages.as_ref().unwrap();
+        assert_eq!(stage(0).request_bytes_per_spawn, None);
+        assert_eq!(stage(1).request_bytes_per_spawn, Some(30.0));
+        assert_eq!(stage(1).spawns_per_tick, 2.0);
+        assert_eq!(stage(1).prepare_p95_ms, 0.2);
+        assert_eq!(stage(1).wait_and_verify_p95_ms, 1.8);
+        assert!(render_rule_plan_summary_markdown(&summary).contains("30.0 | 0.200 | 1.800"));
+        for mutation in 0..4 {
+            let mut bad = r.clone();
+            let ticks = bad.scenarios[1].worker_ticks.as_mut().unwrap();
+            match mutation {
+                0 => ticks.truncate(1),
+                1 => ticks[0].request_bytes += 1,
+                2 => ticks[1].spawns = u64::MAX,
+                _ => bad.scenarios[0].worker_ticks.as_mut().unwrap()[0].prepare_ns = 1,
+            }
+            assert!(summarize_rule_plan_benchmark(&bad).is_err());
         }
     }
 
