@@ -99,6 +99,77 @@ def native_package_partition_selection():
     }
 
 
+class RequiredLaneDriver(unittest.TestCase):
+    def test_shell_uses_the_policy_release_for_planned_and_unplanned_checks(self):
+        # Exercise the sourced driver, including partition validation and real
+        # required-args dispatch. Stub only the downstream Cargo/bundle work.
+        driver = '''
+set -euo pipefail
+source "$1/ci-tests.sh"
+driver_dir=$1; ci_python=$2; repo_root=$3; required_plan=$4; tier=required
+ordinary_partition=$5; OASIS7_CI_TEST_BUNDLE=fixture
+run_cargo() { echo "cargo $*"; }
+run() { echo "bundle $3"; }
+run_oasis7_required_tier_tests
+'''
+        root = HERE.parent
+        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+        plan = with_ordinary_contract(fast_execution_selection() | {
+            'source_sha': sha, 'tested_sha': sha, 'architecture': {'source': sha, 'tested': sha}})
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            current = work / 'current'
+            current.mkdir()
+            selection = work / 'selection with spaces.json'
+            selection.write_text(json.dumps(plan))
+            stale = work / 'oasis7-ci'
+            stale.write_text('''#!/bin/sh
+case "$1" in
+    --version) echo "oasis7-ci 0.0.0" ;;
+    execute-lane)
+        if [ "$2" = required-args ]; then echo stale >> "$CALLS"; exit 71; fi
+        exit 2 ;;
+    *) exit 1 ;;
+esac
+''')
+            stale.chmod(0o755)
+            calls = work / 'calls'
+            env = dict(os.environ, SOURCE_SHA=sha, OASIS7_CI_BIN=str(stale), CALLS=str(calls),
+                       PATH=str(work) + os.pathsep + os.environ['PATH'])
+
+            def check(path='', partition=''):
+                return subprocess.run(['bash', '-c', driver, 'fixture', str(HERE), sys.executable,
+                                       str(root), str(path), partition], cwd=current, env=env,
+                                      text=True, capture_output=True, timeout=30)
+
+            selected = check(selection, 'all')
+            self.assertEqual(selected.returncode, 0, selected.stderr)
+            self.assertEqual(selected.stdout.splitlines(), [
+                'cargo check -p oasis7_viewer_codec --lib --target wasm32-unknown-unknown --locked',
+                'bundle run'])
+            self.assertFalse(calls.exists())
+
+            # The matching relative override must stay bound to the probed
+            # executable even when a different release has the same PATH name.
+            wrapper = current / 'oasis7-ci'
+            wrapper.write_text('''#!/bin/sh
+if [ "$1" = execute-lane ] && [ "$2" = required-args ]; then echo current >> "$CALLS"; fi
+exec "$REAL_CI" "$@"
+''')
+            wrapper.chmod(0o755)
+            env.update(REAL_CI=str(artifacts._resolve_oasis7_ci_bin()), OASIS7_CI_BIN='./oasis7-ci')
+            full = check()
+            self.assertEqual(full.returncode, 0, full.stderr)
+            self.assertIn('-p oasis7_simulator', full.stdout)
+            self.assertEqual(calls.read_text().splitlines(), ['current'])
+
+            selection.write_text(json.dumps(plan | {'tested_sha': '0' * 40}))
+            rejected = check(selection, 'all')
+            self.assertEqual(rejected.returncode, 1, rejected.stderr)
+            self.assertIn('execution plan identity mismatch: tested', rejected.stderr)
+            self.assertEqual(rejected.stdout, '')
+
+
 class PrivateUnitTestSelection(unittest.TestCase):
     def selection(self):
         owner = 'oasis7_world_state'
