@@ -4,6 +4,7 @@ use super::{FrontData, TickFrame, agents::StagedIndustryStock, rule_frame::TickR
 use crate::world::industrial_factory_decision::{
     FactoryBuildModuleOutcome, resolve_factory_build_output,
 };
+use crate::world::industrial_product_decision::resolve_product_validation_output;
 use crate::world::{
     capability_authorization_command_stage::{
         RawCommandWorker,
@@ -11,8 +12,8 @@ use crate::world::{
         rule_phase::RulePhaseFailure,
     },
     economy::{
-        EconomyActionResolution as Decision, PRODUCT_VALIDATION_EMIT_KIND,
-        ProductValidationModuleCallRequest, RECIPE_EXECUTION_PLAN_EMIT_KIND, decode_emit,
+        EconomyActionResolution as Decision, ProductValidationModuleCallRequest,
+        RECIPE_EXECUTION_PLAN_EMIT_KIND, decode_emit,
     },
     paged_actions::PagedActionError,
 };
@@ -23,9 +24,7 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use oasis7_wasm_abi::{FactoryBuildRequest, MaterialStack};
-use oasis7_wasm_abi::{
-    ModuleOutput, ProductValidationDecision, RecipeExecutionPlan, RecipeExecutionRequest,
-};
+use oasis7_wasm_abi::{ModuleOutput, RecipeExecutionPlan, RecipeExecutionRequest};
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("industrial module preflight")
@@ -58,31 +57,7 @@ fn resolve(action: &Action, output: &ModuleOutput) -> Result<Decision, String> {
             module_id,
             stack,
             ..
-        } => {
-            if !output.effects.is_empty() {
-                return Err("product module output must not contain effects".into());
-            }
-            let decision: ProductValidationDecision =
-                decode_emit(output, PRODUCT_VALIDATION_EMIT_KIND)?;
-            if !decision.accepted {
-                let notes = if decision.notes.is_empty() {
-                    vec![format!("product module denied: {}", decision.product_id)]
-                } else {
-                    decision
-                        .notes
-                        .iter()
-                        .map(|note| format!("product module denied: {note}"))
-                        .collect()
-                };
-                return Ok(Decision::Rejected(RejectReason::RuleDenied { notes }));
-            }
-            Ok(Decision::Resolved(Action::ValidateProduct {
-                requester_agent_id: requester_agent_id.clone(),
-                module_id: module_id.clone(),
-                stack: stack.clone(),
-                decision,
-            }))
-        }
+        } => resolve_product_validation_output(requester_agent_id, module_id, stack, output),
         Action::ScheduleRecipeWithModule {
             requester_agent_id,
             factory_id,

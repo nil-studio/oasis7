@@ -345,26 +345,14 @@ impl World {
                     &request,
                     sandbox,
                 )?;
-                if !decision.accepted {
-                    let notes = if decision.notes.is_empty() {
-                        vec![format!("product module denied: {}", decision.product_id)]
-                    } else {
-                        decision
-                            .notes
-                            .iter()
-                            .map(|note| format!("product module denied: {note}"))
-                            .collect()
-                    };
-                    return Ok(EconomyActionResolution::Rejected(
-                        RejectReason::RuleDenied { notes },
-                    ));
-                }
-                Ok(EconomyActionResolution::Resolved(Action::ValidateProduct {
-                    requester_agent_id: requester_agent_id.clone(),
-                    module_id: module_id.clone(),
-                    stack: stack.clone(),
-                    decision,
-                }))
+                Ok(
+                    super::industrial_product_decision::interpret_product_validation_decision(
+                        requester_agent_id,
+                        module_id,
+                        stack,
+                        decision,
+                    ),
+                )
             }
             _ => Ok(EconomyActionResolution::Resolved(envelope.action.clone())),
         }
@@ -851,14 +839,10 @@ impl World {
         };
         let output =
             self.execute_economy_module_call(module_id, &trace_id, &wire_request, sandbox)?;
-        if !output.effects.is_empty() {
-            return self.economy_module_output_invalid(
-                module_id,
-                &trace_id,
-                "product module output must not contain effects",
-            );
+        match super::industrial_product_decision::decode_product_validation_decision(&output) {
+            Ok(decision) => Ok(decision),
+            Err(detail) => self.economy_module_output_invalid(module_id, &trace_id, &detail),
         }
-        self.extract_economy_emit(module_id, &trace_id, &output, PRODUCT_VALIDATION_EMIT_KIND)
     }
 
     pub(super) fn resolve_product_module_for_stack(&self, product_kind: &str) -> Option<String> {
