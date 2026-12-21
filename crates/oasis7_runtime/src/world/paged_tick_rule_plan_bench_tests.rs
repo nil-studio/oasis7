@@ -163,6 +163,37 @@ fn smoke_rule_plan_bench_verifies_four_mode_parity_and_json_schema() {
             }
         }
     }
+    for scenario in arr {
+        let factory = scenario["workload_shape"]
+            .as_str()
+            .unwrap()
+            .starts_with("factory_wear_");
+        if !factory {
+            assert!(scenario.get("host_ticks").is_none());
+            continue;
+        }
+        let host = scenario["host_ticks"].as_array().unwrap();
+        let worker = scenario["worker_ticks"].as_array().unwrap();
+        assert_eq!(host.len(), worker.len());
+        for (h, w) in host.iter().zip(worker) {
+            assert_eq!(h["batches"], w["calls"]);
+            assert_eq!(
+                h["sampled_work_calls"].as_u64().unwrap(),
+                h["preparation_work_calls"].as_u64().unwrap() / 1021
+            );
+            if w["calls"] == 0 {
+                assert_eq!(h["prepare_call_ns"], 0);
+                assert_eq!(h["preparation_work_calls"], 0);
+            } else {
+                assert!(h["prepare_call_ns"].as_u64().unwrap() > 0);
+                assert!(
+                    h["canonical_request_bytes"].as_u64().unwrap()
+                        > h["artifact_bytes"].as_u64().unwrap()
+                );
+                assert!(h["preparation_work_calls"].as_u64().unwrap() > 0);
+            }
+        }
+    }
     let last = arr.last().unwrap();
     for tick in last["worker_ticks"].as_array().unwrap() {
         assert!(tick["spawns"].as_u64().unwrap() >= 2);

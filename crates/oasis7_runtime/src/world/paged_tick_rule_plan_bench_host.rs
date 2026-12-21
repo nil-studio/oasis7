@@ -1,0 +1,160 @@
+//! Thread-local steady-tick observations for the serial factory-wear benchmark.
+//! Enabled only under the benchmark's test/test-support cfg. Stage intervals
+//! are disjoint. Callback samples are nested in batch preparation and must
+//! never be added to it. No counters feed into the budget or the receipts.
+
+use std::{cell::RefCell, marker::PhantomData, rc::Rc, time::Instant};
+
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub(in crate::world) struct HostTick {
+    pub(in crate::world) resolve_ns: u64,
+    pub(in crate::world) envelope_ns: u64,
+    pub(in crate::world) recheck_ns: u64,
+    pub(in crate::world) read_point_ns: u64,
+    pub(in crate::world) freeze_ns: u64,
+    pub(in crate::world) prepare_call_ns: u64,
+    pub(in crate::world) decode_ns: u64,
+    pub(in crate::world) stage_ns: u64,
+    pub(in crate::world) fifo_ns: u64,
+    pub(in crate::world) settle_ns: u64,
+    pub(in crate::world) output_ns: u64,
+    pub(in crate::world) commit_ns: u64,
+    batches: u64,
+    artifact_bytes: u64,
+    input_bytes: u64,
+    canonical_request_bytes: u64,
+    preparation_work_calls: u64,
+    preparation_reserves: u64,
+    sampled_work_calls: u64,
+    sampled_work_ns: u64,
+}
+
+thread_local! {
+    static ACTIVE: RefCell<Option<HostTick>> = const { RefCell::new(None) };
+}
+
+// Dropping a capture (including unwinding) clears this thread alone.
+pub(super) struct Capture(PhantomData<Rc<()>>);
+
+impl Capture {
+    pub(super) fn begin() -> Self {
+        ACTIVE.with_borrow_mut(|slot| {
+            assert!(slot.is_none(), "overlapping serial benchmark ticks");
+            *slot = Some(HostTick::default());
+        });
+        Self(PhantomData)
+    }
+
+    pub(super) fn finish(self) -> HostTick {
+        ACTIVE.take().expect("active benchmark tick")
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        ACTIVE.take();
+    }
+}
+
+#[must_use]
+pub(in crate::world) struct Span {
+    start: Instant,
+    field: fn(&mut HostTick) -> &mut u64,
+    _local: PhantomData<Rc<()>>,
+}
+
+impl Drop for Span {
+    fn drop(&mut self) {
+        let elapsed = self.start.elapsed().as_nanos() as u64;
+        ACTIVE.with_borrow_mut(|slot| {
+            if let Some(tick) = slot {
+                *(self.field)(tick) += elapsed;
+            }
+        });
+    }
+}
+
+pub(in crate::world) fn span(field: fn(&mut HostTick) -> &mut u64) -> Option<Span> {
+    ACTIVE.with_borrow(|slot| slot.is_some()).then(|| Span {
+        start: Instant::now(),
+        field,
+        _local: PhantomData,
+    })
+}
+
+pub(in crate::world) fn batch(artifact: usize, input: usize, canonical: u64) {
+    ACTIVE.with_borrow_mut(|slot| {
+        if let Some(tick) = slot {
+            tick.batches += 1;
+            tick.artifact_bytes += artifact as u64;
+            tick.input_bytes += input as u64;
+            tick.canonical_request_bytes += canonical;
+        }
+    });
+}
+
+pub(in crate::world) fn reserve() {
+    ACTIVE.with_borrow_mut(|slot| {
+        if let Some(tick) = slot {
+            tick.preparation_reserves += 1;
+        }
+    });
+}
+
+// Avoid two clock reads per CBOR work callback. The sparse sample includes
+// clock overhead and is diagnostic only, not an exact component duration.
+pub(in crate::world) fn sample_work() -> Option<Span> {
+    let sample = ACTIVE.with_borrow_mut(|slot| {
+        let tick = slot.as_mut()?;
+        tick.preparation_work_calls += 1;
+        if !tick.preparation_work_calls.is_multiple_of(1021) {
+            return None;
+        }
+        tick.sampled_work_calls += 1;
+        Some(())
+    });
+    sample?;
+    span(|t| &mut t.sampled_work_ns)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inactive_aborted_and_other_thread_samples_are_excluded() {
+        assert!(span(|t| &mut t.resolve_ns).is_none());
+        let aborted = Capture::begin();
+        batch(90, 10, 200);
+        drop(aborted);
+        let capture = Capture::begin();
+        std::thread::spawn(|| {
+            assert!(span(|t| &mut t.resolve_ns).is_none());
+            batch(1, 2, 3);
+        })
+        .join()
+        .unwrap();
+        for _ in 0..2 {
+            batch(90, 10, 200);
+            reserve();
+            for _ in 0..1021 {
+                drop(sample_work());
+            }
+        }
+        let tick = capture.finish();
+        assert_eq!((tick.batches, tick.preparation_reserves), (2, 2));
+        assert_eq!(
+            (
+                tick.artifact_bytes,
+                tick.input_bytes,
+                tick.canonical_request_bytes
+            ),
+            (180, 20, 400)
+        );
+        assert_eq!(
+            (tick.preparation_work_calls, tick.sampled_work_calls),
+            (2042, 2)
+        );
+        assert!(span(|t| &mut t.resolve_ns).is_none());
+    }
+}
