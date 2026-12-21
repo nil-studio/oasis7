@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import ExitStack, contextmanager
 import errno
+from functools import lru_cache
 import gzip
 import hashlib
 import io
@@ -436,8 +437,8 @@ _REAL_SYS_PLATFORM = sys.platform
 _SCRIPT_REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_SCOPE_PATH = Path(__file__).resolve().with_name('ci-required-scope.json')
 _DEFAULT_LOAD_SCOPE_CONFIG = _load_scope_config
-_OASIS7_CI_BIN_CACHE: dict[tuple[str, str], Path] = {}
-_TEST_BUNDLE_BIN_CACHE: dict[tuple[str, str, str], Path] = {}
+_OASIS7_CI_BIN_CACHE: dict[tuple[str, str, str, str], Path] = {}
+_TEST_BUNDLE_BIN_CACHE: dict[tuple[str, str, str, str], Path] = {}
 _TEST_BUNDLE_BIN_LOCK = threading.Lock()
 _LANE_SCRATCH_STATE: dict[str, object] = {'pid': None, 'dir': None, 'policy': None, 'scopes': {}}
 _FAST_PLAN_CACHE: dict[tuple[str, str], str | None] = {}
@@ -674,16 +675,49 @@ def _policy_ci_version(roots: list[Path]) -> str:
     return '1.5.0'
 
 
+@lru_cache(maxsize=32)
+def _cli_release(path: Path, identity: tuple[int, ...]) -> str:
+    # Re-probe when a shared runner replaces the executable at the same path.
+    with _REAL_SUBPROCESS_POPEN([str(path), '--version'], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True) as proc:
+        try:
+            out, _ = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            return ''
+        return out.strip() if proc.returncode == 0 else ''
+
+
+def _matches_policy_release(path: Path, version: str) -> bool:
+    # Older releases expose the same commands but emit incompatible partitions.
+    try:
+        info = path.stat()
+        if not stat.S_ISREG(info.st_mode) or not os.access(path, os.X_OK):
+            return False
+        identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        return _cli_release(path.absolute(), identity) == f'oasis7-ci {version}'
+    except (OSError, UnicodeError):
+        return False
+
+
+def _artifact_cli_paths() -> tuple[str, str]:
+    # Path("./oasis7-ci") loses the slash and would search PATH at execution.
+    explicit = os.environ.get('OASIS7_CI_BIN')
+    tmp = os.environ.get('RUNNER_TEMP') or _REAL_TEMPFILE_GETTEMPDIR()
+    return str(Path(explicit).absolute()) if explicit else '', str(Path(tmp).absolute())
+
+
 def _resolve_test_bundle_bin() -> Path:
-    env_val, runner_tmp = os.environ.get('OASIS7_CI_BIN', ''), os.environ.get('RUNNER_TEMP', '')
+    env_val, runner_tmp = _artifact_cli_paths()
     roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
     ci_ver = _policy_ci_version(roots)
     cache_key = (env_val, runner_tmp, str(_SCRIPT_REPO_ROOT), ci_ver)
     with _TEST_BUNDLE_BIN_LOCK:
         cached = _TEST_BUNDLE_BIN_CACHE.get(cache_key)
-        if cached is not None and cached.is_file() and os.access(cached, os.X_OK):
+        if cached is not None and _matches_policy_release(cached, ci_ver):
             return cached
-        temp_target_dir = Path(runner_tmp or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
+        temp_target_dir = Path(runner_tmp) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
         prebuilt_rel = ('third_party/oasis7-ci/bin/linux-x86_64/oasis7-ci'
                         if sys.platform == 'linux' and os.uname().machine in ('x86_64', 'amd64') else None)
         candidates = ([Path(env_val)] if env_val else []) + [
@@ -693,7 +727,7 @@ def _resolve_test_bundle_bin() -> Path:
             *(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug')),
         ]
         for cand in candidates:
-            if _is_usable_test_bundle_bin(cand):
+            if _is_usable_test_bundle_bin(cand) and _matches_policy_release(cand, ci_ver):
                 _TEST_BUNDLE_BIN_CACHE[cache_key] = cand
                 return cand
         cargo_bin, build_env = _resolve_real_cargo_and_env()
@@ -706,7 +740,7 @@ def _resolve_test_bundle_bin() -> Path:
                         '--manifest-path', str(manifest), '--target-dir', str(temp_target_dir),
                     ], env=build_env)
                     built = temp_target_dir / 'release/oasis7-ci'
-                    if rc != 0 or not _is_usable_test_bundle_bin(built):
+                    if rc != 0 or not _is_usable_test_bundle_bin(built) or not _matches_policy_release(built, ci_ver):
                         raise RuntimeError(f'failed to build oasis7-ci test-bundle binary: {err.strip()}')
                     _TEST_BUNDLE_BIN_CACHE[cache_key] = built
                     return built
@@ -714,21 +748,21 @@ def _resolve_test_bundle_bin() -> Path:
 
 
 def _resolve_oasis7_ci_bin() -> Path:
-    env_val = os.environ.get('OASIS7_CI_BIN', '')
+    env_val, runner_tmp = _artifact_cli_paths()
     roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
     ci_ver = _policy_ci_version(roots)
-    cache_key = (env_val, str(_SCRIPT_REPO_ROOT), ci_ver)
+    cache_key = (env_val, runner_tmp, str(_SCRIPT_REPO_ROOT), ci_ver)
     cached = _OASIS7_CI_BIN_CACHE.get(cache_key)
-    if cached is not None and cached.is_file():
+    if cached is not None and _matches_policy_release(cached, ci_ver):
         return cached
-    temp_target_dir = Path(os.environ.get('RUNNER_TEMP') or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
+    temp_target_dir = Path(runner_tmp) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
     candidates = ([Path(env_val)] if env_val else []) + [
         Path('/opt/oasis7-ci') / ci_ver / 'bin/oasis7-ci',
         temp_target_dir / 'release/oasis7-ci',
         *(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug')),
     ]
     for cand in candidates:
-        if _is_usable_oasis7_ci_bin(cand):
+        if _is_usable_oasis7_ci_bin(cand) and _matches_policy_release(cand, ci_ver):
             _OASIS7_CI_BIN_CACHE[cache_key] = cand
             return cand
     return _resolve_test_bundle_bin()

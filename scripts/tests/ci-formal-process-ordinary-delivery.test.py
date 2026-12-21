@@ -1770,6 +1770,48 @@ class OrdinaryRequiredTierLockArtifactTests(unittest.TestCase):
             artifacts.validate_ordinary_required_tier_features(leaked_requested, plan)
 
 
+    def test_artifact_commands_require_policy_release_even_with_matching_capabilities(self):
+        def install(path, version):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            replacement = path.with_suffix('.new')
+            replacement.write_text(
+                '#!/bin/sh\ncase "$1" in\n'
+                f'--version) echo "oasis7-ci {version}";;\n'
+                'execute-lane) echo "execute-lane requires a subcommand" >&2; exit 2;;\n'
+                'test-bundle) exit 0;;\n'
+                'cache-archive) echo "--root <dir> is required" >&2; exit 2;;\n'
+                '*) exit 1;;\nesac\n',
+                encoding='utf-8',
+            )
+            replacement.chmod(0o755)
+            replacement.replace(path)
+
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            policy = '9.8.7'
+            explicit = root / 'oasis7-ci'
+            on_path = root / 'bin' / 'oasis7-ci'
+            install(on_path, '1.3.0')
+            stack.callback(os.chdir, Path.cwd())
+            os.chdir(root)
+            fallback = root / f'oasis7-ci-{policy}-{artifacts._REAL_GETUID()}/release/oasis7-ci'
+            install(explicit, '1.3.0')
+            install(fallback, policy)
+            stack.enter_context(patch.dict(os.environ, OASIS7_CI_BIN='./oasis7-ci', RUNNER_TEMP=tmp,
+                                          PATH=str(on_path.parent) + os.pathsep + os.environ['PATH']))
+            stack.enter_context(patch.object(artifacts, '_policy_ci_version', return_value=policy))
+            stack.enter_context(patch.dict(artifacts._OASIS7_CI_BIN_CACHE, clear=True))
+            stack.enter_context(patch.dict(artifacts._TEST_BUNDLE_BIN_CACHE, clear=True))
+            self.assertTrue(artifacts._is_usable_oasis7_ci_bin(explicit))
+            self.assertTrue(artifacts._is_usable_test_bundle_bin(explicit))
+            for resolve in (artifacts._resolve_oasis7_ci_bin, artifacts._resolve_test_bundle_bin):
+                self.assertEqual(resolve(), fallback)
+            # Reusing a pathname must not preserve a stale version decision.
+            install(explicit, policy)
+            install(fallback, '1.4.0')
+            for resolve in (artifacts._resolve_oasis7_ci_bin, artifacts._resolve_test_bundle_bin):
+                self.assertEqual(resolve(), explicit)
+
     def test_resolve_oasis7_ci_bin_rejects_legacy_binaries_without_execute_lane(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
