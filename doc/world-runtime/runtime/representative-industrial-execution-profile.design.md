@@ -2,7 +2,7 @@
 
 - 状态：目标设计提议；RIE-IRON-1/v1 的样本参数、有限终端用途与组合策略待本 PR owner 采纳。本文是可编辑档案源，不是已签发的世界配置、runtime DTO、运行报告或全链能力声明。
 - Owner：runtime_engineer；协作：gameplay_designer、M4 工业/物流/批次 owner、配方准入 owner、viewer_engineer、agent_engineer、qa_engineer。审读基线：nil-studio/oasis7@37f7719f6a68b23c6f8f6632571d82ce33a1b4e6。
-- 上游：[root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117。玩家政策：[代表性 walkthrough](../../game/gameplay/gameplay-industrial-representative-execution-walkthrough.prd.md#representative-profile-policy)。方法：[专用手册](../../testing/manual/representative-industrial-execution-profile.manual.md#rie-m01)。
+- 上游：[root-sc28-profile][r1]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117。玩家政策：[代表性 walkthrough](../../game/gameplay/gameplay-industrial-representative-execution-walkthrough.prd.md#representative-profile-policy)。方法：[专用手册][r2]。
 
 ## 1. 问题、目标与非目标
 
@@ -18,17 +18,17 @@
 
 | 上游 requirement / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | 同一候选的完整工厂、两输入、有限物流、量子、电力、bundle 与用途档案 | [RI-01 具体档案](#rie-profile) | 原配方、工厂、M4 与 finality authority | 不新增目录、质量算法或全局经济默认值 |
-| [root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | 正常链、玩家取舍、两种完成边界、稳定与三入口同义 | [RI-02 正常与完成](#rie-completion) | 原生产/物流/终端 writer、canonical 稳定判据和消费者 | 不以生产、到货或文本投影代签终端、真实体验 |
-| [root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | 输入、容量、电力、mandatory 输出及终端失败；幂等、恢复与因果切换 | [RI-03 失败恢复](#rie-recovery) | 原工作图处置、ExecutionTransaction、G1 持久提交 | 不授予原 profile 未支持的退款、返工或迁移 |
-| [root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | required 与 full 组合方法、三阶段、分支、切换和跨窗口 lineage | [RI-04 组合扩展](#rie-full) | QA、原生后继配方和有界读取 | 方法不是现成自动化或运行通过；不接收其他 SC 全部义务 |
+| [root-sc28-profile][r1]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | 同一候选的完整工厂、两输入、有限物流、量子、电力、bundle 与用途档案 | [RI-01 具体档案][r3] | 原配方、工厂、M4 与 finality authority | 不新增目录、质量算法或全局经济默认值 |
+| [root-sc28-profile][r1]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | 正常链、玩家取舍、两种完成边界、稳定与三入口同义 | [RI-02 正常与完成][r4] | 原生产/物流/终端 writer、canonical 稳定判据和消费者 | 不以生产、到货或文本投影代签终端、真实体验 |
+| [root-sc28-profile][r1]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | 输入、容量、电力、mandatory 输出及终端失败；幂等、恢复与因果切换 | [RI-03 失败恢复][r5] | 原工作图处置、ExecutionTransaction、G1 持久提交 | 不授予原 profile 未支持的退款、返工或迁移 |
+| [root-sc28-profile][r1]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | required 与 full 组合方法、三阶段、分支、切换和跨窗口 lineage | [RI-04 组合扩展](#rie-full) | QA、原生后继配方和有界读取 | 方法不是现成自动化或运行通过；不接收其他 SC 全部义务 |
 
 ## 3. 当前源码事实、目标接缝与证据边界
 
 | 已核入口 | 本例可复用的事实 | 尚需按本设计接通的组合 |
 | --- | --- | --- |
 | [recipe catalog](../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs)、[duration](../../../crates/oasis7_agent_api/src/world_quote/duration.rs)、[factory catalog](../../../crates/oasis7_agent_api/src/world_quote/factory_catalog.rs) | 精确原生 recipe ID、整数批次、4 ore + 1 fuel → 3 iron + 1 slag、8E、基准 1 tick；Smelter 的 tags、slots、throughput 与维护字段 | 所选工厂真实建成/owner/ledger/当前配方准入必须从同一权威切点绑定；源码目录不是世界内许可 |
-| [qualified import/root admission](../../../crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs)、[StartRoot](../../../crates/oasis7_world_state/src/world_rules/industrial_work_start.rs) | 原证明导入扣普通余额并增加共享 escrow；root 固定输入 baseline 和各输出有限容量；StartRoot 从准确 parents 消费后桥接原生产 | 完整 profile 准入、原工作图初始 parent binding 与同候选读面需组合；当前 AcceptRoot 的空 parents 不自动成为齐套，不能通过测试直接改状态冒充正式绑定 |
+| [qualified import/root admission][r6]、[StartRoot](../../../crates/oasis7_world_state/src/world_rules/industrial_work_start.rs) | 原证明导入扣普通余额并增加共享 escrow；root 固定输入 baseline 和各输出有限容量；StartRoot 从准确 parents 消费后桥接原生产 | 完整 profile 准入、原工作图初始 parent binding 与同候选读面需组合；当前 AcceptRoot 的空 parents 不自动成为齐套，不能通过测试直接改状态冒充正式绑定 |
 | [原物流](../../../crates/oasis7_runtime/src/world/logistics.rs)、[transit reducer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs) | 显式路线的损耗、时长、运费、容量、源扣减和到达结算 | 普通 TransferMaterial 不运输工业 escrow lot；本例先普通调运、后导入。目标 terminal capacity/用途要进入原接收事务，不能由普通 arrival 代签 |
 | [原工作图有限终端](industrial-work-graph-and-recipe-lifecycle.design.md#industrial-backpressure-terminal) | owner-bound 有限存储、独立 terminal obligation、matching settlement、失败保留义务已有目标合同 | 本例选定 owner 库存接收用途和全 writer 容量准入；没有同名现成 endpoint 的声明 |
 | [recipe lifecycle](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs)、[module metering](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs) | 原实际生产、产品验证与模块费用仍是 owning writer | 本档案不能使缺验证器、缺资金或未知结果的 job 自动完成；实际费用/receipt 必须来自同次执行 |
@@ -195,7 +195,7 @@ profile启用要求生产者、正式接受、原写事务、全writer容量/hol
 
 ## 9. 质量、容量与交付物
 
-唯一可编辑档案为本文件§4与full扩展；玩家用途源在walkthrough，Viewer只消费。本设计、[方法源](../../testing/manual/representative-industrial-execution-profile.manual.md#rie-m01)和对应文本表示共同交付；不另做截图冒充可编辑原件，不要求为未开放动作生产正式美术资产。更新材料/配方/路线或终端选择须递增profile版本、重新算守恒与预算、同步三入口样本和方法，旧证据保持原版本。
+唯一可编辑档案为本文件§4与full扩展；玩家用途源在walkthrough，Viewer只消费。本设计、[方法源][r2]和对应文本表示共同交付；不另做截图冒充可编辑原件，不要求为未开放动作生产正式美术资产。更新材料/配方/路线或终端选择须递增profile版本、重新算守恒与预算、同步三入口样本和方法，旧证据保持原版本。
 
 每个基础profile限制1个pending root、2个input parents、2个branches、2个先后物流job、1个terminal义务；扩展profile限制3个生产stage、8个parents、8个branches、4个物流job、3个terminal/保留义务。完整读取按原有界接口分页并验证范围/终结标记，不能取前N伪称完整，超过该声明范围需新profile而非无限扫描。历史/closed receipt归档仍需保留唯一消费证明；不能为节约记录驱逐未结义务。
 
@@ -217,7 +217,7 @@ full不是只把基础样本多跑一次。本节提议扩展 RIE-IRON-GEAR-MOTO
 
 扩展沿§4.3逐stage导入和绑定：每个材料使用 rie-full-<material>-spec/v1、rie-full-<material>-qualified/v1 及 owner-A-at-<I或J>/v1 的本profile正式baseline，各lot到达后独立签发；escrow cap分别按本stage完整量（ore8/fuel2、iron4、gear2/wire3/hardware1），前三次stage共6个独立parent，不跨stage复用input sink。stage1 iron分配4+2要有原parent-linked child数量/索引，若实现不支持受权拆分就不能激活该full profile。
 
-扩展A仍起始64E，业务总额为输入运费10 + iron生产16 + I→J运费4 + gear生产8 + motor生产7 + J→T运费1 = 46E。V仍64E/128Data，绑定精确iron与 [motor validator](../../../crates/oasis7_builtin_wasm_modules/m4_product_component_motor_mk1/src/lib.rs) artifact/manifest；stack分别6≤500、1≤128，正常各调用1次，每次完整输入≤4096，合计preflight≤8E/20Data，actual4E/≤12Data。gear与slag的此版validation policy明示not_required且完整registry无适用fallback；不能把缺profile或缺payer当正例。motor新增hardware1从原[bootstrap product policy](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs)与[effective consume](../../../crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs)复算，不新增维护公式。
+扩展A仍起始64E，业务总额为输入运费10 + iron生产16 + I→J运费4 + gear生产8 + motor生产7 + J→T运费1 = 46E。V仍64E/128Data，绑定精确iron与 [motor validator](../../../crates/oasis7_builtin_wasm_modules/m4_product_component_motor_mk1/src/lib.rs) artifact/manifest；stack分别6≤500、1≤128，正常各调用1次，每次完整输入≤4096，合计preflight≤8E/20Data，actual4E/≤12Data。gear与slag的此版validation policy明示not_required且完整registry无适用fallback；不能把缺profile或缺payer当正例。motor新增hardware1从原[bootstrap product policy](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs)与[effective consume][r6]复算，不新增维护公式。
 
 扩展正常观察上限128tick；每厂最大耐久折旧256000ppm、剩余至少744000，实际负载逐tick记录。仍须正向核查原背景writer、零额外材料/E/Data delta、无其他pending或订阅调用；满足时独立预期A18E、V60E/Data按实际字节、L收15E。该上限不延长任何proof有效期或变成hard SLA；配置/loss/费用/权限漂移则保持失败，不补货、挪时或改用基础iron参数。
 
@@ -229,10 +229,10 @@ full方法在stage1未sink、stage1 WIP、edge1 transit、J buffer、terminal_pe
 
 | 上游 requirement / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 必须观察的结果 | 验证方法 | 证据与产物 | 当前限制 |
 | --- | --- | --- | --- | --- | --- |
-| [root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | [RI-01 具体档案](#rie-profile) | 同candidate完整事实、真实proof与预算、两输入及损耗守恒 | [RIE-M01](../../testing/manual/representative-industrial-execution-profile.manual.md#rie-m01) | 固定配置源、来源/authority清单、逐项独立算例 | 静态核对不生成有效签名或正式世界来源 |
-| [root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | [RI-02 正常与完成](#rie-completion) | P/T完成边界、once物理/接收分离、稳定不越级、三入口同义 | [RIE-M02](../../testing/manual/representative-industrial-execution-profile.manual.md#rie-m02) | 两独立同初态正常链、每边界receipt和授权读面 | 当前无组合运行/真人证据 |
-| [root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | [RI-03 失败恢复](#rie-recovery) | 首sink前拒绝、既有义务守恒、G1全World隔离、恢复不复制 | [RIE-M03](../../testing/manual/representative-industrial-execution-profile.manual.md#rie-m03) | 单变量反例、故障切点、不中断对照与replay闭包 | 只有原capability实际支持的动作才可执行 |
-| [root-sc28-profile](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile)；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | [RI-04 组合扩展](#rie-full) | 三stage/多分支、共享容量、cutover、跨窗口lineage与人类理解 | [RIE-M04](../../testing/manual/representative-industrial-execution-profile.manual.md#rie-m04) | full配置、完整结果包、实际环境/成本/介入与未覆盖 | 不以文档设计、模型模拟或其他SC成果代签真实full |
+| [root-sc28-profile][r1]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | [RI-01 具体档案][r3] | 同candidate完整事实、真实proof与预算、两输入及损耗守恒 | [RIE-M01][r2] | 固定配置源、来源/authority清单、逐项独立算例 | 静态核对不生成有效签名或正式世界来源 |
+| [root-sc28-profile][r1]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | [RI-02 正常与完成][r4] | P/T完成边界、once物理/接收分离、稳定不越级、三入口同义 | [RIE-M02](../../testing/manual/representative-industrial-execution-profile.manual.md#rie-m02) | 两独立同初态正常链、每边界receipt和授权读面 | 当前无组合运行/真人证据 |
+| [root-sc28-profile][r1]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | [RI-03 失败恢复][r5] | 首sink前拒绝、既有义务守恒、G1全World隔离、恢复不复制 | [RIE-M03](../../testing/manual/representative-industrial-execution-profile.manual.md#rie-m03) | 单变量反例、故障切点、不中断对照与replay闭包 | 只有原capability实际支持的动作才可执行 |
+| [root-sc28-profile][r1]；Trace refs: O7-REQ-6951ebb2-04c7-4a7e-a3af-338856dce117 | [RI-04 组合扩展](#rie-full) | 三stage/多分支、共享容量、cutover、跨窗口lineage与人类理解 | [RIE-M04](../../testing/manual/representative-industrial-execution-profile.manual.md#rie-m04) | full配置、完整结果包、实际环境/成本/介入与未覆盖 | 不以文档设计、模型模拟或其他SC成果代签真实full |
 
 独立接收先核原文及数例、producer/consumer职责与错误路径，再分别记录设计已覆盖、实现是否存在、组件/组合/真人是否执行。文档门禁/链接通过只证明组织正确，不证明新profile激活或游戏可玩。
 
@@ -241,3 +241,10 @@ full方法在stage1未sink、stage1 WIP、edge1 transit、J buffer、terminal_pe
 本 PR 选择原生iron而非新配方，是因为它已具有两独立输入、主/副产物和明确整数周期；选择有损输入与有限owner库存，是为了让成本、材料守恒、output与terminal差异可逐项复算，无需引入买家或奖励。新profile、容量、路线、quality/custody标签、owner库存接收用途、正常观察窗及有限争用策略都是待owner审的目标设计选择；采纳后才成为该profile的设计基线，不能写成历史已批准政策。
 
 后继实施按原工作图/authority/ledger单写职责接通profile接受、初始binding、全部writer容量守卫和terminal接收，再接正式三入口与验证。原始SC-28 required/full及其他source依赖的义务保留；未知实现、正式入口、素材与真实执行结果按各自交付阶段记录。本次不扩大SC27候选发现、SC29站点或SC32制度范围。
+
+[r1]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc28-profile
+[r2]: ../../testing/manual/representative-industrial-execution-profile.manual.md#rie-m01
+[r3]: #rie-profile
+[r4]: #rie-completion
+[r5]: #rie-recovery
+[r6]: ../../../crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs

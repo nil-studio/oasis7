@@ -15,8 +15,8 @@
 - 想先看公开 docs hub 与手册镜像的 canonical 策略：先读 `doc/site/manual/README.md`
 - 想先看 GitHub Pages 下载链路与公开版本说明边界：先读 `doc/site/prd.md`；执行状态再读 PR、实际 CI 与评审记录（Issue 按需）
 - 想先看“正式公告仍在准备中”的当前公开口径：先读 `doc/site/prd.md`，再对照 `site/index.html` 与 `site/doc/cn/index.html`
-- 要做官网视觉稿：先读[产品体验与视觉设计](../product/player-entry-distribution/public-site-discovery-and-showcase.design.md)，再按需核对产品要求。
-- 要实现或验证官网：先读[系统实现设计](github-pages/public-site-discovery-and-showcase.design.md)，并回查上游产品体验。
+- 要做官网视觉稿：先读[产品体验与视觉设计][r1]，再按需核对产品要求。
+- 要实现或验证官网：先读[系统实现设计][r2]，并回查上游产品体验。
 - 要查看完整配套文档：使用下方“官网发现与展示”入口；要继续按文件名下钻，使用活跃专题清单。
 
 <a id="public-site-document-set"></a>
@@ -24,7 +24,7 @@
 
 | 产品需求 | 产品体验与视觉设计（设计师首读） | 系统实现设计（开发首读） |
 | --- | --- | --- |
-| [目标、范围与验收](../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md) | [文案、布局、素材、分镜与交付物](../product/player-entry-distribution/public-site-discovery-and-showcase.design.md) | [结构、状态、资源与验证](github-pages/public-site-discovery-and-showcase.design.md) |
+| [目标、范围与验收][r3] | [文案、布局、素材、分镜与交付物][r1] | [结构、状态、资源与验证][r2] |
 
 三份文档按职责保留原目录，通过配套导航相互可达，不建立正文副本。执行与验收结果读取实际 PR、CI 和评审记录，不能由目标设计推定上线或发行。
 
@@ -63,7 +63,7 @@
 | 专题 / 产品需求 | 产品体验与视觉设计 | 系统实现设计 | 执行与验证记录 |
 | --- | --- | --- | --- |
 | [静态手册需求](manual/site-manual-static-docs.prd.md) | 本专题不另建配对体验文件 | [Site 静态手册共享设计](design.md#static-manual-design) | Git、PR、实际 CI 与评审记录；Issue 按需 |
-| [官网发现产品需求](../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md) | [官网发现产品体验与视觉设计](../product/player-entry-distribution/public-site-discovery-and-showcase.design.md) | [官网发现系统实现设计](github-pages/public-site-discovery-and-showcase.design.md) | Git、PR、实际 CI 与评审记录；Issue 按需 |
+| [官网发现产品需求][r3] | [官网发现产品体验与视觉设计][r1] | [官网发现系统实现设计][r2] | Git、PR、实际 CI 与评审记录；Issue 按需 |
 | [官网发现产品需求（故事阅读器页）](../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005) | [故事阅读器页面目标设计](story/story-reader-page-2026-06-19.design.md) | [Site 故事入口与状态合同](prd.md#story-entry-and-state-contract) | Git、PR、实际 CI 与评审记录；Issue 按需 |
 
 ## 历史压缩专题清单
@@ -100,3 +100,7 @@
 - ROUND-002 口径：`doc/site/manual/site-manual-static-docs.prd.md` 为 manual 主文档；已完成的 Viewer 手册搬迁增量已回填并退役，默认阅读先经 `doc/site/manual/README.md` 分流。
 - 当前 github-pages authority 由 `doc/site/prd.md` 与 `doc/site/design.md` 承担；专题只保留仍有当前增量语义的文档。
 - 默认入口面先在 `README.md` / `prd.index.md` 收紧；只有当入口仍无法完成分流时，才进入后续路径级治理。
+
+[r1]: ../product/player-entry-distribution/public-site-discovery-and-showcase.design.md
+[r2]: github-pages/public-site-discovery-and-showcase.design.md
+[r3]: ../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md

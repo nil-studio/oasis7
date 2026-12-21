@@ -20,7 +20,7 @@
 - 项目级 PRD 入口: `doc/core/prd.md`
 - 可变项目管理真值: PR、实际 CI 与评审记录（Issue 按需）
 - 文件级索引: `doc/core/prd.index.md`
-- core 局部条目标识: `PRD-CORE-xxx`；新增或实质修改的跨层要求按[要求追踪规范](../engineering/doc-governance/cross-layer-requirements-traceability.design.md)复用同一全局 Trace ID，局部标识继续保留。
+- core 局部条目标识: `PRD-CORE-xxx`；新增或实质修改的跨层要求按[要求追踪规范][r1]复用同一全局 Trace ID，局部标识继续保留。
 - 模块入口总览: `doc/README.md`
 - 测试与发布参考: `testing-manual.md`
 
@@ -139,11 +139,11 @@
 | 4. 受控真人验证 | 运营 / 客户端 / runtime / 产品 / QA | 持久底座和体验满足首次开放条件后，按既定指标放开受控真人接入并持续收集首体验证据 | 真实玩家完成闭环并沉淀原始人数、独立/提示/代操作/未完成/未覆盖、后果选择与接续表现数据，形成继续、修复或收窄结论 |
 | 5. BFT 与交接 | P2P / runtime / 运营 / 消费者 | 顶层合同锁定后可独立并行研发；先以只读验证/观察节点接入增量批次流 | 独立验证人定序协议、远程硬件签名哨兵与 `H -> H+1` 写权交接全部验收通过后才转移定序写权；交接前后玩家身份、历史、资产与客户端协议连续不变 |
 
-首次开放核验合法身份/profile、原子效果与幂等、单权威崩溃恢复、工业结算、Agency/回访和服务状态。具体合同由[基础设施](../product/world-infrastructure/prd.md)、[首局合同](../product/world-rules-core-gameplay/first-session-and-continuation.prd.md)和专业模块拥有。文档通过不能替代运行开放，BFT 未验收不阻止已验收的受控单权威阶段。
+首次开放核验合法身份/profile、原子效果与幂等、单权威崩溃恢复、工业结算、Agency/回访和服务状态。具体合同由[基础设施](../product/world-infrastructure/prd.md)、[首局合同][r2]和专业模块拥有。文档通过不能替代运行开放，BFT 未验收不阻止已验收的受控单权威阶段。
 
 技术正确性与授权连续性是硬约束；操作量、动作族、内容量、时长与等待是诊断；样例因果、选择、恢复和继续理由只证明结构，真人动机与自发回访依赖真人记录。状态、阻断、候选 OID 与结果由 Git、PR、实际 CI 和评审记录承载，Issue/Project 按需使用，core 不建立并行台账。
 
-当前多里程碑的需求与验收依据由[基础设施当前阶段](../product/world-infrastructure/prd.md#world-infrastructure-current-stage)、[首局合同](../product/world-rules-core-gameplay/first-session-and-continuation.prd.md)和[会话恢复组合验收](../product/player-entry-distribution/prd.md#player-session-unknown-outcome-acceptance)承接；正式激活、原请求恢复及写权接管分别进入[P2P 系统设计](../p2p/design.md#des-p2p-formal-controlled-authority-v1)与[Runtime 提交和恢复设计](../world-runtime/design.md#runtime-authority-commit-recovery-target)。专业 owner 与退出条件仍以上表及对应规范为准，不因停止某个 Issue 的跟踪而撤销。
+当前多里程碑的需求与验收依据由[基础设施当前阶段](../product/world-infrastructure/prd.md#world-infrastructure-current-stage)、[首局合同][r2]和[会话恢复组合验收](../product/player-entry-distribution/prd.md#player-session-unknown-outcome-acceptance)承接；正式激活、原请求恢复及写权接管分别进入[P2P 系统设计](../p2p/design.md#des-p2p-formal-controlled-authority-v1)与[Runtime 提交和恢复设计](../world-runtime/design.md#runtime-authority-commit-recovery-target)。专业 owner 与退出条件仍以上表及对应规范为准，不因停止某个 Issue 的跟踪而撤销。
 
 [Issue #4363 的文档承接后关闭决定](https://github.com/nil-studio/oasis7/issues/4363#issuecomment-6126245617)仅作历史来源，已替代“继续由该 Issue 独立跟踪”的旧组织安排；不自动重开或创建替代 Issue。文档合入、Issue 关闭不表示实现完成、运行验收通过或可以邀测，也不解除已有部署限制；正式世界开放、受控单权威恢复和真人观察仍须分别取得适用授权与实际证据。
 
@@ -199,7 +199,7 @@
 
 ### 全局术语（Glossary）
 - PRD-ID: 文档或模块内的既有条目标识，保留其需求、验收与证据定位职责；不替代跨层要求的全局 Trace ID。
-- Trace ID: 同一稳定要求跨产品或专业声明、适用设计与 Task 共用的全局键；只在要求原文声明一次，其他位置引用，具体格式及增量范围以[要求追踪规范](../engineering/doc-governance/cross-layer-requirements-traceability.design.md)为准。关联不表示设计、实现或验收完成。
+- Trace ID: 同一稳定要求跨产品或专业声明、适用设计与 Task 共用的全局键；只在要求原文声明一次，其他位置引用，具体格式及增量范围以[要求追踪规范][r1]为准。关联不表示设计、实现或验收完成。
 - 统一持久大世界 / unified persistent world: oasis7 默认玩家和产品世界模型；环境、network tier 与 `world_id` 是研发/运行时维度，不得被包装成多个玩家世界。
 - required/full: 分层测试的两级核心门禁。
 - Web-first 闭环: 默认 UI 验证路径（agent-browser 优先）。
@@ -282,3 +282,6 @@
 | DEC-CORE-006 | 新一轮先冻结优先级清单，再启动第一优先级专题 | 主项目收口后直接随机挑模块继续推进 | 先统一排序，才能避免重新扩散资源。 |
 | DEC-CORE-007 | readiness 达到 `ready` 后必须再落正式 go/no-go 记录 | 将 readiness board 直接作为最终放行记录 | readiness 与正式裁决是两个层级，必须分开留痕。 |
 | DEC-CORE-008 | core 消费并链接玩家访问模式产品 REQ/AC，保留跨模块验收、PRD-ID 与测试证据追踪；provider、execution lane、alias 和公开 claim 细节由相应产品/专业 authority 维护 | 在 core 复制产品模式 taxonomy 或实现/执行维度规则 | 玩家入口产品承诺、专业执行约束与 core 跨模块验收属于不同 authority 层；明确引用关系可避免重复定义并保持可审计追踪。 |
+
+[r1]: ../engineering/doc-governance/cross-layer-requirements-traceability.design.md
+[r2]: ../product/world-rules-core-gameplay/first-session-and-continuation.prd.md

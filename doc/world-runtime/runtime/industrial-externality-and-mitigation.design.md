@@ -19,15 +19,15 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [可选外部性 profile 与 legacy 边界](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extscope)；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244 | 仅显式 profile 启用；scope/authority 缺失、过期或不可核验时 unknown/blocked；不取得区域或治理权。 | [Profile与授权模型](#externality-profile) | M4 profile、当前授权；[配方生命周期](industrial-work-graph-and-recipe-lifecycle.design.md#recipe-lifecycle) | 不推断污染数值、不默认启用 legacy、不扩大局部 mitigation。 |
-| [外部性处置与其他事实隔离](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extdispose)；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | preview 只读、submit fresh；生产/处置独立且单次；WIP/transit/buffer/terminal 保留身份义务，不改 quality/custody/byproduct/maintenance/settlement/W。 | [联合结果及处置协议](#externality-commit) | [工作图与 ChildRefV1](industrial-work-graph-and-recipe-lifecycle.design.md#industrial-identity)、[工作处置](industrial-work-graph-and-recipe-lifecycle.design.md#industrial-cutover)；资源/物流/终端 authority | 不用普通工业 receipt 代签外部性；不宣称长时、区域影响或完整 current evidence。 |
+| [可选外部性 profile 与 legacy 边界][r1]；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244 | 仅显式 profile 启用；scope/authority 缺失、过期或不可核验时 unknown/blocked；不取得区域或治理权。 | [Profile与授权模型][r2] | M4 profile、当前授权；[配方生命周期](industrial-work-graph-and-recipe-lifecycle.design.md#recipe-lifecycle) | 不推断污染数值、不默认启用 legacy、不扩大局部 mitigation。 |
+| [外部性处置与其他事实隔离][r3]；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | preview 只读、submit fresh；生产/处置独立且单次；WIP/transit/buffer/terminal 保留身份义务，不改 quality/custody/byproduct/maintenance/settlement/W。 | [联合结果及处置协议][r4] | [工作图与 ChildRefV1](industrial-work-graph-and-recipe-lifecycle.design.md#industrial-identity)、[工作处置][r5]；资源/物流/终端 authority | 不用普通工业 receipt 代签外部性；不宣称长时、区域影响或完整 current evidence。 |
 
 ## 3. 当前状态、目标状态与差距
 
 | 对象 | 当前基线与证据 | 目标及差距 |
 | --- | --- | --- |
 | Profile | [RecipeProfileV1/FactoryProfileV1](../../../crates/oasis7_wasm_abi/src/economy.rs)承载既有配方/工厂元数据；未提供本文的 scope、mitigation authority 与处置模型。 | 增加显式、有版本和已声明语义的可选 facet；不从 tags 补出授权。 |
-| 生产与物流 | [工业事件准备](../../../crates/oasis7_runtime/src/world/event_processing/publication.rs)、[配方生命周期](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs)、[物流](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs)有真实各域写入。 | 外部性消费者必须独立存在，并与该运行的生产提交关联；现有 writer 不能替代它。 |
+| 生产与物流 | [工业事件准备][r6]、[配方生命周期][r7]、[物流](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs)有真实各域写入。 | 外部性消费者必须独立存在，并与该运行的生产提交关联；现有 writer 不能替代它。 |
 | 状态及读面 | [持久化](../../../crates/oasis7_runtime/src/world/persistence.rs)提供既有存取；[专业 current/target 边界](../../game/gameplay/gameplay-industrial-externality-contract.prd.md#4-currenttarget-evidence-cutline)保留目标状态。 | 接入 profile/authority/capacity/impact/obligation/receipt 的共同恢复和读模型。 |
 
 当前结论限仓库默认/内置路径的静态审读。没有运行本专题生产、故障或跨入口验收；文件和普通工业实现存在不代表 externality 已实现。
@@ -88,7 +88,7 @@ M4 产生有出处的 profile、局部 impact/mitigation 计算及支持的动�
 <a id="externality-existing-work"></a>
 ### 5.3 Profile、授权变化与存量工作
 
-变更先通过[工业 cutover](industrial-work-graph-and-recipe-lifecycle.design.md#industrial-cutover)形成有原工作节点版本和唯一选择的处置计划。外部性 facet 变化不能静默解除原 obligation；新 profile 只能承接显式、当前合法的后继动作。改变产出因果时创建 parent-linked child root/new candidate，稳定窗口从 `W=0` 开始；非因果 revision 沿原 root 保留各自 receipt 归属。
+变更先通过[工业 cutover][r5]形成有原工作节点版本和唯一选择的处置计划。外部性 facet 变化不能静默解除原 obligation；新 profile 只能承接显式、当前合法的后继动作。改变产出因果时创建 parent-linked child root/new candidate，稳定窗口从 `W=0` 开始；非因果 revision 沿原 root 保留各自 receipt 归属。
 
 | 存量工作 | 必须保留 | 允许的有界处置及禁止事项 |
 | --- | --- | --- |
@@ -143,9 +143,9 @@ snapshot+journal 同时保留 profile binding、全部被引用 profile 版本�
 | 场景 | 环境 / 输入或刺激 | 预期响应 / 判定指标 | 验证入口 | 当前范围 |
 | --- | --- | --- | --- | --- |
 | 可选性与授权 | 同候选无 profile、明确无义务、known-contained、容量满、unknown/expired 组合 | legacy 差异为零；无效声明路径不可产生 sink；比较和成本同义 | [EXT-VERIFY-001](#ext-verify-001) | 目标 required fixture，未运行。 |
-| 联合提交与隔离 | 生产完成前故障、缓解容量竞争、重复 submit/retry/replay | 每个真实 step 生产/处置各一次；无半提交或容量透支；其他事实不变 | [EXT-VERIFY-002](#ext-verify-002) | 目标 required fixture，未运行。 |
+| 联合提交与隔离 | 生产完成前故障、缓解容量竞争、重复 submit/retry/replay | 每个真实 step 生产/处置各一次；无半提交或容量透支；其他事实不变 | [EXT-VERIFY-002][r8] | 目标 required fixture，未运行。 |
 | 存量与恢复 | 各类工作存在时 profile/authority 变化，响应丢失、snapshot 恢复 | 原身份/义务不丢失，完成与处置不双重生效 | [EXT-VERIFY-003](#ext-verify-003) | required 代表性恢复；长时/多阶段 full 另提供实际证据。 |
-| 规模隔离 | 最大声明 profile/处置集合和超限输入 | 有界完成或明确无效果拒绝，不截断义务 | [EXT-VERIFY-002](#ext-verify-002) | 容量上限由实现版本声明；没有性能或环境模拟指标。 |
+| 规模隔离 | 最大声明 profile/处置集合和超限输入 | 有界完成或明确无效果拒绝，不截断义务 | [EXT-VERIFY-002][r8] | 容量上限由实现版本声明；没有性能或环境模拟指标。 |
 
 ## 10. 兼容、迁移与回滚
 
@@ -159,7 +159,7 @@ snapshot+journal 同时保留 profile binding、全部被引用 profile 版本�
 **EXT-VERIFY-001（范围、授权及只读）**：固定实际 candidate、profile/authority revisions 和世界初值，沿 SC-33 required 生成无 profile legacy、已声明无义务、known-contained 且容量充足、容量满、authority unknown/expired，以及 factory/recipe profile 冲突样例。只读 preview 前后权威摘要相同；只有 profile 支持的动作可选，逐个核对成本/吞吐/复查及缺权限禁止 sink，Viewer/API/Agent 分别读取同一来源。
 
 <a id="ext-verify-002"></a>
-**EXT-VERIFY-002（事务与隔离）**：以[配方生命周期](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs)和[工业 prepared publication](../../../crates/oasis7_runtime/src/world/event_processing/publication.rs)的实际 writer 为测试边界，扩展专用 runtime 回归。注入准备/提交失败、容量竞争、重复同 step、同键异内容、profile 换版再投与超限输入；两个不同 module instance 持有同 local profile/pool ID，由第三实例消费，必须只写授权绑定的原 pool，换 profile/实例不能复制余额或刷新原义务去重，缺两侧权限或联合提交能力的交接拒绝。断言 production/disposition 相互引用且各至多一次，quality/custody/byproduct/maintenance/terminal/W 差分仅来自原域合法事件。没有 production 的 defer 不生成假生产 receipt。这些为实现验证方法，不代表现有测试已覆盖。
+**EXT-VERIFY-002（事务与隔离）**：以[配方生命周期][r7]和[工业 prepared publication][r6]的实际 writer 为测试边界，扩展专用 runtime 回归。注入准备/提交失败、容量竞争、重复同 step、同键异内容、profile 换版再投与超限输入；两个不同 module instance 持有同 local profile/pool ID，由第三实例消费，必须只写授权绑定的原 pool，换 profile/实例不能复制余额或刷新原义务去重，缺两侧权限或联合提交能力的交接拒绝。断言 production/disposition 相互引用且各至多一次，quality/custody/byproduct/maintenance/terminal/W 差分仅来自原域合法事件。没有 production 的 defer 不生成假生产 receipt。这些为实现验证方法，不代表现有测试已覆盖。
 
 <a id="ext-verify-003"></a>
 **EXT-VERIFY-003（存量、幂等与恢复）**：在[工作图处置合同](industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition)的代表性未开始/WIP/transit/buffer/terminal 节点分别撤销授权、更新 profile、竞争完成/处置并丢失响应；扩展[恢复回归](../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs)验证 snapshot、reorder、replay、重连和 Agent retry。核对每个原 node/义务/容量/receipt；terminal 六项字段保留至 matching settlement 或合法处置。原 required 不删除任一恢复或 parity 子义务；full 多阶段、长期、区域影响只按未来独立专业 authority 和实际环境验收。
@@ -170,8 +170,8 @@ snapshot+journal 同时保留 profile binding、全部被引用 profile 版本�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [可选外部性 profile 与 legacy 边界](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extscope)；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244 | [Profile与授权模型](#externality-profile) | 显式启用、scope/authority fail-closed、局部授权及 legacy 隔离。 | `EXT-VERIFY-001`；SC-33 required 固定 candidate/profile 与各入口同源观察；按[测试手册](../../../testing-manual.md)扩展本节定义的真实提交/恢复场景。 | 实施 PR 的真实 profile/submit、前后摘要及各消费者证据。 | 不证明污染/区域模拟、治理资格或 release readiness。 |
-| [外部性处置与其他事实隔离](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extdispose)；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | [联合结果及处置协议](#externality-commit) | preview/fresh submit、分层单次结果、旧工作与其他事实守恒。 | `EXT-VERIFY-001`、`002`、`003`；原 required 的故障/恢复/重复/parity，完整保留根 SC 的条件；按[测试手册](../../../testing-manual.md)扩展本节定义的真实提交/恢复场景。 | 实施 PR 的工作图、容量及各域 receipt 对账和实际 CI。 | 本文未运行验收；普通工业测试不代签新增 facet，单节点不代签长时/区域影响。 |
+| [可选外部性 profile 与 legacy 边界][r1]；Trace refs: O7-REQ-e6f4ffa7-0b1b-4d0e-b7a3-8ca38c8d0244 | [Profile与授权模型][r2] | 显式启用、scope/authority fail-closed、局部授权及 legacy 隔离。 | `EXT-VERIFY-001`；SC-33 required 固定 candidate/profile 与各入口同源观察；按[测试手册][r9]扩展本节定义的真实提交/恢复场景。 | 实施 PR 的真实 profile/submit、前后摘要及各消费者证据。 | 不证明污染/区域模拟、治理资格或 release readiness。 |
+| [外部性处置与其他事实隔离][r3]；Trace refs: O7-REQ-bd83785c-d414-4bd7-b291-41a4d7272aa3 | [联合结果及处置协议][r4] | preview/fresh submit、分层单次结果、旧工作与其他事实守恒。 | `EXT-VERIFY-001`、`002`、`003`；原 required 的故障/恢复/重复/parity，完整保留根 SC 的条件；按[测试手册][r9]扩展本节定义的真实提交/恢复场景。 | 实施 PR 的工作图、容量及各域 receipt 对账和实际 CI。 | 本文未运行验收；普通工业测试不代签新增 facet，单节点不代签长时/区域影响。 |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -183,3 +183,13 @@ snapshot+journal 同时保留 profile binding、全部被引用 profile 版本�
 | 生产完成与外部性结果联合提交，后续处置独立关联 | 防半提交与伪造清理；合法持有可能延迟完成，需要真实容量。runtime / 资源域。 | 若现有事务封套不足，先补联合提交能力并完成故障验证。 |
 
 权限、资源及持久化实现变更仍按[开发流程规范](../../engineering/workflow/source-of-truth.md)独立评审。系统设计补齐不改变 SC-33 的 target-only 及 fresh composite evidence 要求。
+
+[r1]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extscope
+[r2]: #externality-profile
+[r3]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc33-extdispose
+[r4]: #externality-commit
+[r5]: industrial-work-graph-and-recipe-lifecycle.design.md#industrial-cutover
+[r6]: ../../../crates/oasis7_runtime/src/world/event_processing/publication.rs
+[r7]: ../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs
+[r8]: #ext-verify-002
+[r9]: ../../../testing-manual.md

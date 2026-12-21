@@ -20,15 +20,15 @@ Gameplay 唯一拥有来源选择、用途、时效与可读政策。Runtime/sou
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 组织与原岗位的具体托管返还咨询有真实来源和消费者 | [来源](#orgrep-source) | 原组织/资产 authority、Gameplay | 其他组织/岗位、一般声誉和机会分配 |
-| [AC-ORGREP-01](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-01) | 验证组织两条返还路径，岗位只接原 delegated 结果 | [来源](#orgrep-source) | 原登记、命令与提交证明 | ack、fixture 注入及未接通生产者不证明真实返还 |
-| [AC-ORGREP-02](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-02) | 稳定组织、原任期、当时 controller 与当前读者分别证明 | [主体](#orgrep-subject) | 身份 authority、历史交接原件 | Agent ID、当前 owner、头衔不代签身份 |
-| [AC-ORGREP-03](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-03) | 按事项/原任期/具体 scope 判当前性，成功返还和未撤范围保留 | [情境](#orgrep-context) | 原 case、scope、C 与救济决定 | 无新年龄窗口，不延长原授权 |
-| [AC-ORGREP-04](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-04) | 每次按当前受众限权；空集需要同快照完整覆盖 | [读权](#orgrep-access) | 原权利与受众规则、正式读面 | 过滤后缺字段不证明无事实 |
-| [AC-ORGREP-05](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-05) | 完整证据只校正派生投影，原权利争议回原程序 | [校正](#orgrep-correction) | 原件读取、服务存储 | 不新增世界 Action、receipt、费用或争议窗口 |
-| [AC-ORGREP-06](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-06) | 来源漂移与未知结果按原请求恢复 | [恢复](#orgrep-recovery) | 原世界服务闸门、派生缓存 owner | 本地缓存成功不代签 World commit/finality |
-| [AC-ORGREP-06](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-06) | 读取、校正与恢复在完整来源预算内接纳 | [预算](#orgrep-budget) | Runtime/source adapter、QA | 静态预算不代签容量或真实来源可用 |
-| [AC-ORGREP-07](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-07) | 三入口区分事实、当前可做动作与未连接的资格消费 | [消费者](#orgrep-consumers) | Viewer、Agent、API | 不改变原权限、价格、治理或工业资格 |
+| [REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 组织与原岗位的具体托管返还咨询有真实来源和消费者 | [来源][r1] | 原组织/资产 authority、Gameplay | 其他组织/岗位、一般声誉和机会分配 |
+| [AC-ORGREP-01](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-01) | 验证组织两条返还路径，岗位只接原 delegated 结果 | [来源][r1] | 原登记、命令与提交证明 | ack、fixture 注入及未接通生产者不证明真实返还 |
+| [AC-ORGREP-02](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-02) | 稳定组织、原任期、当时 controller 与当前读者分别证明 | [主体][r2] | 身份 authority、历史交接原件 | Agent ID、当前 owner、头衔不代签身份 |
+| [AC-ORGREP-03](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-03) | 按事项/原任期/具体 scope 判当前性，成功返还和未撤范围保留 | [情境][r3] | 原 case、scope、C 与救济决定 | 无新年龄窗口，不延长原授权 |
+| [AC-ORGREP-04](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-04) | 每次按当前受众限权；空集需要同快照完整覆盖 | [读权][r4] | 原权利与受众规则、正式读面 | 过滤后缺字段不证明无事实 |
+| [AC-ORGREP-05](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-05) | 完整证据只校正派生投影，原权利争议回原程序 | [校正][r5] | 原件读取、服务存储 | 不新增世界 Action、receipt、费用或争议窗口 |
+| [AC-ORGREP-06](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-06) | 来源漂移与未知结果按原请求恢复 | [恢复][r6] | 原世界服务闸门、派生缓存 owner | 本地缓存成功不代签 World commit/finality |
+| [AC-ORGREP-06](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-06) | 读取、校正与恢复在完整来源预算内接纳 | [预算][r7] | Runtime/source adapter、QA | 静态预算不代签容量或真实来源可用 |
+| [AC-ORGREP-07](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-07) | 三入口区分事实、当前可做动作与未连接的资格消费 | [消费者][r8] | Viewer、Agent、API | 不改变原权限、价格、治理或工业资格 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -236,11 +236,11 @@ current case 会覆盖 handoff_candidate/scope/expiry，后次交接也会取消
 
 | 场景 / 环境与刺激 | 预期响应与判据 | 验证入口 | 当前范围 |
 | --- | --- | --- | --- |
-| 真实源与两路径、同tick/旧任期反例 | 原件/账本一致；直接路径无岗位行，缺正式阶段链不能被fixture代签 | [ORGREP01](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep01-source) | 设计目标，未运行 |
-| 多受众、换控制人、部分reclaim、同源多视图 | 无越权披露/归属迁移/重复数量；未撤scope保留 | [ORGREP02](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep02-subject)至[04](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep04-access) | 设计目标，未运行 |
-| limit与limit+1、完整页/半页、全并发和存储不足 | 超限无部分投影；缺口不判空；满普通池仍能恢复原请求 | [ORGREP06](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep06-recovery) | 静态预算，实际对象/峰值待测 |
-| cache CAS失败/未知、World G1、当前授权变化 | 原结果唯一；缓存与世界故障边界正确；失权不发旧payload | [ORGREP05](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep05-correction)、[06](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep06-recovery) | 需真实存储故障和消费者证据 |
-| 同候选Viewer/API/Agent及目标玩家 | 能区分原事实、当前条件、未连接资格，不将参考当保证 | [ORGREP07](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep07-reading) | 需实际入口/玩家证据 |
+| 真实源与两路径、同tick/旧任期反例 | 原件/账本一致；直接路径无岗位行，缺正式阶段链不能被fixture代签 | [ORGREP01][r9] | 设计目标，未运行 |
+| 多受众、换控制人、部分reclaim、同源多视图 | 无越权披露/归属迁移/重复数量；未撤scope保留 | [ORGREP02][r10]至[04][r11] | 设计目标，未运行 |
+| limit与limit+1、完整页/半页、全并发和存储不足 | 超限无部分投影；缺口不判空；满普通池仍能恢复原请求 | [ORGREP06][r12] | 静态预算，实际对象/峰值待测 |
+| cache CAS失败/未知、World G1、当前授权变化 | 原结果唯一；缓存与世界故障边界正确；失权不发旧payload | [ORGREP05][r13]、[06][r12] | 需真实存储故障和消费者证据 |
+| 同候选Viewer/API/Agent及目标玩家 | 能区分原事实、当前条件、未连接资格，不将参考当保证 | [ORGREP07][r14] | 需实际入口/玩家证据 |
 
 不新增未经依据的延迟/吞吐SLO。后续实现记录源对象数量/字节、访存、并发、实际存储与响应分布，按所测环境判断容量；一个fixture或算式不外推大世界吞吐。
 
@@ -260,15 +260,15 @@ current case 会覆盖 handoff_candidate/scope/expiry，后次交接也会取消
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [来源](#orgrep-source) | 本事项/原岗位事实咨询可由真实来源消费 | [ORGREP01](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep01-source)；同候选正式源，fixture/真实入口分记 | 原件/账本/consumer对账 | CR-003其他情境与通用声誉 |
-| [AC-ORGREP-01](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-01) | [来源](#orgrep-source) | 两路径来源齐全、直接不归岗位 | [ORGREP01](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep01-source)；实际adapter、错误world/路径/asset负例 | 原请求、提交证明、受限读面 | 直接路前置缺失不得记通过 |
-| [AC-ORGREP-02](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-02) | [主体](#orgrep-subject) | 历史任期/控制绑定不可被后任继承 | [ORGREP02](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep02-subject)；换主/续任/旧字段覆盖 | 原handoff/身份/两读者差异 | 一般角色和组织签约 |
-| [AC-ORGREP-03](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-03) | [情境](#orgrep-context) | disposed成功保留、部分撤范围分别判、原截止不重启 | [ORGREP03](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep03-context)；原C边界与部分reclaim | scope/时间/历史结果对照 | 玩法平衡、年龄评分 |
-| [AC-ORGREP-04](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-04) | [读权](#orgrep-access) | 当前受众与同root完整性成立，错误不泄露隐藏项 | [ORGREP04](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep04-access)；public/当事人/后任、cursor与授权漂移 | 允许/拒绝字段与coverage | 旧filtered clone不是新证明 |
-| [AC-ORGREP-05](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-05) | [校正](#orgrep-correction) | 唯一客观差异只改派生状态，实质争议转原程序 | [ORGREP05](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep05-correction)；完整/不足/重试/并发 | 原请求、本地前后投影、World零差分 | 原权利合法性不在本层裁决 |
-| [AC-ORGREP-06](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-06) | [恢复](#orgrep-recovery) | 原结果/租约/持久化未知恢复，World G1不被绕开 | [ORGREP06](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep06-recovery)；真实存储故障和重启 | 提交决定、原key、恢复结果 | 本地恢复不代签World服务闸门 |
-| [AC-ORGREP-06](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-06) | [预算](#orgrep-budget) | 完整source工作量、分页和恢复保留容量闭合 | [ORGREP06](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep06-recovery)；边界输入、满池、资格源与实际proof展开 | 实际对象/字节、限额拒绝及保留池 | 静态算式不证明RSS或生产容量 |
-| [AC-ORGREP-07](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-07) | [消费者](#orgrep-consumers) | 三入口同义、当前可做动作独立、无资格写入 | [ORGREP07](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep07-reading)；实际客户端/Runtime与目标玩家 | 受众一致结果、操作/玩家理解记录 | mock/API不能代签UI和真人 |
+| [REQ-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [来源][r1] | 本事项/原岗位事实咨询可由真实来源消费 | [ORGREP01][r9]；同候选正式源，fixture/真实入口分记 | 原件/账本/consumer对账 | CR-003其他情境与通用声誉 |
+| [AC-ORGREP-01](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-01) | [来源][r1] | 两路径来源齐全、直接不归岗位 | [ORGREP01][r9]；实际adapter、错误world/路径/asset负例 | 原请求、提交证明、受限读面 | 直接路前置缺失不得记通过 |
+| [AC-ORGREP-02](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-02) | [主体][r2] | 历史任期/控制绑定不可被后任继承 | [ORGREP02][r10]；换主/续任/旧字段覆盖 | 原handoff/身份/两读者差异 | 一般角色和组织签约 |
+| [AC-ORGREP-03](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-03) | [情境][r3] | disposed成功保留、部分撤范围分别判、原截止不重启 | [ORGREP03](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep03-context)；原C边界与部分reclaim | scope/时间/历史结果对照 | 玩法平衡、年龄评分 |
+| [AC-ORGREP-04](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-04) | [读权][r4] | 当前受众与同root完整性成立，错误不泄露隐藏项 | [ORGREP04][r11]；public/当事人/后任、cursor与授权漂移 | 允许/拒绝字段与coverage | 旧filtered clone不是新证明 |
+| [AC-ORGREP-05](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-05) | [校正][r5] | 唯一客观差异只改派生状态，实质争议转原程序 | [ORGREP05][r13]；完整/不足/重试/并发 | 原请求、本地前后投影、World零差分 | 原权利合法性不在本层裁决 |
+| [AC-ORGREP-06](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-06) | [恢复][r6] | 原结果/租约/持久化未知恢复，World G1不被绕开 | [ORGREP06][r12]；真实存储故障和重启 | 提交决定、原key、恢复结果 | 本地恢复不代签World服务闸门 |
+| [AC-ORGREP-06](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-06) | [预算][r7] | 完整source工作量、分页和恢复保留容量闭合 | [ORGREP06][r12]；边界输入、满池、资格源与实际proof展开 | 实际对象/字节、限额拒绝及保留池 | 静态算式不证明RSS或生产容量 |
+| [AC-ORGREP-07](../../game/gameplay/gameplay-organization-custody-role-reputation-contract.prd.md#ac-orgrep-07) | [消费者][r8] | 三入口同义、当前可做动作独立、无资格写入 | [ORGREP07][r14]；实际客户端/Runtime与目标玩家 | 受众一致结果、操作/玩家理解记录 | mock/API不能代签UI和真人 |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -282,3 +282,18 @@ current case 会覆盖 handoff_candidate/scope/expiry，后次交接也会取消
 | 直接路径正式阶段链未齐、历史身份/最小受众源仍需接通 | 原组织/身份/World Service owner；本设计保留目标与准入条件，实际adapter和ORGREP验收成立后才可记已实现；不以fixture或设计检查替代 |
 
 本批交付设计与方法，不改变运行实现。实际治理激活、来源生产、读取适配、持久化故障、正式消费者和玩家理解仍须在实现候选上取得证据；保留这些缺口不表示把当前设计义务转交为无主TODO。
+
+[r1]: #orgrep-source
+[r2]: #orgrep-subject
+[r3]: #orgrep-context
+[r4]: #orgrep-access
+[r5]: #orgrep-correction
+[r6]: #orgrep-recovery
+[r7]: #orgrep-budget
+[r8]: #orgrep-consumers
+[r9]: ../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep01-source
+[r10]: ../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep02-subject
+[r11]: ../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep04-access
+[r12]: ../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep06-recovery
+[r13]: ../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep05-correction
+[r14]: ../../testing/manual/organization-custody-role-reputation-acceptance.manual.md#orgrep07-reading

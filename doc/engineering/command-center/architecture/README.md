@@ -12,9 +12,9 @@
 - 代码与文档核对基线：`main@598b308a23f3f0189843618d14abb1aa31c0d2de`，摘要核对日期为 2026-10-11。
 - 2026-10-11 摘要轮次没有实际环境采样、部署、重启、恢复演练或模型调用；该轮所引 PR 验证不是重新运行的结果。各主题的局部核对另注日期与范围，不刷新其他主题或环境的核验时点。
 - 历史环境表 Last Verified 为 **2026-07-06**，节点表为 **2026-06-23**。读取摘要的日期不能代替部署、健康或可用性的核验日期。
-- 项目进度与待处理事项见[当前状态](../README.md#cc-status-attention)；本页的更新方法见[架构索引维护流程](../command-center.manual.md#cc-maintenance-architecture)。
+- 项目进度与待处理事项见[当前状态][r1]；本页的更新方法见[架构索引维护流程][r2]。
 
-独立 ECS 技术预览的环境准备、构建尝试和部署验收由 [交付任务 #4671](https://github.com/nil-studio/oasis7/issues/4671) 承接。本页保留架构入口；该任务的技术预览不代表正式世界开放或原测试网恢复。
+独立 ECS 技术预览的环境准备、构建尝试和部署验收由 [交付任务 #4671][r3] 承接。本页保留架构入口；该任务的技术预览不代表正式世界开放或原测试网恢复。
 
 ## 从问题进入
 
@@ -22,7 +22,7 @@ Viewer 性能边界（2026-10-19 局部核对）：[性能合同](../../../world
 
 Cargo 边界局部增量（2026-10-12）：[#4626](https://github.com/nil-studio/oasis7/pull/4626) / `133d70e45b71bd062032a734d68be1e290692b2c` 将 native 生产 cognition 状态转换转接至 Harness，World readback 与 signed-service 校验仍由 Runtime 适配器承担，旧 DTO/checkpoint 兼容保留；不新增 Harness→Oasis 依赖。支持包 profile 隔离尚在分支验证，直接 Oasis wasm32 目标及部署不因本次局部摘要变为已验证。测试入口见[测试手册](../../../../testing-manual.md)。
 
-核心执行边界局部核对（2026-10-18，仅 [#4853](https://github.com/nil-studio/oasis7/issues/4853)）：目标所有权由 [Runtime 设计](../../../world-runtime/design.md#实现边界与共享值所有权)、[Simulator 设计](../../../world-simulator/design.md)和 [Game Client 边界](../../../world-simulator/llm/agent-game-client-boundary.design.md)承载。Simulator 与权威 Runtime 并列，Service 依赖 Runtime 与合同层；共享值和 wire 合同归 API / Proto，客户端证明消费与操作恢复归 Game Client，旧组合归档和进程组装留宿主。Simulator、Runtime / Service 及客户端迁移均已合入；[后续 #4879](https://github.com/nil-studio/oasis7/issues/4879) 已通过 [#4882](https://github.com/nil-studio/oasis7/pull/4882) 合入，完整 legacy Scheduler 具体合同与纯验证归 API / Game Client；宿主通过借用内核事件及稀疏 runtime-event 附属数据组合旧归档，只保留扩展及原切面证据归属，不保留旧模型。`journal()` 的 Rust 读取接口改为借用 view，历史编码保持；实际交付与验证范围见[项目状态](../README.md#cc-status-core-crate-extraction)。这不增加进程或 transport，也不将 Runtime 的 WASM 值模型视为完整执行支持。 当前本地候选继续落实 [Viewer 应用与宿主边界](../../../world-simulator/viewer/viewer-minimal-system.design.md#应用与宿主边界)、Runtime/Service 的 CAS/Formal Protocol 直接消费及客户端合同归位，尚未合入。
+核心执行边界局部核对（2026-10-18，仅 [#4853](https://github.com/nil-studio/oasis7/issues/4853)）：目标所有权由 [Runtime 设计](../../../world-runtime/design.md#实现边界与共享值所有权)、[Simulator 设计](../../../world-simulator/design.md)和 [Game Client 边界](../../../world-simulator/llm/agent-game-client-boundary.design.md)承载。Simulator 与权威 Runtime 并列，Service 依赖 Runtime 与合同层；共享值和 wire 合同归 API / Proto，客户端证明消费与操作恢复归 Game Client，旧组合归档和进程组装留宿主。Simulator、Runtime / Service 及客户端迁移均已合入；[后续 #4879](https://github.com/nil-studio/oasis7/issues/4879) 已通过 [#4882](https://github.com/nil-studio/oasis7/pull/4882) 合入，完整 legacy Scheduler 具体合同与纯验证归 API / Game Client；宿主通过借用内核事件及稀疏 runtime-event 附属数据组合旧归档，只保留扩展及原切面证据归属，不保留旧模型。`journal()` 的 Rust 读取接口改为借用 view，历史编码保持；实际交付与验证范围见[项目状态][r4]。这不增加进程或 transport，也不将 Runtime 的 WASM 值模型视为完整执行支持。 当前本地候选继续落实 [Viewer 应用与宿主边界](../../../world-simulator/viewer/viewer-minimal-system.design.md#应用与宿主边界)、Runtime/Service 的 CAS/Formal Protocol 直接消费及客户端合同归位，尚未合入。
 
 L4 工具链局部文档更新（2026-10-12，核对基线 `27db6f894bd106e9a4fee9ee3062cd8fd86e1056`）：[testing 合同](../../../testing/prd.md#l4-build-driver)明确默认 release/正式 UI、同一实际 Hosted 执行会话、逐次 RunResult 与评审归属；[入口兼容设计](../../../world-simulator/viewer/viewer-web-entry-compatibility.design.md)保留 alias，并将测试 API 限于显式测试产物。[#4438](https://github.com/nil-studio/oasis7/issues/4438) 已以 `not_planned` 关闭，仅保留为历史文档承接来源，不再承担旧 runner/scaffold 的实施或运行验收；此处只更新设计导航，不表示新部署或试玩通过。
 
@@ -94,13 +94,13 @@ L4 工具链局部文档更新（2026-10-12，核对基线 `27db6f894bd106e9a4fe
 
 ### 服务与执行
 
-2026-10-27 业务接口实现局部核对（`#5140`、`#5146`、`#5147`、`#5149` 等切片合入与剩余阻塞边界）统一维护于[项目当前状态](../README.md#cc-status-core-crate-extraction)，本页不重复保留副本。
+2026-10-27 业务接口实现局部核对（`#5140`、`#5146`、`#5147`、`#5149` 等切片合入与剩余阻塞边界）统一维护于[项目当前状态][r4]，本页不重复保留副本。
 
 玩法权威协议局部设计核对（2026-11-17，输入 main `197de1b2f2a29afc60ff192530bd34bde8640fc3`）：[专题分工](../../../world-runtime/design.md#runtime-gameplay-authority-designs)和[协议入口](../../../world-runtime/prd.index.md#gameplay-authority-protocols)仍分别拥有治理、charter、工业工作、levy、外部性及贡献恢复。本轮文档修订将这些业务的单次效果和恢复明确接到[既有 G1](../../../world-runtime/runtime/runtime-storage-footprint-governance.design.md#storage-generation-g1-design)：业务拒绝/观察未知不等于底层提交未知；确认提交保留原结果，底层未知围住旧 World 的后续写入。各 authority、原 Trace/验收和 Runtime/native 制度边界保持；[工业工作设计](../../../world-runtime/runtime/industrial-work-graph-and-recipe-lifecycle.design.md#3-当前状态目标状态与差距)已核到有限原生子集，完整工作图、各治理制度和同候选运行验收仍由原实施项承接。
 
 | 主题 | 关键边界 | 需人关注时机 | 权威入口 |
 | --- | --- | --- | --- |
-| ARCH-04 · 单权威到 BFT | 首次开放采用受控单权威持久世界；BFT 并行研发，后续在同世界 H/H+1 交接激活写权 | 决定首次开放、切换 signer/epoch、扩展权威集合或改变保留承诺 | [当前阶段](../../../product/world-infrastructure/prd.md#world-infrastructure-current-stage)、[权威 profiles](../../../p2p/design.md#des-p2p-authority-profiles)、[M5 BFT 定序与 KMS 目标](../../../p2p/bft-sequencer-and-kms.design.md) |
+| ARCH-04 · 单权威到 BFT | 首次开放采用受控单权威持久世界；BFT 并行研发，后续在同世界 H/H+1 交接激活写权 | 决定首次开放、切换 signer/epoch、扩展权威集合或改变保留承诺 | [当前阶段](../../../product/world-infrastructure/prd.md#world-infrastructure-current-stage)、[权威 profiles](../../../p2p/design.md#des-p2p-authority-profiles)、[M5 BFT 定序与 KMS 目标][r5] |
 | ARCH-05 · 服务分工 | P2P 维护合法提交证明，runtime 确定性执行，game/Agent/Viewer 提交意图和消费已提交状态；链进程入口与显式 native legacy Viewer Host（`--features legacy-viewer-host`）及 archive codec 位于 `oasis7_chain_runtime`，纯投影证明位于 `oasis7_client_api`，世界执行宿主与模拟器分别归 `oasis7_runtime_host` 与 `oasis7_simulator`（不再存在旧 `oasis7` umbrella crate）；`oasis7_viewer_runtime`（`src/client.rs`）已收敛为薄客户端库，`oasis7_viewer_codec` 仅依赖 proto/client_api（#8064/#8110 已合入，Cargo 闭包隔离与默认 Viewer 切流分别表述）；其余入口按 bridge/provider/launcher/client/ops/viewer 职责归独立包，Launcher 解析归 `oasis7_launcher_config`、WASM 获取/构建归 `oasis7_wasm_materializer`，独立 formal read 验证归客户端层；本地 CAS/codec/pin/index 归 `oasis7_cas`，纯 formal 协议与证明归 `oasis7_formal_protocol`，分布式持久化、端点与协调归 `oasis7_distfs`；signer 纯协议归 `oasis7_signer_protocol`、托管与主机操作归 `oasis7_local_signer`，客户端私有持久化归 `oasis7_client_storage`，Web Viewer 不承担完整节点职责（未核对部署） | 拆服务/进程、加网关、改模块归属或引入第二条执行路径 | [执行分层](../../../world-runtime/design.md#3-目标设计结构)、[P2P 边界](../../../p2p/design.md#4-边界与结构)、[高层架构](../../../../README.md#高层架构) |
 | ARCH-06 · 写入与持久 | accepted、prepare、committed 分开；Stage S1 单权威健康路径以 `CommandWal`（`O7W1`）`fdatasync` + 同 inode 锁与安全发布守卫为提交点，旧受保护 P/R 双端耐久前置仅适用于对应双端 profile（不泛化到 Stage S1）；未知提交先查原请求 | 改存储、超时重试、写者隔离，或决定故障期间是否继续写入 | [双端持久前置](../../../p2p/design.md#des-p2p-replicated-durability-prerequisite)、[runtime 提交与恢复](../../../world-runtime/design.md#runtime-authority-commit-recovery-target) |
 | ARCH-07 · 保留与恢复 | 正式持久世界保留完整合法历史；新格式将当前状态、控制与归档分离，以统一事务和资源预算约束日常工作集。已接受内容的物理共享保持原字节、恢复依赖与独立副本。存储 profile 不授予删历史权限，同世界只读恢复不自动恢复写服务 | 调内存或磁盘预算、改变执行/存储格式、回收材料或执行恢复切换 | [完整历史产品要求](../../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-001)、[增量状态与执行](../../../world-runtime/runtime/incremental-world-state-storage.design.md#iws-runtime-state)、[无损存储设计](../../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-001)、[重新服务边界](../../../product/world-infrastructure/prd.md#恢复后的重新服务闸门) |
@@ -112,7 +112,7 @@ L4 工具链局部文档更新（2026-10-12，核对基线 `27db6f894bd106e9a4fe
 **已有实现：**
 
 - ARCH-04（2026-10-27 局部核对）：受控 writer、公开投影和完整只读同步已有[实现入口](../../../p2p/blockchain/local-node-lifecycle.runbook.md#daily-commands)。BFT 的 NodeRuntime／QC 执行恢复与[受保护签名工程接口](../../../p2p/design.md#des-p2p-bft-protected-signer-v1)已有局部实现（保留现有 wire=3 兼容回归）；[H 锚定前缀](../../../p2p/design.md#des-p2p-formal-bft-read-handoff-v1)的实际重放、独立账本及导入／重开已随 [#5170](https://github.com/nil-studio/oasis7/pull/5170)交付。历史 cut 不等于 producer 写权、当前可服务或投票资格，原动作也不能由投影授权直接公开。真实 provider／防回滚硬件、治理集合安装、写权交接、checkpoint 时效及完整消费者验收仍以 [DCS-004](../../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-004)为准，不升级为正式 BFT readiness。
-- ARCH-04（M5 现行目标与历史兼容边界）：现行 M5 BFT 定序与远程签名哨兵目标转入[BFT 定序与 KMS 设计](../../../p2p/bft-sequencer-and-kms.design.md)与 [#7866](https://github.com/nil-studio/oasis7/issues/7866)。旧 wire=3 [checkpoint 独立更新](../../../p2p/design.md#des-p2p-bft-checkpoint-renewal-v1)设计（原跟踪单 #5525 与 #5518 已按 `not_planned` 关闭，不再作为在途生产交付）仅作历史与既有兼容安全边界追溯，原件可恢复不等于当前可服务或可新签名。
+- ARCH-04（M5 现行目标与历史兼容边界）：现行 M5 BFT 定序与远程签名哨兵目标转入[BFT 定序与 KMS 设计][r5]与 [#7866](https://github.com/nil-studio/oasis7/issues/7866)。旧 wire=3 [checkpoint 独立更新](../../../p2p/design.md#des-p2p-bft-checkpoint-renewal-v1)设计（原跟踪单 #5525 与 #5518 已按 `not_planned` 关闭，不再作为在途生产交付）仅作历史与既有兼容安全边界追溯，原件可恢复不等于当前可服务或可新签名。
 - ARCH-05：已有有序动作、roots、execution records、checkpoint/replay 及多种 prepare/publish 路径；[当前实现边界](../../../world-runtime/design.md#5-current-implementation-boundary-and-target-gap)仍明确整体能力为 partial。
 - ARCH-06：正式受控路径已有 qualified cut、保护服务与原请求恢复的实现切片，详见[当前实现边界](../../../p2p/design.md#des-p2p-formal-controlled-authority-v1)；同机双目录不能证明独立故障域。真实 P/R 故障、旧写者隔离和原结果恢复按[故障域验收](../../../p2p/design.md#des-p2p-controlled-fault-domain-acceptance-v1)分别取证，受控路径不承诺 BFT 分区期间继续写入。
 - ARCH-07：已有 execution bridge v3、CAS、sidecar、retention/GC/replay 的实现合同；[本地恢复边界](../../../world-runtime/runtime/runtime-storage-footprint-governance.prd.md#storage-accept-service-boundary)不证明分布式可得性或完整灾备。
@@ -125,7 +125,7 @@ ARCH-07 局部核对（2026-10-28，源码基线 `112a627e889cb0601ed368b2c0be20
 
 同步资源与恢复（2026-11-16，目标设计）：[整次操作合同](../../../p2p/design.md#des-p2p-full-sync-operation-budget-v1)把原请求／固定 cut 的持久累计账与单次有界 attempt 分开，HTTP 计量覆盖编码正文而非网卡流量；未知传输预留不得在重开时归零。已提交 minimum 的原安装仍可恢复，新写入与当前服务资格继续受原门禁约束。受控 v2 与 wire 3 逐项映射，既有材料预算不代表新增期限／传输实现；后续由 [#5541](https://github.com/nil-studio/oasis7/issues/5541) 承接。
 
-正式激活、独立故障域恢复和人工交接的能力边界由对应专业合同持有。[#4363 的旧规划](https://github.com/nil-studio/oasis7/issues/4363#issuecomment-6107216860)仅作历史来源；该 Issue 已停止独立跟踪，不据此恢复执行义务。
+正式激活、独立故障域恢复和人工交接的能力边界由对应专业合同持有。[#4363 的旧规划][r6]仅作历史来源；该 Issue 已停止独立跟踪，不据此恢复执行义务。
 
 <a id="cc-architecture-world-policy-contracts"></a>
 
@@ -158,14 +158,14 @@ ARCH-07 局部核对（2026-10-28，源码基线 `112a627e889cb0601ed368b2c0be20
 
 2026-10-21 自主入场局部核对：[身份主责](../../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#machine-registration)及 [#4954](https://github.com/nil-studio/oasis7/pull/4954) 候选已承接机器身份、canonical participant 唯一绑定/迁移、独立 owner/executor、starter、任务目标与原件恢复。本地工具代理按资源隔离配置、状态和预算；实际 Runtime 沙箱与费用须由获准 profile 约束。来源与剩余验收见 [#4946](https://github.com/nil-studio/oasis7/issues/4946)；完整 OpenClaw/Codex 冷入场未验收，候选不能当已合入/上线，禁止自动合入、部署和开放注册，既有发布暂停继续有效。
 
-2026-10-12 局部设计增量（同上固定基线）：[首次绑定目标](../../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001) 按账号在同一世界的权威状态处理注册、返回和幂等；[首聊 service 目标](../../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-chat-005) 使用 owner 最小权威投影区分可通过、受阻和未知，并在提交时重验。注册/绑定、starter OC 领取与经济 ClaimAgent 分别成立；现有固定 starter 和不完整余额投影不能证明这些后继目标已实现。
+2026-10-12 局部设计增量（同上固定基线）：[首次绑定目标][r7] 按账号在同一世界的权威状态处理注册、返回和幂等；[首聊 service 目标](../../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-chat-005) 使用 owner 最小权威投影区分可通过、受阻和未知，并在提交时重验。注册/绑定、starter OC 领取与经济 ClaimAgent 分别成立；现有固定 starter 和不完整余额投影不能证明这些后继目标已实现。
 
 **已有实现：**
 
 - ARCH-08：headless ingress 已定义签名 payload、ed25519、单调 nonce 与恢复防重放；它不自动证明任意新 API 的完整授权和恢复行为。
-- ARCH-08 的 [多凭证账号设计](../../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md) 使用固定 RP/origin、事务身份存储、HttpOnly 账号 Cookie 和短期签名世界授权；新注册默认关闭，不改变资产或 operator 授权。2026-10-19 核对的[导入协议](../../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#imported-key-web)沿用同一账号/会话/世界授权边界，服务端仅接收公钥和挑战签名，`import_only` 不代表客户端生成和加密备份已发布；目标部署状态仍以 capabilities 及环境验收为准。代码验证见 [#4669](https://github.com/nil-studio/oasis7/pull/4669)，部署与环境验收进度见 [#4671](https://github.com/nil-studio/oasis7/issues/4671)，验收方法见 [手册](../../../testing/manual/hosted-passkey-account.manual.md)。
+- ARCH-08 的 [多凭证账号设计](../../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md) 使用固定 RP/origin、事务身份存储、HttpOnly 账号 Cookie 和短期签名世界授权；新注册默认关闭，不改变资产或 operator 授权。2026-10-19 核对的[导入协议](../../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#imported-key-web)沿用同一账号/会话/世界授权边界，服务端仅接收公钥和挑战签名，`import_only` 不代表客户端生成和加密备份已发布；目标部署状态仍以 capabilities 及环境验收为准。代码验证见 [#4669](https://github.com/nil-studio/oasis7/pull/4669)，部署与环境验收进度见 [#4671][r3]，验收方法见 [手册](../../../testing/manual/hosted-passkey-account.manual.md)。
 - ARCH-08 的新预览世界初始化按 [合同](../../../p2p/design.md#des-p2p-fresh-preview-bootstrap) 固定真实初始材料、CAS/提交证明和节点派生服务 signer，再为 Viewer 配置独立 public-read 身份。操作见 [手册](../../../testing/manual/fresh-world-preview-bootstrap.manual.md)；这些材料不授予 Agent 写权限或正式 activation/finality。
-- 2026-10-21 准入职责拆分候选：官方与外部客户端共用身份到 executor 的协议；[DevLocal 本地运营者与正式网络治理](../../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)使用不同授权历史。可信 Host 在恢复及尾日志重放前固定安全策略和公钥 pin，缓存按完整上下文隔离，安装沿节点写锁和 canonical commit；[配置手册](../../../testing/manual/devlocal-participant-policy.manual.md)不授予客户端管理信任根的能力。当前为待验证实现候选，本轮未变更部署；切换 authority source、恢复上下文或正式网络配置时重新核对。
+- 2026-10-21 准入职责拆分候选：官方与外部客户端共用身份到 executor 的协议；[DevLocal 本地运营者与正式网络治理][r7]使用不同授权历史。可信 Host 在恢复及尾日志重放前固定安全策略和公钥 pin，缓存按完整上下文隔离，安装沿节点写锁和 canonical commit；[配置手册](../../../testing/manual/devlocal-participant-policy.manual.md)不授予客户端管理信任根的能力。当前为待验证实现候选，本轮未变更部署；切换 authority source、恢复上下文或正式网络配置时重新核对。
 - ARCH-09：[PR #4562](https://github.com/nil-studio/oasis7/pull/4562)交付 Game API 的发现合同和已实现签名读取；范围仍是显式开启的 loopback bootstrap。
 - [PR #4565](https://github.com/nil-studio/oasis7/pull/4565)增加持久、owner-signed task control；初态 suspended、没有 executor。配对、私有目标、完整 context 和 action admission 不在该切片内。
 - 2026-10-14 局部摘要（仅原生任务执行）：owner 私有目标控制、fenced executor/Context、物流、权威配方和 prepared claimed Agent 建厂到首产物的代码切片已交付。实际试玩源、失败与 targeted 范围从 [Game API 专业合同及证据入口](../../../world-simulator/llm/external-agent-game-api.design.md#当前实施候选原生任务执行链)读取，逐次 CI/清理流水归原交付 PR。本摘要不证明完整 TaskSnapshot、两 Runtime 首局、GUI、稳定生产或部署；部署暂停保持，其他主题基线不变。
@@ -187,7 +187,7 @@ ARCH-07 局部核对（2026-10-28，源码基线 `112a627e889cb0601ed368b2c0be20
 
 **已有实现：** 已有部署更新、有界 proof/identity 及回滚入口。runbook 当前明记 [identity-v2 与 managed peer registry provisioning 缺口](../../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#221-bounded-204-proof-and-identity-v2-contract)，只影响依赖它的具体部署/破坏性操作，不能扩成阅读、看板刷新或所有开发任务的前置条件。
 
-**实际部署核验：** 没有本次发布或恢复结果；当前主线的[实际部署暂缓约束](https://github.com/nil-studio/oasis7/issues/4363#issuecomment-6107216860)仍需遵守。重启、旧窗口通过和源码合入均不证明当日恢复完成。
+**实际部署核验：** 没有本次发布或恢复结果；当前主线的[实际部署暂缓约束][r6]仍需遵守。重启、旧窗口通过和源码合入均不证明当日恢复完成。
 
 <a id="cc-architecture-command-center"></a>
 
@@ -195,18 +195,18 @@ ARCH-07 局部核对（2026-10-28，源码基线 `112a627e889cb0601ed368b2c0be20
 
 | 主题 | 关键边界 | 需人关注时机 | 权威入口 |
 | --- | --- | --- | --- |
-| ARCH-11 · 云端与本地 | Sites 网页与后端承担四视图、已提交文档/GitHub 事实和云端个人记录；本地 Tauri/Rust 辅助端承担工作树、私有资料、CLI 与 signer。浏览器与本机 IPC 分离，精确导航不构成执行或上传授权 | 改 Site 身份/访问范围、记录归属、来源授权、数据格式或本机能力边界 | [职责与身份](../command-center.design.md#DES-CC-001)、[云端个人空间](../command-center.design.md#DES-CC-017)、[本机工具](../local-tools.design.md) |
+| ARCH-11 · 云端与本地 | Sites 网页与后端承担四视图、已提交文档/GitHub 事实和云端个人记录；本地 Tauri/Rust 辅助端承担工作树、私有资料、CLI 与 signer。浏览器与本机 IPC 分离，精确导航不构成执行或上传授权 | 改 Site 身份/访问范围、记录归属、来源授权、数据格式或本机能力边界 | [职责与身份](../command-center.design.md#DES-CC-001)、[云端个人空间](../command-center.design.md#DES-CC-017)、[本机工具][r8] |
 
 本主题于 2026-10-23 核对文档职责及 [v6 公开实现反馈](https://github.com/nil-studio/oasis7/issues/4983#issuecomment-6343356855)。云端已有个人空间和交付摘要，最终合同补齐[证据与结论边界](../command-center.design.md#cc-delivery-conclusion-boundaries)、[目标身份与依据版本分离](../command-center.design.md#cc-stable-goal-identity)、[完整文档候选发布](../document-tree.design.md#cc-document-snapshot-update)及[真实更新状态](../command-center.design.md#cc-update-health)；这些补充尚不构成实现或部署验收。实际来源基线、已有能力及未验证范围集中见[实现核对](../command-center.design.md#cc-current-implementation)；历史原生结果仍限定于[日常验证记录](../daily-work-verification.manual.md)的构建、环境和场景。
 
-本机 context、CLI 和既有 signer 继续遵守[工具安全合同](../local-tools.design.md)：本机资料不进入云端普通记录，未知操作按原身份核对，Apple 签名及管理员集成的用户暂停保持有效。云端个人记录可导出恢复，不代表整机资料、工具账本或凭据可上传。
+本机 context、CLI 和既有 signer 继续遵守[工具安全合同][r8]：本机资料不进入云端普通记录，未知操作按原身份核对，Apple 签名及管理员集成的用户暂停保持有效。云端个人记录可导出恢复，不代表整机资料、工具账本或凭据可上传。
 
 ## 下次刷新时
 
 - 先核对主责入口和显式后继，再核对影响本主题的实际合入、验收或部署结果；没有变化不为整张表重写状态。
 - 保留来源版本和验证窗口；设计改变、代码合入、实际环境变化分别更新，旧成功不自动扩到新范围。
-- 对确需决策的承诺、成本、权限、不可逆数据或真实不确定结果，在[待人关注](../README.md#cc-status-attention)说明影响与下一步。
-- 决定落实回相应主责产品/系统文档，本页随源刷新；具体维护步骤沿用[持续更新流程](../command-center.manual.md#cc-maintenance-architecture)。
+- 对确需决策的承诺、成本、权限、不可逆数据或真实不确定结果，在[待人关注][r1]说明影响与下一步。
+- 决定落实回相应主责产品/系统文档，本页随源刷新；具体维护步骤沿用[持续更新流程][r2]。
 
 ### 文档全局树阅读设计
 
@@ -214,6 +214,16 @@ ARCH-07 局部核对（2026-10-28，源码基线 `112a627e889cb0601ed368b2c0be20
 
 2026-10-24 单节点观测实现候选局部核对：[正式 CLI 文件报告](../../../p2p/node/node-triad-operations-observability.design.md#single-node-profile-report)接通公开 projection observer 与完整只读同步的状态投影，保留实例绑定、观察年龄与 producer 阻断；验证范围为离线文件报告及实际 producer／CLI 回归。triad HTTP profile 采集、validator／P/R、部署和现场恢复仍未据此验收；本条不刷新其他主题的证据时间。 独立本地 CLI 的持久采集和读取时年龄判断见[本地 profile 采集](../../../p2p/node/node-triad-operations-observability.design.md#local-profile-collection)。
 
-2026-10-26 单机 Preview 发布合同局部更新：[自动发布与更新设计](../../workflow/package-source-security.md#ecs-preview-automatic-deployment)将日常兼容升级收敛为可信发包、OSS 不可变发布物与主机统一锁协调；[操作手册](../../../testing/manual/single-ecs-preview-auto-update.manual.md)维护一次安装及暂停/恢复边界。实现与隔离验证由 [#5126](https://github.com/nil-studio/oasis7/issues/5126)承接，真实云身份和现有 ECS 自动更新尚待环境验收；不改变正式网络部署暂停。
+2026-10-26 单机 Preview 发布合同局部更新：[自动发布与更新设计][r9]将日常兼容升级收敛为可信发包、OSS 不可变发布物与主机统一锁协调；[操作手册](../../../testing/manual/single-ecs-preview-auto-update.manual.md)维护一次安装及暂停/恢复边界。实现与隔离验证由 [#5126](https://github.com/nil-studio/oasis7/issues/5126)承接，真实云身份和现有 ECS 自动更新尚待环境验收；不改变正式网络部署暂停。
 
-主机兼容边界支持默认关闭的 player 兼容族策略：[来源与更新合同](../../workflow/package-source-security.md#ecs-preview-automatic-deployment)规定管理员一次批准无需迁移的三个契约，主机验证当前及目标可信发布后允许 player/Web/Skill 向前切换，不再逐源码 SHA 填许可。chain、迁移和明确回退继续保持独立审核，归档与全文件哈希校验保留；真实启用和部署结果由部署任务承载。
+主机兼容边界支持默认关闭的 player 兼容族策略：[来源与更新合同][r9]规定管理员一次批准无需迁移的三个契约，主机验证当前及目标可信发布后允许 player/Web/Skill 向前切换，不再逐源码 SHA 填许可。chain、迁移和明确回退继续保持独立审核，归档与全文件哈希校验保留；真实启用和部署结果由部署任务承载。
+
+[r1]: ../README.md#cc-status-attention
+[r2]: ../command-center.manual.md#cc-maintenance-architecture
+[r3]: https://github.com/nil-studio/oasis7/issues/4671
+[r4]: ../README.md#cc-status-core-crate-extraction
+[r5]: ../../../p2p/bft-sequencer-and-kms.design.md
+[r6]: https://github.com/nil-studio/oasis7/issues/4363#issuecomment-6107216860
+[r7]: ../../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001
+[r8]: ../local-tools.design.md
+[r9]: ../../workflow/package-source-security.md#ecs-preview-automatic-deployment
