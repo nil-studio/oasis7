@@ -112,10 +112,13 @@ fn real_worker_proposal_and_votes_use_tcp_signer_without_local_key() {
     worker
         .maybe_propose(None)
         .expect("provider signs real worker proposal");
-    let result = worker.finish_effects(None);
+    let err = worker
+        .finish_effects(None)
+        .expect_err("fixture deliberately stops canonical installation");
     assert!(
-        result.is_err(),
-        "fixture deliberately stops canonical installation"
+        err.to_string()
+            .contains("BFT certificate execution is unsupported by this execution hook"),
+        "unexpected finish_effects error: {err}"
     );
     let journal = worker.setup.wal.state();
     let mut proposal_count = 0;
@@ -168,7 +171,13 @@ fn old_local_mirror_recovers_provider_lock_and_refuses_local_downgrade() {
     let mirror = directory.join("tendermint-v1.protected.cbor");
     let old = fs::read(&mirror).expect("initial protected mirror");
     worker.maybe_propose(None).unwrap();
-    assert!(worker.finish_effects(None).is_err());
+    assert!(
+        worker
+            .finish_effects(None)
+            .unwrap_err()
+            .to_string()
+            .contains("BFT certificate execution is unsupported by this execution hook")
+    );
     let original = worker.setup.wal.state().clone();
     assert!(worker.machine.locked().is_some());
     drop(worker);
@@ -178,7 +187,11 @@ fn old_local_mirror_recovers_provider_lock_and_refuses_local_downgrade() {
     assert!(recovered.machine.locked().is_some());
     let before = recovered.setup.wal.state().events.len();
     assert!(
-        recovered.finish_effects(None).is_err(),
+        recovered
+            .finish_effects(None)
+            .unwrap_err()
+            .to_string()
+            .contains("BFT certificate execution is unsupported by this execution hook"),
         "fixture still refuses canonical installation"
     );
     assert_eq!(recovered.setup.wal.state().events.len(), before);
@@ -186,14 +199,16 @@ fn old_local_mirror_recovers_provider_lock_and_refuses_local_downgrade() {
     let set = fixture.binding.validate().unwrap();
     let schedule = BftHeightProposerScheduleV1::genesis(&set, fixture.bft.authority_epoch).unwrap();
     assert!(
-        BftWalStore::open_for_recovery(
-            &directory,
-            &schedule,
-            VALIDATOR_ID,
-            &fixture.binding.local_signing_public_key,
-            false,
-        )
-        .is_err(),
+        matches!(
+            BftWalStore::open_for_recovery(
+                &directory,
+                &schedule,
+                VALIDATOR_ID,
+                &fixture.binding.local_signing_public_key,
+                false,
+            ),
+            Err(NodeError::Consensus { .. })
+        ),
         "protected state cannot open with a local signer"
     );
 }
@@ -206,11 +221,11 @@ fn replacement_provider_lease_stops_the_original_worker_before_more_signatures()
     let original_revision = fixture.backend.0.lock().unwrap().state.revision;
     let replacement = fixture.provider.acquire(&fixture.binding).unwrap();
     assert!(
-        worker.now().is_err(),
+        matches!(worker.now(), Err(NodeError::Consensus { .. })),
         "fenced worker cannot obtain a signing clock"
     );
     assert!(
-        worker.maybe_propose(None).is_err(),
+        matches!(worker.maybe_propose(None), Err(NodeError::Consensus { .. })),
         "fenced worker cannot reserve or sign"
     );
     assert_eq!(
@@ -241,7 +256,10 @@ fn worker_recovers_original_signed_proposal_after_tcp_reply_loss() {
         .reserve_proposal_intent(intent.clone())
         .unwrap();
     fixture._server.drop_next_reply();
-    assert!(worker.sign_proposal(intent, None).is_err());
+    assert!(matches!(
+        worker.sign_proposal(intent, None),
+        Err(NodeError::Consensus { .. })
+    ));
     let original = {
         let ledger = fixture.backend.0.lock().unwrap();
         assert_eq!(ledger.state.journal.events.len(), 1);
@@ -303,29 +321,32 @@ fn protected_runtime_rejects_local_signer_before_contacting_provider() {
 #[test]
 fn protected_builder_rejects_scope_or_timeout_mismatch_and_requires_bft() {
     let fixture = ProviderFixture::new();
-    assert!(
+    assert!(matches!(
         NodeRuntime::new(node_config())
-            .with_protected_bft_signer(fixture.binding.clone(), fixture.provider.clone())
-            .is_err()
-    );
+            .with_protected_bft_signer(fixture.binding.clone(), fixture.provider.clone()),
+        Err(NodeError::InvalidConfig { reason })
+            if reason.contains("requires explicit BFT selection")
+    ));
     let mut wrong_scope = fixture.binding.clone();
     wrong_scope.scope.chain_id.push_str("-other");
-    assert!(
+    assert!(matches!(
         NodeRuntime::new(node_config())
             .with_tendermint_v1(fixture.bft.clone())
             .unwrap()
-            .with_protected_bft_signer(wrong_scope, fixture.provider.clone())
-            .is_err()
-    );
+            .with_protected_bft_signer(wrong_scope, fixture.provider.clone()),
+        Err(NodeError::InvalidConfig { reason })
+            if reason.contains("protected signer binding differs")
+    ));
     let mut wrong_timeout = fixture.binding.clone();
     wrong_timeout.timeouts.propose_ms += 1;
-    assert!(
+    assert!(matches!(
         NodeRuntime::new(node_config())
             .with_tendermint_v1(fixture.bft.clone())
             .unwrap()
-            .with_protected_bft_signer(wrong_timeout, fixture.provider.clone())
-            .is_err()
-    );
+            .with_protected_bft_signer(wrong_timeout, fixture.provider.clone()),
+        Err(NodeError::InvalidConfig { reason })
+            if reason.contains("protected signer binding differs")
+    ));
     assert_eq!(fixture.backend.0.lock().unwrap().lease_generation, 0);
 }
 
@@ -346,7 +367,7 @@ fn duplicate_wal_open_does_not_acquire_or_fence_the_live_worker() {
         &[],
     );
     assert!(
-        duplicate.is_err(),
+        matches!(duplicate, Err(NodeError::Consensus { .. })),
         "live worker must retain its directory lock"
     );
     assert_eq!(
@@ -401,7 +422,7 @@ fn provider_journal_rollback_cannot_be_repaired_from_a_newer_local_mirror() {
     fixture.backend.0.lock().unwrap().state = old_provider.clone();
     let set = fixture.binding.validate().unwrap();
     let genesis = BftHeightProposerScheduleV1::genesis(&set, 1).unwrap();
-    assert!(
+    assert!(matches!(
         BftWalStore::open_protected_for_recovery(
             &root.path().join("replication/tendermint-v1"),
             &genesis,
@@ -409,8 +430,10 @@ fn provider_journal_rollback_cannot_be_repaired_from_a_newer_local_mirror() {
             false,
             fixture.provider.as_ref(),
             &[],
-        )
-        .is_err()
-    );
+        ),
+        Err(NodeError::Consensus { reason })
+            if reason.contains("local protected BFT mirror is ahead of the signer checkpoint")
+                || reason.contains("acquire protected BFT signer:")
+    ));
     assert_eq!(fixture.backend.0.lock().unwrap().state, old_provider);
 }
