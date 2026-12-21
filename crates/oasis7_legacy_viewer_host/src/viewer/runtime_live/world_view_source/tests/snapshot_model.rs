@@ -77,7 +77,9 @@ fn displaced_snapshot_state_is_only_available_for_public_rendering() {
     let mut server = fixture_owned(41, 1, false, true);
     replace_session_view_from_provider_read(&mut server, "newer-owner-revoked");
     let mut embedded = server.world.snapshot();
-    assert!(server.initial_player_recovery(&embedded).unwrap().is_none());
+    let mut session = RuntimeLiveSession::new();
+    let audience = server.snapshot_audience(&mut session);
+    assert!(server.prepare_session_snapshot(audience).is_none());
     assert!(
         server
             .published_snapshot_view(&mut embedded, false)
@@ -565,15 +567,81 @@ fn commit_only_update_retains_installed_agent_and_advances_player_recovery() {
         .unwrap();
     assert!(result.advanced);
     assert_eq!(agent, std::ptr::from_ref(&server.world.state().agents["a"]));
-    let mut embedded = server.world.snapshot();
-    server
-        .published_snapshot_view(&mut embedded, false)
+    let mut full = server.compat_snapshot(None);
+    let (cursor, tick) = server
+        .initial_snapshot_recovery(Some(&full))
+        .unwrap()
         .unwrap();
-    let (cursor, tick) = server.initial_player_recovery(&embedded).unwrap().unwrap();
     assert_eq!(
         (cursor.snapshot_height, cursor.log_cursor, tick),
         (42, 1, 0)
     );
-    embedded.action_id_era += 1;
-    assert!(server.initial_player_recovery(&embedded).unwrap().is_none());
+    full.runtime_snapshot.as_mut().unwrap().action_id_era += 1;
+    assert!(
+        server
+            .initial_snapshot_recovery(Some(&full))
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn owner_ack_requires_a_visible_event_in_the_active_publication() {
+    let mut server = completed_service_intent("agent:a", "a", "view-world", 7);
+    server.advance_owner_acknowledged_seq("owner", "a");
+    assert_eq!(server.published_owner_ack("owner", "a"), None);
+    let view = public_history::edited_view(&server, |reply| {
+        reply.continuation.sequence = 8;
+        reply.view.events = vec![crate::runtime::WorldEvent {
+            id: 3,
+            time: 0,
+            caused_by: None,
+            body: crate::runtime::WorldEventBody::Domain(
+                crate::runtime::DomainEvent::AgentRegistered {
+                    registration_contract_version: 0,
+                    agent_id: "a".into(),
+                    pos: crate::GeoPos::new(1, 2, 3),
+                },
+            ),
+        }];
+    });
+    server.install_test_recovery_view(view);
+    server.advance_owner_acknowledged_seq("other", "a");
+    server.advance_owner_acknowledged_seq("owner", "other");
+    assert_eq!(server.published_owner_ack("owner", "a"), None);
+    server.advance_owner_acknowledged_seq("owner", "a");
+    assert_eq!(server.published_owner_ack("owner", "a"), Some(3));
+    assert_eq!(server.published_owner_ack("other", "a"), None);
+    assert_eq!(server.published_owner_ack("owner", "other"), None);
+    assert!(server.owner_acknowledged_event_seq.is_empty());
+    server
+        .config
+        .world_service
+        .as_mut()
+        .unwrap()
+        .read_private_key_hex = hex::encode([8; 32]);
+    let rotated = public_history::edited_view(&server, |_| {});
+    let update = super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate::service_read(
+        None,
+        None,
+        rotated,
+        vec![],
+        vec![],
+    );
+    server
+        .apply_chain_linked_runtime_update(update, &mut RuntimeLiveSession::new())
+        .unwrap();
+    assert!(server.published_verified_service_view().is_some());
+    assert_eq!(server.published_owner_ack("owner", "a"), None);
+    server.advance_owner_acknowledged_seq("owner", "a");
+    assert_eq!(server.published_owner_ack("owner", "a"), Some(3));
+    let next = public_history::edited_view(&server, |reply| {
+        reply.continuation.era += 1;
+    });
+    server.install_test_recovery_view(next);
+    assert_eq!(server.published_owner_ack("owner", "a"), None);
+    server.last_chain_committed_height += 1;
+    server.advance_owner_acknowledged_seq("owner", "a");
+    server.last_chain_committed_height -= 1;
+    assert_eq!(server.published_owner_ack("owner", "a"), None);
 }

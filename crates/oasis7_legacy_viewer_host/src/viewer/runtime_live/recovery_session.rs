@@ -19,7 +19,7 @@ pub(super) struct RuntimeSessionMutationSnapshot {
     pending_virtual_events: VecDeque<WorldEvent>,
 }
 
-fn verified_view_recovery_cursor(view: &VerifiedWorldView) -> RuntimeRecoveryCursor {
+pub(super) fn verified_view_recovery_cursor(view: &VerifiedWorldView) -> RuntimeRecoveryCursor {
     RuntimeRecoveryCursor {
         snapshot_hash: view.version().commit.state_root_ref.clone(),
         snapshot_height: view.version().commit.position,
@@ -263,27 +263,6 @@ impl ViewerRuntimeLiveServer {
         Some(view)
     }
 
-    /// Negotiated player frames carry no execution archive. Only the current
-    /// authenticated publication can supply a player recovery cursor.
-    pub(super) fn initial_player_recovery(
-        &self,
-        runtime: &RuntimeSnapshot,
-    ) -> Result<Option<(RuntimeRecoveryCursor, u64)>, ViewerRuntimeLiveServerError> {
-        let Some((view, publication)) = self.snapshot_publication(false) else {
-            return Ok(None);
-        };
-        if runtime.state.time != view.logical_tick()
-            || runtime.state != view.projection().state
-            || !publication.accepts_runtime(runtime)
-        {
-            return Ok(None);
-        }
-        Ok(Some((
-            verified_view_recovery_cursor(view),
-            view.logical_tick(),
-        )))
-    }
-
     pub(super) fn initial_snapshot_recovery(
         &self,
         snapshot: Option<&WorldSnapshot>,
@@ -314,9 +293,6 @@ impl ViewerRuntimeLiveServer {
                 }
             {
                 return Ok(None);
-            }
-            if self.published_verified_service_view().is_some() {
-                return self.initial_player_recovery(runtime);
             }
             // Only anonymous legacy frames can use the displaced publication.
             if runtime.state.time != view.logical_tick()

@@ -654,14 +654,15 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         session: &mut RuntimeLiveSession,
     ) -> WorldSnapshot {
-        let prepared = self.prepare_session_snapshot(session);
+        let audience = self.snapshot_audience(session);
+        let prepared = self.prepare_compat_snapshot(audience);
         self.complete_snapshot(prepared)
     }
 
-    pub(super) fn prepare_session_snapshot(
+    pub(super) fn snapshot_audience<'a>(
         &mut self,
-        session: &mut RuntimeLiveSession,
-    ) -> super::player_snapshot::PreparedPlayerSnapshot {
+        session: &'a mut RuntimeLiveSession,
+    ) -> super::control_blocking::SnapshotAudience<'a> {
         self.prune_scoped_gameplay_feedback();
         if session
             .gameplay_feedback_owner
@@ -711,6 +712,18 @@ impl ViewerRuntimeLiveServer {
             .verified_world_view
             .as_ref()
             .map(|view| (view.version().clone(), view.continuation().clone()));
+        let verified = self.refresh_snapshot_owner(session);
+        let local = self.config.world_service.is_none();
+        let player = session.current_player_id.as_deref();
+        super::control_blocking::SnapshotAudience {
+            player: player.filter(|_| local || verified),
+            feedback,
+            owner_view: session.owner_read_view.as_ref().filter(|_| verified),
+            verified,
+        }
+    }
+
+    fn refresh_snapshot_owner(&self, session: &mut RuntimeLiveSession) -> bool {
         self.invalidate_owner_read_session(session);
         // A signed command may establish request feedback without granting
         // lasting read access. Recheck registration independently at render.
@@ -720,15 +733,28 @@ impl ViewerRuntimeLiveServer {
             .as_ref()
             .filter(|owner| player == Some(owner.player_id.as_str()))
             .and_then(|owner| self.current_local_feedback_owner(owner));
-        let local = self.config.world_service.is_none();
-        let verified = (session.snapshot_owner.is_some() || session.owner_read_view.is_some())
-            && (local || self.canonical_binding_source().is_some());
-        self.prepare_player_snapshot(
-            player.filter(|_| local || verified),
-            feedback.as_ref(),
-            session.owner_read_view.as_ref().filter(|_| verified),
-            verified,
-        )
+        (session.snapshot_owner.is_some() || session.owner_read_view.is_some())
+            && (self.config.world_service.is_none() || self.canonical_binding_source().is_some())
+    }
+
+    // Event-only subscriptions have no player frame to check the audience.
+    pub(super) fn can_acknowledge_scope(&self, session: &mut RuntimeLiveSession) -> bool {
+        let Some(agent) = self
+            .config
+            .world_service
+            .as_ref()
+            .and_then(|config| config.scope_id.strip_prefix("agent:"))
+        else {
+            return true;
+        };
+        self.refresh_snapshot_owner(session)
+            && session.current_player_id.as_deref().is_some_and(|player| {
+                self.session_policy
+                    .active_session_public_key(player)
+                    .and_then(|key| self.published_canonical_session_agent(player, key))
+                    .as_deref()
+                    == Some(agent)
+            })
     }
 }
 

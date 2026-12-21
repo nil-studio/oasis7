@@ -264,8 +264,6 @@ impl ViewerRuntimeLiveServer {
                     && self.published_verified_service_view().is_none();
                 let wants_player =
                     session.wants_initial_snapshot() && self.player_snapshot_selected(session);
-                let player = (wants_player && !without_working_publication)
-                    .then(|| self.prepare_session_snapshot(session));
                 let snapshot = (session.wants_initial_snapshot() && !wants_player).then(|| {
                     if without_working_publication {
                         // The working read can contain newer private ownership
@@ -277,13 +275,23 @@ impl ViewerRuntimeLiveServer {
                         self.compat_snapshot_for_session(session)
                     }
                 });
+                let player = if wants_player {
+                    let audience = self.snapshot_audience(session);
+                    self.prepare_session_snapshot(audience)
+                } else {
+                    None
+                };
                 let wants_recovery = session.wants_initial_recovery_metadata();
                 let recovery = if wants_player {
-                    match player.as_ref().filter(|prepared| prepared.published) {
-                        Some(prepared) => self.initial_player_recovery(&prepared.runtime),
-                        None => Ok(None),
-                    }
-                } else if wants_recovery {
+                    Ok(player.as_ref().map(|prepared| {
+                        (
+                            super::recovery_session::verified_view_recovery_cursor(prepared.view),
+                            prepared.view.logical_tick(),
+                        )
+                    }))
+                } else if wants_recovery
+                    && (snapshot.is_some() || self.can_acknowledge_scope(session))
+                {
                     self.initial_snapshot_recovery(snapshot.as_ref())
                 } else {
                     Ok(None)

@@ -96,6 +96,9 @@ pub(super) struct PublishedRecoveryProjection {
     wire_guard: blake3::Hash,
     installed_snapshot_hash: String,
     working_is_batch_view: bool,
+    // A publication has at most one agent audience. Never carry this
+    // acknowledgement into another reader, stream, era or publication.
+    pub(super) visible_owner_ack: Option<u64>,
 }
 
 impl PublishedRecoveryProjection {
@@ -174,6 +177,7 @@ impl ViewerRuntimeLiveServer {
             view: view.clone(),
             installed_snapshot_hash: state_root.clone(),
             working_is_batch_view: false,
+            visible_owner_ack: None,
         });
         self.verified_world_view = Some(view);
         state_root
@@ -326,6 +330,7 @@ impl ViewerRuntimeLiveServer {
                 self.verified_rebound_reader(published, &prepared.verified_view)?
                 && let Some(published) = self.published_recovery_projection.as_mut()
             {
+                published.visible_owner_ack = None;
                 published.reader = Some(reader);
                 published.view = prepared.verified_view.clone();
                 published.working_is_batch_view = false;

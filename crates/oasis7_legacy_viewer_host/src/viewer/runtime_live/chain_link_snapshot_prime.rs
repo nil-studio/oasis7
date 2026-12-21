@@ -24,10 +24,11 @@ impl ViewerRuntimeLiveServer {
         Ok(false)
     }
 
-    /// Reuse only the working view that actually produced the installed batch.
-    /// A matching height and clock alone cannot detect local state changes.
+    /// Negotiated frames borrow the authenticated batch directly. Only a
+    /// consumer of the execution archive needs its local drift check.
     pub(in super::super) fn can_reuse_published_snapshot(
         &self,
+        session: &RuntimeLiveSession,
     ) -> Result<bool, ViewerRuntimeLiveServerError> {
         let Some(expected) = self
             .published_recovery_projection
@@ -43,6 +44,9 @@ impl ViewerRuntimeLiveServer {
         {
             return Ok(false);
         }
+        if self.player_snapshot_selected(session) && session.wants_initial_snapshot() {
+            return Ok(true);
+        }
         Ok(compute_runtime_snapshot_hash(&self.world.snapshot())? == expected)
     }
 
@@ -56,13 +60,14 @@ impl ViewerRuntimeLiveServer {
     pub(in super::super) fn prime_chain_linked_runtime_for_snapshot_minimized_lock(
         shared: &Arc<Mutex<Self>>,
         request_kind: &'static str,
+        session: &RuntimeLiveSession,
     ) -> Result<bool, ViewerRuntimeLiveServerError> {
         // Snapshots report an authenticated version already known by this
         // shared server. New observers need not refresh that immutable version
         // synchronously. Controls, recovery and periodic Changes still refresh.
         if request_kind == "request_snapshot" {
             let mut server = lock_shared_server(shared)?;
-            if server.can_reuse_published_snapshot()? {
+            if server.can_reuse_published_snapshot(session)? {
                 // No new event, cursor or intent disposition. Preserve the usual
                 // stale binding cleanup without cloning and hydrating a world.
                 let server = &mut *server;

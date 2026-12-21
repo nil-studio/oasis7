@@ -79,6 +79,40 @@ fn negotiated_first_frame_scope_and_reconnect_keep_their_own_format() {
 }
 
 #[test]
+fn player_frame_and_recovery_ignore_same_tick_mirror_drift() {
+    let mut server = fixture();
+    let mut session = negotiate(&mut server);
+    let mut mirror = server.world.state().clone();
+    mirror.agents.remove("a");
+    server.world = oasis7_runtime_host::world::new_with_state(mirror);
+    let first = request(&mut server, &mut session, ViewerRequest::RequestSnapshot);
+    assert_eq!(
+        first[0]["snapshot"]["model"]["agents"]["a"]["pos"]["x_cm"],
+        10
+    );
+    assert_eq!(first[1]["type"], "authoritative_recovery_ack");
+    let view = server.published_verified_service_view().unwrap();
+    assert_eq!(
+        first[1]["ack"]["snapshot_hash"],
+        view.version().commit.state_root_ref
+    );
+    assert_eq!(first[1]["ack"]["log_cursor"], view.continuation().sequence);
+    let scope = request(
+        &mut server,
+        &mut session,
+        ViewerRequest::RequestScopeSnapshot {
+            request_generation: "same-cut".into(),
+        },
+    );
+    assert_eq!(scope[0]["snapshot"]["model"], first[0]["snapshot"]["model"]);
+    assert!(!server.world.state().agents.contains_key("a"));
+    let mut old = RuntimeLiveSession::new();
+    old.subscribed.insert(ViewerStream::Snapshot);
+    let full = request(&mut server, &mut old, ViewerRequest::RequestSnapshot);
+    assert_eq!(full[1]["error"]["code"], "source_unavailable");
+}
+
+#[test]
 fn service_loss_never_downgrades_a_negotiated_snapshot_to_the_mirror() {
     let mut server = fixture();
     let mut session = negotiate(&mut server);
@@ -114,15 +148,20 @@ fn only_authorized_profiles_are_visible_and_short_term_goals_never_cross_the_wir
         .prompt_profiles
         .insert("a".into(), profile);
     let mut session = negotiate(&mut server);
-    let prepared = server.prepare_session_snapshot(&mut session);
-    let owner = server.player_frame(&prepared, Some(("owner", "a", "own-key")));
+    let audience = server.snapshot_audience(&mut session);
+    let prepared = server.prepare_session_snapshot(audience).unwrap();
+    let owner = server.player_frame(
+        &prepared.view.projection().state,
+        &prepared.gameplay,
+        Some(("owner", "a", "own-key")),
+    );
     assert_eq!(owner["model"]["agent_player_bindings"]["a"], "owner");
     assert_eq!(
         owner["model"]["agent_prompt_profiles"]["a"]["long_term_goal_override"],
         "owner-goal"
     );
     assert!(!owner.to_string().contains("hidden-plan"));
-    let public = server.player_frame(&prepared, None);
+    let public = server.player_frame(&prepared.view.projection().state, &prepared.gameplay, None);
     assert_eq!(public["model"]["agent_prompt_profiles"], json!({}));
     assert_eq!(
         public["model"]["agent_player_public_key_bindings"],
@@ -178,7 +217,8 @@ fn contract_and_probe_status_do_not_expose_provider_details() {
 fn published_card_selects_a_factory_with_byproducts_and_omits_source_records() {
     let mut server = fixture();
     let mut session = negotiate(&mut server);
-    let mut prepared = server.prepare_session_snapshot(&mut session);
+    let audience = server.snapshot_audience(&mut session);
+    let prepared = server.prepare_session_snapshot(audience).unwrap();
     let mut state =
         crate::viewer::runtime_live::request_dispatch::published_spatial_records::tests::state();
     let mut empty = state.factories["factory"].clone();
@@ -190,8 +230,7 @@ fn published_card_selects_a_factory_with_byproducts_and_omits_source_records() {
         .entry(MaterialLedgerId::site("site"))
         .or_default()
         .insert("slag".into(), 8);
-    prepared.runtime.state = state;
-    let frame = server.player_frame(&prepared, None);
+    let frame = server.player_frame(&state, &prepared.gameplay, None);
     let card = &frame["player_gameplay"]["factory_capability_backpressure"];
     assert_eq!(card["factory_id"], "factory");
     assert_eq!(card["occupancy"][0]["committed_total"], 8);
