@@ -46,6 +46,7 @@ members = [
     "crates/oasis7_local_wal",
     "crates/oasis7_distfs_feedback",
     "crates/oasis7_distfs_incremental",
+    "crates/oasis7_distfs_replicated",
     "crates/oasis7_distfs",
     "crates/oasis7_cas",
     "crates/oasis7_formal_fixture_source",
