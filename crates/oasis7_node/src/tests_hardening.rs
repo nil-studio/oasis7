@@ -4,9 +4,11 @@ use ed25519_dalek::{Signer as _, SigningKey};
 use oasis7_consensus::node_consensus_signature::{
     NodeConsensusMessageSigner as ConsensusMessageSigner, sign_proposal_message,
 };
-use oasis7_distfs::{
-    FeedbackCreateRequest, FeedbackStore, FeedbackStoreConfig, FileReplicationRecord,
-    LocalCasStore, blake3_hex, build_replication_record_with_epoch, feedback_announce_topic,
+use oasis7_cas::{
+    FileReplicationRecord, LocalCasStore, blake3_hex, build_replication_record_with_epoch,
+};
+use oasis7_distfs_feedback::{
+    FeedbackCreateRequest, FeedbackStore, FeedbackStoreConfig, feedback_announce_topic,
     public_key_hex_from_signing_key_hex, sign_feedback_create_request,
 };
 use oasis7_proto::distributed::DistributedErrorCode;

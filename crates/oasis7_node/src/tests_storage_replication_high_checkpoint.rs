@@ -89,7 +89,7 @@ pub(crate) fn test_execution_checkpoint_bundle(
         execution_state_root: execution_state_root.to_string(),
         manifest_json: br#"{"test":"manifest"}"#.to_vec(),
         blobs: vec![NodeExecutionCheckpointBlob {
-            content_hash: oasis7_distfs::blake3_hex(snapshot_bytes.as_slice()),
+            content_hash: oasis7_cas::blake3_hex(snapshot_bytes.as_slice()),
             bytes: snapshot_bytes,
         }],
     }

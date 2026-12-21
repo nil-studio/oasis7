@@ -673,7 +673,7 @@ fn adapter_migration_lost_reply_and_lease_restart_recover_exact_history() {
         migration.clone(),
         &mut witness,
     );
-    assert!(first.is_err(), "the fixture must lose the post-CAS reply");
+    assert_issuer_v3_formal_err(first, "the fixture must lose the post-CAS reply");
     assert!(temp.path().join(PENDING_FILE).is_file());
     assert_eq!(witness.migration_commits, 1);
     assert_eq!(witness.v2_query_minimums.last(), Some(&expected_head));
@@ -710,7 +710,7 @@ fn adapter_migration_lost_reply_and_lease_restart_recover_exact_history() {
         MAX_LEDGER_BYTES,
     )
     .unwrap();
-    assert!(
+    assert_issuer_v3_formal_err(
         DurableFullSyncIssuerV3::open_v3(
             temp.path(),
             old.clone(),
@@ -718,8 +718,8 @@ fn adapter_migration_lost_reply_and_lease_restart_recover_exact_history() {
             key(7),
             expected_migration.record.next_anchor.clone(),
             &mut witness,
-        )
-        .is_err()
+        ),
+        "DurableFullSyncIssuerV3::open_v3( temp.path(), old.clone(), new.clone(),",
     );
     assert_eq!(
         fs::read(temp.path().join(LEDGER_FILE)).unwrap(),
@@ -735,7 +735,7 @@ fn adapter_migration_lost_reply_and_lease_restart_recover_exact_history() {
 
     let legacy_query =
         SignedFullSyncIssuerQueryV2::sign(&old, expected_head, [51; 32], &key(3)).unwrap();
-    assert!(witness.observe(&legacy_query).is_err(), "V2 mode is fenced");
+    assert_issuer_v3_formal_err(witness.observe(&legacy_query), "V2 mode is fenced");
 
     let pinned_v3_minimum = expected_migration.record.next_anchor.clone();
     let mut non_prefix_minimum = pinned_v3_minimum.clone();
@@ -749,7 +749,7 @@ fn adapter_migration_lost_reply_and_lease_restart_recover_exact_history() {
         pinned_v3_minimum.policy_digest
     );
     let ledger_before_bad_minimum = fs::read(temp.path().join(LEDGER_FILE)).unwrap();
-    assert!(
+    assert_issuer_v3_formal_err(
         DurableFullSyncIssuerV3::open_v3(
             temp.path(),
             old.clone(),
@@ -757,8 +757,8 @@ fn adapter_migration_lost_reply_and_lease_restart_recover_exact_history() {
             key(7),
             non_prefix_minimum,
             &mut witness,
-        )
-        .is_err()
+        ),
+        "DurableFullSyncIssuerV3::open_v3( temp.path(), old.clone(), new.clone(),",
     );
     assert_eq!(
         fs::read(temp.path().join(LEDGER_FILE)).unwrap(),
@@ -847,7 +847,10 @@ fn adapter_migration_lost_reply_and_lease_restart_recover_exact_history() {
     let commits_before_capacity_rejection = witness.event_commits;
     let attempts_before_capacity_rejection = witness.event_attempts.len();
     issuer.ledger_byte_limit = 1;
-    assert!(issuer.issue_lease(request.clone(), &mut witness).is_err());
+    assert_issuer_v3_formal_err(
+        issuer.issue_lease(request.clone(), &mut witness),
+        "issuer.issue_lease(request.clone(), &mut witness)",
+    );
     assert_eq!(witness.event_commits, commits_before_capacity_rejection);
     assert!(
         !temp.path().join(PENDING_FILE).exists(),
@@ -855,7 +858,10 @@ fn adapter_migration_lost_reply_and_lease_restart_recover_exact_history() {
     );
     issuer.ledger_byte_limit = MAX_LEDGER_BYTES;
     witness.fail_next_event_before_commit = true;
-    assert!(issuer.issue_lease(request.clone(), &mut witness).is_err());
+    assert_issuer_v3_formal_err(
+        issuer.issue_lease(request.clone(), &mut witness),
+        "issuer.issue_lease(request.clone(), &mut witness)",
+    );
     assert!(temp.path().join(PENDING_FILE).exists());
     assert_eq!(witness.event_commits, commits_before_capacity_rejection);
     assert_eq!(
@@ -961,25 +967,22 @@ fn adapter_migration_lost_reply_and_lease_restart_recover_exact_history() {
     ] {
         let mut observation_only = provider_request.clone();
         observation_only.provider_lease_request = None;
-        assert!(
-            reopened
-                .read_evidence_for_provider(&access, observation_only, &mut witness)
-                .is_err()
+        assert_issuer_v3_formal_err(
+            reopened.read_evidence_for_provider(&access, observation_only, &mut witness),
+            "reopened .read_evidence_for_provider(&access, observation_only, &mut wit",
         );
     }
     let mut wrong_incarnation = provider_request.clone();
     wrong_incarnation.provider_incarnation = hash(95);
-    assert!(
-        reopened
-            .read_evidence_for_provider(&authorized_access, wrong_incarnation, &mut witness)
-            .is_err()
+    assert_issuer_v3_formal_err(
+        reopened.read_evidence_for_provider(&authorized_access, wrong_incarnation, &mut witness),
+        "reopened .read_evidence_for_provider(&authorized_access, wrong_incarnati",
     );
     let mut zero_nonce = provider_request.clone();
     zero_nonce.observation_nonce = hash(0);
-    assert!(
-        reopened
-            .read_evidence_for_provider(&authorized_access, zero_nonce, &mut witness)
-            .is_err()
+    assert_issuer_v3_formal_err(
+        reopened.read_evidence_for_provider(&authorized_access, zero_nonce, &mut witness),
+        "reopened .read_evidence_for_provider(&authorized_access, zero_nonce, &mu",
     );
     assert_eq!(witness.v3_observations.len(), witness_queries);
     assert_eq!(witness.event_commits, event_commits);
@@ -994,10 +997,13 @@ fn adapter_migration_lost_reply_and_lease_restart_recover_exact_history() {
     assert!(!temp.path().join(PENDING_FILE).exists());
 
     witness.lose_next_event_reply = true;
-    assert!(
-        reopened
-            .read_evidence_for_provider(&authorized_access, provider_request.clone(), &mut witness)
-            .is_err()
+    assert_issuer_v3_formal_err(
+        reopened.read_evidence_for_provider(
+            &authorized_access,
+            provider_request.clone(),
+            &mut witness,
+        ),
+        "reopened .read_evidence_for_provider(&authorized_access, provider_reques",
     );
     assert!(temp.path().join(PENDING_FILE).exists());
     let lost_reply_entry = witness.new_entries.last().unwrap().clone();
@@ -1052,10 +1058,9 @@ fn adapter_migration_lost_reply_and_lease_restart_recover_exact_history() {
     assert_eq!(independently_verified.leases().len(), 2);
 
     let observation_count = witness.v3_observations.len();
-    assert!(
-        recovered
-            .read_evidence(latest, [0; 32], &mut witness)
-            .is_err()
+    assert_issuer_v3_formal_err(
+        recovered.read_evidence(latest, [0; 32], &mut witness),
+        "recovered .read_evidence(latest, [0; 32], &mut witness)",
     );
     assert_eq!(witness.v3_observations.len(), observation_count);
 
@@ -1078,3 +1083,17 @@ mod migration_tests;
 #[cfg(test)]
 #[path = "full_sync_issuer_v3_cas_tests.rs"]
 mod cas_tests;
+
+fn assert_issuer_v3_formal_err<T>(result: Result<T, FormalError>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected issuer v3 FormalError ({context}), got Ok");
+    };
+    match err {
+        FormalError::Invalid(msg)
+        | FormalError::Conflict(msg)
+        | FormalError::Rollback(msg)
+        | FormalError::HistoryUnavailable(msg)
+        | FormalError::Io(msg) => assert!(!msg.is_empty(), "{context}: empty FormalError message"),
+        FormalError::FencingUnproven | FormalError::IssuerUnproven => {}
+    }
+}

@@ -68,7 +68,7 @@ pub(super) fn checkpoint_bundle(
         execution_state_root: execution_state_root.to_string(),
         manifest_json: br#"{"test":"manifest"}"#.to_vec(),
         blobs: vec![NodeExecutionCheckpointBlob {
-            content_hash: oasis7_distfs::blake3_hex(snapshot_bytes.as_slice()),
+            content_hash: oasis7_cas::blake3_hex(snapshot_bytes.as_slice()),
             bytes: snapshot_bytes,
         }],
     }
@@ -121,7 +121,7 @@ fn authenticated_remote_checkpoint_rejects_same_size_corrupt_local_member_before
         .clone();
     let corrupt_bytes = vec![0_u8; bundle.blobs.first().expect("checkpoint blob").bytes.len()];
     assert_ne!(
-        oasis7_distfs::blake3_hex(corrupt_bytes.as_slice()),
+        oasis7_cas::blake3_hex(corrupt_bytes.as_slice()),
         corrupt_hash,
         "fixture must contain a same-size, wrong-hash local CAS member"
     );

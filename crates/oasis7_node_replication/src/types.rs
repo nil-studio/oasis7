@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
-use oasis7_distfs::FeedbackStoreConfig;
+use oasis7_distfs_feedback::FeedbackStoreConfig;
 use oasis7_proto::distributed_dht::{PeerDeploymentMode, PeerNodeRole, PeerReachabilityClass};
 use oasis7_proto::distributed_net::{NetworkLane, NetworkLaneOperation};
 

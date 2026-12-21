@@ -32,6 +32,8 @@ struct PolicyOriginalRequest {
     observation_nonce: String,
 }
 
+#[path = "participant_binding_read.rs"]
+mod binding_read;
 #[cfg(test)]
 #[path = "participant_read_diagnostics_tests.rs"]
 mod read_diagnostics_tests;
@@ -265,6 +267,7 @@ impl ParticipantEntry {
             if matches!(
                 path,
                 PARTICIPANT_OWNER_VIEW_PATH
+                    | PARTICIPANT_BINDING_PATH
                     | TASK_CONTEXT_READ_PATH
                     | TASK_CONTEXT_LIVE_READ_PATH
                     | CONTEXT_READ_ATTESTED_PATH_V2
@@ -426,11 +429,8 @@ impl ParticipantEntry {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct OriginalBinding {
-    business_digest: String,
-    owner_public_key: String,
-}
+#[path = "participant_registration_journal.rs"]
+mod registration_journal;
 
 impl IdentityService {
     pub(super) fn entry_discovery(&mut self, source: &str, now: u64) -> Result<Value, StoreError> {
@@ -490,6 +490,7 @@ impl IdentityService {
         }
         if ![
             "/participant/policy-original",
+            "/participant/binding",
             "/participant/authorize",
             "/participant/submit",
             "/participant/lookup",
@@ -519,6 +520,12 @@ impl IdentityService {
                 .participant_entry
                 .as_ref()
                 .ok_or_else(|| reject("participant_unavailable"))?;
+            if path == "/participant/binding" {
+                if payload != &json!({}) {
+                    return Err(reject("invalid_request"));
+                }
+                return self.participant_binding(sid, &account.account_id);
+            }
             if path == "/participant/policy-original" {
                 let request: PolicyOriginalRequest = parse_request(
                     &serde_json::to_vec(payload).map_err(|_| reject("invalid_request"))?,
@@ -704,21 +711,6 @@ impl IdentityService {
                         .ok_or_else(|| reject("participant_unavailable"))?,
                 ),
             };
-            let binding_key = format!(
-                "participant-operation:{}",
-                request_digest(
-                    "participant-identity-operation",
-                    &(
-                        &r.identity_namespace.service_id,
-                        &r.identity_namespace.environment_id,
-                        &r.account_id,
-                        &r.world_id,
-                        &r.genesis_digest,
-                        &r.client_operation_id
-                    )
-                )
-                .map_err(|_| reject("invalid_request"))?
-            );
             let token = session_key(
                 &self.config.session_key,
                 sid.ok_or_else(|| reject("session_expired"))?,
@@ -734,24 +726,7 @@ impl IdentityService {
                 if current.0.account_id != r.account_id {
                     return Err(reject("authentication_failed"));
                 }
-                if let Some(old) = tx.get::<OriginalBinding>(&binding_key)? {
-                    if old.value.business_digest != business_digest
-                        || old.value.owner_public_key != r.owner_public_key
-                    {
-                        return Err(reject("idempotency_conflict"));
-                    }
-                } else {
-                    tx.create(
-                        &binding_key,
-                        "participant_original",
-                        Some(&r.account_id),
-                        None,
-                        &OriginalBinding {
-                            business_digest: business_digest.clone(),
-                            owner_public_key: r.owner_public_key.clone(),
-                        },
-                    )?;
-                }
+                registration_journal::record(tx, r, &business_digest)?;
                 consume_quota(
                     tx,
                     "participant-grant",

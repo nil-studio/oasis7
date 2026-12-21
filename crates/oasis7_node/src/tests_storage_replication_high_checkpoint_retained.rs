@@ -50,7 +50,7 @@ fn test_execution_checkpoint_bundle(
         execution_state_root: execution_state_root.to_string(),
         manifest_json: br#"{"test":"manifest"}"#.to_vec(),
         blobs: vec![NodeExecutionCheckpointBlob {
-            content_hash: oasis7_distfs::blake3_hex(snapshot_bytes.as_slice()),
+            content_hash: oasis7_cas::blake3_hex(snapshot_bytes.as_slice()),
             bytes: snapshot_bytes,
         }],
     }
@@ -358,7 +358,7 @@ fn full_storage_publishes_execution_checkpoint_blob_providers() {
     )
     .expect("runtime");
     let bundle = test_execution_checkpoint_bundle(64, "exec-block-64", "exec-state-64");
-    let manifest_hash = oasis7_distfs::blake3_hex(bundle.manifest_json.as_slice());
+    let manifest_hash = oasis7_cas::blake3_hex(bundle.manifest_json.as_slice());
     let blob_hash = bundle
         .blobs
         .first()
@@ -621,7 +621,7 @@ fn fetch_commit_handler_rejects_same_size_corrupt_checkpoint_member_before_provi
         .clone();
     let corrupt_bytes = vec![0_u8; bundle.blobs.first().expect("checkpoint blob").bytes.len()];
     assert_ne!(
-        oasis7_distfs::blake3_hex(corrupt_bytes.as_slice()),
+        oasis7_cas::blake3_hex(corrupt_bytes.as_slice()),
         corrupt_hash,
         "fixture must contain a same-size, wrong-hash checkpoint member"
     );
@@ -983,7 +983,7 @@ fn observer_gap_sync_recovers_local_state_block_with_retained_checkpoint() {
             test_execution_checkpoint_bundle(height, &execution_block_hash, &execution_state_root)
         });
         if let Some(bundle) = checkpoint.as_ref() {
-            provider_hashes.push(oasis7_distfs::blake3_hex(bundle.manifest_json.as_slice()));
+            provider_hashes.push(oasis7_cas::blake3_hex(bundle.manifest_json.as_slice()));
             provider_hashes.extend(bundle.blobs.iter().map(|blob| blob.content_hash.clone()));
         }
         let message = replication_a

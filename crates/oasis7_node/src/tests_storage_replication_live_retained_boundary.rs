@@ -123,7 +123,7 @@ fn retained_boundary_bundle(
         execution_state_root: execution_state_root.to_string(),
         manifest_json: br#"{"test":"retained-boundary"}"#.to_vec(),
         blobs: vec![NodeExecutionCheckpointBlob {
-            content_hash: oasis7_distfs::blake3_hex(bytes.as_slice()),
+            content_hash: oasis7_cas::blake3_hex(bytes.as_slice()),
             bytes,
         }],
     }
@@ -523,7 +523,7 @@ fn lineage_checkpoint_bundle(
     execution_state_root: &str,
 ) -> NodeExecutionCheckpointBundle {
     let bytes = format!("lineage-checkpoint-object-{checkpoint_height}").into_bytes();
-    let blob_hash = oasis7_distfs::blake3_hex(bytes.as_slice());
+    let blob_hash = oasis7_cas::blake3_hex(bytes.as_slice());
     let manifest_json = serde_json::to_vec(&serde_json::json!({
         "schema": CHECKPOINT_LINEAGE_MANIFEST_SCHEMA_V1,
         "world_id": world_id,
@@ -541,7 +541,7 @@ fn lineage_checkpoint_bundle(
         execution_state_root: execution_state_root.to_string(),
         manifest_json,
         blobs: vec![NodeExecutionCheckpointBlob {
-            content_hash: oasis7_distfs::blake3_hex(bytes.as_slice()),
+            content_hash: oasis7_cas::blake3_hex(bytes.as_slice()),
             bytes,
         }],
     }

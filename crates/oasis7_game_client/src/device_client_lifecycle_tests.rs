@@ -201,29 +201,35 @@ fn lifecycle_conflicts_wrong_lane_bad_signature_and_correlation_never_produce_co
 
 #[test]
 fn lifecycle_missing_and_conflicting_originals_never_query_or_write() {
-    let probe = Probe::new(Fault::DropFirst);
+    let probe = Probe::new_kind(Fault::DropFirst, OriginalKind::Action);
     assert_eq!(
         probe.client.recover_operation("slot").unwrap().disposition,
         OperationDisposition::Vacant
     );
-    for (lane, kind) in [
-        (ClientStateKind::Action, OriginalKind::Action),
-        (ClientStateKind::Outcome, OriginalKind::Outcome),
-    ] {
-        let source = Probe::new_kind(Fault::DropFirst, kind);
-        probe
-            .client
-            .cache_intent(lane, "slot", source.original.signed_payload.clone())
-            .unwrap();
-    }
-    assert!(
-        probe
-            .client
-            .recover_operation("slot")
-            .unwrap_err()
-            .contains("conflicting")
-    );
     assert_eq!(probe.lookups.load(Ordering::SeqCst), 0);
+    assert_eq!(probe.submits.load(Ordering::SeqCst), 0);
+
+    // When both Action and Outcome are cached and Action is NOT Rejected (Committed),
+    // recover_operation must return Action's disposition and never promote Outcome.
+    let outcome_source = Probe::new_kind(Fault::DropFirst, OriginalKind::Outcome);
+    probe
+        .client
+        .cache_intent(
+            ClientStateKind::Action,
+            "slot",
+            probe.original.signed_payload.clone(),
+        )
+        .unwrap();
+    probe
+        .client
+        .cache_intent(
+            ClientStateKind::Outcome,
+            "slot",
+            outcome_source.original.signed_payload.clone(),
+        )
+        .unwrap();
+    let result = probe.client.recover_operation("slot").unwrap();
+    assert_eq!(result.disposition, OperationDisposition::ActionCommitted);
     assert_eq!(probe.submits.load(Ordering::SeqCst), 0);
 }
 

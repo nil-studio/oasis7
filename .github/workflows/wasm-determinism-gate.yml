@@ -5,6 +5,7 @@ on:
     branches: ["main"]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - crates/oasis7_runtime/src/world/paid_rule_plan_evidence.rs
       - crates/oasis7_runtime/src/world/artifacts/builtin_wasm_candidate_baseline.v1.json
       - crates/oasis7_runtime/src/world/artifacts/builtin_module_manifest_map.txt
       - crates/oasis7_runtime/src/world/artifacts/m1_*
@@ -88,7 +89,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:983e0e0a381e9f0c66457314aac5519aba18f8c862f239b913a72a3f866190ec
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:6d188bfb67e171a61879249102ca7709c81fc0aa129554f8939a002b62554ef0
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}
@@ -189,7 +190,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:cb950a06f21d6fa6f04c1084b7507706e54e991e9dddde13c1e683597c3ae374
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:ff94536c694c8e5ceb0105ded899ffe6633b1af0816981225e44bc344fecc296
       options: --user 0:0 --init
       volumes:
         - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
@@ -306,24 +307,82 @@ jobs:
           cargo build --locked --release -p wasm_module_observe
           sha256sum target/release/{oasis7-wasm-worker,examples/rule_plan_full_tick_bench,wasm_module_observe} \
             | tee output/rule-plan/binaries.sha256
+      - name: Fetch the base revision for the optional zero-floor control
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-base]')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: rule-plan-base
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /crates/oasis7_proto/src/memory_budget.rs
+            /crates/oasis7_world_state/src/control_page_protected.rs
+            /crates/oasis7_runtime/src/world/paid_rule_plan_evidence.rs
+      - name: Build a matched control with only the three budget sources reverted
+        id: control
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-base]')
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git -C rule-plan-base rev-parse HEAD)" = "$BASE_SHA"
+          # Keep the same harness, lockfile, inputs and worker. No shared build outputs.
+          control="$RUNNER_TEMP/rule-plan-control"
+          mkdir "$control"
+          git checkout-index --all --prefix="$control/"
+          sources=(crates/oasis7_proto/src/memory_budget.rs
+                   crates/oasis7_world_state/src/control_page_protected.rs
+                   crates/oasis7_runtime/src/world/paid_rule_plan_evidence.rs)
+          for src in "${sources[@]}"; do
+            cp "rule-plan-base/$src" "$control/$src"
+          done
+          {
+            echo "$BASE_SHA"
+            sha256sum "${sources[@]}"
+            (cd "$control" && sha256sum "${sources[@]}")
+          } > output/rule-plan/control-sources.txt
+          (cd "$control" && cargo build --locked --release --target-dir "$control/target" \
+            -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench)
+          sha256sum "$control/target/release/examples/rule_plan_full_tick_bench" > output/rule-plan/control.sha256
+          echo "built=true" >> "$GITHUB_OUTPUT"
       - name: Measure only the benchmark process tree in a fresh four-CPU cgroup
         shell: bash
         timeout-minutes: 60
+        env:
+          COMPARE: ${{ steps.control.outputs.built }}
         run: |
           set -euo pipefail
           cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:4])))')
           test "$(nproc)" -ge 4
-          unit="rule-plan-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.service"
-          group="/sys/fs/cgroup/system.slice/$unit"
-          echo "AllowedCPUs=$cpus MemoryMax=4G unit=$unit" | tee -a output/rule-plan/environment.txt
-          sudo systemd-run --wait --pipe --collect --unit="$unit" --uid="$(id -u)" --gid="$(id -g)" \
-            --working-directory="$PWD" --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
-            --property="AllowedCPUs=$cpus" --property=MemoryAccounting=yes --property=MemoryMax=4G \
-            --property=RuntimeMaxSec=3500 --setenv="OASIS7_WORKER_CGROUP_PEAK_PATH=$group/memory.peak" \
-            --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/target/release/oasis7-wasm-worker" \
-            "$PWD/target/release/examples/rule_plan_full_tick_bench" \
-            --steady-ticks 16 --long-steady-ticks 64 --out output/rule-plan/measurements.json \
-            2>&1 | tee output/rule-plan/benchmark.txt
+          measure() {
+            local name=$1 binary=$2 output=$3 log=$4
+            shift 4
+            local unit="rule-plan-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$name.service"
+            local group="/sys/fs/cgroup/system.slice/$unit"
+            echo "AllowedCPUs=$cpus MemoryMax=4G unit=$unit" | tee -a output/rule-plan/environment.txt
+            sudo systemd-run --wait --pipe --collect --unit="$unit" --uid="$(id -u)" --gid="$(id -g)" \
+              --working-directory="$PWD" --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
+              --property="AllowedCPUs=$cpus" --property=MemoryAccounting=yes --property=MemoryMax=4G \
+              --property=RuntimeMaxSec=3500 --setenv="OASIS7_WORKER_CGROUP_PEAK_PATH=$group/memory.peak" \
+              --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/target/release/oasis7-wasm-worker" \
+              "$@" "$binary" --steady-ticks 16 --long-steady-ticks 64 --out "$output" 2>&1 | tee "$log"
+          }
+          out=output/rule-plan
+          candidate="$PWD/target/release/examples/rule_plan_full_tick_bench"
+          measure candidate "$candidate" "$out/measurements.json" "$out/benchmark.txt"
+          if [[ "$COMPARE" == true ]]; then
+            base="$RUNNER_TEMP/rule-plan-control/target/release/examples/rule_plan_full_tick_bench"
+            measure base "$base" "$out/base.json" "$out/base.txt"
+            # ABBA balances run order. Each run has independent process and cgroup state.
+            for name in base1 candidate1 candidate2 base2; do
+              binary="$candidate"
+              if [[ $name == base* ]]; then binary="$base"; fi
+              measure "$name" "$binary" "$out/$name.json" "$out/$name.txt" --setenv=OASIS7_BENCH_NO_HOST_TRACE=1
+            done
+            sha256sum -c "$out/control.sha256"
+          fi
       - name: Summarize and check short-run coverage (no migration approval)
         shell: bash
         run: |
@@ -366,6 +425,56 @@ jobs:
           ' "$out/measurements.json"
           echo '### RulePlan short diagnostic only (16/64 ticks)' >> "$GITHUB_STEP_SUMMARY"
           cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare complete serial samples and receipt digests
+        if: steps.control.outputs.built == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd output/rule-plan
+          python3 - <<'PY'
+          import json, math, statistics
+          from pathlib import Path
+
+          def load(name):
+              data = json.loads(Path(name + ".json").read_text())
+              cases = {s["scenario_id"]: s for s in data["scenarios"]}
+              assert len(cases) == len(data["scenarios"]) == 66
+              return data["environment"], cases
+
+          env, ref = load("measurements")
+          key = "advancing_64t_f8_factory_wear_r256_wasm_1mod"
+          for name in ("base", "base1", "candidate1", "candidate2", "base2"):
+              actual, cases = load(name)
+              assert actual == env and cases.keys() == ref.keys()
+              for k, s in cases.items():
+                  if not s["workload_shape"].startswith("factory_wear_"):
+                      continue
+                  other = ref[k]
+                  assert s["steady_state_ticks"] == len(s["samples_ns"]) == len(s["worker_ticks"])
+                  assert s["rss"]["exact_tree_peak"] and s["rss"]["cgroup_memory_peak_bytes"] > 0
+                  if "wear_progress" in other:
+                      for f in ("first_tick", "last_tick", "first_height", "last_height", "active_rows", "route"):
+                          assert s["wear_progress"][f] == other["wear_progress"][f], (name, k, f)
+                  for f in ("state_root_after", "fuel_used_total", "request_wire_bytes", "response_wire_bytes",
+                            "worker_calls", "worker_spawns", "pending_fifo_backlog_after", "steady_state_ticks"):
+                      assert s[f] == other[f], (name, k, f)
+                  for a, b in zip(s["worker_ticks"], other["worker_ticks"], strict=True):
+                      for f in ("calls", "spawns", "request_bytes", "response_bytes"):
+                          assert a[f] == b[f], (name, k, f)
+                  if name == "base":
+                      for a, b in zip(s["host_ticks"], other["host_ticks"], strict=True):
+                          assert a["prefix_root"] and a["prefix_root"] == b["prefix_root"]
+                          if k.endswith("_wasm_1mod"):
+                              assert len(a["evidence_digest"]) == 32
+                          assert {f:v for f,v in a.items() if not f.endswith("_ns")} == {
+                              f:v for f,v in b.items() if not f.endswith("_ns")}, k
+                  else:
+                      assert "host_ticks" not in s
+              progress = cases[key]["wear_progress"]
+              times = sorted(progress["end_to_end_ns"])
+              assert len(times) == 64 and progress["active_rows"] == [8]*64
+              print(name, "e2e mean/p95 ms", statistics.mean(times)/1e6, times[math.ceil(.95*len(times))-1]/1e6)
+          PY
       - name: Preserve candidate diagnostics even on failure
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

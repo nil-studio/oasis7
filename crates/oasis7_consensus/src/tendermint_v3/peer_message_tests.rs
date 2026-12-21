@@ -146,7 +146,10 @@ fn context_domain_schema_and_canonical_encoding_are_required() {
             1 => wrong.target_digest = h(99),
             _ => wrong.scope.world_id = "other".into(),
         }
-        assert!(decode_bft_public_peer_message_v3(&bytes, &wrong).is_err());
+        assert_peer_message_v3_err(
+            decode_bft_public_peer_message_v3(&bytes, &wrong),
+            "decode_bft_public_peer_message_v3(&bytes, &wrong)",
+        );
     }
     for (domain, version) in [
         ("oasis7.bft.public-peer.v2", 3),
@@ -159,7 +162,10 @@ fn context_domain_schema_and_canonical_encoding_are_required() {
             message: m.clone(),
         })
         .unwrap();
-        assert!(decode_bft_public_peer_message_v3(&wrong, &context()).is_err());
+        assert_peer_message_v3_err(
+            decode_bft_public_peer_message_v3(&wrong, &context()),
+            "decode_bft_public_peer_message_v3(&wrong, &context())",
+        );
     }
     let noncanonical = serde_cbor::to_vec(&Envelope {
         domain: BFT_PUBLIC_PEER_DOMAIN_V3.into(),
@@ -169,10 +175,16 @@ fn context_domain_schema_and_canonical_encoding_are_required() {
     })
     .unwrap();
     assert_ne!(bytes, noncanonical);
-    assert!(decode_bft_public_peer_message_v3(&noncanonical, &context()).is_err());
+    assert_peer_message_v3_err(
+        decode_bft_public_peer_message_v3(&noncanonical, &context()),
+        "decode_bft_public_peer_message_v3(&noncanonical, &context())",
+    );
     let mut trailing = bytes;
     trailing.push(0);
-    assert!(decode_bft_public_peer_message_v3(&trailing, &context()).is_err());
+    assert_peer_message_v3_err(
+        decode_bft_public_peer_message_v3(&trailing, &context()),
+        "decode_bft_public_peer_message_v3(&trailing, &context())",
+    );
 }
 #[test]
 fn history_echo_and_exact_prefix_are_not_peer_authority() {
@@ -184,15 +196,24 @@ fn history_echo_and_exact_prefix_are_not_peer_authority() {
     reply.validate_for_request(&request()).unwrap();
     let mut other = request();
     other.nonce = h(99);
-    assert!(reply.validate_for_request(&other).is_err());
+    assert_peer_message_v3_err(
+        reply.validate_for_request(&other),
+        "reply.validate_for_request(&other)",
+    );
     reply.certificates[0].execution_commitment.height += 1;
-    assert!(reply.validate_for_request(&request()).is_err());
+    assert_peer_message_v3_err(
+        reply.validate_for_request(&request()),
+        "reply.validate_for_request(&request())",
+    );
     reply.certificates[0].execution_commitment.height -= 1;
     reply.certificates[0].execution_commitment.parent_commit_ref = h(99);
-    assert!(reply.validate_for_request(&request()).is_err());
-    assert!(
-        encode_bft_public_peer_message_v3(&context(), &BftPublicPeerMessageV3::HistoryReply(reply))
-            .is_err()
+    assert_peer_message_v3_err(
+        reply.validate_for_request(&request()),
+        "reply.validate_for_request(&request())",
+    );
+    assert_peer_message_v3_err(
+        encode_bft_public_peer_message_v3(&context(), &BftPublicPeerMessageV3::HistoryReply(reply)),
+        "encode_bft_public_peer_message_v3(&context(), &BftPublicPeerMessageV3::H",
     );
 }
 #[test]
@@ -203,7 +224,10 @@ fn declared_lengths_are_refused_before_elements_or_string_allocation() {
         vec![0x9f, 0xff],
         vec![0xc1, 0],
     ] {
-        assert!(decode_bft_public_peer_message_v3(&bytes, &context()).is_err());
+        assert_peer_message_v3_err(
+            decode_bft_public_peer_message_v3(&bytes, &context()),
+            "decode_bft_public_peer_message_v3(&bytes, &context())",
+        );
     }
     // The semantic history visitor rejects 65 before asking for its first item.
     let mut bytes = vec![0xa2, 0x67];
@@ -214,15 +238,15 @@ fn declared_lengths_are_refused_before_elements_or_string_allocation() {
     bytes.extend([0x98, 65]);
     let error = serde_cbor::from_slice::<BftPeerHistoryReplyV3>(&bytes).unwrap_err();
     assert!(error.to_string().contains("declared count"), "{error}");
-    assert!(
-        decode_bft_public_peer_message_v3(&vec![0; BFT_PUBLIC_PEER_MAX_BYTES_V3 + 1], &context())
-            .is_err()
+    assert_peer_message_v3_err(
+        decode_bft_public_peer_message_v3(&vec![0; BFT_PUBLIC_PEER_MAX_BYTES_V3 + 1], &context()),
+        "decode_bft_public_peer_message_v3(&vec![0; BFT_PUBLIC_PEER_MAX_BYTES_V3 ",
     );
     let mut r = request();
     r.max_entries = 65;
-    assert!(
-        encode_bft_public_peer_message_v3(&context(), &BftPublicPeerMessageV3::HistoryRequest(r))
-            .is_err()
+    assert_peer_message_v3_err(
+        encode_bft_public_peer_message_v3(&context(), &BftPublicPeerMessageV3::HistoryRequest(r)),
+        "encode_bft_public_peer_message_v3(&context(), &BftPublicPeerMessageV3::H",
     );
 }
 
@@ -236,7 +260,7 @@ fn public_framing_does_not_replace_schedule_signature_authentication() {
         decode_bft_public_peer_message_v3(&bytes, &context()).unwrap(),
         message
     );
-    assert!(vote.verify_signature().is_err());
+    assert_peer_message_v3_err(vote.verify_signature(), "vote.verify_signature()");
     // An attacker cannot extend the typed body with a private-input field.
     let mut value = serde_cbor::value::to_value(Envelope {
         domain: BFT_PUBLIC_PEER_DOMAIN_V3.into(),
@@ -253,7 +277,10 @@ fn public_framing_does_not_replace_schedule_signature_authentication() {
     } else {
         panic!("envelope map");
     }
-    assert!(decode_bft_public_peer_message_v3(&canonical(&value).unwrap(), &context()).is_err());
+    assert_peer_message_v3_err(
+        decode_bft_public_peer_message_v3(&canonical(&value).unwrap(), &context()),
+        "decode_bft_public_peer_message_v3(&canonical(&value).unwrap(), &context(",
+    );
 }
 
 #[test]
@@ -370,4 +397,17 @@ fn maximum_vote_and_transition_counts_round_trip_without_scanner_false_refusal()
             message
         );
     }
+}
+
+fn assert_peer_message_v3_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected BFT v3 peer message rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

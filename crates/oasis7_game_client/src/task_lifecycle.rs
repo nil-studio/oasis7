@@ -180,6 +180,7 @@ fn prefix_context(
 ///   surface the terminal receipt and clear the index WITHOUT emitting `RetireExpired`.
 /// - Only an empty-expired `ContextReady` (committed `prefix`, verified zero local+remote
 ///   `action` original, same active fence, verified `logical_tick > valid_until_tick`)
+///   or a canonically `Rejected` action whose active lease has strictly expired
 ///   calls `terminate_context(..., ContextTermination::RetireExpired)` and clears the index
 ///   only after `ContextTerminated` is confirmed.
 pub fn reconcile_active_slot(
@@ -234,30 +235,69 @@ pub fn reconcile_active_slot(
                     stale_rejection_feedback: Some(Box::new(feedback)),
                 });
             }
-            if !has_action
-                && !has_outcome
+            if !has_outcome
                 && let Some(prefix) =
                     client.cached_intent(ClientStateKind::Prefix, &slot.operation_id)?
             {
                 let context = prefix_context(&prefix)?;
-                if let Ok(view) = client.public_view()
-                    && view
+                if let Ok(view) = client.public_view() {
+                    if view
                         .task_fence()
                         .is_some_and(|current| fence_has_moved_past(&context.fence, current))
-                {
-                    guard.clear_verified_terminal(&slot.operation_id)?;
-                    return Ok(SlotReconciliation::ClearedTerminal {
-                        slot: Box::new(slot),
-                        reason: TerminalClearReason::FenceSuperseded,
-                        observation: Box::new(obs),
-                        stale_rejection_feedback: None,
-                    });
+                    {
+                        guard.clear_verified_terminal(&slot.operation_id)?;
+                        return Ok(SlotReconciliation::ClearedTerminal {
+                            slot: Box::new(slot),
+                            reason: TerminalClearReason::FenceSuperseded,
+                            observation: Box::new(obs),
+                            stale_rejection_feedback: None,
+                        });
+                    }
+                    if has_action
+                        && view.task_fence() == Some(&context.fence)
+                        && context.fence.task_status == GameTaskStatusV1::Active
+                        && view.logical_tick() > context.valid_until_tick.0
+                    {
+                        match client.terminate_context(
+                            &slot.operation_id,
+                            &context.fence,
+                            ContextTermination::RetireExpired,
+                        )? {
+                            Some(term_obs)
+                                if matches!(
+                                    term_obs.disposition,
+                                    OperationDisposition::ContextTerminated { .. }
+                                ) =>
+                            {
+                                guard.clear_verified_terminal(&slot.operation_id)?;
+                                return Ok(SlotReconciliation::RetiredExpired {
+                                    slot: Box::new(slot),
+                                    observation: Box::new(term_obs),
+                                });
+                            }
+                            Some(term_obs) => {
+                                return Ok(SlotReconciliation::RecoveryRequired {
+                                    slot: Box::new(slot),
+                                    observation: Box::new(term_obs),
+                                    reason:
+                                        "expired context retirement did not confirm ContextTerminated"
+                                            .into(),
+                                });
+                            }
+                            None => {}
+                        }
+                    }
                 }
             }
+            let reason = if has_action && !has_outcome {
+                "rejected action did not release active turn; close with outcome --reason executor_aborted or wait for lease expiry"
+            } else {
+                "rejected operation did not release active turn; recover original"
+            };
             Ok(SlotReconciliation::RecoveryRequired {
                 slot: Box::new(slot),
                 observation: Box::new(obs),
-                reason: "rejected operation did not release active turn; recover original".into(),
+                reason: reason.into(),
             })
         }
         OperationDisposition::ContextReady => {

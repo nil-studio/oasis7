@@ -37,7 +37,7 @@ impl ReplicationRuntime {
             return Ok(());
         }
         verify_replication_message_signature(message)?;
-        if oasis7_distfs::blake3_hex(message.payload.as_slice()) != message.record.content_hash {
+        if oasis7_cas::blake3_hex(message.payload.as_slice()) != message.record.content_hash {
             return Err(NodeError::Replication {
                 reason: "local checkpoint lineage payload hash mismatch".to_string(),
             });
