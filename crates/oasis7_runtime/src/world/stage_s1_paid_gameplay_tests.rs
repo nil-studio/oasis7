@@ -147,10 +147,10 @@ fn funded_factory(
         .unwrap();
     assert_eq!(registration.events().len(), 1);
     let world = registration.install();
-    assert!(
+    assert_stage_s1_world_err(
         Box::new(world.as_ref().clone())
-            .prepare_stage_s1_paid_session_registration(&cert.encode(), 2)
-            .is_err()
+            .prepare_stage_s1_paid_session_registration(&cert.encode(), 2),
+        "Box::new(world.as_ref().clone()) .prepare_stage_s1_paid_session_registra",
     );
     let mut original = IntentEnvelope {
         world_id: cert.world_id,
@@ -221,15 +221,14 @@ fn native_signed_assembler_commits_only_at_its_own_site() {
             .disabled_reason()
             .is_some()
     );
-    assert!(
-        Box::new(world.clone())
-            .prepare_stage_s1_paid_gameplay(
-                &intent,
-                &original.action.player_id,
-                factory_action(&original).unwrap(),
-                COMMIT_TICK,
-            )
-            .is_err()
+    assert_stage_s1_world_err(
+        Box::new(world.clone()).prepare_stage_s1_paid_gameplay(
+            &intent,
+            &original.action.player_id,
+            factory_action(&original).unwrap(),
+            COMMIT_TICK,
+        ),
+        "Box::new(world.clone()) .prepare_stage_s1_paid_gameplay( &intent, &origi",
     );
     let (world, original) = funded_factory(
         ACTION_BUILD_ASSEMBLER_MK1,
@@ -265,10 +264,14 @@ fn assert_native_build((world, original): (World, IntentEnvelope), factory: &str
         SMELTER_SITE
     }
     .to_owned();
-    assert!(
-        Box::new(world.clone())
-            .prepare_stage_s1_paid_gameplay(&intent, player, substituted, COMMIT_TICK)
-            .is_err()
+    assert_stage_s1_world_err(
+        Box::new(world.clone()).prepare_stage_s1_paid_gameplay(
+            &intent,
+            player,
+            substituted,
+            COMMIT_TICK,
+        ),
+        "Box::new(world.clone()) .prepare_stage_s1_paid_gameplay(&intent, player,",
     );
     let checkpoint = world.snapshot();
     let original_journal = world.journal().clone();
@@ -328,35 +331,37 @@ fn native_signed_smelter_rejects_substitute_player_and_forged_session() {
     let action = factory_action(&original).unwrap();
     let wire = original.encode().unwrap();
     let intent = verified(&world, &original, &wire);
-    assert!(
-        Box::new(world.clone())
-            .prepare_stage_s1_paid_gameplay(&intent, "another-player", action.clone(), COMMIT_TICK)
-            .is_err()
+    assert_stage_s1_world_err(
+        Box::new(world.clone()).prepare_stage_s1_paid_gameplay(
+            &intent,
+            "another-player",
+            action.clone(),
+            COMMIT_TICK,
+        ),
+        "Box::new(world.clone()) .prepare_stage_s1_paid_gameplay(&intent, \"anothe",
     );
     let attached_legacy_world = world.clone();
     *attached_legacy_world.persistence_dir.borrow_mut() = Some("legacy-journal".into());
-    assert!(
-        Box::new(attached_legacy_world)
-            .prepare_stage_s1_paid_gameplay(
-                &intent,
-                &original.action.player_id,
-                action.clone(),
-                COMMIT_TICK
-            )
-            .is_err()
+    assert_stage_s1_world_err(
+        Box::new(attached_legacy_world).prepare_stage_s1_paid_gameplay(
+            &intent,
+            &original.action.player_id,
+            action.clone(),
+            COMMIT_TICK,
+        ),
+        "Box::new(attached_legacy_world) .prepare_stage_s1_paid_gameplay( &intent",
     );
     original.signature[0] ^= 1;
     let wire = original.encode().unwrap();
     let intent = verified(&world, &original, &wire);
-    assert!(
-        Box::new(world)
-            .prepare_stage_s1_paid_gameplay(
-                &intent,
-                &original.action.player_id,
-                action,
-                COMMIT_TICK
-            )
-            .is_err()
+    assert_stage_s1_world_err(
+        Box::new(world).prepare_stage_s1_paid_gameplay(
+            &intent,
+            &original.action.player_id,
+            action,
+            COMMIT_TICK,
+        ),
+        "Box::new(world) .prepare_stage_s1_paid_gameplay( &intent, &original.acti",
     );
 }
 
@@ -387,8 +392,11 @@ fn expired_signed_gameplay_preserves_world_and_binds_the_exact_original() {
     let prepare = |intent: &VerifiedIntent<'_>, tick| {
         Box::new(world.clone()).prepare_stage_s1_expired_gameplay(intent, tick)
     };
-    assert!(prepare(&intent, COMMIT_TICK).is_err());
-    assert!(prepare(&intent, 101).is_err());
+    assert_stage_s1_world_err(
+        prepare(&intent, COMMIT_TICK),
+        "prepare(&intent, COMMIT_TICK)",
+    );
+    assert_stage_s1_world_err(prepare(&intent, 101), "prepare(&intent, 101)");
     let tick = COMMIT_TICK + 1;
     let prepared = prepare(&intent, tick).unwrap();
     assert!(prepared.events().is_empty());
@@ -409,10 +417,13 @@ fn expired_signed_gameplay_preserves_world_and_binds_the_exact_original() {
         prepare(&intent, tick + 1).unwrap().receipt().receipt_hash
     );
     intent.client_seq += 1;
-    assert!(prepare(&intent, tick).is_err());
+    assert_stage_s1_world_err(prepare(&intent, tick), "prepare(&intent, tick)");
     original.signature[0] ^= 1;
     let forged = original.encode().unwrap();
-    assert!(prepare(&verified(&world, &original, &forged), tick).is_err());
+    assert_stage_s1_world_err(
+        prepare(&verified(&world, &original, &forged), tick),
+        "prepare(&verified(&world, &original, &forged), tick)",
+    );
 }
 
 #[test]
@@ -431,10 +442,9 @@ fn native_revocation_removes_the_session_even_after_expiry_and_cannot_append_twi
     let bytes = request.encode();
     let mut forged = bytes;
     forged[127] ^= 1;
-    assert!(
-        Box::new(world.clone())
-            .prepare_stage_s1_paid_session_revocation(&forged, 2)
-            .is_err()
+    assert_stage_s1_world_err(
+        Box::new(world.clone()).prepare_stage_s1_paid_session_revocation(&forged, 2),
+        "Box::new(world.clone()) .prepare_stage_s1_paid_session_revocation(&forge",
     );
     for tick in [2, 101] {
         let pending = Box::new(world.clone())
@@ -457,15 +467,23 @@ fn native_revocation_removes_the_session_even_after_expiry_and_cannot_append_twi
         assert_eq!(view.active_session_epoch, 1);
         assert_eq!(view.next_registration_epoch, Some(1));
         assert_eq!(view.next_revocation_nonce, Some(2));
-        assert!(
-            after
-                .validate_stage_s1_prepared_delegation(&intent, tick, SCOPE_GAMEPLAY, 0)
-                .is_err()
+        assert_stage_s1_world_err(
+            after.validate_stage_s1_prepared_delegation(&intent, tick, SCOPE_GAMEPLAY, 0),
+            "after .validate_stage_s1_prepared_delegation(&intent, tick, SCOPE_GAMEPL",
         );
-        assert!(
-            after
-                .prepare_stage_s1_paid_session_revocation(&bytes, tick + 1)
-                .is_err()
+        assert_stage_s1_world_err(
+            after.prepare_stage_s1_paid_session_revocation(&bytes, tick + 1),
+            "after .prepare_stage_s1_paid_session_revocation(&bytes, tick + 1)",
         );
     }
+}
+
+fn assert_stage_s1_world_err<T>(result: Result<T, crate::WorldError>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected Stage S1 WorldError ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty WorldError"
+    );
 }

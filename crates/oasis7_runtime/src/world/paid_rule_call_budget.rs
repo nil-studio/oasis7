@@ -1,6 +1,8 @@
 //! Five counters for one already prepared call, inside a discardable candidate.
 //! No invocation rights, plan selection, schedule charges or publication.
 //! Work callbacks and physical allocations use the continuing host context.
+#[cfg(any(test, feature = "test-support"))]
+use crate::world::paged_actions::commands::authorization::tick::rule_plan_bench::host;
 use crate::world::{
     capability_authorization_command_stage::RawCommandWorker,
     paid_rule_budget_scope::{PaidControlBacking, PaidRuleBudgetError, PaidRuleBudgetScope},
@@ -509,10 +511,14 @@ impl Source<'_> {
                 {
                     return Err(PortError::InvalidData.into());
                 }
+                #[cfg(any(test, feature = "test-support"))]
+                let decode = host::span(|t| &mut t.decode_ns);
                 let columns = call.into_columns(&raw.bytes, &mut Check(&admission, stop));
                 if let Some(first) = admission.first.take() {
                     return Err(first.into());
                 }
+                #[cfg(any(test, feature = "test-support"))]
+                drop(decode);
                 let columns = columns?;
                 if matches!(mode, OutputMode::RetainColumns) {
                     // Column capacities are opaque. Keep the full decode bound

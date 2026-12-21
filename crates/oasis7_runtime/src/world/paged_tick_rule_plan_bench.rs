@@ -1,21 +1,19 @@
 //! Deterministic Linux full-tick `RulePlan` benchmark harness (#9170).
 //!
-//! Exercises complete end-to-end paged ticks (`RulePlan` or `NativeV0` prologue ->
-//! `post_event` subscriber routing -> `drain_native_fifo` -> `settle_economy` ->
-//! `settle_world_rules` -> `settle_builtin_gameplay` -> `settle_organization` ->
-//! `settle_epochs` -> `prefix_state_root`) across:
-//! - Modes: `native_v0`, `wasm_synonymous_1mod`, `wasm_serial_4mod`, `wasm_parallel_4mod`
-//! - Topologies: `power_diamond_fanin`, `power_long_chain_4`, and F8 candidate
-//!   `factory_wear_v1` (`182,572`-byte `rule_factory_wear_v0_1_0.bin`)
-//! - Scales: `0`, `1`, `255`, `256`, `257`, `512`, `4096` rows (`batch_rows = 256`)
-//! - Subscriber fanout: `0`, `1`, `2` (+ non-matching active subscriptions)
-//! - Cold-start separated from repeated fixed-snapshot disposable shadow-tick
-//!   runs (`state_progression = "fixed_snapshot_shadow_tick"`), plus `10,000`-tick
-//!   parent/worker RSS & ephemeral-node reclamation runs with `1,000`-tick RSS
-//!   checkpoints (`Active-Path-Impact: None`).
+//! Times the full paged tick from the RulePlan or NativeV0 prologue through event
+//! routing, FIFO drain, all settlement stages and prefix_state_root.
+//! Compares native, single-module, serial and parallel WASM on power diamonds,
+//! four-node chains and the 182,572-byte F8 factory_wear_v1 guest. Covers 0, 1,
+//! 255, 256, 257, 512 and 4096 rows with 256-row batches and fanout 0/1/2.
+//! Separates cold starts, fixed shadow ticks and advancing commits. Long runs
+//! check parent/worker RSS and node reclamation every 1,000 ticks over 10,000 ticks.
+//! Active-Path-Impact: None.
 
 #[path = "paged_tick_rule_plan_bench_guests.rs"]
 mod guests;
+
+#[path = "paged_tick_rule_plan_bench_host.rs"]
+pub(in crate::world) mod host;
 
 #[path = "paged_tick_rule_plan_bench_support.rs"]
 mod support;
@@ -471,9 +469,12 @@ fn finish_full_paged_tick<C: FnMut() -> bool>(
     phase: TickBeforeFifo<'_, '_, '_, '_, BenchPages, BenchPages, C>,
     worker: &mut RawCommandWorker<'_>,
 ) -> (String, u64) {
+    let fifo_time = host::span(|t| &mut t.fifo_ns);
     let fifo = phase
         .drain_native_fifo(worker, BENCH_MAX_OWNED)
         .unwrap_or_else(|_| panic!("bench drain_native_fifo failed"));
+    drop(fifo_time);
+    let settle = host::span(|t| &mut t.settle_ns);
     let done = fifo
         .settle_economy(worker, BENCH_MAX_OWNED, |_| Ok(()))
         .unwrap_or_else(|_| panic!("bench settle_economy failed"))
@@ -485,6 +486,8 @@ fn finish_full_paged_tick<C: FnMut() -> bool>(
         .unwrap_or_else(|_| panic!("bench settle_organization failed"))
         .settle_epochs(worker, BENCH_MAX_OWNED)
         .unwrap_or_else(|_| panic!("bench settle_epochs failed"));
+    drop(settle);
+    let _output = host::span(|t| &mut t.output_ns);
     let mut frame = done.frame;
     let root = (*frame.prefix_state_root(BENCH_MAX_OWNED).unwrap()).clone();
     let remaining_front = frame
@@ -833,6 +836,7 @@ fn measure_power_scenario(
         total_wall_ns,
         pending_fifo_backlog_before: pending_before,
         pending_fifo_backlog_after: last_backlog_after,
+        host_ticks: Vec::new(),
         worker_ticks: worker_trace.ticks,
         worker_calls: delta.completed_calls,
         worker_spawns: delta.spawns_succeeded,
@@ -893,8 +897,10 @@ fn measure_factory_wear_scenario(
     let mut samples_ns = Vec::with_capacity(steady_ticks as usize);
     let mut rss_checkpoints_1000_kib = Vec::new();
     let mut last_backlog_after = cold_backlog_after;
+    let mut host_ticks = Vec::with_capacity(steady_ticks as usize);
     let wall_start = Instant::now();
     for tick_idx in 1..=steady_ticks {
+        let capture = host::Capture::begin();
         let t0 = Instant::now();
         let (root, backlog_after) = execute_one_factory_wear_full_tick(
             &owner,
@@ -906,6 +912,7 @@ fn measure_factory_wear_scenario(
         );
         let dt = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
         samples_ns.push(dt.max(1));
+        host_ticks.push(capture.finish());
         worker_trace.record(obs_guard.delta());
         assert_eq!(root, cold_root);
         assert_eq!(memory.used(), mem_baseline);
@@ -947,6 +954,7 @@ fn measure_factory_wear_scenario(
         total_wall_ns,
         pending_fifo_backlog_before: pending_before,
         pending_fifo_backlog_after: last_backlog_after,
+        host_ticks,
         worker_ticks: worker_trace.ticks,
         worker_calls: delta.completed_calls,
         worker_spawns: delta.spawns_succeeded,

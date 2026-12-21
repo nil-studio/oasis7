@@ -19,6 +19,8 @@ use super::{
     PaidRuleBudgetScope, RestrictedControlBacking, terminal::TerminalBudget,
 };
 use crate::world::capability_authorization_command_stage::RawCommandWorker;
+#[cfg(any(test, feature = "test-support"))]
+use crate::world::paged_actions::commands::authorization::tick::rule_plan_bench::host;
 use oasis7_proto::memory_budget::{MemoryReservation, OrdinaryReservation, ReservedValue};
 use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
@@ -183,6 +185,8 @@ impl<B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'_, 
             self.record::<()>(Err(PortError::Cancelled.into()));
             return Err(CanonicalCborStreamError::Cancelled);
         }
+        #[cfg(any(test, feature = "test-support"))]
+        host::reserve();
         let reserved = self
             .scope
             .borrow_mut()
@@ -198,6 +202,8 @@ impl<B: PaidControlBacking> CanonicalCborAllocator for PrepareStreamBacking<'_, 
             self.record::<()>(Err(PortError::Cancelled.into()));
             return Err(CanonicalCborStreamError::Cancelled);
         }
+        #[cfg(any(test, feature = "test-support"))]
+        let _sample = host::sample_work();
         let charged = self
             .scope
             .borrow_mut()
@@ -532,8 +538,18 @@ impl<'a> PaidSerialRuleRunner<'a> {
                 backing: &backing,
                 inner: cancellation,
             };
+            #[cfg(any(test, feature = "test-support"))]
+            let _prepare = host::span(|t| &mut t.prepare_call_ns);
             site.prepare(batch, inputs, &mut stream, &mut paid_cancel)
         };
+        #[cfg(any(test, feature = "test-support"))]
+        if let Ok(call) = &prepared {
+            host::batch(
+                site.wasm.len(),
+                call.request().input.len(),
+                call.request_bytes(),
+            );
+        }
         let first_err = backing.first.borrow_mut().take();
         if let Some(first) = first_err {
             return Err(first);

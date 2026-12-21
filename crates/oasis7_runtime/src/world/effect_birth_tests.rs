@@ -133,16 +133,28 @@ fn formal_effect_birth_rollover_keeps_same_payload_distinct_and_receipts_scoped(
     wrong.birth_era = None;
     wrong.world = None;
     wrong.intent_payload_digest = None;
-    assert!(world.effect_receipt_key(&wrong).is_err());
+    assert_effect_birth_err(
+        world.effect_receipt_key(&wrong),
+        "world.effect_receipt_key(&wrong)",
+    );
     wrong = correct.clone();
     wrong.birth_era = Some(6);
-    assert!(world.effect_receipt_key(&wrong).is_err());
+    assert_effect_birth_err(
+        world.effect_receipt_key(&wrong),
+        "world.effect_receipt_key(&wrong)",
+    );
     wrong = correct.clone();
     wrong.world.as_mut().unwrap().chain_id.push('x');
-    assert!(world.effect_receipt_key(&wrong).is_err());
+    assert_effect_birth_err(
+        world.effect_receipt_key(&wrong),
+        "world.effect_receipt_key(&wrong)",
+    );
     wrong = correct.clone();
     wrong.intent_payload_digest = Some("c".repeat(64));
-    assert!(world.effect_receipt_key(&wrong).is_err());
+    assert_effect_birth_err(
+        world.effect_receipt_key(&wrong),
+        "world.effect_receipt_key(&wrong)",
+    );
     let signer = ReceiptSigner::hmac_sha256(b"secret");
     let signature = signer.sign(&correct, 1, &"d".repeat(64)).unwrap();
     signer
@@ -161,10 +173,9 @@ fn formal_effect_birth_rollover_keeps_same_payload_distinct_and_receipts_scoped(
             x
         },
     ] {
-        assert!(
-            signer
-                .verify(&wrong, &signature, &BTreeMap::new(), 1, &"d".repeat(64))
-                .is_err()
+        assert_effect_birth_err(
+            signer.verify(&wrong, &signature, &BTreeMap::new(), 1, &"d".repeat(64)),
+            "signer .verify(&wrong, &signature, &BTreeMap::new(), 1, &\"d\".repeat(64))",
         );
     }
     let before = serde_cbor::to_vec(&world.snapshot()).unwrap();
@@ -172,7 +183,7 @@ fn formal_effect_birth_rollover_keeps_same_payload_distinct_and_receipts_scoped(
     legacy.birth_era = None;
     legacy.world = None;
     legacy.intent_payload_digest = None;
-    assert!(world.ingest_receipt(legacy).is_err());
+    assert_effect_birth_err(world.ingest_receipt(legacy), "world.ingest_receipt(legacy)");
     assert_eq!(before, serde_cbor::to_vec(&world.snapshot()).unwrap());
     world.set_receipt_signer(signer);
     let receipt_event_id = world.ingest_receipt(correct).unwrap();
@@ -203,21 +214,17 @@ fn formal_effect_birth_rollover_keeps_same_payload_distinct_and_receipts_scoped(
     let event = crate::DomainEvent::AgentIntentTransitioned {
         intent: completed.clone(),
     };
-    assert!(
-        world
-            .validate_agent_intent_receipt_reference(&event, Some(receipt_event_id + 1))
-            .is_err(),
-        "old raw AgentIntent reference must not bind a new-era receipt"
+    assert_effect_birth_err(
+        world.validate_agent_intent_receipt_reference(&event, Some(receipt_event_id + 1)),
+        "old raw AgentIntent reference must not bind a new-era receipt",
     );
     completed.effect_intent_id = Some(other_era.identity_key());
     let event = crate::DomainEvent::AgentIntentTransitioned {
         intent: completed.clone(),
     };
-    assert!(
-        world
-            .validate_agent_intent_receipt_reference(&event, Some(receipt_event_id + 1))
-            .is_err(),
-        "same raw id with wrong era must not complete"
+    assert_effect_birth_err(
+        world.validate_agent_intent_receipt_reference(&event, Some(receipt_event_id + 1)),
+        "same raw id with wrong era must not complete",
     );
     completed.effect_intent_id = Some(second.identity_key());
     let event = crate::DomainEvent::AgentIntentTransitioned { intent: completed };
@@ -322,7 +329,10 @@ fn formal_effect_birth_linked_queue_survives_lowered_limit_and_replay_admission(
     );
     let mut extra = originals[0].clone();
     extra.intent_id = "intent-99".into();
-    assert!(world.push_pending_effect_bounded(extra).is_err());
+    assert_effect_birth_err(
+        world.push_pending_effect_bounded(extra),
+        "world.push_pending_effect_bounded(extra)",
+    );
     assert_eq!(world.pending_effects, originals);
 }
 
@@ -379,15 +389,13 @@ fn paid_tick_append_uses_exact_signed_archive_count_and_hot_boundary() {
         .to_string();
     let before = archive.reads.load(Ordering::Relaxed);
     let mut charge = |_, _| Ok(());
-    assert!(
-        world
-            .qualify_archived_tick_append("different", 3, &mut charge)
-            .is_err()
+    assert_effect_birth_err(
+        world.qualify_archived_tick_append("different", 3, &mut charge),
+        "world .qualify_archived_tick_append(\"different\", 3, &mut charge)",
     );
-    assert!(
-        world
-            .qualify_archived_tick_append(&snapshot, 2, &mut charge)
-            .is_err()
+    assert_effect_birth_err(
+        world.qualify_archived_tick_append(&snapshot, 2, &mut charge),
+        "world .qualify_archived_tick_append(&snapshot, 2, &mut charge)",
     );
     let error = world
         .qualify_archived_tick_append(&snapshot, 3, &mut |_, _| Err(WorldError::JournalMismatch));
@@ -416,9 +424,18 @@ fn paid_tick_append_uses_exact_signed_archive_count_and_hot_boundary() {
     assert_eq!(world.read_tick_consensus_record(1).unwrap(), Some(archived));
 
     world.formal_archived_tick_consensus_count = 2;
+    assert_effect_birth_err(
+        world.qualify_archived_tick_append(&snapshot, 3, &mut charge),
+        "world .qualify_archived_tick_append(&snapshot, 3, &mut charge)",
+    );
+}
+
+fn assert_effect_birth_err<T, E: std::fmt::Debug>(result: Result<T, E>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected effect birth rejection ({context}), got Ok");
+    };
     assert!(
-        world
-            .qualify_archived_tick_append(&snapshot, 3, &mut charge)
-            .is_err()
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error message"
     );
 }

@@ -86,6 +86,9 @@ mod economy;
 mod economy_product_validation;
 mod factory_build_admission;
 mod factory_service_admission;
+// dark: #10376
+#[allow(dead_code)]
+mod industrial_factory_decision;
 mod gameplay_alliance_admission;
 mod gameplay_crisis_admission;
 mod gameplay_meta_admission;
