@@ -151,6 +151,13 @@ fn find_action_enum(source: &str) -> Result<ItemEnum, String> {
 }
 
 fn extract_variants(action_enum: &ItemEnum) -> Result<Vec<ExtractedVariant>, String> {
+    extract_variants_with_tags(action_enum, LOCKED_ACTION_TAGS)
+}
+
+fn extract_variants_with_tags(
+    action_enum: &ItemEnum,
+    locked_tags: &[(u32, &str)],
+) -> Result<Vec<ExtractedVariant>, String> {
     if !action_enum.generics.params.is_empty() || action_enum.generics.where_clause.is_some() {
         return Err("Action enum must not be generic".into());
     }
@@ -167,11 +174,11 @@ fn extract_variants(action_enum: &ItemEnum) -> Result<Vec<ExtractedVariant>, Str
         );
     }
 
-    if action_enum.variants.len() != LOCKED_ACTION_TAGS.len() {
+    if action_enum.variants.len() != locked_tags.len() {
         return Err(format!(
             "Action variant count mismatch: found {}, expected {} (update LOCKED_ACTION_TAGS after ABI review)",
             action_enum.variants.len(),
-            LOCKED_ACTION_TAGS.len(),
+            locked_tags.len(),
         ));
     }
 
@@ -179,7 +186,7 @@ fn extract_variants(action_enum: &ItemEnum) -> Result<Vec<ExtractedVariant>, Str
     for (pos, (variant, &(expected_index, expected_name))) in action_enum
         .variants
         .iter()
-        .zip(LOCKED_ACTION_TAGS.iter())
+        .zip(locked_tags.iter())
         .enumerate()
     {
         if pos as u32 != expected_index || variant.ident != expected_name {
@@ -419,6 +426,23 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     super::emitter::save_generated(&root.join(HEAD_OUTLET), &head_src, check)?;
     super::emitter::save_generated(&root.join(TAIL_OUTLET), &tail_src, check)?;
     super::emitter::save_generated(&root.join(SERIALIZE_OUTLET), &serializer_src, check)
+}
+
+#[cfg(test)]
+pub(super) const LOCKED_ACTION_TAGS_FOR_TEST: &[(u32, &str)] = LOCKED_ACTION_TAGS;
+
+#[cfg(test)]
+pub(super) fn render_all_for_tags(
+    action_enum: &ItemEnum,
+    locked_tags: &[(u32, &str)],
+) -> Result<[String; 4], String> {
+    let variants = extract_variants_with_tags(action_enum, locked_tags)?;
+    let split_at = variants.len() / 2;
+    let payloads_src = render_payloads(&variants);
+    let head_src = render_bucket_dispatch(&variants[..split_at], "head");
+    let tail_src = render_bucket_dispatch(&variants[split_at..], "tail");
+    let serializer_src = render_serializer(&variants, split_at);
+    Ok([serializer_src, head_src, tail_src, payloads_src])
 }
 
 #[cfg(test)]
