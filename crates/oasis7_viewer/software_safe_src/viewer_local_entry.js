@@ -22,7 +22,7 @@ function refusal(error) {
     ? body.error_code : null;
 }
 
-function capabilities(reply, origin) {
+export function localCapabilities(reply, origin) {
   const c = reply?.local_identity;
   if (reply?.api_version !== 2 || reply.ok !== true || !reply.csrf_token
     || c?.available !== true || c.protocol_version !== 1 || c.algorithm !== "Ed25519"
@@ -110,7 +110,7 @@ export function createViewerLocalEntry({ client, location = globalThis.location,
   async function execute(action, assertCurrent) {
     const origin = location.origin;
     const advertised = await client.capabilities();
-    const c = capabilities(advertised, origin);
+    const c = localCapabilities(advertised, origin);
     const session = await sessionAccount(client, c.session_cookie_present);
     assertCurrent();
     const store = createBrowserLocalIdentity({ namespace: c.namespace, location, storage: db });
@@ -118,6 +118,7 @@ export function createViewerLocalEntry({ client, location = globalThis.location,
     try { identity = await store.getExisting(); }
     catch (error) {
       if (session) return outcome("existing_session");
+      if (error.code === "local_identity_retired") return { phase: "local_identity_retired", nextAction: "passkey_login" };
       if (error.code !== "identity_missing") throw error;
       if (action !== "enroll") return outcome("new_player");
       if (!c.enrollment_enabled) return outcome("registration_closed");
@@ -167,7 +168,7 @@ export function createViewerLocalEntry({ client, location = globalThis.location,
     // This guard also runs after the account client's CSRF refresh and immediately before each POST.
     const guard = fresh => {
       assertCurrent();
-      const now = capabilities(fresh, origin);
+      const now = localCapabilities(fresh, origin);
       if (now.namespace !== c.namespace || now.session_cookie_present || location.origin !== origin) {
         gameStorageFail("local_identity_changed");
       }
