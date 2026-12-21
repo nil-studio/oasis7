@@ -173,6 +173,20 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 3. 只有合法、尚无绑定的新账号才分配自身 Agent identity 并注册/绑定。新身份不得占用其他账号 Agent 或复用已绑定的全局 starter ID；并发首次请求在同一账号/世界的绑定唯一性边界内协调。原请求结果、注册和 canonical 账号/Agent 控制绑定必须在同一可恢复提交边界确认后才公开为可控；绑定持久保留已认证账号主体、公钥与 Agent identity generation，后续读取核对现行轮换/撤销状态。失败不得留下可使用的半绑定或默认权限。
 4. Viewer、pure API 与 Agent 适用入口读取该权威结果，分别显示注册待决、已绑定、恢复待补证或拒绝；receipt/结果要回指该主体、世界、目标 Agent 与原请求。完成后仍按独立 `claim_starter_oc`、经济 `ClaimAgent` 和 [canonical owner goal](../../world-runtime/runtime/agent-cognition-lifecycle.design.md#11-canonical-owner-goal-transport) 合同检查对应资格，不能把 session 注册 ACK 当作这些结果。
 
+**回到原角色时的控制交接。** 对接[账号保护与世界会话](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#world-sessions)及[世界持久交接](../../world-runtime/design.md#participant-control-handover)。认证服务核对账号和本次操作，World Service 持有规范归属和控制版本。托管玩家 ID 与规范参与者按已验证映射关联，不能假定二者相等。
+
+| 世界查询结果 | 允许的下一步 | 必须保留的边界 |
+| --- | --- | --- |
+| 已确认无绑定且无在途注册 | 用户明确发起首次登记 | 按账号、世界唯一提交，不自动领取资源 |
+| 原登记待决或查询失败 | 用原请求标识查回结果或提示稍后重试 | 无本机材料、旧缓存缺失和网络超时均不能当成空世界 |
+| 已有绑定且原设备可签名 | 继续原控制，或由原 Owner 明确批准本次设备交接 | 明示目标设备、可用操作、期限、旧设备影响。取消时不改变现有租约 |
+| 已有绑定，新设备取得有效预授权 | 核实新设备与本次接管，提交原控制版本 | 确认权威结果后才启用新控制。账号认证、WS 连接和仅能读取摘要都不足以提交生产 |
+| 已有绑定，无授权或授权已失效 | 保留原角色和资产，说明需要原设备或已配置的有效恢复方式 | 不以新 Owner、邮箱验证或客服替换既有角色 |
+
+首次查询在创建本机 Owner 前完成。入口由认证上下文确定账号，禁止任意指定其他玩家。无 Owner 证明时只返回授权范围内的绑定状态、世界和原参与者引用、核对身份所需的公开摘要、控制版本、可用恢复动作与本次操作引用。完整库存和任务仍经授权读取。切换账号、退出或世界变化时丢弃旧查询结果。
+
+验收使用两台独立设备。A 上有真实工厂及一笔待确认请求。B 登录后先查原绑定摘要，再分别覆盖单次批准、A 已离线且预授权有效、取消、已撤销和并发接管。核对唯一控制者、原 Agent、账本与目标不变。接管后按当前读取授权和原回执引用核对 A 的待决结果。缺少原件或权限时保留未知，不复制私有 outbox，不以重发代替查回。B 核对后在原任务许可范围内手动提交一笔独立的新批次，核对实际生产回执、原厂正量产出和 A 失去旧操作权。保留只读、资格不足、报价过期等真实阻塞；能力不足时不能宣称已恢复生产。
+
 三种情境按 [PRD 入口矩阵](gameplay-agent-claim-economy-contract.prd.md#player-session-first-agent-entry) 验收。world/chain/genesis 固定，新账号加入不能重建世界；返回账号恢复原 Agent、目标与产物。幂等查询沿原请求 identity/digest，冲突 digest 拒绝；原结果尚未知时不能换 nonce 自动重提或另建 Agent。经济 Claim 的 Prepare/Confirm 终结与 fixture 隔离仍由其独立交付验收，本节不替代该状态机。
 
 #### Canonical 首次绑定协议与信任边界
