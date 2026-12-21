@@ -3,18 +3,21 @@
 //!
 //! Public `Action` variants, Guest ABI, distinct `DataCollected` /
 //! `DataCollectedAuthenticated` domain events, and authenticated authorization
-//! obligations remain unchanged. Only the duplicated read-only business
-//! validation (`agent exists -> electricity_cost > 0 -> data_amount > 0 ->
-//! electricity available`) is shared.
+//! obligations remain unchanged. Both Hot (`World`) and Paged (`TickFrame`)
+//! executors share the same two-phase business validation
+//! (`collector_exists -> electricity_cost > 0 -> data_amount > 0 -> electricity available`)
+//! and orthogonal authorization order
+//! (`verify_signature -> starter_oc_binding -> last_nonce`).
 use super::*;
+use std::convert::Infallible;
 
 /// Unvalidated read-only business inputs shared by `CollectData` and
 /// `CollectDataAuthenticated`.
 #[derive(Clone, Copy)]
-pub(super) struct CollectDataRequest<'a> {
-    pub(super) collector_agent_id: &'a str,
-    pub(super) electricity_cost: i64,
-    pub(super) data_amount: i64,
+pub(in crate::world) struct CollectDataRequest<'a> {
+    pub(in crate::world) collector_agent_id: &'a str,
+    pub(in crate::world) electricity_cost: i64,
+    pub(in crate::world) data_amount: i64,
 }
 
 /// Business-validated data collection command.
@@ -23,12 +26,10 @@ pub(super) struct CollectDataRequest<'a> {
 /// [`ValidatedCollectDataCommand::validate`] or
 /// [`ValidatedCollectDataCommand::validate_with`].
 #[cfg_attr(test, derive(Debug))]
-pub(super) struct ValidatedCollectDataCommand<'a> {
+pub(in crate::world) struct ValidatedCollectDataCommand<'a> {
     collector_agent_id: &'a str,
     electricity_cost: i64,
     data_amount: i64,
-    // dark: #10375
-    #[allow(dead_code)]
     available_electricity: i64,
 }
 
@@ -38,9 +39,7 @@ pub(super) struct ValidatedCollectDataCommand<'a> {
 /// (`available_electricity`) runs only after `collector_exists` and both
 /// `electricity_cost > 0` and `data_amount > 0` pass, preserving Paged lookup
 /// and work-charging short-circuit boundaries.
-// dark: #10375
-#[allow(dead_code)]
-pub(super) trait CollectDataBusinessRead {
+pub(in crate::world) trait CollectDataBusinessRead {
     type Error;
 
     fn collector_exists(&mut self, collector_agent_id: &str) -> Result<bool, Self::Error>;
@@ -48,10 +47,8 @@ pub(super) trait CollectDataBusinessRead {
 }
 
 /// Borrowed business rejection outcome with zero heap allocation.
-// dark: #10375
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CollectDataBusinessRejection<'a> {
+pub(in crate::world) enum CollectDataBusinessRejection<'a> {
     AgentNotFound(&'a str),
     InvalidAmount(i64),
     InsufficientElectricity {
@@ -61,46 +58,60 @@ pub(super) enum CollectDataBusinessRejection<'a> {
     },
 }
 
+struct HotCollectDataBusinessRead<'a> {
+    world: &'a World,
+    collector_electricity: Option<i64>,
+}
+
+impl CollectDataBusinessRead for HotCollectDataBusinessRead<'_> {
+    type Error = Infallible;
+
+    fn collector_exists(&mut self, collector_agent_id: &str) -> Result<bool, Self::Error> {
+        let Some(collector) = self.world.state.agents.get(collector_agent_id) else {
+            return Ok(false);
+        };
+        self.collector_electricity = Some(collector.state.resources.get(ResourceKind::Electricity));
+        Ok(true)
+    }
+
+    fn available_electricity(&mut self, _collector_agent_id: &str) -> Result<i64, Self::Error> {
+        Ok(self
+            .collector_electricity
+            .expect("collector_exists must succeed before available_electricity"))
+    }
+}
+
 impl<'a> ValidatedCollectDataCommand<'a> {
     pub(super) fn validate(
         world: &World,
         request: CollectDataRequest<'a>,
     ) -> Result<Self, RejectReason> {
-        let Some(collector) = world.state.agents.get(request.collector_agent_id) else {
-            return Err(RejectReason::AgentNotFound {
-                agent_id: request.collector_agent_id.to_string(),
-            });
+        let mut read = HotCollectDataBusinessRead {
+            world,
+            collector_electricity: None,
         };
-        if request.electricity_cost <= 0 {
-            return Err(RejectReason::InvalidAmount {
-                amount: request.electricity_cost,
-            });
-        }
-        if request.data_amount <= 0 {
-            return Err(RejectReason::InvalidAmount {
-                amount: request.data_amount,
-            });
-        }
-        let available = collector.state.resources.get(ResourceKind::Electricity);
-        if available < request.electricity_cost {
-            return Err(RejectReason::InsufficientResource {
-                agent_id: request.collector_agent_id.to_string(),
-                kind: ResourceKind::Electricity,
-                requested: request.electricity_cost,
+        let Ok(result) = Self::validate_with(&mut read, request);
+        result.map_err(|rejection| match rejection {
+            CollectDataBusinessRejection::AgentNotFound(agent_id) => RejectReason::AgentNotFound {
+                agent_id: agent_id.to_string(),
+            },
+            CollectDataBusinessRejection::InvalidAmount(amount) => {
+                RejectReason::InvalidAmount { amount }
+            }
+            CollectDataBusinessRejection::InsufficientElectricity {
+                agent_id,
+                requested,
                 available,
-            });
-        }
-        Ok(Self {
-            collector_agent_id: request.collector_agent_id,
-            electricity_cost: request.electricity_cost,
-            data_amount: request.data_amount,
-            available_electricity: available,
+            } => RejectReason::InsufficientResource {
+                agent_id: agent_id.to_string(),
+                kind: ResourceKind::Electricity,
+                requested,
+                available,
+            },
         })
     }
 
-    // dark: #10375
-    #[allow(dead_code)]
-    pub(super) fn validate_with<R: CollectDataBusinessRead>(
+    pub(in crate::world) fn validate_with<R: CollectDataBusinessRead>(
         read: &mut R,
         request: CollectDataRequest<'a>,
     ) -> Result<Result<Self, CollectDataBusinessRejection<'a>>, R::Error> {
@@ -135,27 +146,19 @@ impl<'a> ValidatedCollectDataCommand<'a> {
         }))
     }
 
-    // dark: #10375
-    #[allow(dead_code)]
-    pub(super) const fn collector_agent_id(&self) -> &'a str {
+    pub(in crate::world) const fn collector_agent_id(&self) -> &'a str {
         self.collector_agent_id
     }
 
-    // dark: #10375
-    #[allow(dead_code)]
-    pub(super) const fn electricity_cost(&self) -> i64 {
+    pub(in crate::world) const fn electricity_cost(&self) -> i64 {
         self.electricity_cost
     }
 
-    // dark: #10375
-    #[allow(dead_code)]
-    pub(super) const fn data_amount(&self) -> i64 {
+    pub(in crate::world) const fn data_amount(&self) -> i64 {
         self.data_amount
     }
 
-    // dark: #10375
-    #[allow(dead_code)]
-    pub(super) const fn available_electricity(&self) -> i64 {
+    pub(in crate::world) const fn available_electricity(&self) -> i64 {
         self.available_electricity
     }
 
@@ -184,21 +187,19 @@ impl<'a> ValidatedCollectDataCommand<'a> {
 
 /// Inputs for `Action::CollectDataAuthenticated`, separating the shared
 /// business request from the mandatory signed-authorization obligation.
-pub(super) struct CollectDataAuthRequest<'a> {
-    pub(super) business: CollectDataRequest<'a>,
-    pub(super) player_id: &'a str,
-    pub(super) public_key: &'a str,
-    pub(super) nonce: u64,
-    pub(super) signature: &'a str,
+pub(in crate::world) struct CollectDataAuthRequest<'a> {
+    pub(in crate::world) business: CollectDataRequest<'a>,
+    pub(in crate::world) player_id: &'a str,
+    pub(in crate::world) public_key: &'a str,
+    pub(in crate::world) nonce: u64,
+    pub(in crate::world) signature: &'a str,
 }
 
 /// On-demand authorization read adapter shared by Hot and Paged callers.
 ///
 /// Preserves exact authentication order:
 /// `verify_signature -> starter_oc_binding -> last_nonce`.
-// dark: #10375
-#[allow(dead_code)]
-pub(super) trait CollectDataAuthRead {
+pub(in crate::world) trait CollectDataAuthRead {
     type Error;
     type SigError: std::fmt::Display;
 
@@ -218,10 +219,8 @@ pub(super) trait CollectDataAuthRead {
 }
 
 /// Borrowed authorization rejection outcome with zero unbudgeted allocation.
-// dark: #10375
-#[allow(dead_code)]
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum CollectDataAuthRejection<'a, S> {
+pub(in crate::world) enum CollectDataAuthRejection<'a, S> {
     InvalidSignature(S),
     InvalidBinding {
         collector_agent_id: &'a str,
@@ -257,13 +256,66 @@ impl<S: std::fmt::Display> std::fmt::Display for CollectDataAuthRejection<'_, S>
     }
 }
 
+struct HotCollectDataAuthRead<'a>(&'a World);
+
+impl CollectDataAuthRead for HotCollectDataAuthRead<'_> {
+    type Error = Infallible;
+    type SigError = String;
+
+    fn verify_signature(
+        &mut self,
+        request: &CollectDataAuthRequest<'_>,
+    ) -> Result<Option<Self::SigError>, Self::Error> {
+        Ok(oasis7_proto::collect_data_auth::verify_authorization(
+            oasis7_proto::collect_data_auth::COLLECT_DATA_SUBMIT_OPERATION,
+            request.business.electricity_cost,
+            request.business.data_amount,
+            request.player_id,
+            request.public_key,
+            request.nonce,
+            request.signature,
+        )
+        .err())
+    }
+
+    fn starter_oc_binding(
+        &mut self,
+        player_id: &str,
+        public_key: &str,
+        collector_agent_id: &str,
+    ) -> Result<(usize, bool), Self::Error> {
+        let mut found = 0usize;
+        let mut matched_collector = false;
+        for claim in self.0.state.starter_oc_claims.values() {
+            if claim.player_id == player_id && claim.public_key.as_deref() == Some(public_key) {
+                found += 1;
+                if claim.agent_id == collector_agent_id {
+                    matched_collector = true;
+                }
+            }
+        }
+        Ok((found, found == 1 && matched_collector))
+    }
+
+    fn last_nonce(&mut self, player_id: &str, public_key: &str) -> Result<u64, Self::Error> {
+        Ok(self
+            .0
+            .state
+            .authenticated_collect_data_last_nonces
+            .get(player_id)
+            .and_then(|by_key| by_key.get(public_key))
+            .copied()
+            .unwrap_or(0))
+    }
+}
+
 /// Orthogonal authorization witness for `Action::CollectDataAuthenticated`.
 ///
 /// Constructible only after passing signature verification, unique starter OC
 /// `(player_id, public_key) -> collector_agent_id` binding, and strictly
 /// monotonic nonce verification in that exact order.
 #[cfg_attr(test, derive(Debug))]
-pub(super) struct VerifiedCollectDataAuth<'a> {
+pub(in crate::world) struct VerifiedCollectDataAuth<'a> {
     player_id: &'a str,
     public_key: &'a str,
     nonce: u64,
@@ -275,67 +327,14 @@ impl<'a> VerifiedCollectDataAuth<'a> {
         world: &World,
         request: &CollectDataAuthRequest<'a>,
     ) -> Result<Self, RejectReason> {
-        if let Err(error) = oasis7_proto::collect_data_auth::verify_authorization(
-            oasis7_proto::collect_data_auth::COLLECT_DATA_SUBMIT_OPERATION,
-            request.business.electricity_cost,
-            request.business.data_amount,
-            request.player_id,
-            request.public_key,
-            request.nonce,
-            request.signature,
-        ) {
-            return Err(RejectReason::RuleDenied {
-                notes: vec![format!(
-                    "authenticated collect_data signature invalid: {error}"
-                )],
-            });
-        }
-        let matching_claims = world
-            .state
-            .starter_oc_claims
-            .values()
-            .filter(|claim| {
-                claim.player_id == request.player_id
-                    && claim.public_key.as_deref() == Some(request.public_key)
-            })
-            .collect::<Vec<_>>();
-        if matching_claims.len() != 1
-            || matching_claims[0].agent_id != request.business.collector_agent_id
-        {
-            return Err(RejectReason::RuleDenied {
-                notes: vec![format!(
-                    "authenticated collect_data requires exactly one starter OC player/key binding for collector {}; found {}",
-                    request.business.collector_agent_id,
-                    matching_claims.len()
-                )],
-            });
-        }
-        let last_nonce = world
-            .state
-            .authenticated_collect_data_last_nonces
-            .get(request.player_id)
-            .and_then(|by_key| by_key.get(request.public_key))
-            .copied()
-            .unwrap_or(0);
-        if request.nonce == 0 || request.nonce <= last_nonce {
-            return Err(RejectReason::RuleDenied {
-                notes: vec![format!(
-                    "authenticated collect_data nonce replay: expected nonce > {last_nonce}, received {}",
-                    request.nonce
-                )],
-            });
-        }
-        Ok(Self {
-            player_id: request.player_id,
-            public_key: request.public_key,
-            nonce: request.nonce,
-            signature: request.signature,
+        let mut read = HotCollectDataAuthRead(world);
+        let Ok(result) = Self::verify_with(&mut read, request);
+        result.map_err(|rejection| RejectReason::RuleDenied {
+            notes: vec![rejection.to_string()],
         })
     }
 
-    // dark: #10375
-    #[allow(dead_code)]
-    pub(super) fn verify_with<R: CollectDataAuthRead>(
+    pub(in crate::world) fn verify_with<R: CollectDataAuthRead>(
         read: &mut R,
         request: &CollectDataAuthRequest<'a>,
     ) -> Result<Result<Self, CollectDataAuthRejection<'a, R::SigError>>, R::Error> {
@@ -368,27 +367,19 @@ impl<'a> VerifiedCollectDataAuth<'a> {
         }))
     }
 
-    // dark: #10375
-    #[allow(dead_code)]
-    pub(super) const fn player_id(&self) -> &'a str {
+    pub(in crate::world) const fn player_id(&self) -> &'a str {
         self.player_id
     }
 
-    // dark: #10375
-    #[allow(dead_code)]
-    pub(super) const fn public_key(&self) -> &'a str {
+    pub(in crate::world) const fn public_key(&self) -> &'a str {
         self.public_key
     }
 
-    // dark: #10375
-    #[allow(dead_code)]
-    pub(super) const fn nonce(&self) -> u64 {
+    pub(in crate::world) const fn nonce(&self) -> u64 {
         self.nonce
     }
 
-    // dark: #10375
-    #[allow(dead_code)]
-    pub(super) const fn signature(&self) -> &'a str {
+    pub(in crate::world) const fn signature(&self) -> &'a str {
         self.signature
     }
 }
