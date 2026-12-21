@@ -777,6 +777,7 @@ fn measure_power_scenario(
     // 2. Steady-state ticks under `BoundedWorkerObservationGuardV1`.
     let _ = try_reset_self_vm_hwm_v1();
     let obs_guard = enable_bounded_worker_observation_v1();
+    let mut worker_trace = support::WorkerTrace::new(steady_ticks);
     let mut samples_ns = Vec::with_capacity(steady_ticks as usize);
     let mut rss_checkpoints_1000_kib = Vec::new();
     let mut last_backlog_after = cold_backlog_after;
@@ -795,6 +796,7 @@ fn measure_power_scenario(
         );
         let dt = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
         samples_ns.push(dt.max(1));
+        worker_trace.record(obs_guard.delta());
         assert_eq!(root, cold_root);
         assert_eq!(memory.used(), mem_baseline);
         last_backlog_after = backlog_after;
@@ -831,6 +833,7 @@ fn measure_power_scenario(
         total_wall_ns,
         pending_fifo_backlog_before: pending_before,
         pending_fifo_backlog_after: last_backlog_after,
+        worker_ticks: worker_trace.ticks,
         worker_calls: delta.completed_calls,
         worker_spawns: delta.spawns_succeeded,
         parallel_worker_spawns: delta.parallel_spawns_succeeded,
@@ -886,6 +889,7 @@ fn measure_factory_wear_scenario(
 
     let _ = try_reset_self_vm_hwm_v1();
     let obs_guard = enable_bounded_worker_observation_v1();
+    let mut worker_trace = support::WorkerTrace::new(steady_ticks);
     let mut samples_ns = Vec::with_capacity(steady_ticks as usize);
     let mut rss_checkpoints_1000_kib = Vec::new();
     let mut last_backlog_after = cold_backlog_after;
@@ -902,6 +906,7 @@ fn measure_factory_wear_scenario(
         );
         let dt = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
         samples_ns.push(dt.max(1));
+        worker_trace.record(obs_guard.delta());
         assert_eq!(root, cold_root);
         assert_eq!(memory.used(), mem_baseline);
         last_backlog_after = backlog_after;
@@ -942,6 +947,7 @@ fn measure_factory_wear_scenario(
         total_wall_ns,
         pending_fifo_backlog_before: pending_before,
         pending_fifo_backlog_after: last_backlog_after,
+        worker_ticks: worker_trace.ticks,
         worker_calls: delta.completed_calls,
         worker_spawns: delta.spawns_succeeded,
         parallel_worker_spawns: delta.parallel_spawns_succeeded,
