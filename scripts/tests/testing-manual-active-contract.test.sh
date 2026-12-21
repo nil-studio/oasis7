@@ -112,9 +112,9 @@ fi
 
 s0_section="$(
   awk '
-    /^### S0：/ { active = 1 }
+    /^## S0：/ { active = 1 }
     active { print }
-    active && /^### S0\.5：/ { exit }
+    active && /^## S0\.5：/ { exit }
   ' "$CORE_MANUAL"
 )"
 if grep -Eq 'cargo (check|test|build).*--target|cargo (check|test|build) -p (oasis7_viewer|pixel_world_bridge)' <<<"$s0_section"; then
@@ -216,7 +216,7 @@ case "$viewer_selection" in
 esac
 
 for required_viewer_contract in \
-  '### S5：Pixel World Bridge（Bevy）单测与 wasm 编译套件（L4A 前置）' \
+  '## S5：Pixel World Bridge（Bevy）单测与 wasm 编译套件（L4A 前置）' \
   'env -u RUSTC_WRAPPER cargo test -p pixel_world_bridge --lib' \
   'env -u RUSTC_WRAPPER cargo check -p pixel_world_bridge --target wasm32-unknown-unknown' \
   'JS-required（结构/反馈/Vitest/freshness/build）' \
