@@ -118,7 +118,7 @@ Trace ID: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[当前模式](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-live-playback-context)与[全表面状态矩阵](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-whole-viewer-state-matrix)分别承接能力、连接、renderer、新鲜度、权限与原件状态；[原操作语义](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#original-outcome)承接 accepted/unknown/rejected/committed 的双语与恢复解释。
-- 验证方法：[LH-OUTCOME O1/O3][surf-lh-out]、[H05 独立审校][surf-lh-rev]及 [Viewer QA 清单](../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist)，分别核当前模式未支持、权限阻塞、原件未知和断连的叠加；无查询能力时保留受阻/安全返回。
+- 验证方法：[LH-OUTCOME O1/O3][surf-lh-out]、[H05 独立审校][surf-lh-rev]及 [Viewer QA 清单][r3]，分别核当前模式未支持、权限阻塞、原件未知和断连的叠加；无查询能力时保留受阻/安全返回。
 - 实现状态：部分实现
 - 实现与验证依据：[模式/就绪拒绝代码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L482-L527)生产 `llm_mode_required`/`llm_init_failed`；[实际发送前gate及请求状态](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/legacy_core.js#L1207-L1297)区分 blocked、unsupported-before-send 与 queued，[状态读取和可读解释](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L475-L553)区分 accepted 等待 committed、`world_constraint`、rejected 及 completed；[FeedbackCard 实际界面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L491-L516)与[gameplay 执行状态实际界面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2575-L2602)消费独立状态（非仅凭 enum 存在）。
 - 基线：`B-4f6f` / `B-3c0a`（[共同基线][d1]）。
@@ -142,7 +142,7 @@ Trace ID: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[反馈归属](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#gameplay-feedback-isolation)规定连接、已验证玩家、世界故障三范围、当前 fence、异步迟到与失效；[身份表达](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#identity-expression)规定跨语言/观察切换的真实归因。原请求查询和各正式表面的状态/重入消费者沿这些条款的专业依赖承接。
-- 验证方法：上述控制面验证映射中的 A/B/匿名、同玩家多连接、切换/轮换/撤销、迟到及公共故障恢复矩阵，结合 [LH-OUTCOME O2][surf-lh-out]与 [Viewer QA 清单](../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist)，核对每份实际可读反馈及原 correlation。
+- 验证方法：上述控制面验证映射中的 A/B/匿名、同玩家多连接、切换/轮换/撤销、迟到及公共故障恢复矩阵，结合 [LH-OUTCOME O2][surf-lh-out]与 [Viewer QA 清单][r3]，核对每份实际可读反馈及原 correlation。
 - 实现状态：部分实现
 - 实现与验证依据：[固定生产源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/gameplay_feedback_scope.rs#L60)按已验证 player/key/session/world/binding 归属反馈并隔离旧代次；[对应隔离回归源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/viewer/runtime_live/tests/auth_actions_feedback.rs#L263)已审读但未重跑；实际交付 PR 映射未核清，文档任务 [#4694](https://github.com/nil-studio/oasis7/issues/4694) 不代签。
 - 核对日期与基线：2026-11-05 设计 `B-4f6f` / 2026-10-15 实现 `B-ef28`。
@@ -245,7 +245,7 @@ Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34；承接[REQ-AGENT-SURFA
 - 给定：同一候选的 Web/native Viewer、默认关闭和显式开启状态，以及本人可读结果、他人结果、未知请求、历史重读、身份切换和播放失败样例。
 - 当：玩家开启或关闭声音、读取新结果、重连、切换身份或离开页面，或设备拒绝播放。
 - 则：只有符合当前事实和披露条件的新提示可响；个人提示不跨身份泄露，重放不产生新的成功感；关闭和不可用状态仍能完成同一决策，播放失败不重复提交请求，离开或切换身份后旧提示停止。
-- 方法：[音频交付与验收手册](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-validation-cases)分别核对静态事件映射、素材试听与实际入口。设计推演、素材存在及单一平台结果不能相互代签。
+- 方法：[音频交付与验收手册][r4]分别核对静态事件映射、素材试听与实际入口。设计推演、素材存在及单一平台结果不能相互代签。
 
 ### 5.1 组合验收
 
@@ -273,7 +273,7 @@ Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34；承接[REQ-AGENT-SURFA
 | [REQ-AGENT-SURFACE-003](#req-agent-surface-003) / [AC-AGENT-SURFACE-003](#ac-agent-surface-003) | viewer_engineer / runtime_engineer：身份与个人反馈隔离；qa_engineer：交叉负例 | `WS-039 / TEST-003` | [反馈隔离系统设计](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#gameplay-feedback-isolation) | 两名玩家和匿名请求的反馈读取、刷新、重连及身份切换；本人拒绝可达、其他个人反馈不变 | test_tier_required |
 | [REQ-AGENT-SURFACE-004](#req-agent-surface-004) / [AC-AGENT-SURFACE-004](#ac-agent-surface-004) | viewer_engineer / gameplay_designer：错误与恢复语义；runtime_engineer：真实拒绝原因；qa_engineer：分类与入口核对 | `WS-039 / TEST-003` | [错误语义系统设计](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#gameplay-error-code-preservation) | 输入、权限、世界条件和未知结果独立判定；身份有效但输入非法的专项负例 | test_tier_required |
 | [REQ-AGENT-SURFACE-005](#req-agent-surface-005) / [AC-AGENT-SURFACE-005](#ac-agent-surface-005) | viewer_engineer / gameplay_designer / runtime_engineer：检查与提交资格；qa_engineer：同状态及变化样例 | `WS-039 / TEST-003` | [检查与提交系统设计](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#collect-data-preflight-consistency) | 同身份/意图/权威状态的资格正反例，以及检查后权限、绑定或资源变化与未知状态 | test_tier_required |
-| [REQ-AGENT-SURFACE-006](#req-agent-surface-006) / [AC-AGENT-SURFACE-006](#ac-agent-surface-006) | `producer_system_designer`：声音目的、静音等价与范围；`game_visual_interaction_designer`：提示辨识与可访问内容；`viewer_engineer`：播放器、设置和事件消费；`qa_engineer`：素材与实际入口分别验证 | `PRD-PRODUCT-003` | [音频内容与消费合同](../../world-simulator/viewer/viewer-audio-content-delivery.design.md#audio-event-contract) | [音频验收方法](../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-validation-cases)，含当前身份、未知结果、重复、静音和平台失败；尚未取得实际结果 | `test_tier_required`：适用播放器和事件合同；实际 Viewer 与试听按手册独立执行 |
+| [REQ-AGENT-SURFACE-006](#req-agent-surface-006) / [AC-AGENT-SURFACE-006](#ac-agent-surface-006) | `producer_system_designer`：声音目的、静音等价与范围；`game_visual_interaction_designer`：提示辨识与可访问内容；`viewer_engineer`：播放器、设置和事件消费；`qa_engineer`：素材与实际入口分别验证 | `PRD-PRODUCT-003` | [音频内容与消费合同](../../world-simulator/viewer/viewer-audio-content-delivery.design.md#audio-event-contract) | [音频验收方法][r4]，含当前身份、未知结果、重复、静音和平台失败；尚未取得实际结果 | `test_tier_required`：适用播放器和事件合同；实际 Viewer 与试听按手册独立执行 |
 
 ### 5.3 表现与视觉证据边界
 
@@ -316,3 +316,5 @@ Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34；承接[REQ-AGENT-SURFA
 [r1]: prd.md#5-done：成功标准与验收
 [r2]: ../../world-simulator/viewer/viewer-localization-and-context-help.design.md#help-submit-blocked
 [d1]: #surface-shared-review-baselines
+[r3]: ../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist
+[r4]: ../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-validation-cases

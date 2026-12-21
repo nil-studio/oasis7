@@ -93,7 +93,7 @@ Trace ID: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3
 - 历史相邻设计依据：[gameplay-war-politics-mvp-baseline.design / des-war-politics-001](../../game/gameplay/gameplay-war-politics-mvp-baseline.design.md#des-war-politics-001)（承接冲突授权内的战争成本与结果预览，保留原候选和范围）。
 - 实现与验证依据：已交付 core 宣战只读报价（检查主体/联盟、资源与 active conflict；active M5 reducer 缺权威读回时 fail closed）、`ConflictCheckpointSupplyPool` 结算与 `checkpoint_logistics_v1` 补给跑道窗口预览（`#10234`），以及站点托管信标宿主派发、`oasis7_pure_api_client` `quote-declare-war` CLI 只读报价对齐（`#10275`）与 `pixel_world_bridge` `RenderInputV1` 信标叠加层桥接（`#10302`）。实现定位：[war_declaration_quote.rs#L50-L141](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/war_declaration_quote.rs#L50-L141)、[war_declaration_quote.rs#L48-L49](https://github.com/nil-studio/oasis7/blob/553af0d9297ccce12105ab17edc511b190dfc41f/crates/oasis7_runtime/src/world/war_declaration_quote.rs#L48-L49)；断言/历史样本：[tests/war_declaration_quote.rs#L42-L72](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L42-L72)、[#L144-L157](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/war_declaration_quote.rs#L144-L157)。
 - 基线：2026-11-05（设计基线 `B-cca8`）/ 2026-10-15（实现基线 `B-ef28`）/ 2026-12-20（`553af0d9` 补给跑道增量）/ 2026-12-21（`de8e68322` / `1a91e6148` 站点信标宿主派发、宣战报价 CLI 对齐与渲染桥接）。
-- 剩余范围：core 宣战报价已有只读、成员/资源检查、补给跑道窗口预览及站点信标宿主派发/CLI 对齐/渲染桥接；charter、暴露资产、离线防御及非参与者保护的完整执行链、参数平衡与 `#9840` 终态切流及组合验收未交付，active M5 reducer 报价明确拒绝。
+- 剩余范围：core 宣战报价已有只读、成员/资源检查、补给跑道窗口预览及站点信标宿主派发/CLI 对齐/渲染桥接；charter、暴露资产、离线防御及非参与者保护的完整执行链、参数平衡与冲突全链组合及 L4/L5 体验验收未交付（`#9834`/`#9840` 代码切片已收官，`War=Defer` 维持延后），active M5 reducer 报价明确拒绝。
 
 - 适用条件：区域冲突宣战、参战登记和离线防御授权。
 - 要求：产品必须让玩家在承担冲突风险前识别 charter、参战主体、暴露资产、时间窗口和非参与者保护；未被授权的主体或区域不得因邻近、物流或关系自动变成合法目标。
@@ -160,7 +160,7 @@ Trace ID: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d
 - 要求：产品必须分别判断 contested occupation、持续占有、到期冻结、物理提取和受保护目的地存储；单次进入、最后时刻触碰、发现或短时占有不能替代满足占领条件或安全交割。结算结果必须让玩家读到哪些权利已经成立、哪些物品已安全交割、哪些仍在风险或物流中。
 - 理由：占领和提取承担不同的玩家风险与收益，必须让结算保留可理解的选择和因果，避免把临时占有误报为长期权利或最终战利品。
 - 上位承诺：冲突结果、占领与战利品。
-- 专业权威：同[四域权威](#cc-shared-review-baselines)。
+- 专业权威：同[四域权威][d1]。
 - 验收：[AC-3](#ac-3)。
 
 <a id="req-wr-cc-005"></a>
@@ -181,7 +181,7 @@ Trace ID: O7-REQ-ce9fbace-7fc6-4973-8bcf-8b58e11b3339
 - 要求：产品可以刷新竞争机会和区域性资格，但必须保持同一世界时间线、玩家与 Agent 身份、核心能力、可迁移价值、历史 receipt 和已确认世界因果；不得创建新的权威世界、执行全局资产清零或追溯重写历史。刷新对象、条件、生效边界和恢复/申诉路径必须可读且可审计。
 - 理由：赛季刷新应重新打开竞争机会，同时保留玩家投入、身份和责任的连续性，避免用 reset 或临时运营裁量替代世界因果。
 - 上位承诺：软赛季与世界连续性。
-- 专业权威：同[四域权威](#cc-shared-review-baselines)。
+- 专业权威：同[四域权威][d1]。
 - 验收：[AC-5](#ac-5)。
 
 <a id="9-组合验收"></a>

@@ -82,7 +82,7 @@ Trace ID: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8
 - 要求：玩家必须能在同一模型连接入口选择 DeepSeek/OpenRouter、提交自己的推理 Key、选择已支持模型并检查连接；普通路径不依赖外部聚合账户、脚本、本地工具或手填 API 地址。部署不支持时先解释缺口，不先收集凭证。供应商直连与浏览器执行能力独立于旧 Launcher `/v1/agent-client/*` 模型管理接口；不因这组旧接口缺失判定新路径必然不可用。
 - 管理完整性：历史连接增长不能使当前有效连接无法查看、停止或断开；分页、历史保留范围和未读完必须可辨，不能把局部列表当作全部连接或把读取失败显示为空。此边界是目标要求，尚无本轮实现/容量验收证据。
 - 理由：把部署和供应商细节留给系统，而不是转嫁给玩家。
-- 专业权威：[DES-BYOK-001](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-001)。
+- 专业权威：[DES-BYOK-001][r6]。
 - 验收：[AC-BYOK-001](#ac-byok-001)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BYOK-001](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-001)。
@@ -99,7 +99,7 @@ Trace ID: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca
 - 适用条件：首次连接、换 Key、检查或持续推理前。
 - 要求：产品必须说明实际凭证接收方、执行位置、模型数据接收方、本机持久保存边界和玩家供应商账户付费；Key 保存在当前站点 localStorage，刷新、关页后仍保留，直到玩家断开并忘记或清除站点数据；不得上传 Oasis7 后端、进入公开世界、日志、遥测、分享或导出，不跨游戏账号自动使用。保存前明确同源脚本可读、共享浏览器风险及供应商接收方，提供断开并忘记。退出账号停止运行并清除该账号本地 Key；只停止则保留 Key。检查/重试计入限制；未知费用不得显示为零，限额未获证实时不承诺供应商账户硬封顶。
 - 理由：低摩擦不能通过隐瞒密钥托管和持续消费实现。
-- 专业权威：[DES-BYOK-002](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-002)。
+- 专业权威：[DES-BYOK-002][r7]。
 - 验收：[AC-BYOK-002](#ac-byok-002)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BYOK-002](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-002)。
@@ -116,7 +116,7 @@ Trace ID: O7-REQ-84294c93-3275-4d19-8faf-389950b87464
 - 适用条件：玩家测试完成、准备开始及离开页面时。
 - 要求：产品必须分别显示模型就绪、执行方状态、任务/Agent 授权和世界结果；开始使用玩家明确确认的第一方执行方、目标与限制。浏览器仅在页面存活、可见且当前运行许可有效时发起新推理/新提交；隐藏、断网、休眠、刷新或关闭后不得承诺持续运行，返回后先核对原件并明确恢复；世界已受理作业仍按其权威规则推进。
 - 理由：玩家应知道运行的是谁、为什么能行动及离开后会发生什么。
-- 专业权威：[DES-BYOK-003](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-003)。
+- 专业权威：[DES-BYOK-003][r8]。
 - 验收：[AC-BYOK-003](#ac-byok-003)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BYOK-003](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-003)。
@@ -134,7 +134,7 @@ Trace ID: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34
 - 要求：产品必须立即区分已停止新调用与尚待核对的历史结果；旧凭证不得再启动新请求，迟到模型建议不得自动进入新执行上下文。恢复时沿原操作核对世界结果，不因缺回执生成替代提交，不自动开始或扩大委托。断开本应用不等于已在供应商撤销原 Key。
 - 浏览器迁移必须覆盖同账号所有仍有效会话中的旧托管执行方，不能把当前会话的空列表当作全账号已停止证明。旧服务只保留读取、停止与忘记；迁移停止不等于历史世界原件已结算，未知结果继续保留恢复边界。
 - 理由：避免换模型、预算失败和重连导致重复动作或继续扣费的误解。
-- 专业权威：[DES-BYOK-004](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-004)。
+- 专业权威：[DES-BYOK-004][r9]。
 - 验收：[AC-BYOK-004](#ac-byok-004)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BYOK-004](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-004)。
@@ -151,7 +151,7 @@ Trace ID: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d
 - 适用条件：声明支持、检查失败或运行退化时。
 - 要求：DeepSeek 与 OpenRouter 必须分别验证模型协议、工具调用闭环和本产品场景；页面提供可行动的失败原因，并显式限制未覆盖模型/路由。连接测试只证明相应配置当时的技术检查，不代签完整可玩性、生产托管或发行就绪。
 - 理由：防止“接口兼容”被误报为完整支持。
-- 专业权威：[DES-BYOK-005](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-005)。
+- 专业权威：[DES-BYOK-005][r10]。
 - 验收：[AC-BYOK-005](#ac-byok-005)。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-BYOK-005](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-005)。
@@ -227,11 +227,11 @@ Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d；覆盖 [REQ-BYOK-005](
 
 | 产品要求 REQ / 验收 AC | 专业 owner | 专业域权威 | 验证证据与边界 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-BYOK-001](#req-byok-001) / [AC-BYOK-001](#ac-byok-001) | `viewer_engineer / agent_engineer` | [DES-BYOK-001](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-001) | [BYOK-01](../../testing/manual/self-supplied-model-connection.manual.md#byok-01)（同表注） | `test_tier_full` |
-| [REQ-BYOK-002](#req-byok-002) / [AC-BYOK-002](#ac-byok-002) | `agent_engineer / qa_engineer` | [DES-BYOK-002](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-002) | [BYOK-02 / BYOK-03](../../testing/manual/self-supplied-model-connection.manual.md#byok-02)（同表注） | `test_tier_required` |
-| [REQ-BYOK-003](#req-byok-003) / [AC-BYOK-003](#ac-byok-003) | `agent_engineer / runtime_engineer` | [DES-BYOK-003](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-003) | [BYOK-04 / BYOK-05](../../testing/manual/self-supplied-model-connection.manual.md#byok-04)（同表注） | `test_tier_full` |
-| [REQ-BYOK-004](#req-byok-004) / [AC-BYOK-004](#ac-byok-004) | `agent_engineer / runtime_engineer` | [DES-BYOK-004](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-004) | [BYOK-06](../../testing/manual/self-supplied-model-connection.manual.md#byok-06)（同表注） | `test_tier_full` |
-| [REQ-BYOK-005](#req-byok-005) / [AC-BYOK-005](#ac-byok-005) | `agent_engineer / qa_engineer` | [DES-BYOK-005](../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-005) | [BYOK-07 / BYOK-08](../../testing/manual/self-supplied-model-connection.manual.md#byok-07)（同表注） | `test_tier_full` |
+| [REQ-BYOK-001](#req-byok-001) / [AC-BYOK-001](#ac-byok-001) | `viewer_engineer / agent_engineer` | [DES-BYOK-001][r6] | [BYOK-01](../../testing/manual/self-supplied-model-connection.manual.md#byok-01)（同表注） | `test_tier_full` |
+| [REQ-BYOK-002](#req-byok-002) / [AC-BYOK-002](#ac-byok-002) | `agent_engineer / qa_engineer` | [DES-BYOK-002][r7] | [BYOK-02 / BYOK-03](../../testing/manual/self-supplied-model-connection.manual.md#byok-02)（同表注） | `test_tier_required` |
+| [REQ-BYOK-003](#req-byok-003) / [AC-BYOK-003](#ac-byok-003) | `agent_engineer / runtime_engineer` | [DES-BYOK-003][r8] | [BYOK-04 / BYOK-05](../../testing/manual/self-supplied-model-connection.manual.md#byok-04)（同表注） | `test_tier_full` |
+| [REQ-BYOK-004](#req-byok-004) / [AC-BYOK-004](#ac-byok-004) | `agent_engineer / runtime_engineer` | [DES-BYOK-004][r9] | [BYOK-06](../../testing/manual/self-supplied-model-connection.manual.md#byok-06)（同表注） | `test_tier_full` |
+| [REQ-BYOK-005](#req-byok-005) / [AC-BYOK-005](#ac-byok-005) | `agent_engineer / qa_engineer` | [DES-BYOK-005][r10] | [BYOK-07 / BYOK-08](../../testing/manual/self-supplied-model-connection.manual.md#byok-07)（同表注） | `test_tier_full` |
 
 ### 5.2 效果与证据范围
 
@@ -260,3 +260,8 @@ Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d；覆盖 [REQ-BYOK-005](
 [r3]: self-supplied-model-connection.design.md
 [r4]: ../../world-simulator/llm/byok-model-consumption.runbook.md
 [r5]: https://github.com/nil-studio/oasis7/issues/4836
+[r6]: ../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-001
+[r7]: ../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-002
+[r8]: ../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-003
+[r9]: ../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-004
+[r10]: ../../world-simulator/llm/self-supplied-model-connection.design.md#des-byok-005
