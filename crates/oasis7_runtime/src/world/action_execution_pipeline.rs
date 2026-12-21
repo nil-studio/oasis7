@@ -58,11 +58,11 @@ impl World {
     fn route_events_to_optional_sandbox(
         &mut self,
         events: Vec<WorldEvent>,
-        mut sandbox: Option<&mut dyn ModuleSandbox>,
+        sandbox: &mut Option<&mut dyn ModuleSandbox>,
     ) -> Result<(), WorldError> {
-        if let Some(sandbox) = sandbox.as_deref_mut() {
+        if let Some(sandbox) = sandbox.as_mut() {
             for event in events {
-                self.route_event_to_modules(&event, sandbox)?;
+                self.route_event_to_modules(&event, *sandbox)?;
             }
         }
         Ok(())
@@ -101,22 +101,22 @@ impl World {
 
         if let Some(event) =
             self.append_logistics_reroute_receipt(&action_envelope.action, &event_body)?
-            && let Some(sandbox) = sandbox.as_deref_mut()
+            && let Some(sandbox) = sandbox.as_mut()
         {
-            self.route_event_to_modules(&event, sandbox)?;
+            self.route_event_to_modules(&event, *sandbox)?;
         }
-        if let Some(sandbox) = sandbox.as_deref_mut()
+        if let Some(sandbox) = sandbox.as_mut()
             && let Some(event) = self.journal.events.last().cloned()
         {
-            self.route_event_to_modules(&event, sandbox)?;
+            self.route_event_to_modules(&event, *sandbox)?;
         }
         if let Some(event) = self.append_factory_production_followup_event(
             envelope,
             &event_body,
             followup_context.as_ref(),
-        )? && let Some(sandbox) = sandbox.as_deref_mut()
+        )? && let Some(sandbox) = sandbox.as_mut()
         {
-            self.route_event_to_modules(&event, sandbox)?;
+            self.route_event_to_modules(&event, *sandbox)?;
         }
         self.drain_held_outputs_after_domain_event(
             &event_body,
@@ -356,7 +356,9 @@ impl World {
                 // in-memory generation. Continue at due-job processing instead.
                 if !resume_after_product_validation_intent {
                     let events = self.process_factory_depreciation()?;
-                    self.route_events_to_optional_sandbox(events, Some(sandbox))?;
+                    for event in events {
+                        self.route_event_to_modules(&event, sandbox)?;
+                    }
                     while let Some(envelope) = self.pop_control_action_hot() {
                         self.execute_module_action(&envelope, sandbox)?;
                     }
@@ -365,28 +367,30 @@ impl World {
                     sandbox,
                     product_validation_checkpoint,
                 )?;
-                self.route_events_to_optional_sandbox(events, Some(sandbox))?;
+                for event in events {
+                    self.route_event_to_modules(&event, sandbox)?;
+                }
                 (Some(sandbox), committed_context)
             }
         };
 
         let transit_events = self.process_due_material_transits()?;
-        self.route_events_to_optional_sandbox(transit_events, sandbox.as_deref_mut())?;
+        self.route_events_to_optional_sandbox(transit_events, &mut sandbox)?;
         let rule_events = self.process_world_rule_lifecycle()?;
-        self.route_events_to_optional_sandbox(rule_events, sandbox.as_deref_mut())?;
-        let gameplay_events = match sandbox.as_deref_mut() {
-            Some(sb) => self.process_gameplay_cycles_with_modules(sb)?,
+        self.route_events_to_optional_sandbox(rule_events, &mut sandbox)?;
+        let gameplay_events = match sandbox.as_mut() {
+            Some(sb) => self.process_gameplay_cycles_with_modules(*sb)?,
             None => self.process_gameplay_cycles()?,
         };
-        self.route_events_to_optional_sandbox(gameplay_events, sandbox.as_deref_mut())?;
+        self.route_events_to_optional_sandbox(gameplay_events, &mut sandbox)?;
         let org_close_events = self.process_organization_activity_tick_close()?;
-        self.route_events_to_optional_sandbox(org_close_events, sandbox.as_deref_mut())?;
+        self.route_events_to_optional_sandbox(org_close_events, &mut sandbox)?;
         let org_continuity_events = self.process_organization_continuity_lifecycle()?;
-        self.route_events_to_optional_sandbox(org_continuity_events, sandbox.as_deref_mut())?;
+        self.route_events_to_optional_sandbox(org_continuity_events, &mut sandbox)?;
         let grant_events = self.process_restricted_starter_claim_grant_epochs()?;
-        self.route_events_to_optional_sandbox(grant_events, sandbox.as_deref_mut())?;
+        self.route_events_to_optional_sandbox(grant_events, &mut sandbox)?;
         let claim_events = self.process_agent_claim_epochs()?;
-        self.route_events_to_optional_sandbox(claim_events, sandbox)?;
+        self.route_events_to_optional_sandbox(claim_events, &mut sandbox)?;
 
         self.refresh_threat_heatmap();
         if let Some(context) = committed_context {
