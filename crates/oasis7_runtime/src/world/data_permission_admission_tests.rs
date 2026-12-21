@@ -274,6 +274,8 @@ fn shared_decision_matches_legacy_hot_world_for_all_grant_and_revoke_cases() {
             .action_to_event(&crate::ActionEnvelope {
                 id: action_id,
                 action,
+                governance_authorization: None,
+                committed_recipe_origin: None,
             })
             .expect("legacy hot action_to_event");
         let shared = decision_to_hot_event(
@@ -308,6 +310,8 @@ fn shared_decision_matches_legacy_hot_world_for_all_grant_and_revoke_cases() {
         .action_to_event(&crate::ActionEnvelope {
             id: 9,
             action: repeat_action,
+            governance_authorization: None,
+            committed_recipe_origin: None,
         })
         .expect("legacy repeat grant");
     let shared_repeat = decision_to_hot_event(
