@@ -175,17 +175,18 @@ fn four_guest_wasm_fixtures_match_provenance_and_stay_excluded_from_production_r
 #[test]
 fn four_real_wasm_guests_diamond_dag_matches_canonical_vectors_and_is_batch_boundary_invariant() {
     with_installed_worker(|memory, worker_file| {
+        let fx_b2 = FourGuestPowerGovernedWorld::build(FourGuestPlanConfig {
+            batch_rows: 2,
+            c_variant: NodeCVariant::Normal,
+            second_group: false,
+            audit_subscriber: true,
+            with_rollback_at_h3: false,
+        });
+
         // 1. Canonical single-row reference vector `[10, 3, 6, 5] -> [5, 2]` (`5 + 2 == 7`).
         {
-            let fx = FourGuestPowerGovernedWorld::build(FourGuestPlanConfig {
-                batch_rows: 2,
-                c_variant: NodeCVariant::Normal,
-                second_group: false,
-                audit_subscriber: true,
-                with_rollback_at_h3: false,
-            });
-            let binding = fx.mint_binding(memory, 1);
-            let (owner, p) = bootstrap_paged_owner((*fx.target_world).clone(), memory);
+            let binding = fx_b2.mint_binding(memory, 1);
+            let (owner, p) = bootstrap_paged_owner((*fx_b2.target_world).clone(), memory);
             let before = owner.roots().clone();
             let mut sink = p.clone();
             let mut q = quota();
@@ -230,14 +231,7 @@ fn four_real_wasm_guests_diamond_dag_matches_canonical_vectors_and_is_batch_boun
 
         // 2. Two-row vector `[[10, 3, 6, 5], [2, 4, 7, 9]] -> [[5, 2], [0, 0]]` across
         //    1-batch (`batch_rows = 2`, 4 calls) vs 2-batch (`batch_rows = 1`, 8 calls).
-        let run_for_batch_rows = |batch_rows: u64| {
-            let fx = FourGuestPowerGovernedWorld::build(FourGuestPlanConfig {
-                batch_rows,
-                c_variant: NodeCVariant::Normal,
-                second_group: false,
-                audit_subscriber: true,
-                with_rollback_at_h3: false,
-            });
+        let run_for_fixture = |fx: &FourGuestPowerGovernedWorld| {
             let binding = fx.mint_binding(memory, 1);
             let (owner, p) = bootstrap_paged_owner((*fx.target_world).clone(), memory);
             let before = owner.roots().clone();
@@ -294,19 +288,30 @@ fn four_real_wasm_guests_diamond_dag_matches_canonical_vectors_and_is_batch_boun
             (call_count, domain.staged_g0_rows, root, events)
         };
 
+        let fx_b1 = FourGuestPowerGovernedWorld::build(FourGuestPlanConfig {
+            batch_rows: 1,
+            c_variant: NodeCVariant::Normal,
+            second_group: false,
+            audit_subscriber: true,
+            with_rollback_at_h3: false,
+        });
+
         let baseline = memory.used();
-        let (calls_b2, rows_b2, root_b2, events_b2) = run_for_batch_rows(2);
+        let (calls_b2, rows_b2, root_b2, events_b2) = run_for_fixture(&fx_b2);
         assert_eq!(memory.used(), baseline);
-        let (calls_b2_again, _, root_b2_again, events_b2_again) = run_for_batch_rows(2);
-        assert_eq!(memory.used(), baseline);
-        let (calls_b1, rows_b1, _root_b1, events_b1) = run_for_batch_rows(1);
+        let _ = &root_b2;
+        if cfg!(feature = "test_tier_full") {
+            let (calls_b2_again, _, root_b2_again, events_b2_again) = run_for_fixture(&fx_b2);
+            assert_eq!(memory.used(), baseline);
+            assert_eq!(calls_b2_again, 4);
+            assert_eq!(root_b2, root_b2_again);
+            assert_eq!(events_b2, events_b2_again);
+        }
+        let (calls_b1, rows_b1, _root_b1, events_b1) = run_for_fixture(&fx_b1);
         assert_eq!(memory.used(), baseline);
 
         assert_eq!(calls_b2, 4);
-        assert_eq!(calls_b2_again, 4);
         assert_eq!(calls_b1, 8);
-        assert_eq!(root_b2, root_b2_again);
-        assert_eq!(events_b2, events_b2_again);
         assert_eq!(rows_b2, vec![(5, 2), (0, 0)]);
         assert_eq!(rows_b1, rows_b2);
         assert_eq!(events_b1.len(), 3);
@@ -339,17 +344,20 @@ fn four_real_wasm_guests_diamond_dag_matches_canonical_vectors_and_is_batch_boun
 fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completely_on_real_drop_row_or_faults()
  {
     with_installed_worker(|memory, worker_file| {
+        let fx = FourGuestPowerGovernedWorld::build(FourGuestPlanConfig {
+            batch_rows: 2,
+            c_variant: NodeCVariant::Normal,
+            second_group: true,
+            audit_subscriber: true,
+            with_rollback_at_h3: false,
+        });
+        let binding = fx.mint_binding(memory, 1);
+
         // 1. Happy 2-group chaining: Group 0 (4-guest diamond -> `[5, 2]`) feeds Group 1
         //    (real `node_a` -> `5 - 2 = 3`), routing exact `[orig_start..orig_end)` per group.
-        {
-            let fx = FourGuestPowerGovernedWorld::build(FourGuestPlanConfig {
-                batch_rows: 2,
-                c_variant: NodeCVariant::Normal,
-                second_group: true,
-                audit_subscriber: true,
-                with_rollback_at_h3: false,
-            });
-            let binding = fx.mint_binding(memory, 1);
+        //    In `pr-fast`, the exact same 2-group chaining assertions are verified on the
+        //    clean retry in step 3b after rollback, avoiding 5 duplicate WASM spawns.
+        if cfg!(feature = "test_tier_full") {
             let (owner, p) = bootstrap_paged_owner((*fx.target_world).clone(), memory);
             let before = owner.roots().clone();
             let mut sink = p.clone();
@@ -392,16 +400,16 @@ fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completel
         //    `A` and `B` succeed, `C_drop_row` drops 1 row -> host rejects before `D` or
         //    `stage_terminal` runs (`stage_calls == 0`), preserving roots & FIFO front.
         {
-            let fx = FourGuestPowerGovernedWorld::build(FourGuestPlanConfig {
+            let drop_fx = FourGuestPowerGovernedWorld::build(FourGuestPlanConfig {
                 batch_rows: 2,
                 c_variant: NodeCVariant::DropRow,
                 second_group: false,
                 audit_subscriber: true,
                 with_rollback_at_h3: false,
             });
-            let binding = fx.mint_binding(memory, 1);
-            let original_pending = fx.target_world.pending_actions.clone();
-            let (owner, p) = bootstrap_paged_owner((*fx.target_world).clone(), memory);
+            let drop_binding = drop_fx.mint_binding(memory, 1);
+            let original_pending = drop_fx.target_world.pending_actions.clone();
+            let (owner, p) = bootstrap_paged_owner((*drop_fx.target_world).clone(), memory);
             let before_roots = owner.roots().clone();
             let baseline = memory.used();
             {
@@ -426,7 +434,7 @@ fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completel
                 let res = TickFrame::begin_before_fifo_with_rule_binding(
                     &owner,
                     &control,
-                    &binding,
+                    &drop_binding,
                     &four_guest_prologue_budget(),
                     &mut domain,
                     &mut worker,
@@ -459,14 +467,6 @@ fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completel
         // 3. Missing `D` artifact, logical budget shortfall, and final-sink cancellation
         //    after Group 0's 4-guest DAG succeeded all roll back Group 0 completely,
         //    and a subsequent clean retry on the same `owner` succeeds identically.
-        let fx = FourGuestPowerGovernedWorld::build(FourGuestPlanConfig {
-            batch_rows: 2,
-            c_variant: NodeCVariant::Normal,
-            second_group: true,
-            audit_subscriber: true,
-            with_rollback_at_h3: false,
-        });
-        let binding = fx.mint_binding(memory, 1);
 
         // 3a. Missing `node_d` artifact in live World fails closed before freezing (`freeze_calls == 0`).
         {
@@ -550,7 +550,7 @@ fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completel
         assert_eq!(memory.used(), baseline);
         assert_eq!(owner.roots(), &before_roots);
 
-        {
+        if cfg!(feature = "test_tier_full") {
             let mut sink = p.clone();
             let mut q = quota();
             let mut ctx =
@@ -600,7 +600,7 @@ fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completel
         }
         assert_eq!(memory.used(), baseline);
 
-        // Clean retry on the exact same `owner` after both rolled-back failures!
+        // Clean retry on the exact same `owner` after rolled-back failures!
         {
             let mut sink = p.clone();
             let mut q = quota();
@@ -619,7 +619,7 @@ fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completel
                     .unwrap();
             let stop = AtomicBool::new(false);
             let mut worker = raw_worker(worker_file, &stop);
-            let mut domain = FourGuestPowerDomain::new(vec![[10, 3, 6, 5]]);
+            let mut domain = FourGuestPowerDomain::new(vec![[10, 3, 6, 5], [2, 4, 7, 9]]);
             let outcome = TickFrame::begin_before_fifo_with_rule_binding(
                 &owner,
                 &control,
@@ -631,9 +631,17 @@ fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completel
                 MAX_OWNED,
             )
             .unwrap();
-            assert_eq!(domain.staged_g0_rows, vec![(5, 2)]);
+            assert_eq!(domain.staged_g0_rows, vec![(5, 2), (0, 0)]);
             assert_eq!(domain.staged_g1_rows, vec![3]);
-            assert_eq!(outcome.evidence.as_ref().unwrap().call_receipts.len(), 5);
+            assert_eq!(domain.seen_read_points.len(), 2);
+            assert_ne!(domain.seen_read_points[0], domain.seen_read_points[1]);
+            let ev = outcome.evidence.as_ref().unwrap();
+            assert_eq!(ev.call_receipts.len(), 5);
+            assert_eq!(ev.groups[0].original_events_start, 0);
+            assert_eq!(ev.groups[0].original_events_end, 1);
+            assert_eq!(ev.groups[1].original_events_start, 2);
+            assert_eq!(ev.groups[1].original_events_end, 3);
+            assert_eq!(ev.groups[1].post_group_private_events, 4);
         }
         assert_eq!(memory.used(), baseline);
     });
