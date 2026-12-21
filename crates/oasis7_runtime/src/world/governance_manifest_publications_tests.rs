@@ -136,14 +136,17 @@ fn manifest_history_rejects_cross_cut_or_unreported_changes() {
             .changes
             .is_empty()
     );
-    assert!(read(&before, &checkpoint(&world, 3)).is_err());
+    assert_manifest_publication_err(
+        read(&before, &checkpoint(&world, 3)),
+        "read(&before, &checkpoint(&world, 3))",
+    );
     let mut foreign = scope();
     foreign.world_id.push('x');
     let wrong = project(&world, 2, foreign, Nodes::default());
-    assert!(read(&before, &wrong).is_err());
+    assert_manifest_publication_err(read(&before, &wrong), "read(&before, &wrong)");
     world.manifest.version += 1;
     let after = checkpoint(&world, 2);
-    assert!(read(&before, &after).is_err());
+    assert_manifest_publication_err(read(&before, &after), "read(&before, &after)");
     assert!(matches!(
         collect(&before.snapshot, &before.bytes, &after.snapshot, &before.bytes, LIMITS, || Ok(())),
         Err(Error::Invalid(message)) if message.contains("snapshot binding")
@@ -336,8 +339,8 @@ fn manifest_history_reads_pruned_publications_and_rejects_missing_archive() {
     assert_eq!(changes[0].applied_hash, applied);
     assert_eq!(checked(&before, &after).unwrap().changes, changes);
     let missing = checkpoint(&world, 2);
-    assert!(read(&before, &missing).is_err());
-    assert!(checked(&before, &missing).is_err());
+    assert_manifest_publication_err(read(&before, &missing), "read(&before, &missing)");
+    assert_manifest_publication_err(checked(&before, &missing), "checked(&before, &missing)");
 }
 
 #[test]
@@ -383,7 +386,10 @@ fn same_interval_submission_and_reports_must_match_the_original_payload() {
         .as_object_mut()
         .unwrap()
         .remove("module_changes");
-    assert!(read(&before, &checkpoint(&wrong, 2)).is_err());
+    assert_manifest_publication_err(
+        read(&before, &checkpoint(&wrong, 2)),
+        "read(&before, &checkpoint(&wrong, 2))",
+    );
 
     for phase in 0..3 {
         let mut wrong = world.clone();
@@ -414,7 +420,10 @@ fn same_interval_submission_and_reports_must_match_the_original_payload() {
             ) => *manifest_hash = applied.clone(),
             _ => event.body = WorldEventBody::SnapshotCreated(SnapshotMeta { journal_len: 0 }),
         }
-        assert!(read(&before, &checkpoint(&wrong, 2)).is_err());
+        assert_manifest_publication_err(
+            read(&before, &checkpoint(&wrong, 2)),
+            "read(&before, &checkpoint(&wrong, 2))",
+        );
     }
 }
 
@@ -533,7 +542,7 @@ fn approval_history_rejects_an_unreported_approval_between_steps() {
     forged.proposals.insert(id, world.proposals[&id].clone());
     let after = checkpoint(&forged, 2);
     assert!(read(&before, &after).unwrap().changes.is_empty());
-    assert!(checked(&before, &after).is_err());
+    assert_manifest_publication_err(checked(&before, &after), "checked(&before, &after)");
     assert!(checked(&before, &checkpoint(&world, 2)).is_ok());
 }
 
@@ -624,7 +633,7 @@ fn approval_history_accepts_rejection_and_rejects_later_application() {
         WorldEventBody::SnapshotCreated(SnapshotMeta { journal_len: 0 });
     let forged = checkpoint(&forged, 2);
     assert_eq!(read(&before, &forged).unwrap().changes.len(), 1);
-    assert!(checked(&before, &forged).is_err());
+    assert_manifest_publication_err(checked(&before, &forged), "checked(&before, &forged)");
 }
 
 #[test]
@@ -643,7 +652,10 @@ fn approval_history_checks_delay_against_the_application_tick_and_policy() {
         let (id, _) = approve(&mut world, false);
         let queued = checkpoint(&world, 2);
         assert!(checked(&before, &queued).unwrap().changes.is_empty());
-        assert!(world.apply_proposal(id).is_err());
+        let Err(apply_err) = world.apply_proposal(id) else {
+            panic!("timelocked proposal must fail early apply");
+        };
+        assert!(!apply_err.to_string().is_empty());
         let mut wrong = world.clone();
         let WorldEventBody::Governance(GovernanceEvent::Queued {
             timelock_ticks,
@@ -658,7 +670,10 @@ fn approval_history_checks_delay_against_the_application_tick_and_policy() {
         let row = wrong.proposals.get_mut(&id).unwrap();
         row.timelock_ticks = 0;
         row.not_before_tick = Some(0);
-        assert!(checked(&before, &checkpoint(&wrong, 2)).is_err());
+        assert_manifest_publication_err(
+            checked(&before, &checkpoint(&wrong, 2)),
+            "checked(&before, &checkpoint(&wrong, 2))",
+        );
 
         // Advance the fixture clock without inserting intervening journal rows.
         world.state.time = 2;
@@ -671,7 +686,7 @@ fn approval_history_checks_delay_against_the_application_tick_and_policy() {
         }
         let early = checkpoint(&world, 3);
         assert_eq!(read(&queued, &early).unwrap().changes.len(), 1);
-        assert!(checked(&queued, &early).is_err());
+        assert_manifest_publication_err(checked(&queued, &early), "checked(&queued, &early)");
     }
 }
 
@@ -727,5 +742,16 @@ fn approval_history_preserves_budget_failure_and_cancellation() {
             attempt(limits, usize::MAX).1,
             Err(Error::Capacity(_))
         ));
+    }
+}
+
+fn assert_manifest_publication_err<T>(result: Result<T, Error>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected GovernanceHistoryVerificationError ({context}), got Ok");
+    };
+    match err {
+        Error::Invalid(msg) | Error::Capacity(msg) | Error::Budget(msg) => {
+            assert!(!msg.is_empty(), "{context}: empty verification error");
+        }
     }
 }
