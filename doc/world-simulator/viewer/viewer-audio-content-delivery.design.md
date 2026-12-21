@@ -2,7 +2,7 @@
 
 - 主责：`game_visual_interaction_designer` 维护声音目的、提示配方和等价表达；`viewer_engineer` 维护播放、设置与事件适配；`qa_engineer` 按同候选验证。所属模块为[智能体、世界模拟与交互](../../product/agents-world-simulation/prd.md)，专业入口为 [Viewer](README.md)。
 - 生命周期：`active`。本文定义待采用的短功能提示及其完整消费合同，不表示音频素材、播放器、控件或目标平台已经交付。
-- 审读基线：`f4f8e1bb1be6cb9746ea767af3bdf71204e347e3` 的产品、Viewer 源码与构建输入；源审计范围见[当前基线](#audio-current-baseline)。新产品输入为[可选声音要求](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-006)。
+- 审读基线：`f4f8e1bb1be6cb9746ea767af3bdf71204e347e3` 的产品、Viewer 源码与构建输入；源审计范围见[当前基线](#audio-current-baseline)。新产品输入为[可选声音要求][r18]。
 - 交付：三种程序化短提示的编辑配方、事件和设置文案、来源/版本交接，以及[制作与验收手册](viewer-audio-content-delivery.manual.md)。没有声音文件或运行结果的条目不标为素材可用。
 
 ## 1. 问题、目标与范围
@@ -19,14 +19,14 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-AGENT-SURFACE-006](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-006)；Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34 | 受支持 Viewer 采用有明确目的的有限声音，不把其他入口或声音类型当作已支持 | [表面与内容取舍][r2] | 产品 owner；原 Web/native 入口 | 不扩大已验证平台，不承诺音乐、环境声或配音 |
-| [REQ-AGENT-SURFACE-006](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-006)；Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34 | 默认静音，玩家明确开启；只提示符合当前来源和披露条件的事件 | [事件合同][r3] | 当前合法反馈消费者；原请求关联 | 不把 ACK、未知或历史重新读取变成新的结果提示 |
-| [REQ-AGENT-SURFACE-006](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-006)；Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34 | 开关、音量、失活、退出与播放失败有一致的设置和恢复语义 | [设置与生命周期][r4] | Web/native 播放适配；原 Viewer 设置语境 | 本文不表示现有布局已经提供控件 |
-| [REQ-AGENT-SURFACE-006](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-006)；Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34 | 提示竞争和洪泛不形成持续噪声或延迟补播 | [优先级与混音][r5] | 本文有界调度；原反馈文本 | 丢弃声音不删除反馈，不延迟世界操作 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 静音、缺设备和不支持音频时，四个决策锚点与两种语言仍可读 | [静音等价表达][r6] | 原布局、双语内容及可访问操作 | 不代签所有屏幕阅读器和设备组合 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 受理、未知、能力不支持和真实结果保持原含义 | [事件合同][r3] | 原控制面和当前模式 | 音频不从颜色、词语或 HTTP 状态猜结果 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 个人提示绑定当前身份和原操作，旧异步结果不跨身份/世界响起 | [消费身份与接口][r7] | 原身份、scope 与反馈 authority | 不创建第二套鉴权或读取资格 |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 拒绝有真实原因和下一步；播放失败不改写原请求或触发重试 | [静音等价表达][r6] | typed 原因和原结果查询 | 声音不可用不成为重新提交世界动作的理由 |
+| [REQ-AGENT-SURFACE-006][r18]；Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34 | 受支持 Viewer 采用有明确目的的有限声音，不把其他入口或声音类型当作已支持 | [表面与内容取舍][r2] | 产品 owner；原 Web/native 入口 | 不扩大已验证平台，不承诺音乐、环境声或配音 |
+| [REQ-AGENT-SURFACE-006][r18]；Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34 | 默认静音，玩家明确开启；只提示符合当前来源和披露条件的事件 | [事件合同][r3] | 当前合法反馈消费者；原请求关联 | 不把 ACK、未知或历史重新读取变成新的结果提示 |
+| [REQ-AGENT-SURFACE-006][r18]；Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34 | 开关、音量、失活、退出与播放失败有一致的设置和恢复语义 | [设置与生命周期][r4] | Web/native 播放适配；原 Viewer 设置语境 | 本文不表示现有布局已经提供控件 |
+| [REQ-AGENT-SURFACE-006][r18]；Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34 | 提示竞争和洪泛不形成持续噪声或延迟补播 | [优先级与混音][r5] | 本文有界调度；原反馈文本 | 丢弃声音不删除反馈，不延迟世界操作 |
+| [REQ-AGENT-SURFACE-001][r19]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 静音、缺设备和不支持音频时，四个决策锚点与两种语言仍可读 | [静音等价表达][r6] | 原布局、双语内容及可访问操作 | 不代签所有屏幕阅读器和设备组合 |
+| [REQ-AGENT-SURFACE-002][r20]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 受理、未知、能力不支持和真实结果保持原含义 | [事件合同][r3] | 原控制面和当前模式 | 音频不从颜色、词语或 HTTP 状态猜结果 |
+| [REQ-AGENT-SURFACE-003][r21]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 个人提示绑定当前身份和原操作，旧异步结果不跨身份/世界响起 | [消费身份与接口][r7] | 原身份、scope 与反馈 authority | 不创建第二套鉴权或读取资格 |
+| [REQ-AGENT-SURFACE-004][r22]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 拒绝有真实原因和下一步；播放失败不改写原请求或触发重试 | [静音等价表达][r6] | typed 原因和原结果查询 | 声音不可用不成为重新提交世界动作的理由 |
 | [游戏设计领域覆盖][r8]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 三种提示有明确编辑源、制作规格、版本和权利资料 | [声音内容与配方][r9] | 声音制作方、仓库来源/许可 | 本行产品层 N/A；理由：制作资料不新增玩家功能；范围：本文三种提示。玩家义务仍按以上各行。 |
 | [游戏设计领域覆盖][r8]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 内容与实际消费者能绑定同一候选并支持替换与回退 | [交付与兼容][r10] | 原 Viewer 构建、native build 与实际验证记录 | 本行产品层 N/A；理由：交付追溯不新增玩家功能；范围：声音配方、设置文案和消费适配。 |
 
@@ -237,14 +237,14 @@ E02/E03 的原反馈必须在声音之前可读，包含原对象/行动、真�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、source / scenario / candidate | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-AGENT-SURFACE-006](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-006) | [表面与内容取舍][r2] | 当前声音目的和各表面适用性逐项可核 | [AU-STATIC](viewer-audio-content-delivery.manual.md#audio-static-review)；对固定源码与本设计逐表核内容/入口，记录未审边界 | 当前 PR 的源审阅与范围结论 | 不证明实际平台或内容已采用 |
-| [REQ-AGENT-SURFACE-006](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-006) | [事件合同][r3] | 仅白名单新反馈提示，不从未知/历史推成功 | [AU-EVENT][r17]；固定输入矩阵逐条推演，采用后对实际消费者断言 | 事件结果/零触发负例及实际候选 | 推演不证明真实 UI、身份或听感 |
-| [REQ-AGENT-SURFACE-006](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-006) | [设置与生命周期][r4] | 默认、开关、音量、失活、设备失败与恢复正确 | [AU-STATE 与同手册 AU-RUNTIME][r14]；同候选受控适配及实际平台分别执行 | 本地状态与真实播放记录、无世界请求旁路 | 单平台不代签 Web/native 其他组合 |
-| [REQ-AGENT-SURFACE-006](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-006) | [优先级与混音][r5] | 竞争有界，无持续噪声或延迟补播 | [AU-STATE][r14]；受控时钟、不同优先级和洪泛，另核实际试听 | 启动时刻、峰值、节点上限及抑制原因 | fake clock 不证明设备延迟或响度 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001) | [静音等价表达][r6] | 静音及失败仍能找到四个决策锚点 | [AU-EQUIVALENCE][r16]；实际双语、viewport、键盘与关闭/零音量/不可用组合 | 同候选 UI 与辅助技术记录 | 不证明全部语言/设备或真人理解 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002) | [事件合同][r3] | 受理、未知、不支持与真实结果不混同 | [AU-EVENT][r17]；AE02～AE07 的独立负例与原文字对照 | 原输入语义、期望及真实接纳路径 | 不改变或代签 Runtime 原语义 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003) | [消费身份与接口][r7] | 原操作、当前 scope 与迟到返回不得跨身份 | [AU-EVENT 与同手册 AU-STATE][r17]；交错两身份/两世界/旧代次，原 authority 与音频层分别验证 | 零旧提示、原文本隔离与候选身份 | 音频适配测试不代签后端授权 |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004) | [静音等价表达][r6] | 拒绝有真实下一步，声音失败不重试原操作 | [AU-EQUIVALENCE][r16]；拒绝/未知/无设备分别操作并核提交/查询计数 | 原结果可读与零额外世界操作 | 不证明所有错误类别已由原消费者实现 |
+| [REQ-AGENT-SURFACE-006][r18] | [表面与内容取舍][r2] | 当前声音目的和各表面适用性逐项可核 | [AU-STATIC](viewer-audio-content-delivery.manual.md#audio-static-review)；对固定源码与本设计逐表核内容/入口，记录未审边界 | 当前 PR 的源审阅与范围结论 | 不证明实际平台或内容已采用 |
+| [REQ-AGENT-SURFACE-006][r18] | [事件合同][r3] | 仅白名单新反馈提示，不从未知/历史推成功 | [AU-EVENT][r17]；固定输入矩阵逐条推演，采用后对实际消费者断言 | 事件结果/零触发负例及实际候选 | 推演不证明真实 UI、身份或听感 |
+| [REQ-AGENT-SURFACE-006][r18] | [设置与生命周期][r4] | 默认、开关、音量、失活、设备失败与恢复正确 | [AU-STATE 与同手册 AU-RUNTIME][r14]；同候选受控适配及实际平台分别执行 | 本地状态与真实播放记录、无世界请求旁路 | 单平台不代签 Web/native 其他组合 |
+| [REQ-AGENT-SURFACE-006][r18] | [优先级与混音][r5] | 竞争有界，无持续噪声或延迟补播 | [AU-STATE][r14]；受控时钟、不同优先级和洪泛，另核实际试听 | 启动时刻、峰值、节点上限及抑制原因 | fake clock 不证明设备延迟或响度 |
+| [REQ-AGENT-SURFACE-001][r19] | [静音等价表达][r6] | 静音及失败仍能找到四个决策锚点 | [AU-EQUIVALENCE][r16]；实际双语、viewport、键盘与关闭/零音量/不可用组合 | 同候选 UI 与辅助技术记录 | 不证明全部语言/设备或真人理解 |
+| [REQ-AGENT-SURFACE-002][r20] | [事件合同][r3] | 受理、未知、不支持与真实结果不混同 | [AU-EVENT][r17]；AE02～AE07 的独立负例与原文字对照 | 原输入语义、期望及真实接纳路径 | 不改变或代签 Runtime 原语义 |
+| [REQ-AGENT-SURFACE-003][r21] | [消费身份与接口][r7] | 原操作、当前 scope 与迟到返回不得跨身份 | [AU-EVENT 与同手册 AU-STATE][r17]；交错两身份/两世界/旧代次，原 authority 与音频层分别验证 | 零旧提示、原文本隔离与候选身份 | 音频适配测试不代签后端授权 |
+| [REQ-AGENT-SURFACE-004][r22] | [静音等价表达][r6] | 拒绝有真实下一步，声音失败不重试原操作 | [AU-EQUIVALENCE][r16]；拒绝/未知/无设备分别操作并核提交/查询计数 | 原结果可读与零额外世界操作 | 不证明所有错误类别已由原消费者实现 |
 | [游戏设计领域覆盖][r8] | [声音内容与配方][r9] | 三份内容、来源和规格可复核 | [AU-ASSET][r13]；核实际配方/生成器/参考文件和独立试听 | 来源、版本、样本分析与原试听记录 | 本次只有配方设计；无素材/权利验收结论 |
 | [游戏设计领域覆盖][r8] | [交付与兼容][r10] | 实际候选的内容/实现/环境及回退能关联 | [AU-CANDIDATE](viewer-audio-content-delivery.manual.md#audio-candidate-binding)；沿原构建核实际消费者与静音回退 | 原 PR、构建和逐平台证据 | 文档或单份参考音不证明发行就绪 |
 
@@ -273,3 +273,8 @@ E02/E03 的原反馈必须在声音之前可读，包含原对象/行动、真�
 [r15]: viewer-audio-content-delivery.manual.md#audio-runtime-cases
 [r16]: viewer-audio-content-delivery.manual.md#audio-equivalence-cases
 [r17]: viewer-audio-content-delivery.manual.md#audio-event-cases
+[r18]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-006
+[r19]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001
+[r20]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002
+[r21]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003
+[r22]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004

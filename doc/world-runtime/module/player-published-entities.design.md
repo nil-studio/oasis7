@@ -20,14 +20,14 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | 专业依据：[发布验收](player-published-entities.prd.md#ppe-release-acceptance)；AC-1/4/6/7/8：append-only、完整承诺与当前授权 | [发布 authority](player-published-entities.design.md#ppe-publication-authority) | WASM/runtime/QA | 不新增 operator role policy、profile patch 或完整期限/范围框架 |
-| [REQ-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | 专业依据：[发布验收](player-published-entities.prd.md#ppe-release-acceptance)；AC-5/9：回滚冻结新准入且保留历史、原子性与 replay | [有限回滚](player-published-entities.design.md#ppe-rollback-disposition) | WASM/runtime/QA | 不删除历史、不新增消费冻结或版本选择 profile |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [AC-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-009) 的内容交付子范围：来源、假设、投入、范围、风险及阶段缺口可读，并给补证或停止路径 | [作者输入与阶段边界](player-published-entities.design.md#ppe-creator-inputs) | GAME-018 / producer / gameplay / WASM / runtime | 部分承接；不代签确定性工业模拟、受限试点、四阶段强制顺序或有范围准入的执行与组合验收 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | AC-WR-GR-009 的可核查内容子范围：通过真实旧源和新 ID 离线样例区分行为参数、Profile 与未制作材料 | [离线铁锭样例](player-published-entities.design.md#ppe-creator-example) | GAME-018 / producer / gameplay / WASM / runtime | 部分承接；不代签确定性工业模拟、受限试点、四阶段强制顺序或有范围准入的执行与组合验收 |
-| [REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | 专业依据：[发布验收](player-published-entities.prd.md#ppe-release-acceptance) AC-1/2/4/6/7/8：完整交付包关联同一候选的源、当前授权、实际 payload、工件与待补证材料 | [交付包](player-published-entities.design.md#ppe-creator-delivery) | WASM / runtime / economics / QA；既有 release 与 consumer 合同 | 不增加发布权限，不把 Profile 查询、技术 Apply 或模块计划当成正式工业采用及生产完成 |
-| [REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | 专业依据：[发布验收](player-published-entities.prd.md#ppe-release-acceptance) AC-1/2/4/6/7/8：动作结果、发布单状态与未知/陈旧读面分别准确表达，不从批准或失败推断世界效果 | [状态文案](player-published-entities.design.md#ppe-creator-status-copy) | WASM / runtime / economics / QA；既有 release 与 consumer 合同 | 不增加发布权限，不把 Profile 查询、技术 Apply 或模块计划当成正式工业采用及生产完成 |
-| [REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | 专业依据：[发布验收](player-published-entities.prd.md#ppe-release-acceptance) AC-1/2/4/6/7/8：release/Profile 定义、安装/激活、合法工业采用与各类型实际消费者分别核验 | [采用核验](player-published-entities.design.md#ppe-creator-adoption) | WASM / runtime / economics / QA；既有 release 与 consumer 合同 | 不增加发布权限，不把 Profile 查询、技术 Apply 或模块计划当成正式工业采用及生产完成 |
-| [REQ-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | 专业依据：[发布验收](player-published-entities.prd.md#ppe-release-acceptance) AC-5/9：作者变更、有限回滚与消费者交接准确说明保留和失效的事实 | [变更传播](player-published-entities.design.md#ppe-creator-change) | WASM / runtime / content owner；当前 exact artifact 与历史 receipt | 不扩展许可到期、原子替代、既有实例停用或通用经济消费冻结 |
+| [REQ-WR-GR-002][r1]；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | 专业依据：[发布验收][r2]；AC-1/4/6/7/8：append-only、完整承诺与当前授权 | [发布 authority][r9] | WASM/runtime/QA | 不新增 operator role policy、profile patch 或完整期限/范围框架 |
+| [REQ-WR-GR-003][r3]；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | 专业依据：[发布验收][r2]；AC-5/9：回滚冻结新准入且保留历史、原子性与 replay | [有限回滚][r10] | WASM/runtime/QA | 不删除历史、不新增消费冻结或版本选择 profile |
+| [REQ-WR-GR-009][r4]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [AC-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-009) 的内容交付子范围：来源、假设、投入、范围、风险及阶段缺口可读，并给补证或停止路径 | [作者输入与阶段边界][r15] | GAME-018 / producer / gameplay / WASM / runtime | 部分承接；不代签确定性工业模拟、受限试点、四阶段强制顺序或有范围准入的执行与组合验收 |
+| [REQ-WR-GR-009][r4]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | AC-WR-GR-009 的可核查内容子范围：通过真实旧源和新 ID 离线样例区分行为参数、Profile 与未制作材料 | [离线铁锭样例][r14] | GAME-018 / producer / gameplay / WASM / runtime | 部分承接；不代签确定性工业模拟、受限试点、四阶段强制顺序或有范围准入的执行与组合验收 |
+| [REQ-WR-GR-002][r1]；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | 专业依据：[发布验收][r2] AC-1/2/4/6/7/8：完整交付包关联同一候选的源、当前授权、实际 payload、工件与待补证材料 | [交付包][r12] | WASM / runtime / economics / QA；既有 release 与 consumer 合同 | 不增加发布权限，不把 Profile 查询、技术 Apply 或模块计划当成正式工业采用及生产完成 |
+| [REQ-WR-GR-002][r1]；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | 专业依据：[发布验收][r2] AC-1/2/4/6/7/8：动作结果、发布单状态与未知/陈旧读面分别准确表达，不从批准或失败推断世界效果 | [状态文案][r11] | WASM / runtime / economics / QA；既有 release 与 consumer 合同 | 不增加发布权限，不把 Profile 查询、技术 Apply 或模块计划当成正式工业采用及生产完成 |
+| [REQ-WR-GR-002][r1]；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | 专业依据：[发布验收][r2] AC-1/2/4/6/7/8：release/Profile 定义、安装/激活、合法工业采用与各类型实际消费者分别核验 | [采用核验][r13] | WASM / runtime / economics / QA；既有 release 与 consumer 合同 | 不增加发布权限，不把 Profile 查询、技术 Apply 或模块计划当成正式工业采用及生产完成 |
+| [REQ-WR-GR-003][r3]；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | 专业依据：[发布验收][r2] AC-5/9：作者变更、有限回滚与消费者交接准确说明保留和失效的事实 | [变更传播][r16] | WASM / runtime / content owner；当前 exact artifact 与历史 receipt | 不扩展许可到期、原子替代、既有实例停用或通用经济消费冻结 |
 
 ## 3. 关键接口 / 入口
 - 玩家发布实体模型
@@ -39,10 +39,10 @@
 
 | 内容交接依赖 | 专业合同与直接消费者 | 作者需要交付的差异 |
 | --- | --- | --- |
-| 可复建源、工件与身份 | [确定性构建](../wasm/wasm-deterministic-build-pipeline.design.md#sr2-build-contract)、[节点证据接收](online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver) | 源输入闭包、真实构建产物与验证结果；不从文件存在推断外部签名或 finality 已验证 |
-| 发布、激活与恢复 | 本文 §§5–6；[activation 合同](module-lifecycle.md#sr2-activation-contract)、[迁移与 publication](module-lifecycle.md#sr2-migration-publication) | 精确 manifest、实例目标、激活意图、当前批准与失败处置；目标设计和本候选实证分开 |
-| Profile 与经济调用 | [Profile 类型](../../../crates/oasis7_wasm_abi/src/economy.rs)、[发布请求](../../../crates/oasis7_agent_api/src/world_action/action.rs)、[经济动作消费者](../../../crates/oasis7_runtime/src/world/economy.rs) | 新 ID 元数据、行为源和实际工厂/物料依赖分别交接；不让一类材料代替另一类 |
-| 读面与可观测结果 | [release 状态](../../../crates/oasis7_world_state/src/state.rs)、[release 状态提交](../../../crates/oasis7_world_state/src/state/module_release_transition.rs)、[Profile reader](../../../crates/oasis7_runtime/src/world/resources.rs) | 请求状态、动作结果、实际 profile 内容与运行状态分开呈现；本文文案不宣称专用 UI 已上线 |
+| 可复建源、工件与身份 | [确定性构建](../wasm/wasm-deterministic-build-pipeline.design.md#sr2-build-contract)、[节点证据接收][r5] | 源输入闭包、真实构建产物与验证结果；不从文件存在推断外部签名或 finality 已验证 |
+| 发布、激活与恢复 | 本文 §§5–6；[activation 合同][r19]、[迁移与 publication](module-lifecycle.md#sr2-migration-publication) | 精确 manifest、实例目标、激活意图、当前批准与失败处置；目标设计和本候选实证分开 |
+| Profile 与经济调用 | [Profile 类型](../../../crates/oasis7_wasm_abi/src/economy.rs)、[发布请求](../../../crates/oasis7_agent_api/src/world_action/action.rs)、[经济动作消费者][r18] | 新 ID 元数据、行为源和实际工厂/物料依赖分别交接；不让一类材料代替另一类 |
+| 读面与可观测结果 | [release 状态](../../../crates/oasis7_world_state/src/state.rs)、[release 状态提交][r8]、[Profile reader][r17] | 请求状态、动作结果、实际 profile 内容与运行状态分开呈现；本文文案不宣称专用 UI 已上线 |
 
 本次不改变存储/ABI、节点部署或性能预算；质量目标沿用配对 PRD，实际三节点 SLA、恢复和跨节点一致性仍须既有专业验收。
 
@@ -99,7 +99,7 @@ world-first：发布与恢复由权威世界提交；emergence-first：创作者
 | 能力与依赖 | 新 module/content ID、行为源、Profile ID、依赖物料/工厂/阶段与已有消费者 | 全部依赖在实际候选世界复核；内置定义不证明所有世界已安装或拥有资源 |
 | 资源与风险 | 预期输入/输出/副产物/电力/时长，作者制作投入，以及待验证的资源压力、失败与兼容风险 | 制作工时与世界资源分开；模拟预测、试点已投入/损失、正式生产实际结果分开 |
 | 适用范围与退出 | 预期用途、区域/对象、期限、资源上限、停止条件、保留价值与恢复选择 | 缺少合法的实际 scope 或执行入口时写“未取得”，不能用作者意向代替授权 |
-| 来源与待补证 | 源版本、依赖及使用权定位，提案/模拟/试点/准入各阶段已有和缺少的证据、下一复查条件 | 引用 [来源与权利](../../game/gameplay/content-production-and-rights.design.md#source-and-rights)；代码许可与世界内许可/版税分别处理 |
+| 来源与待补证 | 源版本、依赖及使用权定位，提案/模拟/试点/准入各阶段已有和缺少的证据、下一复查条件 | 引用 [来源与权利][r7]；代码许可与世界内许可/版税分别处理 |
 
 四阶段的交付需求来自 GAME-018 §3，不新增阶段规则：
 
@@ -123,7 +123,7 @@ world-first：发布与恢复由权威世界提交；emergence-first：创作者
 | 可编辑源与输入闭包 | 模块源码、包含的模板、Cargo manifest/lock、SDK 和其他依赖定位、构建输入规则与源版本；WASM owner 接收 | 新作者能继续编辑；`include!` 引入文件及 path dependency 均在构建 source inventory 内，不能只交单个 `.rs` |
 | 行为与 Profile | 实际行为常量/逻辑、完整 `ModuleProfileChanges` 三组数组、新 ID 与既有依赖清单；runtime/economics 接收 | 材料/电力/产量来自行为；Profile 的阶段、偏好、维护或可交易性不是同一类数据，不互相代写 |
 | 实际发布输入 | 实际 `ModuleManifest`、`activate`、`install_target`、requester 与 `required_roles`，及当前 artifact owner/角色核验位置；发布者接收 | 使用现有 Action 类型与实际世界事实；目标实例、授权与角色不由样例生成。空角色集合的既有默认行为不是新权限策略 |
-| 真实构建与来源证明 | artifact bytes、构建 receipt/manifest、源与工件身份、builder/canonicalizer、签名与适用 release proof 的可检索原件；WASM/节点接收 | 由[受控构建](../wasm/wasm-deterministic-build-pipeline.prd.md#sr2-obligation-sc-5)和[证据接收](online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver)验证。同名文件、路径、CID、hash 文本或本地自签不自行构成验证通过 |
+| 真实构建与来源证明 | artifact bytes、构建 receipt/manifest、源与工件身份、builder/canonicalizer、签名与适用 release proof 的可检索原件；WASM/节点接收 | 由[受控构建](../wasm/wasm-deterministic-build-pipeline.prd.md#sr2-obligation-sc-5)和[证据接收][r5]验证。同名文件、路径、CID、hash 文本或本地自签不自行构成验证通过 |
 | 当前请求与提交结果 | 真实 request ID、被审 manifest/Profile、承诺、当前批准、动作拒绝或 release 提交事件及 readback；runtime/QA 接收 | 显示所属世界、读回时刻/位置与实际状态；不得提前编造 ID、hash、签名、finality 或成功 receipt |
 | 使用说明与故障恢复 | 新内容用途、模块/实例/激活依赖、合法工厂/库存/电力条件、预期输出、失败原因及下一步；使用者接收 | 能沿 §9.2 找到消费者，不以发布成功代替一次真实使用；保留 §10 的变更影响 |
 | 来源、许可与继续制作 | 源和第三方素材的许可证/署名/修改依据，原生可编辑内容和维护接收方；content owner 接收 | 沿既有[制作交接](../../game/gameplay/content-production-and-rights.design.md#production-handoff)。Cargo 的代码许可声明不授予工业范围、版税、独占或外部商业收益 |
@@ -190,7 +190,7 @@ world-first：发布与恢复由权威世界提交；emergence-first：创作者
 | 读面断开、陈旧或结果不明 | “尚不能确认最新结果；下面显示的是已知读回及其时刻。” | 恢复读取并按原 request/事件核对；不按超时猜测 Applied/Rejected，不以重复提交恢复 |
 | §6 的 exact artifact 准入冻结 | “该工件停止新的发布/激活；既有 Profile、资产和历史仍保留。” | 显示确切冻结范围与原因；既有消费仍由其当前合同判断，旧批准不能解冻 |
 
-`ActionRejected` 是动作层结果；[状态提交实现](../../../crates/oasis7_world_state/src/state/module_release_transition.rs)处理 `ModuleReleaseRejected` 才将该请求置为 `Rejected` 并保存 `rejected_reason`。Profile 冲突、owner/role 漂移或 Apply 失败的展示必须读取两者，不能把“本次无新发布效果”写成“历史请求和资产已删除”。
+`ActionRejected` 是动作层结果；[状态提交实现][r8]处理 `ModuleReleaseRejected` 才将该请求置为 `Rejected` 并保存 `rejected_reason`。Profile 冲突、owner/role 漂移或 Apply 失败的展示必须读取两者，不能把“本次无新发布效果”写成“历史请求和资产已删除”。
 
 针对作者最常见的三类失败，正文补足可执行下一步：ID 已存在时说明“保留原定义，核实是否需要新的内容身份”；审核后 payload 改变时说明“本次提交材料与已审核承诺不同，整理新候选重新审查”；角色或所有者变化时说明“当前授权条件未满足，先取得当前合法条件再请求处理”。这些建议不绕过冻结、不承诺用户可自行授权，也不保证重提必然成功。
 
@@ -201,10 +201,10 @@ world-first：发布与恢复由权威世界提交；emergence-first：创作者
 
 | 核对层 | 可观察结果与直接消费者 | 不足时给使用者的下一步 |
 | --- | --- | --- |
-| 发布定义 | 同一 release 的 committed module/Profile 事件；实际 product/recipe/factory map 与 payload 一致；[reader](../../../crates/oasis7_runtime/src/world/resources.rs) | 缺提交或读回不一致时保留请求与证据，交原发布 owner 诊断，不手动补 map |
-| 安装与激活 | 同一 module/version/artifact 的实际 registry/实例、目标与 active 状态，符合 [lifecycle](module-lifecycle.md#sr2-activation-contract) | Profile 存在但目标未安装/未激活时显示该缺项；不声称 `activate` 意图等于已激活，也不另开权限旁路 |
+| 发布定义 | 同一 release 的 committed module/Profile 事件；实际 product/recipe/factory map 与 payload 一致；[reader][r17] | 缺提交或读回不一致时保留请求与证据，交原发布 owner 诊断，不手动补 map |
+| 安装与激活 | 同一 module/version/artifact 的实际 registry/实例、目标与 active 状态，符合 [lifecycle][r19] | Profile 存在但目标未安装/未激活时显示该缺项；不声称 `activate` 意图等于已激活，也不另开权限旁路 |
 | 合法使用前置 | 工业四阶段证据与实际作用范围；当前使用者资格、工厂 owner、物料账本、电力和阶段等消费者前置 | 缺前序证据则停在交接；缺资源/合法工厂则补齐实际条件或使用既有路线，不自动造资源或扩大 scope |
-| 配方调用 | [`ScheduleRecipeWithModule`](../../../crates/oasis7_runtime/src/world/economy.rs)取实际工厂 input ledger 与 builder 电力，调用 exact module；核对拒绝原因或接纳批次 | 模块不兼容、ID 不符、资源不足或实际权限拒绝时保留原因；改材料/范围需按当前合同重验，不能只调整标签宣称已修复 |
+| 配方调用 | [`ScheduleRecipeWithModule`][r18]取实际工厂 input ledger 与 builder 电力，调用 exact module；核对拒绝原因或接纳批次 | 模块不兼容、ID 不符、资源不足或实际权限拒绝时保留原因；改材料/范围需按当前合同重验，不能只调整标签宣称已修复 |
 | 世界生产结果 | 模块计划进入普通 `ScheduleRecipe` 的后续校验；区分调度接受、进行中的工作与实际完成/产出等权威事件及账本变化 | 模块 emit 或调度成功未证明产出到账；继续观察实际工作/结果，失败按其专业合同恢复，不重复发货或领奖 |
 | 其他内容类型 | 产品变更沿 `ValidateProductWithModule` 的实际结果，设施变更沿 `BuildFactoryWithModule` 与普通建设消费者核验 | 铁锭 recipe 样例不证明产品校验、工厂建设、库存合法性或市场/许可链路已通过；相关作者另交同候选证据 |
 
@@ -220,7 +220,7 @@ world-first：发布与恢复由权威世界提交；emergence-first：创作者
 | 已 committed Profile 需要修正 | 保留旧定义与历史，说明新内容身份及依赖迁移需求，交原专业 owner 评估 | 当前不支持同 ID patch，也不承诺新 ID 自动替代旧内容、转移资产或解除冻结 |
 | 当前 owner/role/实际世界前置变化 | 更新真实授权与读回定位，按当前合同重新复核 | 历史批准和 receipt 仍可审计但不保留新发布权；补证不等于授权已恢复 |
 | 回滚或 exact artifact 被冻结 | 保留原 release/工件/已提交 Profile 与资产，交付恢复目标、冻结范围、原因和消费者兼容信息 | 按 §6 只冻结新的准入；不删除历史，不将所有旧实例或产品一概标为不可用 |
-| 来源或素材使用权材料变化 | 按[来源与权利](../../game/gameplay/content-production-and-rights.design.md#source-and-rights)重新交接实际证明与适用范围 | 不据此自动改写世界工业许可、已结算收益或历史；有范围许可与版税仍归 GAME-018/原专业 authority |
+| 来源或素材使用权材料变化 | 按[来源与权利][r7]重新交接实际证明与适用范围 | 不据此自动改写世界工业许可、已结算收益或历史；有范围许可与版税仍归 GAME-018/原专业 authority |
 
 每次交接沿[同一候选的变更关系](../../game/gameplay/content-production-and-rights.design.md#change-and-candidate)记录受影响材料与消费者。重新制作或验证的范围取决于实际变更，不要求每次文本修正重跑整个工业链；但任何影响已审核 payload、行为或使用条件的变更都不得沿用不再对应的证据。
 
@@ -232,17 +232,37 @@ world-first：发布与恢复由权威世界提交；emergence-first：创作者
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | [发布 authority](player-published-entities.design.md#ppe-publication-authority) | 专业依据：[发布验收](player-published-entities.prd.md#ppe-release-acceptance)；AC-1/4/6/7/8：payload 与权限漂移原子拒绝 | required：同一 candidate tree 的 commitment、owner 与 role 正/负例，比较 module/profile 状态与 receipt；[release commitment source](../../../crates/oasis7_runtime/src/tests/module_action_loop_regressions.rs) | task issue fresh WASM/QA logs | 本表不宣称测试通过；三节点 SLA 另需 full |
-| [REQ-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | [有限回滚](player-published-entities.design.md#ppe-rollback-disposition) | 专业依据：[发布验收](player-published-entities.prd.md#ppe-release-acceptance)；AC-5/9：冻结准入、历史保全、失败原子性与恢复 | required：rollback 后各准入 action 与既有 profiles/instances；full：snapshot restore 与 replay 同一状态；[rollback admission source](../../../crates/oasis7_runtime/src/world/rollback_admission_freeze_test.rs) | task issue fresh runtime/QA logs | 本表不证明跨节点、生产环境或更丰富授权模型 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [作者输入与阶段边界](player-published-entities.design.md#ppe-creator-inputs) | AC-WR-GR-009 的来源/假设/成本与阶段缺口交接，不将 Shadow 提升为模拟/准入 | [PPE-M-07](player-published-entities.manual.md#ppe-manual-reading)：实际读者复述阶段、缺证与安全下一步，记录所见版本、原话和误读；静态独立审读不代签真人体验 | task issue / PR 的静态核对及人工审读记录，分别写执行与未执行 | 不证明真实源包、构建、模拟/试点、四阶段强制顺序、玩家体验或正式工业准入已通过 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [离线铁锭样例](player-published-entities.design.md#ppe-creator-example) | AC-WR-GR-009 的具体内容来源、参数与 Profile 子对象可核查，不把离线算例提升为模拟/准入 | [PPE-M-01/02](player-published-entities.manual.md#ppe-manual-offline)：同一固定 source tree 核对 JSON、ID、参数与源输入，记录标量推导、材料缺口和未执行项 | task issue / PR 的静态核对及人工审读记录，分别写执行与未执行 | 不证明真实源包、构建、模拟/试点、四阶段强制顺序、玩家体验或正式工业准入已通过 |
-| [REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | [交付包](player-published-entities.design.md#ppe-creator-delivery) | 发布验收 AC-1/2/4/6/7/8：完整交付包关联同一候选的源、当前授权、实际 payload、工件与待补证材料 | [交付与消费者核验](player-published-entities.manual.md#ppe-manual-release)：PPE-M-03：核源包闭包、实际构建/身份/权限与四阶段材料，缺前置不执行写入；标明实际 dev-test 或 production 环境，不以 mock 代生产证据 | task issue 的交付清单、fresh 专业 logs 与实际 readback；本轮只记录定位和静态审读 | 不证明缺少四阶段证据的正式采用、三节点 SLA、未执行类型的消费者或专用 UI 已交付 |
-| [REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | [状态文案](player-published-entities.design.md#ppe-creator-status-copy) | 发布验收 AC-1/2/4/6/7/8：动作结果、发布单状态与未知/陈旧读面分别准确表达，不从批准或失败推断世界效果 | [交付与消费者核验](player-published-entities.manual.md#ppe-manual-release)：PPE-M-04：对照原 request/动作/事件核 ActionRejected、ModuleReleaseRejected、当前授权和状态文案；标明实际 dev-test 或 production 环境，不以 mock 代生产证据 | task issue 的交付清单、fresh 专业 logs 与实际 readback；本轮只记录定位和静态审读 | 不证明缺少四阶段证据的正式采用、三节点 SLA、未执行类型的消费者或专用 UI 已交付 |
-| [REQ-WR-GR-002](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002)；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | [采用核验](player-published-entities.design.md#ppe-creator-adoption) | 发布验收 AC-1/2/4/6/7/8：release/Profile 定义、安装/激活、合法工业采用与各类型实际消费者分别核验 | [交付与消费者核验](player-published-entities.manual.md#ppe-manual-release)：PPE-M-05：同一候选核 Profile readback、安装/激活、合法前置、计划/调度/产出及各类型消费者；标明实际 dev-test 或 production 环境，不以 mock 代生产证据 | task issue 的交付清单、fresh 专业 logs 与实际 readback；本轮只记录定位和静态审读 | 不证明缺少四阶段证据的正式采用、三节点 SLA、未执行类型的消费者或专用 UI 已交付 |
-| [REQ-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | [变更传播](player-published-entities.design.md#ppe-creator-change) | 发布验收 AC-5/9 的变更与回滚交接保留准确来源、冻结及既有事实 | [PPE-M-06](player-published-entities.manual.md#ppe-manual-change)：同候选前后状态、exact tuple、profile/实例/资产/receipt 对照；required 引用既有 rollback regression，恢复/replay 和跨节点组合仍需 full | task issue 的差异表、专业测试或实际观测记录，注明环境及未执行项 | 不证明许可生命周期、原子替代、既有消费者冻结、所有内容兼容或 full 验收通过 |
+| [REQ-WR-GR-002][r1]；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | [发布 authority][r9] | 专业依据：[发布验收][r2]；AC-1/4/6/7/8：payload 与权限漂移原子拒绝 | required：同一 candidate tree 的 commitment、owner 与 role 正/负例，比较 module/profile 状态与 receipt；[release commitment source](../../../crates/oasis7_runtime/src/tests/module_action_loop_regressions.rs) | task issue fresh WASM/QA logs | 本表不宣称测试通过；三节点 SLA 另需 full |
+| [REQ-WR-GR-003][r3]；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | [有限回滚][r10] | 专业依据：[发布验收][r2]；AC-5/9：冻结准入、历史保全、失败原子性与恢复 | required：rollback 后各准入 action 与既有 profiles/instances；full：snapshot restore 与 replay 同一状态；[rollback admission source](../../../crates/oasis7_runtime/src/world/rollback_admission_freeze_test.rs) | task issue fresh runtime/QA logs | 本表不证明跨节点、生产环境或更丰富授权模型 |
+| [REQ-WR-GR-009][r4]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [作者输入与阶段边界][r15] | AC-WR-GR-009 的来源/假设/成本与阶段缺口交接，不将 Shadow 提升为模拟/准入 | [PPE-M-07](player-published-entities.manual.md#ppe-manual-reading)：实际读者复述阶段、缺证与安全下一步，记录所见版本、原话和误读；静态独立审读不代签真人体验 | task issue / PR 的静态核对及人工审读记录，分别写执行与未执行 | 不证明真实源包、构建、模拟/试点、四阶段强制顺序、玩家体验或正式工业准入已通过 |
+| [REQ-WR-GR-009][r4]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [离线铁锭样例][r14] | AC-WR-GR-009 的具体内容来源、参数与 Profile 子对象可核查，不把离线算例提升为模拟/准入 | [PPE-M-01/02](player-published-entities.manual.md#ppe-manual-offline)：同一固定 source tree 核对 JSON、ID、参数与源输入，记录标量推导、材料缺口和未执行项 | task issue / PR 的静态核对及人工审读记录，分别写执行与未执行 | 不证明真实源包、构建、模拟/试点、四阶段强制顺序、玩家体验或正式工业准入已通过 |
+| [REQ-WR-GR-002][r1]；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | [交付包][r12] | 发布验收 AC-1/2/4/6/7/8：完整交付包关联同一候选的源、当前授权、实际 payload、工件与待补证材料 | [交付与消费者核验][r6]：PPE-M-03：核源包闭包、实际构建/身份/权限与四阶段材料，缺前置不执行写入；标明实际 dev-test 或 production 环境，不以 mock 代生产证据 | task issue 的交付清单、fresh 专业 logs 与实际 readback；本轮只记录定位和静态审读 | 不证明缺少四阶段证据的正式采用、三节点 SLA、未执行类型的消费者或专用 UI 已交付 |
+| [REQ-WR-GR-002][r1]；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | [状态文案][r11] | 发布验收 AC-1/2/4/6/7/8：动作结果、发布单状态与未知/陈旧读面分别准确表达，不从批准或失败推断世界效果 | [交付与消费者核验][r6]：PPE-M-04：对照原 request/动作/事件核 ActionRejected、ModuleReleaseRejected、当前授权和状态文案；标明实际 dev-test 或 production 环境，不以 mock 代生产证据 | task issue 的交付清单、fresh 专业 logs 与实际 readback；本轮只记录定位和静态审读 | 不证明缺少四阶段证据的正式采用、三节点 SLA、未执行类型的消费者或专用 UI 已交付 |
+| [REQ-WR-GR-002][r1]；Trace refs: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911 | [采用核验][r13] | 发布验收 AC-1/2/4/6/7/8：release/Profile 定义、安装/激活、合法工业采用与各类型实际消费者分别核验 | [交付与消费者核验][r6]：PPE-M-05：同一候选核 Profile readback、安装/激活、合法前置、计划/调度/产出及各类型消费者；标明实际 dev-test 或 production 环境，不以 mock 代生产证据 | task issue 的交付清单、fresh 专业 logs 与实际 readback；本轮只记录定位和静态审读 | 不证明缺少四阶段证据的正式采用、三节点 SLA、未执行类型的消费者或专用 UI 已交付 |
+| [REQ-WR-GR-003][r3]；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | [变更传播][r16] | 发布验收 AC-5/9 的变更与回滚交接保留准确来源、冻结及既有事实 | [PPE-M-06](player-published-entities.manual.md#ppe-manual-change)：同候选前后状态、exact tuple、profile/实例/资产/receipt 对照；required 引用既有 rollback regression，恢复/replay 和跨节点组合仍需 full | task issue 的差异表、专业测试或实际观测记录，注明环境及未执行项 | 不证明许可生命周期、原子替代、既有消费者冻结、所有内容兼容或 full 验收通过 |
 
 ## 12. 决策与残余风险
 
 采用 append-only 发布及仅冻结新增准入的有限回滚，理由与边界见 §§5–6；不以旧批准替代当前授权，不删除已发生的 profile、资产和历史。[有限 recipe 授权设计](../runtime/governed-extension-lifecycle.design.md#des-wr-gr-lifecycle-001)另承接其有界期限、范围、替代和退出；其他扩展类型及真实共同消费者仍须由 runtime/WASM owner 核实，不能由本专题有限回滚代签；§11 的定位与计划不构成实际通过证据。
 
 作者输入和交付包只承接 GR-009 的内容交接子范围。完整确定性工业模拟、有限试点的状态/限额/退出、阶段强制顺序、成本/损失读面及跨入口组合，由[工业四阶段执行设计](../runtime/industrial-creation-simulation-and-admission.design.md)消费 GAME-018 并独立承接；GR-010 的有限许可、版税与开放由[许可结算设计](../runtime/industrial-license-and-royalty-settlement.design.md)承接。它们没有把本专题 Shadow/Apply 改成工业模拟/准入，也没有扩张 exact FROM 回滚对既有实例的权限。真实实现与组合证据仍须由原 producer/gameplay/runtime/WASM/QA 完成；不能以手工批准或新 ID 绕过。发现/分享市场、专用编辑器和图形资产分发仍不在本交接范围。
+
+[r1]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-002
+[r2]: player-published-entities.prd.md#ppe-release-acceptance
+[r3]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003
+[r4]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009
+[r5]: online-module-release-legality-closure-2026-03-08.design.md#sr2-release-node-evidence-receiver
+[r6]: player-published-entities.manual.md#ppe-manual-release
+[r7]: ../../game/gameplay/content-production-and-rights.design.md#source-and-rights
+[r8]: ../../../crates/oasis7_world_state/src/state/module_release_transition.rs
+[r9]: player-published-entities.design.md#ppe-publication-authority
+[r10]: player-published-entities.design.md#ppe-rollback-disposition
+[r11]: player-published-entities.design.md#ppe-creator-status-copy
+[r12]: player-published-entities.design.md#ppe-creator-delivery
+[r13]: player-published-entities.design.md#ppe-creator-adoption
+[r14]: player-published-entities.design.md#ppe-creator-example
+[r15]: player-published-entities.design.md#ppe-creator-inputs
+[r16]: player-published-entities.design.md#ppe-creator-change
+[r17]: ../../../crates/oasis7_runtime/src/world/resources.rs
+[r18]: ../../../crates/oasis7_runtime/src/world/economy.rs
+[r19]: module-lifecycle.md#sr2-activation-contract

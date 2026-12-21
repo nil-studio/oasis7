@@ -18,16 +18,16 @@
 
 | 上游 requirement / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [工业任务续接与因果换向](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc20-jobcontinue)；Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452 | 同因果续接保持 root；因果变更链接新候选且 W=0；停机、权限变化、重试不迁移或复制效果 | [身份与因果](#industrial-identity) | Runtime、M4、gameplay | 不替代全部任务恢复选择的产品验收 |
-| [多输入 join](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-join)；Trace refs: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea | 固定完整 parent set；默认齐套前无 sink；支持的 staged intake 保留逐 parent 消费与剩余义务 | [join](#industrial-join) | M4 parent/适用性，Runtime 并发和资源 | 不新定品质算法 |
-| [共享容量分配](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-capacity)；Trace refs: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf | 同一快照完整 contender 集、full/partial/deferred/denied、单次释放和公平重评 | [分配](#industrial-allocation) | M4 容量、gameplay 公平策略 | 不以普通 route busy 拒绝代签 |
-| [service window](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-service)；Trace refs: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253 | 绑定全部 reservation chain，重验世界时界与 none/soft/hard，各次释放和续期可追踪 | [服务窗口](#industrial-window) | M4 窗口模式、世界时间 | 不把 production on-time 当 delivery |
-| [诊断归因](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-diagnostic)；Trace refs: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252 | 接受时冻结 baseline，receipt-only actual、互斥 bucket、损耗补偿与主/派生 blocker 不重计 | [诊断](#industrial-diagnostic) | M4 分类与指标，授权读面 | 不新增指标公式或 SLA 数值 |
-| [有限缓冲与背压](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-backpressure)；Trace refs: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a | 下游失效时保持、有限 buffer 或原子拒绝，禁止丢失、瞬移与无限堆积 | [背压](#industrial-backpressure-terminal) | M4 buffer/route authority | 普通运输容量不代签中间品背压 |
-| [cutover 旧工作处置](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-cutover)；Trace refs: O7-REQ-38521519-d028-4768-abc5-723e239192c4 | 单一边界逐项处置旧 hold/WIP/transit/buffer，不支持转换拒绝，保留父 receipt 与数量/损耗 | [cutover](#industrial-cutover) | M4 处置能力、配方/工厂 owner | 不自动授予 successor 或免费转换 |
-| [有限终端](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-terminal)；Trace refs: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798 | owner-bound 有限存储或明确交付承诺；终端失效保留有界义务，生产与交付分离 | [终端](#industrial-backpressure-terminal) | 终端 ledger/admission owner | 不定义市场或需求结算政策 |
-| [配方六状态](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipestate)；Trace refs: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1 | 六状态独立于 blocker reason；生效前无配方效果；Agent 只能按授权提议确认 | [配方转换](#recipe-lifecycle) | 配方治理、M4 验证、Agent 权限 | 不能由模块发布状态代签 |
-| [配方六类工作处置](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipedispose)；Trace refs: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d | 各状态对新排程、accepted 未 sink、WIP、transit、buffer、terminal-pending 独立处置 | [动作矩阵](#recipe-work-disposition) | 配方治理 + 工业执行两个 owner | 不将通用处置清单授权给 retired |
+| [工业任务续接与因果换向][r4]；Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452 | 同因果续接保持 root；因果变更链接新候选且 W=0；停机、权限变化、重试不迁移或复制效果 | [身份与因果][r20] | Runtime、M4、gameplay | 不替代全部任务恢复选择的产品验收 |
+| [多输入 join][r11]；Trace refs: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea | 固定完整 parent set；默认齐套前无 sink；支持的 staged intake 保留逐 parent 消费与剩余义务 | [join][r22] | M4 parent/适用性，Runtime 并发和资源 | 不新定品质算法 |
+| [共享容量分配][r7]；Trace refs: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf | 同一快照完整 contender 集、full/partial/deferred/denied、单次释放和公平重评 | [分配][r18] | M4 容量、gameplay 公平策略 | 不以普通 route busy 拒绝代签 |
+| [service window][r9]；Trace refs: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253 | 绑定全部 reservation chain，重验世界时界与 none/soft/hard，各次释放和续期可追踪 | [服务窗口][r21] | M4 窗口模式、世界时间 | 不把 production on-time 当 delivery |
+| [诊断归因][r6]；Trace refs: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252 | 接受时冻结 baseline，receipt-only actual、互斥 bucket、损耗补偿与主/派生 blocker 不重计 | [诊断][r19] | M4 分类与指标，授权读面 | 不新增指标公式或 SLA 数值 |
+| [有限缓冲与背压][r3]；Trace refs: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a | 下游失效时保持、有限 buffer 或原子拒绝，禁止丢失、瞬移与无限堆积 | [背压][r13] | M4 buffer/route authority | 普通运输容量不代签中间品背压 |
+| [cutover 旧工作处置][r10]；Trace refs: O7-REQ-38521519-d028-4768-abc5-723e239192c4 | 单一边界逐项处置旧 hold/WIP/transit/buffer，不支持转换拒绝，保留父 receipt 与数量/损耗 | [cutover][r15] | M4 处置能力、配方/工厂 owner | 不自动授予 successor 或免费转换 |
+| [有限终端][r8]；Trace refs: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798 | owner-bound 有限存储或明确交付承诺；终端失效保留有界义务，生产与交付分离 | [终端][r13] | 终端 ledger/admission owner | 不定义市场或需求结算政策 |
+| [配方六状态][r5]；Trace refs: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1 | 六状态独立于 blocker reason；生效前无配方效果；Agent 只能按授权提议确认 | [配方转换][r16] | 配方治理、M4 验证、Agent 权限 | 不能由模块发布状态代签 |
+| [配方六类工作处置][r2]；Trace refs: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d | 各状态对新排程、accepted 未 sink、WIP、transit、buffer、terminal-pending 独立处置 | [动作矩阵][r17] | 配方治理 + 工业执行两个 owner | 不将通用处置清单授权给 retired |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -35,7 +35,7 @@
 | --- | --- | --- | --- |
 | 工作身份与扣减 | `IndustrialWorkStateV1` 已保存 root、托管 lot、parent bindings、消费键和 effect-role receipt；`RecipeJobState.industrial_root_ref` 关联原生生产任务 | 完整 root/revision/child 图、join、窗口及终态 | [现有类型](../../../crates/oasis7_agent_api/src/world_action/industrial_work.rs)、[共享 reducer](../../../crates/oasis7_world_state/src/world_rules/industrial_work.rs)可复用；尚不等于多阶段图、continuation segment、allocation 或 diagnostic window。`committed_recipe_origin` 仍不是 recipe authority |
 | 原生生产子集 | 受证据约束的 lot 导入、root 准入、齐套后真实扣减、有限输出容量和显式终止已有写点；完成检查保留准确 root/job 关联和原目的地 | 多阶段工作、全部 bucket 和配方处置共同守恒 | [准入](../../../crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs)、[启动](../../../crates/oasis7_world_state/src/world_rules/industrial_work_start.rs)、[完成 guard](../../../crates/oasis7_world_state/src/world_rules/industrial_completion.rs)、[终止](../../../crates/oasis7_world_state/src/world_rules/industrial_work_terminate.rs)只覆盖其显式支持子集；staged intake、完整缓冲/运输/终端义务和六态不得从这些写点推导 |
-| 原子 apply | recipe、transit 及原生工业命令有 prepared transition 和局部单次效果检查 | 工作图、库存、容量、receipt 在同一事务提交并按持久化结果安装 | [recipe reducer](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs)、[transit reducer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs)是可复用子能力；[统一事务](../design.md#62-unified-executiontransaction-architecture-p0)的完整工作图组合与 G1 故障覆盖仍需逐项验证 |
+| 原子 apply | recipe、transit 及原生工业命令有 prepared transition 和局部单次效果检查 | 工作图、库存、容量、receipt 在同一事务提交并按持久化结果安装 | [recipe reducer](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs)、[transit reducer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs)是可复用子能力；[统一事务][r14]的完整工作图组合与 G1 故障覆盖仍需逐项验证 |
 | 配方生命周期 | `RecipeProfileV1` 包含 recipe_id、substitution_rules、bottleneck_tags、stage_gate、preferred_factory_tags；替代规则不提供六态准入 | 不可变版本 + 六状态 authority + 存量处置 | [当前 ABI](../../../crates/oasis7_wasm_abi/src/economy.rs)没有六状态；模块 release、材料替代和设施 retired 检查不能替代 |
 | 对外读取 | 普通 job/receipt 及受 canonical owner binding 约束的工业 root/lot/receipt 投影已存在 | 完整授权工作图、held/consumed/unmet、窗口、处置及下一步 | [当前私有投影](../../../crates/oasis7_world_state/src/world_rules/substitution_read.rs)是复用入口；完整 DTO、API/Viewer/Agent parity 与端到端恢复仍需实现验证 |
 
@@ -54,7 +54,7 @@ Runtime 拥有目标记录的校验、顺序、准入、事务提交和恢复；
 
 `RootOperationV1` 固定 accepted intent、候选、owner/执行作用域、初始 recipe ref 与父 cutover（若有）；`RevisionV1` 固定该修订的配置和 baseline；`ChildRefV1 = (root_id, revision_id, segment_id, child_id, parent_ref, role)` 绑定每个 stage、join、bundle/branch、transit、buffer、terminal、window、checkpoint 和 receipt。`child_id` 由已提交的 root、局部稳定角色和 ordinal 分配，分配游标随事务持久化；不能用 wall clock、读次数、重试次数或数组到达顺序创建身份。跨 root 的原料来源用显式 parent settlement ref 表达，不把同一 receipt 的拥有者改成当前 root。
 
-同因果恢复保持 root 和 owning revision，只能新增 continuation segment；纯元数据修订可新建同 root 的 revision。改变已冻结配方定义的投入/产物/规格、工厂能力、阶段/边、电力/物流或终端因果内容，创建 parent-linked child root/new candidate，W 从零计数，旧实际、receipt、reservation、顺位和奖励保持原归属。不能证明非因果时拒绝原地修订，要求显式新候选。切换按 [单一 cutover](#industrial-cutover)执行，身份的事务、终态和恢复按 [原子恢复合同](#industrial-transaction-recovery)执行。已冻结 profile 明示的等价替代不等于修改配方定义，但只有 [替代因果合同](recipe-substitution-decision-and-conversion.design.md#substitution-causality)证明全部产出、品质、电力、时间、副产物、终端和 value class 不变后，才可保留 pinned recipe/root 并追加 child decision；source/batch 选择仍必须经过下述 parent-binding 接口，不能从同名或相同比例推断等价。
+同因果恢复保持 root 和 owning revision，只能新增 continuation segment；纯元数据修订可新建同 root 的 revision。改变已冻结配方定义的投入/产物/规格、工厂能力、阶段/边、电力/物流或终端因果内容，创建 parent-linked child root/new candidate，W 从零计数，旧实际、receipt、reservation、顺位和奖励保持原归属。不能证明非因果时拒绝原地修订，要求显式新候选。切换按 [单一 cutover][r15]执行，身份的事务、终态和恢复按 [原子恢复合同](#industrial-transaction-recovery)执行。已冻结 profile 明示的等价替代不等于修改配方定义，但只有 [替代因果合同](recipe-substitution-decision-and-conversion.design.md#substitution-causality)证明全部产出、品质、电力、时间、副产物、终端和 value class 不变后，才可保留 pinned recipe/root 并追加 child decision；source/batch 选择仍必须经过下述 parent-binding 接口，不能从同名或相同比例推断等价。
 
 ### 原生入口的有资质批次托管
 
@@ -139,7 +139,7 @@ Start、stage finish、transit launch/arrival、buffer admission 和 terminal se
 | `TerminalObligationV1` | parent production/arrival、quantity、owner/recipient/destination、purpose/admission/capacity、pending/settled/disposition refs | 终端消费者只消费 matching settlement；关闭前保留未决义务 |
 | `IndustrialReceiptV1` | receipt id、child ref、effect role、input parent refs、actual deltas/units/loss、authority revisions、before/after commitment、journal/commit ref、outcome | `(root, revision, child, effect_role)` 唯一；同键冲突拒绝，不按新 profile 重算 |
 | `DispositionPlanV1` / `DispositionItemV1` | cutover/boundary、expected graph/config revision、有序受影响 item refs、选定动作/授权/profile、资源与未决义务、执行 receipts | plan 预览无效果；commit 固定选择；后续效果有独立幂等键 |
-| `RecipeVersionV1` / `RecipeLifecycleTransitionV1` | 见 [配方 authority](#recipe-lifecycle)；graph 只保存不可变 ref 与准入/处置 receipt | 配方 owner 独立签发；Runtime 只消费当前有效决定 |
+| `RecipeVersionV1` / `RecipeLifecycleTransitionV1` | 见 [配方 authority][r16]；graph 只保存不可变 ref 与准入/处置 receipt | 配方 owner 独立签发；Runtime 只消费当前有效决定 |
 
 ### 6.2 跨组件接口
 
@@ -196,7 +196,7 @@ successor 只是导航关系。实际转换必须有明确授权、fresh compati
 <a id="industrial-transaction-recovery"></a>
 ### 7.3 原子性、并发与恢复
 
-一次边界提交共同覆盖 touched graph nodes、allocator、recipe lifecycle/disposition（若转换）、材料/电力账本、容量/hold、milestone delta、receipt、journal 与 durable publication。采用 [ExecutionTransaction](../design.md#62-unified-executiontransaction-architecture-p0)：prepare 基于不可变 base，commit 前对 expected world/graph/config/authority revisions 做 CAS；准备、校验或确定未提交的失败丢弃全部 staged 变化，不留下部分效果。存量较多不能中途发布部分 cutover；先构造有界只读计划，超过批次预算拒绝或按事先定义的独立作用域处理。
+一次边界提交共同覆盖 touched graph nodes、allocator、recipe lifecycle/disposition（若转换）、材料/电力账本、容量/hold、milestone delta、receipt、journal 与 durable publication。采用 [ExecutionTransaction][r14]：prepare 基于不可变 base，commit 前对 expected world/graph/config/authority revisions 做 CAS；准备、校验或确定未提交的失败丢弃全部 staged 变化，不留下部分效果。存量较多不能中途发布部分 cutover；先构造有界只读计划，超过批次预算拒绝或按事先定义的独立作用域处理。
 
 持久化结果沿用 [G1 提交判定](runtime-storage-footprint-governance.design.md#storage-generation-g1-design)：`NotCommitted` 才能丢弃候选并保留旧 World；`Committed` 安装准确的新候选并返回原 receipt，后续镜像/GC 等维护失败单独报告；`StatusUnknown` 保留原操作键、完整候选和恢复材料，在原持久化发布边界阻止整个旧 World 的后续 mutator/save 及依赖未决结果的外部派发，核对确定结果并对齐内存后才解除。不能缩成只锁一个工业 root，也不能因普通 `Err`、读到旧快照或恢复到旧 generation 就推定未提交。
 
@@ -228,27 +228,50 @@ snapshot 保存图、parent-binding revisions、receipt 消费索引、allocator
 
 ## 11. 验证设计与可追溯性
 
-测试方法遵循 [testing-manual](../../../testing-manual.md)及原 SC §5.1；各实现候选记录 native/module、API/Viewer/Agent 的真实覆盖。以下定义测试目标；源码测试存在、文档检查或局部 route 能力不表示这些目标已通过。required 与 full 仍按每条上游适用条件执行；full 包含多阶段、多窗口、持久化、重连/乱序/replay 和授权消费者一致性。
+测试方法遵循 [testing-manual][r1]及原 SC §5.1；各实现候选记录 native/module、API/Viewer/Agent 的真实覆盖。以下定义测试目标；源码测试存在、文档检查或局部 route 能力不表示这些目标已通过。required 与 full 仍按每条上游适用条件执行；full 包含多阶段、多窗口、持久化、重连/乱序/replay 和授权消费者一致性。
 
-各叶子的恢复场景共同覆盖 §7.3 的持久化分界：以同一候选的真实边界提交，在替换前失败、发布后同步/回读未知、确认提交后维护失败三个窗口注入故障，对比原请求结果、graph/ledger/receipt、活 World 和重启 World。未知期间尝试另一个 root 及无关账户写入，验证原 G1 fence 不被局部锁代替；确认提交后的维护失败和纯响应丢失均不得重建 root、重复 sink 或重发 terminal settlement。方法复用 [G1 验证矩阵](runtime-storage-footprint-governance.design.md#storage-generation-validation-matrix)与 [恢复测试入口](../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs)，不以恢复到旧 generation 证明原请求未提交。
+各叶子的恢复场景共同覆盖 §7.3 的持久化分界：以同一候选的真实边界提交，在替换前失败、发布后同步/回读未知、确认提交后维护失败三个窗口注入故障，对比原请求结果、graph/ledger/receipt、活 World 和重启 World。未知期间尝试另一个 root 及无关账户写入，验证原 G1 fence 不被局部锁代替；确认提交后的维护失败和纯响应丢失均不得重建 root、重复 sink 或重发 terminal settlement。方法复用 [G1 验证矩阵](runtime-storage-footprint-governance.design.md#storage-generation-validation-matrix)与 [恢复测试入口][r12]，不以恢复到旧 generation 证明原请求未提交。
 
 ### 11.1 验证映射表
 
 | 上游 requirement / product AC（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、scenario/layer、candidate/environment | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [root continuation](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc20-jobcontinue)；Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452 | [身份与因果](#industrial-identity) | 同因果保留、新因果 W=0，各 child 唯一 | `IG-CONTINUE`：同计划停机/断连/恢复与因果换线分叉；重复 intent 与同 payload 新 intent；快照+非空 journal 对照；[现有恢复入口](../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs)追加目标场景 | 实施 PR 的 graph、receipt、W、world root 对账 | 原 SC 全部其他任务选择不代签 |
-| [join](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-join)；Trace refs: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea | [join](#industrial-join) | 齐套 gate、逐 parent 单次 sink、remaining | `IG-JOIN`：2–3 parents 全排列、缺失/未知/过期/换线、staged 有界互等；整 slot sink 与同 slot 分批 sink 拒绝；未 sink slot 的受权 source rebind、旧 hold 单次释放及原 slot 消费键；atomic/supported staged 各测，未支持模式明确拒绝；同候选 runtime fixture；按 [testing-manual](../../../testing-manual.md)选择对应 required/full 层级 | parent set、hold/sink、remaining、start receipt | 不能只证明 aggregate 材料扣减 |
-| [allocation](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-capacity)；Trace refs: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf | [分配](#industrial-allocation) | 多意图全量同快照、公平及单次重评 | `IG-ALLOCATE`：至少两个 accepted intents 共享资源，full/partial/deferred/denied、不同 submit/arrival/retry 顺序、释放/过期与长期容量反复可用；记录 policy/order witness；按 [testing-manual](../../../testing-manual.md)选择对应 required/full 层级 | contender set、容量守恒、等待连续及 recheck | 普通单动作 route busy 不代签 |
-| [window](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-service)；Trace refs: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253 | [窗口](#industrial-window) | 每边界校验、续期与 delivery 独立 | `IG-WINDOW`：none/soft/hard；在六个运行边界改变 owner/容量/世界时间；pre-start expiry、production on-time/terminal late、重复 renewal/replay；按 [testing-manual](../../../testing-manual.md)选择对应 required/full 层级 | reservation chain、边界时刻、lease/receipt | 未预留未来容量不算 guarantee |
-| [diagnostic](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-diagnostic)；Trace refs: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252 | [诊断](#industrial-diagnostic) | immutable baseline、互斥 bucket 与 actual 归因 | `IG-DIAGNOSTIC`：preview/atomic reject 无 baseline，四种 accepted allocation 有 baseline；3+ revision/cutover/checkpoint、loss/compensation、缺 anchor、同 journal 重建；按 [testing-manual](../../../testing-manual.md)选择对应 required/full 层级 | baseline digest、lot buckets、主/派生 blocker、window snapshot | 无 receipt 的估计不可列 actual |
-| [backpressure](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-backpressure)；Trace refs: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a | [背压](#industrial-backpressure-terminal) | 下游失效、满 buffer 有界且不丢失 | `IG-BACKPRESSURE`：满 buffer/下游失效分别在 first sink 前后发生，保持输入/合法有限 buffer/拒绝；崩溃后重放逐 lot 守恒；按 [testing-manual](../../../testing-manual.md)选择对应 required/full 层级 | 源/WIP/目的量、容量账本及 disposition | 不以 transport capacity 代签 |
-| [cutover](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-cutover)；Trace refs: O7-REQ-38521519-d028-4768-abc5-723e239192c4 | [cutover](#industrial-cutover) | 每项一次选择、旧新身份隔离和有权转换 | `IG-CUTOVER`：旧 hold/WIP/transit/buffer 各非空；完成与换线竞态、部分 prepare 失败、unsupported migration、支持 handoff/conversion；同单位 handoff 守恒、跨材料比例/单位和额外成本的转换及未知换算拒绝；hold 后合法 finish 不被误判重复；按 [testing-manual](../../../testing-manual.md)选择对应 required/full 层级 | plan/item set、cutover/执行 receipts、quantity/loss/W | 无免费转换或自动 successor |
-| [terminal](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-terminal)；Trace refs: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798 | [终端](#industrial-backpressure-terminal) | 有限 owner ledger、义务与 settlement 分离 | `IG-TERMINAL`：有限容量边界、owner/recipient/admission 漂移、arrival 与 release/retry 竞态、持久 terminal pending；正例 matching receipt 单次 settlement；按 [testing-manual](../../../testing-manual.md)选择对应 required/full 层级 | quantity、capacity、recipient/destination、production/delivery receipts | 不代签所有市场/需求用途 |
-| [recipe state](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipestate)；Trace refs: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1 | [六态](#recipe-lifecycle) | 全部转换、独立授权与 blocker | `IG-RECIPE-STATE`：逐条合法/非法 transition、stale evidence/revision、越权 Agent 确认、retired 复活拒绝；API/Viewer/Agent 使用同一状态集；无生产副作用；按 [testing-manual](../../../testing-manual.md)选择对应 required/full 层级 | transition/evidence/authority refs、read projection | module lifecycle 测试不代签 |
-| [recipe disposition](../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipedispose)；Trace refs: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d | [六类矩阵](#recipe-work-disposition) | 六态与六工作类型、终端义务独立处置 | `IG-RECIPE-DISPOSE`：逐格证明允许/拒绝；retiring 无 finish 但支持 return/hold 的正例；successor 显式转换；retired 无未决；scope 漂移/重试/恢复单次；required/full 沿原 SC24；按 [testing-manual](../../../testing-manual.md)选择对应 required/full 层级 | 每 bucket 原/后状态、disposition/settlement、消费者 parity | A 工作图通过不代签 B；文档不证明运行 |
+| [root continuation][r4]；Trace refs: O7-REQ-15abc2d8-2dc7-43ed-bb20-895dc11e8452 | [身份与因果][r20] | 同因果保留、新因果 W=0，各 child 唯一 | `IG-CONTINUE`：同计划停机/断连/恢复与因果换线分叉；重复 intent 与同 payload 新 intent；快照+非空 journal 对照；[现有恢复入口][r12]追加目标场景 | 实施 PR 的 graph、receipt、W、world root 对账 | 原 SC 全部其他任务选择不代签 |
+| [join][r11]；Trace refs: O7-REQ-6e7590d6-923d-407a-93df-eef373cccaea | [join][r22] | 齐套 gate、逐 parent 单次 sink、remaining | `IG-JOIN`：2–3 parents 全排列、缺失/未知/过期/换线、staged 有界互等；整 slot sink 与同 slot 分批 sink 拒绝；未 sink slot 的受权 source rebind、旧 hold 单次释放及原 slot 消费键；atomic/supported staged 各测，未支持模式明确拒绝；同候选 runtime fixture；按 [testing-manual][r1]选择对应 required/full 层级 | parent set、hold/sink、remaining、start receipt | 不能只证明 aggregate 材料扣减 |
+| [allocation][r7]；Trace refs: O7-REQ-7f40ee7a-192f-4579-a69d-9946a6e4d5bf | [分配][r18] | 多意图全量同快照、公平及单次重评 | `IG-ALLOCATE`：至少两个 accepted intents 共享资源，full/partial/deferred/denied、不同 submit/arrival/retry 顺序、释放/过期与长期容量反复可用；记录 policy/order witness；按 [testing-manual][r1]选择对应 required/full 层级 | contender set、容量守恒、等待连续及 recheck | 普通单动作 route busy 不代签 |
+| [window][r9]；Trace refs: O7-REQ-a3562631-35fa-4581-86e3-589e530ad253 | [窗口][r21] | 每边界校验、续期与 delivery 独立 | `IG-WINDOW`：none/soft/hard；在六个运行边界改变 owner/容量/世界时间；pre-start expiry、production on-time/terminal late、重复 renewal/replay；按 [testing-manual][r1]选择对应 required/full 层级 | reservation chain、边界时刻、lease/receipt | 未预留未来容量不算 guarantee |
+| [diagnostic][r6]；Trace refs: O7-REQ-3373ec45-3ce8-4539-8bdd-f85acca2c252 | [诊断][r19] | immutable baseline、互斥 bucket 与 actual 归因 | `IG-DIAGNOSTIC`：preview/atomic reject 无 baseline，四种 accepted allocation 有 baseline；3+ revision/cutover/checkpoint、loss/compensation、缺 anchor、同 journal 重建；按 [testing-manual][r1]选择对应 required/full 层级 | baseline digest、lot buckets、主/派生 blocker、window snapshot | 无 receipt 的估计不可列 actual |
+| [backpressure][r3]；Trace refs: O7-REQ-65e2849e-3b51-4440-a5dd-78cdd7c0692a | [背压][r13] | 下游失效、满 buffer 有界且不丢失 | `IG-BACKPRESSURE`：满 buffer/下游失效分别在 first sink 前后发生，保持输入/合法有限 buffer/拒绝；崩溃后重放逐 lot 守恒；按 [testing-manual][r1]选择对应 required/full 层级 | 源/WIP/目的量、容量账本及 disposition | 不以 transport capacity 代签 |
+| [cutover][r10]；Trace refs: O7-REQ-38521519-d028-4768-abc5-723e239192c4 | [cutover][r15] | 每项一次选择、旧新身份隔离和有权转换 | `IG-CUTOVER`：旧 hold/WIP/transit/buffer 各非空；完成与换线竞态、部分 prepare 失败、unsupported migration、支持 handoff/conversion；同单位 handoff 守恒、跨材料比例/单位和额外成本的转换及未知换算拒绝；hold 后合法 finish 不被误判重复；按 [testing-manual][r1]选择对应 required/full 层级 | plan/item set、cutover/执行 receipts、quantity/loss/W | 无免费转换或自动 successor |
+| [terminal][r8]；Trace refs: O7-REQ-012b7904-2468-48c6-996d-14698aa7f798 | [终端][r13] | 有限 owner ledger、义务与 settlement 分离 | `IG-TERMINAL`：有限容量边界、owner/recipient/admission 漂移、arrival 与 release/retry 竞态、持久 terminal pending；正例 matching receipt 单次 settlement；按 [testing-manual][r1]选择对应 required/full 层级 | quantity、capacity、recipient/destination、production/delivery receipts | 不代签所有市场/需求用途 |
+| [recipe state][r5]；Trace refs: O7-REQ-e912cdd3-0222-4a88-b920-983a4118a6d1 | [六态][r16] | 全部转换、独立授权与 blocker | `IG-RECIPE-STATE`：逐条合法/非法 transition、stale evidence/revision、越权 Agent 确认、retired 复活拒绝；API/Viewer/Agent 使用同一状态集；无生产副作用；按 [testing-manual][r1]选择对应 required/full 层级 | transition/evidence/authority refs、read projection | module lifecycle 测试不代签 |
+| [recipe disposition][r2]；Trace refs: O7-REQ-df2f1a58-f435-4e86-b6c1-810f13f8267d | [六类矩阵][r17] | 六态与六工作类型、终端义务独立处置 | `IG-RECIPE-DISPOSE`：逐格证明允许/拒绝；retiring 无 finish 但支持 return/hold 的正例；successor 显式转换；retired 无未决；scope 漂移/重试/恢复单次；required/full 沿原 SC24；按 [testing-manual][r1]选择对应 required/full 层级 | 每 bucket 原/后状态、disposition/settlement、消费者 parity | A 工作图通过不代签 B；文档不证明运行 |
 
 ## 12. 决策、长期风险与未决问题
 
 采用独立工作图与配方 authority：避免用一个 job 或模块发布状态承载两套不同生命周期；代价是转换必须显式调用图枚举和处置接口。采用不可变 baseline、receipt 和 linked revision：保留历史与恢复因果，不能靠更新当前 profile 修正旧工作。采用原子 cutover 固定选择、后续处置独立执行：兼顾切换一致性与长时 WIP/运输，不把长期流程放进一笔无限事务。
 
 M4/gameplay owner 必须在激活具体 profile 前给出执行单位、fairness/recheck、staged 互等处理、buffer/terminal 容量、窗口、loss/conversion 和 disposition 的实际政策值；未指定时相关模式拒绝，本文不擅自补数值。Runtime/WASM owner 在实现时发布确定编码、存储 schema 和消费者版本；QA 在同候选证明 native/module 与持久化路径一致。任何新 profile、因果分类或 ABI 变化触发受影响条款复核，既有 legacy 能力和历史证据保持原范围。
+
+[r1]: ../../../testing-manual.md
+[r2]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipedispose
+[r3]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-backpressure
+[r4]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc20-jobcontinue
+[r5]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc24-recipestate
+[r6]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-diagnostic
+[r7]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-capacity
+[r8]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-terminal
+[r9]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-service
+[r10]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-cutover
+[r11]: ../../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc21-join
+[r12]: ../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs
+[r13]: #industrial-backpressure-terminal
+[r14]: ../design.md#62-unified-executiontransaction-architecture-p0
+[r15]: #industrial-cutover
+[r16]: #recipe-lifecycle
+[r17]: #recipe-work-disposition
+[r18]: #industrial-allocation
+[r19]: #industrial-diagnostic
+[r20]: #industrial-identity
+[r21]: #industrial-window
+[r22]: #industrial-join

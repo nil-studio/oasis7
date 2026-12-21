@@ -3,7 +3,7 @@
 - 主责：`gameplay_designer`；所属产品模块为[世界规则与玩法系统](../../product/world-rules-core-gameplay/prd.md)，专业入口为 [game](../README.md)。`game_visual_interaction_designer` 审读玩家表达，Viewer 与 Site 维护各自实际消费者。
 - 生命周期：`active`。适用于已采纳世界前提、官网世界介绍，以及现有 Viewer 环境事件、行动结果和 Agent 消息的内容制作；不建立新剧情、任务树或叙事执行系统。
 - 审读基线：`74867d54d92a771d968e91be8ba991abc81e5775` 固定既有原条款、小说入口、官网和直接消费者源码。`REQ-WR-NARRATIVE-001/002` 是本批为既有义务补充的稳定身份，不在该固定提交中；本文已对照本批接收原文。本文交付可编辑文本与审校样例；建议文字尚未据此替换运行文案，实际消费和验证另由对应候选记录证明。
-- 上游：[世界前提与玩家位置](../../product/world-rules-core-gameplay/prd.md#req-wr-narrative-001)、[事实叙事边界](../../product/world-rules-core-gameplay/prd.md#req-wr-narrative-002)及 §2.1 的入口要求。制作与验证方法见[配套手册](world-narrative-content-delivery.manual.md)。
+- 上游：[世界前提与玩家位置][r2]、[事实叙事边界][r3]及 §2.1 的入口要求。制作与验证方法见[配套手册](world-narrative-content-delivery.manual.md)。
 
 ## 1. 问题、目标与范围
 
@@ -19,16 +19,16 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-NARRATIVE-001](../../product/world-rules-core-gameplay/prd.md#req-wr-narrative-001)；Trace refs: O7-REQ-5bde78bc-7ce9-48f3-820b-8415dc02ee00 | 世界介绍准确表达已采纳舞台与玩家/Agent 位置 | [世界前提文本](#narrative-premise-content) | 产品原世界前提；Site/Viewer 各自采用入口 | 不采纳小说专有事实，不表示具身或当前发行可用 |
-| [REQ-WR-NARRATIVE-002](../../product/world-rules-core-gameplay/prd.md#req-wr-narrative-002)；Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f | 事实叙事保留对象、承诺、选择和真实后果，不凭摘要增加世界事实 | [叙事事实边界](#narrative-fact-boundaries) | game 原历史义务；Runtime 的合法记录与因果 | 不新增历史类别、叙事生成器或完整历史系统 |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 当前目标、相关对象、阻塞、下一步与原结果可读 | [Viewer 内容](#narrative-viewer-content) | Viewer 原舞台、目标和回执消费者 | 不重排界面，不由环境动态补个人进度 |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 当前、最近已知、未知和冲突的信息保留来源与时效 | [知识与时序](#narrative-knowledge-boundaries) | 原观察范围、授权和权威重验 | 不创建侦察、情报购买、公开 baseline 或新的读取资格 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 个人结果、公共环境和当前观察焦点分别表达 | [人称与归属](#narrative-perspective) | 当前身份、原操作与可见性 | 不披露他人私有反馈，不以人称授予控制权 |
-| [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | 意图接受、等待、推进与权威后果不混写 | [目标与结果文案](#narrative-intent-content) | Runtime 意图与结算；原结果查询 | 不推定旧请求未生效，不新增执行或取消动作 |
-| [REQ-PROMPT-002](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002)；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | 一次对话、预设填充、本地草稿与持续配置可辨认 | [Agent 消息内容](#narrative-dialogue-content) | 原 Command、消息流与 Prompt 合同 | 不写固定角色对白，不把回复当世界权威 |
-| [REQ-SITE-DISCOVERY-001](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-001)；Trace refs: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19 | 官网首访能理解游戏类型、玩家分工与资源压力 | [官网介绍](#narrative-site-content) | Site 的实际双语首页和预览说明 | 不开放新加入入口，不改安装或发行承诺 |
-| [REQ-SITE-DISCOVERY-002](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-002)；Trace refs: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822 | 展示中的目标、解释、实际结果与证据性质分开 | [官网事实案例](#narrative-site-evidence) | 原案例来源、详情/摘要/RSS | 不把历史 CLI 案例当当前 GUI 或公共世界 |
-| [REQ-SITE-DISCOVERY-005](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005)；Trace refs: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae | 小说保持创作身份、实际语言与当前玩法边界 | [小说导读](#narrative-fiction-entry) | V50 正文与原 reader 的状态/恢复 | 不更改小说正文，不补造英文正文或新剧情 |
+| [REQ-WR-NARRATIVE-001][r2]；Trace refs: O7-REQ-5bde78bc-7ce9-48f3-820b-8415dc02ee00 | 世界介绍准确表达已采纳舞台与玩家/Agent 位置 | [世界前提文本][r20] | 产品原世界前提；Site/Viewer 各自采用入口 | 不采纳小说专有事实，不表示具身或当前发行可用 |
+| [REQ-WR-NARRATIVE-002][r3]；Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f | 事实叙事保留对象、承诺、选择和真实后果，不凭摘要增加世界事实 | [叙事事实边界][r21] | game 原历史义务；Runtime 的合法记录与因果 | 不新增历史类别、叙事生成器或完整历史系统 |
+| [REQ-AGENT-STAGE-001][r12]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 当前目标、相关对象、阻塞、下一步与原结果可读 | [Viewer 内容][r22] | Viewer 原舞台、目标和回执消费者 | 不重排界面，不由环境动态补个人进度 |
+| [REQ-AGENT-STAGE-002][r13]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 当前、最近已知、未知和冲突的信息保留来源与时效 | [知识与时序][r18] | 原观察范围、授权和权威重验 | 不创建侦察、情报购买、公开 baseline 或新的读取资格 |
+| [REQ-AGENT-SURFACE-003][r6]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 个人结果、公共环境和当前观察焦点分别表达 | [人称与归属][r27] | 当前身份、原操作与可见性 | 不披露他人私有反馈，不以人称授予控制权 |
+| [REQ-WR-IA-001][r7]；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | 意图接受、等待、推进与权威后果不混写 | [目标与结果文案][r23] | Runtime 意图与结算；原结果查询 | 不推定旧请求未生效，不新增执行或取消动作 |
+| [REQ-PROMPT-002][r8]；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | 一次对话、预设填充、本地草稿与持续配置可辨认 | [Agent 消息内容][r19] | 原 Command、消息流与 Prompt 合同 | 不写固定角色对白，不把回复当世界权威 |
+| [REQ-SITE-DISCOVERY-001][r4]；Trace refs: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19 | 官网首访能理解游戏类型、玩家分工与资源压力 | [官网介绍][r26] | Site 的实际双语首页和预览说明 | 不开放新加入入口，不改安装或发行承诺 |
+| [REQ-SITE-DISCOVERY-002][r5]；Trace refs: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822 | 展示中的目标、解释、实际结果与证据性质分开 | [官网事实案例][r24] | 原案例来源、详情/摘要/RSS | 不把历史 CLI 案例当当前 GUI 或公共世界 |
+| [REQ-SITE-DISCOVERY-005][r1]；Trace refs: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae | 小说保持创作身份、实际语言与当前玩法边界 | [小说导读][r25] | V50 正文与原 reader 的状态/恢复 | 不更改小说正文，不补造英文正文或新剧情 |
 
 <a id="narrative-consumer-boundaries"></a>
 ### 2.2 直接消费者与技术边界
@@ -37,8 +37,8 @@
 | --- | --- | --- |
 | [中文首页](../../../site/index.html)、[英文首页](../../../site/en/index.html)的 `#hero`、`#proof`、`#world-laws`、`#lore` | 题材与玩家分工、四步事实案例、四条世界规则、中文小说导读 | 保留原页面分工与 claim 条件；新短文只是可选编辑目标 |
 | [Runtime World Feed](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/world_feed.rs)的 `is_public_event/project_event`，及[公共来源选择](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/world_feed_source.rs) | 显式允许的快照、Agent 注册/移动、模块视觉变化和可验证危机投影；普通 summary 为通用事件文本，detail 只含公开 DTO；当前 `receipt_ref` 为空 | 不读取被过滤的原始事件正文来“丰富故事”；字段不足时使用类型说明 |
-| [WorldFeedPanel](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx)、[Feed 状态归一](../../../crates/oasis7_viewer/software_safe_src/world_feed_state.js)、[危机表现](../../../crates/oasis7_viewer/software_safe_src/pixel_world_presentation.js) | 六种 Feed 状态、事件顺序、恢复、危机生命周期/严重度；明确回执才可链接 | 使用原语义、原恢复入口；历史/回放不变成新发生或个人成功 |
-| [Viewer 主组件](../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx)、[目标组件](../../../crates/oasis7_viewer/software_safe_src/canonical_agent_goal.jsx) | 原 Action Receipt、目标文本、玩家消息/Agent 回复/失败；消息按 Agent 过滤 | 不由选择、附近对象、文本相似或时间相近补因果 |
+| [WorldFeedPanel][r16]、[Feed 状态归一](../../../crates/oasis7_viewer/software_safe_src/world_feed_state.js)、[危机表现][r14] | 六种 Feed 状态、事件顺序、恢复、危机生命周期/严重度；明确回执才可链接 | 使用原语义、原恢复入口；历史/回放不变成新发生或个人成功 |
+| [Viewer 主组件][r17]、[目标组件][r15] | 原 Action Receipt、目标文本、玩家消息/Agent 回复/失败；消息按 Agent 过滤 | 不由选择、附近对象、文本相似或时间相近补因果 |
 | [canonical chat](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/control_plane/canonical_agent_chat.rs)和[原 chat 路由](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/control_plane/agent_chat.rs) | 目标提交、鉴权、原请求/结果；transport receipt 与 Runtime 接受分开 | 对话内容和配置状态依原消费者，不让编辑样例成为执行输入 |
 | [小说入口](../../../site/story/README.md#配套资料)、[V50 背景](../../../site/story/background/world-background.md#7-使用边界) | 小说及其背景/正文边界 | 提供明确标识的外部阅读入口；不用小说补齐运行世界事实 |
 
@@ -53,12 +53,12 @@ Feed 的 schema、可见性、cursor、去重和恢复由[原 Feed 合同](../..
 
 | 单元 | 中文设计目标文本 | 采用来源与已有表达 |
 | --- | --- | --- |
-| P01 舞台 | oasis7 是一款 AI Agent 文明模拟游戏，舞台位于破碎的小行星带。 | [原世界前提](../../product/world-rules-core-gameplay/prd.md#req-wr-narrative-001)；首页已使用“小行星带”与文明模拟题材 |
+| P01 舞台 | oasis7 是一款 AI Agent 文明模拟游戏，舞台位于破碎的小行星带。 | [原世界前提][r2]；首页已使用“小行星带”与文明模拟题材 |
 | P02 玩家位置 | 你从文明之外设定方向与边界，再根据世界结果决定是否继续。 | 同一产品前提；不把玩家写成降落在场的角色 |
 | P03 Agent | Agent 在规则、授权与资源约束中选择具体行动。你能指导它，但不能把一句愿望当成已经发生的行动。 | 原间接控制；官网已有玩家/Agent 分工 |
 | P04 时间 | 已经发生的变化留在同一世界的历史中。刷新或重新打开页面，不会抹掉已经确认的变化。 | [产品承诺](../../product/world-rules-core-gameplay/prd.md#1-产品承诺)及首页持久时间线；恢复和治理纠错继续按原专业合同 |
 | P05 资源 | 每一次建设和生产都有条件与代价。先看当前可用的资源和授权，再决定要承担什么。 | 原资源约束；具体成本、可用性和取得方式由当前专业 profile 发布 |
-| P06 后果 | 把目标、尝试和结果分别读清楚。已确认的后果可以追溯；还没有确认的部分，继续保留未知。 | [事实叙事边界](../../product/world-rules-core-gameplay/prd.md#req-wr-narrative-002)及原因果/观察要求 |
+| P06 后果 | 把目标、尝试和结果分别读清楚。已确认的后果可以追溯；还没有确认的部分，继续保留未知。 | [事实叙事边界][r3]及原因果/观察要求 |
 
 **组合短文（中文设计目标，可独立交给内容消费者）：**
 
@@ -109,7 +109,7 @@ Feed 的 schema、可见性、cursor、去重和恢复由[原 Feed 合同](../..
 <a id="narrative-viewer-content"></a>
 ### 3.5 Viewer 环境内容与已有双语状态
 
-以下均为基线 [WorldFeedPanel](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx) 的现有静态文案；保留六态区别，不声明完整本地化已完成。事件的自由 summary 与外壳语言不同，是当前消费者的真实边界。
+以下均为基线 [WorldFeedPanel][r16] 的现有静态文案；保留六态区别，不声明完整本地化已完成。事件的自由 summary 与外壳语言不同，是当前消费者的真实边界。
 
 | 原状态 | 已有中文 | 已有 English | 内容判定 |
 | --- | --- | --- | --- |
@@ -124,7 +124,7 @@ Feed 的 schema、可见性、cursor、去重和恢复由[原 Feed 合同](../..
 
 **可采用的补充中文目标：** 空态正文“当前读取范围内暂无世界动态。你仍可查看当前目标和已经确认的行动结果。”；断档正文“世界动态记录不连续，已停止追加。重新加载权威快照后继续核对。”；不可用正文“当前无法读取世界动态。这不说明世界中没有发生变化。”。具体按钮仅使用原状态下真实存在的动作，不新造“继续剧情”或“重做事件”。
 
-当前 Major World Events 只消费通过 authority 校验的 crisis。其已有状态句由 [pixelWorldMajorEventPresentation](../../../crates/oasis7_viewer/software_safe_src/pixel_world_presentation.js)生成：
+当前 Major World Events 只消费通过 authority 校验的 crisis。其已有状态句由 [pixelWorldMajorEventPresentation][r14]生成：
 
 | 原生命周期 | 已有中文模板 | 已有 English 模板 |
 | --- | --- | --- |
@@ -137,7 +137,7 @@ Feed 的 schema、可见性、cursor、去重和恢复由[原 Feed 合同](../..
 <a id="narrative-intent-content"></a>
 ### 3.6 目标、行动结果与叙事的连接
 
-[当前目标组件](../../../crates/oasis7_viewer/software_safe_src/canonical_agent_goal.jsx)已有“当前目标” / “Current goal”和“目标已提交，等待世界确认。” / “Goal submitted; waiting for world confirmation.”。目标正文取已鉴权的当前值；本地草稿仍标草稿，pending 不能编成 Agent 已执行。
+[当前目标组件][r15]已有“当前目标” / “Current goal”和“目标已提交，等待世界确认。” / “Goal submitted; waiting for world confirmation.”。目标正文取已鉴权的当前值；本地草稿仍标草稿，pending 不能编成 Agent 已执行。
 
 个人结果继续由原 Action Receipt 呈现。可编辑的连接句为：“先看这次行动已经确认的结果，再决定下一步。”；没有可确认结果时为：“尚未取得这次行动的可确认结果。”。句子不代替实际结果细节或原查询动作；只剩旧 accepted、没有 receipt 且无法确认当前状态时，采用未知句，不写“仍未执行”。
 
@@ -146,11 +146,11 @@ Feed 的 schema、可见性、cursor、去重和恢复由[原 Feed 合同](../..
 <a id="narrative-dialogue-content"></a>
 ### 3.7 Agent 消息的内容角色
 
-消息流的标题与正文分别编辑。现有 [chatEntryTitle/Meta/Message](../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx)区分 `玩家 -> {target}`、`{agent} 回应`、`{target} 回复失败`；英文对应 `Player -> {target}`、`{agent} Reply`、`{target} reply failed`。没有位置时已有“未知位置” / “unknown location”，空正文为“这条消息没有可读正文。” / “This message has no readable text.”，错误正文以“Agent 回复没有完成” / “Agent reply did not complete”起句。
+消息流的标题与正文分别编辑。现有 [chatEntryTitle/Meta/Message][r17]区分 `玩家 -> {target}`、`{agent} 回应`、`{target} 回复失败`；英文对应 `Player -> {target}`、`{agent} Reply`、`{target} reply failed`。没有位置时已有“未知位置” / “unknown location”，空正文为“这条消息没有可读正文。” / “This message has no readable text.”，错误正文以“Agent 回复没有完成” / “Agent reply did not complete”起句。
 
 可用于现有消息区说明的中文目标为：“这里保留你发送的消息与该 Agent 的实际回复。回复中的判断仍要与当前可读取的世界事实核对。”。这是一段外壳说明，不能替实际 Agent 写回复，也不建立它的固定性格、过去或立场。
 
-一次消息、填入草稿、持续目标/Prompt 配置与世界动作保持不同内容角色。显示语言切换仅改变外壳，不自动翻译或改写玩家意图和 Agent 自由文本；参数、字体和缺译方法复用[原本地化设计](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#parameter-expression)。声音和表情没有本次采用输入，不新增配音、情绪标签或口型交付。
+一次消息、填入草稿、持续目标/Prompt 配置与世界动作保持不同内容角色。显示语言切换仅改变外壳，不自动翻译或改写玩家意图和 Agent 自由文本；参数、字体和缺译方法复用[原本地化设计][r9]。声音和表情没有本次采用输入，不新增配音、情绪标签或口型交付。
 
 <a id="narrative-site-content"></a>
 ### 3.8 官网世界介绍
@@ -179,7 +179,7 @@ Feed 的 schema、可见性、cursor、去重和恢复由[原 Feed 合同](../..
 <a id="narrative-fiction-entry"></a>
 ### 3.10 小说导读文本
 
-沿[小说与世界记录分离](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005)保留现有首页内容：
+沿[小说与世界记录分离][r1]保留现有首页内容：
 
 > 世界观小说 · 中文\
 > 绿洲 2076\
@@ -273,7 +273,7 @@ oasis7 是一款 AI Agent 文明模拟游戏。
 | 目标、消息与个人结果 | 原 `canonical_agent_goal.jsx`、`viewer_app.jsx` 及各自数据来源 | 对象、时效和结果由原投影提供；本文不成为草稿/profile/消息的持久化源 |
 | 小说正文 | [V50 原阅读版本](../../../site/story/releases/v50/README.md)及现有 reader | 本次只链接，不编辑正文/背景或生成译文；小说质量不由游戏内容审校代签 |
 
-文本以 UTF-8 Markdown/HTML/JSX 原格式维护；不新增硬编码年代、世界人数、事件地点、材料数值或角色名。动态插槽只表示原合法值，不新增 DTO 或翻译键；显示名作为文本处理，身份仍使用原关联。长中文、换行、焦点、字号与无障碍沿[原语言设计](../../world-simulator/viewer/viewer-localization-and-context-help.design.md#parameter-expression)和实际 surface 规范，不用新的字数上限截断必要条件。
+文本以 UTF-8 Markdown/HTML/JSX 原格式维护；不新增硬编码年代、世界人数、事件地点、材料数值或角色名。动态插槽只表示原合法值，不新增 DTO 或翻译键；显示名作为文本处理，身份仍使用原关联。长中文、换行、焦点、字号与无障碍沿[原语言设计][r9]和实际 surface 规范，不用新的字数上限截断必要条件。
 
 本次文字来源为仓库现有条款、字符串及本专题新编设计文本；仓库 [LICENSE](../../../LICENSE)为 MIT，保留原声明。本文未引入外部散文、人物素材、字体或图像，也未审计仓库全部资产的权利；未来引用外部材料时在原交付入口记录实际作者、来源、授权与复用范围，不能由本段代签。
 
@@ -303,16 +303,16 @@ oasis7 是一款 AI Agent 文明模拟游戏。
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-NARRATIVE-001](../../product/world-rules-core-gameplay/prd.md#req-wr-narrative-001)；Trace refs: O7-REQ-5bde78bc-7ce9-48f3-820b-8415dc02ee00 | [世界前提文本](#narrative-premise-content) | 原设定和玩家位置准确，未采纳小说特有事实 | [NARRATIVE-PREMISE](world-narrative-content-delivery.manual.md#narrative-premise-check)：固定产品原文与 P01–P06、组合短文逐句核对；静态内容层 | 当前 PR 的文本审读与源版本 | 游戏内新导语接入、具身能力与发行可用性 |
-| [REQ-WR-NARRATIVE-002](../../product/world-rules-core-gameplay/prd.md#req-wr-narrative-002)；Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f | [叙事事实边界](#narrative-fact-boundaries) | 摘要每项断言可追溯，不创造关系/功劳/世界状态 | [NARRATIVE-FACT](world-narrative-content-delivery.manual.md#narrative-fact-check)：正常、未知、误归因纠正逐句对照输入与缺失项；静态审校，集成另取同候选合法读面 | 原 PR 的断言对照与实际消费证据 | 全历史系统、生成叙事质量或全部事件类型 |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [Viewer 内容](#narrative-viewer-content) | 读者分清环境、当前目标与原结果 | [NARRATIVE-READER](world-narrative-content-delivery.manual.md#narrative-reader-check)：按 PW-READABILITY 的实际候选、语言与原始回答方法选择本范围场景 | 消费 PR 的真实页面与理解记录 | 静态样例不能代签目标玩家理解或全部舞台 |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [知识与时序](#narrative-knowledge-boundaries) | 当前/历史/未知/冲突和读取范围不混同 | [NARRATIVE-KNOWLEDGE](world-narrative-content-delivery.manual.md#narrative-knowledge-check)：Feed 状态与单事件 freshness 交叉审校，实际变更再沿 PW-FRESHNESS | 静态对照；实施 PR 的同候选投影和恢复证据 | 授权、真实 Runtime 重验与全入口验证 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [人称与归属](#narrative-perspective) | 观察焦点、本人结果与公共事件不互换 | [NARRATIVE-FACT](world-narrative-content-delivery.manual.md#narrative-fact-check)：样例 C、A 操作切 B、其他 owner/匿名输入；实际路径沿 PW-IDENTITY | 原 PR 的校正文案；实际隔离证据 | 仅文字审校不证明服务器权限和多人隔离 |
-| [REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001)；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [目标与结果文案](#narrative-intent-content) | pending、旧 accepted/未知与已确认后果分别表达 | [NARRATIVE-FACT](world-narrative-content-delivery.manual.md#narrative-fact-check)：用例 F2/F3 对照原请求与回执；运行层按原结果查询核对 | 原 PR 的语义对照与消费候选结果 | 不能由句子证明执行、幂等或取消能力 |
-| [REQ-PROMPT-002](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002)；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | [Agent 消息内容](#narrative-dialogue-content) | 消息/回复/失败、草稿与配置来源可辨 | [NARRATIVE-DIALOGUE](world-narrative-content-delivery.manual.md#narrative-dialogue-check)：原文与外壳逐项审校；真实回复沿 PWT-001 并保留其因果 oracle 限制 | 原 PR 的文本对照；实际对话运行证据 | 不证明本次新回复、持久目标或人物主体感 |
-| [REQ-SITE-DISCOVERY-001](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-001)；Trace refs: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19 | [官网介绍](#narrative-site-content) | 类型、玩家分工和下一步不扩大可用性 | [NARRATIVE-SITE](world-narrative-content-delivery.manual.md#narrative-site-check)：首屏/首说明 CN/EN 文本核对，实际页面按 Site 既有理解验证 | Site 消费 PR 的来源与理解记录 | 页面静态文字不证明正式玩家发布 |
-| [REQ-SITE-DISCOVERY-002](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-002)；Trace refs: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822 | [官网事实案例](#narrative-site-evidence) | 案例各步与其固定来源一致，类型及窗口可读 | [NARRATIVE-SITE](world-narrative-content-delivery.manual.md#narrative-site-check)：正文/摘要/译文/RSS 与原案例逐项核；浏览不产生世界效果沿原 Site 方法 | Site 原证据与消费 PR | 历史 CLI 不证明当前 GUI、安装包或持续生产 |
-| [REQ-SITE-DISCOVERY-005](../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005)；Trace refs: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae | [小说导读](#narrative-fiction-entry) | 小说身份、实际语言与具身边界保留 | [NARRATIVE-SITE](world-narrative-content-delivery.manual.md#narrative-site-check)：CN/EN 导读与中文 reader，正常/空/失败沿原 Site 检查 | Site 消费 PR 的文本与入口结果 | 小说质量、英文正文或可玩剧情 |
+| [REQ-WR-NARRATIVE-001][r2]；Trace refs: O7-REQ-5bde78bc-7ce9-48f3-820b-8415dc02ee00 | [世界前提文本][r20] | 原设定和玩家位置准确，未采纳小说特有事实 | [NARRATIVE-PREMISE](world-narrative-content-delivery.manual.md#narrative-premise-check)：固定产品原文与 P01–P06、组合短文逐句核对；静态内容层 | 当前 PR 的文本审读与源版本 | 游戏内新导语接入、具身能力与发行可用性 |
+| [REQ-WR-NARRATIVE-002][r3]；Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f | [叙事事实边界][r21] | 摘要每项断言可追溯，不创造关系/功劳/世界状态 | [NARRATIVE-FACT][r10]：正常、未知、误归因纠正逐句对照输入与缺失项；静态审校，集成另取同候选合法读面 | 原 PR 的断言对照与实际消费证据 | 全历史系统、生成叙事质量或全部事件类型 |
+| [REQ-AGENT-STAGE-001][r12]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [Viewer 内容][r22] | 读者分清环境、当前目标与原结果 | [NARRATIVE-READER](world-narrative-content-delivery.manual.md#narrative-reader-check)：按 PW-READABILITY 的实际候选、语言与原始回答方法选择本范围场景 | 消费 PR 的真实页面与理解记录 | 静态样例不能代签目标玩家理解或全部舞台 |
+| [REQ-AGENT-STAGE-002][r13]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [知识与时序][r18] | 当前/历史/未知/冲突和读取范围不混同 | [NARRATIVE-KNOWLEDGE](world-narrative-content-delivery.manual.md#narrative-knowledge-check)：Feed 状态与单事件 freshness 交叉审校，实际变更再沿 PW-FRESHNESS | 静态对照；实施 PR 的同候选投影和恢复证据 | 授权、真实 Runtime 重验与全入口验证 |
+| [REQ-AGENT-SURFACE-003][r6]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [人称与归属][r27] | 观察焦点、本人结果与公共事件不互换 | [NARRATIVE-FACT][r10]：样例 C、A 操作切 B、其他 owner/匿名输入；实际路径沿 PW-IDENTITY | 原 PR 的校正文案；实际隔离证据 | 仅文字审校不证明服务器权限和多人隔离 |
+| [REQ-WR-IA-001][r7]；Trace refs: O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185 | [目标与结果文案][r23] | pending、旧 accepted/未知与已确认后果分别表达 | [NARRATIVE-FACT][r10]：用例 F2/F3 对照原请求与回执；运行层按原结果查询核对 | 原 PR 的语义对照与消费候选结果 | 不能由句子证明执行、幂等或取消能力 |
+| [REQ-PROMPT-002][r8]；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | [Agent 消息内容][r19] | 消息/回复/失败、草稿与配置来源可辨 | [NARRATIVE-DIALOGUE](world-narrative-content-delivery.manual.md#narrative-dialogue-check)：原文与外壳逐项审校；真实回复沿 PWT-001 并保留其因果 oracle 限制 | 原 PR 的文本对照；实际对话运行证据 | 不证明本次新回复、持久目标或人物主体感 |
+| [REQ-SITE-DISCOVERY-001][r4]；Trace refs: O7-REQ-4544302c-40be-4aa3-a557-21fe6f475c19 | [官网介绍][r26] | 类型、玩家分工和下一步不扩大可用性 | [NARRATIVE-SITE][r11]：首屏/首说明 CN/EN 文本核对，实际页面按 Site 既有理解验证 | Site 消费 PR 的来源与理解记录 | 页面静态文字不证明正式玩家发布 |
+| [REQ-SITE-DISCOVERY-002][r5]；Trace refs: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822 | [官网事实案例][r24] | 案例各步与其固定来源一致，类型及窗口可读 | [NARRATIVE-SITE][r11]：正文/摘要/译文/RSS 与原案例逐项核；浏览不产生世界效果沿原 Site 方法 | Site 原证据与消费 PR | 历史 CLI 不证明当前 GUI、安装包或持续生产 |
+| [REQ-SITE-DISCOVERY-005][r1]；Trace refs: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae | [小说导读][r25] | 小说身份、实际语言与具身边界保留 | [NARRATIVE-SITE][r11]：CN/EN 导读与中文 reader，正常/空/失败沿原 Site 检查 | Site 消费 PR 的文本与入口结果 | 小说质量、英文正文或可玩剧情 |
 
 ## 12. 决策、风险与未决问题
 
@@ -321,3 +321,31 @@ oasis7 是一款 AI Agent 文明模拟游戏。
 当前有三个明确限制：普通 Feed 的安全 summary 很简短，内容作者不能擅自丰富；新世界导语及补充中文尚未指定实际接入位置和完整英文译文；长期历史类别没有因本次审读取得完整消费证据。前两项在实际采用文字前由对应消费方与内容 owner 核定，第三项在进入相应实现时沿原产品/专业条款核验。它们不阻止本次有限内容交付，也不被记为已完成能力。
 
 叙事流畅度与可信度可能冲突时先保留能确认的事实，再改善句子。一个简短但不误导的记录，优于依赖虚构人物、关系、地点或功劳的完整故事；是否足以让玩家愿意回看，仍须实际读者与游戏体验证据。
+
+[r1]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005
+[r2]: ../../product/world-rules-core-gameplay/prd.md#req-wr-narrative-001
+[r3]: ../../product/world-rules-core-gameplay/prd.md#req-wr-narrative-002
+[r4]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-001
+[r5]: ../../product/player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-002
+[r6]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003
+[r7]: ../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001
+[r8]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002
+[r9]: ../../world-simulator/viewer/viewer-localization-and-context-help.design.md#parameter-expression
+[r10]: world-narrative-content-delivery.manual.md#narrative-fact-check
+[r11]: world-narrative-content-delivery.manual.md#narrative-site-check
+[r12]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001
+[r13]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002
+[r14]: ../../../crates/oasis7_viewer/software_safe_src/pixel_world_presentation.js
+[r15]: ../../../crates/oasis7_viewer/software_safe_src/canonical_agent_goal.jsx
+[r16]: ../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx
+[r17]: ../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx
+[r18]: #narrative-knowledge-boundaries
+[r19]: #narrative-dialogue-content
+[r20]: #narrative-premise-content
+[r21]: #narrative-fact-boundaries
+[r22]: #narrative-viewer-content
+[r23]: #narrative-intent-content
+[r24]: #narrative-site-evidence
+[r25]: #narrative-fiction-entry
+[r26]: #narrative-site-content
+[r27]: #narrative-perspective

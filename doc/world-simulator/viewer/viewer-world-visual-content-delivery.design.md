@@ -3,7 +3,7 @@
 - 主责：`game_visual_interaction_designer`；所属模块为[智能体、世界模拟与交互](../../product/agents-world-simulation/prd.md)，专业入口为 [Viewer](README.md)。`viewer_engineer` 维护编辑源、构建与消费者；`qa_engineer` 承接分层验证。
 - 生命周期：`active`。适用于当前 Viewer Web 程序化世界图形的内容制作及本轮像素设计源交接，不表示实际候选、来源权利或视觉品质已经验收。
 - 审读基线：`d21019414c46d7e8ba61ab2c59b1f217b144ba88` 的源码、专业设计与仓库素材。除 §4.1.1 明示新增设计目标外，下文“当前”均指该基线的静态观察；实际消费版本和运行结果留在原 PR、构建与证据记录。
-- 上游：[世界首读与因果](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)、[来源与未知](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)、[游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)。具体 Trace refs 见 §2.1。
+- 上游：[世界首读与因果][r2]、[来源与未知][r4]、[游戏设计领域覆盖][r1]。具体 Trace refs 见 §2.1。
 
 ## 1. 问题、目标与范围
 
@@ -11,7 +11,7 @@
 
 玩家应能区分组成语境、事件类别、对象类别与设施状态，并继续通过原有文本和上下文读取完整含义。视觉内容不能凭颜色、装饰或活动增加资源、路线、控制权或已结算成果。本设计补齐 GD-09／GD-18 在上述程序化内容范围内的内容目录、制作边界、来源和交接，不宣称覆盖全游戏美术、动画、特效或资产权利。
 
-阅读顺序、现有尺寸、图层、选择／回执标记、LOD、动效与 B01～B13 场景复用[Bevy 详细视觉交接](viewer-pixel-world-player-readable-rendering.design.md#bevy-detailed-visual-handoff)；品牌 token 复用[品牌系统](viewer-brand-system-2026-06-05.design.md#3-token-taxonomy)。新增像素方向由[视觉规范](viewer-visual-design-spec-2026-06-05.design.md#pixel-world-art-direction)拥有，本文只登记共享设计源及消费边界，不另建性能规范，不改变 Shell、DTO、渲染器、世界规则或权限，也不重写首局页面、译文或帮助内容。
+阅读顺序、现有尺寸、图层、选择／回执标记、LOD、动效与 B01～B13 场景复用[Bevy 详细视觉交接](viewer-pixel-world-player-readable-rendering.design.md#bevy-detailed-visual-handoff)；品牌 token 复用[品牌系统](viewer-brand-system-2026-06-05.design.md#3-token-taxonomy)。新增像素方向由[视觉规范][r10]拥有，本文只登记共享设计源及消费边界，不另建性能规范，不改变 Shell、DTO、渲染器、世界规则或权限，也不重写首局页面、译文或帮助内容。
 
 ## 2. 上游要求与约束
 
@@ -19,21 +19,21 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 具体视觉变体有可读类别与状态，不以装饰冒充原行动结果 | [内容与变体](#visual-content-catalog) | 视觉 owner、Rust 投影与原世界状态 | 承接四类程序化内容；不证明完整首读、因果或真人理解 |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 像素设计源可复用，图形及上层状态分别交接 | [像素设计源](#pixel-world-design-assets) | 视觉 owner、后续 Bevy 实施 | 新增设计参考不证明生产素材已接入、完整首读或真人理解 |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 未知类别、缺失输入与显示细节保留真实事实边界 | [事实与未知](#visual-fact-boundaries) | Runtime 来源、授权投影、原降级合同 | 不新增新鲜度机制，不由外观核实权限或世界结果 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 可定位内容编辑源、产物、消费者、来源与权利资料 | [源与交付](#content-source-delivery) | 内容制作方、Viewer 构建 owner、依赖维护方 | 本行产品层 N/A；理由：制作信息不新增玩家功能；范围：本专题内容来源与交付定位。其他玩家义务仍适用。 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 同一候选能关联实际消费的内容版本与环境 | [候选组合](#visual-content-candidate) | 原构建、资源清单和实际加载记录 | 本行产品层 N/A；理由：候选证据不新增玩家功能；范围：本专题消费关系。不新增 manifest 或发布许可。 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 变体修改、来源替换与依赖变化有具体交接和重验去向 | [制作交接](#content-change-handoff) | 视觉制作、Viewer 集成、QA；新内容键由原专业 owner 决定 | 本行产品层 N/A；理由：生产协作不新增玩家功能；范围：本专题变更传播。方法存在不证明批量产能。 |
+| [REQ-AGENT-STAGE-001][r2]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 具体视觉变体有可读类别与状态，不以装饰冒充原行动结果 | [内容与变体][r16] | 视觉 owner、Rust 投影与原世界状态 | 承接四类程序化内容；不证明完整首读、因果或真人理解 |
+| [REQ-AGENT-STAGE-001][r2]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 像素设计源可复用，图形及上层状态分别交接 | [像素设计源][r14] | 视觉 owner、后续 Bevy 实施 | 新增设计参考不证明生产素材已接入、完整首读或真人理解 |
+| [REQ-AGENT-STAGE-002][r4]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | 未知类别、缺失输入与显示细节保留真实事实边界 | [事实与未知][r17] | Runtime 来源、授权投影、原降级合同 | 不新增新鲜度机制，不由外观核实权限或世界结果 |
+| [游戏设计领域覆盖][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 可定位内容编辑源、产物、消费者、来源与权利资料 | [源与交付][r15] | 内容制作方、Viewer 构建 owner、依赖维护方 | 本行产品层 N/A；理由：制作信息不新增玩家功能；范围：本专题内容来源与交付定位。其他玩家义务仍适用。 |
+| [游戏设计领域覆盖][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 同一候选能关联实际消费的内容版本与环境 | [候选组合][r13] | 原构建、资源清单和实际加载记录 | 本行产品层 N/A；理由：候选证据不新增玩家功能；范围：本专题消费关系。不新增 manifest 或发布许可。 |
+| [游戏设计领域覆盖][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 变体修改、来源替换与依赖变化有具体交接和重验去向 | [制作交接][r18] | 视觉制作、Viewer 集成、QA；新内容键由原专业 owner 决定 | 本行产品层 N/A；理由：生产协作不新增玩家功能；范围：本专题变更传播。方法存在不证明批量产能。 |
 
 ### 2.2 已有专业合同与本设计的依赖
 
 | 依赖 | 唯一主责及本专题使用方式 |
 | --- | --- |
 | 视觉语言与品牌 | [视觉语言](viewer-visual-design-spec-2026-06-05.design.md#7-visual-language)和[资产语言](viewer-brand-system-2026-06-05.design.md#5-asset-language)拥有工业风格、语义色和文字等价表达。下文 RGB 是源码观察，不是新增品牌 palette，也不证明 Rust 已消费 CSS token。 |
-| 几何、LOD、密度与动效 | [图层与标记](viewer-pixel-world-player-readable-rendering.design.md#bevy-layer-mark-reference)、[密度](viewer-pixel-world-player-readable-rendering.design.md#bevy-density-handoff)及原 §13.4 拥有当前参数和交接边界；本专题只说明内容单元如何使用它们。 |
+| 几何、LOD、密度与动效 | [图层与标记][r6]、[密度](viewer-pixel-world-player-readable-rendering.design.md#bevy-density-handoff)及原 §13.4 拥有当前参数和交接边界；本专题只说明内容单元如何使用它们。 |
 | 模块数据与设施事实 | [模块实体合同](viewer-module-visual-entities.prd.md#module-visual-data-contract)拥有 kind、label 和 anchor；设施输入来自已有 Rust RenderState。内容制作不能新增业务状态或把视觉 fallback 写回世界。 |
-| 构建与恢复 | [生成物单一来源](viewer-web-build-truth.prd.md#42-generated-artifact-single-source-of-truth)、[脚本与 bundle](viewer-web-build-truth.prd.md#43-script-and-bundle-contract)拥有输出方式；[恢复合同](viewer-pixel-world-player-readable-rendering.design.md#bevy-recovery-handoff)拥有图形失效后的合法文本和重试。 |
+| 构建与恢复 | [生成物单一来源](viewer-web-build-truth.prd.md#42-generated-artifact-single-source-of-truth)、[脚本与 bundle](viewer-web-build-truth.prd.md#43-script-and-bundle-contract)拥有输出方式；[恢复合同][r9]拥有图形失效后的合法文本和重试。 |
 
 ## 3. 内容与表现设计条款
 
@@ -107,7 +107,7 @@
 
 有效正服务半径的范围圈、runway、文字底板均为被动内容，不新增命中区或扩展设施实际服务资格。更换设施外观时一起核对附属内容清理，避免状态消失而范围圈或文字底板留在画面。
 
-Agent、Location、selection、receipt、recommended target 及 derived／missing position 标记直接使用[原标记表](viewer-pixel-world-player-readable-rendering.design.md#bevy-layer-mark-reference)，不在此复制制作参数。现有图稿只作原交接的参照；本专题不以图稿数量代替上述具体变体。
+Agent、Location、selection、receipt、recommended target 及 derived／missing position 标记直接使用[原标记表][r6]，不在此复制制作参数。现有图稿只作原交接的参照；本专题不以图稿数量代替上述具体变体。
 
 <a id="visual-fact-boundaries"></a>
 ### 3.2 事实与未知的内容处理
@@ -129,8 +129,8 @@ Agent、Location、selection、receipt、recommended target 及 derived／missin
 
 | 内容类型 | 可编辑源与依赖 | 生成／导出与消费者 | 当前可用边界 |
 | --- | --- | --- | --- |
-| 四类程序化世界内容 | §3 的 Rust 源；[crate 配置](../../../crates/pixel_world_bridge/Cargo.toml)、[依赖锁定](../../../Cargo.lock)；同候选授权 RenderState 输入 | Rust 编译为 WASM，wasm-bindgen 生成 bindings；[finalize](../../../crates/oasis7_viewer/scripts/finalize-software-safe-build.mjs)输出 `dist/pixel-world-bridge/webgl2/`；[WASM loader](../../../crates/oasis7_viewer/software_safe_src/pixel_world_runtime_module_wasm.js)与[host](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx)消费 | 有实际可编辑实现；本轮未构建或证明该版本已在部署候选加载。没有独立贴图／模型编辑源是其程序化实现形式，不免除内容验证。 |
-| 相邻 Shell 样式与文字标记 | [viewer.html](../../../crates/oasis7_viewer/viewer.html)的 CSS token／font stack、[terminal CSS](../../../crates/oasis7_viewer/viewer_terminal_shell.css)、原 `software_safe_src/` | Vite／finalize 生成 canonical `viewer.js` 与 dist 页面／compat aliases；世界图形仍由 WASM 绘制 | 是本专题组合依赖，不在此重新制作 Shell、译文或图标库。 |
+| 四类程序化世界内容 | §3 的 Rust 源；[crate 配置](../../../crates/pixel_world_bridge/Cargo.toml)、[依赖锁定](../../../Cargo.lock)；同候选授权 RenderState 输入 | Rust 编译为 WASM，wasm-bindgen 生成 bindings；[finalize](../../../crates/oasis7_viewer/scripts/finalize-software-safe-build.mjs)输出 `dist/pixel-world-bridge/webgl2/`；[WASM loader](../../../crates/oasis7_viewer/software_safe_src/pixel_world_runtime_module_wasm.js)与[host][r11]消费 | 有实际可编辑实现；本轮未构建或证明该版本已在部署候选加载。没有独立贴图／模型编辑源是其程序化实现形式，不免除内容验证。 |
+| 相邻 Shell 样式与文字标记 | [viewer.html][r12]的 CSS token／font stack、[terminal CSS](../../../crates/oasis7_viewer/viewer_terminal_shell.css)、原 `software_safe_src/` | Vite／finalize 生成 canonical `viewer.js` 与 dist 页面／compat aliases；世界图形仍由 WASM 绘制 | 是本专题组合依赖，不在此重新制作 Shell、译文或图标库。 |
 | Bevy 文本与系统字体依赖 | crate 启用 Bevy `default_font`；Shell 声明 body／display／mono 字体栈 | Bevy 构建与浏览器字体选择各自消费；实际随包文件、字体 fallback 和字形需看候选 | 本轮只核到依赖与字体名，未核完整字体文件、notice 或真实 CJK 渲染。 |
 | 六视图机器人制作原型（已退役） | 原 `tools/voxel_asset_pipeline/` 离线原型已按 #6647 移除（历史合同与脚本从 Git history 追溯） | 审读未定位到所选正式源图、固定成品或 Viewer 加载链，已退役不再维护 | 不是正式机器人交付；结论只限原离线体素原型到当前 Viewer 的链路，不推导全游戏没有模型或动画。 |
 
@@ -141,7 +141,7 @@ Agent、Location、selection、receipt、recommended target 及 derived／missin
 <a id="pixel-world-design-assets"></a>
 #### 4.1.1 本轮像素设计源与消费边界
 
-#5527 / #5543 新增的二维俯视像素设计沿[视觉方向](viewer-visual-design-spec-2026-06-05.design.md#pixel-world-art-direction)，不更新上述生产源码审读基线。可编辑原件为 [atlas.svg](assets/ui-ux/pixel-world/atlas.svg) 与 [scene.svg](assets/ui-ux/pixel-world/scene.svg)：场景 `320×180` 逻辑像素、地块 `16×16`、Agent `16×16` 且局部脚点 `(8,15)`；Smelter `48×48`、场景左上角 `(144,64)`。两份原件共用固定 16 色与整数矩形轮廓，具体颜色及图形键由原件 metadata 拥有；它们不是新增品牌 token、Rust 材质常量或世界单位。地块、道路、建筑布局与脚点均为设计坐标，不表示合法世界位置、关系、可建设 tile 或点击执行能力。
+#5527 / #5543 新增的二维俯视像素设计沿[视觉方向][r10]，不更新上述生产源码审读基线。可编辑原件为 [atlas.svg](assets/ui-ux/pixel-world/atlas.svg) 与 [scene.svg](assets/ui-ux/pixel-world/scene.svg)：场景 `320×180` 逻辑像素、地块 `16×16`、Agent `16×16` 且局部脚点 `(8,15)`；Smelter `48×48`、场景左上角 `(144,64)`。两份原件共用固定 16 色与整数矩形轮廓，具体颜色及图形键由原件 metadata 拥有；它们不是新增品牌 token、Rust 材质常量或世界单位。地块、道路、建筑布局与脚点均为设计坐标，不表示合法世界位置、关系、可建设 tile 或点击执行能力。
 
 `atlas.svg` 拥有图形和色板；`scene.svg` 拥有 `<use>` 实例布局，其内联符号及 metadata 由 [build.py](assets/ui-ux/pixel-world/build.py) 同步。该脚本从同源整数矩形导出 Agent、ore、smelter、depot 的独立 PNG；`--sprites-only` 只需 Python 3 与 Pillow，完整 scene／页面稿导出仍需 Inkscape。既有 Agent 导出在相同源下保持字节一致。该脚本导出 [scene.png](assets/ui-ux/pixel-world/scene.png) 与 [agent.png](assets/ui-ux/pixel-world/agent.png)，供[离线交互原型](assets/ui-ux/interactive/index.html)加载；同时将同一源的整数几何嵌入图 16、17 与工业方案／结果四张 SVG 的 `pixel-world:*` 标记区，使这些[页面稿](viewer-page-module-design-2026-06-18.design.md#uiux-design-sheets)可以独立查看。不要手工编辑生成区或在各稿另画一套世界。场景底图不包含 Agent、姓名、权限、库存、任务状态或选择标记；Agent 按各 fixture 单独放置，HUD／中文／原回执保持独立。源文件、导出成功与设计操作均不证明正式 Viewer 已加载这些资产。
 
@@ -166,7 +166,7 @@ Agent、Location、selection、receipt、recommended target 及 derived／missin
 | block 的 origin_cm、size_cm，location.pos/profile.radius_cm | 沿当前 fragment 中心和 footprint_cm；纹理中心 `(8,8)` 对齐 patch 中心，在原 footprint 内采样 | tile 只是表现单位，不新增世界格子；不使用 scene 实例位置 |
 | 无道路、植被事实 | 本轮不启用 path、grass、tree、scrub、rock、ground-alt | 不用装饰填充成可识别道路、树林或矿床；ground 也不铺设为新的世界底图 |
 
-屏幕单位、整数采样与相机只引用[统一坐标合同](viewer-pixel-world-player-readable-rendering.design.md#production-pixel-coordinate-contract)。LOD 仍按 CSS footprint：固定 1.49 隐藏，1.5 与 9.99 使用原简化色块，10 起使用 Detail 纹理；不因 DPR 或纹理原尺寸改变阈值。源 atlas 的 ore 轮廓只承载纹理，组成色仍由原色板负责，不能把 atlas 固定颜色解释为另一组成。
+屏幕单位、整数采样与相机只引用[统一坐标合同][r5]。LOD 仍按 CSS footprint：固定 1.49 隐藏，1.5 与 9.99 使用原简化色块，10 起使用 Detail 纹理；不因 DPR 或纹理原尺寸改变阈值。源 atlas 的 ore 轮廓只承载纹理，组成色仍由原色板负责，不能把 atlas 固定颜色解释为另一组成。
 
 每次投影按当前列表完整 reconcile；fragment 的 location/index 键只用于当帧资源复用，重排后必须同时更新位置、组成和材质，不作为持久身份。删除、失权、换世界、缺 bounds 应清空主体及附属层；恢复只重建当前投影。地形没有 hit target，不遮盖 Actor/语义标记。固定回归应以两块不同组成交换顺序、移除一块、cut 失配及换世界为空集验证，不仅检查实体数。
 
@@ -181,7 +181,7 @@ Agent、Location、selection、receipt、recommended target 及 derived／missin
 | 当前获准 projection 明确携带原 authority 的 `factory.smelter.mk1` 类型 | 共享 smelter 48×48；局部中心 `(24,24)` 对齐既有设施锚点，入口 `(24,48)` 仅图形局部点 | 不将入口推为世界连接、导航终点或生产位置；类型映射必须随实际 DTO 字段合同交付后启用 |
 | 既有 Micro Depot 输入和状态 | 共享 depot 32×32，中心 `(16,16)` 对齐原可信设施锚点；入口 `(16,32)` 仅外观 | 原 facility_glyph 状态标记、stock_runway_ratio 和 stock_throughput_text 分层保留；金色不表示成功 |
 
-尺寸到屏幕和相机引用[统一坐标合同](viewer-pixel-world-player-readable-rendering.design.md#production-pixel-coordinate-contract)，不采用 scene 固定实例位置。没有可信锚点不补造位置；过期、cut 失配或撤权时不保留外壳、读数及命中。外壳不承载库存、吞吐、运行成功或解锁事实；缺读数保持 unknown，不填零。设施 identity 仍为原 entity_id，选中/可访问目标沿原来源，装饰和入口不新增目标。
+尺寸到屏幕和相机引用[统一坐标合同][r5]，不采用 scene 固定实例位置。没有可信锚点不补造位置；过期、cut 失配或撤权时不保留外壳、读数及命中。外壳不承载库存、吞吐、运行成功或解锁事实；缺读数保持 unknown，不填零。设施 identity 仍为原 entity_id，选中/可访问目标沿原来源，装饰和入口不新增目标。
 
 固定回归至少覆盖：同一 entity_id 从已知类型改为 unknown 后立即换回中性外壳；缺位置且无合法 location 时无空间命中；删除/撤权后外壳、状态、读数、命中一起清空；换世界的同名 ID 不继承旧状态；renderer 恢复仅重建当前输入，不重放 Command。真实 WASM/GPU 验证必须分别记录外壳加载、标签/选择及状态读数，不把 fixture 或外壳外观计为世界生产成功。具体类型的获准字段尚未接通前保留本项代码义务，不因本设计段落关闭 Issue。
 
@@ -189,9 +189,9 @@ Agent、Location、selection、receipt、recommended target 及 derived／missin
 
 **原型显示规则。** 以 `.world-art` 实际整数 CSS 尺寸 `W×H` 计算 `s=max(1,ceil(max(W/320,H/180)))`；图像为 `320s×180s`，围绕 `(168,88)` 居中后将整数偏移夹到 `[W−320s,0]`、`[H−180s,0]`，超出舞台的部分裁切。Agent 脚点与设施标签使用同一偏移和倍率，标签字号不乘 `s`。`ResizeObserver` 监听舞台，包含窄屏文档流和文字 200% 的高度变化；没有新增玩家相机或缩放操作。四张静态稿按其未被侧面板占据的世界区域构图：图 16 为 484×390、3×，图 17 为 1048×900、5×，工业稿为 944×844、5×；原型面板是覆盖层，按完整舞台裁切。这些是设计组合范围，不能把静态稿裁切当成已实现的响应式结果。源像素与整数 CSS 缩放也不证明任意 DPR、浏览器 zoom 或 GPU 采样均已逐物理像素对齐。
 
-生产仍沿 [Rust/Bevy `Camera2d`](../../../crates/pixel_world_bridge/src/lib.rs)／WASM；[canonical canvas](../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx)已有 [CSS pixelated／crisp-edges](../../../crates/oasis7_viewer/viewer.html)。固定低分辨率 RenderTarget、纹理 nearest、整数倍缩放、camera pixel snap 与这些设计资产的 loader 均是后续接入和验证目标，本轮不宣称已经实现。继续复用原程序化图元和[恢复边界](viewer-pixel-world-player-readable-rendering.design.md#bevy-recovery-handoff)，不新增 JS 世界 fallback 或 3D 模型生产路线；六视图 voxel 工具也不是本次素材消费者。
+生产仍沿 [Rust/Bevy `Camera2d`](../../../crates/pixel_world_bridge/src/lib.rs)／WASM；[canonical canvas][r11]已有 [CSS pixelated／crisp-edges][r12]。固定低分辨率 RenderTarget、纹理 nearest、整数倍缩放、camera pixel snap 与这些设计资产的 loader 均是后续接入和验证目标，本轮不宣称已经实现。继续复用原程序化图元和[恢复边界][r9]，不新增 JS 世界 fallback 或 3D 模型生产路线；六视图 voxel 工具也不是本次素材消费者。
 
-沿[内容源审读](viewer-world-visual-content-delivery.manual.md#visual-content-source-review)核对源尺寸、16 色、整数像素、导出一致性及 desktop／narrow 设计稿中的轮廓与独立文字；实际接入另按[候选组合](#visual-content-candidate)和[目标环境验证](viewer-world-visual-content-delivery.manual.md#visual-content-target-validation)记录实际像素、DPR、相机、加载与命中结果。静态稿可读性、浏览器原型和真实 Bevy／GPU 验证分别记录，未执行的层级保持未验证。
+沿[内容源审读][r3]核对源尺寸、16 色、整数像素、导出一致性及 desktop／narrow 设计稿中的轮廓与独立文字；实际接入另按[候选组合][r13]和[目标环境验证][r8]记录实际像素、DPR、相机、加载与命中结果。静态稿可读性、浏览器原型和真实 Bevy／GPU 验证分别记录，未执行的层级保持未验证。
 
 #### 来源、权利与可继续编辑的边界
 
@@ -226,7 +226,7 @@ finalize 当前生成 `dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen
 | Rust／Bevy／wasm-bindgen／字体依赖变化 | 原锁定版本、受影响构建与实际字体／资源资料 | 重建受影响候选并复核像素／文字和加载；旧截图只能证明旧组合，不能仅因内容键未改就沿用通过结论。 |
 | 采用、替换或退役外部模型／源图 | 可取得的固定源与输出、来源／许可、编辑限制、目标消费者 | 先补真实导入方案；同次处理引用／导出／署名／缓存与旧版本去向。当前六视图工具不能直接接到不存在的 loader。 |
 
-详细操作与判据见[制作交接手册](viewer-world-visual-content-delivery.manual.md#visual-content-production-handoff)。上表是既有内容的制作方案，未声称发生了一次实际改色、导入或试产。
+详细操作与判据见[制作交接手册][r7]。上表是既有内容的制作方案，未声称发生了一次实际改色、导入或试产。
 
 本范围规模是十个材质键／回退、五类热点细节／回退、四种模块 chip／中性回退及三种 depot 状态／未知处理，不据此推算生产速度。更丰富模型、动作动画、粒子特效、外包数量和品质／成本尚无本专题的采纳决定。需要扩大生产时由原产品与制作 owner 明确批次、复杂度、预算和实际试产证据；工具测试不能当作批量产能。
 
@@ -238,12 +238,12 @@ finalize 当前生成 `dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [内容与变体](#visual-content-catalog) | 四族已有变体与设计含义一致，关键区别不只靠颜色／动效 | [内容源审读 V1～V4](viewer-world-visual-content-delivery.manual.md#visual-content-source-review)；固定本次源码，实际视觉变化另按手册选择目标环境 | 当前 PR 的逐项静态核对；实际候选另存原证据 | 静态表和源码不证明真实 GPU、完整首读或真人理解 |
-| [REQ-AGENT-STAGE-001](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001)；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [像素设计源](#pixel-world-design-assets) | 像素稿主体与独立文字可读，设计消费者共用同一源 | [内容源审读](viewer-world-visual-content-delivery.manual.md#visual-content-source-review)及 §4.1.1，核源像素／导出一致性／视口；实际接入另按目标环境验证 | 当前 PR 的像素源、派生图层和设计预览 | 静态像素稿不证明真实 GPU、生产接入或真人理解 |
-| [REQ-AGENT-STAGE-002](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [事实与未知](#visual-fact-boundaries) | 未知／缺输入不被改写成世界事实或完成 | [内容源审读 V5](viewer-world-visual-content-delivery.manual.md#visual-content-source-review)；同候选源码／输入负例 | 原 PR 的预期、实际与缺口 | 不代签授权链、来源新鲜度或运行恢复 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [源与交付](#content-source-delivery) | 编辑源、导出、消费者及来源资料可追，未核实项不计入完成 | [内容源审读 V6](viewer-world-visual-content-delivery.manual.md#visual-content-source-review)；固定原文件与适用权利材料 | 源／产物／依赖定位与未核实记录 | 未取得的源图、第三方字体资料或外部授权保持缺口 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [候选组合](#visual-content-candidate) | 声称实际可用时能证明候选消费了所选内容 | [目标环境验证](viewer-world-visual-content-delivery.manual.md#visual-content-target-validation)；实际 bridge／bundle／payload 与环境 | 原构建、加载、截图及分层结果；未执行时保留计划去向 | 源码 HEAD、同名文件、hash 或构建单独通过不证明可读性／部署 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [制作交接](#content-change-handoff) | 代表性变更识别关联产物、消费者、检查与失败 owner | [制作交接步骤](viewer-world-visual-content-delivery.manual.md#visual-content-production-handoff)；文档审读使用 water_ice／resource_transfer 路径，真实变更使用实际输入 | 当前 PR 的路径审读；真实制作／返工另留原记录 | 不证明发生了试产、批量制作或规模化产能 |
+| [REQ-AGENT-STAGE-001][r2]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [内容与变体][r16] | 四族已有变体与设计含义一致，关键区别不只靠颜色／动效 | [内容源审读 V1～V4][r3]；固定本次源码，实际视觉变化另按手册选择目标环境 | 当前 PR 的逐项静态核对；实际候选另存原证据 | 静态表和源码不证明真实 GPU、完整首读或真人理解 |
+| [REQ-AGENT-STAGE-001][r2]；Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [像素设计源][r14] | 像素稿主体与独立文字可读，设计消费者共用同一源 | [内容源审读][r3]及 §4.1.1，核源像素／导出一致性／视口；实际接入另按目标环境验证 | 当前 PR 的像素源、派生图层和设计预览 | 静态像素稿不证明真实 GPU、生产接入或真人理解 |
+| [REQ-AGENT-STAGE-002][r4]；Trace refs: O7-REQ-8b88187a-985b-4cf0-a9d4-b6137882ffc3 | [事实与未知][r17] | 未知／缺输入不被改写成世界事实或完成 | [内容源审读 V5][r3]；同候选源码／输入负例 | 原 PR 的预期、实际与缺口 | 不代签授权链、来源新鲜度或运行恢复 |
+| [游戏设计领域覆盖][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [源与交付][r15] | 编辑源、导出、消费者及来源资料可追，未核实项不计入完成 | [内容源审读 V6][r3]；固定原文件与适用权利材料 | 源／产物／依赖定位与未核实记录 | 未取得的源图、第三方字体资料或外部授权保持缺口 |
+| [游戏设计领域覆盖][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [候选组合][r13] | 声称实际可用时能证明候选消费了所选内容 | [目标环境验证][r8]；实际 bridge／bundle／payload 与环境 | 原构建、加载、截图及分层结果；未执行时保留计划去向 | 源码 HEAD、同名文件、hash 或构建单独通过不证明可读性／部署 |
+| [游戏设计领域覆盖][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [制作交接][r18] | 代表性变更识别关联产物、消费者、检查与失败 owner | [制作交接步骤][r7]；文档审读使用 water_ice／resource_transfer 路径，真实变更使用实际输入 | 当前 PR 的路径审读；真实制作／返工另留原记录 | 不证明发生了试产、批量制作或规模化产能 |
 
 ## 12. 决策、风险与未决问题
 
@@ -257,3 +257,22 @@ finalize 当前生成 `dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen
 | 更丰富模型、动作动画与效果的种类、数量、制作成本 | 产品与制作 owner；扩大该专业或对外承诺前定范围并试产 | 待范围决定，不以缺素材写 N/A，不宣称全 GD-09／GD-18 完成。 |
 
 源码、图稿或素材存在只证明其实际范围。替换内容或依赖后保留旧证据的版本，不以新设计覆盖旧失败，也不把本专题的 active 状态作为发布或权利审核通过。
+
+[r1]: ../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage
+[r2]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001
+[r3]: viewer-world-visual-content-delivery.manual.md#visual-content-source-review
+[r4]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002
+[r5]: viewer-pixel-world-player-readable-rendering.design.md#production-pixel-coordinate-contract
+[r6]: viewer-pixel-world-player-readable-rendering.design.md#bevy-layer-mark-reference
+[r7]: viewer-world-visual-content-delivery.manual.md#visual-content-production-handoff
+[r8]: viewer-world-visual-content-delivery.manual.md#visual-content-target-validation
+[r9]: viewer-pixel-world-player-readable-rendering.design.md#bevy-recovery-handoff
+[r10]: viewer-visual-design-spec-2026-06-05.design.md#pixel-world-art-direction
+[r11]: ../../../crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx
+[r12]: ../../../crates/oasis7_viewer/viewer.html
+[r13]: #visual-content-candidate
+[r14]: #pixel-world-design-assets
+[r15]: #content-source-delivery
+[r16]: #visual-content-catalog
+[r17]: #visual-fact-boundaries
+[r18]: #content-change-handoff
