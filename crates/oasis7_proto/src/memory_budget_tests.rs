@@ -202,3 +202,30 @@ fn retained_owner_finishes_drop_before_any_escrow_capacity_is_returned() {
     assert_eq!(observed.load(Ordering::Acquire), 2048);
     assert_eq!(budget.used(), 0);
 }
+
+#[test]
+fn borrowed_zero_floor_checks_recovery_without_owning_the_pool() {
+    let pool = MemoryBudget::new(64, 16).unwrap();
+    let ordinary = pool.reserve_ordinary(48).unwrap();
+    let refs = Arc::strong_count(&pool.0);
+    let guard = pool.borrow_ordinary_zero().unwrap();
+    assert_eq!(Arc::strong_count(&pool.0), refs);
+    let recovery = std::thread::scope(|scope| {
+        scope
+            .spawn(|| pool.reserve(1, MemoryClass::Recovery).unwrap())
+            .join()
+            .unwrap()
+    });
+    assert_eq!(pool.used(), 49);
+    assert_eq!(
+        pool.borrow_ordinary_zero().unwrap_err(),
+        pool.reserve_ordinary(0).unwrap_err()
+    );
+    drop(guard);
+    assert_eq!(pool.used(), 49);
+    drop(recovery);
+    drop(pool.borrow_ordinary_zero().unwrap());
+    assert_eq!(Arc::strong_count(&pool.0), refs);
+    drop(ordinary);
+    assert_eq!(pool.used(), 0);
+}
