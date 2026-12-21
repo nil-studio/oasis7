@@ -73,7 +73,7 @@
   - PRD-SCRIPTS-004: As a `qa_engineer`, I want a worktree-isolated harness for Viewer Web / launcher stack, so that multiple agent tasks can boot, verify, and tear down isolated stacks without port, artifact, or browser-session collisions.
   - PRD-SCRIPTS-007（已退役）：曾设想专用 task-worktree PR closure 脚本；现行合入统一使用 [开发流程规范 §4.2](../engineering/workflow/source-of-truth.md#42-评审与合入) 的 `gh pr create` 与 `gh pr merge --squash --match-head-commit`，不再维护专用收口脚本。
   - PRD-SCRIPTS-007B: As a reviewer, I want optional thread inspection and verified explicit resolution, so that comment maintenance uses native GitHub state and leaves merge checks to the existing workflow.
-  - PRD-SCRIPTS-007D: Coding Agent 可以一次调用只读等待器跟踪指定 PR 的 source HEAD，避免进度刷屏，在明确失败时取得受限诊断。
+  - PRD-SCRIPTS-007D: Coding Agent 可以一次调用只读等待器跟踪指定 PR 的 source HEAD，避免进度刷屏，在门禁失败、合并冲突、PR 关闭/合入、新增暂停标签或新增可操作评论/评审反馈时及时退出并取得受限诊断。
   - PRD-SCRIPTS-007C（已退役）：曾要求 `.pm` rebase 冲突辅助入口；原标识只用于历史追溯，不再作为当前用户故事或执行要求。
   - PRD-SCRIPTS-008: As a 开发者, I want explicit identity, merge, material and process checks before cleanup, so that delivered code can be cleaned without losing ongoing work.
   - PRD-SCRIPTS-008A: As a 开发者, I want a read-only Git/filesystem report, so that registered worktrees and disk use are visible without deletion advice.
@@ -117,7 +117,7 @@
   - AC-16: `scripts/new-task-worktree.sh --json --init-docs` 必须输出机器可读 `doc_checks`；加 `--with-harness` 时，stdout 仍保持单个 JSON 对象，并附带 `harness` 摘要字段。
   - AC-18C: `python3 scripts/pr-review-threads.py` 默认按当前分支关联的 PR 查询线程；`--unresolved-only` 只筛选返回的线程列表。resolve 必须显式指定 PR，重复的 `--resolve-thread <id>` 与 `--resolve-all-unresolved` 互斥；核对线程属于目标 PR，执行后回读确认结果（旧薄包装 `scripts/pr-review-thread-closeout.sh` 已随 `#7446` 移除）。
   - AC-18D: `python3 scripts/pr-review-threads.py --help` 说明查询和显式 resolve 参数。工具以 JSON 返回 `pr.number`、`pr.url`、`summary.total_threads`、`summary.unresolved_threads`、`threads` 和 `resolved_now` ID 数组；线程使用 `id`、`isResolved`、`isOutdated`、`path`、`line`，统计基于完整查询结果。线程结果不包含合入判断，当前字段和失败行为由 `scripts/pr-review-threads.py` 及 `scripts/tests/pr-review-threads.test.py` 核验。
-  - AC-18E: 等待期间无输出，退出时只返回一次受限摘要。必须同时验证运行归属、有效尝试及完整的门禁集合，缺失或过期证据不得报告通过。必要上游 Job 确认失败可提前返回。
+  - AC-18E: 等待期间无输出，退出时只返回一次受限摘要（含换行 `<= 2048` 字节）。必须同时验证运行归属、有效尝试及完整的门禁集合，缺失或过期证据不得报告通过。必要上游 Job 确认失败，或 PR 处于非 `OPEN` 状态（`MERGED`/`CLOSED`）、确认 `CONFLICTING` 合并冲突、以及等待启动后新增 `Merge-Hold` 标记或新增/编辑可操作评论与评审反馈（过滤无缺陷自动状态摘要与纯触发口令）时，经二次读取确认后提前返回。
   - AC-18I（历史入口已随 #7446 移除）：原轻量免 Runtime tooling 预检 `scripts/viewer-software-safe-step-regression-smoke.sh` 已随 #7446 删除，不再作为当前可运行入口（该轻量夹具覆盖当前缺失；现存 `scripts/viewer-software-safe-step-regression.sh` 依赖真实 Runtime，不作等价替代，但浏览器端回归、状态与产物契约要求仍保留）。
   - AC-20: `resource-cleanup-executor.py` 默认只读；只有身份、expected HEAD、已合入证明、资料与占用检查通过才可执行 worktree remove 和 ref CAS 删除；含子模块时仅按开发规范的显式有条件例外执行单次强制删除。阻挡或部分完成返回 1；参数错误返回 2。
   - AC-22: `--resume-setup` 只恢复同 common-dir、精确 path/branch 的注册独立 worktree；不更改 HEAD 或 dirty 文件，与 `--with-harness` 互斥。config 已有则保留；缺失发布不覆盖；不创建、替换或准备 Cargo target。
