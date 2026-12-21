@@ -22,11 +22,9 @@ const COMMIT_MESSAGE_DIR: &str = "replication_commit_messages";
 const DEFAULT_WRITER_EPOCH: u64 = 1;
 const DEFAULT_MAX_HOT_COMMIT_MESSAGES: usize = 4096;
 
-pub(crate) const REPLICATION_FETCH_COMMIT_PROTOCOL: &str =
-    "/aw/node/replication/fetch-commit/1.0.0";
-pub(crate) const REPLICATION_FETCH_BLOB_PROTOCOL: &str = "/aw/node/replication/fetch-blob/1.0.0";
-pub(crate) const REPLICATION_GET_HEAD_PROTOCOL: &str =
-    "/aw/node/replication/fetch-commit/head/1.0.0";
+pub const REPLICATION_FETCH_COMMIT_PROTOCOL: &str = "/aw/node/replication/fetch-commit/1.0.0";
+pub const REPLICATION_FETCH_BLOB_PROTOCOL: &str = "/aw/node/replication/fetch-blob/1.0.0";
+pub const REPLICATION_GET_HEAD_PROTOCOL: &str = "/aw/node/replication/fetch-commit/head/1.0.0";
 mod cas_retention;
 #[path = "replication/checkpoint_lineage_runtime.rs"]
 mod checkpoint_lineage_runtime;
@@ -59,7 +57,7 @@ use self::latest_head_index::{
     finalize_latest_commit_head_persist, prepare_latest_commit_head_persist,
     reconcile_latest_commit_head_indexes, record_latest_commit_world_inventory,
 };
-pub(crate) use self::latest_head_index::{
+pub use self::latest_head_index::{
     load_latest_commit_head_index_height_from_root, load_latest_commit_message_from_root,
 };
 use self::support::{
@@ -70,15 +68,15 @@ use self::support::{
     sign_fetch_commit_request, sign_replication_message, signing_key_from_hex,
     verify_signed_fetch_request, write_json_compact, write_json_pretty,
 };
-pub(crate) use self::support::{
+pub use self::support::{
     load_blob_from_root, load_blob_range_from_root, load_commit_message_from_root,
     load_commit_message_record_from_root, verify_replication_message_signature,
 };
 use crate::replication_checkpoint_lineage::checkpoint_lineage_cache_key;
-pub(crate) use replication_fetch::{
+pub use replication_fetch::{
     FetchBlobRequest, FetchBlobResponse, FetchCommitRequest, FetchCommitResponse,
 };
-pub(crate) use replication_head::{FetchHeadRequest, FetchHeadResponse, ReplicationHeadSummary};
+pub use replication_head::{FetchHeadRequest, FetchHeadResponse, ReplicationHeadSummary};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeReplicationConfig {
@@ -186,7 +184,7 @@ impl NodeReplicationConfig {
         self.max_hot_commit_messages
     }
 
-    pub(crate) fn with_default_remote_writer_allowlist(
+    pub fn with_default_remote_writer_allowlist(
         mut self,
         defaults: impl IntoIterator<Item = String>,
     ) -> Result<Self, NodeError> {
@@ -205,7 +203,7 @@ impl NodeReplicationConfig {
         Ok(self)
     }
 
-    pub(crate) fn with_default_fetch_requester_allowlist(
+    pub fn with_default_fetch_requester_allowlist(
         mut self,
         defaults: impl IntoIterator<Item = String>,
     ) -> Result<Self, NodeError> {
@@ -250,21 +248,21 @@ impl NodeReplicationConfig {
         }
     }
 
-    pub(crate) fn consensus_signer(&self) -> Result<Option<(SigningKey, String)>, NodeError> {
+    pub fn consensus_signer(&self) -> Result<Option<(SigningKey, String)>, NodeError> {
         Ok(self
             .signing_keypair()?
             .map(|key| (key.signing_key, key.public_key_hex)))
     }
 
-    pub(crate) fn enforce_consensus_signature(&self) -> bool {
+    pub fn enforce_consensus_signature(&self) -> bool {
         self.enforce_signature || self.signing_private_key_hex.is_some()
     }
 
-    pub(crate) fn remote_writer_allowlist(&self) -> &BTreeSet<String> {
+    pub fn remote_writer_allowlist(&self) -> &BTreeSet<String> {
         &self.remote_writer_allowlist
     }
 
-    pub(crate) fn authorize_fetch_commit_request(
+    pub fn authorize_fetch_commit_request(
         &self,
         request: &FetchCommitRequest,
     ) -> Result<(), NodeError> {
@@ -277,7 +275,7 @@ impl NodeReplicationConfig {
         )
     }
 
-    pub(crate) fn authorize_fetch_blob_request(
+    pub fn authorize_fetch_blob_request(
         &self,
         request: &FetchBlobRequest,
     ) -> Result<(), NodeError> {
@@ -366,7 +364,8 @@ impl NodeReplicationConfig {
             .join(format!("replication_writer_state_{node_id}.json"))
     }
 
-    fn commit_message_path(&self, height: u64) -> PathBuf {
+    #[doc(hidden)]
+    pub fn commit_message_path(&self, height: u64) -> PathBuf {
         self.root_dir
             .join(COMMIT_MESSAGE_DIR)
             .join(format!("{:020}.json", height))
@@ -385,7 +384,7 @@ fn allowlist_fingerprint(allowlist: &BTreeSet<String>) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct GossipReplicationMessage {
+pub struct GossipReplicationMessage {
     pub version: u8,
     pub world_id: String,
     pub node_id: String,
@@ -402,12 +401,12 @@ struct ReplicationSigningKey {
 }
 
 #[derive(Debug)]
-pub(crate) struct ReplicationRuntime {
-    config: NodeReplicationConfig,
+pub struct ReplicationRuntime {
+    pub config: NodeReplicationConfig,
     store: LocalCasStore,
     guard: SingleWriterReplicationGuard,
     remote_guards: BTreeMap<String, SingleWriterReplicationGuard>,
-    writer_state: LocalWriterState,
+    pub writer_state: LocalWriterState,
     signer: Option<ReplicationSigningKey>,
     enforce_signature: bool,
     remote_writer_allowlist: BTreeSet<String>,
@@ -418,11 +417,12 @@ fn default_writer_epoch() -> u64 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct LocalWriterState {
+#[doc(hidden)]
+pub struct LocalWriterState {
     #[serde(default = "default_writer_epoch")]
     writer_epoch: u64,
     last_sequence: u64,
-    last_replicated_height: u64,
+    pub last_replicated_height: u64,
 }
 
 impl Default for LocalWriterState {
@@ -484,7 +484,7 @@ struct FetchBlobRequestSigningPayload<'a> {
 }
 
 impl ReplicationRuntime {
-    pub(crate) fn new(config: &NodeReplicationConfig, node_id: &str) -> Result<Self, NodeError> {
+    pub fn new(config: &NodeReplicationConfig, node_id: &str) -> Result<Self, NodeError> {
         let mut runtime = Self::from_config(config, node_id)?;
         runtime.recover_local_commit(node_id)?;
         reconcile_latest_commit_head_indexes(config.root_dir.as_path())?;
@@ -492,8 +492,8 @@ impl ReplicationRuntime {
         Ok(runtime)
     }
 
-    #[cfg(test)]
-    pub(crate) fn build_local_commit_message(
+    #[doc(hidden)]
+    pub fn build_local_commit_message(
         &mut self,
         node_id: &str,
         world_id: &str,
@@ -517,7 +517,7 @@ impl ReplicationRuntime {
         clippy::too_many_arguments,
         reason = "Stable replication commit envelope seam mirrors the persisted commit and execution binding fields"
     )]
-    pub(crate) fn build_local_commit_message_with_checkpoint(
+    pub fn build_local_commit_message_with_checkpoint(
         &mut self,
         node_id: &str,
         world_id: &str,
@@ -630,7 +630,7 @@ impl ReplicationRuntime {
         Ok(Some(message))
     }
 
-    pub(crate) fn apply_remote_message(
+    pub fn apply_remote_message(
         &mut self,
         node_id: &str,
         world_id: &str,
@@ -664,7 +664,7 @@ impl ReplicationRuntime {
         self.persist_remote_guards()
     }
 
-    pub(crate) fn validate_remote_message_for_observe(
+    pub fn validate_remote_message_for_observe(
         &self,
         node_id: &str,
         world_id: &str,
@@ -678,7 +678,7 @@ impl ReplicationRuntime {
         Ok(true)
     }
 
-    pub(crate) fn validate_remote_message_for_apply(
+    pub fn validate_remote_message_for_apply(
         &self,
         node_id: &str,
         world_id: &str,
@@ -883,7 +883,7 @@ impl ReplicationRuntime {
         Ok(())
     }
 
-    pub(crate) fn latest_persisted_commit_height(&self, world_id: &str) -> Result<u64, NodeError> {
+    pub fn latest_persisted_commit_height(&self, world_id: &str) -> Result<u64, NodeError> {
         // A head query needs height metadata, not checkpoint-retention planning:
         // the latter reads and deserializes every historical hot payload.
         // The selected candidate is still loaded and validated below.
@@ -910,24 +910,17 @@ impl ReplicationRuntime {
         Ok(0)
     }
 
-    pub(crate) fn load_blob_by_hash(
-        &self,
-        content_hash: &str,
-    ) -> Result<Option<Vec<u8>>, NodeError> {
+    pub fn load_blob_by_hash(&self, content_hash: &str) -> Result<Option<Vec<u8>>, NodeError> {
         load_blob_from_root(self.config.root_dir.as_path(), content_hash)
     }
 
-    pub(crate) fn store_blob_by_hash(
-        &self,
-        content_hash: &str,
-        blob: &[u8],
-    ) -> Result<(), NodeError> {
+    pub fn store_blob_by_hash(&self, content_hash: &str, blob: &[u8]) -> Result<(), NodeError> {
         self.store
             .put(content_hash, blob)
             .map_err(distfs_error_to_node_error)
     }
 
-    pub(crate) fn build_fetch_commit_request(
+    pub fn build_fetch_commit_request(
         &self,
         world_id: &str,
         height: u64,
@@ -947,7 +940,7 @@ impl ReplicationRuntime {
         Ok(request)
     }
 
-    pub(crate) fn build_fetch_blob_request(
+    pub fn build_fetch_blob_request(
         &self,
         content_hash: &str,
     ) -> Result<FetchBlobRequest, NodeError> {

@@ -12,14 +12,12 @@ type ValidatedPosState = (
     u64,
 );
 
-pub(crate) fn validate_pos_config(pos_config: &NodePosConfig) -> Result<(), NodeError> {
+pub fn validate_pos_config(pos_config: &NodePosConfig) -> Result<(), NodeError> {
     let _ = validated_pos_state(pos_config)?;
     Ok(())
 }
 
-pub(crate) fn validated_pos_state(
-    pos_config: &NodePosConfig,
-) -> Result<ValidatedPosState, NodeError> {
+pub fn validated_pos_state(pos_config: &NodePosConfig) -> Result<ValidatedPosState, NodeError> {
     if pos_config.validators.is_empty() {
         return Err(NodeError::InvalidConfig {
             reason: "pos validators cannot be empty".to_string(),
@@ -183,10 +181,7 @@ pub(crate) fn validated_pos_state(
     ))
 }
 
-pub(crate) fn normalize_consensus_public_key_hex(
-    raw: &str,
-    field: &str,
-) -> Result<String, NodeError> {
+pub fn normalize_consensus_public_key_hex(raw: &str, field: &str) -> Result<String, NodeError> {
     let normalized = raw.trim();
     if normalized.is_empty() {
         return Err(NodeError::InvalidConfig {

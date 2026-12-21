@@ -82,14 +82,62 @@ impl fmt::Display for NodeError {
 impl std::error::Error for NodeError {}
 
 impl NodeError {
-    pub(crate) fn replication_reason(&self) -> Option<&str> {
+    pub fn replication_reason(&self) -> Option<&str> {
         match self {
             Self::Replication { reason } | Self::ReplicationNetwork { reason, .. } => Some(reason),
             _ => None,
         }
     }
 
-    pub(crate) fn is_fresh_observer_checkpoint_fallback_eligible(&self) -> bool {
+    pub fn is_fresh_observer_checkpoint_fallback_eligible(&self) -> bool {
         matches!(self, Self::ExecutionMismatchRollbackUnavailable { .. })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NodeConsensusProgressObserverError {
+    pub code: Option<String>,
+    pub message: String,
+}
+
+impl NodeConsensusProgressObserverError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            code: None,
+            message: message.into(),
+        }
+    }
+
+    pub fn coded(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: Some(code.into()),
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for NodeConsensusProgressObserverError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.message.as_str())
+    }
+}
+
+impl std::ops::Deref for NodeConsensusProgressObserverError {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        self.message.as_str()
+    }
+}
+
+impl From<String> for NodeConsensusProgressObserverError {
+    fn from(message: String) -> Self {
+        Self::new(message)
+    }
+}
+
+impl From<&str> for NodeConsensusProgressObserverError {
+    fn from(message: &str) -> Self {
+        Self::new(message)
     }
 }

@@ -12,7 +12,7 @@ use super::support::{distfs_error_to_node_error, sign_replication_message};
 use super::{GossipReplicationMessage, ReplicatedCommitPayload};
 
 impl ReplicationRuntime {
-    pub(crate) fn store_execution_checkpoint_bundle(
+    pub fn store_execution_checkpoint_bundle(
         &self,
         bundle: &NodeExecutionCheckpointBundle,
     ) -> Result<NodeExecutionCheckpointDescriptor, NodeError> {
@@ -47,7 +47,7 @@ impl ReplicationRuntime {
         Ok(descriptor)
     }
 
-    pub(crate) fn load_execution_checkpoint_bundle(
+    pub fn load_execution_checkpoint_bundle(
         &self,
         descriptor: &NodeExecutionCheckpointDescriptor,
     ) -> Result<Option<NodeExecutionCheckpointBundle>, NodeError> {
@@ -110,7 +110,7 @@ impl ReplicationRuntime {
         }))
     }
 
-    pub(crate) fn pin_execution_checkpoint_descriptor(
+    pub fn pin_execution_checkpoint_descriptor(
         &self,
         descriptor: &NodeExecutionCheckpointDescriptor,
     ) -> Result<(), NodeError> {
@@ -125,7 +125,7 @@ impl ReplicationRuntime {
         Ok(())
     }
 
-    pub(crate) fn attach_execution_checkpoint_descriptor_to_message(
+    pub fn attach_execution_checkpoint_descriptor_to_message(
         &mut self,
         local_node_id: &str,
         mut message: GossipReplicationMessage,

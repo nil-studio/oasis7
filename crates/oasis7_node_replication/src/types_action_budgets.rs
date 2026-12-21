@@ -1,7 +1,7 @@
 use crate::{NodeConfig, NodeError};
 
 impl NodeConfig {
-    pub(crate) fn consensus_memory_budget(&self) -> oasis7_proto::memory_budget::MemoryBudget {
+    pub fn consensus_memory_budget(&self) -> oasis7_proto::memory_budget::MemoryBudget {
         // Reserve capacity for the existing logical windows plus the bounded
         // V3 copy and per-action scratch. Only migrated allocations are charged
         // to this pool; the other queue/recovery owners follow in #8337.

@@ -296,11 +296,15 @@ fn pos_engine_rejects_gossiped_attestation_with_slot_window_and_epoch_mismatch()
 #[test]
 fn pos_engine_inbound_attestation_preserves_original_actions() {
     let validators = two_validators();
-    let config = NodeConfig::new("node-b", "world-gossip-retained-actions", NodeRole::Observer)
-        .expect("config")
-        .with_pos_validators(validators)
-        .expect("validators")
-        .with_auto_attest_all_validators(false);
+    let config = NodeConfig::new(
+        "node-b",
+        "world-gossip-retained-actions",
+        NodeRole::Observer,
+    )
+    .expect("config")
+    .with_pos_validators(validators)
+    .expect("validators")
+    .with_auto_attest_all_validators(false);
     let mut engine = PosNodeEngine::new(&config).expect("engine");
 
     let actions = vec![NodeConsensusAction::from_payload(1, "node-a", vec![1, 2, 3]).unwrap()];

@@ -18,17 +18,17 @@ const BFT_WAL_SCHEMA_VERSION: u32 = 4;
 const BFT_WAL_FILE: &str = "tendermint-v1.wal.cbor";
 const BFT_WAL_LOCK_FILE: &str = "tendermint-v1.wal.lock";
 const BFT_WAL_ANCHOR_FILE: &str = "tendermint-v1.anchor.cbor";
-pub(super) const BFT_WAL_PROTECTED_FILE: &str = "tendermint-v1.protected.cbor";
+pub const BFT_WAL_PROTECTED_FILE: &str = "tendermint-v1.protected.cbor";
 const BFT_WAL_PROTECTED_MARKER_FILE: &str = "tendermint-v1.protected-mode.cbor";
 
 #[path = "node_bft_wal/protected.rs"]
 mod protected;
 use protected::ProtectedWal;
 
-pub(super) type BftWalStateV1 = BftSigningJournalV1;
-pub(super) type BftWalEventV1 = BftSigningJournalEventV1;
+pub type BftWalStateV1 = BftSigningJournalV1;
+pub type BftWalEventV1 = BftSigningJournalEventV1;
 
-pub(super) struct BftWalStore {
+pub struct BftWalStore {
     directory: PathBuf,
     state: BftWalStateV1,
     local_validator_id: String,
@@ -42,7 +42,7 @@ impl BftWalStore {
     /// genesis schedule as the fixed identity anchor. The returned WAL state
     /// is untrusted until the caller has replayed complete commit history and
     /// calls `validate_schedule` with the derived schedule before signing.
-    pub(super) fn open_for_recovery(
+    pub fn open_for_recovery(
         directory: &Path,
         genesis_schedule: &BftHeightProposerScheduleV1,
         local_validator_id: &str,
@@ -65,7 +65,7 @@ impl BftWalStore {
         )
     }
 
-    pub(super) fn open(
+    pub fn open(
         directory: &Path,
         schedule: &BftHeightProposerScheduleV1,
         local_validator_id: &str,
@@ -155,11 +155,11 @@ impl BftWalStore {
         })
     }
 
-    pub(super) fn state(&self) -> &BftWalStateV1 {
+    pub fn state(&self) -> &BftWalStateV1 {
         &self.state
     }
 
-    pub(super) fn validate_schedule(
+    pub fn validate_schedule(
         &self,
         schedule: &BftHeightProposerScheduleV1,
     ) -> Result<(), NodeError> {
@@ -169,7 +169,7 @@ impl BftWalStore {
     /// Persist the first local clock sample used to initialize this height's
     /// phase timers. Recovery must reuse this value rather than restarting
     /// timeout windows from process startup time.
-    pub(super) fn ensure_height_started_at(&mut self, now_ms: i64) -> Result<i64, NodeError> {
+    pub fn ensure_height_started_at(&mut self, now_ms: i64) -> Result<i64, NodeError> {
         if self.protected.is_some() {
             return protected::start_height_timer(self);
         }
@@ -187,7 +187,7 @@ impl BftWalStore {
         Ok(now_ms)
     }
 
-    pub(super) fn append_event(&mut self, event: BftWalEventV1) -> Result<(), NodeError> {
+    pub fn append_event(&mut self, event: BftWalEventV1) -> Result<(), NodeError> {
         if matches!(
             &event,
             BftWalEventV1::Proposal { local: true, .. } | BftWalEventV1::Vote { local: true, .. }
@@ -211,7 +211,7 @@ impl BftWalStore {
         self.persist(next)
     }
 
-    pub(super) fn reserve_proposal_intent(
+    pub fn reserve_proposal_intent(
         &mut self,
         intent: BftProposalIntentV1,
     ) -> Result<(), NodeError> {
@@ -259,7 +259,7 @@ impl BftWalStore {
         self.persist(next)
     }
 
-    pub(super) fn append_local_proposal(
+    pub fn append_local_proposal(
         &mut self,
         intent: &BftProposalIntentV1,
         proposal: BftProposalV1,
@@ -329,7 +329,7 @@ impl BftWalStore {
         self.persist(next)
     }
 
-    pub(super) fn reserve_vote_intent(&mut self, intent: BftVoteIntentV1) -> Result<(), NodeError> {
+    pub fn reserve_vote_intent(&mut self, intent: BftVoteIntentV1) -> Result<(), NodeError> {
         if self.state.pending_commit.is_some() {
             return Err(NodeError::Consensus {
                 reason: "BFT WAL has a pending commit; vote signing is closed".into(),
@@ -369,7 +369,7 @@ impl BftWalStore {
         self.persist(next)
     }
 
-    pub(super) fn append_local_vote(
+    pub fn append_local_vote(
         &mut self,
         intent: &BftVoteIntentV1,
         vote: BftVoteV1,
@@ -432,7 +432,7 @@ impl BftWalStore {
         self.persist(next)
     }
 
-    pub(super) fn reserve_commit(
+    pub fn reserve_commit(
         &mut self,
         verified: &VerifiedBftCommitCertificateV1,
     ) -> Result<(), NodeError> {
@@ -452,7 +452,7 @@ impl BftWalStore {
         self.persist(next)
     }
 
-    pub(super) fn complete_commit(
+    pub fn complete_commit(
         &mut self,
         verified: &VerifiedBftCommitCertificateV1,
     ) -> Result<(), NodeError> {
@@ -472,7 +472,7 @@ impl BftWalStore {
     /// Reconcile the only safe crash window: the hook already committed the
     /// exact pending QC, and independent history replay proved its next-height
     /// schedule. Caller must not invoke this with a merely syntactic QC.
-    pub(super) fn complete_history_commit(
+    pub fn complete_history_commit(
         &mut self,
         verified: &VerifiedBftCommitCertificateV1,
     ) -> Result<(), NodeError> {
@@ -506,7 +506,7 @@ impl BftWalStore {
 }
 
 impl BftWalStore {
-    pub(super) fn open_protected_for_recovery(
+    pub fn open_protected_for_recovery(
         directory: &Path,
         genesis_schedule: &BftHeightProposerScheduleV1,
         binding: &oasis7_protected_bft::protected_bft::BftSignerBindingV1,
@@ -524,18 +524,18 @@ impl BftWalStore {
         )
     }
 
-    pub(super) fn protected_time_ms(&mut self) -> Result<Option<i64>, NodeError> {
+    pub fn protected_time_ms(&mut self) -> Result<Option<i64>, NodeError> {
         protected::protected_time_ms(self)
     }
 
-    pub(super) fn sign_reserved_proposal(
+    pub fn sign_reserved_proposal(
         &mut self,
         intent: &BftProposalIntentV1,
     ) -> Result<Option<(BftProposalV1, i64)>, NodeError> {
         protected::sign_reserved_proposal(self, intent)
     }
 
-    pub(super) fn sign_reserved_vote(
+    pub fn sign_reserved_vote(
         &mut self,
         intent: &BftVoteIntentV1,
     ) -> Result<Option<(BftVoteV1, i64)>, NodeError> {

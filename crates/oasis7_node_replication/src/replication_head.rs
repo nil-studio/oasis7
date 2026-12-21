@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct FetchHeadRequest {
+pub struct FetchHeadRequest {
     pub world_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ReplicationHeadSummary {
+pub struct ReplicationHeadSummary {
     pub world_id: String,
     pub height: u64,
     pub block_hash: String,
@@ -15,7 +15,7 @@ pub(crate) struct ReplicationHeadSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct FetchHeadResponse {
+pub struct FetchHeadResponse {
     pub found: bool,
     pub head: Option<ReplicationHeadSummary>,
 }

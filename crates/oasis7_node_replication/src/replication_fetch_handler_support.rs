@@ -10,17 +10,17 @@ use crate::replication::{
     GossipReplicationMessage, NodeReplicationConfig, ReplicationRuntime,
     load_latest_commit_head_index_height_from_root,
 };
-use crate::replication_state_reconcile::parse_replication_commit_payload;
+use crate::replication_commit_payload::parse_replication_commit_payload;
 use crate::{NodeError, REPLICATION_GAP_SYNC_MAX_HEIGHTS_PER_POLL};
 use crate::{network_bad_request, network_internal_error};
 use oasis7_proto::distributed::DistributedErrorCode;
 use oasis7_proto::distributed_net::{DistributedNetwork, NetworkRequestContext};
 use oasis7_proto::world_error::WorldError as ProtoWorldError;
 
-pub(super) const FETCH_BLOB_MAX_RESPONSE_BYTES: u64 =
+pub const FETCH_BLOB_MAX_RESPONSE_BYTES: u64 =
     oasis7_proto::distributed_net::FETCH_BLOB_MAX_RAW_CHUNK_BYTES as u64;
 
-pub(super) fn admit_fetch_commit_request(
+pub fn admit_fetch_commit_request(
     payload: &[u8],
     world_id: &str,
     replication: &NodeReplicationConfig,
@@ -39,7 +39,7 @@ pub(super) fn admit_fetch_commit_request(
     Ok(request)
 }
 
-pub(super) fn validated_fetch_blob_range(
+pub fn validated_fetch_blob_range(
     offset_bytes: Option<u64>,
     limit_bytes: Option<u64>,
 ) -> Result<(u64, usize), String> {
@@ -53,7 +53,7 @@ pub(super) fn validated_fetch_blob_range(
     Ok((offset, usize::try_from(limit).unwrap_or(usize::MAX)))
 }
 
-pub(super) fn register_fetch_blob_handler(
+pub fn register_fetch_blob_handler(
     network: std::sync::Arc<dyn DistributedNetwork<ProtoWorldError> + Send + Sync>,
     replication: &NodeReplicationConfig,
 ) -> Result<(), ProtoWorldError> {
@@ -116,7 +116,7 @@ pub(super) fn register_fetch_blob_handler(
     )
 }
 
-pub(super) fn attach_checkpoint_for_fetch_commit_if_boundary(
+pub fn attach_checkpoint_for_fetch_commit_if_boundary(
     message: Option<GossipReplicationMessage>,
     execution_hook: Option<&Arc<Mutex<Box<dyn NodeExecutionHook>>>>,
     root_dir: &Path,
@@ -168,10 +168,7 @@ pub(super) fn attach_checkpoint_for_fetch_commit_if_boundary(
         .map(Some)
 }
 
-pub(super) fn should_export_checkpoint_for_fetch_commit(
-    request_height: u64,
-    latest_height: u64,
-) -> bool {
+pub fn should_export_checkpoint_for_fetch_commit(request_height: u64, latest_height: u64) -> bool {
     request_height == latest_height
         || request_height.is_multiple_of(REPLICATION_GAP_SYNC_MAX_HEIGHTS_PER_POLL)
         || request_height.is_multiple_of(REPLICATION_GAP_SYNC_MAX_HEIGHTS_PER_POLL / 2)

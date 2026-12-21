@@ -35,7 +35,7 @@ impl Default for LatestCommitWorldInventory {
     }
 }
 
-pub(crate) fn load_latest_commit_message_from_root(
+pub fn load_latest_commit_message_from_root(
     root_dir: &Path,
     world_id: &str,
     _max_hot_commit_messages: usize,
@@ -66,7 +66,7 @@ pub(crate) fn load_latest_commit_message_from_root(
     Ok(Some(message))
 }
 
-pub(crate) fn load_latest_commit_head_index_height_from_root(
+pub fn load_latest_commit_head_index_height_from_root(
     root_dir: &Path,
     world_id: &str,
 ) -> Result<Option<u64>, NodeError> {
@@ -379,7 +379,7 @@ fn load_indexed_latest_commit_message(
     if message.signature_hex.is_some() || message.public_key_hex.is_some() {
         verify_replication_message_signature(&message)?;
     }
-    if let Some(payload) = crate::replication_state_reconcile::parse_replication_commit_payload(
+    if let Some(payload) = crate::replication_commit_payload::parse_replication_commit_payload(
         message.payload.as_slice(),
     ) && (payload.world_id != world_id || payload.height != index.height)
     {

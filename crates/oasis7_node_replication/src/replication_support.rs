@@ -2,12 +2,12 @@ use super::*;
 #[cfg(windows)]
 use std::os::windows::ffi::OsStrExt as _;
 
-pub(super) fn signing_key_from_hex(private_key_hex: &str) -> Result<SigningKey, NodeError> {
+pub fn signing_key_from_hex(private_key_hex: &str) -> Result<SigningKey, NodeError> {
     let private_key = decode_hex_array::<32>(private_key_hex, "replication private key")?;
     Ok(SigningKey::from_bytes(&private_key))
 }
 
-pub(super) fn normalize_replication_public_key_hex_for_config(
+pub fn normalize_replication_public_key_hex_for_config(
     raw: &str,
     field: &str,
 ) -> Result<String, NodeError> {
@@ -26,7 +26,7 @@ pub(super) fn normalize_replication_public_key_hex_for_config(
     Ok(hex::encode(key_bytes))
 }
 
-pub(super) fn normalize_replication_public_key_hex_for_request(
+pub fn normalize_replication_public_key_hex_for_request(
     raw: &str,
     field: &str,
 ) -> Result<String, NodeError> {
@@ -40,7 +40,7 @@ pub(super) fn normalize_replication_public_key_hex_for_request(
     Ok(hex::encode(key_bytes))
 }
 
-pub(super) fn sign_replication_message(
+pub fn sign_replication_message(
     message: &GossipReplicationMessage,
     signer: &ReplicationSigningKey,
 ) -> Result<String, NodeError> {
@@ -49,7 +49,7 @@ pub(super) fn sign_replication_message(
     Ok(hex::encode(signature.to_bytes()))
 }
 
-pub(crate) fn verify_replication_message_signature(
+pub fn verify_replication_message_signature(
     message: &GossipReplicationMessage,
 ) -> Result<(), NodeError> {
     let public_key_hex =
@@ -81,7 +81,7 @@ pub(crate) fn verify_replication_message_signature(
         })
 }
 
-pub(super) fn sign_fetch_commit_request(
+pub fn sign_fetch_commit_request(
     request: &FetchCommitRequest,
     signer: &ReplicationSigningKey,
 ) -> Result<String, NodeError> {
@@ -90,7 +90,7 @@ pub(super) fn sign_fetch_commit_request(
     Ok(hex::encode(signature.to_bytes()))
 }
 
-pub(super) fn sign_fetch_blob_request(
+pub fn sign_fetch_blob_request(
     request: &FetchBlobRequest,
     signer: &ReplicationSigningKey,
 ) -> Result<String, NodeError> {
@@ -99,7 +99,7 @@ pub(super) fn sign_fetch_blob_request(
     Ok(hex::encode(signature.to_bytes()))
 }
 
-pub(super) fn verify_signed_fetch_request(
+pub fn verify_signed_fetch_request(
     requester_public_key_hex: &str,
     requester_signature_hex: &str,
     payload: &[u8],
@@ -123,7 +123,7 @@ pub(super) fn verify_signed_fetch_request(
         })
 }
 
-pub(super) fn fetch_commit_request_signing_bytes(
+pub fn fetch_commit_request_signing_bytes(
     request: &FetchCommitRequest,
 ) -> Result<Vec<u8>, NodeError> {
     let payload = FetchCommitRequestSigningPayload {
@@ -137,9 +137,7 @@ pub(super) fn fetch_commit_request_signing_bytes(
     })
 }
 
-pub(super) fn fetch_blob_request_signing_bytes(
-    request: &FetchBlobRequest,
-) -> Result<Vec<u8>, NodeError> {
+pub fn fetch_blob_request_signing_bytes(request: &FetchBlobRequest) -> Result<Vec<u8>, NodeError> {
     let payload = FetchBlobRequestSigningPayload {
         version: REPLICATION_VERSION,
         content_hash: request.content_hash.as_str(),
@@ -150,7 +148,7 @@ pub(super) fn fetch_blob_request_signing_bytes(
     })
 }
 
-pub(crate) fn load_commit_message_from_root(
+pub fn load_commit_message_from_root(
     root_dir: &Path,
     world_id: &str,
     height: u64,
@@ -167,7 +165,7 @@ pub(crate) fn load_commit_message_from_root(
     Ok(Some(message))
 }
 
-pub(crate) fn load_commit_message_record_from_root(
+pub fn load_commit_message_record_from_root(
     root_dir: &Path,
     height: u64,
 ) -> Result<Option<GossipReplicationMessage>, NodeError> {
@@ -227,7 +225,7 @@ pub(crate) fn load_commit_message_record_from_root(
     Ok(Some(message))
 }
 
-pub(crate) fn load_blob_from_root(
+pub fn load_blob_from_root(
     root_dir: &Path,
     content_hash: &str,
 ) -> Result<Option<Vec<u8>>, NodeError> {
@@ -239,7 +237,7 @@ pub(crate) fn load_blob_from_root(
     }
 }
 
-pub(crate) fn load_blob_range_from_root(
+pub fn load_blob_range_from_root(
     root_dir: &Path,
     content_hash: &str,
     offset: u64,
@@ -253,7 +251,7 @@ pub(crate) fn load_blob_range_from_root(
     }
 }
 
-pub(super) fn load_json_or_default<T>(path: &Path) -> Result<T, NodeError>
+pub fn load_json_or_default<T>(path: &Path) -> Result<T, NodeError>
 where
     T: for<'de> Deserialize<'de> + Default,
 {
@@ -268,14 +266,14 @@ where
     })
 }
 
-pub(super) fn write_json_pretty<T: Serialize>(path: &Path, value: &T) -> Result<(), NodeError> {
+pub fn write_json_pretty<T: Serialize>(path: &Path, value: &T) -> Result<(), NodeError> {
     let bytes = serde_json::to_vec_pretty(value).map_err(|err| NodeError::Replication {
         reason: format!("serialize {} failed: {}", path.display(), err),
     })?;
     write_json_bytes_atomically(path, bytes.as_slice())
 }
 
-pub(super) fn write_json_compact<T: Serialize>(path: &Path, value: &T) -> Result<(), NodeError> {
+pub fn write_json_compact<T: Serialize>(path: &Path, value: &T) -> Result<(), NodeError> {
     let bytes = serde_json::to_vec(value).map_err(|err| NodeError::Replication {
         reason: format!("serialize {} failed: {}", path.display(), err),
     })?;
@@ -373,7 +371,7 @@ fn replace_file_atomically(tmp_path: &Path, path: &Path) -> Result<(), NodeError
     Ok(())
 }
 
-pub(super) fn distfs_error_to_node_error<E>(err: E) -> NodeError
+pub fn distfs_error_to_node_error<E>(err: E) -> NodeError
 where
     E: std::fmt::Debug,
 {
