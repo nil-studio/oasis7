@@ -103,12 +103,14 @@ mod tests {
 
     #[test]
     fn exhausted_control_revision_blocked_paths_pause_and_invalidate_connection() {
+        let mut server = ViewerRuntimeLiveServer::new(
+            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+                .with_auto_play_on_connect(true),
+        )
+        .unwrap();
         for runtime_failure in [false, true] {
-            let mut server = ViewerRuntimeLiveServer::new(
-                ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                    .with_auto_play_on_connect(true),
-            )
-            .unwrap();
+            server.auto_play_paused = false;
+            server.control_state = ControlStatePublisher::new(false).unwrap();
             let mut session = RuntimeLiveSession::new();
             session.negotiated_protocol.version = 2;
             session.negotiated_protocol.capabilities =

@@ -17,30 +17,29 @@ fn bind_agent_for_snapshot(server: &mut ViewerRuntimeLiveServer, agent_id: &str)
 #[test]
 fn compat_snapshot_quotes_complete_epoch_runway_and_advisory_threshold() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
+    let mut server =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .expect("runtime server");
+    let primary_agent_id = server
+        .world
+        .state()
+        .agents
+        .keys()
+        .next()
+        .cloned()
+        .expect("primary agent");
+    bind_agent_for_snapshot(&mut server, primary_agent_id.as_str());
+    server
+        .world
+        .set_governance_execution_policy(crate::runtime::GovernanceExecutionPolicy {
+            epoch_length_ticks: 1,
+            ..crate::runtime::GovernanceExecutionPolicy::default()
+        })
+        .expect("set governance policy");
     for (balance, expected_after, expected_runway, expected_warning, expected_action) in [
         (375, 50, 2, false, "compare_candidates_first"),
         (374, 49, 1, true, "wait_or_fund_first"),
     ] {
-        let mut server = ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(
-            WorldScenario::Minimal,
-        ))
-        .expect("runtime server");
-        let primary_agent_id = server
-            .world
-            .state()
-            .agents
-            .keys()
-            .next()
-            .cloned()
-            .expect("primary agent");
-        bind_agent_for_snapshot(&mut server, primary_agent_id.as_str());
-        server
-            .world
-            .set_governance_execution_policy(crate::runtime::GovernanceExecutionPolicy {
-                epoch_length_ticks: 1,
-                ..crate::runtime::GovernanceExecutionPolicy::default()
-            })
-            .expect("set governance policy");
         server
             .world
             .set_main_token_supply(crate::runtime::MainTokenSupplyState {
