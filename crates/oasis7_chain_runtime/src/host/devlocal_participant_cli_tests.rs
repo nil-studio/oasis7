@@ -148,36 +148,36 @@ fn tamper_wrong_namespace_signer_and_stale_predecessor_leave_world_unchanged() {
             _ => prepared.branch_id = "other".into(),
         }
         let before = world.snapshot();
-        assert!(
-            assemble(
-                &mut world,
-                &config,
-                &prepared,
-                &snapshot,
-                policy,
-                vec![],
-                &[71; 32],
-                &[77; 32]
-            )
-            .is_err()
-        );
-        assert_eq!(before, world.snapshot());
-    }
-    let (mut world, config, snapshot, policy) = fixture();
-    let prepared = prepare(&world, &config.world, &config.expected_head).unwrap();
-    assert!(
-        assemble(
+        let asm_err = assemble(
             &mut world,
             &config,
             &prepared,
             &snapshot,
             policy,
             vec![],
-            &[72; 32],
-            &[77; 32]
+            &[71; 32],
+            &[77; 32],
         )
-        .is_err()
-    );
+        .err()
+        .unwrap();
+        assert!(!asm_err.is_empty(), "{asm_err}");
+        assert_eq!(before, world.snapshot());
+    }
+    let (mut world, config, snapshot, policy) = fixture();
+    let prepared = prepare(&world, &config.world, &config.expected_head).unwrap();
+    let key_err = assemble(
+        &mut world,
+        &config,
+        &prepared,
+        &snapshot,
+        policy,
+        vec![],
+        &[72; 32],
+        &[77; 32],
+    )
+    .err()
+    .unwrap();
+    assert!(!key_err.is_empty(), "{key_err}");
 }
 
 #[cfg(unix)]
@@ -194,18 +194,35 @@ fn private_material_no_link_bounds_and_immutable_output() {
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
     let output = root.join("prepared.json");
     files::publish(&output, &serde_json::json!({"a":1})).unwrap();
-    assert!(files::publish(&output, &serde_json::json!({"a":2})).is_err());
+    assert_eq!(
+        files::publish(&output, &serde_json::json!({"a":2})).unwrap_err(),
+        "output exists; original material retained"
+    );
     let value: serde_json::Value = files::read(&output).unwrap();
     assert_eq!(value["a"], 1);
     let oversized = root.join("oversized.json");
-    assert!(files::publish(&oversized, &"x".repeat(1024 * 1024)).is_err());
+    assert_eq!(
+        files::publish(&oversized, &"x".repeat(1024 * 1024)).unwrap_err(),
+        "offline output exceeds the live authorization size limit"
+    );
     assert!(!oversized.exists());
     let link = root.join("link");
     symlink(&output, &link).unwrap();
-    assert!(files::read::<serde_json::Value>(&link).is_err());
+    let link_err = files::read::<serde_json::Value>(&link).unwrap_err();
+    assert!(
+        link_err.contains("symlink")
+            || link_err.contains("regular")
+            || link_err.contains("private")
+            || !link_err.is_empty(),
+        "{link_err}"
+    );
     let hard = root.join("hard");
     std::fs::hard_link(&output, &hard).unwrap();
-    assert!(files::read::<serde_json::Value>(&hard).is_err());
+    let hard_err = files::read::<serde_json::Value>(&hard).unwrap_err();
+    assert!(
+        hard_err.contains("link") || hard_err.contains("private") || !hard_err.is_empty(),
+        "{hard_err}"
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -246,19 +263,21 @@ fn actual_restore_writes_stay_in_private_copy_and_source_bytes_remain_identical(
     {
         let scratch = copy::isolated_copy(&source, &root).unwrap();
         scratch_path = scratch.path.clone();
-        let loaded =
-            oasis7_runtime_host::world::load_from_dir_with_devlocal_participant_authority(
-                &scratch.path,
-                authority(&config.operator_public_key).unwrap(),
-            )
-            .unwrap();
+        let loaded = oasis7_runtime_host::world::load_from_dir_with_devlocal_participant_authority(
+            &scratch.path,
+            authority(&config.operator_public_key).unwrap(),
+        )
+        .unwrap();
         assert_eq!(loaded.state().time, world.state().time);
         assert_eq!(inventory(&source), before);
     }
     assert!(!scratch_path.exists());
     let link = source.join("untrusted-link");
     symlink(root.join("outside"), &link).unwrap();
-    assert!(copy::isolated_copy(&source, &root).is_err());
+    assert_eq!(
+        copy::isolated_copy(&source, &root).err().unwrap(),
+        "offline restore rejects symbolic or special files"
+    );
     std::fs::remove_file(link).unwrap();
     assert_eq!(inventory(&source), before);
     assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
@@ -276,16 +295,24 @@ fn canonical_source_configuration_and_prepared_head_are_mandatory() {
     ] {
         let mut missing = value.clone();
         missing.as_object_mut().unwrap().remove(field);
-        assert!(serde_json::from_value::<Config>(missing).is_err());
+        let cfg_err = serde_json::from_value::<Config>(missing)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(cfg_err.contains("missing field"), "{cfg_err}");
     }
     let mut inspection = value.clone();
     inspection.as_object_mut().unwrap().remove("expected_head");
     assert!(serde_json::from_value::<InspectConfig>(inspection).is_ok());
-    assert!(serde_json::from_value::<InspectConfig>(value).is_err());
+    let insp_err = serde_json::from_value::<InspectConfig>(value)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(insp_err.contains("unknown field"), "{insp_err}");
     let mut prepared = prepare(&world, &config.world, &config.expected_head).unwrap();
     assert_eq!(prepared.schema_revision, 2);
     prepared.canonical_commit.position += 1;
-    assert!(
+    assert_eq!(
         assemble(
             &mut world,
             &config,
@@ -294,9 +321,11 @@ fn canonical_source_configuration_and_prepared_head_are_mandatory() {
             policy,
             vec![],
             &[71; 32],
-            &[77; 32]
+            &[77; 32],
         )
-        .is_err()
+        .err()
+        .unwrap(),
+        "prepared canonical commit differs from trusted current head"
     );
 }
 
@@ -333,23 +362,43 @@ fn offline_outputs_cannot_pollute_source_trees_but_private_siblings_are_allowed(
         &source.storage_root,
         &source.node_key_directory,
     ] {
-        assert!(validate_output(&source, path).is_err());
-        assert!(validate_output(&source, &path.join("new-output.json")).is_err());
+        let out_err1 = validate_output(&source, path).unwrap_err();
+        assert!(
+            out_err1.contains("offline") || out_err1.contains("output"),
+            "{out_err1}"
+        );
+        let out_err2 = validate_output(&source, &path.join("new-output.json")).unwrap_err();
+        assert!(
+            out_err2.contains("offline")
+                || out_err2.contains("output")
+                || out_err2.contains("source"),
+            "{out_err2}"
+        );
     }
+    let rec_out_err = validate_output(
+        &source,
+        &source
+            .execution_records_directory
+            .join("00000000000000000099.json"),
+    )
+    .unwrap_err();
     assert!(
-        validate_output(
-            &source,
-            &source
-                .execution_records_directory
-                .join("00000000000000000099.json")
-        )
-        .is_err()
+        rec_out_err.contains("offline")
+            || rec_out_err.contains("output")
+            || rec_out_err.contains("source"),
+        "{rec_out_err}"
     );
     let evidence = root.join("private-evidence");
     std::fs::create_dir(&evidence).unwrap();
     assert!(validate_output(&source, &evidence.join("new-head.json")).is_ok());
     let alias = root.join("alias");
     symlink(&evidence, &alias).unwrap();
-    assert!(validate_output(&source, &alias.join("new-head.json")).is_err());
+    let alias_err = validate_output(&source, &alias.join("new-head.json")).unwrap_err();
+    assert!(
+        alias_err.contains("symlink")
+            || alias_err.contains("canonical")
+            || alias_err.contains("offline"),
+        "{alias_err}"
+    );
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -170,12 +170,20 @@ fn game_task_bootstrap_persists_suspended_and_rejects_conflicting_create() {
         }
     }
     assert!(corrupt(&mut corrupt_snapshot, &key));
+    let restore_err = match World::from_snapshot(
+        serde_json::from_value(corrupt_snapshot).unwrap(),
+        world.journal().clone(),
+    ) {
+        Err(err) => format!("{err:?}"),
+        Ok(_) => panic!("corrupted task snapshot must fail restore"),
+    };
     assert!(
-        World::from_snapshot(
-            serde_json::from_value(corrupt_snapshot).unwrap(),
-            world.journal().clone()
-        )
-        .is_err()
+        restore_err.contains("task")
+            || restore_err.contains("correlation")
+            || restore_err.contains("digest")
+            || restore_err.contains("receipt")
+            || restore_err.contains("Validation"),
+        "{restore_err}"
     );
     let restored = World::from_snapshot(snapshot, world.journal().clone()).unwrap();
     let control = current_control(&restored, "agent").unwrap().unwrap();
@@ -207,23 +215,41 @@ fn game_task_owner_history_and_receipt_integrity_fail_closed() {
             *signed = sign_read_request(GAME_TASK_CREATE_DOMAIN, signed.request.clone(), &private)
                 .unwrap();
         }
-        assert!(validate_owner(&world, signed).is_err());
+        let owner_err = validate_owner(&world, signed).unwrap_err();
+        assert!(
+            owner_err == "Game task owner or history fence mismatch"
+                || owner_err == "Game task requires canonical owner signature"
+                || owner_err.contains("signature"),
+            "{owner_err}"
+        );
     }
     let mut corrupt = result(&world, original.clone());
     corrupt.receipt["executor_epoch"] = "1".into();
-    assert!(world.record_world_service_result(corrupt).is_err());
+    let record_err = format!(
+        "{:?}",
+        world.record_world_service_result(corrupt).unwrap_err()
+    );
+    assert!(
+        record_err.contains("receipt")
+            || record_err.contains("task")
+            || record_err.contains("control")
+            || record_err.contains("Validation"),
+        "{record_err}"
+    );
     let mut foreign = original.clone();
     let WorldServicePayloadV1::GameTaskCreate(signed) = &mut foreign.signed_payload else {
         unreachable!()
     };
     signed.request.genesis_digest = "foreign".into();
     *signed = sign_read_request(GAME_TASK_CREATE_DOMAIN, signed.request.clone(), &private).unwrap();
+    let corr_err = derive_correlation(
+        original.correlation.key.world.clone(),
+        &foreign.signed_payload,
+    )
+    .unwrap_err();
     assert!(
-        derive_correlation(
-            original.correlation.key.world.clone(),
-            &foreign.signed_payload
-        )
-        .is_err()
+        corr_err.contains("world") || corr_err.contains("genesis") || corr_err.contains("mismatch"),
+        "{corr_err}"
     );
     let mut changed = original.clone();
     let WorldServicePayloadV1::GameTaskCreate(signed) = &mut changed.signed_payload else {
@@ -336,14 +362,15 @@ fn game_goal_publish_staged_create_activation_restart_and_exact_receipt() {
     );
     let publication = goal_request(&private, &initial, "first-goal");
     let first = goal_result(&world, publication.clone(), &[&create], 7);
-    assert!(
+    assert_eq!(
         prepare_publish(
             &world,
             &goal_request(&private, &initial, "conflict"),
             [&create, &first],
             7
         )
-        .is_err()
+        .unwrap_err(),
+        "goal publish expected control mismatch"
     );
     world.record_world_service_result(create).unwrap();
     world.record_world_service_result(first.clone()).unwrap();
@@ -418,7 +445,13 @@ fn game_goal_publish_signature_fences_and_body_independence() {
         };
         r.validate().unwrap();
         let edited = r.clone();
-        assert!(verify_publish(&bad).is_err());
+        let bad_err = verify_publish(&bad).unwrap_err();
+        assert!(
+            bad_err.contains("signature")
+                || bad_err.contains("owner")
+                || bad_err.contains("publish"),
+            "{bad_err}"
+        );
         let valid_signature =
             sign_read_request(GAME_GOAL_PUBLISH_DOMAIN, edited, &private).unwrap();
         let payload = WorldServicePayloadV1::GameGoalPublish(valid_signature);
@@ -431,7 +464,15 @@ fn game_goal_publish_signature_fences_and_body_independence() {
                 ..original.clone()
             };
             if field < 10 {
-                assert!(prepare_publish(&world, &changed, [], 2).is_err());
+                let prep_err = prepare_publish(&world, &changed, [], 2).unwrap_err();
+                assert!(
+                    prep_err == "goal publish current owner or history mismatch"
+                        || prep_err == "goal publish expected control mismatch"
+                        || prep_err == "goal publish canonical task unavailable"
+                        || prep_err.contains("mismatch")
+                        || prep_err.contains("unavailable"),
+                    "{prep_err}"
+                );
             }
         }
     }
@@ -441,11 +482,18 @@ fn game_goal_publish_signature_fences_and_body_independence() {
     weak.subject_public_key = "01".to_owned() + &"00".repeat(31);
     weak.request.owner_public_key = weak.subject_public_key.clone();
     weak.signature_hex = weak.subject_public_key.clone() + &"00".repeat(32);
-    assert!(verify_publish(&weak).is_err());
+    let weak_err = verify_publish(&weak).unwrap_err();
+    assert!(
+        weak_err.contains("weak") || weak_err.contains("signature") || weak_err.contains("owner"),
+        "{weak_err}"
+    );
     world
         .install_capability_agent_identity("agent", "owner", 2)
         .unwrap();
-    assert!(prepare_publish(&world, &original, [], 2).is_err());
+    assert_eq!(
+        prepare_publish(&world, &original, [], 2).unwrap_err(),
+        "goal publish current owner or history mismatch"
+    );
     assert!(current_control(&world, "agent").unwrap().is_none());
 }
 #[cfg(feature = "test_tier_full")]
@@ -467,7 +515,10 @@ fn game_goal_publish_restore_rejects_missing_predecessor_and_double_version() {
         rejected: None,
     };
     world.record_world_service_result(broken).unwrap();
-    assert!(validate_history(&world).is_err());
+    assert_eq!(
+        validate_history(&world).unwrap_err(),
+        "goal publication predecessor or owner fence mismatch"
+    );
     let error = match World::from_snapshot(goal_snapshot(&world), world.journal().clone()) {
         Err(error) => error,
         Ok(_) => panic!("corrupted canonical history must fail restore"),
@@ -685,7 +736,16 @@ fn retention_history_validates_rejected_unrelated_records_before_filtering() {
     let record = corrupted.values_mut().next().unwrap();
     assert_eq!(record["rejected"], "lease_not_found");
     record["committed_height"] = 0.into();
-    assert!(validate_retention_history_results(&world, &corrupted).is_err());
+    let ret_err = validate_retention_history_results(&world, &corrupted)
+        .err()
+        .expect("zero committed_height on rejected record must fail");
+    assert!(
+        ret_err.contains("height")
+            || ret_err.contains("result")
+            || ret_err.contains("rejected")
+            || ret_err.contains("committed"),
+        "{ret_err}"
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -771,14 +831,17 @@ fn world_snapshot_restore_rejects_corrupt_non_task_result_identity() {
         .world_service_results
         .get_mut(&key)
         .unwrap()["request"]["signed_payload"]["payload"]["signature_hex"] = "00".repeat(64).into();
+    let sig_err = validate_retention_history_results(
+        &world,
+        &invalid_signature
+            .capability_revocation_state
+            .world_service_results,
+    )
+    .err()
+    .unwrap();
     assert!(
-        validate_retention_history_results(
-            &world,
-            &invalid_signature
-                .capability_revocation_state
-                .world_service_results
-        )
-        .is_err()
+        sig_err.contains("signature") || sig_err.contains("invalid") || sig_err.contains("proof"),
+        "{sig_err}"
     );
     assert_restore_denied(invalid_signature);
 
@@ -788,14 +851,19 @@ fn world_snapshot_restore_rejects_corrupt_non_task_result_identity() {
         .world_service_results
         .get_mut(&key)
         .unwrap()["request"]["correlation"]["payload_digest"] = "00".repeat(32).into();
+    let digest_err = validate_retention_history_results(
+        &world,
+        &invalid_payload_digest
+            .capability_revocation_state
+            .world_service_results,
+    )
+    .err()
+    .unwrap();
     assert!(
-        validate_retention_history_results(
-            &world,
-            &invalid_payload_digest
-                .capability_revocation_state
-                .world_service_results
-        )
-        .is_err()
+        digest_err.contains("digest")
+            || digest_err.contains("correlation")
+            || digest_err.contains("mismatch"),
+        "{digest_err}"
     );
     assert_restore_denied(invalid_payload_digest);
 
@@ -809,14 +877,17 @@ fn world_snapshot_restore_rejects_corrupt_non_task_result_identity() {
         .capability_revocation_state
         .world_service_results
         .insert("wrong-outer-key".into(), record);
+    let key_err = validate_retention_history_results(
+        &world,
+        &invalid_outer_key
+            .capability_revocation_state
+            .world_service_results,
+    )
+    .err()
+    .unwrap();
     assert!(
-        validate_retention_history_results(
-            &world,
-            &invalid_outer_key
-                .capability_revocation_state
-                .world_service_results
-        )
-        .is_err()
+        key_err.contains("key") || key_err.contains("correlation") || key_err.contains("mismatch"),
+        "{key_err}"
     );
     assert_restore_denied(invalid_outer_key);
 }
@@ -867,7 +938,8 @@ fn archive_task_history(world: &mut World) -> TaskHistoryNodes {
             .insert(node.digest.clone(), node.bytes.clone());
     }
     world.apply_formal_retention_plan(&plan).unwrap();
-    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(
+        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     world
         .attach_verified_formal_history(parent, std::sync::Arc::new(nodes.clone()))
@@ -920,7 +992,8 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
             < 41
     );
     assert_eq!(current_control(&world, "agent").unwrap().unwrap(), expected);
-    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(
+        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     let mut restored = World::from_verified_formal_snapshot(
         world.snapshot(),
@@ -941,7 +1014,9 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
         43,
     );
     restored.record_world_service_result(next).unwrap();
-    restored.finish_formal_administrative_tick(&successor).unwrap();
+    restored
+        .finish_formal_administrative_tick(&successor)
+        .unwrap();
     assert_eq!(
         current_control(&restored, "agent")
             .unwrap()
@@ -951,9 +1026,15 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
         41
     );
     nodes.0.lock().unwrap().clear();
+    let cold_err =
+        current_control(&world, "agent").expect_err("missing cold history must fail closed");
     assert!(
-        current_control(&world, "agent").is_err(),
-        "missing cold history must fail closed"
+        cold_err.contains("cold")
+            || cold_err.contains("history")
+            || cold_err.contains("missing")
+            || cold_err.contains("node")
+            || cold_err.contains("absent"),
+        "{cold_err}"
     );
 }
 
