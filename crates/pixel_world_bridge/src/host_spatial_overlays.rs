@@ -119,6 +119,7 @@ pub(super) fn project_gameplay(
     input: &Value,
     world: &Value,
     locations: &Map<String, Value>,
+    links: &[Value],
 ) -> (Vec<Value>, Vec<Value>) {
     let (gp, pg) = (
         obj(input, "gameplay"),
@@ -145,6 +146,13 @@ pub(super) fn project_gameplay(
                 .then(|| nonempty(f, "location_id").or_else(|| nonempty(f, "locationId")))?
         })
     };
+    let midpoint = |pa: &Value, pb: &Value| {
+        Some(json!({
+            "x_cm": 0.5 * (pa["x_cm"].as_f64()? + pb["x_cm"].as_f64()?),
+            "y_cm": 0.5 * (pa["y_cm"].as_f64()? + pb["y_cm"].as_f64()?),
+            "z_cm": 0.5 * (pa["z_cm"].as_f64()? + pb["z_cm"].as_f64()?),
+        }))
+    };
     let resolve_pos = |v: &Value, is_beacon: bool| {
         let anc = obj(v, "anchor");
         gp_point(obj(v, "pos"), world)
@@ -168,15 +176,24 @@ pub(super) fn project_gameplay(
                 )
             })
             .or_else(|| {
-                let (a, b) = (str_key(anc, "anchor_kind") == Some("logistics_edge"))
-                    .then(|| str_key(anc, "target")?.split_once("->"))
+                let target = (str_key(anc, "anchor_kind") == Some("logistics_edge"))
+                    .then(|| nonempty(anc, "target"))
                     .flatten()?;
-                let (pa, pb) = (loc_pt(Some(a))?, loc_pt(Some(b))?);
-                Some(json!({
-                    "x_cm": 0.5 * (pa["x_cm"].as_f64()? + pb["x_cm"].as_f64()?),
-                    "y_cm": 0.5 * (pa["y_cm"].as_f64()? + pb["y_cm"].as_f64()?),
-                    "z_cm": 0.5 * (pa["z_cm"].as_f64()? + pb["z_cm"].as_f64()?),
-                }))
+                if let Some(link) = links.iter().find(|l| {
+                    str_key(l, "id").is_some_and(|id| {
+                        id == target
+                            || id.strip_prefix("logistics_route:") == Some(target)
+                            || id.strip_prefix("route:") == Some(target)
+                    })
+                }) {
+                    let (pa, pb) = (
+                        gp_point(obj(link, "from"), world)?,
+                        gp_point(obj(link, "to"), world)?,
+                    );
+                    return midpoint(&pa, &pb);
+                }
+                let (a, b) = target.split_once("->")?;
+                midpoint(&loc_pt(Some(a))?, &loc_pt(Some(b))?)
             })
     };
     let cap = if str_key(input, "display_profile") == Some("world_view_v1") {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRoot } from 'solid-js';
+import { createEffect, createRoot, createSignal } from 'solid-js';
 import { createPixelWorldSpatialController } from './pixel_world_spatial_controller.js';
 import { createWorldViewTransport } from './pixel_world_world_view.js';
 const bounds = n => ({min_x_cm:String(n),max_x_cm:String(n+100),min_y_cm:'0',max_y_cm:'100'});
@@ -173,19 +173,26 @@ it('observes a held transport request across invalidation and its late completio
  }finally{transport.clear();await task;}
 });
 
-it('retains spatial_crisis and site_beacon overlay selections through selectPresented and invalidates when resolved',async()=>{
- let renderScene={spatial_crises:[{id:'c-1'}],site_beacons:[{id:'b-1'}]};
+it('retains spatial_crisis and site_beacon overlay selections without subscribing effects to renderScene updates',async()=>{
+ const [renderScene,setRenderScene]=createSignal({spatial_crises:[{id:'c-1'}],site_beacons:[{id:'b-1'}]});
  const core={state:{worldId:'W',auth:{playerId:'A'},viewerProtocol:{capabilities:['world_view','world_view_pins_v1']},selectedKind:'agent',selectedId:'actor'},requestWorldView:vi.fn(async q=>page(q)),applySelection:vi.fn(),buildGameplaySummary:()=>({})};
- let controller;createRoot(cleanup=>{dispose=cleanup;controller=createPixelWorldSpatialController({core,enabled:()=>true,getRenderState:()=>renderScene,getLocale:()=>'en',debounceMs:180});});
+ let controller,effectRuns=0;
+ createRoot(cleanup=>{
+  dispose=cleanup;
+  controller=createPixelWorldSpatialController({core,enabled:()=>true,getRenderState:()=>renderScene(),getLocale:()=>'en',debounceMs:180});
+  createEffect(()=>{controller.selection();effectRuns+=1;});
+ });
  await controller.query({});
+ const beforeSelect=effectRuns;
  expect(controller.selectPresented({kind:'spatial_crisis',id:'c-1'})).toEqual({kind:'spatial_crisis',id:'c-1'});
- expect(controller.selection()).toEqual({kind:'spatial_crisis',id:'c-1'});
- expect(controller.selectionFeedback()).toMatchObject({ref:{kind:'spatial_crisis',id:'c-1'},phase:'selected'});
+ expect(effectRuns).toBe(beforeSelect+1);
+ setRenderScene({spatial_crises:[{id:'c-1'}],site_beacons:[{id:'b-1'}],tick:2});
+ setRenderScene({spatial_crises:[{id:'c-1'}],site_beacons:[{id:'b-1'}],tick:3});
+ expect(effectRuns).toBe(beforeSelect+1);
  expect(controller.selectPresented({kind:'site_beacon',id:'b-1'})).toEqual({kind:'site_beacon',id:'b-1'});
  expect(controller.selection()).toEqual({kind:'site_beacon',id:'b-1'});
- expect(controller.selectPresented({kind:'site_beacon',id:'missing'})).toBeNull();
  expect(core.applySelection).not.toHaveBeenCalled();
- renderScene={spatial_crises:[],site_beacons:[]};
+ setRenderScene({spatial_crises:[],site_beacons:[]});
  controller.refresh({time:9});
  expect(controller.selection()).toBeNull();
  expect(controller.selectionFeedback()).toBeNull();

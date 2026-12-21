@@ -1051,8 +1051,6 @@ pub(crate) fn build_render_state(input: &Value) -> Value {
         _ => Value::Null,
     };
     let (industry_aggregates, world_events) = spatial_overlays::project(input, &world_bounds);
-    let (spatial_crises, site_beacons) =
-        spatial_overlays::project_gameplay(input, &world_bounds, &location_by_id);
     let links = if input.get("worldView").is_some() {
         spatial_routes::project(
             input,
@@ -1064,6 +1062,8 @@ pub(crate) fn build_render_state(input: &Value) -> Value {
     } else {
         relation_projection::build_pixel_world_links(&agents, &location_by_id)
     };
+    let (spatial_crises, site_beacons) =
+        spatial_overlays::project_gameplay(input, &world_bounds, &location_by_id, &links);
     let social_links = social_links::build_pixel_world_social_links(input, &agents, &locations);
     let anchor =
         resolve_selection_position(&selection, &agents, &locations, &module_visual_entities)

@@ -81,19 +81,28 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
   }
   const requestBinding = view => JSON.stringify([worldViewAuthorityKey(view),view?.source_cut,view?.request_generation]);
   const canonicalRef = ref => ref?.kind === 'module_visual' ? {kind:'factory',id:ref.id} : ref;
-  function hasGameplayOverlay(ref) {
+  function hasGameplayOverlay(ref, sceneOverride = undefined) {
     if (!isGameplayOverlayKind(ref?.kind) || typeof ref?.id !== 'string' || !ref.id) return false;
-    const scene = getRenderState?.();
-    const sceneRows = ref.kind === 'spatial_crisis' ? scene?.spatial_crises : scene?.site_beacons;
-    if (Array.isArray(sceneRows)) return sceneRows.some(v => v?.id === ref.id);
-    const gp = core.buildGameplaySummary?.(getLocale()) || {};
-    const pg = core.state.snapshot?.player_gameplay || {};
-    const rows = ref.kind === 'spatial_crisis'
-      ? (gp.visibleSpatialCrises ?? gp.visible_spatial_crises ?? pg.visible_spatial_crises)
-      : (gp.readableSiteBeacons ?? gp.readable_site_beacons ?? pg.readable_site_beacons);
-    const idKey = ref.kind === 'spatial_crisis' ? 'crisis_id' : 'beacon_id';
-    return Array.isArray(rows) && rows.some(v => (v?.[idKey] ?? v?.id) === ref.id
-      && !['resolved','expired','cancelled','closed'].includes(v?.phase ?? v?.status));
+    return untrack(() => {
+      const scene = sceneOverride === undefined ? getRenderState?.() : sceneOverride;
+      const sceneRows = ref.kind === 'spatial_crisis' ? scene?.spatial_crises : scene?.site_beacons;
+      if (Array.isArray(sceneRows)) return sceneRows.some(v => v?.id === ref.id);
+      const gp = core.buildGameplaySummary?.(getLocale()) || {};
+      const pg = core.state.snapshot?.player_gameplay || {};
+      const rows = ref.kind === 'spatial_crisis'
+        ? (gp.visibleSpatialCrises ?? gp.visible_spatial_crises ?? pg.visible_spatial_crises)
+        : (gp.readableSiteBeacons ?? gp.readable_site_beacons ?? pg.readable_site_beacons);
+      const idKey = ref.kind === 'spatial_crisis' ? 'crisis_id' : 'beacon_id';
+      return Array.isArray(rows) && rows.some(v => (v?.[idKey] ?? v?.id) === ref.id
+        && !['resolved','expired','cancelled','closed'].includes(v?.phase ?? v?.status));
+    });
+  }
+  function pruneGameplayOverlaySelection(sceneOverride = undefined) {
+    const selected = untrack(spatialSelection);
+    if (isGameplayOverlayKind(selected?.kind) && !hasGameplayOverlay(selected, sceneOverride)) {
+      setSpatialSelection(null);
+      if (isGameplayOverlayKind(untrack(selectionFeedback)?.ref?.kind)) setSelectionFeedback(null);
+    }
   }
   function proved(ref, view) {
     ref = canonicalRef(ref);
@@ -120,6 +129,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       feedbackAuthority = authority;setSelectionFeedback(null);
     }
     if (!pending) {
+      pruneGameplayOverlaySelection();
       if (selectionFeedback()?.phase === 'selected' && (disposed || pixelWorldScope(core.state) !== scope
         || selectedCoreKey !== coreKey() || next.error || next.stale
         || ((next.view || isGameplayOverlayKind(selectionFeedback().ref.kind)) && !proved(selectionFeedback().ref,next.view)))) setSelectionFeedback(null);
@@ -264,6 +274,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
     // never the previous scene's entity facts or coordinates.
     present(view, scene, presentedScope = scope) {
       presented = null;
+      if (scene) pruneGameplayOverlaySelection(scene);
       if (!view || !scene) {
         cancelPending();
         if (pendingOverview) cancelOverview('unavailable',true);
@@ -385,8 +396,10 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
     refresh(snapshot) {
       checkPending(state());
       checkOverview(state());
-      if (!snapshot || !enabled() || disposed) return;
+      if (!snapshot || disposed) return;
       if (spatialSelection() && selectedCoreKey !== coreKey()) setSpatialSelection(null);
+      pruneGameplayOverlaySelection();
+      if (!enabled()) return;
       const pinKey = JSON.stringify(pins());
       if (snapshot === lastSnapshot && pinKey === lastPins) return;
       lastSnapshot = snapshot;

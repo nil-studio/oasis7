@@ -84,7 +84,20 @@ function projectOnce(input, markerLimit) {
     else row.label = "";
     return row;
   };
-  const crisesOut = pick("spatial_crises").map(item=>capLabel(copy(item.get(),spatialCrisis),"kind"));
+  const crisisRoutes = new Set();
+  const withEdgePos = row => {
+    if (row.anchor?.anchor_kind === "logistics_edge" && typeof row.anchor.target === "string") {
+      crisisRoutes.add(row.anchor.target);
+      crisisRoutes.add(`logistics_route:${row.anchor.target}`);
+      crisisRoutes.add(`route:${row.anchor.target}`);
+      if (!source.worldView && !row.pos && !row.position) {
+        const mid = budget.edgeMidpoint(row.anchor.target);
+        if (mid) row.pos = copy(mid, position);
+      }
+    }
+    return row;
+  };
+  const crisesOut = pick("spatial_crises").map(item=>withEdgePos(capLabel(copy(item.get(),spatialCrisis),"kind")));
   const beaconsOut = pick("site_beacons").map(item=>capLabel(copy(item.get(),siteBeacon),"material_kind"));
   const hasCrises = (gpSource.visibleSpatialCrises ?? gpSource.visible_spatial_crises ?? pgSource.visible_spatial_crises) !== undefined;
   const hasBeacons = (gpSource.readableSiteBeacons ?? gpSource.readable_site_beacons ?? pgSource.readable_site_beacons) !== undefined;
@@ -93,6 +106,8 @@ function projectOnce(input, markerLimit) {
   const relationEndpoint = fields("kind id");
   const relations = raw(source.worldView?.relations) || [];
   if (!Array.isArray(relations) || relations.length > 10000) capacity();
+  const retainedRelations = source.worldView ? relations.filter(item=>budget.retained.has(`${item.from?.kind}:${item.from?.id}`) && budget.retained.has(`${item.to?.kind}:${item.to?.id}`)) : [];
+  if (crisisRoutes.size > 0) retainedRelations.sort((a,b)=>(crisisRoutes.has(b?.relation_id)?1:0)-(crisisRoutes.has(a?.relation_id)?1:0));
   const worldView = source.worldView ? {
     ...copy(source.worldView,fields("schema_version world_id scope_id source_cut request_generation completeness reorg_epoch source_frozen")),
     ...source.worldView.source_binding && {source_binding:copy(source.worldView.source_binding,{version:{
@@ -102,7 +117,7 @@ function projectOnce(input, markerLimit) {
     entities: budget.selected.filter(item=>["agents","locations","modules"].includes(item.group)).map(item=>copy(item.get(),{...fields("entity_id kind"),render_record:entity,provenance})),
     aggregates:pick("aggregates").map(item=>copy(item.get(),{...fields("aggregate_id label member_count"),position,bounds:fields("min_x_cm max_x_cm min_y_cm max_y_cm min_z_cm max_z_cm"),provenance})),
     events:pick("events").map(item=>copy(item.get(),{...fields("event_id source_class source_cut freshness label"),identity,feed_ref:identity,position})),
-    relations: copy(relations.filter(item=>budget.retained.has(`${item.from?.kind}:${item.from?.id}`) && budget.retained.has(`${item.to?.kind}:${item.to?.id}`)).slice(0,profile.markers),{...fields("relation_id kind source_class status freshness valid_at_source_cut label route_count"),from:relationEndpoint,to:relationEndpoint}),
+    relations: copy(retainedRelations.slice(0,profile.markers),{...fields("relation_id kind source_class status freshness valid_at_source_cut label route_count"),from:relationEndpoint,to:relationEndpoint}),
   } : null;
   const social = raw(model.social_edges) || {};
   const socialKeys = Object.keys(social).sort();
