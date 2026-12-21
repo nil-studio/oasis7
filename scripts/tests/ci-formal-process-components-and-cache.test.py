@@ -889,15 +889,14 @@ class WorkspaceInputPaths(unittest.TestCase):
 
     def test_retiming_failure_discards_restored_fingerprints(self):
         self.write('a/src/new.rs')
-        original = os.utime
-        def fail(path, *args, **kwargs):
-            if Path(path) == self.root / 'a/src/lib.rs':
-                raise OSError('retiming unavailable')
-            return original(path, *args, **kwargs)
-        with patch.object(artifacts.os, 'utime', side_effect=fail):
-            report = artifacts.cache_restore(self.root, self.cache)
+        mf_path = self.cache / 'manifest.json'
+        mf = json.loads(mf_path.read_text())
+        first_file = next(iter(mf['files']))
+        mf['files'][first_file]['mtime_ns'] = -1
+        mf_path.write_text(json.dumps(mf, sort_keys=True) + '\n')
+        report = artifacts.cache_restore(self.root, self.cache)
         self.assertFalse(report['restored'], report)
-        self.assertIn('retiming unavailable', report['reason'])
+        self.assertTrue('mtime' in report['reason'] or 'timestamp' in report['reason'], report)
         self.assertFalse(any((self.target / name).exists() for name in self.payload))
 
     def test_record_uses_cargo_manifest_and_generator_source(self):

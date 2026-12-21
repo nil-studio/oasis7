@@ -575,7 +575,7 @@ def _resolve_oasis7_ci_binary(
     tool_src = repo_root / "tools" / "oasis7-ci"
     if (tool_src / "Cargo.toml").is_file():
         tool_doc = tomllib.loads((tool_src / "Cargo.toml").read_text(encoding="utf-8"))
-        ci_ver = str((tool_doc.get("package") or {}).get("version") or "1.5.0")
+        ci_ver = str((tool_doc.get("package") or {}).get("version") or "1.6.0")
         staged_dir = Path(tempfile.mkdtemp(prefix="oasis7-ci-reconcile-bundle-"))
         atexit.register(shutil.rmtree, staged_dir, True)
         bundle_out = staged_dir / "oasis7-ci"

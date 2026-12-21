@@ -589,19 +589,13 @@ class MixedLibraryWorkspaceCache(WorkspaceCache):
 
         # 5. Mid-restore failure after copy cleans up both files and restored unit directories.
         self.checkout()
-        real_utime = artifacts.os.utime
-        calls = 0
-
-        def fail_during_source_refresh(path, *args, **kwargs):
-            nonlocal calls
-            if Path(path).is_relative_to(self.root) and not Path(path).is_relative_to(self.root / 'target'):
-                calls += 1
-                if calls >= 1:
-                    raise OSError('simulated source utime failure')
-            return real_utime(path, *args, **kwargs)
-
-        with patch.object(artifacts.os, 'utime', side_effect=fail_during_source_refresh):
-            report = artifacts.cache_restore(self.root, self.cache)
+        bad_mtime_cache = self.base / 'bad-mtime-cache'
+        shutil.copytree(self.cache, bad_mtime_cache)
+        mf = json.loads((bad_mtime_cache / 'manifest.json').read_text())
+        last_dir = sorted(mf['directories'])[-1]
+        mf['directories'][last_dir]['mtime_ns'] = -1
+        (bad_mtime_cache / 'manifest.json').write_text(json.dumps(mf, sort_keys=True) + '\n')
+        report = artifacts.cache_restore(self.root, bad_mtime_cache)
         self.assertFalse(report['restored'], report)
         self.assertFalse((self.root / 'target' / sample_file).exists())
         self.assertFalse((self.root / 'target' / sample_dir).exists())

@@ -270,7 +270,9 @@ jobs:
           fi
           if true; then
             oasis7_ci_prebuilt_bin=""
-            if [[ -x /opt/oasis7-ci/1.5.0/bin/oasis7-ci ]]; then
+            if [[ -x /opt/oasis7-ci/1.6.0/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.6.0/bin/oasis7-ci"
+            elif [[ -x /opt/oasis7-ci/1.5.0/bin/oasis7-ci ]]; then
               oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.5.0/bin/oasis7-ci"
             elif [[ -x /opt/oasis7-ci/1.4.0/bin/oasis7-ci ]]; then
               oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.4.0/bin/oasis7-ci"
@@ -1007,7 +1009,7 @@ jobs:
               raise ValueError('invalid ordinary dynamic partition capability')
           capability = 'ordinary_controls_in_rust_baseline_version'
           if capability in plan and (type(plan[capability]) is not int or plan[capability] != 1
-                  or type(plan.get('ordinary_artifact_partition_version')) is not int or plan['ordinary_artifact_partition_version'] not in (1, 2)
+                  or type(plan.get('ordinary_artifact_partition_version')) is not int or plan['ordinary_artifact_partition_version'] != 2
                   or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
                   or 'fast_execution_version' in plan or plan.get('ordinary_execution') == 'inline'
                   or plan.get('ordinary_clippy_group') != 'rust_baseline'
@@ -1198,7 +1200,7 @@ jobs:
         name: Resolve formal selection with conservative old-baseline fallback
         run: |
           set -euo pipefail
-          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.5.0/bin/oasis7-ci}"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.6.0/bin/oasis7-ci}"
           if [[ -x "$oasis7_ci_bin" && -f "$RUNNER_TEMP/ci-authority/lane_policy.json" ]]; then
             "$oasis7_ci_bin" execute-lane formal-plan \
               --lane-policy "$RUNNER_TEMP/ci-authority/lane_policy.json" \
@@ -1282,7 +1284,7 @@ jobs:
           TESTED_SHA: ${{ steps.select.outputs.tested_sha }}
         run: |
           set -euo pipefail
-          image_source=b3e45ebe600d07520c6bdbc615350f3d7ef27ae2
+          image_source=0dc9ea1c69c3d2da26ed14446721b68482adbc11
           compatible=false
           if [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] &&
              git cat-file -e "${image_source}^{commit}" 2>/dev/null &&
@@ -1853,7 +1855,7 @@ jobs:
           [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           git cat-file -e "${POLICY_SHA}:scripts/cargo-dev-architecture.json"
-          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.5.0/bin/oasis7-ci}"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.6.0/bin/oasis7-ci}"
           [[ -x "$oasis7_ci_bin" ]]
           "$oasis7_ci_bin" check-graph --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --architecture-rules scripts/cargo-dev-architecture.json --plan-file "$RUNNER_TEMP/selection.json"
       - name: Enforce trusted oasis7-ci workspace graph and obligation reconcile
@@ -1935,7 +1937,9 @@ jobs:
             )"
             if [[ "$reconcile_active" == "true" ]]; then
               trusted_bin=""
-              if [[ -f /opt/oasis7-ci/1.5.0/bin/oasis7-ci ]]; then
+              if [[ -f /opt/oasis7-ci/1.6.0/bin/oasis7-ci ]]; then
+                trusted_bin="/opt/oasis7-ci/1.6.0/bin/oasis7-ci"
+              elif [[ -f /opt/oasis7-ci/1.5.0/bin/oasis7-ci ]]; then
                 trusted_bin="/opt/oasis7-ci/1.5.0/bin/oasis7-ci"
               elif [[ -f /opt/oasis7-ci/1.4.0/bin/oasis7-ci ]]; then
                 trusted_bin="/opt/oasis7-ci/1.4.0/bin/oasis7-ci"
@@ -1979,7 +1983,7 @@ jobs:
           if [[ ! -s "$supplement" ]]; then
             echo '{"schema_version":1}' >"$supplement"
           fi
-          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.5.0/bin/oasis7-ci}"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.6.0/bin/oasis7-ci}"
           [[ -x "$oasis7_ci_bin" ]]
           env -u RUSTC_WRAPPER cargo fetch --locked
           if "$oasis7_ci_bin" check-graph --architecture-rules scripts/cargo-dev-architecture.json --architecture-supplement "$supplement" --plan-file "$RUNNER_TEMP/selection.json" --json >"$report"; then
@@ -2872,7 +2876,7 @@ jobs:
       (needs.select.outputs.run_oasis7_required == 'true' ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs"]'), matrix.partition) || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && (contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_runtime') || fromJSON(needs.select.outputs.plan).test_policy_changed != false))) && 50 || (contains(fromJSON('["runtime","integrations-0"]'), matrix.partition) && 30 || 16) }}
+    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || matrix.partition == 'all' || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && (contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_runtime') || fromJSON(needs.select.outputs.plan).test_policy_changed != false))) && 50 || 16 }}
     permissions:
       contents: read
       packages: read
@@ -2963,13 +2967,12 @@ jobs:
       - name: Install pinned Rust toolchains
         if: >-
           !(fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline' &&
-            ((matrix.partition == 'runtime') ||
-             (fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version == 2 &&
-              (matrix.partition == 'native-0' || matrix.partition == 'native-1' ||
-               matrix.partition == 'native-2' || matrix.partition == 'native-3') &&
-              join(fromJSON(needs.select.outputs.plan).oasis7_required_packages, ',') != '' &&
-              !contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_game_client') &&
-              !contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_wasm_materializer'))))
+            fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version == 2 &&
+            (matrix.partition == 'native-0' || matrix.partition == 'native-1' ||
+             matrix.partition == 'native-2' || matrix.partition == 'native-3') &&
+            join(fromJSON(needs.select.outputs.plan).oasis7_required_packages, ',') != '' &&
+            !contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_game_client') &&
+            !contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_wasm_materializer'))
         shell: bash
         env:
           NATIVE_CONTAINER: ${{ job.container.id != '' }}
@@ -2983,18 +2986,14 @@ jobs:
       - name: Stabilize Rust cache toolchains
         if: >-
           !(fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline' &&
-            (matrix.partition == 'runtime' || matrix.partition == 'component-libs' ||
-             matrix.partition == 'integrations-0' || matrix.partition == 'integrations-1' ||
-             matrix.partition == 'native-0' || matrix.partition == 'native-1' ||
+            (matrix.partition == 'native-0' || matrix.partition == 'native-1' ||
              matrix.partition == 'native-2' || matrix.partition == 'native-3'))
         shell: bash
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: >-
           !(fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline' &&
-            (matrix.partition == 'runtime' || matrix.partition == 'component-libs' ||
-             matrix.partition == 'integrations-0' || matrix.partition == 'integrations-1' ||
-             matrix.partition == 'native-0' || matrix.partition == 'native-1' ||
+            (matrix.partition == 'native-0' || matrix.partition == 'native-1' ||
              matrix.partition == 'native-2' || matrix.partition == 'native-3'))
         with:
           save-if: false
@@ -3034,30 +3033,30 @@ jobs:
           sudo -n --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,HTTP_PROXY,HTTPS_PROXY,ALL_PROXY,http_proxy,https_proxy,all_proxy,NO_PROXY,no_proxy,APT_CONFIG,RES_OPTIONS,LOCALDOMAIN,HOSTALIASES /usr/bin/python3 scripts/ci-apt-install.py --budget-seconds 600 --hosted-dns-recovery -- pkg-config libwayland-dev wayland-protocols libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libasound2-dev libudev-dev
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: >-
-          (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version != 1 && fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version != 2) &&
+          fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version != 2 &&
           (fromJSON(needs.select.outputs.plan).fast_execution_version != 1 || fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline')
         with:
           name: native-tests-${{ github.sha }}
           path: ${{ runner.temp }}
       - name: Unpack native executables preserving modes
         if: >-
-          (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version != 1 && fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version != 2) &&
+          fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version != 2 &&
           (fromJSON(needs.select.outputs.plan).fast_execution_version != 1 || fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline')
         run: |
           mkdir -p "$RUNNER_TEMP/native-tests"
           tar -C "$RUNNER_TEMP/native-tests" -xzf "$RUNNER_TEMP/native-tests.tar.gz"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2) && matrix.partition != 'controls'
+        if: fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2 && matrix.partition != 'controls'
         with:
           name: native-tests-common-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2) && matrix.partition != 'controls'
+        if: fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2 && matrix.partition != 'controls'
         with:
           name: native-tests-${{ matrix.partition }}-${{ github.sha }}
           path: ${{ runner.temp }}/ordinary-archives
       - name: Unpack exact ordinary consumption closure
-        if: (fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 1 || fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2) && matrix.partition != 'controls'
+        if: fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2 && matrix.partition != 'controls'
         shell: bash
         env:
           BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
@@ -3069,7 +3068,7 @@ jobs:
             --partition-archive "$RUNNER_TEMP/ordinary-archives/$ORDINARY_PARTITION.tar.gz" \
             --ordinary-partition "$ORDINARY_PARTITION" --bundle "$RUNNER_TEMP/native-tests"
       - name: Execute selected group
-        timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs"]'), matrix.partition) || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && (contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_runtime') || fromJSON(needs.select.outputs.plan).test_policy_changed != false))) && 47 || (contains(fromJSON('["runtime","integrations-0"]'), matrix.partition) && 27 || 13) }}
+        timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || matrix.partition == 'all' || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && (contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_runtime') || fromJSON(needs.select.outputs.plan).test_policy_changed != false))) && 47 || 13 }}
         shell: bash
         env:
           BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
@@ -3087,7 +3086,7 @@ jobs:
             echo "::error::Missing expected Tier-2 partition artifact $TIER2_PARTITION_ARTIFACT at $t2_file" >&2
             exit 1
           fi
-          if [[ -f "$t2_file" && -n "${OASIS7_CI_TEST_BUNDLE:-}" ]] && [[ "$ORDINARY_PARTITION" =~ ^(runtime|component-libs|integrations-[01]|native-[0-3])$ ]]; then
+          if [[ -f "$t2_file" && -n "${OASIS7_CI_TEST_BUNDLE:-}" ]] && [[ "$ORDINARY_PARTITION" =~ ^native-[0-3]$ ]]; then
             ci_py="$(bash ./scripts/find-python-with-module.sh tomllib)"
             "$ci_py" ./scripts/ci-test-artifacts.py required-args --repo-root "$GITHUB_WORKSPACE" \
               --plan "$RUNNER_TEMP/selection.json" --phase partition --ordinary-partition "$ORDINARY_PARTITION"
@@ -3293,7 +3292,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.5.0/bin/oasis7-ci}"
+          oasis7_ci_bin="${OASIS7_CI_BIN:-/opt/oasis7-ci/1.6.0/bin/oasis7-ci}"
           if [[ -x "$oasis7_ci_bin" && -f "$RUNNER_TEMP/ci-authority/lane_policy.json" ]]; then
             "$oasis7_ci_bin" execute-lane formal-plan \
               --lane-policy "$RUNNER_TEMP/ci-authority/lane_policy.json" \
@@ -5553,7 +5552,7 @@ jobs:
               raise ValueError('invalid ordinary dynamic partition capability')
           capability = 'ordinary_controls_in_rust_baseline_version'
           if capability in plan and (type(plan[capability]) is not int or plan[capability] != 1
-                  or type(plan.get('ordinary_artifact_partition_version')) is not int or plan['ordinary_artifact_partition_version'] not in (1, 2)
+                  or type(plan.get('ordinary_artifact_partition_version')) is not int or plan['ordinary_artifact_partition_version'] != 2
                   or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
                   or 'fast_execution_version' in plan or plan.get('ordinary_execution') == 'inline'
                   or plan.get('ordinary_clippy_group') != 'rust_baseline'
@@ -5731,7 +5730,7 @@ jobs:
                   if error.code not in (None, 0):
                       raise
           import subprocess, tempfile as _tf
-          oasis7_ci_bin = os.environ.get('OASIS7_CI_BIN') or '/opt/oasis7-ci/1.5.0/bin/oasis7-ci'
+          oasis7_ci_bin = os.environ.get('OASIS7_CI_BIN') or '/opt/oasis7-ci/1.6.0/bin/oasis7-ci'
           if os.path.isfile(oasis7_ci_bin) and os.access(oasis7_ci_bin, os.X_OK) and (authority / 'gate_policy.json').is_file():
               with _tf.NamedTemporaryFile('w', encoding='utf-8', dir=str(temp), prefix='full-needs.', delete=True) as nf:
                   nf.write(os.environ['NEEDS'])

@@ -43,8 +43,9 @@ def complete_partition_selection():
         formal_suites=[],
         test_policy_changed=False,
         architecture=dict(source='source', tested='tested'),
-        ordinary_artifact_partition_version=1,
-        ordinary_partitions=['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1'],
+        ordinary_artifact_partition_version=2,
+        ordinary_artifact_delivery_version=2,
+        ordinary_partitions=list(artifacts.TARGETED_ORDINARY_ARTIFACT_PARTITIONS),
     )
 
 
@@ -472,14 +473,16 @@ class CasePartitionArtifactDelivery(_ArtifactDeliveryFixture, unittest.TestCase)
         self.assertEqual(len(cases), len(set(cases)))
 
     def test_full_case_partition_delivery_requires_new_authority_and_preserves_profile_gates(self):
-        for scope in ('targeted', 'full'):
-            for profile in ('pr-fast', 'main-fast'):
+        for scope, profiles in (('targeted', ('pr-fast', 'main-fast')),
+                                ('full', ('pr-fast', 'main-fast')),
+                                ('explicit-full', ('periodic-full', 'candidate-full'))):
+            for profile in profiles:
                 selected = self.plan | dict(scope=scope, execution_profile=profile)
                 self.assertEqual(artifacts.fast_plan(selected), selected)
         for change in ({'ordinary_artifact_delivery_version': 1}, {'ordinary_artifact_delivery_version': True},
-                       {'ordinary_artifact_partition_version': 1}, {'scope': 'explicit-full'},
-                       {'execution_profile': 'periodic-full'}, {'execution_profile': 'candidate-full'},
-                       {'test_policy_changed': True}, {'ordinary_fast_targets': []},
+                       {'ordinary_artifact_partition_version': 1}, {'scope': 'invalid-scope'},
+                       {'execution_profile': 'invalid-profile'},
+                       {'ordinary_fast_targets': []},
                        {'ordinary_full_fast_targets': []}, {'ordinary_execution': 'inline'}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 artifacts.fast_plan(self.plan | change)

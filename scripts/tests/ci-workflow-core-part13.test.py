@@ -102,8 +102,8 @@ def project_selection(directory, plan=None, select_job=None):
 
 def large_transport_plan():
     return dict(scope='targeted', test_policy_changed=False, execution_profile='pr-fast', fast_plan_version=1,
-        fast_execution_version=1, ordinary_execution='artifact', ordinary_artifact_delivery_version=1,
-        ordinary_artifact_partition_version=1, oasis7_required_packages=['oasis7_runtime'],
+        fast_execution_version=1, ordinary_execution='artifact', ordinary_artifact_delivery_version=2,
+        ordinary_artifact_partition_version=2, oasis7_required_packages=['oasis7_runtime'],
         custody_execution_version=1, custody_node_shards=[0, 1, 2, 3], python_control_contract_version=1,
         groups=['baseline', 'workspace_support'], source_sha='a' * 40, tested_sha='b' * 40,
         policy_sha='c' * 40, check_inventory_version=1, fast_plan_exceptions=['preserve every exception'],
@@ -230,7 +230,10 @@ class WorkflowCorePart13(unittest.TestCase):
                 src, dst = ROOT / rel, repo / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else dst.write_bytes(src.read_bytes())
-            (repo / 'Cargo.toml').write_text('[workspace]\nmembers = []\nresolver = "2"\n', encoding='utf-8')
+            (repo / 'Cargo.toml').write_text('[workspace]\nmembers = ["crates/oasis7_runtime"]\nresolver = "2"\n', encoding='utf-8')
+            (repo / 'crates/oasis7_runtime/src').mkdir(parents=True, exist_ok=True)
+            (repo / 'crates/oasis7_runtime/Cargo.toml').write_text('[package]\nname = "oasis7_runtime"\nversion = "0.1.0"\nedition = "2024"\n', encoding='utf-8')
+            (repo / 'crates/oasis7_runtime/src/lib.rs').write_text('pub fn ok() {}\n', encoding='utf-8')
             (repo / 'Cargo.lock').write_text('version = 3\n', encoding='utf-8')
         if policy_config is not None:
             (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(policy_config))
@@ -847,7 +850,7 @@ class RustArchitectureSplitTests(unittest.TestCase):
         name = 'Record Rust architecture execution context'
         self.assertEqual(workflow_step_script(baseline, name), workflow_step_script(architecture, name))
         self.assertIn('--rust-baseline-phase checks', baseline)
-        self.assertIn('ci-rust-build-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c',
+        self.assertIn('ci-rust-build-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1',
                       architecture)
         self.assertIn('save-if: false', architecture)
         script = workflow_step_script(architecture, 'Execute selected architecture profiles')

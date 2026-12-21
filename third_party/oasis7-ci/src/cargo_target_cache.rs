@@ -1,452 +1,28 @@
 //! Cargo `target/` fingerprint cache recording (`target-record`) and shared
-//! dep-info / SHA-256 / path-validation utilities for `target-restore`.
+//! dep-info / SHA-256 / path-validation utilities for `target-restore` and `target-stage`.
 //!
 //! Implements schema-v2 JSON/directory compatibility with strict symlink,
-//! traversal, and source-input mutation checks using `std` only (`R1`, `R2`).
+//! traversal, source-input mutation checks, multi-core hashing, and sibling
+//! temp-dir atomic swaps using `std` only (`R1`, `R2`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
-use std::fs::{self, File, FileTimes, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-use std::path::{Component, Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use crate::cache_archive::cargo_target_restore::validate_and_rewrite_dep_info;
 use crate::json_lite::{JsonValue, parse_json_strict};
-use crate::sha256::Sha256;
 use crate::toml_lite::{TomlValue, parse_toml};
 use crate::workspace_cache::to_python_sorted_json;
 
 pub const CACHE_SCHEMA: i64 = 2;
 pub const DEFAULT_TARGET_CACHE_MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
-pub const CACHE_LIBRARY_KINDS: &[&str] = &[
-    "lib",
-    "rlib",
-    "dylib",
-    "cdylib",
-    "staticlib",
-    "proc-macro",
-];
+pub const CACHE_LIBRARY_KINDS: &[&str] =
+    &["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileMeta {
-    pub bytes: u64,
-    pub mode: u32,
-    pub mtime_ns: i64,
-    pub dev: u64,
-    pub ino: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecordedFile {
-    pub bytes: u64,
-    pub mode: u32,
-    pub mtime_ns: i64,
-    pub sha256: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DirMeta {
-    pub mode: u32,
-    pub mtime_ns: i64,
-}
-
-pub fn now_epoch_ns() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
-}
-
-pub fn is_hex16(s: &str) -> bool {
-    s.len() == 16 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-pub fn is_hex64(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-pub fn metadata_mtime_ns(meta: &fs::Metadata) -> i64 {
-    meta.modified()
-        .ok()
-        .and_then(|st| st.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
-}
-
-pub fn set_mtime_ns(path: &Path, mtime_ns: i64) -> Result<(), String> {
-    let ns = u64::try_from(mtime_ns).map_err(|_| "invalid negative mtime_ns".to_string())?;
-    let st = UNIX_EPOCH + Duration::from_nanos(ns);
-    let times = FileTimes::new().set_modified(st);
-    let f = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-        .or_else(|_| OpenOptions::new().read(true).open(path))
-        .map_err(|e| format!("cannot open '{}' to set mtime: {e}", path.display()))?;
-    f.set_times(times)
-        .map_err(|e| format!("cannot set mtime on '{}': {e}", path.display()))
-}
-
-pub fn set_dir_mtime_ns(path: &Path, mtime_ns: i64) -> Result<(), String> {
-    let ns = u64::try_from(mtime_ns).map_err(|_| "invalid negative mtime_ns".to_string())?;
-    let secs = (ns / 1_000_000_000) as i64;
-    let nsecs = (ns % 1_000_000_000) as i64;
-    let f = File::open(path)
-        .map_err(|e| format!("cannot open dir '{}' to set mtime: {e}", path.display()))?;
-    let st = UNIX_EPOCH + Duration::new(secs as u64, nsecs as u32);
-    let times = FileTimes::new().set_modified(st);
-    f.set_times(times)
-        .map_err(|e| format!("cannot set dir mtime on '{}': {e}", path.display()))
-}
-
-pub fn path_to_posix(path: &Path) -> String {
-    let mut parts = Vec::new();
-    for comp in path.components() {
-        match comp {
-            Component::RootDir => parts.push(String::new()),
-            Component::CurDir => {}
-            Component::ParentDir => parts.push("..".to_string()),
-            Component::Normal(s) => parts.push(s.to_string_lossy().into_owned()),
-            Component::Prefix(p) => parts.push(p.as_os_str().to_string_lossy().into_owned()),
-        }
-    }
-    if parts.is_empty() {
-        ".".to_string()
-    } else if parts.len() == 1 && parts[0].is_empty() {
-        "/".to_string()
-    } else {
-        parts.join("/")
-    }
-}
-
-pub fn validate_cache_path(root: &Path, name: &str) -> Result<PathBuf, String> {
-    if name.is_empty() || name == "." || name.contains('\\') || name.contains('\0') {
-        return Err("invalid cache path".to_string());
-    }
-    if name.starts_with('/') || name.ends_with('/') {
-        return Err("invalid cache path".to_string());
-    }
-    let parts: Vec<&str> = name.split('/').collect();
-    if parts
-        .iter()
-        .any(|p| p.is_empty() || *p == "." || *p == "..")
-    {
-        return Err("invalid cache path".to_string());
-    }
-    let mut cur = root.to_path_buf();
-    for part in parts {
-        cur.push(part);
-        if let Ok(meta) = fs::symlink_metadata(&cur)
-            && meta.file_type().is_symlink()
-        {
-            return Err("cache paths must not contain symlinks".to_string());
-        }
-    }
-    Ok(cur)
-}
-
-pub fn file_sha256_hex(path: &Path) -> Result<String, String> {
-    let mut f =
-        File::open(path).map_err(|e| format!("cannot open '{}': {e}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
-    loop {
-        let n = f
-            .read(&mut buf)
-            .map_err(|e| format!("read error on '{}': {e}", path.display()))?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(64);
-    for b in digest {
-        let _ = write!(hex, "{b:02x}");
-    }
-    Ok(hex)
-}
-
-pub type WalkTreeMaps = (BTreeMap<String, FileMeta>, BTreeMap<String, FileMeta>);
-
-pub fn walk_tree(
-    root: &Path,
-    excluded: &[&str],
-    excluded_paths: &BTreeSet<String>,
-) -> Result<WalkTreeMaps, String> {
-    let root_meta = fs::symlink_metadata(root)
-        .map_err(|_| "cache tree must be an existing directory, not a symlink".to_string())?;
-    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
-        return Err("cache tree must be an existing directory, not a symlink".to_string());
-    }
-    let mut files = BTreeMap::new();
-    let mut dirs = BTreeMap::new();
-    walk_recursive(
-        root,
-        root,
-        true,
-        excluded,
-        excluded_paths,
-        &mut files,
-        &mut dirs,
-    )?;
-    Ok((files, dirs))
-}
-
-fn walk_recursive(
-    root: &Path,
-    cur: &Path,
-    is_top: bool,
-    excluded: &[&str],
-    excluded_paths: &BTreeSet<String>,
-    files: &mut BTreeMap<String, FileMeta>,
-    dirs: &mut BTreeMap<String, FileMeta>,
-) -> Result<(), String> {
-    let entries =
-        fs::read_dir(cur).map_err(|e| format!("cannot read dir '{}': {e}", cur.display()))?;
-    let mut names = Vec::new();
-    for ent in entries {
-        let ent = ent.map_err(|e| format!("dir entry error in '{}': {e}", cur.display()))?;
-        let name = ent
-            .file_name()
-            .into_string()
-            .map_err(|_| format!("non-UTF-8 entry in '{}'", cur.display()))?;
-        if is_top && excluded.contains(&name.as_str()) {
-            continue;
-        }
-        names.push(name);
-    }
-    names.sort();
-    for name in names {
-        let full = cur.join(&name);
-        let rel = full
-            .strip_prefix(root)
-            .map_err(|_| "walk prefix mismatch".to_string())?;
-        let rel_str = path_to_posix(rel);
-        let meta = fs::symlink_metadata(&full)
-            .map_err(|e| format!("cannot stat '{}': {e}", full.display()))?;
-        if excluded_paths.contains(&rel_str) {
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                return Err("managed Cargo output must be a real directory".to_string());
-            }
-            continue;
-        }
-        let fm = FileMeta {
-            bytes: meta.len(),
-            mode: meta.permissions().mode() & 0o777,
-            mtime_ns: metadata_mtime_ns(&meta),
-            dev: meta.dev(),
-            ino: meta.ino(),
-        };
-        if meta.file_type().is_symlink() {
-            return Err(format!(
-                "cache tree contains a symlink or non-regular input: {rel_str}"
-            ));
-        } else if meta.file_type().is_file() {
-            files.insert(rel_str, fm);
-        } else if meta.file_type().is_dir() {
-            dirs.insert(rel_str, fm);
-            walk_recursive(root, &full, false, excluded, excluded_paths, files, dirs)?;
-        } else {
-            return Err(format!(
-                "cache tree contains a symlink or non-regular input: {rel_str}"
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub fn snapshot_inputs(
-    root: &Path,
-    excluded_paths: &BTreeSet<String>,
-) -> Result<BTreeMap<String, RecordedFile>, String> {
-    let (files, _) = walk_tree(root, &[".git", "target"], excluded_paths)?;
-    let mut out = BTreeMap::new();
-    for (name, meta) in files {
-        let sha256 = file_sha256_hex(&root.join(&name))?;
-        out.insert(
-            name,
-            RecordedFile {
-                bytes: meta.bytes,
-                mode: meta.mode,
-                mtime_ns: meta.mtime_ns,
-                sha256,
-            },
-        );
-    }
-    Ok(out)
-}
-
-pub fn validate_cache_location(cache: &Path, root: &Path, target: &Path) -> Result<PathBuf, String> {
-    if let Ok(meta) = fs::symlink_metadata(cache)
-        && meta.file_type().is_symlink()
-    {
-        return Err("cache staging directory is a symlink".to_string());
-    }
-    let abs = if cache.is_absolute() {
-        cache.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .map_err(|e| format!("cannot get cwd: {e}"))?
-            .join(cache)
-    };
-    let resolved = abs
-        .canonicalize()
-        .unwrap_or_else(|_| normalize_abs_path(&abs));
-    for forbidden in [root, target] {
-        if resolved.starts_with(forbidden) || forbidden.starts_with(&resolved) {
-            return Err("cache staging must be outside checkout and target".to_string());
-        }
-    }
-    Ok(resolved)
-}
-
-fn normalize_abs_path(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in p.components() {
-        match comp {
-            Component::Prefix(x) => out.push(x.as_os_str()),
-            Component::RootDir => out.push(comp.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::Normal(x) => out.push(x),
-        }
-    }
-    out
-}
-
-pub fn compute_sizes(files: &BTreeMap<String, FileMeta>) -> (u64, u64, BTreeMap<String, u64>) {
-    let mut seen = BTreeSet::new();
-    let mut raw_bytes = 0u64;
-    let mut unique_bytes = 0u64;
-    let mut by_cat: BTreeMap<String, u64> = BTreeMap::new();
-    for (name, info) in files {
-        raw_bytes = raw_bytes.saturating_add(info.bytes);
-        if seen.insert((info.dev, info.ino)) {
-            unique_bytes = unique_bytes.saturating_add(info.bytes);
-        }
-        let parts: Vec<&str> = name.split('/').collect();
-        let mut cat = if parts.len() > 2 {
-            format!("{}/{}", parts[0], parts[1])
-        } else {
-            format!("{}/public", parts[0])
-        };
-        if parts.len() > 2 && parts[1] == "deps" {
-            let ext = Path::new(name)
-                .extension()
-                .and_then(|s| s.to_str())
-                .filter(|s| !s.is_empty())
-                .unwrap_or("executable");
-            cat.push('/');
-            cat.push_str(ext);
-        }
-        *by_cat.entry(cat).or_insert(0) += info.bytes;
-    }
-    (raw_bytes, unique_bytes, by_cat)
-}
-
-pub fn copy_cache_tree(
-    source: &Path,
-    dest: &Path,
-    files: &BTreeMap<String, RecordedFile>,
-    dirs: &BTreeMap<String, DirMeta>,
-    consume_source: bool,
-    inodes_src: &BTreeMap<String, (u64, u64)>,
-) -> Result<(), String> {
-    let mut written: Vec<PathBuf> = Vec::new();
-    let mut copied_inodes: BTreeMap<(u64, u64), PathBuf> = BTreeMap::new();
-    let res: Result<(), String> = (|| {
-        for name in dirs.keys() {
-            let d = validate_cache_path(dest, name)?;
-            fs::create_dir_all(&d)
-                .map_err(|e| format!("cannot create dir '{}': {e}", d.display()))?;
-        }
-        for (name, meta) in files {
-            let src_p = validate_cache_path(source, name)?;
-            let dst_p = validate_cache_path(dest, name)?;
-            if let Some(parent) = dst_p.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|e| format!("cannot create parent '{}': {e}", parent.display()))?;
-            }
-            if dst_p.exists() {
-                fs::remove_file(&dst_p)
-                    .map_err(|e| format!("cannot replace '{}': {e}", dst_p.display()))?;
-            }
-            written.push(dst_p.clone());
-            let id = inodes_src.get(name).copied();
-            if let Some(key) = id
-                && let Some(prev) = copied_inodes.get(&key)
-            {
-                fs::hard_link(prev, &dst_p)
-                    .map_err(|e| format!("cannot hardlink '{}': {e}", dst_p.display()))?;
-            } else {
-                if consume_source {
-                    if fs::rename(&src_p, &dst_p).is_err() {
-                        fs::copy(&src_p, &dst_p)
-                            .map_err(|e| format!("cannot copy '{}': {e}", src_p.display()))?;
-                    }
-                } else {
-                    fs::copy(&src_p, &dst_p)
-                        .map_err(|e| format!("cannot copy '{}': {e}", src_p.display()))?;
-                }
-                if let Some(key) = id {
-                    copied_inodes.insert(key, dst_p.clone());
-                }
-            }
-            fs::set_permissions(&dst_p, fs::Permissions::from_mode(meta.mode))
-                .map_err(|e| format!("cannot chmod '{}': {e}", dst_p.display()))?;
-            set_mtime_ns(&dst_p, meta.mtime_ns)?;
-        }
-        let mut dir_names: Vec<&String> = dirs.keys().collect();
-        dir_names.sort_by_key(|n| std::cmp::Reverse(n.split('/').count()));
-        for name in dir_names {
-            let meta = &dirs[name];
-            let d = validate_cache_path(dest, name)?;
-            fs::set_permissions(&d, fs::Permissions::from_mode(meta.mode))
-                .map_err(|e| format!("cannot chmod dir '{}': {e}", d.display()))?;
-            set_dir_mtime_ns(&d, meta.mtime_ns)?;
-        }
-        Ok(())
-    })();
-    if res.is_err() {
-        for p in written {
-            let _ = fs::remove_file(p);
-        }
-    }
-    res
-}
-
-fn match_unit_hash_suffix(file_name: &str, target_name: &str) -> Option<String> {
-    for prefix in [format!("lib{target_name}-"), format!("{target_name}-")] {
-        if let Some(rest) = file_name.strip_prefix(&prefix)
-            && rest.len() >= 16
-            && is_hex16(&rest[..16])
-        {
-            let tail = &rest[16..];
-            if tail.is_empty() || tail.starts_with('.') {
-                return Some(rest[..16].to_string());
-            }
-        }
-    }
-    None
-}
-
-fn relative_to_target(root: &Path, target: &Path, raw: &str) -> Result<String, String> {
-    let p = Path::new(raw);
-    let alias = root.join("target");
-    let rel = if let Ok(r) = p.strip_prefix(&alias) {
-        r
-    } else if let Ok(r) = p.strip_prefix(target) {
-        r
-    } else {
-        return Err(format!("Cargo artifact outside target dir: {raw}"));
-    };
-    let name = path_to_posix(rel);
-    validate_cache_path(target, &name)?;
-    Ok(name)
-}
+pub use crate::cargo_target_fs::*;
 
 struct UnhashedLib {
     package: String,
@@ -531,7 +107,9 @@ impl RecordState {
                 .filter_map(|v| v.as_str().map(str::to_string))
                 .collect();
             let owners = self.input_owners.entry(manifest_name.clone()).or_default();
-            if kinds.iter().any(|k| k == "custom-build" || k == "proc-macro")
+            if kinds
+                .iter()
+                .any(|k| k == "custom-build" || k == "proc-macro")
                 && let Some(src_raw) = target_obj.get("src_path").and_then(JsonValue::as_str)
                 && let Ok(src_rel) = Path::new(src_raw).strip_prefix(&self.root)
             {
@@ -549,8 +127,10 @@ impl RecordState {
                 .unwrap_or(false);
             if self.selection == "libraries" {
                 let is_build = kinds.iter().any(|k| k == "custom-build");
-                let all_lib =
-                    !kinds.is_empty() && kinds.iter().all(|k| CACHE_LIBRARY_KINDS.contains(&k.as_str()));
+                let all_lib = !kinds.is_empty()
+                    && kinds
+                        .iter()
+                        .all(|k| CACHE_LIBRARY_KINDS.contains(&k.as_str()));
                 if !is_build && (profile_test || !all_lib) {
                     return Ok(());
                 }
@@ -648,7 +228,9 @@ impl RecordState {
                             && obj
                                 .get("executable")
                                 .and_then(JsonValue::as_str)
-                                .and_then(|ex| relative_to_target(&self.root, &self.target, ex).ok())
+                                .and_then(|ex| {
+                                    relative_to_target(&self.root, &self.target, ex).ok()
+                                })
                                 .as_deref()
                                 == Some(filenames[0].as_str());
                         for ent in entries.flatten() {
@@ -669,7 +251,8 @@ impl RecordState {
                                 && cname == format!("{target_name}-{uh}")
                                 && cm.len() == pm.len()
                             {
-                                let fp = format!("{prof}/.fingerprint/{package}-{uh}/bin-{target_name}");
+                                let fp =
+                                    format!("{prof}/.fingerprint/{package}-{uh}/bin-{target_name}");
                                 if validate_cache_path(&self.target, &fp)
                                     .map(|p| p.is_file())
                                     .unwrap_or(false)
@@ -690,7 +273,9 @@ impl RecordState {
                 }
                 if hashed.is_empty()
                     && !profile_test
-                    && kinds.iter().all(|k| CACHE_LIBRARY_KINDS.contains(&k.as_str()))
+                    && kinds
+                        .iter()
+                        .all(|k| CACHE_LIBRARY_KINDS.contains(&k.as_str()))
                     && kinds.iter().any(|k| k == "dylib" || k == "cdylib")
                 {
                     let prof = Path::new(&filenames[0])
@@ -734,15 +319,18 @@ impl RecordState {
                 if let Ok(entries) = fs::read_dir(&deps_dir) {
                     for ent in entries.flatten() {
                         let cname = ent.file_name().to_string_lossy().into_owned();
-                        if match_unit_hash_suffix(&cname, &target_name).as_deref() == Some(uh.as_str()) {
-                            self.files
-                                .insert(format!("{prof}/deps/{cname}"));
+                        if match_unit_hash_suffix(&cname, &target_name).as_deref()
+                            == Some(uh.as_str())
+                        {
+                            self.files.insert(format!("{prof}/deps/{cname}"));
                         }
                     }
                 }
                 for name in &filenames {
                     let p = Path::new(name);
-                    if p.parent().and_then(|pp| pp.file_name()).and_then(|s| s.to_str())
+                    if p.parent()
+                        .and_then(|pp| pp.file_name())
+                        .and_then(|s| s.to_str())
                         != Some("deps")
                     {
                         let dep_p = p.with_extension("d");
@@ -796,12 +384,13 @@ impl RecordState {
     fn finish_unhashed(&mut self) -> Result<(), String> {
         let entries: Vec<UnhashedLib> = std::mem::take(&mut self.unhashed).into_values().collect();
         for entry in entries {
-            let fp_root = validate_cache_path(&self.target, &format!("{}/.fingerprint", entry.profile))?;
+            let fp_root =
+                validate_cache_path(&self.target, &format!("{}/.fingerprint", entry.profile))?;
             let deps_root = validate_cache_path(&self.target, &format!("{}/deps", entry.profile))?;
             let marker = format!("lib-{}", entry.name);
             let mut candidates = Vec::new();
-            for ent in fs::read_dir(&fp_root)
-                .map_err(|e| format!("cannot read fingerprint dir: {e}"))?
+            for ent in
+                fs::read_dir(&fp_root).map_err(|e| format!("cannot read fingerprint dir: {e}"))?
             {
                 let ent = ent.map_err(|e| format!("fingerprint entry error: {e}"))?;
                 let cname = ent.file_name().to_string_lossy().into_owned();
@@ -849,9 +438,10 @@ impl RecordState {
                     ));
                 }
             }
-            let meta_text = fs::read_to_string(
-                validate_cache_path(&self.target, &format!("{dir_rel}/{marker}.json"))?,
-            )
+            let meta_text = fs::read_to_string(validate_cache_path(
+                &self.target,
+                &format!("{dir_rel}/{marker}.json"),
+            )?)
             .map_err(|e| format!("cannot read fingerprint json: {e}"))?;
             let meta_json = parse_json_strict(&meta_text)?;
             let feats_str = meta_json
@@ -926,7 +516,10 @@ pub fn recorded_files_to_json(map: &BTreeMap<String, RecordedFile>) -> JsonValue
     let mut obj = BTreeMap::new();
     for (k, v) in map {
         let mut em = BTreeMap::new();
-        em.insert("bytes".to_string(), JsonValue::Int(i64::try_from(v.bytes).unwrap_or(i64::MAX)));
+        em.insert(
+            "bytes".to_string(),
+            JsonValue::Int(i64::try_from(v.bytes).unwrap_or(i64::MAX)),
+        );
         em.insert("mode".to_string(), JsonValue::Int(i64::from(v.mode)));
         em.insert("mtime_ns".to_string(), JsonValue::Int(v.mtime_ns));
         em.insert("sha256".to_string(), JsonValue::Str(v.sha256.clone()));
@@ -990,7 +583,8 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
 
     let mut state = RecordState::new(&root, &selection, excluded_dirs)?;
     let reader: Box<dyn BufRead> = if let Some(mp) = messages_path {
-        let f = File::open(&mp).map_err(|e| format!("cannot open messages '{}': {e}", mp.display()))?;
+        let f =
+            File::open(&mp).map_err(|e| format!("cannot open messages '{}': {e}", mp.display()))?;
         Box::new(BufReader::new(f))
     } else {
         Box::new(BufReader::new(std::io::stdin()))
@@ -1057,19 +651,49 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
     let eligible = raw_bytes > 0 && raw_bytes <= max_bytes;
 
     let mut report = BTreeMap::new();
-    report.insert("selection".to_string(), JsonValue::Str(state.selection.clone()));
-    report.insert("max_bytes".to_string(), JsonValue::Int(i64::try_from(max_bytes).unwrap_or(i64::MAX)));
+    report.insert(
+        "selection".to_string(),
+        JsonValue::Str(state.selection.clone()),
+    );
+    report.insert(
+        "max_bytes".to_string(),
+        JsonValue::Int(i64::try_from(max_bytes).unwrap_or(i64::MAX)),
+    );
     report.insert("measure_only".to_string(), JsonValue::Bool(measure_only));
-    report.insert("raw_bytes".to_string(), JsonValue::Int(i64::try_from(raw_bytes).unwrap_or(i64::MAX)));
-    report.insert("unique_bytes".to_string(), JsonValue::Int(i64::try_from(unique_bytes).unwrap_or(i64::MAX)));
-    report.insert("target_raw_bytes".to_string(), JsonValue::Int(i64::try_from(target_raw).unwrap_or(i64::MAX)));
-    report.insert("target_unique_bytes".to_string(), JsonValue::Int(i64::try_from(target_unique).unwrap_or(i64::MAX)));
-    report.insert("local_packages".to_string(), JsonValue::Int(state.packages.len() as i64));
-    report.insert("cargo_unit_directories".to_string(), JsonValue::Int(state.dirs.len() as i64));
-    report.insert("file_count".to_string(), JsonValue::Int(selected_files.len() as i64));
+    report.insert(
+        "raw_bytes".to_string(),
+        JsonValue::Int(i64::try_from(raw_bytes).unwrap_or(i64::MAX)),
+    );
+    report.insert(
+        "unique_bytes".to_string(),
+        JsonValue::Int(i64::try_from(unique_bytes).unwrap_or(i64::MAX)),
+    );
+    report.insert(
+        "target_raw_bytes".to_string(),
+        JsonValue::Int(i64::try_from(target_raw).unwrap_or(i64::MAX)),
+    );
+    report.insert(
+        "target_unique_bytes".to_string(),
+        JsonValue::Int(i64::try_from(target_unique).unwrap_or(i64::MAX)),
+    );
+    report.insert(
+        "local_packages".to_string(),
+        JsonValue::Int(state.packages.len() as i64),
+    );
+    report.insert(
+        "cargo_unit_directories".to_string(),
+        JsonValue::Int(state.dirs.len() as i64),
+    );
+    report.insert(
+        "file_count".to_string(),
+        JsonValue::Int(selected_files.len() as i64),
+    );
     report.insert("eligible".to_string(), JsonValue::Bool(eligible));
     report.insert("bytes_by_category".to_string(), u64_map_to_json(&by_cat));
-    report.insert("target_bytes_by_category".to_string(), u64_map_to_json(&target_cats));
+    report.insert(
+        "target_bytes_by_category".to_string(),
+        u64_map_to_json(&target_cats),
+    );
 
     if measure_only {
         report.insert("save".to_string(), JsonValue::Bool(false));
@@ -1089,31 +713,11 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
     }
 
     let root_str = path_to_posix(&state.root);
-    let mut rec_files = BTreeMap::new();
-    let mut inodes_src = BTreeMap::new();
     let now_ns = now_epoch_ns();
-    for (name, fm) in &sel_file_metas {
+    for fm in sel_file_metas.values() {
         if fm.mtime_ns >= now_ns {
             return Err("future cache timestamp".to_string());
         }
-        let fp = validate_cache_path(&state.target, name)?;
-        if !cargo_roots.is_empty()
-            && name.ends_with(".d")
-            && let Ok(text) = fs::read_to_string(&fp)
-        {
-            let _ = validate_and_rewrite_dep_info(&text, &root_str, &root_str, &cargo_roots)?;
-        }
-        let sha = file_sha256_hex(&fp)?;
-        rec_files.insert(
-            name.clone(),
-            RecordedFile {
-                bytes: fm.bytes,
-                mode: fm.mode,
-                mtime_ns: fm.mtime_ns,
-                sha256: sha,
-            },
-        );
-        inodes_src.insert(name.clone(), (fm.dev, fm.ino));
     }
     for dm in dirs_meta.values() {
         if dm.mtime_ns >= now_ns {
@@ -1126,52 +730,97 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
         }
     }
 
-    if cache_abs.exists() {
-        fs::remove_dir_all(&cache_abs)
-            .map_err(|e| format!("cannot clear cache dir '{}': {e}", cache_abs.display()))?;
-    }
-    fs::create_dir_all(&cache_abs)
-        .map_err(|e| format!("cannot create cache dir '{}': {e}", cache_abs.display()))?;
-    copy_cache_tree(
-        &state.target,
-        &cache_abs.join("target"),
-        &rec_files,
-        &dirs_meta,
-        false,
-        &inodes_src,
-    )?;
+    let sel_entries: Vec<(&String, &FileMeta)> = sel_file_metas.iter().collect();
+    let jobs = if sel_entries.len() >= 4 { None } else { Some(1) };
+    let hashed = parallel_map_try(&sel_entries, jobs, |(name, fm)| {
+        let fp = validate_cache_path(&state.target, name)?;
+        if !cargo_roots.is_empty()
+            && name.ends_with(".d")
+            && let Ok(text) = fs::read_to_string(&fp)
+        {
+            let _ = validate_and_rewrite_dep_info(&text, &root_str, &root_str, &cargo_roots)?;
+        }
+        let sha = file_sha256_hex(&fp)?;
+        Ok((
+            (*name).clone(),
+            RecordedFile {
+                bytes: fm.bytes,
+                mode: fm.mode,
+                mtime_ns: fm.mtime_ns,
+                sha256: sha,
+            },
+            (fm.dev, fm.ino),
+        ))
+    })?;
 
-    if snapshot_inputs(&state.root, &state.excluded_dirs)? != state.inputs {
-        return Err("source inputs changed while staging".to_string());
+    let mut rec_files = BTreeMap::new();
+    let mut inodes_src = BTreeMap::new();
+    for (name, rec, ino) in hashed {
+        rec_files.insert(name.clone(), rec);
+        inodes_src.insert(name, ino);
     }
 
-    let mut manifest = BTreeMap::new();
-    manifest.insert("schema_version".to_string(), JsonValue::Int(CACHE_SCHEMA));
-    manifest.insert("checkout".to_string(), JsonValue::Str(root_str));
-    manifest.insert("target".to_string(), JsonValue::Str(path_to_posix(&state.target)));
-    manifest.insert("inputs".to_string(), recorded_files_to_json(&state.inputs));
-    manifest.insert("files".to_string(), recorded_files_to_json(&rec_files));
-    manifest.insert("directories".to_string(), dirs_to_json(&dirs_meta));
-    let mut owners_obj = BTreeMap::new();
-    for (k, v) in &state.input_owners {
-        owners_obj.insert(
-            k.clone(),
-            JsonValue::Array(v.iter().cloned().map(JsonValue::Str).collect()),
-        );
-    }
-    manifest.insert("input_owners".to_string(), JsonValue::Object(owners_obj));
-    if !state.excluded_dirs.is_empty() {
+    let stage_dir = create_sibling_temp_dir(&cache_abs, "record")?;
+    let stage_res = (|| -> Result<(), String> {
+        copy_cache_tree(
+            &state.target,
+            &stage_dir.join("target"),
+            &rec_files,
+            &dirs_meta,
+            false,
+            &inodes_src,
+        )?;
+
+        if snapshot_inputs(&state.root, &state.excluded_dirs)? != state.inputs {
+            return Err("source inputs changed while staging".to_string());
+        }
+
+        let mut manifest = BTreeMap::new();
+        manifest.insert("schema_version".to_string(), JsonValue::Int(CACHE_SCHEMA));
+        manifest.insert("checkout".to_string(), JsonValue::Str(root_str));
         manifest.insert(
-            "excluded_dirs".to_string(),
-            JsonValue::Array(state.excluded_dirs.iter().cloned().map(JsonValue::Str).collect()),
+            "target".to_string(),
+            JsonValue::Str(path_to_posix(&state.target)),
         );
-    }
+        manifest.insert("inputs".to_string(), recorded_files_to_json(&state.inputs));
+        manifest.insert("files".to_string(), recorded_files_to_json(&rec_files));
+        manifest.insert("directories".to_string(), dirs_to_json(&dirs_meta));
+        let mut owners_obj = BTreeMap::new();
+        for (k, v) in &state.input_owners {
+            owners_obj.insert(
+                k.clone(),
+                JsonValue::Array(v.iter().cloned().map(JsonValue::Str).collect()),
+            );
+        }
+        manifest.insert("input_owners".to_string(), JsonValue::Object(owners_obj));
+        if !state.excluded_dirs.is_empty() {
+            manifest.insert(
+                "excluded_dirs".to_string(),
+                JsonValue::Array(
+                    state
+                        .excluded_dirs
+                        .iter()
+                        .cloned()
+                        .map(JsonValue::Str)
+                        .collect(),
+                ),
+            );
+        }
 
-    let manifest_bytes = format!("{}\n", to_python_sorted_json(&JsonValue::Object(manifest)));
-    let mut mf = File::create(cache_abs.join("manifest.json"))
-        .map_err(|e| format!("cannot write manifest.json: {e}"))?;
-    mf.write_all(manifest_bytes.as_bytes())
-        .map_err(|e| format!("cannot write manifest.json: {e}"))?;
+        let manifest_bytes = format!("{}\n", to_python_sorted_json(&JsonValue::Object(manifest)));
+        let mut mf = File::create(stage_dir.join("manifest.json"))
+            .map_err(|e| format!("cannot write manifest.json: {e}"))?;
+        mf.write_all(manifest_bytes.as_bytes())
+            .and_then(|()| mf.flush())
+            .map_err(|e| format!("cannot write manifest.json: {e}"))?;
+
+        atomic_swap_staged_dir(&stage_dir, &cache_abs)
+    })();
+
+    if let Err(err) = stage_res {
+        let _ = fs::remove_dir_all(&stage_dir);
+        return Err(err);
+    }
 
     report.insert("save".to_string(), JsonValue::Bool(true));
     report.insert("elapsed_seconds".to_string(), elapsed_json(&started));
@@ -1179,10 +828,13 @@ pub fn run_target_record(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn u64_map_to_json(m: &BTreeMap<String, u64>) -> JsonValue {
+pub(crate) fn u64_map_to_json(m: &BTreeMap<String, u64>) -> JsonValue {
     let mut obj = BTreeMap::new();
     for (k, v) in m {
-        obj.insert(k.clone(), JsonValue::Int(i64::try_from(*v).unwrap_or(i64::MAX)));
+        obj.insert(
+            k.clone(),
+            JsonValue::Int(i64::try_from(*v).unwrap_or(i64::MAX)),
+        );
     }
     JsonValue::Object(obj)
 }

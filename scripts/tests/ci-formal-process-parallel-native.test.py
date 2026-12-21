@@ -217,16 +217,13 @@ class ParallelNativeExecution(unittest.TestCase):
         for version in (2,):
             selected = inline_selection() | dict(
                 scope='full', ordinary_artifact_partition_version=version,
-                ordinary_partitions=['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1'])
+                ordinary_artifact_delivery_version=2,
+                ordinary_partitions=list(artifacts.TARGETED_ORDINARY_ARTIFACT_PARTITIONS))
             selected.pop('fast_execution_version')
             selected.pop('ordinary_execution')
-            partition = 'integrations-0'
-            if version == 2:
-                selected.pop('ordinary_fast_targets')
-                selected['oasis7_required_packages'].append(artifacts._PRIMARY_RUNTIME_PACKAGE)
-                selected.update(ordinary_artifact_delivery_version=2,
-                                ordinary_partitions=list(artifacts.TARGETED_ORDINARY_ARTIFACT_PARTITIONS))
-                partition = next(name for name in selected['ordinary_partitions'] if name != 'controls')
+            selected.pop('ordinary_fast_targets')
+            selected['oasis7_required_packages'].append(artifacts._PRIMARY_RUNTIME_PACKAGE)
+            partition = next(name for name in selected['ordinary_partitions'] if name != 'controls')
             definitions = [
                 ('launcher', 'oasis7_launcher_backend', 'oasis7_game_launcher', 343),
                 ('world', 'oasis7_world_state', 'incremental_world_suite', 65),

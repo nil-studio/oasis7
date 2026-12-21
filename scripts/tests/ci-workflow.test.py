@@ -100,8 +100,8 @@ def project_selection(directory, plan=None):
 
 def large_transport_plan():
     return dict(scope='targeted', execution_profile='pr-fast', fast_plan_version=1,
-        fast_execution_version=1, ordinary_execution='artifact', ordinary_artifact_delivery_version=1,
-        ordinary_artifact_partition_version=1, oasis7_required_packages=['oasis7_runtime'],
+        fast_execution_version=1, ordinary_execution='artifact', ordinary_artifact_delivery_version=2,
+        ordinary_artifact_partition_version=2, oasis7_required_packages=['oasis7_runtime'],
         custody_execution_version=1, custody_node_shards=[0, 1, 2, 3], python_control_contract_version=1,
         groups=['baseline', 'workspace_support'], source_sha='a' * 40, tested_sha='b' * 40,
         policy_sha='c' * 40, check_inventory_version=1, fast_plan_exceptions=['preserve every exception'],

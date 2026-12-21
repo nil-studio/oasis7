@@ -103,7 +103,7 @@ def _policy_ci_version(*roots: Path) -> str:
                 continue
             if isinstance(ver, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", ver):
                 return ver
-    return "1.5.0"
+    return "1.6.0"
 
 
 def _resolve_oasis7_ci_bin() -> Path:
