@@ -20,6 +20,16 @@ pub(super) fn selection_focus_position(
             .iter()
             .find(|event| event.id == focus_target.id)
             .map(|event| event.pos.clone()),
+        "spatial_crisis" => render_state
+            .spatial_crises
+            .iter()
+            .find(|c| c.id == focus_target.id)
+            .map(|c| c.pos.clone()),
+        "site_beacon" => render_state
+            .site_beacons
+            .iter()
+            .find(|b| b.id == focus_target.id)
+            .map(|b| b.pos.clone()),
         "module_visual" => render_state
             .module_visual_entities
             .iter()

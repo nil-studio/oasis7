@@ -293,6 +293,10 @@ struct RenderState {
     industry_aggregates: Vec<spatial_display::SpatialVisual>,
     #[serde(default)]
     world_events: Vec<spatial_display::SpatialVisual>,
+    #[serde(default)]
+    spatial_crises: Vec<spatial_display::SpatialVisual>,
+    #[serde(default)]
+    site_beacons: Vec<spatial_display::SpatialVisual>,
     selection: Option<Selection>,
     #[serde(default)]
     receipt_target: Option<ReceiptTarget>,
@@ -308,14 +312,12 @@ struct CameraStatePayload {
     pan_x_px: f64,
     pan_y_px: f64,
 }
-
 #[derive(Clone, Debug)]
 struct CameraState {
     zoom: f64,
     pan_x_px: f64,
     pan_y_px: f64,
 }
-
 impl Default for CameraState {
     fn default() -> Self {
         Self {
@@ -325,7 +327,6 @@ impl Default for CameraState {
         }
     }
 }
-
 #[derive(Clone, Debug)]
 struct DragState {
     pointer_id: i32,
@@ -334,7 +335,6 @@ struct DragState {
     start_pan_x: f64,
     start_pan_y: f64,
 }
-
 #[derive(Clone, Debug, PartialEq)]
 struct HitRegion {
     kind: &'static str,
@@ -344,7 +344,6 @@ struct HitRegion {
     right: f64,
     bottom: f64,
 }
-
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct HotspotTestHitTarget {
     kind: &'static str,
@@ -352,7 +351,6 @@ struct HotspotTestHitTarget {
     canvas_x: f64,
     canvas_y: f64,
 }
-
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct LocationTestHitTarget {
     id: String,

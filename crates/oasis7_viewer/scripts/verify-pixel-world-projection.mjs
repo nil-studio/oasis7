@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { projectPixelWorldRenderInput, PIXEL_WORLD_RENDER_INPUT_MAX_BYTES } from "../software_safe_src/pixel_world_render_input.js";
 
-const MARKERS = ["agents", "locations", "module_visual_entities", "micro_depot_facilities", "industry_aggregates", "world_events"];
+const MARKERS = ["agents", "locations", "module_visual_entities", "micro_depot_facilities", "industry_aggregates", "world_events", "spatial_crises", "site_beacons"];
 const byteLength = value => Buffer.byteLength(JSON.stringify(value), "utf8");
 
 // Exercise the real JS wire format against the generated Rust/WASM consumer.
