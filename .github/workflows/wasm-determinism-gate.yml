@@ -47,6 +47,10 @@ on:
       - scripts/wasm-summary-bundle-smoke.sh
   workflow_dispatch:
     inputs:
+      rule_plan_short:
+        description: Also measure the Linux Release RulePlan matrix and 64 committed ticks (diagnostic only)
+        type: boolean
+        default: false
       external_summary_bundle_url:
         description: Optional URL to a Docker-capable external summary bundle archive/directory snapshot for darwin-arm64 evidence verify. This does not make GitHub-hosted CI itself a darwin-arm64 evidence producer.
         required: false
@@ -265,3 +269,92 @@ jobs:
           name: ${{ matrix.module_set }}-wasm-release-evidence-report
           path: output/ci/${{ matrix.module_set }}-wasm-release-evidence
           if-no-files-found: error
+
+  # Explicit diagnostic only. The existing determinism jobs still run independently.
+  rule-plan-short:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.rule_plan_short) ||
+      (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(github.event.pull_request.body, '[run-rule-plan-short]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      CARGO_BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Record candidate and build locked Release binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir -p output/rule-plan
+          {
+            git rev-parse HEAD
+            sha256sum Cargo.lock
+            uname -srmo
+            lscpu
+            rustc -vV
+            cargo -V
+          } | tee output/rule-plan/environment.txt
+          cargo build --locked --release -p oasis7_wasm_executor --features wasmtime --bin oasis7-wasm-worker
+          cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
+          cargo build --locked --release -p wasm_module_observe
+          sha256sum target/release/{oasis7-wasm-worker,examples/rule_plan_full_tick_bench,wasm_module_observe} \
+            | tee output/rule-plan/binaries.sha256
+      - name: Measure only the benchmark process tree in a fresh four-CPU cgroup
+        shell: bash
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:4])))')
+          test "$(nproc)" -ge 4
+          unit="rule-plan-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.service"
+          group="/sys/fs/cgroup/system.slice/$unit"
+          echo "AllowedCPUs=$cpus MemoryMax=4G unit=$unit" | tee -a output/rule-plan/environment.txt
+          sudo systemd-run --wait --pipe --collect --unit="$unit" --uid="$(id -u)" --gid="$(id -g)" \
+            --working-directory="$PWD" --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
+            --property="AllowedCPUs=$cpus" --property=MemoryAccounting=yes --property=MemoryMax=4G \
+            --property=RuntimeMaxSec=3500 --setenv="OASIS7_WORKER_CGROUP_PEAK_PATH=$group/memory.peak" \
+            --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/target/release/oasis7-wasm-worker" \
+            "$PWD/target/release/examples/rule_plan_full_tick_bench" \
+            --steady-ticks 16 --long-steady-ticks 64 --out output/rule-plan/measurements.json \
+            2>&1 | tee output/rule-plan/benchmark.txt
+      - name: Summarize and check short-run coverage (no migration approval)
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=output/rule-plan
+          target/release/wasm_module_observe summarize-rule-plan-bench \
+            --input "$out/measurements.json" --out-json "$out/summary.json" --out-md "$out/summary.md"
+          sha256sum -c "$out/binaries.sha256"
+          jq -e --arg worker "$(cut -d' ' -f1 < "$out/binaries.sha256" | head -1)" '
+            .environment as $e |
+            ($e.profile == "release" and $e.arch == "x86_64" and $e.cpu_logical_cores == 4 and
+             $e.worker_sha256 == $worker and ($e.artifact_digests | length) > 0) and
+            all(.scenarios[]; .rss.exact_tree_peak and .rss.cgroup_memory_peak_bytes > 0 and
+                (.worker_ticks | length) == .steady_state_ticks) and
+            ([.scenarios[] | select(.scenario_id | test("^f8_factory_wear_r(0|256|257)_native_v0$")) |
+              select(.steady_state_ticks == 16 and .batch_rows == 256 and .worker_spawns == 0) |
+              .row_count] | sort) == [0,256,257] and
+            ([.scenarios[] | select(.scenario_id | test("^f8_factory_wear_r(0|256|257)_wasm_1mod$")) |
+              select(.steady_state_ticks == 16 and .batch_rows == 256) |
+              [.row_count, .worker_spawns]] | sort) == [[0,0],[256,16],[257,32]] and
+            ([.scenarios[] | select(.row_count == 256 and .wear_progress.requested_ticks == 64 and
+              .steady_state_ticks == 64 and .pending_fifo_backlog_after == 0) |
+              .wear_progress.route] | sort) == ["native_shadow","paged_governed"]
+          ' "$out/measurements.json"
+          echo '### RulePlan short diagnostic only (16/64 ticks)' >> "$GITHUB_STEP_SUMMARY"
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve candidate diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rule-plan-short-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
+          path: output/rule-plan/
+          if-no-files-found: error
+          retention-days: 14
