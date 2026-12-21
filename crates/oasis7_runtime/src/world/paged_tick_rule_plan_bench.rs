@@ -1,18 +1,13 @@
 //! Deterministic Linux full-tick `RulePlan` benchmark harness (#9170).
 //!
-//! Exercises complete end-to-end paged ticks (`RulePlan` or `NativeV0` prologue ->
-//! `post_event` subscriber routing -> `drain_native_fifo` -> `settle_economy` ->
-//! `settle_world_rules` -> `settle_builtin_gameplay` -> `settle_organization` ->
-//! `settle_epochs` -> `prefix_state_root`) across:
-//! - Modes: `native_v0`, `wasm_synonymous_1mod`, `wasm_serial_4mod`, `wasm_parallel_4mod`
-//! - Topologies: `power_diamond_fanin`, `power_long_chain_4`, and F8 candidate
-//!   `factory_wear_v1` (`182,572`-byte `rule_factory_wear_v0_1_0.bin`)
-//! - Scales: `0`, `1`, `255`, `256`, `257`, `512`, `4096` rows (`batch_rows = 256`)
-//! - Subscriber fanout: `0`, `1`, `2` (+ non-matching active subscriptions)
-//! - Cold-start separated from repeated fixed-snapshot disposable shadow-tick
-//!   runs (`state_progression = "fixed_snapshot_shadow_tick"`), plus `10,000`-tick
-//!   parent/worker RSS & ephemeral-node reclamation runs with `1,000`-tick RSS
-//!   checkpoints (`Active-Path-Impact: None`).
+//! Times the full paged tick from the RulePlan or NativeV0 prologue through event
+//! routing, FIFO drain, all settlement stages and prefix_state_root.
+//! Compares native, single-module, serial and parallel WASM on power diamonds,
+//! four-node chains and the 182,572-byte F8 factory_wear_v1 guest. Covers 0, 1,
+//! 255, 256, 257, 512 and 4096 rows with 256-row batches and fanout 0/1/2.
+//! Separates cold starts, fixed shadow ticks and advancing commits. Long runs
+//! check parent/worker RSS and node reclamation every 1,000 ticks over 10,000 ticks.
+//! Active-Path-Impact: None.
 
 #[path = "paged_tick_rule_plan_bench_guests.rs"]
 mod guests;
