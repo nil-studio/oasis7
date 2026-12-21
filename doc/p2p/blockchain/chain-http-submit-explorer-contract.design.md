@@ -107,7 +107,7 @@ transfer 可用既有 `Failed/error_code/error` 表达确定拒绝；其他 prod
 
 一次读取的提交观察边界是单次 drain 在 committed-batch 队列锁内取得批次快照的时点：该时点前已提交且仍在声明保留范围内的批次必须完成本次同步；之后并发发生的提交可以在后续读取体现。
 
-worker 也通过该内部队列锁发布批次，外层 runtime 锁本身不冻结提交；各次响应不构成跨请求原子快照，见[批次读取][src-drain]与[批次发布/保留][src-retention]。
+worker 也通过该内部队列锁发布批次，外层 runtime 锁本身不冻结提交；各次响应不构成跨请求原子快照，见[批次读取][src-drain]与[批次发布/保留][src-retention]（#10328 拆入 `oasis7_node_replication`）。
 
 新同步接点复用 `tracker → runtime（释放）→ Explorer` 的方向；只持有 Explorer 的 helper 不得反向获取 tracker/runtime。
 submit 在释放 runtime 后分别登记两个 store；这些登记依靠幂等合并抵抗交错，不通过持有 runtime 再等待 tracker 来“消除竞态”。

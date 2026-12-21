@@ -119,7 +119,7 @@ print("revision", revision, "template_dependents", dict(sorted(templates.items()
 PY
 ```
 
-读 [`bootstrap_economy.rs`](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs) 的三个 `m4_default_*_profiles` 函数，对照设计 §3.4 的 23／10／11 项及 key，尤其检查：material 的物流属性不冒充 Product validator；recipe stage 与 product unlock_stage 分开；sink 是按主产出单位合并到实际消耗，不是初态库存。确认默认安装只插入缺失 profile，不覆盖已有值。
+读 [`bootstrap_economy.rs`][r1] 的三个 `m4_default_*_profiles` 函数，对照设计 §3.4 的 23／10／11 项及 key，尤其检查：material 的物流属性不冒充 Product validator；recipe stage 与 product unlock_stage 分开；sink 是按主产出单位合并到实际消耗，不是初态库存。确认默认安装只插入缺失 profile，不覆盖已有值。
 
 ### 3.2 必须能解释的正负例
 
@@ -130,9 +130,9 @@ PY
 | 两架 drone 的成本 | 原 Recipe 常量按接受批次缩放；有效 ProductProfile 的 sink 额外带来 hardware_part 4 | 不混入无该 profile 的 native 配置，不把 recipe bootstrap stage 当成越过 product scale_out。 |
 | Recipe 的两批与一批 | [recipe template](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs)中每批材料／产物／power 缩放，duration 取常量 1；可用投入不足时 accepted_batches 可减少 | 不把 requested_batches 当已接受批数，不把 duration 乘批次，不产生随机品质。 |
 | M1 radiation 与 cargo | [radiation 源](../../../crates/oasis7_builtin_wasm_modules/m1_power_radiation_harvest/src/lib.rs)、[cargo 源](../../../crates/oasis7_builtin_wasm_modules/m1_storage_cargo/src/lib.rs)和 bootstrap 订阅 | 前者当前有效动作输入更新私有 state，后者处理扩容事件；不是每 tick 世界余额赠送或完整实体背包。 |
-| M5 普通票局／危机 | 对照对应源中的 event arm、run_tick、directive 与 [consumer](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) | GovernanceFinalize 不等于执行宪制变更；CrisisSpawn 的类型名不等于完整恢复项目。 |
+| M5 普通票局／危机 | 对照对应源中的 event arm、run_tick、directive 与 [consumer][r2] | GovernanceFinalize 不等于执行宪制变更；CrisisSpawn 的类型名不等于完整恢复项目。 |
 
-如进行真实 Runtime／WASM 验证，先按[测试手册](../../../testing-manual.md#local-check-entry)选择原专业层与适用环境。原落点包括 [economy_bootstrap.rs](../../../crates/oasis7_runtime/src/tests/economy_bootstrap.rs)、[economy_module_validation_tests.rs](../../../crates/oasis7_runtime/src/tests/economy_module_validation_tests.rs)、[agent_default_modules.rs](../../../crates/oasis7_runtime/src/tests/agent_default_modules.rs)及 [gameplay_protocol_regressions.rs](../../../crates/oasis7_runtime/src/tests/gameplay_protocol_regressions.rs)。测试源码只给方法和扩展落点；运行记录必须注明 exact candidate、实际 active 模块／profile、输入、领域结果及未覆盖项。本手册不要求为目录修改启动这些运行。
+如进行真实 Runtime／WASM 验证，先按[测试手册](../../../testing-manual.md#local-check-entry)选择原专业层与适用环境。原落点包括 [economy_bootstrap.rs][r3]、[economy_module_validation_tests.rs](../../../crates/oasis7_runtime/src/tests/economy_module_validation_tests.rs)、[agent_default_modules.rs](../../../crates/oasis7_runtime/src/tests/agent_default_modules.rs)及 [gameplay_protocol_regressions.rs][r4]。测试源码只给方法和扩展落点；运行记录必须注明 exact candidate、实际 active 模块／profile、输入、领域结果及未覆盖项。本手册不要求为目录修改启动这些运行。
 
 <a id="bc-composition"></a>
 ## 4. BC-COMPOSITION：组合和采用证据
@@ -143,15 +143,15 @@ PY
 git grep -n -E 'install_m1_power_bootstrap_modules|install_m1_agent_default_modules|install_m1_scenario_bootstrap_modules|install_m4_economy_bootstrap_modules|install_m5_gameplay_bootstrap_modules|install_gameplay_scenario_bootstrap_modules' a23bc41943893da72dbbd78df65214a8a0ae964c -- crates
 ```
 
-按 [`bootstrap_power.rs`](../../../crates/oasis7_runtime/src/world/bootstrap_power.rs)、[`bootstrap_economy.rs`](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs)、[`bootstrap_gameplay.rs`](../../../crates/oasis7_runtime/src/world/bootstrap_gameplay.rs)顺序读真实调用和失败返回；检查设计的 2／4／6／22／5／33／29 分别是何种集合和条件，不能相加为世界拥有的功能数。读原测试的具体场景以确认方法位置：
+按 [`bootstrap_power.rs`](../../../crates/oasis7_runtime/src/world/bootstrap_power.rs)、[`bootstrap_economy.rs`][r1]、[`bootstrap_gameplay.rs`](../../../crates/oasis7_runtime/src/world/bootstrap_gameplay.rs)顺序读真实调用和失败返回；检查设计的 2／4／6／22／5／33／29 分别是何种集合和条件，不能相加为世界拥有的功能数。读原测试的具体场景以确认方法位置：
 
 | 组合场景 | 原方法／执行落点 | 判据和边界 |
 | --- | --- | --- |
 | M1 空白适用初态，toggle true 与 false；重复调用；已注册未 active | [power_bootstrap.rs](../../../crates/oasis7_runtime/src/tests/power_bootstrap.rs) 的 `install_scenario_bootstrap_modules_supports_default_package_toggle`、`install_scenario_bootstrap_modules_is_idempotent`、`install_power_bootstrap_modules_reactivates_registered_version` | true 的安装集合是 6，false 是 2；重复不制造另一组内容，false 不承担卸载。实际读 registry／manifest／events，不能只看 Ok。 |
 | M1 storage 历史 state／版本 artifact 不适用 | 同 bootstrap 的验证函数及 [release manifest 回归](../../../crates/oasis7_runtime/src/tests/power_bootstrap_release_manifest_full.rs)、[movement settlement 回归](../../../crates/oasis7_runtime/src/tests/power_movement_settlement.rs) | 记录实际拒绝原因与保留状态；event era、旧 state、选定工件分别核，不绕过迁移后声称成功。 |
-| M4 缺省 profile 世界与已有同 key profile 世界 | [economy_bootstrap.rs](../../../crates/oasis7_runtime/src/tests/economy_bootstrap.rs) 的 `install_m4_economy_bootstrap_modules_injects_layered_profiles`、`install_m4_economy_bootstrap_modules_is_idempotent`；已有 profile／中途失败按本行补专门样本 | 缺失项补入，既有值保留；核失败前后实际 profile／artifact／registry，不能预设整套事务回滚。 |
+| M4 缺省 profile 世界与已有同 key profile 世界 | [economy_bootstrap.rs][r3] 的 `install_m4_economy_bootstrap_modules_injects_layered_profiles`、`install_m4_economy_bootstrap_modules_is_idempotent`；已有 profile／中途失败按本行补专门样本 | 缺失项补入，既有值保留；核失败前后实际 profile／artifact／registry，不能预设整套事务回滚。 |
 | 全套 M1→M4→M5 组合 | [gameplay_bootstrap.rs](../../../crates/oasis7_runtime/src/tests/gameplay_bootstrap.rs) 的 `install_gameplay_scenario_bootstrap_modules_stacks_base_and_gameplay` | 原默认组合在适用初态覆盖 33；若验证 false 分支则另核 29，不能把原 true 测试当 false 通过。 |
-| 无 active Gameplay Tick、仅 Council、五项完整、停用其中一项 | [gameplay_loop.rs](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) 的 `has_active_gameplay_tick_modules`／`process_gameplay_cycles_with_modules`；真实组合回归在 [gameplay_protocol_regressions.rs](../../../crates/oasis7_runtime/src/tests/gameplay_protocol_regressions.rs) 补样本 | 无 active Gameplay Tick 才走整套 core fallback；其余核实际 directive 与领域事件，不假定缺失领域独立 fallback。尚无对应样本或未运行时记录未验证。 |
+| 无 active Gameplay Tick、仅 Council、五项完整、停用其中一项 | [gameplay_loop.rs][r2] 的 `has_active_gameplay_tick_modules`／`process_gameplay_cycles_with_modules`；真实组合回归在 [gameplay_protocol_regressions.rs][r4] 补样本 | 无 active Gameplay Tick 才走整套 core fallback；其余核实际 directive 与领域事件，不假定缺失领域独立 fallback。尚无对应样本或未运行时记录未验证。 |
 
 准备交付为“正式采用”时，再独立提供实际入口、world、seed／初始化来源、active manifest／实例、有效 profiles、artifact 身份以及一次真实消费的结果。若只有 helper／测试，结论停在“支持该组合的代码与方法已定位”。这是采用证据缺失，不是批准从测试入口直接生产激活。
 
@@ -188,3 +188,8 @@ git grep -n -E 'install_m1_power_bootstrap_modules|install_m1_agent_default_modu
 4. 扩大数量或变更模板／state／profile 时重新判断样本适用性。保留需要的来源、集成和兼容工作，不能将 38 个源包乘一个平均人时作为全游戏工期。
 
 判据：可计算范围和未测风险明确；可用容量及依赖有真实输入，所声明交付质量有对应材料。此处不要求新增全面预算表，也不以没有预算批准否认已经完成的有界内容设计。
+
+[r1]: ../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs
+[r2]: ../../../crates/oasis7_runtime/src/world/gameplay_loop.rs
+[r3]: ../../../crates/oasis7_runtime/src/tests/economy_bootstrap.rs
+[r4]: ../../../crates/oasis7_runtime/src/tests/gameplay_protocol_regressions.rs

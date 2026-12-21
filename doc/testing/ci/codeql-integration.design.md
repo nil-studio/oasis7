@@ -2,13 +2,13 @@
 
 # oasis7 CodeQL 全面接入：系统设计与实施方案
 
-- 文档状态：保留 2026-09-30 设计依据与技术合同；后续实现见 [PR #4207](https://github.com/nil-studio/oasis7/pull/4207)，SARIF 修订见 [PR #4232](https://github.com/nil-studio/oasis7/pull/4232)。实现合入不证明 hosted baseline/observe 已验收；实际结果回到对应 PR/CI。规范 authority 来自 [canonical clause](../../engineering/workflow/source-of-truth.md)，本文件不自启用。
+- 文档状态：保留 2026-09-30 设计依据与技术合同；后续实现见 [PR #4207][r1]，SARIF 修订见 [PR #4232][r2]。实现合入不证明 hosted baseline/observe 已验收；实际结果回到对应 PR/CI。规范 authority 来自 [canonical clause][r3]，本文件不自启用。
 - 审查日期：2026-09-30。
 - 审查基线：`d868cbd76594f843c19d797253dc73eb67a684dc`。这是本次分析的快照，不是生产扫描、合入或复用时必须追赶的固定基线。
 - 仓库落点：`doc/testing/ci/codeql-integration.design.md`。
 - 系统 owner：`repository_health_engineer`。
 - 验收 owner：`qa_engineer`；Rust 覆盖与提取边界由 `runtime_engineer` 复核；涉及权限、发布凭据隔离时由 `blockchain_ops_engineer` 复核。
-- 历史交付安排：[原协调记录](https://github.com/nil-studio/oasis7/issues/4218#issuecomment-6162416255)；原协调 Issue 已停止独立跟踪，不恢复旧保持 OPEN、子任务或扫描义务。
+- 历史交付安排：[原协调记录][r4]；原协调 Issue 已停止独立跟踪，不恢复旧保持 OPEN、子任务或扫描义务。
 - 默认运行策略：**全面扫描、观察性接入；不增加 required check，不开启 code-scanning 合并保护，不等待 CodeQL 完成才能合入。**
 
 > 核心原则：以 package 识别影响，以稳定分析单元保留上下文，以原生并发槽位约束资源；不以“每个 crate 一个 job”或“只扫描 diff 文件”换取表面提速。
@@ -59,7 +59,7 @@ Code scanning 的规则保护与 required status checks 是不同机制。即使
 
 ## 3. 需求、约束与验收映射
 
-CQ-R01–CQ-R09 是本专题下列锚点保留的 CodeQL 专业合同，不是当前 workflow 中存在的同名条款。通用验证、独立评审、PR 组织与授权边界由[开发流程规范](../../engineering/workflow/source-of-truth.md)拥有；本专题不新增玩家产品要求，也不恢复旧 Task/receipt 准入。
+CQ-R01–CQ-R09 是本专题下列锚点保留的 CodeQL 专业合同，不是当前 workflow 中存在的同名条款。通用验证、独立评审、PR 组织与授权边界由[开发流程规范][r3]拥有；本专题不新增玩家产品要求，也不恢复旧 Task/receipt 准入。
 
 ### 2.1 需求承接与分配表
 
@@ -67,12 +67,12 @@ CQ-R01–CQ-R09 是本专题下列锚点保留的 CodeQL 专业合同，不是�
 
 | 上游 requirement（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 全面接入四语言；第 4、7 节 | [CQ-R01 分配](#cq-r01) | 不证明所有缺陷均可检出；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R01 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 不拖慢普通开发主链；第 5、6、8 节 | [CQ-R02 分配](#cq-r02) | 不保证共享 hosted runner 绝无排队影响；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R02 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | package 影响与分析上下文完整；第 4、5 节 | [CQ-R03 分配](#cq-r03) | 不证明不受支持 nightly 路径；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R03 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 并行而不抢占无限资源；第 6 节 | [CQ-R04 分配](#cq-r04) | 不保证 GitHub 提供跨 workflow 优先级；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R04 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 失败真实可见，不构造绿灯；第 8、9 节 | [CQ-R05 分配](#cq-r05) | 观察态不等于安全合入担保；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R05 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | 能运营、排障、回退；第 9、11、14 节 | [CQ-R09 分配](#cq-r09) | 不承诺当前已有健康运行数据；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R09 |
+| [验证与评审][r5] | 全面接入四语言；第 4、7 节 | [CQ-R01 分配](#cq-r01) | 不证明所有缺陷均可检出；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R01 |
+| [验证与评审][r5] | 不拖慢普通开发主链；第 5、6、8 节 | [CQ-R02 分配](#cq-r02) | 不保证共享 hosted runner 绝无排队影响；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R02 |
+| [验证与评审][r5] | package 影响与分析上下文完整；第 4、5 节 | [CQ-R03 分配](#cq-r03) | 不证明不受支持 nightly 路径；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R03 |
+| [验证与评审][r5] | 并行而不抢占无限资源；第 6 节 | [CQ-R04 分配](#cq-r04) | 不保证 GitHub 提供跨 workflow 优先级；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R04 |
+| [验证与评审][r5] | 失败真实可见，不构造绿灯；第 8、9 节 | [CQ-R05 分配](#cq-r05) | 观察态不等于安全合入担保；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R05 |
+| [验证与评审][r5] | 能运营、排障、回退；第 9、11、14 节 | [CQ-R09 分配](#cq-r09) | 不承诺当前已有健康运行数据；产品 N/A：reason=仓库安全扫描工程控制；scope=CQ-R09 |
 
 <a id="cq-r01"></a>**CQ-R01 — 全面接入四语言：** 由第 4、7 节中的完整契约与第 15–17 节验收负责，不缩减其范围。
 
@@ -138,7 +138,7 @@ workflow 还须独立核对每行 unit/profile/category 与全局和批次模式
 
 首次验收使用同一可信控制入口：在覆盖设置与扫描动作的授权下，将目标批次配置为 baseline，读回变量并仅在可信默认分支manual/schedule试运行；该配置仅允许验收执行，批次仍是 pending acceptance，不代表已经验收或正式持续运营，PR仍禁用。失败删除该键回退，禁止绕allowlist启动。
 
-取得本批真实 execution、唯一上传association、coverage/控制样本与findings并完成验收后，才声明该批baseline已验收并按运营授权持续运行。Rust 按[日频目标](#rust-daily-baseline-goal)持续保持 baseline；拟启用 PR 的其他 default 批次还需其 PR 路由、权限与来源/排队行为验收。八批总体 healthy 语义保持不变，部分批次通过只陈述其实际范围。
+取得本批真实 execution、唯一上传association、coverage/控制样本与findings并完成验收后，才声明该批baseline已验收并按运营授权持续运行。Rust 按[日频目标][r6]持续保持 baseline；拟启用 PR 的其他 default 批次还需其 PR 路由、权限与来源/排队行为验收。八批总体 healthy 语义保持不变，部分批次通过只陈述其实际范围。
 
 回退可删除本批配置键、将default从observe降baseline或全局off，读回配置和新计划；不删除alerts/analysis、不改required保护，已有运行另行按授权处理。
 
@@ -443,19 +443,19 @@ build.rs/宏可能执行不可信代码，最小权限仍不等于无风险。�
 
 | 上游 requirement（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 验证方法、test/manual source、scenario/layer | 未证明范围 |
 | --- | --- | --- | --- | --- |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R01](#cq-r01) | 全面接入四语言 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` 的 CQ-T02..06、T15/T37 与 `codeql-workflow.test.py` 的 first_introduction/default-extended 配置用例核对四语言选择和查询类别。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）执行 CQ-T16/17：四语言 default/extended 实际提取、执行、上传、控制样本及 coverage diagnostics 分别验真 | 不证明所有缺陷均可检出 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R02](#cq-r02) | 不拖慢普通开发主链 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` 的 CQ-T01、`codeql-workflow.test.py` 的 permissions_pins_and_no_business_chain 检查无关文档零重型计划与不引入业务构建。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）核对 §16 结构指标、required DAG/实际消费者及可比较运行耗时；静态测试不能证明 CI 延迟或 advisory 分类已有效 | 不保证共享 hosted runner 绝无排队影响 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R03](#cq-r03) | package 影响与分析上下文完整 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` CQ-T07..14 的旧/新消费者、实际 checkout、嵌入输入/可信 bootstrap 用例。按可信计划与权限（`codeql-operations.md#可信计划与权限`）核对真实 manifest inventory、build.rs/宏/features/targets 提取诊断及未覆盖路径，不能以路由清单代签 extractor coverage | 不证明不受支持 nightly 路径 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R04](#cq-r04) | 并行而不抢占无限资源 | [离线测试源](../../../scripts/security/codeql-workflow.test.py)；离线：`scripts/security/codeql-workflow.test.py` 的 shared_queue_empty_guard_and_cancel、baseline_maintenance_extended_single_slot 只核对配置合同。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）执行 CQ-T18..21：同PR新head取消、跨PR不互取消、pending保留、1/2槽位真实峰值及容量/取消状态，缺运行保留未验证 | 不保证 GitHub 提供跨 workflow 优先级 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R05](#cq-r05) | 失败真实可见，不构造绿灯 | [离线测试源](../../../scripts/security/codeql-workflow.test.py)；离线：`scripts/security/codeql-workflow.test.py`、`codeql-rust-production.test.py` 与 `codeql-plan.test.py` 的失败可见性与门禁约束用例。按状态解释（`codeql-operations.md#状态解释与排障`）核对真实 run/attempt/job/SARIF/analysis 和适用保护；fixture及报告退出零不证明扫描成功或required可豁免 | 观察态不等于安全合入担保 |
-| [验证与评审](../../engineering/workflow/source-of-truth.md#3-验证与评审) | [CQ-R09](#cq-r09) | 能运营、排障、回退 | [离线测试源](../../../scripts/security/codeql-plan.test.py)；离线：`scripts/security/codeql-plan.test.py` CQ-T15/T37、`codeql-workflow.test.py` 的 disabled_modes_and_lifecycle/illegal_configuration_fails 与 health错误用例。按Hosted 验收与回退（`codeql-operations.md#hosted-验收与回退`）在明确授权后验证设置读回、baseline/observe/off实际计划、已有运行处置及required policy不变；文档不授权更改设置 | 不承诺当前已有健康运行数据 |
+| [验证与评审][r5] | [CQ-R01](#cq-r01) | 全面接入四语言 | [离线测试源][r7]；离线：`scripts/security/codeql-plan.test.py` 的 CQ-T02..06、T15/T37 与 `codeql-workflow.test.py` 的 first_introduction/default-extended 配置用例核对四语言选择和查询类别。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）执行 CQ-T16/17：四语言 default/extended 实际提取、执行、上传、控制样本及 coverage diagnostics 分别验真 | 不证明所有缺陷均可检出 |
+| [验证与评审][r5] | [CQ-R02](#cq-r02) | 不拖慢普通开发主链 | [离线测试源][r7]；离线：`scripts/security/codeql-plan.test.py` 的 CQ-T01、`codeql-workflow.test.py` 的 permissions_pins_and_no_business_chain 检查无关文档零重型计划与不引入业务构建。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）核对 §16 结构指标、required DAG/实际消费者及可比较运行耗时；静态测试不能证明 CI 延迟或 advisory 分类已有效 | 不保证共享 hosted runner 绝无排队影响 |
+| [验证与评审][r5] | [CQ-R03](#cq-r03) | package 影响与分析上下文完整 | [离线测试源][r7]；离线：`scripts/security/codeql-plan.test.py` CQ-T07..14 的旧/新消费者、实际 checkout、嵌入输入/可信 bootstrap 用例。按可信计划与权限（`codeql-operations.md#可信计划与权限`）核对真实 manifest inventory、build.rs/宏/features/targets 提取诊断及未覆盖路径，不能以路由清单代签 extractor coverage | 不证明不受支持 nightly 路径 |
+| [验证与评审][r5] | [CQ-R04](#cq-r04) | 并行而不抢占无限资源 | [离线测试源][r8]；离线：`scripts/security/codeql-workflow.test.py` 的 shared_queue_empty_guard_and_cancel、baseline_maintenance_extended_single_slot 只核对配置合同。按Hosted 验收（`codeql-operations.md#hosted-验收与回退`）执行 CQ-T18..21：同PR新head取消、跨PR不互取消、pending保留、1/2槽位真实峰值及容量/取消状态，缺运行保留未验证 | 不保证 GitHub 提供跨 workflow 优先级 |
+| [验证与评审][r5] | [CQ-R05](#cq-r05) | 失败真实可见，不构造绿灯 | [离线测试源][r8]；离线：`scripts/security/codeql-workflow.test.py`、`codeql-rust-production.test.py` 与 `codeql-plan.test.py` 的失败可见性与门禁约束用例。按状态解释（`codeql-operations.md#状态解释与排障`）核对真实 run/attempt/job/SARIF/analysis 和适用保护；fixture及报告退出零不证明扫描成功或required可豁免 | 观察态不等于安全合入担保 |
+| [验证与评审][r5] | [CQ-R09](#cq-r09) | 能运营、排障、回退 | [离线测试源][r7]；离线：`scripts/security/codeql-plan.test.py` CQ-T15/T37、`codeql-workflow.test.py` 的 disabled_modes_and_lifecycle/illegal_configuration_fails 与 health错误用例。按Hosted 验收与回退（`codeql-operations.md#hosted-验收与回退`）在明确授权后验证设置读回、baseline/observe/off实际计划、已有运行处置及required policy不变；文档不授权更改设置 | 不承诺当前已有健康运行数据 |
 
 <a id="12-最少-pr-的交付划分"></a>
 <a id="121-pr-s规范与设计"></a>
 <a id="122-pr-c一次完整实现"></a>
 ## 12. 历史交付来源
 
-规范 [PR #4189](https://github.com/nil-studio/oasis7/pull/4189)、实现 [PR #4207](https://github.com/nil-studio/oasis7/pull/4207) 与 SARIF [PR #4232](https://github.com/nil-studio/oasis7/pull/4232) 是实际交付来源。原 PR-S/PR-C、C1–C5 分工与并行图见 [历史实施与验收记录](https://github.com/nil-studio/oasis7/issues/4218#issuecomment-6162416255)；#4188/#4218/#4141 已以 `not_planned` 关闭，只作历史来源，不重建实施或扫描排期。
+规范 [PR #4189](https://github.com/nil-studio/oasis7/pull/4189)、实现 [PR #4207][r1] 与 SARIF [PR #4232][r2] 是实际交付来源。原 PR-S/PR-C、C1–C5 分工与并行图见 [历史实施与验收记录][r4]；#4188/#4218/#4141 已以 `not_planned` 关闭，只作历史来源，不重建实施或扫描排期。
 
 <a id="13-pr-c-内部分工和并行图"></a>
 <a id="131-一个-canonical-code-task多份有边界工作包"></a>
@@ -498,7 +498,7 @@ gh variable list --repo "$REPO"
 
 合入后读回默认分支上的预期文件、全局模式和完整批次配置，按 §4.2.1 仅激活本次授权范围。首次目标批次设为 baseline，在可信默认分支核查其工具/查询包版本、实际执行、manifest 覆盖、提取诊断、官方上传及平台结果；default 与 extended 分别验收，不因一个批次通过而开启另一个。
 
-Rust default 验收后保持 `rust-repo/default=baseline`，按[日频目标](#rust-daily-baseline-goal)正式持续运行。已有非 Rust PR observe 运行时，保留全局 `OASIS7_CODEQL_MODE=observe` 和其他批次原值；不为 Rust 日频设置降低全局模式，也不把 Rust 升为 observe。
+Rust default 验收后保持 `rust-repo/default=baseline`，按[日频目标][r6]正式持续运行。已有非 Rust PR observe 运行时，保留全局 `OASIS7_CODEQL_MODE=observe` 和其他批次原值；不为 Rust 日频设置降低全局模式，也不把 Rust 升为 observe。
 
 只有本次范围明确包含 PR 扫描的批次，才在验证 PR 路由、权限、check provenance 和队列行为后改为 observe，并读回实际非 draft PR 结果。fixture、真实扫描与真实 gate 决策证据分开记录，不为每种故障都创建一个要合入的 PR。
 
@@ -585,7 +585,7 @@ Rust default 验收后保持 `rust-repo/default=baseline`，按[日频目标](#r
 
 ## 17. 完成定义与实施禁区
 
-Rust 按[每日主干 default 目标](#rust-daily-baseline-goal)独立判定完成：本批真实执行与原查询结果、适用 Linux 覆盖、官方上传及唯一平台关联完成验收，日频 baseline 配置读回，运营 owner、失败/新鲜度观察及回退路径明确。日频模式是正式目标，Rust PR observe、Rust extended 和强制合入门禁不属于其剩余验收；未来自然调度和告警治理继续按实际运行记录。
+Rust 按[每日主干 default 目标][r6]独立判定完成：本批真实执行与原查询结果、适用 Linux 覆盖、官方上传及唯一平台关联完成验收，日频 baseline 配置读回，运营 owner、失败/新鲜度观察及回退路径明确。日频模式是正式目标，Rust PR observe、Rust extended 和强制合入门禁不属于其剩余验收；未来自然调度和告警治理继续按实际运行记录。
 
 全八批的“完整接入”是更广范围的声明，不能用来重开已完成的 Rust 日频目标。该声明仍要求：规范及适用实现与测试合入；四语言实际默认与扩展基线；扫描来源可验证；各批次约定的运行模式已启用并读回；适用槽位/取消行为验证；coverage gap 明示；原 required 保护不变；运营 owner 和回退路径明确。拟启用 PR 的批次另需 PR observe 验收。
 
@@ -623,3 +623,12 @@ PR 按独立交付目的组织，不强制按语言/阶段拆分或维持历史 
 - E12：CodeQL Action analyze 输入。`https://raw.githubusercontent.com/github/codeql-action/v4/analyze/action.yml`
 
 本文保留已采用的专业设计与历史实施依据；实现、hosted 验收和激活须分别查实际记录，本文不是扫描已通过或生产已激活的证明。
+
+[r1]: https://github.com/nil-studio/oasis7/pull/4207
+[r2]: https://github.com/nil-studio/oasis7/pull/4232
+[r3]: ../../engineering/workflow/source-of-truth.md
+[r4]: https://github.com/nil-studio/oasis7/issues/4218#issuecomment-6162416255
+[r5]: ../../engineering/workflow/source-of-truth.md#3-验证与评审
+[r6]: #rust-daily-baseline-goal
+[r7]: ../../../scripts/security/codeql-plan.test.py
+[r8]: ../../../scripts/security/codeql-workflow.test.py

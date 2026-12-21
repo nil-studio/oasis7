@@ -1,12 +1,12 @@
 # CodeQL 操作与排障
 
-本手册面向 CI 与仓库运营者，承接 [CodeQL 设计](codeql-integration.design.md) 和 [设计及验收映射](codeql-integration.design.md)；门禁准入/准出与低效触发降频规则以 [CI 瘦身治理与安全退场规范](ci-slimming-and-retirement-governance.md) 为准。实现文件存在、CLI 可运行或 fixture 通过，都不证明 hosted 基线、提取覆盖、平台 provenance 或 observe 已验收。代码缺省关闭重型扫描；实际变量、运行与验收状态由对应 PR/CI 和已使用的 Task 记录，本手册不声明当前运营模式。
+本手册面向 CI 与仓库运营者，承接 [CodeQL 设计][r1] 和 [设计及验收映射][r1]；门禁准入/准出与低效触发降频规则以 [CI 瘦身治理与安全退场规范](ci-slimming-and-retirement-governance.md) 为准。实现文件存在、CLI 可运行或 fixture 通过，都不证明 hosted 基线、提取覆盖、平台 provenance 或 observe 已验收。代码缺省关闭重型扫描；实际变量、运行与验收状态由对应 PR/CI 和已使用的 Task 记录，本手册不声明当前运营模式。
 
 系统 owner 为 `repository_health_engineer`，验收 owner 为 `qa_engineer`；Rust 提取问题交给 `runtime_engineer`，权限与凭据边界交给 `blockchain_ops_engineer`。真实状态与实例定位写入对应 PR/CI 和已使用的 Task（Issue/Project 按需），不在本手册维护扫描状态总表。
 
 ## 运行设置
 
-> **治理对齐说明：** 依据 [CI 瘦身治理规范（工作流处置基线）](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline)，`.github/workflows/codeql.yml`（`CodeQL Advisory`）无合并拦截权（`no merge authority`），已归入**降频外迁（Demote）**并移除日常 `pull_request` 同步陪跑触发；当前工作流仅保留 `main` 定时（Rust 日频、非 Rust 六小时频与 extended 日频）及 `workflow_dispatch` 手动扫描，保留主干安全扫描价值并按语言 owner 独立推进新增与存量告警处置。
+> **治理对齐说明：** 依据 [CI 瘦身治理规范（工作流处置基线）][r2]，`.github/workflows/codeql.yml`（`CodeQL Advisory`）无合并拦截权（`no merge authority`），已归入**降频外迁（Demote）**并移除日常 `pull_request` 同步陪跑触发；当前工作流仅保留 `main` 定时（Rust 日频、非 Rust 六小时频与 extended 日频）及 `workflow_dispatch` 手动扫描，保留主干安全扫描价值并按语言 owner 独立推进新增与存量告警处置。
 
 `.github/workflows/codeql.yml` 读取以下 repository variables。改变它们属于运营动作，不能由候选 PR 自启用。
 
@@ -114,9 +114,9 @@ CodeQL 扫描保留实际发现和运行来源；required/advisory 由 GitHub CI
 | 已确认永久退役或完成迁移 | 核对精确配置身份、停止使用的决定、替代覆盖与历史告警影响，在已有授权覆盖删除时才清理该配置，并读回结果。 |
 | 身份或用途不明 | 记录 unknown 和缺失信息，保留配置；本次未看到分析不能证明配置已退役。 |
 
-原生配置身份结合 tool、category、workflow、适用 ref 及平台可见的 analysis key/environment 核对，不能只凭显示名或告警数量操作。删除批次变量键仅停止后续规划，不删除原生历史配置，也不代表该范围已验收。配置清理入口见 [GitHub Tool status](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/use-the-tools-status-page-for-code-scanning)。
+原生配置身份结合 tool、category、workflow、适用 ref 及平台可见的 analysis key/environment 核对，不能只凭显示名或告警数量操作。删除批次变量键仅停止后续规划，不删除原生历史配置，也不代表该范围已验收。配置清理入口见 [GitHub Tool status][r3]。
 
-原本地健康报告 CLI（`codeql-health.py`）已在 `#7478` 中退役移除；当前改由只读 `gh api` 查询与 [GitHub Tool status](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/use-the-tools-status-page-for-code-scanning) 按八个 unit/profile 核对执行、上传与新鲜度，不把批次变量缺键误判为 HOLD、退役或缩小 healthy 的范围。活跃和 HOLD 配置完成梳理后的结果可以是全部保留；如需让 PR 提供完整对应分析，应另行评估真实扫描范围与耗时，不能重标 category、借用旧 SHA 或上传空 SARIF 消除提示。
+原本地健康报告 CLI（`codeql-health.py`）已在 `#7478` 中退役移除；当前改由只读 `gh api` 查询与 [GitHub Tool status][r3] 按八个 unit/profile 核对执行、上传与新鲜度，不把批次变量缺键误判为 HOLD、退役或缩小 healthy 的范围。活跃和 HOLD 配置完成梳理后的结果可以是全部保留；如需让 PR 提供完整对应分析，应另行评估真实扫描范围与耗时，不能重标 category、借用旧 SHA 或上传空 SARIF 消除提示。
 
 误报按精确告警 ID 核对源码版本、实际输入和权限边界，在平台选择对应 dismissal 原因并记录证据，随后读回告警状态。历史探针注明实际受测版本，结合当前源码核对其适用性；判断条件改变时重审。处置某个 ID 不构成同类后续告警的自动豁免；操作参考 [GitHub 告警处置说明](https://docs.github.com/en/code-security/how-tos/manage-security-alerts/manage-code-scanning-alerts/triage-alerts-in-pull-requests)。
 
@@ -164,7 +164,7 @@ CFG 原始图诊断可显式使用 `--scope-identities`，仅为 `DomainEvent`�
 
 性能问题解决与 Rust 启用是两项验收：本入口即使完整 candidate 通过，也不代签 legacy、Linux image、全仓覆盖及运营验收。具体运行身份、结果和未知项写对应 PR/Issue，不在本手册追加运行历史。
 
-原 `.github/workflows/codeql-rust-model-diagnostic.yml` 工作流包装器已按 `#8043` 与 [CI 瘦身治理规范](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline) 退役删除（历史 `0` 次运行），本地 `scripts/security/codeql-rust-model-diagnostic.py` CLI 仍按现行技术合同保留；本地入口通过 `--probe` 选择上述探针，`--bundle-version` 只接受固定 allowlist 中的 `2.27.2` 或 `2.27.3`，默认旧版。完整 bundle URL/摘要及解析包闭包随选择绑定，不能混用新版 CLI 和旧版库，也不接受任意下载 URL。执行前冻结诊断 source SHA 与业务 checkout SHA，沿该身份观察并保留失败证据。
+原 `.github/workflows/codeql-rust-model-diagnostic.yml` 工作流包装器已按 `#8043` 与 [CI 瘦身治理规范][r2] 退役删除（历史 `0` 次运行），本地 `scripts/security/codeql-rust-model-diagnostic.py` CLI 仍按现行技术合同保留；本地入口通过 `--probe` 选择上述探针，`--bundle-version` 只接受固定 allowlist 中的 `2.27.2` 或 `2.27.3`，默认旧版。完整 bundle URL/摘要及解析包闭包随选择绑定，不能混用新版 CLI 和旧版库，也不接受任意下载 URL。执行前冻结诊断 source SHA 与业务 checkout SHA，沿该身份观察并保留失败证据。
 
 `--probe trait-scope-plan` 仅在完整官方 2.27.3 上做隔离库编译计划实验：将 trait 可见性图的 ItemNode 域限制为目标点所属作用域及其完整反向外层闭包，保留原作用域跳转、图边和相关 trait/element 配对。有限图差分和路径等价证明不代替实际 Rust 语义验收。入口先核固定官方文件摘要，仅在私有副本中替换一处；两版分别编译公共 localFlow 与 getStaticTarget 查询，使用独立冷编译缓存、同一 360 秒共享编译预算及原 1080 秒/20 分钟总门。没有数据库、提取或求值，不读取业务源码，不上传 SARIF，不安装无需使用的 Rust 工具链。完整 RA 必须独立复核作用域约束是否进入图边构造，以及是否只是把工作移到 relevantItemNode/getADescendant；无有效减算证据时淘汰或记 INCONCLUSIVE，runtime_go 始终为 false，不能因编译成功自动启动后续求值。官方包原件及其他诊断模式保持不变。
 
@@ -177,3 +177,7 @@ CFG 原始图诊断可显式使用 `--scope-identities`，仅为 `DomainEvent`�
 资源压力时可经授权先将 slots 降为 `1`；需停 PR 扫描时退至 `baseline`；需停全部重型执行时退至 `off`。变量设置影响后续计划，已有运行须另行核对或按授权取消。读回设置并确认新计划行为，保留既有 alerts、analysis 与失败证据；不要删除告警、改 category 或改 required policy 来制造回退成功。
 
 该变更面向工程运营，没有玩家功能或世界规则变化。发布说明可描述“新增默认关闭的观察性扫描实现”；在取得实际验收前，不能声称仓库安全通过、漏洞为零、四语言覆盖完成或 observe 已上线。任何对外公告与玩家承诺需另行授权并由 LiveOps 与产品 owner 核对。
+
+[r1]: codeql-integration.design.md
+[r2]: ci-slimming-and-retirement-governance.md#workflow-disposition-baseline
+[r3]: https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/use-the-tools-status-page-for-code-scanning

@@ -30,12 +30,12 @@
 | Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；[REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) | 每次结果绑定原来源、实际候选/入口/环境与观察窗口，不拼接别的尝试 | [执行记录与终态](#l4-result-record) | 原 SourceSceneRecord/RunResult 与 QA receiver | 字节和字段完整不证明世界结果或可玩性通过 |
 | Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；[REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) | 产品建议按原比较单位接收，错配或未知不抵消独立阻断 | [证据消费组合](#playability-evidence-consumer-reception) | producer/QA 及总纲、评分、真人与公开 claim 原 owner | 不将同评分组、一个入口或局部正例外推全部声明范围 |
 | Trace refs: O7-REQ-d7eec6c8-06c7-4707-8f50-81b19e910c78；[AC-14C](prd.md#browser-functional-regression) | 真实组件与可控依赖、确定性时序、隔离和分层证据。 | [浏览器功能回归层](#browser-functional-layer) | QA 维护 runner；Viewer 拥有状态/交互；CI owner 拥有选测接线。 | 产品适用性：N/A；reason=前端验证支撑；scope=fixture-functional。域正确性仍由原 owner 判定，不代签真实世界或 L4B/L5。 |
-| [L4 构建与驱动](prd.md#l4-build-driver) | 默认 release 通过正式 UI 驱动；显式测试构建与观测能力单独选择。 | [构建与驱动选择](design.md#l4-build-selection) | Viewer build/driver；producer bundle 入口。 | 测试产物或参数不能代签 release 体验。 |
-| [L4 Hosted 会话](prd.md#l4-hosted-session) | 实际执行 session 完成受支持登录/恢复，确认 player 关联并回收自有资源。 | [浏览器与玩家会话编排](design.md#l4-session-orchestration) | 既有 Hosted 登录、runtime session 与 agent-browser 生命周期合同。 | 不新增账户、认证、签名或跨会话凭据交接体系。 |
-| [L4 执行结果](prd.md#l4-execution-result) | 每个 attempt 保留实际执行模式、阶段、阻断、停止和清理结果。 | [执行记录与终态](design.md#l4-result-record) | 既有 RunInput/RunResult 与 QA receiver；runner 负责落盘。 | 有结果文件不表示已完成实玩或通过。 |
-| [L4 证据与判定](prd.md#l4-evidence-judgment) | 采样事实、权威结果和人工体验判定分开，失败尝试及未评状态保留。 | [证据与体验判定边界](design.md#l4-judgment-boundary) | gameplay/runtime oracle；producer 与 QA。 | 固定动作成功不证明自主游玩、continue、满分或 L5。 |
-| [L4 入口兼容](prd.md#l4-entry-compatibility) | canonical/compat 两入口均保持所选 release/test 构建边界。 | [入口与构建兼容](design.md#l4-entry-profile) | Viewer entry compatibility PRD/design 与 dist copy。 | 不删除兼容入口或把测试 API 带回 release。 |
-| [L4 scaffold 输出](prd.md#l4-scaffold-output) | 路径通过 argv 传入序列化器，JSON stdout 与 manifest 一致且保留目录保护。 | [Scaffold 序列化](design.md#l4-scaffold-serialization) | prepare-playability-l4-review.sh 与其 stdout/manifest 消费者。 | 离线 scaffold 成功不完成 L4A/L4B。 |
+| [L4 构建与驱动](prd.md#l4-build-driver) | 默认 release 通过正式 UI 驱动；显式测试构建与观测能力单独选择。 | [构建与驱动选择][r1] | Viewer build/driver；producer bundle 入口。 | 测试产物或参数不能代签 release 体验。 |
+| [L4 Hosted 会话](prd.md#l4-hosted-session) | 实际执行 session 完成受支持登录/恢复，确认 player 关联并回收自有资源。 | [浏览器与玩家会话编排][r2] | 既有 Hosted 登录、runtime session 与 agent-browser 生命周期合同。 | 不新增账户、认证、签名或跨会话凭据交接体系。 |
+| [L4 执行结果][r3] | 每个 attempt 保留实际执行模式、阶段、阻断、停止和清理结果。 | [执行记录与终态][r4] | 既有 RunInput/RunResult 与 QA receiver；runner 负责落盘。 | 有结果文件不表示已完成实玩或通过。 |
+| [L4 证据与判定][r5] | 采样事实、权威结果和人工体验判定分开，失败尝试及未评状态保留。 | [证据与体验判定边界][r6] | gameplay/runtime oracle；producer 与 QA。 | 固定动作成功不证明自主游玩、continue、满分或 L5。 |
+| [L4 入口兼容][r7] | canonical/compat 两入口均保持所选 release/test 构建边界。 | [入口与构建兼容][r8] | Viewer entry compatibility PRD/design 与 dist copy。 | 不删除兼容入口或把测试 API 带回 release。 |
+| [L4 scaffold 输出](prd.md#l4-scaffold-output) | 路径通过 argv 传入序列化器，JSON stdout 与 manifest 一致且保留目录保护。 | [Scaffold 序列化][r9] | prepare-playability-l4-review.sh 与其 stdout/manifest 消费者。 | 离线 scaffold 成功不完成 L4A/L4B。 |
 
 ## 3. 设计结构
 - 测试分层：`test_tier_required` / `test_tier_full` 的职责分工。
@@ -338,9 +338,20 @@ QA 先分别回读原证据、核完整性和该领域 oracle，再检查上表�
 | Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；[REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) | [执行记录与终态](#l4-result-record) | 来源、实际树、阶段/入口和证据完整性决定记录适用范围 | [来源到场景核对](manual/agent-runtime-self-playtest.manual.md#source-scene-check)：固定条款/候选，核旧 OID、错树、层级错标、必需阶段缺失及跨 world/task/profile 拼接；按原 required/full 分层 | SourceClauseRef/CandidateIdentity、原字节与逐项 gap | 记录检查通过不形成运行或产品建议通过 |
 | Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；[REQ-WR-PE-003](../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) | [证据消费组合](#playability-evidence-consumer-reception) | 候选/入口/目标/窗口及影响解释的环境变化必须保留可比范围 | [真人复测与范围核对](manual/first-session-human-playtest.manual.md#human-study-retest)：沿原准备/评估记录审规则、候选、会话与环境变更，保留不可合并、旧失败和提示污染；依 PE003 原 AC 复核建议范围 | 原 finding/候选/观察窗、不能合并的理由及 retained blocker | 具体人测样本不替其他消费者执行；范围不明不形成更强 claim |
 | Trace refs: O7-REQ-d7eec6c8-06c7-4707-8f50-81b19e910c78；[AC-14C](prd.md#browser-functional-regression) | [浏览器功能回归层](#browser-functional-layer) | BROWSER-AC-1–5：真实 consumer、受控事件、独立预期、隔离与证据边界。 | [实施核验](../../testing-manual.md#browser-functional-regression-validation)执行 BFR-P01–P07：同候选明确 fixture-functional，真实浏览器与声明 viewport。 | 实施 PR 的命令、构建/模块身份、场景 trace、截图、console/network、准确断言和选择结果。 | fixture-functional 片已实现并接入选测；不证明后端/provider、生产权限、世界结果、其他浏览器或试玩。 |
-| [L4 构建与驱动](prd.md#l4-build-driver) | [构建与驱动选择](design.md#l4-build-selection) | 默认 release/UI 与显式 test/API 分离，缺能力准确阻断。 | [主手册 L4-C01](../../testing-manual.md#l4-toolchain-validation)：固定同候选 release/test 产物，静态核对默认选择，再按实现执行所选 driver 与能力缺失负例。 | 两构建身份、driver 选择与能力判断的本次记录。 | 文档通过不证明默认 runner 已可用或浏览器已执行。 |
-| [L4 Hosted 会话](prd.md#l4-hosted-session) | [浏览器与玩家会话编排](design.md#l4-session-orchestration) | 干净 guest 登录及独立恢复路径分别验证，实际执行 player/session 一致。 | [主手册 L4-C02](../../testing-manual.md#l4-toolchain-validation)：受支持 Hosted 测试环境与同候选 driver，覆盖干净登录、恢复、失败前置和 owned cleanup。 | guest/登录/注册就绪、session/player 关联及清理证据。 | 不扩展认证体系；其他窗口或 DevLocal lane 不证明默认 Hosted 路径。 |
-| [L4 执行结果](prd.md#l4-execution-result) | [执行记录与终态](design.md#l4-result-record) | 各阶段结果、取消、失败、重试与清理均有可追溯记录。 | [主手册 L4-C03](../../testing-manual.md#l4-toolchain-validation)：离线可控 driver 验证各收口路径及报告失败；真实依赖另按所选场景执行。 | attempt/RunResult、停止与清理结果、保留的失败记录。 | fake driver 不证明已登录、已实玩或世界效果。 |
-| [L4 证据与判定](prd.md#l4-evidence-judgment) | [证据与体验判定边界](design.md#l4-judgment-boundary) | 采样不自动给 continue/满分；card/summary 引用同次结果并保留人工判定。 | [主手册 L4-C04](../../testing-manual.md#l4-toolchain-validation)：检查无实玩、固定脚本、失败重试和已评历史样本；真实 L4B 另由对应 oracle 与角色评审。 | 同 attempt 事实引用、unreviewed/missing 边界与独立评审依据。 | 动作 ack、模板或自动分数不证明体验或 L5。 |
-| [L4 入口兼容](prd.md#l4-entry-compatibility) | [入口与构建兼容](design.md#l4-entry-profile) | canonical/compat × release/test 保留 alias、构建类型与 API opt-in 边界。 | [主手册 L4-C05](../../testing-manual.md#l4-toolchain-validation)：同候选四格矩阵，并分别核对 test opt-in 开/关及 release 加参数负例。 | 四格产物/入口结果与现有 alias/copy/freshness 验证记录。 | 不证明 CDN/线上部署或 release 试玩结论。 |
-| [L4 scaffold 输出](prd.md#l4-scaffold-output) | [Scaffold 序列化](design.md#l4-scaffold-serialization) | stdout JSON 可解析且与 manifest 一致，已有目录重试保护保留。 | [主手册 L4-C06](../../testing-manual.md#l4-toolchain-validation)：离线临时目录覆盖普通、空格、单引号路径及已有目录重试。 | 退出码、stdout JSON、manifest 字段对账与目录保护结果。 | scaffold 验证不完成 L4A/L4B，也不执行模型或真实游戏。 |
+| [L4 构建与驱动](prd.md#l4-build-driver) | [构建与驱动选择][r1] | 默认 release/UI 与显式 test/API 分离，缺能力准确阻断。 | [主手册 L4-C01][r10]：固定同候选 release/test 产物，静态核对默认选择，再按实现执行所选 driver 与能力缺失负例。 | 两构建身份、driver 选择与能力判断的本次记录。 | 文档通过不证明默认 runner 已可用或浏览器已执行。 |
+| [L4 Hosted 会话](prd.md#l4-hosted-session) | [浏览器与玩家会话编排][r2] | 干净 guest 登录及独立恢复路径分别验证，实际执行 player/session 一致。 | [主手册 L4-C02][r10]：受支持 Hosted 测试环境与同候选 driver，覆盖干净登录、恢复、失败前置和 owned cleanup。 | guest/登录/注册就绪、session/player 关联及清理证据。 | 不扩展认证体系；其他窗口或 DevLocal lane 不证明默认 Hosted 路径。 |
+| [L4 执行结果][r3] | [执行记录与终态][r4] | 各阶段结果、取消、失败、重试与清理均有可追溯记录。 | [主手册 L4-C03][r10]：离线可控 driver 验证各收口路径及报告失败；真实依赖另按所选场景执行。 | attempt/RunResult、停止与清理结果、保留的失败记录。 | fake driver 不证明已登录、已实玩或世界效果。 |
+| [L4 证据与判定][r5] | [证据与体验判定边界][r6] | 采样不自动给 continue/满分；card/summary 引用同次结果并保留人工判定。 | [主手册 L4-C04][r10]：检查无实玩、固定脚本、失败重试和已评历史样本；真实 L4B 另由对应 oracle 与角色评审。 | 同 attempt 事实引用、unreviewed/missing 边界与独立评审依据。 | 动作 ack、模板或自动分数不证明体验或 L5。 |
+| [L4 入口兼容][r7] | [入口与构建兼容][r8] | canonical/compat × release/test 保留 alias、构建类型与 API opt-in 边界。 | [主手册 L4-C05][r10]：同候选四格矩阵，并分别核对 test opt-in 开/关及 release 加参数负例。 | 四格产物/入口结果与现有 alias/copy/freshness 验证记录。 | 不证明 CDN/线上部署或 release 试玩结论。 |
+| [L4 scaffold 输出](prd.md#l4-scaffold-output) | [Scaffold 序列化][r9] | stdout JSON 可解析且与 manifest 一致，已有目录重试保护保留。 | [主手册 L4-C06][r10]：离线临时目录覆盖普通、空格、单引号路径及已有目录重试。 | 退出码、stdout JSON、manifest 字段对账与目录保护结果。 | scaffold 验证不完成 L4A/L4B，也不执行模型或真实游戏。 |
+
+[r1]: design.md#l4-build-selection
+[r2]: design.md#l4-session-orchestration
+[r3]: prd.md#l4-execution-result
+[r4]: design.md#l4-result-record
+[r5]: prd.md#l4-evidence-judgment
+[r6]: design.md#l4-judgment-boundary
+[r7]: prd.md#l4-entry-compatibility
+[r8]: design.md#l4-entry-profile
+[r9]: design.md#l4-scaffold-serialization
+[r10]: ../../testing-manual.md#l4-toolchain-validation

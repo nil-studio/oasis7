@@ -10,9 +10,9 @@
 <a id="feedback-score-calculation-design"></a>
 ## 评分计算与回流
 
-依据[问卷评分需求](playability-evidence.prd.md#feedback-score-product-contract)，计算按“保留原答案与来源 → 校验题目回答及评审归属 → 依唯一映射换算 → 检查维度完整性 → 未舍入聚合/判档 → 应用附加规则 → 展示/归档”执行。
+依据[问卷评分需求][r1]，计算按“保留原答案与来源 → 校验题目回答及评审归属 → 依唯一映射换算 → 检查维度完整性 → 未舍入聚合/判档 → 应用附加规则 → 展示/归档”执行。
 
-公式与常量只在[卡片评分合同](playability_test_card.md#feedback-score-contract)维护，输出同时保留原始分数和显示分数，避免显示舍入影响标签。这里定义实现/人工复核的共同算法，不声称已有脚本自动完成。
+公式与常量只在[卡片评分合同][r2]维护，输出同时保留原始分数和显示分数，避免显示舍入影响标签。这里定义实现/人工复核的共同算法，不声称已有脚本自动完成。
 
 缺答、非法单选多勾或未评审会阻断相应计算，不补值、不重分配权重；运行未入局与证据缺失继续按 RunResult 表达。
 
@@ -92,14 +92,14 @@ worktree 回归用 `worktree-harness.sh url` 读取当次地址；producer 试�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [评分复算合同](playability-evidence.prd.md#feedback-score-product-contract) | 同答卷唯一复算，缺失不补值；五维与题目映射只引用唯一卡片合同 | [计算与回流](#feedback-score-calculation-design) | QA/玩法 owner；卡片评分合同 | 产品适用性：N/A；reason=此行只分配问卷数学复算，不定义玩家价值或发布验收；scope=题目映射、完整性、精度及数值建议，产品证据交集由以下两行独立承接 |
+| [评分复算合同][r1] | 同答卷唯一复算，缺失不补值；五维与题目映射只引用唯一卡片合同 | [计算与回流][r3] | QA/玩法 owner；卡片评分合同 | 产品适用性：N/A；reason=此行只分配问卷数学复算，不定义玩家价值或发布验收；scope=题目映射、完整性、精度及数值建议，产品证据交集由以下两行独立承接 |
 | Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1；[评分证据层级](playability-evidence.prd.md#feedback-score-evidence-level) | 已评来源与当前尝试保留，数值不能代签更高层证据或发布 | [评分证据隔离](#feedback-score-evidence-boundary) | QA/producer 与 L4/L5、发行 authority | 只覆盖评分输出解释，不证明实际试玩或全部 claim 消费者 |
 | Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；[比较单位边界](playability-evidence.prd.md#feedback-score-comparison-scope) | 同评分组均值不等于同产品比较单位，逐卡独立阻断不被抵消 | [评分比较边界](#feedback-score-comparison-boundary) | QA/producer；产品比较单位 authority | 不实现聚合器，不替 owner 核定全部产品建议入口 |
 | [REQ-WR-PE-002](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) | L4B 真实入口与受控回归不互相代签；完整保留 [game-test 入口专业合同](game-test.prd.md#game-test-entry-contract) 的默认 release 正式 UI、当次隔离栈实际 URL 和显式测试产物限制 | [构建与入口](#game-test-build-entry) | Viewer 构建、harness/producer；QA 编排者；锁定 PRD 继续规定启动操作 | 不为 release 安装测试 API，不改变 alias；不证明实际试玩或 L5 |
 | [REQ-WR-PE-003](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) | 本条仅保留实际候选/build、当前 worktree 与入口来源，使证据可回链；沿用 [game-test 入口专业合同](game-test.prd.md#game-test-entry-contract)，不得复用另一 worktree/历史 URL | [构建与入口](#game-test-build-entry) | harness/producer 输出及当次产物身份；QA 编排者 | 不覆盖产品结论比较单位的全部评审维度，不以 URL 或构建记录代签游玩 |
-| [L4 Hosted 会话](../prd.md#l4-hosted-session) | 登录/恢复、player 和 readiness 在实际执行 session 核对 | [会话与失败路径](#game-test-session) | Hosted 正式接入、账号环境；玩家/QA | 不自动签发身份，不以其他会话或 trusted local 代签 |
-| [L4 执行结果](../prd.md#l4-execution-result) | 每次尝试保留 RunResult、停止阶段、清理与当前指针 | [结果与评审](#game-test-evidence) | 自主试玩 RunResult、L4 summary；QA | 不借旧成功覆盖新阻断，不新增通用运行状态机 |
-| [L4 事实与判断](../prd.md#l4-evidence-judgment) | 五项观察分别给证据，体验结论由制作人/QA 评审 | [结果与评审](#game-test-evidence) | playability card、producer/QA | 不用 ACK/进度自动评分，不宣称 L5 |
+| [L4 Hosted 会话][r4] | 登录/恢复、player 和 readiness 在实际执行 session 核对 | [会话与失败路径](#game-test-session) | Hosted 正式接入、账号环境；玩家/QA | 不自动签发身份，不以其他会话或 trusted local 代签 |
+| [L4 执行结果][r5] | 每次尝试保留 RunResult、停止阶段、清理与当前指针 | [结果与评审][r6] | 自主试玩 RunResult、L4 summary；QA | 不借旧成功覆盖新阻断，不新增通用运行状态机 |
+| [L4 事实与判断][r7] | 五项观察分别给证据，体验结论由制作人/QA 评审 | [结果与评审][r6] | playability card、producer/QA | 不用 ACK/进度自动评分，不宣称 L5 |
 
 ### 11.1 验证映射表
 
@@ -107,11 +107,20 @@ worktree 回归用 `worktree-harness.sh url` 读取当次地址；producer 试�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [评分复算合同](playability-evidence.prd.md#feedback-score-product-contract) | [计算与回流](#feedback-score-calculation-design) | 改规则或引用后离线复核唯一计算与附加规则 | 本候选的[卡片合同](playability_test_card.md#feedback-score-contract)：逐步复算原反例、四档、Q14、Q7、缺答、3.2/4.2邻近值、附加规则最严格优先；用精确分数，不启动游戏 | 同修订合同、静态输入与未舍入结果/建议标签 | 不证明已部署评分器、历史卡通过或发布准备度 |
+| [评分复算合同][r1] | [计算与回流][r3] | 改规则或引用后离线复核唯一计算与附加规则 | 本候选的[卡片合同][r2]：逐步复算原反例、四档、Q14、Q7、缺答、3.2/4.2邻近值、附加规则最严格优先；用精确分数，不启动游戏 | 同修订合同、静态输入与未舍入结果/建议标签 | 不证明已部署评分器、历史卡通过或发布准备度 |
 | Trace refs: O7-REQ-1a903b9b-03df-4ae2-86f2-2a767affc9c1；[评分证据层级](playability-evidence.prd.md#feedback-score-evidence-level) | [评分证据隔离](#feedback-score-evidence-boundary) | 高分、未评审、低层来源与独立阻断分别保留 | 本候选[卡片合同](playability_test_card.md#feedback-score-contract)及本地条款静态负例审阅：AI高分无L5、未评审满分、unknown但已有block；核对来源/尝试、未知与独立裁决，不生成强claim | 当前 PR 的反例与逐项解释 | 不证明 runtime RunResult 或全部 claim 消费者执行拒绝 |
 | Trace refs: O7-REQ-bacdddac-0615-4447-9242-0145c1cc4e07；[比较单位边界](playability-evidence.prd.md#feedback-score-comparison-scope) | [评分比较边界](#feedback-score-comparison-boundary) | 评分描述均值不补缺证、不跨单位抵消阻断 | 按本候选[卡片合同](playability_test_card.md#feedback-score-contract)静态对照同评分组但不同证据窗口/条件化环境，以及不同候选/来源卡片；核对均值仅描述、排除数及逐卡阻断保留、产品比较条件另审 | 当前 PR 的分组输入与边界审阅记录 | 不证明全部 go/watch/hold/block 消费者的实际执行 |
 | [REQ-WR-PE-002](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-002) | [构建与入口](#game-test-build-entry) | 沿用 [game-test 入口专业合同](game-test.prd.md#game-test-entry-contract)：release/测试产物边界正确，动态 URL，alias 保留，不误等 API；受控回归不代签 release 试玩 | [L4-C01 / L4-C05](../../../testing-manual.md#l4-toolchain-validation)：同候选构建四格与不同 worktree 入口 | 当次产物身份、入口检查和 browser evidence | 不证明 Hosted 或游玩完成，不证明 L5 |
 | [REQ-WR-PE-003](../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-003) | [构建与入口](#game-test-build-entry) | 按 [game-test 入口专业合同](game-test.prd.md#game-test-entry-contract) 记录实际候选/build和当次URL，不复用其他worktree/历史入口 | [L4-C01 / L4-C05](../../../testing-manual.md#l4-toolchain-validation)：核对同候选产物、四格入口和两个隔离 worktree 的各自输出；将历史/其他 worktree URL 作为拒用负例 | 各自候选/build、harness/producer URL来源与未串用记录 | 不证明完整比较单位评审、Hosted或玩法结果 |
-| [L4 Hosted 会话](../prd.md#l4-hosted-session) | [会话与失败路径](#game-test-session) | 同一执行 session 完成正式登录/恢复；负路径停止且不降级 | [L4-C02](../../../testing-manual.md#l4-toolchain-validation)：guest、恢复及缺配置/错会话负路径 | 当前 attempt 的身份脱敏记录和 blocker | 不以 transport/W3 或另一窗口代签 |
-| [L4 执行结果](../prd.md#l4-execution-result) | [结果与评审](#game-test-evidence) | 早退、取消和新阻断可追溯，当前指针不借旧成功 | [L4-C03](../../../testing-manual.md#l4-toolchain-validation)：可控故障、中断与旧成功后新阻断 | RunResult、summary、清理记录 | 输出目录不可写时报告无法落盘 |
-| [L4 事实与判断](../prd.md#l4-evidence-judgment) | [结果与评审](#game-test-evidence) | 机械事实不能代签继续/满分，五项缺证未知且评审不被覆写 | [L4-C04](../../../testing-manual.md#l4-toolchain-validation)：机械事实、五项完整/缺项及重跑样本 | 原始会话、playability card、评审记录 | 固定脚本不证明自主决策，L4B 不代签 L5 |
+| [L4 Hosted 会话][r4] | [会话与失败路径](#game-test-session) | 同一执行 session 完成正式登录/恢复；负路径停止且不降级 | [L4-C02][r8]：guest、恢复及缺配置/错会话负路径 | 当前 attempt 的身份脱敏记录和 blocker | 不以 transport/W3 或另一窗口代签 |
+| [L4 执行结果][r5] | [结果与评审][r6] | 早退、取消和新阻断可追溯，当前指针不借旧成功 | [L4-C03][r8]：可控故障、中断与旧成功后新阻断 | RunResult、summary、清理记录 | 输出目录不可写时报告无法落盘 |
+| [L4 事实与判断][r7] | [结果与评审][r6] | 机械事实不能代签继续/满分，五项缺证未知且评审不被覆写 | [L4-C04][r8]：机械事实、五项完整/缺项及重跑样本 | 原始会话、playability card、评审记录 | 固定脚本不证明自主决策，L4B 不代签 L5 |
+
+[r1]: playability-evidence.prd.md#feedback-score-product-contract
+[r2]: playability_test_card.md#feedback-score-contract
+[r3]: #feedback-score-calculation-design
+[r4]: ../prd.md#l4-hosted-session
+[r5]: ../prd.md#l4-execution-result
+[r6]: #game-test-evidence
+[r7]: ../prd.md#l4-evidence-judgment
+[r8]: ../../../testing-manual.md#l4-toolchain-validation
