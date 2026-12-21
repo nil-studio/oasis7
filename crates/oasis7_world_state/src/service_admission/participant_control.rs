@@ -11,6 +11,7 @@ use oasis7_agent_api::game::GameParticipantReceiptV1;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod proof;
 #[cfg(test)]
 mod tests;
 
@@ -150,7 +151,7 @@ impl TryFrom<History> for ParticipantControlV1 {
     }
 }
 
-fn binding_digest(binding: &GameParticipantReceiptV1) -> Result<String, String> {
+pub fn binding_digest(binding: &GameParticipantReceiptV1) -> Result<String, String> {
     request_digest("participant-control-binding-v1", binding)
 }
 
@@ -208,6 +209,24 @@ impl ParticipantControlV1 {
         Ok(())
     }
 
+    /// The last accepted control generation, not a lease or proof of authority.
+    pub fn generation(&self) -> u64 {
+        self.index.generation
+    }
+
+    /// Historical matching must run only after proof verification. This allows
+    /// callers to distinguish a retry from an expired *new* operation.
+    pub fn recorded(&self, request: &ControlRequestV1) -> Result<Option<ControlOutcomeV1>, String> {
+        let Some(pos) = self.index.positions.get(&request.operation_id) else {
+            return Ok(None);
+        };
+        let old = &self.history.records[*pos];
+        if old.request != *request {
+            return Err("participant control operation conflict".into());
+        }
+        Ok(Some(old.outcome))
+    }
+
     /// Duplicate delivery returns the historical result, never a fresh lease.
     /// The caller still has to authorize access to this receipt.
     pub fn record(
@@ -215,14 +234,10 @@ impl ParticipantControlV1 {
         request: ControlRequestV1,
         tick: u64,
     ) -> Result<ControlOutcomeV1, String> {
-        let records = &mut self.history.records;
-        if let Some(pos) = self.index.positions.get(&request.operation_id) {
-            let old = &records[*pos];
-            if old.request != request {
-                return Err("participant control operation conflict".into());
-            }
-            return Ok(old.outcome);
+        if let Some(outcome) = self.recorded(&request)? {
+            return Ok(outcome);
         }
+        let records = &mut self.history.records;
         let outcome = self.index.append(records, &request, tick)?;
         records.push(Record { request, outcome });
         Ok(outcome)
