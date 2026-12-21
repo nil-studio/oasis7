@@ -6,6 +6,9 @@ mod custody;
 mod email;
 mod entry_executor_control;
 mod entry_owner_control;
+// dark: #10340. HTTP and discovery integration are deliberately deferred.
+#[allow(dead_code)]
+mod local_identity;
 mod machine_registration;
 pub mod model;
 mod model_session;

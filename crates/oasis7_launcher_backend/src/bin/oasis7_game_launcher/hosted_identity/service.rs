@@ -1026,6 +1026,7 @@ pub(super) fn create_session(
         auth_method: match c.public_material {
             CredentialMaterial::WebAuthn { .. } => "webauthn",
             CredentialMaterial::NativeKey { .. } => "native_key",
+            CredentialMaterial::BrowserLocalEd25519 { .. } => "browser_local",
             CredentialMaterial::Email { .. } => "email",
         }
         .into(),
