@@ -36,12 +36,13 @@ use self::oasis7_pure_api_client_support::{
     build_signed_agent_chat_request, build_signed_gameplay_action_request,
     build_signed_prompt_apply_request, build_signed_prompt_rollback_request,
     build_signed_schedule_recipe_quote_request, build_signed_session_register_request,
-    build_signed_transfer_material_quote_request, command_output,
-    enrich_schedule_recipe_quote_response, enrich_transfer_material_quote_response,
-    is_terminal_error, keygen_output, latest_snapshot_value, maybe_request_snapshot, next_u64_id,
-    parse_bool_flag, parse_u64_flag, parse_usize_flag, print_json, required_flag,
-    subscribe_for_control, terminal_agent_chat, terminal_control_ack, terminal_gameplay_action,
-    terminal_hello, terminal_prompt_control, terminal_recovery, terminal_snapshot,
+    build_signed_transfer_material_quote_request, build_signed_war_declaration_quote_request,
+    command_output, enrich_schedule_recipe_quote_response, enrich_transfer_material_quote_response,
+    enrich_war_declaration_quote_response, is_terminal_error, keygen_output, latest_snapshot_value,
+    maybe_request_snapshot, next_u64_id, parse_bool_flag, parse_u64_flag, parse_usize_flag,
+    print_json, required_flag, subscribe_for_control, terminal_agent_chat, terminal_control_ack,
+    terminal_gameplay_action, terminal_hello, terminal_prompt_control, terminal_recovery,
+    terminal_snapshot,
 };
 
 fn main() {
@@ -272,6 +273,21 @@ fn execute(config: CliConfig) -> Result<(), String> {
             oasis7_pure_api_client_support::send_raw_json_line(&mut conn, &wire)?;
             let raw = oasis7_pure_api_client_support::read_raw_json_line(&mut conn, timeout)?;
             print_json(&enrich_schedule_recipe_quote_response(
+                &conn.hello_ack,
+                raw,
+            )?)
+        }
+        Command::QuoteDeclareWar {
+            request,
+            private_key_hex,
+        } => {
+            let request =
+                build_signed_war_declaration_quote_request(request, private_key_hex.as_str())?;
+            let mut conn = ViewerConnection::connect(addr.as_str(), client.as_str(), timeout)?;
+            let wire = json!({ "type": "quote_declare_war", "request": request });
+            oasis7_pure_api_client_support::send_raw_json_line(&mut conn, &wire)?;
+            let raw = oasis7_pure_api_client_support::read_raw_json_line(&mut conn, timeout)?;
+            print_json(&enrich_war_declaration_quote_response(
                 &conn.hello_ack,
                 raw,
             )?)
@@ -573,6 +589,10 @@ enum Command {
     },
     QuoteScheduleRecipe {
         request: ScheduleRecipeQuoteRequest,
+        private_key_hex: String,
+    },
+    QuoteDeclareWar {
+        request: WarDeclarationQuoteRequest,
         private_key_hex: String,
     },
     PromptApply {

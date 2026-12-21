@@ -145,6 +145,8 @@ mod smelter_affordability_debug;
 mod snapshot_privacy;
 #[path = "runtime_live/social_quote.rs"]
 mod social_quote;
+#[path = "runtime_live/spatial_beacon_host.rs"]
+mod spatial_beacon_host;
 mod starter_industrial_outcome;
 mod support;
 #[cfg(test)]

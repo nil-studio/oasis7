@@ -1,7 +1,9 @@
 use super::industrial_progression as ip;
 use super::*;
 use crate::runtime::MaterialLedgerId as Lid;
-use crate::viewer::runtime_live::player_gameplay::is_capability_backpressure_action_id;
+use crate::viewer::runtime_live::player_gameplay::{
+    is_capability_backpressure_action_id, is_spatial_beacon_action_id,
+};
 use oasis7_agent_api::world_action::*;
 use serde_json::json;
 type Srv = ViewerRuntimeLiveServer;
@@ -133,4 +135,65 @@ fn viewer_runtime_live_executes_dual_byproduct_clearance_and_capability_mounting
             ws_err
         );
     }
+}
+
+#[test]
+fn viewer_runtime_live_dispatches_site_escrow_beacons_and_rejects_world_service_mode() {
+    let _g = lock_test_llm_env();
+    let (mut s, aid, pk, sk) = ip::setup_runtime_industrial_gameplay_session(92);
+    ip::build_first_smelter_via_gameplay_action(&mut s, &aid, &pk, &sk, 2_001);
+    let mk = |id: &str, n: u64| {
+        let j = json!({"action_id": id, "target_agent_id": aid, "player_id": "player-a"});
+        signed_gameplay_action_request(serde_json::from_value(j).unwrap(), n, &pk, &sk)
+    };
+    let sm_l = Lid::site("site-smelter");
+    set_b(&mut s, &sm_l, "hardware_part", 6);
+    let exp = s.world.state().time + 15;
+    let post_cmd = json!({"op":"post_site_beacon","request_id":"r-b1","beacon_id":"beacon-1","site_id":"site-smelter","maker_material_ledger":sm_l,"side":"sell_material","material_kind":"hardware_part","qty":4,"settlement_currency":"electricity","unit_price_electricity_or_oc":3,"expires_at_tick":exp});
+    s.handle_gameplay_action(mk(&format!("m4_site_escrow_beacon:{post_cmd}"), 2_002))
+        .unwrap();
+    s.world.step().unwrap();
+    assert_eq!(s.world.ledger_material_balance(&sm_l, "hardware_part"), 2);
+    let cancel_id = acts(&mut s)
+        .into_iter()
+        .find(|a| is_spatial_beacon_action_id(&a.action_id) && a.label.contains("Cancel escrow"))
+        .expect("advertised cancel action")
+        .action_id;
+    s.handle_gameplay_action(mk(&cancel_id, 2_003)).unwrap();
+    s.world.step().unwrap();
+    assert_eq!(s.world.ledger_material_balance(&sm_l, "hardware_part"), 6);
+    assert!(
+        acts(&mut s)
+            .iter()
+            .all(|a| !is_spatial_beacon_action_id(&a.action_id))
+    );
+    let post2 = json!({"op":"post_site_beacon","request_id":"r-b2","beacon_id":"beacon-2","site_id":"site-smelter","maker_material_ledger":sm_l,"side":"sell_material","material_kind":"hardware_part","qty":2,"settlement_currency":"electricity","unit_price_electricity_or_oc":3,"expires_at_tick":exp + 10});
+    s.handle_gameplay_action(mk(&format!("m4_site_escrow_beacon:{post2}"), 2_004))
+        .unwrap();
+    s.world.step().unwrap();
+    let ew = crate::world_service::WorldIdentity {
+        world_id: s.config.world_id.clone(),
+        genesis_digest: "f".into(),
+    };
+    s.config.world_service = Some(crate::world_service::client::WorldServiceClientConfig {
+        formal_read_trust: None,
+        endpoint: "http://127.0.0.1:9".into(),
+        trusted_service_public_key: pk.clone(),
+        expected_world: ew,
+        scope_id: "public".into(),
+        read_private_key_hex: sk.clone(),
+        timeout: Duration::from_millis(20),
+        max_response_bytes: 65536,
+    });
+    assert!(
+        acts(&mut s)
+            .iter()
+            .all(|a| !is_spatial_beacon_action_id(&a.action_id))
+    );
+    assert_eq!(
+        s.handle_gameplay_action(mk(&format!("m4_site_escrow_beacon:{post2}"), 2_005))
+            .unwrap_err()
+            .code,
+        "spatial_beacon_world_service_unavailable"
+    );
 }
