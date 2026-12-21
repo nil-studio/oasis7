@@ -4,7 +4,7 @@
 - 状态：`active`，长期目标合同；不表示运行时、正式玩家入口或发布验收已经完成。
 - Owner role：`runtime_engineer`；`producer_system_designer` / `gameplay_designer` 审查制度边界，`blockchain_ops_engineer` 审查身份、授权与独立性，`qa_engineer` 审查验证。
 - 固定审读基线：`nil-studio/oasis7`，`e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`，2026-10-19。相对源码链接指该基线的组件位置；实际实现和验证版本由相应 PR 记录。
-- 上游：[普通共同决策与宪制边界](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)。
+- 上游：[普通共同决策与宪制边界][r3]。
 
 ## 1. 问题、目标与非目标
 
@@ -20,16 +20,16 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | 普通政策、财库、既有 charter 日常事项须声明类别、目标、范围与来源；紧急、升级、复合或触及保护的事项不得隐式获得普通权限。 | [分类与来源](#governance-classification) | 产品制度白名单；P2P 授权与主体断言；财库/charter 专业 authority | 不重新定义主体聚合、OC 锁定与紧急授权。 |
-| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | 普通政策、财库、既有 charter 日常事项须声明类别、目标、范围与来源；紧急、升级、复合或触及保护的事项不得隐式获得普通权限。 | [提交边界](#governance-commit) | 产品制度白名单；P2P 授权与主体断言；财库/charter 专业 authority | 不重新定义主体聚合、OC 锁定与紧急授权。 |
-| [REQ-WR-GCB-002](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002)；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | 可修改的宪制事项须同时具有审议、延迟/复核、适用超多数、独立确认、审计、申诉及连续 receipt；执行前授权失效或任一条件缺失均无部分效果。 | [宪制合取](#constitutional-conjunction) | 现行宪制政策、独立审查角色/受影响主体、权威世界时间 | 不改变保护底线，不把技术 manifest 治理或 BFT finality 当宪制批准。 |
-| [REQ-WR-GCB-002](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002)；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | 可修改的宪制事项须同时具有审议、延迟/复核、适用超多数、独立确认、审计、申诉及连续 receipt；执行前授权失效或任一条件缺失均无部分效果。 | [提交边界](#governance-commit) | 现行宪制政策、独立审查角色/受影响主体、权威世界时间 | 不改变保护底线，不把技术 manifest 治理或 BFT finality 当宪制批准。 |
-| [REQ-WR-GCB-002](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002)；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | 可修改的宪制事项须同时具有审议、延迟/复核、适用超多数、独立确认、审计、申诉及连续 receipt；执行前授权失效或任一条件缺失均无部分效果。 | [恢复](#governance-persistence) | 现行宪制政策、独立审查角色/受影响主体、权威世界时间 | 不改变保护底线，不把技术 manifest 治理或 BFT finality 当宪制批准。 |
-| [REQ-WR-GCB-003](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003)；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | 已通过事项只取得有限执行机会；精确批准内容、当前授权/范围/反滥用条件和单次执行槽共同约束本次效果。 | [提交边界](#governance-commit) | 原批准与当前 authority；同根事务及语义结果索引 | 任一 Passed、旧票局、客户端 request ID 不代签本案授权。 |
-| [REQ-WR-GCB-003](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003)；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | 政策、财库与既有 charter 的全部 typed 效果在各原领域重验；复合越界不得先提交合法子项。 | [实际消费者](#governance-execution-consumers) | 原政策、OC 财库、charter 及受保护资产 authority | 不扩大三类白名单，不自动接通旧 native API 或新角色。 |
-| [REQ-WR-GCB-003](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003)；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | 并发、失权、到期、丢响应和持久化未知不重复效果；历史与精确结果保持可恢复。 | [状态与恢复](#governance-persistence) | 原完整 generation、G1 判定、当前读权 | 静态方法不代签业务、跨节点 finality 或正式 serving。 |
+| [REQ-WR-GCB-001][r3]；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | 普通政策、财库、既有 charter 日常事项须声明类别、目标、范围与来源；紧急、升级、复合或触及保护的事项不得隐式获得普通权限。 | [分类与来源][r12] | 产品制度白名单；P2P 授权与主体断言；财库/charter 专业 authority | 不重新定义主体聚合、OC 锁定与紧急授权。 |
+| [REQ-WR-GCB-001][r3]；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | 普通政策、财库、既有 charter 日常事项须声明类别、目标、范围与来源；紧急、升级、复合或触及保护的事项不得隐式获得普通权限。 | [提交边界][r8] | 产品制度白名单；P2P 授权与主体断言；财库/charter 专业 authority | 不重新定义主体聚合、OC 锁定与紧急授权。 |
+| [REQ-WR-GCB-002][r1]；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | 可修改的宪制事项须同时具有审议、延迟/复核、适用超多数、独立确认、审计、申诉及连续 receipt；执行前授权失效或任一条件缺失均无部分效果。 | [宪制合取][r11] | 现行宪制政策、独立审查角色/受影响主体、权威世界时间 | 不改变保护底线，不把技术 manifest 治理或 BFT finality 当宪制批准。 |
+| [REQ-WR-GCB-002][r1]；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | 可修改的宪制事项须同时具有审议、延迟/复核、适用超多数、独立确认、审计、申诉及连续 receipt；执行前授权失效或任一条件缺失均无部分效果。 | [提交边界][r8] | 现行宪制政策、独立审查角色/受影响主体、权威世界时间 | 不改变保护底线，不把技术 manifest 治理或 BFT finality 当宪制批准。 |
+| [REQ-WR-GCB-002][r1]；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | 可修改的宪制事项须同时具有审议、延迟/复核、适用超多数、独立确认、审计、申诉及连续 receipt；执行前授权失效或任一条件缺失均无部分效果。 | [恢复][r9] | 现行宪制政策、独立审查角色/受影响主体、权威世界时间 | 不改变保护底线，不把技术 manifest 治理或 BFT finality 当宪制批准。 |
+| [REQ-WR-GCB-003][r2]；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | 已通过事项只取得有限执行机会；精确批准内容、当前授权/范围/反滥用条件和单次执行槽共同约束本次效果。 | [提交边界][r8] | 原批准与当前 authority；同根事务及语义结果索引 | 任一 Passed、旧票局、客户端 request ID 不代签本案授权。 |
+| [REQ-WR-GCB-003][r2]；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | 政策、财库与既有 charter 的全部 typed 效果在各原领域重验；复合越界不得先提交合法子项。 | [实际消费者][r10] | 原政策、OC 财库、charter 及受保护资产 authority | 不扩大三类白名单，不自动接通旧 native API 或新角色。 |
+| [REQ-WR-GCB-003][r2]；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | 并发、失权、到期、丢响应和持久化未知不重复效果；历史与精确结果保持可恢复。 | [状态与恢复][r9] | 原完整 generation、G1 判定、当前读权 | 静态方法不代签业务、跨节点 finality 或正式 serving。 |
 
-身份绑定、签名与实际控制关系由 P2P 专业 authority 提供最小化可验证断言；本组件消费其结果，不以 Agent ID、余额或自报身份补齐资格。普通财库拨款和区域操作仍须由相应账本、[charter authority](regional-charter-authority-and-recovery.design.md#charter-authority-interfaces) 在执行点确认其专业条件。
+身份绑定、签名与实际控制关系由 P2P 专业 authority 提供最小化可验证断言；本组件消费其结果，不以 Agent ID、余额或自报身份补齐资格。普通财库拨款和区域操作仍须由相应账本、[charter authority][r6] 在执行点确认其专业条件。
 
 ## 3. 当前状态、目标状态与差距
 
@@ -102,13 +102,13 @@
 | --- | --- | --- |
 | `policy_runtime`：原政策参数/对象更新 | 批准的完整参数、对象集合、原/新政策版本与 effect digest；沿原税率/费用/合同配额边界逐项校验，原目标存在且当前处于合法 scope。`blocked_agents`、`forbidden_location_ids` 等字段按其实际冻结/排除效果分类，即使包装在同一旧 Action 中也须有保护/宪制等独立 authority；普通 Passed 不能为混合效果补签。 | 原政策 delta、事项槽、授权用量、receipt 与结果索引同根；任一子效果越界整体零业务变化，不悄悄丢掉不合法字段。已有普通政策值不因此自动取得更改他人资格的能力。 |
 | `treasury_use`：原 OC 公共财库拨付 | 明确同一 matter 对应的原 `proposal_id`、精确 `distribution_id`、原受支持 bucket、完整受益者/正整数金额集合、总量、项目用途与批准 digest；当前原财库 authority、余额、原供应约束及所有受益账户条件有效。原[三桶边界](../../p2p/token/mainchain-token-allocation-mechanism.design.md#tam-buckets-design)与[原分发身份](../../p2p/token/mainchain-token-allocation-mechanism.design.md#tam-idempotency-design)保持。 | 原财库/受益账户/供应 delta、原 distribution 记录与事项槽及 receipt 同根；换 distribution/request/operation label 仍指向已消费的同一事项槽。新的合法拨付必须是新批准事项或实质新修订，不能只换 ID 继续旧授权；普通票局不代签奖励资格、私有资产或不受支持的桶。 |
-| `existing_charter_operations`：既有区域的有限日常动作 | 精确 charter identity/revision、动作、目标/空间范围、当前状态与 authorization revision、本次资格和适用本地贡献、原费用/资源及子领域条件，沿[原 charter authority](regional-charter-authority-and-recovery.design.md#charter-authority-interfaces)逐项消费。 | 原 charter/子领域 typed delta 与事项槽同根；不从普通通过创建新 charter、恢复已失效权力、征收 levy、收回 tenure 或取消合同。需要物理后继工作的事项只一次创建合法原工作义务，后续动作仍按原工作身份恢复，不能重放事项再派一份工作。 |
+| `existing_charter_operations`：既有区域的有限日常动作 | 精确 charter identity/revision、动作、目标/空间范围、当前状态与 authorization revision、本次资格和适用本地贡献、原费用/资源及子领域条件，沿[原 charter authority][r6]逐项消费。 | 原 charter/子领域 typed delta 与事项槽同根；不从普通通过创建新 charter、恢复已失效权力、征收 levy、收回 tenure 或取消合同。需要物理后继工作的事项只一次创建合法原工作义务，后续动作仍按原工作身份恢复，不能重放事项再派一份工作。 |
 
 每个受支持 consumer adapter 在模块/运行版本中登记完整效果类型、authority/source adapter、当前版本 read-set 与原 publication participant；所有正式 API、Agent、Viewer、module command 及适用旧 native 路径都须使用同一登记和 guard。对无法证明覆盖的旧旁路，只禁用该新增受治理调用路径；不得在仍允许旧路径操作同一活动域时宣称接入完成。纯 legacy 世界及旧票局保持原版本解释；启用新域前必须完成其所有可达 writer 的覆盖核验，不能以本设计扩大旧权限。
 
 一次执行按已批准事项及完整 effect/target 索引键读取，不全世界寻找任意 Passed 或全扫 journal；source 缺失、范围不全、依赖或完整编码超过原 ABI/版本化预算时整体 incomplete/拒绝，不取首批作为全部批准。所有原领域费用、完整验证/编码和原结果查询成本纳入已有 runtime 计量及显式承担者，比较或分类无业务费用不等于真实制度执行免费。共享事务故障、已确认与 G1 未知的判定沿 §5.3 和 §7，不按消费者拆成相互独立的部分成功。
 
-[GOV-M01](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-01-approved-execution)以独立前后账验证精确批准和换 ID 不能二次拨付；[GOV-M02](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-02-current-revalidation)逐项改变本案授权/范围/版本及混合效果；[GOV-M09](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-09-recovery)核丢响应与真实 G1 的差别。方法、组件正例与正式可达性分别记录。
+[GOV-M01][r4]以独立前后账验证精确批准和换 ID 不能二次拨付；[GOV-M02](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-02-current-revalidation)逐项改变本案授权/范围/版本及混合效果；[GOV-M09][r5]核丢响应与真实 G1 的差别。方法、组件正例与正式可达性分别记录。
 
 ## 6. 接口与数据合同
 
@@ -176,17 +176,30 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | [分类](#governance-classification) | 合法事项可进入正确流程；越界/缺来源及复合旁路零业务效果。 | [系统测试手册](../../../testing-manual.md)；按本文场景 GOV-VERIFY-001、003、004；同候选 required，full 覆盖恢复/跨节点；专用合同回归由实现提供，本文仅规定验收。 | 声明/分类记录、前后资源与权限、唯一 receipt、正式读面；实际 PR 保存版本和结果 | 文档检查不证明分类实现、政治平衡或发布。 |
-| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | [提交](#governance-commit) | 合法事项可进入正确流程；越界/缺来源及复合旁路零业务效果。 | [系统测试手册](../../../testing-manual.md)；按本文场景 GOV-VERIFY-001、003、004；同候选 required，full 覆盖恢复/跨节点；专用合同回归由实现提供，本文仅规定验收。 | 声明/分类记录、前后资源与权限、唯一 receipt、正式读面；实际 PR 保存版本和结果 | 文档检查不证明分类实现、政治平衡或发布。 |
-| [REQ-WR-GCB-002](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002)；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | [合取](#constitutional-conjunction) | 任一条件缺失/过期/失效不产生规则、资产、权限或历史改写；独立确认不可代签。 | [系统测试手册](../../../testing-manual.md)；按本文场景 GOV-VERIFY-002、003、004；固定独立角色、政策、时间与世界版本的正负样例；专用合同回归由实现提供，本文仅规定验收。 | 各条件原始证明、申诉链、原子提交/拒绝与恢复结果；实际 PR 证据 | 不证明未提供的政策、身份机制或线上自定义模块。 |
-| [REQ-WR-GCB-002](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002)；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | [提交](#governance-commit) | 任一条件缺失/过期/失效不产生规则、资产、权限或历史改写；独立确认不可代签。 | [系统测试手册](../../../testing-manual.md)；按本文场景 GOV-VERIFY-002、003、004；固定独立角色、政策、时间与世界版本的正负样例；专用合同回归由实现提供，本文仅规定验收。 | 各条件原始证明、申诉链、原子提交/拒绝与恢复结果；实际 PR 证据 | 不证明未提供的政策、身份机制或线上自定义模块。 |
-| [REQ-WR-GCB-002](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002)；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | [恢复](#governance-persistence) | 任一条件缺失/过期/失效不产生规则、资产、权限或历史改写；独立确认不可代签。 | [系统测试手册](../../../testing-manual.md)；按本文场景 GOV-VERIFY-002、003、004；固定独立角色、政策、时间与世界版本的正负样例；专用合同回归由实现提供，本文仅规定验收。 | 各条件原始证明、申诉链、原子提交/拒绝与恢复结果；实际 PR 证据 | 不证明未提供的政策、身份机制或线上自定义模块。 |
-| [REQ-WR-GCB-003](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003)；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | [提交](#governance-commit) | 精确批准内容、当前重验和 ExecutionSlotV1 同根，换请求不取得第二次世界效果。 | [GOV-M01](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-01-approved-execution)、GOV-M02；同候选/同政策独立前后账和单变量拒绝 | 原批准、完整效果/authority、唯一槽和 receipt；失败零部分业务变化 | 不证明正式 adapter 已实现或当前在途代码安全。 |
-| [REQ-WR-GCB-003](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003)；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | [消费者](#governance-execution-consumers) | 三类原领域逐项绑定本案；原 distribution 去重不代签事项一次消费，混合效果不得先执行子项。 | [GOV-M01](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-01-approved-execution)、GOV-M02、GOV-M10；分别固定真实原consumer和完整预算 | 政策/财库/charter原件、授权/版本、同根delta、完整拒绝及当前读面 | 缺源保持unknown；组件fixture不代签strict formal可达。 |
-| [REQ-WR-GCB-003](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003)；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | [恢复](#governance-persistence) | 原身份、已确认结果和完整generation保留；普通丢响应不冒称G1，真实StatusUnknown不缩小旧World fence。 | [GOV-M09](../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-09-recovery)、GOV-M10；提交各故障窗、非空tail、重启、当前读权、过期与重放 | 原/候选/恢复root、事项槽、receipt、journal与有界来源闭包 | 静态设计不证明真实持久化、跨节点或平台运行。 |
+| [REQ-WR-GCB-001][r3]；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | [分类][r12] | 合法事项可进入正确流程；越界/缺来源及复合旁路零业务效果。 | [系统测试手册][r7]；按本文场景 GOV-VERIFY-001、003、004；同候选 required，full 覆盖恢复/跨节点；专用合同回归由实现提供，本文仅规定验收。 | 声明/分类记录、前后资源与权限、唯一 receipt、正式读面；实际 PR 保存版本和结果 | 文档检查不证明分类实现、政治平衡或发布。 |
+| [REQ-WR-GCB-001][r3]；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | [提交][r8] | 合法事项可进入正确流程；越界/缺来源及复合旁路零业务效果。 | [系统测试手册][r7]；按本文场景 GOV-VERIFY-001、003、004；同候选 required，full 覆盖恢复/跨节点；专用合同回归由实现提供，本文仅规定验收。 | 声明/分类记录、前后资源与权限、唯一 receipt、正式读面；实际 PR 保存版本和结果 | 文档检查不证明分类实现、政治平衡或发布。 |
+| [REQ-WR-GCB-002][r1]；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | [合取][r11] | 任一条件缺失/过期/失效不产生规则、资产、权限或历史改写；独立确认不可代签。 | [系统测试手册][r7]；按本文场景 GOV-VERIFY-002、003、004；固定独立角色、政策、时间与世界版本的正负样例；专用合同回归由实现提供，本文仅规定验收。 | 各条件原始证明、申诉链、原子提交/拒绝与恢复结果；实际 PR 证据 | 不证明未提供的政策、身份机制或线上自定义模块。 |
+| [REQ-WR-GCB-002][r1]；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | [提交][r8] | 任一条件缺失/过期/失效不产生规则、资产、权限或历史改写；独立确认不可代签。 | [系统测试手册][r7]；按本文场景 GOV-VERIFY-002、003、004；固定独立角色、政策、时间与世界版本的正负样例；专用合同回归由实现提供，本文仅规定验收。 | 各条件原始证明、申诉链、原子提交/拒绝与恢复结果；实际 PR 证据 | 不证明未提供的政策、身份机制或线上自定义模块。 |
+| [REQ-WR-GCB-002][r1]；Trace refs: O7-REQ-79b6687e-3b8c-42a3-a266-df4d191fec06 | [恢复][r9] | 任一条件缺失/过期/失效不产生规则、资产、权限或历史改写；独立确认不可代签。 | [系统测试手册][r7]；按本文场景 GOV-VERIFY-002、003、004；固定独立角色、政策、时间与世界版本的正负样例；专用合同回归由实现提供，本文仅规定验收。 | 各条件原始证明、申诉链、原子提交/拒绝与恢复结果；实际 PR 证据 | 不证明未提供的政策、身份机制或线上自定义模块。 |
+| [REQ-WR-GCB-003][r2]；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | [提交][r8] | 精确批准内容、当前重验和 ExecutionSlotV1 同根，换请求不取得第二次世界效果。 | [GOV-M01][r4]、GOV-M02；同候选/同政策独立前后账和单变量拒绝 | 原批准、完整效果/authority、唯一槽和 receipt；失败零部分业务变化 | 不证明正式 adapter 已实现或当前在途代码安全。 |
+| [REQ-WR-GCB-003][r2]；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | [消费者][r10] | 三类原领域逐项绑定本案；原 distribution 去重不代签事项一次消费，混合效果不得先执行子项。 | [GOV-M01][r4]、GOV-M02、GOV-M10；分别固定真实原consumer和完整预算 | 政策/财库/charter原件、授权/版本、同根delta、完整拒绝及当前读面 | 缺源保持unknown；组件fixture不代签strict formal可达。 |
+| [REQ-WR-GCB-003][r2]；Trace refs: O7-REQ-4f6597ff-8e34-4d12-bb60-060df0e09595 | [恢复][r9] | 原身份、已确认结果和完整generation保留；普通丢响应不冒称G1，真实StatusUnknown不缩小旧World fence。 | [GOV-M09][r5]、GOV-M10；提交各故障窗、非空tail、重启、当前读权、过期与重放 | 原/候选/恢复root、事项槽、receipt、journal与有界来源闭包 | 静态设计不证明真实持久化、跨节点或平台运行。 |
 
 ## 12. 决策、长期风险与未决问题
 
 采用显式声明和独立条件记录，避免给自由文本票局增加可被误用的万能 `approved`。代价是执行需要跨 authority 读取精确版本；以相关对象 read-set 和单根事务限制并发范围，不能通过缓存授权绕过重验。
 
 现行宪制政策的阈值、延迟、受影响集合判定及角色独立性规则由 `producer_system_designer` / `blockchain_ops_engineer` 在受控启用前冻结；当前没有合法政策输入时该轨道保持不可执行。若今后修改保护分类、schema、独立性或规则生效点，必须重审对应负例、旧案例兼容及已确认历史，不能以本设计存在作为解除依据。
+
+[r1]: ../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-002
+[r2]: ../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-003
+[r3]: ../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001
+[r4]: ../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-01-approved-execution
+[r5]: ../../testing/manual/ordinary-and-protective-governance-acceptance.manual.md#gov-09-recovery
+[r6]: regional-charter-authority-and-recovery.design.md#charter-authority-interfaces
+[r7]: ../../../testing-manual.md
+[r8]: #governance-commit
+[r9]: #governance-persistence
+[r10]: #governance-execution-consumers
+[r11]: #constitutional-conjunction
+[r12]: #governance-classification

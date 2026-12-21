@@ -3,7 +3,7 @@
 - Owner role：`runtime_engineer`；gameplay 拥有[原 tenure 政策](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#tenure-policy)，区域、资产、授权、QA 共同审读。
 - 状态：`target`；本文是完整目标技术合同，不声明现有登记/处分实现、实际迁移、补偿到账或玩家验收。
 - 固定审读输入：`nil-studio/oasis7@cca8cda97cf121ebc1e25e96d6b0204a421323ea`，2026-11-05。
-- 产品：[GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；冲突临时占有与条件转让只沿 [CC-004](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004) 的有限交接。
+- 产品：[GR-007][r1]；冲突临时占有与条件转让只沿 [CC-004][r3] 的有限交接。
 
 ## 1. 问题、目标与非目标
 
@@ -21,14 +21,14 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 准确地点/权利身份、用途、规划horizon、维护/实际使用与公共通行 | [登记模型](#tenure-identity) | 原区域空间、当前政策与资产authority | 不授予资源库存、主权或保证未来收益 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 取得、续期、规则化转让当前重验，完整重叠集合CAS且不重复生效 | [权利变化](#tenure-acquire-renew-transfer) | 当前主体/代表、第三方义务与真实资源owner | 转让不自动出售资产或接替旧债 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 四触发、完整通知、独立review、final guard和最小保全/硬尾部 | [通知与复核](#tenure-notice-review) | 原治理、tenure名册/随机、可信时钟/受理索引 | 他域panel或管理员无本案处分权；不证明真人时长合理 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 迁移/回收/保护custody逐项真实结算，停止权利不代表腾空 | [实际处分](#tenure-disposition) | 原工厂/物品/运输/空间writer | 不瞬移、不免费回滚、不抹历史损失 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 公共必要性先足额保护，净差或明确残余权益交换互斥单次结算 | [补偿与原路释放](#tenure-compensation) | 原报价/资金payer与当前补偿/资产authority | 不预扣未到账回收，不造无预算赔偿或重复价值 |
-| [CC-004](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004)；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d | 原条件接受、真实连续持有/到期后一次正式转移；临时用途独立到期 | [冲突权利交接](#tenure-temporary-use) | 冲突instance和原tenure当前权利/第三方保护 | 比分/图标不代签长期转移，不延原期限 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 并发/原请求/G1三态/同代恢复保持唯一权利、真实处分和支付 | [原事务与恢复](#tenure-persistence) | 原ExecutionTransaction、G1与当前history reader | S0或旧site测试不证明新组合/跨节点通过 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 当前权限/完整范围读取、256对象/4MiB/两invoke及复核关闭资金全部计入 | [有界资源与费用](#tenure-budget) | 原metering schedule、真实payer、受权source/index | 不全扫后截断；cap/算式不是性能实测 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 准确地点/权利身份、用途、规划horizon、维护/实际使用与公共通行 | [登记模型][r11] | 原区域空间、当前政策与资产authority | 不授予资源库存、主权或保证未来收益 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 取得、续期、规则化转让当前重验，完整重叠集合CAS且不重复生效 | [权利变化][r5] | 当前主体/代表、第三方义务与真实资源owner | 转让不自动出售资产或接替旧债 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 四触发、完整通知、独立review、final guard和最小保全/硬尾部 | [通知与复核][r6] | 原治理、tenure名册/随机、可信时钟/受理索引 | 他域panel或管理员无本案处分权；不证明真人时长合理 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 迁移/回收/保护custody逐项真实结算，停止权利不代表腾空 | [实际处分][r9] | 原工厂/物品/运输/空间writer | 不瞬移、不免费回滚、不抹历史损失 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 公共必要性先足额保护，净差或明确残余权益交换互斥单次结算 | [补偿与原路释放][r8] | 原报价/资金payer与当前补偿/资产authority | 不预扣未到账回收，不造无预算赔偿或重复价值 |
+| [CC-004][r3]；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d | 原条件接受、真实连续持有/到期后一次正式转移；临时用途独立到期 | [冲突权利交接][r7] | 冲突instance和原tenure当前权利/第三方保护 | 比分/图标不代签长期转移，不延原期限 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 并发/原请求/G1三态/同代恢复保持唯一权利、真实处分和支付 | [原事务与恢复][r10] | 原ExecutionTransaction、G1与当前history reader | S0或旧site测试不证明新组合/跨节点通过 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | 当前权限/完整范围读取、256对象/4MiB/两invoke及复核关闭资金全部计入 | [有界资源与费用](#tenure-budget) | 原metering schedule、真实payer、受权source/index | 不全扫后截断；cap/算式不是性能实测 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -177,23 +177,35 @@ snapshot/journal 保存同一 instance binding、时界/暂停前缀、维护/�
 ## 11. 验证设计与可追溯性
 
 <a id="tenure-verification"></a>
-方法见[tenure 独立场景](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#tenure-cases)。S0 仅审正文/链接/算式；required/full 须在同一固定实现候选、原世界/激活/参数和真实来源下执行，当前未运行。
+方法见[tenure 独立场景][r2]。S0 仅审正文/链接/算式；required/full 须在同一固定实现候选、原世界/激活/参数和真实来源下执行，当前未运行。
 
 ### 11.1 验证映射表
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [登记模型](#tenure-identity) | 准确地点/权利身份、用途、规划horizon、维护/实际使用与公共通行 | [TN-01](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#tenure-cases)；required；固定同一实现候选/原世界、当前授权与真实来源 | 原权利/空间/资产与通行读回 | 不授予资源库存、主权或保证未来收益 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [权利变化](#tenure-acquire-renew-transfer) | 取得、续期、规则化转让当前重验，完整重叠集合CAS且不重复生效 | [TN-02](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#tenure-cases)；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 双受让竞态、原/新holder、期限/费用/receipt | 转让不自动出售资产或接替旧债 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [通知与复核](#tenure-notice-review) | 四触发、完整通知、独立review、final guard和最小保全/硬尾部 | [TN-03/TN-04](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#tenure-cases)；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 原因/notice/evidence/投票/原final/实际权限 | 他域panel或管理员无本案处分权；不证明真人时长合理 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [实际处分](#tenure-disposition) | 迁移/回收/保护custody逐项真实结算，停止权利不代表腾空 | [TN-05](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#tenure-cases)；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 实际位置/量/condition、占地、逐项receipt与剩余 | 不瞬移、不免费回滚、不抹历史损失 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [补偿与原路释放](#tenure-compensation) | 公共必要性先足额保护，净差或明确残余权益交换互斥单次结算 | [TN-06](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#tenure-cases)；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 独立逐资源账、回收/补偿消费索引与付款receipt | 不预扣未到账回收，不造无预算赔偿或重复价值 |
-| [CC-004](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004)；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d | [冲突权利交接](#tenure-temporary-use) | 原条件接受、真实连续持有/到期后一次正式转移；临时用途独立到期 | [CF-04/TN-07](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#occupation-extraction-cases)；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 两instance同根、原/新holder、剩余期限及物理处分 | 比分/图标不代签长期转移，不延原期限 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [原事务与恢复](#tenure-persistence) | 并发/原请求/G1三态/同代恢复保持唯一权利、真实处分和支付 | [CF-09](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#recovery-capacity-cases)；full；固定同一实现候选/原世界、当前授权与真实来源 | 完整写集、root/receipt、费用、恢复与原未知结果 | S0或旧site测试不证明新组合/跨节点通过 |
-| [GR-007](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [有界资源与费用](#tenure-budget) | 当前权限/完整范围读取、256对象/4MiB/两invoke及复核关闭资金全部计入 | [CF-10](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#recovery-capacity-cases)；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 边界/超限/迟到I-O/并发与独立预算复算 | 不全扫后截断；cap/算式不是性能实测 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [登记模型][r11] | 准确地点/权利身份、用途、规划horizon、维护/实际使用与公共通行 | [TN-01][r2]；required；固定同一实现候选/原世界、当前授权与真实来源 | 原权利/空间/资产与通行读回 | 不授予资源库存、主权或保证未来收益 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [权利变化][r5] | 取得、续期、规则化转让当前重验，完整重叠集合CAS且不重复生效 | [TN-02][r2]；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 双受让竞态、原/新holder、期限/费用/receipt | 转让不自动出售资产或接替旧债 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [通知与复核][r6] | 四触发、完整通知、独立review、final guard和最小保全/硬尾部 | [TN-03/TN-04][r2]；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 原因/notice/evidence/投票/原final/实际权限 | 他域panel或管理员无本案处分权；不证明真人时长合理 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [实际处分][r9] | 迁移/回收/保护custody逐项真实结算，停止权利不代表腾空 | [TN-05][r2]；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 实际位置/量/condition、占地、逐项receipt与剩余 | 不瞬移、不免费回滚、不抹历史损失 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [补偿与原路释放][r8] | 公共必要性先足额保护，净差或明确残余权益交换互斥单次结算 | [TN-06][r2]；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 独立逐资源账、回收/补偿消费索引与付款receipt | 不预扣未到账回收，不造无预算赔偿或重复价值 |
+| [CC-004][r3]；Trace refs: O7-REQ-a2b47612-d2c2-4331-811e-58a61366b64d | [冲突权利交接][r7] | 原条件接受、真实连续持有/到期后一次正式转移；临时用途独立到期 | [CF-04/TN-07](../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#occupation-extraction-cases)；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 两instance同根、原/新holder、剩余期限及物理处分 | 比分/图标不代签长期转移，不延原期限 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [原事务与恢复][r10] | 并发/原请求/G1三态/同代恢复保持唯一权利、真实处分和支付 | [CF-09][r4]；full；固定同一实现候选/原世界、当前授权与真实来源 | 完整写集、root/receipt、费用、恢复与原未知结果 | S0或旧site测试不证明新组合/跨节点通过 |
+| [GR-007][r1]；Trace refs: O7-REQ-14aa9ab5-d30d-4be2-8c24-610bdc1d1186 | [有界资源与费用](#tenure-budget) | 当前权限/完整范围读取、256对象/4MiB/两invoke及复核关闭资金全部计入 | [CF-10][r4]；required/full；固定同一实现候选/原世界、当前授权与真实来源 | 边界/超限/迟到I-O/并发与独立预算复算 | 不全扫后截断；cap/算式不是性能实测 |
 
 ## 12. 决策、风险与实施结束条件
 
 本设计选择稳定 tenure identity、当前有界空间/义务索引、原政策的有限通知/复核、逐资产真实处分，以及付款与权利/物理结果分账。没有把“到期”简化为删除对象，也没有以持续pending延长地方权力。物理资产无法搬出时实际占地可能长期阻挡相同位置的新建设，这是守恒与独立资产保护的后果，应显示独立替代位置，不能伪称已经腾空。
 
 完整实现仍须提供当前范围授权、L2/原writer接线、完整索引/availability/随机名册、资金hold/付款、安全运输和恢复、三入口同义读面及手册证据。合法政策参数的生产选择和平衡/成本证据由原专业owner按已定规则发布；缺这些实际材料不能成为旁路准入。未知外部资产或没有安全处置adapter的对象不得新登记为可处分范围；复核触发是新资产类型、空间规则、费用/时钟、制度升级或原保护改变。
+
+[r1]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007
+[r2]: ../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#tenure-cases
+[r3]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-004
+[r4]: ../../testing/manual/chartered-conflict-recovery-and-soft-season-acceptance.manual.md#recovery-capacity-cases
+[r5]: #tenure-acquire-renew-transfer
+[r6]: #tenure-notice-review
+[r7]: #tenure-temporary-use
+[r8]: #tenure-compensation
+[r9]: #tenure-disposition
+[r10]: #tenure-persistence
+[r11]: #tenure-identity

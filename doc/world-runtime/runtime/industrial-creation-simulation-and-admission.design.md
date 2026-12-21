@@ -21,15 +21,15 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 审计来源、假设、影响、范围、风险、退出及修订，提案不直接授世界能力。 | [提案](#creation-proposal) | GAME-018；PPE 作者交付；当前主体权限 | 不代签源权利、实际构建或发布。 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 同一权威输入下比较模拟，输入可重现且不扣资源、不创能力。 | [确定性模拟](#creation-simulation) | Runtime canonical 输入；WASM 精确工件和隔离 | 不把 Shadow、离线算例或构建一致当工业模拟实证。 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 试点有明确 scope、有限窗口、累计预算、退出和失败记录。 | [受限试点](#creation-pilot) | 原资源/工作图/外部性消费者；当前试点权限 | 不授正式生产、商业交付或版税资格。 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 四阶段强制顺序，有范围治理准入在所有真实消费者重新校验。 | [准入与消费](#creation-admission) | 既有治理分类、charter、配方生命周期、许可 | 技术角色、ordinary passed 和许可不独立产生准入。 |
-| [AC-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 记录身份、跨域版本及单次结果明确；不能用请求重试复制证据或能力。 | [接口](#creation-interfaces) | 现有 ABI 编码与模块命名空间；工作 Root/Child | 本文类型是目标逻辑合同，未新增现成 wire/ABI。 |
-| [AC-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 重复、并发、失联、恢复和 replay 不重复扣材、发证或准入，保留既有历史。 | [事务与恢复](#creation-recovery) | ExecutionTransaction、authority-profile commit、原工业处置 | 不把局部 prepared publication 宣称完整持久事务已实现。 |
-| [AC-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 各阶段成本、损失、scope、原因、复查和安全替代在正式读面同义。 | [读面](#creation-read) | Viewer/API/Agent；当前读取权限 | 不证明现有 UI、真实玩家理解或平衡验收。 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 有界模拟与试点能同时满足停止、保管和恢复；超限不截断安全检查。 | [限额与可行性](#creation-limits) | 当前 ModuleLimits、资源适配器与版本化部署 profile | 工程初值和纸面算例不等于实测吞吐或经济平衡。 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 新路径严格准入，旧历史不补造阶段，既有冻结政策不被扩展。 | [兼容](#creation-compatibility) | PPE exact artifact freeze；历史 schema/manifest | 不借新合同关闭合法旧实例或改写旧回执。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 审计来源、假设、影响、范围、风险、退出及修订，提案不直接授世界能力。 | [提案][r13] | GAME-018；PPE 作者交付；当前主体权限 | 不代签源权利、实际构建或发布。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 同一权威输入下比较模拟，输入可重现且不扣资源、不创能力。 | [确定性模拟][r10] | Runtime canonical 输入；WASM 精确工件和隔离 | 不把 Shadow、离线算例或构建一致当工业模拟实证。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 试点有明确 scope、有限窗口、累计预算、退出和失败记录。 | [受限试点](#creation-pilot) | 原资源/工作图/外部性消费者；当前试点权限 | 不授正式生产、商业交付或版税资格。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 四阶段强制顺序，有范围治理准入在所有真实消费者重新校验。 | [准入与消费][r12] | 既有治理分类、charter、配方生命周期、许可 | 技术角色、ordinary passed 和许可不独立产生准入。 |
+| [AC-WR-GR-009][r2]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 记录身份、跨域版本及单次结果明确；不能用请求重试复制证据或能力。 | [接口][r11] | 现有 ABI 编码与模块命名空间；工作 Root/Child | 本文类型是目标逻辑合同，未新增现成 wire/ABI。 |
+| [AC-WR-GR-009][r2]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 重复、并发、失联、恢复和 replay 不重复扣材、发证或准入，保留既有历史。 | [事务与恢复][r14] | ExecutionTransaction、authority-profile commit、原工业处置 | 不把局部 prepared publication 宣称完整持久事务已实现。 |
+| [AC-WR-GR-009][r2]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 各阶段成本、损失、scope、原因、复查和安全替代在正式读面同义。 | [读面](#creation-read) | Viewer/API/Agent；当前读取权限 | 不证明现有 UI、真实玩家理解或平衡验收。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 有界模拟与试点能同时满足停止、保管和恢复；超限不截断安全检查。 | [限额与可行性][r15] | 当前 ModuleLimits、资源适配器与版本化部署 profile | 工程初值和纸面算例不等于实测吞吐或经济平衡。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | 新路径严格准入，旧历史不补造阶段，既有冻结政策不被扩展。 | [兼容][r9] | PPE exact artifact freeze；历史 schema/manifest | 不借新合同关闭合法旧实例或改写旧回执。 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -121,9 +121,9 @@
 
 准入 guard 必须覆盖 technical release 后的实际采用，以及 native/module 的 build、schedule、validate、首次 sink、相关后继边界、tick directives 和恢复待决动作。对 recipe，它与既有 `ResolveRecipeAdmission` 合取；`restricted/retiring/retired` 不能被本设计的历史 `admitted` 覆盖。模块返回的 plan、Profile reader 或 `ModuleReleaseApplied` 均不构成执行许可。
 
-到期、撤销和收缩按 canonical 顺序阻止受影响新工作/新 sink，已提交合法历史保持。存量工作只沿[六类工作处置](industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition)及原保管/合同边界逐项处理；许可、creator 或技术 operator 不能自行续授收尾权。没有安全路径时保留事实与有限义务，显示 `no_safe_creation_recovery`；不得通过换 ID/新 root 复制旧投入、成果或收益。范围外用途、新因果版本或能力扩张重新进入完整四阶段。
+到期、撤销和收缩按 canonical 顺序阻止受影响新工作/新 sink，已提交合法历史保持。存量工作只沿[六类工作处置][r8]及原保管/合同边界逐项处理；许可、creator 或技术 operator 不能自行续授收尾权。没有安全路径时保留事实与有限义务，显示 `no_safe_creation_recovery`；不得通过换 ID/新 root 复制旧投入、成果或收益。范围外用途、新因果版本或能力扩张重新进入完整四阶段。
 
-正式准入后的有限 recipe 授权由[授权生命周期政策](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#governed-recipe-lifecycle-policy-v1)与[专业执行合同](governed-extension-lifecycle.design.md#des-wr-gr-lifecycle-001)承接：固定稳定能力范围身份、有限授权区间、完整既有效果处置、逐消费者重验和先结清后原子替代。本节仍拥有四阶段证据及准入条件，原[配方六态/存量处置](industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition)和许可继续独立合取；新授权不能借相同工件、别名或历史 admitted 绕过当前条件。新对象/适配器属于目标，未使现有发布或排程自动具备这些能力。
+正式准入后的有限 recipe 授权由[授权生命周期政策](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#governed-recipe-lifecycle-policy-v1)与[专业执行合同](governed-extension-lifecycle.design.md#des-wr-gr-lifecycle-001)承接：固定稳定能力范围身份、有限授权区间、完整既有效果处置、逐消费者重验和先结清后原子替代。本节仍拥有四阶段证据及准入条件，原[配方六态/存量处置][r8]和许可继续独立合取；新授权不能借相同工件、别名或历史 admitted 绕过当前条件。新对象/适配器属于目标，未使现有发布或排程自动具备这些能力。
 
 ## 6. 接口与数据合同
 
@@ -214,11 +214,11 @@ start 同事务计入其费用并建立总承诺：矿石 12、燃料 3、Electr
 
 | 场景 | 环境、刺激与预期响应 | 指标/阈值来源 | 验证入口 | 当前范围 |
 | --- | --- | --- | --- | --- |
-| 同输入与隔离 | 同候选两次执行；错工件/缺 read-set/副作用尝试 | 同摘要；世界经济/权限/registry/outbox 变化为零；本节有限预算 | [IC-M02](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m02) | 目标，未运行 |
-| 试点预算/退出 | 算例边界、双请求争用、窗口末端、收尾能力缺失 | 累计不超 cap，返还一次，未结义务不丢失 | [IC-M03](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m03) | 目标，算例仅静态 |
-| 准入与跨入口 | 缺任一阶段、撤销/六态冲突、direct/module/tick | 非法使用零效果；合法范围一次结果 | [IC-M04](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m04) | 目标，未运行 |
-| 故障与恢复 | 所有 touched 写点失败、失联、重启和 replay | 全体提交或零部分效果，原结果和守恒一致 | [IC-M05](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m05) | 目标，未运行 |
-| 上限与可用性 | 每项上限/上限+1；退出与满输出容量组合 | 超限首 sink 前拒绝，不截断负例/处置；无吞吐 SLA 声明 | [IC-M08](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m08) | 首版工程初值，需候选实测 |
+| 同输入与隔离 | 同候选两次执行；错工件/缺 read-set/副作用尝试 | 同摘要；世界经济/权限/registry/outbox 变化为零；本节有限预算 | [IC-M02][r4] | 目标，未运行 |
+| 试点预算/退出 | 算例边界、双请求争用、窗口末端、收尾能力缺失 | 累计不超 cap，返还一次，未结义务不丢失 | [IC-M03][r5] | 目标，算例仅静态 |
+| 准入与跨入口 | 缺任一阶段、撤销/六态冲突、direct/module/tick | 非法使用零效果；合法范围一次结果 | [IC-M04][r6] | 目标，未运行 |
+| 故障与恢复 | 所有 touched 写点失败、失联、重启和 replay | 全体提交或零部分效果，原结果和守恒一致 | [IC-M05][r3] | 目标，未运行 |
+| 上限与可用性 | 每项上限/上限+1；退出与满输出容量组合 | 超限首 sink 前拒绝，不截断负例/处置；无吞吐 SLA 声明 | [IC-M08][r7] | 首版工程初值，需候选实测 |
 
 ## 10. 兼容、迁移与回滚
 
@@ -237,15 +237,15 @@ start 同事务计入其费用并建立总承诺：矿石 12、燃料 3、Electr
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [提案](#creation-proposal) | 来源、假设、scope、修订、撤回和无直接权力。 | [IC-M01](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m01)；同候选 required，按逐项刺激/前后状态核验。 | 提案/缺项/修订及零业务效果差分。 | 本轮未运行，源权利与实际制作另验。 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [确定性模拟](#creation-simulation) | 同输入两方案两次、无经济效果、缺证阻断。 | [IC-M02](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m02)；静态例与同候选 required/full 分开，记录 exact 输入和结果。 | 规范化输入/输出、来源、业务投影差分。 | 手算不证明 evaluator 或跨节点确定性。 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [受限试点](#creation-pilot) | 有限 scope/窗口/累计预算及真实退出，pilot 无商业收益。 | [IC-M03](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m03)；同候选 required，full 加并发和真实处置。 | permit、Root/Child、hold/消费/返还/custody/关闭 receipts。 | 算例非真实试点或平衡证据。 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [准入与消费](#creation-admission) | 完整链、当前治理与原消费者合取，scope 漂移不生效。 | [IC-M04](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m04)；required/full 的 native/module/tick/恢复入口，逐项缺条件。 | 独立阶段 refs、admission 和实际消费者结果。 | 不代签许可全域或旧工业工作图实现。 |
-| [AC-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [接口](#creation-interfaces) | 全限定身份、版本、purpose、稳定语义槽。 | [IC-M05](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m05)；同候选 required/full 的冲突键/改名/跨实例/重试。 | 原结果、双索引和 payload 冲突证据。 | 目标 schema 未由文档落实到 ABI。 |
-| [AC-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [事务与恢复](#creation-recovery) | 完整提交、未知结果查询、历史恢复与不重复消费。 | [IC-M05](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m05)；逐写点故障与 snapshot+tail，full 加权威恢复。 | 前后 root/资源/证据/receipt/去重/义务一致。 | 局部 prepared seam 不证明完整运行和独立故障域。 |
-| [AC-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [读面](#creation-read) | 成本、损失、scope、下一步与安全替代同义且不越读权限。 | [IC-M06](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m06)；同候选同 anchor/audience 的 Viewer/API/Agent required/full。 | 各读面回读及权限/机会成本核验。 | 本轮没有 UI 接通或真实玩家证据。 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [限额与可行性](#creation-limits) | 有界执行、累计 cap、退出费用/容量组合可行。 | [IC-M08](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m08)；静态复算及同候选限额/上限+1/组合拒绝。 | 调用/fuel/内存/字节、费用和退出预算明细。 | 工程初值不是实测 SLA 或经济平衡。 |
-| [REQ-WR-GR-009](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009)；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [兼容](#creation-compatibility) | 新能力受控启用，旧历史/现有合法实例/PPE freeze 不变。 | [IC-M07](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m07)；同候选旧/新快照、激活边界和回退 full。 | 历史 bytes/结果、新路径拒绝与原 marker 行为。 | 不声称已执行 migration 或 production rollback。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [提案][r13] | 来源、假设、scope、修订、撤回和无直接权力。 | [IC-M01](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m01)；同候选 required，按逐项刺激/前后状态核验。 | 提案/缺项/修订及零业务效果差分。 | 本轮未运行，源权利与实际制作另验。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [确定性模拟][r10] | 同输入两方案两次、无经济效果、缺证阻断。 | [IC-M02][r4]；静态例与同候选 required/full 分开，记录 exact 输入和结果。 | 规范化输入/输出、来源、业务投影差分。 | 手算不证明 evaluator 或跨节点确定性。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [受限试点](#creation-pilot) | 有限 scope/窗口/累计预算及真实退出，pilot 无商业收益。 | [IC-M03][r5]；同候选 required，full 加并发和真实处置。 | permit、Root/Child、hold/消费/返还/custody/关闭 receipts。 | 算例非真实试点或平衡证据。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [准入与消费][r12] | 完整链、当前治理与原消费者合取，scope 漂移不生效。 | [IC-M04][r6]；required/full 的 native/module/tick/恢复入口，逐项缺条件。 | 独立阶段 refs、admission 和实际消费者结果。 | 不代签许可全域或旧工业工作图实现。 |
+| [AC-WR-GR-009][r2]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [接口][r11] | 全限定身份、版本、purpose、稳定语义槽。 | [IC-M05][r3]；同候选 required/full 的冲突键/改名/跨实例/重试。 | 原结果、双索引和 payload 冲突证据。 | 目标 schema 未由文档落实到 ABI。 |
+| [AC-WR-GR-009][r2]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [事务与恢复][r14] | 完整提交、未知结果查询、历史恢复与不重复消费。 | [IC-M05][r3]；逐写点故障与 snapshot+tail，full 加权威恢复。 | 前后 root/资源/证据/receipt/去重/义务一致。 | 局部 prepared seam 不证明完整运行和独立故障域。 |
+| [AC-WR-GR-009][r2]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [读面](#creation-read) | 成本、损失、scope、下一步与安全替代同义且不越读权限。 | [IC-M06](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m06)；同候选同 anchor/audience 的 Viewer/API/Agent required/full。 | 各读面回读及权限/机会成本核验。 | 本轮没有 UI 接通或真实玩家证据。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [限额与可行性][r15] | 有界执行、累计 cap、退出费用/容量组合可行。 | [IC-M08][r7]；静态复算及同候选限额/上限+1/组合拒绝。 | 调用/fuel/内存/字节、费用和退出预算明细。 | 工程初值不是实测 SLA 或经济平衡。 |
+| [REQ-WR-GR-009][r1]；Trace refs: O7-REQ-3d713ab7-87c2-41df-9c89-827859c23313 | [兼容][r9] | 新能力受控启用，旧历史/现有合法实例/PPE freeze 不变。 | [IC-M07](../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m07)；同候选旧/新快照、激活边界和回退 full。 | 历史 bytes/结果、新路径拒绝与原 marker 行为。 | 不声称已执行 migration 或 production rollback。 |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -256,3 +256,19 @@ start 同事务计入其费用并建立总承诺：矿石 12、燃料 3、Electr
 四阶段、失败恢复、有限范围/期限/资源、单次结果和旧历史保护均已由上游决定，不作为待决政策。本设计不留这些机制给未来自由决定。具体创作的性能/收益假设、声明资源、适用治理来源和判据由其实际提案及现行合法 authority 提供，缺失则该提案 blocked；它不意味着所有产品规则未设计。批准阈值、经济率、独立身份与正式 finality 继续由原 owner 拥有，本文不以任意初值替代。
 
 实现时仍须完成真实隔离 evaluator、资源/退出 adapter、schema、全部消费者与持久恢复，并按本手册取得同候选证据。这些是明确的后续代码/验收工作，不是设计空白的替代名称。改变世界权限、资源隔离、持久兼容或冻结边界时需要适用的独立专业评审；文档状态不代表可用、平衡、交付完毕或 release ready。
+
+[r1]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-009
+[r2]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-009
+[r3]: ../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m05
+[r4]: ../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m02
+[r5]: ../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m03
+[r6]: ../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m04
+[r7]: ../../testing/manual/industrial-creation-simulation-and-admission.manual.md#ic-m08
+[r8]: industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition
+[r9]: #creation-compatibility
+[r10]: #creation-simulation
+[r11]: #creation-interfaces
+[r12]: #creation-admission
+[r13]: #creation-proposal
+[r14]: #creation-recovery
+[r15]: #creation-limits

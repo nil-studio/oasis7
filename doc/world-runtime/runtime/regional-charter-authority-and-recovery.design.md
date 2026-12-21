@@ -4,7 +4,7 @@
 - 状态：`active`，长期目标合同；专用运行时和正式玩家验收尚未由本文证明。
 - Owner role：`runtime_engineer`；制度与区域政策由 `producer_system_designer` / `gameplay_designer` 拥有，身份和授权由 `blockchain_ops_engineer` 拥有，组合验收由 `qa_engineer` 拥有。
 - 固定审读基线：`nil-studio/oasis7`，`197de1b2f2a29afc60ff192530bd34bde8640fc3`，2026-11-17；静态核对现有消费者和持久化合同，未运行业务验收。
-- 上游：[区域能力 GR-004 至 GR-006](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004)；[区域玩法合同](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-01)。
+- 上游：[区域能力 GR-004 至 GR-006][r1]；[区域玩法合同](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-01)。
 
 ## 1. 问题、目标与非目标
 
@@ -20,20 +20,20 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-004](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004)；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | 成立/合并/调整必须有空间、持续能力、需求、Agent/资源、边界理由和 bond 证据，本地/邻区/全局各守作用域；当前漂移不产生部分权力。 | [证据与审查](#charter-formation) | 空间/M4 服务与账本 producer；治理/P2P 当前权限 | 不把 FormAlliance 或一般 grant 视为 charter，不定义地权。 |
-| [REQ-WR-GR-004](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004)；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | 成立/合并/调整必须有空间、持续能力、需求、Agent/资源、边界理由和 bond 证据，本地/邻区/全局各守作用域；当前漂移不产生部分权力。 | [接口](#charter-authority-interfaces) | 空间/M4 服务与账本 producer；治理/P2P 当前权限 | 不把 FormAlliance 或一般 grant 视为 charter，不定义地权。 |
-| [REQ-WR-GR-004](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004)；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | 成立/合并/调整必须有空间、持续能力、需求、Agent/资源、边界理由和 bond 证据，本地/邻区/全局各守作用域；当前漂移不产生部分权力。 | [原子提交](#charter-persistence) | 空间/M4 服务与账本 producer；治理/P2P 当前权限 | 不把 FormAlliance 或一般 grant 视为 charter，不定义地权。 |
-| [REQ-WR-GR-005](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005)；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | OC/委托/控制人资格与持续本地贡献共同成立，区域事项不得外溢；通行/容量及独立恢复不任意排他。 | [双资格](#charter-dual-qualification) | GCB-004/005 资格断言；贡献 producer；物流/容量 authority | 不实现上游身份聚合公式、通行价格或路径算法。 |
-| [REQ-WR-GR-005](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005)；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | OC/委托/控制人资格与持续本地贡献共同成立，区域事项不得外溢；通行/容量及独立恢复不任意排他。 | [接口](#charter-authority-interfaces) | GCB-004/005 资格断言；贡献 producer；物流/容量 authority | 不实现上游身份聚合公式、通行价格或路径算法。 |
-| [REQ-WR-GR-006](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006)；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | 短时失败、观察恢复、暂停高影响权限、恢复成功和解散可区分；bond、设施、Agent、tenure、身份/合同历史逐项有处置和申诉路径。 | [阶段与处置](#charter-degradation) | 服务事实与权威时间；各资产/合同 owner；独立申诉 authority | 不从停机推断违约，不由区域解散自动转让或没收资产。 |
-| [REQ-WR-GR-006](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006)；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | 短时失败、观察恢复、暂停高影响权限、恢复成功和解散可区分；bond、设施、Agent、tenure、身份/合同历史逐项有处置和申诉路径。 | [原子提交与恢复](#charter-persistence) | 服务事实与权威时间；各资产/合同 owner；独立申诉 authority | 不从停机推断违约，不由区域解散自动转让或没收资产。 |
+| [REQ-WR-GR-004][r1]；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | 成立/合并/调整必须有空间、持续能力、需求、Agent/资源、边界理由和 bond 证据，本地/邻区/全局各守作用域；当前漂移不产生部分权力。 | [证据与审查][r10] | 空间/M4 服务与账本 producer；治理/P2P 当前权限 | 不把 FormAlliance 或一般 grant 视为 charter，不定义地权。 |
+| [REQ-WR-GR-004][r1]；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | 成立/合并/调整必须有空间、持续能力、需求、Agent/资源、边界理由和 bond 证据，本地/邻区/全局各守作用域；当前漂移不产生部分权力。 | [接口][r5] | 空间/M4 服务与账本 producer；治理/P2P 当前权限 | 不把 FormAlliance 或一般 grant 视为 charter，不定义地权。 |
+| [REQ-WR-GR-004][r1]；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | 成立/合并/调整必须有空间、持续能力、需求、Agent/资源、边界理由和 bond 证据，本地/邻区/全局各守作用域；当前漂移不产生部分权力。 | [原子提交][r7] | 空间/M4 服务与账本 producer；治理/P2P 当前权限 | 不把 FormAlliance 或一般 grant 视为 charter，不定义地权。 |
+| [REQ-WR-GR-005][r2]；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | OC/委托/控制人资格与持续本地贡献共同成立，区域事项不得外溢；通行/容量及独立恢复不任意排他。 | [双资格][r8] | GCB-004/005 资格断言；贡献 producer；物流/容量 authority | 不实现上游身份聚合公式、通行价格或路径算法。 |
+| [REQ-WR-GR-005][r2]；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | OC/委托/控制人资格与持续本地贡献共同成立，区域事项不得外溢；通行/容量及独立恢复不任意排他。 | [接口][r5] | GCB-004/005 资格断言；贡献 producer；物流/容量 authority | 不实现上游身份聚合公式、通行价格或路径算法。 |
+| [REQ-WR-GR-006][r3]；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | 短时失败、观察恢复、暂停高影响权限、恢复成功和解散可区分；bond、设施、Agent、tenure、身份/合同历史逐项有处置和申诉路径。 | [阶段与处置][r9] | 服务事实与权威时间；各资产/合同 owner；独立申诉 authority | 不从停机推断违约，不由区域解散自动转让或没收资产。 |
+| [REQ-WR-GR-006][r3]；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | 短时失败、观察恢复、暂停高影响权限、恢复成功和解散可区分；bond、设施、Agent、tenure、身份/合同历史逐项有处置和申诉路径。 | [原子提交与恢复][r7] | 服务事实与权威时间；各资产/合同 owner；独立申诉 authority | 不从停机推断违约，不由区域解散自动转让或没收资产。 |
 
 ## 3. 当前状态、目标状态与差距
 
 | 对象 | 当前基线 | 目标 | 差距 / owner |
 | --- | --- | --- | --- |
-| 区域身份 | [AllianceState](../../../crates/oasis7_world_state/src/gameplay_state.rs) 及[成立入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_gameplay_alliances.rs)仍承接成员与 `charter: String`；另有[组织连续性 charter 适配](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs)。 | 独立区域 charter identity、空间/权限修订及审查链。 | 已有组织继承/休眠合同保留；它不生产区域空间、三层审查、双资格或 levy authority。 |
-| 权重与物流 | [现有票权状态](../../../crates/oasis7_world_state/src/gameplay_state.rs) 与 [路线状态](../../../crates/oasis7_world_state/src/state/industry_transition/logistics_topology.rs) 各自存在。 | 同一 charter 上下文中的双资格及不封路校验。 | 现有 Agent 权重、路线 owner/capacity 不证明该合取。 |
+| 区域身份 | [AllianceState][r6] 及[成立入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_gameplay_alliances.rs)仍承接成员与 `charter: String`；另有[组织连续性 charter 适配](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs)。 | 独立区域 charter identity、空间/权限修订及审查链。 | 已有组织继承/休眠合同保留；它不生产区域空间、三层审查、双资格或 levy authority。 |
+| 权重与物流 | [现有票权状态][r6] 与 [路线状态](../../../crates/oasis7_world_state/src/state/industry_transition/logistics_topology.rs) 各自存在。 | 同一 charter 上下文中的双资格及不封路校验。 | 现有 Agent 权重、路线 owner/capacity 不证明该合取。 |
 | 持久化 | [统一事务与恢复](../design.md#622-disposition-and-idempotency-contract) 有基础合同。 | 证据、审查、bond、权限、阶段与处置账本共同恢复。 | 下列专用 schema/producer/消费者和验收仍须交付。 |
 
 ## 4. 边界与结构
@@ -182,16 +182,27 @@ charter 终态、来源与处置 tombstone 在所有相关历史仍可被引用�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-004](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004)；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | [成立/审查](#charter-formation) | 空间与能力证据、三层审查及当前条件共同产生一次 scoped 结果。 | [系统测试手册](../../../testing-manual.md)；按本文场景 CHARTER-VERIFY-001、004；固定三层 authority 的 required/full 正负样例；专用合同回归由实现提供，本文仅规定验收。 | evidence/review 集、前后 charter/bond/capability、唯一 receipt；实际 PR 保存结果 | 不证明空间算法性能、政策平衡或当前上线。 |
-| [REQ-WR-GR-004](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004)；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | [接口](#charter-authority-interfaces) | 全限定 proposal/charter/前身引用、证据与审查版本绑定；当前权限查询不派生 levy 或资产权。 | [系统测试手册](../../../testing-manual.md)；按本文场景 CHARTER-VERIFY-001、004；固定三层 authority 的 required/full 正负样例；专用合同回归由实现提供，本文仅规定验收。 | evidence/review 集、前后 charter/bond/capability、唯一 receipt；实际 PR 保存结果 | 不证明空间算法性能、政策平衡或当前上线。 |
-| [REQ-WR-GR-004](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004)；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | [事务](#charter-persistence) | 空间与能力证据、三层审查及当前条件共同产生一次 scoped 结果。 | [系统测试手册](../../../testing-manual.md)；按本文场景 CHARTER-VERIFY-001、004；固定三层 authority 的 required/full 正负样例；专用合同回归由实现提供，本文仅规定验收。 | evidence/review 集、前后 charter/bond/capability、唯一 receipt；实际 PR 保存结果 | 不证明空间算法性能、政策平衡或当前上线。 |
-| [REQ-WR-GR-005](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005)；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | [双资格](#charter-dual-qualification) | 两类资格与控制人上限、事项范围共同成立；通行/独立恢复保留。 | [系统测试手册](../../../testing-manual.md)；按本文场景 CHARTER-VERIFY-002、004；当前资格/贡献事实与容量案例；专用合同回归由实现提供，本文仅规定验收。 | 两个来源证明、拒绝原因、路线/服务结果及三端同义读面 | 不代替 GCB-004/005 身份/OC 实现验收。 |
-| [REQ-WR-GR-005](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005)；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | [接口](#charter-authority-interfaces) | 两类资格与控制人上限、事项范围共同成立；通行/独立恢复保留。 | [系统测试手册](../../../testing-manual.md)；按本文场景 CHARTER-VERIFY-002、004；当前资格/贡献事实与容量案例；专用合同回归由实现提供，本文仅规定验收。 | 两个来源证明、拒绝原因、路线/服务结果及三端同义读面 | 不代替 GCB-004/005 身份/OC 实现验收。 |
-| [REQ-WR-GR-006](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006)；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | [退化/处置](#charter-degradation) | 短时失败不解散，持续退化分阶段收权；各资产历史和单次恢复/申诉可追溯。 | [系统测试手册](../../../testing-manual.md)；按本文场景 CHARTER-VERIFY-003、004；四类退化样例、故障/并发/恢复层；专用合同回归由实现提供，本文仅规定验收。 | 阶段原因/时间、权限 diff、逐对象处置及保留历史；实际 PR 证据 | 不证明未经定义的补偿金额、tenure 收回或生产部署。 |
-| [REQ-WR-GR-006](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006)；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | [恢复](#charter-persistence) | 短时失败不解散，持续退化分阶段收权；各资产历史和单次恢复/申诉可追溯。 | [系统测试手册](../../../testing-manual.md)；按本文场景 CHARTER-VERIFY-003、004；四类退化样例、故障/并发/恢复层；专用合同回归由实现提供，本文仅规定验收。 | 阶段原因/时间、权限 diff、逐对象处置及保留历史；实际 PR 证据 | 不证明未经定义的补偿金额、tenure 收回或生产部署。 |
+| [REQ-WR-GR-004][r1]；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | [成立/审查][r10] | 空间与能力证据、三层审查及当前条件共同产生一次 scoped 结果。 | [系统测试手册][r4]；按本文场景 CHARTER-VERIFY-001、004；固定三层 authority 的 required/full 正负样例；专用合同回归由实现提供，本文仅规定验收。 | evidence/review 集、前后 charter/bond/capability、唯一 receipt；实际 PR 保存结果 | 不证明空间算法性能、政策平衡或当前上线。 |
+| [REQ-WR-GR-004][r1]；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | [接口][r5] | 全限定 proposal/charter/前身引用、证据与审查版本绑定；当前权限查询不派生 levy 或资产权。 | [系统测试手册][r4]；按本文场景 CHARTER-VERIFY-001、004；固定三层 authority 的 required/full 正负样例；专用合同回归由实现提供，本文仅规定验收。 | evidence/review 集、前后 charter/bond/capability、唯一 receipt；实际 PR 保存结果 | 不证明空间算法性能、政策平衡或当前上线。 |
+| [REQ-WR-GR-004][r1]；Trace refs: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e | [事务][r7] | 空间与能力证据、三层审查及当前条件共同产生一次 scoped 结果。 | [系统测试手册][r4]；按本文场景 CHARTER-VERIFY-001、004；固定三层 authority 的 required/full 正负样例；专用合同回归由实现提供，本文仅规定验收。 | evidence/review 集、前后 charter/bond/capability、唯一 receipt；实际 PR 保存结果 | 不证明空间算法性能、政策平衡或当前上线。 |
+| [REQ-WR-GR-005][r2]；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | [双资格][r8] | 两类资格与控制人上限、事项范围共同成立；通行/独立恢复保留。 | [系统测试手册][r4]；按本文场景 CHARTER-VERIFY-002、004；当前资格/贡献事实与容量案例；专用合同回归由实现提供，本文仅规定验收。 | 两个来源证明、拒绝原因、路线/服务结果及三端同义读面 | 不代替 GCB-004/005 身份/OC 实现验收。 |
+| [REQ-WR-GR-005][r2]；Trace refs: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb | [接口][r5] | 两类资格与控制人上限、事项范围共同成立；通行/独立恢复保留。 | [系统测试手册][r4]；按本文场景 CHARTER-VERIFY-002、004；当前资格/贡献事实与容量案例；专用合同回归由实现提供，本文仅规定验收。 | 两个来源证明、拒绝原因、路线/服务结果及三端同义读面 | 不代替 GCB-004/005 身份/OC 实现验收。 |
+| [REQ-WR-GR-006][r3]；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | [退化/处置][r9] | 短时失败不解散，持续退化分阶段收权；各资产历史和单次恢复/申诉可追溯。 | [系统测试手册][r4]；按本文场景 CHARTER-VERIFY-003、004；四类退化样例、故障/并发/恢复层；专用合同回归由实现提供，本文仅规定验收。 | 阶段原因/时间、权限 diff、逐对象处置及保留历史；实际 PR 证据 | 不证明未经定义的补偿金额、tenure 收回或生产部署。 |
+| [REQ-WR-GR-006][r3]；Trace refs: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c | [恢复][r7] | 短时失败不解散，持续退化分阶段收权；各资产历史和单次恢复/申诉可追溯。 | [系统测试手册][r4]；按本文场景 CHARTER-VERIFY-003、004；四类退化样例、故障/并发/恢复层；专用合同回归由实现提供，本文仅规定验收。 | 阶段原因/时间、权限 diff、逐对象处置及保留历史；实际 PR 证据 | 不证明未经定义的补偿金额、tenure 收回或生产部署。 |
 
 ## 12. 决策、长期风险与未决问题
 
 采用独立 charter 状态并消费外部专业证据，避免把组织文本、余额或单一投票扩大成地域权力。阶段转换与物理处置分开，使撤权可以原子发生，而运输、回收和合同结算仍保持各自真实时间及单次结果；未结义务必须持续可见。
 
 政策 owner 在启用前提供版本化资格窗口、退化/恢复/解散条件、bond 和各资产允许的处置政策；无有效政策或 producer 的具体能力返回明确未支持。改变持续窗口、作用范围、身份输入或处置权时须重审相应正负样例和旧 charter 的继承边界，不得靠技术停机、缺字段默认值或新模块版本静默收回权利。
+
+[r1]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-004
+[r2]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-005
+[r3]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006
+[r4]: ../../../testing-manual.md
+[r5]: #charter-authority-interfaces
+[r6]: ../../../crates/oasis7_world_state/src/gameplay_state.rs
+[r7]: #charter-persistence
+[r8]: #charter-dual-qualification
+[r9]: #charter-degradation
+[r10]: #charter-formation
