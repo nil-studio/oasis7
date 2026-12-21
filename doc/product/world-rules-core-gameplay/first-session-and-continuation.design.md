@@ -13,7 +13,7 @@
 
 ## 1. 设计命题
 
-本设计以 [PRD 的最小独立游玩目标](first-session-and-continuation.prd.md#minimum-independent-play)组织经历：玩家决定目标与主要承诺，理解实际代办范围和世界反馈，并逐步能够自行作出下一决定。知识预算、学习与首厂/首产物/持续能力/动机的分判统一引用该条款。
+本设计以 [PRD 的最小独立游玩目标][r7]组织经历：玩家决定目标与主要承诺，理解实际代办范围和世界反馈，并逐步能够自行作出下一决定。知识预算、学习与首厂/首产物/持续能力/动机的分判统一引用该条款。
 
 当前首轮路线复用 `starter-industrial-smelter-to-assembler-v1` / `production_only`：合法 Smelter 按所选配方与合法输入/电力完成真实 cycle，第一笔匹配的 owner-bound 正量 `iron_ingot` 结算与持久首产物里程碑一致，仅打开 Assembler 候选。首产物不要求建成 Assembler；持续能力和交付保留独立条件。再次进入先读取同一世界与归属下的成果、有效目标、未完成事项和原请求身份；尚未固定执行决定的范围按恢复时条件重审，已固定的原决定按[专业恢复边界](../player-entry-distribution/prd.md#player-session-authorization-continuity)续接，结果未知先查询原请求。失效授权不复活，也不据此重新决定已有结果；新动作按当前权限提供重新授权、缩小范围或安全停止等真实选项。玩法阻塞恢复、节点灾备与回访接续各自取证，技术故障注入不要求真人强制经历事故。
 
@@ -252,7 +252,7 @@ Viewer 与 pure API 共享权威事实和玩家语义；每个入口分别证明
 <a id="first-session-hosted-world"></a>
 ### 8.1 从本机身份进入同一场游戏
 
-承接[普通账号起步](first-session-and-continuation.prd.md#ordinary-account-start)与[REQ-ENTRY-MODE-001](../player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264。入口先区分登录、核实原玩家归属、获得当前世界控制权。返回同一账号时取回原世界的目标、成果和待决请求。未取得控制时，先说明还需完成的步骤，禁止借新角色、同名工厂或旧教学结果继续。
+承接[普通账号起步][r8]与[REQ-ENTRY-MODE-001](../player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264。入口先区分登录、核实原玩家归属、获得当前世界控制权。返回同一账号时取回原世界的目标、成果和待决请求。未取得控制时，先说明还需完成的步骤，禁止借新角色、同名工厂或旧教学结果继续。
 
 获准控制后，画面先回答“我的机器人在哪里，我现在能做什么”。例如，场地可申请时，在地图上选中候选场地，查看建设条件和领取代价。已有工厂时，直接定位它并显示眼下缺少的投入。玩家可以先看再决定，选中对象不提交动作。报价明确后，玩家可自行确认一批，或在模型与授权可用时交给 Agent。两者都回到同一座工厂查看实际状态。
 
@@ -289,9 +289,9 @@ Viewer 与 pure API 共享权威事实和玩家语义；每个入口分别证明
 
 | 独立问题 | 上游条款 | 验证与接收方 | 不可替代的边界 |
 | --- | --- | --- | --- |
-| 本机身份能否玩完整首局 | [普通账号起步](first-session-and-continuation.prd.md#ordinary-account-start)、[回流验收](first-session-and-continuation.prd.md#ac-first-industrial-004) | Viewer/QA：从空浏览器和无模型配置起步，自行生产首批；同机重启、取消绑定、绑定后异机续玩，核对相同世界、玩家、机器人、工厂、产出和未决请求 | 分别记录登录、归属、实际控制、可操作画面及生产结算；手动通过不能证明模型代办 |
+| 本机身份能否玩完整首局 | [普通账号起步][r8]、[回流验收](first-session-and-continuation.prd.md#ac-first-industrial-004) | Viewer/QA：从空浏览器和无模型配置起步，自行生产首批；同机重启、取消绑定、绑定后异机续玩，核对相同世界、玩家、机器人、工厂、产出和未决请求 | 分别记录登录、归属、实际控制、可操作画面及生产结算；手动通过不能证明模型代办 |
 | 操作是否正确 | [AC-FIRST-INDUSTRIAL-001](first-session-and-continuation.prd.md#ac-first-industrial-001)、[003](first-session-and-continuation.prd.md#ac-first-industrial-003) | Runtime/M4/Viewer：同参数 quote→submit→实际 ledger/receipt；输入变化、旧响应迟到、在途失效、权限变化、重试与部分结算对照 | 静态合同、mock 与固定操作脚本不证明真实入口已经通过 |
-| 玩家是否形成最小独立理解 | [学习目标](first-session-and-continuation.prd.md#minimum-independent-play)、FS-1/2/8/9/12 | gameplay/QA：从普通账号真实初态核对目标、分工、主要承诺、结果/阻塞及一个自主下一决定；首厂前受阻也可观察 | 没有主持协助不等于没有逐步答案；正常帮助保留，产品提示与代操作的影响分别记录；不代签首厂或首产物 |
+| 玩家是否形成最小独立理解 | [学习目标][r7]、FS-1/2/8/9/12 | gameplay/QA：从普通账号真实初态核对目标、分工、主要承诺、结果/阻塞及一个自主下一决定；首厂前受阻也可观察 | 没有主持协助不等于没有逐步答案；正常帮助保留，产品提示与代操作的影响分别记录；不代签首厂或首产物 |
 | 成功后的理解是否迁移 | FS-16 / [单约束迁移](first-session-and-continuation.prd.md#first-decision-transfer) | gameplay/QA：完成基线后只改变一个受支持约束；记录玩家能否解释实际所得、保留价值与下一条件 | 缺匹配完成基线或无法隔离变化时，此场景未覆盖；不以首厂前的正确恢复替代 |
 | 经营选择是否有价值 | FS-10 / [首次分支](first-session-and-continuation.prd.md#31-首次分支承诺) | gameplay/Runtime：同初始状态分叉，核对资源替代用途、两步后果与机会成本；再取得适用入口观察 | 只有一条合法路径就记录未形成该分支；参数或按钮数量不是经营分支证据 |
 | Agent 是否带来控制感 | FS-12 / [间接控制设计](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-007) | Agent/Runtime/QA：明确玩家决定、支持的代办步骤，以及约束/纠正与后续结果的精确关联 | 生产完成、Agent 活动量或解释篇幅不证明主体感；未接入授权的动作不冒称可代办 |
@@ -349,3 +349,5 @@ This design delegates product requirements and acceptance semantics to its paire
 [r4]: ../../world-runtime/prd.md#consumer-compatibility-industrial-profile-and-stage-execution
 [r5]: ../../testing/prd.md#6-validation-decision-record
 [r6]: first-session-and-continuation.prd.md#first-session-concrete-sample
+[r7]: first-session-and-continuation.prd.md#minimum-independent-play
+[r8]: first-session-and-continuation.prd.md#ordinary-account-start

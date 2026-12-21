@@ -66,7 +66,7 @@ Trace ID: O7-REQ-5bde78bc-7ce9-48f3-820b-8415dc02ee00
 - 要求：介绍游戏世界与玩家位置的内容应保持[本节既有世界前提](#world-premise-and-player-position)的含义；“文明之外设定方向”不产生全知视角、直接修改世界或越过授权的能力。题材说明不代替具体玩法、实现状态与当前可用性的证明。
 - 系统设计状态：已覆盖
 - 系统设计依据：[世界前提内容](../../game/gameplay/world-narrative-content-delivery.design.md#narrative-premise-content)给出逐项来源、可编辑表述和内容适用范围。
-- 验证方法：[前提核对方法](../../game/gameplay/world-narrative-content-delivery.manual.md#narrative-premise-check)覆盖语义保留及越界反例。
+- 验证方法：[前提核对方法][r5]覆盖语义保留及越界反例。
 - 实现状态：部分实现
 - 实现与验证依据：固定基线的[中文官网](../../../site/index.html)与[英文官网](../../../site/en/index.html)已有题材及玩家／Agent 分工表述；新内容稿及其他消费面的采用尚未逐项验证。本次仅静态审读，不代表玩家理解验收已完成。
 - 剩余范围：内容采用后的实际展示与目标玩家理解，仍按[官网首次理解验收](../player-entry-distribution/public-site-discovery-and-showcase.prd.md#ac-site-discovery-001)验证；不能由本文稿件数量或静态检查代签。
@@ -90,7 +90,7 @@ Trace ID: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f
 - 虚构边界：小说、概念说明与未执行示意可以存在，但不能冒充已发生的权威事实或进入当前权利、债务、功劳和状态判定；官网的具体素材标识仍由[展示案例](../player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-002)及[小说入口](../player-entry-distribution/public-site-discovery-and-showcase.prd.md#req-site-discovery-005)拥有。世界舞台的观察来源、时效和权限继续遵守[观察事实切片](../agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-002)，不从摘要反推事实。
 - 系统设计状态：已覆盖
 - 系统设计依据：[事实叙事边界](../../game/gameplay/world-narrative-content-delivery.design.md#narrative-fact-boundaries)规定来源、归因、未知与虚构内容的处理，并提供完整组合样例。
-- 验证方法：[事实核对方法](../../game/gameplay/world-narrative-content-delivery.manual.md#narrative-fact-check)覆盖没有因果、主体、位置或个人结果依据的反例。
+- 验证方法：[事实核对方法][r6]覆盖没有因果、主体、位置或个人结果依据的反例。
 - 实现状态：部分实现
 - 实现与验证依据：固定基线的[公共事件投影](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/world_feed.rs)、[公共事件来源](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/world_feed_source.rs)与[World Feed 面板](../../../crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx)已有受限公共投影、来源与回执区分（`main` 上已随 [#10128](https://github.com/nil-studio/oasis7/pull/10128) / `a243a1a37` 将公共 Viewer 历史读取切换至已发布服务投影）；这只证明相应消费子范围存在，不代表四类长期历史记录或全部摘要已经实现。本次未运行 Viewer 或真实世界验收。
 - 剩余范围：新稿在各消费入口的实际采用、消息与结果绑定、实时及历史组合的运行验收；专业历史记录的实现范围另行验证。
@@ -109,8 +109,8 @@ Trace refs: O7-REQ-5f3a2585-c3f2-4bce-9da6-08ac6638cf4f；声明：[REQ-WR-NARRA
 
 | 需求 / 验收 | Owner role | 专业权威 / 设计 | 证据与剩余范围 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-NARRATIVE-001](#req-wr-narrative-001) / [AC-WR-NARRATIVE-001](#ac-wr-narrative-001) | `producer_system_designer` | [世界前提内容](../../game/gameplay/world-narrative-content-delivery.design.md#narrative-premise-content) | [前提核对方法](../../game/gameplay/world-narrative-content-delivery.manual.md#narrative-premise-check)；当前仅静态出处与稿件审查，采用后另做入口及玩家理解验证 | `test_tier_required`；文档门禁及手工内容检查不代签实际展示 |
-| [REQ-WR-NARRATIVE-002](#req-wr-narrative-002) / [AC-WR-NARRATIVE-002](#ac-wr-narrative-002) | `producer_system_designer` | [事实叙事边界](../../game/gameplay/world-narrative-content-delivery.design.md#narrative-fact-boundaries) | [事实核对方法](../../game/gameplay/world-narrative-content-delivery.manual.md#narrative-fact-check)；已有投影子范围，采用与运行组合尚待验证 | `test_tier_required`；按实际消费面追加运行验收 |
+| [REQ-WR-NARRATIVE-001](#req-wr-narrative-001) / [AC-WR-NARRATIVE-001](#ac-wr-narrative-001) | `producer_system_designer` | [世界前提内容](../../game/gameplay/world-narrative-content-delivery.design.md#narrative-premise-content) | [前提核对方法][r5]；当前仅静态出处与稿件审查，采用后另做入口及玩家理解验证 | `test_tier_required`；文档门禁及手工内容检查不代签实际展示 |
+| [REQ-WR-NARRATIVE-002](#req-wr-narrative-002) / [AC-WR-NARRATIVE-002](#ac-wr-narrative-002) | `producer_system_designer` | [事实叙事边界](../../game/gameplay/world-narrative-content-delivery.design.md#narrative-fact-boundaries) | [事实核对方法][r6]；已有投影子范围，采用与运行组合尚待验证 | `test_tier_required`；按实际消费面追加运行验收 |
 
 ## 2. 范围与玩家边界
 
@@ -936,3 +936,5 @@ Trace ID: O7-REQ-1c30e45e-99f4-4353-8f80-380f23243cbe
 [r4]: https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/Cargo.toml
 [d1]: #source-deposit-product-contract
 [d2]: #wr-trace-legend
+[r5]: ../../game/gameplay/world-narrative-content-delivery.manual.md#narrative-premise-check
+[r6]: ../../game/gameplay/world-narrative-content-delivery.manual.md#narrative-fact-check

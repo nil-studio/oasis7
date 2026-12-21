@@ -9,7 +9,7 @@
 - Last reviewed：2026-12-17
 - 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)
 
-- 配套专业系统设计：[紧急保供授权、冻结分配与结算](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001)（DES-WR-ES-001..004；目标技术合同，不代表已实现）。
+- 配套专业系统设计：[紧急保供授权、冻结分配与结算][r1]（DES-WR-ES-001..004；目标技术合同，不代表已实现）。
 
 当多个地点的持续供电中断已使玩家和公共服务无法维持最低运行时，玩家需要知道自己是否属于保供范围、能分到多少、要等待多久，以及旧申请在恢复或续期后还有什么效力。普通涨价和单个工厂经营失败仍由市场与常态恢复解决。
 
@@ -254,7 +254,7 @@ Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3；声明：[REQ-WR-ES-00
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-ES-001](#req-wr-es-001) / [AC-WR-ES-001](#ac-wr-es-001) | 同表首 | [DES-WR-ES-001](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-ES-001](#req-wr-es-001) / [AC-WR-ES-001](#ac-wr-es-001) | 同表首 | [DES-WR-ES-001][r1] | 同表首追踪要求 | `test_tier_required` |
 | [REQ-WR-ES-002](#req-wr-es-002) / [AC-WR-ES-002](#ac-wr-es-002) | 同表首 | [DES-WR-ES-002](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-002) | 同表首追踪要求 | `test_tier_required` |
 | [REQ-WR-ES-003](#req-wr-es-003) / [AC-WR-ES-003](#ac-wr-es-003) | 同表首 | [DES-WR-ES-003](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-003) | 同表首追踪要求 | `test_tier_required` |
 | [REQ-WR-ES-004](#req-wr-es-004) / [AC-WR-ES-004](#ac-wr-es-004) | 同表首 | [`PRD-GAME-018`](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-05)、[DES-WR-ES-004](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-004) | 同表首追踪要求 | `test_tier_full` |
@@ -267,3 +267,4 @@ Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3；声明：[REQ-WR-ES-00
 
 [es-pol-v1]: ../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#emergency-supply-policy-v1
 [d1]: #es-shared-review-baselines
+[r1]: ../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001

@@ -204,7 +204,7 @@ Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4；唯一要求声明：[
 - **新请求连续性**：接受或拒绝的结果和业务结算与对照一致；至少一条满足全部执行前置的合法新配方正常完成一次，其历史任务与本次任务可区分，不能因恢复而误拒绝、覆盖历史或重复结算。
 - **模块行动连续性**：已确认的等待、暂停及下一次行动时点与对照一致，不提前唤醒、不漏掉应有行动；恢复读取原有执行结果与费用，不重新执行历史模块调用或重复计费。恢复后的新调用仍按其当时合法条件正常计费和结算。
 
-两项独立判定，均须通过；仅目标边界状态相等、“至多一次”、完整目标快照保存/加载成功或重执行已提交输入均不能替代从非空事件历史恢复后继续运行的结果。此处是受控有效条件下的确定性验收，不新增完成时限或无条件成功承诺。事件恢复的专业边界见 [runtime 日志恢复合同](../../world-runtime/prd.md#runtime-journal-suffix-recovery)，具体场景由 [QA 正向续跑设计](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-journal-suffix-recovery) 承接；条款采纳不表示实现或运行验证完成。
+两项独立判定，均须通过；仅目标边界状态相等、“至多一次”、完整目标快照保存/加载成功或重执行已提交输入均不能替代从非空事件历史恢复后继续运行的结果。此处是受控有效条件下的确定性验收，不新增完成时限或无条件成功承诺。事件恢复的专业边界见 [runtime 日志恢复合同](../../world-runtime/prd.md#runtime-journal-suffix-recovery)，具体场景由 [QA 正向续跑设计][r14] 承接；条款采纳不表示实现或运行验证完成。
 
 - 对应需求：[REQ-DCS-002](#req-dcs-002)。
 
@@ -333,7 +333,7 @@ Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b；唯一要求声明：[
 授权续期不扩大角色；某一节点读取撤销不要求重建世界或改变全局 authority。要求可撤销读取的部署必须识别服务能力，不能静默退回最长三十天才能自然过期的旧 lease 语义。
 
 - 对应验收：[AC-DCS-006](#ac-dcs-006)。
-- 专业域权威：[安全与治理](../../p2p/blockchain/p2p-mainnet-security-governance-readiness.prd.md#readiness-full-sync-read-authorization)、[全状态同步](../../p2p/prd.md#p2p-full-sync-read-only)。
+- 专业域权威：[安全与治理][r15]、[全状态同步](../../p2p/prd.md#p2p-full-sync-read-only)。
 
 <a id="ac-dcs-006"></a>
 ### AC-DCS-006：撤销后所有可服务来源停止新的私有放行
@@ -386,11 +386,11 @@ DC-1..6 与各 REQ/AC 分别保留独立义务。恢复与服务 feedback 的消
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
 | [REQ-DCS-001](#req-dcs-001) / [AC-DCS-001](#ac-dcs-001) | `producer_system_designer` | [`P2P 顺序提交`](../../p2p/design.md#des-p2p-ordered-commit)、[`最终性证明`](../../p2p/design.md#des-p2p-receipt-finality)、[`runtime 确定性设计`](../../world-runtime/design.md#runtime-deterministic-design) | `V-FINALITY`（独立承接 DC-1；同表首 QA 方法与 verdict 约束） | `test_tier_required` |
-| [REQ-DCS-002](#req-dcs-002) / [AC-DCS-002](#ac-dcs-002) | `producer_system_designer / blockchain_ops_engineer / runtime_engineer / viewer_engineer / qa_engineer` | [`P2P 恢复`](../../p2p/design.md#des-p2p-target-recovery)、[`runtime 恢复`](../../world-runtime/design.md#runtime-recovery-design)、[`日志恢复与续跑`](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)、[`GWSC 目标场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-runtime-scenarios) | `V-RECOVERY`（独立承接 DC-2 与 SC-3/6/7）；[正向续跑判定](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-journal-suffix-recovery)分别验证新请求身份与模块行动时点延续、同条件对照结算一致且合法新配方完成一次 | `test_tier_full` |
+| [REQ-DCS-002](#req-dcs-002) / [AC-DCS-002](#ac-dcs-002) | `producer_system_designer / blockchain_ops_engineer / runtime_engineer / viewer_engineer / qa_engineer` | [`P2P 恢复`](../../p2p/design.md#des-p2p-target-recovery)、[`runtime 恢复`](../../world-runtime/design.md#runtime-recovery-design)、[`日志恢复与续跑`](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)、[`GWSC 目标场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-runtime-scenarios) | `V-RECOVERY`（独立承接 DC-2 与 SC-3/6/7）；[正向续跑判定][r14]分别验证新请求身份与模块行动时点延续、同条件对照结算一致且合法新配方完成一次 | `test_tier_full` |
 | [REQ-DCS-003](#req-dcs-003) / [AC-DCS-003](#ac-dcs-003) | `producer_system_designer` | [`P2P 权限隔离`](../../p2p/design.md#des-p2p-layer-authority)、[`复制作用域`](../../p2p/design.md#des-p2p-replication-scope) | `V-FINALITY`（独立承接 DC-3；同表首 QA 方法与 verdict 约束） | `test_tier_full` |
 | [REQ-DCS-004](#req-dcs-004) / [AC-DCS-004](#ac-dcs-004) | `producer_system_designer` | [`P2P 目标 BFT`](../../p2p/design.md#des-p2p-target-bft)、[`runtime 确定性设计`](../../world-runtime/design.md#runtime-deterministic-design) | `V-FINALITY`（独立承接 DC-4；同表首 QA 方法与 verdict 约束） | `test_tier_required` |
-| [REQ-DCS-005](#req-dcs-005) / [AC-DCS-005](#ac-dcs-005) | `producer_system_designer` | [`P2P 服务闸门`](../../p2p/design.md#des-p2p-target-service-gate)、[`runtime 恢复`](../../world-runtime/design.md#runtime-recovery-design)、[`日志恢复与续跑`](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)、[`GWSC 目标场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-semantic-validator) | `V-RECOVERY / V-CONSUMER`（独立承接 DC-5）；[正向续跑判定](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-journal-suffix-recovery)独立于 receipt 上限证明同条件下可正常继续 | `test_tier_full` |
-| [REQ-DCS-006](#req-dcs-006) / [AC-DCS-006](#ac-dcs-006) | `runtime_engineer / blockchain_ops_engineer / qa_engineer` | [读取授权专业要求](../../p2p/blockchain/p2p-mainnet-security-governance-readiness.prd.md#readiness-full-sync-read-authorization)、[源端撤销设计](../../p2p/blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-full-sync-read-authorization) | 授权正负例、跨来源撤销、分区/重启/旧备份与降级拒绝；设计中的验证映射为目标，实际运行证据尚未形成 | `test_tier_full` |
+| [REQ-DCS-005](#req-dcs-005) / [AC-DCS-005](#ac-dcs-005) | `producer_system_designer` | [`P2P 服务闸门`](../../p2p/design.md#des-p2p-target-service-gate)、[`runtime 恢复`](../../world-runtime/design.md#runtime-recovery-design)、[`日志恢复与续跑`](../../world-runtime/design.md#runtime-journal-suffix-recovery-design)、[`GWSC 目标场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-dc5-semantic-validator) | `V-RECOVERY / V-CONSUMER`（独立承接 DC-5）；[正向续跑判定][r14]独立于 receipt 上限证明同条件下可正常继续 | `test_tier_full` |
+| [REQ-DCS-006](#req-dcs-006) / [AC-DCS-006](#ac-dcs-006) | `runtime_engineer / blockchain_ops_engineer / qa_engineer` | [读取授权专业要求][r15]、[源端撤销设计](../../p2p/blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-full-sync-read-authorization) | 授权正负例、跨来源撤销、分区/重启/旧备份与降级拒绝；设计中的验证映射为目标，实际运行证据尚未形成 | `test_tier_full` |
 
 [r1]: ../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md#stable-authority-and-evidence-boundary
 [r2]: ../../testing/templates/state-sync-closure-evidence-packet-template.md#peer-heads-and-gap-sync
@@ -406,3 +406,5 @@ DC-1..6 与各 REQ/AC 分别保留独立义务。恢复与服务 feedback 的消
 [r12]: ../../world-simulator/prd.md
 
 [r13]: ../../p2p/node/node-triad-operations-observability.design.md#report-profile-readiness
+[r14]: ../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-journal-suffix-recovery
+[r15]: ../../p2p/blockchain/p2p-mainnet-security-governance-readiness.prd.md#readiness-full-sync-read-authorization

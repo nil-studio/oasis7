@@ -94,7 +94,7 @@
 
 Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；唯一要求声明：[REQ-DWE-001](#req-dwe-001)。
 
-在同一候选中，活动验证者和适用 replay 对相同版本、输入和世界状态得到一致结果；缺证、冲突、越权或版本不匹配的样例被原子拒绝且没有部分 receipt、资源或状态变化。多实例样例须证明对一个实例的操作不会串写另一个实例；无法唯一确认被授权目标的请求无部分业务结果，消费者能够区分拒绝与成功。该验收由 runtime 的执行/回放合同与 P2P/QA 的组合证据共同判定，单节点成功不能代签；实例命令的具体承接见 [runtime 实例命令设计](../../world-runtime/design.md#module-instance-command-design)，设计采纳不表示当前实例隔离已实现。
+在同一候选中，活动验证者和适用 replay 对相同版本、输入和世界状态得到一致结果；缺证、冲突、越权或版本不匹配的样例被原子拒绝且没有部分 receipt、资源或状态变化。多实例样例须证明对一个实例的操作不会串写另一个实例；无法唯一确认被授权目标的请求无部分业务结果，消费者能够区分拒绝与成功。该验收由 runtime 的执行/回放合同与 P2P/QA 的组合证据共同判定，单节点成功不能代签；实例命令的具体承接见 [runtime 实例命令设计][r7]，设计采纳不表示当前实例隔离已实现。
 
 - 对应需求：[REQ-DWE-001](#req-dwe-001)。
 
@@ -219,7 +219,7 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-DWE-001](#req-dwe-001) / [AC-DWE-001](#ac-dwe-001) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-deterministic-design)、[实例命令设计与目标验证](../../world-runtime/design.md#module-instance-command-design)（联合表注共同权威与 `GWSC` 双场景） | `V-EXECUTION`，独立承接 DE-1（同表注 QA 约束） | `test_tier_required` |
+| [REQ-DWE-001](#req-dwe-001) / [AC-DWE-001](#ac-dwe-001) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-deterministic-design)、[实例命令设计与目标验证][r7]（联合表注共同权威与 `GWSC` 双场景） | `V-EXECUTION`，独立承接 DE-1（同表注 QA 约束） | `test_tier_required` |
 | [REQ-DWE-002](#req-dwe-002) / [AC-DWE-002](#ac-dwe-002) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-pending-design)（联合表注共同权威与 `GWSC` 双场景） | `V-EXECUTION / V-CONSUMER`，独立承接 DE-2 无效果待决（同表注 QA 约束） | `test_tier_required` |
 | [REQ-DWE-003](#req-dwe-003) / [AC-DWE-003](#ac-dwe-003) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-lineage-design)（联合表注共同权威与 `GWSC` 双场景） | `V-EXECUTION / V-CONSUMER`，独立承接 DE-2 互斥 lineage（同表注 QA 约束） | `test_tier_required` |
 | [REQ-DWE-004](#req-dwe-004) / [AC-DWE-004](#ac-dwe-004) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-version-design)、[GWSC 激活组合方法][dwe-ref-1]（联合表注共同权威） | `V-EXECUTION / V-CONSUMER`，独立承接 DE-4 与 DE-3 历史连续性（同表注 QA 约束） | `test_tier_full` |
@@ -235,3 +235,4 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 [r5]: ../../world-simulator/viewer/external-agent-world-view.design.md#view-intent-results
 [r6]: ../../world-simulator/prd.md
 [d1]: #dwe-review-env
+[r7]: ../../world-runtime/design.md#module-instance-command-design

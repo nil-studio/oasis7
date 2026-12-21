@@ -158,7 +158,7 @@ Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7。承接 [REQ-EXT-005](e
 
 默认层保留目标世界与 Agent、当前有效目标、Runtime 是否在工作、最近权威成果、主要阻塞、预算摘要和下一步。只有与当前决策相关的连接或权限问题前景化。
 
-私有上下文未接续和当前重规划阶段按[§3.3](#private-context-recovery-experience)表达；“Runtime 正在工作”不能覆盖其当前限制，普通在线状态也不能代替报告来源与时效。
+私有上下文未接续和当前重规划阶段按[§3.3][r1]表达；“Runtime 正在工作”不能覆盖其当前限制，普通在线状态也不能代替报告来源与时效。
 
 展开层提供阶段计划摘要、行动与结果关联、等待原因、目标变更和恢复历史。诊断层提供版本、适配方式、模型/profile、调用开销、错误与证据引用；可以核对实际 Runtime 和会话来源，无需暴露凭据、其他 Agent 私有上下文或模型内部思维过程。
 
@@ -213,7 +213,7 @@ Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7。承接 [REQ-EXT-005](e
 | Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7；[REQ-EXT-005](external-agent-runtime-play.prd.md#req-ext-005) | [AC-EXT-005](external-agent-runtime-play.prd.md#ac-ext-005) | §2.2 权威后果；§3 未知结果与核对。 |
 | Trace refs: O7-REQ-091d6c22-fca5-4284-91dd-2edce9ef440b；[REQ-EXT-006](external-agent-runtime-play.prd.md#req-ext-006) | [AC-EXT-006](external-agent-runtime-play.prd.md#ac-ext-006) | §2.3 目标应用与停止后续委托；§2.6 跨 Runtime 协作。 |
 | Trace refs: O7-REQ-c5c90e09-ae74-4d77-9858-a4769562b01e；[REQ-EXT-007](external-agent-runtime-play.prd.md#req-ext-007) | [AC-EXT-007](external-agent-runtime-play.prd.md#ac-ext-007) | §2.3 回访；§3.1 分开的四类状态。 |
-| Trace refs: O7-REQ-4a8be58c-bcda-4efe-b199-1cf9bd9b3330；[REQ-EXT-008](external-agent-runtime-play.prd.md#req-ext-008) | [AC-EXT-008](external-agent-runtime-play.prd.md#ac-ext-008) | §3.2 故障恢复与原世界历史；[§3.3 私有上下文恢复](#private-context-recovery-experience)的来源、告知、可信重规划和未决/失权边界。 |
+| Trace refs: O7-REQ-4a8be58c-bcda-4efe-b199-1cf9bd9b3330；[REQ-EXT-008](external-agent-runtime-play.prd.md#req-ext-008) | [AC-EXT-008](external-agent-runtime-play.prd.md#ac-ext-008) | §3.2 故障恢复与原世界历史；[§3.3 私有上下文恢复][r1]的来源、告知、可信重规划和未决/失权边界。 |
 | Trace refs: O7-REQ-cb69c2a7-f13a-42ea-a929-214fa7ff9d43；[REQ-EXT-009](external-agent-runtime-play.prd.md#req-ext-009) | [AC-EXT-009](external-agent-runtime-play.prd.md#ac-ext-009) | §3.2 预算限制；§5 两类成本与继续选择。 |
 | Trace refs: O7-REQ-7283b901-ea06-49e3-956d-2bad46b6c89d；[REQ-EXT-010](external-agent-runtime-play.prd.md#req-ext-010) | [AC-EXT-010](external-agent-runtime-play.prd.md#ac-ext-010) | §2 完整首局经历；§5 两个 Runtime 分别验证。 |
 | Trace refs: O7-REQ-a5bbf6e4-3e71-4d48-9eba-68c50867c95c；[REQ-EXT-011](external-agent-runtime-play.prd.md#req-ext-011) | [AC-EXT-011](external-agent-runtime-play.prd.md#ac-ext-011) | §2.1 与 §2.4 官方 Skill 可信分发、适配引导与失败修复。 |
@@ -223,5 +223,8 @@ Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7。承接 [REQ-EXT-005](e
 | Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；[REQ-EXT-015](external-agent-runtime-play.prd.md#req-ext-015) | [AC-EXT-015](external-agent-runtime-play.prd.md#ac-ext-015) | §2.5 Web/native 大世界分别可用。 |
 | Trace refs: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf；[REQ-EXT-016](external-agent-runtime-play.prd.md#req-ext-016) | [AC-EXT-016](external-agent-runtime-play.prd.md#ac-ext-016) | §2.5 世界概览、缩放、搜索与对象选择。 |
 | Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096；[REQ-EXT-017](external-agent-runtime-play.prd.md#req-ext-017) | [AC-EXT-017](external-agent-runtime-play.prd.md#ac-ext-017) | §2.5 世界现场、合法指导和回执。 |
-| Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[REQ-EXT-018](external-agent-runtime-play.prd.md#req-ext-018) | [AC-EXT-018](external-agent-runtime-play.prd.md#ac-ext-018) | [无预置角色的零干预机器自主入场](#autonomous-entry-experience)，逐阶段状态、准入边界与安全恢复。 |
-| Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[REQ-EXT-018](external-agent-runtime-play.prd.md#req-ext-018) | [AC-EXT-002](external-agent-runtime-play.prd.md#ac-ext-002) | [自主入场后的资源关系共存](#autonomous-entry-experience)，自身 owner / 受托 executor 的上下文、目标、预算与撤销隔离；不替代冷入场验收。 |
+| Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[REQ-EXT-018](external-agent-runtime-play.prd.md#req-ext-018) | [AC-EXT-018](external-agent-runtime-play.prd.md#ac-ext-018) | [无预置角色的零干预机器自主入场][r2]，逐阶段状态、准入边界与安全恢复。 |
+| Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[REQ-EXT-018](external-agent-runtime-play.prd.md#req-ext-018) | [AC-EXT-002](external-agent-runtime-play.prd.md#ac-ext-002) | [自主入场后的资源关系共存][r2]，自身 owner / 受托 executor 的上下文、目标、预算与撤销隔离；不替代冷入场验收。 |
+
+[r1]: #private-context-recovery-experience
+[r2]: #autonomous-entry-experience
