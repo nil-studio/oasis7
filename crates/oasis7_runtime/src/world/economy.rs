@@ -279,32 +279,15 @@ impl World {
                     sandbox,
                 )?;
 
-                if let Some(reason) = &plan.reject_reason {
-                    return Ok(EconomyActionResolution::Rejected(
-                        RejectReason::RuleDenied {
-                            notes: vec![format!("recipe module denied: {reason}")],
-                        },
-                    ));
-                }
-                if plan.accepted_batches > *desired_batches {
-                    return Ok(EconomyActionResolution::Rejected(
-                        RejectReason::RuleDenied {
-                            notes: vec![format!(
-                                "recipe module accepted_batches exceeds desired_batches: accepted_batches={} desired_batches={}",
-                                plan.accepted_batches, desired_batches
-                            )],
-                        },
-                    ));
-                }
-
-                Ok(EconomyActionResolution::Resolved(Action::ScheduleRecipe {
-                    requester_agent_id: requester_agent_id.clone(),
-                    factory_id: factory_id.clone(),
-                    recipe_id: recipe_id.clone(),
-                    plan,
-                    logistics_route_ids: Vec::new(),
-                    logistics_path_ids: Vec::new(),
-                }))
+                Ok(
+                    super::industrial_recipe_decision::interpret_recipe_execution_plan(
+                        requester_agent_id,
+                        factory_id,
+                        recipe_id,
+                        *desired_batches,
+                        plan,
+                    ),
+                )
             }
             Action::ValidateProductWithModule {
                 requester_agent_id,
@@ -758,19 +741,10 @@ impl World {
     ) -> Result<RecipeExecutionPlan, WorldError> {
         let trace_id = format!("action-{action_id}-{module_id}-recipe");
         let output = self.execute_economy_module_call(module_id, &trace_id, request, sandbox)?;
-        if !output.effects.is_empty() {
-            return self.economy_module_output_invalid(
-                module_id,
-                &trace_id,
-                "recipe module output must not contain effects",
-            );
+        match super::industrial_recipe_decision::decode_recipe_execution_plan(&output) {
+            Ok(plan) => Ok(plan),
+            Err(detail) => self.economy_module_output_invalid(module_id, &trace_id, &detail),
         }
-        self.extract_economy_emit(
-            module_id,
-            &trace_id,
-            &output,
-            RECIPE_EXECUTION_PLAN_EMIT_KIND,
-        )
     }
 
     pub(super) fn production_priority_for_factory_job(
@@ -950,19 +924,6 @@ impl World {
             input_bytes,
             sandbox,
         )
-    }
-
-    fn extract_economy_emit<T: DeserializeOwned>(
-        &mut self,
-        module_id: &str,
-        trace_id: &str,
-        output: &ModuleOutput,
-        expected_emit_kind: &str,
-    ) -> Result<T, WorldError> {
-        match decode_emit(output, expected_emit_kind) {
-            Ok(value) => Ok(value),
-            Err(detail) => self.economy_module_output_invalid(module_id, trace_id, detail),
-        }
     }
 
     fn economy_module_output_invalid<T>(
