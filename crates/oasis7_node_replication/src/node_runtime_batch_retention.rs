@@ -2,16 +2,14 @@ use std::sync::{Condvar, Mutex};
 
 use crate::{NodeCommittedActionBatch, NodeConsensusAction};
 
-pub(super) fn action_payload_bytes<'a>(
-    actions: impl Iterator<Item = &'a NodeConsensusAction>,
-) -> usize {
+pub fn action_payload_bytes<'a>(actions: impl Iterator<Item = &'a NodeConsensusAction>) -> usize {
     actions.fold(0usize, |total, action| {
         total.saturating_add(action.payload_cbor.len())
     })
 }
 
 // Exact original equality, not just an ID or a digest projection.
-pub(super) fn pending_action_remains(
+pub fn pending_action_remains(
     action: &NodeConsensusAction,
     completed: &[NodeConsensusAction],
 ) -> bool {
@@ -23,7 +21,7 @@ pub(super) fn pending_action_remains(
 /// Retire only exact completed originals and release only their logical
 /// bytes. Other reservations in the shared counter remain owned by their
 /// respective producers; a repeated completion is a zero-byte release.
-pub(super) fn retire_completed_pending_actions(
+pub fn retire_completed_pending_actions(
     pending: &mut Vec<NodeConsensusAction>,
     pending_bytes: &std::sync::atomic::AtomicUsize,
     completed: &[NodeConsensusAction],
@@ -40,7 +38,7 @@ pub(super) fn retire_completed_pending_actions(
     crate::consensus_support::release_action_payload_bytes(pending_bytes, released);
 }
 
-pub(super) fn push_committed_action_batch(
+pub fn push_committed_action_batch(
     state: &(Mutex<Vec<NodeCommittedActionBatch>>, Condvar),
     batch: NodeCommittedActionBatch,
     max_batches: usize,
@@ -59,7 +57,7 @@ pub(super) fn push_committed_action_batch(
     committed_signal.notify_all();
 }
 
-pub(super) fn retain_committed_action_batch(
+pub fn retain_committed_action_batch(
     retained: &mut Vec<NodeCommittedActionBatch>,
     batch: NodeCommittedActionBatch,
     max_batches: usize,

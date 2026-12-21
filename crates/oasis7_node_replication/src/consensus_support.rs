@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Physical requested clone capacity, excluding the source allocations and
 /// other selection scratch. Shared by all three BFT proposal owners.
-pub(super) fn proposal_action_copy_layout(actions: &[NodeConsensusAction]) -> Option<usize> {
+pub fn proposal_action_copy_layout(actions: &[NodeConsensusAction]) -> Option<usize> {
     proposal_action_copy_layout_from_iter(actions.iter())
 }
 
-pub(super) fn proposal_action_copy_layout_from_iter<'a>(
+pub fn proposal_action_copy_layout_from_iter<'a>(
     mut actions: impl ExactSizeIterator<Item = &'a NodeConsensusAction>,
 ) -> Option<usize> {
     let backing = std::mem::size_of::<NodeConsensusAction>().checked_mul(actions.len())?;
@@ -22,7 +22,7 @@ pub(super) fn proposal_action_copy_layout_from_iter<'a>(
     })
 }
 
-pub(super) fn reserve_proposal_action_copies(
+pub fn reserve_proposal_action_copies(
     memory: &oasis7_proto::memory_budget::MemoryBudget,
     actions: &[NodeConsensusAction],
 ) -> Result<Option<oasis7_proto::memory_budget::MemoryReservation>, NodeError> {
@@ -37,14 +37,14 @@ pub(super) fn reserve_proposal_action_copies(
 
 /// V1/V2 keep one ordered index and one rejected-ID vector while
 /// constructing the admitted proposal copy. Index sorting is in place.
-pub(super) fn local_bft_selection_layout(actions: &[NodeConsensusAction]) -> Option<usize> {
+pub fn local_bft_selection_layout(actions: &[NodeConsensusAction]) -> Option<usize> {
     let scratch = actions
         .len()
         .checked_mul(std::mem::size_of::<usize>() + std::mem::size_of::<u64>())?;
     proposal_action_copy_layout(actions)?.checked_add(scratch)
 }
 
-pub(super) fn reserve_local_bft_selection(
+pub fn reserve_local_bft_selection(
     memory: &oasis7_proto::memory_budget::MemoryBudget,
     actions: &[NodeConsensusAction],
 ) -> Result<Option<oasis7_proto::memory_budget::MemoryReservation>, NodeError> {
@@ -56,7 +56,7 @@ pub(super) fn reserve_local_bft_selection(
         .ok())
 }
 
-pub(super) fn selection_buffer<T>(count: usize) -> Result<Vec<T>, NodeError> {
+pub fn selection_buffer<T>(count: usize) -> Result<Vec<T>, NodeError> {
     let mut buffer = Vec::new();
     buffer
         .try_reserve_exact(count)
@@ -72,9 +72,7 @@ pub(super) fn selection_buffer<T>(count: usize) -> Result<Vec<T>, NodeError> {
 }
 
 /// Stable ID order using one explicitly admitted index vector.
-pub(super) fn stable_action_order(
-    pending: &[NodeConsensusAction],
-) -> Result<Vec<usize>, NodeError> {
+pub fn stable_action_order(pending: &[NodeConsensusAction]) -> Result<Vec<usize>, NodeError> {
     let mut ordered = selection_buffer(pending.len())?;
     ordered.extend(0..pending.len());
     ordered.sort_unstable_by_key(|&index| (pending[index].action_id, index));
@@ -83,10 +81,7 @@ pub(super) fn stable_action_order(
 
 /// Reorder the original values by permutation cycles, without copying their
 /// children or allocating another sort buffer. Equal IDs preserve their order.
-pub(super) fn apply_stable_action_order(
-    pending: &mut [NodeConsensusAction],
-    mut ordered: Vec<usize>,
-) {
+pub fn apply_stable_action_order(pending: &mut [NodeConsensusAction], mut ordered: Vec<usize>) {
     for start in 0..ordered.len() {
         let mut current = start;
         while ordered[current] != start {
@@ -99,15 +94,15 @@ pub(super) fn apply_stable_action_order(
     }
 }
 
-pub(super) fn node_pos_error(err: NodePosError) -> NodeError {
+pub fn node_pos_error(err: NodePosError) -> NodeError {
     NodeError::Consensus { reason: err.reason }
 }
 
-pub(super) fn node_consensus_error(err: NodeConsensusError) -> NodeError {
+pub fn node_consensus_error(err: NodeConsensusError) -> NodeError {
     NodeError::Consensus { reason: err.reason }
 }
 
-pub(super) fn checked_consensus_successor(
+pub fn checked_consensus_successor(
     value: u64,
     field: &str,
     context: &str,
@@ -117,7 +112,7 @@ pub(super) fn checked_consensus_successor(
     })
 }
 
-pub(super) fn checked_replication_successor(
+pub fn checked_replication_successor(
     value: u64,
     field: &str,
     context: &str,
@@ -133,12 +128,12 @@ pub fn compute_consensus_action_root(actions: &[NodeConsensusAction]) -> Result<
     core_compute_consensus_action_root(actions).map_err(node_consensus_error)
 }
 
-pub(super) struct QueuedMergeInput {
-    pub(super) actions: Vec<NodeConsensusAction>,
-    pub(super) index_fee: Option<MemoryReservation>,
+pub struct QueuedMergeInput {
+    pub actions: Vec<NodeConsensusAction>,
+    pub index_fee: Option<MemoryReservation>,
 }
 
-pub(super) fn merge_pending_consensus_actions_with_budget(
+pub fn merge_pending_consensus_actions_with_budget(
     pending: &mut BTreeMap<u64, NodeConsensusAction>,
     mut incoming: QueuedMergeInput,
     max_pending_actions: usize,
@@ -163,7 +158,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
     )
 }
 
-pub(super) fn merge_rejected_consensus_actions_with_budget(
+pub fn merge_rejected_consensus_actions_with_budget(
     pending: &mut BTreeMap<u64, NodeConsensusAction>,
     incoming: &mut Vec<NodeConsensusAction>,
     max_pending_actions: usize,
@@ -380,7 +375,7 @@ fn merge_pending_consensus_actions(
     Ok(())
 }
 
-pub(super) fn reserve_action_payload_bytes(
+pub fn reserve_action_payload_bytes(
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
     additional_bytes: usize,
@@ -412,7 +407,7 @@ pub(super) fn reserve_action_payload_bytes(
     }
 }
 
-pub(super) fn release_action_payload_bytes(queue_bytes: &AtomicUsize, released_bytes: usize) {
+pub fn release_action_payload_bytes(queue_bytes: &AtomicUsize, released_bytes: usize) {
     if released_bytes == 0 {
         return;
     }
@@ -431,7 +426,7 @@ fn admit_merge_index(memory: &MemoryBudget, count: usize) -> Option<MemoryReserv
     memory.reserve(bytes, MemoryClass::Ordinary).ok()
 }
 
-pub(super) fn dequeue_pending_consensus_actions(
+pub fn dequeue_pending_consensus_actions(
     pending: &mut Vec<NodeConsensusAction>,
     capacity: usize,
     memory: &MemoryBudget,
@@ -476,55 +471,55 @@ pub(super) fn dequeue_pending_consensus_actions(
     }
 }
 
-pub(super) fn drain_ordered_consensus_actions(
+pub fn drain_ordered_consensus_actions(
     pending: &mut BTreeMap<u64, NodeConsensusAction>,
 ) -> Vec<NodeConsensusAction> {
     core_drain_ordered_consensus_actions(pending)
 }
 
-pub(super) fn validate_consensus_action_root(
+pub fn validate_consensus_action_root(
     action_root: &str,
     actions: &[NodeConsensusAction],
 ) -> Result<(), NodeError> {
     core_validate_consensus_action_root(action_root, actions).map_err(node_consensus_error)
 }
 
-pub(super) fn sign_commit_message(
+pub fn sign_commit_message(
     message: &mut GossipCommitMessage,
     signer: &NodeConsensusMessageSigner,
 ) -> Result<(), NodeError> {
     core_sign_commit_message(message, signer).map_err(node_consensus_error)
 }
 
-pub(super) fn sign_proposal_message(
+pub fn sign_proposal_message(
     message: &mut GossipProposalMessage,
     signer: &NodeConsensusMessageSigner,
 ) -> Result<(), NodeError> {
     core_sign_proposal_message(message, signer).map_err(node_consensus_error)
 }
 
-pub(super) fn sign_attestation_message(
+pub fn sign_attestation_message(
     message: &mut GossipAttestationMessage,
     signer: &NodeConsensusMessageSigner,
 ) -> Result<(), NodeError> {
     core_sign_attestation_message(message, signer).map_err(node_consensus_error)
 }
 
-pub(super) fn verify_commit_message_signature(
+pub fn verify_commit_message_signature(
     message: &GossipCommitMessage,
     enforce: bool,
 ) -> Result<(), NodeError> {
     core_verify_commit_message_signature(message, enforce).map_err(node_consensus_error)
 }
 
-pub(super) fn verify_proposal_message_signature(
+pub fn verify_proposal_message_signature(
     message: &GossipProposalMessage,
     enforce: bool,
 ) -> Result<(), NodeError> {
     core_verify_proposal_message_signature(message, enforce).map_err(node_consensus_error)
 }
 
-pub(super) fn verify_attestation_message_signature(
+pub fn verify_attestation_message_signature(
     message: &GossipAttestationMessage,
     enforce: bool,
 ) -> Result<(), NodeError> {

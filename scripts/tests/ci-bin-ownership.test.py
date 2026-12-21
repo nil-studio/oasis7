@@ -878,7 +878,7 @@ class Ownership(unittest.TestCase):
 
     def test_light_tool_and_provider_normal_build_dependency_boundaries(self):
         for root, forbidden in (
-            ('oasis7_protocol_tools', {'oasis7', 'oasis7_runtime', 'oasis7_node', 'oasis7_wasm_executor', 'wasmtime'}),
+            ('oasis7_protocol_tools', {'oasis7', 'oasis7_runtime', 'oasis7_node', 'oasis7_node_replication', 'oasis7_wasm_executor', 'wasmtime'}),
             ('oasis7_simulator', {'oasis7', 'oasis7_ops_tools', 'oasis7_runtime', 'wasmtime'}),
             ('oasis7_model_provider', {'oasis7_agent_harness', 'oasis7_game_client', 'oasis7_client_api', 'oasis7'}),
             ('oasis7_agent_api', {'oasis7_agent_harness', 'oasis7_game_client', 'oasis7_model_provider', 'oasis7'}),
@@ -927,7 +927,7 @@ class Ownership(unittest.TestCase):
         self.assertFalse(any(name.startswith('native_') for name in codec_features))
         backend = {'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_simulator',
                    'oasis7_chain_runtime', 'oasis7_world_state', 'oasis7_world_incremental', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob',
-                   'oasis7_world_projection', 'oasis7_node', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint', 'oasis7_protected_bft', 'oasis7_protected_bft_legacy'}
+                   'oasis7_world_projection', 'oasis7_node', 'oasis7_node_replication', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint', 'oasis7_protected_bft', 'oasis7_protected_bft_legacy'}
         for spec in [codec_manifest, *codec_manifest.get('target', {}).values()]:
             for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):
                 self.assertTrue(backend.isdisjoint(spec.get(section, {})), section)
@@ -980,7 +980,7 @@ class Ownership(unittest.TestCase):
                 for name, dependency in table.items():
                     if isinstance(dependency, dict) and 'path' in dependency:
                         pending.append(dependency.get('package', name))
-        self.assertTrue({'oasis7', 'oasis7_node', 'oasis7_wasm_executor', 'oasis7_distfs', 'oasis7_cas'}.isdisjoint(visited))
+        self.assertTrue({'oasis7', 'oasis7_node', 'oasis7_node_replication', 'oasis7_wasm_executor', 'oasis7_distfs', 'oasis7_cas'}.isdisjoint(visited))
 
     def test_service_correlation_payload_owner_is_native_and_legacy_source_is_retired(self):
         """Regression ratchet: canonical Service encoding must not move back into the umbrella."""
@@ -1007,7 +1007,7 @@ class Ownership(unittest.TestCase):
         }
         forbidden_transitive = {
             'oasis7',
-            'oasis7_node', 'oasis7_net', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'libp2p',
+            'oasis7_node', 'oasis7_node_replication', 'oasis7_net', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'libp2p',
             'oasis7_chain_runtime', 'oasis7_viewer_runtime', 'oasis7_viewer', 'oasis7_viewer_codec',
             'oasis7_launcher_backend', 'oasis7_client_launcher', 'oasis7_launcher_ui',
             'oasis7_client_cli', 'oasis7_client_dev_test_tools', 'oasis7_ops_tools', 'oasis7_protocol_tools', 'oasis7_provider_tools',
@@ -1263,7 +1263,7 @@ class Ownership(unittest.TestCase):
             tables = [data.get('dependencies', {})]
             tables += [target.get('dependencies', {}) for target in data.get('target', {}).values()]
             for table in tables:
-                self.assertTrue({'oasis7', 'oasis7_node'}.isdisjoint(table), package)
+                self.assertTrue({'oasis7', 'oasis7_node', 'oasis7_node_replication'}.isdisjoint(table), package)
 
     def test_no_cross_package_source_borrowing_from_binary_directories(self):
         executables, packages = workspace_ownership(ROOT)

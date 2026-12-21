@@ -33,7 +33,7 @@ runtime/P2P拥有机制；ops拥有同窗口部署事实；QA拥有组合证据�
 
 重要差距：[node_engine_replication.rs](../../../crates/oasis7_node/src/node_engine_replication.rs) 先验证远端记录并调用 observe_network_replication_commit，之后才调用 apply_remote_message；[node_engine_network.rs](../../../crates/oasis7_node/src/node_engine_network.rs) 的该观察更新 network_committed_height 和 peer_heads。因此远端 advertised/network 观察与本地 persisted/committed cursor 不能合称“全部 apply 后观察”。§4/§5/§7 及保留的 Flow 是原规范目标；是否应改变字段语义或目标顺序须 Runtime owner 决定，本轮不选择。
 
-[Node replication](../../../crates/oasis7_node/src/replication.rs) 的 apply_remote_message 在 DistFS apply 后先更新内存 remote_guards，再持久化 commit 与 guard。hash/write 局部失败断言不足以证明所有 persist/crash 边界原子性。
+[Node replication](../../../crates/oasis7_node_replication/src/replication.rs) 的 apply_remote_message 在 DistFS apply 后先更新内存 remote_guards，再持久化 commit 与 guard。hash/write 局部失败断言不足以证明所有 persist/crash 边界原子性。
 
 | 对象 | 当前专业合同（冻结source） | 目标 / 差距 | 实现 / 执行证据 |
 | --- | --- | --- | --- |

@@ -8,7 +8,7 @@ use super::ReplicationRuntime;
 use super::support::distfs_error_to_node_error;
 
 impl ReplicationRuntime {
-    pub(crate) fn probe_storage_challenges(
+    pub fn probe_storage_challenges(
         &self,
         world_id: &str,
         node_id: &str,
@@ -20,7 +20,7 @@ impl ReplicationRuntime {
             .map_err(distfs_error_to_node_error)
     }
 
-    pub(crate) fn recent_replicated_content_hashes(
+    pub fn recent_replicated_content_hashes(
         &self,
         world_id: &str,
         max_samples: usize,
@@ -32,7 +32,7 @@ impl ReplicationRuntime {
             .collect())
     }
 
-    pub(crate) fn recent_replicated_content_refs(
+    pub fn recent_replicated_content_refs(
         &self,
         world_id: &str,
         max_samples: usize,
@@ -56,7 +56,7 @@ impl ReplicationRuntime {
         Ok(samples)
     }
 
-    pub(crate) fn replicated_content_refs_from_height(
+    pub fn replicated_content_refs_from_height(
         &self,
         world_id: &str,
         start_height: u64,

@@ -1,7 +1,7 @@
 use super::*;
 
 impl ReplicationRuntime {
-    pub(crate) fn checkpoint_probe_nonce_is_valid(probe_nonce: &str) -> bool {
+    pub fn checkpoint_probe_nonce_is_valid(probe_nonce: &str) -> bool {
         probe_nonce.len() >= 32
             && probe_nonce
                 .bytes()
@@ -11,7 +11,7 @@ impl ReplicationRuntime {
     /// Persisted only after the engine has fetched, hash/size verified, and
     /// installed a checkpoint closure. Probe tooling reads this from its own
     /// fresh replication root rather than accepting operator JSON.
-    pub(crate) fn persist_checkpoint_verification_receipt(
+    pub fn persist_checkpoint_verification_receipt(
         &self,
         world_id: &str,
         probe_nonce: Option<&str>,

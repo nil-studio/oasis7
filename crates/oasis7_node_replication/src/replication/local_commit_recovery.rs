@@ -15,13 +15,13 @@ struct LocalOriginal<M = GossipReplicationMessage> {
     message: M,
 }
 impl ReplicationRuntime {
-    pub(super) fn local_commit_original_path(&self, node_id: &str) -> PathBuf {
+    pub fn local_commit_original_path(&self, node_id: &str) -> PathBuf {
         self.config
             .root_dir
             .join(format!("replication_local_commit_{node_id}.json"))
     }
 
-    pub(super) fn recover_local_commit(&mut self, node_id: &str) -> Result<(), NodeError> {
+    pub fn recover_local_commit(&mut self, node_id: &str) -> Result<(), NodeError> {
         let path = self.local_commit_original_path(node_id);
         if path.exists() {
             let bytes = fs::read(&path).map_err(|e| invalid(&format!("read original: {e}")))?;
@@ -34,7 +34,7 @@ impl ReplicationRuntime {
         self.recover_legacy_local_commit(node_id)
     }
 
-    pub(super) fn stage_local_commit_original(
+    pub fn stage_local_commit_original(
         &self,
         node_id: &str,
         message: &GossipReplicationMessage,
@@ -50,7 +50,7 @@ impl ReplicationRuntime {
         )
     }
 
-    pub(crate) fn validate_local_recovery_commit(
+    pub fn validate_local_recovery_commit(
         &self,
         node_id: &str,
         message: &GossipReplicationMessage,
@@ -61,7 +61,7 @@ impl ReplicationRuntime {
         self.validate_local_original(node_id, message).map(|_| ())
     }
 
-    pub(crate) fn recovered_publication_matches(
+    pub fn recovered_publication_matches(
         &self,
         node_id: &str,
         message: &GossipReplicationMessage,
@@ -149,7 +149,7 @@ impl ReplicationRuntime {
         Ok(p)
     }
 
-    pub(super) fn restore_local_commit_original(
+    pub fn restore_local_commit_original(
         &mut self,
         node_id: &str,
         m: &GossipReplicationMessage,

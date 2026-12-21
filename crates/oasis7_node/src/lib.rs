@@ -6,23 +6,10 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 pub use oasis7_consensus::node_consensus_action::NodeConsensusAction;
-use oasis7_consensus::node_consensus_action::{
-    compute_consensus_action_root as core_compute_consensus_action_root,
-    drain_ordered_consensus_actions as core_drain_ordered_consensus_actions,
-    validate_consensus_action_root as core_validate_consensus_action_root,
-};
-use oasis7_consensus::node_consensus_error::NodeConsensusError;
-use oasis7_consensus::node_consensus_signature::{
-    NodeConsensusMessageSigner, sign_attestation_message as core_sign_attestation_message,
-    sign_commit_message as core_sign_commit_message,
-    sign_proposal_message as core_sign_proposal_message,
-    verify_attestation_message_signature as core_verify_attestation_message_signature,
-    verify_commit_message_signature as core_verify_commit_message_signature,
-    verify_proposal_message_signature as core_verify_proposal_message_signature,
-};
+use oasis7_consensus::node_consensus_signature::NodeConsensusMessageSigner;
 use oasis7_consensus::node_pos::{
-    NodePosDecision, NodePosError, NodePosPendingProposal, NodePosStatusAdapter,
-    build_next_proposal as core_build_next_proposal, insert_attestation as core_insert_attestation,
+    NodePosDecision, NodePosPendingProposal, build_next_proposal as core_build_next_proposal,
+    insert_attestation as core_insert_attestation,
 };
 use oasis7_distfs::{
     FeedbackAnnounce, FeedbackAnnounceBridge, FeedbackStore, LocalCasStore, blake3_hex,
@@ -35,14 +22,13 @@ use oasis7_net::{
 use oasis7_proto::distributed::DistributedErrorCode;
 use oasis7_proto::distributed_dht as proto_dht;
 use oasis7_proto::world_error::WorldError as ProtoWorldError;
-use serde::Deserialize;
 
 mod consensus_progress_observer;
-mod consensus_support;
-mod error;
-mod execution_hook;
+pub use oasis7_node_replication::consensus_support;
+pub use oasis7_node_replication::error;
+pub use oasis7_node_replication::execution_hook;
 mod feedback_runtime;
-mod gossip_udp;
+pub use oasis7_node_replication::gossip_udp;
 #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
 mod libp2p_replication_network;
 #[cfg(all(feature = "libp2p", target_arch = "wasm32"))]
@@ -58,14 +44,14 @@ mod node_bft_runtime;
 mod node_bft_v2_runtime;
 #[cfg(all(test, unix))]
 mod node_bft_v2_test_provider;
-mod node_bft_v2_transport;
+pub use oasis7_node_replication::node_bft_v2_transport;
 mod node_bft_v3_peer_transport;
 #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
 pub use node_bft_v3_peer_transport::NodeBftLibp2pPeerTransportV3;
 pub use node_bft_v3_peer_transport::{NodeBftPeerTransportV3, NodeBftReceivedPublicV3};
 mod node_bft_v3_observation_validation;
 mod node_bft_v3_runtime;
-mod node_bft_wal;
+pub use oasis7_node_replication::node_bft_wal;
 mod node_engine_core;
 use node_engine_core::{PendingProposal, PosDecision};
 mod node_engine_execution;
@@ -88,7 +74,7 @@ mod node_engine_replication_provider_route;
 mod node_engine_slashing;
 mod node_engine_storage_challenge;
 mod node_engine_transfer_filter;
-mod node_runtime_batch_retention;
+pub use oasis7_node_replication::node_runtime_batch_retention;
 mod node_runtime_committed_batches;
 mod node_runtime_core;
 #[cfg(not(target_arch = "wasm32"))]
@@ -100,18 +86,15 @@ mod node_runtime_state;
 mod pos_engine_gossip;
 mod pos_schedule;
 mod pos_state_store;
-mod pos_validation;
-mod provider_publication_queue;
+pub use oasis7_node_replication::pos_validation;
+pub use oasis7_node_replication::provider_publication_queue;
 mod replica_maintenance_support;
-mod replication;
-mod replication_checkpoint_lineage;
-mod replication_fetch_handler_support;
+pub use oasis7_node_replication::replication;
+pub use oasis7_node_replication::replication_checkpoint_lineage;
+pub use oasis7_node_replication::replication_fetch_handler_support;
 mod replication_probe_gate;
 mod replication_state_reconcile;
 mod runtime_util;
-mod types;
-mod types_action_budgets;
-mod types_consensus;
 #[cfg(test)]
 use consensus_support::reserve_action_payload_bytes;
 use consensus_support::{
@@ -136,6 +119,9 @@ pub use node_bft_exports::*;
 pub use node_bft_v3_observation_validation::{
     BftNodeObservedCutV1, BftNodeObservedIdentityPinsV1, validate_bft_node_observation_v1,
 };
+pub use oasis7_node_replication::types;
+pub use oasis7_node_replication::types_action_budgets;
+pub use oasis7_node_replication::types_consensus;
 #[cfg(feature = "libp2p")]
 mod libp2p_network_exports;
 #[cfg(feature = "libp2p")]
@@ -226,20 +212,6 @@ pub const EXECUTION_MISSING_PREDECESSOR_RECORD_SIGNATURE: &str =
 
 fn required_network_blob_matches(sample_count: usize) -> usize {
     sample_count.clamp(1, STORAGE_GATE_NETWORK_MIN_MATCHES_CAP)
-}
-
-impl NodePosStatusAdapter for PosConsensusStatus {
-    fn pending() -> Self {
-        PosConsensusStatus::Pending
-    }
-
-    fn committed() -> Self {
-        PosConsensusStatus::Committed
-    }
-
-    fn rejected() -> Self {
-        PosConsensusStatus::Rejected
-    }
 }
 
 pub struct NodeRuntime {
@@ -1035,6 +1007,7 @@ fn register_replication_fetch_handlers_with_checkpoint_export(
     Ok(())
 }
 
+use oasis7_node_replication::{network_bad_request, network_internal_error};
 #[cfg(test)]
 fn slice_fetch_blob_response(
     bytes: Vec<u8>,
@@ -1054,22 +1027,6 @@ fn slice_fetch_blob_response(
         .unwrap_or_else(|| bytes.len().saturating_sub(offset));
     let end = offset.saturating_add(limit).min(bytes.len());
     (bytes[offset..end].to_vec(), Some(end >= bytes.len()))
-}
-
-fn network_bad_request(message: impl Into<String>) -> ProtoWorldError {
-    ProtoWorldError::NetworkRequestFailed {
-        code: DistributedErrorCode::ErrBadRequest,
-        message: message.into(),
-        retryable: false,
-    }
-}
-
-fn network_internal_error(err: NodeError) -> ProtoWorldError {
-    ProtoWorldError::NetworkRequestFailed {
-        code: DistributedErrorCode::ErrNotAvailable,
-        message: err.to_string(),
-        retryable: true,
-    }
 }
 
 fn network_timeout_error(message: impl Into<String>) -> ProtoWorldError {

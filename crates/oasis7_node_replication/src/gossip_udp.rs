@@ -3,7 +3,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(crate) use oasis7_consensus::node_consensus_message::{
+pub use oasis7_consensus::node_consensus_message::{
     NodeGossipAttestationMessage as GossipAttestationMessage,
     NodeGossipCommitMessage as GossipCommitMessage,
     NodeGossipProposalMessage as GossipProposalMessage,
@@ -23,7 +23,7 @@ const MAX_GOSSIP_RECV_BUFFER_BYTES: usize = 65_535;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename = "GossipMessage", tag = "kind", rename_all = "snake_case")]
-pub(crate) enum GossipEnvelope<Hello, Commit, Proposal, Attestation, Vote, Replication, V1, V2> {
+pub enum GossipEnvelope<Hello, Commit, Proposal, Attestation, Vote, Replication, V1, V2> {
     Hello(Hello),
     Commit(Commit),
     Proposal(Proposal),
@@ -35,7 +35,7 @@ pub(crate) enum GossipEnvelope<Hello, Commit, Proposal, Attestation, Vote, Repli
 }
 
 // Receive owns the decoded payload. Sending borrows it through serialization.
-pub(crate) type GossipMessage = GossipEnvelope<
+pub type GossipMessage = GossipEnvelope<
     GossipHelloMessage,
     GossipCommitMessage,
     GossipProposalMessage,
@@ -57,7 +57,7 @@ type OutboundMessage<'a> = GossipEnvelope<
 >;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct GossipCheckpointLineageVoteMessage {
+pub struct GossipCheckpointLineageVoteMessage {
     pub version: u8,
     pub world_id: String,
     pub round_id: String,
@@ -70,7 +70,7 @@ pub(crate) struct GossipCheckpointLineageVoteMessage {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct GossipHelloMessage {
+pub struct GossipHelloMessage {
     pub version: u8,
     pub world_id: String,
     pub node_id: String,
@@ -78,7 +78,7 @@ pub(crate) struct GossipHelloMessage {
 }
 
 #[derive(Debug)]
-pub(crate) struct GossipEndpoint {
+pub struct GossipEndpoint {
     socket: UdpSocket,
     bind_addr: SocketAddr,
     peers: Mutex<GossipPeerBook>,
@@ -88,7 +88,7 @@ pub(crate) struct GossipEndpoint {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ReceivedGossipMessage {
+pub struct ReceivedGossipMessage {
     pub from: SocketAddr,
     pub message: GossipMessage,
 }
@@ -133,24 +133,24 @@ impl Default for GossipTrafficMetricsSnapshot {
 }
 
 impl GossipEndpoint {
-    #[cfg(test)]
-    pub(crate) fn local_addr_for_test(&self) -> std::io::Result<SocketAddr> {
+    #[doc(hidden)]
+    pub fn local_addr_for_test(&self) -> std::io::Result<SocketAddr> {
         self.socket.local_addr()
     }
 
-    pub(crate) fn broadcast_hello(&self, message: &GossipHelloMessage) -> Result<(), NodeError> {
+    pub fn broadcast_hello(&self, message: &GossipHelloMessage) -> Result<(), NodeError> {
         self.broadcast_message(OutboundMessage::Hello(message))
     }
 
-    pub(crate) fn bind(config: &NodeGossipConfig) -> Result<Self, NodeError> {
+    pub fn bind(config: &NodeGossipConfig) -> Result<Self, NodeError> {
         let socket = UdpSocket::bind(config.bind_addr).map_err(|err| NodeError::Gossip {
             reason: format!("bind {} failed: {}", config.bind_addr, err),
         })?;
         Self::from_socket(config, socket)
     }
 
-    #[cfg(test)]
-    pub(crate) fn from_reserved_for_test(
+    #[doc(hidden)]
+    pub fn from_reserved_for_test(
         config: &NodeGossipConfig,
         socket: UdpSocket,
     ) -> Result<Self, NodeError> {
@@ -187,43 +187,40 @@ impl GossipEndpoint {
         })
     }
 
-    pub(crate) fn broadcast_commit(&self, message: &GossipCommitMessage) -> Result<(), NodeError> {
+    pub fn broadcast_commit(&self, message: &GossipCommitMessage) -> Result<(), NodeError> {
         self.broadcast_message(OutboundMessage::Commit(message))
     }
 
-    pub(crate) fn broadcast_proposal(
-        &self,
-        message: &GossipProposalMessage,
-    ) -> Result<(), NodeError> {
+    pub fn broadcast_proposal(&self, message: &GossipProposalMessage) -> Result<(), NodeError> {
         self.broadcast_message(OutboundMessage::Proposal(message))
     }
 
-    pub(crate) fn broadcast_attestation(
+    pub fn broadcast_attestation(
         &self,
         message: &GossipAttestationMessage,
     ) -> Result<(), NodeError> {
         self.broadcast_message(OutboundMessage::Attestation(message))
     }
 
-    pub(crate) fn broadcast_checkpoint_lineage_vote(
+    pub fn broadcast_checkpoint_lineage_vote(
         &self,
         message: &GossipCheckpointLineageVoteMessage,
     ) -> Result<(), NodeError> {
         self.broadcast_message(OutboundMessage::CheckpointLineageVote(message))
     }
 
-    pub(crate) fn broadcast_replication(
+    pub fn broadcast_replication(
         &self,
         message: &GossipReplicationMessage,
     ) -> Result<(), NodeError> {
         self.broadcast_message(OutboundMessage::Replication(message))
     }
 
-    pub(crate) fn broadcast_bft(&self, message: &BftMessageV1) -> Result<(), NodeError> {
+    pub fn broadcast_bft(&self, message: &BftMessageV1) -> Result<(), NodeError> {
         self.broadcast_message(OutboundMessage::Bft { message })
     }
 
-    pub(crate) fn broadcast_bft_v2(&self, message: &BftMessageV2) -> Result<(), NodeError> {
+    pub fn broadcast_bft_v2(&self, message: &BftMessageV2) -> Result<(), NodeError> {
         self.broadcast_message(OutboundMessage::BftV2 { message })
     }
 
@@ -284,11 +281,8 @@ impl GossipEndpoint {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn replace_static_peers_for_test(
-        &self,
-        addresses: &[SocketAddr],
-    ) -> Result<(), NodeError> {
+    #[doc(hidden)]
+    pub fn replace_static_peers_for_test(&self, addresses: &[SocketAddr]) -> Result<(), NodeError> {
         let peers = addresses
             .iter()
             .copied()
@@ -300,7 +294,7 @@ impl GossipEndpoint {
         Ok(())
     }
 
-    pub(crate) fn remember_peer(&self, peer: SocketAddr) -> Result<(), NodeError> {
+    pub fn remember_peer(&self, peer: SocketAddr) -> Result<(), NodeError> {
         if peer == self.bind_addr || peer.port() == 0 {
             return Ok(());
         }
@@ -316,11 +310,11 @@ impl GossipEndpoint {
         Ok(())
     }
 
-    pub(crate) fn drain_messages(&self) -> Result<Vec<ReceivedGossipMessage>, NodeError> {
+    pub fn drain_messages(&self) -> Result<Vec<ReceivedGossipMessage>, NodeError> {
         self.drain_messages_limited(usize::MAX)
     }
 
-    pub(crate) fn drain_messages_limited(
+    pub fn drain_messages_limited(
         &self,
         max_messages: usize,
     ) -> Result<Vec<ReceivedGossipMessage>, NodeError> {
@@ -363,7 +357,7 @@ impl GossipEndpoint {
         Ok(peers.snapshot(now_unix_ms(), self.dynamic_peer_ttl_ms))
     }
 
-    pub(crate) fn traffic_metrics_snapshot(&self) -> GossipTrafficMetricsSnapshot {
+    pub fn traffic_metrics_snapshot(&self) -> GossipTrafficMetricsSnapshot {
         self.traffic_metrics
             .lock()
             .map(|locked| locked.clone())

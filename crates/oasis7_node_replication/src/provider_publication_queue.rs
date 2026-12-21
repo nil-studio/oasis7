@@ -16,7 +16,7 @@ struct PublicationJob {
 
 /// A fixed, bounded executor for non-critical DHT provider publication.
 #[derive(Clone)]
-pub(super) struct ProviderPublicationQueue {
+pub struct ProviderPublicationQueue {
     sender: SyncSender<PublicationJob>,
     pending_keys: Arc<Mutex<HashSet<String>>>,
     counters: Arc<PublicationCounters>,
@@ -32,7 +32,7 @@ struct PublicationCounters {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ProviderPublicationEnqueueResult {
+pub enum ProviderPublicationEnqueueResult {
     Enqueued,
     Coalesced,
     Saturated,
@@ -40,7 +40,7 @@ pub(super) enum ProviderPublicationEnqueueResult {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct ProviderPublicationQueueSnapshot {
+pub struct ProviderPublicationQueueSnapshot {
     pub depth: usize,
     pub coalesced: u64,
     pub dropped: u64,
@@ -49,8 +49,14 @@ pub(super) struct ProviderPublicationQueueSnapshot {
     pub retries: u64,
 }
 
+impl Default for ProviderPublicationQueue {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ProviderPublicationQueue {
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         let (sender, receiver) =
             mpsc::sync_channel::<PublicationJob>(PROVIDER_PUBLICATION_QUEUE_CAPACITY);
         let pending_keys = Arc::new(Mutex::new(HashSet::<String>::new()));
@@ -126,7 +132,7 @@ impl ProviderPublicationQueue {
         }
     }
 
-    pub(super) fn enqueue(
+    pub fn enqueue(
         &self,
         key: String,
         work: impl FnMut() -> Result<(), String> + Send + 'static,
@@ -167,15 +173,15 @@ impl ProviderPublicationQueue {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn pending_jobs(&self) -> usize {
+    #[doc(hidden)]
+    pub fn pending_jobs(&self) -> usize {
         self.pending_keys
             .lock()
             .expect("provider publication keys")
             .len()
     }
 
-    pub(super) fn snapshot(&self) -> ProviderPublicationQueueSnapshot {
+    pub fn snapshot(&self) -> ProviderPublicationQueueSnapshot {
         ProviderPublicationQueueSnapshot {
             depth: self
                 .pending_keys
