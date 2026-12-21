@@ -264,6 +264,8 @@ impl ViewerRuntimeLiveServer {
             ViewerRequest::GameplayAction { request }
                 if !super::player_gameplay::is_capability_backpressure_action_id(
                     &request.action_id,
+                ) && !super::player_gameplay::is_spatial_beacon_action_id(
+                    &request.action_id,
                 ) =>
             {
                 crate::world_service::WorldServicePayloadV1::GameplayJson(

@@ -101,7 +101,7 @@ impl ViewerRuntimeLiveServer {
         request: WarDeclarationQuoteRequest,
         writer: &mut dyn Write,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
-        let ext_lookup = (
+        let key = (
             request.player_id.clone(),
             request.aggressor_alliance_id.clone(),
             request.defender_alliance_id.clone(),
@@ -111,10 +111,10 @@ impl ViewerRuntimeLiveServer {
             Ok(quote) => {
                 let ext = self
                     .llm_sidecar
-                    .bound_agent_for_player(ext_lookup.0.as_str())
+                    .bound_agent_for_player(key.0.as_str())
                     .and_then(|aid| {
                         self.world
-                            .war_declaration_quote(aid, &ext_lookup.1, &ext_lookup.2, ext_lookup.3)
+                            .war_declaration_quote(aid, &key.1, &key.2, key.3)
                             .ok()
                     })
                     .and_then(|q| q.conflict_logistics_preview);
@@ -127,31 +127,33 @@ impl ViewerRuntimeLiveServer {
                 let mut frame =
                     serde_json::to_value(ViewerResponse::WarDeclarationQuotePreflight { quote })
                         .map_err(|e| ViewerRuntimeLiveServerError::Serde(e.to_string()))?;
+                let ext_val = serde_json::to_value(&ext)
+                    .map_err(|e| ViewerRuntimeLiveServerError::Serde(e.to_string()))?;
                 if let Some(q) = frame
                     .get_mut("quote")
                     .and_then(serde_json::Value::as_object_mut)
                 {
-                    q.insert(
-                        "estimated_supply_runway_windows".into(),
-                        serde_json::json!(ext.estimated_supply_runway_windows),
-                    );
-                    q.insert(
-                        "defender_estimated_supply_runway_windows".into(),
-                        serde_json::json!(ext.defender_estimated_supply_runway_windows),
-                    );
-                    q.insert(
-                        "route_loss_sensitivity_bps".into(),
-                        serde_json::json!(ext.route_loss_sensitivity_bps),
-                    );
-                    q.insert(
-                        "defender_hold_threshold".into(),
-                        serde_json::json!(ext.defender_hold_threshold),
-                    );
-                    q.insert(
-                        "conflict_logistics_preview".into(),
-                        serde_json::to_value(&ext)
-                            .map_err(|e| ViewerRuntimeLiveServerError::Serde(e.to_string()))?,
-                    );
+                    for (k, v) in [
+                        (
+                            "estimated_supply_runway_windows",
+                            serde_json::json!(ext.estimated_supply_runway_windows),
+                        ),
+                        (
+                            "defender_estimated_supply_runway_windows",
+                            serde_json::json!(ext.defender_estimated_supply_runway_windows),
+                        ),
+                        (
+                            "route_loss_sensitivity_bps",
+                            serde_json::json!(ext.route_loss_sensitivity_bps),
+                        ),
+                        (
+                            "defender_hold_threshold",
+                            serde_json::json!(ext.defender_hold_threshold),
+                        ),
+                        ("conflict_logistics_preview", ext_val),
+                    ] {
+                        q.insert(k.into(), v);
+                    }
                 }
                 serde_json::to_writer(&mut *writer, &frame)
                     .map_err(|e| ViewerRuntimeLiveServerError::Serde(e.to_string()))?;

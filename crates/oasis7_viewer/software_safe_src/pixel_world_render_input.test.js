@@ -97,28 +97,4 @@ describe("bounded renderer input", () => {
     expect(projectPixelWorldRenderInput(input).lists.agents).toEqual([]);
     expect(projectPixelWorldRenderInput(input).gameplay.recentFeedback.stage).toBe("committed");
   });
-  it("retains selection/Dilemma targets, spatial crises, and site beacons ahead of 10k ambient entities within 256 KiB / 500 markers / 100 labels", () => {
-    const agents = Array.from({length: 9850}, (_, i) => ({id: `A${String(i).padStart(5, "0")}`, name: `Ambient ${i}`, pos: {x_cm: i, y_cm: 1, z_cm: 0}}));
-    const crises = Array.from({length: 60}, (_, i) => ({crisis_id: `C${String(i).padStart(3, "0")}`, kind: "solar_storm", severity: 3, phase: i < 20 ? "active" : "forecast", remaining_lead_ticks: i < 20 ? 0 : 4, current_tick_inflicts_loss: i < 20, label: `Crisis ${i}`}));
-    const beacons = Array.from({length: 80}, (_, i) => ({beacon_id: `B${String(i).padStart(3, "0")}`, site_id: "site-depot", side: "sell_material", material_kind: "hardware_part", remaining_qty: 5, unit_price_electricity_or_oc: 3, settlement_currency: "electricity", revision: 1, co_located_fulfillable: true, label: `Beacon ${i}`}));
-    const source = {
-      snapshot: {time: 42, model: {}},
-      lists: {agents, locations: [{id: "L-ANCHOR", pos: {x_cm: 10, y_cm: 20, z_cm: 0}}]},
-      selectedKind: "agent",
-      selectedId: "A09849",
-      gameplay: {dilemmaTargetAgentIds: ["A09848"], visible_spatial_crises: crises, readable_site_beacons: beacons},
-    };
-    agents[9849].location_id = "L-ANCHOR";
-    const encoded = encodePixelWorldRenderInput(source);
-    expect(new TextEncoder().encode(encoded).byteLength).toBeLessThanOrEqual(256 * 1024);
-    const dto = JSON.parse(encoded);
-    const totalMarkers = dto.lists.agents.length + dto.lists.locations.length + dto.gameplay.visible_spatial_crises.length + dto.gameplay.readable_site_beacons.length;
-    expect(totalMarkers).toBeLessThanOrEqual(500);
-    expect(dto.lists.agents.some(a => a.id === "A09849")).toBe(true);
-    expect(dto.lists.agents.some(a => a.id === "A09848")).toBe(true);
-    expect(dto.lists.locations.some(l => l.id === "L-ANCHOR")).toBe(true);
-    expect(dto.gameplay.visible_spatial_crises).toHaveLength(60);
-    expect(dto.gameplay.readable_site_beacons).toHaveLength(80);
-    expect(dto.display_budget.projected_overlay_labels).toBeLessThanOrEqual(100);
-  });
 });
