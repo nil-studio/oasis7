@@ -2,6 +2,7 @@
 
 - Testing module authority: [`doc/testing/prd.md`](../prd.md)
 - Current performance coverage authority: [`performance-coverage-gap-matrix-2026-06-09.md`](performance-coverage-gap-matrix-2026-06-09.md)
+- Paired performance telemetry PRD: [`performance-telemetry-and-budgets.prd.md`](performance-telemetry-and-budgets.prd.md)
 - Approval and acceptance source: [GitHub Issue #3606](https://github.com/nil-studio/oasis7/issues/3606)
 - Implementation surfaces: [`scripts/ci-compile-metrics.sh`](../../../scripts/ci-compile-metrics.sh), [`scripts/ci-compile-metrics-gate.py`](../../../scripts/ci-compile-metrics-gate.py), and [`scripts/tests/ci-compile-metrics-contract.test.sh`](../../../scripts/tests/ci-compile-metrics-contract.test.sh) (the standalone `.github/workflows/compile-metrics.yml` manual workflow has been retired)
 
@@ -70,6 +71,7 @@ in Section 11.
 | --- | --- | --- | --- | --- |
 | [Testing technical specifications][r3] | Keep compile measurements scoped to their selected surface and distinguish manual performance evidence from required-gate or release claims. | [Warm measurement rollout][r5] | `qa_engineer`; compile-metrics workflow maintainers | No touched-source incremental claim, live hosted-runner baseline, or release-readiness claim follows from a warm/no-op sample. |
 | Trace refs: O7-REQ-a1babf5b-78ec-4c34-8daf-3546abcacc7b；[跨入口构建复用测量][r1] | 固定入口兼容身份、有限对照与真实 Cargo 单元，核算全部复用成本及退出结论 | [跨入口有界测量][r4] | QA 与构建维护者；引用既有 ECS 缓存和 hosted CI 验收 | 产品适用性：N/A；reason=工程编译成本诊断；scope=本节入口及样本。当前仅方法设计，跨入口数据与采用结论尚未取得 |
+| Trace refs: O7-REQ-05e70cca-b222-4b2b-b3cd-2573c3b7270d；[编译遥测与冷暖检查契约][r6] | Keep per-checkout run-owned external check/release targets isolated, run normalized offline/locked cold check before opt-in warm check, and validate comparison rows and explicit warm thresholds fail-closed. | [Warm measurement rollout][r5] | `qa_engineer` and `repository_health_engineer` | 产品适用性：N/A；reason=Rust 编译闭包与冷暖检查工程遥测；scope=`ci-compile-metrics.sh` 与 `ci-compile-metrics-gate.py`。未覆盖触源码 `touch-*` 增量编译基线 |
 
 ## 3. Non-goals and invariants
 
@@ -573,6 +575,7 @@ updating this authority.
 | --- | --- | --- | --- | --- | --- |
 | [Testing technical specifications][r3] | [Warm measurement rollout][r5] | Verify that the default run records cold-only metrics, opt-in mode records a separate no-op warm check, and only an explicit supported threshold can evaluate a paired warm comparison. | Run `bash ./scripts/tests/ci-compile-metrics-contract.test.sh` ([contract test](../../../scripts/tests/ci-compile-metrics-contract.test.sh)); its fake-Cargo fixtures cover the disabled default, command/target identity, report-only output, selected threshold, and failure behavior on this candidate. | The implementation PR and actual checks for the tested source; Issue #4065 is historical provenance, not a required task or receipt. | Does not establish hosted-runner performance, platform noise bounds, or release readiness. |
 | Trace refs: O7-REQ-a1babf5b-78ec-4c34-8daf-3546abcacc7b；[跨入口构建复用测量][r1] | [跨入口有界测量][r4] | 配置/兼容矩阵、计划到实际编译单元、失效正反例、总成本与采用/不采用/补证结论 | 按 §11.4 的固定候选、缓存状态与成对协议人工核对真实工件；ECS 的既有执行入口见 [测试手册](../../../testing-manual.md#ecs-缓存与完整-native-构建测量)，其他场景保留确切 argv 与采集缺口 | 实际测量 PR/任务中的原始日志、单元/字节、样本条件与计算；本次文档没有运行数据 | 工具 fixture 不代签性能；ECS consumer、hosted 十分钟/P95 与发布验证仍须各自完成 |
+| Trace refs: O7-REQ-05e70cca-b222-4b2b-b3cd-2573c3b7270d；[编译遥测与冷暖检查契约][r6] | [Warm measurement rollout][r5] | Verify per-checkout run-owned external target isolation, cold-before-warm ordering, source-immutability fail-closed abort, and typed metric-row/threshold validation. | Run `bash ./scripts/tests/ci-compile-metrics-contract.test.sh` ([contract test](../../../scripts/tests/ci-compile-metrics-contract.test.sh)) and Rust gate tests in [`maint_and_compile_gate.rs`](../../../tools/oasis7-ci/tests/maint_and_compile_gate.rs). | Actual PR checks and contract test execution logs. | Does not establish touched-source incremental baselines, hosted-runner SLOs, or release readiness. |
 
 Warm/no-op is a prerequisite observation, not the final developer inner-loop
 metric. A later Compile Metrics V2 slice may add these independent scenarios:
@@ -748,3 +751,4 @@ slice in place.
 [r3]: ../prd.md#4-technical-specifications
 [r4]: #cross-entry-build-reuse-measurement
 [r5]: #9-rollout-and-rollback
+[r6]: performance-telemetry-and-budgets.prd.md#req-perf-comp-001
