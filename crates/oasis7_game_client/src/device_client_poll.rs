@@ -5,7 +5,25 @@ use crate::WorldServiceClientError;
 use std::time::Instant;
 pub(super) const POLL_ATTEMPTS: usize = 40;
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
-pub(super) const POLL_WINDOW: Duration = Duration::from_secs(8);
+pub(super) const POLL_WINDOW: Duration = Duration::from_secs(24);
+const POLL_BACKOFF_SCHEDULE_MS: [u64; 4] = [250, 500, 1000, 1500];
+
+pub(super) fn poll_backoff_delay(attempt: usize) -> Duration {
+    let idx = attempt.min(POLL_BACKOFF_SCHEDULE_MS.len() - 1);
+    Duration::from_millis(POLL_BACKOFF_SCHEDULE_MS[idx])
+}
+
+fn effective_poll_delay(attempt: usize) -> Duration {
+    if cfg!(test) {
+        POLL_INTERVAL
+    } else {
+        poll_backoff_delay(attempt)
+    }
+}
+
+pub(super) fn resolve_poll_deadline(now: Instant, deadline: Option<Instant>) -> Instant {
+    deadline.unwrap_or_else(|| now + POLL_WINDOW)
+}
 /// Emit only a bounded public category/status, never response text or proofs.
 pub(super) fn failure_tag(error: &crate::WorldServiceClientError) -> String {
     use crate::WorldServiceClientError;
@@ -24,15 +42,21 @@ fn query_error(error: &WorldServiceClientError) -> String {
         failure_tag(error)
     )
 }
-pub(super) fn retry_delay(error: &WorldServiceClientError) -> Option<Duration> {
+pub(super) fn retry_delay_with_base(
+    error: &WorldServiceClientError,
+    base_delay: Duration,
+) -> Option<Duration> {
     match error {
         WorldServiceClientError::Transport(_)
-        | WorldServiceClientError::Rejected { status: 503, .. } => Some(POLL_INTERVAL),
+        | WorldServiceClientError::Rejected { status: 503, .. } => Some(base_delay),
         WorldServiceClientError::Cooldown { retry_after, .. } => {
-            Some((*retry_after).max(POLL_INTERVAL))
+            Some((*retry_after).max(base_delay))
         }
         _ => None,
     }
+}
+pub(super) fn retry_delay(error: &WorldServiceClientError) -> Option<Duration> {
+    retry_delay_with_base(error, POLL_INTERVAL)
 }
 impl Client {
     /// Preserve transport versus assurance/configuration failures for bounded
@@ -140,20 +164,13 @@ impl Client {
         request: &SubmitIntentRequest<WorldServicePayloadV1>,
         deadline: Option<Instant>,
     ) -> Result<IntentResponse<Value>, String> {
-        // Keep test runs within the fast 8-second window; in production allow
-        // up to 24 seconds so ~15-second BFT ticks confirm on the first call
-        // without requiring a follow-up `recover`. Caller deadlines still cap.
-        let poll_window = if cfg!(test) {
-            POLL_WINDOW
-        } else {
-            Duration::from_secs(24)
-        };
-        let poll_attempts = if cfg!(test) { POLL_ATTEMPTS } else { 80 };
-        let window = crate::request_deadline::now() + poll_window;
-        let deadline = deadline.map_or(window, |deadline| deadline.min(window));
+        // Allow up to 24s by default so multi-tick WAN BFT commits confirm on
+        // the first call, while honoring caller-supplied deadlines and bounding
+        // total queries via POLL_ATTEMPTS and progressive backoff.
+        let deadline = resolve_poll_deadline(crate::request_deadline::now(), deadline);
         let mut last_response = None;
         let mut last_error = None;
-        for _ in 0..poll_attempts {
+        for attempt in 0..POLL_ATTEMPTS {
             if crate::request_deadline::now() >= deadline {
                 break;
             }
@@ -169,10 +186,11 @@ impl Client {
                     }
                     last_response = Some(response);
                     last_error = None;
-                    POLL_INTERVAL
+                    effective_poll_delay(attempt)
                 }
                 Err(error) => {
-                    let Some(delay) = retry_delay(&error) else {
+                    let Some(delay) = retry_delay_with_base(&error, effective_poll_delay(attempt))
+                    else {
                         return Err(query_error(&error));
                     };
                     last_error = Some(error);

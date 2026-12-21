@@ -370,10 +370,14 @@ fn shared_cooldown_is_respected_before_querying_the_exact_original_again() {
 fn repeated_cooldown_cannot_extend_the_existing_eight_second_query_window() {
     let probe = Probe::new(Fault::Overloaded);
     let start = Instant::now();
-    let error = probe.client.submit_and_poll(&probe.original).unwrap_err();
+    let window = Duration::from_secs(2);
+    let error = probe
+        .client
+        .submit_and_poll_until(&probe.original, start + window)
+        .unwrap_err();
     assert!(error.contains("cooldown HTTP 503"));
-    assert!(start.elapsed() >= POLL_WINDOW);
-    assert!(start.elapsed() < POLL_WINDOW + Duration::from_secs(5));
+    assert!(start.elapsed() >= window);
+    assert!(start.elapsed() < window + Duration::from_secs(5));
     assert_eq!(probe.submits.load(Ordering::SeqCst), 1);
     assert!(probe.lookups.load(Ordering::SeqCst) <= 4);
 }
@@ -864,4 +868,183 @@ fn committed_original_prefix_survives_expired_private_context_read_without_new_w
     assert_eq!(probe.submits.load(Ordering::SeqCst), 0);
     assert_eq!(probe.lookups.load(Ordering::SeqCst), 2);
     assert_eq!(probe.context_reads.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn default_poll_window_is_24s_and_caller_deadline_is_not_clamped_to_8s() {
+    let now = Instant::now();
+    assert_eq!(POLL_WINDOW, Duration::from_secs(24));
+    assert_eq!(
+        resolve_poll_deadline(now, None),
+        now + Duration::from_secs(24)
+    );
+    let twelve_secs = now + Duration::from_secs(12);
+    assert_eq!(resolve_poll_deadline(now, Some(twelve_secs)), twelve_secs);
+    let thirty_secs = now + Duration::from_secs(30);
+    assert_eq!(resolve_poll_deadline(now, Some(thirty_secs)), thirty_secs);
+}
+
+#[test]
+fn progressive_poll_backoff_caps_at_1500ms_and_covers_poll_window() {
+    assert_eq!(poll_backoff_delay(0), Duration::from_millis(250));
+    assert_eq!(poll_backoff_delay(1), Duration::from_millis(500));
+    assert_eq!(poll_backoff_delay(2), Duration::from_millis(1000));
+    assert_eq!(poll_backoff_delay(3), Duration::from_millis(1500));
+    assert_eq!(poll_backoff_delay(4), Duration::from_millis(1500));
+    assert_eq!(
+        poll_backoff_delay(POLL_ATTEMPTS),
+        Duration::from_millis(1500)
+    );
+    let total_backoff: Duration = (0..POLL_ATTEMPTS).map(poll_backoff_delay).sum();
+    assert!(
+        total_backoff >= POLL_WINDOW,
+        "POLL_ATTEMPTS ({POLL_ATTEMPTS}) backoff sum {total_backoff:?} must cover POLL_WINDOW {POLL_WINDOW:?}"
+    );
+}
+
+#[test]
+fn retryable_lookup_errors_use_progressive_backoff_and_preserve_longer_retry_after() {
+    let transport = WorldServiceClientError::Transport("timeout".into());
+    let unavailable = WorldServiceClientError::Rejected {
+        status: 503,
+        message: "upstream_unavailable".into(),
+    };
+    let short_cooldown = WorldServiceClientError::Cooldown {
+        status: 429,
+        retry_after: Duration::from_millis(400),
+    };
+    let long_cooldown = WorldServiceClientError::Cooldown {
+        status: 503,
+        retry_after: Duration::from_secs(5),
+    };
+    for error in [&transport, &unavailable] {
+        assert_eq!(
+            retry_delay_with_base(error, poll_backoff_delay(0)),
+            Some(Duration::from_millis(250))
+        );
+        assert_eq!(
+            retry_delay_with_base(error, poll_backoff_delay(1)),
+            Some(Duration::from_millis(500))
+        );
+        assert_eq!(
+            retry_delay_with_base(error, poll_backoff_delay(2)),
+            Some(Duration::from_millis(1000))
+        );
+        assert_eq!(
+            retry_delay_with_base(error, poll_backoff_delay(3)),
+            Some(Duration::from_millis(1500))
+        );
+        assert_eq!(
+            retry_delay_with_base(error, poll_backoff_delay(10)),
+            Some(Duration::from_millis(1500))
+        );
+    }
+    assert_eq!(
+        retry_delay_with_base(&short_cooldown, poll_backoff_delay(0)),
+        Some(Duration::from_millis(400))
+    );
+    assert_eq!(
+        retry_delay_with_base(&short_cooldown, poll_backoff_delay(2)),
+        Some(Duration::from_millis(1000))
+    );
+    assert_eq!(
+        retry_delay_with_base(&long_cooldown, poll_backoff_delay(3)),
+        Some(Duration::from_secs(5))
+    );
+    assert_eq!(
+        retry_delay_with_base(
+            &WorldServiceClientError::Rejected {
+                status: 403,
+                message: "upstream_forbidden".into(),
+            },
+            poll_backoff_delay(0)
+        ),
+        None
+    );
+}
+
+#[test]
+fn submit_and_poll_until_honors_caller_deadline_beyond_8s() {
+    use crate::request_deadline::test_clock::ManualClock;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = crate::tests::config(format!("http://{}", listener.local_addr().unwrap()));
+    let probe = Probe::new(Fault::DropFirst);
+    let original = probe.original.clone();
+    let client = Client {
+        authority_mode: None,
+        world: config.expected_world.clone(),
+        agent: "a".into(),
+        public_key: probe.client.public_key.clone(),
+        key_hex: probe.client.key_hex.clone(),
+        #[cfg(unix)]
+        gateway: None,
+        remote: crate::WorldServiceTaskClient::new(config).unwrap(),
+        state: crate::operation_store::OperationStore::open(&probe.root, [7; 32]).unwrap(),
+    };
+    let clock = ManualClock::new(Instant::now());
+    let _clock_scope = clock.enter();
+    let deadline = clock.now() + Duration::from_secs(12);
+    let server_clock = clock.clone();
+    let expected = original.clone();
+    let server = thread::spawn(move || {
+        let mut lookup_calls = 0usize;
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (path, body) = read_request(&mut stream);
+            let (digest, response) = if path == SUBMIT_PATH {
+                let submitted: SubmitIntentRequest<WorldServicePayloadV1> =
+                    serde_json::from_slice(&body).unwrap();
+                (
+                    authority::request_digest(SUBMIT_PATH, &submitted).unwrap(),
+                    IntentResponse {
+                        terminal_recovery_authority: None,
+                        contract_version: 1,
+                        formal_profile: None,
+                        execution_evidence_scope: None,
+                        correlation: expected.correlation.clone(),
+                        outcome: IntentOutcome::Received {
+                            durability: AdmissionDurability::Volatile,
+                        },
+                    },
+                )
+            } else {
+                assert_eq!(path, LOOKUP_PATH);
+                lookup_calls += 1;
+                let lookup: AuthenticatedLookup = serde_json::from_slice(&body).unwrap();
+                let resp = if lookup_calls == 1 {
+                    // Advance past the old 8s cap, still within the 12s caller deadline.
+                    server_clock.advance(Duration::from_secs(10));
+                    IntentResponse {
+                        terminal_recovery_authority: None,
+                        contract_version: 1,
+                        formal_profile: None,
+                        execution_evidence_scope: None,
+                        correlation: expected.correlation.clone(),
+                        outcome: IntentOutcome::Pending,
+                    }
+                } else {
+                    committed(&expected)
+                };
+                (
+                    authority::request_digest(LOOKUP_PATH, &lookup).unwrap(),
+                    resp,
+                )
+            };
+            let signed =
+                authority::sign_service_response(&path, digest, response, &hex::encode([9; 32]))
+                    .unwrap();
+            let bytes = serde_json::to_vec(&signed).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            )
+            .unwrap();
+            stream.write_all(&bytes).unwrap();
+        }
+        assert_eq!(lookup_calls, 2);
+    });
+    let result = client.submit_and_poll_until(&original, deadline).unwrap();
+    assert!(matches!(result.outcome, IntentOutcome::Committed { .. }));
+    server.join().unwrap();
 }

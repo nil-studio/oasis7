@@ -110,6 +110,7 @@ Submit at most one action per acquired `--context <prepare-operation-id>` (the e
 
 - Signed read-only `quote-build` / `quote-schedule` rejections are safe decision feedback with no submitted action; adjust arguments while the context remains usable.
 - Committed admission starts transit, construction or production; it is not completed delivery or output.
+- If a submitted action returns `outcome.status: "unknown"` under network latency, check `lookup --context <id> --kind action` before assuming failure or opening a new context.
 
 ### 5. Bounded Read-Only Wait
 
