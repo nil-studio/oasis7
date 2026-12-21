@@ -166,18 +166,18 @@ fn native_budget_denial_round_trips_through_live_sidecar_without_effects() {
         .insert(agent_id.to_string());
     server
         .llm_sidecar
-        .sync_shadow_kernel(&server.world, &server.snapshot_config)
-        .expect("sync native shadow kernel");
-    let mut kernel = server
+        .refresh_observation_view(&server.world, &server.snapshot_config)
+        .expect("sync native observation view");
+    let facts = server
         .llm_sidecar
-        .shadow_kernel
+        .observation_view
         .take()
-        .expect("native shadow kernel");
+        .expect("native observation view");
     server
         .llm_sidecar
-        .prepare_provider_request_contexts(&mut server.world, &mut kernel, "runtime-budget-denial")
+        .prepare_provider_request_contexts(&mut server.world, &facts, "runtime-budget-denial")
         .expect("build valid Runtime request context");
-    server.llm_sidecar.shadow_kernel = Some(kernel);
+    server.llm_sidecar.observation_view = Some(facts);
     let mut context = server
         .llm_sidecar
         .provider_contexts
@@ -335,20 +335,16 @@ fn budget_wait_without_response_context_enters_terminal_cleanup() {
         .insert(agent_id.to_string());
     server
         .llm_sidecar
-        .sync_shadow_kernel(&server.world, &server.snapshot_config)
-        .expect("sync native shadow kernel");
-    let mut kernel = server
+        .refresh_observation_view(&server.world, &server.snapshot_config)
+        .expect("sync native observation view");
+    let facts = server
         .llm_sidecar
-        .shadow_kernel
+        .observation_view
         .take()
-        .expect("native shadow kernel");
+        .expect("native observation view");
     server
         .llm_sidecar
-        .prepare_provider_request_contexts(
-            &mut server.world,
-            &mut kernel,
-            "runtime-budget-no-response",
-        )
+        .prepare_provider_request_contexts(&mut server.world, &facts, "runtime-budget-no-response")
         .expect("build valid Runtime request context");
     let mut context = server
         .llm_sidecar
@@ -414,11 +410,10 @@ fn budget_wait_without_response_context_enters_terminal_cleanup() {
     // its trusted request/lease identity, but no provider response artifact
     // survived the normalization boundary.
     outcome.prepared_response_context = None;
-    let decision = server.llm_sidecar.provider_decision_from_async_outcome(
-        &mut server.world,
-        &mut kernel,
-        outcome,
-    );
+    let decision =
+        server
+            .llm_sidecar
+            .provider_decision_from_async_outcome(&mut server.world, &facts, outcome);
     assert!(
         decision.cognition.is_none(),
         "the regression fixture must omit prepared response context"

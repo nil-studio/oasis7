@@ -305,9 +305,9 @@ fn provider_lineage_restore_fences_cross_request_lease_before_dispatch() {
         restarted.provider_cognition_leases.is_empty(),
         "invalid lease must not become an installed provider authority"
     );
-    let mut kernel = WorldKernel::new();
+    let facts = AgentObservationView::empty();
     let error = restarted
-        .prepare_provider_request_contexts(&mut world, &mut kernel, "lease-recovery-world")
+        .prepare_provider_request_contexts(&mut world, &facts, "lease-recovery-world")
         .expect_err("recovery fence must block provider dispatch");
     assert!(error.contains("provider lineage recovery fenced"));
     assert_eq!(
@@ -393,17 +393,13 @@ fn binding_changed_restore_releases_stale_lease_and_reconciles_checkpoint_retry(
             Some(&old_lease)
         );
 
-        let mut kernel = WorldKernel::new();
+        let facts = AgentObservationView::empty();
         if inject_checkpoint_blocker {
             restarted
                 .install_test_provider_lineage_checkpoint_blocker()
                 .expect("install checkpoint blocker");
             let error = restarted
-                .prepare_provider_request_contexts(
-                    &mut new_world,
-                    &mut kernel,
-                    "lease-recovery-world",
-                )
+                .prepare_provider_request_contexts(&mut new_world, &facts, "lease-recovery-world")
                 .expect_err("checkpoint failure must retain retryable stale identity");
             assert!(error.contains("stale provider cognition lease cleanup persistence failed"));
             assert_eq!(
@@ -419,7 +415,7 @@ fn binding_changed_restore_releases_stale_lease_and_reconciles_checkpoint_retry(
         }
 
         restarted
-            .prepare_provider_request_contexts(&mut new_world, &mut kernel, "lease-recovery-world")
+            .prepare_provider_request_contexts(&mut new_world, &facts, "lease-recovery-world")
             .expect("stale lease cleanup must complete before provider dispatch");
         let economy = new_world
             .cognition_economy()
@@ -900,9 +896,9 @@ fn malformed_runtime_wake_projection_fences_provider_dispatch_and_persists_recov
         serde_json::json!(recovery_reason)
     );
 
-    let mut kernel = WorldKernel::new();
+    let facts = AgentObservationView::empty();
     let error = sidecar
-        .prepare_provider_request_contexts(&mut malformed_world, &mut kernel, "fault-world")
+        .prepare_provider_request_contexts(&mut malformed_world, &facts, "fault-world")
         .expect_err("provider admission must stop behind the Runtime recovery fence");
     assert!(error.contains("provider lineage recovery fenced"));
 

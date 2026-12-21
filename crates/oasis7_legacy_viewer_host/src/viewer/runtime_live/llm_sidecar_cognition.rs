@@ -86,7 +86,7 @@ impl RuntimeLlmSidecar {
     pub(super) fn prepare_provider_request_contexts(
         &mut self,
         world: &mut RuntimeWorld,
-        kernel: &mut WorldKernel,
+        facts: &AgentObservationView,
         world_id: &str,
     ) -> Result<(), String> {
         // Retry durable provider notifications before preparing actor requests.
@@ -169,7 +169,7 @@ impl RuntimeLlmSidecar {
                 self.quarantine_missing_provider_agent(world, agent_id.as_str());
                 continue;
             }
-            let observation = kernel.observe(agent_id.as_str());
+            let observation = facts.observe(agent_id.as_str());
             let observation = match observation {
                 Ok(observation) => observation,
                 Err(oasis7_simulator::RejectReason::AgentNotFound { .. }) => {
