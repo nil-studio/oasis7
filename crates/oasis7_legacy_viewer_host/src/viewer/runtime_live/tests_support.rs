@@ -237,3 +237,16 @@ pub(in crate::viewer::runtime_live) fn lock_shared_script_minimal_server()
     guard.llm_sidecar.provider_service_required = false;
     SharedServerFeedbackReset(guard)
 }
+
+pub(in crate::viewer::runtime_live) fn minimal_runtime_server() -> ViewerRuntimeLiveServer {
+    ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+        .expect("runtime server")
+}
+
+pub(in crate::viewer::runtime_live) fn minimal_llm_runtime_server() -> ViewerRuntimeLiveServer {
+    ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    )
+    .expect("runtime server")
+}

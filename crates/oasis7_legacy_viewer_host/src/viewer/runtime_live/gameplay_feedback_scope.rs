@@ -729,24 +729,40 @@ mod tests {
     use super::*;
     use oasis7_client_api::world_service::RequestKey;
 
+    fn register_verified_player(
+        server: &mut ViewerRuntimeLiveServer,
+        player: impl Into<String>,
+    ) -> VerifiedPlayerAuth {
+        let player_id = player.into();
+        server
+            .session_policy
+            .register_session(&player_id, "key-a")
+            .unwrap();
+        VerifiedPlayerAuth {
+            player_id,
+            public_key: "key-a".into(),
+            nonce: 1,
+            hosted_registration_nonce: None,
+        }
+    }
+
     fn server_and_subject() -> (ViewerRuntimeLiveServer, VerifiedPlayerAuth) {
         let mut server = ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(
             WorldScenario::Minimal,
         ))
         .unwrap();
-        server
-            .session_policy
-            .register_session("owner", "key-a")
-            .unwrap();
-        (
-            server,
-            VerifiedPlayerAuth {
-                player_id: "owner".into(),
-                public_key: "key-a".into(),
-                nonce: 1,
-                hosted_registration_nonce: None,
-            },
-        )
+        let verified = register_verified_player(&mut server, "owner");
+        (server, verified)
+    }
+
+    fn session_feedback_stage(session: &RuntimeLiveSession) -> Option<String> {
+        session
+            .local_gameplay_feedback
+            .lock()
+            .unwrap()
+            .feedback
+            .as_ref()
+            .map(|item| item.stage.clone())
     }
 
     fn correlation(id: &str) -> RequestCorrelation {
@@ -792,24 +808,10 @@ mod tests {
         server.pending_gameplay_feedback_origin(&correlation("first"), Some(origin));
         server.complete_pending_gameplay_feedback(&correlation("first"), feedback("committed"));
         assert_eq!(
-            sender
-                .local_gameplay_feedback
-                .lock()
-                .unwrap()
-                .feedback
-                .as_ref()
-                .unwrap()
-                .stage,
-            "committed"
+            session_feedback_stage(&sender).as_deref(),
+            Some("committed")
         );
-        assert!(
-            other
-                .local_gameplay_feedback
-                .lock()
-                .unwrap()
-                .feedback
-                .is_none()
-        );
+        assert!(session_feedback_stage(&other).is_none());
         assert!(
             sender.gameplay_feedback_owner.is_none(),
             "request result does not grant historical reads"
@@ -834,17 +836,7 @@ mod tests {
             None,
         );
         server.complete_pending_gameplay_feedback(&correlation("obsolete"), feedback("committed"));
-        assert_eq!(
-            sender
-                .local_gameplay_feedback
-                .lock()
-                .unwrap()
-                .feedback
-                .as_ref()
-                .unwrap()
-                .stage,
-            "rejected"
-        );
+        assert_eq!(session_feedback_stage(&sender).as_deref(), Some("rejected"));
 
         let origin = server.new_gameplay_feedback_origin(&verified);
         let origin = server
@@ -951,14 +943,7 @@ mod tests {
             }
             server
                 .complete_pending_gameplay_feedback(&correlation("pending"), feedback("committed"));
-            assert!(
-                session
-                    .local_gameplay_feedback
-                    .lock()
-                    .unwrap()
-                    .feedback
-                    .is_none()
-            );
+            assert!(session_feedback_stage(&session).is_none());
             assert!(server.scoped_gameplay_feedback.is_empty());
         }
     }
@@ -968,16 +953,7 @@ mod tests {
         let (mut server, _) = server_and_subject();
         for index in 0..=MAX_SCOPED_GAMEPLAY_FEEDBACK_PLAYERS {
             let player = format!("owner-{index}");
-            server
-                .session_policy
-                .register_session(&player, "key-a")
-                .unwrap();
-            let verified = VerifiedPlayerAuth {
-                player_id: player,
-                public_key: "key-a".into(),
-                nonce: 1,
-                hosted_registration_nonce: None,
-            };
+            let verified = register_verified_player(&mut server, player);
             let origin = server.new_gameplay_feedback_origin(&verified).unwrap();
             server.set_scoped_gameplay_feedback(origin, feedback("queued"));
         }
@@ -1013,15 +989,8 @@ mod tests {
         server.complete_pending_gameplay_feedback(&correlation("same"), feedback("committed"));
         for session in [&first, &second] {
             assert_eq!(
-                session
-                    .local_gameplay_feedback
-                    .lock()
-                    .unwrap()
-                    .feedback
-                    .as_ref()
-                    .unwrap()
-                    .stage,
-                "committed"
+                session_feedback_stage(session).as_deref(),
+                Some("committed")
             );
             assert!(session.gameplay_feedback_owner.is_none());
         }
@@ -1079,15 +1048,8 @@ mod tests {
         );
         server.complete_pending_gameplay_feedback(&key, feedback("committed"));
         assert_eq!(
-            session
-                .local_gameplay_feedback
-                .lock()
-                .unwrap()
-                .feedback
-                .as_ref()
-                .unwrap()
-                .stage,
-            "committed"
+            session_feedback_stage(&session).as_deref(),
+            Some("committed")
         );
     }
 
@@ -1145,17 +1107,8 @@ mod tests {
         assert_eq!(server.pending_world_service_gameplay.len(), 1);
         server.complete_pending_gameplay_feedback(&key, feedback("committed"));
         assert_eq!(
-            sessions
-                .last()
-                .unwrap()
-                .local_gameplay_feedback
-                .lock()
-                .unwrap()
-                .feedback
-                .as_ref()
-                .unwrap()
-                .stage,
-            "committed"
+            session_feedback_stage(sessions.last().unwrap()).as_deref(),
+            Some("committed")
         );
         assert!(server.pending_gameplay_feedback.is_empty());
     }
@@ -1170,16 +1123,7 @@ mod tests {
         server.active_gameplay_feedback_authorized = false;
         for index in 0..MAX_SCOPED_GAMEPLAY_FEEDBACK_PLAYERS {
             let player = format!("replacement-{index}");
-            server
-                .session_policy
-                .register_session(&player, "key-a")
-                .unwrap();
-            let verified = VerifiedPlayerAuth {
-                player_id: player,
-                public_key: "key-a".into(),
-                nonce: 1,
-                hosted_registration_nonce: None,
-            };
+            let verified = register_verified_player(&mut server, player);
             let origin = server.new_gameplay_feedback_origin(&verified).unwrap();
             server.set_scoped_gameplay_feedback(origin, feedback("newer"));
         }

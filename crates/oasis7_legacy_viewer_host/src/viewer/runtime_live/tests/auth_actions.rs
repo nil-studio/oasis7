@@ -919,11 +919,7 @@ fn hosted_registration_grant_survives_bind_rejection_until_force_rebind_succeeds
         );
     }
 
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let agent_id = server
         .world
         .state()
@@ -1012,11 +1008,7 @@ fn hosted_registration_grant_survives_bind_rejection_until_force_rebind_succeeds
 #[test]
 fn runtime_session_register_allows_different_player_rebind_with_force_rebind() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let agent_id = server
         .world
         .state()

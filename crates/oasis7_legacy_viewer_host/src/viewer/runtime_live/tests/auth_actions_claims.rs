@@ -4,11 +4,7 @@ use super::*;
 fn runtime_gameplay_action_claim_first_agent_rejects_non_starter_recovers_stale_binding_and_spawns()
 {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     server.world = crate::runtime::World::new_production_hardened();
     assert!(server.world.state().agents.is_empty());
 
@@ -117,11 +113,7 @@ fn runtime_gameplay_action_claim_first_agent_rejects_non_starter_recovers_stale_
 #[test]
 fn compat_snapshot_waits_for_claimed_first_agent_then_starter_oc_grants_first_llm_budget() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     server.world = crate::runtime::World::new_production_hardened();
     let (public_key, private_key) = test_signer(97);
     let register_ack = register_runtime_session(
@@ -235,11 +227,7 @@ fn compat_snapshot_waits_for_claimed_first_agent_then_starter_oc_grants_first_ll
 #[test]
 fn runtime_gameplay_action_claim_starter_oc_credits_liquid_oc_once() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let agent_id = server
         .world
         .state()
@@ -331,11 +319,7 @@ fn runtime_gameplay_action_claim_starter_oc_credits_liquid_oc_once() {
 #[test]
 fn runtime_gameplay_action_claim_enforces_actor_and_player_control_before_storing_claim() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = minimal_llm_runtime_server();
     let claimer_agent_id = server
         .world
         .state()

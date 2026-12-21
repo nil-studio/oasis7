@@ -163,9 +163,7 @@ fn commit_single_authoritative_batch(
 
 #[test]
 fn runtime_authoritative_batch_finality_is_monotonic_and_final_only_gates_settlement() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
 
     let pending = commit_single_authoritative_batch(&mut server);
     assert_eq!(pending.finality_state, AuthoritativeFinalityState::Pending);
@@ -211,9 +209,7 @@ fn runtime_authoritative_batch_finality_is_monotonic_and_final_only_gates_settle
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_batch_data_root_mismatch_blocks_confirmation() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
 
     let pending = commit_single_authoritative_batch(&mut server);
     let tampered_root = "f".repeat(64);
@@ -238,9 +234,7 @@ fn runtime_authoritative_batch_data_root_mismatch_blocks_confirmation() {
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_challenge_submit_opens_challenge_and_blocks_finality_progress() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
 
     let pending = commit_single_authoritative_batch(&mut server);
     let (_, maybe_batch_update) = server
@@ -272,9 +266,7 @@ fn runtime_authoritative_challenge_submit_opens_challenge_and_blocks_finality_pr
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_challenge_resolve_no_fraud_unblocks_finality_without_slash() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
 
     let pending = commit_single_authoritative_batch(&mut server);
     let (submit_ack, _) = server
@@ -320,9 +312,7 @@ fn runtime_authoritative_challenge_resolve_no_fraud_unblocks_finality_without_sl
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_challenge_resolve_fraud_slashes_and_blocks_finality() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
 
     let pending = commit_single_authoritative_batch(&mut server);
     let (submit_ack, _) = server
@@ -377,9 +367,7 @@ fn runtime_authoritative_challenge_resolve_fraud_slashes_and_blocks_finality() {
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_challenge_duplicate_resolve_is_rejected() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
 
     let pending = commit_single_authoritative_batch(&mut server);
     let (submit_ack, _) = server
@@ -415,9 +403,7 @@ fn runtime_authoritative_challenge_duplicate_resolve_is_rejected() {
 
 #[test]
 fn runtime_authoritative_recovery_rollback_prunes_fork_batches() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
 
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     let updates = server
@@ -463,9 +449,7 @@ fn runtime_authoritative_recovery_receipt_is_immutable_after_later_progress() {
         std::process::id(),
         crate::viewer::runtime_live::recovery_receipt::current_unix_time_ms()
     ));
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
@@ -564,9 +548,7 @@ fn runtime_authoritative_recovery_receipt_is_immutable_after_later_progress() {
 
 #[test]
 fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capability() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
@@ -698,9 +680,7 @@ fn runtime_authoritative_recovery_requires_v2_negotiated_signed_rollback_capabil
 fn runtime_authoritative_recovery_prepare_faults_are_atomic_and_classified() {
     use crate::viewer::runtime_live::recovery::RuntimeRecoveryFaultInjection;
 
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
         .advance_authoritative_batch_finality(first.final_height)
@@ -788,9 +768,7 @@ fn runtime_authoritative_recovery_does_not_swap_or_ack_before_persistence_commit
     )
     .expect("install pre-commit failpoint");
 
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     server.set_authoritative_recovery_dir_override(Some(recovery_dir.clone()));
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     server
@@ -827,9 +805,7 @@ fn runtime_authoritative_recovery_does_not_swap_or_ack_before_persistence_commit
 
 #[test]
 fn runtime_authoritative_recovery_reconnect_detects_reorg_epoch_mismatch() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
 
     let (first, _recovery_dir) = prepare_replay_target(&mut server);
     let _ = server
@@ -891,9 +867,7 @@ fn runtime_authoritative_recovery_reconnect_detects_reorg_epoch_mismatch() {
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn runtime_authoritative_reconnect_reads_binding_epoch_and_cannot_restore_revoked_binding() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = minimal_runtime_server();
     let agent_id = server
         .world
         .state()
