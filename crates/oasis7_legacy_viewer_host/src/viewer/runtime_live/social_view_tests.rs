@@ -219,7 +219,7 @@ fn revoke_resolves_seed_sidecar_and_generated_location_stocks_in_projection_orde
         .unwrap();
     sidecar_seed.locations.insert("depot".into(), location);
     let sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Script)
-        .with_runtime_seed_model(&sidecar_seed);
+        .with_runtime_seed_model(sidecar_seed.into());
     let plain = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Script);
     let check =
         |id: &str, sidecar: &RuntimeLlmSidecar, seed_location: bool| {

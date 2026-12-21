@@ -1,4 +1,4 @@
-use super::super::mapping::runtime_state_to_simulator_model;
+use super::super::mapping::resolve_runtime_location;
 use super::*;
 
 impl RuntimeLlmSidecar {
@@ -91,10 +91,33 @@ impl RuntimeLlmSidecar {
         } else {
             world.state()
         };
+        let mut roster = oasis7_simulator::ObservationRoster::default();
+        for (id, cell) in &state.agents {
+            let pos = cell.state.pos;
+            let (location_id, added) = resolve_runtime_location(
+                self,
+                self.runtime_seed_model.as_deref(),
+                id,
+                pos,
+                &roster.added_locations,
+            );
+            if let Some(location) = added {
+                roster.added_locations.insert(location_id.clone(), location);
+            }
+            roster.agents.insert(
+                id.clone(),
+                oasis7_simulator::ObservationAgent {
+                    location_id,
+                    pos,
+                    resources: cell.state.resources.clone(),
+                },
+            );
+        }
         self.observation_view = Some(AgentObservationView {
             time: state.time,
             visibility_range_cm: config.visibility_range_cm,
-            model: runtime_state_to_simulator_model(state, self, self.runtime_seed_model.as_ref()),
+            roster,
+            seed: self.runtime_seed_model.clone(),
         });
         Ok(())
     }

@@ -121,3 +121,74 @@ fn location_aliases_keep_first_inserted_row_and_reuse_it_for_later_agents() {
         assert_eq!(model.locations["canonical"].name, expected);
     }
 }
+
+#[test]
+fn incremental_and_borrowed_locations_keep_wire_identity_and_first_stock() {
+    let pos = GeoPos::new(10, 20, 30);
+    let away = GeoPos::new(40, 20, 30);
+    let mut seed = WorldModel::default();
+    let mut fallback = WorldModel::default();
+    for (model, key, id, at, amount) in [
+        (&mut seed, "alias", "canonical", pos, 11),
+        (&mut fallback, "fallback", "fallback", pos, 22),
+    ] {
+        let mut row = Location::new(id, id, at);
+        row.resources.set(ResourceKind::Data, amount).unwrap();
+        model.locations.insert(key.into(), row);
+    }
+    seed.locations
+        .insert("other".into(), Location::new("other", "Other", pos));
+    seed.locations
+        .insert("stale".into(), Location::new("stale", "Old", away));
+    let sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Script)
+        .with_runtime_seed_model(fallback.into());
+    let mut added = BTreeMap::new();
+    let mut borrowed = seed
+        .locations
+        .iter()
+        .map(|(key, row)| (key.clone(), Cow::Borrowed(row)))
+        .collect::<BTreeMap<_, _>>();
+    let mut state = WorldState::default();
+    // The second agent's dangling key was filled by the first agent's alias.
+    // Same coordinates alone do not replace an explicit seed identity.
+    let synthetic = location_id_for_pos(away);
+    let cases = [
+        ("a", "alias", pos, "canonical", true),
+        ("b", "canonical", pos, "canonical", false),
+        ("c", "other", pos, "other", false),
+        ("d", "stale", pos, "fallback", true),
+        ("e", "missing", pos, "fallback", false),
+        ("f", "missing", away, synthetic.as_str(), true),
+    ];
+    for (agent, key, at, _, _) in cases {
+        seed.agents.insert(agent.into(), Agent::new(agent, key, at));
+        state
+            .agents
+            .insert(agent.into(), AgentCell::new(AgentState::new(agent, at), 0));
+    }
+    let snapshot = runtime_state_to_simulator_model(&state, &sidecar, Some(&seed));
+    for (agent, _, at, expected, insert) in cases {
+        let (key, row) = resolve_runtime_location(&sidecar, Some(&seed), agent, at, &added);
+        assert_eq!(key, expected);
+        assert_eq!(row.is_some(), insert);
+        if let Some(row) = row {
+            assert!(added.insert(key.clone(), row).is_none());
+        }
+        assert_eq!(snapshot.agents[agent].location_id, expected);
+        assert_eq!(
+            project_runtime_location(&sidecar, Some(&seed), agent, at, Some(&mut borrowed)),
+            expected
+        );
+    }
+    assert_eq!(added.len(), 3);
+    assert!(matches!(borrowed["canonical"], Cow::Borrowed(_)));
+    assert_eq!(borrowed.len(), snapshot.locations.len());
+    for (key, location) in &snapshot.locations {
+        assert_eq!(borrowed[key].as_ref(), location);
+        let stock = runtime_location_stock(&state, &sidecar, Some(&seed), key).unwrap();
+        assert_eq!(stock.as_ref(), &location.resources);
+    }
+    assert_eq!(added["canonical"].resources.get(ResourceKind::Data), 11);
+    assert_eq!(added["fallback"].resources.get(ResourceKind::Data), 22);
+    assert!(runtime_location_stock(&state, &sidecar, Some(&seed), "missing").is_none());
+}

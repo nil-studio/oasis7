@@ -67,7 +67,7 @@ impl ViewerRuntimeLiveServer {
         let facts = RuntimePowerFacts::new(
             self.world.state(),
             &self.llm_sidecar,
-            self.seed_model.as_ref(),
+            self.seed_model.as_deref(),
             &self.snapshot_config,
             buyer_agent_id,
             match request.recovery_action {

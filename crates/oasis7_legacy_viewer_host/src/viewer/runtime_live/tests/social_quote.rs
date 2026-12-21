@@ -6,9 +6,7 @@ use oasis7_simulator::{
 
 fn seed_active_social_backing_fact(server: &mut ViewerRuntimeLiveServer, agent_id: &str) -> u64 {
     let fact_id = 77;
-    server
-        .seed_model
-        .get_or_insert_default()
+    std::sync::Arc::make_mut(server.seed_model.get_or_insert_default())
         .social_facts
         .insert(
             fact_id,
@@ -41,9 +39,7 @@ fn seed_active_social_backing_fact(server: &mut ViewerRuntimeLiveServer, agent_i
 
 fn seed_challenged_social_fact(server: &mut ViewerRuntimeLiveServer, agent_id: &str) -> u64 {
     let fact_id = 78;
-    server
-        .seed_model
-        .get_or_insert_default()
+    std::sync::Arc::make_mut(server.seed_model.get_or_insert_default())
         .social_facts
         .insert(
             fact_id,
@@ -115,9 +111,7 @@ fn seed_revoke_social_fact(
     subject_agent_id: &str,
     object_agent_id: &str,
 ) -> u64 {
-    server
-        .seed_model
-        .get_or_insert_default()
+    std::sync::Arc::make_mut(server.seed_model.get_or_insert_default())
         .social_facts
         .insert(
             fact_id,

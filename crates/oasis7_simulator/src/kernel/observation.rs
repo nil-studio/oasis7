@@ -1,4 +1,6 @@
 use crate::geometry::space_distance_cm;
+use crate::{GeoPos, Location, ResourceStock};
+use std::collections::BTreeMap;
 
 use super::super::ChunkState;
 use super::super::chunking::ChunkCoord;
@@ -10,6 +12,57 @@ use super::types::{
     ObservedPowerMarketState, ObservedSocialState, RejectReason, WorldEventKind,
 };
 
+/// Per-agent inputs for a decision, without execution or presentation state.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObservationAgent {
+    pub location_id: String,
+    pub pos: GeoPos,
+    pub resources: ResourceStock,
+}
+
+/// Runtime replaces the seed roster. Only newly resolved locations are stored here.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ObservationRoster {
+    pub agents: BTreeMap<String, ObservationAgent>,
+    pub added_locations: BTreeMap<String, Location>,
+}
+
+impl ObservationRoster {
+    pub fn observe_agent_at(
+        &self,
+        agent_id: &str,
+        time: super::WorldTime,
+        visibility_range_cm: i64,
+        seed: Option<&super::WorldModel>,
+    ) -> Result<Observation, RejectReason> {
+        let empty;
+        let seed = match seed {
+            Some(seed) => seed,
+            None => {
+                empty = super::WorldModel::default();
+                &empty
+            }
+        };
+        let mut observation = seed.build_observation(
+            agent_id,
+            time,
+            visibility_range_cm,
+            self.agents.get(agent_id).map(|a| (a.pos, &a.resources)),
+            self.agents
+                .iter()
+                .map(|(id, a)| (id, &a.location_id, a.pos)),
+            seed.locations.iter().chain(self.added_locations.iter()),
+        )?;
+        // Preserve wire BTreeMap order across the two disjoint location sets.
+        if !self.added_locations.is_empty() && !seed.locations.is_empty() {
+            observation
+                .visible_locations
+                .sort_unstable_by(|a, b| a.location_id.cmp(&b.location_id));
+        }
+        Ok(observation)
+    }
+}
+
 impl super::WorldModel {
     /// Read the current projection without generating chunks or caching intel.
     /// Live simulation must use WorldKernel::observe to perform those steps.
@@ -19,31 +72,52 @@ impl super::WorldModel {
         time: super::WorldTime,
         visibility_range_cm: i64,
     ) -> Result<Observation, RejectReason> {
-        let Some(agent) = self.agents.get(agent_id) else {
+        self.build_observation(
+            agent_id,
+            time,
+            visibility_range_cm,
+            self.agents.get(agent_id).map(|a| (a.pos, &a.resources)),
+            self.agents
+                .iter()
+                .map(|(id, a)| (id, &a.location_id, a.pos)),
+            self.locations.iter(),
+        )
+    }
+
+    fn build_observation<'a>(
+        &self,
+        agent_id: &str,
+        time: super::WorldTime,
+        visibility_range_cm: i64,
+        subject: Option<(GeoPos, &ResourceStock)>,
+        agents: impl Iterator<Item = (&'a String, &'a String, GeoPos)>,
+        locations: impl Iterator<Item = (&'a String, &'a Location)>,
+    ) -> Result<Observation, RejectReason> {
+        let Some((pos, resources)) = subject else {
             return Err(RejectReason::AgentNotFound {
                 agent_id: agent_id.to_string(),
             });
         };
         let visibility_range_cm = visibility_range_cm.max(0);
         let mut visible_agents = Vec::new();
-        for (other_id, other) in &self.agents {
+        for (other_id, other_location_id, other_pos) in agents {
             if other_id == agent_id {
                 continue;
             }
-            let distance_cm = space_distance_cm(agent.pos, other.pos);
+            let distance_cm = space_distance_cm(pos, other_pos);
             if distance_cm <= visibility_range_cm {
                 visible_agents.push(ObservedAgent {
                     agent_id: other_id.clone(),
-                    location_id: other.location_id.clone(),
-                    pos: other.pos,
+                    location_id: other_location_id.clone(),
+                    pos: other_pos,
                     distance_cm,
                 });
             }
         }
 
         let mut visible_locations = Vec::new();
-        for (location_id, location) in &self.locations {
-            let distance_cm = space_distance_cm(agent.pos, location.pos);
+        for (location_id, location) in locations {
+            let distance_cm = space_distance_cm(pos, location.pos);
             if distance_cm <= visibility_range_cm {
                 visible_locations.push(ObservedLocation {
                     location_id: location_id.clone(),
@@ -93,8 +167,8 @@ impl super::WorldModel {
         Ok(Observation {
             time,
             agent_id: agent_id.to_string(),
-            pos: agent.pos,
-            self_resources: agent.resources.clone(),
+            pos,
+            self_resources: resources.clone(),
             visibility_range_cm,
             visible_agents,
             visible_locations,
