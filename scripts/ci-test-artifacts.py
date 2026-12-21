@@ -678,8 +678,15 @@ def _policy_ci_version(roots: list[Path]) -> str:
 @lru_cache(maxsize=32)
 def _cli_release(path: Path, identity: tuple[int, ...]) -> str:
     # Re-probe when a shared runner replaces the executable at the same path.
-    rc, out, _ = _spawn_real_process([str(path), '--version'])
-    return out.strip() if rc == 0 else ''
+    with _REAL_SUBPROCESS_POPEN([str(path), '--version'], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True) as proc:
+        try:
+            out, _ = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            return ''
+        return out.strip() if proc.returncode == 0 else ''
 
 
 def _matches_policy_release(path: Path, version: str) -> bool:
@@ -694,8 +701,15 @@ def _matches_policy_release(path: Path, version: str) -> bool:
         return False
 
 
+def _artifact_cli_paths() -> tuple[str, str]:
+    # Path("./oasis7-ci") loses the slash and would search PATH at execution.
+    explicit = os.environ.get('OASIS7_CI_BIN')
+    tmp = os.environ.get('RUNNER_TEMP') or _REAL_TEMPFILE_GETTEMPDIR()
+    return str(Path(explicit).absolute()) if explicit else '', str(Path(tmp).absolute())
+
+
 def _resolve_test_bundle_bin() -> Path:
-    env_val, runner_tmp = os.environ.get('OASIS7_CI_BIN', ''), os.environ.get('RUNNER_TEMP', '')
+    env_val, runner_tmp = _artifact_cli_paths()
     roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
     ci_ver = _policy_ci_version(roots)
     cache_key = (env_val, runner_tmp, str(_SCRIPT_REPO_ROOT), ci_ver)
@@ -703,7 +717,7 @@ def _resolve_test_bundle_bin() -> Path:
         cached = _TEST_BUNDLE_BIN_CACHE.get(cache_key)
         if cached is not None and _matches_policy_release(cached, ci_ver):
             return cached
-        temp_target_dir = Path(runner_tmp or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
+        temp_target_dir = Path(runner_tmp) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
         prebuilt_rel = ('third_party/oasis7-ci/bin/linux-x86_64/oasis7-ci'
                         if sys.platform == 'linux' and os.uname().machine in ('x86_64', 'amd64') else None)
         candidates = ([Path(env_val)] if env_val else []) + [
@@ -734,14 +748,14 @@ def _resolve_test_bundle_bin() -> Path:
 
 
 def _resolve_oasis7_ci_bin() -> Path:
-    env_val = os.environ.get('OASIS7_CI_BIN', '')
+    env_val, runner_tmp = _artifact_cli_paths()
     roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
     ci_ver = _policy_ci_version(roots)
-    cache_key = (env_val, os.environ.get('RUNNER_TEMP', ''), str(_SCRIPT_REPO_ROOT), ci_ver)
+    cache_key = (env_val, runner_tmp, str(_SCRIPT_REPO_ROOT), ci_ver)
     cached = _OASIS7_CI_BIN_CACHE.get(cache_key)
     if cached is not None and _matches_policy_release(cached, ci_ver):
         return cached
-    temp_target_dir = Path(os.environ.get('RUNNER_TEMP') or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
+    temp_target_dir = Path(runner_tmp) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
     candidates = ([Path(env_val)] if env_val else []) + [
         Path('/opt/oasis7-ci') / ci_ver / 'bin/oasis7-ci',
         temp_target_dir / 'release/oasis7-ci',

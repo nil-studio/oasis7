@@ -1789,11 +1789,16 @@ class OrdinaryRequiredTierLockArtifactTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             root = Path(tmp)
             policy = '9.8.7'
-            explicit = root / 'explicit'
+            explicit = root / 'oasis7-ci'
+            on_path = root / 'bin' / 'oasis7-ci'
+            install(on_path, '1.3.0')
+            stack.callback(os.chdir, Path.cwd())
+            os.chdir(root)
             fallback = root / f'oasis7-ci-{policy}-{artifacts._REAL_GETUID()}/release/oasis7-ci'
             install(explicit, '1.3.0')
             install(fallback, policy)
-            stack.enter_context(patch.dict(os.environ, OASIS7_CI_BIN=str(explicit), RUNNER_TEMP=tmp))
+            stack.enter_context(patch.dict(os.environ, OASIS7_CI_BIN='./oasis7-ci', RUNNER_TEMP=tmp,
+                                          PATH=str(on_path.parent) + os.pathsep + os.environ['PATH']))
             stack.enter_context(patch.object(artifacts, '_policy_ci_version', return_value=policy))
             stack.enter_context(patch.dict(artifacts._OASIS7_CI_BIN_CACHE, clear=True))
             stack.enter_context(patch.dict(artifacts._TEST_BUNDLE_BIN_CACHE, clear=True))
