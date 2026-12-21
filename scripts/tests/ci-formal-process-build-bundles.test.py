@@ -1387,7 +1387,7 @@ class BuildAndBundles(unittest.TestCase):
                 )
                 (clean_bundle / 'manifest.json').write_text(json.dumps(clean_manifest, indent=2) + '\n')
                 clean_archives = root / 'archives-full-clean'
-                with patch.object(artifacts, 'ORDINARY_PACKAGES', ('oasis7_chain_runtime', 'oasis7_runtime', 'oasis7_viewer_runtime')):
+                with patch.object(artifacts, 'required_packages', return_value=['oasis7_chain_runtime', 'oasis7_runtime', 'oasis7_viewer_runtime']):
                     artifacts.pack_ordinary_delivery(clean_bundle, clean_archives, full_plan)
                     unpacked_clean = root / 'unpacked-full-clean'
                     artifacts.unpack_ordinary_delivery(
