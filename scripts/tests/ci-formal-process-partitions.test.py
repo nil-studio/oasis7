@@ -462,7 +462,7 @@ class TargetedArtifactPartitions(unittest.TestCase):
             ('ordinary_partitions', ['controls', 'native-0', 'native-1', 'native-2']),
             ('ordinary_partitions', ['controls', 'native-0', 'native-1', 'native-2', 'native-2']),
             ('ordinary_partitions', ['controls', 'native-0', 'native-1', 'native-2', 'unknown']),
-            ('scope', 'full'), ('execution_profile', 'candidate-full'),
+            ('scope', 'full'), ('execution_profile', 'unknown-profile'),
             ('test_policy_changed', True), ('test_policy_changed', 0),
             ('oasis7_required_packages', []), ('oasis7_required_packages', None),
             ('groups', ['baseline']), ('fast_execution_version', 1),
