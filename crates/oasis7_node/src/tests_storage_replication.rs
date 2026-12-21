@@ -1,49 +1,127 @@
 #[path = "tests_storage_challenge_gate.rs"]
 mod storage_challenge_gate_tests;
-#[path = "tests_storage_replication_failover.rs"]
-mod storage_replication_failover_tests;
-#[path = "tests_storage_replication_core.rs"]
-mod storage_replication_core_tests;
-#[path = "tests_storage_replication_high_checkpoint.rs"]
-mod storage_replication_high_checkpoint_tests;
-#[path = "tests_storage_replication_first_ready_checkpoint.rs"]
-mod storage_replication_first_ready_checkpoint_tests;
 #[path = "tests_storage_replication_checkpoint_fallback.rs"]
 mod storage_replication_checkpoint_fallback_tests;
+#[path = "tests_storage_replication_core.rs"]
+mod storage_replication_core_tests;
+#[path = "tests_storage_replication_diagnostics.rs"]
+mod storage_replication_diagnostics;
+#[path = "tests_storage_replication_failover.rs"]
+mod storage_replication_failover_tests;
+#[path = "tests_storage_replication_first_ready_checkpoint.rs"]
+mod storage_replication_first_ready_checkpoint_tests;
+#[path = "tests_storage_replication_follower.rs"]
+mod storage_replication_follower;
 #[path = "tests_storage_replication_high_checkpoint_retained.rs"]
 mod storage_replication_high_checkpoint_retained_tests;
-#[path = "tests_storage_replication_live_retained_boundary.rs"]
-mod storage_replication_live_retained_boundary_tests;
+#[path = "tests_storage_replication_high_checkpoint.rs"]
+mod storage_replication_high_checkpoint_tests;
 #[path = "tests_storage_replication_high_checkpoint_timeout.rs"]
 mod storage_replication_high_checkpoint_timeout_tests;
+#[path = "tests_storage_replication_live_retained_boundary.rs"]
+mod storage_replication_live_retained_boundary_tests;
 #[path = "tests_storage_replication_peer_head.rs"]
 mod storage_replication_peer_head_tests;
 #[path = "tests_storage_replication_progress.rs"]
 mod storage_replication_progress_tests;
-#[path = "tests_storage_replication_diagnostics.rs"]
-mod storage_replication_diagnostics;
-#[path = "tests_storage_replication_follower.rs"]
-mod storage_replication_follower;
 #[path = "tests_storage_replication_recovery.rs"]
 mod storage_replication_recovery_tests;
+
+pub(crate) struct PairedReplicationConfigs {
+    pub(crate) public_key_a: String,
+    pub(crate) pos_config: NodePosConfig,
+    pub(crate) replication_config_a: NodeReplicationConfig,
+    pub(crate) config_a: NodeConfig,
+    pub(crate) config_b: NodeConfig,
+}
+
+pub(crate) fn signed_pos_config_from_stakes(validator_stakes: &[(&str, u64, u8)]) -> NodePosConfig {
+    let validators = validator_stakes
+        .iter()
+        .map(|(validator_id, stake, _)| PosValidator {
+            validator_id: (*validator_id).to_string(),
+            stake: *stake,
+        })
+        .collect();
+    let signer_seeds: Vec<(&str, u8)> = validator_stakes
+        .iter()
+        .map(|(validator_id, _, seed)| (*validator_id, *seed))
+        .collect();
+    signed_pos_config_with_signer_seeds(validators, &signer_seeds)
+}
+
+pub(crate) fn signed_replication_config_with_allowlists(
+    root_dir: PathBuf,
+    signer_seed: u8,
+    remote_writers: Vec<String>,
+    fetch_requesters: Vec<String>,
+) -> NodeReplicationConfig {
+    signed_replication_config(root_dir, signer_seed)
+        .with_remote_writer_allowlist(remote_writers)
+        .expect("remote writer allowlist")
+        .with_fetch_requester_allowlist(fetch_requesters)
+        .expect("fetch requester allowlist")
+}
+
+pub(crate) fn paired_replication_node_configs(
+    world_id: &str,
+    (dir_a, seed_a): (&std::path::Path, u8),
+    (dir_b, seed_b): (&std::path::Path, u8),
+    role_b: NodeRole,
+    require_execution_b: bool,
+    validator_stakes: &[(&str, u64, u8)],
+) -> PairedReplicationConfigs {
+    let (_, public_key_a) = deterministic_keypair_hex(seed_a);
+    let (_, public_key_b) = deterministic_keypair_hex(seed_b);
+    let pos_config = signed_pos_config_from_stakes(validator_stakes);
+    let replication_config_a = signed_replication_config_with_allowlists(
+        dir_a.to_path_buf(),
+        seed_a,
+        vec![public_key_b.clone()],
+        vec![public_key_b],
+    );
+    let replication_config_b = signed_replication_config_with_allowlists(
+        dir_b.to_path_buf(),
+        seed_b,
+        vec![public_key_a.clone()],
+        vec![public_key_a.clone()],
+    );
+    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
+        .expect("config a")
+        .with_pos_config(pos_config.clone())
+        .expect("pos config a")
+        .with_replication(replication_config_a.clone());
+    let mut config_b = NodeConfig::new("node-b", world_id, role_b)
+        .expect("config b")
+        .with_pos_config(pos_config.clone())
+        .expect("pos config b");
+    if require_execution_b {
+        config_b = config_b.with_require_execution_on_commit(true);
+    }
+    let config_b = config_b.with_replication(replication_config_b);
+    PairedReplicationConfigs {
+        public_key_a,
+        pos_config,
+        replication_config_a,
+        config_a,
+        config_b,
+    }
+}
+
+fn reserve_udp_addr_pair() -> (std::net::SocketAddr, std::net::SocketAddr) {
+    let socket_a = UdpSocket::bind("127.0.0.1:0").expect("bind a");
+    let socket_b = UdpSocket::bind("127.0.0.1:0").expect("bind b");
+    let addr_a = socket_a.local_addr().expect("addr a");
+    let addr_b = socket_b.local_addr().expect("addr b");
+    (addr_a, addr_b)
+}
 
 #[test]
 fn runtime_network_replication_gap_sync_reports_error_after_retries_exhausted() {
     let world_id = "world-network-gap-retry-exhausted";
     let dir_a = temp_dir("network-gap-retry-a");
     let dir_b = temp_dir("network-gap-retry-b");
-    let validators = vec![
-        PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 60,
-        },
-        PosValidator {
-            validator_id: "node-b".to_string(),
-            stake: 40,
-        },
-    ];
-    let pos_config =
-        signed_pos_config_with_signer_seeds(validators, &[("node-a", 89), ("node-b", 90)]);
+    let pos_config = signed_pos_config_from_stakes(&[("node-a", 60, 89), ("node-b", 40, 90)]);
     let network_impl = Arc::new(TestInMemoryNetwork::default());
     let network: Arc<
         dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
@@ -147,40 +225,16 @@ fn replication_gap_sync_backfills_when_consensus_height_already_advanced() {
     let world_id = "world-gap-sync-consensus-ahead";
     let dir_a = temp_dir("gap-sync-consensus-ahead-a");
     let dir_b = temp_dir("gap-sync-consensus-ahead-b");
-    let (_, public_key_a) = deterministic_keypair_hex(143);
-    let (_, public_key_b) = deterministic_keypair_hex(144);
-    let validators = vec![
-        PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 60,
-        },
-        PosValidator {
-            validator_id: "node-b".to_string(),
-            stake: 40,
-        },
-    ];
-    let pos_config =
-        signed_pos_config_with_signer_seeds(validators, &[("node-a", 143), ("node-b", 144)]);
-    let replication_config_a = signed_replication_config(dir_a.clone(), 143)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b.clone()])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 144)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Storage)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
+    let PairedReplicationConfigs {
+        config_a, config_b, ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 143),
+        (&dir_b, 144),
+        NodeRole::Storage,
+        false,
+        &[("node-a", 60, 143), ("node-b", 40, 144)],
+    );
 
     let mut replication_a =
         ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
@@ -254,14 +308,18 @@ fn replication_gap_sync_backfills_when_consensus_height_already_advanced() {
         )
         .expect("gap sync");
 
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 1)
-        .expect("load commit 1")
-        .is_some());
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 3)
-        .expect("load commit 3")
-        .is_some());
+    assert!(
+        replication_b
+            .load_commit_message_by_height(world_id, 1)
+            .expect("load commit 1")
+            .is_some()
+    );
+    assert!(
+        replication_b
+            .load_commit_message_by_height(world_id, 3)
+            .expect("load commit 3")
+            .is_some()
+    );
     assert_eq!(
         replication_b
             .latest_persisted_commit_height(world_id)
@@ -290,40 +348,20 @@ fn proposal_ahead_updates_replication_gap_sync_target_height() {
     let world_id = "world-gap-sync-proposal-ahead";
     let dir_a = temp_dir("gap-sync-proposal-ahead-a");
     let dir_b = temp_dir("gap-sync-proposal-ahead-b");
-    let (private_hex_a, public_key_a) = deterministic_keypair_hex(154);
-    let (_, public_key_b) = deterministic_keypair_hex(155);
-    let validators = vec![
-        PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 60,
-        },
-        PosValidator {
-            validator_id: "node-b".to_string(),
-            stake: 40,
-        },
-    ];
-    let pos_config =
-        signed_pos_config_with_signer_seeds(validators, &[("node-a", 154), ("node-b", 155)]);
-    let replication_config_a = signed_replication_config(dir_a.clone(), 154)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b.clone()])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 155)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Storage)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
+    let (private_hex_a, _) = deterministic_keypair_hex(154);
+    let PairedReplicationConfigs {
+        public_key_a,
+        config_a,
+        config_b,
+        ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 154),
+        (&dir_b, 155),
+        NodeRole::Storage,
+        false,
+        &[("node-a", 60, 154), ("node-b", 40, 155)],
+    );
 
     let mut replication_a =
         ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
@@ -426,15 +464,16 @@ fn proposal_ahead_updates_replication_gap_sync_target_height() {
     );
     assert_eq!(engine_b.committed_height, 3);
     assert_eq!(engine_b.network_committed_height, 3);
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 3)
-        .expect("load commit 3")
-        .is_some());
+    assert!(
+        replication_b
+            .load_commit_message_by_height(world_id, 3)
+            .expect("load commit 3")
+            .is_some()
+    );
 
     let _ = fs::remove_dir_all(&dir_a);
     let _ = fs::remove_dir_all(&dir_b);
 }
-
 
 #[test]
 fn observer_replication_runtime_starts_without_registering_data_service_handlers() {
@@ -712,27 +751,11 @@ fn runtime_remote_replication_ingest_publishes_blob_provider_to_dht() {
 
 #[test]
 fn runtime_gossip_replication_with_signature_applies_files() {
-    let socket_a = UdpSocket::bind("127.0.0.1:0").expect("bind a");
-    let socket_b = UdpSocket::bind("127.0.0.1:0").expect("bind b");
-    let addr_a = socket_a.local_addr().expect("addr a");
-    let addr_b = socket_b.local_addr().expect("addr b");
-    drop(socket_a);
-    drop(socket_b);
+    let (addr_a, addr_b) = reserve_udp_addr_pair();
 
     let dir_a = temp_dir("signed-repl-a");
     let dir_b = temp_dir("signed-repl-b");
-    let validators = vec![
-        PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 60,
-        },
-        PosValidator {
-            validator_id: "node-b".to_string(),
-            stake: 40,
-        },
-    ];
-    let pos_config =
-        signed_pos_config_with_signer_seeds(validators, &[("node-a", 11), ("node-b", 22)]);
+    let pos_config = signed_pos_config_from_stakes(&[("node-a", 60, 11), ("node-b", 40, 22)]);
 
     let config_a = NodeConfig::new("node-a", "world-signed", NodeRole::Sequencer)
         .expect("config a")
@@ -788,27 +811,11 @@ fn runtime_gossip_replication_with_signature_applies_files() {
 
 #[test]
 fn runtime_gossip_replication_rejects_unsigned_when_signature_enforced() {
-    let socket_a = UdpSocket::bind("127.0.0.1:0").expect("bind a");
-    let socket_b = UdpSocket::bind("127.0.0.1:0").expect("bind b");
-    let addr_a = socket_a.local_addr().expect("addr a");
-    let addr_b = socket_b.local_addr().expect("addr b");
-    drop(socket_a);
-    drop(socket_b);
+    let (addr_a, addr_b) = reserve_udp_addr_pair();
 
     let dir_a = temp_dir("unsigned-a");
     let dir_b = temp_dir("enforced-b");
-    let validators = vec![
-        PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 60,
-        },
-        PosValidator {
-            validator_id: "node-b".to_string(),
-            stake: 40,
-        },
-    ];
-    let pos_config =
-        signed_pos_config_with_signer_seeds(validators, &[("node-a", 11), ("node-b", 33)]);
+    let pos_config = signed_pos_config_from_stakes(&[("node-a", 60, 11), ("node-b", 40, 33)]);
 
     let config_a = NodeConfig::new("node-a", "world-enforced", NodeRole::Sequencer)
         .expect("config a")
@@ -847,27 +854,11 @@ fn runtime_gossip_replication_rejects_unsigned_when_signature_enforced() {
 
 #[test]
 fn runtime_gossip_replication_persists_guard_across_restart() {
-    let socket_a = UdpSocket::bind("127.0.0.1:0").expect("bind a");
-    let socket_b = UdpSocket::bind("127.0.0.1:0").expect("bind b");
-    let addr_a = socket_a.local_addr().expect("addr a");
-    let addr_b = socket_b.local_addr().expect("addr b");
-    drop(socket_a);
-    drop(socket_b);
+    let (addr_a, addr_b) = reserve_udp_addr_pair();
 
     let dir_a = temp_dir("restart-a");
     let dir_b = temp_dir("restart-b");
-    let validators = vec![
-        PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 60,
-        },
-        PosValidator {
-            validator_id: "node-b".to_string(),
-            stake: 40,
-        },
-    ];
-    let pos_config =
-        signed_pos_config_with_signer_seeds(validators, &[("node-a", 55), ("node-b", 66)]);
+    let pos_config = signed_pos_config_from_stakes(&[("node-a", 60, 55), ("node-b", 40, 66)]);
     let network: Arc<
         dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
     > = Arc::new(TestInMemoryNetwork::default());

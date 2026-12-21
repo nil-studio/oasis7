@@ -71,36 +71,19 @@ fn authenticated_remote_checkpoint_refetches_same_size_corrupt_local_member_from
     let world_id = "world-authenticated-remote-checkpoint-refetch-corrupt-local-member";
     let dir_a = temp_dir("authenticated-remote-checkpoint-refetch-corrupt-local-member-a");
     let dir_b = temp_dir("authenticated-remote-checkpoint-refetch-corrupt-local-member-b");
-    let (_, public_key_a) = deterministic_keypair_hex(230);
-    let (_, public_key_b) = deterministic_keypair_hex(231);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 230)],
+    let PairedReplicationConfigs {
+        replication_config_a,
+        config_a,
+        config_b,
+        ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 230),
+        (&dir_b, 231),
+        NodeRole::Observer,
+        true,
+        &[("node-a", 100, 230)],
     );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 230)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 231)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_require_execution_on_commit(true)
-        .with_replication(replication_config_b.clone());
     let bundle = checkpoint_bundle(64, "exec-block-64", "exec-state-64");
     let replication_a =
         ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
@@ -207,36 +190,16 @@ fn authenticated_remote_checkpoint_rejects_descriptor_size_mismatch_before_fetch
     let world_id = "world-authenticated-remote-checkpoint-size-mismatch";
     let dir_a = temp_dir("authenticated-remote-checkpoint-size-mismatch-a");
     let dir_b = temp_dir("authenticated-remote-checkpoint-size-mismatch-b");
-    let (_, public_key_a) = deterministic_keypair_hex(232);
-    let (_, public_key_b) = deterministic_keypair_hex(233);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 232)],
+    let PairedReplicationConfigs {
+        config_a, config_b, ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 232),
+        (&dir_b, 233),
+        NodeRole::Observer,
+        true,
+        &[("node-a", 100, 232)],
     );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 232)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 233)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a);
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_require_execution_on_commit(true)
-        .with_replication(replication_config_b.clone());
     let bundle = checkpoint_bundle(65, "exec-block-65", "exec-state-65");
     let replication_a =
         ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
@@ -253,12 +216,18 @@ fn authenticated_remote_checkpoint_rejects_descriptor_size_mismatch_before_fetch
         ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
             .expect("runtime b");
     replication_b
-        .store_blob_by_hash(descriptor.manifest_ref.as_str(), bundle.manifest_json.as_slice())
+        .store_blob_by_hash(
+            descriptor.manifest_ref.as_str(),
+            bundle.manifest_json.as_slice(),
+        )
         .expect("seed valid local checkpoint manifest");
     replication_b
         .store_blob_by_hash(blob.content_hash.as_str(), blob.bytes.as_slice())
         .expect("seed hash-valid local checkpoint blob");
-    assert_eq!(fs::read(&blob_path).expect("read local checkpoint blob"), blob.bytes);
+    assert_eq!(
+        fs::read(&blob_path).expect("read local checkpoint blob"),
+        blob.bytes
+    );
 
     let mut mismatched_descriptor = descriptor.clone();
     mismatched_descriptor
