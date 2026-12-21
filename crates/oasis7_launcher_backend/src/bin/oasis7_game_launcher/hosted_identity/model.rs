@@ -47,6 +47,12 @@ pub struct PlayerBinding {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum CredentialMaterial {
+    BrowserLocalEd25519 {
+        public_key: [u8; 32],
+        origin: String,
+        namespace: String,
+        protocol_version: u8,
+    },
     NativeKey {
         public_key: [u8; 32],
     },
@@ -186,6 +192,7 @@ impl CredentialMaterial {
         match self {
             Self::WebAuthn { .. } => "passkey",
             Self::NativeKey { .. } => "native_key",
+            Self::BrowserLocalEd25519 { .. } => "browser_local",
             Self::Email { .. } => "email",
         }
     }
