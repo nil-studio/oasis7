@@ -19,6 +19,7 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
+| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 获准的本机玩家从真实世界起步，无模型可完成首批，绑定后按原归属续玩 | [正式首局](#hosted-world-first-session) | 账号服务、世界准入、当前控制与生产投影 | 不签发身份、控制权或奖励 |
 | [REQ-FIRST-INDUSTRIAL-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-001)；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | 推荐前表达当前 profile、可行性与真实缺口 | [内容来源](#content-source-boundary) | gameplay / Runtime 的 fresh feasibility | 不实现 Gate，不证明全部 profile 可行 |
 | [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | 将建厂、准备、排产和结算分成可读内容单元 | [首局内容矩阵](#content-units) | M4 同方案报价、Viewer 原动作入口 | 来源精炼/handoff/物流只按真实 profile 依赖适用 |
 | [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | 首产物只表达匹配结算，保留 produced/undelivered 边界 | [成果与归因](#outcome-attribution) | owner-bound ledger、持久 milestone、原 receipt | 不证明稳定窗口、终端交付或奖励 |
@@ -139,13 +140,13 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 
 普通账号首版采用[默认方案合同](../../product/world-rules-core-gameplay/ordinary-account-first-factory-bootstrap.design.md#ordinary-starter-v1-contract)。这是实施目标，§3.6 的三批设计 fixture 仍只覆盖其原样本；普通首轮采用玩家确认的单批铁锭，批次与成本必须从实际方案读取。
 
-实际交互扩展已有 Browser BYOK 的 canonical participant / Task 会话，在原 Command 入口提供普通起步面板；pure API 消费同一 World Service。面板明确显示当前普通主体和世界，owner key 的取得/恢复沿正式账号入口，不依赖 legacy `/world/join` 先创建另一绑定。不能以相同公钥、选中 Agent 或相同邮箱推断两种玩家 ID 相同，也不能用 legacy snapshot 的库存/工厂补全 canonical 方案。
+实际交互复用 Browser BYOK 所用的 canonical participant / Task 会话，在原 Command 入口提供普通起步面板。正式浏览器玩法入口与模型代办能力分别判定。关闭 BYOK 仅隐藏或停用代办，不得屏蔽玩家直接动作；未开放正式浏览器玩法时明确说明部署限制；pure API 消费同一 World Service。面板明确显示当前普通主体和世界，owner key 的取得/恢复沿正式账号入口，不依赖 legacy `/world/join` 先创建另一绑定。不能以相同公钥、选中 Agent 或相同邮箱推断两种玩家 ID 相同，也不能用 legacy snapshot 的库存/工厂补全 canonical 方案。
 
 | 阶段 | 面板必须读到的事实与真实操作 |
 | --- | --- |
 | 准备 | 公开方案的有限场地、资格、真实供给、到账目标、一次配额及主要限制；明确领取还不是建厂或首产。没有发布方案/权限时显示实际 blocker，不指向反复刷新或世界推进。 |
 | 业务授权 | 读取当前 grant，显示对象、动作类别、额度与期限；玩家确认后由 owner signer 经正式 owner-control 提交并保存原件。committed 且权威读取确认匹配后才开放动作；unknown 只查询，不以换 ID 绕过旧 scope。可以并入同一次业务确认。 |
-| 玩家直接动作 | 公开领取的专用 WorldRule、建设和搬料使用匹配业务 grant、当前 executor Context 与原件机制；玩家点击建立限定对象/参数/一次原件的直接操作许可，不依赖模型 Key 或运行状态，与模型 run 互斥并共享恢复检查。点击前显示与实际提交相同的对象和成本，标为玩家操作。 |
+| 玩家直接动作 | 公开领取的专用 WorldRule、建设、搬料和首批排产使用匹配业务 grant、当前 executor Context 与原件机制；玩家点击建立限定对象/参数/一次原件的直接操作许可，不依赖模型 Key 或运行状态，与模型 run 互斥并共享恢复检查。点击前显示与实际提交相同的对象和成本，标为玩家操作。 |
 | 代办确认 | 自有工厂和投入已就绪时，显示单批方案、有效业务 grant 的范围/额度/期限、当前目标和模型预算；只有明确确认后才允许实际模型执行。executor 绑定不代替业务 grant。 |
 | 执行与恢复 | 将一次许可、quote/action 及原件状态贯穿 session、runner、client、恢复记录和界面。受理、生产中、已结算和未知分别表达；原件未知只查询，不新开代办。 |
 | 自主下一决定 | 本人且本轮的精确结算成立后，展示实际投入/所得及当前资源，撤去逐步答案；继续生产仅在当前条件确实满足时可选，保留成果/暂缓不取消旧义务。帮助仍可打开。 |
@@ -153,6 +154,24 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 后继不能默认提供厂址产物转回 builder 账本：现有受限 TransferMaterial 消费面只允许从该 Agent 的账本发出，其他方向须先有其真实专业能力。Assembler 候选与可建、可生产继续分判，不用不存在的转移按钮填平缺口。
 
 本人首轮结果与提示淡出按 world、canonical owner/Agent、方案版本和实际原件归属核对。localStorage 只保存帮助展示偏好，不签发成果或学习完成；换账号/世界、别人的工厂、旧请求 accepted 或仅有模型文本都不能触发完成表达。玩家的下一选择、理由及是否打开帮助由原真人方法记录，单次生产成功不转换成学习百分比。
+
+<a id="hosted-world-first-session"></a>
+### 3.9 托管网页的正式首局
+
+[本机身份入口](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)与已有账号共用 §3.8。登录、世界控制和画面可用性分别来自账号服务、当前世界绑定和实际渲染结果。只有确认了本人的控制范围与当前对象，才为其显示可提交的业务动作。
+
+| 此时玩家看到什么 | 可执行的下一步与边界 |
+| --- | --- |
+| 打开网页，正在核对身份 | 探测期间保持中性提示。已确认无可用身份时显示「开始游戏」和「已有账号登录」。只有明确开始才创建本机身份。已识别本机凭证时可继续原玩家。退出或切换后不自动以旧身份进入。 |
+| 无法继续或尚未取得控制 | 区分会话失效、本地存储故障、服务不可用、资格不足、满员及已有控制者。按实际原因提供重新登录、重试、等待或明确确认接管。异常不触发新登记。换机已登录但归属未确认时不生成替代角色。 |
+| 进入世界，尚未建厂 | 在世界视图标出当前可控机器人与可核实的候选场地。选择场地只展开该处的供应、权利期限、成本与当前缺口。确认领取后按实际到账更新，再展示建厂条件。没有地点或坐标时显示缺口，不虚构地点、资源或移动轨迹。 |
+| 已有工厂，准备第一批 | 原场地建成后用实际工厂对象承接焦点。显示所需与可用材料、电力及真实补足动作。按正式报价提供「由我提交」，没有模型仍可操作。可选代办单独确认范围、模型费用与停止条件，切换方式不继承确认。 |
+| 工厂已接单或结果未知 | 在对应工厂区分等待、运行、阻塞与结算。只有实际作业状态能触发生产表现，结算后再显示实际投入、产物与下一选择。原请求未明时提供查询，不允许改由另一方重做。 |
+| 玩家保护账号或回访 | 未绑定时以不遮挡场景的提示说明清除站点数据可能失去访问。取消或完成绑定后保留当前对象，重读资格、报价和原请求。换机确认原归属并获得控制后恢复原工厂和未决事项，不重发起步物资或自动重开代办。 |
+
+渲染失败时保留真实连接状态和未决操作提示，提供重试渲染或实际可用的兼容环境指引。恢复后重新定位原对象并核对原请求；重试绘制不重新入场或提交动作。仅有文字反馈、画布占位或底图时，仍须记录可操作画面的缺口。
+
+正式入口只消费真实世界的动作、授权、资源和回执。退役临时机器人、独立教学资源与存档、专属模型调用及其路由，旧浏览器残留不触发续玩、资源兑换或凭证复用。正式模型执行、首局帮助和无障碍反馈保留。
 
 ## 4. 制作规格与交付物
 
@@ -207,6 +226,7 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
+| [REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [正式首局](#hosted-world-first-session) | 本机首次进入、绑定和换机的实际可操作画面 | 固定同一部署、世界和玩家，从空浏览器无模型起步，按 [R1–R4、R6](first-session-content-delivery.manual.md#fs-content-runtime) 验证手动首批、重启及中英文桌面与窄屏。另测取消绑定、异机交接、渲染故障恢复、旧教学存档残留 | 脱敏记录首次可操作画面、对象选择、主要阻塞、登录与控制结果、原请求及账本前后值 | 不证明付费代办、全设备兼容或真人理解 |
 | [REQ-FIRST-INDUSTRIAL-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-001)；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | [内容来源](#content-source-boundary) | 候选/不可行文案与同一 profile 的真实 Gate 相符 | [FS-CONTENT-RUNTIME R1](first-session-content-delivery.manual.md#fs-content-runtime)，同候选可行/缺前置样例；静态语义先依手册 §2 核 C01 | 消费 PR 的来源审读与 R1 原状态/截图 | 全部 profile 的可行性与入场资源 |
 | [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | [内容矩阵](#content-units) | 工厂、同源方案、排产与结算不混同 | [FS-CONTENT-RUNTIME R1/R2](first-session-content-delivery.manual.md#fs-content-runtime) 核真实报价、动作与原结果；设计审读依手册 §2 的 C02/C03/C05 | 消费 PR 中同方案/原请求/结算对照 | 非当前 profile 的来源/handoff/物流 |
 | [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | [成果与归因](#outcome-attribution) | 有/无结算分别显示，首产物不代签交付 | [FS-CONTENT-RUNTIME R2](first-session-content-delivery.manual.md#fs-content-runtime) 核实际 receipt、ledger、milestone 与页面；改消费者时按手册 §3 选择已有聚焦测试 | 原测试输出；消费 PR 的 R2 世界证据与截图 | 仅 UI 测试不证明真实结算；稳定与 delivery 未涵盖 |

@@ -159,7 +159,7 @@ Trace ID: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264
 
 - 要求：玩家入口必须明确其 primary mode、当前阶段、受支持能力和证据范围；viewer、pure_api、observer 或 blocked 结论不得由 alias、provider、deployment 或 session context 隐式推导或互相代签。
 - 验收：[AC-ENTRY-MODE-001][r37]
-- Hosted Viewer 的[首访试玩](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)属于进入正式世界前的本机教学。玩家可用自然语言委托临时机器人，默认使用本机已就绪的端侧 AI，支持浏览器直连时也可主动使用自己的 DeepSeek Key 付费执行。机器人观察、规划并逐步执行，玩家可停止、改目标或手动接续；存档和账号选择延后到看到结果时。它沿用 viewer 展示面，不增加一种世界接入模式；按[教学隔离与转入](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#viewer-trial)分别核对端侧决策、单次付费授权、记录归属和正常准入，教学完成不能作为公开开放、真实首产或模型接入验收的证据。
+- Hosted Viewer 的[本机身份入口](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)直接使用正式世界，沿用 `viewer`。在[正常登记与准入](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#viewer-trial)后核对真实玩家归属、可操作画面与[首局结果](../world-rules-core-gameplay/first-session-and-continuation.prd.md)。不要求提供模型 Key。绑定保护、异机控制接续、实际产物与模型代办分别取证。缺失准入、控制或渲染能力时明确对应阻塞，不得退回独立教学，或用模拟结果宣告就绪。
 - 适用范围：`viewer`/`pure_api` 入口的唯一模式、阶段、能力及独立证据表达。
 - 系统设计状态：已覆盖
 - 系统设计依据：[逐账号首次绑定与恢复](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)承接首次注册/返回与失败恢复；[Launcher 状态与双语文案][r9]承接交付表面可见的模式与阶段边界（只打开真实支持目标，不新增 `pure_api` 启动入口，不从链 observer 推导玩家模式）；[Viewer 入口/会话/世界组合][r11]与[Live/Playback 上下文](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-live-playback-context)定义 `viewer` 的当前身份、阶段和受限能力；[正式 API 入口适用映射][r14]逐声明 `pure_api` 组合接收唯一 mode、实际消费者、协商能力和独立证据（SDK、CLI、HTTP 等组件与 primary mode 分开）。
