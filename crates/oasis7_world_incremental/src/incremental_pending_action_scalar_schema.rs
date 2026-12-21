@@ -224,9 +224,10 @@ mod tests {
         .unwrap();
         assert_eq!(emitted, 2);
 
-        let non_scalar_action = Action::WorldRule {
-            rule_name: "rule-1".into(),
-            payload: serde_json::Value::Null,
+        let non_scalar_action = Action::DeployModuleArtifact {
+            publisher_agent_id: "agent-1".into(),
+            wasm_hash: "hash-1".into(),
+            wasm_bytes: Vec::new(),
         };
         assert!(!supported(&non_scalar_action));
         assert!(visit(&non_scalar_action, |_, _| Ok(())).is_err());
