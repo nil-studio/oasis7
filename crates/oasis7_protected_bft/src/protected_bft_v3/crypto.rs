@@ -4,7 +4,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use super::binding::{BftSignerErrorV3, decode_key, invalid};
 
 pub const BFT_SIGNER_MAX_HISTORY_BYTES_V3: usize =
-    oasis7_formal_protocol::bft::BFT_FORMAL_HEADER_PREFIX_MAX_BYTES_V3;
+    oasis7_formal_bft::BFT_FORMAL_HEADER_PREFIX_MAX_BYTES_V3;
 pub const BFT_SIGNER_MAX_JOURNAL_BYTES_V3: usize = 16 * 1024 * 1024;
 pub const BFT_SIGNER_MAX_CERTIFICATE_BYTES_V3: usize =
     oasis7_bft_protocol::v3::BFT_MAX_SIGNED_MATERIAL_BYTES_V3;

@@ -5,7 +5,7 @@ use ed25519_dalek::SigningKey;
 use oasis7_bft_protocol::v3::BftVoteV3;
 use oasis7_consensus::tendermint_v3::BftPublicProposalV3;
 use oasis7_consensus::tendermint_v3::{BftProposalIntentV3, BftVoteIntentV3};
-use oasis7_formal_protocol::bft::FormalBftCertifiedHeaderV3;
+use oasis7_formal_bft::FormalBftCertifiedHeaderV3;
 
 use super::binding::{BftSignerBindingV3, BftSignerErrorV3, BftSignerTrustV3, invalid};
 use super::state::{BftSignerCandidateV3, BftSignerCheckpointV3};

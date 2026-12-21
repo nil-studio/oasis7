@@ -2,7 +2,7 @@
 //! nor the old fixed H+1 ledger is accepted as this ledger's origin.
 use super::super::super::storage as common_storage;
 use super::*;
-use oasis7_formal_protocol::bft::{FormalBftCertifiedEntryV1, FormalBftCertifiedPrefixV1};
+use oasis7_formal_bft::{FormalBftCertifiedEntryV1, FormalBftCertifiedPrefixV1};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]

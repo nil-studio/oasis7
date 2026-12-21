@@ -2,9 +2,7 @@
 use super::binding::{BftSignerBindingV3, BftSignerErrorV3, invalid};
 use super::install::*;
 use super::state::{BftSignerCandidateV3, BftSignerStateV3};
-use oasis7_formal_protocol::bft::{
-    BftHeaderHeightScheduleV3, verify_formal_bft_header_certificate_v3,
-};
+use oasis7_formal_bft::{BftHeaderHeightScheduleV3, verify_formal_bft_header_certificate_v3};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

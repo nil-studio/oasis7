@@ -206,11 +206,8 @@ fn publication_recovery() {
             .public_prefix()
             .unwrap()
             .verify(
-                &oasis7_formal_protocol::bft::verify_formal_bft_handoff_v2(
-                    &h.anchor,
-                    h.target.clone()
-                )
-                .unwrap()
+                &oasis7_formal_bft::verify_formal_bft_handoff_v2(&h.anchor, h.target.clone())
+                    .unwrap()
             )
             .is_ok()
     );
@@ -485,7 +482,7 @@ fn wire3_committed_archive_replays_original_world_without_live_ledger() {
 }
 
 fn committed_archive() {
-    use oasis7_formal_protocol::bft::verify_formal_bft_handoff_v2;
+    use oasis7_formal_bft::verify_formal_bft_handoff_v2;
     use oasis7_protected_bft::protected_bft_v3::{
         BftSuccessorWindowSourceV1, LocalBftSuccessorArchiveStoreV1,
     };

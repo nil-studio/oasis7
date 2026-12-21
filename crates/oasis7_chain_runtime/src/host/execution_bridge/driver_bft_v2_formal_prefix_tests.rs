@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_formal_protocol::bft::{
+use oasis7_formal_bft::{
     FormalBftCertifiedEntryV1, FormalBftCertifiedPrefixV1, VerifiedFormalBftPrefixV1,
 };
 

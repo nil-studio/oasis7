@@ -13,7 +13,7 @@ pub use engine::{
 pub use peer_message::*;
 pub use public_proposal::{BftHeaderValueV3, BftPublicProposalV3};
 pub type BftProposalV3 = BftPublicProposalV3;
-pub use oasis7_formal_protocol::bft::{
+pub use oasis7_formal_bft::{
     BFT_MAX_ROUNDS_PER_HEIGHT_V2 as BFT_MAX_ROUNDS_PER_HEIGHT_V3, BftHeaderHeightScheduleV3,
     BftProposerPriorityV2, BftValidatorSetV2, FormalBftCertifiedHeaderV3,
     FormalBftExecutionCommitmentV1, VerifiedBftHeaderCertificateV3,

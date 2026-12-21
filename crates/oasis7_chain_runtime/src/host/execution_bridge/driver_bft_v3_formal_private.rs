@@ -15,7 +15,7 @@ use std::fmt;
 use std::rc::Rc;
 
 pub(crate) const PRIVATE_HEADER_PREFIX_MAX_BYTES_V3: usize = 32 * 1024 * 1024;
-const MAX_HEIGHTS: usize = oasis7_formal_protocol::bft::BFT_FORMAL_HEADER_PREFIX_MAX_HEIGHTS_V3;
+const MAX_HEIGHTS: usize = oasis7_formal_bft::BFT_FORMAL_HEADER_PREFIX_MAX_HEIGHTS_V3;
 const MAX_ACTION_BYTES: usize = oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1;
 
 #[cfg(test)]
@@ -230,8 +230,8 @@ impl PrivateHeaderPrefixV3 {
     /// This projection has no route by which raw private actions can escape.
     pub(crate) fn public_prefix(
         &self,
-    ) -> Result<oasis7_formal_protocol::bft::FormalBftCertifiedHeaderPrefixV3, String> {
-        let value = oasis7_formal_protocol::bft::FormalBftCertifiedHeaderPrefixV3 {
+    ) -> Result<oasis7_formal_bft::FormalBftCertifiedHeaderPrefixV3, String> {
+        let value = oasis7_formal_bft::FormalBftCertifiedHeaderPrefixV3 {
             schema_version: 1,
             entries: self
                 .entries

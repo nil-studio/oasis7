@@ -11,12 +11,12 @@ use oasis7_consensus::tendermint_v3::{
     BftHeaderHeightScheduleV3, BftHeaderValueV3, FormalBftCertifiedHeaderV3,
     VerifiedBftHeaderCertificateV3,
 };
-use oasis7_protected_bft::protected_bft_v3::*;
 use oasis7_node::{
     NodeBftBuildContextV3, NodeBftExecutionCommitResultV3, NodeBftExecutionContextV3,
     NodeBftExecutionHeadV3, NodeBftPrivateCandidateV3, NodeConfig, NodeExecutionHook,
     NodeReplicationConfig, NodeRole, NodeRuntime,
 };
+use oasis7_protected_bft::protected_bft_v3::*;
 use oasis7_runtime::LocalCasStore;
 use std::net::{SocketAddr, TcpListener};
 use std::sync::{Arc, Mutex};
@@ -391,7 +391,12 @@ fn wire3_actual_driver_refunds_validation_scratch_before_same_parent_retry() {
             let binding = signer_binding(&actual);
             let schedule = binding.initial_schedule();
             let mut driver = actual.lock().unwrap();
-            assert!(driver.configure_bft_v3_execution(&binding).unwrap().is_none());
+            assert!(
+                driver
+                    .configure_bft_v3_execution(&binding)
+                    .unwrap()
+                    .is_none()
+            );
             let before = driver
                 .world()
                 .execution_state_identity()

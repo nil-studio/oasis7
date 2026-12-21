@@ -4,13 +4,11 @@
 //! post-H commitments and validator transition are synthetic protocol vectors;
 //! they do not claim that a World executed or authorized that transition.
 use super::*;
-use oasis7_formal_protocol::bft::{
+use oasis7_bft_protocol::v2::{BftValidatorTransitionV2, BftValidatorV2};
+use oasis7_bft_protocol::v3::{BftProposalHeaderV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3};
+use oasis7_formal_bft::{
     BftHeaderHeightScheduleV3, BftProfileTargetV2, BftValidatorSetV2, verify_formal_bft_handoff_v2,
     verify_formal_bft_header_certificate_v3,
-};
-use oasis7_bft_protocol::v2::{BftValidatorTransitionV2, BftValidatorV2};
-use oasis7_bft_protocol::v3::{
-    BftProposalHeaderV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3,
 };
 use std::collections::BTreeMap;
 

@@ -129,7 +129,7 @@ impl Record {
     fn validate_metadata_binding(
         &self,
         origin: &Origin,
-    ) -> Result<oasis7_formal_protocol::bft::BoundFormalBftHeaderV3, String> {
+    ) -> Result<oasis7_formal_bft::BoundFormalBftHeaderV3, String> {
         for value in [
             &self.origin_digest,
             &self.parent_record_digest,

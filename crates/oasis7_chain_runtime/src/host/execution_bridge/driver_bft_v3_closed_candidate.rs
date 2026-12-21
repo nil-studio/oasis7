@@ -185,7 +185,7 @@ impl OriginalCandidateArchivePinV1 {
         source: &BftSuccessorWindowSourceV1,
         execution: &FormalBftHeaderExecutionV3,
         origin: &str,
-        certified: &[oasis7_formal_protocol::bft::FormalBftCertifiedHeaderV3],
+        certified: &[oasis7_formal_bft::FormalBftCertifiedHeaderV3],
     ) -> Result<ReplayedOriginalCandidateV1, String> {
         if self.reference.source.binding_digest != source.binding_digest
             || self.reference.source.handoff_digest != source.handoff_record_id

@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use oasis7_formal_protocol::bft::{
+use oasis7_formal_bft::{
     BftHeaderHeightScheduleV3, FormalBftCertifiedHeaderV3, VerifiedBftHeaderCertificateV3,
     verify_formal_bft_header_certificate_v3,
 };

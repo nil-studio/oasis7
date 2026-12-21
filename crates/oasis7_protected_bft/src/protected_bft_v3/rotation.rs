@@ -5,9 +5,7 @@ use super::state::{BftSignerCandidateV3, BftSignerStateV3, VerifiedBftSignerStat
 use oasis7_agent_api::world_action::{
     FinalityKeyRotationBodyV1, FinalityKeyRotationProofV1, FinalityKeyRotationRoleV1,
 };
-use oasis7_formal_protocol::bft::{
-    BftHeaderHeightScheduleV3, verify_formal_bft_header_certificate_v3,
-};
+use oasis7_formal_bft::{BftHeaderHeightScheduleV3, verify_formal_bft_header_certificate_v3};
 use serde::{Deserialize, Serialize};
 
 pub const BFT_FINALITY_ROTATION_MAX_PROOFS_V3: usize = 64;

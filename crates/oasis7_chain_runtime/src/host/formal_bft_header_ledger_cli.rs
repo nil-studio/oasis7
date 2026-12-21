@@ -43,7 +43,7 @@ pub(super) struct Report {
     durable_record_digest: String,
     world_tick: u64,
     result_root: String,
-    certified_prefix: oasis7_formal_protocol::bft::FormalBftCertifiedHeaderPrefixV3,
+    certified_prefix: oasis7_formal_bft::FormalBftCertifiedHeaderPrefixV3,
 }
 
 pub(super) fn run<'a>(
@@ -394,7 +394,7 @@ fn load_h(config: &Config) -> Result<LoadedH, String> {
     super::super::controlled_live_config::require_private_owned(&cas, true)?;
     let anchor = load_qualified_handoff_anchor(&config.trust_config_path)
         .map_err(|_| "private header ledger trust rejected")?;
-    oasis7_formal_protocol::bft::verify_formal_bft_handoff_v2(&anchor, config.target.clone())
+    oasis7_formal_bft::verify_formal_bft_handoff_v2(&anchor, config.target.clone())
         .map_err(|_| "private header ledger target is not admitted by qualified H")?;
     super::super::controlled_live_config::require_private_owned(
         &config.handoff_material_path,

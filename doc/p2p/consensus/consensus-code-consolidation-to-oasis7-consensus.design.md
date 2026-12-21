@@ -41,7 +41,7 @@ runtime/P2P 拥有机制；ops 拥有同窗口部署事实；QA 拥有组合证�
 
 ## 4. 边界与结构
 
-本专题的 core 收敛针对 PoS/Node 推进；基于 `oasis7_proto` wire 类型的共享、纯、版本化 BFT 证明验证合同由 `oasis7_formal_protocol::bft` 承载，`oasis7_consensus` 保留 machine、journal、持久化并重导出同一份协议 API，具体边界见 [P2P 结构](../design.md#4-边界与结构)。
+本专题的 core 收敛针对 PoS/Node 推进；基于 `oasis7_proto` wire 类型的共享、纯、版本化 BFT 证明验证合同由 `oasis7_formal_bft` 承载，`oasis7_consensus` 保留 machine、journal、持久化并重导出同一份协议 API，具体边界见 [P2P 结构](../design.md#4-边界与结构)。
 
 `oasis7_consensus::node_pos` 拥有泛型 attestation/pending/decision 与状态 adapter；`oasis7_node` 拥有 runtime state、网络 gossip/endpoint、复制/execution hook/snapshot 接线及 `NodeError` 翻译；`oasis7_pos` 复用同一 core。依赖保持 `node → consensus` 单向，`oasis7_consensus` 内聚 DHT/net abstraction，不能反向依赖 `oasis7_net`。
 

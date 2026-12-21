@@ -5,7 +5,7 @@ use oasis7_bft_protocol::{
     v2::{BftVoteV2, BftVoteValueV2},
     v3::{BftVoteV3, BftVoteValueV3},
 };
-use oasis7_formal_protocol::bft::BftValidatorSetV2;
+use oasis7_formal_bft::BftValidatorSetV2;
 
 use crate::tendermint_v1::BftValidatorSetV1;
 

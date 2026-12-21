@@ -2,6 +2,11 @@
 //! original action bytes in a public or single-Agent light-read proof.
 use super::prefix_ledger_tests::open_prefix;
 use super::*;
+use oasis7_client_api::world_service::*;
+use oasis7_node::NodeConsensusAction;
+use oasis7_world_service::consensus_action_payload::{
+    ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
+};
 use oasis7_world_service::formal_bft_prefix_read_service::{
     FormalBftReadPublicationInputV3, FormalBftReadPublicationV3,
 };
@@ -9,11 +14,6 @@ use oasis7_world_service::formal_bft_read_service::{
     FormalBftReadPublicationInputV2, FormalBftReadPublicationV2,
 };
 use oasis7_world_service::formal_read_error::FormalReadError;
-use oasis7_client_api::world_service::*;
-use oasis7_node::NodeConsensusAction;
-use oasis7_world_service::consensus_action_payload::{
-    ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
-};
 
 #[test]
 fn formal_prefix_light_read_refuses_original_actions_even_with_valid_qc_and_world() {
@@ -53,9 +53,9 @@ fn action_case() {
             .contains_key("original-input-cannot-be-declassified-by-projection")
     );
     let certificate = certificate(block, execution.schedule());
-    let prefix = oasis7_formal_protocol::bft::FormalBftCertifiedPrefixV1 {
+    let prefix = oasis7_formal_bft::FormalBftCertifiedPrefixV1 {
         schema_version: 1,
-        entries: vec![oasis7_formal_protocol::bft::FormalBftCertifiedEntryV1 {
+        entries: vec![oasis7_formal_bft::FormalBftCertifiedEntryV1 {
             certificate: certificate.clone(),
             commitment: executed.commitment.clone(),
         }],
@@ -116,8 +116,7 @@ fn action_case() {
     )
     .unwrap();
     let audience = oasis7_world_service::formal_projection::ProjectionAudienceV1::public();
-    let tree =
-        oasis7_world_service::formal_projection::commitments_for_world(cut.world()).unwrap();
+    let tree = oasis7_world_service::formal_projection::commitments_for_world(cut.world()).unwrap();
     let inclusion = tree.inclusion(&audience).unwrap();
     let view = oasis7_world_service::projection::from_formal_committed_world(
         cut.world(),

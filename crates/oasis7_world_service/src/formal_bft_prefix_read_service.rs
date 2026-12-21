@@ -15,10 +15,10 @@ use oasis7_client_api::world_service::{
     FORMAL_BFT_READ_PATH_V3, FormalBftReadHeadV3, FormalBftReadProfileV3, FormalBftReadRequestV3,
     FormalBftReadResponseV3, FormalBftReadTargetV3, SignedReadRequest,
 };
-use oasis7_formal_protocol::{
-    bft::{BftProfileTargetV1, FormalBftCertifiedPrefixV1, verify_formal_bft_handoff_v1},
-    controlled_authority::formal::VerifiedFormalReadAnchorV1,
+use oasis7_formal_bft::{
+    BftProfileTargetV1, FormalBftCertifiedPrefixV1, verify_formal_bft_handoff_v1,
 };
+use oasis7_formal_protocol::controlled_authority::formal::VerifiedFormalReadAnchorV1;
 use oasis7_runtime::World;
 
 /// All state and evidence come from the same strict durable cut reread.
