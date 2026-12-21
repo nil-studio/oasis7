@@ -54,17 +54,24 @@ fn game_goal_limit_counts_complete_encoded_body_without_truncation() {
     );
     value.validate().unwrap();
     value.soft_constraints.push("x".into());
-    assert!(value.validate().is_err());
+    assert_eq!(
+        value.validate(),
+        Err("complete goal content exceeds byte limit")
+    );
     value.soft_constraints.clear();
     value.goal_text.push('界');
-    assert!(value.validate().is_err());
+    assert_eq!(
+        value.validate(),
+        Err("complete goal content exceeds byte limit")
+    );
     value.goal_text = "\"".repeat(MAX_GOAL_CONTENT_BYTES / 2);
-    assert!(
-        value.validate().is_err(),
+    assert_eq!(
+        value.validate(),
+        Err("complete goal content exceeds byte limit"),
         "JSON escaping also consumes the limit"
     );
     value.goal_text = " \n\t".into();
-    assert!(value.validate().is_err());
+    assert_eq!(value.validate(), Err("goal text must not be empty"));
 }
 
 #[test]
@@ -81,13 +88,25 @@ fn game_goal_digest_binds_identity_revision_and_every_content_field() {
             "schema" => altered.schema_revision = 2,
             _ => unreachable!(),
         }
-        assert!(
-            altered.validate().is_err(),
+        let expected = if field == "schema" {
+            "invalid goal projection revision or activation reference"
+        } else {
+            "goal version digest does not match complete content"
+        };
+        assert_eq!(
+            altered.validate(),
+            Err(expected),
             "{field} must not preserve the digest"
         );
     }
-    assert!(game_goal_version_digest("task-1", DecimalU64(0), &content()).is_err());
-    assert!(game_goal_version_digest(" ", DecimalU64(1), &content()).is_err());
+    assert_eq!(
+        game_goal_version_digest("task-1", DecimalU64(0), &content()),
+        Err("invalid goal version identity")
+    );
+    assert_eq!(
+        game_goal_version_digest(" ", DecimalU64(1), &content()),
+        Err("invalid goal version identity")
+    );
 }
 
 #[test]
@@ -114,26 +133,24 @@ fn game_goal_self_consistent_body_cannot_replace_canonical_active_version() {
             game_goal_version_digest(&altered.task_id, altered.goal_revision, &altered.content)
                 .unwrap();
         altered.validate().unwrap();
-        assert!(
-            altered
-                .validate_against(
-                    &original.task_id,
-                    original.goal_revision,
-                    &original.goal_digest,
-                    &original.activation_commit_ref
-                )
-                .is_err()
-        );
-    }
-    assert!(
-        original
-            .validate_against(
+        assert_eq!(
+            altered.validate_against(
                 &original.task_id,
-                DecimalU64(0),
+                original.goal_revision,
                 &original.goal_digest,
                 &original.activation_commit_ref
-            )
-            .is_err()
+            ),
+            Err("goal projection differs from canonical active control")
+        );
+    }
+    assert_eq!(
+        original.validate_against(
+            &original.task_id,
+            DecimalU64(0),
+            &original.goal_digest,
+            &original.activation_commit_ref
+        ),
+        Err("goal projection differs from canonical active control")
     );
 }
 
@@ -144,8 +161,10 @@ fn game_goal_incomplete_unknown_duplicate_and_numeric_shapes_fail_closed() {
         let mut altered = valid.clone();
         altered.as_object_mut().unwrap().remove(field);
         assert!(
-            parse_request::<GoalVersionProjectionV1>(&serde_json::to_vec(&altered).unwrap())
-                .is_err()
+            !parse_request::<GoalVersionProjectionV1>(&serde_json::to_vec(&altered).unwrap())
+                .unwrap_err()
+                .to_string()
+                .is_empty()
         );
     }
     for (field, invalid) in [
@@ -156,19 +175,26 @@ fn game_goal_incomplete_unknown_duplicate_and_numeric_shapes_fail_closed() {
         let mut altered = valid.clone();
         altered[field] = invalid;
         assert!(
-            parse_request::<GoalVersionProjectionV1>(&serde_json::to_vec(&altered).unwrap())
-                .is_err()
+            !parse_request::<GoalVersionProjectionV1>(&serde_json::to_vec(&altered).unwrap())
+                .unwrap_err()
+                .to_string()
+                .is_empty()
         );
     }
     let mut altered = valid;
     altered["content"]["authority"] = json!("owner");
     assert!(
-        parse_request::<GoalVersionProjectionV1>(&serde_json::to_vec(&altered).unwrap()).is_err()
+        parse_request::<GoalVersionProjectionV1>(&serde_json::to_vec(&altered).unwrap())
+            .unwrap_err()
+            .to_string()
+            .contains("unknown field")
     );
     assert!(
         parse_request::<GoalContentV1>(
             br#"{"goal_text":"a","goal_text":"b","soft_constraints":[]}"#
         )
-        .is_err()
+        .unwrap_err()
+        .to_string()
+        .contains("duplicate JSON key")
     );
 }

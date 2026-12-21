@@ -135,9 +135,7 @@ fn live_control_state_confirms_pause_without_world_progress() {
 
 #[test]
 fn live_control_state_is_not_sent_to_unnegotiated_clients() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .unwrap();
+    let mut server = lock_shared_script_minimal_server();
     let mut session = RuntimeLiveSession::new();
     let responses = hello(&mut server, &mut session, false);
     assert!(

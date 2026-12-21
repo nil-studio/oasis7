@@ -45,7 +45,10 @@ fn protected_budget_checks_every_remaining_dimension_before_entry() {
         let result = ctx.with_protected_budget(bound, |view| {
             entered = true;
             view.check()?;
-            assert!(other.reserve_ordinary(1).is_err());
+            assert!(matches!(
+                other.reserve_ordinary(1),
+                Err(oasis7_proto::memory_budget::MemoryLimitExceeded { .. })
+            ));
             let recovery = other.reserve(4096, MemoryClass::Recovery).unwrap();
             assert_eq!(pool.used(), 65536);
             drop(recovery);
@@ -59,12 +62,20 @@ fn protected_budget_checks_every_remaining_dimension_before_entry() {
             assert!(held.uses_budget(&pool));
             assert!(!held.uses_budget(&MemoryBudget::new(65536, 0).unwrap()));
             let portion = held.split(64).unwrap();
-            assert!(other.reserve_ordinary(1).is_err());
+            assert!(matches!(
+                other.reserve_ordinary(1),
+                Err(oasis7_proto::memory_budget::MemoryLimitExceeded { .. })
+            ));
             assert_eq!(held.bytes(), ordinary - 64);
             drop(portion);
             assert_eq!(other.reserve_ordinary(64).unwrap().bytes(), 64);
         } else {
-            assert!(result.is_err());
+            assert!(matches!(
+                result,
+                Err(ControlPageError::Value(
+                    ValueTreeError::ResourceLimited(_) | ValueTreeError::Memory(_)
+                ))
+            ));
         }
         assert_eq!(pool.used(), baseline);
     }
@@ -89,14 +100,40 @@ fn protected_budget_keeps_actual_debits_and_latches_swallowed_errors() {
             view.charge_work(2, 5)?;
             match failure {
                 0 => return view.charge_work(1, 0),
-                1 => assert!(view.charge_work(2, 0).is_err()),
-                2 => assert!(view.charge_work(1, 1).is_err()),
-                3 => assert!(view.charge_work(u64::MAX, 0).is_err()),
-                4 => assert!(view.charge_work(1, u64::MAX).is_err()),
-                _ => assert!(view.reserve_ordinary(usize::MAX).is_err()),
+                1 => assert!(matches!(
+                    view.charge_work(2, 0),
+                    Err(ControlPageError::Value(ValueTreeError::ResourceLimited(
+                        "protected visits"
+                    )))
+                )),
+                2 => assert!(matches!(
+                    view.charge_work(1, 1),
+                    Err(ControlPageError::Value(ValueTreeError::ResourceLimited(
+                        "protected work bytes"
+                    )))
+                )),
+                3 => assert!(matches!(
+                    view.charge_work(u64::MAX, 0),
+                    Err(ControlPageError::Value(ValueTreeError::ResourceLimited(
+                        "protected visits"
+                    )))
+                )),
+                4 => assert!(matches!(
+                    view.charge_work(1, u64::MAX),
+                    Err(ControlPageError::Value(ValueTreeError::ResourceLimited(
+                        "protected work bytes"
+                    )))
+                )),
+                _ => assert!(matches!(
+                    view.reserve_ordinary(usize::MAX),
+                    Err(ControlPageError::Value(ValueTreeError::Memory(_)))
+                )),
             }
             assert!(matches!(view.check(), Err(ControlPageError::Poisoned)));
-            assert!(view.reserve_ordinary(1).is_err());
+            assert!(matches!(
+                view.reserve_ordinary(1),
+                Err(ControlPageError::Poisoned)
+            ));
             Ok(())
         });
         if failure == 0 {
@@ -105,7 +142,10 @@ fn protected_budget_keeps_actual_debits_and_latches_swallowed_errors() {
             drop(held);
         } else {
             assert!(matches!(result, Err(ControlPageError::Poisoned)));
-            assert!(ctx.charge_work(0, 0).is_err());
+            assert!(matches!(
+                ctx.charge_work(0, 0),
+                Err(ControlPageError::Poisoned)
+            ));
         }
         let left = floor(&ctx, 0);
         assert_eq!(
@@ -153,7 +193,15 @@ fn protected_budget_releases_on_rejection_cancel_and_unwind() {
                 result,
                 Ok(Err(ControlPageError::Invalid("host refusal")))
             )),
-            1 => assert!(result.is_err()),
+            1 => {
+                let Err(panic_payload) = result else {
+                    panic!("mode 1 must panic")
+                };
+                assert_eq!(
+                    panic_payload.downcast_ref::<&str>(),
+                    Some(&"cancel candidate")
+                );
+            }
             _ => assert!(matches!(
                 result,
                 Ok(Err(ControlPageError::Value(ValueTreeError::Cancelled)))
@@ -161,7 +209,10 @@ fn protected_budget_releases_on_rejection_cancel_and_unwind() {
         }
         stop.set(false);
         assert!(ctx.is_poisoned());
-        assert!(ctx.charge_work(0, 0).is_err());
+        assert!(matches!(
+            ctx.charge_work(0, 0),
+            Err(ControlPageError::Poisoned)
+        ));
         assert_eq!(floor(&ctx, 0).visits, work().visits_remaining - 1);
         assert_eq!(pool.used(), baseline);
     }
@@ -216,7 +267,12 @@ fn protected_budget_preserves_the_last_operation_for_a_real_queue_read() {
         assert_eq!(ctx.operations, 0);
         assert!(ctx.io.nodes_remaining < left.nodes);
         assert!(ctx.io.read_bytes_remaining < left.read_bytes);
-        assert!(view.control_queue_info(family, &mut ctx).is_err());
+        assert!(matches!(
+            view.control_queue_info(family, &mut ctx),
+            Err(ControlPageError::Value(ValueTreeError::ResourceLimited(_))
+                | ControlPageError::Execution(_)
+                | ControlPageError::Invalid(_))
+        ));
         assert!(ctx.is_poisoned());
         // This consumer uses its existing allocations. It has no lease input.
         assert_eq!(held.bytes(), 4096);

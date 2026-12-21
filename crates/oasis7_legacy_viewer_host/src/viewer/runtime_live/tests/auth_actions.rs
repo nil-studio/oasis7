@@ -17,25 +17,8 @@ mod authoritative_recovery_tests;
 #[path = "auth_actions_claims.rs"]
 mod claim_action_tests;
 
-pub(super) static SHARED_SCRIPT_MINIMAL_SERVER: std::sync::LazyLock<
-    std::sync::Mutex<ViewerRuntimeLiveServer>,
-> = std::sync::LazyLock::new(|| {
-    std::sync::Mutex::new(
-        ViewerRuntimeLiveServer::new(
-            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                .with_decision_mode(ViewerLiveDecisionMode::Script),
-        )
-        .expect("shared script minimal runtime server"),
-    )
-});
-
 pub(super) fn lock_shared_script_minimal_server() -> SharedServerFeedbackReset<'static> {
-    let mut guard = SHARED_SCRIPT_MINIMAL_SERVER
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.latest_player_gameplay_feedback = None;
-    guard.confirmed_player_gameplay_progress_time = None;
-    SharedServerFeedbackReset(guard)
+    super::tests_support::lock_shared_script_minimal_server()
 }
 
 #[cfg(feature = "test_tier_full")]

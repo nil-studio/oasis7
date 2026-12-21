@@ -130,7 +130,7 @@ fn cached_helper_binary() -> &'static [u8] {
             private_dir(&build_root).unwrap();
             // Compile a synthetic child once per test binary, never a shell or real endpoint.
             let src = build_root.join("helper.rs");
-            std::fs::write(&src,r#"use std::io::Read;fn main(){let a=std::env::args().collect::<Vec<_>>();assert_eq!(a[1],"--executor-config");assert!(std::env::var("BROKER_TEST_SECRET").is_err());let mut b=String::new();std::io::stdin().read_to_string(&mut b).unwrap();assert_eq!(b,"private-unlock-test");if a[3]=="industry"{std::thread::sleep(std::time::Duration::from_secs(2));}else if a[3]=="task"{print!("{}","\u{1}".repeat(300000));}else if a[3]=="capabilities"{std::thread::sleep(std::time::Duration::from_millis(600));print!("{}","x".repeat(1024));}else{println!("{{\"executor\":\"{}\"}}",a[2]);}}"#).unwrap();
+            std::fs::write(&src,r#"use std::io::Read;fn main(){let a=std::env::args().collect::<Vec<_>>();assert_eq!(a[1],"--executor-config");assert_eq!(std::env::var("BROKER_TEST_SECRET"),Err(std::env::VarError::NotPresent));let mut b=String::new();std::io::stdin().read_to_string(&mut b).unwrap();assert_eq!(b,"private-unlock-test");if a[3]=="industry"{std::thread::sleep(std::time::Duration::from_secs(2));}else if a[3]=="task"{print!("{}","\u{1}".repeat(300000));}else if a[3]=="capabilities"{std::thread::sleep(std::time::Duration::from_millis(600));print!("{}","x".repeat(1024));}else{println!("{{\"executor\":\"{}\"}}",a[2]);}}"#).unwrap();
             let binary = build_root.join("helper");
             let mut rustc = Command::new("rustc");
             // Direct rustc does not consume Cargo's target linker configuration itself.
@@ -347,15 +347,28 @@ fn broker_rejects_owner_raw_options_hash_changes_aliases_and_unsupported_profile
     ] {
         let mut request = q("A", "r", "describe");
         request.args = args.iter().map(|v| v.to_string()).collect();
-        assert!(execute(&f.c, b"private-unlock-test", &request).is_err());
+        assert!(
+            !execute(&f.c, b"private-unlock-test", &request)
+                .unwrap_err()
+                .is_empty()
+        );
     }
-    assert!(execute(&f.c, b"private-unlock-test", &q("C", "r", "describe")).is_err());
+    assert_eq!(
+        execute(&f.c, b"private-unlock-test", &q("C", "r", "describe")),
+        Err("unknown broker resource".into())
+    );
     let mut c = f.c.clone();
     c.runtime_id = "unknown".into();
-    assert!(c.validate().is_err());
+    assert_eq!(
+        c.validate(),
+        Err("blocked: approved supported broker profile required".into())
+    );
     let mut c = f.c.clone();
     c.resources.get_mut("B").unwrap().budget_directory = c.resources["A"].budget_directory.clone();
-    assert!(c.validate().is_err());
+    assert_eq!(
+        c.validate(),
+        Err("broker resources must use independent private directories".into())
+    );
     std::fs::write(&f.c.skill.path, b"changed").unwrap();
     assert!(
         execute(&f.c, b"private-unlock-test", &q("A", "r", "describe"))
@@ -460,7 +473,10 @@ fn broker_runtime_version_and_artifact_are_pinned_without_resetting_budget() {
     execute(&f.c, b"private-unlock-test", &request).unwrap();
     let mut changed = f.c.clone();
     changed.runtime_version = String::new();
-    assert!(changed.validate().is_err());
+    assert_eq!(
+        changed.validate(),
+        Err("blocked: approved supported broker profile required".into())
+    );
     changed.runtime_version = "test-2.0".into();
     assert!(
         execute(&changed, b"private-unlock-test", &request)
@@ -521,13 +537,22 @@ fn broker_shared_identity_keeps_independent_resource_budgets_and_rejects_role_ov
     }
     let mut cross = f.c.clone();
     cross.resources.get_mut("B").unwrap().budget_directory = shared.clone();
-    assert!(cross.validate().is_err());
+    assert_eq!(
+        cross.validate(),
+        Err("broker resources must use independent private directories".into())
+    );
     let mut nested = f.c.clone();
     change_identity(&mut nested, "B", shared.join("nested"));
-    assert!(nested.validate().is_err());
+    assert_eq!(
+        nested.validate(),
+        Err("broker resources must use independent private directories".into())
+    );
     let mut socket = f.c.clone();
     socket.socket_directory = shared;
-    assert!(socket.validate().is_err());
+    assert_eq!(
+        socket.validate(),
+        Err("broker resources must use independent private directories".into())
+    );
 }
 #[test]
 fn broker_vault_lifetime_pin_rejects_root_loss_root_change_and_resource_rename() {
@@ -680,7 +705,7 @@ fn broker_call_continues_to_reject_self_entry_self_goal_and_self_dir() {
         vec!["task".into(), "--self-dir".into(), "/tmp/self".into()],
     ] {
         assert!(
-            allowed(&args).is_err(),
+            !allowed(&args).unwrap_err().is_empty(),
             "runtime_broker must reject self-owned command/flag: {args:?}"
         );
     }
@@ -703,9 +728,17 @@ fn broker_allows_bounded_wait_and_rejects_admin_entry_commands() {
     assert!(allowed(&args(&["wait", "--ticks", "1"])).is_ok());
     assert!(allowed(&args(&["wait", "--ticks", "16"])).is_ok());
     for bad in ["0", "17", "abc"] {
-        assert!(allowed(&args(&["wait", "--ticks", bad])).is_err(), "{bad}");
+        assert!(
+            allowed(&args(&["wait", "--ticks", bad]))
+                .unwrap_err()
+                .contains("ticks"),
+            "{bad}"
+        );
     }
-    assert!(allowed(&args(&["wait"])).is_err());
+    assert_eq!(
+        allowed(&args(&["wait"])),
+        Err("wait requires --ticks".into())
+    );
     for forbidden in [
         "self-entry",
         "self-goal",
@@ -715,8 +748,9 @@ fn broker_allows_bounded_wait_and_rejects_admin_entry_commands() {
         "entry-owner-init",
         "recover",
     ] {
-        assert!(
-            allowed(&args(&[forbidden])).is_err(),
+        assert_eq!(
+            allowed(&args(&[forbidden])),
+            Err("broker permits native executor game commands only".into()),
             "broker must reject {forbidden}"
         );
     }
