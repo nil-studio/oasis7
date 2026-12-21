@@ -6,6 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 use std::time::Instant;
 
 use crate::arch_check_helpers::{
@@ -476,9 +478,70 @@ pub fn inspect_architecture(
     let mut deduplicated_build_profiles: i64 = 0;
     let mut completed_checks: BTreeMap<Vec<String>, BTreeMap<String, JsonValue>> = BTreeMap::new();
     let mut results: Vec<JsonValue> = Vec::new();
+    let cargo_build_target_set =
+        std::env::var_os("CARGO_BUILD_TARGET").is_some_and(|val| !val.is_empty());
 
     let cfg_obj = config.as_object().unwrap();
     let rules = cfg_obj.get("rules").and_then(JsonValue::as_array).unwrap();
+
+    // Prefetch all unique read-only `cargo tree` queries concurrently across up to 4 workers
+    // while keeping rule/root/profile evaluation and JSON output strictly deterministic.
+    let mut unique_tree_cmds: BTreeSet<Vec<String>> = BTreeSet::new();
+    for rule_val in rules {
+        let rule = rule_val.as_object().unwrap();
+        let roots = rule.get("roots").and_then(JsonValue::as_array).unwrap();
+        let kinds = json_str_vec(rule.get("kinds"))?;
+        let profiles = rule.get("profiles").and_then(JsonValue::as_array).unwrap();
+        for ident_val in roots {
+            let ident = ident_val.as_object().unwrap();
+            let matched_roots: Vec<&MetaPackage> = members
+                .iter()
+                .copied()
+                .filter(|m| matches_identity(ident, m))
+                .collect();
+            if matched_roots.len() != 1 {
+                continue;
+            }
+            let pkg = matched_roots[0];
+            for prof_val in profiles {
+                let prof = prof_val.as_object().unwrap();
+                let pid = prof.get("id").and_then(JsonValue::as_str).unwrap();
+                if let Some(sel) = selected_profiles
+                    && !sel.contains(pid)
+                {
+                    continue;
+                }
+                let pfeats = json_str_vec(prof.get("features"))?;
+                if pfeats.iter().any(|f| !pkg.features.contains(f)) {
+                    continue;
+                }
+                let ptgt_raw = prof.get("target").and_then(JsonValue::as_str).unwrap();
+                let target = if ptgt_raw == "host" {
+                    host.as_str()
+                } else {
+                    ptgt_raw
+                };
+                let pmode = prof.get("mode").and_then(JsonValue::as_str).unwrap();
+                let def_feats = prof
+                    .get("default_features")
+                    .and_then(JsonValue::as_bool)
+                    .unwrap();
+                let tree_cmd =
+                    build_cargo_tree_command(&pkg.name, target, def_feats, &pfeats, &kinds, pmode);
+                if pmode == "test" {
+                    let mut prod_cmd = tree_cmd.clone();
+                    if let Some(pos) = prod_cmd.iter().position(|x| x == "--edges") {
+                        prod_cmd[pos + 1] = "normal,build".to_string();
+                    }
+                    unique_tree_cmds.insert(prod_cmd);
+                }
+                unique_tree_cmds.insert(tree_cmd);
+            }
+        }
+    }
+    let prefetch_started = Instant::now();
+    let prefetched_trees = prefetch_cargo_tree_commands(&root, unique_tree_cmds);
+    graph_ms += prefetch_started.elapsed().as_millis();
 
     for rule_val in rules {
         let rule = rule_val.as_object().unwrap();
@@ -663,42 +726,16 @@ pub fn inspect_architecture(
                     continue;
                 }
 
-                let mut flags = vec![
-                    "--offline".to_string(),
-                    "--locked".to_string(),
-                    "--package".to_string(),
-                    pkg.name.clone(),
-                    "--target".to_string(),
-                    target.to_string(),
-                ];
-                if !def_feats {
-                    flags.push("--no-default-features".to_string());
-                }
-                if !pfeats.is_empty() {
-                    flags.push("--features".to_string());
-                    flags.push(pfeats.join(","));
-                }
-                let mut edge_kinds = kinds.clone();
-                if pmode == "test" && !edge_kinds.iter().any(|k| k == "dev") {
-                    edge_kinds.push("dev".to_string());
-                }
-                let mut tree_cmd = vec!["cargo".to_string(), "tree".to_string()];
-                tree_cmd.extend(flags.iter().cloned());
-                tree_cmd.extend([
-                    "--edges".to_string(),
-                    edge_kinds.join(","),
-                    "--prefix".to_string(),
-                    "depth".to_string(),
-                    "--format".to_string(),
-                    "{p}|{f}".to_string(),
-                    "--charset".to_string(),
-                    "ascii".to_string(),
-                ]);
+                let tree_cmd =
+                    build_cargo_tree_command(&pkg.name, target, def_feats, &pfeats, &kinds, pmode);
                 commands.push(tree_cmd.clone());
 
                 let started = Instant::now();
-                let tree_res =
-                    run_vec_cmd(&root, &tree_cmd).and_then(|out| parse_tree_nodes(&out, &packages));
+                let tree_raw = match prefetched_trees.get(&tree_cmd) {
+                    Some(res) => res.clone(),
+                    None => run_vec_cmd(&root, &tree_cmd),
+                };
+                let tree_res = tree_raw.and_then(|out| parse_tree_nodes(&out, &packages));
                 let nodes = match tree_res {
                     Ok(n) => n,
                     Err(err) => {
@@ -719,9 +756,11 @@ pub fn inspect_architecture(
                         prod_cmd[pos + 1] = "normal,build".to_string();
                     }
                     commands.push(prod_cmd.clone());
-                    match run_vec_cmd(&root, &prod_cmd)
-                        .and_then(|out| parse_tree_nodes(&out, &packages))
-                    {
+                    let prod_raw = match prefetched_trees.get(&prod_cmd) {
+                        Some(res) => res.clone(),
+                        None => run_vec_cmd(&root, &prod_cmd),
+                    };
+                    match prod_raw.and_then(|out| parse_tree_nodes(&out, &packages)) {
                         Ok(pnodes) => {
                             for (p_idx, path, _) in &pnodes {
                                 if path.len() == 2 {
@@ -813,15 +852,17 @@ pub fn inspect_architecture(
                     results.push(JsonValue::Object(m));
                 }
 
-                let mut build_cmd = vec!["cargo".to_string(), "check".to_string()];
-                build_cmd.extend(flags);
-                if pmode == "test" {
-                    build_cmd.push("--tests".to_string());
-                } else if pkg.has_lib_target || !pkg.has_bin_target {
-                    build_cmd.push("--lib".to_string());
-                } else {
-                    build_cmd.push("--bins".to_string());
-                }
+                let build_cmd = build_cargo_check_command(
+                    &pkg.name,
+                    target,
+                    &host,
+                    def_feats,
+                    &pfeats,
+                    pmode,
+                    pkg.has_lib_target,
+                    pkg.has_bin_target,
+                    cargo_build_target_set,
+                );
 
                 if !builds {
                     let mut m = make_scope();
@@ -1115,4 +1156,227 @@ pub fn inspect_architecture(
     );
     jput(&mut report, "results", JsonValue::Array(results));
     Ok((JsonValue::Object(report), passed))
+}
+
+fn build_cargo_tree_command(
+    pkg_name: &str,
+    target: &str,
+    def_feats: bool,
+    pfeats: &[String],
+    kinds: &[String],
+    pmode: &str,
+) -> Vec<String> {
+    let mut cmd = vec![
+        "cargo".to_string(),
+        "tree".to_string(),
+        "--offline".to_string(),
+        "--locked".to_string(),
+        "--package".to_string(),
+        pkg_name.to_string(),
+        "--target".to_string(),
+        target.to_string(),
+    ];
+    if !def_feats {
+        cmd.push("--no-default-features".to_string());
+    }
+    if !pfeats.is_empty() {
+        cmd.push("--features".to_string());
+        cmd.push(pfeats.join(","));
+    }
+    let mut edge_kinds = kinds.to_vec();
+    if pmode == "test" && !edge_kinds.iter().any(|k| k == "dev") {
+        edge_kinds.push("dev".to_string());
+    }
+    cmd.extend([
+        "--edges".to_string(),
+        edge_kinds.join(","),
+        "--prefix".to_string(),
+        "depth".to_string(),
+        "--format".to_string(),
+        "{p}|{f}".to_string(),
+        "--charset".to_string(),
+        "ascii".to_string(),
+    ]);
+    cmd
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_cargo_check_command(
+    pkg_name: &str,
+    target: &str,
+    host: &str,
+    def_feats: bool,
+    pfeats: &[String],
+    pmode: &str,
+    has_lib_target: bool,
+    has_bin_target: bool,
+    cargo_build_target_set: bool,
+) -> Vec<String> {
+    let mut cmd = vec![
+        "cargo".to_string(),
+        "check".to_string(),
+        "--offline".to_string(),
+        "--locked".to_string(),
+        "--package".to_string(),
+        pkg_name.to_string(),
+    ];
+    // Omit redundant `--target <host>` when building for the host triple without an explicit
+    // `CARGO_BUILD_TARGET` override so Cargo reuses the warm `target/debug/deps` cache instead
+    // of recompiling all workspace and third-party dependencies into `target/<host>/debug/deps`.
+    // Cross-target profiles (e.g. `wasm32-unknown-unknown`) always retain explicit `--target`.
+    if target != host || cargo_build_target_set {
+        cmd.push("--target".to_string());
+        cmd.push(target.to_string());
+    }
+    if !def_feats {
+        cmd.push("--no-default-features".to_string());
+    }
+    if !pfeats.is_empty() {
+        cmd.push("--features".to_string());
+        cmd.push(pfeats.join(","));
+    }
+    if pmode == "test" {
+        cmd.push("--tests".to_string());
+    } else if has_lib_target || !has_bin_target {
+        cmd.push("--lib".to_string());
+    } else {
+        cmd.push("--bins".to_string());
+    }
+    cmd
+}
+
+fn prefetch_cargo_tree_commands(
+    root: &Path,
+    unique_cmds: BTreeSet<Vec<String>>,
+) -> BTreeMap<Vec<String>, Result<String, String>> {
+    let cmds: Vec<Vec<String>> = unique_cmds.into_iter().collect();
+    if cmds.is_empty() {
+        return BTreeMap::new();
+    }
+    let worker_count = thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .clamp(1, 4)
+        .min(cmds.len());
+    if worker_count <= 1 {
+        return cmds
+            .into_iter()
+            .map(|cmd| {
+                let res = run_vec_cmd(root, &cmd);
+                (cmd, res)
+            })
+            .collect();
+    }
+    let next_idx = AtomicUsize::new(0);
+    let mut outputs: Vec<(Vec<String>, Result<String, String>)> = Vec::with_capacity(cmds.len());
+    thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(worker_count);
+        for _ in 0..worker_count {
+            handles.push(scope.spawn(|| {
+                let mut local = Vec::new();
+                loop {
+                    let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                    if idx >= cmds.len() {
+                        break;
+                    }
+                    let cmd = &cmds[idx];
+                    let res = run_vec_cmd(root, cmd);
+                    local.push((cmd.clone(), res));
+                }
+                local
+            }));
+        }
+        for handle in handles {
+            if let Ok(local) = handle.join() {
+                outputs.extend(local);
+            }
+        }
+    });
+    outputs.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_cargo_check_command, build_cargo_tree_command};
+
+    #[test]
+    fn cargo_check_omits_redundant_host_target_unless_override_set() {
+        let host = "x86_64-unknown-linux-gnu";
+        let feats = vec!["feat_a".to_string()];
+        let host_cmd = build_cargo_check_command(
+            "pkg_a",
+            host,
+            host,
+            false,
+            &feats,
+            "production",
+            true,
+            false,
+            false,
+        );
+        assert!(
+            !host_cmd.iter().any(|a| a == "--target"),
+            "host check should omit --target to reuse warm target/debug/deps: {host_cmd:?}"
+        );
+        assert_eq!(
+            host_cmd,
+            vec![
+                "cargo",
+                "check",
+                "--offline",
+                "--locked",
+                "--package",
+                "pkg_a",
+                "--no-default-features",
+                "--features",
+                "feat_a",
+                "--lib",
+            ]
+        );
+
+        let override_cmd =
+            build_cargo_check_command("pkg_a", host, host, true, &[], "test", true, false, true);
+        assert!(
+            override_cmd.windows(2).any(|w| w == ["--target", host]),
+            "CARGO_BUILD_TARGET override must keep explicit --target: {override_cmd:?}"
+        );
+        assert_eq!(override_cmd.last().map(String::as_str), Some("--tests"));
+
+        let wasm_cmd = build_cargo_check_command(
+            "pkg_a",
+            "wasm32-unknown-unknown",
+            host,
+            true,
+            &[],
+            "production",
+            false,
+            true,
+            false,
+        );
+        assert!(
+            wasm_cmd
+                .windows(2)
+                .any(|w| w == ["--target", "wasm32-unknown-unknown"]),
+            "cross-target check must keep explicit --target: {wasm_cmd:?}"
+        );
+        assert_eq!(wasm_cmd.last().map(String::as_str), Some("--bins"));
+    }
+
+    #[test]
+    fn cargo_tree_always_retains_explicit_target_and_dev_edges_for_test_mode() {
+        let kinds = vec!["normal".to_string(), "build".to_string()];
+        let cmd = build_cargo_tree_command(
+            "pkg_a",
+            "x86_64-unknown-linux-gnu",
+            false,
+            &[],
+            &kinds,
+            "test",
+        );
+        assert!(
+            cmd.windows(2)
+                .any(|w| w == ["--target", "x86_64-unknown-linux-gnu"])
+        );
+        assert!(cmd.windows(2).any(|w| w == ["--edges", "normal,build,dev"]));
+    }
 }
