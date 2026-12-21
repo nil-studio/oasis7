@@ -17,6 +17,17 @@ function client(items = [connection()], cap = capabilities()) {
 function panel(api, locale = "en") { const result = render(() => <ModelConnectionPanel client={api} locale={locale} />); result.container.querySelector("details").open = true; return result; }
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe("model connection panel", () => {
+ it("hides retired management without losing access to a draining instance", async () => {
+  const api = client([{ ...connection(), run_state: "running" }]);
+  api.capabilities.mockResolvedValueOnce({ ok: true, enabled: false, authenticated: false,
+    executor_available: false, reason: "deployment_unavailable" });
+  const view = panel(api);
+  await waitFor(() => expect(view.container.querySelector("details")).toBeNull());
+  expect(api.list).not.toHaveBeenCalled();
+  document.dispatchEvent(new Event("visibilitychange"));
+  await waitFor(() => expect(view.container.textContent).toContain("Executor running"));
+  expect(api.list).toHaveBeenCalledOnce();
+ });
  it("does not query connections for a disabled or unauthenticated deployment", async () => {
   for (const patch of [{ enabled: false }, { authenticated: false }]) {
    const api = client([], { ...capabilities(), ...patch }); const result = panel(api);

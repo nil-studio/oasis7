@@ -63,6 +63,10 @@ describe("legacy execution guard with the production model connection decoder", 
   });
 
   it.each([
+    { ...disabled, executor_available: true },
+    { ...disabled, executor_available: "false" },
+    { ...disabled, executor_available: null },
+    { ...management, executor_available: true },
     { ...disabled, enabled: undefined },
     { ...disabled, enabled: "false" },
     { ...disabled, authenticated: undefined },

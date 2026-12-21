@@ -1,6 +1,6 @@
 import { modelConnectionStyles } from "./model_connection_styles.js";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { createViewerModelConnectionClient, hostedRunState } from "./viewer_model_connection_client.js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createViewerModelConnectionClient, hostedExecutionDisabled, hostedRunState } from "./viewer_model_connection_client.js";
 const COPY = {
  deployment_unavailable: ["当前部署未启用旧托管连接管理。", "Legacy connection management is disabled on this deployment."],
  authentication_required: ["请先登录当前玩家账号。", "Sign in to the current player account."],
@@ -88,14 +88,20 @@ export function ModelConnectionPanel(props) {
   try { await action(); } catch (failure) { if (!disposed) { setError(message(failure.code)); await refresh({ clearError: false }); } }
   finally { if (!disposed) setBusy(false); }
  }
+ createEffect(() => {
+  if (!selected()) return;
+  setNow(Date.now());
+  const clock = setInterval(() => setNow(Date.now()), 1000);
+  onCleanup(() => clearInterval(clock));
+ });
  onMount(() => {
   void refresh();
-  const clock = setInterval(() => setNow(Date.now()), 1000);
   const visible = () => { setNow(Date.now()); if (document.visibilityState === "visible") void refresh(); };
   document.addEventListener("visibilitychange", visible);
-  onCleanup(() => { disposed = true; refreshGeneration++; clearInterval(clock); document.removeEventListener("visibilitychange", visible); });
+  onCleanup(() => { disposed = true; refreshGeneration++; document.removeEventListener("visibilitychange", visible); });
  });
- return <details class="model-connection-panel" data-testid="model-connection-panel">
+ return <Show when={!hostedExecutionDisabled(capabilities())}>
+ <details hidden={!capabilities() && !error()} class="model-connection-panel" data-testid="model-connection-panel">
   <style>{modelConnectionStyles}</style>
   <summary>{tr("旧托管模型连接管理", "Legacy hosted connection management")}</summary>
   <Show when={error()}><p role="alert">{error()}</p></Show>
@@ -114,5 +120,6 @@ export function ModelConnectionPanel(props) {
    </div>}</Show>
   </Show>
   <button type="button" disabled={busy()} onClick={() => void refresh()}>{tr("刷新连接状态", "Refresh connection status")}</button>
- </details>;
+ </details>
+ </Show>;
 }

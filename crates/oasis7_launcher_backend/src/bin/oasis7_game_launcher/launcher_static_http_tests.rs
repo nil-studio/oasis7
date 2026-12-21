@@ -437,6 +437,27 @@ fn hosted_without_v2_keeps_static_and_rejects_unconfigured_identity_routes() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     for (request, status) in [
         ("GET /viewer.js", "200 OK"),
+        ("GET /v1/agent-client/capabilities", "200 Identity Response"),
+        (
+            "GET /v1/agent-client/capabilities?x",
+            "404 Identity Response",
+        ),
+        (
+            "POST /v1/agent-client/capabilities",
+            "404 Identity Response",
+        ),
+        (
+            "GET /v1/agent-client/model-connections",
+            "404 Identity Response",
+        ),
+        (
+            "POST /v1/agent-client/model-connections",
+            "404 Identity Response",
+        ),
+        (
+            "POST /v1/agent-client/model-connections/id/lease",
+            "404 Identity Response",
+        ),
         (
             "GET /api/public/hosted-account/v2/capabilities",
             "401 Unauthorized",
@@ -480,6 +501,45 @@ fn hosted_without_v2_keeps_static_and_rejects_unconfigured_identity_routes() {
         if status.starts_with("401") {
             assert!(response.contains("identity_v2_required"));
         }
+        if request.contains("/v1/agent-client/") {
+            assert!(response.contains("Cache-Control: no-store"));
+            assert!(!response.contains("Set-Cookie:"));
+            let body: serde_json::Value =
+                serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+            let expected = if request == "GET /v1/agent-client/capabilities" {
+                serde_json::json!({
+                    "ok":true, "enabled":false, "authenticated":false, "executor_available":false,
+                    "reason":"deployment_unavailable", "presets":[]
+                })
+            } else {
+                serde_json::json!({"ok":false, "error_code":"not_found"})
+            };
+            assert_eq!(body, expected);
+        }
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn retired_model_config_blocks_startup_before_spawning_a_world() {
+    use std::ffi::OsStr;
+    let key = "OASIS7_AGENT_CLIENT_CONFIG";
+    if crate::hosted_test_env::run_scenarios(&[
+        (
+            "present",
+            &[(key, OsStr::new("/private/obsolete-model.toml"))],
+        ),
+        ("empty", &[(key, OsStr::new(""))]),
+    ])
+    .is_none()
+    {
+        return;
+    }
+    let options = crate::CliOptions {
+        with_llm: false,
+        ..Default::default()
+    };
+    let error = crate::run_launcher(&options, "retired-config").unwrap_err();
+    assert!(error.contains("OASIS7_AGENT_CLIENT_CONFIG was retired"));
+    assert!(!error.contains("obsolete-model.toml"));
 }

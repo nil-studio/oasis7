@@ -7,53 +7,15 @@
 
 ## 当前交付边界
 
-Launcher 的旧托管路径仅提供按登录会话隔离的状态查询、Stop 和 Forget。新进程禁止创建连接、检查模型、激活和续租，也不加载设备或启动执行线程。Browser BYOK 采用[网页自带模型连接](self-supplied-model-connection.design.md#des-byok-001)的浏览器直连路径。迁移时先停止旧进程并核对未决原件，旧 Key 不导出到浏览器。
+Launcher 已移除旧托管模型连接管理器。新进程没有连接表、凭证接收器、租约或托管执行线程。Browser BYOK 采用[网页自带模型连接](self-supplied-model-connection.design.md#des-byok-001)的浏览器直连路径。不要把旧 Key 导出到浏览器。
 
-原生托管会话的 `SessionModelProvider`、`probe`、`protocol` 和 `transport` 模块已退役。模型库已删除公开的 `connection` 和 `preset` 模块。Launcher 私有管理记录不接受 Key，也没有创建、探测、续租、预留预算或提交供应商回执的 Rust 入口。Stop 和 Forget 保留原预算读数，过期或撤权后重放旧操作不能重新启用记录。旧进程仍须按下文逐个核验。
-
-管理接口复用 hosted identity 的精确 Origin、CSRF、JSON 与数据库撤销校验。未配置时，能力接口报告 `deployment_unavailable`。对于仍在运行的旧版本，已有世界作业继续遵循 Runtime 原结果合同。连接 Stop 和 Forget 都不能撤回已经受理的世界操作。
+旧管理记录只存在于原进程。替换实例不能列出或停止其他实例上的连接。尚在运行的旧实例须保留原登录会话的只读、Stop 和 Forget 访问，直到完成下方部署核验。Stop 和 Forget 不能撤回已受理的世界操作。
 
 ## 启用前提与非敏感配置
 
-管理接口启用时，Unix 进程禁用 core dump。部署还须禁请求体/APM 采样、会话重放、secret 备份及第三方页面脚本。配置中的确认字段是 operator 的部署责任声明，不是自动审计或公开发行批准。反向代理必须保留 HTTPS、精确公开 Origin 与实例亲和，并沿用 hosted identity 的可信代理配置。实例重启后 Key 全部丢失，不迁移、不从宿主环境恢复。
+新 Launcher 启动前必须移除环境变量 `OASIS7_AGENT_CLIENT_CONFIG`。即使值为空或配置文件写明禁用，只要设置了这个变量，Launcher 就会在启动世界前退出。浏览器 BYOK 仍有独立开关。
 
-通过 `OASIS7_AGENT_CLIENT_CONFIG` 指向绝对路径的 TOML；该文件 **不含 Key**。`public_origin` 必须为 hosted identity 已批准的规范 HTTPS origin。示例默认关闭，实际启用前填写已审核的模型、协议与预设 revision：
-
-```toml
-enabled = false
-public_origin = "https://game.example"
-display_name = "受控第一方执行端"
-location = "经用户确认的数据处理位置"
-memory_only_controls_confirmed = false
-
-[limits]
-max_calls = 20
-max_tokens = 100000
-max_input_tokens = 8192
-max_output_tokens = 2048
-max_concurrent = 1
-lease_ms = 120000
-absolute_ms = 7200000
-renew_interval_ms = 30000
-
-[[presets]]
-id = "reviewed-deepseek-chat-v1"
-provider = "deepseek"
-protocol = "chat_completions"
-model = "REPLACE_WITH_REVIEWED_MODEL"
-routes = []
-revision = 1
-
-[presets.limits]
-max_input_bytes = 8192
-max_response_bytes = 2097152
-max_output_tokens = 2048
-timeout_ms = 30000
-```
-
-启用管理接口后始终公布 `management_only`。替换实例启动前从 TOML 删除已退役的 `legacy_execution_enabled` 和 `[[executors]]`。包含这些键的旧配置会启动失败。浏览器 BYOK 开关独立控制浏览器界面。
-
-配置与 Web capability 的 provider 标识分别为 `deepseek` / `openrouter`。OpenRouter 的 `routes` 必须为已审核的非空供应商允许集合；不接受客户端提交任意 URL、header、owner 或路由。
+旧实例排空期间继续禁止请求体及 APM 采样、会话重放、凭证备份和 core dump。反向代理保留 HTTPS、精确公开 Origin、可信代理配置和实例亲和。旧实例重启后无法恢复内存凭证。
 
 ## 旧执行器退役的部署核验
 
@@ -61,9 +23,10 @@ timeout_ms = 30000
 
 1. 盘点仍访问旧写入口的客户端。先撤下旧实例的新执行流量，并保留原登录会话的管理访问。通过原登录会话逐页查看连接，对活跃运行执行 Stop，并在同一连接读回已停止状态。对运行期间已经受理或结果未知的世界操作，按原身份和原请求查询权威结果。
 2. 确认承载旧 worker 的实例已退出，再启动替换实例并核对其身份。进程状态和路由清单需要覆盖全部实例与流量入口，单会话空列表无法证明没有其他会话或实例在运行。
-3. 在当前部署确认 `/v1/agent-client/capabilities` 明确报告 `management_only`，或明确报告 `enabled=false`、`authenticated=false`、`reason=deployment_unavailable` 且未公布执行策略。在可用管理实例验证合法账号仍能查看连接。Stop 和 Forget 使用已有合法条目或受控夹具核验，避免为验证重新开启旧执行。缺字段、未识别状态、探测失败，以及仍没有权威结果的旧原件，分别记录为未核实。所有旧实例、流量入口及未决原件核验完成后，再放行新执行流量。
+3. 在替换实例核对 `GET /v1/agent-client/capabilities`。应返回 `enabled=false`、`authenticated=false`、`executor_available=false` 和 `reason=deployment_unavailable`，不含旧执行策略。连接列表和写入口均返回 HTTP 404。浏览器收到明确禁用信号后隐藏旧面板。缺字段、状态冲突或探测失败时禁止以此放行。
+4. 旧实例的 `management_only` 表明它仍保留管理接口。对已有合法条目或受控夹具验证 Stop 和 Forget，避免为验证重新开启旧执行。所有旧实例、流量入口及未决原件核验完成后，再放行新执行流量。回滚前先停止浏览器活动代，禁止旧进程自动恢复执行。
 
-配置测试邮箱和 OTP 读取命令后，可运行 `scripts/hosted-account-staging-smoke.sh --check-model-management`，在两轮真实登录及 Launcher 重启后检查管理能力、创建拒绝、列表一致性和登出后原会话失效。该检查只连接它启动的回环 Launcher，不需要模型 Key。部署仍须逐实例核对旧进程和未决原件。
+配置测试邮箱和 OTP 读取命令后，运行 `scripts/hosted-account-staging-smoke.sh`。脚本默认在两轮登录、登出及 Launcher 重启后核对禁用能力、列表与写入拒绝，并验证已撤销的会话。该检查只覆盖脚本启动的回环 Launcher，不需要模型 Key。部署方仍须逐实例核对旧进程和未决原件。
 
 ## 旧版本的限制和恢复参考
 
@@ -100,9 +63,9 @@ timeout_ms = 30000
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_model_provider --lib
 env -u RUSTC_WRAPPER cargo clippy -p oasis7_model_provider -p oasis7_agent_harness --all-targets -- -D warnings
-env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_game_launcher hosted_model_client
+env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_game_launcher launcher_static_http_tests
 env -u RUSTC_WRAPPER cargo test -p oasis7_launcher_backend --bin oasis7_game_launcher model_session
-npm --prefix crates/oasis7_viewer run test:ui -- software_safe_src/viewer_model_connection_client.test.js software_safe_src/model_connection_panel.test.jsx
+npm --prefix crates/oasis7_viewer run test:ui -- software_safe_src/viewer_model_connection_client.test.js software_safe_src/model_connection_panel.test.jsx software_safe_src/browser_legacy_run_guard.test.js
 npm --prefix crates/oasis7_viewer run build:viewer
 ```
 

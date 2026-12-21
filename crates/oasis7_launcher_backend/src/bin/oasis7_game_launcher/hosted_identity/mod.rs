@@ -11,6 +11,7 @@ mod local_identity;
 mod local_identity_http_tests;
 mod machine_registration;
 pub mod model;
+#[cfg(test)]
 mod model_session;
 mod native_key;
 mod participant_entry;
@@ -87,9 +88,6 @@ pub(super) fn run_maintenance(
             } else {
                 service.email.clock_healthy = false;
             }
-        }
-        if let Some(client) = &runtime.model_client {
-            let _ = client.manager.sweep();
         }
         for _ in 0..50 {
             if stop.load(std::sync::atomic::Ordering::Acquire) {
